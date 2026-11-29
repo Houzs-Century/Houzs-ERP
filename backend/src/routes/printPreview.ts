@@ -72,7 +72,6 @@ publicPrintPreview.get("/:id/:name", async (c) => {
   const obj = await c.env.POD_BUCKET.get(`${PRINT_PREVIEW_PREFIX}${id}`);
   if (!obj) return c.text("Not found", 404);
   if (Date.now() - obj.uploaded.getTime() > PRINT_PREVIEW_TTL_MS) {
-    await obj.body.cancel().catch(() => undefined);
     return c.text("Not found", 404);
   }
   const filename = sanitizePdfFilename(obj.customMetadata?.filename ?? c.req.param("name"));
