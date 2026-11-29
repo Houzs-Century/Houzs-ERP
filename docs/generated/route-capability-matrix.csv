@@ -537,6 +537,7 @@ PATCH,/api/positions/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"require
 GET,/api/positions/:id/page-access,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""users.read"")",,NO,DECLARED_GATE,backend/src/routes/positions.ts
 GET,/api/presence,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/presence.ts
 POST,/api/presence/heartbeat,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/presence.ts
+POST,/api/print-preview,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/printPreview.ts
 DELETE,/api/project-forecast/:projectId/:line,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""projects.write"")",,YES,DECLARED_GATE,backend/src/routes/projectForecast.ts
 PUT,/api/project-forecast/:projectId/:line,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""projects.write"")",,YES,DECLARED_GATE,backend/src/routes/projectForecast.ts
 GET,/api/project-pos-sales/:projectId,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requirePageAccessOrSalesView(""sales"")",,,,NO,DECLARED_GATE,backend/src/routes/project-pos-sales.ts
@@ -690,6 +691,7 @@ GET,/api/public/meetings/links/:code,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTE
 POST,/api/public/meetings/links/:code/book,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/meetings.ts
 GET,/api/public/meetings/links/:code/day,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/meetings.ts
 GET,/api/public/meetings/links/:code/slots,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/meetings.ts
+GET,/api/public/print-preview/:id/:name,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/printPreview.ts
 POST,/api/push/devices,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/push.ts
 DELETE,/api/push/devices/:token,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/push.ts
 GET,/api/roles,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermissionOrSalesDirector(""roles.read"")",,NO,DECLARED_GATE,backend/src/routes/roles.ts

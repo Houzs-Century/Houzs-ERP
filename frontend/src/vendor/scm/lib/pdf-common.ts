@@ -4,6 +4,9 @@ import {
   getBrandingCompanyCode,
   getBrandingLogoCache,
 } from '../../../lib/branding';
+import { absorbSessionPass, readAuthPass, readAuthToken } from '../../../lib/authToken';
+import { companyHeader } from '../../../lib/activeCompany';
+import { correlatedFetch } from '../../../lib/requestCorrelation';
 import { setPdfHost } from '../../../../../shared/src/vendor/scm/lib/pdf-host';
 import { letterheadFromBranding } from '../../../../../shared/src/vendor/scm/lib/pdf-letterhead';
 import type { FontAssetUrl } from '../../../../../shared/src/vendor/scm/lib/pdf-core';
@@ -69,7 +72,12 @@ export function deliverPdf(
 /** The same three exits for a PDF that exists only as BYTES — a jsPDF page
  *  merged with stored attachments (pdf-attach.ts) is no longer a jsPDF doc,
  *  and re-parsing it into one just to deliver it would be a lossy detour.
- *  'save' mirrors doc.save(): an <a download> click. */
+ *  'save' mirrors doc.save(): an <a download> click.
+ *  'print' / 'preview' show the PDF from a server-parked URL ending in its name
+ *  (backend routes/printPreview.ts): Chrome's viewer Download and Ctrl+S re-fetch
+ *  the shown URL outside the service worker, so the worker's /print-preview/ path
+ *  saved index.html as <name>.htm and a blob saves as a GUID. Those two remain
+ *  only as the fallback when the upload fails. */
 export function deliverPdfBlob(
   blob: Blob,
   filename: string,
@@ -91,6 +99,7 @@ export function deliverPdfBlob(
 
 function openPdfViewerOverlay(blob: Blob, filename: string, opts: { print?: boolean } = {}): void {
   const blobUrl = URL.createObjectURL(blob);
+  const named = namedPreviewUrl(blob, filename);
   const title = filename.replace(/\.pdf$/i, '');
   const prevOverflow = document.body.style.overflow;
 
@@ -142,7 +151,7 @@ function openPdfViewerOverlay(blob: Blob, filename: string, opts: { print?: bool
   };
   button('Print', true, printFrame);
   button('Download', false, () => deliverPdfBlob(blob, filename, 'save'));
-  button('New tab', false, () => openPdfPreviewTab(blob, URL.createObjectURL(blob), filename));
+  button('New tab', false, () => openPdfPreviewTab(URL.createObjectURL(blob), filename, named));
   button('Close', false, () => close());
 
   const onKey = (e: KeyboardEvent) => {
@@ -161,15 +170,8 @@ function openPdfViewerOverlay(blob: Blob, filename: string, opts: { print?: bool
   });
   document.addEventListener('keydown', onKey, true);
 
-  /* The browser's own Save takes its name from the address: a blob saves as a
-     GUID (owner 2026-11-06), the worker's path saves as the document. An iframe
-     with no src fires load too, so print listens only once the real one is set. */
   void (async () => {
-    let path: string | null = null;
-    try {
-      path = await putPrintPreview(blob, filename);
-    } catch {
-    }
+    const path = await named;
     if (opts.print) iframe.addEventListener('load', () => { window.setTimeout(printFrame, PRINT_SETTLE_MS); }, { once: true });
     iframe.src = path ?? blobUrl;
   })();
@@ -181,23 +183,59 @@ function openPdfViewerOverlay(blob: Blob, filename: string, opts: { print?: bool
   document.body.style.overflow = 'hidden';
 }
 
-function openPdfPreviewTab(blob: Blob, blobUrl: string, filename: string): void {
+function openPdfPreviewTab(blobUrl: string, filename: string, named: Promise<string | null>): void {
   const tab = window.open('', '_blank');
   if (!tab) {
     window.open(blobUrl, '_blank');
     return;
   }
   void (async () => {
-    try {
-      const path = await putPrintPreview(blob, filename);
-      if (path) {
-        tab.location.replace(path);
-        return;
-      }
-    } catch {
+    const path = await named;
+    if (path) {
+      tab.location.replace(path);
+      return;
     }
     writeNamedPdfTab(tab, blobUrl, filename);
   })();
+}
+
+async function namedPreviewUrl(blob: Blob, filename: string): Promise<string | null> {
+  try {
+    const path = await uploadPrintPreview(blob, filename);
+    if (path) return path;
+  } catch {
+  }
+  try {
+    return await putPrintPreview(blob, filename);
+  } catch {
+    return null;
+  }
+}
+
+const UPLOAD_PREFIX = '/api/public/print-preview/';
+const UPLOAD_TIMEOUT_MS = 15_000;
+
+async function uploadPrintPreview(blob: Blob, filename: string): Promise<string | null> {
+  const token = readAuthToken();
+  if (!token) return null;
+  const pass = readAuthPass();
+  let signal: AbortSignal | undefined;
+  try { signal = AbortSignal.timeout(UPLOAD_TIMEOUT_MS); } catch { signal = undefined; }
+  const res = await correlatedFetch(`/api/print-preview?filename=${encodeURIComponent(filename)}`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/pdf',
+      ...(pass ? { 'x-session-pass': pass } : {}),
+      ...companyHeader(),
+    },
+    body: blob,
+    signal,
+  });
+  absorbSessionPass(res);
+  if (!res.ok) return null;
+  const body = (await res.json()) as { path?: unknown };
+  return typeof body.path === 'string' && body.path.startsWith(UPLOAD_PREFIX) ? body.path : null;
 }
 
 const PRINT_CACHE = 'houzs-print-preview';
