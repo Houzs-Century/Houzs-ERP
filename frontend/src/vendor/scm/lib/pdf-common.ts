@@ -6,6 +6,7 @@ import {
 } from '../../../lib/branding';
 import { absorbSessionPass, readAuthPass, readAuthToken } from '../../../lib/authToken';
 import { companyHeader } from '../../../lib/activeCompany';
+import { correlatedFetch } from '../../../lib/requestCorrelation';
 import { setPdfHost } from '../../../../../shared/src/vendor/scm/lib/pdf-host';
 import { letterheadFromBranding } from '../../../../../shared/src/vendor/scm/lib/pdf-letterhead';
 import type { FontAssetUrl } from '../../../../../shared/src/vendor/scm/lib/pdf-core';
@@ -220,7 +221,7 @@ async function uploadPrintPreview(blob: Blob, filename: string): Promise<string 
   const pass = readAuthPass();
   let signal: AbortSignal | undefined;
   try { signal = AbortSignal.timeout(UPLOAD_TIMEOUT_MS); } catch { signal = undefined; }
-  const res = await fetch(`/api/print-preview?filename=${encodeURIComponent(filename)}`, {
+  const res = await correlatedFetch(`/api/print-preview?filename=${encodeURIComponent(filename)}`, {
     method: 'POST',
     headers: {
       authorization: `Bearer ${token}`,

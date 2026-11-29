@@ -104,7 +104,7 @@ describe('the in-app PDF viewer', () => {
       expect(url).toBe('/api/print-preview?filename=VNB9058-2026-11-24.pdf');
       expect(init.method).toBe('POST');
       expect(init.body).toBe(blob);
-      expect((init.headers as Record<string, string>).authorization).toBe('Bearer tok');
+      expect(new Headers(init.headers).get('authorization')).toBe('Bearer tok');
     });
 
     it("'print' still opens the dialog once the parked URL has loaded", async () => {
