@@ -553,7 +553,7 @@
     "src/pages/Projects.tsx": {
       "@typescript-eslint/no-explicit-any": 56,
       "@typescript-eslint/no-floating-promises": 13,
-      "@typescript-eslint/no-unnecessary-condition": 50,
+      "@typescript-eslint/no-unnecessary-condition": 49,
       "houzs/no-imperative-timers": 1,
       "houzs/no-prose-comments": 2
     },

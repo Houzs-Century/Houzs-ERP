@@ -42,4 +42,18 @@ describe("GrabHelperBox", () => {
     fireEvent.click(add);
     expect(onAdd).toHaveBeenCalledWith({ helper1: "Ali", helper2: "Muthu" });
   });
+
+  it("accepts a free-typed name that isn't in the roster", () => {
+    const onAdd = vi.fn();
+    render(<GrabHelperBox helpers={CREW} onAdd={onAdd} />);
+    fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "Walk-in Joe" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add" }));
+    expect(onAdd).toHaveBeenCalledWith({ helper1: "Walk-in Joe", helper2: "" });
+  });
+
+  it("offers the roster as datalist search options", () => {
+    const { container } = render(<GrabHelperBox helpers={CREW} onAdd={vi.fn()} />);
+    const opts = Array.from(container.querySelectorAll("datalist option")).map((o) => (o as HTMLOptionElement).value);
+    expect(opts).toEqual(expect.arrayContaining(["Ali", "Muthu"]));
+  });
 });
