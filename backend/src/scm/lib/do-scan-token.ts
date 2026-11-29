@@ -228,7 +228,6 @@ export type ResolvedTripScan = {
 export type TripScanMember = {
   stopNo: number;
   doId: string;
-  /** The company a write to this DO runs under; null when it must not be written (foreign or missing). */
   companyId: number | null;
   doNumber: string | null;
   customerName: string | null;

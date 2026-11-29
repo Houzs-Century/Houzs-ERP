@@ -178,9 +178,8 @@ export async function mintPackingScanToken(
   return { status: 'ok', token };
 }
 
-/** A stored row's companies equal the wanted ones; NULL (a row from before company_ids) is its owner alone. */
-const sameCompanies = (stored: Array<number | string> | null, owner: number, wanted: readonly number[]) => {
-  const have = stored ? stored.map(Number) : [owner];
+const sameCompanies = (storedOrNullForOwnerOnly: Array<number | string> | null, owner: number, wanted: readonly number[]) => {
+  const have = storedOrNullForOwnerOnly ? storedOrNullForOwnerOnly.map(Number) : [owner];
   return have.length === wanted.length && [...have].sort((a, b) => a - b).every((v, i) => v === wanted[i]);
 };
 
@@ -208,7 +207,6 @@ export function mintRegionDayScanToken(
 export type ResolvedLorryDayScan = {
   id: string;
   companyId: number;
-  /** Companies whose DOs this sheet may move (always includes companyId). */
   companyIds: number[];
   sheetKind: 'lorry' | 'region';
   lorryPlate: string | null;
