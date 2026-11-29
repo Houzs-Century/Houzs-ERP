@@ -852,8 +852,12 @@ async function loadWholeLorry(
       results.push({ ...base, outcome: d.outcome, from: seen, status: seen, message: d.message });
       continue;
     }
+    if (m.companyId === null) {
+      results.push({ ...base, outcome: 'BLOCKED', from: null, status: null, message: 'Not loaded: this delivery order is not covered by this packing list. Call the office.' });
+      continue;
+    }
     const written = await advanceThroughOfficeWriter(
-      c, sb, { ...memberAsDo(m), companyId: sheet.companyId }, LORRY_LOAD_TARGET, d.from,
+      c, sb, { ...memberAsDo(m), companyId: m.companyId }, LORRY_LOAD_TARGET, d.from,
     );
     if (!written.ok) {
       console.warn('[public-do-scan] lorry load refused', {

@@ -5,8 +5,23 @@
 //
 // Minting is authenticated and company-scoped on every DO id; the public scan only
 // resolves (do-scan-token.ts resolveScanToken) and reads.
+//
+// CROSS-COMPANY SHEETS (owner 2026-11-29). A lorry carries Houzs and 2990 DOs on one
+// sheet, so one QR covers both. The printer must be granted every DO's company; the
+// row records those companies (company_ids) and the scan moves a DO only under its own
+// company and only when that company is listed. That keeps the rule from
+// loadTripScanMembers: a piece of paper never moves books its printer could not.
 import { newDoScanToken, type TripScanMember } from './do-scan-token';
 import { scopeToCompanyId } from './companyScope';
+
+/** Who is printing: the company the sheet belongs to and every company the printer is granted. */
+export type MintScope = { companyId: number; allowedCompanyIds: readonly number[] };
+
+/** PURE. The companies a printer may put on one sheet: the granted ones, always with the active one. */
+export function mintScopeFrom(companyId: number, granted: readonly number[] | undefined): MintScope {
+  const ids = new Set<number>([companyId, ...(granted ?? [])]);
+  return { companyId, allowedCompanyIds: [...ids].sort((a, b) => a - b) };
+}
 import { normalizePlate } from './plate-normalize';
 import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
 
@@ -116,36 +131,39 @@ export type PackingSheetKey = { kind: 'lorry'; lorryPlate: string } | { kind: 'r
  */
 export async function mintPackingScanToken(
   sb: Db,
-  companyId: number,
+  scope: MintScope,
   key: PackingSheetKey,
   deliveryDate: string,
   doIds: string[],
   part: SheetPart | null,
   createdBy: string | null,
 ): Promise<MintedLorryDayToken> {
-  const { data: own, error: ownErr } = await scopeToCompanyId(
-    sb.from('delivery_orders').select('id').in('id', doIds),
-    companyId,
-  );
+  const { companyId } = scope;
+  const { data: own, error: ownErr } = await sb.from('delivery_orders')
+    .select('id, company_id').in('id', doIds).in('company_id', [...scope.allowedCompanyIds]);
   if (ownErr) return { status: 'read_failed' };
-  const mine = new Set((own as Array<{ id: string }>).map((r) => String(r.id).toLowerCase()));
+  const rows = own as Array<{ id: string; company_id: number | string }>;
+  const mine = new Set(rows.map((r) => String(r.id).toLowerCase()));
   const foreign = doIds.filter((id) => !mine.has(id));
   if (foreign.length > 0) return { status: 'foreign', doIds: foreign };
+  const companyIds = [...new Set([companyId, ...rows.map((r) => Number(r.company_id))])].sort((a, b) => a - b);
 
-  const sameDay = sb.from('packing_scan_sets').select('qr_token, do_ids, part_no, part_count').eq('delivery_date', deliveryDate);
+  const sameDay = sb.from('packing_scan_sets').select('qr_token, do_ids, part_no, part_count, company_ids').eq('delivery_date', deliveryDate);
   const sameSheet = key.kind === 'lorry'
     ? sameDay.eq('sheet_kind', 'lorry').eq('lorry_plate', key.lorryPlate)
     : sameDay.eq('sheet_kind', 'region').eq('region', key.region);
   const { data: existing, error: exErr } = await scopeToCompanyId(sameSheet.is('qr_revoked_at', null), companyId);
   if (exErr) return { status: 'read_failed' };
-  const reuse = (existing as Array<{ qr_token: string; do_ids: string[] | null; part_no: number | null; part_count: number | null }>)
+  const reuse = (existing as Array<{ qr_token: string; do_ids: string[] | null; part_no: number | null; part_count: number | null; company_ids: Array<number | string> | null }>)
     .find((r) => sameSet((r.do_ids ?? []).map((x) => String(x).toLowerCase()), doIds)
-      && (r.part_no ?? null) === (part?.no ?? null) && (r.part_count ?? null) === (part?.count ?? null));
+      && (r.part_no ?? null) === (part?.no ?? null) && (r.part_count ?? null) === (part?.count ?? null)
+      && sameCompanies(r.company_ids, companyId, companyIds));
   if (reuse) return { status: 'ok', token: reuse.qr_token };
 
   const token = newDoScanToken();
   const { error: insErr } = await sb.from('packing_scan_sets').insert({
     company_id: companyId,
+    company_ids: companyIds,
     sheet_kind: key.kind,
     lorry_plate: key.kind === 'lorry' ? key.lorryPlate : null,
     region: key.kind === 'region' ? key.region : null,
@@ -160,30 +178,36 @@ export async function mintPackingScanToken(
   return { status: 'ok', token };
 }
 
+const sameCompanies = (storedOrNullForOwnerOnly: Array<number | string> | null, owner: number, wanted: readonly number[]) => {
+  const have = storedOrNullForOwnerOnly ? storedOrNullForOwnerOnly.map(Number) : [owner];
+  return have.length === wanted.length && [...have].sort((a, b) => a - b).every((v, i) => v === wanted[i]);
+};
+
 /** The lorry sheet's mint (see mintPackingScanToken). */
 export function mintLorryDayScanToken(
   sb: Db,
-  companyId: number,
+  scope: MintScope,
   sheet: LorryDaySheetInput,
   createdBy: string | null,
 ): Promise<MintedLorryDayToken> {
-  return mintPackingScanToken(sb, companyId, { kind: 'lorry', lorryPlate: sheet.lorryPlate }, sheet.deliveryDate, sheet.doIds, sheet.part, createdBy);
+  return mintPackingScanToken(sb, scope, { kind: 'lorry', lorryPlate: sheet.lorryPlate }, sheet.deliveryDate, sheet.doIds, sheet.part, createdBy);
 }
 
 /** The region sheet's mint (see mintPackingScanToken). */
 export function mintRegionDayScanToken(
   sb: Db,
-  companyId: number,
+  scope: MintScope,
   sheet: RegionDaySheetInput,
   createdBy: string | null,
 ): Promise<MintedLorryDayToken> {
-  return mintPackingScanToken(sb, companyId, { kind: 'region', region: sheet.region }, sheet.deliveryDate, sheet.doIds, sheet.part, createdBy);
+  return mintPackingScanToken(sb, scope, { kind: 'region', region: sheet.region }, sheet.deliveryDate, sheet.doIds, sheet.part, createdBy);
 }
 
 /** The printed sheet a token resolved to. `companyId` is the row's own. */
 export type ResolvedLorryDayScan = {
   id: string;
   companyId: number;
+  companyIds: number[];
   sheetKind: 'lorry' | 'region';
   lorryPlate: string | null;
   region: string | null;
@@ -227,32 +251,29 @@ export type LorryDayMembersResult =
 
 /** The printed DOs in sheet order, each with its current status and, on a lorry sheet,
  *  whether it has left this lorry. A region sheet ignores lorries (owner 2026-11-28),
- *  so it reads no crew and reports nothing as MOVED. Every read is scoped to the sheet's company. */
+ *  so it reads no crew and reports nothing as MOVED. Every read is scoped to the sheet's companies (company_ids). */
 export async function loadLorryDayMembers(
   sb: Db,
   sheet: ResolvedLorryDayScan,
 ): Promise<LorryDayMembersResult> {
-  const { data: doData, error: doErr } = await scopeToCompanyId(
-    sb.from('delivery_orders').select('id, do_number, debtor_name, status, on_hold, vehicle').in('id', sheet.doIds),
-    sheet.companyId,
-  );
+  const { data: doData, error: doErr } = await sb.from('delivery_orders')
+    .select('id, company_id, do_number, debtor_name, status, on_hold, vehicle')
+    .in('id', sheet.doIds).in('company_id', sheet.companyIds);
   if (doErr) return { status: 'read_failed' };
   const printedPlate = sheet.sheetKind === 'lorry' ? sheet.lorryPlate : null;
   let crewData: unknown[] = [];
   if (printedPlate !== null) {
-    const crew = await scopeToCompanyId(
-      sb.from('delivery_order_crew').select('do_id, lorry_plate').in('do_id', sheet.doIds),
-      sheet.companyId,
-    );
+    const crew = await sb.from('delivery_order_crew')
+      .select('do_id, lorry_plate').in('do_id', sheet.doIds).in('company_id', sheet.companyIds);
     if (crew.error) return { status: 'read_failed' };
     crewData = crew.data as unknown[];
   }
 
   const byId = new Map<string, {
-    do_number: string | null; debtor_name: string | null; status: string | null;
+    company_id: number | string; do_number: string | null; debtor_name: string | null; status: string | null;
     on_hold: boolean | null; vehicle: string | null;
   }>();
-  for (const r of doData as Array<{ id: string; do_number: string | null; debtor_name: string | null; status: string | null; on_hold: boolean | null; vehicle: string | null }>) {
+  for (const r of doData as Array<{ id: string; company_id: number | string; do_number: string | null; debtor_name: string | null; status: string | null; on_hold: boolean | null; vehicle: string | null }>) {
     byId.set(String(r.id).toLowerCase(), r);
   }
   const plateOf = new Map<string, string | null>();
@@ -265,13 +286,14 @@ export async function loadLorryDayMembers(
     const row = byId.get(doId);
     if (!row) {
       return {
-        stopNo: i + 1, doId, doNumber: null, customerName: null, status: null, onHold: null,
+        stopNo: i + 1, doId, companyId: null, doNumber: null, customerName: null, status: null, onHold: null,
         foreign: false, movedReason: LORRY_DAY_MISSING_REASON,
       };
     }
     return {
       stopNo: i + 1,
       doId,
+      companyId: Number(row.company_id),
       doNumber: row.do_number ?? null,
       customerName: row.debtor_name ?? null,
       status: row.status ?? null,

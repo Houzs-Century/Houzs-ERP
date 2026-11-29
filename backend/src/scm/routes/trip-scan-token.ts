@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
-import { requireActiveCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
+import { allowedCompanyIds, requireActiveCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { getOrCreateScanToken } from '../lib/do-scan-token';
-import { mintLorryDayScanToken, mintRegionDayScanToken, parseLorryDaySheet, parseRegionDaySheet } from '../lib/lorry-day-scan';
+import { mintLorryDayScanToken, mintRegionDayScanToken, mintScopeFrom, parseLorryDaySheet, parseRegionDaySheet } from '../lib/lorry-day-scan';
 import { loadPackingScanStatus } from '../lib/packing-scan-steps';
 
 export const tripScanToken = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -28,8 +28,9 @@ tripScanToken.get('/:id/scan-token', async (c) => {
 
 /* The packing list printed per lorry per delivery day (no trip behind it): its QR
    covers exactly the DOs printed on it. A GET like the trip mint above, so whoever
-   may print a packing list may arm its QR. Every DO id must be this company's.
-   company-scope: every DO id is checked against the session company before minting. */
+   may print a packing list may arm its QR. Every DO id must be in a company the printer
+   is granted (a lorry carries Houzs and 2990 DOs on one sheet, owner 2026-11-29).
+   company-scope: every DO id is checked against the session's granted companies before minting. */
 tripScanToken.get('/lorry-day-scan-token', async (c) => {
   const sb = c.get('supabase');
   const co = requireActiveCompanyId(c);
@@ -45,7 +46,7 @@ tripScanToken.get('/lorry-day-scan-token', async (c) => {
   if (!parsed.ok) return c.json({ error: 'invalid_sheet', message: parsed.message }, 400);
 
   const user = c.get('user') as { id?: string } | null;
-  const minted = await mintLorryDayScanToken(sb, co.companyId, parsed.sheet, user?.id ?? null);
+  const minted = await mintLorryDayScanToken(sb, mintScopeFrom(co.companyId, allowedCompanyIds(c)), parsed.sheet, user?.id ?? null);
   if (minted.status === 'read_failed') {
     return c.json({
       error: 'scan_token_unavailable',
@@ -55,7 +56,7 @@ tripScanToken.get('/lorry-day-scan-token', async (c) => {
   if (minted.status === 'foreign') {
     return c.json({
       error: 'not_this_company',
-      message: 'Some delivery orders on this packing list are not in this company\'s books, so no QR was made.',
+      message: 'Some delivery orders on this packing list are in a company you do not have access to, so no QR was made.',
       doIds: minted.doIds,
     }, 404);
   }
@@ -63,7 +64,7 @@ tripScanToken.get('/lorry-day-scan-token', async (c) => {
 });
 
 /* The region sheet's QR (owner 2026-11-28): same rules as the lorry-day mint, keyed by
-   region instead of plate. company-scope: every DO id is checked against the session company before minting. */
+   region instead of plate. company-scope: every DO id is checked against the session's granted companies before minting. */
 tripScanToken.get('/region-day-scan-token', async (c) => {
   const sb = c.get('supabase');
   const co = requireActiveCompanyId(c);
@@ -79,7 +80,7 @@ tripScanToken.get('/region-day-scan-token', async (c) => {
   if (!parsed.ok) return c.json({ error: 'invalid_sheet', message: parsed.message }, 400);
 
   const user = c.get('user') as { id?: string } | null;
-  const minted = await mintRegionDayScanToken(sb, co.companyId, parsed.sheet, user?.id ?? null);
+  const minted = await mintRegionDayScanToken(sb, mintScopeFrom(co.companyId, allowedCompanyIds(c)), parsed.sheet, user?.id ?? null);
   if (minted.status === 'read_failed') {
     return c.json({
       error: 'scan_token_unavailable',
@@ -89,7 +90,7 @@ tripScanToken.get('/region-day-scan-token', async (c) => {
   if (minted.status === 'foreign') {
     return c.json({
       error: 'not_this_company',
-      message: 'Some delivery orders on this packing list are not in this company\'s books, so no QR was made.',
+      message: 'Some delivery orders on this packing list are in a company you do not have access to, so no QR was made.',
       doIds: minted.doIds,
     }, 404);
   }

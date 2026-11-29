@@ -181,14 +181,14 @@ export function aggregatePackingScanStatus(rows: readonly PackingScanSetRow[]): 
 
 export type PackingScanStatusResult = { status: 'ok'; sheets: PackingScanStatus[] } | { status: 'read_failed' };
 
-/** The day's sheets of one company, folded by aggregatePackingScanStatus. */
+/** The day's sheets that cover one company, folded by aggregatePackingScanStatus: the
+ *  ones printed from it and the cross-company ones listing it in company_ids. */
 export async function loadPackingScanStatus(sb: Db, companyId: number, date: string): Promise<PackingScanStatusResult> {
-  const { data, error } = await scopeToCompanyId(
-    sb.from('packing_scan_sets')
-      .select('sheet_kind, lorry_plate, region, prepared_at, loaded_at, qr_revoked_at, part_no, part_count, created_at')
-      .eq('delivery_date', date),
-    companyId,
-  );
+  if (!Number.isInteger(companyId) || companyId <= 0) return { status: 'read_failed' };
+  const { data, error } = await sb.from('packing_scan_sets')
+    .select('sheet_kind, lorry_plate, region, prepared_at, loaded_at, qr_revoked_at, part_no, part_count, created_at')
+    .eq('delivery_date', date)
+    .or(`company_id.eq.${companyId},company_ids.cs.{${companyId}}`);
   if (error) return { status: 'read_failed' };
   return { status: 'ok', sheets: aggregatePackingScanStatus((data ?? []) as PackingScanSetRow[]) };
 }

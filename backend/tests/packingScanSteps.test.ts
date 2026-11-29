@@ -21,7 +21,7 @@ const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
 const FOREIGN = '33333333-3333-4333-8333-333333333333';
 
-function harness(sets: Row[] = [], company: number | null = CO) {
+function harness(sets: Row[] = [], company: number | null = CO, allowed: number[] = [CO]) {
   const sb = fakeSb({
     delivery_orders: [
       { id: A, company_id: CO, do_number: 'HC-DO-1', status: 'LOADED' },
@@ -34,7 +34,7 @@ function harness(sets: Row[] = [], company: number | null = CO) {
   app.use('*', async (c, next) => {
     c.set('supabase' as never, sb as never);
     c.set('companyId' as never, company as never);
-    c.set('allowedCompanyIds' as never, [CO] as never);
+    c.set('allowedCompanyIds' as never, allowed as never);
     c.set('user' as never, { id: 'staff-1' } as never);
     await next();
   });
@@ -188,7 +188,23 @@ describe('arming a region packing list QR', () => {
     expect(h.tables.packing_scan_sets.map((r) => r.sheet_kind)).toEqual(['lorry', 'region']);
   });
 
-  test('another company\'s DO refuses the whole region sheet', async () => {
+  test('a printer granted both companies gets ONE QR for a Houzs + 2990 sheet, listing both', async () => {
+    const h = harness([], CO, [CO, 2]);
+    const res = await h.get('lorry-day-scan-token', { plate: 'VJK 8821', date: '2026-11-28', doIds: `${A},${FOREIGN}` });
+    expect(res.status).toBe(200);
+    expect(h.tables.packing_scan_sets[0]).toMatchObject({ company_id: CO, company_ids: [CO, 2], do_ids: [A, FOREIGN] });
+    const again = await (await h.get('lorry-day-scan-token', { plate: 'VJK 8821', date: '2026-11-28', doIds: `${FOREIGN},${A}` })).json() as any;
+    expect(again.scanToken).toBe((await res.json() as any).scanToken);
+    expect(h.tables.packing_scan_sets).toHaveLength(1);
+  });
+
+  test('a one-company sheet lists only that company, even for a printer granted both', async () => {
+    const h = harness([], CO, [CO, 2]);
+    expect((await h.get('region-day-scan-token', { region: 'KL', date: '2026-11-28', doIds: `${A},${B}` })).status).toBe(200);
+    expect(h.tables.packing_scan_sets[0]!.company_ids).toEqual([CO]);
+  });
+
+  test('a DO in a company the printer is not granted refuses the whole region sheet', async () => {
     const h = harness();
     const res = await h.get('region-day-scan-token', { region: 'KL', date: '2026-11-28', doIds: `${A},${FOREIGN}` });
     expect(res.status).toBe(404);
@@ -219,6 +235,15 @@ describe('the office reads the day\'s scan times', () => {
       { kind: 'lorry', key: 'VJK8821', prepared_at: '2026-11-28T01:00:00Z', loaded_at: null, parts_total: 1, parts_prepared: 1, parts_loaded: 0 },
       { kind: 'region', key: 'KL', prepared_at: '2026-11-28T00:50:00Z', loaded_at: '2026-11-28T02:00:00Z', parts_total: 1, parts_prepared: 1, parts_loaded: 1 },
     ]);
+  });
+
+  test('a sheet printed from the other company that lists this one shows here too', async () => {
+    const h = harness([
+      { company_id: 2, company_ids: [CO, 2], sheet_kind: 'lorry', lorry_plate: 'VJK 8821', region: null, delivery_date: '2026-11-28', prepared_at: '2026-11-28T01:00:00Z', loaded_at: null, qr_revoked_at: null },
+      { company_id: 2, company_ids: [2], sheet_kind: 'lorry', lorry_plate: 'OTHER 1', region: null, delivery_date: '2026-11-28', prepared_at: '2026-11-28T01:00:00Z', loaded_at: null, qr_revoked_at: null },
+    ]);
+    const body = await (await h.get('packing-scan-status', { date: '2026-11-28' })).json() as any;
+    expect(body.sheets.map((s: any) => s.key)).toEqual(['VJK8821']);
   });
 
   test('a bad date is a 400; no company is a 409', async () => {
