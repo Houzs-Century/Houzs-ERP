@@ -226,6 +226,27 @@ export function scopeMatchesAssignment(
 }
 
 /**
+ * True if ANY of the given plates (any spelling) is one of the login's OWN lorry
+ * plates — the lorry-plate arm as a standalone check, for paths that have a list
+ * of a job's plates rather than a CrewAssignment (a project leg's lorry FK plus
+ * the plates in its setup/dismantle crew JSON). Only a `self` scope that carries
+ * plates (a lorry account) ever matches; empty/null plates and a person-driver or
+ * unlinked scope (no plates) match nothing — so it only ADDS authorization for a
+ * lorry account and never widens anyone else (owner 2026-11-28).
+ */
+export function anyLorryPlateInScope(
+  scope: DeliveryScope,
+  plates: ReadonlyArray<string | null | undefined>,
+): boolean {
+  if (scope.mode !== "self" || scope.lorryPlates.size === 0) return false;
+  for (const raw of plates) {
+    const p = normalizePlate(raw ?? "");
+    if (p && scope.lorryPlates.has(p)) return true;
+  }
+  return false;
+}
+
+/**
  * Which company a Delivery-Order status WRITE should scope to.
  *
  * THE GAP THIS CLOSES (owner, 2026-11-03): an in-house driver delivers BOTH
