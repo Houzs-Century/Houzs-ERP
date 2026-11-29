@@ -140,6 +140,7 @@ import { supplierTrack } from "./middleware/supplierTrack";
 import { dbInject, withPgDb } from "./middleware/db";
 import { companyContext } from "./middleware/companyContext";
 import { publicDoScan } from "./routes/publicDoScan";
+import { printPreviewUpload, publicPrintPreview, sweepExpiredPrintPreviews } from "./routes/printPreview";
 import { publicContractorCalendar } from "./routes/publicContractorCalendar";
 import { publicBrandCalendar } from "./routes/publicBrandCalendar";
 import { brandShare } from "./routes/brandShare";
@@ -323,6 +324,9 @@ app.route("/api/public/do-scan", publicDoScan);
 app.route("/api/public/contractor-calendar", publicContractorCalendar);
 app.route("/api/public/brand-calendar", publicBrandCalendar);
 app.route("/api/public/meetings", publicMeetings);
+// A rendered PDF parked for an hour so the viewer's Download saves a real PDF
+// by its name; the iframe has no Bearer, so the random id is the key.
+app.route("/api/public/print-preview", publicPrintPreview);
 
 app.use("/api/*", auth);
 
@@ -333,6 +337,7 @@ app.use("/api/*", idempotency);
 for (const path of POLLED_LIST_PATHS) app.use(path, pollEtag);
 
 app.route("/api/connect/payments", connectPayments);
+app.route("/api/print-preview", printPreviewUpload);
 
 app.use("/api/assr/*", inboxBustAfterWrite);
 app.use("/api/projects/*", inboxBustAfterWrite);
@@ -864,6 +869,11 @@ export default {
         track("sla", () => runSlaEscalation(env))
           .then((r) => console.log(`[cron sla] escalated ${r.escalated} case(s)`))
           .catch((e) => console.error("[cron sla]", e))
+      );
+      ctx.waitUntil(
+        track("print-preview-sweep", () => sweepExpiredPrintPreviews(env.POD_BUCKET, Date.now()))
+          .then((r) => console.log(`[cron print-preview-sweep] scanned=${r.scanned} deleted=${r.deleted}`))
+          .catch((e) => console.error("[cron print-preview-sweep]", e))
       );
       ctx.waitUntil(
         track("ai-usage-hub", () => sendAiUsageToHub(env, new Date()))
