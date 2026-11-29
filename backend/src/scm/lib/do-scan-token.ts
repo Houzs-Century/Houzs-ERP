@@ -228,6 +228,8 @@ export type ResolvedTripScan = {
 export type TripScanMember = {
   stopNo: number;
   doId: string;
+  /** The company a write to this DO runs under; null when it must not be written (foreign or missing). */
+  companyId: number | null;
   doNumber: string | null;
   customerName: string | null;
   status: string | null;
@@ -378,13 +380,13 @@ export async function resolveScanToken(sb: any, token: string): Promise<Resolved
 async function resolveLorryDayToken(sb: Parameters<typeof resolveScanToken>[0], token: string): Promise<ResolvedScanResult> {
   const { data, error } = await sb
     .from('packing_scan_sets')
-    .select('id, company_id, sheet_kind, lorry_plate, region, delivery_date, do_ids, prepared_at, loaded_at, qr_revoked_at, part_no, part_count')
+    .select('id, company_id, company_ids, sheet_kind, lorry_plate, region, delivery_date, do_ids, prepared_at, loaded_at, qr_revoked_at, part_no, part_count')
     .eq('qr_token', token)
     .maybeSingle();
   if (error) return { status: 'read_failed' };
   if (!data) return { status: 'unknown' };
   const row = data as {
-    id?: string; company_id?: number | string | null; sheet_kind?: string | null; lorry_plate?: string | null;
+    id?: string; company_id?: number | string | null; company_ids?: unknown; sheet_kind?: string | null; lorry_plate?: string | null;
     region?: string | null; delivery_date?: string | null; do_ids?: unknown;
     prepared_at?: string | null; loaded_at?: string | null; qr_revoked_at?: string | null;
     part_no?: number | null; part_count?: number | null;
@@ -393,6 +395,8 @@ async function resolveLorryDayToken(sb: Parameters<typeof resolveScanToken>[0], 
   const companyId = Number(row.company_id);
   if (!Number.isInteger(companyId) || companyId <= 0) return { status: 'unknown' };
   const doIds = Array.isArray(row.do_ids) ? row.do_ids.filter((x): x is string => typeof x === 'string') : [];
+  const listed = Array.isArray(row.company_ids) ? row.company_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
+  const companyIds = [...new Set([companyId, ...listed])];
   const sheetKind = row.sheet_kind === 'region' ? 'region' : 'lorry';
   const keyOk = sheetKind === 'region' ? !!row.region : !!row.lorry_plate;
   if (!row.id || !keyOk || !row.delivery_date || doIds.length === 0) return { status: 'unknown' };
@@ -402,6 +406,7 @@ async function resolveLorryDayToken(sb: Parameters<typeof resolveScanToken>[0], 
     row: {
       id: row.id,
       companyId,
+      companyIds,
       sheetKind,
       lorryPlate: sheetKind === 'lorry' ? row.lorry_plate ?? null : null,
       region: sheetKind === 'region' ? row.region ?? null : null,
@@ -476,13 +481,14 @@ export async function loadTripScanMembers(
     seen.add(doId);
     const row = byId.get(doId);
     if (!row) {
-      members.push({ stopNo: Number(s.stop_no ?? 0), doId, doNumber: null, customerName: null, status: null, onHold: null, foreign: true });
+      members.push({ stopNo: Number(s.stop_no ?? 0), doId, companyId: null, doNumber: null, customerName: null, status: null, onHold: null, foreign: true });
       continue;
     }
     const foreign = Number(row.company_id) !== trip.companyId;
     members.push({
       stopNo: Number(s.stop_no ?? 0),
       doId,
+      companyId: foreign ? null : trip.companyId,
       doNumber: foreign ? null : (row.do_number ?? null),
       customerName: foreign ? null : (row.debtor_name ?? null),
       status: foreign ? null : (row.status ?? null),

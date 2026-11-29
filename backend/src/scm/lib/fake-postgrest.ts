@@ -333,6 +333,10 @@ function orTerms(expr: string): Array<(r: Row) => boolean> {
       const vals = val.replace(/^\{|\}$/g, '').split(',');
       return (r: Row) => Array.isArray(r[col!]) && (r[col!] as unknown[]).some((x) => vals.includes(String(x)));
     }
+    if (op === 'cs') {
+      const vals = val.replace(/^\{|\}$/g, '').split(',');
+      return (r: Row) => Array.isArray(r[col!]) && vals.every((v) => (r[col!] as unknown[]).map(String).includes(v));
+    }
     if (op === 'ilike') {
       const rx = new RegExp(`^${val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*')}$`, 'i');
       return (r: Row) => rx.test(String(r[col!] ?? ''));

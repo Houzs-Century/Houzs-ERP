@@ -313,9 +313,14 @@ describe('a run cannot move another company\'s goods', () => {
     expect(code).toContain('status: foreign ? null :');
   });
 
-  test('the run write takes the TRIP\'s company, never the member\'s', () => {
+  test('each write takes the company the SHEET granted that member, never the request\'s', () => {
     const code = codeOf(ROUTE);
-    expect(code).toContain('{ ...memberAsDo(m), companyId: sheet.companyId }');
+    /* A trip member carries the trip's company (or null when foreign); a lorry or
+       region member carries its own company only when the printed sheet listed it
+       in company_ids. Null is never written. */
+    expect(code).toContain('if (m.companyId === null) {');
+    expect(code).toContain('{ ...memberAsDo(m), companyId: m.companyId }');
+    expect(codeOf(TOKEN_LIB)).toContain('companyId: foreign ? null : trip.companyId,');
     expect(code).toContain('companyId: trip.companyId,');
     expect(code).toContain('companyId: set.companyId,');
     /* memberAsDo must not smuggle a company through — it hands over a zero that

@@ -664,6 +664,7 @@ const uuidFor = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12,
 function seedLorryDay(opts: {
   members?: Array<{ status?: string; plate?: string | null; vehicle?: string | null; company_id?: number; on_hold?: boolean }>;
   sheetCompany?: number;
+  sheetCompanies?: number[] | null;
   revoked?: boolean;
   preparedAt?: string | null;
   loadedAt?: string | null;
@@ -688,6 +689,7 @@ function seedLorryDay(opts: {
   });
   tables.packing_scan_sets = [{
     id: 'sheet-1', company_id: opts.sheetCompany ?? CO,
+    company_ids: opts.sheetCompanies ?? null,
     sheet_kind: opts.region ? 'region' : 'lorry',
     lorry_plate: opts.region ? null : 'VJK 8821',
     region: opts.region ?? null,
@@ -753,6 +755,22 @@ describe('the lorry-day packing list QR (no trip behind it)', () => {
     expect(body.members[1].doNumber).toBeNull();
     expect(tables.delivery_orders[1].status).toBe('LOADED');
     expect(JSON.stringify(body)).not.toContain('HC-DO-2611-202');
+  });
+
+  test('a sheet printed for both companies loads both, each DO under its own company (owner 2026-11-29)', async () => {
+    seedLorryDay({ members: [{}, { company_id: OTHER_CO }], sheetCompanies: [CO, OTHER_CO] });
+    const body = await (await advance(SHEET_TOKEN, 'DISPATCHED')).json() as any;
+    expect(body.members.map((m: any) => m.outcome)).toEqual(['DONE', 'DONE']);
+    expect(body.members[1].doNumber).toBe('HC-DO-2611-202');
+    expect(tables.delivery_orders.map((d) => d.status)).toEqual(['DISPATCHED', 'DISPATCHED']);
+  });
+
+  test('a company the sheet does not list is still never written, whatever is printed on it', async () => {
+    seedLorryDay({ members: [{}, { company_id: 99 }], sheetCompanies: [CO, OTHER_CO] });
+    const body = await (await advance(SHEET_TOKEN, 'DISPATCHED')).json() as any;
+    expect(body.members.map((m: any) => m.outcome)).toEqual(['DONE', 'MOVED']);
+    expect(body.members[1].doNumber).toBeNull();
+    expect(tables.delivery_orders[1].status).toBe('LOADED');
   });
 
   test('a revoked sheet gets the SAME answer an unknown token gets, and writes nothing', async () => {
