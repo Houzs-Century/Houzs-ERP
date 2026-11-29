@@ -1,22 +1,3 @@
-// ----------------------------------------------------------------------------
-// printPreview — a rendered PDF parked on the server for one hour, so the
-// in-app viewer can show it from a REAL URL.
-//
-//   POST /api/print-preview?filename=<name>.pdf   (signed in; body = PDF bytes)
-//   GET  /api/public/print-preview/:id/:name      (no login; the id is the key)
-//
-// Why: the PDF viewer's own Download icon and Ctrl+S re-fetch the iframe's URL
-// through the browser's download manager, which skips the service worker. The
-// old `/print-preview/<name>.pdf` cache path therefore saved the SPA's
-// index.html as `<name>.htm`, and a blob: URL saves under a GUID. A real URL
-// that answers application/pdf and ends in the document's name saves as that
-// name. The GET cannot carry a Bearer header (an iframe navigation), so the
-// 128-bit random id is the credential, exactly like the DO-scan token.
-//
-// The bytes are what the signed-in user already rendered in the browser; this
-// route reads no company data, so there is no company predicate to apply.
-// Objects older than an hour answer 404 and the daily cron deletes them.
-// ----------------------------------------------------------------------------
 import { Hono } from "hono";
 import type { Env } from "../types";
 
@@ -24,7 +5,7 @@ export const PRINT_PREVIEW_PREFIX = "print-preview/";
 export const PRINT_PREVIEW_TTL_MS = 60 * 60 * 1000;
 export const PRINT_PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
 const ID_RE = /^[0-9a-f]{32}$/;
-const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // "%PDF-"
+const PDF_MAGIC = new TextEncoder().encode("%PDF-");
 
 /** A name safe to store and to put in a header: no path, no control or quote
  *  characters, at most 120 characters, always ending in `.pdf`. */
@@ -54,6 +35,12 @@ export function inlineDisposition(filename: string): string {
   return `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }
 
+/** POST /api/print-preview?filename=<name>.pdf, signed in, body = the PDF the
+ *  user already rendered. Parks it in R2 for an hour under a 128-bit random id
+ *  so the viewer can show it from a real URL: Chrome's PDF viewer Download and
+ *  Ctrl+S re-fetch the iframe URL outside the service worker, so a cache path
+ *  saved index.html as <name>.htm and a blob URL saves under a GUID. Reads no
+ *  company data, so there is no company predicate to apply. */
 export const printPreviewUpload = new Hono<{ Bindings: Env }>();
 
 printPreviewUpload.post("/", async (c) => {
@@ -74,6 +61,9 @@ printPreviewUpload.post("/", async (c) => {
   return c.json({ path: `/api/public/print-preview/${id}/${encodeURIComponent(filename)}` }, 201);
 });
 
+/** GET /api/public/print-preview/:id/:name, no login: an iframe navigation
+ *  cannot carry a Bearer, so the random id is the credential (like the DO-scan
+ *  token). 404 past one hour; the daily cron deletes the object. */
 export const publicPrintPreview = new Hono<{ Bindings: Env }>();
 
 publicPrintPreview.get("/:id/:name", async (c) => {

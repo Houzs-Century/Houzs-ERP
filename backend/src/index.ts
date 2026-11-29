@@ -324,8 +324,6 @@ app.route("/api/public/do-scan", publicDoScan);
 app.route("/api/public/contractor-calendar", publicContractorCalendar);
 app.route("/api/public/brand-calendar", publicBrandCalendar);
 app.route("/api/public/meetings", publicMeetings);
-// A rendered PDF parked for an hour so the viewer's Download saves a real PDF
-// by its name; the iframe has no Bearer, so the random id is the key.
 app.route("/api/public/print-preview", publicPrintPreview);
 
 app.use("/api/*", auth);

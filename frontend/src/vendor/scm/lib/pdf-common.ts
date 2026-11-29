@@ -71,7 +71,12 @@ export function deliverPdf(
 /** The same three exits for a PDF that exists only as BYTES — a jsPDF page
  *  merged with stored attachments (pdf-attach.ts) is no longer a jsPDF doc,
  *  and re-parsing it into one just to deliver it would be a lossy detour.
- *  'save' mirrors doc.save(): an <a download> click. */
+ *  'save' mirrors doc.save(): an <a download> click.
+ *  'print' / 'preview' show the PDF from a server-parked URL ending in its name
+ *  (backend routes/printPreview.ts): Chrome's viewer Download and Ctrl+S re-fetch
+ *  the shown URL outside the service worker, so the worker's /print-preview/ path
+ *  saved index.html as <name>.htm and a blob saves as a GUID. Those two remain
+ *  only as the fallback when the upload fails. */
 export function deliverPdfBlob(
   blob: Blob,
   filename: string,
@@ -164,8 +169,6 @@ function openPdfViewerOverlay(blob: Blob, filename: string, opts: { print?: bool
   });
   document.addEventListener('keydown', onKey, true);
 
-  /* An iframe with no src fires load too, so print listens only once the real
-     one is set. */
   void (async () => {
     const path = await named;
     if (opts.print) iframe.addEventListener('load', () => { window.setTimeout(printFrame, PRINT_SETTLE_MS); }, { once: true });
@@ -195,13 +198,6 @@ function openPdfPreviewTab(blobUrl: string, filename: string, named: Promise<str
   })();
 }
 
-/* The address the viewer shows decides what the PDF viewer's own Download icon
-   and Ctrl+S save. They re-fetch it through the download manager, which skips
-   the service worker: the worker's /print-preview/ path then saves the SPA's
-   index.html as `<name>.htm` (owner 2026-11-29), and a blob saves as a GUID
-   (owner 2026-11-06). So the PDF is parked on the server for an hour and shown
-   from a real URL ending in its name (backend routes/printPreview.ts). The
-   worker path and the blob stay as fallbacks when the upload fails. */
 async function namedPreviewUrl(blob: Blob, filename: string): Promise<string | null> {
   try {
     const path = await uploadPrintPreview(blob, filename);
