@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import {
   resolveDeliveryScope,
   scopeMatchesAssignment,
+  anyLorryPlateInScope,
   type DeliveryScope,
 } from '../src/scm/lib/deliveryScope';
 
@@ -266,5 +267,32 @@ describe('scopeMatchesAssignment', () => {
 
   test('self does NOT match an unassigned job (no driver / helper)', () => {
     expect(scopeMatchesAssignment(selfScope, { driverIds: [null, undefined], helperIds: [] })).toBe(false);
+  });
+});
+
+describe('anyLorryPlateInScope — project-leg POD plate gate (owner 2026-11-28)', () => {
+  const lorry: DeliveryScope = { mode: 'self', driverIds: new Set(['drv-self']), helperIds: new Set(), lorryPlates: new Set(['W1591T']) };
+
+  test('a lorry account matches any of the leg plates (FK or crew-JSON), canonicalised', () => {
+    expect(anyLorryPlateInScope(lorry, ['W1591T'])).toBe(true);
+    expect(anyLorryPlateInScope(lorry, ['W 1591 T'])).toBe(true);          // spaced (crew JSON) → canonicalises
+    expect(anyLorryPlateInScope(lorry, [null, 'MCF3084', 'W1591T'])).toBe(true); // any one matches
+  });
+
+  test('no match for another lorry, an empty/absent plate, or an all-null list', () => {
+    expect(anyLorryPlateInScope(lorry, ['MCF3084'])).toBe(false);
+    expect(anyLorryPlateInScope(lorry, ['', null, undefined])).toBe(false);
+    expect(anyLorryPlateInScope(lorry, [])).toBe(false);
+  });
+
+  test('a person driver (plate = normalised name) and an unlinked (no plates) match nothing', () => {
+    const person: DeliveryScope = { mode: 'self', driverIds: new Set(['drv-1']), helperIds: new Set(), lorryPlates: new Set(['FASLIE']) };
+    const unlinked: DeliveryScope = { mode: 'self', driverIds: new Set(), helperIds: new Set(), lorryPlates: new Set() };
+    expect(anyLorryPlateInScope(person, ['W1591T'])).toBe(false);
+    expect(anyLorryPlateInScope(unlinked, ['W1591T'])).toBe(false);
+  });
+
+  test('an `all` scope never matches here (the caller handles all before this gate)', () => {
+    expect(anyLorryPlateInScope({ mode: 'all' }, ['W1591T'])).toBe(false);
   });
 });
