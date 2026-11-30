@@ -1,19 +1,7 @@
-// ----------------------------------------------------------------------------
-// /drivers — CRUD for the scm.drivers table. Used to populate the DO driver
-// picker so we stop relying on free-text names.
-//
-// Houzs adaptation: ported from 2990's apps/api/src/routes/drivers.ts. Same
-// plumbing as the sibling SCM routes — supabaseAuth bridge + scm-scoped service
-// client via c.get('supabase'). The only change vs 2990 is the normalizePhone
-// import: @2990s/shared/phone → ../shared (the vendored shared barrel). The
-// scm.drivers table already exists (2990s-full-schema.sql) with the same shape:
-// id / driver_code / name / phone / ic_number / vehicle / active / created_at.
-//
-// Mounted at '/drivers' in scm/index.ts.
-// ----------------------------------------------------------------------------
 
 import { idOrNull } from '../lib/lorry-warehouses';
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import { normalizePhone } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -21,10 +9,11 @@ import { activeCompanyId } from '../lib/companyScope';
 import { carrierLinkForInsert, resolveCarrierLink } from '../lib/threepl-link';
 import { nextCode, CODE_PREFIX } from '../lib/fleet-code-mint';
 import { normalizeIc, INVALID_IC, NAME_MAX } from '../lib/fleet-crew-fields';
+import { driverProfilePatch } from '../lib/driver-profile-fields';
+import { avatarCacheControl } from '../../lib/avatar-cache';
 
-/** The next DRV- code. Read scope is GLOBAL because driver_code carries a bare
- *  UNIQUE(driver_code) and the roster is one shared list across companies —
- *  minting per company would collide across tenants. */
+type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
+
 async function mintDriverCode(sb: { from: (t: string) => any }): Promise<string> {
   const { data } = await sb.from('drivers').select('driver_code');
   return nextCode(CODE_PREFIX.DRIVER, ((data ?? []) as Array<{ driver_code?: string | null }>).map((r) => r.driver_code));
@@ -33,29 +22,26 @@ async function mintDriverCode(sb: { from: (t: string) => any }): Promise<string>
 export const drivers = new Hono<{ Bindings: Env; Variables: Variables }>();
 drivers.use('*', supabaseAuth);
 
-const COLS = 'id, driver_code, name, phone, ic_number, vehicle, in_house, threepl_company_id, active, created_at, warehouse_id';
+const COLS = 'id, driver_code, name, phone, ic_number, vehicle, in_house, threepl_company_id, active, created_at, warehouse_id, photo_r2_key, license_no, license_expiry, address, emergency_contact_name, emergency_contact_phone';
 
-/* The caller's in_house as a tri-state: absent stays absent (see threepl-link). */
+const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+
 const ownFlagOf = (body: Record<string, unknown>): boolean | undefined =>
   body.inHouse === undefined ? undefined : body.inHouse !== false;
 const carrierOf = (body: Record<string, unknown>): string | null | undefined =>
   body.threeplCompanyId as string | null | undefined;
 
-drivers.get('/', async (c) => {
+export const listDriversHandler = async (c: Ctx) => {
   const sb = c.get('supabase');
-  const onlyActive = c.req.query('active') !== 'false';   // default: active only
+  const onlyActive = c.req.query('active') !== 'false';
   let q = sb.from('drivers').select(COLS).order('driver_code');
   if (onlyActive) q = q.eq('active', true);
-  // UNIFIED FLEET: the driver roster is one shared list across ALL companies —
-  // every company's TMS page shows the same drivers regardless of the viewer's
-  // company grants. company_id on a row is only a "created-by" stamp, not an
-  // isolation boundary. So we deliberately do NOT scope this read by company.
   const { data, error } = await q;
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   return c.json({ drivers: data ?? [] });
-});
+};
 
-drivers.post('/', async (c) => {
+export const createDriverHandler = async (c: Ctx) => {
   let body: Record<string, unknown>;
   try { body = (await c.req.json()) as Record<string, unknown>; } catch { return c.json({ error: 'invalid_json' }, 400); }
   const suppliedCode = String(body.driverCode ?? '').trim();
@@ -65,19 +51,18 @@ drivers.post('/', async (c) => {
   if (name.length > NAME_MAX) return c.json({ error: 'name_too_long', reason: `Keep the name under ${NAME_MAX} characters.` }, 400);
   if (!phone) return c.json({ error: 'phone_required' }, 400);
 
-  /* Task #91 — store driver phone in E.164. It used to fall back to the RAW
-     string when normalisation failed (`?? phone`), so "abc" was stored as
-     "abc" and the field silently stopped being a phone number. A value that
-     cannot be normalised is not a phone; say so instead of keeping it. */
   const normalizedPhone = normalizePhone(phone);
   if (!normalizedPhone) return c.json({ error: 'invalid_phone', reason: 'That is not a usable phone number.' }, 400);
 
   const icNumber = normalizeIc(body.icNumber);
   if (icNumber === INVALID_IC) return c.json({ error: 'invalid_ic', reason: 'An IC / passport number is at most 20 characters.' }, 400);
 
-  /* A driver registered under a 3PL carrier is outsource, whatever was ticked. */
   const home = idOrNull(body.warehouseId ?? null);
   if (!home.ok) return c.json({ error: 'invalid_id', reason: 'warehouseId must be a warehouse id or blank' }, 400);
+
+  const profile = driverProfilePatch(body);
+  if (!profile.ok) return c.json({ error: profile.error, reason: profile.reason }, 400);
+
   const link = carrierLinkForInsert({ threeplCompanyId: carrierOf(body), ownFlag: ownFlagOf(body) });
 
   const sb = c.get('supabase');
@@ -99,32 +84,22 @@ drivers.post('/', async (c) => {
     threepl_company_id: link.carrierId,
     active: body.active === false ? false : true,
     warehouse_id: home.value,
+    ...profile.fields,
   };
 
-  /* Retry the MINT, never the whole create: the only thing that can race is the
-     number, and re-reading the highest is exactly what settles it. A 23505 that
-     is NOT the code is the caller's problem and must not be retried. */
   for (let attempt = 0; attempt < 4; attempt++) {
     const driverCode = suppliedCode || await mintDriverCode(sb);
     const { data, error } = await sb.from('drivers')
       .insert({ ...row, driver_code: driverCode }).select(COLS).single();
     if (!error) return c.json({ driver: data }, 201);
-    /* DEAD BRANCH -- here and at EVERY other 42501 site in this file. 42501 is
-       Postgres permission-denied, i.e. RLS, and RLS cannot fire on this path: mig
-       0061 enabled RLS on every scm table with NO policies, and the SCM client is
-       the SERVICE-ROLE client (scm/middleware/auth.ts:93 -> db/supabase.ts
-       getSupabaseService), which bypasses RLS by design. No scm function RAISEs
-       42501 either -- the live tree's only ERRCODE is 22023. Do NOT read this as a
-       permission check and do NOT treat it as scoping: the only boundary is this
-       route's own predicate. (docs/audit-2026-08-13-ledger.md K1) */
     if (error.code === '42501') return c.json({ error: 'forbidden', reason: error.message }, 403);
     if (error.code !== '23505') return c.json({ error: 'insert_failed', reason: error.message }, 500);
     if (suppliedCode) return c.json({ error: 'duplicate_code' }, 409);
   }
   return c.json({ error: 'code_mint_failed', reason: 'Could not allocate a driver code.' }, 500);
-});
+};
 
-drivers.patch('/:id', async (c) => {
+export const patchDriverHandler = async (c: Ctx) => {
   // company-scope: UNIFIED FLEET — deliberate, not an oversight. lorries.ts:132
   // and drivers.ts:24-26,48 declare one shared fleet/roster across ALL companies
   // ("every company's TMS page shows the same lorries/drivers"), and driver_code
@@ -144,10 +119,6 @@ drivers.patch('/:id', async (c) => {
     if (!home.ok) return c.json({ error: 'invalid_id', reason: 'warehouseId must be a warehouse id or blank' }, 400);
     updates.warehouse_id = home.value;
   }
-  /* The SAME rules the create path applies. They used to differ — create
-     normalised the phone and PATCH did too, but both fell back to the raw
-     string, and neither touched the IC or capped the name. A field validated
-     on create and not on edit is validated nowhere. */
   const map: Array<[string, string]> = [
     ['driverCode', 'driver_code'], ['name', 'name'], ['vehicle', 'vehicle'],
   ];
@@ -171,6 +142,9 @@ drivers.patch('/:id', async (c) => {
     if (ic === INVALID_IC) return c.json({ error: 'invalid_ic', reason: 'An IC / passport number is at most 20 characters.' }, 400);
     updates.ic_number = ic;
   }
+  const profile = driverProfilePatch(body);
+  if (!profile.ok) return c.json({ error: profile.error, reason: profile.reason }, 400);
+  Object.assign(updates, profile.fields);
   /* The Fleet grid's Outsource tick-box posts only the flag, so the current
      link has to come from the row — resolveCarrierLink cannot see it otherwise
      and the two fields silently disagree (owner, 2026-08-02). */
@@ -202,6 +176,55 @@ drivers.patch('/:id', async (c) => {
   const { data, error } = await sb.from('drivers').update(updates).eq('id', id).select(COLS).single();
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   return c.json({ driver: data });
-});
+};
+
+export const getDriverPhotoHandler = async (c: Ctx) => {
+  // company-scope: unified fleet roster — scm.drivers is one shared list across
+  // all companies (see the list handler and the PATCH handler's note), so, like
+  // every by-id access here, the photo is read by id with no company predicate.
+  const id = c.req.param('id');
+  const sb = c.get('supabase');
+  const { data: row, error } = await sb
+    .from('drivers').select('photo_r2_key').eq('id', id).maybeSingle();
+  if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
+  if (!row?.photo_r2_key) return c.json({ error: 'No photo' }, 404);
+  const obj = await c.env.POD_BUCKET.get(row.photo_r2_key as string);
+  if (!obj) return c.json({ error: 'Image missing' }, 404);
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  headers.set('cache-control', avatarCacheControl(c.req.query('k'), row.photo_r2_key as string));
+  headers.set('X-Content-Type-Options', 'nosniff');
+  return new Response(obj.body, { headers });
+};
+
+export const postDriverPhotoHandler = async (c: Ctx) => {
+  // company-scope: unified fleet roster — the photo is set by id exactly as the
+  // PATCH handler above sets a driver's other fields; scm.drivers is one shared
+  // list across companies, so there is no company predicate to apply on this write.
+  const id = c.req.param('id');
+  const filename = c.req.query('name') || `driver-${Date.now()}.bin`;
+  const contentType = c.req.header('content-type') || 'application/octet-stream';
+  const buf = await c.req.arrayBuffer();
+  if (!buf.byteLength) return c.json({ error: 'Empty body' }, 400);
+  if (buf.byteLength > PHOTO_MAX_BYTES) return c.json({ error: 'Image must be under 5 MB' }, 413);
+
+  const key = `driver/${id}/${Date.now()}-${filename.replace(/[^\w.\-]+/g, '_')}`;
+  await c.env.POD_BUCKET.put(key, buf, { httpMetadata: { contentType } });
+
+  const sb = c.get('supabase');
+  const { error } = await sb
+    .from('drivers').update({ photo_r2_key: key }).eq('id', id).select('id').single();
+  if (error) {
+    if (error.code === 'PGRST116') return c.json({ error: 'driver_not_found' }, 404);
+    return c.json({ error: 'update_failed', reason: error.message }, 500);
+  }
+  return c.json({ ok: true, photo_r2_key: key });
+};
+
+drivers.get('/', listDriversHandler);
+drivers.post('/', createDriverHandler);
+drivers.patch('/:id', patchDriverHandler);
+drivers.get('/:id/photo', getDriverPhotoHandler);
+drivers.post('/:id/photo', postDriverPhotoHandler);
 
 export default drivers;

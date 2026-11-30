@@ -33,12 +33,13 @@ import {
 } from '../../components/dataTableLineExport';
 import { DateField } from '../../vendor/scm/components/DateField';
 import type { UnmatchedPdfPart } from '../../vendor/scm/lib/unmatched-payments-pdf';
-import { fmtDate } from '../../vendor/shared/format';
+import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { danger, fmt, softText } from './settlement-ui';
 import top from './MerchantReports.module.css';
 import { useSettlementBatchDetails, useSettlementBatches } from './settlement-queries';
-import { usePreviousPayments, useUnmatchedBankLines, useUnmatchedPayments, type UnmatchedBankLine } from './unmatched-payments-queries';
+import { useMoneyAt, usePreviousPayments, useUnmatchedBankLines, useUnmatchedPayments, type UnmatchedBankLine } from './unmatched-payments-queries';
 import { MarkPreviousButton, PressNote, PreviousRecordsList, usePaymentTicks, type PressResult } from './previousRecords';
+import { MONEY_AT_ABOUT, MarkMoneyAtButtons, MoneyAtList } from './moneyAtCompany';
 import {
   BANK_COLUMNS, BANK_KINDS, LISTS, PAYMENT_COLUMNS, PAYMENT_STAGES, REPORT_COLUMNS, REPORT_STATUSES, reportLinesOf, withSameMoney,
   type ListKey, type PaymentRow, type ReportLineRow,
@@ -53,14 +54,12 @@ const daysBefore = (day: string, n: number): string =>
 const asList = (v: string | null): ListKey => LISTS.find((l) => l.key === v)?.key ?? 'payments';
 const listOf = (k: ListKey) => LISTS.find((l) => l.key === k)!;
 const titleOf = (k: ListKey): string => listOf(k).label;
-/** Each list's column names, to say a column filter in words. */
 const COLUMN_LABELS: Record<ListKey, ReadonlyMap<string, string>> = {
   reports: new Map(REPORT_COLUMNS.map((c) => [c.key, c.label])),
   payments: new Map(PAYMENT_COLUMNS.map((c) => [c.key, c.label])),
   bank: new Map(BANK_COLUMNS.map((c) => [c.key, c.label])),
 };
 
-/** What each list is, said once above it. */
 const ABOUT: Record<ListKey, string> = {
   reports: 'Lines on a merchant report that are not reconciled to their sale yet, read as Merchant Recon reads them. '
     + '“No sale in the ERP” is card money nobody keyed a sale for — key it, or find it on the report.',
@@ -77,7 +76,6 @@ const PREVIOUS_ABOUT = 'Payment records you checked and marked as the previous s
 
 type Chip = { key: string; label: string; n: number; sen: number };
 const total = <T,>(rows: readonly T[], sen: (r: T) => number): number => rows.reduce((s, r) => s + sen(r), 0);
-/** "All" first, then each chip with something in it. */
 const chipsOf = <T,>(rows: readonly T[], sen: (r: T) => number, defs: ReadonlyArray<{ key: string; label: string }>, keyOf: (r: T) => string): Chip[] => [
   { key: 'all', label: 'All', n: rows.length, sen: total(rows, sen) },
   ...defs.map((d) => {
@@ -89,7 +87,6 @@ const pick = <T,>(rows: T[] | null, chip: string, keyOf: (r: T) => string): T[] 
   (rows == null ? null : chip === 'all' ? rows : rows.filter((r) => keyOf(r) === chip));
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-/** The columns a table has showing, or — before it has said — its own default view. */
 const shownOr = <T,>(shown: Column<T>[] | null, all: Column<T>[]): Column<T>[] => shown ?? all.filter((c) => !c.defaultHidden);
 
 type Shown = { reports: Column<ReportLineRow>[] | null; payments: Column<PaymentRow>[] | null; bank: Column<UnmatchedBankLine>[] | null };
@@ -102,18 +99,19 @@ export const UnmatchedPayments = () => {
   const backwards = from > to;
   const [params, setParams] = useSearchParams();
   const list = asList(params.get('list'));
-  /* The fourth list: the payments marked as the previous system's. */
   const showPrevious = params.get('list') === 'previous';
-  const choose = (k: ListKey | 'previous') => setParams((prev) => {
+  const showHeld = params.get('list') === 'held';
+  const away = showPrevious || showHeld;
+  const choose = (k: ListKey | 'previous' | 'held') => setParams((prev) => {
     const next = new URLSearchParams(prev);
     next.set('list', k);
     return next;
   }, { replace: true });
   const previousQ = usePreviousPayments();
+  const heldQ = useMoneyAt();
   const [markResult, setMarkResult] = useState<PressResult | null>(null);
   const [chip, setChip] = useState<Record<ListKey, string>>({ reports: 'all', payments: 'all', bank: 'all' });
 
-  /* The merchant report lines: each open report read as Merchant Recon reads it. */
   const batchesQ = useSettlementBatches();
   const openBatches = useMemo(() => (batchesQ.data?.batches ?? []).filter((b) => (b.open_count ?? 0) > 0
     && String(b.period_to ?? '9999-12-31').slice(0, 10) >= from
@@ -130,8 +128,6 @@ export const UnmatchedPayments = () => {
   const payRows = backwards ? null : payQ.data?.rows ?? null;
   const payments = useMemo(() => (payRows ? withSameMoney(payRows, reports ?? [], bank ?? []) : null), [payRows, reports, bank]);
 
-  /* What each table shows — its columns, and its rows after its own funnels —
-     for Export all and the PDF button. Refs: told on every render, read on a press. */
   const shown = useRef<Shown>({ reports: null, payments: null, bank: null });
   const seen = useRef<Seen>({ reports: null, payments: null, bank: null });
   const shownReports = useCallback((c: Column<ReportLineRow>[]) => { shown.current.reports = c; }, []);
@@ -140,7 +136,6 @@ export const UnmatchedPayments = () => {
   const seenReports = useCallback((r: ReportLineRow[]) => { seen.current.reports = r; }, []);
   const seenPayments = useCallback((r: PaymentRow[]) => { seen.current.payments = r; }, []);
   const seenBank = useCallback((r: UnmatchedBankLine[]) => { seen.current.bank = r; }, []);
-  /* Each table's column filters, so its export can say them. */
   const funnels = useRef<Record<ListKey, Record<string, string[]>>>({ reports: {}, payments: {}, bank: {} });
   const funnelReports = useCallback((f: Record<string, string[]>) => { funnels.current.reports = f; }, []);
   const funnelPayments = useCallback((f: Record<string, string[]>) => { funnels.current.payments = f; }, []);
@@ -163,7 +158,6 @@ export const UnmatchedPayments = () => {
     bank: Math.max(0, ...(bank ?? []).map((r) => r.ageDays)),
   };
   const loaded: Record<ListKey, boolean> = { reports: reports != null, payments: payments != null, bank: bank != null };
-  /* Ticks on Payments, for "Previous record". */
   const payTicks = usePaymentTicks((rowsOn.payments ?? []).map((r) => `${r.source}:${r.paymentId}`));
 
   const range = `Dated ${fmtDate(from)} to ${fmtDate(to)}`;
@@ -184,12 +178,10 @@ export const UnmatchedPayments = () => {
     if (columnWords.length === 0 && shownN < chipN) words.push(`table filter: ${shownN} of ${chipN} rows`);
     return words.length === 0 ? 'No filter — every row' : `Filter: ${words.join(' · ')}`;
   };
-  /** Above a list's Excel table: what the list is, then the dates and what narrowed it. */
   const headingOf = (k: ListKey, shownN: number): string[] => [listOf(k).exportTitle, `${range} · ${narrowing(k, shownN)}`];
   const partOf = <T,>(k: ListKey, view: TablePdfView<T>): UnmatchedPdfPart =>
     ({ title: listOf(k).exportTitle, label: listOf(k).sheet, note: narrowing(k, view.rows.length), view });
 
-  /** One list on paper: what its table shows, under its export title. */
   const printList = async <T,>(k: ListKey, view: TablePdfView<T>) => {
     setExportError(null);
     try {
@@ -207,7 +199,6 @@ export const UnmatchedPayments = () => {
     const r = shownOr(shown.current.reports, REPORT_COLUMNS);
     const p = shownOr(shown.current.payments, PAYMENT_COLUMNS);
     const b = shownOr(shown.current.bank, BANK_COLUMNS);
-    /* What each table shows now; before it has said, its chip's rows. */
     const rows = {
       reports: seen.current.reports ?? rowsOn.reports ?? [],
       payments: seen.current.payments ?? rowsOn.payments ?? [],
@@ -288,8 +279,8 @@ export const UnmatchedPayments = () => {
           {LISTS.map((l) => {
             const all = chips[l.key][0]!;
             return (
-              <button key={l.key} type="button" role="tab" aria-selected={!showPrevious && list === l.key}
-                className={`${top.card} ${!showPrevious && list === l.key ? top.cardOn : ''}`} onClick={() => choose(l.key)}>
+              <button key={l.key} type="button" role="tab" aria-selected={!away && list === l.key}
+                className={`${top.card} ${!away && list === l.key ? top.cardOn : ''}`} onClick={() => choose(l.key)}>
                 <div className={top.cardHead}><span className={top.cardName}>{l.label}</span></div>
                 <div className={`${top.count} ${loaded[l.key] && all.n === 0 ? top.countZero : ''}`}>
                   {loaded[l.key] ? all.n : '…'}
@@ -311,11 +302,20 @@ export const UnmatchedPayments = () => {
             </div>
             <div className={top.countLabel}>the previous system’s, marked by you · shown nowhere</div>
           </button>
+          <button type="button" role="tab" aria-selected={showHeld}
+            className={`${top.card} ${showHeld ? top.cardOn : ''}`} onClick={() => choose('held')}>
+            <div className={top.cardHead}><span className={top.cardName}>Money at another company</span></div>
+            <div className={`${top.count} ${heldQ.data?.rows.length === 0 ? top.countZero : ''}`}>
+              {heldQ.data ? heldQ.data.rows.length : '…'}
+            </div>
+            <div className={top.countLabel}>its bank or terminal took it · taken in when it pays back</div>
+          </button>
         </div>
 
         {showPrevious && <div style={softText}>{PREVIOUS_ABOUT}</div>}
-        {!showPrevious && <div style={softText}>{ABOUT[list]}</div>}
-        {!showPrevious && loaded[list] && (
+        {showHeld && <div style={softText}>{MONEY_AT_ABOUT}</div>}
+        {!away && <div style={softText}>{ABOUT[list]}</div>}
+        {!away && loaded[list] && (
           <div className={top.headRow} role="group" aria-label={`${titleOf(list)} filter`}>
             {chips[list].map((c) => (
               <button key={c.key} type="button" aria-pressed={on(list) === c.key}
@@ -326,13 +326,14 @@ export const UnmatchedPayments = () => {
             ))}
           </div>
         )}
-        {!showPrevious && loaded[list] && <div style={softText} aria-live="polite">{summary[list]}</div>}
-        {!showPrevious && list === 'payments' && <PressNote result={markResult} />}
+        {!away && loaded[list] && <div style={softText} aria-live="polite">{summary[list]}</div>}
+        {!away && list === 'payments' && <PressNote result={markResult} />}
       </div>
 
       {showPrevious && <PreviousRecordsList />}
+      {showHeld && <MoneyAtList />}
 
-      <div hidden={showPrevious || list !== 'reports'}>
+      <div hidden={away || list !== 'reports'}>
         <DataTable<ReportLineRow>
           tableId="unmatched-report-lines"
           exportName={listOf('reports').file}
@@ -351,7 +352,7 @@ export const UnmatchedPayments = () => {
           getRowKey={(r) => r.key}
         />
       </div>
-      <div hidden={showPrevious || list !== 'bank'}>
+      <div hidden={away || list !== 'bank'}>
         <DataTable<UnmatchedBankLine>
           tableId="unmatched-bank-lines"
           exportName={listOf('bank').file}
@@ -370,7 +371,7 @@ export const UnmatchedPayments = () => {
           getRowKey={(r) => r.lineId}
         />
       </div>
-      <div hidden={showPrevious || list !== 'payments'}>
+      <div hidden={away || list !== 'payments'}>
         <DataTable<PaymentRow>
           tableId="unmatched-payments"
           exportName={listOf('payments').file}
@@ -382,6 +383,7 @@ export const UnmatchedPayments = () => {
             <>
               {pdfButton(() => void printList('payments', tablePdfViewOf(seen.current.payments ?? rowsOn.payments ?? [], shownOr(shown.current.payments, PAYMENT_COLUMNS))), !loaded.payments)}
               <MarkPreviousButton refs={payTicks.refs} onDone={payTicks.clear} onResult={setMarkResult} />
+              <MarkMoneyAtButtons refs={payTicks.refs} onDone={payTicks.clear} onResult={setMarkResult} />
             </>
           )}
           onShownColumnsChange={shownPayments}

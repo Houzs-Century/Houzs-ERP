@@ -1,11 +1,8 @@
-/* The field crew's view of ONE delivery order: whose job it is, and what the
-   phone's proof-of-delivery screen shows. Lives apart from delivery-planning.ts
-   (the board) so the board file does not grow, and so delivery-orders-mfg.ts can
-   reuse the crew lookup without importing the board. */
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { scopeToAllowedCompanies } from '../lib/companyScope';
 import { resolveDeliveryScope, scopeMatchesAssignment, type CrewAssignment } from '../lib/deliveryScope';
+import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { ASSR_LEG_BY_STOP } from '../lib/assr-board-scope';
 import { getUserPhasesOnProject } from '../../services/projects';
 
@@ -18,7 +15,7 @@ export async function fetchDoCrewAssignment(
 ): Promise<CrewAssignment> {
   const [doRes, crewRes] = await Promise.all([
     sb.from('delivery_orders').select('driver_id').eq('id', doId).maybeSingle(),
-    sb.from('delivery_order_crew').select('driver_1_id, driver_2_id, helper_1_id, helper_2_id').eq('do_id', doId).maybeSingle(),
+    sb.from('delivery_order_crew').select('driver_1_id, driver_2_id, helper_1_id, helper_2_id, lorry_plate').eq('do_id', doId).maybeSingle(),
   ]);
   const d = (doRes?.data ?? {}) as Record<string, unknown>;
   const cr = (crewRes?.data ?? {}) as Record<string, unknown>;
@@ -32,19 +29,14 @@ export async function fetchDoCrewAssignment(
       (cr.helper1Id ?? cr.helper_1_id) as string | null,
       (cr.helper2Id ?? cr.helper_2_id) as string | null,
     ],
+    // The DO's lorry plate (delivery_order_crew mirrors the trip's plate), for
+    // the lorry-plate scope arm (owner 2026-11-28): a lorry account PODs every stop on its plate.
+    lorryPlate: (cr.lorryPlate ?? cr.lorry_plate ?? null) as string | null,
   };
 }
 
-/* GET /delivery-planning/do/:doId/pod — the proof-of-delivery screen's read for a
-   field-crew caller. The DO list/detail routes sit behind scm.sales.delivery,
-   which a driver does not hold, so the phone's POD screen could not even load
-   the delivery it was standing in front of. This returns only what that screen
-   renders, and only for a DO the caller is crewed on (scope 'all' sees any DO
-   of the active companies). */
 export const doPodContextHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
   const sb = c.get('supabase');
-  // The phone opens POD by DO NUMBER (that is what a stop card carries); a UUID
-  // is accepted too.
   const doRef = c.req.param('doRef') ?? '';
   const byId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(doRef);
   const { data: header, error } = await scopeToAllowedCompanies(
@@ -65,7 +57,6 @@ export const doPodContextHandler = async (c: Context<{ Bindings: Env; Variables:
     .order('line_no', { ascending: true, nullsFirst: false })
     .order('created_at', { ascending: true });
   if (itemsErr) return c.json({ error: 'load_failed', reason: itemsErr.message }, 500);
-  // A line cancelled on its Sales Order is not on the driver's checklist.
   const soItemIds = (items ?? []).map((i: { so_item_id: string | null }) => i.so_item_id).filter(Boolean) as string[];
   const cancelledSoItems = new Set<string>();
   if (soItemIds.length) {
@@ -80,21 +71,13 @@ export const doPodContextHandler = async (c: Context<{ Bindings: Env; Variables:
   });
 };
 
-/* A self-scoped caller's OWN Service Case and Project rows on the delivery board
-   (the board's row scope matches only SO and DP rows). Returns their row keys.
-     assr     the leg's stop sits on a trip the caller is crewed on
-              (trip_stops.assr_case_id + stop_type -> leg)
-     project  the caller is that leg's driver / helper on the project
-              (public user ids — projects keep their own crew) */
 export { ASSR_LEG_BY_STOP };
 export async function ownServiceAndProjectRowKeys(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sb: any,
   env: Env,
-  scope: { driverIds: ReadonlySet<string>; helperIds: ReadonlySet<string> },
+  scope: { driverIds: ReadonlySet<string>; helperIds: ReadonlySet<string>; lorryPlates?: ReadonlySet<string> },
   userId: number,
-  // The caller's display name — project crew matching needs it (the per-lorry
-  // crew editor stores people as {name,phone} JSON with NO user ids).
   userName: string | null,
   rows: Array<{ row_type: string; so_doc_no: string; assr_id?: number | null; job_kind?: string | null; dp_job_type?: string | null }>,
 ): Promise<Set<string>> {
@@ -106,12 +89,18 @@ export async function ownServiceAndProjectRowKeys(
     if (error) throw new Error(error.message);
     const tripIds = [...new Set(((stops ?? []) as Array<{ trip_id: string | null }>).map((s) => s.trip_id).filter(Boolean))];
     const { data: trips, error: tErr } = tripIds.length
-      ? await sb.from('trips').select('id, driver_id, helper_1_id, helper_2_id').in('id', tripIds)
+      ? await sb.from('trips').select('id, driver_id, helper_1_id, helper_2_id, lorry_id').in('id', tripIds)
       : { data: [], error: null };
     if (tErr) throw new Error(tErr.message);
+    // A lorry account sees its own ASSR legs by PLATE too, trip.lorry_id → plate (owner 2026-11-28).
+    const selfScope = { mode: 'self' as const, driverIds: scope.driverIds, helperIds: scope.helperIds, lorryPlates: scope.lorryPlates ?? new Set<string>() };
+    const plateByTrip = selfScope.lorryPlates.size
+      ? await lorryPlatesByIds(sb, ((trips ?? []) as Array<{ lorry_id?: string | null }>).map((t) => t.lorry_id ?? null))
+      : new Map<string, string>();
     const mine = new Set(((trips ?? []) as Array<Record<string, string | null>>)
-      .filter((t) => scopeMatchesAssignment({ mode: 'self', ...scope }, {
+      .filter((t) => scopeMatchesAssignment(selfScope, {
         driverIds: [t.driver_id ?? null], helperIds: [t.helper_1_id ?? null, t.helper_2_id ?? null],
+        lorryPlate: t.lorry_id ? plateByTrip.get(String(t.lorry_id)) ?? null : null,
       })).map((t) => t.id));
     const ownLegs = new Set(((stops ?? []) as Array<{ assr_case_id: number; stop_type: string; trip_id: string | null }>)
       .filter((s) => s.trip_id && mine.has(s.trip_id))
@@ -140,10 +129,6 @@ export async function ownServiceAndProjectRowKeys(
   return own;
 }
 
-/* GET /delivery-orders-mfg/:id/pod-photo/:n — the n-th proof-of-delivery photo of one DO,
-   for anyone who may read that DO (the route's area guard) in its company. The
-   photo sits in the shared houzs-erp bucket under the key the POD stored; no
-   page could show it before, so a delivered DO read as if it had no evidence. */
 export const doPodPhotoHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
   const sb = c.get('supabase');
   const { data, error } = await scopeToAllowedCompanies(
@@ -159,9 +144,6 @@ export const doPodPhotoHandler = async (c: Context<{ Bindings: Env; Variables: V
   return podPhotoResponse(obj);
 };
 
-/* Last-Modified carries when the photo reached storage, so the photos PDF can
-   print each photo's time: no table records a time per photo, and the crew
-   upload each one the moment it is picked. */
 export function podPhotoResponse(obj: R2ObjectBody): Response {
   const headers: Record<string, string> = {
     'content-type': obj.httpMetadata?.contentType ?? 'image/jpeg',

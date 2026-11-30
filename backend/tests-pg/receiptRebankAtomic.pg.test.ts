@@ -39,7 +39,7 @@ let readSql: Sql;
 const TABLES = [
   'scm.journal_entry_lines', 'scm.journal_entries', 'scm.accounts', 'scm.acc_account_roles', 'scm.mfg_sales_orders',
   'scm.mfg_sales_order_payments', 'scm.acc_official_receipts', 'scm.acc_bank_statement_matches', 'scm.acc_bank_month_locks',
-  'scm.doc_number_counters',
+  'scm.doc_number_counters', 'scm.acc_money_at_company',
 ];
 
 const PAY = (id: string, company_id = CO, so = 'SO-2610-001'): SoPaymentRow => ({
@@ -107,6 +107,11 @@ describePg('moving a receipt to another bank is one transaction', () => {
       CREATE TABLE scm.acc_official_receipts (company_id integer, status text, payment_source text, payment_id text, channel_account_code text);
       CREATE TABLE scm.acc_bank_statement_matches (company_id integer, je_no text);
       CREATE TABLE scm.acc_bank_month_locks (company_id integer, account_code text, period_month date, released_at timestamptz);
+      CREATE TABLE scm.acc_money_at_company (
+        id bigint, company_id integer, other_company_id integer, payment_source text, payment_id text, doc_no text, kind text,
+        gross_sen bigint, charge_sen bigint, from_account_code text, link_account_code text, other_line_id bigint, je_no text,
+        created_by text, created_at timestamptz
+      );
       CREATE TABLE scm.doc_number_counters (series text PRIMARY KEY, next_n integer NOT NULL, seed_source text, updated_at timestamptz);
       -- mig 0316's function body, verbatim.
       CREATE OR REPLACE FUNCTION scm.next_doc_no_n(p_series text, p_floor integer) RETURNS integer LANGUAGE sql VOLATILE AS $fn$

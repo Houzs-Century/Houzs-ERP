@@ -22,7 +22,6 @@ export type UnmatchedReport = {
   batchId: number;
   fileName: string | null;
   acquirerCode: string;
-  /** Its lines nobody has confirmed or set aside. */
   waitingLines: number;
 };
 
@@ -32,7 +31,6 @@ export type UnmatchedPayment = {
   docNo: string;
   customerName: string | null;
   salespersonName: string | null;
-  /** Who took the money — the payment's own collected_by; null when nobody was recorded. */
   collectedByName: string | null;
   paidOn: string;
   kind: 'card' | 'transfer';
@@ -40,20 +38,16 @@ export type UnmatchedPayment = {
   channel: string | null;
   amountSen: number;
   reference: string | null;
-  /** The document's Ref No. pair — the order's, or the invoice's own — raw, for customerRefOf.
-      Not `reference`, which is the code keyed with the money. */
   ref: string | null;
   customer_so_no: string | null;
   ageDays: number;
   state: UnmatchedState;
-  /** transfer: the money account its entry debits, and the last day that
-      account's uploaded statements reach (null = none uploaded). */
   bankAccountCode: string | null;
   statementUpTo: string | null;
-  /** transfer: its entry's number — the entry Bank money in may offer a bank line to. */
   jeNo?: string | null;
-  /** card: the report its line is on, when a line claims it. */
   report?: UnmatchedReport | null;
+  /** The card terminal the report line claiming it names (owner 2026-11-27). */
+  terminalId?: string | null;
 };
 
 export type UnmatchedPayments = { from: string; to: string; rows: UnmatchedPayment[] };
@@ -67,7 +61,6 @@ export type UnmatchedBankLine = {
   accountCode: string;
   bankName: string | null;
   bookedOn: string;
-  /** YYYY-MM — the month Bank statements opens it in. */
   month: string;
   description: string;
   reference: string | null;
@@ -75,9 +68,7 @@ export type UnmatchedBankLine = {
   what: BankLineWhat;
   kind: string;
   acquirerCode: string | null;
-  /** The decider's own sentence for it (card payout, QR money). */
   note: string | null;
-  /** TRANSFER: same-amount entries within the window no bank line holds, and the first few. */
   entryCount: number;
   entries: Array<{ jeNo: string; entryDate: string; doc: string | null; who: string | null; daysApart: number }>;
   ageDays: number;
@@ -123,7 +114,6 @@ export type PreviousPayment = PaymentRef & {
   customer: string | null;
   paidOn: string;
   method: string;
-  /** card: the bank it was keyed with; transfer: its sub-type. */
   channel: string | null;
   amountSen: number;
   reference: string | null;
@@ -143,7 +133,6 @@ export const usePreviousPayments = (enabled = true) => useQuery({
   retryDelay: 800,
 });
 
-/** Every list a mark changes: the two unmatched lists, Merchant Recon's watch list, the Cash Flow. */
 const refreshAfterMark = (qc: QueryClient) => {
   for (const key of ['previous-payments', 'unmatched-payments', 'settlement-watchlist']) void qc.invalidateQueries({ queryKey: [key] });
   void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('report-rp') });
@@ -166,5 +155,78 @@ export const useUndoPrevious = () => {
       '/accounting/previous-payments/undo', { method: 'POST', body: JSON.stringify({ payments }) },
     ),
     onSuccess: () => refreshAfterMark(qc),
+  });
+};
+
+/* ── Money another company holds (owner 2026-11-30: 我到时要自动tally) — a
+   customer's transfer into that company's bank or a swipe on its terminal,
+   booked to the account kept for it until that company pays it back. The rules
+   are the server's (backend acc/money-at-company). */
+
+export type MoneyAtRow = PaymentRef & {
+  docNo: string | null;
+  customer: string | null;
+  paidOn: string;
+  method: string;
+  channel: string | null;
+  reference: string | null;
+  kind: 'transfer' | 'card';
+  grossSen: number;
+  chargeSen: number;
+  owedSen: number;
+  holder: string;
+  accountCode: string;
+  jeNo: string | null;
+  markedBy: string | null;
+  markedAt: string;
+};
+
+/** A company this one keeps an account for, and where that account stands (debit: that company owes this one). */
+export type MoneyAtHolder = {
+  companyId: number;
+  code: string;
+  name: string;
+  accountCode: string;
+  accountName: string | null;
+  usable: boolean;
+  balanceSen: number;
+};
+
+/** One the server would not mark or put back, and why — its sentence is the screen's. */
+export type MoneyAtRefusal = PaymentRef & { docNo: string | null; message: string };
+
+export const useMoneyAt = (enabled = true) => useQuery({
+  queryKey: ['money-at-company'],
+  queryFn: () => authedFetch<{ self: string; rows: MoneyAtRow[]; holders: MoneyAtHolder[] }>('/accounting/money-at-company'),
+  enabled,
+  staleTime: 30_000,
+  retry: retryUnlessClientError,
+  retryDelay: 800,
+});
+
+const refreshAfterMoneyAt = (qc: QueryClient) => {
+  for (const key of ['money-at-company', 'unmatched-payments', 'unmatched-bank-lines', 'settlement-watchlist', 'bank-card-payments']) {
+    void qc.invalidateQueries({ queryKey: [key] });
+  }
+  void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('report-rp') });
+};
+
+export const useMarkMoneyAt = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { otherCompanyId: number; payments: PaymentRef[] }) => authedFetch<{
+      ok: boolean; holder: string; accountCode: string; marked: Array<PaymentRef & { docNo: string | null; owedSen: number }>; refused: MoneyAtRefusal[];
+    }>('/accounting/money-at-company', { method: 'POST', body: JSON.stringify(v) }),
+    onSuccess: () => refreshAfterMoneyAt(qc),
+  });
+};
+
+export const useUndoMoneyAt = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payments: PaymentRef[]) => authedFetch<{ ok: boolean; undone: number; refused: MoneyAtRefusal[] }>(
+      '/accounting/money-at-company/undo', { method: 'POST', body: JSON.stringify({ payments }) },
+    ),
+    onSuccess: () => refreshAfterMoneyAt(qc),
   });
 };
