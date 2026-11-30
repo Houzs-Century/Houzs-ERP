@@ -14,7 +14,7 @@ import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import {
   bookCompanyTransfers, cardAtChargeLines, cardAtLines, companyInLines, companyTransferOf, findMoneyAtCharges, listMoneyAt, markMoneyAt,
-  pickSwipe, undoMoneyAt, type SwipeLine,
+  matchReturns, pickSwipe, undoMoneyAt, type SwipeLine,
 } from '../src/acc/money-at-company';
 import { moneyAtCharges, moneyAtList, moneyAtMark, moneyAtUndo } from '../src/scm/routes/accounting-money-at-company';
 import { bankLineUndo } from '../src/scm/routes/accounting-bank';
@@ -44,6 +44,24 @@ describe('the rules', () => {
   test('charges found later: Dr charges, Cr the link account', () => {
     expect(cardAtChargeLines({ linkAccountCode: '350-0110', feeAccountCode: '900-T009' }, { docNo: 'B-SO-0201', chargeSen: 9600, holder: 'Houzs Century', acquirerCode: 'AEON', swipeDay: '2026-10-30', ref: 'A1001' })
       .map((l) => [l.accountCode, l.debitSen, l.creditSen])).toEqual([['900-T009', 9600, 0], ['350-0110', 0, 9600]]);
+  });
+
+  test('a transfer back pays the payments its voucher lines name, then the one payment at an amount; a line taking none is money sent beyond them', () => {
+    const claims = [
+      { key: 'a', docNo: 'B-SO-0001', owedSen: 210000 },
+      { key: 'b', docNo: 'B-SO-0002', owedSen: 165700 },
+      { key: 'c', docNo: 'B-SO-0003', owedSen: 331898 },
+      { key: 'd', docNo: 'B-SO-0004', owedSen: 164000 },
+      { key: 'e', docNo: 'B-SO-0005', owedSen: 164000 },
+    ];
+    const line = (lineNo: number, amountSen: number, description: string | null) => ({ pvNumber: 'HC-HPV-2611-900', lineNo, description, amountSen, on: '2026-11-13' });
+    const got = matchReturns(claims, [
+      line(1, 210000, 'REFUND (B-SO-0001)'), line(2, 165700, 'REFUND (B-SO-0002'), line(3, 349000, 'REFUND (B-SO-0002'),
+      line(4, 331898, 'REFUND (TNN0227)'), line(5, 164000, 'REFUND'),
+    ]);
+    expect([...got.paidBack.keys()].sort()).toEqual(['a', 'b', 'c']);
+    expect(got.paidBack.get('a')).toEqual({ pvNumber: 'HC-HPV-2611-900', on: '2026-11-13' });
+    expect(got.unmatched.map((l) => [l.lineNo, l.amountSen])).toEqual([[3, 349000], [5, 164000]]);
   });
 
   test('COMPANYIN: the bank in, the link account out', () => {
@@ -145,8 +163,8 @@ function harness(over: Record<string, Row[]> = {}) {
       { id: 'pv902', company_id: HOLDER, pv_number: 'HC-HPV-2611-902', status: 'POSTED', total_sen: 60000 },
     ],
     payment_voucher_lines: [
-      { pv_id: 'pv900', company_id: HOLDER, line_no: 1, debit_account_code: '350-0070', amount_sen: 200000 },
-      { pv_id: 'pv900', company_id: HOLDER, line_no: 2, debit_account_code: '350-0070', amount_sen: 290400 },
+      { pv_id: 'pv900', company_id: HOLDER, line_no: 1, debit_account_code: '350-0070', amount_sen: 200000, description: 'REFUND TO 2990 (B-SO-t1)' },
+      { pv_id: 'pv900', company_id: HOLDER, line_no: 2, debit_account_code: '350-0070', amount_sen: 290400, description: 'REFUND TO 2990 (TNN0001)' },
       { pv_id: 'pv901', company_id: HOLDER, line_no: 1, debit_account_code: '946-0000', amount_sen: 50000 },
       { pv_id: 'pv902', company_id: HOLDER, line_no: 1, debit_account_code: '350-0070', amount_sen: 60000 },
     ],
@@ -328,6 +346,22 @@ describe("Houzs's transfer back, on 2990's bank", () => {
     expect(db.acc_bank_statement_matches!.find((m) => m.bank_line_id === 701)).toMatchObject({ je_no: got.jeNos[0], amount_sen: 490400, match_reason: 'ref' });
     expect(db.acc_bank_statement_lines!.map((l) => [l.id, l.state])).toEqual([[700, 'POSTED'], [701, 'POSTED'], [702, 'OPEN'], [703, 'OPEN']]);
     expect(balance(db, '350-0110')).toBe(0);
+  });
+
+  test('the list says which payments it paid back, and what is still open', async () => {
+    const { sb } = harness();
+    await mark(sb, ['t1', 'c1']);
+    const before = await listMoneyAt(sb, OWNER);
+    const byId = (rows: Array<{ id: string; paidBack: unknown }>) => rows.map((r) => [r.id, r.paidBack]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    expect(before.ok && byId(before.rows)).toEqual([['c1', null], ['t1', null]]);
+    expect(before.ok && before.holders.map((h) => h.openSen)).toEqual([490400]);
+    await bookCompanyTransfers(sb, OWNER, { statementIds: [50] });
+    const after = await listMoneyAt(sb, OWNER);
+    if (!after.ok) throw new Error(after.reason);
+    expect(byId(after.rows)).toEqual([
+      ['c1', { pvNumber: 'HC-HPV-2611-900', on: '2026-11-13' }], ['t1', { pvNumber: 'HC-HPV-2611-900', on: '2026-11-13' }],
+    ]);
+    expect(after.holders.map((h) => [h.openSen, h.unmatchedReturns])).toEqual([[0, []]]);
   });
 
   test("a voucher paying other accounts, or another amount, waits for a person; the line's Undo reverses it", async () => {

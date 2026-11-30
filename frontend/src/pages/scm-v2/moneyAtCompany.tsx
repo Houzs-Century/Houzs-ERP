@@ -13,6 +13,7 @@
 // ----------------------------------------------------------------------------
 
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Building2, Search, Undo2 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { DataTable, type Column } from '../../components/DataTable';
@@ -107,20 +108,51 @@ export const MONEY_AT_COLUMNS: Column<MoneyAtRow>[] = [
   moneyColumn<MoneyAtRow>('owed', 'Owed', (r) => r.owedSen),
   { key: 'account', label: 'Account', render: (r) => r.accountCode, getValue: (r) => r.accountCode },
   { key: 'jeNo', label: 'Entry', render: (r) => r.jeNo ?? '—', getValue: (r) => r.jeNo ?? '' },
+  {
+    key: 'paidBack', label: 'Paid back',
+    render: (r) => (r.paidBack ? `${r.paidBack.pvNumber} · ${fmtDate(r.paidBack.on)}` : '—'),
+    getValue: (r) => (r.paidBack ? `${r.paidBack.pvNumber} ${r.paidBack.on}` : ''),
+  },
   { key: 'reference', label: 'Reference', render: (r) => r.reference ?? '—', getValue: (r) => r.reference ?? '', defaultHidden: true },
   { key: 'markedBy', label: 'Marked by', render: (r) => r.markedBy ?? '—', getValue: (r) => r.markedBy ?? '' },
   { key: 'markedOn', label: 'Marked on', render: (r) => fmtDate(r.markedAt.slice(0, 10)), getValue: (r) => r.markedAt.slice(0, 10), exportFormat: 'date' },
 ];
 
+const SHOWN = [
+  { key: 'open', label: 'Not paid back yet' },
+  { key: 'paid', label: 'Paid back' },
+  { key: 'all', label: 'All' },
+] as const;
+type Shown = (typeof SHOWN)[number]['key'];
+const shownOf = (v: string | null): Shown => SHOWN.find((x) => x.key === v)?.key ?? 'open';
+const inView = (r: MoneyAtRow, shown: Shown): boolean => shown === 'all' || (shown === 'paid') === (r.paidBack !== null);
+
+/** How the account's balance comes from the list: what is not paid back yet, less what was paid back for no payment
+    marked here — said only when the two agree, so it never explains a figure it cannot account for. */
+export const balanceWords = (h: Pick<MoneyAtHolder, 'name' | 'accountCode' | 'balanceSen' | 'openSen' | 'unmatchedReturns'>): string => {
+  const extra = h.unmatchedReturns.reduce((s, l) => s + l.amountSen, 0);
+  if (extra === 0 || h.openSen - extra !== h.balanceSen) return `${h.accountCode} · what is left after every transfer back`;
+  const pvs = [...new Set(h.unmatchedReturns.map((l) => l.pvNumber))].join(', ');
+  return `${fmt(h.openSen)} not paid back yet, less ${fmt(extra)} ${h.name} paid on ${pvs} for no payment marked here`;
+};
+
 /** The marked payments, where each account stands, ticks, and Undo for the ticked. */
 export const MoneyAtList = () => {
   const q = useMoneyAt();
-  const rows = q.data?.rows ?? null;
+  const [params, setParams] = useSearchParams();
+  const shown = shownOf(params.get('back'));
+  const show = (k: Shown) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (k === 'open') next.delete('back'); else next.set('back', k);
+    return next;
+  }, { replace: true });
+  const all = q.data?.rows ?? null;
+  const rows = all === null ? null : all.filter((r) => inView(r, shown));
   const ticks = usePaymentTicks((rows ?? []).map((r) => `${r.source}:${r.id}`));
   const undo = useUndoMoneyAt();
   const charges = useFindMoneyAtCharges();
   const [result, setResult] = useState<PressResult | null>(null);
-  const pending = (rows ?? []).filter(chargePending).map((r): PaymentRef => ({ source: r.source, id: r.id }));
+  const pending = (all ?? []).filter(chargePending).map((r): PaymentRef => ({ source: r.source, id: r.id }));
   const findCharges = () => {
     if (pending.length === 0 || charges.isPending) return;
     charges.mutate(pending, {
@@ -158,12 +190,20 @@ export const MoneyAtList = () => {
               <div key={h.companyId} className={top.card} style={{ gridColumn: 'span 2' }} data-testid="money-at-standing">
                 <div className={top.cardHead}><span className={top.cardName} style={{ whiteSpace: 'normal' }}>{s.who}</span></div>
                 <div className={top.count}>{fmt(s.sen)}</div>
-                <div className={top.countLabel}>{`${h.accountCode} · what is left after every transfer back`}</div>
+                <div className={top.countLabel}>{balanceWords(h)}</div>
               </div>
             );
           })}
         </div>
       )}
+      <div className={top.headRow} role="group" aria-label="Paid back filter">
+        {SHOWN.map((c) => (
+          <button key={c.key} type="button" aria-pressed={shown === c.key}
+            className={`${top.chip} ${shown === c.key ? top.chipOn : ''}`} onClick={() => show(c.key)}>
+            {`${c.label} (${(all ?? []).filter((r) => inView(r, c.key)).length})`}
+          </button>
+        ))}
+      </div>
       <PressNote result={result} />
       <DataTable<MoneyAtRow>
         tableId="money-at-company"
@@ -186,7 +226,7 @@ export const MoneyAtList = () => {
         rows={rows}
         loading={q.isLoading}
         error={q.isError ? 'The payments another company holds did not load.' : null}
-        emptyLabel="No payment is marked as money another company holds."
+        emptyLabel={shown === 'open' ? 'No marked payment without a transfer back matched to it.' : 'No payment here.'}
         getRowKey={(r) => `${r.source}:${r.id}`}
       />
     </div>

@@ -180,7 +180,11 @@ export type MoneyAtRow = PaymentRef & {
   jeNo: string | null;
   markedBy: string | null;
   markedAt: string;
+  paidBack: { pvNumber: string; on: string } | null;
 };
+
+/** A voucher line of a transfer back that paid none of the payments marked here. */
+export type MoneyAtReturnLine = { pvNumber: string; lineNo: number; description: string | null; amountSen: number; on: string };
 
 /** A company this one keeps an account for, and where that account stands (debit: that company owes this one). */
 export type MoneyAtHolder = {
@@ -191,6 +195,8 @@ export type MoneyAtHolder = {
   accountName: string | null;
   usable: boolean;
   balanceSen: number;
+  openSen: number;
+  unmatchedReturns: MoneyAtReturnLine[];
 };
 
 /** One the server would not mark or put back, and why — its sentence is the screen's. */

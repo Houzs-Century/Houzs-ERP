@@ -484,7 +484,7 @@ async function insertClaim(
   const { data, error } = await sb.from(MONEY_AT_TABLE).insert({
     company_id: companyId, other_company_id: holder.companyId, payment_source: pay.source, payment_id: pay.id, doc_no: pay.docNo,
     kind: c.kind, gross_sen: pay.amountSen, charge_sen: c.chargeSen, from_account_code: c.fromAccountCode,
-    link_account_code: holder.accountCode, other_line_id: c.otherLineId, created_by: c.actor,
+    link_account_code: holder.accountCode, other_line_id: c.otherLineId, created_by: c.actor, created_at: new Date().toISOString(),
   }).select('id').single();
   if (error) {
     const msg = String(error.message ?? error);
@@ -604,9 +604,83 @@ export async function findMoneyAtCharges(
 export type MoneyAtListRow = MoneyAtRef & {
   docNo: string | null; customer: string | null; paidOn: string; method: string; channel: string | null; reference: string | null;
   kind: 'transfer' | 'card'; grossSen: number; chargeSen: number; owedSen: number; chargeKnown: boolean; holder: string; accountCode: string;
-  jeNo: string | null; markedBy: string | null; markedAt: string;
+  jeNo: string | null; markedBy: string | null; markedAt: string; paidBack: { pvNumber: string; on: string } | null;
 };
-export type MoneyAtHolder = { companyId: number; code: string; name: string; accountCode: string; accountName: string | null; usable: boolean; balanceSen: number };
+/** `openSen`: what the payments not paid back yet are owed; `unmatchedReturns`: voucher lines of a transfer back that
+    paid none of the payments marked here (money sent beyond them). */
+export type MoneyAtHolder = {
+  companyId: number; code: string; name: string; accountCode: string; accountName: string | null; usable: boolean; balanceSen: number;
+  openSen: number; unmatchedReturns: ReturnLine[];
+};
+
+/** One line of the voucher a linked company paid this one back with, dated by the bank credit. */
+export type ReturnLine = { pvNumber: string; lineNo: number; description: string | null; amountSen: number; on: string };
+export type ClaimForReturn = { key: string; docNo: string | null; owedSen: number };
+
+/** Which marked payments the transfers back paid. Each voucher line, oldest first, takes the payment whose document it
+    names at the same amount; the lines left take the one payment still open at their amount, when only one is. A line
+    taking none is money paid back for no payment marked here. */
+export function matchReturns(claims: readonly ClaimForReturn[], lines: readonly ReturnLine[]): {
+  paidBack: Map<string, { pvNumber: string; on: string }>; unmatched: ReturnLine[];
+} {
+  const open = new Map(claims.map((c) => [c.key, c]));
+  const paidBack = new Map<string, { pvNumber: string; on: string }>();
+  const take = (c: ClaimForReturn, l: ReturnLine) => { paidBack.set(c.key, { pvNumber: l.pvNumber, on: l.on }); open.delete(c.key); };
+  const ordered = [...lines].sort((a, b) => a.on.localeCompare(b.on) || a.pvNumber.localeCompare(b.pvNumber) || a.lineNo - b.lineNo);
+  const left: ReturnLine[] = [];
+  for (const l of ordered) {
+    const words = String(l.description ?? '').toUpperCase();
+    const named = [...open.values()].find((c) => c.docNo != null && c.owedSen === l.amountSen && words.includes(c.docNo.toUpperCase()));
+    if (named) take(named, l); else left.push(l);
+  }
+  const unmatched: ReturnLine[] = [];
+  for (const l of left) {
+    const same = [...open.values()].filter((c) => c.owedSen === l.amountSen);
+    if (same.length === 1) take(same[0]!, l); else unmatched.push(l);
+  }
+  return { paidBack, unmatched };
+}
+
+async function loadReturns(sb: Sb, companyId: number, links: readonly CompanyLink[]): Promise<{ ok: true; byHolder: Map<number, ReturnLine[]> } | Fail> {
+  const byHolder = new Map<number, ReturnLine[]>();
+  if (links.length === 0) return { ok: true, byHolder };
+  const jes = await paginateAll<Rec>((f, t) => sb.from('journal_entries').select('id, je_no, entry_date, narration, reversed')
+    .eq('company_id', companyId).eq('source_type', COMPANYIN).eq('posted', true).order('id').range(f, t));
+  if (jes.error) return { ok: false, reason: `transfers back: ${jes.error.message}` };
+  const live = (jes.data ?? []).filter((e) => e.reversed !== true);
+  if (live.length === 0) return { ok: true, byHolder };
+  const legs = await chunkIn<Rec>(live.map((e) => String(e.id)), (b, f, t) => sb.from('journal_entry_lines')
+    .select('journal_entry_id, account_code, credit_sen').eq('company_id', companyId).in('journal_entry_id', b).order('journal_entry_id').range(f, t));
+  if (legs.error) return { ok: false, reason: `transfer back lines: ${legs.error.message}` };
+  const holderOfAccount = new Map(links.map((l) => [l.accountCode, l]));
+  const wanted = new Map<number, Map<string, string>>();
+  for (const e of live) {
+    const leg = legs.data.find((l) => String(l.journal_entry_id) === String(e.id) && Number(l.credit_sen ?? 0) > 0 && holderOfAccount.has(String(l.account_code)));
+    const holder = leg ? holderOfAccount.get(String(leg.account_code)) : undefined;
+    if (!holder) continue;
+    const nos = wanted.get(holder.companyId) ?? new Map<string, string>();
+    for (const no of voucherNumbersIn(String(e.narration ?? ''))) nos.set(no, day(e.entry_date));
+    wanted.set(holder.companyId, nos);
+  }
+  for (const [holderId, nos] of wanted) {
+    const pvs = await chunkIn<Rec>([...nos.keys()], (b, f, t) => sb.from('payment_vouchers').select('id, pv_number')
+      .eq('company_id', holderId).in('pv_number', b).order('id').range(f, t));
+    if (pvs.error) return { ok: false, reason: `vouchers paying this company back: ${pvs.error.message}` };
+    if (pvs.data.length === 0) continue;
+    const pvLines = await chunkIn<Rec>(pvs.data.map((p) => String(p.id)), (b, f, t) => sb.from('payment_voucher_lines')
+      .select('pv_id, line_no, description, amount_sen').eq('company_id', holderId).in('pv_id', b).order('pv_id').range(f, t));
+    if (pvLines.error) return { ok: false, reason: `voucher lines paying this company back: ${pvLines.error.message}` };
+    const numberOf = new Map(pvs.data.map((p) => [String(p.id), String(p.pv_number).toUpperCase()]));
+    byHolder.set(holderId, pvLines.data.map((l) => {
+      const pvNumber = numberOf.get(String(l.pv_id)) ?? '';
+      return {
+        pvNumber, lineNo: Number(l.line_no ?? 0), description: l.description == null ? null : String(l.description),
+        amountSen: Number(l.amount_sen ?? 0), on: nos.get(pvNumber) ?? '',
+      };
+    }));
+  }
+  return { ok: true, byHolder };
+}
 
 /** Every payment of this company whose money another company holds, the last marked first, and where each link account stands. */
 export async function listMoneyAt(sb: Sb, companyId: number): Promise<{ ok: true; self: string; rows: MoneyAtListRow[]; holders: MoneyAtHolder[] } | Fail> {
@@ -627,6 +701,19 @@ export async function listMoneyAt(sb: Sb, companyId: number): Promise<{ ok: true
   if (balances.error) return { ok: false, reason: `account balances: ${balances.error.message}` };
   const balanceOf = new Map(((balances.data ?? []) as Rec[]).map((b) => [String(b.account_code), Number(b.total_debit_sen ?? 0) - Number(b.total_credit_sen ?? 0)]));
   const nameOf = new Map(links.links.map((l) => [l.companyId, l.name]));
+  const returns = await loadReturns(sb, companyId, links.links);
+  if (!returns.ok) return returns;
+  const paidBack = new Map<string, { pvNumber: string; on: string }>();
+  const unmatchedOf = new Map<number, ReturnLine[]>();
+  for (const l of links.links) {
+    const mine = claims.filter((r) => Number(r.other_company_id) === l.companyId).map((r) => ({
+      key: moneyAtKey(r.payment_source, r.payment_id), docNo: pays.facts.get(moneyAtKey(r.payment_source, r.payment_id))?.docNo ?? r.doc_no,
+      owedSen: Number(r.gross_sen) - Number(r.charge_sen),
+    }));
+    const matched = matchReturns(mine, returns.byHolder.get(l.companyId) ?? []);
+    for (const [k, v] of matched.paidBack) paidBack.set(k, v);
+    unmatchedOf.set(l.companyId, matched.unmatched);
+  }
   const out: MoneyAtListRow[] = [];
   for (const r of claims) {
     const p = pays.facts.get(moneyAtKey(r.payment_source, r.payment_id));
@@ -637,6 +724,7 @@ export async function listMoneyAt(sb: Sb, companyId: number): Promise<{ ok: true
       chargeKnown: r.kind === 'transfer' || r.other_line_id != null,
       holder: nameOf.get(Number(r.other_company_id)) ?? String(r.other_company_id), accountCode: r.link_account_code,
       jeNo: r.je_no, markedBy: r.created_by, markedAt: r.created_at,
+      paidBack: paidBack.get(moneyAtKey(r.payment_source, r.payment_id)) ?? null,
     });
   }
   out.sort((a, b) => b.markedAt.localeCompare(a.markedAt) || (a.docNo ?? '').localeCompare(b.docNo ?? ''));
@@ -644,7 +732,11 @@ export async function listMoneyAt(sb: Sb, companyId: number): Promise<{ ok: true
     ok: true,
     self,
     rows: out,
-    holders: links.links.map((l) => ({ ...l, balanceSen: balanceOf.get(l.accountCode) ?? 0 })),
+    holders: links.links.map((l) => ({
+      ...l, balanceSen: balanceOf.get(l.accountCode) ?? 0,
+      openSen: out.filter((r) => r.accountCode === l.accountCode && r.paidBack === null).reduce((sum, r) => sum + r.owedSen, 0),
+      unmatchedReturns: unmatchedOf.get(l.companyId) ?? [],
+    })),
   };
 }
 

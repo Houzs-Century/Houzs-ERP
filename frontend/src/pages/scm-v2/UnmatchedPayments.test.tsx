@@ -74,12 +74,16 @@ const undoMutate = vi.fn();
 const HELD = [
   { source: 'SOPAY' as const, id: 'h-1', docNo: 'B-SO-0101', customer: 'Held Customer', paidOn: '2026-10-07', method: 'transfer', channel: 'Bank Transfer',
     reference: null, kind: 'transfer' as const, grossSen: 200_000, chargeSen: 0, owedSen: 200_000, chargeKnown: true, holder: 'Houzs Century',
-    accountCode: '350-0110', jeNo: 'JE-2610-9001', markedBy: 'Finance', markedAt: '2026-11-30T05:00:00Z' },
+    accountCode: '350-0110', jeNo: 'JE-2610-9001', markedBy: 'Finance', markedAt: '2026-11-30T05:00:00Z',
+    paidBack: { pvNumber: 'HC-HPV-2611-900', on: '2026-11-13' } },
   { source: 'SOPAY' as const, id: 'h-2', docNo: 'B-SO-0202', customer: 'Card Customer', paidOn: '2026-11-13', method: 'installment', channel: null,
     reference: 'Z1', kind: 'card' as const, grossSen: 164_000, chargeSen: 0, owedSen: 164_000, chargeKnown: false, holder: 'Houzs Century',
-    accountCode: '350-0110', jeNo: 'JE-2611-9002', markedBy: 'Finance', markedAt: '2026-11-30T05:01:00Z' },
+    accountCode: '350-0110', jeNo: 'JE-2611-9002', markedBy: 'Finance', markedAt: '2026-11-30T05:01:00Z', paidBack: null },
 ];
-const HOLDERS = [{ companyId: 1, code: 'HOUZS', name: 'Houzs Century', accountCode: '350-0110', accountName: null, usable: true, balanceSen: -120_000 }];
+const HOLDERS = [{
+  companyId: 1, code: 'HOUZS', name: 'Houzs Century', accountCode: '350-0110', accountName: null, usable: true, balanceSen: -185_000,
+  openSen: 164_000, unmatchedReturns: [{ pvNumber: 'HC-HPV-2611-900', lineNo: 8, description: 'REFUND', amountSen: 349_000, on: '2026-11-13' }],
+}];
 const markHeld = vi.fn();
 const undoHeld = vi.fn();
 const findCharges = vi.fn();
@@ -507,13 +511,17 @@ describe('Money at another company', () => {
     expect(screen.getByText('2990-SO-2608-069: its entry is matched on the 310-0020 statement.')).toBeTruthy();
   });
 
-  test('a list of their own, saying who owes whom how much, where Undo puts one back', () => {
+  test('a list of their own, the ones not paid back first, saying who owes whom how much, where Undo puts one back', () => {
     draw('/scm/unmatched-payments?list=held');
-    expect(tab(/^Money at another company\s*2/).getAttribute('aria-selected')).toBe('true');
-    expect(tab(/^Money at another company/).textContent).toContain('owes Houzs Century RM 1,200.00');
+    expect(tab(/^Money at another company\s*1/).getAttribute('aria-selected')).toBe('true');
+    expect(tab(/^Money at another company/).textContent).toContain('owes Houzs Century RM 1,850.00');
     const standing = screen.getByTestId('money-at-standing');
     expect(standing.textContent).toContain("2990's Home owes Houzs Century");
-    expect(standing.textContent).toContain('RM 1,200.00');
+    expect(standing.textContent).toContain('RM 1,850.00');
+    expect(standing.textContent).toContain('RM 1,640.00 not paid back yet, less RM 3,490.00 Houzs Century paid on HC-HPV-2611-900 for no payment marked here');
+    expect(screen.queryAllByText('B-SO-0101').filter((el) => el.closest('[hidden]') == null)).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Paid back (1)' }));
+    expect(within(rowOf('B-SO-0101')).getByText(/^HC-HPV-2611-900 · /)).toBeTruthy();
     const row = within(rowOf('B-SO-0101'));
     expect(row.getByText('Held Customer')).toBeTruthy();
     expect(row.getByText('Transfer · Bank Transfer')).toBeTruthy();
