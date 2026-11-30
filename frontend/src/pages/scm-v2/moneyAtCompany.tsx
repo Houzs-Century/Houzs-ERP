@@ -226,7 +226,7 @@ export const MoneyAtList = () => {
         rows={rows}
         loading={q.isLoading}
         error={q.isError ? 'The payments another company holds did not load.' : null}
-        emptyLabel={shown === 'open' ? 'Every payment marked here is paid back.' : 'No payment here.'}
+        emptyLabel={shown === 'open' ? 'No marked payment without a transfer back matched to it.' : 'No payment here.'}
         getRowKey={(r) => `${r.source}:${r.id}`}
       />
     </div>
