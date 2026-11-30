@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   canSaveSalesReport,
   collectReport,
+  isSalesReportNote,
   indexOrdersByToken,
   matchBill,
   matchBills,
@@ -62,6 +63,20 @@ describe("canSaveSalesReport", () => {
     expect(canSaveSalesReport({ position_name: "Owner", email: "hello@houzscentury.com" }, attendees)).toBe(true);
     const mixedAttendees = new Set(["Mixed@case.com"]);
     expect(canSaveSalesReport({ position_name: "Driver", role_name: "Driver", email: "mixed@case.com" }, mixedAttendees)).toBe(false);
+  });
+});
+
+describe("isSalesReportNote", () => {
+  test("a bill-list message and a summary-total message are reports", () => {
+    expect(isSalesReportNote("9/10\n1. HC13161 RM10,500 CH")).toBe(true);
+    expect(isSalesReportNote("JB @ Sutera Mall 9-11/10\n9/10:RM10,500\n10/10:RM37,865+2883\nTotal RM48,185+2883")).toBe(true);
+    expect(isSalesReportNote("Total RM 1,000")).toBe(true);
+  });
+  test("plain chat, empty and null are not reports", () => {
+    expect(isSalesReportNote("Decoration done, booth ready by 9am")).toBe(false);
+    expect(isSalesReportNote("ok noted, thanks")).toBe(false);
+    expect(isSalesReportNote("")).toBe(false);
+    expect(isSalesReportNote(null)).toBe(false);
   });
 });
 

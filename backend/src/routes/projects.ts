@@ -57,6 +57,7 @@ import {
 } from "../services/projects";
 import { autoTickChecklistOnUpload, autoTickPhasePhoto } from "../services/checklistAutoTick";
 import { canCreateEvent, getPmsAccess, financeHiddenForUser, isFinanceViewer, isSalesUser } from "../services/pmsAccess";
+import { canSaveSalesReport, isSalesReportNote } from "./lib/sales-report-bills";
 import { scopeSalesReportsForUser } from "../services/orgScope";
 import { audit } from "../services/audit";
 import { hasPermission, holdsChecklistApproval, EXPLICIT_APPROVAL_KEYS } from "../services/permissions";
@@ -2328,6 +2329,16 @@ app.get("/:id/activity", requirePageAccess("projects.list"), async (c) => {
       "finance_line_remove",
     ]);
     activity = activity.filter((r) => !HIDDEN_ACTIONS.has(r.action));
+  }
+  // Sales-report content strip (owner 2026-11-26): a chat note that IS the sales
+  // report (a bill list or a summary total) is money and must not be read by
+  // anyone outside the save cohort — same gate as the Save/Void controls
+  // (canSaveSalesReport). The global tier only (attendeeEmails = null): the named
+  // list is Owner/Weisiang/Ummu/Loo + Sales Director + Sales Person + Finance
+  // Manager. Plain chat is never a report, so it is never dropped. One endpoint,
+  // both phone and desktop.
+  if (!canSaveSalesReport(user, null)) {
+    activity = activity.filter((r) => r.action !== "note" || !isSalesReportNote(r.note));
   }
   return c.json({ data: activity });
 });
