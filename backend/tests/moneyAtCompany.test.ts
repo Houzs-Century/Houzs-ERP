@@ -13,10 +13,10 @@ import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import {
-  bookCompanyTransfers, cardAtLines, companyInLines, companyTransferOf, listMoneyAt, markMoneyAt, pickSwipe, undoMoneyAt,
-  type SwipeLine,
+  bookCompanyTransfers, cardAtChargeLines, cardAtLines, companyInLines, companyTransferOf, findMoneyAtCharges, listMoneyAt, markMoneyAt,
+  pickSwipe, undoMoneyAt, type SwipeLine,
 } from '../src/acc/money-at-company';
-import { moneyAtList, moneyAtMark, moneyAtUndo } from '../src/scm/routes/accounting-money-at-company';
+import { moneyAtCharges, moneyAtList, moneyAtMark, moneyAtUndo } from '../src/scm/routes/accounting-money-at-company';
 import { bankLineUndo } from '../src/scm/routes/accounting-bank';
 import { paymentReconciliation } from '../src/acc/payment-reconciled';
 import { loadSettledKeysFor } from '../src/acc/settled-keys';
@@ -39,6 +39,11 @@ describe('the rules', () => {
       { docNo: 'B-SO-0201', grossSen: 300000, chargeSen: 0, holder: 'Houzs Century', acquirerCode: 'AEON', swipeDay: '2026-10-30', ref: null },
     );
     expect(free.map((l) => l.accountCode)).toEqual(['350-0110', '326-0000']);
+  });
+
+  test('charges found later: Dr charges, Cr the link account', () => {
+    expect(cardAtChargeLines({ linkAccountCode: '350-0110', feeAccountCode: '900-T009' }, { docNo: 'B-SO-0201', chargeSen: 9600, holder: 'Houzs Century', acquirerCode: 'AEON', swipeDay: '2026-10-30', ref: 'A1001' })
+      .map((l) => [l.accountCode, l.debitSen, l.creditSen])).toEqual([['900-T009', 9600, 0], ['350-0110', 0, 9600]]);
   });
 
   test('COMPANYIN: the bank in, the link account out', () => {
@@ -160,6 +165,7 @@ function harness(over: Record<string, Row[]> = {}) {
   app.get('/money-at-company', moneyAtList as never);
   app.post('/money-at-company', moneyAtMark as never);
   app.post('/money-at-company/undo', moneyAtUndo as never);
+  app.post('/money-at-company/charges', moneyAtCharges as never);
   app.post('/bank/lines/:id/undo', bankLineUndo as never);
   return { app, sb, db };
 }
@@ -233,17 +239,49 @@ describe('a payment whose money Houzs holds', () => {
     const early = harness();
     early.db.mfg_sales_order_payments!.find((p) => p.id === 'c1')!.paid_at = '2026-10-20';
     const none = await mark(early.sb, ['c1']);
-    expect(none.ok && none.refused.map((r) => r.id)).toEqual(['c1']);
+    expect(none.ok && none.marked.map((m) => [m.id, m.chargeKnown])).toEqual([['c1', false]]);
   });
 
-  test('refused, each in words: matched on the bank, no swipe on the report, already marked, no link', async () => {
+  test("a line whose reference is another payment's approval code is never taken by a payment without it", async () => {
+    const { sb, db } = harness();
+    const c4 = receipt('c4', '2990-JE-2610-9006', '2026-10-30', '326-0000', 300000);
+    db.mfg_sales_orders!.push({ doc_no: 'B-SO-c4', company_id: OWNER, debtor_name: 'Customer c4', customer_id: 'cust-c4', debtor_code: null, phone: null });
+    db.mfg_sales_order_payments!.push(payment('c4', { paid_at: '2026-10-30', amount_sen: 300000, method: 'installment', merchant_provider: 'AEON', online_type: null, approval_code: 'X9' }));
+    db.journal_entries!.push(c4.je);
+    db.journal_entry_lines!.push(...c4.lines);
+    const got = await mark(sb, ['c4']);
+    expect(got.ok && got.marked.map((m) => [m.id, m.chargeKnown, m.owedSen])).toEqual([['c4', false, 300000]]);
+    const then = await mark(sb, ['c1']);
+    expect(then.ok && then.marked.map((m) => [m.id, m.chargeKnown, m.owedSen])).toEqual([['c1', true, 290400]]);
+    expect(db.acc_money_at_company!.map((r) => [r.payment_id, r.other_line_id])).toEqual([['c4', null], ['c1', 31]]);
+  });
+
+  test("not on the other company's reports yet: booked at its gross, and Find charges books what was kept once the report is there", async () => {
+    const { sb, db } = harness();
+    const got = await mark(sb, ['c2']);
+    expect(got.ok && got.marked.map((m) => [m.id, m.chargeKnown, m.owedSen])).toEqual([['c2', false, 777700]]);
+    const claim = db.acc_money_at_company![0]!;
+    expect(standing(db, 'SETTLEAT', `SETTLEAT-${String(claim.id)}`)).toEqual([['350-0110', 777700, 0], ['326-0000', 0, 777700]]);
+    expect(await findMoneyAtCharges(sb, OWNER, null)).toMatchObject({ ok: true, found: 0, missing: [{ id: 'c2' }] });
+
+    db.acc_settlement_rows!.push({ id: 41, batch_id: 901, company_id: HOLDER, acquirer_code: 'AEON', txn_date: '2026-11-02', ref: 'Q7', gross_sen: 777700, fee_sen: 9332, bucket: 'NEEDS_CONFIRM', channel: null, sold_by_company_id: null });
+    db.acc_settlement_batches!.push({ id: 901, company_id: HOLDER, acquirer_code: 'AEON', adjustment_sen: 0 });
+    expect(await findMoneyAtCharges(sb, OWNER, null)).toEqual({ ok: true, found: 1, missing: [] });
+    expect(standing(db, 'SETTLEAT', `SETTLEAT-${String(claim.id)}-FEE`)).toEqual([['900-T009', 9332, 0], ['350-0110', 0, 9332]]);
+    expect(db.acc_money_at_company![0]).toMatchObject({ other_line_id: 41, charge_sen: 9332 });
+    expect(balance(db, '350-0110')).toBe(768368);
+
+    expect(await undoMoneyAt(sb, OWNER, [{ source: 'SOPAY', id: 'c2' }], null)).toEqual({ ok: true, undone: 1, refused: [] });
+    expect([balance(db, '350-0110'), balance(db, '900-T009'), balance(db, '326-0000')]).toEqual([0, 0, 1077700]);
+  });
+
+  test('refused, each in words: matched on the bank, already marked, no link', async () => {
     const { sb } = harness();
-    const first = await mark(sb, ['t2', 'c2']);
+    const first = await mark(sb, ['t2']);
     if (!first.ok) throw new Error(first.reason);
     expect(first.marked).toEqual([]);
     expect(first.refused.map((r) => r.message)).toEqual([
       'B-SO-t2: its entry 2990-JE-2610-9002 is matched on the 310-0020 statement, so the money reached this company\'s bank. Undo that match first if it is wrong.',
-      "B-SO-c2: no swipe of RM 7,777.00 near 2026-10-30 is on Houzs Century's uploaded card reports. Upload that report, or check the payment.",
     ]);
     await mark(sb, ['t1']);
     const again = await mark(sb, ['t1']);
@@ -318,6 +356,9 @@ describe('the doors', () => {
     });
     const undone = await post(app, '/money-at-company/undo', { payments: [{ source: 'SOPAY', id: 't1' }] });
     expect(await undone.json()).toEqual({ ok: true, undone: 1, refused: [] });
+    await post(app, '/money-at-company', { otherCompanyId: HOLDER, payments: [{ source: 'SOPAY', id: 'c2' }] });
+    const charges = await post(app, '/money-at-company/charges', { payments: [{ source: 'SOPAY', id: 'c2' }] });
+    expect(await charges.json()).toMatchObject({ ok: true, found: 0, missing: [{ id: 'c2' }] });
   });
 
   test('refuse a bad body, no company, and anyone without the bank permission', async () => {

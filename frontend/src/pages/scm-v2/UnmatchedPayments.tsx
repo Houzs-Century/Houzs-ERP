@@ -39,7 +39,7 @@ import top from './MerchantReports.module.css';
 import { useSettlementBatchDetails, useSettlementBatches } from './settlement-queries';
 import { useMoneyAt, usePreviousPayments, useUnmatchedBankLines, useUnmatchedPayments, type UnmatchedBankLine } from './unmatched-payments-queries';
 import { MarkPreviousButton, PressNote, PreviousRecordsList, usePaymentTicks, type PressResult } from './previousRecords';
-import { MONEY_AT_ABOUT, MarkMoneyAtButtons, MoneyAtList } from './moneyAtCompany';
+import { MONEY_AT_ABOUT, MarkMoneyAtButtons, MoneyAtList, standingShort } from './moneyAtCompany';
 import {
   BANK_COLUMNS, BANK_KINDS, LISTS, PAYMENT_COLUMNS, PAYMENT_STAGES, REPORT_COLUMNS, REPORT_STATUSES, reportLinesOf, withSameMoney,
   type ListKey, type PaymentRow, type ReportLineRow,
@@ -308,7 +308,9 @@ export const UnmatchedPayments = () => {
             <div className={`${top.count} ${heldQ.data?.rows.length === 0 ? top.countZero : ''}`}>
               {heldQ.data ? heldQ.data.rows.length : '…'}
             </div>
-            <div className={top.countLabel}>its bank or terminal took it · taken in when it pays back</div>
+            <div className={top.countLabel}>
+              {(heldQ.data?.holders ?? []).length > 0 ? heldQ.data!.holders.map(standingShort).join(' · ') : 'its bank or terminal took it · taken in when it pays back'}
+            </div>
           </button>
         </div>
 

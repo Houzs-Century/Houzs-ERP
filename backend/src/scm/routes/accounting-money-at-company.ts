@@ -11,13 +11,16 @@
 //        [{ source, id }] } — mark them; the ones the rules refuse come back
 //        with their reason
 //   POST /accounting/money-at-company/undo   { payments: [...] } — put back
+//   POST /accounting/money-at-company/charges { payments: [...] } — look for
+//        the swipe of each marked card payment whose charges are not known
+//        yet, on the other company's reports, and book what it kept
 // ----------------------------------------------------------------------------
 
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
-import { listMoneyAt, markMoneyAt, undoMoneyAt, type MoneyAtRef } from '../../acc/money-at-company';
+import { findMoneyAtCharges, listMoneyAt, markMoneyAt, undoMoneyAt, type MoneyAtRef } from '../../acc/money-at-company';
 import { rebankTxFor } from '../../acc/rebank-transaction';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -83,4 +86,14 @@ export const moneyAtUndo = async (c: Ctx): Promise<Response> => {
   const got = await undoMoneyAt(c.get('supabase'), at.companyId, body.refs, rebankTxFor(c.env));
   if (!got.ok) return c.json({ error: 'save_failed', reason: got.reason }, 500);
   return c.json({ ok: true, undone: got.undone, refused: got.refused });
+};
+
+export const moneyAtCharges = async (c: Ctx): Promise<Response> => {
+  const at = gate(c);
+  if (!at.ok) return at.response;
+  const body = await bodyOf(c);
+  if (!body.ok) return body.response;
+  const got = await findMoneyAtCharges(c.get('supabase'), at.companyId, body.refs);
+  if (!got.ok) return c.json({ error: 'save_failed', reason: got.reason }, 500);
+  return c.json({ ok: true, found: got.found, missing: got.missing });
 };

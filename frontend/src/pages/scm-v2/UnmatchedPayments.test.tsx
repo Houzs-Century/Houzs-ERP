@@ -73,12 +73,16 @@ const undoMutate = vi.fn();
 /* Money another company holds (owner 2026-11-30), figures invented. */
 const HELD = [
   { source: 'SOPAY' as const, id: 'h-1', docNo: 'B-SO-0101', customer: 'Held Customer', paidOn: '2026-10-07', method: 'transfer', channel: 'Bank Transfer',
-    reference: null, kind: 'transfer' as const, grossSen: 200_000, chargeSen: 0, owedSen: 200_000, holder: 'Houzs Century', accountCode: '350-0110',
-    jeNo: 'JE-2610-9001', markedBy: 'Finance', markedAt: '2026-11-30T05:00:00Z' },
+    reference: null, kind: 'transfer' as const, grossSen: 200_000, chargeSen: 0, owedSen: 200_000, chargeKnown: true, holder: 'Houzs Century',
+    accountCode: '350-0110', jeNo: 'JE-2610-9001', markedBy: 'Finance', markedAt: '2026-11-30T05:00:00Z' },
+  { source: 'SOPAY' as const, id: 'h-2', docNo: 'B-SO-0202', customer: 'Card Customer', paidOn: '2026-11-13', method: 'installment', channel: null,
+    reference: 'Z1', kind: 'card' as const, grossSen: 164_000, chargeSen: 0, owedSen: 164_000, chargeKnown: false, holder: 'Houzs Century',
+    accountCode: '350-0110', jeNo: 'JE-2611-9002', markedBy: 'Finance', markedAt: '2026-11-30T05:01:00Z' },
 ];
 const HOLDERS = [{ companyId: 1, code: 'HOUZS', name: 'Houzs Century', accountCode: '350-0110', accountName: null, usable: true, balanceSen: -120_000 }];
 const markHeld = vi.fn();
 const undoHeld = vi.fn();
+const findCharges = vi.fn();
 
 const asked: Array<[string, string]> = [];
 vi.mock('./unmatched-payments-queries', async (importOriginal) => ({
@@ -94,6 +98,7 @@ vi.mock('./unmatched-payments-queries', async (importOriginal) => ({
   useMoneyAt: () => ({ data: { self: "2990's Home", rows: HELD, holders: HOLDERS }, isLoading: false, isError: false }),
   useMarkMoneyAt: () => ({ mutate: (...args: unknown[]) => markHeld(...args), isPending: false }),
   useUndoMoneyAt: () => ({ mutate: (...args: unknown[]) => undoHeld(...args), isPending: false }),
+  useFindMoneyAtCharges: () => ({ mutate: (...args: unknown[]) => findCharges(...args), isPending: false }),
 }));
 const detailsAsked: number[][] = [];
 vi.mock('./settlement-queries', async (importOriginal) => ({
@@ -133,6 +138,7 @@ beforeEach(() => {
   undoMutate.mockClear();
   markHeld.mockClear();
   undoHeld.mockClear();
+  findCharges.mockClear();
 });
 afterEach(() => { vi.useRealTimers(); resetInVisitColFilters(); });
 
@@ -494,17 +500,20 @@ describe('Money at another company', () => {
     expect(vars).toEqual({ otherCompanyId: 1, payments: [{ source: 'SOPAY', id: 'p2' }, { source: 'SOPAY', id: 'p3' }] });
     act(() => handlers.onSuccess({
       ok: true, holder: 'Houzs Century', accountCode: '350-0110',
-      marked: [{ source: 'SOPAY', id: 'p2', docNo: '2990-SO-2609-031', owedSen: 143_300 }],
+      marked: [{ source: 'SOPAY', id: 'p2', docNo: '2990-SO-2609-031', owedSen: 143_300, chargeKnown: true }],
       refused: [{ source: 'SOPAY', id: 'p3', docNo: '2990-SO-2608-069', message: '2990-SO-2608-069: its entry is matched on the 310-0020 statement.' }],
     }));
     expect(screen.getByText(/^1 payment booked to 350-0110 as money Houzs Century holds — RM 1,433.00 it owes for them/)).toBeTruthy();
     expect(screen.getByText('2990-SO-2608-069: its entry is matched on the 310-0020 statement.')).toBeTruthy();
   });
 
-  test('a list of their own, saying where the account stands, where Undo puts one back', () => {
+  test('a list of their own, saying who owes whom how much, where Undo puts one back', () => {
     draw('/scm/unmatched-payments?list=held');
-    expect(tab(/^Money at another company\s*1/).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByText("350-0110: 2990's Home owes Houzs Century RM 1,200.00.")).toBeTruthy();
+    expect(tab(/^Money at another company\s*2/).getAttribute('aria-selected')).toBe('true');
+    expect(tab(/^Money at another company/).textContent).toContain('owes Houzs Century RM 1,200.00');
+    const standing = screen.getByTestId('money-at-standing');
+    expect(standing.textContent).toContain("2990's Home owes Houzs Century");
+    expect(standing.textContent).toContain('RM 1,200.00');
     const row = within(rowOf('B-SO-0101'));
     expect(row.getByText('Held Customer')).toBeTruthy();
     expect(row.getByText('Transfer · Bank Transfer')).toBeTruthy();
@@ -515,5 +524,17 @@ describe('Money at another company', () => {
     expect(refs).toEqual([{ source: 'SOPAY', id: 'h-1' }]);
     act(() => handlers.onSuccess({ ok: true, undone: 1, refused: [] }));
     expect(screen.getByText(/^1 payment put back/)).toBeTruthy();
+  });
+
+  test("a card payment not on the other company's reports yet says its charges are not known, and Find charges looks again", () => {
+    draw('/scm/unmatched-payments?list=held');
+    expect(within(rowOf('B-SO-0202')).getByText('not known yet')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Find charges \(1\)/ }));
+    expect(findCharges).toHaveBeenCalledTimes(1);
+    const [refs, handlers] = findCharges.mock.calls[0]! as [unknown, { onSuccess: (got: unknown) => void }];
+    expect(refs).toEqual([{ source: 'SOPAY', id: 'h-2' }]);
+    act(() => handlers.onSuccess({ ok: true, found: 0, missing: [{ source: 'SOPAY', id: 'h-2', docNo: 'B-SO-0202', message: 'B-SO-0202: no swipe of RM 1,640.00 near 2026-11-13 is on the reports.' }] }));
+    expect(screen.getByText(/^No new charges found/)).toBeTruthy();
+    expect(screen.getByText('B-SO-0202: no swipe of RM 1,640.00 near 2026-11-13 is on the reports.')).toBeTruthy();
   });
 });
