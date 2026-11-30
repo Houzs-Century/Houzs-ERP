@@ -125,7 +125,7 @@ const printPdf = vi.fn();
 vi.mock('../../vendor/scm/lib/unmatched-payments-pdf', () => ({ generateUnmatchedPdf: (...args: unknown[]) => printPdf(...args) }));
 
 import { UnmatchedPayments } from './UnmatchedPayments';
-import { reportLinesOf, withSameMoney } from './unmatchedLists';
+import { PAYMENT_STAGES, STUCK, methodText, reportLinesOf, withSameMoney } from './unmatchedLists';
 import { primeInVisitColFilters, resetInVisitColFilters } from '../../components/dataTableColFilterMemory';
 
 const draw = (at = '/scm/unmatched-payments') => render(<MemoryRouter initialEntries={[at]}><UnmatchedPayments /></MemoryRouter>);
@@ -227,6 +227,16 @@ describe('Payments', () => {
     draw();
     expect(screen.queryByRole('button', { name: /merchant matched/ })).toBeNull();
     expect(screen.queryByText(/^Merchant matched — /)).toBeNull();
+  });
+
+  /* Owner 2026-11-30 (我的umatch 那边没有包括cash, 然后recon 时也要包括cash, 因为sales person
+     可能会放错): cash is listed, as Cash, until a bank deposit or a merchant report takes it. */
+  test('a cash payment reads as Cash, stuck until a bank deposit or a merchant report takes it', () => {
+    const cash = row({ paymentId: 'c1', docNo: '2990-SO-2611-900', kind: 'cash', channel: null, amountSen: 123_400, reference: null, state: 'CASH_NOT_MATCHED' });
+    expect(methodText(cash)).toBe('Cash');
+    expect(STUCK.CASH_NOT_MATCHED.text(cash)).toBe('Cash — not matched to a bank deposit or a merchant report yet');
+    expect(STUCK.CASH_NOT_MATCHED.to(cash)).toBe('/scm/bank-recon');
+    expect(PAYMENT_STAGES.map((st) => st.label)).toContain('Cash · not matched');
   });
 
   test('the stages carry their counts, and the list and its sentence follow the choice', () => {

@@ -35,9 +35,13 @@
 // A transfer carries its entry's number, so the screen can name the bank line
 // Bank money in offers that entry to — the same thing seen from the bank.
 //
+// Cash is listed too (owner 2026-11-30: 我的umatch 那边没有包括cash, 然后recon
+// 时也要包括cash, 因为sales person可能会放错). A payment keyed as cash may be a
+// CDM deposit, a transfer or a swipe the salesperson put under the wrong
+// method, so it waits here until a bank credit takes it in (Bank statements,
+// acc/bank-card-settle) or a merchant report line is confirmed with it.
+//
 // Not listed, on purpose:
-//   cash      — it books to the cash account, which takes no statement, so
-//               there is nothing to match it against;
 //   imported  — AutoCount carry-overs, never booked here;
 //   converted — money moved between two orders, not money received;
 //   cancelled orders — the watch list's rule (owner 2026-09-12: cancel SO 就
@@ -72,7 +76,8 @@ export type UnmatchedState =
   | 'CARD_NO_MERCHANT'
   | 'TRANSFER_NOT_BOOKED'
   | 'TRANSFER_NOT_MATCHED'
-  | 'TRANSFER_NO_STATEMENT';
+  | 'TRANSFER_NO_STATEMENT'
+  | 'CASH_NOT_MATCHED';
 
 /** The merchant report a card payment's line is on. */
 export type UnmatchedReport = {
@@ -92,9 +97,9 @@ export type UnmatchedPayment = {
       应该不太对，应该是collected by 的人); null when nobody was recorded. */
   collectedByName: string | null;
   paidOn: string;
-  kind: 'card' | 'transfer';
+  kind: 'card' | 'transfer' | 'cash';
   /** card: the bank the payment was keyed with (null = none, 未标);
-      transfer: its sub-type (TNG, Bank Transfer …). */
+      transfer: its sub-type (TNG, Bank Transfer …); cash: null. */
   channel: string | null;
   amountSen: number;
   reference: string | null;
@@ -146,9 +151,9 @@ export type MatchFacts = {
 
 const CARD_METHODS: ReadonlySet<string> = new Set<PaymentMethodCode>(['merchant', 'installment']);
 /** The methods this list reads: every payment method (the ONE vocabulary,
-    scm/shared/payment-methods) but cash, which has nothing to match — see the
-    header. imported / converted are not payment methods there at all. */
-export const LISTED_METHODS: readonly PaymentMethodCode[] = PAYMENT_METHOD_CODES.filter((m) => m !== 'cash');
+    scm/shared/payment-methods), cash included — see the header. imported /
+    converted are not payment methods there at all. */
+export const LISTED_METHODS: readonly PaymentMethodCode[] = [...PAYMENT_METHOD_CODES];
 
 export const dayGap = (from: string, to: string): number =>
   Math.max(0, Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000));
@@ -184,6 +189,10 @@ export function classifyUnmatched(payments: readonly PaymentFact[], facts: Match
     };
     const claim = facts.merchantClaims.get(key);
     if (claim?.confirmed) continue;
+    if (p.method === 'cash') {
+      out.push({ ...base, kind: 'cash', channel: null, state: 'CASH_NOT_MATCHED', bankAccountCode: null, statementUpTo: null });
+      continue;
+    }
     if (CARD_METHODS.has(p.method)) {
       const tag = tagOf(p.merchantProvider);
       const on = claim?.batchId == null ? undefined : facts.reports?.get(claim.batchId);
@@ -405,7 +414,7 @@ async function readTransferFacts(sb: any, companyId: number, transferKeys: Array
   return { ok: true, entries, onTheBank, statementUpTo };
 }
 
-/** Every card and transfer payment dated in [from, to] that is not matched yet. */
+/** Every card, transfer and cash payment dated in [from, to] that is not matched yet. */
 export async function loadUnmatchedPayments(
   sb: any,
   companyId: number,
@@ -448,7 +457,7 @@ export async function loadUnmatchedPayments(
     take('SIPAY', r, inv?.number ?? String(r.sales_invoice_id ?? ''), inv?.customer ?? null, null, inv?.docRef ?? null);
   }
 
-  const merchantIds = [...new Set(facts.filter((f) => CARD_METHODS.has(f.method) || f.method === 'transfer').map((f) => f.id))];
+  const merchantIds = [...new Set(facts.filter((f) => CARD_METHODS.has(f.method) || f.method === 'transfer' || f.method === 'cash').map((f) => f.id))];
   const transferKeys = facts.filter((f) => f.method === 'transfer').map((f) => ({ source: f.source, id: f.id }));
   const merchant = merchantIds.length > 0
     ? await readMerchantFacts(sb, companyId, merchantIds)

@@ -158,7 +158,7 @@ describe('card payments ticked with the movement', () => {
   const TRANSFERS = entry('2990-JE-2610-0093', 0);
   const transfers = { ...TRANSFERS, debitSen: 1537100, creditSen: 0 };
   const card = (id: string, docNo: string, amountSen: number): BankCardPayment => ({
-    source: 'SOPAY', id, docNo, paidOn: '2026-11-05', amountSen, approvalCode: null, customerName: null, acquirerCode: null, merchantProvider: null, ageDays: 12,
+    kind: 'card', source: 'SOPAY', id, docNo, paidOn: '2026-11-05', amountSen, approvalCode: null, customerName: null, acquirerCode: null, merchantProvider: null, ageDays: 12,
   });
   const SWIPES = [card('p028', '2990-SO-2611-028', 399000), card('p017', '2990-SO-2611-017', 399000), card('p081', '2990-SO-2611-081', 350000)];
   const SETUP = { feeAccount: { code: '900-T009', name: 'TERMINAL INTEREST CHARGES' }, feeProblem: null, maxChargePct: 10 };
@@ -208,5 +208,44 @@ describe('card payments ticked with the movement', () => {
     tick('HOUZS CENTURY SDN. BHD. REFUND TO 2990 HC-HPV-2611-052');
     tick('2990-SO-2611-028');
     expect(bar()!.textContent).toContain('booked against its report');
+  });
+});
+
+/* Owner 2026-11-30 (recon 时也要包括cash, 因为sales person可能会放错): a CDM deposit, or a
+   transfer the till keyed as cash, takes the cash payment in — whole, no charge. */
+describe('cash ticked with the movement', () => {
+  const CDM = line(53, 123400, 'CDM Deposit');
+  const cash: BankCardPayment = {
+    kind: 'cash', source: 'SOPAY', id: 'c78', docNo: '2990-SO-2611-900', paidOn: '2026-11-10', amountSen: 123400,
+    approvalCode: null, customerName: null, acquirerCode: null, merchantProvider: null, ageDays: 20,
+  };
+  const NO_FEE = { feeAccount: null, feeProblem: 'No merchant of this company names a charges account.', maxChargePct: 10 };
+  const PickCash = () => {
+    const pick = useReconcilePick();
+    return <input type="checkbox" aria-label={`Pick ${cash.docNo}`} checked={pick.pickedCards.includes('SOPAY:c78')} onChange={() => pick.toggleCard('SOPAY:c78')} />;
+  };
+  const Month = ({ lines }: { lines: BankLine[] }) => (
+    <ReconcilePickProvider lines={lines} entries={[]} cards={[cash]} cardSetup={NO_FEE}>
+      <Ticks lines={lines} entries={[]} />
+      <PickCash />
+    </ReconcilePickProvider>
+  );
+
+  test('the deposit of the cash ticked agrees, needs no charges account, and sends the cash payment', () => {
+    render(<Month lines={[CDM]} />);
+    tick('CDM Deposit');
+    tick('2990-SO-2611-900');
+    expect(bar()!.textContent).toContain('1 cash payment · RM 1,234.00');
+    expect(bar()!.textContent).toContain('The totals agree — no charge.');
+    fireEvent.click(screen.getByRole('button', { name: /Match the cash/ }));
+    expect(cardsMutate.mock.calls[0]?.[0]).toEqual({ lineId: 53, jeNos: [], cardPayments: [{ source: 'SOPAY', id: 'c78' }] });
+  });
+
+  test('a deposit short of the cash is a wrong tick, never a charge', () => {
+    render(<Month lines={[{ ...CDM, amount_sen: 120000 }]} />);
+    tick('CDM Deposit');
+    tick('2990-SO-2611-900');
+    expect(bar()!.textContent).toContain('cash goes into the bank whole');
+    expect((screen.getByRole('button', { name: /Match the cash/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

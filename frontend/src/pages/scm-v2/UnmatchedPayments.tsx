@@ -63,10 +63,11 @@ const COLUMN_LABELS: Record<ListKey, ReadonlyMap<string, string>> = {
 const ABOUT: Record<ListKey, string> = {
   reports: 'Lines on a merchant report that are not reconciled to their sale yet, read as Merchant Recon reads them. '
     + '“No sale in the ERP” is card money nobody keyed a sale for — key it, or find it on the report.',
-  payments: 'Every card and transfer payment on a sales order or invoice that is not matched yet. A card payment — or a DuitNow QR '
+  payments: 'Every card, transfer and cash payment on a sales order or invoice that is not matched yet. A card payment — or a DuitNow QR '
     + 'sale keyed as a transfer — is matched once the merchant report line claiming it is confirmed; what may still be open after '
-    + 'that is on the other two lists. Any other transfer is matched once a bank statement line is matched to it. Where the same '
-    + 'money waits on another list, the row says so. Not listed: cash (there is nothing to match it against), payments carried over '
+    + 'that is on the other two lists. Any other transfer is matched once a bank statement line is matched to it. Cash is matched '
+    + 'once a bank credit takes it in (a CDM deposit, or a transfer keyed as cash) or a merchant report line is confirmed with it '
+    + '(a swipe keyed as cash). Where the same money waits on another list, the row says so. Not listed: payments carried over '
     + 'from AutoCount, and cancelled orders.',
   bank: 'Money in on an uploaded bank statement that no entry in the books is matched to yet: a card payout waiting for its report, '
     + 'DuitNow QR money, and transfers — each with the entries of the same amount it could be.',
@@ -229,11 +230,13 @@ export const UnmatchedPayments = () => {
     })(),
     payments: (() => {
       const c = chips.payments.find((x) => x.key === on('payments'))!;
-      const of = (k: 'card' | 'transfer') => (payments ?? []).filter((x) => x.kind === k);
+      const of = (k: 'card' | 'transfer' | 'cash') => (payments ?? []).filter((x) => x.kind === k);
       const card = of('card');
       const transfer = of('transfer');
+      const cash = of('cash');
       return `${plural(c.n, 'payment')} not matched, ${fmt(c.sen)} in total.${on('payments') === 'all'
-        ? ` Card ${card.length} (${fmt(total(card, (x) => x.amountSen))}) · Transfer ${transfer.length} (${fmt(total(transfer, (x) => x.amountSen))}).`
+        ? ` Card ${card.length} (${fmt(total(card, (x) => x.amountSen))}) · Transfer ${transfer.length} (${fmt(total(transfer, (x) => x.amountSen))})`
+          + `${cash.length > 0 ? ` · Cash ${cash.length} (${fmt(total(cash, (x) => x.amountSen))})` : ''}.`
         : ''}`;
     })(),
     bank: (() => {

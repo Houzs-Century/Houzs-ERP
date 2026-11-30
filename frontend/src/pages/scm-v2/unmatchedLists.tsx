@@ -184,9 +184,16 @@ export const STUCK: Record<UnmatchedState, { text: (r: UnmatchedPayment) => stri
     to: () => '/scm/bank-recon',
     screen: () => 'Bank statements',
   },
+  /* Owner 2026-11-30 (recon 时也要包括cash, 因为sales person可能会放错): banked by CDM,
+     or a transfer or swipe keyed as cash — a bank credit or a merchant report line takes it. */
+  CASH_NOT_MATCHED: {
+    text: () => 'Cash — not matched to a bank deposit or a merchant report yet',
+    to: () => '/scm/bank-recon',
+    screen: () => 'Bank statements',
+  },
 };
 
-/** The chips, in the order the money moves: card first, then transfers. */
+/** The chips, in the order the money moves: card first, then transfers, then cash. */
 export const PAYMENT_STAGES: ReadonlyArray<{ key: UnmatchedState; label: string }> = [
   { key: 'CARD_NOT_REPORTED', label: 'Card · not on a report' },
   { key: 'CARD_TO_CONFIRM', label: 'Card · waiting your confirm' },
@@ -194,11 +201,14 @@ export const PAYMENT_STAGES: ReadonlyArray<{ key: UnmatchedState; label: string 
   { key: 'TRANSFER_NOT_MATCHED', label: 'Transfer · not matched' },
   { key: 'TRANSFER_NO_STATEMENT', label: 'Transfer · no statement' },
   { key: 'TRANSFER_NOT_BOOKED', label: 'Transfer · not in the books' },
+  { key: 'CASH_NOT_MATCHED', label: 'Cash · not matched' },
 ];
 
-/** "Card · GHL", "Card · 未标", "Transfer · TNG". */
+/** "Card · GHL", "Card · 未标", "Transfer · TNG", "Cash". */
 export const methodText = (r: UnmatchedPayment): string =>
-  (r.kind === 'card' ? `Card · ${r.channel ?? 'Untagged'}` : `Transfer${r.channel ? ` · ${r.channel}` : ''}`);
+  (r.kind === 'card' ? `Card · ${r.channel ?? 'Untagged'}`
+    : r.kind === 'cash' ? 'Cash'
+    : `Transfer${r.channel ? ` · ${r.channel}` : ''}`);
 
 /* ── The same money on another list (owner 2026-11-10: 会不会duplicate) ─────────
    A payment not matched yet is often the very money another list holds from its

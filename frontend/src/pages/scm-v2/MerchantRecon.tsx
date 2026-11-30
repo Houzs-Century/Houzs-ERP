@@ -1113,7 +1113,7 @@ const FindTheSale = ({ rowId, grossSen, picked, shown, onToggle, qr = false }: {
   const [q, setQ] = useState('');
   const found = useFindPayments(rowId, q);
   const list = (found.data?.payments ?? []).filter((p) => !shown.has(key(p)));
-  const kind = qr ? 'Online' : 'card';
+  const kind = qr ? 'Online' : 'card or cash';
   return (
     <div className="space-y-1" style={{ borderTop: '1px dashed var(--c-line, rgba(34,31,32,0.15))', paddingTop: 'var(--space-2)' }}>
       <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1124,7 +1124,9 @@ const FindTheSale = ({ rowId, grossSen, picked, shown, onToggle, qr = false }: {
           {qr
             /* Owner 2026-11-09: 已经match 的就不应该出现 — a transfer already on the bank statement is not a QR's. */
             ? `Any Online payment of this company not yet on the bank statement, whatever its date — the exact ${fmt(grossSen)} is marked possible.`
-            : `Any card payment of this company, whatever its date — the exact ${fmt(grossSen)} is marked possible.`}
+            /* Owner 2026-11-30 (recon 时也要包括cash, 因为sales person可能会放错): a swipe the till keyed as cash is offered too;
+               confirming moves it to card. */
+            : `Any card payment of this company, or one keyed as cash, whatever its date — the exact ${fmt(grossSen)} is marked possible.`}
         </span>
       </div>
       {found.isError && (
@@ -1152,7 +1154,10 @@ const FindTheSale = ({ rowId, grossSen, picked, shown, onToggle, qr = false }: {
                 <td style={cell}>
                   <DocLink source={p.source} docNo={p.docNo} />
                   {p.possible && <span className={styles.codeChip} style={{ marginLeft: 6 }}>possible</span>}
-                  {!qr && p.merchantProvider === null && (
+                  {!qr && p.method === 'cash' && (
+                    <span style={{ marginLeft: 6, fontSize: 'var(--fs-12)', color: 'var(--text-soft, #8a8578)' }}>Keyed as cash — confirming makes it card</span>
+                  )}
+                  {!qr && p.method !== 'cash' && p.merchantProvider === null && (
                     <span style={{ marginLeft: 6, fontSize: 'var(--fs-12)', color: 'var(--text-soft, #8a8578)' }}>Untagged merchant</span>
                   )}
                 </td>

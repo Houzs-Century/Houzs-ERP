@@ -110,9 +110,11 @@ const MatchBar = ({ lines, entries, cards, cardSetup }: { lines: BankLine[]; ent
   const linesSen = chosenLines.reduce((s, l) => s + l.amount_sen, 0);
   const entriesSen = chosenEntries.reduce((s, e) => s + (e.debitSen - e.creditSen), 0);
   const cardsSen = chosenCards.reduce((s, p) => s + p.amountSen, 0);
-  /* Card payments ticked: the movement takes them in itself and the difference
-     goes to the charges account (owner 2026-11-17; bank-card-pick). */
+  /* Card or cash payments ticked: the movement takes them in itself and what it
+     kept off the card payments goes to the charges account (owner 2026-11-17,
+     cash 2026-11-30; bank-card-pick). */
   const cardMode = chosenCards.length > 0;
+  const onlyCash = cardMode && chosenCards.every((p) => p.kind === 'cash');
   const card = cardMode
     ? cardPickState({ lines: chosenLines, entriesSen, cards: chosenCards, maxChargePct: cardSetup?.maxChargePct ?? 0, feeAccount: cardSetup?.feeAccount ?? null, feeProblem: cardSetup?.feeProblem ?? null })
     : null;
@@ -140,7 +142,7 @@ const MatchBar = ({ lines, entries, cards, cardSetup }: { lines: BankLine[]; ent
         <b>{n(chosenLines.length, 'movement')}</b> · {fmt(linesSen)}
         {' — '}
         <b>{n(chosenEntries.length, 'entry')}</b> · {fmt(entriesSen)}
-        {cardMode && <>{' + '}<b>{n(chosenCards.length, 'card payment')}</b> · {fmt(cardsSen)}</>}
+        {cardMode && <>{' + '}<b>{n(chosenCards.length, onlyCash ? 'cash payment' : chosenCards.some((p) => p.kind === 'cash') ? 'card and cash payment' : 'card payment')}</b> · {fmt(cardsSen)}</>}
       </span>
       <span style={{ color: agrees ? good : danger }}>
         {card && card.message}
@@ -163,7 +165,7 @@ const MatchBar = ({ lines, entries, cards, cardSetup }: { lines: BankLine[]; ent
             group.mutate({ lineIds: pick.pickedLines, jeNos: pick.pickedEntries }, { onSuccess: () => pick.clear() });
           }
         }}>
-        <Link2 {...ICON} /> {busy ? 'Matching…' : cardMode ? 'Match, difference to charges' : 'These are that entry'}
+        <Link2 {...ICON} /> {busy ? 'Matching…' : cardMode ? (onlyCash ? 'Match the cash' : 'Match, difference to charges') : 'These are that entry'}
       </button>
       <button type="button" style={{ ...btn(), padding: '2px 8px' }} onClick={pick.clear}>Clear</button>
       {failed != null && sentWith === ticks && <span style={{ ...softText, color: danger, width: '100%' }}>{refusalText(failed, 'That was not accepted.')}</span>}

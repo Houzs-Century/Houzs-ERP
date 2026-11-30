@@ -1,5 +1,5 @@
 // ----------------------------------------------------------------------------
-// accounting-bank-cards — Bank Recon taking card payments in itself.
+// accounting-bank-cards — Bank Recon taking card and cash payments in itself.
 //
 // Owner, 2026-11-17, on 2990's Hong Leong credit of RM 26,308.81 (Houzs's
 // HC-HPV-2611-052): 「我在bank recon时可以选刷卡的transaction，然后差额就直接去
@@ -7,11 +7,14 @@
 //
 //   GET  /accounting/bank/card-payments?from&to — the card payments no merchant
 //        report has carried (the list Merchant Recon shows, acc/waiting-card-
-//        payments), the charges account a difference would go to, and its cap;
+//        payments) and the cash payments no bank credit has taken (owner
+//        2026-11-30: recon 时也要包括cash), each with its `kind`, the charges
+//        account a difference would go to, and its cap;
 //   POST /accounting/bank/lines/:id/match-with-cards { jeNos, cardPayments } —
 //        one OPEN credit matched to entries on its own bank AND to those card
-//        payments; what the bank did not pay of them goes to the charges
-//        account (acc/bank-card-settle, acc/bank-card-match).
+//        or cash payments; what the bank did not pay of the card payments goes
+//        to the charges account, cash takes none (acc/bank-card-settle,
+//        acc/bank-card-match).
 //
 // Merchant money stays with its merchant's report: a movement the bank rules
 // read as a merchant's payout, or a DuitNow QR credit, is refused here.
@@ -24,7 +27,7 @@ import { todayMyt } from '../lib/my-time';
 import { loadAccountLedger } from '../../acc/bank';
 import { MAX_CARD_CHARGE_PCT, type EntryForMatch } from '../../acc/bank-card-match';
 import { loadCardAccounts, settleCardsOnBankLine, type CardPaymentRef } from '../../acc/bank-card-settle';
-import { loadWaitingCardPayments, type WaitingMerchant } from '../../acc/waiting-card-payments';
+import { loadWaitingCardPayments, loadWaitingCashPayments, type WaitingCardPayment, type WaitingMerchant } from '../../acc/waiting-card-payments';
 import { accountOfStatement, bankGuard, claimedHere, liveClaimsOn, refuseIfLineLocked, userName } from './accounting-bank';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -45,11 +48,13 @@ export const bankCardPayments = bankGuard(async (c: Ctx) => {
     .select('code, display_name, date_tolerance_days, so_names')
     .eq('company_id', co.companyId).eq('is_active', true).order('code');
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  const [waiting, accounts] = await Promise.all([
+  const [waiting, cash, accounts] = await Promise.all([
     loadWaitingCardPayments(sb, co.companyId, (Array.isArray(acqRaw) ? acqRaw : []) as WaitingMerchant[], from, to),
+    loadWaitingCashPayments(sb, co.companyId, from, to),
     loadCardAccounts(sb, co.companyId),
   ]);
   if (!waiting.ok) return c.json({ error: 'load_failed', reason: waiting.reason }, 500);
+  if (!cash.ok) return c.json({ error: 'load_failed', reason: cash.reason }, 500);
   if (!accounts.ok) return c.json({ error: accounts.status, message: accounts.message }, accounts.httpStatus);
 
   let feeAccount: { code: string; name: string | null } | null = null;
@@ -59,13 +64,14 @@ export const bankCardPayments = bankGuard(async (c: Ctx) => {
     if (aErr) return c.json({ error: 'load_failed', reason: aErr.message }, 500);
     feeAccount = { code: accounts.feeAccountCode, name: (acc as { account_name?: string | null } | null)?.account_name ?? null };
   }
+  const shape = (kind: 'card' | 'cash') => (p: WaitingCardPayment) => ({
+    kind, source: p.source, id: p.id, docNo: p.docNo, paidOn: p.paidOn, amountSen: p.amountSen,
+    approvalCode: p.approvalCode, customerName: p.customerName, acquirerCode: p.acquirerCode,
+    merchantProvider: p.merchantProvider ?? null, ageDays: p.ageDays,
+  });
   return c.json({
     from, to, feeAccount, feeProblem: accounts.feeProblem, maxChargePct: MAX_CARD_CHARGE_PCT,
-    payments: waiting.payments.map((p) => ({
-      source: p.source, id: p.id, docNo: p.docNo, paidOn: p.paidOn, amountSen: p.amountSen,
-      approvalCode: p.approvalCode, customerName: p.customerName, acquirerCode: p.acquirerCode,
-      merchantProvider: p.merchantProvider ?? null, ageDays: p.ageDays,
-    })),
+    payments: [...waiting.payments.map(shape('card')), ...cash.payments.map(shape('cash'))],
   });
 });
 
@@ -87,12 +93,12 @@ export const bankLineMatchWithCards = bankGuard(async (c: Ctx) => {
     const source = String(p.source ?? '');
     const id = String(p.id ?? '').trim();
     if ((source !== 'SOPAY' && source !== 'SIPAY') || !id) {
-      return c.json({ error: 'bad_payment', message: 'Each card payment needs its source and id. Refresh the list.' }, 400);
+      return c.json({ error: 'bad_payment', message: 'Each payment needs its source and id. Refresh the list.' }, 400);
     }
     if (!payments.some((q) => q.source === source && q.id === id)) payments.push({ source, id });
   }
   if (payments.length === 0) {
-    return c.json({ error: 'no_card_payments', message: 'Tick the card payments this money is for, or match it to its entries without them.' }, 400);
+    return c.json({ error: 'no_card_payments', message: 'Tick the card or cash payments this money is for, or match it to its entries without them.' }, 400);
   }
 
   const sb = c.get('supabase');
@@ -106,7 +112,7 @@ export const bankLineMatchWithCards = bankGuard(async (c: Ctx) => {
     return c.json({ error: 'not_open', message: `This movement is already ${String(line.state).toLowerCase()}. Undo it first.` }, 409);
   }
   if (!(Number(line.amount_sen) > 0)) {
-    return c.json({ error: 'not_a_credit', message: 'This movement takes money out of the account — only money coming in can take card payments in.' }, 400);
+    return c.json({ error: 'not_a_credit', message: 'This movement takes money out of the account — only money coming in can take card or cash payments in.' }, 400);
   }
   const kind = String(line.kind ?? '');
   if (kind.startsWith('PAYOUT') || kind === 'QR') {

@@ -204,6 +204,8 @@ export const invalidateAfterBankPosting = (qc: ReturnType<typeof useQueryClient>
 /** A card payment no merchant report has carried — one a bank movement may take
     in itself, its difference going to the charges account (owner 2026-11-17). */
 export type BankCardPayment = {
+  /** cash: keyed as cash — a CDM deposit, or a transfer the till keyed as cash (owner 2026-11-30); takes no charge. */
+  kind: 'card' | 'cash';
   source: 'SOPAY' | 'SIPAY';
   id: string;
   docNo: string;

@@ -107,7 +107,7 @@ const match = (app: Hono, over: Record<string, unknown> = {}, lineId = 1633) =>
   post(app, `/bank/lines/${lineId}/match-with-cards`, { jeNos: ALL_TRANSFERS, cardPayments: ALL_SWIPES, ...over });
 
 describe('the plan', () => {
-  const cards: CardForMatch[] = SWIPES.map((s) => ({ source: 'SOPAY', id: s.id, docNo: s.so, approvalCode: s.code, grossSen: s.sen, clearingAccountCode: s.clearing }));
+  const cards: CardForMatch[] = SWIPES.map((s) => ({ source: 'SOPAY', id: s.id, docNo: s.so, approvalCode: s.code, grossSen: s.sen, clearingAccountCode: s.clearing, isCash: false }));
   const plan = (lineSen: number, entriesSen = 1537100, cs = cards) => planCardMatch({
     lineSen, entries: [{ jeNo: 'E', sen: entriesSen }], cards: cs, bankAccountCode: '310-0020', feeAccountCode: '900-T009', bankRef: 'HC-HPV-2611-052',
   });
