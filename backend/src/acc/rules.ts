@@ -20,6 +20,8 @@
 //  Acquirer payout received  | Dr bank               / Cr transit      | SETTLEBANK  | SETTLEBANK_REVERSAL
 //  Card taken in by the bank | Dr bank, Dr charges   / Cr transit      | SETTLECARD  | SETTLECARD_REVERSAL
 //  Another company's swipe   | Dr transit / Cr its account, less fees | SETTLEFOR   | SETTLEFOR_REVERSAL
+//  Money at another company | Dr link, Dr charges   / Cr transit      | SETTLEAT    | SETTLEAT_REVERSAL
+//  Linked company pays back | Dr bank               / Cr link account | COMPANYIN   | COMPANYIN_REVERSAL
 //  Books' opening balances   | each account to the old book's B/F     | OPENING     | OPENING_REVERSAL
 //  Monthly commission release| Dr COMMISSION_EXPENSE / Cr COMMISSION_  | COMMREL     | COMMREL_REVERSAL
 //    PREPAID, per bill month (acc/commission-release.ts; owner 2026-11-25)
@@ -172,6 +174,8 @@ export const REVERSAL_SOURCE: Record<string, string> = {
   SETTLECHARGE: 'SETTLECHARGE_REVERSAL',
   SETTLECARD: 'SETTLECARD_REVERSAL',
   SETTLEFOR: 'SETTLEFOR_REVERSAL',
+  SETTLEAT: 'SETTLEAT_REVERSAL',
+  COMPANYIN: 'COMPANYIN_REVERSAL',
   ODB: 'ODB_REVERSAL',
   ODR: 'ODR_REVERSAL',
   CN: 'CN_REVERSAL',

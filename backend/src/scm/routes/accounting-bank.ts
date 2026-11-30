@@ -44,6 +44,7 @@ import { lockedRefusal, lockMonthOf } from '../../acc/bank-lock';
 import { undoBatchReceipt } from '../../acc/settlement';
 import { postBankCredit } from '../../acc/bank-receive';
 import { undoCardSettlement } from '../../acc/bank-card-settle';
+import { bookCompanyTransfers, undoCompanyTransfer } from '../../acc/money-at-company';
 import { formaliseReceiptsForBankMatch } from '../../acc/receipts';
 import { withJournalRefs } from '../../acc/journal-refs';
 import { fmtSen } from '../shared/format';
@@ -389,6 +390,11 @@ export const bankUpload = guard(async (c) => {
     ? { ok: true as const, matched: 0 }
     : await applyMerchantAgreedMatches(sb, co.companyId, { statementIds: [statementId], bookedFrom: null }, userName(c));
   if (!merchant.ok) return c.json({ error: 'match_failed', reason: merchant.reason, message: `The file was read, but the merchant matches could not be applied: ${merchant.reason}` }, 500);
+  /* And a linked company's transfer back, to the account kept for it (owner 2026-11-30: 我到时要自动tally). */
+  const linked = decisions.length === 0
+    ? { ok: true as const, matched: 0 }
+    : await bookCompanyTransfers(sb, co.companyId, { statementIds: [statementId] });
+  if (!linked.ok) return c.json({ error: 'match_failed', reason: linked.reason, message: `The file was read, but the transfers from a linked company could not be booked: ${linked.reason}` }, 500);
 
   const counts = decisions.reduce<Record<string, number>>((acc, d, idx) => {
     const kind = alreadyRecorded[idx] ? 'DUPLICATE' : d.kind;
@@ -403,9 +409,10 @@ export const bankUpload = guard(async (c) => {
     joinedPairs: parsed.lines.length - movements.length,
     skippedLines: parsed.skippedLines,
     alreadyRecorded: counts.DUPLICATE ?? 0,
-    /* Matched by amount and name on the way in (docs/bugs/0814), and the
-       merchant money its report already agrees with (owner 2026-11-17). */
-    autoMatched: obvious.matched + merchant.matched,
+    /* Matched by amount and name on the way in (docs/bugs/0814), the merchant
+       money its report already agrees with (owner 2026-11-17), and a linked
+       company's transfer back (owner 2026-11-30). */
+    autoMatched: obvious.matched + merchant.matched + linked.matched,
     /* Pairs the bank itself reversed, left out on the way in (docs/bugs/0817). */
     contraPairs: obvious.contraPairs,
     periodFrom,
@@ -673,7 +680,11 @@ export const bankStatementAutoMatch = guard(async (c) => {
   await formaliseReceiptsForBankMatch(sb, co.companyId, statement.account_code, r.jeNos, userName(c));
   const merchant = await applyMerchantAgreedMatches(sb, co.companyId, { statementIds: [statement.id], bookedFrom: null }, userName(c));
   if (!merchant.ok) return c.json({ error: 'match_failed', reason: merchant.reason, message: `The merchant matches could not be applied: ${merchant.reason}` }, 500);
-  return c.json({ ok: true, matched: r.matched + merchant.matched, jeNos: [...r.jeNos, ...merchant.jeNos], contraPairs: r.contraPairs });
+  const linked = await bookCompanyTransfers(sb, co.companyId, { statementIds: [statement.id] });
+  if (!linked.ok) return c.json({ error: 'match_failed', reason: linked.reason, message: `The transfers from a linked company could not be booked: ${linked.reason}` }, 500);
+  return c.json({
+    ok: true, matched: r.matched + merchant.matched + linked.matched, jeNos: [...r.jeNos, ...merchant.jeNos, ...linked.jeNos], contraPairs: r.contraPairs,
+  });
 });
 
 /* ── The bank's merchant money, once the merchant side agrees ─────────────────
@@ -1210,6 +1221,10 @@ export const bankLineUndo = guard(async (c) => {
   const cards = await undoCardSettlement(sb, co.companyId, lineId);
   if (!cards.ok) {
     return c.json({ error: 'undo_incomplete', message: `The card payments this movement took in could not be put back — ${cards.reason}. The movement is left as posted so nothing is hidden.` }, 409);
+  }
+  const fromLinked = await undoCompanyTransfer(sb, co.companyId, lineId);
+  if (!fromLinked.ok) {
+    return c.json({ error: 'undo_incomplete', message: `The transfer from a linked company could not be taken back — ${fromLinked.reason}. The movement is left as posted so nothing is hidden.` }, 409);
   }
 
   /* LET GO OF THE ENTRY (docs/bugs/0802). The link is what makes the books

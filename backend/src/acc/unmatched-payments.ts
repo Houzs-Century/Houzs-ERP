@@ -45,6 +45,9 @@
 //   previous records — a payment the owner checked and marked as the previous
 //               system's (owner 2026-11-11; acc/previous-payments), listed on
 //               its own instead.
+//   money another company holds — a transfer into its bank or a swipe on its
+//               terminal, marked on this screen (owner 2026-11-30;
+//               acc/money-at-company), listed on its own too.
 //
 // The decision is `classifyUnmatched`, a pure function; `loadUnmatchedPayments`
 // only gathers the facts it decides from. Every read fails CLOSED — a list
@@ -58,6 +61,7 @@ import { jeNosOf } from './bank';
 import { keyedAs, merchantNamesOf } from './merchant-names';
 import { loadPreviousKeys, previousKey } from './previous-payments';
 import { loadBankCardKeys } from './bank-card-settled';
+import { loadMoneyAtKeys } from './money-at-company-keys';
 
 export type PaymentSource = 'SOPAY' | 'SIPAY';
 
@@ -410,11 +414,13 @@ export async function loadUnmatchedPayments(
   const [pay, previous] = await Promise.all([readPayments(sb, companyId, window.from, window.to), loadPreviousKeys(sb, companyId)]);
   if (!pay.ok) return pay;
   if (!previous.ok) return previous;
-  const banked = await loadBankCardKeys(sb, companyId, [
+  const listed = [
     ...pay.so.map((r) => ({ source: 'SOPAY', id: String(r.id) })),
     ...pay.si.map((r) => ({ source: 'SIPAY', id: String(r.id) })),
-  ]);
+  ];
+  const [banked, elsewhere] = await Promise.all([loadBankCardKeys(sb, companyId, listed), loadMoneyAtKeys(sb, companyId, listed)]);
   if (!banked.ok) return banked;
+  if (!elsewhere.ok) return elsewhere;
   const parties = await readParties(sb, companyId, pay.so, pay.si);
   if (!parties.ok) return parties;
 
@@ -423,7 +429,7 @@ export async function loadUnmatchedPayments(
     const paidOn = isoDay(r.paid_at);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)) return;
     if (previous.keys.has(previousKey(source, String(r.id)))) return;
-    if (banked.keys.has(`${source}:${String(r.id)}`)) return;
+    if (banked.keys.has(`${source}:${String(r.id)}`) || elsewhere.keys.has(`${source}:${String(r.id)}`)) return;
     facts.push({
       source, id: String(r.id), docNo, customerName: customer, salespersonName: salesperson,
       collectedByName: parties.staffName.get(String(r.collected_by ?? '')) ?? null, docRef, paidOn,

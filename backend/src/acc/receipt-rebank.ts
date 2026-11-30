@@ -29,6 +29,7 @@
 import { reverseJournal } from './engine';
 import { postSiPayment, postSoPayment, type SiPaymentRow, type SoPaymentRow } from './payments';
 import { resolveRoles } from './rules';
+import { loadMoneyAtKeys } from './money-at-company-keys';
 import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
 import type { RebankTx } from './rebank-transaction';
 
@@ -125,7 +126,7 @@ async function liveEntries(
 
 async function listFor(
   sb: Db, companyId: number, range: { from: string; to: string } | null, only: Array<{ source: Source; paymentId: string }> | null,
-  bank: string | null,
+  bank: string | null, heldElsewhere: 'refuse' | 'move' = 'refuse',
 ): Promise<RebankList & { payments?: Map<string, PaymentRead> }> {
   const target = bank ?? (await resolveRoles(sb, companyId)).BANK_DEFAULT;
   const pays = await readTransfers(sb, companyId, range, only);
@@ -146,6 +147,21 @@ async function listFor(
     });
   }
   if (rows.length === 0) return { ok: true, target, rows, payments };
+
+  /* Owner 2026-11-30: a receipt whose money another company holds sits on the
+     link account on purpose, and only acc/money-at-company moves it on or off.
+     The tool's own list leaves it out; anyone else is refused. */
+  if (heldElsewhere === 'refuse') {
+    const held = await loadMoneyAtKeys(sb, companyId, rows.map((r) => ({ source: r.source, id: r.paymentId })));
+    if (!held.ok) return held;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const r = rows[i];
+      if (!held.keys.has(`${r.source}:${r.paymentId}`)) continue;
+      if (bank === null) { rows.splice(i, 1); payments.delete(`${r.source}:${r.paymentId}`); }
+      else r.blocked = 'its money is marked as held by another company — put it back on Payments not matched yet first';
+    }
+    if (rows.length === 0) return { ok: true, target, rows, payments };
+  }
 
   if (bank === null) {
     const confirmed = new Set<string>();
@@ -231,8 +247,9 @@ export async function transferMoveFor(
     parallel transactions would only queue on it. */
 export async function moveReceipts(
   sb: Db, companyId: number, items: Array<{ source: Source; paymentId: string }>, bank: string | null, tx: RebankTx | null,
+  heldElsewhere: 'refuse' | 'move' = 'refuse',
 ): Promise<{ ok: true; target: string; results: RebankOutcome[] } | { ok: false; reason: string }> {
-  const fresh = await listFor(sb, companyId, null, items, bank);
+  const fresh = await listFor(sb, companyId, null, items, bank, heldElsewhere);
   if (!fresh.ok) return fresh;
   const byKey = new Map(fresh.rows.map((r) => [`${r.source}:${r.paymentId}`, r]));
   const results: RebankOutcome[] = [];

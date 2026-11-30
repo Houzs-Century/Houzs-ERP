@@ -25,6 +25,8 @@ export const JOURNAL_SOURCES: readonly JournalSource[] = [
   { code: 'SETTLEBANK', label: 'Card payout' },
   { code: 'SETTLECARD', label: 'Card payments taken in by the bank' },
   { code: 'SETTLEFOR', label: 'Another company\'s card sale' },
+  { code: 'SETTLEAT', label: 'Card payment swiped on another company\'s terminal' },
+  { code: 'COMPANYIN', label: 'Money paid back by another company' },
   { code: 'SETTLECHARGE', label: 'Payout bank charge' },
   { code: 'CASHUP', label: 'Daily close cash' },
   { code: 'STOCKADJ', label: 'Stock close' },

@@ -157,3 +157,76 @@ export const useUndoPrevious = () => {
     onSuccess: () => refreshAfterMark(qc),
   });
 };
+
+/* ── Money another company holds (owner 2026-11-30: 我到时要自动tally) — a
+   customer's transfer into that company's bank or a swipe on its terminal,
+   booked to the account kept for it until that company pays it back. The rules
+   are the server's (backend acc/money-at-company). */
+
+export type MoneyAtRow = PaymentRef & {
+  docNo: string | null;
+  customer: string | null;
+  paidOn: string;
+  method: string;
+  channel: string | null;
+  reference: string | null;
+  kind: 'transfer' | 'card';
+  grossSen: number;
+  chargeSen: number;
+  owedSen: number;
+  holder: string;
+  accountCode: string;
+  jeNo: string | null;
+  markedBy: string | null;
+  markedAt: string;
+};
+
+/** A company this one keeps an account for, and where that account stands (debit: that company owes this one). */
+export type MoneyAtHolder = {
+  companyId: number;
+  code: string;
+  name: string;
+  accountCode: string;
+  accountName: string | null;
+  usable: boolean;
+  balanceSen: number;
+};
+
+/** One the server would not mark or put back, and why — its sentence is the screen's. */
+export type MoneyAtRefusal = PaymentRef & { docNo: string | null; message: string };
+
+export const useMoneyAt = (enabled = true) => useQuery({
+  queryKey: ['money-at-company'],
+  queryFn: () => authedFetch<{ self: string; rows: MoneyAtRow[]; holders: MoneyAtHolder[] }>('/accounting/money-at-company'),
+  enabled,
+  staleTime: 30_000,
+  retry: retryUnlessClientError,
+  retryDelay: 800,
+});
+
+const refreshAfterMoneyAt = (qc: QueryClient) => {
+  for (const key of ['money-at-company', 'unmatched-payments', 'unmatched-bank-lines', 'settlement-watchlist', 'bank-card-payments']) {
+    void qc.invalidateQueries({ queryKey: [key] });
+  }
+  void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('report-rp') });
+};
+
+export const useMarkMoneyAt = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { otherCompanyId: number; payments: PaymentRef[] }) => authedFetch<{
+      ok: boolean; holder: string; accountCode: string; marked: Array<PaymentRef & { docNo: string | null; owedSen: number }>; refused: MoneyAtRefusal[];
+    }>('/accounting/money-at-company', { method: 'POST', body: JSON.stringify(v) }),
+    onSuccess: () => refreshAfterMoneyAt(qc),
+  });
+};
+
+export const useUndoMoneyAt = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payments: PaymentRef[]) => authedFetch<{ ok: boolean; undone: number; refused: MoneyAtRefusal[] }>(
+      '/accounting/money-at-company/undo', { method: 'POST', body: JSON.stringify({ payments }) },
+    ),
+    onSuccess: () => refreshAfterMoneyAt(qc),
+  });
+};

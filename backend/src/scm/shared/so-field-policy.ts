@@ -429,6 +429,7 @@ export const paymentRowMutable = (
 export type PaymentReconciledBy =
   | { kind: 'merchant'; on: string }
   | { kind: 'bank'; jeNo: string }
+  | { kind: 'company'; accountCode: string }
   | { kind: 'month'; accountCode: string; month: string };
 
 export type PaymentAmendContext = {
@@ -449,6 +450,7 @@ export const paymentReconciledMessage = (by: PaymentReconciledBy): string => {
   const what =
     by.kind === 'merchant' ? `it was confirmed on a merchant settlement report on ${by.on}. Undo that confirmation first`
     : by.kind === 'bank' ? `its entry ${by.jeNo} is matched on a bank statement. Undo that bank match first`
+    : by.kind === 'company' ? `its money is marked as held by another company on ${by.accountCode}. Put it back on Payments not matched yet first`
     : `the ${by.month} bank reconciliation for ${by.accountCode} is closed. Reopen that month first`;
   return `This payment is locked: ${what}, or record a new payment.`;
 };

@@ -70,6 +70,15 @@ const PREVIOUS = [
 ];
 const markMutate = vi.fn();
 const undoMutate = vi.fn();
+/* Money another company holds (owner 2026-11-30), figures invented. */
+const HELD = [
+  { source: 'SOPAY' as const, id: 'h-1', docNo: 'B-SO-0101', customer: 'Held Customer', paidOn: '2026-10-07', method: 'transfer', channel: 'Bank Transfer',
+    reference: null, kind: 'transfer' as const, grossSen: 200_000, chargeSen: 0, owedSen: 200_000, holder: 'Houzs Century', accountCode: '350-0110',
+    jeNo: 'JE-2610-9001', markedBy: 'Finance', markedAt: '2026-11-30T05:00:00Z' },
+];
+const HOLDERS = [{ companyId: 1, code: 'HOUZS', name: 'Houzs Century', accountCode: '350-0110', accountName: null, usable: true, balanceSen: -120_000 }];
+const markHeld = vi.fn();
+const undoHeld = vi.fn();
 
 const asked: Array<[string, string]> = [];
 vi.mock('./unmatched-payments-queries', async (importOriginal) => ({
@@ -82,6 +91,9 @@ vi.mock('./unmatched-payments-queries', async (importOriginal) => ({
   usePreviousPayments: () => ({ data: { rows: PREVIOUS }, isLoading: false, isError: false }),
   useMarkPrevious: () => ({ mutate: (...args: unknown[]) => markMutate(...args), isPending: false }),
   useUndoPrevious: () => ({ mutate: (...args: unknown[]) => undoMutate(...args), isPending: false }),
+  useMoneyAt: () => ({ data: { self: "2990's Home", rows: HELD, holders: HOLDERS }, isLoading: false, isError: false }),
+  useMarkMoneyAt: () => ({ mutate: (...args: unknown[]) => markHeld(...args), isPending: false }),
+  useUndoMoneyAt: () => ({ mutate: (...args: unknown[]) => undoHeld(...args), isPending: false }),
 }));
 const detailsAsked: number[][] = [];
 vi.mock('./settlement-queries', async (importOriginal) => ({
@@ -119,6 +131,8 @@ beforeEach(() => {
   printPdf.mockClear();
   markMutate.mockClear();
   undoMutate.mockClear();
+  markHeld.mockClear();
+  undoHeld.mockClear();
 });
 afterEach(() => { vi.useRealTimers(); resetInVisitColFilters(); });
 
@@ -130,9 +144,10 @@ describe('three lists on one page', () => {
     expect(tab(/^Bank money in\s*3/).textContent).toContain('RM 3,210.00');
     fireEvent.click(tab(/^Bank money in/));
     expect(tab(/^Bank money in/).getAttribute('aria-selected')).toBe('true');
-    /* Owner 2026-11-11: Merchant Report Line -> Bank Money In -> Payment; the previous records after, apart. */
-    expect(screen.getAllByRole('tab').map((t) => /^(Merchant report lines|Bank money in|Payments|Previous records)/.exec(t.textContent)?.[1]))
-      .toEqual(['Merchant report lines', 'Bank money in', 'Payments', 'Previous records']);
+    /* Owner 2026-11-11: Merchant Report Line -> Bank Money In -> Payment; the previous records after, apart, and the
+       money another company holds (owner 2026-11-30). */
+    expect(screen.getAllByRole('tab').map((t) => /^(Merchant report lines|Bank money in|Payments|Previous records|Money at another company)/.exec(t.textContent)?.[1]))
+      .toEqual(['Merchant report lines', 'Bank money in', 'Payments', 'Previous records', 'Money at another company']);
   });
 
   test('only open reports overlapping the dates are read, as Merchant Recon reads them', () => {
@@ -462,5 +477,43 @@ describe('Previous records', () => {
     await waitFor(() => expect(writeBook).toHaveBeenCalledTimes(1));
     const [sheets] = writeBook.mock.calls[0]! as [Array<{ name: string }>];
     expect(sheets.map((s) => s.name)).toEqual(['Merchant received', 'Bank received', 'Payment recorded']);
+  });
+});
+
+/* Owner 2026-11-30: 我到时要自动tally; 主要是2990 的merchant recon 和 bank recon 会比houzs的快; 好，照这样做. */
+describe('Money at another company', () => {
+  test('ticked payments are booked as money that company holds by one press; what came back is said, refusals in their own words', () => {
+    draw();
+    const press = () => screen.getByRole('button', { name: /^Money at Houzs Century/ });
+    expect(press().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Tick 2990-SO-2609-031' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Tick 2990-SO-2608-069' }));
+    fireEvent.click(press());
+    expect(markHeld).toHaveBeenCalledTimes(1);
+    const [vars, handlers] = markHeld.mock.calls[0]! as [unknown, { onSuccess: (got: unknown) => void }];
+    expect(vars).toEqual({ otherCompanyId: 1, payments: [{ source: 'SOPAY', id: 'p2' }, { source: 'SOPAY', id: 'p3' }] });
+    act(() => handlers.onSuccess({
+      ok: true, holder: 'Houzs Century', accountCode: '350-0110',
+      marked: [{ source: 'SOPAY', id: 'p2', docNo: '2990-SO-2609-031', owedSen: 143_300 }],
+      refused: [{ source: 'SOPAY', id: 'p3', docNo: '2990-SO-2608-069', message: '2990-SO-2608-069: its entry is matched on the 310-0020 statement.' }],
+    }));
+    expect(screen.getByText(/^1 payment booked to 350-0110 as money Houzs Century holds — RM 1,433.00 it owes for them/)).toBeTruthy();
+    expect(screen.getByText('2990-SO-2608-069: its entry is matched on the 310-0020 statement.')).toBeTruthy();
+  });
+
+  test('a list of their own, saying where the account stands, where Undo puts one back', () => {
+    draw('/scm/unmatched-payments?list=held');
+    expect(tab(/^Money at another company\s*1/).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText("350-0110: 2990's Home owes Houzs Century RM 1,200.00.")).toBeTruthy();
+    const row = within(rowOf('B-SO-0101'));
+    expect(row.getByText('Held Customer')).toBeTruthy();
+    expect(row.getByText('Transfer · Bank Transfer')).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Tick B-SO-0101' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Undo \(1\)/ }));
+    expect(undoHeld).toHaveBeenCalledTimes(1);
+    const [refs, handlers] = undoHeld.mock.calls[0]! as [unknown, { onSuccess: (got: unknown) => void }];
+    expect(refs).toEqual([{ source: 'SOPAY', id: 'h-1' }]);
+    act(() => handlers.onSuccess({ ok: true, undone: 1, refused: [] }));
+    expect(screen.getByText(/^1 payment put back/)).toBeTruthy();
   });
 });
