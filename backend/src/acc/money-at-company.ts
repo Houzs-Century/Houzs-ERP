@@ -66,8 +66,9 @@ export const COMPANYIN = 'COMPANYIN';
 export const settleAtDocNo = (claimId: number): string => `${SETTLEAT}-${claimId}`;
 export const companyInDocNo = (lineId: number): string => `${COMPANYIN}-${lineId}`;
 
-/** How far from the day a payment was keyed its swipe may sit on the other company's report. */
-export const SWIPE_DAYS_BEFORE = 3;
+/** How far from the day a payment was keyed its swipe may sit on the other company's report: a payment is often keyed
+    days after the swipe (owner 2026-11-26: some a month late), never long before it. */
+export const SWIPE_DAYS_BEFORE = 45;
 export const SWIPE_DAYS_AFTER = 7;
 
 const CARD_METHODS: ReadonlySet<string> = new Set(['merchant', 'installment']);

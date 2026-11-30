@@ -211,6 +211,17 @@ describe('a payment whose money Houzs holds', () => {
     expect(balance(db, '326-0000')).toBe(777700);
   });
 
+  test('a payment keyed weeks after its swipe still finds it; one keyed long before does not', async () => {
+    const late = harness();
+    late.db.mfg_sales_order_payments!.find((p) => p.id === 'c1')!.paid_at = '2026-12-10';
+    const got = await mark(late.sb, ['c1']);
+    expect(got.ok && got.marked.map((m) => m.id)).toEqual(['c1']);
+    const early = harness();
+    early.db.mfg_sales_order_payments!.find((p) => p.id === 'c1')!.paid_at = '2026-10-20';
+    const none = await mark(early.sb, ['c1']);
+    expect(none.ok && none.refused.map((r) => r.id)).toEqual(['c1']);
+  });
+
   test('refused, each in words: matched on the bank, no swipe on the report, already marked, no link', async () => {
     const { sb } = harness();
     const first = await mark(sb, ['t2', 'c2']);
