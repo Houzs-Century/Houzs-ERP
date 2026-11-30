@@ -106,10 +106,8 @@ describe("projectStage — the 10-step flow", () => {
 
   it("3D / 2D needs every design doc present complete (N/A 2D never blocks)", () => {
     const base = [done("Blank Floorplan"), approved("Display Floor Plan"), approved("Stock Out Transfer Record")];
-    // 3D approved but 2D still pending -> stays on 3D / 2D.
-    const stuck = projectStage([...base, approved("3D Design"), pending("2D Design")], false, false, "2026-10-23", "2026-10-10");
-    expect(stuck.currentIdx).toBe(idxOf("3D / 2D"));
-    // 2D marked N/A counts as done -> clears 3D / 2D.
+    const stuckWhile2dPending = projectStage([...base, approved("3D Design"), pending("2D Design")], false, false, "2026-10-23", "2026-10-10");
+    expect(stuckWhile2dPending.currentIdx).toBe(idxOf("3D / 2D"));
     const naItem = { title: "2D Design", status: "na", review_status: null };
     const cleared = projectStage([...base, approved("3D Design"), naItem], false, false, "2026-10-23", "2026-10-10");
     expect(cleared.currentIdx).toBeGreaterThan(idxOf("3D / 2D"));
