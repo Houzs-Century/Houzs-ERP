@@ -79,3 +79,39 @@ describe("projectStage — Driver Info tracks the keyed crew", () => {
     expect(st.currentIdx).toBe(st.lastIdx);
   });
 });
+
+// The reworked 10-step flow (owner 2026-11-30): Display Floor Plan is its own
+// step, and 3D + 2D are one merged step.
+describe("projectStage — the 10-step flow", () => {
+  it("has the expected order and SLA offsets", () => {
+    expect(PROJECT_STAGES.map((s) => [s.label, s.offset])).toEqual([
+      ["Floorplan", -21],
+      ["Display Floor Plan", -18],
+      ["Stock Out Transfer", -14],
+      ["3D / 2D", -10],
+      ["Driver Info", -5],
+      ["Setup/Dismantle", -2],
+      ["Setup Image", 0],
+      ["Filled Floorplan", 3],
+      ["Stock In", 9],
+      ["Done", 9],
+    ]);
+  });
+
+  it("sits at Display Floor Plan while its doc is pending", () => {
+    const items = [done("Blank Floorplan"), pending("Display Floor Plan")];
+    const st = projectStage(items, false, false, "2026-10-23", "2026-10-10");
+    expect(st.currentIdx).toBe(idxOf("Display Floor Plan"));
+  });
+
+  it("3D / 2D needs every design doc present complete (N/A 2D never blocks)", () => {
+    const base = [done("Blank Floorplan"), approved("Display Floor Plan"), approved("Stock Out Transfer Record")];
+    // 3D approved but 2D still pending -> stays on 3D / 2D.
+    const stuck = projectStage([...base, approved("3D Design"), pending("2D Design")], false, false, "2026-10-23", "2026-10-10");
+    expect(stuck.currentIdx).toBe(idxOf("3D / 2D"));
+    // 2D marked N/A counts as done -> clears 3D / 2D.
+    const naItem = { title: "2D Design", status: "na", review_status: null };
+    const cleared = projectStage([...base, approved("3D Design"), naItem], false, false, "2026-10-23", "2026-10-10");
+    expect(cleared.currentIdx).toBeGreaterThan(idxOf("3D / 2D"));
+  });
+});
