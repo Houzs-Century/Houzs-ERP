@@ -229,6 +229,20 @@ export function canSaveSalesReport(
   return false;
 }
 
+/* ── who may SEE the report in the chat ──────────────────────────────────────
+   Owner 2026-11-26: the sales-report messages themselves (a bill list or a
+   summary total pasted into a project's chat) are money and must be hidden from
+   anyone outside the save cohort — a storekeeper opening the event could read
+   the day's takings off the chat even though canSaveSalesReport already hides
+   the Save/Void controls. isSalesReportNote marks which chat notes ARE the
+   report; routes/projects.ts GET /:id/activity drops them for a viewer who is
+   not canSaveSalesReport (the gate is the authority, both phone and desktop read
+   this one endpoint). A plain chat message is never a report, so it is never
+   hidden. */
+export function isSalesReportNote(note: string | null | undefined): boolean {
+  const parsed = parseSalesReport(note ?? null);
+  return parsed.bills.length > 0 || summaryTotalOf(parsed) != null;
+}
 
 export function indexOrdersByToken(orders: readonly OrderRow[]): Map<string, OrderRow[]> {
   const index = new Map<string, OrderRow[]>();
