@@ -1,4 +1,4 @@
-import { Fragment, createContext, useContext, useState, useMemo, useEffect, useRef } from "react";
+import { Fragment, createContext, useContext, useId, useState, useMemo, useEffect, useRef } from "react";
 import { useNavigate, useParams, Navigate, useSearchParams } from "react-router-dom";
 import {
   Plus,
@@ -146,8 +146,6 @@ import { LogisticsDateTimeField, GrabHelperBox, type CrewMember } from "./projec
 import {
   driverToCrew,
   helperToCrew,
-  outsourceOnly,
-  mergeCrewOptions,
   validateOutsourceCrew,
   type CrewKind,
   type FleetDriverRow,
@@ -2080,8 +2078,9 @@ function ProjectDetailContent({
                   Layered ON TOP of the existing fullAccess gate so no other
                   role's visibility widens; the new flag only SUBTRACTS. When
                   hidden it renders NOTHING (off, not read-only): the
-                  /api/fleet/staff + /api/scm/lorries + phase-photos fetches
-                  never fire. An UNRESOLVED payload now hides it too — it used to
+                  /api/scm/drivers + /api/scm/helpers + /api/scm/lorries +
+                  phase-photos fetches never fire. An UNRESOLVED payload now
+                  hides it too — it used to
                   fall back to `true`, i.e. show. */}
               {fullAccess && access.canSetupDismantle && (
                 <>
@@ -5428,8 +5427,6 @@ function serializePhaseCrew(pc: PhaseCrew): string {
   });
 }
 
-const ADD_OUTSOURCE_SENTINEL = "__add_outsource__";
-
 function CrewSlotRow({
   label,
   color,
@@ -5450,6 +5447,7 @@ function CrewSlotRow({
   readOnly?: boolean;
 }) {
   const cur = slot ?? { name: "", phone: "" };
+  const listId = useId();
   const canAdd = !readOnly && !!onCreate && !!kind;
   const [adding, setAdding] = useState(false);
   const [draftName, setDraftName] = useState("");
@@ -5511,27 +5509,36 @@ function CrewSlotRow({
               </button>
             </>
           ) : (
-            <select
-              className="min-w-0 flex-1 rounded-md border border-border bg-surface px-1.5 py-1 text-[12px] disabled:bg-bg/40 disabled:opacity-70"
-              value={cur.name}
-              disabled={readOnly}
-              onChange={(e) => {
-                if (e.target.value === ADD_OUTSOURCE_SENTINEL) { startAdd(); return; }
-                const u = options.find((o) => o.name === e.target.value);
-                onChange({ name: e.target.value, phone: u?.phone ?? (e.target.value ? cur.phone : "") });
-              }}
-            >
-              <option value="">Name…</option>
-              {options.map((o) => (
-                <option key={o.id} value={o.name}>
-                  {o.name}
-                </option>
-              ))}
-              {cur.name && !options.some((o) => o.name === cur.name) && (
-                <option value={cur.name}>{cur.name}</option>
+            <>
+              <input
+                list={listId}
+                className="min-w-0 flex-1 rounded-md border border-border bg-surface px-1.5 py-1 text-[12px] disabled:bg-bg/40 disabled:opacity-70"
+                value={cur.name}
+                disabled={readOnly}
+                placeholder="Search or type a name…"
+                autoComplete="off"
+                onChange={(e) => {
+                  const name = e.target.value;
+                  const u = options.find((o) => o.name.toLowerCase() === name.trim().toLowerCase());
+                  onChange({ name, phone: u?.phone ?? (name ? cur.phone : "") });
+                }}
+              />
+              <datalist id={listId}>
+                {options.map((o) => (
+                  <option key={o.id} value={o.name} />
+                ))}
+              </datalist>
+              {canAdd && (
+                <button
+                  type="button"
+                  onClick={startAdd}
+                  title="Add a new outsource person to the fleet"
+                  className="shrink-0 rounded-md border border-border bg-surface px-1.5 py-1 text-ink-secondary hover:border-accent/40 hover:text-accent"
+                >
+                  <Plus size={13} />
+                </button>
               )}
-              {canAdd && <option value={ADD_OUTSOURCE_SENTINEL}>+ Add new (outsource)…</option>}
-            </select>
+            </>
           )}
         </div>
         <input
@@ -5663,6 +5670,7 @@ function PhaseCrewEditor({
     save({ ...pc, outsourced: { enabled: entries.length > 0, entries } });
   };
   const lorries = pc.lorryCrew.length ? pc.lorryCrew : [{ plate: "", drivers: [], helpers: [] }];
+  const lorryListId = useId();
   const setLorrySlot = (li: number, kind: "drivers" | "helpers", si: number, s: CrewSlot) => {
     const arr = lorries.map((l, i) => {
       if (i !== li) return l;
@@ -5688,6 +5696,11 @@ function PhaseCrewEditor({
   const onCreateHelper = onCreateCrew ? (name: string, phone: string) => onCreateCrew("helper", name, phone) : undefined;
   return (
     <div className="mt-3 space-y-2">
+      <datalist id={lorryListId}>
+        {lorryOptions.map((pl) => (
+          <option key={pl} value={pl} />
+        ))}
+      </datalist>
       {emptyHint && <div className="text-[9px] italic text-ink-muted">{emptyHint}</div>}
       {headerExtra}
       <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-secondary">{title} — crew per lorry</div>
@@ -5697,18 +5710,15 @@ function PhaseCrewEditor({
             <div className="flex items-center gap-1">
               <Truck size={12} className="shrink-0 text-ink-secondary" />
               <span className="w-11 shrink-0 text-[9px] font-bold uppercase tracking-wider text-ink-secondary">Lorry {li + 1}</span>
-              <select
+              <input
+                list={lorryListId}
                 value={lorry.plate}
                 onChange={(e) => updateLorry(li, { plate: e.target.value })}
                 disabled={readOnly}
+                placeholder="Search or type a plate…"
+                autoComplete="off"
                 className="min-w-0 flex-1 rounded-md border border-border bg-surface px-2 py-1 text-[12px] disabled:bg-bg/40 disabled:opacity-70"
-              >
-                <option value="">Select plate…</option>
-                {lorry.plate && !lorryOptions.includes(lorry.plate) && <option value={lorry.plate}>{lorry.plate}</option>}
-                {lorryOptions.map((pl) => (
-                  <option key={pl} value={pl}>{pl}</option>
-                ))}
-              </select>
+              />
               {!readOnly && (
                 <button onClick={() => removeLorry(li)} className="shrink-0 text-ink-muted hover:text-err" title="Remove lorry">
                   <X size={13} />
@@ -5945,10 +5955,9 @@ function LogisticsCrewSection({
   // download, the edit tier above may edit; nobody else sees the block at all.
   const canViewSchedule =
     canEditSchedule || /logistic/.test(_pos) || /logistic/.test(_role);
-  const [crew, setCrew] = useState<CrewMember[]>([]);
   const [lorryOptions, setLorryOptions] = useState<string[]>([]);
-  const [fleetDrivers, setFleetDrivers] = useState<CrewMember[]>([]);
-  const [fleetHelpers, setFleetHelpers] = useState<CrewMember[]>([]);
+  const [drivers, setDrivers] = useState<CrewMember[]>([]);
+  const [helpers, setHelpers] = useState<CrewMember[]>([]);
   const [refError, setRefError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -5960,44 +5969,31 @@ function LogisticsCrewSection({
           : "We couldn't load the crew and lorry lists. Please try again.",
       );
     };
-    api
-      .get<{ data: CrewMember[] }>("/api/fleet/staff")
-      .then((r) => { if (live) setCrew(r.data ?? []); })
-      .catch(fail);
+    const byName = (a: CrewMember, b: CrewMember) => a.name.localeCompare(b.name);
     api
       .get<{ lorries: { plate: string }[] }>("/api/scm/lorries")
       .then((r) => { if (live) setLorryOptions((r.lorries ?? []).map((l) => l.plate).filter(Boolean)); })
       .catch(fail);
     api
       .get<{ drivers?: FleetDriverRow[] }>("/api/scm/drivers")
-      .then((r) => { if (live) setFleetDrivers(outsourceOnly(r.drivers ?? []).map(driverToCrew)); })
-      .catch(() => { if (live) setFleetDrivers([]); });
+      .then((r) => { if (live) setDrivers((r.drivers ?? []).map(driverToCrew).filter((m) => m.name).sort(byName)); })
+      .catch(() => { if (live) setDrivers([]); });
     api
       .get<{ helpers?: FleetHelperRow[] }>("/api/scm/helpers")
-      .then((r) => { if (live) setFleetHelpers(outsourceOnly(r.helpers ?? []).map(helperToCrew)); })
-      .catch(() => { if (live) setFleetHelpers([]); });
+      .then((r) => { if (live) setHelpers((r.helpers ?? []).map(helperToCrew).filter((m) => m.name).sort(byName)); })
+      .catch(() => { if (live) setHelpers([]); });
     return () => { live = false; };
   }, []);
-  const isType = (u: CrewMember, kind: string) =>
-    (u.role_name || "").toLowerCase() === kind || (u.user_type || "").toLowerCase() === kind;
-  const drivers = useMemo(
-    () => mergeCrewOptions(crew.filter((u) => isType(u, "driver") && (u.name || "").trim() !== ""), fleetDrivers),
-    [crew, fleetDrivers],
-  );
-  const helpers = useMemo(
-    () => mergeCrewOptions(crew.filter((u) => isType(u, "helper") && (u.name || "").trim() !== ""), fleetHelpers),
-    [crew, fleetHelpers],
-  );
   const createOutsourceCrew = async (kind: CrewKind, name: string, phone: string): Promise<CrewMember> => {
     if (kind === "driver") {
       const r = await api.post<{ driver: FleetDriverRow }>("/api/scm/drivers", { name, phone, inHouse: false });
       const member = driverToCrew(r.driver);
-      setFleetDrivers((prev) => [...prev, member]);
+      setDrivers((prev) => [...prev, member].sort((a, b) => a.name.localeCompare(b.name)));
       return member;
     }
     const r = await api.post<{ helper: FleetHelperRow }>("/api/scm/helpers", { name, contact: phone || undefined, inHouse: false });
     const member = helperToCrew(r.helper);
-    setFleetHelpers((prev) => [...prev, member]);
+    setHelpers((prev) => [...prev, member].sort((a, b) => a.name.localeCompare(b.name)));
     return member;
   };
   return (

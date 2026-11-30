@@ -6,7 +6,9 @@ import { claimPodPhotos, jobStopContext } from '../lib/pod-photo-claim';
 import { appendDoPodPhotos } from '../lib/do-pod-photos';
 import { houzsUserIdOf, mytClock } from '../lib/crew-stop-complete';
 import { ASSR_LEG_BY_STOP, podPhotoResponse } from './delivery-pod-context';
-import { resolveDeliveryScope, scopeMatchesAssignment, type CrewAssignment } from '../lib/deliveryScope';
+import { resolveDeliveryScope, scopeMatchesAssignment, anyLorryPlateInScope, type CrewAssignment } from '../lib/deliveryScope';
+import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
+import { flattenProjectCrew } from '../lib/delivery-planning-board-reads';
 import { ASSR_BOARD_LEGS } from '../lib/assr-board-scope';
 import { saveAttachment, logActivity, patchAssrCase, transitionStage } from '../../services/assr';
 import { setChecklistStatus, getUserPhasesOnProject } from '../../services/projects';
@@ -50,9 +52,10 @@ async function alreadyCompleted(c: Ctx, cur: Record<string, unknown> | null) {
   }, 409);
 }
 
-const tripCrew = (t: Record<string, unknown> | null | undefined): CrewAssignment => ({
+const tripCrew = (t: Record<string, unknown> | null | undefined, lorryPlate: string | null = null): CrewAssignment => ({
   driverIds: [(t?.driver_id as string | null) ?? null],
   helperIds: [(t?.helper_1_id as string | null) ?? null, (t?.helper_2_id as string | null) ?? null],
+  lorryPlate,
 });
 
 export async function loadJob(c: Ctx, sourceType: SourceType, sourceId: string, leg: string): Promise<
@@ -71,9 +74,12 @@ export async function loadJob(c: Ctx, sourceType: SourceType, sourceId: string, 
     const tripId = (row.trip_id as string | null) ?? null;
     if (scope.mode !== 'all') {
       if (!tripId) return notYours;
-      const { data: trip, error: tErr } = await sb.from('trips').select('driver_id, helper_1_id, helper_2_id').eq('id', tripId).maybeSingle();
+      const { data: trip, error: tErr } = await sb.from('trips').select('driver_id, helper_1_id, helper_2_id, lorry_id').eq('id', tripId).maybeSingle();
       if (tErr) return { ok: false, status: 500, error: 'load_failed', reason: tErr.message };
-      if (!scopeMatchesAssignment(scope, tripCrew(trip as Record<string, unknown> | null))) return notYours;
+      const trPlate = (trip as { lorry_id?: string | null } | null)?.lorry_id
+        ? (await lorryPlatesByIds(sb, [(trip as { lorry_id?: string | null }).lorry_id])).get(String((trip as { lorry_id?: string | null }).lorry_id)) ?? null
+        : null;
+      if (!scopeMatchesAssignment(scope, tripCrew(trip as Record<string, unknown> | null, trPlate))) return notYours;
     }
     return { ok: true, row, tripId, companyId: (row.company_id as number | null) ?? null };
   }
@@ -85,15 +91,29 @@ export async function loadJob(c: Ctx, sourceType: SourceType, sourceId: string, 
               p.setup_start_at, p.setup_end_at, p.dismantle_start_at, p.dismantle_end_at,
               p.setup_driver_user_id, p.setup_helper_1_id, p.setup_helper_2_id,
               p.dismantle_driver_user_id, p.dismantle_helper_1_id, p.dismantle_helper_2_id,
+              p.setup_crew, p.dismantle_crew,
+              sl.plate AS setup_lorry_plate, dl.plate AS dismantle_lorry_plate,
               pic.name AS pic_name, pic.phone AS pic_phone
-         FROM projects p LEFT JOIN users pic ON pic.id = p.pic_id
+         FROM projects p
+         LEFT JOIN users pic ON pic.id = p.pic_id
+         LEFT JOIN lorries sl ON sl.id = p.setup_lorry_id
+         LEFT JOIN lorries dl ON dl.id = p.dismantle_lorry_id
         WHERE p.id = ?${allowedCompaniesSql(c, 'p.company_id')}`,
     ).bind(Number(sourceId)).first<Record<string, unknown>>();
     if (!row) return { ok: false, status: 404, error: 'not_found', reason: 'This project could not be found.' };
     if (scope.mode !== 'all') {
       const me = Number(c.get('houzsUser')?.id);
       const phases = await getUserPhasesOnProject(c.env, Number(sourceId), me, c.get('houzsUser')?.name ?? null);
-      if (!phases.includes(leg === 'SETUP' ? 'setup' : 'dismantle')) return notYours;
+      const byName = phases.includes(leg === 'SETUP' ? 'setup' : 'dismantle');
+      // Lorry-plate arm (owner 2026-11-28): a lorry account PODs a project leg on
+      // its OWN plate — the same plates the board shows it the leg under (#6155):
+      // the leg's lorry FK plus any plate in its setup/dismantle crew JSON. Only a
+      // lorry-account self scope matches; in-house / ops / unlinked are unchanged
+      // (anyLorryPlateInScope matches nothing for a plate-less scope); it only ADDS.
+      const legPlate = (leg === 'SETUP' ? row.setup_lorry_plate : row.dismantle_lorry_plate) as string | null;
+      const crewJson = (leg === 'SETUP' ? row.setup_crew : row.dismantle_crew) as string | null;
+      const byPlate = anyLorryPlateInScope(scope, [legPlate, ...flattenProjectCrew(crewJson).plates]);
+      if (!byName && !byPlate) return notYours;
     }
     return { ok: true, row, tripId: null, companyId: (row.company_id as number | null) ?? null };
   }
@@ -112,9 +132,11 @@ export async function loadJob(c: Ctx, sourceType: SourceType, sourceId: string, 
     .filter((s) => ASSR_LEG_BY_STOP[s.stop_type] === leg).map((s) => s.trip_id).filter(Boolean))] as string[];
   if (scope.mode !== 'all') {
     if (!tripIds.length) return notYours;
-    const { data: trips, error: tErr } = await sb.from('trips').select('driver_id, helper_1_id, helper_2_id').in('id', tripIds);
+    const { data: trips, error: tErr } = await sb.from('trips').select('driver_id, helper_1_id, helper_2_id, lorry_id').in('id', tripIds);
     if (tErr) return { ok: false, status: 500, error: 'load_failed', reason: tErr.message };
-    if (!((trips ?? []) as Array<Record<string, unknown>>).some((t) => scopeMatchesAssignment(scope, tripCrew(t)))) return notYours;
+    const platesByTrip = await lorryPlatesByIds(sb, ((trips ?? []) as Array<{ lorry_id?: string | null }>).map((t) => t.lorry_id ?? null));
+    if (!((trips ?? []) as Array<Record<string, unknown>>).some((t) => scopeMatchesAssignment(scope,
+      tripCrew(t, t.lorry_id ? platesByTrip.get(String(t.lorry_id)) ?? null : null)))) return notYours;
   }
   return { ok: true, row, tripId: tripIds[0] ?? null, companyId: (row.company_id as number | null) ?? null };
 }

@@ -553,7 +553,7 @@
     "src/pages/Projects.tsx": {
       "@typescript-eslint/no-explicit-any": 56,
       "@typescript-eslint/no-floating-promises": 13,
-      "@typescript-eslint/no-unnecessary-condition": 50,
+      "@typescript-eslint/no-unnecessary-condition": 49,
       "houzs/no-imperative-timers": 1,
       "houzs/no-prose-comments": 2
     },
@@ -1348,7 +1348,7 @@
       "houzs/no-prose-comments": 1
     },
     "src/vendor/scm/lib/packing-list-pdf.ts": {
-      "houzs/no-prose-comments": 3
+      "houzs/no-prose-comments": 2
     },
     "src/vendor/scm/lib/payment-voucher-queries.ts": {
       "houzs/no-prose-comments": 1
