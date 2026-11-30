@@ -116,7 +116,7 @@ const MatchBar = ({ lines, entries, cards, cardSetup }: { lines: BankLine[]; ent
   const cardMode = chosenCards.length > 0;
   const onlyCash = cardMode && chosenCards.every((p) => p.kind === 'cash');
   const card = cardMode
-    ? cardPickState({ lines: chosenLines, entriesSen, cards: chosenCards, maxChargePct: cardSetup?.maxChargePct ?? 0, feeAccount: cardSetup?.feeAccount ?? null, feeProblem: cardSetup?.feeProblem ?? null })
+    ? cardPickState({ lines: chosenLines, entryCount: chosenEntries.length, entriesSen, cards: chosenCards, maxChargePct: cardSetup?.maxChargePct ?? 0, feeAccount: cardSetup?.feeAccount ?? null, feeProblem: cardSetup?.feeProblem ?? null })
     : null;
   const oneSide = chosenLines.length <= 1 || chosenEntries.length <= 1;
   const agrees = card ? card.ok : chosenLines.length > 0 && chosenEntries.length > 0 && linesSen === entriesSen && oneSide;
@@ -158,7 +158,7 @@ const MatchBar = ({ lines, entries, cards, cardSetup }: { lines: BankLine[]; ent
           setSentWith(ticks);
           if (cardMode) {
             withCards.mutate(
-              { lineId: pick.pickedLines[0]!, jeNos: pick.pickedEntries, cardPayments: chosenCards.map((p) => ({ source: p.source, id: p.id })) },
+              { lineId: pick.pickedLines[0]!, lineIds: pick.pickedLines, jeNos: pick.pickedEntries, cardPayments: chosenCards.map((p) => ({ source: p.source, id: p.id })) },
               { onSuccess: () => pick.clear() },
             );
           } else {

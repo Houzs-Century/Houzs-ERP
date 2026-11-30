@@ -24,6 +24,7 @@ const pctOf = (sen: number, of: number): number => (of > 0 ? Math.round((sen * 1
 
 export function cardPickState(p: {
   lines: readonly BankLine[];
+  entryCount: number;
   entriesSen: number;
   cards: readonly BankCardPayment[];
   maxChargePct: number;
@@ -37,11 +38,15 @@ export function cardPickState(p: {
   const pct = pctOf(differenceSen, cardOnlySen);
   const no = (message: string): CardPickState => ({ ok: false, differenceSen, pct, message });
   const cashCount = p.cards.filter((c) => c.kind === 'cash').length;
-  const noun = cashCount === 0 ? 'card payments' : cashCount === p.cards.length ? 'cash payments' : 'card and cash payments';
-  if (p.lines.length !== 1) return no(`Tick the one movement that paid these ${noun} in.`);
-  const line = p.lines[0]!;
-  if (!(line.amount_sen > 0)) return no('Only money coming in can take card or cash payments in.');
-  if (line.kind === 'QR' || line.kind.startsWith('PAYOUT')) {
+  const onlyCash = cashCount === p.cards.length;
+  const noun = cashCount === 0 ? 'card payments' : onlyCash ? 'cash payments' : 'card and cash payments';
+  if (p.lines.length === 0) return no(onlyCash ? 'Tick the movement(s) that banked this cash.' : `Tick the one movement that paid these ${noun} in.`);
+  /* Owner 2026-11-30 (一张单的现金可以对两次存款): several deposits may bank one payment's cash —
+     cash alone, with no entries, as the server takes it. */
+  if (p.lines.length > 1 && !onlyCash) return no(`Tick the one movement that paid these ${noun} in — several movements take in cash only.`);
+  if (p.lines.length > 1 && p.entryCount > 0) return no('Several movements take cash in on their own — untick the entries and match them separately.');
+  if (p.lines.some((l) => !(l.amount_sen > 0))) return no('Only money coming in can take card or cash payments in.');
+  if (p.lines.some((l) => l.kind === 'QR' || l.kind.startsWith('PAYOUT'))) {
     return no('This is a merchant\'s own payout — it is booked against its report, not against card or cash payments.');
   }
   if (differenceSen < 0) return no(`The bank received ${fmt(-differenceSen)} more than ticked — that is not a charge.`);

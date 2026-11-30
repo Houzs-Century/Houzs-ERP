@@ -242,9 +242,9 @@ export const useBankCardPayments = (enabled: boolean) => useQuery({
 export const useMatchWithCards = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ lineId, jeNos, cardPayments }: { lineId: number; jeNos: string[]; cardPayments: Array<{ source: 'SOPAY' | 'SIPAY'; id: string }> }) =>
-      authedFetch<{ ok: boolean; status: string; jeNo: string; chargeSen: number; chargePct: number; bankSen: number; feeAccountCode: string }>(
-        `/accounting/bank/lines/${lineId}/match-with-cards`, { method: 'POST', body: JSON.stringify({ jeNos, cardPayments }) },
+    mutationFn: ({ lineId, lineIds, jeNos, cardPayments }: { lineId: number; lineIds: number[]; jeNos: string[]; cardPayments: Array<{ source: 'SOPAY' | 'SIPAY'; id: string }> }) =>
+      authedFetch<{ ok: boolean; status: string; jeNo: string; chargeSen: number; chargePct: number; bankSen: number; feeAccountCode: string | null }>(
+        `/accounting/bank/lines/${lineId}/match-with-cards`, { method: 'POST', body: JSON.stringify({ jeNos, cardPayments, lineIds }) },
       ),
     onSuccess: () => invalidateAfterBankPosting(qc),
   });

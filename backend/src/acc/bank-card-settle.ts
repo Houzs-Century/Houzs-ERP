@@ -157,6 +157,7 @@ async function readCards(sb: Sb, companyId: number, refs: readonly CardPaymentRe
 
 export type SettleCardsInput = {
   line: { id: number; booked_on: string; reference: string | null; amount_sen: number };
+  others: Array<{ id: number; booked_on: string; amount_sen: number }>;
   bankAccountCode: string;
   entries: EntryForMatch[];
   payments: CardPaymentRef[];
@@ -175,13 +176,20 @@ export async function settleCardsOnBankLine(sb: Sb, companyId: number, input: Se
   if (!accounts.ok) return accounts;
   const read = await readCards(sb, companyId, input.payments, accounts.clearing, accounts.cashAccountCode);
   if (!read.ok) return read;
+  /* Several credits take in cash only, and no entries (owner 2026-11-30: 一张单的现金可以对两次存款):
+     cash goes in whole, so each credit's share of the entry is its own amount. */
+  if (input.others.length > 0) {
+    if (input.entries.length > 0) return refuse(409, 'one_side', 'Several movements take cash in on their own — match their entries in a separate match.');
+    if (read.cards.some((c) => !c.isCash)) return refuse(409, 'several_need_cash', 'Several movements can take in cash only. Tick one movement for card payments.');
+  }
+  const lines = [input.line, ...input.others];
   const plan = planCardMatch({
-    lineSen: Number(input.line.amount_sen), entries: input.entries, cards: read.cards,
+    lineSen: lines.reduce((s, l) => s + Number(l.amount_sen), 0), entries: input.entries, cards: read.cards,
     bankAccountCode: input.bankAccountCode, feeAccountCode: accounts.feeAccountCode, bankRef: input.line.reference,
   });
   if (!plan.ok) return refuse(409, plan.status, plan.status === 'no_fee_account' && accounts.feeProblem ? accounts.feeProblem : plan.message);
 
-  const receivedOn = String(input.line.booked_on).slice(0, 10);
+  const receivedOn = lines.map((l) => String(l.booked_on).slice(0, 10)).sort().at(-1)!;
   const { data: claimedRaw, error: claimErr } = await sb.from(BANK_CARD_TABLE).insert(read.cards.map((c) => ({
     company_id: companyId, bank_line_id: input.line.id, payment_source: c.source, payment_id: c.id, doc_no: c.docNo,
     gross_sen: c.grossSen, clearing_account_code: c.clearingAccountCode, received_on: receivedOn, created_by: input.actor,
@@ -220,16 +228,22 @@ export async function settleCardsOnBankLine(sb: Sb, companyId: number, input: Se
   const { error: stampErr } = await sb.from(BANK_CARD_TABLE).update({ je_no: posted.jeNo }).eq('company_id', companyId).eq('bank_line_id', input.line.id);
   if (stampErr) return takeBack(`the card payments could not be stamped with ${posted.jeNo} (${String(stampErr.message ?? stampErr)})`);
 
+  const othersSen = input.others.reduce((s, l) => s + Number(l.amount_sen), 0);
+  const lineIds = lines.map((l) => l.id);
   const { error: matchErr } = await sb.from('acc_bank_statement_matches').insert([
     ...input.entries.map((e) => ({ bank_line_id: input.line.id, company_id: companyId, je_no: e.jeNo, amount_sen: e.sen, match_reason: 'manual' })),
-    { bank_line_id: input.line.id, company_id: companyId, je_no: posted.jeNo, amount_sen: plan.bankSen, match_reason: 'manual' },
+    { bank_line_id: input.line.id, company_id: companyId, je_no: posted.jeNo, amount_sen: plan.bankSen - othersSen, match_reason: 'manual' },
+    ...input.others.map((o) => ({ bank_line_id: o.id, company_id: companyId, je_no: posted.jeNo, amount_sen: Number(o.amount_sen), match_reason: 'manual' })),
   ]);
-  if (matchErr) return takeBack(`the match could not be saved (${String(matchErr.message ?? matchErr)})`);
+  if (matchErr) {
+    await sb.from('acc_bank_statement_matches').delete().eq('company_id', companyId).in('bank_line_id', lineIds);
+    return takeBack(`the match could not be saved (${String(matchErr.message ?? matchErr)})`);
+  }
   const { error: upErr } = await sb.from('acc_bank_statement_lines')
     .update({ state: 'POSTED', posted_je_no: posted.jeNo, updated_at: new Date().toISOString() })
-    .eq('id', input.line.id).eq('company_id', companyId);
+    .in('id', lineIds).eq('company_id', companyId);
   if (upErr) {
-    await sb.from('acc_bank_statement_matches').delete().eq('company_id', companyId).eq('bank_line_id', input.line.id);
+    await sb.from('acc_bank_statement_matches').delete().eq('company_id', companyId).in('bank_line_id', lineIds);
     return takeBack(`the movement could not be marked matched (${String(upErr.message ?? upErr)})`);
   }
 
