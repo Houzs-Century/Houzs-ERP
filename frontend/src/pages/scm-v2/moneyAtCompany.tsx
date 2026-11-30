@@ -13,16 +13,17 @@
 // ----------------------------------------------------------------------------
 
 import { useState } from 'react';
-import { Building2, Undo2 } from 'lucide-react';
+import { Building2, Search, Undo2 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { DataTable, type Column } from '../../components/DataTable';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { fmt, softText } from './settlement-ui';
 import styles from './Suppliers.module.css';
+import top from './MerchantReports.module.css';
 import { docLink, moneyColumn } from './unmatchedLists';
 import { PressNote, usePaymentTicks, type PressResult } from './previousRecords';
 import {
-  useMarkMoneyAt, useMoneyAt, useUndoMoneyAt, type MoneyAtHolder, type MoneyAtRow, type PaymentRef,
+  useFindMoneyAtCharges, useMarkMoneyAt, useMoneyAt, useUndoMoneyAt, type MoneyAtHolder, type MoneyAtRow, type PaymentRef,
 } from './unmatched-payments-queries';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
@@ -33,13 +34,19 @@ export const MONEY_AT_ABOUT = 'Payments whose money another company holds — th
   + 'That company’s transfer back is taken in on Bank Recon by itself, and what is left on the account is what one still owes the other. '
   + 'Tick one and press Undo to put it back where it was.';
 
-/** Where a link account stands, in words: its debit is what the other company owes this one. */
-export const standingOf = (h: Pick<MoneyAtHolder, 'name' | 'accountCode' | 'balanceSen'>, self: string): string => {
-  if (h.balanceSen === 0) return `${h.accountCode}: nothing owed either way.`;
-  return h.balanceSen > 0
-    ? `${h.accountCode}: ${h.name} owes ${self} ${fmt(h.balanceSen)}.`
-    : `${h.accountCode}: ${self} owes ${h.name} ${fmt(-h.balanceSen)}.`;
+/** Who owes whom on a link account, and how much: its debit is what the other company owes this one. */
+export const standingOf = (h: Pick<MoneyAtHolder, 'name' | 'balanceSen'>, self: string): { who: string; sen: number } => {
+  if (h.balanceSen === 0) return { who: `Nothing owed between ${h.name} and ${self}`, sen: 0 };
+  return h.balanceSen > 0 ? { who: `${h.name} owes ${self}`, sen: h.balanceSen } : { who: `${self} owes ${h.name}`, sen: -h.balanceSen };
 };
+
+/** The same, short, for the list's tile. */
+export const standingShort = (h: Pick<MoneyAtHolder, 'name' | 'balanceSen'>): string => {
+  if (h.balanceSen === 0) return `nothing owed with ${h.name}`;
+  return h.balanceSen > 0 ? `${h.name} owes ${fmt(h.balanceSen)}` : `owes ${h.name} ${fmt(-h.balanceSen)}`;
+};
+
+const chargePending = (r: Pick<MoneyAtRow, 'kind' | 'chargeKnown'>): boolean => r.kind === 'card' && !r.chargeKnown;
 
 /** "Money at <company>" — one per company an account is kept for; marks the ticked payments. */
 export const MarkMoneyAtButtons = ({ refs, onDone, onResult }: {
@@ -55,12 +62,17 @@ export const MarkMoneyAtButtons = ({ refs, onDone, onResult }: {
       onSuccess: (got) => {
         onDone();
         const owed = got.marked.reduce((s, m) => s + m.owedSen, 0);
+        const unknown = got.marked.filter((m) => !m.chargeKnown).length;
         onResult({
           failed: false,
           refused: got.refused,
           text: got.marked.length > 0
             ? `${plural(got.marked.length, 'payment')} booked to ${got.accountCode} as money ${got.holder} holds — ${fmt(owed)} it owes for them. `
               + 'They are on Money at another company now, with Undo.'
+              + (unknown > 0
+                ? ` ${unknown} of them ${unknown === 1 ? 'is' : 'are'} not on ${got.holder}'s uploaded card reports yet, so booked at the full amount: `
+                  + 'press Find charges there once those reports are uploaded.'
+                : '')
             : 'Nothing was marked.',
         });
       },
@@ -89,7 +101,9 @@ export const MONEY_AT_COLUMNS: Column<MoneyAtRow>[] = [
   { key: 'method', label: 'Method', render: (r) => <span className={styles.codeChip}>{methodOf(r)}</span>, getValue: methodOf },
   { key: 'holder', label: 'Held by', render: (r) => r.holder, getValue: (r) => r.holder },
   moneyColumn<MoneyAtRow>('gross', 'Amount', (r) => r.grossSen),
-  moneyColumn<MoneyAtRow>('charge', 'Charges', (r) => r.chargeSen),
+  moneyColumn<MoneyAtRow>('charge', 'Charges', (r) => r.chargeSen, {
+    render: (r) => (chargePending(r) ? <span style={softText}>not known yet</span> : fmt(r.chargeSen)),
+  }),
   moneyColumn<MoneyAtRow>('owed', 'Owed', (r) => r.owedSen),
   { key: 'account', label: 'Account', render: (r) => r.accountCode, getValue: (r) => r.accountCode },
   { key: 'jeNo', label: 'Entry', render: (r) => r.jeNo ?? '—', getValue: (r) => r.jeNo ?? '' },
@@ -104,7 +118,22 @@ export const MoneyAtList = () => {
   const rows = q.data?.rows ?? null;
   const ticks = usePaymentTicks((rows ?? []).map((r) => `${r.source}:${r.id}`));
   const undo = useUndoMoneyAt();
+  const charges = useFindMoneyAtCharges();
   const [result, setResult] = useState<PressResult | null>(null);
+  const pending = (rows ?? []).filter(chargePending).map((r): PaymentRef => ({ source: r.source, id: r.id }));
+  const findCharges = () => {
+    if (pending.length === 0 || charges.isPending) return;
+    charges.mutate(pending, {
+      onSuccess: (got) => setResult({
+        failed: false,
+        refused: got.missing,
+        text: got.found > 0
+          ? `Charges found and booked for ${plural(got.found, 'payment')}.${got.missing.length > 0 ? ` ${got.missing.length} still not on the reports:` : ''}`
+          : 'No new charges found; the reports for these swipes are not uploaded yet:',
+      }),
+      onError: (e) => setResult({ failed: true, refused: [], text: e instanceof Error && e.message ? e.message : 'The charges could not be looked for.' }),
+    });
+  };
   const press = () => {
     if (ticks.refs.length === 0 || undo.isPending) return;
     undo.mutate(ticks.refs, {
@@ -121,9 +150,20 @@ export const MoneyAtList = () => {
   };
   return (
     <div className="space-y-2">
-      {(q.data?.holders ?? []).map((h) => (
-        <div key={h.companyId} style={softText} data-testid="money-at-standing">{standingOf(h, q.data?.self ?? 'this company')}</div>
-      ))}
+      {(q.data?.holders ?? []).length > 0 && (
+        <div className={top.cards}>
+          {(q.data?.holders ?? []).map((h) => {
+            const s = standingOf(h, q.data?.self ?? 'this company');
+            return (
+              <div key={h.companyId} className={top.card} data-testid="money-at-standing">
+                <div className={top.cardHead}><span className={top.cardName}>{s.who}</span></div>
+                <div className={top.count}>{fmt(s.sen)}</div>
+                <div className={top.countLabel}>{`${h.accountCode} · what is left after every transfer back`}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <PressNote result={result} />
       <DataTable<MoneyAtRow>
         tableId="money-at-company"
@@ -131,10 +171,16 @@ export const MoneyAtList = () => {
         exportXlsx
         selection={{ ...ticks.selection, rowLabel: (r) => `Tick ${r.docNo ?? r.id}` }}
         toolbarExtra={(
-          <Button variant="ghost" size="sm" disabled={ticks.refs.length === 0 || undo.isPending} onClick={press}
-            title="Put the ticked payments back where they were">
-            <Undo2 {...ICON} /> {undo.isPending ? 'Undoing…' : `Undo${ticks.refs.length > 0 ? ` (${ticks.refs.length})` : ''}`}
-          </Button>
+          <>
+            <Button variant="ghost" size="sm" disabled={pending.length === 0 || charges.isPending} onClick={findCharges}
+              title="Look again on the other company's card reports for the payments whose charges are not known yet">
+              <Search {...ICON} /> {charges.isPending ? 'Looking…' : `Find charges${pending.length > 0 ? ` (${pending.length})` : ''}`}
+            </Button>
+            <Button variant="ghost" size="sm" disabled={ticks.refs.length === 0 || undo.isPending} onClick={press}
+              title="Put the ticked payments back where they were">
+              <Undo2 {...ICON} /> {undo.isPending ? 'Undoing…' : `Undo${ticks.refs.length > 0 ? ` (${ticks.refs.length})` : ''}`}
+            </Button>
+          </>
         )}
         columns={MONEY_AT_COLUMNS}
         rows={rows}

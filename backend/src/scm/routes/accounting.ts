@@ -47,7 +47,7 @@ import { bankLocks, bankMonthLock, bankMonthUnlock } from './accounting-bank-loc
 import { paymentCorrections } from './accounting-payment-corrections';
 import { unmatchedBankLinesHandler, unmatchedPaymentsHandler } from './accounting-unmatched-payments';
 import { previousPaymentsList, previousPaymentsMark, previousPaymentsUndo } from './accounting-previous-payments';
-import { moneyAtList, moneyAtMark, moneyAtUndo } from './accounting-money-at-company';
+import { moneyAtCharges, moneyAtList, moneyAtMark, moneyAtUndo } from './accounting-money-at-company';
 import { arAgingHandler, apAgingHandler } from './accounting-aging';
 import { productProfitHandler } from './accounting-product-profit';
 import { productChangesHandler } from './accounting-product-changes';
@@ -167,6 +167,7 @@ accounting.post('/previous-payments/undo', previousPaymentsUndo);
 accounting.get('/money-at-company', moneyAtList);
 accounting.post('/money-at-company', moneyAtMark);
 accounting.post('/money-at-company/undo', moneyAtUndo);
+accounting.post('/money-at-company/charges', moneyAtCharges);
 /* The acquirer's own payment advice — Public Bank's IBG, which says which
    reports one bank credit pays (owner: 几份 excel 对一份 pdf). */
 accounting.post('/settlement/payouts', payoutUpload);

@@ -97,6 +97,20 @@ export function cardAtLines(
   return lines;
 }
 
+/** The charges of a card payment marked before its swipe was on the other company's report, booked once it is. */
+export function cardAtChargeLines(
+  accounts: { linkAccountCode: string; feeAccountCode: string },
+  s: { docNo: string; chargeSen: number; holder: string; acquirerCode: string; swipeDay: string; ref: string | null },
+): RuleLine[] {
+  const tag = `${s.docNo} · ${s.acquirerCode} ${s.swipeDay}${s.ref ? ` ref ${s.ref}` : ''}`;
+  return [
+    { accountCode: accounts.feeAccountCode, debitSen: s.chargeSen, creditSen: 0, notes: `${s.acquirerCode}'s charges, kept by ${s.holder} — ${tag}` },
+    { accountCode: accounts.linkAccountCode, debitSen: 0, creditSen: s.chargeSen, notes: `Less what ${s.holder}'s acquirer kept — ${tag}` },
+  ];
+}
+
+export const settleAtChargeDocNo = (claimId: number): string => `${settleAtDocNo(claimId)}-FEE`;
+
 /** The COMPANYIN journal of the other company's transfer back. */
 export function companyInLines(
   accounts: { bankAccountCode: string; linkAccountCode: string },
@@ -286,7 +300,15 @@ async function findSwipe(
     .order('settlement_row_id').range(f, t));
   if (theirs.error) return { ok: false, reason: `${holder.name}'s merchant matches: ${theirs.error.message}` };
   const ownSale = new Set(theirs.data.map((m) => Number(m.settlement_row_id)));
-  const candidates: SwipeLine[] = open.filter((r) => !ownSale.has(Number(r.id))).map((r) => ({
+  const codes = [...new Set(open.map((r) => (r.ref == null ? '' : String(r.ref))).filter((r) => r.trim() !== ''))];
+  const none = { data: [] as Rec[], error: null };
+  const [soCodes, siCodes] = codes.length === 0 ? [none, none] : await Promise.all(['mfg_sales_order_payments', 'sales_invoice_payments'].map((table) => chunkIn<Rec>(codes, (b, f, t) => sb
+    .from(table).select('id, approval_code').eq('company_id', companyId).in('method', [...CARD_METHODS]).in('approval_code', b)
+    .order('id').range(f, t))));
+  if (soCodes.error || siCodes.error) return { ok: false, reason: `this company's approval codes: ${(soCodes.error ?? siCodes.error)!.message}` };
+  const others = new Set([...soCodes.data, ...siCodes.data].filter((r) => String(r.id) !== pay.id).map((r) => norm(r.approval_code)));
+  const mine = norm(pay.approvalCode);
+  const candidates: SwipeLine[] = open.filter((r) => !ownSale.has(Number(r.id)) && (norm(r.ref) === mine || !others.has(norm(r.ref)))).map((r) => ({
     id: Number(r.id), batchId: Number(r.batch_id), acquirerCode: String(r.acquirer_code ?? ''), txnDate: day(r.txn_date),
     ref: r.ref == null ? null : String(r.ref), grossSen: Number(r.gross_sen), feeSen: Number(r.fee_sen ?? 0),
     soldByCompanyId: r.sold_by_company_id == null ? null : Number(r.sold_by_company_id),
@@ -315,7 +337,9 @@ async function findSwipe(
 }
 
 
-export type MarkedPayment = MoneyAtRef & { docNo: string | null; kind: 'transfer' | 'card'; jeNo: string; owedSen: number };
+/** `chargeKnown` false: a card payment whose swipe is not on the other company's uploaded reports yet, booked at its gross
+    until Find charges finds it there. */
+export type MarkedPayment = MoneyAtRef & { docNo: string | null; kind: 'transfer' | 'card'; jeNo: string; owedSen: number; chargeKnown: boolean };
 export type MoneyAtResult = { ok: true; holder: string; accountCode: string; marked: MarkedPayment[]; refused: MoneyAtRefusal[] };
 
 /** Mark the payments as money `otherCompanyId` holds — those the rules allow; the rest come back refused, each in words. */
@@ -387,7 +411,7 @@ export async function markMoneyAt(
         continue;
       }
       await sb.from(MONEY_AT_TABLE).update({ je_no: out.jeNo }).eq('id', claim.id).eq('company_id', companyId);
-      marked.push({ ...ref, docNo: pay.docNo, kind: 'transfer', jeNo: out.jeNo, owedSen: pay.amountSen });
+      marked.push({ ...ref, docNo: pay.docNo, kind: 'transfer', jeNo: out.jeNo, owedSen: pay.amountSen, chargeKnown: true });
       continue;
     }
 
@@ -398,23 +422,17 @@ export async function markMoneyAt(
     }
     if (!cardAccounts.feeAccountCode) { no(`${doc}: ${cardAccounts.feeProblem ?? 'no charges account is set up.'}`); continue; }
     const swipe = await findSwipe(sb, holder, companyId, pay, usedLines);
-    if (!swipe.ok) { no(`${doc}: ${'why' in swipe ? swipe.why : `${swipe.reason} — nothing was changed`}`); continue; }
-    if (swipe.chargeSen < 0 || swipe.chargeSen >= pay.amountSen) {
-      no(`${doc}: ${holder.name}'s report gives ${fmtSen(pay.amountSen - swipe.chargeSen)} for it, which is no charge a card payment carries.`);
+    if (!swipe.ok && !('why' in swipe)) { no(`${doc}: ${swipe.reason} — nothing was changed`); continue; }
+    const found = swipe.ok ? swipe : null;
+    if (found && (found.chargeSen < 0 || found.chargeSen >= pay.amountSen)) {
+      no(`${doc}: ${holder.name}'s report gives ${fmtSen(pay.amountSen - found.chargeSen)} for it, which is no charge a card payment carries.`);
       continue;
     }
-    const claim = await insertClaim(sb, companyId, holder, pay, { kind: 'card', chargeSen: swipe.chargeSen, fromAccountCode: leg.account, otherLineId: swipe.line.id, actor: input.actor });
+    const chargeSen = found?.chargeSen ?? 0;
+    const claim = await insertClaim(sb, companyId, holder, pay, { kind: 'card', chargeSen, fromAccountCode: leg.account, otherLineId: found?.line.id ?? null, actor: input.actor });
     if (!claim.ok) { no(`${doc}: ${claim.reason}`); continue; }
-    const posted = await postJournal(sb, {
-      companyId,
-      entryDate: swipe.line.txnDate,
-      sourceType: SETTLEAT,
-      sourceDocNo: settleAtDocNo(claim.id),
-      narration: `${pay.docNo ?? ref.id} swiped on ${holder.name}'s ${swipe.line.acquirerCode} terminal — ${fmtSen(pay.amountSen - swipe.chargeSen)} owed by ${holder.name}, charges ${fmtSen(swipe.chargeSen)}`,
-      lines: cardAtLines(
-        { linkAccountCode: holder.accountCode, clearingAccountCode: leg.account, feeAccountCode: cardAccounts.feeAccountCode },
-        { docNo: pay.docNo ?? ref.id, grossSen: pay.amountSen, chargeSen: swipe.chargeSen, holder: holder.name, acquirerCode: swipe.line.acquirerCode, swipeDay: swipe.line.txnDate, ref: swipe.line.ref },
-      ),
+    const posted = await postCardAt(sb, companyId, claim.id, {
+      pay, holder, clearingAccountCode: leg.account, feeAccountCode: cardAccounts.feeAccountCode, line: found?.line ?? null, chargeSen,
     });
     if (!posted.ok) {
       await dropClaim(sb, companyId, claim.id);
@@ -428,12 +446,35 @@ export async function markMoneyAt(
       no(`${doc}: the mark could not be saved (${String(stampErr.message ?? stampErr)}); the entry was taken back.`);
       continue;
     }
-    usedLines.add(swipe.line.id);
-    marked.push({ ...ref, docNo: pay.docNo, kind: 'card', jeNo: posted.jeNo, owedSen: pay.amountSen - swipe.chargeSen });
+    if (found) usedLines.add(found.line.id);
+    marked.push({ ...ref, docNo: pay.docNo, kind: 'card', jeNo: posted.jeNo, owedSen: pay.amountSen - chargeSen, chargeKnown: found !== null });
   }
   const tickOf = new Map(refs.map((r, i) => [moneyAtKey(r.source, r.id), i]));
   const asTicked = (a: MoneyAtRef, b: MoneyAtRef): number => (tickOf.get(moneyAtKey(a.source, a.id)) ?? 0) - (tickOf.get(moneyAtKey(b.source, b.id)) ?? 0);
   return { ok: true, holder: holder.name, accountCode: holder.accountCode, marked: marked.sort(asTicked), refused: refused.sort(asTicked) };
+}
+
+function postCardAt(
+  sb: Sb, companyId: number, claimId: number,
+  c: { pay: PaymentFact; holder: CompanyLink; clearingAccountCode: string; feeAccountCode: string; line: SwipeLine | null; chargeSen: number },
+) {
+  const docNo = c.pay.docNo ?? c.pay.id;
+  return postJournal(sb, {
+    companyId,
+    entryDate: c.line?.txnDate ?? c.pay.paidOn,
+    sourceType: SETTLEAT,
+    sourceDocNo: settleAtDocNo(claimId),
+    narration: c.line
+      ? `${docNo} swiped on ${c.holder.name}'s ${c.line.acquirerCode} terminal — ${fmtSen(c.pay.amountSen - c.chargeSen)} owed by ${c.holder.name}, charges ${fmtSen(c.chargeSen)}`
+      : `${docNo} swiped on ${c.holder.name}'s terminal — ${fmtSen(c.pay.amountSen)} owed by ${c.holder.name}, its charges not known yet`,
+    lines: cardAtLines(
+      { linkAccountCode: c.holder.accountCode, clearingAccountCode: c.clearingAccountCode, feeAccountCode: c.feeAccountCode },
+      {
+        docNo, grossSen: c.pay.amountSen, chargeSen: c.chargeSen, holder: c.holder.name,
+        acquirerCode: c.line?.acquirerCode ?? 'Card', swipeDay: c.line?.txnDate ?? c.pay.paidOn, ref: c.line?.ref ?? c.pay.approvalCode,
+      },
+    ),
+  });
 }
 
 async function insertClaim(
@@ -483,11 +524,15 @@ export async function undoMoneyAt(
       const out = moved.ok ? moved.results[0] : null;
       if (!out || out.status !== 'moved') { no(moved.ok ? out?.reason ?? 'the receipt did not move back' : moved.reason); continue; }
     } else {
-      const back = await reverseJournal(sb, {
-        sourceType: SETTLEAT, sourceDocNo: settleAtDocNo(row.id), companyId, onOriginalDate: true,
-        narration: (o) => `Reversal of ${o.je_no} — the card payment is no longer money another company holds`,
-      });
-      if (!back.ok) { no(`the entry could not be reversed (${back.status}${back.reason ? `: ${back.reason}` : ''}).`); continue; }
+      let failed: string | null = null;
+      for (const docNo of [settleAtChargeDocNo(row.id), settleAtDocNo(row.id)]) {
+        const back = await reverseJournal(sb, {
+          sourceType: SETTLEAT, sourceDocNo: docNo, companyId, onOriginalDate: true,
+          narration: (o) => `Reversal of ${o.je_no} — the card payment is no longer money another company holds`,
+        });
+        if (!back.ok) { failed = `${back.status}${back.reason ? `: ${back.reason}` : ''}`; break; }
+      }
+      if (failed) { no(`the entry could not be reversed (${failed}).`); continue; }
     }
     const { error } = await sb.from(MONEY_AT_TABLE).delete().eq('id', row.id).eq('company_id', companyId);
     if (error) { no(`its entry WAS put back, but the mark could not be removed (${String(error.message ?? error)}) — press Undo again.`); continue; }
@@ -497,9 +542,68 @@ export async function undoMoneyAt(
 }
 
 
+/** For the marked card payments whose swipe was not on the other company's uploaded reports: look again, and book the
+    charges of each one found there (SETTLEAT-<id>-FEE, Dr charges / Cr the link account), so what that company owes
+    drops by what its acquirer kept. The rest come back, each in words. */
+export async function findMoneyAtCharges(
+  sb: Sb, companyId: number, refs: readonly MoneyAtRef[] | null,
+): Promise<{ ok: true; found: number; missing: MoneyAtRefusal[] } | Fail> {
+  const rows = await loadMoneyAtRows(sb, companyId, refs);
+  if (!rows.ok) return rows;
+  const pending = [...rows.rows.values()].filter((r) => r.kind === 'card' && r.other_line_id == null);
+  if (pending.length === 0) return { ok: true, found: 0, missing: [] };
+  const [links, pays, cardAccounts, used] = await Promise.all([
+    loadCompanyLinks(sb, companyId),
+    readPayments(sb, companyId, pending.map((r) => ({ source: r.payment_source, id: r.payment_id }))),
+    loadCardAccounts(sb, companyId),
+    paginateAll<Rec>((f, t) => sb.from(MONEY_AT_TABLE).select('other_line_id')
+      .eq('company_id', companyId).not('other_line_id', 'is', null).order('id').range(f, t)),
+  ]);
+  if (!links.ok) return { ok: false, reason: links.reason };
+  if (!pays.ok) return pays;
+  if (!cardAccounts.ok) return { ok: false, reason: cardAccounts.message };
+  if (used.error) return { ok: false, reason: `money another company holds: ${used.error.message}` };
+  if (!cardAccounts.feeAccountCode) return { ok: false, reason: cardAccounts.feeProblem ?? 'no charges account is set up' };
+  const feeAccountCode = cardAccounts.feeAccountCode;
+  const usedLines = new Set((used.data ?? []).map((r) => Number(r.other_line_id)));
+  let found = 0;
+  const missing: MoneyAtRefusal[] = [];
+  for (const row of pending) {
+    const ref = { source: row.payment_source, id: row.payment_id };
+    const no = (message: string) => { missing.push({ ...ref, docNo: row.doc_no, message: `${row.doc_no ?? 'This payment'}: ${message}` }); };
+    const holder = links.links.find((l) => l.companyId === Number(row.other_company_id));
+    const pay = pays.facts.get(moneyAtKey(row.payment_source, row.payment_id));
+    if (!holder || !pay) { no('the payment or the company holding it is no longer on file.'); continue; }
+    const swipe = await findSwipe(sb, holder, companyId, pay, usedLines);
+    if (!swipe.ok) { no('why' in swipe ? swipe.why : `${swipe.reason} — nothing was changed`); continue; }
+    if (swipe.chargeSen < 0 || swipe.chargeSen >= pay.amountSen) { no(`${holder.name}'s report gives ${fmtSen(pay.amountSen - swipe.chargeSen)} for it, which is no charge a card payment carries.`); continue; }
+    const { error: claimErr } = await sb.from(MONEY_AT_TABLE).update({ other_line_id: swipe.line.id, charge_sen: swipe.chargeSen })
+      .eq('id', row.id).eq('company_id', companyId).is('other_line_id', null);
+    if (claimErr) { no(`the mark could not be updated (${String(claimErr.message ?? claimErr)}).`); continue; }
+    if (swipe.chargeSen > 0) {
+      const posted = await postJournal(sb, {
+        companyId, entryDate: swipe.line.txnDate, sourceType: SETTLEAT, sourceDocNo: settleAtChargeDocNo(row.id),
+        narration: `${pay.docNo ?? pay.id}: the charges ${holder.name}'s ${swipe.line.acquirerCode} terminal kept, ${fmtSen(swipe.chargeSen)}`,
+        lines: cardAtChargeLines(
+          { linkAccountCode: row.link_account_code, feeAccountCode },
+          { docNo: pay.docNo ?? pay.id, chargeSen: swipe.chargeSen, holder: holder.name, acquirerCode: swipe.line.acquirerCode, swipeDay: swipe.line.txnDate, ref: swipe.line.ref },
+        ),
+      });
+      if (!posted.ok) {
+        await sb.from(MONEY_AT_TABLE).update({ other_line_id: null, charge_sen: 0 }).eq('id', row.id).eq('company_id', companyId);
+        no(`the posting gate refused the charges (${posted.status}${posted.reason ? `: ${posted.reason}` : ''}).`);
+        continue;
+      }
+    }
+    usedLines.add(swipe.line.id);
+    found += 1;
+  }
+  return { ok: true, found, missing };
+}
+
 export type MoneyAtListRow = MoneyAtRef & {
   docNo: string | null; customer: string | null; paidOn: string; method: string; channel: string | null; reference: string | null;
-  kind: 'transfer' | 'card'; grossSen: number; chargeSen: number; owedSen: number; holder: string; accountCode: string;
+  kind: 'transfer' | 'card'; grossSen: number; chargeSen: number; owedSen: number; chargeKnown: boolean; holder: string; accountCode: string;
   jeNo: string | null; markedBy: string | null; markedAt: string;
 };
 export type MoneyAtHolder = { companyId: number; code: string; name: string; accountCode: string; accountName: string | null; usable: boolean; balanceSen: number };
@@ -530,6 +634,7 @@ export async function listMoneyAt(sb: Sb, companyId: number): Promise<{ ok: true
       source: r.payment_source, id: r.payment_id, docNo: p?.docNo ?? r.doc_no, customer: p?.customer ?? null, paidOn: p?.paidOn ?? '',
       method: p?.method ?? '', channel: p?.channel ?? null, reference: p?.approvalCode ?? null, kind: r.kind,
       grossSen: Number(r.gross_sen), chargeSen: Number(r.charge_sen), owedSen: Number(r.gross_sen) - Number(r.charge_sen),
+      chargeKnown: r.kind === 'transfer' || r.other_line_id != null,
       holder: nameOf.get(Number(r.other_company_id)) ?? String(r.other_company_id), accountCode: r.link_account_code,
       jeNo: r.je_no, markedBy: r.created_by, markedAt: r.created_at,
     });

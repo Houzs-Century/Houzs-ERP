@@ -174,6 +174,7 @@ export type MoneyAtRow = PaymentRef & {
   grossSen: number;
   chargeSen: number;
   owedSen: number;
+  chargeKnown: boolean;
   holder: string;
   accountCode: string;
   jeNo: string | null;
@@ -215,7 +216,7 @@ export const useMarkMoneyAt = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { otherCompanyId: number; payments: PaymentRef[] }) => authedFetch<{
-      ok: boolean; holder: string; accountCode: string; marked: Array<PaymentRef & { docNo: string | null; owedSen: number }>; refused: MoneyAtRefusal[];
+      ok: boolean; holder: string; accountCode: string; marked: Array<PaymentRef & { docNo: string | null; owedSen: number; chargeKnown: boolean }>; refused: MoneyAtRefusal[];
     }>('/accounting/money-at-company', { method: 'POST', body: JSON.stringify(v) }),
     onSuccess: () => refreshAfterMoneyAt(qc),
   });
@@ -226,6 +227,17 @@ export const useUndoMoneyAt = () => {
   return useMutation({
     mutationFn: (payments: PaymentRef[]) => authedFetch<{ ok: boolean; undone: number; refused: MoneyAtRefusal[] }>(
       '/accounting/money-at-company/undo', { method: 'POST', body: JSON.stringify({ payments }) },
+    ),
+    onSuccess: () => refreshAfterMoneyAt(qc),
+  });
+};
+
+/** Look again for the swipes of marked card payments whose charges are not known yet, and book what was kept. */
+export const useFindMoneyAtCharges = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payments: PaymentRef[]) => authedFetch<{ ok: boolean; found: number; missing: MoneyAtRefusal[] }>(
+      '/accounting/money-at-company/charges', { method: 'POST', body: JSON.stringify({ payments }) },
     ),
     onSuccess: () => refreshAfterMoneyAt(qc),
   });
