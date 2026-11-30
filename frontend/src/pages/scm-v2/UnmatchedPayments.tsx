@@ -37,8 +37,9 @@ import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { danger, fmt, softText } from './settlement-ui';
 import top from './MerchantReports.module.css';
 import { useSettlementBatchDetails, useSettlementBatches } from './settlement-queries';
-import { usePreviousPayments, useUnmatchedBankLines, useUnmatchedPayments, type UnmatchedBankLine } from './unmatched-payments-queries';
+import { useMoneyAt, usePreviousPayments, useUnmatchedBankLines, useUnmatchedPayments, type UnmatchedBankLine } from './unmatched-payments-queries';
 import { MarkPreviousButton, PressNote, PreviousRecordsList, usePaymentTicks, type PressResult } from './previousRecords';
+import { MONEY_AT_ABOUT, MarkMoneyAtButtons, MoneyAtList } from './moneyAtCompany';
 import {
   BANK_COLUMNS, BANK_KINDS, LISTS, PAYMENT_COLUMNS, PAYMENT_STAGES, REPORT_COLUMNS, REPORT_STATUSES, reportLinesOf, withSameMoney,
   type ListKey, type PaymentRow, type ReportLineRow,
@@ -99,12 +100,15 @@ export const UnmatchedPayments = () => {
   const [params, setParams] = useSearchParams();
   const list = asList(params.get('list'));
   const showPrevious = params.get('list') === 'previous';
-  const choose = (k: ListKey | 'previous') => setParams((prev) => {
+  const showHeld = params.get('list') === 'held';
+  const away = showPrevious || showHeld;
+  const choose = (k: ListKey | 'previous' | 'held') => setParams((prev) => {
     const next = new URLSearchParams(prev);
     next.set('list', k);
     return next;
   }, { replace: true });
   const previousQ = usePreviousPayments();
+  const heldQ = useMoneyAt();
   const [markResult, setMarkResult] = useState<PressResult | null>(null);
   const [chip, setChip] = useState<Record<ListKey, string>>({ reports: 'all', payments: 'all', bank: 'all' });
 
@@ -275,8 +279,8 @@ export const UnmatchedPayments = () => {
           {LISTS.map((l) => {
             const all = chips[l.key][0]!;
             return (
-              <button key={l.key} type="button" role="tab" aria-selected={!showPrevious && list === l.key}
-                className={`${top.card} ${!showPrevious && list === l.key ? top.cardOn : ''}`} onClick={() => choose(l.key)}>
+              <button key={l.key} type="button" role="tab" aria-selected={!away && list === l.key}
+                className={`${top.card} ${!away && list === l.key ? top.cardOn : ''}`} onClick={() => choose(l.key)}>
                 <div className={top.cardHead}><span className={top.cardName}>{l.label}</span></div>
                 <div className={`${top.count} ${loaded[l.key] && all.n === 0 ? top.countZero : ''}`}>
                   {loaded[l.key] ? all.n : '…'}
@@ -298,11 +302,20 @@ export const UnmatchedPayments = () => {
             </div>
             <div className={top.countLabel}>the previous system’s, marked by you · shown nowhere</div>
           </button>
+          <button type="button" role="tab" aria-selected={showHeld}
+            className={`${top.card} ${showHeld ? top.cardOn : ''}`} onClick={() => choose('held')}>
+            <div className={top.cardHead}><span className={top.cardName}>Money at another company</span></div>
+            <div className={`${top.count} ${heldQ.data?.rows.length === 0 ? top.countZero : ''}`}>
+              {heldQ.data ? heldQ.data.rows.length : '…'}
+            </div>
+            <div className={top.countLabel}>its bank or terminal took it · taken in when it pays back</div>
+          </button>
         </div>
 
         {showPrevious && <div style={softText}>{PREVIOUS_ABOUT}</div>}
-        {!showPrevious && <div style={softText}>{ABOUT[list]}</div>}
-        {!showPrevious && loaded[list] && (
+        {showHeld && <div style={softText}>{MONEY_AT_ABOUT}</div>}
+        {!away && <div style={softText}>{ABOUT[list]}</div>}
+        {!away && loaded[list] && (
           <div className={top.headRow} role="group" aria-label={`${titleOf(list)} filter`}>
             {chips[list].map((c) => (
               <button key={c.key} type="button" aria-pressed={on(list) === c.key}
@@ -313,13 +326,14 @@ export const UnmatchedPayments = () => {
             ))}
           </div>
         )}
-        {!showPrevious && loaded[list] && <div style={softText} aria-live="polite">{summary[list]}</div>}
-        {!showPrevious && list === 'payments' && <PressNote result={markResult} />}
+        {!away && loaded[list] && <div style={softText} aria-live="polite">{summary[list]}</div>}
+        {!away && list === 'payments' && <PressNote result={markResult} />}
       </div>
 
       {showPrevious && <PreviousRecordsList />}
+      {showHeld && <MoneyAtList />}
 
-      <div hidden={showPrevious || list !== 'reports'}>
+      <div hidden={away || list !== 'reports'}>
         <DataTable<ReportLineRow>
           tableId="unmatched-report-lines"
           exportName={listOf('reports').file}
@@ -338,7 +352,7 @@ export const UnmatchedPayments = () => {
           getRowKey={(r) => r.key}
         />
       </div>
-      <div hidden={showPrevious || list !== 'bank'}>
+      <div hidden={away || list !== 'bank'}>
         <DataTable<UnmatchedBankLine>
           tableId="unmatched-bank-lines"
           exportName={listOf('bank').file}
@@ -357,7 +371,7 @@ export const UnmatchedPayments = () => {
           getRowKey={(r) => r.lineId}
         />
       </div>
-      <div hidden={showPrevious || list !== 'payments'}>
+      <div hidden={away || list !== 'payments'}>
         <DataTable<PaymentRow>
           tableId="unmatched-payments"
           exportName={listOf('payments').file}
@@ -369,6 +383,7 @@ export const UnmatchedPayments = () => {
             <>
               {pdfButton(() => void printList('payments', tablePdfViewOf(seen.current.payments ?? rowsOn.payments ?? [], shownOr(shown.current.payments, PAYMENT_COLUMNS))), !loaded.payments)}
               <MarkPreviousButton refs={payTicks.refs} onDone={payTicks.clear} onResult={setMarkResult} />
+              <MarkMoneyAtButtons refs={payTicks.refs} onDone={payTicks.clear} onResult={setMarkResult} />
             </>
           )}
           onShownColumnsChange={shownPayments}

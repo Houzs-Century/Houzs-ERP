@@ -47,6 +47,7 @@ import { bankLocks, bankMonthLock, bankMonthUnlock } from './accounting-bank-loc
 import { paymentCorrections } from './accounting-payment-corrections';
 import { unmatchedBankLinesHandler, unmatchedPaymentsHandler } from './accounting-unmatched-payments';
 import { previousPaymentsList, previousPaymentsMark, previousPaymentsUndo } from './accounting-previous-payments';
+import { moneyAtList, moneyAtMark, moneyAtUndo } from './accounting-money-at-company';
 import { arAgingHandler, apAgingHandler } from './accounting-aging';
 import { productProfitHandler } from './accounting-product-profit';
 import { productChangesHandler } from './accounting-product-changes';
@@ -160,6 +161,12 @@ accounting.get('/unmatched-bank-lines', unmatchedBankLinesHandler);
 accounting.get('/previous-payments', previousPaymentsList);
 accounting.post('/previous-payments', previousPaymentsMark);
 accounting.post('/previous-payments/undo', previousPaymentsUndo);
+/* A customer payment whose money another company holds — a transfer into its
+   bank, a swipe on its terminal (owner 2026-11-30: 我到时要自动tally). Rules in
+   acc/money-at-company. */
+accounting.get('/money-at-company', moneyAtList);
+accounting.post('/money-at-company', moneyAtMark);
+accounting.post('/money-at-company/undo', moneyAtUndo);
 /* The acquirer's own payment advice — Public Bank's IBG, which says which
    reports one bank credit pays (owner: 几份 excel 对一份 pdf). */
 accounting.post('/settlement/payouts', payoutUpload);

@@ -34,6 +34,8 @@ const FIXED: Record<string, JournalClass> = {
   SETTLEBANK: 'BANK',
   SETTLECARD: 'BANK', // card payments a bank movement took in itself (owner 2026-11-17)
   SETTLEFOR: 'BANK', // another company's card sale swiped on this terminal (owner 2026-11-17)
+  SETTLEAT: 'BANK', // a card payment swiped on another company's terminal (owner 2026-11-30)
+  COMPANYIN: 'BANK', // a linked company paying back what it held (owner 2026-11-30)
   STOCKADJ: 'GENERAL',
   COMMREL: 'GENERAL',
   MANUAL: 'GENERAL',

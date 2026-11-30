@@ -22,7 +22,7 @@ import { danger, softText } from './settlement-ui';
 import styles from './Suppliers.module.css';
 import { docLink, moneyColumn } from './unmatchedLists';
 import {
-  useMarkPrevious, usePreviousPayments, useUndoPrevious, type PaymentRef, type PreviousPayment, type PreviousRefusal,
+  useMarkPrevious, usePreviousPayments, useUndoPrevious, type PaymentRef, type PreviousPayment,
 } from './unmatched-payments-queries';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
@@ -65,7 +65,7 @@ export function usePaymentTicks(visibleKeys: readonly string[]) {
 }
 
 /** What a press came back with: how many it did, and each one it would not. */
-export type PressResult = { text: string; refused: PreviousRefusal[]; failed: boolean };
+export type PressResult = { text: string; refused: ReadonlyArray<PaymentRef & { message: string }>; failed: boolean };
 
 export const PressNote = ({ result }: { result: PressResult | null }) => {
   if (!result) return null;
