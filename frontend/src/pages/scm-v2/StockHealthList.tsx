@@ -14,20 +14,50 @@ export type BufferRow = { warehouse: string; category: string; itemCode: string;
 
 type Col<R> = { k: string; label: string; left?: boolean; value: (r: R) => number | string | null; show: (r: R) => string; tone?: (r: R) => string };
 
-const DEAD_COLS = (cat: (k: string) => string): Col<DeadRow>[] => [
+type SetRow = { warehouse: string; category: string; itemCode: string; variantKey: string; valueSen: number };
+export type SofaSet = { sortKey: string; label: string };
+
+/** Owner 2026-11-30: a sofa's pieces (BLATT-3S, BLATT-STOOL) are one set. Pieces of the
+ *  same model (code before the first "-", as procurement-overview.ts groups it), same
+ *  variant and same warehouse share a set; every row of that set gets the same label. */
+export function sofaSets(rows: readonly SetRow[]): Map<SetRow, SofaSet> {
+  const groups = new Map<string, SetRow[]>();
+  for (const r of rows) {
+    if (r.category !== "SOFA") continue;
+    const model = r.itemCode.split("-")[0] || r.itemCode;
+    const key = `${model}|${r.variantKey}|${r.warehouse}`;
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  const out = new Map<SetRow, SofaSet>();
+  for (const [key, members] of groups) {
+    const model = key.split("|")[0]!;
+    const total = members.reduce((a, r) => a + r.valueSen, 0);
+    const label = `${model} · ${members.length} ${members.length === 1 ? "pc" : "pcs"} · ${fmtSen(total)}`;
+    for (const r of members) out.set(r, { sortKey: key, label });
+  }
+  return out;
+}
+
+const setCol = <R extends SetRow>(sets: Map<SetRow, SofaSet>): Col<R> => ({
+  k: "set", label: "Sofa set", left: true, value: (r) => sets.get(r)?.sortKey ?? null, show: (r) => sets.get(r)?.label ?? "—",
+});
+
+const DEAD_COLS = (cat: (k: string) => string, sets: Map<SetRow, SofaSet>): Col<DeadRow>[] => [
   { k: "item", label: "Item / variant", left: true, value: (r) => r.itemCode, show: (r) => r.itemCode },
   { k: "variant", label: "Variant", left: true, value: (r) => variantWords(r.variantKey), show: (r) => variantWords(r.variantKey) },
   { k: "warehouse", label: "Warehouse", left: true, value: (r) => r.warehouse, show: (r) => r.warehouse },
   { k: "category", label: "Category", left: true, value: (r) => cat(r.category), show: (r) => cat(r.category) },
+  setCol(sets),
   { k: "qty", label: "Dead qty", value: (r) => r.qty, show: (r) => String(r.qty) },
   { k: "value", label: "Value", value: (r) => r.valueSen, show: (r) => fmtSen(r.valueSen) },
   { k: "idle", label: "Days since it last went out", value: (r) => r.idleDays, show: (r) => (r.idleDays == null ? "—" : String(r.idleDays)), tone: (r) => ((r.idleDays ?? 0) > 365 ? "text-err" : "") },
 ];
-const BUFFER_COLS = (cat: (k: string) => string): Col<BufferRow>[] => [
+const BUFFER_COLS = (cat: (k: string) => string, sets: Map<SetRow, SofaSet>): Col<BufferRow>[] => [
   { k: "item", label: "Item / variant", left: true, value: (r) => r.itemCode, show: (r) => r.itemCode },
   { k: "variant", label: "Variant", left: true, value: (r) => variantWords(r.variantKey), show: (r) => variantWords(r.variantKey) },
   { k: "warehouse", label: "Warehouse", left: true, value: (r) => r.warehouse, show: (r) => r.warehouse },
   { k: "category", label: "Category", left: true, value: (r) => cat(r.category), show: (r) => cat(r.category) },
+  setCol(sets),
   { k: "qty", label: "Buffer qty", value: (r) => r.bufferQty, show: (r) => String(r.bufferQty) },
   { k: "value", label: "Value", value: (r) => r.valueSen, show: (r) => fmtSen(r.valueSen) },
   { k: "lastIn", label: "Last received", value: (r) => r.lastIn, show: (r) => r.lastIn ?? "—" },
@@ -48,9 +78,12 @@ export function StockHealthList({ kind, query, catLabel, category, warehouse }: 
   });
   const [search, setSearch] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const cols = useMemo(() => (kind === "dead" ? DEAD_COLS(catLabel) : BUFFER_COLS(catLabel)), [kind, catLabel]) as Col<DeadRow | BufferRow>[];
-  const all = useMemo(() => (((kind === "dead" ? q.data?.dead : q.data?.buffer) ?? []) as Array<DeadRow | BufferRow>)
-    .filter((r) => (!category || r.category === category) && (!warehouse || r.warehouse === warehouse)), [q.data, kind, category, warehouse]);
+  const full = useMemo(() => ((kind === "dead" ? q.data?.dead : q.data?.buffer) ?? []) as Array<DeadRow | BufferRow>, [q.data, kind]);
+  const sets = useMemo(() => sofaSets(full), [full]);
+  const cols = useMemo(() => ((kind === "dead" ? DEAD_COLS(catLabel, sets) : BUFFER_COLS(catLabel, sets)) as Col<DeadRow | BufferRow>[])
+    .filter((c) => c.k !== "set" || sets.size > 0), [kind, catLabel, sets]);
+  const all = useMemo(() => full
+    .filter((r) => (!category || r.category === category) && (!warehouse || r.warehouse === warehouse)), [full, category, warehouse]);
   const needle = search.trim().toLowerCase();
   const rows = useMemo(() => (needle ? all.filter((r) => `${r.itemCode} ${r.variantKey} ${variantWords(r.variantKey)} ${r.name ?? ""} ${r.warehouse} ${catLabel(r.category)}`.toLowerCase().includes(needle)) : all), [all, needle, catLabel]);
   const byKey = useMemo(() => new Map(cols.map((c) => [c.k, c])), [cols]);
