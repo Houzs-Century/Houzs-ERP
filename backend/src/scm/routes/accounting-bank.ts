@@ -1260,6 +1260,15 @@ export const bankLineUndo = guard(async (c) => {
     if (shut) return shut;
   }
   const ids = [...groupLineIds];
+  /* Cash one payment banked over several credits (owner 2026-11-30: 一张单的现金可以对两次存款)
+     is one take-in, its claims on the first credit: undoing any credit of the group takes it back. */
+  for (const other of ids) {
+    if (other === lineId) continue;
+    const more = await undoCardSettlement(sb, co.companyId, other);
+    if (!more.ok) {
+      return c.json({ error: 'undo_incomplete', message: `The payments these movements took in could not be put back — ${more.reason}. The movements are left as posted so nothing is hidden.` }, 409);
+    }
+  }
   const { error: unlinkErr } = await sb.from('acc_bank_statement_matches')
     .delete().eq('company_id', co.companyId).in('bank_line_id', ids);
   if (unlinkErr) return c.json({ error: 'save_failed', reason: unlinkErr.message }, 500);

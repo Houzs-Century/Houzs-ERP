@@ -10,9 +10,11 @@
 //        payments) and the cash payments no bank credit has taken (owner
 //        2026-11-30: recon 时也要包括cash), each with its `kind`, the charges
 //        account a difference would go to, and its cap;
-//   POST /accounting/bank/lines/:id/match-with-cards { jeNos, cardPayments } —
+//   POST /accounting/bank/lines/:id/match-with-cards { jeNos, cardPayments, lineIds? } —
 //        one OPEN credit matched to entries on its own bank AND to those card
-//        or cash payments; what the bank did not pay of the card payments goes
+//        or cash payments, or several credits of one account (`lineIds`) taking
+//        cash in together with no entries (owner 2026-11-30: 一张单的现金可以对两次
+//        存款), undone together; what the bank did not pay of the card payments goes
 //        to the charges account, cash takes none (acc/bank-card-settle,
 //        acc/bank-card-match).
 //
@@ -31,8 +33,31 @@ import { loadWaitingCardPayments, loadWaitingCashPayments, type WaitingCardPayme
 import { accountOfStatement, bankGuard, claimedHere, liveClaimsOn, refuseIfLineLocked, userName } from './accounting-bank';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
+type LineRow = { id: number; statement_id: number; amount_sen: number; state: string; kind: string | null; booked_on: string; reference: string | null };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+const unfitCredit = (line: LineRow): { status: 400 | 409; body: { error: string; message: string } } | null => {
+  if (String(line.state) !== 'OPEN') {
+    return { status: 409, body: { error: 'not_open', message: `This movement is already ${String(line.state).toLowerCase()}. Undo it first.` } };
+  }
+  if (!(Number(line.amount_sen) > 0)) {
+    return { status: 400, body: { error: 'not_a_credit', message: 'This movement takes money out of the account — only money coming in can take card or cash payments in.' } };
+  }
+  const kind = String(line.kind ?? '');
+  if (kind.startsWith('PAYOUT') || kind === 'QR') {
+    return {
+      status: 409,
+      body: {
+        error: 'merchant_money',
+        message: kind === 'QR'
+          ? 'This is DuitNow QR money — it is matched to its sales, not to card payments.'
+          : 'This is a merchant\'s own payout — book it against that merchant\'s report (Money received), not against card payments here.',
+      },
+    };
+  }
+  return null;
+};
 
 
 export const bankCardPayments = bankGuard(async (c: Ctx) => {
@@ -102,29 +127,49 @@ export const bankLineMatchWithCards = bankGuard(async (c: Ctx) => {
   }
 
   const sb = c.get('supabase');
+  const LINE_COLS = 'id, statement_id, amount_sen, state, kind, booked_on, reference';
   const { data: lineRaw, error } = await sb.from('acc_bank_statement_lines')
-    .select('id, statement_id, amount_sen, state, kind, booked_on, reference')
+    .select(LINE_COLS)
     .eq('id', lineId).eq('company_id', co.companyId).maybeSingle();
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   if (!lineRaw) return c.json({ error: 'not_found' }, 404);
-  const line = lineRaw as { id: number; statement_id: number; amount_sen: number; state: string; kind: string | null; booked_on: string; reference: string | null };
-  if (String(line.state) !== 'OPEN') {
-    return c.json({ error: 'not_open', message: `This movement is already ${String(line.state).toLowerCase()}. Undo it first.` }, 409);
-  }
-  if (!(Number(line.amount_sen) > 0)) {
-    return c.json({ error: 'not_a_credit', message: 'This movement takes money out of the account — only money coming in can take card or cash payments in.' }, 400);
-  }
-  const kind = String(line.kind ?? '');
-  if (kind.startsWith('PAYOUT') || kind === 'QR') {
-    return c.json({
-      error: 'merchant_money',
-      message: kind === 'QR'
-        ? 'This is DuitNow QR money — it is matched to its sales, not to card payments.'
-        : 'This is a merchant\'s own payout — book it against that merchant\'s report (Money received), not against card payments here.',
-    }, 409);
-  }
+  const line = lineRaw as LineRow;
+  const unfit = unfitCredit(line);
+  if (unfit) return c.json(unfit.body, unfit.status);
   const account = await accountOfStatement(sb, co.companyId, Number(line.statement_id));
   if (!account.ok) return c.json({ error: 'load_failed', reason: account.reason }, 500);
+
+  /* Several credits banking one payment's cash (owner 2026-11-30: 一张单的现金可以对两次存款) —
+     each one checked as the first is, on the same bank account. */
+  const otherIds = [...new Set((Array.isArray(body.lineIds) ? body.lineIds : []).map((v: unknown) => Number(v)).filter((n) => Number.isInteger(n) && n !== lineId))];
+  const others: Array<{ id: number; booked_on: string; amount_sen: number }> = [];
+  if (otherIds.length > 0) {
+    if (jeNos.length > 0) {
+      return c.json({ error: 'one_side', message: 'Several movements take cash in on their own — match their entries in a separate match.' }, 400);
+    }
+    for (const otherId of otherIds) {
+      const shutOther = await refuseIfLineLocked(c, co.companyId, otherId, 'matching this movement');
+      if (shutOther) return shutOther;
+    }
+    const { data: othersRaw, error: oErr } = await sb.from('acc_bank_statement_lines')
+      .select(LINE_COLS).eq('company_id', co.companyId).in('id', otherIds);
+    if (oErr) return c.json({ error: 'load_failed', reason: oErr.message }, 500);
+    const rows = (Array.isArray(othersRaw) ? othersRaw : []) as LineRow[];
+    for (const otherId of otherIds) {
+      const o = rows.find((r) => Number(r.id) === otherId);
+      if (!o) return c.json({ error: 'not_found', message: `Movement ${otherId} is not on this company's statements. Refresh the page.` }, 404);
+      const unfitOther = unfitCredit(o);
+      if (unfitOther) return c.json(unfitOther.body, unfitOther.status);
+      if (Number(o.statement_id) !== Number(line.statement_id)) {
+        const acc = await accountOfStatement(sb, co.companyId, Number(o.statement_id));
+        if (!acc.ok) return c.json({ error: 'load_failed', reason: acc.reason }, 500);
+        if (acc.accountCode !== account.accountCode) {
+          return c.json({ error: 'other_account', message: `The movements ticked are on different bank accounts (${account.accountCode} and ${acc.accountCode}). Tick movements of one account.` }, 409);
+        }
+      }
+      others.push({ id: otherId, booked_on: String(o.booked_on), amount_sen: Number(o.amount_sen) });
+    }
+  }
 
   const entries: EntryForMatch[] = [];
   if (jeNos.length > 0) {
@@ -148,6 +193,7 @@ export const bankLineMatchWithCards = bankGuard(async (c: Ctx) => {
 
   const done = await settleCardsOnBankLine(sb, co.companyId, {
     line: { id: line.id, booked_on: String(line.booked_on), reference: line.reference ?? null, amount_sen: Number(line.amount_sen) },
+    others,
     bankAccountCode: account.accountCode,
     entries,
     payments,

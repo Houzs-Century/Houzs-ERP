@@ -157,3 +157,107 @@ describe('Bank Recon takes cash in', () => {
     expect(sb.tables.acc_bank_card_settlements).toEqual([]);
   });
 });
+
+/* Owner 2026-11-30: 一张单的现金可以对两次存款. One payment's cash banked by two CDM
+   deposits (or two payments by two deposits split another way) is one take-in: the
+   credits are ticked together, cash alone, no entries; one journal, each credit
+   matched to it for its own amount, and undoing any one of them undoes the group. */
+describe('cash banked over several deposits', () => {
+  const D1: Row = { ...CDM, id: 61, line_no: 61, booked_on: '2026-09-13', amount_sen: 75000, description: 'CDM CASH DEPOSIT' };
+  const D2: Row = { ...CDM, id: 62, line_no: 62, booked_on: '2026-09-14', amount_sen: 3000, description: 'CDM CASH DEPOSIT' };
+  const cashPay = (id: string, doc: string, sen: number): Row[] => [
+    { id, company_id: CO, so_doc_no: doc, paid_at: '2026-09-13', amount_sen: sen, method: 'cash', merchant_provider: null, approval_code: null, account_sheet: 'Cash', collected_by: null, created_by: null },
+  ];
+  const cashJe = (id: string, sen: number) => ({
+    je: [{ id: `je-${id}`, company_id: CO, je_no: `JE-${id}`, entry_date: '2026-09-13', source_type: 'SOPAY', source_doc_no: id, posted: true, reversed: false }],
+    lines: [
+      { journal_entry_id: `je-${id}`, company_id: CO, line_no: 1, account_code: '320-0000', debit_sen: sen, credit_sen: 0 },
+      { journal_entry_id: `je-${id}`, company_id: CO, line_no: 2, account_code: '300-0000', debit_sen: 0, credit_sen: sen },
+    ],
+  });
+  const world = (lines: Row[], pays: Array<[string, string, number]>, extra: Record<string, Row[]> = {}) => {
+    const jes = pays.map(([id, , sen]) => cashJe(id, sen));
+    return harness({
+      acc_bank_statement_lines: lines.map((l) => ({ ...l })),
+      mfg_sales_orders: pays.map(([, doc]) => ({ company_id: CO, doc_no: doc, debtor_name: 'Walk-in', status: 'CONFIRMED', salesperson_id: null })),
+      mfg_sales_order_payments: pays.flatMap(([id, doc, sen]) => cashPay(id, doc, sen)),
+      journal_entries: jes.flatMap((j) => j.je),
+      journal_entry_lines: jes.flatMap((j) => j.lines),
+      ...extra,
+    });
+  };
+
+  test('two deposits bank one payment: one journal on the later day, each credit matched for its own amount', async () => {
+    const { app, sb } = world([D1, D2], [['c1', 'HC-SO-9001', 78000]]);
+    const res = await post(app, '/bank/lines/61/match-with-cards', { jeNos: [], cardPayments: [{ source: 'SOPAY', id: 'c1' }], lineIds: [61, 62] });
+    expect(res.status).toBe(200);
+    const { jeNo } = (await res.json()) as { jeNo: string };
+    const je = (sb.tables.journal_entries as Row[]).find((e) => e.je_no === jeNo)!;
+    expect(je).toMatchObject({ source_type: 'SETTLECARD', entry_date: '2026-09-14' });
+    const legs = (sb.tables.journal_entry_lines as Row[]).filter((l) => l.journal_entry_id === je.id).map((l) => [l.account_code, l.debit_sen, l.credit_sen]);
+    expect(legs).toEqual(expect.arrayContaining([['310-0020', 78000, 0], ['320-0000', 0, 78000]]));
+    const lines = (sb.tables.acc_bank_statement_lines as Row[]).filter((l) => [61, 62].includes(Number(l.id)));
+    expect(lines.map((l) => [l.id, l.state, l.posted_je_no])).toEqual([[61, 'POSTED', jeNo], [62, 'POSTED', jeNo]]);
+    const matches = (sb.tables.acc_bank_statement_matches as Row[]).map((m) => [m.bank_line_id, m.je_no, m.amount_sen]);
+    expect(matches).toEqual([[61, jeNo, 75000], [62, jeNo, 3000]]);
+    expect((sb.tables.acc_bank_card_settlements as Row[]).map((r) => [r.bank_line_id, r.payment_id])).toEqual([[61, 'c1']]);
+  });
+
+  test('undoing the second deposit undoes the group: both reopen, the journal is reversed, the cash waits again', async () => {
+    const { app, sb } = world([D1, D2], [['c1', 'HC-SO-9001', 78000]]);
+    const done = (await (await post(app, '/bank/lines/61/match-with-cards', { jeNos: [], cardPayments: [{ source: 'SOPAY', id: 'c1' }], lineIds: [61, 62] })).json()) as { jeNo: string };
+    const res = await post(app, '/bank/lines/62/undo', {});
+    expect(res.status).toBe(200);
+    expect((sb.tables.acc_bank_statement_lines as Row[]).filter((l) => [61, 62].includes(Number(l.id))).map((l) => l.state)).toEqual(['OPEN', 'OPEN']);
+    expect(sb.tables.acc_bank_statement_matches).toEqual([]);
+    expect(sb.tables.acc_bank_card_settlements).toEqual([]);
+    expect((sb.tables.journal_entries as Row[]).find((e) => e.je_no === done.jeNo)).toMatchObject({ reversed: true });
+    const back = (await (await app.request('/bank/card-payments?from=2026-09-01&to=2026-11-30')).json()) as { payments: Array<{ id: string }> };
+    expect(back.payments.map((p) => p.id)).toEqual(['c1']);
+  });
+
+  test('two deposits bank two payments split another way, as long as the totals agree', async () => {
+    const big: Row = { ...D1, amount_sen: 1000000 };
+    const small: Row = { ...D2, amount_sen: 400000 };
+    const { app, sb } = world([big, small], [['c13', 'HC-SO-9013', 1300000], ['c1k', 'HC-SO-9014', 100000]]);
+    const res = await post(app, '/bank/lines/61/match-with-cards', { jeNos: [], cardPayments: [{ source: 'SOPAY', id: 'c13' }, { source: 'SOPAY', id: 'c1k' }], lineIds: [61, 62] });
+    expect(res.status).toBe(200);
+    expect((sb.tables.acc_bank_statement_matches as Row[]).map((m) => [m.bank_line_id, m.amount_sen])).toEqual([[61, 1000000], [62, 400000]]);
+  });
+
+  test('refused, nothing written: entries beside several deposits, a card payment, another account, a deposit already matched', async () => {
+    const card: Row = { id: 'k1', company_id: CO, so_doc_no: 'HC-SO-9020', paid_at: '2026-09-13', amount_sen: 3000, method: 'merchant', merchant_provider: 'HLB', approval_code: 'A1', account_sheet: 'Card terminal', collected_by: null, created_by: null };
+    const cardJe = { je: { id: 'je-k1', company_id: CO, je_no: 'JE-k1', entry_date: '2026-09-13', source_type: 'SOPAY', source_doc_no: 'k1', posted: true, reversed: false },
+      lines: [{ journal_entry_id: 'je-k1', company_id: CO, line_no: 1, account_code: '326-0040', debit_sen: 3000, credit_sen: 0 }, { journal_entry_id: 'je-k1', company_id: CO, line_no: 2, account_code: '300-0000', debit_sen: 0, credit_sen: 3000 }] };
+    const { app, sb } = world([D1, D2, { ...D2, id: 63, line_no: 63, statement_id: 33 }, { ...D2, id: 64, line_no: 64, state: 'POSTED', posted_je_no: 'JE-X' }], [['c1', 'HC-SO-9001', 75000]], {
+      acc_bank_statements: [
+        { id: 32, company_id: CO, account_code: '310-0020', period_from: '2026-09-01', period_to: '2026-09-30' },
+        { id: 33, company_id: CO, account_code: '310-0010', period_from: '2026-09-01', period_to: '2026-09-30' },
+      ],
+    });
+    (sb.tables.mfg_sales_order_payments as Row[]).push(card);
+    (sb.tables.journal_entries as Row[]).push(cardJe.je);
+    (sb.tables.journal_entry_lines as Row[]).push(...cardJe.lines);
+    const tryIt = (body: Record<string, unknown>) => post(app, '/bank/lines/61/match-with-cards', { jeNos: [], cardPayments: [{ source: 'SOPAY', id: 'c1' }], ...body });
+
+    const withEntries = await tryIt({ lineIds: [61, 62], jeNos: ['JE-ANY'] });
+    expect(withEntries.status).toBe(400);
+    expect(await withEntries.json()).toMatchObject({ error: 'one_side' });
+
+    const withCard = await tryIt({ lineIds: [61, 62], cardPayments: [{ source: 'SOPAY', id: 'k1' }] });
+    expect(withCard.status).toBe(409);
+    expect(await withCard.json()).toMatchObject({ error: 'several_need_cash' });
+
+    const otherAccount = await tryIt({ lineIds: [61, 63] });
+    expect(otherAccount.status).toBe(409);
+    expect(await otherAccount.json()).toMatchObject({ error: 'other_account' });
+
+    const posted = await tryIt({ lineIds: [61, 64] });
+    expect(posted.status).toBe(409);
+    expect(await posted.json()).toMatchObject({ error: 'not_open' });
+
+    expect(sb.tables.acc_bank_card_settlements).toEqual([]);
+    expect(sb.tables.acc_bank_statement_matches).toEqual([]);
+    expect((sb.tables.journal_entries as Row[]).some((e) => e.source_type === 'SETTLECARD')).toBe(false);
+  });
+});
