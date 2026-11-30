@@ -155,8 +155,8 @@ export const MoneyAtList = () => {
           {(q.data?.holders ?? []).map((h) => {
             const s = standingOf(h, q.data?.self ?? 'this company');
             return (
-              <div key={h.companyId} className={top.card} data-testid="money-at-standing">
-                <div className={top.cardHead}><span className={top.cardName}>{s.who}</span></div>
+              <div key={h.companyId} className={top.card} style={{ gridColumn: 'span 2' }} data-testid="money-at-standing">
+                <div className={top.cardHead}><span className={top.cardName} style={{ whiteSpace: 'normal' }}>{s.who}</span></div>
                 <div className={top.count}>{fmt(s.sen)}</div>
                 <div className={top.countLabel}>{`${h.accountCode} · what is left after every transfer back`}</div>
               </div>
