@@ -305,8 +305,8 @@ export const UnmatchedPayments = () => {
           <button type="button" role="tab" aria-selected={showHeld}
             className={`${top.card} ${showHeld ? top.cardOn : ''}`} onClick={() => choose('held')}>
             <div className={top.cardHead}><span className={top.cardName}>Money at another company</span></div>
-            <div className={`${top.count} ${heldQ.data?.rows.length === 0 ? top.countZero : ''}`}>
-              {heldQ.data ? heldQ.data.rows.length : '…'}
+            <div className={`${top.count} ${heldQ.data?.rows.every((r) => r.paidBack !== null) ? top.countZero : ''}`}>
+              {heldQ.data ? heldQ.data.rows.filter((r) => r.paidBack === null).length : '…'}
             </div>
             <div className={top.countLabel}>
               {(heldQ.data?.holders ?? []).length > 0 ? heldQ.data!.holders.map(standingShort).join(' · ') : 'its bank or terminal took it · taken in when it pays back'}
