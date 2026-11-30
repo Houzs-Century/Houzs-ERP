@@ -211,6 +211,20 @@ describe('a payment whose money Houzs holds', () => {
     expect(balance(db, '326-0000')).toBe(777700);
   });
 
+  test('payments with an approval code take their swipe first, so one keyed without a code gets the line left', async () => {
+    const { sb, db } = harness();
+    const c3 = receipt('c3', '2990-JE-2610-9005', '2026-10-30', '326-0000', 300000);
+    db.mfg_sales_orders!.push({ doc_no: 'B-SO-c3', company_id: OWNER, debtor_name: 'Customer c3', customer_id: 'cust-c3', debtor_code: null, phone: null });
+    db.mfg_sales_order_payments!.push(payment('c3', { paid_at: '2026-10-30', amount_sen: 300000, method: 'installment', merchant_provider: 'AEON', online_type: null }));
+    db.journal_entries!.push(c3.je);
+    db.journal_entry_lines!.push(...c3.lines);
+    db.acc_settlement_rows!.push({ id: 33, batch_id: 900, company_id: HOLDER, acquirer_code: 'AEON', txn_date: '2026-10-30', ref: 'B2', gross_sen: 300000, fee_sen: 3600, bucket: 'NEEDS_CONFIRM', channel: null, sold_by_company_id: null });
+    const got = await mark(sb, ['c3', 'c1']);
+    if (!got.ok) throw new Error(got.reason);
+    expect(got.refused).toEqual([]);
+    expect(db.acc_money_at_company!.map((r) => [r.payment_id, r.other_line_id])).toEqual([['c1', 31], ['c3', 33]]);
+  });
+
   test('a payment keyed weeks after its swipe still finds it; one keyed long before does not', async () => {
     const late = harness();
     late.db.mfg_sales_order_payments!.find((p) => p.id === 'c1')!.paid_at = '2026-12-10';

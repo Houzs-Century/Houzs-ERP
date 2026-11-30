@@ -351,9 +351,11 @@ export async function markMoneyAt(
   if (used.error) return { ok: false, status: 500, reason: `money another company holds: ${used.error.message}` };
   const usedLines = new Set((used.data ?? []).map((r) => Number(r.other_line_id)));
 
+  const codeFirst = (r: MoneyAtRef): number => (pays.facts.get(moneyAtKey(r.source, r.id))?.approvalCode ? 0 : 1);
+  const ordered = [...refs].sort((a, b) => codeFirst(a) - codeFirst(b));
   const marked: MarkedPayment[] = [];
   const refused: MoneyAtRefusal[] = [];
-  for (const ref of refs) {
+  for (const ref of ordered) {
     const key = moneyAtKey(ref.source, ref.id);
     const pay = pays.facts.get(key);
     const doc = pay?.docNo ?? 'This payment';
@@ -429,7 +431,9 @@ export async function markMoneyAt(
     usedLines.add(swipe.line.id);
     marked.push({ ...ref, docNo: pay.docNo, kind: 'card', jeNo: posted.jeNo, owedSen: pay.amountSen - swipe.chargeSen });
   }
-  return { ok: true, holder: holder.name, accountCode: holder.accountCode, marked, refused };
+  const tickOf = new Map(refs.map((r, i) => [moneyAtKey(r.source, r.id), i]));
+  const asTicked = (a: MoneyAtRef, b: MoneyAtRef): number => (tickOf.get(moneyAtKey(a.source, a.id)) ?? 0) - (tickOf.get(moneyAtKey(b.source, b.id)) ?? 0);
+  return { ok: true, holder: holder.name, accountCode: holder.accountCode, marked: marked.sort(asTicked), refused: refused.sort(asTicked) };
 }
 
 async function insertClaim(
