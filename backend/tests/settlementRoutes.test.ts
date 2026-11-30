@@ -501,10 +501,10 @@ describe('confirming is the moment of posting', () => {
   });
 
   /* docs/bugs/0792 — "Find the sale" lets a person pick ANY card payment, so
-     the confirm reads each one back: not in this company's books, or not a
-     card payment, is a refusal the operator can read, not a 500. */
-  test('a payment the books do not hold, or a cash one, is refused by name', async () => {
-    const { app, sb } = harness({ mfg_sales_order_payments: [soPayment(), soPayment({ id: 'cash1', so_doc_no: 'SO-2608-002', method: 'cash', merchant_provider: null, amount_sen: 77700 })] });
+     the confirm reads each one back: not in this company's books, or a
+     transfer, is a refusal the operator can read, not a 500. */
+  test('a payment the books do not hold, or a transfer, is refused by name', async () => {
+    const { app, sb } = harness({ mfg_sales_order_payments: [soPayment(), soPayment({ id: 'tr1', so_doc_no: 'SO-2608-002', method: 'transfer', merchant_provider: null, amount_sen: 77700 })] });
     await upload(app, { acquirerCode: 'MBB', fileName: 'aug.csv', content: STATEMENT });
     const unmatched = sb.tables.acc_settlement_rows.find((r) => r.bucket === 'UNMATCHED')!;
 
@@ -514,12 +514,44 @@ describe('confirming is the moment of posting', () => {
     expect(ghost.status).toBe(409);
     expect(await ghost.json()).toMatchObject({ error: 'payment_not_found' });
 
-    const cash = await post(app, `/settlement/rows/${unmatched.id}/confirm`, {
+    const transfer = await post(app, `/settlement/rows/${unmatched.id}/confirm`, {
+      payments: [{ source: 'SOPAY', id: 'tr1', docNo: 'SO-2608-002', amountSen: 77700 }],
+    });
+    expect(transfer.status).toBe(409);
+    expect(await transfer.json()).toMatchObject({ error: 'not_card_payment' });
+    expect(sb.tables.journal_entries).toHaveLength(0);
+  });
+
+  /* Owner 2026-11-30 (recon 时也要包括cash, 因为sales person可能会放错): a swipe the
+     till keyed as cash is found and confirmed like a card payment — it becomes
+     card with the merchant's tag, and its money leaves the cash account for the
+     merchant's clearing account, so cash in hand no longer counts it. */
+  test('a swipe keyed as cash confirms the line, becomes card and leaves the cash account', async () => {
+    const { app, sb } = harness({
+      accounts: [...CHART, { account_code: '320-0000', account_name: 'CASH IN HAND', account_type: 'ASSET', parent_code: null, is_active: true, company_id: CO }],
+      mfg_sales_order_payments: [soPayment(), soPayment({ id: 'cash1', so_doc_no: 'SO-2608-002', method: 'cash', merchant_provider: null, approval_code: null, amount_sen: 77700, account_sheet: 'Cash' })],
+      journal_entries: [{ id: 'je-cash1', company_id: CO, je_no: 'JE-2608-0002', entry_date: '2026-08-01', source_type: 'SOPAY', source_doc_no: 'cash1', posted: true, reversed: false }],
+      journal_entry_lines: [
+        { journal_entry_id: 'je-cash1', company_id: CO, line_no: 1, account_code: '320-0000', debit_sen: 77700, credit_sen: 0 },
+        { journal_entry_id: 'je-cash1', company_id: CO, line_no: 2, account_code: '300-0000', debit_sen: 0, credit_sen: 77700 },
+      ],
+    });
+    await upload(app, { acquirerCode: 'MBB', fileName: 'aug.csv', content: STATEMENT });
+    const unmatched = sb.tables.acc_settlement_rows.find((r) => r.bucket === 'UNMATCHED')!;
+
+    const found = (await (await app.request(`/settlement/rows/${unmatched.id}/find?q=`)).json()) as { payments: Array<{ id: string; method: string; possible: boolean }> };
+    expect(found.payments.find((p) => p.id === 'cash1')).toMatchObject({ method: 'cash', possible: true });
+
+    const res = await post(app, `/settlement/rows/${unmatched.id}/confirm`, {
       payments: [{ source: 'SOPAY', id: 'cash1', docNo: 'SO-2608-002', amountSen: 77700 }],
     });
-    expect(cash.status).toBe(409);
-    expect(await cash.json()).toMatchObject({ error: 'not_card_payment' });
-    expect(sb.tables.journal_entries).toHaveLength(0);
+    expect(res.status).toBe(200);
+    expect(sb.tables.mfg_sales_order_payments.find((p) => p.id === 'cash1')).toMatchObject({ method: 'merchant', merchant_provider: 'MBB' });
+    const move = sb.tables.journal_entries.find((e) => e.source_type === 'SETTLEMOVE')!;
+    expect(move).toMatchObject({ source_doc_no: `SETTLEMOVE-${unmatched.id}`, entry_date: '2026-08-01' });
+    const legs = sb.tables.journal_entry_lines.filter((l) => l.journal_entry_id === move.id).map((l) => [l.account_code, l.debit_sen, l.credit_sen]);
+    expect(legs).toEqual(expect.arrayContaining([['326-0000', 77700, 0], ['320-0000', 0, 77700]]));
+    expect(legs).toHaveLength(2);
   });
 
   test('GET rows/:id/find lists the company card payments by document, the exact gross marked possible', async () => {

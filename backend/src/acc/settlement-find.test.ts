@@ -10,8 +10,9 @@
  * "possible" ones ranked first (owner: 你可以注明 possible，但不能不让我选其他的).
  *
  * Three rules, each a case below: only card / instalment / migration-era
- * payments (a cash sale is not on a merchant report); nothing another line has
- * already claimed; and — on CONFIRM, not on search — the amount must equal
+ * payments, and cash — the till may have keyed the swipe as cash (owner
+ * 2026-11-30: recon 时也要包括cash, 因为sales person可能会放错); nothing another
+ * line has already claimed; and — on CONFIRM, not on search — the amount must equal
  * the line's gross, read back from the database and not trusted from the
  * screen, because the manual path is exactly where a stale or hand-edited
  * amount would slip through (owner: 金额要跟 report 上的 gross 一样才给确认).
@@ -77,21 +78,21 @@ describe('findPaymentsForRow', () => {
 
   it('finds by the amount typed as money', async () => {
     const out = await findPaymentsForRow(world(), 2, 2, '2865');
-    expect(out.ok && out.payments.map((p) => p.id).sort()).toEqual(['p-011', 'p-old']);
+    expect(out.ok && out.payments.map((p) => p.id).sort()).toEqual(['p-011', 'p-cash', 'p-old']);
   });
 
-  it('with nothing typed, lists the company\'s card payments — possible ones first, then newest first', async () => {
+  it('with nothing typed, lists the company\'s card and cash payments — possible ones first, then newest first', async () => {
     const out = await findPaymentsForRow(world(), 2, 2, '');
     expect(out.ok && out.payments.map((p) => `${p.id}:${p.possible ? 'Y' : 'n'}`)).toEqual([
-      'p-011:Y', 'p-old:Y', 'p-013:n', 'p-002:n',
+      'p-011:Y', 'p-cash:Y', 'p-old:Y', 'p-013:n', 'p-002:n',
     ]);
   });
 
-  it('never offers a cash payment, or another company\'s', async () => {
+  it('offers a payment keyed as cash, marked so, but never another company\'s', async () => {
     const out = await findPaymentsForRow(world(), 2, 2, '');
-    const ids = out.ok ? out.payments.map((p) => p.id) : [];
-    expect(ids).not.toContain('p-cash');
-    expect(ids).not.toContain('p-theirs');
+    const found = out.ok ? out.payments : [];
+    expect(found.find((p) => p.id === 'p-cash')).toMatchObject({ method: 'cash', possible: true });
+    expect(found.map((p) => p.id)).not.toContain('p-theirs');
   });
 
   it('never offers a payment another line has already claimed', async () => {
@@ -158,8 +159,16 @@ describe('confirmSettlementRow reads the chosen payments back, and trusts nothin
     expect(sb.tables.acc_settlement_matches).toHaveLength(0);
   });
 
-  it('refuses a cash payment — a merchant report cannot be explained by cash', async () => {
-    const out = await confirm(world(), [{ source: 'SOPAY', id: 'p-cash', docNo: '2990-SO-2605-090', amountSen: 286_500 }]);
+  it('confirms a swipe the till keyed as cash, and makes it card with the merchant\'s tag', async () => {
+    const sb = world();
+    const out = await confirm(sb, [{ source: 'SOPAY', id: 'p-cash', docNo: '2990-SO-2605-090', amountSen: 286_500 }]);
+    expect(out).toMatchObject({ ok: true, status: 'confirmed' });
+    expect(sb.tables.mfg_sales_order_payments.find((p: Row) => p.id === 'p-cash')).toMatchObject({ method: 'merchant', merchant_provider: 'GHL' });
+  });
+
+  it('refuses a transfer — a merchant report cannot be explained by it', async () => {
+    const sb = world({ pays: [pay('p-tr', '2990-SO-2605-090', { method: 'transfer', merchant_provider: null })] });
+    const out = await confirm(sb, [{ source: 'SOPAY', id: 'p-tr', docNo: '2990-SO-2605-090', amountSen: 286_500 }]);
     expect(out.ok).toBe(false);
     expect(out.status).toBe('not_card_payment');
   });

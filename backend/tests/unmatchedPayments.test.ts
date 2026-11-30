@@ -156,14 +156,24 @@ describe('classifyUnmatched', () => {
     expect(byId['waiting']).toMatchObject({ state: 'CARD_NOT_REPORTED', terminalId: null });
   });
 
-  test('cash and zero rows are not listed; the oldest comes first, aged to today', () => {
+  test('zero rows are not listed; the oldest comes first, aged to today', () => {
     const rows = classifyUnmatched([
-      fact({ id: 'cash', method: 'cash' }),
       fact({ id: 'zero', amountSen: 0 }),
       fact({ id: 'new', paidOn: '2026-09-28', docNo: 'SO-2' }),
       fact({ id: 'old', paidOn: '2026-08-31', docNo: 'SO-9' }),
     ], facts(), '2026-09-30');
     expect(rows.map((r) => [r.paymentId, r.ageDays])).toEqual([['old', 30], ['new', 2]]);
+  });
+
+  /* Owner 2026-11-30: 我的umatch 那边没有包括cash, 然后recon 时也要包括cash, 因为sales
+     person可能会放错. Cash waits here until a bank credit takes it in (the bank's own
+     list drops it) or a merchant report line is confirmed with it. */
+  test('cash is listed as not matched until a merchant report line is confirmed with it', () => {
+    const rows = classifyUnmatched([
+      fact({ id: 'cash', method: 'cash', merchantProvider: null }),
+      fact({ id: 'cash-swiped', method: 'cash', merchantProvider: null }),
+    ], facts({ merchantClaims: new Map([['SOPAY:cash-swiped', { confirmed: true, batchId: 1 }]]) }), '2026-09-30');
+    expect(rows.map((r) => [r.paymentId, r.kind, r.state, r.channel])).toEqual([['cash', 'cash', 'CASH_NOT_MATCHED', null]]);
   });
 });
 
@@ -333,10 +343,11 @@ describe('GET /unmatched-payments', () => {
        a kept charge (owner 2026-11-10: 已经match 了就不要出现) — and a QR sale its confirmed
        QR line holds is too (owner 2026-11-11). */
     expect(Object.keys(byId).sort()).toEqual([
-      'p-card-cimb', 'p-card-confirm', 'p-card-waiting',
+      'p-card-cimb', 'p-card-confirm', 'p-card-waiting', 'p-cash',
       'p-tr-late', 'p-tr-open-line', 'p-tr-qr-guessed', 'p-tr-reversed', 'p-tr-unbooked',
       'si-pay-1',
     ]);
+    expect(byId['p-cash']).toMatchObject({ kind: 'cash', state: 'CASH_NOT_MATCHED', amountSen: 50000 });
     /* A QR line only guessing it decides nothing: still a transfer the bank has not matched. */
     expect(byId['p-tr-qr-guessed']).toMatchObject({ kind: 'transfer', state: 'TRANSFER_NOT_MATCHED', jeNo: 'JE-7', statementUpTo: '2026-09-28' });
     expect(byId['p-card-confirm']).toMatchObject({

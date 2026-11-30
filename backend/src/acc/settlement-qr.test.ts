@@ -160,9 +160,11 @@ describe('findPaymentsForRow — "Find the sale" on a QR line searches Online mo
     expect(out.payments[0]).toMatchObject({ possible: true, method: 'transfer' });
   });
 
-  it('a card line still searches card money only', async () => {
+  /* Owner 2026-11-30 (recon 时也要包括cash, 因为sales person可能会放错): a card line also offers a
+     payment keyed as cash, never an Online one. */
+  it('a card line searches card money and cash, never Online money', async () => {
     const out = await findPaymentsForRow(world(), 2, 853, '');
-    expect(out.ok && out.payments.map((p) => p.id)).toEqual(['how']);
+    expect(out.ok && out.payments.map((p) => p.id)).toEqual(['how', 'cash']);
   });
 });
 
@@ -213,7 +215,7 @@ describe('a transfer already matched on the bank statement is never offered to a
 
   it('a card line is not affected', async () => {
     const out = await findPaymentsForRow(world(BANKED), 2, 853, '');
-    expect(out.ok && out.payments.map((p) => p.id)).toEqual(['how']);
+    expect(out.ok && out.payments.map((p) => p.id)).toEqual(['how', 'cash']);
   });
 
   it('a read that fails is a refusal, not "nothing is matched"', async () => {

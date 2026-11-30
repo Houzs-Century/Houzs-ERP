@@ -15,7 +15,8 @@ export type UnmatchedState =
   | 'CARD_NO_MERCHANT'
   | 'TRANSFER_NOT_BOOKED'
   | 'TRANSFER_NOT_MATCHED'
-  | 'TRANSFER_NO_STATEMENT';
+  | 'TRANSFER_NO_STATEMENT'
+  | 'CASH_NOT_MATCHED';
 
 /** The merchant report a card payment's line is on (owner 2026-11-10). */
 export type UnmatchedReport = {
@@ -33,8 +34,8 @@ export type UnmatchedPayment = {
   salespersonName: string | null;
   collectedByName: string | null;
   paidOn: string;
-  kind: 'card' | 'transfer';
-  /** card: the bank it was keyed with (null = none, 未标); transfer: its sub-type. */
+  kind: 'card' | 'transfer' | 'cash';
+  /** card: the bank it was keyed with (null = none, 未标); transfer: its sub-type; cash: null. */
   channel: string | null;
   amountSen: number;
   reference: string | null;

@@ -246,16 +246,20 @@ export async function loadPaymentCandidates(
   /** `online`: the company's ONLINE payments (method `transfer`) instead of its
       card money — the pool a DuitNow QR line is matched against (owner
       2026-11-09: QR 是 direct 去 bank 的，不算卡机的). A QR line has no
-      reference, so none is read by one. */
-  opts: { online?: boolean } = {},
+      reference, so none is read by one. `cash`: the company's CASH payments,
+      which a bank credit may take in (owner 2026-11-30: recon 时也要包括cash);
+      never a report line's automatic pool. */
+  opts: { online?: boolean; cash?: boolean } = {},
 ): Promise<{ ok: true; payments: PaymentCandidate[] } | { ok: false; reason: string }> {
   const lo = shiftDays(from, -Math.max(0, acquirer.date_tolerance_days));
   const hi = `${shiftDays(to, Math.max(0, acquirer.date_tolerance_days))}T23:59:59.999`;
   const names = merchantNamesOf(acquirer);
-  const belongs = (r: Record<string, any>): boolean => (opts.online
-    ? String(r.method) === 'transfer'
-    : couldBeAcquirers(String(r.method), r.merchant_provider as string | null, names));
-  const wanted = opts.online ? [] : [...new Set(refs.map((r) => String(r ?? '').trim()).filter(Boolean))];
+  const belongs = (r: Record<string, any>): boolean => (opts.cash
+    ? String(r.method) === 'cash'
+    : opts.online
+      ? String(r.method) === 'transfer'
+      : couldBeAcquirers(String(r.method), r.merchant_provider as string | null, names));
+  const wanted = opts.online || opts.cash ? [] : [...new Set(refs.map((r) => String(r ?? '').trim()).filter(Boolean))];
 
   /* The window is read WHOLE and filtered here, not by `.eq('merchant_provider',
      name)` in the query — that filter was how a NULL-tagged payment could never
@@ -490,8 +494,11 @@ export async function findPaymentsForRow(
   if (!rowRaw) return { ok: false, status: 'not_found', reason: `settlement line ${rowId} not found` };
   const grossSen = Number((rowRaw as { gross_sen: number }).gross_sen);
   /* A QR line's sale is Online money, a card line's is card money — each is
-     searched in its own kind and never the other (owner 2026-11-09). */
-  const methods = (rowRaw as { channel?: string | null }).channel === QR_CHANNEL ? [...ONLINE_METHODS] : [...CARD_METHODS];
+     searched in its own kind and never the other (owner 2026-11-09). A card
+     line also offers cash: the till may have keyed the swipe as cash (owner
+     2026-11-30: recon 时也要包括cash, 因为sales person可能会放错). Only a person
+     picks it here; the matcher's own pool stays card money. */
+  const methods = (rowRaw as { channel?: string | null }).channel === QR_CHANNEL ? [...ONLINE_METHODS] : [...CARD_METHODS, 'cash'];
 
   const [settled, previous] = await Promise.all([loadSettledKeys(sb, companyId), loadPreviousKeys(sb, companyId)]);
   if (!settled.ok) return { ok: false, status: 'load_failed', reason: settled.reason };
@@ -754,10 +761,15 @@ export type ConfirmResult =
  * acquirer's own — and one entry moves what sits on any of them that is not
  * the merchant's own.
  *
+ * A swipe the till keyed as CASH (owner 2026-11-30: recon 时也要包括cash, 因为
+ * sales person可能会放错) sits on the cash account; it moves the same way, to
+ * whichever clearing account the merchant sits on, the generic one included.
+ *
  * Nothing to do when the merchant sits on the generic account itself (CIMB,
- * AEON, HOUZS), when a payment was booked on the merchant's account already
- * (tagged right at the till), or when it never reached the ledger. Keyed
- * SETTLEMOVE-<row id>, so a second press books once and the undo can find it.
+ * AEON, HOUZS) and no cash was picked, when a payment was booked on the
+ * merchant's account already (tagged right at the till), or when it never
+ * reached the ledger. Keyed SETTLEMOVE-<row id>, so a second press books once
+ * and the undo can find it.
  */
 async function moveUntaggedBooking(
   sb: any,
@@ -767,9 +779,10 @@ async function moveUntaggedBooking(
   chosen: Array<{ source: 'SOPAY' | 'SIPAY'; id: string; docNo: string | null }>,
 ): Promise<{ ok: true; movedSen: number; jeNo: string | null } | { ok: false; status: string; reason: string }> {
   const nothing = { ok: true as const, movedSen: 0, jeNo: null };
-  const generic = (await resolveRoles(sb, companyId)).TRANSIT_EDC;
+  const roles = await resolveRoles(sb, companyId);
+  const generic = roles.TRANSIT_EDC;
   const own = acquirer.transit_account_code;
-  if (!own || own === generic || chosen.length === 0) return nothing;
+  if (!own || chosen.length === 0) return nothing;
 
   const { data: jeRaw, error: jeErr } = await sb
     .from('journal_entries')
@@ -788,7 +801,9 @@ async function moveUntaggedBooking(
     .select('transit_account_code')
     .eq('company_id', companyId);
   if (acqErr) return { ok: false, status: 'booking_read_failed', reason: `Could not read the clearing accounts: ${acqErr.message}` };
-  const clearing = new Set<string>([generic, ...((acqRaw ?? []) as Array<{ transit_account_code: string | null }>).map((a) => String(a.transit_account_code ?? '')).filter(Boolean)]);
+  const clearing = own === generic
+    ? new Set<string>([roles.CASH])
+    : new Set<string>([generic, roles.CASH, ...((acqRaw ?? []) as Array<{ transit_account_code: string | null }>).map((a) => String(a.transit_account_code ?? '')).filter(Boolean)]);
   clearing.delete(own);
 
   const { data: lineRaw, error: lineErr } = await sb
@@ -808,7 +823,9 @@ async function moveUntaggedBooking(
 
   const txnDate = isoDay(row.txn_date);
   const docs = chosen.map((p) => p.docNo).filter(Boolean).join(', ') || 'card payments';
-  const how = from.map((f) => (f.code === generic ? `keyed in without a bank: moved from ${generic} to ${own}` : `keyed on ${f.code}: moved from ${f.code} to ${own}`)).join('; ');
+  const how = from.map((f) => (f.code === roles.CASH ? `keyed as cash: moved from ${f.code} to ${own}`
+    : f.code === generic ? `keyed in without a bank: moved from ${generic} to ${own}`
+    : `keyed on ${f.code}: moved from ${f.code} to ${own}`)).join('; ');
   const posted = await postJournal(sb, {
     companyId,
     entryDate: txnDate,
@@ -831,9 +848,10 @@ async function readChosenPayments(
   /* READ THE CHOSEN PAYMENTS BACK. The amount the screen sent is what the
      screen believed; the amount that clears in-transit is what the row holds
      now. A person may pick any card payment of the company (docs/bugs/0792),
-     so this is where a stale list, a payment corrected since, a cash sale, or
-     another company's money is refused — by what the database says, not by
-     what the browser sent. */
+     or a cash one the till keyed for a swipe (owner 2026-11-30), so this is
+     where a stale list, a payment corrected since, a transfer, or another
+     company's money is refused — by what the database says, not by what the
+     browser sent. */
   const chosen: ChosenPayment[] = [];
   for (const [source, table, docCol] of [['SOPAY', 'mfg_sales_order_payments', 'so_doc_no'], ['SIPAY', 'sales_invoice_payments', 'sales_invoice_id']] as const) {
     const wanted = asked.filter((p) => p.source === source);
@@ -854,7 +872,7 @@ async function readChosenPayments(
           reason: `${p.docNo ?? p.id} is keyed as a ${CARD_METHODS.has(method) ? 'card' : (method || 'an unknown')} payment. A DuitNow QR goes straight to the bank, so its sale is keyed Online — change the payment to Online first.`,
         };
       }
-      if (kind === 'card' && !CARD_METHODS.has(method)) {
+      if (kind === 'card' && !CARD_METHODS.has(method) && method !== 'cash') {
         return { ok: false, status: 'not_card_payment', reason: `${p.docNo ?? p.id} was paid by ${method || 'an unknown method'} — a merchant report cannot be explained by it.` };
       }
       chosen.push({
@@ -884,31 +902,38 @@ async function stampMerchantTags(
      settlement match corrected it. Until then only NULL was written over, so
      the Payments card kept saying PBB while the money had left HLB's clearing
      account. Done BEFORE anything posts, so a failure here stops a clean
-     confirm instead of unwinding one; done twice it writes nothing. */
+     confirm instead of unwinding one; done twice it writes nothing.
+     A swipe the till keyed as cash (owner 2026-11-30: sales person可能会放错)
+     is corrected the same way: its method becomes card, with the tag. */
   const tag = acquirer.display_name;
   const ownNames = merchantNamesOf(acquirer);
   for (const p of chosen) {
-    if (keyedAs(p.provider, ownNames)) continue;
+    const wasCash = p.method === 'cash';
+    if (!wasCash && keyedAs(p.provider, ownNames)) continue;
     const table = p.source === 'SOPAY' ? 'mfg_sales_order_payments' : 'sales_invoice_payments';
+    const method = wasCash ? 'merchant' : p.method;
     const sheetWasBank = p.sheet == null || p.sheet.trim() === '' || p.sheet === deriveAccountSheet(p.method, p.provider, null);
-    const patch: Record<string, unknown> = { merchant_provider: tag };
-    if (sheetWasBank) patch.account_sheet = deriveAccountSheet(p.method, tag, null);
+    const patch: Record<string, unknown> = wasCash ? { method, merchant_provider: tag } : { merchant_provider: tag };
+    if (sheetWasBank) patch.account_sheet = deriveAccountSheet(method, tag, null);
     const { error } = await sb.from(table).update(patch).eq('id', p.id).eq('company_id', companyId);
     if (error) {
       return { ok: false, status: 'provider_stamp_failed', reason: `Could not mark the payment as ${tag}'s: ${error.message}` };
     }
-    if (p.provider != null && p.source === 'SOPAY' && p.docNo) {
+    if ((wasCash || p.provider != null) && p.source === 'SOPAY' && p.docNo) {
       await recordSoAudit(sb, {
         docNo: p.docNo,
         action: 'UPDATE_PAYMENT',
         actorId: null,
         actorName: userName ?? null,
         source: 'automation',
-        note: `Bank corrected by the ${acquirerCode} settlement match: ${p.provider} → ${tag}`,
+        note: wasCash
+          ? `Method corrected by the ${acquirerCode} settlement match: cash → card (${tag})`
+          : `Bank corrected by the ${acquirerCode} settlement match: ${p.provider} → ${tag}`,
         paymentId: p.id,
         fieldChanges: [
+          ...(wasCash ? [{ field: 'method', from: 'cash', to: method }] : []),
           { field: 'merchantProvider', from: p.provider, to: tag },
-          ...(sheetWasBank ? [{ field: 'accountSheet', from: p.sheet, to: deriveAccountSheet(p.method, tag, null) }] : []),
+          ...(sheetWasBank ? [{ field: 'accountSheet', from: p.sheet, to: deriveAccountSheet(method, tag, null) }] : []),
         ],
       });
     }

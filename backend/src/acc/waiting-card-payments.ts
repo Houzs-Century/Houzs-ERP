@@ -43,3 +43,16 @@ export async function loadWaitingCardPayments(
   });
   return { ok: true, payments };
 }
+
+/** The cash payments no bank credit or merchant report has taken yet, oldest-waiting
+    first — offered to a bank credit beside the card money (owner 2026-11-30: recon
+    时也要包括cash, 因为sales person可能会放错). */
+export async function loadWaitingCashPayments(
+  sb: Sb, companyId: number, from: string, to: string,
+): Promise<{ ok: true; payments: WaitingCardPayment[] } | { ok: false; reason: string }> {
+  const got = await loadPaymentCandidates(sb, companyId, { display_name: 'Cash', date_tolerance_days: 0 }, from, to, [], { cash: true });
+  if (!got.ok) return { ok: false, reason: got.reason };
+  const settled = await loadSettledKeysFor(sb, companyId, got.payments);
+  if (!settled.ok) return { ok: false, reason: settled.reason };
+  return { ok: true, payments: recordedNotArrived(got.payments, settled.keys, to).map((p) => ({ ...p, acquirerCode: null })) };
+}

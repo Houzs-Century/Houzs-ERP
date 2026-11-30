@@ -35,7 +35,7 @@ export function bankLineTab(l: BankLine, chooseAnyway: ReadonlySet<number>): Lin
 
 export const LINE_TAB_LABEL: Record<LineTab, string> = {
   'to-match': 'To match', 'to-choose': 'To choose', 'no-entry': 'No entry found',
-  'not-on-bank': 'Not on the bank yet', cards: 'Card payments', matched: 'Matched', 'set-aside': 'Set aside',
+  'not-on-bank': 'Not on the bank yet', cards: 'Card & cash payments', matched: 'Matched', 'set-aside': 'Set aside',
 };
 const HINT: Record<LineTab, string> = {
   'to-match': 'Same amount, one entry, names agree. Check each one, then match it.',
@@ -43,7 +43,7 @@ const HINT: Record<LineTab, string> = {
   'no-entry': 'Nothing in the books fits yet. Record what it is, or set it aside with a note.',
   'not-on-bank': 'In the ledger, not shown by the bank yet: a payment not paid out, a receipt not credited, or an entry after the statement ends. Each stays here month after month until the bank shows it and its line is matched.',
   /* Owner 2026-11-17: a swipe on another company's machine comes back as a transfer, less its charges. */
-  cards: 'Card payments no merchant report has carried. Tick them with the movement that paid them in; the difference goes to the terminal charges account.',
+  cards: 'Card payments no merchant report has carried, and cash payments no bank credit has taken yet (a CDM deposit, or a transfer keyed as cash). Tick them with the movement that paid them in; what the bank kept off the card payments goes to the terminal charges account — cash goes in whole.',
   matched: 'Lines you match here can be undone until the month is locked.',
   'set-aside': 'Kept on the statement with a note. Nothing posted.',
 };
