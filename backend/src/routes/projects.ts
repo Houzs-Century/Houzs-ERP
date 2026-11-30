@@ -14,7 +14,7 @@ import {
   roleLabelAdmits,
   salesDirectorMayAttach,
 } from "../services/projectGates";
-import { detectFloorplanSize, isFloorplanTitle } from "../services/floorplanSize";
+import { detectFloorplanSize, isFloorplanTitle, sizeSourcesReady } from "../services/floorplanSize";
 import {
   createProject,
   patchProject,
@@ -2695,6 +2695,20 @@ app.patch("/:id", requirePermission("projects.write"), async (c) => {
 
   const result = await patchProject(c.env, id, body, user?.id ?? 0);
   if (!result.ok) return c.json({ error: "No changes" }, 400);
+  // Owner 2026-11-26: the booth number is often the LAST of the three size
+  // sources to arrive (the floorplan + 3D are uploaded, then someone keys the
+  // booth no). When this patch completes the set, auto-read the size now rather
+  // than waiting for a re-upload. sizeSourcesReady confirms all three are in;
+  // "auto" leaves a hand-typed size alone. waitUntil so the model call doesn't
+  // hold the PATCH response.
+  if ("booth_no" in body) {
+    const uid = user?.id ?? null;
+    const run = (async () => {
+      if (!(await sizeSourcesReady(c.env, id))) return;
+      await detectFloorplanSize(c.env, id, { overwrite: "auto", userId: uid });
+    })().catch((e) => console.warn("[floorplan-size] booth-no auto-read failed", id, e));
+    c.executionCtx?.waitUntil?.(run);
+  }
   return c.json({
     ok: true,
     shifted_tasks: result.shifted_tasks,
@@ -4193,12 +4207,18 @@ app.put(
       // waitUntil: the model call takes seconds and must not hold the upload
       // response. "auto" leaves a hand-typed size alone but refreshes one a
       // previous read wrote, so re-uploading a corrected plan updates the box.
+      //
+      // Owner 2026-11-26: gate the read on all three sources — a booth number
+      // AND a Blank Floorplan AND a 3D Design. Firing on the first partial
+      // upload keyed premature/half-right sizes; sizeSourcesReady holds the read
+      // until the set is complete. Any size-bearing upload re-evaluates it.
       if (isFloorplanTitle(owner.title)) {
         const uid = user?.id ?? null;
         const pid = owner.project_id;
-        const run = detectFloorplanSize(c.env, pid, { overwrite: "auto", userId: uid }).catch((e) =>
-          console.warn("[floorplan-size] auto-read failed", pid, e),
-        );
+        const run = (async () => {
+          if (!(await sizeSourcesReady(c.env, pid))) return;
+          await detectFloorplanSize(c.env, pid, { overwrite: "auto", userId: uid });
+        })().catch((e) => console.warn("[floorplan-size] auto-read failed", pid, e));
         c.executionCtx?.waitUntil?.(run);
       }
     }

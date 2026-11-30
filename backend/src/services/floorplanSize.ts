@@ -75,6 +75,44 @@ export function isFloorplanTitle(title: string | null | undefined): boolean {
 const SIZE_SOURCE_TITLES_SQL =
   "(pc.title LIKE 'Display Floor Plan%' OR pc.title LIKE 'Blank Floorplan%' OR pc.title LIKE '3D Design%')";
 
+/**
+ * Is a project ready for the size to be auto-calculated?
+ *
+ * Owner 2026-11-26: "size booth make it auto calculate once booth number
+ * enter, blank floorplan uploaded, 3D design uploaded." The auto-read used to
+ * fire on the FIRST size-bearing upload, which produced a premature or
+ * half-right size when only one file was in. Now the callers (the upload
+ * handler, and the booth-number patch) only fire the read once all three are
+ * present:
+ *   1. a booth number has been keyed on the project, AND
+ *   2. a live Blank Floorplan attachment exists, AND
+ *   3. a live 3D Design attachment exists.
+ *
+ * Display Floor Plan is still READ as a size source once a read fires, but it
+ * is not part of the gate — the owner named these three specifically.
+ */
+export async function sizeSourcesReady(env: Env, id: number): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT
+       p.booth_no AS booth_no,
+       (SELECT COUNT(*) FROM project_checklist_attachments a
+          JOIN project_checklist pc ON pc.id = a.item_id
+         WHERE pc.project_id = p.id AND a.archived_at IS NULL
+           AND pc.title LIKE 'Blank Floorplan%') AS blank_n,
+       (SELECT COUNT(*) FROM project_checklist_attachments a
+          JOIN project_checklist pc ON pc.id = a.item_id
+         WHERE pc.project_id = p.id AND a.archived_at IS NULL
+           AND pc.title LIKE '3D Design%') AS d3_n
+       FROM projects p
+      WHERE p.id = ?`
+  )
+    .bind(id)
+    .first<{ booth_no: string | null; blank_n: number; d3_n: number }>();
+  if (!row) return false;
+  const hasBooth = (row.booth_no ?? "").trim() !== "";
+  return hasBooth && Number(row.blank_n) > 0 && Number(row.d3_n) > 0;
+}
+
 /* Newest-first, stop at the first file that yields a number. One model call
    per candidate, so this cap is the cost ceiling. Before this, only the single
    newest file was read: a Display Floor Plan uploaded weeks after a dimensioned
