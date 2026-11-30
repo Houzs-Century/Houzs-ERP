@@ -2280,11 +2280,11 @@ app.patch("/:id", requirePermission("projects.write"), async (c) => {
   // "auto" leaves a hand-typed size alone. waitUntil so the model call doesn't
   // hold the PATCH response.
   if ("booth_no" in body) {
-    const uid = user?.id ?? null;
     const run = (async () => {
       if (!(await sizeSourcesReady(c.env, id))) return;
-      await detectFloorplanSize(c.env, id, { overwrite: "auto", userId: uid });
+      await detectFloorplanSize(c.env, id, { overwrite: "auto", userId: user.id });
     })().catch((e) => console.warn("[floorplan-size] booth-no auto-read failed", id, e));
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- executionCtx is absent outside the Workers runtime (tests, some invocation paths)
     c.executionCtx?.waitUntil?.(run);
   }
   return c.json({
