@@ -9,10 +9,9 @@ import { todayMyt } from '../scm/lib/my-time';
 describe('booksGapWindow', () => {
   test('chases events from the day after they end (1-day grace)', () => {
     const { to } = booksGapWindow();
-    // An event ended yesterday is inside the window; one ended today is not.
     expect(to).toBe(todayMyt(-1));
-    expect(todayMyt(-1) <= to).toBe(true); // ended yesterday: chased
-    expect(todayMyt(0) <= to).toBe(false); // ended today: still has the day
+    expect(todayMyt(-1) <= to).toBe(true);
+    expect(todayMyt(0) <= to).toBe(false);
   });
 
   test('from is the later of 120 days ago and the go-live date', () => {
