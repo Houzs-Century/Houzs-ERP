@@ -12,7 +12,7 @@ const cov = (over: Partial<PoSoCoverageResp>): PoSoCoverageResp => ({
 describe("PO line with no allocation slices shows where its goods are now", () => {
   it("free in KL SERVICE -> STOCK (KL SERVICE), never the cancelled bought-for SO", () => {
     const where = lineWhereNow(cov({ onShelf: [{ itemCode: "XAMMAR-2A", warehouse: "KL SERVICE", qty: 1 }] }), "XAMMAR-2A");
-    render(<PoLineWhereNowChip where={where} lineQty={1} />);
+    render(<PoLineWhereNowChip where={where} lineQty={1} coverage="ready" />);
     expect(screen.getByText("STOCK (KL SERVICE)")).toBeTruthy();
     expect(screen.queryByText(/2990-SO-2607-024/)).toBeNull();
   });
@@ -30,7 +30,13 @@ describe("PO line with no allocation slices shows where its goods are now", () =
 
   it("nothing anywhere -> STOCK for the whole line; still loading -> WORKING…", () => {
     expect(whereNowChips(lineWhereNow(cov({}), "X"), 3)).toEqual([expect.objectContaining({ label: "STOCK", qty: 3 })]);
-    render(<PoLineWhereNowChip where={lineWhereNow(undefined, "X")} lineQty={3} />);
+    render(<PoLineWhereNowChip where={lineWhereNow(undefined, "X")} lineQty={3} coverage="loading" />);
     expect(screen.getByText("WORKING…")).toBeTruthy();
+  });
+
+  it("a failed coverage read says NOT LOADED, never STOCK", () => {
+    render(<PoLineWhereNowChip where={lineWhereNow(undefined, "X")} lineQty={3} coverage="unavailable" />);
+    expect(screen.getByText("NOT LOADED")).toBeTruthy();
+    expect(screen.queryByText("STOCK")).toBeNull();
   });
 });

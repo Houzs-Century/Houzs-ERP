@@ -1,5 +1,6 @@
 import type { LineWhereNow } from "../../vendor/scm/lib/flow-queries";
 import { cn } from "../../lib/utils";
+import { coveragePlaceholder, type CoverageState } from "../coverage-state";
 
 /** One chip of a PO line with no allocation slices: where its goods are now. */
 export type WhereNowChip = { label: string; qty: number | null; title: string; tone: "held" | "stock" };
@@ -33,9 +34,11 @@ export function whereNowChips(where: LineWhereNow, lineQty: number): WhereNowChi
   return [{ label: "STOCK", qty: lineQty, tone: "stock", title: "No order holds this line's goods" }];
 }
 
-export function PoLineWhereNowChip({ where, lineQty }: { where: LineWhereNow; lineQty: number }) {
+export function PoLineWhereNowChip({ where, lineQty, coverage }: { where: LineWhereNow; lineQty: number; coverage: CoverageState }) {
+  const placeholder = coveragePlaceholder(coverage);
+  if (placeholder) return placeholder;
   const chips = whereNowChips(where, lineQty);
-  if (!chips) return <span className="font-mono text-[10.5px] text-ink-muted">WORKING…</span>;
+  if (!chips) return coveragePlaceholder("loading");
   return (
     <>
       {chips.map((ch) => (

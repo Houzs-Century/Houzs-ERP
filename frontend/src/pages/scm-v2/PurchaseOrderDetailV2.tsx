@@ -70,6 +70,7 @@ import { usePoRelationshipMap } from "./po-relationship-map";
 import { usePoCancelAction } from "./use-po-cancel-action";
 import { PoLineAllocationsModal } from "../../components/scm-v2/PoLineAllocationsModal";
 import { PoLineWhereNowChip } from "../../components/scm-v2/PoLineWhereNowChip";
+import { coverageStateOf } from "../../components/coverage-state";
 import { lineWhereNow, usePoSoCoverage } from "../../vendor/scm/lib/flow-queries";
 import { PrintPreviewModal, useOpenPrintPreviewFromUrl, usePrintPreview } from "../../components/scm-v2/PrintPreviewModal";
 import { SoLinePhotoStrip } from "../../components/scm-v2/SoLinePhotoStrip";
@@ -874,7 +875,7 @@ function PurchaseOrderDetailV2ReadOnly() {
               </span>
             ))}
             {allocs.length === 0 && (
-              <PoLineWhereNowChip where={lineWhereNow(poCoverage.data, l.item_code)} lineQty={Number(l.qty)} />
+              <PoLineWhereNowChip where={lineWhereNow(poCoverage.data, l.item_code)} lineQty={Number(l.qty)} coverage={coverageStateOf(poCoverage)} />
             )}
             {(purchaseOrder?.status || "").toUpperCase() !== "CANCELLED" && (
               <button
