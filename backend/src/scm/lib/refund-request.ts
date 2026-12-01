@@ -119,6 +119,71 @@ export async function refundRequestsOn(
 }
 
 
+/** Who signed an order's cancellation at its last level, and when. */
+export type CancelSignature = { userId: number | null; name: string | null; at: string };
+
+/**
+ * The signature that cancelled this order: its cancellation request signed at
+ * level 2 and run, while the order stays cancelled. Null when nothing cancelled
+ * it that way. Its refund requests are approved by it (owner 2026-12-01, on
+ * 2990-SO-2608-015 cancelled with its refund still waiting: 不是已经cancelled了吗？ → A).
+ */
+export async function cancelSignatureOf(
+  sb: Db, companyId: number, docNo: string,
+): Promise<{ ok: true; signature: CancelSignature | null } | { ok: false; reason: string }> {
+  const so = await sb.from('mfg_sales_orders').select('status').eq('company_id', companyId).eq('doc_no', docNo).maybeSingle();
+  if (so.error) return { ok: false, reason: so.error.message };
+  if (String(so.data?.status ?? '').toUpperCase() !== 'CANCELLED') return { ok: true, signature: null };
+  const req = await sb.from('document_cancel_requests').select('l2_by, l2_by_name, l2_at')
+    .eq('company_id', companyId).eq('doc_type', 'SO').eq('doc_key', docNo).eq('status', 'EXECUTED').not('l2_at', 'is', null)
+    .order('executed_at', { ascending: false }).limit(1).maybeSingle();
+  if (req.error) return { ok: false, reason: req.error.message };
+  const r = req.data as Row | null;
+  if (!r) return { ok: true, signature: null };
+  const userId = r.l2_by == null ? null : Number(r.l2_by);
+  return { ok: true, signature: { userId: Number.isFinite(userId) ? userId : null, name: r.l2_by_name ?? null, at: String(r.l2_at) } };
+}
+
+const maySignFor = (signature: CancelSignature, requestedBy: unknown): boolean =>
+  signature.userId == null || Number(requestedBy) !== signature.userId;
+
+/**
+ * Approves the order's refund requests still waiting for their approval with
+ * the signature that cancelled it (see `cancelSignatureOf`): Finance may answer
+ * them from then on. One its signer raised is left for someone else. Returns
+ * the request numbers it approved.
+ */
+export async function approveRefundsWithCancel(
+  sb: Db,
+  p: { companyId: number; docNo: string; signature: CancelSignature; actor: { id?: number | null; name?: string | null; email?: string | null } | null },
+): Promise<{ ok: true; approved: string[] } | { ok: false; reason: string }> {
+  const { data, error } = await sb.from('acc_payment_requests').select('id, request_no, requested_by')
+    .eq('company_id', p.companyId).eq('refund_source_type', 'SO').eq('refund_source_doc_no', p.docNo)
+    .eq('status', 'SUBMITTED').is('refund_approved_at', null).order('created_at');
+  if (error) return { ok: false, reason: error.message };
+  const waiting = ((data ?? []) as Row[]).filter((r) => maySignFor(p.signature, r.requested_by));
+  if (waiting.length === 0) return { ok: true, approved: [] };
+  const pf = await assertAuditWritable(sb, { entityType: 'PAYMENT_REQUEST', action: 'APPROVE', companyId: p.companyId });
+  if (!pf.ok) return { ok: false, reason: 'the history log cannot be written' };
+  const approved: string[] = [];
+  for (const r of waiting) {
+    const { data: row, error: upErr } = await sb.from('acc_payment_requests')
+      .update({ refund_approved_by: p.signature.userId, refund_approved_by_name: p.signature.name, refund_approved_at: p.signature.at, updated_at: new Date().toISOString() })
+      .eq('company_id', p.companyId).eq('id', r.id).eq('status', 'SUBMITTED').is('refund_approved_at', null)
+      .select('id').maybeSingle();
+    if (upErr) return { ok: false, reason: upErr.message };
+    if (!row) continue;
+    approved.push(String(r.request_no));
+    await recordEntityAudit(sb, {
+      entityType: 'PAYMENT_REQUEST', entityId: String(r.id), entityDocNo: String(r.request_no), action: 'APPROVE',
+      actor: p.actor, companyId: p.companyId, statusSnapshot: 'SUBMITTED',
+      note: `Approved with the cancellation of ${p.docNo}, signed at level 2 by ${p.signature.name ?? 'the approver'}`,
+      fieldChanges: compactChanges([fieldChange('refundApprovedBy', null, p.signature.name)]),
+    });
+  }
+  return { ok: true, approved };
+}
+
 /** The reason is a sentence or two to Finance, not a document. */
 export const REFUND_REASON_MAX = 500;
 
@@ -162,9 +227,13 @@ export async function raiseRefundRequest(
   const sb = c.get('supabase');
   const pf = await assertAuditWritable(sb, { entityType: 'PAYMENT_REQUEST', action: 'CREATE', companyId: p.companyId });
   if (!pf.ok) return { ok: false, status: 409, body: auditUnavailableBody() };
+  const signed = await cancelSignatureOf(sb, p.companyId, p.docNo);
+  if (!signed.ok) return { ok: false, status: 500, body: { error: 'load_failed', reason: signed.reason } };
+  const approval = signed.signature && maySignFor(signed.signature, me) ? signed.signature : null;
   const requestNo = await mintMonthlyDocNo(sb, 'acc_payment_requests', 'request_no', `${companyDocPrefix(c)}PRQ-${docMonthTag(todayMyt())}`);
   const who = c.get('houzsUser') as { name?: string | null; email?: string | null } | undefined;
   const { data: row, error } = await sb.from('acc_payment_requests').insert({
+    ...(approval ? { refund_approved_by: approval.userId, refund_approved_by_name: approval.name, refund_approved_at: approval.at } : {}),
     company_id: p.companyId,
     request_no: requestNo,
     requested_by: me,
@@ -185,7 +254,9 @@ export async function raiseRefundRequest(
     actor: c.get('houzsUser'), companyId: p.companyId, statusSnapshot: 'SUBMITTED',
     fieldChanges: compactChanges([
       fieldChange('refundOf', null, p.docNo), fieldChange('payeeName', null, row.payee_name), fieldChange('amountSen', null, p.ask.amountSen),
+      ...(approval ? [fieldChange('refundApprovedBy', null, approval.name)] : []),
     ]),
+    ...(approval ? { note: `Approved with the cancellation of ${p.docNo}, signed at level 2 by ${approval.name ?? 'the approver'}` } : {}),
   });
   return { ok: true, request: row as Row };
 }
