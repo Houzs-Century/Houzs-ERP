@@ -196,19 +196,100 @@ export async function prStockOutCore(sb: Db, prId: string, returnNumber: string,
       };
     })
     .filter((m): m is NonNullable<typeof m> => m !== null);
-  const repairIns = repairWarehouseId
-    ? movements.map((m) => ({ ...m, movement_type: 'IN' as const, warehouse_id: repairWarehouseId }))
-    : [];
   const movementErrors: string[] = [];
   if (movements.length > 0) {
+    const priorOuts = repairWarehouseId ? await prOutIds(sb, prId, prCompanyId) : new Set<string>();
+    if (priorOuts === null) return done([unreadableMovementError('the return stock movements', { message: 'OUT read failed' })]);
     const res = await writeMovements(sb, movements, prCompanyId);
     if (!res.ok) movementErrors.push(`OUT ${returnNumber}: ${res.reason ?? 'unknown'}`);
-    if (repairIns.length > 0) {
-      const inRes = await writeMovements(sb, repairIns, prCompanyId);
-      if (!inRes.ok) movementErrors.push(`IN ${returnNumber}: ${inRes.reason ?? 'unknown'}`);
+    if (res.ok && repairWarehouseId) {
+      const repairIns = await repairInsForNewOuts(sb, prId, prCompanyId, priorOuts, repairWarehouseId, userId);
+      if (!repairIns.ok) movementErrors.push(`IN ${returnNumber}: ${repairIns.reason}`);
+      else {
+        const inRes = await writeMovements(sb, repairIns.rows, prCompanyId);
+        if (!inRes.ok) movementErrors.push(`IN ${returnNumber}: ${inRes.reason ?? 'unknown'}`);
+      }
     }
   }
   return done(movementErrors, movements.length > 0);
+}
+
+async function prOutIds(sb: Db, prId: string, companyId: number | null): Promise<Set<string> | null> {
+  const { data, error } = await scopeToCompanyIdOrOpen(sb.from('inventory_movements').select('id')
+    .eq('source_doc_type', 'PURCHASE_RETURN').eq('source_doc_id', prId).eq('movement_type', 'OUT'), companyId);
+  if (error) return null;
+  return new Set(((data ?? []) as Array<{ id: string }>).map((r) => r.id));
+}
+
+export type RepairOutRow = {
+  id: string; warehouse_id: string; item_code: string; variant_key: string | null; product_name: string | null;
+  qty: number; batch_no?: string | null; source_doc_id: string; source_doc_no: string | null;
+};
+export type RepairConsumption = { movement_id: string; qty_consumed: number; unit_cost_sen: number | null };
+
+/**
+ * The repair leg at the cost the OUT consumed: one IN per distinct lot cost the
+ * OUT drew, so every repair-warehouse lot carries its source lot's exact cost
+ * (a weighted average would blend two PO prices into a cost no lot ever had).
+ * A short OUT (fewer units in the lots than it moved) puts the residual in at
+ * the average of what it did consume; nothing consumed at all leaves 0.
+ */
+export function repairInsAtConsumedCost(
+  outs: ReadonlyArray<RepairOutRow>, consumptions: ReadonlyArray<RepairConsumption>, repairWarehouseId: string, userId: string,
+): MovementRow[] {
+  const byOut = new Map<string, RepairConsumption[]>();
+  for (const c of consumptions) byOut.set(c.movement_id, [...(byOut.get(c.movement_id) ?? []), c]);
+  const rows: MovementRow[] = [];
+  for (const o of outs) {
+    const qtyByCost = new Map<number, number>();
+    let consumedQty = 0;
+    let consumedCost = 0;
+    for (const c of byOut.get(o.id) ?? []) {
+      const q = Number(c.qty_consumed ?? 0);
+      const cost = Number(c.unit_cost_sen ?? 0);
+      if (q <= 0) continue;
+      qtyByCost.set(cost, (qtyByCost.get(cost) ?? 0) + q);
+      consumedQty += q;
+      consumedCost += q * cost;
+    }
+    const short = Number(o.qty) - consumedQty;
+    if (short > 0) {
+      const avg = consumedQty > 0 ? Math.round(consumedCost / consumedQty) : 0;
+      qtyByCost.set(avg, (qtyByCost.get(avg) ?? 0) + short);
+    }
+    for (const [unitCost, qty] of qtyByCost) {
+      rows.push({
+        movement_type: 'IN',
+        warehouse_id: repairWarehouseId,
+        item_code: o.item_code,
+        variant_key: o.variant_key ?? '',
+        product_name: o.product_name,
+        qty,
+        unit_cost_sen: unitCost,
+        source_doc_type: 'PURCHASE_RETURN',
+        source_doc_id: o.source_doc_id,
+        source_doc_no: o.source_doc_no ?? undefined,
+        ...(o.batch_no ? { batch_no: o.batch_no } : {}),
+        performed_by: userId,
+      });
+    }
+  }
+  return rows;
+}
+
+async function repairInsForNewOuts(
+  sb: Db, prId: string, companyId: number | null, priorOuts: Set<string>, repairWarehouseId: string, userId: string,
+): Promise<{ ok: true; rows: MovementRow[] } | { ok: false; reason: string }> {
+  const { data: outRows, error: outErr } = await scopeToCompanyIdOrOpen(sb.from('inventory_movements')
+    .select('id, warehouse_id, item_code, variant_key, product_name, qty, batch_no, source_doc_id, source_doc_no')
+    .eq('source_doc_type', 'PURCHASE_RETURN').eq('source_doc_id', prId).eq('movement_type', 'OUT'), companyId);
+  if (outErr) return { ok: false, reason: `the OUT just written could not be read back: ${outErr.message}` };
+  const outs = ((outRows ?? []) as RepairOutRow[]).filter((o) => !priorOuts.has(o.id));
+  if (outs.length === 0) return { ok: false, reason: 'the OUT just written could not be read back' };
+  const { data: cons, error: consErr } = await sb.from('inventory_lot_consumptions')
+    .select('movement_id, qty_consumed, unit_cost_sen').in('movement_id', outs.map((o) => o.id));
+  if (consErr) return { ok: false, reason: `the cost the OUT consumed could not be read: ${consErr.message}` };
+  return { ok: true, rows: repairInsAtConsumedCost(outs, (cons ?? []) as RepairConsumption[], repairWarehouseId, userId) };
 }
 
 
