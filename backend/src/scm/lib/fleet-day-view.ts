@@ -85,6 +85,7 @@ export interface DayStop {
   lat: number | null;
   lng: number | null;
   geocoded: boolean;
+  cancelled: boolean;
 }
 
 export interface DayTrip {
@@ -119,7 +120,7 @@ export interface AssembleInput {
   enrichByStopId: Map<string, StopEnrichment>;
   geoByStopId: Map<string, LatLng>;
   depotByWarehouseId: Map<string, LatLng>;
-  podByStopId: Map<string, { delivered: boolean; hasPod: boolean }>;
+  podByStopId: Map<string, { delivered: boolean; hasPod: boolean; cancelled: boolean }>;
 }
 
 const EMPTY_ENRICH: StopEnrichment = {
@@ -141,6 +142,8 @@ function num(v: unknown): number {
  *   full ordered stop list is still returned so the map + run-sheet show every leg.
  * - total_revenue_sen sums revenue_sen over ALL stops (the trip's delivery
  *   value, the same figure lorry-capacity aggregates).
+ * - A stop whose DO is CANCELLED stays in the list, flagged `cancelled`, and
+ *   counts in no total: it is not a drop and carries no load or revenue.
  * - A stop is `geocoded` only when a real point resolved; otherwise lat/lng are
  *   null and the map omits its pin — honest "not located", never a fabricated 0,0.
  */
@@ -171,11 +174,12 @@ export function assembleDayView(input: AssembleInput): { trips: DayTrip[] } {
       const enrich = enrichByStopId.get(s.id) ?? EMPTY_ENRICH;
       const geo = geoByStopId.get(s.id) ?? null;
       const rev = Math.max(0, Math.round(num(s.revenue_sen)));
-      totalRevenue += rev;
+      const pod = podByStopId.get(s.id);
+      const cancelled = pod?.cancelled === true;
+      if (!cancelled) totalRevenue += rev;
       const stopType = (s.stop_type ?? 'DELIVERY').toUpperCase();
-      if (stopType === 'DELIVERY') {
+      if (stopType === 'DELIVERY' && !cancelled) {
         drops += 1;
-        const pod = podByStopId.get(s.id);
         if (pod?.delivered) delivered += 1;
         if (pod?.hasPod) withPod += 1;
       }
@@ -198,6 +202,7 @@ export function assembleDayView(input: AssembleInput): { trips: DayTrip[] } {
         lat: geo?.lat ?? null,
         lng: geo?.lng ?? null,
         geocoded: geo != null,
+        cancelled,
       };
     });
 

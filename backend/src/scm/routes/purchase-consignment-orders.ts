@@ -59,6 +59,7 @@ import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { loadRequestForPco, markRequestPcoIssued } from '../lib/product-request-link';
 import { poInactivePickRefusal } from './po-gates';
+import { pcoHasDownstream } from '../lib/pco-downstream';
 import type { Env, Variables } from '../env';
 
 export const purchaseConsignmentOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -67,20 +68,6 @@ purchaseConsignmentOrders.use('*', supabaseAuth);
 
 const PCO_IDENTITY_LOCK_COLS = PCO_LOCK_COLS;
 const PCO_IDENTITY_LABELS = PCO_LOCK_LABELS;
-
-async function pcoHasDownstream(sb: any, pcoId: string): Promise<{ error: string; message: string } | null> {
-  const { count, error } = await sb.from('purchase_consignment_receives')
-    .select('id', { head: true, count: 'exact' })
-    .eq('purchase_consignment_order_id', pcoId)
-    .neq('status', 'CANCELLED');
-  if (error) {
-    return { error: 'downstream_check_failed', message: `Could not check whether this PC Order has a Consignment Receive, so it is locked for safety — try again (${error.message}).` };
-  }
-  if ((count ?? 0) > 0) {
-    return { error: 'pco_has_downstream', message: 'PC Order has a Consignment Receive — cancel it first to edit' };
-  }
-  return null;
-}
 
 const VALID_STATUSES = new Set(['SUBMITTED', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED']);
 
@@ -535,7 +522,7 @@ purchaseConsignmentOrders.patch('/:id/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeToCompanyId(sb.from('purchase_consignment_order_items')
     .select('qty, unit_price_sen, discount_sen, unit_cost_sen, item_group, variants, item_code, material_kind')
-    .eq('id', itemId), co.companyId).maybeSingle();
+    .eq('id', itemId).eq('purchase_consignment_order_id', pcoId), co.companyId).maybeSingle();
   if (!prev) return c.json(NOT_THIS_COMPANY, 404);
   /* HC-0153: only a MOVED code is a new pick; an unchanged code keeps a legacy line editable. */
   if (typeof it.itemCode === 'string' && it.itemCode !== String(prev.item_code ?? '')) {
@@ -575,7 +562,7 @@ purchaseConsignmentOrders.patch('/:id/items/:itemId', async (c) => {
     updates['description2'] = buildVariantSummary(String(effGroup ?? ''), effVariants ?? null) || null;
   }
 
-  const { error } = await scopeToCompanyId(sb.from('purchase_consignment_order_items').update(updates).eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('purchase_consignment_order_items').update(updates).eq('id', itemId).eq('purchase_consignment_order_id', pcoId), co.companyId);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   await recomputePcoTotals(sb, pcoId);
   return c.json({ ok: true });
@@ -590,7 +577,7 @@ purchaseConsignmentOrders.delete('/:id/items/:itemId', async (c) => {
   const childLock = await pcoHasDownstream(sb, pcoId);
   if (childLock) return c.json(childLock, 409);
 
-  const { data: del, error } = await scopeToCompanyId(sb.from('purchase_consignment_order_items').delete().eq('id', itemId), co.companyId).select('id').maybeSingle();
+  const { data: del, error } = await scopeToCompanyId(sb.from('purchase_consignment_order_items').delete().eq('id', itemId).eq('purchase_consignment_order_id', pcoId), co.companyId).select('id').maybeSingle();
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
   if (!del) return c.json(NOT_THIS_COMPANY, 404);
   await recomputePcoTotals(sb, pcoId);

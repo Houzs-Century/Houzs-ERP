@@ -2206,7 +2206,7 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
 
   const { data: prevRow } = await scopeToCompanyId(sb.from('purchase_order_items')
     .select(PO_LINE_AUDIT_SELECT + ', variants, so_item_id, material_kind')
-    .eq('id', itemId), co.companyId).maybeSingle();
+    .eq('id', itemId).eq('purchase_order_id', poId), co.companyId).maybeSingle();
   if (!prevRow) return c.json(NOT_THIS_COMPANY, 404);
   const prev = prevRow as unknown as Record<string, unknown>;
 
@@ -2298,7 +2298,7 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
     if (over) return c.json({ error: 'qty_exceeds_remaining', ...over }, 409);
   }
 
-  const { error } = await scopeToCompanyId(sb.from('purchase_order_items').update(coerceEmptyDates(updates)).eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('purchase_order_items').update(coerceEmptyDates(updates)).eq('id', itemId).eq('purchase_order_id', poId), co.companyId);
   // HC-0004: the DB floor (mig 20261014T1430) refused a cut below what a GRN, posted after the lock read above, received.
   if (isPoLineOverReceived(error)) return c.json({ error: 'received_floor', message: 'A goods received note has just received this line. Its qty can no longer be cut below what was received. Refresh and check the order.', reason: error!.message }, 409);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
@@ -2349,14 +2349,14 @@ mfgPurchaseOrders.delete('/:id/items/:itemId', async (c) => {
 
   const { data: doomedRow } = await scopeToCompanyId(sb.from('purchase_order_items')
     .select(PO_LINE_AUDIT_SELECT + ', so_item_id')
-    .eq('id', itemId), co.companyId)
+    .eq('id', itemId).eq('purchase_order_id', poId), co.companyId)
     .maybeSingle();
   if (!doomedRow) return c.json(NOT_THIS_COMPANY, 404);
   const doomed = (doomedRow ?? null) as unknown as Record<string, unknown> | null;
 
   const retire = await retiredLineOf(sb, 'purchase_order_items', itemId);
 
-  const { error } = await scopeToCompanyId(sb.from('purchase_order_items').delete().eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('purchase_order_items').delete().eq('id', itemId).eq('purchase_order_id', poId), co.companyId);
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
 
   {

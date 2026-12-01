@@ -117,7 +117,7 @@ import { markIdempotencyNoWrite } from '../../middleware/idempotency';
 import { resolveWorkedOutSources } from '../lib/do-line-worked-out-sources';
 import { queueDoShippedFromStamp, markDoShippedFromReturned, withShippedFromStamp, DO_RACK_OUT_REASON } from '../lib/do-shipped-from-stamp'; import { rackShipState, retireDoRackCycle, DO_RACK_IN_REASON } from '../lib/do-rack-cycle';
 import { withSoRefDocNos } from '../lib/so-ref-search';
-import { stockTxFor, type StockTx } from '../lib/stock-post-tx'; import { doShipCoreFailure, doShipFailureResponse, keepCreatedDoAsDraft, type DoShipFlip, type DoShipTail } from '../lib/do-ship-atomic';
+import { stockTxFor, type StockTx } from '../lib/stock-post-tx'; import { cancelDoAtomically, doCancelStockFailureBody, isDoCancelFlipMiss, type DoCancelFlipResult } from '../lib/do-cancel-atomic'; import { doShipCoreFailure, doShipFailureResponse, keepCreatedDoAsDraft, type DoShipFlip, type DoShipTail } from '../lib/do-ship-atomic';
 import { hasUnreadableLines, unreadableMovementError } from '../lib/failed-read-refusal'; import { readFailure, readFailureError } from '../lib/read-failure'; import { noteResyncReadFailure, revertShipOnUnreadLines } from '../lib/do-read-guards'; import { reshipAfterRevert } from '../lib/do-stock-cycle';
 import { stepClock, timed } from '../../lib/step-timing';
 
@@ -1220,14 +1220,17 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
   }
 }
 
-export async function reverseInventoryForDo(sb: any, deliveryOrderId: string, performedBy: string): Promise<string[]> {
+type DoReverseCore = { errors: string[]; written: Parameters<typeof reconcileUncostedAfterIn>[1] };
+
+async function reverseInventoryCore(sb: any, deliveryOrderId: string, performedBy: string): Promise<DoReverseCore> {
+  const done = (errors: string[]): DoReverseCore => ({ errors, written: [] });
   const { count: existing, error: existingErr } = await sb
     .from('inventory_movements')
     .select('id', { head: true, count: 'exact' })
     .eq('source_doc_type', 'ADJUSTMENT')
     .eq('source_doc_id', deliveryOrderId);
-  if (existingErr) return [`DO reversal skipped: could not check for an earlier reversal (${existingErr.message ?? 'unknown'})`];
-  if ((existing ?? 0) > 0) return [];
+  if (existingErr) return done([`DO reversal skipped: could not check for an earlier reversal (${existingErr.message ?? 'unknown'})`]);
+  if ((existing ?? 0) > 0) return done([]);
 
   let hdrRes = await sb.from('delivery_orders')
     .select('do_number, warehouse_id, is_dropship, company_id')
@@ -1307,7 +1310,7 @@ export async function reverseInventoryForDo(sb: any, deliveryOrderId: string, pe
           `The shipped stock is still deducted until /inventory/reconcile or a re-cancel repairs it.`,
       });
     } catch { }
-    return [`DO reversal skipped: the DO stock movements could not be read (${reason})`];
+    return done([`DO reversal skipped: the DO stock movements could not be read (${reason})`]);
   }
   const movs = movsRes.data;
 
@@ -1338,11 +1341,17 @@ export async function reverseInventoryForDo(sb: any, deliveryOrderId: string, pe
             `The shipped stock is still deducted until /inventory/reconcile or a re-cancel repairs it.`,
         });
       } catch { }
-      return [`DO reversal movements failed: ${reason}`];
+      return done([`DO reversal movements failed: ${reason}`]);
     }
-    await reconcileUncostedAfterIn(sb, movements, performedBy);
+    return { errors: [], written: movements };
   }
-  return [];
+  return done([]);
+}
+
+export async function reverseInventoryForDo(sb: any, deliveryOrderId: string, performedBy: string): Promise<string[]> {
+  const core = await reverseInventoryCore(sb, deliveryOrderId, performedBy);
+  if (core.errors.length === 0 && (core.written?.length ?? 0) > 0) await reconcileUncostedAfterIn(sb, core.written, performedBy);
+  return core.errors;
 }
 
 export async function doLineConsumedQty(sb: any, doItemId: string): Promise<number> {
@@ -3580,11 +3589,22 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
 
   let data: { id: string; status: string } | null;
   let shippedAtomically = false;
+  let reversedInTx: DoReverseCore | null = null;
   if (toStatus === 'CANCELLED') {
-    const { data: updated, error } = await scopeToCompanyId(sb.from('delivery_orders')
+    const flip = (db: any): Promise<DoCancelFlipResult> => scopeToCompanyId(db.from('delivery_orders')
       .update({ status: toStatus, ...ts, ...tsNum, ...tsJson })
       .eq('id', id), scopeCompanyId).neq('status', 'CANCELLED')
-      .select('id, status').maybeSingle();
+      .select('id, status').maybeSingle()
+      .then((r: unknown) => r as DoCancelFlipResult, (e: { message: string; code?: string }) => ({ data: null, error: e }));
+    const cancelTx = DO_STOCK_OUT_STATUSES.has((prevStatus ?? '').toUpperCase()) ? stockTxFor(c.env, 'DO_SHIP_MODE') : null;
+    let flipped: DoCancelFlipResult;
+    if (cancelTx) {
+      const out = await cancelDoAtomically(cancelTx, flip, (t) => reverseInventoryCore(t, id, user.id));
+      if (out.ok) { flipped = { data: out.data, error: null }; reversedInTx = { errors: [], written: out.written }; }
+      else if (isDoCancelFlipMiss(out)) flipped = out.flip;
+      else return c.json(doCancelStockFailureBody(out), 503);
+    } else flipped = await flip(sb);
+    const { data: updated, error } = flipped;
     // HC-0004 T2: an SI line raced in after the doHasDownstream check above.
     const dbLock = doCancelDbRefusal(error);
     if (dbLock) return c.json(dbLock, 409);
@@ -3638,10 +3658,14 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
   }
 
   if (toStatus === 'CANCELLED') {
-    try {
-      movementErrors.push(...(await reverseInventoryForDo(sb, id, user.id)));
-    } catch (e) {
-      movementErrors.push(`DO reversal threw: ${(e as Error)?.message ?? 'unknown'}`);
+    if (reversedInTx) {
+      if ((reversedInTx.written?.length ?? 0) > 0) await reconcileUncostedAfterIn(sb, reversedInTx.written, user.id);
+    } else {
+      try {
+        movementErrors.push(...(await reverseInventoryForDo(sb, id, user.id)));
+      } catch (e) {
+        movementErrors.push(`DO reversal threw: ${(e as Error)?.message ?? 'unknown'}`);
+      }
     }
     try {
       const { data: doRow } = await scopeToCompanyId(sb.from('delivery_orders').select('do_number, company_id').eq('id', id), scopeCompanyId).maybeSingle();
@@ -3674,6 +3698,15 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
       if (stopErr) throw new Error(stopErr.message);
       await startTripIfPlanned(sb, (stop as { trip_id: string | null } | null)?.trip_id ?? null);
     } catch (e) { console.error('[do-status] could not start the trip:', e); }
+  }
+
+  if (toStatus === 'CANCELLED' && movementErrors.length > 0) {
+    return c.json({
+      error: 'stock_not_reversed',
+      message: 'The Delivery Order is cancelled, but the stock it took out was NOT put back. Wait a minute and press Cancel again to retry the stock return.',
+      deliveryOrder: data,
+      movementErrors,
+    }, 500);
   }
 
   return c.json({
