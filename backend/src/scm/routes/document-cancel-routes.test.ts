@@ -21,7 +21,11 @@ vi.mock('../../services/cancelRequestNotify', () => ({ notifyCancelRequest: (...
 const soAudit = vi.fn(async (_sb: unknown, _args: unknown) => undefined);
 vi.mock('../lib/so-audit', () => ({ recordSoAudit: (sb: unknown, args: unknown) => soAudit(sb, args) }));
 const poAudit = vi.fn(async (_sb: unknown, _args: unknown) => ({ ok: true }));
-vi.mock('../lib/entity-audit', () => ({ recordEntityAudit: (sb: unknown, args: unknown) => poAudit(sb, args) }));
+vi.mock('../lib/entity-audit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/entity-audit')>()),
+  recordEntityAudit: (sb: unknown, args: unknown) => poAudit(sb, args),
+  assertAuditWritable: async () => ({ ok: true }),
+}));
 let downstream: { error: string; message: string } | null = null;
 vi.mock('../lib/downstream-lock', () => ({
   soHasDownstream: async () => downstream,
@@ -326,6 +330,69 @@ describe('the guard in front of the cancel', () => {
     expect(reached).toHaveBeenCalledWith('CANCELLED');
     expect(rows()[0]).toMatchObject({ status: 'EXECUTED', executed_by: 31 });
     expect((await patch(L2, '/mfg-sales-orders/SO-1/status', { status: 'CANCELLED' })).status).toBe(403);
+  });
+
+  /* Owner 2026-12-01, on 2990-SO-2608-015 cancelled with its refund still
+     waiting: 不是已经cancelled了吗？ → A. The level-2 signature that cancels the
+     order approves its refund requests waiting for approval — not one its
+     signer raised, not a returned one, not another order's, not a bill. */
+  const refundRequest = (id: string, over: Record<string, unknown>) => ({
+    id, company_id: CO, request_no: id.toUpperCase(), status: 'SUBMITTED', refund_source_type: 'SO', refund_source_doc_no: 'SO-1',
+    requested_by: 11, refund_approved_by: null, refund_approved_by_name: null, refund_approved_at: null, created_at: '2026-11-20T03:00:00Z', ...over,
+  });
+  const seedRefunds = () => {
+    tables.acc_payment_requests = [
+      refundRequest('rq-waiting', {}),
+      refundRequest('rq-signers-own', { requested_by: 31 }),
+      refundRequest('rq-approved', { refund_approved_by: 41, refund_approved_by_name: 'IT Dan', refund_approved_at: '2026-11-21T03:00:00Z' }),
+      refundRequest('rq-other-order', { refund_source_doc_no: 'SO-DONE' }),
+      refundRequest('rq-returned', { status: 'REJECTED' }),
+      refundRequest('rq-bill', { refund_source_type: null, refund_source_doc_no: null }),
+    ];
+  };
+  const refundById = () => Object.fromEntries(tables.acc_payment_requests!.map((r) => [String(r.id), r]));
+  const signBoth = async () => {
+    await post(REQUESTER, '/mfg-sales-orders/SO-1/cancel-request', { reason: 'Customer cancelled the order' });
+    await post(L1, '/mfg-sales-orders/SO-1/cancel-request/approve');
+    await post(L2, '/mfg-sales-orders/SO-1/cancel-request/approve');
+  };
+
+  it('the cancel run on the level-2 signature approves the order\'s waiting refund requests with it', async () => {
+    seedRefunds();
+    await signBoth();
+    expect(refundById()['rq-waiting']!.refund_approved_at).toBeNull();
+    const res = await patch(L2, '/mfg-sales-orders/SO-1/status', { status: 'CANCELLED' });
+    expect(res.status).toBe(200);
+    const signedAt = rows()[0]!.l2_at;
+    expect(signedAt).toBeTruthy();
+    const after = refundById();
+    expect(after['rq-waiting']).toMatchObject({ refund_approved_by: 31, refund_approved_by_name: 'MD Cara', refund_approved_at: signedAt });
+    expect(after['rq-signers-own']!.refund_approved_at).toBeNull();
+    expect(after['rq-approved']).toMatchObject({ refund_approved_by: 41, refund_approved_by_name: 'IT Dan', refund_approved_at: '2026-11-21T03:00:00Z' });
+    expect(after['rq-other-order']!.refund_approved_at).toBeNull();
+    expect(after['rq-returned']!.refund_approved_at).toBeNull();
+    expect(after['rq-bill']!.refund_approved_at).toBeNull();
+    expect(poAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      entityType: 'PAYMENT_REQUEST', entityDocNo: 'RQ-WAITING', action: 'APPROVE', note: expect.stringContaining('cancellation of SO-1'),
+    }));
+  });
+
+  it('a sales order cancel the handler refused approves no refund request', async () => {
+    seedRefunds();
+    await signBoth();
+    const refusing = new Hono<{ Bindings: Env; Variables: Variables }>();
+    refusing.use('*', async (c, next) => {
+      c.set('user', CALLER); c.set('companyId', CO);
+      c.set('supabase', sb as unknown as SupabaseClient);
+      c.set('houzsUser', { id: L2.id, name: L2.name, permissions_set: new Set(L2.perms), permissions: L2.perms });
+      await next();
+    });
+    refusing.use('/mfg-sales-orders/:docNo/status', cancelApprovalGuard('SO'));
+    refusing.patch('/mfg-sales-orders/:docNo/status', (c) => c.json({ error: 'so_locked_downstream' }, 409));
+    const res = await refusing.request('/mfg-sales-orders/SO-1/status', { method: 'PATCH', ...json({ status: 'CANCELLED' }) }, ENV);
+    expect(res.status).toBe(409);
+    expect(rows()[0]).toMatchObject({ status: 'APPROVED' });
+    expect(refundById()['rq-waiting']!.refund_approved_at).toBeNull();
   });
 
   it('a purchase order cancels on its reason alone, and not without one', async () => {

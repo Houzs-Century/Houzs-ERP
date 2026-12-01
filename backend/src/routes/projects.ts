@@ -15,7 +15,7 @@ import {
   roleLabelAdmits,
   salesDirectorMayAttach,
 } from "../services/projectGates";
-import { detectFloorplanSize, isFloorplanTitle } from "../services/floorplanSize";
+import { detectFloorplanSize, isFloorplanTitle, sizeSourcesReady } from "../services/floorplanSize";
 import {
   createProject,
   patchProject,
@@ -57,6 +57,7 @@ import {
 } from "../services/projects";
 import { autoTickChecklistOnUpload, autoTickPhasePhoto } from "../services/checklistAutoTick";
 import { canCreateEvent, getPmsAccess, financeHiddenForUser, isFinanceViewer, isSalesUser } from "../services/pmsAccess";
+import { canSaveSalesReport, isSalesReportNote } from "./lib/sales-report-bills";
 import { scopeSalesReportsForUser } from "../services/orgScope";
 import { audit } from "../services/audit";
 import { hasPermission, holdsChecklistApproval, EXPLICIT_APPROVAL_KEYS } from "../services/permissions";
@@ -2273,6 +2274,20 @@ app.patch("/:id", requirePermission("projects.write"), async (c) => {
 
   const result = await patchProject(c.env, id, body, user?.id ?? 0);
   if (!result.ok) return c.json({ error: "No changes" }, 400);
+  // Owner 2026-11-26: the booth number is often the LAST of the three size
+  // sources to arrive (the floorplan + 3D are uploaded, then someone keys the
+  // booth no). When this patch completes the set, auto-read the size now rather
+  // than waiting for a re-upload. sizeSourcesReady confirms all three are in;
+  // "auto" leaves a hand-typed size alone. waitUntil so the model call doesn't
+  // hold the PATCH response.
+  if ("booth_no" in body) {
+    const run = (async () => {
+      if (!(await sizeSourcesReady(c.env, id))) return;
+      await detectFloorplanSize(c.env, id, { overwrite: "auto", userId: user.id });
+    })().catch((e) => console.warn("[floorplan-size] booth-no auto-read failed", id, e));
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- executionCtx is absent outside the Workers runtime (tests, some invocation paths)
+    c.executionCtx?.waitUntil?.(run);
+  }
   return c.json({
     ok: true,
     shifted_tasks: result.shifted_tasks,
@@ -2328,6 +2343,16 @@ app.get("/:id/activity", requirePageAccess("projects.list"), async (c) => {
       "finance_line_remove",
     ]);
     activity = activity.filter((r) => !HIDDEN_ACTIONS.has(r.action));
+  }
+  // Sales-report content strip (owner 2026-11-26): a chat note that IS the sales
+  // report (a bill list or a summary total) is money and must not be read by
+  // anyone outside the save cohort — same gate as the Save/Void controls
+  // (canSaveSalesReport). The global tier only (attendeeEmails = null): the named
+  // list is Owner/Weisiang/Ummu/Loo + Sales Director + Sales Person + Finance
+  // Manager. Plain chat is never a report, so it is never dropped. One endpoint,
+  // both phone and desktop.
+  if (!canSaveSalesReport(user, null)) {
+    activity = activity.filter((r) => r.action !== "note" || !isSalesReportNote(r.note));
   }
   return c.json({ data: activity });
 });
@@ -3625,12 +3650,18 @@ app.put(
       // waitUntil: the model call takes seconds and must not hold the upload
       // response. "auto" leaves a hand-typed size alone but refreshes one a
       // previous read wrote, so re-uploading a corrected plan updates the box.
+      //
+      // Owner 2026-11-26: gate the read on all three sources — a booth number
+      // AND a Blank Floorplan AND a 3D Design. Firing on the first partial
+      // upload keyed premature/half-right sizes; sizeSourcesReady holds the read
+      // until the set is complete. Any size-bearing upload re-evaluates it.
       if (isFloorplanTitle(owner.title)) {
         const uid = user?.id ?? null;
         const pid = owner.project_id;
-        const run = detectFloorplanSize(c.env, pid, { overwrite: "auto", userId: uid }).catch((e) =>
-          console.warn("[floorplan-size] auto-read failed", pid, e),
-        );
+        const run = (async () => {
+          if (!(await sizeSourcesReady(c.env, pid))) return;
+          await detectFloorplanSize(c.env, pid, { overwrite: "auto", userId: uid });
+        })().catch((e) => console.warn("[floorplan-size] auto-read failed", pid, e));
         c.executionCtx?.waitUntil?.(run);
       }
     }

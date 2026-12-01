@@ -76,10 +76,10 @@ describe('how a repeat reads', () => {
 
 const facts = (over: Partial<TodoFacts>): TodoFacts => ({
   today: '2026-11-02', acquirers: [], lastReportTo: {}, keyedCardDays: {}, cardRows: [], bankAccounts: [], lastStatementTo: {},
-  bankLines: [], lockedLastMonth: [], requests: [], vouchers: [], transfers: [], overdue: [], selfCheck: null, trialBalanceDiffSen: null, stockClose: null, money: null, done: [], problems: [],
+  bankLines: [], lockedLastMonth: [], requests: [], refunds: [], vouchers: [], transfers: [], overdue: [], selfCheck: null, trialBalanceDiffSen: null, stockClose: null, money: null, done: [], problems: [],
   tasks: [], occurrences: {}, remarkCounts: {}, rulesOff: [], groups: [], customRules: [], ...over,
 });
-const MEI: TodoViewer = { id: 7, name: 'Mei Ling', finance: true, checker: true, approver: true, checkerNames: [], approverNames: [] };
+const MEI: TodoViewer = { id: 7, name: 'Mei Ling', finance: true, checker: true, approver: true, checkerNames: [], approverNames: [], refundApprover: true, refundApproverNames: [] };
 const DANIEL: TodoViewer = { ...MEI, id: 9, name: 'Daniel' };
 
 describe('tasks on the page', () => {

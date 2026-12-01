@@ -47,6 +47,8 @@ import {
   regionTabsFrom,
   soDocNosFromSelection,
 } from '../../vendor/scm/components/DeliveryPlanningBoard';
+import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
+import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
 import { arrangementQueueCompare } from '../../vendor/scm/lib/arrangement-sort';
 import {
   useProposeDelivery,
@@ -90,6 +92,7 @@ export const AutoSchedule = () => {
   const queue = useDeliveryPlanning({ region: queueRegion, state: 'PENDING_SCHEDULE' });
   const [dateSide, setDateSide] = useState<'ALL' | DateArrangement>('PENDING_DATE');
   const [queueSel, setQueueSel] = useState<Set<string>>(new Set());
+  const { prefs: untickPrefs, setPrefs: setUntickPrefs, onRowsSaved } = useUntickAfter(setQueueSel);
   const queueOrders = useMemo<PlanningOrder[]>(() => queue.data?.orders ?? [], [queue.data]);
   const queueRegionTabs = useMemo(() => regionTabsFrom(queue.data?.regions), [queue.data?.regions]);
   const sideCounts = useMemo(() => {
@@ -280,6 +283,7 @@ export const AutoSchedule = () => {
           return n;
         })}
         onClearSelection={() => setQueueSel(new Set())}
+        onRowsSaved={onRowsSaved}
         sched={schedule}
         drivers={drivers.data ?? []}
         lorries={lorries.data ?? []}
@@ -299,6 +303,7 @@ export const AutoSchedule = () => {
         onRowDoubleClick={(o) => { const to = rowDocumentPath(o); if (to) navigate(to); else setJobPanel(panelTargetOf(o)); }}
         bulkExtras={
           <>
+            <UntickAfterMenu prefs={untickPrefs} onChange={setUntickPrefs} />
             <DateField
               value={startDate}
               onChange={(iso) => setStartDate(iso)}

@@ -37,8 +37,11 @@ import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { danger, fmt, softText } from './settlement-ui';
 import top from './MerchantReports.module.css';
 import { useSettlementBatchDetails, useSettlementBatches } from './settlement-queries';
-import { usePreviousPayments, useUnmatchedBankLines, useUnmatchedPayments, type UnmatchedBankLine } from './unmatched-payments-queries';
+import { useMoneyAt, usePreviousPayments, useUnmatchedBankLines, useUnmatchedPayments, type UnmatchedBankLine } from './unmatched-payments-queries';
 import { MarkPreviousButton, PressNote, PreviousRecordsList, usePaymentTicks, type PressResult } from './previousRecords';
+import { MONEY_AT_ABOUT, MarkMoneyAtButtons, MoneyAtList, standingShort } from './moneyAtCompany';
+import { CashVoucherButton } from './cashVoucherLinks';
+import { CustomerDepositButton } from './customerDeposits';
 import {
   BANK_COLUMNS, BANK_KINDS, LISTS, PAYMENT_COLUMNS, PAYMENT_STAGES, REPORT_COLUMNS, REPORT_STATUSES, reportLinesOf, withSameMoney,
   type ListKey, type PaymentRow, type ReportLineRow,
@@ -62,10 +65,11 @@ const COLUMN_LABELS: Record<ListKey, ReadonlyMap<string, string>> = {
 const ABOUT: Record<ListKey, string> = {
   reports: 'Lines on a merchant report that are not reconciled to their sale yet, read as Merchant Recon reads them. '
     + '“No sale in the ERP” is card money nobody keyed a sale for — key it, or find it on the report.',
-  payments: 'Every card and transfer payment on a sales order or invoice that is not matched yet. A card payment — or a DuitNow QR '
+  payments: 'Every card, transfer and cash payment on a sales order or invoice that is not matched yet. A card payment — or a DuitNow QR '
     + 'sale keyed as a transfer — is matched once the merchant report line claiming it is confirmed; what may still be open after '
-    + 'that is on the other two lists. Any other transfer is matched once a bank statement line is matched to it. Where the same '
-    + 'money waits on another list, the row says so. Not listed: cash (there is nothing to match it against), payments carried over '
+    + 'that is on the other two lists. Any other transfer is matched once a bank statement line is matched to it. Cash is matched '
+    + 'once a bank credit takes it in (a CDM deposit, or a transfer keyed as cash) or a merchant report line is confirmed with it '
+    + '(a swipe keyed as cash). Where the same money waits on another list, the row says so. Not listed: payments carried over '
     + 'from AutoCount, and cancelled orders.',
   bank: 'Money in on an uploaded bank statement that no entry in the books is matched to yet: a card payout waiting for its report, '
     + 'DuitNow QR money, and transfers — each with the entries of the same amount it could be.',
@@ -99,12 +103,15 @@ export const UnmatchedPayments = () => {
   const [params, setParams] = useSearchParams();
   const list = asList(params.get('list'));
   const showPrevious = params.get('list') === 'previous';
-  const choose = (k: ListKey | 'previous') => setParams((prev) => {
+  const showHeld = params.get('list') === 'held';
+  const away = showPrevious || showHeld;
+  const choose = (k: ListKey | 'previous' | 'held') => setParams((prev) => {
     const next = new URLSearchParams(prev);
     next.set('list', k);
     return next;
   }, { replace: true });
   const previousQ = usePreviousPayments();
+  const heldQ = useMoneyAt();
   const [markResult, setMarkResult] = useState<PressResult | null>(null);
   const [chip, setChip] = useState<Record<ListKey, string>>({ reports: 'all', payments: 'all', bank: 'all' });
 
@@ -155,6 +162,7 @@ export const UnmatchedPayments = () => {
   };
   const loaded: Record<ListKey, boolean> = { reports: reports != null, payments: payments != null, bank: bank != null };
   const payTicks = usePaymentTicks((rowsOn.payments ?? []).map((r) => `${r.source}:${r.paymentId}`));
+  const tickedPayments = (rowsOn.payments ?? []).filter((r) => payTicks.keys.has(`${r.source}:${r.paymentId}`));
 
   const range = `Dated ${fmtDate(from)} to ${fmtDate(to)}`;
   const chipLabel = (k: ListKey): string | null => {
@@ -225,11 +233,13 @@ export const UnmatchedPayments = () => {
     })(),
     payments: (() => {
       const c = chips.payments.find((x) => x.key === on('payments'))!;
-      const of = (k: 'card' | 'transfer') => (payments ?? []).filter((x) => x.kind === k);
+      const of = (k: 'card' | 'transfer' | 'cash') => (payments ?? []).filter((x) => x.kind === k);
       const card = of('card');
       const transfer = of('transfer');
+      const cash = of('cash');
       return `${plural(c.n, 'payment')} not matched, ${fmt(c.sen)} in total.${on('payments') === 'all'
-        ? ` Card ${card.length} (${fmt(total(card, (x) => x.amountSen))}) · Transfer ${transfer.length} (${fmt(total(transfer, (x) => x.amountSen))}).`
+        ? ` Card ${card.length} (${fmt(total(card, (x) => x.amountSen))}) · Transfer ${transfer.length} (${fmt(total(transfer, (x) => x.amountSen))})`
+          + `${cash.length > 0 ? ` · Cash ${cash.length} (${fmt(total(cash, (x) => x.amountSen))})` : ''}.`
         : ''}`;
     })(),
     bank: (() => {
@@ -275,8 +285,8 @@ export const UnmatchedPayments = () => {
           {LISTS.map((l) => {
             const all = chips[l.key][0]!;
             return (
-              <button key={l.key} type="button" role="tab" aria-selected={!showPrevious && list === l.key}
-                className={`${top.card} ${!showPrevious && list === l.key ? top.cardOn : ''}`} onClick={() => choose(l.key)}>
+              <button key={l.key} type="button" role="tab" aria-selected={!away && list === l.key}
+                className={`${top.card} ${!away && list === l.key ? top.cardOn : ''}`} onClick={() => choose(l.key)}>
                 <div className={top.cardHead}><span className={top.cardName}>{l.label}</span></div>
                 <div className={`${top.count} ${loaded[l.key] && all.n === 0 ? top.countZero : ''}`}>
                   {loaded[l.key] ? all.n : '…'}
@@ -298,11 +308,22 @@ export const UnmatchedPayments = () => {
             </div>
             <div className={top.countLabel}>the previous system’s, marked by you · shown nowhere</div>
           </button>
+          <button type="button" role="tab" aria-selected={showHeld}
+            className={`${top.card} ${showHeld ? top.cardOn : ''}`} onClick={() => choose('held')}>
+            <div className={top.cardHead}><span className={top.cardName}>Money at another company</span></div>
+            <div className={`${top.count} ${heldQ.data?.rows.every((r) => r.paidBack !== null) ? top.countZero : ''}`}>
+              {heldQ.data ? heldQ.data.rows.filter((r) => r.paidBack === null).length : '…'}
+            </div>
+            <div className={top.countLabel}>
+              {(heldQ.data?.holders ?? []).length > 0 ? heldQ.data!.holders.map(standingShort).join(' · ') : 'its bank or terminal took it · taken in when it pays back'}
+            </div>
+          </button>
         </div>
 
         {showPrevious && <div style={softText}>{PREVIOUS_ABOUT}</div>}
-        {!showPrevious && <div style={softText}>{ABOUT[list]}</div>}
-        {!showPrevious && loaded[list] && (
+        {showHeld && <div style={softText}>{MONEY_AT_ABOUT}</div>}
+        {!away && <div style={softText}>{ABOUT[list]}</div>}
+        {!away && loaded[list] && (
           <div className={top.headRow} role="group" aria-label={`${titleOf(list)} filter`}>
             {chips[list].map((c) => (
               <button key={c.key} type="button" aria-pressed={on(list) === c.key}
@@ -313,13 +334,14 @@ export const UnmatchedPayments = () => {
             ))}
           </div>
         )}
-        {!showPrevious && loaded[list] && <div style={softText} aria-live="polite">{summary[list]}</div>}
-        {!showPrevious && list === 'payments' && <PressNote result={markResult} />}
+        {!away && loaded[list] && <div style={softText} aria-live="polite">{summary[list]}</div>}
+        {!away && list === 'payments' && <PressNote result={markResult} />}
       </div>
 
       {showPrevious && <PreviousRecordsList />}
+      {showHeld && <MoneyAtList />}
 
-      <div hidden={showPrevious || list !== 'reports'}>
+      <div hidden={away || list !== 'reports'}>
         <DataTable<ReportLineRow>
           tableId="unmatched-report-lines"
           exportName={listOf('reports').file}
@@ -338,7 +360,7 @@ export const UnmatchedPayments = () => {
           getRowKey={(r) => r.key}
         />
       </div>
-      <div hidden={showPrevious || list !== 'bank'}>
+      <div hidden={away || list !== 'bank'}>
         <DataTable<UnmatchedBankLine>
           tableId="unmatched-bank-lines"
           exportName={listOf('bank').file}
@@ -357,7 +379,7 @@ export const UnmatchedPayments = () => {
           getRowKey={(r) => r.lineId}
         />
       </div>
-      <div hidden={showPrevious || list !== 'payments'}>
+      <div hidden={away || list !== 'payments'}>
         <DataTable<PaymentRow>
           tableId="unmatched-payments"
           exportName={listOf('payments').file}
@@ -369,6 +391,9 @@ export const UnmatchedPayments = () => {
             <>
               {pdfButton(() => void printList('payments', tablePdfViewOf(seen.current.payments ?? rowsOn.payments ?? [], shownOr(shown.current.payments, PAYMENT_COLUMNS))), !loaded.payments)}
               <MarkPreviousButton refs={payTicks.refs} onDone={payTicks.clear} onResult={setMarkResult} />
+              <MarkMoneyAtButtons refs={payTicks.refs} onDone={payTicks.clear} onResult={setMarkResult} />
+              <CashVoucherButton ticked={tickedPayments} onDone={payTicks.clear} onResult={setMarkResult} />
+              <CustomerDepositButton ticked={tickedPayments} onDone={payTicks.clear} onResult={setMarkResult} />
             </>
           )}
           onShownColumnsChange={shownPayments}

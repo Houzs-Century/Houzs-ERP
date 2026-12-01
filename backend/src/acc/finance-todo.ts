@@ -11,11 +11,14 @@
 //
 // Whose desk a job is on: the Finance rules (merchant reports, bank
 // statements, payment requests, transfers, overdue invoices) are on anyone who
-// works Finance. A voucher to check or approve is on the people whose ROLE
+// works Finance. A voucher to check or approve, and a customer refund request
+// to approve (its one approval, the Sales Order cancellation's level-2 key —
+// owner 2026-12-01: 为什么我在to do 这里看没有这张), is on the people whose ROLE
 // grants that key (the owner's 2026-09-09 rule — the `*` wildcard can do it
 // but is not told it is theirs), unless nobody in the company holds it that
 // way, when it is on whoever may do it. Everyone else sees it under
-// "Waiting on others", with who it waits for.
+// "Waiting on others", with who it waits for. A refund request is Finance's
+// to make into a voucher only once approved.
 // ----------------------------------------------------------------------------
 
 import { fmtDate } from '../scm/shared/format';
@@ -29,14 +32,14 @@ export { addDays };
 export type TodoRule =
   | 'card-missing' | 'card-matched' | 'card-choose'
   | 'bank-missing' | 'bank-decide'
-  | 'requests' | 'pv-check' | 'pv-approve'
+  | 'requests' | 'pv-check' | 'pv-approve' | 'refund-approve'
   | 'transfers' | 'selfcheck' | 'overdue'
   | 'task' | 'routine' | 'custom';
 
 /** The rules a switch in Setup › To do rules can turn off (tasks and routines have their own). */
 export const BUILT_IN_RULES = [
   'card-missing', 'card-matched', 'card-choose', 'bank-missing', 'bank-decide',
-  'requests', 'pv-check', 'pv-approve', 'transfers', 'selfcheck', 'overdue',
+  'requests', 'pv-check', 'pv-approve', 'refund-approve', 'transfers', 'selfcheck', 'overdue',
 ] as const satisfies readonly TodoRule[];
 
 /** One of the four piles ('recon' | 'pay' | 'other' | 'misc'), or a group Finance added (its id). */
@@ -121,6 +124,8 @@ export type TodoBankAccount = { accountCode: string; bankCode: string; accountNa
 export type TodoBankLine = { accountCode: string; statementId: number; amountSen: number; periodTo: string | null; uploadedOn: string; month: string };
 
 export type TodoRequest = { payee: string; amountSen: number; createdOn: string };
+/** A customer refund request waiting for its one approval (owner 2026-11-27) — not Finance's until approved. */
+export type TodoRefund = { requestNo: string; payee: string; amountSen: number; createdOn: string };
 export type TodoVoucher = { stage: 'check' | 'approve'; payee: string; amountSen: number; since: string; by: string | null };
 export type TodoTransfer = { amountSen: number; paidOn: string | null };
 export type TodoOverdue = { invoiceNo: string; debtor: string; outstandingSen: number; dueDate: string };
@@ -138,6 +143,7 @@ export type TodoFacts = {
   bankLines: TodoBankLine[];
   lockedLastMonth: string[];
   requests: TodoRequest[];
+  refunds: TodoRefund[];
   vouchers: TodoVoucher[];
   transfers: TodoTransfer[];
   overdue: TodoOverdue[];
@@ -171,6 +177,8 @@ export type TodoViewer = {
   approver: boolean;
   checkerNames: string[];
   approverNames: string[];
+  refundApprover: boolean;
+  refundApproverNames: string[];
 };
 
 
@@ -211,7 +219,7 @@ const bankLink = (accountCode: string, at: { month: string } | 'upload'): string
   `${BANK_PAGE}?account=${encodeURIComponent(accountCode)}${at === 'upload' ? '&view=files' : `&month=${at.month}`}`;
 
 
-type Raised = Omit<TodoJob, 'who' | 'task'> & { desk: 'finance' | 'checker' | 'approver' };
+type Raised = Omit<TodoJob, 'who' | 'task'> & { desk: 'finance' | 'checker' | 'approver' | 'refund' };
 
 function cardJobs(f: TodoFacts): Raised[] {
   const out: Raised[] = [];
@@ -335,6 +343,16 @@ function paymentJobs(f: TodoFacts): Raised[] {
       action: { label: 'Approve', to: '/scm/payment-vouchers?status=CHECKED', primary: true }, desk: 'approver',
     });
   }
+  const r = f.refunds.length;
+  if (r > 0) {
+    out.push({
+      key: 'refund-approve', rule: 'refund-approve', group: 'pay', sub: null, tone: 'out', icon: 'send',
+      title: `Approve ${r} refund ${plural(r, 'request')}`,
+      detail: firstFew(f.refunds.map((x) => `${x.requestNo} ${x.payee}`)),
+      amountSen: sum(f.refunds.map((x) => x.amountSen)), since: minDay(f.refunds.map((x) => x.createdOn)),
+      action: { label: 'Approve', to: '/scm/cancel-requests', primary: true }, desk: 'refund',
+    });
+  }
   return out;
 }
 
@@ -435,6 +453,7 @@ function checklist(f: TodoFacts, jobs: Raised[]): FinanceTodo['checklist'] {
 function whoseDesk(desk: Raised['desk'], v: TodoViewer): { mine: boolean; who: string } {
   if (desk === 'checker') return { mine: v.checker, who: v.checkerNames.join(', ') || 'Checker' };
   if (desk === 'approver') return { mine: v.approver, who: v.approverNames.join(', ') || 'Approver' };
+  if (desk === 'refund') return { mine: v.refundApprover, who: v.refundApproverNames.join(', ') || 'Refund approver' };
   return { mine: v.finance, who: 'Finance' };
 }
 

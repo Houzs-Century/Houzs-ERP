@@ -400,3 +400,53 @@ export async function ensureBrandLogoLoaded(key: string | null | undefined): Pro
   brandLogoInflight.set(key, p);
   return p;
 }
+
+export type CompanyLetterhead = { code: string; name: string; logo: BrandingLogo | null };
+
+/**
+ * One named company's letterhead (name + print logo), read with that company pinned on the request,
+ * for a sheet that carries DOs of a company other than the active one (TMS packing lists). The
+ * backend refuses a company the caller is not granted. Fail-soft: a failed read is null, a failed
+ * logo is a text-only head.
+ */
+export async function fetchCompanyLetterhead(code: string): Promise<CompanyLetterhead | null> {
+  try {
+    const { api, tokenStore } = await import("../api/client");
+    const { companyHeaderFor } = await import("./activeCompany");
+    const token = tokenStore.get();
+    const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...companyHeaderFor(code) };
+    const res = await correlatedFetch(`${api.baseUrl}/api/branding`, { headers });
+    if (!res.ok) throw correlateError(new Error(`branding fetch ${res.status}`), requestIdFromResponse(res));
+    const body = await consumeCorrelated(res, () => res.json() as Promise<{ branding?: unknown; companyCode?: string }>);
+    const served = String(body.companyCode ?? "").trim().toUpperCase();
+    if (served && served !== code.trim().toUpperCase()) return null;
+    const branding = normalizeBranding(body.branding, defaultBrandingForCompany(code));
+    const key = letterheadLogoKey(branding);
+    let logo: BrandingLogo | null = null;
+    if (key) {
+      try {
+        const params = new URLSearchParams({ k: key });
+        if (key === (branding.printLogoR2Key || "").trim()) params.set("variant", "print");
+        const lr = await correlatedFetch(`${api.baseUrl}/api/branding/logo?${params.toString()}`, { headers });
+        if (!lr.ok) throw correlateError(new Error(`logo fetch ${lr.status}`), requestIdFromResponse(lr));
+        const servedLogo = lr.headers.get("x-company-code");
+        if (servedLogo && servedLogo.toUpperCase() !== code.trim().toUpperCase()) throw new Error("logo of another company");
+        logo = await consumeCorrelated(lr, async () => {
+          const blob = await lr.blob();
+          const raw = await blobToDataUrl(blob);
+          const natural = await dataUrlDimensions(raw);
+          if (!natural.width || !natural.height) throw new Error("logo has no dimensions");
+          const isPng = blob.type === "image/png" || raw.startsWith("data:image/png");
+          const fitted = await fitLogoForLetterhead(raw, natural.width, natural.height, isPng);
+          const format: BrandingLogo["format"] = isPng || fitted.dataUrl.startsWith("data:image/png") ? "PNG" : "JPEG";
+          return { key, company: code.trim().toUpperCase(), format, ...fitted };
+        });
+      } catch {
+        logo = null;
+      }
+    }
+    return { code: code.trim().toUpperCase(), name: branding.companyName, logo };
+  } catch {
+    return null;
+  }
+}

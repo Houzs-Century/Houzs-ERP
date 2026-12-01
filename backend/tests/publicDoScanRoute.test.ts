@@ -40,6 +40,8 @@ let failing = new Set<string>();
 /** Peak number of status WRITES in flight at once. 1 = strictly sequential. */
 let peakConcurrentWrites = 0;
 let inFlightWrites = 0;
+/** Delivery orders whose status UPDATE answers with a database error. */
+let failStatusWriteIds = new Set<string>();
 
 class FakeQuery {
   private preds: Array<(r: Row) => boolean> = [];
@@ -107,6 +109,10 @@ class FakeQuery {
   }
   maybeSingle() {
     if (this.fails) return Promise.resolve({ data: null, error: { message: 'connection closed' } });
+    if (this.op === 'update' && 'status' in this.patch
+      && this.rows.some((r) => failStatusWriteIds.has(r.id) && this.preds.every((p) => p(r)))) {
+      return Promise.resolve({ data: null, error: { message: 'deadlock detected' } });
+    }
     return this.gate(() => { const h = this.run(); return { data: h[0] ?? null, error: null }; });
   }
   single() {
@@ -175,6 +181,7 @@ function seed(overrides: Row = {}, extra: Row[] = []) {
   failing = new Set();
   peakConcurrentWrites = 0;
   inFlightWrites = 0;
+  failStatusWriteIds = new Set();
 }
 
 const env = {} as never;
@@ -508,6 +515,482 @@ describe('scanning the packing list', () => {
     seedRun({ members: [{ status: 'DISPATCHED' }, { status: 'LOADED' }] });
     const body = await (await get(TRIP_TOKEN)).json() as any;
     expect(body.step.status).toBe('DISPATCHED');
+  });
+});
+
+describe('the packing list QR marks the WHOLE lorry Loaded, and nothing else', () => {
+  /* Owner, 2026-11-27: one scan of the packing list when the lorry is full marks every
+     delivery order on it Loaded (DB DISPATCHED). Never confirms a Draft, never moves
+     anything past Loaded or back, and never touches a cancelled one. */
+  const MIXED = [
+    { status: 'LOADED' }, { status: 'DISPATCHED' }, { status: 'IN_TRANSIT' },
+    { status: 'DELIVERED' }, { status: 'DRAFT' }, { status: 'CANCELLED' }, { status: 'SIGNED' },
+  ];
+  const seedMixed = () => {
+    seedRun({ members: MIXED });
+    // Every confirmed DO already has its stock OUT on file (the confirm wrote it).
+    tables.inventory_movements = tables.delivery_orders
+      .filter((d) => d.status !== 'DRAFT' && d.status !== 'CANCELLED')
+      .map((d) => ({ id: `mv-${d.id}`, source_doc_type: 'DO', source_doc_id: d.id, movement_type: 'OUT', qty: 1 }));
+    tables.delivery_order_crew = tables.delivery_orders.map((d) => ({
+      do_id: d.id, company_id: CO, lorry_plate: 'VJK 8821',
+    }));
+  };
+
+  test('mixed statuses: only Confirmed moves to Loaded; the rest are left alone and named', async () => {
+    seedMixed();
+    const res = await advance(TRIP_TOKEN, 'DISPATCHED');
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(body.mode).toBe('load_all');
+    expect(body.members.map((m: any) => m.outcome)).toEqual(
+      ['DONE', 'ALREADY_DONE', 'PAST', 'PAST', 'BLOCKED', 'BLOCKED', 'PAST'],
+    );
+    expect(tables.delivery_orders.map((d) => d.status)).toEqual(
+      ['DISPATCHED', 'DISPATCHED', 'IN_TRANSIT', 'DELIVERED', 'DRAFT', 'CANCELLED', 'SIGNED'],
+    );
+    expect(body.headline).toBe('Lorry VJK 8821: 2 of 7 delivery orders loaded');
+    expect(body.members[0].customerName).toBe('Customer 1');
+    expect(body.members[4].message).toContain('Draft');
+    expect(body.members[5].message).toContain('cancelled');
+    // The confirm already took the stock out; loading writes no second movement,
+    // and the Draft got none at all.
+    expect(tables.inventory_movements).toHaveLength(5);
+    expect(tables.inventory_movements.some((m) => m.source_doc_id === 'run-do-5')).toBe(false);
+  });
+
+  test('scanning twice changes nothing the second time', async () => {
+    seedMixed();
+    await advance(TRIP_TOKEN, 'DISPATCHED');
+    const after1 = JSON.stringify(tables.delivery_orders);
+    const again = await (await advance(TRIP_TOKEN, 'DISPATCHED')).json() as any;
+    expect(again.moved).toBe(0);
+    expect(again.members.some((m: any) => m.outcome === 'DONE')).toBe(false);
+    expect(again.headline).toBe('Lorry VJK 8821: 2 of 7 delivery orders loaded');
+    expect(JSON.stringify(tables.delivery_orders)).toBe(after1);
+  });
+
+  test('a drop the office writer refuses is reported "not loaded" and the rest still load', async () => {
+    seedRun({ members: [{}, {}, {}] });
+    failStatusWriteIds = new Set(['run-do-2']);
+    const body = await (await advance(TRIP_TOKEN, 'DISPATCHED')).json() as any;
+    expect(body.outcome).toBe('PARTIAL');
+    expect(body.members.map((m: any) => m.outcome)).toEqual(['DONE', 'FAILED', 'DONE']);
+    expect(body.members[1].message).toMatch(/^Not loaded: /);
+    expect(tables.delivery_orders.map((d) => d.status)).toEqual(['DISPATCHED', 'LOADED', 'DISPATCHED']);
+    expect(body.headline).toContain('2 of 3');
+  });
+
+  test('a drop that moved on after it was read is refused, never dragged back to Loaded', async () => {
+    /* The run reads the status, then each write happens later. If the driver's own DO
+       scan moved this one to In Transit in between, writing DISPATCHED would move it
+       backwards: the office writer's expectFrom check refuses that. */
+    seedRun({ members: [{}] });
+    const row = tables.delivery_orders[0];
+    let reads = 0;
+    let stored = 'IN_TRANSIT';
+    Object.defineProperty(row, 'status', {
+      enumerable: true, configurable: true,
+      get: () => (reads++ === 0 ? 'LOADED' : stored),
+      set: (v: string) => { stored = v; },
+    });
+    const body = await (await advance(TRIP_TOKEN, 'DISPATCHED')).json() as any;
+    expect(body.members[0].outcome).toBe('FAILED');
+    expect(body.members[0].message).toContain('status changed');
+    expect(stored).toBe('IN_TRANSIT');
+  });
+
+  test('the packing list refuses any other step, so it can never walk the lorry on', async () => {
+    seedRun({ members: [{ status: 'DISPATCHED' }, { status: 'DISPATCHED' }] });
+    for (const to of ['IN_TRANSIT', 'DELIVERED', 'LOADED']) {
+      const res = await advance(TRIP_TOKEN, to);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as any).error).toBe('load_only');
+    }
+    expect(tables.delivery_orders.map((d) => d.status)).toEqual(['DISPATCHED', 'DISPATCHED']);
+  });
+
+  test('the page is told what each drop will do before the press', async () => {
+    seedMixed();
+    const body = await (await get(TRIP_TOKEN)).json() as any;
+    expect(body.mode).toBe('load_all');
+    expect(body.lorryPlate).toBe('VJK 8821');
+    expect(body.step).toMatchObject({ status: 'DISPATCHED', label: 'Mark whole lorry loaded' });
+    expect(body.members.map((m: any) => m.willLoad)).toEqual([true, false, false, false, false, false, false]);
+    expect(body.members[1].note).toContain('Already loaded');
+  });
+
+  test('a lorry already fully loaded offers no button', async () => {
+    seedRun({ members: [{ status: 'DISPATCHED' }, { status: 'IN_TRANSIT' }] });
+    const body = await (await get(TRIP_TOKEN)).json() as any;
+    expect(body.step).toBeNull();
+    expect(body.blockReason).toContain('already loaded');
+  });
+
+  test('a lorry with only a Draft left says how many are loaded and offers no button', async () => {
+    seedRun({ members: [{ status: 'DISPATCHED' }, { status: 'DRAFT' }] });
+    const body = await (await get(TRIP_TOKEN)).json() as any;
+    expect(body.step).toBeNull();
+    expect(body.blockReason).toContain('1 of 2 already loaded');
+    expect(body.members[1].note).toContain('Draft');
+  });
+
+  test('the lorry plate is read in the run\'s company only', async () => {
+    seedRun({ members: [{}] });
+    tables.delivery_order_crew = [
+      { do_id: 'run-do-1', company_id: OTHER_CO, lorry_plate: 'OTHER 1' },
+    ];
+    const body = await (await advance(TRIP_TOKEN, 'DISPATCHED')).json() as any;
+    expect(body.lorryPlate).toBeNull();
+    expect(body.headline).toBe('Packing list TRIP-2608-001: 1 of 1 delivery order loaded');
+  });
+
+  test('a delivery order\'s own QR still moves exactly one step at a time', async () => {
+    seed({ status: 'DISPATCHED' });
+    const res = await advance(TOKEN, 'IN_TRANSIT');
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).outcome).toBe('DONE');
+    expect(tables.delivery_orders[0].status).toBe('IN_TRANSIT');
+  });
+});
+
+/* ── THE LORRY-DAY SHEET: a packing list printed per lorry per day, no trip ──
+   Its token (scm.packing_scan_sets) names the DOs PRINTED on it. The scan loads
+   those, through the same code as the trip sheet, and leaves alone any whose
+   lorry changed since printing. */
+const SHEET_TOKEN = 'k7m2n9p4q8';
+const uuidFor = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+
+function seedLorryDay(opts: {
+  members?: Array<{ status?: string; plate?: string | null; vehicle?: string | null; company_id?: number; on_hold?: boolean }>;
+  sheetCompany?: number;
+  sheetCompanies?: number[] | null;
+  revoked?: boolean;
+  preparedAt?: string | null;
+  loadedAt?: string | null;
+  region?: string;
+} = {}) {
+  seed();
+  const list = opts.members ?? [{}, {}];
+  tables.delivery_orders = [];
+  tables.delivery_order_items = [];
+  tables.delivery_order_crew = [];
+  list.forEach((m, i) => {
+    const id = uuidFor(i + 1);
+    tables.delivery_orders.push({
+      id, do_number: `HC-DO-2611-20${i + 1}`, company_id: m.company_id ?? CO,
+      status: m.status ?? 'LOADED', on_hold: m.on_hold ?? false, vehicle: m.vehicle ?? null,
+      debtor_name: `Customer ${i + 1}`, city: 'Klang', state: 'Selangor',
+      qr_token: null, qr_revoked_at: null, so_doc_no: null,
+    });
+    const plate = m.plate === undefined ? 'VJK 8821' : m.plate;
+    if (plate !== null) tables.delivery_order_crew.push({ do_id: id, company_id: m.company_id ?? CO, lorry_plate: plate });
+    tables.inventory_movements.push({ id: `mv-${id}`, source_doc_type: 'DO', source_doc_id: id, movement_type: 'OUT', qty: 1 });
+  });
+  tables.packing_scan_sets = [{
+    id: 'sheet-1', company_id: opts.sheetCompany ?? CO,
+    company_ids: opts.sheetCompanies ?? null,
+    sheet_kind: opts.region ? 'region' : 'lorry',
+    lorry_plate: opts.region ? null : 'VJK 8821',
+    region: opts.region ?? null,
+    delivery_date: '2026-11-28',
+    do_ids: list.map((_, i) => uuidFor(i + 1)), qr_token: SHEET_TOKEN,
+    prepared_at: opts.preparedAt === undefined ? '2026-11-28T00:30:00Z' : opts.preparedAt,
+    prepared_by_scan: opts.preparedAt !== null,
+    loaded_at: opts.loadedAt ?? null,
+    qr_revoked_at: opts.revoked ? '2026-11-28T02:00:00Z' : null,
+  }];
+  touched = [];
+  failing = new Set();
+}
+
+describe('the lorry-day packing list QR (no trip behind it)', () => {
+  test('one scan loads every printed Confirmed DO; the rest are left alone and named', async () => {
+    seedLorryDay({ members: [{}, { status: 'DISPATCHED' }, { status: 'DRAFT' }, { status: 'IN_TRANSIT' }, {}] });
+    const res = await advance(SHEET_TOKEN, 'DISPATCHED');
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(body.kind).toBe('lorry_day');
+    expect(body.members.map((m: any) => m.outcome)).toEqual(['DONE', 'ALREADY_DONE', 'BLOCKED', 'PAST', 'DONE']);
+    expect(tables.delivery_orders.map((d) => d.status)).toEqual(['DISPATCHED', 'DISPATCHED', 'DRAFT', 'IN_TRANSIT', 'DISPATCHED']);
+    expect(body.headline).toBe('Lorry VJK 8821: 3 of 5 delivery orders loaded');
+    expect(body.members[0]).toMatchObject({ stopNo: 1, doNumber: 'HC-DO-2611-201', customerName: 'Customer 1' });
+    expect(tables.inventory_movements).toHaveLength(5);
+  });
+
+  test('a DO moved to another lorry since printing is NOT loaded, and is reported', async () => {
+    seedLorryDay({ members: [{}, { plate: 'WXY 1234' }, { plate: null }, { plate: null, vehicle: 'vjk-8821' }] });
+    const body = await (await advance(SHEET_TOKEN, 'DISPATCHED')).json() as any;
+    expect(body.members.map((m: any) => m.outcome)).toEqual(['DONE', 'MOVED', 'MOVED', 'DONE']);
+    expect(body.members[1].message).toContain('another lorry');
+    expect(body.members[2].message).toContain('Taken off');
+    expect(tables.delivery_orders.map((d) => d.status)).toEqual(['DISPATCHED', 'LOADED', 'LOADED', 'DISPATCHED']);
+    expect(body.outcome).toBe('PARTIAL');
+  });
+
+  test('a DO added to the lorry after printing is not on the sheet, so it is not loaded', async () => {
+    seedLorryDay({ members: [{}] });
+    tables.delivery_orders.push({ id: uuidFor(99), do_number: 'HC-DO-2611-299', company_id: CO, status: 'LOADED', on_hold: false });
+    tables.delivery_order_crew.push({ do_id: uuidFor(99), company_id: CO, lorry_plate: 'VJK 8821' });
+    const body = await (await advance(SHEET_TOKEN, 'DISPATCHED')).json() as any;
+    expect(body.members).toHaveLength(1);
+    expect(tables.delivery_orders.find((d) => d.id === uuidFor(99))!.status).toBe('LOADED');
+  });
+
+  test('scanning twice changes nothing the second time: the loaded sheet refuses a second load', async () => {
+    seedLorryDay({ members: [{}, {}, { status: 'DRAFT' }] });
+    await advance(SHEET_TOKEN, 'DISPATCHED');
+    const after1 = JSON.stringify(tables.delivery_orders);
+    const again = await advance(SHEET_TOKEN, 'DISPATCHED');
+    expect(again.status).toBe(409);
+    expect((await again.json() as any).message).toContain('already marked loaded');
+    expect(JSON.stringify(tables.delivery_orders)).toBe(after1);
+  });
+
+  test('the sheet\'s company is the whole scope: another company\'s DO on it is never written', async () => {
+    seedLorryDay({ members: [{}, { company_id: OTHER_CO }] });
+    const body = await (await advance(SHEET_TOKEN, 'DISPATCHED')).json() as any;
+    expect(body.members[0].outcome).toBe('DONE');
+    expect(body.members[1].outcome).toBe('MOVED');
+    expect(body.members[1].doNumber).toBeNull();
+    expect(tables.delivery_orders[1].status).toBe('LOADED');
+    expect(JSON.stringify(body)).not.toContain('HC-DO-2611-202');
+  });
+
+  test('a sheet printed for both companies loads both, each DO under its own company (owner 2026-11-29)', async () => {
+    seedLorryDay({ members: [{}, { company_id: OTHER_CO }], sheetCompanies: [CO, OTHER_CO] });
+    const body = await (await advance(SHEET_TOKEN, 'DISPATCHED')).json() as any;
+    expect(body.members.map((m: any) => m.outcome)).toEqual(['DONE', 'DONE']);
+    expect(body.members[1].doNumber).toBe('HC-DO-2611-202');
+    expect(tables.delivery_orders.map((d) => d.status)).toEqual(['DISPATCHED', 'DISPATCHED']);
+  });
+
+  test('a company the sheet does not list is still never written, whatever is printed on it', async () => {
+    seedLorryDay({ members: [{}, { company_id: 99 }], sheetCompanies: [CO, OTHER_CO] });
+    const body = await (await advance(SHEET_TOKEN, 'DISPATCHED')).json() as any;
+    expect(body.members.map((m: any) => m.outcome)).toEqual(['DONE', 'MOVED']);
+    expect(body.members[1].doNumber).toBeNull();
+    expect(tables.delivery_orders[1].status).toBe('LOADED');
+  });
+
+  test('a revoked sheet gets the SAME answer an unknown token gets, and writes nothing', async () => {
+    seedLorryDay({ revoked: true });
+    const revoked = await get(SHEET_TOKEN);
+    const unknown = await get('m3n4p5q6r7');
+    expect(revoked.status).toBe(404);
+    expect(await revoked.text()).toBe(await unknown.text());
+    expect((await advance(SHEET_TOKEN, 'DISPATCHED')).status).toBe(404);
+    expect(tables.delivery_orders.every((d) => d.status === 'LOADED')).toBe(true);
+  });
+
+  test('the page is told what each printed DO will do, and only Loaded is accepted', async () => {
+    seedLorryDay({ members: [{}, { plate: 'WXY 1234' }] });
+    const body = await (await get(SHEET_TOKEN)).json() as any;
+    expect(body).toMatchObject({ kind: 'lorry_day', mode: 'load_all', lorryPlate: 'VJK 8821', tripDate: '2026-11-28', tripNo: null });
+    expect(body.members.map((m: any) => m.willLoad)).toEqual([true, false]);
+    expect(body.members[1].note).toContain('another lorry');
+    expect((await advance(SHEET_TOKEN, 'IN_TRANSIT')).status).toBe(400);
+  });
+
+  test('a failed read of the sheet\'s DOs or crew is 503, never an empty sheet', async () => {
+    seedLorryDay();
+    failing.add('delivery_order_crew');
+    expect((await get(SHEET_TOKEN)).status).toBe(503);
+    expect((await advance(SHEET_TOKEN, 'DISPATCHED')).status).toBe(503);
+    expect(tables.delivery_orders.every((d) => d.status === 'LOADED')).toBe(true);
+  });
+
+  test('scanned into the basket, the sheet is refused as a packing list', async () => {
+    seedLorryDay();
+    const body = await (await batchLookup([SHEET_TOKEN])).json() as any;
+    expect(body.lines[0].blockReason).toContain('packing list');
+  });
+});
+
+const stepPost = (t: string, step: unknown) =>
+  publicDoScan.request(`/${t}/advance`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ step }),
+  }, env);
+
+describe('the packing list QR is scanned twice: prepared, then loaded (owner 2026-11-28)', () => {
+  test('a fresh sheet offers "prepared"; pressing it records the time and writes no DO status', async () => {
+    seedLorryDay({ members: [{}, {}], preparedAt: null });
+    const page = await (await get(SHEET_TOKEN)).json() as any;
+    expect(page).toMatchObject({ nextStep: 'prepare', preparedAt: null, loadedAt: null });
+    expect(page.step).toMatchObject({ status: 'prepare', label: 'Mark packing list prepared' });
+    const before = JSON.stringify(tables.delivery_orders);
+    const res = await stepPost(SHEET_TOKEN, 'prepare');
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(body).toMatchObject({ mode: 'prepare', outcome: 'DONE', kind: 'lorry_day' });
+    expect(body.headline).toBe('Lorry VJK 8821: packing list prepared');
+    expect(tables.packing_scan_sets[0]!.prepared_at).toBe(body.preparedAt);
+    expect(tables.packing_scan_sets[0]!.prepared_by_scan).toBe(true);
+    expect(tables.packing_scan_sets[0]!.loaded_at).toBeNull();
+    expect(JSON.stringify(tables.delivery_orders)).toBe(before);
+    expect(touched).not.toContain('inventory_movements');
+  });
+
+  test('a double tap on "prepared" keeps the first time and is answered as already done', async () => {
+    seedLorryDay({ preparedAt: null });
+    const first = await (await stepPost(SHEET_TOKEN, 'prepare')).json() as any;
+    const second = await stepPost(SHEET_TOKEN, 'prepare');
+    expect(second.status).toBe(200);
+    const body = await second.json() as any;
+    expect(body.outcome).toBe('ALREADY_DONE');
+    expect(body.preparedAt).toBe(first.preparedAt);
+    expect(tables.packing_scan_sets[0]!.prepared_at).toBe(first.preparedAt);
+  });
+
+  test('a stale page pressing "loaded" on an unprepared sheet is refused, and nothing moves', async () => {
+    seedLorryDay({ preparedAt: null });
+    const res = await stepPost(SHEET_TOKEN, 'load');
+    expect(res.status).toBe(409);
+    expect((await res.json() as any).message).toContain('Reload the page');
+    expect(tables.delivery_orders.every((d) => d.status === 'LOADED')).toBe(true);
+    expect(tables.packing_scan_sets[0]!.loaded_at).toBeNull();
+    const legacy = await advance(SHEET_TOKEN, 'DISPATCHED');
+    expect(legacy.status).toBe(409);
+  });
+
+  test('the second scan loads every DO, records the loaded time, and shows both times after', async () => {
+    seedLorryDay({ members: [{}, { status: 'DRAFT' }] });
+    const page = await (await get(SHEET_TOKEN)).json() as any;
+    expect(page).toMatchObject({ nextStep: 'load', preparedAtText: '2026/11/28 08:30' });
+    expect(page.step).toMatchObject({ status: 'DISPATCHED', label: 'Mark whole lorry loaded' });
+    const body = await (await stepPost(SHEET_TOKEN, 'load')).json() as any;
+    expect(body.outcome).toBe('PARTIAL');
+    expect(body.loadedAt).toBeTruthy();
+    expect(tables.packing_scan_sets[0]!.loaded_at).toBe(body.loadedAt);
+    expect(tables.delivery_orders.map((d) => d.status)).toEqual(['DISPATCHED', 'DRAFT']);
+    const after = await (await get(SHEET_TOKEN)).json() as any;
+    expect(after).toMatchObject({ nextStep: 'done', step: null, preparedAtText: '2026/11/28 08:30' });
+    expect(after.loadedAtText).toMatch(/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/);
+    expect(after.members).toHaveLength(2);
+    expect(after.members.every((m: any) => m.willLoad === false)).toBe(true);
+  });
+
+  test('a lorry already loaded DO by DO still offers "loaded", so the loaded time can be recorded', async () => {
+    seedLorryDay({ members: [{ status: 'DISPATCHED' }, { status: 'DISPATCHED' }] });
+    const page = await (await get(SHEET_TOKEN)).json() as any;
+    expect(page.blockReason).toBeNull();
+    expect(page.step.note).toContain('records the time');
+    const body = await (await stepPost(SHEET_TOKEN, 'load')).json() as any;
+    expect(body.moved).toBe(0);
+    expect(tables.packing_scan_sets[0]!.loaded_at).toBeTruthy();
+  });
+
+  test('pressing "prepared" on a sheet already loaded is refused as stale', async () => {
+    seedLorryDay({ loadedAt: '2026-11-28T03:00:00Z' });
+    const res = await stepPost(SHEET_TOKEN, 'prepare');
+    expect(res.status).toBe(409);
+    expect(tables.packing_scan_sets[0]!.prepared_at).toBe('2026-11-28T00:30:00Z');
+  });
+
+  test('an unknown step word is refused before anything is written', async () => {
+    seedLorryDay({ preparedAt: null });
+    expect((await stepPost(SHEET_TOKEN, 'ship')).status).toBe(400);
+    expect(tables.packing_scan_sets[0]!.prepared_at).toBeNull();
+  });
+
+  test('a failed save of the prepared time is 503, not a success', async () => {
+    seedLorryDay({ preparedAt: null });
+    failing.add('packing_scan_sets');
+    expect((await stepPost(SHEET_TOKEN, 'prepare')).status).toBe(503);
+  });
+
+  test('the prepared stamp is scoped to the sheet\'s own company', async () => {
+    seedLorryDay({ preparedAt: null });
+    tables.packing_scan_sets.push({ ...tables.packing_scan_sets[0]!, id: 'sheet-1', company_id: OTHER_CO, qr_token: 'zzzzzzzzzz' });
+    await stepPost(SHEET_TOKEN, 'prepare');
+    expect(tables.packing_scan_sets[1]!.prepared_at).toBeNull();
+  });
+
+  test('a trip packing list keeps its one-step load: a "prepared" press is refused, nothing moves', async () => {
+    seedRun({ members: [{ status: 'LOADED' }] });
+    const res = await stepPost(TRIP_TOKEN, 'prepare');
+    expect(res.status).toBe(400);
+    expect(tables.delivery_orders.every((d) => d.status === 'LOADED')).toBe(true);
+    const page = await (await get(TRIP_TOKEN)).json() as any;
+    expect(page.nextStep).toBeNull();
+    expect(page.step).toMatchObject({ status: 'DISPATCHED' });
+  });
+});
+
+describe('the two-step scan, every remaining scenario (owner 2026-11-28)', () => {
+  test('two phones press "prepared" at the same moment: one prepared time, both told it is prepared', async () => {
+    seedLorryDay({ preparedAt: null });
+    const [a, b] = await Promise.all([stepPost(SHEET_TOKEN, 'prepare'), stepPost(SHEET_TOKEN, 'prepare')]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    const [ja, jb] = [await a.json() as any, await b.json() as any];
+    expect(ja.preparedAt).toBe(jb.preparedAt);
+    expect(tables.packing_scan_sets[0]!.prepared_at).toBe(ja.preparedAt);
+    expect(jb.message).toContain('Prepared at');
+  });
+
+  test('a mixed sheet: only Confirmed loads, each line says why, PARTIAL, and the loaded time is still recorded', async () => {
+    seedLorryDay({
+      members: [{}, { status: 'DRAFT' }, { status: 'CANCELLED' }, { on_hold: true }, { status: 'DISPATCHED' }, { status: 'IN_TRANSIT' }],
+    });
+    const body = await (await stepPost(SHEET_TOKEN, 'load')).json() as any;
+    expect(body.members.map((m: any) => m.outcome)).toEqual(['DONE', 'BLOCKED', 'BLOCKED', 'BLOCKED', 'ALREADY_DONE', 'PAST']);
+    expect(body.members[1].message).toContain('Draft');
+    expect(body.members[2].message).toContain('cancelled');
+    expect(body.members.every((m: any) => typeof m.message === 'string' && m.message.length > 0)).toBe(true);
+    expect(body.outcome).toBe('PARTIAL');
+    expect(tables.delivery_orders.map((d) => d.status)).toEqual(['DISPATCHED', 'DRAFT', 'CANCELLED', 'LOADED', 'DISPATCHED', 'IN_TRANSIT']);
+    expect(tables.packing_scan_sets[0]!.loaded_at).toBeTruthy();
+  });
+
+  test('a revoked sheet refuses "prepared" with the unknown-code answer and writes nothing', async () => {
+    seedLorryDay({ revoked: true, preparedAt: null });
+    const res = await stepPost(SHEET_TOKEN, 'prepare');
+    expect(res.status).toBe(404);
+    expect(tables.packing_scan_sets[0]!.prepared_at).toBeNull();
+    expect((await stepPost('m3n4p5q6r7', 'prepare')).status).toBe(404);
+  });
+
+  test('a QR printed before this change (row has no kind and no times) starts fresh: first scan = prepared', async () => {
+    seedLorryDay({ preparedAt: null });
+    const legacy = tables.packing_scan_sets[0]!;
+    delete legacy.sheet_kind; delete legacy.region; delete legacy.prepared_at; delete legacy.loaded_at; delete legacy.prepared_by_scan;
+    const page = await (await get(SHEET_TOKEN)).json() as any;
+    expect(page).toMatchObject({ kind: 'lorry_day', nextStep: 'prepare', lorryPlate: 'VJK 8821' });
+    const body = await (await stepPost(SHEET_TOKEN, 'prepare')).json() as any;
+    expect(body.outcome).toBe('DONE');
+    expect(legacy.prepared_at).toBe(body.preparedAt);
+    expect(tables.delivery_orders.every((d) => d.status === 'LOADED')).toBe(true);
+  });
+});
+
+describe('the region packing list QR ignores lorries (owner 2026-11-28)', () => {
+  test('every printed DO is decided on its own status: a DO on another lorry or on none is loaded', async () => {
+    seedLorryDay({ region: 'KL', members: [{}, { plate: 'WXY 1234' }, { plate: null }, { status: 'DRAFT' }] });
+    const page = await (await get(SHEET_TOKEN)).json() as any;
+    expect(page).toMatchObject({ kind: 'region_day', region: 'KL', title: 'Region KL', lorryPlate: null });
+    expect(page.members.map((m: any) => m.willLoad)).toEqual([true, true, true, false]);
+    const body = await (await stepPost(SHEET_TOKEN, 'load')).json() as any;
+    expect(body.members.map((m: any) => m.outcome)).toEqual(['DONE', 'DONE', 'DONE', 'BLOCKED']);
+    expect(body.headline).toBe('Region KL: 3 of 4 delivery orders loaded');
+    expect(touched).not.toContain('delivery_order_crew');
+    expect(tables.packing_scan_sets[0]!.loaded_at).toBeTruthy();
+  });
+
+  test('the region sheet is two-step too', async () => {
+    seedLorryDay({ region: 'KL', preparedAt: null });
+    const body = await (await stepPost(SHEET_TOKEN, 'prepare')).json() as any;
+    expect(body).toMatchObject({ kind: 'region_day', headline: 'Region KL: packing list prepared' });
+    expect(tables.delivery_orders.every((d) => d.status === 'LOADED')).toBe(true);
+  });
+
+  test('another company\'s DO on a region sheet is still never written', async () => {
+    seedLorryDay({ region: 'KL', members: [{}, { company_id: OTHER_CO }] });
+    const body = await (await stepPost(SHEET_TOKEN, 'load')).json() as any;
+    expect(body.members[1].outcome).toBe('MOVED');
+    expect(tables.delivery_orders[1].status).toBe('LOADED');
   });
 });
 

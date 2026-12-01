@@ -39,6 +39,7 @@ import {
 import { ICON, refusalText } from './settlement-ui';
 import { useAccounts, useAccountRoles, useSaveBankDefault, type DefaultBankRole } from '../../vendor/scm/lib/accounting-queries';
 import { RebankReceiptsDialog } from './RebankReceiptsDialog';
+import { DepositAccountCard } from './DepositAccountCard';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useBankRules, useSaveBankRule, useCreateBankRule, useBankConfigs, useSaveBankConfig, type BankRule, type BankConfig } from './bank-queries';
 import { useVoucherNumbering, useSaveVoucherNumbering } from './accounting-phase1-queries';
@@ -103,6 +104,7 @@ export const SettlementSetup = () => {
           <div className={css.stack}>
             <NumberingCard company={thisCompany} />
             <DefaultBankCard />
+            <DepositAccountCard />
           </div>
         </div>
 

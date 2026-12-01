@@ -102,4 +102,32 @@ describe('SO cancel releases line allocation', () => {
     expect(byId.get('dead')!.stock_status).toBe('READY');
     expect(byId.get('other-co')!.stock_status).toBe('READY');
   });
+
+  test('allocation slices naming the cancelled order become STOCK slices; other orders and companies keep theirs', async () => {
+    const slice = (id: string, so_item_id: string | null, company_id = CO): Row => ({
+      id, company_id, purchase_order_item_id: 'poi-018', seq: 1, qty: 1, so_item_id,
+    });
+    const t: Record<string, Row[]> = {
+      mfg_sales_orders: [{ doc_no: DOC, company_id: CO, status: 'CONFIRMED', version: 1 }],
+      mfg_sales_order_items: [ready('l1', 'XAMMAR-2A(RHF)'), ready('dead', 'XAMMAR-1A', { cancelled: true })],
+      purchase_order_item_allocations: [
+        slice('a-l1', 'l1'),
+        slice('a-dead', 'dead'),
+        slice('a-other-so', 'someone-else'),
+        slice('a-stock', null),
+        slice('a-other-co', 'l1', 1),
+      ],
+      entity_audit: [],
+    };
+    const res = await app(t).request(`/mfg-sales-orders/${DOC}/status`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'CANCELLED', version: 1 }),
+    });
+    expect(res.status).toBe(200);
+    const byId = new Map(t.purchase_order_item_allocations.map((a) => [a.id, a]));
+    expect(byId.get('a-l1')).toMatchObject({ so_item_id: null, qty: 1, seq: 1 });
+    expect(byId.get('a-dead')!.so_item_id).toBeNull();
+    expect(byId.get('a-other-so')!.so_item_id).toBe('someone-else');
+    expect(byId.get('a-other-co')!.so_item_id).toBe('l1');
+  });
 });

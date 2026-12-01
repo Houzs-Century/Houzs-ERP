@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useId, useState, useEffect } from "react";
 import { formatDateTime } from "../../lib/utils";
 import { DateField } from "../../vendor/scm/components/DateField";
 
@@ -81,22 +81,26 @@ export function GrabHelperBox({
   onAdd: (o: { helper1: string; helper2: string }) => void;
 }) {
   const [h, setH] = useState({ helper1: "", helper2: "" });
-  const HelperSelect = ({ which, label }: { which: "helper1" | "helper2"; label: string }) => (
-    <select
+  const listId = useId();
+  const helperInput = (which: "helper1" | "helper2", label: string) => (
+    <input
+      list={listId}
       value={h[which]}
       onChange={(e) => setH({ ...h, [which]: e.target.value })}
+      placeholder={`${label}… (search or type)`}
+      autoComplete="off"
       className="w-full rounded-md border border-border bg-surface px-2 py-1.5 text-[12px]"
-    >
-      <option value="">{label}…</option>
-      {helpers.map((o) => (
-        <option key={o.id} value={o.name}>{o.name}</option>
-      ))}
-    </select>
+    />
   );
   return (
     <div className="space-y-2 rounded-md border border-dashed border-border bg-bg/40 p-2">
-      <HelperSelect which="helper1" label="Helper 1" />
-      <HelperSelect which="helper2" label="Helper 2" />
+      <datalist id={listId}>
+        {helpers.map((o) => (
+          <option key={o.id} value={o.name} />
+        ))}
+      </datalist>
+      {helperInput("helper1", "Helper 1")}
+      {helperInput("helper2", "Helper 2")}
       <button
         onClick={() => {
           if (!h.helper1 && !h.helper2) return;

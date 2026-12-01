@@ -47,6 +47,9 @@ import { bankLocks, bankMonthLock, bankMonthUnlock } from './accounting-bank-loc
 import { paymentCorrections } from './accounting-payment-corrections';
 import { unmatchedBankLinesHandler, unmatchedPaymentsHandler } from './accounting-unmatched-payments';
 import { previousPaymentsList, previousPaymentsMark, previousPaymentsUndo } from './accounting-previous-payments';
+import { moneyAtCharges, moneyAtList, moneyAtMark, moneyAtUndo } from './accounting-money-at-company';
+import { cashVoucherLink, cashVoucherUnlink, cashVouchersList } from './accounting-cash-vouchers';
+import { customerDepositAccountPut, customerDepositUndo, customerDepositUse, customerDepositsList } from './accounting-customer-deposits';
 import { arAgingHandler, apAgingHandler } from './accounting-aging';
 import { productProfitHandler } from './accounting-product-profit';
 import { productChangesHandler } from './accounting-product-changes';
@@ -160,6 +163,25 @@ accounting.get('/unmatched-bank-lines', unmatchedBankLinesHandler);
 accounting.get('/previous-payments', previousPaymentsList);
 accounting.post('/previous-payments', previousPaymentsMark);
 accounting.post('/previous-payments/undo', previousPaymentsUndo);
+/* A customer payment whose money another company holds — a transfer into its
+   bank, a swipe on its terminal (owner 2026-11-30: 我到时要自动tally). Rules in
+   acc/money-at-company. */
+accounting.get('/money-at-company', moneyAtList);
+accounting.post('/money-at-company', moneyAtMark);
+accounting.post('/money-at-company/undo', moneyAtUndo);
+accounting.post('/money-at-company/charges', moneyAtCharges);
+/* Which cash payments a cash-to-bank voucher banked — claimed for the bank's
+   movement it is matched to, nothing posted (owner 2026-11-30: 要，做这个功能).
+   Rules in acc/cash-voucher-links. */
+accounting.get('/cash-vouchers', cashVouchersList);
+accounting.post('/cash-vouchers/link', cashVoucherLink);
+accounting.post('/cash-vouchers/unlink', cashVoucherUnlink);
+/* Money a customer paid before the order (owner 2026-12-01: 我这边verify从定金转,
+   用订金户口): Finance says the order's payment came from the deposit. Rules in
+   acc/customer-deposits. */
+accounting.get('/customer-deposits', customerDepositsList);
+accounting.post('/customer-deposits/use', customerDepositUse);
+accounting.post('/customer-deposits/undo', customerDepositUndo);
 /* The acquirer's own payment advice — Public Bank's IBG, which says which
    reports one bank credit pays (owner: 几份 excel 对一份 pdf). */
 accounting.post('/settlement/payouts', payoutUpload);
@@ -399,6 +421,7 @@ export const accountRolesPutBankDefault = putDefaultBank('BANK_DEFAULT');
 export const accountRolesPutBankPayDefault = putDefaultBank('BANK_PAY_DEFAULT');
 accounting.put('/roles/BANK_DEFAULT', accountRolesPutBankDefault);
 accounting.put('/roles/BANK_PAY_DEFAULT', accountRolesPutBankPayDefault);
+accounting.put('/roles/CUSTOMER_DEPOSITS', customerDepositAccountPut);
 
 
 export const journalEntriesList = async (c: any): Promise<Response> => {

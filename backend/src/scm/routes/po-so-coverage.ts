@@ -76,6 +76,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
+import { SO_LINK_DEAD_SQL } from '../lib/release-so-po-allocations';
 import { computeVariantKey } from '../shared';
 import { effectiveSoDelivery } from '../shared';
 import { parseProvenanceNote } from './document-flow';
@@ -471,7 +472,7 @@ poSoCoverage.get('/:type/:id', async (c) => {
       const { data: soHeaders } = await scopeToCompany(
         sb.from('mfg_sales_orders')
           .select('doc_no, customer_delivery_date, amended_delivery_date'), c,
-      ).in('doc_no', candidateDocs);
+      ).in('doc_no', candidateDocs).not('status', 'in', SO_LINK_DEAD_SQL);
       const validDocs = [
         ...new Set(((soHeaders ?? []) as SoHeaderRow[])
           .map((h) => h.doc_no).filter((x): x is string => !!x)),
@@ -658,7 +659,7 @@ export async function resolvePoSoCoveragePerSkuForPos(
     if (chunk.length === 0) continue;
     const { data: soHeaders } = await scopeToCompany(
       sb.from('mfg_sales_orders').select('doc_no, customer_delivery_date, amended_delivery_date'), c,
-    ).in('doc_no', chunk);
+    ).in('doc_no', chunk).not('status', 'in', SO_LINK_DEAD_SQL);
     for (const h of (soHeaders ?? []) as SoHeaderRow[]) {
       if (!h.doc_no) continue;
       validDocs.add(h.doc_no);

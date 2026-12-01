@@ -35,6 +35,7 @@ import {
 } from '../scm/shared/so-field-policy';
 import { postSoPayment } from './payments';
 import { bankCardRowOf } from './bank-card-settled';
+import { moneyAtRowOf } from './money-at-company-keys';
 
 /** The permission Finance holds to correct a payment after the day it was
     keyed. Named here so the two routes and any later surface spell it once. */
@@ -99,6 +100,12 @@ export async function paymentReconciliation(
   const banked = await bankCardRowOf(sb, companyId, source, paymentId);
   if (!banked.ok) return { ok: false, reason: banked.reason };
   if (banked.row) return { ok: true, by: { kind: 'bank', jeNo: banked.row.je_no ?? `taken in ${dayOf(banked.row.received_on)}` } };
+
+  /* 1c. Owner 2026-11-30: money another company holds (acc/money-at-company) —
+         its receipt or its card clearing was moved onto the link account. */
+  const elsewhere = await moneyAtRowOf(sb, companyId, source, paymentId);
+  if (!elsewhere.ok) return { ok: false, reason: elsewhere.reason };
+  if (elsewhere.row) return { ok: true, by: { kind: 'company', accountCode: elsewhere.row.link_account_code } };
 
   /* 2. THE ENTRY the other two speak through. `reversed` is filtered in
         JavaScript, not in the query: it defaults to FALSE in Postgres but is

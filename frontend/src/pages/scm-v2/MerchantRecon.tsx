@@ -37,6 +37,7 @@ import {
   type Watchlist, type Payout,
 } from './settlement-queries';
 import { bankFollowsText } from './bank-follows';
+import { lineFeeSen, lineNetSen } from './settlement-line-money';
 import { SoldByButtons, SoldByTag, soldByNoteOf } from './SoldByOtherCompany';
 import { DataTable, type Column } from '../../components/DataTable';
 import { HeaderExportMenu } from '../../components/DataTableExportItems';
@@ -54,7 +55,7 @@ import { downloadCSV, toCSV } from '../../lib/csv';
 import styles from './Suppliers.module.css';
 import grid from './MerchantRecon.module.css';
 import { PageHeader } from '../../components/Layout';
-import { AcquirerCards, ReportHead, ReportStrip, ReportTabs, TAB_EMPTY, acquirerCards, lineTab, type ReportTab } from './MerchantReportsTop';
+import { AcquirerCards, ReportHead, ReportStrip, ReportTabs, TAB_EMPTY, acquirerCards, chargeLabel, lineTab, type ReportTab } from './MerchantReportsTop';
 import top from './MerchantReports.module.css';
 import { useFinanceTodo } from './finance/finance-todo-queries';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
@@ -614,11 +615,23 @@ const UploadSummary = ({ batchIds, refusals, leftOut, onOpen, onDone }: {
 /* A DuitNow QR line's Reference cell (owner 2026-11-09: 0000PP 是 qr direct 去
    bank 的，不算卡机的): Hong Leong prints a placeholder there, so the line says
    what it is instead. */
-const RefCell = ({ row }: { row: SettlementRow }) => (isQrLine(row)
-  ? <span className={styles.codeChip}>{QR_REF_WORDS}</span>
-  : row.ref ? <b>{row.ref}</b> : <span className={grid.sub}>—</span>);
+const RefCell = ({ row }: { row: SettlementRow }) => (
+  <>
+    {isQrLine(row)
+      ? <span className={styles.codeChip}>{QR_REF_WORDS}</span>
+      : row.ref ? <b>{row.ref}</b> : <span className={grid.sub}>—</span>}
+    {row.terminal_id && <div className={grid.sub}>Terminal {row.terminal_id}</div>}
+  </>
+);
 
 const qrMoneyWords = (sen: number): string => `QR ${fmt(sen)} · straight to the bank`;
+
+const FeeCell = ({ row, chargeWord }: { row: SettlementRow; chargeWord: string }) => (
+  <td className={grid.num}>
+    {fmt(lineFeeSen(row))}
+    {(row.charge_share_sen ?? 0) !== 0 && <div className={grid.sub}>incl. {fmt(Math.abs(row.charge_share_sen ?? 0))} {chargeWord.toLowerCase()}</div>}
+  </td>
+);
 
 const LinesTable = ({ batches, onOpen, openOnly, onExport }: {
   batches: SettlementBatch[]; onOpen: (id: number) => void; openOnly?: boolean;
@@ -727,8 +740,8 @@ const BatchRows = ({ batch, onOpen, openOnly }: {
             </td>
             <td><RefCell row={r} /></td>
             <td className={grid.num}>{fmt(r.gross_sen)}</td>
-            <td className={grid.num}>{fmt(r.fee_sen)}</td>
-            <td className={grid.num}>{fmt(r.net_sen)}</td>
+            <FeeCell row={r} chargeWord={chargeLabel(batch)} />
+            <td className={grid.num}>{fmt(lineNetSen(r))}</td>
 
             <td className={grid.seam}>
               {r.sold_by_company_id != null
@@ -869,9 +882,10 @@ const BatchView = ({ batchId, onBack }: { batchId: number; onBack: () => void })
       { key: 'line', label: 'Line', getValue: (r) => r.line_no },
       { key: 'date', label: 'Date', getValue: (r) => r.txn_date },
       { key: 'ref', label: 'Reference', getValue: (r) => r.ref ?? '' },
+      { key: 'terminal', label: 'Terminal', getValue: (r) => r.terminal_id ?? '' },
       { key: 'gross', label: 'Gross', getValue: (r) => (r.gross_sen / 100).toFixed(2) },
-      { key: 'fee', label: 'Fee', getValue: (r) => (r.fee_sen / 100).toFixed(2) },
-      { key: 'net', label: 'Net', getValue: (r) => (r.net_sen / 100).toFixed(2) },
+      { key: 'fee', label: 'Fee', getValue: (r) => (lineFeeSen(r) / 100).toFixed(2) },
+      { key: 'net', label: 'Net', getValue: (r) => (lineNetSen(r) / 100).toFixed(2) },
       { key: 'bucket', label: 'Bucket', getValue: (r) => BUCKET_LABEL[r.bucket] },
       { key: 'je', label: 'Journal', getValue: (r) => r.posted_je_no ?? '' },
       { key: 'note', label: 'Note', getValue: (r) => r.clue ?? r.notes ?? '' },
@@ -916,9 +930,10 @@ const BatchView = ({ batchId, onBack }: { batchId: number; onBack: () => void })
 
       {batch && batch.adjustment_sen !== 0 && (
         <div style={panel(batch.adjustment_je_no ? 'good' : 'danger')}>
-          <b>Merchant charge on no transaction: {fmt(Math.abs(batch.adjustment_sen))}</b>
+          <b>{chargeLabel(batch)} on the statement: {fmt(Math.abs(batch.adjustment_sen))}</b>
           <div style={softText}>
             Lines come to {fmt(batch.net_sen)}; {batch.acquirer_code} says it is paying {fmt(batch.stated_net_sen ?? 0)}.
+            {' '}Each line&rsquo;s Fee carries its share, by its gross.
             {batch.adjustment_je_no ? ` Booked as ${batch.adjustment_je_no}.` : ' Confirm the report and it books.'}
           </div>
         </div>
@@ -973,8 +988,8 @@ const BatchView = ({ batchId, onBack }: { batchId: number; onBack: () => void })
                 <td>{r.txn_date}<div className={grid.sub}>line {r.line_no}</div></td>
                 <td><RefCell row={r} /></td>
                 <td className={grid.num}>{fmt(r.gross_sen)}</td>
-                <td className={grid.num}>{fmt(r.fee_sen)}</td>
-                <td className={grid.num}>{fmt(r.net_sen)}</td>
+                <FeeCell row={r} chargeWord={batch ? chargeLabel(batch) : 'Statement charge'} />
+                <td className={grid.num}>{fmt(lineNetSen(r))}</td>
                 <td className={grid.seam}>
                   {r.sold_by_company_id != null && (
                     <div>
@@ -1027,7 +1042,7 @@ const BatchView = ({ batchId, onBack }: { batchId: number; onBack: () => void })
         </div>
       )}
       {needChoice.map((r) => (
-        <SettlementLine key={r.id} row={r}
+        <SettlementLine key={r.id} row={r} chargeWord={batch ? chargeLabel(batch) : 'Statement charge'}
           others={openRows.filter((o) => o.id !== r.id && o.linked.length === 0)} />
       ))}
     </section>
@@ -1098,7 +1113,7 @@ const FindTheSale = ({ rowId, grossSen, picked, shown, onToggle, qr = false }: {
   const [q, setQ] = useState('');
   const found = useFindPayments(rowId, q);
   const list = (found.data?.payments ?? []).filter((p) => !shown.has(key(p)));
-  const kind = qr ? 'Online' : 'card';
+  const kind = qr ? 'Online' : 'card or cash';
   return (
     <div className="space-y-1" style={{ borderTop: '1px dashed var(--c-line, rgba(34,31,32,0.15))', paddingTop: 'var(--space-2)' }}>
       <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1109,7 +1124,9 @@ const FindTheSale = ({ rowId, grossSen, picked, shown, onToggle, qr = false }: {
           {qr
             /* Owner 2026-11-09: 已经match 的就不应该出现 — a transfer already on the bank statement is not a QR's. */
             ? `Any Online payment of this company not yet on the bank statement, whatever its date — the exact ${fmt(grossSen)} is marked possible.`
-            : `Any card payment of this company, whatever its date — the exact ${fmt(grossSen)} is marked possible.`}
+            /* Owner 2026-11-30 (recon 时也要包括cash, 因为sales person可能会放错): a swipe the till keyed as cash is offered too;
+               confirming moves it to card. */
+            : `Any card payment of this company, or one keyed as cash, whatever its date — the exact ${fmt(grossSen)} is marked possible.`}
         </span>
       </div>
       {found.isError && (
@@ -1137,7 +1154,10 @@ const FindTheSale = ({ rowId, grossSen, picked, shown, onToggle, qr = false }: {
                 <td style={cell}>
                   <DocLink source={p.source} docNo={p.docNo} />
                   {p.possible && <span className={styles.codeChip} style={{ marginLeft: 6 }}>possible</span>}
-                  {!qr && p.merchantProvider === null && (
+                  {!qr && p.method === 'cash' && (
+                    <span style={{ marginLeft: 6, fontSize: 'var(--fs-12)', color: 'var(--text-soft, #8a8578)' }}>Keyed as cash — confirming makes it card</span>
+                  )}
+                  {!qr && p.method !== 'cash' && p.merchantProvider === null && (
                     <span style={{ marginLeft: 6, fontSize: 'var(--fs-12)', color: 'var(--text-soft, #8a8578)' }}>Untagged merchant</span>
                   )}
                 </td>
@@ -1154,9 +1174,10 @@ const FindTheSale = ({ rowId, grossSen, picked, shown, onToggle, qr = false }: {
   );
 };
 
-const SettlementLine = ({ row, others = [] }: {
+const SettlementLine = ({ row, others = [], chargeWord }: {
   row: SettlementRow;
   others?: SettlementRow[];
+  chargeWord: string;
 }) => {
   const confirm = useConfirmSettlementRow();
   const confirmGroup = useConfirmSettlementGroup();
@@ -1239,11 +1260,12 @@ const SettlementLine = ({ row, others = [] }: {
         <span className={styles.codeChip}>Line {row.line_no}</span>
         <span>{row.txn_date}</span>
         {qr ? <span className={styles.codeChip}>{QR_REF_WORDS}</span> : row.ref && <span>ref <b>{row.ref}</b></span>}
+        {row.terminal_id && <span>terminal <b>{row.terminal_id}</b></span>}
         <span style={{ flex: 1 }} />
         <span><b>{fmt(row.gross_sen)}</b> gross</span>
         {qr
           ? <span style={softText}>no fee · straight to the bank with its sale</span>
-          : <span style={softText}>− {fmt(row.fee_sen)} fee = {fmt(row.net_sen)} net</span>}
+          : <span style={softText}>− {fmt(lineFeeSen(row))} fee{(row.charge_share_sen ?? 0) !== 0 ? ` (incl. ${fmt(Math.abs(row.charge_share_sen ?? 0))} ${chargeWord.toLowerCase()})` : ''} = {fmt(lineNetSen(row))} net</span>}
       </div>
 
       {row.clue && row.linked.length === 0 && <div style={softText}>{row.clue}</div>}

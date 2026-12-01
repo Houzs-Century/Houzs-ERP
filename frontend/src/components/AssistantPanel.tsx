@@ -1,10 +1,12 @@
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { lazy, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { Bot, Maximize2, X } from "lucide-react";
-import { AssistantChat } from "./AssistantChat";
 import { useAssistantPanel } from "./AssistantPanelContext";
+import { LazySlot } from "./LazySlot";
+
+const AssistantChat = lazy(() => import("./AssistantChat"));
 
 const W_KEY = "houzs:assistant-panel-w";
 const H_KEY = "houzs:assistant-panel-h";
@@ -124,7 +126,9 @@ export function AssistantPanel() {
         </button>
       </div>
 
-      <AssistantChat className="flex-1" />
+      <LazySlot resetKey="assistant-chat" fallback={<div className="flex-1" />}>
+        <AssistantChat className="flex-1" />
+      </LazySlot>
     </section>
   );
 

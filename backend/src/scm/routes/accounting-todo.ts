@@ -17,6 +17,7 @@ import {
 import { loadDailyBankBoard } from './accounting-daily-bank';
 import { readCustomRuleItems, readTodoTaskFacts, type TodoTaskFacts } from './accounting-todo-tasks';
 import { latestSelfCheck } from './accounting-self-check';
+import { REFUND_APPROVE_KEY } from '../lib/payment-request';
 
 type Rows = Array<Record<string, any>>;
 type Read<T> = { ok: true; value: T } | { ok: false; what: string; reason: string };
@@ -149,8 +150,8 @@ async function readBank(sb: any, companyId: number, today: string): Promise<Read
 }
 
 
-async function readRequests(sb: any, companyId: number): Promise<Read<TodoFacts['requests']>> {
-  const cols = 'id, payee_name, amount_sen, created_at, ap_invoice_id, pv_id';
+async function readRequests(sb: any, companyId: number): Promise<Read<Pick<TodoFacts, 'requests' | 'refunds'>>> {
+  const cols = 'id, request_no, payee_name, amount_sen, created_at, ap_invoice_id, pv_id, refund_source_doc_no, refund_approved_at';
   const [submitted, vouchered] = await Promise.all([
     paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_payment_requests').select(cols)
       .eq('company_id', companyId).eq('status', 'SUBMITTED').order('id').range(lo, hi)),
@@ -170,10 +171,17 @@ async function readRequests(sb: any, companyId: number): Promise<Read<TodoFacts[
   const waiting = answered.filter((r) => (r.ap_invoice_id
     ? cancelled.has(String(r.ap_invoice_id))
     : r.pv_id ? cancelled.has(String(r.pv_id)) : true));
+  const open = [...((submitted.data ?? []) as Rows), ...waiting];
+  const awaitsApproval = (r: Rows[number]): boolean => !!r.refund_source_doc_no && !r.refund_approved_at;
   return {
     ok: true,
-    value: [...((submitted.data ?? []) as Rows), ...waiting]
-      .map((r) => ({ payee: String(r.payee_name ?? ''), amountSen: Number(r.amount_sen ?? 0), createdOn: day(r.created_at) ?? '' })),
+    value: {
+      requests: open.filter((r) => !awaitsApproval(r))
+        .map((r) => ({ payee: String(r.payee_name ?? ''), amountSen: Number(r.amount_sen ?? 0), createdOn: day(r.created_at) ?? '' })),
+      refunds: open.filter(awaitsApproval).map((r) => ({
+        requestNo: String(r.request_no ?? ''), payee: String(r.payee_name ?? ''), amountSen: Number(r.amount_sen ?? 0), createdOn: day(r.created_at) ?? '',
+      })),
+    },
   };
 }
 
@@ -316,22 +324,27 @@ async function literalHolderNames(c: any, perm: string, companyId: number): Prom
 
 async function readViewer(c: any, companyId: number, problems: string[]): Promise<TodoViewer> {
   const finance = hasHouzsPerm(c, 'scm.payment_voucher.create') || hasHouzsPerm(c, 'scm.payment_voucher.post');
-  const desk = async (perm: string): Promise<{ mine: boolean; names: string[] }> => {
+  const desk = async (perm: string, who: string): Promise<{ mine: boolean; names: string[] }> => {
     const literal = holdsHouzsPermLiterally(c, perm);
     try {
       const names = await literalHolderNames(c, perm, companyId);
       return { mine: literal || (names.length === 0 && hasHouzsPerm(c, perm)), names };
     } catch (e) {
-      problems.push(`who ${perm.endsWith('check') ? 'checks' : 'approves'} vouchers (${e instanceof Error ? e.message : String(e)})`);
+      problems.push(`${who} (${e instanceof Error ? e.message : String(e)})`);
       return { mine: hasHouzsPerm(c, perm), names: [] };
     }
   };
-  const [check, approve] = await Promise.all([desk('scm.payment_voucher.check'), desk('scm.payment_voucher.approve')]);
+  const [check, approve, refund] = await Promise.all([
+    desk('scm.payment_voucher.check', 'who checks vouchers'),
+    desk('scm.payment_voucher.approve', 'who approves vouchers'),
+    desk(REFUND_APPROVE_KEY, 'who approves refund requests'),
+  ]);
   const hu = c.get('houzsUser') as { id?: number; name?: string | null; email?: string } | undefined;
   const id = Number(hu?.id);
   return {
     id: Number.isFinite(id) && id > 0 ? id : null, name: String(hu?.name ?? hu?.email ?? ''),
     finance, checker: check.mine, approver: approve.mine, checkerNames: check.names, approverNames: approve.names,
+    refundApprover: refund.mine, refundApproverNames: refund.names,
   };
 }
 
@@ -415,7 +428,7 @@ export async function readFinanceTodoFacts(sb: any, companyId: number, today: st
     today,
     acquirers: card?.acquirers ?? [], lastReportTo: card?.lastReportTo ?? {}, keyedCardDays: card?.keyedCardDays ?? {}, cardRows: card?.cardRows ?? [],
     bankAccounts: bk?.bankAccounts ?? [], lastStatementTo: bk?.lastStatementTo ?? {}, bankLines: bk?.bankLines ?? [], lockedLastMonth: bk?.lockedLastMonth ?? [],
-    requests: ok(requests, []), vouchers: ok(vouchers, []), transfers: ok(transfers, []), overdue: ok(overdue, []),
+    ...ok<Pick<TodoFacts, 'requests' | 'refunds'>>(requests, { requests: [], refunds: [] }), vouchers: ok(vouchers, []), transfers: ok(transfers, []), overdue: ok(overdue, []),
     selfCheck: ok<TodoFacts['selfCheck']>(selfCheck, null), trialBalanceDiffSen, stockClose,
     money, done, problems,
     tasks: tf.tasks, occurrences: tf.occurrences, remarkCounts: tf.remarkCounts, rulesOff: tf.rulesOff, groups: tf.groups, customRules,

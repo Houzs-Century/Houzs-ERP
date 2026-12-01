@@ -285,6 +285,44 @@ const deliveryOf = (r: DemandRow): string | null => effectiveSoDelivery({
   customer_delivery_date: r.so?.customer_delivery_date,
 });
 
+type LinkedSoLine = { id: string; cancelled: boolean | null; so: { status: string | null } | Array<{ status: string | null }> | null };
+
+const isDeadSoLine = (l: LinkedSoLine | undefined): boolean => {
+  if (!l) return false;
+  const so = Array.isArray(l.so) ? l.so[0] : l.so;
+  return l.cancelled === true || SO_DONE.has(String(so?.status ?? '').toUpperCase());
+};
+
+async function loadDeadSoLinks(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client computeMrp takes
+  sb: any,
+  scoped: <Q>(q: Q) => Q,
+  poRows: PoLineRow[],
+  demandRows: DemandRow[],
+): Promise<Set<string>> {
+  const known = new Map<string, LinkedSoLine>(
+    demandRows.map((d) => [String(d.id), { id: String(d.id), cancelled: d.cancelled, so: d.so ? { status: d.so.status } : null }]),
+  );
+  const linked = new Set<string>();
+  for (const r of poRows) {
+    if (!r.so_item_id || !r.po || PO_DEAD.has(r.po.status)) continue;
+    if ((r.qty ?? 0) - (r.received_qty ?? 0) <= 0) continue;
+    linked.add(String(r.so_item_id));
+  }
+  const unread = [...linked].filter((id) => !known.has(id));
+  if (unread.length > 0) {
+    const { data, error } = await chunkIn<LinkedSoLine>(unread, (batch, from, to) => scoped(sb
+      .from('mfg_sales_order_items')
+      .select('id, cancelled, so:mfg_sales_orders!inner ( status )')
+      .in('id', batch))
+      .order('id')
+      .range(from, to));
+    if (error) throw new Error(`mrp_load_failed: ${error.message}`);
+    for (const l of data) known.set(String(l.id), l);
+  }
+  return new Set([...linked].filter((id) => isDeadSoLine(known.get(id))));
+}
+
 function byDateAsc(a: string | null, b: string | null): number {
   if (a === b) return 0;
   if (a == null) return 1;
@@ -655,9 +693,13 @@ export async function computeMrp(
   const demandBoundById = new Set(
     demandActive.filter((d) => isHardBoundLine(d.item_group, d.item_code)).map((d) => d.id),
   );
+  const deadLinkIds = boundCompany
+    ? await loadDeadSoLinks(sb, scoped, (poRaw ?? []) as unknown as PoLineRow[], (demandRaw ?? []) as unknown as DemandRow[])
+    : new Set<string>();
   const isDedicated = (r: PoLineRow): boolean =>
     boundCompany
     && !!r.so_item_id
+    && !deadLinkIds.has(String(r.so_item_id))
     && (isHardBoundLine(r.item_group, r.item_code) || demandBoundById.has(String(r.so_item_id)));
   const poRaisedFor = new Map<string, Set<string>>();
   for (const r of (poRaw ?? []) as unknown as PoLineRow[]) {

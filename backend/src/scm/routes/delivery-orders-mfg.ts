@@ -64,7 +64,6 @@ import { eager } from '../lib/concurrency';
 import { buildDoListRows } from '../lib/do-list-rows';
 import { attachDoLines } from '../lib/do-list-lines';
 import {
-  resolveDoLineSources,
   resolveDoLineSourcePosImpl,
   resolveDoSourcePosForDosImpl,
   soLineShippedSourcePosImpl,
@@ -78,7 +77,7 @@ import { scopeToCompany, scopeToAllowedCompanies, activeCompanyId, stampCompany,
   requireActiveCompanyId, scopeToCompanyId, scopeToCompanyIdOrOpen, NOT_THIS_COMPANY, scopeToGrantedCompanies } from '../lib/companyScope';
 import { stampSoRefsCamel } from '../lib/so-ref-lookup';
 import type { getSupabaseService } from '../../db/supabase';
-import { SO_CONVERT_HEADER, soHeaderToDoSource, missingSourceFields } from '../lib/so-to-do-fields';
+import { SO_CONVERT_HEADER, soHeaderToDoSource, missingSourceFields, soPlannedDeliveryDate } from '../lib/so-to-do-fields';
 import { canViewAllSales, canViewScmFinance } from '../lib/houzs-perms';
 import { SO_ITEM_FINANCE_KEYS } from '../lib/finance-keys';
 import { freezeShipCost } from '../lib/fulfillment-costing';
@@ -114,7 +113,7 @@ import { recordSoAudit, type FieldChange } from '../lib/so-audit';
 import { advanceSoGeneration } from '../lib/so-generation';
 import { recordEntityAudit, diffFields, compactChanges, fieldChange } from '../lib/entity-audit';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
-import { resolveDoLineRacks, racksForDoLine, loadShippedFromRacks } from '../lib/do-line-racks';
+import { resolveWorkedOutSources } from '../lib/do-line-worked-out-sources';
 import { queueDoShippedFromStamp, markDoShippedFromReturned, withShippedFromStamp, DO_RACK_OUT_REASON } from '../lib/do-shipped-from-stamp'; import { rackShipState, retireDoRackCycle, DO_RACK_IN_REASON } from '../lib/do-rack-cycle';
 import { withSoRefDocNos } from '../lib/so-ref-search';
 import { stockTxFor, type StockTx } from '../lib/stock-post-tx'; import { doShipCoreFailure, doShipFailureResponse, keepCreatedDoAsDraft, type DoShipFlip, type DoShipTail } from '../lib/do-ship-atomic';
@@ -1221,11 +1220,12 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
 }
 
 export async function reverseInventoryForDo(sb: any, deliveryOrderId: string, performedBy: string): Promise<string[]> {
-  const { count: existing } = await sb
+  const { count: existing, error: existingErr } = await sb
     .from('inventory_movements')
     .select('id', { head: true, count: 'exact' })
     .eq('source_doc_type', 'ADJUSTMENT')
     .eq('source_doc_id', deliveryOrderId);
+  if (existingErr) return [`DO reversal skipped: could not check for an earlier reversal (${existingErr.message ?? 'unknown'})`];
   if ((existing ?? 0) > 0) return [];
 
   let hdrRes = await sb.from('delivery_orders')
@@ -1286,6 +1286,27 @@ export async function reverseInventoryForDo(sb: any, deliveryOrderId: string, pe
     movsRes = await sb.from('inventory_movements')
       .select('movement_type, warehouse_id, item_code, variant_key, qty, total_cost_sen, product_name')
       .eq('source_doc_type', 'DO').eq('source_doc_id', deliveryOrderId);
+  }
+  if (movsRes.error) {
+    const reason = movsRes.error.message ?? 'unknown';
+    /* docs/bugs/README.md "A failed read taken as an absence", audit H4: an unread
+       movement list is not an empty one. Reported like a failed write. */
+    // eslint-disable-next-line no-console -- the Worker log twin of the movementErrors entry returned below
+    console.error(`[do-reverse] DO stock movements could not be read for DO ${deliveryOrderId}: ${reason}`);
+    try {
+      await recordEntityAudit(sb, {
+        entityType: 'DELIVERY_ORDER',
+        entityId: deliveryOrderId,
+        entityDocNo: (doHeader as { do_number?: string | null } | null)?.do_number ?? null,
+        action: 'RECOUNT_FAILED',
+        companyId: (doHeader as { company_id?: number | null } | null)?.company_id ?? null,
+        source: 'reverseInventoryForDo',
+        note:
+          `DO cancelled but its stock movements could not be read, so NO reversal was written: ${reason}. ` +
+          `The shipped stock is still deducted until /inventory/reconcile or a re-cancel repairs it.`,
+      });
+    } catch { }
+    return [`DO reversal skipped: the DO stock movements could not be read (${reason})`];
   }
   const movs = movsRes.data;
 
@@ -1764,29 +1785,26 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   };
   const rawItems = i.data as unknown as Array<{ id: string; so_item_id?: string | null } & Record<string, unknown>>;
   const headerWh = (h.data as { warehouse_id?: string | null }).warehouse_id ?? null;
-  const [lineWh, downstreamMap, sourcePosByBucket] = await Promise.all([
-    resolveDoLineWarehouses(sb, rawItems, headerWh, activeCompanyId(c)),
+  const [{ lineWh, byLine: sourcesByLine }, downstreamMap] = await Promise.all([
+    resolveWorkedOutSources(sb, [{
+      id,
+      do_number: (h.data as { do_number?: string | null }).do_number ?? null,
+      warehouse_id: headerWh,
+      company_id: activeCompanyId(c),
+    }], rawItems.map((it) => ({
+      id: it.id,
+      delivery_order_id: id,
+      item_code: (it.item_code as string | null) ?? null,
+      item_group: (it.item_group as string | null) ?? null,
+      variants: (it.variants as VariantAttrs | null) ?? null,
+      so_item_id: (it.so_item_id as string | null) ?? null,
+      rack_id: (it.rack_id as string | null) ?? null,
+    })), () => scopeToCompany(sb.from('warehouse_rack_movements').select('source_doc_no, item_code, rack_label'), c)),
     doLineDownstream(sb, rawItems.map((it) => it.id)),
-    resolveDoLineSources(sb, id),
   ]);
   const whLabels = await doWarehouseLabels(sb, c, [...lineWh.values(), headerWh]);
   (deliveryOrder as Record<string, unknown>).warehouse_code = headerWh ? (whLabels.get(headerWh)?.label ?? null) : null;
   (deliveryOrder as Record<string, unknown>).warehouse_name = headerWh ? (whLabels.get(headerWh)?.name ?? null) : null;
-  const [doRacks, shippedFrom] = await Promise.all([resolveDoLineRacks(sb, rawItems, lineWh), loadShippedFromRacks(scopeToCompany(sb.from('warehouse_rack_movements').select('item_code, rack_label'), c), (h.data as { do_number?: string | null }).do_number ?? null)]);
-  const unresolvedSoIds = rawItems
-    .filter((it) => {
-      const vk = computeVariantKey(
-        (it.item_group as string | null) ?? null,
-        (it.variants as VariantAttrs | null) ?? null,
-      );
-      const trace = sourcePosByBucket.get(`${(it.item_code as string) ?? ''}::${vk}`);
-      return !trace || (trace.pos.length === 0 && trace.adjQty <= 0);
-    })
-    .map((it) => (it.so_item_id as string | null) ?? null)
-    .filter((x): x is string => Boolean(x));
-  const boundPoBySoItem = unresolvedSoIds.length > 0
-    ? await resolveExpectedBatchBySoItem(sb, unresolvedSoIds, { onMultiPo: 'latest' })
-    : new Map<string, { poNumber: string }>();
   /* Per-line Assigned SO (owner 2026-07-31): a DO is HARD-linked to its Sales
      Order — never an MRP guess — so the drill-down shows each line's intrinsic SO
      doc_no + that SO's effective delivery date (amended ?? customer), resolved
@@ -1813,31 +1831,15 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   }
   const items = rawItems.map((it) => {
     const wid = lineWh.get(it.id) ?? null;
-    const variantKey = computeVariantKey(
-      (it.item_group as string | null) ?? null,
-      (it.variants as VariantAttrs | null) ?? null,
-    );
-    const bucketKey = `${(it.item_code as string) ?? ''}::${variantKey}`;
-    const trace = sourcePosByBucket.get(bucketKey) ?? { pos: [], adjQty: 0 };
-    const ledgerPos = trace.pos;
-    const boundPo = ledgerPos.length === 0 && trace.adjQty <= 0 && it.so_item_id
-      ? (boundPoBySoItem.get(it.so_item_id as string)?.poNumber ?? null)
-      : null;
-    const sourcePos = ledgerPos.length > 0 ? [...ledgerPos] : (boundPo ? [boundPo] : []);
-    const racks = racksForDoLine(doRacks, {
-      warehouseId: wid,
-      itemCode: (it.item_code as string | null) ?? null,
-      rackId: (it.rack_id as string | null) ?? null,
-      sourcePos,
-    }, shippedFrom);
+    const src = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [] };
     return {
       ...it,
       warehouse_id: wid,
       warehouse_code: wid ? (whLabels.get(wid)?.label ?? null) : null,
       downstream: downstreamMap.get(it.id) ?? [],
-      source_pos: sourcePos,
-      source_adj: trace.adjQty > 0,
-      racks,
+      source_pos: src.source_pos,
+      source_adj: src.source_adj,
+      racks: src.racks,
       so_doc_no: it.so_item_id ? (soDocBySoItem.get(it.so_item_id as string) ?? null) : null,
       so_delivery_date: it.so_item_id
         ? (soDeliveryByDoc.get(soDocBySoItem.get(it.so_item_id as string) ?? '') ?? null)
@@ -2406,6 +2408,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
   const phoneRaw = head.phone as string | null;
   const emPhoneRaw = head.emergency_contact_phone as string | null;
   const today = todayMyt();
+  const plannedDate = soPlannedDeliveryDate(head);
 
   const srcCode = doCompanyId != null ? companyCodeMap(c).get(Number(doCompanyId)) : undefined;
   const srcPrefix = srcCode != null ? docPrefixForCode(srcCode) : undefined;
@@ -2419,10 +2422,11 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
     so_doc_no: firstSoDocNo,
     debtor_code: (head.debtor_code as string | null) ?? null,
     debtor_name: (head.debtor_name as string | null) ?? null,
-    // Owner 2026-09-11 (0807 supersedes 0804): DO dates default to SO's.
-    do_date: (head.customer_delivery_date as string | null) ?? today,
-    expected_delivery_at: (head.customer_delivery_date as string | null) ?? today,
-    customer_delivery_date: (head.customer_delivery_date as string | null) ?? today,
+    // Owner 2026-11-27: the DO is issued TODAY; it is delivered on the date set
+    // on Delivery Planning (amended), else the SO customer's date.
+    do_date: today,
+    expected_delivery_at: plannedDate ?? today,
+    customer_delivery_date: plannedDate ?? today,
     address1: (head.address1 as string | null) ?? null,
     address2: doAddress2,
     city: (head.city as string | null) ?? null,
@@ -2484,7 +2488,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
       line_cost_sen: lineCost,
       line_margin_sen: lineTotal - lineCost,
       variants,
-      line_delivery_date: (head.customer_delivery_date as string | null) ?? null,
+      line_delivery_date: plannedDate,
       gap_inches: line.gapInches ?? null,
       divan_height_inches: line.divanHeightInches ?? null,
       divan_price_sen: line.divanPriceSen ?? 0,
@@ -3374,7 +3378,7 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
   let body: {
     status?: string; signatureData?: string; podKey?: string; podKeys?: unknown;
     podLat?: number; podLng?: number; podAccuracyM?: number; podLocatedAt?: string;
-    confirmShortStock?: boolean; confirmNotReady?: boolean;
+    confirmShortStock?: boolean; confirmNotReady?: boolean; expectFrom?: string;
   }; try { body = (await c.req.json()) as typeof body; } catch { return c.json({ error: 'invalid_json' }, 400); }
   if (!body.status) return c.json({ error: 'status_required' }, 400);
   /* NORMALISE FIRST, exactly as the Sales Order handler does
@@ -3432,6 +3436,9 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
   ).maybeSingle();
   if (!cur) return c.json(NOT_THIS_COMPANY, 404);
   const prevStatus = (cur as { status: string }).status;
+  if (typeof body.expectFrom === 'string' && body.expectFrom.trim().toUpperCase() !== String(prevStatus ?? '').toUpperCase()) {
+    return c.json({ error: 'status_changed', reason: 'This Delivery Order changed status since it was read. Reload and try again.' }, 409);
+  }
 
   if (bypassPod) {
     if (!(DO_STOCK_OUT_STATES as readonly string[]).includes((prevStatus ?? '').toUpperCase()))

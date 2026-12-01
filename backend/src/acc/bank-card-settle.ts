@@ -6,9 +6,11 @@
 // acc/bank-card-match decides the journal; this reads what it needs from the
 // books, writes it, and takes it back on Undo. In order:
 //   1. each payment is read back from the books — this company's, a card
-//      method, not on a merchant report, not taken by another movement, not a
-//      previous record, its live receipt entry putting its exact amount on ONE
-//      card clearing account (the merchants' transit accounts, the EDC role);
+//      method or cash (owner 2026-11-30: recon 时也要包括cash), not on a
+//      merchant report, not taken by another movement, not a previous record,
+//      its live receipt entry putting its exact amount on ONE card clearing
+//      account (the merchants' transit accounts, the EDC role) or, for cash,
+//      on the cash account;
 //   2. the payments are CLAIMED (scm.acc_bank_card_settlements — one movement
 //      per payment by its unique index, and never one a report line holds, by
 //      its trigger), then the SETTLECARD journal is posted keyed on the claim;
@@ -20,8 +22,8 @@
 
 import { postJournal, reverseJournal } from './engine';
 import { resolveRoles } from './rules';
-import { planCardMatch, type CardForMatch, type CardMatchPlan, type EntryForMatch } from './bank-card-match';
-import { BANK_CARD_TABLE, bankCardRowsOfLine, loadBankCardKeys } from './bank-card-settled';
+import { planCardMatch, tickedNoun, type CardForMatch, type CardMatchPlan, type EntryForMatch } from './bank-card-match';
+import { BANK_CARD_TABLE, bankCardRowsOfLine, loadBankCardKeys, type BankCardRow } from './bank-card-settled';
 import { CARD_METHODS } from './settlement';
 import { loadPreviousKeys } from './previous-payments';
 import { formaliseReceiptsForBankMatch, formaliseReceiptsForSettlement } from './receipts';
@@ -40,9 +42,9 @@ export type CardRefusal = { ok: false; httpStatus: 404 | 409 | 500; status: stri
 const refuse = (httpStatus: CardRefusal['httpStatus'], status: string, message: string): CardRefusal => ({ ok: false, httpStatus, status, message });
 const failedRead = (what: string, reason: string): CardRefusal => refuse(500, 'load_failed', `${what} could not be read (${reason}), so nothing was changed. Try again.`);
 
-/** Where this company's card money waits, and the one account its merchants' charges go to. */
+/** Where this company's card money waits, where its cash waits, and the one account its merchants' charges go to. */
 export async function loadCardAccounts(sb: Sb, companyId: number): Promise<
-  | { ok: true; clearing: Set<string>; feeAccountCode: string | null; feeProblem: string | null }
+  | { ok: true; clearing: Set<string>; cashAccountCode: string; feeAccountCode: string | null; feeProblem: string | null }
   | CardRefusal
 > {
   const [{ data, error }, roles] = await Promise.all([
@@ -55,16 +57,18 @@ export async function loadCardAccounts(sb: Sb, companyId: number): Promise<
   for (const m of merchants) if (m.transit_account_code) clearing.add(String(m.transit_account_code));
   const active = merchants.filter((m) => m.is_active !== false);
   const fees = [...new Set((active.length > 0 ? active : merchants).map((m) => String(m.fee_account_code ?? '').trim()).filter(Boolean))];
-  if (fees.length === 1) return { ok: true, clearing, feeAccountCode: fees[0]!, feeProblem: null };
+  if (fees.length === 1) return { ok: true, clearing, cashAccountCode: roles.CASH, feeAccountCode: fees[0]!, feeProblem: null };
   return {
-    ok: true, clearing, feeAccountCode: null,
+    ok: true, clearing, cashAccountCode: roles.CASH, feeAccountCode: null,
     feeProblem: fees.length === 0
       ? 'No merchant of this company names a charges account (Merchant Recon → Setup), so the difference has nowhere to go.'
       : `This company's merchants book their charges to different accounts (${fees.join(', ')}), so the difference has no one account to go to.`,
   };
 }
 
-async function readCards(sb: Sb, companyId: number, refs: readonly CardPaymentRef[], clearing: ReadonlySet<string>): Promise<
+/** Step 1 above: the ticked payments read back from the books, each refused in words if it cannot be taken in.
+    Also how a cash voucher's payments are read (acc/cash-voucher-links). */
+export async function readCards(sb: Sb, companyId: number, refs: readonly CardPaymentRef[], clearing: ReadonlySet<string>, cashAccount: string): Promise<
   { ok: true; cards: CardForMatch[] } | CardRefusal
 > {
   const idsOf = (source: CardPaymentRef['source']) => [...new Set(refs.filter((r) => r.source === source).map((r) => r.id))];
@@ -122,11 +126,12 @@ async function readCards(sb: Sb, companyId: number, refs: readonly CardPaymentRe
     const key = `${ref.source}:${ref.id}`;
     if (cards.some((c) => `${c.source}:${c.id}` === key)) continue;
     const r = rowOf.get(key);
-    if (!r) return refuse(404, 'payment_not_found', `Card payment ${ref.id} is not in this company's books. Refresh the list.`);
+    if (!r) return refuse(404, 'payment_not_found', `Payment ${ref.id} is not in this company's books. Refresh the list.`);
     const docNo = ref.source === 'SOPAY' ? (r.so_doc_no == null ? null : String(r.so_doc_no)) : (invoiceNo.get(String(r.sales_invoice_id ?? '')) ?? null);
     const name = docNo ?? ref.id;
     const method = String(r.method ?? '');
-    if (!CARD_METHODS.has(method)) return refuse(409, 'not_card_payment', `${name} was paid by ${method || 'an unknown method'}, not by card — match it to its own entry instead.`);
+    const isCash = method === 'cash';
+    if (!isCash && !CARD_METHODS.has(method)) return refuse(409, 'not_card_payment', `${name} was paid by ${method || 'an unknown method'}, not by card or cash — match it to its own entry instead.`);
     if (onReport.has(key)) return refuse(409, 'payment_on_report', `${name} is on a merchant report already — its money comes through that report, not this movement.`);
     if (taken.keys.has(key)) return refuse(409, 'payment_already_settled', `${name} was taken in by another bank movement already. Refresh the list.`);
     if (previous.keys.has(key)) return refuse(409, 'previous_record', `${name} is marked a previous record — it is in no reconciliation.`);
@@ -134,23 +139,27 @@ async function readCards(sb: Sb, companyId: number, refs: readonly CardPaymentRe
     const entry = live.filter((e) => String(e.source_type) === ref.source && String(e.source_doc_no) === ref.id);
     if (entry.length !== 1) {
       return refuse(409, 'no_receipt_entry', entry.length === 0
-        ? `${name} has no posted entry, so there is no card money in the books to take in. Book the payment first.`
+        ? `${name} has no posted entry, so there is no money in the books to take in. Book the payment first.`
         : `${name} has ${entry.length} live entries — fix the payment before taking it in.`);
     }
     const debits = debitsOf.get(String(entry[0]!.id)) ?? [];
     const leg = debits.length === 1 ? debits[0]! : null;
-    if (!leg || !clearing.has(leg.account) || leg.sen !== amountSen) {
-      return refuse(409, 'not_in_card_clearing', leg && clearing.has(leg.account)
+    const home = (account: string): boolean => (isCash ? account === cashAccount : clearing.has(account));
+    if (!leg || !home(leg.account) || leg.sen !== amountSen) {
+      return refuse(409, 'not_in_card_clearing', leg && home(leg.account)
         ? `${name}'s entry ${String(entry[0]!.je_no)} puts ${fmtSen(leg.sen)} on ${leg.account}, but the payment is ${fmtSen(amountSen)}. Correct the payment first.`
-        : `${name}'s entry ${String(entry[0]!.je_no)} does not put its money on a card clearing account, so this movement cannot take it in.`);
+        : isCash
+          ? `${name}'s entry ${String(entry[0]!.je_no)} does not put its money on the cash account ${cashAccount}, so this movement cannot take it in.`
+          : `${name}'s entry ${String(entry[0]!.je_no)} does not put its money on a card clearing account, so this movement cannot take it in.`);
     }
-    cards.push({ source: ref.source, id: ref.id, docNo, approvalCode: r.approval_code == null ? null : String(r.approval_code), grossSen: amountSen, clearingAccountCode: leg.account });
+    cards.push({ source: ref.source, id: ref.id, docNo, approvalCode: r.approval_code == null ? null : String(r.approval_code), grossSen: amountSen, clearingAccountCode: leg.account, isCash });
   }
   return { ok: true, cards };
 }
 
 export type SettleCardsInput = {
   line: { id: number; booked_on: string; reference: string | null; amount_sen: number };
+  others: Array<{ id: number; booked_on: string; amount_sen: number }>;
   bankAccountCode: string;
   entries: EntryForMatch[];
   payments: CardPaymentRef[];
@@ -158,7 +167,7 @@ export type SettleCardsInput = {
 };
 
 export type SettleCardsResult =
-  | { ok: true; jeNo: string; plan: CardMatchPlan; feeAccountCode: string }
+  | { ok: true; jeNo: string; plan: CardMatchPlan; feeAccountCode: string | null }
   | CardRefusal;
 
 export async function settleCardsOnBankLine(sb: Sb, companyId: number, input: SettleCardsInput): Promise<SettleCardsResult> {
@@ -167,16 +176,22 @@ export async function settleCardsOnBankLine(sb: Sb, companyId: number, input: Se
 
   const accounts = await loadCardAccounts(sb, companyId);
   if (!accounts.ok) return accounts;
-  if (!accounts.feeAccountCode) return refuse(409, 'no_fee_account', accounts.feeProblem ?? 'No charges account.');
-  const read = await readCards(sb, companyId, input.payments, accounts.clearing);
+  const read = await readCards(sb, companyId, input.payments, accounts.clearing, accounts.cashAccountCode);
   if (!read.ok) return read;
+  /* Several credits take in cash only, and no entries (owner 2026-11-30: 一张单的现金可以对两次存款):
+     cash goes in whole, so each credit's share of the entry is its own amount. */
+  if (input.others.length > 0) {
+    if (input.entries.length > 0) return refuse(409, 'one_side', 'Several movements take cash in on their own — match their entries in a separate match.');
+    if (read.cards.some((c) => !c.isCash)) return refuse(409, 'several_need_cash', 'Several movements can take in cash only. Tick one movement for card payments.');
+  }
+  const lines = [input.line, ...input.others];
   const plan = planCardMatch({
-    lineSen: Number(input.line.amount_sen), entries: input.entries, cards: read.cards,
+    lineSen: lines.reduce((s, l) => s + Number(l.amount_sen), 0), entries: input.entries, cards: read.cards,
     bankAccountCode: input.bankAccountCode, feeAccountCode: accounts.feeAccountCode, bankRef: input.line.reference,
   });
-  if (!plan.ok) return refuse(409, plan.status, plan.message);
+  if (!plan.ok) return refuse(409, plan.status, plan.status === 'no_fee_account' && accounts.feeProblem ? accounts.feeProblem : plan.message);
 
-  const receivedOn = String(input.line.booked_on).slice(0, 10);
+  const receivedOn = lines.map((l) => String(l.booked_on).slice(0, 10)).sort().at(-1)!;
   const { data: claimedRaw, error: claimErr } = await sb.from(BANK_CARD_TABLE).insert(read.cards.map((c) => ({
     company_id: companyId, bank_line_id: input.line.id, payment_source: c.source, payment_id: c.id, doc_no: c.docNo,
     gross_sen: c.grossSen, clearing_account_code: c.clearingAccountCode, received_on: receivedOn, created_by: input.actor,
@@ -200,7 +215,7 @@ export async function settleCardsOnBankLine(sb: Sb, companyId: number, input: Se
     entryDate: receivedOn,
     sourceType: SETTLECARD,
     sourceDocNo,
-    narration: `Card payments taken in on the bank ${receivedOn} — ${read.cards.length} payment(s) ${fmtSen(plan.cardsSen)}, charges ${fmtSen(plan.chargeSen)}`,
+    narration: `${tickedNoun(read.cards).replace(/^./, (ch) => ch.toUpperCase())} taken in on the bank ${receivedOn} — ${read.cards.length} payment(s) ${fmtSen(plan.cardsSen)}, charges ${fmtSen(plan.chargeSen)}`,
     lines: plan.lines,
   });
   if (!posted.ok) {
@@ -215,33 +230,63 @@ export async function settleCardsOnBankLine(sb: Sb, companyId: number, input: Se
   const { error: stampErr } = await sb.from(BANK_CARD_TABLE).update({ je_no: posted.jeNo }).eq('company_id', companyId).eq('bank_line_id', input.line.id);
   if (stampErr) return takeBack(`the card payments could not be stamped with ${posted.jeNo} (${String(stampErr.message ?? stampErr)})`);
 
+  const othersSen = input.others.reduce((s, l) => s + Number(l.amount_sen), 0);
+  const lineIds = lines.map((l) => l.id);
   const { error: matchErr } = await sb.from('acc_bank_statement_matches').insert([
     ...input.entries.map((e) => ({ bank_line_id: input.line.id, company_id: companyId, je_no: e.jeNo, amount_sen: e.sen, match_reason: 'manual' })),
-    { bank_line_id: input.line.id, company_id: companyId, je_no: posted.jeNo, amount_sen: plan.bankSen, match_reason: 'manual' },
+    { bank_line_id: input.line.id, company_id: companyId, je_no: posted.jeNo, amount_sen: plan.bankSen - othersSen, match_reason: 'manual' },
+    ...input.others.map((o) => ({ bank_line_id: o.id, company_id: companyId, je_no: posted.jeNo, amount_sen: Number(o.amount_sen), match_reason: 'manual' })),
   ]);
-  if (matchErr) return takeBack(`the match could not be saved (${String(matchErr.message ?? matchErr)})`);
+  if (matchErr) {
+    await sb.from('acc_bank_statement_matches').delete().eq('company_id', companyId).in('bank_line_id', lineIds);
+    return takeBack(`the match could not be saved (${String(matchErr.message ?? matchErr)})`);
+  }
   const { error: upErr } = await sb.from('acc_bank_statement_lines')
     .update({ state: 'POSTED', posted_je_no: posted.jeNo, updated_at: new Date().toISOString() })
-    .eq('id', input.line.id).eq('company_id', companyId);
+    .in('id', lineIds).eq('company_id', companyId);
   if (upErr) {
-    await sb.from('acc_bank_statement_matches').delete().eq('company_id', companyId).eq('bank_line_id', input.line.id);
+    await sb.from('acc_bank_statement_matches').delete().eq('company_id', companyId).in('bank_line_id', lineIds);
     return takeBack(`the movement could not be marked matched (${String(upErr.message ?? upErr)})`);
   }
 
   await formaliseReceiptsForBankMatch(sb, companyId, input.bankAccountCode, input.entries.map((e) => e.jeNo), input.actor);
   const code = await companyCodeById(sb, companyId);
-  if (code) await formaliseReceiptsForSettlement(sb, companyId, code, read.cards.map((c) => ({ source: c.source, id: c.id })), input.bankAccountCode, input.actor);
+  const cardRefs = read.cards.filter((c) => !c.isCash).map((c) => ({ source: c.source, id: c.id }));
+  if (code && cardRefs.length > 0) await formaliseReceiptsForSettlement(sb, companyId, code, cardRefs, input.bankAccountCode, input.actor);
   return { ok: true, jeNo: posted.jeNo, plan, feeAccountCode: accounts.feeAccountCode };
 }
 
+async function depositUsesAmong(sb: Sb, companyId: number, rows: readonly BankCardRow[]): Promise<{ ok: true; n: number } | { ok: false; reason: string }> {
+  const jeNos = [...new Set(rows.map((r) => r.je_no).filter((j): j is string => j != null))];
+  if (jeNos.length === 0) return { ok: true, n: 0 };
+  const deposit = (await resolveRoles(sb, companyId)).CUSTOMER_DEPOSITS;
+  const jes = await chunkIn<Row>(jeNos, (b, f, t) => sb.from('journal_entries').select('id, je_no')
+    .eq('company_id', companyId).in('je_no', b).order('id').range(f, t));
+  if (jes.error) return { ok: false, reason: `the entries of this movement's payments: ${jes.error.message}` };
+  if (jes.data.length === 0) return { ok: true, n: 0 };
+  const legs = await chunkIn<Row>(jes.data.map((e) => String(e.id)), (b, f, t) => sb.from('journal_entry_lines').select('journal_entry_id')
+    .eq('company_id', companyId).eq('account_code', deposit).gt('credit_sen', 0).in('journal_entry_id', b).order('id').range(f, t));
+  if (legs.error) return { ok: false, reason: `the entries of this movement's payments: ${legs.error.message}` };
+  const offDeposit = new Set(legs.data.map((l) => String(l.journal_entry_id)));
+  const depositJeNos = new Set(jes.data.filter((e) => offDeposit.has(String(e.id))).map((e) => String(e.je_no)));
+  return { ok: true, n: rows.filter((r) => r.je_no != null && depositJeNos.has(r.je_no)).length };
+}
+
 /** Undo: the SETTLECARD journal reversed on its own date and the claims let go,
-    so the payments go back to waiting for a report. Nothing to do is no failure. */
+    so the payments go back to waiting for a report. Nothing to do is no failure.
+    Refused while payments that took a customer deposit hang on the movement (acc/customer-deposits):
+    their receipts sit on the deposit account, and letting the claims go alone would strand them there. */
 export async function undoCardSettlement(sb: Sb, companyId: number, bankLineId: number): Promise<
   { ok: true; undone: number; jeNo: string | null } | { ok: false; reason: string }
 > {
   const rows = await bankCardRowsOfLine(sb, companyId, bankLineId);
   if (!rows.ok) return rows;
   if (rows.rows.length === 0) return { ok: true, undone: 0, jeNo: null };
+  const deposits = await depositUsesAmong(sb, companyId, rows.rows);
+  if (!deposits.ok) return deposits;
+  if (deposits.n > 0) {
+    return { ok: false, reason: `${deposits.n} payment(s) took the customer deposit on this movement — undo them first on Payments not matched yet (From deposit)` };
+  }
   const sourceDocNo = `${SETTLECARD}-${bankLineId}-${Math.min(...rows.rows.map((r) => Number(r.id)))}`;
   const reversed = await reverseJournal(sb, {
     sourceType: SETTLECARD, sourceDocNo, companyId, onOriginalDate: true,

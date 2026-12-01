@@ -75,6 +75,9 @@ import { actionSwitches, type ActionSwitches } from "../services/mcp-store";
 import { caseIdFrom, caseIdFromList, isActionKind, kindAllowed, kindOffText, pickThread, proposeMailReply, proposeNote, THREAD_ID_RE, WRITE_TOOLS, writeOutcome, type WriteKind, type WriteProposal } from "../services/mcp-write-actions";
 import { ROLE_PROMPTS, rolePromptText, visibleRolePrompts, visibleTools, withOutputSchemas, withStructured } from "../services/mcp-round4c";
 import { CACHEABLE_TOOLS, isRound3Tool, mcpXlsxDownload, ROUND3_INSTRUCTIONS, ROUND3_TOOLS, runRound3Tool } from "../services/mcp-round3";
+import { HOWTO_INSTRUCTIONS, HOWTO_PROMPTS, HOWTO_TOOLS, howtoPromptText, isHowtoTool, redactQuestion, runHowtoTool } from "../services/mcp-howto";
+import { isScreenTool, runScreenTool, SCREEN_INSTRUCTIONS, SCREEN_PROMPTS, SCREEN_TOOLS, screenPromptText } from "../services/mcp-screen";
+import { annotatedHtml, annotatedSvg, resolveShot, SHOW_ME_TOOL, showMeText } from "../services/mcp-show-me";
 
 type HonoEnv = { Bindings: Env };
 const app = new Hono<HonoEnv>();
@@ -230,6 +233,7 @@ export type McpIdentity = { tokenId: string; clientId: string; user: AuthUser };
 type Identity = McpIdentity;
 type RpcReq = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+type ImageItem = { type: "image"; data: string; mimeType: string };
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
 
 export const MCP_INSTRUCTIONS = `You are connected to Houzs ERP (Houzs Century furniture retail + the 2990's POS: sales orders, projects / exhibitions, service cases (ASSR), purchasing, delivery, warehouse, accounting, HR, fleet) as the signed-in staff member.
@@ -245,7 +249,9 @@ Only when no quick answer fits: list_modules, then list_endpoints for a module, 
 Two companies share the ERP: HOUZS (default) and 2990 (the 2990's POS). Pass company "2990" to sales_summary, delivery_summary, search, fetch or erp_get for 2990 data, if this person may see it.
 Money in the ERP is integer sen (RM x 100) unless a field says RM. Dates are Malaysia time.
 If a call says "not available to your role" or "You don't have permission", tell the person they do not have permission for that data.
-ACTIONS (only booking a meeting, sending an email, replying to a Mail Center email and adding a note to a service case; never orders, money, stock, prices, payroll, approvals or deletes): call propose_meeting, propose_email, propose_mail_reply or propose_note, show the person the summary it returns word for word, and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. If they want changes, propose again. If a tool says an action is switched off, tell them their admin has not turned it on.`;
+ACTIONS (only booking a meeting, sending an email, replying to a Mail Center email and adding a note to a service case; never orders, money, stock, prices, payroll, approvals or deletes): call propose_meeting, propose_email, propose_mail_reply or propose_note, show the person the summary it returns word for word, and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. If they want changes, propose again. If a tool says an action is switched off, tell them their admin has not turned it on.
+${HOWTO_INSTRUCTIONS}
+${SCREEN_INSTRUCTIONS}`;
 
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 const actionHint = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
@@ -399,6 +405,9 @@ export const MCP_TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   ...ROUND3_TOOLS,
+  ...HOWTO_TOOLS,
+  ...SCREEN_TOOLS,
+  SHOW_ME_TOOL,
 ];
 
 /** Who an in-process read runs for: the Worker env, its execution context and the public origin links are built on. */
@@ -846,12 +855,41 @@ const callsEarlierInThisBatch = new WeakMap<Identity, number>();
 /** JSON-RPC requests in one POST. Calls earlier in a batch are counted against the rate limit too: their log rows are written after the reply. */
 export const MAX_BATCH = 10;
 
-async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+const toBase64 = (bytes: Uint8Array): string => {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+
+async function showMeTool(c: Context<HonoEnv>, id: Identity, args: Record<string, unknown>): Promise<Outcome & { image: ImageItem | null }> {
+  const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim().slice(0, 300) : undefined);
+  const hit = resolveShot({ path: s("path"), guide_id: s("guide_id"), label: s("label"), step: typeof args.step === "number" ? args.step : undefined });
+  const asked = [s("guide_id"), s("path"), s("label")].filter(Boolean).join(" ");
+  if (!hit) {
+    return { result: text(JSON.stringify({ matched: false, message: "No screenshot for that yet. Use the page link from how_to / where_is instead; it highlights the button on the real page." })), status: 200, note: "no-guide", target: redactQuestion(asked || "show_me"), image: null };
+  }
+  const origin = originOf(c);
+  const res = await fetch(`${origin}/help-shots/${hit.shot.file}`);
+  if (!res.ok) return { result: text(JSON.stringify(showMeText(hit, origin, null))), status: 200, note: `shot fetch ${res.status}`, target: `show_me ${hit.page}`, image: null };
+  const b64 = toBase64(new Uint8Array(await res.arrayBuffer()));
+  const caption = `Press "${hit.label}" (test data, real layout)`;
+  const key = randomToken(32);
+  const expiresAt = new Date(Date.now() + EXPORT_TTL_MS).toISOString();
+  await c.env.POD_BUCKET.put(`${EXPORT_PREFIX}${key}.html`, annotatedHtml(annotatedSvg(hit, b64, caption), caption), {
+    httpMetadata: { contentType: "text/html; charset=utf-8" },
+    customMetadata: { expiresAt, userId: String(id.user.id), doc: `show_me:${hit.page}` },
+  });
+  const link = `${origin}/api/mcp/export/${key}`;
+  return { result: text(JSON.stringify(showMeText(hit, origin, link))), status: 200, note: "", target: `show_me ${hit.page} ${hit.label}`.slice(0, 200), image: { type: "image", data: b64, mimeType: "image/webp" } };
+}
+
+async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult | { content: (ToolResult["content"][number] | ImageItem)[]; isError?: boolean }> {
   const t0 = Date.now();
   let status = 200;
   let note = "";
   let target = "";
   let result: ToolResult;
+  let image: ImageItem | null = null;
   const company = companyArg(args);
   const tag = company ? `[${company}] ` : "";
   try {
@@ -863,6 +901,14 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       result = text(overLimit, true);
       status = 429;
       note = RATE_LIMITED_NOTE;
+    } else if (isHowtoTool(name)) {
+      ({ result, status, note, target } = runHowtoTool({ user: id.user, origin: originOf(c) }, name, args));
+    } else if (name === "show_me") {
+      const o = await showMeTool(c, id, args);
+      ({ result, status, note, target } = o);
+      image = o.image;
+    } else if (isScreenTool(name)) {
+      ({ result, status, note, target } = runScreenTool({ user: id.user, origin: originOf(c) }, name, args));
     } else if (isRound3Tool(name)) {
       const run = () => runRound3Tool({ read: (p, q) => readValue(c, token, p, q, company), origin: originOf(c), userId: id.user.id, bucket: c.env.POD_BUCKET, now: t0 }, name, args);
       const o = cacheKey ? await cachedAnswer(cacheKey, t0, run, cacheTtlFor(name)) : await run();
@@ -935,7 +981,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   } catch {
     await done;
   }
-  return result;
+  return image && !result.isError ? { ...result, content: [...result.content, image] } : result;
 }
 
 async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: RpcReq): Promise<unknown> {
@@ -955,13 +1001,13 @@ async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: Rp
     case "resources/list":
       return reply({ resources: [] });
     case "prompts/list":
-      return reply({ prompts: [...PROMPTS, ...visibleRolePrompts(id.user, await actionSwitches(c.env.DB))] });
+      return reply({ prompts: [...PROMPTS, ...visibleRolePrompts(id.user, await actionSwitches(c.env.DB)), ...HOWTO_PROMPTS, ...SCREEN_PROMPTS] });
     case "prompts/get": {
       const pname = String(m.params?.name ?? "");
       const pargs = (m.params?.arguments as Record<string, unknown> | undefined) ?? {};
-      const ptext = promptText(pname, pargs) ?? rolePromptText(pname, pargs);
+      const ptext = promptText(pname, pargs) ?? rolePromptText(pname, pargs) ?? howtoPromptText(pname, pargs) ?? screenPromptText(pname, pargs);
       if (ptext === null) return { jsonrpc: "2.0", id: m.id ?? null, error: { code: -32602, message: `Unknown prompt: ${pname}` } };
-      return reply({ description: [...PROMPTS, ...ROLE_PROMPTS].find((x) => x.name === pname)?.description ?? "", messages: [{ role: "user", content: { type: "text", text: ptext } }] });
+      return reply({ description: [...PROMPTS, ...ROLE_PROMPTS, ...HOWTO_PROMPTS, ...SCREEN_PROMPTS].find((x) => x.name === pname)?.description ?? "", messages: [{ role: "user", content: { type: "text", text: ptext } }] });
     }
     default:
       if (m.id === undefined || m.id === null || (m.method ?? "").startsWith("notifications/")) return null;

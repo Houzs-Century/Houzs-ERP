@@ -345,6 +345,15 @@ export function companyCodeMap(c: CompanyScopeCtx): Map<number, string> {
   return new Map(rows.map((r) => [r.id, r.code]));
 }
 
+/** The short company name a cross-company sheet prints beside a line: `Houzs`, `2990s`, else the code. */
+export function companyShortLabel(code: string | null): string | null {
+  const c = (code ?? "").trim();
+  if (!c) return null;
+  if (c.toUpperCase() === "HOUZS") return "Houzs";
+  if (c === "2990") return "2990s";
+  return c;
+}
+
 /**
  * PER-COMPANY: filter a supabase-js query to the active company. No-op when the
  * active company is unresolved. Returns the builder so the caller can keep

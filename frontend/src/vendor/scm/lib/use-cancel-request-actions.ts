@@ -93,7 +93,7 @@ export function useCancelRequestActions(
     const remark = await askApprove({
       title: final ? `Approve and cancel ${row.doc_number}?` : `Give level-1 approval to cancel ${row.doc_number}?`,
       body: final
-        ? 'This is the final approval. The document is cancelled on your signature.'
+        ? `This is the final approval. The document is cancelled on your signature.${docTypeOfRow(row) === 'so' ? ' Its refund requests waiting for approval are approved with it, so Finance can pay them back.' : ''}`
         : 'Level 2 still has to approve after you. Nothing is cancelled yet.',
       confirmLabel: final ? 'Approve & cancel' : 'Approve (level 1)',
       danger: final,

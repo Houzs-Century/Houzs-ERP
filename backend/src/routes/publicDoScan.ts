@@ -26,9 +26,10 @@
 // resolver reports rather than on anything in the request:
 //
 //   kind 'do'    one delivery order      one rung, one document
-//   kind 'trip'  one packing list        the SAME rung, applied to every
-//                                        delivery order on the run, in stop_no
-//                                        order, ONE AT A TIME
+//   kind 'trip'  one packing list        "SCAN WHEN FULLY LOADED": every
+//                                        delivery order on the run to Loaded
+//                                        (DISPATCHED) and no other rung, in
+//                                        stop_no order, ONE AT A TIME (2026-11-27)
 //
 // SEQUENTIALLY, NEVER IN PARALLEL, and this is bought experience rather than
 // caution. Hookka wrote the reason down after paying for it (its delivery page,
@@ -108,6 +109,12 @@ import {
   type TripScanMember,
 } from '../scm/lib/do-scan-token';
 import {
+  loadLorryDayMembers,
+  packingSheetTitle,
+  type LorryDayMember,
+  type ResolvedLorryDayScan,
+} from '../scm/lib/lorry-day-scan';
+import {
   doScanStep,
   doScanBlockReason,
   doScanConfirmation,
@@ -116,6 +123,20 @@ import {
   type DoScanStep,
 } from '../scm/shared/do-scan-ladder';
 import { patchDeliveryOrderStatusHandler } from '../scm/routes/delivery-orders-mfg';
+import {
+  LORRY_LOAD_DONE,
+  LORRY_LOAD_TARGET,
+  decideLorryLoad,
+  dominantPlate,
+  sheetLoadHeadline,
+} from '../scm/lib/lorry-load-scan';
+import {
+  checkPackingScanStep,
+  fmtMalaysiaTime,
+  markSheetLoaded,
+  markSheetPrepared,
+  nextPackingScanStep,
+} from '../scm/lib/packing-scan-steps';
 
 export const publicDoScan = new Hono<{ Bindings: Env }>();
 
@@ -176,77 +197,200 @@ async function buildSummary(sb: any, r: ResolvedDoScan): Promise<PublicDoSummary
   };
 }
 
+// -- THE PACKING LIST: "SCAN WHEN FULLY LOADED" ---------------------------------
+// Owner, 2026-11-27: "QR code scan了就是全部loaded了". The packing-list scan has ONE
+// meaning: every delivery order on the sheet becomes Loaded (DB DISPATCHED). It never
+// confirms a Draft (that takes stock out and is the office's call), never moves
+// anything past Loaded and never moves anything back. scm/lib/lorry-load-scan.ts
+// decides each drop; the write is the office writer's, the same as "Mark Loaded".
+// Drops are written one at a time with `expectFrom`, so a drop that moved on since
+// the read is refused rather than dragged back, and a second scan writes nothing.
+// Two kinds of sheet carry this QR: a trip (scm.trips, its stops) and a lorry-day
+// sheet (scm.packing_scan_sets, the DO ids printed on it, mig 20261128T0100). Both
+// become one ScanSheet and run through the same code. On a trip the lorry plate
+// (headline only) is the crew plate most drops carry, and a failed read of it falls
+// back to the packing-list number; on a lorry-day sheet it is the printed plate, and
+// a DO whose crew plate changed since printing is left alone (MOVED).
 type PublicTripMember = {
   stopNo: number;
   doNumber: string | null;
+  customerName: string | null;
   status: string | null;
-  step: { status: string; label: string; note: string } | null;
-  blockReason: string | null;
+  willLoad: boolean;
+  note: string;
+};
+
+type SheetKind = 'trip' | 'lorry_day' | 'region_day';
+
+type ScanSheet = {
+  kind: SheetKind;
+  title: string;
+  region: string | null;
+  twoStep: ResolvedLorryDayScan | null;
+  companyId: number;
+  tripNo: string | null;
+  sheetDate: string | null;
+  sheetStatus: string;
+  lorryPlate: string | null;
+  members: LorryDayMember[];
 };
 
 type PublicTripSummary = {
-  kind: 'trip';
-  tripNo: string;
+  kind: SheetKind;
+  mode: 'load_all';
+  tripNo: string | null;
   tripDate: string | null;
+  lorryPlate: string | null;
+  region: string | null;
+  title: string;
+  nextStep: 'prepare' | 'load' | 'done' | null;
+  preparedAt: string | null;
+  preparedAtText: string;
+  loadedAt: string | null;
+  loadedAtText: string;
   status: string;
   step: { status: string; label: string; note: string } | null;
   blockReason: string | null;
   members: PublicTripMember[];
 };
 
-const FOREIGN_MEMBER_REASON =
-  'This drop is on another company\'s books, so this sheet cannot move it. Call the office.';
+const LOAD_ALL_LABEL = 'Mark whole lorry loaded';
+const LOAD_ALL_NOTE =
+  'Press this once everything on this packing list is on the lorry. Every confirmed delivery order on it is marked Loaded. Stock is not touched: it left when each delivery order was confirmed.';
+const LOAD_NOTHING_NOTE =
+  'Nothing on this packing list will change status (see each line below). Pressing still records the time it was loaded.';
+const PREPARE_LABEL = 'Mark packing list prepared';
+const PREPARE_NOTE =
+  'Press this when everything on this packing list is picked and ready. It only records the prepared time; no delivery order changes. Scan the same QR again when the lorry is loaded.';
 
-function nextRunStep(members: PublicTripMember[]): PublicTripMember['step'] | null {
-  let best: PublicTripMember['step'] | null = null;
-  let bestIdx = Number.POSITIVE_INFINITY;
-  for (const m of members) {
-    if (!m.step) continue;
-    const idx = doScanRungIndex(m.status);
-    if (idx >= 0 && idx < bestIdx) { bestIdx = idx; best = m.step; }
-    else if (best === null) best = m.step;
-  }
-  return best;
+type ScanDb = ReturnType<typeof getSupabaseService>;
+
+async function lorryPlateFor(sb: ScanDb, companyId: number, members: TripScanMember[]): Promise<string | null> {
+  const ids = members.filter((m) => !m.foreign).map((m) => m.doId);
+  if (ids.length === 0) return null;
+  const { data, error } = await scopeToCompanyId(
+    sb.from('delivery_order_crew').select('do_id, lorry_plate').in('do_id', ids),
+    companyId,
+  );
+  if (error) return null;
+  return dominantPlate((data as Array<{ lorry_plate: string | null }>).map((r) => r.lorry_plate));
 }
 
-async function buildTripSummary(
-  sb: any,
-  trip: ResolvedTripScan,
-  loaded: TripScanMember[],
-): Promise<PublicTripSummary> {
-  const members: PublicTripMember[] = loaded.map((m) => {
-    if (m.foreign) {
-      return { stopNo: m.stopNo, doNumber: null, status: null, step: null, blockReason: FOREIGN_MEMBER_REASON };
-    }
-    const step = doScanStep(m.status, m.onHold);
-    return {
-      stopNo: m.stopNo,
-      doNumber: m.doNumber,
-      status: String(m.status ?? ''),
-      step: step ? { status: step.status, label: step.label, note: step.note } : null,
-      blockReason: doScanBlockReason(m.status, m.onHold),
-    };
-  });
-  const step = nextRunStep(members);
+async function tripSheet(sb: ScanDb, trip: ResolvedTripScan, members: TripScanMember[]): Promise<ScanSheet> {
+  const lorryPlate = await lorryPlateFor(sb, trip.companyId, members);
   return {
     kind: 'trip',
+    title: lorryPlate ? `Lorry ${lorryPlate}` : `Packing list ${trip.tripNo}`,
+    region: null,
+    twoStep: null,
+    companyId: trip.companyId,
     tripNo: trip.tripNo,
-    tripDate: trip.tripDate,
-    status: String(trip.status ?? ''),
-    step,
-    blockReason: step
-      ? null
-      : members.length === 0
-        ? 'There is nothing on this packing list yet. Call the office.'
-        : 'Nothing on this run is waiting for a scan right now.',
+    sheetDate: trip.tripDate,
+    sheetStatus: String(trip.status ?? ''),
+    lorryPlate,
+    members: members.map((m) => ({ ...m, movedReason: null })),
+  };
+}
+
+function lorryDaySheet(set: ResolvedLorryDayScan, members: LorryDayMember[]): ScanSheet {
+  const isRegion = set.sheetKind === 'region';
+  return {
+    kind: isRegion ? 'region_day' : 'lorry_day',
+    title: packingSheetTitle(set),
+    region: isRegion ? set.region : null,
+    twoStep: set,
+    companyId: set.companyId,
+    tripNo: null,
+    sheetDate: set.deliveryDate,
+    sheetStatus: '',
+    lorryPlate: set.lorryPlate,
     members,
   };
 }
 
+type SheetToken =
+  | { kind: 'trip'; row: ResolvedTripScan }
+  | { kind: 'lorry_day'; row: ResolvedLorryDayScan };
+
+async function loadSheet(sb: ScanDb, found: SheetToken): Promise<ScanSheet | null> {
+  if (found.kind === 'trip') {
+    const loaded = await loadTripScanMembers(sb, found.row);
+    return loaded.status === 'ok' ? tripSheet(sb, found.row, loaded.members) : null;
+  }
+  const loaded = await loadLorryDayMembers(sb, found.row);
+  return loaded.status === 'ok' ? lorryDaySheet(found.row, loaded.members) : null;
+}
+
+const decideMember = (m: LorryDayMember) => decideLorryLoad(m.status, m.onHold, m.foreign, m.movedReason);
+
+function buildTripSummary(sheet: ScanSheet): PublicTripSummary {
+  const decided = sheet.members.map((m) => ({ m, d: decideMember(m) }));
+  const next = sheet.twoStep ? nextPackingScanStep(sheet.twoStep.preparedAt, sheet.twoStep.loadedAt) : null;
+  const members: PublicTripMember[] = decided.map(({ m, d }) => ({
+    stopNo: m.stopNo,
+    doNumber: m.doNumber,
+    customerName: m.customerName,
+    status: m.foreign ? null : String(m.status ?? ''),
+    willLoad: d.action === 'write' && next !== 'done',
+    note: d.action === 'write'
+      ? next === 'prepare' ? 'Will be marked Loaded at the loaded scan.' : 'Will be marked Loaded.'
+      : d.message,
+  }));
+  const anyToLoad = members.some((m) => m.willLoad);
+  const allLoaded = decided.length > 0
+    && decided.every(({ d }) => d.action === 'skip' && d.outcome !== 'BLOCKED' && d.outcome !== 'MOVED');
+  const alreadyLoaded = decided.filter(({ d }) => d.action === 'skip' && d.outcome === 'ALREADY_DONE').length;
+  const times = {
+    region: sheet.region,
+    title: sheet.title,
+    nextStep: next,
+    preparedAt: sheet.twoStep?.preparedAt ?? null,
+    preparedAtText: fmtMalaysiaTime(sheet.twoStep?.preparedAt ?? null),
+    loadedAt: sheet.twoStep?.loadedAt ?? null,
+    loadedAtText: fmtMalaysiaTime(sheet.twoStep?.loadedAt ?? null),
+  };
+  const head = {
+    kind: sheet.kind,
+    mode: 'load_all' as const,
+    tripNo: sheet.tripNo,
+    tripDate: sheet.sheetDate,
+    lorryPlate: sheet.lorryPlate,
+    ...times,
+    status: sheet.sheetStatus,
+  };
+  if (next === 'prepare') {
+    return { ...head, step: { status: 'prepare', label: PREPARE_LABEL, note: PREPARE_NOTE }, blockReason: null, members };
+  }
+  if (next === 'load') {
+    return {
+      ...head,
+      step: { status: LORRY_LOAD_TARGET, label: LOAD_ALL_LABEL, note: anyToLoad ? LOAD_ALL_NOTE : LOAD_NOTHING_NOTE },
+      blockReason: null,
+      members,
+    };
+  }
+  if (next === 'done') return { ...head, step: null, blockReason: null, members };
+  return {
+    ...head,
+    step: anyToLoad ? { status: LORRY_LOAD_TARGET, label: LOAD_ALL_LABEL, note: LOAD_ALL_NOTE } : null,
+    blockReason: anyToLoad
+      ? null
+      : members.length === 0
+        ? 'There is nothing on this packing list yet. Call the office.'
+        : allLoaded
+          ? 'Everything on this lorry is already loaded. Nothing to do.'
+          : `Nothing left that this scan can load: ${alreadyLoaded} of ${members.length} already loaded. See each line below, and call the office about the rest.`,
+    members,
+  };
+}
+
+const sheetLabel = (found: SheetToken) =>
+  found.kind === 'trip'
+    ? found.row.tripNo
+    : `${found.row.sheetKind === 'region' ? `Region ${found.row.region}` : `Lorry ${found.row.lorryPlate}`} ${found.row.deliveryDate}`;
+
 const OFF_RUNG_SINGLE =
   'This delivery order has moved on since this page was opened. Reload the page to see its next step.';
-const OFF_RUNG_RUN =
-  'This drop is at a different step from the rest of the run. Scan its own delivery order to move it.';
 const OFF_RUNG_BATCH =
   'This delivery order is at a different step from the one you pressed, so it was not moved.';
 
@@ -296,7 +440,7 @@ async function advanceOneDocument(
     };
   }
 
-  const written = await advanceThroughOfficeWriter(c, sb, resolved, step.status);
+  const written = await advanceThroughOfficeWriter(c, sb, resolved, step.status, null);
   if (!written.ok) {
     console.warn('[public-do-scan] advance refused', {
       status: written.status, code: written.code, doNumber: resolved.doNumber,
@@ -407,9 +551,9 @@ publicDoScan.post('/batch/lookup', async (c) => {
       });
       continue;
     }
-    if (found.kind === 'trip') {
+    if (found.kind !== 'do') {
       lines.push({
-        token, doNumber: found.row.tripNo, status: String(found.row.status ?? ''),
+        token, doNumber: sheetLabel(found), status: null,
         step: null, blockReason: TRIP_IN_BATCH_REASON, outcome: 'BLOCKED',
       });
       continue;
@@ -482,9 +626,9 @@ publicDoScan.post('/batch/advance', async (c) => {
       });
       continue;
     }
-    if (found.kind === 'trip') {
+    if (found.kind !== 'do') {
       lines.push({
-        token, doNumber: found.row.tripNo, status: String(found.row.status ?? ''),
+        token, doNumber: sheetLabel(found), status: null,
         step: null, blockReason: null, outcome: 'BLOCKED', message: TRIP_IN_BATCH_REASON,
       });
       continue;
@@ -532,10 +676,10 @@ publicDoScan.get('/:token', async (c) => {
   const found = await resolveScanToken(sb, token);
   if (found.status === 'read_failed') return readFailed(c);
   if (found.status === 'unknown') return unknownToken(c);
-  if (found.kind === 'trip') {
-    const loaded = await loadTripScanMembers(sb, found.row);
-    if (loaded.status === 'read_failed') return readFailed(c);
-    return c.json(await buildTripSummary(sb, found.row, loaded.members));
+  if (found.kind !== 'do') {
+    const sheet = await loadSheet(sb, found);
+    if (!sheet) return readFailed(c);
+    return c.json(buildTripSummary(sheet));
   }
   return c.json({ kind: 'do', ...(await buildSummary(sb, found.row)) });
 });
@@ -549,10 +693,11 @@ publicDoScan.post('/:token/advance', async (c) => {
   const tokenLimited = await checkRateLimit(c, 'do_scan_doc', token, PER_TOKEN_MAX, WINDOW_SEC);
   if (tokenLimited) return tokenLimited;
 
-  const body = (await c.req.json().catch(() => ({}))) as { to?: unknown };
+  const body = (await c.req.json().catch(() => ({}))) as { to?: unknown; step?: unknown };
   const wanted = typeof body.to === 'string' ? body.to.trim().toUpperCase() : '';
   const TARGETS = doScanLadderOrder().slice(1);
-  if (!wanted || !TARGETS.includes(wanted.toLowerCase())) {
+  const namesLadderStep = !!wanted && TARGETS.includes(wanted.toLowerCase());
+  if (!namesLadderStep && body.step === undefined) {
     return c.json({
       error: 'step_required',
       message: 'This scan did not name a step this delivery order can take. Reload the page and try again.',
@@ -564,10 +709,60 @@ publicDoScan.post('/:token/advance', async (c) => {
   if (found.status === 'read_failed') return readFailed(c);
   if (found.status === 'unknown') return unknownToken(c);
 
-  if (found.kind === 'trip') {
-    const loaded = await loadTripScanMembers(sb, found.row);
-    if (loaded.status === 'read_failed') return readFailed(c);
-    return c.json(await advanceWholeRun(c, sb, found.row, loaded.members, wanted));
+  if (found.kind === 'lorry_day') {
+    const set = found.row;
+    const check = checkPackingScanStep(body.step, wanted || null, set.preparedAt, set.loadedAt);
+    if (!check.ok) return c.json({ error: check.code, message: check.message }, check.status);
+    if (check.step === 'prepare') {
+      const stamped = check.already
+        ? { status: 'ok' as const, at: set.preparedAt ?? '' }
+        : await markSheetPrepared(sb, set, new Date().toISOString());
+      if (stamped.status === 'read_failed') return readFailed(c);
+      const title = packingSheetTitle(set);
+      return c.json({
+        kind: set.sheetKind === 'region' ? 'region_day' : 'lorry_day',
+        mode: 'prepare',
+        outcome: check.already ? 'ALREADY_DONE' : 'DONE',
+        headline: `${title}: packing list prepared`,
+        message: `Prepared at ${fmtMalaysiaTime(stamped.at)}. Scan the same QR again when the lorry is loaded.`,
+        preparedAt: stamped.at,
+        preparedAtText: fmtMalaysiaTime(stamped.at),
+      });
+    }
+    const sheet = await loadSheet(sb, found);
+    if (!sheet) return readFailed(c);
+    const result = await loadWholeLorry(c, sb, sheet);
+    const stamped = await markSheetLoaded(sb, set, new Date().toISOString());
+    const loadedAt = stamped.status === 'ok' ? stamped.at : null;
+    return c.json({
+      ...result,
+      message: loadedAt
+        ? result.message
+        : [result.message, 'The loaded time could not be saved. Scan again to record it; nothing will be loaded twice.'].filter(Boolean).join(' '),
+      preparedAt: set.preparedAt,
+      preparedAtText: fmtMalaysiaTime(set.preparedAt),
+      loadedAt,
+      loadedAtText: fmtMalaysiaTime(loadedAt),
+    });
+  }
+
+  if (!namesLadderStep) {
+    return c.json({
+      error: 'step_required',
+      message: 'This scan did not name a step this delivery order can take. Reload the page and try again.',
+    }, 400);
+  }
+
+  if (found.kind !== 'do') {
+    if (wanted !== LORRY_LOAD_TARGET) {
+      return c.json({
+        error: 'load_only',
+        message: 'This packing list only records that the lorry is fully loaded. Reload the page.',
+      }, 400);
+    }
+    const sheet = await loadSheet(sb, found);
+    if (!sheet) return readFailed(c);
+    return c.json(await loadWholeLorry(c, sb, sheet));
   }
 
   const resolved = found.row;
@@ -584,6 +779,7 @@ async function advanceThroughOfficeWriter(
   sb: unknown,
   resolved: ResolvedDoScan,
   to: string,
+  expectFrom: string | null,
 ): Promise<{ ok: true } | { ok: false; status: number; code: string }> {
   const vars = new Map<string, unknown>([
     ['supabase', sb],
@@ -598,7 +794,7 @@ async function advanceThroughOfficeWriter(
     env: c.env,
     req: {
       param: (k: string) => (k === 'id' ? resolved.id : undefined),
-      json: async () => ({ status: to }),
+      json: async () => (expectFrom === null ? { status: to } : { status: to, expectFrom }),
     },
     get: (k: string) => vars.get(k),
     set: (k: string, v: unknown) => { vars.set(k, v); },
@@ -625,62 +821,86 @@ async function advanceThroughOfficeWriter(
 type MemberOutcome = {
   stopNo: number;
   doNumber: string | null;
-  outcome: 'DONE' | 'ALREADY_DONE' | 'BLOCKED' | 'FAILED';
+  customerName: string | null;
+  outcome: 'DONE' | 'ALREADY_DONE' | 'PAST' | 'BLOCKED' | 'MOVED' | 'FAILED';
   from: string | null;
   to?: string;
+  status: string | null;
   message: string;
 };
 
-async function advanceWholeRun(
+const WRITER_REFUSED: Record<string, string> = {
+  status_changed: 'its status changed while this scan was running. Scan again.',
+};
+
+async function loadWholeLorry(
   c: Context<{ Bindings: Env }>,
-  sb: unknown,
-  trip: ResolvedTripScan,
-  members: TripScanMember[],
-  wanted: string,
+  sb: ScanDb,
+  sheet: ScanSheet,
 ): Promise<{
-  kind: 'trip'; tripNo: string; outcome: 'DONE' | 'PARTIAL' | 'NOTHING';
-  to: string; message: string; members: MemberOutcome[];
+  kind: SheetKind; mode: 'load_all'; tripNo: string | null; lorryPlate: string | null; region: string | null;
+  outcome: 'DONE' | 'PARTIAL' | 'NOTHING'; to: string; headline: string; message: string;
+  total: number; loaded: number; moved: number; members: MemberOutcome[];
 }> {
   const results: MemberOutcome[] = [];
 
-  for (const m of members) {
-    if (m.foreign) {
+  for (const m of sheet.members) {
+    const base = { stopNo: m.stopNo, doNumber: m.doNumber, customerName: m.customerName };
+    const d = decideMember(m);
+    if (d.action === 'skip') {
+      const seen = m.foreign ? null : d.from;
+      results.push({ ...base, outcome: d.outcome, from: seen, status: seen, message: d.message });
+      continue;
+    }
+    if (m.companyId === null) {
+      results.push({ ...base, outcome: 'BLOCKED', from: null, status: null, message: 'Not loaded: this delivery order is not covered by this packing list. Call the office.' });
+      continue;
+    }
+    const written = await advanceThroughOfficeWriter(
+      c, sb, { ...memberAsDo(m), companyId: m.companyId }, LORRY_LOAD_TARGET, d.from,
+    );
+    if (!written.ok) {
+      console.warn('[public-do-scan] lorry load refused', {
+        tripNo: sheet.tripNo, lorryPlate: sheet.lorryPlate, stopNo: m.stopNo, status: written.status, code: written.code,
+      });
       results.push({
-        stopNo: m.stopNo, doNumber: null, outcome: 'BLOCKED', from: null,
-        message: FOREIGN_MEMBER_REASON,
+        ...base, outcome: 'FAILED', from: d.from, status: d.from,
+        message: `Not loaded: ${WRITER_REFUSED[written.code] ?? 'the office system would not record it. Call the office and quote this delivery order number.'}`,
       });
       continue;
     }
-    const decided = await advanceOneDocument(
-      c, sb, { ...memberAsDo(m), companyId: trip.companyId }, wanted, OFF_RUNG_RUN,
-    );
-    if (decided.outcome === 'FAILED') {
-      console.warn('[public-do-scan] run member refused', {
-        tripNo: trip.tripNo, stopNo: m.stopNo, code: decided.code,
-      });
-    }
     results.push({
-      stopNo: m.stopNo,
-      doNumber: m.doNumber,
-      outcome: decided.outcome,
-      from: decided.from,
-      ...(decided.to ? { to: decided.to } : {}),
-      message: decided.outcome === 'FAILED'
-        ? 'The office system would not record this drop. Call the office and quote this delivery order number.'
-        : decided.message,
+      ...base, outcome: 'DONE', from: d.from, to: LORRY_LOAD_TARGET, status: LORRY_LOAD_TARGET,
+      message: LORRY_LOAD_DONE,
     });
   }
 
   const moved = results.filter((r) => r.outcome === 'DONE').length;
-  const stuck = results.filter((r) => r.outcome === 'BLOCKED' || r.outcome === 'FAILED').length;
+  const loaded = moved + results.filter((r) => r.outcome === 'ALREADY_DONE').length;
+  const past = results.filter((r) => r.outcome === 'PAST').length;
+  const stuck = results.filter((r) => r.outcome === 'BLOCKED' || r.outcome === 'MOVED' || r.outcome === 'FAILED').length;
   const outcome = stuck > 0 ? 'PARTIAL' as const : moved > 0 ? 'DONE' as const : 'NOTHING' as const;
-  const message =
-    outcome === 'DONE'
-      ? `All ${moved} ${moved === 1 ? 'drop' : 'drops'} recorded.`
-      : outcome === 'PARTIAL'
-        ? `${moved} recorded, ${stuck} not moved — check the list below and call the office about those.`
-        : 'Nothing on this run needed this step.';
-  return { kind: 'trip', tripNo: trip.tripNo, outcome, to: wanted, message, members: results };
+  const lorryPlate = sheet.lorryPlate;
+  const message = [
+    past > 0 ? `${past} already further along and left as ${past === 1 ? 'it is' : 'they are'}.` : '',
+    stuck > 0 ? `${stuck} not loaded: see the list below and call the office about ${stuck === 1 ? 'it' : 'them'}.` : '',
+    moved === 0 && stuck === 0 && loaded > 0 ? 'Nothing changed: it was all loaded already.' : '',
+  ].filter(Boolean).join(' ');
+  return {
+    kind: sheet.kind,
+    mode: 'load_all',
+    tripNo: sheet.tripNo,
+    lorryPlate,
+    region: sheet.region,
+    outcome,
+    to: LORRY_LOAD_TARGET,
+    headline: sheetLoadHeadline(sheet.title, loaded, results.length),
+    message,
+    total: results.length,
+    loaded,
+    moved,
+    members: results,
+  };
 }
 
 function memberAsDo(m: TripScanMember): ResolvedDoScan {

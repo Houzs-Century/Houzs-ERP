@@ -266,6 +266,20 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
     expect(origins.find((o) => o.itemCode === SKU)!.assignments.map((a) => a.soDocNo)).toEqual(['SO-SHIPPED']);
   });
 
+  it('a CANCELLED sales order is never named as Assigned SO or provenance, even when it is the stored link', async () => {
+    const f = fixture();
+    f.delivery_orders = [];
+    f.delivery_order_items = [];
+    f.inventory_lot_consumptions = [];
+    for (const h of f.mfg_sales_orders!) if (h.doc_no === 'SO-STORED') h.status = 'CANCELLED';
+
+    const out = await resolvePoSoCoveragePerSkuForPos(instrument(makeFakePostgrest(f, RELATIONSHIPS)).sb, ctx(), [PO_ID], null);
+
+    const sku = out.get(PO_ID)?.find((o) => o.itemCode === SKU);
+    const named = [...(sku?.assignments ?? []), ...(sku?.provenance ?? [])].map((a) => a.soDocNo);
+    expect(named).not.toContain('SO-STORED');
+  });
+
   it('reads each table exactly as many times as it did before the reads were re-ordered', async () => {
     const db = makeFakePostgrest(fixture(), RELATIONSHIPS);
     const inst = instrument(db);

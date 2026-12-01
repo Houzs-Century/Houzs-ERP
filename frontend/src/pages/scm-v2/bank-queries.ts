@@ -204,6 +204,8 @@ export const invalidateAfterBankPosting = (qc: ReturnType<typeof useQueryClient>
 /** A card payment no merchant report has carried — one a bank movement may take
     in itself, its difference going to the charges account (owner 2026-11-17). */
 export type BankCardPayment = {
+  /** cash: keyed as cash — a CDM deposit, or a transfer the till keyed as cash (owner 2026-11-30); takes no charge. */
+  kind: 'card' | 'cash';
   source: 'SOPAY' | 'SIPAY';
   id: string;
   docNo: string;
@@ -240,9 +242,9 @@ export const useBankCardPayments = (enabled: boolean) => useQuery({
 export const useMatchWithCards = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ lineId, jeNos, cardPayments }: { lineId: number; jeNos: string[]; cardPayments: Array<{ source: 'SOPAY' | 'SIPAY'; id: string }> }) =>
-      authedFetch<{ ok: boolean; status: string; jeNo: string; chargeSen: number; chargePct: number; bankSen: number; feeAccountCode: string }>(
-        `/accounting/bank/lines/${lineId}/match-with-cards`, { method: 'POST', body: JSON.stringify({ jeNos, cardPayments }) },
+    mutationFn: ({ lineId, lineIds, jeNos, cardPayments }: { lineId: number; lineIds: number[]; jeNos: string[]; cardPayments: Array<{ source: 'SOPAY' | 'SIPAY'; id: string }> }) =>
+      authedFetch<{ ok: boolean; status: string; jeNo: string; chargeSen: number; chargePct: number; bankSen: number; feeAccountCode: string | null }>(
+        `/accounting/bank/lines/${lineId}/match-with-cards`, { method: 'POST', body: JSON.stringify({ jeNos, cardPayments, lineIds }) },
       ),
     onSuccess: () => invalidateAfterBankPosting(qc),
   });

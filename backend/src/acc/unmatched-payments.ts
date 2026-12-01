@@ -35,9 +35,13 @@
 // A transfer carries its entry's number, so the screen can name the bank line
 // Bank money in offers that entry to — the same thing seen from the bank.
 //
+// Cash is listed too (owner 2026-11-30: 我的umatch 那边没有包括cash, 然后recon
+// 时也要包括cash, 因为sales person可能会放错). A payment keyed as cash may be a
+// CDM deposit, a transfer or a swipe the salesperson put under the wrong
+// method, so it waits here until a bank credit takes it in (Bank statements,
+// acc/bank-card-settle) or a merchant report line is confirmed with it.
+//
 // Not listed, on purpose:
-//   cash      — it books to the cash account, which takes no statement, so
-//               there is nothing to match it against;
 //   imported  — AutoCount carry-overs, never booked here;
 //   converted — money moved between two orders, not money received;
 //   cancelled orders — the watch list's rule (owner 2026-09-12: cancel SO 就
@@ -45,6 +49,9 @@
 //   previous records — a payment the owner checked and marked as the previous
 //               system's (owner 2026-11-11; acc/previous-payments), listed on
 //               its own instead.
+//   money another company holds — a transfer into its bank or a swipe on its
+//               terminal, marked on this screen (owner 2026-11-30;
+//               acc/money-at-company), listed on its own too.
 //
 // The decision is `classifyUnmatched`, a pure function; `loadUnmatchedPayments`
 // only gathers the facts it decides from. Every read fails CLOSED — a list
@@ -58,6 +65,7 @@ import { jeNosOf } from './bank';
 import { keyedAs, merchantNamesOf } from './merchant-names';
 import { loadPreviousKeys, previousKey } from './previous-payments';
 import { loadBankCardKeys } from './bank-card-settled';
+import { loadMoneyAtKeys } from './money-at-company-keys';
 
 export type PaymentSource = 'SOPAY' | 'SIPAY';
 
@@ -68,7 +76,8 @@ export type UnmatchedState =
   | 'CARD_NO_MERCHANT'
   | 'TRANSFER_NOT_BOOKED'
   | 'TRANSFER_NOT_MATCHED'
-  | 'TRANSFER_NO_STATEMENT';
+  | 'TRANSFER_NO_STATEMENT'
+  | 'CASH_NOT_MATCHED';
 
 /** The merchant report a card payment's line is on. */
 export type UnmatchedReport = {
@@ -88,9 +97,9 @@ export type UnmatchedPayment = {
       应该不太对，应该是collected by 的人); null when nobody was recorded. */
   collectedByName: string | null;
   paidOn: string;
-  kind: 'card' | 'transfer';
+  kind: 'card' | 'transfer' | 'cash';
   /** card: the bank the payment was keyed with (null = none, 未标);
-      transfer: its sub-type (TNG, Bank Transfer …). */
+      transfer: its sub-type (TNG, Bank Transfer …); cash: null. */
   channel: string | null;
   amountSen: number;
   reference: string | null;
@@ -105,6 +114,9 @@ export type UnmatchedPayment = {
   statementUpTo: string | null;
   jeNo: string | null;
   report: UnmatchedReport | null;
+  /** The card terminal the report line claiming this payment names (owner 2026-11-27:
+      这里我要显示terminal id); null when no line claims it or the line names none. */
+  terminalId: string | null;
 };
 
 type DocRef = { ref: string | null; customer_so_no: string | null };
@@ -129,7 +141,7 @@ export type PaymentFact = {
 
 /** What the two reconciliations have said, keyed `${source}:${id}` where a payment is meant. */
 export type MatchFacts = {
-  merchantClaims: Map<string, { confirmed: boolean; batchId?: number | null }>;
+  merchantClaims: Map<string, { confirmed: boolean; batchId?: number | null; terminalId?: string | null }>;
   reports?: Map<number, Omit<UnmatchedReport, 'batchId'>>;
   activeMerchants: Set<string>;
   entries: Map<string, { jeNo: string; accountCode: string | null }>;
@@ -139,9 +151,9 @@ export type MatchFacts = {
 
 const CARD_METHODS: ReadonlySet<string> = new Set<PaymentMethodCode>(['merchant', 'installment']);
 /** The methods this list reads: every payment method (the ONE vocabulary,
-    scm/shared/payment-methods) but cash, which has nothing to match — see the
-    header. imported / converted are not payment methods there at all. */
-export const LISTED_METHODS: readonly PaymentMethodCode[] = PAYMENT_METHOD_CODES.filter((m) => m !== 'cash');
+    scm/shared/payment-methods), cash included — see the header. imported /
+    converted are not payment methods there at all. */
+export const LISTED_METHODS: readonly PaymentMethodCode[] = [...PAYMENT_METHOD_CODES];
 
 export const dayGap = (from: string, to: string): number =>
   Math.max(0, Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000));
@@ -173,9 +185,14 @@ export function classifyUnmatched(payments: readonly PaymentFact[], facts: Match
       ageDays: dayGap(p.paidOn, today),
       jeNo: null,
       report: null,
+      terminalId: null,
     };
     const claim = facts.merchantClaims.get(key);
     if (claim?.confirmed) continue;
+    if (p.method === 'cash') {
+      out.push({ ...base, kind: 'cash', channel: null, state: 'CASH_NOT_MATCHED', bankAccountCode: null, statementUpTo: null });
+      continue;
+    }
     if (CARD_METHODS.has(p.method)) {
       const tag = tagOf(p.merchantProvider);
       const on = claim?.batchId == null ? undefined : facts.reports?.get(claim.batchId);
@@ -183,7 +200,10 @@ export function classifyUnmatched(payments: readonly PaymentFact[], facts: Match
       const state: UnmatchedState = claim ? 'CARD_TO_CONFIRM'
         : tag !== null && !keyedAs(tag, [...facts.activeMerchants]) ? 'CARD_NO_MERCHANT'
         : 'CARD_NOT_REPORTED';
-      out.push({ ...base, kind: 'card', channel: tag, state, bankAccountCode: null, statementUpTo: null, report: claim ? report : null });
+      out.push({
+        ...base, kind: 'card', channel: tag, state, bankAccountCode: null, statementUpTo: null,
+        report: claim ? report : null, terminalId: claim?.terminalId ?? null,
+      });
       continue;
     }
     if (p.method !== 'transfer') continue;
@@ -290,13 +310,14 @@ async function readMerchantFacts(sb: any, companyId: number, paymentIds: string[
   if (links.error) return { ok: false, reason: `settlement links: ${links.error.message}` };
   const rowIds = [...new Set(links.data.map((l) => Number(l.settlement_row_id)).filter((n) => Number.isInteger(n)))];
   const lines = await chunkIn<Record<string, any>, number>(rowIds, (batch, lo, hi) => sb.from('acc_settlement_rows')
-    .select('id, batch_id, confirmed_at, posted_je_no')
+    .select('id, batch_id, confirmed_at, posted_je_no, terminal_id')
     .eq('company_id', companyId).in('id', batch).order('id').range(lo, hi));
   if (lines.error) return { ok: false, reason: `settlement lines: ${lines.error.message}` };
   const confirmedLine = new Set(lines.data
     .filter((r) => r.confirmed_at != null || r.posted_je_no != null)
     .map((r) => Number(r.id)));
   const batchOfLine = new Map(lines.data.map((r) => [Number(r.id), Number(r.batch_id)]));
+  const terminalOfLine = new Map(lines.data.map((r) => [Number(r.id), r.terminal_id == null ? null : String(r.terminal_id)]));
 
   const batchIds = [...new Set([...batchOfLine.values()].filter((n) => Number.isInteger(n)))];
   const [batchRows, reportLines] = await Promise.all([
@@ -330,6 +351,7 @@ async function readMerchantFacts(sb: any, companyId: number, paymentIds: string[
     merchantClaims.set(key, {
       confirmed: confirmed || (had?.confirmed ?? false),
       batchId: batchId === undefined || !Number.isInteger(batchId) ? null : batchId,
+      terminalId: terminalOfLine.get(Number(l.settlement_row_id)) ?? had?.terminalId ?? null,
     });
   }
   return { ok: true, merchantClaims, activeMerchants, reports };
@@ -392,7 +414,7 @@ async function readTransferFacts(sb: any, companyId: number, transferKeys: Array
   return { ok: true, entries, onTheBank, statementUpTo };
 }
 
-/** Every card and transfer payment dated in [from, to] that is not matched yet. */
+/** Every card, transfer and cash payment dated in [from, to] that is not matched yet. */
 export async function loadUnmatchedPayments(
   sb: any,
   companyId: number,
@@ -401,11 +423,13 @@ export async function loadUnmatchedPayments(
   const [pay, previous] = await Promise.all([readPayments(sb, companyId, window.from, window.to), loadPreviousKeys(sb, companyId)]);
   if (!pay.ok) return pay;
   if (!previous.ok) return previous;
-  const banked = await loadBankCardKeys(sb, companyId, [
+  const listed = [
     ...pay.so.map((r) => ({ source: 'SOPAY', id: String(r.id) })),
     ...pay.si.map((r) => ({ source: 'SIPAY', id: String(r.id) })),
-  ]);
+  ];
+  const [banked, elsewhere] = await Promise.all([loadBankCardKeys(sb, companyId, listed), loadMoneyAtKeys(sb, companyId, listed)]);
   if (!banked.ok) return banked;
+  if (!elsewhere.ok) return elsewhere;
   const parties = await readParties(sb, companyId, pay.so, pay.si);
   if (!parties.ok) return parties;
 
@@ -414,7 +438,7 @@ export async function loadUnmatchedPayments(
     const paidOn = isoDay(r.paid_at);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)) return;
     if (previous.keys.has(previousKey(source, String(r.id)))) return;
-    if (banked.keys.has(`${source}:${String(r.id)}`)) return;
+    if (banked.keys.has(`${source}:${String(r.id)}`) || elsewhere.keys.has(`${source}:${String(r.id)}`)) return;
     facts.push({
       source, id: String(r.id), docNo, customerName: customer, salespersonName: salesperson,
       collectedByName: parties.staffName.get(String(r.collected_by ?? '')) ?? null, docRef, paidOn,
@@ -433,7 +457,7 @@ export async function loadUnmatchedPayments(
     take('SIPAY', r, inv?.number ?? String(r.sales_invoice_id ?? ''), inv?.customer ?? null, null, inv?.docRef ?? null);
   }
 
-  const merchantIds = [...new Set(facts.filter((f) => CARD_METHODS.has(f.method) || f.method === 'transfer').map((f) => f.id))];
+  const merchantIds = [...new Set(facts.filter((f) => CARD_METHODS.has(f.method) || f.method === 'transfer' || f.method === 'cash').map((f) => f.id))];
   const transferKeys = facts.filter((f) => f.method === 'transfer').map((f) => ({ source: f.source, id: f.id }));
   const merchant = merchantIds.length > 0
     ? await readMerchantFacts(sb, companyId, merchantIds)

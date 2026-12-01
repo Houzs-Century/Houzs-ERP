@@ -20,7 +20,7 @@ import {
   settlementConfirmRow, settlementConfirmGroup, settlementConfirmMatched, settlementIgnoreRow, settlementWatchlist, settlementFindPayments,
   settlementBatchReceived, settlementInTransit, settlementRowUnconfirm,
   settlementMaintenance, settlementMaintenanceMerchant, settlementMaintenanceBank,
-  settlementReleaseRow, settlementRematch,
+  settlementReleaseRow, settlementRematch, settlementExport,
 } from '../src/scm/routes/accounting-settlement';
 import { postBatchReceipt } from '../src/acc/settlement';
 
@@ -86,6 +86,7 @@ function harness(tables: Record<string, Row[]>, perms: readonly string[] = [GL_P
   app.post('/settlement/batches', settlementUpload as never);
   app.get('/settlement/batches', settlementBatches as never);
   app.get('/settlement/batches/:id', settlementBatchDetail as never);
+  app.get('/settlement/batches/:id/export', settlementExport as never);
   app.post('/settlement/batches/:id/confirm-matched', settlementConfirmMatched as never);
   app.post('/settlement/rows/:id/confirm', settlementConfirmRow as never);
   app.post('/settlement/rows/confirm-together', settlementConfirmGroup as never);
@@ -462,6 +463,27 @@ describe('confirming is the moment of posting', () => {
     expect(adjLines.find((l) => l.account_code === '326-0000')).toMatchObject({ credit_sen: 25416 });
   });
 
+  /* Owner 2026-11-28: 把它加去每一笔的费用里面，根据那时候说的算法去算 — each line reads
+     its share of the statement charge, by gross, largest remainder (chargeSharesOf). */
+  test('each line of a report carries its share of the statement charge by gross; the shares add up to it; the CSV fee carries it', async () => {
+    const { app, sb } = harness({ mfg_sales_order_payments: [soPayment()] });
+    const up = await (await upload(app, { acquirerCode: 'MBB', fileName: 'aug.csv', content: STATEMENT })).json() as { batchId: number };
+    sb.tables.acc_settlement_batches[0].adjustment_sen = 25416;
+    const body = await (await app.request(`/settlement/batches/${up.batchId}`)).json() as { rows: Array<{ line_no: number; gross_sen: number; fee_sen: number; charge_share_sen: number }> };
+    const byGross = Object.fromEntries(body.rows.map((r) => [r.gross_sen, r]));
+    /* 25,416 over 1,000.00 + 777.00: 14,302.76 and 11,113.24, the sen left over to the larger remainder. */
+    expect(byGross[100000]).toMatchObject({ fee_sen: 1500, charge_share_sen: 14303 });
+    expect(byGross[77700]).toMatchObject({ fee_sen: 1100, charge_share_sen: 11113 });
+    expect(body.rows.reduce((t, r) => t + r.charge_share_sen, 0)).toBe(25416);
+    const csv = await (await app.request(`/settlement/batches/${up.batchId}/export`)).text();
+    expect(csv).toContain(',1000.00,158.03,841.97,');
+    expect(csv).toContain(',777.00,122.13,654.87,');
+    /* A report with no statement charge: every share is 0, the fee as printed. */
+    sb.tables.acc_settlement_batches[0].adjustment_sen = 0;
+    const plain = await (await app.request(`/settlement/batches/${up.batchId}`)).json() as { rows: Array<{ charge_share_sen: number }> };
+    expect(plain.rows.map((r) => r.charge_share_sen)).toEqual([0, 0]);
+  });
+
   /* The RM 1,000.00 payment against the RM 777.00 line — and the screen's own
      figure is not what is compared: the payment's amount in the books is
      (docs/bugs/0792), so a browser claiming 777.00 changes nothing. */
@@ -479,10 +501,10 @@ describe('confirming is the moment of posting', () => {
   });
 
   /* docs/bugs/0792 — "Find the sale" lets a person pick ANY card payment, so
-     the confirm reads each one back: not in this company's books, or not a
-     card payment, is a refusal the operator can read, not a 500. */
-  test('a payment the books do not hold, or a cash one, is refused by name', async () => {
-    const { app, sb } = harness({ mfg_sales_order_payments: [soPayment(), soPayment({ id: 'cash1', so_doc_no: 'SO-2608-002', method: 'cash', merchant_provider: null, amount_sen: 77700 })] });
+     the confirm reads each one back: not in this company's books, or a
+     transfer, is a refusal the operator can read, not a 500. */
+  test('a payment the books do not hold, or a transfer, is refused by name', async () => {
+    const { app, sb } = harness({ mfg_sales_order_payments: [soPayment(), soPayment({ id: 'tr1', so_doc_no: 'SO-2608-002', method: 'transfer', merchant_provider: null, amount_sen: 77700 })] });
     await upload(app, { acquirerCode: 'MBB', fileName: 'aug.csv', content: STATEMENT });
     const unmatched = sb.tables.acc_settlement_rows.find((r) => r.bucket === 'UNMATCHED')!;
 
@@ -492,12 +514,44 @@ describe('confirming is the moment of posting', () => {
     expect(ghost.status).toBe(409);
     expect(await ghost.json()).toMatchObject({ error: 'payment_not_found' });
 
-    const cash = await post(app, `/settlement/rows/${unmatched.id}/confirm`, {
+    const transfer = await post(app, `/settlement/rows/${unmatched.id}/confirm`, {
+      payments: [{ source: 'SOPAY', id: 'tr1', docNo: 'SO-2608-002', amountSen: 77700 }],
+    });
+    expect(transfer.status).toBe(409);
+    expect(await transfer.json()).toMatchObject({ error: 'not_card_payment' });
+    expect(sb.tables.journal_entries).toHaveLength(0);
+  });
+
+  /* Owner 2026-11-30 (recon 时也要包括cash, 因为sales person可能会放错): a swipe the
+     till keyed as cash is found and confirmed like a card payment — it becomes
+     card with the merchant's tag, and its money leaves the cash account for the
+     merchant's clearing account, so cash in hand no longer counts it. */
+  test('a swipe keyed as cash confirms the line, becomes card and leaves the cash account', async () => {
+    const { app, sb } = harness({
+      accounts: [...CHART, { account_code: '320-0000', account_name: 'CASH IN HAND', account_type: 'ASSET', parent_code: null, is_active: true, company_id: CO }],
+      mfg_sales_order_payments: [soPayment(), soPayment({ id: 'cash1', so_doc_no: 'SO-2608-002', method: 'cash', merchant_provider: null, approval_code: null, amount_sen: 77700, account_sheet: 'Cash' })],
+      journal_entries: [{ id: 'je-cash1', company_id: CO, je_no: 'JE-2608-0002', entry_date: '2026-08-01', source_type: 'SOPAY', source_doc_no: 'cash1', posted: true, reversed: false }],
+      journal_entry_lines: [
+        { journal_entry_id: 'je-cash1', company_id: CO, line_no: 1, account_code: '320-0000', debit_sen: 77700, credit_sen: 0 },
+        { journal_entry_id: 'je-cash1', company_id: CO, line_no: 2, account_code: '300-0000', debit_sen: 0, credit_sen: 77700 },
+      ],
+    });
+    await upload(app, { acquirerCode: 'MBB', fileName: 'aug.csv', content: STATEMENT });
+    const unmatched = sb.tables.acc_settlement_rows.find((r) => r.bucket === 'UNMATCHED')!;
+
+    const found = (await (await app.request(`/settlement/rows/${unmatched.id}/find?q=`)).json()) as { payments: Array<{ id: string; method: string; possible: boolean }> };
+    expect(found.payments.find((p) => p.id === 'cash1')).toMatchObject({ method: 'cash', possible: true });
+
+    const res = await post(app, `/settlement/rows/${unmatched.id}/confirm`, {
       payments: [{ source: 'SOPAY', id: 'cash1', docNo: 'SO-2608-002', amountSen: 77700 }],
     });
-    expect(cash.status).toBe(409);
-    expect(await cash.json()).toMatchObject({ error: 'not_card_payment' });
-    expect(sb.tables.journal_entries).toHaveLength(0);
+    expect(res.status).toBe(200);
+    expect(sb.tables.mfg_sales_order_payments.find((p) => p.id === 'cash1')).toMatchObject({ method: 'merchant', merchant_provider: 'MBB' });
+    const move = sb.tables.journal_entries.find((e) => e.source_type === 'SETTLEMOVE')!;
+    expect(move).toMatchObject({ source_doc_no: `SETTLEMOVE-${unmatched.id}`, entry_date: '2026-08-01' });
+    const legs = sb.tables.journal_entry_lines.filter((l) => l.journal_entry_id === move.id).map((l) => [l.account_code, l.debit_sen, l.credit_sen]);
+    expect(legs).toEqual(expect.arrayContaining([['326-0000', 77700, 0], ['320-0000', 0, 77700]]));
+    expect(legs).toHaveLength(2);
   });
 
   test('GET rows/:id/find lists the company card payments by document, the exact gross marked possible', async () => {
@@ -1485,5 +1539,32 @@ describe('the merchant fee account is chosen, not assumed', () => {
     const res = await patch(app, '/settlement/maintenance/merchant', { companyId: CO, code: 'MBB', feeAccountCode: '999-9999' });
     expect(res.status).toBe(400);
     expect(String(((await res.json()) as Row).message)).toMatch(/not in this company/);
+  });
+});
+
+/* Owner 2026-11-27 (我上传的merchant report 应该是有terminal id 的 → 往后上传后都要
+   保存起来): each line keeps the card terminal its report names. */
+describe('the card terminal each report line names is kept', () => {
+  test('the upload stores each line\'s terminal and opening the report hands it back', async () => {
+    const { app, sb } = harness({ mfg_sales_order_payments: [soPayment()] });
+    const res = await upload(app, {
+      acquirerCode: 'MBB', fileName: 'with-terminals.csv', content: [
+        'TERMINAL ID:,10000009',
+        'Txn Date,Approval Code,Gross,MDR,TID',
+        '01/08/2026,A1,1000.00,15.00,10000008',
+        '01/08/2026,ZZ9,777.00,11.00,',
+      ].join('\n'),
+    });
+    expect(res.status).toBe(200);
+    expect(sb.tables.acc_settlement_rows.map((r) => [r.ref, r.terminal_id])).toEqual([['A1', '10000008'], ['ZZ9', '10000009']]);
+    const { batchId } = await res.json() as { batchId: number };
+    const detail = await (await app.request(`/settlement/batches/${batchId}`)).json() as { rows: Array<{ ref: string; terminal_id: string | null }> };
+    expect(detail.rows.map((r) => [r.ref, r.terminal_id])).toEqual([['A1', '10000008'], ['ZZ9', '10000009']]);
+  });
+
+  test('a report that names no terminal stores none', async () => {
+    const { app, sb } = harness({ mfg_sales_order_payments: [soPayment()] });
+    expect((await upload(app, { acquirerCode: 'MBB', fileName: 'aug.csv', content: STATEMENT })).status).toBe(200);
+    expect(sb.tables.acc_settlement_rows.map((r) => r.terminal_id)).toEqual([null, null]);
   });
 });
