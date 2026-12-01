@@ -2009,7 +2009,7 @@ async function soLinkTargetRefusal(
       return {
         body: {
           error: 'so_header_closed',
-          reason: `Sales Order ${row.doc_no} is ${soStatus === 'CANCELLED' ? 'cancelled' : 'closed'}, so there is nothing left to buy for it. Pick a line on a live order, or leave the source blank.`,
+          reason: `Sales Order ${row.doc_no} is ${soStatus === 'CANCELLED' ? 'cancelled' : 'closed'}, so a purchase order line cannot be linked to it. Pick a line on a live order, or leave the source blank.`,
           soDocNo: row.doc_no,
           soStatus,
         },
