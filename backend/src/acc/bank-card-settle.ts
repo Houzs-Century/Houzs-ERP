@@ -23,7 +23,7 @@
 import { postJournal, reverseJournal } from './engine';
 import { resolveRoles } from './rules';
 import { planCardMatch, tickedNoun, type CardForMatch, type CardMatchPlan, type EntryForMatch } from './bank-card-match';
-import { BANK_CARD_TABLE, bankCardRowsOfLine, loadBankCardKeys } from './bank-card-settled';
+import { BANK_CARD_TABLE, bankCardRowsOfLine, loadBankCardKeys, type BankCardRow } from './bank-card-settled';
 import { CARD_METHODS } from './settlement';
 import { loadPreviousKeys } from './previous-payments';
 import { formaliseReceiptsForBankMatch, formaliseReceiptsForSettlement } from './receipts';
@@ -256,14 +256,38 @@ export async function settleCardsOnBankLine(sb: Sb, companyId: number, input: Se
   return { ok: true, jeNo: posted.jeNo, plan, feeAccountCode: accounts.feeAccountCode };
 }
 
+/** How many of a movement's claims are payments that took a customer deposit (acc/customer-deposits): their
+    receipts sit on the deposit account, so letting the claims go alone would strand them there. */
+async function depositUsesAmong(sb: Sb, companyId: number, rows: readonly BankCardRow[]): Promise<{ ok: true; n: number } | { ok: false; reason: string }> {
+  const jeNos = [...new Set(rows.map((r) => r.je_no).filter((j): j is string => j != null))];
+  if (jeNos.length === 0) return { ok: true, n: 0 };
+  const deposit = (await resolveRoles(sb, companyId)).CUSTOMER_DEPOSITS;
+  const jes = await chunkIn<Row>(jeNos, (b, f, t) => sb.from('journal_entries').select('id, je_no')
+    .eq('company_id', companyId).in('je_no', b).order('id').range(f, t));
+  if (jes.error) return { ok: false, reason: `the entries of this movement's payments: ${jes.error.message}` };
+  if (jes.data.length === 0) return { ok: true, n: 0 };
+  const legs = await chunkIn<Row>(jes.data.map((e) => String(e.id)), (b, f, t) => sb.from('journal_entry_lines').select('journal_entry_id')
+    .eq('company_id', companyId).eq('account_code', deposit).gt('credit_sen', 0).in('journal_entry_id', b).order('id').range(f, t));
+  if (legs.error) return { ok: false, reason: `the entries of this movement's payments: ${legs.error.message}` };
+  const offDeposit = new Set(legs.data.map((l) => String(l.journal_entry_id)));
+  const depositJeNos = new Set(jes.data.filter((e) => offDeposit.has(String(e.id))).map((e) => String(e.je_no)));
+  return { ok: true, n: rows.filter((r) => r.je_no != null && depositJeNos.has(r.je_no)).length };
+}
+
 /** Undo: the SETTLECARD journal reversed on its own date and the claims let go,
-    so the payments go back to waiting for a report. Nothing to do is no failure. */
+    so the payments go back to waiting for a report. Nothing to do is no failure.
+    Refused while payments that took a customer deposit hang on the movement. */
 export async function undoCardSettlement(sb: Sb, companyId: number, bankLineId: number): Promise<
   { ok: true; undone: number; jeNo: string | null } | { ok: false; reason: string }
 > {
   const rows = await bankCardRowsOfLine(sb, companyId, bankLineId);
   if (!rows.ok) return rows;
   if (rows.rows.length === 0) return { ok: true, undone: 0, jeNo: null };
+  const deposits = await depositUsesAmong(sb, companyId, rows.rows);
+  if (!deposits.ok) return deposits;
+  if (deposits.n > 0) {
+    return { ok: false, reason: `${deposits.n} payment(s) took the customer deposit on this movement — undo them first on Payments not matched yet (From deposit)` };
+  }
   const sourceDocNo = `${SETTLECARD}-${bankLineId}-${Math.min(...rows.rows.map((r) => Number(r.id)))}`;
   const reversed = await reverseJournal(sb, {
     sourceType: SETTLECARD, sourceDocNo, companyId, onOriginalDate: true,
