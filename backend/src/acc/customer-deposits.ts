@@ -152,10 +152,10 @@ export async function useCustomerDeposit(sb: Sb, companyId: number, input: {
       return refuse(409, 'payment_reconciled', `${name}: ${plan.ok ? plan.move?.blocked ?? 'its entry moved meanwhile' : plan.reason} — nothing was kept.`);
     }
     const from = plan.move.fromAccount;
-    const { data: claimed, error: claimErr } = await sb.from(BANK_CARD_TABLE).insert({
+    const { data: claimed, error: claimErr } = await sb.from(BANK_CARD_TABLE).insert([{
       company_id: companyId, bank_line_id: d.bankLineId, payment_source: p.source, payment_id: p.id, doc_no: p.docNo,
       gross_sen: p.amountSen, clearing_account_code: from, received_on: d.bankedOn, je_no: d.jeNo, created_by: input.actor,
-    }).select('id');
+    }]).select('id');
     const claimId = Number(((Array.isArray(claimed) ? claimed : []) as Array<{ id: number }>)[0]?.id ?? NaN);
     if (claimErr || !Number.isFinite(claimId)) {
       if (!claimErr) await sb.from(BANK_CARD_TABLE).delete().eq('company_id', companyId).eq('je_no', d.jeNo).eq('payment_source', p.source).eq('payment_id', p.id);

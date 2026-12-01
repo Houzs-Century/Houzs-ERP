@@ -256,8 +256,6 @@ export async function settleCardsOnBankLine(sb: Sb, companyId: number, input: Se
   return { ok: true, jeNo: posted.jeNo, plan, feeAccountCode: accounts.feeAccountCode };
 }
 
-/** How many of a movement's claims are payments that took a customer deposit (acc/customer-deposits): their
-    receipts sit on the deposit account, so letting the claims go alone would strand them there. */
 async function depositUsesAmong(sb: Sb, companyId: number, rows: readonly BankCardRow[]): Promise<{ ok: true; n: number } | { ok: false; reason: string }> {
   const jeNos = [...new Set(rows.map((r) => r.je_no).filter((j): j is string => j != null))];
   if (jeNos.length === 0) return { ok: true, n: 0 };
@@ -276,7 +274,8 @@ async function depositUsesAmong(sb: Sb, companyId: number, rows: readonly BankCa
 
 /** Undo: the SETTLECARD journal reversed on its own date and the claims let go,
     so the payments go back to waiting for a report. Nothing to do is no failure.
-    Refused while payments that took a customer deposit hang on the movement. */
+    Refused while payments that took a customer deposit hang on the movement (acc/customer-deposits):
+    their receipts sit on the deposit account, and letting the claims go alone would strand them there. */
 export async function undoCardSettlement(sb: Sb, companyId: number, bankLineId: number): Promise<
   { ok: true; undone: number; jeNo: string | null } | { ok: false; reason: string }
 > {
