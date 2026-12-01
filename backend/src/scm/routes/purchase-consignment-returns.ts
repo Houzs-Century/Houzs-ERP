@@ -12,6 +12,7 @@ import {
   sortSoLinesByGroupRank,
 } from '../shared/so-line-display';
 import { writeMovements, defaultWarehouseId, resolveWarehouseLotBatches } from '../lib/inventory-movements';
+import { withReversalRefs } from '../lib/reversal-pairing';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
@@ -145,8 +146,11 @@ async function resyncPcReturnInventory(sb: any, returnId: string, performedBy: s
   }
 
   if (writes.length === 0) return [];
-  const res = await writeMovements(sb, writes, (header as { company_id?: number | null }).company_id ?? null);
-  if (res.ok) await reconcileUncostedAfterIn(sb, writes, performedBy);
+  const resyncCompanyId = (header as { company_id?: number | null }).company_id ?? null;
+  const paired = await withReversalRefs(sb, writes, { sourceDocTypes: ['PC_RETURN', 'STOCK_TRANSFER'], docId: returnId, companyId: resyncCompanyId });
+  if (!paired.ok) return [paired.reason];
+  const res = await writeMovements(sb, paired.rows, resyncCompanyId);
+  if (res.ok) await reconcileUncostedAfterIn(sb, paired.rows, performedBy);
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
     await recomputeAllocationAfterSave(sb, 'purchase-consignment-return');

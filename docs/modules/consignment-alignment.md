@@ -16,6 +16,7 @@ The consignment chain has no invoice document — there is no fact an `INVOICED`
 ## Statuses and flow
 
 - CO today only ever reaches `CONFIRMED` (on create) or `CANCELLED` (list right-click) — the shared enum accepts all nine Sales Order values (`ON_HOLD`, `IN_PRODUCTION`, `READY_TO_SHIP`, `SHIPPED`, `DELIVERED`, `INVOICED` included) but nothing writes them.
+- Cancelling a CN refills the exact lots its ship-out drew; cancelling a consignment return empties the lot it created and is refused (409 `goods_already_moved`) when those goods moved on (`lib/reversal-pairing.ts`, migration 20261201T2100).
 - CN today only ever reaches `DISPATCHED` (written at create — consignment goods count as "out" the moment the note is raised, there is no `LOADED`/confirm step) or `CANCELLED`.
 - `READY_TO_SHIP` and `DELIVERED` have no automation for CO: `so-stock-allocation.ts` and `so-delivery-sync.ts` do not read any consignment table.
 - PCO / PCR already accept `ON_HOLD` in their shared enum (inherited from the PO/GRN migrations) but no button anywhere sets it yet.

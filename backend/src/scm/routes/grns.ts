@@ -13,6 +13,8 @@ import { createDraftGrnsFromPoItemsCore, type GrnFromPoItemsContext } from '../l
 import { getSupabaseService } from '../../db/supabase';
 import { noteGrnScanAccepted } from '../lib/grn-scan-review';
 import { writeMovements, defaultWarehouseId } from '../lib/inventory-movements';
+import { withReversalRefs } from '../lib/reversal-pairing';
+import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { grnHasDownstream } from '../lib/downstream-lock';
 import { isPoLineOverReceived, qtyCapRefusal } from '../lib/qty-cap';
@@ -1599,8 +1601,8 @@ export const cancelGrnCommand = async (
   }>;
 
   if (!migratedNoStock) {
-    const consumedLock = await grnReverseWouldGoNegative(sb, head.warehouse_id, lineList);
-    if (consumedLock) return refuseWithoutWriting(c, consumedLock, 409);
+    const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['GRN'], docId: id, docNo: head.grn_number, companyId: co.companyId });
+    if (moved) return refuseWithoutWriting(c, moved.body, moved.status);
   }
 
   const { data: updRow, error: updErr } = await scopeToCompanyId(sb.from('grns')
@@ -1642,7 +1644,8 @@ export const cancelGrnCommand = async (
         warehouseId, grnId: id, grnNumber: head.grn_number, performedBy: user.id,
       }, await bk.loadOwnBucketKeys(sb, 'GRN', id, 'IN', activeCompanyId(c) ?? null));
       if (movements.length > 0) {
-        const wrote = await writeMovements(sb, movements, activeCompanyId(c));
+        const paired = await withReversalRefs(sb, movements, { sourceDocTypes: ['GRN'], docId: id, companyId: activeCompanyId(c) ?? null });
+        const wrote = paired.ok ? await writeMovements(sb, paired.rows, activeCompanyId(c)) : { ok: false, reason: paired.reason };
         if (!wrote.ok) {
           cancelErrors.push(
             `Stock reversal FAILED (${movements.length} row(s)): ${wrote.reason ?? 'unknown'}. ` +
@@ -2336,7 +2339,8 @@ grns.patch('/:id/items/:itemId', async (c) => {
     }
     if (movements.length > 0) {
       try {
-        const wrote = await writeMovements(sb, movements, activeCompanyId(c));
+        const paired = await withReversalRefs(sb, movements, { sourceDocTypes: ['GRN'], docId: grnId, companyId: activeCompanyId(c) ?? null });
+        const wrote = paired.ok ? await writeMovements(sb, paired.rows, activeCompanyId(c)) : { ok: false, reason: paired.reason };
         if (!wrote.ok) editMovementErrors.push(`stock ${wrote.reason ?? 'unknown'}`);
         await reconcileUncostedAfterIn(sb, movements, user.id);
         try {
@@ -2471,7 +2475,7 @@ grns.delete('/:id/items/:itemId', async (c) => runScmPgCommand(c, async (
       const batchNo: string | null = l.purchase_order_item_id
         ? (batchMap.get(l.purchase_order_item_id) ?? null)
         : null;
-      const wrote = await writeMovements(sb, [{
+      const deleteRows = await withReversalRefs(sb, [{
         movement_type: 'OUT' as const,
         warehouse_id: warehouseId,
         item_code: l.item_code,
@@ -2484,7 +2488,9 @@ grns.delete('/:id/items/:itemId', async (c) => runScmPgCommand(c, async (
         source_doc_no: (grnHeader as { grn_number: string } | null)?.grn_number ?? grnId,
         performed_by: user.id,
         notes: 'GRN line deleted — reversing receipt',
-      }], activeCompanyId(c));
+      }], { sourceDocTypes: ['GRN'], docId: grnId, companyId: activeCompanyId(c) ?? null });
+      if (!deleteRows.ok) return refuseWithoutWriting(c, { error: 'stock_reversal_failed', message: 'The received stock could not be read back, so the line was NOT removed. Please try again.', reason: deleteRows.reason }, 503);
+      const wrote = await writeMovements(sb, deleteRows.rows, activeCompanyId(c));
       if (!wrote.ok) return refuseWithoutWriting(c, { error: 'stock_reversal_failed', message: 'The received stock could not be taken back out, so the line was NOT removed. Please try again.', reason: wrote.reason ?? 'unknown' }, 500);
       /* DURABLE: queues with the OUT above, and is NOT caught - a failed
          enqueue must fail the delete. docs/modules/grn.md 7c. */

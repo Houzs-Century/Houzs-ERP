@@ -48,6 +48,7 @@
 // ----------------------------------------------------------------------------
 
 import { yymmFor } from '../../services/documentRefs';
+import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -1031,7 +1032,8 @@ export const reopenStockTakeHandler = async (c: any) => {
 };
 stockTakes.patch('/:id/reopen', reopenStockTakeHandler);
 
-stockTakes.patch('/:id/reverse', async (c) => {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono context, exported so the reverse guard is testable (same as postStockTakeHandler).
+export const reverseStockTakeHandler = async (c: any) => {
   const sb = c.get('supabase');
   const user = c.get('user');
   const id = c.req.param('id');
@@ -1041,6 +1043,13 @@ stockTakes.patch('/:id/reverse', async (c) => {
 
   const pf = await assertAuditWritable(sb, { entityType: 'STOCK_TAKE', entityId: id, action: 'REVERSE', companyId: co.companyId });
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
+
+  const { data: pre, error: preErr } = await scopeToCompanyId(sb.from('stock_takes').select('take_no, status').eq('id', id), co.companyId).maybeSingle();
+  if (preErr) return c.json({ error: 'reverse_failed', reason: preErr.message }, 500);
+  if (pre && String((pre as { status?: string | null }).status ?? '').toUpperCase() === 'POSTED') {
+    const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['STOCK_TAKE'], docId: id, docNo: String((pre as { take_no?: string | null }).take_no ?? id), companyId: co.companyId });
+    if (moved) return c.json(moved.body, moved.status);
+  }
 
   const { data: cancelled, error: cErr } = await scopeToCompanyId(sb.from('stock_takes')
     .update({ status: 'CANCELLED', cancelled_at: new Date().toISOString() })
@@ -1056,7 +1065,7 @@ stockTakes.patch('/:id/reverse', async (c) => {
   const reverserStaffId = (await callerStaffIdOf(sb, c)) ?? user.id;
 
   const { data: movs, error: mLoadErr } = await sb.from('inventory_movements')
-    .select('warehouse_id, item_code, product_name, variant_key, batch_no, qty, unit_cost_sen')
+    .select('id, warehouse_id, item_code, product_name, variant_key, batch_no, qty, unit_cost_sen, reverses_movement_id')
     .eq('source_doc_type', 'STOCK_TAKE')
     .eq('source_doc_id', id);
   if (mLoadErr) {
@@ -1065,12 +1074,13 @@ stockTakes.patch('/:id/reverse', async (c) => {
 
   const reverseRows: Array<Record<string, unknown>> = [];
   for (const m of (movs as Array<{
-    warehouse_id: string; item_code: string; product_name: string | null;
+    id: string; warehouse_id: string; item_code: string; product_name: string | null;
     variant_key: string | null; batch_no: string | null; qty: number;
-    unit_cost_sen: number | null;
+    unit_cost_sen: number | null; reverses_movement_id: string | null;
   }>) ?? []) {
-    if (!m.qty) continue;
+    if (!m.qty || m.reverses_movement_id) continue;
     reverseRows.push({
+      reverses_movement_id: m.id,
       movement_type:   'ADJUSTMENT',
       warehouse_id:    m.warehouse_id,
       item_code:    m.item_code,
@@ -1136,7 +1146,8 @@ stockTakes.patch('/:id/reverse', async (c) => {
     movementsReversed: movementErrors.length ? 0 : reverseRows.length,
     movementErrors: movementErrors.length ? movementErrors : undefined,
   });
-});
+};
+stockTakes.patch('/:id/reverse', reverseStockTakeHandler);
 
 stockTakes.delete('/:id', async (c) => {
   const sb = c.get('supabase');
