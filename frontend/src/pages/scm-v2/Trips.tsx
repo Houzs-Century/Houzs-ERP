@@ -444,6 +444,7 @@ export function Trips() {
           return n;
         })}
         onClearSelection={() => setPendingSel(new Set())}
+        onRowsSaved={null}
         sched={sched}
         drivers={drivers}
         lorries={lorries}
@@ -753,6 +754,7 @@ export function Trips() {
           orders={pendingSelectedOrders}
           onClose={() => setScheduling(false)}
           onOpenTrips={() => setScheduling(false)}
+          onApplied={null}
         />
       )}
     </div>

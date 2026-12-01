@@ -13,6 +13,9 @@ import { SetJobDateDrawer } from '../../vendor/scm/components/SetJobDateDrawer';
 import { ScheduleDpOrderDrawer } from '../../vendor/scm/components/ScheduleDpOrderDrawer';
 import { useBoardRefresh } from '../../vendor/scm/lib/board-change-poll';
 import { ScheduleTripDrawer } from '../../vendor/scm/components/ScheduleTripDrawer';
+import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
+import { UNTICK_AFTER_DEFAULT, UNTICK_AFTER_PREF_KEY, untickAfterPreference, untickSaved, type UntickAction } from '../../vendor/scm/lib/dp-untick-after';
+import { useIdentityPreference } from '../../hooks/useIdentityPreference';
 import { SendDeliveryMessageModal, SKIP_LABEL, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
 import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
 import {
@@ -134,6 +137,16 @@ export const DeliveryPlanning = () => {
   };
 
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const [untickPrefs, setUntickPrefs] = useIdentityPreference(UNTICK_AFTER_PREF_KEY, UNTICK_AFTER_DEFAULT, untickAfterPreference);
+  const untickPrefsRef = useRef(untickPrefs); untickPrefsRef.current = untickPrefs;
+  const onRowsSaved = (action: UntickAction, rowKeys: string[]) =>
+    setSel((p) => untickSaved(p, untickPrefsRef.current, action, rowKeys));
+  const scheduledKeysRef = useRef<string[]>([]);
+  const closeScheduling = () => {
+    onRowsSaved('schedule', scheduledKeysRef.current);
+    scheduledKeysRef.current = [];
+    setScheduling(false);
+  };
   const convertSos = useConvertSosToDo();
 
   const [scheduling, setScheduling] = useState(false);
@@ -485,6 +498,7 @@ export const DeliveryPlanning = () => {
               <MapPinned size={16} strokeWidth={1.75} />
               Manage regions
             </Button>
+            <UntickAfterMenu prefs={untickPrefs} onChange={setUntickPrefs} />
           </span>
         }
       />
@@ -522,6 +536,7 @@ export const DeliveryPlanning = () => {
           return n;
         })}
         onClearSelection={() => setSel(new Set())}
+        onRowsSaved={onRowsSaved}
         sched={sched}
         drivers={drivers}
         lorries={lorries}
@@ -630,8 +645,9 @@ export const DeliveryPlanning = () => {
       {scheduling && (
         <ScheduleTripDrawer
           orders={selectedOrders}
-          onClose={() => setScheduling(false)}
+          onClose={closeScheduling}
           onOpenTrips={() => navigate('/scm/trips')}
+          onApplied={(saved) => { scheduledKeysRef.current = [...scheduledKeysRef.current, ...saved.map(rowIdOf)]; }}
         />
       )}
 

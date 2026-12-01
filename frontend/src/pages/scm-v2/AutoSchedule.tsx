@@ -280,6 +280,7 @@ export const AutoSchedule = () => {
           return n;
         })}
         onClearSelection={() => setQueueSel(new Set())}
+        onRowsSaved={null}
         sched={schedule}
         drivers={drivers.data ?? []}
         lorries={lorries.data ?? []}

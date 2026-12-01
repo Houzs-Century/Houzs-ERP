@@ -37,6 +37,7 @@ import type { LayoutSeed } from '../../../lib/tableLayouts';
 import { type DriverRow } from '../lib/drivers-queries';
 import { type LorryRow } from '../lib/lorries-queries';
 import { useHelpers, type HelperRow } from '../lib/helpers-queries';
+import { type UntickAction } from '../lib/dp-untick-after';
 import { useStaffLookup } from '../../../hooks/useStaffLookup';
 import styles from './DeliveryPlanningBoard.module.css';
 import { DateField } from "./DateField";
@@ -383,7 +384,7 @@ function TextEditCell({ order, value, onCommit, placeholder, allowNonSo = false,
 type CrewSeatWrite = (order: PlanningOrder, seat: {
   driver1Id?: string | null; driver2Id?: string | null;
   helper1Id?: string | null; helper2Id?: string | null; lorryId?: string | null;
-}, onFail?: () => void) => boolean;
+}, onFail?: () => void, onSaved?: () => void) => boolean;
 
 /* Driver — a type-to-search picker (owner 2026-09-26: 可以输入搜索). SO rows write
    the DO crew (delivery_order_crew) via useAssignDoCrew, which snapshots the
@@ -675,6 +676,7 @@ export type DeliveryPlanningBoardProps = {
   onToggle: (key: string) => void;
   onToggleAll: (keys: string[], allSelected: boolean) => void;
   onClearSelection: () => void;
+  onRowsSaved: ((action: UntickAction, rowKeys: string[]) => void) | null;
 
   sched: SchedMutation;
   drivers: DriverRow[];
@@ -735,6 +737,7 @@ export function DeliveryPlanningBoard({
   onToggle,
   onToggleAll,
   onClearSelection,
+  onRowsSaved,
   sched,
   drivers,
   lorries,
@@ -780,7 +783,7 @@ export function DeliveryPlanningBoard({
   const scheduleMutate = useCallback<ScheduleMutate>((...args) => schedRef.current.mutate(...args), []);
   const updateFieldsMutate = useCallback<UpdateFieldsMutate>((...args) => updateFieldsRef.current.mutate(...args), []);
 
-  const writeCrewSeat = useCallback<CrewSeatWrite>((order, seat, onFail) => {
+  const writeCrewSeat = useCallback<CrewSeatWrite>((order, seat, onFail, onSaved) => {
     /* A DP job has no DO: its crew IS its RUN's crew. The endpoint puts a trip-less
        job on a run first (owner 2026-10-31), so the cell writes with or without a
        trip — no "Schedule…" drawer. A DP run has one driver, so driver2Id is n/a. */
@@ -792,7 +795,7 @@ export function DeliveryPlanningBoard({
         ...(seat.helper1Id !== undefined ? { helper1Id: seat.helper1Id } : {}),
         ...(seat.helper2Id !== undefined ? { helper2Id: seat.helper2Id } : {}),
       }, {
-        onSuccess: (res) => { if (res.tripStop.failed) void notifyRef.current({ title: 'Crew saved', body: `The crew saved but the job was NOT attached to its run: ${res.tripStop.reason ?? 'unknown error'}.`, tone: 'error' }); },
+        onSuccess: (res) => { onSaved?.(); if (res.tripStop.failed) void notifyRef.current({ title: 'Crew saved', body: `The crew saved but the job was NOT attached to its run: ${res.tripStop.reason ?? 'unknown error'}.`, tone: 'error' }); },
         onError: (e) => crewSaveFailed(notifyRef.current, onFail, e),
       });
       return true;
@@ -802,7 +805,7 @@ export function DeliveryPlanningBoard({
       void notifyRef.current({ title: 'Create a delivery order first', body: 'This order has no delivery order yet, so crew cannot be saved. Create a DO first.' });
       return false;
     }
-    assignCrewRef.current.mutate({ doId, ...seat }, { onError: (e) => crewSaveFailed(notifyRef.current, onFail, e) });
+    assignCrewRef.current.mutate({ doId, ...seat }, { onSuccess: () => onSaved?.(), onError: (e) => crewSaveFailed(notifyRef.current, onFail, e) });
     return true;
   }, []);
   /* HC-0191 Copy / Paste crew: copy the one ticked row's lorry + driver(s) + helper(s),
@@ -820,6 +823,7 @@ export function DeliveryPlanningBoard({
     }
     const label = [src.crew?.lorry_plate, src.crew?.driver_1_name].filter(Boolean).join(' · ');
     setCopiedCrew({ seats, fromKey: rowIdOf(src), label });
+    onRowsSaved?.('copyCrew', [rowIdOf(src)]);
     if (unresolved.length) void notify({ title: 'Copied (partly)', body: `${unresolved.join(', ')} could not be matched to the driver / lorry / helper lists and will not be pasted.` });
   };
   const pasteCrew = async () => {
@@ -835,16 +839,17 @@ export function DeliveryPlanningBoard({
     let noDo = 0;
     for (const o of targets) {
       const seats = seatsForTarget(copiedCrew.seats, o);
+      const saved = () => onRowsSaved?.('pasteCrew', [rowIdOf(o)]);
       if (isAssr(o)) {
         scheduleMutate({
           type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind,
           ...(seats.driver1Id ? { driverId: seats.driver1Id } : {}), ...(seats.lorryId ? { lorryId: seats.lorryId } : {}),
           ...(seats.helper1Id ? { helper1Id: seats.helper1Id } : {}), ...(seats.helper2Id ? { helper2Id: seats.helper2Id } : {}),
-        });
+        }, { onSuccess: saved });
       } else if (!isDp(o) && !latestDoId(o.delivery_orders)) {
         noDo += 1;
       } else {
-        writeCrewSeat(o, seats);
+        writeCrewSeat(o, seats, undefined, saved);
       }
     }
     if (noDo > 0) void notify({ title: 'Some rows skipped', body: `${noDo} row${noDo === 1 ? ' has' : 's have'} no delivery order yet, so crew cannot be saved there. Create the DO first, then paste again.` });
@@ -1586,7 +1591,10 @@ export function DeliveryPlanningBoard({
               title={`Mark ${p.label}`}
               aria-label={`Mark ${p.label}`}
               disabled={markBusy}
-              onClick={() => bulkSetMark.mutate({ rowKeys: [...selectedKeys], colour: p.token })}
+              onClick={() => {
+                const rowKeys = [...selectedKeys];
+                bulkSetMark.mutate({ rowKeys, colour: p.token }, { onSuccess: () => onRowsSaved?.('colour', rowKeys) });
+              }}
               style={{ width: 22, height: 22, borderRadius: '50%', background: p.swatch, border: '2px solid rgba(0,0,0,0.15)', cursor: 'pointer', padding: 0 }}
             />
           ))}
@@ -1595,7 +1603,10 @@ export function DeliveryPlanningBoard({
             title="Clear colour from the selected rows"
             aria-label="Clear colour"
             disabled={markBusy}
-            onClick={() => bulkClearMark.mutate([...selectedKeys])}
+            onClick={() => {
+              const rowKeys = [...selectedKeys];
+              bulkClearMark.mutate(rowKeys, { onSuccess: () => onRowsSaved?.('clearColour', rowKeys) });
+            }}
             style={{ background: 'transparent', border: 'none', color: 'var(--fg-soft, #9a9a9a)', cursor: 'pointer', fontSize: 'var(--fs-12)', textDecoration: 'underline' }}
           >
             Clear

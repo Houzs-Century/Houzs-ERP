@@ -23,6 +23,7 @@ const prefix = (candidate: string) => (key: string) => key.startsWith(candidate)
 const IDENTITY_PREFERENCE_BASES = [
   "announcements:",
   "assr:",
+  "delivery-planning:",
   "houzs-mail-prefs:",
   "houzs:assistant-launcher-pos",
   "notifications:",
