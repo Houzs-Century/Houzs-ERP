@@ -833,7 +833,7 @@ consignmentReturns.patch('/:id/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeToCompanyId(sb.from('consignment_delivery_return_items')
     .select('qty_returned, unit_price_sen, discount_sen, unit_cost_sen, item_code, item_group, description, uom, variants, notes, condition, consignment_do_item_id')
-    .eq('id', itemId), co.companyId).maybeSingle();
+    .eq('id', itemId).eq('consignment_delivery_return_id', id), co.companyId).maybeSingle();
   if (!prev) return c.json(NOT_THIS_COMPANY, 404);
 
   /* SKU wins on the EDIT half too — docs/bugs/0524. An edit that names a group,
@@ -896,7 +896,7 @@ consignmentReturns.patch('/:id/items/:itemId', async (c) => {
     if (repoint) return c.json(repoint, 409);
   }
 
-  const { error } = await scopeToCompanyId(sb.from('consignment_delivery_return_items').update(updates).eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('consignment_delivery_return_items').update(updates).eq('id', itemId).eq('consignment_delivery_return_id', id), co.companyId);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   await recomputeTotals(sb, id);
   let resyncErrs: string[] = [];
@@ -910,7 +910,7 @@ consignmentReturns.delete('/:id/items/:itemId', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   { const lock = await returnLineLock(sb, id); if (lock) return c.json(lock, 409); }
-  const { data: del, error } = await scopeToCompanyId(sb.from('consignment_delivery_return_items').delete().eq('id', itemId), co.companyId).select('id').maybeSingle();
+  const { data: del, error } = await scopeToCompanyId(sb.from('consignment_delivery_return_items').delete().eq('id', itemId).eq('consignment_delivery_return_id', id), co.companyId).select('id').maybeSingle();
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
   if (!del) return c.json(NOT_THIS_COMPANY, 404);
   await recomputeTotals(sb, id);

@@ -22,7 +22,8 @@
 //   delivery_days  = distinct trip_date where the trip has ≥1 DELIVERY stop.
 //   utilisation    = total_trips ÷ available_days  (CAN exceed 100% — multiple
 //                    trips/day; Houzs's own definition. available_days=0 → null).
-//   deliveries     = trip_stops DELIVERY on the lorry's in-range trips;
+//   deliveries     = trip_stops DELIVERY on the lorry's in-range trips (a stop
+//                    whose DO is CANCELLED counts nowhere, revenue included);
 //                    pickups=PICKUP; services=SERVICE+INSPECTION;
 //                    setup_dismantle=SETUP+DISMANTLE.
 //   orders_per_trip   = deliveries ÷ total_trips.
@@ -307,7 +308,17 @@ lorryCapacity.get('/', async (c) => {
     );
     if (stopErr) return c.json({ error: 'load_failed', reason: `trip stops: ${stopErr.message}` }, 500);
     if (stopsCut) return c.json({ error: 'range_too_large', reason: 'Too many trip stops in this range to count in full; narrow the range.' }, 400);
+    /* A cancelled DO keeps its stop on the trip, but it carries nothing: it is
+       not a delivery and not revenue on that lorry. */
+    const stopDoIds = [...new Set((stops as Array<Record<string, unknown>>).map((s) => dual<string | null>(s, 'do_id')).filter((x): x is string => !!x))];
+    const { data: cancelledDos, error: cdErr } = await chunkIn(stopDoIds, (batch, lo, hi) =>
+      scopeToCompany(sb.from('delivery_orders').select('id').in('id', batch).eq('status', 'CANCELLED'), c).order('id').range(lo, hi),
+    );
+    if (cdErr) return c.json({ error: 'load_failed', reason: `delivery order statuses: ${cdErr.message}` }, 500);
+    const cancelledDoIds = new Set((cancelledDos as Array<Record<string, unknown>>).map((d) => String(dual<string>(d, 'id'))));
     for (const s of (stops as Array<Record<string, unknown>>)) {
+      const stopDo = dual<string | null>(s, 'do_id');
+      if (stopDo && cancelledDoIds.has(stopDo)) continue;
       const tid = dual<string>(s, 'trip_id');
       const meta = tripMeta.get(tid);
       if (!meta || !meta.lorryId) continue;

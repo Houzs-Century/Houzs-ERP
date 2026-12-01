@@ -36,7 +36,7 @@ VELOCITY_CUSTOMER_ID = "23318492750001"
 AUTOCOUNT_SYNC_DISABLED = "false"
 # Stock posts in ONE database transaction (scm/lib/stock-post-tx.ts):
 #   GRN_POST_MODE: GRN post (status, recount, landed allocation, stock IN)
-#   DO_SHIP_MODE:  DO ship / confirm (status, stock OUT, rack STOCK_OUT)
+#   DO_SHIP_MODE:  DO ship / confirm (status, stock OUT, rack STOCK_OUT) and DO cancel (status, stock reversal)
 #   "atomic"   = all or nothing (the default; any other value means this too)
 #   "two-step" = the old path, each write committed on its own. Rollback switch for one release only.
 GRN_POST_MODE = "atomic"

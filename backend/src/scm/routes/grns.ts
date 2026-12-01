@@ -2143,9 +2143,9 @@ grns.patch('/:id/items/:itemId', async (c) => {
       message: `This GRN is ${grnGateStatus} — its lines can no longer be changed.` }, 409);
   }
 
-  const { data: prevRow } = await sb.from('grn_items')
+  const { data: prevRow } = await scopeToCompanyId(sb.from('grn_items')
     .select(GRN_LINE_AUDIT_SELECT + ', variants, purchase_order_item_id, version')
-    .eq('id', itemId).maybeSingle();
+    .eq('id', itemId).eq('grn_id', grnId), co.companyId).maybeSingle();
   if (!prevRow) return refuseWithoutWriting(c, { error: 'not_found' }, 404);
   const prev = prevRow as unknown as Record<string, unknown>;
 
@@ -2256,7 +2256,7 @@ grns.patch('/:id/items/:itemId', async (c) => {
   const storedVersion = (prev as { version?: number | null }).version;
   if (storedVersion != null) updates.version = Number(storedVersion) + 1;
   const storedAccepted = (prev as { qty_accepted: number | null }).qty_accepted;
-  let lineWrite = sb.from('grn_items').update(coerceEmptyDates(updates)).eq('id', itemId);
+  let lineWrite = sb.from('grn_items').update(coerceEmptyDates(updates)).eq('id', itemId).eq('grn_id', grnId);
   lineWrite = storedAccepted == null ? lineWrite.is('qty_accepted', null) : lineWrite.eq('qty_accepted', storedAccepted);
   if (storedVersion != null) lineWrite = lineWrite.eq('version', Number(storedVersion));
   const { data: claimedLine, error } = await scopeToCompanyId(lineWrite, co.companyId).select('id');
@@ -2400,10 +2400,12 @@ grns.delete('/:id/items/:itemId', async (c) => runScmPgCommand(c, async (
       message: `This GRN is ${grnGateStatus} — its lines can no longer be changed.` }, 409);
   }
 
-  const { data: lineRow } = await sb.from('grn_items')
+  const { data: lineRow, error: lineErr } = await scopeToCompanyId(sb.from('grn_items')
     .select(GRN_LINE_AUDIT_SELECT + ', purchase_order_item_id, variants')
-    .eq('id', itemId).maybeSingle();
-  const line = (lineRow ?? null) as unknown as Record<string, unknown> | null;
+    .eq('id', itemId).eq('grn_id', grnId), co.companyId).maybeSingle();
+  if (lineErr) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: lineErr.message }, 500);
+  if (!lineRow) return refuseWithoutWriting(c, { error: 'not_found', message: 'That line is not on this GRN.' }, 404);
+  const line = lineRow as unknown as Record<string, unknown>;
 
   const isDraftGrn = grnGateStatus === 'DRAFT';
   const noCommittedStock = isDraftGrn || migratedNoStock;
@@ -2426,7 +2428,7 @@ grns.delete('/:id/items/:itemId', async (c) => runScmPgCommand(c, async (
 
   const retire = await retiredLineOf(sb, 'grn_items', itemId);
 
-  const { error } = await scopeToCompanyId(sb.from('grn_items').delete().eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('grn_items').delete().eq('id', itemId).eq('grn_id', grnId), co.companyId);
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
 
   {

@@ -1080,7 +1080,7 @@ purchaseConsignmentReceives.patch('/:id/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeToCompanyId(sb.from('purchase_consignment_receive_items')
     .select('qty_received, qty_accepted, unit_price_sen, discount_sen, item_group, variants, pc_order_item_id, item_code, material_name')
-    .eq('id', itemId), co.companyId).maybeSingle();
+    .eq('id', itemId).eq('pc_receive_id', receiveId), co.companyId).maybeSingle();
   if (!prev) return c.json(NOT_THIS_COMPANY, 404);
 
   const qtyReceived = it.qty !== undefined ? Number(it.qty) : (prev as { qty_received: number }).qty_received;
@@ -1129,7 +1129,7 @@ purchaseConsignmentReceives.patch('/:id/items/:itemId', async (c) => {
     updates['description2'] = buildVariantSummary(String(effGroup ?? ''), effVariants ?? null) || null;
   }
 
-  const { error } = await scopeToCompanyId(sb.from('purchase_consignment_receive_items').update(updates).eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('purchase_consignment_receive_items').update(updates).eq('id', itemId).eq('pc_receive_id', receiveId), co.companyId);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
 
   await recomputePcReceiveTotals(sb, receiveId);
@@ -1149,7 +1149,7 @@ purchaseConsignmentReceives.delete('/:id/items/:itemId', async (c) => {
   const childLock = await pcReceiveHasDownstream(sb, receiveId);
   if (childLock) return c.json(childLock, 409);
 
-  const { data: del, error } = await scopeToCompanyId(sb.from('purchase_consignment_receive_items').delete().eq('id', itemId), co.companyId).select('pc_order_item_id').maybeSingle();
+  const { data: del, error } = await scopeToCompanyId(sb.from('purchase_consignment_receive_items').delete().eq('id', itemId).eq('pc_receive_id', receiveId), co.companyId).select('pc_order_item_id').maybeSingle();
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
   if (!del) return c.json(NOT_THIS_COMPANY, 404);
 

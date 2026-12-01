@@ -175,6 +175,29 @@ describe('DO and GRN', () => {
     expect(await doHasDownstream(fakeSb(tables), 'do-b')).toBeNull();
   });
 
+  /* A Delivery Return merged from DO-A and DO-B stamps only DO-A on its header
+     (convertDoLinesToReturn). Cancelling DO-B would return its stock a second
+     time and let the SO line deliver past its ordered qty. */
+  test('a DR built from 2 DOs locks the SECOND DO through its lines', async () => {
+    const tables = {
+      sales_invoices: [],
+      delivery_returns: [{ id: 'dr-1', delivery_order_id: 'do-a', status: 'RECEIVED' }],
+      delivery_order_items: [
+        { id: 'dl-a1', delivery_order_id: 'do-a' },
+        { id: 'dl-b1', delivery_order_id: 'do-b' },
+      ],
+      delivery_return_items: [
+        { id: 'rl-1', delivery_return_id: 'dr-1', do_item_id: 'dl-a1' },
+        { id: 'rl-2', delivery_return_id: 'dr-1', do_item_id: 'dl-b1' },
+      ],
+    };
+    expect((await doHasDownstream(fakeSb(tables), 'do-a'))?.error).toBe('do_has_downstream');
+    expect((await doHasDownstream(fakeSb(tables), 'do-b'))?.error).toBe('do_has_downstream');
+
+    tables.delivery_returns[0]!.status = 'CANCELLED';
+    expect(await doHasDownstream(fakeSb(tables), 'do-b')).toBeNull();
+  });
+
   test('a GRN line with invoiced_qty > 0 locks the GRN', async () => {
     const sb = fakeSb({ grn_items: [{ grn_id: 'g1', invoiced_qty: 2, returned_qty: 0 }] });
     expect((await grnHasDownstream(sb, 'g1'))?.error).toBe('grn_has_downstream');

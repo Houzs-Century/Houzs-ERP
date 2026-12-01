@@ -32,7 +32,7 @@ import { isGrnLineOverInvoiced, piGrnSourceRefusal } from '../lib/pi-grn-source-
 import { readStatusCounts } from '../lib/status-counts';
 import { listStatusCountsSql } from '../lib/list-status-counts-sql';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
-  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY,
+  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY, COMPANY_UNRESOLVED,
   isCrossCompanySource, crossCompanyConversionBlocked } from '../lib/companyScope';
 import { todayMyt } from '../lib/my-time';
 import { recordEntityAudit, diffFields, compactChanges, fieldChange, statusChange } from '../lib/entity-audit';
@@ -52,6 +52,7 @@ import { attachPiAssignedSos } from '../lib/pi-assigned-sos';
 import { getSupabaseService } from '../../db/supabase';
 import { notePiScanAccepted } from '../lib/scan-sample-review';
 import { duplicateBillRefusal, findDuplicateSupplierBill } from '../lib/duplicate-supplier-bill';
+import { piGrnPostedVerdict } from '../lib/pi-grn-posted-guard';
 
 async function queueAcPiEdit(c: any, id: string, retire: AcRetiredLine[] = [], newLineIds: string[] = []): Promise<void> {  // newLineIds: docs/bugs/0588
   await enqueueEdit(c.get('supabase'), {
@@ -520,6 +521,13 @@ purchaseInvoices.post('/', async (c) => {
       const bad = await piGrnSourceRefusal(sb, c, wantByGrnItem, items);
       if (bad) return refuseWithoutWriting(c, bad.body, bad.status);
     }
+    if (!asDraft) {
+      const co = activeCompanyId(c);
+      if (co == null) return refuseWithoutWriting(c, COMPANY_UNRESOLVED, 409);
+      const posted = await piGrnPostedVerdict(sb, co, gids);
+      if (!posted.ok) return refuseWithoutWriting(c, loadFailed(posted.reason, "check that this invoice's Goods Receipts are still posted"), 500);
+      if (posted.refusal) return refuseWithoutWriting(c, posted.refusal, 409);
+    }
   }
 
   let subtotal = 0;
@@ -675,6 +683,16 @@ export const postPurchaseInvoiceHandler = async (c: any) => {
   }
   const draftGrnItemIds = ((draftLines ?? []) as Array<{ grn_item_id: string | null }>)
     .map((l) => l.grn_item_id);
+  {
+    const posted = await piGrnPostedVerdict(sb, co.companyId, draftGrnItemIds);
+    if (!posted.ok) {
+      return c.json({
+        error: 'grn_status_check_failed',
+        reason: `Could not check that this invoice's Goods Receipts are still posted, so it was NOT confirmed (${posted.reason}).`,
+      }, 500);
+    }
+    if (posted.refusal) return c.json(posted.refusal, 409);
+  }
   {
     const verify = await verifyGrnLinesNotOverInvoiced(sb, draftGrnItemIds, id);
     if (verify.error) {
