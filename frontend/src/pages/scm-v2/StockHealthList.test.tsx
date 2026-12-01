@@ -42,9 +42,17 @@ describe("StockHealthList", () => {
     const b = r("XAMMAR-L(LHF)", "KL SERVICE", 98750, ["2990-PO-2607-018"]);
     const sameModelOtherBatch = r("XAMMAR-L(LHF)", "KL SERVICE", 99225, ["2990-PO-2610-041"]);
     const sets = sofaSets([a, b, sameModelOtherBatch]);
-    expect(sets.get(a)).toEqual({ sortKey: "B|2990-PO-2607-018|KL SERVICE", label: "2990-PO-2607-018 · 2 pcs · RM 1,975.00" });
+    expect(sets.get(a)).toEqual({ sortKey: "B|2990-PO-2607-018 · XAMMAR|KL SERVICE", label: "2990-PO-2607-018 · XAMMAR · 2 pcs · RM 1,975.00" });
     expect(sets.get(b)).toEqual(sets.get(a));
-    expect(sets.get(sameModelOtherBatch)?.label).toBe("2990-PO-2610-041 · 1 pc · RM 992.25");
+    expect(sets.get(sameModelOtherBatch)?.label).toBe("2990-PO-2610-041 · XAMMAR · 1 pc · RM 992.25");
+  });
+  it("one batch, two models: two sets (owner 2026-12-01: 5539 2A + L and 5535 2S)", () => {
+    const r = (itemCode: string, valueSen: number) => ({ category: "SOFA", itemCode, variantKey: "", warehouse: "KL WAREHOUSE", valueSen, batches: ["2990-PO-2611-001"] });
+    const a2 = r("5539-2A(LHF)", 100000); const l = r("5539-L(RHF)", 100000); const s2 = r("5535-2S", 80000);
+    const sets = sofaSets([a2, l, s2]);
+    expect(sets.get(a2)?.label).toBe("2990-PO-2611-001 · 5539 · 2 pcs · RM 2,000.00");
+    expect(sets.get(l)).toEqual(sets.get(a2));
+    expect(sets.get(s2)?.label).toBe("2990-PO-2611-001 · 5535 · 1 pc · RM 800.00");
   });
   it("no batch: falls back to model + variant in one warehouse; a bedframe gets no set", () => {
     const r = (itemCode: string, variantKey: string, warehouse: string, valueSen: number) => ({ category: "SOFA", itemCode, variantKey, warehouse, valueSen });

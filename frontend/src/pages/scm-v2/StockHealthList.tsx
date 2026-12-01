@@ -17,15 +17,17 @@ type Col<R> = { k: string; label: string; left?: boolean; value: (r: R) => numbe
 type SetRow = { warehouse: string; category: string; itemCode: string; variantKey: string; valueSen: number; batches?: string[] };
 export type SofaSet = { sortKey: string; label: string };
 
-/** Owner 2026-12-01: a sofa set is its batch no (the PO it came in on), so pieces sharing a
- *  batch in one warehouse are one set. A row with no batch (older stock) falls back to the
+/** Owner 2026-12-01: a sofa set is its batch no (the PO it came in on) plus its model, so
+ *  pieces sharing a batch and a model in one warehouse are one set (5539 2A + L and 5535 2S
+ *  on one PO are two sets). A row with no batch (older stock) falls back to the
  *  model (code before the first "-", as procurement-overview.ts groups it) + variant. */
 export function sofaSets(rows: readonly SetRow[]): Map<SetRow, SofaSet> {
   const groups = new Map<string, SetRow[]>();
   for (const r of rows) {
     if (r.category !== "SOFA") continue;
     const batches = r.batches ?? [];
-    const key = batches.length ? `B|${batches.join(", ")}|${r.warehouse}` : `M|${r.itemCode.split("-")[0] || r.itemCode} · ${variantWords(r.variantKey)}|${r.warehouse}`;
+    const model = r.itemCode.split("-")[0] || r.itemCode;
+    const key = batches.length ? `B|${batches.join(", ")} · ${model}|${r.warehouse}` : `M|${model} · ${variantWords(r.variantKey)}|${r.warehouse}`;
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
   const out = new Map<SetRow, SofaSet>();
