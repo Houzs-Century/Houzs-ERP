@@ -120,6 +120,7 @@ const world = (line: Row, poItems: Row[]) => fakeSb({
     cancelled: false,
     allocated_batch_no: null,
     po_items: poItems,
+    company_id: 1,
     ...line,
   }],
   mfg_products: [{ code: PIECE, category: 'SOFA' }],
@@ -136,24 +137,49 @@ const world = (line: Row, poItems: Row[]) => fakeSb({
 
 const lineOf = (sb: any) => sb.tables['mfg_sales_order_items'][0];
 
+/* Owner 2026-12-01: the line's own PO (received `received`) with `onHand`
+   units of it still in an open lot at WH. */
+const ownPo = (sb: any, received: number, onHand: number) => {
+  sb.tables['purchase_orders'] = [{ id: 'po-1', po_number: 'HC-PO-1', company_id: 1 }];
+  sb.tables['purchase_order_items'] = [{ id: 'poi-1', purchase_order_id: 'po-1', item_code: PIECE, so_item_id: 'line-1', received_qty: received, company_id: 1 }];
+  if (onHand > 0) {
+    const lot = { warehouse_id: WH, item_code: PIECE, variant_key: '', batch_no: 'HC-PO-1', qty_remaining: onHand, received_at: '2026-08-10T00:00:00Z' };
+    sb.tables['inventory_lots'] = [{ id: 'lot-1', company_id: 1, ...lot }];
+    sb.tables['v_inventory_lots_open'].push(lot);
+  }
+};
+
 describe('sofa lines under hard binding', () => {
-  test('a sofa piece whose own PO has received its whole quantity is READY with no covering batch', async () => {
+  test('a sofa piece whose own PO was received but whose unit is no longer on hand is NOT ready (2026-12-01)', async () => {
     const sb = world({}, [{ qty: 1, received_qty: 1 }]);
+    ownPo(sb, 1, 0);
 
     const res = await recomputeSoStockAllocation(sb);
 
     expect(res.ok).toBe(true);
     expect(res.reason).toBeUndefined();
-    expect(lineOf(sb).stock_status).toBe('READY');
-    expect(lineOf(sb).stock_qty_ready).toBe(1);
-    expect(lineOf(sb).allocated_batch_no ?? null).toBe(null);
+    expect(lineOf(sb).stock_status).toBe('PENDING');
+    expect(lineOf(sb).stock_qty_ready).toBe(0);
   });
 
-  test('partial receipt lights PARTIAL with the received count, never the full need', async () => {
+  test('a sofa piece whose own received unit is on hand is READY on its own batch', async () => {
+    const sb = world({}, [{ qty: 1, received_qty: 1 }]);
+    ownPo(sb, 1, 1);
+
+    const res = await recomputeSoStockAllocation(sb);
+
+    expect(res.ok).toBe(true);
+    expect(lineOf(sb).stock_status).toBe('READY');
+    expect(lineOf(sb).stock_qty_ready).toBe(1);
+    expect(lineOf(sb).allocated_batch_no).toBe('HC-PO-1');
+  });
+
+  test('partial receipt lights PARTIAL with the on-hand count, never the full need', async () => {
     /* The owner's 2026-08-29 clause verbatim: a PO with three bedframes where
        one arrived must not mark all three READY. Same per-line arithmetic
        here: ordered 2, received 1 -> PARTIAL(1). */
     const sb = world({ qty: 2 }, [{ qty: 2, received_qty: 1 }]);
+    ownPo(sb, 1, 1);
 
     const res = await recomputeSoStockAllocation(sb);
 

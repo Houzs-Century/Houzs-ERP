@@ -16,7 +16,9 @@ import {
 } from '../lib/inventory-movements';
 import { computeVariantKey, effectiveDelivery, effectiveSoDelivery, isServiceLine, type VariantAttrs } from '../shared';
 import { warehouseLabel } from '../lib/warehouse-label';
-import { deadStockQty, isDeadStockLot, isNonSellingWarehouseType } from '../lib/non-selling-warehouse';
+import { deadStockQty, isNonSellingWarehouseType } from '../lib/non-selling-warehouse';
+import { fillStockAgainstDemand, locationKindOf } from '../lib/procurement-period';
+import { loadOpenDemand } from '../lib/open-demand';
 import { computeMrp, mrpStockAssignment, stockAssignmentKey } from './mrp';
 import { loadLeadBuffers } from '../../services/agents/procurement-learning';
 import type { Env, Variables } from '../env';
@@ -1314,6 +1316,38 @@ inventory.get('/reservations', async (c) => {
     console.error('[inventory] reservations MRP assignment failed (degraded to all-free):', e instanceof Error ? e.message : e);
   }
 
+  /* DEAD STOCK IS ONE DEFINITION (owner ruling B2, 2026-12-01): Procurement Overview's —
+     every location, open orders filled from the warehouse first, then others,
+     service, display; what no order takes is dead, wherever it stands
+     (fillStockAgainstDemand). Matched over EVERY open lot of these codes, so a
+     ?warehouseId view flags the same units the unfiltered one does. The MRP
+     split above (assigned_qty / free_qty) is a different question — "not
+     promised by MRP" — and is kept under those names. */
+  const deadByLotId = new Map<string, number>();
+  {
+    const codes = new Set(lots.map((l) => l.item_code));
+    let fillLots: Array<{ id: string; item_code: string; variant_key: string | null; warehouse_id: string; qty_remaining: number | null; received_at: string | null }> = lots;
+    if (warehouseId && codes.size > 0) {
+      const { data: all, error: allErr } = await chunkIn<typeof fillLots[number]>([...codes], (batch, from, to) => pgrestIn(scopeToCompany(sb
+        .from('v_inventory_lots_open')
+        .select('id, item_code, variant_key, warehouse_id, qty_remaining, received_at')
+        .gt('qty_remaining', 0), c), 'item_code', batch).order('id').range(from, to));
+      if (allErr) return c.json({ error: 'load_failed', reason: `dead-stock lots: ${allErr.message}` }, 500);
+      fillLots = all;
+    }
+    const od = await loadOpenDemand(sb, (q) => scopeToCompany(q, c), (code) => codes.has(code));
+    if (!od.ok) return c.json({ error: 'load_failed', reason: `${od.what}: ${od.error.message}` }, 500);
+    const nowMs = Date.now();
+    const rows = fillLots.map((l) => ({
+      id: l.id, itemCode: l.item_code, variantKey: l.variant_key ?? '', qty: Number(l.qty_remaining ?? 0),
+      kind: locationKindOf((whMap.get(l.warehouse_id) as { type?: string | null } | undefined)?.type ?? null),
+      receivedMs: l.received_at ? Date.parse(String(l.received_at)) : NaN,
+    }));
+    for (const [r, f] of fillStockAgainstDemand(rows, od.demand, (x) => (Number.isFinite(x.receivedMs) ? Math.round((nowMs - x.receivedMs) / 86400000) : null))) {
+      deadByLotId.set(r.id, f.dead);
+    }
+  }
+
   const reservations = lots.map((l) => {
     const vk = l.variant_key ?? '';
     const bucketClaims = byBucket.get(`${l.warehouse_id}|${l.item_code}|${vk}`) ?? [];
@@ -1358,19 +1392,19 @@ inventory.get('/reservations', async (c) => {
         doc_no: x.docNo, so_created_at: x.soCreatedAt, qty_ready: x.qtyReady, delivery_date: x.deliveryDate,
       })),
       reserved_since: reservedSince,
-      // ── MRP-derived assigned-vs-free split (owner 2026-07-25, dead-stock view).
+      // ── MRP-derived assigned-vs-free split (owner 2026-07-25): "not promised by MRP".
       //    assigned_qty + free_qty == qty_remaining. mrp_assigned_to names the
       //    SO(s) this lot's assigned units belong to (FIFO-spread from the
       //    bucket's MRP allocation). category / make_to_order drive the
-      //    dead-stock emphasis. is_dead_stock: this lot carries FREE (un-assigned)
-      //    OWNED units outside a non-selling warehouse — consignment is
-      //    held-not-owned, and showroom / service stock is doing its job.
+      //    dead-stock emphasis. is_dead_stock / dead_qty: Procurement
+      //    Overview's definition, above.
       category,
       make_to_order: isMakeToOrderCategory(category),
       assigned_qty: assignedQty,
       free_qty: freeQty,
       mrp_assigned_to: mrpAsg?.claims ?? [],
-      is_dead_stock: isDeadStockLot(isConsignment, freeQty, w?.type ?? null),
+      dead_qty: deadByLotId.get(l.id) ?? 0,
+      is_dead_stock: (deadByLotId.get(l.id) ?? 0) > 0,
     };
   });
 

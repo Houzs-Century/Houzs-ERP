@@ -301,11 +301,11 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
       mfg_sales_order_items: 4,           // stored chain 2, MRP demand 1 (DO lines embedded), DO-lock 1
       mfg_sales_orders: 2,                // stored validation, DO-lock validation
       mfg_products: 2,                    // MRP category walk + by-code
-      inventory_lots: 1,                  // delivered ledger
+      inventory_lots: 2,                  // delivered ledger + company-1 batch binding (owner 2026-12-01)
       inventory_lot_consumptions: 1,
       inventory_movements: 2,             // delivered ledger + MRP committed shipments
       inventory_balances: 1,
-      warehouses: 1,
+      warehouses: 2,                      // MRP masters + non-selling warehouses for the batch binding (owner 2026-12-01)
       state_warehouse_mappings: 1,
       supplier_material_bindings: 1,
       mrp_category_lead_times: 1,
@@ -313,9 +313,10 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
 
       delivery_order_items: 2,            // DO-lock 1 + MRP's unlinked-line read 1 (the fake has no .is(), so it degrades to link-only)
       delivery_orders: 1,                 // MRP committed shipments
+      delivery_return_items: 1,           // owner 2026-12-01: returned qty is demand again (lib/mrp-returned.ts)
       fabric_trackings: 1,                // HC-0128 NB-series fabric codes (NB FURNITURE routing), issued in the MRP read wave so it adds no wait
     });
-    expect(db.totalReads()).toBe(26); // +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
+    expect(db.totalReads()).toBe(29); // +3 owner 2026-12-01: batch-binding lots + non-selling warehouses + returned qty; // +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
   });
 
   it('has the delivered ledger and the MRP engine in flight before the stored-origin chain validates its SOs', async () => {

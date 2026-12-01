@@ -54,7 +54,14 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   dedicated PO line — never the pooled bucket, in either direction (a bound
   demand line never reads pooled stock; a bound PO line is dedicated and
   leaves the pool), unless its SO line is cancelled or its SO is terminal:
-  then it is pooled supply again. Company 2 stays fully pooled/soft.
+  then it is pooled supply again. Their STOCK is the allocator's answer
+  (`lib/hard-bound-batch-binding.ts`): open lots of the own batch, else of a
+  freed batch, same item + variant, own selling warehouse. Received but no
+  longer on hand is not stock. Company 2 stays fully pooled/soft.
+- **A return is demand again** (owner 2026-12-01). A line's demand is
+  ordered - delivered + returned (a non-cancelled delivery return of a shipped
+  DO line, `lib/mrp-returned.ts`), the number `soDeliverableRemaining` gives,
+  so purchasing sees the re-delivery need.
 - **No Processing Date, no demand** (owner 2026-09-15, BUG-39). A line whose
   SO has no `processing_date` is not in the allocation at all: no stock
   claim, no PO coverage, no shortage, on every consumer. Unlike

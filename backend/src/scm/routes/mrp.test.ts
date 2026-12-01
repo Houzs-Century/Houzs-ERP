@@ -26,6 +26,7 @@ import { computeMrp, mrpStockAssignment, stockAssignmentKey, parseIncludeUndated
 import { NO_BUFFERS } from '../lib/lead-time';
 import { distributeAssignedToLots, isMakeToOrderCategory } from '../lib/inventory-movements';
 import { parsePgrestInList } from '../lib/pgrest-in-list';
+import { computeVariantKey, type VariantAttrs } from '../shared';
 
 type Row = Record<string, unknown>;
 
@@ -1054,11 +1055,17 @@ describe('company 1: a bound line is planned from its own purchase order only', 
     }).map(([t, rows]) => [t, add(rows as Row[])])));
   };
 
-  test('its own PO is RECEIVED: covered, even though the units landed under a blank variant', async () => {
+  /* Owner 2026-12-01: received is not enough — the units must be ON HAND, in an open
+     lot of its own batch under the line's own variant (rules 1 and 7). */
+  const ownLot = (vk: string, qty: number): Record<string, Row[]> => ({
+    purchase_orders: [{ id: 'po-own', po_number: 'PO-OWN' }],
+    inventory_lots: [{ id: 'lot-own', warehouse_id: 'W1', item_code: 'BF-100', variant_key: vk, batch_no: 'PO-OWN', qty_remaining: qty, received_at: '2026-10-01T00:00:00Z' }],
+  });
+  test('its own PO is RECEIVED and its units are on hand under the line variant: covered', async () => {
     const sb = world({
       mfg_sales_order_items: [demandRed(5)],
-      purchase_order_items: [boundPo('PO-OWN', 5, 5, 'si-red', { fabricCode: 'RED' }, '2026-10-01')],
-      inventory_balances: [{ item_code: 'BF-100', warehouse_id: 'W1', variant_key: '', qty: 5 }],
+      purchase_order_items: [{ ...boundPo('PO-OWN', 5, 5, 'si-red', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-own' }],
+      ...ownLot('fabriccode=red', 5),
     });
 
     const res = await computeMrp(asSb(sb), co1);
@@ -1067,6 +1074,59 @@ describe('company 1: a bound line is planned from its own purchase order only', 
     expect(row.qtyNeeded).toBe(5);
     expect(row.shortage).toBe(0);
     expect(res.totals.shortageUnits).toBe(0);
+  });
+
+  test('its own PO is RECEIVED but the units landed under a blank variant: short (spec does not match)', async () => {
+    const sb = world({
+      mfg_sales_order_items: [demandRed(5)],
+      purchase_order_items: [{ ...boundPo('PO-OWN', 5, 5, 'si-red', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-own' }],
+      ...ownLot('', 5),
+    });
+
+    const res = await computeMrp(asSb(sb), co1);
+
+    const row = res.skus.find((s) => s.variantKey === 'fabriccode=red')!;
+    expect(row.shortage).toBe(5);
+  });
+
+  test('its own PO is RECEIVED but only 2 of the 5 units are still on hand: 3 short', async () => {
+    const sb = world({
+      mfg_sales_order_items: [demandRed(5)],
+      purchase_order_items: [{ ...boundPo('PO-OWN', 5, 5, 'si-red', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-own' }],
+      ...ownLot('fabriccode=red', 2),
+    });
+
+    const res = await computeMrp(asSb(sb), co1);
+
+    const row = res.skus.find((s) => s.variantKey === 'fabriccode=red')!;
+    expect(row.lines[0]!.stockQty).toBe(2);
+    expect(row.shortage).toBe(3);
+  });
+
+  /* Rule A (owner 2026-12-01): a cancelled order's received batch is free, and
+     the stored allocator binds it to a live line of the same item + variant. MRP
+     must agree, or it asks to buy goods already standing in the warehouse. */
+  const freedWorld = (demandVariant: Row) => world({
+    mfg_sales_order_items: [
+      { ...demandRed(1), id: 'si-dead', doc_no: 'SO-DEAD', so: { ...(demandRed(1).so as Row), status: 'CANCELLED' } },
+      { ...demandRed(1), id: 'si-live', doc_no: 'SO-LIVE', variants: demandVariant },
+    ],
+    purchase_order_items: [{ ...boundPo('PO-FREED', 1, 1, 'si-dead', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-freed' }],
+    purchase_orders: [{ id: 'po-freed', po_number: 'PO-FREED' }],
+    inventory_lots: [{ id: 'lot-freed', warehouse_id: 'W1', item_code: 'BF-100', variant_key: 'fabriccode=red', batch_no: 'PO-FREED', qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+  });
+  test('a freed batch (its order cancelled) covers a live line of the same item + variant: no PO suggested', async () => {
+    const res = await computeMrp(asSb(freedWorld({ fabricCode: 'RED' })), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(1);
+    expect(l.shortageQty).toBe(0);
+    expect(res.totals.shortageUnits).toBe(0);
+  });
+  test('a freed batch of another variant does not cover it', async () => {
+    const res = await computeMrp(asSb(freedWorld({ fabricCode: 'BLUE' })), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(0);
+    expect(l.shortageQty).toBe(1);
   });
 
   test('its own PO is still OUTSTANDING: covered on that PO, and the PO is named', async () => {
@@ -1288,19 +1348,22 @@ describe('company 1: a sofa set is planned from its own purchase order only', ()
   };
   const set = (res: Awaited<ReturnType<typeof computeMrp>>) => res.sofaSets[0]!;
 
-  test('HC-SO-011008 reduced: its own PO is RECEIVED but the units landed under a different variant key', async () => {
+  /* Owner 2026-12-01 (rule 7): goods of another spec are not this order's
+     goods, even on its own PO. Until 2026-12-01 this case read covered. */
+  test('HC-SO-011008 reduced: its own PO is RECEIVED but the units landed under a different variant key: short', async () => {
     const sb = world({
       mfg_sales_order_items: [sofaDemand('si-sofa', 'SO-9', 5, '2026-12-01')],
-      purchase_order_items: [boundSofaPo('PO-OWN', 5, 5, 'si-sofa', { fabricCode: 'RED' }, '2026-10-01')],
+      purchase_order_items: [{ ...boundSofaPo('PO-OWN', 5, 5, 'si-sofa', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-own' }],
+      purchase_orders: [{ id: 'po-own', po_number: 'PO-OWN' }],
+      inventory_lots: [{ id: 'lot-own', warehouse_id: 'W1', item_code: 'SF-100', variant_key: 'fabriccode=maroon', batch_no: 'PO-OWN', qty_remaining: 5, received_at: '2026-10-01T00:00:00Z' }],
       inventory_balances: [{ item_code: 'SF-100', warehouse_id: 'W1', variant_key: 'fabriccode=maroon', qty: 5 }],
     });
 
     const res = await computeMrp(asSb(sb), co1);
 
     expect(res.sofaSets).toHaveLength(1);
-    expect(set(res).shortageQty).toBe(0);
-    expect(set(res).orderedQty).toBe(5);
-    expect(res.totals.sofaSetShortageCount).toBe(0);
+    expect(set(res).shortageQty).toBe(5);
+    expect(res.totals.sofaSetShortageCount).toBe(1);
   });
 
   test('its own PO is still OUTSTANDING: covered on that PO, and the PO is named', async () => {
@@ -1492,7 +1555,9 @@ describe('company 1: a custom pillow is planned from its own purchase order only
   test('its own purchase order RECEIVED covers it; somebody else\'s receipt in the same bucket does not', async () => {
     const res = await computeMrp(asSb(world({
       mfg_sales_order_items: [demand[1]!, demand[3]!],
-      purchase_order_items: [pillowPo('HC-PO-010083', 'LONG PILLOW', 3, 3, 'l-013384', '2026-09-01')],
+      purchase_order_items: [{ ...pillowPo('HC-PO-010083', 'LONG PILLOW', 3, 3, 'l-013384', '2026-09-01'), purchase_order_id: 'po-83' }],
+      purchase_orders: [{ id: 'po-83', po_number: 'HC-PO-010083' }],
+      inventory_lots: [{ id: 'lot-83', warehouse_id: 'W1', item_code: 'LONG PILLOW', variant_key: computeVariantKey('fabric_accessory', { extraAddonNote: 'Col : ZL-17 GREY' } as unknown as VariantAttrs), batch_no: 'HC-PO-010083', qty_remaining: 3, received_at: '2026-09-01T00:00:00Z' }],
       inventory_balances: [{ item_code: 'LONG PILLOW', warehouse_id: 'W1', variant_key: '', qty: 12 }],
     })), co1);
     expect(lineOf(res, 'l-013384').shortageQty).toBe(0);
