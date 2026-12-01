@@ -48,6 +48,7 @@ import { paymentCorrections } from './accounting-payment-corrections';
 import { unmatchedBankLinesHandler, unmatchedPaymentsHandler } from './accounting-unmatched-payments';
 import { previousPaymentsList, previousPaymentsMark, previousPaymentsUndo } from './accounting-previous-payments';
 import { moneyAtCharges, moneyAtList, moneyAtMark, moneyAtUndo } from './accounting-money-at-company';
+import { cashVoucherLink, cashVoucherUnlink, cashVouchersList } from './accounting-cash-vouchers';
 import { arAgingHandler, apAgingHandler } from './accounting-aging';
 import { productProfitHandler } from './accounting-product-profit';
 import { productChangesHandler } from './accounting-product-changes';
@@ -168,6 +169,12 @@ accounting.get('/money-at-company', moneyAtList);
 accounting.post('/money-at-company', moneyAtMark);
 accounting.post('/money-at-company/undo', moneyAtUndo);
 accounting.post('/money-at-company/charges', moneyAtCharges);
+/* Which cash payments a cash-to-bank voucher banked — claimed for the bank's
+   movement it is matched to, nothing posted (owner 2026-11-30: 要，做这个功能).
+   Rules in acc/cash-voucher-links. */
+accounting.get('/cash-vouchers', cashVouchersList);
+accounting.post('/cash-vouchers/link', cashVoucherLink);
+accounting.post('/cash-vouchers/unlink', cashVoucherUnlink);
 /* The acquirer's own payment advice — Public Bank's IBG, which says which
    reports one bank credit pays (owner: 几份 excel 对一份 pdf). */
 accounting.post('/settlement/payouts', payoutUpload);

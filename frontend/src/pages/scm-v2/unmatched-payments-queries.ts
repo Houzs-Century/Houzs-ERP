@@ -249,3 +249,58 @@ export const useFindMoneyAtCharges = () => {
     onSuccess: () => refreshAfterMoneyAt(qc),
   });
 };
+
+/* ── Cash vouchers (owner 2026-11-30: 钱已经进银行为什还会再列表？ then 要，做这个功能) —
+   a voucher that moved cash into a bank, told which cash payments it banked; they
+   leave this list with nothing posted. The rule is the server's (backend
+   acc/cash-voucher-links). */
+
+export type VoucherPayment = PaymentRef & { docNo: string | null; amountSen: number };
+
+export type CashVoucher = {
+  jeNo: string;
+  docNo: string;
+  date: string;
+  narration: string | null;
+  bankAccountCode: string;
+  bankedOn: string | null;
+  cashSen: number;
+  linkedSen: number;
+  linked: VoucherPayment[];
+  bankLineId: number | null;
+  problem: string | null;
+};
+
+export const useCashVouchers = (enabled = true) => useQuery({
+  queryKey: ['cash-vouchers'],
+  queryFn: () => authedFetch<{ vouchers: CashVoucher[] }>('/accounting/cash-vouchers'),
+  enabled,
+  staleTime: 30_000,
+  retry: retryUnlessClientError,
+  retryDelay: 800,
+});
+
+const refreshAfterVoucher = (qc: QueryClient) => {
+  for (const key of ['cash-vouchers', 'unmatched-payments', 'settlement-watchlist', 'bank-card-payments']) void qc.invalidateQueries({ queryKey: [key] });
+  void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('report-rp') });
+};
+
+export const useLinkCashVoucher = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { jeNo: string; payments: PaymentRef[] }) => authedFetch<{ ok: boolean; linked: VoucherPayment[]; voucher: CashVoucher }>(
+      '/accounting/cash-vouchers/link', { method: 'POST', body: JSON.stringify(v) },
+    ),
+    onSuccess: () => refreshAfterVoucher(qc),
+  });
+};
+
+export const useUnlinkCashVoucher = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (jeNo: string) => authedFetch<{ ok: boolean; undone: number }>(
+      '/accounting/cash-vouchers/unlink', { method: 'POST', body: JSON.stringify({ jeNo }) },
+    ),
+    onSuccess: () => refreshAfterVoucher(qc),
+  });
+};
