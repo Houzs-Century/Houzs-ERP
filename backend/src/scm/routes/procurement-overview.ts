@@ -337,9 +337,18 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const lastIn = new Map<string, string>();
   const keep = (k: string, d: string | null) => { if (d && (!lastIn.has(k) || d > (lastIn.get(k) as string))) lastIn.set(k, d); };
   const lots = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('inventory_lots')
-    .select('item_code, variant_key, received_at').gt('qty_remaining', 0), ctx).order('id').range(f, t));
+    .select('item_code, variant_key, received_at, warehouse_id, batch_no').gt('qty_remaining', 0), ctx).order('id').range(f, t));
   if (lots.error) return fail('stock lots', lots.error);
-  for (const l of lots.data ?? []) keep(`${String(l.item_code)}|${String(l.variant_key ?? '')}`, day(l.received_at));
+  const batchesAt = new Map<string, Set<string>>();
+  for (const l of lots.data ?? []) {
+    keep(`${String(l.item_code)}|${String(l.variant_key ?? '')}`, day(l.received_at));
+    const b = str(l.batch_no);
+    if (!b) continue;
+    const k = `${whCode.get(String(l.warehouse_id)) ?? '—'}|${String(l.item_code)}|${String(l.variant_key ?? '')}`;
+    batchesAt.set(k, (batchesAt.get(k) ?? new Set<string>()).add(b));
+  }
+  const batchesOf = (x: { warehouse: string; itemCode: string; variantKey: string }) =>
+    [...(batchesAt.get(`${x.warehouse}|${x.itemCode}|${x.variantKey}`) ?? [])].sort();
   for (const m of moves.data ?? []) {
     if (m.movement_type !== 'IN') continue;
     const k = `${String(m.item_code)}|${String(m.variant_key ?? '')}`;
@@ -352,8 +361,8 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   })), today, openDemand, (r) => stockScopeKeeps(scope, r.kind));
   const dead = {
     ...deadRaw,
-    top: deadRaw.top.map((x) => ({ ...x, lastIn: lastIn.get(`${x.itemCode}|${x.variantKey}`) ?? null, heldDays: heldDays(`${x.itemCode}|${x.variantKey}`) })),
-    bufferTop: deadRaw.bufferTop.map((x) => ({ ...x, lastIn: lastIn.get(`${x.itemCode}|${x.variantKey}`) ?? null, heldDays: heldDays(`${x.itemCode}|${x.variantKey}`) })),
+    top: deadRaw.top.map((x) => ({ ...x, batches: batchesOf(x), lastIn: lastIn.get(`${x.itemCode}|${x.variantKey}`) ?? null, heldDays: heldDays(`${x.itemCode}|${x.variantKey}`) })),
+    bufferTop: deadRaw.bufferTop.map((x) => ({ ...x, batches: batchesOf(x), lastIn: lastIn.get(`${x.itemCode}|${x.variantKey}`) ?? null, heldDays: heldDays(`${x.itemCode}|${x.variantKey}`) })),
   };
 
   /* Turnover reads a fixed trailing year (owner 2026-10-17: it should not move
