@@ -11,6 +11,7 @@ import {
   isAllStateDefectReviewer,
   isCrewScopedUser,
   isDefectReviewerPosition,
+  isRegionDefectReviewer,
   isDefectRegionState,
   roleLabelAdmits,
   salesDirectorMayAttach,
@@ -973,11 +974,11 @@ app.get("/", requirePageAccess("projects.list"), async (c) => {
       if (kbList.length) approverBrands = kbList;
     } else if (r === "purchaser") pendingLabel = "PURCHASER";
     else if (r === "logistic") pendingLogistic = true;
-    else if (r === "ops exec") {
+    else if (isRegionDefectReviewer(user)) {
       // Nancy (owner 2026-08-11): the Ops Exec reviews defects for the region
       // warehouse states (Penang/Kelantan/Terengganu/Perak) BEFORE they reach
-      // the purchaser. Keyed on her UNIQUE role — her position "Operation
-      // Executive" is shared with the purchasers Sim/Farra. Scoped to the region
+      // the purchaser. Keyed on her role or account id (HC-0275) — her position
+      // "Operation Executive" is shared with the purchasers Sim/Farra. Scoped to the region
       // states only (exclude = false).
       pendingDefectReview = true;
     } else if (isDefectReviewerPosition(user)) {
@@ -3800,7 +3801,7 @@ app.post(
     const isAdmin = hasPermission(granted, "*") || hasPermission(granted, "projects.manage");
     // Region split (owner 2026-08-11): Nancy the Ops Exec reviews the region
     // states, Shukor the Storekeeper Supervisor the rest; the purchaser/BD close.
-    const isReviewer = isDefectReviewerPosition(user) || role === "ops exec" || isAllStateDefectReviewer(user);
+    const isReviewer = isDefectReviewerPosition(user) || isRegionDefectReviewer(user) || isAllStateDefectReviewer(user);
     const isPurchaser = role.includes("purchaser") || role.includes("bd");
     if (!isAdmin && !isReviewer && !isPurchaser) return c.json({ error: "Only a defect reviewer, purchaser or BD can log defect actions" }, 403);
     const body = await c.req.json<{ status?: string; remark?: string | null }>();
@@ -3828,7 +3829,7 @@ app.post(
     // admins and the purchaser/BD closing an escalation are unaffected.
     if (!isAdmin && isReviewer && !isPurchaser && !isAllStateDefectReviewer(user) && REVIEWER_STATUSES.has(status)) {
       const inRegion = isDefectRegionState(att.state);
-      const mine = role === "ops exec" ? inRegion : !inRegion;
+      const mine = isRegionDefectReviewer(user) ? inRegion : !inRegion;
       if (!mine) {
         return c.json(
           {

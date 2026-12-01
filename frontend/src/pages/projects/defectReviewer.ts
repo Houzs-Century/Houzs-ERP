@@ -31,6 +31,11 @@ export const DEFECT_REGION_STATES = [
  *  keep the two in sync. */
 export const ALL_STATE_DEFECT_REVIEWER_IDS = [83] as const;
 
+/** HC-0275: the region reviewer (Nancy) by account id, because on 2026-11-23 she
+ *  moved from the "Ops Exec" role to "Senior Operation Executive". MIRRORS the
+ *  backend REGION_DEFECT_REVIEWER_IDS in backend/src/services/projectGates.ts. */
+export const REGION_DEFECT_REVIEWER_IDS = [82] as const;
+
 export interface DefectReviewUser {
   id?: number | null;
   permissions?: string[] | null;
@@ -66,7 +71,9 @@ export function canReviewDefect(
   const isShukor = user.capabilities
     ? user.capabilities["org.defect.reviewer"] === true
     : /^storekeeper supervisor$/i.test((user.position_name ?? "").trim());
-  const isNancy = /^ops exec$/i.test((user.role_name ?? "").trim());
+  const isNancy =
+    /^ops exec$/i.test((user.role_name ?? "").trim()) ||
+    (user.id != null && (REGION_DEFECT_REVIEWER_IDS as readonly number[]).includes(user.id));
   return (isShukor && !inRegion) || (isNancy && inRegion);
 }
 
