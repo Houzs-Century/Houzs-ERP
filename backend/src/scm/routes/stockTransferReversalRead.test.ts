@@ -5,7 +5,7 @@ import type { User } from '@supabase/supabase-js';
 import { fakeSb, type Row } from '../lib/fake-postgrest';
 import type { Env, Variables } from '../env';
 
-function makeSb() {
+function makeSb(unreadable = 'movement_type') {
   return Object.assign(
     fakeSb(
       {
@@ -25,7 +25,7 @@ function makeSb() {
         entity_audit_log: [],
         app_config: [],
       },
-      { inventory_movements: ['movement_type'] },
+      { inventory_movements: [unreadable] },
     ),
     { rpc: async () => ({ data: true, error: null }) },
   );
@@ -69,17 +69,17 @@ describe('stock transfer: a reversal that could not read its movements', () => {
   });
 
   it('reports the cancel\'s failed reversal as a list the screen can show', async () => {
-    sb = makeSb();
+    sb = makeSb('product_name');
     const res = await app().request('/st-1/cancel', { method: 'PATCH' });
     const body = await res.json() as { reversalErrors?: unknown };
     expect(Array.isArray(body.reversalErrors)).toBe(true);
-    expect((body.reversalErrors as string[])[0]).toMatch(/movement_type/);
+    expect((body.reversalErrors as string[])[0]).toMatch(/product_name/);
   });
 });
 
 describe('stock transfer: a cancel whose stock did not come back can be finished', () => {
   it('Cancel again re-runs the reversal, and the detail says when it is still owed', async () => {
-    const missing: Record<string, string[]> = { inventory_movements: ['movement_type'] };
+    const missing: Record<string, string[]> = { inventory_movements: ['product_name'] };
     sb = Object.assign(fakeSb({
       stock_transfers: [{
         id: 'st-1', transfer_no: 'HC-ST-2609-006', status: 'POSTED', company_id: 1,
@@ -91,6 +91,7 @@ describe('stock transfer: a cancel whose stock did not come back can be finished
         { id: 'm-out', movement_type: 'OUT', warehouse_id: 'wh-1', item_code: 'SKU-1', variant_key: '', qty: 2, source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-1', source_doc_no: 'HC-ST-2609-006', company_id: 1 },
         { id: 'm-in', movement_type: 'IN', warehouse_id: 'wh-2', item_code: 'SKU-1', variant_key: '', qty: 2, unit_cost_sen: 100, source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-1', source_doc_no: 'HC-ST-2609-006', company_id: 1 },
       ],
+      inventory_lots: [{ id: 'l-in', warehouse_id: 'wh-2', item_code: 'SKU-1', variant_key: '', batch_no: null, qty_remaining: 2, company_id: 1 }],
       entity_audit_log: [], app_config: [],
     }, missing), { rpc: async () => ({ data: true, error: null }) });
 
@@ -110,6 +111,32 @@ describe('stock transfer: a cancel whose stock did not come back can be finished
     expect(body.reversalErrors).toBeUndefined();
     const after = await app().request('/st-1');
     expect(((await after.json()) as { stockNotBack?: boolean }).stockNotBack).toBe(false);
+  });
+});
+
+describe('stock transfer: a cancel after the destination sent the goods on', () => {
+  it('is refused (409) with the document that took them, and the transfer stays POSTED with nothing reversed', async () => {
+    sb = Object.assign(fakeSb({
+      stock_transfers: [{
+        id: 'st-1', transfer_no: 'HC-ST-2609-006', status: 'POSTED', company_id: 1,
+        from_warehouse_id: 'wh-1', to_warehouse_id: 'wh-2', transfer_date: '2026-09-01',
+        notes: null, posted_at: '2026-09-01T00:00:00Z', cancelled_at: null, created_at: '2026-09-01T00:00:00Z', created_by: null,
+      }],
+      stock_transfer_lines: [],
+      warehouses: [{ id: 'wh-2', code: 'KL', name: 'KL WAREHOUSE', company_id: 1 }],
+      inventory_movements: [
+        { id: 'm-out', movement_type: 'OUT', warehouse_id: 'wh-1', item_code: 'SKU-1', variant_key: '', qty: 2, source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-1', source_doc_no: 'HC-ST-2609-006', company_id: 1 },
+        { id: 'm-in', movement_type: 'IN', warehouse_id: 'wh-2', item_code: 'SKU-1', variant_key: '', qty: 2, unit_cost_sen: 100, source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-1', source_doc_no: 'HC-ST-2609-006', company_id: 1 },
+        { id: 'm-do', movement_type: 'OUT', warehouse_id: 'wh-2', item_code: 'SKU-1', variant_key: '', qty: 2, source_doc_type: 'DO', source_doc_id: 'do-1', source_doc_no: 'HC-DO-2609-001', company_id: 1 },
+      ],
+      inventory_lots: [],
+      entity_audit_log: [], app_config: [],
+    }), { rpc: async () => ({ data: true, error: null }) });
+    const res = await app().request('/st-1/cancel', { method: 'PATCH' });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { message: string }).message).toContain('These goods have already left KL WAREHOUSE on HC-DO-2609-001');
+    expect(sb.tables.stock_transfers[0]!.status).toBe('POSTED');
+    expect(sb.tables.inventory_movements).toHaveLength(3);
   });
 });
 
