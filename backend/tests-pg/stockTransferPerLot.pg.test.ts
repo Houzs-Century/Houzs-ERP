@@ -164,7 +164,7 @@ describePg('a stock transfer carries each consumed lot to the destination', () =
       await receive(admin, 1, 800, null);
       await transfer(admin, 6, null);
       expect(await lotsAt(admin, DST)).toHaveLength(3);
-      const rev = await reverseMovementsCore(pgTransactionSupabase(admin), 'STOCK_TRANSFER', ST, null);
+      const rev = await admin.begin((tx) => reverseMovementsCore(pgTransactionSupabase(tx), 'STOCK_TRANSFER', ST, null));
       expect(rev).toMatchObject({ ok: true, failed: 0, reversed: 4 });
       expect(await balanceAt(admin, DST)).toEqual({ balance: 0, lots: 0 });
       expect(await balanceAt(admin, SRC)).toEqual({ balance: 6, lots: 6 });
