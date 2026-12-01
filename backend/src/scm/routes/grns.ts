@@ -46,7 +46,7 @@ import {
 import { checkReceiptCosts, refuseZeroCostReceipt, zeroCostAckColumns, ZERO_COST_RECEIPT_ERROR, type ReceiptCostLine } from '../lib/zero-cost-receipt-guard';
 import { refuseWithoutWriting } from '../lib/no-write-refusal'; import { LINES_UNREADABLE, linesUnreadableBody } from '../lib/failed-read-refusal'; import { readFailure } from '../lib/read-failure'; import { grnReceiptBooked } from '../lib/grn-receipt-booked';
 import { grnPostRefusal } from '../lib/grn-post-capability';
-import { getGrnItemRacksHandler, grnRackSplitPostRefusal, putGrnItemRacksHandler } from '../lib/grn-line-racks';
+import { getGrnItemRacksHandler, grnRackSplitPostRefusal, putGrnItemRacksHandler, reconcileLineRacksOnQtyChange } from '../lib/grn-line-racks';
 import { grnInheritedFieldChanges, grnInheritedLockedRefusal, grnHeaderInheritedChanges, grnHeaderInheritedRefusal, type GrnLinePrev, type GrnLinePatch } from '../lib/grn-inherited-lock';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   isCrossCompanySource, crossCompanyConversionBlocked, crossCompanySourceRefusal,
@@ -2266,6 +2266,14 @@ grns.patch('/:id/items/:itemId', async (c) => {
   if (isPoLineOverReceived(error)) return c.json({ error: 'qty_exceeds_remaining', poItemId: (prev as { purchase_order_item_id: string | null }).purchase_order_item_id, requested: qtyReceived, reason: error?.message }, 409);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
 
+  let rackReconcileNote: string | null = null;
+  let editRackError: string | undefined;
+  if (isDraftGrn && qtyChanged) {
+    const recon = await reconcileLineRacksOnQtyChange(sb, { grnItemId: itemId, newQtyAccepted: newAccepted, companyId: co.companyId });
+    if (recon.error) editRackError = recon.error instanceof Error ? recon.error.message : String((recon.error as { message?: string } | null)?.message ?? recon.error);
+    else rackReconcileNote = recon.note;
+  }
+
   {
     const auditPatch: Record<string, unknown> = {};
     for (const [camel, snake] of GRN_LINE_AUDIT_FIELDS) {
@@ -2282,7 +2290,7 @@ grns.patch('/:id/items/:itemId', async (c) => {
         actor: c.get('houzsUser'),
         companyId: meta.companyId ?? activeCompanyId(c),
         statusSnapshot: meta.status,
-        note: `Line edited: ${String((prev as unknown as { item_code?: string | null }).item_code ?? itemId)}`,
+        note: `Line edited: ${String((prev as unknown as { item_code?: string | null }).item_code ?? itemId)}${rackReconcileNote ? ` (${rackReconcileNote})` : ''}`,
         fieldChanges: lineChanges,
       });
     }
@@ -2350,7 +2358,7 @@ grns.patch('/:id/items/:itemId', async (c) => {
     if (priceChanged || bucketChanged) await recostFromGrn(sb, grnId);
   }
   await queueAcGrnEdit(c, sb, grnId);
-  return c.json({ ok: true, movementErrors: editMovementErrors.length ? editMovementErrors : undefined, recountError: editRecountError });
+  return c.json({ ok: true, movementErrors: editMovementErrors.length ? editMovementErrors : undefined, recountError: editRecountError, rackError: editRackError });
 });
 
 grns.patch('/:id/items/:itemId/rack', setGrnLineRackHandler);
