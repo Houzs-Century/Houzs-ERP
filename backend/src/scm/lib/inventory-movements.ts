@@ -1,5 +1,6 @@
 
 import { pgrestIn } from './pgrest-in-list';
+import { pairReversalRows, type DocMove } from './reversal-pairing';
 
 type MovementInput = {
   movement_type: 'IN' | 'OUT' | 'ADJUSTMENT';
@@ -9,7 +10,7 @@ type MovementInput = {
   product_name?: string | null;
   qty: number;
   unit_cost_sen?: number;
-  reverses_movement_id?: string;
+  reverses_movement_id?: string | null;
   source_doc_type:
     | 'GRN' | 'DO' | 'DR' | 'CONSIGNMENT_NOTE' | 'PURCHASE_CONSIGNMENT_NOTE'
     | 'PURCHASE_RETURN' | 'STOCK_TRANSFER' | 'STOCK_TAKE' | 'ADJUSTMENT'
@@ -442,7 +443,13 @@ export async function reverseMovements(
 
 /** reverseMovements without its retro-cost reconcile: the rows only. A caller
  *  that runs the reversal inside a transaction (lib/purchase-return-stock.ts)
- *  reconciles `openedLotRows` itself after commit. */
+ *  reconciles `openedLotRows` itself after commit.
+ *
+ *  One opposite row per (warehouse, item, variant, batch) for whatever the
+ *  document still nets there (a fully reversed bucket nets 0 and is skipped, so
+ *  a second call is a no-op); pairReversalRows splits each across the movements
+ *  it undoes, and the FIFO trigger (20261201T2100) puts them back exactly: an
+ *  IN refills the lots the OUT drew, an OUT empties the lot the IN created. */
 export async function reverseMovementsCore(
   sb: any,
   sourceDocType: string,
@@ -451,83 +458,69 @@ export async function reverseMovementsCore(
 ): Promise<{ ok: boolean; reversed: number; skipped: number; failed: number; reason?: string; openedLotRows: MovementInput[] }> {
   const none: MovementInput[] = [];
   try {
-    let movsRes = await sb
+    const { data, error } = await sb
       .from('inventory_movements')
-      .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, product_name, qty, unit_cost_sen, source_doc_no, company_id')
+      .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, product_name, qty, unit_cost_sen, source_doc_no, company_id, created_at, reverses_movement_id')
       .eq('source_doc_type', sourceDocType)
       .eq('source_doc_id', sourceDocId);
-    if (movsRes.error && (movsRes.error.message ?? '').includes('batch_no')) {
-      movsRes = await sb
-        .from('inventory_movements')
-        .select('id, movement_type, warehouse_id, item_code, variant_key, product_name, qty, unit_cost_sen, source_doc_no, company_id')
-        .eq('source_doc_type', sourceDocType)
-        .eq('source_doc_id', sourceDocId);
-    }
-    const { data, error } = movsRes;
     if (error) return { ok: false, reversed: 0, skipped: 0, failed: 0, reason: error.message, openedLotRows: none };
 
-    type Row = {
-      id?: string;
-      movement_type: 'IN' | 'OUT' | 'ADJUSTMENT' | string;
-      warehouse_id: string;
-      item_code: string;
-      variant_key: string | null;
-      batch_no?: string | null;
+    type Row = DocMove & {
       product_name: string | null;
-      qty: number;
       unit_cost_sen: number | null;
       source_doc_no: string | null;
       company_id: number | null;
     };
-    const rows = (data ?? []) as Row[];
-    if (rows.length === 0) return { ok: true, reversed: 0, skipped: 0, failed: 0, openedLotRows: none };
+    const rows = ((data ?? []) as Row[]).filter((r) => r.movement_type === 'IN' || r.movement_type === 'OUT');
+    const skipped = ((data ?? []) as Row[]).length - rows.length;
+    if (rows.length === 0) return { ok: true, reversed: 0, skipped, failed: 0, openedLotRows: none };
 
-    const netByBucket = new Map<string, number>();
     const bucketKey = (r: Row) => `${r.warehouse_id}::${r.item_code}::${r.variant_key ?? ''}::${r.batch_no ?? ''}`;
+    const byBucket = new Map<string, { net: number; last: Row; lastOut: Row | null }>();
     for (const r of rows) {
-      if (r.movement_type !== 'IN' && r.movement_type !== 'OUT') continue;
-      const signed = r.movement_type === 'IN' ? Number(r.qty) : -Number(r.qty);
       const k = bucketKey(r);
-      netByBucket.set(k, (netByBucket.get(k) ?? 0) + signed);
+      const cur = byBucket.get(k) ?? { net: 0, last: r, lastOut: null };
+      cur.net += r.movement_type === 'IN' ? Number(r.qty) : -Number(r.qty);
+      cur.last = r;
+      if (r.movement_type === 'OUT') cur.lastOut = r;
+      byBucket.set(k, cur);
     }
-
-    let reversed = 0, skipped = 0, failed = 0;
-    const openedLotRows: MovementInput[] = [];
-    const remaining = new Map(netByBucket);
-    for (const r of rows) {
-      if (r.movement_type !== 'IN' && r.movement_type !== 'OUT') { skipped += 1; continue; }
-      const k = bucketKey(r);
-      const net = remaining.get(k) ?? 0;
-      if (net === 0) { skipped += 1; continue; }
-
-      const opposite: 'IN' | 'OUT' = r.movement_type === 'IN' ? 'OUT' : 'IN';
-      const row: MovementInput = {
+    const opposites: MovementInput[] = [];
+    for (const { net, last, lastOut } of byBucket.values()) {
+      if (net === 0) continue;
+      const opposite: 'IN' | 'OUT' = net > 0 ? 'OUT' : 'IN';
+      opposites.push({
         movement_type: opposite,
-        warehouse_id: r.warehouse_id,
-        item_code: r.item_code,
-        variant_key: r.variant_key ?? '',
-        product_name: r.product_name,
-        qty: Number(r.qty),
-        ...(opposite === 'IN' ? { unit_cost_sen: Number(r.unit_cost_sen ?? 0) } : {}),
-        ...(opposite === 'IN' && r.id ? { reverses_movement_id: r.id } : {}),
-        ...(r.batch_no ? { batch_no: r.batch_no } : {}),
+        warehouse_id: last.warehouse_id,
+        item_code: last.item_code,
+        variant_key: last.variant_key ?? '',
+        product_name: last.product_name,
+        qty: Math.abs(net),
+        ...(opposite === 'IN' ? { unit_cost_sen: Number((lastOut ?? last).unit_cost_sen ?? 0) } : {}),
+        ...(last.batch_no ? { batch_no: last.batch_no } : {}),
         source_doc_type: sourceDocType as MovementInput['source_doc_type'],
         source_doc_id: sourceDocId,
-        source_doc_no: r.source_doc_no ?? undefined,
-        company_id: r.company_id,
+        source_doc_no: last.source_doc_no ?? undefined,
+        company_id: last.company_id,
         performed_by: performedBy,
-        notes: `Reversal of ${sourceDocType} ${r.source_doc_no ?? sourceDocId} (cancel/line-delete)`,
-      };
+        notes: `Reversal of ${sourceDocType} ${last.source_doc_no ?? sourceDocId} (cancel/line-delete)`,
+      });
+    }
+
+    let reversed = 0, failed = 0;
+    let reason: string | undefined;
+    const openedLotRows: MovementInput[] = [];
+    for (const row of pairReversalRows(opposites, rows)) {
       const res = await writeMovements(sb, [row], undefined);
       if (res.ok) {
         reversed += 1;
-        if (opposite === 'IN') openedLotRows.push(row);
-        remaining.set(k, net + (opposite === 'IN' ? Number(r.qty) : -Number(r.qty)));
+        if (row.movement_type === 'IN') openedLotRows.push(row);
       } else {
         failed += 1;
+        reason = reason ?? res.reason;
       }
     }
-    return { ok: failed === 0, reversed, skipped, failed, openedLotRows };
+    return { ok: failed === 0, reversed, skipped, failed, ...(reason ? { reason } : {}), openedLotRows };
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error('[inventory] reverseMovements exception:', e);
