@@ -561,3 +561,28 @@ describe('Money at another company', () => {
     expect(screen.getByText('B-SO-0202: no swipe of RM 1,640.00 near 2026-11-13 is on the reports.')).toBeTruthy();
   });
 });
+
+/* Owner 2026-11-30: 钱已经进银行为什还会再列表？ then 要，做这个功能. */
+describe('Cash voucher', () => {
+  afterEach(() => { VOUCHERS.length = 0; linkVoucher.mockReset(); });
+
+  test('not on the toolbar while the company has no voucher that moved cash into a bank', () => {
+    draw();
+    expect(screen.queryByRole('button', { name: /^Cash voucher/ })).toBeNull();
+  });
+
+  test('the ticked payments reach its window, which refuses a card payment in words', () => {
+    VOUCHERS.push({
+      jeNo: 'JE-2606-9100', docNo: 'CPV-2606-900', date: '2026-06-17', narration: null, bankAccountCode: '310-0020',
+      bankedOn: '2026-06-17', cashSen: 50_000, linkedSen: 0, linked: [], bankLineId: 61, problem: null,
+    });
+    draw();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Tick 2990-SO-2609-050' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Cash voucher/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Cash banked by a voucher' });
+    expect(within(dialog).getByText(/^Ticked: 1 payment, RM 500\.00 — 2990-SO-2609-050\./)).toBeTruthy();
+    expect(within(dialog).getByText('Untick the card and transfer payments — a voucher banks cash only.')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Link the ticked payments to CPV-2606-900' }).hasAttribute('disabled')).toBe(true);
+    expect(linkVoucher).not.toHaveBeenCalled();
+  });
+});

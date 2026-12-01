@@ -127,7 +127,7 @@ function CashVoucherDialog({ vouchers, ticked, onClose, onDone, onResult }: {
                   <td>
                     <Button variant="primary" size="sm" disabled={!state.ok || busy} onClick={() => press(v)}
                       aria-label={`Link the ticked payments to ${v.docNo}`}>
-                      {link.isPending && link.variables?.jeNo === v.jeNo ? 'Linking…' : 'Link here'}
+                      {link.isPending && link.variables.jeNo === v.jeNo ? 'Linking…' : 'Link here'}
                     </Button>
                   </td>
                 </tr>
