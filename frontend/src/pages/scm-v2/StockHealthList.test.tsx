@@ -36,18 +36,26 @@ describe("StockHealthList", () => {
     await waitFor(() => expect(document.querySelectorAll("tbody tr").length).toBe(120));
     expect(screen.queryByText("Sofa set")).toBeNull();
   });
-  it("a sofa's pieces of one model, fabric and warehouse share one set label (owner 2026-11-30)", () => {
-    const r = (itemCode: string, variantKey: string, warehouse: string, valueSen: number) => ({ category: "SOFA", itemCode, variantKey, warehouse, valueSen });
-    const a = r("BLATT-3S", "em-05", "PUCHONG", 140800);
-    const b = r("BLATT-STOOL", "em-05", "PUCHONG", 44000);
-    const otherFabric = r("BLATT-3S", "em-07", "PUCHONG", 140800);
-    const otherWarehouse = r("BLATT-STOOL", "em-05", "KL", 44000);
-    const bed = { ...r("BLATT-1", "em-05", "PUCHONG", 1), category: "BEDFRAME" };
-    const sets = sofaSets([a, b, otherFabric, otherWarehouse, bed]);
-    expect(sets.get(a)).toEqual({ sortKey: "BLATT|em-05|PUCHONG", label: "BLATT · 2 pcs · RM 1,848.00" });
+  it("a sofa set is its batch no: pieces of one batch in one warehouse share a label (owner 2026-12-01)", () => {
+    const r = (itemCode: string, warehouse: string, valueSen: number, batches: string[]) => ({ category: "SOFA", itemCode, variantKey: "fabriccode=ez-001", warehouse, valueSen, batches });
+    const a = r("XAMMAR-2A(RHF)", "KL SERVICE", 98750, ["2990-PO-2607-018"]);
+    const b = r("XAMMAR-L(LHF)", "KL SERVICE", 98750, ["2990-PO-2607-018"]);
+    const sameModelOtherBatch = r("XAMMAR-L(LHF)", "KL SERVICE", 99225, ["2990-PO-2610-041"]);
+    const sets = sofaSets([a, b, sameModelOtherBatch]);
+    expect(sets.get(a)).toEqual({ sortKey: "B|2990-PO-2607-018|KL SERVICE", label: "2990-PO-2607-018 · 2 pcs · RM 1,975.00" });
     expect(sets.get(b)).toEqual(sets.get(a));
-    expect(sets.get(otherFabric)?.label).toBe("BLATT · 1 pc · RM 1,408.00");
-    expect(sets.get(otherWarehouse)?.sortKey).toBe("BLATT|em-05|KL");
+    expect(sets.get(sameModelOtherBatch)?.label).toBe("2990-PO-2610-041 · 1 pc · RM 992.25");
+  });
+  it("no batch: falls back to model + variant in one warehouse; a bedframe gets no set", () => {
+    const r = (itemCode: string, variantKey: string, warehouse: string, valueSen: number) => ({ category: "SOFA", itemCode, variantKey, warehouse, valueSen });
+    const a = r("BLATT-3S", "fabriccode=em-05", "PUCHONG", 140800);
+    const b = r("BLATT-STOOL", "fabriccode=em-05", "PUCHONG", 44000);
+    const otherFabric = r("BLATT-3S", "fabriccode=em-07", "PUCHONG", 140800);
+    const bed = { ...r("BLATT-1", "fabriccode=em-05", "PUCHONG", 1), category: "BEDFRAME" };
+    const sets = sofaSets([a, b, otherFabric, bed]);
+    expect(sets.get(a)?.label).toMatch(/^BLATT · .+ · 2 pcs · RM 1,848\.00$/);
+    expect(sets.get(b)).toEqual(sets.get(a));
+    expect(sets.get(otherFabric)?.sortKey).not.toBe(sets.get(a)?.sortKey);
     expect(sets.has(bed)).toBe(false);
   });
   it("the Excel sheet carries ringgit, not sen", () => {

@@ -9,30 +9,30 @@ import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
 import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { SortTh, Td, useTableSort } from "../../components/scm-v2/OverviewKit";
 
-export type DeadRow = { warehouse: string; category: string; itemCode: string; variantKey: string; name: string | null; qty: number; valueSen: number; idleDays: number | null };
-export type BufferRow = { warehouse: string; category: string; itemCode: string; variantKey: string; name: string | null; bufferQty: number; valueSen: number; lastIn: string | null; heldDays: number | null };
+export type DeadRow = { warehouse: string; category: string; itemCode: string; variantKey: string; name: string | null; qty: number; valueSen: number; idleDays: number | null; batches?: string[] };
+export type BufferRow = { warehouse: string; category: string; itemCode: string; variantKey: string; name: string | null; bufferQty: number; valueSen: number; lastIn: string | null; heldDays: number | null; batches?: string[] };
 
 type Col<R> = { k: string; label: string; left?: boolean; value: (r: R) => number | string | null; show: (r: R) => string; tone?: (r: R) => string };
 
-type SetRow = { warehouse: string; category: string; itemCode: string; variantKey: string; valueSen: number };
+type SetRow = { warehouse: string; category: string; itemCode: string; variantKey: string; valueSen: number; batches?: string[] };
 export type SofaSet = { sortKey: string; label: string };
 
-/** Owner 2026-11-30: a sofa's pieces (BLATT-3S, BLATT-STOOL) are one set. Pieces of the
- *  same model (code before the first "-", as procurement-overview.ts groups it), same
- *  variant and same warehouse share a set; every row of that set gets the same label. */
+/** Owner 2026-12-01: a sofa set is its batch no (the PO it came in on), so pieces sharing a
+ *  batch in one warehouse are one set. A row with no batch (older stock) falls back to the
+ *  model (code before the first "-", as procurement-overview.ts groups it) + variant. */
 export function sofaSets(rows: readonly SetRow[]): Map<SetRow, SofaSet> {
   const groups = new Map<string, SetRow[]>();
   for (const r of rows) {
     if (r.category !== "SOFA") continue;
-    const model = r.itemCode.split("-")[0] || r.itemCode;
-    const key = `${model}|${r.variantKey}|${r.warehouse}`;
+    const batches = r.batches ?? [];
+    const key = batches.length ? `B|${batches.join(", ")}|${r.warehouse}` : `M|${r.itemCode.split("-")[0] || r.itemCode} · ${variantWords(r.variantKey)}|${r.warehouse}`;
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
   const out = new Map<SetRow, SofaSet>();
   for (const [key, members] of groups) {
-    const model = key.split("|")[0]!;
+    const name = key.split("|")[1]!;
     const total = members.reduce((a, r) => a + r.valueSen, 0);
-    const label = `${model} · ${members.length} ${members.length === 1 ? "pc" : "pcs"} · ${fmtSen(total)}`;
+    const label = `${name} · ${members.length} ${members.length === 1 ? "pc" : "pcs"} · ${fmtSen(total)}`;
     for (const r of members) out.set(r, { sortKey: key, label });
   }
   return out;
