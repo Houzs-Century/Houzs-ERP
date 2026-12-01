@@ -33,7 +33,7 @@ import { moveReceipts, transferMoveFor } from './receipt-rebank';
 import type { RebankTx } from './rebank-transaction';
 import { formaliseReceiptsForSettlement } from './receipts';
 import { companyCodeById } from '../scm/lib/doc-no';
-import { chunkIn } from '../scm/lib/paginate-all';
+import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
 import { fmtSen } from '../scm/shared/format';
 
 type Sb = Parameters<typeof resolveRoles>[0];
@@ -46,6 +46,21 @@ const failedRead = (what: string, reason: string): CardRefusal => refuse(500, 'l
 const none = { data: [] as Row[], error: null, truncated: false };
 const METHOD_WORDS: Record<string, string> = { cash: 'cash', merchant: 'card', installment: 'instalment', transfer: 'transfer' };
 const FORMAL_OK = new Set(['formalised', 'already_formal', 'no_receipt']);
+
+/** What the account holds in the books: its posted credits less its posted debits, a reversal netting its original. */
+export async function depositAccountHolds(sb: Sb, companyId: number, account: string): Promise<{ ok: true; sen: number } | Fail> {
+  const legs = await paginateAll<Row>((f, t) => sb.from('journal_entry_lines').select('journal_entry_id, debit_sen, credit_sen')
+    .eq('company_id', companyId).eq('account_code', account).order('id').range(f, t));
+  if (legs.error) return { ok: false, reason: `lines on ${account}: ${legs.error.message}` };
+  const rows = legs.data ?? [];
+  const ids = [...new Set(rows.map((l) => String(l.journal_entry_id)))];
+  if (ids.length === 0) return { ok: true, sen: 0 };
+  const jes = await chunkIn<Row>(ids, (b, f, t) => sb.from('journal_entries').select('id, posted')
+    .eq('company_id', companyId).in('id', b).order('id').range(f, t));
+  if (jes.error) return { ok: false, reason: `entries on ${account}: ${jes.error.message}` };
+  const posted = new Set(jes.data.filter((e) => e.posted === true).map((e) => String(e.id)));
+  return { ok: true, sen: rows.filter((l) => posted.has(String(l.journal_entry_id))).reduce((s, l) => s + Number(l.credit_sen ?? 0) - Number(l.debit_sen ?? 0), 0) };
+}
 
 /** Every customer deposit on the deposit account, newest first, with the payments that used it. */
 export async function listCustomerDeposits(sb: Sb, companyId: number): Promise<{ ok: true; account: string; deposits: CashVoucher[] } | Fail> {

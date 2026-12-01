@@ -49,7 +49,7 @@ import { unmatchedBankLinesHandler, unmatchedPaymentsHandler } from './accountin
 import { previousPaymentsList, previousPaymentsMark, previousPaymentsUndo } from './accounting-previous-payments';
 import { moneyAtCharges, moneyAtList, moneyAtMark, moneyAtUndo } from './accounting-money-at-company';
 import { cashVoucherLink, cashVoucherUnlink, cashVouchersList } from './accounting-cash-vouchers';
-import { customerDepositUndo, customerDepositUse, customerDepositsList } from './accounting-customer-deposits';
+import { customerDepositAccountPut, customerDepositUndo, customerDepositUse, customerDepositsList } from './accounting-customer-deposits';
 import { arAgingHandler, apAgingHandler } from './accounting-aging';
 import { productProfitHandler } from './accounting-product-profit';
 import { productChangesHandler } from './accounting-product-changes';
@@ -421,6 +421,7 @@ export const accountRolesPutBankDefault = putDefaultBank('BANK_DEFAULT');
 export const accountRolesPutBankPayDefault = putDefaultBank('BANK_PAY_DEFAULT');
 accounting.put('/roles/BANK_DEFAULT', accountRolesPutBankDefault);
 accounting.put('/roles/BANK_PAY_DEFAULT', accountRolesPutBankPayDefault);
+accounting.put('/roles/CUSTOMER_DEPOSITS', customerDepositAccountPut);
 
 
 export const journalEntriesList = async (c: any): Promise<Response> => {

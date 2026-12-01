@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { postSoPayment, type SoPaymentRow } from '../src/acc/payments';
-import { customerDepositUndo, customerDepositUse, customerDepositsList } from '../src/scm/routes/accounting-customer-deposits';
+import { customerDepositAccountPut, customerDepositUndo, customerDepositUse, customerDepositsList } from '../src/scm/routes/accounting-customer-deposits';
 import { bankLineUndo } from '../src/scm/routes/accounting-bank';
 import { unlinkCashVoucher } from '../src/acc/cash-voucher-links';
 import { paymentReconciliation } from '../src/acc/payment-reconciled';
@@ -40,9 +40,14 @@ async function harness(extra: Record<string, Row[]> = {}) {
   const sb = fakeSb(
     {
       companies: [{ id: CO, code: '2990', name: "2990's Home" }],
-      accounts: [HLB, '300-0000', '320-0000', DEPOSIT, '326-0040', '900-T009'].map((account_code) => ({
-        company_id: CO, account_code, account_name: account_code, account_type: 'ASSET', parent_code: null, is_active: true,
-      })),
+      accounts: [
+        ...[HLB, '300-0000', '320-0000', '326-0040', '900-T009'].map((account_code) => ({
+          company_id: CO, account_code, account_name: account_code, account_type: 'ASSET', parent_code: null, is_active: true, acc_money: account_code === HLB,
+        })),
+        ...[[DEPOSIT, null], ['400-0000', null], ['470-0000', null], ['410-0000', null], ['410-0010', '410-0000']].map(([account_code, parent_code]) => ({
+          company_id: CO, account_code, account_name: account_code, account_type: 'LIABILITY', parent_code, is_active: true, acc_money: false, special_type: null,
+        })),
+      ],
       acc_account_roles: [{ company_id: CO, role: 'BANK_DEFAULT', account_code: HLB }],
       acc_company_settings: [], acc_acquirers: [], acc_numbering: [],
       acc_bank_letters: [{ company_id: CO, account_code: HLB, letter: 'H' }],
@@ -88,6 +93,7 @@ async function harness(extra: Record<string, Row[]> = {}) {
   app.post('/customer-deposits/use', customerDepositUse as never);
   app.post('/customer-deposits/undo', customerDepositUndo as never);
   app.post('/bank/lines/:id/undo', bankLineUndo as never);
+  app.put('/roles/CUSTOMER_DEPOSITS', customerDepositAccountPut as never);
   return { app, sb };
 }
 
@@ -197,6 +203,29 @@ describe('a customer deposit and the order payment that takes it', () => {
     expect((await use(app, ['t1'])).status).toBe(200);
     expect(await unlinkCashVoucher(sb, CO, DEPOSIT_JE)).toMatchObject({ ok: false, status: 'not_a_voucher' });
     expect(sb.tables.acc_bank_card_settlements).toHaveLength(1);
+  });
+
+  /* Owner 2026-12-01: 这个户口我能改吗？400是supplier code. */
+  test('the deposit account is his to change: a liability the documents do not keep, and only while the old one holds nothing', async () => {
+    const { app, sb } = h;
+    const put = (accountCode: string) => app.request('/roles/CUSTOMER_DEPOSITS', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accountCode }),
+    }, ENV);
+    const said = async (accountCode: string) => {
+      const res = await put(accountCode);
+      return [res.status, ((await res.json()) as { error?: string }).error ?? 'ok'];
+    };
+    expect(await said('470-0000')).toEqual([409, 'deposits_held']);
+    expect(await said(HLB)).toEqual([409, 'not_a_liability']);
+    expect(await said('400-0000')).toEqual([409, 'control_account']);
+    expect(await said('410-0000')).toEqual([409, 'parent_account']);
+    expect(await said('499-9999')).toEqual([404, 'no_such_account']);
+    expect(sb.tables.acc_account_roles).toEqual([{ company_id: CO, role: 'BANK_DEFAULT', account_code: HLB }]);
+
+    expect((await use(app, ['t1'])).status).toBe(200);
+    expect(await said('470-0000')).toEqual([200, 'ok']);
+    expect((sb.tables.acc_account_roles as Row[]).find((r) => r.role === 'CUSTOMER_DEPOSITS')).toMatchObject({ account_code: '470-0000' });
+    expect(await deposits(app)).toEqual({ account: '470-0000', deposits: [] });
   });
 
   test('needs the right to mark payment records', async () => {
