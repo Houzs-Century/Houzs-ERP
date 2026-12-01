@@ -269,7 +269,7 @@ export function PairedSoRowsMobile({
   const rows: Array<{ soDocNo: string; deliveryDate: string | null; floating: boolean; chip: CSSProperties; title: string; dos: Array<{ doNo: string; qty: number }> }> = [];
   for (const a of assigned) {
     const floating = a.locked === false || a.source === "mrp";
-    const anchored = !floating && a.source === "delivered";
+    const anchored = !floating && (a.source === "delivered" || a.source === "reserved");
     rows.push({
       soDocNo: a.soDocNo,
       deliveryDate: a.deliveryDate ?? null,
@@ -278,7 +278,9 @@ export function PairedSoRowsMobile({
       title: floating
         ? "Assigned by MRP now - it moves if MRP gives the goods to another order. The SO it was raised for is the SO Doc No."
         : anchored
-          ? "Delivered — this line's goods shipped against this Sales Order (anchored history)"
+          ? a.source === "reserved"
+            ? "Stock held for this Sales Order - the purchase order's goods are on the shelf, reserved for it"
+            : "Delivered — this line's goods shipped against this Sales Order (anchored history)"
           : sourceLinked === false
             ? "This Sales Order is an MRP allocation — no stored link on the purchase order line"
             : `Bought for ${a.soDocNo} — procurement provenance, not the live assignment.`,

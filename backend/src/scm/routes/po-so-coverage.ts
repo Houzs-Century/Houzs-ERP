@@ -8,62 +8,31 @@
 // mutually-consistent relationship: if SO-X shows "covered by PO-Y", then PO-Y
 // must show "assigned to SO-X". "PO 关联的 SO、SO 关联的 PO 应该是一致且相互互通的".
 //
-// This is FLOATING until the goods ship, then STATIC once a Delivery Order locks
-// them ("之前都是浮动的，可是当这个东西一出 DO 之后，Everything 都会变静态，锁定
-// 下来了"). So the Assigned SO is resolved by PRECEDENCE, per SKU:
+// Owner 2026-12-01 ("Assigned SO should follow the LATEST"): the Assigned SO
+// is where the PO's goods are NOW, per SKU, in this order of truth (see
+// mergeAssignments):
 //
-//   (a) DELIVERED — DO-locked (STATIC).  The PO's goods have shipped: a lot
-//       stamped batch_no = this PO number was consumed by a DO (linkage C, the
-//       reverse of soLineShippedSourcePos). Resolve the SO from the ACTUAL
-//       DO->SO linkage (delivery_order_items.so_item_id / delivery_orders
-//       .so_doc_no). Fixed — no longer recomputed.
-//   (b) STORED ORIGIN (STATIC).  The PO was explicitly RAISED from an SO —
-//       purchase_order_items.so_item_id (2026-07-09+ MRP raise-link) ∪ the PO's
-//       "From SOs: …" note (bulk / shared buys, via the shared parseProvenanceNote).
-//       A real, immutable document link.
-//   (c) MRP FLOATING coverage.  The single MRP engine (computeMrp) is called
-//       ONCE and inverted via mrpReverseCoverage — the exact reverse of the
-//       mrpLineCoverage the SO detail reads, so SO->PO and PO->SO can NEVER
-//       disagree (ONE allocation, both sides). Matched by SKU, carrying the
-//       covered SO line's delivery date. This is why a PO with matching demand
-//       shows its SO(s) even when it was NOT converted-from-SO.
-//       Since 2026-08-01 (audit D6) the claim holds across EVERY caller, not
-//       just these two: includeUndated is display-only in computeMrp — the
-//       allocation always runs over the full demand set (undated last), so
-//       the MRP page (false) and this route (true) read one identical
-//       allocation and can only differ in which rows they RENDER.
-//   (d) none -> the line renders a dash.
+//   1. shipped  — units a non-cancelled DO took from this PO's batch
+//                 (batch_no = PO number): that DO line's SO, newest DO first,
+//                 with qty. lib/po-goods-trace.ts over the shared ledger.
+//   2. reserved — units on the shelf pinned by a live READY SO line
+//                 (allocated_batch_no = PO number; lib/ready-batch-claims.ts).
+//   3. open qty — MRP's floating answer (computeMrp inverted by
+//                 mrpReverseCoverage, the exact reverse of the SO detail's
+//                 Assigned PO); when MRP has none and units are still to come,
+//                 the live SO it was bought for (stored so_item_id / allocation
+//                 slice / "From SOs:" note).
+//   4. none     — STOCK.
 //
-// #1246 regression this fixes: #1246 dropped (c) and served (b) ONLY, so a PO
-// not raised from an SO showed "—" even when MRP was pooling its supply against
-// live SO demand. We restore (c) as the fallback and add (a) as the lock, while
-// KEEPING (b) — see BUG-HISTORY.md 2026-07-25.
-//
-// Each assignment carries `locked`: true for (a)/(b) (STATIC — delivered or a
-// stored raise-link), false for (c) (FLOATING — recomputed, evaporates/shifts as
-// demand moves). The UI shows a subtle floating-vs-static indicator.
-//
-// DECISION 2026-08-06 (soft until DO, hard from DO — docs/modules/
-// purchase-order.md §Decision): (b) is procurement PROVENANCE, not an execution
-// answer. Pre-DO the execution answer is (c); post-DO it is (a). The staged
-// realignment demotes (b) out of the precedence chain into a parallel
-// "bought-for" annotation — until that stage lands, remember when reading this
-// route's output that (b) outranking (c) reflects the RETIRED model.
-//
-// PR-3 (2026-08-07): the parallel annotation now EXISTS on the wire — every
-// SkuOrigin carries `provenance` = its layer-(b) assignments regardless of
-// which layer won — but the PRECEDENCE IS UNCHANGED: `assignments` still
-// resolves a > b > c exactly as above. The flip that makes (c)/(a) the only
-// execution answer (the live DO-time allocator binding) is PR-4, owner-gated.
-//
-// 2990-0023 (2026-10-28): a POOLED company (every company but
-// HARD_BOUND_COMPANY_ID) now resolves a > c > b — the PO names the SO the
-// pooled walk gives it, and the raised-for SO rides as `provenance`. The
-// hard-bound company keeps a > b > c. See mergeAssignments.
+// Never a CANCELLED SO (CLOSED only for already-shipped units: what was
+// delivered on a closed order stands). The stored raise-link always rides
+// beside the answer as `provenance` ("bought for"). One resolver,
+// resolvePoSoCoveragePerSkuForPos, answers the single-doc route below, the PO /
+// GRN / PI lists and the mobile detail, so they cannot disagree.
 //
 // Read-only + company-scoped: every doc read is scopeToCompany'd (a foreign id
-// resolves to nothing); computeMrp is called with the active company id; the
-// origin + DO-linked SOs are re-validated against company-owned mfg_sales_orders.
+// resolves to nothing); computeMrp is called with the active company id; every
+// SO named is re-validated against company-owned mfg_sales_orders.
 // Mounted on the coarse SCM read gate alongside /document-flow (same sensitivity
 // class — SO doc no + delivery date; no cost, no margin).
 //
@@ -77,12 +46,11 @@ import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
 import { SO_LINK_DEAD_SQL } from '../lib/release-so-po-allocations';
-import { computeVariantKey } from '../shared';
 import { effectiveSoDelivery } from '../shared';
 import { parseProvenanceNote } from './document-flow';
-import { computeMrp, mrpReverseCoverage } from './mrp';
-import { loadLeadBuffers } from '../../services/agents/procurement-learning';
+import { mrpReverseCoverage } from './mrp';
 import { tracePoDeliveredLedger } from '../lib/source-po-trace';
+import { shelfStockOfPo, tracePoGoods, type PoGoodsTrace, type PoGoodsWhere, type ShelfStock } from '../lib/po-goods-trace';
 import { sharedLiveMrp } from '../lib/live-mrp-memo';
 import { listMrpResult, type ListMrp } from '../lib/list-mrp-source';
 import { chunkIn, UUID_CHUNK } from '../lib/paginate-all';
@@ -122,7 +90,8 @@ export type OriginAssignment = {
   soDocNo: string;
   deliveryDate: string | null;
   locked?: boolean;
-  source?: 'delivered' | 'linked' | 'mrp';
+  source?: 'delivered' | 'reserved' | 'linked' | 'mrp';
+  qty?: number;
 };
 export type SkuOrigin = {
   itemCode: string;
@@ -233,93 +202,65 @@ async function loadAllocationLinksForItems(
   return out;
 }
 
-type DoLineRow = {
-  delivery_order_id: string;
-  so_item_id: string | null;
-  item_code: string | null;
-  item_group: string | null;
-  variants: Record<string, unknown> | null;
-};
-
-export function buildDeliveredSoLock(
-  buckets: Set<string>,
-  doLines: DoLineRow[],
-  soDocBySoItem: Map<string, string>,
-  soDocByDo: Map<string, string>,
-  ddByDoc: Map<string, string | null>,
-): Map<string, OriginAssignment[]> {
-  const docsByCode = new Map<string, Set<string>>();
-  for (const dl of doLines ?? []) {
-    const code = (dl.item_code ?? '').trim();
-    if (!code) continue;
-    const vk = computeVariantKey(dl.item_group ?? null, (dl.variants ?? null) as any);
-    if (!buckets.has(`${dl.delivery_order_id}::${code}::${vk}`)) continue;
-    const soDoc = (dl.so_item_id ? soDocBySoItem.get(dl.so_item_id) : null)
-      ?? soDocByDo.get(dl.delivery_order_id)
-      ?? null;
-    if (!soDoc) continue;
-    const set = docsByCode.get(code) ?? new Set<string>();
-    set.add(soDoc);
-    docsByCode.set(code, set);
-  }
-  const out = new Map<string, OriginAssignment[]>();
-  for (const [code, docs] of docsByCode.entries()) {
-    out.set(code, sortAssignments([...docs].map((soDocNo) => ({
-      soDocNo, deliveryDate: ddByDoc.get(soDocNo) ?? null, locked: true, source: 'delivered' as const,
-    }))));
-  }
-  return out;
+/** PURE: the goods trace (lib/po-goods-trace.ts) as per-SKU assignments.
+   shipped  — one row per SO the PO's goods went out to, newest DO first, with
+              the units shipped (`qty`), source 'delivered'.
+   reserved — one row per live SO line holding the PO's batch on the shelf,
+              source 'reserved'. */
+export function goodsAssignments(
+  where: PoGoodsWhere | undefined,
+  deliveryDateBySo: Map<string, string | null>,
+): { shipped: Map<string, OriginAssignment[]>; reserved: Map<string, OriginAssignment[]> } {
+  const fold = (
+    hops: Array<{ itemCode: string; soDocNo: string; qty: number }>,
+    source: 'delivered' | 'reserved',
+  ): Map<string, OriginAssignment[]> => {
+    const out = new Map<string, Map<string, OriginAssignment>>();
+    for (const h of hops) {
+      const byDoc = out.get(h.itemCode) ?? new Map<string, OriginAssignment>();
+      const prev = byDoc.get(h.soDocNo);
+      if (prev) prev.qty = (prev.qty ?? 0) + h.qty;
+      else byDoc.set(h.soDocNo, { soDocNo: h.soDocNo, deliveryDate: deliveryDateBySo.get(h.soDocNo) ?? null, locked: true, source, qty: h.qty });
+      out.set(h.itemCode, byDoc);
+    }
+    return new Map([...out.entries()].map(([code, byDoc]) => [code, [...byDoc.values()]]));
+  };
+  return { shipped: fold(where?.shipped ?? [], 'delivered'), reserved: fold(where?.reserved ?? [], 'reserved') };
 }
 
-/* PURE merge: pick each PO SKU's Assigned SO(s) by precedence
-   (a) delivered→DO-lock (static) > (b) stored origin (static) >
-   (c) MRP floating (floating) > (d) none. Only SKUs with an assignment appear;
-   a SKU absent from the result renders a dash. `locked` is carried through from
-   whichever layer won (do/origin already stamp true; floating stamps false).
-
-   Since 2026-08-07 (PR-3, additive): every emitted SKU ALSO carries
-   `provenance` = its layer-(b) stored-origin assignments verbatim, whether or
-   not (b) won. The precedence itself is NOT changed — `assignments` and
-   `storedLink` are byte-identical to the pre-PR-3 output. A SKU whose only
-   data is stored origin still appears (layer (b) wins for it), so provenance
-   is never silently dropped by the only-SKUs-with-an-assignment rule.
-
-   `pooled` (2990-0023, 2026-10-28) = the company pools its supply (every
-   company but HARD_BOUND_COMPANY_ID). There (c) outranks (b): a pooled walk
-   can hand a PO to another SO with an earlier delivery date (boss rule,
-   2990-0018), and Sim asked that the PO then name THAT SO, not the one it was
-   raised for. (b) stays on the wire as `provenance` — the "Bought for" chip —
-   and still wins when MRP has no answer for the SKU (received / stock). The
-   hard-bound company keeps a > b > c: its bound lines only ever use their own
-   PO, so there (c) already equals (b).
-
-   Owner 2026-11-19: Assigned SO follows MRP's record in BOTH companies. Keeping
-   a > b > c for company 1 named the raise-link SO for every SKU, a standard
-   mattress included, while MRP had given the PO to another order (HC-PO-2611-143
-   / -256 read HC-SO-003726; MRP gave them to HC-SO-012294 / HC-SO-2611-174). A
-   bound line's MRP answer is its own PO, so nothing changes for it. */
-export const ASSIGNED_FOLLOWS_MRP = true;
-
+/** PURE merge — each PO SKU's Assigned SO(s) = where its goods are NOW
+   (owner 2026-12-01), in this order of truth, deduped by SO:
+     1. shipped   — the SO(s) whose DO took this PO's batch (newest first).
+     2. reserved  — the live SO line holding the batch on the shelf.
+     3. open qty  — MRP's assignment of the PO's outstanding supply; when MRP
+                    has none and the SKU still has units to receive, the live
+                    SO it was bought for (stored link / allocation slice).
+     4. nothing   — Stock (the SKU is absent and the UI shows STOCK).
+   A received, unreserved unit never falls back to the order it was bought for:
+   that order may have been cancelled or served from elsewhere, and naming it
+   sent the owner hunting for goods that were somewhere else.
+   `provenance` (the stored raise-link) rides beside the answer unchanged. */
 export function mergeAssignments(
   poSkus: Array<string | null | undefined>,
-  doLock: Map<string, OriginAssignment[]>,
+  goods: { shipped: Map<string, OriginAssignment[]>; reserved: Map<string, OriginAssignment[]> },
   storedOrigin: Map<string, OriginAssignment[]>,
   floating: Map<string, OriginAssignment[]>,
   linkedSkus: Set<string>,
-  pooled: boolean,
+  openSkus: Set<string>,
 ): SkuOrigin[] {
   const wantedSkus = new Set((poSkus ?? []).map((s) => (s ?? '').trim()).filter(Boolean));
   const out: SkuOrigin[] = [];
   for (const code of wantedSkus) {
-    const stored = storedOrigin.get(code)?.length ? storedOrigin.get(code) : null;
-    const mrp = floating.get(code)?.length ? floating.get(code) : null;
-    const picked =
-      (doLock.get(code)?.length ? doLock.get(code) : null)
-      ?? (pooled ? mrp ?? stored : stored ?? mrp);
-    if (!picked || picked.length === 0) continue;
+    const mrp = floating.get(code)?.length ? floating.get(code)! : null;
+    const stored = openSkus.has(code) && storedOrigin.get(code)?.length ? storedOrigin.get(code)! : null;
+    const picked = new Map<string, OriginAssignment>();
+    for (const a of [...(goods.shipped.get(code) ?? []), ...(goods.reserved.get(code) ?? []), ...(mrp ?? stored ?? [])]) {
+      if (!picked.has(a.soDocNo)) picked.set(a.soDocNo, a);
+    }
+    if (picked.size === 0) continue;
     out.push({
       itemCode: code,
-      assignments: picked,
+      assignments: [...picked.values()],
       storedLink: linkedSkus.has(code),
       provenance: storedOrigin.get(code) ?? [],
     });
@@ -327,74 +268,19 @@ export function mergeAssignments(
   return out.sort((a, b) => a.itemCode.localeCompare(b.itemCode));
 }
 
-async function resolveDeliveredSoLock(
-  sb: any,
-  c: Context<any>,
-  poNumber: string,
-): Promise<{ bySku: Map<string, OriginAssignment[]>; docNos: string[] }> {
-  const empty = { bySku: new Map<string, OriginAssignment[]>(), docNos: [] as string[] };
-  if (!poNumber) return empty;
-  try {
-    const ledger = await tracePoDeliveredLedger(sb, [poNumber]);
-    const bucketKeys = ledger.bucketsByPo.get(poNumber) ?? new Set<string>();
-    const doIds = new Set<string>();
-    for (const k of bucketKeys) {
-      const doId = k.split('::')[0];
-      if (doId) doIds.add(doId);
-    }
-
-    if (doIds.size === 0) return empty;
-    const doIdList = [...doIds];
-
-    const { data: doItems } = await scopeToCompany(
-      sb.from('delivery_order_items')
-        .select('delivery_order_id, so_item_id, item_code, item_group, variants'), c,
-    ).in('delivery_order_id', doIdList);
-    const doLines = (doItems ?? []) as DoLineRow[];
-    if (doLines.length === 0) return empty;
-
-    const { data: doHdrs } = await scopeToCompany(
-      sb.from('delivery_orders').select('id, so_doc_no'), c,
-    ).in('id', doIdList);
-    const soDocByDo = new Map<string, string>();
-    for (const d of (doHdrs ?? []) as Array<{ id: string; so_doc_no: string | null }>) {
-      if (d.so_doc_no) soDocByDo.set(d.id, d.so_doc_no);
-    }
-
-    const soItemIds = [...new Set(doLines.map((l) => l.so_item_id).filter((x): x is string => !!x))];
-    const soDocBySoItem = new Map<string, string>();
-    for (let i = 0; i < soItemIds.length; i += UUID_CHUNK) {
-      const chunk = soItemIds.slice(i, i + UUID_CHUNK);
-      if (chunk.length === 0) continue;
-      const { data: soItems } = await scopeToCompany(
-        sb.from('mfg_sales_order_items').select('id, doc_no'), c,
-      ).in('id', chunk);
-      for (const r of (soItems ?? []) as Array<{ id: string; doc_no: string | null }>) {
-        if (r.doc_no) soDocBySoItem.set(r.id, r.doc_no);
-      }
-    }
-
-    const wantedDocs = [
-      ...new Set([...soDocBySoItem.values(), ...soDocByDo.values()].filter(Boolean)),
-    ];
-    if (wantedDocs.length === 0) return empty;
-
-    const { data: soHeaders } = await scopeToCompany(
-      sb.from('mfg_sales_orders')
-        .select('doc_no, customer_delivery_date, amended_delivery_date'), c,
-    ).in('doc_no', wantedDocs);
-    const validDocs = new Set(
-      ((soHeaders ?? []) as SoHeaderRow[]).map((h) => h.doc_no).filter((x): x is string => !!x),
-    );
-    for (const [k, v] of soDocBySoItem) if (!validDocs.has(v)) soDocBySoItem.delete(k);
-    for (const [k, v] of soDocByDo) if (!validDocs.has(v)) soDocByDo.delete(k);
-    const ddByDoc = ddByDocOf((soHeaders ?? []) as SoHeaderRow[]);
-
-    const bySku = buildDeliveredSoLock(bucketKeys, doLines, soDocBySoItem, soDocByDo, ddByDoc);
-    return { bySku, docNos: [...validDocs] };
-  } catch {
-    return empty;
+/** PURE: the SKUs with units still to receive on a live PO — the only SKUs whose
+   Assigned SO may fall back to the order they were bought for. */
+export function openSkusOf(
+  poStatus: string | null | undefined,
+  lines: Array<{ item_code: string | null; qty: number | null; received_qty: number | null }>,
+): Set<string> {
+  const out = new Set<string>();
+  if (['CANCELLED', 'CLOSED'].includes((poStatus ?? '').toUpperCase())) return out;
+  for (const l of lines ?? []) {
+    const code = (l.item_code ?? '').trim();
+    if (code && Number(l.qty ?? 0) - Number(l.received_qty ?? 0) > 0) out.add(code);
   }
+  return out;
 }
 
 poSoCoverage.get('/:type/:id', async (c) => {
@@ -406,97 +292,18 @@ poSoCoverage.get('/:type/:id', async (c) => {
   try {
     const po = await resolvePo(sb, c, type, id);
     if (!po) {
-      return c.json({ poNumber: null, poId: null, origins: [] as SkuOrigin[], delivered: [] as Array<{ itemCode: string; dos: DeliveredDo[] }> });
+      return c.json({ poNumber: null, poId: null, origins: [] as SkuOrigin[], delivered: [] as Array<{ itemCode: string; dos: DeliveredDo[] }>, onShelf: [] as ShelfStock[] });
     }
-
-    const { data: poLines } = await scopeToCompany(
-      sb.from('purchase_order_items').select('id, item_code, so_item_id'), c,
-    ).eq('purchase_order_id', po.poId);
-    const lineRows = (poLines ?? []) as Array<{ id: string; item_code: string | null; so_item_id: string | null }>;
-    const poSkus = lineRows.map((l) => l.item_code);
-    const allocationsByItem = await loadAllocationLinksForItems(sb, lineRows.map((l) => l.id));
-    const { soItemIds, linkedSkus } = effectiveStoredLinks(lineRows, allocationsByItem);
-
-    let exactDocs: string[] = [];
-    if (soItemIds.length) {
-      const { data: rows } = await scopeToCompany(
-        sb.from('mfg_sales_order_items').select('doc_no'), c,
-      ).in('id', soItemIds);
-      exactDocs = [
-        ...new Set(((rows ?? []) as Array<{ doc_no: string | null }>)
-          .map((r) => r.doc_no).filter((x): x is string => !!x)),
-      ];
-    }
-    const { data: poHdr } = await scopeToCompany(
-      sb.from('purchase_orders').select('notes'), c,
-    ).eq('id', po.poId).maybeSingle();
-    const noteTokens = parseProvenanceNote((poHdr as { notes?: string | null } | null)?.notes);
-    const candidateDocs = [...new Set([...exactDocs, ...noteTokens])];
-
-    const doLockRes = await resolveDeliveredSoLock(sb, c, po.poNumber);
-
-    let floating = new Map<string, OriginAssignment[]>();
-    try {
-      const mrpResult = await computeMrp(sb, {
-        catFilter: null,
-        whFilter: null,
-        includeUndated: true,
-        companyId: activeCompanyId(c),
-        leadBuffers: await loadLeadBuffers(c.env.DB),
-      });
-      const forPo = mrpReverseCoverage(mrpResult).get(po.poNumber) ?? [];
-      const byCode = new Map<string, Map<string, string | null>>();
-      for (const a of forPo) {
-        const code = (a.itemCode ?? '').trim();
-        if (!code || !a.soDocNo) continue;
-        const inner = byCode.get(code) ?? new Map<string, string | null>();
-        if (!inner.has(a.soDocNo) || (a.deliveryDate && (inner.get(a.soDocNo) ?? null) === null)) {
-          inner.set(a.soDocNo, a.deliveryDate ?? null);
-        }
-        byCode.set(code, inner);
-      }
-      floating = new Map(
-        [...byCode.entries()].map(([code, inner]) => [
-          code,
-          sortAssignments([...inner.entries()].map(([soDocNo, deliveryDate]) => ({
-            soDocNo, deliveryDate, locked: false, source: 'mrp' as const,
-          }))),
-        ]),
-      );
-    } catch {
-      floating = new Map();
-    }
-
-    let storedOrigin = new Map<string, OriginAssignment[]>();
-    if (candidateDocs.length > 0) {
-      const { data: soHeaders } = await scopeToCompany(
-        sb.from('mfg_sales_orders')
-          .select('doc_no, customer_delivery_date, amended_delivery_date'), c,
-      ).in('doc_no', candidateDocs).not('status', 'in', SO_LINK_DEAD_SQL);
-      const validDocs = [
-        ...new Set(((soHeaders ?? []) as SoHeaderRow[])
-          .map((h) => h.doc_no).filter((x): x is string => !!x)),
-      ];
-      if (validDocs.length > 0) {
-        const { data: soLines } = await sb.from('mfg_sales_order_items')
-          .select('doc_no, item_code').in('doc_no', validDocs);
-        storedOrigin = buildStoredOrigins(
-          poSkus,
-          (soHeaders ?? []) as SoHeaderRow[],
-          (soLines ?? []) as SoLineRow[],
-        );
-      }
-    }
-
-    const origins = mergeAssignments(
-      poSkus, doLockRes.bySku, storedOrigin, floating, linkedSkus,
-      ASSIGNED_FOLLOWS_MRP,
-    );
-    const deliveredBySku = await resolveDeliveredBySkuForPo(sb, c, po.poNumber);
+    const [perSku, deliveredBySku, onShelf] = await Promise.all([
+      resolvePoSoCoveragePerSkuForPos(sb, c, [po.poId], null),
+      resolveDeliveredBySkuForPo(sb, c, po.poNumber),
+      shelfStockOfPo(sb, c, po.poNumber),
+    ]);
+    const origins = perSku.get(po.poId) ?? [];
     const delivered: Array<{ itemCode: string; dos: DeliveredDo[] }> = [...deliveredBySku.entries()]
       .map(([itemCode, dos]) => ({ itemCode, dos }))
       .sort((a, b) => a.itemCode.localeCompare(b.itemCode));
-    return c.json({ poNumber: po.poNumber, poId: po.poId, origins, delivered });
+    return c.json({ poNumber: po.poNumber, poId: po.poId, origins, delivered, onShelf });
   } catch (e) {
     return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
@@ -508,6 +315,12 @@ export type PoAssignedSummary = {
   provenanceSos: OriginAssignment[];
 };
 
+function goodsFirst(rows: OriginAssignment[]): OriginAssignment[] {
+  const rank = (a: OriginAssignment) => (a.source === 'delivered' ? 0 : a.source === 'reserved' ? 1 : 2);
+  const goods = rows.filter((a) => rank(a) < 2).sort((a, b) => rank(a) - rank(b));
+  return [...goods, ...sortAssignments(rows.filter((a) => rank(a) === 2))];
+}
+
 export function summarizeOrigins(origins: SkuOrigin[]): PoAssignedSummary {
   const byDoc = new Map<string, OriginAssignment>();
   const provByDoc = new Map<string, OriginAssignment>();
@@ -516,14 +329,15 @@ export function summarizeOrigins(origins: SkuOrigin[]): PoAssignedSummary {
     if (o.storedLink) sourceLinked = true;
     for (const a of o.assignments) {
       const prev = byDoc.get(a.soDocNo);
-      if (!prev || (prev.locked === false && a.locked)) byDoc.set(a.soDocNo, a);
+      if (prev && prev.source === a.source && a.qty != null) prev.qty = (prev.qty ?? 0) + a.qty;
+      else if (!prev || (prev.locked === false && a.locked)) byDoc.set(a.soDocNo, { ...a });
     }
     for (const p of o.provenance ?? []) {
       if (!provByDoc.has(p.soDocNo)) provByDoc.set(p.soDocNo, p);
     }
   }
   return {
-    assignedSos: sortAssignments([...byDoc.values()]),
+    assignedSos: goodsFirst([...byDoc.values()]),
     sourceLinked,
     provenanceSos: sortAssignments([...provByDoc.values()]),
   };
@@ -551,27 +365,29 @@ export async function resolvePoSoCoveragePerSkuForPos(
   const ids = [...new Set(poIds.filter((x): x is string => !!x))];
   if (ids.length === 0) return out;
 
-  const { data: poHdrs } = await chunkIn<{ id: string; po_number: string | null; notes: string | null }>(
+  const { data: poHdrs } = await chunkIn<{ id: string; po_number: string | null; notes: string | null; status: string | null }>(
     ids,
     (batch, from, to) => scopeToCompany(
-      sb.from('purchase_orders').select('id, po_number, notes'), c,
+      sb.from('purchase_orders').select('id, po_number, notes, status'), c,
     ).in('id', batch).order('id').range(from, to),
   );
   const poNumberById = new Map<string, string>();
   const notesById = new Map<string, string | null>();
+  const statusById = new Map<string, string | null>();
   for (const h of poHdrs) {
     poNumberById.set(h.id, h.po_number ?? '');
     notesById.set(h.id, h.notes ?? null);
+    statusById.set(h.id, h.status ?? null);
   }
   const validIds = [...poNumberById.keys()];
   if (validIds.length === 0) return out;
   const poNumbers = [...new Set([...poNumberById.values()].filter(Boolean))];
 
   /* PERF (2026-08-17). The two most expensive reads in this function — the MRP
-     engine (section c, ~100 round trips of its own) and the delivered ledger
+     engine (section c, ~100 round trips of its own) and the goods trace
      (section a) — take NOTHING from the stored-origin chain that runs between
      here and their old call sites. computeMrp keys off the company alone;
-     tracePoDeliveredLedger keys off `poNumbers`, which is known on the line
+     tracePoGoods keys off `poNumbers`, which is known on the line
      above. They were nonetheless issued only after six serial reads had
      finished, so the whole stored-origin chain was dead time on the critical
      path of the PO list, the GRN list and the PI list alike.
@@ -588,13 +404,13 @@ export async function resolvePoSoCoveragePerSkuForPos(
      included, active company, stored lead buffers) — so the PO / GRN / PI lists
      no longer pay for their own. A failed run still rejects into the same catch. */
   const mrpProm = eager(listMrp ? listMrpResult(listMrp) : sharedLiveMrp(sb, c.env.DB, activeCompanyId(c)).result);
-  const ledgerProm = eager(tracePoDeliveredLedger(sb, poNumbers));
+  const goodsProm = eager(tracePoGoods(sb, c, poNumbers, null));
 
-  type PoLineLinkRow = { id: string; purchase_order_id: string; item_code: string | null; so_item_id: string | null };
+  type PoLineLinkRow = { id: string; purchase_order_id: string; item_code: string | null; so_item_id: string | null; qty: number | null; received_qty: number | null };
   const { data: poLines } = await chunkIn<PoLineLinkRow>(
     validIds,
     (batch, from, to) => scopeToCompany(
-      sb.from('purchase_order_items').select('id, purchase_order_id, item_code, so_item_id'), c,
+      sb.from('purchase_order_items').select('id, purchase_order_id, item_code, so_item_id, qty, received_qty'), c,
     ).in('purchase_order_id', batch).order('id').range(from, to),
   );
   const lineRowsByPo = new Map<string, PoLineLinkRow[]>();
@@ -708,82 +524,16 @@ export async function resolvePoSoCoveragePerSkuForPos(
     }
   } catch { }
 
-  let bucketsByPo = new Map<string, Set<string>>();
-  const doIds = new Set<string>();
+  let goods: PoGoodsTrace = { byPo: new Map(), deliveryDateBySo: new Map() };
   try {
-    const ledger = (await ledgerProm)();
-    bucketsByPo = ledger.bucketsByPo;
-    for (const set of bucketsByPo.values()) {
-      for (const k of set) {
-        const doId = k.split('::')[0];
-        if (doId) doIds.add(doId);
-      }
-    }
-  } catch { }
-
-  const doLockByPo = new Map<string, Map<string, OriginAssignment[]>>();
-  if (doIds.size > 0) {
-    const doIdList = [...doIds];
-    const doLines: DoLineRow[] = [];
-    const soDocByDo = new Map<string, string>();
-    for (let k = 0; k < doIdList.length; k += UUID_CHUNK) {
-      const chunk = doIdList.slice(k, k + UUID_CHUNK);
-      if (chunk.length === 0) continue;
-      const [{ data: doItems }, { data: doHdrs }] = await Promise.all([
-        scopeToCompany(
-          sb.from('delivery_order_items')
-            .select('delivery_order_id, so_item_id, item_code, item_group, variants'), c,
-        ).in('delivery_order_id', chunk),
-        scopeToCompany(
-          sb.from('delivery_orders').select('id, so_doc_no'), c,
-        ).in('id', chunk),
-      ]);
-      for (const r of (doItems ?? []) as DoLineRow[]) doLines.push(r);
-      for (const d of (doHdrs ?? []) as Array<{ id: string; so_doc_no: string | null }>) {
-        if (d.so_doc_no) soDocByDo.set(d.id, d.so_doc_no);
-      }
-    }
-    const soDocBySoItem = new Map<string, string>();
-    const dlSoItemIds = [...new Set(doLines.map((l) => l.so_item_id).filter((x): x is string => !!x))];
-    for (let k = 0; k < dlSoItemIds.length; k += UUID_CHUNK) {
-      const chunk = dlSoItemIds.slice(k, k + UUID_CHUNK);
-      if (chunk.length === 0) continue;
-      const { data: soItems } = await scopeToCompany(
-        sb.from('mfg_sales_order_items').select('id, doc_no'), c,
-      ).in('id', chunk);
-      for (const r of (soItems ?? []) as Array<{ id: string; doc_no: string | null }>) {
-        if (r.doc_no) soDocBySoItem.set(r.id, r.doc_no);
-      }
-    }
-    const wantedDocs = [...new Set([...soDocBySoItem.values(), ...soDocByDo.values()].filter(Boolean))];
-    const doLockDd = new Map<string, string | null>();
-    const validLockDocs = new Set<string>();
-    for (let k = 0; k < wantedDocs.length; k += UUID_CHUNK) {
-      const chunk = wantedDocs.slice(k, k + UUID_CHUNK);
-      if (chunk.length === 0) continue;
-      const { data: soHeaders } = await scopeToCompany(
-        sb.from('mfg_sales_orders').select('doc_no, customer_delivery_date, amended_delivery_date'), c,
-      ).in('doc_no', chunk);
-      for (const h of (soHeaders ?? []) as SoHeaderRow[]) {
-        if (!h.doc_no) continue;
-        validLockDocs.add(h.doc_no);
-        doLockDd.set(h.doc_no, effectiveDeliveryDate(h));
-      }
-    }
-    for (const [k, v] of soDocBySoItem) if (!validLockDocs.has(v)) soDocBySoItem.delete(k);
-    for (const [k, v] of soDocByDo) if (!validLockDocs.has(v)) soDocByDo.delete(k);
-    for (const poNum of poNumbers) {
-      const buckets = bucketsByPo.get(poNum);
-      if (!buckets || buckets.size === 0) continue;
-      doLockByPo.set(poNum, buildDeliveredSoLock(buckets, doLines, soDocBySoItem, soDocByDo, doLockDd));
-    }
+    goods = (await goodsProm)();
+  } catch (e) {
+    console.error('[po-so-coverage] goods trace failed — shipped / reserved Assigned SO omitted:', e instanceof Error ? e.message : e);
   }
-
-  const pooled = ASSIGNED_FOLLOWS_MRP;
   for (const id of validIds) {
     const poNum = poNumberById.get(id) ?? '';
     const skus = skusByPo.get(id) ?? [];
-    const doLock = doLockByPo.get(poNum) ?? new Map<string, OriginAssignment[]>();
+    const where = goodsAssignments(goods.byPo.get(poNum), goods.deliveryDateBySo);
     let storedOrigin = new Map<string, OriginAssignment[]>();
     const cand = candidateDocsByPo.get(id);
     if (cand && cand.size > 0) {
@@ -799,7 +549,8 @@ export async function resolvePoSoCoveragePerSkuForPos(
     }
     const floating = floatingByPo.get(poNum) ?? new Map<string, OriginAssignment[]>();
     const origins = mergeAssignments(
-      skus, doLock, storedOrigin, floating, linkedSkusByPo.get(id) ?? new Set(), pooled,
+      skus, where, storedOrigin, floating, linkedSkusByPo.get(id) ?? new Set(),
+      openSkusOf(statusById.get(id), lineRowsByPo.get(id) ?? []),
     );
     out.set(id, origins);
   }

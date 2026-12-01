@@ -211,9 +211,11 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
     /* The PO line carries a stored so_item_id, so this SKU is source-LINKED —
        the list cell marks it apart from an MRP-only guess. */
     expect(sku.storedLink).toBe(true);
-    /* Layer (a) delivered lock is the winner for this SKU: SO-SHIPPED's goods
-       physically left against this PO number. It is `locked`. */
-    expect(sku.assignments.map((a) => a.soDocNo)).toEqual(['SO-SHIPPED']);
+    /* Where the goods are now (owner 2026-12-01): SO-SHIPPED's unit physically
+       left against this PO number and leads, `locked`. The line still has units
+       to receive, so the live SO it was bought for follows for those. */
+    expect(sku.assignments.map((a) => a.soDocNo)).toEqual(['SO-SHIPPED', 'SO-STORED']);
+    expect(sku.assignments[0]!.source).toBe('delivered');
     expect(sku.assignments[0]!.locked).toBe(true);
     expect(sku.assignments[0]!.deliveryDate).toBe(DD);
     /* Layer (b) still rides the parallel provenance slot — "bought for" is a
@@ -263,7 +265,7 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
     expect(origins.find((o) => o.itemCode === SKU_MRP)?.assignments ?? []).toEqual([]);
     /* The linked SKU is untouched: this narrows ONE layer for ONE category, and
        a change that also broke the delivered lock would be a different bug. */
-    expect(origins.find((o) => o.itemCode === SKU)!.assignments.map((a) => a.soDocNo)).toEqual(['SO-SHIPPED']);
+    expect(origins.find((o) => o.itemCode === SKU)!.assignments.map((a) => a.soDocNo)).toEqual(['SO-SHIPPED', 'SO-STORED']);
   });
 
   it('a CANCELLED sales order is never named as Assigned SO or provenance, even when it is the stored link', async () => {
@@ -298,8 +300,8 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
          embedded DO lines (lib/mrp-delivered.ts), so soDeliverableRemaining's
          re-read of the SO lines and heads, its linked DO-line pages, its
          by-so_doc_no DO header read and its return-line read are gone: -5. */
-      mfg_sales_order_items: 4,           // stored chain 2, MRP demand 1 (DO lines embedded), DO-lock 1
-      mfg_sales_orders: 2,                // stored validation, DO-lock validation
+      mfg_sales_order_items: 5,           // stored chain 2, MRP demand 1 (DO lines embedded), goods trace 1, READY batch claims 1
+      mfg_sales_orders: 2,                // stored validation, goods-trace validation
       mfg_products: 2,                    // MRP category walk + by-code
       inventory_lots: 1,                  // delivered ledger
       inventory_lot_consumptions: 1,
@@ -311,11 +313,11 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
       mrp_category_lead_times: 1,
       mrp_supplier_category_lead_times: 1, // owner's per-supplier lead override, loaded beside the base
 
-      delivery_order_items: 2,            // DO-lock 1 + MRP's unlinked-line read 1 (the fake has no .is(), so it degrades to link-only)
+      delivery_order_items: 2,            // goods trace 1 + MRP's unlinked-line read 1 (the fake has no .is(), so it degrades to link-only)
       delivery_orders: 1,                 // MRP committed shipments
       fabric_trackings: 1,                // HC-0128 NB-series fabric codes (NB FURNITURE routing), issued in the MRP read wave so it adds no wait
     });
-    expect(db.totalReads()).toBe(26); // +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
+    expect(db.totalReads()).toBe(27); // +1: READY batch claims (2026-12-01, the reserved layer); +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
   });
 
   it('has the delivered ledger and the MRP engine in flight before the stored-origin chain validates its SOs', async () => {

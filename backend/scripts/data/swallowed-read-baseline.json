@@ -338,7 +338,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/po-so-coverage.ts": {
-      "reads": 22,
+      "reads": 11,
       "catches": 0
     },
     "backend/src/scm/routes/product-models.ts": {
