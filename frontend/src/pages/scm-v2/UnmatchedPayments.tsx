@@ -41,6 +41,7 @@ import { useMoneyAt, usePreviousPayments, useUnmatchedBankLines, useUnmatchedPay
 import { MarkPreviousButton, PressNote, PreviousRecordsList, usePaymentTicks, type PressResult } from './previousRecords';
 import { MONEY_AT_ABOUT, MarkMoneyAtButtons, MoneyAtList, standingShort } from './moneyAtCompany';
 import { CashVoucherButton } from './cashVoucherLinks';
+import { CustomerDepositButton } from './customerDeposits';
 import {
   BANK_COLUMNS, BANK_KINDS, LISTS, PAYMENT_COLUMNS, PAYMENT_STAGES, REPORT_COLUMNS, REPORT_STATUSES, reportLinesOf, withSameMoney,
   type ListKey, type PaymentRow, type ReportLineRow,
@@ -392,6 +393,7 @@ export const UnmatchedPayments = () => {
               <MarkPreviousButton refs={payTicks.refs} onDone={payTicks.clear} onResult={setMarkResult} />
               <MarkMoneyAtButtons refs={payTicks.refs} onDone={payTicks.clear} onResult={setMarkResult} />
               <CashVoucherButton ticked={tickedPayments} onDone={payTicks.clear} onResult={setMarkResult} />
+              <CustomerDepositButton ticked={tickedPayments} onDone={payTicks.clear} onResult={setMarkResult} />
             </>
           )}
           onShownColumnsChange={shownPayments}
