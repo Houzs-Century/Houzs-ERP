@@ -18,8 +18,8 @@ Warehouse-to-warehouse stock movement — `scm.stock_transfers` + `scm.stock_tra
 ## Rules that must not break
 
 - The whole transfer's stock movement (every line's paired OUT@source + IN@destination) is written in ONE database transaction (`fn_stock_transfer_apply`) — any failure rolls back the entire transfer; nothing is ever left half-moved.
-- The destination lot inherits the source's FIFO cost basis — the function reads back what the OUT's FIFO trigger consumed and opens the IN at that exact unit cost, never a separately guessed one.
-- A dye-lot `batch_no` is carried onto a transferred line only when the source bucket sits in a single, unambiguous non-null batch — an ambiguous or unbatched bucket goes through as plain FIFO rather than guessing a batch.
+- Each destination lot is one source lot carried over: `fn_stock_transfer_apply` reads what the OUT consumed and writes one IN per (batch, unit cost), so two batches at two prices arrive as two lots, and units from an unbatched lot arrive unbatched (migration 20261201T1700). A short OUT's residual arrives unbatched at the consumed average.
+- The payload `batch_no` (sent only when the source bucket holds exactly one batch) only steers which source lots the OUT drains first; it is never stamped on the destination.
 - A failed apply auto-cancels the header (422 `transfer_movements_failed`) — a transfer that did not complete must never be left looking posted.
 - Cancel reverses movements rather than deleting them, and is idempotent both by the status-flip gate and by skipping any bucket whose signed net is already zero.
 - Both warehouse ids must be proved to belong to the active company before anything is written, on both create and cancel — the FIFO consumer keys on `(warehouse_id, item_code, variant_key)` with no company argument, so an unproven cross-company warehouse id would consume the other company's lots at their cost.
