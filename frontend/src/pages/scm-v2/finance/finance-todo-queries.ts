@@ -15,7 +15,7 @@ import { FINANCE_TODO_COUNT_KEY } from '../../../hooks/useAmendmentApprovals';
 export type TodoRule =
   | 'card-missing' | 'card-matched' | 'card-choose'
   | 'bank-missing' | 'bank-decide'
-  | 'requests' | 'pv-check' | 'pv-approve'
+  | 'requests' | 'pv-check' | 'pv-approve' | 'refund-approve'
   | 'transfers' | 'selfcheck' | 'overdue'
   | 'task' | 'routine';
 

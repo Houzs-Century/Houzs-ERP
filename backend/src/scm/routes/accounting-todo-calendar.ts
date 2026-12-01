@@ -144,7 +144,7 @@ export async function readCalendarPage(sb: any, companyId: number, today: string
     safe('late uploads', async () => {
       const facts = await readFinanceTodoFacts(sb, co.companyId, today, false);
       problems.push(...facts.problems);
-      const { raised } = raiseJobs(facts, { id: viewerId, name: '', finance: true, checker: true, approver: true, checkerNames: [], approverNames: [] });
+      const { raised } = raiseJobs(facts, { id: viewerId, name: '', finance: true, checker: true, approver: true, checkerNames: [], approverNames: [], refundApprover: true, refundApproverNames: [] });
       return raised
         .filter((j) => (j.rule === 'card-missing' || j.rule === 'bank-missing') && j.since)
         .map((j) => ({

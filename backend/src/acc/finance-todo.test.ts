@@ -15,6 +15,7 @@ const facts = (over: Partial<TodoFacts> = {}): TodoFacts => ({
   bankLines: [],
   lockedLastMonth: [],
   requests: [],
+  refunds: [],
   vouchers: [],
   transfers: [],
   overdue: [],
@@ -33,7 +34,7 @@ const facts = (over: Partial<TodoFacts> = {}): TodoFacts => ({
   ...over,
 });
 
-const FINANCE: TodoViewer = { id: 7, name: 'Mei Ling', finance: true, checker: true, approver: true, checkerNames: [], approverNames: [] };
+const FINANCE: TodoViewer = { id: 7, name: 'Mei Ling', finance: true, checker: true, approver: true, checkerNames: [], approverNames: [], refundApprover: true, refundApproverNames: [] };
 
 describe('merchant reports', () => {
   const MBB = { code: 'MBB', name: 'MBB', hasUniqueRef: true };
@@ -155,6 +156,27 @@ describe('payments', () => {
 
     const nobodyNamed = raiseJobs(facts({ vouchers }), { ...FINANCE, checker: false, approver: false });
     expect(nobodyNamed.others.map((j) => j.who)).toEqual(['Checker', 'Approver']);
+  });
+
+  /* Owner 2026-12-01: 为什么我在to do 这里看没有这张 — a refund request waiting for its one
+     approval is its own job, named by its number, on whoever holds the approval key by role. */
+  it('a refund request waiting for approval is the approver\'s, by its number — not yet a request for Finance to voucher', () => {
+    const refunds = [{ requestNo: '2990-PRQ-2611-900', payee: 'Walk-in', amountSen: 168_300, createdOn: '2026-10-20' }];
+    const approver = raiseJobs(facts({ refunds, requests: [{ payee: 'Kian', amountSen: 1, createdOn: TODAY }] }), FINANCE);
+    expect(approver.mine.map((j) => j.rule)).toEqual(['requests', 'refund-approve']);
+    expect(approver.mine[0]).toMatchObject({ title: 'Turn 1 payment request into a voucher', detail: 'Kian' });
+    expect(approver.mine[1]).toMatchObject({
+      title: 'Approve 1 refund request', detail: '2990-PRQ-2611-900 Walk-in', amountSen: 168_300, since: '2026-10-20',
+      group: 'pay', action: { label: 'Approve', to: '/scm/cancel-requests', primary: true },
+    });
+
+    const elsewhere = raiseJobs(facts({ refunds }), { ...FINANCE, refundApprover: false, refundApproverNames: ['Aina', 'Ben'] });
+    expect(elsewhere.mine).toEqual([]);
+    expect(elsewhere.others[0]).toMatchObject({ rule: 'refund-approve', who: 'Aina, Ben' });
+    expect(raiseJobs(facts({ refunds }), { ...FINANCE, refundApprover: false }).others[0]?.who).toBe('Refund approver');
+
+    expect(raiseJobs(facts({ refunds, rulesOff: ['refund-approve'] }), FINANCE).mine).toEqual([]);
+    expect(raiseJobs(facts({ refunds: [...refunds, { ...refunds[0]!, requestNo: '2990-PRQ-2611-901' }] }), FINANCE).mine[0]?.title).toBe('Approve 2 refund requests');
   });
 });
 
