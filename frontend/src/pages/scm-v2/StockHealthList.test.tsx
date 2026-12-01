@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const rows = Array.from({ length: 120 }, (_, i) => ({ warehouse: i % 2 ? "KL WAREHOUSE" : "PG WAREHOUSE", category: "MATTRESS", itemCode: `ITEM-${String(i).padStart(3, "0")}`, variantKey: "", name: null, qty: i + 1, valueSen: (i + 1) * 100, idleDays: i }));
 vi.mock("../../vendor/scm/lib/authed-fetch", () => ({ authedFetch: vi.fn(async () => ({ dead: rows, buffer: [] })) }));
-const { StockHealthList, stockHealthSheet, sofaSets } = await import("./StockHealthList");
+const { StockHealthList, stockHealthSheet, sofaSets, mergeSofaSets } = await import("./StockHealthList");
 
 const mount = (warehouse: string | null = null) => render(<QueryClientProvider client={new QueryClient()}><StockHealthList kind="dead" query="x=1" catLabel={(k) => k} category={null} warehouse={warehouse} /></QueryClientProvider>);
 
@@ -65,6 +65,15 @@ describe("StockHealthList", () => {
     expect(sets.get(b)).toEqual(sets.get(a));
     expect(sets.get(otherFabric)?.sortKey).not.toBe(sets.get(a)?.sortKey);
     expect(sets.has(bed)).toBe(false);
+  });
+  it("one set prints as ONE row: codes joined, value summed, qty = complete sets, longest idle (owner 2026-12-01)", () => {
+    const r = (itemCode: string, model: string, qty: number, valueSen: number, idleDays: number) => ({ category: "SOFA", itemCode, variantKey: "", warehouse: "KL SERVICE", name: null, qty, valueSen, idleDays, batches: ["2990-PO-2607-018"], _m: model });
+    const rows = [r("XAMMAR-2A(RHF)", "X", 1, 98750, 57), r("XAMMAR-L(LHF)", "X", 1, 98750, 40), r("5535-2S", "5535", 1, 80000, 3)];
+    const out = mergeSofaSets(rows, sofaSets(rows));
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows[0]).toMatchObject({ itemCode: "XAMMAR-2A(RHF)+L(LHF)", qty: 1, valueSen: 197500, idleDays: 57 });
+    expect(out.sets.get(out.rows[0]!)?.label).toBe("2990-PO-2607-018 · XAMMAR · 2 pcs · RM 1,975.00");
+    expect(out.rows[1]).toMatchObject({ itemCode: "5535-2S", valueSen: 80000 });
   });
   it("the Excel sheet carries ringgit, not sen", () => {
     const sheet = stockHealthSheet([rows[0]!], [{ k: "value", label: "Value", value: (r) => r.valueSen, show: () => "" }]);
