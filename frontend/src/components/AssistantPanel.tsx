@@ -1,9 +1,10 @@
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { lazy, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { Bot, Maximize2, X } from "lucide-react";
 import { useAssistantPanel } from "./AssistantPanelContext";
+import { LazySlot } from "./LazySlot";
 
 const AssistantChat = lazy(() => import("./AssistantChat"));
 
@@ -125,9 +126,9 @@ export function AssistantPanel() {
         </button>
       </div>
 
-      <Suspense fallback={<div className="flex-1" />}>
+      <LazySlot resetKey="assistant-chat" fallback={<div className="flex-1" />}>
         <AssistantChat className="flex-1" />
-      </Suspense>
+      </LazySlot>
     </section>
   );
 
