@@ -275,6 +275,8 @@ exports[`GET /deliverable-so-lines — pinned > with ?docNos= 1`] = `
 {
   "lines": [
     {
+      "bindingKind": null,
+      "bindingRef": null,
       "customSpecials": null,
       "debtorCode": "D1",
       "debtorName": "ALICE",
@@ -313,6 +315,8 @@ exports[`GET /deliverable-so-lines — pinned > with ?docNos= 1`] = `
       "variants": {},
     },
     {
+      "bindingKind": null,
+      "bindingRef": null,
       "customSpecials": null,
       "debtorCode": "D1",
       "debtorName": "ALICE",
@@ -344,6 +348,8 @@ exports[`GET /deliverable-so-lines — pinned > with ?docNos= 1`] = `
       "variants": {},
     },
     {
+      "bindingKind": null,
+      "bindingRef": null,
       "customSpecials": null,
       "debtorCode": "D2",
       "debtorName": "BOB",
@@ -389,6 +395,8 @@ exports[`GET /deliverable-so-lines — pinned > without ?docNos (the whole activ
 {
   "lines": [
     {
+      "bindingKind": null,
+      "bindingRef": null,
       "customSpecials": null,
       "debtorCode": "D1",
       "debtorName": "ALICE",
@@ -427,6 +435,8 @@ exports[`GET /deliverable-so-lines — pinned > without ?docNos (the whole activ
       "variants": {},
     },
     {
+      "bindingKind": null,
+      "bindingRef": null,
       "customSpecials": null,
       "debtorCode": "D1",
       "debtorName": "ALICE",
@@ -458,6 +468,8 @@ exports[`GET /deliverable-so-lines — pinned > without ?docNos (the whole activ
       "variants": {},
     },
     {
+      "bindingKind": null,
+      "bindingRef": null,
       "customSpecials": null,
       "debtorCode": "D2",
       "debtorName": "BOB",
@@ -496,6 +508,8 @@ exports[`GET /deliverable-so-lines — pinned > without ?docNos (the whole activ
       "variants": {},
     },
     {
+      "bindingKind": null,
+      "bindingRef": null,
       "customSpecials": null,
       "debtorCode": "D1",
       "debtorName": "ALICE",

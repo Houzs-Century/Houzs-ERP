@@ -31,6 +31,8 @@ export type DeliverableSoLine = {
   soRef?: string | null;
   soCustomerSoNo?: string | null;
   notReady: { status: 'PARTIAL' | 'PENDING'; reason: string } | null;
+  bindingKind?: 'po' | 'stock' | null;
+  bindingRef?: string | null;
 };
 
 export const useDeliverableSoLines = () => useQuery({

@@ -1,7 +1,7 @@
 import { ViewOriginalScan } from "../vendor/scm/components/ViewOriginalScan";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { formatDate } from "../lib/utils";
-import { NoProcessingDateNoteMobile, NonSellingWarehouseNoteMobile, SourcePosRowMobile, soStockPillMobile } from "./source-chips";
+import { BindingChipMobile, NoProcessingDateNoteMobile, NonSellingWarehouseNoteMobile, SourcePosRowMobile, soStockPillMobile } from "./source-chips";
 import { MobileRelationshipMap } from "./MobileRelationshipMap";
 import { ADD_LINE_LABEL } from "../vendor/scm/lib/add-line-handoff";
 import type { FlowNav } from "./relationship-map-model";
@@ -172,6 +172,7 @@ type SoItem = {
   ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" }>;
   delivered_qty?: number | null; remaining_qty?: number | null;
   non_selling_warehouse?: { code: string | null; name: string | null; type: string | null; notice: string } | null; awaiting_processing_date?: boolean;
+  binding_kind?: "po" | "stock" | null; binding_ref?: string | null;
   cancelled?: boolean | null;
   remark?: string | null;
   photo_urls?: string[] | null;
@@ -884,6 +885,9 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                             <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: ".4px", textTransform: "uppercase", color: pill.fg, background: pill.bg, border: `1px solid ${pill.bd}`, borderRadius: 5, padding: "1px 6px" }}>
                               {pill.label}
                             </span>
+                          )}
+                          {pill && (pill.label === "READY" || pill.label === "PARTIAL") && (
+                            <BindingChipMobile kind={it.binding_kind} bindingRef={it.binding_ref} />
                           )}
                         </div>
                       );

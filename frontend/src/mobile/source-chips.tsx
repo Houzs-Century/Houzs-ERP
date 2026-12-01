@@ -1,6 +1,7 @@
 
 import type { CSSProperties } from "react";
 import { formatDate } from "../lib/utils";
+import { bindingChipOf, type BindingKindValue } from "../lib/bindingKind";
 
 const rowStyle: CSSProperties = {
   flexBasis: "100%", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 4,
@@ -49,6 +50,26 @@ export function soStockPillMobile(l: {
   if (effective === "PARTIAL")
     return { label: "PARTIAL", fg: "#8a6116", bg: "rgba(212,151,40,0.12)", bd: "rgba(212,151,40,0.45)" };
   return { label: "PENDING", fg: "#5c6357", bg: "#f4f6f3", bd: "#d9ded4" };
+}
+
+/* Phone twin of components/BindingChip.tsx (owner 2026-12-02): dark "PO" =
+   hard binding on its own PO, light "Stock" = soft binding from pooled stock. */
+export function BindingChipMobile({ kind, bindingRef }: { kind: BindingKindValue; bindingRef: string | null | undefined }) {
+  const chip = bindingChipOf(kind, bindingRef);
+  if (!chip) return null;
+  const style: CSSProperties = chip.kind === "po"
+    ? { background: "var(--hz-c-ink)", color: "var(--hz-c-surface)", border: "1px solid var(--hz-c-ink)" }
+    : { background: "var(--hz-c-surface-2)", color: "var(--hz-c-ink-secondary)", border: "1px solid var(--hz-c-border)" };
+  return (
+    <span
+      title={chip.title}
+      aria-label={chip.title}
+      data-binding-kind={chip.kind}
+      style={{ ...style, fontSize: 9, fontWeight: 800, letterSpacing: ".4px", textTransform: "uppercase", borderRadius: 5, padding: "1px 6px" }}
+    >
+      {chip.label}
+    </span>
+  );
 }
 
 export function NonSellingWarehouseNoteMobile({
@@ -261,18 +282,19 @@ export function PairedSoRowsMobile({
   sourceLinked,
   provenance,
 }: {
-  assigned: Array<{ soDocNo: string; deliveryDate?: string | null; locked?: boolean; source?: string }>;
+  assigned: Array<{ soDocNo: string; deliveryDate?: string | null; locked?: boolean; source?: string; bindingKind?: "po" | "stock" | null }>;
   delivered: Array<{ doNo: string; qty: number; soDocNo?: string | null }>;
   sourceLinked?: boolean;
   provenance?: Array<{ soDocNo: string; deliveryDate?: string | null }>;
   }) {
-  const rows: Array<{ soDocNo: string; deliveryDate: string | null; floating: boolean; chip: CSSProperties; title: string; dos: Array<{ doNo: string; qty: number }> }> = [];
+  const rows: Array<{ soDocNo: string; deliveryDate: string | null; floating: boolean; chip: CSSProperties; title: string; dos: Array<{ doNo: string; qty: number }>; bindingKind?: "po" | "stock" | null }> = [];
   for (const a of assigned) {
     const floating = a.locked === false || a.source === "mrp";
     const anchored = !floating && (a.source === "delivered" || a.source === "reserved");
     rows.push({
       soDocNo: a.soDocNo,
       deliveryDate: a.deliveryDate ?? null,
+      bindingKind: a.bindingKind ?? null,
       floating,
       chip: floating ? floatingChip : anchored ? solidChip : mutedChip,
       title: floating
@@ -324,6 +346,7 @@ export function PairedSoRowsMobile({
             <span title={r.title} style={r.chip}>
               {r.soDocNo}
             </span>
+            <BindingChipMobile kind={r.bindingKind} bindingRef={null} />
             <span className="money" style={{ fontSize: 10.5, color: "var(--hz-c-ink-soft)", fontWeight: 600 }}>
               {r.deliveryDate ? formatDate(r.deliveryDate) : "—"}
             </span>

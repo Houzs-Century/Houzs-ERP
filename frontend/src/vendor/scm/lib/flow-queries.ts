@@ -55,6 +55,7 @@ export type OriginAssignment = {
   locked?: boolean;
   source?: 'delivered' | 'reserved' | 'linked' | 'mrp';
   qty?: number;
+  bindingKind?: 'po' | 'stock' | null;
 };
 export type SkuOrigin = {
   itemCode: string;

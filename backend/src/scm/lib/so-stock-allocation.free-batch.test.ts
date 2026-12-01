@@ -245,3 +245,86 @@ describe('2990 is unchanged: pooled, and its dedicated PO still lights from rece
     expect(line(sb, 'line-B').stock_status).toBe('READY');
   });
 });
+
+/* SOFT BINDING (owner 2026-12-02): "Hard binding is the top rule. Below it, the
+   2990 rule applies." A stock PO's goods and stock-ins with no PO are pooled
+   for company-1 hard-bound lines, matched on a NON-BLANK equal variant only
+   (docs/bugs/0572). */
+const stockPo = (sb: any, batch: string, opts: { slicedTo?: string } = {}) => {
+  sb.tables['purchase_orders'].push({ id: `po-${batch}`, po_number: batch, company_id: sb.tables['mfg_sales_orders'][1].company_id });
+  sb.tables['purchase_order_items'].push({ id: `poi-${batch}`, purchase_order_id: `po-${batch}`, item_code: CODE, so_item_id: null, received_qty: 1, company_id: sb.tables['mfg_sales_orders'][1].company_id });
+  if (opts.slicedTo) sb.tables['purchase_order_item_allocations'].push({ id: `sl-${batch}`, purchase_order_item_id: `poi-${batch}`, so_item_id: opts.slicedTo, qty: 1, company_id: 1 });
+};
+
+describe('soft binding: a stock PO received for stock serves a live line of the same variant', () => {
+  test('stock PO bedframe with variant V, live line V with no PO: READY, allocated_batch_no = that PO', async () => {
+    const sb = world({ lots: [lot('HC-PO-STK', RED)] });
+    stockPo(sb, 'HC-PO-STK');
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-B').stock_status).toBe('READY');
+    expect(line(sb, 'line-B').allocated_batch_no).toBe('HC-PO-STK');
+  });
+
+  test('blank variant on the lot: NOT READY', async () => {
+    const sb = world({ lots: [lot('HC-PO-STK', {})] });
+    stockPo(sb, 'HC-PO-STK');
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-B').stock_status).toBe('PENDING');
+  });
+
+  test('blank variant on both the lot and the line: NOT READY (bug 0572, stock-PO form)', async () => {
+    const sb = world({ bVariants: {}, lots: [lot('HC-PO-STK', {})] });
+    stockPo(sb, 'HC-PO-STK');
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-B').stock_status).toBe('PENDING');
+    expect(line(sb, 'line-B').allocated_batch_no).toBeNull();
+  });
+
+  test('a different variant: NOT READY', async () => {
+    const sb = world({ bVariants: BLUE, lots: [lot('HC-PO-STK', RED)] });
+    stockPo(sb, 'HC-PO-STK');
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-B').stock_status).toBe('PENDING');
+  });
+
+  test('a stock PO line sliced to a live sales line is not stock', async () => {
+    const sb = world({ lots: [lot('HC-PO-STK', RED)] });
+    stockPo(sb, 'HC-PO-STK', { slicedTo: 'line-B-other' });
+    sb.tables['mfg_sales_order_items'].push({ id: 'line-B-other', doc_no: 'SO-B', item_code: CODE, item_group: 'bedframe', variants: BLUE, qty: 1, warehouse_id: WH,
+      stock_status: 'PENDING', stock_qty_ready: 0, cancelled: false, allocated_batch_no: null, company_id: 1, so: { status: 'CONFIRMED' }, po_items: [] });
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-B').stock_status).toBe('PENDING');
+  });
+
+  test('a line with its own PO keeps its own batch; stock is used only for the remainder', async () => {
+    const sb = world({ ownPoOfB: true, lots: [lot('HC-PO-2', RED), lot('HC-PO-STK', RED)] });
+    line(sb, 'line-B').qty = 2;
+    stockPo(sb, 'HC-PO-STK');
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-B').stock_status).toBe('READY');
+    expect(line(sb, 'line-B').stock_qty_ready).toBe(2);
+    expect(line(sb, 'line-B').allocated_batch_no).toBeNull();
+  });
+
+  test('company 2 is unchanged: a stock PO lot alone does not light its line', async () => {
+    const sb = world({ company: 2, lots: [lot('HC-PO-STK', RED, WH, 1, 2)] });
+    stockPo(sb, 'HC-PO-STK');
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-B').stock_status).toBe('PENDING');
+  });
+});
+
+describe('soft binding: a stock-in with no PO (adjustment, stock take) is pooled', () => {
+  const noPoLot = (v: Row): Row => ({ ...lot('x', v), id: 'lot-adj', batch_no: null });
+  test('an adjustment lot with variant V lights a live line with V; the column stays null', async () => {
+    const sb = world({ lots: [noPoLot(RED)] });
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-B').stock_status).toBe('READY');
+    expect(line(sb, 'line-B').allocated_batch_no).toBeNull();
+  });
+  test('the same lot with a blank variant does not', async () => {
+    const sb = world({ bVariants: {}, lots: [noPoLot({})] });
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-B').stock_status).toBe('PENDING');
+  });
+});
