@@ -18,6 +18,7 @@ import { doLineRemaining, returnableRemainingFrom, resolveCandidateDoIds, custKe
 import { todayMyt } from '../lib/my-time';
 import { validateItemCodes, unknownItemCodeResponse } from '../lib/validate-item-codes';
 import { resolveItemGroups } from '../lib/sku-category';
+import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { cancelDrAtomically, drResyncCore, drStockFailureBody, drStockInCore, isDrFlipMiss, receiveCreatedDrAtomically, resolveDrLineWarehouses, type DrFlipResult, type DrStockResult } from '../lib/delivery-return-stock';
 import { stockTxFor } from '../lib/stock-post-tx';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
@@ -1111,7 +1112,7 @@ export const patchDeliveryReturnStatusHandler = async (c: any) => {
 
   const toStatus = String(body.status).trim().toUpperCase();
 
-  const { data: cur } = await scopeToCompanyId(sb.from('delivery_returns').select('status').eq('id', id), co.companyId).maybeSingle();
+  const { data: cur } = await scopeToCompanyId(sb.from('delivery_returns').select('status, return_number').eq('id', id), co.companyId).maybeSingle();
   if (!cur) return c.json(NOT_THIS_COMPANY, 404);
   const prevStatus = (cur as { status: string }).status;
   if (toStatus === 'CANCELLED' && prevStatus === 'CANCELLED') {
@@ -1129,6 +1130,8 @@ export const patchDeliveryReturnStatusHandler = async (c: any) => {
     if (lErr) return c.json({ error: 'load_failed', reason: lErr.message }, 500);
     const held = await creditNoteHold(sb, co.companyId, ((lines ?? []) as Array<{ id: string }>).map((l) => ({ itemId: l.id, qty: 0 })));
     if (held) return c.json({ error: held.error, message: held.message }, held.status);
+    const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['DR', 'ADJUSTMENT'], docId: id, docNo: (cur as { return_number: string | null }).return_number ?? 'this return', companyId: co.companyId });
+    if (moved) return c.json(moved.body, moved.status);
   }
 
   const now = new Date().toISOString();
