@@ -25,6 +25,7 @@ import { changedLockedCols, identityLockedRefusal } from '../shared/header-inher
 import { PCR_LOCK_COLS, PCR_LOCK_LABELS } from '../shared/document-policy';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { stockBucketKeyResolver } from '../lib/stock-bucket-key';
+import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 
 export const purchaseConsignmentReceives = new Hono<{ Bindings: Env; Variables: Variables }>();
 purchaseConsignmentReceives.use('*', supabaseAuth);
@@ -897,6 +898,8 @@ export const cancelPurchaseConsignmentReceiveHandler = async (c: any) => {
 
   const childLock = await pcReceiveHasDownstream(sb, id);
   if (childLock) return c.json(childLock, 409);
+  const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['PC_RECEIVE', 'STOCK_TRANSFER'], docId: id, docNo: head.receive_number, companyId: co.companyId });
+  if (moved) return c.json(moved.body, moved.status);
 
   const { data: lines } = await sb.from('purchase_consignment_receive_items')
     .select('pc_order_item_id')

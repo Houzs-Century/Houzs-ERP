@@ -2,13 +2,14 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, within, fireEvent, waitFor } from '@testing-library/react';
 import type { PackingListRow, PackingListsResponse } from '../lib/packing-list-queries';
 
+const seenScopes: string[] = [];
 const state: { data: PackingListsResponse | undefined; isLoading: boolean; error: unknown } = {
   data: undefined, isLoading: false, error: null,
 };
 
 vi.mock('../lib/packing-list-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/packing-list-queries')>()),
-  usePackingLists: () => state,
+  usePackingLists: (opts: { scope: string }) => { seenScopes.push(opts.scope); return state; },
 }));
 
 const printAll = vi.fn(async () => {});
@@ -40,9 +41,9 @@ const row = (over: Partial<PackingListRow>): PackingListRow => ({
   units: 6,
   m3_milli: 3400,
   stops: [
-    { stop_no: 1, stop_type: 'DELIVERY', customer_name: 'Alpha', address: null, do_id: 'a', do_number: 'DO-1', do_status: 'DISPATCHED', do_missing: false, so_doc_no: null, phone: null, time_range: null, units: 2, items: [] },
-    { stop_no: 2, stop_type: 'DELIVERY', customer_name: 'Bravo', address: null, do_id: 'b', do_number: 'DO-2', do_status: 'DISPATCHED', do_missing: false, so_doc_no: null, phone: null, time_range: null, units: 2, items: [] },
-    { stop_no: 3, stop_type: 'DELIVERY', customer_name: 'Charlie', address: null, do_id: 'c', do_number: 'DO-3', do_status: 'LOADED', do_missing: false, so_doc_no: null, phone: null, time_range: null, units: 2, items: [] },
+    { stop_no: 1, stop_type: 'DELIVERY', customer_name: 'Alpha', address: null, do_id: 'a', do_number: 'DO-1', do_status: 'DISPATCHED', do_missing: false, so_doc_no: null, phone: null, time_range: null, company_code: null, company_label: null, units: 2, items: [] },
+    { stop_no: 2, stop_type: 'DELIVERY', customer_name: 'Bravo', address: null, do_id: 'b', do_number: 'DO-2', do_status: 'DISPATCHED', do_missing: false, so_doc_no: null, phone: null, time_range: null, company_code: null, company_label: null, units: 2, items: [] },
+    { stop_no: 3, stop_type: 'DELIVERY', customer_name: 'Charlie', address: null, do_id: 'c', do_number: 'DO-3', do_status: 'LOADED', do_missing: false, so_doc_no: null, phone: null, time_range: null, company_code: null, company_label: null, units: 2, items: [] },
   ],
   ...over,
 });
@@ -77,7 +78,7 @@ describe('PackingListsSection', () => {
         do_count: 0,
         units: 0,
         m3_milli: null,
-        stops: [{ stop_no: 1, stop_type: 'DELIVERY', customer_name: 'Alpha', address: null, do_id: 'a', do_number: null, do_status: null, do_missing: true, so_doc_no: null, phone: null, time_range: null, units: 0, items: [] }],
+        stops: [{ stop_no: 1, stop_type: 'DELIVERY', customer_name: 'Alpha', address: null, do_id: 'a', do_number: null, do_status: null, do_missing: true, so_doc_no: null, phone: null, time_range: null, company_code: null, company_label: null, units: 0, items: [] }],
       })],
     };
     render(<PackingListsSection date="2026-08-26" warehouseId={null} />);
@@ -113,7 +114,8 @@ describe('PackingListsSection', () => {
     render(<PackingListsSection date="2026-08-26" warehouseId={null} />);
     fireEvent.click(screen.getByRole('button', { name: /Print all for 2026\/08\/26/ }));
     await waitFor(() => expect(printAll).toHaveBeenCalledTimes(1));
-    expect(printAll).toHaveBeenCalledWith(lists, { date: '2026-08-26', action: 'print' });
+    expect(printAll).toHaveBeenCalledWith(lists, { date: '2026-08-26', action: 'print', scope: 'tms' });
+    expect(new Set(seenScopes)).toEqual(new Set(['tms']));
   });
 
   it('offers no print-all when the day has no lorries', () => {

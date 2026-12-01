@@ -12,12 +12,14 @@ import {
   type PackSoItemRow, type PackCrewRow, type PackingList,
 } from '../lib/packing-list-view';
 import {
-  assemblePackingDay, assemblePackingRegions, mergeLorryLists,
-  type DayCrewRow, type DayDoRow, type DayTripStop, type PackingDayDo,
+  assemblePackingDay, assemblePackingRegions, dropForeignStops, mergeLorryLists, parsePackingScope,
+  type DayCrewRow, type DayDoRow, type DayTripStop, type PackingDayDo, type PackingScope,
 } from '../lib/packing-day-view';
 import { loadRegionConfig } from '../lib/delivery-board-regions';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
-import { scopeToAllowedCompanies, companyCodeMap, withCompanyCode, activeCompanyId, type CompanyScopeCtx } from '../lib/companyScope';
+import {
+  scopeToAllowedCompanies, scopeToCompany, companyCodeMap, companyShortLabel, withCompanyCode, activeCompanyId, requireActiveCompanyId, type CompanyScopeCtx,
+} from '../lib/companyScope';
 import { planStopMove } from '../lib/move-stop';
 import { optimizeRoute, travelTimeMatrix, type LatLngPoint } from '../lib/maps';
 import { geocodeAddressCached, composeAddress } from '../lib/geocode';
@@ -501,6 +503,11 @@ async function loadPackLines(sb: any, c: CompanyScopeCtx, dos: readonly WorkedOu
    A crew-scoped caller (driver, helper) sees only the DOs on their own trips
    or whose board crew names them.
 
+   SCOPE (owner 2026-12-01, required `scope=company|tms`): `company` (the Delivery
+   Orders module) reads the active company's DOs only, and drops other companies'
+   stops from trips; `tms` (Last Mile) reads every granted company. Trips are
+   always read across granted companies: the lorry run is centralised.
+
    MUST stay registered BEFORE '/:id', which would otherwise swallow it.
    ─────────────────────────────────────────────────────────────────────────*/
 const DAY_DO_COLS = 'id, company_id, do_number, status, so_doc_no, debtor_code, debtor_name, address1, address2, city, postcode, state, customer_state, customer_country, phone, time_range, m3_total_milli, vehicle, driver_name, warehouse_id';
@@ -510,8 +517,13 @@ type PackingDay = {
   dayDos: PackingDayDo[];
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm service client, as everywhere in this file
-export async function loadPackingDay(sb: any, c: CompanyScopeCtx, date: string, warehouseId: string | null): Promise<PackingDay | { error: string }> {
+export async function loadPackingDay(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm service client, as everywhere in this file
+  sb: any, c: CompanyScopeCtx, date: string, warehouseId: string | null, packScope: PackingScope,
+): Promise<PackingDay | { error: string }> {
+  const activeId = packScope === 'company' ? activeCompanyId(c) : null;
+  if (packScope === 'company' && activeId == null) return { error: 'no active company' };
+  const scopeDayRead = <Q,>(q: Q): Q => (packScope === 'company' ? scopeToCompany(q, c) : scopeToAllowedCompanies(q, c));
   const { data: tripData, error: tripErr } = await paginateAll<Record<string, unknown>>((lo, hi) => {
     let q = sb.from('trips')
       .select('id, trip_no, trip_date, status, lorry_id, driver_id, helper_1_id, helper_2_id, warehouse_id')
@@ -545,7 +557,7 @@ export async function loadPackingDay(sb: any, c: CompanyScopeCtx, date: string, 
       .select('id, trip_id, stop_no, stop_type, do_id, customer_name, address')
       .in('trip_id', batch).range(lo, hi));
   if (stopErr) return { error: stopErr.message };
-  const packStops: PackStopRow[] = (stopData as Array<Record<string, unknown>>).map((s) => ({
+  const allStops: PackStopRow[] = (stopData as Array<Record<string, unknown>>).map((s) => ({
     id: String(dual<string>(s, 'id')),
     trip_id: String(dual<string>(s, 'trip_id')),
     stop_no: toNumericOrNull(dual(s, 'stop_no')),
@@ -554,7 +566,7 @@ export async function loadPackingDay(sb: any, c: CompanyScopeCtx, date: string, 
     customer_name: dual<string | null>(s, 'customer_name'),
     address: dual<string | null>(s, 'address'),
   }));
-  const stopDoIds = [...new Set(packStops.map((s) => s.do_id).filter((v): v is string => !!v))];
+  const stopDoIds = [...new Set(allStops.map((s) => s.do_id).filter((v): v is string => !!v))];
 
   const doRows = new Map<string, Record<string, unknown>>();
   const keep = (rows: readonly Record<string, unknown>[]) => { for (const r of rows) doRows.set(String(dual<string>(r, 'id')), r); };
@@ -564,13 +576,17 @@ export async function loadPackingDay(sb: any, c: CompanyScopeCtx, date: string, 
       c,
     ));
   if (onTripErr) return { error: onTripErr.message };
-  keep(onTrip);
+  const foreignDoIds = new Set(activeId == null ? [] : onTrip
+    .filter((r) => toNumericOrNull(dual(r, 'company_id')) !== Number(activeId))
+    .map((r) => String(dual<string>(r, 'id'))));
+  keep(onTrip.filter((r) => !foreignDoIds.has(String(dual<string>(r, 'id')))));
+  const { stops: packStops, touchedTripIds } = dropForeignStops(allStops, foreignDoIds);
   const { data: dated, error: datedErr } = await paginateAll<Record<string, unknown>>((lo, hi) => {
     let q = sb.from('delivery_orders').select(DAY_DO_COLS)
       .eq('customer_delivery_date', date).neq('status', 'CANCELLED')
       .order('id', { ascending: true }).range(lo, hi);
     if (warehouseId) q = q.eq('warehouse_id', warehouseId);
-    return scopeToAllowedCompanies(q, c);
+    return scopeDayRead(q);
   });
   if (datedErr) return { error: datedErr.message };
   keep(dated ?? []);
@@ -581,11 +597,10 @@ export async function loadPackingDay(sb: any, c: CompanyScopeCtx, date: string, 
   // the one that matches the lorry the board crew put them on. Open DOs only:
   // a DO already delivered on another day of the same order stays on that day.
   const { data: soDay, error: soDayErr } = await paginateAll<Record<string, unknown>>((lo, hi) =>
-    scopeToAllowedCompanies(
+    scopeDayRead(
       sb.from('mfg_sales_orders').select('doc_no')
         .or(`amended_delivery_date.eq.${date},and(amended_delivery_date.is.null,customer_delivery_date.eq.${date})`)
         .order('doc_no', { ascending: true }).range(lo, hi),
-      c,
     ));
   if (soDayErr) return { error: soDayErr.message };
   const soDocs = [...new Set((soDay ?? []).map((r) => String(dual<string>(r, 'doc_no'))).filter(Boolean))];
@@ -593,7 +608,7 @@ export async function loadPackingDay(sb: any, c: CompanyScopeCtx, date: string, 
     let q = sb.from('delivery_orders').select(DAY_DO_COLS)
       .in('so_doc_no', batch).neq('status', 'CANCELLED').range(lo, hi);
     if (warehouseId) q = q.eq('warehouse_id', warehouseId);
-    return scopeToAllowedCompanies(q, c);
+    return scopeDayRead(q);
   });
   if (bySoErr) return { error: bySoErr.message };
   const arrived = new Set<string>(DO_ARRIVED_STATES);
@@ -601,11 +616,10 @@ export async function loadPackingDay(sb: any, c: CompanyScopeCtx, date: string, 
 
   const allDoIds = [...doRows.keys()];
   const { data: crewData, error: crewErr } = await chunkIn<Record<string, unknown>>(allDoIds, (batch, lo, hi) =>
-    scopeToAllowedCompanies(
+    scopeDayRead(
       sb.from('delivery_order_crew')
         .select('do_id, lorry_plate, driver_1_id, driver_2_id, helper_1_id, helper_2_id, driver_1_name, driver_1_contact, helper_1_name, helper_2_name')
         .in('do_id', batch).range(lo, hi),
-      c,
     ));
   if (crewErr) return { error: crewErr.message };
 
@@ -623,6 +637,12 @@ export async function loadPackingDay(sb: any, c: CompanyScopeCtx, date: string, 
   }
 
   const dos = [...doRows.values()];
+  const codes = companyCodeMap(c);
+  const companyOf = (d: Record<string, unknown>) => {
+    const id = toNumericOrNull(dual(d, 'company_id'));
+    const code = id != null ? codes.get(id) ?? null : null;
+    return { company_code: code, company_label: companyShortLabel(code) };
+  };
   const packDos: PackDoRow[] = dos.map((d) => ({
     id: String(dual<string>(d, 'id')),
     do_number: dual<string | null>(d, 'do_number'),
@@ -631,6 +651,7 @@ export async function loadPackingDay(sb: any, c: CompanyScopeCtx, date: string, 
     so_doc_no: dual<string | null>(d, 'so_doc_no'),
     phone: dual<string | null>(d, 'phone'),
     time_range: dual<string | null>(d, 'time_range'),
+    ...companyOf(d),
   }));
   const dayDoRows: DayDoRow[] = dos.map((d) => ({
     id: String(dual<string>(d, 'id')),
@@ -651,6 +672,7 @@ export async function loadPackingDay(sb: any, c: CompanyScopeCtx, date: string, 
     m3_total_milli: toNumericOrNull(dual(d, 'm3_total_milli')),
     vehicle: dual<string | null>(d, 'vehicle'),
     driver_name: dual<string | null>(d, 'driver_name'),
+    ...companyOf(d),
   }));
   const crew: DayCrewRow[] = crewData.map((cr) => ({
     do_id: String(dual<string>(cr, 'do_id')),
@@ -706,7 +728,7 @@ export async function loadPackingDay(sb: any, c: CompanyScopeCtx, date: string, 
     drivers: toCrew(drv.data, 'phone'),
     helpers: toCrew(hlp.data, 'contact'),
     warehouses: toLabels(wh.data, 'name'),
-  });
+  }).map((l) => (touchedTripIds.has(l.trip_id) ? { ...l, source: 'crew' as const } : l));
   const tripStops: DayTripStop[] = [];
   for (const l of tripLists) {
     for (const s of l.stops) if (s.do_id) tripStops.push({ do_id: s.do_id, trip_no: l.trip_no, stop_no: s.stop_no, lorry_plate: l.lorry_plate });
@@ -722,7 +744,13 @@ trips.get('/packing', async (c) => {
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return c.json({ error: 'invalid_date', reason: 'date=YYYY-MM-DD is required' }, 400);
   }
-  const day = await loadPackingDay(sb, c, date, warehouseId);
+  const scope = parsePackingScope(c.req.query('scope'));
+  if (!scope) return c.json({ error: 'invalid_scope', reason: 'scope=company|tms is required' }, 400);
+  if (scope === 'company') {
+    const co = requireActiveCompanyId(c);
+    if (!co.ok) return c.json(co.refusal, 409);
+  }
+  const day = await loadPackingDay(sb, c, date, warehouseId, scope);
   if ('error' in day) return c.json({ error: 'load_failed', reason: day.error }, 500);
   return c.json({ date, lists: mergeLorryLists(date, day.tripLists, day.dayDos) });
 });
@@ -734,7 +762,13 @@ trips.get('/packing-regions', async (c) => {
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return c.json({ error: 'invalid_date', reason: 'date=YYYY-MM-DD is required' }, 400);
   }
-  const day = await loadPackingDay(sb, c, date, null);
+  const scope = parsePackingScope(c.req.query('scope'));
+  if (!scope) return c.json({ error: 'invalid_scope', reason: 'scope=company|tms is required' }, 400);
+  if (scope === 'company') {
+    const co = requireActiveCompanyId(c);
+    if (!co.ok) return c.json(co.refusal, 409);
+  }
+  const day = await loadPackingDay(sb, c, date, null, scope);
   if ('error' in day) return c.json({ error: 'load_failed', reason: day.error }, 500);
   const regionCfg = await loadRegionConfig(sb);
   return c.json({ date, unassigned_only: unassignedOnly, regions: assemblePackingRegions(regionCfg, day.dayDos, unassignedOnly) });

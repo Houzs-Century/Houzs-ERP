@@ -79,7 +79,7 @@ describe('every read carries the company predicate — the predicate IS the boun
     // The wrapper sits in front of the builder, so look back far enough to see
     // it, and forward to the end of the statement.
     const window = body.slice(Math.max(0, idx - 260), idx + 400);
-    return window.includes('scopeToAllowedCompanies');
+    return window.includes('scopeToAllowedCompanies') || window.includes('scopeDayRead');
   };
 
   test('trips', () => expect(scopedFrom('trips')).toBe(true));
@@ -145,7 +145,7 @@ describe('the day loader — DOs by date and by board crew, every read scoped', 
     test(`every ${table} read is scoped`, () => {
       const found = statements(table);
       expect(found.length, `never reads ${table}`).toBeGreaterThan(0);
-      for (const w of found) expect(w).toContain('scopeToAllowedCompanies');
+      for (const w of found) expect(w).toMatch(/scopeToAllowedCompanies|scopeDayRead/);
     });
   }
 
@@ -183,7 +183,7 @@ const TRIP = {
 };
 
 const doRow = (id: string, do_number: string, status: string, m3_total_milli: number | null) =>
-  ({ id, do_number, status, m3_total_milli, so_doc_no: null as string | null, phone: null as string | null, time_range: null as string | null });
+  ({ id, do_number, status, m3_total_milli, so_doc_no: null as string | null, phone: null as string | null, time_range: null as string | null, company_code: 'HOUZS' as string | null, company_label: 'Houzs' as string | null });
 
 const line = (delivery_order_id: string, line_no: number, item_code: string, qty: number, rack_id: string | null) => ({
   delivery_order_id, line_no, item_code, description: null as string | null, qty, rack_id,
@@ -216,6 +216,22 @@ const base = () => ({
   drivers: [{ id: 'd1', name: 'Ah Meng', phone: '+60123884410' }],
   helpers: [{ id: 'h1', name: 'Raju', phone: null }, { id: 'h2', name: 'Kumar', phone: null }],
   warehouses: [{ id: 'w1', label: 'Main Depot' }],
+});
+
+describe('scope is required on both packing routes (owner 2026-12-01)', () => {
+  for (const path of ['/packing', '/packing-regions']) {
+    test(`${path}: a missing or unknown scope is a 400, company needs an active company`, () => {
+      const body = handlerSource(path);
+      expect(body).toContain("parsePackingScope(c.req.query('scope'))");
+      expect(body).toContain("if (!scope) return c.json({ error: 'invalid_scope', reason: 'scope=company|tms is required' }, 400);");
+      expect(body).toContain('requireActiveCompanyId(c)');
+      expect(body).toMatch(/loadPackingDay\([^)]*scope\)/);
+    });
+  }
+
+  test('company scope reads DOs, crew and sales orders through the active company only', () => {
+    expect(packingHandler()).toContain("packScope === 'company' ? scopeToCompany(q, c) : scopeToAllowedCompanies(q, c)");
+  });
 });
 
 describe('assemblePackingLists', () => {

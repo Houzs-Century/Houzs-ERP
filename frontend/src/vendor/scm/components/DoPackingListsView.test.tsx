@@ -3,15 +3,16 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { PackingListRow, PackingListsResponse, PackingRegionRow, PackingRegionsResponse } from '../lib/packing-list-queries';
 
-const state: { data: PackingListsResponse | undefined; isLoading: boolean; error: unknown; lastDate: string | null } = {
-  data: undefined, isLoading: false, error: null, lastDate: null,
+const state: { data: PackingListsResponse | undefined; isLoading: boolean; error: unknown; lastDate: string | null; scopes: string[] } = {
+  data: undefined, isLoading: false, error: null, lastDate: null, scopes: [],
 };
 
 vi.mock('../lib/packing-list-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/packing-list-queries')>()),
-  usePackingLists: (opts: { date: string | null }) => { state.lastDate = opts.date; return state; },
+  usePackingLists: (opts: { date: string | null; scope: string }) => { state.lastDate = opts.date; state.scopes.push(opts.scope); return state; },
   usePackingScanStatus: (date: string | null) => { scanState.lastDate = date; return scanState; },
-  usePackingRegions: (opts: { unassignedOnly: boolean; enabled: boolean }) => {
+  usePackingRegions: (opts: { unassignedOnly: boolean; enabled: boolean; scope: string }) => {
+    state.scopes.push(opts.scope);
     regionState.lastUnassigned = opts.unassignedOnly;
     regionState.lastEnabled = opts.enabled;
     return regionState;
@@ -48,7 +49,7 @@ const regionRow = (over: Partial<PackingRegionRow>): PackingRegionRow => ({
   lorry_plates: ['VJK 8821', 'WXY 1234'], not_arranged: 3,
   dos: [{
     do_id: 'd1', do_number: 'DO-1', do_status: 'DRAFT', so_doc_no: 'SO-1', debtor_code: 'C1', customer_name: 'A', address: null, phone: null,
-    time_range: null, m3_milli: null, lorry_plate: 'VJK 8821', driver_name: null, driver_phone: null, helper_1_name: null, helper_2_name: null,
+    time_range: null, m3_milli: null, company_code: 'HOUZS', company_label: 'Houzs', lorry_plate: 'VJK 8821', driver_name: null, driver_phone: null, helper_1_name: null, helper_2_name: null,
     trip_no: null, trip_stop_no: null, state: 'Selangor', country: null, units: 3,
     items: [
       { line_no: 1, item_code: 'M', description: null, qty: 2, rack: null, rack_locked: false, po: null, po_locked: false, worked_out: false, item_group: 'mattress', variants: null, description2: null, so_line_no: 1 },
@@ -86,11 +87,12 @@ describe('Delivery Orders — Packing Lists tab', () => {
     state.data = { date: '2026-11-28', lists };
     render(<MemoryRouter initialEntries={['/x?tab=packing&date=2026-11-28']}><DoPackingListsView /></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: /Print all 2 lorries/ }));
-    await waitFor(() => expect(printAll).toHaveBeenCalledWith(lists, { date: '2026-11-28', action: 'print' }));
+    await waitFor(() => expect(printAll).toHaveBeenCalledWith(lists, { date: '2026-11-28', action: 'print', scope: 'company' }));
+    expect(new Set(state.scopes)).toEqual(new Set(['company']));
     const open = screen.getAllByRole('button', { name: 'Open' })[0] as HTMLButtonElement;
     await waitFor(() => expect(open.disabled).toBe(false));
     fireEvent.click(open);
-    await waitFor(() => expect(printOne).toHaveBeenCalledWith(lists[0], { date: '2026-11-28', action: 'preview' }));
+    await waitFor(() => expect(printOne).toHaveBeenCalledWith(lists[0], { date: '2026-11-28', action: 'preview', scope: 'company' }));
   });
 
   it('a quick-day button writes the date into the URL', () => {
@@ -123,11 +125,11 @@ describe('Packing Lists tab — By region', () => {
     expect(screen.getByText('1 not arranged')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: /Sofa pcs/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Print all 2 regions/ }));
-    await waitFor(() => expect(printRegions).toHaveBeenCalledWith(regions, { date: '2026-11-28', action: 'print' }));
+    await waitFor(() => expect(printRegions).toHaveBeenCalledWith(regions, { date: '2026-11-28', action: 'print', scope: 'company' }));
     const open = screen.getAllByRole('button', { name: 'Open' })[1] as HTMLButtonElement;
     await waitFor(() => expect(open.disabled).toBe(false));
     fireEvent.click(open);
-    await waitFor(() => expect(printRegions).toHaveBeenCalledWith([regions[1]], { date: '2026-11-28', action: 'preview' }));
+    await waitFor(() => expect(printRegions).toHaveBeenCalledWith([regions[1]], { date: '2026-11-28', action: 'preview', scope: 'company' }));
   });
 
   it('By region always lists every DO, lorry or not; Download all saves every region', async () => {
@@ -136,7 +138,7 @@ describe('Packing Lists tab — By region', () => {
     render(<MemoryRouter initialEntries={['/x?tab=packing&date=2026-11-28&view=region&unassigned=1']}><DoPackingListsView /></MemoryRouter>);
     expect(regionState.lastUnassigned).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: /Download all 1 region/ }));
-    await waitFor(() => expect(printRegions).toHaveBeenCalledWith(regions, { date: '2026-11-28', action: 'save' }));
+    await waitFor(() => expect(printRegions).toHaveBeenCalledWith(regions, { date: '2026-11-28', action: 'save', scope: 'company' }));
   });
 });
 
@@ -150,7 +152,7 @@ describe('phone — Packing lists card on Delivery Orders', () => {
     expect(screen.getByText('KL/SEL')).toBeTruthy();
     expect(screen.getByText('9 DO · 9 customers · 35 units')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Print all 1 region$/ }));
-    await waitFor(() => expect(printRegions).toHaveBeenCalledWith(regions, expect.objectContaining({ action: 'preview' })));
+    await waitFor(() => expect(printRegions).toHaveBeenCalledWith(regions, expect.objectContaining({ action: 'preview', scope: 'company' })));
   });
 
   it('prints every lorry into one PDF preview', async () => {

@@ -34,11 +34,11 @@ export function MobilePackingLists() {
   const today = todayMY();
   const [date, setDate] = useState(today);
   const [byRegion, setByRegion] = useState(false);
-  const query = usePackingLists({ date, warehouseId: null });
+  const query = usePackingLists({ date, warehouseId: null, scope: 'company' });
   const lists = query.data?.lists ?? [];
-  const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: byRegion });
+  const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: byRegion, scope: 'company' });
   const regions = regionQuery.data?.regions ?? [];
-  const print = usePackingPrint(date);
+  const print = usePackingPrint(date, 'company');
   const scanSheets = usePackingScanStatus(date).data?.sheets;
   const n = lists.length;
   const nr = regions.length;

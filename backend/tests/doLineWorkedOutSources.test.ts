@@ -169,7 +169,7 @@ describe('loadPackingDay — PO and Rack of lines with no dispatch stamp', () =>
 
   const load = async (n: number) => {
     const { sb, calls } = countingSb(packingWorld(n));
-    const day = await loadPackingDay(sb, ctx, DATE, null);
+    const day = await loadPackingDay(sb, ctx, DATE, null, 'tms');
     if ('error' in day) throw new Error(day.error);
     return { day, calls };
   };
@@ -193,5 +193,56 @@ describe('loadPackingDay — PO and Rack of lines with no dispatch stamp', () =>
     // Measured 2026-11-28: 24 statements for the whole 40-DO / 200-line day (13 of them the resolver), the same as for 5 DOs.
     expect(forty.calls.length).toBe(five.calls.length);
     expect(forty.calls.length).toBe(24);
+  });
+});
+
+/* Owner 2026-12-01: "DO is independent per company; only TMS is centralised". */
+describe('loadPackingDay — company scope vs TMS scope', () => {
+  const DATE = '2026-11-28';
+  const world = () => {
+    const w = dayWorld(2);
+    const t = w.tables;
+    t.delivery_orders = w.dos.map((d, i) => ({
+      id: d.id, company_id: i === 0 ? 1 : 2, do_number: d.do_number, status: 'LOADED', so_doc_no: null, debtor_name: `CUST ${d.id}`,
+      customer_delivery_date: DATE, warehouse_id: 'wh-1', m3_total_milli: 100,
+    }));
+    t.delivery_order_crew = w.dos.map((d, i) => ({ do_id: d.id, company_id: i === 0 ? 1 : 2, lorry_plate: 'VPC9058' }));
+    t.delivery_order_items = w.lines.map((l, i) => ({
+      ...l, company_id: l.delivery_order_id === 'do-0' ? 1 : 2, line_no: (i % 5) + 1, description: l.item_code, description2: null, qty: 1,
+      committed_po_batch_no: null, shipped_from: null,
+    }));
+    t.trips = [{ id: 'trip-1', company_id: 1, trip_no: 'T-1', trip_date: DATE, status: 'PLANNED', lorry_id: null }];
+    t.trip_stops = [
+      { id: 's1', trip_id: 'trip-1', stop_no: 1, do_id: 'do-0' },
+      { id: 's2', trip_id: 'trip-1', stop_no: 2, do_id: 'do-1' },
+    ];
+    t.mfg_sales_orders = []; t.lorries = []; t.drivers = []; t.helpers = [];
+    return t;
+  };
+  const ctx = {
+    get: (k: string) => ({
+      allowedCompanyIds: [1, 2], companyId: 1,
+      companies: [{ id: 1, code: 'HOUZS' }, { id: 2, code: '2990' }],
+      houzsUser: { id: 9, permissions_set: new Set(['*']) },
+    } as Record<string, unknown>)[k],
+  };
+
+  test('tms: both companies, each DO labelled, the trip keeps its trip QR', async () => {
+    const { sb } = countingSb(world());
+    const day = await loadPackingDay(sb, ctx, DATE, null, 'tms');
+    if ('error' in day) throw new Error(day.error);
+    expect(day.dayDos.map((d) => [d.do_id, d.company_label]).sort()).toEqual([['do-0', 'Houzs'], ['do-1', '2990s']]);
+    expect(day.tripLists[0]!.stops.map((s) => s.company_label)).toEqual(['Houzs', '2990s']);
+    expect(day.tripLists[0]!.source).toBe('trip');
+  });
+
+  test('company: never a DO of another company, and the trip that lost a stop prints a lorry-day QR', async () => {
+    const { sb } = countingSb(world());
+    const day = await loadPackingDay(sb, ctx, DATE, null, 'company');
+    if ('error' in day) throw new Error(day.error);
+    expect(day.dayDos.map((d) => d.do_id)).toEqual(['do-0']);
+    expect(day.tripLists[0]!.stops.map((s) => s.do_id)).toEqual(['do-0']);
+    expect(day.tripLists[0]!.source).toBe('crew');
+    expect(day.dayDos.flatMap((d) => d.items).length).toBeGreaterThan(0);
   });
 });

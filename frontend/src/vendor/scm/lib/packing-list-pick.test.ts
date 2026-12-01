@@ -26,7 +26,7 @@ const item = (code: string, group: string | null, qty: number, extra: Partial<Pa
 const stop = (stop_no: number, items: PackingItem[], extra: Partial<PackingStop> = {}): PackingStop => ({
   stop_no, stop_type: 'DELIVERY', customer_name: `Customer ${stop_no}`, address: 'Addr',
   do_id: `do-${stop_no}`, do_number: `DO-${stop_no}`, do_status: 'LOADED', do_missing: false,
-  so_doc_no: `SO-${stop_no}`, phone: null, time_range: null,
+  so_doc_no: `SO-${stop_no}`, phone: null, time_range: null, company_code: 'HOUZS', company_label: 'Houzs',
   units: items.reduce((n, i) => n + i.qty, 0), items, ...extra,
 });
 
@@ -70,7 +70,7 @@ describe('packCategory', () => {
 
 describe('comparePickRows — the one sort', () => {
   const row = (item_code: string, variant: string, customer: number, rack: string): PickRow => ({
-    item_code, description: null, variant, pos: [], racks: [rack], qty: 1, customers: [customer], worked_out: false,
+    item_code, description: null, variant, pos: [], racks: [rack], qty: 1, customers: [customer], worked_out: false, company: 'Houzs',
   });
 
   test('item code, then variant, then customer highest first, then rack', () => {
@@ -189,5 +189,27 @@ describe('shiftIsoDate', () => {
     expect(shiftIsoDate('2026-11-30', 1)).toBe('2026-12-01');
     expect(shiftIsoDate('2026-01-01', -1)).toBe('2025-12-31');
     expect(shiftIsoDate('2028-02-28', 1)).toBe('2028-02-29');
+  });
+});
+
+describe('one line per company (owner 2026-12-01)', () => {
+  test('the same mattress on a Houzs DO and a 2990 DO prints as two lines, each with its own qty, PO, rack and customer', () => {
+    const sections = buildPickSections([
+      stop(1, [item('MAT-Q', 'mattress', 2, { po: 'HC-PO-1', rack: 'Rack 3' })]),
+      stop(2, [item('MAT-Q', 'mattress', 1, { po: 'TN-PO-9', rack: 'Rack 8' })], { company_code: '2990', company_label: '2990s' }),
+      stop(3, [item('MAT-Q', 'mattress', 4, { po: 'HC-PO-1', rack: 'Rack 3' })]),
+    ], variantFromD2);
+    const rows = sections.find((s) => s.category === 'MATTRESS')!.rows;
+    expect(rows.map((r) => ({ company: r.company, qty: r.qty, pos: r.pos, racks: r.racks, customers: r.customers }))).toEqual([
+      { company: 'Houzs', qty: 6, pos: ['HC-PO-1'], racks: ['Rack 3'], customers: [3, 1] },
+      { company: '2990s', qty: 1, pos: ['TN-PO-9'], racks: ['Rack 8'], customers: [2] },
+    ]);
+  });
+
+  test('a bedframe row carries its own DO company', () => {
+    const sections = buildPickSections([
+      stop(1, [item('BF-Q', 'bedframe', 1)], { company_code: '2990', company_label: '2990s' }),
+    ], variantFromD2);
+    expect(sections[0]!.rows[0]!.company).toBe('2990s');
   });
 });

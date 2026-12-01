@@ -67,11 +67,10 @@ describe('a repair return keeps the goods on the books', () => {
 
   it('pairs every OUT with an IN to that warehouse, and reports a failed IN', () => {
     const writer = STOCK.slice(STOCK.indexOf('async function prStockOutCore'));
-    expect(writer).toContain("movement_type: 'IN' as const");
+    /* Same line, same qty, same batch, at the cost the OUT consumed — the
+       behaviour itself is driven in purchaseReturnRepairCost.test.ts. */
+    expect(writer).toContain('repairInsForNewOuts(sb, prId, prCompanyId, priorOuts, repairWarehouseId, userId)');
     expect(writer).toContain('warehouse_id: repairWarehouseId');
-    /* Same line, same qty, same batch — one pair, so stock is never in two
-       places and never in none. */
-    expect(writer).toMatch(/movements\.map\(\(m\) => \(\{ \.\.\.m, movement_type: 'IN'/);
     expect(writer).toContain('`IN ${returnNumber}:');
   });
 

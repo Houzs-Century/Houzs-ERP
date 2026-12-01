@@ -5,6 +5,7 @@ import { stockTransferDeliveryPodHandler, stockTransferDeliveryPhotoHandler } fr
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { reverseMovements } from '../lib/inventory-movements';
+import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { buildTransferPayload } from '../lib/stock-transfer-atomic';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { activeCompanyId, companyDocPrefix, requireActiveCompanyId,
@@ -597,6 +598,13 @@ stockTransfers.patch('/:id/cancel', async (c) => {
     'library hand-off: the audit sink takes the raw client and is told the company explicitly as companyId',
   ), { entityType: 'STOCK_TRANSFER', entityId: id, action: 'CANCEL', companyId: beforeTransfer?.company_id ?? null });
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
+
+  if (String(beforeTransfer?.status ?? '').toUpperCase() !== 'CANCELLED') {
+    const moved = await reverseWouldGoNegative(db.unscoped(
+      'library hand-off: the guard reads the movements of this transfer and the lots they would drain, each under the company predicate it is given',
+    ), { sourceDocTypes: ['STOCK_TRANSFER'], docId: id, docNo: beforeTransfer?.transfer_no ?? 'this transfer', companyId: co.companyId });
+    if (moved) return c.json(moved.body, moved.status);
+  }
 
   const { data, error } = await db
     .from('stock_transfers', companyIdScope(co.companyId))

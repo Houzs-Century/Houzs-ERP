@@ -6,6 +6,7 @@ import type { Env, Variables } from '../env';
 import { repairHeldQty, editLineCapRefusal, addLineCapRefusal } from '../lib/purchase-return-repair-held';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { writeMovements, reverseMovements } from '../lib/inventory-movements';
+import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { cancelPrAtomically, isPrFlipMiss, postCreatedPrAtomically, prStockFailureBody, prStockOutCore, recountGrnReturned, resolvePrLineWarehouses, type PrCreated, type PrFlipResult } from '../lib/purchase-return-stock';
 import { stockTxFor } from '../lib/stock-post-tx';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
@@ -1011,6 +1012,10 @@ export const cancelPurchaseReturnHandler = async (c: any) => {
   const head = cur as { id: string; status: string; return_number: string; grn_id: string | null };
   if (head.status === 'COMPLETED') return c.json({ error: 'cannot_cancel', message: 'Already completed' }, 409);
   if (head.status === 'CANCELLED') return c.json({ purchaseReturn: { id, status: 'CANCELLED' } });
+  {
+    const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['PURCHASE_RETURN'], docId: id, docNo: head.return_number, companyId: co.companyId });
+    if (moved) return c.json(moved.body, moved.status);
+  }
 
   const flip = (db: any): Promise<PrFlipResult> => scopeToCompanyId(db.from('purchase_returns').update({
     status: 'CANCELLED', updated_at: new Date().toISOString(),
@@ -1117,13 +1122,28 @@ purchaseReturns.patch('/:id', async (c) => {
   return c.json({ purchaseReturn: data });
 });
 
-async function prLineLock(sb: any, prId: string): Promise<{ error: string; message: string } | null> {
-  const { data } = await sb.from('purchase_returns').select('status').eq('id', prId).maybeSingle();
+async function prLineLock(sb: any, prId: string, movesStock: boolean): Promise<{ error: string; message: string } | null> {
+  const { data } = await sb.from('purchase_returns').select('status, kind').eq('id', prId).maybeSingle();
   const st = (data as { status: string } | null)?.status;
   if (st === 'CANCELLED') return { error: 'pr_cancelled', message: 'This purchase return is cancelled — its lines can no longer be changed.' };
   if (st === 'COMPLETED') return { error: 'pr_completed', message: 'This purchase return is completed — its lines can no longer be changed.' };
+  if (movesStock && (data as { kind?: string | null } | null)?.kind === 'REPAIR') return REPAIR_LINES_LOCKED;
   return null;
 }
+
+function editorIdentityKey(v: unknown): string {
+  if (v == null || v === '') return '';
+  if (typeof v !== 'object') return String(v);
+  const entries = Object.entries(v as Record<string, unknown>).filter(([, x]) => x != null && x !== '').sort(([a], [b]) => a.localeCompare(b));
+  return entries.length === 0 ? '' : JSON.stringify(entries);
+}
+
+export const REPAIR_LINES_LOCKED = {
+  error: 'repair_lines_locked',
+  message: 'The lines of a repair return cannot be added, removed or changed in quantity or product after it is raised: '
+    + 'its goods were moved into the repair warehouse at the cost they left at, and a part-change cannot move both sides exactly. '
+    + 'Cancel this return and raise a new one with the right lines. Notes and prices can still be edited.',
+} as const;
 
 export const addPurchaseReturnItemHandler = async (c: any) => {
   const prId = c.req.param('id');
@@ -1137,7 +1157,7 @@ export const addPurchaseReturnItemHandler = async (c: any) => {
   if (!co.ok) return c.json(co.refusal, 409);
   const { data: parent } = await scopeToCompanyId(sb.from('purchase_returns').select('id, grn_id').eq('id', prId), co.companyId).maybeSingle();
   if (!parent) return c.json(NOT_THIS_COMPANY, 404);
-  { const lock = await prLineLock(sb, prId); if (lock) return c.json(lock, 409); }
+  { const lock = await prLineLock(sb, prId, true); if (lock) return c.json(lock, 409); }
 
   {
     const unlinked = await findUnlinkedPrLines(
@@ -1280,12 +1300,19 @@ export const patchPurchaseReturnItemHandler = async (c: any) => {
   const sb = c.get('supabase');
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
-  { const lock = await prLineLock(sb, prId); if (lock) return c.json(lock, 409); }
 
   const { data: prev } = await scopeToCompanyId(sb.from('purchase_return_items')
     .select('qty_returned, unit_price_sen, item_group, variants, grn_item_id, item_code, material_name')
     .eq('id', itemId).eq('purchase_return_id', prId), co.companyId).maybeSingle();
   if (!prev) return c.json(NOT_THIS_COMPANY, 404);
+  {
+    const p = prev as { qty_returned: number; item_code: string; item_group: string | null; variants: unknown };
+    const differs = (next: unknown, cur: unknown) => next !== undefined && editorIdentityKey(next) !== editorIdentityKey(cur);
+    const movesStock = (it.qty !== undefined && Number(it.qty) !== Number(p.qty_returned))
+      || differs(it.itemCode, p.item_code) || differs(it.itemGroup, p.item_group) || differs(it.variants, p.variants);
+    const lock = await prLineLock(sb, prId, movesStock);
+    if (lock) return c.json(lock, 409);
+  }
 
   const prevQty = (prev as { qty_returned: number }).qty_returned;
   const grnItemId = (prev as { grn_item_id: string | null }).grn_item_id ?? null;
@@ -1371,7 +1398,7 @@ export const deletePurchaseReturnItemHandler = async (c: any) => {
   const sb = c.get('supabase');
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
-  { const lock = await prLineLock(sb, prId); if (lock) return c.json(lock, 409); }
+  { const lock = await prLineLock(sb, prId, true); if (lock) return c.json(lock, 409); }
   const { data: line, error: lineErr } = await scopeToCompanyId(sb.from('purchase_return_items')
     .select('qty_returned, grn_item_id, item_code, material_name, item_group, variants')
     .eq('id', itemId).eq('purchase_return_id', prId), co.companyId).maybeSingle();
