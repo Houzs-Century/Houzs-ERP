@@ -498,7 +498,6 @@ export const DeliveryPlanning = () => {
               <MapPinned size={16} strokeWidth={1.75} />
               Manage regions
             </Button>
-            <UntickAfterMenu prefs={untickPrefs} onChange={setUntickPrefs} />
           </span>
         }
       />
@@ -544,10 +543,12 @@ export const DeliveryPlanning = () => {
         onRowClick={(o) => setJobPanel(panelTargetOf(o))}
         onRowDoubleClick={openRow}
         bulkExtras={
-          /* The heavier actions (Schedule drawer, Transfer to Delivery Order)
+          <>
+          <UntickAfterMenu prefs={untickPrefs} onChange={setUntickPrefs} />
+          {/* The heavier actions (Schedule drawer, Transfer to Delivery Order)
              live in one "Actions" menu so the bulk bar is not a wall of buttons
              (owner 2026-10-15); the quick Set Status / Colour stay inline in the
-             bar. Same dropdown pattern as Send Message above. */
+             bar. Same dropdown pattern as Send Message above. */}
           <div style={{ position: 'relative' }}>
             <Button
               variant="secondary"
@@ -599,6 +600,7 @@ export const DeliveryPlanning = () => {
               </>
             )}
           </div>
+          </>
         }
         contextMenu={(row) => {
           if (isProject(row)) return [];
