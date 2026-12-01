@@ -9,7 +9,6 @@ const lot = (batchNo: string, qty: number, over: Partial<BatchLot> = {}): BatchL
   warehouseId: 'W1', itemCode: 'BF', variantKey: 'fabriccode=red', batchNo, qty, receivedAt: '2026-10-01', ...over,
 });
 
-/** Every lot batch in these cases is a company-1 PO number, so freeCap governs it. */
 const bindPo = (i: { lines: BindLine[]; lots: BatchLot[]; freeCap: Map<string, number> }) =>
   bindHardBoundBatches({ ...i, poBatches: new Set(i.lots.map((l) => l.batchNo).filter((b): b is string => !!b)) });
 

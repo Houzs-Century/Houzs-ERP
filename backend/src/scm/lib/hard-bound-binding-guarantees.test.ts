@@ -101,8 +101,6 @@ describe('5. blank variant and other warehouse never match', () => {
   });
 });
 
-/* A fake that both engines can read: the allocator's builder plus the few
-   operators MRP uses (`is`, `filter('in')`), with dotted embed paths. */
 function fakeSb(tables: Record<string, Row[]>) {
   const at = (r: Row, c: string): unknown => c.split('.').reduce<any>((o, k) => (Array.isArray(o) ? o[0] : o)?.[k], r);
   const from = (table: string) => {

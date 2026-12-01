@@ -140,8 +140,6 @@ export function bindHardBoundBatches(input: {
     out.set(line.id, { qtyReady: got, batchNo: first, via: got > 0 ? 'own' : null });
   }
 
-  /* Soft binding draws `want` units from the pool for `line`; `only` limits it
-     to one batch ('' = un-batched goods), for the sticky pass. */
   const drawPool = (line: BindLine, want: number, only: string | undefined): { took: number; first: string | null | undefined } => {
     let took = 0;
     let first: string | null | undefined;
