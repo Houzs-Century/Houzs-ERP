@@ -61,6 +61,9 @@ const mutedChip: React.CSSProperties = {
 const floatingChip: React.CSSProperties = {
   ...mutedChip, background: "transparent", border: "1px dashed #b6c6c0",
 };
+const goodsChip: React.CSSProperties = {
+  ...mutedChip, color: "var(--hz-c-ink)", border: "1px solid #0d9488",
+};
 
 const eyebrowStyle: React.CSSProperties = {
   fontSize: 10, fontWeight: 700, letterSpacing: ".13em", textTransform: "uppercase",
@@ -189,23 +192,29 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
                 <div style={{ background: "var(--hz-c-surface)", border: "1px solid var(--hz-c-border-subtle)", borderRadius: 12, padding: "4px 12px" }}>
                   {model.pairings.map((p) => {
                     const floating = p.identity === "floating";
-                    const title = floating ? FLOATING_TITLE : PROVENANCE_TITLE;
+                    const goods = p.identity === "shipped" || p.identity === "reserved";
+                    const title = p.identity === "shipped"
+                      ? `Goods shipped on ${p.via ?? "a delivery order"} - this order has the purchase order's goods`
+                      : p.identity === "reserved"
+                        ? "Stock held for this order - the purchase order's goods are on the shelf for it"
+                        : floating ? FLOATING_TITLE : PROVENANCE_TITLE;
+                    const chip = goods ? goodsChip : floating ? floatingChip : mutedChip;
                     const soOpen = p.soNav && nav && nav.can(p.soNav)
                       ? () => { onClose(); nav.open(p.soNav!); }
                       : undefined;
                     return (
-                      <div key={`${p.identity}-${p.soDocNo}-${p.poLabel}`} style={{ padding: "8px 0", borderBottom: "1px solid #f0f2ee" }}>
+                      <div key={`${p.identity}-${p.soDocNo}-${p.poLabel}-${p.via ?? ""}`} style={{ padding: "8px 0", borderBottom: "1px solid #f0f2ee" }}>
                         <div className={floating ? "animate-pulse" : undefined} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
                           <span
                             onClick={soOpen}
                             role={soOpen ? "button" : undefined}
                             title={title}
-                            style={{ ...(floating ? floatingChip : mutedChip), cursor: soOpen ? "pointer" : "default" }}
+                            style={{ ...chip, cursor: soOpen ? "pointer" : "default" }}
                           >
                             {p.soDocNo}{floating ? " ~" : ""}
                           </span>
                           <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>
-                          <span style={floating ? floatingChip : mutedChip} title={title}>{p.poLabel}</span>
+                          <span style={chip} title={title}>{p.poLabel}</span>
                         </div>
                         <div style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginTop: 3, lineHeight: 1.4 }}>{title}</div>
                       </div>

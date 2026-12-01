@@ -13,6 +13,8 @@ import { createDraftGrnsFromPoItemsCore, type GrnFromPoItemsContext } from '../l
 import { getSupabaseService } from '../../db/supabase';
 import { noteGrnScanAccepted } from '../lib/grn-scan-review';
 import { writeMovements, defaultWarehouseId } from '../lib/inventory-movements';
+import { withReversalRefs } from '../lib/reversal-pairing';
+import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { grnHasDownstream } from '../lib/downstream-lock';
 import { isPoLineOverReceived, qtyCapRefusal } from '../lib/qty-cap';
@@ -46,7 +48,7 @@ import {
 import { checkReceiptCosts, refuseZeroCostReceipt, zeroCostAckColumns, ZERO_COST_RECEIPT_ERROR, type ReceiptCostLine } from '../lib/zero-cost-receipt-guard';
 import { refuseWithoutWriting } from '../lib/no-write-refusal'; import { LINES_UNREADABLE, linesUnreadableBody } from '../lib/failed-read-refusal'; import { readFailure } from '../lib/read-failure'; import { grnReceiptBooked } from '../lib/grn-receipt-booked';
 import { grnPostRefusal } from '../lib/grn-post-capability';
-import { getGrnItemRacksHandler, grnRackSplitPostRefusal, putGrnItemRacksHandler } from '../lib/grn-line-racks';
+import { getGrnItemRacksHandler, grnRackSplitPostRefusal, putGrnItemRacksHandler, reconcileLineRacksOnQtyChange } from '../lib/grn-line-racks';
 import { grnInheritedFieldChanges, grnInheritedLockedRefusal, grnHeaderInheritedChanges, grnHeaderInheritedRefusal, type GrnLinePrev, type GrnLinePatch } from '../lib/grn-inherited-lock';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   isCrossCompanySource, crossCompanyConversionBlocked, crossCompanySourceRefusal,
@@ -1599,8 +1601,8 @@ export const cancelGrnCommand = async (
   }>;
 
   if (!migratedNoStock) {
-    const consumedLock = await grnReverseWouldGoNegative(sb, head.warehouse_id, lineList);
-    if (consumedLock) return refuseWithoutWriting(c, consumedLock, 409);
+    const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['GRN'], docId: id, docNo: head.grn_number, companyId: co.companyId });
+    if (moved) return refuseWithoutWriting(c, moved.body, moved.status);
   }
 
   const { data: updRow, error: updErr } = await scopeToCompanyId(sb.from('grns')
@@ -1642,7 +1644,8 @@ export const cancelGrnCommand = async (
         warehouseId, grnId: id, grnNumber: head.grn_number, performedBy: user.id,
       }, await bk.loadOwnBucketKeys(sb, 'GRN', id, 'IN', activeCompanyId(c) ?? null));
       if (movements.length > 0) {
-        const wrote = await writeMovements(sb, movements, activeCompanyId(c));
+        const paired = await withReversalRefs(sb, movements, { sourceDocTypes: ['GRN'], docId: id, companyId: activeCompanyId(c) ?? null });
+        const wrote = paired.ok ? await writeMovements(sb, paired.rows, activeCompanyId(c)) : { ok: false, reason: paired.reason };
         if (!wrote.ok) {
           cancelErrors.push(
             `Stock reversal FAILED (${movements.length} row(s)): ${wrote.reason ?? 'unknown'}. ` +
@@ -2266,6 +2269,14 @@ grns.patch('/:id/items/:itemId', async (c) => {
   if (isPoLineOverReceived(error)) return c.json({ error: 'qty_exceeds_remaining', poItemId: (prev as { purchase_order_item_id: string | null }).purchase_order_item_id, requested: qtyReceived, reason: error?.message }, 409);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
 
+  let rackReconcileNote: string | null = null;
+  let editRackError: string | undefined;
+  if (isDraftGrn && qtyChanged) {
+    const recon = await reconcileLineRacksOnQtyChange(sb, { grnItemId: itemId, newQtyAccepted: newAccepted, companyId: co.companyId });
+    if (recon.error) editRackError = recon.error instanceof Error ? recon.error.message : String((recon.error as { message?: string } | null)?.message ?? recon.error);
+    else rackReconcileNote = recon.note;
+  }
+
   {
     const auditPatch: Record<string, unknown> = {};
     for (const [camel, snake] of GRN_LINE_AUDIT_FIELDS) {
@@ -2282,7 +2293,7 @@ grns.patch('/:id/items/:itemId', async (c) => {
         actor: c.get('houzsUser'),
         companyId: meta.companyId ?? activeCompanyId(c),
         statusSnapshot: meta.status,
-        note: `Line edited: ${String((prev as unknown as { item_code?: string | null }).item_code ?? itemId)}`,
+        note: `Line edited: ${String((prev as unknown as { item_code?: string | null }).item_code ?? itemId)}${rackReconcileNote ? ` (${rackReconcileNote})` : ''}`,
         fieldChanges: lineChanges,
       });
     }
@@ -2328,7 +2339,8 @@ grns.patch('/:id/items/:itemId', async (c) => {
     }
     if (movements.length > 0) {
       try {
-        const wrote = await writeMovements(sb, movements, activeCompanyId(c));
+        const paired = await withReversalRefs(sb, movements, { sourceDocTypes: ['GRN'], docId: grnId, companyId: activeCompanyId(c) ?? null });
+        const wrote = paired.ok ? await writeMovements(sb, paired.rows, activeCompanyId(c)) : { ok: false, reason: paired.reason };
         if (!wrote.ok) editMovementErrors.push(`stock ${wrote.reason ?? 'unknown'}`);
         await reconcileUncostedAfterIn(sb, movements, user.id);
         try {
@@ -2350,7 +2362,7 @@ grns.patch('/:id/items/:itemId', async (c) => {
     if (priceChanged || bucketChanged) await recostFromGrn(sb, grnId);
   }
   await queueAcGrnEdit(c, sb, grnId);
-  return c.json({ ok: true, movementErrors: editMovementErrors.length ? editMovementErrors : undefined, recountError: editRecountError });
+  return c.json({ ok: true, movementErrors: editMovementErrors.length ? editMovementErrors : undefined, recountError: editRecountError, rackError: editRackError });
 });
 
 grns.patch('/:id/items/:itemId/rack', setGrnLineRackHandler);
@@ -2463,7 +2475,7 @@ grns.delete('/:id/items/:itemId', async (c) => runScmPgCommand(c, async (
       const batchNo: string | null = l.purchase_order_item_id
         ? (batchMap.get(l.purchase_order_item_id) ?? null)
         : null;
-      const wrote = await writeMovements(sb, [{
+      const deleteRows = await withReversalRefs(sb, [{
         movement_type: 'OUT' as const,
         warehouse_id: warehouseId,
         item_code: l.item_code,
@@ -2476,7 +2488,9 @@ grns.delete('/:id/items/:itemId', async (c) => runScmPgCommand(c, async (
         source_doc_no: (grnHeader as { grn_number: string } | null)?.grn_number ?? grnId,
         performed_by: user.id,
         notes: 'GRN line deleted — reversing receipt',
-      }], activeCompanyId(c));
+      }], { sourceDocTypes: ['GRN'], docId: grnId, companyId: activeCompanyId(c) ?? null });
+      if (!deleteRows.ok) return refuseWithoutWriting(c, { error: 'stock_reversal_failed', message: 'The received stock could not be read back, so the line was NOT removed. Please try again.', reason: deleteRows.reason }, 503);
+      const wrote = await writeMovements(sb, deleteRows.rows, activeCompanyId(c));
       if (!wrote.ok) return refuseWithoutWriting(c, { error: 'stock_reversal_failed', message: 'The received stock could not be taken back out, so the line was NOT removed. Please try again.', reason: wrote.reason ?? 'unknown' }, 500);
       /* DURABLE: queues with the OUT above, and is NOT caught - a failed
          enqueue must fail the delete. docs/modules/grn.md 7c. */

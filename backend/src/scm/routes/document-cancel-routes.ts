@@ -92,6 +92,7 @@ import { doHasDownstream, poHasDownstream, soHasDownstream } from '../lib/downst
 import { readSoRefs, readSoRefsByDoId } from '../lib/so-ref-lookup';
 import { recordSoAudit } from '../lib/so-audit';
 import { recordEntityAudit } from '../lib/entity-audit';
+import { approveRefundsWithCancel } from '../lib/refund-request';
 import { notifyCancelRequest } from '../../services/cancelRequestNotify';
 import { hasPermission } from '../../services/permissions';
 import { getSupabaseService } from '../../db/supabase';
@@ -665,6 +666,19 @@ export function cancelApprovalGuard(docType: CancelDocType): MiddlewareHandler<{
         .update({ status: 'EXECUTED', executed_at: at, executed_by: actorOf(c).id, updated_at: at })
         .eq('id', open.id)
         .eq('status', 'APPROVED');
+      if (docType === 'SO') await approveRefundsOfCancelledOrder(c, sb, co.companyId, key, open);
     }
   };
+}
+
+async function approveRefundsOfCancelledOrder(c: GuardCtx, sb: AnyCtx, companyId: number, docNo: string, open: OpenRequestRow): Promise<void> {
+  const signerId = open.l2_by == null ? null : Number(open.l2_by);
+  const signature = {
+    userId: Number.isFinite(signerId) ? signerId : null,
+    name: (open.l2_by_name as string | null | undefined) ?? null,
+    at: String(open.l2_at ?? nowIso()),
+  };
+  const actor = (c.get('houzsUser') ?? null) as { id?: number | null; name?: string | null; email?: string | null } | null;
+  const done = await approveRefundsWithCancel(sb, { companyId, docNo, signature, actor });
+  if (!done.ok) console.error('[cancel-guard] order cancelled, its refund requests still wait for the approval button', { docNo, reason: done.reason });
 }

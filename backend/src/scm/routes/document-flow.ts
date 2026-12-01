@@ -51,6 +51,7 @@ import type { Env, Variables } from '../env';
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { fmtSen } from '../shared/format';
 import { readFailure } from '../lib/read-failure';
+import { tracePoGoods, type PoGoodsWhere } from '../lib/po-goods-trace';
 
 export const documentFlow = new Hono<{ Bindings: Env; Variables: Variables }>();
 documentFlow.use('*', supabaseAuth);
@@ -59,7 +60,7 @@ type NodeType =
   | 'so' | 'do' | 'si' | 'payment' | 'po' | 'grn' | 'pi' | 'dr' | 'pr'
   | 'cso' | 'cdo' | 'cdr' | 'pco' | 'pcr' | 'pcrn';
 type EdgeKind = 'full' | 'partial' | 'value' | 'payment';
-type EdgeLinkage = 'chain' | 'provenance';
+type EdgeLinkage = 'chain' | 'provenance' | 'shipped' | 'reserved';
 
 const CONSIGNMENT_TYPES: NodeType[] = ['cso', 'cdo', 'cdr', 'pco', 'pcr', 'pcrn'];
 
@@ -217,6 +218,30 @@ async function resolveRootSos(sb: any, c: Context<any>, type: NodeType, id: stri
     default:
       return [];
   }
+}
+
+const PURCHASE_ANCHORS: ReadonlySet<NodeType> = new Set<NodeType>(['po', 'grn', 'pi', 'pr']);
+
+async function anchorPoOf(sb: any, c: Context<any>, type: NodeType, id: string): Promise<{ poId: string; poNumber: string } | null> {
+  const one = async (table: string, cols: string, key: string): Promise<any> => {
+    const { data, error } = await scopeToCompany(sb.from(table).select(cols).eq('id', key), c).maybeSingle();
+    if (error) throw new Error(`${table} read failed: ${error.message}`);
+    return data;
+  };
+  let poId: string | null = null;
+  if (type === 'po') poId = id;
+  else if (type === 'grn') poId = (await one('grns', 'purchase_order_id', id))?.purchase_order_id ?? null;
+  else if (type === 'pi') {
+    const grnId = (await one('purchase_invoices', 'grn_id', id))?.grn_id ?? null;
+    return grnId ? anchorPoOf(sb, c, 'grn', grnId) : null;
+  } else if (type === 'pr') {
+    const pr = await one('purchase_returns', 'grn_id, purchase_order_id', id);
+    if (pr?.grn_id) return anchorPoOf(sb, c, 'grn', pr.grn_id);
+    poId = pr?.purchase_order_id ?? null;
+  }
+  if (!poId) return null;
+  const po = await one('purchase_orders', 'id, po_number', poId);
+  return po?.id && po.po_number ? { poId: po.id, poNumber: po.po_number } : null;
 }
 
 async function soDocNosFromSoItems(c: Context<any>, soItemIds: string[], sb: any, rd: ReadRes): Promise<string[]> {
@@ -480,6 +505,24 @@ documentFlow.get('/:type/:id', async (c) => {
   }
 
   let rootSos = await resolveRootSos(sb, c, type, id, readRes);
+
+  /* Where a purchase document's goods went (owner 2026-12-01): the SOs its
+     batch shipped on or is held for join the roots, so the map reaches
+     SO-B ▶ DO-B even when the PO was bought for a cancelled SO-A. */
+  let goodsAnchor: { poId: string; poNumber: string } | null = null;
+  let goodsWhere: PoGoodsWhere | null = null;
+  if (PURCHASE_ANCHORS.has(type)) {
+    try {
+      goodsAnchor = await anchorPoOf(sb, c, type, id);
+      if (goodsAnchor) goodsWhere = (await tracePoGoods(sb, c, [goodsAnchor.poNumber], null)).byPo.get(goodsAnchor.poNumber) ?? null;
+    } catch (e) {
+      degraded.push('po goods trace');
+      console.error('[document-flow] po goods trace failed:', e instanceof Error ? e.message : e);
+    }
+    if (goodsAnchor && goodsWhere) {
+      rootSos = uniq([...rootSos, ...goodsWhere.shipped.map((h) => h.soDocNo), ...goodsWhere.reserved.map((h) => h.soDocNo)]);
+    }
+  }
 
   if (cid != null && rootSos.length > 0) {
     const { data: owned } = await sb
@@ -818,7 +861,7 @@ documentFlow.get('/:type/:id', async (c) => {
     }
   }
 
-  const poIds = uniq([...poItemLinks.map((l) => l.purchase_order_id), ...notePoIds]);
+  const poIds = uniq([...poItemLinks.map((l) => l.purchase_order_id), ...notePoIds, goodsWhere ? goodsAnchor?.poId : null]);
   if (poIds.length) {
     const pos = await readIn('purchase_orders', poIds, (b, f, t) =>
       sb.from('purchase_orders').select('id, po_number, status').in('id', b).order('id').range(f, t));
@@ -840,6 +883,11 @@ documentFlow.get('/:type/:id', async (c) => {
       poToSo.set(poId, set);
     }
     for (const [poId, soDocs] of poToSo) for (const soDoc of soDocs) addEdge(keyOf('so', soDoc), keyOf('po', poId), 'value', 'provenance');
+    if (goodsAnchor && goodsWhere) {
+      const poKey = keyOf('po', goodsAnchor.poId);
+      for (const doId of uniq(goodsWhere.shipped.map((h) => h.doId))) addEdge(poKey, keyOf('do', doId), 'full', 'shipped');
+      for (const so of uniq(goodsWhere.reserved.map((h) => h.soDocNo))) addEdge(poKey, keyOf('so', so), 'value', 'reserved');
+    }
   }
 
   const allPoItemRows = await readIn('purchase_order_items', poIds, (b, f, t) =>
