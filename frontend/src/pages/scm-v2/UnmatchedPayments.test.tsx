@@ -18,7 +18,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SettlementBatch, SettlementRow } from './settlement-queries';
-import type { UnmatchedBankLine, UnmatchedPayment } from './unmatched-payments-queries';
+import type { CashVoucher, UnmatchedBankLine, UnmatchedPayment } from './unmatched-payments-queries';
 
 const row = (over: Partial<UnmatchedPayment>): UnmatchedPayment => ({
   source: 'SOPAY', paymentId: 'p1', docNo: '2990-SO-2609-045', customerName: 'YEAP KAR CHUN', salespersonName: 'Nico', collectedByName: 'Esther',
@@ -85,8 +85,10 @@ const HOLDERS = [{
   openSen: 164_000, unmatchedReturns: [{ pvNumber: 'HC-HPV-2611-900', lineNo: 8, description: 'REFUND', amountSen: 349_000, on: '2026-11-13' }],
 }];
 const markHeld = vi.fn();
+const VOUCHERS: CashVoucher[] = [];
 const undoHeld = vi.fn();
 const findCharges = vi.fn();
+const linkVoucher = vi.fn();
 
 const asked: Array<[string, string]> = [];
 vi.mock('./unmatched-payments-queries', async (importOriginal) => ({
@@ -103,6 +105,9 @@ vi.mock('./unmatched-payments-queries', async (importOriginal) => ({
   useMarkMoneyAt: () => ({ mutate: (...args: unknown[]) => markHeld(...args), isPending: false }),
   useUndoMoneyAt: () => ({ mutate: (...args: unknown[]) => undoHeld(...args), isPending: false }),
   useFindMoneyAtCharges: () => ({ mutate: (...args: unknown[]) => findCharges(...args), isPending: false }),
+  useCashVouchers: () => ({ data: { vouchers: VOUCHERS }, isLoading: false, isError: false }),
+  useLinkCashVoucher: () => ({ mutate: (...args: unknown[]) => linkVoucher(...args), isPending: false, variables: undefined }),
+  useUnlinkCashVoucher: () => ({ mutate: () => {}, isPending: false, variables: undefined }),
 }));
 const detailsAsked: number[][] = [];
 vi.mock('./settlement-queries', async (importOriginal) => ({

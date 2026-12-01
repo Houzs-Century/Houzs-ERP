@@ -40,6 +40,7 @@ import { useSettlementBatchDetails, useSettlementBatches } from './settlement-qu
 import { useMoneyAt, usePreviousPayments, useUnmatchedBankLines, useUnmatchedPayments, type UnmatchedBankLine } from './unmatched-payments-queries';
 import { MarkPreviousButton, PressNote, PreviousRecordsList, usePaymentTicks, type PressResult } from './previousRecords';
 import { MONEY_AT_ABOUT, MarkMoneyAtButtons, MoneyAtList, standingShort } from './moneyAtCompany';
+import { CashVoucherButton } from './cashVoucherLinks';
 import {
   BANK_COLUMNS, BANK_KINDS, LISTS, PAYMENT_COLUMNS, PAYMENT_STAGES, REPORT_COLUMNS, REPORT_STATUSES, reportLinesOf, withSameMoney,
   type ListKey, type PaymentRow, type ReportLineRow,
@@ -160,6 +161,7 @@ export const UnmatchedPayments = () => {
   };
   const loaded: Record<ListKey, boolean> = { reports: reports != null, payments: payments != null, bank: bank != null };
   const payTicks = usePaymentTicks((rowsOn.payments ?? []).map((r) => `${r.source}:${r.paymentId}`));
+  const tickedPayments = (rowsOn.payments ?? []).filter((r) => payTicks.keys.has(`${r.source}:${r.paymentId}`));
 
   const range = `Dated ${fmtDate(from)} to ${fmtDate(to)}`;
   const chipLabel = (k: ListKey): string | null => {
@@ -389,6 +391,7 @@ export const UnmatchedPayments = () => {
               {pdfButton(() => void printList('payments', tablePdfViewOf(seen.current.payments ?? rowsOn.payments ?? [], shownOr(shown.current.payments, PAYMENT_COLUMNS))), !loaded.payments)}
               <MarkPreviousButton refs={payTicks.refs} onDone={payTicks.clear} onResult={setMarkResult} />
               <MarkMoneyAtButtons refs={payTicks.refs} onDone={payTicks.clear} onResult={setMarkResult} />
+              <CashVoucherButton ticked={tickedPayments} onDone={payTicks.clear} onResult={setMarkResult} />
             </>
           )}
           onShownColumnsChange={shownPayments}

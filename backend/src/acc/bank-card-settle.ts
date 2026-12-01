@@ -66,7 +66,9 @@ export async function loadCardAccounts(sb: Sb, companyId: number): Promise<
   };
 }
 
-async function readCards(sb: Sb, companyId: number, refs: readonly CardPaymentRef[], clearing: ReadonlySet<string>, cashAccount: string): Promise<
+/** Step 1 above: the ticked payments read back from the books, each refused in words if it cannot be taken in.
+    Also how a cash voucher's payments are read (acc/cash-voucher-links). */
+export async function readCards(sb: Sb, companyId: number, refs: readonly CardPaymentRef[], clearing: ReadonlySet<string>, cashAccount: string): Promise<
   { ok: true; cards: CardForMatch[] } | CardRefusal
 > {
   const idsOf = (source: CardPaymentRef['source']) => [...new Set(refs.filter((r) => r.source === source).map((r) => r.id))];
