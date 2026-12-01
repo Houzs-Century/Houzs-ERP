@@ -106,6 +106,7 @@ import {
   MIRRORED_SO_READONLY, MIRRORED_SO_CREATE_BLOCKED,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY,
 } from '../lib/companyScope';
+import { releasePoAllocationsForSoLines } from '../lib/release-so-po-allocations';
 import { loadComboModulesById, loadMasterSofaComboCosts, loadSellingSofaCombos } from '../lib/pos-sofa-combos';
 import { comboCostAsOf, combosStandingOn, planComboCostSpread } from '../lib/sofa-combo-cost-spread';
 import { priceLineEdit } from '../lib/so-line-edit-cost';
@@ -3761,6 +3762,7 @@ export const patchMfgSalesOrderStatusHandler = async (c: any) => {
     }
 
     if (voucherPlan) await applySoCancelVouchers(sbx, docNo, voucherPlan);
+    let poSlicesReleased = 0;
 
     if (isCancel) {
       const { data: liveLines, error: lineErr } = await scopeToCompanyId(sbx.from('mfg_sales_order_items')
@@ -3776,6 +3778,13 @@ export const patchMfgSalesOrderStatusHandler = async (c: any) => {
           .eq('doc_no', docNo).in('id', goodsIds);
         if (relErr) throw new Error(`so-cancel allocation release failed: ${relErr.message}`);
       }
+      const { data: allLines, error: allErr } = await scopeToCompanyId(sbx.from('mfg_sales_order_items')
+        .select('id'), co.companyId)
+        .eq('doc_no', docNo);
+      if (allErr) throw new Error(`so-cancel line read failed: ${allErr.message}`);
+      poSlicesReleased = await releasePoAllocationsForSoLines(
+        sbx, co.companyId, ((allLines ?? []) as Array<{ id: string }>).map((l) => l.id),
+      );
     }
 
     await sbx.from('mfg_so_status_changes').insert({
@@ -3795,6 +3804,7 @@ export const patchMfgSalesOrderStatusHandler = async (c: any) => {
         { field: 'status', from: fromStatus, to: toStatus },
         ...(confirmProcRoll ? [{ field: 'processingDate', from: confirmProcRoll.from, to: confirmProcRoll.to }] : []),
         ...(voucherPlan ? soCancelVoucherAuditChanges(voucherPlan) : []),
+        ...(poSlicesReleased > 0 ? [{ field: 'poAllocationSlices', from: `${poSlicesReleased} on this order`, to: 'STOCK' }] : []),
       ],
       statusSnapshot: toStatus,
       note: body.notes ?? undefined,
@@ -6083,6 +6093,10 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   // HC-0004: the DB floor (mig 20261014T1420) refused a cut below what a DO, created after the freeze read above, ships.
   if (isSoLineOverDelivered(error)) return c.json({ error: 'qty_below_delivered', message: 'A Delivery Order has just shipped this Sales Order line. Its qty can no longer be cut below what was delivered. Refresh and check the order.', reason: error!.message }, 409);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
+  const lineCompanyId = activeCompanyId(c);
+  if (updates.cancelled === true && !prev.cancelled && lineCompanyId != null) {
+    await releasePoAllocationsForSoLines(sb, lineCompanyId, [itemId]);
+  }
   if (costDay) await recostSofaSetsAfterWrite(sb, c, docNo, laterChange, changeDay, [{ id: itemId, item_code: itemCodeAfter, item_group: itemGroupAfter }, { item_code: prev.item_code, item_group: prev.item_group }], true);
   await reconcileFreeGiftLinesForSo(sb, docNo, c);
   lap('line-free-gift');

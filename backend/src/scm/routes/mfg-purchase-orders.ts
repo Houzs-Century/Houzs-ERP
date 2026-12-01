@@ -38,6 +38,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { readStatusCounts } from '../lib/status-counts';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
+import { SO_LINK_DEAD_STATUSES } from '../lib/release-so-po-allocations';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { loadSoWarehouseMasters, type SoWarehouseMasters, type SoWarehouseSource } from '../lib/so-warehouse';
 import { computeSoDrift, type DriftLine } from '../lib/so-po-drift';
@@ -1959,12 +1960,14 @@ export async function recomputeSoPicked(sb: any, soItemIds: Array<string | null 
    still feeds the drop-ship batch expectation and the per-line quota (staged
    demotion in progress), and it is displayed and audited everywhere — so the
    operator-facing bind (add-line and line-edit) must still not be able to
-   point a PO line at just any SO line. Three
+   point a PO line at just any SO line. These
    things are checked, and a failure is a 409 the UI can show verbatim:
 
      • the SO line exists and belongs to the ACTIVE COMPANY (a foreign uuid
        resolves to nothing, exactly like every other cross-company read here);
      • it is not cancelled — a cancelled line has no demand to fulfil;
+     • its Sales Order is not CANCELLED or CLOSED — a whole-order cancel does
+       not mark the lines cancelled, so the line flag alone misses it;
      • its item_code equals the PO line's item_code. Binding a PO line for
        one SKU to an SO line for another makes every downstream reader lie.
 
@@ -1996,6 +1999,23 @@ async function soLinkTargetRefusal(
       },
       status: 409,
     };
+  }
+  if (row.doc_no) {
+    const { data: hdr } = await scopeToCompany(
+      sb.from('mfg_sales_orders').select('status').eq('doc_no', row.doc_no), c,
+    ).maybeSingle();
+    const soStatus = String((hdr as { status?: string | null } | null)?.status ?? '').toUpperCase();
+    if (SO_LINK_DEAD_STATUSES.has(soStatus)) {
+      return {
+        body: {
+          error: 'so_header_closed',
+          reason: `Sales Order ${row.doc_no} is ${soStatus === 'CANCELLED' ? 'cancelled' : 'closed'}, so there is nothing left to buy for it. Pick a line on a live order, or leave the source blank.`,
+          soDocNo: row.doc_no,
+          soStatus,
+        },
+        status: 409,
+      };
+    }
   }
   const soCode = String(row.item_code ?? '').trim().toUpperCase();
   const poCode = String(itemCode ?? '').trim().toUpperCase();
