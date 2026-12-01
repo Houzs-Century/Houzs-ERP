@@ -2001,9 +2001,15 @@ async function soLinkTargetRefusal(
     };
   }
   if (row.doc_no) {
-    const { data: hdr } = await scopeToCompany(
+    const { data: hdr, error: hdrErr } = await scopeToCompany(
       sb.from('mfg_sales_orders').select('status').eq('doc_no', row.doc_no), c,
     ).maybeSingle();
+    if (hdrErr) {
+      return {
+        body: { error: 'so_read_failed', reason: `Sales Order ${row.doc_no} could not be read just now, so the link was refused rather than guessed. Try again.` },
+        status: 409,
+      };
+    }
     const soStatus = String((hdr as { status?: string | null } | null)?.status ?? '').toUpperCase();
     if (SO_LINK_DEAD_STATUSES.has(soStatus)) {
       return {
