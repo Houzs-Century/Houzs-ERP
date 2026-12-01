@@ -34,6 +34,8 @@ export type CoverageOverlayFields = {
    *  coverage endpoint recomputes it, and a field the overlay cannot write is a
    *  field fetched over the wire and discarded. */
   non_selling_warehouse?: { code: string | null; name: string | null; type: string | null; notice: string } | null;
+  binding_kind?: 'po' | 'stock' | null;
+  binding_ref?: string | null;
 };
 
 /**
@@ -64,6 +66,8 @@ export function overlaySoLineCoverage<T extends CoverageOverlayFields>(
       non_selling_warehouse: cov.non_selling_warehouse !== undefined
         ? cov.non_selling_warehouse
         : l.non_selling_warehouse,
+      binding_kind: cov.binding_kind !== undefined ? cov.binding_kind : l.binding_kind,
+      binding_ref: cov.binding_ref !== undefined ? cov.binding_ref : l.binding_ref,
     };
   });
 }

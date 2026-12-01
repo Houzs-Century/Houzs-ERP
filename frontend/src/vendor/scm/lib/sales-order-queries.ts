@@ -183,6 +183,8 @@ export type SoLineCoverage = {
   stock_status_effective: string | null;
   non_selling_warehouse?: NonSellingWarehouseNote | null;
   awaiting_processing_date?: boolean;
+  binding_kind?: 'po' | 'stock' | null;
+  binding_ref?: string | null;
 };
 
 export const useSoLineCoverage = (docNo: string | null) => useQuery({

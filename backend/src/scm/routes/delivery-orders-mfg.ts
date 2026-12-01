@@ -1,4 +1,5 @@
 
+import { soLineBindingKindsByIds } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { propagateDoCrewToTrip } from '../lib/trip-crew-sync';
@@ -1716,9 +1717,14 @@ deliveryOrdersMfg.get('/deliverable-so-lines', async (c) => {
   // The order's customer reference, for the picker's search (owner 2026-09-25).
   // The not-ready read needs only the line ids, so it runs beside the reference stamp.
   const notReadyProm = eager(findNotReadySoLines(sb, lines.map((l) => l.soItemId), activeCompanyId(c) ?? null));
+  const bindingProm = eager(soLineBindingKindsByIds(sb, activeCompanyId(c) ?? null, lines.map((l) => l.soItemId)));
   await stampSoRefsCamel(sb, lines, (l) => l.docNo, (q) => scopeToAllowedCompanies(q, c), 'deliverable-so-lines');
   const notReady = new Map((await notReadyProm)().map((n) => [n.soItemId, n]));
-  return c.json({ lines: lines.map((l) => ({ ...l, notReady: notReady.get(l.soItemId) ?? null })) });
+  const binding = (await bindingProm)();
+  return c.json({ lines: lines.map((l) => ({
+    ...l, notReady: notReady.get(l.soItemId) ?? null,
+    bindingKind: binding.get(l.soItemId)?.binding_kind ?? null, bindingRef: binding.get(l.soItemId)?.binding_ref ?? null,
+  })) });
 });
 
 async function loadSoHeaderForConversion(

@@ -1,4 +1,6 @@
 
+import { soLineBindingKinds } from '../lib/so-line-binding-kind';
+import type { BindingKind } from '../lib/hard-bound-batch-binding';
 import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { escapeForOr } from '../lib/postgrest-search';
@@ -1228,14 +1230,20 @@ inventory.get('/reservations', async (c) => {
     });
   }
 
-  type Claim = { docNo: string; soCreatedAt: string | null; qtyReady: number; deliveryDate: string | null; viaBatch: boolean };
+  type Claim = { docNo: string; soCreatedAt: string | null; qtyReady: number; deliveryDate: string | null; viaBatch: boolean } & BindingKind;
   const byBatch = new Map<string, Claim[]>();
   const byBucket = new Map<string, Claim[]>();
+  // Owner 2026-12-02: each claim says whether it is a hard ('po') or soft ('stock') binding.
+  const bindingByLine = await soLineBindingKinds(sb, activeCompanyId(c) ?? null,
+    readyRows.map((r) => ({ id: r.id, item_group: r.item_group, item_code: r.item_code, stock_status: 'READY', allocated_batch_no: r.allocated_batch_no ?? null })));
   for (const r of readyRows) {
     const so = Array.isArray(r.so) ? r.so[0] : r.so;
     const deliveryDate = so ? effectiveSoDelivery(so) : null;
     const bn = r.allocated_batch_no ?? null;
-    const claim: Claim = { docNo: r.doc_no, soCreatedAt: so?.created_at ?? null, qtyReady: Number(r.stock_qty_ready ?? 0), deliveryDate, viaBatch: Boolean(bn) };
+    const claim: Claim = {
+      docNo: r.doc_no, soCreatedAt: so?.created_at ?? null, qtyReady: Number(r.stock_qty_ready ?? 0), deliveryDate, viaBatch: Boolean(bn),
+      ...(bindingByLine.get(r.id) ?? { binding_kind: null, binding_ref: null }),
+    };
     if (bn) {
       const k = `${bn}|${r.item_code}`;
       (byBatch.get(k) ?? byBatch.set(k, []).get(k)!).push(claim);
@@ -1390,6 +1398,7 @@ inventory.get('/reservations', async (c) => {
       status: reservedBy.length > 0 || assignedQty > 0 ? 'RESERVED' : 'FREE',
       reserved_by: reservedBy.map((x) => ({
         doc_no: x.docNo, so_created_at: x.soCreatedAt, qty_ready: x.qtyReady, delivery_date: x.deliveryDate,
+        binding_kind: x.binding_kind, binding_ref: x.binding_ref,
       })),
       reserved_since: reservedSince,
       // ── MRP-derived assigned-vs-free split (owner 2026-07-25): "not promised by MRP".

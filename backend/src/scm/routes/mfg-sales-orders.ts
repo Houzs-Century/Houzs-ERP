@@ -1,4 +1,5 @@
 
+import { soLineBindingKinds, type BindingKindRow } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
 import { isSoLineOverDelivered } from '../lib/so-remaining-by-item';
 import { activeSoEditLease, soCallerUserId, soHeaderLeaseIntent, soLineWriteLeaseMatches, soEditLeaseExpiryIso, soEditLeaseRefusal, soEditLeaseTakeoverAllowed, type SoEditLeaseRow } from '../lib/so-edit-lease';
@@ -1277,7 +1278,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
      stands as the verdict, and the client fetches the live coverage from
      `GET /:docNo/coverage` after the doc renders. The computation is UNCHANGED,
      just moved off the critical path — see that endpoint below. */
-  const [remainingMap, deliveriesMap, shippedTraceMap, nonSellingWh, boundPoMap] = await Promise.all([
+  const [remainingMap, deliveriesMap, shippedTraceMap, nonSellingWh, boundPoMap, bindingMap] = await Promise.all([
     soDeliverableRemaining(sb, [docNo]),
     soLineDeliveries(sb, itemRows.map((it) => it.id)),
     soLineShippedSources(sb, itemRows.map((it) => it.id)),
@@ -1289,6 +1290,8 @@ mfgSalesOrders.get('/:docNo', async (c) => {
        FIFO batch its goods happened to ship from (another order's PO on shared
        stock). Same cheap batched link, scoped to the company. */
     soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    // Owner 2026-12-02: hard binding ('po') vs soft binding ('stock') per line.
+    soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
   ]);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
   const items = itemRows.map((it) => {
@@ -1321,6 +1324,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
       ready_source_pos: [],
       bound_source_pos: boundPoMap.get(it.id)?.pos ?? [],
       bound_source_po_etas: boundPoMap.get(it.id)?.etas ?? {},
+      ...(bindingMap.get(it.id) ?? { binding_kind: null, binding_ref: null }),
     };
   });
   const totalDelivered = items.reduce((s, it) => s + Number(it.delivered_qty ?? 0), 0);
@@ -1390,7 +1394,10 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
   const coverageMap = cov.coverage;
   const readyPosMap = await soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, itemRows as Array<{ id: string; item_group?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null }>);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
-  const boundPoMap = await soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null);
+  const [boundPoMap, bindingMap] = await Promise.all([
+    soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
+  ]);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
   const items = itemRows.map((it) => {
     const rem = remainingMap.get(it.id);
@@ -1431,6 +1438,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       ready_source_pos: readyPosMap.get(it.id) ?? [],
       bound_source_pos: boundPoMap.get(it.id)?.pos ?? [],
       bound_source_po_etas: boundPoMap.get(it.id)?.etas ?? {},
+      ...(bindingMap.get(it.id) ?? { binding_kind: null, binding_ref: null }),
     };
   });
   gateSoFinance(c, null, items);

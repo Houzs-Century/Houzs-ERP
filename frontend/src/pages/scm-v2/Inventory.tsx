@@ -1,4 +1,5 @@
 
+import { BindingChip } from '../../components/BindingChip';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AsOfSection } from './InventoryAsOf';
@@ -963,11 +964,14 @@ const BatchComponentsPanel = ({ batch }: { batch: InventoryBatch }) => (
 const renderAssignedFor = (r: InventoryReservation) => {
   const claims = r.mrp_assigned_to ?? [];
   if (claims.length === 0) return <span className={styles.numCellZero}>No order (free)</span>;
+  // Owner 2026-12-02: a READY claim on this lot says hard ('PO') or soft ('Stock') binding.
+  const heldBy = new Map(r.reserved_by.map((x) => [x.doc_no, x]));
   return claims.map((x) => (
     <div key={x.doc_no} style={{ whiteSpace: 'nowrap' }}>
       <Link to={`/scm/sales-orders/${encodeURIComponent(x.doc_no)}`} className={styles.docLink}>
         {x.doc_no}
       </Link>
+      <BindingChip className="ml-1" kind={heldBy.get(x.doc_no)?.binding_kind} bindingRef={heldBy.get(x.doc_no)?.binding_ref} />
       <span className={styles.numCellZero}> · {fmtQty(x.qty)}</span>
       {x.delivery_date
         ? <span className={styles.numCellZero}> · {fmtDate(x.delivery_date)}</span>

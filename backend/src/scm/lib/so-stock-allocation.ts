@@ -68,7 +68,7 @@ import { pgrestIn } from './pgrest-in-list';
 import { timed } from '../../lib/step-timing';
 import { isDocumentHeld } from './document-hold';
 import { resolveLineWarehouseId, type SoWarehouseMasters } from './so-warehouse';
-import { bindHardBoundBatches, batchColumnTarget, loadHardBoundBatchInputs, type BatchBind, type HardBoundBatchInputs } from './hard-bound-batch-binding';
+import { bindHardBoundBatches, batchColumnTarget, heldQtyOf, loadHardBoundBatchInputs, type BatchBind, type HardBoundBatchInputs } from './hard-bound-batch-binding';
 import { releaseSlicesOfDeadSoLines } from './release-so-po-allocations';
 
 /* Only the variant-bearing categories run bound. Owner 2026-08-10:
@@ -589,7 +589,9 @@ async function runSoStockAllocation(
        company-1 bound line used to light from its PO's received_qty alone, so a
        unit transferred to a showroom, repair-returned or adjusted out left it
        READY and the DO shipped into negative stock. It now stands on open lots
-       of its own batch (or a freed batch it binds) under its current item +
+       of its own batch (hard binding) and, below that, on pooled lots no live
+       hard binding holds (soft binding, owner 2026-12-02: "Hard binding is the
+       top rule. Below it, the 2990 rule applies"), same item + non-blank
        variant, in its own selling warehouse — lib/hard-bound-batch-binding.ts,
        shared with MRP. Company 2 keeps the received-qty dedication below. */
     const isC1 = (docNo: string): boolean => companyByDoc.get(docNo) === HARD_BOUND_COMPANY_ID;
@@ -597,7 +599,7 @@ async function runSoStockAllocation(
     const c1Sofa = sofaLineRecs.filter((s) => isC1(s.doc_no));
     let hbInputs: HardBoundBatchInputs | null = null;
     if (c1Bound.length > 0 || c1Sofa.length > 0) {
-      hbInputs = await loadHardBoundBatchInputs(sb, (wh) => warehouseCanPromise(wh, nonSellingIds));
+      hbInputs = await loadHardBoundBatchInputs(sb, [...c1Bound, ...c1Sofa].map((n) => n.item_code), (wh) => warehouseCanPromise(wh, nonSellingIds));
     }
     const ownBatchesOf = (id: string): string[] => hbInputs?.ownBatchesBySoItem.get(id) ?? [];
     const bindByLine: Map<string, BatchBind> = hbInputs
@@ -610,10 +612,12 @@ async function runSoStockAllocation(
               id: n.id, docNo: n.doc_no, deliveryDate: o ? effectiveSoDelivery(o) : null,
               itemCode: n.item_code, variantKey: n.vk, warehouseId: n.whId, need: n.need,
               ownBatches: ownBatchesOf(n.id), currentBatch: n.curBatch,
+              heldQty: heldQtyOf(n.current, n.curReady),
             };
           }),
         lots: hbInputs.lots,
         freeCap: hbInputs.freeCap,
+        poBatches: hbInputs.poBatches,
       })
       : new Map();
 
@@ -639,6 +643,23 @@ async function runSoStockAllocation(
         remaining.set(key, have - take);
         left -= take;
       }
+    }
+    /* STICKY POOL (owner 2026-12-02, both companies): a pooled line already
+       READY / PARTIAL keeps its units across sweeps; FIFO ranks only the
+       demand not yet allocated, so an older order keyed in later waits for new
+       goods instead of taking them. The line still loses them when it changes
+       (qty, variant, warehouse: its bucket moves), when the goods leave (the
+       bucket shrinks), or when it is cancelled (it leaves `needs`). */
+    const stickyGot = new Map<string, number>();
+    for (const n of needs) {
+      if (targetById.has(n.id) || allocGated.has(n.doc_no) || !warehouseCanPromise(n.whId, nonSellingIds)) continue;
+      if (companyByDoc.get(n.doc_no) === HARD_BOUND_COMPANY_ID && isHardBoundLine(n.group, n.item_code)) continue;
+      const keep = Math.min(heldQtyOf(n.current, n.curReady), n.need);
+      const avail = remaining.get(n.bucket) ?? 0;
+      const take = Math.min(keep, avail);
+      if (take <= 0) continue;
+      remaining.set(n.bucket, avail - take);
+      stickyGot.set(n.id, take);
     }
     for (const n of needs) {
       if (targetById.has(n.id)) continue;
@@ -667,16 +688,14 @@ async function runSoStockAllocation(
         targetById.set(n.id, { status: 'PENDING', qtyReady: 0 });
         continue;
       }
+      const pre = stickyGot.get(n.id) ?? 0;
       const avail = remaining.get(n.bucket) ?? 0;
-      if (avail >= n.need) {
-        targetById.set(n.id, { status: 'READY', qtyReady: n.need });
-        remaining.set(n.bucket, avail - n.need);
-      } else if (avail > 0) {
-        targetById.set(n.id, { status: 'PARTIAL', qtyReady: avail });
-        remaining.set(n.bucket, 0);
-      } else {
-        targetById.set(n.id, { status: 'PENDING', qtyReady: 0 });
-      }
+      const take = Math.max(0, Math.min(avail, n.need - pre));
+      if (take > 0) remaining.set(n.bucket, avail - take);
+      const got = pre + take;
+      targetById.set(n.id, got >= n.need
+        ? { status: 'READY', qtyReady: n.need }
+        : got > 0 ? { status: 'PARTIAL', qtyReady: got } : { status: 'PENDING', qtyReady: 0 });
     }
 
     const batchTargetByLine = new Map<string, string | null>();

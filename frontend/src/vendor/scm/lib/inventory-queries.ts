@@ -345,6 +345,8 @@ export type InventoryReservationClaim = {
   so_created_at: string | null;
   qty_ready: number;
   delivery_date?: string | null;
+  binding_kind?: 'po' | 'stock' | null;
+  binding_ref?: string | null;
 };
 export type InventoryReservation = {
   id?: string;

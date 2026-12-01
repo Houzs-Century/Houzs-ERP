@@ -306,6 +306,10 @@ const MUST_GATE_MERGE = [
      into negative stock, with the deploy perfectly healthy. */
   "src/scm/lib/so-stock-allocation.free-batch.test.ts",
   "src/scm/lib/hard-bound-batch-binding.test.ts",
+  /* Owner 2026-12-02: hard binding first, soft (pooled) binding below it, sticky.
+     A regression double-counts a unit, robs a line's own PO goods, binds blank
+     -variant migrated stock (bug 0572), or makes MRP and the allocator disagree. */
+  "src/scm/lib/hard-bound-binding-guarantees.test.ts",
 ];
 
 test("every merge-gating suite is classified LIGHT, so a required job runs it", async () => {

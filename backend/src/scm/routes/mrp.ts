@@ -103,7 +103,7 @@ import { SO_PROCESSING_DATE_COLUMN } from '../shared/so-processing-date';
 import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mrp-snapshot';
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
-import { bindHardBoundBatches, loadHardBoundBatchInputs, type BatchBind } from '../lib/hard-bound-batch-binding';
+import { bindHardBoundBatches, heldQtyOf, loadHardBoundBatchInputs, type BatchBind } from '../lib/hard-bound-batch-binding';
 import { loadNonSellingWarehouses, warehouseCanPromise } from '../lib/non-selling-warehouse';
 import { variantTrackedCompany } from '../lib/binding-mode';
 
@@ -135,6 +135,8 @@ type DemandRow = {
   created_at: string | null;
   cancelled: boolean;
   allocated_batch_no: string | null;
+  stock_status?: string | null;
+  stock_qty_ready?: number | null;
   so: {
     debtor_name: string | null;
     status: string;
@@ -471,7 +473,7 @@ export async function computeMrp(
   const readDemand = (embedDelivered: boolean) => paginateAll<DemandRow>((from, to) => scoped(sb
     .from('mfg_sales_order_items')
     .select(`
-      id, doc_no, item_code, description, item_group, variants, qty, warehouse_id, line_delivery_date, line_delivery_date_overridden, line_no, created_at, cancelled, allocated_batch_no,
+      id, doc_no, item_code, description, item_group, variants, qty, warehouse_id, line_delivery_date, line_delivery_date_overridden, line_no, created_at, cancelled, allocated_batch_no, stock_status, stock_qty_ready,
       so:mfg_sales_orders!inner ( debtor_name, status, on_hold, so_date, customer_delivery_date, amended_delivery_date, processing_date, customer_state, sales_location )${embedDelivered ? `, ${MRP_DELIVERED_EMBED}` : ''}
     `)
     .eq('cancelled', false)
@@ -751,9 +753,10 @@ export async function computeMrp(
     if (r.po.supplier_id) poSupplierIds.add(r.po.supplier_id);
   }
 
-  /* ON-HAND, NOT RECEIVED (owner rulings 2026-12-01). A bound line's stock is
-     the open lots of its own batch, or of a freed batch (PO line whose sales line
-     is cancelled / closed), under its current item + variant in its own selling
+  /* ON-HAND, NOT RECEIVED (owner rulings 2026-12-01 / 12-02). A bound line's
+     stock is the open lots of its own batch (hard binding), then pooled lots no
+     live hard binding holds (soft binding: freed batches, stock POs, stock-ins
+     with no PO), same item + non-blank variant, in its own selling
      warehouse — the decision the stored allocator makes, from the same function
      (lib/hard-bound-batch-binding.ts). So MRP neither counts a unit that left
      (showroom transfer, repair return, write-off) nor asks to buy goods a freed
@@ -761,21 +764,23 @@ export async function computeMrp(
   const bindByLine = new Map<string, BatchBind>();
   if (boundCompany) {
     const nonSelling: ReadonlySet<string> = new Set((await loadNonSellingWarehouses(sb)).keys());
-    const hb = await loadHardBoundBatchInputs(sb, (wh) => warehouseCanPromise(wh, nonSelling));
     const isSofaDemand = (d: DemandRow): boolean =>
       (prodByCode.get(d.item_code)?.category ?? (String(d.item_group ?? '').toUpperCase().includes('SOFA') ? 'SOFA' : null)) === 'SOFA';
+    const boundDemand = demand.filter((d) => isHardBoundLine(d.item_group, d.item_code) || isSofaDemand(d));
+    const hb = await loadHardBoundBatchInputs(sb, boundDemand.map((d) => d.item_code), (wh) => warehouseCanPromise(wh, nonSelling));
     const binds = bindHardBoundBatches({
-      lines: demand
-        .filter((d) => isHardBoundLine(d.item_group, d.item_code) || isSofaDemand(d))
+      lines: boundDemand
         .map((d) => ({
           id: String(d.id), docNo: d.doc_no,
           deliveryDate: d.so ? effectiveSoDelivery({ customer_delivery_date: d.so.customer_delivery_date, amended_delivery_date: d.so.amended_delivery_date }) : null,
           itemCode: d.item_code, variantKey: variantKeyOf(d.item_group, d.variants), warehouseId: d.warehouse_id ?? null,
           need: effQtyOf(d), ownBatches: hb.ownBatchesBySoItem.get(String(d.id)) ?? [],
           currentBatch: d.allocated_batch_no ?? null,
+          heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null),
         })),
       lots: hb.lots,
       freeCap: hb.freeCap,
+      poBatches: hb.poBatches,
     });
     for (const [id, b] of binds) bindByLine.set(id, b);
   }

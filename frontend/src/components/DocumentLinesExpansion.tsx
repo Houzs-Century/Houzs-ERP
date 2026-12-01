@@ -1,4 +1,5 @@
 
+import { BindingChip } from "./BindingChip";
 import { useState, type ReactNode } from "react";
 import { type CoverageState, coveragePlaceholder } from "./coverage-state";
 import { buildVariantSummary, fmtSen, orderLineIdentity } from "@2990s/shared";
@@ -379,6 +380,7 @@ function PairedSoCell({
                 
               </span>
             )}
+            <BindingChip kind={a?.bindingKind} bindingRef={null} />
             <span className="whitespace-nowrap font-mono text-[10.5px] text-ink-muted">
               {r.deliveryDate ? formatDate(r.deliveryDate) : "—"}
             </span>

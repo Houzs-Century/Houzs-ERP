@@ -1122,6 +1122,26 @@ describe('company 1: a bound line is planned from its own purchase order only', 
     expect(l.shortageQty).toBe(0);
     expect(res.totals.shortageUnits).toBe(0);
   });
+  /* Owner 2026-12-02 (soft binding): goods bought on a stock PO (no sales line)
+     cover a live line of the same non-blank variant, so MRP suggests no PO. */
+  const stockPoWorld = (lotVk: string) => world({
+    mfg_sales_order_items: [{ ...demandRed(1), id: 'si-live', doc_no: 'SO-LIVE' }],
+    purchase_order_items: [{ ...boundPo('PO-STK', 1, 1, null as unknown as string, { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-stk' }],
+    purchase_orders: [{ id: 'po-stk', po_number: 'PO-STK' }],
+    inventory_lots: [{ id: 'lot-stk', warehouse_id: 'W1', item_code: 'BF-100', variant_key: lotVk, batch_no: 'PO-STK', qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+  });
+  test('a stock PO received under the line variant covers it: no PO suggested', async () => {
+    const res = await computeMrp(asSb(stockPoWorld('fabriccode=red')), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(1);
+    expect(l.shortageQty).toBe(0);
+  });
+  test('a stock PO received with a blank variant does not cover it', async () => {
+    const res = await computeMrp(asSb(stockPoWorld('')), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(0);
+    expect(l.shortageQty).toBe(1);
+  });
   test('a freed batch of another variant does not cover it', async () => {
     const res = await computeMrp(asSb(freedWorld({ fabricCode: 'BLUE' })), co1);
     const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;

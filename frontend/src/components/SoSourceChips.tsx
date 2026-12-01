@@ -23,6 +23,7 @@
 // rule applies to LIST header cells only).
 
 import { showDeliveredQty, sourcePoTitle, StockAdjChip } from "./DocumentLinesExpansion";
+import { BindingChip } from "./BindingChip";
 import { type CoverageState, coveragePlaceholder } from "./coverage-state";
 import { cn, formatDate } from "../lib/utils";
 import { PO_CELL_MAX, poCellChips, type SoPoChipRow } from "../lib/soPoChips";
@@ -61,6 +62,9 @@ export type SoLineSourceFields = {
   } | null;
   /** HC-0159: the order has no Processing Date, so no stock is set aside for any line. */
   awaiting_processing_date?: boolean;
+  /** Owner 2026-12-02: 'po' = hard binding (own PO), 'stock' = soft binding. */
+  binding_kind?: "po" | "stock" | null;
+  binding_ref?: string | null;
 };
 
 /* 2990-parity stock pill (one home — formerly drillStock in the SO list):
@@ -86,13 +90,18 @@ export function SoStockPill({ line }: { line: SoLineSourceFields }) {
   const ns = line.non_selling_warehouse ?? null;
   return (
     <span className="inline-flex flex-col items-start gap-0.5">
-      <span
-        className={
-          "inline-block rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider " +
-          stock.cls
-        }
-      >
-        {stock.label}
+      <span className="inline-flex items-center gap-1">
+        <span
+          className={
+            "inline-block rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider " +
+            stock.cls
+          }
+        >
+          {stock.label}
+        </span>
+        {(stock.label === "READY" || stock.label === "PARTIAL") && (
+          <BindingChip kind={line.binding_kind} bindingRef={line.binding_ref} />
+        )}
       </span>
       {ns ? (
         <span
