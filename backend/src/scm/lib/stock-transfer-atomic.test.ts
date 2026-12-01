@@ -38,17 +38,17 @@ describe('buildTransferPayload', () => {
 
 type Lot = { warehouse_id: string; item_code: string; variant_key: string; qty_remaining: number; unit_cost_sen: number; received_at: number };
 
-function consumeFifo(lots: Lot[], wh: string, code: string, variant: string, qty: number): number {
+function consumeFifo(lots: Lot[], wh: string, code: string, variant: string, qty: number): Map<number, number> {
   let remaining = qty;
-  let total = 0;
+  const qtyByCost = new Map<number, number>();
   for (const lot of lots.filter((l) => l.warehouse_id === wh && l.item_code === code && l.variant_key === variant && l.qty_remaining > 0).sort((a, b) => a.received_at - b.received_at)) {
     if (remaining <= 0) break;
     const take = Math.min(lot.qty_remaining, remaining);
     lot.qty_remaining -= take;
-    total += take * lot.unit_cost_sen;
+    qtyByCost.set(lot.unit_cost_sen, (qtyByCost.get(lot.unit_cost_sen) ?? 0) + take);
     remaining -= take;
   }
-  return total;
+  return qtyByCost;
 }
 
 function applyStockTransfer(
@@ -64,10 +64,11 @@ function applyStockTransfer(
   try {
     lines.forEach((ln, i) => {
       if (ln.qty <= 0) return;
-      const consumedTotal = consumeFifo(working, fromWh, ln.item_code, ln.variant_key, ln.qty);
-      const inUnit = ln.qty > 0 ? Math.round(consumedTotal / ln.qty) : 0;
+      const consumed = consumeFifo(working, fromWh, ln.item_code, ln.variant_key, ln.qty);
       if (opts.failInOnLineIndex === i) throw new Error('simulated IN failure after OUT committed');
-      working.push({ warehouse_id: toWh, item_code: ln.item_code, variant_key: ln.variant_key, qty_remaining: ln.qty, unit_cost_sen: inUnit, received_at: 9_999 });
+      for (const [unitCost, qty] of consumed) {
+        working.push({ warehouse_id: toWh, item_code: ln.item_code, variant_key: ln.variant_key, qty_remaining: qty, unit_cost_sen: unitCost, received_at: 9_999 });
+      }
       moved += 1;
     });
     return { lots: working, moved };
@@ -94,7 +95,8 @@ describe('atomic stock transfer — the fn_stock_transfer_apply contract', () =>
     expect(moved).toBe(1);
     expect(onHand(lots, 'A', 'SKU1')).toBe(2);
     expect(onHand(lots, 'B', 'SKU1')).toBe(8);
-    expect(lotValue(lots, 'B', 'SKU1')).toBe(8 * 550);
+    expect(lotValue(lots, 'B', 'SKU1')).toBe(6 * 500 + 2 * 700);
+    expect(lots.filter((l) => l.warehouse_id === 'B').map((l) => [l.qty_remaining, l.unit_cost_sen])).toEqual([[6, 500], [2, 700]]);
   });
 
   test('IN fails after OUT: WHOLE transfer rolls back, source stock restored', () => {
