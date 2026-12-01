@@ -92,8 +92,7 @@ import {
 } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { arrangementQueueCompare } from '../../vendor/scm/lib/arrangement-sort';
 import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
-import { UNTICK_AFTER_DEFAULT, UNTICK_AFTER_PREF_KEY, untickAfterPreference, untickSaved, type UntickAction } from '../../vendor/scm/lib/dp-untick-after';
-import { useIdentityPreference } from '../../hooks/useIdentityPreference';
+import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
 import { rowIdOf } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { ScheduleTripDrawer } from '../../vendor/scm/components/ScheduleTripDrawer';
 import { LiveTripMap, type LiveMarker } from '../../vendor/scm/components/LiveTripMap';
@@ -160,10 +159,7 @@ export function Trips() {
 
   const [pendingSel, setPendingSel] = useState<Set<string>>(new Set());
   const [scheduling, setScheduling] = useState(false);
-  const [untickPrefs, setUntickPrefs] = useIdentityPreference(UNTICK_AFTER_PREF_KEY, UNTICK_AFTER_DEFAULT, untickAfterPreference);
-  const untickPrefsRef = useRef(untickPrefs); untickPrefsRef.current = untickPrefs;
-  const onRowsSaved = (action: UntickAction, rowKeys: string[]) =>
-    setPendingSel((p) => untickSaved(p, untickPrefsRef.current, action, rowKeys));
+  const { prefs: untickPrefs, setPrefs: setUntickPrefs, onRowsSaved } = useUntickAfter(setPendingSel);
   const scheduledKeysRef = useRef<string[]>([]);
   const closeScheduling = () => { onRowsSaved('schedule', scheduledKeysRef.current); scheduledKeysRef.current = []; setScheduling(false); };
   const selectedDocNos = soDocNosFromSelection(pendingSel);

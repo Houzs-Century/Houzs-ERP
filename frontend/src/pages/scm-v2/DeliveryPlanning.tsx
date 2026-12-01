@@ -14,8 +14,7 @@ import { ScheduleDpOrderDrawer } from '../../vendor/scm/components/ScheduleDpOrd
 import { useBoardRefresh } from '../../vendor/scm/lib/board-change-poll';
 import { ScheduleTripDrawer } from '../../vendor/scm/components/ScheduleTripDrawer';
 import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
-import { UNTICK_AFTER_DEFAULT, UNTICK_AFTER_PREF_KEY, untickAfterPreference, untickSaved, type UntickAction } from '../../vendor/scm/lib/dp-untick-after';
-import { useIdentityPreference } from '../../hooks/useIdentityPreference';
+import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
 import { SendDeliveryMessageModal, SKIP_LABEL, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
 import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
 import {
@@ -137,10 +136,7 @@ export const DeliveryPlanning = () => {
   };
 
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const [untickPrefs, setUntickPrefs] = useIdentityPreference(UNTICK_AFTER_PREF_KEY, UNTICK_AFTER_DEFAULT, untickAfterPreference);
-  const untickPrefsRef = useRef(untickPrefs); untickPrefsRef.current = untickPrefs;
-  const onRowsSaved = (action: UntickAction, rowKeys: string[]) =>
-    setSel((p) => untickSaved(p, untickPrefsRef.current, action, rowKeys));
+  const { prefs: untickPrefs, setPrefs: setUntickPrefs, onRowsSaved } = useUntickAfter(setSel);
   const scheduledKeysRef = useRef<string[]>([]);
   const closeScheduling = () => {
     onRowsSaved('schedule', scheduledKeysRef.current);

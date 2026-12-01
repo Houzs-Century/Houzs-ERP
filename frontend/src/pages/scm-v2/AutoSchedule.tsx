@@ -48,8 +48,7 @@ import {
   soDocNosFromSelection,
 } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
-import { UNTICK_AFTER_DEFAULT, UNTICK_AFTER_PREF_KEY, untickAfterPreference, untickSaved, type UntickAction } from '../../vendor/scm/lib/dp-untick-after';
-import { useIdentityPreference } from '../../hooks/useIdentityPreference';
+import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
 import { arrangementQueueCompare } from '../../vendor/scm/lib/arrangement-sort';
 import {
   useProposeDelivery,
@@ -93,10 +92,7 @@ export const AutoSchedule = () => {
   const queue = useDeliveryPlanning({ region: queueRegion, state: 'PENDING_SCHEDULE' });
   const [dateSide, setDateSide] = useState<'ALL' | DateArrangement>('PENDING_DATE');
   const [queueSel, setQueueSel] = useState<Set<string>>(new Set());
-  const [untickPrefs, setUntickPrefs] = useIdentityPreference(UNTICK_AFTER_PREF_KEY, UNTICK_AFTER_DEFAULT, untickAfterPreference);
-  const untickPrefsRef = useRef(untickPrefs); untickPrefsRef.current = untickPrefs;
-  const onRowsSaved = (action: UntickAction, rowKeys: string[]) =>
-    setQueueSel((p) => untickSaved(p, untickPrefsRef.current, action, rowKeys));
+  const { prefs: untickPrefs, setPrefs: setUntickPrefs, onRowsSaved } = useUntickAfter(setQueueSel);
   const queueOrders = useMemo<PlanningOrder[]>(() => queue.data?.orders ?? [], [queue.data]);
   const queueRegionTabs = useMemo(() => regionTabsFrom(queue.data?.regions), [queue.data?.regions]);
   const sideCounts = useMemo(() => {
