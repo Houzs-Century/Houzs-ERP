@@ -58,10 +58,12 @@ export function ScheduleTripDrawer({
   orders,
   onClose,
   onOpenTrips,
+  onApplied,
 }: {
   orders: PlanningOrder[];
   onClose: () => void;
   onOpenTrips: () => void;
+  onApplied: ((savedOrders: PlanningOrder[]) => void) | null;
 }) {
   const notify = useNotify();
   const { data: drivers = [] } = useDrivers();
@@ -253,6 +255,7 @@ export function ScheduleTripDrawer({
       setApplying(false);
     }
 
+    onApplied?.(applyOrder.filter((o) => o.so_doc_no in out && out[o.so_doc_no].state !== "FAILED"));
     const wired = Object.values(out).filter((r) => r.state === "WIRED").length;
     const noTrip = Object.values(out).filter((r) => r.state === "NOT_REQUESTED").length;
     const failed = Object.values(out).filter((r) => r.state === "FAILED").length;
