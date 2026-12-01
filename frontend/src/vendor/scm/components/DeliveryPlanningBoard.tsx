@@ -1583,7 +1583,6 @@ export function DeliveryPlanningBoard({
           {/* Colour marks (owner 2026-09-26): paint every selected row a palette
               colour, or clear it. Shared with the per-row right-click palette. */}
           <span className={styles.bulkSep}>·</span>
-          <span className={styles.bulkLabel}>Colour</span>
           {ROW_MARK_PALETTE.map((p) => (
             <button
               key={p.token}
@@ -1613,7 +1612,6 @@ export function DeliveryPlanningBoard({
           </button>
 
           <span className={styles.bulkSep}>·</span>
-          <span className={styles.bulkLabel}>Crew</span>
           <Button variant="ghost" disabled={selectedKeys.size !== 1} onClick={copyCrew} title="Copy the lorry, driver and helpers of the one ticked row">Copy crew</Button>
           <Button
             variant="ghost"
@@ -1627,10 +1625,14 @@ export function DeliveryPlanningBoard({
           {selectedTotals.count > 0 && (
             <>
               <span className={styles.bulkSep}>·</span>
-              <span className={styles.bulkLabel}>Total Amount</span>
-              <span className={styles.bulkCount} style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtSen(selectedTotals.totalSen)}</span>
-              <span className={styles.bulkLabel}>Balance</span>
-              <span className={styles.bulkCount} style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtSen(selectedTotals.balanceSen)}</span>
+              <span className={styles.bulkPair}>
+                <span className={styles.bulkLabel}>Total Amount</span>
+                <span className={styles.bulkCount} style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtSen(selectedTotals.totalSen)}</span>
+              </span>
+              <span className={styles.bulkPair}>
+                <span className={styles.bulkLabel}>Balance</span>
+                <span className={styles.bulkCount} style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtSen(selectedTotals.balanceSen)}</span>
+              </span>
             </>
           )}
 
