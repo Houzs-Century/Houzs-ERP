@@ -58,15 +58,17 @@ const none = { data: [] as Row[], error: null, truncated: false };
 const sumOf = (xs: ReadonlyArray<{ amountSen: number }>): number => xs.reduce((s, x) => s + x.amountSen, 0);
 const takeInOrReversal = (sourceType: string): boolean => sourceType === SETTLECARD || sourceType.endsWith('_REVERSAL');
 
-async function readVouchers(sb: Sb, companyId: number): Promise<{ ok: true; vouchers: CashVoucher[] } | Fail> {
-  const cash = (await resolveRoles(sb, companyId)).CASH;
+/** Entries that moved money off `account` into a bank and are matched to that bank's movement, newest first,
+    with the payments claimed against each: cash vouchers off the cash account here, customer deposits off
+    the deposit account (acc/customer-deposits). */
+export async function readMoneyIntoBank(sb: Sb, companyId: number, account: string): Promise<{ ok: true; vouchers: CashVoucher[] } | Fail> {
   const [credits, statements] = await Promise.all([
     paginateAll<Row>((f, t) => sb.from('journal_entry_lines').select('journal_entry_id')
-      .eq('company_id', companyId).eq('account_code', cash).gt('credit_sen', 0).order('id').range(f, t)),
+      .eq('company_id', companyId).eq('account_code', account).gt('credit_sen', 0).order('id').range(f, t)),
     paginateAll<Row>((f, t) => sb.from('acc_bank_statements').select('id, account_code')
       .eq('company_id', companyId).order('id').range(f, t)),
   ]);
-  if (credits.error) return { ok: false, reason: `entries taking money off ${cash}: ${credits.error.message}` };
+  if (credits.error) return { ok: false, reason: `entries taking money off ${account}: ${credits.error.message}` };
   if (statements.error) return { ok: false, reason: `bank statements: ${statements.error.message}` };
   const accountOf = new Map((statements.data ?? []).map((s) => [Number(s.id), String(s.account_code)]));
   const banks = new Set(accountOf.values());
@@ -101,7 +103,7 @@ async function readVouchers(sb: Sb, companyId: number): Promise<{ ok: true; vouc
   for (const e of kept) {
     const jeNo = String(e.je_no);
     const mine = legs.data.filter((l) => String(l.journal_entry_id) === String(e.id));
-    const cashSen = mine.filter((l) => String(l.account_code) === cash)
+    const cashSen = mine.filter((l) => String(l.account_code) === account)
       .reduce((s, l) => s + Number(l.credit_sen ?? 0) - Number(l.debit_sen ?? 0), 0);
     const bank = mine.find((l) => Number(l.debit_sen ?? 0) > 0 && banks.has(String(l.account_code)));
     const linked: VoucherPayment[] = claims.data.filter((c) => String(c.je_no) === jeNo).map((c) => ({
@@ -116,9 +118,9 @@ async function readVouchers(sb: Sb, companyId: number): Promise<{ ok: true; vouc
       .filter((l): l is Row => l != null && String(l.state) === 'POSTED' && accountOf.get(Number(l.statement_id)) === bankAccountCode)
       .sort((a, b) => String(b.booked_on).localeCompare(String(a.booked_on)) || Number(a.id) - Number(b.id));
     const problem = e.reversed === true
-      ? 'This voucher was reversed, so it banked nothing — unlink its payments.'
+      ? 'This entry was reversed, so it banked nothing — take its payments off.'
       : !bank || cashSen <= 0
-        ? 'This entry no longer moves cash into a bank — unlink its payments.'
+        ? 'This entry no longer moves money into a bank — take its payments off.'
         : moves.length === 0
           ? `Not matched to ${bankAccountCode}'s movement yet — match it in Bank Recon first.`
           : null;
@@ -133,6 +135,8 @@ async function readVouchers(sb: Sb, companyId: number): Promise<{ ok: true; vouc
   vouchers.sort((a, b) => b.date.localeCompare(a.date) || b.jeNo.localeCompare(a.jeNo));
   return { ok: true, vouchers };
 }
+
+const readVouchers = async (sb: Sb, companyId: number) => readMoneyIntoBank(sb, companyId, (await resolveRoles(sb, companyId)).CASH);
 
 /** Every voucher that moved cash into a bank, newest first, with the payments linked to it. */
 export const listCashVouchers = readVouchers;
@@ -192,11 +196,18 @@ export async function linkCashVoucher(sb: Sb, companyId: number, input: { jeNo: 
 
 /** Lets go of every payment linked to the voucher; they go back on Payments not matched yet. */
 export async function unlinkCashVoucher(sb: Sb, companyId: number, jeNo: string): Promise<{ ok: true; undone: number } | CardRefusal> {
-  const { data: je, error } = await sb.from('journal_entries').select('source_type').eq('company_id', companyId).eq('je_no', jeNo).maybeSingle();
+  const { data: je, error } = await sb.from('journal_entries').select('id, source_type').eq('company_id', companyId).eq('je_no', jeNo).maybeSingle();
   if (error) return failedRead('The voucher', String(error.message ?? error));
   if (!je) return refuse(404, 'voucher_not_found', `${jeNo} is not an entry of this company. Refresh the list.`);
   if (String((je as Row).source_type) === SETTLECARD) {
     return refuse(409, 'not_a_voucher', `${jeNo} took payments in on Bank Recon itself — undo that movement there.`);
+  }
+  const cash = (await resolveRoles(sb, companyId)).CASH;
+  const { data: offCash, error: legErr } = await sb.from('journal_entry_lines').select('id')
+    .eq('company_id', companyId).eq('journal_entry_id', String((je as Row).id)).eq('account_code', cash).gt('credit_sen', 0);
+  if (legErr) return failedRead('The voucher', String(legErr.message ?? legErr));
+  if (!Array.isArray(offCash) || offCash.length === 0) {
+    return refuse(409, 'not_a_voucher', `${jeNo} moves no cash, so it is no cash voucher — a customer deposit's payments are undone under From deposit.`);
   }
   const { data: rowsRaw, error: readErr } = await sb.from(BANK_CARD_TABLE).select('id').eq('company_id', companyId).eq('je_no', jeNo);
   if (readErr) return failedRead('The linked payments', String(readErr.message ?? readErr));

@@ -120,6 +120,7 @@ vi.mock('../../vendor/scm/lib/accounting-queries', () => ({
   ] }, isLoading: false }),
   useAccountRoles: () => ({ data: { roles: { BANK_DEFAULT: '310-0010', BANK_PAY_DEFAULT: '310-0010', AP: '400-0000' }, overridden: {} }, isLoading: false }),
   useSaveBankDefault: (role: string) => ({ mutate: (code: string, o?: unknown) => saveBankDefault(role, code, o), isPending: false }),
+  useSaveDepositAccount: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 const confirmFn = vi.fn(async (_a: unknown) => true);
 vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({ useConfirm: () => confirmFn }));
@@ -147,7 +148,7 @@ describe('the page in the design’s order and words', () => {
     expect(screen.getByRole('heading', { name: 'Recon setup' })).toBeTruthy();
     expect(screen.getByText('Merchants, banks, statements and voucher numbers')).toBeTruthy();
     const order = [...document.querySelectorAll('section[aria-label]')].map((s) => s.getAttribute('aria-label'));
-    expect(order).toEqual(['Merchants', 'Banks', 'Voucher numbering', 'Default bank', 'Bank statements', 'Bank recognition rules']);
+    expect(order).toEqual(['Merchants', 'Banks', 'Voucher numbering', 'Default bank', 'Customer deposits account', 'Bank statements', 'Bank recognition rules']);
   });
 });
 

@@ -49,6 +49,7 @@ import { unmatchedBankLinesHandler, unmatchedPaymentsHandler } from './accountin
 import { previousPaymentsList, previousPaymentsMark, previousPaymentsUndo } from './accounting-previous-payments';
 import { moneyAtCharges, moneyAtList, moneyAtMark, moneyAtUndo } from './accounting-money-at-company';
 import { cashVoucherLink, cashVoucherUnlink, cashVouchersList } from './accounting-cash-vouchers';
+import { customerDepositAccountPut, customerDepositUndo, customerDepositUse, customerDepositsList } from './accounting-customer-deposits';
 import { arAgingHandler, apAgingHandler } from './accounting-aging';
 import { productProfitHandler } from './accounting-product-profit';
 import { productChangesHandler } from './accounting-product-changes';
@@ -175,6 +176,12 @@ accounting.post('/money-at-company/charges', moneyAtCharges);
 accounting.get('/cash-vouchers', cashVouchersList);
 accounting.post('/cash-vouchers/link', cashVoucherLink);
 accounting.post('/cash-vouchers/unlink', cashVoucherUnlink);
+/* Money a customer paid before the order (owner 2026-12-01: 我这边verify从定金转,
+   用订金户口): Finance says the order's payment came from the deposit. Rules in
+   acc/customer-deposits. */
+accounting.get('/customer-deposits', customerDepositsList);
+accounting.post('/customer-deposits/use', customerDepositUse);
+accounting.post('/customer-deposits/undo', customerDepositUndo);
 /* The acquirer's own payment advice — Public Bank's IBG, which says which
    reports one bank credit pays (owner: 几份 excel 对一份 pdf). */
 accounting.post('/settlement/payouts', payoutUpload);
@@ -414,6 +421,7 @@ export const accountRolesPutBankDefault = putDefaultBank('BANK_DEFAULT');
 export const accountRolesPutBankPayDefault = putDefaultBank('BANK_PAY_DEFAULT');
 accounting.put('/roles/BANK_DEFAULT', accountRolesPutBankDefault);
 accounting.put('/roles/BANK_PAY_DEFAULT', accountRolesPutBankPayDefault);
+accounting.put('/roles/CUSTOMER_DEPOSITS', customerDepositAccountPut);
 
 
 export const journalEntriesList = async (c: any): Promise<Response> => {

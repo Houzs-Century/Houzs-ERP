@@ -74,6 +74,24 @@ export const useSaveBankDefault = (role: DefaultBankRole) => {
   });
 };
 
+/* Where a customer's money before the order is kept (owner 2026-12-01: 这个户口我能改吗？
+   400是supplier code) — the CUSTOMER_DEPOSITS role, his to repoint. The server takes a
+   liability no document keeps, and only while the old account holds nothing. */
+export const useSaveDepositAccount = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (accountCode: string) => authedFetch<{ ok: boolean; accountCode: string }>(
+      '/accounting/roles/CUSTOMER_DEPOSITS',
+      { method: 'PUT', body: JSON.stringify({ accountCode }) },
+    ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['account-roles'] });
+      void qc.invalidateQueries({ queryKey: ['customer-deposits'] });
+    },
+    onError: writeFailedAs('Deposit account not saved'),
+  });
+};
+
 /* Earlier transfer receipts booked on another bank than Receive into (owner
    2026-11-04: 做改记工具) — listed for a date range, moved in batches. */
 export type RebankRow = {

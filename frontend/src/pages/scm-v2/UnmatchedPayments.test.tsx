@@ -108,6 +108,9 @@ vi.mock('./unmatched-payments-queries', async (importOriginal) => ({
   useCashVouchers: () => ({ data: { vouchers: VOUCHERS }, isLoading: false, isError: false }),
   useLinkCashVoucher: () => ({ mutate: (...args: unknown[]) => linkVoucher(...args), isPending: false, variables: undefined }),
   useUnlinkCashVoucher: () => ({ mutate: () => {}, isPending: false, variables: undefined }),
+  useCustomerDeposits: () => ({ data: { account: '400-0001', deposits: [] }, isLoading: false, isError: false }),
+  useTakeCustomerDeposit: () => ({ mutate: () => {}, isPending: false, variables: undefined }),
+  useUndoCustomerDeposit: () => ({ mutate: () => {}, isPending: false, variables: undefined }),
 }));
 const detailsAsked: number[][] = [];
 vi.mock('./settlement-queries', async (importOriginal) => ({

@@ -304,3 +304,42 @@ export const useUnlinkCashVoucher = () => {
     onSuccess: () => refreshAfterVoucher(qc),
   });
 };
+
+/* ── Customer deposits (owner 2026-12-01: 我这边verify从定金转, then 用订金户口) — money a
+   customer paid before the order, recorded on the deposit account; Finance says
+   which order payment it paid. The rule is the server's (backend
+   acc/customer-deposits). A deposit has the shape of a cash voucher. */
+
+export const useCustomerDeposits = (enabled = true) => useQuery({
+  queryKey: ['customer-deposits'],
+  queryFn: () => authedFetch<{ account: string; deposits: CashVoucher[] }>('/accounting/customer-deposits'),
+  enabled,
+  staleTime: 30_000,
+  retry: retryUnlessClientError,
+  retryDelay: 800,
+});
+
+const refreshAfterDeposit = (qc: QueryClient) => {
+  for (const key of ['customer-deposits', 'unmatched-payments', 'settlement-watchlist', 'bank-card-payments']) void qc.invalidateQueries({ queryKey: [key] });
+  void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('report-rp') });
+};
+
+export const useTakeCustomerDeposit = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { jeNo: string; payments: PaymentRef[] }) => authedFetch<{ ok: boolean; used: VoucherPayment[]; deposit: CashVoucher }>(
+      '/accounting/customer-deposits/use', { method: 'POST', body: JSON.stringify(v) },
+    ),
+    onSuccess: () => refreshAfterDeposit(qc),
+  });
+};
+
+export const useUndoCustomerDeposit = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (jeNo: string) => authedFetch<{ ok: boolean; undone: number }>(
+      '/accounting/customer-deposits/undo', { method: 'POST', body: JSON.stringify({ jeNo }) },
+    ),
+    onSuccess: () => refreshAfterDeposit(qc),
+  });
+};
