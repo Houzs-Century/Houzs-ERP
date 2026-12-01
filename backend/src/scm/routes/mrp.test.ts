@@ -1162,6 +1162,70 @@ describe('company 1: a bound line is planned from its own purchase order only', 
     expect(row.shortage).toBe(0);
   });
 
+  describe('a PO line linked to a CANCELLED sales order is pooled supply, not counted for nobody', () => {
+    const deadLine = (id: string, extra: Row = {}): Row => ({
+      ...demandRed(5), id, doc_no: 'SO-DEAD', so: { ...(demandRed(5).so as Row), status: 'CANCELLED' }, ...extra,
+    });
+
+    test('the cancelled order\'s open PO shows as outstanding supply on the bucket', async () => {
+      const sb = world({
+        mfg_sales_order_items: [demandRed(5), deadLine('si-dead')],
+        purchase_order_items: [boundPo('PO-FOR-DEAD', 5, 0, 'si-dead', { fabricCode: 'RED' }, '2026-10-01')],
+      });
+
+      const res = await computeMrp(asSb(sb), co1);
+
+      const row = res.skus.find((s) => s.variantKey === 'fabriccode=red')!;
+      expect(row.poOutstanding).toBe(5);
+      expect(row.lines.map((l) => l.soItemId)).toEqual(['si-red']);
+      expect(row.shortage).toBe(5);
+    });
+
+    test('a cancelled LINE outside the demand read is looked up and pooled too', async () => {
+      const sb = world({
+        mfg_sales_order_items: [demandRed(5), deadLine('si-dead-line', { cancelled: true, so: demandRed(5).so })],
+        purchase_order_items: [boundPo('PO-FOR-DEAD', 5, 0, 'si-dead-line', { fabricCode: 'RED' }, '2026-10-01')],
+      });
+
+      const res = await computeMrp(asSb(sb), co1);
+
+      expect(res.skus.find((s) => s.variantKey === 'fabriccode=red')!.poOutstanding).toBe(5);
+    });
+
+    test('an unbound live line for the same item and variant is covered by it, so no second PO is asked for', async () => {
+      const pillow = { item_code: 'SQUARE PILLOW', variants: {} };
+      const sb = world({
+        mfg_sales_order_items: [
+          { ...demandRed(2), ...pillow, id: 'si-pillow-live', item_group: 'accessory' },
+          { ...deadLine('si-pillow-dead'), ...pillow, item_group: 'fabric_accessory' },
+        ],
+        purchase_order_items: [{
+          ...boundPo('PO-PILLOW-DEAD', 2, 0, 'si-pillow-dead', null, '2026-10-01'), ...pillow, item_group: 'fabric_accessory',
+        }],
+        mfg_products: [{ id: 'p2', code: 'SQUARE PILLOW', name: 'Square Pillow', category: 'ACCESSORY' }],
+      });
+
+      const res = await computeMrp(asSb(sb), co1);
+
+      const line = res.skus.flatMap((s) => s.lines).find((l) => l.soItemId === 'si-pillow-live')!;
+      expect(line.poNumber).toBe('PO-PILLOW-DEAD');
+      expect(line.shortageQty).toBe(0);
+    });
+
+    test('a link to a live line stays that line\'s own supply', async () => {
+      const sb = world({
+        mfg_sales_order_items: [demandRed(5), { ...demandRed(5), id: 'si-live-other', doc_no: 'SO-2' }],
+        purchase_order_items: [boundPo('PO-OTHER', 5, 0, 'si-live-other', { fabricCode: 'RED' }, '2026-10-01')],
+      });
+
+      const res = await computeMrp(asSb(sb), co1);
+
+      const row = res.skus.find((s) => s.variantKey === 'fabriccode=red')!;
+      expect(row.lines.find((l) => l.soItemId === 'si-live-other')!.poNumber).toBe('PO-OTHER');
+      expect(row.lines.find((l) => l.soItemId === 'si-red')!.shortageQty).toBe(5);
+    });
+  });
+
   test('company 2 keeps the pooled model — the rule is company-1 only, for now', async () => {
     const sb = world({
       mfg_sales_order_items: [demandRed(5)],

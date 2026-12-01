@@ -53,7 +53,8 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   `fabric_accessory`, `dining`, `(SP)` mattress) cover **only** from their own
   dedicated PO line — never the pooled bucket, in either direction (a bound
   demand line never reads pooled stock; a bound PO line is dedicated and
-  leaves the pool). Company 2 stays fully pooled/soft.
+  leaves the pool), unless its SO line is cancelled or its SO is terminal:
+  then it is pooled supply again. Company 2 stays fully pooled/soft.
 - **No Processing Date, no demand** (owner 2026-09-15, BUG-39). A line whose
   SO has no `processing_date` is not in the allocation at all: no stock
   claim, no PO coverage, no shortage, on every consumer. Unlike

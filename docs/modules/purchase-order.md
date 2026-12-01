@@ -51,7 +51,7 @@ Locks and required fields
 
 Linking PO lines to SO lines
 - A line sourced from an SO in `DRAFT / CANCELLED / ON_HOLD / CLOSED` is refused (`SO_UNORDERABLE_STATUSES`); must stay equal to `SO_UNDELIVERABLE_STATUSES` (pinned by `backend/tests/duplicatedDecisionPins.test.ts`).
-- `soLinkTargetRefusal` on POST /, add-line, line PATCH and allocations: SO line in the ACTIVE company (404 `so_line_not_found`), not cancelled (409 `so_line_cancelled`), same `item_code` (409 `so_link_material_mismatch`), same category when either side is hard-bound (409 `so_link_category_mismatch`). Allocations also require same spec (409 `so_link_spec_mismatch`).
+- `soLinkTargetRefusal` on POST /, add-line, line PATCH and allocations: SO line in the ACTIVE company (404 `so_line_not_found`), not cancelled (409 `so_line_cancelled`), its SO not CANCELLED / CLOSED (409 `so_header_closed`), same `item_code` (409 `so_link_material_mismatch`), same category when either side is hard-bound (409 `so_link_category_mismatch`). Allocations also require same spec (409 `so_link_spec_mismatch`).
 - Over-convert cap: a bound line is capped at SO `qty - po_qty_picked` -> 409 `qty_exceeds_remaining` unless `confirmOverConvert: true`; an edit on the same SO line credits its own stored qty back, a rebind does not.
 - Line PATCH `soItemId`: absent key keeps the link, explicit null/'' unbinds (stock PO stays valid); old and new SO lines are both recounted.
 - `recomputeSoPicked` re-sums qty per `so_item_id`; excludes `from_mrp` lines and CANCELLED / DRAFT POs; best-effort (never fails the write).
@@ -69,7 +69,7 @@ Line identity, variants, order
 
 Allocations (`scm.purchase_order_item_allocations`)
 - Slices `(seq, qty, so_item_id | NULL=stock)`; positive integer qty, SUM <= line qty (409 `allocation_exceeds_line_qty`, DB triggers are the concurrency backstop); line qty cannot shrink below allocated (409 `line_qty_below_allocated`); seq resequenced dense on delete.
-- Attribution only — no stock, money or quota; allowed on received POs, refused on CANCELLED. When present, coverage reads the slices instead of the line's `so_item_id` (never both).
+- Attribution only — no stock, money or quota; allowed on received POs, refused on CANCELLED. Cancelling the SO releases its slices to STOCK; Assigned SO never names a CANCELLED / CLOSED SO. When present, coverage reads the slices instead of the line's `so_item_id` (never both).
 
 Money
 - `line_total_sen = max(0, qty * unit_price_sen - discount_sen)`; header `subtotal_sen = total_sen = SUM(line_total_sen)`. Any repair writes discount, line total and header together.
