@@ -250,7 +250,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/delivery-returns.ts": {
-      "reads": 10,
+      "reads": 5,
       "catches": 0
     },
     "backend/src/scm/routes/delivery-zones.ts": {
@@ -278,7 +278,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/grns.ts": {
-      "reads": 30,
+      "reads": 29,
       "catches": 0
     },
     "backend/src/scm/routes/helpers.ts": {
@@ -418,7 +418,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/trips.ts": {
-      "reads": 18,
+      "reads": 16,
       "catches": 0
     },
     "backend/src/scm/routes/warehouse.ts": {
