@@ -6,6 +6,8 @@ import { useVersionCheck } from "../hooks/useVersionCheck";
 import { chunkFailureSnapshot, subscribeChunkFailure } from "../lib/staleBuild";
 import { runBeforeManualReload } from "../lib/beforeManualReload";
 
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
 /**
  * NewVersionBanner — a non-blocking "this tab is behind the deploy" prompt.
  *
@@ -53,47 +55,34 @@ export function NewVersionBanner() {
     chunkFailureSnapshot,
   );
   const [reloading, setReloading] = useState(false);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const drag = useRef<{
-    pointerX: number;
-    pointerY: number;
-    startX: number;
-    startY: number;
-    minDx: number;
-    maxDx: number;
-    minDy: number;
-    maxDy: number;
-  } | null>(null);
+  const [offset, setOffset] = useState([0, 0]);
+  const drag = useRef<
+    [grabX: number, grabY: number, minX: number, maxX: number, minY: number, maxY: number] | null
+  >(null);
   if (!updateReady && !chunkFailed) return null;
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest("button")) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    drag.current = {
-      pointerX: e.clientX,
-      pointerY: e.clientY,
-      startX: offset.x,
-      startY: offset.y,
-      minDx: -rect.left,
-      maxDx: window.innerWidth - rect.right,
-      minDy: -rect.top,
-      maxDy: window.innerHeight - rect.bottom,
-    };
+    const r = e.currentTarget.getBoundingClientRect();
+    const [x, y] = offset;
+    drag.current = [
+      e.clientX - x,
+      e.clientY - y,
+      x - r.left,
+      x + innerWidth - r.right,
+      y - r.top,
+      y + innerHeight - r.bottom,
+    ];
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
-    if (!d) return;
-    const dx = Math.min(d.maxDx, Math.max(d.minDx, e.clientX - d.pointerX));
-    const dy = Math.min(d.maxDy, Math.max(d.minDy, e.clientY - d.pointerY));
-    setOffset({ x: d.startX + dx, y: d.startY + dy });
+    if (d) setOffset([clamp(e.clientX - d[0], d[2], d[3]), clamp(e.clientY - d[1], d[4], d[5])]);
   };
 
-  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!drag.current) return;
+  const onPointerUp = () => {
     drag.current = null;
-    e.currentTarget.releasePointerCapture(e.pointerId);
   };
 
   const reload = () => {
@@ -109,16 +98,15 @@ export function NewVersionBanner() {
       aria-live="polite"
     >
       <div
-        data-testid="new-version-drag"
         title="Drag to move"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
+        style={{ transform: `translate(${offset[0]}px,${offset[1]}px)` }}
         className="pointer-events-auto flex cursor-grab touch-none select-none items-center gap-3 rounded-2xl bg-ink px-4 py-2.5 shadow-slab active:cursor-grabbing sm:rounded-full sm:pl-2.5 sm:pr-3"
       >
-        <GripVertical size={14} strokeWidth={2} className="shrink-0 text-ink-muted" aria-hidden />
+        <GripVertical size={14} className="shrink-0 text-ink-muted" aria-hidden />
         <span className="relative flex h-2 w-2 shrink-0">
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60" />
           <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />

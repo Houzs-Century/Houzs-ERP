@@ -78,19 +78,18 @@ describe("NewVersionBanner", () => {
       disposers.push(() => vi.unstubAllGlobals());
     }
     disposers.push((await mount({ updateReady: true })).dispose);
-    const pill = screen.getByTestId("new-version-drag");
+    const pill = screen.getByRole("status").firstElementChild as HTMLElement;
     pill.getBoundingClientRect = () =>
       ({ left: 400, right: 700, top: 600, bottom: 640, width: 300, height: 40 }) as DOMRect;
     pill.setPointerCapture = vi.fn();
-    pill.releasePointerCapture = vi.fn();
 
     fireEvent.pointerDown(pill, { clientX: 500, clientY: 620, pointerId: 1 });
     fireEvent.pointerMove(pill, { clientX: 450, clientY: 420, pointerId: 1 });
     fireEvent.pointerUp(pill, { clientX: 450, clientY: 420, pointerId: 1 });
-    expect(pill.style.transform).toBe("translate(-50px, -200px)");
+    expect(pill.style.transform).toBe("translate(-50px,-200px)");
 
     fireEvent.pointerMove(pill, { clientX: 0, clientY: 0, pointerId: 1 });
-    expect(pill.style.transform).toBe("translate(-50px, -200px)");
+    expect(pill.style.transform).toBe("translate(-50px,-200px)");
 
     fireEvent.pointerDown(screen.getByRole("button", { name: /Refresh now/ }), {
       clientX: 0,
@@ -98,7 +97,7 @@ describe("NewVersionBanner", () => {
       pointerId: 2,
     });
     fireEvent.pointerMove(pill, { clientX: 900, clientY: 900, pointerId: 2 });
-    expect(pill.style.transform).toBe("translate(-50px, -200px)");
+    expect(pill.style.transform).toBe("translate(-50px,-200px)");
   });
 
   it("stays hidden when the failing module merely threw while evaluating", async () => {
