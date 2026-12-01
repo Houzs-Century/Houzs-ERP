@@ -104,7 +104,7 @@ function JobRow({ job, today, others = false, h }: { job: TodoJob; today: string
       </Link>
     );
   return (
-    <div className={`${styles.row} ${t ? styles.rowClickable : ''}`} data-testid={`todo-job-${job.rule}`}
+    <div className={`${styles.row} ${others ? styles.rowOthers : ''} ${t ? styles.rowClickable : ''}`} data-testid={`todo-job-${job.rule}`}
       onClick={t ? () => h.onOpenTask(job) : undefined}>
       <span className={`${styles.tile} ${TILE[job.tone]}`}><Icon size={16} /></span>
       <div style={{ minWidth: 0 }}>

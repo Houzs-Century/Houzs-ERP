@@ -177,8 +177,9 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   approved once (owner 2026-11-27) by a holder of `scm.so_cancel.approve_l2`
   (`REFUND_APPROVE_KEY`), never its requester (`self_approval`), on the
   Cancellation Requests inbox, the SO Amendment queue (desktop and phone, its
-  badge counts them) — `refund_not_approved` until then; that approver may
-  reject it while it waits. The voucher pays no more than the requests asked
+  badge counts them) and Finance's To do (rule `refund-approve`, on the desk of
+  whoever holds the key by role, not among the requests to make into vouchers)
+  — `refund_not_approved` until then; that approver may reject it while it waits. The voucher pays no more than the requests asked
   (`refund_over_request`, create and edit), and a Sales Order's Customer
   Refund voucher always answers a request (`refund_needs_request`). It is never edited
   (`refund_request_fixed`) and takes no balance (`refund_no_balance`). Its

@@ -15,6 +15,7 @@ const RULES: Array<[string, string, string, string, string]> = [
   ['requests', 'Payment requests', 'Requests from other teams not yet made into vouchers', 'pay', 'Finance'],
   ['pv-check', 'Vouchers to check', 'Vouchers someone else prepared, not yet checked', 'pay', 'Checker'],
   ['pv-approve', 'Vouchers to approve', 'Checked vouchers waiting for approval', 'pay', 'Approver'],
+  ['refund-approve', 'Refunds to approve', 'Customer refund requests waiting for their one approval', 'pay', 'Refund approver'],
   ['transfers', 'Transfers to confirm', 'Draft receipts for transfers not yet seen in the bank', 'other', 'Finance'],
   ['selfcheck', 'Self-check findings', 'Any self-check that is not clean', 'other', 'Finance'],
   ['overdue', 'Overdue invoices', 'Customer invoices more than 30 days past due', 'other', 'Finance'],
