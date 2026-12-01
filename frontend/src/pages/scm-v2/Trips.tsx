@@ -91,6 +91,10 @@ import {
   soDocNosFromSelection,
 } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { arrangementQueueCompare } from '../../vendor/scm/lib/arrangement-sort';
+import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
+import { UNTICK_AFTER_DEFAULT, UNTICK_AFTER_PREF_KEY, untickAfterPreference, untickSaved, type UntickAction } from '../../vendor/scm/lib/dp-untick-after';
+import { useIdentityPreference } from '../../hooks/useIdentityPreference';
+import { rowIdOf } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { ScheduleTripDrawer } from '../../vendor/scm/components/ScheduleTripDrawer';
 import { LiveTripMap, type LiveMarker } from '../../vendor/scm/components/LiveTripMap';
 import { useTripLatestLocations } from '../../vendor/scm/lib/trip-locations-queries';
@@ -156,6 +160,12 @@ export function Trips() {
 
   const [pendingSel, setPendingSel] = useState<Set<string>>(new Set());
   const [scheduling, setScheduling] = useState(false);
+  const [untickPrefs, setUntickPrefs] = useIdentityPreference(UNTICK_AFTER_PREF_KEY, UNTICK_AFTER_DEFAULT, untickAfterPreference);
+  const untickPrefsRef = useRef(untickPrefs); untickPrefsRef.current = untickPrefs;
+  const onRowsSaved = (action: UntickAction, rowKeys: string[]) =>
+    setPendingSel((p) => untickSaved(p, untickPrefsRef.current, action, rowKeys));
+  const scheduledKeysRef = useRef<string[]>([]);
+  const closeScheduling = () => { onRowsSaved('schedule', scheduledKeysRef.current); scheduledKeysRef.current = []; setScheduling(false); };
   const selectedDocNos = soDocNosFromSelection(pendingSel);
   const pendingSelectedOrders = useMemo<PlanningOrder[]>(() => {
     const docs = new Set(soDocNosFromSelection(pendingSel));
@@ -444,7 +454,7 @@ export function Trips() {
           return n;
         })}
         onClearSelection={() => setPendingSel(new Set())}
-        onRowsSaved={null}
+        onRowsSaved={onRowsSaved}
         sched={sched}
         drivers={drivers}
         lorries={lorries}
@@ -464,6 +474,7 @@ export function Trips() {
         onRowDoubleClick={(o) => { const to = rowDocumentPath(o); if (to) navigate(to); else setJobPanel(panelTargetOf(o)); }}
         bulkExtras={
           <>
+            <UntickAfterMenu prefs={untickPrefs} onChange={setUntickPrefs} />
             <input
               type="time"
               value={departTime}
@@ -752,9 +763,9 @@ export function Trips() {
       {scheduling && (
         <ScheduleTripDrawer
           orders={pendingSelectedOrders}
-          onClose={() => setScheduling(false)}
-          onOpenTrips={() => setScheduling(false)}
-          onApplied={null}
+          onClose={closeScheduling}
+          onOpenTrips={closeScheduling}
+          onApplied={(saved) => { scheduledKeysRef.current = [...scheduledKeysRef.current, ...saved.map(rowIdOf)]; }}
         />
       )}
     </div>
