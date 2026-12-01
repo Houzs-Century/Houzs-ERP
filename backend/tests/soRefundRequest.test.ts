@@ -464,6 +464,56 @@ describe('one approval before Finance (owner 2026-11-27)', () => {
   });
 });
 
+/* Owner 2026-12-01, on 2990-SO-2608-015 cancelled with its refund still waiting:
+   不是已经cancelled了吗？ → A. A refund raised on an order its cancellation's
+   level-2 signature cancelled is approved by that signature as it is raised
+   (the cancel itself approves the ones already waiting —
+   src/scm/routes/document-cancel-routes.test.ts). */
+describe('approved by the order\'s own cancellation (owner 2026-12-01)', () => {
+  const cancelledBy = (w: ReturnType<typeof world>, over: Row = {}) => {
+    w.sb.tables.document_cancel_requests.push({
+      id: 'cr-1', company_id: CO, doc_type: 'SO', doc_key: OLD, doc_number: OLD, status: 'EXECUTED', reason: 'Customer cancelled',
+      requested_by: SALES.id, requested_at: '2026-11-20T03:33:00Z', l1_by: LEVEL_ONE.id, l1_by_name: LEVEL_ONE.name, l1_at: '2026-11-26T10:37:00Z',
+      l2_by: APPROVER.id, l2_by_name: APPROVER.name, l2_at: '2026-12-01T07:05:29Z', executed_at: '2026-12-01T07:05:30Z', ...over,
+    });
+  };
+
+  test('raised on an order cancelled at level 2, it goes straight to Finance with that signature', async () => {
+    const w = world();
+    cancelledBy(w);
+    const { id } = await asked(w);
+    expect(w.sb.tables.acc_payment_requests[0]).toMatchObject({
+      status: 'SUBMITTED', refund_approved_by: 41, refund_approved_by_name: 'Purchaser A', refund_approved_at: '2026-12-01T07:05:29Z',
+    });
+    const fin = as(w, FINANCE);
+    expect((await fin(`/payment-requests/${id}`)).body.request.stage).toBe('SUBMITTED');
+    expect((await fin('/payment-requests/waiting-count')).body.count).toBe(1);
+    const created = w.sb.tables.entity_audit_log.find((a) => a.entity_type === 'PAYMENT_REQUEST' && a.action === 'CREATE');
+    expect(created?.note).toContain(`cancellation of ${OLD}`);
+  });
+
+  test('its signer raising it, a cancellation not yet run, or one never signed at level 2 leaves it waiting', async () => {
+    const own = world();
+    cancelledBy(own);
+    await asked(own, APPROVER);
+    expect(own.sb.tables.acc_payment_requests[0]!.refund_approved_at ?? null).toBeNull();
+
+    const notRun = world();
+    cancelledBy(notRun, { status: 'APPROVED', executed_at: null });
+    await asked(notRun);
+    expect(notRun.sb.tables.acc_payment_requests[0]!.refund_approved_at ?? null).toBeNull();
+
+    const unsigned = world();
+    cancelledBy(unsigned, { l2_by: null, l2_by_name: null, l2_at: null });
+    await asked(unsigned);
+    expect(unsigned.sb.tables.acc_payment_requests[0]!.refund_approved_at ?? null).toBeNull();
+
+    const none = world();
+    await asked(none);
+    expect(none.sb.tables.acc_payment_requests[0]!.refund_approved_at ?? null).toBeNull();
+  });
+});
+
 describe('requireScmAccess admits a Sales caller to /payment-requests alone', () => {
   const gate = (user: Row) => {
     const app = new Hono();

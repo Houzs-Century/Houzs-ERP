@@ -179,7 +179,11 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   Cancellation Requests inbox, the SO Amendment queue (desktop and phone, its
   badge counts them) and Finance's To do (rule `refund-approve`, on the desk of
   whoever holds the key by role, not among the requests to make into vouchers)
-  — `refund_not_approved` until then; that approver may reject it while it waits. The voucher pays no more than the requests asked
+  — `refund_not_approved` until then; that approver may reject it while it waits.
+  An order cancelled on its cancellation's level-2 signature approves its refund
+  requests with that signature (owner 2026-12-01): the waiting ones when the
+  cancel runs, a later one as it is raised (`approveRefundsWithCancel`,
+  `cancelSignatureOf`) — never one that signer raised. The voucher pays no more than the requests asked
   (`refund_over_request`, create and edit), and a Sales Order's Customer
   Refund voucher always answers a request (`refund_needs_request`). It is never edited
   (`refund_request_fixed`) and takes no balance (`refund_no_balance`). Its

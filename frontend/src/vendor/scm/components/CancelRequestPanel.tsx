@@ -95,7 +95,7 @@ export function CancelRequestPanel({ docType, docKey, docNumber, onExecute, exec
     const remark = await askApprove({
       title: final ? `Approve and cancel ${docNumber}?` : `Give level-1 approval to cancel ${docNumber}?`,
       body: final
-        ? `This is the final approval. The document is cancelled on your signature${docType === 'so' ? ' — a cancelled sales order cannot be reactivated' : ''}.`
+        ? `This is the final approval. The document is cancelled on your signature${docType === 'so' ? ' — a cancelled sales order cannot be reactivated. Its refund requests waiting for approval are approved with it, so Finance can pay them back' : ''}.`
         : 'Level 2 still has to approve after you. Nothing is cancelled yet.',
       confirmLabel: final ? 'Approve & cancel' : 'Approve (level 1)',
       danger: final,
