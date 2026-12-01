@@ -31,8 +31,6 @@ const tables = (grnStatus: string) => ({
 });
 
 describe('piGrnPostedVerdict', () => {
-  /* A draft PI saved against GRN-0002, then GRN-0002 was cancelled (its stock
-     reversed). Confirming the draft must not book a payable for it. */
   test('a draft billing a cancelled GRN is refused, naming the GRN', async () => {
     const v = await piGrnPostedVerdict(fakeSb(tables('CANCELLED')), 1, ['gi-1', 'gi-2']);
     expect(v.ok && v.refusal?.error).toBe('grn_not_posted');

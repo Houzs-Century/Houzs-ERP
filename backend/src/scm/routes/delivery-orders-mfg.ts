@@ -1221,8 +1221,6 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
 
 type DoReverseCore = { errors: string[]; written: Parameters<typeof reconcileUncostedAfterIn>[1] };
 
-/** The reversal's writes only, through whichever client it is handed (the
- *  cancel transaction or the plain client). The retro-cost tail runs after. */
 async function reverseInventoryCore(sb: any, deliveryOrderId: string, performedBy: string): Promise<DoReverseCore> {
   const done = (errors: string[]): DoReverseCore => ({ errors, written: [] });
   const { count: existing, error: existingErr } = await sb
@@ -3592,7 +3590,7 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
       .eq('id', id), scopeCompanyId).neq('status', 'CANCELLED')
       .select('id, status').maybeSingle()
       .then((r: unknown) => r as DoCancelFlipResult, (e: { message: string; code?: string }) => ({ data: null, error: e }));
-    const cancelTx = stockTxFor(c.env, 'DO_SHIP_MODE');
+    const cancelTx = DO_STOCK_OUT_STATUSES.has((prevStatus ?? '').toUpperCase()) ? stockTxFor(c.env, 'DO_SHIP_MODE') : null;
     let flipped: DoCancelFlipResult;
     if (cancelTx) {
       const out = await cancelDoAtomically(cancelTx, flip, (t) => reverseInventoryCore(t, id, user.id));

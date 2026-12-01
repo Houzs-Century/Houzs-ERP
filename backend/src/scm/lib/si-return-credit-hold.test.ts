@@ -20,8 +20,6 @@ function fakeSb(tables: Record<string, Row[]>) {
 }
 
 describe('siReturnCreditHold', () => {
-  /* CN-0001 credits returned goods against SI-1. Voiding SI-1 would drop the
-     knock-off and leave CN-0001 as a balance the customer was never owed. */
   test('a live return credit note on the invoice holds the void', async () => {
     const sb = fakeSb({
       acc_credit_notes: [{ id: 'n1', company_id: 1, sales_invoice_id: 'si-1', note_number: 'CN-0001', status: 'POSTED', delivery_return_id: 'dr-1' }],

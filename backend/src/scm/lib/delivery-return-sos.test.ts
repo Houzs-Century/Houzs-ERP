@@ -44,9 +44,6 @@ const tables = {
 };
 
 describe('soDocNosTouchedByReturn', () => {
-  /* A return merged from DO-A (SO-A) and DO-B (SO-B) names only DO-A on its
-     header. SO-B must be re-synced too, or it stays DELIVERED while it owes the
-     returned qty again. */
   test('a return merged from 2 DOs re-syncs BOTH orders', async () => {
     expect(await soDocNosTouchedByReturn(fakeSb(tables, null), 'dr-1')).toEqual(['SO-A', 'SO-B']);
   });

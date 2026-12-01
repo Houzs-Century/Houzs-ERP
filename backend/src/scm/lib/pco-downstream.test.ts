@@ -23,8 +23,6 @@ function fakeSb(tables: Record<string, Row[]>) {
 }
 
 describe('pcoHasDownstream', () => {
-  /* One receive covering PCO-A and PCO-B names only PCO-A on its header. PCO-B
-     must still be locked through the receive's lines. */
   test('a receive covering 2 PC Orders locks the SECOND through its lines', async () => {
     const tables = {
       purchase_consignment_receives: [{ id: 'r-1', purchase_consignment_order_id: 'pco-a', status: 'POSTED' }],

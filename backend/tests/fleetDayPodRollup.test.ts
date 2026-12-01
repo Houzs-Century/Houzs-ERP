@@ -55,8 +55,6 @@ describe('assembleDayView — per-trip POD rollup', () => {
     expect(trips[0].total_with_pod).toBe(1);
   });
 
-  /* A cancelled DO keeps its stop on the trip. It must not count as a drop or
-     carry revenue toward the lorry's load, but it stays visible as cancelled. */
   it('a stop whose DO is cancelled is listed, flagged, and counts in no total', () => {
     const { trips } = assembleDayView(baseInput({
       trips: [trip('t1')],

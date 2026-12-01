@@ -308,8 +308,6 @@ lorryCapacity.get('/', async (c) => {
     );
     if (stopErr) return c.json({ error: 'load_failed', reason: `trip stops: ${stopErr.message}` }, 500);
     if (stopsCut) return c.json({ error: 'range_too_large', reason: 'Too many trip stops in this range to count in full; narrow the range.' }, 400);
-    /* A cancelled DO keeps its stop on the trip, but it carries nothing: it is
-       not a delivery and not revenue on that lorry. */
     const stopDoIds = [...new Set((stops as Array<Record<string, unknown>>).map((s) => dual<string | null>(s, 'do_id')).filter((x): x is string => !!x))];
     const { data: cancelledDos, error: cdErr } = await chunkIn(stopDoIds, (batch, lo, hi) =>
       scopeToCompany(sb.from('delivery_orders').select('id').in('id', batch).eq('status', 'CANCELLED'), c).order('id').range(lo, hi),

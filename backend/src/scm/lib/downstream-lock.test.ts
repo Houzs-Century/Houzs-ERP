@@ -175,9 +175,6 @@ describe('DO and GRN', () => {
     expect(await doHasDownstream(fakeSb(tables), 'do-b')).toBeNull();
   });
 
-  /* A Delivery Return merged from DO-A and DO-B stamps only DO-A on its header
-     (convertDoLinesToReturn). Cancelling DO-B would return its stock a second
-     time and let the SO line deliver past its ordered qty. */
   test('a DR built from 2 DOs locks the SECOND DO through its lines', async () => {
     const tables = {
       sales_invoices: [],

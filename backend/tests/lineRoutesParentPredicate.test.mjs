@@ -1,4 +1,3 @@
-// @vitest-project light
 // A line edit or delete under /:id/items/:itemId must prove the line belongs to
 // the document in the URL. Without the parent predicate, a request naming
 // document A could edit or delete a line of document B (same company), past B's

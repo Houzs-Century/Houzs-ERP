@@ -10,8 +10,6 @@ describe('an amendment on a cancelled SO cannot be approved', () => {
     expect(soAmendmentRefusedForCancelledSo(null)).toBe(false);
   });
 
-  /* The approve path reads the SO fresh right before it applies; the refusal
-     must sit on that read, before applySoAmendment runs. */
   test('the approve path checks it before applying', () => {
     const src = soAmendmentsSrc;
     const check = src.indexOf('soAmendmentRefusedForCancelledSo(');
