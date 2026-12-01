@@ -91,6 +91,7 @@ import { planSofaSets, type SofaPlan, type SofaSetLine, type SofaSetPoSupply } f
 import { WH_NONE, composite, loadCommittedShipments } from '../lib/committed-shipments';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { isDocumentHeld } from '../lib/document-hold';
+import { returnedBySoItemForMrp } from '../lib/mrp-returned';
 import { MRP_DELIVERED_EMBED, compareDelivered, deliveredBySoItemFrom, readUnlinkedDoLines, type MrpDemandLine, type NettingCheck } from '../lib/mrp-delivered';
 import { pgrestInList } from '../lib/pgrest-in-list';
 import { readMfgProductBindings } from '../lib/supplier-bindings';
@@ -102,6 +103,8 @@ import { SO_PROCESSING_DATE_COLUMN } from '../shared/so-processing-date';
 import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mrp-snapshot';
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
+import { bindHardBoundBatches, loadHardBoundBatchInputs, type BatchBind } from '../lib/hard-bound-batch-binding';
+import { loadNonSellingWarehouses, warehouseCanPromise } from '../lib/non-selling-warehouse';
 import { variantTrackedCompany } from '../lib/binding-mode';
 
 export const mrp = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -537,7 +540,11 @@ export async function computeMrp(
     const batched = await deliveredBatched();
     nettingCheck = compareDelivered(demandActive, (id) => Math.max(0, batched.get(id) ?? 0), deliveredOf);
   }
-  const effQtyOf = (r: DemandRow): number => Math.max(0, r.qty - deliveredOf(r.id));
+  /* Owner 2026-12-01: a delivery return keeps the order open to be delivered
+     again, so demand is ordered - delivered + returned (soDeliverableRemaining's
+     number) and purchasing sees the re-delivery need. */
+  const returned = await returnedBySoItemForMrp(sb, scoped, new Set(demandActive.map((d) => String(d.id))));
+  const effQtyOf = (r: DemandRow): number => Math.max(0, r.qty - deliveredOf(r.id) + (returned.get(String(r.id)) ?? 0));
   const demand = demandActive.filter((r) => effQtyOf(r) > 0);
 
   await enrichLinesWithFabricSupplierCode(
@@ -678,7 +685,6 @@ export async function computeMrp(
      without their own purchase order and ZERO carry a batch claim without one.
      So this is MRP catching up with the allocator, not a new rule — and it can
      take coverage away from no line the allocator currently lights. */
-  const dedicatedReceivedByLine = new Map<string, number>();
   const dedicatedOpenByLine = new Map<string, PoSupply[]>();
   const boundCompany = companyId === HARD_BOUND_COMPANY_ID;
   /* EITHER SIDE BEING BOUND DEDICATES THE LINK (2026-09-15, owner 「我们明明已经开了
@@ -727,8 +733,6 @@ export async function computeMrp(
     const left = (r.qty ?? 0) - (r.received_qty ?? 0);
     if (isDedicated(r)) {
       const soItemId = String(r.so_item_id);
-      const got = Number(r.received_qty ?? 0);
-      if (got > 0) dedicatedReceivedByLine.set(soItemId, (dedicatedReceivedByLine.get(soItemId) ?? 0) + got);
       if (left > 0) {
         const open = dedicatedOpenByLine.get(soItemId) ?? [];
         open.push({ poNumber: r.po.po_number, eta, qtyLeft: left, supplierId: r.po.supplier_id ?? null });
@@ -746,6 +750,36 @@ export async function computeMrp(
     });
     if (r.po.supplier_id) poSupplierIds.add(r.po.supplier_id);
   }
+
+  /* ON-HAND, NOT RECEIVED (owner rulings 2026-12-01). A bound line's stock is
+     the open lots of its own batch, or of a freed batch (PO line whose sales line
+     is cancelled / closed), under its current item + variant in its own selling
+     warehouse — the decision the stored allocator makes, from the same function
+     (lib/hard-bound-batch-binding.ts). So MRP neither counts a unit that left
+     (showroom transfer, repair return, write-off) nor asks to buy goods a freed
+     batch already covers. */
+  const bindByLine = new Map<string, BatchBind>();
+  if (boundCompany) {
+    const nonSelling: ReadonlySet<string> = new Set((await loadNonSellingWarehouses(sb)).keys());
+    const hb = await loadHardBoundBatchInputs(sb, (wh) => warehouseCanPromise(wh, nonSelling));
+    const isSofaDemand = (d: DemandRow): boolean =>
+      (prodByCode.get(d.item_code)?.category ?? (String(d.item_group ?? '').toUpperCase().includes('SOFA') ? 'SOFA' : null)) === 'SOFA';
+    const binds = bindHardBoundBatches({
+      lines: demand
+        .filter((d) => isHardBoundLine(d.item_group, d.item_code) || isSofaDemand(d))
+        .map((d) => ({
+          id: String(d.id), docNo: d.doc_no,
+          deliveryDate: d.so ? effectiveSoDelivery({ customer_delivery_date: d.so.customer_delivery_date, amended_delivery_date: d.so.amended_delivery_date }) : null,
+          itemCode: d.item_code, variantKey: variantKeyOf(d.item_group, d.variants), warehouseId: d.warehouse_id ?? null,
+          need: effQtyOf(d), ownBatches: hb.ownBatchesBySoItem.get(String(d.id)) ?? [],
+          currentBatch: d.allocated_batch_no ?? null,
+        })),
+      lots: hb.lots,
+      freeCap: hb.freeCap,
+    });
+    for (const [id, b] of binds) bindByLine.set(id, b);
+  }
+  const onHandOf = (soItemId: string): number => bindByLine.get(soItemId)?.qtyReady ?? 0;
 
   const committed = new Map<string, OutstandingCommitment>();
   for (const c of (await loadCommittedShipments(sb, scoped, poDrafts.map((d) => d.poNumber))).values()) {
@@ -990,7 +1024,7 @@ export async function computeMrp(
          `boundCompany` gates the whole branch. */
       const bound = boundCompany && isHardBoundLine(r.item_group, r.item_code);
       const fromStock = bound
-        ? Math.min(need, dedicatedReceivedByLine.get(r.id) ?? 0)
+        ? Math.min(need, onHandOf(r.id))
         : drawBucketStock(bucketStock, batchClaims.qtyByLine.get(r.id) ?? 0, need);
       need -= fromStock;
 
@@ -1131,7 +1165,7 @@ export async function computeMrp(
     for (const bucket of sofaByKey.values()) {
       for (const d of bucket.rows) {
         let need = effQtyOf(d);
-        const fromStock = Math.min(need, dedicatedReceivedByLine.get(d.id) ?? 0);
+        const fromStock = Math.min(need, onHandOf(d.id));
         need -= fromStock;
         let poNumber: string | null = null;
         let poEta: string | null = null;
@@ -1146,7 +1180,8 @@ export async function computeMrp(
           need -= take;
           if (front.qtyLeft <= 0) queue.shift();
         }
-        sofaPlanByLine.set(d.id, { fromStock, need, poNumber, poEta, poSupplierId, batchNo: poNumber });
+        const bound = bindByLine.get(d.id);
+        sofaPlanByLine.set(d.id, { fromStock, need, poNumber, poEta, poSupplierId, batchNo: bound?.via === 'free' ? bound.batchNo : poNumber });
       }
     }
   } else if (sofaByKey.size > 0) {

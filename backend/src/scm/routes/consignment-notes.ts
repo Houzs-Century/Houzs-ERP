@@ -9,6 +9,7 @@ import { buildVariantSummary } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { defaultWarehouseId, writeMovements, resolveWarehouseLotBatches } from '../lib/inventory-movements';
+import { withReversalRefs } from '../lib/reversal-pairing';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { computeVariantKey, type VariantAttrs } from '../shared';
@@ -291,8 +292,11 @@ async function resyncNoteInventory(sb: any, noteId: string, performedBy: string 
   }
 
   if (writes.length === 0) return [];
-  const res = await writeMovements(sb, writes, (header as { company_id?: number | null }).company_id ?? null);
-  if (res.ok) await reconcileUncostedAfterIn(sb, writes, performedBy);
+  const resyncCompanyId = (header as { company_id?: number | null }).company_id ?? null;
+  const paired = await withReversalRefs(sb, writes, { sourceDocTypes: ['CS_DO', 'STOCK_TRANSFER'], docId: noteId, companyId: resyncCompanyId });
+  if (!paired.ok) return [paired.reason];
+  const res = await writeMovements(sb, paired.rows, resyncCompanyId);
+  if (res.ok) await reconcileUncostedAfterIn(sb, paired.rows, performedBy);
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
     await recomputeAllocationAfterSave(sb, 'consignment-note');

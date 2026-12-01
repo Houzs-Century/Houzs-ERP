@@ -2,7 +2,7 @@ import type { writeMovements } from './inventory-movements';
 
 export async function nameTheShipOutsReturned(
   sb: Parameters<typeof writeMovements>[0],
-  writes: Array<{ movement_type: string; item_code: string; variant_key?: string; reverses_movement_id?: string }>,
+  writes: Array<{ movement_type: string; item_code: string; variant_key?: string; reverses_movement_id?: string | null }>,
   returnId: string,
   headerNoteId: string | null,
 ): Promise<void> {
@@ -37,7 +37,7 @@ export async function nameTheShipOutsReturned(
   if (namedErr) { fail('reversal', namedErr.message); return; }
   const taken = new Set(((named ?? []) as Array<{ reverses_movement_id: string }>).map((r) => r.reverses_movement_id));
   for (const w of writes) {
-    if (w.movement_type !== 'IN') continue;
+    if (w.movement_type !== 'IN' || w.reverses_movement_id) continue;
     const o = ((outs ?? []) as Array<{ id: string; item_code: string; variant_key: string | null }>)
       .find((x) => !taken.has(x.id) && x.item_code === w.item_code && (x.variant_key ?? '') === (w.variant_key ?? ''));
     if (!o) continue;

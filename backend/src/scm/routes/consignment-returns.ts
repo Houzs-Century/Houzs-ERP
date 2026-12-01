@@ -6,6 +6,8 @@ import { buildVariantSummary } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { defaultWarehouseId, writeMovements, resolveWarehouseLotBatches, resolveWarehouseLotCosts } from '../lib/inventory-movements';
+import { withReversalRefs } from '../lib/reversal-pairing';
+import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { nameTheShipOutsReturned } from '../lib/consignment-return-reversal';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
@@ -285,8 +287,11 @@ async function resyncReturnInventory(sb: any, returnId: string, performedBy: str
 
   if (writes.length === 0) return [];
   await nameTheShipOutsReturned(sb, writes, returnId, (header as { consignment_do_id?: string | null }).consignment_do_id ?? null);
-  const res = await writeMovements(sb, writes, (header as { company_id?: number | null }).company_id ?? null);
-  if (res.ok) await reconcileUncostedAfterIn(sb, writes, performedBy);
+  const resyncCompanyId = (header as { company_id?: number | null }).company_id ?? null;
+  const paired = await withReversalRefs(sb, writes, { sourceDocTypes: ['CS_DR', 'STOCK_TRANSFER'], docId: returnId, companyId: resyncCompanyId });
+  if (!paired.ok) return [paired.reason];
+  const res = await writeMovements(sb, paired.rows, resyncCompanyId);
+  if (res.ok) await reconcileUncostedAfterIn(sb, paired.rows, performedBy);
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
     await recomputeAllocationAfterSave(sb, 'consignment-return');
@@ -930,7 +935,7 @@ export const patchConsignmentReturnStatusHandler = async (c: any) => {
 
   const toStatus = String(body.status).trim().toUpperCase();
 
-  const { data: cur } = await scopeToCompanyId(sb.from('consignment_delivery_returns').select('status').eq('id', id), co.companyId).maybeSingle();
+  const { data: cur } = await scopeToCompanyId(sb.from('consignment_delivery_returns').select('status, return_number').eq('id', id), co.companyId).maybeSingle();
   if (!cur) return c.json(NOT_THIS_COMPANY, 404);
   const prevStatus = (cur as { status: string }).status;
   if (toStatus === 'CANCELLED' && prevStatus === 'CANCELLED') {
@@ -938,6 +943,10 @@ export const patchConsignmentReturnStatusHandler = async (c: any) => {
   }
   if (prevStatus === 'CANCELLED') {
     return c.json({ error: 'return_cancelled_final', message: 'A cancelled Consignment Return cannot be reactivated — create a new return.' }, 409);
+  }
+  if (toStatus === 'CANCELLED') {
+    const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['CS_DR', 'STOCK_TRANSFER'], docId: id, docNo: (cur as { return_number?: string | null }).return_number ?? id, companyId: co.companyId });
+    if (moved) return c.json(moved.body, moved.status);
   }
 
   const now = new Date().toISOString();

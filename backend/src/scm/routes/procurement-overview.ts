@@ -24,7 +24,8 @@ import { todayMyt } from '../lib/my-time';
 import { doCountsAsDelivered, DO_STOCK_OUT_STATES } from '../shared/do-shipped-states';
 import { SO_TERMINAL_STATES, SO_TERMINAL_STATES_PGREST } from '../shared/so-terminal-states';
 import { procurementCategory, promisedDate, PROCUREMENT_CATEGORIES, type ProcurementCategory } from '../lib/procurement-overview';
-import { procurementPeriod, deadStock, turnoverAndSellers, STOCK_SCOPES, stockScopeKeeps, type PLine, type OpenDemand, type StockScope, type LocationKind } from '../lib/procurement-period';
+import { procurementPeriod, deadStock, turnoverAndSellers, STOCK_SCOPES, stockScopeKeeps, locationKindOf, type PLine, type StockScope, type LocationKind } from '../lib/procurement-period';
+import { loadOpenDemand } from '../lib/open-demand';
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import { attributeStockPos, type StockReceipt, type StockOut } from '../lib/stock-po-attribution';
 
@@ -298,40 +299,13 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const whs = await scopeToCompany(sb.from('warehouses').select('id, code, type'), ctx);
   if (whs.error) return fail('warehouses', whs.error);
   const whCode = new Map((whs.data as Row[]).map((w) => [String(w.id), String(w.code ?? '—')]));
-  const kindOf = new Map<string, LocationKind>((whs.data as Row[]).map((w): [string, LocationKind] => {
-    const t = String(w.type ?? '').toLowerCase();
-    return [String(w.id), t === 'showroom' || t === 'display' ? 'display' : t === 'service' ? 'service' : t === 'warehouse' ? 'warehouse' : 'others'];
-  }));
+  const kindOf = new Map<string, LocationKind>((whs.data as Row[]).map((w): [string, LocationKind] => [String(w.id), locationKindOf(str(w.type))]));
   const inScope = (warehouseId: unknown) => stockScopeKeeps(scope, kindOf.get(String(warehouseId)) ?? 'others');
   const outOfScope = (r: Row) => !inScope(r.warehouse_id);
-  const SO_DONE = new Set<string>(SO_TERMINAL_STATES);
   const heldCodes = new Set((stock.data ?? []).map((r) => String(r.item_code)));
-  const allDemand = await paginateAll<Row>((f, t) => scopeToCompany(sb
-    .from('mfg_sales_order_items').select('id, item_code, item_group, variants, qty, line_delivery_date, so:mfg_sales_orders!inner(status, customer_delivery_date)')
-    .eq('cancelled', false).not('so.status', 'in', SO_TERMINAL_STATES_PGREST), ctx).order('id').range(f, t));
-  const demandLines = { error: allDemand.error, data: (allDemand.data ?? []).filter((r) => heldCodes.has(String(r.item_code))) };
-  if (demandLines.error) return fail('open order lines', demandLines.error);
-  const soOf = (r: Row) => (Array.isArray(r.so) ? r.so[0] : r.so) as Row | null;
-  const openLines = demandLines.data.filter((r) => { const so = soOf(r); return !!so && !SO_DONE.has(String(so.status)); });
-  const openIds = new Set(openLines.map((r) => String(r.id)));
-  const allShipped = await paginateAll<Row>((f, t) => scopeToCompany(sb
-    .from('delivery_order_items').select('so_item_id, qty, do:delivery_orders!inner(status)').not('so_item_id', 'is', null), ctx).order('id').range(f, t));
-  const shippedLines = { error: allShipped.error, data: (allShipped.data ?? []).filter((l) => openIds.has(String(l.so_item_id))) };
-  if (shippedLines.error) return fail('shipped order lines', shippedLines.error);
-  const shipped = new Map<string, number>();
-  for (const l of shippedLines.data) {
-    const d = (Array.isArray(l.do) ? l.do[0] : l.do) as Row | null;
-    if (d && doCountsAsDelivered(str(d.status))) shipped.set(String(l.so_item_id), (shipped.get(String(l.so_item_id)) ?? 0) + num(l.qty));
-  }
-  const openDemand = new Map<string, OpenDemand>();
-  for (const r of openLines) {
-    const left = Math.max(0, num(r.qty) - (shipped.get(String(r.id)) ?? 0));
-    if (left <= 0) continue;
-    const k = `${String(r.item_code)}|${computeVariantKey(str(r.item_group), (r.variants ?? null) as VariantAttrs | null)}`;
-    const g = openDemand.get(k) ?? { scheduled: 0, unscheduled: 0 };
-    if (day(r.line_delivery_date) ?? day(soOf(r)?.customer_delivery_date)) g.scheduled += left; else g.unscheduled += left;
-    openDemand.set(k, g);
-  }
+  const od = await loadOpenDemand(sb, (q) => scopeToCompany(q, ctx), (code) => heldCodes.has(code));
+  if (!od.ok) return fail(od.what, od.error);
+  const openDemand = od.demand;
   /* When each item / variant last came in, so the buffer and dead lists say
      how long the stock has sat (owner 2026-10-19). */
   const lastIn = new Map<string, string>();

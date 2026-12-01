@@ -197,6 +197,40 @@ export function stockScopeKeeps(scope: StockScope, kind: string): boolean {
 
 const FILL_ORDER: Record<LocationKind, number> = { warehouse: 0, others: 1, service: 2, display: 3 };
 
+/** A warehouse's `type` as a location kind: display (display + showroom),
+ *  service, warehouse, or others. */
+export function locationKindOf(type: string | null | undefined): LocationKind {
+  const t = String(type ?? '').toLowerCase();
+  return t === 'showroom' || t === 'display' ? 'display' : t === 'service' ? 'service' : t === 'warehouse' ? 'warehouse' : 'others';
+}
+
+/** THE dead-stock rule (owner 2026-10-19, ruling B2), as one function for
+ *  every reader: per item|variant, the open orders take stock from the
+ *  warehouse first, then others, service, display (least idle first within a
+ *  kind); dated orders make it `needed`, undated ones `buffer`, and the rest is
+ *  `dead`, whatever its location. Procurement Overview and the reservations
+ *  feed's is_dead_stock both read it. */
+export function fillStockAgainstDemand<R extends { itemCode: string; variantKey: string; kind: LocationKind; qty: number }>(
+  rows: readonly R[],
+  demand: ReadonlyMap<string, OpenDemand>,
+  idleOf: (r: R) => number | null,
+): Map<R, { needed: number; buffer: number; dead: number }> {
+  const keyOf = (r: R) => `${r.itemCode}|${r.variantKey}`;
+  const items = new Map<string, R[]>();
+  for (const r of rows) items.set(keyOf(r), [...(items.get(keyOf(r)) ?? []), r]);
+  const out = new Map<R, { needed: number; buffer: number; dead: number }>();
+  for (const [k, rs] of items) {
+    const dm = demand.get(k) ?? { scheduled: 0, unscheduled: 0 };
+    let dated = dm.scheduled; let undated = dm.unscheduled;
+    for (const r of [...rs].sort((x, y) => FILL_ORDER[x.kind] - FILL_ORDER[y.kind] || (idleOf(x) ?? Infinity) - (idleOf(y) ?? Infinity))) {
+      const needed = Math.min(dated, r.qty); dated -= needed;
+      const buffer = Math.min(undated, r.qty - needed); undated -= buffer;
+      out.set(r, { needed, buffer, dead: Math.max(0, r.qty - needed - buffer) });
+    }
+  }
+  return out;
+}
+
 /** Every location's stock is matched against the open orders as one pool
  *  (owner 2026-10-19): the orders take the warehouse first, then service, then
  *  display. Per item and variant, in that order, the stock goes to
@@ -211,18 +245,12 @@ export function deadStock(allRows: StockRow[], today: string, demand: Map<string
   const idleOf = (r: StockRow) => { const d = r.lastOut ?? r.firstMove; return d ? daysBetween(d, today) : null; };
   const keyOf = (r: StockRow) => `${r.itemCode}|${r.variantKey}`;
   const dead = new Map<StockRow, number>(); const buffer = new Map<StockRow, number>();
+  for (const [r, f] of fillStockAgainstDemand(allRows, demand, idleOf)) { buffer.set(r, f.buffer); dead.set(r, f.dead); }
   const items = new Map<string, StockRow[]>();
   for (const r of allRows) items.set(keyOf(r), [...(items.get(keyOf(r)) ?? []), r]);
   const itemInfo = new Map<string, { onHand: number; scheduled: number; unscheduled: number; byKind: Record<LocationKind, number> }>();
   for (const [k, rs] of items) {
     const dm = demand.get(k) ?? { scheduled: 0, unscheduled: 0 };
-    let dated = dm.scheduled; let undated = dm.unscheduled;
-    for (const r of [...rs].sort((x, y) => FILL_ORDER[x.kind] - FILL_ORDER[y.kind] || (idleOf(x) ?? Infinity) - (idleOf(y) ?? Infinity))) {
-      const needed = Math.min(dated, r.qty); dated -= needed;
-      const buf = Math.min(undated, r.qty - needed); undated -= buf;
-      buffer.set(r, buf);
-      dead.set(r, Math.max(0, r.qty - needed - buf));
-    }
     /* What each kind of location holds, so each listed row can say why (owner 2026-10-19). */
     const byKind: Record<LocationKind, number> = { warehouse: 0, others: 0, service: 0, display: 0 };
     for (const r of rs) byKind[r.kind] += r.qty;

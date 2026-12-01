@@ -35,7 +35,7 @@
 // ----------------------------------------------------------------------------
 
 /** The three `scm.warehouses.type` values whose stock may not be promised. The
- *  ONE definition — routes/inventory.ts's dead-stock exclusion reads it too, so
+ *  ONE definition — routes/inventory.ts's sellable-surplus exclusion reads it too, so
  *  the two can never drift into disagreeing about what a showroom is. */
 export const NON_SELLING_WAREHOUSE_TYPES: ReadonlySet<string> = new Set([
   'showroom',
@@ -123,16 +123,11 @@ export function nonSellingWarehouseNotice(w: {
     + 'To sell this piece, raise a stock transfer into a selling warehouse first.';
 }
 
-/** Dead stock is ON-HAND selling stock nobody is claiming. Owner, 2026-10-15:
- *  an incoming PO is not stock, so a SKU with nothing on hand is never dead
- *  (KABBIN-2A(LHF): 0 owned + 5 incoming vs 4 scheduled read "Dead 1"), and
- *  owned units parked in a showroom / display / service warehouse are out. */
+/** Sellable SURPLUS (the balances list's `sellable_surplus_qty`): on-hand
+ *  selling stock beyond open demand. Owner, 2026-10-15: an incoming PO is not
+ *  stock, and owned units in a showroom / display / service warehouse are out.
+ *  This is NOT the dead-stock rule — that is fillStockAgainstDemand
+ *  (lib/procurement-period.ts, owner ruling B2). */
 export function deadStockQty(ownedOnHand: number, openDemand: number, ownedNonSelling: number): number {
   return Math.max(0, ownedOnHand - openDemand - ownedNonSelling);
-}
-
-/** The same rule per open lot (the drawer / reservations feed): free OWNED units
- *  outside a non-selling warehouse (XAMMAR-2A(RHF) at KL SERVICE is not dead). */
-export function isDeadStockLot(isConsignment: boolean, freeQty: number, warehouseType: string | null): boolean {
-  return !isConsignment && freeQty > 0 && !isNonSellingWarehouseType(warehouseType);
 }

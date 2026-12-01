@@ -1,5 +1,6 @@
 
 import { writeMovements, defaultWarehouseId } from './inventory-movements';
+import { withReversalRefs } from './reversal-pairing';
 import { traceDoShipmentSources } from './source-po-trace';
 import { shippedBatchOf } from './return-line-batch';
 import { HARD_BOUND_COMPANY_ID, isHardBoundLine } from './so-stock-allocation';
@@ -350,9 +351,12 @@ export async function drResyncCore(sb: Db, deliveryReturnId: string, performedBy
     }
   }
   if (writes.length === 0) return done([]);
-  const wrote = await writeMovements(sb, writes, (drHeader as { company_id?: number | null } | null)?.company_id ?? null);
+  const drCompanyId = (drHeader as { company_id?: number | null } | null)?.company_id ?? null;
+  const paired = await withReversalRefs(sb, writes, { sourceDocTypes: ['DR', 'ADJUSTMENT'], docId: deliveryReturnId, companyId: drCompanyId });
+  if (!paired.ok) return done([unreadableMovementError('the stock already booked for this return', { message: paired.reason })]);
+  const wrote = await writeMovements(sb, paired.rows, drCompanyId);
   if (!wrote.ok) return done(['return resync: ' + (wrote.reason ?? 'unknown')]);
-  return { errors: [], written: writes };
+  return { errors: [], written: paired.rows };
 }
 
 

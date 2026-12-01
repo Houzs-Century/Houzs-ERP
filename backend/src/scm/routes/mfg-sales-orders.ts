@@ -6095,7 +6095,11 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   const lineCompanyId = activeCompanyId(c);
   if (updates.cancelled === true && !prev.cancelled && lineCompanyId != null) {
-    await releasePoAllocationsForSoLines(sb, lineCompanyId, [itemId]);
+    /* #6182: the line is already saved cancelled, so a failed release must not answer
+       500 for a change that landed. The allocation sweep this edit defers below
+       re-runs the release (releaseSlicesOfDeadSoLines), so it is retried. */
+    try { await releasePoAllocationsForSoLines(sb, lineCompanyId, [itemId]); }
+    catch (e) { console.error('[so-line-cancel] PO slice release failed; the allocation sweep retries it:', itemId, e); } // eslint-disable-line no-console -- the failure is logged for ops; the response already reflects the saved line
   }
   if (costDay) await recostSofaSetsAfterWrite(sb, c, docNo, laterChange, changeDay, [{ id: itemId, item_code: itemCodeAfter, item_group: itemGroupAfter }, { item_code: prev.item_code, item_group: prev.item_group }], true);
   await reconcileFreeGiftLinesForSo(sb, docNo, c);

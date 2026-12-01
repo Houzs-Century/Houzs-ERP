@@ -89,7 +89,8 @@ page, and the POS Admin menu. This guide carries only what is built.
   unless it now says VOID (applied once, stock restored) or the salesman
   changed (updated + `pos_audit`); a receipt number already used by another
   uuid is a conflict. Inventory: OUT per unit sold (FOC included), IN per
-  unit returned, reversed on void, written to `scm.inventory_movements`
+  unit returned, reversed on void (each void row names the sale row it undoes,
+  so the units go back into their own lots), written to `scm.inventory_movements`
   against the receipt number (`source_doc_type POS_SALE | POS_RETURN |
   POS_VOID`, `notes "POS sale T02-000279"`) at the event's stock source
   warehouse, else the General POS store; no location, or a location gone

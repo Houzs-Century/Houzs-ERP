@@ -31,6 +31,7 @@
 // whose only DO was cancelled is free again. That is why every count filters
 // status <> 'CANCELLED' (the scm status vocabulary is uppercase).
 // ----------------------------------------------------------------------------
+import { repairHeldQty } from './purchase-return-repair-held';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { chunkIn } from './paginate-all';
 import { readPoLineLinkedGrnIds } from './po-grn-links';
@@ -348,12 +349,19 @@ export async function doHasDownstream(sb: Sb, doId: string): Promise<DownstreamR
  * the original: invoiced_qty is RECOUNTED from live PI lines by
  * recomputeGrnInvoiced (purchase-invoices.ts), so it already excludes DRAFT and
  * CANCELLED invoices — which a plain row count over purchase_invoices would not.
+ *
+ * A live REPAIR return locks it too: it is left out of returned_qty on purpose
+ * (it must not re-open the PO), but its units are out at the repairer, so a
+ * cancel would reverse a receipt whose goods are not on the shelf.
  */
 export async function grnHasDownstream(sb: Sb, grnId: string): Promise<DownstreamRefusal | null> {
   const { data, error } = await sb.from('grn_items')
-    .select('invoiced_qty, returned_qty').eq('grn_id', grnId);
+    .select('id, invoiced_qty, returned_qty').eq('grn_id', grnId);
   if (error) return checkFailedRefusal('GRN', `grn_items: ${error.message}`);
-  const drawn = ((data ?? []) as Array<{ invoiced_qty: number; returned_qty: number }>)
-    .filter((r) => (r.invoiced_qty ?? 0) > 0 || (r.returned_qty ?? 0) > 0).length;
+  const rows = (data ?? []) as Array<{ id: string; invoiced_qty: number; returned_qty: number }>;
+  const held = await repairHeldQty(sb, rows.map((r) => r.id), null);
+  if (!held) return checkFailedRefusal('GRN', 'purchase_return_items: repair returns unreadable');
+  const drawn = rows
+    .filter((r) => (r.invoiced_qty ?? 0) > 0 || (r.returned_qty ?? 0) > 0 || (held.get(r.id) ?? 0) > 0).length;
   return downstreamVerdict('GRN', { purchaseInvoices: drawn });
 }

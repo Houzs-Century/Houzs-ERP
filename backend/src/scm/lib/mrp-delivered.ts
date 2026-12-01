@@ -3,7 +3,7 @@
 // lines embedded in MRP's own demand read.
 //
 // HC-0002 (2026-10-23). computeMrp subtracts each open SO line's delivered qty
-// from demand (gross of returns — a returned unit is not demand again). It got
+// from demand (returns are added back by lib/mrp-returned.ts). It got
 // that number from soDeliverableRemaining, called in batches of 200 orders over
 // every open order (~2,800 in prod): each batch re-read the SO lines MRP had
 // just read, their headers, the linked DO lines, the DO headers by so_doc_no,

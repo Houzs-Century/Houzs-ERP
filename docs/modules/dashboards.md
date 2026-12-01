@@ -78,6 +78,7 @@
 - **Dead stock** = 没有任何未完成的订单需要的货（不再扣 14 天出货量）。例：订单要 10、仓库有 15 → 仓库多的 5 件和 Service、Display 的全部都算 Dead，因为出货一定先拿仓库的。图表按 "多久没出货" 分段：90 天内、91–180、181–365、超过一年。
 - **Buffer stock（太早买的）** = 留给还没有交货日期的订单的货。例：库存 30、有日期的订单 5、没日期的 25 → buffer 25，金额 = 25 × 成本。
 - 顺序：每款货先给有日期的订单，再给没日期的订单（Buffer），剩下的是 Dead；同一件货只算一边。
+- 同一个规则只有一份：`fillStockAgainstDemand`（`lib/procurement-period.ts`），需求来自 `lib/open-demand.ts`。Inventory 页每批货的 dead 标记（`GET /inventory/reservations` 的 `is_dead_stock` / `dead_qty`）也用它；那里的 `free_qty` 是另一个问题：MRP 没有许给任何订单。
 - 最后入库日期 = 还在库存里的那批货的入库日（库存批次记录；AutoCount 转入的期初库存也有日期）。放了几天 = 今天 − 最后入库日期。
 - 金额 = 数量 × 成本（v_inventory_value）。
 - 注意：ERP 的出库记录从 2026-09 才开始。
