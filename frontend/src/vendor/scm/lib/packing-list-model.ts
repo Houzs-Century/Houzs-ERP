@@ -157,8 +157,8 @@ export function fmtM3(m3Milli: number | null | undefined): string | null {
    One pick sheet for the whole lorry, by product category, in this order:
    MATTRESS, BEDFRAME, ACCESSORIES, SOFA, then anything else as OTHER.
 
-   · MATTRESS / ACCESSORIES (and OTHER): identical item code + variant collapse
-     into one row with the total qty, every rack, every PO, and the customers
+   · MATTRESS / ACCESSORIES (and OTHER): identical item code + variant OF ONE COMPANY
+     collapse into one row (a Houzs line and a 2990 line stay two rows, 2026-12-01) with the total qty, every rack, every PO, and the customers
      (stop numbers) listed highest first.
    · BEDFRAME / SOFA: one row per DO line, each with its own PO and rack, never
      merged — two bedframes of one code can come off two racks from two POs.
@@ -199,6 +199,7 @@ export type PickRow = {
   qty: number;
   customers: number[];
   worked_out: boolean;
+  company: string | null;
 };
 
 export type SofaGroup = {
@@ -222,12 +223,13 @@ const uniq = (xs: readonly string[]): string[] => [...new Set(xs.map((x) => x.tr
 const splitList = (v: string | null | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 const byCode = (a: string, b: string): number => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
 
-/** The one sort every pick list uses. Pure, total: ties fall through to rack. */
+/** The one sort every pick list uses. Pure, total: ties fall through to rack, then company. */
 export function comparePickRows(a: PickRow, b: PickRow): number {
   return byCode(a.item_code, b.item_code)
     || byCode(a.variant, b.variant)
     || (b.customers[0] ?? 0) - (a.customers[0] ?? 0)
-    || byCode(formatRacksCompact(a.racks), formatRacksCompact(b.racks));
+    || byCode(formatRacksCompact(a.racks), formatRacksCompact(b.racks))
+    || byCode(a.company ?? '', b.company ?? '');
 }
 
 /** Sorted copy; never mutates the caller's rows. */
@@ -263,6 +265,7 @@ export function buildPickSections(
     qty: l.item.qty,
     customers: [l.stop.stop_no],
     worked_out: l.item.worked_out,
+    company: l.stop.company_label,
   });
 
   const out: PickSection[] = [];
@@ -303,7 +306,7 @@ export function buildPickSections(
 
     const agg = new Map<string, PickRow>();
     for (const l of lines) {
-      const key = `${l.item.item_code}\u0000${l.variant}`;
+      const key = `${l.item.item_code}\u0000${l.variant}\u0000${l.stop.company_label ?? ''}`;
       const row = agg.get(key) ?? { ...pieceRow(l), qty: 0, pos: [], racks: [], customers: [], worked_out: false };
       row.qty += l.item.qty;
       row.pos = uniq([...row.pos, ...splitList(l.item.po)]).sort(byCode);
@@ -353,6 +356,8 @@ export function regionStops(region: Pick<PackingRegionRow, 'dos'>): PackingStop[
     so_doc_no: d.so_doc_no,
     phone: d.phone,
     time_range: d.time_range,
+    company_code: d.company_code,
+    company_label: d.company_label,
     units: d.units,
     items: d.items,
   }));

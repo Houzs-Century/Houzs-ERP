@@ -10,7 +10,7 @@ import type { PackingStop } from './packing-list-queries';
 
 const stop = (stop_no: number, do_id: string | null): PackingStop => ({
   stop_no, stop_type: 'DELIVERY', customer_name: null, address: null, do_id, do_number: null, do_status: null,
-  do_missing: false, so_doc_no: null, phone: null, time_range: null, units: 0, items: [],
+  do_missing: false, so_doc_no: null, phone: null, time_range: null, company_code: 'HOUZS', company_label: 'Houzs', units: 0, items: [],
 });
 
 /* Owner 2026-11-27: "the QR, scanned, means the whole lorry is loaded". Most

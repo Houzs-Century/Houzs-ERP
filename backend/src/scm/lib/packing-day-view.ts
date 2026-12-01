@@ -22,6 +22,8 @@ export type DayDoRow = {
   m3_total_milli: number | null;
   vehicle: string | null;
   driver_name: string | null;
+  company_code: string | null;
+  company_label: string | null;
 };
 
 /** scm.delivery_order_crew: the lorry and crew the Delivery Planning board put on one DO. */
@@ -59,9 +61,36 @@ export type PackingDayDo = {
   trip_stop_no: number | null;
   state: string | null;
   country: string | null;
+  company_code: string | null;
+  company_label: string | null;
   units: number;
   items: PackingItem[];
 };
+
+/* Owner 2026-12-01: "DO is independent per company; only TMS is centralised". `company` = the
+   Delivery Orders module (the active company's DOs only); `tms` = Last Mile (every granted company). */
+export type PackingScope = 'company' | 'tms';
+
+export function parsePackingScope(raw: string | undefined): PackingScope | null {
+  return raw === 'company' || raw === 'tms' ? raw : null;
+}
+
+/**
+ * Company scope: trip stops whose DO is another company's are dropped. A trip that lost a stop
+ * can no longer use the trip QR (it advances every DO on the run), so the caller turns its list
+ * into a lorry-day list whose QR holds only the printed DOs.
+ */
+export function dropForeignStops<S extends { trip_id: string; do_id: string | null }>(
+  stops: readonly S[],
+  foreignDoIds: ReadonlySet<string>,
+): { stops: S[]; touchedTripIds: Set<string> } {
+  const touchedTripIds = new Set<string>();
+  const kept = stops.filter((s) => {
+    if (s.do_id && foreignDoIds.has(String(s.do_id))) { touchedTripIds.add(String(s.trip_id)); return false; }
+    return true;
+  });
+  return { stops: kept, touchedTripIds };
+}
 
 const clean = (v: string | null | undefined): string | null => (v ?? '').trim() || null;
 const byText = (a: string, b: string): number => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
@@ -142,6 +171,8 @@ export function assemblePackingDay(input: {
       trip_stop_no: stop?.stop_no ?? null,
       state: clean(d.customer_state) ?? clean(d.state),
       country: clean(d.customer_country),
+      company_code: d.company_code,
+      company_label: d.company_label,
       units: items.reduce((n, it) => n + it.qty, 0),
       items,
     });
@@ -184,6 +215,8 @@ function toStop(d: PackingDayDo, stopNo: number): PackingStop {
     so_doc_no: d.so_doc_no,
     phone: d.phone,
     time_range: d.time_range,
+    company_code: d.company_code,
+    company_label: d.company_label,
     units: d.units,
     items: d.items,
   };

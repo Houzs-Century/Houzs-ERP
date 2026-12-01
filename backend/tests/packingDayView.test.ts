@@ -2,11 +2,12 @@
  * scm.delivery_order_crew, not trips), grouped by lorry and by region. */
 import { describe, expect, test } from 'vitest';
 import {
-  assemblePackingDay, assemblePackingRegions, mergeLorryLists, sequenceLorryDos, timeSlotStart,
+  assemblePackingDay, assemblePackingRegions, dropForeignStops, mergeLorryLists, parsePackingScope, sequenceLorryDos, timeSlotStart,
   type DayCrewRow, type DayDoRow,
 } from '../src/scm/lib/packing-day-view';
 import { regionConfigFromRows } from '../src/scm/lib/delivery-board-regions';
 import type { PackingList } from '../src/scm/lib/packing-list-view';
+import { companyShortLabel } from '../src/scm/lib/companyScope';
 
 const DATE = '2026-11-28';
 
@@ -22,7 +23,7 @@ const dO = (id: string, over: Partial<DayDoRow> = {}): DayDoRow => ({
   id, do_number: `DO-${id}`, status: 'DRAFT', so_doc_no: null, debtor_code: `C-${id}`, debtor_name: `Customer ${id}`,
   address1: '1 Jalan', address2: null, city: 'PJ', postcode: '47300', state: 'Selangor',
   customer_state: 'Selangor', customer_country: 'Malaysia', phone: '0123', time_range: null,
-  m3_total_milli: 1000, vehicle: null, driver_name: null, ...over,
+  m3_total_milli: 1000, vehicle: null, driver_name: null, company_code: 'HOUZS', company_label: 'Houzs', ...over,
 });
 
 const crew = (doId: string, plate: string | null, over: Partial<DayCrewRow> = {}): DayCrewRow => ({
@@ -98,7 +99,7 @@ describe('mergeLorryLists — one sheet per lorry, crew-first', () => {
     trip_id: 't1', trip_no: 'TRIP-1', trip_date: DATE, trip_status: 'PLANNED', lorry_plate: 'BNM 5520',
     driver_name: 'Kelvin', driver_phone: null, helper_1_name: null, helper_2_name: null, warehouse_name: 'HQ',
     stop_count: 1, do_count: 1, units: 1, m3_milli: null, source: 'trip',
-    stops: [{ stop_no: 1, stop_type: 'DELIVERY', customer_name: 'T', address: null, do_id: 't-do', do_number: 'DO-T', do_status: 'DRAFT', do_missing: false, so_doc_no: null, phone: null, time_range: null, units: 1, items: [] }],
+    stops: [{ stop_no: 1, stop_type: 'DELIVERY', customer_name: 'T', address: null, do_id: 't-do', do_number: 'DO-T', do_status: 'DRAFT', do_missing: false, so_doc_no: null, phone: null, time_range: null, company_code: 'HOUZS', company_label: 'Houzs', units: 1, items: [] }],
     ...over,
   });
 
@@ -138,5 +139,39 @@ describe('assemblePackingRegions — the board buckets', () => {
     const out = assemblePackingRegions(cfg, dos, true);
     expect(out.flatMap((r) => r.dos.map((d) => d.do_id))).toEqual(['c', 'a', 's', 'p']);
     expect(out.every((r) => r.lorry_plates.length === 0)).toBe(true);
+  });
+});
+
+describe('the company on every DO (owner 2026-12-01)', () => {
+  test('one label rule: Houzs, 2990s, else the code; none is null', () => {
+    expect(companyShortLabel('HOUZS')).toBe('Houzs');
+    expect(companyShortLabel('2990')).toBe('2990s');
+    expect(companyShortLabel('ACME')).toBe('ACME');
+    expect(companyShortLabel(null)).toBeNull();
+  });
+
+  test('the day DOs, the crew lorry lists and the region DOs each carry their own company', () => {
+    const dos = day([dO('h1'), dO('t1', { company_code: '2990', company_label: '2990s' })], [crew('h1', 'VJK 8821'), crew('t1', 'VJK 8821')]);
+    expect(dos.map((d) => [d.do_id, d.company_label])).toEqual([['h1', 'Houzs'], ['t1', '2990s']]);
+    const lists = mergeLorryLists(DATE, [], dos);
+    expect(lists[0]!.stops.map((s) => [s.do_id, s.company_code, s.company_label])).toEqual([['h1', 'HOUZS', 'Houzs'], ['t1', '2990', '2990s']]);
+    const regions = assemblePackingRegions(cfg, dos, false);
+    expect(regions[0]!.dos.map((d) => d.company_label).sort()).toEqual(['2990s', 'Houzs']);
+  });
+
+  test('scope is company or tms; anything else is refused', () => {
+    expect(parsePackingScope('company')).toBe('company');
+    expect(parsePackingScope('tms')).toBe('tms');
+    expect(parsePackingScope(undefined)).toBeNull();
+    expect(parsePackingScope('all')).toBeNull();
+  });
+
+  test('company scope drops other companies trip stops and names the trips that lost one', () => {
+    const stops = [
+      { trip_id: 't1', do_id: 'h1' }, { trip_id: 't1', do_id: 'x1' }, { trip_id: 't1', do_id: null }, { trip_id: 't2', do_id: 'h2' },
+    ];
+    const out = dropForeignStops(stops, new Set(['x1']));
+    expect(out.stops.map((s) => s.do_id)).toEqual(['h1', null, 'h2']);
+    expect([...out.touchedTripIds]).toEqual(['t1']);
   });
 });

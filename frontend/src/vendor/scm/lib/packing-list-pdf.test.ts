@@ -61,7 +61,7 @@ const item = (code: string, group: string, qty: number, extra: Partial<PackingIt
 const stop = (n: number, name: string, items: PackingItem[], extra: Partial<PackingStop> = {}): PackingStop => ({
   stop_no: n, stop_type: 'DELIVERY', customer_name: name, address: `${n}, Jalan Test, 47300 Petaling Jaya`,
   do_id: `do-${n}`, do_number: `HC-DO-2611-${String(100 + n)}`, do_status: 'LOADED', do_missing: false,
-  so_doc_no: `HC-SO-2610-${String(200 + n)}`, phone: '+60127003933', time_range: '9am - 11am',
+  so_doc_no: `HC-SO-2610-${String(200 + n)}`, phone: '+60127003933', time_range: '9am - 11am', company_code: 'HOUZS', company_label: 'Houzs',
   units: items.reduce((s, i) => s + i.qty, 0), items, ...extra,
 });
 
@@ -92,7 +92,7 @@ async function render(l: PackingListRow, runUrl: string | null = null) {
   ]);
   const doc = new jsPDF({ unit: 'mm', format: 'letter' });
   const spans = capture(doc);
-  await renderPackingListInto(doc, autoTable, l, { date: '2026-11-28', runUrl, logo: null, part: null });
+  await renderPackingListInto(doc, autoTable, l, { date: '2026-11-28', runUrl, letterheads: new Map(), scope: 'tms', part: null });
   return { doc, spans };
 }
 
@@ -292,7 +292,7 @@ describe('the stress lorry — nothing overlaps, clips or runs off the page', ()
     ]);
     const doc = new jsPDF({ unit: 'mm', format: 'letter' });
     const spans = capture(doc);
-    await renderPackingListInto(doc, autoTable, SMALL, { date: '2026-11-28', runUrl: `https://erp.example.test/d/${'e'.repeat(10)}`, logo: null, part: null });
+    await renderPackingListInto(doc, autoTable, list(SMALL.stops.map((s) => ({ ...s, company_code: '2990', company_label: '2990s' }))), { date: '2026-11-28', runUrl: `https://erp.example.test/d/${'e'.repeat(10)}`, letterheads: new Map(), scope: 'tms', part: null });
     expect(spans.some((s) => s.text === 'PACKING LIST')).toBe(true);
     expect(spans.some((s) => s.text.includes('2990 HOME'))).toBe(true);
     expect(spans.some((s) => s.text.includes('Menara SUEZCAP'))).toBe(false);
@@ -354,7 +354,7 @@ describe('print helpers', () => {
     const lists = [SMALL, { ...SMALL, trip_id: 't2', lorry_plate: 'ABC 999' }];
     for (let i = 0; i < lists.length; i += 1) {
       if (i > 0) doc.addPage();
-      await renderPackingListInto(doc, autoTable, lists[i]!, { date: '2026-11-28', runUrl: null, logo: null, part: null });
+      await renderPackingListInto(doc, autoTable, lists[i]!, { date: '2026-11-28', runUrl: null, letterheads: new Map(), scope: 'tms', part: null });
     }
     const second = spans.find((s) => s.text === 'Lorry : ABC 999')!;
     const firstLorryPages = spans.filter((s) => s.text.startsWith('VJK 8821 · 2026/11/28 · Page')).map((s) => s.page);
@@ -369,9 +369,9 @@ test.skipIf(!process.env.PL_SAMPLE_OUT)('writes a sample PDF', async () => {
     import('jspdf'), import('jspdf-autotable'), import('./packing-list-pdf'),
   ]);
   const doc = new jsPDF({ unit: 'mm', format: 'letter' });
-  await renderPackingListInto(doc, autoTable, SMALL, { date: '2026-11-28', runUrl: `https://erp.example.test/d/${'c'.repeat(10)}`, logo: null, part: null });
+  await renderPackingListInto(doc, autoTable, SMALL, { date: '2026-11-28', runUrl: `https://erp.example.test/d/${'c'.repeat(10)}`, letterheads: new Map(), scope: 'tms', part: null });
   doc.addPage();
-  await renderPackingListInto(doc, autoTable, stressList(), { date: '2026-11-28', runUrl: `https://erp.example.test/d/${'d'.repeat(10)}`, logo: null, part: null });
+  await renderPackingListInto(doc, autoTable, stressList(), { date: '2026-11-28', runUrl: `https://erp.example.test/d/${'d'.repeat(10)}`, letterheads: new Map(), scope: 'tms', part: null });
   writeFileSync(process.env.PL_SAMPLE_OUT as string, Buffer.from(doc.output('arraybuffer')));
 }, 60_000);
 
@@ -416,16 +416,109 @@ test.skipIf(!process.env.PL_PO_RACK_SAMPLE_OUT)('writes the worked-out PO / Rack
     import('jspdf'), import('jspdf-autotable'), import('./packing-list-pdf'),
   ]);
   const doc = new jsPDF({ unit: 'mm', format: 'letter' });
-  await renderPackingListInto(doc, autoTable, WORKED, { date: '2026-11-28', runUrl: null, logo: null, part: null });
+  await renderPackingListInto(doc, autoTable, WORKED, { date: '2026-11-28', runUrl: null, letterheads: new Map(), scope: 'tms', part: null });
   doc.addPage();
   await renderPackingRegionInto(doc, autoTable, {
     region: 'KL_SEL', label: 'KL/SEL', do_count: 2, customer_count: 2, units: 5, lorry_plates: ['VPC9058'], not_arranged: 0,
     dos: WORKED.stops.map((s) => ({
       do_id: s.do_id!, do_number: s.do_number, do_status: s.do_status, so_doc_no: s.so_doc_no, debtor_code: null,
       customer_name: s.customer_name, address: s.address, phone: s.phone, time_range: s.time_range, m3_milli: null,
+      company_code: s.company_code, company_label: s.company_label,
       lorry_plate: 'VPC9058', driver_name: 'Ah Meng', driver_phone: null, helper_1_name: null, helper_2_name: null,
       trip_no: null, trip_stop_no: null, state: 'Selangor', country: 'Malaysia', units: s.units, items: s.items,
     })),
-  }, { date: '2026-11-28', runUrl: null, logo: null, part: null });
+  }, { date: '2026-11-28', runUrl: null, letterheads: new Map(), scope: 'tms', part: null });
   writeFileSync(process.env.PL_PO_RACK_SAMPLE_OUT as string, Buffer.from(doc.output('arraybuffer')));
+}, 60_000);
+
+/* Owner 2026-12-01: a COMPANY column on the TMS pick table, QTY centred, and a head that names the
+   companies actually on the sheet. */
+describe('company column and head', () => {
+  const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  const brand = (code: string, name: string) => ({ code, name, logo: { key: code, dataUrl: PNG_1PX, format: 'PNG' as const, width: 30, height: 12 } });
+  const LETTERHEADS = new Map([['HOUZS', brand('HOUZS', 'Houzs Century Sdn Bhd')], ['2990', brand('2990', '2990 HOME SDN. BHD.')]]);
+  const MIXED = list(SMALL.stops.map((s) => (s.stop_no === 2 ? { ...s, company_code: '2990', company_label: '2990s' } : s)));
+
+  async function renderWith(l: PackingListRow, scope: 'company' | 'tms') {
+    setBrandingCache({ ...DEFAULT_BRANDING, logoR2Key: '' }, 'HOUZS');
+    const [{ jsPDF }, { default: autoTable }, { renderPackingListInto }] = await Promise.all([
+      import('jspdf'), import('jspdf-autotable'), import('./packing-list-pdf'),
+    ]);
+    const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+    const spans = capture(doc);
+    const images = vi.spyOn(doc, 'addImage');
+    const tables: Array<{ head?: unknown[][]; columnStyles?: Record<number, { halign?: string; cellWidth?: unknown }> }> = [];
+    const spy = ((d: JsPdf, o: (typeof tables)[number]) => { tables.push(o); return (autoTable as unknown as (a: JsPdf, b: unknown) => void)(d, o); }) as unknown as typeof autoTable;
+    await renderPackingListInto(doc, spy, l, { date: '2026-11-28', runUrl: null, letterheads: LETTERHEADS, scope, part: null });
+    return { spans, tables, logos: images.mock.calls.filter((c) => (c[0] as unknown) === PNG_1PX).length };
+  }
+
+  test('TMS: COMPANY | ITEM | PO NO | RACK | QTY | CUST | TICK, each line its company, QTY centred, spans still total the columns', async () => {
+    const { spans, tables } = await renderWith(MIXED, 'tms');
+    const pick = tables.find((t) => (t.head ?? []).some((r) => r[0] === 'COMPANY'))!;
+    expect(pick.head!.find((r) => r[0] === 'COMPANY')).toEqual(['COMPANY', 'ITEM', 'PO NO', 'RACK', 'QTY', 'CUST', 'TICK']);
+    expect(pick.columnStyles![4]).toMatchObject({ halign: 'center', cellWidth: 12 });
+    expect(pick.columnStyles![0]).toMatchObject({ cellWidth: 20 });
+    expect(pick.columnStyles![1]).toMatchObject({ cellWidth: 'auto' });
+    for (const t of tables.filter((x) => (x.head ?? []).some((r) => r[0] === 'COMPANY' || (r[0] as { colSpan?: number }).colSpan === 3))) {
+      for (const row of t.head!) {
+        if (row[0] === 'COMPANY') continue;
+        const span = (row as Array<{ colSpan?: number }>).reduce((n, c) => n + (c.colSpan ?? 1), 0);
+        expect(span).toBe(7);
+      }
+    }
+    expect(spans.some((s) => s.text === 'Houzs')).toBe(true);
+    expect(spans.some((s) => s.text === '2990s')).toBe(true);
+  });
+
+  test('Delivery Orders module (company scope): no COMPANY column, QTY still centred', async () => {
+    const { tables, spans } = await renderWith(SMALL, 'company');
+    const pick = tables.find((t) => (t.head ?? []).some((r) => r[0] === 'ITEM'))!;
+    expect(pick.head!.find((r) => r[0] === 'ITEM')).toEqual(['ITEM', 'PO NO', 'RACK', 'QTY', 'CUST', 'TICK']);
+    expect(pick.columnStyles![3]).toMatchObject({ halign: 'center' });
+    expect(spans.some((s) => s.text === 'COMPANY')).toBe(false);
+  });
+
+  test('head: one company prints its logo and name; a mixed sheet prints both logos and both names', async () => {
+    const one = await renderWith(list(SMALL.stops.map((s) => ({ ...s, company_code: '2990', company_label: '2990s' }))), 'tms');
+    expect(one.logos).toBe(1);
+    expect(one.spans.some((s) => s.text.includes('2990 HOME SDN. BHD.'))).toBe(true);
+    expect(one.spans.some((s) => s.page === 1 && s.text.includes('Houzs Century'))).toBe(false);
+
+    const mixed = await renderWith(MIXED, 'tms');
+    expect(mixed.logos).toBe(2);
+    const head = mixed.spans.filter((s) => s.page === 1 && s.y < 30).map((s) => s.text).join(' | ');
+    expect(head).toContain('Houzs Century');
+    expect(head).toContain('2990 HOME');
+    expect(clashesOf(mixed.spans)).toEqual([]);
+  });
+});
+
+test.skipIf(!process.env.PL_COMPANY_SAMPLE_OUT)('writes the company-column sample PDF (TMS mixed, TMS 2990 only, DO-module Houzs)', async () => {
+  const dir = process.env.PL_COMPANY_LOGO_DIR as string;
+  const png = (f: string) => `data:image/png;base64,${readFileSync(resolve(dir, f)).toString('base64')}`;
+  const letterheads = new Map([
+    ['HOUZS', { code: 'HOUZS', name: 'Houzs Century Sdn Bhd', logo: { key: 'h', dataUrl: png('houzs.png'), format: 'PNG' as const, width: 300, height: 120 } }],
+    ['2990', { code: '2990', name: '2990 HOME SDN. BHD.', logo: { key: 't', dataUrl: png('t2990.png'), format: 'PNG' as const, width: 200, height: 120 } }],
+  ]);
+  setBrandingCache({ ...DEFAULT_BRANDING, logoR2Key: '' }, 'HOUZS');
+  const [{ jsPDF }, { default: autoTable }, { renderPackingListInto }] = await Promise.all([
+    import('jspdf'), import('jspdf-autotable'), import('./packing-list-pdf'),
+  ]);
+  const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+  const t2990 = (s: PackingStop): PackingStop => ({ ...s, company_code: '2990', company_label: '2990s' });
+  const mixed = list([
+    ...SMALL.stops,
+    t2990(stop(4, 'TAN AH KOW', [item('AKM-MAT-Q10', 'mattress', 2, { po: 'TN-PO-2611-003', rack: 'Rack 9' }), item('PIL-STD', 'accessories', 1, { rack: 'Rack 12' })])),
+  ]);
+  const url = `https://erp.example.test/d/${'c'.repeat(10)}`;
+  await renderPackingListInto(doc, autoTable, mixed, { date: '2026-11-28', runUrl: url, letterheads, scope: 'tms', part: null });
+  doc.addPage();
+  await renderPackingListInto(doc, autoTable, list(SMALL.stops.map(t2990)), { date: '2026-11-28', runUrl: url, letterheads, scope: 'tms', part: null });
+  doc.addPage();
+  await renderPackingListInto(doc, autoTable, SMALL, { date: '2026-11-28', runUrl: url, letterheads, scope: 'company', part: null });
+  doc.addPage();
+  const stress = stressList();
+  await renderPackingListInto(doc, autoTable, { ...stress, stops: stress.stops.map((s, i) => (i % 3 === 0 ? t2990(s) : s)) }, { date: '2026-11-28', runUrl: url, letterheads, scope: 'tms', part: null });
+  writeFileSync(process.env.PL_COMPANY_SAMPLE_OUT as string, Buffer.from(doc.output('arraybuffer')));
 }, 60_000);

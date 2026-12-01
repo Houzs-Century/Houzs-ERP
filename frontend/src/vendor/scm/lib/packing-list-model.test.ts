@@ -27,7 +27,7 @@ import {
   fmtM3,
   DO_RUNG,
 } from './packing-list-model';
-import { packingListsPath } from './packing-list-queries';
+import { packingListsPath, packingRegionsPath } from './packing-list-queries';
 /* The ONE home for scm.do_status's membership. Hand-copying it is what let a
    non-member reach the enum twice (docs/bugs/0530). */
 import { DO_STATUSES } from '../../shared/do-shipped-states';
@@ -136,7 +136,11 @@ describe('fmtM3', () => {
 
 describe('packingListsPath', () => {
   it('asks for the day, and narrows to a depot only when one is picked', () => {
-    expect(packingListsPath('2026-08-26', null)).toBe('/trips/packing?date=2026-08-26');
-    expect(packingListsPath('2026-08-26', 'wh-1')).toBe('/trips/packing?date=2026-08-26&warehouseId=wh-1');
+    expect(packingListsPath('2026-08-26', null, 'company')).toBe('/trips/packing?date=2026-08-26&scope=company');
+    expect(packingListsPath('2026-08-26', 'wh-1', 'tms')).toBe('/trips/packing?date=2026-08-26&warehouseId=wh-1&scope=tms');
+  });
+
+  it('the region path always names its scope (owner 2026-12-01)', () => {
+    expect(packingRegionsPath('2026-08-26', true, 'company')).toBe('/trips/packing-regions?date=2026-08-26&unassignedOnly=1&scope=company');
   });
 });

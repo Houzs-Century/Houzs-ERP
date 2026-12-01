@@ -5,8 +5,9 @@
 // signature row and the footer are the DO's own drawing functions
 // (delivery-order-pdf.ts), not a lookalike: Letter page, black ink only, no
 // fills, nothing under 9pt — the sheet goes through the same dot-matrix
-// printer. Company details come from Settings -> Branding through the DO
-// letterhead, so a 2990 lorry prints 2990's head.
+// printer. The head names the companies whose DOs are on the sheet (Settings ->
+// Branding of each, packing-list-letterhead.ts): one company prints its logo and
+// name, a TMS sheet with Houzs and 2990 DOs prints both logos side by side.
 //
 // TWO PARTS:
 //   A. PICK BY CATEGORY — the warehouse takes everything for the lorry in one
@@ -27,7 +28,7 @@
 
 import { DAY_NAMES } from '../../../lib/meetings';
 import { formatPhone } from '@2990s/shared/phone';
-import { COMPANY, deliverPdf, ensurePdfCjkFont, fmtDocDate, safeName, type PdfAction } from './pdf-common';
+import { deliverPdf, ensurePdfCjkFont, fmtDocDate, safeName, type PdfAction } from './pdf-common';
 import {
   DO_MARGIN as M,
   DO_PAGE_FORMAT,
@@ -52,9 +53,12 @@ import {
   buildPickSections, isSofaAccessory, fmtM3, formatRacksCompact, loadingOrder, lorriesFor, packCategory, regionLorryLabel, regionStops,
   type PickRow, type PickSection,
 } from './packing-list-model';
-import type { PackingItem, PackingListRow, PackingRegionRow, PackingStop } from './packing-list-queries';
+import type { PackingItem, PackingListRow, PackingRegionRow, PackingScope, PackingStop } from './packing-list-queries';
 import { partLabel, splitPackingList, splitPackingRegion, type SheetPart } from './packing-list-split';
-import { getBrandingLogoCache, type BrandingLogo } from '../../../lib/branding';
+import { shortCompanyName, type BrandingLogo } from '../../../lib/branding';
+import {
+  activeSheetBrand, loadSheetLetterheads, sheetBrands, sheetCompanyCodes, type SheetBrand, type SheetLetterheads,
+} from './packing-list-letterhead';
 import { drawQrIntoPdf } from './pdf-qr';
 import { PDF_COMPRESS } from '../../../../../shared/src/vendor/scm/lib/pdf-options';
 
@@ -138,7 +142,9 @@ function crewParts(list: PackingListRow): string[] {
 }
 
 
-type HeaderSpec = { docNoText: string; subLine: string; qr: { url: string; caption: string } | null; logo: BrandingLogo | null };
+type HeaderSpec = { docNoText: string; subLine: string; qr: { url: string; caption: string } | null; brands: readonly SheetBrand[] };
+
+const brandNames = (brands: readonly SheetBrand[]): string => brands.map((b) => b.name).join(' / ');
 
 function drawSlimHeader(doc: Doc, spec: HeaderSpec): number {
   const right = PAGE_W - M;
@@ -174,27 +180,32 @@ function drawSlimHeader(doc: Doc, spec: HeaderSpec): number {
 
   let x = M;
   let logoH = 0;
-  const logo = spec.logo ?? getBrandingLogoCache();
-  if (logo) {
-    const BOX_W = 22;
-    const BOX_H = 14;
+  const logos = spec.brands.map((b) => b.logo).filter((l): l is BrandingLogo => !!l);
+  const BOX_W = logos.length > 1 ? 20 : 22;
+  const BOX_H = 14;
+  for (const logo of logos) {
     const scale = Math.min(BOX_W / logo.width, BOX_H / logo.height);
     try {
-      doc.addImage(logo.dataUrl, logo.format, M, M, logo.width * scale, logo.height * scale);
-      x = M + logo.width * scale + 4;
-      logoH = logo.height * scale;
+      doc.addImage(logo.dataUrl, logo.format, x, M, logo.width * scale, logo.height * scale);
+      x += logo.width * scale + 3;
+      logoH = Math.max(logoH, logo.height * scale);
       bottom = Math.max(bottom, M + logo.height * scale);
     } catch { }
   }
+  if (x > M) x += 1;
   const room = Math.max(30, right - rightW - 6 - x);
-  font(doc, S.company - 2, 'bold');
+  const mixed = spec.brands.length > 1;
+  const size = mixed ? S.body : S.company - 2;
+  font(doc, size, 'bold');
   setInk(doc, T.ink);
-  const name = doc.splitTextToSize(COMPANY.name, room) as string[];
-  const shown = name.slice(0, 2);
-  const nameH = pt(S.company - 2) * (1 + 1.1 * (shown.length - 1));
-  let ny = baselineOf(M + Math.max(1, (logoH - nameH) / 2), S.company - 2);
+  const names = spec.brands.map((b) => b.name);
+  let name = names.flatMap((n) => doc.splitTextToSize(n, room) as string[]);
+  if (mixed && name.length > 3) name = names.flatMap((n) => doc.splitTextToSize(shortCompanyName(n), room) as string[]);
+  const shown = name.slice(0, mixed ? 3 : 2);
+  const nameH = pt(size) * (1 + 1.1 * (shown.length - 1));
+  let ny = baselineOf(M + Math.max(1, (logoH - nameH) / 2), size);
   shown.forEach((line, i) => {
-    if (i) ny += pt(S.company - 2) * 1.1;
+    if (i) ny += pt(size) * 1.1;
     doc.text(line, x, ny);
   });
   bottom = Math.max(bottom, ny + 1.2);
@@ -325,52 +336,68 @@ const lastY = (doc: Doc, fallback: number): number =>
   (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? fallback;
 
 
-const COL = { type: 'TYPE', item: 'ITEM', po: 'PO NO', rack: 'RACK', qty: 'QTY', cust: 'CUST', lorry: 'LORRY', tick: 'TICK' } as const;
+const COL = { type: 'TYPE', item: 'ITEM', company: 'COMPANY', po: 'PO NO', rack: 'RACK', qty: 'QTY', cust: 'CUST', lorry: 'LORRY', tick: 'TICK' } as const;
 
 type PickLayout = {
   head: string[];
   cols: Record<number, Record<string, unknown>>;
   lorryOf: ((customers: readonly number[]) => string[]) | null;
   showCust: boolean;
+  showCompany: boolean;
+  itemCol: number;
   emptyText: string;
 };
 
-const LORRY_LAYOUT: PickLayout = {
-  head: [COL.item, COL.po, COL.rack, COL.qty, COL.cust, COL.tick],
-  cols: {
-    0: { cellWidth: 'auto' as const, fontStyle: 'bold' as const },
-    1: { cellWidth: 33, fontSize: S.min },
-    2: { cellWidth: 18, halign: 'center' as const, fontStyle: 'bold' as const },
-    3: { cellWidth: 12, halign: 'right' as const, fontStyle: 'bold' as const, fontSize: S.body },
-    4: { cellWidth: 17, halign: 'center' as const, fontStyle: 'bold' as const },
-    5: { cellWidth: 11, halign: 'center' as const },
-  },
-  lorryOf: null,
-  showCust: true,
-  emptyText: 'Nothing to pick: no delivery order on this lorry has goods lines.',
-};
-
-function regionLayout(region: Pick<PackingRegionRow, 'dos'>): PickLayout {
+/* COMPANY (TMS only, owner 2026-12-01) | ITEM | PO NO | RACK | QTY (centred) | CUST or LORRY | TICK. */
+function pickLayout(opts: {
+  withCompany: boolean;
+  last: { label: string; col: Record<string, unknown> };
+  lorryOf: PickLayout['lorryOf'];
+  emptyText: string;
+}): PickLayout {
+  const cols: Record<string, unknown>[] = [
+    ...(opts.withCompany ? [{ cellWidth: 20, fontSize: S.min }] : []),
+    { cellWidth: 'auto' as const, fontStyle: 'bold' as const },
+    { cellWidth: opts.withCompany ? 30 : 33, fontSize: S.min },
+    { cellWidth: 18, halign: 'center' as const, fontStyle: 'bold' as const },
+    { cellWidth: 12, halign: 'center' as const, fontStyle: 'bold' as const, fontSize: S.body },
+    opts.last.col,
+    { cellWidth: 11, halign: 'center' as const },
+  ];
   return {
-    head: [COL.item, COL.po, COL.rack, COL.qty, COL.lorry, COL.tick],
-    cols: {
-      0: { cellWidth: 'auto' as const, fontStyle: 'bold' as const },
-      1: { cellWidth: 33, fontSize: S.min },
-      2: { cellWidth: 18, halign: 'center' as const, fontStyle: 'bold' as const },
-      3: { cellWidth: 12, halign: 'right' as const, fontStyle: 'bold' as const, fontSize: S.body },
-      4: { cellWidth: 22, fontSize: S.min },
-      5: { cellWidth: 11, halign: 'center' as const },
-    },
-    lorryOf: (customers) => lorriesFor(customers, region),
-    showCust: false,
-    emptyText: 'Nothing to pick: no delivery order in this region has goods lines.',
+    head: [...(opts.withCompany ? [COL.company] : []), COL.item, COL.po, COL.rack, COL.qty, opts.last.label, COL.tick],
+    cols: Object.fromEntries(cols.map((c, i) => [i, c])),
+    lorryOf: opts.lorryOf,
+    showCust: opts.lorryOf === null,
+    showCompany: opts.withCompany,
+    itemCol: opts.withCompany ? 1 : 0,
+    emptyText: opts.emptyText,
   };
+}
+
+function lorryLayout(withCompany: boolean): PickLayout {
+  return pickLayout({
+    withCompany,
+    last: { label: COL.cust, col: { cellWidth: 17, halign: 'center' as const, fontStyle: 'bold' as const } },
+    lorryOf: null,
+    emptyText: 'Nothing to pick: no delivery order on this lorry has goods lines.',
+  });
+}
+
+function regionLayout(region: Pick<PackingRegionRow, 'dos'>, withCompany: boolean): PickLayout {
+  return pickLayout({
+    withCompany,
+    last: { label: COL.lorry, col: { cellWidth: 22, fontSize: S.min } },
+    lorryOf: (customers) => lorriesFor(customers, region),
+    emptyText: 'Nothing to pick: no delivery order in this region has goods lines.',
+  });
 }
 
 const itemColW = (layout: PickLayout): number =>
   CONTENT_W - Object.values(layout.cols).reduce<number>((n, c) => n + (typeof c.cellWidth === 'number' ? c.cellWidth : 0), 0);
 
 const pickBody = (doc: Doc, rows: readonly PickRow[], layout: PickLayout, withCode: boolean): string[][] => rows.map((r) => [
+  ...(layout.showCompany ? [r.company ?? DASH] : []),
   itemCell(doc, itemColW(layout), r.item_code, r.description, r.variant, withCode),
   poCell(r.pos, r.worked_out),
   rackCell(r.racks, r.worked_out),
@@ -420,10 +447,10 @@ function drawPickTable(
     const size = first.styles?.fontSize ?? S.min + 0.5;
     const pad = first.styles?.cellPadding ?? CELL_PAD;
     const span = first.colSpan ?? 1;
-    let w = itemColW(layout);
-    for (let i = 1; i < span; i += 1) {
+    let w = 0;
+    for (let i = 0; i < span; i += 1) {
       const cw = (layout.cols[i] as { cellWidth?: unknown } | undefined)?.cellWidth;
-      w += typeof cw === 'number' ? cw : 0;
+      w += typeof cw === 'number' ? cw : itemColW(layout);
     }
     font(doc, size, 'bold');
     const lines = (doc.splitTextToSize(first.content, w - CELL_PAD.left - CELL_PAD.right) as string[]).length;
@@ -446,11 +473,11 @@ function drawPickTable(
         else if (data.row.raw === head.find((r) => r !== layout.head)) rule(doc, M, data.cell.y, PAGE_W - M, RULE_HEAVY);
       }
       if (data.section === 'foot' && data.column.index === 0) rule(doc, M, data.cell.y, PAGE_W - M, RULE_HEAVY);
-      if (data.section === 'body' && data.column.index === 0) drawItemCell(doc, data.cell);
+      if (data.section === 'body' && data.column.index === layout.itemCol) drawItemCell(doc, data.cell);
       if (data.section === 'body' && data.column.index === tickCol) drawTickBox(doc, data.cell);
     },
     willDrawCell: (data: { section: string; column: { index: number }; cell: CellBox }) => {
-      if (data.section === 'body' && data.column.index === 0) holdItemCell(data.cell);
+      if (data.section === 'body' && data.column.index === layout.itemCol) holdItemCell(data.cell);
     },
   });
   return lastY(doc, startY);
@@ -660,9 +687,10 @@ export async function renderPackingListInto(
   doc: Doc,
   autoTable: AutoTable,
   list: PackingListRow,
-  opts: { date: string; runUrl: string | null; logo: BrandingLogo | null; part: SheetPart | null },
+  opts: { date: string; runUrl: string | null; letterheads: SheetLetterheads; scope: PackingScope; part: SheetPart | null },
 ): Promise<void> {
   await ensurePdfCjkFont(doc, [list]);
+  const brands = sheetBrands(sheetCompanyCodes(list.stops.filter((s) => !s.do_missing)), opts.letterheads, activeSheetBrand());
   const allItems = list.stops.flatMap((s) => s.items);
   const fabric = await loadCustomerFabricMaps(allItems);
 
@@ -676,12 +704,12 @@ export async function renderPackingListInto(
     docNoText: `Lorry : ${plate}${partSuffix(opts.part)}`,
     subLine: `Delivery Date ${dateText}${day ? ` (${day})` : ''}`,
     qr: opts.runUrl ? { url: opts.runUrl, caption: SCAN_CAPTION } : null,
-    logo: opts.logo,
+    brands,
   });
   let y = drawCrewBox(doc, ruleY + 3, list) + 5;
 
   y = drawPartHeading(doc, y, 'PART A · PICK BY CATEGORY');
-  y = drawPartA(doc, autoTable, y, buildPickSections(list.stops, (it) => variantText(it, fabric)), LORRY_LAYOUT);
+  y = drawPartA(doc, autoTable, y, buildPickSections(list.stops, (it) => variantText(it, fabric)), lorryLayout(opts.scope === 'tms'));
 
   if (y + PART_B_MIN_ROOM > TABLE_BOTTOM) { doc.addPage(); y = CONT_TOP_A; } else { y += 3; }
   y = drawPartHeading(doc, y, 'PART B · LOAD BY CUSTOMER (LAST CUSTOMER IN FIRST)');
@@ -706,7 +734,7 @@ export async function renderPackingListInto(
         footRight,
       });
     } else {
-      drawFooterLine(doc, COMPANY.name, footRight);
+      drawFooterLine(doc, brandNames(brands), footRight);
     }
   }
   setInk(doc, T.ink);
@@ -764,35 +792,39 @@ export async function regionRunUrlFor(
   return packingRunUrl(window.location.origin, token);
 }
 
-async function renderListPieces(doc: Doc, autoTable: AutoTable, list: PackingListRow, date: string): Promise<void> {
+type PrintCtx = { date: string; scope: PackingScope; letterheads: SheetLetterheads };
+
+async function renderListPieces(doc: Doc, autoTable: AutoTable, list: PackingListRow, ctx: PrintCtx): Promise<void> {
   const pieces = splitPackingList(list);
   for (let i = 0; i < pieces.length; i += 1) {
     if (i > 0) doc.addPage();
     const { sheet, part } = pieces[i]!;
-    await renderPackingListInto(doc, autoTable, sheet, { date, runUrl: await runUrlFor(sheet, date, part), logo: null, part });
+    await renderPackingListInto(doc, autoTable, sheet, { ...ctx, runUrl: await runUrlFor(sheet, ctx.date, part), part });
   }
 }
 
 /** One lorry's packing list -> its own file / print job / preview tab. */
 export async function generatePackingListPdf(
   list: PackingListRow,
-  opts: { date: string; action: PdfAction },
+  opts: { date: string; action: PdfAction; scope: PackingScope },
 ): Promise<void> {
   const { doc, autoTable } = await newDoc();
-  await renderListPieces(doc, autoTable, list, opts.date);
+  const letterheads = await loadSheetLetterheads(sheetCompanyCodes(list.stops));
+  await renderListPieces(doc, autoTable, list, { date: opts.date, scope: opts.scope, letterheads });
   deliverPdf(doc, packingListFileName(list, list.trip_date ?? opts.date), opts.action);
 }
 
 /** Every lorry for a day in ONE file, each lorry starting on its own page. */
 export async function generatePackingListsPdf(
   lists: readonly PackingListRow[],
-  opts: { date: string; action: PdfAction },
+  opts: { date: string; action: PdfAction; scope: PackingScope },
 ): Promise<void> {
   if (lists.length === 0) return;
   const { doc, autoTable } = await newDoc();
+  const letterheads = await loadSheetLetterheads(sheetCompanyCodes(lists.flatMap((l) => l.stops)));
   for (let i = 0; i < lists.length; i += 1) {
     if (i > 0) doc.addPage();
-    await renderListPieces(doc, autoTable, lists[i]!, opts.date);
+    await renderListPieces(doc, autoTable, lists[i]!, { date: opts.date, scope: opts.scope, letterheads });
   }
   deliverPdf(doc, `packing-lists-${opts.date}.pdf`, opts.action);
 }
@@ -855,9 +887,10 @@ export async function renderPackingRegionInto(
   doc: Doc,
   autoTable: AutoTable,
   region: PackingRegionRow,
-  opts: { date: string; runUrl: string | null; logo: BrandingLogo | null; part: SheetPart | null },
+  opts: { date: string; runUrl: string | null; letterheads: SheetLetterheads; scope: PackingScope; part: SheetPart | null },
 ): Promise<void> {
   await ensurePdfCjkFont(doc, [region]);
+  const brands = sheetBrands(sheetCompanyCodes(region.dos), opts.letterheads, activeSheetBrand());
   const fabric = await loadCustomerFabricMaps(region.dos.flatMap((d) => d.items));
   const startPage = doc.getNumberOfPages();
   const label = region.label || region.region;
@@ -868,11 +901,11 @@ export async function renderPackingRegionInto(
     docNoText: `Region : ${label}${partSuffix(opts.part)}`,
     subLine: `Delivery Date ${dateText}${day ? ` (${day})` : ''}`,
     qr: opts.runUrl ? { url: opts.runUrl, caption: SCAN_CAPTION } : null,
-    logo: opts.logo,
+    brands,
   });
   let y = drawRegionSummary(doc, ruleY + 3, region) + 5;
   y = drawPartHeading(doc, y, 'PICK BY CATEGORY');
-  y = drawPartA(doc, autoTable, y, buildPickSections(regionStops(region), (it) => variantText(it, fabric)), regionLayout(region));
+  y = drawPartA(doc, autoTable, y, buildPickSections(regionStops(region), (it) => variantText(it, fabric)), regionLayout(region, opts.scope === 'tms'));
   y = drawCustomerKey(doc, autoTable, y, region);
   y = drawWorkedOutNote(doc, y, region.dos.flatMap((d) => d.items));
 
@@ -892,7 +925,7 @@ export async function renderPackingRegionInto(
         footRight,
       });
     } else {
-      drawFooterLine(doc, COMPANY.name, footRight);
+      drawFooterLine(doc, brandNames(brands), footRight);
     }
   }
   setInk(doc, T.ink);
@@ -901,16 +934,19 @@ export async function renderPackingRegionInto(
 /** Regions -> one file, each region starting on its own page. */
 export async function generatePackingRegionsPdf(
   regions: readonly PackingRegionRow[],
-  opts: { date: string; action: PdfAction },
+  opts: { date: string; action: PdfAction; scope: PackingScope },
 ): Promise<void> {
   if (regions.length === 0) return;
   const { doc, autoTable } = await newDoc();
+  const letterheads = await loadSheetLetterheads(sheetCompanyCodes(regions.flatMap((r) => r.dos)));
   for (let i = 0; i < regions.length; i += 1) {
     const pieces = splitPackingRegion(regions[i]!);
     for (let j = 0; j < pieces.length; j += 1) {
       if (i > 0 || j > 0) doc.addPage();
       const { sheet, part } = pieces[j]!;
-      await renderPackingRegionInto(doc, autoTable, sheet, { date: opts.date, runUrl: await regionRunUrlFor(sheet, opts.date, part), logo: null, part });
+      await renderPackingRegionInto(doc, autoTable, sheet, {
+        date: opts.date, scope: opts.scope, letterheads, runUrl: await regionRunUrlFor(sheet, opts.date, part), part,
+      });
     }
   }
   const name = regions.length === 1 ? packingRegionFileName(regions[0]!, opts.date) : `packing-regions-${opts.date}.pdf`;
