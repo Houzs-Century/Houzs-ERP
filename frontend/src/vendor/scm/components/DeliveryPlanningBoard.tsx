@@ -384,7 +384,7 @@ function TextEditCell({ order, value, onCommit, placeholder, allowNonSo = false,
 type CrewSeatWrite = (order: PlanningOrder, seat: {
   driver1Id?: string | null; driver2Id?: string | null;
   helper1Id?: string | null; helper2Id?: string | null; lorryId?: string | null;
-}, onFail?: () => void, onSaved?: () => void) => boolean;
+}, onFail: (() => void) | null, onSaved: (() => void) | null) => boolean;
 
 /* Driver — a type-to-search picker (owner 2026-09-26: 可以输入搜索). SO rows write
    the DO crew (delivery_order_crew) via useAssignDoCrew, which snapshots the
@@ -431,7 +431,7 @@ function DriverPickCell({ order, drivers, onSchedule, writeSeat }: {
             onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, driverId, driverNameOptimistic });
             return;
           }
-          setVal(writeSeat(order, { driver1Id: driverId }, () => setVal(chosen)) ? picked : chosen);
+          setVal(writeSeat(order, { driver1Id: driverId }, () => setVal(chosen), null) ? picked : chosen);
         }}
       />
     </span>
@@ -470,7 +470,7 @@ function LorryPickCell({ order, lorries, onSchedule, writeSeat }: {
             onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, lorryId, lorryPlateOptimistic });
             return;
           }
-          setVal(writeSeat(order, { lorryId }, () => setVal(chosen)) ? picked : chosen);
+          setVal(writeSeat(order, { lorryId }, () => setVal(chosen), null) ? picked : chosen);
         }}
       />
     </span>
@@ -517,7 +517,7 @@ function HelperPickCell({ order, helpers, onSchedule, writeSeat, slot }: {
             return;
           }
           const seat = slot === 1 ? { helper1Id: helperId } : { helper2Id: helperId };
-          setVal(writeSeat(order, seat, () => setVal(chosen)) ? picked : chosen);
+          setVal(writeSeat(order, seat, () => setVal(chosen), null) ? picked : chosen);
         }}
       />
     </span>
@@ -849,7 +849,7 @@ export function DeliveryPlanningBoard({
       } else if (!isDp(o) && !latestDoId(o.delivery_orders)) {
         noDo += 1;
       } else {
-        writeCrewSeat(o, seats, undefined, saved);
+        writeCrewSeat(o, seats, null, saved);
       }
     }
     if (noDo > 0) void notify({ title: 'Some rows skipped', body: `${noDo} row${noDo === 1 ? ' has' : 's have'} no delivery order yet, so crew cannot be saved there. Create the DO first, then paste again.` });
