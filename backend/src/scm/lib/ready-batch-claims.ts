@@ -3,8 +3,9 @@ import { scopeToCompany } from './companyScope';
 import { chunkIn } from './paginate-all';
 import { effectiveSoDelivery } from '../shared';
 
-/** Order statuses on which a READY line no longer reserves stock, shared with
- *  GET /inventory/reservations. DRAFT is absent: a draft order still reserves.
+/** Order statuses on which a READY line no longer reserves stock — the same
+ *  five GET /inventory/reservations uses (pinned equal in duplicatedDecisionPins).
+ *  DRAFT is absent: a draft order still reserves.
  *  Includes CANCELLED and CLOSED, so a claim read through this never names a
  *  dead order. */
 export const READY_CLAIM_SO_DONE: ReadonlySet<string> = new Set(['DELIVERED', 'INVOICED', 'CLOSED', 'CANCELLED', 'SHIPPED']);

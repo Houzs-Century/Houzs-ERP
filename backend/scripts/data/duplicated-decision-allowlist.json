@@ -252,8 +252,8 @@
     },
     {
       "check": "D1",
-      "key": "CANCELLED,CLOSED,DELIVERED,INVOICED,SHIPPED|backend/src/scm/routes/inventory.ts backend/src/scm/routes/mfg-sales-orders.ts frontend/src/vendor/scm/lib/so-detail-gates.ts",
-      "why": "SO \"DONE\" AT FIVE STATUSES: inventory.ts's second SO_DONE, the amendment terminal check in mfg-sales-orders.ts and so-detail-gates.ts's LOCKED_STATUSES. PINNED by backend/tests/duplicatedDecisionPins.test.ts, which asserts the exact membership of all three live spellings (four, five and six) so the count cannot quietly become a fourth while the owner's ruling on DRAFT and SHIPPED is outstanding. MUST NOT be merged in this run — so-terminal-states.ts:29-34 and inventory.ts:542-548 both say so from both ends."
+      "key": "CANCELLED,CLOSED,DELIVERED,INVOICED,SHIPPED|backend/src/scm/lib/ready-batch-claims.ts backend/src/scm/routes/inventory.ts backend/src/scm/routes/mfg-sales-orders.ts frontend/src/vendor/scm/lib/so-detail-gates.ts",
+      "why": "SO \"DONE\" AT FIVE STATUSES: inventory.ts's second SO_DONE, the amendment terminal check in mfg-sales-orders.ts and so-detail-gates.ts's LOCKED_STATUSES. PINNED by backend/tests/duplicatedDecisionPins.test.ts, which asserts the exact membership of all three live spellings (four, five and six) so the count cannot quietly become a fourth while the owner's ruling on DRAFT and SHIPPED is outstanding. MUST NOT be merged in this run — so-terminal-states.ts:29-34 and inventory.ts:542-548 both say so from both ends. FOURTH home 2026-12-01: READY_CLAIM_SO_DONE in lib/ready-batch-claims.ts, the same reservations question read for one PO batch (Assigned SO follows the goods); pinned equal to inventory.ts's five in duplicatedDecisionPins.test.ts."
     },
     {
       "check": "D1",
@@ -1999,6 +1999,11 @@
       "check": "D2",
       "key": "CANCELLED,CONFIRMED,DRAFT ~ CANCELLED,CONFIRMED,DRAFT,ON HOLD",
       "why": "Status TAB labels of the Goods Receipt list as read off the screen for the AI Connector screen map, vs the SO mirror's canonical statuses (so-mirror.ts). Different documents; the screen map only records what the page shows."
+    },
+    {
+      "check": "D2",
+      "key": "GRN,PI,PO ~ GRN,PI,PO,PR",
+      "why": "TWO DIFFERENT QUESTIONS: po-so-coverage.ts TYPES are the purchase docs that have an Assigned SO route (no Purchase Return route exists); document-flow.ts PURCHASE_ANCHORS are the map anchors whose parent PO's goods trace is drawn, and a Purchase Return map has a parent PO too."
     },
     {
       "check": "D2",
