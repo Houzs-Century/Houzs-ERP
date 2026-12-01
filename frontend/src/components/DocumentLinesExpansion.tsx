@@ -54,7 +54,8 @@ const fmtRm = (centi: number): string => fmtSen(centi);
    Decision (docs/modules/purchase-order.md, owner 2026-08-06): soft until DO,
    hard from DO. Anything pre-DO is soft and must not dress as execution:
    - ANCHORED  (source 'delivered'): a DO shipped these goods — hard history,
-     solid accent chip, unchanged.
+     solid accent chip, unchanged. Source 'reserved' (a live SO line holds the
+     PO's batch on the shelf) wears the same dress: it is where the goods ARE.
    - PROVENANCE (source 'linked', the stored PO→SO raise-link): records why we
      bought, NOT the live assignment — muted tone, never the word "Locked".
    - FLOATING  (source 'mrp' / locked:false): the live MRP allocation,
@@ -66,9 +67,12 @@ export type AssignmentTreatment = "anchored" | "provenance" | "floating";
 export const assignmentTreatment = (a: OriginAssignment): AssignmentTreatment =>
   a.locked === false || a.source === "mrp"
     ? "floating"
-    : a.source === "delivered"
+    : a.source === "delivered" || a.source === "reserved"
       ? "anchored"
       : "provenance";
+
+export const RESERVED_ASSIGNMENT_TITLE =
+  "Stock held for this Sales Order - the purchase order's goods are on the shelf, reserved for it";
 
 export const FLOATING_ASSIGNMENT_TITLE =
   "Assigned by MRP now - it moves if MRP gives the goods to another order. The SO it was raised for is the SO Doc No. column.";
@@ -78,7 +82,9 @@ export const assignmentTitle = (a: OriginAssignment, sourceLinked?: boolean): st
     case "floating":
       return FLOATING_ASSIGNMENT_TITLE;
     case "anchored":
-      return "Delivered — this line's goods shipped against this Sales Order (anchored history)";
+      return a.source === "reserved"
+        ? RESERVED_ASSIGNMENT_TITLE
+        : "Delivered — this line's goods shipped against this Sales Order (anchored history)";
     default:
       return sourceLinked === false
         ? "This Sales Order is an MRP allocation — no stored link on the purchase order line"
@@ -225,6 +231,11 @@ export function ChipOverflow({ chips, limit = 4 }: { chips: ReactNode[]; limit?:
    the earlier rule: the multiplier only when qty > 1 ("x1" is noise there). */
 export const showDeliveredQty = (qty: number, chipCount: number): boolean =>
   chipCount > 1 || qty > 1;
+
+/* Units with each Assigned SO when the goods are split (owner 2026-12-01:
+   "if split across several, list them with qty") — the Delivered chips' rule. */
+export const assignmentQtySuffix = (a: OriginAssignment, chipCount: number): string | null =>
+  a.qty != null && a.qty > 0 && showDeliveredQty(a.qty, chipCount) ? ` x${a.qty}` : null;
 
 function buildGrid(opts: { assign: boolean; delivered: boolean; sourcePo: boolean; paired: boolean }): {
   cols: string;
@@ -588,12 +599,12 @@ export function DocumentLinesExpansion({
                           className={cn(base, tone, "hover:border-accent hover:text-accent")}
                         >
                           {a.soDocNo}
-                          
+                          {assignmentQtySuffix(a, assigned.length) && <span className="text-ink-muted">{assignmentQtySuffix(a, assigned.length)}</span>}
                         </button>
                       ) : (
                         <span key={a.soDocNo} title={title} className={cn(base, tone)}>
                           {a.soDocNo}
-                          
+                          {assignmentQtySuffix(a, assigned.length) && <span className="text-ink-muted">{assignmentQtySuffix(a, assigned.length)}</span>}
                         </span>
                       );
                     })
@@ -733,7 +744,7 @@ export function AssignedSoCell({
     const label = (
       <>
         {a.soDocNo}
-        
+        {!provSlot && assignmentQtySuffix(a, list.length) && <span className="text-ink-muted">{assignmentQtySuffix(a, list.length)}</span>}
       </>
     );
     const title = provSlot ? assignmentTitle(a) : assignmentTitle(a, sourceLinked);

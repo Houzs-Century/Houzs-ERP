@@ -10,8 +10,9 @@ export type FlowEdgeKind = 'full' | 'partial' | 'value' | 'payment';
 /* "Soft until DO, hard from DO" (owner 2026-08-06): every stored edge is either
    a vertical execution FK ('chain' — anchored history, solid) or the SO ▶ PO
    raise-link ('provenance' — why we bought, binds no execution; muted).
-   Optional so a response from an older backend degrades to the kind colours. */
-export type FlowEdgeLinkage = 'chain' | 'provenance';
+   'shipped' (PO ▶ DO) and 'reserved' (PO ▶ SO) say where the PO's goods
+   actually went, traced by batch (owner 2026-12-01). Optional so a response from an older backend degrades to the kind colours. */
+export type FlowEdgeLinkage = 'chain' | 'provenance' | 'shipped' | 'reserved';
 export type FlowNode = {
   key: string;
   type: FlowNodeType;
@@ -52,7 +53,8 @@ export type OriginAssignment = {
   soDocNo: string;
   deliveryDate: string | null;
   locked?: boolean;
-  source?: 'delivered' | 'linked' | 'mrp';
+  source?: 'delivered' | 'reserved' | 'linked' | 'mrp';
+  qty?: number;
 };
 export type SkuOrigin = {
   itemCode: string;
@@ -67,6 +69,21 @@ export type PoSoCoverageResp = {
   poId: string | null;
   origins: SkuOrigin[];
   delivered?: SkuDelivered[];
+  onShelf?: ShelfStock[];
+};
+export type ShelfStock = { itemCode: string; warehouse: string; qty: number };
+
+/** Where one PO line's goods are now (owner 2026-12-01): the SOs holding them
+ *  (shipped / held / still to come), else the warehouses the batch sits in.
+ *  `null` while the coverage read has not answered. */
+export type LineWhereNow = { sos: OriginAssignment[]; shelf: ShelfStock[] } | null;
+export const lineWhereNow = (resp: PoSoCoverageResp | undefined, itemCode: string | null | undefined): LineWhereNow => {
+  if (!resp) return null;
+  const code = (itemCode ?? '').trim();
+  return {
+    sos: resp.origins.find((o) => o.itemCode === code)?.assignments ?? [],
+    shelf: (resp.onShelf ?? []).filter((x) => x.itemCode === code),
+  };
 };
 
 export const usePoSoCoverage = (type: 'po' | 'grn' | 'pi' | null, id: string | null) =>
@@ -131,6 +148,18 @@ export const floatingSoDocNos = (resp: PoSoCoverageResp | undefined): string[] =
   for (const o of resp?.origins ?? []) {
     for (const a of o.assignments ?? []) {
       if (a.source === 'mrp' && a.soDocNo) docs.add(a.soDocNo);
+    }
+  }
+  return [...docs];
+};
+
+/** The SOs this purchase doc's goods are with NOW — shipped on their DO or held
+ *  for them on the shelf (owner 2026-12-01), newest first as the backend sends. */
+export const goodsSoDocNos = (resp: PoSoCoverageResp | undefined): string[] => {
+  const docs = new Set<string>();
+  for (const o of resp?.origins ?? []) {
+    for (const a of o.assignments) {
+      if ((a.source === 'delivered' || a.source === 'reserved') && a.soDocNo) docs.add(a.soDocNo);
     }
   }
   return [...docs];

@@ -130,3 +130,21 @@ describe('parsePoNoteSos (the pre-MRP "From SOs: …" fallback)', () => {
     expect(parsePoNoteSos(undefined)).toEqual([]);
   });
 });
+
+describe('buildPoChainNodes — where the goods are now (owner 2026-12-01)', () => {
+  it('the SO a DO took the goods for leads the slot, naming the DO, with the bought-for SO as a reference', () => {
+    const nodes = buildPoChainNodes(header, ['2990-SO-2606-001'], [], [], [], openAll, [], {
+      sos: ['2990-SO-2610-042'], dos: ['2990-DO-2611-008'],
+    });
+    const so = cell(nodes, 'Sales Order');
+    expect(so.doc).toBe('2990-SO-2610-042');
+    expect(so.meta).toBe('Goods shipped on 2990-DO-2611-008 · raised for 2990-SO-2606-001 — tap');
+    expect(so.state).toBe('done');
+  });
+
+  it('held on the shelf for an order -> "Stock held for it"', () => {
+    const nodes = buildPoChainNodes(header, [], [], [], [], openAll, [], { sos: ['SO-C'], dos: [] });
+    expect(cell(nodes, 'Sales Order').doc).toBe('SO-C');
+    expect(cell(nodes, 'Sales Order').meta).toBe('Stock held for it — tap');
+  });
+});

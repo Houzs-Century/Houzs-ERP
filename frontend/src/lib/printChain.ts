@@ -139,7 +139,7 @@ const merge = (own: PrintTarget, parts: Array<PrintTarget[] | Capped>): PrintCha
   return { own, related, hidden };
 };
 
-type AssignedSo = { soDocNo: string; source?: "delivered" | "linked" | "mrp" };
+type AssignedSo = { soDocNo: string; source?: "delivered" | "reserved" | "linked" | "mrp" };
 const boundSos = (xs: Wire<AssignedSo>): PrintTarget[] => {
   const seen = new Set<string>();
   const out: PrintTarget[] = [];

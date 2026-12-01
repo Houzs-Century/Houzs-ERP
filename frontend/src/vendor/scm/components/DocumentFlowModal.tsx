@@ -63,13 +63,20 @@ const EDGE_COLOR: Record<FlowEdgeKind, string> = {
 };
 const PROVENANCE_COLOR = '#94a3b8';
 const FLOATING_COLOR = '#7c3aed';
+const GOODS_COLOR = '#0d9488';
 const PROVENANCE_TITLE = 'Bought for — procurement provenance';
 const FLOATING_TITLE = 'Live MRP pairing — recomputed on every view; may change';
+/* Owner 2026-12-01: where the PO's goods actually went, apart from what it was bought for. */
+const GOODS_TITLE: Record<'shipped' | 'reserved', string> = {
+  shipped: "Goods shipped on — this Delivery Order took the purchase order's goods",
+  reserved: "Stock held for — this Sales Order holds the purchase order's goods on the shelf",
+};
 const LEGEND: Array<{ key: string; color: string; label: string; dashed?: boolean }> = [
   { key: 'full', color: EDGE_COLOR.full, label: 'Full Transfer' },
   { key: 'partial', color: EDGE_COLOR.partial, label: 'Partial Transfer' },
   { key: 'payment', color: EDGE_COLOR.payment, label: 'Payment' },
   { key: 'provenance', color: PROVENANCE_COLOR, label: 'Bought for (provenance)' },
+  { key: 'goods', color: GOODS_COLOR, label: 'Goods shipped on / stock held for' },
   { key: 'floating', color: FLOATING_COLOR, label: 'Live MRP pairing (floating)', dashed: true },
 ];
 
@@ -174,7 +181,7 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
             <div style={{ position: 'relative', width, height, margin: 'auto' }}>
               <svg width={width} height={height} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
                 <defs>
-                  {Object.entries({ ...EDGE_COLOR, provenance: PROVENANCE_COLOR, floating: FLOATING_COLOR }).map(([k, color]) => (
+                  {Object.entries({ ...EDGE_COLOR, provenance: PROVENANCE_COLOR, floating: FLOATING_COLOR, goods: GOODS_COLOR }).map(([k, color]) => (
                     <marker key={k} id={`arrow-${k}`} markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth">
                       <path d="M0,0 L7,3 L0,6 Z" fill={color} />
                     </marker>
@@ -186,16 +193,21 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
                   const x1 = p.x + NODE_W, y1 = p.y + NODE_H / 2;
                   const x2 = ch.x, y2 = ch.y + NODE_H / 2;
                   const mx = (x1 + x2) / 2;
-                  const provenance = e.linkage === 'provenance' || (e.linkage == null && e.kind === 'value');
+                  const goods = e.linkage === 'shipped' || e.linkage === 'reserved' ? e.linkage : null;
+                  const provenance = !goods && (e.linkage === 'provenance' || (e.linkage == null && e.kind === 'value'));
+                  const stroke = goods ? GOODS_COLOR : provenance ? PROVENANCE_COLOR : EDGE_COLOR[e.kind];
+                  const marker = goods ? 'goods' : provenance ? 'provenance' : e.kind;
+                  const title = goods ? GOODS_TITLE[goods] : provenance ? PROVENANCE_TITLE : null;
                   return (
                     <path
                       key={i}
                       d={`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2 - 2} ${y2}`}
-                      fill="none" stroke={provenance ? PROVENANCE_COLOR : EDGE_COLOR[e.kind]} strokeWidth={2}
-                      markerEnd={`url(#arrow-${provenance ? 'provenance' : e.kind})`}
-                      style={provenance ? { pointerEvents: 'stroke' } : undefined}
+                      fill="none" stroke={stroke} strokeWidth={2}
+                      strokeDasharray={goods === 'reserved' ? '3 4' : undefined}
+                      markerEnd={`url(#arrow-${marker})`}
+                      style={title ? { pointerEvents: 'stroke' } : undefined}
                     >
-                      {provenance && <title>{PROVENANCE_TITLE}</title>}
+                      {title && <title>{title}</title>}
                     </path>
                   );
                 })}

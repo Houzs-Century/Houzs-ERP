@@ -1,0 +1,268 @@
+/* ---------------------------------------------------------------------------
+   po-goods-trace — where a Purchase Order's received goods ARE now, by SKU.
+
+   Owner 2026-12-01: 2990-PO-2606-010 was bought for 2990-SO-2606-001 (later
+   cancelled). Its goods went out on 2990-DO-2607-012, came back to stock when
+   that DO was cancelled, and left again on 2990-DO-2611-008 for
+   2990-SO-2610-042. The PO kept naming the cancelled order because the shipped
+   trace still counted the cancelled DO's consumption.
+
+   Two hops, both batch-traced (batch_no = the PO number, mig 0120) and both
+   company-scoped:
+     shipped  — DO OUT movements / lot consumptions of this PO's batch
+                (tracePoDeliveredLedger, the one ledger pass the Delivered column
+                reads) -> the DO line's SO. A CANCELLED DO did not deliver and a
+                CANCELLED SO is never an answer. A CLOSED SO still counts here:
+                what was delivered on it stands (docs/modules/sales-order.md).
+     reserved — a live READY SO line pinned to this batch
+                (readyBatchClaims, the reservations route's batch rule).
+   Consumers: po-so-coverage (Assigned SO, list + drill + mobile) and
+   document-flow (the Relationship Map's "goods shipped on" / "stock held for").
+   ------------------------------------------------------------------------- */
+import type { Context } from 'hono';
+import { scopeToCompany } from './companyScope';
+import { chunkIn } from './paginate-all';
+import { tracePoDeliveredLedger, type PoDeliveredLedger } from './source-po-trace';
+import { readyBatchClaims, type ReadyBatchClaim } from './ready-batch-claims';
+import { computeVariantKey, effectiveSoDelivery, type VariantAttrs } from '../shared';
+
+export type ShippedHop = {
+  itemCode: string;
+  soDocNo: string;
+  doId: string;
+  doNo: string;
+  qty: number;
+  at: string | null;
+};
+export type ReservedHop = { itemCode: string; soDocNo: string; soItemId: string; qty: number };
+export type PoGoodsWhere = { shipped: ShippedHop[]; reserved: ReservedHop[] };
+export type PoGoodsTrace = {
+  byPo: Map<string, PoGoodsWhere>;
+  deliveryDateBySo: Map<string, string | null>;
+};
+
+export type TraceDoHeader = { doNo: string; soDocNo: string | null; status: string | null; at: string | null };
+export type TraceDoLine = {
+  delivery_order_id: string;
+  so_item_id: string | null;
+  item_code: string | null;
+  item_group: string | null;
+  variants: VariantAttrs | null;
+  qty: number | null;
+};
+
+const isCancelled = (s: string | null | undefined): boolean => (s ?? '').toUpperCase() === 'CANCELLED';
+
+/** Pure: the shipped hops per PO from one ledger pass. `doHeaders` holds only
+ *  the active company's DOs (a foreign DO is absent and never counts);
+ *  `shippableSos` the SOs that may be named (company-owned, not cancelled).
+ *  Qty per (DO, SKU) comes from the ledger and is spread over that DO's lines
+ *  in the PO's buckets, line qty first, so a DO merging two SOs splits honestly.
+ *  Newest DO first. */
+export function shippedHopsFromLedger(
+  poNumbers: string[],
+  ledger: Pick<PoDeliveredLedger, 'bucketsByPo' | 'qtyByPoDoCode'>,
+  doHeaders: Map<string, TraceDoHeader>,
+  doLines: TraceDoLine[],
+  soDocBySoItem: Map<string, string>,
+  shippableSos: Set<string>,
+): Map<string, ShippedHop[]> {
+  const linesByDo = new Map<string, TraceDoLine[]>();
+  for (const l of doLines) {
+    const arr = linesByDo.get(l.delivery_order_id) ?? [];
+    arr.push(l);
+    linesByDo.set(l.delivery_order_id, arr);
+  }
+  const out = new Map<string, ShippedHop[]>();
+  for (const po of poNumbers) {
+    const buckets = ledger.bucketsByPo.get(po);
+    if (!buckets || buckets.size === 0) continue;
+    const variantsByDoCode = new Map<string, Set<string>>();
+    for (const k of buckets) {
+      const [doId, code, vk = ''] = k.split('::');
+      if (!doId || !code) continue;
+      const key = `${doId}::${code}`;
+      const set = variantsByDoCode.get(key) ?? new Set<string>();
+      set.add(vk);
+      variantsByDoCode.set(key, set);
+    }
+    const hops = new Map<string, ShippedHop>();
+    for (const [key, vks] of variantsByDoCode) {
+      const [doId, code] = key.split('::') as [string, string];
+      const hdr = doHeaders.get(doId);
+      if (!hdr || isCancelled(hdr.status)) continue;
+      let left = Number(ledger.qtyByPoDoCode.get(po)?.get(doId)?.get(code) ?? 0);
+      if (left <= 0) continue;
+      const lines = (linesByDo.get(doId) ?? []).filter((l) =>
+        (l.item_code ?? '').trim() === code
+        && vks.has(computeVariantKey(l.item_group, l.variants)));
+      const targets: Array<{ soDocNo: string; cap: number }> = [];
+      for (const l of lines) {
+        const so = (l.so_item_id ? soDocBySoItem.get(l.so_item_id) : null) ?? hdr.soDocNo;
+        if (so && shippableSos.has(so)) targets.push({ soDocNo: so, cap: Math.max(Number(l.qty ?? 0), 0) });
+      }
+      if (targets.length === 0 && lines.length === 0 && hdr.soDocNo && shippableSos.has(hdr.soDocNo)) {
+        targets.push({ soDocNo: hdr.soDocNo, cap: left });
+      }
+      targets.forEach((t, i) => {
+        if (left <= 0) return;
+        const take = i === targets.length - 1 ? left : Math.min(t.cap, left);
+        if (take <= 0) return;
+        left -= take;
+        const hk = `${code}::${t.soDocNo}::${doId}`;
+        const prev = hops.get(hk);
+        if (prev) prev.qty += take;
+        else hops.set(hk, { itemCode: code, soDocNo: t.soDocNo, doId, doNo: hdr.doNo, qty: take, at: hdr.at });
+      });
+    }
+    if (hops.size > 0) {
+      out.set(po, [...hops.values()].sort((a, b) =>
+        (b.at ?? '').localeCompare(a.at ?? '') || b.doNo.localeCompare(a.doNo, undefined, { numeric: true })));
+    }
+  }
+  return out;
+}
+
+/** Pure: READY batch pins -> reserved hops per PO (the batch IS the PO number). */
+export function reservedHopsFromClaims(claims: ReadyBatchClaim[]): Map<string, ReservedHop[]> {
+  const out = new Map<string, ReservedHop[]>();
+  for (const cl of claims) {
+    if (cl.qty <= 0) continue;
+    const arr = out.get(cl.batchNo) ?? [];
+    arr.push({ itemCode: cl.itemCode, soDocNo: cl.soDocNo, soItemId: cl.soItemId, qty: cl.qty });
+    out.set(cl.batchNo, arr);
+  }
+  return out;
+}
+
+type SoHeader = { doc_no: string; status: string | null; customer_delivery_date: string | null; amended_delivery_date: string | null };
+
+/** Where each PO's goods are now. Batched across `poNumbers` (one pass for a
+ *  whole list page); every DO / SO read is company-scoped. Throws on a failed
+ *  read so the caller can tell "unknown" from "nowhere". */
+export async function tracePoGoods(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
+  sb: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
+  c: Context<any>,
+  poNumbers: string[],
+  ledgerIn: Promise<PoDeliveredLedger> | null,
+): Promise<PoGoodsTrace> {
+  const pos = [...new Set(poNumbers.filter(Boolean))];
+  const byPo = new Map<string, PoGoodsWhere>();
+  const deliveryDateBySo = new Map<string, string | null>();
+  if (pos.length === 0) return { byPo, deliveryDateBySo };
+
+  const [ledger, claims] = await Promise.all([
+    ledgerIn ?? tracePoDeliveredLedger(sb, pos),
+    readyBatchClaims(sb, c, pos),
+  ]);
+
+  const doIds = [...ledger.doIds];
+  const doHeaders = new Map<string, TraceDoHeader>();
+  const doLines: TraceDoLine[] = [];
+  if (doIds.length > 0) {
+    const [hdrRes, lineRes] = await Promise.all([
+      chunkIn<{ id: string; do_number: string | null; so_doc_no: string | null; status: string | null; do_date: string | null; created_at: string | null }>(
+        doIds, (batch, from, to) => scopeToCompany(
+          sb.from('delivery_orders').select('id, do_number, so_doc_no, status, do_date, created_at'), c,
+        ).in('id', batch).order('id').range(from, to)),
+      chunkIn<TraceDoLine & { id: string }>(
+        doIds, (batch, from, to) => scopeToCompany(
+          sb.from('delivery_order_items').select('id, delivery_order_id, so_item_id, item_code, item_group, variants, qty'), c,
+        ).in('delivery_order_id', batch).order('id').range(from, to)),
+    ]);
+    if (hdrRes.error) throw new Error(`delivery_orders read failed: ${hdrRes.error.message}`);
+    if (lineRes.error) throw new Error(`delivery_order_items read failed: ${lineRes.error.message}`);
+    for (const d of hdrRes.data) {
+      doHeaders.set(d.id, { doNo: d.do_number ?? d.id, soDocNo: d.so_doc_no, status: d.status, at: d.do_date ?? d.created_at });
+    }
+    for (const l of lineRes.data) if (doHeaders.has(l.delivery_order_id)) doLines.push(l);
+  }
+
+  const soItemIds = [...new Set(doLines.map((l) => l.so_item_id).filter((x): x is string => !!x))];
+  const soDocBySoItem = new Map<string, string>();
+  if (soItemIds.length > 0) {
+    const { data, error } = await chunkIn<{ id: string; doc_no: string | null }>(soItemIds, (batch, from, to) => scopeToCompany(
+      sb.from('mfg_sales_order_items').select('id, doc_no'), c,
+    ).in('id', batch).order('id').range(from, to));
+    if (error) throw new Error(`mfg_sales_order_items read failed: ${error.message}`);
+    for (const r of data) if (r.doc_no) soDocBySoItem.set(r.id, r.doc_no);
+  }
+
+  const wantedSos = [...new Set([
+    ...soDocBySoItem.values(),
+    ...[...doHeaders.values()].map((h) => h.soDocNo).filter((x): x is string => !!x),
+  ])];
+  const shippableSos = new Set<string>();
+  if (wantedSos.length > 0) {
+    const { data, error } = await chunkIn<SoHeader>(wantedSos, (batch, from, to) => scopeToCompany(
+      sb.from('mfg_sales_orders').select('doc_no, status, customer_delivery_date, amended_delivery_date'), c,
+    ).in('doc_no', batch).order('doc_no').range(from, to));
+    if (error) throw new Error(`mfg_sales_orders read failed: ${error.message}`);
+    for (const h of data) {
+      if (isCancelled(h.status)) continue;
+      shippableSos.add(h.doc_no);
+      deliveryDateBySo.set(h.doc_no, effectiveSoDelivery(h));
+    }
+  }
+  for (const cl of claims) deliveryDateBySo.set(cl.soDocNo, cl.deliveryDate);
+
+  const shipped = shippedHopsFromLedger(pos, ledger, doHeaders, doLines, soDocBySoItem, shippableSos);
+  const reserved = reservedHopsFromClaims(claims);
+  for (const po of pos) {
+    const s = shipped.get(po) ?? [];
+    const r = reserved.get(po) ?? [];
+    if (s.length > 0 || r.length > 0) byPo.set(po, { shipped: s, reserved: r });
+  }
+  return { byPo, deliveryDateBySo };
+}
+
+/** Units of a PO's batch still on a shelf, per SKU and warehouse — the
+ *  "Stock (KL SERVICE)" answer when nothing holds them. Company-scoped. */
+export type ShelfStock = { itemCode: string; warehouse: string; qty: number };
+
+/** Pure: open lots of one batch -> per (SKU, warehouse) quantities. */
+export function shelfStockFromLots(
+  lots: Array<{ item_code: string | null; warehouse_id: string | null; qty_remaining: number | null }>,
+  warehouseNameById: Map<string, string>,
+): ShelfStock[] {
+  const byKey = new Map<string, ShelfStock>();
+  for (const l of lots) {
+    const itemCode = (l.item_code ?? '').trim();
+    const qty = Number(l.qty_remaining ?? 0);
+    if (!itemCode || qty <= 0) continue;
+    const warehouse = (l.warehouse_id ? warehouseNameById.get(l.warehouse_id) : null) ?? 'Unknown warehouse';
+    const key = `${itemCode}::${warehouse}`;
+    const prev = byKey.get(key);
+    if (prev) prev.qty += qty;
+    else byKey.set(key, { itemCode, warehouse, qty });
+  }
+  return [...byKey.values()].sort((a, b) => a.itemCode.localeCompare(b.itemCode) || a.warehouse.localeCompare(b.warehouse));
+}
+
+/** Where a PO's batch sits on the shelf now. Throws on a failed read. */
+export async function shelfStockOfPo(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
+  sb: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
+  c: Context<any>,
+  poNumber: string,
+): Promise<ShelfStock[]> {
+  if (!poNumber) return [];
+  const lots = await chunkIn<{ id: string; item_code: string | null; warehouse_id: string | null; qty_remaining: number | null }>(
+    [poNumber], (batch, from, to) => scopeToCompany(
+      sb.from('v_inventory_lots_open').select('id, item_code, warehouse_id, qty_remaining').gt('qty_remaining', 0), c,
+    ).in('batch_no', batch).order('id').range(from, to));
+  if (lots.error) throw new Error(`open lots read failed: ${lots.error.message}`);
+  const whIds = [...new Set(lots.data.map((l) => l.warehouse_id).filter((x): x is string => !!x))];
+  const names = new Map<string, string>();
+  if (whIds.length > 0) {
+    const whs = await chunkIn<{ id: string; code: string | null; name: string | null }>(whIds, (batch, from, to) => scopeToCompany(
+      sb.from('warehouses').select('id, code, name'), c,
+    ).in('id', batch).order('id').range(from, to));
+    if (whs.error) throw new Error(`warehouses read failed: ${whs.error.message}`);
+    for (const w of whs.data) names.set(w.id, (w.name ?? '').trim() || (w.code ?? '').trim() || w.id);
+  }
+  return shelfStockFromLots(lots.data, names);
+}

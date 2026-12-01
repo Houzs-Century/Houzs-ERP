@@ -26,6 +26,7 @@ import { isStockBucket } from '../lib/stock-bucket';
 import { mytDayWindow } from '../lib/my-time';
 import { NETTING_EMBED, deliveredReturnedBySoItem, nettingFromEmbedded, type EmbeddedDemandLine } from '../lib/inventory-netting';
 import { masterPostcodeError } from '../shared/master-postcode-rule';
+import { isLiveReadyClaimStatus } from '../lib/ready-batch-claims';
 
 /* FINANCE GATE — owner decision 2026-08-13, asked directly: "加财务门,仓管看
    不到成本".
@@ -1194,7 +1195,6 @@ inventory.get('/reservations', async (c) => {
     }
   }
 
-  const SO_DONE = new Set(['DELIVERED', 'INVOICED', 'CLOSED', 'CANCELLED', 'SHIPPED']);
   type SoJoin = {
     created_at: string | null; status: string | null;
     customer_delivery_date?: string | null; amended_delivery_date?: string | null;
@@ -1222,7 +1222,7 @@ inventory.get('/reservations', async (c) => {
     if (res.error) return c.json({ error: 'load_failed', reason: res.error.message }, 500);
     readyRows = (res.data ?? []).filter((r) => {
       const so = Array.isArray(r.so) ? r.so[0] : r.so;
-      return so != null && !SO_DONE.has((so.status ?? '').toUpperCase());
+      return so != null && isLiveReadyClaimStatus(so.status);
     });
   }
 

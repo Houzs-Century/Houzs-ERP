@@ -64,9 +64,11 @@ export type MobileMapCard = {
 export type MobileMapPairing = {
   soDocNo: string;
   poLabel: string;
-  identity: "provenance" | "floating";
+  identity: MobilePairingIdentity;
   soNav: FlowDocNav | null;
+  via: string | null;
 };
+export type MobilePairingIdentity = "shipped" | "reserved" | "provenance" | "floating";
 
 export type MobileMapModel = {
   sales: MobileMapCard[][];
@@ -141,6 +143,7 @@ export const flowDocNav = (node: Pick<FlowNode, "type" | "id">): FlowDocNav | nu
 
 const isProvenanceEdge = (e: FlowEdge): boolean =>
   e.linkage === "provenance" || (e.linkage == null && e.kind === "value");
+const isGoodsEdge = (e: FlowEdge): boolean => e.linkage === "shipped" || e.linkage === "reserved";
 
 type FlowResp = {
   nodes: FlowNode[];
@@ -172,7 +175,7 @@ export function buildMobileMapModel(
   const chainParents = new Map<string, FlowNode[]>();
   const partialInto = new Set<string>();
   for (const e of edges) {
-    if (isProvenanceEdge(e)) continue;
+    if (isProvenanceEdge(e) || isGoodsEdge(e)) continue;
     const from = byKey.get(e.from);
     if (!from || !byKey.has(e.to)) continue;
     const list = chainParents.get(e.to) ?? [];
@@ -215,23 +218,34 @@ export function buildMobileMapModel(
 
   const pairings: MobileMapPairing[] = [];
   const seen = new Set<string>();
-  const pushPairing = (fromKey: string, toKey: string, identity: "provenance" | "floating") => {
+  const pushPairing = (fromKey: string, toKey: string, identity: MobilePairingIdentity, via: string | null = null) => {
     const so = byKey.get(fromKey);
     const po = byKey.get(toKey);
     if (!so || !po) return;
-    const dedupe = `${identity}|${so.label}|${po.label}`;
+    const dedupe = `${identity}|${so.label}|${po.label}|${via ?? ""}`;
     if (seen.has(dedupe)) return;
     seen.add(dedupe);
-    pairings.push({ soDocNo: so.label, poLabel: po.label, identity, soNav: flowDocNav(so) });
+    pairings.push({ soDocNo: so.label, poLabel: po.label, identity, soNav: flowDocNav(so), via });
   };
+  /* Owner 2026-12-01: where the PO's goods went — the SO of the DO that took
+     them, or the SO holding them — reads before what the PO was bought for. */
+  for (const e of edges) {
+    if (e.linkage === "shipped") {
+      const doNode = byKey.get(e.to);
+      for (const p of chainParents.get(e.to) ?? []) {
+        if (p.type === "so") pushPairing(p.key, e.from, "shipped", doNode?.label ?? null);
+      }
+    } else if (e.linkage === "reserved") pushPairing(e.to, e.from, "reserved");
+  }
   for (const e of edges) {
     if (isProvenanceEdge(e)) pushPairing(e.from, e.to, "provenance");
   }
   for (const e of overlay.edges) pushPairing(e.from, e.to, "floating");
+  const RANK: Record<MobilePairingIdentity, number> = { shipped: 0, reserved: 1, provenance: 2, floating: 3 };
   pairings.sort((a, b) =>
     a.identity === b.identity
       ? a.soDocNo.localeCompare(b.soDocNo) || a.poLabel.localeCompare(b.poLabel)
-      : a.identity === "provenance" ? -1 : 1);
+      : RANK[a.identity] - RANK[b.identity]);
 
   return {
     sales: sales.filter((g) => g.length > 0),

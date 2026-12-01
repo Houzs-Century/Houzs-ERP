@@ -26,7 +26,7 @@ import { useCallback, useMemo } from 'react';
 import { useOpenDocInTab } from '../../lib/openDocInTab';
 import { useAuth } from '../../auth/AuthContext';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
-import { useDocumentFlow, usePoSoCoverage, floatingSoDocNos, type FlowNode, type FlowEdge } from '../../vendor/scm/lib/flow-queries';
+import { useDocumentFlow, usePoSoCoverage, floatingSoDocNos, goodsSoDocNos, type FlowNode, type FlowEdge } from '../../vendor/scm/lib/flow-queries';
 import { parseProvenanceNote } from '../../../../shared/src/vendor/shared/transfer-vocabulary';
 import type { ChainNode, AmendmentChip, PairingKind } from '../../components/scm-v2/DocumentRelationshipMapModal';
 import { useDocChoice, type DocChoiceApi } from './doc-choice';
@@ -61,6 +61,7 @@ export function buildPoChainNodes(
   prNodes: FlowNode[],
   gates: { canOpenSo: boolean; canOpenGrn: boolean; canOpenPi: boolean; canOpenPr: boolean },
   floatingSos: string[] = [],
+  goods: { sos: string[]; dos: string[] } = { sos: [], dos: [] },
 ): ChainNode[] {
   const gateMeta = (
     nodes: FlowNode[],
@@ -79,9 +80,15 @@ export function buildPoChainNodes(
      raised for is only a reference (owner 2026-11-19: a PO is a PO - our map
      had it the wrong way round). So MRP's SOs lead the slot and paint it done;
      with no MRP pairing the raise-links stand alone, as before. */
-  const assigned = floatingSos;
+  /* Owner 2026-12-01: where the goods ARE comes first — the order a DO took
+     them for, or the order holding them on the shelf — then MRP's assignment
+     of what is still to come. */
+  const assigned = [...new Set([...goods.sos, ...floatingSos])];
   const raisedOnly = soLabels.filter((d) => !assigned.includes(d));
   const allSo = assigned.length > 0 ? [...assigned, ...raisedOnly] : soLabels;
+  const raisedNote = raisedOnly.length > 0
+    ? ` · raised for ${raisedOnly.length === 1 ? raisedOnly[0] : `${raisedOnly.length} others`}`
+    : '';
   return [
     {
       type: 'Sales Order',
@@ -91,10 +98,12 @@ export function buildPoChainNodes(
           ? 'Stock buy — no source SO'
           : !gates.canOpenSo
             ? 'Sales document'
-            : assigned.length > 0
-              ? raisedOnly.length > 0
-                ? `Assigned by MRP · raised for ${raisedOnly.length === 1 ? raisedOnly[0] : `${raisedOnly.length} others`} — tap`
-                : 'Assigned by MRP — tap'
+            : goods.dos.length > 0
+              ? `Goods shipped on ${docCell(goods.dos, 'delivery orders', '')}${raisedNote} — tap`
+              : goods.sos.length > 0
+                ? `Stock held for it${raisedNote} — tap`
+                : assigned.length > 0
+                  ? `Assigned by MRP${raisedNote} — tap`
               : allSo.length === 1
                 ? 'Raised for — tap to open'
                 : 'Raised for — tap to list',
@@ -146,8 +155,9 @@ export function usePoRelationshipMap(header: PoRelationshipHeader | null): {
 
   const cov = usePoSoCoverage('po', poId);
   const floatingSos = useMemo(() => floatingSoDocNos(cov.data), [cov.data]);
+  const goodsSos = useMemo(() => goodsSoDocNos(cov.data), [cov.data]);
 
-  const { soNodes, grnNodes, piNodes, prNodes } = useMemo(() => {
+  const { soNodes, grnNodes, piNodes, prNodes, shippedDos } = useMemo(() => {
     const nodes: FlowNode[] = flow.data?.nodes ?? [];
     const edges: FlowEdge[] = flow.data?.edges ?? [];
     const anchorKey = poId ? `po:${poId}` : '';
@@ -156,8 +166,16 @@ export function usePoRelationshipMap(header: PoRelationshipHeader | null): {
     );
     const fromGrn = (type: FlowNode['type']) =>
       nodes.filter((n) => n.type === type && edges.some((e) => grnKeys.has(e.from) && e.to === n.key));
+    const backendSendsLinkage = edges.some((e) => e.linkage != null);
+    const raisedForKeys = new Set(
+      edges.filter((e) => e.to === anchorKey && e.linkage === 'provenance').map((e) => e.from),
+    );
+    const shippedKeys = new Set(
+      edges.filter((e) => e.from === anchorKey && e.linkage === 'shipped').map((e) => e.to),
+    );
     return {
-      soNodes: nodes.filter((n) => n.type === 'so'),
+      shippedDos: nodes.filter((n) => shippedKeys.has(n.key)).map((n) => n.label),
+      soNodes: nodes.filter((n) => n.type === 'so' && (!backendSendsLinkage || raisedForKeys.has(n.key))),
       grnNodes: nodes.filter((n) => grnKeys.has(n.key)),
       piNodes: fromGrn('pi'),
       prNodes: fromGrn('pr'),
@@ -179,12 +197,14 @@ export function usePoRelationshipMap(header: PoRelationshipHeader | null): {
   );
   const pairing = useMemo<{ kind: PairingKind } | null>(
     () =>
-      floatingSos.length > 0
-        ? { kind: 'floating' }
-        : soLabels.length > 0
-          ? { kind: 'provenance' }
-          : null,
-    [floatingSos, soLabels],
+      goodsSos.length > 0
+        ? null
+        : floatingSos.length > 0
+          ? { kind: 'floating' }
+          : soLabels.length > 0
+            ? { kind: 'provenance' }
+            : null,
+    [goodsSos, floatingSos, soLabels],
   );
 
   /* Amendments branch off this PO — BOTH kinds (owner 2026-07-27, "这个应该有
@@ -236,14 +256,14 @@ export function usePoRelationshipMap(header: PoRelationshipHeader | null): {
             canOpenGrn,
             canOpenPi,
             canOpenPr,
-          }, floatingSos)
+          }, floatingSos, { sos: goodsSos, dos: shippedDos })
         : [],
-    [header, soLabels, grnNodes, piNodes, prNodes, canOpenSo, canOpenGrn, canOpenPi, canOpenPr, floatingSos],
+    [header, soLabels, grnNodes, piNodes, prNodes, canOpenSo, canOpenGrn, canOpenPi, canOpenPr, floatingSos, goodsSos, shippedDos],
   );
 
   const onNodeClick = useCallback(
     (n: ChainNode): boolean => {
-      if (n.type === 'Sales Order' && (soLabels.length > 0 || floatOnlySos.length > 0)) {
+      if (n.type === 'Sales Order' && (soLabels.length > 0 || floatOnlySos.length > 0 || goodsSos.length > 0)) {
         if (!canOpenSo) {
           void notify({
             title: 'Sales Orders are not open to you',
@@ -259,24 +279,28 @@ export function usePoRelationshipMap(header: PoRelationshipHeader | null): {
           ? soNodes.map((so) => ({ id: so.id, label: so.label }))
           : noteSos.map((doc) => ({ id: doc, label: doc }));
         const raisedFor = new Set(storedRows.map((r) => r.label));
-        const mrpRows = floatingSos.map((doc) => ({
+        const goodsRows = goodsSos.map((doc) => ({
+          id: doc, label: doc,
+          sub: (shippedDos.length > 0 ? `Goods shipped on ${shippedDos.join(', ')}` : 'Holds the goods on the shelf') as string | null,
+        }));
+        const mrpRows = floatingSos.filter((doc) => !goodsSos.includes(doc)).map((doc) => ({
           id: doc, label: doc,
           sub: (raisedFor.has(doc) ? 'Assigned by MRP · raised for it too' : 'Assigned by MRP now') as string | null,
         }));
-        const refRows = storedRows.filter((r) => !floatingSos.includes(r.label)).map((r) => ({
+        const refRows = storedRows.filter((r) => !floatingSos.includes(r.label) && !goodsSos.includes(r.label)).map((r) => ({
           id: r.id, label: r.label,
-          sub: (floatingSos.length > 0 ? 'Raised for it · MRP gave the goods to another order' : 'Raised for it') as string | null,
+          sub: (floatingSos.length > 0 || goodsSos.length > 0 ? 'Raised for it · the goods went to another order' : 'Raised for it') as string | null,
         }));
-        const rows = [...mrpRows, ...refRows];
+        const rows = [...goodsRows, ...mrpRows, ...refRows];
         if (rows.length === 1) {
           openDoc(`/scm/sales-orders/${encodeURIComponent(rows[0]!.id)}`);
           return true;
         }
         openChoice({
-          title: mrpRows.length === 0 ? 'Raised for more than one sales order' : 'Sales orders for this PO',
-          intro: mrpRows.length === 0
+          title: mrpRows.length === 0 && goodsRows.length === 0 ? 'Raised for more than one sales order' : 'Sales orders for this PO',
+          intro: mrpRows.length === 0 && goodsRows.length === 0
             ? 'This PO was raised for several Sales Orders. Pick one to open it.'
-            : '"Assigned by MRP" is where the goods are going now; "Raised for it" is the order the PO was first bought for. Pick one to open it.',
+            : '"Goods shipped on" and "Holds the goods" are where the goods are now; "Assigned by MRP" is where the goods still to come are going; "Raised for it" is the order the PO was first bought for. Pick one to open it.',
           docs: rows.map((d) => ({ ...d, to: `/scm/sales-orders/${encodeURIComponent(d.id)}` })),
         });
         return false;
@@ -346,7 +370,7 @@ export function usePoRelationshipMap(header: PoRelationshipHeader | null): {
       }
       return false;
     },
-    [openDoc, notify, openChoice, soLabels, floatOnlySos, soNodes, noteSos, grnNodes, piNodes, prNodes, canOpenSo, canOpenGrn, canOpenPi, canOpenPr],
+    [openDoc, notify, openChoice, soLabels, floatOnlySos, goodsSos, shippedDos, soNodes, noteSos, grnNodes, piNodes, prNodes, canOpenSo, canOpenGrn, canOpenPi, canOpenPr],
   );
 
   return { nodes, onNodeClick, amendments, onAmendmentClick, pairing, choice, openChoice, closeChoice, pickChoice };

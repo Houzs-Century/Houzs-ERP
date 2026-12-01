@@ -31,6 +31,7 @@ export function buildGrnChainNodes(
   piNodes: FlowNode[],
   prNodes: FlowNode[],
   gates: { canOpenSo: boolean; canOpenPo: boolean; canOpenPi: boolean; canOpenPr: boolean },
+  shippedDos: string[] = [],
 ): ChainNode[] {
   const gateMeta = (
     nodes: FlowNode[],
@@ -54,9 +55,11 @@ export function buildGrnChainNodes(
           ? 'Stock buy — no source SO'
           : !gates.canOpenSo
             ? 'Sales document'
-            : soLabels.length === 1
-              ? 'Tap to open'
-              : 'Tap to list',
+            : shippedDos.length > 0
+              ? `Goods shipped on ${docCell(shippedDos, 'delivery orders', '')} — tap`
+              : soLabels.length === 1
+                ? 'Tap to open'
+                : 'Tap to list',
       state: soLabels.length > 0 ? 'done' : 'pending',
       actionable: soLabels.length > 0,
     },
@@ -100,7 +103,7 @@ export function useGrnRelationshipMap(header: GrnRelationshipHeader | null): {
   const grnId = header?.id ?? null;
   const flow = useDocumentFlow('grn', grnId);
 
-  const { soNodes, poNodes, piNodes, prNodes } = useMemo(() => {
+  const { soNodes, poNodes, piNodes, prNodes, shippedDos } = useMemo(() => {
     const nodes: FlowNode[] = flow.data?.nodes ?? [];
     const edges: FlowEdge[] = flow.data?.edges ?? [];
     const anchorKey = grnId ? `grn:${grnId}` : '';
@@ -109,8 +112,19 @@ export function useGrnRelationshipMap(header: GrnRelationshipHeader | null): {
     );
     const fromGrn = (type: FlowNode['type']) =>
       nodes.filter((n) => n.type === type && edges.some((e) => e.from === anchorKey && e.to === n.key));
+    /* Owner 2026-12-01: the orders the parent PO's goods went to lead the SO
+       slot — the DO that took them, or the order holding them on the shelf. */
+    const shippedKeys = new Set(
+      edges.filter((e) => parentPoKeys.has(e.from) && e.linkage === 'shipped').map((e) => e.to),
+    );
+    const goodsSoKeys = new Set([
+      ...edges.filter((e) => shippedKeys.has(e.to) && e.from.startsWith('so:')).map((e) => e.from),
+      ...edges.filter((e) => parentPoKeys.has(e.from) && e.linkage === 'reserved').map((e) => e.to),
+    ]);
+    const sos = nodes.filter((n) => n.type === 'so');
     return {
-      soNodes: nodes.filter((n) => n.type === 'so'),
+      shippedDos: nodes.filter((n) => shippedKeys.has(n.key)).map((n) => n.label),
+      soNodes: [...sos.filter((n) => goodsSoKeys.has(n.key)), ...sos.filter((n) => !goodsSoKeys.has(n.key))],
       poNodes: nodes.filter((n) => parentPoKeys.has(n.key)),
       piNodes: fromGrn('pi'),
       prNodes: fromGrn('pr'),
@@ -132,9 +146,9 @@ export function useGrnRelationshipMap(header: GrnRelationshipHeader | null): {
             canOpenPo,
             canOpenPi,
             canOpenPr,
-          })
+          }, shippedDos)
         : [],
-    [header, soLabels, poNodes, piNodes, prNodes, canOpenSo, canOpenPo, canOpenPi, canOpenPr],
+    [header, soLabels, poNodes, piNodes, prNodes, canOpenSo, canOpenPo, canOpenPi, canOpenPr, shippedDos],
   );
 
   const onNodeClick = useCallback(
@@ -144,7 +158,7 @@ export function useGrnRelationshipMap(header: GrnRelationshipHeader | null): {
           void notify({
             title: 'Sales Orders are not open to you',
             body:
-              `This receipt's goods were bought for ${soNodes.map((s) => s.label).join(', ')}. ` +
+              `This receipt's goods are linked to ${soNodes.map((s) => s.label).join(', ')}. ` +
               `Opening a Sales Order needs sales access — ask an admin if you need it.`,
           });
           return false;

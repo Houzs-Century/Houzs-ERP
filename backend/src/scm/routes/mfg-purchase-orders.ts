@@ -38,7 +38,8 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { readStatusCounts } from '../lib/status-counts';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
-import { SO_LINK_DEAD_STATUSES } from '../lib/release-so-po-allocations';
+import { SO_LINK_DEAD_SQL, SO_LINK_DEAD_STATUSES } from '../lib/release-so-po-allocations';
+import { chunkIn } from '../lib/paginate-all';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { loadSoWarehouseMasters, type SoWarehouseMasters, type SoWarehouseSource } from '../lib/so-warehouse';
 import { computeSoDrift, type DriftLine } from '../lib/so-po-drift';
@@ -507,6 +508,8 @@ mfgPurchaseOrders.get('/so-line-candidates', async (c) => {
 
 async function loadAllocationsForItems(
   sb: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
+  c: Context<any>,
   poItemIds: string[],
 ): Promise<Map<string, Array<AllocationRow & { so_doc_no: string | null }>>> {
   const out = new Map<string, Array<AllocationRow & { so_doc_no: string | null }>>();
@@ -530,6 +533,12 @@ async function loadAllocationsForItems(
         if (r.doc_no) soDocById.set(r.id, r.doc_no);
       }
     }
+    try {
+      const liveDocs = await liveSoDocNos(sb, c, [...new Set(soDocById.values())]);
+      for (const [k, doc] of soDocById) if (!liveDocs.has(doc)) soDocById.delete(k);
+    } catch (e) {
+      console.error('[mfg-purchase-orders] slice SO status read failed — slices keep their SO names:', e instanceof Error ? e.message : e);
+    }
     for (const r of rows) {
       const arr = out.get(r.purchase_order_item_id) ?? [];
       arr.push({
@@ -539,6 +548,25 @@ async function loadAllocationsForItems(
       out.set(r.purchase_order_item_id, arr);
     }
   } catch { }
+  return out;
+}
+
+/** The SO doc numbers in `docNos` that the active company owns and that are
+ *  not CANCELLED / CLOSED — a slice naming any other reads as STOCK. */
+export async function liveSoDocNos(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
+  sb: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
+  c: Context<any>,
+  docNos: string[],
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (docNos.length === 0) return out;
+  const { data, error } = await chunkIn<{ doc_no: string }>(docNos, (batch, from, to) => scopeToCompany(
+    sb.from('mfg_sales_orders').select('doc_no'), c,
+  ).in('doc_no', batch).not('status', 'in', SO_LINK_DEAD_SQL).order('doc_no').range(from, to));
+  if (error) throw new Error(`mfg_sales_orders read failed: ${error.message}`);
+  for (const r of data) out.add(r.doc_no);
   return out;
 }
 
@@ -646,7 +674,7 @@ mfgPurchaseOrders.get('/:id', async (c) => {
   )] as string[];
   const [receiptsMap, allocationsMap] = await Promise.all([
     poLineReceipts(supabase, itemRows.map((it) => it.id)),
-    loadAllocationsForItems(supabase, itemRows.map((it) => it.id)),
+    loadAllocationsForItems(supabase, c, itemRows.map((it) => it.id)),
     (async () => {
       try {
         if (soItemIds.length > 0) {
@@ -2432,7 +2460,7 @@ mfgPurchaseOrders.get('/:id/items/:itemId/allocations', async (c) => {
   const sb = c.get('supabase');
   const parent = await resolveAllocationParent(sb, c, poId, itemId);
   if (!parent.ok) return c.json(parent.body, parent.status);
-  const map = await loadAllocationsForItems(sb, [itemId]);
+  const map = await loadAllocationsForItems(sb, c, [itemId]);
   return c.json({ allocations: map.get(itemId) ?? [], lineQty: parent.item.qty, poNumber: parent.poNumber });
 });
 
@@ -2481,7 +2509,7 @@ mfgPurchaseOrders.post('/:id/items/:itemId/allocations', async (c) => {
     { field: 'allocation', from: null, to: `${allocationSubNumber(parent.poNumber, created.seq)} qty ${created.qty}` },
     { field: 'allocationTarget', from: null, to: soItemId ?? 'STOCK' },
   ]);
-  const map = await loadAllocationsForItems(sb, [itemId]);
+  const map = await loadAllocationsForItems(sb, c, [itemId]);
   return c.json({ allocation: (map.get(itemId) ?? []).find((a) => a.id === created.id) ?? created, allocations: map.get(itemId) ?? [] }, 201);
 });
 
@@ -2531,7 +2559,7 @@ mfgPurchaseOrders.patch('/:id/items/:itemId/allocations/:allocationId', async (c
   if (changes.length > 0) {
     await recordAllocationAudit(sb, c, poId, `Line allocation edited: ${parent.item.item_code} ${allocationSubNumber(parent.poNumber, prev.seq)}`, changes);
   }
-  const map = await loadAllocationsForItems(sb, [itemId]);
+  const map = await loadAllocationsForItems(sb, c, [itemId]);
   return c.json({ ok: true, allocations: map.get(itemId) ?? [] });
 });
 
@@ -2558,7 +2586,7 @@ mfgPurchaseOrders.delete('/:id/items/:itemId/allocations/:allocationId', async (
     { field: 'allocation', from: `${allocationSubNumber(parent.poNumber, doomed.seq)} qty ${doomed.qty}`, to: null },
     { field: 'allocationTarget', from: doomed.so_item_id ?? 'STOCK', to: null },
   ]);
-  const map = await loadAllocationsForItems(sb, [itemId]);
+  const map = await loadAllocationsForItems(sb, c, [itemId]);
   return c.json({ ok: true, allocations: map.get(itemId) ?? [] });
 });
 
