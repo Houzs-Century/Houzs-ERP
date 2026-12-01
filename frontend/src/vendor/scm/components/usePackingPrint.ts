@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
-import type { PackingListRow, PackingRegionRow } from '../lib/packing-list-queries';
+import type { PackingListRow, PackingRegionRow, PackingScope } from '../lib/packing-list-queries';
 import type { PdfAction } from '../lib/pdf-common';
 
-export function usePackingPrint(date: string) {
+export function usePackingPrint(date: string, scope: PackingScope) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -21,23 +21,23 @@ export function usePackingPrint(date: string) {
   const one = useCallback((list: PackingListRow, action: PdfAction) => {
     void run(async () => {
       const { generatePackingListPdf } = await import('../lib/packing-list-pdf');
-      await generatePackingListPdf(list, { date, action });
+      await generatePackingListPdf(list, { date, action, scope });
     });
-  }, [date, run]);
+  }, [date, scope, run]);
 
   const all = useCallback((lists: readonly PackingListRow[], action: PdfAction) => {
     void run(async () => {
       const { generatePackingListsPdf } = await import('../lib/packing-list-pdf');
-      await generatePackingListsPdf(lists, { date, action });
+      await generatePackingListsPdf(lists, { date, action, scope });
     });
-  }, [date, run]);
+  }, [date, scope, run]);
 
   const regions = useCallback((rows: readonly PackingRegionRow[], action: PdfAction) => {
     void run(async () => {
       const { generatePackingRegionsPdf } = await import('../lib/packing-list-pdf');
-      await generatePackingRegionsPdf(rows, { date, action });
+      await generatePackingRegionsPdf(rows, { date, action, scope });
     });
-  }, [date, run]);
+  }, [date, scope, run]);
 
   return { busy, error, one, all, regions };
 }

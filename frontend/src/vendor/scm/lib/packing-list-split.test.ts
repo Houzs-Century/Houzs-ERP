@@ -4,7 +4,7 @@ import type { PackingListRow, PackingRegionDo, PackingRegionRow, PackingStop } f
 
 const stop = (n: number, doId: string | null): PackingStop => ({
   stop_no: n, stop_type: null, customer_name: `C${n}`, address: null, do_id: doId, do_number: doId, do_status: 'LOADED',
-  do_missing: false, so_doc_no: null, phone: null, time_range: null, units: 2, items: [],
+  do_missing: false, so_doc_no: null, phone: null, time_range: null, company_code: 'HOUZS', company_label: 'Houzs', units: 2, items: [],
 });
 
 const list = (dos: number, source: PackingListRow['source'] = 'crew'): PackingListRow => ({
@@ -17,7 +17,7 @@ const list = (dos: number, source: PackingListRow['source'] = 'crew'): PackingLi
 
 const rdo = (i: number, plate: string | null): PackingRegionDo => ({
   do_id: `do-${i}`, do_number: `DO-${i}`, do_status: 'LOADED', so_doc_no: null, customer_name: `C${i % 7}`, address: null,
-  phone: null, time_range: null, debtor_code: null, m3_milli: null, lorry_plate: plate, driver_name: null, driver_phone: null,
+  phone: null, time_range: null, company_code: 'HOUZS', company_label: 'Houzs', debtor_code: null, m3_milli: null, lorry_plate: plate, driver_name: null, driver_phone: null,
   helper_1_name: null, helper_2_name: null, trip_no: null, trip_stop_no: null, state: null, country: null, units: 1, items: [],
 });
 

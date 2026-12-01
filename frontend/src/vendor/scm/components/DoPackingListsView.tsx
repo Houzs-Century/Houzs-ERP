@@ -40,12 +40,12 @@ export function DoPackingListsView() {
   const rawDate = params.get('date');
   const date = isIsoDate(rawDate) ? rawDate : today;
   const byRegion = params.get('view') === 'region';
-  const query = usePackingLists({ date, warehouseId: null });
+  const query = usePackingLists({ date, warehouseId: null, scope: 'company' });
   const lists = query.data?.lists ?? [];
-  const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: byRegion });
+  const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: byRegion, scope: 'company' });
   const regions = regionQuery.data?.regions ?? [];
   const regionDos = regions.reduce((n, r) => n + r.do_count, 0);
-  const print = usePackingPrint(date);
+  const print = usePackingPrint(date, 'company');
   const scanSheets = usePackingScanStatus(date).data?.sheets;
   const lorryTimes = (l: PackingListRow) => packingScanTimesFor(scanSheets, 'lorry', l.lorry_plate);
 

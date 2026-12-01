@@ -75,7 +75,7 @@ const item = (code: string, group: string, qty: number, extra: Partial<PackingIt
 
 const regionDo = (n: number, plate: string | null, items: PackingItem[], extra: Partial<PackingRegionDo> = {}): PackingRegionDo => ({
   do_id: `do-${n}`, do_number: `HC-DO-2611-${100 + n}`, do_status: 'DRAFT', so_doc_no: `HC-SO-2610-${200 + n}`,
-  debtor_code: `C-${n}`, customer_name: `CUSTOMER ${n}`, address: `${n}, Jalan Test`, phone: '0123', time_range: null, m3_milli: null,
+  debtor_code: `C-${n}`, customer_name: `CUSTOMER ${n}`, address: `${n}, Jalan Test`, phone: '0123', time_range: null, m3_milli: null, company_code: 'HOUZS', company_label: 'Houzs',
   lorry_plate: plate, driver_name: null, driver_phone: null, helper_1_name: null, helper_2_name: null,
   trip_no: null, trip_stop_no: null, state: 'Selangor', country: null,
   units: items.reduce((s, i) => s + i.qty, 0), items, ...extra,
@@ -132,7 +132,7 @@ async function render(r: PackingRegionRow, runUrl: string | null = null) {
   ]);
   const doc = new jsPDF({ unit: 'mm', format: 'letter' });
   const spans = capture(doc);
-  await renderPackingRegionInto(doc, autoTable, r, { date: '2026-11-28', runUrl, logo: null, part: null });
+  await renderPackingRegionInto(doc, autoTable, r, { date: '2026-11-28', runUrl, letterheads: new Map(), scope: 'tms', part: null });
   return { doc, spans };
 }
 
@@ -276,7 +276,7 @@ describe('print helpers', () => {
     const rows = [realisticRegion(), { ...realisticRegion(), region: 'SOUTHERN', label: 'Southern' }];
     for (let i = 0; i < rows.length; i += 1) {
       if (i > 0) doc.addPage();
-      await renderPackingRegionInto(doc, autoTable, rows[i]!, { date: '2026-11-28', runUrl: null, logo: null, part: null });
+      await renderPackingRegionInto(doc, autoTable, rows[i]!, { date: '2026-11-28', runUrl: null, letterheads: new Map(), scope: 'tms', part: null });
     }
     const second = spans.find((s) => s.text === 'Region : Southern')!;
     const firstPages = spans.filter((s) => s.text.startsWith('KL/SEL · 2026/11/28 · Page')).map((s) => s.page);
@@ -290,7 +290,7 @@ test.skipIf(!process.env.PL_REGION_SAMPLE_OUT)('writes a sample region PDF', asy
   console.log(`region sample pages: ${doc.getNumberOfPages()}`);
   const [{ default: autoTable }, { renderPackingRegionInto }] = await Promise.all([import('jspdf-autotable'), import('./packing-list-pdf')]);
   doc.addPage();
-  await renderPackingRegionInto(doc, autoTable, stressRegion(), { date: '2026-11-28', runUrl: null, logo: null, part: null });
+  await renderPackingRegionInto(doc, autoTable, stressRegion(), { date: '2026-11-28', runUrl: null, letterheads: new Map(), scope: 'tms', part: null });
   writeFileSync(process.env.PL_REGION_SAMPLE_OUT as string, Buffer.from(doc.output('arraybuffer')));
 }, 60_000);
 

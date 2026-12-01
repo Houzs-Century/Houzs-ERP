@@ -40,10 +40,10 @@ const TONE_FOR: Record<string, 'neutral' | 'warning' | 'success'> = {
 
 export function PackingListsSection(props: { date: string; warehouseId: string | null }) {
   const { date, warehouseId } = props;
-  const query = usePackingLists({ date, warehouseId });
+  const query = usePackingLists({ date, warehouseId, scope: 'tms' });
   const [qrOpen, setQrOpen] = useState<Set<string>>(new Set());
   const lists = query.data?.lists ?? [];
-  const print = usePackingPrint(date);
+  const print = usePackingPrint(date, 'tms');
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const toggleQr = (tripId: string) =>

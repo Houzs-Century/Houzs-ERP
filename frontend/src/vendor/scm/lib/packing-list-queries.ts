@@ -30,6 +30,8 @@ export type PackingStop = {
   so_doc_no: string | null;
   phone: string | null;
   time_range: string | null;
+  company_code: string | null;
+  company_label: string | null;
   units: number;
   items: PackingItem[];
 };
@@ -53,25 +55,30 @@ export type PackingListRow = {
   source: 'trip' | 'crew';
 };
 
+/** Owner 2026-12-01: the Delivery Orders module (and its phone card) is `company`, the active
+ *  company's DOs only; Last Mile Delivery is `tms`, every granted company on one sheet. */
+export type PackingScope = 'company' | 'tms';
+
 export type PackingListsResponse = {
   date: string;
   lists: PackingListRow[];
 };
 
 /** The request path, exported so it can be asserted without a React tree. */
-export function packingListsPath(date: string, warehouseId: string | null): string {
+export function packingListsPath(date: string, warehouseId: string | null, scope: PackingScope): string {
   const p = new URLSearchParams();
   p.set('date', date);
   if (warehouseId) p.set('warehouseId', warehouseId);
+  p.set('scope', scope);
   return `/trips/packing?${p.toString()}`;
 }
 
 /** One day's packing lists. Disabled until a date is set, like useFleetDay. */
-export function usePackingLists(opts: { date: string | null; warehouseId?: string | null }) {
-  const { date, warehouseId } = opts;
+export function usePackingLists(opts: { date: string | null; warehouseId: string | null; scope: PackingScope }) {
+  const { date, warehouseId, scope } = opts;
   return useQuery({
-    queryKey: ['packing-lists', date ?? '', warehouseId ?? ''],
-    queryFn: () => authedFetch<PackingListsResponse>(packingListsPath(date as string, warehouseId ?? null)),
+    queryKey: ['packing-lists', date ?? '', warehouseId ?? '', scope],
+    queryFn: () => authedFetch<PackingListsResponse>(packingListsPath(date as string, warehouseId, scope)),
     enabled: !!date,
     staleTime: 30_000,
   });
@@ -97,6 +104,8 @@ export type PackingRegionDo = {
   trip_stop_no: number | null;
   state: string | null;
   country: string | null;
+  company_code: string | null;
+  company_label: string | null;
   units: number;
   items: PackingItem[];
 };
@@ -118,19 +127,20 @@ export type PackingRegionsResponse = {
   regions: PackingRegionRow[];
 };
 
-export function packingRegionsPath(date: string, unassignedOnly: boolean): string {
+export function packingRegionsPath(date: string, unassignedOnly: boolean, scope: PackingScope): string {
   const p = new URLSearchParams();
   p.set('date', date);
   p.set('unassignedOnly', unassignedOnly ? '1' : '0');
+  p.set('scope', scope);
   return `/trips/packing-regions?${p.toString()}`;
 }
 
 /** One day's DOs by Delivery Planning region, lorry or not. */
-export function usePackingRegions(opts: { date: string | null; unassignedOnly: boolean; enabled: boolean }) {
-  const { date, unassignedOnly, enabled } = opts;
+export function usePackingRegions(opts: { date: string | null; unassignedOnly: boolean; enabled: boolean; scope: PackingScope }) {
+  const { date, unassignedOnly, enabled, scope } = opts;
   return useQuery({
-    queryKey: ['packing-regions', date ?? '', unassignedOnly],
-    queryFn: () => authedFetch<PackingRegionsResponse>(packingRegionsPath(date as string, unassignedOnly)),
+    queryKey: ['packing-regions', date ?? '', unassignedOnly, scope],
+    queryFn: () => authedFetch<PackingRegionsResponse>(packingRegionsPath(date as string, unassignedOnly, scope)),
     enabled: enabled && !!date,
     staleTime: 30_000,
   });

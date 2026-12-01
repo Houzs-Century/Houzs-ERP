@@ -33,6 +33,8 @@ export type PackDoRow = {
   so_doc_no: string | null;
   phone: string | null;
   time_range: string | null;
+  company_code: string | null;
+  company_label: string | null;
 };
 
 export type PackItemRow = {
@@ -88,6 +90,8 @@ export type PackingStop = {
   so_doc_no: string | null;
   phone: string | null;
   time_range: string | null;
+  company_code: string | null;
+  company_label: string | null;
   units: number;
   items: PackingItem[];
 };
@@ -279,6 +283,8 @@ export function assemblePackingLists(input: AssembleInput): PackingList[] {
         so_doc_no: (row?.so_doc_no ?? '').trim() || (doId ? soDocByDo.get(doId) ?? null : null),
         phone: (row?.phone ?? '').trim() || null,
         time_range: (row?.time_range ?? '').trim() || null,
+        company_code: row?.company_code ?? null,
+        company_label: row?.company_label ?? null,
         units: stopUnits,
         items,
       };
