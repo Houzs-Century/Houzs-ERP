@@ -33,7 +33,12 @@
    IN) at a time, and verifies on a fresh connection that each repaired lot and
    IN now read the new cost.
 
+   PUBLIC LOG. Actions logs on this repository are public: public-log-guard
+   redacts every money value there, so the Actions plan shows the rows, the
+   quantities and the counts; the costs read in full only on a local run.
+
    RE-RUN: inert. Keyed on unit_cost_sen = 0, which the repair sets to the consumed cost; refused rows stay refused. */
+import './lib/public-log-guard.mjs';
 import postgres from 'postgres';
 
 const DSN = process.env.DATABASE_URL;
