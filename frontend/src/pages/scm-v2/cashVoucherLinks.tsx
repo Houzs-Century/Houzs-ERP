@@ -20,6 +20,7 @@ import {
 } from './unmatched-payments-queries';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
+const ONE_LINE = { whiteSpace: 'nowrap' } as const;
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 const errorText = (e: unknown, fallback: string): string => (e instanceof Error && e.message ? e.message : fallback);
 
@@ -95,7 +96,7 @@ function CashVoucherDialog({ vouchers, ticked, onClose, onDone, onResult }: {
   };
 
   return (
-    <Modal title="Cash banked by a voucher" onClose={onClose} width="min(880px, 100%)" ariaLabel="Cash banked by a voucher">
+    <Modal title="Cash banked by a voucher" onClose={onClose} width="min(980px, 100%)" ariaLabel="Cash banked by a voucher">
       <div style={softText}>
         {ticked.length === 0
           ? 'Tick on the list the cash payments a voucher banked, then choose the voucher here.'
@@ -117,9 +118,9 @@ function CashVoucherDialog({ vouchers, ticked, onClose, onDone, onResult }: {
             return (
               <Fragment key={v.jeNo}>
                 <tr>
-                  <td><b>{v.docNo}</b>{v.docNo !== v.jeNo && <div style={softText}>{v.jeNo}</div>}</td>
+                  <td style={ONE_LINE}><b>{v.docNo}</b>{v.docNo !== v.jeNo && <div style={softText}>{v.jeNo}</div>}</td>
                   <td>{fmtDate(v.date)}</td>
-                  <td>{v.bankAccountCode || '—'}</td>
+                  <td style={ONE_LINE}>{v.bankAccountCode || '—'}</td>
                   <td>{v.bankedOn ? fmtDate(v.bankedOn) : '—'}</td>
                   <td className={grid.num}>{fmt(v.cashSen)}</td>
                   <td className={grid.num}>{fmt(v.linkedSen)}</td>
