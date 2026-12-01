@@ -13,6 +13,8 @@ import { SetJobDateDrawer } from '../../vendor/scm/components/SetJobDateDrawer';
 import { ScheduleDpOrderDrawer } from '../../vendor/scm/components/ScheduleDpOrderDrawer';
 import { useBoardRefresh } from '../../vendor/scm/lib/board-change-poll';
 import { ScheduleTripDrawer } from '../../vendor/scm/components/ScheduleTripDrawer';
+import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
+import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
 import { SendDeliveryMessageModal, SKIP_LABEL, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
 import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
 import {
@@ -134,6 +136,13 @@ export const DeliveryPlanning = () => {
   };
 
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const { prefs: untickPrefs, setPrefs: setUntickPrefs, onRowsSaved } = useUntickAfter(setSel);
+  const scheduledKeysRef = useRef<string[]>([]);
+  const closeScheduling = () => {
+    onRowsSaved('schedule', scheduledKeysRef.current);
+    scheduledKeysRef.current = [];
+    setScheduling(false);
+  };
   const convertSos = useConvertSosToDo();
 
   const [scheduling, setScheduling] = useState(false);
@@ -522,6 +531,7 @@ export const DeliveryPlanning = () => {
           return n;
         })}
         onClearSelection={() => setSel(new Set())}
+        onRowsSaved={onRowsSaved}
         sched={sched}
         drivers={drivers}
         lorries={lorries}
@@ -529,10 +539,12 @@ export const DeliveryPlanning = () => {
         onRowClick={(o) => setJobPanel(panelTargetOf(o))}
         onRowDoubleClick={openRow}
         bulkExtras={
-          /* The heavier actions (Schedule drawer, Transfer to Delivery Order)
+          <>
+          <UntickAfterMenu prefs={untickPrefs} onChange={setUntickPrefs} />
+          {/* The heavier actions (Schedule drawer, Transfer to Delivery Order)
              live in one "Actions" menu so the bulk bar is not a wall of buttons
              (owner 2026-10-15); the quick Set Status / Colour stay inline in the
-             bar. Same dropdown pattern as Send Message above. */
+             bar. Same dropdown pattern as Send Message above. */}
           <div style={{ position: 'relative' }}>
             <Button
               variant="secondary"
@@ -584,6 +596,7 @@ export const DeliveryPlanning = () => {
               </>
             )}
           </div>
+          </>
         }
         contextMenu={(row) => {
           if (isProject(row)) return [];
@@ -630,8 +643,9 @@ export const DeliveryPlanning = () => {
       {scheduling && (
         <ScheduleTripDrawer
           orders={selectedOrders}
-          onClose={() => setScheduling(false)}
+          onClose={closeScheduling}
           onOpenTrips={() => navigate('/scm/trips')}
+          onApplied={(saved) => { scheduledKeysRef.current = [...scheduledKeysRef.current, ...saved.map(rowIdOf)]; }}
         />
       )}
 
