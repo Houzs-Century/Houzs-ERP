@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { badgeCountViaSql, countSql, statusCountSql, type CountDb } from './badge-counts-sql';
+import { badgeCountViaSql, countSql, PAYMENT_WAITING_COUNT_SQL, SO_AMENDMENT_PENDING_SQL, statusCountSql, type CountDb } from './badge-counts-sql';
+import { FAIR_PENDING_COUNT_SQL } from './fair-pending';
+import { FRESH_READ } from './pgrest-sql';
 
 function ctx(vars: Record<string, unknown>, env: { DATABASE_URL: string; DB: CountDb } | undefined): Parameters<typeof badgeCountViaSql>[0] {
   return { get: (k: string) => vars[k], env };
@@ -55,4 +57,10 @@ describe('badgeCountViaSql', () => {
     const { db } = fakeDb(new Error('connection closed'));
     expect(await badgeCountViaSql(ctx({ companyId: 1 }, { DATABASE_URL: 'postgres://x', DB: db }), PO)).toBeNull();
   });
+});
+
+it('every badge count names now(), so Hyperdrive never answers it from its 60 s cache', () => {
+  for (const q of [FAIR_PENDING_COUNT_SQL, PAYMENT_WAITING_COUNT_SQL, SO_AMENDMENT_PENDING_SQL, statusCountSql('stock_takes', 'PENDING_APPROVAL')]) {
+    expect(q).toContain(FRESH_READ);
+  }
 });

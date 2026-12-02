@@ -1,16 +1,17 @@
 import { resolveDatabaseUrl } from '../../db/pg';
 import { activeCompanyId, allowedCompanyIds, type CompanyScopeCtx } from './companyScope';
+import { FRESH_READ } from './pgrest-sql';
 
 /** Tables whose badge counts rows in one status. */
 export type StatusCountTable = 'po_amendments' | 'product_requests' | 'so_payment_backdate_requests' | 'stock_takes';
 
-const COMPANY = `($1::text IS NULL OR company_id = $1::text::bigint)`;
+const COMPANY = `${FRESH_READ} AND ($1::text IS NULL OR company_id = $1::text::bigint)`;
 
 export const PAYMENT_WAITING_COUNT_SQL = `
 SELECT count(*)::int AS n FROM scm.acc_payment_requests r
   LEFT JOIN scm.ap_invoices i ON i.id = r.ap_invoice_id
   LEFT JOIN scm.payment_vouchers v ON v.id = r.pv_id
- WHERE ($1::text IS NULL OR r.company_id = $1::text::bigint)
+ WHERE ${FRESH_READ} AND ($1::text IS NULL OR r.company_id = $1::text::bigint)
    AND ((r.status = 'SUBMITTED' AND (r.refund_source_doc_no IS NULL OR r.refund_approved_at IS NOT NULL))
      OR (r.status = 'VOUCHERED' AND r.ap_invoice_id IS NOT NULL AND i.status::text = 'CANCELLED')
      OR (r.status = 'VOUCHERED' AND r.ap_invoice_id IS NULL AND (r.pv_id IS NULL OR v.status::text = 'CANCELLED')))`;

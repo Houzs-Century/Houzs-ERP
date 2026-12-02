@@ -20,6 +20,7 @@
 // The sidebar badge counts exactly this list (countFairPending), so the number
 // on the menu and the rows on the page cannot disagree.
 // ----------------------------------------------------------------------------
+import { FRESH_READ } from './pgrest-sql';
 
 /** What the page shows. Every value is already on the order — nothing is joined
  *  or computed, so the page cannot disagree with the order list. `ref` and
@@ -61,7 +62,7 @@ function eitherHalf(q: any): any {
 /** eitherHalf as SQL, for the badge count through Hyperdrive (lib/badge-counts-sql.ts); $1 is the company id or null. */
 export const FAIR_PENDING_COUNT_SQL = `
 SELECT count(*)::int AS n FROM scm.mfg_sales_orders
- WHERE ($1::text IS NULL OR company_id = $1::text::bigint)
+ WHERE ${FRESH_READ} AND ($1::text IS NULL OR company_id = $1::text::bigint)
    AND (fair_match IN (${LISTED_VERDICTS.map((v) => `'${v}'`).join(', ')})
         OR (fair_match IS NULL AND so_date::text >= '${NO_VERDICT_LISTED_FROM}'))
    AND project_id IS NULL AND status::text <> 'CANCELLED' AND fair_put_aside_at IS NULL`;
