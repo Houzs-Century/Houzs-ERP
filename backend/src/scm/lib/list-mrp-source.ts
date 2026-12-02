@@ -47,10 +47,12 @@ export type ListMrpDecision = { use: 'snapshot' } | { use: 'live'; reason: ListM
 type ListMrpSnapshot = { result: MrpResult; computedAt: string };
 
 const snapshotBodies = new Map<number, ListMrpSnapshot>();
+const bodyReadsInFlight = new Map<number, Promise<ListMrpSnapshot | null>>();
 
 /** Test hook: drop every snapshot body this isolate holds. */
 export function forgetListMrpSnapshotBodies(): void {
   snapshotBodies.clear();
+  bodyReadsInFlight.clear();
 }
 
 async function readListMrpSnapshotWithHeldBody(sb: any, companyId: number | null): Promise<ListMrpSnapshot | null> {
@@ -64,7 +66,12 @@ async function readListMrpSnapshotWithHeldBody(sb: any, companyId: number | null
     if (error || !data) return null;
     if (held.computedAt === data.computed_at) return held;
   }
-  const snap = await readListMrpSnapshot(sb, companyId);
+  let read = bodyReadsInFlight.get(companyId);
+  if (!read) {
+    read = readListMrpSnapshot(sb, companyId).finally(() => bodyReadsInFlight.delete(companyId));
+    bodyReadsInFlight.set(companyId, read);
+  }
+  const snap = await read;
   if (snap) snapshotBodies.set(companyId, snap);
   return snap;
 }

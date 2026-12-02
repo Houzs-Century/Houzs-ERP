@@ -271,6 +271,14 @@ describe('snapshot body held per isolate', () => {
     expect(second.result).toEqual(first.result);
   });
 
+  it('chunks of one list page that arrive together share one body read', async () => {
+    const { sb, reads } = world(tables(2));
+    await refreshListMrpSnapshot(sb, 2, NO_BUFFERS, new Date(T0 - 60_000).toISOString());
+    const got = await Promise.all([1, 2, 3].map(() => resolveListMrp(sb, ctx(2).c, false, () => T0)));
+    expect(bodyReads(reads)).toBe(1);
+    expect(new Set(got.map((g) => g.meta.source))).toEqual(new Set(['snapshot']));
+  });
+
   it('a newer snapshot is read and served', async () => {
     const { sb, snapshots, reads } = world(tables(2));
     await refreshListMrpSnapshot(sb, 2, NO_BUFFERS, new Date(T0 - 60_000).toISOString());
