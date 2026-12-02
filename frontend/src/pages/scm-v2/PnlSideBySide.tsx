@@ -34,6 +34,7 @@ import {
   ReportExports, ReportHeaderActions, ReportMessage, ReportSwitch, ReportTool, ReportToolbar, Segmented, useReportSubtitle,
 } from './reports/reportParts';
 import { StatementSkeleton, StatementTable } from './reports/StatementTable';
+import { ESTIMATE_NOTE, estimateText } from './reports/pnlEstimates';
 import { monthName, monthsSpanned, type StatementColumn, type StatementLine } from './reports/statementColumns';
 import { CodesSwitch, LevelTool, linesWithCodes, useShowCodes } from './reports/statementTools';
 import { useReportRange } from './reports/useReportRange';
@@ -167,6 +168,8 @@ export const PnlSideBySideTab = () => {
   const columns = sideBySideColumns(sides, periods);
   const lines = reads.length > 0 && sides.length > 0 ? sideBySideLines(reads, sides) : [];
   const shown = linesVisible(lines, level, tree.open);
+  const estimatesOf = new Map(reads.map((x) => [keyIn(x.period, 'actual'), x.data.estimates ?? []]));
+  const anyEstimate = sides.includes('actual') && reads.some((x) => (x.data.estimates?.length ?? 0) > 0);
   const monthsRead = reads.filter((x) => x.period !== 'total');
   const noForecast = views.includes('forecast') ? monthsRead.filter((x) => x.data.forecast == null) : [];
   const noForecastText = noForecast.length === monthsRead.length ? period : noForecast.map((x) => x.label).join(', ');
@@ -211,9 +214,10 @@ export const PnlSideBySideTab = () => {
           showPct={showPct}
           showCodes={showCodes}
           finalId="net:net"
-          note={show === 'month' ? `${NOTE}${MONTH_NOTE}` : NOTE}
+          note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}${show === 'month' ? `${NOTE}${MONTH_NOTE}` : NOTE}`}
           drillKey={`${show}|${span.from}|${span.to}|${sides.join(',')}`}
           ariaLabel="Overall P&L, views side by side"
+          estimateOf={(l, c) => estimateText(estimatesOf.get(c.key), l)}
         />
       )}
     </>

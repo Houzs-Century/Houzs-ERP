@@ -16,10 +16,11 @@
 
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
+import { todayMyt } from '../lib/my-time';
 import { monthFigures, sortedMonths } from '../shared/forecast-pnl';
 import { forecastOnPnl, performanceOnPnl, salesAccountOfGroup, type PnlViewSide } from '../../acc/pnl-views';
 import { allowedIds } from './accounting-report-layouts';
-import { buildPnl, dbSources } from './accounting-reports';
+import { buildPnl, dbSources, type PnlEstimate } from './accounting-reports';
 import { buildPerformance, perfDbSources } from './accounting-performance';
 import { loadForecastAccounts, loadGrid } from './accounting-forecast';
 
@@ -34,6 +35,7 @@ export type PnlViewsPayload = {
   from: string; to: string;
   months: string[];
   actual: PnlViewSide;
+  estimates: PnlEstimate[];
   performance: PnlViewSide;
   forecast: PnlViewSide | null;
 };
@@ -70,7 +72,7 @@ export const pnlViewsReport = async (c: Ctx): Promise<Response> => {
   const reportSrc = dbSources(sb, companyId, ids);
 
   const [actual, perf, laid, accs, grid, bindings] = await Promise.all([
-    buildPnl(reportSrc, companyId, from, to),
+    buildPnl(reportSrc, companyId, from, to, todayMyt()),
     buildPerformance(companyId, from, to, perfDbSources(sb, companyId, ids)),
     reportSrc.layout('pnl'),
     loadForecastAccounts(sb, companyId),
@@ -90,6 +92,7 @@ export const pnlViewsReport = async (c: Ctx): Promise<Response> => {
   const payload: PnlViewsPayload = {
     from, to, months,
     actual: { layout: actual.report.layout, taxation: actual.report.taxation, totals: actual.report.totals },
+    estimates: actual.report.estimates,
     performance: performanceOnPnl(perf.report, laid.layout, companyId, salesAccountOfGroup(bindings.data ?? []), nameOf),
     forecast: forecastOnPnl(forecastMonths.map((m) => monthFigures(grid.grid[m] ?? {}, grid.suppliers[m] ?? {}, accs.accounts)), laid.layout, companyId),
   };

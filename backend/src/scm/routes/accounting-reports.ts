@@ -72,10 +72,15 @@
 
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
-import { paginateAll } from '../lib/paginate-all';
+import { chunkIn, inList, paginateAll } from '../lib/paginate-all';
+import { todayMyt } from '../lib/my-time';
 import { ACCOUNT_SECTIONS, defaultSectionFor } from '../lib/account-sections';
 import { layOutBlock, type LaidNode, type ReportKey } from '../../acc/report-layout';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
+import {
+  estimateMonths, lastDayOf, lookbackStart, monthSumsOf, monthsShownIn, recurringEstimates,
+  type Estimate, type MonthSums,
+} from '../../acc/expense-estimates';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
 import { resolveRoles, STOCK_BUCKET_ROLES, type AccountRole } from '../../acc/rules';
 import { stockValueByBucketAsOf } from '../../acc/stock-close';
@@ -127,6 +132,25 @@ export function sumGlRows(rows: Array<Record<string, unknown>>): SumRow[] {
   return [...at.values()].sort((a, b) => a.code.localeCompare(b.code));
 }
 
+/** The given accounts' GL lines inside [from, to], per month as the books count them —
+    the reads behind the P&L's estimates (acc/expense-estimates.ts). */
+export async function loadMonthSums(
+  sb: Sb,
+  companyId: number,
+  from: string,
+  to: string,
+  codes: readonly string[],
+): Promise<{ ok: true; sums: MonthSums } | { ok: false; reason: string }> {
+  const { data, error, truncated } = await chunkIn<Record<string, unknown>>(codes, (batch, f, t) => sb.from('v_gl_entries')
+    .select('line_id, account_code, entry_date, debit_sen, credit_sen, posted, reversed, reversed_by_je')
+    .eq('company_id', companyId).gte('entry_date', from).lte('entry_date', to)
+    .filter('account_code', 'in', inList(batch))
+    .order('line_id').range(f, t));
+  if (error) return { ok: false, reason: error.message };
+  if (truncated) return { ok: false, reason: 'too many ledger lines to read for the estimates' };
+  return { ok: true, sums: monthSumsOf(data) };
+}
+
 /** The chart of the active company, read once per report. */
 export async function loadAccounts(sb: any, companyId: number): Promise<{ ok: true; accounts: AccountRow[] } | { ok: false; reason: string }> {
   const { data, error } = await sb.from('accounts').select('account_code, account_name, account_type, section, parent_code').eq('company_id', companyId);
@@ -165,6 +189,7 @@ type Sb = Parameters<typeof resolveRoles>[0];
 /** The reads a statement makes, behind one door. */
 export type ReportSources = {
   sums: (from: string | null, to: string | null) => Promise<{ ok: true; sums: SumRow[] } | Fail>;
+  monthSums: (from: string, to: string, codes: readonly string[]) => Promise<{ ok: true; sums: MonthSums } | Fail>;
   accounts: () => Promise<{ ok: true; accounts: AccountRow[] } | Fail>;
   roles: () => Promise<Record<AccountRole, string>>;
   stockByBucket: (date: string) => Promise<{ ok: true; buckets: Record<StockBucket, number>; totalSen: number } | Fail>;
@@ -176,6 +201,7 @@ export type ReportSources = {
 /** The database, as the routes read it. */
 export const dbSources = (sb: Sb, companyId: number, layoutIds: number[]): ReportSources => ({
   sums: (from, to) => loadSums(sb, companyId, from, to),
+  monthSums: (from, to, codes) => loadMonthSums(sb, companyId, from, to, codes),
   accounts: () => loadAccounts(sb, companyId),
   roles: () => resolveRoles(sb, companyId),
   stockByBucket: (date) => stockValueByBucketAsOf(sb, companyId, date),
@@ -275,10 +301,43 @@ export type PnlReport = {
   stock: { closingProvisional: boolean; asOf: string };
   layout: { stored: boolean; baseSen: number | null; tradingIncome: LaidNode[]; costOfSales: LaidNode[]; otherIncome: LaidNode[]; expenses: LaidNode[]; taxation: LaidNode[] };
   totals: PnlTotals;
+  estimates: PnlEstimate[];
+};
+export type PnlEstimate = Estimate & { name: string };
+
+const expenseCodesOf = (accounts: AccountRow[]): string[] =>
+  accounts.filter((a) => (a.section ?? defaultSectionFor(a.account_type, a.account_code)) === 'EXPENSES').map((a) => a.account_code);
+
+async function windowEstimates(src: ReportSources, accounts: AccountRow[], from: string, to: string, today: string): Promise<{ ok: true; estimates: Estimate[] } | Fail> {
+  const shown = monthsShownIn(from, to, today);
+  const codes = expenseCodesOf(accounts);
+  if (shown.length === 0 || codes.length === 0) return { ok: true, estimates: [] };
+  const [sums, books] = await Promise.all([src.monthSums(lookbackStart(today), lastDayOf(today.slice(0, 7)), codes), src.booksOpening()]);
+  if (!sums.ok) return { ok: false, reason: `estimates: ${sums.reason}` };
+  if (!books.ok) return { ok: false, reason: `estimates: ${books.reason}` };
+  const all = recurringEstimates({
+    sums: sums.sums, months: estimateMonths(today), expenseCodes: new Set(codes),
+    booksStartYm: books.opening ? books.opening.booksStart.slice(0, 7) : null,
+  });
+  return { ok: true, estimates: all.filter((e) => shown.includes(e.ym)) };
+}
+
+const sumsWithEstimates = (sums: SumRow[], estimates: Estimate[], accounts: AccountRow[]): SumRow[] => {
+  if (estimates.length === 0) return sums;
+  const out = new Map(sums.map((r) => [r.code, { ...r }]));
+  const chart = new Map(accounts.map((a) => [a.account_code, a]));
+  for (const e of estimates) {
+    const a = chart.get(e.code);
+    const row = out.get(e.code) ?? { code: e.code, name: a?.account_name ?? e.code, type: a?.account_type ?? 'EXPENSE', drSen: 0, crSen: 0 };
+    row.drSen += e.sen;
+    out.set(e.code, row);
+  }
+  return [...out.values()].sort((a, b) => a.code.localeCompare(b.code));
 };
 
-/** The P&L for [from, to] — the route's figures, and the Dashboard's. */
-export async function buildPnl(src: ReportSources, companyId: number, from: string, to: string): Promise<{ ok: true; report: PnlReport } | Fail> {
+/** The P&L for [from, to] — the route's figures, and the Dashboard's. `estimateToday` (Malaysia
+    today) adds the monthly costs not recorded yet at last month's amount; null = the books alone. */
+export async function buildPnl(src: ReportSources, companyId: number, from: string, to: string, estimateToday: string | null): Promise<{ ok: true; report: PnlReport } | Fail> {
   const [sums, accs, laid, stockR] = await Promise.all([
     src.sums(from, to),
     src.accounts(),
@@ -289,9 +348,12 @@ export async function buildPnl(src: ReportSources, companyId: number, from: stri
   if (!accs.ok) return { ok: false, reason: accs.reason };
   if (!laid.ok) return { ok: false, reason: laid.reason };
   if (!stockR.ok) return { ok: false, reason: stockR.reason };
+  const est = estimateToday === null ? { ok: true as const, estimates: [] } : await windowEstimates(src, accs.accounts, from, to, estimateToday);
+  if (!est.ok) return { ok: false, reason: est.reason };
   const stock = stockR.stock;
   const secOf = sectionResolver(accs.accounts);
-  const rows: Sectioned[] = sums.sums.filter((r) => !stock.codes.has(r.code)).map((r) => ({ r, section: secOf(r) }));
+  const rows: Sectioned[] = sumsWithEstimates(sums.sums, est.estimates, accs.accounts)
+    .filter((r) => !stock.codes.has(r.code)).map((r) => ({ r, section: secOf(r) }));
   const names = new Map(accs.accounts.map((a) => [a.account_code, a.account_name ?? a.account_code]));
 
   const tradingIncome = lines(inSections(rows, ['SALES', 'SALES ADJUSTMENTS']), credit);
@@ -333,6 +395,7 @@ export async function buildPnl(src: ReportSources, companyId: number, from: stri
         taxationSen: total(taxation),
         netProfitSen,
       },
+      estimates: est.estimates.map((e) => ({ ...e, name: names.get(e.code) ?? e.code })),
     },
   };
 }
@@ -347,7 +410,7 @@ export const pnlReport = async (c: any): Promise<Response> => {
     return c.json({ error: 'bad_range', message: 'from and to must be YYYY-MM-DD.' }, 400);
   }
   const sb = c.get('supabase');
-  const r = await buildPnl(dbSources(sb, co.companyId, allowedIds(c)), co.companyId, from, to);
+  const r = await buildPnl(dbSources(sb, co.companyId, allowedIds(c)), co.companyId, from, to, todayMyt());
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   return c.json(r.report);
 };

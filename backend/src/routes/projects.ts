@@ -17,6 +17,7 @@ import {
   salesDirectorMayAttach,
 } from "../services/projectGates";
 import { detectFloorplanSize, isFloorplanTitle, sizeSourcesReady } from "../services/floorplanSize";
+import { maybeAutoApplySummaryTotal } from "../services/salesReportAutoApply";
 import {
   createProject,
   patchProject,
@@ -2307,10 +2308,16 @@ app.post("/:id/notes", requireAnyPermission(["projects.write", "projects.chat"])
   const user = c.get("user");
   const body = await c.req.json<{ note: string }>();
   if (!body.note?.trim()) return c.json({ error: "note is required" }, 400);
-  await logProjectActivity(c.env, id, "note", null, null, body.note.trim(), user?.id);
+  const text = body.note.trim();
+  await logProjectActivity(c.env, id, "note", null, null, text, user?.id);
+  // owner 2026-11-30: auto-apply a chat summary's Total to project_finance.total_sales
+  if (user?.id) {
+    await maybeAutoApplySummaryTotal(c.env, id, user.id, text);
+  }
   return c.json({ ok: true });
 });
 
+// owner 2026-11-25: sales-report image OCR lives in routes/projectSalesReportOcr.ts
 
 app.get("/:id/activity", requirePageAccess("projects.list"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);

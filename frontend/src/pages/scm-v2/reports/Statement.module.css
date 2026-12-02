@@ -77,6 +77,8 @@
 .colTotal { background: var(--fin-row); }
 .headCell.colTotal { background: var(--hz-dk-surface-2, #eceee9); }
 .colTotal.colRule { border-right: 1.5px solid var(--fin-line); }
+/* A figure that is an estimate, not the books: a monthly cost nothing is recorded for yet, at last month's amount. */
+.estimate { background-color: var(--fin-warn-bg, #f7f1e3); color: var(--fin-warn-fg, #7a5a1e); }
 
 /* ── Columns under a shared heading (the Cash Flow's Settlement | Deposit; owner
    2026-11-10: 做好看一点, on the mock) ── */
