@@ -168,13 +168,20 @@ async function runReclass(client, op) {
   });
 
   const after = { exact: await bucket(client, op.wh, op.item, op.exactVk), blank: await bucket(client, op.wh, op.item, '') };
-  if (after.exact.mov !== after.exact.lot) throw new Error(`${op.tag}: exact bucket drift mov=${after.exact.mov} lot=${after.exact.lot}`);
-  if (after.blank.mov !== after.blank.lot) throw new Error(`${op.tag}: blank bucket drift mov=${after.blank.mov} lot=${after.blank.lot}`);
+  // Consistency = MY op moved each bucket's movement-sum and lot-sum by the SAME
+  // delta (exact +1/+1, blank -1/-1). Absolute mov==lot would wrongly reject a
+  // bucket that was ALREADY drifted by a prior un-batched mis-pick (balances-vs-
+  // lots divergence, backfill-fifo-divergence territory) — pre-existing, not ours.
+  const preDrift = (before.exact.mov !== before.exact.lot) || (before.blank.mov !== before.blank.lot);
+  const dEM = after.exact.mov - before.exact.mov, dEL = after.exact.lot - before.exact.lot;
+  const dBM = after.blank.mov - before.blank.mov, dBL = after.blank.lot - before.blank.lot;
+  if (dEM !== 1 || dEL !== 1) throw new Error(`${op.tag}: exact bucket delta mov ${dEM} / lot ${dEL} (expected +1/+1)`);
+  if (dBM !== -1 || dBL !== -1) throw new Error(`${op.tag}: blank bucket delta mov ${dBM} / lot ${dBL} (expected -1/-1)`);
   const [proj] = await client.unsafe(
     `SELECT EXISTS(SELECT 1 FROM scm.inventory_lots WHERE company_id=$1 AND item_code=$2 AND warehouse_id=$3
                     AND batch_no=$4 AND COALESCE(variant_key,'')=$5 AND qty_remaining>0) AS ok`,
     [COMPANY, op.item, op.wh, op.ownBatch, op.exactVk]);
-  return { before, after, netZero: op.plusCost == null, readyProjected: proj.ok === true || proj.ok === 't' };
+  return { before, after, preDrift, netZero: op.plusCost == null, readyProjected: proj.ok === true || proj.ok === 't' };
 }
 
 async function perform(op) {
@@ -200,7 +207,8 @@ async function main() {
     note(`--- ${op.tag} (${op.so}) in ${op.wh === PG ? 'PG' : 'KL'}, own PO ${op.ownBatch} ---`);
     const r = await perform(op);
     if (r.skipped) { note(`  SKIPPED: ${r.skipped}`); note(''); continue; }
-    const { before, after, netZero, readyProjected } = r.res;
+    const { before, after, preDrift, netZero, readyProjected } = r.res;
+    if (preDrift) note(`  NOTE pre-existing balances-vs-lots drift on this item's buckets (an earlier un-batched mis-pick) — NOT caused by this op; it is preserved, not worsened (clean up separately via the ledger-divergence repair).`);
     note(`  valuation: ${netZero ? 'net-zero (restored unit carries the migrated frame book cost)' : '+1 at PO cost (blank was zero-cost; inventory value rises by the PO cost — owner-approved correction)'}`);
     note(`  exact-spec bucket (own PO ${op.ownBatch}): on-hand ${before.exact.lot} -> ${after.exact.lot}  (movement-sum ${after.exact.mov}, lot-sum ${after.exact.lot} agree)`);
     note(`  blank-variant bucket:                       on-hand ${before.blank.lot} -> ${after.blank.lot}`);
