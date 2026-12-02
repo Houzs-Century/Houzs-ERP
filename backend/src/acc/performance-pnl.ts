@@ -36,6 +36,7 @@
 import { isDeliveryFeeServiceCode, isServiceLine } from '../scm/shared/service-sku';
 import { SO_DELIVERED_OR_BEYOND, SO_NOT_AN_ORDER } from '../scm/shared/so-deliverable-states';
 import { layOutBlock, type LaidLine, type LaidNode, type Layout, type LayoutItem } from './report-layout';
+import type { PeriodCommission } from './performance-commission';
 
 type Db = any;
 
@@ -101,7 +102,6 @@ export async function savePerformanceSettings(sb: Db, companyId: number, s: Perf
   return { ok: true };
 }
 
-/* ── The owner's groups ──────────────────────────────────────────────────── */
 
 export const PERFORMANCE_GROUPS = [
   { key: 'bedframe', label: 'Bedframe' },
@@ -128,7 +128,6 @@ export function performanceGroupOf(line: { item_group: string | null; item_code:
   return 'others';
 }
 
-/* ── The report ──────────────────────────────────────────────────────────── */
 
 export type PerfOrder = { doc_no: string; so_date: string; status: string; delivery_fee_sen: number | null };
 export type PerfLine = {
@@ -149,29 +148,23 @@ export type PerformanceGroup = { key: PerformanceGroupKey; label: string; lines:
 export type PerformanceReport = {
   from: string; to: string;
   orders: { counted: number; notDelivered: number; excludedDraft: number; excludedCancelled: number };
-  /** The six, in the owner's order, then OTHERS only when a line landed there. */
   groups: PerformanceGroup[];
   totals: { salesSen: number; cogsSen: number; gpSen: number; gpPct: number | null; salesExServiceSen: number };
   operatingExpense: {
     rateBp: number; baseSen: number; amountSen: number;
     account: string; accountName: string | null; accountFound: boolean;
-    /** What the ledger booked on that account in the period — shown, left out of the expenses. */
     bookedSen: number;
-    /** The other accounts the rate covers, as named (each with the accounts under it). */
     also: Array<{ code: string; name: string | null }>;
-    /** What the ledger booked on those in the period — left out of the expenses too. */
     alsoBookedSen: number;
   };
-  /** The covered accounts that booked something in the period — shown at nil. */
   inRate: PerfExpense[];
-  /** The ledger's OTHER INCOMES + EXTRA-ORDINARY INCOME accounts as booked, by code. */
   otherIncome: PerfExpense[];
   otherIncomeSen: number;
-  /** Every other EXPENSES-section account as booked, by code. */
   otherExpenses: PerfExpense[];
   otherExpensesSen: number;
   netSen: number; netPct: number | null;
   settings: PerformanceSettings;
+  commission: PeriodCommission | null;
 };
 
 const pct = (part: number, whole: number): number | null => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
@@ -179,15 +172,12 @@ const pct = (part: number, whole: number): number | null => (whole > 0 ? Math.ro
 export function buildPerformanceReport(p: {
   from: string; to: string;
   orders: PerfOrder[]; lines: PerfLine[]; expenses: PerfExpense[];
-  /** Other income as the ledger booked it (credit-positive). */
   otherIncome?: PerfExpense[];
   settings: PerformanceSettings;
-  /** The named account as the chart has it, or null when the chart does not. */
   account: { code: string; name: string } | null;
-  /** The accounts `settings.also` covers, expanded to every account under them (accountsUnder). */
   alsoCodes?: ReadonlySet<string>;
-  /** `settings.also` as the chart names them. */
   alsoNamed?: Array<{ code: string; name: string | null }>;
+  commission?: PeriodCommission | null;
 }): PerformanceReport {
   const excludedDraft = p.orders.filter((o) => String(o.status) === 'DRAFT').length;
   const excludedCancelled = p.orders.filter((o) => String(o.status) === 'CANCELLED').length;
@@ -207,9 +197,6 @@ export function buildPerformanceReport(p: {
     a.cogsSen += cost;
     if (isDeliveryFeeServiceCode(l.item_code)) hasFeeLine.add(l.doc_no);
   }
-  /* A legacy order whose delivery fee sits only on its header (no
-     SVC-DELIVERY line): the fee is service income the lines do not carry —
-     the same rule the order's own totals follow. */
   for (const o of live) {
     if (!hasFeeLine.has(o.doc_no) && Number(o.delivery_fee_sen ?? 0) > 0) at.get('service')!.salesSen += Number(o.delivery_fee_sen);
   }
@@ -229,16 +216,17 @@ export function buildPerformanceReport(p: {
 
   const opexSen = Math.round((salesExServiceSen * p.settings.rateBp) / 10000);
   const code = p.settings.account;
-  const replaced = p.expenses.find((e) => e.code === code) ?? null;
+  const commission = p.commission ?? null;
+  const booked = commission
+    ? (p.expenses.some((e) => e.code === commission.code) ? p.expenses : [...p.expenses, { code: commission.code, name: commission.name ?? commission.code, amountSen: 0 }])
+        .map((e) => (e.code === commission.code ? { ...e, amountSen: e.amountSen - commission.releaseSen + commission.billSen } : e))
+    : p.expenses;
+  const replaced = booked.find((e) => e.code === code) ?? null;
   const accountFound = p.account != null;
-  /* Only the named account is replaced — and only when the chart carries
-     it; a code the chart does not know replaces nothing, and the report
-     says so rather than quietly dropping a booked expense. */
-  /* The other accounts the rate covers are inside it, not beside it. */
   const alsoCodes = p.alsoCodes ?? new Set<string>();
-  const inRate = p.expenses.filter((e) => alsoCodes.has(e.code) && e.code !== code && e.amountSen !== 0)
+  const inRate = booked.filter((e) => alsoCodes.has(e.code) && e.code !== code && e.amountSen !== 0)
     .sort((a, b) => a.code.localeCompare(b.code));
-  const otherExpenses = (accountFound ? p.expenses.filter((e) => e.code !== code) : p.expenses)
+  const otherExpenses = (accountFound ? booked.filter((e) => e.code !== code) : booked)
     .filter((e) => !alsoCodes.has(e.code))
     .filter((e) => e.amountSen !== 0)
     .sort((a, b) => a.code.localeCompare(b.code));
@@ -268,6 +256,7 @@ export function buildPerformanceReport(p: {
     otherExpenses, otherExpensesSen,
     netSen, netPct: pct(netSen, salesSen),
     settings: p.settings,
+    commission,
   };
 }
 
@@ -275,7 +264,6 @@ export function buildPerformanceReport(p: {
 
 export type PerformanceLayout = {
   stored: boolean;
-  /** Sales of the period — what every % is of; null when nothing sold. */
   baseSen: number | null;
   otherIncome: LaidNode[];
   expenses: LaidNode[];
@@ -298,6 +286,15 @@ export const operatingExpenseLabel = (o: PerformanceReport['operatingExpense']):
   return `Operating expense — ${ratePct(o.rateBp)} of sales excluding service (${fmtRm2(o.baseSen)}), ${standsFor}${also}`;
 };
 
+const monthWord = (ym: string): string => {
+  const m = /^(\d{4})-(\d{2})$/.exec(ym);
+  return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1)).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : ym;
+};
+
+/** The sentence the commission line prints under: the bills it shows, in place of the release. */
+export const commissionLabel = (c: PeriodCommission): string =>
+  `${c.code}${c.name ? ` ${c.name}` : ''} — the commission bills for ${c.months.length > 0 ? c.months.map(monthWord).join(', ') : 'no month in the period'}, in place of the monthly release`;
+
 /**
  * The lower part of the Performance P&L — the other income as booked, the
  * computed operating expense, every other expense as booked — on the
@@ -308,15 +305,25 @@ export const operatingExpenseLabel = (o: PerformanceReport['operatingExpense']):
  */
 export function performanceLayout(r: PerformanceReport, layout: Layout, companyId: number, stored: boolean): PerformanceLayout {
   const baseSen = r.totals.salesSen > 0 ? r.totals.salesSen : null;
-  const o = r.operatingExpense;
-  const opex: LaidLine = { code: o.account, name: o.accountName ?? o.account, label: operatingExpenseLabel(o), amountSen: o.amountSen };
   const block = (key: string): LayoutItem[] => layout.blocks[key] ?? [];
   return {
     stored,
     baseSen,
     otherIncome: layOutBlock(block('otherIncome'), r.otherIncome, companyId, baseSen),
-    /* A covered account that booked something prints where it always sits,
-       at nil — the money is inside the rate's line. */
-    expenses: layOutBlock(block('expenses'), [opex, ...r.otherExpenses, ...r.inRate.map((e) => ({ code: e.code, name: e.name, amountSen: 0 }))], companyId, baseSen),
+    expenses: layOutBlock(block('expenses'), performanceExpenseLines(r), companyId, baseSen),
   };
+}
+
+/** The Performance P&L's expense lines, before any tree: the computed
+ *  operating expense under the code of the account it replaces, every other
+ *  expense as booked (the commission at the bills, said so), and a covered
+ *  account that booked something at nil where it always sits — the money is
+ *  inside the rate's line. Its own tree and the P&L's (acc/pnl-views) read them. */
+export function performanceExpenseLines(r: PerformanceReport): LaidLine[] {
+  const o = r.operatingExpense;
+  return [
+    { code: o.account, name: o.accountName ?? o.account, label: operatingExpenseLabel(o), amountSen: o.amountSen },
+    ...r.otherExpenses.map((e): LaidLine => (r.commission && e.code === r.commission.code ? { ...e, label: commissionLabel(r.commission) } : e)),
+    ...r.inRate.map((e) => ({ code: e.code, name: e.name, amountSen: 0 })),
+  ];
 }

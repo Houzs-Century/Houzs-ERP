@@ -6,7 +6,8 @@
 // deleted (what it held moves up a level — an account is never lost), moved
 // by drag or by the ↑ ↓ buttons, and ticked per company like the chart of
 // accounts. Accounts are the leaves; the block's accounts the tree does not
-// place sit under Unassigned, where the report prints them, until dragged in.
+// place (the report prints them under Unassigned) are their own table under
+// the tree (owner 2026-11-25) until placed, dragged in or picked up.
 // Nothing reaches the server until Save; Reset puts the chart's own tree back.
 // The block itself is never editable — the chart's section decides it.
 // The Cash Flow (owner 2026-09-18) adds a Direction column: a top category is
@@ -30,7 +31,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, GripVertical, Hand, Layers, PenLine, Plus, X } from 'lucide-react';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
-import { fmtDateOrDash } from '../../vendor/shared/format';
+import { fmtDateOrDash } from '../../../../shared/src/vendor/shared/format';
 import {
   REPORT_TITLES, SPLIT_MAX_PART, addCategory, addSubtotal, categoryIds, itemKey, moveWithinSiblings, newCategoryId, newSubtotalId, placeItem, removeCategory, removeSubtotal, renameCategory,
   setAccountFlow, setAccountSplit, setCategoryFlow, setCategorySplit, setCategoryTick, setTotalLabel, splitChoice, splitOfChoice, splitPart, splitWord, unplaceAccount, unplacedAccounts,
@@ -44,12 +45,10 @@ import s from './ReportLayoutEditor.module.css';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 const sideWord = (side: Side): string => (side === 'in' ? 'In' : 'Out');
-/* How close to the scroll area's top or bottom a drag starts it scrolling, and how far a step goes. */
 const EDGE_PX = 56;
 const STEP_PX = 18;
 
 type Drag = { block: string; item: LayoutItem; key: string };
-/** A rename in progress: the name, and the subtotal line's name where the category has one (Cash flow's sides). */
 type Rename = { id: string; label: string; total: string | null };
 
 type Props = { report: ReportKey; onClose: () => void };
@@ -71,9 +70,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
      up (parked), the page scrolled freely, and the row put down with Place here. */
   const [parked, setParked] = useState<Drag | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  /* Close with unsaved changes asks first (the design's banner under the head). */
   const [asking, setAsking] = useState(false);
-  /* The groups whose parts are being typed: their two boxes stay while a part passes 0. */
   const [typingParts, setTypingParts] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -83,8 +80,6 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
     return () => document.removeEventListener('keydown', onKey);
   }, [parked]);
 
-  /* While a row is dragged, near the scroll area's top or bottom edge (or the window's)
-     the tree scrolls, so a drag reaches a row off the screen. */
   useEffect(() => {
     if (!drag) return;
     const onOver = (e: DragEvent) => {
@@ -102,13 +97,10 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
   }, [drag]);
 
   const data = q.data;
-  /* The server's tree is the draft until the first edit; after a save or a
-     reset the fresh read replaces it again. */
   useEffect(() => { if (data && !dirty) setDraft(data.layout); }, [data, dirty]);
 
   const names = useMemo(() => new Map((data?.accounts ?? []).map((a) => [a.code, a])), [data]);
   const companies: LayoutCompany[] = data?.companies ?? [];
-  /* The Cash Flow carries directions and the Settlement / Deposit choice — two more columns, spares per side. */
   const cashFlow = report === 'rp';
   const span = 4 + companies.length + (cashFlow ? 2 : 0);
   const title = `Layout · ${REPORT_TITLES[report]}`;
@@ -162,7 +154,6 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
     <button type="button" className={s.iconBtn} aria-label={`Pick up ${label}`} title="Pick up: scroll to where it goes, then Place here"
       aria-pressed={parked?.key === key} onClick={() => setParked(parked?.key === key ? null : { block, item, key })}><Hand {...ICON} /></button>
   );
-  /* Where a parked row may go down: before this row, or inside this category. */
   const placeHere = (block: string, target: DropTarget, key: string, label: string) =>
     parked && parked.block === block && parked.key !== key && (
       <button type="button" className={s.place} aria-label={`${target.kind === 'into' ? 'Place inside' : 'Place before'} ${label}`}
@@ -205,8 +196,6 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  /* A whole chart on one tree (Receipts & Payments) is long — fold it to
-     its top categories in one press, open it in one press. */
   const foldAll = () => { if (draft) setFolded(new Set(categoryIds(draft))); };
   const unfoldAll = () => setFolded(new Set());
 
@@ -223,7 +212,6 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
   );
   const noTicks = companies.map((co) => <td key={co.id} />);
 
-  /* The name typed in place, and the subtotal line beside it where the category has one. */
   const renameBox = (it: { id: string; label: string }) => rename && (
     <span className={s.rename} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitRename(); }}>
       <input
@@ -296,7 +284,6 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
   };
   const asAbove = (above: CashSplit | undefined): string => `As above (${splitWord(above)})`;
 
-  /* `above`: the Settlement / Deposit the group above passes down — what "As above" follows. */
   const renderItems = (block: string, items: LayoutItem[], depth: number, above: CashSplit | undefined): React.ReactNode => items.map((it) => {
     const key = itemKey(it);
     if (it.kind === 'account') {
@@ -366,7 +353,6 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
       );
     }
     const open = !folded.has(it.id);
-    /* Cash flow's sides (its top categories) name their own subtotal line. */
     const side = cashFlow && depth === 1;
     return (
       <Fragment key={key}>
@@ -434,22 +420,25 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
     );
   });
 
+  const sparesOf = (block: LayoutBlockDef): Array<{ side: Side | null; rows: LayoutAccountRow[] }> => {
+    if (!draft || !data) return [];
+    return cashFlow
+      ? [{ side: 'in', rows: unplacedAccounts(draft, block, data.accounts, 'in') }, { side: 'out', rows: unplacedAccounts(draft, block, data.accounts, 'out') }]
+      : [{ side: null, rows: unplacedAccounts(draft, block, data.accounts) }];
+  };
+  const sideCategory = (block: string, side: Side): LayoutCategory | null =>
+    (draft?.blocks[block] ?? []).find((it): it is LayoutCategory => it.kind === 'category' && (it.flow ?? 'in') === side) ?? null;
+  const placeSpare = (block: string, code: string, side: Side | null) => {
+    if (!draft) return;
+    if (side === null) { apply(placeItem(draft, block, { kind: 'account', code }, { kind: 'end' })); return; }
+    const into = sideCategory(block, side);
+    if (into) apply(placeItem(draft, block, { kind: 'account', code, flow: side }, { kind: 'into', categoryId: into.id }));
+  };
+
   const renderBlock = (block: LayoutBlockDef) => {
     if (!draft || !data) return null;
     const items = draft.blocks[block.key] ?? [];
-    /* The Cash Flow offers its spares per side: the accounts whose money in
-       (or out) no line reads yet; Place puts one inside the first category
-       of that side. */
-    const spares: Array<{ side: Side | null; rows: LayoutAccountRow[] }> = cashFlow
-      ? [{ side: 'in', rows: unplacedAccounts(draft, block, data.accounts, 'in') }, { side: 'out', rows: unplacedAccounts(draft, block, data.accounts, 'out') }]
-      : [{ side: null, rows: unplacedAccounts(draft, block, data.accounts) }];
-    const sideCategory = (side: Side): string | null =>
-      items.find((it): it is LayoutCategory => it.kind === 'category' && (it.flow ?? 'in') === side)?.id ?? null;
-    const placeSpare = (code: string, side: Side | null) => {
-      if (side === null) { apply(placeItem(draft, block.key, { kind: 'account', code }, { kind: 'end' })); return; }
-      const into = sideCategory(side);
-      if (into) apply(placeItem(draft, block.key, { kind: 'account', code, flow: side }, { kind: 'into', categoryId: into }));
-    };
+    const spareCount = sparesOf(block).reduce((n, sp) => n + sp.rows.length, 0);
     const blockKey = `block:${block.key}`;
     return (
       <Fragment key={block.key}>
@@ -474,49 +463,86 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
           <td colSpan={span - 2} />
         </tr>
         {renderItems(block.key, items, 1, undefined)}
-        {items.length === 0 && spares.every((sp) => sp.rows.length === 0) && (
-          <tr className={s.empty}><td colSpan={span}>No accounts in this block.</td></tr>
+        {items.length === 0 && (
+          <tr className={s.empty}>
+            <td colSpan={span}>{spareCount > 0 ? 'Nothing placed yet — its accounts are under Unassigned accounts below.' : 'No accounts in this block.'}</td>
+          </tr>
         )}
-        {spares.map(({ side, rows }) => rows.length > 0 && (
-          <Fragment key={side ?? 'all'}>
-            <tr className={s.spareHead} data-unassigned={side ? `${block.key}:${side}` : block.key}>
-              <td colSpan={span}>
-                {side
-                  ? `Unassigned ${side === 'in' ? 'receipts' : 'payments'} — printed as their own group at the foot until placed on the ${sideWord(side)} side`
-                  : `Unassigned — printed at the foot of ${block.title} until placed`}
-              </td>
-            </tr>
-            {rows.map((a) => {
-              const item: LayoutItem = side ? { kind: 'account', code: a.code, flow: side } : { kind: 'account', code: a.code };
-              const key = `spare:${side ?? 'all'}:${a.code}`;
-              const noSide = side !== null && sideCategory(side) === null;
-              return (
-                <tr key={a.code} data-kind="spare" className={rowClass(s.spare, key)} {...startDrag(block.key, item, key)}>
-                  <td className={s.shrink}>
-                    <span className={s.codeCell} style={indentOf(2)}>
-                      <span className={s.chevGap} aria-hidden />
-                      <span className={s.grip} title="Drag to move" aria-hidden><GripVertical {...ICON} /></span>
-                      <span className={s.code}>{a.code}</span>
-                    </span>
-                  </td>
-                  <td>{a.name}</td>
-                  {cashFlow && <td><span className={s.dirText}>{side ? sideWord(side) : ''}</span></td>}
-                  {cashFlow && <td />}
-                  {noTicks}
-                  <td />
-                  <td className={`${s.shrink} ${s.right}`}>
-                    <button type="button" className={s.place} aria-label={side ? `Place ${a.code} as ${sideWord(side)}` : `Place ${a.code}`}
-                      disabled={noSide} title={noSide ? `Add an ${sideWord(side)} category first` : undefined}
-                      onClick={() => placeSpare(a.code, side)}>
-                      Place
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </Fragment>
-        ))}
       </Fragment>
+    );
+  };
+
+  /* Owner 2026-11-25 (unassigned 的可以和上面 assign 的区别掉吗？… 做成一个 table 在下面): what the
+     tree does not place is its own table under the tree, never rows of the tree — per block,
+     and on the Cash Flow per side. Place, drag a row onto the tree, or Pick up and Place here. */
+  const renderUnassigned = () => {
+    if (!draft || !data) return null;
+    const groups = data.blocks.flatMap((block) => sparesOf(block).map((sp) => ({ block, ...sp })));
+    const total = groups.reduce((n, g) => n + g.rows.length, 0);
+    const groupTitle = (block: LayoutBlockDef, side: Side | null): string => (side
+      ? `${side === 'in' ? 'Receipts' : 'Payments'} (${sideWord(side)}) — the report prints them under Unassigned ${side === 'in' ? 'receipts' : 'payments'} at its foot`
+      : `${block.title} — the report prints them under Unassigned at the foot of ${block.title}`);
+    return (
+      <section className={s.unassigned} aria-label="Unassigned accounts">
+        <div className={s.unassignedHead}>
+          <h3 className={s.unassignedTitle}>Unassigned accounts{' '}<span className={s.count}>{total}</span></h3>
+          <span className={s.sub}>
+            {total === 0
+              ? 'Every account is placed in the layout above.'
+              : `Not in the layout above yet. Place puts one ${cashFlow ? 'inside the first category of its side' : 'at the end of its block'}; or drag it onto a category above, or Pick up and Place here.`}
+          </span>
+        </div>
+        {total > 0 && (
+          <div className={s.scroll}>
+            <table className={`${s.table} ${s.spareTable}`}>
+              <thead>
+                <tr>
+                  <th>Account No.</th>
+                  <th>Name</th>
+                  <th className={s.right}><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {groups.map(({ block, side, rows }) => rows.length > 0 && (
+                  <Fragment key={`${block.key}:${side ?? 'all'}`}>
+                    <tr className={s.spareHead} data-unassigned={side ? `${block.key}:${side}` : block.key}>
+                      <td colSpan={3}>{groupTitle(block, side)}{' '}<span className={s.count}>{rows.length}</span></td>
+                    </tr>
+                    {rows.map((a) => {
+                      const item: LayoutItem = side ? { kind: 'account', code: a.code, flow: side } : { kind: 'account', code: a.code };
+                      const key = `spare:${block.key}:${side ?? 'all'}:${a.code}`;
+                      const into = side === null ? null : sideCategory(block.key, side);
+                      const noSide = side !== null && into === null;
+                      return (
+                        <tr key={a.code} data-kind="spare" className={rowClass(s.spare, key)} {...startDrag(block.key, item, key)}>
+                          <td className={s.shrink}>
+                            <span className={s.codeCell}>
+                              <span className={s.grip} title="Drag onto a category above" aria-hidden><GripVertical {...ICON} /></span>
+                              <span className={s.code}>{a.code}</span>
+                            </span>
+                          </td>
+                          <td>{a.name}</td>
+                          <td className={`${s.shrink} ${s.right}`}>
+                            <span className={s.icons}>
+                              {pickUp(block.key, item, key, a.code)}
+                              <button type="button" className={s.place} aria-label={side ? `Place ${a.code} as ${sideWord(side)}` : `Place ${a.code}`}
+                                disabled={noSide}
+                                title={side === null ? `At the end of ${block.title}` : into ? `Inside ${into.label}` : `Add an ${sideWord(side)} category first`}
+                                onClick={() => placeSpare(block.key, a.code, side)}>
+                                Place
+                              </button>
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     );
   };
 
@@ -564,7 +590,8 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
             <div className={s.note}>
               Drag a row onto a category to put it inside, onto an account to put it above, or use ↑ ↓. A tick means that
               company shows the category; unticked, its accounts print under Unassigned there. The block an account belongs
-              to follows its section on the chart of accounts.
+              to follows its section on the chart of accounts. Accounts not in the layout yet are listed under Unassigned
+              accounts, below it.
               {cashFlow && (
                 <>
                   {' '}On the Cash flow every top category is In or Out — that decides the sign of its lines and which total they
@@ -600,6 +627,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
                 <tbody>{data.blocks.map(renderBlock)}</tbody>
               </table>
             </div>
+            {renderUnassigned()}
           </>
         )}
       </section>

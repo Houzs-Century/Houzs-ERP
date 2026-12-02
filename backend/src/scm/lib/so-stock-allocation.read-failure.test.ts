@@ -1,11 +1,3 @@
-/* READY audit F3 (2026-10-16): the allocator read the SO-line -> PO-receipt
- * links without checking the error. A failed read looked like "nothing has
- * been received", so a hard-bound READY line was written PENDING and its
- * READY_TO_SHIP order regressed, under { ok: true } with no retry. The read
- * now throws before anything is written, and the wrapper queues the retry.
- *
- * Fails pre-fix: the line went READY -> PENDING and the order to IN_PRODUCTION.
- */
 import { describe, expect, test } from 'vitest';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
 
@@ -21,8 +13,6 @@ type Query = {
 };
 type FakeSb = { from(table: string): Query; tables: Record<string, Row[]> };
 
-/** A PostgREST stand-in. `failSelect` makes any read whose column list
- *  contains that text answer with an error, as a timed-out query would. */
 function fakeSb(tables: Record<string, Row[]>, failSelect?: string): FakeSb {
   const from = (table: string): Query => {
     const filters: Array<(r: Row) => boolean> = [];
@@ -84,11 +74,15 @@ const world = (failSelect?: string) => fakeSb({
     id: 'line-1', doc_no: 'TEST-SO-0001', item_code: 'JAGER-(Q)', item_group: 'bedframe',
     variants: null, qty: 1, warehouse_id: 'WH-MAIN', stock_status: 'READY', stock_qty_ready: 1,
     cancelled: false, allocated_batch_no: null, po_items: [{ qty: 1, received_qty: 1 }], do_items: [],
+    company_id: 1,
   }],
+  purchase_orders: [{ id: 'po-1', po_number: 'HC-PO-1', company_id: 1 }],
+  inventory_lots: [{ id: 'lot-1', company_id: 1, warehouse_id: 'WH-MAIN', item_code: 'JAGER-(Q)', variant_key: '', batch_no: 'HC-PO-1', qty_remaining: 1, received_at: '2026-08-20T00:00:00Z' }],
   mfg_products: [{ code: 'JAGER-(Q)', category: 'BEDFRAME' }],
   inventory_balances: [], v_inventory_lots_open: [], warehouses: [],
   delivery_orders: [], delivery_order_items: [], delivery_returns: [], delivery_return_items: [],
-  purchase_order_items: [], mfg_so_audit_log: [], mfg_so_status_changes: [],
+  purchase_order_items: [{ id: 'poi-1', purchase_order_id: 'po-1', item_code: 'JAGER-(Q)', so_item_id: 'line-1', received_qty: 1, company_id: 1 }],
+  mfg_so_audit_log: [], mfg_so_status_changes: [],
 }, failSelect);
 
 describe('a failed PO-receipt read stops the allocation', () => {

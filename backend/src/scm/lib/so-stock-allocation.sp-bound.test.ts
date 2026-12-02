@@ -77,13 +77,16 @@ const world = (code: string, poItems: Row[]) => fakeSb({
   mfg_sales_order_items: [{
     id: 'line-1', doc_no: 'TEST-SO-0001', item_code: code, item_group: 'mattress',
     variants: null, qty: 1, warehouse_id: WH, stock_status: 'PENDING', stock_qty_ready: 0,
-    cancelled: false, allocated_batch_no: null, po_items: poItems,
+    cancelled: false, allocated_batch_no: null, po_items: poItems, company_id: 1,
   }],
+  purchase_orders: [{ id: 'po-1', po_number: 'HC-PO-1', company_id: 1 }],
+  inventory_lots: [{ id: 'lot-1', company_id: 1, warehouse_id: WH, item_code: code, variant_key: '', batch_no: 'HC-PO-1', qty_remaining: 1, received_at: '2026-08-20T00:00:00Z' }],
   mfg_products: [{ code, category: 'MATTRESS' }],
   inventory_balances: [],
   v_inventory_lots_open: [],
   delivery_orders: [], delivery_order_items: [], delivery_returns: [], delivery_return_items: [],
-  purchase_order_items: [], mfg_so_audit_log: [], mfg_so_status_changes: [],
+  purchase_order_items: [{ id: 'poi-1', purchase_order_id: 'po-1', item_code: code, so_item_id: 'line-1', received_qty: 1, company_id: 1 }],
+  mfg_so_audit_log: [], mfg_so_status_changes: [],
 });
 
 const lineOf = (sb: any) => sb.tables['mfg_sales_order_items'][0];
@@ -99,9 +102,6 @@ describe('special-order mattresses under hard binding', () => {
   });
 
   test('a STANDARD mattress did not join bound mode — no stock means PENDING even with a received PO', async () => {
-    /* The 2026-08-10 ruling stands for standard sizes: mattresses pool. A
-       received dedication without pooled stock must NOT light a standard
-       mattress, or common stock stops being common. */
     const sb = world('AKEMI BULWARK MATT (K)', [{ qty: 1, received_qty: 1 }]);
     const res = await recomputeSoStockAllocation(sb);
     expect(res.ok).toBe(true);

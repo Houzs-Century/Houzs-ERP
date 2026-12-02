@@ -15,6 +15,7 @@
  */
 import { describe, expect, test } from 'vitest';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
+import { computeVariantKey } from '../shared';
 
 type Row = Record<string, any>;
 
@@ -73,9 +74,18 @@ function fakeSb(tables: Record<string, Row[]>) {
 
 const WH = 'WH-MAIN';
 
+/* Owner 2026-12-01: a received PO linked to the line AND its unit on hand — a
+   company-1 bound line lights from open lots of its own batch, not received_qty. */
+const ownBatch = (code: string, vk = ''): Record<string, Row[]> => ({
+  purchase_orders: [{ id: 'po-1', po_number: 'HC-PO-1', company_id: 1 }],
+  purchase_order_items: [{ id: 'poi-1', purchase_order_id: 'po-1', item_code: code, so_item_id: 'line-1', received_qty: 1, company_id: 1 }],
+  inventory_lots: [{ id: 'lot-1', company_id: 1, warehouse_id: WH, item_code: code, variant_key: vk, batch_no: 'HC-PO-1', qty_remaining: 1, received_at: '2026-08-20T00:00:00Z' }],
+});
+
 const world = (opts: {
   company: number; group: string; code: string;
   variants?: Row | null; poItems?: Row[]; pooledQty?: number; pooledKey?: string; category?: string;
+  extra?: Record<string, Row[]>;
 }) => fakeSb({
   stock_allocation_recompute_lock: [{ lock_key: 'GLOBAL', locked_by: null, locked_until: null }],
   mfg_sales_orders: [{
@@ -87,6 +97,7 @@ const world = (opts: {
     id: 'line-1', doc_no: 'TEST-SO-0001', item_code: opts.code, item_group: opts.group,
     variants: opts.variants ?? null, qty: 1, warehouse_id: WH, stock_status: 'PENDING',
     stock_qty_ready: 0, cancelled: false, allocated_batch_no: null, po_items: opts.poItems ?? [],
+    company_id: opts.company,
   }],
   mfg_products: [{ code: opts.code, category: opts.category ?? opts.group.toUpperCase() }],
   inventory_balances: opts.pooledQty
@@ -95,15 +106,13 @@ const world = (opts: {
   v_inventory_lots_open: [],
   delivery_orders: [], delivery_order_items: [], delivery_returns: [], delivery_return_items: [],
   purchase_order_items: [], mfg_so_audit_log: [], mfg_so_status_changes: [],
+  ...opts.extra,
 });
 
 const lineOf = (sb: any) => sb.tables['mfg_sales_order_items'][0];
 
 describe('company-1 hard binding: the pool is never a bound line\'s evidence', () => {
   test('a C1 bedframe with NO PO stays PENDING even with matching pooled stock (HC-SO-013253)', async () => {
-    /* Blank variants on BOTH sides — the exact production shape the census
-       caught: the line's blank key met the migrated stock's blank key and the
-       pooled walk lit it with no purchase order anywhere. */
     const sb = world({ company: 1, group: 'bedframe', code: 'JAGER-(Q)', pooledQty: 5 });
     const res = await recomputeSoStockAllocation(sb);
     expect(res.ok).toBe(true);
@@ -113,7 +122,7 @@ describe('company-1 hard binding: the pool is never a bound line\'s evidence', (
   });
 
   test('a C1 bedframe WITH its own received PO still lights — the bound pass is untouched', async () => {
-    const sb = world({ company: 1, group: 'bedframe', code: 'JAGER-(Q)', poItems: [{ qty: 1, received_qty: 1 }] });
+    const sb = world({ company: 1, group: 'bedframe', code: 'JAGER-(Q)', poItems: [{ qty: 1, received_qty: 1 }], extra: ownBatch('JAGER-(Q)') });
     const res = await recomputeSoStockAllocation(sb);
     expect(res.ok).toBe(true);
     expect(lineOf(sb).stock_status).toBe('READY');
@@ -157,6 +166,7 @@ describe('company-1 custom pillows are bound to their own purchase order', () =>
     const sb = world({
       company: 1, group: 'fabric_accessory', code: 'LONG PILLOW', category: 'FABRIC_ACCESSORY',
       variants: { fabricCode: 'ZL-17' }, poItems: [{ qty: 1, received_qty: 1 }],
+      extra: ownBatch('LONG PILLOW', computeVariantKey('fabric_accessory', { fabricCode: 'ZL-17' })),
     });
     const res = await recomputeSoStockAllocation(sb);
     expect(res.ok).toBe(true);

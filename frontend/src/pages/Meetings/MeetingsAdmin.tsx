@@ -8,8 +8,6 @@ import {
 import { BTN, CONTROL, LABEL, PRI, Veil, chip, copyText } from "./MeetingsDialogs";
 import { DateField } from "../../vendor/scm/components/DateField";
 
-/* The Meetings page's other subpages: My meetings, Rooms (cards and the edit dialog),
-   Guest links, Email and WhatsApp, and the Change log. */
 
 const EQUIPMENT = ["TV", "Video call", "Whiteboard", "Projector", "Speakerphone"];
 const CARD = "overflow-hidden rounded-2xl border border-border bg-surface";
@@ -237,7 +235,6 @@ export function LinkDialog({ people, saving, error, onClose, onSave }: {
   const [q, setQ] = useState("");
   const byKey = new Map(people.map((p) => [p.key, p]));
   const needle = q.trim().toLowerCase();
-  // Names appear only while searching, so the dialog is never a wall of names.
   const pool = needle ? people.filter((p) => `${p.name} ${p.company} ${p.department}`.toLowerCase().includes(needle)).slice(0, 30) : [];
   const toggle = (k: string) => setX({ ...x, hosts: x.hosts.includes(k) ? x.hosts.filter((h) => h !== k) : [...x.hosts, k] });
   return (
@@ -312,8 +309,8 @@ export function EmailPage({ erpName }: { erpName: string }) {
   return (
     <section className={cn(CARD, "p-5")}>
       <b>Email and WhatsApp for {erpName}</b>
-      <p className="mt-2 text-ink-secondary">Not connected yet. Meeting invitations, changes and reminders reach people as the bell notification in their own ERP and in My meetings.</p>
-      <p className="mt-2 text-ink-secondary">Sending them by email from this ERP's Gmail, and reminders by WhatsApp through Houzs Connect, is switched on here once the Google setup for the company mailboxes is finished. Each ERP sets its own sending address.</p>
+      <p className="mt-2 text-ink-secondary">Email is on. Invitations, changes, cancellations and reminders are emailed to everyone in the meeting who has an email address, outside guests included. They are sent from this ERP's own mailbox, and also show as the bell notification in each person's own ERP and in My meetings.</p>
+      <p className="mt-2 text-ink-secondary">WhatsApp reminders through Houzs Connect are coming soon.</p>
     </section>
   );
 }

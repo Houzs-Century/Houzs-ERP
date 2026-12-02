@@ -1,7 +1,3 @@
-// 2990-0011 (Sim, 2026-10-20): a customer-rejected Delivery Return is not
-// demand again. 2990-DR-2610-001 brought back the XAMMAR set of
-// 2990-SO-2606-001; the returned set stays in stock for the next matching
-// order, and a customer who still wants the item gets a new SO.
 import { describe, expect, test, vi } from 'vitest';
 
 /* Delivered rides MRP's demand read as embedded DO lines (lib/mrp-delivered.ts,
@@ -47,32 +43,33 @@ const sofaLine = (docNo: string, delivery: string, doLines: Row[] = []): Row => 
   so: { debtor_name: 'x', status: 'READY_TO_SHIP', so_date: '2026-06-11', customer_delivery_date: delivery, processing_date: '2026-06-17', customer_state: null },
 });
 
-/* The 2606-001 set shipped on a DELIVERED DO. Whether it came back is not read:
-   MRP nets delivered GROSS of returns, so a returned set is stock, not demand. */
 const shipped = [{ qty: 1, delivery_order: { status: 'DELIVERED' } }];
-const run = () => computeMrp(fakeSb({
+const run = (returnStatus: string) => computeMrp(fakeSb({
   mfg_sales_order_items: [sofaLine('2990-SO-2606-001', '2026-07-19', shipped), sofaLine('2990-SO-2611-001', '2026-12-01')],
-  delivery_order_items: [],
+  delivery_order_items: [{ id: 'dl-1', so_item_id: '2990-SO-2606-001:1', delivery_order_id: 'do-1' }],
+  delivery_orders: [{ id: 'do-1', status: 'DELIVERED' }],
   delivery_return_items: [{ do_item_id: 'dl-1', qty_returned: 1, delivery_return_id: 'dr-1' }],
+  delivery_returns: [{ id: 'dr-1', status: returnStatus }],
   v_inventory_lots_open: [{
     warehouse_id: 'KL', item_code: 'XAMMAR-2A(LHF)', variant_key: 'fabriccode=ez-003|seatheight=28|legheight=6"',
     batch_no: '2990-PO-2606-010', qty_remaining: 1, received_at: '2026-10-19T08:50:58Z',
   }],
-}) as never, { catFilter: null, whFilter: null, includeUndated: true, companyId: null, leadBuffers: NO_BUFFERS });
+}) as unknown as Parameters<typeof computeMrp>[0], { catFilter: null, whFilter: null, includeUndated: true, companyId: null, leadBuffers: NO_BUFFERS });
 
-describe('computeMrp — a returned unit is not demand again (2990-0011)', () => {
-  test('the returned order drops off MRP and its set is ready stock for the next matching order', async () => {
-    const res = await run();
+/* Owner ruling 2026-12-01 (supersedes 2990-0011): a delivery return keeps the
+   order open to be delivered again, so MRP demand is ordered - delivered +
+   returned and purchasing sees the re-delivery need. */
+describe('computeMrp — a returned unit is demand again', () => {
+  test('a posted return puts the returned qty back on MRP', async () => {
+    const res = await run('POSTED');
 
-    expect(res.sofaSets.map((s) => s.soDocNo)).toEqual(['2990-SO-2611-001']);
-    const next = res.sofaSets[0]!;
-    expect(next.stockQty).toBe(1);
-    expect(next.shortageQty).toBe(0);
-    expect(next.batchNo).toBe('2990-PO-2606-010');
+    const back = res.sofaSets.find((s) => s.soDocNo === '2990-SO-2606-001');
+    expect(back?.qty).toBe(1);
+    expect(res.sofaSets.map((s) => s.soDocNo).sort()).toEqual(['2990-SO-2606-001', '2990-SO-2611-001']);
   });
 
-  test('a delivered order stays off MRP, returned or not', async () => {
-    const res = await run();
+  test('a cancelled return does not', async () => {
+    const res = await run('CANCELLED');
 
     expect(res.sofaSets.map((s) => s.soDocNo)).toEqual(['2990-SO-2611-001']);
   });

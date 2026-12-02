@@ -300,6 +300,16 @@ const MUST_GATE_MERGE = [
      would let an admin's save silently fail to mean what it says, deploy still
      green — the exact "设了没用" class the rebuild exists to end. */
   "tests/rolesPageAccessWrite.test.ts",
+  /* Owner rulings 2026-12-01: a company-1 hard-bound line is READY only from
+     goods on hand (own batch or a freed batch, same item + variant, own selling
+     warehouse). A regression lights lines with nothing on the shelf and DOs ship
+     into negative stock, with the deploy perfectly healthy. */
+  "src/scm/lib/so-stock-allocation.free-batch.test.ts",
+  "src/scm/lib/hard-bound-batch-binding.test.ts",
+  /* Owner 2026-12-02: hard binding first, soft (pooled) binding below it, sticky.
+     A regression double-counts a unit, robs a line's own PO goods, binds blank
+     -variant migrated stock (bug 0572), or makes MRP and the allocator disagree. */
+  "src/scm/lib/hard-bound-binding-guarantees.test.ts",
 ];
 
 test("every merge-gating suite is classified LIGHT, so a required job runs it", async () => {

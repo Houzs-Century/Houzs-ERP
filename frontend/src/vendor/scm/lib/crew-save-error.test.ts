@@ -12,7 +12,7 @@ describe('crewSaveFailed', () => {
 
   it('still says something when the error carries no message', () => {
     const notify = vi.fn();
-    crewSaveFailed(notify, undefined, 'boom');
+    crewSaveFailed(notify, null, 'boom');
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ body: 'Something went wrong.', tone: 'error' }));
   });
 });

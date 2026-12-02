@@ -9,18 +9,21 @@
 //
 // The reports are reports-catalog's, filtered by today's sidebar gates — the
 // list shows a report exactly where the sidebar shows its entry — and each link
-// carries the range in use, so the dates follow the reader.
+// carries the range in use, so the dates follow the reader. A P&L's views are
+// one entry, Overall P&L or Department P&L (owner 2026-11-25), where the first
+// of them sits: it opens the first view the reader may open and is lit on any;
+// the picker across the top of each view (PnlPicker) opens the others.
 // ----------------------------------------------------------------------------
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { List, Pin, PinOff } from 'lucide-react';
+import { List, Pin, PinOff, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../../auth/AuthContext';
 import { NAV_TABS, type NavTab } from '../../../components/Sidebar';
 import { makeNavFilter } from '../../../components/navFilter';
-import { REPORT_CATALOG, REPORT_GROUPS, reportHref, type ReportId, type ReportItem, type ReportRange } from '../reports-catalog';
+import { REPORT_CATALOG, REPORT_GROUPS, pnlFamilyOf, reportHref, type ReportId, type ReportItem, type ReportRange } from '../reports-catalog';
 import { readRailPinned, writeRailPinned } from './reportPrefs';
-import { REPORT_LOOK } from './reportListLook';
+import { PNL_LOOK, REPORT_LOOK } from './reportListLook';
 import s from './ReportShell.module.css';
 
 const OPEN_DELAY_MS = 90;
@@ -43,10 +46,28 @@ export function useVisibleReports(): readonly ReportItem[] {
   }, [user, can, pageAccess]);
 }
 
-export function ReportRail({ current, reports, range, pinned, onPinned }: {
+/** One entry of the list: a report, or a P&L's views as one. */
+export type ReportListEntry = {
+  item: ReportItem;
+  label: string;
+  icon: LucideIcon;
+  desc: string;
+  isOn: (current: ReportId) => boolean;
+};
+
+/** The list's entries for the reports a reader may open, in the catalog's order. */
+export function reportListEntries(reports: readonly ReportItem[]): ReportListEntry[] {
+  return reports.flatMap((r): ReportListEntry[] => {
+    const family = pnlFamilyOf(r.id);
+    if (!family) return [{ item: r, label: r.label, ...REPORT_LOOK[r.id], isOn: (current) => current === r.id }];
+    const first = reports.find((x) => pnlFamilyOf(x.id) === family);
+    return r === first ? [{ item: r, ...PNL_LOOK[family], isOn: (current) => pnlFamilyOf(current) === family }] : [];
+  });
+}
+
+export function ReportRail({ current, entries, range, pinned, onPinned }: {
   current: ReportId;
-  reports: readonly ReportItem[];
-  /** The range the links carry; null opens each report on its own dates. */
+  entries: readonly ReportListEntry[];
   range: ReportRange | null;
   pinned: boolean;
   onPinned: (on: boolean) => void;
@@ -60,7 +81,6 @@ export function ReportRail({ current, reports, range, pinned, onPinned }: {
     window.clearTimeout(closeTimer.current);
   };
   useEffect(() => clear, []);
-  /* Esc, or a tap anywhere else, closes the list opened by hand. */
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
@@ -75,7 +95,6 @@ export function ReportRail({ current, reports, range, pinned, onPinned }: {
     };
   }, [open]);
 
-  /* Pointing opens it, a touch does not: a tap on the list icon does. */
   const onEnter = (e: ReactPointerEvent) => {
     if (e.pointerType !== 'mouse' || pinned) return;
     window.clearTimeout(closeTimer.current);
@@ -94,7 +113,7 @@ export function ReportRail({ current, reports, range, pinned, onPinned }: {
   const togglePin = () => { clear(); setOpen(false); onPinned(!pinned); };
 
   const groups = REPORT_GROUPS
-    .map((g) => ({ ...g, items: reports.filter((r) => r.group === g.id) }))
+    .map((g) => ({ ...g, items: entries.filter((e) => e.item.group === g.id) }))
     .filter((g) => g.items.length > 0);
 
   return (
@@ -119,16 +138,16 @@ export function ReportRail({ current, reports, range, pinned, onPinned }: {
         {groups.map((g) => (
           <div key={g.id} className={s.stripGroup}>
             <span className={s.stripRule} aria-hidden />
-            {g.items.map((r) => {
-              const Icon = REPORT_LOOK[r.id].icon;
-              const on = r.id === current;
+            {g.items.map((e) => {
+              const Icon = e.icon;
+              const on = e.isOn(current);
               return (
                 <Link
-                  key={r.id}
-                  to={reportHref(r, range)}
+                  key={e.item.id}
+                  to={reportHref(e.item, range)}
                   className={`${s.stripItem} ${on ? s.stripItemOn : ''}`}
-                  title={r.label}
-                  aria-label={r.label}
+                  title={e.label}
+                  aria-label={e.label}
                   aria-current={on ? 'page' : undefined}
                   onClick={picked}
                 >
@@ -157,20 +176,20 @@ export function ReportRail({ current, reports, range, pinned, onPinned }: {
         {groups.map((g) => (
           <div key={g.id} role="group" aria-label={g.label}>
             <div className={s.groupLabel}>{g.label}</div>
-            {g.items.map((r) => {
-              const Icon = REPORT_LOOK[r.id].icon;
-              const on = r.id === current;
+            {g.items.map((e) => {
+              const Icon = e.icon;
+              const on = e.isOn(current);
               return (
                 <Link
-                  key={r.id}
-                  to={reportHref(r, range)}
+                  key={e.item.id}
+                  to={reportHref(e.item, range)}
                   className={`${s.item} ${on ? s.itemOn : ''}`}
-                  title={REPORT_LOOK[r.id].desc}
+                  title={e.desc}
                   aria-current={on ? 'page' : undefined}
                   onClick={picked}
                 >
                   <Icon size={13} strokeWidth={1.75} aria-hidden className={s.itemIcon} />
-                  <span className={s.itemLabel}>{r.label}</span>
+                  <span className={s.itemLabel}>{e.label}</span>
                 </Link>
               );
             })}

@@ -1,3 +1,4 @@
+import { Component, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -25,7 +26,6 @@ function setViewport(width: number) {
 
 beforeEach(() => {
   localStorage.clear();
-  /* jsdom has no CSS.escape; every browser does. */
   if (!(globalThis as { CSS?: { escape?: unknown } }).CSS?.escape) {
     (globalThis as { CSS?: unknown }).CSS = { escape: (v: string) => v };
   }
@@ -38,9 +38,6 @@ afterEach(() => {
   if (originalInnerWidth) Object.defineProperty(window, "innerWidth", originalInnerWidth);
 });
 
-/* A list that failed to load showed "Failed to load" and the raw error with
-   nothing to press (Conts-ERP #594): it now offers Retry, on the desktop table
-   and the phone card view alike. */
 describe("DataTable load error", () => {
   for (const [label, width] of [["desktop", 1280], ["phone", 375]] as const) {
     it(`offers a Retry that refetches the list (${label})`, async () => {
@@ -60,9 +57,6 @@ describe("DataTable load error", () => {
   }
 });
 
-/* Back to the Suppliers list scrolls to the supplier you opened. The app scrolls
-   inside its <main> panel, not the window, so a row not drawn yet must be
-   brought near through that panel (Conts-ERP #406). */
 describe("DataTable scroll to a row that is not drawn yet", () => {
   it("scrolls the panel the table sits in, not the window", () => {
     setViewport(1280);
@@ -82,5 +76,31 @@ describe("DataTable scroll to a row that is not drawn yet", () => {
     );
     expect(main.scrollTop).toBeGreaterThan(0);
     expect(winScroll).not.toHaveBeenCalled();
+  });
+});
+
+class Catch extends Component<{ children: ReactNode }, { crashed: boolean }> {
+  state = { crashed: false };
+  static getDerivedStateFromError() { return { crashed: true }; }
+  render() { return this.state.crashed ? <p>crashed</p> : this.props.children; }
+}
+
+describe("DataTable scroll to a row that is already drawn", () => {
+  it("does not keep scrollIntoView's Promise as the effect cleanup", () => {
+    setViewport(1280);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const scrollIntoView = vi.fn(() => Promise.resolve());
+    Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, writable: true, value: scrollIntoView });
+    const table = (nonce: number) => (
+      <Catch>
+        <DataTable tableId="scroll-drawn" columns={columns} rows={rows} getRowKey={(r) => r.id} scrollToRow={{ key: "3", nonce }} />
+      </Catch>
+    );
+    const view = render(table(1));
+    expect(scrollIntoView).toHaveBeenCalled();
+    view.rerender(table(2));
+    expect(screen.queryByText("crashed")).toBeNull();
+    view.unmount();
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   });
 });

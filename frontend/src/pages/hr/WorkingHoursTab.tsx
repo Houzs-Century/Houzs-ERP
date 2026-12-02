@@ -1,10 +1,3 @@
-/* Employees & Attendance > Working Hours (v3 design). Hours worked per employee
- * over a range: days, regular / overtime hours and late minutes, with a total.
- * Overtime here is each day's hours over the employee's standard day (the exact
- * paid OT, rounded per pay rules, is on Payroll). A row opens the employee's
- * per-day breakdown, and "Log hours" / a day open the day editor — where HR
- * logs, splits or corrects the hours that pay (AUTO from the punch, or MANUAL),
- * unchanged. */
 import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
@@ -12,7 +5,7 @@ import { api } from "../../api/client";
 import { ResizableDrawer } from "../../components/ResizableDrawer";
 import { useToast } from "../../hooks/useToast";
 import { formatDate } from "../../lib/utils";
-import { todayMY } from "../../vendor/shared/format";
+import { todayMY } from "../../../../shared/src/vendor/shared/format";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { Field, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
 import { hrPrimaryBtn } from "./HrPageHeader";
@@ -94,13 +87,13 @@ export function WorkingHoursTab() {
   ];
 
   const columns: HrCol<EmpRow>[] = [
-    { key: "emp", label: "Employee", render: (r) => <Person name={r.name} sub={r.empNo} /> },
-    { key: "pos", label: "Position", render: (r) => <Tag tone="info">{r.position}</Tag> },
-    { key: "days", label: "Days", align: "right", render: (r) => r.days },
-    { key: "regular", label: "Regular", align: "right", render: (r) => <span className="font-mono">{h2(r.regular)} h</span> },
-    { key: "ot", label: "Overtime", render: (r) => (r.ot > 0 ? <span className="flex items-center gap-2"><Bar pct={(r.ot / maxOt) * 100} tone="bg-accent" w="w-16" /><span className="w-10 text-right font-mono text-[11px] text-ink-secondary">{h2(r.ot)} h</span></span> : <span className="text-ink-muted">—</span>) },
-    { key: "late", label: "Late", align: "right", render: (r) => (r.lateMin > 0 ? <span className="font-mono text-time">{r.lateMin} min</span> : <span className="text-ink-muted">—</span>) },
-    { key: "total", label: "Total", align: "right", render: (r) => <span className="font-mono font-semibold text-ink">{h2(r.total)} h</span> },
+    { key: "emp", label: "Employee", getValue: (r) => `${r.name} ${r.empNo}`, render: (r) => <Person name={r.name} sub={r.empNo} /> },
+    { key: "pos", label: "Position", getValue: (r) => r.position, render: (r) => <Tag tone="info">{r.position}</Tag> },
+    { key: "days", label: "Days", align: "right", filterType: "number", getValue: (r) => r.days, render: (r) => r.days },
+    { key: "regular", label: "Regular", align: "right", filterType: "number", getValue: (r) => r.regular, render: (r) => <span className="font-mono">{h2(r.regular)} h</span> },
+    { key: "ot", label: "Overtime", align: "right", filterType: "number", getValue: (r) => r.ot, render: (r) => (r.ot > 0 ? <span className="flex items-center gap-2"><Bar pct={(r.ot / maxOt) * 100} tone="bg-accent" w="w-16" /><span className="w-10 text-right font-mono text-[11px] text-ink-secondary">{h2(r.ot)} h</span></span> : <span className="text-ink-muted">—</span>) },
+    { key: "late", label: "Late", align: "right", filterType: "number", getValue: (r) => r.lateMin, render: (r) => (r.lateMin > 0 ? <span className="font-mono text-time">{r.lateMin} min</span> : <span className="text-ink-muted">—</span>) },
+    { key: "total", label: "Total", align: "right", filterType: "number", getValue: (r) => r.total, render: (r) => <span className="font-mono font-semibold text-ink">{h2(r.total)} h</span> },
   ];
 
   return (

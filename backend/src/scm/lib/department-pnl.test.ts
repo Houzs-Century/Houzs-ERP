@@ -7,15 +7,21 @@
        Transport Income, the warehouse rows, manpower by team line (a region named,
        else shared by the DO value), insurance spread over 12 months, then the
        Logistics and Setup/Dismantle results and the net after both;
-     • G&A: its share of the Performance sales against what the HQ teams and the
-       G&A accounts booked, on the P&L's own tree;
+     • G&A: its share of the sales against what the HQ teams and the G&A accounts
+       booked, on the P&L's own tree;
+     • the selling department (owner 2026-11-25): what it pays the others, the fair
+       transport leaving it, in Performance merchandise in place of the terminal charges;
      • the lines a figure opens (owner 2026-11-20: 「我希望这里点开也能看」): a P&L
        line's parts, the Operation sheet's lines, G&A's legs — each adding up to its figure. */
 
 import { describe, expect, test } from 'vitest';
 import {
-  buildDeptView, buildGaPnl, buildOperationPnl, gaLines, operationRows, opSum, shareByValue, splitLine, splitLineParts, type LogisticsMonthIn,
+  addSummaries, bookedByAccount, bookedSalesExService, buildDeptView, buildGaPnl, buildOperationPnl, gaLines, operationRows, opSum, shareByValue,
+  splitLine, splitLineParts, summaryOfDept, summaryOfGa, summaryOfUnit, unassignedOf,
+  type DeptCharges, type GaPnl, type LogisticsMonthIn, type OrdersMonthIn,
 } from './department-pnl';
+import { chargesOf } from './department-charges';
+import { buildLogisticsUnit, buildOperationUnit } from './department-units';
 import { parsePlan, type DeptAccount } from './department-rows';
 import type { BillLine, Leg } from './logistics-pnl';
 import type { LayoutItem } from '../../acc/report-layout';
@@ -41,7 +47,6 @@ describe('All: one P&L line across the company\'s departments', () => {
     const cells = splitLine({ amountSen: 9_500, sign: 1, account: staff, payroll: true, recharge: false, mixed: true, fallback: 'none', plan: HOUZS, legs: payLegs });
     expect(cells).toEqual({ exhibition: 500, operation: 4_000, logistics: 2_000, ga: 3_000, none: 0 });
     expect(Object.values(cells).reduce((a, b) => a! + b!, 0)).toBe(9_500);
-    /* What the legs do not explain stays with the account — an account with no department says so. */
     expect(splitLine({ amountSen: 9_600, sign: 1, account: staff, payroll: true, recharge: false, mixed: true, fallback: 'none', plan: HOUZS, legs: payLegs }).none).toBe(100);
   });
 
@@ -49,13 +54,11 @@ describe('All: one P&L line across the company\'s departments', () => {
     const legs = payLegs.map((l, i) => ({ ...l, lineId: `p${i}` }));
     const parts = splitLineParts({ amountSen: 9_500, sign: 1, account: staff, payroll: true, recharge: false, mixed: true, fallback: 'none', plan: HOUZS, legs, itemize: false });
     expect(parts.map((x) => [x.leg?.lineId, x.dept, x.sen])).toEqual([['p0', 'ga', 3_000], ['p1', 'logistics', 2_000], ['p2', 'operation', 4_000], ['p3', 'exhibition', 500]]);
-    /* An account read whole: unitemized one part; itemized its legs, the same department, the same sum. */
     const print = acc('900-P001', 'PRINTING & STATIONERY', { department_row: 'ga' });
     const own = [{ lineId: 'q1', accountCode: '900-P001', notes: null, debitSen: 700, creditSen: 0 }, { lineId: 'q2', accountCode: '900-P001', notes: null, debitSen: 0, creditSen: 200 }];
     const whole = { amountSen: 500, sign: 1 as const, account: print, payroll: false, recharge: false, mixed: false, fallback: 'none' as const, plan: HOUZS, legs: own };
     expect(splitLineParts({ ...whole, itemize: false }).map((x) => [x.leg, x.dept, x.sen])).toEqual([[null, 'ga', 500]]);
     expect(splitLineParts({ ...whole, itemize: true }).map((x) => [x.leg?.lineId, x.dept, x.sen])).toEqual([['q1', 'ga', 700], ['q2', 'ga', -200]]);
-    /* What the legs do not explain (a stock line, read whole): one part, in the account's own department. */
     expect(splitLineParts({ ...whole, legs: undefined, itemize: true }).map((x) => [x.leg, x.dept, x.sen])).toEqual([[null, 'ga', 500]]);
   });
 
@@ -107,7 +110,6 @@ describe("Operation: the owner's sheet by region", () => {
     ['900-P001', acc('900-P001', 'PRINTING & STATIONERY', { department_row: 'ga' })],
   ]);
   const payroll = new Set(['900-S100']);
-  /* September: DOs PG 2,000 · KL 5,000 · SG 1,000 (KL's column carries SG) · EM 2,000. */
   const sep: LogisticsMonthIn = {
     doValue: { PG: 200_000, KL: 500_000, EM: 200_000, SG: 100_000 },
     doCount: { PG: 2, KL: 5, EM: 2, SG: 1 },
@@ -162,10 +164,8 @@ describe("Operation: the owner's sheet by region", () => {
   test('the warehouse rows: each account in its region; manpower by team line', () => {
     expect(row('rental')).toEqual({ PG: 18_000, KL: 27_000, EM: 800 });
     expect(row('utilities')).toEqual({ PG: 0, KL: 1_700, EM: 0 });
-    /* No region named: shared by the DO value 2 : 6 : 2. */
     expect(row('manpower_operation')).toEqual({ PG: 1_800, KL: 5_400, EM: 1_800 });
     expect(row('manpower_storekeeper')).toEqual({ PG: 3_000, KL: 0, EM: 0 });
-    /* Drivers are Logistics', Finance is G&A's: neither is here. */
     expect(p.manpower.map((l) => l.row)).toEqual(['manpower_operation', 'manpower_storekeeper']);
   });
 
@@ -191,7 +191,6 @@ describe("Operation: the owner's sheet by region", () => {
 
   test('a line says what it is: the ledger line, the bill, the fair, or the Logistics figure and how it was worked out', () => {
     const of = (rowKey: string) => p.lines.filter((l) => l.row === rowKey);
-    /* A payroll line naming no region: the whole line, shared by the DO value. */
     expect(of('manpower_operation').map((l) => [l.text, l.cells, l.how])).toEqual([
       ["WAREHOUSE OPERATIONS SALARY - SEPT'26", { PG: 1_800, KL: 5_400, EM: 1_800 }, { kind: 'shared', wholeSen: 9_000 }],
     ]);
@@ -201,7 +200,6 @@ describe("Operation: the owner's sheet by region", () => {
       ['900-R005', expect.stringMatching(/^JE-/), { PG: 0, KL: 27_000, EM: 0 }],
       ['900-R046', expect.stringMatching(/^JE-/), { PG: 0, KL: 0, EM: 800 }],
     ]);
-    /* August's insurance bill: its September part, 1 of 12. */
     expect(of('insurance').map((l) => [l.id, l.day, l.how])).toEqual([[`gl:${insurance.lineId}:2026-09`, '2026-08-15', { kind: 'spread', wholeSen: 12_000, part: 2, months: 12 }]]);
     expect(of('income_2990').map((l) => [l.ref, l.party, l.text])).toEqual([['HC-ODB-2610-001', '2990 HOME SDN BHD', "OPERATION CHARGES - SEP'26"]]);
     expect(of('do_value').map((l) => l.how)).toEqual([{ kind: 'dos', count: 2 }, { kind: 'dos', count: 6 }, { kind: 'dos', count: 2 }]);
@@ -218,7 +216,6 @@ describe("Operation: the owner's sheet by region", () => {
     const expense = { PG: 18_000 + 1_800 + 3_000, KL: 27_000 + 1_700 + 5_400 + 1_000, EM: 800 + 1_800 };
     expect(row('total_expense')).toEqual(expense);
     expect(row('net')).toEqual({ PG: 8_000 - expense.PG, KL: 36_000 - expense.KL, EM: 8_000 - expense.EM });
-    /* Logistics' net less the fair income the Setup/Dismantle line carries. */
     expect(row('logistics_net')).toEqual({ PG: 3_000, KL: -1_000 + 300 - 2_000, EM: 500 });
     expect(row('sd_net')).toEqual({ PG: 600, KL: -600, EM: 0 });
     const after = row('net_after');
@@ -329,12 +326,17 @@ describe('one department: its column of the P&L, month by month (the Exhibition 
       { kind: 'category', id: 'pl:general:salary', label: 'Salary & related', children: [{ kind: 'account', code: '900-S100' }] },
     ],
   } as unknown as Record<string, LayoutItem[]>;
-  const v = buildDeptView({ dept: 'exhibition', months: ['2026-09', '2026-10'], split: [split('2026-09', 1), split('2026-10', 2)], layout, companyId: 1 });
+  const v = buildDeptView({
+    dept: 'exhibition', basis: 'actual', months: ['2026-09', '2026-10'], split: [split('2026-09', 1), split('2026-10', 2)], layout, companyId: 1, orders: null, charges: null, rebates: null,
+  });
 
   test('sales less cost of sales less its expenses, each month', () => {
+    expect(v.basis).toBe('actual');
+    expect(v.orders).toBeNull();
+    expect(v.charges).toEqual([]);
     expect(v.perMonth).toEqual([
-      { month: '2026-09', salesSen: 100_000, costOfSalesSen: 60_000, grossSen: 40_000, otherIncomeSen: 0, expensesSen: 21_000, taxationSen: 0, netSen: 19_000 },
-      { month: '2026-10', salesSen: 200_000, costOfSalesSen: 120_000, grossSen: 80_000, otherIncomeSen: 0, expensesSen: 41_000, taxationSen: 0, netSen: 39_000 },
+      { month: '2026-09', salesSen: 100_000, costOfSalesSen: 60_000, grossSen: 40_000, otherIncomeSen: 0, expensesSen: 21_000, taxationSen: 0, chargesSen: 0, baseSen: null, netSen: 19_000 },
+      { month: '2026-10', salesSen: 200_000, costOfSalesSen: 120_000, grossSen: 80_000, otherIncomeSen: 0, expensesSen: 41_000, taxationSen: 0, chargesSen: 0, baseSen: null, netSen: 39_000 },
     ]);
   });
 
@@ -343,5 +345,223 @@ describe('one department: its column of the P&L, month by month (the Exhibition 
     expect(v.tree.expenses[0]!.cells).toEqual({ '2026-09': 20_000, '2026-10': 40_000 });
     expect(v.tree.expenses[1]!.children[0]!.cells).toEqual({ '2026-09': 1_000, '2026-10': 1_000 });
     expect(v.tree.otherIncome).toEqual([]);
+  });
+});
+
+describe('the Exhibition on its orders (owner 2026-11-25): the Performance P&L\'s sales and cost, its own expenses and the commission bills', () => {
+  const split = (month: string, k: number, release: number) => ({
+    month,
+    blocks: {
+      tradingIncome: [{ code: '500-0001', name: 'SALES OF BEDDING', cells: { exhibition: 999_999 } }],
+      costOfSales: [{ code: '601-0001', name: 'PURCHASES OF BEDDING', cells: { exhibition: 888_888 } }],
+      otherIncome: [],
+      expenses: [
+        { code: '900-R032', name: 'RENTAL - EXHIBITION', cells: { exhibition: 20_000 * k } },
+        ...(release ? [{ code: '900-C003', name: 'COMMISSION ( EVENT )', cells: { exhibition: release } }] : []),
+      ],
+      taxation: [],
+    },
+  });
+  const month = (m: string, k: number, commission: OrdersMonthIn['commission']): OrdersMonthIn => ({
+    month: m,
+    groups: [
+      { key: 'bedframe', label: 'Bedframe', salesSen: 70_000 * k, cogsSen: 30_000 * k },
+      { key: 'mattress', label: 'Mattress', salesSen: 50_000 * k, cogsSen: 20_000 * k },
+      { key: 'sofa', label: 'Sofa', salesSen: 0, cogsSen: 0 },
+      { key: 'service', label: 'Service / transport income', salesSen: 5_000, cogsSen: 0 },
+    ],
+    orders: { counted: 3 * k, notDelivered: k },
+    commission,
+  });
+  const layout = {
+    expenses: [
+      { kind: 'category', id: 'pl:exh', label: 'Exhibition & roadshow expense', children: [{ kind: 'account', code: '900-R032' }] },
+      { kind: 'category', id: 'pl:general:commission', label: 'Commission', children: [{ kind: 'account', code: '900-C003' }] },
+    ],
+  } as unknown as Record<string, LayoutItem[]>;
+  const label = '900-C003 COMMISSION ( EVENT ) — the commission bills for Sep 2026, Oct 2026, in place of the monthly release';
+  const months = [month('2026-09', 1, { billSen: 15_000, releaseSen: 0 }), month('2026-10', 2, { billSen: 18_000, releaseSen: 9_000 })];
+  const v = buildDeptView({
+    dept: 'exhibition', basis: 'performance', months: ['2026-09', '2026-10'], split: [split('2026-09', 1, 0), split('2026-10', 2, 9_000)], layout, companyId: 1,
+    orders: { months, commission: { code: '900-C003', name: 'COMMISSION ( EVENT )', label } }, charges: null, rebates: null,
+  });
+
+  test("sales and cost of sales are the orders' product groups, never the books'; a group with nothing is left out", () => {
+    expect(v.basis).toBe('performance');
+    expect(v.tree.tradingIncome.map((n) => [n.key, n.label, n.cells])).toEqual([
+      ['order:bedframe', 'Bedframe', { '2026-09': 70_000, '2026-10': 140_000 }],
+      ['order:mattress', 'Mattress', { '2026-09': 50_000, '2026-10': 100_000 }],
+      ['order:service', 'Service / transport income', { '2026-09': 5_000, '2026-10': 5_000 }],
+    ]);
+    expect(v.tree.costOfSales.map((n) => [n.key, n.cells])).toEqual([
+      ['order:bedframe', { '2026-09': 30_000, '2026-10': 60_000 }],
+      ['order:mattress', { '2026-09': 20_000, '2026-10': 40_000 }],
+    ]);
+    expect(v.orders).toEqual({ counted: 9, notDelivered: 3 });
+  });
+
+  test('the commission account reads each month\'s bills in place of the release; every other expense as booked', () => {
+    const commission = v.tree.expenses.find((n) => n.id === 'pl:general:commission')!.children[0]!;
+    expect(commission.cells).toEqual({ '2026-09': 15_000, '2026-10': 18_000 });
+    expect(commission.label).toBe(label);
+    expect(v.perMonth).toEqual([
+      { month: '2026-09', salesSen: 125_000, costOfSalesSen: 50_000, grossSen: 75_000, otherIncomeSen: 0, expensesSen: 35_000, taxationSen: 0, chargesSen: 0, baseSen: null, netSen: 40_000 },
+      { month: '2026-10', salesSen: 245_000, costOfSalesSen: 100_000, grossSen: 145_000, otherIncomeSen: 0, expensesSen: 58_000, taxationSen: 0, chargesSen: 0, baseSen: null, netSen: 87_000 },
+    ]);
+  });
+
+  test('a commission account that counts in another department is left as booked', () => {
+    const w = buildDeptView({
+      dept: 'exhibition', basis: 'performance', months: ['2026-10'], split: [split('2026-10', 2, 9_000)], layout, companyId: 1,
+      orders: { months: [month('2026-10', 2, null)], commission: null }, charges: null, rebates: null,
+    });
+    expect(w.perMonth[0]!.expensesSen).toBe(40_000 + 9_000);
+  });
+});
+
+describe('the selling department pays the others (owner 2026-11-25: G&A 5%, Operation 7%, Setup & dismantle 1%)', () => {
+  /* Made-up: September's sales 100,000 of which service 4,000; the fair transport 900-T031 booked 1,500 and the
+     terminal charges 900-T009 booked 700; the booth setup 900-B003 stays as booked (「不是replace booth setup」). */
+  const split = [{
+    month: '2026-09',
+    blocks: {
+      tradingIncome: [
+        { code: '500-0001', name: 'SALES OF BEDDING', cells: { exhibition: 96_000 } },
+        { code: '503-0000', name: 'SERVICE INCOME', cells: { exhibition: 4_000 } },
+      ],
+      costOfSales: [{ code: '601-0001', name: 'PURCHASES OF BEDDING', cells: { exhibition: 50_000 } }],
+      otherIncome: [],
+      expenses: [
+        { code: '900-B003', name: 'BOOTH SET UP', cells: { exhibition: 3_000 } },
+        { code: '900-T009', name: 'TERMINAL INTEREST CHARGES', cells: { exhibition: 700 } },
+        { code: '900-T031', name: 'TRANSPORT FAIR (KL)', cells: { exhibition: 1_500 } },
+      ],
+      taxation: [],
+    },
+  }];
+  const layout = {
+    expenses: [
+      { kind: 'category', id: 'pl:exh', label: 'Exhibition & roadshow expense', children: [{ kind: 'account', code: '900-B003' }, { kind: 'account', code: '900-T031' }] },
+      { kind: 'category', id: 'pl:bank', label: 'Bank charges', children: [{ kind: 'account', code: '900-T009' }] },
+    ],
+  } as unknown as Record<string, LayoutItem[]>;
+  const rates = { gaBp: 500, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp: 200 };
+  const payees = { ga: true, operation: true, logistics: true, setupDismantle: true };
+  const base = bookedSalesExService(split, new Set(['503-0000']), 'exhibition');
+  const chargesFor = (basis: 'actual' | 'performance'): DeptCharges => ({
+    months: chargesOf({ months: ['2026-09'], base, rates, payees, basis }), rates,
+    moved: new Set(['900-T030', '900-T031']),
+    merchandise: basis === 'performance' ? { codes: new Set(['900-T009']) } : null,
+  });
+  const view = (basis: 'actual' | 'performance') => buildDeptView({
+    dept: 'exhibition', basis, months: ['2026-09'], split, layout, companyId: 1, orders: null, charges: chargesFor(basis), rebates: null,
+  });
+
+  test("the base is the selling department's sales less the service group's", () => {
+    expect([...base]).toEqual([['2026-09', 96_000]]);
+  });
+
+  test('Actual: the fair transport leaves, every other expense as booked, the three charges paid', () => {
+    const v = view('actual');
+    expect(v.tree.expenses.flatMap((n) => n.children.map((x) => [x.code, x.cells]))).toEqual([
+      ['900-B003', { '2026-09': 3_000 }], ['900-T009', { '2026-09': 700 }],
+    ]);
+    expect(v.charges.map((n) => [n.id, n.cells])).toEqual([
+      ['charge:ga', { '2026-09': 4_800 }], ['charge:operation', { '2026-09': 6_720 }], ['charge:setupDismantle', { '2026-09': 960 }],
+    ]);
+    expect(v.perMonth[0]).toMatchObject({ salesSen: 100_000, expensesSen: 3_700, chargesSen: 12_480, baseSen: 96_000, netSen: 100_000 - 50_000 - 3_700 - 12_480 });
+  });
+
+  test('Performance: merchandise at 2% stands where the terminal charges stood, named with what was booked', () => {
+    const v = view('performance');
+    const merch = v.tree.expenses.find((n) => n.id === 'pl:bank')!.children[0]!;
+    expect([merch.code, merch.cells]).toEqual(['900-T009', { '2026-09': 1_920 }]);
+    expect(merch.label).toBe('Merchandise — 2% of sales excluding service, in place of 900-T009 TERMINAL INTEREST CHARGES (RM 7.00 booked)');
+    expect(v.perMonth[0]).toMatchObject({ expensesSen: 3_000 + 1_920, chargesSen: 12_480 });
+  });
+
+  test('a company paying G&A only (2990) carries one charge, nothing moved, no merchandise', () => {
+    const only = chargesOf({ months: ['2026-09'], base, rates, payees: { ga: true, operation: false, logistics: false, setupDismantle: false }, basis: 'actual' });
+    const v = buildDeptView({
+      dept: 'exhibition', basis: 'actual', months: ['2026-09'], split, layout, companyId: 1, orders: null,
+      charges: { months: only, rates, moved: new Set(), merchandise: null }, rebates: null,
+    });
+    expect(v.charges.map((n) => n.id)).toEqual(['charge:ga']);
+    expect(v.perMonth[0]).toMatchObject({ expensesSen: 5_200, chargesSen: 4_800 });
+  });
+
+  test("Setup & dismantle's fair transport as booked, by account and month", () => {
+    expect(bookedByAccount(split, new Set(['900-T030', '900-T031']))).toEqual([{ code: '900-T031', name: 'TRANSPORT FAIR (KL)', cells: { '2026-09': 1_500 } }]);
+  });
+});
+
+describe('All: each department\'s own P&L in a few figures, side by side (owner 2026-11-25)', () => {
+  test('a department\'s own P&L: its months added up, taxation with its expenses', () => {
+    const v = buildDeptView({
+      dept: 'showroom', basis: 'actual', months: ['2026-09'], companyId: 1, orders: null, charges: null, rebates: null, layout: {},
+      split: [{
+        month: '2026-09',
+        blocks: {
+          tradingIncome: [{ code: '500-0001', name: 'SALES', cells: { showroom: 100_000 } }],
+          costOfSales: [{ code: '601-0001', name: 'PURCHASES', cells: { showroom: 60_000 } }],
+          otherIncome: [{ code: '599-0000', name: 'ADDITIONAL INCOME', cells: { showroom: 1_000 } }],
+          expenses: [{ code: '900-R009', name: 'SHOW ROOM', cells: { showroom: 20_000, none: 700 } }],
+          taxation: [{ code: '950-0001', name: 'TAX', cells: { showroom: 2_000 } }],
+        },
+      }],
+    });
+    expect(summaryOfDept(v)).toEqual({ incomeSen: 100_000, costSen: 60_000, grossSen: 40_000, otherIncomeSen: 1_000, expensesSen: 22_000, chargesSen: 0, profitSen: 19_000 });
+  });
+
+  test('Operation: 7% of the sales and what it bills, less the 3% it passes to Logistics and the warehouse', () => {
+    const op = buildOperationPnl({
+      months: ['2026-09'], incomeBp: 700,
+      logistics: new Map<string, LogisticsMonthIn>([['2026-09', { doValue: { KL: 1_000_000 }, doCount: { KL: 4 }, transportIncome: { KL: 30_000 }, fairIncome: {}, net: { KL: 50_000 }, fairs: [] }]]),
+      bills: [], legs: [leg('900-R005', '2026-09-07', 25_000)],
+      chart: new Map([['900-R005', acc('900-R005', 'WAREHOUSE - (BELAKONG)', { department_row: 'op_rental_kl' })]]),
+      payroll: new Set(), spreadMonths: new Map(),
+    });
+    const charges = chargesOf({
+      months: ['2026-09'], base: new Map([['2026-09', 500_000]]), basis: 'performance',
+      rates: { gaBp: 500, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp: 0 },
+      payees: { ga: true, operation: true, logistics: true, setupDismantle: true },
+    });
+    const unit = buildOperationUnit({
+      months: ['2026-09'], charges, operationBp: 700, logisticsBp: 300,
+      income: [{ key: 'income_warehouse', label: 'Warehouse income' }], expenses: [{ key: 'rental', label: 'Rental Warehouse' }],
+      rows: new Map([['2026-09', new Map(Object.entries(op.perMonth[0]!.rows).map(([k, c]) => [k, c.PG + c.KL + c.EM]))]]),
+    });
+    expect(unit.rows.map((r) => [r.key, r.group, r.cells['2026-09']])).toEqual([['from_selling', 'income', 35_000], ['rental', 'expense', 25_000], ['to_logistics', 'paid', 15_000]]);
+    expect(unit.perMonth).toEqual([{ month: '2026-09', incomeSen: 35_000, expenseSen: 25_000, paidSen: 15_000, netSen: -5_000 }]);
+    expect(summaryOfUnit(unit)).toEqual({ incomeSen: 35_000, costSen: 0, grossSen: 35_000, otherIncomeSen: 0, expensesSen: 25_000, chargesSen: 15_000, profitSen: -5_000 });
+    expect(opSum(op, 'net_after')).toBe(65_000);
+  });
+
+  test('Logistics by the 3%, G&A against its share, and the departments added up: what they pay each other comes out even', () => {
+    const charges = chargesOf({
+      months: ['2026-09'], base: new Map([['2026-09', 500_000]]), basis: 'actual',
+      rates: { gaBp: 500, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp: 200 },
+      payees: { ga: true, operation: true, logistics: true, setupDismantle: true },
+    });
+    const logistics = summaryOfUnit(buildLogisticsUnit({
+      months: ['2026-09'], charges, logisticsBp: 300, trips: true,
+      rows: new Map([['2026-09', new Map([['do_income', 99_999], ['sd_income', 2_000], ['outsource', 12_000], ['manpower', 4_000]])]]),
+    }));
+    expect(logistics).toEqual({ incomeSen: 17_000, costSen: 0, grossSen: 17_000, otherIncomeSen: 0, expensesSen: 16_000, chargesSen: 0, profitSen: 1_000 });
+    const ga: GaPnl = {
+      months: ['2026-09'], shareBp: 500, tree: [], teams: [],
+      perMonth: [{ month: '2026-09', salesSen: 500_000, shareSen: 25_000, expenseSen: 30_000, surplusSen: -5_000 }],
+    };
+    expect(summaryOfGa(ga)).toEqual({ incomeSen: 25_000, costSen: 0, grossSen: 25_000, otherIncomeSen: 0, expensesSen: 30_000, chargesSen: 0, profitSen: -5_000 });
+    expect(addSummaries([logistics, summaryOfGa(ga)])).toEqual({ incomeSen: 42_000, costSen: 0, grossSen: 42_000, otherIncomeSen: 0, expensesSen: 46_000, chargesSen: 0, profitSen: -4_000 });
+  });
+
+  test('an expense account no department claims is named, its months added up', () => {
+    const blocks = (none: number) => ({
+      tradingIncome: [], costOfSales: [], otherIncome: [], taxation: [],
+      expenses: [{ code: '900-U014', name: 'UPKEEP OF LORI', cells: { ga: 0, none } }, { code: '900-P001', name: 'PRINTING', cells: { ga: 300, none: 0 } }],
+    });
+    expect(unassignedOf([{ month: '2026-09', blocks: blocks(200) }, { month: '2026-10', blocks: blocks(300) }]))
+      .toEqual([{ code: '900-U014', name: 'UPKEEP OF LORI', amountSen: 500 }]);
   });
 });

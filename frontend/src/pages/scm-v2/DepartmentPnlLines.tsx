@@ -4,7 +4,7 @@
 // with the row, the column and its period, "Open in General ledger ›" (Back
 // returns here) and ×, then the lines, totalled — the total IS the figure.
 // The Operation sheet's lines come with the report (its rows are them added up);
-// All, a department's own P&L and G&A read theirs when a figure is opened
+// a department's own P&L and G&A read theirs when a figure is opened
 // (GET /acc-events/departments/lines), split by the rules that made the figure.
 // ----------------------------------------------------------------------------
 
@@ -12,7 +12,7 @@ import { useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { BookOpen, ChevronRight, X } from 'lucide-react';
 import { DataTable, type Column } from '../../components/DataTable';
-import { fmtDate } from '../../vendor/shared/format';
+import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { ledgerHref } from '../../vendor/scm/lib/report-layout';
 import { useDepartmentLines, type DeptEntry, type DeptLinesAsk } from '../../vendor/scm/lib/department-queries';
 import { fmtMoney } from './reports/FinanceGrid';
@@ -23,16 +23,13 @@ import s from './DepartmentPnlLines.module.css';
 /** One line as the panel prints it. */
 export type DrillRow = {
   id: string;
-  /** Its date; a figure of the Logistics cost report has its month only. */
   day: string | null;
   month: string;
-  /** The sheet's row it is on, where the figure adds several (a block's total). */
   row: string | null;
   region: string | null;
   ref: string | null;
   account: string | null;
   text: string | null;
-  /** How the amount was arrived at (a share of a line, a month of a spread bill), under its words. */
   how: string | null;
   sen: number;
 };
@@ -42,8 +39,6 @@ export type DrillLedger = { codes: string[]; from: string; to: string } | null;
 
 const shown = (rows: readonly DrillRow[], k: keyof DrillRow) => rows.some((r) => r[k] != null && r[k] !== '');
 
-/* Narrow enough that a row's lines fit the report's own width, the Amount in sight;
-   the table widens with the report. */
 function columnsOf(rows: readonly DrillRow[]): Column<DrillRow>[] {
   const cols: Column<DrillRow>[] = [
     { key: 'date', label: 'Date', width: '120px', getValue: (r) => r.day ?? r.month, render: (r) => (r.day ? fmtDate(r.day) : monthName(`${r.month}-01`)) },
@@ -105,10 +100,13 @@ export function DrillPanel({ title, sub, rows, ledger, onClose }: { title: strin
 
 const entryRow = (e: DeptEntry): DrillRow => ({
   id: e.id, day: e.day, month: e.month, row: null, region: null, ref: e.ref,
-  account: `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.text, how: null, sen: e.sen,
+  account: `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.text,
+  how: e.source === 'bill' ? `The commission bill for ${monthName(`${e.month}-01`)}, in place of the monthly release`
+    : e.source === 'rate' ? `${monthName(`${e.month}-01`)}: at its rate, in place of what was booked` : null,
+  sen: e.sen,
 });
 
-/** Lines read when opened: a figure of All, a department's own P&L or G&A. */
+/** Lines read when opened: a figure of a department's own P&L or G&A. */
 export function DeptLinesPanel({ title, sub, ask, onClose }: { title: string; sub: string; ask: DeptLinesAsk; onClose: () => void }) {
   const q = useDepartmentLines(ask);
   const rows = useMemo(() => (q.data?.lines ?? []).map(entryRow), [q.data]);

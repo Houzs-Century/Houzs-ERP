@@ -1,25 +1,10 @@
-// grn-line-racks — one GRN line's goods split over several racks
-// (scm.grn_item_racks), e.g. 6 on L3.1 and 4 on L3.2.
-//
-//   GET /grns/:id/racks                    every split row of the GRN's lines
-//   PUT /grns/:id/items/:itemId/racks      replace one line's split
-//
-// A split is a PLAN for a DRAFT: the storekeeper scans shelf by shelf, and the
-// purchaser's post places the goods (grn-rack-sync reads planGrnPlacements).
-// Posting refuses while a split does not account for every accepted unit. Once
-// posted, the rack board is where goods move — this path refuses, the same
-// boundary the one-rack PATCH (grn-line-rack.ts) keeps for a placed line.
-//
-// grn_items.rack_id stays meaningful: the single rack when the split uses one
-// rack, NULL when it uses several, so a reader that only knows rack_id never
-// names one shelf for goods that are on three.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from './companyScope';
 import { recordEntityAudit } from './entity-audit';
-import { rackSplitError, rackSplitPostError, type RackSplit } from '../shared/rack-split';
+import { rackSplitError, rackSplitPostError, rackSplitTotal, type RackSplit } from '../shared/rack-split';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
@@ -91,6 +76,53 @@ export async function grnRackSplitPostRefusal(
   if (split.error) return { status: 503, body: { error: 'rack_split_unreadable', message: 'Could not check the line racks. Try again.' } };
   const problem = splitPostProblem(list, split.rows);
   return problem ? { status: 409, body: { error: 'rack_split_incomplete', message: problem } } : null;
+}
+
+/**
+ * Keep a DRAFT GRN line's rack split from going stale when its qty_accepted
+ * changes. A split that no longer matches the accepted qty silently blocks
+ * posting with a confusing message, and in the single-rack case the stale qty is
+ * invisible in the line's quick-view (production GRN HC-GRN-2612-001).
+ *
+ *   - one split row  -> follow the new accepted qty (one rack is unambiguous);
+ *   - several rows that no longer add up, or one row with nothing left accepted
+ *     -> clear the split and null grn_items.rack_id, forcing a deliberate
+ *        re-split rather than guessing a redistribution;
+ *   - no split rows  -> nothing to do.
+ *
+ * company_id predicate kept on every read and write (service-role bypasses RLS).
+ * Returns a short note for the edit's audit trail, or an error to surface.
+ */
+export async function reconcileLineRacksOnQtyChange(
+  sb: any,
+  params: { grnItemId: string; newQtyAccepted: number; companyId: number },
+): Promise<{ note: string | null; error: unknown | null }> {
+  const { grnItemId, newQtyAccepted, companyId } = params;
+  const { rows, error } = await readSplitRows(sb, [grnItemId], companyId);
+  if (error) return { note: null, error };
+  if (rows.length === 0) return { note: null, error: null };
+
+  if (rows.length === 1 && newQtyAccepted > 0) {
+    const { error: upErr } = await scopeToCompanyId(
+      sb.from('grn_item_racks').update({ qty: newQtyAccepted }).eq('grn_item_id', grnItemId),
+      companyId,
+    );
+    if (upErr) return { note: null, error: upErr };
+    return { note: `racks reconciled: one rack now holds ${newQtyAccepted}`, error: null };
+  }
+
+  const total = rackSplitTotal(rows.map((r) => ({ rackId: r.rack_id, qty: r.qty })));
+  if (rows.length > 1 && total === newQtyAccepted) return { note: null, error: null };
+
+  const { error: delErr } = await scopeToCompanyId(
+    sb.from('grn_item_racks').delete().eq('grn_item_id', grnItemId), companyId,
+  );
+  if (delErr) return { note: null, error: delErr };
+  const { error: nullErr } = await scopeToCompanyId(
+    sb.from('grn_items').update({ rack_id: null }).eq('id', grnItemId), companyId,
+  );
+  if (nullErr) return { note: null, error: nullErr };
+  return { note: 'racks reconciled: split cleared, re-split before posting', error: null };
 }
 
 export async function getGrnItemRacksHandler(c: Ctx) {

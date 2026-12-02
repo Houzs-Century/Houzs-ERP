@@ -1,8 +1,3 @@
-/* Print now / View full PDF. Pinned: both open the in-app viewer (no window.open —
-   it would run after the render await and be blocked as a popup); 'print' asks
-   the viewer for the dialog once it has loaded (after a settle) and the Print
-   button asks again; 'preview' never asks; Esc closes only the viewer; the
-   viewer's New tab is the one route that still opens a tab. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deliverPdfBlob } from './pdf-common';
 
@@ -88,6 +83,67 @@ describe('the in-app PDF viewer', () => {
     expect(outer).not.toHaveBeenCalled();
     expect(document.body.style.overflow).toBe('');
     document.removeEventListener('keydown', outer);
+  });
+
+  describe('the server-parked copy (the viewer Download and Ctrl+S save a real PDF by name)', () => {
+    const PARKED = '/api/public/print-preview/0123456789abcdef0123456789abcdef/VNB9058-2026-11-24.pdf';
+    beforeEach(() => { localStorage.setItem('auth:token', 'tok'); });
+    afterEach(() => {
+      localStorage.removeItem('auth:token');
+      vi.unstubAllGlobals();
+    });
+
+    it('uploads the PDF with the session and shows the returned URL', async () => {
+      const fetchMock = vi.fn(async () => Response.json({ path: PARKED }, { status: 201 }));
+      vi.stubGlobal('fetch', fetchMock);
+      const blob = pdf();
+      deliverPdfBlob(blob, 'VNB9058-2026-11-24.pdf', 'preview');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.body.querySelector('iframe')?.getAttribute('src')).toBe(PARKED);
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe('/api/print-preview?filename=VNB9058-2026-11-24.pdf');
+      expect(init.method).toBe('POST');
+      expect(init.body).toBe(blob);
+      expect(new Headers(init.headers).get('authorization')).toBe('Bearer tok');
+    });
+
+    it("'print' still opens the dialog once the parked URL has loaded", async () => {
+      vi.stubGlobal('fetch', async () => Response.json({ path: PARKED }, { status: 201 }));
+      deliverPdfBlob(pdf(), 'VNB9058-2026-11-24.pdf', 'print');
+      await vi.advanceTimersByTimeAsync(0);
+      const print = vi.fn();
+      const frame = stubFrame(print);
+      expect(frame.getAttribute('src')).toBe(PARKED);
+      frame.dispatchEvent(new Event('load'));
+      vi.advanceTimersByTime(400);
+      expect(print).toHaveBeenCalledTimes(1);
+    });
+
+    it('New tab opens the same parked URL without a second upload', async () => {
+      const fetchMock = vi.fn(async () => Response.json({ path: PARKED }, { status: 201 }));
+      vi.stubGlobal('fetch', fetchMock);
+      const replace = vi.fn();
+      openSpy.mockReturnValue({ location: { replace } } as unknown as Window);
+      deliverPdfBlob(pdf(), 'VNB9058-2026-11-24.pdf', 'preview');
+      buttonNamed('New tab').click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(replace).toHaveBeenCalledWith(PARKED);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a failed upload falls back to the in-browser copy', async () => {
+      vi.stubGlobal('fetch', async () => new Response('nope', { status: 500 }));
+      deliverPdfBlob(pdf(), 'x.pdf', 'preview');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.body.querySelector('iframe')?.getAttribute('src')).toBe('blob:http://erp/abc');
+    });
+
+    it('a path the server did not mint is never shown', async () => {
+      vi.stubGlobal('fetch', async () => Response.json({ path: 'https://evil.example/x.pdf' }, { status: 201 }));
+      deliverPdfBlob(pdf(), 'x.pdf', 'preview');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.body.querySelector('iframe')?.getAttribute('src')).toBe('blob:http://erp/abc');
+    });
   });
 
   it('New tab is the one route that opens a tab', () => {

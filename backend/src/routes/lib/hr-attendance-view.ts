@@ -15,6 +15,7 @@ import {
   type PunchSource,
 } from "../../scm/shared/hr-attendance";
 import { hhmmToMin } from "../../scm/shared/hr-pay-rules";
+import { daySummary, normalizeSegments, type PunchMark, type Segment } from "./hr-attendance-segments";
 
 export type AttendanceRow = {
   id: number;
@@ -40,6 +41,7 @@ export type AttendanceRow = {
   out_distance_m: number | null;
   out_photo_key: string | null;
   notes: string | null;
+  segments: unknown;
 };
 
 export type PunchSide = {
@@ -55,6 +57,9 @@ export type PunchSide = {
   hasPhoto: boolean;
 };
 
+/** One clock pair of the day, shaped for the phone / tab. */
+export type ViewSegment = { in: PunchSide; out: PunchSide | null };
+
 export type AttendanceView = {
   id: number;
   employeeId: number;
@@ -67,9 +72,9 @@ export type AttendanceView = {
   regularMin: number;
   otMin: number;
   shortfallMin: number;
-  /** Minutes on site so far (open punch) or in total (closed), lunch not deducted. */
   spanMin: number | null;
   notes: string | null;
+  segments: ViewSegment[];
 };
 
 /** Postgres hands timestamptz back as "2026-10-22 08:01:00.12+08" (a bare
@@ -94,12 +99,86 @@ function side(row: AttendanceRow, which: "in" | "out", siteNames: ReadonlyMap<nu
   };
 }
 
+function markSide(mark: PunchMark, workDate: string, siteNames: ReadonlyMap<number, string>): PunchSide {
+  return {
+    at: asDate(mark.at).toISOString(),
+    clock: workClock(minutesFromWorkDate(workDate, asDate(mark.at))),
+    source: mark.source,
+    geo: mark.geo,
+    siteName: mark.siteId != null ? siteNames.get(mark.siteId) ?? null : null,
+    distanceM: mark.distanceM,
+    lat: mark.lat,
+    lng: mark.lng,
+    accuracyM: mark.accuracyM,
+    hasPhoto: !!mark.photoKey,
+  };
+}
+
+/** The hr_attendance summary columns for a day's segments: the FIRST clock-in and
+ *  the LAST clock-out (null while open), plus the segments. Every existing reader
+ *  and the OT / dock maths keep reading clock_in_at / clock_out_at, unchanged. */
+export function segmentSummaryColumns(segments: Segment[]) {
+  const { firstIn, lastOut } = daySummary(segments);
+  return {
+    segments,
+    clock_in_at: firstIn ? firstIn.at : null,
+    in_source: firstIn ? firstIn.source : null,
+    in_lat: firstIn ? firstIn.lat : null,
+    in_lng: firstIn ? firstIn.lng : null,
+    in_accuracy_m: firstIn ? firstIn.accuracyM : null,
+    in_geo: firstIn ? firstIn.geo : null,
+    in_site_id: firstIn ? firstIn.siteId : null,
+    in_distance_m: firstIn ? firstIn.distanceM : null,
+    in_photo_key: firstIn ? firstIn.photoKey : null,
+    clock_out_at: lastOut ? lastOut.at : null,
+    out_source: lastOut ? lastOut.source : null,
+    out_lat: lastOut ? lastOut.lat : null,
+    out_lng: lastOut ? lastOut.lng : null,
+    out_accuracy_m: lastOut ? lastOut.accuracyM : null,
+    out_geo: lastOut ? lastOut.geo : null,
+    out_site_id: lastOut ? lastOut.siteId : null,
+    out_distance_m: lastOut ? lastOut.distanceM : null,
+    out_photo_key: lastOut ? lastOut.photoKey : null,
+  };
+}
+
+/** The day's clock pairs: the stored segments, or — for a row from before actual
+ *  clocking — the single clock_in/out pair synthesised from the summary columns. */
+export function rowSegments(row: AttendanceRow): Segment[] {
+  const stored = normalizeSegments(row.segments);
+  if (stored.length) return stored;
+  if (!row.clock_in_at) return [];
+  const inMark: PunchMark = {
+    at: asDate(row.clock_in_at).toISOString(),
+    source: row.in_source as PunchMark["source"],
+    lat: row.in_lat,
+    lng: row.in_lng,
+    accuracyM: row.in_accuracy_m,
+    geo: row.in_geo as PunchMark["geo"],
+    siteId: row.in_site_id,
+    distanceM: row.in_distance_m,
+    photoKey: row.in_photo_key,
+  };
+  const outMark: PunchMark | null = row.clock_out_at
+    ? {
+        at: asDate(row.clock_out_at).toISOString(),
+        source: row.out_source as PunchMark["source"],
+        lat: row.out_lat,
+        lng: row.out_lng,
+        accuracyM: row.out_accuracy_m,
+        geo: row.out_geo as PunchMark["geo"],
+        siteId: row.out_site_id,
+        distanceM: row.out_distance_m,
+        photoKey: row.out_photo_key,
+      }
+    : null;
+  return [{ in: inMark, out: outMark }];
+}
+
 export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteNames: ReadonlyMap<number, string>, now: Date): AttendanceView {
   const inMin = row.clock_in_at ? minutesFromWorkDate(row.work_date, asDate(row.clock_in_at)) : null;
   const outMin = row.clock_out_at ? minutesFromWorkDate(row.work_date, asDate(row.clock_out_at)) : null;
   const open = inMin != null && outMin == null;
-  /* An open day is judged up to now, so the phone and the tab show late and
-     hours so far; a day with no clock-in has no times to judge. */
   const day = inMin != null ? computeAttendanceDay(inMin, outMin ?? minutesFromWorkDate(row.work_date, now), rules) : null;
   return {
     id: row.id,
@@ -115,6 +194,7 @@ export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteN
     shortfallMin: open || !day ? 0 : day.shortfallMin,
     spanMin: inMin != null ? Math.max(0, (outMin ?? minutesFromWorkDate(row.work_date, now)) - inMin) : null,
     notes: row.notes,
+    segments: rowSegments(row).map((s) => ({ in: markSide(s.in, row.work_date, siteNames), out: s.out ? markSide(s.out, row.work_date, siteNames) : null })),
   };
 }
 
@@ -135,16 +215,22 @@ export type PunchPlan =
   | { kind: "stamp-in"; rowId: number }
   | { kind: "already-in"; rowId: number }
   | { kind: "already-out"; rowId: number; clock: string }
+  | { kind: "reopen"; rowId: number }
   | { kind: "stamp-out"; rowId: number }
   | { kind: "no-open-punch" };
 
 /* What a phone punch does. `today` is the employee's row for today's work
  * date; `open` is their newest row with a clock-in and no clock-out that is
  * NOT forgotten (forgotten ones are closed before this is asked).
- *   CLOCK_IN : a second tap is a no-op; a day already clocked out is refused
- *              (HR corrects it), not silently reopened.
+ *   CLOCK_IN : a second tap while clocked in is a no-op; a day already clocked
+ *              out REOPENS (HC-0125 multi-punch, owner 2026-11-25) — a worker
+ *              who clocked out and goes back on duty taps in again, so the day
+ *              runs from the first clock-in to the last clock-out and overtime
+ *              counts the whole span. The reopen keeps the first clock-in (and
+ *              its lateness) and drops the last clock-out, re-stamped on the
+ *              next clock-out.
  *   CLOCK_OUT: closes the open punch even when it started yesterday, which is
- *              the driver back after midnight. */
+ *              the driver back after midnight; a day already closed is refused. */
 export function planPunch(
   action: "CLOCK_IN" | "CLOCK_OUT",
   today: { id: number; clock_in_at: string | null; clock_out_at: string | null; work_date: string } | null,
@@ -154,9 +240,7 @@ export function planPunch(
     if (open) return { kind: "already-in", rowId: open.id };
     if (!today) return { kind: "insert" };
     if (!today.clock_in_at) return { kind: "stamp-in", rowId: today.id };
-    if (today.clock_out_at) {
-      return { kind: "already-out", rowId: today.id, clock: workClock(minutesFromWorkDate(today.work_date, asDate(today.clock_out_at))) };
-    }
+    if (today.clock_out_at) return { kind: "reopen", rowId: today.id };
     return { kind: "already-in", rowId: today.id };
   }
   if (open) return { kind: "stamp-out", rowId: open.id };
@@ -178,7 +262,7 @@ export function punchGateRefusal(
   hasPhoto: boolean,
   loc: { geo: GeoResult | null; siteName: string | null; distanceM: number | null },
 ): { error: string; message: string } | null {
-  const recording = planKind === "insert" || planKind === "stamp-in" || planKind === "stamp-out";
+  const recording = planKind === "insert" || planKind === "stamp-in" || planKind === "stamp-out" || planKind === "reopen";
   if (!recording) return null;
   if (gates.requireSelfie && !hasPhoto) {
     return { error: "photo_required", message: "A photo is required to clock in or out. Tap again and take the selfie." };
@@ -193,8 +277,6 @@ export function punchGateRefusal(
   return null;
 }
 
-/* An HR correction gives times as "HH:MM" on the work date. A clock-out
- * earlier than the clock-in is the next morning. Blank = no punch. */
 export function correctionTimes(
   workDate: string,
   clockIn: string,

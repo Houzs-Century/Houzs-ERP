@@ -145,14 +145,35 @@ describe('classifyUnmatched', () => {
     expect(only).toMatchObject({ state: 'CARD_NOT_REPORTED', report: null });
   });
 
-  test('cash and zero rows are not listed; the oldest comes first, aged to today', () => {
+  /* Owner 2026-11-27 (这里我要显示terminal id): the card terminal comes off the report line
+     claiming the payment; a payment no line claims has none to show. */
+  test('a payment a report line claims names the terminal that line names', () => {
+    const rows = classifyUnmatched([fact({ id: 'claimed' }), fact({ id: 'waiting' })], facts({
+      merchantClaims: new Map([['SOPAY:claimed', { confirmed: false, batchId: 2, terminalId: '10000011' }]]),
+    }), '2026-09-30');
+    const byId = Object.fromEntries(rows.map((r) => [r.paymentId, r]));
+    expect(byId['claimed']).toMatchObject({ state: 'CARD_TO_CONFIRM', terminalId: '10000011' });
+    expect(byId['waiting']).toMatchObject({ state: 'CARD_NOT_REPORTED', terminalId: null });
+  });
+
+  test('zero rows are not listed; the oldest comes first, aged to today', () => {
     const rows = classifyUnmatched([
-      fact({ id: 'cash', method: 'cash' }),
       fact({ id: 'zero', amountSen: 0 }),
       fact({ id: 'new', paidOn: '2026-09-28', docNo: 'SO-2' }),
       fact({ id: 'old', paidOn: '2026-08-31', docNo: 'SO-9' }),
     ], facts(), '2026-09-30');
     expect(rows.map((r) => [r.paymentId, r.ageDays])).toEqual([['old', 30], ['new', 2]]);
+  });
+
+  /* Owner 2026-11-30: 我的umatch 那边没有包括cash, 然后recon 时也要包括cash, 因为sales
+     person可能会放错. Cash waits here until a bank credit takes it in (the bank's own
+     list drops it) or a merchant report line is confirmed with it. */
+  test('cash is listed as not matched until a merchant report line is confirmed with it', () => {
+    const rows = classifyUnmatched([
+      fact({ id: 'cash', method: 'cash', merchantProvider: null }),
+      fact({ id: 'cash-swiped', method: 'cash', merchantProvider: null }),
+    ], facts({ merchantClaims: new Map([['SOPAY:cash-swiped', { confirmed: true, batchId: 1 }]]) }), '2026-09-30');
+    expect(rows.map((r) => [r.paymentId, r.kind, r.state, r.channel])).toEqual([['cash', 'cash', 'CASH_NOT_MATCHED', null]]);
   });
 });
 
@@ -224,7 +245,7 @@ function harness(perms: readonly string[] = [GL_PERM]) {
     ],
     acc_settlement_rows: [
       { id: 1, batch_id: 1, company_id: CO, confirmed_at: '2026-09-30T08:41:00Z', posted_je_no: 'JE-S1', bucket: 'MATCHED' },
-      { id: 2, batch_id: 2, company_id: CO, confirmed_at: null, posted_je_no: null, bucket: 'MATCHED' },
+      { id: 2, batch_id: 2, company_id: CO, confirmed_at: null, posted_je_no: null, bucket: 'MATCHED', terminal_id: '10000010' },
       { id: 3, batch_id: 3, company_id: CO, confirmed_at: '2026-09-30T08:41:00Z', posted_je_no: 'JE-S3', bucket: 'MATCHED' },
       /* Report 3 still has a line to decide — and one set aside, which is no work. */
       { id: 4, batch_id: 3, company_id: CO, confirmed_at: null, posted_je_no: null, bucket: 'NEEDS_CONFIRM' },
@@ -322,10 +343,11 @@ describe('GET /unmatched-payments', () => {
        a kept charge (owner 2026-11-10: 已经match 了就不要出现) — and a QR sale its confirmed
        QR line holds is too (owner 2026-11-11). */
     expect(Object.keys(byId).sort()).toEqual([
-      'p-card-cimb', 'p-card-confirm', 'p-card-waiting',
+      'p-card-cimb', 'p-card-confirm', 'p-card-waiting', 'p-cash',
       'p-tr-late', 'p-tr-open-line', 'p-tr-qr-guessed', 'p-tr-reversed', 'p-tr-unbooked',
       'si-pay-1',
     ]);
+    expect(byId['p-cash']).toMatchObject({ kind: 'cash', state: 'CASH_NOT_MATCHED', amountSen: 50000 });
     /* A QR line only guessing it decides nothing: still a transfer the bank has not matched. */
     expect(byId['p-tr-qr-guessed']).toMatchObject({ kind: 'transfer', state: 'TRANSFER_NOT_MATCHED', jeNo: 'JE-7', statementUpTo: '2026-09-28' });
     expect(byId['p-card-confirm']).toMatchObject({
@@ -342,6 +364,14 @@ describe('GET /unmatched-payments', () => {
     /* Its only entry was reversed: nothing live for a bank to claim. */
     expect(byId['p-tr-reversed']).toMatchObject({ state: 'TRANSFER_NOT_BOOKED' });
     expect(byId['si-pay-1']).toMatchObject({ source: 'SIPAY', docNo: 'SI-2609-001', customerName: 'Acme', state: 'TRANSFER_NOT_BOOKED' });
+  });
+
+  test('a payment a report line claims carries the terminal that line names', async () => {
+    const { app } = harness();
+    const body = await (await app.request('/unmatched-payments?from=2026-09-01&to=2026-09-30')).json() as any;
+    const byId = Object.fromEntries((body.rows as any[]).map((r) => [r.paymentId, r]));
+    expect(byId['p-card-confirm']).toMatchObject({ state: 'CARD_TO_CONFIRM', terminalId: '10000010' });
+    expect(byId['p-card-waiting']).toMatchObject({ state: 'CARD_NOT_REPORTED', terminalId: null });
   });
 
   /* Owner 2026-11-09 (sales person 应该不太对，应该是collected by 的人): the person who took

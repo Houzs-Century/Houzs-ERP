@@ -1,8 +1,3 @@
-// Symptom / Cause / Fix: a reversal that cannot even read the movements it should take back answers ok:false with failed:0. The edit and
-// cancel paths checked only `failed > 0`, so a failed read was taken as "nothing to reverse": the edit re-applied
-// the transfer on top of movements never taken back (stock moved twice), and the cancel reported success while the
-// stock stayed moved. The cancel's in-band failure also came back as a bare string, which the screen spread one
-// character per line.
 import { describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { User } from '@supabase/supabase-js';
@@ -10,7 +5,7 @@ import type { User } from '@supabase/supabase-js';
 import { fakeSb, type Row } from '../lib/fake-postgrest';
 import type { Env, Variables } from '../env';
 
-function makeSb() {
+function makeSb(unreadable = 'movement_type') {
   return Object.assign(
     fakeSb(
       {
@@ -30,8 +25,7 @@ function makeSb() {
         entity_audit_log: [],
         app_config: [],
       },
-      // The read the reversal makes fails, as a transient PostgREST error would.
-      { inventory_movements: ['movement_type'] },
+      { inventory_movements: [unreadable] },
     ),
     { rpc: async () => ({ data: true, error: null }) },
   );
@@ -75,20 +69,17 @@ describe('stock transfer: a reversal that could not read its movements', () => {
   });
 
   it('reports the cancel\'s failed reversal as a list the screen can show', async () => {
-    sb = makeSb();
+    sb = makeSb('product_name');
     const res = await app().request('/st-1/cancel', { method: 'PATCH' });
     const body = await res.json() as { reversalErrors?: unknown };
     expect(Array.isArray(body.reversalErrors)).toBe(true);
-    expect((body.reversalErrors as string[])[0]).toMatch(/movement_type/);
+    expect((body.reversalErrors as string[])[0]).toMatch(/product_name/);
   });
 });
 
-/* Symptom: a cancelled stock transfer whose stock did not come back could not be retried.
-   Cause: a second cancel answered 409 already_cancelled.
-   Fix: Cancel again re-runs the idempotent reversal; the detail says stockNotBack while stock is still owed. */
 describe('stock transfer: a cancel whose stock did not come back can be finished', () => {
   it('Cancel again re-runs the reversal, and the detail says when it is still owed', async () => {
-    const missing: Record<string, string[]> = { inventory_movements: ['movement_type'] };
+    const missing: Record<string, string[]> = { inventory_movements: ['product_name'] };
     sb = Object.assign(fakeSb({
       stock_transfers: [{
         id: 'st-1', transfer_no: 'HC-ST-2609-006', status: 'POSTED', company_id: 1,
@@ -100,6 +91,7 @@ describe('stock transfer: a cancel whose stock did not come back can be finished
         { id: 'm-out', movement_type: 'OUT', warehouse_id: 'wh-1', item_code: 'SKU-1', variant_key: '', qty: 2, source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-1', source_doc_no: 'HC-ST-2609-006', company_id: 1 },
         { id: 'm-in', movement_type: 'IN', warehouse_id: 'wh-2', item_code: 'SKU-1', variant_key: '', qty: 2, unit_cost_sen: 100, source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-1', source_doc_no: 'HC-ST-2609-006', company_id: 1 },
       ],
+      inventory_lots: [{ id: 'l-in', warehouse_id: 'wh-2', item_code: 'SKU-1', variant_key: '', batch_no: null, qty_remaining: 2, company_id: 1 }],
       entity_audit_log: [], app_config: [],
     }, missing), { rpc: async () => ({ data: true, error: null }) });
 
@@ -107,8 +99,6 @@ describe('stock transfer: a cancel whose stock did not come back can be finished
     expect(((await first.json()) as { reversalErrors?: string[] }).reversalErrors?.length).toBe(1);
     expect(sb.tables.stock_transfers[0]!.status).toBe('CANCELLED');
 
-    /* The read works again, a minute later (the cancel's lease has run out). The detail offers the finish, and
-       Cancel again moves the stock back. */
     delete missing.inventory_movements;
     sb.tables.stock_transfers[0]!.cancelled_at = new Date(Date.now() - 2 * 60_000).toISOString();
     const detail = await app().request('/st-1');
@@ -124,9 +114,32 @@ describe('stock transfer: a cancel whose stock did not come back can be finished
   });
 });
 
-/* Symptom: two Finish cancel presses at the same instant could both move the stock back (stock reversed twice).
-   Cause: each read the movements before either wrote, so both saw the stock still out.
-   Fix: a Finish cancel claims the transfer with a compare-and-set on cancelled_at; only one claim matches. */
+describe('stock transfer: a cancel after the destination sent the goods on', () => {
+  it('is refused (409) with the document that took them, and the transfer stays POSTED with nothing reversed', async () => {
+    sb = Object.assign(fakeSb({
+      stock_transfers: [{
+        id: 'st-1', transfer_no: 'HC-ST-2609-006', status: 'POSTED', company_id: 1,
+        from_warehouse_id: 'wh-1', to_warehouse_id: 'wh-2', transfer_date: '2026-09-01',
+        notes: null, posted_at: '2026-09-01T00:00:00Z', cancelled_at: null, created_at: '2026-09-01T00:00:00Z', created_by: null,
+      }],
+      stock_transfer_lines: [],
+      warehouses: [{ id: 'wh-2', code: 'KL', name: 'KL WAREHOUSE', company_id: 1 }],
+      inventory_movements: [
+        { id: 'm-out', movement_type: 'OUT', warehouse_id: 'wh-1', item_code: 'SKU-1', variant_key: '', qty: 2, source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-1', source_doc_no: 'HC-ST-2609-006', company_id: 1 },
+        { id: 'm-in', movement_type: 'IN', warehouse_id: 'wh-2', item_code: 'SKU-1', variant_key: '', qty: 2, unit_cost_sen: 100, source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-1', source_doc_no: 'HC-ST-2609-006', company_id: 1 },
+        { id: 'm-do', movement_type: 'OUT', warehouse_id: 'wh-2', item_code: 'SKU-1', variant_key: '', qty: 2, source_doc_type: 'DO', source_doc_id: 'do-1', source_doc_no: 'HC-DO-2609-001', company_id: 1 },
+      ],
+      inventory_lots: [],
+      entity_audit_log: [], app_config: [],
+    }), { rpc: async () => ({ data: true, error: null }) });
+    const res = await app().request('/st-1/cancel', { method: 'PATCH' });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { message: string }).message).toContain('These goods have already left KL WAREHOUSE on HC-DO-2609-001');
+    expect(sb.tables.stock_transfers[0]!.status).toBe('POSTED');
+    expect(sb.tables.inventory_movements).toHaveLength(3);
+  });
+});
+
 describe('stock transfer: only one Finish cancel runs at a time', () => {
   function cancelledShort(cancelledAt: string) {
     return Object.assign(fakeSb({
