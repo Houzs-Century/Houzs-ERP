@@ -35,12 +35,12 @@ try {
       WHERE l.company_id = 1
         AND coalesce(l.cancelled, false) = false
         AND l.stock_status IN ('READY', 'PARTIAL')
-        AND upper(coalesce(s.status, '')) NOT IN ('DELIVERED', 'INVOICED', 'CLOSED', 'CANCELLED', 'SHIPPED')
+        AND upper(coalesce(s.status::text, '')) NOT IN ('DELIVERED', 'INVOICED', 'CLOSED', 'CANCELLED', 'SHIPPED')
         AND (lower(coalesce(l.item_group, '')) IN ('bedframe', 'sofa', 'fabric_accessory', 'dining')
              OR (lower(coalesce(l.item_group, '')) = 'mattress' AND l.item_code ~* '\\(SP\\)\\s*$'))
     ),
     own AS (
-      SELECT line.*, p.po_number, upper(coalesce(p.status, '')) AS po_status,
+      SELECT line.*, p.po_number, upper(coalesce(p.status::text, '')) AS po_status,
              pi.item_code AS po_item_code,
              (coalesce(pi.qty, 0) - coalesce(pi.received_qty, 0)) > 0 AS po_line_open
       FROM line
@@ -54,7 +54,7 @@ try {
         AND x.stock_status = 'READY' AND coalesce(x.cancelled, false) = false
         AND trim(x.item_code) = trim(o.po_item_code)
       JOIN scm.mfg_sales_orders xs ON xs.doc_no = x.doc_no AND xs.company_id = 1
-        AND upper(coalesce(xs.status, '')) NOT IN ('DELIVERED', 'INVOICED', 'CLOSED', 'CANCELLED', 'SHIPPED')
+        AND upper(coalesce(xs.status::text, '')) NOT IN ('DELIVERED', 'INVOICED', 'CLOSED', 'CANCELLED', 'SHIPPED')
     ),
     shipped AS (
       SELECT DISTINCT o.id, o.po_number
@@ -63,7 +63,7 @@ try {
       JOIN scm.inventory_lot_consumptions c ON c.lot_id = lot.id AND c.source_doc_type = 'DO'
         AND trim(c.item_code) = trim(o.po_item_code)
       JOIN scm.delivery_orders d ON d.id::text = c.source_doc_id::text AND d.company_id = 1
-        AND upper(coalesce(d.status, '')) <> 'CANCELLED'
+        AND upper(coalesce(d.status::text, '')) <> 'CANCELLED'
     )
     SELECT o.id, o.doc_no, o.po_number, o.stock_status,
            CASE WHEN o.allocated_batch_no IS NULL THEN 'null'
