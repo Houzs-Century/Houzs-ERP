@@ -6,6 +6,8 @@
    `<prefix>STK-YYMM-NNN`, see inventory-adjustments.ts / stock-takes.ts), so
    the shape is exact. PURE. */
 
+import { HARD_BOUND_COMPANY_ID } from './binding-mode';
+
 export type DocBatchKind = 'ADJUSTMENT' | 'STOCK_TAKE';
 
 const SA_BATCH = /(?:^|-)SA-\d{4}-\d+$/i;
@@ -26,6 +28,13 @@ export function poOfBatch(batch: string | null | undefined): string | null {
   return b;
 }
 
+/** Only company 1 (Houzs) stamps a no-PO stock-in with its document number (owner
+ *  2026-12-02). Company 2 (2990) keeps the batch it always got: a new batch on a
+ *  2990 lot could change its sofa-set coverage. */
+export function stampsDocBatch(companyId: number | null): boolean {
+  return companyId === HARD_BOUND_COMPANY_ID;
+}
+
 /** The batch a no-PO stock-in line gets: what the user typed, else the document number. */
 export function stockInBatch(typed: string | null | undefined, docNo: string): string {
   const t = (typed ?? '').trim();
@@ -42,7 +51,9 @@ export function stampDocBatch(
   lines: StockInLine[],
   docNo: string,
   moved: ReadonlyArray<{ item_code: string; variant_key: string | null; batch_no: string | null; qty: number }>,
+  companyId: number | null,
 ): void {
+  if (!stampsDocBatch(companyId)) return;
   for (const l of lines) {
     if (l.qty <= 0 || (l.batch_no ?? '').trim()) continue;
     const legacy = moved.some((m) => m.batch_no == null && Number(m.qty) > 0

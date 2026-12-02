@@ -47,7 +47,7 @@
 //   DELETE /stock-takes/:id            — OPEN only
 // ----------------------------------------------------------------------------
 
-import { poOfBatch } from '../lib/stock-source-doc';
+import { poOfBatch, stampsDocBatch } from '../lib/stock-source-doc';
 import { yymmFor } from '../../services/documentRefs';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { Hono } from 'hono';
@@ -1302,8 +1302,7 @@ const computeStockTakePosting = async (
       variant_key:     p.variantKey,
       qty:             p.adjustment,
       unit_cost_sen:   unitCostSen,
-      // Owner 2026-12-02: found stock names the take it was counted in.
-      batch_no:        p.adjustment > 0 ? header.take_no : null,
+      batch_no:        p.adjustment > 0 && stampsDocBatch(activeCompanyId(c) ?? null) ? header.take_no : null,
       source_doc_type: 'STOCK_TAKE',
       source_doc_id:   header.id,
       source_doc_no:   header.take_no,

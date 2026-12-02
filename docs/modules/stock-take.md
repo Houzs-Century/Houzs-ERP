@@ -61,4 +61,4 @@ The cycle-count document — `scm.stock_takes` + `scm.stock_take_lines`. OPEN (c
 - `backend/src/db/migrations-pg/20261006T1500_scm_stock_take_round1.sql` — `assignee_staff_ids`, `nonzero_only`, `added_on_count`; `20261006T1700_scm_stock_take_line_rack.sql` — `rack_id`.
 - `backend/src/scm/routes/stock-take-sheet-read.ts`, `lib/stock-take-sheet.ts` — reading the paper sheet; `lib/stock-take-racks.ts` — racks at post.
 - `frontend/src/vendor/scm/components/StockTakeSheetReader.tsx` — the upload / review dialog.
-- A posted +variance takes the take number as its batch (`batch_no = take_no` on the ADJUSTMENT movement and the mirror adjustment line), so found stock names the count it came from. That batch is not a PO (`poOfBatch`).
+- Company 1 (Houzs) only: a posted +variance takes the take number as its batch (`batch_no = take_no` on the ADJUSTMENT movement and the mirror adjustment line), so found stock names the count it came from. That batch is not a PO (`poOfBatch`). Company 2 (2990) gains stay un-batched, as before.

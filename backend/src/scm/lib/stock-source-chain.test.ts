@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from './fake-postgrest';
 import { resolveDoLineSourceChains, resolveSoLineSourceChains } from './stock-source-chain';
-import { docBatchKind, poOfBatch, stampDocBatch } from './stock-source-doc';
+import { docBatchKind, poOfBatch, stampDocBatch, stampsDocBatch } from './stock-source-doc';
 
 const CO = 1;
 const lot = (id: string, o: Partial<Row>): Row => ({
@@ -183,13 +183,13 @@ describe('stock-source-doc', () => {
       { qty: 1, batch_no: 'SOFA-B1', item_code: 'B', variant_key: '' },
       { qty: -1, batch_no: null, item_code: 'C', variant_key: '' },
     ];
-    stampDocBatch(lines, 'HC-SA-2612-003', []);
+    stampDocBatch(lines, 'HC-SA-2612-003', [], 1);
     expect(lines.map((l) => l.batch_no)).toEqual(['HC-SA-2612-003', 'SOFA-B1', null]);
   });
 
   test('stampDocBatch on edit: a line the document already moved un-batched stays un-batched', () => {
     const lines = [{ qty: 2, batch_no: null, item_code: 'A', variant_key: 'v' }];
-    stampDocBatch(lines, 'HC-SA-2612-003', [{ item_code: 'A', variant_key: 'v', batch_no: null, qty: 2 }]);
+    stampDocBatch(lines, 'HC-SA-2612-003', [{ item_code: 'A', variant_key: 'v', batch_no: null, qty: 2 }], 1);
     expect(lines[0]?.batch_no).toBeNull();
   });
 });
@@ -201,5 +201,22 @@ describe('DO-cancel add-back', () => {
     t.inventory_lot_consumptions.push(cons('c1', 'L1', 'DO', 'do-1', 1));
     const [chain] = (await resolveDoLineSourceChains(fakeSb(t), CO, [doLine('dl1', 'do-1')])).get('dl1') ?? [];
     expect(chain.origin).toEqual({ kind: 'OTHER', docNo: 'HC-DO-2611-016', docId: null, label: 'ADJUSTMENT' });
+  });
+});
+
+describe('company 2 (2990) stock-in batches do not change', () => {
+  test('a 2990 adjustment keeps its old batch_no: blank stays blank, typed stays typed', () => {
+    const lines = [
+      { qty: 2, batch_no: null, item_code: 'A', variant_key: '' },
+      { qty: 1, batch_no: 'SOFA-B1', item_code: 'B', variant_key: '' },
+    ];
+    stampDocBatch(lines, '2990-SA-2612-003', [], 2);
+    expect(lines.map((l) => l.batch_no)).toEqual([null, 'SOFA-B1']);
+  });
+
+  test('only company 1 stamps; an unresolved company does not', () => {
+    expect(stampsDocBatch(1)).toBe(true);
+    expect(stampsDocBatch(2)).toBe(false);
+    expect(stampsDocBatch(null)).toBe(false);
   });
 });
