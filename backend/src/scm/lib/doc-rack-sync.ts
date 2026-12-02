@@ -128,7 +128,7 @@ export async function syncDocRacks(sb: any, args: DocRackSyncArgs): Promise<DocR
       return !!r && (w.warehouse_id == null || r.warehouse_id === w.warehouse_id);
     });
     const plan = planDocRackDelta(valid, history, { placed: placedReason, removed: removedReason });
-    const base = { company_id: companyId, source_doc_no: docNo, performed_by: performedBy };
+    const base = rackMoveStamp(companyId, docNo, performedBy, null);
     const today = todayMyt();
     const touched = new Set<string>();
     let placed = 0;
@@ -233,7 +233,7 @@ export async function syncDocRackTakeOff(sb: any, args: DocRackTakeOffArgs): Pro
       .select('id, rack, warehouse_id').eq('warehouse_id', warehouseId), companyId);
     if (rErr) throw new Error(rErr.message);
     const racks = new Map(((whRacks ?? []) as RackRow[]).map((r) => [r.id, r]));
-    const base = { company_id: companyId, source_doc_no: docNo, performed_by: performedBy, warehouse_id: warehouseId };
+    const base = rackMoveStamp(companyId, docNo, performedBy, warehouseId);
     const touched = new Set<string>();
     let placed = 0;
     let removed = 0;
@@ -292,6 +292,14 @@ export async function syncDocRackTakeOff(sb: any, args: DocRackTakeOffArgs): Pro
 }
 
 /** The document reasons, one place so post / edit / cancel agree. */
+/** Who, which company and which document every rack movement row is stamped with — one home for the
+    rack-ledger syncs (documents and stock take). */
+export function rackMoveStamp(companyId: number, docNo: string, performedBy: string | null, warehouseId: string | null): {
+  company_id: number; source_doc_no: string; performed_by: string | null; warehouse_id: string | null;
+} {
+  return { company_id: companyId, source_doc_no: docNo, performed_by: performedBy, warehouse_id: warehouseId };
+}
+
 export const RACK_REASONS = {
   adjustment: { placed: 'Stock adjustment', removed: 'Stock adjustment edited' },
   transferIn: { placed: 'Stock transfer in', removed: 'Stock transfer in reversed' },

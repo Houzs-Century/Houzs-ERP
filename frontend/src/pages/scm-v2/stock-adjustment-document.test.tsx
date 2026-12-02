@@ -21,6 +21,10 @@ const DOC: StockAdjustmentDoc = {
 };
 
 const updateCalls: Array<{ notes?: string | null; lines?: Array<{ itemCode: string; qty: number; variantKey?: string | null }> }> = [];
+vi.mock('../../vendor/scm/lib/grn-line-rack', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../vendor/scm/lib/grn-line-rack')>()),
+  useGrnRackOptions: () => ({ racks: [], options: [], labelById: new Map<string, string>(), isLoading: false }),
+}));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 }, can: () => false }) }));
 vi.mock('../../vendor/scm/lib/stock-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/stock-queries')>()),

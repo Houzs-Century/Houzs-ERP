@@ -247,7 +247,7 @@ stockTransfers.patch('/:id', async (c) => {
   }
 
   if (itemsInput) {
-    const rackBad = await transferRackRefusal(c.get('supabase'), co.companyId, before.to_warehouse_id, newLineRows.map((l) => l.rack_id));
+    const rackBad = await transferRackRefusal(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, before.to_warehouse_id, newLineRows.map((l) => l.rack_id));
     if (rackBad) return c.json(rackBad.body, rackBad.status);
   }
 
@@ -378,7 +378,7 @@ stockTransfers.patch('/:id', async (c) => {
   if (movementErrors.length) {
     return c.json({ error: 'transfer_movements_failed', id, transferNo: before.transfer_no, movementErrors }, 422);
   }
-  if (itemsInput) await syncTransferRacks(c.get('supabase'), co.companyId, before, newLineRows, user.id);
+  if (itemsInput) await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, before, newLineRows, user.id);
 
   const { data: after, error: afterErr } = await db
     .from('stock_transfers', companyIdScope(co.companyId))
@@ -505,7 +505,7 @@ stockTransfers.post('/', async (c) => {
     .from('warehouses', companyScope(c)).select('id').in('id', wanted);
   if (whErr) return c.json({ error: 'warehouse_check_failed', reason: whErr.message }, 500);
   if ((ownWhs ?? []).length !== wanted.length) return c.json(NOT_THIS_COMPANY, 404);
-  const rackBad = await transferRackRefusal(c.get('supabase'), createCo.companyId, toWarehouseId, items.map(rackOf));
+  const rackBad = await transferRackRefusal(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), createCo.companyId, toWarehouseId, items.map(rackOf));
   if (rackBad) return c.json(rackBad.body, rackBad.status);
 
   const headerInsert: Record<string, unknown> = {
@@ -612,7 +612,7 @@ stockTransfers.post('/', async (c) => {
     fieldChanges: transferChanges,
   });
 
-  await syncTransferRacks(c.get('supabase'), createCo.companyId, header, lineRows, user.id);
+  await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), createCo.companyId, header, lineRows, user.id);
 
   return c.json({
     id: header.id,
@@ -672,7 +672,7 @@ stockTransfers.patch('/:id/cancel', async (c) => {
     ), 'STOCK_TRANSFER', id, user.id);
     const stillShort = !again.ok || again.failed > 0;
     if (beforeTransfer?.from_warehouse_id && beforeTransfer.to_warehouse_id) {
-      await syncTransferRacks(c.get('supabase'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id);
+      await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id);
     }
     if (again.reversed > 0 || stillShort) {
       await recordEntityAudit(db.unscoped(
@@ -699,7 +699,7 @@ stockTransfers.patch('/:id/cancel', async (c) => {
   ), 'STOCK_TRANSFER', id, user?.id ?? null);
   const revIncomplete = !rev.ok || rev.failed > 0;
   if (beforeTransfer?.from_warehouse_id && beforeTransfer.to_warehouse_id) {
-    await syncTransferRacks(c.get('supabase'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id);
+    await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id);
   }
 
   await recordEntityAudit(db.unscoped(
