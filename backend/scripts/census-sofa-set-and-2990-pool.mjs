@@ -1,18 +1,15 @@
-// Read-only census for the two owner rulings of 2026-12-02 that live in the
-// stock allocator:
-//   1A  company 1 (Houzs) sofa SETS: one batch per set, never another live
-//       order's own PO batch, a set with its own live PO waits for it, blank
-//       variant never matches (lib/houzs-sofa-set-binding.ts).
-//   3A  company 2 (2990) lines linked to a PO stand on goods ON HAND, pooled by
-//       warehouse + item + variant: own PO batch first, then the pool; a receipt
-//       alone no longer lights a line (lib/pooled-own-batch.ts), and a 2990 sofa
-//       set is READY only from one batch that covers it (no receipt fallback).
-//
-// It runs the OLD decision and the NEW decision over the same data, read here
-// with plain SELECTs, and lists every line whose status or ready qty differs —
-// the effect of the change alone, not drift since the last sweep. The stored
-// status is shown beside each line. The new decision uses the shipped pure
-// functions (imported); the old one is the pre-change code path, restated.
+// Read-only census for the stock-allocator rulings of 2026-12-02, run in
+// three versions over the same data:
+//   pre-#6228  the code before #6228, restated;
+//   #6228      1A (Houzs sofa sets bind as a set) plus 3A (2990 linked lines
+//              on goods on hand, own PO batch first; no 2990 sofa receipt
+//              fallback), restated;
+//   this PR    1A kept; 2990 back to its pre-#6228 rule (owner: "2990 rules
+//              stay as they were"): a linked line is lit by its PO received
+//              qty and a 2990 sofa set falls back to received qty per line.
+// Each report lists the lines whose status or ready qty differs between two
+// versions. Company 2 must show no change pre-#6228 -> this PR; company 1 must
+// show no change #6228 -> this PR. The stored status is shown beside each line.
 //
 // Strictly read-only: SELECTs only, no transaction. Exits 0 for every real
 // answer; only an unreachable database or a query error exits non-zero. No
@@ -24,7 +21,6 @@ import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { freeBatchKey, heldQtyOf, linkedPoUnits } from "../src/scm/lib/hard-bound-batch-binding.ts";
 import { bindHouzsSofaSets } from "../src/scm/lib/houzs-sofa-set-binding.ts";
-import { isOwnBatchPo, ownBatchClaims } from "../src/scm/lib/pooled-own-batch.ts";
 import { findCoveringBatch, claimSofaBatch, sofaStockKey } from "../src/scm/lib/sofa-set-coverage.ts";
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from "../src/scm/lib/so-stock-allocation.ts";
 import { resolveLineWarehouseId } from "../src/scm/lib/so-warehouse.ts";
@@ -56,6 +52,32 @@ const out = (msg) => console.log(msg);
 const pg = postgres(url, { ssl: "require", prepare: false, max: 1 });
 const CO = HARD_BOUND_COMPANY_ID;
 const FAR = "9999-12-31";
+const isOwnBatchPo = (status, receivedQty) => !["CANCELLED", "DRAFT"].includes(String(status ?? "").toUpperCase()) && Number(receivedQty ?? 0) > 0;
+const ownBatchClaims = (claimLines, lots) => {
+  const byCanon = new Map();
+  for (const [k, qty] of lots.remaining) {
+    const parts = k.split("|");
+    const ck = sofaStockKey(parts[0], parts[1], parts[2], canonicalVariantKey(parts.slice(3).join("|")));
+    byCanon.set(ck, (byCanon.get(ck) ?? 0) + Math.max(0, qty));
+  }
+  const res = new Map();
+  const sorted = [...claimLines].sort((a, b) => (a.deliveryDate || FAR).localeCompare(b.deliveryDate || FAR) || a.docNo.localeCompare(b.docNo) || String(a.id).localeCompare(String(b.id)));
+  for (const l of sorted) {
+    if (!l.warehouseId || !(l.need > 0)) continue;
+    let got = 0;
+    for (const b of [...new Set(l.ownBatches)].sort()) {
+      if (got >= l.need) break;
+      const k = sofaStockKey(l.warehouseId, b, l.itemCode, canonicalVariantKey(l.variantKey));
+      const have = byCanon.get(k) ?? 0;
+      const take = Math.min(have, l.need - got);
+      if (take <= 0) continue;
+      byCanon.set(k, have - take);
+      got += take;
+    }
+    if (got > 0) res.set(l.id, got);
+  }
+  return res;
+};
 const iso = (v) => (v instanceof Date ? v.toISOString() : String(v ?? ""));
 const dateOnly = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v ?? null);
 
@@ -224,6 +246,7 @@ try {
 
   const oldSofa = new Map();
   const newSofa = new Map();
+  const restoredSofa = new Map();
   const whyBy = new Map();
   {
     const stock = loadStock();
@@ -281,6 +304,15 @@ try {
       const batch = findCoveringBatch(g[0].wh, req, stock);
       if (batch && g[0].wh) claimSofaBatch(g[0].wh, batch, req, stock);
       for (const s of g) newSofa.set(s.id, batch ? s.need : 0);
+    }
+    const stock2 = loadStock();
+    for (const [, g] of orderedSets) {
+      if (g[0].gated || !g[0].sellingOk) { for (const s of g) restoredSofa.set(s.id, 0); continue; }
+      if (g[0].cid === CO) { for (const s of g) restoredSofa.set(s.id, Math.min(binds.get(s.id)?.qtyReady ?? 0, s.need)); continue; }
+      const req = g.map((s) => ({ itemCode: s.code, variantKey: s.vk, need: s.need }));
+      const batch = findCoveringBatch(g[0].wh, req, stock2);
+      if (batch && g[0].wh) claimSofaBatch(g[0].wh, batch, req, stock2);
+      for (const s of g) restoredSofa.set(s.id, batch ? s.need : Math.min(c2ReceivedBy.get(s.id) ?? 0, s.need));
     }
   }
 
@@ -388,9 +420,16 @@ try {
     if (sorted.length > LIMIT) out(`... ${sorted.length - LIMIT} more (raise LIMIT to list them)`);
     out("");
   };
-  report(`1A company ${CO} sofa sets`, recs.filter((r) => r.sofa && r.cid === CO), oldSofa, newSofa);
-  report("3A company 2 sofa sets (receipt fallback removed)", recs.filter((r) => r.sofa && r.cid !== CO), oldSofa, newSofa);
-  report("3A company 2 pooled lines (linked lines on goods on hand)", c2Needs, oldC2, newC2);
+  const restoredC2 = walk("old");
+  const c1Sofa = recs.filter((r) => r.sofa && r.cid === CO);
+  const c2Sofa = recs.filter((r) => r.sofa && r.cid !== CO);
+  report(`company ${CO} sofa sets, pre-#6228 -> #6228`, c1Sofa, oldSofa, newSofa);
+  report(`company ${CO} sofa sets, pre-#6228 -> this PR`, c1Sofa, oldSofa, restoredSofa);
+  report(`company ${CO} sofa sets, #6228 -> this PR (must be 0)`, c1Sofa, newSofa, restoredSofa);
+  report("company 2 sofa sets, #6228 -> this PR (receipt fallback back)", c2Sofa, newSofa, restoredSofa);
+  report("company 2 sofa sets, pre-#6228 -> this PR (must be 0)", c2Sofa, oldSofa, restoredSofa);
+  report("company 2 pooled lines, #6228 -> this PR", c2Needs, newC2, restoredC2);
+  report("company 2 pooled lines, pre-#6228 -> this PR (must be 0)", c2Needs, oldC2, restoredC2);
 } finally {
   await pg.end({ timeout: 5 });
 }

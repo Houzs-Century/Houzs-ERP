@@ -33,7 +33,7 @@ import { orderSofaModuleRowsWithinBuilds, sortSoLinesByGroupRank, type RawSoDisp
 import { attributeUnlinkedDoLines, type CoverageSoLine, type UnlinkedDoLine } from './do-unlinked-coverage';
 import { paginateAll } from './paginate-all';
 
-export const MRP_DELIVERED_EMBED = 'do_lines:delivery_order_items(qty, delivery_order:delivery_orders(status))';
+export const MRP_DELIVERED_EMBED = 'do_lines:delivery_order_items(qty, shipped_from, delivery_order:delivery_orders(status))';
 
 type One<T> = T | T[] | null | undefined;
 const one = <T>(v: One<T>): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
@@ -47,7 +47,7 @@ export type MrpDemandLine = {
   qty: number | null;
   line_no: number | null;
   created_at: string | null;
-  do_lines?: Array<{ qty: number | null; delivery_order: One<{ status: string | null }> }> | null;
+  do_lines?: Array<{ qty: number | null; shipped_from?: unknown; delivery_order: One<{ status: string | null }> }> | null;
 };
 
 /** soDeliverableRemaining's line order: its read's `line_no ASC NULLS LAST,
@@ -85,6 +85,19 @@ export function linkedDeliveredFromEmbedded(lines: MrpDemandLine[]): Map<string,
   return out;
 }
 
+/** Linked half, line by line, with each DO line's ship stamp (shipped_from). */
+export function linkedShippedFromEmbedded(lines: MrpDemandLine[]): Map<string, Array<{ qty: number | null; shippedFrom: unknown }>> {
+  const out = new Map<string, Array<{ qty: number | null; shippedFrom: unknown }>>();
+  for (const l of lines) {
+    for (const d of l.do_lines ?? []) {
+      const parent = one(d.delivery_order);
+      if (!parent || !doCountsAsDelivered(parent.status)) continue;
+      out.set(l.id, [...(out.get(l.id) ?? []), { qty: d.qty, shippedFrom: d.shipped_from ?? null }]);
+    }
+  }
+  return out;
+}
+
 type UnlinkedRow = { id: string; item_code: string | null; qty: number | null; delivery_order: One<{ so_doc_no: string | null; status: string | null }> };
 
 /** The shipped `so_item_id IS NULL` DO lines whose header names one of `docNos`.
@@ -107,7 +120,7 @@ export async function readUnlinkedDoLines(
     res = { data: null, error: e };
   }
   if (res.error || !res.data) {
-    // eslint-disable-next-line no-console
+    // eslint-disable-next-line no-console -- a degraded read must be visible in the Worker log
     console.error('[mrp-delivered] unlinked DO line read failed; falling back to link-only coverage:', res.error);
     return [];
   }
