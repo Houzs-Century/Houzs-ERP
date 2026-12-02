@@ -94,6 +94,7 @@ import { firstSoLinkCategoryMismatch, soLinkCategoryMismatch, hardBoundUnlinkRef
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { withPoSearchIds } from '../lib/po-item-code-search';
 import { releaseRequestFromCancelledPo } from '../lib/product-request-link';
+import { findPoReopenConflict, poReopenConflictBody } from '../lib/po-reopen-conflict';
 import { deferMrpSnapshotRefresh } from '../lib/mrp-snapshot';
 import { grnLineNetReceived } from '../lib/po-net-received';
 import { yymmFor } from '../../services/documentRefs';
@@ -3225,6 +3226,10 @@ mfgPurchaseOrders.patch('/:id/reopen', async (c) => {
   if (curStatus !== 'CANCELLED') {
     return c.json({ error: 'cannot_reopen', message: `Only a cancelled PO can be reopened (this is ${curStatus})` }, 409);
   }
+
+  let conflict;
+  try { conflict = await findPoReopenConflict(supabase, co.companyId, id); } catch (e) { return c.json(readFailure('po-reopen-conflict', e), 500); }
+  if (conflict) return c.json(poReopenConflictBody(conflict), 409);
 
   const gap = await poWarehouseGap(supabase, id);
   if (gap.missing) return c.json(PO_WAREHOUSE_REQUIRED(gap.codes), 409);
