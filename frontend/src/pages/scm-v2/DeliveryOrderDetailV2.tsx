@@ -80,7 +80,7 @@ import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
 import { DocumentHistoryDrawer } from "./DocumentHistoryDrawer";
 import { isFocLine } from '../../vendor/scm/lib/foc-line';
 import { CollectedOnOrderCard } from "../../vendor/scm/components/CollectedOnOrderCard";
-import { shortRackLabels } from "../../vendor/scm/lib/rack-label";
+import { rackHeading, shortRackLabels } from "../../vendor/scm/lib/rack-label";
 
 type DoLifecycle = "shipped" | "invoiced" | "returned";
 
@@ -167,6 +167,7 @@ type DoItem = {
   variants?: Record<string, unknown> | null;
   rack_id?: string | null;
   racks?: string[];
+  rack_suggested?: boolean;
   source_state?: 'locked' | 'worked_out' | null;
   warehouse_id?: string | null;
   /* Mig 0230 — the incoming PO batch this line committed to at DO creation
@@ -387,7 +388,7 @@ function SourceRackCard({
                 {l.description || l.item_code}
               </div>
               <div className="mb-1.5 text-[11px] text-ink-muted">
-                {(l.racks?.length ?? 0) > 0 ? `On rack: ${shortRackLabels(l.racks).join(", ")}` : "Not yet placed on a rack"}
+                {(l.racks?.length ?? 0) > 0 ? `${rackHeading("On rack", Boolean(l.rack_suggested))}: ${shortRackLabels(l.racks).join(", ")}` : "Not yet placed on a rack"}
                 {(l.racks?.length ?? 0) > 0 && l.source_state === "locked" && " · locked at dispatch"}
                 {(l.racks?.length ?? 0) > 0 && l.source_state === "worked_out" && " · worked out"}
               </div>

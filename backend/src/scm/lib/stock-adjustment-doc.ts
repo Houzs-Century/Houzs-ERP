@@ -75,7 +75,7 @@ export function parseAdjustmentLines(raw: unknown[]): LinesParse {
       unit_cost_sen: Number.isFinite(cost) && cost > 0 ? Math.round(cost) : null,
       reason_code: reasonCode,
       notes: str(it.notes) || null,
-      rack_id: qty > 0 ? (str(it.rackId) || null) : null,
+      rack_id: str(it.rackId) || null,
       increase_errors: qty > 0 ? adjustmentIncreaseErrors(itemGroup, variants, batchNo, itemCode) : [],
     });
   }

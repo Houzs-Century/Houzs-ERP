@@ -146,7 +146,7 @@ function Eyebrow({ children }: { children: string }) {
   return <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "4px 2px 6px" }}>{children}</div>;
 }
 
-function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, sourceLinked, provenance, allocations, poNumber, sourcePos, sourceAdj, racks, sourceState, delivered, committedBatch, substituted, poRef }: {
+function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, sourceLinked, provenance, allocations, poNumber, sourcePos, sourceAdj, racks, rackSuggested, sourceState, delivered, committedBatch, substituted, poRef }: {
   name: string; sub?: string; qty: unknown; unitSen: unknown; amountSen: unknown; remark?: string | null;
   assigned?: OriginAssignment[];
   provenance?: OriginAssignment[];
@@ -157,6 +157,7 @@ function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, source
   sourcePos?: string[];
   sourceAdj?: boolean;
   racks?: string[];
+  rackSuggested?: boolean;
   sourceState?: "locked" | "worked_out" | null;
   committedBatch?: string | null;
   delivered?: Array<{ doNo: string; qty: number; soDocNo?: string | null }>;
@@ -200,7 +201,7 @@ function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, source
       )}
       {sourceState != null && ((racks?.length ?? 0) > 0 || sourceState === "worked_out") && (
         <div style={{ flexBasis: "100%", fontSize: 10.5, color: "#7d8476", marginTop: 3 }}>
-          {(racks?.length ?? 0) > 0 ? `Rack: ${shortRackLabels(racks).join(", ")}` : "Rack: —"}
+          {(racks?.length ?? 0) > 0 ? `${rackHeading("Rack", Boolean(rackSuggested))}: ${shortRackLabels(racks).join(", ")}` : "Rack: —"}
           {sourceState === "locked" ? " · locked at dispatch" : <i> · worked out</i>}
         </div>
       )}
@@ -1381,7 +1382,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav }:
                   : null;
                 const delivered = coverageType ? (deliveredMap.get(code) ?? []) : undefined;
                 const provenance = coverageType ? (provByCode.get(code) ?? []) : undefined;
-                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcePos={sourcePos} sourceAdj={sourceAdj} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}</>} />;
+                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcePos={sourcePos} sourceAdj={sourceAdj} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} rackSuggested={isDo ? Boolean(it?.rack_suggested) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}</>} />;
               }) : <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", padding: "9px 0" }}>No line items.</div>)}
             </div>
             {!isLoading && !error && id && <MobileAddLine moduleKey={moduleKey} docId={id} header={header} onAdded={invalidate} />}
@@ -1624,4 +1625,4 @@ import { MobileDoDeliveryIssues } from "./DeliveryIssueForm";
 import { DoEarlierPodAttempts } from "../components/scm-v2/DoEarlierPodAttempts";
 import { poDriftMode } from "../vendor/scm/lib/po-drift";
 import { returnCreditLabel } from "../vendor/scm/lib/return-credit-state";
-import { shortRackLabels } from "../vendor/scm/lib/rack-label";
+import { rackHeading, shortRackLabels } from "../vendor/scm/lib/rack-label";

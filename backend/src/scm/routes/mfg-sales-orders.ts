@@ -108,6 +108,7 @@ import {
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY,
 } from '../lib/companyScope';
 import { releasePoAllocationsForSoLines } from '../lib/release-so-po-allocations';
+import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
 import { loadComboModulesById, loadMasterSofaComboCosts, loadSellingSofaCombos } from '../lib/pos-sofa-combos';
 import { comboCostAsOf, combosStandingOn, planComboCostSpread } from '../lib/sofa-combo-cost-spread';
 import { priceLineEdit } from '../lib/so-line-edit-cost';
@@ -3791,6 +3792,12 @@ export const patchMfgSalesOrderStatusHandler = async (c: any) => {
         .select('id'), co.companyId)
         .eq('doc_no', docNo);
       if (allErr) throw new Error(`so-cancel line read failed: ${allErr.message}`);
+      /* Owner 2026-12-02 (question 3, A): a PO bought for this order that has not
+         arrived moves to the next Houzs order that can use it, before the slices
+         are released. The cancel has landed, so a failure here is logged, not 500. */
+      try {
+        await relinkOpenPoOfCancelledLines(sbx, co.companyId, ((allLines ?? []) as Array<{ id: string }>).map((l) => l.id), c.get('houzsUser') ?? null);
+      } catch (e) { console.error('[so-cancel] PO relink failed; the goods become free stock on receipt:', docNo, e); } // eslint-disable-line no-console -- logged for ops; the cancel already landed
       poSlicesReleased = await releasePoAllocationsForSoLines(
         sbx, co.companyId, ((allLines ?? []) as Array<{ id: string }>).map((l) => l.id),
       );
@@ -6107,6 +6114,8 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     /* #6182: the line is already saved cancelled, so a failed release must not answer
        500 for a change that landed. The allocation sweep this edit defers below
        re-runs the release (releaseSlicesOfDeadSoLines), so it is retried. */
+    try { await relinkOpenPoOfCancelledLines(sb, lineCompanyId, [itemId], c.get('houzsUser') ?? null); }
+    catch (e) { console.error('[so-line-cancel] PO relink failed; the goods become free stock on receipt:', itemId, e); } // eslint-disable-line no-console -- logged for ops; the line cancel already landed
     try { await releasePoAllocationsForSoLines(sb, lineCompanyId, [itemId]); }
     catch (e) { console.error('[so-line-cancel] PO slice release failed; the allocation sweep retries it:', itemId, e); } // eslint-disable-line no-console -- the failure is logged for ops; the response already reflects the saved line
   }
