@@ -395,10 +395,7 @@ app.use("/api/projects/*", bustProjectOverviewOnWrite);
 app.use("/api/project-forecast/*", bustProjectOverviewOnWrite);
 app.use("/api/projects/overview/*", requirePageAccessOrDirector);
 app.route("/api/projects/overview", projectOverview);
-// The sales-report image OCR route (own file to keep projects.ts under its
-// size ceiling; see routes/projectSalesReportOcr.ts). Mounted BEFORE the
-// general /api/projects router so Hono's path matcher can still fall through
-// to it — the specific path registers first.
+// owner 2026-11-25: OCR route mounted before general /api/projects
 app.route("/api/projects", projectSalesReportOcr);
 app.route("/api/projects", projects);
 app.route("/api/brand-share", brandShare);
