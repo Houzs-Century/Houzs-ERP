@@ -94,3 +94,22 @@ describe("PO quick-view: a DINING line shows its Remark", () => {
     expect(screen.queryByText("Remark")).toBeNull();
   });
 });
+
+describe("PO quick-view: a line whose supplier SKU does not match its item is marked", () => {
+  it("marks only the flagged line (HC-PO-2611-387)", () => {
+    h.items = [
+      line({ id: "ok", item_code: "ERGOTEX FLEXMOTION-S MATT (S)", item_group: "mattress", supplier_sku: "EG-FLEXMOTION-S MATT (S)", supplier_sku_flag: null }),
+      line({
+        id: "mixed", item_code: "ERGOTEX FLEXMOTION-S MATTRESS (90X190X27CM)", item_group: "mattress",
+        supplier_sku: "EG-FLEXMOTION-C MATT (S)",
+        supplier_sku_flag: { kind: "unlinked", lineSku: "EG-FLEXMOTION-C MATT (S)" },
+      }),
+    ];
+    mount();
+    const flags = screen.getAllByTestId("po-line-sku-flag");
+    expect(flags).toHaveLength(1);
+    expect(flags[0].textContent).toBe(
+      "Supplier SKU EG-FLEXMOTION-C MATT (S) is not linked to this item for this supplier. Check the item code.",
+    );
+  });
+});
