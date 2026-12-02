@@ -3,11 +3,14 @@
 import { pgrestIn } from './pgrest-in-list';
 import { chunkIn } from './paginate-all';
 import { canonicalVariantKey } from '../shared';
+import { RACK_REASONS } from './doc-rack-sync';
+
+const DOC_PLACED_NOTES = new Set<string>([RACK_REASONS.adjustment.placed, RACK_REASONS.transferIn.placed, RACK_REASONS.deliveryReturn.placed]);
 
 export type DoLineRacks = {
   byPo: Map<string, string[]>;
   labelById: Map<string, string>;
-  holding: Map<string, Array<{ rack: string; variantKey: string }>>;
+  holding: Map<string, Array<{ rack: string; variantKey: string; byDocument: boolean }>>;
 };
 
 async function readIn<T>(
@@ -27,7 +30,7 @@ export async function resolveDoLineRacks(
 ): Promise<DoLineRacks> {
   const byPo = new Map<string, string[]>();
   const labelById = new Map<string, string>();
-  const holding = new Map<string, Array<{ rack: string; variantKey: string }>>();
+  const holding = new Map<string, Array<{ rack: string; variantKey: string; byDocument: boolean }>>();
   try {
     const whIds = new Set<string>();
     const codes = new Set<string>();
@@ -50,12 +53,12 @@ export async function resolveDoLineRacks(
     }
     if (labelById.size === 0 || codes.size === 0) return { byPo, labelById, holding };
 
-    const onRacks = (await readIn<{ rack_id: string; item_code: string; variant_key: string | null; source_grn_id: string | null }>(
-      sb, 'warehouse_rack_items', 'rack_id, item_code, variant_key, source_grn_id', 'item_code', [...codes],
+    const onRacks = (await readIn<{ rack_id: string; item_code: string; variant_key: string | null; source_grn_id: string | null; notes: string | null }>(
+      sb, 'warehouse_rack_items', 'rack_id, item_code, variant_key, source_grn_id, notes', 'item_code', [...codes],
     )).filter((p) => whByRack.has(p.rack_id));
-    for (const p of onRacks) {
+    for (const p of onRacks.filter((x) => !x.source_grn_id)) {
       const k = `${whByRack.get(p.rack_id)}::${p.item_code}`;
-      (holding.get(k) ?? holding.set(k, []).get(k)!).push({ rack: labelById.get(p.rack_id) as string, variantKey: canonicalVariantKey(p.variant_key) });
+      (holding.get(k) ?? holding.set(k, []).get(k)!).push({ rack: labelById.get(p.rack_id) as string, variantKey: canonicalVariantKey(p.variant_key), byDocument: DOC_PLACED_NOTES.has(p.notes ?? '') });
     }
     const placements = onRacks.filter((p) => p.source_grn_id);
     if (placements.length === 0) return { byPo, labelById, holding };
@@ -144,13 +147,15 @@ export async function loadShippedFromRacksByDo(
   return out;
 }
 
-/** The racks holding `itemCode` in the warehouse now: those holding the SAME
- *  variant (canonical compare), else — only when none does — any of the item code. PURE. */
+/** The racks in the warehouse holding goods of `itemCode` that came in without a GRN
+ *  (adjustment, transfer, delivery return, manual stock-in) with the SAME variant
+ *  (canonical compare). A row with no variant counts only when one of those documents
+ *  placed it: never every rack holding the code (BUG-102). PURE. */
 export function racksHolding(r: DoLineRacks, warehouseId: string, itemCode: string, variantKey: string | null): string[] {
   const all = r.holding.get(`${warehouseId}::${itemCode}`) ?? [];
   const want = canonicalVariantKey(variantKey);
-  const same = all.filter((h) => h.variantKey === want);
-  return [...new Set((same.length > 0 ? same : all).map((h) => h.rack))].sort();
+  const same = all.filter((h) => h.variantKey === want && (want !== '' || h.byDocument));
+  return [...new Set(same.map((h) => h.rack))].sort();
 }
 
 export function racksForDoLine(
