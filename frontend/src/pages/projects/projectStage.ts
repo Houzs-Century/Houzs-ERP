@@ -11,8 +11,16 @@ import { itemComplete } from "./checklistDone";
 
 export const PROJECT_STAGES: { label: string; offset: number; titles: string[]; kind?: "crew" | "driver" }[] = [
   { label: "Floorplan", offset: -21, titles: ["Blank Floorplan"] },
-  { label: "3D", offset: -14, titles: ["3D Design"] },
-  { label: "Stocks Transfer", offset: -7, titles: ["Stock Out Transfer Record"] },
+  // Display Floor Plan — the "Display Floor Plan" checklist doc, its own step
+  // (owner 2026-11-30). Was never on the tracker before; added between Floorplan
+  // and Stock Out Transfer.
+  { label: "Display Floor Plan", offset: -18, titles: ["Display Floor Plan"] },
+  { label: "Stock Out Transfer", offset: -14, titles: ["Stock Out Transfer Record"] },
+  // 3D / 2D — the design docs, merged into one step (owner 2026-11-30). Goes
+  // green when every design doc PRESENT on the project is complete; a doc that
+  // doesn't exist (or is N/A) doesn't block, so a 2D-only or 3D-only event is
+  // fine, and N/A'd 2D Design counts as done.
+  { label: "3D / 2D", offset: -10, titles: ["3D Design", "2D Design"] },
   // Driver Info — the delivery crew for the event. Goes green when the Setup &
   // Dismantle crew editor arranges the delivery (names a driver/helper, or an
   // outsourced trip — driverKeyedOf on the setup_crew JSON), NOT a checklist
@@ -21,7 +29,7 @@ export const PROJECT_STAGES: { label: string; offset: number; titles: string[]; 
   // doc (mig 091), so every upcoming event sat here until long after the event
   // even once the driver/helper were keyed (owner 2026-10-27). That document
   // now lives in the "Stock In" step at the end, where it belongs.
-  { label: "Driver Info", offset: -3, titles: [], kind: "driver" },
+  { label: "Driver Info", offset: -5, titles: [], kind: "driver" },
   { label: "Setup/Dismantle", offset: -2, titles: [], kind: "crew" },
   { label: "Setup Image", offset: 0, titles: ["Setup Image"] },
   { label: "Filled Floorplan", offset: 3, titles: ["Filled Floorplan"] },

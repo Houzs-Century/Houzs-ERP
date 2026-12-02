@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Send } from "lucide-react";
+import { Camera, Send } from "lucide-react";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { useNotifications } from "../hooks/useNotifications";
@@ -57,6 +57,9 @@ export function ProjectChat({
   });
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  // owner 2026-11-25: camera button → /sales-report-image/ocr → prefill draft
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   // Optimistic "Sending…" rows (owner 2026-11-19: "after salesman taip and
   // click send or save, tak ada show that sales report already inside"). The
   // desktop chat used to clear the textarea on Send and wait for the 3s
@@ -241,6 +244,52 @@ export function ProjectChat({
     }
   }
 
+  async function onPickImage(file: File) {
+    if (ocrBusy || sending) return;
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) {
+      toast.error("Please attach a JPG, PNG, WEBP or GIF image.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Image is over 5MB. Please shoot or crop a smaller one.");
+      return;
+    }
+    setOcrBusy(true);
+    try {
+      const data = await api.postBinary<{ text?: string }>(
+        `/api/projects/${projectId}/sales-report-image/ocr`,
+        file,
+        file.type,
+      );
+      const incoming = String(data.text ?? "").trim();
+      if (!incoming) {
+        toast.error("The image didn't carry a readable sales report.");
+        return;
+      }
+      setDraft((cur) => (cur.trim() ? `${incoming}\n\n${cur}` : incoming));
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        growToFit(el);
+      }
+      toast.success("Image read. Please check and send.");
+    } catch (e: unknown) {
+      let msg = e instanceof Error ? e.message : "Couldn't read the image.";
+      try {
+        const parsed: unknown = JSON.parse(msg);
+        if (typeof parsed === "object" && parsed !== null && "error" in parsed && typeof (parsed as { error: unknown }).error === "string") {
+          msg = (parsed as { error: string }).error;
+        }
+      } catch {
+        // eslint-disable-next-line no-empty -- JSON parse failed, keep raw message
+      }
+      toast.error(msg);
+    } finally {
+      setOcrBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
   function scrollToBottom() {
     const el = scrollRef.current;
     if (!el) return;
@@ -344,18 +393,39 @@ export function ProjectChat({
 
       {canPost ? (
         <div className="flex items-end gap-2 border-t border-border bg-surface px-2.5 py-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void onPickImage(f);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={ocrBusy || sending}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-bg text-ink-muted transition-all hover:border-primary hover:text-primary disabled:opacity-50"
+            title="Attach a sales-report image"
+            aria-label="Attach a sales-report image"
+          >
+            <Camera size={14} />
+          </button>
           <textarea
             ref={inputRef}
             value={draft}
             onChange={(e) => { setDraft(e.target.value); growToFit(e.target); }}
             onKeyDown={onKey}
-            placeholder="Message…"
+            placeholder={ocrBusy ? "Reading the image…" : "Message…"}
             rows={1}
-            className="min-h-[36px] max-h-[160px] flex-1 resize-none rounded-2xl border border-border bg-bg px-3.5 py-2 text-[12.5px] text-ink outline-none placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
+            disabled={ocrBusy}
+            className="min-h-[36px] max-h-[160px] flex-1 resize-none rounded-2xl border border-border bg-bg px-3.5 py-2 text-[12.5px] text-ink outline-none placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
           />
           <button
             onClick={send}
-            disabled={sending || !draft.trim()}
+            disabled={sending || ocrBusy || !draft.trim()}
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-white shadow-stone transition-all hover:bg-primary-ink disabled:bg-surface-dim disabled:text-ink-muted disabled:shadow-none"
             title="Send (Enter) · Shift+Enter for new line"
           >

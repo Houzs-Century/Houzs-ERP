@@ -667,8 +667,8 @@
     },
     {
       "check": "D1",
-      "key": "IMAGE/GIF,IMAGE/JPEG,IMAGE/PNG,IMAGE/WEBP|backend/src/routes/announcements.ts backend/src/scm/routes/sofa-compartment-photos.ts",
-      "why": "AN UPLOAD WHITELIST, per endpoint, and deliberately not one list: each surface decides what IT accepts (portal vs staff vs mail vs OCR). 2 homes: THUMB_TYPES, RASTER_INLINE. Divergence costs a refused upload, never money or stock."
+      "key": "IMAGE/GIF,IMAGE/JPEG,IMAGE/PNG,IMAGE/WEBP|backend/src/routes/announcements.ts backend/src/scm/routes/sofa-compartment-photos.ts backend/src/services/salesReportOcr.ts",
+      "why": "AN UPLOAD WHITELIST, per endpoint, and deliberately not one list: each surface decides what IT accepts (portal vs staff vs mail vs OCR). 3 homes: THUMB_TYPES, RASTER_INLINE, ALLOWED_MIME (sales-report OCR, owner 2026-11-25). Divergence costs a refused upload, never money or stock."
     },
     {
       "check": "D1",
