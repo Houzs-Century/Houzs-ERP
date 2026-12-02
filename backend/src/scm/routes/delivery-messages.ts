@@ -52,7 +52,8 @@ import {
   type ConnectCompanyProfile,
 } from '../../services/connect';
 import { buildContactSyncEvent, SYNC_SO_SELECT } from '../lib/connect-contact-sync';
-import { chunkIn, inList } from '../lib/paginate-all';
+import { latestDeliveryMessageStatuses } from '../lib/delivery-message-latest';
+import { getSql, resolveDatabaseUrl } from '../../db/pg';
 
 export const deliveryMessages = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -458,23 +459,11 @@ deliveryMessages.post('/statuses', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
   const docNos = [...new Set(parsed.data.docNos)];
 
-  const sb = c.get('supabase');
-  const { data, error, truncated } = await chunkIn<{ doc_no: string; success: boolean; http_code: number | null; created_at: string }>(docNos, (part, from, to) =>
-    sb.from('wa_message_log')
-      .select('doc_no, success, http_code, created_at')
-      .eq('source', 'delivery-planning')
-      .filter('doc_no', 'in', inList(part))
-      .order('created_at', { ascending: false })
-      .order('id')
-      .range(from, to));
-  if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  if (truncated) return c.json({ error: 'load_failed', reason: 'Too many message log rows to read in full.' }, 500);
-
-  const statuses: Record<string, { success: boolean; http_code: number | null; created_at: string }> = {};
-  for (const r of (data ?? []) as Array<{ doc_no: string; success: boolean; http_code: number | null; created_at: string }>) {
-    if (!(r.doc_no in statuses)) {
-      statuses[r.doc_no] = { success: !!r.success, http_code: r.http_code ?? null, created_at: r.created_at };
-    }
+  let statuses: Awaited<ReturnType<typeof latestDeliveryMessageStatuses>>;
+  try {
+    statuses = await latestDeliveryMessageStatuses(getSql(resolveDatabaseUrl(c.env)), docNos);
+  } catch (e) {
+    return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
   return c.json({ statuses });
 });
