@@ -38,7 +38,7 @@
 // own batch is on hand only under an equivalently written variant key.
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
-import { bindHardBoundBatches, batchColumnTarget, bindingKindOf, capFreeBatches, freeBatchKey, heldQtyOf, isBlankVariantKey, linkedPoUnits } from "../src/scm/lib/hard-bound-batch-binding.ts";
+import { bindHardBoundBatches, batchColumnTarget, bindingKindOf, capFreeBatches, freeBatchKey, heldQtyOf, isBlankVariantKey, linkedPoUnits, ownPoQtyLeft, shippedOffOwnPo } from "../src/scm/lib/hard-bound-batch-binding.ts";
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from "../src/scm/lib/so-stock-allocation.ts";
 import { resolveLineWarehouseId } from "../src/scm/lib/so-warehouse.ts";
 import { isNonSellingWarehouseType } from "../src/scm/lib/non-selling-warehouse.ts";
@@ -86,7 +86,7 @@ try {
     JOIN scm.mfg_sales_orders s ON s.doc_no = i.doc_no AND s.company_id = i.company_id
     WHERE i.company_id = ${CO} AND i.cancelled = false AND s.status <> ALL(${terminal})`;
   const delivered = await pg`
-    SELECT di.so_item_id, di.qty, d.status
+    SELECT di.so_item_id, di.qty, di.shipped_from, d.status
     FROM scm.delivery_order_items di
     JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
     WHERE di.company_id = ${CO} AND di.so_item_id IS NOT NULL`;
@@ -161,9 +161,11 @@ try {
   const catByCode = new Map(products.map((p) => [p.code, String(p.category ?? "").toUpperCase()]));
   const isSofa = (l) => catByCode.get(l.item_code) === "SOFA" || String(l.item_group ?? "").toUpperCase().includes("SOFA");
   const deliveredBy = new Map();
+  const shippedBy = new Map();
   for (const d of delivered) {
     if (!doCountsAsDelivered(d.status)) continue;
     deliveredBy.set(d.so_item_id, (deliveredBy.get(d.so_item_id) ?? 0) + Number(d.qty ?? 0));
+    shippedBy.set(d.so_item_id, [...(shippedBy.get(d.so_item_id) ?? []), { qty: d.qty, shippedFrom: d.shipped_from ?? null }]);
   }
   const lots = lotRows.map((l) => ({
     warehouseId: l.warehouse_id, itemCode: l.item_code, variantKey: l.variant_key ?? "", batchNo: l.batch_no || null,
@@ -231,7 +233,7 @@ try {
         itemCode: l.item_code, variantKey: computeVariantKey(l.item_group ?? null, l.variants ?? null), warehouseId: wh,
         need, ownBatches: ownBatches.get(l.id) ?? [], currentBatch: l.allocated_batch_no ?? null,
         heldQty: heldQtyOf(String(l.stock_status ?? "").toUpperCase(), Number(l.stock_qty_ready ?? 0)),
-        poQty: Math.max(0, (poQtyBy.get(l.id) ?? 0) - (deliveredBy.get(l.id) ?? 0)),
+        poQty: ownPoQtyLeft(poQtyBy.get(l.id) ?? 0, deliveredBy.get(l.id) ?? 0, shippedOffOwnPo(shippedBy.get(l.id) ?? [], new Set(poNosBy.get(l.id) ?? []))),
       },
     });
   }

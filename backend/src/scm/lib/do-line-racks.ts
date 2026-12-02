@@ -5,12 +5,19 @@ import { chunkIn } from './paginate-all';
 import { canonicalVariantKey } from '../shared';
 import { RACK_REASONS } from './doc-rack-sync';
 
-const DOC_PLACED_NOTES = new Set<string>([RACK_REASONS.adjustment.placed, RACK_REASONS.transferIn.placed, RACK_REASONS.deliveryReturn.placed]);
+const DOC_PLACED_NOTES = new Set<string>([
+  RACK_REASONS.adjustment.placed, RACK_REASONS.transferIn.placed, RACK_REASONS.deliveryReturn.placed,
+  RACK_REASONS.transferOut.back, RACK_REASONS.adjustmentOut.back,
+]);
+
+/** A rack row holding goods that came in without a GRN. `placedOn` then `id`
+ *  order placements oldest first. */
+export type HeldPlacement = { id: string; rack: string; variantKey: string; byDocument: boolean; placedOn: string };
 
 export type DoLineRacks = {
   byPo: Map<string, string[]>;
   labelById: Map<string, string>;
-  holding: Map<string, Array<{ rack: string; variantKey: string; byDocument: boolean }>>;
+  holding: Map<string, HeldPlacement[]>;
 };
 
 async function readIn<T>(
@@ -30,7 +37,7 @@ export async function resolveDoLineRacks(
 ): Promise<DoLineRacks> {
   const byPo = new Map<string, string[]>();
   const labelById = new Map<string, string>();
-  const holding = new Map<string, Array<{ rack: string; variantKey: string; byDocument: boolean }>>();
+  const holding = new Map<string, HeldPlacement[]>();
   try {
     const whIds = new Set<string>();
     const codes = new Set<string>();
@@ -53,12 +60,15 @@ export async function resolveDoLineRacks(
     }
     if (labelById.size === 0 || codes.size === 0) return { byPo, labelById, holding };
 
-    const onRacks = (await readIn<{ rack_id: string; item_code: string; variant_key: string | null; source_grn_id: string | null; notes: string | null }>(
-      sb, 'warehouse_rack_items', 'rack_id, item_code, variant_key, source_grn_id, notes', 'item_code', [...codes],
+    const onRacks = (await readIn<{ id: string | null; rack_id: string; item_code: string; variant_key: string | null; source_grn_id: string | null; notes: string | null; stocked_in_date: string | null }>(
+      sb, 'warehouse_rack_items', 'id, rack_id, item_code, variant_key, source_grn_id, notes, stocked_in_date', 'item_code', [...codes],
     )).filter((p) => whByRack.has(p.rack_id));
     for (const p of onRacks.filter((x) => !x.source_grn_id)) {
       const k = `${whByRack.get(p.rack_id)}::${p.item_code}`;
-      (holding.get(k) ?? holding.set(k, []).get(k)!).push({ rack: labelById.get(p.rack_id) as string, variantKey: canonicalVariantKey(p.variant_key), byDocument: DOC_PLACED_NOTES.has(p.notes ?? '') });
+      (holding.get(k) ?? holding.set(k, []).get(k)!).push({
+        id: String(p.id ?? ''), rack: labelById.get(p.rack_id) as string, variantKey: canonicalVariantKey(p.variant_key),
+        byDocument: DOC_PLACED_NOTES.has(p.notes ?? ''), placedOn: String(p.stocked_in_date ?? ''),
+      });
     }
     const placements = onRacks.filter((p) => p.source_grn_id);
     if (placements.length === 0) return { byPo, labelById, holding };
@@ -111,8 +121,6 @@ export async function resolveDoLineRacks(
   return { byPo, labelById, holding };
 }
 
-/** Rack label(s) for one DO line: the operator's pick, else the racks its
- *  source PO(s) were received onto in its ship-from warehouse. */
 /** Item code -> the rack labels THIS DO took the goods off when it stocked them out
  *  (warehouse_rack_movements STOCK_OUT, source_doc_no = the DO number). PURE. */
 export function shippedFromRacks(rows: ReadonlyArray<{ item_code: string | null; rack_label: string | null }>): Map<string, string[]> {
@@ -147,37 +155,62 @@ export async function loadShippedFromRacksByDo(
   return out;
 }
 
-/** The racks in the warehouse holding goods of `itemCode` that came in without a GRN
+/** The ONE rack to suggest for a DO line with no PO trace: the oldest still-present
+ *  placement in the warehouse of goods of `itemCode` that came in without a GRN
  *  (adjustment, transfer, delivery return, manual stock-in) with the SAME variant
- *  (canonical compare). A row with no variant counts only when one of those documents
- *  placed it: never every rack holding the code (BUG-102). PURE. */
-export function racksHolding(r: DoLineRacks, warehouseId: string, itemCode: string, variantKey: string | null): string[] {
+ *  (canonical compare). A row with no variant counts only when one of those
+ *  documents placed it. Never every rack holding the code (BUG-102): a stale or
+ *  mixed rack ledger then names at most one rack, and readers mark it suggested. PURE. */
+export function suggestedRack(r: DoLineRacks, warehouseId: string, itemCode: string, variantKey: string | null): string | null {
   const all = r.holding.get(`${warehouseId}::${itemCode}`) ?? [];
   const want = canonicalVariantKey(variantKey);
   const same = all.filter((h) => h.variantKey === want && (want !== '' || h.byDocument));
-  return [...new Set(same.map((h) => h.rack))].sort();
+  same.sort((a, b) => a.placedOn.localeCompare(b.placedOn) || a.id.localeCompare(b.id));
+  return same[0]?.rack ?? null;
 }
 
-export function racksForDoLine(
+export type DoLineRackInput = {
+  warehouseId: string | null;
+  itemCode: string | null;
+  variantKey?: string | null;
+  rackId: string | null;
+  sourcePos: readonly string[];
+};
+
+/** A DO line's rack(s), and whether they were only inferred (`suggested`): the
+ *  operator's pick, else the rack this DO took the goods off, else the racks the
+ *  line's source PO(s) were received onto in its ship-from warehouse, else one
+ *  suggested rack (suggestedRack). PURE. */
+export function doLineRackAnswer(
   r: DoLineRacks,
-  line: { warehouseId: string | null; itemCode: string | null; variantKey: string | null; rackId: string | null; sourcePos: readonly string[] },
+  line: DoLineRackInput,
   shippedFrom: ReadonlyMap<string, readonly string[]> | null,
-): string[] {
+): { racks: string[]; suggested: boolean } {
   const picked = line.rackId ? r.labelById.get(line.rackId) : undefined;
-  if (picked) return [picked];
+  if (picked) return { racks: [picked], suggested: false };
   /* Once the DO has taken the goods off their racks the placement rows are gone, so
      the receipt walk below finds nothing and the column went blank (owner 2026-11-10,
      2990-DO-2611-016: CODY-(K) left Rack L8.2 at 10:28, the DO showed a dash). The
      rack the goods actually left is the answer then. */
   const left = line.itemCode ? shippedFrom?.get(line.itemCode) : undefined;
-  if (left && left.length > 0) return [...left];
-  if (!line.warehouseId || !line.itemCode) return [];
+  if (left && left.length > 0) return { racks: [...left], suggested: false };
+  if (!line.warehouseId || !line.itemCode) return { racks: [], suggested: false };
   const out = new Set<string>();
   for (const po of line.sourcePos) {
     for (const rack of r.byPo.get(`${line.warehouseId}::${line.itemCode}::${po}`) ?? []) out.add(rack);
   }
-  if (out.size > 0) return [...out].sort();
+  if (out.size > 0) return { racks: [...out].sort(), suggested: false };
   /* No PO trace (stock that came in by adjustment, transfer or return, or a GRN
-     whose PO link is gone): whichever rack holds the goods now (owner 2026-12-02). */
-  return racksHolding(r, line.warehouseId, line.itemCode, line.variantKey);
+     whose PO link is gone): one suggested rack, never a list (owner 2026-12-02). */
+  const guess = suggestedRack(r, line.warehouseId, line.itemCode, line.variantKey ?? null);
+  return guess ? { racks: [guess], suggested: true } : { racks: [], suggested: false };
+}
+
+/** The rack labels of doLineRackAnswer, without the suggested flag. PURE. */
+export function racksForDoLine(
+  r: DoLineRacks,
+  line: DoLineRackInput,
+  shippedFrom: ReadonlyMap<string, readonly string[]> | null,
+): string[] {
+  return doLineRackAnswer(r, line, shippedFrom).racks;
 }

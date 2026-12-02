@@ -941,7 +941,7 @@ export async function stockOutDoLinesFromRacks(
       .select('id, rack_id, qty, variant_key, stocked_in_date')
       .in('rack_id', rackIds).eq('item_code', itemCode), companyId)
       .order('stocked_in_date', { ascending: true });
-    /* The same variant first, item code alone only when no rack holds it (owner 2026-12-02). */
+    /* Same variant first, then rows with no recorded variant; never another variant (review of #6222). */
     const variantKey = computeVariantKey((it.item_group as string | null) ?? null, (it.variants as VariantAttrs | null) ?? null);
     const outByRack = new Map<string, number>();
     for (const { row: p, take } of pickRackPlacements((placements ?? []) as RackPlacementRow[], variantKey, qty)) {
@@ -1852,7 +1852,7 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   }
   const items = rawItems.map((it) => {
     const wid = lineWh.get(it.id) ?? null;
-    const src = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [] };
+    const src = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [], rack_suggested: false };
     return {
       ...it,
       warehouse_id: wid,
@@ -1862,6 +1862,7 @@ deliveryOrdersMfg.get('/:id', async (c) => {
       source_adj: src.source_adj,
       racks: src.racks,
       source_chains: chainsByLine.get(it.id) ?? [],
+      rack_suggested: src.rack_suggested,
       so_doc_no: it.so_item_id ? (soDocBySoItem.get(it.so_item_id as string) ?? null) : null,
       so_delivery_date: it.so_item_id
         ? (soDeliveryByDoc.get(soDocBySoItem.get(it.so_item_id as string) ?? '') ?? null)

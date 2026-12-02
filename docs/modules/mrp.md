@@ -47,8 +47,9 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   still covering) keep their batch first. Unbatched on-hand never covers a
   sofa set — the same rule the stored allocator applies. Company-1 sofa sets
   take their STOCK from `lib/houzs-sofa-set-binding.ts` (the allocator's own
-  function); a 2990 linked line's own PO batch on hand is a bucket reserve
-  (`lib/pooled-own-batch.ts`), as in the allocator. `SofaSet.batchNo`
+  function). 2990 keeps its pooled plan unchanged: lines draw from the
+  (warehouse, code, variant) bucket and sofa sets from the set walk above.
+  `SofaSet.batchNo`
   names the batch. One model on two suppliers is refused (Sofa tab, and
   `POST /from-sos` `409 sofa_set_supplier_split`); so is a set that already
   names a PO. Two models of one SO on two suppliers ask "Use more than one supplier?"

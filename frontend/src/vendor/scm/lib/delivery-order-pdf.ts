@@ -61,7 +61,7 @@ import {
 import { blobToSquarePdfImage } from './pdf-item-photos-canvas';
 import { fetchDoItemPhotoBlob } from './sales-order-queries';
 import { PDF_COMPRESS } from '../../../../../shared/src/vendor/scm/lib/pdf-options';
-import { shortRackLabels } from './rack-label';
+import { markSuggestedRacks, shortRackLabels } from './rack-label';
 import { displayChains, type SourceChain } from '../../../lib/sourceChain';
 
 type DoHeader = {
@@ -116,6 +116,7 @@ type DoItem = {
   /** Owner 2026-12-02: the document chain behind the goods (lib/sourceChain.ts). */
   source_chains?: SourceChain[] | null;
   racks?: string[] | null;
+  rack_suggested?: boolean | null;
   source_state?: 'locked' | 'worked_out' | null;
   photo_urls?: string[] | null;
 };
@@ -660,7 +661,7 @@ export async function renderDeliveryOrderInto(
   const rows = items.map((it, idx) => {
     const seq = String(idx + 1).padStart(2, '0');
     return showPicking
-      ? [seq, it.item_code, descOf(it), pickingCell(sourceCellValues(it), it.source_state), pickingCell(shortRackLabels(it.racks), it.source_state), String(it.qty), m3Of(it)]
+      ? [seq, it.item_code, descOf(it), pickingCell(sourceCellValues(it), it.source_state), pickingCell(markSuggestedRacks(shortRackLabels(it.racks), Boolean(it.rack_suggested)), it.source_state), String(it.qty), m3Of(it)]
       : [seq, it.item_code, descOf(it), String(it.qty), m3Of(it)];
   });
 

@@ -231,7 +231,7 @@ describe('rule 5: a line with no warehouse takes its order\'s warehouse, like MR
   });
 });
 
-describe('2990 is pooled on goods on hand (owner 2026-12-02, 3A)', () => {
+describe('2990 is unchanged: pooled, and its dedicated PO still lights from received qty', () => {
   test('company 2 never binds a freed batch', async () => {
     const sb = world({ company: 2 });
     await recomputeSoStockAllocation(sb);
@@ -239,10 +239,10 @@ describe('2990 is pooled on goods on hand (owner 2026-12-02, 3A)', () => {
     expect(line(sb, 'line-B').allocated_batch_no).toBeNull();
   });
 
-  test('company 2 linked PO received but nothing on hand: PENDING (a receipt is not goods)', async () => {
+  test('company 2 dedicated PO received with no lot read: still READY', async () => {
     const sb = world({ company: 2, ownPoOfB: true, lots: [] });
     await recomputeSoStockAllocation(sb);
-    expect(line(sb, 'line-B').stock_status).toBe('PENDING');
+    expect(line(sb, 'line-B').stock_status).toBe('READY');
   });
 });
 
