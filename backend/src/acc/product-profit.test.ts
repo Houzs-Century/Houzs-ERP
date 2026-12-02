@@ -118,3 +118,66 @@ describe('buildProductProfit', () => {
     expect(r.rows[0]).toMatchObject({ key: 'c:TBL-9', model: 'TBL-9', brand: null, category: 'other', units: 1 });
   });
 });
+
+/* Transport charges (owner 2026-12-02: 「include transport charge as sales」):
+   an order's transport lines are shared among the products it paid for by their
+   sales, the gifts' way; the product's own sales stay as they were. */
+describe('buildProductProfit — transport charges', () => {
+  test("an order's transport is shared among its paid products by their sales", () => {
+    const r = build([so('SO-1')], [
+      ln('SO-1', 'sofa', 'SOF-1A', 1, 300_000, 120_000),
+      ln('SO-1', 'mattress', 'ULT-Q', 1, 100_000, 30_000),
+      ln('SO-1', 'accessory', 'PIL', 1, 0, 8_000),
+      ln('SO-1', 'service', 'SVC-DELIVERY', 1, 20_000, 0, { description: 'Delivery fee' }),
+    ]);
+    expect(row(r, 'SOFFIO')).toMatchObject({ salesSen: 300_000, transportSen: 15_000, giftSen: 6_000 });
+    expect(row(r, 'ULTIMATE')).toMatchObject({ salesSen: 100_000, transportSen: 5_000, giftSen: 2_000 });
+    expect(r.unallocatedTransport).toEqual({ orders: 0, sen: 0 });
+  });
+
+  test('shares add back to the order to the sen', () => {
+    const r = build([so('SO-1')], [
+      ln('SO-1', 'mattress', 'ULT-Q', 1, 200_000, 50_000),
+      ln('SO-1', 'mattress', 'GRD-Q', 1, 100_000, 25_000),
+      ln('SO-1', 'service', 'SVC-DELIVERY', 1, 10_000, 0),
+    ]);
+    expect([row(r, 'ULTIMATE').transportSen, row(r, 'GUARDIAN').transportSen]).toEqual([6_667, 3_333]);
+  });
+
+  test('every way the two companies key transport counts; disposal and stair carry do not', () => {
+    const r = build([so('SO-1'), so('SO-2')], [
+      ln('SO-1', 'mattress', 'GRD-Q', 1, 300_000, 70_000),
+      ln('SO-1', 'service', 'SVC-DELIVERY-CROSS', 1, 2_500, 0, { description: 'Cross-category delivery' }),
+      ln('SO-1', 'service', 'SVC-TRANS.CHARGES', 1, 5_000, 0, { description: 'TRANSPORTATION CHARGES' }),
+      ln('SO-1', 'service', 'SVC-DISPOSE-SOFA', 1, 20_000, 0, { description: 'Dispose old sofa' }),
+      ln('SO-1', 'service', 'SVC-LIFT-CARRY-F1', 1, 20_000, 0, { description: 'Lift access / stair carry, 1st floor' }),
+      ln('SO-2', 'bedframe', 'JAG-Q', 1, 150_000, 45_000),
+      ln('SO-2', 'service', 'TRANSPORTATION CHARGES', 1, 68_000, 0, { description: 'TRANSPORTATION CHARGES' }),
+      ln('SO-2', 'service', 'DISPOSE', 1, 5_000, 0, { description: 'DISPOSE REQUEST' }),
+    ]);
+    expect(row(r, 'GUARDIAN')).toMatchObject({ salesSen: 300_000, transportSen: 7_500 });
+    expect(row(r, 'JAGER')).toMatchObject({ salesSen: 150_000, transportSen: 68_000 });
+  });
+
+  test('a cancelled transport line, or one on a draft or cancelled order, never counts', () => {
+    const r = build([so('SO-1'), so('SO-2', 'DRAFT'), so('SO-3', 'CANCELLED')], [
+      ln('SO-1', 'mattress', 'GRD-Q', 1, 300_000, 70_000),
+      ln('SO-1', 'service', 'SVC-DELIVERY', 1, 20_000, 0, { cancelled: true }),
+      ln('SO-2', 'mattress', 'GRD-Q', 1, 300_000, 70_000),
+      ln('SO-2', 'service', 'SVC-DELIVERY', 1, 20_000, 0),
+      ln('SO-3', 'service', 'SVC-DELIVERY', 1, 20_000, 0),
+    ]);
+    expect(row(r, 'GUARDIAN').transportSen).toBe(0);
+    expect(r.unallocatedTransport).toEqual({ orders: 0, sen: 0 });
+  });
+
+  test('transport on an order that paid for no product is counted apart', () => {
+    const r = build([so('SO-1'), so('SO-2')], [
+      ln('SO-1', 'service', 'SVC-DELIVERY', 1, 10_000, 0),
+      ln('SO-2', 'accessory', 'PIL', 1, 0, 8_000),
+      ln('SO-2', 'service', 'TRANSPORTATION CHARGES', 1, 5_000, 0),
+    ]);
+    expect(r.rows).toEqual([]);
+    expect(r.unallocatedTransport).toEqual({ orders: 2, sen: 15_000 });
+  });
+});
