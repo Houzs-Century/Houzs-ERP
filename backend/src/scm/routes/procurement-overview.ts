@@ -145,6 +145,7 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
           const kept = unchanged ? await kv.get(key, { type: 'json' }) : null;
           if (isSwrEnvelope<ProcurementOverviewResult>(kept)) {
             await writeSwr(kv, key, kept.v, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
+            console.log(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo} unchanged, kept`);
             continue;
           }
           const r = await buildProcurementOverview(sb, ctx, p);
