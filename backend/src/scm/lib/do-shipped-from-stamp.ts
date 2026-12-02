@@ -19,6 +19,7 @@
 import { canonicalVariantKey, computeVariantKey, isServiceLine, type VariantAttrs } from '../shared';
 import { scopeToCompanyIdOrOpen } from './companyScope';
 import { classifyLots, traceDoShipmentSources } from './source-po-trace';
+import { poOfBatch } from './stock-source-doc';
 import { variantTrackedCompany } from './binding-mode';
 import { loadGrnRacksForPos } from './do-shipped-from-grn';
 import { resolveDoLineWarehouses } from './do-line-warehouses';
@@ -94,7 +95,8 @@ export async function planDoShippedFrom(
   if (movErr) return null;
   for (const m of (movData ?? []) as Array<{ item_code: string | null; variant_key: string | null; batch_no: string | null; qty: number | null }>) {
     if (!m.item_code || consumed.has(`${m.item_code}::${idOf(m.variant_key)}`)) continue;
-    poUnits.push({ item_code: m.item_code, variant_key: idOf(m.variant_key), po: m.batch_no, adjustment: false, qty: Math.abs(Number(m.qty ?? 0)) });
+    const po = poOfBatch(m.batch_no);
+    poUnits.push({ item_code: m.item_code, variant_key: idOf(m.variant_key), po, adjustment: po == null, qty: Math.abs(Number(m.qty ?? 0)) });
   }
   const poOverride = new Map<string, string[]>();
   try {

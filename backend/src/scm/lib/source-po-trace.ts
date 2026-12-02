@@ -53,6 +53,7 @@ import { DEAD_PO_STATUSES, resolveExpectedBatchBySoItem } from './dropship-batch
 import { chunkIn, UUID_CHUNK } from './paginate-all';
 import type { MrpResult } from '../routes/mrp';
 import { pgrestIn } from './pgrest-in-list';
+import { docBatchKind, poOfBatch } from './stock-source-doc';
 import { HARD_BOUND_COMPANY_ID, isHardBoundLine } from './so-stock-allocation';
 
 export type BucketTrace = { pos: string[]; adjQty: number };
@@ -61,7 +62,11 @@ export type ReadySourceChip = {
   po: string | null;
   qty: number;
   kind: 'po' | 'adjustment';
+  /** kind 'adjustment': the stock-in document (SA / STK number) when known. */
+  doc?: string | null;
 };
+
+const NO_PO_STOCK_IN = new Set(['ADJUSTMENT', 'STOCK_TAKE']);
 
 const CHUNK = UUID_CHUNK;
 
@@ -188,9 +193,9 @@ export async function classifyLots(
     const srcType = (l.source_doc_type ?? '').toUpperCase();
     const from = origin.get(l.id);
     if (from && originClass.has(from)) { out.set(l.id, originClass.get(from)!); continue; }
-    const po = l.batch_no
-      ?? (srcType === 'GRN' && l.source_doc_id ? (poByGrn.get(l.source_doc_id) ?? null) : null);
-    out.set(l.id, { po, adjustment: !po && srcType === 'ADJUSTMENT' });
+    const po = poOfBatch(l.batch_no)
+      ?? (!l.batch_no && srcType === 'GRN' && l.source_doc_id ? (poByGrn.get(l.source_doc_id) ?? null) : null);
+    out.set(l.id, { po, adjustment: !po && (NO_PO_STOCK_IN.has(srcType) || docBatchKind(l.batch_no) != null) });
   }
   return out;
 }
@@ -229,7 +234,7 @@ export async function traceDoShipmentSources(
         .not('batch_no', 'is', null);
       for (const m of (movs ?? []) as Array<{ source_doc_id: string | null; item_code: string | null; variant_key: string | null; batch_no: string | null }>) {
         if (!m.source_doc_id || !m.item_code) continue;
-        addPo(m.source_doc_id, m.item_code, m.variant_key, m.batch_no);
+        addPo(m.source_doc_id, m.item_code, m.variant_key, poOfBatch(m.batch_no));
         batchedBuckets.add(bucketKey(m.source_doc_id, m.item_code, m.variant_key));
       }
     } catch { }
@@ -650,7 +655,7 @@ export function unionSoLineChips(
 
 export function projectReadyFifo(
   claims: Array<{ soItemId: string; stockQty: number }>,
-  lots: Array<{ qty: number; po: string | null; adjustment: boolean }>,
+  lots: Array<{ qty: number; po: string | null; adjustment: boolean; doc?: string | null }>,
 ): Map<string, ReadySourceChip[]> {
   const out = new Map<string, ReadySourceChip[]>();
   let lotIdx = 0;
@@ -667,10 +672,11 @@ export function projectReadyFifo(
       need -= take;
       lotUsed += take;
       if (lot.po || lot.adjustment) {
-        const key = lot.po ?? '::adj';
+        const key = lot.po ?? `::adj::${lot.doc ?? ''}`;
         const cur = chips.get(key);
         if (cur) cur.qty += take;
-        else chips.set(key, { po: lot.po, qty: take, kind: lot.po ? 'po' : 'adjustment' });
+        else if (lot.po) chips.set(key, { po: lot.po, qty: take, kind: 'po' });
+        else chips.set(key, { po: null, qty: take, kind: 'adjustment', ...(lot.doc ? { doc: lot.doc } : {}) });
       }
       if (lotUsed >= Math.floor(lot.qty)) { lotIdx += 1; lotUsed = 0; }
     }
@@ -680,7 +686,7 @@ export function projectReadyFifo(
       const prev = out.get(claim.soItemId);
       if (prev) {
         for (const ch of arr) {
-          const hit = prev.find((p) => p.po === ch.po && p.kind === ch.kind);
+          const hit = prev.find((p) => p.po === ch.po && p.kind === ch.kind && (p.doc ?? null) === (ch.doc ?? null));
           if (hit) hit.qty += ch.qty;
           else prev.push(ch);
         }
@@ -712,7 +718,10 @@ export async function soLineReadySourcePos(
     const isSofa = String(it.item_group ?? '').toUpperCase().includes('SOFA');
     const batch = (it.allocated_batch_no ?? '').trim();
     if (isSofa && batch && String(it.stock_status ?? '').toUpperCase() === 'READY') {
-      out.set(it.id, [{ po: batch, qty: Math.max(1, Number(it.qty ?? 1)), kind: 'po' }]);
+      const qty = Math.max(1, Number(it.qty ?? 1));
+      out.set(it.id, [poOfBatch(batch)
+        ? { po: batch, qty, kind: 'po' }
+        : { po: null, qty, kind: 'adjustment', doc: batch }]);
     }
   }
   if (!mrp) return out;
@@ -745,13 +754,13 @@ export async function soLineReadySourcePos(
     type LotRow = {
       id: string; warehouse_id: string; item_code: string; variant_key: string | null;
       qty_remaining: number | null; batch_no: string | null;
-      source_doc_type: string | null; source_doc_id: string | null;
+      source_doc_type: string | null; source_doc_id: string | null; source_doc_no: string | null;
       received_at: string | null;
     };
     const lots: LotRow[] = [];
     for (let i = 0; i < codes.length; i += CHUNK) {
       let q = pgrestIn(sb.from('inventory_lots')
-        .select('id, warehouse_id, item_code, variant_key, qty_remaining, batch_no, source_doc_type, source_doc_id, received_at'), 'item_code', codes.slice(i, i + CHUNK))
+        .select('id, warehouse_id, item_code, variant_key, qty_remaining, batch_no, source_doc_type, source_doc_id, source_doc_no, received_at'), 'item_code', codes.slice(i, i + CHUNK))
         .in('warehouse_id', whIds)
         .gt('qty_remaining', 0)
         .order('received_at', { ascending: true })
@@ -788,12 +797,15 @@ export async function soLineReadySourcePos(
         b.claims,
         bucketLots.map((l) => {
           const srcType = (l.source_doc_type ?? '').toUpperCase();
-          const po = l.batch_no
-            ?? (srcType === 'GRN' && l.source_doc_id ? (poByGrn.get(l.source_doc_id) ?? null) : null);
+          const po = poOfBatch(l.batch_no)
+            ?? (!l.batch_no && srcType === 'GRN' && l.source_doc_id ? (poByGrn.get(l.source_doc_id) ?? null) : null);
+          const docBatch = docBatchKind(l.batch_no) ? l.batch_no : null;
+          const adjustment = !po && (NO_PO_STOCK_IN.has(srcType) || docBatch != null);
           return {
             qty: Number(l.qty_remaining ?? 0),
             po,
-            adjustment: !po && srcType === 'ADJUSTMENT',
+            adjustment,
+            doc: adjustment ? (docBatch ?? (NO_PO_STOCK_IN.has(srcType) ? l.source_doc_no : null)) : null,
           };
         }),
       );

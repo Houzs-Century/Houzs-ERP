@@ -47,6 +47,7 @@
 //   DELETE /stock-takes/:id            — OPEN only
 // ----------------------------------------------------------------------------
 
+import { poOfBatch } from '../lib/stock-source-doc';
 import { yymmFor } from '../../services/documentRefs';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { Hono } from 'hono';
@@ -329,8 +330,8 @@ const lineLotFacts = async (
     for (const lot of bucket) {
       const qty = Number(lot.qty_remaining ?? 0);
       if (qty <= 0) continue;
-      const po = lot.batch_no?.trim()
-        || ((lot.source_doc_type ?? '').toUpperCase() === 'GRN' && lot.source_doc_id ? poByGrn.get(lot.source_doc_id) : undefined);
+      const po = poOfBatch(lot.batch_no)
+        || (!lot.batch_no && (lot.source_doc_type ?? '').toUpperCase() === 'GRN' && lot.source_doc_id ? poByGrn.get(lot.source_doc_id) : undefined);
       if (po) qtyByPo.set(po, (qtyByPo.get(po) ?? 0) + qty);
     }
     posByKey.set(key, [...qtyByPo].map(([po, qty]) => ({ po, qty })).sort((a, b) => a.po.localeCompare(b.po)));
@@ -1301,6 +1302,8 @@ const computeStockTakePosting = async (
       variant_key:     p.variantKey,
       qty:             p.adjustment,
       unit_cost_sen:   unitCostSen,
+      // Owner 2026-12-02: found stock names the take it was counted in.
+      batch_no:        p.adjustment > 0 ? header.take_no : null,
       source_doc_type: 'STOCK_TAKE',
       source_doc_id:   header.id,
       source_doc_no:   header.take_no,
@@ -1355,6 +1358,7 @@ const createMirrorAdjustment = async (
       item_code:     r.item_code,
       product_name:  r.product_name ?? null,
       variant_key:   r.variant_key ?? '',
+      batch_no:      r.batch_no ?? null,
       qty:           r.qty,
       unit_cost_sen: r.unit_cost_sen ?? null,
       reason_code:   'COUNT',

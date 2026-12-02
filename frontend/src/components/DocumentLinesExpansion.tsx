@@ -6,6 +6,8 @@ import { buildVariantSummary, fmtSen, orderLineIdentity } from "@2990s/shared";
 import { ItemGroupPill } from "../vendor/scm/lib/category-badges";
 import type { OriginAssignment } from "../vendor/scm/lib/flow-queries";
 import { cn, formatDate } from "../lib/utils";
+import { chainsNameNoPoSource, type SourceChain } from "../lib/sourceChain";
+import { SourceChainChips } from "./SourceChainChips";
 
 export type DocumentDrillLine = {
   itemGroup: string | null;
@@ -26,6 +28,8 @@ export type DocumentDrillLine = {
   provenance?: OriginAssignment[];
   sourcePos?: string[];
   sourceAdj?: boolean;
+  /** Owner 2026-12-02: the document chain behind the goods (lib/sourceChain.ts). */
+  sourceChains?: SourceChain[];
   sourceState?: 'locked' | 'worked_out' | null;
   deliveredDos?: Array<{ doNo: string; qty: number; soDocNo?: string | null }>;
 };
@@ -696,7 +700,13 @@ export function DocumentLinesExpansion({
               )}
               {showSourcePo && (
                 <span className="flex min-w-0 flex-wrap items-center gap-1">
-                  {sourcePos.length > 0 || l.sourceAdj ? (
+                  {(l.sourceChains?.length ?? 0) > 0 ? (
+                    <>
+                      <SourceChainChips pos={sourcePos} chains={l.sourceChains} />
+                      {l.sourceAdj && !chainsNameNoPoSource(l.sourceChains) && <StockAdjChip />}
+                      {l.sourceState === 'worked_out' && <WorkedOutTag />}
+                    </>
+                  ) : sourcePos.length > 0 || l.sourceAdj ? (
                     <>
                       {sourcePos.map((po) => (
                         <span

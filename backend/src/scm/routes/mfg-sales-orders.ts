@@ -1,4 +1,5 @@
 
+import { resolveSoLineSourceChains } from '../lib/stock-source-chain';
 import { soLineBindingKinds, type BindingKindRow } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
 import { isSoLineOverDelivered } from '../lib/so-remaining-by-item';
@@ -1279,7 +1280,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
      stands as the verdict, and the client fetches the live coverage from
      `GET /:docNo/coverage` after the doc renders. The computation is UNCHANGED,
      just moved off the critical path — see that endpoint below. */
-  const [remainingMap, deliveriesMap, shippedTraceMap, nonSellingWh, boundPoMap, bindingMap] = await Promise.all([
+  const [remainingMap, deliveriesMap, shippedTraceMap, nonSellingWh, boundPoMap, bindingMap, sourceChainMap] = await Promise.all([
     soDeliveredCounts(sb, [docNo]),
     soLineDeliveries(sb, itemRows.map((it) => it.id)),
     soLineShippedSources(sb, itemRows.map((it) => it.id)),
@@ -1293,6 +1294,8 @@ mfgSalesOrders.get('/:docNo', async (c) => {
     soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
     // Owner 2026-12-02: hard binding ('po') vs soft binding ('stock') per line.
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
+    // Owner 2026-12-02: the document chain behind each line's goods (PO, adjustment, stock take, transfer, return).
+    resolveSoLineSourceChains(sb, activeCompanyId(c) ?? null, itemRows as Array<{ id: string; allocated_batch_no?: string | null; qty?: number | null }>),
   ]);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
   const items = itemRows.map((it) => {
@@ -1322,6 +1325,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
       coverage_eta: null,
       shipped_source_pos: shippedPos,
       shipped_source_adj: (shippedTrace?.adjQty ?? 0) > 0,
+      source_chains: sourceChainMap.get(it.id) ?? [],
       ready_source_pos: [],
       bound_source_pos: boundPoMap.get(it.id)?.pos ?? [],
       bound_source_po_etas: boundPoMap.get(it.id)?.etas ?? {},

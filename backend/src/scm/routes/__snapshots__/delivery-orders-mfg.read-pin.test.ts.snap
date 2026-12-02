@@ -103,6 +103,7 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_doc_no": "SO-B",
       "so_item_id": "b2",
       "source_adj": false,
+      "source_chains": [],
       "source_pos": [
         "PO-LEDGER",
       ],
@@ -130,6 +131,7 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_doc_no": "SO-B",
       "so_item_id": "b1",
       "source_adj": false,
+      "source_chains": [],
       "source_pos": [
         "PO-BOUND",
       ],
@@ -177,6 +179,7 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_doc_no": null,
       "so_item_id": null,
       "source_adj": false,
+      "source_chains": [],
       "source_pos": [
         "PO-STAMP",
       ],
@@ -202,6 +205,7 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_doc_no": null,
       "so_item_id": null,
       "source_adj": false,
+      "source_chains": [],
       "source_pos": [],
       "source_state": null,
       "variants": {},
@@ -225,6 +229,7 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_doc_no": null,
       "so_item_id": null,
       "source_adj": false,
+      "source_chains": [],
       "source_pos": [],
       "source_state": "worked_out",
       "variants": {},
@@ -250,6 +255,7 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_doc_no": null,
       "so_item_id": null,
       "source_adj": false,
+      "source_chains": [],
       "source_pos": [],
       "source_state": "worked_out",
       "variants": {},
@@ -262,12 +268,12 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
 
 exports[`GET /:id — pinned source PO and rack > answers the same lines 3`] = `
 [
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,so_doc_no,so_delivery_date,source_state",
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,so_doc_no,so_delivery_date,source_state",
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,so_doc_no,so_delivery_date,source_state",
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,so_doc_no,so_delivery_date,source_state",
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,so_doc_no,so_delivery_date,source_state",
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,so_doc_no,so_delivery_date,source_state",
 ]
 `;
 

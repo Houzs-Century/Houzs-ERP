@@ -5,6 +5,7 @@ import { BindingChipMobile, NoProcessingDateNoteMobile, NonSellingWarehouseNoteM
 import { MobileRelationshipMap } from "./MobileRelationshipMap";
 import { ADD_LINE_LABEL } from "../vendor/scm/lib/add-line-handoff";
 import type { FlowNav } from "./relationship-map-model";
+import { soLineChains, type SourceChain } from "../lib/sourceChain";
 import { fmtAmt } from "../lib/scm";
 import { useQueryClient } from "@tanstack/react-query"; import { itDetailOf } from "../vendor/scm/lib/authed-fetch";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog"; import { passesSoffioReminder } from "../vendor/scm/lib/soffio-reminder";
@@ -169,7 +170,8 @@ type SoItem = {
   bound_source_po_etas?: Record<string, string>;
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null }>;
+  source_chains?: SourceChain[];
   delivered_qty?: number | null; remaining_qty?: number | null;
   non_selling_warehouse?: { code: string | null; name: string | null; type: string | null; notice: string } | null; awaiting_processing_date?: boolean;
   binding_kind?: "po" | "stock" | null; binding_ref?: string | null;
@@ -901,6 +903,12 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                       etas={it.bound_source_pos && it.bound_source_pos.length > 0 ? Object.fromEntries(Object.entries(it.bound_source_po_etas ?? {}).map(([po, d]) => [po, dl(d)])) : undefined}
                       ready={(it.bound_source_pos && it.bound_source_pos.length > 0) ? [] : ((it.delivered_qty ?? 0) > 0 && (it.remaining_qty ?? null) === 0 ? [] : (it.ready_source_pos ?? []))}
                       incoming={(it.bound_source_pos && it.bound_source_pos.length > 0) ? null : (it.stock_state === "po" && it.coverage_po ? { po: it.coverage_po, eta: it.coverage_eta ? dl(it.coverage_eta) : null } : null)}
+                      chains={soLineChains(it.source_chains, {
+                        bound: (it.bound_source_pos?.length ?? 0) > 0,
+                        fullyShipped: (it.delivered_qty ?? 0) > 0 && (it.remaining_qty ?? null) === 0,
+                        readyCount: (it.ready_source_pos ?? []).length,
+                      })}
+                      nav={flowNav}
                     />
                   </div>
                   <div style={{ textAlign: "right", whiteSpace: "nowrap", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>

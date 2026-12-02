@@ -1,4 +1,5 @@
 
+import type { SourceChain } from "../../lib/sourceChain";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { conditionDateRange } from "../../components/dataTableConditionFilters";
 import { statusFor, doCancellableStatus, doRevenueSen, type StatusTab } from "./do-list-status";
@@ -703,6 +704,7 @@ type DoDrillItem = {
   /* Shipped (at least partly) from a PO-less stock ADJUSTMENT lot — renders a
      "STOCK ADJ" chip so the cell is explained, never blank (owner 2026-08-01). */
   source_adj?: boolean;
+  source_chains?: SourceChain[];
   source_state?: 'locked' | 'worked_out' | null;
 };
 
@@ -722,6 +724,7 @@ function DoLinesExpansion({ doId }: { doId: string }) {
     amountSen: l.amount_sen ?? l.total_sen ?? (l.qty ?? 0) * (l.unit_price_sen ?? 0),
     sourcePos: l.source_pos ?? [],
     sourceAdj: l.source_adj ?? false,
+    sourceChains: l.source_chains ?? [],
     sourceState: l.source_state ?? null,
   }));
   return (

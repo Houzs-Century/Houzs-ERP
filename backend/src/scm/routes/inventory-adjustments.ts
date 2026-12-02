@@ -35,6 +35,7 @@
 // holds is refused before anything is written.
 // ----------------------------------------------------------------------------
 
+import { stampDocBatch } from '../lib/stock-source-doc';
 import { Hono, type Context } from 'hono';
 import { resolveForcedUnitCostSen, type LotCostRow } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
@@ -271,6 +272,7 @@ inventoryAdjustments.post('/', async (c) => {
     'rollback of the header this handler inserted moments ago — a handler-minted id, not caller-supplied',
   )).delete().eq('id', header.id);
 
+  stampDocBatch(lines, header.adjustment_no, []);
   const { error: lErr } = await db.from('stock_adjustment_lines', companyScope(c))
     .insert(lines.map((l) => lineRow(header.id, l, costs.get(l.line_no) ?? null)));
   if (lErr) {
@@ -398,6 +400,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
     if (mvErr) return c.json({ error: 'load_failed', reason: mvErr.message }, 500);
     moved = mv as unknown as typeof moved;
 
+    stampDocBatch(lines, header.adjustment_no, moved);
     deltas = bucketDeltas(moved, lines);
     const changed = new Set(deltas.map((d) => bucketKeyOf(d.bucket)));
     const incomplete = lines.find((l) => l.increase_errors.length > 0 && changed.has(bucketKeyOf(l)));

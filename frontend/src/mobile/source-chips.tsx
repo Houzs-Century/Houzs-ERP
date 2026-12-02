@@ -2,6 +2,8 @@
 import type { CSSProperties } from "react";
 import { formatDate } from "../lib/utils";
 import { bindingChipOf, type BindingKindValue } from "../lib/bindingKind";
+import { chainText, chainsNameNoPoSource, displayChains, DOC_MOBILE_MODULE, type ChainPart, type DisplayChain, type SourceChain } from "../lib/sourceChain";
+import type { FlowNav } from "./relationship-map-model";
 
 const rowStyle: CSSProperties = {
   flexBasis: "100%", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 4,
@@ -112,6 +114,40 @@ export function StockAdjChipMobile() {
   );
 }
 
+/* Phone twin of components/SourceChainChips.tsx (owner 2026-12-02): one chain =
+   origin document (PO / adjustment / stock take), its GRN, then "via" the
+   transfers / returns. A chip opens its document when the phone has a screen for
+   it and this user may open it. Keep in lockstep with the desktop chips. */
+function ChainPartMobile({ part, allocated, nav }: { part: ChainPart; allocated: boolean; nav?: FlowNav }) {
+  const moduleKey = DOC_MOBILE_MODULE[part.kind];
+  const target = moduleKey && part.docId ? { kind: "module" as const, moduleKey, id: part.docId } : null;
+  const style: CSSProperties = part.role === "origin"
+    ? (allocated ? { ...floatingChip, borderStyle: "dashed" } : solidChip)
+    : { ...mutedChip, fontSize: 10.5 };
+  const title = allocated && part.role === "origin" ? `${part.title} Allocated to this line, not shipped yet.` : part.title;
+  if (target && nav?.can(target)) {
+    return (
+      <button type="button" style={{ ...style, cursor: "pointer", textDecoration: "underline" }} title={title} data-chain-role={part.role}
+        onClick={(e) => { e.stopPropagation(); nav.open(target); }}>
+        {part.text}
+      </button>
+    );
+  }
+  return <span style={style} title={title} data-chain-role={part.role}>{part.text}</span>;
+}
+
+export function SourceChainRowMobile({ chain, showQty, nav }: { chain: DisplayChain; showQty: boolean; nav?: FlowNav }) {
+  const via = chain.parts.filter((p) => p.role === "via");
+  return (
+    <span style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 4 }} title={chainText(chain)} data-testid="source-chain">
+      {chain.parts.filter((p) => p.role !== "via").map((p) => <ChainPartMobile key={`${p.role}-${p.text}`} part={p} allocated={chain.allocated} nav={nav} />)}
+      {via.length > 0 && <span style={{ fontSize: 10.5, color: "var(--hz-c-ink-soft)" }}>via</span>}
+      {via.map((p) => <ChainPartMobile key={`via-${p.text}`} part={p} allocated={false} nav={nav} />)}
+      {showQty && chain.qty > 0 ? <span style={{ fontSize: 10.5, color: "var(--hz-c-ink-soft)" }}>{`x${chain.qty}`}</span> : null}
+    </span>
+  );
+}
+
 export function SourcePosRowMobile({
   pos,
   adj,
@@ -121,11 +157,16 @@ export function SourcePosRowMobile({
   incoming = null,
   showEmpty = false,
   etas,
+  chains,
+  nav,
 }: {
   pos: string[];
   adj?: boolean;
   etas?: Record<string, string>;
-  ready?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" }>;
+  /** Owner 2026-12-02: the document chain behind the goods; replaces the bare PO chips and "STOCK ADJ". */
+  chains?: SourceChain[];
+  nav?: FlowNav;
+  ready?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null }>;
   raised?: string[];
   label?: string;
   incoming?: { po: string; eta: string | null } | null;
@@ -133,8 +174,12 @@ export function SourcePosRowMobile({
 }) {
   const readyPo = (ready ?? []).filter((r) => r.kind === "po" && r.po && !pos.includes(r.po));
   const raisedPo = (raised ?? []).filter((n) => n && !pos.includes(n) && !readyPo.some((r) => r.po === n));
-  const anyAdj = Boolean(adj) || (ready ?? []).some((r) => r.kind === "adjustment");
-  if (pos.length === 0 && readyPo.length === 0 && raisedPo.length === 0 && !anyAdj && !incoming) {
+  const readyDoc = (ready ?? []).filter((r) => r.kind === "adjustment" && r.doc);
+  const boundRowKeepsOwnPoChips = etas !== undefined;
+  const chainRows = (chains?.length ?? 0) > 0 ? displayChains(boundRowKeepsOwnPoChips ? [] : pos, chains) : [];
+  const posChips = boundRowKeepsOwnPoChips || chainRows.length === 0 ? pos : [];
+  const anyAdj = (Boolean(adj) && !chainsNameNoPoSource(chains)) || (ready ?? []).some((r) => r.kind === "adjustment" && !r.doc);
+  if (pos.length === 0 && chainRows.length === 0 && readyPo.length === 0 && readyDoc.length === 0 && raisedPo.length === 0 && !anyAdj && !incoming) {
     if (!showEmpty) return null;
     return (
       <div style={rowStyle}>
@@ -147,12 +192,13 @@ export function SourcePosRowMobile({
   return (
     <div style={rowStyle}>
       <span style={eyebrowStyle}>{label}</span>
-      {pos.map((po) => (
+      {posChips.map((po) => (
         <span key={`s-${po}`} style={solidChip} title="The shipped goods physically came from this purchase order's batch.">
           {po}
           {etas?.[po] ? ` · ETA ${etas[po]}` : ""}
         </span>
       ))}
+      {chainRows.map((d) => <SourceChainRowMobile key={d.key} chain={d} showQty={chainRows.length > 1} nav={nav} />)}
       {readyPo.map((r) => (
         <span
           key={`r-${r.po}`}
@@ -170,6 +216,16 @@ export function SourcePosRowMobile({
           title={`Raised PO ${n} — this order's lines were converted into this purchase order. Procurement provenance: the goods have not been drawn from stock yet, so it is not (yet) a goods source.`}
         >
           {n}
+        </span>
+      ))}
+      {readyDoc.map((r) => (
+        <span
+          key={`d-${r.doc}`}
+          style={floatingChip}
+          title={`READY — stock that entered with no purchase order, on ${r.doc}. A live FIFO projection; the Delivery Order decides the actual batch.`}
+        >
+          {r.doc}
+          {(chipCount > 1 || r.qty > 1) ? ` x${r.qty}` : ""}
         </span>
       ))}
       {anyAdj && <StockAdjChipMobile />}
