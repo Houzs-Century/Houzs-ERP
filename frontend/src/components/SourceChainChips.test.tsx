@@ -102,4 +102,11 @@ describe('SourcePosRowMobile (phone twin)', () => {
     expect(screen.getByText('HC-SA-2612-003')).toBeTruthy();
     expect(screen.queryByText('STOCK ADJ')).toBeNull();
   });
+
+  test('an adjustment chip opens the adjustment on the phone too, not plain text', () => {
+    const opened: unknown[] = [];
+    render(<SourcePosRowMobile pos={[]} chains={[adjChain]} nav={{ can: () => true, open: (n) => opened.push(n) }} />);
+    screen.getByText('HC-SA-2612-003').click();
+    expect(opened).toEqual([{ kind: 'module', moduleKey: 'stock-adjustments', id: 'sa-1' }]);
+  });
 });

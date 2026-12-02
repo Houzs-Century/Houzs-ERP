@@ -1624,6 +1624,21 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     sorts: [{ key: "date", label: "Date", cmp: (a, b) => byDate(pick(a, "takeDate", "take_date"), pick(b, "takeDate", "take_date")) }],
   },
 
+  "stock-adjustments": {
+    title: "Stock Adjustments",
+    eyebrow: "Warehouse",
+    placeholder: "Search adjustment · SKU",
+    endpoint: "/inventory/adjustments",
+    listKey: "adjustments",
+    primary: (r) => pick(r, "adjustment_no") ?? "—",
+    secondary: (r) => join(dm(pick(r, "created_at")), pick(r, "notes")),
+    search: (r) => join(pick(r, "adjustment_no"), ...((pick(r, "lines") ?? []) as Array<{ item_code?: string }>).map((l) => l.item_code)),
+    variant: "doc",
+    subline: (r) => join(pick(r, "adjustment_no"), dm(pick(r, "created_at"))),
+    footL: (r) => { const n = (pick(r, "lines") ?? []).length; return ["", `${n} lines`]; },
+    sorts: [{ key: "date", label: "Date", cmp: (a, b) => byDate(pick(a, "created_at"), pick(b, "created_at")) }],
+  },
+
   "delivery-planning-regions": {
     title: "Regions",
     eyebrow: "Transportation",

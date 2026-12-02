@@ -159,11 +159,26 @@ describe('resolveSoLineSourceChains', () => {
     t.delivery_order_items.push({ id: 'dl1', delivery_order_id: 'do-1', item_code: 'BED-1', item_group: null, variants: null, so_item_id: 'so-1', company_id: CO });
     t.inventory_lots.push(lot('L1', { batch_no: 'HC-PO-2607-018', source_doc_type: 'GRN', source_doc_id: 'grn-1', source_doc_no: 'HC-GRN-2607-004' }));
     t.inventory_lot_consumptions.push(cons('c1', 'L1', 'DO', 'do-1', 1));
-    const out = await resolveSoLineSourceChains(fakeSb(t), CO, [{ id: 'so-1', allocated_batch_no: 'HC-STK-2612-001', qty: 3 }]);
-    expect(out.get('so-1')?.map((c) => [c.state, c.origin.kind, c.origin.docNo, c.origin.docId])).toEqual([
-      ['shipped', 'PO', 'HC-PO-2607-018', 'po-1'],
-      ['allocated', 'STOCK_TAKE', 'HC-STK-2612-001', 'stk-1'],
+    const out = await resolveSoLineSourceChains(fakeSb(t), CO, [{ id: 'so-1', allocated_batch_no: 'HC-STK-2612-001', qty: 3, remaining_qty: 2 }]);
+    expect(out.get('so-1')?.map((c) => [c.state, c.origin.kind, c.origin.docNo, c.origin.docId, c.qty])).toEqual([
+      ['shipped', 'PO', 'HC-PO-2607-018', 'po-1', 1],
+      ['allocated', 'STOCK_TAKE', 'HC-STK-2612-001', 'stk-1', 2],
     ]);
+  });
+
+  test('the same PO shipped on two DOs adds up (2 + 3 = 5), it is not the larger of the two', async () => {
+    const t = base();
+    t.delivery_order_items.push(
+      { id: 'dl1', delivery_order_id: 'do-1', item_code: 'BED-1', item_group: null, variants: null, so_item_id: 'so-1', company_id: CO },
+      { id: 'dl2', delivery_order_id: 'do-2', item_code: 'BED-1', item_group: null, variants: null, so_item_id: 'so-1', company_id: CO },
+    );
+    t.inventory_lots.push(
+      lot('L1', { batch_no: 'HC-PO-2607-018', source_doc_type: 'GRN', source_doc_id: 'grn-1', source_doc_no: 'HC-GRN-2607-004' }),
+      lot('L2', { batch_no: 'HC-PO-2607-018', source_doc_type: 'GRN', source_doc_id: 'grn-1', source_doc_no: 'HC-GRN-2607-004' }),
+    );
+    t.inventory_lot_consumptions.push(cons('c1', 'L1', 'DO', 'do-1', 2), cons('c2', 'L2', 'DO', 'do-2', 3));
+    const out = await resolveSoLineSourceChains(fakeSb(t), CO, [{ id: 'so-1', allocated_batch_no: null, qty: 5, remaining_qty: 0 }]);
+    expect(out.get('so-1')?.map((c) => [c.origin.docNo, c.qty])).toEqual([['HC-PO-2607-018', 5]]);
   });
 });
 

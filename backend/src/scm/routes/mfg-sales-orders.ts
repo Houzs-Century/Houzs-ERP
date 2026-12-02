@@ -1280,8 +1280,9 @@ mfgSalesOrders.get('/:docNo', async (c) => {
      stands as the verdict, and the client fetches the live coverage from
      `GET /:docNo/coverage` after the doc renders. The computation is UNCHANGED,
      just moved off the critical path — see that endpoint below. */
+  const remainingRead = soDeliveredCounts(sb, [docNo]);
   const [remainingMap, deliveriesMap, shippedTraceMap, nonSellingWh, boundPoMap, bindingMap, sourceChainMap] = await Promise.all([
-    soDeliveredCounts(sb, [docNo]),
+    remainingRead,
     soLineDeliveries(sb, itemRows.map((it) => it.id)),
     soLineShippedSources(sb, itemRows.map((it) => it.id)),
     // Owner ruling 2026-09-08: a 16-row read, alongside the three above so the
@@ -1295,7 +1296,10 @@ mfgSalesOrders.get('/:docNo', async (c) => {
     // Owner 2026-12-02: hard binding ('po') vs soft binding ('stock') per line.
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
     // Owner 2026-12-02: the document chain behind each line's goods (PO, adjustment, stock take, transfer, return).
-    resolveSoLineSourceChains(sb, activeCompanyId(c) ?? null, itemRows as Array<{ id: string; allocated_batch_no?: string | null; qty?: number | null }>),
+    // The allocated chain counts only what is left to ship, so it waits for the remaining counts.
+    remainingRead.then((rm) => resolveSoLineSourceChains(sb, activeCompanyId(c) ?? null,
+      (itemRows as Array<{ id: string; allocated_batch_no?: string | null; qty?: number | null }>)
+        .map((it) => ({ ...it, remaining_qty: rm.get(it.id)?.remaining ?? null })))),
   ]);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
   const items = itemRows.map((it) => {

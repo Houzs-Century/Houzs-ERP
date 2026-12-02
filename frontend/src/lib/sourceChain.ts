@@ -45,6 +45,7 @@ export const DOC_ROUTE: Partial<Record<ChainDocKind, (id: string) => string>> = 
 export const DOC_MOBILE_MODULE: Partial<Record<ChainDocKind, string>> = {
   PO: "mfg-purchase-orders",
   GRN: "grns",
+  ADJUSTMENT: "stock-adjustments",
   STOCK_TAKE: "stock-takes",
   STOCK_TRANSFER: "stock-transfers",
   DELIVERY_RETURN: "delivery-returns",

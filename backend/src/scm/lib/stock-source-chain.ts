@@ -290,21 +290,22 @@ export async function resolveSoLineSourceChains(
     const doLines = await readIn<ChainDoLine>(sb, companyId, 'delivery_order_items',
       'id, delivery_order_id, item_code, item_group, variants, so_item_id', 'so_item_id', soLines.map((l) => l.id));
     const byDoLine = await resolveDoLineSourceChains(sb, companyId, doLines.map((d) => ({ ...d, so_item_id: null })));
-    const shippedBySo = new Map<string, Map<string, SourceChain>>();
+    const shippedBySo = new Map<string, Map<string, { chain: SourceChain; qtyByDo: Map<string, number> }>>();
     for (const d of doLines) {
       if (!d.so_item_id) continue;
       const acc = shippedBySo.get(d.so_item_id) ?? shippedBySo.set(d.so_item_id, new Map()).get(d.so_item_id)!;
       for (const c of byDoLine.get(d.id) ?? []) {
         const k = chainKey(c);
-        const cur = acc.get(k);
-        const sharedBucketCountedOnce = Math.max(cur?.qty ?? 0, c.qty);
-        if (cur) cur.qty = sharedBucketCountedOnce;
-        else acc.set(k, { ...c });
+        const cur = acc.get(k) ?? acc.set(k, { chain: { ...c }, qtyByDo: new Map() }).get(k)!;
+        const sameDoBucketCountedOnce = Math.max(cur.qtyByDo.get(d.delivery_order_id) ?? 0, c.qty);
+        cur.qtyByDo.set(d.delivery_order_id, sameDoBucketCountedOnce);
       }
     }
     const extra: SourceChain[] = [];
     for (const l of soLines) {
-      const shipped = [...(shippedBySo.get(l.id)?.values() ?? [])];
+      const shipped = [...(shippedBySo.get(l.id)?.values() ?? [])].map(({ chain, qtyByDo }) => ({
+        ...chain, qty: [...qtyByDo.values()].reduce((s, q) => s + q, 0),
+      }));
       const batch = (l.allocated_batch_no ?? '').trim();
       const open = l.remaining_qty == null || l.remaining_qty > 0;
       const named = shipped.some((c) => c.origin.docNo === batch);
