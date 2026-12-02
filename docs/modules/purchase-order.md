@@ -140,6 +140,7 @@ Export and print
 - A repair over migrated POs must walk what the ERP holds (`linked_ac_docno`), not only the still-outstanding AutoCount scope.
 - A link repair does not recompute readiness: run Recompute SO stock allocation, then Recompute SO po_qty_picked.
 - Any writer of `so_item_id` (incl. delta sync) must check both rows' item codes match before binding; never stamp an inferred/FIFO guess into `so_item_id` — use allocation slices.
+- Houzs SO cancel (whole order or one line): a not-yet-received PO line (open PO, received 0) of the cancelled line moves to the earliest-delivery live line with the same item, non-blank spec and warehouse and no live PO (`lib/relink-cancelled-po.ts`); a sofa only as a whole set; a slice moves by its `so_item_id`. Logged in the PO history. No match: unchanged, free stock on receipt. 2990 never.
 - Do not key sofa repair tools on the purchase row's `item_group`; `{model}-1S` is both a placeholder and a real one-seater.
 - The sofa batch guard (`sofa-batch-guard.ts`) is never relaxed to make a document pass.
 - History drawer is keyed on the header UUID; passing the doc number returns an empty history that looks real.
