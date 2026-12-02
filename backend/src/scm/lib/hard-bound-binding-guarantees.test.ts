@@ -545,3 +545,69 @@ describe('8. a 2990 linked line stands on goods on hand (owner 2026-12-02, 3A)',
     expect(plannedIn(mrp, 'line-old').shortageQty).toBe(1);
   });
 });
+
+describe('9. a live owner of a batch is never robbed, even skipped this sweep (PO of 2: one for an unreleased owner, one freed by a cancel and already shipped)', () => {
+  const world = () => {
+    const ownerOrder = { ...so('SO-L', '2026-12-30', 1), processing_date: null };
+    const deadOrder = so('SO-C', '2026-12-01', 1);
+    const fresh = so('SO-Y', '2026-12-05', 1);
+    const lineL = soLine('line-L', ownerOrder, { fabricCode: 'RED' });
+    const lineC = { ...soLine('line-C', deadOrder, { fabricCode: 'RED' }), cancelled: true };
+    const poItem = (id: string, soItemId: string): Row => ({
+      id, purchase_order_id: 'po-p', item_code: CODE, item_group: 'bedframe', variants: { fabricCode: 'RED' }, so_item_id: soItemId, qty: 1, received_qty: 1, company_id: 1,
+      po: { po_number: 'HC-PO-P', status: 'RECEIVED', expected_at: null, purchase_location_id: 'WH', supplier_id: null },
+    });
+    return sharedWorld(1, {
+      orders: [ownerOrder, deadOrder, fresh],
+      lines: [lineL, lineC, soLine('line-Y', fresh, { fabricCode: 'RED' })],
+      lots: [{ id: 'lot-p', company_id: 1, warehouse_id: 'WH', item_code: CODE, variant_key: vk({ fabricCode: 'RED' }), batch_no: 'HC-PO-P', qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+      pos: [{ id: 'po-p', po_number: 'HC-PO-P', company_id: 1 }],
+      poItems: [poItem('poi-l', 'line-L'), poItem('poi-c', 'line-C')],
+    });
+  };
+
+  test('allocator == MRP: the skipped owner keeps its unit; the other order does not take it', async () => {
+    const sb = world();
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    const res = await recomputeSoStockAllocation(sb);
+    expect(res.ok).toBe(true);
+    const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+    expect(byId('line-Y').stock_status).toBe('PENDING');
+    expect(byId('line-Y').allocated_batch_no).toBeNull();
+    const planned = mrp.skus.flatMap((s) => s.lines).find((l) => l.soItemId === 'line-Y')!;
+    expect(planned.stockQty).toBe(0);
+  });
+
+  test('once the owner has delivered its unit, the freed one on hand is free again', async () => {
+    const sb = world();
+    const lineL = sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === 'line-L');
+    lineL.dos = [{ qty: 1, do: { status: 'DELIVERED' } }];
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    await recomputeSoStockAllocation(sb);
+    const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+    expect(byId('line-Y').stock_status).toBe('READY');
+    expect(byId('line-Y').allocated_batch_no).toBe('HC-PO-P');
+    expect(mrp.skus.flatMap((s) => s.lines).find((l) => l.soItemId === 'line-Y')!.stockQty).toBe(1);
+  });
+});
+
+describe('10. the own batch is found under an equivalently written variant key', () => {
+  test('a lot keyed "FabricCode = Red" serves its own line keyed "fabriccode=RED", ahead of an older order', () => {
+    const out = bindHardBoundBatches({
+      lines: [bl('mine', { deliveryDate: '2026-12-30', ownBatches: ['HC-PO-OWN'], variantKey: 'fabriccode=RED' }), bl('older', { deliveryDate: '2026-11-01' })],
+      lots: [lt('HC-PO-OWN', 1, { variantKey: 'FabricCode = Red' })],
+      freeCap: new Map(), poBatches: new Set(['HC-PO-OWN']),
+    });
+    expect(out.get('mine')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-OWN', via: 'own' });
+    expect(out.get('older')?.qtyReady).toBe(0);
+  });
+
+  test('a sofa set takes its own batch under an equivalently written key', () => {
+    const out = bindHouzsSofaSets({
+      sets: [set('own', [sl('own-a', { ownBatches: ['HC-PO-SOFA'], poQty: 1, variantKey: 'fabriccode=EZ-003' })])],
+      lots: [sofaLot('HC-PO-SOFA', SOFA_A, 1, { variantKey: 'FabricCode=ez 003' })],
+      freeCap: new Map(), poBatches: new Set(['HC-PO-SOFA']),
+    });
+    expect(out.get('own-a')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-SOFA', via: 'own' });
+  });
+});

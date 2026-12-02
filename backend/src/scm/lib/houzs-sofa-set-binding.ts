@@ -19,7 +19,7 @@
 // Order of the walk, oldest set first (effective delivery date, doc no, key):
 //   1. HARD — a set any of whose lines has a live PO (poQty > 0) or an own
 //      received batch: each line takes the open lots of its own batches only
-//      (exact variant), exactly as bindHardBoundBatches' first tier. Its other
+//      (canonical variant), exactly as bindHardBoundBatches' first tier. Its other
 //      lines get nothing from free stock.
 //   2. STICKY — a set with no PO, READY on one free batch carried by every line,
 //      keeps that batch if it still covers the whole set.
@@ -72,11 +72,16 @@ export function bindHouzsSofaSets(input: {
   const poolKey = (wh: string, batch: string, code: string, vk: string): string => `${wh}|${batch}|${code}|${canonicalVariantKey(vk)}`;
   const exact = new Map<string, number>();
   const pool = new Map<string, string[]>();
+  const ownByCanonical = new Map<string, string[]>();
   const receivedAt = new Map<string, string>();
   for (const l of input.lots) {
     if (!(l.qty > 0) || !l.batchNo) continue;
     const ek = exactKey(l.warehouseId, l.batchNo, l.itemCode, l.variantKey);
     exact.set(ek, (exact.get(ek) ?? 0) + l.qty);
+    const ok = poolKey(l.warehouseId, l.batchNo, l.itemCode, l.variantKey);
+    const ownKeys = ownByCanonical.get(ok) ?? [];
+    if (!ownKeys.includes(ek)) ownKeys.push(ek);
+    ownByCanonical.set(ok, ownKeys);
     const prev = receivedAt.get(l.batchNo);
     if (prev === undefined || (l.receivedAt && l.receivedAt < prev)) receivedAt.set(l.batchNo, l.receivedAt);
     if (isBlankVariantKey(l.variantKey)) continue;
@@ -135,17 +140,18 @@ export function bindHouzsSofaSets(input: {
     for (const l of set.lines) {
       let got = 0;
       let first: string | null = null;
-      const own = [...new Set(l.ownBatches)].sort((a, b) =>
+      const ownBatches = [...new Set(l.ownBatches)].sort((a, b) =>
         (a === l.currentBatch ? -1 : b === l.currentBatch ? 1 : a.localeCompare(b, undefined, { numeric: true })));
-      for (const b of own) {
-        if (got >= l.need) break;
-        const k = exactKey(set.warehouseId, b, l.itemCode, l.variantKey);
-        const have = exact.get(k) ?? 0;
-        const take = Math.min(have, l.need - got);
-        if (take <= 0) continue;
-        exact.set(k, have - take);
-        got += take;
-        first ??= b;
+      for (const b of ownBatches) {
+        for (const k of ownByCanonical.get(poolKey(set.warehouseId, b, l.itemCode, l.variantKey)) ?? []) {
+          if (got >= l.need) break;
+          const have = exact.get(k) ?? 0;
+          const take = Math.min(have, l.need - got);
+          if (take <= 0) continue;
+          exact.set(k, have - take);
+          got += take;
+          first ??= b;
+        }
       }
       out.set(l.id, { qtyReady: got, batchNo: first, via: got > 0 ? 'own' : null });
     }

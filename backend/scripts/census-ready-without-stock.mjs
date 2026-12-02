@@ -29,13 +29,20 @@
 // start to finish"): the lines the PO rule alone changes. The decision runs
 // twice, with and without each line's live PO qty; a line that loses ready
 // units waits for its PO, and the line that picks up the freed unit is listed.
+//
+// Section 6 (B4 / B10): the free cap of a company-1 PO batch is now also held
+// to its on-hand units beyond what live owners still need (capFreeBatches), so
+// a freed unit that shipped no longer leaves an owner's unit poolable; and the
+// own-batch claim matches on the canonical variant key. Lists the lines the
+// new cap moves off READY / PARTIAL (and any it lights), and the lines whose
+// own batch is on hand only under an equivalently written variant key.
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
-import { bindHardBoundBatches, batchColumnTarget, bindingKindOf, freeBatchKey, heldQtyOf, isBlankVariantKey, linkedPoUnits } from "../src/scm/lib/hard-bound-batch-binding.ts";
+import { bindHardBoundBatches, batchColumnTarget, bindingKindOf, capFreeBatches, freeBatchKey, heldQtyOf, isBlankVariantKey, linkedPoUnits } from "../src/scm/lib/hard-bound-batch-binding.ts";
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from "../src/scm/lib/so-stock-allocation.ts";
 import { resolveLineWarehouseId } from "../src/scm/lib/so-warehouse.ts";
 import { isNonSellingWarehouseType } from "../src/scm/lib/non-selling-warehouse.ts";
-import { computeVariantKey } from "../src/scm/shared/variant-key.ts";
+import { canonicalVariantKey, computeVariantKey } from "../src/scm/shared/variant-key.ts";
 import { effectiveSoDelivery } from "../src/scm/shared/effective-delivery.ts";
 import { doCountsAsDelivered } from "../src/scm/shared/do-shipped-states.ts";
 import { SO_TERMINAL_STATES } from "../src/scm/shared/so-terminal-states.ts";
@@ -97,7 +104,7 @@ try {
   const batchNos = [...new Set(lotRows.map((l) => l.batch_no).filter(Boolean))];
   const poLines = batchNos.length === 0 ? [] : await pg`
     SELECT p.po_number, pi.id AS po_item_id, pi.item_code, pi.so_item_id, pi.received_qty,
-           i.cancelled, s.status AS so_status
+           i.cancelled, i.qty AS so_qty, s.status AS so_status
     FROM scm.purchase_order_items pi
     JOIN scm.purchase_orders p ON p.id = pi.purchase_order_id
     LEFT JOIN scm.mfg_sales_order_items i ON i.id = pi.so_item_id AND i.company_id = pi.company_id
@@ -108,7 +115,7 @@ try {
     SELECT po_number FROM scm.purchase_orders WHERE company_id = ${CO} AND po_number = ANY(${batchNos})`;
   const stockPoItemIds = poLines.filter((r) => !r.so_item_id).map((r) => r.po_item_id);
   const liveSlices = stockPoItemIds.length === 0 ? [] : await pg`
-    SELECT a.purchase_order_item_id
+    SELECT a.purchase_order_item_id, a.so_item_id, i.id AS line_id, i.qty AS so_qty
     FROM scm.purchase_order_item_allocations a
     LEFT JOIN scm.mfg_sales_order_items i ON i.id = a.so_item_id AND i.company_id = a.company_id
     LEFT JOIN scm.mfg_sales_orders s ON s.doc_no = i.doc_no AND s.company_id = i.company_id
@@ -165,7 +172,8 @@ try {
   const sellingLots = lots.filter((l) => selling(l.warehouseId));
   const poBatches = new Set(poNumbers.map((r) => r.po_number));
   const slicedLive = new Set(liveSlices.map((r) => r.purchase_order_item_id));
-  const freeCap = new Map();
+  const freeCapOld = new Map();
+  const owedBy = new Map();
   const deadCap = new Map();
   const stockCap = new Map();
   const ownBatches = new Map();
@@ -174,17 +182,29 @@ try {
     const k = freeBatchKey(r.po_number, r.item_code);
     const q = Number(r.received_qty ?? 0);
     if (!r.so_item_id) {
-      if (slicedLive.has(r.po_item_id)) continue;
-      add(freeCap, k, q);
+      if (slicedLive.has(r.po_item_id)) {
+        const sl = liveSlices.filter((x) => x.purchase_order_item_id === r.po_item_id);
+        const seen = new Set();
+        let still = 0;
+        for (const x of sl) {
+          if (seen.has(x.so_item_id)) continue;
+          seen.add(x.so_item_id);
+          still += x.line_id == null || x.so_qty == null ? Infinity : Math.max(0, Number(x.so_qty) - (deliveredBy.get(x.so_item_id) ?? 0));
+        }
+        add(owedBy, k, Math.min(q, still));
+        continue;
+      }
+      add(freeCapOld, k, q);
       add(stockCap, k, q);
       continue;
     }
     const dead = r.cancelled === true || DEAD.includes(String(r.so_status ?? "").toUpperCase());
     if (dead) {
-      add(freeCap, k, q);
+      add(freeCapOld, k, q);
       add(deadCap, k, q);
       continue;
     }
+    add(owedBy, k, Math.min(q, r.so_qty == null ? Infinity : Math.max(0, Number(r.so_qty) - (deliveredBy.get(r.so_item_id) ?? 0))));
     const own = ownBatches.get(r.so_item_id) ?? [];
     if (!own.includes(r.po_number)) own.push(r.po_number);
     ownBatches.set(r.so_item_id, own);
@@ -215,7 +235,9 @@ try {
       },
     });
   }
+  const freeCap = capFreeBatches(freeCapOld, owedBy, sellingLots);
   const binds = bindHardBoundBatches({ lines: bound.filter((b) => b.eligible).map((b) => b.bind), lots: sellingLots, freeCap, poBatches });
+  const bindsOldCap = bindHardBoundBatches({ lines: bound.filter((b) => b.eligible).map((b) => b.bind), lots: sellingLots, freeCap: freeCapOld, poBatches });
   const bindsNoPoRule = bindHardBoundBatches({ lines: bound.filter((b) => b.eligible).map((b) => ({ ...b.bind, poQty: 0 })), lots: sellingLots, freeCap, poBatches });
 
   // Section 1: READY (or PARTIAL) now, not backed by goods on hand.
@@ -365,6 +387,41 @@ try {
     out(`${x.b.row.doc_no} | ${x.b.bind.itemCode} | ${x.b.bind.variantKey || "-"} | ${wh} | ${String(x.b.row.stock_status ?? "-")} | ${x.without} -> ${x.withRule} | ${x.batch ?? "(no batch)"}`);
   }
   if (poGainers.length > LIMIT) out(`... ${poGainers.length - LIMIT} more (raise LIMIT to list them)`);
+  out("");
+
+  // Section 6: B4 (free cap held to on hand beyond live owners' need) and B10 (own batch on canonical key).
+  const statusOf = (got, need) => (got >= need ? "READY" : got > 0 ? "PARTIAL" : "PENDING");
+  const capMoves = [];
+  for (const b of bound) {
+    if (isSofa(b.row) || !b.eligible) continue;
+    const before = Math.min(bindsOldCap.get(b.bind.id)?.qtyReady ?? 0, b.bind.need);
+    const after = Math.min(binds.get(b.bind.id)?.qtyReady ?? 0, b.bind.need);
+    if (before !== after) capMoves.push({ b, before, after });
+  }
+  const capDropsReady = capMoves.filter((x) => statusOf(x.before, x.b.bind.need) === "READY" && statusOf(x.after, x.b.bind.need) !== "READY");
+  const capLowered = [...freeCapOld].filter(([k, v]) => (freeCap.get(k) ?? 0) < v);
+  notice(`company ${CO}: B4 free cap - ${capLowered.length} PO batch/item key(s) lose free units (${capLowered.reduce((t, [k, v]) => t + v - (freeCap.get(k) ?? 0), 0)} unit(s)); ${capMoves.length} non-sofa line(s) change ready qty, ${capDropsReady.length} of them drop from READY.`);
+  out("B4: doc_no | item_code | variant | stored status | ready old cap -> new cap | next status");
+  for (const x of capMoves.slice(0, LIMIT)) {
+    out(`${x.b.row.doc_no} | ${x.b.bind.itemCode} | ${x.b.bind.variantKey || "-"} | ${String(x.b.row.stock_status ?? "-")} | ${x.before} -> ${x.after} | ${statusOf(x.after, x.b.bind.need)}`);
+  }
+  if (capMoves.length > LIMIT) out(`... ${capMoves.length - LIMIT} more (raise LIMIT to list them)`);
+  out("");
+  const canonOnly = [];
+  for (const b of bound) {
+    if (isSofa(b.row) || !b.eligible || b.bind.ownBatches.length === 0 || !b.bind.warehouseId) continue;
+    const mine = sellingLots.filter((l) => b.bind.ownBatches.includes(l.batchNo) && l.itemCode === b.bind.itemCode && l.warehouseId === b.bind.warehouseId);
+    const raw = mine.some((l) => l.variantKey === b.bind.variantKey);
+    const canon = mine.some((l) => canonicalVariantKey(l.variantKey) === canonicalVariantKey(b.bind.variantKey));
+    if (!raw && canon) canonOnly.push({ b, lotVk: mine.find((l) => canonicalVariantKey(l.variantKey) === canonicalVariantKey(b.bind.variantKey))?.variantKey });
+  }
+  notice(`company ${CO}: B10 own batch - ${canonOnly.length} non-sofa line(s) have their own batch on hand only under an equivalently written variant key (now claimed as own).`);
+  out("B10: doc_no | item_code | line variant | lot variant | stored status | next status");
+  for (const x of canonOnly.slice(0, LIMIT)) {
+    const got = Math.min(binds.get(x.b.bind.id)?.qtyReady ?? 0, x.b.bind.need);
+    out(`${x.b.row.doc_no} | ${x.b.bind.itemCode} | ${x.b.bind.variantKey || "-"} | ${x.lotVk || "-"} | ${String(x.b.row.stock_status ?? "-")} | ${statusOf(got, x.b.bind.need)}`);
+  }
+  if (canonOnly.length > LIMIT) out(`... ${canonOnly.length - LIMIT} more (raise LIMIT to list them)`);
 } finally {
   await pg.end({ timeout: 5 });
 }
