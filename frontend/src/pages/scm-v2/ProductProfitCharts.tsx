@@ -170,7 +170,7 @@ export const ProfitWaterfall = forwardRef<SVGSVGElement, { steps: Step[] }>(({ s
   const slot = (right - left) / Math.max(steps.length, 1);
   const barW = Math.min(72, slot * 0.56);
   const ticks = [0, 1, 2, 3, 4].map((k) => lo + ((hi - lo) * k) / 4);
-  const fill = (s: Step) => (s.key === 'sales' ? PETROL : s.key === 'gp' ? (s.valueSen < 0 ? RED : PETROL_INK) : s.key === 'gifts' ? WARM_GREY : GOLD);
+  const fill = (s: Step) => (s.key === 'sales' || s.key === 'transport' ? PETROL : s.key === 'gp' ? (s.valueSen < 0 ? RED : PETROL_INK) : s.key === 'gifts' ? WARM_GREY : GOLD);
   return (
     <div ref={holder} style={{ width: '100%' }}>
       <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ display: 'block' }} fontFamily={FONT} role="img" aria-label="From sales to gross profit">
