@@ -20,8 +20,9 @@ import type { DepartmentUnit, DeptBasis, OpLine, OpRegion } from '../../vendor/s
 import { DeptLinesPanel, DrillPanel, type DrillLedger, type DrillRow } from './DepartmentPnlLines';
 import { FinanceGrid, fmtMoney, type GridRow } from './reports/FinanceGrid';
 import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, type ReportTile } from './reports/reportParts';
+import { ESTIMATE_NOTE, estimateCells, estimateLineText } from './reports/pnlEstimates';
 import { gridSheet, pctOf } from './logisticsColumns';
-import { BASIS_WORDS, datesOf, monthColumns, pctText, rateText, scopeOf, short, spanText, whole, type Mode } from './departmentPnlParts';
+import { BASIS_WORDS, datesOf, monthColumns, pctText, rateText, scopeOf, short, spanText, whole, withEstimateMeta, type Mode } from './departmentPnlParts';
 
 
 type RegionsOf = { regions: ReadonlyArray<{ code: OpRegion; name: string }>; logisticsIncomeBp: number };
@@ -50,6 +51,7 @@ export function opDrillRow(p: RegionsOf, l: OpLine, sen: number, regions: readon
   else if (h?.kind === 'rate') text = `${rateText(h.bp)}% of the DO value ${fmtMoney(h.baseSen)}`;
   else if (h?.kind === 'transport') { account = 'Logistics cost report'; text = `Transport Income: ${rateText(p.logisticsIncomeBp)}% of the DO value ${fmtMoney(h.baseSen)}`; }
   else if (h?.kind === 'logistics') { account = 'Logistics cost report'; text = `Net ${fmtMoney(h.netSen)} less fair income ${fmtMoney(h.fairIncomeSen)}`; }
+  if (l.src === 'estimate') text = estimateLineText(l.month);
   return { id: l.id, day: l.day, month: l.month, row, region: where || null, ref: l.ref, account, text, how, sen };
 }
 
@@ -124,7 +126,7 @@ export function UnitReport({ p, basis, mode, showPct, period, tools }: {
     };
     const line = (r: DepartmentUnit['rows'][number]): GridRow => {
       const cells = sumOf(r.cells);
-      return { id: r.key, label: r.label, cells, pct: pctOf(cells, base), detail: detailOf(r) };
+      return { id: r.key, label: r.label, cells, pct: pctOf(cells, base), detail: detailOf(r), estimate: estimateCells(p.estimated?.[r.key], keys, scope) };
     };
     const per = (f: (m: DepartmentUnit['perMonth'][number]) => number) => sumOf(Object.fromEntries(p.perMonth.map((m) => [m.month, f(m)])));
     const income = per((m) => m.incomeSen);
@@ -153,7 +155,8 @@ export function UnitReport({ p, basis, mode, showPct, period, tools }: {
     { key: 'net', label: `${p.label} profit`, value: whole(net), tone: net < 0 ? 'late' : 'good', sub: `${pctText(net, base)} of sales` },
   ];
   const title = `Department P&L · ${p.label} · ${BASIS_WORDS[basis].name}`;
-  const sheet = () => gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Line', columns, rows, showPct });
+  const anyEstimate = Object.keys(p.estimated ?? {}).length > 0;
+  const sheet = () => withEstimateMeta(gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Line', columns, rows, showPct }), anyEstimate);
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-${p.unit}-${basis}-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>
@@ -162,7 +165,7 @@ export function UnitReport({ p, basis, mode, showPct, period, tools }: {
       {p.logisticsProblem && p.unit !== 'operation' && <ReportMessage>The fairs could not be read — {p.logisticsProblem}. The in-house setup and dismantle trips count none.</ReportMessage>}
       <FinanceGrid layoutKey={`department-pnl-unit|${p.unit}|${mode}|${showPct ? 1 : 0}`} nameColumn={{ label: 'Line', width: 400 }} columns={columns} rows={rows} showPct={showPct}
         title={title} subtitle={`${period} · RM`} ariaLabel={`Department P&L, ${p.label}`} drillKey={`${p.unit}|${basis}|${p.from}|${p.to}|${mode}`}
-        foot={<span>{footOf(p)}</span>} />
+        foot={<span>{footOf(p)}{anyEstimate ? ` ${ESTIMATE_NOTE}` : ''}</span>} />
     </>
   );
 }

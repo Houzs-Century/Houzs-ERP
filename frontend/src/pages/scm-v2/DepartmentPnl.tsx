@@ -44,11 +44,12 @@ import {
   type ReportTile,
 } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
+import { ESTIMATE_NOTE, allEstimateText, deptEstimateText, estimateCells } from './reports/pnlEstimates';
 import { CodesSwitch, useShowCodes } from './reports/statementTools';
 import { nameWithoutCode } from '../../vendor/scm/lib/report-layout';
 import { useReportRange } from './reports/useReportRange';
 import { gridSheet, pctOf } from './logisticsColumns';
-import { BASIS_WORDS, MODES, datesOf, monthColumns, pctText, rateText, scopeOf, short, spanText, whole, type Mode } from './departmentPnlParts';
+import { BASIS_WORDS, MODES, datesOf, monthColumns, pctText, rateText, scopeOf, short, spanText, whole, withEstimateMeta, type Mode } from './departmentPnlParts';
 import s from './Logistics.module.css';
 
 type DeptChoice = { value: string; label: string; kind: 'all' | DeptViewKind };
@@ -143,10 +144,14 @@ function UnitRates({ p }: { p: DepartmentUnit }) {
 }
 
 type DetailOf = (keys: string[], title: string) => GridRow['detail'];
-function nodeRows(nodes: readonly DeptNode[], cellsOf: (n: DeptNode) => Record<string, number>, detailOf: DetailOf | null, showCodes: boolean): GridRow[] {
+type EstimateOf = (key: string) => GridRow['estimate'];
+function nodeRows(nodes: readonly DeptNode[], cellsOf: (n: DeptNode) => Record<string, number>, detailOf: DetailOf | null, showCodes: boolean, estimateOf: EstimateOf): GridRow[] {
   return nodes.map((n) => (n.children.length > 0
-    ? { id: n.id, label: n.label, kids: nodeRows(n.children, cellsOf, detailOf, showCodes), totalLabel: `Total ${n.label}`, cells: cellsOf(n), detail: detailOf?.(leafKeys(n), n.label) }
-    : { id: n.id, label: showCodes ? n.label : nameWithoutCode(n.label, n.code), cells: cellsOf(n), detail: detailOf?.(leafKeys(n), n.label) }));
+    ? { id: n.id, label: n.label, kids: nodeRows(n.children, cellsOf, detailOf, showCodes, estimateOf), totalLabel: `Total ${n.label}`, cells: cellsOf(n), detail: detailOf?.(leafKeys(n), n.label) }
+    : {
+      id: n.id, label: showCodes ? n.label : nameWithoutCode(n.label, n.code), cells: cellsOf(n), detail: detailOf?.(leafKeys(n), n.label),
+      estimate: n.kind === 'account' ? estimateOf(n.key ?? n.code ?? n.id) : undefined,
+    }));
 }
 const leafKeys = (n: DeptNode): string[] => (n.kind === 'account' ? [n.key ?? n.code ?? n.id] : n.children.flatMap(leafKeys));
 const withPct = (rows: GridRow[], base: Record<string, number>): GridRow[] =>
@@ -210,6 +215,18 @@ function howText(c: AllColumn, row: keyof DeptSummary, p: DepartmentsAll): strin
   return `Other income booked for the ${c.label} department.`;
 }
 
+/** Each department's expenses holding estimates, and the Total's (owner 2026-12-02). */
+function allEstimates(p: DepartmentsAll, cols: readonly AllColumn[]): GridRow['estimate'] {
+  const out: Record<string, string> = {};
+  for (const c of cols) {
+    const sen = p.estimated?.[c.key] ?? 0;
+    if (sen !== 0) out[c.key] = allEstimateText(sen);
+  }
+  const total = cols.reduce((a, c) => a + (p.estimated?.[c.key] ?? 0), 0);
+  if (total !== 0) out.T = allEstimateText(total);
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function AllFigure({ c, row, how, onOpen, onClose }: { c: AllColumn; row: string; how: string; onOpen: (key: DeptColumnKey) => void; onClose: () => void }) {
   return (
     <div role="region" aria-label={`${c.label} · ${row}`} className={s.rates}>
@@ -234,8 +251,10 @@ function AllView({ p, period, onOpen }: { p: DepartmentsAll; period: string; onO
       detail: (colKey, close) => {
         const c = cols.find((x) => x.key === colKey);
         if (!c || (p.summary[c.key]?.[r.key] ?? 0) === 0) return null;
-        return <AllFigure c={c} row={r.label} how={howText(c, r.key, p)} onOpen={onOpen} onClose={close} />;
+        const est = r.key === 'expensesSen' ? p.estimated?.[c.key] ?? 0 : 0;
+        return <AllFigure c={c} row={r.label} how={`${howText(c, r.key, p)}${est !== 0 ? ` ${allEstimateText(est)}` : ''}`} onOpen={onOpen} onClose={close} />;
       },
+      estimate: r.key === 'expensesSen' ? allEstimates(p, cols) : undefined,
     })), [p, cols, onOpen]);
   const tiles: ReportTile[] = [
     ...cols.map((c): ReportTile => {
@@ -247,7 +266,8 @@ function AllView({ p, period, onOpen }: { p: DepartmentsAll; period: string; onO
   const words = BASIS_WORDS[p.basis];
   const title = `Department P&L · all departments · ${words.name}`;
   const selling = cols.find((c) => c.key === p.selling)?.label ?? 'selling';
-  const sheet = () => gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Line', columns, rows, showPct: false });
+  const anyEstimate = Object.values(p.estimated ?? {}).some((sen) => sen !== 0);
+  const sheet = () => withEstimateMeta(gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Line', columns, rows, showPct: false }), anyEstimate);
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-all-${p.basis}-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>
@@ -265,7 +285,7 @@ function AllView({ p, period, onOpen }: { p: DepartmentsAll; period: string; onO
           {' '}({paysText(p.rates, cols.some((c) => c.view === 'setupDismantle'), cols.some((c) => c.view === 'ga'), cols.some((c) => c.view === 'operation'))}); Operation
           passes {rateText(p.rates.logisticsBp)}% on to Logistics. Each department is what it is paid less its real cost. Total adds the departments up:
           what they pay each other comes out even. Click a figure for where it comes from; pick a department above for its own P&amp;L and the lines
-          behind each figure.
+          behind each figure.{anyEstimate ? ` ${ESTIMATE_NOTE}` : ''}
         </span>} />
     </>
   );
@@ -284,6 +304,7 @@ function GaView({ p, mode, showPct, showCodes, period }: { p: DepartmentsGa; mod
       <DeptLinesPanel title={title} sub={colKey === 'T' ? `Total · ${spanText(p.months)}` : short(colKey)} onClose={close}
         ask={{ view: 'ga', basis: p.basis, ...datesOf(scope(colKey)), keys: accounts }} />
     );
+    const estimateOf: EstimateOf = (key) => estimateCells(p.estimated?.[key], keys, scope);
     const sales = by((m) => m.salesSen);
     const share = by((m) => m.shareSen);
     const expense = by((m) => m.expenseSen);
@@ -292,7 +313,7 @@ function GaView({ p, mode, showPct, showCodes, period }: { p: DepartmentsGa; mod
       { id: 'sales', label: `Sales excluding service (${words.sales})`, kind: 'strong', cells: sales, pct: pctOf(sales, sales) },
       { id: 'share', label: `G&A share (${rateText(p.shareBp)}% of sales excluding service)`, cells: share, pct: pctOf(share, sales) },
       {
-        id: 'expenses', label: 'G&A EXPENSES', totalLabel: 'Total G&A expenses', kind: 'block', kids: withPct(nodeRows(p.tree, cellsOf, detailOf, showCodes), sales),
+        id: 'expenses', label: 'G&A EXPENSES', totalLabel: 'Total G&A expenses', kind: 'block', kids: withPct(nodeRows(p.tree, cellsOf, detailOf, showCodes, estimateOf), sales),
         cells: expense, pct: pctOf(expense, sales), detail: detailOf(p.tree.flatMap(leafKeys), 'Total G&A expenses'),
       },
       { id: 'surplus', label: 'SURPLUS / (DEFICIT)', kind: 'final', cells: surplus, pct: pctOf(surplus, sales) },
@@ -307,7 +328,8 @@ function GaView({ p, mode, showPct, showCodes, period }: { p: DepartmentsGa; mod
     { key: 'surplus', label: 'Surplus / (deficit)', value: whole(surplus), tone: surplus < 0 ? 'late' : 'good', sub: surplus < 0 ? '▼ G&A spent more than its share' : '▲ G&A spent within its share' },
   ];
   const title = `Department P&L · G&A · ${words.name}`;
-  const sheet = () => gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Account', columns, rows, showPct });
+  const anyEstimate = Object.keys(p.estimated ?? {}).length > 0;
+  const sheet = () => withEstimateMeta(gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Account', columns, rows, showPct }), anyEstimate);
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-ga-${p.basis}-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>
@@ -319,6 +341,7 @@ function GaView({ p, mode, showPct, showCodes, period }: { p: DepartmentsGa; mod
           G&amp;A = admin, IT, legal and HQ: the payroll lines of the Director office, Finance, HR, IT, Management and Other teams (the salary
           journal&rsquo;s own words), and every account the Chart of Accounts&rsquo; Department column gives G&amp;A — by journal date. Its share is a rate
           of the selling department&rsquo;s sales excluding service ({words.sales}), and every % is of the column&rsquo;s. Click an expense for the lines behind it.
+          {anyEstimate ? ` ${ESTIMATE_NOTE}` : ''}
         </span>} />
       <TeamsList p={p} />
     </>
@@ -368,8 +391,9 @@ function DeptView({ p, mode, showPct, showCodes, period }: { p: DepartmentView; 
         ask={{ view: 'dept', basis: p.basis, d: p.dept, block: b, ...datesOf(scope(colKey)), keys: accounts }} />
     );
     const opens = (b: DeptBlock) => !(fromOrders && (b === 'tradingIncome' || b === 'costOfSales'));
+    const estimateOf: EstimateOf = (key) => estimateCells(p.estimated?.[key], keys, scope);
     const group = (b: DeptBlock, label: string, totalLabel: string, cells: Record<string, number>): GridRow => ({
-      id: b, label, totalLabel, kind: 'block', kids: withPct(nodeRows(p.tree[b], cellsOf, opens(b) ? detailIn(b) : null, showCodes), sales), cells, pct: pctOf(cells, sales),
+      id: b, label, totalLabel, kind: 'block', kids: withPct(nodeRows(p.tree[b], cellsOf, opens(b) ? detailIn(b) : null, showCodes, estimateOf), sales), cells, pct: pctOf(cells, sales),
       ...(opens(b) ? { detail: detailIn(b)(p.tree[b].flatMap(leafKeys), totalLabel) } : {}),
     });
     const base = Object.fromEntries(p.perMonth.map((m) => [m.month, m.baseSen ?? 0]));
@@ -407,7 +431,8 @@ function DeptView({ p, mode, showPct, showCodes, period }: { p: DepartmentView; 
     { key: 'net', label: `${p.label} profit`, value: whole(net), tone: net < 0 ? 'late' : 'good', sub: `${pctText(net, sales)} of sales` },
   ];
   const title = `Department P&L · ${p.label} · ${words.name}`;
-  const sheet = () => gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Account', columns, rows, showPct });
+  const anyEstimate = Object.keys(p.estimated ?? {}).length > 0;
+  const sheet = () => withEstimateMeta(gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Account', columns, rows, showPct }), anyEstimate);
   const pays = p.charges.length > 0;
   const estimatesRebates = p.tree.otherIncome.some((n) => n.id.startsWith('rebate:'));
   return (
@@ -431,10 +456,10 @@ function DeptView({ p, mode, showPct, showCodes, period }: { p: DepartmentView; 
           Expenses: what the {p.label} department booked, by journal date, its commission at the month&rsquo;s commission bills and merchandise at its rate
           in place of the terminal charges. Paid to other departments: each a rate of the sales excluding service. Every % is of the column&rsquo;s sales.
           {estimatesRebates ? ' Other income adds each supplier rebate estimated from the month\u2019s bills from that supplier, and the display discount on the month\u2019s POs from it; the supplier\u2019s own credit notes are booked in Actual, not here.' : ''}
-          {' '}Click a figure for the lines behind it.
+          {' '}Click a figure for the lines behind it.{anyEstimate ? ` ${ESTIMATE_NOTE}` : ''}
         </span> : <span>
           The books by journal date, month by month: sales and cost of sales as booked, less what the {p.label} department booked{pays ? ' and what it pays the other departments, each a rate of its sales excluding service' : ''}.
-          Every % is of the column&rsquo;s sales. Click a figure for the lines behind it.
+          Every % is of the column&rsquo;s sales. Click a figure for the lines behind it.{anyEstimate ? ` ${ESTIMATE_NOTE}` : ''}
         </span>} />
     </>
   );
@@ -496,9 +521,21 @@ function OperationView({ p, mode, split, showPct, period }: { p: DepartmentsOper
       return out;
     };
     const doValue = money('do_value');
+    const estimateOf = (k: string): GridRow['estimate'] => {
+      const est = (linesOf.get(k) ?? []).filter((l) => l.src === 'estimate');
+      if (est.length === 0) return undefined;
+      const out: Record<string, string> = {};
+      for (const [key, sc] of scopes) {
+        const text = deptEstimateText(sc.months.map((m) => ({
+          ym: m, sen: est.filter((l) => l.month === m).reduce((x, l) => x + sc.regions.reduce((y, r) => y + l.cells[r], 0), 0),
+        })));
+        if (text) out[key] = text;
+      }
+      return Object.keys(out).length > 0 ? out : undefined;
+    };
     const line = (k: string, kind?: GridRow['kind']): GridRow => {
       const cells = money(k);
-      return { id: k, label: label(k), kind, cells, pct: pctOf(cells, doValue), detail: detailOf([k], label(k)) };
+      return { id: k, label: label(k), kind, cells, pct: pctOf(cells, doValue), detail: detailOf([k], label(k)), estimate: estimateOf(k) };
     };
     const has = (k: string) => p.perMonth.some((m) => codes.some((r) => (m.rows[k]?.[r] ?? 0) !== 0));
     const shown = p.rows.filter((x) => !x.optional || has(x.key));
@@ -528,7 +565,8 @@ function OperationView({ p, mode, split, showPct, period }: { p: DepartmentsOper
     { key: 'exp', label: 'Warehouse expenses', value: whole(total('total_expense')), sub: `${pctText(total('total_expense'), doValue)} of DO value` },
     { key: 'net', label: 'Net after logistics & setup/dismantle', value: whole(total('net_after')), tone: total('net_after') < 0 ? 'late' : 'good', sub: `${pctText(total('net_after'), doValue)} of DO value` },
   ];
-  const sheet = () => gridSheet({ title: 'Operation sheet · by DO and region', subtitle: `${period} · RM`, period, nameLabel: 'Category', columns, rows, showPct });
+  const anyEstimate = p.lines.some((l) => l.src === 'estimate');
+  const sheet = () => withEstimateMeta(gridSheet({ title: 'Operation sheet · by DO and region', subtitle: `${period} · RM`, period, nameLabel: 'Category', columns, rows, showPct }), anyEstimate);
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-operation-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>
@@ -546,7 +584,7 @@ function OperationView({ p, mode, split, showPct, period }: { p: DepartmentsOper
           STOREKEEPER lines — a line naming its region (PG / KL / SBH) is that region&rsquo;s, else shared by the month&rsquo;s DO value. Income: the
           WAREHOUSE CHARGES and OPERATION CHARGES lines on Other Debtor bills, in the month they name. From Logistics = the Logistics cost
           report&rsquo;s net less its fair income; From Setup/Dismantle = each fair&rsquo;s transport income less its setup and dismantle transport.
-          Click a figure for the lines behind it; Gross Profit and the Net rows add up the rows above.
+          Click a figure for the lines behind it; Gross Profit and the Net rows add up the rows above.{anyEstimate ? ` ${ESTIMATE_NOTE}` : ''}
         </span>} />
       <ManpowerList p={p} />
       <OpIncomeList p={p} />

@@ -18,16 +18,21 @@
      • a figure opened (owner 2026-11-20: 「我希望这里点开也能看」): the lines behind every
        figure of a department's own P&L and G&A add up to it, the stock engine's
        opening stock in place of the ledger's own, nothing of another company's;
-       the Operation sheet's rows are its lines added up. */
+       the Operation sheet's rows are its lines added up;
+     • the Overall P&L's estimates (owner 2026-12-02: 像hookka这样, then 要，11 月也补): a
+       monthly cost not recorded yet at last month's amount in every view, the payroll split
+       by the teams of the month it copies, All agreeing with each department's own page,
+       the commission release replaced by the bills on orders. */
 
 import { Hono } from 'hono';
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import {
   departmentLinesHandler, departmentUnitHandler, departmentViewHandler, departmentsAllHandler, departmentsGaHandler, departmentsOperationHandler, departmentsPlanHandler,
   saveDepartmentRateHandler, saveSupplierRebatesHandler,
 } from '../src/scm/routes/acc-departments';
 import { logisticsPnlHandler } from '../src/scm/routes/acc-logistics-pnl';
+import { pnlReport } from '../src/scm/routes/accounting-reports';
 
 const CO = 1;
 const account = (account_code: string, account_name: string, section: string, extra: Row = {}): Row => ({
@@ -125,6 +130,7 @@ function harness(sb: ReturnType<typeof world>, perms: string[] = ['scm.payment_v
   app.get('/departments/unit', departmentUnitHandler as never);
   app.get('/departments/lines', departmentLinesHandler as never);
   app.get('/logistics/pnl', logisticsPnlHandler as never);
+  app.get('/accounting/reports/pnl', pnlReport as never);
   app.put('/departments/rate', saveDepartmentRateHandler as never);
   app.put('/departments/rebates', saveSupplierRebatesHandler as never);
   const get = async (path: string) => { const r = await app.request(path); return { status: r.status, body: await r.json() as any }; };
@@ -716,5 +722,164 @@ describe('a supplier\'s rebates, estimated in the Exhibition\'s Performance P&L 
     expect(figure(read.body.tree, 'rebate:400-R001:sponsor').cells).toEqual({ '2026-09': SPONSOR });
     expect((await h.putAt('/departments/rebates', { rules: [] })).status).toBe(200);
     expect(sb.tables.acc_department_settings[0]!.supplier_rebates).toBeNull();
+  });
+});
+
+describe("a monthly cost not recorded yet, at last month's amount (owner 2026-12-02: 像hookka这样, then 要，11 月也补; PR #6196)", () => {
+  /* Made-up books from August to October, nothing of these costs recorded in November or December but
+     the printing's November bill, seen on 2 December: the salary journal's team lines, the director,
+     the booth, the Balakong warehouse, a lorry's petrol (two lines in October), the fair transport and
+     the commission release. */
+  const pay = (month: string, amounts: [number, number, number, number]): Row[] => {
+    const tag = { '2026-08': "AUG'26", '2026-09': "SEP'26", '2026-10': "OCT'26" }[month as '2026-08'];
+    const day = `${month}-${month === '2026-09' ? '30' : '31'}`;
+    return [
+      gl('900-S100', amounts[0], 0, { notes: `FINANCE - SALARY - ${tag}`, entry_date: day }),
+      gl('900-S100', amounts[1], 0, { notes: `OPERATION HELPER SALARY - ${tag}`, entry_date: day }),
+      gl('900-S100', amounts[2], 0, { notes: `WAREHOUSE OPERATIONS SALARY - ${tag}`, entry_date: day }),
+      gl('900-S100', amounts[3], 0, { notes: `GROSS SALARY - ${tag}`, entry_date: day }),
+    ];
+  };
+  const monthly = (code: string, sen: [number, number, number], over: Row = {}): Row[] =>
+    (['2026-08', '2026-09', '2026-10'] as const).map((m, i) => gl(code, sen[i]!, 0, { entry_date: `${m}-15`, ...over }));
+  const release = (month: string, sen: number): Row[] => [
+    gl('900-C003', sen, 0, { entry_date: `${month}-28`, source_type: 'COMMREL', notes: `COMMISSION RELEASE - ${month}` }),
+    gl('360-0050', 0, sen, { account_type: 'ASSET', entry_date: `${month}-28`, source_type: 'COMMREL' }),
+  ];
+  const LEDGER_EST: Row[] = [
+    ...pay('2026-08', [80_000, 50_000, 90_000, 20_000]),
+    ...pay('2026-09', [80_000, 50_000, 90_000, 20_000]),
+    ...pay('2026-10', [82_000, 51_000, 93_000, 21_000]),
+    ...monthly('900-D100', [200_000, 200_000, 210_000]),
+    ...monthly('900-P001', [5_000, 5_000, 5_000]),
+    gl('900-P001', 3_000, 0, { entry_date: '2026-11-20' }),
+    ...monthly('900-B003', [300_000, 400_000, 450_000]),
+    ...monthly('900-R005', [270_000, 270_000, 270_000]),
+    gl('900-P006', 15_000, 0, { entry_date: '2026-08-15' }),
+    gl('900-P006', 15_000, 0, { entry_date: '2026-09-15' }),
+    gl('900-P006', 9_000, 0, { entry_date: '2026-10-10' }),
+    gl('900-P006', 7_000, 0, { entry_date: '2026-10-24' }),
+    ...monthly('900-T031', [30_000, 30_000, 32_000], { notes: 'LORRY TO FAIR' }),
+    ...release('2026-08', 100_000), ...release('2026-09', 120_000), ...release('2026-10', 130_000),
+    gl('360-0050', 140_000, 0, { account_type: 'ASSET', notes: "REVENUE TEAM PAYROLL TO COLLECT BACK - NOV'26", entry_date: '2026-12-01', source_type: 'API', source_doc_no: 'HC-API-7' }),
+  ];
+  const estimating = () => world({
+    accounts: [
+      ...ACCOUNTS.map((r) => ({ ...r })),
+      account('900-P006', 'PETROL, TOL AND PARKING - LORI', 'EXPENSES', { logistics_row: 'petrol' }),
+      account('900-T031', 'TRANSPORT FAIR (KL, SLG, MLK, JHR, OTHERS)', 'EXPENSES', { department_row: 'exhibition' }),
+      account('900-C003', 'COMMISSION ( EVENT )', 'EXPENSES', { department_row: 'sales' }),
+      account('360-0050', 'PREPAYMENT COMMISSION', 'CURRENT ASSETS', { account_type: 'ASSET' }),
+    ],
+    v_gl_entries: LEDGER_EST.map((r) => ({ ...r })),
+    acc_department_settings: [{ company_id: CO, ga_share_bp: 800, operation_income_bp: 700, plan: HOUZS_PLAN, charges: { setupDismantle: ['900-T031'] } }],
+  });
+  const NOV_DEC = 'from=2026-11-01&to=2026-12-31';
+  const BOTH = { '2026-11': 1, '2026-12': 1 };
+  const each = (sen: number, months: Record<string, number> = BOTH) => Object.fromEntries(Object.keys(months).map((m) => [m, sen]));
+  const rowOf = (u: any, key: string) => u.rows.find((r: any) => r.key === key)?.cells ?? {};
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T04:00:00Z'));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  test("the selling department: its part of the salaries (October's GROSS SALARY line), the booth and the commission, shaded per month", async () => {
+    const h = harness(estimating());
+    const d = (await h.get(`/departments/dept?d=exhibition&dbasis=actual&${NOV_DEC}`)).body;
+    expect(leaf(d.tree.expenses, '900-S100').cells).toEqual(each(21_000));
+    expect(leaf(d.tree.expenses, '900-B003').cells).toEqual(each(450_000));
+    expect(leaf(d.tree.expenses, '900-C003').cells).toEqual(each(130_000));
+    expect(leaf(d.tree.expenses, '900-T031')).toBeUndefined();
+    expect(d.perMonth.map((m: any) => m.expensesSen)).toEqual([601_000, 601_000]);
+    expect(d.estimated).toEqual({ '900-B003': each(450_000), '900-C003': each(130_000), '900-S100': each(21_000) });
+  });
+
+  test("G&A: Finance's team at October's line and the director, both months; the printing keyed in November is November's own and December's estimate", async () => {
+    const g = (await harness(estimating()).get(`/departments/ga?dbasis=actual&${NOV_DEC}`)).body;
+    expect(g.perMonth.map((m: any) => m.expenseSen)).toEqual([82_000 + 210_000 + 3_000, 82_000 + 210_000 + 3_000]);
+    expect(g.estimated).toEqual({ 'team:FINANCE': each(82_000), '900-D100': each(210_000), '900-P001': { '2026-12': 3_000 } });
+    expect(g.teams).toEqual([]);
+  });
+
+  test("Operation, Logistics and Setup & dismantle: the warehouse team and rent, the helpers' pay and the petrol, the fair transport", async () => {
+    const h = harness(estimating());
+    const op = (await h.get(`/departments/unit?u=operation&dbasis=actual&${NOV_DEC}`)).body;
+    expect(rowOf(op, 'manpower_operation')).toEqual(each(93_000));
+    expect(rowOf(op, 'rental')).toEqual(each(270_000));
+    expect(op.estimated).toEqual({ manpower_operation: each(93_000), rental: each(270_000) });
+    for (const r of op.rows.filter((x: any) => x.group === 'expense')) {
+      const lines = op.lines.filter((l: any) => l.row === r.key);
+      expect(lines.map((l: any) => [l.src, l.month, l.cells.KL]), r.key).toEqual([['estimate', '2026-11', r.cells['2026-11']], ['estimate', '2026-12', r.cells['2026-12']]]);
+    }
+    const sheet = (await h.get(`/departments/operation?${NOV_DEC}`)).body;
+    expect(sheet.perMonth.map((m: any) => m.rows.manpower_operation.KL)).toEqual([93_000, 93_000]);
+    expect(sheet.manpower).toEqual([]);
+    const lg = (await h.get(`/departments/unit?u=logistics&dbasis=actual&${NOV_DEC}`)).body;
+    expect(rowOf(lg, 'petrol')).toEqual(each(16_000));
+    expect(rowOf(lg, 'manpower')).toEqual(each(51_000));
+    expect(lg.estimated).toEqual({ petrol: each(16_000), manpower: each(51_000) });
+    const report = (await h.get('/logistics/pnl?from=2026-11-01&to=2026-11-30')).body;
+    expect(report.rows.find((r: any) => r.key === 'petrol').totalSen).toBe(0);
+    const sd = (await h.get(`/departments/unit?u=setupDismantle&dbasis=actual&${NOV_DEC}`)).body;
+    expect(rowOf(sd, '900-T031')).toEqual(each(32_000));
+    expect(sd.estimated).toEqual({ '900-T031': each(32_000) });
+  });
+
+  test("All agrees with each department's own page, names what is estimated, and the departments add up to the Overall P&L's expenses", async () => {
+    const h = harness(estimating());
+    const all = (await h.get(`/departments/all?dbasis=actual&${NOV_DEC}`)).body;
+    const own = {
+      exhibition: (await h.get(`/departments/dept?d=exhibition&dbasis=actual&${NOV_DEC}`)).body.perMonth.reduce((a: number, m: any) => a + m.expensesSen, 0),
+      ga: (await h.get(`/departments/ga?dbasis=actual&${NOV_DEC}`)).body.perMonth.reduce((a: number, m: any) => a + m.expenseSen, 0),
+      operation: (await h.get(`/departments/unit?u=operation&dbasis=actual&${NOV_DEC}`)).body.perMonth.reduce((a: number, m: any) => a + m.expenseSen, 0),
+      logistics: (await h.get(`/departments/unit?u=logistics&dbasis=actual&${NOV_DEC}`)).body.perMonth.reduce((a: number, m: any) => a + m.expenseSen, 0),
+      setupDismantle: (await h.get(`/departments/unit?u=setupDismantle&dbasis=actual&${NOV_DEC}`)).body.perMonth.reduce((a: number, m: any) => a + m.expenseSen, 0),
+    };
+    for (const [k, sen] of Object.entries(own)) expect(all.summary[k].expensesSen, k).toBe(sen);
+    expect(own).toEqual({ exhibition: 1_202_000, ga: 590_000, operation: 726_000, logistics: 134_000, setupDismantle: 64_000 });
+    expect(all.estimated).toEqual({ exhibition: 1_202_000, ga: 587_000, operation: 726_000, logistics: 134_000, setupDismantle: 64_000 });
+    expect(all.unassigned.lines).toEqual([]);
+    const overall = (await h.get('/accounting/reports/pnl?from=2026-11-01&to=2026-12-31')).body;
+    expect(Object.values(own).reduce((a, b) => a + b, 0)).toBe(overall.totals.expensesSen);
+  });
+
+  test("a figure's lines add up to it, the estimate one line per account (team) and month, never a ledger line", async () => {
+    const h = harness(estimating());
+    const d = (await h.get('/departments/lines?view=dept&d=exhibition&block=expenses&dbasis=actual&keys=900-S100,900-B003&from=2026-11-01&to=2026-11-30')).body;
+    expect(d.lines.map((l: any) => [l.source, l.month, l.day, l.accountCode, l.sen])).toEqual([
+      ['estimate', '2026-11', null, '900-B003', 450_000], ['estimate', '2026-11', null, '900-S100', 21_000],
+    ]);
+    expect(d.totalSen).toBe(471_000);
+    const g = (await h.get('/departments/lines?view=ga&dbasis=actual&keys=team:FINANCE,900-P001&from=2026-11-01&to=2026-12-31')).body;
+    expect(g.lines.map((l: any) => [l.source, l.month, l.accountCode, l.team, l.sen])).toEqual([
+      ['ledger', '2026-11', '900-P001', null, 3_000], ['estimate', '2026-11', '900-S100', 'FINANCE', 82_000],
+      ['estimate', '2026-12', '900-P001', null, 3_000], ['estimate', '2026-12', '900-S100', 'FINANCE', 82_000],
+    ]);
+    expect(g.totalSen).toBe(3_000 + 82_000 + 3_000 + 82_000);
+    const sd = (await h.get('/departments/lines?view=sd&dbasis=actual&keys=900-T031&from=2026-12-01&to=2026-12-31')).body;
+    expect(sd.lines.map((l: any) => [l.source, l.sen])).toEqual([['estimate', 32_000]]);
+  });
+
+  test("on orders the month's commission bills replace the release, an estimated release too", async () => {
+    const h = harness(estimating());
+    const d = (await h.get(`/departments/dept?d=exhibition&dbasis=performance&${NOV_DEC}`)).body;
+    expect(leaf(d.tree.expenses, '900-C003').cells).toEqual({ '2026-11': 140_000 });
+    expect(d.estimated['900-C003']).toBeUndefined();
+    expect(d.perMonth.map((m: any) => m.expensesSen)).toEqual([21_000 + 450_000 + 140_000, 21_000 + 450_000]);
+    const lines = (await h.get(`/departments/lines?view=dept&d=exhibition&block=expenses&keys=900-C003&${NOV_DEC}`)).body;
+    expect(lines.lines.map((l: any) => [l.source, l.sen])).toEqual([['bill', 140_000]]);
+    const all = (await h.get(`/departments/all?${NOV_DEC}`)).body;
+    expect(all.summary.exhibition.expensesSen).toBe(611_000 + 471_000);
+    expect(all.estimated.exhibition).toBe((21_000 + 450_000) * 2);
+  });
+
+  test('an older month, or a range without the last two months, shows the books alone', async () => {
+    const h = harness(estimating());
+    const oct = 'from=2026-10-01&to=2026-10-31';
+    expect((await h.get(`/departments/dept?d=exhibition&dbasis=actual&${oct}`)).body.estimated).toEqual({});
+    expect((await h.get(`/departments/all?dbasis=actual&${oct}`)).body.estimated).toEqual({});
+    expect((await h.get(`/departments/unit?u=logistics&dbasis=actual&${oct}`)).body.estimated).toEqual({});
   });
 });

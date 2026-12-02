@@ -42,6 +42,9 @@ export type DeptNode = {
 };
 
 export type DeptBlock = 'tradingIncome' | 'costOfSales' | 'otherIncome' | 'expenses' | 'taxation';
+/** Per figure (an account, a team, a row) and month, the part that is an estimate: a monthly cost
+    nothing is recorded for yet, at last month's amount, never posted (owner 2026-12-02). */
+export type Estimated = Record<string, Record<string, number>>;
 /** A department's own P&L in a few figures: what it earns — its sales, or what the others
     pay it — what that income costs directly, its other income, its expenses, what it pays
     the other departments and its result. */
@@ -54,6 +57,8 @@ export type DepartmentsAll = DepartmentPlan & {
   total: DeptSummary;
   unassigned: { label: string; lines: Array<{ code: string; name: string; amountSen: number }> };
   logisticsProblem: string | null;
+  /** What each department's expenses hold of estimates (owner 2026-12-02); absent from an older server. */
+  estimated?: Partial<Record<DeptColumnKey, number>>;
 };
 
 export type GaTeam = 'DIRECTOR OFFICE' | 'FINANCE' | 'HR' | 'IT' | 'MANAGEMENT' | 'OTHER';
@@ -62,6 +67,8 @@ export type DepartmentsGa = {
   perMonth: Array<{ month: string; salesSen: number; shareSen: number; expenseSen: number; surplusSen: number }>;
   tree: DeptNode[];
   teams: Array<{ team: GaTeam; label: string; lines: Array<{ lineId: string; day: string; accountCode: string; notes: string | null; amountSen: number }> }>;
+  /** Keyed team:<TEAM> or an account's code (owner 2026-12-02); absent from an older server. */
+  estimated?: Estimated;
 };
 
 export type OpRegion = 'PG' | 'KL' | 'EM';
@@ -82,7 +89,7 @@ export type OpHow =
     Every row but the results is its lines added up (the server folds them so). */
 export type OpLine = {
   id: string; row: string; month: string; cells: OpCells;
-  src: 'ledger' | 'bill' | 'fair' | 'figure';
+  src: 'ledger' | 'bill' | 'fair' | 'figure' | 'estimate';
   day: string | null; ref: string | null; accountCode: string | null; accountName: string | null;
   text: string | null; party: string | null; how: OpHow | null;
 };
@@ -117,6 +124,8 @@ export type DepartmentView = {
   /** The selling department's supplier rebate rules (owner 2026-11-27); null on any other
       department; absent for the minute a newer screen reads an older server. */
   rebateRules?: SupplierRebateRule[] | null;
+  /** Keyed by account code (owner 2026-12-02); absent from an older server. */
+  estimated?: Estimated;
 };
 
 /** A supplier rebate tier: from this month's base (in sen), this rate (in basis points). */
@@ -140,6 +149,8 @@ export type DepartmentUnit = {
   regions: Array<{ code: OpRegion; name: string }>;
   lines: OpLine[];
   logisticsProblem: string | null;
+  /** Keyed by row (owner 2026-12-02); absent from an older server. */
+  estimated?: Estimated;
 };
 
 /** One line behind a figure of a department's P&L or G&A: a ledger line, the stock
@@ -148,7 +159,7 @@ export type DepartmentUnit = {
 export type DeptEntry = {
   id: string; month: string; day: string | null; accountCode: string; accountName: string | null;
   ref: string | null; text: string | null; dept: DeptKey; team: GaTeam | null; sen: number;
-  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate';
+  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate';
 };
 export type DeptLines = { lines: DeptEntry[]; totalSen: number };
 /** Which figure: the view, its column's months, the department and block, and the accounts
