@@ -582,12 +582,12 @@ export async function patchProject(
     deltaDays = out.deltaDays;
   }
 
-  // Auto-fill the fleet window from the event dates on confirm (owner 2026-10-31),
-  // so a confirmed project reaches the Delivery Planning board without re-keying
-  // setup/dismantle. Fill-only + confirmed-only (see project-fleet-dates.ts); only
-  // when the patch could newly enable it.
+  // Reconcile the fleet window against the event dates (owner 2026-10-31, extended
+  // 2026-12-02 to also MOVE a still auto-derived setup/dismantle date on reschedule,
+  // not just fill it on confirm; confirmed-only, hand-set dates preserved — see
+  // project-fleet-dates.ts). prevStart/prevEnd let a reschedule be told from a confirm.
   if ("status" in body || "start_date" in body || "end_date" in body) {
-    await applyProjectFleetDates(env, id);
+    await applyProjectFleetDates(env, id, { start_date: prevStart, end_date: prevEnd });
   }
 
   return {
