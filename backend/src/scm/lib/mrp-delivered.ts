@@ -33,7 +33,7 @@ import { orderSofaModuleRowsWithinBuilds, sortSoLinesByGroupRank, type RawSoDisp
 import { attributeUnlinkedDoLines, type CoverageSoLine, type UnlinkedDoLine } from './do-unlinked-coverage';
 import { paginateAll } from './paginate-all';
 
-export const MRP_DELIVERED_EMBED = 'do_lines:delivery_order_items(qty, shipped_from, delivery_order:delivery_orders(status))';
+export const MRP_DELIVERED_EMBED = 'do_lines:delivery_order_items(qty, delivery_order:delivery_orders(status))';
 
 type One<T> = T | T[] | null | undefined;
 const one = <T>(v: One<T>): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
@@ -47,7 +47,7 @@ export type MrpDemandLine = {
   qty: number | null;
   line_no: number | null;
   created_at: string | null;
-  do_lines?: Array<{ qty: number | null; shipped_from?: unknown; delivery_order: One<{ status: string | null }> }> | null;
+  do_lines?: Array<{ qty: number | null; delivery_order: One<{ status: string | null }> }> | null;
 };
 
 /** soDeliverableRemaining's line order: its read's `line_no ASC NULLS LAST,
@@ -80,19 +80,6 @@ export function linkedDeliveredFromEmbedded(lines: MrpDemandLine[]): Map<string,
       const parent = one(d.delivery_order);
       if (!parent || !doCountsAsDelivered(parent.status)) continue;
       out.set(l.id, (out.get(l.id) ?? 0) + Number(d.qty ?? 0));
-    }
-  }
-  return out;
-}
-
-/** Linked half, line by line, with each DO line's ship stamp (shipped_from). */
-export function linkedShippedFromEmbedded(lines: MrpDemandLine[]): Map<string, Array<{ qty: number | null; shippedFrom: unknown }>> {
-  const out = new Map<string, Array<{ qty: number | null; shippedFrom: unknown }>>();
-  for (const l of lines) {
-    for (const d of l.do_lines ?? []) {
-      const parent = one(d.delivery_order);
-      if (!parent || !doCountsAsDelivered(parent.status)) continue;
-      out.set(l.id, [...(out.get(l.id) ?? []), { qty: d.qty, shippedFrom: d.shipped_from ?? null }]);
     }
   }
   return out;
