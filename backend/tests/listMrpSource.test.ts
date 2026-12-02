@@ -233,7 +233,7 @@ describe('company scope', () => {
     const { sb, snapshots, reads } = world(tables(2));
     snapshots.mrp_list_snapshots.set(1, { result: { skus: [], sofaSets: [], co: 1 }, computed_at: new Date(T0).toISOString() });
     const got = await resolveListMrp(sb, ctx(2).c, false, () => T0);
-    expect(reads).toEqual([{ table: 'mrp_list_snapshots', companyId: 2, cols: 'computed_at' }]);
+    expect(reads).toEqual([{ table: 'mrp_list_snapshots', companyId: 2, cols: 'result, computed_at' }]);
     expect(got.meta.fallback).toBe('missing');
     expect((got.result as unknown as { co?: number }).co).toBeUndefined();
   });
@@ -266,8 +266,7 @@ describe('snapshot body held per isolate', () => {
     const first = await resolveListMrp(sb, ctx(2).c, false, () => T0);
     const second = await resolveListMrp(sb, ctx(2).c, false, () => T0 + 1_000);
 
-    expect(bodyReads(reads)).toBe(1);
-    expect(reads.filter((r) => r.cols === 'computed_at')).toHaveLength(2);
+    expect(reads.map((r) => r.cols)).toEqual(['result, computed_at', 'computed_at']);
     expect(second.meta).toEqual(first.meta);
     expect(second.result).toEqual(first.result);
   });
@@ -290,6 +289,18 @@ describe('snapshot body held per isolate', () => {
     await refreshListMrpSnapshot(sb, 2, NO_BUFFERS, new Date(T0 - 30_000).toISOString());
     await resolveListMrp(sb, ctx(2).c, false, () => T0);
     await resolveListMrp(sb, ctx(2).c, true, () => T0);
-    expect(reads.map((r) => r.cols)).toEqual(['computed_at', 'result, computed_at', 'result, computed_at']);
+    expect(reads.map((r) => r.cols)).toEqual(['result, computed_at', 'result, computed_at']);
+  });
+
+  it('a live run this isolate stored is held, so the next reader reads only computed_at', async () => {
+    const { sb, reads } = world(tables(2));
+    const { c, waited } = ctx(2);
+    await resolveListMrp(sb, c, false, () => T0);
+    await Promise.all(waited);
+    reads.length = 0;
+
+    const next = await resolveListMrp(sb, ctx(2).c, false, () => T0 + 1_000);
+    expect(reads.map((r) => r.cols)).toEqual(['computed_at']);
+    expect(next.meta).toMatchObject({ source: 'snapshot', asOf: new Date(T0).toISOString() });
   });
 });
