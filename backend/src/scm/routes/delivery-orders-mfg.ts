@@ -50,6 +50,7 @@ import { shippedDoSpecRefusal } from '../lib/do-spec-lock-check';
 import { doSpecLocked } from '../shared/do-spec-lock';
 import { returnDoUnitsAtCost, returnedAsInRow, describeFailedReturns, type DoUnitReturn } from '../lib/do-resync-return';
 import { canonicalVariantKey, computeVariantKey, isServiceLine, effectiveSoDelivery, type VariantAttrs } from '../shared';
+import { pickRackPlacements, type RackPlacementRow } from '../lib/doc-rack-sync';
 import { loadIncomingLines, subtractOutstanding, allocateExpectedBatches } from '../lib/do-live-allocator';
 import { loadCommittedShipments } from '../lib/committed-shipments';
 import { syncSoDeliveredFromDo } from '../lib/so-delivery-sync';
@@ -930,23 +931,19 @@ export async function stockOutDoLinesFromRacks(
     const rackById = new Map(rackRows.map((r) => [r.id, r]));
 
     const { data: placements } = await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items')
-      .select('id, rack_id, qty, stocked_in_date')
+      .select('id, rack_id, qty, variant_key, stocked_in_date')
       .in('rack_id', rackIds).eq('item_code', itemCode), companyId)
       .order('stocked_in_date', { ascending: true });
-    const placementRows = (placements ?? []) as Array<{ id: string; rack_id: string; qty: number; stocked_in_date: string }>;
-
-    let remaining = qty;
+    /* The same variant first, item code alone only when no rack holds it (owner 2026-12-02). */
+    const variantKey = computeVariantKey((it.item_group as string | null) ?? null, (it.variants as VariantAttrs | null) ?? null);
     const outByRack = new Map<string, number>();
-    for (const p of placementRows) {
-      if (remaining <= 0) break;
-      const take = Math.min(p.qty, remaining);
+    for (const { row: p, take } of pickRackPlacements((placements ?? []) as RackPlacementRow[], variantKey, qty)) {
       if (take >= p.qty) {
         await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').delete().eq('id', p.id), companyId);
       } else {
         await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').update({ qty: p.qty - take }).eq('id', p.id), companyId);
       }
       outByRack.set(p.rack_id, (outByRack.get(p.rack_id) ?? 0) + take);
-      remaining -= take;
     }
 
     if (outByRack.size === 0) {
@@ -964,6 +961,7 @@ export async function stockOutDoLinesFromRacks(
         rack_label: r?.rack ?? null,
         warehouse_id: r?.warehouse_id ?? warehouseId,
         item_code: itemCode,
+        variant_key: variantKey,
         product_name: (it.description as string | null) ?? null,
         source_doc_no: doNo,
         quantity: movedQty,
@@ -997,9 +995,9 @@ export async function returnDoRacksOnCancel(sb: any, deliveryOrderId: string, do
   if ((alreadyBack ?? 0) > 0) return;
 
   const { data: outs } = await sb.from('warehouse_rack_movements')
-    .select('rack_id, rack_label, warehouse_id, item_code, product_name, quantity')
+    .select('rack_id, rack_label, warehouse_id, item_code, variant_key, product_name, quantity')
     .eq('movement_type', 'STOCK_OUT').eq('source_doc_no', doNo).eq('reason', OUT_REASON);
-  const outRows = (outs ?? []) as Array<{ rack_id: string | null; rack_label: string | null; warehouse_id: string | null; item_code: string; product_name: string | null; quantity: number }>;
+  const outRows = (outs ?? []) as Array<{ rack_id: string | null; rack_label: string | null; warehouse_id: string | null; item_code: string; variant_key?: string | null; product_name: string | null; quantity: number }>;
   if (outRows.length === 0) return;
 
   const companyCol = companyId != null ? { company_id: companyId } : {};
@@ -1012,6 +1010,7 @@ export async function returnDoRacksOnCancel(sb: any, deliveryOrderId: string, do
         ...companyCol,
         rack_id: o.rack_id,
         item_code: o.item_code,
+        variant_key: o.variant_key ?? '',
         product_name: o.product_name,
         source_doc_no: doNo,
         qty: o.quantity,
@@ -1027,6 +1026,7 @@ export async function returnDoRacksOnCancel(sb: any, deliveryOrderId: string, do
       rack_label: o.rack_label,
       warehouse_id: o.warehouse_id,
       item_code: o.item_code,
+      variant_key: o.variant_key ?? '',
       product_name: o.product_name,
       source_doc_no: doNo,
       quantity: o.quantity,
