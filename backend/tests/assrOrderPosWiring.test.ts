@@ -29,16 +29,30 @@ const TABLES: Record<string, Row[]> = {
 };
 
 const requested: string[] = [];
+const EMBEDS: Record<string, { table: string; fk: string }> = {
+  so: { table: 'mfg_sales_order_items', fk: 'so_item_id' },
+  po: { table: 'purchase_orders', fk: 'purchase_order_id' },
+};
+
 function postgrest(url: URL): Row[] {
   const table = url.pathname.split('/').pop() ?? '';
-  let rows = TABLES[table] ?? [];
+  const select = url.searchParams.get('select') ?? '';
+  let rows = (TABLES[table] ?? []).map((r) => {
+    const out: Row = { ...r };
+    for (const [alias, e] of Object.entries(EMBEDS)) {
+      if (select.includes(`${alias}:${e.table}!inner(`)) out[alias] = TABLES[e.table]!.find((t) => t.id === r[e.fk]) ?? null;
+    }
+    return out;
+  }).filter((r) => Object.keys(EMBEDS).every((a) => !select.includes(`${a}:`) || r[a] != null));
+  const get = (r: Row, col: string) => (col.includes('.') ? (r[col.split('.')[0]!] as Row)[col.split('.')[1]!] : r[col]);
   for (const [col, raw] of url.searchParams) {
     if (col === 'select' || col === 'order') continue;
-    if (raw.startsWith('eq.')) rows = rows.filter((r) => String(r[col]) === raw.slice(3));
+    if (raw.startsWith('eq.')) rows = rows.filter((r) => String(get(r, col)) === raw.slice(3));
+    else if (raw.startsWith('neq.')) rows = rows.filter((r) => String(get(r, col)) !== raw.slice(4));
     else if (raw.startsWith('in.(')) {
       const vals = raw.slice(4, -1).split(',').map((v) => v.replace(/^"|"$/g, ''));
-      rows = rows.filter((r) => vals.includes(String(r[col])));
-    } else if (raw === 'not.is.null') rows = rows.filter((r) => r[col] != null);
+      rows = rows.filter((r) => vals.includes(String(get(r, col))));
+    } else if (raw === 'not.is.null') rows = rows.filter((r) => get(r, col) != null);
   }
   return rows;
 }
@@ -76,9 +90,10 @@ describe('Service Case reads carry order_pos', () => {
     const row = (r.data as Row[]).find((x) => x.id === 501);
     expect(row?.order_pos).toEqual([{ id: 'po-1', po_number: 'HC-PO-000777' }]);
     expect(row?.po_no).toBe('SVC-PO-9');
-    for (const t of ['mfg_sales_order_items', 'purchase_order_items', 'purchase_orders']) {
-      expect(requested.filter((q) => q.startsWith(`${t}?`)).every((q) => q.includes('company_id=eq.1'))).toBe(true);
-      expect(requested.some((q) => q.startsWith(`${t}?`))).toBe(true);
+    const links = requested.filter((q) => q.startsWith('purchase_order_items?'));
+    expect(links.length).toBeGreaterThan(0);
+    for (const col of ['company_id', 'so.company_id', 'po.company_id']) {
+      expect(links.every((q) => new URLSearchParams(q.split('?')[1]).get(col) === 'eq.1')).toBe(true);
     }
   });
 
