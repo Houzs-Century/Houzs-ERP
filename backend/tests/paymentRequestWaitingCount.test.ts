@@ -102,7 +102,6 @@ describe('payment requests waiting for Finance', () => {
     const reads: string[] = [];
     const r = await as(['scm.payment_voucher.create'], reads)();
     expect(r).toEqual({ status: 200, body: { count: 5 } });
-    /* One request per minute-poll for the plain cases, one per inner embed: three log rows, not five. */
     expect(reads).toHaveLength(3);
     /* The same answer the page reads off each request's stage. */
     const waiting = REQUESTS.filter((q) => q.company_id === CO).filter((q) => {

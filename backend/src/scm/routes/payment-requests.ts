@@ -309,8 +309,7 @@ export const waitingCountHandler = async (c: any): Promise<Response> => {
   if (!co.ok) return c.json({ count: 0 });
   const sb = c.get('supabase');
   const requests = (cols: string) => scopeToCompany(sb.from('acc_payment_requests').select(cols, { count: 'exact', head: true }), c);
-  /* A refund request waiting for its approval (owner 2026-11-27) is not Finance's yet.
-     The plain-column cases share one HEAD request: the badge polls every minute and each request is a billed Supabase log row. */
+  /* A refund request waiting for its approval (owner 2026-11-27) is not Finance's yet. */
   const counts = await Promise.all([
     requests('id').or('and(status.eq.SUBMITTED,or(refund_source_doc_no.is.null,refund_approved_at.not.is.null)),and(status.eq.VOUCHERED,ap_invoice_id.is.null,pv_id.is.null)'),
     requests('id, inv:ap_invoices!inner(status)').eq('status', 'VOUCHERED').eq('inv.status', 'CANCELLED'),
