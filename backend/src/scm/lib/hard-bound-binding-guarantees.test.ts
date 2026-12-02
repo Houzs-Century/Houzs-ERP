@@ -19,7 +19,7 @@ type Row = Record<string, any>;
 const RED = 'fabriccode=red';
 const bl = (id: string, over: Partial<BindLine> = {}): BindLine => ({
   id, docNo: `SO-${id}`, deliveryDate: '2026-12-01', itemCode: 'BF', variantKey: RED, warehouseId: 'W1',
-  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, ...over,
+  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, ...over,
 });
 const lt = (batchNo: string | null, qty: number, over: Partial<BatchLot> = {}): BatchLot => ({
   warehouseId: 'W1', itemCode: 'BF', variantKey: RED, batchNo, qty, receivedAt: '2026-10-01', ...over,
@@ -219,5 +219,91 @@ describe('2b. sticky in the pooled walk (2990 and every pooled line)', () => {
     const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
     expect(byId('line-held').stock_status).toBe('READY');
     expect(byId('line-older').stock_status).toBe('PENDING');
+  });
+});
+
+describe('6. once converted to a PO, hard binding from start to finish (owner 2026-12-02)', () => {
+  test('a soft-held line whose units a live PO now holds gives its stock back', () => {
+    const out = bindHardBoundBatches({
+      lines: [bl('converted', { heldQty: 1, currentBatch: 'HC-PO-STK', poQty: 1 }), bl('other', { deliveryDate: '2026-12-30' })],
+      lots: [lt('HC-PO-STK', 1)],
+      freeCap: new Map([[freeBatchKey('HC-PO-STK', 'BF'), 1]]),
+      poBatches: new Set(['HC-PO-STK']),
+    });
+    expect(out.get('converted')?.qtyReady).toBe(0);
+    expect(out.get('other')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-STK', via: 'free' });
+  });
+
+  test('only the part no PO holds may come from stock', () => {
+    const out = bindHardBoundBatches({
+      lines: [bl('half', { need: 2, heldQty: 2, poQty: 1 })],
+      lots: [lt(null, 2)],
+      freeCap: new Map(), poBatches: new Set(),
+    });
+    expect(out.get('half')?.qtyReady).toBe(1);
+  });
+
+  test('when the PO goods land, the line stands on them and needs no stock', () => {
+    const out = bindHardBoundBatches({
+      lines: [bl('a', { poQty: 1, ownBatches: ['HC-PO-OWN'] })],
+      lots: [lt('HC-PO-OWN', 1), lt(null, 1)],
+      freeCap: new Map(), poBatches: new Set(['HC-PO-OWN']),
+    });
+    expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-OWN', via: 'own' });
+  });
+
+  test('allocator: the converted line drops to PENDING and the unit goes to the next order; MRP covers it by its PO', async () => {
+    const conv = so('SO-CONV', '2026-12-10', 1);
+    const other = so('SO-OTHER', '2026-12-20', 1);
+    const convLine = { ...soLine('line-conv', conv, { fabricCode: 'RED' }, 'READY'), allocated_batch_no: 'HC-PO-STK' };
+    const sb = sharedWorld(1, {
+      orders: [conv, other],
+      lines: [convLine, soLine('line-other', other, { fabricCode: 'RED' })],
+      lots: [{ id: 'lot-stk', company_id: 1, warehouse_id: 'WH', item_code: CODE, variant_key: vk({ fabricCode: 'RED' }), batch_no: 'HC-PO-STK', qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+      pos: [{ id: 'po-stk', po_number: 'HC-PO-STK', company_id: 1 }, { id: 'po-new', po_number: 'HC-PO-NEW', company_id: 1 }],
+      poItems: [
+        { id: 'poi-stk', purchase_order_id: 'po-stk', item_code: CODE, item_group: 'bedframe', variants: { fabricCode: 'RED' }, so_item_id: null, qty: 1, received_qty: 1, company_id: 1,
+          po: { po_number: 'HC-PO-STK', status: 'RECEIVED', expected_at: null, purchase_location_id: 'WH', supplier_id: null } },
+        { id: 'poi-new', purchase_order_id: 'po-new', item_code: CODE, item_group: 'bedframe', variants: { fabricCode: 'RED' }, so_item_id: 'line-conv', qty: 1, received_qty: 0, company_id: 1,
+          po: { po_number: 'HC-PO-NEW', status: 'SUBMITTED', expected_at: '2026-12-05', purchase_location_id: 'WH', supplier_id: null } },
+      ],
+    });
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    const res = await recomputeSoStockAllocation(sb);
+    expect(res.ok).toBe(true);
+    const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+    expect(byId('line-conv').stock_status).toBe('PENDING');
+    expect(byId('line-conv').allocated_batch_no).toBeNull();
+    expect(byId('line-other').stock_status).toBe('READY');
+    expect(byId('line-other').allocated_batch_no).toBe('HC-PO-STK');
+    const planned = mrp.skus.flatMap((s) => s.lines).find((l) => l.soItemId === 'line-conv')!;
+    expect(planned.stockQty).toBe(0);
+    expect(planned.poNumber).toBe('HC-PO-NEW');
+    expect(planned.shortageQty).toBe(0);
+  });
+
+  test('a partly delivered line reaches free stock for its rest (qty 2, PO 1 delivered)', async () => {
+    const order = so('SO-PART', '2026-12-10', 1);
+    const line = { ...soLine('line-part', order, { fabricCode: 'RED' }), qty: 2, do_items: [{ id: 'doi-1', qty: 1, delivery_order_id: 'do-1' }] };
+    const sb = sharedWorld(1, {
+      orders: [order],
+      lines: [line],
+      lots: [{ id: 'lot-free', company_id: 1, warehouse_id: 'WH', item_code: CODE, variant_key: vk({ fabricCode: 'RED' }), batch_no: null, qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+      pos: [{ id: 'po-own', po_number: 'HC-PO-OWN', company_id: 1 }],
+      poItems: [{ id: 'poi-own', purchase_order_id: 'po-own', item_code: CODE, item_group: 'bedframe', variants: { fabricCode: 'RED' }, so_item_id: 'line-part', qty: 1, received_qty: 1, company_id: 1,
+        po: { po_number: 'HC-PO-OWN', status: 'RECEIVED', expected_at: null, purchase_location_id: 'WH', supplier_id: null } }],
+    });
+    sb.tables['delivery_orders'].push({ id: 'do-1', status: 'DELIVERED', company_id: 1 });
+    const res = await recomputeSoStockAllocation(sb);
+    expect(res.ok).toBe(true);
+    expect(sb.tables['mfg_sales_order_items'][0].stock_status).toBe('READY');
+  });
+
+  test('a CANCELLED or DRAFT PO holds nothing; a CLOSED one holds what it received', async () => {
+    const { linkedPoUnits } = await import('./hard-bound-batch-binding');
+    expect(linkedPoUnits('CANCELLED', 2, 0)).toBe(0);
+    expect(linkedPoUnits('DRAFT', 2, 0)).toBe(0);
+    expect(linkedPoUnits('SUBMITTED', 2, 0)).toBe(2);
+    expect(linkedPoUnits('CLOSED', 2, 1)).toBe(1);
   });
 });

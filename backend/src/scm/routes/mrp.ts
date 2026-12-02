@@ -767,7 +767,7 @@ export async function computeMrp(
     const isSofaDemand = (d: DemandRow): boolean =>
       (prodByCode.get(d.item_code)?.category ?? (String(d.item_group ?? '').toUpperCase().includes('SOFA') ? 'SOFA' : null)) === 'SOFA';
     const boundDemand = demand.filter((d) => isHardBoundLine(d.item_group, d.item_code) || isSofaDemand(d));
-    const hb = await loadHardBoundBatchInputs(sb, boundDemand.map((d) => d.item_code), (wh) => warehouseCanPromise(wh, nonSelling));
+    const hb = await loadHardBoundBatchInputs(sb, boundDemand.map((d) => d.item_code), (wh) => warehouseCanPromise(wh, nonSelling), boundDemand.map((d) => String(d.id)));
     const binds = bindHardBoundBatches({
       lines: boundDemand
         .map((d) => ({
@@ -777,6 +777,7 @@ export async function computeMrp(
           need: effQtyOf(d), ownBatches: hb.ownBatchesBySoItem.get(String(d.id)) ?? [],
           currentBatch: d.allocated_batch_no ?? null,
           heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null),
+          poQty: Math.max(0, (hb.poQtyBySoItem.get(String(d.id)) ?? 0) - deliveredOf(String(d.id))),
         })),
       lots: hb.lots,
       freeCap: hb.freeCap,
