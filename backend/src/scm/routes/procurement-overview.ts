@@ -93,7 +93,7 @@ async function cachedReport(c: Context<{ Bindings: Env; Variables: Variables }>)
     key: companyId == null ? null : procurementOverviewKey(companyId, p),
     softSeconds: PROCOV_SOFT_SECONDS,
     hardSeconds: PROCOV_HARD_SECONDS,
-    compute: () => buildProcurementOverview(c.get('supabase'), c, p),
+    compute: () => buildProcurementOverview(c.get('supabase'), c, p, null),
     cacheable: (r) => r.ok,
     waitUntil,
     refresh: wantsFresh(c),
@@ -139,6 +139,7 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
     let allOk = true;
     for (const companyId of MRP_REFRESH_COMPANY_IDS) {
       const ctx = { get: (k: string) => (k === 'companyId' ? companyId : undefined) };
+      const reads: SharedReads = new Map();
       for (const p of views) {
         const key = procurementOverviewKey(companyId, p);
         try {
@@ -148,7 +149,7 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
             console.log(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo} unchanged, kept`);
             continue;
           }
-          const r = await buildProcurementOverview(sb, ctx, p);
+          const r = await buildProcurementOverview(sb, ctx, p, reads);
           if (r.ok) await writeSwr(kv, key, r, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
           else { allOk = false; console.error(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo}`, r.body.reason); }
         } catch (e) {
@@ -161,29 +162,39 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
   });
 }
 
-/** The report itself, for the route and the cron alike: `ctx` carries only the company. */
+/** Reads one cron tick shares between the views it builds for one company, keyed by every input a read depends on. */
+export type SharedReads = Map<string, Promise<unknown>>;
+
+const sharedRead = <T>(reads: SharedReads | null, key: string, read: () => Promise<T>): Promise<T> => {
+  if (!reads) return read();
+  if (!reads.has(key)) reads.set(key, read());
+  return reads.get(key) as Promise<T>;
+};
+
+/** The report itself, for the route and the cron alike: `ctx` carries only the company; `reads` is the cron's per-company share (null on the route). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client every SCM read helper takes (companyScope.ts header)
-export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p: ProcurementOverviewParams): Promise<ProcurementOverviewResult> {
+export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p: ProcurementOverviewParams, reads: SharedReads | null): Promise<ProcurementOverviewResult> {
   const { today, from, to, basis, dueTo, scope } = p;
   const windowStart = new Date(Date.parse(`${to}T00:00:00Z`) - 365 * 86400000).toISOString().slice(0, 10);
   const fail = (what: string, e: { message: string }): ProcurementOverviewResult => ({ ok: false, body: { error: 'load_failed', reason: `${what}: ${e.message}` } });
 
-  const pos = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('purchase_orders')
+  const once = <T>(key: string, read: () => Promise<T>) => sharedRead(reads, `${key}|${to}`, read);
+  const pos = await once('pos', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('purchase_orders')
     .select('id, po_number, po_date, supplier_id, expected_at').gte('po_date', windowStart).lte('po_date', to)
-    .not('status', 'in', '("DRAFT","CANCELLED")'), ctx).order('id').range(f, t));
+    .not('status', 'in', '("DRAFT","CANCELLED")'), ctx).order('id').range(f, t)));
   if (pos.error) return fail('purchase orders', pos.error);
   const poById = new Map((pos.data ?? []).map((r) => [String(r.id), r]));
   const one = (x: unknown) => (Array.isArray(x) ? x[0] : x) as Row | null | undefined;
-  const itemsAll = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('purchase_order_items')
+  const itemsAll = await once('poLines', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('purchase_order_items')
     .select('id, purchase_order_id, item_code, item_group, description, qty, received_qty, unit_price_sen, line_total_sen, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, so_item_id, po:purchase_orders!inner(po_date, status), si:mfg_sales_order_items(doc_no, so:mfg_sales_orders(customer_delivery_date, amended_delivery_date))')
-    .gte('po.po_date', windowStart).lte('po.po_date', to).not('po.status', 'in', '("DRAFT","CANCELLED")'), ctx).order('id').range(f, t));
+    .gte('po.po_date', windowStart).lte('po.po_date', to).not('po.status', 'in', '("DRAFT","CANCELLED")'), ctx).order('id').range(f, t)));
   if (itemsAll.error) return fail('PO lines', itemsAll.error);
   const items = { data: (itemsAll.data ?? []).filter((r) => poById.has(String(r.purchase_order_id))) };
   const itemIds = new Set(items.data.map((r) => String(r.id)));
 
-  const grnAll = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('grn_items')
+  const grnAll = await once('grnLines', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('grn_items')
     .select('grn_id, purchase_order_item_id, qty_received, qty_rejected, grn:grns!inner(received_at, status)')
-    .not('purchase_order_item_id', 'is', null).gte('grn.received_at', windowStart), ctx).order('id').range(f, t));
+    .not('purchase_order_item_id', 'is', null).gte('grn.received_at', windowStart), ctx).order('id').range(f, t)));
   if (grnAll.error) return fail('goods received lines', grnAll.error);
   const receiptsByLine = new Map<string, PLine['receipts']>();
   for (const g of grnAll.data ?? []) {
@@ -204,15 +215,15 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
     if (so) needOfSo.set(String(si.doc_no), day(so.amended_delivery_date) ?? day(so.customer_delivery_date));
   }
 
-  const sups = await chunkIn<Row>([...new Set((pos.data ?? []).map((r) => str(r.supplier_id)).filter((x): x is string => !!x))], (b, f, t) =>
-    scopeToCompany(sb.from('suppliers').select('id, name').in('id', b), ctx).order('id').range(f, t));
+  const sups = await once('suppliers', () => chunkIn<Row>([...new Set((pos.data ?? []).map((r) => str(r.supplier_id)).filter((x): x is string => !!x))], (b, f, t) =>
+    scopeToCompany(sb.from('suppliers').select('id, name').in('id', b), ctx).order('id').range(f, t)));
   if (sups.error) return fail('suppliers', sups.error);
   const supName = new Map(sups.data.map((r) => [String(r.id), String(r.name ?? '—')]));
-  const prods = await chunkIn<Row>([...new Set(items.data.map((r) => str(r.item_code)).filter((x): x is string => !!x))], (b, f, t) =>
-    scopeToCompany(sb.from('mfg_products').select('code, category').in('code', b), ctx).order('code').range(f, t));
+  const prods = await once('products', () => chunkIn<Row>([...new Set(items.data.map((r) => str(r.item_code)).filter((x): x is string => !!x))], (b, f, t) =>
+    scopeToCompany(sb.from('mfg_products').select('code, category').in('code', b), ctx).order('code').range(f, t)));
   if (prods.error) return fail('products', prods.error);
   const prodCat = new Map(prods.data.map((r) => [String(r.code), str(r.category)]));
-  const settings = await scopeToCompany(sb.from('mrp_category_lead_times').select('category, lead_days, warehouse_id'), ctx);
+  const settings = await once('leadTimes', async () => scopeToCompany(sb.from('mrp_category_lead_times').select('category, lead_days, warehouse_id'), ctx) as Promise<{ data: Row[] | null; error: { message: string } | null }>);
   if (settings.error) return fail('lead time settings', settings.error);
   const currentLead: Record<string, number> = {};
   const leadOverrides: Record<string, Array<{ warehouseId: string; days: number }>> = {};
@@ -222,12 +233,12 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
     else (leadOverrides[k] ??= []).push({ warehouseId: String(s.warehouse_id), days: num(s.lead_days) });
   }
 
-  const pis = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('purchase_invoices')
+  const pis = await once(`bills|${from}`, () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('purchase_invoices')
     .select('id, supplier_id, total_sen').gte('invoice_date', from).lte('invoice_date', to)
-    .not('status', 'in', '("DRAFT","CANCELLED")'), ctx).order('id').range(f, t));
+    .not('status', 'in', '("DRAFT","CANCELLED")'), ctx).order('id').range(f, t)));
   if (pis.error) return fail('supplier bills', pis.error);
-  const piLines = await chunkIn<Row>((pis.data ?? []).map((r) => String(r.id)), (b, f, t) => scopeToCompany(sb.from('purchase_invoice_items')
-    .select('purchase_invoice_id, item_code, item_group, line_total_sen').in('purchase_invoice_id', b), ctx).order('id').range(f, t));
+  const piLines = await once(`billLines|${from}`, () => chunkIn<Row>((pis.data ?? []).map((r) => String(r.id)), (b, f, t) => scopeToCompany(sb.from('purchase_invoice_items')
+    .select('purchase_invoice_id, item_code, item_group, line_total_sen').in('purchase_invoice_id', b), ctx).order('id').range(f, t)));
   if (piLines.error) return fail('supplier bill lines', piLines.error);
   const piSupIds = [...new Set((pis.data ?? []).map((r) => str(r.supplier_id)).filter((x): x is string => !!x && !supName.has(x)))];
   if (piSupIds.length) {
@@ -254,8 +265,8 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const stockLineIds = items.data.filter((r) => !r.so_item_id && (receiptsByLine.get(String(r.id)) ?? []).length > 0).map((r) => String(r.id));
   const derivedNeed = new Map<string, string>();
   const keepNeed = (poItemId: string, d: string | null) => { if (d && (!derivedNeed.has(poItemId) || d < (derivedNeed.get(poItemId) as string))) derivedNeed.set(poItemId, d); };
-  const stored = await chunkIn<Row>(stockLineIds, (b, f, t) => scopeToCompany(sb.from('po_receipt_so_assignments')
-    .select('purchase_order_item_id, need_date').in('purchase_order_item_id', b), ctx).order('id').range(f, t));
+  const stored = await once('storedNeeds', () => chunkIn<Row>(stockLineIds, (b, f, t) => scopeToCompany(sb.from('po_receipt_so_assignments')
+    .select('purchase_order_item_id, need_date').in('purchase_order_item_id', b), ctx).order('id').range(f, t)));
   if (stored.error) return fail('receipt assignments', stored.error);
   for (const a of stored.data) keepNeed(String(a.purchase_order_item_id), day(a.need_date));
   const storedLines = new Set(stored.data.map((a) => String(a.purchase_order_item_id)));
@@ -264,7 +275,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
     const receipts: ReceiptForSo[] = toEstimate.flatMap((r) => (receiptsByLine.get(String(r.id)) ?? []).filter((x) => x.qty > 0)
       .map((x, i) => ({ key: `${String(r.id)}|${i}`, grnId: '', poItemId: String(r.id), itemCode: String(r.item_code), qty: x.qty, receivedAt: x.date })));
     try {
-      const demand = await loadStockDemand(sb, activeCompanyId(ctx) as number, [...new Set(receipts.map((x) => x.itemCode))], today, true);
+      const demand = await once('stockDemand', () => loadStockDemand(sb, activeCompanyId(ctx) as number, [...new Set(receipts.map((x) => x.itemCode))], today, true));
       for (const a of allocateReceipts(receipts, demand)) keepNeed(a.poItemId, a.needDate);
     } catch (e) { return fail('stock demand', e as { message: string }); }
   }
@@ -287,12 +298,12 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
     }];
   });
 
-  const stock = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('v_inventory_value')
+  const stock = await once('stock', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('v_inventory_value')
     .select('warehouse_id, warehouse_code, item_code, variant_key, product_name, qty_on_hand, value_sen').gt('qty_on_hand', 0), ctx)
-    .order('warehouse_id').order('item_code').order('variant_key').range(f, t));
+    .order('warehouse_id').order('item_code').order('variant_key').range(f, t)));
   if (stock.error) return fail('stock on hand', stock.error);
-  const moves = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('inventory_movements')
-    .select('warehouse_id, item_code, variant_key, movement_type, movement_date, created_at, total_cost_sen, qty'), ctx).order('id').range(f, t));
+  const moves = await once('moves', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('inventory_movements')
+    .select('warehouse_id, item_code, variant_key, movement_type, movement_date, created_at, total_cost_sen'), ctx).order('id').range(f, t)));
   if (moves.error) return fail('stock movements', moves.error);
   const keyOf = (r: Row) => `${String(r.warehouse_id)}|${String(r.item_code)}|${String(r.variant_key ?? '')}`;
   const lastOut = new Map<string, string>(); const firstMove = new Map<string, string>();
@@ -312,22 +323,22 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
      by default, or leave out display (display + showroom) and service, or one
      kind alone. Kinds come from warehouses.type: warehouse, display (display
      and showroom), service, others. */
-  const whs = await scopeToCompany(sb.from('warehouses').select('id, code, type'), ctx);
+  const whs = await once('warehouses', async () => scopeToCompany(sb.from('warehouses').select('id, code, type'), ctx) as Promise<{ data: Row[] | null; error: { message: string } | null }>);
   if (whs.error) return fail('warehouses', whs.error);
   const whCode = new Map((whs.data as Row[]).map((w) => [String(w.id), String(w.code ?? '—')]));
   const kindOf = new Map<string, LocationKind>((whs.data as Row[]).map((w): [string, LocationKind] => [String(w.id), locationKindOf(str(w.type))]));
   const inScope = (warehouseId: unknown) => stockScopeKeeps(scope, kindOf.get(String(warehouseId)) ?? 'others');
   const outOfScope = (r: Row) => !inScope(r.warehouse_id);
   const heldCodes = new Set((stock.data ?? []).map((r) => String(r.item_code)));
-  const od = await loadOpenDemand(sb, (q) => scopeToCompany(q, ctx), (code) => heldCodes.has(code));
+  const od = await once('openDemand', () => loadOpenDemand(sb, (q) => scopeToCompany(q, ctx), (code) => heldCodes.has(code)));
   if (!od.ok) return fail(od.what, od.error);
   const openDemand = od.demand;
   /* When each item / variant last came in, so the buffer and dead lists say
      how long the stock has sat (owner 2026-10-19). */
   const lastIn = new Map<string, string>();
   const keep = (k: string, d: string | null) => { if (d && (!lastIn.has(k) || d > (lastIn.get(k) as string))) lastIn.set(k, d); };
-  const lots = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('inventory_lots')
-    .select('item_code, variant_key, received_at, warehouse_id, batch_no').gt('qty_remaining', 0), ctx).order('id').range(f, t));
+  const lots = await once('lots', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('inventory_lots')
+    .select('item_code, variant_key, received_at, warehouse_id, batch_no').gt('qty_remaining', 0), ctx).order('id').range(f, t)));
   if (lots.error) return fail('stock lots', lots.error);
   const batchesAt = new Map<string, Set<string>>();
   for (const l of lots.data ?? []) {
@@ -372,11 +383,11 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
     if (!d || d < turnFrom || d > today) return [];
     return [{ warehouse: whCode.get(String(m.warehouse_id)) ?? '—', category: catOf(m), costSen: num(m.total_cost_sen), zeroCost: !num(m.total_cost_sen) }];
   });
-  const periodSos = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('mfg_sales_orders')
-    .select('doc_no').gte('so_date', from).lte('so_date', to).not('status', 'in', '("DRAFT","CANCELLED")'), ctx).order('doc_no').range(f, t));
+  const periodSos = await once(`periodSos|${from}`, () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('mfg_sales_orders')
+    .select('doc_no').gte('so_date', from).lte('so_date', to).not('status', 'in', '("DRAFT","CANCELLED")'), ctx).order('doc_no').range(f, t)));
   if (periodSos.error) return fail('sales orders in the period', periodSos.error);
-  const soLines = await chunkIn<Row>((periodSos.data ?? []).map((r) => String(r.doc_no)), (b, f, t) => scopeToCompany(sb.from('mfg_sales_order_items')
-    .select('item_code, item_group, description, qty, total_sen, cancelled').in('doc_no', b), ctx).order('id').range(f, t));
+  const soLines = await once(`periodSoLines|${from}`, () => chunkIn<Row>((periodSos.data ?? []).map((r) => String(r.doc_no)), (b, f, t) => scopeToCompany(sb.from('mfg_sales_order_items')
+    .select('item_code, item_group, description, qty, total_sen, cancelled').in('doc_no', b), ctx).order('id').range(f, t)));
   const isService = (r: Row) => String(r.item_group ?? '').toLowerCase() === 'service' || String(r.item_code ?? '').toUpperCase().startsWith('SVC-')
     || prodCat.get(String(r.item_code ?? '')) === 'SERVICE';
   const modelOf = (code: string, category: string) => (category === 'SOFA' ? code.split('-')[0] || code : code);
