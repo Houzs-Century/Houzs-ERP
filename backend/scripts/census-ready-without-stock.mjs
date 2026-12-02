@@ -482,6 +482,64 @@ try {
     out(`${x.b.row.doc_no} | ${x.b.bind.itemCode} | ${x.b.bind.variantKey || "-"} | ${x.lotVk || "-"} | ${String(x.b.row.stock_status ?? "-")} | ${statusOf(got, x.b.bind.need)}`);
   }
   if (canonOnly.length > LIMIT) out(`... ${canonOnly.length - LIMIT} more (raise LIMIT to list them)`);
+  out("");
+
+  // Section 7: status, previous rule -> this rule (1A + 2A), every bound line, sofa sets included.
+  const eligibleBound = bound.filter((b) => b.eligible);
+  const nonSofa = eligibleBound.filter((b) => !isSofa(b.row));
+  const ownOnly = bindHardBoundBatches({ lines: nonSofa.map((b) => ({ ...b.bind, ownBatches: b.oldOwn, poQty: b.bind.need })), lots: sellingLots, freeCap: freeCapPrev, poBatches });
+  const ownGot = new Map([...ownOnly].map(([id, r]) => [id, r.qtyReady]));
+  const prevNonSofa = bindHardBoundBatches({
+    lines: nonSofa.map((b) => ({ ...b.bind, ownBatches: b.oldOwn, poQty: Math.max(0, b.oldPoQty - (ownGot.get(b.bind.id) ?? 0)) })),
+    lots: sellingLots, freeCap: freeCapPrev, poBatches,
+  });
+  const setsOf = (pick) => {
+    const m = new Map();
+    for (const b of eligibleBound.filter((x) => isSofa(x.row))) {
+      const key = `${b.bind.warehouseId ?? "-"}|${sofaSetKey(b.row.doc_no, b.bind.itemCode)}`;
+      const g = m.get(key) ?? { key, docNo: b.row.doc_no, deliveryDate: b.bind.deliveryDate, warehouseId: b.bind.warehouseId, lines: [] };
+      g.lines.push(pick(b));
+      m.set(key, g);
+    }
+    return [...m.values()];
+  };
+  const sofaLineOf = (b, ownBatchesX, poQtyX) => ({
+    id: b.bind.id, itemCode: b.bind.itemCode, variantKey: b.bind.variantKey, need: b.bind.need,
+    ownBatches: ownBatchesX, currentBatch: b.bind.currentBatch, heldQty: b.bind.heldQty, poQty: poQtyX,
+  });
+  const prevSofa = bindHouzsSofaSets({ sets: setsOf((b) => sofaLineOf(b, b.oldOwn, b.oldPoQty + (b.oldOwn.length > 0 ? 1 : 0))), lots: sellingLots, freeCap: freeCapPrev, poBatches });
+  const nextSofa = bindHouzsSofaSets({ sets: setsOf((b) => sofaLineOf(b, b.bind.ownBatches, b.bind.poQty)), lots: sellingLots, freeCap, poBatches });
+  const moved = [];
+  for (const b of eligibleBound) {
+    const sofaLine = isSofa(b.row);
+    const was = Math.min((sofaLine ? prevSofa : prevNonSofa).get(b.bind.id)?.qtyReady ?? 0, b.bind.need);
+    const now = Math.min((sofaLine ? nextSofa : binds).get(b.bind.id)?.qtyReady ?? 0, b.bind.need);
+    const from = statusOf(was, b.bind.need);
+    const to = statusOf(now, b.bind.need);
+    if (from !== to) moved.push({ b, from, to, sofa: sofaLine });
+  }
+  const byMove = new Map();
+  for (const x of moved) {
+    const k = `${x.from} -> ${x.to}${x.sofa ? " (sofa)" : ""}`;
+    byMove.set(k, (byMove.get(k) ?? 0) + 1);
+  }
+  notice(`company ${CO}: 1A+2A - ${moved.length} of ${eligibleBound.length} eligible bound line(s) change status (previous rule -> this rule); ${mismatchedLinks.length} live PO link(s) are of a variant their line no longer wants.`);
+  for (const [k, n] of [...byMove].sort((p, q) => q[1] - p[1])) out(`  ${String(n).padStart(5)}  ${k}`);
+  out("");
+  out("1A+2A: doc_no | item_code | variant | warehouse | previous -> this rule | linked PO(s) | own batch previous -> now");
+  for (const x of moved.slice(0, LIMIT)) {
+    const wh = whById.get(x.b.bind.warehouseId)?.code ?? x.b.bind.warehouseId ?? "-";
+    out(`${x.b.row.doc_no} | ${x.b.bind.itemCode} | ${x.b.bind.variantKey || "-"} | ${wh} | ${x.from} -> ${x.to} | ${(poNosBy.get(x.b.bind.id) ?? []).join(", ") || "-"} | ${x.b.oldOwn.join(", ") || "-"} -> ${x.b.bind.ownBatches.join(", ") || "-"}`);
+  }
+  if (moved.length > LIMIT) out(`... ${moved.length - LIMIT} more (raise LIMIT to list them)`);
+  out("");
+  out("2A variant: doc_no | item_code | line variant | PO | PO variant");
+  const lineById = new Map(lines.map((l) => [l.id, l]));
+  for (const r of mismatchedLinks.slice(0, LIMIT)) {
+    const l = lineById.get(r.soItemId);
+    out(`${l?.doc_no ?? r.soItemId} | ${l?.item_code ?? "-"} | ${lineVariant.get(r.soItemId) || "-"} | ${r.poNumber ?? "-"} | ${r.poVariantKey || "-"}`);
+  }
+  if (mismatchedLinks.length > LIMIT) out(`... ${mismatchedLinks.length - LIMIT} more (raise LIMIT to list them)`);
 } finally {
   await pg.end({ timeout: 5 });
 }
