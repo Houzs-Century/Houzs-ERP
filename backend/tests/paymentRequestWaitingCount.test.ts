@@ -38,6 +38,30 @@ const REQUESTS: Row[] = [
 const VOUCHERS: Record<string, string> = { 'pv-1': 'DRAFT', 'pv-2': 'CANCELLED' };
 const INVOICES: Record<string, string> = { 'api-1': 'POSTED', 'api-2': 'CANCELLED' };
 
+/* PostgREST's or=(…) for the terms the handler sends: eq, is.null, not.is.null, nested and()/or(). */
+function orFilter(expr: string, every = false): (r: Row) => boolean {
+  const terms: string[] = [];
+  let cur = '', depth = 0;
+  for (const ch of expr) {
+    if (ch === ',' && depth === 0) { terms.push(cur); cur = ''; continue; }
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    cur += ch;
+  }
+  terms.push(cur);
+  const fs = terms.map((t): ((r: Row) => boolean) => {
+    const nested = /^(and|or)\((.*)\)$/.exec(t);
+    if (nested) return orFilter(nested[2]!, nested[1] === 'and');
+    const [col, ...rest] = t.split('.');
+    const op = rest.join('.');
+    if (op === 'is.null') return (r) => (r[col!] ?? null) === null;
+    if (op === 'not.is.null') return (r) => (r[col!] ?? null) !== null;
+    if (op.startsWith('eq.')) return (r) => r[col!] === op.slice(3);
+    throw new Error(`orFilter: ${t} is not implemented`);
+  });
+  return every ? (r) => fs.every((f) => f(r)) : (r) => fs.some((f) => f(r));
+}
+
 /* The handler's query shape, answered from the fixtures. */
 function fakeSb(reads: string[]) {
   return {
@@ -63,6 +87,7 @@ function fakeSb(reads: string[]) {
           filters.push((r) => (r[col] ?? null) !== val);
           return q;
         },
+        or(expr: string) { filters.push(orFilter(expr)); return q; },
         then(resolve: (v: { count: number; error: null }) => unknown) {
           let rows = REQUESTS.slice();
           /* An inner embed keeps only the rows whose embedded row exists. */
@@ -100,6 +125,8 @@ describe('payment requests waiting for Finance', () => {
     const reads: string[] = [];
     const r = await as(['scm.payment_voucher.create'], reads)();
     expect(r).toEqual({ status: 200, body: { count: 5 } });
+    /* One request per minute-poll for the plain cases, one per inner embed: three log rows, not five. */
+    expect(reads).toHaveLength(3);
     /* The same answer the page reads off each request's stage. */
     const waiting = REQUESTS.filter((q) => q.company_id === CO).filter((q) => {
       const inv = q.ap_invoice_id ? { id: String(q.ap_invoice_id), status: INVOICES[String(q.ap_invoice_id)] } : null;
