@@ -44,6 +44,38 @@ export type ListMrp = { result: MrpResult | null; meta: ListMrpMeta };
 
 export type ListMrpDecision = { use: 'snapshot' } | { use: 'live'; reason: ListMrpFallback };
 
+type ListMrpSnapshot = { result: MrpResult; computedAt: string };
+
+const snapshotBodies = new Map<number, ListMrpSnapshot>();
+const bodyReadsInFlight = new Map<number, Promise<ListMrpSnapshot | null>>();
+
+/** Test hook: drop every snapshot body this isolate holds. */
+export function forgetListMrpSnapshotBodies(): void {
+  snapshotBodies.clear();
+  bodyReadsInFlight.clear();
+}
+
+async function readListMrpSnapshotWithHeldBody(sb: any, companyId: number | null): Promise<ListMrpSnapshot | null> {
+  if (companyId == null) return null;
+  const held = snapshotBodies.get(companyId);
+  if (held) {
+    const { data, error } = await sb.from('mrp_list_snapshots')
+      .select('computed_at')
+      .eq('company_id', companyId)
+      .maybeSingle();
+    if (error || !data) return null;
+    if (held.computedAt === data.computed_at) return held;
+  }
+  let read = bodyReadsInFlight.get(companyId);
+  if (!read) {
+    read = readListMrpSnapshot(sb, companyId).finally(() => bodyReadsInFlight.delete(companyId));
+    bodyReadsInFlight.set(companyId, read);
+  }
+  const snap = await read;
+  if (snap) snapshotBodies.set(companyId, snap);
+  return snap;
+}
+
 /** PURE. Snapshot or live, from the snapshot's age and whether Refresh was asked. */
 export function decideListMrp(computedAt: string | null, refresh: boolean, nowMs: number): ListMrpDecision {
   const t = computedAt ? Date.parse(computedAt) : NaN;
@@ -71,8 +103,8 @@ export async function resolveListMrp(
   now: () => number = Date.now,
 ): Promise<ListMrp> {
   const companyId: number | null = activeCompanyId(c) ?? null;
-  let snap: { result: MrpResult; computedAt: string } | null = null;
-  try { snap = await readListMrpSnapshot(sb, companyId); } catch { snap = null; }
+  let snap: ListMrpSnapshot | null = null;
+  try { snap = await (refresh ? readListMrpSnapshot(sb, companyId) : readListMrpSnapshotWithHeldBody(sb, companyId)); } catch { snap = null; }
 
   const decision = decideListMrp(snap?.computedAt ?? null, refresh, now());
   if (decision.use === 'snapshot' && snap) {
@@ -91,8 +123,10 @@ export async function resolveListMrp(
 
   if (companyId != null && MRP_REFRESH_COMPANY_IDS.includes(companyId)
       && (!snap || Date.parse(snap.computedAt) < run.startedAt)) {
-    const store = storeListMrpSnapshot(sb, companyId, result, asOf).catch((e: unknown) => {
-      // eslint-disable-next-line no-console
+    const store = storeListMrpSnapshot(sb, companyId, result, asOf).then(() => {
+      snapshotBodies.set(companyId, { result, computedAt: asOf });
+    }).catch((e: unknown) => {
+      // eslint-disable-next-line no-console -- a failed store must show in Worker logs; the list still answers from the live run
       console.error(`[mrp-list-snapshot] store company=${companyId}`, e);
     });
     try { c.executionCtx.waitUntil(store); } catch { }
