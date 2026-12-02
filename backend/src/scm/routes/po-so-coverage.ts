@@ -16,7 +16,9 @@
 //                 (batch_no = PO number): that DO line's SO, newest DO first,
 //                 with qty. lib/po-goods-trace.ts over the shared ledger.
 //   2. reserved — units on the shelf pinned by a live READY SO line
-//                 (allocated_batch_no = PO number; lib/ready-batch-claims.ts).
+//                 (allocated_batch_no = PO number; lib/ready-batch-claims.ts),
+//                 or, company 1, a hard-bound line READY / PARTIAL on this, its
+//                 own received PO with no other batch pin (ownPoReadyClaims).
 //   3. open qty — MRP's floating answer (computeMrp inverted by
 //                 mrpReverseCoverage, the exact reverse of the SO detail's
 //                 Assigned PO); when MRP has none and units are still to come,
