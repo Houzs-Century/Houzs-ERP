@@ -105,9 +105,7 @@ import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../share
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
 import { bindHardBoundBatches, heldQtyOf, loadHardBoundBatchInputs, ownPoQtyLeft, shippedOffOwnPo, type ShippedDoLine, type BatchBind } from '../lib/hard-bound-batch-binding';
 import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
-import { isOwnBatchPo, ownBatchClaims } from '../lib/pooled-own-batch';
 import { sofaSetKey } from '../shared/sofa-set-identity';
-import type { SofaBatchStock } from '../lib/sofa-set-coverage';
 import { loadNonSellingWarehouses, warehouseCanPromise } from '../lib/non-selling-warehouse';
 import { variantTrackedCompany } from '../lib/binding-mode';
 
@@ -859,37 +857,6 @@ export async function computeMrp(
       ?? (d as unknown as Record<string, string | null>).allocatedBatchNo ?? null,
     remainingQty: effQtyOf(d),
   })));
-  /* COMPANY 2 LINKED LINES (owner 2026-12-02, 3A): pooled on goods on hand; a
-     line's own PO batch on hand is claimed ahead of the date walk, the same
-     claim the stored allocator makes (lib/pooled-own-batch.ts). The claim rides
-     the bucket reserve, so it never exceeds what the bucket holds. */
-  let batchedLots: SofaBatchStock | null = null;
-  if (!boundCompany) {
-    const ownPos = new Map<string, string[]>();
-    for (const r of (poRaw ?? []) as unknown as PoLineRow[]) {
-      if (!r.so_item_id || !r.po || !isOwnBatchPo(r.po.status, r.received_qty)) continue;
-      const sid = String(r.so_item_id);
-      ownPos.set(sid, [...new Set([...(ownPos.get(sid) ?? []), r.po.po_number])]);
-    }
-    const owners = demand.filter((d) => ownPos.has(String(d.id)) && isHardBoundLine(d.item_group, d.item_code) && !isSofaDemand(d));
-    if (owners.length > 0) {
-      const sofaCodes = demand.filter(isSofaDemand).map((d) => d.item_code);
-      batchedLots = await loadSofaBatchStock(sb, [...new Set([...owners.map((d) => d.item_code), ...sofaCodes])]);
-      const claims = ownBatchClaims(owners.map((d) => ({
-        id: String(d.id), docNo: d.doc_no,
-        deliveryDate: d.so ? effectiveSoDelivery({ customer_delivery_date: d.so.customer_delivery_date, amended_delivery_date: d.so.amended_delivery_date }) : null,
-        warehouseId: d.warehouse_id ?? null, itemCode: d.item_code, variantKey: variantKeyOf(d.item_group, d.variants),
-        need: effQtyOf(d), ownBatches: ownPos.get(String(d.id)) ?? [],
-      })), batchedLots);
-      for (const d of owners) {
-        const q = claims.get(String(d.id)) ?? 0;
-        if (q <= 0) continue;
-        const bk = bucketOf(d.warehouse_id ?? null, d.item_code, variantKeyOf(d.item_group, d.variants));
-        batchClaims.qtyByLine.set(d.id, (batchClaims.qtyByLine.get(d.id) ?? 0) + q);
-        batchClaims.qtyByBucket.set(bk, (batchClaims.qtyByBucket.get(bk) ?? 0) + q);
-      }
-    }
-  }
 
   const supplierNameById = new Map<string, string>();
   if (poSupplierIds.size > 0) {
@@ -1271,7 +1238,7 @@ export async function computeMrp(
         });
       }
     }
-    const lots = batchedLots ?? await loadSofaBatchStock(sb, [...new Set(setLines.map((l) => l.code))]);
+    const lots = await loadSofaBatchStock(sb, [...new Set(setLines.map((l) => l.code))]);
     /* A bucket's OWN PO lines only (no '' fallback — owner 2026-08-16), cloned
        so the walk's decrements never touch the shared map. */
     const poByBucket = new Map<string, SofaSetPoSupply[]>();
