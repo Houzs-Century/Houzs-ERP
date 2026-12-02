@@ -61,7 +61,7 @@ import {
 import { blobToSquarePdfImage } from './pdf-item-photos-canvas';
 import { fetchDoItemPhotoBlob } from './sales-order-queries';
 import { PDF_COMPRESS } from '../../../../../shared/src/vendor/scm/lib/pdf-options';
-import { shortRackLabels } from './rack-label';
+import { markSuggestedRacks, shortRackLabels } from './rack-label';
 
 type DoHeader = {
   id?: string | null;
@@ -113,6 +113,7 @@ type DoItem = {
   variants?: Record<string, unknown> | null;
   source_pos?: string[] | null;
   racks?: string[] | null;
+  rack_suggested?: boolean | null;
   source_state?: 'locked' | 'worked_out' | null;
   photo_urls?: string[] | null;
 };
@@ -645,7 +646,7 @@ export async function renderDeliveryOrderInto(
   const rows = items.map((it, idx) => {
     const seq = String(idx + 1).padStart(2, '0');
     return showPicking
-      ? [seq, it.item_code, descOf(it), pickingCell(it.source_pos, it.source_state), pickingCell(shortRackLabels(it.racks), it.source_state), String(it.qty), m3Of(it)]
+      ? [seq, it.item_code, descOf(it), pickingCell(it.source_pos, it.source_state), pickingCell(markSuggestedRacks(shortRackLabels(it.racks), Boolean(it.rack_suggested)), it.source_state), String(it.qty), m3Of(it)]
       : [seq, it.item_code, descOf(it), String(it.qty), m3Of(it)];
   });
 

@@ -156,7 +156,7 @@ export const lineInput = (it: LineDraft): StockAdjustmentLineInput => {
     batchNo: it.batchNo.trim() || undefined,
     variantKey: isDecrease ? (it.variantKey || undefined) : (it.storedKey ? it.variantKey : undefined),
     unitCostSen: !isDecrease && it.costRm != null && it.costRm > 0 ? Math.round(it.costRm * 100) : undefined,
-    rackId: isDecrease ? null : it.rackId,
+    rackId: it.rackId,
   };
 };
 
@@ -379,13 +379,13 @@ function AdjustmentLineRow({
               style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', marginTop: 4 }}
             />
           )}
-          {line.qty > 0 && (
+          {line.qty !== 0 && (
             <div style={{ marginTop: 4, textAlign: 'left' }}>
               <LineRackSelect
                 warehouseId={warehouseId}
                 value={line.rackId}
                 onChange={(rackId) => setLine(line._key, { rackId })}
-                ariaLabel={`Rack for ${line.itemCode || 'line'}`}
+                ariaLabel={line.qty < 0 ? `Rack to take ${line.itemCode || 'line'} from` : `Rack for ${line.itemCode || 'line'}`}
                 className={styles.fieldInput}
               />
             </div>

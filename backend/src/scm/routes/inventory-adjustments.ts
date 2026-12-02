@@ -62,7 +62,7 @@ import {
   type Bucket,
   type BucketDelta,
 } from '../lib/stock-adjustment-doc';
-import { syncDocRacks, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
+import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
 import { adjustmentDeltaRows, ownLotShortfall, ownLotShortMessage } from '../lib/adjustment-reversal';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import type { DocMove } from '../lib/reversal-pairing';
@@ -148,16 +148,29 @@ async function rackRefusal(c: Ctx, companyId: number, warehouseId: string, lines
   return bad.length > 0 ? { error: 'rack_not_in_warehouse', message: 'A line names a rack that is not in this warehouse. Pick the rack again.' } : null;
 }
 
-async function syncAdjustmentRacks(c: Ctx, companyId: number, adjustmentNo: string, warehouseId: string, lines: readonly AdjustmentLine[], performedBy: string): Promise<void> {
-  const res = await syncDocRacks(c.get('supabase'), {
+/** Review of #6222: increase lines go onto their rack; decrease lines (write-offs) come off the
+    racks holding that item+variant in the warehouse, the line's rack if it names
+    one. Answers the rack failures for the response's `rackErrors`. */
+async function syncAdjustmentRacks(c: Ctx, companyId: number, adjustmentNo: string, warehouseId: string, lines: readonly AdjustmentLine[], performedBy: string): Promise<string[]> {
+  const sb = c.get('supabase');
+  const placed = await syncDocRacks(sb, {
     companyId, docNo: adjustmentNo, performedBy,
     placedReason: RACK_REASONS.adjustment.placed, removedReason: RACK_REASONS.adjustment.removed,
     wanted: lines.filter((l) => l.qty > 0 && l.rack_id).map((l) => ({
       rack_id: l.rack_id as string, item_code: l.item_code, variant_key: l.variant_key, product_name: l.product_name, qty: l.qty, warehouse_id: warehouseId,
     })),
   });
-  /* eslint-disable-next-line no-console -- best-effort sync: the log is the only trace of a miss */
-  if (res.error) console.error(`[adj-rack] ${adjustmentNo}: racks not synced:`, res.error);
+  const writtenOff = await syncDocRackTakeOff(sb, {
+    companyId, docNo: adjustmentNo, performedBy, warehouseId,
+    outReason: RACK_REASONS.adjustmentOut.out, backReason: RACK_REASONS.adjustmentOut.back,
+    wanted: lines.filter((l) => l.qty < 0).map((l) => ({
+      item_code: l.item_code, variant_key: l.variant_key, product_name: l.product_name, qty: -l.qty, rack_id: l.rack_id,
+    })),
+  });
+  const errors = [placed.error, writtenOff.error].filter((e): e is string => !!e).map((e) => `Racks of ${adjustmentNo} not updated: ${e}`);
+  /* eslint-disable-next-line no-console -- the response carries it too; the log keeps a trace */
+  if (errors.length) console.error(`[adj-rack] ${adjustmentNo}:`, errors.join('; '));
+  return errors;
 }
 
 const lineSummary = (lines: ReadonlyArray<{ item_code: string; qty: number; reason_code: string | null }>) =>
@@ -312,7 +325,7 @@ inventoryAdjustments.post('/', async (c) => {
   }
 
   await reconcileUncostedAfterIn(c.get('supabase'), movements, performedBy);
-  await syncAdjustmentRacks(c, co.companyId, header.adjustment_no, warehouseId, lines, performedBy);
+  const rackErrors = await syncAdjustmentRacks(c, co.companyId, header.adjustment_no, warehouseId, lines, performedBy);
 
   await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
     entityType: 'INVENTORY_ADJUSTMENT',
@@ -331,7 +344,7 @@ inventoryAdjustments.post('/', async (c) => {
   });
 
   try { await recomputeAllocationAfterSave(c.get('supabase'), 'post-adjustment'); } catch { }
-  return c.json({ id: header.id, adjustmentNo: header.adjustment_no }, 201);
+  return c.json({ id: header.id, adjustmentNo: header.adjustment_no, rackErrors: rackErrors.length ? rackErrors : undefined }, 201);
 });
 
 function lineRow(docId: string, l: AdjustmentLine, costSen: number | null) {
@@ -488,7 +501,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
   if (upErr) return c.json({ error: 'update_failed', reason: upErr.message }, 500);
 
   if (movements.length) await reconcileUncostedAfterIn(c.get('supabase'), movements, performedBy);
-  if (raw) await syncAdjustmentRacks(c, co.companyId, header.adjustment_no, header.warehouse_id, lines, performedBy);
+  const rackErrors = raw ? await syncAdjustmentRacks(c, co.companyId, header.adjustment_no, header.warehouse_id, lines, performedBy) : [];
 
   await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
     entityType: 'INVENTORY_ADJUSTMENT',
@@ -515,7 +528,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
   }
 
   const { data: after } = await db.from('stock_adjustments', companyScope(c)).select(HEADER).eq('id', id).maybeSingle();
-  return c.json({ adjustment: after, movedBuckets: deltas.length });
+  return c.json({ adjustment: after, movedBuckets: deltas.length, rackErrors: rackErrors.length ? rackErrors : undefined });
 });
 
 /* Cancel (owner 2026-12-02, 4A): every movement the document wrote is undone
@@ -591,7 +604,7 @@ inventoryAdjustments.post('/:id/cancel', async (c) => {
     }
     await reconcileUncostedAfterIn(sb, movements, performedBy);
   }
-  await syncAdjustmentRacks(c, co.companyId, header.adjustment_no, header.warehouse_id, [], performedBy);
+  const rackErrors = await syncAdjustmentRacks(c, co.companyId, header.adjustment_no, header.warehouse_id, [], performedBy);
 
   await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
     entityType: 'INVENTORY_ADJUSTMENT',
@@ -611,5 +624,5 @@ inventoryAdjustments.post('/:id/cancel', async (c) => {
     try { await recomputeAllocationAfterSave(sb, 'post-adjustment-cancel'); } catch { }
   }
   const { data: after } = await db.from('stock_adjustments', companyScope(c)).select(HEADER).eq('id', id).maybeSingle();
-  return c.json({ adjustment: after, reversedBuckets: deltas.length });
+  return c.json({ adjustment: after, reversedBuckets: deltas.length, rackErrors: rackErrors.length ? rackErrors : undefined });
 });

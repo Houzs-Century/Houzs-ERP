@@ -3,7 +3,8 @@
 // was received onto a rack. The RACK column now names only the racks the line's
 // own source PO was received onto by its GRN; a GRN without a rack prints a dash.
 import { describe, expect, test } from 'vitest';
-import { resolveDoLineRacks, racksForDoLine, shippedFromRacks } from '../src/scm/lib/do-line-racks';
+import { canonicalVariantKey } from '../src/scm/shared';
+import { resolveDoLineRacks, racksForDoLine, shippedFromRacks, doLineRackAnswer } from '../src/scm/lib/do-line-racks';
 
 type Row = Record<string, unknown>;
 
@@ -115,5 +116,57 @@ describe('after the DO took the goods off their rack (owner 2026-11-10, 2990-DO-
     const r = { byPo: new Map([['wh-1::X::PO-1', ['R1']]]), labelById: new Map([['rk', 'PICKED']]) };
     expect(racksForDoLine(r, { warehouseId: 'wh-1', itemCode: 'X', rackId: 'rk', sourcePos: ['PO-1'] }, new Map([['X', ['L1']]]))).toEqual(['PICKED']);
     expect(racksForDoLine(r, { warehouseId: 'wh-1', itemCode: 'X', rackId: null, sourcePos: ['PO-1'] }, null)).toEqual(['R1']);
+  });
+});
+
+// Review of #6222: with no PO trace the DO printed EVERY rack holding the
+// item+variant, so a stale rack row put racks on the paper that the goods were
+// not on. It now names ONE rack, the oldest non-GRN placement of the same
+// variant, and marks it suggested.
+describe('no PO trace: one suggested rack, never a list', () => {
+  const held = (id: string, rack: string, variantKey: string, placedOn: string, byDocument = true) =>
+    ({ id, rack, variantKey: canonicalVariantKey(variantKey), byDocument, placedOn });
+  const r = {
+    byPo: new Map<string, string[]>(),
+    labelById: new Map<string, string>(),
+    holding: new Map([['wh-1::SOFA', [
+      held('c', 'L9.1', 'fabriccode=PC-151', '2026-11-20'),
+      held('a', 'L2.1', 'fabriccode=PC-151', '2026-10-01'),
+      held('b', 'L5.1', 'fabriccode=PC-151', '2026-10-15'),
+      held('z', 'L1.1', 'fabriccode=OTHER', '2026-01-01'),
+      held('n', 'L3.1', '', '2026-01-01', false),
+    ]]]),
+  };
+  const line = { warehouseId: 'wh-1', itemCode: 'SOFA', rackId: null, sourcePos: [] as string[] };
+
+  test('three racks hold the variant: only the oldest placement is named, marked suggested', () => {
+    expect(doLineRackAnswer(r, { ...line, variantKey: 'fabriccode=PC-151' }, null)).toEqual({ racks: ['L2.1'], suggested: true });
+  });
+
+  test('another variant is never suggested; nothing of the variant = no rack', () => {
+    expect(doLineRackAnswer(r, { ...line, variantKey: 'fabriccode=NONE' }, null)).toEqual({ racks: [], suggested: false });
+  });
+
+  test('a blank variant counts only rows a stock-in document placed (BUG-102)', () => {
+    expect(doLineRackAnswer(r, { ...line, variantKey: '' }, null)).toEqual({ racks: [], suggested: false });
+  });
+
+  test('a traced or picked rack is not a suggestion', () => {
+    const traced = { ...r, byPo: new Map([['wh-1::SOFA::PO-1', ['L7.1']]]), labelById: new Map([['rk', 'PICKED']]) };
+    expect(doLineRackAnswer(traced, { ...line, variantKey: 'fabriccode=PC-151', sourcePos: ['PO-1'] }, null)).toEqual({ racks: ['L7.1'], suggested: false });
+    expect(doLineRackAnswer(traced, { ...line, variantKey: 'fabriccode=PC-151', rackId: 'rk' }, null)).toEqual({ racks: ['PICKED'], suggested: false });
+    expect(doLineRackAnswer(r, { ...line, variantKey: 'fabriccode=PC-151' }, new Map([['SOFA', ['L8.2']]]))).toEqual({ racks: ['L8.2'], suggested: false });
+  });
+
+  test('read from the rack ledger: the oldest stocked_in_date wins', async () => {
+    const sb = fakeSb({
+      warehouse_racks: [{ id: 'r-a', rack: 'A1', warehouse_id: 'wh-1' }, { id: 'r-b', rack: 'B1', warehouse_id: 'wh-1' }],
+      warehouse_rack_items: [
+        { id: 'i2', rack_id: 'r-b', item_code: 'SOFA', variant_key: 'fabriccode=PC-151', source_grn_id: null, notes: null, stocked_in_date: '2026-11-02' },
+        { id: 'i1', rack_id: 'r-a', item_code: 'SOFA', variant_key: 'fabriccode=PC-151', source_grn_id: null, notes: null, stocked_in_date: '2026-10-02' },
+      ],
+    });
+    const got = await resolveDoLineRacks(sb, [{ id: 'l1', item_code: 'SOFA' }], new Map([['l1', 'wh-1']]));
+    expect(doLineRackAnswer(got, { ...line, variantKey: 'fabriccode=PC-151' }, null)).toEqual({ racks: ['A1'], suggested: true });
   });
 });
