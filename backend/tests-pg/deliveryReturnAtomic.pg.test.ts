@@ -79,7 +79,7 @@ describePg('a customer return is one transaction: create IN, cancel flip + drain
       )`;
     await sql`CREATE TABLE scm.delivery_order_items (id text PRIMARY KEY, so_item_id text, delivery_order_id text)`;
     await sql`CREATE TABLE scm.delivery_orders (id text PRIMARY KEY, warehouse_id text, so_doc_no text)`;
-    await sql`CREATE TABLE scm.mfg_sales_order_items (id text PRIMARY KEY, warehouse_id text, allocated_batch_no text)`;
+    await sql`CREATE TABLE scm.mfg_sales_order_items (id text PRIMARY KEY, company_id bigint, warehouse_id text, allocated_batch_no text)`;
     await sql`CREATE TABLE scm.warehouses (id text PRIMARY KEY, code text, company_id bigint, is_default boolean)`;
     await sql`
       CREATE TABLE scm.inventory_movements (

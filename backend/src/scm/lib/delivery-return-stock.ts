@@ -93,13 +93,12 @@ export async function resolveDrLineBatches(
   const shipped = sofaDoIds.length > 0 ? (await traceDoShipmentSources(sb, sofaDoIds)).byBucket : new Map();
   const batchBySo = new Map<string, string>();
   if (soItemIds.size > 0) {
-    try {
-      const { data: soRows, error } = await sb.from('mfg_sales_order_items')
-        .select('id, allocated_batch_no').in('id', [...soItemIds]);
-      if (!error) for (const r of (soRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
-        if (r.allocated_batch_no) batchBySo.set(r.id, r.allocated_batch_no);
-      }
-    } catch { }
+    const { data: soRows, error: soRowsErr } = await scopeToCompanyIdOrOpen(sb.from('mfg_sales_order_items')
+      .select('id, allocated_batch_no').in('id', [...soItemIds]), companyId);
+    if (soRowsErr) throw new ReadFailedError('the batches the sales order lines were allocated', soRowsErr);
+    for (const r of (soRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
+      if (r.allocated_batch_no) batchBySo.set(r.id, r.allocated_batch_no);
+    }
   }
   for (const it of items) {
     const doId = it.do_item_id ? doByDoLine.get(it.do_item_id) : undefined;
@@ -126,9 +125,9 @@ export async function resolveDrLineBatches(
       .eq('movement_type', 'OUT')
       .in('source_doc_id', hbDoIds)
       .not('batch_no', 'is', null);
-    if (outsErr) console.error('[dr-batch] DO stock-out batches unreadable, returning un-batched:', outsErr.message); // eslint-disable-line no-console
+    if (outsErr) throw new ReadFailedError('the batches the delivery order shipped under', outsErr);
     const batchesByBucket = new Map<string, Set<string>>();
-    for (const m of (outsErr ? [] : outs ?? []) as Array<{ source_doc_id: string; item_code: string; variant_key: string | null; batch_no: string | null }>) {
+    for (const m of (outs ?? []) as Array<{ source_doc_id: string; item_code: string; variant_key: string | null; batch_no: string | null }>) {
       if (!m.batch_no) continue;
       const k = `${m.source_doc_id}::${m.item_code}::${m.variant_key ?? ''}`;
       const set = batchesByBucket.get(k) ?? new Set<string>();

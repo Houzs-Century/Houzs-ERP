@@ -122,7 +122,7 @@ import { resolveDoLineSourceChains } from '../lib/stock-source-chain';
 import { queueDoShippedFromStamp, markDoShippedFromReturned, withShippedFromStamp, DO_RACK_OUT_REASON } from '../lib/do-shipped-from-stamp'; import { rackShipState, retireDoRackCycle, DO_RACK_IN_REASON } from '../lib/do-rack-cycle';
 import { withSoRefDocNos } from '../lib/so-ref-search';
 import { stockTxFor, type StockTx } from '../lib/stock-post-tx'; import { cancelDoAtomically, doCancelStockFailureBody, isDoCancelFlipMiss, type DoCancelFlipResult } from '../lib/do-cancel-atomic'; import { doShipCoreFailure, doShipFailureResponse, keepCreatedDoAsDraft, type DoShipFlip, type DoShipTail } from '../lib/do-ship-atomic';
-import { hasUnreadableLines, unreadableMovementError } from '../lib/failed-read-refusal'; import { readFailure, readFailureError } from '../lib/read-failure'; import { noteResyncReadFailure, revertShipOnUnreadLines } from '../lib/do-read-guards'; import { reshipAfterRevert } from '../lib/do-stock-cycle';
+import { hasUnreadableLines, ReadFailedError, unreadableMovementError } from '../lib/failed-read-refusal'; import { readFailure, readFailureError } from '../lib/read-failure'; import { noteResyncReadFailure, revertShipOnUnreadLines } from '../lib/do-read-guards'; import { reshipAfterRevert } from '../lib/do-stock-cycle';
 import { stepClock, timed } from '../../lib/step-timing';
 
 export const deliveryOrdersMfg = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -546,13 +546,12 @@ async function resolveDoSofaBatchMap(
   const batchBySoItem = new Map<string, string>();
   const soItemIds = [...new Set(items.map((it) => it.so_item_id ?? null).filter((x): x is string => !!x))];
   if (soItemIds.length === 0) return batchBySoItem;
-  try {
-    const { data: bRows, error } = await sb.from('mfg_sales_order_items')
-      .select('id, allocated_batch_no').in('id', soItemIds);
-    if (!error) for (const r of (bRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
-      if (r.allocated_batch_no) batchBySoItem.set(r.id, r.allocated_batch_no);
-    }
-  } catch { }
+  const { data: bRows, error: bRowsErr } = await scopeToCompanyIdOrOpen(sb.from('mfg_sales_order_items')
+    .select('id, allocated_batch_no').in('id', soItemIds), companyId);
+  if (bRowsErr) throw new ReadFailedError('the batches the sales order lines were allocated', bRowsErr);
+  for (const r of (bRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
+    if (r.allocated_batch_no) batchBySoItem.set(r.id, r.allocated_batch_no);
+  }
   for (const it of items) {
     const sid = it.so_item_id ?? null;
     const committed = it.committed_po_batch_no ?? null;
@@ -803,13 +802,20 @@ async function deductInventoryCore(sb: Parameters<typeof writeMovements>[0], del
     sb, items as Array<{ id: string; so_item_id?: string | null }>, headerWarehouseId,
     (doHeader as { company_id?: number | null } | null)?.company_id ?? undefined);
 
-  const { batchBySoItem, notes: costNotes } = await resolveDoCostBatchMap(
-    sb,
-    items as Array<{ id: string; so_item_id?: string | null; item_code: string; item_group?: string | null; variants?: VariantAttrs | null; qty?: number | null }>,
-    isDropship,
-    (doHeader as { company_id?: number | null } | null)?.company_id ?? null,
-    lineWh, deliveryOrderId, 'ship',
-  );
+  let costBatches: { batchBySoItem: Map<string, string>; notes: CostBatchNote[] };
+  try {
+    costBatches = await resolveDoCostBatchMap(
+      sb,
+      items as Array<{ id: string; so_item_id?: string | null; item_code: string; item_group?: string | null; variants?: VariantAttrs | null; qty?: number | null }>,
+      isDropship,
+      (doHeader as { company_id?: number | null } | null)?.company_id ?? null,
+      lineWh, deliveryOrderId, 'ship',
+    );
+  } catch (e) {
+    if (e instanceof ReadFailedError) return done([e.message]);
+    throw e;
+  }
+  const { batchBySoItem, notes: costNotes } = costBatches;
 
   const byKey = new Map<string, {
     warehouse_id: string; item_code: string; variant_key: string; product_name: string | null; qty: number; batch_no: string | null;
