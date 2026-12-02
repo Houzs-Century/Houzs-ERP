@@ -94,6 +94,16 @@ describe('GET /so-amendments/pending-count', () => {
     expect(await countFor(['scm.amendment.approve_lines', 'scm.amendment.approve_so'])).toBe(3);
   });
 
+  it('on Postgres asks one SQL count for the lanes the caller signs, and reads nothing through PostgREST', async () => {
+    const sent: unknown[][] = [];
+    const DB = { prepare: () => ({ bind: (...args: unknown[]) => ({ first: async () => { sent.push(args); return { n: 4 }; } }) }) };
+    sb.tables.so_amendments = [];
+    const res = await appFor(['scm.amendment.approve_lines', 'scm.amendment.approve_delivery'])
+      .request('/pending-count', undefined, { DATABASE_URL: 'postgres://x', DB });
+    expect(((await res.json()) as { count: number }).count).toBe(4);
+    expect(sent).toEqual([['1', 'LINES,DELIVERY', false]]);
+  });
+
   it('never counts a resolved amendment', async () => {
     sb.tables.so_amendments = ROWS().filter((r) => r.status !== 'REQUESTED');
     expect(await countFor(['scm.amendment.approve_lines', 'scm.amendment.approve_delivery'])).toBe(0);

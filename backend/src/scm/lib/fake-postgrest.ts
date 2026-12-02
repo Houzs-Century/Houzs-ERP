@@ -331,7 +331,7 @@ export function fakeSb(
   return api as never as typeof api;
 }
 
-function orTerms(expr: string): Array<(r: Row) => boolean> {
+export function orTerms(expr: string): Array<(r: Row) => boolean> {
   const parts: string[] = [];
   let cur = '', depth = 0, quoted = false;
   for (let i = 0; i < String(expr).length; i += 1) {
@@ -348,6 +348,10 @@ function orTerms(expr: string): Array<(r: Row) => boolean> {
     if (t.startsWith('and(') && t.endsWith(')')) {
       const all = orTerms(t.slice(4, -1));
       return (r: Row) => all.every((f) => f(r));
+    }
+    if (t.startsWith('or(') && t.endsWith(')')) {
+      const any = orTerms(t.slice(3, -1));
+      return (r: Row) => any.some((f) => f(r));
     }
     const [col, op, ...rest] = t.split('.');
     const val = rest.join('.');
@@ -375,6 +379,7 @@ function orTerms(expr: string): Array<(r: Row) => boolean> {
     if (op === 'lt') return (r: Row) => r[col!] != null && String(r[col!]) < val;
     if (op === 'is' && (val === 'true' || val === 'false')) return (r: Row) => r[col!] === (val === 'true');
     if (op === 'is' && val === 'null') return (r: Row) => r[col!] === null || r[col!] === undefined;
+    if (op === 'not' && val === 'is.null') return (r: Row) => r[col!] !== null && r[col!] !== undefined;
     throw new Error(`fake-postgrest: or(${t}) is not implemented`);
   });
 }

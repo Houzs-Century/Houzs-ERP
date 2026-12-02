@@ -29,6 +29,7 @@ import { soHasLivePo, soHasUnreceivedPo } from '../lib/so-po-lock';
 import { soPoLinks, type SoPoLink } from '../lib/so-converted-po';
 import { deliveryBroughtForward, deliveryNeedsPurchaserOk, poAwaitingSupplier, processingDateFrozenByPo, PROCESSING_DATE_PO_LOCKED, PROCESSING_DATE_PO_OVERRIDE_KEY, PURCHASER_OK_REQUIRED } from '../shared/so-po-date-rule';
 import { scopeToCompany, isMirroredDocNo, houzsOwns2990, MIRRORED_SO_READONLY, activeCompanyId, requireActiveCompanyId } from '../lib/companyScope';
+import { badgeCountViaSql, countSql, SO_AMENDMENT_PENDING_SQL } from '../lib/badge-counts-sql';
 import {
   enqueueAmendmentCommand,
   commandsEnabled,
@@ -328,7 +329,11 @@ soAmendments.get('/pending-count', async (c) => {
   const sb = c.get('supabase');
   let amendments = 0;
   let cancellations = 0;
-  if (lanes.length > 0 || legacy) {
+  const viaSql = lanes.length > 0 || legacy
+    ? await badgeCountViaSql(c, (db, co) => countSql(db, SO_AMENDMENT_PENDING_SQL, co, lanes.join(','), legacy))
+    : 0;
+  if (viaSql != null) amendments = viaSql;
+  else {
     try {
       const { data, error } = await scopeToCompany(
         sb.from('so_amendments').select('id, lane').eq('status', 'REQUESTED'),
