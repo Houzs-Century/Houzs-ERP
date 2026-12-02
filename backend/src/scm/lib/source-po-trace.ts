@@ -62,7 +62,6 @@ export type ReadySourceChip = {
   po: string | null;
   qty: number;
   kind: 'po' | 'adjustment';
-  /** kind 'adjustment': the stock-in document (SA / STK number) when known. */
   doc?: string | null;
 };
 

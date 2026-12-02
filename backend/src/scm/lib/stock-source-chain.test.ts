@@ -43,8 +43,8 @@ describe('resolveDoLineSourceChains', () => {
     t.inventory_lots.push(lot('L1', { batch_no: 'HC-SA-2612-003', source_doc_type: 'ADJUSTMENT', source_doc_id: 'sa-1', source_doc_no: 'HC-SA-2612-003' }));
     t.inventory_lot_consumptions.push(cons('c1', 'L1', 'DO', 'do-1', 1));
     const [chain] = (await resolveDoLineSourceChains(fakeSb(t), CO, [doLine('dl1', 'do-1')])).get('dl1') ?? [];
-    expect(chain?.origin).toEqual({ kind: 'ADJUSTMENT', docNo: 'HC-SA-2612-003', docId: 'sa-1', label: null });
-    expect(chain?.grn).toBeNull();
+    expect(chain.origin).toEqual({ kind: 'ADJUSTMENT', docNo: 'HC-SA-2612-003', docId: 'sa-1', label: null });
+    expect(chain.grn).toBeNull();
   });
 
   test('old un-batched adjustment lot: its recorded source document is the origin', async () => {
@@ -52,7 +52,7 @@ describe('resolveDoLineSourceChains', () => {
     t.inventory_lots.push(lot('L1', { source_doc_type: 'ADJUSTMENT', source_doc_id: 'sa-1', source_doc_no: 'HC-SA-2612-003' }));
     t.inventory_lot_consumptions.push(cons('c1', 'L1', 'DO', 'do-1', 1));
     const [chain] = (await resolveDoLineSourceChains(fakeSb(t), CO, [doLine('dl1', 'do-1')])).get('dl1') ?? [];
-    expect(chain?.origin).toMatchObject({ kind: 'ADJUSTMENT', docNo: 'HC-SA-2612-003', docId: 'sa-1' });
+    expect(chain.origin).toMatchObject({ kind: 'ADJUSTMENT', docNo: 'HC-SA-2612-003', docId: 'sa-1' });
   });
 
   test('stock take gain: the STK number is the origin', async () => {
@@ -86,8 +86,8 @@ describe('resolveDoLineSourceChains', () => {
     );
     t.inventory_lot_consumptions.push(cons('c0', 'SRC', 'STOCK_TRANSFER', 'st-1', 1), cons('c1', 'DST', 'DO', 'do-1', 1));
     const [chain] = (await resolveDoLineSourceChains(fakeSb(t), CO, [doLine('dl1', 'do-1')])).get('dl1') ?? [];
-    expect(chain?.origin).toMatchObject({ kind: 'ADJUSTMENT', docNo: 'HC-SA-2612-003', docId: 'sa-1' });
-    expect(chain?.via.map((v) => v.docNo)).toEqual(['HC-ST-2612-004']);
+    expect(chain.origin).toMatchObject({ kind: 'ADJUSTMENT', docNo: 'HC-SA-2612-003', docId: 'sa-1' });
+    expect(chain.via.map((v) => v.docNo)).toEqual(['HC-ST-2612-004']);
   });
 
   test('delivery return: an un-batched returned lot walks back through the first DO to its PO, return recorded', async () => {
@@ -111,7 +111,7 @@ describe('resolveDoLineSourceChains', () => {
     t.inventory_lots.push(lot('L1', { source_doc_type: 'OPENING', source_doc_no: 'AC-OPEN-2024' }));
     t.inventory_lot_consumptions.push(cons('c1', 'L1', 'DO', 'do-1', 1));
     const [chain] = (await resolveDoLineSourceChains(fakeSb(t), CO, [doLine('dl1', 'do-1')])).get('dl1') ?? [];
-    expect(chain?.origin).toEqual({ kind: 'OTHER', docNo: 'AC-OPEN-2024', docId: null, label: 'OPENING' });
+    expect(chain.origin).toEqual({ kind: 'OTHER', docNo: 'AC-OPEN-2024', docId: null, label: 'OPENING' });
   });
 
   test('not yet shipped: the SO line allocated batch is shown as allocated', async () => {
@@ -200,6 +200,6 @@ describe('DO-cancel add-back', () => {
     t.inventory_lots.push(lot('L1', { source_doc_type: 'ADJUSTMENT', source_doc_id: 'do-9', source_doc_no: 'HC-DO-2611-016' }));
     t.inventory_lot_consumptions.push(cons('c1', 'L1', 'DO', 'do-1', 1));
     const [chain] = (await resolveDoLineSourceChains(fakeSb(t), CO, [doLine('dl1', 'do-1')])).get('dl1') ?? [];
-    expect(chain?.origin).toEqual({ kind: 'OTHER', docNo: 'HC-DO-2611-016', docId: null, label: 'ADJUSTMENT' });
+    expect(chain.origin).toEqual({ kind: 'OTHER', docNo: 'HC-DO-2611-016', docId: null, label: 'ADJUSTMENT' });
   });
 });

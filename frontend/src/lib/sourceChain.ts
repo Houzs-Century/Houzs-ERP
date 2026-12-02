@@ -92,7 +92,7 @@ export function displayChains(pos: readonly string[], chains: readonly SourceCha
   const out: DisplayChain[] = [];
   for (const po of pos) {
     const named = list.filter((c) => c.origin.kind === "PO" && c.origin.docNo === po);
-    const first = named[0];
+    const first = named.at(0);
     const via = uniqBy(named.flatMap((c) => c.via), (v) => `${v.kind}:${v.docNo}`);
     out.push({
       key: `po:${po}`,

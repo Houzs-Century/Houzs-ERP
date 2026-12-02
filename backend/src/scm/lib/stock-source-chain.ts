@@ -115,8 +115,8 @@ export async function resolveLotChains(sb: any, companyId: number | null, lotIds
         .filter((c) => c.source_doc_id === docId && c.lot_id !== l.id && sameBucket(c, l) && lotById.has(c.lot_id))
         .sort((a, b) => Math.abs(Number(b.qty_consumed ?? 0)) - Math.abs(Number(a.qty_consumed ?? 0)) || a.id.localeCompare(b.id));
       const sameBatch = l.batch_no ? candidates.find((c) => lotById.get(c.lot_id)?.batch_no === l.batch_no) : undefined;
-      const pick = sameBatch ?? candidates[0];
-      if (!pick || parentOf.has(l.id)) continue;
+      const pick = sameBatch ?? candidates.at(0);
+      if (!pick) continue;
       parentOf.set(l.id, pick.lot_id);
       if (!parentOf.has(pick.lot_id)) next.push(lotById.get(pick.lot_id) as LotRow);
     }
@@ -161,7 +161,8 @@ export async function resolveLotChains(sb: any, companyId: number | null, lotIds
   return out;
 }
 
-/** The origin from the batch the goods carry, else from the oldest lot reached. PURE. */
+/** The origin from the batch the goods carry, else from the oldest lot reached. An
+ *  ADJUSTMENT lot under a non-SA number (a DO-cancel add-back) is OTHER. PURE. */
 export function originOf(batch: string | null, terminal: LotRow, poByGrn: ReadonlyMap<string, string>): LotOrigin['origin'] {
   const t = up(terminal.source_doc_type);
   const ownDoc = (no: string | null) => (terminal.source_doc_no && terminal.source_doc_no === no ? terminal.source_doc_id : null);
@@ -173,7 +174,6 @@ export function originOf(batch: string | null, terminal: LotRow, poByGrn: Readon
     if (po) return { kind: 'PO', docNo: po, docId: null, label: null };
   }
   if (viaKindOf(terminal)) return { kind: 'OTHER', docNo: null, docId: null, label: 'Source not recorded' };
-  /* A DO-cancel add-back is an ADJUSTMENT under the DO's own number: it is not an adjustment document. */
   if (t === 'ADJUSTMENT' && docBatchKind(terminal.source_doc_no) === 'ADJUSTMENT') {
     return { kind: 'ADJUSTMENT', docNo: terminal.source_doc_no, docId: terminal.source_doc_id, label: null };
   }
@@ -197,7 +197,6 @@ function addChain(into: Map<string, SourceChain>, c: LotOrigin, qty: number, sta
   else into.set(k, { ...c, via: [...c.via], qty, state });
 }
 
-/** Fill the document ids the links need: PO, adjustment and stock take by number. */
 async function fillDocIds(sb: any, companyId: number | null, chains: SourceChain[]): Promise<void> {
   const want = (kind: SourceOriginKind) => chains.filter((c) => c.origin.kind === kind && c.origin.docNo && !c.origin.docId).map((c) => c.origin.docNo as string);
   const [pos, adjs, takes] = await Promise.all([
@@ -205,7 +204,7 @@ async function fillDocIds(sb: any, companyId: number | null, chains: SourceChain
     readIn<{ id: string; adjustment_no: string | null }>(sb, companyId, 'stock_adjustments', 'id, adjustment_no', 'adjustment_no', want('ADJUSTMENT')),
     readIn<{ id: string; take_no: string | null }>(sb, companyId, 'stock_takes', 'id, take_no', 'take_no', want('STOCK_TAKE')),
   ]);
-  const ids: Record<string, Map<string, string>> = {
+  const ids: Partial<Record<SourceOriginKind, Map<string, string>>> = {
     PO: new Map(pos.map((r) => [r.po_number ?? '', r.id])),
     ADJUSTMENT: new Map(adjs.map((r) => [r.adjustment_no ?? '', r.id])),
     STOCK_TAKE: new Map(takes.map((r) => [r.take_no ?? '', r.id])),
@@ -260,7 +259,8 @@ export async function resolveDoLineSourceChains(sb: any, companyId: number | nul
     }
     await fillDocIds(sb, companyId, all);
   } catch (e) {
-    console.error('[stock-source-chain] DO line chains unreadable:', e instanceof Error ? e.message : String(e)); // eslint-disable-line no-console
+    // eslint-disable-next-line no-console -- a failed read degrades to no chips; the log is the only trace
+    console.error('[stock-source-chain] DO line chains unreadable:', e instanceof Error ? e.message : String(e));
     return new Map();
   }
   return out;
@@ -296,8 +296,8 @@ export async function resolveSoLineSourceChains(
       for (const c of byDoLine.get(d.id) ?? []) {
         const k = chainKey(c);
         const cur = acc.get(k);
-        /* Two DO lines of one DO share a bucket and so its chains: count once. */
-        if (cur) cur.qty = Math.max(cur.qty, c.qty);
+        const sharedBucketCountedOnce = Math.max(cur?.qty ?? 0, c.qty);
+        if (cur) cur.qty = sharedBucketCountedOnce;
         else acc.set(k, { ...c });
       }
     }
@@ -316,7 +316,8 @@ export async function resolveSoLineSourceChains(
     }
     await fillDocIds(sb, companyId, extra);
   } catch (e) {
-    console.error('[stock-source-chain] SO line chains unreadable:', e instanceof Error ? e.message : String(e)); // eslint-disable-line no-console
+    // eslint-disable-next-line no-console -- a failed read degrades to no chips; the log is the only trace
+    console.error('[stock-source-chain] SO line chains unreadable:', e instanceof Error ? e.message : String(e));
     return new Map();
   }
   return out;
