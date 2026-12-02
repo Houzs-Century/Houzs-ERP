@@ -49,10 +49,7 @@ describe("the reviewable-title rule", () => {
     expect(isReviewableTitle("STOCK OUT TRANSFER RECORD")).toBe(true);
   });
 
-  test("Stock IN Transfer Record is NOT reviewable — approval removed (owner 2026-11-24)", () => {
-    // The stock-in goods-return doc is now a plain upload (auto-ticked on upload),
-    // not an approve/reject document. Stock OUT keeps its review loop. If these
-    // two ever drift, the backend copy in checklistAutoTick.ts must follow.
+  test("Stock IN Transfer Record is NOT reviewable — approval removed, Stock OUT still is", () => {
     expect(isReviewableTitle("Stock In Transfer Record")).toBe(false);
     expect(isReviewableTitle("STOCK IN TRANSFER RECORD")).toBe(false);
     expect(isReviewableTitle("stock in transfer record FINAL")).toBe(false);

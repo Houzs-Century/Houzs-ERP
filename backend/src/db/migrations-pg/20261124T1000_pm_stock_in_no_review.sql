@@ -35,6 +35,12 @@
 -- Idempotent: path 1 only touches rows that still carry review state; path 2
 -- only touches pending rows with an attachment and COALESCEs existing stamps.
 -- Safe to re-run.
+--
+-- REVERSAL: IRREVERSIBLE — the prior review_status / rejection_reason values and
+-- the prior 'pending' status are overwritten in place and recorded nowhere else,
+-- so they cannot be reconstructed. Bringing Stock In back under review is a code
+-- change (restore the title in pms-reviewable-titles.ts + checklistAutoTick.ts),
+-- not a DB rollback; rows cleared here would then re-review from scratch.
 
 -- Path 1 — strip the review workflow state.
 UPDATE project_checklist
