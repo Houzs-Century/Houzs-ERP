@@ -204,14 +204,14 @@ async function fillDocIds(sb: any, companyId: number | null, chains: SourceChain
     readIn<{ id: string; adjustment_no: string | null }>(sb, companyId, 'stock_adjustments', 'id, adjustment_no', 'adjustment_no', want('ADJUSTMENT')),
     readIn<{ id: string; take_no: string | null }>(sb, companyId, 'stock_takes', 'id, take_no', 'take_no', want('STOCK_TAKE')),
   ]);
-  const ids: Partial<Record<SourceOriginKind, Map<string, string>>> = {
-    PO: new Map(pos.map((r) => [r.po_number ?? '', r.id])),
-    ADJUSTMENT: new Map(adjs.map((r) => [r.adjustment_no ?? '', r.id])),
-    STOCK_TAKE: new Map(takes.map((r) => [r.take_no ?? '', r.id])),
-  };
+  const poIds = new Map(pos.map((r) => [r.po_number ?? '', r.id]));
+  const adjIds = new Map(adjs.map((r) => [r.adjustment_no ?? '', r.id]));
+  const takeIds = new Map(takes.map((r) => [r.take_no ?? '', r.id]));
+  const idsOf = (kind: SourceOriginKind): Map<string, string> | null =>
+    kind === 'PO' ? poIds : kind === 'ADJUSTMENT' ? adjIds : kind === 'STOCK_TAKE' ? takeIds : null;
   for (const c of chains) {
     if (c.origin.docId || !c.origin.docNo) continue;
-    c.origin.docId = ids[c.origin.kind]?.get(c.origin.docNo) ?? null;
+    c.origin.docId = idsOf(c.origin.kind)?.get(c.origin.docNo) ?? null;
   }
 }
 
