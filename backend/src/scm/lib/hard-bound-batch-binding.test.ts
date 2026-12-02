@@ -3,7 +3,7 @@ import { bindHardBoundBatches, batchColumnTarget, freeBatchKey, type BindLine, t
 
 const line = (id: string, over: Partial<BindLine> = {}): BindLine => ({
   id, docNo: `SO-${id}`, deliveryDate: '2026-12-01', itemCode: 'BF', variantKey: 'fabriccode=red', warehouseId: 'W1',
-  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, ...over,
+  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, ...over,
 });
 const lot = (batchNo: string, qty: number, over: Partial<BatchLot> = {}): BatchLot => ({
   warehouseId: 'W1', itemCode: 'BF', variantKey: 'fabriccode=red', batchNo, qty, receivedAt: '2026-10-01', ...over,

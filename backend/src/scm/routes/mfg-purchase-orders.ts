@@ -39,6 +39,7 @@ import { readStatusCounts } from '../lib/status-counts';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { SO_LINK_DEAD_SQL, SO_LINK_DEAD_STATUSES } from '../lib/release-so-po-allocations';
+import { deferAllocationRecompute, deferQueuedAllocationDrain, enqueueStockAllocationRecompute } from '../lib/stock-allocation-job';
 import { chunkIn } from '../lib/paginate-all';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { loadSoWarehouseMasters, type SoWarehouseMasters, type SoWarehouseSource } from '../lib/so-warehouse';
@@ -196,6 +197,26 @@ async function recordPoCreate(
 export const mfgPurchaseOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 mfgPurchaseOrders.use('*', supabaseAuth);
+
+/* A purchase order is a company-1 line's hard binding from the moment it is
+   raised (owner 2026-12-02), so creating, editing, confirming, cancelling or
+   re-linking one changes which stock a sales line may stand on. Every write
+   that succeeds re-queues the allocation sweep; the five-minute cron drains it
+   if the after-commit attempt does not. */
+mfgPurchaseOrders.use('*', async (c, next) => {
+  await next();
+  if (c.req.method === 'GET' || c.req.method === 'HEAD' || c.res.status >= 400) return;
+  const sb = c.get('supabase');
+  if (!sb) return;
+  try { await enqueueStockAllocationRecompute(sb, 'po-write'); }
+  catch (error) {
+    // eslint-disable-next-line no-console -- a failed enqueue must reach the Worker log; the sweep still runs below
+    console.error('[po] allocation enqueue failed:', error);
+    deferAllocationRecompute(c, sb, 'post-po-write');
+    return;
+  }
+  deferQueuedAllocationDrain(c as unknown as Parameters<typeof deferQueuedAllocationDrain>[0], sb, 'post-po-write');
+});
 
 
 async function queueAcPoEdit(c: any, poId: string, retire: AcRetiredLine[] = [], newLineIds: string[] = []): Promise<void> {
