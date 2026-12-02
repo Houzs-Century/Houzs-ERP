@@ -27,6 +27,7 @@ shipped AS (
    WHERE l.so_item_id IN (SELECT id FROM lines)
      AND upper(coalesce(d.status::text, '')) NOT IN (${NOT_DELIVERED})
 ),
+shipped_sum AS (SELECT so_item_id, sum(qty) AS qty FROM shipped GROUP BY so_item_id),
 returned AS (
   SELECT s.so_item_id, sum(coalesce(ri.qty_returned, 0)) AS qty
     FROM scm.delivery_return_items ri
@@ -35,21 +36,22 @@ returned AS (
    WHERE upper(coalesce(r.status::text, '')) <> 'CANCELLED'
    GROUP BY s.so_item_id
 ),
-per_line AS (
-  SELECT l.doc_no, l.qty
-         - coalesce((SELECT sum(s.qty) FROM shipped s WHERE s.so_item_id = l.id), 0)
-         + coalesce((SELECT r.qty FROM returned r WHERE r.so_item_id = l.id), 0) AS remaining
+open_docs AS (
+  SELECT DISTINCT l.doc_no
     FROM lines l
+    LEFT JOIN shipped_sum s ON s.so_item_id = l.id
+    LEFT JOIN returned r ON r.so_item_id = l.id
+   WHERE l.qty - coalesce(s.qty, 0) + coalesce(r.qty, 0) > 0
 )
 SELECT so.doc_no FROM so
- WHERE EXISTS (SELECT 1 FROM per_line p WHERE p.doc_no = so.doc_no AND p.remaining > 0)
+ WHERE so.doc_no IN (SELECT doc_no FROM open_docs)
     OR EXISTS (SELECT 1 FROM scm.delivery_orders d JOIN scm.delivery_order_items u ON u.delivery_order_id = d.id
                 WHERE d.so_doc_no = so.doc_no AND u.so_item_id IS NULL)
  ORDER BY so.doc_no DESC`;
 
 export async function openDeliverableDocNosSql(sql: Sql, companyId: number | null): Promise<string[]> {
-  const rows = await sql.unsafe(OPEN_DELIVERABLE_DOCS_SQL, [companyId == null ? null : String(companyId)] as never[]) as unknown as Array<{ doc_no: string }>;
-  return rows.map((r) => r.doc_no).filter(Boolean);
+  const rows = await sql.unsafe<Array<{ doc_no: string }>>(OPEN_DELIVERABLE_DOCS_SQL, [companyId == null ? null : String(companyId)] as never[]);
+  return rows.map((r) => r.doc_no);
 }
 
 /**
