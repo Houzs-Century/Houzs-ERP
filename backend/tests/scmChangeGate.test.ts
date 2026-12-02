@@ -10,12 +10,9 @@ vi.mock('../src/services/agents/procurement-learning', () => ({
   loadLeadBuffers: async () => ({ supplierBufferDays: {}, seasonBufferDays: {} }),
 }));
 vi.mock('../src/db/supabase', () => ({ getSupabaseService: () => ({ from: sbFrom }) }));
-vi.mock('../src/scm/lib/scm-change-gate', async (orig) => ({
-  ...(await orig<typeof import('../src/scm/lib/scm-change-gate')>()),
-  readScmChangeCounter: async () => counter.value,
-}));
+vi.mock('../src/db/client', () => ({ getDb: () => ({ get: async () => ({ changes: counter.value }) }) }));
 
-import { CHANGE_GATE_MAX_SKIP_SECONDS, inputsUnchanged, rememberInputs } from '../src/scm/lib/scm-change-gate';
+import { CHANGE_GATE_MAX_SKIP_SECONDS, refreshUnlessUnchanged } from '../src/scm/lib/scm-change-gate';
 import { refreshAllMrpSnapshots, MRP_CHANGE_GATE_KEY } from '../src/scm/lib/mrp-snapshot';
 import { refreshProcurementOverviewSnapshots, procurementOverviewParams, procurementOverviewKey, scoreWindowFrom, PROCOV_CHANGE_GATE_KEY } from '../src/scm/routes/procurement-overview';
 import { writeSwr } from '../src/scm/lib/kv-swr';
@@ -48,21 +45,40 @@ function mrpSb() {
   return ops;
 }
 
-describe('scm change gate', () => {
-  it('matches only the stored fingerprint, and stores it for at most the max skip age', async () => {
-    const { kv, ttl } = fakeKv();
-    expect(await inputsUnchanged(kv, 'k', 'a')).toBe(false);
-    await rememberInputs(kv, 'k', 'a');
-    expect(await inputsUnchanged(kv, 'k', 'a')).toBe(true);
-    expect(await inputsUnchanged(kv, 'k', 'b')).toBe(false);
+describe('refreshUnlessUnchanged', () => {
+  const run = async (env: never, ok = true) => {
+    let seen: boolean | null = null;
+    await refreshUnlessUnchanged(env, 'k', 'd', async (u) => { seen = u; return ok; });
+    return seen;
+  };
+
+  it('says unchanged only for the fingerprint stored at the last full run, kept for the max skip age', async () => {
+    counter.value = '100';
+    const { kv, ttl, store } = fakeKv();
+    const env = { SESSION_CACHE: kv } as never;
+    expect(await run(env)).toBe(false);
+    expect(store.get('k')).toBe('100|d');
     expect(ttl.get('k')).toBe(CHANGE_GATE_MAX_SKIP_SECONDS);
+    expect(await run(env)).toBe(true);
+    counter.value = '101';
+    expect(await run(env)).toBe(false);
   });
 
-  it('never skips when the counter or KV is missing', async () => {
+  it('does not store the fingerprint when a part failed', async () => {
+    counter.value = '100';
+    const { kv, store } = fakeKv();
+    await run({ SESSION_CACHE: kv } as never, false);
+    expect(store.has('k')).toBe(false);
+  });
+
+  it('never says unchanged without a counter or KV', async () => {
+    counter.value = null;
     const { kv } = fakeKv();
-    await rememberInputs(kv, 'k', null);
-    expect(await inputsUnchanged(kv, 'k', null)).toBe(false);
-    expect(await inputsUnchanged(undefined, 'k', 'a')).toBe(false);
+    const env = { SESSION_CACHE: kv } as never;
+    await run(env);
+    expect(await run(env)).toBe(false);
+    counter.value = '100';
+    expect(await run({} as never)).toBe(false);
   });
 });
 

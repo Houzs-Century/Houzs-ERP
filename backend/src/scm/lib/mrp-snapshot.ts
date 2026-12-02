@@ -4,7 +4,7 @@ import type { Env } from '../../types';
 import { getSupabaseService } from '../../db/supabase';
 import { loadLeadBuffers } from '../../services/agents/procurement-learning';
 import { computeMrp, type MrpResult } from '../routes/mrp';
-import { inputsUnchanged, readScmChangeCounter, rememberInputs } from './scm-change-gate';
+import { refreshUnlessUnchanged } from './scm-change-gate';
 
 type Sb = any;
 
@@ -147,33 +147,31 @@ export const MRP_CHANGE_GATE_KEY = 'cron-gate:mrp-snapshot:v1';
  */
 export async function refreshAllMrpSnapshots(env: Env, nowIso: string, today: string): Promise<void> {
   const sb = getSupabaseService(env);
-  const kv = env.SESSION_CACHE;
   const leadBuffers = await loadLeadBuffers((env as { DB: unknown }).DB as Parameters<typeof loadLeadBuffers>[0]);
-  const counter = await readScmChangeCounter(env);
-  const fingerprint = counter === null ? null : `${counter}|${today}|${JSON.stringify(leadBuffers)}`;
-  const unchanged = await inputsUnchanged(kv, MRP_CHANGE_GATE_KEY, fingerprint);
-  let allOk = true;
   const views = [
     { table: 'mrp_snapshots' as const, label: 'mrp-snapshot', refresh: refreshMrpSnapshot },
     { table: 'mrp_list_snapshots' as const, label: 'mrp-list-snapshot', refresh: refreshListMrpSnapshot },
   ];
-  for (const companyId of MRP_REFRESH_COMPANY_IDS) {
-    for (const v of views) {
-      try {
-        if (unchanged && await touchSnapshot(sb, v.table, companyId, nowIso)) {
-          // eslint-disable-next-line no-console -- the Worker log is where a failed background refresh shows
-          console.log(`[cron ${v.label}] company=${companyId} unchanged, kept`);
-          continue;
+  await refreshUnlessUnchanged(env, MRP_CHANGE_GATE_KEY, `${today}|${JSON.stringify(leadBuffers)}`, async (unchanged) => {
+    let allOk = true;
+    for (const companyId of MRP_REFRESH_COMPANY_IDS) {
+      for (const v of views) {
+        try {
+          if (unchanged && await touchSnapshot(sb, v.table, companyId, nowIso)) {
+            // eslint-disable-next-line no-console -- cron outcome line, read in the Worker log
+            console.log(`[cron ${v.label}] company=${companyId} unchanged, kept`);
+            continue;
+          }
+          const { computedAt } = await v.refresh(sb, companyId, leadBuffers, nowIso);
+          // eslint-disable-next-line no-console -- cron outcome line, read in the Worker log
+          console.log(`[cron ${v.label}] company=${companyId} computedAt=${computedAt}`);
+        } catch (e) {
+          allOk = false;
+          // eslint-disable-next-line no-console -- cron outcome line, read in the Worker log
+          console.error(`[cron ${v.label}] company=${companyId}`, e);
         }
-        const { computedAt } = await v.refresh(sb, companyId, leadBuffers, nowIso);
-        // eslint-disable-next-line no-console -- the Worker log is where a failed background refresh shows
-        console.log(`[cron ${v.label}] company=${companyId} computedAt=${computedAt}`);
-      } catch (e) {
-        allOk = false;
-        // eslint-disable-next-line no-console -- the Worker log is where a failed background refresh shows
-        console.error(`[cron ${v.label}] company=${companyId}`, e);
       }
     }
-  }
-  if (allOk && !unchanged) await rememberInputs(kv, MRP_CHANGE_GATE_KEY, fingerprint);
+    return allOk;
+  });
 }

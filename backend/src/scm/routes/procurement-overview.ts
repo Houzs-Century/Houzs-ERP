@@ -16,7 +16,7 @@ import type { Env, Variables } from '../env';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { scopeToCompany, activeCompanyId, type CompanyScopeCtx } from '../lib/companyScope';
 import { cachedSwr, writeSwr, bustSwrPrefix, cachedAtOf, wantsFresh, isSwrEnvelope } from '../lib/kv-swr';
-import { inputsUnchanged, readScmChangeCounter, rememberInputs } from '../lib/scm-change-gate';
+import { refreshUnlessUnchanged } from '../lib/scm-change-gate';
 import { MRP_REFRESH_COMPANY_IDS } from '../lib/mrp-snapshot';
 import { getSupabaseService } from '../../db/supabase';
 import type { Env as WorkerEnv } from '../../types';
@@ -135,30 +135,29 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
     procurementOverviewParams((k) => (k === 'from' ? scoreWindowFrom(today) : k === 'to' || k === 'dueTo' ? today : undefined), today),
   ];
   const sb = getSupabaseService(env);
-  const counter = await readScmChangeCounter(env);
-  const fingerprint = counter === null ? null : `${counter}|${today}`;
-  const unchanged = await inputsUnchanged(kv, PROCOV_CHANGE_GATE_KEY, fingerprint);
-  let allOk = true;
-  for (const companyId of MRP_REFRESH_COMPANY_IDS) {
-    const ctx = { get: (k: string) => (k === 'companyId' ? companyId : undefined) };
-    for (const p of views) {
-      const key = procurementOverviewKey(companyId, p);
-      try {
-        const kept = unchanged ? await kv.get(key, { type: 'json' }) : null;
-        if (isSwrEnvelope<ProcurementOverviewResult>(kept)) {
-          await writeSwr(kv, key, kept.v, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
-          continue;
+  await refreshUnlessUnchanged(env, PROCOV_CHANGE_GATE_KEY, today, async (unchanged) => {
+    let allOk = true;
+    for (const companyId of MRP_REFRESH_COMPANY_IDS) {
+      const ctx = { get: (k: string) => (k === 'companyId' ? companyId : undefined) };
+      for (const p of views) {
+        const key = procurementOverviewKey(companyId, p);
+        try {
+          const kept = unchanged ? await kv.get(key, { type: 'json' }) : null;
+          if (isSwrEnvelope<ProcurementOverviewResult>(kept)) {
+            await writeSwr(kv, key, kept.v, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
+            continue;
+          }
+          const r = await buildProcurementOverview(sb, ctx, p);
+          if (r.ok) await writeSwr(kv, key, r, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
+          else { allOk = false; console.error(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo}`, r.body.reason); }
+        } catch (e) {
+          allOk = false;
+          console.error(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo}`, e);
         }
-        const r = await buildProcurementOverview(sb, ctx, p);
-        if (r.ok) await writeSwr(kv, key, r, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
-        else { allOk = false; console.error(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo}`, r.body.reason); }
-      } catch (e) {
-        allOk = false;
-        console.error(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo}`, e);
       }
     }
-  }
-  if (allOk && !unchanged) await rememberInputs(kv, PROCOV_CHANGE_GATE_KEY, fingerprint);
+    return allOk;
+  });
 }
 
 /** The report itself, for the route and the cron alike: `ctx` carries only the company. */
