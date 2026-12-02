@@ -61,27 +61,31 @@ function fakeSb(tables: Record<string, Row[]>, failSelect?: string): FakeSb {
   return { from, tables };
 }
 
+/* Owner 2026-12-02 (3A): only a company-2 linked line still reads its PO
+   receipts (to find its own batch); company 1 reads lots and linked PO qty. */
 const world = (failSelect?: string) => fakeSb({
   stock_allocation_recompute_lock: [{ lock_key: 'GLOBAL', locked_by: null, locked_until: null }],
   stock_allocation_recompute_queue: [],
   mfg_sales_orders: [{
     doc_no: 'TEST-SO-0001', status: 'READY_TO_SHIP', created_at: '2026-08-01T00:00:00Z',
-    customer_delivery_date: '2026-09-01', amended_delivery_date: null, company_id: 1,
+    customer_delivery_date: '2026-09-01', amended_delivery_date: null, company_id: 2,
     processing_date: '2026-08-15', proceeded_at: null, version: 1,
     edit_lease_token: null, edit_lease_expires_at: null,
   }],
   mfg_sales_order_items: [{
     id: 'line-1', doc_no: 'TEST-SO-0001', item_code: 'JAGER-(Q)', item_group: 'bedframe',
     variants: null, qty: 1, warehouse_id: 'WH-MAIN', stock_status: 'READY', stock_qty_ready: 1,
-    cancelled: false, allocated_batch_no: null, po_items: [{ qty: 1, received_qty: 1 }], do_items: [],
-    company_id: 1,
+    cancelled: false, allocated_batch_no: null, po_items: [{ qty: 1, received_qty: 1, po: { po_number: '2990-PO-1', status: 'RECEIVED' } }], do_items: [],
+    company_id: 2,
   }],
-  purchase_orders: [{ id: 'po-1', po_number: 'HC-PO-1', company_id: 1 }],
-  inventory_lots: [{ id: 'lot-1', company_id: 1, warehouse_id: 'WH-MAIN', item_code: 'JAGER-(Q)', variant_key: '', batch_no: 'HC-PO-1', qty_remaining: 1, received_at: '2026-08-20T00:00:00Z' }],
+  purchase_orders: [{ id: 'po-1', po_number: '2990-PO-1', company_id: 2 }],
+  inventory_lots: [],
   mfg_products: [{ code: 'JAGER-(Q)', category: 'BEDFRAME' }],
-  inventory_balances: [], v_inventory_lots_open: [], warehouses: [],
+  inventory_balances: [{ warehouse_id: 'WH-MAIN', item_code: 'JAGER-(Q)', variant_key: '', qty: 1, company_id: 2 }],
+  v_inventory_lots_open: [{ warehouse_id: 'WH-MAIN', item_code: 'JAGER-(Q)', variant_key: '', batch_no: '2990-PO-1', qty_remaining: 1, received_at: '2026-08-20T00:00:00Z' }],
+  warehouses: [],
   delivery_orders: [], delivery_order_items: [], delivery_returns: [], delivery_return_items: [],
-  purchase_order_items: [{ id: 'poi-1', purchase_order_id: 'po-1', item_code: 'JAGER-(Q)', so_item_id: 'line-1', received_qty: 1, company_id: 1 }],
+  purchase_order_items: [{ id: 'poi-1', purchase_order_id: 'po-1', item_code: 'JAGER-(Q)', so_item_id: 'line-1', received_qty: 1, company_id: 2 }],
   mfg_so_audit_log: [], mfg_so_status_changes: [],
 }, failSelect);
 
