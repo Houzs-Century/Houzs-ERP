@@ -1,8 +1,4 @@
-// Guards the owner's 2026-11-30 rule: when a Sales Person posts a summary
-// message in the chat, the new Total figure moves into project_finance.total_sales
-// WITHOUT the Set-Total button being clicked. Before this, the client-side gate
-// canWriteProjectFinance refused to auto-apply for a Sales Person — the figure
-// sat on the previous Total until a Director opened the chat and clicked.
+// owner 2026-11-30: a Sales Person summary post in the chat moves total_sales.
 import { describe, expect, it, vi } from "vitest";
 import { maybeAutoApplySummaryTotal } from "../src/services/salesReportAutoApply";
 
@@ -10,9 +6,6 @@ type FirstFn = <T>() => Promise<T | null>;
 type AllFn = <T>() => Promise<{ results?: T[] }>;
 type BoundQuery = { first: FirstFn; all: AllFn; run: () => Promise<void> };
 
-/** Build a fake env.DB whose prepare() routes the query by its leading verb so
- *  the service's calls are each answered individually and every UPDATE is
- *  captured. Keeps the test to one visible script, no mock magic. */
 function makeEnv(opts: {
   user: { email: string | null; position_name: string | null; role_name: string | null } | null;
   attendeeEmails: string[];
@@ -53,8 +46,6 @@ function makeEnv(opts: {
   };
 }
 
-// The service's logProjectActivity call writes a row via raw SQL under the
-// hood; stub the call itself so the test does not have to model the schema.
 vi.mock("../src/services/projects", () => ({
   logProjectActivity: vi.fn(async () => undefined),
 }));
@@ -72,13 +63,13 @@ describe("sales-report summary auto-applies on post", () => {
     const { env, updates } = makeEnv({
       user: { email: "ahzhang0408@gmail.com", position_name: "Sales Executive", role_name: "Sales Person" },
       attendeeEmails: [],
-      priorTotalSales: 203758, // the previous Total still in the box
+      priorTotalSales: 203758,
     });
     await maybeAutoApplySummaryTotal(env as never, 62, 45, MELVIN_SUMMARY);
     expect(updates).toEqual([{ nextRm: 207258, projectId: 62 }]);
   });
 
-  it("writes nothing when the author is outside canSaveSalesReport (e.g. a Storekeeper)", async () => {
+  it("writes nothing when the author is outside canSaveSalesReport", async () => {
     const { env, updates } = makeEnv({
       user: { email: "stock@houzs.com", position_name: "Storekeeper", role_name: "Storekeeper Supervisor" },
       attendeeEmails: [],

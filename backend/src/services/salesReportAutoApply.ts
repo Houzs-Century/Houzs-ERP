@@ -1,28 +1,11 @@
-// When a chat note posts a sales-report SUMMARY (a message that ends in "Total
-// - RM...", carrying day lines, no bills on its own), put that Total figure
-// into project_finance.total_sales right away — no Set-Total button to click.
-//
-// Owner 2026-11-30 ("melvin update dlm chat box ... why project didnt detect
-// new amount"): Melvin (Sales Executive / role Sales Person) reposted the SPCC
-// Homelove summary with a corrected Total of RM207,258. The parser read it,
-// the chat showed the "Set Total Sales = RM 207,258" button, but the project's
-// Total Sales stayed on RM 203,758 — because the button's click path is gated
-// on canWriteProjectFinance (project_finance_viewer), and a Sales Person does
-// not hold that. The POSTING gate (canSaveSalesReport) already admits Sales
-// Person for the chat; so an admitted author's summary is treated as the
-// truth here, and the figure updates on write.
-//
-// Only fires when:
-//   * the author is admitted by canSaveSalesReport for THIS event (Owner,
-//     Ummu / Wei Siang / Loo, Sales Director, Sales Person, Finance Manager,
-//     or a per-event Sales Attendee), AND
-//   * the note parses as a SUMMARY (no bills, a positive Total line).
-// A message with bills does NOT reach here — that path is served by
-// collectReport's all-in-one branch (PR #5988), which the chat read already
-// honours. A note by a non-admitted author also does not reach here, so a
-// storekeeper chatting a number cannot move the event's figures.
+// Owner 2026-11-30 ("melvin update dlm chat box ... why project didnt detect new amount"):
+// when a note posts and the author is admitted by canSaveSalesReport AND the message is a
+// summary-only report (no bills, positive Total), write project_finance.total_sales to that
+// Total immediately — the client-side auto-apply was gated on canWriteProjectFinance, which a
+// Sales Person does not hold, so Melvin's RM207,258 sat under a Set-Total button nobody clicked.
 import type { Env } from "../types";
 import { parseSalesReport, summaryTotalOf } from "../scm/shared/sales-report-parse";
+import { fmtSen } from "../scm/shared/format";
 import { canSaveSalesReport } from "../routes/lib/sales-report-bills";
 import { logProjectActivity } from "./projects";
 
@@ -57,20 +40,14 @@ async function loadAttendeeEmails(env: Env, projectId: number): Promise<Set<stri
     .bind(projectId)
     .all<{ email: string | null }>();
   const out = new Set<string>();
-  for (const r of rows.results ?? []) {
+  for (const r of rows.results) {
     const e = (r.email ?? "").trim();
     if (e) out.add(e);
   }
   return out;
 }
 
-/**
- * Called from the /notes POST handler, non-blocking on failure: a note always
- * posts; the auto-apply is a best-effort follow-up. If the parse is not a
- * summary, or the author is not admitted, or no project row is reachable, this
- * silently does nothing — the chat still shows the Set-Total button for an
- * admitted viewer, so the figure is never stuck.
- */
+/** Called from /notes POST after the note lands. Silent on failure. */
 export async function maybeAutoApplySummaryTotal(
   env: Env,
   projectId: number,
@@ -79,9 +56,6 @@ export async function maybeAutoApplySummaryTotal(
 ): Promise<void> {
   try {
     const parsed = parseSalesReport(noteText);
-    /* Bills posts are served by the all-in-one branch of collectReport; the
-       chat read reflects them without us touching project_finance here. Only
-       a summary-only post is the figure we move on write. */
     if (parsed.bills.length > 0) return;
     const summary = summaryTotalOf(parsed);
     if (!summary || summary.total_sen <= 0) return;
@@ -91,9 +65,6 @@ export async function maybeAutoApplySummaryTotal(
     const attendeeEmails = await loadAttendeeEmails(env, projectId);
     if (!canSaveSalesReport(user, attendeeEmails)) return;
 
-    /* total_sales lives in RM (double precision), not sen — divide before
-       writing. Record the prior value so the activity row can say what moved,
-       same shape as a Finance Edit on this field. */
     const prior = await env.DB.prepare(
       `SELECT total_sales FROM project_finance WHERE project_id = ?`,
     )
@@ -101,12 +72,7 @@ export async function maybeAutoApplySummaryTotal(
       .first<{ total_sales: number | null }>();
     const priorRm = prior?.total_sales == null ? null : Number(prior.total_sales);
     const nextRm = summary.total_sen / 100;
-    if (priorRm != null && Math.round(priorRm * 100) === Math.round(nextRm * 100)) {
-      /* Same figure — no write, no activity row. A post of the same summary
-         (e.g. re-paste for typo fix) should not leave a noise row saying
-         "finance updated" with no change. */
-      return;
-    }
+    if (priorRm != null && Math.round(priorRm * 100) === Math.round(nextRm * 100)) return;
 
     await env.DB.prepare(
       `UPDATE project_finance SET total_sales = ?, updated_at = datetime('now') WHERE project_id = ?`,
@@ -116,7 +82,7 @@ export async function maybeAutoApplySummaryTotal(
 
     const daysNote =
       summary.days_sen != null && summary.days_sen !== summary.total_sen
-        ? ` (its days add up to RM ${(summary.days_sen / 100).toFixed(2)})`
+        ? ` (its days add up to ${fmtSen(summary.days_sen)})`
         : "";
     await logProjectActivity(
       env,
@@ -128,9 +94,6 @@ export async function maybeAutoApplySummaryTotal(
       userId,
     );
   } catch (e) {
-    /* Silent: the note posted, which was the user's request. The chat still
-       carries the Set-Total button for a viewer who holds the finance write,
-       and the next poll re-reads the same figure — no user-visible failure. */
     console.error("[sales-report-auto-apply] failed", e);
   }
 }

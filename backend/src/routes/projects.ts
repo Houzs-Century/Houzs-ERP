@@ -2306,9 +2306,7 @@ app.post("/:id/notes", requireAnyPermission(["projects.write", "projects.chat"])
   if (!body.note?.trim()) return c.json({ error: "note is required" }, 400);
   const text = body.note.trim();
   await logProjectActivity(c.env, id, "note", null, null, text, user?.id);
-  /* Auto-apply a sales-report SUMMARY's Total to project_finance.total_sales
-     when the author is admitted by canSaveSalesReport (owner 2026-11-30, SPCC
-     Homelove Melvin update). Service is silent on failure — the note is in. */
+  // owner 2026-11-30: auto-apply a chat summary's Total to project_finance.total_sales
   if (user?.id) {
     await maybeAutoApplySummaryTotal(c.env, id, user.id, text);
   }
