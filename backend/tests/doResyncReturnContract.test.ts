@@ -49,7 +49,7 @@ describe('fn_return_do_units_at_cost: route call vs the function production runs
   test('the route sends exactly the function\'s parameter names', () => {
     const args = returnAtCostArgs('do-1', {
       warehouse_id: 'wh', item_code: 'CODY-(K)', variant_key: 'fabriccode=bf-01', batch_no: null, qty: 1, correction_seq: 1,
-    }, 'u1');
+    }, 'u1', 'notes');
     expect(Object.keys(args).sort()).toEqual([...def.params].sort());
     expect(args.p_product_code).toBe('CODY-(K)');
   });

@@ -438,6 +438,18 @@ export const pgTransactionSupabase = (sql: Sql) => ({
         return { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
       }
     }
+    if (name === 'fn_return_do_units_at_cost') {
+      try {
+        const rows = await sql.unsafe(
+          'SELECT * FROM scm.fn_return_do_units_at_cost($1::uuid, $2::uuid, $3::text, $4::text, $5::text, $6::integer, $7::integer, $8::uuid, $9::text)',
+          [args.p_do_id, args.p_warehouse_id, args.p_product_code, args.p_variant_key ?? '', args.p_batch_no ?? null,
+            args.p_qty, args.p_correction_seq ?? null, args.p_performed_by ?? null, args.p_notes ?? null] as never[],
+        );
+        return { data: rows, error: null };
+      } catch (e) {
+        return { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
+      }
+    }
     if (name === 'fn_retire_do_stock_cycle') {
       try {
         const rows = await sql.unsafe('SELECT scm.fn_retire_do_stock_cycle($1::uuid) AS n', [args.p_do_id] as never[]);

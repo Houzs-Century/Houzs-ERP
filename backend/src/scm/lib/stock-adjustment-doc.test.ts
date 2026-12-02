@@ -5,6 +5,7 @@ import {
   bucketDeltas,
   bucketKeyOf,
   writtenOffUnitCostSen,
+  splitDelta,
 } from './stock-adjustment-doc';
 
 const row = (item_code: string, qty: number, variant_key = '', batch_no: string | null = null) =>
@@ -93,5 +94,22 @@ describe('writtenOffUnitCostSen', () => {
     ];
     expect(writtenOffUnitCostSen(moved, bucketKeyOf(row('A', 0)))).toBe(1750);
     expect(writtenOffUnitCostSen(moved, bucketKeyOf(row('C', 0)))).toBe(0);
+  });
+});
+
+describe('splitDelta - which part of an edit undoes what the document moved', () => {
+  it('lowering a found-stock line is all reversal', () => {
+    expect(splitDelta({ oldNet: 5, delta: -3 })).toEqual({ reverse: -3, fresh: 0 });
+  });
+  it('flipping +5 to -2 reverses the 5, then writes off 2 fresh', () => {
+    expect(splitDelta({ oldNet: 5, delta: -7 })).toEqual({ reverse: -5, fresh: -2 });
+  });
+  it('shrinking a write-off is all reversal; flipping it puts back then adds fresh', () => {
+    expect(splitDelta({ oldNet: -4, delta: 3 })).toEqual({ reverse: 3, fresh: 0 });
+    expect(splitDelta({ oldNet: -4, delta: 6 })).toEqual({ reverse: 4, fresh: 2 });
+  });
+  it('growing in the same direction, or a new bucket, is all fresh', () => {
+    expect(splitDelta({ oldNet: 5, delta: 3 })).toEqual({ reverse: 0, fresh: 3 });
+    expect(splitDelta({ oldNet: 0, delta: -2 })).toEqual({ reverse: 0, fresh: -2 });
   });
 });

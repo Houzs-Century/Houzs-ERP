@@ -13,7 +13,8 @@ import { createDraftGrnsFromPoItemsCore, type GrnFromPoItemsContext } from '../l
 import { getSupabaseService } from '../../db/supabase';
 import { noteGrnScanAccepted } from '../lib/grn-scan-review';
 import { writeMovements, defaultWarehouseId } from '../lib/inventory-movements';
-import { withReversalRefs } from '../lib/reversal-pairing';
+import { withReversalRefs, loadDocMoves } from '../lib/reversal-pairing';
+import { relocationOutPieces, relocationRows, relocationUndoRows, ownLotCosts, takeGrnOffOldRacks, type RelocRow } from '../lib/grn-relocation';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { grnHasDownstream } from '../lib/downstream-lock';
@@ -1774,7 +1775,8 @@ grns.patch('/:id', async (c) => {
      (OUT old + IN new), written BEFORE the header and checked. A failed insert
      writes nothing, so the refusal leaves warehouse and stock in step; a failed
      header write after it puts the stock back (relocationUndo) and says so. */
-  let relocated: Parameters<typeof writeMovements>[1] = [];
+  let relocated: RelocRow[] = [];
+  let relocatedFrom: string | null = null;
   const migratedNoStock = isMigratedNoStock(before as { migrated_no_stock?: boolean | null });
   if (body.warehouseId !== undefined && !migratedNoStock) {
     const c0 = (beforeRow ?? null) as unknown as { grn_number: string; status: string | null; warehouse_id: string | null; exchange_rate?: string | number | null } | null;
@@ -1794,55 +1796,48 @@ grns.patch('/:id', async (c) => {
       if (consumedLock) return refuseWithoutWriting(c, consumedLock, 409);
       const batchByItem = await resolvePoBatchByItem(sb, lineList.map((it) => it.purchase_order_item_id));
 
-      const { data: priorIns, error: priorInsErr } = await sb.from('inventory_movements')
+      const docMoves = await loadDocMoves(sb, { sourceDocTypes: ['GRN'], docId: id, companyId: co.companyId });
+      if (!docMoves.ok) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: docMoves.reason }, 500);
+      const { data: priorInRows, error: priorInsErr } = await sb.from('inventory_movements')
         .select('item_code, variant_key, unit_cost_sen')
         .eq('source_doc_type', 'GRN')
         .eq('source_doc_id', id)
         .eq('movement_type', 'IN');
       if (priorInsErr) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: priorInsErr.message }, 500);
+      const priorIns = (priorInRows ?? []) as Array<{ item_code: string; variant_key: string | null; unit_cost_sen: number | null }>;
       const landedByBucket = new Map<string, number>();
-      for (const m of ((priorIns ?? []) as Array<{ item_code: string; variant_key: string | null; unit_cost_sen: number | null }>)) {
+      for (const m of priorIns) {
         const cost = Number(m.unit_cost_sen ?? 0);
         if (cost > 0) landedByBucket.set(`${m.item_code}::${m.variant_key ?? ''}`, cost);
       }
 
-      const movements = lineList
+      const relocCtx = { oldWh, newWh, grnId: id, grnNo: c0.grn_number, performedBy: user?.id ?? null };
+      const pieces = relocationOutPieces(lineList
         .filter((it) => !isServiceLine({ itemGroup: it.item_group ?? null, itemCode: it.item_code }))
         .filter((it) => (it.qty_accepted ?? 0) > 0)
-        .flatMap((it) => {
-          const variant_key = bk.ownBucketKey(bk.ownBucketKeyMapFor(activeCompanyId(c) ?? null, (priorIns ?? []) as Array<{ item_code: string; variant_key: string | null }>), it.item_code, computeVariantKey(it.item_group, it.variants ?? null));
-          const batch_no = it.purchase_order_item_id ? (batchByItem.get(it.purchase_order_item_id) ?? null) : null;
-          const base = {
-            item_code: it.item_code, variant_key, product_name: it.material_name,
-            qty: it.qty_accepted, source_doc_type: 'GRN' as const, source_doc_id: id,
-            source_doc_no: c0.grn_number, batch_no, performed_by: user?.id,
+        .map((it) => {
+          const variant_key = bk.ownBucketKey(bk.ownBucketKeyMapFor(activeCompanyId(c) ?? null, priorIns), it.item_code, computeVariantKey(it.item_group, it.variants ?? null));
+          return {
+            item_code: it.item_code, variant_key, product_name: it.material_name, qty: it.qty_accepted,
+            batch_no: it.purchase_order_item_id ? (batchByItem.get(it.purchase_order_item_id) ?? null) : null,
+            fallback_cost_sen: landedByBucket.get(`${it.item_code}::${variant_key}`)
+              ?? toMyrSen(Number(it.unit_price_sen ?? 0), c0?.exchange_rate ?? 1),
           };
-          return [
-            { ...base, movement_type: 'OUT' as const, warehouse_id: oldWh, notes: 'GRN warehouse changed — out of old warehouse' },
-            {
-              ...base,
-              movement_type: 'IN' as const,
-              warehouse_id: newWh,
-              unit_cost_sen: landedByBucket.get(`${it.item_code}::${variant_key}`)
-                ?? toMyrSen(Number(it.unit_price_sen ?? 0), c0?.exchange_rate ?? 1),
-              notes: 'GRN warehouse changed — into new warehouse',
-            },
-          ];
-        });
+        }), relocCtx, docMoves.moves);
+      const lotCost = await ownLotCosts(sb, co.companyId, pieces.map((p) => p.reverses_movement_id ?? ''));
+      if (lotCost instanceof Error) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: lotCost.message }, 500);
+      const movements = relocationRows(pieces, lotCost, relocCtx, () => crypto.randomUUID());
       if (movements.length > 0) {
         const wrote = await writeMovements(sb, movements, activeCompanyId(c));
         if (!wrote.ok) return refuseWithoutWriting(c, { error: 'relocate_failed', message: 'The stock could not be moved to the new warehouse, so the warehouse was NOT changed. Please try again.', reason: wrote.reason ?? 'unknown' }, 500);
         relocated = movements;
+        relocatedFrom = oldWh;
       }
     }
   }
 
   const relocationUndo = async (why: string): Promise<Response> => {
-    const undo = await writeMovements(sb, relocated.map((m, i) => ({
-      ...m,
-      warehouse_id: relocated[i ^ 1]!.warehouse_id,
-      notes: 'GRN warehouse change undone — header save failed',
-    })), activeCompanyId(c));
+    const undo = await writeMovements(sb, relocationUndoRows(relocated, () => crypto.randomUUID()), activeCompanyId(c));
     if (undo.ok) {
       return c.json({ error: 'update_failed', reason: why,
         message: 'The warehouse change could not be saved. The stock was moved back to the old warehouse; nothing changed.' }, 500);
@@ -1856,8 +1851,15 @@ grns.patch('/:id', async (c) => {
   if (error) return relocated.length ? relocationUndo(error.message) : c.json({ error: 'update_failed', reason: error.message }, 500);
   if (!data) return relocated.length ? relocationUndo('not_found') : c.json(NOT_THIS_COMPANY, 404);
 
+  let relocateRackError: string | null = null;
   if (relocated.length) {
     await reconcileUncostedAfterIn(sb, relocated, user?.id ?? null);
+    if (relocatedFrom) {
+      const racks = await takeGrnOffOldRacks(sb, co.companyId, { grnId: id, grnNo: String(before.grn_number ?? ''), userId: user?.id ?? null, oldWh: relocatedFrom });
+      relocateRackError = racks.error;
+      /* eslint-disable-next-line no-console -- the response carries it too; the log is the trace */
+      if (racks.error) console.error(`[grn-relocate] ${id}: old-warehouse racks not cleared:`, racks.error);
+    }
     try {
       const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
       await recomputeAllocationAfterSave(sb, 'post-grn-relocate');
@@ -1888,6 +1890,7 @@ grns.patch('/:id', async (c) => {
     } catch (e) { /* eslint-disable-next-line no-console */ console.error('[grn-patch] re-alloc/recost failed:', id, e); }
   }
   await queueAcGrnEdit(c, sb, id);
+  if (relocateRackError) return c.json({ grn: data, rackError: relocateRackError });
   return c.json({ grn: data });
 });
 

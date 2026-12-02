@@ -1,12 +1,13 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { History, Pencil, X, ClipboardList } from 'lucide-react';
+import { History, Pencil, X, ClipboardList, Ban } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { adjustmentReasonLabel, fmtDateTime, fmtQty } from '@2990s/shared';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import { useWarehouses } from '../../vendor/scm/lib/inventory-queries';
-import { useStockAdjustmentDoc } from '../../vendor/scm/lib/stock-queries';
+import { useCancelStockAdjustment, useStockAdjustmentDoc } from '../../vendor/scm/lib/stock-queries';
+import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useStaffLookup } from '../../hooks/useStaffLookup';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { PageHeader } from '../../components/Layout';
@@ -22,6 +23,8 @@ export const StockAdjustmentDetail = () => {
   const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const docQ = useStockAdjustmentDoc(id || null);
+  const cancelDoc = useCancelStockAdjustment(id);
+  const confirm = useConfirm();
   const warehouses = useWarehouses();
   const { actorNameOf } = useStaffLookup();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -51,13 +54,23 @@ export const StockAdjustmentDetail = () => {
 
   const net = doc.lines.reduce((s, l) => s + l.qty, 0);
   const edited = doc.updated_at && doc.updated_at !== doc.created_at;
+  const cancelled = doc.status === 'CANCELLED';
+  const askCancel = async () => {
+    if (!(await confirm({
+      title: `Cancel ${doc.adjustment_no}?`,
+      body: 'Every unit goes back exactly where it came from: found stock is taken back out, written-off stock is put back, and its rack placements come off. This cannot be undone.',
+      confirmLabel: 'Cancel adjustment',
+      danger: true,
+    }))) return;
+    cancelDoc.mutate();
+  };
 
   return (
     <div className="space-y-4">
       <PageHeader back
         eyebrow="Inventory"
         title={doc.adjustment_no}
-        description={`Created ${fmtDateTime(doc.created_at)}${edited ? ` · Edited ${fmtDateTime(doc.updated_at)}` : ''}`}
+        description={`Created ${fmtDateTime(doc.created_at)}${edited && !cancelled ? ` · Edited ${fmtDateTime(doc.updated_at)}` : ''}${cancelled && doc.cancelled_at ? ` · Cancelled ${fmtDateTime(doc.cancelled_at)}` : ''}`}
         actions={
           <div className={styles.actions}>
             <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
@@ -70,10 +83,15 @@ export const StockAdjustmentDetail = () => {
               <Button variant="primary" size="md" onClick={() => navigate(`/scm/stock-takes/${doc.source_stock_take_id}`)}>
                 <ClipboardList {...ICON} /> View stock take
               </Button>
-            ) : (
-              <Button variant="primary" size="md" onClick={() => navigate(`/scm/stock-adjustments/${doc.id}/edit`)}>
-                <Pencil {...ICON} /> Edit
-              </Button>
+            ) : cancelled ? null : (
+              <>
+                <Button variant="ghost" size="md" onClick={() => { void askCancel(); }} disabled={cancelDoc.isPending}>
+                  <Ban {...ICON} /> {cancelDoc.isPending ? 'Cancelling…' : 'Cancel adjustment'}
+                </Button>
+                <Button variant="primary" size="md" onClick={() => navigate(`/scm/stock-adjustments/${doc.id}/edit`)}>
+                  <Pencil {...ICON} /> Edit
+                </Button>
+              </>
             )}
             <Button variant="ghost" size="md" onClick={() => navigate('/scm/stock-adjustments')}>
               <X {...ICON} /> Close
@@ -90,6 +108,17 @@ export const StockAdjustmentDetail = () => {
             <ClipboardList size={16} strokeWidth={1.9} style={{ color: '#8a5a00', flexShrink: 0 }} />
             <span style={{ color: 'var(--fg-muted)' }}>
               Auto-created from a stock take — read-only. Correct the count on the stock take (undo it to unwind the variance).
+            </span>
+          </div>
+        </section>
+      )}
+
+      {cancelled && (
+        <section className={styles.card} style={{ borderLeft: '3px solid var(--c-festive-b, #B8331F)' }}>
+          <div className={styles.cardBody} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 'var(--fs-13)' }}>
+            <Ban size={16} strokeWidth={1.9} style={{ color: 'var(--c-festive-b, #B8331F)', flexShrink: 0 }} />
+            <span style={{ color: 'var(--fg-muted)' }}>
+              Cancelled - every unit was put back exactly where it came from. The lines below are what it moved before the cancel.
             </span>
           </div>
         </section>

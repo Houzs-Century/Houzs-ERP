@@ -130,7 +130,10 @@ go through `/api/scm/grns`.
   a POSTED GRN physically moves stock (OUT of old + IN to new) and is NOT gated by
   `grnHasDownstream`. The move is one insert written BEFORE the header: a failed
   insert refuses (`relocate_failed`, warehouse unchanged); a failed header save
-  after it moves the stock back (`relocate_stranded` if that also fails).
+  after it moves the stock back (`relocate_stranded` if that also fails). The OUT
+  names the GRN's own receipt (empties exactly its lot); the IN carries that lot's
+  batch and exact cost; the GRN's placements on old-warehouse racks come off and
+  line rack choices there are cleared (`lib/grn-relocation.ts`).
 - Service/freight lines never create inventory movements (goods lines only); their
   amount is pooled and spread across goods lines by the header's `allocation_method`.
 - `item_group` / stock variant key for a hand-entered line is resolved server-side

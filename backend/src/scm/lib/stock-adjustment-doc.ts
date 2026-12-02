@@ -133,3 +133,19 @@ export function writtenOffUnitCostSen(moved: ReadonlyArray<BucketRow & { unit_co
 export function bucketLabel(b: Bucket): string {
   return `${b.item_code}${b.variant_key ? ` (${b.variant_key})` : ''}${b.batch_no ? ` batch ${b.batch_no}` : ''}`;
 }
+
+/** How much of a bucket's change UNDOES what the document already moved (its
+    sign is the delta's) and how much is a fresh move past zero. +5 -> +2 is a
+    -3 reversal; +5 -> -2 is a -5 reversal then a -2 fresh write-off; +5 -> +8
+    is all fresh. The reversal part is what goes back to the exact lots. */
+export function splitDelta(d: Pick<BucketDelta, 'oldNet' | 'delta'>): { reverse: number; fresh: number } {
+  if (d.oldNet > 0 && d.delta < 0) {
+    const reverse = -Math.min(-d.delta, d.oldNet);
+    return { reverse, fresh: d.delta - reverse };
+  }
+  if (d.oldNet < 0 && d.delta > 0) {
+    const reverse = Math.min(d.delta, -d.oldNet);
+    return { reverse, fresh: d.delta - reverse };
+  }
+  return { reverse: 0, fresh: d.delta };
+}

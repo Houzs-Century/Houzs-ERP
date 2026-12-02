@@ -163,10 +163,15 @@ export const useUpdateGrnHeader = () => {
     mutationFn: ({ id, ...body }: {
       id: string; supplierId?: string; receivedAt?: string; deliveryNoteRef?: string;
       warehouseId?: string; notes?: string; currency?: string;
-    }) => authedFetch<{ grn: any }>(`/grns/${id}`, {
+    }) => authedFetch<{ grn: any; rackError?: string }>(`/grns/${id}`, {
       method: 'PATCH', body: JSON.stringify(body),
     }),
-    onSuccess: (_, vars) => {
+    onSuccess: (res, vars) => {
+      if (res.rackError) {
+        writeFailedAs('Racks not updated')(new Error(
+          `The warehouse was changed and the stock moved, but the goods were NOT taken off the old warehouse's racks (${res.rackError}). Move them on Racks & Bins.`,
+        ));
+      }
       qc.invalidateQueries({ queryKey: ['grn-detail', vars.id] });
       qc.invalidateQueries({ queryKey: ['grns'] });
       void qc.invalidateQueries({ queryKey: ['inventory'] });
