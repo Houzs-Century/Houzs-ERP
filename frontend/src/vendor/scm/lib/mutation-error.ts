@@ -54,6 +54,7 @@ export type InBandFailure = {
   settleErrors?: string[] | null;
   recountError?: string | null;
   paymentErrors?: string[] | null;
+  rackErrors?: string[] | null;
 };
 
 /**
@@ -91,6 +92,13 @@ export const inBandFailureText = (res: InBandFailure | undefined | void): string
     parts.push(
       `${res.paymentErrors.join('\n')}\n\n` +
       'The order is saved. Do not create it again - add the payment on the order instead.',
+    );
+  }
+  if (res?.rackErrors?.length) {
+    parts.push(
+      `${res.rackErrors.join('\n')}\n\n` +
+      'The document and the stock are saved; only the rack shelf record was not updated. ' +
+      'Save (or cancel) the document again: it redoes only the missing rack steps.',
     );
   }
   return parts.length ? parts.join('\n\n') : null;
