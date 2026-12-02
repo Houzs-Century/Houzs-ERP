@@ -42,6 +42,7 @@ import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId, scopeToCompany, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
+import { badgeCountViaSql, countSql, statusCountSql } from '../lib/badge-counts-sql';
 import { checkPaymentSlipDate } from '../shared/payment-slip-date';
 import { checkPaymentSlip } from '../shared/payment-slip-required';
 import { PAYMENT_METHOD_CODES } from '../shared/payment-methods';
@@ -234,6 +235,8 @@ const ADMIN_ONLY = { error: 'forbidden', reason: 'Only an admin can see payment 
    never shows a number its reader cannot clear. */
 paymentBackdateInbox.get('/pending-count', async (c: AnyCtx) => {
   if (!isAdmin(c)) return c.json({ count: 0 });
+  const viaSql = await badgeCountViaSql(c, (sql, co) => countSql(sql, statusCountSql(BACKDATE_REQUESTS_TABLE, 'REQUESTED'), co));
+  if (viaSql != null) return c.json({ count: viaSql });
   const { count, error } = await scopeToCompany(
     c.get('supabase').from(BACKDATE_REQUESTS_TABLE).select('id', { count: 'exact', head: true }).eq('status', 'REQUESTED'),
     c,

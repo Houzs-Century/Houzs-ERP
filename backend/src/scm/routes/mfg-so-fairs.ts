@@ -33,6 +33,7 @@
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanySql, scopeToCompany, activeCompanyId, requireActiveCompanyId } from '../lib/companyScope';
+import { badgeCountViaSql, countSql, FAIR_PENDING_COUNT_SQL } from '../lib/badge-counts-sql';
 import { todayMyt } from '../lib/my-time';
 import {
   editFairKeyerId,
@@ -269,6 +270,8 @@ mfgSoFairs.post('/:docNo/fair-put-aside', async (c) => {
  * an error, never 0: the badge then shows nothing rather than "all settled".
  */
 mfgSoFairs.get('/fair-pending/count', async (c) => {
+  const viaSql = await badgeCountViaSql(c, (sql, co) => countSql(sql, FAIR_PENDING_COUNT_SQL, co));
+  if (viaSql != null) return c.json({ count: viaSql });
   try {
     const res = await countFairPending(c.get('supabase'), (q) => scopeToCompany(q, c));
     if (!res.ok) return c.json({ error: 'fair_pending_count_failed' }, 500);

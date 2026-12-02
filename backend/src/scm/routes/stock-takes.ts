@@ -56,6 +56,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry, docMonthTag } from '../lib/doc-
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
+import { badgeCountViaSql, countSql, statusCountSql } from '../lib/badge-counts-sql';
 import { assertWarehouseInCompany } from '../lib/ref-in-company';
 import { recordEntityAudit, compactChanges, fieldChange, statusChange, assertAuditWritable, auditUnavailableBody, type FieldChange } from '../lib/entity-audit';
 import { resolveForcedUnitCostSen, type LotCostRow } from '../shared';
@@ -342,6 +343,8 @@ export const pendingApprovalCountHandler = async (c: any) => {
   if (!hasHouzsPerm(c, SUPERVISE_PERM)) return c.json({ count: 0 });
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json({ count: 0 });
+  const viaSql = await badgeCountViaSql(c, (sql, id) => countSql(sql, statusCountSql('stock_takes', 'PENDING_APPROVAL'), id));
+  if (viaSql != null) return c.json({ count: viaSql });
   const { count, error } = await scopeToCompany(
     c.get('supabase').from('stock_takes').select('id', { count: 'exact', head: true }).eq('status', 'PENDING_APPROVAL'),
     c,

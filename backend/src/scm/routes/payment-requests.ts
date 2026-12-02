@@ -65,6 +65,7 @@ import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { activeCompanySql, companyDocPrefix, requireActiveCompanyId, scopeToCompany } from '../lib/companyScope';
+import { badgeCountViaSql, countSql, PAYMENT_WAITING_COUNT_SQL } from '../lib/badge-counts-sql';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { docMonthTag, mintMonthlyDocNo } from '../lib/doc-no';
 import { dateOrNull } from '../lib/date-coerce';
@@ -307,6 +308,8 @@ export const waitingCountHandler = async (c: any): Promise<Response> => {
   if (!isRequestFinance(c)) return c.json({ count: 0 });
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json({ count: 0 });
+  const viaSql = await badgeCountViaSql(c, (sql, companyId) => countSql(sql, PAYMENT_WAITING_COUNT_SQL, companyId));
+  if (viaSql != null) return c.json({ count: viaSql });
   const sb = c.get('supabase');
   const requests = (cols: string) => scopeToCompany(sb.from('acc_payment_requests').select(cols, { count: 'exact', head: true }), c);
   /* A refund request waiting for its approval (owner 2026-11-27) is not Finance's yet. */

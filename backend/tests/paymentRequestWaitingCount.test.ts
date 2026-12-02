@@ -78,7 +78,7 @@ function fakeSb(reads: string[]) {
   };
 }
 
-function as(perms: string[], reads: string[]) {
+function as(perms: string[], reads: string[], env: Record<string, unknown> | undefined) {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('supabase' as never, fakeSb(reads) as never);
@@ -92,7 +92,7 @@ function as(perms: string[], reads: string[]) {
   });
   app.route('/payment-requests', paymentRequests);
   return async () => {
-    const res = await app.request('/payment-requests/waiting-count');
+    const res = await app.request('/payment-requests/waiting-count', undefined, env);
     return { status: res.status, body: await res.json() as Row };
   };
 }
@@ -100,7 +100,7 @@ function as(perms: string[], reads: string[]) {
 describe('payment requests waiting for Finance', () => {
   test('counts what the page calls 「Waiting for Finance」 — and nothing else', async () => {
     const reads: string[] = [];
-    const r = await as(['scm.payment_voucher.create'], reads)();
+    const r = await as(['scm.payment_voucher.create'], reads, undefined)();
     expect(r).toEqual({ status: 200, body: { count: 5 } });
     expect(reads).toHaveLength(3);
     /* The same answer the page reads off each request's stage. */
@@ -114,9 +114,18 @@ describe('payment requests waiting for Finance', () => {
     expect(waiting.map((q) => q.id)).toEqual(['r-sub', 'r-pv-gone', 'r-api-gone', 'r-none', 'r-refund-ok']);
   });
 
+  test('on Postgres the count is one SQL read and no PostgREST request', async () => {
+    const reads: string[] = [];
+    const sent: unknown[][] = [];
+    const DB = { prepare: () => ({ bind: (...args: unknown[]) => ({ first: async () => { sent.push(args); return { n: 5 }; } }) }) };
+    expect(await as(['scm.payment_voucher.create'], reads, { DATABASE_URL: 'postgres://x', DB })()).toEqual({ status: 200, body: { count: 5 } });
+    expect(reads).toEqual([]);
+    expect(sent).toEqual([[String(CO)]]);
+  });
+
   test('anyone but Finance reads 0, and nothing is read', async () => {
     const reads: string[] = [];
-    expect(await as(['scm.payment_request.create'], reads)()).toEqual({ status: 200, body: { count: 0 } });
+    expect(await as(['scm.payment_request.create'], reads, undefined)()).toEqual({ status: 200, body: { count: 0 } });
     expect(reads).toEqual([]);
   });
 });
