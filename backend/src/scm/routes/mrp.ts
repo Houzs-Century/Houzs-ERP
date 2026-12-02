@@ -92,7 +92,7 @@ import { WH_NONE, composite, loadCommittedShipments } from '../lib/committed-shi
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { isDocumentHeld } from '../lib/document-hold';
 import { returnedBySoItemForMrp } from '../lib/mrp-returned';
-import { MRP_DELIVERED_EMBED, compareDelivered, deliveredBySoItemFrom, readUnlinkedDoLines, type MrpDemandLine, type NettingCheck } from '../lib/mrp-delivered';
+import { MRP_DELIVERED_EMBED, compareDelivered, deliveredBySoItemFrom, linkedShippedFromEmbedded, readUnlinkedDoLines, type MrpDemandLine, type NettingCheck } from '../lib/mrp-delivered';
 import { pgrestInList } from '../lib/pgrest-in-list';
 import { readMfgProductBindings } from '../lib/supplier-bindings';
 import { NB_FABRIC_SERIES, NB_SUPPLIER_CODE, needsNbSupplier } from '../lib/mrp-rule-supplier';
@@ -103,7 +103,7 @@ import { SO_PROCESSING_DATE_COLUMN } from '../shared/so-processing-date';
 import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mrp-snapshot';
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
-import { bindHardBoundBatches, heldQtyOf, loadHardBoundBatchInputs, type BatchBind } from '../lib/hard-bound-batch-binding';
+import { bindHardBoundBatches, heldQtyOf, loadHardBoundBatchInputs, ownPoQtyLeft, shippedOffOwnPo, type ShippedDoLine, type BatchBind } from '../lib/hard-bound-batch-binding';
 import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
 import { isOwnBatchPo, ownBatchClaims } from '../lib/pooled-own-batch';
 import { sofaSetKey } from '../shared/sofa-set-identity';
@@ -772,7 +772,12 @@ export async function computeMrp(
     const nonSelling: ReadonlySet<string> = new Set((await loadNonSellingWarehouses(sb)).keys());
     const boundDemand = demand.filter((d) => isHardBoundLine(d.item_group, d.item_code) || isSofaDemand(d));
     const hb = await loadHardBoundBatchInputs(sb, boundDemand.map((d) => d.item_code), (wh) => warehouseCanPromise(wh, nonSelling), boundDemand.map((d) => String(d.id)));
-    const poQtyOf = (d: DemandRow): number => Math.max(0, (hb.poQtyBySoItem.get(String(d.id)) ?? 0) - deliveredOf(String(d.id)));
+    const shippedBySoItem = deliveredEmbedded ? linkedShippedFromEmbedded(demandRaw as unknown as MrpDemandLine[]) : new Map<string, ShippedDoLine[]>();
+    const poQtyOf = (d: DemandRow): number => ownPoQtyLeft(
+      hb.poQtyBySoItem.get(String(d.id)) ?? 0,
+      deliveredOf(String(d.id)),
+      shippedOffOwnPo(shippedBySoItem.get(String(d.id)) ?? [], hb.poNosBySoItem.get(String(d.id)) ?? new Set()),
+    );
     const deliveryDateOf = (d: DemandRow): string | null =>
       (d.so ? effectiveSoDelivery({ customer_delivery_date: d.so.customer_delivery_date, amended_delivery_date: d.so.amended_delivery_date }) : null);
     /* Houzs sofa SETS bind as a set (owner 2026-12-02, 1A), the same function

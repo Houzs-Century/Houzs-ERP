@@ -11,7 +11,7 @@
  *   8. a 2990 linked line stands on goods on hand (3A).
  */
 import { describe, expect, test } from 'vitest';
-import { bindHardBoundBatches, freeBatchKey, type BindLine, type BatchLot } from './hard-bound-batch-binding';
+import { bindHardBoundBatches, freeBatchKey, ownPoQtyLeft, shippedOffOwnPo, type BindLine, type BatchLot } from './hard-bound-batch-binding';
 import { bindHouzsSofaSets, type SofaSetBindLine, type SofaSetBindSet } from './houzs-sofa-set-binding';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
 import { computeMrp } from '../routes/mrp';
@@ -609,5 +609,40 @@ describe('10. the own batch is found under an equivalently written variant key',
       freeCap: new Map(), poBatches: new Set(['HC-PO-SOFA']),
     });
     expect(out.get('own-a')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-SOFA', via: 'own' });
+  });
+});
+
+describe('11. a part delivered from free stock does not use up the own PO (owner 2026-12-02)', () => {
+  const OWN = new Set(['HC-PO-OWN']);
+  test('qty 3, 2 shipped from free stock, own PO of 1 not arrived: the line waits for its PO', () => {
+    const shipped = [{ qty: 2, shippedFrom: { pos: [{ po: 'HC-PO-STK', qty: 2 }], adj_qty: 0 } }];
+    const poQty = ownPoQtyLeft(1, 2, shippedOffOwnPo(shipped, OWN));
+    expect(poQty).toBe(1);
+    const out = bindHardBoundBatches({
+      lines: [bl('rest', { need: 1, poQty, ownBatches: ['HC-PO-OWN'] })],
+      lots: [lt('HC-PO-STK', 5)],
+      freeCap: new Map([[freeBatchKey('HC-PO-STK', 'BF'), 5]]), poBatches: new Set(['HC-PO-STK', 'HC-PO-OWN']),
+    });
+    expect(out.get('rest')?.qtyReady ?? 0).toBe(0);
+  });
+
+  test('units shipped from the own PO do use it up', () => {
+    const shipped = [{ qty: 2, shippedFrom: { pos: [{ po: 'HC-PO-OWN', qty: 2 }] } }];
+    expect(ownPoQtyLeft(3, 2, shippedOffOwnPo(shipped, OWN))).toBe(1);
+  });
+
+  test('an adjustment unit counts as elsewhere; a mixed stamp splits', () => {
+    const shipped = [{ qty: 3, shippedFrom: { pos: [{ po: 'HC-PO-OWN', qty: 1 }], adj_qty: 2 } }];
+    expect(shippedOffOwnPo(shipped, OWN)).toBe(2);
+    expect(ownPoQtyLeft(2, 3, 2)).toBe(1);
+  });
+
+  test('an unstamped DO line proves nothing and counts against the own PO, as before', () => {
+    expect(shippedOffOwnPo([{ qty: 2, shippedFrom: null }], OWN)).toBe(0);
+    expect(ownPoQtyLeft(1, 2, 0)).toBe(0);
+  });
+
+  test('a stamp naming no source proves nothing', () => {
+    expect(shippedOffOwnPo([{ qty: 2, shippedFrom: { pos: [], adj_qty: 0, racks: [] } }], OWN)).toBe(0);
   });
 });
