@@ -162,23 +162,21 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
   });
 }
 
-/** Reads one cron tick shares between the views it builds for one company, keyed by every input a read depends on. */
-export type SharedReads = Map<string, Promise<unknown>>;
+type SharedReads = Map<string, Promise<unknown>>;
 
-const sharedRead = <T>(reads: SharedReads | null, key: string, read: () => Promise<T>): Promise<T> => {
-  if (!reads) return read();
-  if (!reads.has(key)) reads.set(key, read());
-  return reads.get(key) as Promise<T>;
-};
-
-/** The report itself, for the route and the cron alike: `ctx` carries only the company; `reads` is the cron's per-company share (null on the route). */
+/** The report itself, for the route and the cron alike: `ctx` carries only the company; `reads` is the cron's share of identical reads between one company's views, keyed by every input a read depends on (null on the route). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client every SCM read helper takes (companyScope.ts header)
 export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p: ProcurementOverviewParams, reads: SharedReads | null): Promise<ProcurementOverviewResult> {
   const { today, from, to, basis, dueTo, scope } = p;
   const windowStart = new Date(Date.parse(`${to}T00:00:00Z`) - 365 * 86400000).toISOString().slice(0, 10);
   const fail = (what: string, e: { message: string }): ProcurementOverviewResult => ({ ok: false, body: { error: 'load_failed', reason: `${what}: ${e.message}` } });
 
-  const once = <T>(key: string, read: () => Promise<T>) => sharedRead(reads, `${key}|${to}`, read);
+  const once = <T>(key: string, read: () => Promise<T>): Promise<T> => {
+    const k = `${key}|${to}`;
+    if (!reads) return read();
+    if (!reads.has(k)) reads.set(k, read());
+    return reads.get(k) as Promise<T>;
+  };
   const pos = await once('pos', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('purchase_orders')
     .select('id, po_number, po_date, supplier_id, expected_at').gte('po_date', windowStart).lte('po_date', to)
     .not('status', 'in', '("DRAFT","CANCELLED")'), ctx).order('id').range(f, t)));
@@ -223,7 +221,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
     scopeToCompany(sb.from('mfg_products').select('code, category').in('code', b), ctx).order('code').range(f, t)));
   if (prods.error) return fail('products', prods.error);
   const prodCat = new Map(prods.data.map((r) => [String(r.code), str(r.category)]));
-  const settings = await once('leadTimes', async () => scopeToCompany(sb.from('mrp_category_lead_times').select('category, lead_days, warehouse_id'), ctx) as Promise<{ data: Row[] | null; error: { message: string } | null }>);
+  const settings = await once('leadTimes', async () => scopeToCompany(sb.from('mrp_category_lead_times').select('category, lead_days, warehouse_id'), ctx));
   if (settings.error) return fail('lead time settings', settings.error);
   const currentLead: Record<string, number> = {};
   const leadOverrides: Record<string, Array<{ warehouseId: string; days: number }>> = {};
@@ -323,7 +321,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
      by default, or leave out display (display + showroom) and service, or one
      kind alone. Kinds come from warehouses.type: warehouse, display (display
      and showroom), service, others. */
-  const whs = await once('warehouses', async () => scopeToCompany(sb.from('warehouses').select('id, code, type'), ctx) as Promise<{ data: Row[] | null; error: { message: string } | null }>);
+  const whs = await once('warehouses', async () => scopeToCompany(sb.from('warehouses').select('id, code, type'), ctx));
   if (whs.error) return fail('warehouses', whs.error);
   const whCode = new Map((whs.data as Row[]).map((w) => [String(w.id), String(w.code ?? '—')]));
   const kindOf = new Map<string, LocationKind>((whs.data as Row[]).map((w): [string, LocationKind] => [String(w.id), locationKindOf(str(w.type))]));

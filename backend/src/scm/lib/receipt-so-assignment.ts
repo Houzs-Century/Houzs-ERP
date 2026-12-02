@@ -70,7 +70,7 @@ export async function loadStockDemand(sb: any, companyId: number, itemCodes: str
   if (!itemCodes.length) return [];
   const terminal = history ? '("CANCELLED","DRAFT")' : SO_TERMINAL_STATES_PGREST;
   const lines = await chunkIn<Row>(itemCodes, (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_order_items')
-    .select('id, doc_no, item_code, qty, so:mfg_sales_orders!inner(status, so_date, customer_delivery_date, amended_delivery_date), pos:purchase_order_items(id), dos:delivery_order_items(qty, do:delivery_orders(status, do_date))')
+    .select('id, doc_no, item_code, qty, so:mfg_sales_orders!inner(status, so_date, customer_delivery_date, amended_delivery_date), dos:delivery_order_items(qty, do:delivery_orders(status, do_date))')
     .filter('item_code', 'in', inList(b)).eq('cancelled', false).not('so.status', 'in', terminal).lte('so.so_date', asOf), companyId).order('id').range(f, t));
   if (lines.error) throw new Error(`order lines: ${lines.error.message}`);
   const soOf = (r: Row) => (Array.isArray(r.so) ? r.so[0] : r.so) as Row | null;
@@ -82,6 +82,9 @@ export async function loadStockDemand(sb: any, companyId: number, itemCodes: str
     const all = await paginateAll<Row>((f, t) => scopeToCompanyId(sb.from(table).select(select).not('so_item_id', 'is', null), companyId).order('id').range(f, t));
     return { error: all.error, data: (all.data ?? []).filter((r) => idSet.has(String(r.so_item_id))) };
   };
+  const bought = await byIds('purchase_order_items', 'so_item_id');
+  if (bought.error) throw new Error(`PO lines for orders: ${bought.error.message}`);
+  const boughtFor = new Set(bought.data.map((r) => String(r.so_item_id)));
   const done = await byIds('po_receipt_so_assignments', 'so_item_id, qty');
   if (done.error) throw new Error(`stored assignments: ${done.error.message}`);
   const deliveredOf = new Map<string, Array<{ date: string; qty: number }>>();
@@ -95,7 +98,7 @@ export async function loadStockDemand(sb: any, companyId: number, itemCodes: str
   const assignedOf = new Map<string, number>();
   for (const a of done.data) assignedOf.set(String(a.so_item_id), (assignedOf.get(String(a.so_item_id)) ?? 0) + num(a.qty));
   const closed = new Set<string>(SO_TERMINAL_STATES);
-  return live.filter((r) => !((r.pos ?? []) as Row[]).length).map((r) => {
+  return live.filter((r) => !boughtFor.has(String(r.id))).map((r) => {
     const so = soOf(r) as Row;
     const needDate = day(so.amended_delivery_date) ?? day(so.customer_delivery_date);
     const dos = deliveredOf.get(String(r.id)) ?? [];

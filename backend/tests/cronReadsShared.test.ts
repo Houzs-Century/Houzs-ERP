@@ -64,15 +64,15 @@ describe('loadOpenDemand reads deliveries only for open order lines', () => {
 describe('loadStockDemand filters orders on the server', () => {
   it('sends the status and as-of filters and drops lines bought for their customer', async () => {
     const so = { status: 'CONFIRMED', so_date: '2026-11-01', customer_delivery_date: '2026-12-05', amended_delivery_date: null };
-    const { sb, reads } = fakeSb((t) => (t === 'mfg_sales_order_items' ? [
-      { id: 'l1', doc_no: 'SO-1', item_code: 'A', qty: 4, so, pos: [], dos: [{ qty: 1, do: { status: 'DELIVERED', do_date: '2026-11-20' } }, { qty: 9, do: { status: 'CANCELLED', do_date: '2026-11-21' } }] },
-      { id: 'l2', doc_no: 'SO-2', item_code: 'A', qty: 2, so, pos: [{ id: 'p1' }], dos: [] },
+    const { sb, reads } = fakeSb((t) => (t === 'purchase_order_items' ? [{ so_item_id: 'l2' }] : t === 'mfg_sales_order_items' ? [
+      { id: 'l1', doc_no: 'SO-1', item_code: 'A', qty: 4, so, dos: [{ qty: 1, do: { status: 'DELIVERED', do_date: '2026-11-20' } }, { qty: 9, do: { status: 'CANCELLED', do_date: '2026-11-21' } }] },
+      { id: 'l2', doc_no: 'SO-2', item_code: 'A', qty: 2, so, dos: [] },
     ] : []));
     const demand = await loadStockDemand(sb, 1, ['A'], '2026-12-02', true);
     const lineRead = reads.find((x) => x.table === 'mfg_sales_order_items') as Read;
     expect(lineRead.calls).toContainEqual(['not', ['so.status', 'in', '("CANCELLED","DRAFT")']]);
     expect(lineRead.calls).toContainEqual(['lte', ['so.so_date', '2026-12-02']]);
-    expect(reads.map((x) => x.table)).toEqual(['mfg_sales_order_items', 'po_receipt_so_assignments']);
+    expect(reads.map((x) => x.table)).toEqual(['mfg_sales_order_items', 'purchase_order_items', 'po_receipt_so_assignments']);
     expect(demand.map((d) => [d.soItemId, d.delivered])).toEqual([['l1', [{ date: '2026-11-20', qty: 1 }]]]);
   });
 });
