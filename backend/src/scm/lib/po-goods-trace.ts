@@ -187,7 +187,7 @@ export function mergeReadyClaims(pinned: ReadyBatchClaim[], own: ReadyBatchClaim
 
 /** Reads ownPoReadyClaims' inputs for `poNumbers` in the active company. Only
  *  company 1 hard-binds; any other company answers none. Throws on a failed read. */
-async function readOwnPoReadyClaims(
+export async function readOwnPoReadyClaims(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
   sb: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
