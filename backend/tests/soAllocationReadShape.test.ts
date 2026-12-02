@@ -194,7 +194,7 @@ describe('SO stock-allocation sweep — read shape', () => {
        allocated_batch_no; it is now 2 chunks for the line load (which carries
        allocated_batch_no) + 1 embedded DO read + 1 embedded PO read. Four
        requests either way, but two of them no longer grow with the id count. */
-    expect(db.reads.get('mfg_sales_order_items')).toBe(5); // +1 owner 2026-12-01: liveness of the lines linked to on-hand batches
+    expect(db.reads.get('mfg_sales_order_items')).toBe(4); // +1 owner 2026-12-01: liveness of the lines linked to on-hand batches; -1 owner 2026-12-02 (3A): the embedded PO-receipt read now runs only for company-2 linked lines, and this fixture is company 1
 
     /* The whole sweep: 20 SELECT round trips before the read inversion, 12
        after it, 13 now. The eight that went are six delivery_order_items chunks
@@ -225,6 +225,8 @@ describe('SO stock-allocation sweep — read shape', () => {
     /* 23 since 2026-12-02 (owner: "once converted to a PO it is hard binding"):
        the linked-PO count, one purchase_order_items and one slice read, both
        company-wide, so neither grows with the order book. */
-    expect(db.totalReads()).toBe(23);
+    /* 22 since 2026-12-02 (3A): the embedded PO-receipt read is gone for an
+       all-company-1 book; it runs only when a company-2 linked line exists. */
+    expect(db.totalReads()).toBe(22);
   });
 });
