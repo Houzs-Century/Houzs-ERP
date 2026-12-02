@@ -68,7 +68,7 @@ const num = (v: unknown) => Number(v ?? 0) || 0;
  *  receipts, when those orders were still open; never cancelled or draft. */
 export async function loadStockDemand(sb: any, companyId: number, itemCodes: string[], asOf: string, history: boolean): Promise<DemandLine[]> {
   if (!itemCodes.length) return [];
-  const terminal = history ? '("CANCELLED","DRAFT")' : SO_TERMINAL_STATES_PGREST;
+  const terminal = history ? inList(['CANCELLED', 'DRAFT']) : SO_TERMINAL_STATES_PGREST;
   const lines = await chunkIn<Row>(itemCodes, (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_order_items')
     .select('id, doc_no, item_code, qty, so:mfg_sales_orders!inner(status, so_date, customer_delivery_date, amended_delivery_date), dos:delivery_order_items(qty, do:delivery_orders(status, do_date))')
     .filter('item_code', 'in', inList(b)).eq('cancelled', false).not('so.status', 'in', terminal).lte('so.so_date', asOf), companyId).order('id').range(f, t));
