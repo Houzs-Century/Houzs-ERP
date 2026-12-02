@@ -126,7 +126,7 @@ function fixture(): Record<string, Row[]> {
     }],
     inventory_lots: [
       { id: 'lot-old', company_id: CO, movement_id: 'm-old', warehouse_id: 'wh-a', item_code: 'MATT-A', variant_key: '', batch_no: null, qty_received: 7, qty_remaining: 7, unit_cost_sen: 8_000 },
-      { id: 'lot-grn', company_id: CO, movement_id: 'm-in', warehouse_id: 'wh-a', item_code: 'MATT-A', variant_key: '', batch_no: null, qty_received: 3, qty_remaining: 3, unit_cost_sen: 10_250 },
+      { id: 'lot-grn', company_id: CO, movement_id: 'm-in', warehouse_id: 'wh-a', item_code: 'MATT-A', variant_key: '', batch_no: 'PO-2611-007', qty_received: 3, qty_remaining: 3, unit_cost_sen: 10_250 },
     ],
   };
 }
@@ -151,6 +151,41 @@ describe('PATCH /grns/:id warehouse change moves the exact received lot', () => 
     expect(typeof written[0]!.id).toBe('string');
   });
 
+  test('both rows carry the batch of the receipt lot, not the line or PO batch', async () => {
+    const tables = fixture();
+    tables.inventory_movements![0]!.batch_no = 'PO-2611-007';
+    tables.grn_items![0]!.purchase_order_item_id = 'poi-1';
+    tables.purchase_order_items = [{ id: 'poi-1', company_id: CO, batch_no: 'PO-2612-099', purchase_order_id: 'po-1' }];
+    const res = await patch(tables, []);
+    expect(res.status).toBe(200);
+    expect(tables.inventory_movements!.slice(1).map((m) => [m.movement_type, m.batch_no, m.reverses_movement_id ?? null])).toEqual([
+      ['OUT', 'PO-2611-007', 'm-in'],
+      ['IN', 'PO-2611-007', null],
+    ]);
+  });
+
+  test('refused loudly, writing nothing, when no receipt lot accounts for the units', async () => {
+    const tables = fixture();
+    tables.inventory_lots = tables.inventory_lots!.filter((l) => l.id !== 'lot-grn');
+    const res = await patch(tables, []);
+    expect(res.status).toBe(409);
+    const body = await res.json() as { error: string; message: string };
+    expect(body.error).toBe('receipt_lot_not_found');
+    expect(body.message).toContain('NOT changed');
+    expect(tables.inventory_movements).toHaveLength(1);
+    expect(tables.grns![0]!.warehouse_id).toBe('wh-a');
+    expect(tables.warehouse_rack_items).toHaveLength(1);
+  });
+
+  test('refused when the GRN has no receipt movement in the old warehouse (nothing to name)', async () => {
+    const tables = fixture();
+    tables.inventory_movements = [];
+    const res = await patch(tables, []);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe('receipt_lot_not_found');
+    expect(tables.inventory_movements).toHaveLength(0);
+  });
+
   test("the GRN's placements come off the old warehouse's racks and the line no longer names an old rack", async () => {
     const tables = fixture();
     await patch(tables, []);
@@ -173,12 +208,14 @@ describe('PATCH /grns/:id warehouse change moves the exact received lot', () => 
 
 describe('relocation undo after a failed header save', () => {
   test('each undo row names the relocation row it undoes, in the same warehouse', () => {
-    const rows = relocationRows(
-      relocationOutPieces([{ item_code: 'X', variant_key: '', product_name: null, qty: 2, batch_no: 'B1', fallback_cost_sen: 100 }],
+    const plan = relocationRows(
+      relocationOutPieces([{ item_code: 'X', variant_key: '', product_name: null, qty: 2 }],
         { oldWh: 'wh-a', newWh: 'wh-b', grnId: 'g', grnNo: 'G', performedBy: null },
         [{ id: 'm-in', movement_type: 'IN', warehouse_id: 'wh-a', item_code: 'X', variant_key: '', batch_no: 'B1', qty: 2 }]),
-      new Map([['m-in', 150]]), { oldWh: 'wh-a', newWh: 'wh-b', grnId: 'g', grnNo: 'G', performedBy: null }, (() => { let n = 0; return () => `id-${++n}`; })(),
+      new Map([['m-in', { costSen: 150, batchNo: 'B1' }]]), { oldWh: 'wh-a', newWh: 'wh-b', grnId: 'g', grnNo: 'G', performedBy: null }, (() => { let n = 0; return () => `id-${++n}`; })(),
     );
+    if (!plan.ok) throw new Error('expected a plan');
+    const rows = plan.rows;
     expect(rows.map((r) => [r.id, r.movement_type, r.warehouse_id, r.reverses_movement_id ?? null, r.unit_cost_sen ?? null, r.batch_no])).toEqual([
       ['id-1', 'OUT', 'wh-a', 'm-in', null, 'B1'],
       ['id-2', 'IN', 'wh-b', null, 150, 'B1'],

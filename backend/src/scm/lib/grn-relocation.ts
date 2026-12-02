@@ -13,8 +13,6 @@ export type RelocLine = {
   variant_key: string;
   product_name: string | null;
   qty: number;
-  batch_no: string | null;
-  fallback_cost_sen: number;
 };
 
 export type RelocCtx = { oldWh: string; newWh: string; grnId: string; grnNo: string; performedBy: string | null };
@@ -37,40 +35,51 @@ export type RelocRow = {
   notes: string;
 };
 
-type OutPiece = RelocLine & { reverses_movement_id?: string | null };
+type OutPiece = RelocLine & { batch_no: string | null; reverses_movement_id?: string | null };
+
+/** The batch and exact unit cost of the lot a receipt created. */
+export type ReceiptLot = { costSen: number; batchNo: string | null };
 
 /** The OUT side of a warehouse change, split across the GRN's own receipts
  *  in the old warehouse, each piece naming the receipt it takes back, so the
- *  FIFO trigger empties exactly the lot that receipt created (4A). */
+ *  FIFO trigger empties exactly the lot that receipt created (4A). The line's
+ *  current PO batch plays no part: a piece may take any receipt of its bucket,
+ *  and carries that receipt's batch (see relocationRows). */
 export function relocationOutPieces(lines: ReadonlyArray<RelocLine>, ctx: RelocCtx, docMoves: ReadonlyArray<DocMove>): OutPiece[] {
-  const rows = lines.map((l) => ({ ...l, movement_type: 'OUT' as const, warehouse_id: ctx.oldWh }));
+  const rows = lines.map((l) => ({ ...l, batch_no: null, movement_type: 'OUT' as const, warehouse_id: ctx.oldWh }));
   return pairReversalRows(rows, docMoves).map(({ movement_type: _m, warehouse_id: _w, ...rest }) => rest);
 }
 
 /**
- * OUT of the old warehouse, IN to the new one, as [OUT, IN] pairs. Each IN
- * carries the batch and the exact unit cost of the lot its OUT empties (the
- * receipt's own lot), falling back to the line's landed cost only for units no
- * receipt lot accounts for. The IN is deliberately unnamed: it is the GRN's
- * receipt in the new warehouse, so a later cancel or qty cut takes back out of
- * exactly its lot. Ids are minted here so the undo can name each row.
+ * OUT of the old warehouse, IN to the new one, as [OUT, IN] pairs. Both carry
+ * the batch of the receipt lot the OUT empties, and the IN its exact unit
+ * cost. The IN is deliberately unnamed: it is the GRN's receipt in the new
+ * warehouse, so a later cancel or qty cut takes back out of exactly its lot.
+ * Ids are minted here so the undo can name each row. A unit no receipt lot
+ * accounts for is refused, never moved at a guessed cost or out of FIFO.
  */
 export function relocationRows(
-  pieces: ReadonlyArray<OutPiece>, lotCost: ReadonlyMap<string, number>, ctx: RelocCtx, newId: () => string,
-): RelocRow[] {
+  pieces: ReadonlyArray<OutPiece>, lots: ReadonlyMap<string, ReceiptLot>, ctx: RelocCtx, newId: () => string,
+): { ok: true; rows: RelocRow[] } | { ok: false; itemCode: string; qty: number } {
   const out: RelocRow[] = [];
   for (const p of pieces) {
+    const lot = p.reverses_movement_id ? lots.get(p.reverses_movement_id) : undefined;
+    if (!p.reverses_movement_id || !lot) return { ok: false, itemCode: p.item_code, qty: p.qty };
     const base = {
-      item_code: p.item_code, variant_key: p.variant_key, product_name: p.product_name, qty: p.qty, batch_no: p.batch_no,
+      item_code: p.item_code, variant_key: p.variant_key, product_name: p.product_name, qty: p.qty, batch_no: lot.batchNo,
       source_doc_type: 'GRN' as const, source_doc_id: ctx.grnId, source_doc_no: ctx.grnNo, performed_by: ctx.performedBy,
     };
-    const cost = p.reverses_movement_id ? lotCost.get(p.reverses_movement_id) : undefined;
     out.push(
-      { ...base, id: newId(), movement_type: 'OUT', warehouse_id: ctx.oldWh, reverses_movement_id: p.reverses_movement_id ?? null, notes: 'GRN warehouse changed — out of old warehouse' },
-      { ...base, id: newId(), movement_type: 'IN', warehouse_id: ctx.newWh, unit_cost_sen: cost ?? p.fallback_cost_sen, notes: 'GRN warehouse changed — into new warehouse' },
+      { ...base, id: newId(), movement_type: 'OUT', warehouse_id: ctx.oldWh, reverses_movement_id: p.reverses_movement_id, notes: 'GRN warehouse changed — out of old warehouse' },
+      { ...base, id: newId(), movement_type: 'IN', warehouse_id: ctx.newWh, unit_cost_sen: lot.costSen, notes: 'GRN warehouse changed — into new warehouse' },
     );
   }
-  return out;
+  return { ok: true, rows: out };
+}
+
+export function receiptLotMissingMessage(grnNo: string, itemCode: string, qty: number): string {
+  return `${itemCode}: ${qty} unit(s) of ${grnNo} cannot be matched to the stock lot this receipt created in the old warehouse, `
+    + "so the warehouse was NOT changed. Ask the system administrator to check this receipt's stock lots.";
 }
 
 /** Putting a relocation back after the header save failed: take each IN back
@@ -86,19 +95,19 @@ export function relocationUndoRows(rows: ReadonlyArray<RelocRow>, newId: () => s
   }));
 }
 
-/** Unit cost of the lot(s) each named receipt created, qty-weighted. */
-export async function ownLotCosts(sb: Db, companyId: number, movementIds: ReadonlyArray<string>): Promise<Map<string, number> | Error> {
+/** Batch and unit cost (qty-weighted) of the lot(s) each named receipt created. */
+export async function receiptLots(sb: Db, companyId: number, movementIds: ReadonlyArray<string>): Promise<Map<string, ReceiptLot> | Error> {
   const ids = [...new Set(movementIds.filter(Boolean))];
   if (ids.length === 0) return new Map();
-  const { data, error } = await pgrestIn(scopeToCompanyId(sb.from('inventory_lots').select('movement_id, qty_received, unit_cost_sen'), companyId), 'movement_id', ids);
+  const { data, error } = await pgrestIn(scopeToCompanyId(sb.from('inventory_lots').select('movement_id, qty_received, unit_cost_sen, batch_no'), companyId), 'movement_id', ids);
   if (error) return new Error((error as { message?: string }).message ?? String(error));
-  const acc = new Map<string, { q: number; sen: number }>();
-  for (const l of (data ?? []) as Array<{ movement_id: string; qty_received: number | null; unit_cost_sen: number | null }>) {
+  const acc = new Map<string, { q: number; sen: number; batch: string | null }>();
+  for (const l of (data ?? []) as Array<{ movement_id: string; qty_received: number | null; unit_cost_sen: number | null; batch_no: string | null }>) {
     const q = Math.max(0, Number(l.qty_received ?? 0));
-    const cur = acc.get(l.movement_id) ?? { q: 0, sen: 0 };
-    acc.set(l.movement_id, { q: cur.q + q, sen: cur.sen + q * Number(l.unit_cost_sen ?? 0) });
+    const cur = acc.get(l.movement_id) ?? { q: 0, sen: 0, batch: null };
+    acc.set(l.movement_id, { q: cur.q + q, sen: cur.sen + q * Number(l.unit_cost_sen ?? 0), batch: cur.batch ?? l.batch_no });
   }
-  return new Map([...acc].filter(([, v]) => v.q > 0).map(([k, v]) => [k, Math.round(v.sen / v.q)]));
+  return new Map([...acc].filter(([, v]) => v.q > 0).map(([k, v]) => [k, { costSen: Math.round(v.sen / v.q), batchNo: v.batch }]));
 }
 
 /**

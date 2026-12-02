@@ -14,7 +14,7 @@ import { getSupabaseService } from '../../db/supabase';
 import { noteGrnScanAccepted } from '../lib/grn-scan-review';
 import { writeMovements, defaultWarehouseId } from '../lib/inventory-movements';
 import { withReversalRefs, loadDocMoves } from '../lib/reversal-pairing';
-import { relocationOutPieces, relocationRows, relocationUndoRows, ownLotCosts, takeGrnOffOldRacks, type RelocRow } from '../lib/grn-relocation';
+import { relocationOutPieces, relocationRows, relocationUndoRows, receiptLots, receiptLotMissingMessage, takeGrnOffOldRacks, type RelocRow } from '../lib/grn-relocation';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { grnHasDownstream } from '../lib/downstream-lock';
@@ -1794,22 +1794,16 @@ grns.patch('/:id', async (c) => {
       }>;
       const consumedLock = await grnReverseWouldGoNegative(sb, oldWh, lineList);
       if (consumedLock) return refuseWithoutWriting(c, consumedLock, 409);
-      const batchByItem = await resolvePoBatchByItem(sb, lineList.map((it) => it.purchase_order_item_id));
 
       const docMoves = await loadDocMoves(sb, { sourceDocTypes: ['GRN'], docId: id, companyId: co.companyId });
       if (!docMoves.ok) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: docMoves.reason }, 500);
       const { data: priorInRows, error: priorInsErr } = await sb.from('inventory_movements')
-        .select('item_code, variant_key, unit_cost_sen')
+        .select('item_code, variant_key')
         .eq('source_doc_type', 'GRN')
         .eq('source_doc_id', id)
         .eq('movement_type', 'IN');
       if (priorInsErr) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: priorInsErr.message }, 500);
-      const priorIns = (priorInRows ?? []) as Array<{ item_code: string; variant_key: string | null; unit_cost_sen: number | null }>;
-      const landedByBucket = new Map<string, number>();
-      for (const m of priorIns) {
-        const cost = Number(m.unit_cost_sen ?? 0);
-        if (cost > 0) landedByBucket.set(`${m.item_code}::${m.variant_key ?? ''}`, cost);
-      }
+      const priorIns = (priorInRows ?? []) as Array<{ item_code: string; variant_key: string | null }>;
 
       const relocCtx = { oldWh, newWh, grnId: id, grnNo: c0.grn_number, performedBy: user?.id ?? null };
       const pieces = relocationOutPieces(lineList
@@ -1817,16 +1811,13 @@ grns.patch('/:id', async (c) => {
         .filter((it) => (it.qty_accepted ?? 0) > 0)
         .map((it) => {
           const variant_key = bk.ownBucketKey(bk.ownBucketKeyMapFor(activeCompanyId(c) ?? null, priorIns), it.item_code, computeVariantKey(it.item_group, it.variants ?? null));
-          return {
-            item_code: it.item_code, variant_key, product_name: it.material_name, qty: it.qty_accepted,
-            batch_no: it.purchase_order_item_id ? (batchByItem.get(it.purchase_order_item_id) ?? null) : null,
-            fallback_cost_sen: landedByBucket.get(`${it.item_code}::${variant_key}`)
-              ?? toMyrSen(Number(it.unit_price_sen ?? 0), c0?.exchange_rate ?? 1),
-          };
+          return { item_code: it.item_code, variant_key, product_name: it.material_name, qty: it.qty_accepted };
         }), relocCtx, docMoves.moves);
-      const lotCost = await ownLotCosts(sb, co.companyId, pieces.map((p) => p.reverses_movement_id ?? ''));
-      if (lotCost instanceof Error) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: lotCost.message }, 500);
-      const movements = relocationRows(pieces, lotCost, relocCtx, () => crypto.randomUUID());
+      const lots = await receiptLots(sb, co.companyId, pieces.map((p) => p.reverses_movement_id ?? ''));
+      if (lots instanceof Error) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: lots.message }, 500);
+      const plan = relocationRows(pieces, lots, relocCtx, () => crypto.randomUUID());
+      if (!plan.ok) return refuseWithoutWriting(c, { error: 'receipt_lot_not_found', message: receiptLotMissingMessage(c0.grn_number, plan.itemCode, plan.qty) }, 409);
+      const movements = plan.rows;
       if (movements.length > 0) {
         const wrote = await writeMovements(sb, movements, activeCompanyId(c));
         if (!wrote.ok) return refuseWithoutWriting(c, { error: 'relocate_failed', message: 'The stock could not be moved to the new warehouse, so the warehouse was NOT changed. Please try again.', reason: wrote.reason ?? 'unknown' }, 500);
