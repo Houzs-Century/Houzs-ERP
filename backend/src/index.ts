@@ -690,7 +690,7 @@ export default {
       );
     } else if (event.cron === "*/15 * * * *") {
       ctx.waitUntil(
-        track("mrp-snapshot", () => refreshAllMrpSnapshots(env, new Date().toISOString()))
+        track("mrp-snapshot", () => refreshAllMrpSnapshots(env, new Date().toISOString(), todayMyt()))
           .catch((e) => console.error("[cron mrp-snapshot]", e))
       );
       // HC-0145: the Procurement Overview's default views, served from KV between runs.

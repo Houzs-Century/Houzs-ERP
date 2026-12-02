@@ -4,6 +4,7 @@ import type { Env } from '../../types';
 import { getSupabaseService } from '../../db/supabase';
 import { loadLeadBuffers } from '../../services/agents/procurement-learning';
 import { computeMrp, type MrpResult } from '../routes/mrp';
+import { refreshUnlessUnchanged } from './scm-change-gate';
 
 type Sb = any;
 
@@ -113,12 +114,23 @@ export function deferMrpSnapshotRefresh(c: any, sb: Sb, companyId: number, where
     await refreshMrpSnapshot(sb, companyId, leadBuffers, new Date().toISOString());
     await refreshListMrpSnapshot(sb, companyId, leadBuffers, new Date().toISOString());
   })().catch((e: unknown) => {
-    // eslint-disable-next-line no-console
+    // eslint-disable-next-line no-console -- the Worker log is where a failed background refresh shows
     console.error(`[mrp-snapshot] ${where} company=${companyId}`, e);
   });
   try { c.executionCtx.waitUntil(run); }
   catch { }
 }
+
+async function touchSnapshot(sb: Sb, table: 'mrp_snapshots' | 'mrp_list_snapshots', companyId: number, nowIso: string): Promise<boolean> {
+  const { data, error } = await sb.from(table)
+    .update({ computed_at: nowIso, updated_at: nowIso })
+    .eq('company_id', companyId)
+    .select('company_id');
+  if (error) throw new Error(`${table} touch failed: ${error.message}`);
+  return Array.isArray(data) && data.length > 0;
+}
+
+export const MRP_CHANGE_GATE_KEY = 'cron-gate:mrp-snapshot:v1';
 
 /**
  * Refresh every live company's two stored MRP snapshots (page + list) — the scheduled (~15 min)
@@ -127,26 +139,39 @@ export function deferMrpSnapshotRefresh(c: any, sb: Sb, companyId: number, where
  * company: one company's failure is logged and never blocks another's, and the
  * whole job is fire-and-forget (`ctx.waitUntil`) so a slow run never stalls the
  * cron slot. `nowIso` is injected by the caller.
+ *
+ * When no scm row and no lead buffer changed since the last full run (and that
+ * run is under an hour old), the stored results are still right: only their
+ * time moves to now, so the lists keep reading them (30-min rule) with no MRP
+ * reads. Supabase egress, 2 Dec 2026: this job read millions of rows a night.
  */
-export async function refreshAllMrpSnapshots(env: Env, nowIso: string): Promise<void> {
+export async function refreshAllMrpSnapshots(env: Env, nowIso: string, today: string): Promise<void> {
   const sb = getSupabaseService(env);
   const leadBuffers = await loadLeadBuffers((env as { DB: unknown }).DB as Parameters<typeof loadLeadBuffers>[0]);
-  for (const companyId of MRP_REFRESH_COMPANY_IDS) {
-    try {
-      const { computedAt } = await refreshMrpSnapshot(sb, companyId, leadBuffers, nowIso);
-      // eslint-disable-next-line no-console
-      console.log(`[cron mrp-snapshot] company=${companyId} computedAt=${computedAt}`);
-    } catch (e) {
-      // eslint-disable-next-line no-console
-      console.error(`[cron mrp-snapshot] company=${companyId}`, e);
+  const views = [
+    { table: 'mrp_snapshots' as const, label: 'mrp-snapshot', refresh: refreshMrpSnapshot },
+    { table: 'mrp_list_snapshots' as const, label: 'mrp-list-snapshot', refresh: refreshListMrpSnapshot },
+  ];
+  await refreshUnlessUnchanged(env, MRP_CHANGE_GATE_KEY, `${today}|${JSON.stringify(leadBuffers)}`, async (unchanged) => {
+    let allOk = true;
+    for (const companyId of MRP_REFRESH_COMPANY_IDS) {
+      for (const v of views) {
+        try {
+          if (unchanged && await touchSnapshot(sb, v.table, companyId, nowIso)) {
+            // eslint-disable-next-line no-console -- cron outcome line, read in the Worker log
+            console.log(`[cron ${v.label}] company=${companyId} unchanged, kept`);
+            continue;
+          }
+          const { computedAt } = await v.refresh(sb, companyId, leadBuffers, nowIso);
+          // eslint-disable-next-line no-console -- cron outcome line, read in the Worker log
+          console.log(`[cron ${v.label}] company=${companyId} computedAt=${computedAt}`);
+        } catch (e) {
+          allOk = false;
+          // eslint-disable-next-line no-console -- cron outcome line, read in the Worker log
+          console.error(`[cron ${v.label}] company=${companyId}`, e);
+        }
+      }
     }
-    try {
-      const { computedAt } = await refreshListMrpSnapshot(sb, companyId, leadBuffers, nowIso);
-      // eslint-disable-next-line no-console
-      console.log(`[cron mrp-list-snapshot] company=${companyId} computedAt=${computedAt}`);
-    } catch (e) {
-      // eslint-disable-next-line no-console
-      console.error(`[cron mrp-list-snapshot] company=${companyId}`, e);
-    }
-  }
+    return allOk;
+  });
 }

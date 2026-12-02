@@ -38,7 +38,7 @@ export const cachedAtOf = (at: string | null, now = Date.now()): string => at ??
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the query is read
 export const wantsFresh = (c: Context<any>): boolean => c.req.query('fresh') === '1';
 
-function isEnvelope<T>(x: unknown): x is SwrEnvelope<T> {
+export function isSwrEnvelope<T>(x: unknown): x is SwrEnvelope<T> {
   return typeof x === 'object' && x !== null && (x as { __swr?: unknown }).__swr === 1
     && typeof (x as { soft?: unknown }).soft === 'number';
 }
@@ -83,20 +83,20 @@ export async function cachedSwr<R>(opts: {
     try {
       await store(r);
     } catch (e) {
-      console.warn(`[kv-swr] store failed for ${key}:`, (e as Error)?.message ?? e);
+      console.warn(`[kv-swr] store failed for ${key}:`, e instanceof Error ? e.message : e);
     }
   };
 
   let hit: unknown = null;
   try { hit = await kv.get(key, { type: 'json' }); } catch { hit = null; }
 
-  if (opts.refresh && !(isEnvelope<R>(hit) && now() - Date.parse(hit.at) < REFRESH_FLOOR_SECONDS * 1000)) {
+  if (opts.refresh && !(isSwrEnvelope<R>(hit) && now() - Date.parse(hit.at) < REFRESH_FLOOR_SECONDS * 1000)) {
     const fresh = await compute();
     await storeLogged(fresh);
     return { result: fresh, source: 'miss', at: null };
   }
 
-  if (isEnvelope<R>(hit)) {
+  if (isSwrEnvelope<R>(hit)) {
     if (now() < hit.soft) return { result: hit.v, source: 'fresh', at: hit.at };
     if (opts.waitUntil) {
       const lockKey = `${key}:refreshing`;
