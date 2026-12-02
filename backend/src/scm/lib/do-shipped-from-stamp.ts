@@ -232,6 +232,7 @@ export function withShippedFromStamp<T extends Record<string, unknown>>(items: T
       source_pos: stamp.pos.map((p) => p.po),
       source_adj: Number(stamp.adj_qty) > 0,
       racks: [...new Set(stamp.racks.map((r) => r.label).filter((x): x is string => !!x))],
+      rack_suggested: false,
       source_state: 'locked' as const,
     };
   });

@@ -11,14 +11,15 @@ type DrRackItem = {
 
 /** Returned goods go back on the rack each return line names (owner 2026-12-02)
  *  and come off again when the return is edited or cancelled. Call after every
- *  change to a return. Best-effort; see syncDocRacks. */
-export async function syncReturnRacks(sb: any, companyId: number, deliveryReturnId: string, performedBy: string): Promise<void> {
+ *  change to a return. Never throws: the failures come back for the response's
+ *  `rackErrors` (see syncDocRacks). */
+export async function syncReturnRacks(sb: any, companyId: number, deliveryReturnId: string, performedBy: string): Promise<string[]> {
   try {
     const { data: head, error: hErr } = await scopeToCompanyId(sb.from('delivery_returns')
       .select('return_number, status, warehouse_id').eq('id', deliveryReturnId), companyId).maybeSingle();
     if (hErr) throw new Error(hErr.message);
     const h = head as { return_number: string | null; status: string | null; warehouse_id: string | null } | null;
-    if (!h?.return_number) return;
+    if (!h?.return_number) return [];
     const { data: rows, error: iErr } = await scopeToCompanyId(sb.from('delivery_return_items')
       .select('id, do_item_id, item_code, item_group, variants, description, qty_returned, rack_id')
       .eq('delivery_return_id', deliveryReturnId), companyId);
@@ -40,11 +41,14 @@ export async function syncReturnRacks(sb: any, companyId: number, deliveryReturn
         warehouse_id: lineWh.get(it.id) ?? h.warehouse_id,
       })),
     });
-    /* eslint-disable-next-line no-console -- best-effort sync: the log is the only trace of a miss */
-    if (res.error) console.error(`[dr-rack] ${h.return_number}: racks not synced:`, res.error);
+    if (!res.error) return [];
+    /* eslint-disable-next-line no-console -- the response carries it too; the log keeps a trace */
+    console.error(`[dr-rack] ${h.return_number}: racks not synced:`, res.error);
+    return [`Racks of ${h.return_number} not updated: ${res.error}`];
   } catch (e) {
-    /* eslint-disable-next-line no-console -- best-effort sync: the log is the only trace of a miss */
+    /* eslint-disable-next-line no-console -- the response carries it too; the log keeps a trace */
     console.error(`[dr-rack] ${deliveryReturnId}: racks not synced:`, e);
+    return [`Racks not updated: ${e instanceof Error ? e.message : String(e)}`];
   }
 }
 

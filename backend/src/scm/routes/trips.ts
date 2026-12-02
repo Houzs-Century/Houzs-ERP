@@ -443,7 +443,7 @@ async function loadPackLines(sb: any, c: CompanyScopeCtx, dos: readonly WorkedOu
     committed_po_batch_no: dual<string | null>(it, 'committed_po_batch_no'),
     worked: (() => {
       const w = worked.byLine.get(String(dual<string>(it, 'id')));
-      return w ? { pos: w.source_pos, racks: w.racks } : null;
+      return w ? { pos: w.source_pos, racks: w.racks, rack_suggested: w.rack_suggested } : null;
     })(),
   }));
 

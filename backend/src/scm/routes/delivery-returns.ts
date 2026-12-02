@@ -133,13 +133,13 @@ async function afterDrStockIn(sb: any, written: DrStockResult['written'], perfor
   if (written.length > 0) await reconcileUncostedAfterIn(sb, written, performedBy);
 }
 
-async function bookCreatedDrStock(c: any, sb: any, h: { id: string; return_number: string }, userId: string): Promise<{ refused: Response } | { movementErrors: string[] }> {
+async function bookCreatedDrStock(c: any, sb: any, h: { id: string; return_number: string }, userId: string): Promise<{ refused: Response } | { movementErrors: string[]; rackErrors: string[] }> {
   const drTx = stockTxFor(c.env, 'DELIVERY_RETURN_MODE');
   const co = activeCompanyId(c) ?? null;
   if (!drTx) {
     const movementErrors = await increaseInventoryForReturn(sb, h.id, userId);
-    if (co != null) await syncReturnRacks(sb, co, h.id, userId);
-    return { movementErrors };
+    const rackErrors = co != null ? await syncReturnRacks(sb, co, h.id, userId) : [];
+    return { movementErrors, rackErrors };
   }
   const got = await receiveCreatedDrAtomically(drTx, sb, h.id, h.return_number, co, userId);
   if (!got.ok) {
@@ -147,17 +147,18 @@ async function bookCreatedDrStock(c: any, sb: any, h: { id: string; return_numbe
     return { refused: c.json(got.body, 503) };
   }
   await afterDrStockIn(sb, got.written, userId);
-  if (co != null) await syncReturnRacks(sb, co, h.id, userId);
-  return { movementErrors: [] };
+  const rackErrors = co != null ? await syncReturnRacks(sb, co, h.id, userId) : [];
+  return { movementErrors: [], rackErrors };
 }
 
-async function resyncInventoryForReturn(sb: any, deliveryReturnId: string, performedBy: string, companyId: number | null): Promise<string[]> {
+type DrResyncErrors = { movementErrors: string[]; rackErrors: string[] };
+async function resyncInventoryForReturn(sb: any, deliveryReturnId: string, performedBy: string, companyId: number | null): Promise<DrResyncErrors> {
   const core = await drResyncCore(sb, deliveryReturnId, performedBy);
-  await afterDrResync(sb, deliveryReturnId, core.written, performedBy, companyId);
-  return core.errors;
+  const rackErrors = await afterDrResync(sb, deliveryReturnId, core.written, performedBy, companyId);
+  return { movementErrors: core.errors, rackErrors };
 }
-async function afterDrResync(sb: any, deliveryReturnId: string, written: DrStockResult['written'], performedBy: string, companyId: number | null): Promise<void> {
-  if (companyId != null) await syncReturnRacks(sb, companyId, deliveryReturnId, performedBy);
+async function afterDrResync(sb: any, deliveryReturnId: string, written: DrStockResult['written'], performedBy: string, companyId: number | null): Promise<string[]> {
+  const rackErrors = companyId != null ? await syncReturnRacks(sb, companyId, deliveryReturnId, performedBy) : [];
   if (written.length > 0) {
     await reconcileUncostedAfterIn(sb, written, performedBy);
     try {
@@ -166,6 +167,7 @@ async function afterDrResync(sb: any, deliveryReturnId: string, written: DrStock
     } catch (e) { /* eslint-disable-next-line no-console */ console.error('[so-allocation] post-dr-resync failed:', e); }
   }
   await reopenSoFromReturn(sb, deliveryReturnId, performedBy);
+  return rackErrors;
 }
 
 
@@ -637,7 +639,7 @@ export const createDeliveryReturnHandler = async (c: Context<{ Bindings: Env; Va
 
   const booked = await bookCreatedDrStock(c, sb, h, user.id);
   if ('refused' in booked) return booked.refused;
-  const { movementErrors } = booked;
+  const { movementErrors, rackErrors } = booked;
 
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
@@ -646,7 +648,7 @@ export const createDeliveryReturnHandler = async (c: Context<{ Bindings: Env; Va
 
   await reopenSoFromReturn(sb, h.id, user.id);
 
-  return c.json({ id: h.id, returnNumber: h.return_number, movementErrors: movementErrors.length ? movementErrors : undefined }, 201);
+  return c.json({ id: h.id, returnNumber: h.return_number, movementErrors: movementErrors.length ? movementErrors : undefined, rackErrors: rackErrors.length ? rackErrors : undefined }, 201);
 };
 deliveryReturns.post('/', createDeliveryReturnHandler);
 
@@ -844,11 +846,11 @@ export const convertDoLinesToReturn = async (c: any) => {
 
   const booked = await bookCreatedDrStock(c, sb, h, user.id);
   if ('refused' in booked) return booked.refused;
-  const { movementErrors } = booked;
+  const { movementErrors, rackErrors } = booked;
 
   await reopenSoFromReturn(sb, h.id, user.id);
 
-  return c.json({ id: h.id, returnNumber: h.return_number, lineCount: rows.length, movementErrors: movementErrors.length ? movementErrors : undefined }, 201);
+  return c.json({ id: h.id, returnNumber: h.return_number, lineCount: rows.length, movementErrors: movementErrors.length ? movementErrors : undefined, rackErrors: rackErrors.length ? rackErrors : undefined }, 201);
 };
 deliveryReturns.post('/from-do', convertDoLinesToReturn);
 deliveryReturns.post('/from-dos', convertDoLinesToReturn);
@@ -966,9 +968,10 @@ export const addDeliveryReturnItemHandler = async (c: Context<{ Bindings: Env; V
   if (error) return c.json({ error: 'insert_failed', reason: error.message }, 500);
   await recomputeTotals(sb, id);
   let resyncErrs: string[] = [];
-  try { resyncErrs = await resyncInventoryForReturn(sb, id, c.get('user')?.id, co.companyId); }
+  let rackErrs: string[] = [];
+  try { ({ movementErrors: resyncErrs, rackErrors: rackErrs } = await resyncInventoryForReturn(sb, id, c.get('user')?.id, co.companyId)); }
   catch (e) { resyncErrs = [`return resync threw: ${(e as Error)?.message ?? 'unknown'}`]; }
-  return c.json({ item: data, movementErrors: resyncErrs.length ? resyncErrs : undefined }, 201);
+  return c.json({ item: data, movementErrors: resyncErrs.length ? resyncErrs : undefined, rackErrors: rackErrs.length ? rackErrs : undefined }, 201);
 };
 deliveryReturns.post('/:id/items', addDeliveryReturnItemHandler);
 
@@ -1078,9 +1081,10 @@ deliveryReturns.patch('/:id/items/:itemId', async (c) => {
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   await recomputeTotals(sb, id);
   let resyncErrs: string[] = [];
-  try { resyncErrs = await resyncInventoryForReturn(sb, id, user?.id, co.companyId); }
+  let rackErrs: string[] = [];
+  try { ({ movementErrors: resyncErrs, rackErrors: rackErrs } = await resyncInventoryForReturn(sb, id, user?.id, co.companyId)); }
   catch (e) { resyncErrs = [`return resync threw: ${(e as Error)?.message ?? 'unknown'}`]; }
-  return c.json({ ok: true, movementErrors: resyncErrs.length ? resyncErrs : undefined });
+  return c.json({ ok: true, movementErrors: resyncErrs.length ? resyncErrs : undefined, rackErrors: rackErrs.length ? rackErrs : undefined });
 });
 
 deliveryReturns.delete('/:id/items/:itemId', async (c) => {
@@ -1100,9 +1104,10 @@ deliveryReturns.delete('/:id/items/:itemId', async (c) => {
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
   await recomputeTotals(sb, id);
   let resyncErrs: string[] = [];
-  try { resyncErrs = await resyncInventoryForReturn(sb, id, user?.id, co.companyId); }
+  let rackErrs: string[] = [];
+  try { ({ movementErrors: resyncErrs, rackErrors: rackErrs } = await resyncInventoryForReturn(sb, id, user?.id, co.companyId)); }
   catch (e) { resyncErrs = [`return resync threw: ${(e as Error)?.message ?? 'unknown'}`]; }
-  return c.json({ ok: true, movementErrors: resyncErrs.length ? resyncErrs : undefined });
+  return c.json({ ok: true, movementErrors: resyncErrs.length ? resyncErrs : undefined, rackErrors: rackErrs.length ? rackErrs : undefined });
 });
 
 export const patchDeliveryReturnStatusHandler = async (c: any) => {
@@ -1181,11 +1186,12 @@ export const patchDeliveryReturnStatusHandler = async (c: any) => {
   const data = updated as { id: string; status: string };
 
   let resyncErrs: string[] = [];
+  let rackErrs: string[] = [];
   if (toStatus === 'CANCELLED') {
     resyncErrs = [];
-    if (drained) await afterDrResync(sb, id, drained, user.id, co.companyId);
+    if (drained) rackErrs = await afterDrResync(sb, id, drained, user.id, co.companyId);
     else {
-      try { resyncErrs = await resyncInventoryForReturn(sb, id, user.id, co.companyId); }
+      try { ({ movementErrors: resyncErrs, rackErrors: rackErrs } = await resyncInventoryForReturn(sb, id, user.id, co.companyId)); }
       catch (e) { resyncErrs = [`return resync threw: ${(e as Error)?.message ?? 'unknown'}`]; }
     }
     try {
@@ -1194,6 +1200,6 @@ export const patchDeliveryReturnStatusHandler = async (c: any) => {
     } catch (e) { /* eslint-disable-next-line no-console */ console.error('[so-allocation] post-dr-cancel failed:', e); }
   }
 
-    return c.json({ deliveryReturn: data, movementErrors: resyncErrs.length ? resyncErrs : undefined });
+    return c.json({ deliveryReturn: data, movementErrors: resyncErrs.length ? resyncErrs : undefined, rackErrors: rackErrs.length ? rackErrs : undefined });
 };
 deliveryReturns.patch('/:id/status', patchDeliveryReturnStatusHandler);

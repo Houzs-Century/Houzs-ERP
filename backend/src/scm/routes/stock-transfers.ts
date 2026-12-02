@@ -33,18 +33,19 @@ type TransferRackLine = { item_code: string; product_name: string | null; varian
 
 /** The rack ledger follows the transfer: off the racks the goods sat on in the
     sending warehouse, onto the rack each line names in the receiving one. An
-    empty line list (a cancel) puts everything back. Best-effort, never fails the
-    transfer: racks are placement only. */
+    empty line list (a cancel) puts everything back. Never fails the transfer
+    (racks are placement only); the failures come back for `rackErrors`. A line's
+    rack is the RECEIVING rack, so the sending side may take from any rack. */
 export async function syncTransferRacks(
   sb: unknown, companyId: number,
   header: { transfer_no: string; from_warehouse_id: string; to_warehouse_id: string },
   lines: readonly TransferRackLine[], userId: string,
-): Promise<void> {
+): Promise<string[]> {
   const common = { companyId, docNo: header.transfer_no, performedBy: userId };
   const out = await syncDocRackTakeOff(sb, {
     ...common, warehouseId: header.from_warehouse_id,
     outReason: RACK_REASONS.transferOut.out, backReason: RACK_REASONS.transferOut.back,
-    wanted: lines.map((l) => ({ item_code: l.item_code, variant_key: l.variant_key ?? '', product_name: l.product_name, qty: Number(l.qty) })),
+    wanted: lines.map((l) => ({ item_code: l.item_code, variant_key: l.variant_key ?? '', product_name: l.product_name, qty: Number(l.qty), rack_id: null })),
   });
   const into = await syncDocRacks(sb, {
     ...common, placedReason: RACK_REASONS.transferIn.placed, removedReason: RACK_REASONS.transferIn.removed,
@@ -53,8 +54,10 @@ export async function syncTransferRacks(
       qty: Number(l.qty), warehouse_id: header.to_warehouse_id,
     })),
   });
-  /* eslint-disable-next-line no-console -- best-effort sync: the log is the only trace of a miss */
-  if (out.error || into.error) console.error(`[transfer-rack] ${header.transfer_no}: racks not synced:`, out.error ?? into.error);
+  const errors = [out.error, into.error].filter((e): e is string => !!e).map((e) => `Racks of ${header.transfer_no} not updated: ${e}`);
+  /* eslint-disable-next-line no-console -- the response carries it too; the log keeps a trace */
+  if (errors.length) console.error(`[transfer-rack] ${header.transfer_no}:`, errors.join('; '));
+  return errors;
 }
 
 const rackOf = (it: Record<string, unknown>): string | null => (typeof it.rackId === 'string' && it.rackId.trim() ? it.rackId.trim() : null);
@@ -378,13 +381,13 @@ stockTransfers.patch('/:id', async (c) => {
   if (movementErrors.length) {
     return c.json({ error: 'transfer_movements_failed', id, transferNo: before.transfer_no, movementErrors }, 422);
   }
-  if (itemsInput) await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, before, newLineRows, user.id);
+  const rackErrors = itemsInput ? await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, before, newLineRows, user.id) : [];
 
   const { data: after, error: afterErr } = await db
     .from('stock_transfers', companyIdScope(co.companyId))
     .select(HEADER).eq('id', id).maybeSingle();
   if (afterErr) return c.json({ error: 'load_failed', reason: afterErr.message }, 500);
-  return c.json({ transfer: after });
+  return c.json({ transfer: after, rackErrors: rackErrors.length ? rackErrors : undefined });
 });
 
 export async function writeTransferMovements(
@@ -612,11 +615,12 @@ stockTransfers.post('/', async (c) => {
     fieldChanges: transferChanges,
   });
 
-  await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), createCo.companyId, header, lineRows, user.id);
+  const rackErrors = await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), createCo.companyId, header, lineRows, user.id);
 
   return c.json({
     id: header.id,
     transferNo: header.transfer_no,
+    rackErrors: rackErrors.length ? rackErrors : undefined,
   }, 201);
 });
 
@@ -671,9 +675,9 @@ stockTransfers.patch('/:id/cancel', async (c) => {
       'library hand-off: reverseMovements resolves the rows to reverse from this document id, which the company-scoped read above already proved is ours',
     ), 'STOCK_TRANSFER', id, user.id);
     const stillShort = !again.ok || again.failed > 0;
-    if (beforeTransfer?.from_warehouse_id && beforeTransfer.to_warehouse_id) {
-      await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id);
-    }
+    const rackErrors = beforeTransfer?.from_warehouse_id && beforeTransfer.to_warehouse_id
+      ? await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id)
+      : [];
     if (again.reversed > 0 || stillShort) {
       await recordEntityAudit(db.unscoped(
         'library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId',
@@ -691,6 +695,7 @@ stockTransfers.patch('/:id/cancel', async (c) => {
       resumed: true,
       reversal: { reversed: again.reversed, skipped: again.skipped, failed: again.failed },
       reversalErrors: stillShort ? [again.reason ?? 'partial reversal'] : undefined,
+      rackErrors: rackErrors.length ? rackErrors : undefined,
     });
   }
 
@@ -698,9 +703,9 @@ stockTransfers.patch('/:id/cancel', async (c) => {
     'library hand-off: reverseMovements resolves the rows to reverse from this document id, which the company-scoped flip directly above already proved is ours',
   ), 'STOCK_TRANSFER', id, user?.id ?? null);
   const revIncomplete = !rev.ok || rev.failed > 0;
-  if (beforeTransfer?.from_warehouse_id && beforeTransfer.to_warehouse_id) {
-    await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id);
-  }
+  const rackErrors = beforeTransfer?.from_warehouse_id && beforeTransfer.to_warehouse_id
+    ? await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id)
+    : [];
 
   await recordEntityAudit(db.unscoped(
     'library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId',
@@ -734,6 +739,7 @@ stockTransfers.patch('/:id/cancel', async (c) => {
     transfer: data,
     reversal: { reversed: rev.reversed, skipped: rev.skipped, failed: rev.failed },
     reversalErrors: revIncomplete ? [rev.reason ?? 'partial reversal'] : undefined,
+    rackErrors: rackErrors.length ? rackErrors : undefined,
   });
 });
 
