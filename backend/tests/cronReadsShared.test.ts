@@ -55,7 +55,7 @@ describe('loadOpenDemand reads deliveries only for open order lines', () => {
       id: 'l1', item_code: 'A', item_group: null, variants: null, qty: 5, line_delivery_date: '2026-12-10', so: { customer_delivery_date: null },
       dos: [{ qty: 2, do: { status: 'DELIVERED' } }, { qty: 3, do: { status: 'DRAFT' } }],
     }]);
-    const r = await loadOpenDemand(sb, (q) => q, () => true);
+    const r = await loadOpenDemand(sb, 2, (q) => q, () => true);
     expect(reads.map((x) => x.table)).toEqual(['mfg_sales_order_items']);
     expect(r.ok && [...r.demand.values()]).toEqual([{ scheduled: 3, unscheduled: 0 }]);
   });
