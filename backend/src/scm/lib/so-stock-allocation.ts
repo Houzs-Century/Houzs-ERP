@@ -599,7 +599,7 @@ async function runSoStockAllocation(
     const c1Sofa = sofaLineRecs.filter((s) => isC1(s.doc_no));
     let hbInputs: HardBoundBatchInputs | null = null;
     if (c1Bound.length > 0 || c1Sofa.length > 0) {
-      hbInputs = await loadHardBoundBatchInputs(sb, [...c1Bound, ...c1Sofa].map((n) => n.item_code), (wh) => warehouseCanPromise(wh, nonSellingIds));
+      hbInputs = await loadHardBoundBatchInputs(sb, [...c1Bound, ...c1Sofa].map((n) => n.item_code), (wh) => warehouseCanPromise(wh, nonSellingIds), c1Bound.map((n) => n.id));
     }
     const ownBatchesOf = (id: string): string[] => hbInputs?.ownBatchesBySoItem.get(id) ?? [];
     const bindByLine: Map<string, BatchBind> = hbInputs
@@ -613,6 +613,7 @@ async function runSoStockAllocation(
               itemCode: n.item_code, variantKey: n.vk, warehouseId: n.whId, need: n.need,
               ownBatches: ownBatchesOf(n.id), currentBatch: n.curBatch,
               heldQty: heldQtyOf(n.current, n.curReady),
+              poQty: hbInputs?.poQtyBySoItem.get(n.id) ?? 0,
             };
           }),
         lots: hbInputs.lots,

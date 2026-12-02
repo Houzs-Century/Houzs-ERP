@@ -24,9 +24,14 @@
 // Run: Actions -> "Run a backend script on production", script
 // census-ready-without-stock.mjs, mode plan. Optional env: LIMIT=200 (rows
 // listed per section; counts are always complete).
+//
+// Section 5 (owner 2026-12-02, "once converted to a PO it is hard binding from
+// start to finish"): the lines the PO rule alone changes. The decision runs
+// twice, with and without each line's live PO qty; a line that loses ready
+// units waits for its PO, and the line that picks up the freed unit is listed.
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
-import { bindHardBoundBatches, batchColumnTarget, bindingKindOf, freeBatchKey, heldQtyOf, isBlankVariantKey } from "../src/scm/lib/hard-bound-batch-binding.ts";
+import { bindHardBoundBatches, batchColumnTarget, bindingKindOf, freeBatchKey, heldQtyOf, isBlankVariantKey, linkedPoUnits } from "../src/scm/lib/hard-bound-batch-binding.ts";
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from "../src/scm/lib/so-stock-allocation.ts";
 import { resolveLineWarehouseId } from "../src/scm/lib/so-warehouse.ts";
 import { isNonSellingWarehouseType } from "../src/scm/lib/non-selling-warehouse.ts";
@@ -115,6 +120,34 @@ try {
     JOIN scm.purchase_orders p ON p.id = pi.purchase_order_id
     WHERE pi.company_id = ${CO} AND pi.so_item_id IS NOT NULL AND pi.received_qty > 0`;
 
+  const linkedDirect = await pg`
+    SELECT pi.id, pi.so_item_id, pi.qty, pi.received_qty, p.status, p.po_number
+    FROM scm.purchase_order_items pi
+    JOIN scm.purchase_orders p ON p.id = pi.purchase_order_id
+    WHERE pi.company_id = ${CO} AND p.company_id = ${CO} AND pi.so_item_id IS NOT NULL`;
+  const linkedSlices = await pg`
+    SELECT a.purchase_order_item_id, a.so_item_id, a.qty AS slice_qty, pi.qty, pi.received_qty, p.status, p.po_number
+    FROM scm.purchase_order_item_allocations a
+    JOIN scm.purchase_order_items pi ON pi.id = a.purchase_order_item_id
+    JOIN scm.purchase_orders p ON p.id = pi.purchase_order_id
+    WHERE a.company_id = ${CO} AND a.so_item_id IS NOT NULL`;
+  const allSliced = new Set((await pg`
+    SELECT DISTINCT purchase_order_item_id FROM scm.purchase_order_item_allocations WHERE company_id = ${CO}`).map((r) => r.purchase_order_item_id));
+  const poQtyBy = new Map();
+  const poNosBy = new Map();
+  const notePo = (sid, n, po) => {
+    if (n <= 0) return;
+    poQtyBy.set(sid, (poQtyBy.get(sid) ?? 0) + n);
+    poNosBy.set(sid, [...new Set([...(poNosBy.get(sid) ?? []), po])]);
+  };
+  for (const r of linkedDirect) {
+    if (allSliced.has(r.id)) continue;
+    notePo(r.so_item_id, linkedPoUnits(r.status, Number(r.qty ?? 0), Number(r.received_qty ?? 0)), r.po_number);
+  }
+  for (const r of linkedSlices) {
+    notePo(r.so_item_id, Math.min(Number(r.slice_qty ?? 0), linkedPoUnits(r.status, Number(r.qty ?? 0), Number(r.received_qty ?? 0))), r.po_number);
+  }
+
   const whById = new Map(warehouses.map((w) => [w.id, w]));
   const selling = (wh) => !isNonSellingWarehouseType(whById.get(wh)?.type ?? null);
   const masters = { warehouses, stateMappings };
@@ -178,10 +211,12 @@ try {
         itemCode: l.item_code, variantKey: computeVariantKey(l.item_group ?? null, l.variants ?? null), warehouseId: wh,
         need, ownBatches: ownBatches.get(l.id) ?? [], currentBatch: l.allocated_batch_no ?? null,
         heldQty: heldQtyOf(String(l.stock_status ?? "").toUpperCase(), Number(l.stock_qty_ready ?? 0)),
+        poQty: poQtyBy.get(l.id) ?? 0,
       },
     });
   }
   const binds = bindHardBoundBatches({ lines: bound.filter((b) => b.eligible).map((b) => b.bind), lots: sellingLots, freeCap, poBatches });
+  const bindsNoPoRule = bindHardBoundBatches({ lines: bound.filter((b) => b.eligible).map((b) => ({ ...b.bind, poQty: 0 })), lots: sellingLots, freeCap, poBatches });
 
   // Section 1: READY (or PARTIAL) now, not backed by goods on hand.
   const why = (b) => {
@@ -304,6 +339,32 @@ try {
     out(`${x.b.row.doc_no} | ${x.b.bind.itemCode} | ${x.b.bind.variantKey || "-"} | ${x.cur} / ${x.b.row.allocated_batch_no ?? "-"} | ${x.next} / ${nb} | ${x.reason}`);
   }
   if (changes.length > LIMIT) out(`... ${changes.length - LIMIT} more (raise LIMIT to list them)`);
+  out("");
+
+  // Section 5: what the PO rule alone changes (non-sofa bound lines).
+  const poLosers = [];
+  const poGainers = [];
+  for (const b of bound) {
+    if (isSofa(b.row) || !b.eligible) continue;
+    const withRule = binds.get(b.bind.id)?.qtyReady ?? 0;
+    const without = bindsNoPoRule.get(b.bind.id)?.qtyReady ?? 0;
+    if (withRule < without) poLosers.push({ b, withRule, without });
+    else if (withRule > without) poGainers.push({ b, withRule, without, batch: binds.get(b.bind.id)?.batchNo ?? null });
+  }
+  notice(`company ${CO}: PO rule - ${poLosers.length} line(s) give stock back and wait for their own PO; ${poGainers.length} line(s) pick up the freed stock.`);
+  out("WAIT FOR OWN PO: doc_no | item_code | variant | warehouse | stored status | ready without rule -> with rule | linked PO(s) (units)");
+  for (const x of poLosers.slice(0, LIMIT)) {
+    const wh = whById.get(x.b.bind.warehouseId)?.code ?? x.b.bind.warehouseId ?? "-";
+    out(`${x.b.row.doc_no} | ${x.b.bind.itemCode} | ${x.b.bind.variantKey || "-"} | ${wh} | ${String(x.b.row.stock_status ?? "-")} | ${x.without} -> ${x.withRule} | ${(poNosBy.get(x.b.bind.id) ?? []).join(", ")} (${x.b.bind.poQty})`);
+  }
+  if (poLosers.length > LIMIT) out(`... ${poLosers.length - LIMIT} more (raise LIMIT to list them)`);
+  out("");
+  out("PICK UP FREED STOCK: doc_no | item_code | variant | warehouse | stored status | ready without rule -> with rule | batch");
+  for (const x of poGainers.slice(0, LIMIT)) {
+    const wh = whById.get(x.b.bind.warehouseId)?.code ?? x.b.bind.warehouseId ?? "-";
+    out(`${x.b.row.doc_no} | ${x.b.bind.itemCode} | ${x.b.bind.variantKey || "-"} | ${wh} | ${String(x.b.row.stock_status ?? "-")} | ${x.without} -> ${x.withRule} | ${x.batch ?? "(no batch)"}`);
+  }
+  if (poGainers.length > LIMIT) out(`... ${poGainers.length - LIMIT} more (raise LIMIT to list them)`);
 } finally {
   await pg.end({ timeout: 5 });
 }
