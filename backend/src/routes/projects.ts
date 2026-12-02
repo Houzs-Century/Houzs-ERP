@@ -2314,6 +2314,7 @@ app.post("/:id/notes", requireAnyPermission(["projects.write", "projects.chat"])
   return c.json({ ok: true });
 });
 
+// owner 2026-11-25: sales-report image OCR lives in routes/projectSalesReportOcr.ts
 
 app.get("/:id/activity", requirePageAccess("projects.list"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
