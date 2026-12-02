@@ -1,6 +1,6 @@
 // Owner 2026-12-02: every stock-in can record a rack, and the DO finds it.
-// One regression per document type (adjustment, transfer, delivery return,
-// racks-board stock-in), plus the DO lookup for goods with no PO trace.
+// One regression per document type (adjustment, transfer, delivery return),
+// plus the DO lookup for goods with no PO trace.
 import { describe, expect, it } from 'vitest';
 import { syncDocRacks, syncDocRackTakeOff, pickRackPlacements, planDocRackDelta, RACK_REASONS } from './doc-rack-sync';
 import { parseAdjustmentLines } from './stock-adjustment-doc';
@@ -8,8 +8,6 @@ import { resolveDoLineRacks, racksForDoLine } from './do-line-racks';
 
 type Row = Record<string, unknown>;
 
-/** A tiny in-memory PostgREST client: select / eq / in / order / range / limit /
- *  maybeSingle / single / insert / update / delete, and head counts. */
 function fakeDb(seed: Record<string, Row[]>) {
   const tables: Record<string, Row[]> = Object.fromEntries(Object.entries(seed).map(([k, v]) => [k, v.map((r) => ({ ...r }))]));
   let nextId = 1;

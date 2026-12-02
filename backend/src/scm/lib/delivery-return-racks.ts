@@ -1,6 +1,3 @@
-// delivery-return-racks — returned goods go back on the rack each return line
-// names (owner 2026-12-02), and come off it again when the return is edited or
-// cancelled. One call after every change to a return; see doc-rack-sync.ts.
 /* eslint-disable @typescript-eslint/no-explicit-any -- the scm service client and its untyped rows, as in delivery-return-stock.ts */
 import { computeVariantKey, isServiceLine, type VariantAttrs } from '../shared';
 import { resolveDrLineWarehouses } from './delivery-return-stock';
@@ -12,7 +9,9 @@ type DrRackItem = {
   description: string | null; qty_returned: number | null; rack_id: string | null;
 };
 
-/** Bring the racks in line with return `deliveryReturnId` as it now stands. Best-effort. */
+/** Returned goods go back on the rack each return line names (owner 2026-12-02)
+ *  and come off again when the return is edited or cancelled. Call after every
+ *  change to a return. Best-effort; see syncDocRacks. */
 export async function syncReturnRacks(sb: any, companyId: number, deliveryReturnId: string, performedBy: string): Promise<void> {
   try {
     const { data: head, error: hErr } = await scopeToCompanyId(sb.from('delivery_returns')
@@ -41,10 +40,10 @@ export async function syncReturnRacks(sb: any, companyId: number, deliveryReturn
         warehouse_id: lineWh.get(it.id) ?? h.warehouse_id,
       })),
     });
-    /* eslint-disable-next-line no-console */
+    /* eslint-disable-next-line no-console -- best-effort sync: the log is the only trace of a miss */
     if (res.error) console.error(`[dr-rack] ${h.return_number}: racks not synced:`, res.error);
   } catch (e) {
-    /* eslint-disable-next-line no-console */
+    /* eslint-disable-next-line no-console -- best-effort sync: the log is the only trace of a miss */
     console.error(`[dr-rack] ${deliveryReturnId}: racks not synced:`, e);
   }
 }

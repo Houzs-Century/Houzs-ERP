@@ -7,8 +7,6 @@ import { canonicalVariantKey } from '../shared';
 export type DoLineRacks = {
   byPo: Map<string, string[]>;
   labelById: Map<string, string>;
-  /** `<warehouse>::<item code>` -> what every rack of that warehouse holds of it NOW,
-   *  whatever document put it there (GRN, adjustment, transfer, return, by hand). */
   holding: Map<string, Array<{ rack: string; variantKey: string }>>;
 };
 

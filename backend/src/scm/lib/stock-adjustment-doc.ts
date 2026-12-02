@@ -20,7 +20,6 @@ export type AdjustmentLine = {
   unit_cost_sen: number | null;
   reason_code: string;
   notes: string | null;
-  /** The rack found stock is put on (increase lines only); null = no rack. */
   rack_id: string | null;
   increase_errors: string[];
 };

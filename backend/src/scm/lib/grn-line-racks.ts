@@ -15,7 +15,6 @@ export type PlacementLine = {
   item_code: string;
   material_name: string | null;
   qty_accepted: number | null;
-  /** The line's stock variant; '' when the product has none. */
   variant_key?: string;
 };
 export type Placement = { rack_id: string; item_code: string; variant_key: string; material_name: string | null; qty: number };

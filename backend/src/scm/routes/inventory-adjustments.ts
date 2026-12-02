@@ -135,14 +135,12 @@ async function performerStaffId(c: Ctx & { get(k: 'houzsUser'): unknown; get(k: 
 
 type MovementRow = Record<string, unknown> & { movement_type: 'ADJUSTMENT'; warehouse_id: string; item_code: string; variant_key: string; qty: number };
 
-/** 400 body when a line names a rack that is not a rack of this warehouse; null when every rack is fine. */
 async function rackRefusal(c: Ctx, companyId: number, warehouseId: string, lines: readonly AdjustmentLine[]): Promise<{ error: string; message: string } | null> {
   const bad = await racksNotInWarehouse(c.get('supabase'), companyId, warehouseId, lines.map((l) => l.rack_id));
   if (bad instanceof Error) return { error: 'rack_check_failed', message: `Could not check the racks: ${bad.message}` };
   return bad.length > 0 ? { error: 'rack_not_in_warehouse', message: 'A line names a rack that is not in this warehouse. Pick the rack again.' } : null;
 }
 
-/** Put found stock on the racks its lines name (and take off what an edit no longer names). Best-effort. */
 async function syncAdjustmentRacks(c: Ctx, companyId: number, adjustmentNo: string, warehouseId: string, lines: readonly AdjustmentLine[], performedBy: string): Promise<void> {
   const res = await syncDocRacks(c.get('supabase'), {
     companyId, docNo: adjustmentNo, performedBy,
@@ -151,7 +149,7 @@ async function syncAdjustmentRacks(c: Ctx, companyId: number, adjustmentNo: stri
       rack_id: l.rack_id as string, item_code: l.item_code, variant_key: l.variant_key, product_name: l.product_name, qty: l.qty, warehouse_id: warehouseId,
     })),
   });
-  /* eslint-disable-next-line no-console */
+  /* eslint-disable-next-line no-console -- best-effort sync: the log is the only trace of a miss */
   if (res.error) console.error(`[adj-rack] ${adjustmentNo}: racks not synced:`, res.error);
 }
 

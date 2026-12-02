@@ -53,7 +53,7 @@ export async function syncTransferRacks(
       qty: Number(l.qty), warehouse_id: header.to_warehouse_id,
     })),
   });
-  /* eslint-disable-next-line no-console */
+  /* eslint-disable-next-line no-console -- best-effort sync: the log is the only trace of a miss */
   if (out.error || into.error) console.error(`[transfer-rack] ${header.transfer_no}: racks not synced:`, out.error ?? into.error);
 }
 
@@ -378,7 +378,7 @@ stockTransfers.patch('/:id', async (c) => {
   if (movementErrors.length) {
     return c.json({ error: 'transfer_movements_failed', id, transferNo: before.transfer_no, movementErrors }, 422);
   }
-  if (itemsInput) await syncTransferRacks(c.get('supabase'), co.companyId, before, newLineRows, user?.id ?? '');
+  if (itemsInput) await syncTransferRacks(c.get('supabase'), co.companyId, before, newLineRows, user.id);
 
   const { data: after, error: afterErr } = await db
     .from('stock_transfers', companyIdScope(co.companyId))
@@ -699,7 +699,7 @@ stockTransfers.patch('/:id/cancel', async (c) => {
   ), 'STOCK_TRANSFER', id, user?.id ?? null);
   const revIncomplete = !rev.ok || rev.failed > 0;
   if (beforeTransfer?.from_warehouse_id && beforeTransfer.to_warehouse_id) {
-    await syncTransferRacks(c.get('supabase'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user?.id ?? '');
+    await syncTransferRacks(c.get('supabase'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id);
   }
 
   await recordEntityAudit(db.unscoped(

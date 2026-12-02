@@ -1,16 +1,3 @@
-// doc-rack-sync — the rack ledger for every stock-in document that is not a GRN
-// (owner 2026-12-02: 每个入库的地方都要能记 rack，不然 DO 拉不到 rack).
-//
-// A stock adjustment (increase), a stock transfer (receiving side) and a delivery
-// return can each name a rack per line. The rack ledger (warehouse_rack_items /
-// _movements) is placement only, separate from FIFO stock, so like the GRN sync
-// (grn-rack-sync.ts) this is best-effort and never a reason to fail a post.
-//
-// SYNC, not place-once. What a document has put on (or taken off) a rack is read
-// back from its OWN movements (source_doc_no + the document's reasons), and only
-// the difference to what its lines now say is written. So the same call serves
-// post, edit and cancel (cancel = nothing wanted), and a retry writes nothing.
-// A spot is (rack, item code, canonical variant key).
 /* eslint-disable @typescript-eslint/no-explicit-any -- the scm service client and its untyped rows, as in grn-rack-sync.ts */
 import { todayMyt } from './my-time';
 import { refreshRackStatus } from './grn-rack-sync';
@@ -23,7 +10,6 @@ export type RackWanted = {
   variant_key: string;
   product_name: string | null;
   qty: number;
-  /** The warehouse the line's goods are booked into; a rack of another warehouse is ignored. null = not checked. */
   warehouse_id: string | null;
 };
 
@@ -58,7 +44,7 @@ export function planDocRackDelta(
   for (const w of wanted) if (w.qty > 0) touch(w.rack_id, w.item_code, w.variant_key, w.product_name).delta += w.qty;
   for (const m of history) {
     if (!m.rack_id || !m.item_code) continue;
-    const q = Number(m.quantity ?? 0);
+    const q = Number(m.quantity);
     if (m.movement_type === 'STOCK_IN' && m.reason === reasons.placed) touch(m.rack_id, m.item_code, m.variant_key, m.product_name ?? null).delta -= q;
     else if (m.movement_type === 'STOCK_OUT' && m.reason === reasons.removed) touch(m.rack_id, m.item_code, m.variant_key, m.product_name ?? null).delta += q;
   }
@@ -113,16 +99,22 @@ export type DocRackSyncArgs = {
   companyId: number;
   docNo: string;
   performedBy: string;
-  /** Movement reason + rack item note for what this document puts on a rack. */
   placedReason: string;
-  /** Movement reason for what an edit or cancel of this document takes back off. */
   removedReason: string;
   wanted: readonly RackWanted[];
 };
 
 export type DocRackSyncResult = { placed: number; removed: number; skipped: number; error: string | null };
 
-/** Bring the racks in line with what the document's lines now say. Best-effort. */
+/** The rack ledger for every stock-in document that is not a GRN (owner
+ *  2026-12-02: every stock-in can record a rack, so the DO can bring it out).
+ *  Brings the racks in line with what the document's lines now say: what it
+ *  already placed is read back from its OWN movements (source_doc_no + reasons)
+ *  and only the difference is written, so post, edit and cancel (nothing wanted)
+ *  are one call and a retry writes nothing. Take-back removes only units this
+ *  document still has on the rack (a DO may have picked some). A wanted line's
+ *  rack outside its `warehouse_id` (when set) or company is ignored. Best-effort
+ *  like grn-rack-sync.ts: never a reason to fail a post. */
 export async function syncDocRacks(sb: any, args: DocRackSyncArgs): Promise<DocRackSyncResult> {
   const { companyId, docNo, performedBy, placedReason, removedReason } = args;
   try {
@@ -158,8 +150,6 @@ export async function syncDocRacks(sb: any, args: DocRackSyncArgs): Promise<DocR
         touched.add(d.rack_id);
         continue;
       }
-      /* Take back off only what this document itself put there and is still
-         there: a DO may already have picked some, and those are gone. */
       const { data: mine, error: mErr } = await scopeToCompanyId(sb.from('warehouse_rack_items')
         .select('id, rack_id, qty, variant_key, stocked_in_date')
         .eq('rack_id', d.rack_id).eq('item_code', d.item_code).eq('source_doc_no', docNo).eq('notes', placedReason), companyId);
@@ -199,7 +189,6 @@ export type DocRackTakeOffArgs = {
   companyId: number;
   docNo: string;
   performedBy: string;
-  /** The warehouse whose racks the goods leave. */
   warehouseId: string;
   outReason: string;
   backReason: string;
@@ -223,7 +212,7 @@ export async function syncDocRackTakeOff(sb: any, args: DocRackTakeOffArgs): Pro
       if (sign === 0) continue;
       const k = spotKey(m.rack_id, m.item_code, m.variant_key);
       const cur = takenBySpot.get(k) ?? { rack_id: m.rack_id, item_code: m.item_code, variant_key: m.variant_key ?? '', product_name: m.product_name ?? null, qty: 0 };
-      cur.qty += sign * Number(m.quantity ?? 0);
+      cur.qty += sign * Number(m.quantity);
       takenBySpot.set(k, cur);
     }
     const wantedByItem = new Map<string, { item_code: string; variant_key: string; product_name: string | null; qty: number }>();
