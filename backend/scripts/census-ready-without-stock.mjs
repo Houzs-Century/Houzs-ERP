@@ -211,7 +211,7 @@ try {
         itemCode: l.item_code, variantKey: computeVariantKey(l.item_group ?? null, l.variants ?? null), warehouseId: wh,
         need, ownBatches: ownBatches.get(l.id) ?? [], currentBatch: l.allocated_batch_no ?? null,
         heldQty: heldQtyOf(String(l.stock_status ?? "").toUpperCase(), Number(l.stock_qty_ready ?? 0)),
-        poQty: poQtyBy.get(l.id) ?? 0,
+        poQty: Math.max(0, (poQtyBy.get(l.id) ?? 0) - (deliveredBy.get(l.id) ?? 0)),
       },
     });
   }

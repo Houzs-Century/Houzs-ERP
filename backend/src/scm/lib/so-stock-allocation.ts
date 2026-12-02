@@ -613,7 +613,7 @@ async function runSoStockAllocation(
               itemCode: n.item_code, variantKey: n.vk, warehouseId: n.whId, need: n.need,
               ownBatches: ownBatchesOf(n.id), currentBatch: n.curBatch,
               heldQty: heldQtyOf(n.current, n.curReady),
-              poQty: hbInputs?.poQtyBySoItem.get(n.id) ?? 0,
+              poQty: Math.max(0, (hbInputs?.poQtyBySoItem.get(n.id) ?? 0) - (deliveredBySoItem.get(n.id) ?? 0)),
             };
           }),
         lots: hbInputs.lots,

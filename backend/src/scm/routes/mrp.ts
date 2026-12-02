@@ -777,7 +777,7 @@ export async function computeMrp(
           need: effQtyOf(d), ownBatches: hb.ownBatchesBySoItem.get(String(d.id)) ?? [],
           currentBatch: d.allocated_batch_no ?? null,
           heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null),
-          poQty: hb.poQtyBySoItem.get(String(d.id)) ?? 0,
+          poQty: Math.max(0, (hb.poQtyBySoItem.get(String(d.id)) ?? 0) - deliveredOf(String(d.id))),
         })),
       lots: hb.lots,
       freeCap: hb.freeCap,

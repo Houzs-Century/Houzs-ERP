@@ -282,6 +282,23 @@ describe('6. once converted to a PO, hard binding from start to finish (owner 20
     expect(planned.shortageQty).toBe(0);
   });
 
+  test('a partly delivered line reaches free stock for its rest (qty 2, PO 1 delivered)', async () => {
+    const order = so('SO-PART', '2026-12-10', 1);
+    const line = { ...soLine('line-part', order, { fabricCode: 'RED' }), qty: 2, do_items: [{ id: 'doi-1', qty: 1, delivery_order_id: 'do-1' }] };
+    const sb = sharedWorld(1, {
+      orders: [order],
+      lines: [line],
+      lots: [{ id: 'lot-free', company_id: 1, warehouse_id: 'WH', item_code: CODE, variant_key: vk({ fabricCode: 'RED' }), batch_no: null, qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+      pos: [{ id: 'po-own', po_number: 'HC-PO-OWN', company_id: 1 }],
+      poItems: [{ id: 'poi-own', purchase_order_id: 'po-own', item_code: CODE, item_group: 'bedframe', variants: { fabricCode: 'RED' }, so_item_id: 'line-part', qty: 1, received_qty: 1, company_id: 1,
+        po: { po_number: 'HC-PO-OWN', status: 'RECEIVED', expected_at: null, purchase_location_id: 'WH', supplier_id: null } }],
+    });
+    sb.tables['delivery_orders'].push({ id: 'do-1', status: 'DELIVERED', company_id: 1 });
+    const res = await recomputeSoStockAllocation(sb);
+    expect(res.ok).toBe(true);
+    expect(sb.tables['mfg_sales_order_items'][0].stock_status).toBe('READY');
+  });
+
   test('a CANCELLED or DRAFT PO holds nothing; a CLOSED one holds what it received', async () => {
     const { linkedPoUnits } = await import('./hard-bound-batch-binding');
     expect(linkedPoUnits('CANCELLED', 2, 0)).toBe(0);

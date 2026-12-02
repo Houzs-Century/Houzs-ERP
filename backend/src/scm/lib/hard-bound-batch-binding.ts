@@ -55,7 +55,9 @@ export type BindLine = {
   currentBatch: string | null;
   heldQty: number;
   /** Units on live purchase orders linked to this line (lib/bound-line-ordered.ts
-   *  liveness). Only need - min(poQty, need) may come from the pool. */
+   *  liveness), less what the line has already delivered: a delivered unit is
+   *  taken to be a PO unit, so a partly delivered line can still reach the pool
+   *  for its rest. Only need - min(poQty, need) may come from the pool. */
   poQty: number;
 };
 
