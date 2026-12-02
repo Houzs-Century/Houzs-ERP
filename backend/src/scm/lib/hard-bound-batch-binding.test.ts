@@ -122,9 +122,9 @@ describe('capFreeBatches / stillOwedOf', () => {
   test('a freed unit that shipped leaves no free cap while a live owner still needs the unit on hand', async () => {
     const { capFreeBatches } = await import('./hard-bound-batch-binding');
     const k = freeBatchKey('PO-1', 'BF');
-    expect(capFreeBatches(new Map([[k, 1]]), new Map([[k, 1]]), [lot('PO-1', 1)]).get(k)).toBe(0);
-    expect(capFreeBatches(new Map([[k, 1]]), new Map([[k, 1]]), [lot('PO-1', 2)]).get(k)).toBe(1);
-    expect(capFreeBatches(new Map([[k, 1]]), new Map(), [lot('PO-1', 5)]).get(k)).toBe(1);
+    expect(capFreeBatches(new Map([[k, 1]]), new Map([[k, 1]]), [lot('PO-1', 1)], new Map()).get(k)).toBe(0);
+    expect(capFreeBatches(new Map([[k, 1]]), new Map([[k, 1]]), [lot('PO-1', 2)], new Map()).get(k)).toBe(1);
+    expect(capFreeBatches(new Map([[k, 1]]), new Map(), [lot('PO-1', 5)], new Map()).get(k)).toBe(1);
   });
 
   test('owed is qty less delivered DOs only; unknown qty reserves everything', async () => {
