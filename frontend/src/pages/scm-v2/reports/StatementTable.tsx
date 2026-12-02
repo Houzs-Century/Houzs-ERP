@@ -60,12 +60,13 @@ export type StatementTableProps = {
   figureOpens?: (line: StatementLine, column: StatementColumn, across: boolean) => boolean;
   onOpenRow?: (line: StatementLine) => void;
   accountCell?: boolean;
+  estimateOf?: (line: StatementLine, column: StatementColumn) => string | null;
 };
 
 export function StatementTable({
   widthsKey, head, columns, lines, shown, level, tree, showPct, showCodes, fmt = fmtSenPlain,
   finalId, strongIds, onCategoryFigure, noteAfter, note, drillKey, ariaLabel, drillRows = 'accounts', renderLines,
-  figureOpens, onOpenRow, accountCell = false,
+  figureOpens, onOpenRow, accountCell = false, estimateOf,
 }: StatementTableProps) {
   const w = useStatementWidths(widthsKey);
   const [drill, setDrill] = useState<Record<string, string>>({});
@@ -254,12 +255,13 @@ export function StatementTable({
                     {columns.map((c, ci) => {
                       if (covered.has(ci)) return null;
                       const across = Math.min(Math.max(1, spans?.[c.key] ?? 1), columns.length - ci);
+                      const cell = l.kind === 'block' || l.bare ? undefined : l.cells[c.key];
+                      const estimate = cell ? estimateOf?.(l, c) ?? null : null;
                       const cls = [
                         s.cell, c.kind === 'total' ? s.colTotal : '', rules(ci + across - 1), across > 1 ? s.cellAcross : '',
-                        c.group ? s.cellPart : '', banded(c) && l.kind !== 'block' ? s.band : '',
+                        c.group ? s.cellPart : '', banded(c) && l.kind !== 'block' ? s.band : '', estimate ? s.estimate : '',
                       ].join(' ');
                       if (l.kind === 'block' || l.bare) return <td key={c.key} className={cls} />;
-                      const cell = l.cells[c.key];
                       /* An empty cell stays blank (owner 2026-11-10 and 2026-11-27: the dashes made the
                          tables busy — on a by-month P&L "- -" filled two cells in five). */
                       const text = cell ? fmt(cell.amountSen) : '';
@@ -267,7 +269,7 @@ export function StatementTable({
                       const opens = Boolean(cell) && c.kind !== 'change' && c.noDrill !== true && (drillable || ((folder || sub) && onCategoryFigure))
                         && (figureOpens?.(own, c, across > 1) ?? true);
                       return (
-                        <td key={c.key} className={cls} colSpan={across > 1 ? across : undefined}>
+                        <td key={c.key} className={cls} colSpan={across > 1 ? across : undefined} title={estimate ?? undefined} data-estimate={estimate ? '' : undefined}>
                           <span className={s.cellInner}>
                             {opens ? (
                               <button
