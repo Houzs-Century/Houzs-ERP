@@ -19,7 +19,7 @@ import { parsePgrestInList } from '../src/scm/lib/pgrest-in-list';
 import { forgetLiveMrp } from '../src/scm/lib/live-mrp-memo';
 import { refreshListMrpSnapshot, refreshMrpSnapshot } from '../src/scm/lib/mrp-snapshot';
 import {
-  LIST_MRP_MAX_AGE_MS, LIST_MRP_REFRESH_MIN_MS, decideListMrp, resolveListMrp,
+  LIST_MRP_MAX_AGE_MS, LIST_MRP_REFRESH_MIN_MS, decideListMrp, forgetListMrpSnapshotBodies, resolveListMrp,
 } from '../src/scm/lib/list-mrp-source';
 
 type Row = Record<string, unknown>;
@@ -30,7 +30,7 @@ function world(tables: Record<string, Row[]>, opts: { failMrp?: boolean } = {}) 
   const snapshots: Record<string, Map<number, { result: unknown; computed_at: string }>> = {
     mrp_snapshots: new Map(), mrp_list_snapshots: new Map(),
   };
-  const reads: Array<{ table: string; companyId: unknown }> = [];
+  const reads: Array<{ table: string; companyId: unknown; cols: string }> = [];
   class Q {
     rows: Row[];
     private window: [number, number] | null = null;
@@ -57,12 +57,14 @@ function world(tables: Record<string, Row[]>, opts: { failMrp?: boolean } = {}) 
   const snapTable = (table: string) => {
     const store = snapshots[table]!;
     return {
-      select: () => ({
+      select: (cols: string) => ({
         eq: (_col: string, companyId: number) => ({
           maybeSingle: async () => {
-            reads.push({ table, companyId });
+            reads.push({ table, companyId, cols });
             const row = store.get(companyId);
-            return { data: row ? JSON.parse(JSON.stringify(row)) : null, error: null };
+            if (!row) return { data: null, error: null };
+            const picked = cols === 'computed_at' ? { computed_at: row.computed_at } : row;
+            return { data: JSON.parse(JSON.stringify(picked)), error: null };
           },
         }),
       }),
@@ -127,7 +129,7 @@ const withoutAsOf = (r: unknown) => ({ ...(r as Record<string, unknown>), asOf: 
 
 const T0 = Date.parse('2026-11-10T06:00:00.000Z');
 
-beforeEach(() => forgetLiveMrp());
+beforeEach(() => { forgetLiveMrp(); forgetListMrpSnapshotBodies(); });
 
 describe('decideListMrp', () => {
   it('serves a snapshot up to 30 minutes old', () => {
@@ -231,7 +233,7 @@ describe('company scope', () => {
     const { sb, snapshots, reads } = world(tables(2));
     snapshots.mrp_list_snapshots.set(1, { result: { skus: [], sofaSets: [], co: 1 }, computed_at: new Date(T0).toISOString() });
     const got = await resolveListMrp(sb, ctx(2).c, false, () => T0);
-    expect(reads).toEqual([{ table: 'mrp_list_snapshots', companyId: 2 }]);
+    expect(reads).toEqual([{ table: 'mrp_list_snapshots', companyId: 2, cols: 'computed_at' }]);
     expect(got.meta.fallback).toBe('missing');
     expect((got.result as unknown as { co?: number }).co).toBeUndefined();
   });
@@ -252,5 +254,42 @@ describe('company scope', () => {
     await resolveListMrp(sb, c, false, () => T0);
     expect(waited).toHaveLength(0);
     expect(snapshots.mrp_list_snapshots.size).toBe(0);
+  });
+});
+
+describe('snapshot body held per isolate', () => {
+  const bodyReads = (reads: Array<{ cols: string }>) => reads.filter((r) => r.cols !== 'computed_at').length;
+
+  it('an unchanged snapshot is served without reading its body again', async () => {
+    const { sb, reads } = world(tables(2));
+    await refreshListMrpSnapshot(sb, 2, NO_BUFFERS, new Date(T0 - 60_000).toISOString());
+    const first = await resolveListMrp(sb, ctx(2).c, false, () => T0);
+    const second = await resolveListMrp(sb, ctx(2).c, false, () => T0 + 1_000);
+
+    expect(bodyReads(reads)).toBe(1);
+    expect(reads.filter((r) => r.cols === 'computed_at')).toHaveLength(2);
+    expect(second.meta).toEqual(first.meta);
+    expect(second.result).toEqual(first.result);
+  });
+
+  it('a newer snapshot is read and served', async () => {
+    const { sb, snapshots, reads } = world(tables(2));
+    await refreshListMrpSnapshot(sb, 2, NO_BUFFERS, new Date(T0 - 60_000).toISOString());
+    await resolveListMrp(sb, ctx(2).c, false, () => T0);
+    const newer = new Date(T0 - 1_000).toISOString();
+    snapshots.mrp_list_snapshots.set(2, { result: { skus: [], sofaSets: [], newer: true }, computed_at: newer });
+
+    const got = await resolveListMrp(sb, ctx(2).c, false, () => T0);
+    expect(bodyReads(reads)).toBe(2);
+    expect(got.meta.asOf).toBe(newer);
+    expect((got.result as unknown as { newer?: boolean }).newer).toBe(true);
+  });
+
+  it('Refresh reads the stored row, not the held body', async () => {
+    const { sb, reads } = world(tables(2));
+    await refreshListMrpSnapshot(sb, 2, NO_BUFFERS, new Date(T0 - 30_000).toISOString());
+    await resolveListMrp(sb, ctx(2).c, false, () => T0);
+    await resolveListMrp(sb, ctx(2).c, true, () => T0);
+    expect(reads.map((r) => r.cols)).toEqual(['computed_at', 'result, computed_at', 'result, computed_at']);
   });
 });

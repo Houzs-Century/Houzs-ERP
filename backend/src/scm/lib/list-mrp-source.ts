@@ -44,6 +44,34 @@ export type ListMrp = { result: MrpResult | null; meta: ListMrpMeta };
 
 export type ListMrpDecision = { use: 'snapshot' } | { use: 'live'; reason: ListMrpFallback };
 
+type ListMrpSnapshot = { result: MrpResult; computedAt: string };
+
+const snapshotBodies = new Map<number, ListMrpSnapshot>();
+
+/** Test hook: drop every snapshot body this isolate holds. */
+export function forgetListMrpSnapshotBodies(): void {
+  snapshotBodies.clear();
+}
+
+/**
+ * The list snapshot, reading its multi-MB `result` only when `computed_at` moved
+ * since this isolate last read it. Refresh always reads the stored row.
+ */
+export async function readListMrpSnapshotCached(sb: any, companyId: number | null, refresh: boolean): Promise<ListMrpSnapshot | null> {
+  if (companyId == null) return null;
+  if (refresh) return readListMrpSnapshot(sb, companyId);
+  const { data, error } = await sb.from('mrp_list_snapshots')
+    .select('computed_at')
+    .eq('company_id', companyId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const held = snapshotBodies.get(companyId);
+  if (held && held.computedAt === data.computed_at) return held;
+  const snap = await readListMrpSnapshot(sb, companyId);
+  if (snap) snapshotBodies.set(companyId, snap);
+  return snap;
+}
+
 /** PURE. Snapshot or live, from the snapshot's age and whether Refresh was asked. */
 export function decideListMrp(computedAt: string | null, refresh: boolean, nowMs: number): ListMrpDecision {
   const t = computedAt ? Date.parse(computedAt) : NaN;
@@ -71,8 +99,8 @@ export async function resolveListMrp(
   now: () => number = Date.now,
 ): Promise<ListMrp> {
   const companyId: number | null = activeCompanyId(c) ?? null;
-  let snap: { result: MrpResult; computedAt: string } | null = null;
-  try { snap = await readListMrpSnapshot(sb, companyId); } catch { snap = null; }
+  let snap: ListMrpSnapshot | null = null;
+  try { snap = await readListMrpSnapshotCached(sb, companyId, refresh); } catch { snap = null; }
 
   const decision = decideListMrp(snap?.computedAt ?? null, refresh, now());
   if (decision.use === 'snapshot' && snap) {
