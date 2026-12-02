@@ -210,7 +210,7 @@ mfgPurchaseOrders.use('*', async (c, next) => {
   if (!sb) return;
   try { await enqueueStockAllocationRecompute(sb, 'po-write'); }
   catch (error) {
-    // eslint-disable-next-line no-console
+    // eslint-disable-next-line no-console -- a failed enqueue must reach the Worker log; the sweep still runs below
     console.error('[po] allocation enqueue failed:', error);
     deferAllocationRecompute(c, sb, 'post-po-write');
     return;
