@@ -37,7 +37,63 @@ const notice = (msg) => console.log(process.env.GITHUB_ACTIONS ? `::notice::${ms
 const companies = (process.env.COMPANY_IDS ?? '1,2').split(',').map((x) => Number(x.trim())).filter((x) => Number.isInteger(x) && x > 0);
 
 const sql = postgres(url, { ssl: 'require', prepare: false, max: 1 });
-const sb = pgrestShim(sql, 'scm');
+const shim = pgrestShim(sql, 'scm');
+/* Two reads the app makes with a NESTED embed, which lib/pgrest-shim.mjs does
+   not implement: served here by the equivalent SQL (inner joins for !inner, a
+   json_agg for the plain to-many embed). Every other read goes to the shim. */
+const TERMINAL = SO_TERMINAL_STATES_PGREST.slice(1, -1).split(',');
+const overrides = {
+  mfg_sales_order_items: (cid) => sql`
+    SELECT i.id, i.item_code, i.item_group, i.variants, i.qty, i.line_delivery_date::text AS line_delivery_date,
+           i.stock_status, i.stock_qty_ready,
+           json_build_object('customer_delivery_date', s.customer_delivery_date::text) AS so,
+           COALESCE((SELECT json_agg(json_build_object('qty', d.qty, 'do', CASE WHEN o.id IS NULL THEN NULL ELSE json_build_object('status', o.status) END))
+                     FROM scm.delivery_order_items d LEFT JOIN scm.delivery_orders o ON o.id = d.delivery_order_id
+                     WHERE d.so_item_id = i.id), '[]'::json) AS dos
+    FROM scm.mfg_sales_order_items i JOIN scm.mfg_sales_orders s ON s.doc_no = i.doc_no
+    WHERE i.company_id = ${cid} AND i.cancelled = false AND s.status <> ALL(${TERMINAL})
+    ORDER BY i.id`,
+  purchase_order_item_allocations: (cid) => sql`
+    SELECT a.qty, a.so_item_id, a.purchase_order_item_id,
+           json_build_object('qty', p.qty, 'received_qty', p.received_qty, 'po', json_build_object('status', o.status)) AS poi
+    FROM scm.purchase_order_item_allocations a
+    JOIN scm.purchase_order_items p ON p.id = a.purchase_order_item_id
+    JOIN scm.purchase_orders o ON o.id = p.purchase_order_id
+    WHERE a.company_id = ${cid}
+    ORDER BY a.id`,
+};
+const cache = new Map();
+const sb = {
+  from(table) {
+    const calls = [];
+    const rec = new Proxy({}, {
+      get(_t, name) {
+        if (name === 'then') {
+          return (onF, onR) => {
+            const sel = calls.find((c) => c[0] === 'select')?.[1][0] ?? '';
+            const run = async () => {
+              if (overrides[table] && /\w+\([^()]*\(/.test(sel)) {
+                const cid = calls.find((c) => c[0] === 'eq' && c[1][0] === 'company_id')?.[1][1];
+                const key = `${table}|${cid}`;
+                if (!cache.has(key)) cache.set(key, overrides[table](cid).then((r) => [...r]));
+                const all = await cache.get(key);
+                const rg = calls.find((c) => c[0] === 'range')?.[1];
+                return { data: rg ? all.slice(rg[0], rg[1] + 1) : all, error: null };
+              }
+              let q = shim.from(table);
+              for (const [n, a] of calls) q = q[n](...a);
+              return q;
+            };
+            return run().then(onF, onR);
+          };
+        }
+        return (...args) => { calls.push([name, args]); return rec; };
+      },
+    });
+    return rec;
+  },
+  get __gaps() { return shim.__gaps; },
+};
 const must = (r, what) => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data ?? []; };
 const num = (v) => Number(v ?? 0) || 0;
 const day = (v) => (v == null ? null : String(v).slice(0, 10));
