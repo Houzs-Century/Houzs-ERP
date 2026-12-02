@@ -21,6 +21,8 @@
 //   real figure, even when only part of the month is keyed.
 // - Display only: nothing is posted, so the ledger, trial balance, balance
 //   sheet and Cash Flow never carry it.
+// - The Department P&L reads an estimate as the lines of the month it copies,
+//   moved in (estimateLines), so its payroll lands on the same teams.
 // ----------------------------------------------------------------------------
 
 import { countsInTheBooks } from './reversal-pairs';
@@ -93,6 +95,60 @@ const lookbackOf = (ym: string, booksStartYm: string | null): string[] => {
   }
   return out;
 };
+
+/** The month whose books an estimate copies: the month it reads, or, when that month shows an
+    estimate of its own for the account, the month that one copies. */
+export function copiedMonthOf(all: readonly Estimate[], e: Estimate): string {
+  const seen = new Set<string>();
+  let ym = e.fromYm;
+  while (!seen.has(ym)) {
+    seen.add(ym);
+    const prior = all.find((x) => x.code === e.code && x.ym === ym);
+    if (!prior) return ym;
+    ym = prior.fromYm;
+  }
+  return ym;
+}
+
+const COPY = /^est:(\d{4}-\d{2}):(.+)$/;
+/** Whether a ledger line is an estimate's copy (never posted): `est:<its month>:<the line it copies>`. */
+export const isEstimateLine = (lineId: string): boolean => COPY.test(lineId);
+/** The ledger line an estimate's copy was made from, else null. */
+export const copiedLineOf = (lineId: string): string | null => COPY.exec(lineId)?.[2] ?? null;
+/** Values kept per ledger line (a bill's spread), each estimate copy taking its original's. */
+export function withCopiesOf<T>(byLine: ReadonlyMap<string, T>, lines: ReadonlyArray<{ lineId: string }>): Map<string, T> {
+  const out = new Map(byLine);
+  for (const l of lines) {
+    const from = copiedLineOf(l.lineId);
+    const v = from === null ? undefined : byLine.get(from);
+    if (v !== undefined) out.set(l.lineId, v);
+  }
+  return out;
+}
+
+const dayIn = (ym: string, day: string): string => {
+  const moved = `${ym}-${day.slice(8, 10)}`;
+  const last = lastDayOf(ym);
+  return moved > last ? last : moved;
+};
+
+/** Each estimate's lines (owner 2026-12-02, the Department P&L): the lines its account booked in the
+    month it copies, moved into its own month (same day, or the month's last), so a reader that splits
+    an account line by line, the payroll by team, splits the estimate as that month was split. They add
+    up to the estimate; never posted. `copied` holds those months' lines, `all` every estimate on the day. */
+export function estimateLines<L extends { lineId: string; accountCode: string; day: string }>(input: {
+  estimates: readonly Estimate[]; all: readonly Estimate[]; copied: readonly L[];
+}): L[] {
+  const out: L[] = [];
+  for (const e of input.estimates) {
+    const ym = copiedMonthOf(input.all, e);
+    for (const l of input.copied) {
+      if (l.accountCode !== e.code || l.day.slice(0, 7) !== ym) continue;
+      out.push({ ...l, lineId: `est:${e.ym}:${l.lineId}`, day: dayIn(e.ym, l.day) });
+    }
+  }
+  return out;
+}
 
 /** The estimates for `months` (oldest first), each month reading the one before as shown. */
 export function recurringEstimates(input: {

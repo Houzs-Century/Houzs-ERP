@@ -3,7 +3,8 @@
    「要，11 月也补」): the running month AND the month before it, made-up figures. */
 import { describe, expect, test } from 'vitest';
 import {
-  estimateMonths, lastDayOf, lookbackStart, monthBefore, monthSumsOf, monthsShownIn, recurringEstimates,
+  copiedLineOf, copiedMonthOf, estimateLines, estimateMonths, isEstimateLine, lastDayOf, lookbackStart, monthBefore, monthSumsOf, monthsShownIn,
+  recurringEstimates, withCopiesOf,
 } from '../src/acc/expense-estimates';
 
 const months = (byMonth: Record<string, Record<string, number>>) =>
@@ -108,5 +109,47 @@ describe('monthSumsOf', () => {
     ]);
     expect(sums.get('2026-10')?.get(SALARY)).toBe(28_000);
     expect(sums.get('2026-11')).toBeUndefined();
+  });
+});
+
+describe('an estimate read line by line (the Department P&L)', () => {
+  const nov = { code: SALARY, ym: '2026-11', sen: 29_000, fromYm: '2026-10' };
+  const decOfNov = { code: SALARY, ym: '2026-12', sen: 29_000, fromYm: '2026-11' };
+  const rentDec = { code: RENT, ym: '2026-12', sen: 1_100, fromYm: '2026-11' };
+  const all = [nov, decOfNov, rentDec];
+
+  test("the month it copies: the month it reads, or that month's own estimate's", () => {
+    expect(copiedMonthOf(all, nov)).toBe('2026-10');
+    expect(copiedMonthOf(all, decOfNov)).toBe('2026-10');
+    expect(copiedMonthOf(all, rentDec)).toBe('2026-11');
+  });
+
+  test("its lines are that month's own on its account, moved in on the same day or the month's last, adding up to it", () => {
+    const line = (lineId: string, accountCode: string, day: string, debitSen: number, notes: string) => ({ lineId, accountCode, day, debitSen, creditSen: 0, notes });
+    const copied = [
+      line('a', SALARY, '2026-10-31', 20_000, 'FINANCE - SALARY - OCT2026'),
+      line('b', SALARY, '2026-10-31', 9_000, 'WAREHOUSE OPERATIONS SALARY - OCT26'),
+      line('c', SALARY, '2026-09-30', 7_000, 'FINANCE - SALARY - SEP2026'),
+      line('d', RENT, '2026-11-30', 1_100, 'RENT NOV'),
+      line('e', SALES, '2026-10-31', 5_000, 'SALES'),
+    ];
+    const out = estimateLines({ estimates: [nov, decOfNov, rentDec], all, copied });
+    expect(out.map((l) => [l.lineId, l.day, l.debitSen, l.notes])).toEqual([
+      ['est:2026-11:a', '2026-11-30', 20_000, 'FINANCE - SALARY - OCT2026'],
+      ['est:2026-11:b', '2026-11-30', 9_000, 'WAREHOUSE OPERATIONS SALARY - OCT26'],
+      ['est:2026-12:a', '2026-12-31', 20_000, 'FINANCE - SALARY - OCT2026'],
+      ['est:2026-12:b', '2026-12-31', 9_000, 'WAREHOUSE OPERATIONS SALARY - OCT26'],
+      ['est:2026-12:d', '2026-12-30', 1_100, 'RENT NOV'],
+    ]);
+    expect(out.filter((l) => l.lineId.startsWith('est:2026-11:')).reduce((a, l) => a + l.debitSen, 0)).toBe(nov.sen);
+  });
+
+  test("a copy says so and names its original; a value kept per line goes with the copy", () => {
+    expect(isEstimateLine('est:2026-11:g42')).toBe(true);
+    expect(isEstimateLine('g42')).toBe(false);
+    expect(copiedLineOf('est:2026-12:9f1c:7')).toBe('9f1c:7');
+    expect(copiedLineOf('g42')).toBeNull();
+    expect([...withCopiesOf(new Map([['g42', 6]]), [{ lineId: 'est:2026-11:g42' }, { lineId: 'est:2026-11:g43' }, { lineId: 'g44' }])])
+      .toEqual([['g42', 6], ['est:2026-11:g42', 6]]);
   });
 });

@@ -1,7 +1,9 @@
 
 import { monthEnd } from '../../lib/dateRangePresets';
 import type { DeptBasis } from '../../vendor/scm/lib/department-queries';
+import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import type { GridColumn } from './reports/FinanceGrid';
+import { ESTIMATE_META } from './reports/pnlEstimates';
 import { monthName } from './reports/statementColumns';
 
 export type Mode = 'single' | 'months';
@@ -33,3 +35,5 @@ export function monthColumns(months: readonly string[], mode: Mode, showPct: boo
 }
 /** A column's months: the Total's every month, a month's its own. */
 export const scopeOf = (months: readonly string[]) => (key: string): string[] => (key === 'T' ? [...months] : [key]);
+/** An exported sheet that names the estimates it holds (owner 2026-12-02). */
+export const withEstimateMeta = (sheet: ReportSheet, estimates: boolean): ReportSheet => (estimates ? { ...sheet, meta: [...sheet.meta, ESTIMATE_META] } : sheet);

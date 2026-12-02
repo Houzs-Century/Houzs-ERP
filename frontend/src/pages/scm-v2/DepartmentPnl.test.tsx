@@ -20,12 +20,14 @@
        related, the surplus; its rate saved;
      • the department switch lives in the URL;
      • a figure opens the lines behind it (owner 2026-11-20: 「我希望这里点开也能看」),
-       totalled to the figure; the results that add up rows open nothing. */
+       totalled to the figure; the results that add up rows open nothing;
+     • a figure holding an estimate (owner 2026-12-02: 像hookka这样) is shaded and says so on
+       hover, on every view, and its lines say what the estimate is. */
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import fixture from './DepartmentPnl.fixture.json';
 
 const { fetchMock } = vi.hoisted(() => ({
@@ -37,6 +39,7 @@ vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
 
 import { DepartmentPnlTab, departmentChoices } from './DepartmentPnl';
 import type { DepartmentPlan } from '../../vendor/scm/lib/department-queries';
+import { estimateCells } from './reports/pnlEstimates';
 
 const LINES = {
   lines: [
@@ -318,5 +321,99 @@ describe('A figure opens the lines behind it', () => {
     expect(await within(bill).findByText('The commission bill for Oct 2026, in place of the monthly release')).toBeTruthy();
     expect(within(bill).getByText('The commission bill for Sep 2026, in place of the monthly release')).toBeTruthy();
     expect(linesAsked().at(-1)).toEqual({ view: 'dept', dbasis: 'performance', from: '2026-09-01', to: '2026-10-31', block: 'expenses', d: 'exhibition', keys: '900-C003' });
+  });
+});
+
+describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的话可以自动拿上个月的amount吗？像hookka这样)', () => {
+  const base = fetchMock.getMockImplementation()!;
+  const BOOTH_LINES = {
+    lines: [{ id: 'est:2026-10:900-B003:', month: '2026-10', day: null, accountCode: '900-B003', accountName: 'BOOTH SET UP', ref: null, text: null, dept: 'exhibition', team: null, sen: 13_200_000, source: 'estimate' }],
+    totalSen: 13_200_000,
+  };
+  const REPLIES: Array<[string, unknown]> = [
+    ['/acc-events/departments/lines?', null],
+    ['/acc-events/departments/dept?d=exhibition&', { ...fixture.exhibition, estimated: { '900-B003': { '2026-10': 13_200_000 } } }],
+    ['/acc-events/departments/ga?', { ...fixture.ga, estimated: { 'team:FINANCE': { '2026-10': 820_000 } } }],
+    ['/acc-events/departments/unit?u=logistics&', { ...fixture.unitLogistics, estimated: { petrol: { '2026-10': 1_000_000 } } }],
+    ['/acc-events/departments/all?', { ...fixture.all, estimated: { exhibition: 13_200_000, logistics: 1_000_000 } }],
+    ['/acc-events/departments/operation?', {
+      ...fixture.operation,
+      lines: fixture.operation.lines.map((l) => (l.id === 'gl:g917' ? { ...l, id: 'est:utilities:2026-10:900-W007', src: 'estimate', day: null, ref: null, text: null } : l)),
+    }],
+  ];
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/acc-events/departments/lines?') && path.includes('keys=900-B003')) return BOOTH_LINES;
+      const hit = REPLIES.find(([k, v]) => v !== null && path.startsWith(k));
+      return hit ? hit[1] : base(path, init);
+    });
+  });
+  afterEach(() => { fetchMock.mockImplementation(base); });
+  const shaded = (row: HTMLElement) => within(row).getAllByRole('cell').filter((td) => td.hasAttribute('data-estimate'));
+  const OCT_BOOTH = "Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (Oct 2026: 132,000.00, Sep 2026's amount).";
+
+  test("the department's own page: the figure's month and its Total shaded, said on hover and in the note; its lines say what the estimate is", async () => {
+    draw('&dv=exhibition&dm=months');
+    const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
+    const booth = shaded(rowOf(table, 'BOOTH SET UP'));
+    expect(booth.map((td) => td.getAttribute('data-col'))).toEqual(['T', '2026-10']);
+    expect(booth.map((td) => td.getAttribute('title'))).toEqual([OCT_BOOTH, OCT_BOOTH]);
+    expect(booth[0]!.className).toMatch(/estimate/);
+    expect(shaded(rowOf(table, 'RENTAL - EXHIBITION'))).toEqual([]);
+    expect(screen.getByText(/Shaded figures are estimates/)).toBeTruthy();
+    fireEvent.click(within(booth[1]!).getByRole('button', { name: '132,000.00' }));
+    const panel = await screen.findByRole('region', { name: 'Lines of 900-B003 · BOOTH SET UP' });
+    expect(await within(panel).findByText("Estimate, not posted: nothing recorded for Oct 2026 yet, so Sep 2026's figure stands")).toBeTruthy();
+    expect(within(panel).queryByRole('link', { name: /Open in General ledger/ })).toBeNull();
+  });
+
+  test("G&A by month: the Finance team's October shaded, not its September", async () => {
+    draw('&dv=ga&dm=months');
+    const table = await screen.findByRole('table', { name: 'Department P&L, G&A' });
+    expect(shaded(rowOf(table, 'Finance team · salary, EPF, SOCSO, EIS, allowance')).map((td) => td.getAttribute('data-col'))).toEqual(['T', '2026-10']);
+    expect(shaded(rowOf(table, 'DIRECTOR REMUNERATION'))).toEqual([]);
+  });
+
+  test('Logistics: the petrol row shaded over the range', async () => {
+    draw('&dv=logistics');
+    const table = await screen.findByRole('table', { name: 'Department P&L, Logistics' });
+    expect(shaded(rowOf(table, 'Petrol, toll and parking')).map((td) => td.getAttribute('title')))
+      .toEqual(["Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (Oct 2026: 10,000.00, Sep 2026's amount)."]);
+    expect(shaded(rowOf(table, 'Outsource (3PL)'))).toEqual([]);
+    expect(screen.getByText(/Shaded figures are estimates/)).toBeTruthy();
+  });
+
+  test("All: each department's expenses holding estimates shaded with how much, and the Total; its figure says it too", async () => {
+    draw();
+    const table = await screen.findByRole('table', { name: 'Department P&L, all departments' });
+    const cells = shaded(rowOf(table, 'Expenses'));
+    expect(cells.map((td) => [td.getAttribute('data-col'), td.getAttribute('title')])).toEqual([
+      ['exhibition', 'Includes 132,000.00 of estimates, not posted: monthly costs with nothing recorded yet, at last month\'s amount.'],
+      ['logistics', 'Includes 10,000.00 of estimates, not posted: monthly costs with nothing recorded yet, at last month\'s amount.'],
+      ['T', 'Includes 142,000.00 of estimates, not posted: monthly costs with nothing recorded yet, at last month\'s amount.'],
+    ]);
+    expect(shaded(rowOf(table, 'PROFIT / (LOSS)'))).toEqual([]);
+    fireEvent.click(within(cells[0]!).getByRole('button'));
+    const where = await screen.findByRole('region', { name: 'Exhibition · Expenses' });
+    expect(within(where).getByText(/Includes 132,000.00 of estimates, not posted/)).toBeTruthy();
+  });
+
+  test("Operation's sheet: the region and the Total holding the estimate's line shaded", async () => {
+    draw('&dv=operation&dop=sheet');
+    const table = await screen.findByRole('table', { name: 'Operation sheet, by DO and region' });
+    const cells = shaded(rowOf(table, 'Water & Electricity'));
+    expect(cells.map((td) => td.getAttribute('data-col'))).toEqual(['KL', 'T']);
+    expect(cells[0]!.getAttribute('title')).toBe("Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (Oct 2026: 1,700.00, Sep 2026's amount).");
+    fireEvent.click(within(cells[0]!).getByRole('button'));
+    const panel = await screen.findByRole('region', { name: 'Lines of Water & Electricity' });
+    expect(within(panel).getByText("Estimate, not posted: nothing recorded for Oct 2026 yet, so Sep 2026's figure stands")).toBeTruthy();
+  });
+
+  test("a Total over two estimated months names each", () => {
+    expect(estimateCells({ '2026-11': 2_000, '2026-12': 3_000 }, ['T', '2026-11', '2026-10'], (k) => (k === 'T' ? ['2026-10', '2026-11', '2026-12'] : [k]))).toEqual({
+      T: "Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (Nov 2026: 20.00, Oct 2026's amount; Dec 2026: 30.00, Nov 2026's amount).",
+      '2026-11': "Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (Nov 2026: 20.00, Oct 2026's amount).",
+    });
+    expect(estimateCells(undefined, ['T'], () => ['2026-11'])).toBeUndefined();
   });
 });

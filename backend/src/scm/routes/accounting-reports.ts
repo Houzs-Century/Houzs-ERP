@@ -305,21 +305,32 @@ export type PnlReport = {
 };
 export type PnlEstimate = Estimate & { name: string };
 
-const expenseCodesOf = (accounts: AccountRow[]): string[] =>
+const expenseCodesOf = (accounts: readonly AccountRow[]): string[] =>
   accounts.filter((a) => (a.section ?? defaultSectionFor(a.account_type, a.account_code)) === 'EXPENSES').map((a) => a.account_code);
 
-async function windowEstimates(src: ReportSources, accounts: AccountRow[], from: string, to: string, today: string): Promise<{ ok: true; estimates: Estimate[] } | Fail> {
-  const shown = monthsShownIn(from, to, today);
+/** Every estimate on `today` (Malaysia), the month before's and the running month's
+    (acc/expense-estimates.ts): the P&L's, and the Department P&L's, which splits each by its lines. */
+export async function estimatesOn(src: ReportSources, accounts: readonly AccountRow[], today: string): Promise<{ ok: true; estimates: Estimate[] } | Fail> {
   const codes = expenseCodesOf(accounts);
-  if (shown.length === 0 || codes.length === 0) return { ok: true, estimates: [] };
+  if (codes.length === 0) return { ok: true, estimates: [] };
   const [sums, books] = await Promise.all([src.monthSums(lookbackStart(today), lastDayOf(today.slice(0, 7)), codes), src.booksOpening()]);
   if (!sums.ok) return { ok: false, reason: `estimates: ${sums.reason}` };
   if (!books.ok) return { ok: false, reason: `estimates: ${books.reason}` };
-  const all = recurringEstimates({
-    sums: sums.sums, months: estimateMonths(today), expenseCodes: new Set(codes),
-    booksStartYm: books.opening ? books.opening.booksStart.slice(0, 7) : null,
-  });
-  return { ok: true, estimates: all.filter((e) => shown.includes(e.ym)) };
+  return {
+    ok: true,
+    estimates: recurringEstimates({
+      sums: sums.sums, months: estimateMonths(today), expenseCodes: new Set(codes),
+      booksStartYm: books.opening ? books.opening.booksStart.slice(0, 7) : null,
+    }),
+  };
+}
+
+async function windowEstimates(src: ReportSources, accounts: AccountRow[], from: string, to: string, today: string): Promise<{ ok: true; estimates: Estimate[] } | Fail> {
+  const shown = monthsShownIn(from, to, today);
+  if (shown.length === 0) return { ok: true, estimates: [] };
+  const all = await estimatesOn(src, accounts, today);
+  if (!all.ok) return all;
+  return { ok: true, estimates: all.estimates.filter((e) => shown.includes(e.ym)) };
 }
 
 const sumsWithEstimates = (sums: SumRow[], estimates: Estimate[], accounts: AccountRow[]): SumRow[] => {
@@ -335,9 +346,10 @@ const sumsWithEstimates = (sums: SumRow[], estimates: Estimate[], accounts: Acco
   return [...out.values()].sort((a, b) => a.code.localeCompare(b.code));
 };
 
-/** The P&L for [from, to] — the route's figures, and the Dashboard's. `estimateToday` (Malaysia
-    today) adds the monthly costs not recorded yet at last month's amount; null = the books alone. */
-export async function buildPnl(src: ReportSources, companyId: number, from: string, to: string, estimateToday: string | null): Promise<{ ok: true; report: PnlReport } | Fail> {
+/** The P&L for [from, to] — the route's figures, and the Dashboard's. `estimates`: Malaysia today
+    adds the monthly costs not recorded yet at last month's amount; a list adds those, read once for
+    many months (the Department P&L); null = the books alone. */
+export async function buildPnl(src: ReportSources, companyId: number, from: string, to: string, estimates: string | readonly Estimate[] | null): Promise<{ ok: true; report: PnlReport } | Fail> {
   const [sums, accs, laid, stockR] = await Promise.all([
     src.sums(from, to),
     src.accounts(),
@@ -348,7 +360,9 @@ export async function buildPnl(src: ReportSources, companyId: number, from: stri
   if (!accs.ok) return { ok: false, reason: accs.reason };
   if (!laid.ok) return { ok: false, reason: laid.reason };
   if (!stockR.ok) return { ok: false, reason: stockR.reason };
-  const est = estimateToday === null ? { ok: true as const, estimates: [] } : await windowEstimates(src, accs.accounts, from, to, estimateToday);
+  const est = estimates === null || typeof estimates !== 'string'
+    ? { ok: true as const, estimates: [...(estimates ?? [])] }
+    : await windowEstimates(src, accs.accounts, from, to, estimates);
   if (!est.ok) return { ok: false, reason: est.reason };
   const stock = stockR.stock;
   const secOf = sectionResolver(accs.accounts);

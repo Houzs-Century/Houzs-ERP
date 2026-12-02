@@ -16,6 +16,7 @@ import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { ledgerHref } from '../../vendor/scm/lib/report-layout';
 import { useDepartmentLines, type DeptEntry, type DeptLinesAsk } from '../../vendor/scm/lib/department-queries';
 import { fmtMoney } from './reports/FinanceGrid';
+import { estimateLineText } from './reports/pnlEstimates';
 import { monthName } from './reports/statementColumns';
 import st from './reports/Statement.module.css';
 import s from './DepartmentPnlLines.module.css';
@@ -100,7 +101,7 @@ export function DrillPanel({ title, sub, rows, ledger, onClose }: { title: strin
 
 const entryRow = (e: DeptEntry): DrillRow => ({
   id: e.id, day: e.day, month: e.month, row: null, region: null, ref: e.ref,
-  account: `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.text,
+  account: `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.source === 'estimate' ? estimateLineText(e.month) : e.text,
   how: e.source === 'bill' ? `The commission bill for ${monthName(`${e.month}-01`)}, in place of the monthly release`
     : e.source === 'rate' ? `${monthName(`${e.month}-01`)}: at its rate, in place of what was booked` : null,
   sen: e.sen,
