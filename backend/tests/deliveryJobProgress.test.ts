@@ -88,9 +88,9 @@ function fakeDb(state: { project?: Row; assr?: Row; checklist?: Row[] }, ran: st
 }
 
 const SESSION_KEYS = ['slips/2026/10/a.jpg', 'slips/2026/10/b.jpg', 'slips/2026/10/c.jpg'];
-function app(opts: { caps?: string[]; tripDriver?: string; project?: Row; assr?: Row; checklist?: Row[]; staff?: string } = {}) {
+function app(opts: { caps?: string[]; tripDriver?: string; project?: Row; assr?: Row; checklist?: Row[]; staff?: string; caller?: Row; drivers?: Row[] } = {}) {
   const tables: Record<string, Row[]> = {
-    drivers: [{ id: 'drv-7', user_id: 7 }],
+    drivers: opts.drivers ?? [{ id: 'drv-7', user_id: 7 }],
     helpers: [],
     trips: [{ id: 'trip-1', driver_id: opts.tripDriver ?? 'drv-7', helper_1_id: null, helper_2_id: null, status: 'PLANNED' }],
     trip_stops: [{ trip_id: 'trip-1', assr_case_id: 31, stop_type: 'PICKUP' }],
@@ -124,10 +124,10 @@ function app(opts: { caps?: string[]; tripDriver?: string; project?: Row; assr?:
     c.set('supabase' as never, { from: (t: string) => new FakeQuery((tables[t] ||= [])) } as never);
     c.set('allowedCompanyIds' as never, [1] as never);
     c.set('user' as never, { id: opts.staff ?? 'stf-7' } as never);
-    c.set('houzsUser' as never, {
+    c.set('houzsUser' as never, (opts.caller ?? {
       id: 7, name: 'Faslie', position_name: 'Driver', department_name: 'Operation',
       permissions_set: new Set<string>(), position_capabilities: opts.caps ?? ['scm.do.dispatch'],
-    } as never);
+    }) as never);
     (c.env as Row) = { ...(c.env as Row | undefined), DB: fakeDb({ project: opts.project, assr: opts.assr, checklist: opts.checklist }, ran) };
     await next();
   });
@@ -167,6 +167,42 @@ describe('who may run a job', () => {
     const project = { id: 9, setup_driver_user_id: 7, dismantle_driver_user_id: 99 };
     const { a } = app({ project });
     expect((await post(a, '/project/9/SETUP/depart')).status).toBe(200);
+    expect((await post(a, '/project/9/DISMANTLE/depart')).status).toBe(403);
+  });
+
+  // owner 2026-11-28, one phone per lorry: a 3PL lorry account PODs a project
+  // setup/dismantle on its OWN plate, though the Driver person is someone else —
+  // the POD counterpart of #6155's board visibility.
+  const lorryAccount = (plate: string) => ({
+    id: 16, name: plate, position_name: 'Outsource Transporter', department_name: 'Operation',
+    permissions_set: new Set<string>(), position_capabilities: ['scm.do.dispatch'],
+  });
+  const lorryDrivers = [{ id: 'drv-lorry', user_id: 16, vehicle: null, name: 'W 1591 T' }]; // name IS the plate
+
+  test('a lorry account runs a project DISMANTLE on its OWN plate, though the driver person is someone else', async () => {
+    // Driver person on both legs is NOT this account; the dismantle lorry is its plate.
+    const project = { id: 9, setup_driver_user_id: 1, dismantle_driver_user_id: 2, dismantle_lorry_plate: 'W1591T' };
+    const { a } = app({ project, caller: lorryAccount('W 1591 T'), drivers: lorryDrivers });
+    expect((await post(a, '/project/9/DISMANTLE/depart')).status).toBe(200);
+    // The SETUP leg carries no plate (and the account is not its crew) → still refused.
+    expect((await post(a, '/project/9/SETUP/depart')).status).toBe(403);
+  });
+
+  test('a lorry account also matches a plate carried in the leg crew JSON (what the board shows)', async () => {
+    const project = { id: 9, setup_driver_user_id: 1, setup_crew: JSON.stringify([{ name: 'Someone', plate: 'W 1591 T' }]) };
+    const { a } = app({ project, caller: lorryAccount('W 1591 T'), drivers: lorryDrivers });
+    expect((await post(a, '/project/9/SETUP/depart')).status).toBe(200);
+  });
+
+  test("a lorry account cannot run a project leg on ANOTHER lorry's plate", async () => {
+    const project = { id: 9, dismantle_driver_user_id: 2, dismantle_lorry_plate: 'MCF3084' };
+    const { a } = app({ project, caller: lorryAccount('W 1591 T'), drivers: lorryDrivers });
+    expect((await post(a, '/project/9/DISMANTLE/depart')).status).toBe(403);
+  });
+
+  test('an UNLINKED lorry account (no driver row → no plate) cannot run the project leg — fail-closed', async () => {
+    const project = { id: 9, dismantle_lorry_plate: 'W1591T' };
+    const { a } = app({ project, caller: lorryAccount('W 1591 T'), drivers: [] });
     expect((await post(a, '/project/9/DISMANTLE/depart')).status).toBe(403);
   });
 });

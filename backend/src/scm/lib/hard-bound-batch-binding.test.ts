@@ -1,0 +1,119 @@
+import { describe, expect, test } from 'vitest';
+import { bindHardBoundBatches, batchColumnTarget, freeBatchKey, type BindLine, type BatchLot } from './hard-bound-batch-binding';
+
+const line = (id: string, over: Partial<BindLine> = {}): BindLine => ({
+  id, docNo: `SO-${id}`, deliveryDate: '2026-12-01', itemCode: 'BF', variantKey: 'fabriccode=red', warehouseId: 'W1',
+  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, ...over,
+});
+const lot = (batchNo: string, qty: number, over: Partial<BatchLot> = {}): BatchLot => ({
+  warehouseId: 'W1', itemCode: 'BF', variantKey: 'fabriccode=red', batchNo, qty, receivedAt: '2026-10-01', ...over,
+});
+
+const bindPo = (i: { lines: BindLine[]; lots: BatchLot[]; freeCap: Map<string, number> }) =>
+  bindHardBoundBatches({ ...i, poBatches: new Set(i.lots.map((l) => l.batchNo).filter((b): b is string => !!b)) });
+
+describe('bindHardBoundBatches', () => {
+  test('a live owner of a batch is served before anyone binds its freed remainder', () => {
+    const out = bindPo({
+      lines: [line('owner', { deliveryDate: '2026-12-20', ownBatches: ['PO-1'] }), line('a', { deliveryDate: '2026-11-01' }), line('b', { deliveryDate: '2026-11-02' })],
+      lots: [lot('PO-1', 2)],
+      freeCap: new Map([[freeBatchKey('PO-1', 'BF'), 1]]),
+    });
+    expect(out.get('owner')).toEqual({ qtyReady: 1, batchNo: 'PO-1', via: 'own' });
+    expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: 'PO-1', via: 'free' });
+    expect(out.get('b')?.qtyReady).toBe(0);
+  });
+
+  test('the free cap holds even when more units of the batch are on hand', () => {
+    const out = bindPo({
+      lines: [line('a'), line('b')],
+      lots: [lot('PO-1', 5)],
+      freeCap: new Map([[freeBatchKey('PO-1', 'BF'), 1]]),
+    });
+    expect(out.get('a')?.qtyReady).toBe(1);
+    expect(out.get('b')?.qtyReady).toBe(0);
+  });
+
+  test('a line keeps the freed batch it already holds when several would do', () => {
+    const out = bindPo({
+      lines: [line('a', { currentBatch: 'PO-9' })],
+      lots: [lot('PO-1', 1, { receivedAt: '2026-01-01' }), lot('PO-9', 1)],
+      freeCap: new Map([[freeBatchKey('PO-1', 'BF'), 1], [freeBatchKey('PO-9', 'BF'), 1]]),
+    });
+    expect(out.get('a')?.batchNo).toBe('PO-9');
+  });
+
+  test('another warehouse does not serve the line', () => {
+    const out = bindPo({
+      lines: [line('a', { ownBatches: ['PO-1'] })],
+      lots: [lot('PO-1', 1, { warehouseId: 'W2' })],
+      freeCap: new Map(),
+    });
+    expect(out.get('a')?.qtyReady).toBe(0);
+  });
+});
+
+/* Owner 2026-12-02: a free batch (freed, or a stock PO's) binds only on a
+   NON-BLANK variant equal on both sides; docs/bugs/0572. */
+describe('free batches bind only on a recorded, equal variant', () => {
+  const stockCap = new Map([[freeBatchKey('PO-STK', 'BF'), 5]]);
+  test('a blank line variant never binds a free batch', () => {
+    const out = bindPo({ lines: [line('a', { variantKey: '' })], lots: [lot('PO-STK', 1, { variantKey: '' })], freeCap: stockCap });
+    expect(out.get('a')?.qtyReady).toBe(0);
+  });
+  test('placeholder-only variant values count as blank', () => {
+    const out = bindPo({ lines: [line('a', { variantKey: 'fabriccode=n/a' })], lots: [lot('PO-STK', 1, { variantKey: 'fabriccode=n/a' })], freeCap: stockCap });
+    expect(out.get('a')?.qtyReady).toBe(0);
+  });
+  test('a line on its own batch takes free goods only for the remainder', () => {
+    const out = bindPo({
+      lines: [line('a', { need: 3, ownBatches: ['PO-OWN'] })],
+      lots: [lot('PO-OWN', 1), lot('PO-STK', 5)],
+      freeCap: stockCap,
+    });
+    expect(out.get('a')).toEqual({ qtyReady: 3, batchNo: 'PO-OWN', via: 'own' });
+  });
+  test('a free bind never takes the own goods of a later line', () => {
+    const out = bindPo({
+      lines: [line('early', { deliveryDate: '2026-11-01' }), line('owner', { deliveryDate: '2026-12-30', ownBatches: ['PO-OWN'] })],
+      lots: [lot('PO-OWN', 1)],
+      freeCap: new Map(),
+    });
+    expect(out.get('early')?.qtyReady).toBe(0);
+    expect(out.get('owner')?.qtyReady).toBe(1);
+  });
+});
+
+/* Owner 2026-12-02: "Hard binding is the top rule. Below it, the 2990 rule
+   applies." Lots with no PO behind them are pooled whole. */
+describe('soft binding: stock-ins with no PO are pooled', () => {
+  test('an un-batched adjustment lot with the line variant binds it, column null', () => {
+    const out = bindHardBoundBatches({ lines: [line('a')], lots: [lot('', 1, { batchNo: null })], freeCap: new Map(), poBatches: new Set() });
+    expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: null, via: 'free' });
+  });
+  test('the same lot with a blank variant does not', () => {
+    const out = bindHardBoundBatches({ lines: [line('a', { variantKey: '' })], lots: [lot('', 1, { batchNo: null, variantKey: '' })], freeCap: new Map(), poBatches: new Set() });
+    expect(out.get('a')?.qtyReady).toBe(0);
+  });
+  test('a non-PO batch is pooled whole; a PO batch only to its free cap', () => {
+    const out = bindHardBoundBatches({
+      lines: [line('a', { need: 4 })],
+      lots: [lot('PO-LIVE', 3), lot('TAKE-1', 2)],
+      freeCap: new Map(),
+      poBatches: new Set(['PO-LIVE']),
+    });
+    expect(out.get('a')).toEqual({ qtyReady: 2, batchNo: 'TAKE-1', via: 'free' });
+  });
+  test('pooled match is on the canonical key', () => {
+    const out = bindHardBoundBatches({ lines: [line('a', { variantKey: 'fabriccode=red-01' })], lots: [lot('', 1, { batchNo: null, variantKey: 'fabriccode=RED 01' })], freeCap: new Map(), poBatches: new Set() });
+    expect(out.get('a')?.qtyReady).toBe(1);
+  });
+});
+
+describe('batchColumnTarget', () => {
+  test('writes a freed batch, clears a stale foreign one, leaves an own-PO line alone', () => {
+    expect(batchColumnTarget({ qtyReady: 1, batchNo: 'PO-1', via: 'free' }, { ownBatches: [], currentBatch: null })).toBe('PO-1');
+    expect(batchColumnTarget({ qtyReady: 0, batchNo: null, via: null }, { ownBatches: [], currentBatch: 'PO-1' })).toBeNull();
+    expect(batchColumnTarget({ qtyReady: 1, batchNo: 'PO-2', via: 'own' }, { ownBatches: ['PO-2'], currentBatch: null })).toBeUndefined();
+  });
+});

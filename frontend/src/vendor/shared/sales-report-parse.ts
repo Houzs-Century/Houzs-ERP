@@ -50,13 +50,10 @@
 // ----------------------------------------------------------------------------
 
 export type ParsedBill = {
-  /** 1-based line number in the pasted text. */
   line: number;
   ref_raw: string;
   ref_token: string;
   amount_sen: number;
-  /** A "+ 710(T)" tail after the amount: kept apart from the bill, not counted
-   *  in amount_sen, only shown. The tag is what sat in the parentheses. */
   extra_sen: number | null;
   extra_tag: string | null;
   salesperson_name: string | null;
@@ -72,17 +69,11 @@ export type ParsedDay = {
 };
 
 export type ParsedSalesReport = {
-  /** The report's day/month: a line that is a date, else a date inside the
-   *  header line (not a range of days). */
   date: { day: number; month: number } | null;
   bills: ParsedBill[];
-  /** A summary's per-day totals. */
   days: ParsedDay[];
-  /** The message's own "Total" line, in sen, without its "+" extra. */
   total_sen: number | null;
-  /** Lines that were neither a bill, a day, the header, the total nor blank. */
   skipped: Array<{ line: number; text: string }>;
-  /** Human warnings: extras kept apart, a total that does not add up. */
   warnings: string[];
 };
 
@@ -104,13 +95,9 @@ export function extractRefTokens(text: string | null | undefined): string[] {
   return Array.from(new Set(out));
 }
 
-/* Spelled as alternations, not character classes, and no bracket-colon form
-   anywhere in this file, comments included: Tailwind scans every source file
-   for class candidates and turned the dash/colon class into an invalid CSS
-   rule that failed the production build. */
-const AMOUNT = String.raw`([\d][\d,]*(?:\.\d{1,2})?)`;
-const EXTRA = String.raw`((?:\s*\+\s*(?:RM|rm|Rm)?\s*[\d][\d,]*(?:\.\d{1,2})?(?:\s*\(\s*[A-Za-z]{1,3}\s*\)?|[A-Za-z](?![A-Za-z]))?)*)`;
-const EXTRA_PART_RE = /\+\s*(?:RM|rm|Rm)?\s*([\d][\d,]*(?:\.\d{1,2})?)(?:\s*\(\s*([A-Za-z]{1,3})|([A-Za-z])(?![A-Za-z]))?/g;
+const AMOUNT = String.raw`([\d][\d, ]*(?:\.\d{1,2})?)`;
+const EXTRA = String.raw`((?:\s*\+\s*(?:RM|rm|Rm)?\s*[\d][\d, ]*(?:\.\d{1,2})?(?:\s*\(\s*[A-Za-z]{1,3}\s*\)?|[A-Za-z](?![A-Za-z]))?)*)`;
+const EXTRA_PART_RE = /\+\s*(?:RM|rm|Rm)?\s*([\d][\d, ]*(?:\.\d{1,2})?)(?:\s*\(\s*([A-Za-z]{1,3})|([A-Za-z])(?![A-Za-z]))?/g;
 const SEP = String.raw`(?:-|:|–|=)`;
 const BILL_RE = new RegExp(
   String.raw`^\s*(?:\d{1,3}\s*[.)]\s*)?([A-Za-z]{1,5}\s*-?\s*\d{3,6})\b\s*${SEP}?\s*(?:RM|rm|Rm)?\s*${AMOUNT}${EXTRA}\s*${SEP}?\s*(.*?)\s*$`,
@@ -118,18 +105,20 @@ const BILL_RE = new RegExp(
 const DAY_RE = new RegExp(
   String.raw`^\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*${SEP}\s*(?:RM|rm|Rm)?\s*${AMOUNT}${EXTRA}\s*$`,
 );
-const TOTAL_RE = new RegExp(String.raw`^\s*total\b\s*${SEP}?\s*(?:RM|rm|Rm)?\s*${AMOUNT}${EXTRA}\s*$`, "i");
+/* "Total sales : RM48,788" (owner 2026-11-24, Wei Pin Homelove paste): the
+   floor also writes the grand-total line as "Total sales" or "Total jualan"
+   when it is summing days, not just "Total". An optional sales/jualan word
+   after "total" counts the same — the next number is still the figure. */
+const TOTAL_RE = new RegExp(String.raw`^\s*total(?:\s+(?:sales|sale|jualan))?\s*${SEP}?\s*(?:RM|rm|Rm)?\s*${AMOUNT}${EXTRA}\s*$`, "i");
 const DATE_RE = /^\s*(\d{1,2})\s*\/\s*(\d{1,2})\b/;
 const RANGE_RE = /\d{1,2}\s*-\s*\d{1,2}\s*\/\s*\d{1,2}/g;
 const EMBEDDED_DATE_RE = /(?:^|\D)(\d{1,2})\s*\/\s*(\d{1,2})(?!\d)/;
 
-/** sen → "1,234.00" for the sentences this module writes; the shared
- *  formatter lives outside the mirrored pair, so this stays dependency-free. */
 const ringgit = (sen: number): string =>
   (sen / 100).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function amountToSen(s: string): number | null {
-  const n = Number(s.replace(/,/g, ""));
+  const n = Number(s.replace(/[\s,]/g, ""));
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.round(n * 100);
 }
@@ -153,7 +142,11 @@ const validDayMonth = (day: number, month: number): boolean => day >= 1 && day <
  *  as a false "N lines don't match the bill format" hint; owner 2026-11-23
  *  flagged it on the Dunlopillo Pisa Spice paste. The parser quietly
  *  recognises them now so the hint only fires on real typos. */
-const SECTION_HEADER_RE = /^\s*\d{1,2}\s*\/\s*\d{1,2}\s+[A-Za-z]/;
+/* Range form too: "20-22/11 Akemi @ SCCC" is the fair-summary header the
+   floor pastes after the last day (owner 2026-11-24). Previously only the
+   single-day form "20/11 Akemi" was accepted, so the range header raised a
+   false "N lines don't match the bill format" hint on every summary post. */
+const SECTION_HEADER_RE = /^\s*\d{1,2}(?:\s*-\s*\d{1,2})?\s*\/\s*\d{1,2}\s+[A-Za-z]/;
 
 export function parseSalesReport(text: string | null | undefined): ParsedSalesReport {
   const lines = String(text ?? "").split(/\r?\n/);
@@ -161,9 +154,6 @@ export function parseSalesReport(text: string | null | undefined): ParsedSalesRe
   const days: ParsedDay[] = [];
   const skipped: Array<{ line: number; text: string }> = [];
   const warnings: string[] = [];
-  /* A line that IS a date ("10/10") wins over a date inside a header
-     ("AKEMI@Setia Spice Convention Centre 3/10"); a range ("9-11/10") is the
-     fair's days, never the report's. */
   let lineDate: ParsedSalesReport["date"] = null;
   let headerDate: ParsedSalesReport["date"] = null;
   /* Collect every Total line the message carries, not just the last. A
@@ -175,12 +165,14 @@ export function parseSalesReport(text: string | null | undefined): ParsedSalesRe
 
   for (let i = 0; i < lines.length; i++) {
     const line = i + 1;
-    /* WhatsApp and iOS copy a numbered list with invisible joiners (U+2060,
-       zero-width spaces, a BOM) and non-breaking spaces. The eye cannot see
-       them and neither could this reader: three of seven bills were dropped
-       on the first live paste (2026-10-14). Strip the former and fold the
-       latter to a space before anything is matched. */
-    const t = lines[i]!.replace(/[​-‍⁠﻿]/g, "").replace(/ /g, " ").trim();
+    const t = lines[i]!
+      .replace(/[​-‍⁠﻿]/g, "")
+      .replace(/ /g, " ")
+      .replace(/：/g, ":")
+      .replace(/，/g, ",")
+      .replace(/（/g, "(")
+      .replace(/）/g, ")")
+      .trim();
     if (!t) continue;
 
     const total = t.match(TOTAL_RE);
@@ -234,9 +226,6 @@ export function parseSalesReport(text: string | null | undefined): ParsedSalesRe
         headerDate = { day: Number(inside[1]), month: Number(inside[2]) };
       }
     }
-    /* Section header ("8/11 dunlop spice") — a date followed by a brand or
-       event tag with no amount. Silently ignored so the "unknown format"
-       hint doesn't light up for a well-formed multi-day paste. */
     if (SECTION_HEADER_RE.test(t)) continue;
     skipped.push({ line, text: t });
   }

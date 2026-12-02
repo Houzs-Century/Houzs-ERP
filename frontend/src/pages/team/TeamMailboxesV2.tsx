@@ -22,14 +22,11 @@ import {
 import type { TeamMember, Department } from "../../types";
 import { Eyebrow, SegmentedTabs, buildDeptNodes, FIELD_SELECT_CLS } from "./teamShared";
 import { MailHostPending } from "./MailHostPending";
+import { MailClaimRequests } from "./MailClaimRequests";
+import { MailHostRemove } from "./MailHostRemove";
+import { useBranding } from "../../hooks/useBranding";
+import { mailDomainOf } from "../MailCenter/mail-personal";
 
-/* Mailboxes — design handoff screen 07, on the existing Mail Center data.
- * Personal mailboxes are tied to members, department mailboxes sit in their
- * own layer, and an ORPHANED mailbox (assigned member disabled, address
- * still active) is surfaced for resolution right on its row.
- *
- * The classic tab's access matrix + per-member scope tools stay at
- * /team?tab=mail; this screen is the directory-facing view. */
 
 type ViewTab = "all" | "department" | "personal" | "orphaned";
 
@@ -366,7 +363,9 @@ export function TeamMailboxesV2() {
       />
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        {canManage && <MailClaimRequests />}
         {canManage && <MailHostPending />}
+        {canManage && <MailHostRemove />}
         <div className="rounded-lg border border-border bg-surface p-4 shadow-stone">
           <Eyebrow>Domains</Eyebrow>
           <div className="mt-3 flex flex-col gap-2 text-[12.5px]">
@@ -561,6 +560,7 @@ function MailboxCreatePanel({
   const [address, setAddress] = useState("");
   const [label, setLabel] = useState("");
   const [assign, setAssign] = useState("none");
+  const mailDomain = mailDomainOf(useBranding().email);
   const [busy, setBusy] = useState(false);
 
   async function save() {
@@ -613,7 +613,7 @@ function MailboxCreatePanel({
             <input
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="name@houzscentury.com"
+              placeholder={`name@${mailDomain}`}
               className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 font-mono text-[12.5px] text-ink outline-none focus:border-primary"
             />
           </div>

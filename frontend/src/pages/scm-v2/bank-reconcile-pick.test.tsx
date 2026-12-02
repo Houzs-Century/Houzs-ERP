@@ -45,7 +45,6 @@ const GHL = line(1197, 277662, 'GHL CARD PAYOUT');
 const UMOBILE = line(1192, -7210, 'U MOBILE');
 const PV021 = entry('2990-JE-2610-0354', 7210);
 
-/* A tick box per movement and per entry, as the two tables draw them. */
 const Ticks = ({ lines, entries }: { lines: BankLine[]; entries: LedgerEntry[] }) => {
   const pick = useReconcilePick();
   return (
@@ -73,7 +72,6 @@ describe('a tick whose row has left the list', () => {
   test('is neither counted nor sent: only what is still on the screen is matched', () => {
     const { rerender } = render(<Month lines={[GHL, UMOBILE]} entries={[PV021]} />);
     tick('GHL CARD PAYOUT');
-    /* The payout is matched elsewhere and the month comes back without it. */
     rerender(<Month lines={[UMOBILE]} entries={[PV021]} />);
     expect(bar()).toBeNull();
     tick('U MOBILE');
@@ -102,7 +100,6 @@ describe('a refusal', () => {
     render(<Month lines={[UMOBILE]} entries={[PV021]} />);
     tick('U MOBILE');
     tick('2990-JE-2610-0354');
-    /* Nothing sent yet: an earlier refusal is not this pair's. */
     expect(screen.queryByText(/already posted/)).toBeNull();
     fireEvent.click(go());
     expect(screen.getByText('Movement 1192 is already posted. Undo it first.')).toBeTruthy();
@@ -161,7 +158,7 @@ describe('card payments ticked with the movement', () => {
   const TRANSFERS = entry('2990-JE-2610-0093', 0);
   const transfers = { ...TRANSFERS, debitSen: 1537100, creditSen: 0 };
   const card = (id: string, docNo: string, amountSen: number): BankCardPayment => ({
-    source: 'SOPAY', id, docNo, paidOn: '2026-11-05', amountSen, approvalCode: null, customerName: null, acquirerCode: null, merchantProvider: null, ageDays: 12,
+    kind: 'card', source: 'SOPAY', id, docNo, paidOn: '2026-11-05', amountSen, approvalCode: null, customerName: null, acquirerCode: null, merchantProvider: null, ageDays: 12,
   });
   const SWIPES = [card('p028', '2990-SO-2611-028', 399000), card('p017', '2990-SO-2611-017', 399000), card('p081', '2990-SO-2611-081', 350000)];
   const SETUP = { feeAccount: { code: '900-T009', name: 'TERMINAL INTEREST CHARGES' }, feeProblem: null, maxChargePct: 10 };
@@ -192,7 +189,7 @@ describe('card payments ticked with the movement', () => {
     expect(bar()!.textContent).toContain('RM 542.19 (4.72% of the card payments) goes to 900-T009 TERMINAL INTEREST CHARGES.');
     fireEvent.click(screen.getByRole('button', { name: /Match, difference to charges/ }));
     expect(cardsMutate.mock.calls[0]?.[0]).toEqual({
-      lineId: 1633, jeNos: ['2990-JE-2610-0093'],
+      lineId: 1633, lineIds: [1633], jeNos: ['2990-JE-2610-0093'],
       cardPayments: [{ source: 'SOPAY', id: 'p028' }, { source: 'SOPAY', id: 'p017' }, { source: 'SOPAY', id: 'p081' }],
     });
     expect(groupMutate).not.toHaveBeenCalled();
@@ -202,7 +199,6 @@ describe('card payments ticked with the movement', () => {
     render(<MonthWithCards lines={[HOUZS]} />);
     tick('HOUZS CENTURY SDN. BHD. REFUND TO 2990 HC-HPV-2611-052');
     tick('2990-SO-2611-028');
-    /* RM 26,308.81 for one RM 3,990 swipe: the bank paid more than ticked. */
     expect(bar()!.textContent).toContain('more than ticked');
     expect((screen.getByRole('button', { name: /Match, difference to charges/ }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -212,5 +208,92 @@ describe('card payments ticked with the movement', () => {
     tick('HOUZS CENTURY SDN. BHD. REFUND TO 2990 HC-HPV-2611-052');
     tick('2990-SO-2611-028');
     expect(bar()!.textContent).toContain('booked against its report');
+  });
+});
+
+/* Owner 2026-11-30 (recon 时也要包括cash, 因为sales person可能会放错): a CDM deposit, or a
+   transfer the till keyed as cash, takes the cash payment in — whole, no charge. */
+describe('cash ticked with the movement', () => {
+  const CDM = line(53, 123400, 'CDM Deposit');
+  const cash: BankCardPayment = {
+    kind: 'cash', source: 'SOPAY', id: 'c78', docNo: '2990-SO-2611-900', paidOn: '2026-11-10', amountSen: 123400,
+    approvalCode: null, customerName: null, acquirerCode: null, merchantProvider: null, ageDays: 20,
+  };
+  const NO_FEE = { feeAccount: null, feeProblem: 'No merchant of this company names a charges account.', maxChargePct: 10 };
+  const PickCash = () => {
+    const pick = useReconcilePick();
+    return <input type="checkbox" aria-label={`Pick ${cash.docNo}`} checked={pick.pickedCards.includes('SOPAY:c78')} onChange={() => pick.toggleCard('SOPAY:c78')} />;
+  };
+  const Month = ({ lines }: { lines: BankLine[] }) => (
+    <ReconcilePickProvider lines={lines} entries={[]} cards={[cash]} cardSetup={NO_FEE}>
+      <Ticks lines={lines} entries={[]} />
+      <PickCash />
+    </ReconcilePickProvider>
+  );
+
+  test('the deposit of the cash ticked agrees, needs no charges account, and sends the cash payment', () => {
+    render(<Month lines={[CDM]} />);
+    tick('CDM Deposit');
+    tick('2990-SO-2611-900');
+    expect(bar()!.textContent).toContain('1 cash payment · RM 1,234.00');
+    expect(bar()!.textContent).toContain('The totals agree — no charge.');
+    fireEvent.click(screen.getByRole('button', { name: /Match the cash/ }));
+    expect(cardsMutate.mock.calls[0]?.[0]).toEqual({ lineId: 53, lineIds: [53], jeNos: [], cardPayments: [{ source: 'SOPAY', id: 'c78' }] });
+  });
+
+  test('a deposit short of the cash is a wrong tick, never a charge', () => {
+    render(<Month lines={[{ ...CDM, amount_sen: 120000 }]} />);
+    tick('CDM Deposit');
+    tick('2990-SO-2611-900');
+    expect(bar()!.textContent).toContain('cash goes into the bank whole');
+    expect((screen.getByRole('button', { name: /Match the cash/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+/* Owner 2026-11-30 (一张单的现金可以对两次存款): one payment's cash banked by two CDM deposits —
+   both movements ticked with it, cash alone, no entries. */
+describe('one payment banked by two deposits', () => {
+  const D1 = line(61, 75000, 'CDM Deposit 1');
+  const D2 = line(62, 3000, 'CDM Deposit 2');
+  const cash: BankCardPayment = {
+    kind: 'cash', source: 'SOPAY', id: 'c1', docNo: 'HC-SO-9001', paidOn: '2026-09-13', amountSen: 78000,
+    approvalCode: null, customerName: null, acquirerCode: null, merchantProvider: null, ageDays: 70,
+  };
+  const card: BankCardPayment = { ...cash, kind: 'card', id: 'k1', docNo: 'HC-SO-9002', acquirerCode: 'MBB', merchantProvider: 'MBB' };
+  const SETUP = { feeAccount: { code: '900-T009', name: 'TERMINAL INTEREST CHARGES' }, feeProblem: null, maxChargePct: 10 };
+  const ENTRY = entry('JE-9', 0);
+  const Pay = ({ p }: { p: BankCardPayment }) => {
+    const pick = useReconcilePick();
+    return <input type="checkbox" aria-label={`Pick ${p.docNo}`} checked={pick.pickedCards.includes(`SOPAY:${p.id}`)} onChange={() => pick.toggleCard(`SOPAY:${p.id}`)} />;
+  };
+  const Month = () => (
+    <ReconcilePickProvider lines={[D1, D2]} entries={[{ ...ENTRY, debitSen: 1000, creditSen: 0 }]} cards={[cash, card]} cardSetup={SETUP}>
+      <Ticks lines={[D1, D2]} entries={[ENTRY]} />
+      <Pay p={cash} />
+      <Pay p={card} />
+    </ReconcilePickProvider>
+  );
+
+  test('two deposits and the cash agree, and both movements are sent', () => {
+    render(<Month />);
+    tick('CDM Deposit 1');
+    tick('CDM Deposit 2');
+    tick('HC-SO-9001');
+    expect(bar()!.textContent).toContain('2 movements · RM 780.00');
+    expect(bar()!.textContent).toContain('The totals agree — no charge.');
+    fireEvent.click(screen.getByRole('button', { name: /Match the cash/ }));
+    expect(cardsMutate.mock.calls[0]?.[0]).toEqual({ lineId: 61, lineIds: [61, 62], jeNos: [], cardPayments: [{ source: 'SOPAY', id: 'c1' }] });
+  });
+
+  test('several movements take in cash only, and no entries', () => {
+    render(<Month />);
+    tick('CDM Deposit 1');
+    tick('CDM Deposit 2');
+    tick('HC-SO-9002');
+    expect(bar()!.textContent).toContain('several movements take in cash only');
+    tick('HC-SO-9002');
+    tick('HC-SO-9001');
+    tick('JE-9');
+    expect(bar()!.textContent).toContain('untick the entries');
   });
 });

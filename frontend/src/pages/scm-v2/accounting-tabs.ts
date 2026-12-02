@@ -15,6 +15,7 @@ export const ACCOUNTING_TAB_TITLES = {
   gl: 'General ledger',
   tb: 'Trial balance',
   close: 'Stock close',
+  commrel: 'Commission release',
   pnl: 'P&L',
   bs: 'Balance sheet',
   rp: 'Cash flow',
@@ -24,14 +25,15 @@ export const ACCOUNTING_TAB_TITLES = {
   corrections: 'Corrections',
   collection: 'Collection',
   charges: 'Merchant charges',
-  performance: 'Performance P&L',
   events: 'Event costs',
   commission: 'Event commission',
   products: 'Product profit',
   changes: 'Product changes',
   changesum: 'Product changes P&L',
+  sotodo: 'SO conversion & backlog',
   logistics: 'Logistics cost',
   departments: 'Department P&L',
+  pnlviews: 'Overall P&L',
 } as const;
 
 export type AccountingTab = keyof typeof ACCOUNTING_TAB_TITLES;

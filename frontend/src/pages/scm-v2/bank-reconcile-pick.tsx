@@ -20,13 +20,11 @@ import { dropReturnPicks, peekReturnPicks, rememberReturnPicks } from '../../lib
 export type ReconcilePick = {
   pickedLines: number[];
   pickedEntries: string[];
-  /** Card payments no report carries, ticked for the movement to take in (cardPaymentKey). */
   pickedCards: string[];
   toggleLine: (id: number) => void;
   toggleEntry: (jeNo: string) => void;
   toggleCard: (key: string) => void;
   clear: () => void;
-  /** Note the ticks as a document opens from this page, for the way back. */
   keepForReturn: () => void;
 };
 
@@ -52,7 +50,6 @@ export type CardSetup = Pick<BankCardPayments, 'feeAccount' | 'feeProblem' | 'ma
 
 export const ReconcilePickProvider = ({ lines, entries, cards = [], cardSetup = null, ready = true, children }: {
   lines: BankLine[]; entries: LedgerEntry[];
-  /** The card payments no report carries (the month view lists them in its own tab); none elsewhere. */
   cards?: BankCardPayment[]; cardSetup?: CardSetup | null;
   ready?: boolean; children: React.ReactNode;
 }) => {
@@ -98,14 +95,11 @@ export const ReconcilePickProvider = ({ lines, entries, cards = [], cardSetup = 
   );
 };
 
-/* ── The bar at the foot of the window ────────────────────────────────────── */
 
 const MatchBar = ({ lines, entries, cards, cardSetup }: { lines: BankLine[]; entries: LedgerEntry[]; cards: BankCardPayment[]; cardSetup: CardSetup | null }) => {
   const pick = useReconcilePick();
   const group = useMatchBankGroup();
   const withCards = useMatchWithCards();
-  /* A refusal answers the ticks it was sent with; once they change it is old news
-     (the owner's next pair still carried the first one's red line, 2026-11-10). */
   const ticks = `${pick.pickedLines.join(',')}|${pick.pickedEntries.join(',')}|${pick.pickedCards.join(',')}`;
   const [sentWith, setSentWith] = useState<string | null>(null);
   if (pick.pickedLines.length === 0 && pick.pickedEntries.length === 0 && pick.pickedCards.length === 0) return null;
@@ -116,11 +110,13 @@ const MatchBar = ({ lines, entries, cards, cardSetup }: { lines: BankLine[]; ent
   const linesSen = chosenLines.reduce((s, l) => s + l.amount_sen, 0);
   const entriesSen = chosenEntries.reduce((s, e) => s + (e.debitSen - e.creditSen), 0);
   const cardsSen = chosenCards.reduce((s, p) => s + p.amountSen, 0);
-  /* Card payments ticked: the movement takes them in itself and the difference
-     goes to the charges account (owner 2026-11-17; bank-card-pick). */
+  /* Card or cash payments ticked: the movement takes them in itself and what it
+     kept off the card payments goes to the charges account (owner 2026-11-17,
+     cash 2026-11-30; bank-card-pick). */
   const cardMode = chosenCards.length > 0;
+  const onlyCash = cardMode && chosenCards.every((p) => p.kind === 'cash');
   const card = cardMode
-    ? cardPickState({ lines: chosenLines, entriesSen, cards: chosenCards, maxChargePct: cardSetup?.maxChargePct ?? 0, feeAccount: cardSetup?.feeAccount ?? null, feeProblem: cardSetup?.feeProblem ?? null })
+    ? cardPickState({ lines: chosenLines, entryCount: chosenEntries.length, entriesSen, cards: chosenCards, maxChargePct: cardSetup?.maxChargePct ?? 0, feeAccount: cardSetup?.feeAccount ?? null, feeProblem: cardSetup?.feeProblem ?? null })
     : null;
   const oneSide = chosenLines.length <= 1 || chosenEntries.length <= 1;
   const agrees = card ? card.ok : chosenLines.length > 0 && chosenEntries.length > 0 && linesSen === entriesSen && oneSide;
@@ -146,7 +142,7 @@ const MatchBar = ({ lines, entries, cards, cardSetup }: { lines: BankLine[]; ent
         <b>{n(chosenLines.length, 'movement')}</b> · {fmt(linesSen)}
         {' — '}
         <b>{n(chosenEntries.length, 'entry')}</b> · {fmt(entriesSen)}
-        {cardMode && <>{' + '}<b>{n(chosenCards.length, 'card payment')}</b> · {fmt(cardsSen)}</>}
+        {cardMode && <>{' + '}<b>{n(chosenCards.length, onlyCash ? 'cash payment' : chosenCards.some((p) => p.kind === 'cash') ? 'card and cash payment' : 'card payment')}</b> · {fmt(cardsSen)}</>}
       </span>
       <span style={{ color: agrees ? good : danger }}>
         {card && card.message}
@@ -162,14 +158,14 @@ const MatchBar = ({ lines, entries, cards, cardSetup }: { lines: BankLine[]; ent
           setSentWith(ticks);
           if (cardMode) {
             withCards.mutate(
-              { lineId: pick.pickedLines[0]!, jeNos: pick.pickedEntries, cardPayments: chosenCards.map((p) => ({ source: p.source, id: p.id })) },
+              { lineId: pick.pickedLines[0]!, lineIds: pick.pickedLines, jeNos: pick.pickedEntries, cardPayments: chosenCards.map((p) => ({ source: p.source, id: p.id })) },
               { onSuccess: () => pick.clear() },
             );
           } else {
             group.mutate({ lineIds: pick.pickedLines, jeNos: pick.pickedEntries }, { onSuccess: () => pick.clear() });
           }
         }}>
-        <Link2 {...ICON} /> {busy ? 'Matching…' : cardMode ? 'Match, difference to charges' : 'These are that entry'}
+        <Link2 {...ICON} /> {busy ? 'Matching…' : cardMode ? (onlyCash ? 'Match the cash' : 'Match, difference to charges') : 'These are that entry'}
       </button>
       <button type="button" style={{ ...btn(), padding: '2px 8px' }} onClick={pick.clear}>Clear</button>
       {failed != null && sentWith === ticks && <span style={{ ...softText, color: danger, width: '100%' }}>{refusalText(failed, 'That was not accepted.')}</span>}

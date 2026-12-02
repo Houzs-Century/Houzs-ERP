@@ -14,7 +14,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  REPORT_BLOCKS, defaultLayout, isCashFlowTyped, laidDepth, laidLineNode, layOutBlock, layOutCashFlow, pctOf, upgradeCashFlowLayout, validateLayout,
+  REPORT_BLOCKS, cashFlowHomes, defaultLayout, isCashFlowTyped, laidDepth, laidLineNode, layOutBlock, layOutCashFlow, pctOf, upgradeCashFlowLayout, validateLayout,
   type ChartAccount, type LaidLine, type LaidNode, type Layout, type LayoutCategory, type LayoutItem,
 } from './report-layout';
 
@@ -26,11 +26,9 @@ const CHART: ChartAccount[] = [
   acc('500-0001', 'SALES - BEDFRAME', 'INCOME', '500-0000', 'SALES'),
   acc('510-0000', 'SALES RETURN', 'INCOME', null, 'SALES ADJUSTMENTS'),
   acc('601-0003', 'PURCHASE OF SOFA', 'EXPENSE', null, 'COST OF GOODS SOLD'),
-  /* Older than the section migration: no section — the default shelf for a 6xx EXPENSE. */
   acc('615-0000', 'CARRIAGE INWARDS', 'EXPENSE', null, null),
   acc('700-0000', 'Other Income', 'INCOME', null, 'OTHER INCOMES'),
   acc('590-0000', 'RENT RECEIVED', 'INCOME', '700-0000', 'OTHER INCOMES'),
-  /* Hangs under 500-0000 on the chart, but its SECTION is other income. */
   acc('530-0000', 'COMMISSION RECEIVED', 'INCOME', '500-0000', 'OTHER INCOMES'),
   acc('900-0000', 'Operating Expense', 'EXPENSE', null, 'EXPENSES'),
   acc('900-A001', 'ACCOUNTING FEE', 'EXPENSE', '900-0000', 'EXPENSES'),
@@ -61,14 +59,12 @@ describe('defaultLayout — the chart as a tree', () => {
       { 'sec:SALES': [{ 'acc:500-0000': ['500-0001'] }] },
       { 'sec:SALES ADJUSTMENTS': ['510-0000'] },
     ]);
-    /* OTHER INCOMES + EXTRA-ORDINARY INCOME — nothing extra-ordinary on this chart. */
     expect(shape(layout.blocks.otherIncome!)).toEqual([
       { 'sec:OTHER INCOMES': ['530-0000', { 'acc:700-0000': ['590-0000'] }] },
     ]);
   });
 
   test('the section files an account: a child whose parent sits elsewhere is a root of its own block', () => {
-    /* 530-0000 hangs under 500-0000 on the chart, yet it is other income. */
     expect(JSON.stringify(layout.blocks.tradingIncome)).not.toContain('530-0000');
     expect(JSON.stringify(layout.blocks.otherIncome)).toContain('530-0000');
   });
@@ -105,7 +101,6 @@ describe('defaultLayout — the chart as a tree', () => {
     ]);
     expect(shape(bs.blocks.liabilities!)).toEqual([{ 'sec:CURRENT LIABILITIES': ['400-0000'] }, { 'sec:LONG TERM LIABILITIES': ['460-0001'] }]);
     expect(shape(bs.blocks.equity!)).toEqual([{ 'sec:CAPITAL': ['100-0000'] }, { 'sec:RETAINED EARNING': ['150-0000'] }]);
-    /* No income or expense account anywhere on it. */
     expect(JSON.stringify(bs)).not.toMatch(/500-0000|900-A001/);
   });
 
@@ -219,7 +214,7 @@ describe('layOutBlock — the period on the tree', () => {
   ];
   const lines = [
     { code: '900-A001', name: 'ACCOUNTING FEE', amountSen: 120_000 },
-    { code: '900-A014', name: 'ADVERTISEMENT - SHOWROOM', amountSen: -15_000 },   // reversed this period
+    { code: '900-A014', name: 'ADVERTISEMENT - SHOWROOM', amountSen: -15_000 },
     { code: '900-O001', name: 'OPERATIING EXPENSE', amountSen: 50_000 },
     { code: '900-N001', name: 'NEW SINCE THE SAVE', amountSen: 7_700 },
   ];
@@ -240,7 +235,6 @@ describe('layOutBlock — the period on the tree', () => {
         ['account', '900-N001 · NEW SINCE THE SAVE', 7_700, 0.8],
       ]],
     ]);
-    /* The block's total is exactly the sum of what is printed. */
     expect(laid.reduce((s, n) => s + n.amountSen, 0)).toBe(lines.reduce((s, l) => s + l.amountSen, 0));
     expect(laidDepth(laid)).toBe(3);
   });
@@ -252,7 +246,6 @@ describe('layOutBlock — the period on the tree', () => {
     expect(forTwo.map((n) => n.label)).toEqual(['900-O001 · OPERATIING EXPENSE', 'Unassigned']);
     expect(forTwo[1]!.children.map((n) => n.code)).toEqual(['900-A001', '900-A014', '900-N001']);
     expect(forTwo.reduce((s, n) => s + n.amountSen, 0)).toBe(162_700);
-    /* The other company still sees it. */
     expect(layOutBlock(ticked, lines, 1, null)[0]!.label).toBe('Operating Expense');
   });
 
@@ -294,7 +287,6 @@ describe('layOutBlock — the period on the tree', () => {
     expect(op.amountSen).toBe(10_000);
     expect(op.cells).toEqual({ '310-0010': 7_000, '320-0000': 3_000 });
     expect(laid[1]).toMatchObject({ kind: 'account', key: '900-O001', label: 'Operating expense — 16.00% of sales', amountSen: 50_000, pct: 50, cells: { '310-0010': 50_000 } });
-    /* A tree with no cells on its lines carries none. */
     expect(layOutBlock(tree, lines, 1, null)[0]!.cells).toBeUndefined();
   });
 
@@ -330,14 +322,12 @@ describe('the Cash Flow tree (owner 2026-09-18)', () => {
     const cf = (accounts: unknown[]): unknown => ({ version: 1, blocks: { accounts } });
     const typed = (...items: unknown[]) => cf([{ kind: 'category', id: 'side:in', label: 'Source of funds', flow: 'in', totalLabel: 'Total Cash In', children: items }]);
     const bad = (raw: unknown) => (validateLayout('rp', raw) as { ok: false; reason: string }).reason;
-    /* Half-marked is not legacy: a typed side beside a bare account is refused, not wrapped. */
     expect(bad(cf([{ kind: 'category', id: 'side:in', label: 'In', flow: 'in', children: [] }, { kind: 'account', code: '300-0000' }]))).toBe('Cash Flow: 300-0000 must sit inside an In or Out category.');
     expect(bad(cf([{ kind: 'category', id: 'side:in', label: 'In', flow: 'in', children: [] }, { kind: 'category', id: 'c', label: 'No side', children: [] }]))).toBe('Cash Flow: No side must be In or Out.');
     expect(bad(typed({ kind: 'category', id: 'c', label: 'Deep', children: [{ kind: 'subtotal', id: 's', label: 'Net' }] }))).toBe('Category Deep: a subtotal line belongs to the Cash Flow layout, at the top level.');
     expect(bad(typed({ kind: 'account', code: '300-0000' }, { kind: 'account', code: '300-0000', flow: 'net' }))).toBe("300-0000's money in is placed twice.");
     expect(bad(typed({ kind: 'account', code: '300-0000', flow: 'out' }, { kind: 'account', code: '300-0000', flow: 'net' }))).toBe("300-0000's money out is placed twice.");
     expect(bad(cf([{ kind: 'subtotal', id: 's', label: '' }]))).toBe('Subtotal s has no name.');
-    /* Good: the same account In and Out, a subtotal at the top, the category's own subtotal name; a sub-category's stray side is dropped. */
     const ok = validateLayout('rp', cf([
       { kind: 'category', id: 'side:in', label: 'Source of funds', flow: 'in', totalLabel: ' Total Cash In ', children: [
         { kind: 'account', code: '300-0000' }, { kind: 'account', code: '300-0000', flow: 'out' },
@@ -355,7 +345,6 @@ describe('the Cash Flow tree (owner 2026-09-18)', () => {
     expect((src.children[2] as LayoutCategory).flow).toBeUndefined();
     expect(((src.children[2] as LayoutCategory).children[0] as { flow?: string }).flow).toBe('net');
     expect(((items[2] as LayoutCategory).children[0] as { flow?: string }).flow).toBe('out');
-    /* Directions belong to the Cash Flow alone. */
     expect((validateLayout('pnl', { version: 1, blocks: { expenses: [{ kind: 'subtotal', id: 's', label: 'x' }] } }) as { reason: string }).reason).toBe('Block expenses: a subtotal line belongs to the Cash Flow layout, at the top level.');
   });
 
@@ -385,7 +374,6 @@ describe('the Cash Flow tree (owner 2026-09-18)', () => {
     ];
     const laid = layOutCashFlow(tree, receipts, payments, 2);
     const flat = (nodes: LaidNode[]): unknown[] => nodes.map((n) => [n.kind, n.label, n.flow ?? null, n.amountSen, n.pct, ...(n.children.length > 0 ? [flat(n.children)] : [])]);
-    /* Money in 155,000, money out 69,700; the tree reads in 134,000 − out 48,700 — the same 85,300. */
     expect(laid.inSen).toBe(134_000);
     expect(laid.outSen).toBe(48_700);
     expect(laid.inSen - laid.outSen).toBe(155_000 - 69_700);
@@ -408,7 +396,6 @@ describe('the Cash Flow tree (owner 2026-09-18)', () => {
     expect(laid.nodes[0]).toMatchObject({ totalLabel: 'Total Cash In', cells: { '310-0010': 89_000 } });
     expect(laid.nodes[2]!.cells).toEqual({ '310-0010': 44_000 });
     expect(laid.nodes[3]!.children[0]!.cells).toEqual({ '310-0010': 60_000, '320-0000': -20_000 });
-    /* One account, two lines, two ids — the monthly merge keys by id. */
     const dep = laid.nodes[0]!.children[0]!;
     expect(dep.children.map((n) => n.id)).toEqual(['in:acc:300-0000', 'out:acc:300-0000']);
     expect(laid.nodes[3]!.children[0]!.id).toBe('net:acc:350-0010');
@@ -469,17 +456,125 @@ describe('Settlement / Deposit on the Cash Flow tree', () => {
     const laid = layOutCashFlow(tree, receipts, payments, 1);
     const sd = (n: LaidNode | undefined): unknown => (n?.sd ? [n.sd.settlementSen, n.sd.depositSen] : null);
     const [cashIn, ops, netOps, tax, after] = laid.nodes;
-    /* The customer's money by its kind, under its own sub-headings; the sales by CASH IN's Deposit. */
     expect(cashIn!.children.map((n) => [n.label, sd(n)])).toEqual([['Deposit', [0, 100_000]], ['Settlement', [40_000, 0]], ['500-0003 · SALES OF SOFA', [0, 9_000]]]);
     expect(sd(cashIn)).toEqual([40_000, 109_000]);
-    /* Cost of funds all Settlement; the warehouse follows OPERATIONS' 1 : 2 — a third, the rest Deposit. */
     expect(ops!.children.map((n) => [n.label, sd(n)])).toEqual([['COST OF FUNDS', [30_000, 0]], ['WAREHOUSE', [3_333, 6_667]]]);
     expect(sd(ops)).toEqual([33_333, 6_667]);
-    /* The running subtotal splits while everything above it does: in less out, column by column. */
     expect([netOps!.amountSen, sd(netOps)]).toEqual([109_000, [6_667, 102_333]]);
-    /* Taxation is not split: one figure, and every subtotal after it the same. */
     expect([tax!.amountSen, sd(tax), sd(tax!.children[0])]).toEqual([5_000, null, null]);
     expect([after!.amountSen, sd(after)]).toEqual([104_000, null]);
+  });
+});
+
+/* Owner 2026-11-25 (这里我可以自己调per account 的 percentage吗 … 我希望每个都可以自由调): an
+   account line may carry its own Settlement / Deposit split, by a category's rule. It wins
+   over its category's; a line without one follows its category as before; a customer's
+   order payment still goes by its kind; a tree saved before reads and prints as it did. */
+describe('an account line\'s own Settlement / Deposit split', () => {
+  const sd = (n: LaidNode | undefined): unknown => (n?.sd ? [n.sd.settlementSen, n.sd.depositSen] : null);
+  const showrooms = (lines: unknown[]) => ({ version: 1, blocks: { accounts: [
+    { kind: 'category', id: 'ops', label: 'OPERATIONS OUTFLOWS', flow: 'out', split: { settlement: 1, deposit: 2 }, children: [
+      { kind: 'category', id: 'show', label: 'SHOWROOMS EXPENSE', split: { settlement: 0, deposit: 1 }, children: lines },
+    ] },
+  ] } });
+
+  test('the line keeps its parts; a bad split is refused by the line\'s code; other reports carry none', () => {
+    const ok = validateLayout('rp', showrooms([
+      { kind: 'account', code: '900-R006', flow: 'net', split: { settlement: 1, deposit: 0, note: 'dropped' } },
+      { kind: 'account', code: '900-R007', flow: 'net' },
+    ]));
+    if (!ok.ok) throw new Error(ok.reason);
+    const lines = ((ok.layout.blocks.accounts![0] as LayoutCategory).children[0] as LayoutCategory).children;
+    expect(lines).toEqual([
+      { kind: 'account', code: '900-R006', flow: 'net', split: { settlement: 1, deposit: 0 } },
+      { kind: 'account', code: '900-R007', flow: 'net' },
+    ]);
+    expect(lines[1]).not.toHaveProperty('split');
+    const bad = (split: unknown) => (validateLayout('rp', showrooms([{ kind: 'account', code: '900-R006', flow: 'net', split }])) as { ok: false; reason: string }).reason;
+    for (const split of [{ settlement: 0, deposit: 0 }, { settlement: -1, deposit: 2 }, { settlement: 1.5, deposit: 2 }, { settlement: 100, deposit: 1 }, 'half', null, { deposit: 1 }]) {
+      expect(bad(split)).toBe('900-R006: the Settlement / Deposit split is two whole parts from 0 to 99, not both 0.');
+    }
+    const pnl = validateLayout('pnl', { version: 1, blocks: { expenses: [
+      { kind: 'category', id: 'e', label: 'E', children: [{ kind: 'account', code: '900-R006', split: { settlement: 1, deposit: 0 } }] },
+    ] } });
+    expect(((pnl as { layout: Layout }).layout.blocks.expenses![0] as LayoutCategory).children[0]).toEqual({ kind: 'account', code: '900-R006' });
+  });
+
+  test('laid out: the line\'s own parts win, its neighbours follow the category, a customer payment its kind; groups and subtotals sum', () => {
+    const tree: LayoutItem[] = [
+      { kind: 'category', id: 'in', label: 'CASH IN', flow: 'in', split: { settlement: 0, deposit: 1 }, children: [
+        { kind: 'account', code: '300-0000', flow: 'in', split: { settlement: 1, deposit: 0 } },
+        { kind: 'account', code: '500-0003', flow: 'net', split: { settlement: 3, deposit: 1 } },
+      ] },
+      { kind: 'category', id: 'ops', label: 'OPERATIONS OUTFLOWS', flow: 'out', split: { settlement: 1, deposit: 2 }, children: [
+        { kind: 'category', id: 'show', label: 'SHOWROOMS EXPENSE', split: { settlement: 0, deposit: 1 }, children: [
+          { kind: 'account', code: '900-R006', flow: 'net', split: { settlement: 1, deposit: 0 } },
+          { kind: 'account', code: '900-R007', flow: 'net' },
+        ] },
+      ] },
+      { kind: 'subtotal', id: 'net-ops', label: 'NET OPERATION SURPLUS / (DEFICIT)' },
+      { kind: 'category', id: 'tax', label: 'TAXATION', flow: 'out', children: [
+        { kind: 'account', code: '910-0000', flow: 'out', split: { settlement: 1, deposit: 1 } },
+        { kind: 'account', code: '950-0000', flow: 'out' },
+      ] },
+      { kind: 'category', id: 'fin', label: 'FINANCE COST', flow: 'out', children: [
+        { kind: 'account', code: '900-F001', flow: 'net', split: { settlement: 0, deposit: 1 } },
+      ] },
+    ];
+    const receipts: LaidLine[] = [
+      { code: '300-0000', key: '300-0000:DEP:CASH', name: 'Transfer / cash', label: 'Transfer / cash', amountSen: 100_000, group: { id: 'DEP', label: 'Deposit' }, splitTo: 'deposit' },
+      { code: '300-0000', key: '300-0000:OTHER', name: 'Other receipts (not order payments)', label: 'Other receipts (not order payments)', amountSen: 7_000 },
+      { code: '500-0003', name: 'SALES OF SOFA', amountSen: 9_000 },
+    ];
+    const payments: LaidLine[] = [
+      { code: '900-R006', name: 'RENTAL - SHOWROOM', amountSen: 12_000 },
+      { code: '900-R007', name: 'UPKEEP - SHOWROOM', amountSen: 6_000 },
+      { code: '910-0000', name: 'INCOME TAX', amountSen: 5_001 },
+      { code: '950-0000', name: 'TAX PENALTY', amountSen: 1_000 },
+      { code: '900-F001', name: 'BANK CHARGES', amountSen: 300 },
+    ];
+    const laid = layOutCashFlow(tree, receipts, payments, 1);
+    const [cashIn, ops, netOps, tax, fin] = laid.nodes;
+    expect(cashIn!.children.map((n) => [n.label, sd(n)])).toEqual([
+      ['Deposit', [0, 100_000]], ['Other receipts (not order payments)', [7_000, 0]], ['500-0003 · SALES OF SOFA', [6_750, 2_250]],
+    ]);
+    expect(sd(cashIn)).toEqual([13_750, 102_250]);
+    expect(ops!.children[0]!.children.map((n) => [n.label, sd(n)])).toEqual([
+      ['900-R006 · RENTAL - SHOWROOM', [12_000, 0]], ['900-R007 · UPKEEP - SHOWROOM', [0, 6_000]],
+    ]);
+    expect([sd(ops!.children[0]), sd(ops)]).toEqual([[12_000, 6_000], [12_000, 6_000]]);
+    expect([netOps!.amountSen, sd(netOps)]).toEqual([98_000, [1_750, 96_250]]);
+    expect([sd(tax!.children[0]), sd(tax!.children[1]), sd(tax)]).toEqual([[2_501, 2_500], null, null]);
+    expect([fin!.amountSen, sd(fin)]).toEqual([300, [0, 300]]);
+  });
+
+  test('a tree saved before line splits reads back unchanged and prints as before, every line by its category', () => {
+    const stored = { version: 1, blocks: { accounts: [
+      { kind: 'category', id: 'in', label: 'CASH IN', flow: 'in', split: { settlement: 0, deposit: 1 }, children: [
+        { kind: 'category', id: 'dep', label: 'DEPOSIT RECEIVED', children: [{ kind: 'account', code: '300-0000', flow: 'in' }] },
+        { kind: 'category', id: 'sales', label: 'SALES & TRADE RECEIPTS', children: [{ kind: 'account', code: '500-0003', flow: 'net' }] },
+      ] },
+      { kind: 'category', id: 'ops', label: 'OPERATIONS OUTFLOWS', flow: 'out', split: { settlement: 1, deposit: 2 }, children: [
+        { kind: 'category', id: 'show', label: 'SHOWROOMS EXPENSE', split: { settlement: 0, deposit: 1 }, children: [{ kind: 'account', code: '900-R006', flow: 'net' }] },
+        { kind: 'category', id: 'wh', label: 'WAREHOUSE EXPENSE', children: [{ kind: 'account', code: '900-R002', flow: 'net' }] },
+      ] },
+      { kind: 'subtotal', id: 'net-ops', label: 'NET OPERATION SURPLUS / (DEFICIT)' },
+    ] } };
+    const ok = validateLayout('rp', stored);
+    if (!ok.ok) throw new Error(ok.reason);
+    expect(ok.layout).toEqual(stored);
+    const laid = layOutCashFlow(ok.layout.blocks.accounts!, [
+      { code: '300-0000', key: '300-0000:BAL:CASH', name: 'Transfer / cash', label: 'Transfer / cash', amountSen: 40_000, group: { id: 'BAL', label: 'Settlement' }, splitTo: 'settlement' },
+      { code: '300-0000', key: '300-0000:OTHER', name: 'Other receipts (not order payments)', label: 'Other receipts (not order payments)', amountSen: 7_000 },
+      { code: '500-0003', name: 'SALES OF SOFA', amountSen: 9_000 },
+    ], [
+      { code: '900-R006', name: 'RENTAL - SHOWROOM', amountSen: 12_000 },
+      { code: '900-R002', name: 'RENTAL - WAREHOUSE', amountSen: 10_000 },
+    ], 1);
+    const [cashIn, ops, netOps] = laid.nodes;
+    expect(cashIn!.children.map((n) => [n.label, sd(n)])).toEqual([['DEPOSIT RECEIVED', [40_000, 7_000]], ['SALES & TRADE RECEIPTS', [0, 9_000]]]);
+    expect(ops!.children.map((n) => [n.label, sd(n)])).toEqual([['SHOWROOMS EXPENSE', [0, 12_000]], ['WAREHOUSE EXPENSE', [3_333, 6_667]]]);
+    expect([netOps!.amountSen, sd(netOps)]).toEqual([34_000, [36_667, -2_667]]);
   });
 });
 
@@ -514,5 +609,56 @@ describe('a Total name at any depth', () => {
     const laid = layOutBlock(ok.layout.blocks.expenses!, [{ code: '900-R002', name: 'RENTAL OF WAREHOUSE', amountSen: 50_000 }], 2, null);
     expect(laid[0]!.totalLabel).toBe('Total warehouse');
     expect(laid[0]!.children[0]!.totalLabel).toBe('Total warehouse rental');
+  });
+});
+
+/* Owner 2026-11-25: an opening bill's payment can sit in a category rather than on an
+   account — where its supplier's accounts all print. The homes are where layOutCashFlow
+   itself prints each account's money in and out, for one company. */
+describe('Cash Flow: where an account prints, and a line placed by category', () => {
+  const tree: LayoutItem[] = [
+    {
+      kind: 'category', id: 'cf:out', label: 'OUTFLOWS', flow: 'out', children: [
+        { kind: 'account', code: '900-A001', flow: 'out' },
+        {
+          kind: 'category', id: 'cf:out:fair', label: 'FAIR', code: '900-F000', children: [
+            { kind: 'account', code: '900-F001', flow: 'net' },
+            { kind: 'category', id: 'cf:out:fair:lorry', label: 'LORRY', children: [{ kind: 'account', code: '900-L001', flow: 'out' }] },
+          ],
+        },
+        { kind: 'category', id: 'cf:out:hidden', label: 'NOT FOR CO 2', hiddenFor: [2], children: [{ kind: 'account', code: '900-H001', flow: 'out' }] },
+      ],
+    },
+    { kind: 'category', id: 'cf:in', label: 'RECEIPTS', flow: 'in', children: [{ kind: 'account', code: '900-F001', flow: 'in' }] },
+  ];
+
+  test('each account by direction: its own category, a header in its own, the first placing wins, an unticked category places nothing', () => {
+    const homes = cashFlowHomes(tree, 2);
+    expect(homes.out.get('900-A001')).toEqual({ id: 'cf:out', label: 'OUTFLOWS' });
+    expect(homes.out.get('900-F000')).toEqual({ id: 'cf:out:fair', label: 'FAIR' });
+    expect(homes.out.get('900-F001')).toEqual({ id: 'cf:out:fair', label: 'FAIR' });
+    expect(homes.out.get('900-L001')).toEqual({ id: 'cf:out:fair:lorry', label: 'LORRY' });
+    expect(homes.in.get('900-F001')).toEqual({ id: 'cf:out:fair', label: 'FAIR' });
+    expect(homes.in.has('900-A001')).toBe(false);
+    expect(homes.out.has('900-H001')).toBe(false);
+    expect(cashFlowHomes(tree, 3).out.get('900-H001')).toEqual({ id: 'cf:out:hidden', label: 'NOT FOR CO 2' });
+  });
+
+  test('a line placed by category prints at the category\'s foot with no code; unticked, it goes to Unassigned', () => {
+    const line: LaidLine = { code: 'OPENING-BILLS:cf:out:fair', key: 'OPENING-BILLS:cf:out:fair', name: 'Opening bills (AutoCount)', label: 'Opening bills (AutoCount)', amountSen: 7_000, category: 'cf:out:fair' };
+    const payments: LaidLine[] = [{ code: '900-F001', name: 'FAIR STAND', amountSen: 3_000 }, line];
+    const laid = layOutCashFlow(tree, [], payments, 2);
+    const fair = laid.nodes[0]!.children.find((n) => n.id === 'cf:out:fair')!;
+    expect(fair.amountSen).toBe(10_000);
+    expect(fair.children.map((n) => n.label)).toEqual(['900-F001 · FAIR STAND', 'Opening bills (AutoCount)']);
+    expect(fair.children[1]).toMatchObject({ kind: 'account', key: 'OPENING-BILLS:cf:out:fair', flow: 'out', amountSen: 7_000 });
+    expect(fair.children[1]!.code).toBeUndefined();
+    expect(laid.outSen).toBe(10_000);
+
+    const hidden = layOutCashFlow(tree, [], [{ ...line, code: 'OPENING-BILLS:cf:out:hidden', key: 'OPENING-BILLS:cf:out:hidden', category: 'cf:out:hidden' }], 2);
+    const rest = hidden.nodes.find((n) => n.id === 'unassigned:out')!;
+    expect(rest.children).toHaveLength(1);
+    expect(rest.children[0]!.code).toBeUndefined();
+    expect(hidden.outSen).toBe(7_000);
   });
 });

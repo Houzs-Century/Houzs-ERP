@@ -67,7 +67,6 @@ vi.mock('./finance/finance-todo-queries', () => ({
 import { DailyBank } from './DailyBank';
 import { accountLines } from './DailyBankAccounts';
 
-/** Where the page has put the address — the view lives in it. */
 const Where = () => <span data-testid="where">{useLocation().search}</span>;
 const renderAt = (search: string) => render(<MemoryRouter initialEntries={[`/scm/daily-bank${search}`]}><DailyBank /><Where /></MemoryRouter>);
 
@@ -212,5 +211,7 @@ describe('DailyBank — the original, beside the cash book', () => {
     const hlb = screen.getByLabelText('310-0020 CASH AT BANK - HLBB');
     expect(hlb.textContent).toContain('· In transit · PBB card money, not yet in this bank');
     expect(hlb.querySelector('[class*="afterStrip"]')!.className).not.toMatch(/afterRuled/);
+    /* The cash book's Don't deduct tick (owner 2026-11-25) is not on the original. */
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
   });
 });

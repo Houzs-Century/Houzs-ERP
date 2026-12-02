@@ -27,13 +27,14 @@ import { Fragment, useMemo, useState } from 'react';
 import { ReportShell } from './reports/ReportShell';
 import { ReportMessage, ReportTool, ReportToolbar, useReportSubtitle } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
-import { fmtSenPlain } from '../../vendor/shared/format';
-import type { LaidNode } from '../../vendor/scm/lib/report-layout';
+import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import {
-  useFinanceDashboard,
-  type CompareGroup, type CompareTotals, type CostStructureGroup, type DashboardFigures, type DashboardPeriod, type Granularity,
+  useDashboardForecastMonths, useFinanceDashboard,
+  type CompareGroup, type CompareTotals, type CostStructureGroup, type DashboardFigures, type DashboardPeriod, type Granularity, type Ratios,
 } from '../../vendor/scm/lib/dashboard-queries';
 import { DashboardChart, type ChartLine, type ChartSeries } from './DashboardChart';
+import { useCashFlowForecast } from '../../vendor/scm/lib/cash-flow-forecast-queries';
+import { categoryAmounts, categoryRows, forecastSpan, gapOf, periodCashForecasts, periodCategoryForecast, pickCash } from './reports/dashboardForecast';
 
 const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : 'That was not accepted.');
 const soft: React.CSSProperties = { fontSize: 12, color: 'var(--fin-muted)' };
@@ -46,7 +47,6 @@ const danger = 'var(--fin-late-fg)';
 const good = '#2f8a5b';
 const input: React.CSSProperties = { height: 30, boxSizing: 'border-box', padding: '0 8px', border: '1px solid var(--fin-line)', borderRadius: 6, background: 'var(--fin-surface)', font: "600 12.5px 'IBM Plex Sans', system-ui, sans-serif", color: 'var(--fin-ink)' };
 const resetBtn: React.CSSProperties = { height: 30, padding: '0 12px', border: '1px solid var(--fin-line)', borderRadius: 6, background: 'var(--fin-surface)', color: 'var(--fin-text)', font: "600 12.5px 'IBM Plex Sans', system-ui, sans-serif", cursor: 'pointer' };
-/** A segment of the grey track: the one in use white (the report shell's Segmented). */
 const tabBtn = (active: boolean): React.CSSProperties => ({
   height: 26, padding: '0 10px', border: 0, borderRadius: 6, cursor: 'pointer', whiteSpace: 'nowrap',
   font: `${active ? 600 : 500} 12.5px 'IBM Plex Sans', system-ui, sans-serif`,
@@ -62,15 +62,15 @@ const tabTrack: React.CSSProperties = { display: 'inline-flex', gap: 2, flexWrap
     blues, amber, sage and greys so none of them wears the actual's petrol;
     the forecast stays red so the target jumps out; one colour a group across
     every card, Bedding = mattress + bedframe. */
-const PETROL = '#16695f';   // --fg-accent (--c-orange, Theme C primary)
-const FOREST = '#2F5D4F';   // --c-secondary-a
-const BLUE = '#1F3A8A';     // --c-secondary-b
+const PETROL = '#16695f';
+const FOREST = '#2F5D4F';
+const BLUE = '#1F3A8A';
 const SKY = '#7FA3C9';
-const AMBER = '#B76B00';    // --c-warn
+const AMBER = '#B76B00';
 const SAGE = '#7FA58A';
-const SOFT = '#9aa093';     // --fg-soft
+const SOFT = '#9aa093';
 const MIST = '#c8ccc3';
-const RED = '#B8331F';      // --c-festive-b
+const RED = '#B8331F';
 const ACTUAL = PETROL;
 const IN = PETROL;
 const OUT = AMBER;
@@ -81,7 +81,6 @@ const GROUP_COLORS: Record<string, string> = {
 };
 const colorOf = (key: string): string => GROUP_COLORS[key] ?? MIST;
 
-/** A %, one decimal, null with nothing to divide by. */
 const pct1 = (part: number, whole: number): number | null => (whole !== 0 ? Math.round((part / whole) * 1000) / 10 : null);
 const fmtPct = (p: number | null | undefined): string => (p == null ? '—' : `${p.toFixed(1)}%`);
 const fmtRatio = (r: number | null | undefined): string => (r == null ? '—' : r.toFixed(2));
@@ -95,12 +94,9 @@ export const periodName = (p: Pick<DashboardPeriod, 'months' | 'label'>): string
   if (p.months.length === 1) return monthName(first);
   return `Q${Math.floor((Number(first.slice(5, 7)) - 1) / 3) + 1} ${first.slice(2, 4)}`;
 };
-/** The period's label as the cards print it — " *" on one not finished. */
-const labelOf = (p: DashboardPeriod): string => (p.partial ? `${periodName(p)} *` : periodName(p));
-/** The head of a period's hover: its name and, when it is not finished, which way. */
+const labelOf = (p: DashboardPeriod): string => (p.partial && p.actual == null ? `${periodName(p)} (F)` : p.partial ? `${periodName(p)} *` : periodName(p));
 const tipHead = (p: DashboardPeriod): string => `${periodName(p)}${p.partial ? (p.actual == null ? ' · Forecast only' : ' · Not finished') : ''}`;
 
-/* ── The pieces every card shares ────────────────────────────────────────── */
 
 /** A Show pill (owner 2026-09-22: 我要这样的按钮，而不是打勾): a bordered button with the series' colour swatch, pressed = on the chart, dimmed when off. */
 const pillBtn = (on: boolean): React.CSSProperties => ({
@@ -136,7 +132,6 @@ const Tabs = ({ options, value, onChange }: { options: Array<{ key: string; labe
 );
 
 type TableRow = { id: string; label: string; cells: string[]; tone?: Array<'good' | 'bad' | null>; strong?: boolean };
-/** The figures under a chart: one column per period, a row per line the card names. */
 const FiguresTable = ({ periods, rows, ariaLabel }: { periods: DashboardPeriod[]; rows: TableRow[]; ariaLabel: string }) => (
   <div style={{ overflowX: 'auto', marginTop: 'var(--space-2)' }}>
     <table aria-label={ariaLabel} style={{ borderCollapse: 'collapse', width: '100%' }}>
@@ -169,7 +164,6 @@ const FiguresTable = ({ periods, rows, ariaLabel }: { periods: DashboardPeriod[]
    periods scroll. */
 type SideSource = { key: string; label: string };
 type SideCell = { text: string; pct: number | null };
-/** A line: cells[period][reading]. */
 type SideRow = { id: string; label: string; strong?: boolean; cells: SideCell[][] };
 const periodEdge = '1px solid var(--fin-rule)';
 const stickyLabel: React.CSSProperties = { position: 'sticky', left: 0, zIndex: 1, background: 'var(--fin-surface)' };
@@ -225,7 +219,6 @@ const CardShell = ({ title, controls, children }: { title: string; controls?: Re
   </section>
 );
 
-/* ── 1 · Income Statement ────────────────────────────────────────────────── */
 
 type Metric = { key: string; label: string; of: (f: DashboardFigures) => number; higherIsBetter: boolean };
 const METRICS: Metric[] = [
@@ -236,7 +229,6 @@ const METRICS: Metric[] = [
   { key: 'other', label: 'Other Expenses', of: (f) => f.otherExpensesSen, higherIsBetter: false },
   { key: 'net', label: 'Net Profit', of: (f) => f.netProfitSen, higherIsBetter: true },
 ];
-/** The Income Statement's readings, side by side under each period — the sample's two. */
 const IS_SOURCES: SideSource[] = [{ key: 'actual', label: 'Actual' }, { key: 'forecast', label: 'Forecast' }];
 
 const IncomeStatementCard = ({ periods }: { periods: DashboardPeriod[] }) => {
@@ -244,7 +236,6 @@ const IncomeStatementCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   const metric = METRICS.find((m) => m.key === metricKey) ?? METRICS[0]!;
   const actual = periods.map((p) => (p.actual ? metric.of(p.actual) : null));
   const forecast = periods.map((p) => (p.forecast ? metric.of(p.forecast) : null));
-  /* A forecast % is of FORECAST revenue, an actual % of ACTUAL revenue — never mixed. */
   const actualPct = periods.map((p) => (p.actual ? pct1(metric.of(p.actual), p.actual.salesSen) : null));
   const forecastPct = periods.map((p) => (p.forecast ? pct1(metric.of(p.forecast), p.forecast.salesSen) : null));
   const gap = periods.map((_, i) => (actual[i] != null && forecast[i] != null ? actual[i]! - forecast[i]! : null));
@@ -283,14 +274,11 @@ const IncomeStatementCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   );
 };
 
-/* ── 2 · Performance vs forecast, per product group ─────────────────────── */
 
 type CompareMetric = 'sales' | 'gp' | 'gpPct';
 const COMPARE_METRICS: Array<{ key: CompareMetric; label: string }> = [{ key: 'sales', label: 'Sales' }, { key: 'gp', label: 'Gross profit' }, { key: 'gpPct', label: 'GP %' }];
-/** The Performance P&L's blue beside the ledger's petrol. */
 const PERF = BLUE;
 const fmtSignedPct = (p: number | null): string => (p == null ? '—' : `${p > 0 ? '+' : ''}${p.toFixed(1)}%`);
-/** (a − b) ÷ |b| in %, one decimal; null without both sides or with nothing to divide by. */
 const gapPct = (a: number | null, b: number | null): number | null => (a == null || b == null || b === 0 ? null : Math.round(((a - b) / Math.abs(b)) * 1000) / 10);
 const gapSen = (a: number | null, b: number | null): number | null => (a == null || b == null ? null : a - b);
 const toneUp = (g: number | null): 'good' | 'bad' | null => (g == null || g === 0 ? null : g > 0 ? 'good' : 'bad');
@@ -321,7 +309,6 @@ const PerformanceCard = ({ periods, groups }: { periods: DashboardPeriod[]; grou
   const groupLabel = groupKey === 'all' ? 'All groups' : present.find((g) => g.key === groupKey)?.label ?? groupKey;
   const perfOf = (g: CompareGroup): number | null => (metric === 'sales' ? g.performanceSalesSen : metric === 'gp' ? g.performanceGpSen : g.performanceGpPct);
 
-  /* The bars: the performance side stacks the groups on All (sales and gross profit — a % does not stack). */
   const perfBars: ChartSeries[] = groupKey === 'all' && metric !== 'gpPct'
     ? present.map((g) => ({
       key: g.key, label: g.label, color: colorOf(g.key), stack: 'performance',
@@ -354,7 +341,6 @@ const PerformanceCard = ({ periods, groups }: { periods: DashboardPeriod[]; grou
   type SalesSide = 'actual' | 'performance' | 'forecast';
   const salesOf = (t: CompareTotals | null, side: SalesSide): number | null =>
     (t == null ? null : side === 'actual' ? t.actualSalesSen : side === 'performance' ? t.performanceSalesSen : t.forecastSalesSen);
-  /** One line's cells, per period and reading: the figure and its grey %. `share` = the Sales % of the column's total. */
   const lineCells = (of: (p: DashboardPeriod) => CompareTotals | null, share: boolean): SideCell[][] => periods.map((p) => {
     const x = of(p);
     if (metric === 'sales') {
@@ -413,7 +399,6 @@ const PerformanceCard = ({ periods, groups }: { periods: DashboardPeriod[]; grou
   );
 };
 
-/* ── 3 · Cost structure by product group ────────────────────────────────── */
 
 type Measure = 'spend' | 'purchase' | 'closingStock';
 const MEASURES: Array<{ key: Measure; label: string }> = [{ key: 'spend', label: 'Spend' }, { key: 'purchase', label: 'Purchase' }, { key: 'closingStock', label: 'Closing stock' }];
@@ -459,10 +444,10 @@ const CostStructureCard = ({ periods, groups }: { periods: DashboardPeriod[]; gr
   );
 };
 
-/* ── 4 · Cash Flow ───────────────────────────────────────────────────────── */
 
 const CASH_TABS = [{ key: 'in', label: 'In' }, { key: 'out', label: 'Out' }, { key: 'net', label: 'Net' }];
-const topCategories = (tree: LaidNode[]): LaidNode[] => tree.filter((n) => n.kind === 'category' || n.kind === 'unassigned' || n.kind === 'subtotal');
+const CASH_SOURCES = [{ key: 'pnl', label: 'P&L forecast' }, { key: 'docs', label: 'Orders & bills' }];
+const DETAIL_SOURCES = [{ key: 'actual', label: 'Actual' }, { key: 'forecast', label: 'Forecast' }];
 
 const CashFlowCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   const [tab, setTab] = useState('in');
@@ -470,82 +455,139 @@ const CashFlowCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   const pick = (p: DashboardPeriod): number | null => (p.cashFlow ? (tab === 'in' ? p.cashFlow.inSen : tab === 'out' ? p.cashFlow.outSen : p.cashFlow.netSen) : null);
   const color = tab === 'in' ? IN : tab === 'out' ? OUT : NET;
   const bars: ChartSeries[] = [{ key: tab, label: `Cash ${tab}`, color, values: periods.map(pick) }];
-  /* Detail: the Cash Flow tree's top categories, one row each, in the order they first appear. */
-  const labels: string[] = [];
-  for (const p of periods) for (const n of topCategories(p.cashFlow?.tree ?? [])) if (!labels.includes(n.label)) labels.push(n.label);
+  const span = useMemo(() => forecastSpan(periods), [periods]);
+  const fq = useCashFlowForecast(span.from, span.to);
+  const fc = periods.map((p) => periodCashForecasts(p.months, fq.data));
+  const tabName = tab === 'in' ? 'Cash in' : tab === 'out' ? 'Cash out' : 'Net';
+  const pnl = fc.map((x) => pickCash(x.pnl, tab));
+  const docs = fc.map((x) => pickCash(x.docs, tab));
+  const forecastLines: ChartLine[] = [
+    { key: 'fc-pnl', label: `${tabName} forecast (P&L)`, color: RED, dashed: true, values: pnl, tips: periods.map((p, i) => (pnl[i] == null ? null : `${tipHead(p)} · ${tabName} forecast (P&L): RM ${fmtSenPlain(pnl[i])}`)) },
+    { key: 'fc-docs', label: `${tabName} forecast (orders & bills)`, color: BLUE, dashed: true, values: docs, tips: periods.map((p, i) => (docs[i] == null ? null : `${tipHead(p)} · ${tabName} forecast (orders & bills): RM ${fmtSenPlain(docs[i])}`)) },
+  ];
+  const lines = forecastLines.filter((l) => l.values.some((v) => v != null));
+  const forecastRows: TableRow[] = [
+    { id: 'fc-pnl', label: `${tabName} forecast (P&L)`, cells: pnl.map(fmtOrDash) },
+    { id: 'vs-pnl', label: 'vs forecast (P&L)', cells: periods.map((p, i) => fmtOrDash(gapOf(pick(p), pnl[i] ?? null))) },
+    { id: 'fc-docs', label: `${tabName} forecast (orders & bills)`, cells: docs.map(fmtOrDash) },
+    { id: 'vs-docs', label: 'vs forecast (orders & bills)', cells: periods.map((p, i) => fmtOrDash(gapOf(pick(p), docs[i] ?? null))) },
+  ];
+  const [source, setSource] = useState('pnl');
+  const forecastTrees = (source === 'pnl' ? fq.data?.months : fq.data?.docs?.months) ?? [];
+  const cats = categoryRows([...periods.map((p) => p.cashFlow?.tree ?? []), ...forecastTrees.map((m) => m.report.layout.tree)]);
+  const actualCats = periods.map((p) => (p.cashFlow ? categoryAmounts(p.cashFlow.tree) : null));
+  const forecastCats = periods.map((p) => periodCategoryForecast(p.months, forecastTrees));
+  const detailRows: SideRow[] = cats.map((c) => ({
+    id: `cat:${c.id}`, label: c.depth === 0 ? c.label : `· ${c.label}`, strong: c.depth === 0,
+    cells: periods.map((_, i) => [
+      { text: actualCats[i] ? fmtSenPlain(actualCats[i].get(c.id) ?? 0) : '—', pct: null },
+      { text: forecastCats[i] ? fmtSenPlain(forecastCats[i].get(c.id) ?? 0) : '—', pct: null },
+    ]),
+  }));
   const rows: TableRow[] = [
     { id: 'in', label: 'Cash in', cells: periods.map((p) => fmtOrDash(p.cashFlow?.inSen)), strong: tab === 'in' },
     { id: 'out', label: 'Cash out', cells: periods.map((p) => fmtOrDash(p.cashFlow?.outSen)), strong: tab === 'out' },
     { id: 'net', label: 'Net', cells: periods.map((p) => fmtOrDash(p.cashFlow?.netSen)), strong: tab === 'net', tone: periods.map((p) => (p.cashFlow == null || p.cashFlow.netSen === 0 ? null : p.cashFlow.netSen > 0 ? 'good' : 'bad')) },
     { id: 'opening', label: 'Balance b/f', cells: periods.map((p) => fmtOrDash(p.cashFlow?.openingSen)) },
     { id: 'closing', label: 'Balance c/f', cells: periods.map((p) => fmtOrDash(p.cashFlow?.closingSen)) },
-    ...(detail ? labels.map((label) => ({
-      id: `cat:${label}`, label,
-      cells: periods.map((p) => { const n = topCategories(p.cashFlow?.tree ?? []).find((x) => x.label === label); return n ? fmtSenPlain(n.amountSen) : '—'; }),
-    })) : []),
+    ...forecastRows,
   ];
   return (
     <CardShell title="Cash Flow" controls={<><Tabs options={CASH_TABS} value={tab} onChange={setTab} /><button type="button" style={resetBtn} onClick={() => setDetail((d) => !d)}>{detail ? 'Summary' : 'Detail'}</button></>}>
-      <DashboardChart labels={periods.map(labelOf)} bars={bars} ariaLabel={`Cash ${tab} per period`} />
+      <DashboardChart labels={periods.map(labelOf)} bars={bars} lines={lines} ariaLabel={`Cash ${tab} per period`} />
       <FiguresTable periods={periods} rows={rows} ariaLabel="Cash flow figures" />
+      {detail && (
+        <>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'var(--space-3)' }}>
+            <span style={soft}>Forecast from</span>
+            <Tabs options={CASH_SOURCES} value={source} onChange={setSource} />
+          </div>
+          <SideBySideTable periods={periods} sources={DETAIL_SOURCES} rows={detailRows} spans={[]} ariaLabel="Cash flow by category, actual beside forecast" />
+        </>
+      )}
+      <div style={soft}>
+        {fq.isLoading ? 'Loading forecast… ' : ''}
+        The dashed lines are the Cash Flow&apos;s two forecasts of the tab&apos;s figure: P&amp;L = the Forecast P&amp;L as cash; orders &amp; bills = the money already in hand, from the current month on. vs = actual less forecast.
+      </div>
     </CardShell>
   );
 };
 
-/* ── 5 · Balance Sheet ───────────────────────────────────────────────────── */
 
 const BalanceSheetCard = ({ periods }: { periods: DashboardPeriod[] }) => {
+  const sheetOf = (p: DashboardPeriod) => p.balanceSheet ?? p.forecastBalanceSheet;
+  const faded = periods.map((p) => p.balanceSheet == null && p.forecastBalanceSheet != null);
   const bars: ChartSeries[] = [
-    { key: 'assets', label: 'Assets', color: PETROL, values: periods.map((p) => p.balanceSheet?.assetsSen ?? null) },
-    { key: 'liabilities', label: 'Liabilities', color: OUT, values: periods.map((p) => p.balanceSheet?.liabilitiesSen ?? null) },
+    { key: 'assets', label: 'Assets', color: PETROL, values: periods.map((p) => sheetOf(p)?.assetsSen ?? null), faded },
+    { key: 'liabilities', label: 'Liabilities', color: OUT, values: periods.map((p) => sheetOf(p)?.liabilitiesSen ?? null), faded },
   ];
-  const lines: ChartLine[] = [{ key: 'debt-to-asset', label: 'Debt / assets %', color: RED, axis: 'right', values: periods.map((p) => p.balanceSheet?.debtToAssetPct ?? null) }];
+  const lines: ChartLine[] = [{ key: 'debt-to-asset', label: 'Debt / assets %', color: RED, axis: 'right', values: periods.map((p) => sheetOf(p)?.debtToAssetPct ?? null) }];
+  const beside = (p: DashboardPeriod) => (p.balanceSheet != null ? p.forecastBalanceSheet : null);
+  const besideAny = periods.some((p) => beside(p) != null);
   const rows: TableRow[] = [
-    { id: 'assets', label: 'Total assets', cells: periods.map((p) => fmtOrDash(p.balanceSheet?.assetsSen)), strong: true },
-    { id: 'liabilities', label: 'Total liabilities', cells: periods.map((p) => fmtOrDash(p.balanceSheet?.liabilitiesSen)), strong: true },
-    { id: 'equity', label: 'Equity incl. current earnings', cells: periods.map((p) => (p.balanceSheet ? fmtSenPlain(p.balanceSheet.equitySen + p.balanceSheet.earningsSen) : '—')) },
-    { id: 'current-assets', label: 'Current assets', cells: periods.map((p) => fmtOrDash(p.balanceSheet?.currentAssetsSen)) },
-    { id: 'current-liabilities', label: 'Current liabilities', cells: periods.map((p) => fmtOrDash(p.balanceSheet?.currentLiabilitiesSen)) },
-    { id: 'inventory', label: 'Stock (the engine as at the period end)', cells: periods.map((p) => fmtOrDash(p.balanceSheet?.inventorySen)) },
-    { id: 'debt-to-asset', label: 'Debt / assets', cells: periods.map((p) => fmtPct(p.balanceSheet?.debtToAssetPct)) },
-    { id: 'check', label: 'Self-check (must be 0.00)', cells: periods.map((p) => fmtOrDash(p.balanceSheet?.checkSen)), tone: periods.map((p) => (p.balanceSheet == null || p.balanceSheet.checkSen === 0 ? null : 'bad')) },
+    { id: 'assets', label: 'Total assets', cells: periods.map((p) => fmtOrDash(sheetOf(p)?.assetsSen)), strong: true },
+    { id: 'liabilities', label: 'Total liabilities', cells: periods.map((p) => fmtOrDash(sheetOf(p)?.liabilitiesSen)), strong: true },
+    { id: 'equity', label: 'Equity incl. current earnings', cells: periods.map((p) => { const b = sheetOf(p); return b ? fmtSenPlain(b.equitySen + b.earningsSen) : '—'; }) },
+    { id: 'current-assets', label: 'Current assets', cells: periods.map((p) => fmtOrDash(sheetOf(p)?.currentAssetsSen)) },
+    { id: 'current-liabilities', label: 'Current liabilities', cells: periods.map((p) => fmtOrDash(sheetOf(p)?.currentLiabilitiesSen)) },
+    { id: 'inventory', label: 'Stock (the engine as at the period end)', cells: periods.map((p) => fmtOrDash(sheetOf(p)?.inventorySen)) },
+    { id: 'debt-to-asset', label: 'Debt / assets', cells: periods.map((p) => fmtPct(sheetOf(p)?.debtToAssetPct)) },
+    { id: 'check', label: 'Self-check (must be 0.00)', cells: periods.map((p) => fmtOrDash(sheetOf(p)?.checkSen)), tone: periods.map((p) => { const b = sheetOf(p); return b == null || b.checkSen === 0 ? null : 'bad'; }) },
+    ...(besideAny ? [
+      { id: 'fc-assets', label: 'Forecast total assets', cells: periods.map((p) => fmtOrDash(beside(p)?.assetsSen)) },
+      { id: 'fc-liabilities', label: 'Forecast total liabilities', cells: periods.map((p) => fmtOrDash(beside(p)?.liabilitiesSen)) },
+      { id: 'fc-debt-to-asset', label: 'Forecast debt / assets', cells: periods.map((p) => fmtPct(beside(p)?.debtToAssetPct)) },
+      { id: 'vs-assets', label: 'vs forecast (assets)', cells: periods.map((p) => fmtOrDash(gapOf(p.balanceSheet?.assetsSen ?? null, beside(p)?.assetsSen ?? null))) },
+      { id: 'vs-liabilities', label: 'vs forecast (liabilities)', cells: periods.map((p) => fmtOrDash(gapOf(p.balanceSheet?.liabilitiesSen ?? null, beside(p)?.liabilitiesSen ?? null))) },
+    ] : []),
   ];
   return (
     <CardShell title="Balance Sheet">
       <DashboardChart labels={periods.map(labelOf)} bars={bars} lines={lines} ariaLabel="Assets and liabilities, debt-to-asset % on the right axis" />
       <FiguresTable periods={periods} rows={rows} ariaLabel="Balance sheet figures" />
+      <div style={soft}>
+        (F) = the Forecast Balance Sheet at that month-end, its bars faded. A month that has happened shows its forecast beside it, vs = actual less forecast; a month to date (*) is set against its month-end forecast, so the gap closes as the month runs. A past month&apos;s forecast is worked out from the month-end before it with that month&apos;s Forecast P&amp;L; a month without one has none.
+      </div>
     </CardShell>
   );
 };
 
-/* ── 6 · Financial Ratios ────────────────────────────────────────────────── */
 
-type RatioDef = { key: string; label: string; unit: 'pct' | 'ratio'; of: (p: DashboardPeriod) => number | null };
+type RatioDef = { key: string; label: string; unit: 'pct' | 'ratio'; pick: (r: Ratios) => number | null };
 const RATIOS: RatioDef[] = [
-  { key: 'gross-margin', label: 'Gross Margin', unit: 'pct', of: (p) => p.ratios.grossMarginPct },
-  { key: 'net-margin', label: 'Net Margin', unit: 'pct', of: (p) => p.ratios.netMarginPct },
-  { key: 'current', label: 'Current Ratio', unit: 'ratio', of: (p) => p.ratios.currentRatio },
-  { key: 'quick', label: 'Quick Ratio', unit: 'ratio', of: (p) => p.ratios.quickRatio },
-  { key: 'roe', label: 'ROE', unit: 'pct', of: (p) => p.ratios.roePct },
-  { key: 'roa', label: 'ROA', unit: 'pct', of: (p) => p.ratios.roaPct },
+  { key: 'gross-margin', label: 'Gross Margin', unit: 'pct', pick: (r) => r.grossMarginPct },
+  { key: 'net-margin', label: 'Net Margin', unit: 'pct', pick: (r) => r.netMarginPct },
+  { key: 'current', label: 'Current Ratio', unit: 'ratio', pick: (r) => r.currentRatio },
+  { key: 'quick', label: 'Quick Ratio', unit: 'ratio', pick: (r) => r.quickRatio },
+  { key: 'roe', label: 'ROE', unit: 'pct', pick: (r) => r.roePct },
+  { key: 'roa', label: 'ROA', unit: 'pct', pick: (r) => r.roaPct },
 ];
 
 const RatiosCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   const [key, setKey] = useState('gross-margin');
   const def = RATIOS.find((r) => r.key === key) ?? RATIOS[0]!;
-  const values = periods.map(def.of);
-  const lines: ChartLine[] = [{ key: def.key, label: def.label, color: PETROL, values }];
-  const rows: TableRow[] = [{ id: def.key, label: def.label, cells: values.map((v) => (def.unit === 'pct' ? fmtPct(v) : fmtRatio(v))), strong: true }];
+  const fmt = (v: number | null | undefined): string => (def.unit === 'pct' ? fmtPct(v) : fmtRatio(v));
+  const values = periods.map((p) => def.pick(p.ratios));
+  const forecast = periods.map((p) => (p.forecastRatios ? def.pick(p.forecastRatios) : null));
+  const gap = periods.map((_, i) => gapOf(values[i] ?? null, forecast[i] ?? null));
+  const lines: ChartLine[] = [
+    { key: def.key, label: def.label, color: PETROL, values },
+    ...(forecast.some((v) => v != null) ? [{ key: `fc-${def.key}`, label: `Forecast ${def.label.toLowerCase()}`, color: RED, dashed: true, values: forecast }] : []),
+  ];
+  const rows: TableRow[] = [
+    { id: def.key, label: def.label, cells: values.map(fmt), strong: true },
+    { id: `fc-${def.key}`, label: 'Forecast', cells: forecast.map(fmt) },
+    { id: `vs-${def.key}`, label: def.unit === 'pct' ? 'vs forecast (points)' : 'vs forecast', cells: gap.map((v) => (v == null ? '—' : def.unit === 'pct' ? v.toFixed(1) : v.toFixed(2))) },
+  ];
   return (
     <CardShell title="Financial Ratios" controls={<Tabs options={RATIOS} value={key} onChange={setKey} />}>
       <DashboardChart labels={periods.map(labelOf)} bars={[]} lines={lines} unit={def.unit} ariaLabel={`${def.label} per period`} />
       <FiguresTable periods={periods} rows={rows} ariaLabel="Ratio figures" />
-      <div style={soft}>Margins off the period's P&L; current and quick ratios, ROE and ROA off the balance sheet at the period's end (ROE and ROA on the period's net profit, not annualised).</div>
+      <div style={soft}>Margins off the period's P&L; current and quick ratios, ROE and ROA off the balance sheet at the period's end (ROE and ROA on the period's net profit, not annualised). The dashed line is the same ratio off the Forecast P&L and, from the current month on, the Forecast Balance Sheet; vs = actual less forecast.</div>
     </CardShell>
   );
 };
 
-/* ── The page ────────────────────────────────────────────────────────────── */
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -566,6 +608,14 @@ function DashboardBody() {
   const ranged = MONTH_RE.test(from) && MONTH_RE.test(to) && from <= to;
   const q = useFinanceDashboard({ granularity, from: ranged ? from : null, to: ranged ? to : null });
   const periods = useMemo(() => q.data?.periods ?? [], [q.data]);
+  const currentMonth = (q.data?.today ?? '').slice(0, 7);
+  const pastMonths = useMemo(() => (granularity === 'month' ? periods.filter((p) => p.actual != null && p.key < currentMonth).map((p) => p.key) : []), [granularity, periods, currentMonth]);
+  const past = useDashboardForecastMonths(pastMonths);
+  const pastBy = new Map(past.flatMap((r) => (r.data ? [[r.data.month, r.data] as const] : [])));
+  const withPast = periods.map((p) => {
+    const f = pastBy.get(p.key);
+    return f ? { ...p, forecastBalanceSheet: f.balanceSheet, forecastRatios: f.ratios ?? p.forecastRatios } : p;
+  });
   const provisional = periods.filter((p) => p.actual != null && p.stock.closingProvisional).map(labelOf);
   useReportSubtitle(SUBTITLE);
 
@@ -594,8 +644,8 @@ function DashboardBody() {
           <PerformanceCard periods={periods} groups={q.data.groups.compare} />
           <CostStructureCard periods={periods} groups={q.data.groups.costStructure} />
           <CashFlowCard periods={periods} />
-          <BalanceSheetCard periods={periods} />
-          <RatiosCard periods={periods} />
+          <BalanceSheetCard periods={withPast} />
+          <RatiosCard periods={withPast} />
         </>
       )}
     </>

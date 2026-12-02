@@ -1,6 +1,3 @@
-// Setup › To do rules (the owner's Claude Design redesign, batch 2): switching
-// a rule off sends the whole list of rules off; a new rule from a template is
-// added with its number and group; a routine's amount is saved in sen.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -37,7 +34,6 @@ const renderPage = () => render(
 beforeEach(() => { mockedFetch.mockReset(); mockedFetch.mockResolvedValue(SETTINGS); });
 
 const bodyOf = (path: string) => {
-  /* The write, not the read of the same path. */
   const call = mockedFetch.mock.calls.find(([p, init]) => p === path && init?.body !== undefined);
   return call ? JSON.parse(String(call[1]?.body)) as unknown : undefined;
 };
@@ -50,6 +46,16 @@ describe('FinanceTodoRulesPage', () => {
     await waitFor(() => expect(bodyOf('/accounting/todo/settings')).toEqual({ rulesOff: ['transfers', 'card-missing'] }));
     expect(within(rules).getByText('Yours')).toBeTruthy();
     expect(within(rules).getByText('Finance documents still in Draft after 3 days')).toBeTruthy();
+  });
+
+  /* Owner 2026-12-01: 为什么我在to do 这里看没有这张 — a refund waiting for its one approval is a job of its own. */
+  test('refunds to approve are a rule of their own, on the refund approver\'s desk', async () => {
+    renderPage();
+    const rules = await screen.findByLabelText('Built-in rules');
+    expect(within(rules).getByText('Customer refund requests waiting for their one approval')).toBeTruthy();
+    expect(within(rules).getByText('Refund approver')).toBeTruthy();
+    fireEvent.click(within(rules).getByRole('switch', { name: 'Refunds to approve on' }));
+    await waitFor(() => expect(bodyOf('/accounting/todo/settings')).toEqual({ rulesOff: ['transfers', 'refund-approve'] }));
   });
 
   test('a new rule from a template carries its number and group', async () => {

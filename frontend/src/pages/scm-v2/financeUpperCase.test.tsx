@@ -31,7 +31,6 @@ describe('Finance typed words in upper case', () => {
     expect(screen.getByLabelText('Account no.').hasAttribute('data-upper')).toBe(false);
   });
 
-  /* Each form, and the fields in it that carry the mark (the text right after `data-upper`). */
   const MARKED: Array<[string, string[]]> = [
     ['pages/scm-v2/PaymentVoucherNew.tsx', ['type="text" value={payeeName}', 'value={notes}', 'className={styles.fieldInput} value={officialNote}', 'type="text" value={l.description}']],
     ['pages/scm-v2/PaymentVoucherDetail.tsx', ['type="text" value={payeeName}', 'value={notes}', 'type="text" value={l.description}']],
@@ -56,10 +55,15 @@ describe('Finance typed words in upper case', () => {
     for (const field of fields) expect(text, field).toMatch(new RegExp(`<(input|textarea) data-upper ${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
   });
 
-  test('the supplier form marks its name and bank, not its email or code; the debtor form its name only', () => {
+  test('the supplier form marks its name, a bank typed under Other and the account name, not its email or code; the debtor form its name only', () => {
     const supplier = source('pages/scm-v2/SupplierMaintenance.tsx');
-    expect(supplier).toContain("const UPPER_FIELDS: ReadonlySet<string> = new Set(['name', 'bankName', 'bankAccountName']);");
+    expect(supplier).toContain("const UPPER_FIELDS: ReadonlySet<string> = new Set(['name', 'bankAccountName']);");
     expect(supplier).toContain("data-upper={UPPER_FIELDS.has(k) ? '' : undefined}");
+    /* The bank is picked from a list (owner 2026-11-24); only the box Other opens is typed. */
+    const bank = /<PickListField label="Bank"[\s\S]*?\/>/.exec(supplier)?.[0] ?? '';
+    expect(bank).toContain('options={MALAYSIAN_BANKS} other={BANK_OTHER}');
+    expect(bank).toMatch(/\bupper classes=/);
+    expect(/<PickListField label="Payment terms"[\s\S]*?\/>/.exec(supplier)?.[0] ?? '').toContain('upper={false}');
     expect(source('pages/scm-v2/money-in/DebtorForm.tsx')).toContain("data-upper={key === 'name' ? '' : undefined}");
   });
 });

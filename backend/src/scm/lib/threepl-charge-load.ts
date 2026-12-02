@@ -1,22 +1,14 @@
-// ----------------------------------------------------------------------------
-// threepl-charge-load — the reads the 3PL invoices tab prices a delivery order
-// with: every carrier's active rate card, and each DO's facts (its order's
-// sets / items and delivery zone). Shared by the list (threepl-do-charges.ts)
-// and the read of an AP invoice's bill (threepl-from-ap.ts), so the Rate card
-// amount a bill is tallied against is the one the list then shows.
-// ----------------------------------------------------------------------------
 import { scopeToCompanyId } from './companyScope';
 import { DEFAULT_ZONE_PREFIX_MAP, zoneForAddress, type ZonePrefixRule } from './zone-classify';
 import type { SetLine } from './set-count';
 import type { DeliveryFacts, RateCardSpec } from './delivery-rate-card';
-import { doFacts } from './threepl-do-charge';
+import { doFacts, orderAddressText, setLineOf } from './threepl-do-charge';
+import { loadDoGoods } from './do-goods';
 import { areaOut, cardOut, ruleOut, toCardSpec } from '../routes/delivery-rate-cards';
 import { loadPlacesFor } from '../routes/delivery-places';
 import { MAP_COLS, toPrefixMap, type MapRow } from '../routes/delivery-zones';
 
 type Row = Record<string, unknown>;
-// The 3PL tables are not in the generated Supabase types; same narrow bridge as
-// delivery-rate-cards.ts rc().
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = (sb: unknown): any => sb;
 const str = (v: unknown) => (v == null || v === '' ? null : String(v));
@@ -24,7 +16,6 @@ const str = (v: unknown) => (v == null || v === '' ? null : String(v));
 export type CarrierCards = {
   carrierName: Map<string, string>;
   specByCarrier: Map<string, { name: string; spec: RateCardSpec }>;
-  /** The paying company's zone map (Delivery Zones): an order's zone by its postcode. */
   zoneMap: ZonePrefixRule[];
 };
 
@@ -33,7 +24,6 @@ export async function loadCarrierCards(sb: unknown, companyId: number): Promise<
   const [{ data: carriers, error: e1 }, { data: cardRows, error: e2 }, { data: mapRows, error: eMap }, places] = await Promise.all([
     scopeToCompanyId(db(sb).from('threepl_companies').select('id, name'), companyId),
     scopeToCompanyId(db(sb).from('delivery_rate_cards').select('*'), companyId).eq('is_active', true),
-    /* The company's zone map and places (Delivery Zones): a town on a card counts only inside its zone. */
     scopeToCompanyId(db(sb).from('delivery_zone_postcodes').select(MAP_COLS), companyId).order('id'),
     loadPlacesFor(sb, companyId),
   ]);
@@ -44,7 +34,6 @@ export async function loadCarrierCards(sb: unknown, companyId: number): Promise<
   const [{ data: ruleRows, error: e3 }, { data: areaRows, error: e4 }] = cards.length
     ? await Promise.all([
       scopeToCompanyId(db(sb).from('delivery_rate_rules').select('*'), companyId).in('card_id', cards.map((x) => x.id)),
-      /* Each card's priced areas (mig 20261111T1000). */
       scopeToCompanyId(db(sb).from('delivery_rate_areas').select('*'), companyId).in('card_id', cards.map((x) => x.id)),
     ])
     : [{ data: [] as Row[], error: null }, { data: [] as Row[], error: null }];
@@ -61,7 +50,8 @@ export async function loadCarrierCards(sb: unknown, companyId: number): Promise<
 export type CompanyScopeFn = <Q>(query: Q) => Q;
 
 /** Each DO's facts for the rate card, read from its order: the order's lines
- *  (sets / items) and its address (zone). A DO with no order has none. */
+ *  (sets / items) and its address (zone), and the DO's own goods value (its
+ *  lines without the service ones, do-goods.ts). A DO with no order has none. */
 export async function loadDoFacts(
   scope: CompanyScopeFn, sb: unknown, dos: ReadonlyArray<{ id: string; soDocNo: string | null }>,
   zoneMap: readonly ZonePrefixRule[] = DEFAULT_ZONE_PREFIX_MAP,
@@ -70,31 +60,30 @@ export async function loadDoFacts(
   const linesBySo = new Map<string, SetLine[]>();
   const zoneBySo = new Map<string, string | null>();
   const addressBySo = new Map<string, string>();
+  let goods = new Map<string, number>();
   if (soDocs.length) {
-    const [{ data: lineRows, error: e5 }, { data: soRows, error: e6 }] = await Promise.all([
+    const [{ data: lineRows, error: e5 }, { data: soRows, error: e6 }, doGoods] = await Promise.all([
       scope(db(sb).from('mfg_sales_order_items').select('doc_no, item_group, qty, cancelled')).in('doc_no', soDocs),
       scope(db(sb).from('mfg_sales_orders').select('doc_no, postcode, address1, address2, address3, address4, city')).in('doc_no', soDocs),
+      loadDoGoods(scope, sb, dos.map((d) => d.id)),
     ]);
     if (e5 || e6) return { ok: false, reason: (e5 ?? e6)!.message };
+    if (!doGoods.ok) return doGoods;
+    goods = doGoods.goods;
     for (const l of (lineRows ?? []) as Row[]) {
       const arr = linesBySo.get(String(l.doc_no)) ?? [];
-      const g = String(l.item_group ?? '').toUpperCase();
-      arr.push({
-        category: g.includes('BEDFRAME') ? 'BEDFRAME' : g.includes('SOFA') ? 'SOFA' : g.includes('MATTRESS') ? 'MATTRESS' : 'OTHERS',
-        qty: Number(l.qty ?? 1), cancelled: l.cancelled === true,
-      });
+      arr.push(setLineOf(l));
       linesBySo.set(String(l.doc_no), arr);
     }
     for (const so of (soRows ?? []) as Row[]) {
-      /* The words a town surcharge or a rate card area is found by: the whole address and its city. */
-      addressBySo.set(String(so.doc_no), [str(so.address1), str(so.address2), str(so.address3), str(so.address4), str(so.city), str(so.postcode)].filter(Boolean).join(' '));
+      addressBySo.set(String(so.doc_no), orderAddressText(so));
       zoneBySo.set(String(so.doc_no), zoneForAddress({ postcode: str(so.postcode), address1: str(so.address1), address2: str(so.address2) }, zoneMap).zone);
     }
   }
   const facts = new Map<string, DeliveryFacts>();
   for (const d of dos) {
     if (!d.soDocNo) continue;
-    facts.set(d.id, doFacts(linesBySo.get(d.soDocNo) ?? [], zoneBySo.get(d.soDocNo) ?? null, addressBySo.get(d.soDocNo) ?? null));
+    facts.set(d.id, doFacts(linesBySo.get(d.soDocNo) ?? [], zoneBySo.get(d.soDocNo) ?? null, addressBySo.get(d.soDocNo) ?? null, goods.get(d.id) ?? null));
   }
   return { ok: true, facts };
 }

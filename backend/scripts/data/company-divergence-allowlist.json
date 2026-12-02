@@ -441,9 +441,9 @@
       "whoSetIt": "House branding — document presentation."
     },
     {
-      "file": "frontend/src/vendor/scm/lib/pdf-common.ts",
-      "text": "if (getBrandingCompanyCode() === HOUZS_COMPANY_CODE) return 'Houzs ERP';",
-      "why": "Producer/application name written into PDF metadata.",
+      "file": "shared/src/vendor/scm/lib/pdf-letterhead.ts",
+      "text": "if ((companyCode || '').trim().toUpperCase() === HOUZS_COMPANY_CODE) return 'Houzs ERP';",
+      "why": "Footer portal label printed on documents (moved from pdf-common.ts so the browser and the Worker's AI Connector get_pdf print the same letterhead).",
       "whoSetIt": "House branding."
     },
     {
@@ -481,6 +481,24 @@
       "text": "return typeof code === 'string' && code.trim().toUpperCase() === BASE_COMPANY_CODE;",
       "why": "Which company's return lines export with the AutoCount account book's item code, description, group, UOM, agent, branding and venue spellings. Only HOUZS has an AutoCount book (AED_HOUZS); 2990 has none, so its lines keep the ERP's own words. Data of the book, not a capability.",
       "whoSetIt": "Owner, 2026-09-09: 2990's documents do not go into AutoCount (「2990 的单不要进」)."
+    },
+    {
+      "file": "backend/src/scm/lib/companyScope.ts",
+      "text": "if (c.toUpperCase() === \"HOUZS\") return \"Houzs\";",
+      "why": "Short company name printed beside each line of the TMS packing list (Houzs / 2990s), and Houzs-first order of the sheet head. A label, nothing else: both companies get the same sheet.",
+      "whoSetIt": "Owner, 2026-12-01 (packing list COMPANY column, labels Houzs and 2990s)."
+    },
+    {
+      "file": "backend/src/scm/lib/companyScope.ts",
+      "text": "if (c === \"2990\") return \"2990s\";",
+      "why": "Short company name printed beside each line of the TMS packing list (Houzs / 2990s), and Houzs-first order of the sheet head. A label, nothing else: both companies get the same sheet.",
+      "whoSetIt": "Owner, 2026-12-01 (packing list COMPANY column, labels Houzs and 2990s)."
+    },
+    {
+      "file": "frontend/src/vendor/scm/lib/packing-list-letterhead.ts",
+      "text": "return [...codes].sort((a, b) => Number(b === HOUZS_COMPANY_CODE) - Number(a === HOUZS_COMPANY_CODE) || a.localeCompare(b));",
+      "why": "Short company name printed beside each line of the TMS packing list (Houzs / 2990s), and Houzs-first order of the sheet head. A label, nothing else: both companies get the same sheet.",
+      "whoSetIt": "Owner, 2026-12-01 (packing list COMPANY column, labels Houzs and 2990s)."
     }
   ]
 }

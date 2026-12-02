@@ -60,13 +60,14 @@ export type DispatchableJobType = (typeof DISPATCHABLE_JOB_TYPES)[number];
  */
 export const NON_BILLABLE_JOB_TYPES = ['LORRY_SERVICE'] as const;
 
-/** Every rule type a card can carry. Mirrors the CHECK in mig 0243. */
+/** Every rule type a card can carry. Mirrors the CHECK in mig 20261124T2230. */
 export const RATE_RULE_TYPES = [
   'POSITIONAL_TIER', 'OVERAGE', 'SOFA_BRACKET',
   'OUTSTATION', 'OUTSTATION_TRIP',
   'SETUP', 'DISMANTLE',
   'SERVICE', 'PICKUP', 'INSPECTION', 'SUPPLIER_PICKUP', 'TRANSFER',
   'DISPOSE',
+  'DO_CHARGE',
 ] as const;
 export type RateRuleType = (typeof RATE_RULE_TYPES)[number];
 
@@ -82,7 +83,7 @@ export const CATEGORY_LABEL: Record<RateRuleCategory, string> = {
 };
 
 export const CATEGORY_HINT: Record<RateRuleCategory, string> = {
-  DELIVERY: 'Prices the Delivery order job: by position, with sofas on their own bracket.',
+  DELIVERY: 'Prices the Delivery order job: by position, with sofas on their own bracket, and named charges on each DO (an amount, or a % of its goods value).',
   SITE_WORK: 'Prices the Setup and Dismantle jobs, each time one is done.',
   SERVICE_CALL: 'Prices the Supplier, Transfer item and ASSR (Inspection, Pickup, Service) jobs, each time one is done.',
   OUTSTATION: 'A surcharge by the area a job goes to: its postcode zone or a town. Per order, per trip, or both.',
@@ -93,8 +94,6 @@ export const RULE_CATEGORY: Record<RateRuleType, RateRuleCategory> = {
   POSITIONAL_TIER: 'DELIVERY',
   OVERAGE: 'DELIVERY',
   SOFA_BRACKET: 'DELIVERY',
-  /* Dispose rides a delivery — you take the old mattress away while dropping
-     the new one — so it is priced with the delivery, not as a service call. */
   DISPOSE: 'DELIVERY',
   SETUP: 'SITE_WORK',
   DISMANTLE: 'SITE_WORK',
@@ -105,6 +104,7 @@ export const RULE_CATEGORY: Record<RateRuleType, RateRuleCategory> = {
   TRANSFER: 'SERVICE_CALL',
   OUTSTATION: 'OUTSTATION',
   OUTSTATION_TRIP: 'OUTSTATION',
+  DO_CHARGE: 'DELIVERY',
 };
 
 export const RULE_LABEL: Record<RateRuleType, string> = {
@@ -121,6 +121,7 @@ export const RULE_LABEL: Record<RateRuleType, string> = {
   TRANSFER: 'Transfer item',
   OUTSTATION: 'Outstation zone (per order)',
   OUTSTATION_TRIP: 'Outstation trip (fixed, per trip)',
+  DO_CHARGE: 'Per DO charge (RM or % of goods)',
 };
 
 /**
@@ -155,6 +156,7 @@ export const RULE_JOB_TYPE: Record<RateRuleType, string | null> = {
   TRANSFER: 'TRANSFER',
   OUTSTATION: null,
   OUTSTATION_TRIP: null,
+  DO_CHARGE: 'DELIVERY',
 };
 
 /** Rule types in category order, then in the order declared above — so the

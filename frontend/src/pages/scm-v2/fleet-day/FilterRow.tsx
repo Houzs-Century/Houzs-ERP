@@ -39,7 +39,7 @@ export function FleetDayFilterRow({
       <FilterPills
         value={filters.region}
         onChange={(v) => set({ region: v })}
-        options={[{ value: 'ALL', label: 'All' }, ...regionTabs.map((r) => ({ value: r.key, label: r.label }))]}
+        options={regionTabs.map((r) => ({ value: r.key, label: r.label }))}
       />
 
       <span className="h-5 w-px bg-border" />
@@ -53,7 +53,6 @@ export function FleetDayFilterRow({
         {salespeople.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
       </select>
 
-      {/* AM / PM segmented */}
       <div className="inline-flex overflow-hidden rounded-md border border-border">
         {SLOT_OPTS.map((o) => (
           <button

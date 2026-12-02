@@ -63,32 +63,27 @@ export type AutoOtPlan =
   | { kind: "insert"; startMin: number; endMin: number }
   | { kind: "update"; id: number; startMin: number; endMin: number };
 
-/* What the punch sync should do with the single AUTO claim for an employee-day,
- * given the AUTO claim already there (if any) and whether a human has REPORTED
- * overtime for the same day. Keeps the books to at most one live OT figure per
- * day, so payroll (which sums every confirmed claim) can never double-pay:
- *
- *   - A human-reported claim (pending or confirmed) OWNS the day: the auto
- *     figure stands aside. Any pending auto claim is removed; a reported one is
- *     the precise record of split or outside-shift windows a single punch cannot
- *     show (the case the owner built reporting for).
- *   - A supervisor's decision on the auto claim is final: a confirmed or
- *     rejected auto claim is left as it is, never re-raised or overwritten from a
- *     later re-sync (the sync runs on every punch and page load).
- *   - Otherwise the auto claim tracks the punch: inserted when OT appears,
- *     refreshed while it is still pending, removed when the punch no longer earns
- *     any (a corrected or forgotten punch).
- */
+export const MIN_AUTO_OT_MIN = 30;
+
+/* Drivers are paid by trip (Trip Pay), not by the hour, so a driver's punch
+ * earns no auto overtime — OT is warehouse crew only (owner 2026-11-24).
+ * Position-based: any position that names a driver; the warehouse store
+ * supervisor is not one and keeps OT. */
+export function isDriverPosition(position: string | null): boolean {
+  return !!position && /driver/i.test(position);
+}
+
 export function planAutoOtClaim(input: {
   existingAuto: { id: number; status: string } | null;
   reportedOwnsDay: boolean;
+  isDriver: boolean;
   shiftEndMin: number;
   otMin: number;
 }): AutoOtPlan {
-  const { existingAuto, reportedOwnsDay, shiftEndMin, otMin } = input;
+  const { existingAuto, reportedOwnsDay, isDriver, shiftEndMin, otMin } = input;
   const pendingAuto = existingAuto && existingAuto.status === "PENDING" ? existingAuto : null;
   if (existingAuto && existingAuto.status !== "PENDING") return { kind: "none" };
-  if (reportedOwnsDay || otMin <= 0) return pendingAuto ? { kind: "delete", id: pendingAuto.id } : { kind: "none" };
+  if (reportedOwnsDay || isDriver || otMin < MIN_AUTO_OT_MIN) return pendingAuto ? { kind: "delete", id: pendingAuto.id } : { kind: "none" };
   const { startMin, endMin } = autoOtWindow(shiftEndMin, otMin);
   return pendingAuto ? { kind: "update", id: pendingAuto.id, startMin, endMin } : { kind: "insert", startMin, endMin };
 }

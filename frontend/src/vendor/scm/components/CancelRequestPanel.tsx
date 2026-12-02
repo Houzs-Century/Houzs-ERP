@@ -24,11 +24,11 @@
 
 import { useState } from 'react';
 import { useAuth as useHouzsAuth } from '../../../auth/AuthContext';
-import { fmtDateTime } from '../../shared/format';
+import { fmtDateTime } from '../../../../../shared/src/vendor/shared/format';
 import { useConfirm, usePrompt as useConfirmWithText } from './ConfirmDialog';
 import { usePrompt } from './PromptDialog';
 import { serviceNotify } from '../lib/dialog-service';
-import { STATUS_TONES } from '../lib/status-pill';
+import { STATUS_TONES } from '../../../../../shared/src/vendor/scm/lib/status-pill';
 import {
   APPROVE_REMARK_INPUT,
   approveLabel,
@@ -51,15 +51,10 @@ import {
 
 export type CancelRequestPanelProps = {
   docType: CancelDocType;
-  /** `doc_no` for the Sales Order, `id` for the Purchase Order. */
   docKey: string | null | undefined;
-  /** What the person calls it. */
   docNumber: string;
-  /** The page's own cancel — run after the second signature, and by "Cancel now". */
   onExecute?: () => void | Promise<unknown>;
-  /** True while the page's cancel mutation is in flight. */
   executing?: boolean;
-  /** Compact layout for the mobile detail. */
   compact?: boolean;
 };
 
@@ -89,8 +84,6 @@ export function CancelRequestPanel({ docType, docKey, docNumber, onExecute, exec
 
   const viewer = { userId: user?.id ?? null, can };
   const level = pendingLevel(open.status);
-  /* A Sales Order takes two signatures, a Purchase Order one — the final
-     signature is the one that cancels, whichever number it carries. */
   const final = level != null && isFinalLevel(docType, level);
   const approved = open.status === 'APPROVED';
   const pending = busy || approve.isPending || reject.isPending || withdraw.isPending || !!executing;
@@ -102,7 +95,7 @@ export function CancelRequestPanel({ docType, docKey, docNumber, onExecute, exec
     const remark = await askApprove({
       title: final ? `Approve and cancel ${docNumber}?` : `Give level-1 approval to cancel ${docNumber}?`,
       body: final
-        ? `This is the final approval. The document is cancelled on your signature${docType === 'so' ? ' — a cancelled sales order cannot be reactivated' : ''}.`
+        ? `This is the final approval. The document is cancelled on your signature${docType === 'so' ? ' — a cancelled sales order cannot be reactivated. Its refund requests waiting for approval are approved with it, so Finance can pay them back' : ''}.`
         : 'Level 2 still has to approve after you. Nothing is cancelled yet.',
       confirmLabel: final ? 'Approve & cancel' : 'Approve (level 1)',
       danger: final,

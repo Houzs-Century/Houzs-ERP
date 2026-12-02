@@ -1,6 +1,3 @@
-// Meetings: the shapes the IT Hub answers with (backend routes/meetings.ts relays them)
-// and the pure helpers the desktop page and the phone share. No React here, so every
-// rule the page shows (which colour, which lane, what a conflict says) is tested alone.
 
 export const MIN = 60_000;
 export const HOUR = 3_600_000;
@@ -14,6 +11,7 @@ export type Room = {
   id: number;
   name: string;
   location: string;
+  address?: string;
   floor: string;
   seats: number;
   equipment: string[];
@@ -41,7 +39,6 @@ export type Meeting = {
   attendees: string[];
   notes: string;
   video: { type: "none" | "meet" | "zoom" | "link"; url: string };
-  /** null on meetings saved before reminders existed. */
   reminders: Reminder[] | null;
   status: "scheduled" | "live" | "ended";
   startedAt: string | null;
@@ -50,8 +47,10 @@ export type Meeting = {
   createdIn: string;
   linkId: number | null;
   guest: Guest | null;
+  guestEmails?: string[];
+  emails?: { kind: string; to: string[]; sentAt: string | null; attempts: number; error: string | null }[];
 };
-export type Bootstrap = { me: string; canManage: boolean; rooms: Room[]; people: Person[]; unread: number };
+export type Bootstrap = { me: string; canManage: boolean; rooms: Room[]; people: Person[]; unread: number; meetConnected?: boolean };
 export type Notice = { id: number; meetingId: number | null; text: string; at: string; read: boolean };
 export type GuestLink = {
   id: number;
@@ -92,6 +91,7 @@ export type Draft = {
   videoType: Meeting["video"]["type"];
   videoUrl: string;
   notes: string;
+  guestEmails: string[];
   reminders: Reminder[];
   repeat: "none" | "daily" | "weekdays" | "weekly" | "monthly";
   repeatUntil: string | null;
@@ -259,8 +259,13 @@ export function nextStart(now: number, anchor: number): number {
   return Math.ceil(now / (30 * MIN)) * 30 * MIN;
 }
 
+/** The smallest free room that seats everyone (owner 2026-11-24: do not put two people in a 12-seat room). */
+export function bestRoom(rooms: Room[], people: number, busy: Set<number>): Room | null {
+  return rooms.filter((r) => r.active && !busy.has(r.id) && r.seats >= people).sort((a, b) => a.seats - b.seats || a.name.localeCompare(b.name))[0] ?? null;
+}
+
 export function emptyDraft(me: string, start: number, end: number, roomId: number | null): Draft {
-  return { id: null, title: "", start, end, roomId, organizer: me, attendees: [], videoType: "none", videoUrl: "", notes: "", reminders: [{ min: 15, ch: ["erp"] }], repeat: "none", repeatUntil: null, seriesId: null };
+  return { id: null, title: "", start, end, roomId, organizer: me, attendees: [], videoType: "none", videoUrl: "", notes: "", guestEmails: [], reminders: [{ min: 15, ch: ["erp", "email"] }], repeat: "none", repeatUntil: null, seriesId: null };
 }
 
 export function draftFrom(m: Meeting): Draft {
@@ -275,6 +280,7 @@ export function draftFrom(m: Meeting): Draft {
     videoType: m.video.type,
     videoUrl: m.video.url,
     notes: m.notes,
+    guestEmails: m.guestEmails ?? [],
     reminders: m.reminders ?? [],
     repeat: "none",
     repeatUntil: null,
@@ -294,6 +300,7 @@ export function draftBody(d: Draft) {
     videoType: d.videoType,
     videoUrl: d.videoType === "none" ? "" : d.videoUrl.trim(),
     notes: d.notes,
+    guestEmails: d.guestEmails,
     reminders: d.reminders,
     repeat: d.repeat,
     repeatUntil: d.repeat === "none" ? null : d.repeatUntil,

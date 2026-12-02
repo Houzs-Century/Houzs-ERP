@@ -22,28 +22,6 @@ export const PAYMENT_METHODS: ReadonlyArray<{ value: PaymentMethod; label: strin
   { value: "CASH", label: "Cash" },
 ];
 
-/** A fixed dropdown, not free text: a bank typed two ways is how a payment file gets rejected. */
-export const MALAYSIAN_BANKS: readonly string[] = [
-  "Maybank",
-  "CIMB Bank",
-  "Public Bank",
-  "RHB Bank",
-  "Hong Leong Bank",
-  "AmBank",
-  "Bank Islam",
-  "OCBC Bank",
-  "UOB Bank",
-  "HSBC Bank",
-  "Affin Bank",
-  "Alliance Bank",
-  "Bank Simpanan Nasional",
-  "Bank Rakyat",
-  "Agrobank",
-  "MBSB Bank",
-  "Standard Chartered",
-  "Citibank",
-];
-
 export type TaxResidency = "RESIDENT" | "NON_RESIDENT";
 export type TaxCategory = "SINGLE" | "MARRIED_SPOUSE_NOT_WORKING" | "MARRIED_SPOUSE_WORKING";
 export const TAX_RESIDENCIES: ReadonlyArray<{ value: TaxResidency; label: string }> = [
@@ -70,6 +48,8 @@ export type EmployeeInput = {
   nationality: string;
   icNumber: string;
   passportNumber: string;
+  workPermitExpiry: string;
+  confirmDueOn: string;
   isOutsource: boolean;
   payMode: PayMode;
   basicSalarySen: number;
@@ -87,7 +67,6 @@ export type EmployeeInput = {
   taxResidency: TaxResidency | null;
   taxCategory: TaxCategory | null;
   taxChildReliefSen: number | null;
-  /** The names the person goes by on the trip sheet (AMIR), comma-separated. */
   tripNames: string;
 };
 
@@ -106,6 +85,8 @@ export function emptyEmployeeInput(todayYmd: string): EmployeeInput {
     nationality: "",
     icNumber: "",
     passportNumber: "",
+    workPermitExpiry: "",
+    confirmDueOn: "",
     isOutsource: false,
     payMode: "MONTHLY",
     basicSalarySen: 180000,
@@ -127,9 +108,6 @@ export function emptyEmployeeInput(todayYmd: string): EmployeeInput {
   };
 }
 
-/* Two independent number series: own staff EMP-###, outsourced OSC-###, so the
- * prefix alone tells payroll which rules apply. Next = highest existing + 1;
- * hand-typed codes outside the pattern are ignored. */
 export function nextEmpNo(existing: ReadonlyArray<string | null>, isOutsource: boolean): string {
   const prefix = isOutsource ? "OSC" : "EMP";
   const re = new RegExp(`^${prefix}-(\\d+)$`, "i");
@@ -171,6 +149,8 @@ export function parseEmployeeInput(raw: unknown, todayYmd: string): EmployeeInpu
     nationality: s(r.nationality),
     icNumber: s(r.icNumber),
     passportNumber: s(r.passportNumber),
+    workPermitExpiry: s(r.workPermitExpiry),
+    confirmDueOn: s(r.confirmDueOn),
     isOutsource: r.isOutsource === true,
     payMode: oneOf<PayMode>(r.payMode, ["MONTHLY", "DAILY"], "MONTHLY"),
     basicSalarySen: n(r.basicSalarySen, d.basicSalarySen),
@@ -207,6 +187,8 @@ export function employeeInputProblem(e: EmployeeInput): string | null {
   if (!/^[A-Z0-9][A-Z0-9-]{0,19}$/.test(e.empNo)) return "Employee No: letters, digits and dashes only (max 20).";
   if (!e.name) return "Name is required.";
   if (e.joinDate && !YMD.test(e.joinDate)) return "Join date must be a date.";
+  if (e.workPermitExpiry && !YMD.test(e.workPermitExpiry)) return "Work permit expiry must be a date.";
+  if (e.confirmDueOn && !YMD.test(e.confirmDueOn)) return "Confirmation due date must be a date.";
   if (e.status === "RESIGNED" && !YMD.test(e.resignedOn)) return "Pick the date they resigned.";
   if (e.status !== "RESIGNED" && e.resignedOn) return "Only a resigned employee has a resigned date.";
   if (e.status === "RESIGNED" && e.joinDate && e.resignedOn < e.joinDate) return "Resigned date is before the join date.";

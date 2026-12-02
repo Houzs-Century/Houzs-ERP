@@ -1,22 +1,14 @@
-// ----------------------------------------------------------------------------
-// BankReconPrint — the Bank Reconciliation Statement on A4, printed by the
-// browser (the owner's Claude Design, batch 3; owner question d6, built as
-// designed): the walk from the ledger to the bank statement, then the three
-// lists — bank lines not in the ledger yet, ledger entries not on the bank yet,
-// and lines set aside. Matched lines are not printed. Marked Draft until the
-// month is locked, Final after. Built from exactly what the month screen holds,
-// so the paper and the screen cannot disagree; the old PDF stays one release.
-// ----------------------------------------------------------------------------
 
 import { useMemo, useState } from 'react';
 import { FileDown, Printer, X } from 'lucide-react';
-import { fmtDate, fmtDateTime, fmtSenPlain } from '../../vendor/shared/format';
+import { fmtDate, fmtDateTime, fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { useBranding } from '../../hooks/useBranding';
 import { useAuth } from '../../auth/AuthContext';
 import { byDateThenLine } from './bank-reconcile-pick';
 import type { BankLine, BankMonthAssembly, BankMonthLock, LedgerEntry, Reconciliation } from './bank-queries';
 import styles from './DailyBankPrint.module.css';
 import look from './BankStatements.module.css';
+import { printPageAs } from '../../lib/printFrame';
 
 /** Lines set aside that change the balance: a person left them out of the
     ledger. A repeat of a line already recorded on another file is not one of
@@ -33,7 +25,6 @@ export type ReconSheetData = {
   files: string[]; lines: BankLine[]; entries: LedgerEntry[];
 };
 
-/** A bank line on the sheet: the same four columns in both of its lists. */
 const LINE_HEAD = ['Date', 'Description', 'In (RM)', 'Out (RM)'];
 
 const money = (sen: number | null): string => (sen == null ? '—' : fmtSenPlain(sen));
@@ -45,9 +36,6 @@ export function BankReconSheet({ d, companyName, printedBy, printedAt }: { d: Re
   const open = byDateThenLine(d.lines.filter((l) => l.state === 'OPEN'));
   const aside = byDateThenLine(setAsideLines(d.lines));
   const asideSen = aside.reduce((n, l) => n + l.amount_sen, 0);
-  /* The server's unexplained holds the set-aside lines too (they are out of
-     the ledger and on the statement); printed apart, what is left is what
-     nobody has accounted for. */
   const unexplained = r.unexplainedSen == null ? null : r.unexplainedSen - asideSen;
   const lock = d.lock;
   const final = lock != null;
@@ -145,6 +133,7 @@ export function BankReconPrintModal({ d, onClose, onOldPdf }: { d: ReconSheetDat
   const { user } = useAuth();
   const [hint, setHint] = useState(false);
   const printedAt = useMemo(() => new Date().toISOString(), []);
+  const sheetName = `Bank reconciliation ${d.accountCode} ${d.month}`;
   return (
     <div className={styles.backdrop} role="dialog" aria-label="Print the reconciliation">
       <div className={styles.modal}>
@@ -155,8 +144,8 @@ export function BankReconPrintModal({ d, onClose, onOldPdf }: { d: ReconSheetDat
             <span>A4 portrait · {d.lock ? 'Final, locked' : `Marked Draft until ${d.monthTitle} is locked`} · matched lines are not printed</span>
           </div>
           <button type="button" className={styles.secondary} onClick={onOldPdf} title="The earlier PDF, kept for one more release">Old PDF</button>
-          <button type="button" className={styles.secondary} onClick={() => { setHint(true); window.print(); }}><FileDown size={14} />Save as PDF</button>
-          <button type="button" className={styles.primary} onClick={() => window.print()}><Printer size={14} />Print</button>
+          <button type="button" className={styles.secondary} onClick={() => { setHint(true); printPageAs(sheetName); }}><FileDown size={14} />Save as PDF</button>
+          <button type="button" className={styles.primary} onClick={() => printPageAs(sheetName)}><Printer size={14} />Print</button>
           <button type="button" className={styles.iconButton} onClick={onClose} aria-label="Close"><X size={15} /></button>
         </div>
         {hint && <div className={`${styles.hint} no-print`}>In the print dialog, choose “Save as PDF”.</div>}

@@ -24,16 +24,13 @@ export interface PriceCheckForm {
   /** The job being priced (owner 2026-11-18: every job, not only a delivery
    *  order). An outstation price adds only to the jobs it applies to. */
   job: BillableJobType;
-  /** Sets or items — what a per-unit card counts. */
   count: string;
-  /** Compartments of each sofa, comma-separated: "3, 6". */
   sofas: string;
-  /** An outstation town or zone of this card, or a town of one of its areas;
-   *  '' is in town. */
   town: string;
   counts: Partial<Record<FlatRuleType, string>>;
+  goods: string;
 }
-export const EMPTY_FORM: PriceCheckForm = { job: 'DELIVERY', count: '1', sofas: '', town: '', counts: {} };
+export const EMPTY_FORM: PriceCheckForm = { job: 'DELIVERY', count: '1', sofas: '', town: '', counts: {}, goods: '' };
 
 /**
  * The form after the job changes: a non-delivery job carries no sets, and its
@@ -42,7 +39,6 @@ export const EMPTY_FORM: PriceCheckForm = { job: 'DELIVERY', count: '1', sofas: 
  * a non-delivery job is named after it (rate-rule-taxonomy RULE_JOB_TYPE).
  */
 export function withJob(form: PriceCheckForm, job: BillableJobType, priced: ReadonlySet<string>): PriceCheckForm {
-  /* The job left behind takes its count with it, so Setup's 1 does not ride into an ASSR - Service check. */
   const counts = { ...form.counts };
   if (form.job !== 'DELIVERY' && form.job !== job) delete counts[form.job as FlatRuleType];
   if (job === 'DELIVERY') {
@@ -61,7 +57,8 @@ export const COUNT_ERROR = `Enter a whole number from 0 to ${MAX_COUNT}.`;
 export const SOFA_ERROR = 'Enter each sofa’s compartments as a number, separated by commas, like 3, 6.';
 
 /** What is wrong with each box, by box. */
-export type CheckErrors = Partial<Record<'count' | 'sofas' | FlatRuleType, string>>;
+export type CheckErrors = Partial<Record<'count' | 'sofas' | 'goods' | FlatRuleType, string>>;
+export const GOODS_ERROR = 'Enter the goods value in RM, 0 or more.';
 export type FactsRead = { ok: true; facts: DeliveryFacts } | { ok: false; errors: CheckErrors };
 
 /** Which boxes this card prices: only those are shown and sent. */
@@ -84,8 +81,6 @@ export function readFacts(
     return n;
   };
   const facts: DeliveryFacts = {};
-  /* Only a per-unit card counts sets or items; a per-trip card prices the trip
-     whatever it carries, and the calculator has no drop count to send. */
   if (card.aggregation === 'UNIT') facts[card.basis === 'ITEM' ? 'itemCount' : 'setCount'] = whole('count', form.count);
   if (priced.has('SOFA_BRACKET')) {
     const parts = form.sofas.split(',').map((s) => s.trim()).filter((s) => s !== '');
@@ -95,9 +90,14 @@ export function readFacts(
   for (const t of FLAT_ORDER) {
     if (priced.has(t)) facts[countFact(t)] = whole(t, form.counts[t] ?? '');
   }
+  if (priced.has('DO_CHARGE') && form.job === 'DELIVERY') {
+    const t = form.goods.trim();
+    const sen = t === '' ? 0 : Number(t);
+    if (!Number.isFinite(sen) || sen < 0) errors.goods = GOODS_ERROR;
+    else facts.goodsValueSen = Math.round(sen * 100);
+    facts.dropCount = 1;
+  }
   facts.destinationZone = form.town.trim() || null;
-  /* Delivery order is what the engine assumes when no job is named, so the
-     facts for one stay exactly what they were. */
   if (form.job !== 'DELIVERY') facts.jobType = form.job;
   const area = areaOfTown(areas, form.town);
   if (area) facts.areaId = area.id;
@@ -161,6 +161,8 @@ export function lineLabel(line: CostLine, unit: ChargingUnit): string {
       const z = text(d.zone);
       return z == null ? line.label : `${z}, per trip`;
     }
+    case 'DO_CHARGE':
+      return line.label;
     default: {
       const name = (RULE_LABEL as Partial<Record<string, string>>)[line.ruleType];
       const count = num(d.count);

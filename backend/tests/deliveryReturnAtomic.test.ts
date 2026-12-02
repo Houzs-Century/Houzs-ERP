@@ -43,6 +43,10 @@ function tables(status = 'RECEIVED', booked = false): Record<string, Row[]> {
     inventory_movements: booked
       ? [{ id: 'm-1', company_id: CO, movement_type: 'IN', warehouse_id: 'w1', item_code: 'CHAIR-1', variant_key: '', batch_no: null, qty: 2, product_name: 'Chair', unit_cost_sen: 5000, source_doc_type: 'DR', source_doc_id: 'dr-1', source_doc_no: 'HC-DR-1' }]
       : [],
+    /* fakeSb has no FIFO trigger: the lot the booked IN opened, still on hand (a cancel checks it is). */
+    inventory_lots: booked
+      ? [{ id: 'l-1', company_id: CO, warehouse_id: 'w1', item_code: 'CHAIR-1', variant_key: '', batch_no: null, qty_remaining: 2 }]
+      : [],
   };
 }
 
@@ -226,5 +230,17 @@ describe('the cancel route', () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { movementErrors?: string[] }).movementErrors?.[0]).toContain('fifo trigger refused');
     expect(dr(sb, 'dr-1')?.status).toBe('CANCELLED');
+  });
+
+  test('the returned goods were resold: 409 naming the sale, the return stays RECEIVED, nothing drained', async () => {
+    const t = tables('RECEIVED', true);
+    t.inventory_lots = [];
+    t.inventory_movements!.push({ id: 'm-do', company_id: CO, movement_type: 'OUT', warehouse_id: 'w1', item_code: 'CHAIR-1', variant_key: '', batch_no: null, qty: 2, product_name: 'Chair', source_doc_type: 'DO', source_doc_id: 'do-2', source_doc_no: 'HC-DO-2' });
+    const sb = fakeSb(t);
+    const res = await cancel(app(sb), { DELIVERY_RETURN_MODE: 'two-step' });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { message: string }).message).toContain('These goods have already left BLK on HC-DO-2');
+    expect(dr(sb, 'dr-1')?.status).toBe('RECEIVED');
+    expect(sb.tables.inventory_movements).toHaveLength(2);
   });
 });

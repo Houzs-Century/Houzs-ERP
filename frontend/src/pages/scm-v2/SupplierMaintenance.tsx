@@ -32,11 +32,13 @@ import { AddressTripleFields } from '../../vendor/scm/components/AddressTripleFi
 import { masterNeedsPostcode, masterPostcodeError } from '../../vendor/shared/master-postcode-rule';
 import type { SupplierCodeKind } from '../../vendor/shared/supplier-code';
 import { MoneyInput } from '../../vendor/scm/components/MoneyInput';
+import { PickListField, type PickListClasses } from '../../vendor/scm/components/PickListField';
+import { BANK_OTHER, MALAYSIAN_BANKS, PAYMENT_TERMS, PAYMENT_TERMS_CUSTOM, listEntryOf } from '../../vendor/shared/pick-lists';
 import { Modal } from '../../vendor/scm/components/Modal';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/Layout';
-import { fmtDate, fmtMoneySen, fmtSen } from '../../vendor/shared/format';
-import { humaniseStatusKey, statusLabel } from '../../vendor/scm/lib/status-pill';
+import { fmtDate, fmtMoneySen, fmtSen } from '../../../../shared/src/vendor/shared/format';
+import { humaniseStatusKey, statusLabel } from '../../../../shared/src/vendor/scm/lib/status-pill';
 import { FinanceDocLink, financeDocHref } from './finance/FinanceDocLink';
 import { Tag, Views, type ViewOption } from './MoneyOutErpParts';
 import styles from './SalesOrderDetail.module.css';
@@ -95,8 +97,6 @@ export const SupplierMaintenance = () => {
   const columns = useMemo<Column<SupplierMaintenanceRow>[]>(() => [
     { key: 'code', label: 'Code', render: (r) => <span className={css.code}>{r.code}</span>, getValue: (r) => r.code },
     {
-      /* The name reads as the link (the design's Debtor maintenance); a click
-         on it, as anywhere on the row, opens the supplier. */
       key: 'name', label: 'Name',
       render: (r) => (
         <span className={css.tags}>
@@ -203,7 +203,6 @@ export const SupplierMaintenance = () => {
   );
 };
 
-/* ── The supplier, popped out over the list ──────────────────────────────── */
 const SupplierPopOut = ({ id, finance, onClose, onEdit }: {
   id: string; finance: boolean; onClose: () => void; onEdit: (s: SupplierRow) => void;
 }) => {
@@ -345,13 +344,8 @@ const SupplierDetailBody = ({ d, s, finance }: { d: SupplierMaintenanceDetail; s
   );
 };
 
-/* ── New / Edit — Finance's form: the Finance part, the bank, and the purchasing
-   essentials. The currency and the full address stay on purchasing's supplier
-   page (a PO is priced in the supplier's currency); a supplier opened here is
-   MYR, which is all an AP invoice takes. ──────────────────────────────────── */
 type FormState = {
   code: string; name: string; status: string; forPurchasing: boolean;
-  /** 400 = trade supplier (goods), 405 = other creditor — what a new code is numbered under. */
   kind: SupplierCodeKind;
   state: string; city: string; postcode: string; country: string;
   tinNumber: string; businessRegNo: string; registrationNo: string; exemptionNo: string;
@@ -359,14 +353,14 @@ type FormState = {
   bankName: string; bankAccountNo: string; bankAccountName: string;
   paymentTerms: string; contactPerson: string; phone: string; email: string; email2: string; email3: string; address: string; notes: string;
 };
-/** The form's plain text fields — what the one-line field helper edits. */
 type TextKey = { [K in keyof FormState]: FormState[K] extends string ? K : never }[keyof FormState];
-/* The supplier's name and bank are kept in upper case (owner 2026-11-09; the database upper-cases them too). */
-const UPPER_FIELDS: ReadonlySet<string> = new Set(['name', 'bankName', 'bankAccountName']);
+/* The supplier's name and bank are kept in upper case (owner 2026-11-09; the database upper-cases them too);
+   the bank is picked, and only a bank typed under Other is marked (PickListField's `upper`). */
+const UPPER_FIELDS: ReadonlySet<string> = new Set(['name', 'bankAccountName']);
+const PICK: PickListClasses = { field: styles.field, label: styles.fieldLabel, select: styles.fieldSelect, selectWrap: styles.selectWrap, chevron: styles.selectChevron, input: styles.fieldInput };
 
 const fromSupplier = (s: SupplierRow | null): FormState => ({
   code: s?.code ?? '', name: s?.name ?? '', status: s?.status ?? 'ACTIVE',
-  /* A supplier Finance opens here is Finance's alone until ticked (A2a). */
   forPurchasing: s ? s.for_purchasing !== false : false,
   /* A new one starts as an other creditor (405), the kind Finance opens most;
      the form follows the choice (owner 2026-11-20). */
@@ -374,8 +368,10 @@ const fromSupplier = (s: SupplierRow | null): FormState => ({
   state: s?.state ?? '', city: s?.city ?? '', postcode: s?.postcode ?? '', country: s?.country ?? '',
   tinNumber: s?.tin_number ?? '', businessRegNo: s?.business_reg_no ?? '', registrationNo: s?.registration_no ?? '', exemptionNo: s?.exemption_no ?? '',
   creditLimitSen: s?.credit_limit_sen ?? null, statementType: s?.statement_type ?? 'OPEN_ITEM', agingBasis: s?.aging_basis ?? 'INVOICE_DATE',
-  bankName: s?.bank_name ?? '', bankAccountNo: s?.bank_account_no ?? '', bankAccountName: s?.bank_account_name ?? '',
-  paymentTerms: s?.payment_terms ?? '', contactPerson: s?.contact_person ?? '',
+  /* Terms and bank are pick lists (owner 2026-11-24): one on the list in another
+     spelling opens as that entry, so a save writes what the screen shows. */
+  bankName: listEntryOf(MALAYSIAN_BANKS, s?.bank_name) ?? s?.bank_name ?? '', bankAccountNo: s?.bank_account_no ?? '', bankAccountName: s?.bank_account_name ?? '',
+  paymentTerms: listEntryOf(PAYMENT_TERMS, s?.payment_terms) ?? s?.payment_terms ?? '', contactPerson: s?.contact_person ?? '',
   phone: s?.phone ?? '', email: s?.email ?? '', email2: s?.email2 ?? '', email3: s?.email3 ?? '', address: s?.address ?? '', notes: s?.notes ?? '',
 });
 
@@ -434,8 +430,6 @@ const SupplierForm = ({ supplier, onDone, onCancel }: {
     const pcErr = supplier ? null : masterPostcodeError(f.country, f.postcode);
     if (pcErr) { setProblem(pcErr); return; }
     setProblem(null);
-    /* The address goes on create, and on edit only when it changed: sending an
-       untouched blank postcode back would be refused as clearing it. */
     const addressChanged = !supplier || f.postcode !== (supplier.postcode ?? '') || f.state !== (supplier.state ?? '') || f.city !== (supplier.city ?? '');
     const body: SupplierMaintenanceBody = {
       ...(addressChanged ? { postcode: f.postcode.trim() || null, state: f.state.trim() || null, city: f.city.trim() || null, ...(f.country ? { country: f.country } : {}) } : {}),
@@ -449,19 +443,15 @@ const SupplierForm = ({ supplier, onDone, onCancel }: {
     };
     try {
       if (supplier) {
-        /* The code goes only when it changed — the server refuses a change once
-           documents or the ledger carry the old one. */
         const code = f.code.trim();
         const res = await update.mutateAsync({ id: supplier.id, ...body, ...(code !== supplier.code ? { code } : {}) });
         onDone(res.supplier.id);
       } else {
-        /* A blank code is numbered by the server under the chosen kind. */
         const code = f.code.trim();
         const res = await create.mutateAsync({ ...body, codeKind: f.kind, ...(code ? { code } : {}) });
         onDone(res.supplier.id);
       }
     } catch {
-      /* The mutation's own dialog says why; the form stays open. */
     }
   };
 
@@ -531,14 +521,16 @@ const SupplierForm = ({ supplier, onDone, onCancel }: {
 
       <h3 style={h3}>Bank — carried onto the payments to this supplier</h3>
       <div style={grid}>
-        {field('Bank', 'bankName', { placeholder: 'Maybank' })}
+        <PickListField label="Bank" options={MALAYSIAN_BANKS} other={BANK_OTHER} value={f.bankName} onChange={(v) => set('bankName', v)}
+          pickLabel="Pick the bank" typePlaceholder="The bank's name, e.g. a bank abroad" upper classes={PICK} />
         {field('Account no.', 'bankAccountNo')}
         {field('Account name', 'bankAccountName')}
       </div>
 
       <h3 style={h3}>Purchasing</h3>
       <div style={grid}>
-        {field('Payment terms', 'paymentTerms', { placeholder: '30 days' })}
+        <PickListField label="Payment terms" options={PAYMENT_TERMS} other={PAYMENT_TERMS_CUSTOM} value={f.paymentTerms} onChange={(v) => set('paymentTerms', v)}
+          pickLabel="Pick the term" typePlaceholder="Type the term" upper={false} classes={PICK} />
         {field('Contact person', 'contactPerson')}
         {field('Phone', 'phone')}
         {field('Email', 'email')}

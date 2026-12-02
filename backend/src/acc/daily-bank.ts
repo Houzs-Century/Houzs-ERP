@@ -36,7 +36,13 @@
 // the board carries only the accounts whose start is on or before the day, each
 // reading the bank's real balance at the start of its start day, plus the
 // receipts typed for it, less the approved (POSTED) vouchers paying out of it on
-// their voucher date — what the voucher posts, its bank charge included. Pending
+// the Malaysia day each was approved (owner 2026-11-24: 其实就是我approved了就当做一件过了
+// 要扣; 照这样改) — what the voucher posts, its bank charge included. One approved
+// before the start, or on the start day but dated before it, is inside the start; one
+// Finance ticked as already in the starting balance (owner 2026-11-25: 要，加勾选) is
+// listed on its day under `notDeducted` and never taken off. A voucher whose lines
+// pay into another cash-book account (an internal transfer) adds them to it on the
+// same day, by the same rules (owner 2026-11-27: hong leong 不会增加？). Pending
 // counts only the vouchers paying out of those accounts. Card money not yet in a
 // bank sits under none of them (owner, on its rows: 这个可以不要出现吗): the board
 // still lists it once, as on its way, never counted. The rest wait in `notStarted`. Without one (cashbook null) the board is the
@@ -45,6 +51,7 @@
 // ----------------------------------------------------------------------------
 
 import { fmtSen } from '../scm/shared/format';
+import { mytDateOf } from '../scm/lib/my-time';
 
 export type GlLine = {
   entry_date: string;
@@ -56,11 +63,8 @@ export type GlLine = {
   credit_sen: number;
   narration?: string | null;
   notes?: string | null;
-  /** Who paid or was paid — the entry's party, stamped by the route. */
   party?: string | null;
-  /** A customer payment's method, stamped by the route. */
   method?: string | null;
-  /** The document number the board prints (a customer payment's official receipt or order, a voucher's number), stamped by the route. */
   doc_no?: string | null;
 };
 
@@ -72,15 +76,11 @@ export type DailyBankMovement = {
   jeNo: string;
   sourceType: string;
   sourceDocNo: string | null;
-  /** The number the board prints: the stamped document, else the source's own number, else the journal's. */
   docNo: string;
-  /** Who paid or was paid; null when the entry names nobody. */
   party: string | null;
   note: string;
   amountSen: number;
-  /** A customer payment's method (cash, transfer, online:<how>, …); null for anything else. */
   method: string | null;
-  /** A receipt typed into the cash book: who typed it. Absent on every other line. */
   typedBy?: string | null;
 };
 
@@ -91,9 +91,7 @@ export type DailyBankPending = {
   payee: string | null;
   description: string;
   voucherDate: string | null;
-  /** The money account it will pay out of (its Paid From). */
   accountCode: string | null;
-  /** MYR sen, converted the way posting will (round per voucher). */
   amountSen: number;
 };
 
@@ -102,8 +100,6 @@ export type DailyBankTransit = { acquirerCode: string; accountCode: string; acco
 export type DailyBankBlock = {
   accountCode: string;
   accountName: string;
-  /** On the cash-book board: the account's start (the day and the balance it
-      starts from). Always null on the original board. */
   start: { date: string; balanceSen: number } | null;
   openingSen: number;
   inSen: number;
@@ -111,35 +107,32 @@ export type DailyBankBlock = {
   closingSen: number;
   receipts: DailyBankMovement[];
   payouts: DailyBankMovement[];
-  /** Checked vouchers awaiting approval that will pay out of this account. */
   pending: DailyBankPending[];
   pendingSen: number;
-  /** closing − pending: what this account can still move. */
   availableSen: number;
-  /** Card money for this account's acquirers — swiped, not yet remitted. */
   transit: DailyBankTransit[];
   transitSen: number;
-  /** available + transit: what the account holds once the card money lands. */
   availableWithTransitSen: number;
+  notDeducted?: DailyBankNotDeducted[];
+};
+
+/** An approved voucher the cash book lists on its day but does not take off. */
+export type DailyBankNotDeducted = {
+  pvId: string; pvNumber: string; party: string | null; note: string; amountSen: number;
+  tickedBy: string | null; tickedAt: string | null;
 };
 
 export type DailyBankBoard = {
   date: string;
   blocks: DailyBankBlock[];
-  /** Every transit account, as before — the per-bank split lives on the blocks. */
   transit: DailyBankTransit[];
   totalClosingSen: number;
   totalTransitSen: number;
   pendingApprovalSen: number;
   availableSen: number;
-  /** Transit no block carries (no bank named, or a bank the board does not list). */
   unassignedTransit: DailyBankTransit[];
-  /** Pending vouchers paying from an account the board does not carry. */
   unassignedPending: DailyBankPending[];
-  /** Which board: the original ('ledger') or the owner's cash book ('cashbook'). */
   book: 'ledger' | 'cashbook';
-  /** On the cash-book board: the money accounts it does not carry yet — no start,
-      or a start after the day. Always empty on the original board. */
   notStarted: Array<{ accountCode: string; accountName: string; startDate: string | null }>;
   note: string;
 };
@@ -152,7 +145,6 @@ export type PendingVoucherRow = {
   pv_number?: string | null;
   payee_name?: string | null;
   notes?: string | null;
-  /** What it pays for, as the bills say it (payment-vouchers-describe.ts), when the route read it. */
   description_text?: string | null;
   purpose?: string | null;
   credit_account_code?: string | null;
@@ -163,12 +155,25 @@ export type PendingVoucherRow = {
 export type CashbookStart = { account_code: string; start_date: string; balance_sen: number };
 /** Money received, as the owner typed it into the cash book. */
 export type CashbookReceipt = { id: string; account_code: string; receipt_date: string; amount_sen: number; note: string; created_by?: string | null };
-/** An approved (POSTED) voucher paying out of a cash-book account. */
-export type CashbookPayout = PendingVoucherRow & { id: string; pv_number: string; voucher_date: string; credit_account_code: string; bank_charge_sen?: number | null };
+/** An approved (POSTED) voucher paying out of a cash-book account, with when it was
+    approved and posted (timestamps; null when not stamped). */
+export type CashbookPayout = PendingVoucherRow & {
+  id: string; pv_number: string; voucher_date: string; credit_account_code: string; bank_charge_sen?: number | null;
+  approved_at?: string | null; posted_at?: string | null;
+};
+/** An approved voucher Finance ticked as already in its bank's starting balance
+    (owner 2026-11-25: 要，加勾选): who ticked it and when. */
+export type CashbookSkip = { pv_id: string; ticked_by: string | null; ticked_at: string | null };
+/** An approved voucher whose lines pay INTO a cash-book account (Dr that account): an
+    internal transfer from another of the company's banks, or cash topped up from one
+    (owner 2026-11-27: internal transfer maybank 转钱给 hong leong, hong leong 不会增加).
+    `line_sen` is what its lines put into `to_account_code`, in the voucher's currency. */
+export type CashbookTransferIn = CashbookPayout & { to_account_code: string; line_sen: number };
 /** What the route read for the accounts that have a start. */
-export type DailyBankCashbook = { starts: CashbookStart[]; receipts: CashbookReceipt[]; payouts: CashbookPayout[] };
+export type DailyBankCashbook = {
+  starts: CashbookStart[]; receipts: CashbookReceipt[]; payouts: CashbookPayout[]; transfersIn: CashbookTransferIn[]; skips: CashbookSkip[];
+};
 
-/** The voucher's MYR sen: a garbage rate falls back to 1, never to zero pending. */
 const myrSen = (v: PendingVoucherRow): number => {
   const raw = Number(v.exchange_rate ?? 1);
   const rate = Number.isFinite(raw) && raw > 0 ? raw : 1;
@@ -194,17 +199,35 @@ export const voucherPayoutSen = (v: CashbookPayout): number => {
   return myrSen(v) + (Number.isFinite(charge) && charge > 0 ? Math.round(charge) : 0);
 };
 
-/** One account's cash-book figures for the day: the start, then every typed
-    receipt and approved voucher from the start date on — before the day into
-    Balance B/F, on the day listed; after the day ignored. */
+const transferInSen = (t: CashbookTransferIn): number => myrSen({ ...t, total_sen: t.line_sen });
+
+const mytDay = (at: string | null | undefined): string | null => {
+  const t = at ? Date.parse(at) : Number.NaN;
+  return Number.isFinite(t) ? mytDateOf(t) : null;
+};
+
+/** The day an approved voucher comes off the cash book (owner 2026-11-24: 其实就是我
+    approved了就当做一件过了要扣; 照这样改): the Malaysia day it was approved; without an
+    approval stamp, the day it was posted; without either, its voucher date. */
+export const payoutDay = (v: CashbookPayout): string => mytDay(v.approved_at) ?? mytDay(v.posted_at) ?? v.voucher_date;
+
+/** Already inside the account's starting balance: approved before its start day, or
+    on the start day for a voucher dated before it. */
+export const insideStart = (v: CashbookPayout, start: CashbookStart): boolean => {
+  const day = payoutDay(v);
+  return day < start.start_date || (day === start.start_date && v.voucher_date < start.start_date);
+};
+
 function cashbookFigures(
   date: string, start: CashbookStart, receipts: CashbookReceipt[], payouts: CashbookPayout[],
-): { opening: number; inSen: number; outSen: number; received: DailyBankMovement[]; paid: DailyBankMovement[] } {
+  transfersIn: CashbookTransferIn[], skips: Map<string, CashbookSkip>, nameOf: (code: string) => string,
+): { opening: number; inSen: number; outSen: number; received: DailyBankMovement[]; paid: DailyBankMovement[]; notDeducted: DailyBankNotDeducted[] } {
   let opening = Number(start.balance_sen);
   let inSen = 0;
   let outSen = 0;
   const received: DailyBankMovement[] = [];
   const paid: DailyBankMovement[] = [];
+  const notDeducted: DailyBankNotDeducted[] = [];
   for (const r of receipts) {
     if (r.receipt_date < start.start_date || r.receipt_date > date) continue;
     const amount = Number(r.amount_sen);
@@ -216,19 +239,44 @@ function cashbookFigures(
     });
   }
   for (const v of payouts) {
-    if (v.voucher_date < start.start_date || v.voucher_date > date) continue;
+    const day = payoutDay(v);
+    if (insideStart(v, start) || day > date) continue;
     const amount = voucherPayoutSen(v);
-    if (v.voucher_date < date) { opening -= amount; continue; }
-    outSen += amount;
+    const skip = skips.get(v.id);
+    if (day < date) { if (!skip) opening -= amount; continue; }
     const charge = amount - myrSen(v);
-    const words = pendingDescription(v);
+    /* Approved is paid (owner 2026-11-24: 过了就不需要显示了): the line reads like any
+       other, never its own voucher date. */
+    const note = [pendingDescription(v), charge > 0 ? `incl. bank charge ${fmtSen(charge)}` : ''].filter(Boolean).join(' · ');
+    if (skip) {
+      notDeducted.push({
+        pvId: v.id, pvNumber: v.pv_number, party: v.payee_name ?? null, note, amountSen: amount,
+        tickedBy: skip.ticked_by, tickedAt: skip.ticked_at,
+      });
+      continue;
+    }
+    outSen += amount;
     paid.push({
       jeNo: '', sourceType: 'PV', sourceDocNo: v.id, docNo: v.pv_number, party: v.payee_name ?? null,
-      note: charge > 0 ? `${words ? `${words} · ` : ''}incl. bank charge ${fmtSen(charge)}` : words,
-      amountSen: amount, method: null,
+      note, amountSen: amount, method: null,
     });
   }
-  return { opening, inSen, outSen, received, paid };
+  /* Owner 2026-11-27 (hong leong 不会增加？): a transfer arrives the day it comes off the
+     bank that paid it, without that bank's charge; one inside this start, or ticked as
+     already in a starting balance, is counted already. */
+  for (const t of transfersIn) {
+    const day = payoutDay(t);
+    if (skips.has(t.id) || insideStart(t, start) || day > date) continue;
+    const amount = transferInSen(t);
+    if (day < date) { opening += amount; continue; }
+    inSen += amount;
+    received.push({
+      jeNo: '', sourceType: 'PV', sourceDocNo: t.id, docNo: t.pv_number,
+      party: `INTERNAL TRANSFER FROM ${t.credit_account_code} ${nameOf(t.credit_account_code)}`.trim(),
+      note: pendingDescription(t), amountSen: amount, method: null,
+    });
+  }
+  return { opening, inSen, outSen, received, paid, notDeducted };
 }
 
 /** Pure board computation over the account's ledger lines — testable without a
@@ -239,14 +287,7 @@ export function computeDailyBank(
   moneyAccounts: MoneyAccount[],
   transitAccounts: TransitAccount[],
   lines: GlLine[],
-  /** Every checked voucher still awaiting approval (not yet posted or
-      cancelled) on or before the board date. Money already asked for is not
-      money the owner may still spend — it subtracts from available, from the
-      account it will pay out of. Amounts are document-currency sen; the rate
-      converts to MYR the same way posting will (round per voucher). */
   pendingVouchers: PendingVoucherRow[],
-  /** null = the original board, from the ledger. Given = the cash-book board:
-      each account's start, the typed receipts and the approved vouchers. */
   cashbook: DailyBankCashbook | null,
 ): DailyBankBoard {
   const byAccount = new Map<string, GlLine[]>();
@@ -255,8 +296,10 @@ export function computeDailyBank(
     arr.push(l);
     byAccount.set(l.account_code, arr);
   }
-  /* The cash book carries only the accounts whose start is on or before the day. */
   const startOf = new Map((cashbook?.starts ?? []).map((s) => [s.account_code, s]));
+  const accountNames = new Map(moneyAccounts.map((a) => [a.account_code, a.account_name]));
+  const nameOf = (code: string): string => accountNames.get(code) ?? '';
+  const skipOf = new Map((cashbook?.skips ?? []).map((s) => [s.pv_id, s]));
   const onBoard = (a: MoneyAccount): boolean => {
     if (!cashbook) return true;
     const s = startOf.get(a.account_code);
@@ -267,9 +310,6 @@ export function computeDailyBank(
     .map((a) => ({ accountCode: a.account_code, accountName: a.account_name, startDate: startOf.get(a.account_code)?.start_date ?? null }));
   const blockCodes = new Set(carried.map((a) => a.account_code));
 
-  /* The vouchers, each on the account it pays from. On the cash book, one paying
-     out of an account it does not carry is that account's business, not this
-     board's: the original board still shows it. */
   const asked = cashbook ? pendingVouchers.filter((v) => v.credit_account_code != null && blockCodes.has(String(v.credit_account_code))) : pendingVouchers;
   const pendingAll: DailyBankPending[] = asked.map((v) => ({
     id: v.id ?? null,
@@ -291,7 +331,6 @@ export function computeDailyBank(
     }
     return { acquirerCode: t.acquirerCode, accountCode: t.account_code, accountName: t.account_name, balanceSen: bal, bankAccountCode: t.bankAccountCode ?? null };
   });
-  /* On the cash book no card money sits under a bank, so none is left over either. */
   const unassignedTransit = cashbook ? [] : transit.filter((t) => t.bankAccountCode == null || !blockCodes.has(t.bankAccountCode));
 
   const blocks: DailyBankBlock[] = carried.map((a) => {
@@ -300,16 +339,19 @@ export function computeDailyBank(
     let outSen = 0;
     let receipts: DailyBankMovement[] = [];
     let payouts: DailyBankMovement[] = [];
+    let notDeducted: DailyBankNotDeducted[] = [];
     const start = startOf.get(a.account_code) ?? null;
     if (cashbook && start) {
       const f = cashbookFigures(date, start,
         cashbook.receipts.filter((r) => r.account_code === a.account_code),
-        cashbook.payouts.filter((v) => v.credit_account_code === a.account_code));
+        cashbook.payouts.filter((v) => v.credit_account_code === a.account_code),
+        cashbook.transfersIn.filter((t) => t.to_account_code === a.account_code), skipOf, nameOf);
       opening = f.opening;
       inSen = f.inSen;
       outSen = f.outSen;
       receipts = f.received;
       payouts = f.paid;
+      notDeducted = f.notDeducted;
     } else {
       for (const l of byAccount.get(a.account_code) ?? []) {
         const net = Number(l.debit_sen) - Number(l.credit_sen);
@@ -329,8 +371,6 @@ export function computeDailyBank(
           if (net > 0) { inSen += net; receipts.push(move); }
           else if (net < 0) { outSen += -net; payouts.push(move); }
         }
-        // Lines after the board date are ignored: the board answers "as of that
-        // evening", so tomorrow's money must not bleed backwards.
       }
     }
     const closingSen = opening + inSen - outSen;
@@ -354,6 +394,7 @@ export function computeDailyBank(
       transit: own,
       transitSen,
       availableWithTransitSen: closingSen - pendingSen + transitSen,
+      ...(cashbook ? { notDeducted } : {}),
     };
   });
 
@@ -374,7 +415,7 @@ export function computeDailyBank(
     book: cashbook ? 'cashbook' : 'ledger',
     notStarted,
     note: cashbook
-      ? 'The cash book: each bank from its starting balance, plus the receipts typed for it, less the approved vouchers paying out of it on their voucher date (bank charge included). Pending = checked vouchers awaiting approval, on the bank they pay from. Card money swiped but not yet remitted is listed once as on its way, never under a bank and never counted as movable.'
+      ? 'The cash book: each bank from its starting balance, plus the receipts typed for it and the approved transfers into it from another of the company\'s accounts, less the approved vouchers paying out of it on the day each was approved (bank charge included), except one ticked as already in the starting balance. Pending = checked vouchers awaiting approval, on the bank they pay from. Card money swiped but not yet remitted is listed once as on its way, never under a bank and never counted as movable.'
       : 'Computed live from the ledger (posted, non-reversed). Pending = checked vouchers awaiting approval, on the account they pay from; an approved one posts on its own date. Transit money is swiped but not yet remitted - shown under the bank its acquirer pays into, never counted as movable.',
   };
 }

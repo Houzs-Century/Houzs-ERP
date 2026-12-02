@@ -1,6 +1,3 @@
-// The To do's tasks and routines (the owner's Claude Design redesign, batch 2):
-// when a repeating task falls, which occurrence waits now, how a repeat reads,
-// and how tasks land on the page — mine, waiting on others, done today.
 
 import { describe, it, expect } from 'vitest';
 import { occurrenceDays, pendingOccurrence, repeatText, type TodoTask } from './todo-tasks';
@@ -79,10 +76,10 @@ describe('how a repeat reads', () => {
 
 const facts = (over: Partial<TodoFacts>): TodoFacts => ({
   today: '2026-11-02', acquirers: [], lastReportTo: {}, keyedCardDays: {}, cardRows: [], bankAccounts: [], lastStatementTo: {},
-  bankLines: [], lockedLastMonth: [], requests: [], vouchers: [], transfers: [], overdue: [], selfCheck: null, trialBalanceDiffSen: null, stockClose: null, money: null, done: [], problems: [],
+  bankLines: [], lockedLastMonth: [], requests: [], refunds: [], vouchers: [], transfers: [], overdue: [], selfCheck: null, trialBalanceDiffSen: null, stockClose: null, money: null, done: [], problems: [],
   tasks: [], occurrences: {}, remarkCounts: {}, rulesOff: [], groups: [], customRules: [], ...over,
 });
-const MEI: TodoViewer = { id: 7, name: 'Mei Ling', finance: true, checker: true, approver: true, checkerNames: [], approverNames: [] };
+const MEI: TodoViewer = { id: 7, name: 'Mei Ling', finance: true, checker: true, approver: true, checkerNames: [], approverNames: [], refundApprover: true, refundApproverNames: [] };
 const DANIEL: TodoViewer = { ...MEI, id: 9, name: 'Daniel' };
 
 describe('tasks on the page', () => {

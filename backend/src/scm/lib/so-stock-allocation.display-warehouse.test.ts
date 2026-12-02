@@ -76,8 +76,6 @@ function fakeSb(tables: Record<string, Row[]>) {
   return { from, tables } as any;
 }
 
-/* Codes and names are the production ones the probe named, so a reader can put
-   this test next to run 34177208009 without a translation step. */
 const SELLING = 'wh-hq';
 const DISPLAY = 'wh-kl-display';
 const SERVICE = 'wh-kl-service';
@@ -91,6 +89,7 @@ const WAREHOUSES = [
 const world = (opts: {
   warehouse: string; company?: number; group?: string; code?: string;
   poItems?: Row[]; pooledQty?: number; category?: string; lots?: Row[];
+  extra?: Record<string, Row[]>;
 }) => fakeSb({
   warehouses: WAREHOUSES.map((w) => ({ ...w })),
   stock_allocation_recompute_lock: [{ lock_key: 'GLOBAL', locked_by: null, locked_until: null }],
@@ -104,6 +103,7 @@ const world = (opts: {
     item_code: opts.code ?? 'AKEMI BULWARK MATT (K)', item_group: opts.group ?? 'mattress',
     variants: null, qty: 1, warehouse_id: opts.warehouse, stock_status: 'PENDING',
     stock_qty_ready: 0, cancelled: false, allocated_batch_no: null, po_items: opts.poItems ?? [],
+    company_id: opts.company ?? 1,
   }],
   mfg_products: [{
     code: opts.code ?? 'AKEMI BULWARK MATT (K)',
@@ -115,6 +115,7 @@ const world = (opts: {
   v_inventory_lots_open: opts.lots ?? [],
   delivery_orders: [], delivery_order_items: [], delivery_returns: [], delivery_return_items: [],
   purchase_order_items: [], mfg_so_audit_log: [], mfg_so_status_changes: [],
+  ...opts.extra,
 });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- reaches into the fake's own table store, which has no exported type.
@@ -146,10 +147,6 @@ describe('display / showroom / service warehouses are never promised to a custom
   });
 
   test('BOUND MODE does not walk past the gate: a C1 bedframe with its OWN received PO at a display warehouse stays PENDING', async () => {
-    /* The bound pass lights off `purchase_order_items.received_qty` and never
-       consults `inventory_balances`, so filtering the pool alone would leave
-       this path wide open — the exact half-applied shape this repo keeps
-       shipping. */
     const sb = world({
       warehouse: DISPLAY, group: 'bedframe', code: 'JAGER-(Q)',
       category: 'BEDFRAME', poItems: [{ qty: 1, received_qty: 1 }],
@@ -160,10 +157,15 @@ describe('display / showroom / service warehouses are never promised to a custom
     expect(lineOf(sb).stock_qty_ready).toBe(0);
   });
 
-  test('the same bound bedframe at a selling warehouse still lights', async () => {
+  test('the same bound bedframe at a selling warehouse still lights (its unit is on hand there)', async () => {
     const sb = world({
       warehouse: SELLING, group: 'bedframe', code: 'JAGER-(Q)',
       category: 'BEDFRAME', poItems: [{ qty: 1, received_qty: 1 }],
+      extra: {
+        purchase_orders: [{ id: 'po-1', po_number: 'HC-PO-1', company_id: 1 }],
+        purchase_order_items: [{ id: 'poi-1', purchase_order_id: 'po-1', item_code: 'JAGER-(Q)', so_item_id: 'line-1', received_qty: 1, company_id: 1 }],
+        inventory_lots: [{ id: 'lot-1', company_id: 1, warehouse_id: SELLING, item_code: 'JAGER-(Q)', variant_key: '', batch_no: 'HC-PO-1', qty_remaining: 1, received_at: '2026-09-02T00:00:00Z' }],
+      },
     });
     const res = await recomputeSoStockAllocation(sb);
     expect(res.ok).toBe(true);

@@ -48,9 +48,6 @@ export type BlockDef = { key: string; title: string; sections: string[] };
 const sectionsOfType = (type: string): string[] => ACCOUNT_SECTIONS.filter((s) => s.type === type).map((s) => s.section);
 const ALL_SECTIONS: string[] = ACCOUNT_SECTIONS.map((s) => s.section);
 
-/* The blocks a report is made of — the arithmetic's own skeleton, never
-   editable. The layout arranges categories INSIDE a block; the sections say
-   which accounts' money a block reads. */
 export const REPORT_BLOCKS: Record<ReportKey, BlockDef[]> = {
   pnl: [
     { key: 'tradingIncome', title: 'Trading income', sections: ['SALES', 'SALES ADJUSTMENTS'] },
@@ -68,8 +65,6 @@ export const REPORT_BLOCKS: Record<ReportKey, BlockDef[]> = {
     { key: 'otherIncome', title: 'Other income', sections: ['OTHER INCOMES', 'EXTRA-ORDINARY INCOME'] },
     { key: 'expenses', title: 'Expenses', sections: ['EXPENSES'] },
   ],
-  /* One tree for both sides: a receipt and a payment on the same account
-     sit under the same category, whichever way the money moved. */
   rp: [
     { key: 'accounts', title: 'Accounts — receipts and payments', sections: ALL_SECTIONS },
   ],
@@ -89,7 +84,8 @@ export const SIDES: readonly Side[] = ['in', 'out'];
     money splits between the Settlement and the Deposit columns, in whole parts —
     1 : 0 all Settlement, 0 : 1 all Deposit, 1 : 2 a third and two thirds. A category
     without one follows the category above it; with none anywhere above, its lines are
-    not split and print one figure a month. */
+    not split and print one figure a month. An account line may carry its own (owner
+    2026-11-25: 我希望每个都可以自由调), which wins over its category's. */
 export type CashSplit = { settlement: number; deposit: number };
 export const SPLIT_MAX_PART = 99;
 /** Where a line's money goes when the line itself says (a customer's order payment by its kind). */
@@ -100,22 +96,17 @@ export type SettleDeposit = { settlementSen: number; depositSen: number };
 export type LayoutAccount = {
   kind: 'account';
   code: string;
-  /** Cash Flow only: the line's direction (always set on a checked Cash Flow tree). */
   flow?: Flow;
+  split?: CashSplit;
 };
 export type LayoutCategory = {
   kind: 'category';
   id: string;
   label: string;
-  /** The header account the category was born from (Reset finds it again). */
   code?: string;
-  /** Companies that UNTICKED the category — absent means every company shows it. */
   hiddenFor?: number[];
-  /** Cash Flow only: a TOP category's side (sub-categories follow their parent). */
   flow?: Side;
-  /** Cash Flow only: what the category's subtotal line prints ("Total Cash In"); absent = "Total <label>". */
   totalLabel?: string;
-  /** Cash Flow only: its Settlement / Deposit split; absent = the category above's. */
   split?: CashSplit;
   children: LayoutItem[];
 };
@@ -137,14 +128,11 @@ const bySectionThenCode = (sections: string[]) => (a: ChartAccount, b: ChartAcco
   ((SECTION_ORDER.get(sectionOf(a)) ?? sections.indexOf(sectionOf(a))) - (SECTION_ORDER.get(sectionOf(b)) ?? sections.indexOf(sectionOf(b))))
   || a.code.localeCompare(b.code);
 
-/* ── The chart's own tree, as a layout ──────────────────────────────────── */
 export function defaultLayout(report: ReportKey, accounts: ChartAccount[]): Layout {
   const blocks: Record<string, LayoutItem[]> = {};
   for (const block of REPORT_BLOCKS[report]) {
     const mine = accounts.filter((a) => block.sections.includes(sectionOf(a)));
     const codes = new Set(mine.map((a) => a.code));
-    /* A parent outside the block (another section, or gone) makes its child a
-       root here — the section, not the chart's parent line, files an account. */
     const under = new Map<string | null, ChartAccount[]>();
     for (const a of mine) {
       const parent = a.parentCode && codes.has(a.parentCode) && a.parentCode !== a.code ? a.parentCode : null;
@@ -162,8 +150,6 @@ export function defaultLayout(report: ReportKey, accounts: ChartAccount[]): Layo
     };
     const roots = under.get(null) ?? [];
     if (block.sections.length > 1) {
-      /* One category per section, in the chart's order, only where the
-         section has anything to show. */
       blocks[block.key] = block.sections
         .map((s) => ({ kind: 'category' as const, id: `sec:${s}`, label: s, children: roots.filter((a) => sectionOf(a) === s).map((a) => build(a, 1)) }))
         .filter((c) => c.children.length > 0);
@@ -175,17 +161,21 @@ export function defaultLayout(report: ReportKey, accounts: ChartAccount[]): Layo
   return { version: 1, blocks };
 }
 
-/* ── A tree somebody sent, checked and normalised ───────────────────────── */
 export type LayoutCheck = { ok: true; layout: Layout } | { ok: false; reason: string };
 
-/* A category id: the default tree names its section layer after the section
-   itself ("sec:SALES ADJUSTMENTS", "sec:APPROPRIATION A/C"), so spaces, dots
-   and slashes are in — a tree the chart built must always be savable. */
 const ID_RE = /^[A-Za-z0-9:_./ -]{1,64}$/;
 
+/* The Settlement / Deposit split, a category's or an account line's alike (owner 2026-11-09). */
+const splitPart = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= SPLIT_MAX_PART;
+const readSplit = (raw: unknown): CashSplit | null => {
+  const sp = raw as Record<string, unknown> | null;
+  if (!sp || typeof sp !== 'object' || !splitPart(sp.settlement) || !splitPart(sp.deposit) || sp.settlement + sp.deposit === 0) return null;
+  return { settlement: sp.settlement, deposit: sp.deposit };
+};
+const splitRefused = (who: string): string =>
+  `${who}: the Settlement / Deposit split is two whole parts from 0 to ${SPLIT_MAX_PART}, not both 0.`;
+
 export function validateLayout(report: ReportKey, rawIn: unknown): LayoutCheck {
-  /* A Cash Flow tree saved before directions existed is the old two-sided
-     report: read as RECEIPTS (In) over PAYMENTS (Out), never refused. */
   const raw = report === 'rp' ? upgradeCashFlowLayout(rawIn) : rawIn;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, reason: 'The layout must be an object.' };
   const top = raw as { version?: unknown; blocks?: unknown };
@@ -198,7 +188,6 @@ export function validateLayout(report: ReportKey, rawIn: unknown): LayoutCheck {
   const cashFlow = report === 'rp';
   const ids = new Set<string>();
   const codes = new Set<string>();
-  /* Cash Flow: an account's money in and its money out are each placed at most once. */
   const inPlaced = new Set<string>();
   const outPlaced = new Set<string>();
   let count = 0;
@@ -221,7 +210,13 @@ export function validateLayout(report: ReportKey, rawIn: unknown): LayoutCheck {
           if (flow !== 'in' && outPlaced.has(code)) return `${code}'s money out is placed twice.`;
           if (flow !== 'out') inPlaced.add(code);
           if (flow !== 'in') outPlaced.add(code);
-          out.push({ kind: 'account', code, flow });
+          const line: LayoutAccount = { kind: 'account', code, flow };
+          if (o.split !== undefined) {
+            const split = readSplit(o.split);
+            if (!split) return splitRefused(code);
+            line.split = split;
+          }
+          out.push(line);
         } else {
           if (codes.has(code)) return `${code} is placed twice.`;
           codes.add(code);
@@ -257,20 +252,15 @@ export function validateLayout(report: ReportKey, rawIn: unknown): LayoutCheck {
           if (typeof o.flow !== 'string' || !(SIDES as readonly string[]).includes(o.flow)) return `Cash Flow: ${label} must be In or Out.`;
           catSide = o.flow as Side;
         }
-        /* Any category, in any report and at any depth, may name its Total line (owner
-           2026-11-05: L5 with a subtotal under each); unnamed it prints "Total <name>". */
         const tl = typeof o.totalLabel === 'string' ? o.totalLabel.trim() : '';
         if (tl.length > LAYOUT_MAX_LABEL) return `Category ${id}: the subtotal name is longer than ${LAYOUT_MAX_LABEL} characters.`;
         if (tl) totalLabel = tl;
         /* Cash Flow only, at any depth: the Settlement / Deposit split, in whole parts (owner 2026-11-09). */
         let split: CashSplit | undefined;
         if (cashFlow && o.split !== undefined) {
-          const sp = o.split as Record<string, unknown> | null;
-          const part = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= SPLIT_MAX_PART;
-          if (!sp || typeof sp !== 'object' || !part(sp.settlement) || !part(sp.deposit) || sp.settlement + sp.deposit === 0) {
-            return `${label}: the Settlement / Deposit split is two whole parts from 0 to ${SPLIT_MAX_PART}, not both 0.`;
-          }
-          split = { settlement: sp.settlement, deposit: sp.deposit };
+          const sp = readSplit(o.split);
+          if (!sp) return splitRefused(label);
+          split = sp;
         }
         const children = walk(o.children ?? [], depth + 1, `Category ${label}`, cashFlow ? (catSide ?? side) : null);
         if (typeof children === 'string') return children;
@@ -296,43 +286,28 @@ export function validateLayout(report: ReportKey, rawIn: unknown): LayoutCheck {
   return { ok: true, layout: { version: 1, blocks } };
 }
 
-/* ── The period's figures, arranged on the tree ─────────────────────────── */
 export type LaidLine = {
   code: string;
   name: string;
   amountSen: number;
-  /** The row's own key where one code carries several rows (a control
-      account by party, a transfer) — the code when absent. */
   key?: string;
-  /** What to print instead of "code · name". */
   label?: string;
-  /** A figure per money column (Receipts & Payments); amountSen is their total. */
   cells?: Record<string, number>;
-  /** Cash Flow: a sub-heading the line prints under where its account sits (lines of one code
-      sharing it print together under it). */
   group?: { id: string; label: string };
-  /** Cash Flow: the column the line's money goes to whatever its category says (a customer's
-      order payment: Deposit or Settlement by its kind). */
   splitTo?: SplitTo;
+  category?: string;
 };
 export type LaidNode = {
   kind: 'category' | 'account' | 'unassigned' | 'subtotal';
   id: string;
   label: string;
   code?: string;
-  /** The row's key on a line (the drill-down's handle). */
   key?: string;
   amountSen: number;
-  /** % of the report's base (the P&L: sales; the Balance Sheet: total assets), one decimal; null when there is no base. */
   pct: number | null;
-  /** Per-column figures, summed on a category, where the lines carry them. */
   cells?: Record<string, number>;
-  /** Cash Flow: an account line's direction; a top category's or unassigned group's side. */
   flow?: Flow;
-  /** Cash Flow: what a top category's subtotal line prints. */
   totalLabel?: string;
-  /** Cash Flow: the figure in the Settlement and Deposit columns — on a line its category
-      splits, a group whose lines all split, a running subtotal over such groups. */
   sd?: SettleDeposit;
   children: LaidNode[];
 };
@@ -341,6 +316,22 @@ export type LaidNode = {
     rounding every line, subtotal and total share. */
 export const pctOf = (sen: number, baseSen: number | null): number | null =>
   baseSen === null || baseSen === 0 ? null : Math.round((sen / baseSen) * 1000) / 10;
+
+/** Every account code under the layout category `id` (its header account, its lines, its sub-categories'). */
+export const codesUnder = (items: LayoutItem[], id: string, inside = false): string[] => {
+  const out: string[] = [];
+  for (const it of items) {
+    if (it.kind === 'account') {
+      if (inside) out.push(it.code);
+      continue;
+    }
+    if (it.kind === 'subtotal') continue;
+    const hit = inside || it.id === id;
+    if (hit && it.code) out.push(it.code);
+    out.push(...codesUnder(it.children, id, hit));
+  }
+  return out;
+};
 
 const keyOf = (l: LaidLine): string => l.key ?? l.code;
 
@@ -368,7 +359,6 @@ const sumCells = (nodes: LaidNode[]): Record<string, number> | undefined => {
   return any ? out : undefined;
 };
 
-/** The Settlement / Deposit of a group: its nodes' sum while every one of them splits. */
 const sumSd = (nodes: LaidNode[]): SettleDeposit | undefined => {
   if (nodes.length === 0 || nodes.some((n) => !n.sd)) return undefined;
   return nodes.reduce((a, n) => ({ settlementSen: a.settlementSen + n.sd!.settlementSen, depositSen: a.depositSen + n.sd!.depositSen }), { settlementSen: 0, depositSen: 0 });
@@ -423,7 +413,7 @@ export function layOutBlock(items: LayoutItem[], lines: LaidLine[], companyId: n
         out.push(...take(it.code));
         continue;
       }
-      if (it.kind === 'subtotal') continue; // Cash Flow only; laid by layOutCashFlow
+      if (it.kind === 'subtotal') continue;
       if (it.hiddenFor?.includes(companyId)) continue;
       /* A header that booked something itself (older than 父户不记账) prints
          first inside its own category. */
@@ -477,8 +467,6 @@ export const isCashFlowTyped = (items: unknown): boolean =>
     return o.kind === 'subtotal' || (o.kind === 'category' && (o.flow === 'in' || o.flow === 'out'));
   });
 
-/** Whether anything on a tree carries the new editor's marks — a direction,
-    a subtotal name, a subtotal line. A tree with none is from before them. */
 const hasDirections = (items: unknown): boolean =>
   Array.isArray(items) && items.some((it) => {
     if (!it || typeof it !== 'object') return false;
@@ -499,12 +487,38 @@ export function upgradeCashFlowLayout(raw: unknown): unknown {
   return { version: 1, blocks: { accounts: wrapCashFlowSides(items as LayoutItem[]) } };
 }
 
+/** A Cash Flow category an account's money prints directly under. */
+export type CashFlowHome = { id: string; label: string };
+
+/** Cash Flow: the category each account's money in and money out prints directly under for
+    this company, as layOutCashFlow places it — the first placing wins, a header account sits in
+    its own category, an unticked category places nothing. An account the tree does not place
+    (it prints under Unassigned) has no home. */
+export function cashFlowHomes(items: LayoutItem[], companyId: number): { in: Map<string, CashFlowHome>; out: Map<string, CashFlowHome> } {
+  const homes = { in: new Map<string, CashFlowHome>(), out: new Map<string, CashFlowHome>() };
+  const put = (code: string, flow: Flow, home: CashFlowHome): void => {
+    if (flow !== 'out' && !homes.in.has(code)) homes.in.set(code, home);
+    if (flow !== 'in' && !homes.out.has(code)) homes.out.set(code, home);
+  };
+  const walk = (list: LayoutItem[], side: Side, home: CashFlowHome): void => {
+    for (const it of list) {
+      if (it.kind === 'account') { put(it.code, it.flow ?? side, home); continue; }
+      if (it.kind === 'subtotal' || it.hiddenFor?.includes(companyId)) continue;
+      const mine = { id: it.id, label: it.label };
+      if (it.code) put(it.code, side, mine);
+      walk(it.children, side, mine);
+    }
+  };
+  for (const it of items) {
+    if (it.kind !== 'category' || it.hiddenFor?.includes(companyId)) continue;
+    walk(it.children, it.flow ?? 'in', { id: it.id, label: it.label });
+  }
+  return homes;
+}
+
 export type CashFlowLaid = {
-  /** The top level: In/Out categories with their trees, subtotal lines, and the unassigned groups last. */
   nodes: LaidNode[];
-  /** Σ of the In categories (money in less what they show negative) — Total Cash In. */
   inSen: number;
-  /** Σ of the Out categories — Total Cash Out. inSen − outSen = receipts − payments, always. */
   outSen: number;
 };
 
@@ -535,18 +549,30 @@ export function layOutCashFlow(items: LayoutItem[], receipts: LaidLine[], paymen
   };
   const inBy = byCode(receipts);
   const outBy = byCode(payments);
+  const byCategory = (lines: LaidLine[]): Map<string, LaidLine[]> => {
+    const m = new Map<string, LaidLine[]>();
+    for (const l of lines) if (l.category) m.set(l.category, [...(m.get(l.category) ?? []), l]);
+    return m;
+  };
+  const inByCategory = byCategory(receipts);
+  const outByCategory = byCategory(payments);
   const inPlaced = new Set<string>();
   const outPlaced = new Set<string>();
-  /* The id carries the direction: one account's In line and Out line are two lines. */
   const leaf = (l: LaidLine, by: 1 | -1, flow: Flow, split?: CashSplit): LaidNode => {
     const node = laidLineNode({ ...l, amountSen: by * l.amountSen, cells: scaled(l.cells, by) }, null);
     node.id = `${flow}:${node.id}`;
     node.flow = flow;
+    if (l.category) delete node.code;
     const sd = splitOf(node.amountSen, l.splitTo, split);
     if (sd) node.sd = sd;
     return node;
   };
-  /* Lines of one code that share a group print under its sub-heading, in their order. */
+  const takeHere = (id: string, side: Side, split: CashSplit | undefined): LaidNode[] =>
+    ([['in', inByCategory, inPlaced], ['out', outByCategory, outPlaced]] as const).flatMap(([flow, by, placed]) => {
+      const ls = (by.get(id) ?? []).filter((l) => !placed.has(keyOf(l)));
+      for (const l of ls) placed.add(keyOf(l));
+      return ls.map((l) => leaf(l, flow === side ? 1 : -1, flow, split));
+    });
   const grouped = (pairs: Array<{ line: LaidLine; node: LaidNode }>, flow: Flow, code: string): LaidNode[] => {
     const out: Array<LaidNode | { gid: string; label: string; kids: LaidNode[] }> = [];
     for (const { line, node } of pairs) {
@@ -558,7 +584,6 @@ export function layOutCashFlow(items: LayoutItem[], receipts: LaidLine[], paymen
     }
     return out.map((o) => ('gid' in o ? groupNode('category', o.gid, o.label, o.kids, null) : o));
   };
-  /* The lines an account line takes, oriented to its side, split by its category's parts. */
   const take = (code: string, flow: Flow, side: Side, split: CashSplit | undefined): LaidNode[] => {
     if (flow === 'in' || flow === 'out') {
       const placed = flow === 'in' ? inPlaced : outPlaced;
@@ -566,7 +591,6 @@ export function layOutCashFlow(items: LayoutItem[], receipts: LaidLine[], paymen
       for (const l of ls) placed.add(keyOf(l));
       return grouped(ls.map((l) => ({ line: l, node: leaf(l, flow === side ? 1 : -1, flow, split) })), flow, code);
     }
-    /* Net: in − out per row key, oriented to the side. */
     const ins = (inBy.get(code) ?? []).filter((l) => !inPlaced.has(keyOf(l)));
     const outs = (outBy.get(code) ?? []).filter((l) => !outPlaced.has(keyOf(l)));
     for (const l of ins) inPlaced.add(keyOf(l));
@@ -587,15 +611,16 @@ export function layOutCashFlow(items: LayoutItem[], receipts: LaidLine[], paymen
       return { line: src, node };
     }), 'net', code);
   };
-  /* `split`: the parts the category above passes down (owner 2026-11-09). */
+  /* `split`: the parts the category above passes down (owner 2026-11-09); an account
+     line's own parts win over them (owner 2026-11-25). */
   const walk = (list: LayoutItem[], side: Side, split: CashSplit | undefined): LaidNode[] => {
     const out: LaidNode[] = [];
     for (const it of list) {
-      if (it.kind === 'account') { out.push(...take(it.code, it.flow ?? side, side, split)); continue; }
+      if (it.kind === 'account') { out.push(...take(it.code, it.flow ?? side, side, it.split ?? split)); continue; }
       if (it.kind === 'subtotal') continue;
       if (it.hiddenFor?.includes(companyId)) continue;
       const mine = it.split ?? split;
-      const kids: LaidNode[] = [...(it.code ? take(it.code, side, side, mine) : []), ...walk(it.children, side, mine)];
+      const kids: LaidNode[] = [...(it.code ? take(it.code, side, side, mine) : []), ...walk(it.children, side, mine), ...takeHere(it.id, side, mine)];
       if (kids.length === 0) continue;
       const node = groupNode('category', it.id, it.label, kids, null);
       if (it.code) node.code = it.code;
@@ -604,16 +629,15 @@ export function layOutCashFlow(items: LayoutItem[], receipts: LaidLine[], paymen
     }
     return out;
   };
-  /* First pass: the tree, without % — the side totals are only known after. */
   type Top = { node: LaidNode; side: Side | null };
   const tops: Top[] = [];
   for (const it of items) {
-    if (it.kind === 'account') continue; // never on a checked tree
+    if (it.kind === 'account') continue;
     if (it.kind === 'subtotal') { tops.push({ node: { kind: 'subtotal', id: it.id, label: it.label, amountSen: 0, pct: null, children: [] }, side: null }); continue; }
     const side = it.flow ?? 'in';
     if (it.hiddenFor?.includes(companyId)) continue;
-    const kids = walk(it.children, side, it.split);
-    if (kids.length === 0) continue; // nothing in it this period (the hidden own-account transfers)
+    const kids = [...walk(it.children, side, it.split), ...takeHere(it.id, side, it.split)];
+    if (kids.length === 0) continue;
     const node = groupNode('category', it.id, it.label, kids, null);
     node.flow = side;
     node.totalLabel = it.totalLabel ?? `Total ${it.label}`;
@@ -644,7 +668,6 @@ export function layOutCashFlow(items: LayoutItem[], receipts: LaidLine[], paymen
   };
   let running = 0;
   let runningCells: Record<string, number> | undefined;
-  /* The running Settlement / Deposit, while every group above splits; once one does not, no more. */
   let runningSd: SettleDeposit | null = { settlementSen: 0, depositSen: 0 };
   for (const t of tops) {
     if (t.side === null) {

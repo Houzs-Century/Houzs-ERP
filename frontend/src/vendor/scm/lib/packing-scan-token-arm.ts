@@ -1,20 +1,7 @@
 import { authedFetch } from './authed-fetch';
+import { PACKING_QR_MAX_DOS } from './packing-list-queries';
+import type { SheetPart } from './packing-list-split';
 
-// ----------------------------------------------------------------------------
-// armPackingScanToken — fetch the token the printed PACKING LIST's QR encodes.
-//
-// The trip twin of do-scan-token-arm.ts, and the same contract: the token is
-// minted LAZILY by an authenticated endpoint, so a run gains a public page at
-// the moment somebody prints its sheet and not before, and a FAILED MINT PRINTS
-// NO QR rather than falling back to the authed link — a sheet carrying a link
-// only office staff can open is worse than one carrying none, because the driver
-// finds out at the lorry.
-//
-// `tripId` is a REQUIRED argument rather than something read off the row, for
-// the reason the delivery-order twin gives: it keeps the caller naming the run
-// it means, so a renderer reused for something else cannot silently arm the
-// wrong document.
-// ----------------------------------------------------------------------------
 
 /** The run's public scan token, or `null` when it could not be obtained. */
 export async function armPackingScanToken(tripId: string): Promise<string | null> {
@@ -25,7 +12,50 @@ export async function armPackingScanToken(tripId: string): Promise<string | null
     );
     return scanToken ?? null;
   } catch {
-    /* Never block a print on the QR. The operator asked for the sheet. */
+    return null;
+  }
+}
+
+const partQuery = (part: SheetPart | null): Record<string, string> =>
+  (part ? { part: String(part.no), parts: String(part.count) } : {});
+
+/** The public scan token for a packing list printed per lorry per delivery day
+ *  (no trip behind it). `doIds` are the delivery orders printed on the sheet, in
+ *  sheet order; the QR loads exactly those. `null` when it could not be obtained.
+ *  `deliveryDate` is YYYY-MM-DD. Same token for a re-print of the same set. */
+export async function armLorryDayScanToken(input: {
+  lorryPlate: string;
+  deliveryDate: string;
+  doIds: readonly string[];
+  part: SheetPart | null;
+}): Promise<string | null> {
+  const plate = input.lorryPlate.trim();
+  if (!plate || !input.deliveryDate || input.doIds.length === 0 || input.doIds.length > PACKING_QR_MAX_DOS) return null;
+  const qs = new URLSearchParams({ plate, date: input.deliveryDate, doIds: input.doIds.join(','), ...partQuery(input.part) });
+  try {
+    const { scanToken } = await authedFetch<{ scanToken?: string }>(`/trips/lorry-day-scan-token?${qs.toString()}`);
+    return scanToken ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The public scan token for a packing list printed per Delivery Planning region per
+ *  delivery day. `doIds` are the delivery orders printed on it, in sheet order; its scan
+ *  ignores lorries. `null` when it could not be obtained (also for over 60 DOs). */
+export async function armRegionDayScanToken(input: {
+  region: string;
+  deliveryDate: string;
+  doIds: readonly string[];
+  part: SheetPart | null;
+}): Promise<string | null> {
+  const region = input.region.trim();
+  if (!region || !input.deliveryDate || input.doIds.length === 0 || input.doIds.length > PACKING_QR_MAX_DOS) return null;
+  const qs = new URLSearchParams({ region, date: input.deliveryDate, doIds: input.doIds.join(','), ...partQuery(input.part) });
+  try {
+    const { scanToken } = await authedFetch<{ scanToken?: string }>(`/trips/region-day-scan-token?${qs.toString()}`);
+    return scanToken ?? null;
+  } catch {
     return null;
   }
 }

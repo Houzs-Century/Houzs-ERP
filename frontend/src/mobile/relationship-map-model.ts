@@ -29,19 +29,12 @@ import {
   type PoSoCoverageResp,
 } from "../vendor/scm/lib/flow-queries";
 
-/* Identity wording — MUST match the desktop maps verbatim (one-product rule).
-   Desktop sources: DocumentFlowModal.tsx PROVENANCE_TITLE / FLOATING_TITLE and
-   the legend labels; DocumentRelationshipMapModal.tsx pairingTitle. */
 export const PROVENANCE_TITLE = "Bought for — procurement provenance";
 export const FLOATING_TITLE = "Live MRP pairing — recomputed on every view; may change";
 export const PROVENANCE_LEGEND = "Bought for (provenance)";
 export const FLOATING_LEGEND = "Live MRP pairing (floating)";
 export const CHAIN_LEGEND = "Executed chain (anchored history)";
 
-/* Where a tapped node goes on the phone. `so` is the dedicated MobileSODetail
-   screen (keyed by doc_no — document-flow returns doc_no as the SO node id);
-   everything else is the generic module-detail screen keyed by uuid. A node
-   type with no mobile screen (AR payment) maps to null and renders inert. */
 export type FlowDocNav =
   | { kind: "so"; docNo: string }
   | { kind: "module"; moduleKey: string; id: string };
@@ -57,18 +50,13 @@ export type FlowNav = {
 export type MobileMapCard = {
   key: string;
   type: FlowNodeType;
-  /** Stage title, mirroring the desktop TYPE_META titles. */
   title: string;
   label: string;
   status: string | null;
   isAnchor: boolean;
   cancelled: boolean;
-  /** Exists ONLY through the floating overlay (nothing stored) — dashed + "~". */
   floating: boolean;
-  /** Chain parents' labels — named only when the parent stage holds more than
-   *  one node, i.e. exactly when "which parent?" is ambiguous on a phone. */
   fromLabels: string[];
-  /** Any inbound chain edge was a partial transfer. */
   partial: boolean;
   nav: FlowDocNav | null;
 };
@@ -76,25 +64,19 @@ export type MobileMapCard = {
 export type MobileMapPairing = {
   soDocNo: string;
   poLabel: string;
-  identity: "provenance" | "floating";
-  /** Navigate to the SO side of the hop (the PO side is the open document or
-   *  reachable through its own card). */
+  identity: MobilePairingIdentity;
   soNav: FlowDocNav | null;
+  via: string | null;
 };
+export type MobilePairingIdentity = "shipped" | "reserved" | "provenance" | "floating";
 
 export type MobileMapModel = {
-  /** Stage-ordered card groups: sales chain (SO → DO → SI/DR → payment). */
   sales: MobileMapCard[][];
-  /** Stage-ordered card groups: procurement chain (PO → GRN → PI/PR). */
   purchase: MobileMapCard[][];
-  /** The SO ▸ PO hops, provenance rows first, then floating, each sorted. */
   pairings: MobileMapPairing[];
   hasContent: boolean;
 };
 
-/* Which mobile document-detail anchors offer a map. SI/DR/PR and consignment
-   documents stay map-less for now, matching the shipped desktop anchor set
-   (vendor RelationshipMapButton on PO/GRN/PI + the scm-v2 SO/PO/DO modals). */
 export const flowAnchorForModule = (moduleKey: string): FlowNodeType | null => {
   switch (moduleKey) {
     case "mfg-purchase-orders": return "po";
@@ -105,8 +87,6 @@ export const flowAnchorForModule = (moduleKey: string): FlowNodeType | null => {
   }
 };
 
-/* Stage layout — mirrors the desktop TYPE_META columns, split by band. Stage
-   index orders the stacked groups top-to-bottom within each chain section. */
 const SALES_STAGE: Partial<Record<FlowNodeType, number>> = {
   so: 0, cso: 0,
   do: 1, cdo: 1,
@@ -139,9 +119,6 @@ const TYPE_TITLE: Record<FlowNodeType, string> = {
   pcrn: "PC Return",
 };
 
-/* Node type → the generic mobile module screen that renders it (the same
-   MODULE_CONFIGS keys MobileApp routes). AR payments have no screen — they
-   live on their document's Payments card — so they render inert. */
 const NAV_MODULE: Partial<Record<FlowNodeType, string>> = {
   do: "delivery-orders-mfg",
   si: "sales-invoices",
@@ -164,11 +141,9 @@ export const flowDocNav = (node: Pick<FlowNode, "type" | "id">): FlowDocNav | nu
   return moduleKey && node.id ? { kind: "module", moduleKey, id: node.id } : null;
 };
 
-/* The stored SO ▸ PO raise-link edge. `value` fallback: every value edge IS
-   the raise-link, so an older cached response (no linkage) still reads as
-   provenance, never as execution — same rule as the desktop canvases. */
 const isProvenanceEdge = (e: FlowEdge): boolean =>
   e.linkage === "provenance" || (e.linkage == null && e.kind === "value");
+const isGoodsEdge = (e: FlowEdge): boolean => e.linkage === "shipped" || e.linkage === "reserved";
 
 type FlowResp = {
   nodes: FlowNode[];
@@ -181,18 +156,12 @@ export function buildMobileMapModel(
   flow: FlowResp | undefined,
   coverage: PoSoCoverageResp | undefined,
 ): MobileMapModel {
-  /* The floating hop comes from the SAME pinned overlay builder every desktop
-     canvas merges — the model never re-derives "floating" from the coverage
-     rows itself, so it can never disagree with the desktop maps or the
-     Assigned-SO chips (one-engine symmetry). */
   const overlay = buildFloatingOverlay(flow, coverage);
   const nodes = [...(flow?.nodes ?? []), ...overlay.nodes];
   const edges = flow?.edges ?? [];
   const floatingKeys = new Set(overlay.nodes.map((n) => n.key));
   const byKey = new Map(nodes.map((n) => [n.key, n]));
 
-  /* Stage groups. A node type in neither band (unknown future type) is
-     dropped rather than mis-shelved. */
   const sales: MobileMapCard[][] = Array.from({ length: SALES_STAGES }, () => []);
   const purchase: MobileMapCard[][] = Array.from({ length: PURCHASE_STAGES }, () => []);
   const stageOf = new Map<string, { band: "sales" | "purchase"; stage: number }>();
@@ -203,14 +172,10 @@ export function buildMobileMapModel(
     else if (pStage != null) stageOf.set(n.key, { band: "purchase", stage: pStage });
   }
 
-  /* Chain parents per node — stored edges only, EXCLUDING the SO ▸ PO hop
-     (that is the pairing section, never a vertical connector), and only
-     within one band: every non-provenance edge is intra-band by construction
-     (document-flow stamps 'provenance' at the one SO→PO callsite). */
   const chainParents = new Map<string, FlowNode[]>();
   const partialInto = new Set<string>();
   for (const e of edges) {
-    if (isProvenanceEdge(e)) continue;
+    if (isProvenanceEdge(e) || isGoodsEdge(e)) continue;
     const from = byKey.get(e.from);
     if (!from || !byKey.has(e.to)) continue;
     const list = chainParents.get(e.to) ?? [];
@@ -219,8 +184,7 @@ export function buildMobileMapModel(
     if (e.kind === "partial") partialInto.add(e.to);
   }
 
-  /* Group sizes first (fromLabels needs "is the parent stage ambiguous"). */
-  const groupCount = new Map<string, number>(); // `${band}:${stage}` → node count
+  const groupCount = new Map<string, number>();
   for (const { band, stage } of stageOf.values()) {
     const k = `${band}:${stage}`;
     groupCount.set(k, (groupCount.get(k) ?? 0) + 1);
@@ -252,29 +216,36 @@ export function buildMobileMapModel(
   for (const g of sales) g.sort((a, b) => a.label.localeCompare(b.label));
   for (const g of purchase) g.sort((a, b) => a.label.localeCompare(b.label));
 
-  /* The SO ▸ PO hops. Provenance rows come from the stored graph; floating
-     rows are EXACTLY the overlay's edge set. A pair can legitimately appear
-     under both identities (a stored link on one SKU, a live MRP pairing on
-     another) — the desktop draws both edges too, so both rows stay. */
   const pairings: MobileMapPairing[] = [];
   const seen = new Set<string>();
-  const pushPairing = (fromKey: string, toKey: string, identity: "provenance" | "floating") => {
+  const pushPairing = (fromKey: string, toKey: string, identity: MobilePairingIdentity, via: string | null = null) => {
     const so = byKey.get(fromKey);
     const po = byKey.get(toKey);
     if (!so || !po) return;
-    const dedupe = `${identity}|${so.label}|${po.label}`;
+    const dedupe = `${identity}|${so.label}|${po.label}|${via ?? ""}`;
     if (seen.has(dedupe)) return;
     seen.add(dedupe);
-    pairings.push({ soDocNo: so.label, poLabel: po.label, identity, soNav: flowDocNav(so) });
+    pairings.push({ soDocNo: so.label, poLabel: po.label, identity, soNav: flowDocNav(so), via });
   };
+  /* Owner 2026-12-01: where the PO's goods went — the SO of the DO that took
+     them, or the SO holding them — reads before what the PO was bought for. */
+  for (const e of edges) {
+    if (e.linkage === "shipped") {
+      const doNode = byKey.get(e.to);
+      for (const p of chainParents.get(e.to) ?? []) {
+        if (p.type === "so") pushPairing(p.key, e.from, "shipped", doNode?.label ?? null);
+      }
+    } else if (e.linkage === "reserved") pushPairing(e.to, e.from, "reserved");
+  }
   for (const e of edges) {
     if (isProvenanceEdge(e)) pushPairing(e.from, e.to, "provenance");
   }
   for (const e of overlay.edges) pushPairing(e.from, e.to, "floating");
+  const RANK: Record<MobilePairingIdentity, number> = { shipped: 0, reserved: 1, provenance: 2, floating: 3 };
   pairings.sort((a, b) =>
     a.identity === b.identity
       ? a.soDocNo.localeCompare(b.soDocNo) || a.poLabel.localeCompare(b.poLabel)
-      : a.identity === "provenance" ? -1 : 1);
+      : RANK[a.identity] - RANK[b.identity]);
 
   return {
     sales: sales.filter((g) => g.length > 0),

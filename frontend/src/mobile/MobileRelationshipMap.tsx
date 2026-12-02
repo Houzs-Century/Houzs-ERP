@@ -27,7 +27,7 @@ import {
   usePoSoCoverage,
   type FlowNodeType,
 } from "../vendor/scm/lib/flow-queries";
-import { statusLabel, humaniseStatusKey, type StatusDocType } from "../vendor/scm/lib/status-pill";
+import { statusLabel, humaniseStatusKey, type StatusDocType } from "../../../shared/src/vendor/scm/lib/status-pill";
 import {
   buildMobileMapModel,
   CHAIN_LEGEND,
@@ -51,7 +51,6 @@ const cardStatus = (c: MobileMapCard): string => {
   return docType ? statusLabel(docType, c.status) : humaniseStatusKey(c.status);
 };
 
-/* Chip dress — lockstep with ./source-chips.tsx. */
 const chipBase: React.CSSProperties = {
   fontFamily: "monospace", fontSize: 11, fontWeight: 700, color: "var(--hz-c-primary-ink)",
   background: "var(--hz-dk-surface-2, #eef3f1)", border: "1px solid #d7e2de", borderRadius: 5, padding: "1px 6px",
@@ -62,15 +61,15 @@ const mutedChip: React.CSSProperties = {
 const floatingChip: React.CSSProperties = {
   ...mutedChip, background: "transparent", border: "1px dashed #b6c6c0",
 };
+const goodsChip: React.CSSProperties = {
+  ...mutedChip, color: "var(--hz-c-ink)", border: "1px solid #0d9488",
+};
 
 const eyebrowStyle: React.CSSProperties = {
   fontSize: 10, fontWeight: 700, letterSpacing: ".13em", textTransform: "uppercase",
   color: "var(--hz-c-accent)", margin: "2px 2px 8px",
 };
 
-/* One document card. Tappable only when a mobile screen exists AND the shell
-   says this position may open it (nav.can — the same fail-closed gate the menu
-   rows use); everything else renders inert, matching "off, not hide". */
 function MapCard({ card, nav, onClose }: { card: MobileMapCard; nav?: FlowNav; onClose: () => void }) {
   const target = card.nav && nav && nav.can(card.nav) ? card.nav : null;
   const open = target ? () => { onClose(); nav!.open(target); } : undefined;
@@ -114,9 +113,6 @@ function MapCard({ card, nav, onClose }: { card: MobileMapCard; nav?: FlowNav; o
   );
 }
 
-/* The solid vertical connector between consecutive stages — every vertical hop
-   is an execution FK (anchored history); the only non-chain hop, SO ▸ PO, is
-   the pairing section instead. */
 function ChainConnector() {
   return (
     <div aria-hidden title={CHAIN_LEGEND} style={{ display: "flex", flexDirection: "column", alignItems: "center", width: 24, marginLeft: 14 }}>
@@ -147,17 +143,12 @@ function ChainSection({ title, groups, nav, onClose }: {
 
 export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
   type: FlowNodeType;
-  /** document-flow anchor id: the SO doc_no for `so`, the uuid for the rest. */
   id: string;
-  /** Header title — the anchor's document number. Falls back to the id. */
   label?: string;
   onClose: () => void;
-  /** Screen navigation, provided by MobileApp. Absent → every node is inert. */
   nav?: FlowNav;
 }) {
   const flowQ = useDocumentFlow(type, id);
-  /* Coverage ONLY for purchase anchors, on the SAME query key the document
-     detail already fetched — cache hit, zero added load (see file header). */
   const covType = type === "po" || type === "grn" || type === "pi" ? type : null;
   const covQ = usePoSoCoverage(covType, covType ? id : null);
   const model = useMemo(
@@ -201,26 +192,30 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
                 <div style={{ background: "var(--hz-c-surface)", border: "1px solid var(--hz-c-border-subtle)", borderRadius: 12, padding: "4px 12px" }}>
                   {model.pairings.map((p) => {
                     const floating = p.identity === "floating";
-                    const title = floating ? FLOATING_TITLE : PROVENANCE_TITLE;
+                    const goods = p.identity === "shipped" || p.identity === "reserved";
+                    const title = p.identity === "shipped"
+                      ? `Goods shipped on ${p.via ?? "a delivery order"} - this order has the purchase order's goods`
+                      : p.identity === "reserved"
+                        ? "Stock held for this order - the purchase order's goods are on the shelf for it"
+                        : floating ? FLOATING_TITLE : PROVENANCE_TITLE;
+                    const chip = goods ? goodsChip : floating ? floatingChip : mutedChip;
                     const soOpen = p.soNav && nav && nav.can(p.soNav)
                       ? () => { onClose(); nav.open(p.soNav!); }
                       : undefined;
                     return (
-                      <div key={`${p.identity}-${p.soDocNo}-${p.poLabel}`} style={{ padding: "8px 0", borderBottom: "1px solid #f0f2ee" }}>
+                      <div key={`${p.identity}-${p.soDocNo}-${p.poLabel}-${p.via ?? ""}`} style={{ padding: "8px 0", borderBottom: "1px solid #f0f2ee" }}>
                         <div className={floating ? "animate-pulse" : undefined} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
                           <span
                             onClick={soOpen}
                             role={soOpen ? "button" : undefined}
                             title={title}
-                            style={{ ...(floating ? floatingChip : mutedChip), cursor: soOpen ? "pointer" : "default" }}
+                            style={{ ...chip, cursor: soOpen ? "pointer" : "default" }}
                           >
                             {p.soDocNo}{floating ? " ~" : ""}
                           </span>
                           <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>
-                          <span style={floating ? floatingChip : mutedChip} title={title}>{p.poLabel}</span>
+                          <span style={chip} title={title}>{p.poLabel}</span>
                         </div>
-                        {/* No hover on a phone — the identity wording the desktop
-                            carries as a tooltip renders as a visible caption. */}
                         <div style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginTop: 3, lineHeight: 1.4 }}>{title}</div>
                       </div>
                     );
@@ -235,8 +230,6 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
               <div style={{ marginBottom: 16 }}>
                 <div style={eyebrowStyle}>Amendments</div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {/* Display-only on the phone (the amendment job cards are
-                      desktop pages / their own list screens). */}
                   {amendments.map((a) => (
                     <span key={`soa-${a.id}`} style={mutedChip}>
                       {String(a.amendmentNo ?? "").trim() || `Amendment ${a.soDocNo}`}

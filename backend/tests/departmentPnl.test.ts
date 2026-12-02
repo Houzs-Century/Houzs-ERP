@@ -2,8 +2,13 @@
    2026-11-19: an Operation report = his "Operation PNL - Auto" sheet, a G&A report,
    and 「我要可以看全部的，也要可以看单独部门的」). The arithmetic is
    scm/lib/department-pnl.test.ts; pinned here, with made-up figures:
-     • All: every P&L line split across the departments, each block's columns adding
-       up to the P&L's own total, a reversed pair counting nowhere;
+     • All (owner 2026-11-25): every department's own P&L side by side on one basis —
+       Performance (the orders) or Actual (the books) — the selling department paying
+       G&A, Operation (which passes 3% to Logistics) and Setup & dismantle their rates
+       of its sales excluding service, the departments added up, the charges even;
+     • the Exhibition in Performance: the Performance P&L's sales and cost, its own
+       expenses, the commission bills in place of the release, merchandise in place of
+       the terminal charges, the fair transport left to Setup & dismantle;
      • Operation: the DOs by region, 7% of their value, the Logistics P&L's own 3% as
        the logistic expense, the OPERATION CHARGES bill in the month it names, the
        warehouse accounts and the warehouse teams' payroll lines;
@@ -11,7 +16,7 @@
        accounts booked;
      • the two rates: Finance's right only, checked, saved and read back;
      • a figure opened (owner 2026-11-20: 「我希望这里点开也能看」): the lines behind every
-       figure of All, the Exhibition P&L and G&A add up to it, the stock engine's
+       figure of a department's own P&L and G&A add up to it, the stock engine's
        opening stock in place of the ledger's own, nothing of another company's;
        the Operation sheet's rows are its lines added up. */
 
@@ -19,8 +24,10 @@ import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import {
-  departmentLinesHandler, departmentViewHandler, departmentsAllHandler, departmentsGaHandler, departmentsOperationHandler, departmentsPlanHandler, saveDepartmentRateHandler,
+  departmentLinesHandler, departmentUnitHandler, departmentViewHandler, departmentsAllHandler, departmentsGaHandler, departmentsOperationHandler, departmentsPlanHandler,
+  saveDepartmentRateHandler, saveSupplierRebatesHandler,
 } from '../src/scm/routes/acc-departments';
+import { logisticsPnlHandler } from '../src/scm/routes/acc-logistics-pnl';
 
 const CO = 1;
 const account = (account_code: string, account_name: string, section: string, extra: Row = {}): Row => ({
@@ -115,44 +122,97 @@ function harness(sb: ReturnType<typeof world>, perms: string[] = ['scm.payment_v
   app.get('/departments/all', departmentsAllHandler as never);
   app.get('/departments/ga', departmentsGaHandler as never);
   app.get('/departments/operation', departmentsOperationHandler as never);
+  app.get('/departments/unit', departmentUnitHandler as never);
   app.get('/departments/lines', departmentLinesHandler as never);
+  app.get('/logistics/pnl', logisticsPnlHandler as never);
   app.put('/departments/rate', saveDepartmentRateHandler as never);
+  app.put('/departments/rebates', saveSupplierRebatesHandler as never);
   const get = async (path: string) => { const r = await app.request(path); return { status: r.status, body: await r.json() as any }; };
-  const put = async (body: unknown) => {
-    const r = await app.request('/departments/rate', { method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+  const putAt = async (path: string, body: unknown) => {
+    const r = await app.request(path, { method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
     return { status: r.status, body: await r.json() as any };
   };
-  return { get, put };
+  const put = (body: unknown) => putAt('/departments/rate', body);
+  return { get, put, putAt };
 }
 const SEP = '?from=2026-09-01&to=2026-09-30';
 
-describe('GET /departments/all — the whole P&L by department', () => {
-  test("every line split across the company's departments, each block's columns adding up to the P&L's own total", async () => {
-    const { status, body } = await harness(world()).get(`/departments/all${SEP}`);
+const SEP_AND = SEP.replace('?', '&');
+const nodes = (ns: any[]): any[] => ns.flatMap((n: any) => [n, ...nodes(n.children ?? [])]);
+const leaf = (ns: any[], code: string): any => nodes(ns).find((n: any) => n.kind === 'account' && n.code === code);
+
+describe("GET /departments/all — every department's own P&L, side by side (owner 2026-11-25)", () => {
+  const sum = (u: any, keep: (r: any) => boolean) => u.rows.filter(keep).reduce((a: number, r: any) => a + (r.cells['2026-09'] ?? 0), 0);
+  const cell = (u: any, key: string) => u.rows.find((r: any) => r.key === key)?.cells['2026-09'] ?? 0;
+
+  test('Performance (no basis named): the Exhibition on its orders pays G&A and Operation; each column its own view; the charges come out even', async () => {
+    const h = harness(world());
+    const { status, body } = await h.get(`/departments/all${SEP}`);
     expect(status).toBe(200);
-    expect(body.columns.map((x: any) => x.key)).toEqual(['exhibition', 'operation', 'logistics', 'ga']);
-    expect(body.departments.map((x: any) => [x.key, x.view])).toEqual([['exhibition', 'dept'], ['operation', 'operation'], ['logistics', null], ['ga', 'ga']]);
-    const leaf = (block: string, code: string): any => {
-      const walk = (ns: any[]): any[] => ns.flatMap((n: any) => (n.code === code && n.kind === 'account' ? [n] : walk(n.children ?? [])));
-      return walk(body.tree[block])[0];
-    };
-    /* Finance's team G&A, helpers Logistics, the warehouse teams Operation, the line naming no team the selling department. */
-    expect(leaf('expenses', '900-S100').cells).toEqual({ exhibition: 20_000, operation: 120_000, logistics: 50_000, ga: 80_000, none: 0 });
-    expect(leaf('expenses', '900-D100').cells.ga).toBe(200_000);
-    expect(leaf('expenses', '900-R005').cells.operation).toBe(270_000);
-    expect(leaf('expenses', '900-T005').cells.logistics).toBe(150_000);
-    expect(leaf('expenses', '900-B003').cells.exhibition).toBe(400_000);
-    /* Houzs's showroom folds into G&A; a warehouse job ad is Operation's, an account executive's G&A's. */
-    expect(leaf('expenses', '900-R009').cells.ga).toBe(220_000);
-    expect(leaf('expenses', '900-A004').cells).toEqual({ exhibition: 0, operation: 6_000, logistics: 0, ga: 2_500, none: 0 });
-    expect(leaf('otherIncome', '599-0000').cells).toEqual({ exhibition: 0, operation: 70_000, logistics: 40_000, ga: 1_000, none: 0 });
-    expect(leaf('tradingIncome', '501-0000').cells.exhibition).toBe(5_000_000);
-    for (const [block, key] of [['expenses', 'expensesSen'], ['otherIncome', 'otherIncomeSen'], ['tradingIncome', 'tradingIncomeSen']] as const) {
-      const t = body.blockTotals[block];
-      expect(t.exhibition + t.operation + t.logistics + t.ga + t.none).toBe(body.totals[key]);
+    expect(body.basis).toBe('performance');
+    expect(body.departments.map((x: any) => [x.key, x.view])).toEqual([['exhibition', 'dept'], ['operation', 'operation'], ['logistics', 'logistics'], ['ga', 'ga']]);
+    expect(body.branches).toEqual([]);
+    expect(body.rates).toEqual({ gaBp: 800, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp: 0 });
+    /* The order's 2,500,000 (not the books' 5,000,000): 8% to G&A, 7% to Operation. */
+    expect(body.summary.exhibition).toEqual({
+      incomeSen: 2_500_000, costSen: 1_000_000, grossSen: 1_500_000, otherIncomeSen: 0, expensesSen: 420_000, chargesSen: 375_000, profitSen: 705_000,
+    });
+    const own = (await h.get(`/departments/dept?d=exhibition${SEP_AND}`)).body.perMonth[0];
+    expect(body.summary.exhibition.profitSen).toBe(own.netSen);
+    /* Operation: its 7% and what it billed, less the 3% to Logistics and the warehouse (its sheet's rows). */
+    const op = (await h.get(`/departments/unit?u=operation${SEP_AND}`)).body;
+    expect(cell(op, 'from_selling')).toBe(175_000);
+    expect(cell(op, 'to_logistics')).toBe(75_000);
+    expect(body.summary.operation).toEqual({
+      incomeSen: 175_000 + 70_000, costSen: 0, grossSen: 245_000, otherIncomeSen: 0, expensesSen: 576_000, chargesSen: 75_000, profitSen: 245_000 - 75_000 - 576_000,
+    });
+    /* Logistics: the 3% from Operation and Finance's recharges — never its report's own 3% of DO — less the delivery cost. */
+    const lgRep = (await h.get(`/logistics/pnl${SEP}`)).body;
+    const row = (k: string) => lgRep.rows.find((r: any) => r.key === k)?.totalSen ?? 0;
+    const lg = (await h.get(`/departments/unit?u=logistics${SEP_AND}`)).body;
+    expect(cell(lg, 'from_operation')).toBe(75_000);
+    expect(body.summary.logistics).toMatchObject({
+      incomeSen: 75_000 + row('ti_houzs') + row('ti_conts') + row('ti_hookka') + row('ti_2990'), expensesSen: row('total_expense'), chargesSen: 0,
+    });
+    expect(body.summary.logistics.profitSen).toBe(lg.perMonth[0].netSen);
+    /* G&A: 8% of the order's sales excluding service against what it booked. */
+    expect(body.summary.ga).toEqual({ incomeSen: 200_000, costSen: 0, grossSen: 200_000, otherIncomeSen: 0, expensesSen: 507_500, chargesSen: 0, profitSen: -307_500 });
+    /* What the Exhibition pays is what G&A and Operation are paid; what Operation passes on, Logistics is paid. */
+    expect(body.summary.exhibition.chargesSen).toBe(body.summary.ga.incomeSen + cell(op, 'from_selling'));
+    expect(body.summary.operation.chargesSen).toBe(cell(lg, 'from_operation'));
+    for (const k of ['incomeSen', 'costSen', 'grossSen', 'otherIncomeSen', 'expensesSen', 'chargesSen', 'profitSen']) {
+      expect(body.total[k], k).toBe(['exhibition', 'operation', 'logistics', 'ga'].reduce((a, d) => a + body.summary[d][k], 0));
     }
-    /* An expense account with no department is named, never a column. */
     expect(body.unassigned).toEqual({ label: 'No department yet', lines: [{ code: '900-U014', name: '900-U014', amountSen: 20_000 }] });
+    expect(sum(op, (r: any) => r.group === 'expense')).toBe(576_000);
+  });
+
+  test("Actual: the same arithmetic on the selling department's sales as booked", async () => {
+    const h = harness(world());
+    const { body } = await h.get(`/departments/all?dbasis=actual${SEP_AND}`);
+    expect(body.basis).toBe('actual');
+    expect(body.summary.exhibition).toMatchObject({ incomeSen: 5_000_000, expensesSen: 420_000, chargesSen: 400_000 + 350_000 });
+    expect(body.summary.ga).toMatchObject({ incomeSen: 400_000, expensesSen: 507_500 });
+    expect(body.summary.operation).toMatchObject({ incomeSen: 350_000 + 70_000, chargesSen: 150_000 });
+    const own = (await h.get(`/departments/dept?d=exhibition&dbasis=actual${SEP_AND}`)).body;
+    expect(own.basis).toBe('actual');
+    expect(own.orders).toBeNull();
+    expect(body.summary.exhibition.profitSen).toBe(own.perMonth[0].netSen);
+    expect((await h.get(`/departments/all?dbasis=books${SEP_AND}`)).body.error).toBe('bad_basis');
+  });
+
+  test("a shop's departments: the Showroom sells and pays G&A only, on its orders or as booked", async () => {
+    const shop = world({ acc_department_settings: [{ company_id: CO, ga_share_bp: 800, plan: { departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom', operation: 'showroom', logistics: 'showroom' } } }] });
+    const h = harness(shop);
+    const { body } = await h.get(`/departments/all${SEP}`);
+    expect(body.departments.map((x: any) => [x.key, x.view])).toEqual([['showroom', 'dept'], ['ga', 'ga']]);
+    expect(body.summary.showroom).toMatchObject({ incomeSen: 2_500_000, chargesSen: 200_000 });
+    const own = (await h.get(`/departments/dept?d=showroom${SEP_AND}`)).body;
+    expect(own.charges.map((n: any) => n.id)).toEqual(['charge:ga']);
+    expect(body.summary.showroom.profitSen).toBe(own.perMonth[0].netSen);
+    expect(Object.keys(body.summary)).toEqual(['showroom', 'ga']);
+    const actual = (await h.get(`/departments/all?dbasis=actual${SEP_AND}`)).body;
+    expect(actual.summary.showroom).toMatchObject({ incomeSen: 5_000_000, chargesSen: 400_000 });
   });
 
   test("the statements' right only", async () => {
@@ -160,19 +220,136 @@ describe('GET /departments/all — the whole P&L by department', () => {
   });
 });
 
+describe('Setup & dismantle and merchandise (owner 2026-11-25: 1% for the setup and dismantle transport, never the booth setup)', () => {
+  /* Houzs keeps its charge accounts: merchandise 2% in place of the terminal charges, the fair transport for Setup & dismantle. */
+  const fairs = () => world({
+    accounts: [
+      ...ACCOUNTS.map((r) => ({ ...r })),
+      account('503-0000', 'SERVICE INCOME', 'SALES'),
+      account('900-T009', 'TERMINAL INTEREST CHARGES', 'EXPENSES', { department_row: 'exhibition' }),
+      account('900-T031', 'TRANSPORT FAIR (KL, SLG, MLK, JHR, OTHERS)', 'EXPENSES', { department_row: 'exhibition' }),
+    ],
+    v_gl_entries: [
+      ...LEDGER.map((r) => ({ ...r })),
+      gl('503-0000', 0, 200_000, { account_type: 'INCOME' }),
+      gl('900-T009', 7_000, 0, { account_name: 'TERMINAL INTEREST CHARGES' }),
+      gl('900-T031', 30_000, 0, { notes: 'LORRY TO KL FAIR - SETUP' }),
+    ],
+    acc_department_settings: [{
+      company_id: CO, ga_share_bp: 500, operation_income_bp: 700, plan: HOUZS_PLAN,
+      charges: { merchandiseBp: 200, merchandise: ['900-T009'], setupDismantle: ['900-T030', '900-T031'] },
+    }],
+    acc_item_group_accounts: [
+      { company_id: CO, group_code: 'BEDFRAME', sales_account: '501-0000', sales_return_account: '510-0000' },
+      { company_id: CO, group_code: 'SERVICE', sales_account: '503-0000', sales_return_account: '510-0000' },
+    ],
+    mfg_sales_order_items: [
+      { company_id: CO, doc_no: 'HC-SO-1', item_group: 'BEDFRAME', item_code: 'BF-1', qty: 1, total_sen: 2_500_000, unit_cost_sen: 1_000_000, line_cost_sen: 1_000_000, cancelled: false },
+      { company_id: CO, doc_no: 'HC-SO-1', item_group: 'SERVICE', item_code: 'SVC-DELIVERY', qty: 1, total_sen: 100_000, unit_cost_sen: 0, line_cost_sen: 0, cancelled: false },
+    ],
+  });
+
+  test('Performance: the rates of the sales excluding service; merchandise in place of the terminal charges; the fair transport leaves the Exhibition', async () => {
+    const h = harness(fairs());
+    expect((await h.get('/departments/plan')).body.branches).toEqual([{ key: 'setupDismantle', label: 'Setup & dismantle', under: 'logistics' }]);
+    const d = (await h.get(`/departments/dept?d=exhibition${SEP_AND}`)).body;
+    expect(d.perMonth[0]).toMatchObject({ salesSen: 2_600_000, baseSen: 2_500_000, chargesSen: 125_000 + 175_000 + 25_000 });
+    expect(d.charges.map((n: any) => [n.id, n.amountSen])).toEqual([['charge:ga', 125_000], ['charge:operation', 175_000], ['charge:setupDismantle', 25_000]]);
+    const merch = leaf(d.tree.expenses, '900-T009');
+    expect(merch.amountSen).toBe(50_000);
+    expect(merch.label).toBe('Merchandise — 2% of sales excluding service, in place of 900-T009 TERMINAL INTEREST CHARGES (RM 70.00 booked)');
+    expect(leaf(d.tree.expenses, '900-T031')).toBeUndefined();
+    /* Merchandise opens its months at the rate; the fair transport is no longer the Exhibition's. */
+    const m = (await h.get(`/departments/lines?view=dept&d=exhibition&block=expenses&keys=900-T009,900-T031${SEP_AND}`)).body;
+    expect(m.lines.map((l: any) => [l.source, l.accountCode, l.sen])).toEqual([['rate', '900-T009', 50_000]]);
+    /* Setup & dismantle: its 1% less the fair transport as booked (no in-house trip here: the fairs are not reachable). */
+    const sd = (await h.get(`/departments/unit?u=setupDismantle${SEP_AND}`)).body;
+    expect(sd.rows.map((r: any) => [r.key, r.cells['2026-09']])).toEqual([['from_selling', 25_000], ['900-T031', 30_000]]);
+    expect(sd.perMonth[0].netSen).toBe(-5_000);
+    const t031 = (await h.get(`/departments/lines?view=sd&keys=900-T031${SEP_AND}`)).body;
+    expect(t031.lines.map((l: any) => [l.text, l.sen])).toEqual([['LORRY TO KL FAIR - SETUP', 30_000]]);
+    expect((await h.get(`/departments/lines?view=sd&keys=900-B003${SEP_AND}`)).body.error).toBe('bad_keys');
+    const all = (await h.get(`/departments/all${SEP}`)).body;
+    expect(all.summary.setupDismantle).toMatchObject({ incomeSen: 25_000, expensesSen: 30_000, profitSen: -5_000 });
+    expect(all.total.profitSen).toBe(Object.values(all.summary).reduce((a: number, x: any) => a + x.profitSen, 0));
+  });
+
+  test('Actual: the terminal charges as booked, the service income out of the base', async () => {
+    const h = harness(fairs());
+    const d = (await h.get(`/departments/dept?d=exhibition&dbasis=actual${SEP_AND}`)).body;
+    expect(d.perMonth[0]).toMatchObject({ salesSen: 5_200_000, baseSen: 5_000_000, chargesSen: 250_000 + 350_000 + 50_000, expensesSen: 400_000 + 20_000 + 7_000 });
+    expect(leaf(d.tree.expenses, '900-T009').amountSen).toBe(7_000);
+    const lines = (await h.get(`/departments/lines?view=dept&d=exhibition&block=expenses&dbasis=actual&keys=900-T009${SEP_AND}`)).body;
+    expect(lines.lines.map((l: any) => [l.source, l.sen])).toEqual([['ledger', 7_000]]);
+    const ga = (await h.get(`/departments/ga?dbasis=actual${SEP_AND}`)).body;
+    expect(ga.perMonth[0]).toMatchObject({ salesSen: 5_000_000, shareSen: 250_000 });
+  });
+
+  test('a company with no Setup & dismantle has no such P&L; a unit must be one of the three', async () => {
+    const h = harness(world());
+    expect((await h.get(`/departments/unit?u=setupDismantle${SEP_AND}`)).body.error).toBe('bad_department');
+    expect((await h.get(`/departments/unit?u=ga${SEP_AND}`)).body.error).toBe('bad_unit');
+  });
+});
+
+describe('GET /departments/unit — Operation: its rows are the sheet\'s lines added up', () => {
+  test('every row but the charges opens the lines that make it', async () => {
+    const { body } = await harness(world()).get(`/departments/unit?u=operation${SEP_AND}`);
+    for (const r of body.rows.filter((x: any) => x.key !== 'from_selling' && x.key !== 'to_logistics')) {
+      const total = body.lines.filter((l: any) => l.row === r.key).reduce((a: number, l: any) => a + l.cells.PG + l.cells.KL + l.cells.EM, 0);
+      expect(total, r.key).toBe(r.cells['2026-09']);
+    }
+    expect(body.base).toEqual({ '2026-09': 2_500_000 });
+  });
+});
+
 describe('GET /departments/plan and /departments/dept — the company\'s departments, one at a time', () => {
-  test('the Exhibition P&L: the fairs\' sales less what Exhibition booked, month by month', async () => {
+  test("the Exhibition P&L in Performance: the Performance P&L's sales and cost, less what Exhibition booked and what it pays, month by month", async () => {
     const h = harness(world());
     const plan = await h.get('/departments/plan');
     expect(plan.body.departments.map((x: any) => x.label)).toEqual(['Exhibition', 'Operation', 'Logistics', 'G&A']);
     const { status, body } = await h.get(`/departments/dept?d=exhibition&from=2026-09-01&to=2026-09-30`);
     expect(status).toBe(200);
     expect(body.label).toBe('Exhibition');
+    expect(body.basis).toBe('performance');
+    expect(body.orders).toEqual({ counted: 1, notDelivered: 1 });
     expect(body.perMonth).toEqual([{
-      month: '2026-09', salesSen: 5_000_000, costOfSalesSen: 0, grossSen: 5_000_000, otherIncomeSen: 0,
-      expensesSen: 400_000 + 20_000, taxationSen: 0, netSen: 5_000_000 - 420_000,
+      month: '2026-09', salesSen: 2_500_000, costOfSalesSen: 1_000_000, grossSen: 1_500_000, otherIncomeSen: 0,
+      expensesSen: 400_000 + 20_000, taxationSen: 0, chargesSen: 200_000 + 175_000, baseSen: 2_500_000, netSen: 1_500_000 - 420_000 - 375_000,
     }]);
-    expect((await h.get(`/departments/dept?d=showroom${SEP.replace('?', '&')}`)).body.error).toBe('bad_department');
+    expect(body.charges.map((n: any) => [n.id, n.amountSen])).toEqual([['charge:ga', 200_000], ['charge:operation', 175_000]]);
+    expect(body.tree.tradingIncome.map((n: any) => [n.key, n.label, n.amountSen])).toEqual([['order:bedframe', 'Bedframe', 2_500_000]]);
+    expect(body.tree.costOfSales.map((n: any) => [n.key, n.amountSen])).toEqual([['order:bedframe', 1_000_000]]);
+    expect((await h.get(`/departments/dept?d=showroom${SEP_AND}`)).body.error).toBe('bad_department');
+  });
+
+  test("the commission: the month's bills in place of the release, what else is booked on it kept; its lines are the bill and the rest", async () => {
+    const h = harness(world({
+      accounts: [
+        ...ACCOUNTS.map((r) => ({ ...r })),
+        account('900-C003', 'COMMISSION ( EVENT )', 'EXPENSES', { department_row: 'sales' }),
+        account('360-0050', 'PREPAYMENT COMMISSION', 'CURRENT ASSETS', { account_type: 'ASSET' }),
+      ],
+      v_gl_entries: [
+        ...LEDGER.map((r) => ({ ...r })),
+        /* September's commission bill, booked in October; the release of September and its leg on the prepayment; an overriding booked straight. */
+        gl('360-0050', 1_500_000, 0, { account_type: 'ASSET', notes: "REVENUE TEAM PAYROLL TO COLLECT BACK - SEP'26", entry_date: '2026-10-15', source_type: 'API', source_doc_no: 'HC-API-1' }),
+        gl('900-C003', 600_000, 0, { entry_date: '2026-09-30', source_type: 'COMMREL', notes: 'COMMISSION RELEASE - SEP 2026' }),
+        gl('360-0050', 0, 600_000, { account_type: 'ASSET', entry_date: '2026-09-30', source_type: 'COMMREL' }),
+        gl('900-C003', 30_000, 0, { entry_date: '2026-09-20', notes: 'OVERRIDING - SEP' }),
+      ],
+    }));
+    const body = (await h.get(`/departments/dept?d=exhibition${SEP_AND}`)).body;
+    const c003 = leaf(body.tree.expenses, '900-C003');
+    expect(c003.amountSen).toBe(30_000 + 1_500_000);
+    expect(c003.label).toBe('900-C003 COMMISSION ( EVENT ) — the commission bills for Sep 2026, in place of the monthly release');
+    expect(body.perMonth[0].expensesSen).toBe(420_000 + 1_530_000);
+    const lines = (await h.get(`/departments/lines?view=dept&d=exhibition&block=expenses&keys=900-C003${SEP_AND}`)).body;
+    expect(lines.lines.map((l: any) => [l.source, l.accountCode, l.text, l.sen])).toEqual([
+      ['ledger', '900-C003', 'OVERRIDING - SEP', 30_000],
+      ['bill', '360-0050', "REVENUE TEAM PAYROLL TO COLLECT BACK - SEP'26", 1_500_000],
+    ]);
+    expect(lines.totalSen).toBe(c003.amountSen);
   });
 
   test('a company with no Operation department has no Operation sheet', async () => {
@@ -228,11 +405,10 @@ describe('GET /departments/ga — G&A against its share', () => {
 
 describe('GET /departments/lines — the lines behind a figure add up to it', () => {
   const BLOCKS = ['tradingIncome', 'costOfSales', 'otherIncome', 'expenses', 'taxation'] as const;
-  const nodes = (ns: any[]): any[] => ns.flatMap((n: any) => [n, ...nodes(n.children ?? [])]);
   const leaves = (n: any): string[] => (n.kind === 'account' ? [n.key ?? n.code] : (n.children ?? []).flatMap(leaves));
   const keysOf = (n: any) => encodeURIComponent(leaves(n).join(','));
   /* Houzs's books start on 1 September with opening stock; the ledger's own stock line is the P&L's to set aside. */
-  const booked = () => world({
+  const booked = (over: Record<string, Row[]> = {}) => world({
     acc_company_settings: [{ company_id: CO, books_start_date: '2026-09-01', opening_stock: { customer: 300_000 } }],
     v_gl_entries: [
       ...LEDGER.map((r) => ({ ...r })),
@@ -241,34 +417,40 @@ describe('GET /departments/lines — the lines behind a figure add up to it', ()
       gl('900-P001', 1_500, 0, { entry_date: '2026-10-12' }),
       gl('900-S100', 60_000, 0, { notes: "IT SALARY - OCT'26", entry_date: '2026-10-31' }),
     ],
+    ...over,
   });
 
-  test('All: every account, category and block, in every department and the Total', async () => {
-    const h = harness(booked());
-    const all = (await h.get(`/departments/all${SEP}`)).body;
+  /* 2990's plan: its Showroom sells and reads its books, everything else folds into it. */
+  const SHOP_PLAN = { departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom', operation: 'showroom', logistics: 'showroom' } };
+  const shop = () => booked({ acc_department_settings: [{ company_id: CO, ga_share_bp: 800, plan: SHOP_PLAN }] });
+
+  test('a department as booked (the Showroom): every account, category and block, each month and the Total', async () => {
+    const h = harness(shop());
+    const both = '&from=2026-09-01&to=2026-10-31';
+    const months = ['2026-09', '2026-10'];
+    const range = (m: string | null) => (m ? `&from=${m}-01&to=${m === '2026-09' ? '2026-09-30' : '2026-10-31'}` : both);
+    const dept = (await h.get(`/departments/dept?d=showroom&dbasis=actual${both}`)).body;
+    expect(dept.basis).toBe('actual');
     let checked = 0;
     for (const block of BLOCKS) {
-      for (const n of nodes(all.tree[block])) {
-        for (const col of [...all.columns.map((x: any) => x.key), 'none', null]) {
-          const res = await h.get(`/departments/lines?view=all&block=${block}&keys=${keysOf(n)}${col ? `&dept=${col}` : ''}&from=2026-09-01&to=2026-09-30`);
+      for (const n of nodes(dept.tree[block])) {
+        for (const m of [...months, null]) {
+          const res = await h.get(`/departments/lines?view=dept&d=showroom&dbasis=actual&block=${block}&keys=${keysOf(n)}${range(m)}`);
           expect(res.status).toBe(200);
-          const cell = col ? (n.cells?.[col] ?? 0) : n.amountSen;
-          expect(res.body.totalSen, `${block} ${n.id} ${col ?? 'Total'}`).toBe(cell);
+          const cell = m ? (n.cells?.[m] ?? 0) : months.reduce((x, k) => x + (n.cells?.[k] ?? 0), 0);
+          expect(res.body.totalSen, `${block} ${n.id} ${m ?? 'Total'}`).toBe(cell);
           expect(res.body.lines.reduce((x: number, l: any) => x + l.sen, 0)).toBe(cell);
           checked += 1;
         }
       }
     }
-    expect(checked).toBeGreaterThan(40);
-    /* The payroll account's G&A figure: Finance's team line, nothing else. */
-    const pay = await h.get(`/departments/lines?view=all&block=expenses&keys=900-S100&dept=ga${SEP.replace('?', '&')}`);
-    expect(pay.body.lines.map((l: any) => [l.text, l.sen, l.dept])).toEqual([["FINANCE - SALARY - SEP'26", 80_000, 'ga']]);
+    expect(checked).toBeGreaterThan(20);
     /* Opening stock is the books' own, not the ledger's month-close line on the same account. */
-    const stock = await h.get(`/departments/lines?view=all&block=costOfSales&keys=600-0001${SEP.replace('?', '&')}`);
-    expect(stock.body.lines.map((l: any) => [l.source, l.sen, l.dept])).toEqual([['stock_opening', 300_000, 'exhibition']]);
+    const stock = await h.get(`/departments/lines?view=dept&d=showroom&dbasis=actual&block=costOfSales&keys=600-0001${SEP.replace('?', '&')}`);
+    expect(stock.body.lines.map((l: any) => [l.source, l.sen, l.dept])).toEqual([['stock_opening', 300_000, 'showroom']]);
   });
 
-  test("the Exhibition P&L and G&A: each month's figure and the Total, row by row", async () => {
+  test("the Exhibition on its orders and G&A: each month's figure and the Total, row by row; the orders' figures open no ledger line", async () => {
     const h = harness(booked());
     const both = '&from=2026-09-01&to=2026-10-31';
     const months = ['2026-09', '2026-10'];
@@ -278,11 +460,18 @@ describe('GET /departments/lines — the lines behind a figure add up to it', ()
       for (const n of nodes(dept.tree[block])) {
         for (const m of [...months, null]) {
           const res = await h.get(`/departments/lines?view=dept&d=exhibition&block=${block}&keys=${keysOf(n)}${range(m)}`);
+          if (block === 'tradingIncome' || block === 'costOfSales') {
+            expect(res.body.error, `${block} ${n.id}`).toBe('from_orders');
+            continue;
+          }
           const cell = m ? (n.cells?.[m] ?? 0) : months.reduce((x, k) => x + (n.cells?.[k] ?? 0), 0);
           expect(res.body.totalSen, `${block} ${n.id} ${m ?? 'Total'}`).toBe(cell);
         }
       }
     }
+    /* The payroll account's Exhibition figure: the line naming no team, nothing else. */
+    const pay = await h.get(`/departments/lines?view=dept&d=exhibition&block=expenses&keys=900-S100${SEP.replace('?', '&')}`);
+    expect(pay.body.lines.map((l: any) => [l.text, l.sen, l.dept])).toEqual([["GROSS SALARY - SEP'26", 20_000, 'exhibition']]);
     const ga = (await h.get(`/departments/ga?${both.slice(1)}`)).body;
     for (const n of nodes(ga.tree)) {
       for (const m of [...months, null]) {
@@ -300,8 +489,8 @@ describe('GET /departments/lines — the lines behind a figure add up to it', ()
     const res = await h.get(`/departments/lines?view=ga&keys=900-P001${SEP.replace('?', '&')}`);
     expect(res.body.lines.map((l: any) => l.id)).not.toContain('other-co');
     expect(res.body.totalSen).toBe(5_000);
-    const all = await h.get(`/departments/lines?view=all&block=expenses&keys=900-P001${SEP.replace('?', '&')}`);
-    expect(all.body.totalSen).toBe(5_000);
+    const own = await h.get(`/departments/lines?view=dept&d=ga&block=expenses&keys=900-P001${SEP.replace('?', '&')}`);
+    expect(own.body.totalSen).toBe(5_000);
   });
 
   test('the statements\' right only; a view, a block, a department and accounts that make sense', async () => {
@@ -309,9 +498,12 @@ describe('GET /departments/lines — the lines behind a figure add up to it', ()
     const h = harness(world());
     const q = SEP.replace('?', '&');
     expect((await h.get(`/departments/lines?view=operation&keys=900-P001${q}`)).body.error).toBe('bad_view');
+    expect((await h.get(`/departments/lines?view=ga&dbasis=orders&keys=900-P001${q}`)).body.error).toBe('bad_basis');
+    /* All is the departments' own P&Ls side by side: a department's figures open in its own view. */
+    expect((await h.get(`/departments/lines?view=all&block=expenses&keys=900-P001${q}`)).body.error).toBe('bad_view');
     expect((await h.get(`/departments/lines?view=ga${q}`)).body.error).toBe('bad_keys');
-    expect((await h.get(`/departments/lines?view=all&block=assets&keys=900-P001${q}`)).body.error).toBe('bad_block');
-    expect((await h.get(`/departments/lines?view=all&block=expenses&dept=showroom&keys=900-P001${q}`)).body.error).toBe('bad_department');
+    expect((await h.get(`/departments/lines?view=dept&d=ga&block=assets&keys=900-P001${q}`)).body.error).toBe('bad_block');
+    expect((await h.get(`/departments/lines?view=dept&d=showroom&block=expenses&keys=900-P001${q}`)).body.error).toBe('bad_department');
     expect((await h.get(`/departments/lines?view=dept&d=logisticsx&block=expenses&keys=900-P001${q}`)).body.error).toBe('bad_department');
   });
 
@@ -329,7 +521,7 @@ describe('GET /departments/lines — the lines behind a figure add up to it', ()
   });
 });
 
-describe("Finance's two rates", () => {
+describe("Finance's rates", () => {
   test('the money right only; a percentage from 0 to 100; saved and read back', async () => {
     const sb = world();
     expect((await harness(sb, ['scm.access']).put({ dept: 'ga', pct: 10 })).status).toBe(403);
@@ -343,11 +535,186 @@ describe("Finance's two rates", () => {
     const op = await h.get(`/departments/operation${SEP}`);
     expect(op.body.perMonth[0].rows.do_income).toEqual({ PG: 65_000, KL: 195_000, EM: 0 });
     expect(op.body.rows.find((r: any) => r.key === 'do_income').label).toBe('6.5% Income from Delivery Order');
+    /* Merchandise's rate sits with its accounts: saving it keeps them. */
+    expect((await h.put({ dept: 'merchandise', pct: 2.5 })).body).toEqual({ ok: true, dept: 'merchandise', bp: 250 });
+    expect((await h.get(`/departments/dept?d=exhibition${SEP_AND}`)).body.rates.merchandiseBp).toBe(250);
+  });
+
+  test("merchandise's rate keeps the accounts it stands in for", async () => {
+    const sb = world({ acc_department_settings: [{ company_id: CO, plan: HOUZS_PLAN, charges: { merchandiseBp: 200, merchandise: ['900-T009'], setupDismantle: ['900-T031'] } }] });
+    const h = harness(sb);
+    expect((await h.put({ dept: 'merchandise', pct: 3 })).body.bp).toBe(300);
+    const plan = (await h.get('/departments/plan')).body;
+    expect(plan.branches.map((b: any) => b.key)).toEqual(['setupDismantle']);
+    expect((await h.get(`/departments/all${SEP}`)).body.rates.merchandiseBp).toBe(300);
   });
 
   test('a From after the To, or more than 24 months, is refused', async () => {
     const h = harness(world());
     expect((await h.get('/departments/ga?from=2026-09-30&to=2026-09-01')).status).toBe(400);
     expect((await h.get('/departments/operation?from=2024-01-01&to=2026-09-30')).status).toBe(400);
+  });
+});
+
+describe('a supplier\'s rebates, estimated in the Exhibition\'s Performance P&L (owner 2026-11-27: 「做设定框」)', () => {
+  /* A made-up supplier and its made-up terms: a sponsor rebate of 12% leaving out ALPHA and
+     accessories, a sales rebate of 2% / 4% / 6% from RM 80,000 / 160,000 / 240,000 on the
+     purchases less the display sets, a 40% display discount. */
+  const RULE = {
+    supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1200, namedWords: ['ALPHA'], accessoryWords: ['PILLOW'],
+    salesTiers: [{ fromSen: 8_000_000, bp: 200 }, { fromSen: 16_000_000, bp: 400 }, { fromSen: 24_000_000, bp: 600 }], displayDiscountBp: 4000,
+  };
+  const pi = (id: string, invoice_date: string, status: string, over: Row = {}): Row => ({
+    id, company_id: CO, supplier_id: 'sup-r', invoice_number: `PI-${id}`, invoice_date, status, ...over,
+  });
+  const pii = (id: string, purchase_invoice_id: string, item_code: string, material_name: string, line_total_sen: number, over: Row = {}): Row => ({
+    id, company_id: CO, purchase_invoice_id, item_code, material_name, description: null, line_total_sen, ...over,
+  });
+  const scn = (id: string, status: string, reason: string, total_sen: number): Row => ({
+    id, company_id: CO, kind: 'SCN', status, supplier_id: 'sup-r', note_number: `SCN-${id}`, note_date: '2026-09-25', total_sen, reason,
+  });
+  const po = (id: string, po_date: string, status: string, over: Row = {}): Row => ({
+    id, company_id: CO, supplier_id: 'sup-r', po_number: `HC-PO-${id}`, po_date, status, ...over,
+  });
+  const poi = (id: string, purchase_order_id: string, qty: number, unit_price_sen: number, discount_sen: number, over: Row = {}): Row => ({
+    id, company_id: CO, purchase_order_id, item_code: 'RC-MAT-K', material_name: 'RC MATTRESS K', qty, unit_price_sen, discount_sen, ...over,
+  });
+  const rebates = (rules: unknown) => world({
+    acc_department_settings: [{ company_id: CO, ga_share_bp: 800, operation_income_bp: 700, plan: HOUZS_PLAN, supplier_rebates: rules }],
+    suppliers: [
+      { id: 'sup-r', company_id: CO, code: '400-R001', name: 'REBATE CO' },
+      { id: 'sup-elsewhere', company_id: 2, code: '400-R009', name: 'ANOTHER COMPANY\'S' },
+    ],
+    purchase_invoices: [
+      pi('p1', '2026-09-05', 'POSTED'),
+      pi('p2', '2026-09-20', 'CANCELLED'),
+      pi('p3', '2026-09-21', 'DRAFT'),
+      pi('p4', '2026-10-02', 'PAID'),
+      pi('px', '2026-09-05', 'POSTED', { company_id: 2, supplier_id: 'sup-elsewhere' }),
+    ],
+    purchase_invoice_items: [
+      pii('i1', 'p1', 'RC-MAT-K', 'RC MATTRESS K', 30_000_000),
+      pii('i2', 'p1', 'RC-ALPHA-Q', 'RC ALPHA MATTRESS Q', 5_000_000),
+      pii('i3', 'p1', 'RC-PIL', 'RC COOL CUSHION', 2_000_000),
+      pii('i4', 'p2', 'RC-MAT-K', 'RC MATTRESS K', 9_000_000),
+      pii('i5', 'p3', 'RC-MAT-K', 'RC MATTRESS K', 8_000_000),
+      pii('i6', 'p4', 'RC-MAT-K', 'RC MATTRESS K', 6_000_000),
+      pii('ix', 'px', 'RC-MAT-K', 'RC MATTRESS K', 7_000_000, { company_id: 2 }),
+    ],
+    mfg_products: [
+      { company_id: CO, code: 'RC-MAT-K', category: 'MATTRESS' },
+      { company_id: CO, code: 'RC-ALPHA-Q', category: 'MATTRESS' },
+      { company_id: CO, code: 'RC-PIL', category: 'ACCESSORY' },
+    ],
+    ap_invoices: [{ id: 'a1', company_id: CO, supplier_id: 'sup-r', invoice_number: 'API-1', invoice_date: '2026-09-12', status: 'PAID' }],
+    ap_invoice_lines: [
+      { id: 'al1', company_id: CO, invoice_id: 'a1', description: 'RC SOFT PILLOW', amount_sen: 1_000_000 },
+      { id: 'al2', company_id: CO, invoice_id: 'a1', description: 'RC MATTRESS SS', amount_sen: 4_000_000 },
+    ],
+    acc_credit_notes: [
+      scn('n1', 'POSTED', 'DISPLAY DISCOUNT - SEP', 1_000_000),
+      scn('n2', 'DRAFT', 'DISPLAY DISCOUNT - SEP', 500_000),
+      scn('n3', 'POSTED', 'SALES REBATE - SEP', 3_000_000),
+    ],
+    purchase_orders: [
+      po('o1', '2026-09-08', 'RECEIVED'),
+      po('o2', '2026-09-15', 'CANCELLED'),
+      po('o3', '2026-09-16', 'DRAFT'),
+      po('o4', '2026-10-03', 'SUBMITTED'),
+      po('ox', '2026-09-08', 'RECEIVED', { company_id: 2, supplier_id: 'sup-elsewhere' }),
+    ],
+    purchase_order_items: [
+      poi('d1', 'o1', 1, 2_000_000, 800_000),
+      poi('d2', 'o1', 1, 1_000_000, 399_950),
+      poi('d3', 'o1', 2, 500_000, 100_000),
+      poi('d4', 'o1', 1, 900_000, 0),
+      poi('d5', 'o2', 1, 2_000_000, 800_000),
+      poi('d6', 'o3', 1, 2_000_000, 800_000),
+      poi('d7', 'o4', 1, 2_000_000, 800_000),
+      poi('dx', 'ox', 1, 2_000_000, 800_000, { company_id: 2 }),
+    ],
+  });
+  /* September: bills RM 420,000 (the posted invoice's RM 370,000, the AP invoice's RM 50,000; the
+     cancelled, the draft, October's and another company's left out); ALPHA RM 50,000 and
+     accessories RM 30,000 (the product's category, the AP line's PILLOW) off the sponsor's
+     base = RM 340,000 → 12% = RM 40,800; the posted display note RM 10,000 ÷ 40% = display
+     sets RM 25,000 off the sales base = RM 395,000, past RM 240,000 → 6% = RM 23,700.
+     The display discount on September's POs (owner 2026-11-28: the PO's own discount): the
+     received PO's two lines at 40% off — RM 8,000 and RM 3,999.50, a sen-rounded 40% — and
+     not its 10% line, its undiscounted line, the cancelled or the draft PO, October's or
+     another company's = RM 11,999.50. */
+  const SPONSOR = 4_080_000;
+  const SALES = 2_370_000;
+  const DISPLAY = 1_199_950;
+  const figure = (tree: any, id: string) => nodes(tree.otherIncome).find((n: any) => n.id === id);
+
+  test('Performance: the estimates under the Exhibition\'s other income, and the rules it keeps; Actual and a company without rules have none', async () => {
+    const h = harness(rebates([RULE]));
+    const perf = await h.get(`/departments/dept?d=exhibition&dbasis=performance${SEP_AND}`);
+    expect(perf.status).toBe(200);
+    expect(figure(perf.body.tree, 'rebate:400-R001:sponsor')).toMatchObject({ cells: { '2026-09': SPONSOR }, label: expect.stringContaining('REBATE CO sponsor rebate (estimate)') });
+    expect(figure(perf.body.tree, 'rebate:400-R001:sales')).toMatchObject({ cells: { '2026-09': SALES } });
+    expect(figure(perf.body.tree, 'rebate:400-R001:display')).toMatchObject({
+      cells: { '2026-09': DISPLAY }, label: "REBATE CO display discount (estimate) — 40% off the display sets on the month's POs",
+    });
+    expect(perf.body.rebateRules).toEqual([RULE]);
+    const none = await harness(world()).get(`/departments/dept?d=exhibition&dbasis=performance${SEP_AND}`);
+    expect(none.body.rebateRules).toEqual([]);
+    expect(perf.body.perMonth[0].otherIncomeSen - none.body.perMonth[0].otherIncomeSen).toBe(SPONSOR + SALES + DISPLAY);
+    expect(perf.body.perMonth[0].netSen - none.body.perMonth[0].netSen).toBe(SPONSOR + SALES + DISPLAY);
+    expect(figure(none.body.tree, 'rebate:400-R001:sponsor')).toBeUndefined();
+    const actual = await h.get(`/departments/dept?d=exhibition&dbasis=actual${SEP_AND}`);
+    for (const kind of ['sponsor', 'sales', 'display']) expect(figure(actual.body.tree, `rebate:400-R001:${kind}`)).toBeUndefined();
+  });
+
+  test('All: the Exhibition\'s column carries them; the other departments do not', async () => {
+    const withRules = await harness(rebates([RULE])).get(`/departments/all?dbasis=performance${SEP_AND}`);
+    const without = await harness(world()).get(`/departments/all?dbasis=performance${SEP_AND}`);
+    expect(withRules.status).toBe(200);
+    expect(withRules.body.summary.exhibition.otherIncomeSen - without.body.summary.exhibition.otherIncomeSen).toBe(SPONSOR + SALES + DISPLAY);
+    expect(withRules.body.summary.ga).toEqual(without.body.summary.ga);
+    expect(withRules.body.total.profitSen - without.body.total.profitSen).toBe(SPONSOR + SALES + DISPLAY);
+  });
+
+  test('a figure opened: the rebates\' working month by month, the display discount PO line by PO line, adding up to it', async () => {
+    const h = harness(rebates([RULE]));
+    const r = await h.get(`/departments/lines?view=dept&dbasis=performance&block=otherIncome&d=exhibition${SEP_AND}&keys=rebate:400-R001:sponsor,rebate:400-R001:sales,rebate:400-R001:display`);
+    expect(r.status).toBe(200);
+    expect(r.body.totalSen).toBe(SPONSOR + SALES + DISPLAY);
+    expect(r.body.lines.map((l: any) => [l.id, l.accountCode, l.accountName, l.source, l.sen])).toEqual([
+      ['rebate:400-R001:sales:2026-09', '400-R001', 'REBATE CO sales rebate (estimate)', 'rate', SALES],
+      ['rebate:400-R001:sponsor:2026-09', '400-R001', 'REBATE CO sponsor rebate (estimate)', 'rate', SPONSOR],
+      ['rebate:400-R001:display:d1', '400-R001', 'REBATE CO display discount (estimate)', 'rate', 800_000],
+      ['rebate:400-R001:display:d2', '400-R001', 'REBATE CO display discount (estimate)', 'rate', 399_950],
+    ]);
+    const sponsor = r.body.lines.find((l: any) => l.id === 'rebate:400-R001:sponsor:2026-09');
+    expect(sponsor.text).toBe("12% of RM 340,000.00: the month's REBATE CO bills RM 420,000.00, less ALPHA RM 50,000.00 and accessories RM 30,000.00");
+    expect(r.body.lines.find((l: any) => l.id === 'rebate:400-R001:display:d1')).toMatchObject({
+      day: '2026-09-08', month: '2026-09', ref: 'HC-PO-o1', text: 'RC-MAT-K RC MATTRESS K: 40% off RM 20,000.00',
+    });
+    const one = await h.get(`/departments/lines?view=dept&dbasis=performance&block=otherIncome&d=exhibition${SEP_AND}&keys=rebate:400-R001:sales`);
+    expect(one.body.totalSen).toBe(SALES);
+    const display = await h.get(`/departments/lines?view=dept&dbasis=performance&block=otherIncome&d=exhibition${SEP_AND}&keys=rebate:400-R001:display`);
+    expect(display.body.totalSen).toBe(DISPLAY);
+  });
+
+  test('PUT /departments/rebates: Finance\'s right; checked; a supplier must be the company\'s; the list saved whole and read back', async () => {
+    const sb = rebates(null);
+    expect((await harness(sb, ['scm.access']).putAt('/departments/rebates', { rules: [RULE] })).status).toBe(403);
+    const h = harness(sb);
+    const bad = await h.putAt('/departments/rebates', { rules: [{ ...RULE, sponsorBp: 0, salesTiers: [], displayDiscountBp: 0 }] });
+    expect(bad.status).toBe(400);
+    expect(bad.body.message).toBe('400-R001 earns nothing — give a sponsor rebate rate, a sales rebate tier or a display discount.');
+    const elsewhere = await h.putAt('/departments/rebates', { rules: [{ ...RULE, supplierCode: '400-R009' }] });
+    expect(elsewhere.status).toBe(400);
+    expect(elsewhere.body.error).toBe('unknown_supplier');
+    const ok = await h.putAt('/departments/rebates', { rules: [{ ...RULE, supplierCode: '400-r001' }] });
+    expect(ok.status).toBe(200);
+    expect(sb.tables.acc_department_settings[0]!.supplier_rebates).toEqual([RULE]);
+    const read = await h.get(`/departments/dept?d=exhibition&dbasis=performance${SEP_AND}`);
+    expect(read.body.rebateRules).toEqual([RULE]);
+    expect(figure(read.body.tree, 'rebate:400-R001:sponsor').cells).toEqual({ '2026-09': SPONSOR });
+    expect((await h.putAt('/departments/rebates', { rules: [] })).status).toBe(200);
+    expect(sb.tables.acc_department_settings[0]!.supplier_rebates).toBeNull();
   });
 });

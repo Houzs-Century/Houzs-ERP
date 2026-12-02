@@ -5,7 +5,9 @@
 // 刷卡的transaction，然后差额就直接去terminal charges」). The difference is what the
 // bank did not pay of the card payments; the server books it to the charges
 // account and decides again on its own (backend acc/bank-card-match), so this is
-// only the screen saying it first.
+// only the screen saying it first. Cash ticked here (owner 2026-11-30: recon 时也
+// 要包括cash) goes into the bank whole: the cap reads the card payments alone,
+// and a credit short of the cash ticked is a wrong tick.
 // ----------------------------------------------------------------------------
 
 import type { BankCardPayment, BankLine } from './bank-queries';
@@ -13,9 +15,7 @@ import { fmt } from './settlement-ui';
 
 export type CardPickState = {
   ok: boolean;
-  /** Entries + card payments − the movement: what goes to the charges account. */
   differenceSen: number;
-  /** The difference as a percentage of the card payments, to two places. */
   pct: number;
   message: string;
 };
@@ -24,6 +24,7 @@ const pctOf = (sen: number, of: number): number => (of > 0 ? Math.round((sen * 1
 
 export function cardPickState(p: {
   lines: readonly BankLine[];
+  entryCount: number;
   entriesSen: number;
   cards: readonly BankCardPayment[];
   maxChargePct: number;
@@ -31,26 +32,30 @@ export function cardPickState(p: {
   feeProblem: string | null;
 }): CardPickState {
   const cardsSen = p.cards.reduce((s, c) => s + c.amountSen, 0);
+  const cardOnlySen = p.cards.filter((c) => c.kind !== 'cash').reduce((s, c) => s + c.amountSen, 0);
   const lineSen = p.lines.reduce((s, l) => s + l.amount_sen, 0);
   const differenceSen = p.entriesSen + cardsSen - lineSen;
-  const pct = pctOf(differenceSen, cardsSen);
+  const pct = pctOf(differenceSen, cardOnlySen);
   const no = (message: string): CardPickState => ({ ok: false, differenceSen, pct, message });
-  if (p.lines.length !== 1) return no('Tick the one movement that paid these card payments in.');
-  const line = p.lines[0]!;
-  if (!(line.amount_sen > 0)) return no('Only money coming in can take card payments in.');
-  if (line.kind === 'QR' || line.kind.startsWith('PAYOUT')) {
-    return no('This is a merchant\'s own payout — it is booked against its report, not against card payments.');
+  const cashCount = p.cards.filter((c) => c.kind === 'cash').length;
+  const onlyCash = cashCount === p.cards.length;
+  const noun = cashCount === 0 ? 'card payments' : onlyCash ? 'cash payments' : 'card and cash payments';
+  if (p.lines.length === 0) return no(onlyCash ? 'Tick the movement(s) that banked this cash.' : `Tick the one movement that paid these ${noun} in.`);
+  /* Owner 2026-11-30 (一张单的现金可以对两次存款): several deposits may bank one payment's cash —
+     cash alone, with no entries, as the server takes it. */
+  if (p.lines.length > 1 && !onlyCash) return no(`Tick the one movement that paid these ${noun} in — several movements take in cash only.`);
+  if (p.lines.length > 1 && p.entryCount > 0) return no('Several movements take cash in on their own — untick the entries and match them separately.');
+  if (p.lines.some((l) => !(l.amount_sen > 0))) return no('Only money coming in can take card or cash payments in.');
+  if (p.lines.some((l) => l.kind === 'QR' || l.kind.startsWith('PAYOUT'))) {
+    return no('This is a merchant\'s own payout — it is booked against its report, not against card or cash payments.');
   }
-  if (!p.feeAccount) return no(p.feeProblem ?? 'There is no charges account for the difference.');
   if (differenceSen < 0) return no(`The bank received ${fmt(-differenceSen)} more than ticked — that is not a charge.`);
-  if (differenceSen * 100 > p.maxChargePct * cardsSen) {
-    return no(`${fmt(differenceSen)} is ${pct}% of the card payments — more than ${p.maxChargePct}% means a tick is wrong.`);
+  if (differenceSen === 0) return { ok: true, differenceSen, pct, message: 'The totals agree — no charge.' };
+  if (cardOnlySen === 0) return no(`The bank received ${fmt(differenceSen)} less than ticked — cash goes into the bank whole, so tick only what this money is.`);
+  if (!p.feeAccount) return no(p.feeProblem ?? 'There is no charges account for the difference.');
+  if (differenceSen * 100 > p.maxChargePct * cardOnlySen) {
+    return no(`${fmt(differenceSen)} is ${pct}% of the card payments — more than ${p.maxChargePct}% means a tick is wrong (cash takes no charge).`);
   }
   const account = `${p.feeAccount.code}${p.feeAccount.name ? ` ${p.feeAccount.name}` : ''}`;
-  return {
-    ok: true, differenceSen, pct,
-    message: differenceSen === 0
-      ? 'The totals agree — no charge.'
-      : `${fmt(differenceSen)} (${pct}% of the card payments) goes to ${account}.`,
-  };
+  return { ok: true, differenceSen, pct, message: `${fmt(differenceSen)} (${pct}% of the card payments) goes to ${account}.` };
 }

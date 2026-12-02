@@ -12,7 +12,6 @@
 import { extractRefTokens, parseSalesReport, reportDateFor, summaryTotalOf } from "../../scm/shared/sales-report-parse";
 
 export type BillRow = {
-  /** `${source_activity_id}:${line}` — stable for as long as the message is. */
   key: string;
   ref_raw: string;
   ref_token: string;
@@ -41,7 +40,6 @@ export type NoteRow = {
 export type ReportSummary = {
   activity_id: number;
   total_sen: number;
-  /** Sum of the message's day lines; null when it has none. */
   days_sen: number | null;
   created_at: string | null;
 };
@@ -82,13 +80,22 @@ export function collectReport(
         });
       }
       contributing.add(n.id);
+      /* All-in-one paste (owner 2026-11-24, Ziyun SCCC + Sally MITC):
+         one long message carries every day's bills AND a day-by-day summary
+         with its grand "Total ... RM..." at the bottom. Before this, the
+         `continue` above skipped the summary and the event stayed on "No chat
+         sales report" even though the chat held the full figure. When the
+         same message carries day lines and a Total, use that Total — the
+         grand total of a self-contained report that the floor pasted as one. */
+      if (parsed.days.length > 0 && parsed.total_sen != null && parsed.total_sen > 0) {
+        const days_sen = parsed.days.reduce((s, d) => s + d.amount_sen, 0);
+        summary = { activity_id: n.id, total_sen: parsed.total_sen, days_sen, created_at: n.created_at };
+      }
       continue;
     }
     const s = summaryTotalOf(parsed);
     if (s) summary = { activity_id: n.id, total_sen: s.total_sen, days_sen: s.days_sen, created_at: n.created_at };
   }
-  /* A message whose every bill was overtaken by a later message no longer
-     contributes; the chat should not mark it as counted. */
   const bills = [...byToken.values()].sort(
     (a, b) => (b.report_date ?? "").localeCompare(a.report_date ?? "") || a.ref_token.localeCompare(b.ref_token),
   );
@@ -96,9 +103,6 @@ export function collectReport(
   return { bills, report_activity_ids: [...contributing].filter((id) => live.has(id)), summary };
 }
 
-/** A report posted again to fix a typo replaces the first: same day, as many bills,
- *  and at least half of the earlier message's repeat, so the mistyped bill goes with
- *  it. A later message correcting one bill, or of new bills, adds to it. */
 function dropCorrected(byToken: Map<string, BillRow>, tokens: ReadonlySet<string>, reportDate: string | null): void {
   if (reportDate === null) return;
   const bySource = new Map<number, BillRow[]>();
@@ -145,10 +149,7 @@ export type BillMatch = {
   so_project_id: number | null;
   so_salesperson_id: string | null;
   so_amount_sen: number | null;
-  /** The order exists but is linked to ANOTHER event — the rep picked the
-   *  wrong fair and is asked to amend it. */
   other_event: boolean;
-  /** The order exists and is linked to no event at all. */
   unlinked: boolean;
 };
 
@@ -187,7 +188,10 @@ export type BillTotals = {
    (Sales Director, yzhe212@gmail.com) and every Sales Attending of THIS
    project. Owner 2026-11-09: open to every Sales Director (position) and every
    Sales Person (role), so the floor can post without being named one by one.
-   The admin tier stays named (Owner position + two emails) and the per-event
+   Owner 2026-11-26: add Loo Wen Wei (wenwei4046@gmail.com) by name and open to
+   the Finance Manager (position) — so finance can post/void and Mr Loo is in
+   without widening the gate to every Super Admin.
+   The admin tier stays named (Owner position + three emails) and the per-event
    attendee path still works. Mirrored in frontend/src/auth/salesAccess.ts
    canSaveSalesReport, which only decides whether the chat shows the Save
    button; this is the authority. Reading the saved report needs only the Sales
@@ -195,15 +199,9 @@ export type BillTotals = {
 const SAVE_EMAILS = new Set([
   "weisiang329@gmail.com",
   "ummuaimanlm@gmail.com",
+  "wenwei4046@gmail.com",
 ]);
 
-/* attendeeEmails is REQUIRED (CLAUDE.md: a parameter that decides something is
-   not optional). Pass a lowercased Set of this project's attendee emails when
-   the gate is per-event, or null when the gate is being asked without an event
-   context (e.g. "would this user's chat ever count"). Making it required stops
-   a new caller from forgetting it and silently dropping attendees — which was
-   the bug behind the "No chat report" marker on project overview and the empty
-   SALES REPORT (CHAT) panel on KLCC 31/10. */
 export function canSaveSalesReport(
   user: {
     email?: string | null;
@@ -225,18 +223,26 @@ export function canSaveSalesReport(
   // others — and "Sales Person" is the role name every sales-floor seat holds.
   if (position === "sales director" || role === "sales director") return true;
   if (role === "sales person") return true;
-  // Per-event attendee path — unchanged.
+  // Finance Manager (owner 2026-11-26) — finance posts/voids the chat report.
+  if (position === "finance manager") return true;
   if (attendeeEmails && email && attendeeEmails.has(email)) return true;
   return false;
 }
 
-/* ── bill ↔ order ──────────────────────────────────────────────────────────
-   The key is the booklet number. A new order carries it in Ref No.
-   (customer_so_no, typed by the rep); an order migrated from AutoCount in
-   `ref`, sometimes two to a field ("HC13503 + ZNT6191"). Both are read as
-   tokens, so "HC13263 share with yuny" still matches HC13263 and HC1326 never
-   does. Cancelled orders are not offered to this index — the route filters
-   them out — because a cancelled order is not an opened bill. */
+/* ── who may SEE the report in the chat ──────────────────────────────────────
+   Owner 2026-11-26: the sales-report messages themselves (a bill list or a
+   summary total pasted into a project's chat) are money and must be hidden from
+   anyone outside the save cohort — a storekeeper opening the event could read
+   the day's takings off the chat even though canSaveSalesReport already hides
+   the Save/Void controls. isSalesReportNote marks which chat notes ARE the
+   report; routes/projects.ts GET /:id/activity drops them for a viewer who is
+   not canSaveSalesReport (the gate is the authority, both phone and desktop read
+   this one endpoint). A plain chat message is never a report, so it is never
+   hidden. */
+export function isSalesReportNote(note: string | null | undefined): boolean {
+  const parsed = parseSalesReport(note ?? null);
+  return parsed.bills.length > 0 || summaryTotalOf(parsed) != null;
+}
 
 export function indexOrdersByToken(orders: readonly OrderRow[]): Map<string, OrderRow[]> {
   const index = new Map<string, OrderRow[]>();
@@ -267,13 +273,6 @@ export function orderAmountSen(o: OrderRow): number {
   return rev > 0 ? rev : Number(o.local_total_sen ?? 0);
 }
 
-/** The order a bill is, when one carries its number. When several do (the
- *  same booklet number typed on two orders), the one linked to THIS event
- *  wins, then an unlinked one, then any — so a wrong-fair duplicate can never
- *  hide a right one. Ties break on doc_no so the answer is stable. */
-/** One order, one booklet number that differs from the report by a single letter
- *  of the prefix: the report's ZNF6767 is the order's ZNT6767. Several such orders
- *  name nobody. */
 function typedWrong(token: string, index: Map<string, OrderRow[]>): OrderRow[] {
   const m = /^([A-Z]+)(\d{4,})$/.exec(token);
   if (!m) return [];
@@ -319,11 +318,6 @@ export function matchBill(token: string, projectId: number, index: Map<string, O
   };
 }
 
-/* ── name → attending rep ──────────────────────────────────────────────────
-   The report names people the way the floor does ("Jason", "Mei Ting"); the
-   Sales Attending list carries the rep's full name. Exact first, then the
-   pasted name as the first word(s) of a rep's name, then as a word anywhere
-   in it. Ambiguity resolves to nobody rather than to the wrong person. */
 
 export function personKey(name: string | null | undefined): string {
   return String(name ?? "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -354,7 +348,6 @@ export function resolveAttendee(name: string | null | undefined, attendees: read
   return null;
 }
 
-/* ── the numbers ───────────────────────────────────────────────────────────── */
 
 export function matchBills(
   bills: readonly BillRow[],

@@ -3,7 +3,7 @@
    quarter. The server half is backend/src/scm/routes/accounting-dashboard.ts;
    every actual figure there is the report's own builder, so a card can never
    disagree with its report. */
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import type { LaidNode } from './report-layout';
@@ -42,7 +42,6 @@ export type Ratios = {
 };
 export type DashboardPeriod = {
   key: string; label: string; from: string; to: string; months: string[];
-  /** Not finished as of today — the running month, a quarter not yet ended, or a future period. */
   partial: boolean;
   actual: DashboardFigures | null;
   forecast: DashboardFigures | null;
@@ -52,6 +51,8 @@ export type DashboardPeriod = {
   cashFlow: DashboardCashFlow | null;
   balanceSheet: BalanceSummary | null;
   ratios: Ratios;
+  forecastBalanceSheet: BalanceSummary | null;
+  forecastRatios: Ratios | null;
   stock: { closingProvisional: boolean };
 };
 export type DashboardPayload = {
@@ -79,4 +80,17 @@ export const useFinanceDashboard = (p: DashboardParams) => useQuery({
   queryFn: () => authedFetch<DashboardPayload>(dashboardPath(p)),
   staleTime: 30_000,
   retry: retryUnlessClientError,
+});
+
+
+export type DashboardForecastMonth = { month: string; balanceSheet: BalanceSummary | null; ratios: Ratios | null };
+
+/** Each month's back-calculated forecast, one read a month (the server keeps each 60 s). */
+export const useDashboardForecastMonths = (months: readonly string[]) => useQueries({
+  queries: months.map((month) => ({
+    queryKey: ['finance-dashboard-forecast-month', month],
+    queryFn: () => authedFetch<DashboardForecastMonth>(`/accounting/dashboard/forecast-month?month=${encodeURIComponent(month)}`),
+    staleTime: 60_000,
+    retry: retryUnlessClientError,
+  })),
 });

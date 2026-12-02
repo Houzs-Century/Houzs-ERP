@@ -1,7 +1,7 @@
 /* The layout editor (owner 2026-09-14, docs/bugs/0911: 我要能自己调动排版，然后能
    自己加大 categories … 做公用然后选要不要，类似 chart of account). Pinned:
-     · the tree renders per block, a tick column per company, the block's
-       unplaced accounts under Unassigned;
+     · the tree renders per block, a tick column per company; the unplaced
+       accounts are their own table under the tree, with a count (2026-11-25);
      · rename, add, delete (what it held moves up), ↑ ↓, tick and Place change
        the DRAFT, and Save sends exactly that tree;
      · Reset asks first, then calls the reset;
@@ -54,7 +54,6 @@ const RESPONSE: ReportLayoutResponse = {
 };
 
 const co = { 1: { active: true }, 2: { active: true } };
-/* The Cash Flow: RECEIPTS (In) and PAYMENTS (Out); 300-0000 sits on both sides; 910-0000 on neither. */
 const RP: ReportLayoutResponse = {
   report: 'rp',
   blocks: [{ key: 'accounts', title: 'Accounts', sections: ['CURRENT ASSETS', 'COST OF GOODS SOLD', 'EXPENSES'] }],
@@ -117,14 +116,13 @@ describe('the layout editor', () => {
     const opex = within(rowOf('Operating Expense')).getAllByRole('cell');
     expect(opex[0]!.textContent).toBe('900-0000');
     expect(opex[1]!.textContent).toBe('Operating Expense');
-    /* ADVERTISEMENT is unticked for HOUZS, ticked for 2990. */
     expect((screen.getByLabelText('ADVERTISEMENT for HOUZS') as HTMLInputElement).checked).toBe(false);
     expect((screen.getByLabelText('ADVERTISEMENT for 2990') as HTMLInputElement).checked).toBe(true);
-    /* 900-H010 is on the chart (HOUZS) but nowhere in the tree. */
-    expect(screen.getByText(/Unassigned — printed at the foot of Expenses/)).toBeTruthy();
+    const [tree, unplaced] = screen.getAllByRole('table');
+    expect(within(tree!).queryByText('900-H010')).toBeNull();
+    expect(within(unplaced!).getByText(/^Expenses — the report prints them under Unassigned at the foot of Expenses/)).toBeTruthy();
     expect(rowOf('900-H010').textContent).toContain('HOMESTAY EXPENSES');
     expect(screen.getByRole('button', { name: 'Place 900-H010' })).toBeTruthy();
-    /* Save waits for an edit. */
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });
@@ -158,7 +156,6 @@ describe('the layout editor', () => {
       '900-H010',
     ]);
     expect((saved().blocks.expenses![0] as { hiddenFor?: number[] }).hiddenFor).toEqual([2]);
-    /* The tick under ADVERTISEMENT (HOUZS) rode along untouched. */
     expect(((saved().blocks.expenses![0] as { children: Array<{ hiddenFor?: number[] }> }).children[0]!).hiddenFor).toEqual([1]);
   });
 
@@ -193,18 +190,31 @@ describe('the layout editor', () => {
     expect(cat.totalLabel).toBe('Total marketing');
   });
 
+  test('the unplaced are their own table under the tree, with a count; Pick up there, then Place inside a category (owner 2026-11-25)', async () => {
+    saveAsync.mockClear();
+    draw();
+    const region = () => screen.getByRole('region', { name: 'Unassigned accounts' });
+    expect(within(region()).getByRole('heading', { name: 'Unassigned accounts 1' })).toBeTruthy();
+    fireEvent.click(within(region()).getByRole('button', { name: 'Pick up 900-H010' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Place inside ADVERTISEMENT' }));
+    expect(within(region()).getByRole('heading', { name: 'Unassigned accounts 0' })).toBeTruthy();
+    expect(within(region()).getByText('Every account is placed in the layout above.')).toBeTruthy();
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveAsync).toHaveBeenCalledTimes(1));
+    expect(shape(saved().blocks.expenses!)).toEqual([{ 'acc:900-0000': ['900-A001', { 'acc:900-A002': ['900-A014', '900-H010'] }] }]);
+  });
+
   test('a new category joins the block; deleting one moves what it held up a level; an unplaced account goes back to Unassigned', async () => {
     saveAsync.mockClear();
     draw();
     fireEvent.click(screen.getByRole('button', { name: 'Add a category to Expenses' }));
     expect(screen.getByText('New category')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Delete ADVERTISEMENT' }));
-    /* The category row is gone (its header account 900-A002 now sits among the spares under its own name). */
     expect(screen.queryByLabelText('ADVERTISEMENT for HOUZS')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Rename ADVERTISEMENT' })).toBeNull();
     expect(rowOf('900-A014').textContent).toContain('ADVERTISEMENT - SHOWROOM');
     fireEvent.click(screen.getByRole('button', { name: 'Unplace 900-A001' }));
-    /* Back among the spares — and 900-A002, the deleted header, is a spare too. */
     const spares = screen.getAllByRole('button', { name: /^Place / }).map((b) => b.getAttribute('aria-label'));
     expect(spares).toEqual(['Place 900-A001', 'Place 900-A002', 'Place 900-H010']);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -291,10 +301,8 @@ describe('the Cash Flow layout (owner 2026-09-18)', () => {
     expect(screen.getByText('Direction', { selector: 'th' })).toBeTruthy();
     expect((screen.getByLabelText('Side of RECEIPTS') as HTMLSelectElement).value).toBe('in');
     expect((screen.getByLabelText('Side of PAYMENTS') as HTMLSelectElement).value).toBe('out');
-    /* A category deeper down follows its parent: no side of its own. */
     expect(screen.queryByLabelText('Side of CURRENT ASSETS')).toBeNull();
     expect(screen.getAllByLabelText('Direction of 300-0000').map((e) => (e as HTMLSelectElement).value)).toEqual(['in', 'out']);
-    /* A side shows its subtotal line, and names it in place beside its name (Rename). */
     expect(screen.getByText('Subtotal line: Total receipts')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Rename RECEIPTS' }));
     expect((screen.getByLabelText('Subtotal name of RECEIPTS') as HTMLInputElement).value).toBe('Total receipts');
@@ -305,7 +313,6 @@ describe('the Cash Flow layout (owner 2026-09-18)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Rename CURRENT ASSETS' }));
     expect((screen.getByLabelText('Subtotal name of CURRENT ASSETS') as HTMLInputElement).placeholder).toBe('Total CURRENT ASSETS');
     fireEvent.keyDown(screen.getByLabelText('Rename CURRENT ASSETS'), { key: 'Escape' });
-    /* 601-0003 reads Out only, 910-0000 nowhere: the In side lacks both, the Out side lacks 910-0000. */
     expect(screen.getByText(/Unassigned receipts/)).toBeTruthy();
     expect(screen.getByText(/Unassigned payments/)).toBeTruthy();
     expect(placeButtons()).toEqual(['Place 601-0003 as In', 'Place 910-0000 as In', 'Place 910-0000 as Out']);
@@ -342,7 +349,6 @@ describe('the Cash Flow layout (owner 2026-09-18)', () => {
     drawRp();
     fireEvent.click(screen.getByRole('button', { name: 'Place 910-0000 as In' }));
     expect(placeButtons()).toEqual(['Place 601-0003 as In', 'Place 910-0000 as Out']);
-    /* The second 300-0000 line is the Out one; unplacing it frees its money out, its money in stays placed. */
     fireEvent.click(screen.getAllByRole('button', { name: 'Unplace 300-0000' })[1]!);
     expect(placeButtons()).toEqual(['Place 601-0003 as In', 'Place 300-0000 as Out', 'Place 910-0000 as Out']);
     fireEvent.click(screen.getByRole('button', { name: 'Add a subtotal to Accounts' }));
@@ -361,14 +367,13 @@ describe('the Cash Flow layout (owner 2026-09-18)', () => {
     saveAsync.mockClear();
     drawRp();
     expect(screen.getByText('Settlement / Deposit', { selector: 'th' })).toBeTruthy();
-    /* A top group with nothing set is not split; one below follows the group above; a line has no choice of its own. */
     const top = screen.getByLabelText('Settlement / Deposit of RECEIPTS') as HTMLSelectElement;
+    const below = () => (screen.getByLabelText('Settlement / Deposit of CURRENT ASSETS') as HTMLSelectElement).selectedOptions[0]!.textContent;
     expect([top.value, top.selectedOptions[0]!.textContent]).toEqual(['', 'Not split']);
-    expect((screen.getByLabelText('Settlement / Deposit of CURRENT ASSETS') as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('As above');
-    expect(screen.queryByLabelText('Settlement / Deposit of 300-0000')).toBeNull();
+    expect(below()).toBe('As above (not split)');
     fireEvent.change(top, { target: { value: 'deposit' } });
+    expect(below()).toBe('As above (Deposit)');
     fireEvent.change(screen.getByLabelText('Settlement / Deposit of PAYMENTS'), { target: { value: 'parts' } });
-    /* Parts start at a third Settlement, two thirds Deposit, and are typed as whole numbers. */
     expect((screen.getByLabelText('Settlement parts of PAYMENTS') as HTMLInputElement).value).toBe('1');
     expect((screen.getByLabelText('Deposit parts of PAYMENTS') as HTMLInputElement).value).toBe('2');
     fireEvent.change(screen.getByLabelText('Deposit parts of PAYMENTS'), { target: { value: '3' } });
@@ -380,5 +385,30 @@ describe('the Cash Flow layout (owner 2026-09-18)', () => {
     expect(rin.split).toEqual({ settlement: 0, deposit: 1 });
     expect(rout.split).toEqual({ settlement: 1, deposit: 3 });
     expect(rin.children[0]).not.toHaveProperty('split');
+  });
+
+  test('an account line has its own Settlement / Deposit: As above names what it follows, its choice is saved on the line, As above clears it (owner 2026-11-25)', async () => {
+    saveAsync.mockClear();
+    drawRp();
+    const lines = () => screen.getAllByLabelText('Settlement / Deposit of 300-0000') as HTMLSelectElement[];
+    expect(lines().map((x) => [x.value, x.selectedOptions[0]!.textContent])).toEqual([['', 'As above (not split)'], ['', 'As above (not split)']]);
+    fireEvent.change(screen.getByLabelText('Settlement / Deposit of RECEIPTS'), { target: { value: 'deposit' } });
+    fireEvent.change(screen.getByLabelText('Settlement / Deposit of PAYMENTS'), { target: { value: 'parts' } });
+    expect(lines().map((x) => x.selectedOptions[0]!.textContent)).toEqual(['As above (Deposit)', 'As above (1 : 2)']);
+    fireEvent.change(lines()[0]!, { target: { value: 'settlement' } });
+    expect(lines()[0]!.value).toBe('settlement');
+    fireEvent.change(screen.getByLabelText('Settlement / Deposit of 601-0003'), { target: { value: 'parts' } });
+    expect((screen.getByLabelText('Settlement parts of 601-0003') as HTMLInputElement).value).toBe('1');
+    fireEvent.change(screen.getByLabelText('Deposit parts of 601-0003'), { target: { value: '5' } });
+    fireEvent.change(lines()[1]!, { target: { value: 'deposit' } });
+    fireEvent.change(lines()[1]!, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveAsync).toHaveBeenCalledTimes(1));
+    const [rin, rout] = saved().blocks.accounts! as [LayoutCategory, LayoutCategory];
+    expect((rin.children[0] as LayoutCategory).children).toEqual([{ kind: 'account', code: '300-0000', flow: 'in', split: { settlement: 1, deposit: 0 } }]);
+    expect(rout.children).toEqual([
+      { kind: 'account', code: '300-0000', flow: 'out' },
+      { kind: 'account', code: '601-0003', flow: 'out', split: { settlement: 1, deposit: 5 } },
+    ]);
   });
 });

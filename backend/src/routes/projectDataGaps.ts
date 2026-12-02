@@ -2,7 +2,7 @@
    (owner, 2026-10-17: the overviews should show management where the business,
    and its data, has a problem).
 
-   An event that ended at least 3 days ago and is at most 120 days old is
+   An event that ended at least 1 day ago (yesterday or earlier) and is at most 120 days old is
    checked for the three lines every settled fair carries: sales, COGS and
    commission. An event with none of its sales keyed in reads as a pure loss on
    Project Overview, so the Sales Orders opened at it are returned alongside as
@@ -32,6 +32,15 @@ const GO_LIVE = "2026-09-01";
 /** A giveaway that carries no cost (owner 2026-11-05), so it is no gap in the books. */
 const NO_COST_BY_DESIGN = new Set(["DL-SLEEP WELL PILLOW"]);
 
+/* The window of ended events whose books are chased: from 120 days ago (or the
+   1 Sep 2026 go-live, whichever is later — rental and chat reports before it are
+   not books to chase) to a 1-day grace (owner 2026-11-30: the chat sales report
+   is updated daily during a fair, so an event is chased the day after it ends).
+   Exported so the grace stays regression-tested. */
+export function booksGapWindow(): { from: string; to: string } {
+  return { from: [todayMyt(-120), GO_LIVE].sort()[1]!, to: todayMyt(-1) };
+}
+
 export const projectDataGaps = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 projectDataGaps.use("*", async (c, next) => {
@@ -43,16 +52,13 @@ projectDataGaps.use("*", async (c, next) => {
 projectDataGaps.use("*", supabaseAuth);
 
 projectDataGaps.get("/", async (c) => {
-  /* The ERP went live on 1 Sep 2026 (owner): rental and chat reports before it are not books to chase. */
-  const from = [todayMyt(-120), GO_LIVE].sort()[1]!;
-  const to = todayMyt(-3);
+  const { from, to } = booksGapWindow();
   const COGS = "('cogs','cogs_matt_sofa','cogs_bedframe','cogs_accessories')";
   const sum = (where: string) =>
     `COALESCE((SELECT SUM(l.amount) FROM project_finance_lines l WHERE l.project_id = p.id AND l.archived_at IS NULL AND ${where}), 0)`;
   // company-scope: finance lines are read per project of the active company (activeCompanySql on p.company_id at the end of this statement).
   const rows = await c.env.DB.prepare(
     `SELECT p.id, p.code, p.name, p.brand, p.start_date, p.end_date, p.size_sqm,
-            pf.total_sales AS total_sales,
             ${sum("l.kind = 'income'")} AS income,
             ${sum(`l.kind = 'cost' AND l.category IN ${COGS}`)} AS cogs,
             ${sum("l.kind = 'cost' AND l.category = 'commission'")} AS commission,
@@ -66,10 +72,9 @@ projectDataGaps.get("/", async (c) => {
             ${sum("l.kind = 'cost' AND l.category = 'cogs_bedframe'")} AS cogs_bedframe,
             ${sum("l.kind = 'cost' AND l.category = 'cogs_accessories'")} AS cogs_accessories
        FROM projects p
-       LEFT JOIN project_finance pf ON pf.project_id = p.id
       WHERE p.archived_at IS NULL AND COALESCE(p.status, '') <> 'cancelled'
         AND substr(p.end_date, 1, 10) >= ? AND substr(p.end_date, 1, 10) <= ?${activeCompanySql(c, "p.company_id")}`,
-  ).bind(from, to).all<Omit<GapProject, "soSen"> & { start_date: string | null; size_sqm: number | null; total_sales: number | null; rental: number; setup: number; transport_fee: number; transport_setup: number; merchandise: number; cogs_matt_sofa: number; cogs_bedframe: number; cogs_accessories: number }>();
+  ).bind(from, to).all<Omit<GapProject, "soSen"> & { start_date: string | null; size_sqm: number | null; rental: number; setup: number; transport_fee: number; transport_setup: number; merchandise: number; cogs_matt_sofa: number; cogs_bedframe: number; cogs_accessories: number }>();
   const projects = rows.results;
   // company-scope: the removed gaps of this company's events (activeCompanySql on p.company_id).
   const waivedRows = await c.env.DB.prepare(
@@ -121,9 +126,6 @@ projectDataGaps.get("/", async (c) => {
   ).bind(recent, from, to).all<NoteRow & { project_id: number }>();
   const notesOf = new Map<number, NoteRow[]>();
   for (const n of noteRows.results) notesOf.set(Number(n.project_id), [...(notesOf.get(Number(n.project_id)) ?? []), { ...n, id: Number(n.id) }]);
-  /* Per-event attendee emails — the per-event side of the save gate (owner
-     2026-10-30). Same shape as projectOverview.ts, so an attending rep's chat
-     counts in the data-gap scan too. */
   const attendeeRows = await c.env.DB.prepare(
     `SELECT psa.project_id, LOWER(TRIM(u.email)) AS email
        FROM project_sales_attendees psa
@@ -154,8 +156,6 @@ projectDataGaps.get("/", async (c) => {
       .select("doc_no, project_id, status, customer_so_no, ref, salesperson_id, local_total_sen, total_revenue_sen")
       .gte("so_date", since), c).order("doc_no").range(f, t));
     if (orders.error) return c.json({ error: "load_failed", reason: `orders for the sales report: ${orders.error.message}` }, 500);
-    /* A refunded bill is opened and cancelled, so its SO is the record (owner
-       2026-11-04): with no live order, a cancelled one settles the bill. */
     const index = indexOrdersByToken((orders.data ?? []).filter((o) => o.status !== "CANCELLED"));
     const cancelled = indexOrdersByToken((orders.data ?? []).filter((o) => o.status === "CANCELLED"));
     const booths = await c.env.DB.prepare(
@@ -169,7 +169,6 @@ projectDataGaps.get("/", async (c) => {
       for (const b of bills) {
         const m = matchBill(b.ref_token, pid, index);
         if (m.status === "opened" && !m.other_event) continue;
-        /* A binding, or another brand's booth of this fair: either event may hold the sale. */
         const held = index.get(b.ref_token)?.[0];
         if (m.other_event && ((held && isBinding(held)) || sameFair(boothOf(m.so_project_id), boothOf(pid)))) continue;
         if (m.other_event && m.so_project_id != null) otherIds.add(m.so_project_id);
@@ -190,15 +189,8 @@ projectDataGaps.get("/", async (c) => {
   }
   const pnls = await pnlForProjects(c.env as unknown as Parameters<typeof pnlForProjects>[0], projects.map((p) => ({ id: p.id, brand: p.brand })), activeCompanyId(c) ?? null, LEDGER_COST_CATEGORIES);
 
-  /* "No chat sales report" (owner 2026-11-23): an event has a report only
-     when the chat's Total line landed in project_finance.total_sales. Bills
-     that parse but a Total line that does not (e.g. SELANGOR AKEMI VINCENT @
-     PARADIGM MALL PJ: "TOTAL：RM6000" with a full-width colon, or PUTRAJAYA
-     ZANOTTI HOMELOVE @ IOIGECC: "TOTAL : 12 930" with a space in the amount)
-     leave the P&L reading as no sales — the books are incomplete whether or
-     not the floor also typed bill lines, so this still needs to be chased. */
   const books = projects.map((p) => ({
-    hasReport: Number(p.total_sales ?? 0) > 0,
+    hasReport: billsOf.has(p.id),
     reportBills: billsOf.get(p.id)?.length ?? 0,
     problemBills: problems.get(p.id) ?? [],
     rental: pnls.get(p.id)?.by_sales.rental ?? Number(p.rental),

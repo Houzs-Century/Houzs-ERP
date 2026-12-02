@@ -19,7 +19,7 @@
    release in the one place each already lives.
    ---------------------------------------------------------------------------- */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 
 /** The two documents a cancellation REQUEST can sit on — the ones with
@@ -39,14 +39,9 @@ export type CancelRequestRow = {
   id: string;
   company_id: number;
   doc_type: 'SO' | 'PO' | 'DO';
-  /** `doc_no` for the Sales Order, `id` for the Purchase Order and the Delivery Order. */
   doc_key: string;
   doc_number: string;
   doc_status_at_request: string | null;
-  /* The Sales Order's own customer reference, RAW — resolved for display by
-     customerRefOf, the rule the SO list and the amendment queue already use.
-     Sent for SO rows and for a DO's source order (a PO has no single order),
-     null when the order carries neither. */
   doc_ref?: string | null;
   doc_customer_so_no?: string | null;
   status: 'REQUESTED' | 'L1_APPROVED' | 'APPROVED' | 'EXECUTED' | 'REJECTED' | 'WITHDRAWN';
@@ -57,7 +52,6 @@ export type CancelRequestRow = {
   l1_by: number | null;
   l1_by_name: string | null;
   l1_at: string | null;
-  /** What each approver wrote when signing — optional, null when none (DEV-17). */
   l1_remark: string | null;
   l2_by: number | null;
   l2_by_name: string | null;
@@ -180,12 +174,17 @@ export function useCancelRequests(scope: 'open' | 'all') {
   });
 }
 
+/** Refresh the document's cancel card and the inbox. Also called by the
+ *  document's own cancel: the server closes the request (EXECUTED) on that
+ *  PATCH, which none of the request hooks below see. */
+export function invalidateCancelRequestViews(qc: QueryClient, docType: CancelDocType, key: string): void {
+  void qc.invalidateQueries({ queryKey: detailKey(docType, key) });
+  void qc.invalidateQueries({ queryKey: [INBOX_KEY] });
+}
+
 function useInvalidate(docType: CancelDocType) {
   const qc = useQueryClient();
-  return (key: string) => {
-    void qc.invalidateQueries({ queryKey: detailKey(docType, key) });
-    void qc.invalidateQueries({ queryKey: [INBOX_KEY] });
-  };
+  return (key: string) => invalidateCancelRequestViews(qc, docType, key);
 }
 
 /** Raise a request — the reason is mandatory (the server refuses < 5 chars). */
@@ -228,7 +227,6 @@ export function useWithdrawCancelRequest(docType: CancelDocType) {
   });
 }
 
-/* ── Who may press which button (display only; the server decides) ──────── */
 
 export type CancelViewer = { userId: number | null | undefined; can: (perm: string) => boolean };
 

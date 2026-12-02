@@ -38,7 +38,7 @@
 // ----------------------------------------------------------------------------
 
 import { useMemo, useState } from 'react';
-import { fmtDate, fmtSen, fmtSenPlain } from '../../vendor/shared/format';
+import { fmtDate, fmtSen, fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { DateField } from '../../vendor/scm/components/DateField';
 import { useAuth } from '../../auth/AuthContext';
@@ -46,6 +46,8 @@ import { linesVisible, pctOf, type LaidNode } from '../../vendor/scm/lib/report-
 import { useReportTree, type Level } from './ReportLayoutTree';
 import { ReportLayoutEditor } from './ReportLayoutEditor';
 import { balanceSheetLines, monthlyDepth, pnlLines } from '../../vendor/scm/lib/report-monthly';
+import { useBalanceSheetForecast } from '../../vendor/scm/lib/bs-forecast-queries';
+import { bsForecastColumns, bsForecastNote, fbKey } from './reports/bsForecast';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { FinanceDateRange } from './reports/FinanceDateRange';
 import { useReportRange } from './reports/useReportRange';
@@ -54,7 +56,7 @@ import {
   type ReportTile,
 } from './reports/reportParts';
 import { StatementSkeleton, StatementTable } from './reports/StatementTable';
-import { LevelTool, MONTH_OPTIONS, sheetTable, useColumnReads, useOpenLedger } from './reports/statementTools';
+import { CodesSwitch, LevelTool, MONTH_OPTIONS, sheetTable, useColumnReads, useOpenLedger, useShowCodes } from './reports/statementTools';
 import {
   COMPARE_WITH, balanceColumns, columnsSpan, monthName, pnlColumns, statementLines,
   type CompareWith, type StatementColumn, type StatementLine, type StatementView,
@@ -69,9 +71,6 @@ import s from './reports/Statement.module.css';
 
 type Line = { code: string; name: string; amountSen: number };
 
-/* ── The P&L chart (batch 6 §4.1): three bars a month — revenue, cost of
-   sales, operating expenses — and net profit under each, from the
-   Dashboard's one read of the P&L builder's figures. ── */
 const PNL_SERIES: ChartBarSeries[] = [
   { key: 'revenue', label: 'Revenue', color: REPORT_CHART_COLORS.petrol },
   { key: 'cost', label: 'Cost of sales', color: REPORT_CHART_COLORS.gold },
@@ -108,7 +107,6 @@ function PnlChart({ win }: { win: ChartWindow }) {
   );
 }
 
-/** The views a statement offers, in the design's words. */
 const PNL_VIEWS: ReadonlyArray<{ value: StatementView; label: string }> = [
   { value: 'single', label: 'Single' },
   { value: 'compare', label: 'Compare' },
@@ -119,20 +117,15 @@ const BS_VIEWS = PNL_VIEWS.filter((v) => v.value !== 'compare');
 const layoutWord = (stored: boolean | undefined): string =>
   stored === undefined ? '' : stored ? ' · on the saved layout' : " · on the chart's own tree";
 
-/* ── P&L ──────────────────────────────────────────────────────────────────── */
 type PnlLayout = {
   stored: boolean;
-  /** Sales of the period — what every % is of; null when nothing sold. */
   baseSen: number | null;
   tradingIncome: LaidNode[]; costOfSales: LaidNode[]; otherIncome: LaidNode[]; expenses: LaidNode[]; taxation: LaidNode[];
 };
 type PnlResponse = {
   tradingIncome: Line[]; costOfSales: Line[]; otherIncome: Line[]; expenses: Line[];
-  /** TAXATION section rows — a profit-before-tax line appears when any posted. */
   taxation?: Line[];
-  /** The closing stock is the stock engine's as of the last day (2026-09-21); provisional until the month-end close books it. */
   stock?: { closingProvisional: boolean; asOf: string };
-  /** The same figures on the report's layout. */
   layout: PnlLayout;
   totals: {
     tradingIncomeSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number; expensesSen: number;
@@ -148,6 +141,7 @@ export const PnLTab = () => {
   const [months, setMonths] = useState<number>(6);
   const [level, setLevel] = useState<Level>('all');
   const [showPct, setShowPct] = useState(true);
+  const [showCodes, setShowCodes] = useShowCodes();
   const [editing, setEditing] = useState(false);
   const { can } = useAuth();
   const canArrange = can('scm.payment_voucher.post');
@@ -182,10 +176,9 @@ export const PnLTab = () => {
     title: 'P&L',
     subtitle: `${periodText} · ${showPct ? '% of sales beside' : 'amounts'}${layoutWord(stored)}${levelText}`,
     meta: [{ label: 'Period', value: view === 'month' ? `${monthName(span.from)} – ${monthName(span.to)}` : `${fmtDate(r.from)} – ${fmtDate(r.to)}` }],
-    tables: [sheetTable(view, columns, shown, showPct, '% of sales')],
+    tables: [sheetTable(view, columns, shown, showPct, showCodes, '% of sales')],
   } : null);
 
-  /* The closing stock note sits under Cost of sales while the stock is provisional. */
   const noteAfter = (l: StatementLine) => (l.id === 'tot:costOfSales' && head?.stock?.closingProvisional ? (
     <tr className={s.noteRow}><td colSpan={columns.length + 1}>Closing stock is what the shelves hold as of {fmtDate(head.stock.asOf)} — provisional until the month-end close books it.</td></tr>
   ) : null);
@@ -206,6 +199,7 @@ export const PnLTab = () => {
         )}
         <LevelTool depth={depth} level={level} onLevel={setLevel} />
         <ReportSwitch on={showPct} onChange={setShowPct}>% beside</ReportSwitch>
+        <CodesSwitch on={showCodes} onChange={setShowCodes} />
       </ReportToolbar>
       {editing && <ReportLayoutEditor report="pnl" onClose={() => setEditing(false)} />}
       {chartWin && <PnlChart win={chartWin} />}
@@ -226,6 +220,7 @@ export const PnLTab = () => {
           level={level}
           tree={tree}
           showPct={showPct}
+          showCodes={showCodes}
           finalId="net:net"
           onCategoryFigure={openLedger}
           noteAfter={noteAfter}
@@ -238,16 +233,13 @@ export const PnLTab = () => {
   );
 };
 
-/* ── Balance sheet ────────────────────────────────────────────────────────── */
 type BsLayout = {
   stored: boolean;
-  /** Total assets — what every % is of, both sides; null when there are none. */
   baseSen: number | null;
   assets: LaidNode[]; liabilities: LaidNode[]; equity: LaidNode[];
 };
 type BsResponse = {
   assets: Line[]; liabilities: Line[]; equity: Line[];
-  /** The same figures on the report's layout. */
   layout: BsLayout;
   totals: { assetsSen: number; liabilitiesSen: number; equitySen: number; earningsSen: number; checkSen: number };
 };
@@ -279,6 +271,7 @@ export const BalanceSheetTab = () => {
   const [level, setLevel] = useState<Level>('all');
   const [showPct, setShowPct] = useState(true);
   const [editing, setEditing] = useState(false);
+  const [forecast, setForecast] = useState(false);
   const { can } = useAuth();
   const canArrange = can('scm.payment_voucher.post');
   const tree = useReportTree(level);
@@ -287,7 +280,14 @@ export const BalanceSheetTab = () => {
 
   const columns = useMemo(() => (usable ? balanceColumns(view, asAt, r.today, months) : []), [usable, view, asAt, r.today, months]);
   const reads = useColumnReads<BsResponse>(columns, (c) => ['report-bs', c.to], (c) => fetchBalanceSheet(c.to));
-  const lines = useMemo(() => statementLines(columns, Object.fromEntries(Object.entries(reads.byKey).map(([k, d]) => [k, balanceSheetLines(d!)]))), [columns, reads.byKey]);
+  const forecastOn = forecast && view === 'month';
+  const fq = useBalanceSheetForecast<BsResponse>(forecastOn);
+  const shownCols = useMemo(() => (forecastOn && fq.data ? bsForecastColumns(columns, fq.data) : columns), [forecastOn, fq.data, columns]);
+  const byKey = useMemo(() => ({
+    ...reads.byKey,
+    ...(forecastOn && fq.data ? Object.fromEntries(fq.data.months.map((m) => [fbKey(m.month), m.report])) : {}),
+  }), [reads.byKey, forecastOn, fq.data]);
+  const lines = useMemo(() => statementLines(shownCols, Object.fromEntries(Object.entries(byKey).flatMap(([k, d]) => (d ? [[k, balanceSheetLines(d)]] : [])))), [shownCols, byKey]);
   const depth = monthlyDepth(lines);
   const shown = linesVisible(lines, level, tree.open);
   const head = reads.byKey[columns[0]?.key ?? ''];
@@ -302,9 +302,9 @@ export const BalanceSheetTab = () => {
     title: 'Balance Sheet',
     subtitle: `${periodText} · ${showPct ? '% of total assets beside' : 'amounts'}${layoutWord(stored)}${levelText}`,
     meta: [{ label: 'As at', value: fmtDate(asAt) }],
-    tables: [sheetTable(view, columns, shown, showPct, '% of total assets')],
+    tables: [sheetTable(view, shownCols, shown, showPct, true, '% of total assets')],
   } : null);
-  const fileBase = view === 'month' ? `balance-sheet-monthly-${span.from.slice(0, 7)}-${span.to.slice(0, 7)}` : `balance-sheet-${asAt}`;
+  const fileBase = view === 'month' ? `balance-sheet-monthly${forecastOn ? '-forecast' : ''}-${span.from.slice(0, 7)}-${span.to.slice(0, 7)}` : `balance-sheet-${asAt}`;
 
   return (
     <>
@@ -321,6 +321,7 @@ export const BalanceSheetTab = () => {
         )}
         <LevelTool depth={depth} level={level} onLevel={setLevel} />
         <ReportSwitch on={showPct} onChange={setShowPct}>% beside</ReportSwitch>
+        {view === 'month' && <ReportSwitch on={forecastOn} onChange={setForecast}>Forecast</ReportSwitch>}
       </ReportToolbar>
       {editing && <ReportLayoutEditor report="balance_sheet" onClose={() => setEditing(false)} />}
       {usable && <ReportTiles label="Balance sheet figures" tiles={balanceTiles(head)} pending={!head && reads.loading} />}
@@ -330,22 +331,24 @@ export const BalanceSheetTab = () => {
           {view === 'single' ? 'The statement did not load — pick the date again to retry.' : `${reads.failed} column(s) did not load — pick the date again to retry.`}
         </ReportMessage>
       )}
-      {usable && reads.loading && <StatementSkeleton label="Adding the ledger up" />}
-      {usable && !reads.loading && lines.length > 0 && (
+      {usable && forecastOn && fq.isError && <ReportMessage tone="error">The forecast did not load — switch it off and on to retry.</ReportMessage>}
+      {usable && (reads.loading || (forecastOn && fq.isLoading)) && <StatementSkeleton label="Adding the ledger up" />}
+      {usable && !reads.loading && !(forecastOn && fq.isLoading) && lines.length > 0 && (
         <StatementTable
-          widthsKey={view === 'month' ? 'month' : 'single'}
+          widthsKey={view === 'month' ? (forecastOn ? 'month-forecast' : 'month') : 'single'}
           head="Account"
-          columns={columns}
+          columns={shownCols}
           lines={lines}
           shown={shown}
           level={level}
           tree={tree}
           showPct={showPct}
+          showCodes
           finalId="net:check"
           strongIds={STRONG_BS}
           onCategoryFigure={openLedger}
-          note="Every line’s % is of total assets, on both sides. Click an account’s name or a figure for its lines in that month."
-          drillKey={`${view}|${asAt}|${months}`}
+          note={`Every line’s % is of total assets, on both sides. Click an account’s name or a figure for its lines in that month.${forecastOn && fq.data ? ` ${bsForecastNote(fq.data)}` : ''}`}
+          drillKey={`${view}|${asAt}|${months}|${forecastOn}`}
           ariaLabel="Balance sheet"
         />
       )}

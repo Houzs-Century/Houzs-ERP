@@ -1,6 +1,3 @@
-// The punch clock's pure rules: the day view (late / regular / OT from the two
-// times), what a punch does given what is stored, the forgotten-punch close,
-// and an HR correction's times.
 import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES } from "../../scm/shared/hr-pay-rules";
 import { toAttendanceRules } from "../../scm/shared/hr-attendance";
@@ -13,7 +10,7 @@ const row = (over: Partial<AttendanceRow>): AttendanceRow => ({
   clock_in_at: null, clock_out_at: null, in_source: "PHONE", out_source: "PHONE",
   in_lat: null, in_lng: null, in_accuracy_m: null, in_geo: "IN", in_site_id: 3, in_distance_m: 40, in_photo_key: "k",
   out_lat: null, out_lng: null, out_accuracy_m: null, out_geo: null, out_site_id: null, out_distance_m: null, out_photo_key: null,
-  notes: null, ...over,
+  notes: null, segments: null, ...over,
 });
 const sites = new Map([[3, "KL WAREHOUSE"]]);
 
@@ -58,11 +55,11 @@ describe("attendanceView", () => {
 
 describe("planPunch", () => {
   const today = (o: Partial<{ clock_in_at: string | null; clock_out_at: string | null }>) => ({ id: 5, work_date: "2026-10-22", clock_in_at: null, clock_out_at: null, ...o });
-  test("clock in: new day inserts, a second tap is a no-op, a closed day is refused", () => {
+  test("clock in: new day inserts, a second tap is a no-op, a closed day reopens", () => {
     expect(planPunch("CLOCK_IN", null, null)).toEqual({ kind: "insert" });
     expect(planPunch("CLOCK_IN", today({}), null)).toEqual({ kind: "stamp-in", rowId: 5 });
     expect(planPunch("CLOCK_IN", today({ clock_in_at: at("2026-10-22T08:00:00") }), { id: 5 })).toEqual({ kind: "already-in", rowId: 5 });
-    expect(planPunch("CLOCK_IN", today({ clock_in_at: at("2026-10-22T08:00:00"), clock_out_at: at("2026-10-22T18:02:00") }), null)).toEqual({ kind: "already-out", rowId: 5, clock: "18:02" });
+    expect(planPunch("CLOCK_IN", today({ clock_in_at: at("2026-10-22T08:00:00"), clock_out_at: at("2026-10-22T18:02:00") }), null)).toEqual({ kind: "reopen", rowId: 5 });
   });
   test("clock out closes the open punch even from yesterday; nothing open is refused", () => {
     expect(planPunch("CLOCK_OUT", null, { id: 4 })).toEqual({ kind: "stamp-out", rowId: 4 });
@@ -99,6 +96,7 @@ describe("punchGateRefusal", () => {
     expect(punchGateRefusal(g, "insert", false, inSite)?.error).toBe("photo_required");
     expect(punchGateRefusal(g, "stamp-in", false, inSite)?.error).toBe("photo_required");
     expect(punchGateRefusal(g, "stamp-out", false, inSite)?.error).toBe("photo_required");
+    expect(punchGateRefusal(g, "reopen", false, inSite)?.error).toBe("photo_required");
     expect(punchGateRefusal(g, "insert", true, inSite)).toBeNull();
   });
 
@@ -108,6 +106,7 @@ describe("punchGateRefusal", () => {
     const far = punchGateRefusal(g, "insert", true, offSite);
     expect(far?.error).toBe("off_site");
     expect(far?.message).toContain("KL WAREHOUSE");
+    expect(punchGateRefusal(g, "reopen", true, offSite)?.error).toBe("off_site");
     expect(punchGateRefusal(g, "stamp-out", true, noGps)?.message).toContain("location");
   });
 

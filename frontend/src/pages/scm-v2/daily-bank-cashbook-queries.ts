@@ -1,8 +1,3 @@
-// Daily Bank's cash book, a second Daily Bank beside the original (owner
-// 2026-11-23): its board, each money account's starting balance and the
-// receipts typed by hand (backend routes/accounting-daily-bank-cashbook.ts).
-// Every write refreshes the day and the cash-book board; the original board
-// never reads them.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
@@ -16,9 +11,7 @@ export type CashbookReceiptRow = {
   id: string; accountCode: string; accountName: string; date: string; amountSen: number; note: string;
   createdBy: string | null; createdAt: string | null; updatedBy: string | null; updatedAt: string | null;
   deletedBy: string | null; deletedAt: string | null;
-  /** On the board: its account's start is on or before it, and it is not deleted. */
   counted: boolean;
-  /** The grid's column it was keyed in (online, cash, cheque, card:<code>); null = typed with a note. */
   method: string | null;
 };
 /** A way money comes in: one column of the day's grid. */
@@ -26,7 +19,6 @@ export type CashbookMethod = { key: string; label: string };
 export type CashbookDay = {
   date: string; today: string; canWrite: boolean;
   accounts: CashbookAccount[]; receipts: CashbookReceiptRow[]; deleted: CashbookReceiptRow[];
-  /** The grid's columns: Online, Cash, Cheque, then the company's active card terminals. */
   methods: CashbookMethod[];
 };
 
@@ -97,4 +89,19 @@ export const useSaveCashbookDay = () => useCashbookWrite(
 export const useDeleteCashbookReceipt = () => useCashbookWrite(
   (v: { id: string }) => authedFetch<{ ok: boolean }>(receiptPath(v.id), json('DELETE')),
   'Receipt not deleted',
+);
+
+/* An approved voucher ticked as already in its bank's starting balance (owner
+   2026-11-25: 要，加勾选): the cash book lists it and does not take it off; untick
+   and it comes off again. */
+const skipPath = (pvId: string): string => `/accounting/daily-bank/skips/${encodeURIComponent(pvId)}`;
+
+export const useSkipCashbookVoucher = () => useCashbookWrite(
+  (v: { pvId: string }) => authedFetch<{ ok: boolean }>(skipPath(v.pvId), json('PUT')),
+  'Voucher not ticked',
+);
+
+export const useUnskipCashbookVoucher = () => useCashbookWrite(
+  (v: { pvId: string }) => authedFetch<{ ok: boolean }>(skipPath(v.pvId), json('DELETE')),
+  'Voucher not unticked',
 );

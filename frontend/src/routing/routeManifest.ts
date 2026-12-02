@@ -26,6 +26,7 @@ export const STAFF_ROUTE_PATTERNS = [
   "/ai-usage",
   "/pos-admin",
   "/autocount-sync",
+  "/ai-connector",
   "/venture-portal-feed",
   "/change-log",
   "/team",
@@ -59,7 +60,6 @@ export const STAFF_ROUTE_PATTERNS = [
   "/scm/currencies",
   "/scm/fabric-tracking",
   "/scm/fair-pending",
-  // Warehouse loading queue (no-price "what to load" list, scm.warehouse.inventory).
   "/scm/loading-list",
   "/scm/warehouses",
   "/scm/warehouses/racks",
@@ -117,6 +117,7 @@ export const STAFF_ROUTE_PATTERNS = [
   "/scm/stock-takes",
   "/scm/stock-takes/new",
   "/scm/stock-takes/:id",
+  "/scm/stock-take-approvals",
   "/scm/hr/commission",
   "/scm/hr/settings",
   "/hr/employees",
@@ -173,7 +174,6 @@ export const STAFF_ROUTE_PATTERNS = [
   "/scm/delivery-orders/new",
   "/scm/delivery-orders/from-so",
   "/scm/delivery-orders/:id",
-  // The DO print's "SCAN . MARK LOADED" QR lands here (warehouse loading confirmation).
   "/scm/do-load",
   "/scm/sales-invoices",
   "/scm/sales-invoices/new",

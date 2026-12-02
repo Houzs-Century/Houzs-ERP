@@ -8,24 +8,11 @@ import { openLoadedTab } from "../../lib/openLoadedTab";
 import { cn } from "../../lib/utils";
 import {
   DAY, MONTH_NAMES, addDays, atHour, draftBody, draftFrom, emptyDraft, fmtDayLong, isMeetingsTab, isoDay, isView, VIEWS, ms, nextStart, peopleOf, readConflict, startOfDay, startOfWeek,
-  companyColor, meetingColor, type Bootstrap, type CalView, type ColorBy, type ConflictReply, type Draft, type GuestLink, type Meeting, type MeetingsTab, type Notice, type Room,
-} from "../../lib/meetings";
+  companyColor, meetingColor, type Bootstrap, type CalView, type ColorBy, type ConflictReply, type Draft, type GuestLink, type Meeting, type MeetingsTab, type Notice, type Room, bestRoom } from "../../lib/meetings";
 import { ListView, MiniMonth, MonthView, RoomsTimeline, TimeGrid } from "./MeetingsCalendar";
 import { BTN, ConflictDialog, MeetingDetail, MeetingEditor, PersonSearch, PRI, QuickBook, ScopeQuestion, type MeetingFile } from "./MeetingsDialogs";
 import { EmailPage, LinkDialog, LinksPage, LogPage, MyMeetings, RoomDialog, RoomsPage, roomForm, type LinkForm, type RoomForm } from "./MeetingsAdmin";
 
-/**
- * Meetings — the meeting rooms every company shares, Google Calendar style.
- *
- * The rooms, meetings and guest links live in the Houzs IT Hub (backend
- * routes/meetings.ts relays every call), so a colleague in Hookka ERP sees what is
- * booked here. The hub decides every rule (a person or room already booked, the
- * room's gap, closed dates, longest booking); this page draws its answer, including
- * the conflict dialog it builds from a 409.
- *
- * URL is state: ?tab=calendar|mine|rooms|links|email|log, &view=day|week|month|rooms|list,
- * &date=YYYY-MM-DD. Polling, not WebSockets: the calendar re-reads every minute.
- */
 
 const POLL_MS = 60_000;
 const COLOR_KEY = "meetings.colorBy";
@@ -89,7 +76,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
   const flash = useCallback((t: string) => setToast(t), []);
   const showError = useCallback((e: unknown) => setToast(message(e)), []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 8000); return () => clearTimeout(t); }, [toast]);
-  useEffect(() => { try { localStorage.setItem(COLOR_KEY, colorBy); } catch { /* a private window keeps the default */ } }, [colorBy]);
+  useEffect(() => { try { localStorage.setItem(COLOR_KEY, colorBy); } catch { } }, [colorBy]);
   useEffect(() => { const t = setInterval(() => { setNow(Date.now()); setTick((n) => n + 1); }, POLL_MS); return () => clearInterval(t); }, []);
   const reload = useCallback(() => setTick((n) => n + 1), []);
 
@@ -140,7 +127,8 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     return true;
   });
   const busyRoomsFor = (d: Draft) => new Set(meetings.filter((m) => m.id !== d.id && m.roomId && m.status !== "ended" && ms(m.start) < d.end && d.start < ms(m.end)).map((m) => m.roomId as number));
-  const freeRoomFor = (s: number, e: number) => rooms.find((r) => r.active && !meetings.some((m) => m.roomId === r.id && m.status !== "ended" && ms(m.start) < e && s < ms(m.end)))?.id ?? null;
+  const freeRoomFor = (s: number, e: number) =>
+    bestRoom(rooms, 1, new Set(meetings.filter((m) => m.roomId && m.status !== "ended" && ms(m.start) < e && s < ms(m.end)).map((m) => m.roomId as number)))?.id ?? null;
 
   const uploadFiles = async (meetingId: number) => {
     if (!pendingFiles.length) return;
@@ -150,7 +138,6 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     setPendingFiles([]);
   };
 
-  /** Save a new or changed meeting; a conflict opens its dialog instead. */
   const save = async (d: Draft, isNew: boolean, scope: "one" | "following" = "one") => {
     setSaving(true);
     try {
@@ -195,7 +182,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     try {
       const r = await fresh<{ meeting: Meeting; history: { at: string; who: string; text: string }[]; files: MeetingFile[] }>(`/api/meetings/meetings/${m.id}`);
       setDetail((cur) => (cur && cur.m.id === m.id ? { ...cur, m: r.meeting, history: r.history, files: r.files } : cur));
-    } catch { /* the popover still shows what the calendar had */ }
+    } catch { }
   };
 
   const newDraft = (s?: number, e?: number, roomId?: number | null) => {
@@ -208,7 +195,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
     setSaving(true);
     setDialogError(null);
     try {
-      const body = { name: f.name, location: f.location, floor: f.floor, seats: f.seats, equipment: f.equipment, days: f.days, openFrom: f.openFrom, openTo: f.openTo, color: f.color, bufferMin: f.bufferMin, maxHours: f.maxHours, advanceDays: f.advanceDays, active: f.active, closures: f.closures };
+      const body = { name: f.name, location: f.location, address: f.address, floor: f.floor, seats: f.seats, equipment: f.equipment, days: f.days, openFrom: f.openFrom, openTo: f.openTo, color: f.color, bufferMin: f.bufferMin, maxHours: f.maxHours, advanceDays: f.advanceDays, active: f.active, closures: f.closures };
       if (f.id) await api.patch(`/api/meetings/rooms/${f.id}`, body); else await api.post("/api/meetings/rooms", body);
       flash(`Saved room ${f.name}`);
       setRoomEdit(null);
@@ -350,6 +337,7 @@ export function Meetings({ erpName = "Houzs ERP", embedded = false }: { erpName?
       {quick && <QuickBook draft={quick} rooms={rooms} people={boot?.people ?? []} busyRooms={busyRoomsFor(quick)} saving={saving} onClose={() => setQuick(null)} onMore={(d) => { setQuick(null); setPendingFiles([]); setEditor({ draft: d, isNew: true }); }} onSave={(d) => void save(d, true)} />}
       {editor && (
         <MeetingEditor draft={editor.draft} isNew={editor.isNew} me={me} rooms={rooms} people={boot?.people ?? []} peopleMap={people} meetings={meetings} now={now}
+          makeMeet={boot?.meetConnected ? () => api.post<{ url: string }>("/api/meetings/meet-link").then((r) => r.url) : null}
           busyRooms={busyRoomsFor(editor.draft)} saving={saving} pendingFiles={pendingFiles} onFiles={setPendingFiles} onClose={() => setEditor(null)}
           onSave={(d) => {
             const orig = meetings.find((m) => m.id === d.id);

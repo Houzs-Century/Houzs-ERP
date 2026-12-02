@@ -22,8 +22,10 @@ go through `/api/scm/grns`.
   any failure rolls all back, 503 "Nothing was posted". Reconciles, racks, SO allocation run
   after commit (`lib/grn-post-tail.ts`). `two-step` = old path, rollback switch only.
 - `CANCELLED`: `PATCH /:id/cancel`. A DRAFT writes no stock OUT. A POSTED GRN
-  reverses the IN per line and is blocked if the stock was already consumed
-  downstream. Both recount the PO's `received_qty` and queue the SO allocation
+  reverses the IN per line out of the lot this GRN created (never an older lot of
+  the same PO batch), and is refused (409 `goods_already_moved`, fail-closed
+  `lib/stock-reverse-guard.ts`) when that lot was already drawn on, or (409
+  `grn_has_downstream`) while a live REPAIR return holds any of its units. Both recount the PO's `received_qty` and queue the SO allocation
   re-walk (a bound SO line is lit by its PO's `received_qty`).
 - The recount (`recomputePoReceived`) stops before writing when any of its reads
   fails and returns `{ ok: false, reason }`; the stored `received_qty` and PO
@@ -126,7 +128,9 @@ go through `/api/scm/grns`.
   `exchange_rate` / `allocation_method` freeze (`409 grn_header_inherited_locked`);
   other header fields, including warehouse, stay editable — a warehouse change on
   a POSTED GRN physically moves stock (OUT of old + IN to new) and is NOT gated by
-  `grnHasDownstream`.
+  `grnHasDownstream`. The move is one insert written BEFORE the header: a failed
+  insert refuses (`relocate_failed`, warehouse unchanged); a failed header save
+  after it moves the stock back (`relocate_stranded` if that also fails).
 - Service/freight lines never create inventory movements (goods lines only); their
   amount is pooled and spread across goods lines by the header's `allocation_method`.
 - `item_group` / stock variant key for a hand-entered line is resolved server-side
@@ -140,8 +144,9 @@ go through `/api/scm/grns`.
   inside one DB transaction (`runScmPgCommand`): document write, stock reversal,
   audit row, AutoCount outbox row and SO-allocation recompute request commit
   together or not at all; answers `503` if no direct DB connection is available
-  rather than risk a half-written reversal. The other four GRN write paths are
-  still best-effort.
+  rather than risk a half-written reversal. Every step of the line DELETE (PO
+  recount, header read, warehouse, stock OUT) is checked and a failure rolls the
+  delete back. The other four GRN write paths are still best-effort.
 - Every pre-write refusal must release the request's idempotency key
   (`refuseWithoutWriting` / `refuseZeroCostReceipt`) so a corrected resubmit is not
   permanently blocked by its own failed first attempt.

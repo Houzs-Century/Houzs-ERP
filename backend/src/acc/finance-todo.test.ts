@@ -1,6 +1,3 @@
-// Finance's To do — the design's built-in rules (Finance-1a-To-do, owner's
-// Claude Design redesign 2026-11-02): which facts raise which job, whose desk
-// it is on, how long it has waited, and the month's checklist.
 
 import { describe, it, expect } from 'vitest';
 import { addDays, bankName, buildFinanceTodo, raiseJobs, type TodoFacts, type TodoViewer } from './finance-todo';
@@ -18,6 +15,7 @@ const facts = (over: Partial<TodoFacts> = {}): TodoFacts => ({
   bankLines: [],
   lockedLastMonth: [],
   requests: [],
+  refunds: [],
   vouchers: [],
   transfers: [],
   overdue: [],
@@ -36,7 +34,7 @@ const facts = (over: Partial<TodoFacts> = {}): TodoFacts => ({
   ...over,
 });
 
-const FINANCE: TodoViewer = { id: 7, name: 'Mei Ling', finance: true, checker: true, approver: true, checkerNames: [], approverNames: [] };
+const FINANCE: TodoViewer = { id: 7, name: 'Mei Ling', finance: true, checker: true, approver: true, checkerNames: [], approverNames: [], refundApprover: true, refundApproverNames: [] };
 
 describe('merchant reports', () => {
   const MBB = { code: 'MBB', name: 'MBB', hasUniqueRef: true };
@@ -87,7 +85,6 @@ describe('merchant reports', () => {
       cardRows: [{ acquirer: 'GHL', batchId: 3, bucket: 'UNMATCHED', byReference: false, grossSen: 5_000, txnDate: '2026-10-28', uploadedOn: '2026-10-29' }],
     }), FINANCE);
     expect(mine[0]?.title).toBe('Choose payments for 1 GHL merchant line');
-    /* Every line with no sale at all: the job opens on No sale found, at the one report. */
     expect(mine[0]?.action.to).toBe('/scm/merchant-recon?acq=GHL&batch=3&tab=no-sale');
     expect(mine[0]?.detail).toContain('GHL lines never match on their own, so each one is picked by amount and date');
   });
@@ -160,13 +157,33 @@ describe('payments', () => {
     const nobodyNamed = raiseJobs(facts({ vouchers }), { ...FINANCE, checker: false, approver: false });
     expect(nobodyNamed.others.map((j) => j.who)).toEqual(['Checker', 'Approver']);
   });
+
+  /* Owner 2026-12-01: 为什么我在to do 这里看没有这张 — a refund request waiting for its one
+     approval is its own job, named by its number, on whoever holds the approval key by role. */
+  it('a refund request waiting for approval is the approver\'s, by its number — not yet a request for Finance to voucher', () => {
+    const refunds = [{ requestNo: '2990-PRQ-2611-900', payee: 'Walk-in', amountSen: 168_300, createdOn: '2026-10-20' }];
+    const approver = raiseJobs(facts({ refunds, requests: [{ payee: 'Kian', amountSen: 1, createdOn: TODAY }] }), FINANCE);
+    expect(approver.mine.map((j) => j.rule)).toEqual(['requests', 'refund-approve']);
+    expect(approver.mine[0]).toMatchObject({ title: 'Turn 1 payment request into a voucher', detail: 'Kian' });
+    expect(approver.mine[1]).toMatchObject({
+      title: 'Approve 1 refund request', detail: '2990-PRQ-2611-900 Walk-in', amountSen: 168_300, since: '2026-10-20',
+      group: 'pay', action: { label: 'Approve', to: '/scm/cancel-requests', primary: true },
+    });
+
+    const elsewhere = raiseJobs(facts({ refunds }), { ...FINANCE, refundApprover: false, refundApproverNames: ['Aina', 'Ben'] });
+    expect(elsewhere.mine).toEqual([]);
+    expect(elsewhere.others[0]).toMatchObject({ rule: 'refund-approve', who: 'Aina, Ben' });
+    expect(raiseJobs(facts({ refunds }), { ...FINANCE, refundApprover: false }).others[0]?.who).toBe('Refund approver');
+
+    expect(raiseJobs(facts({ refunds, rulesOff: ['refund-approve'] }), FINANCE).mine).toEqual([]);
+    expect(raiseJobs(facts({ refunds: [...refunds, { ...refunds[0]!, requestNo: '2990-PRQ-2611-901' }] }), FINANCE).mine[0]?.title).toBe('Approve 2 refund requests');
+  });
 });
 
 describe('receipts and invoices', () => {
   it('draft transfer receipts are one job to confirm the money arrived', () => {
     const { mine } = raiseJobs(facts({ transfers: [{ amountSen: 50_000, paidOn: '2026-10-25' }, { amountSen: 7_000, paidOn: null }] }), FINANCE);
     expect(mine[0]).toMatchObject({ rule: 'transfers', group: 'other', title: 'Confirm 2 transfers arrived', amountSen: 57_000, since: '2026-10-25' });
-    /* Review opens Receipts on the official drafts of every month (batch 5 §2). */
     expect(mine[0]!.action).toMatchObject({ label: 'Review', to: '/scm/receipts?kind=official&status=draft&month=all' });
   });
 

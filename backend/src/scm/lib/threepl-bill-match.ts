@@ -25,19 +25,13 @@ import type { BillLineKind, PrintedOrder, TransportBillLine } from './threepl-bi
 
 /** The system numbers a printed order may stand for. */
 export type OrderKeys = {
-  /** mfg_sales_orders.doc_no candidates. */
   soNos: string[];
-  /** delivery_orders.do_number candidates. */
   doNos: string[];
-  /** The customer's slip (Ref No.) tokens, normalised as the evening report's. */
   slips: string[];
-  /** After-sales service numbers (ASSR/2607-047) — a service case, not a DO. */
   assr: string[];
 };
 
-/* A handwritten "SO" after the day ("3/10-80-010540", "7|0-S0-003361"). */
 const SO_MISREAD = /(^|[^A-Z0-9])(?:S0|5O|50|80|S8|SD)-(?=\d)/g;
-/* Prefixes the slip tokenizer must not take for a customer's slip. */
 const NOT_A_SLIP = /^(SO|DO|IV|INV|CN|DN|PO|GR|ASSR|RM|NO|SVC)\d/;
 
 const pad6 = (digits: string): string => digits.padStart(6, '0');
@@ -47,8 +41,6 @@ export function orderKeys(o: PrintedOrder): OrderKeys {
   const soNos = new Set<string>();
   const doNos = new Set<string>();
   const assr = new Set<string>();
-  /* A number printed with its company is that company's; only a bare one is
-     either company's. */
   const PREFIXED = /\b(2990|HC)-(SO|DO)-(\d{4}-\d{3})\b/g;
   for (const m of t.matchAll(PREFIXED)) (m[2] === 'SO' ? soNos : doNos).add(`${m[1]}-${m[2]}-${m[3]}`);
   const bare = t.replace(PREFIXED, ' ');
@@ -106,7 +98,6 @@ export type MatchedLine = {
   date: string | null;
   kind: BillLineKind;
   amountSen: number | null;
-  /** The numbers as printed, for the screen. */
   printed: string[];
   dos: DoCandidate[];
   status: LineStatus;
@@ -158,23 +149,25 @@ export function foldTrips(lines: readonly MatchedLine[]): MatchedLine[] {
 export type DoCharge = {
   doId: string;
   billedSen: number;
-  /** The bill's own words for this DO, one per line it appears on. */
   lines: string[];
-  /** Part of one price shared with other DOs (a trip). */
   split: boolean;
 };
 
 /** What the carrier charged each DO. A line naming one DO charges it all; a
  *  line covering several shares its one price in proportion to each DO's
  *  rate-card amount — evenly when any of them has none — the rounding put on
- *  the last, so the shares add up to the line to the sen. A DO on two lines
- *  carries both. */
-export function chargesPerDo(lines: readonly MatchedLine[], expectedOf: (doId: string) => number | null): DoCharge[] {
+ *  the last, so the shares add up to the line to the sen. A bill's price for
+ *  its orders together (a line that is not a delivery, shareOrderTotals) is
+ *  shared by each DO's goods value instead. A DO on two lines carries both. */
+export function chargesPerDo(
+  lines: readonly MatchedLine[], expectedOf: (doId: string) => number | null, goodsOf: (doId: string) => number | null,
+): DoCharge[] {
   const by = new Map<string, DoCharge>();
   for (const l of lines) {
     if (l.status !== 'matched' || !l.amountSen) continue;
     const n = l.dos.length;
-    const weights = l.dos.map((d) => expectedOf(d.id));
+    const weightOf = l.kind === 'delivery' ? expectedOf : goodsOf;
+    const weights = l.dos.map((d) => weightOf(d.id));
     const weighted = n > 1 && weights.every((w) => w != null && w > 0);
     const total = weighted ? weights.reduce<number>((s, w) => s + (w ?? 0), 0) : n;
     let given = 0;
@@ -221,6 +214,32 @@ export function preselect(line: Pick<MatchedLine, 'status' | 'kind' | 'amountSen
   }
   if (line.kind === 'storage' || line.kind === 'handling' || line.kind === 'dispose') return { ...UNASSIGNED, assign: 'none' };
   return UNASSIGNED;
+}
+
+/** A bill that prices its orders together (owner 2026-11-24 on a Singapore
+ *  carrier's bills: each order is listed with its goods value and no price,
+ *  then one total line, a share of their goods, and one permit line). When the bill's DO lines
+ *  carry no amount, each line with an amount that is not a delivery and is
+ *  assigned nowhere is the price of all those DOs, so it is assigned to them
+ *  (chargesPerDo shares it by goods value). A person can still move it. */
+export function shareOrderTotals(lines: ReadonlyArray<Pick<MatchedLine, 'kind' | 'amountSen'>>, assignments: readonly Assignment[]): Assignment[] {
+  const onDos = assignments.flatMap((a, i) => (a.assign === 'do' && a.doIds.length > 0 ? [i] : []));
+  if (onDos.length === 0 || onDos.some((i) => (lines[i]?.amountSen ?? 0) > 0)) return [...assignments];
+  const doIds = [...new Set(onDos.flatMap((i) => assignments[i]!.doIds))];
+  return assignments.map((a, i) => {
+    const l = lines[i];
+    return a.assign == null && l && l.kind !== 'delivery' && (l.amountSen ?? 0) > 0 ? { ...a, assign: 'do', doIds } : a;
+  });
+}
+
+/** The lines as their assignments place them: a line assigned to DOs is a
+ *  matched line on those DOs, for chargesPerDo. */
+export function assignedLines(lines: readonly MatchedLine[], assignments: readonly Assignment[], dos: ReadonlyMap<string, DoCandidate>): MatchedLine[] {
+  return lines.map((l, i) => {
+    const a = assignments[i];
+    if (!a || a.assign !== 'do') return { ...l, dos: [] };
+    return { ...l, status: 'matched' as const, dos: a.doIds.map((id) => dos.get(id)).filter((d): d is DoCandidate => !!d) };
+  });
 }
 
 /** A line still waiting for a person: nothing assigned, a DO line with no DO,
