@@ -149,7 +149,7 @@ async function readDeliverable(
   sb: any,
   soDocNos: string[],
   lineSelect: string,
-): Promise<{ lines: SoLineRow[]; deliveredBySoItem: Map<string, number>; returnedBySoItem: Map<string, number> }> {
+): Promise<{ lines: SoLineRow[]; counts: Map<string, DeliverableCount> }> {
   const docs = [...new Set(soDocNos)];
   const unlinkedProm = eager(readUnlinkedDoLinesUnder(sb, soDocNos));
 
@@ -166,7 +166,7 @@ async function readDeliverable(
   const plain = embeddedOk ? null : await readLines(lineSelect);
   if (plain?.error) readFailed('sales-order line', plain.error);
   const rawLines = plain ? plain.data : embedded.data;
-  if (rawLines.length === 0) return { lines: [], deliveredBySoItem: new Map(), returnedBySoItem: new Map() };
+  if (rawLines.length === 0) return { lines: [], counts: new Map() };
 
   const orderByDoc = new Map<string, typeof rawLines>();
   for (const l of rawLines) {
@@ -223,7 +223,14 @@ async function readDeliverable(
     returnedBySoItem.set(soItemId, (returnedBySoItem.get(soItemId) ?? 0) + Number(l.qty_returned ?? 0));
   }
 
-  return { lines, deliveredBySoItem, returnedBySoItem };
+  const counts = new Map<string, DeliverableCount>();
+  for (const l of lines) {
+    const qty = Number(l.qty ?? 0);
+    const delivered = deliveredBySoItem.get(l.id) ?? 0;
+    const returned = returnedBySoItem.get(l.id) ?? 0;
+    counts.set(l.id, { soItemId: l.id, docNo: l.doc_no, itemCode: l.item_code, qty, delivered, returned, remaining: qty - delivered + returned });
+  }
+  return { lines, counts };
 }
 
 export async function soDeliverableRemaining(
@@ -235,7 +242,7 @@ export async function soDeliverableRemaining(
   if (soDocNos.length === 0) return out;
   const docs = [...new Set(soDocNos)];
   const headsProm = eager(chunkIn<{ doc_no: string; debtor_code: string | null; debtor_name: string | null }>(docs, (batch, from, to) => sb.from('mfg_sales_orders').select('doc_no, debtor_code, debtor_name').in('doc_no', batch).order('doc_no').range(from, to)));
-  const { lines, deliveredBySoItem, returnedBySoItem } = await readDeliverable(sb, soDocNos, SO_LINE_SELECT);
+  const { lines, counts } = await readDeliverable(sb, soDocNos, SO_LINE_SELECT);
   const heads = (await headsProm)();
   if (lines.length === 0) return out;
   if (heads.error) readFailed('order header', heads.error);
@@ -243,22 +250,16 @@ export async function soDeliverableRemaining(
 
   const seqByDoc = new Map<string, number>();
   for (const l of lines) {
-    const qty = Number(l.qty ?? 0);
-    const delivered = deliveredBySoItem.get(l.id) ?? 0;
-    const returned = returnedBySoItem.get(l.id) ?? 0;
     const lineSeq = seqByDoc.get(l.doc_no) ?? 0;
     seqByDoc.set(l.doc_no, lineSeq + 1);
     out.set(l.id, {
-      soItemId: l.id,
-      docNo: l.doc_no,
+      ...counts.get(l.id)!,
       debtorCode: headerDebtor.get(l.doc_no)?.code ?? (l.debtor_code as string | null) ?? null,
       debtorName: headerDebtor.get(l.doc_no)?.name ?? (l.debtor_name as string | null) ?? null,
-      itemCode: l.item_code as string,
       itemGroup: (l.item_group as string | null) ?? null,
       description: (l.description as string | null) ?? null,
       description2: (l.description2 as string | null) ?? null,
       uom: (l.uom as string | null) ?? null,
-      qty,
       unitPriceSen: Number(l.unit_price_sen ?? 0),
       unitCostSen: Number(l.unit_cost_sen ?? 0),
       discountSen: Number(l.discount_sen ?? 0),
@@ -271,9 +272,6 @@ export async function soDeliverableRemaining(
       customSpecials: l.customSpecials ?? l.custom_specials ?? null,
       lineSuffix: (l.lineSuffix ?? l.line_suffix ?? null) as string | null,
       specialOrderPriceSen: Number(l.specialOrderPriceSen ?? l.special_order_price_sen ?? 0),
-      delivered,
-      returned,
-      remaining: qty - delivered + returned,
       lineSeq,
     });
   }
@@ -287,14 +285,6 @@ export async function soDeliveredCounts(
   sb: any,
   soDocNos: string[],
 ): Promise<Map<string, DeliverableCount>> {
-  const out = new Map<string, DeliverableCount>();
-  if (soDocNos.length === 0) return out;
-  const { lines, deliveredBySoItem, returnedBySoItem } = await readDeliverable(sb, soDocNos, SO_LINE_COUNT_SELECT);
-  for (const l of lines) {
-    const qty = Number(l.qty ?? 0);
-    const delivered = deliveredBySoItem.get(l.id) ?? 0;
-    const returned = returnedBySoItem.get(l.id) ?? 0;
-    out.set(l.id, { soItemId: l.id, docNo: l.doc_no, itemCode: l.item_code, qty, delivered, returned, remaining: qty - delivered + returned });
-  }
-  return out;
+  if (soDocNos.length === 0) return new Map();
+  return (await readDeliverable(sb, soDocNos, SO_LINE_COUNT_SELECT)).counts;
 }
