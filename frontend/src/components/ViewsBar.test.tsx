@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { DataTable, type Column } from "./DataTable";
 import { ViewsBar, __resetViewsBarForTest, type ViewsPageFilters } from "./ViewsBar";
@@ -195,5 +195,24 @@ describe("ViewsBar", () => {
     render(<Board />);
     await waitFor(() => expect(region()).toBe("KL"));
     await waitFor(() => expect(headers()).toEqual(["Delta", "Alpha"]));
+  });
+
+  it("the Columns drawer keeps its layout picker for a layout manager only", async () => {
+    const saved = { board: [{ id: 4, name: "KL week", layout: L({ hidden: ["b"] }), filters: F("KL") }] };
+    respond({ myLayouts: saved, canManageLayouts: false });
+    await hydrateTableLayouts();
+    const staff = render(<Board />);
+    fireEvent.click(screen.getByRole("button", { name: /Columns/ }));
+    const staffDrawer = await screen.findByRole("dialog");
+    expect(within(staffDrawer).queryByRole("button", { name: /Layout/ })).toBeNull();
+    staff.unmount();
+
+    __resetTableLayoutsForTest();
+    respond({ myLayouts: saved, canManageLayouts: true });
+    await hydrateTableLayouts();
+    render(<Board />);
+    fireEvent.click(screen.getByRole("button", { name: /Columns/ }));
+    const managerDrawer = await screen.findByRole("dialog");
+    expect(within(managerDrawer).getByRole("button", { name: /Layout/ })).toBeTruthy();
   });
 });

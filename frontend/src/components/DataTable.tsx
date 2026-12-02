@@ -1976,7 +1976,7 @@ function DataTableInner<T, L>({
         onSetWidth={(key, px) => updateWidths((prev) => ({ ...prev, [key]: px }), true)}
         onShowAll={showAllColumns}
         onReset={resetLayout}
-        layouts={presetOptions}
+        layouts={viewBridge && !layoutStore.canManageLayouts ? undefined : presetOptions}
         onApplyLayout={applyPreset}
         onSaveLayout={layoutStore.canManageLayouts ? saveNamedLayout : undefined}
         onDuplicateLayout={layoutStore.canManageLayouts ? duplicateNamedLayout : undefined}
