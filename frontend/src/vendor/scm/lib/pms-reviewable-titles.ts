@@ -20,9 +20,6 @@ export const REVIEWABLE_TITLES = [
   "Exchange List",
 ];
 
-/** Prefix match, case-insensitive, tolerant of the spacing staff actually
- *  type ("3D  Design", "Stock  Out Transfer"). Stock IN is intentionally NOT
- *  matched (see REVIEWABLE_TITLES note) — only Stock OUT transfer is reviewable. */
 const REVIEWABLE_TITLE_RE =
   /^(agreement|stock\s*out\s*transfer|display\s*floor\s*plan|3d\s*design|2d\s*design|exchange\s*list)/i;
 
