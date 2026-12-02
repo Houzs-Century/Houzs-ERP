@@ -15,7 +15,7 @@ One line per open item: what — waiting on — since. Delete the line when it i
   - Company 2 spec drift left after #5617: JAGER-(K), MAKOTO RC(S)-FVI OLIVE, TRION-(K) at KL (`check-variant-key-drift.mjs`)
 - 2990-SO-2610-061 prints `EM-02 Sand (ALTA-13)` on its two sofa lines, but EM-02's supplier code is ALTA-02 (ALTA-13 is the colour the lines were changed FROM): a stored `variants.fabricSupplierCode` appears to outlive a fabric change on the SO line. Correct the two lines, count the other lines whose stored supplier code differs from the Fabric Converter, and stop the save keeping it — owner — 2026-11-13
 - Staging DB is shared by every `staging-preview/*` deploy, so a preview's migrations land in staging's tracker before review (5 service-case rows on 2026-11-10; 3 retired in fix/staging-rehearsal). Decide: previews deploy with `skip_migrate`, or keep it and retire each renamed cut — owner — 2026-11-11
-- Delivery Planning SQL board: after the PR merges, set `DP_BOARD_SOURCE = "shadow"` (wrangler.toml), let `scm.delivery_board_shadow_runs` collect a few days, explain every difference, then switch to `"sql"` — owner / dev — 2026-11-10
+- Delivery Planning board on `DP_BOARD_SOURCE = "sql"` (no shadow week, egress): watch for "SQL ... failed, served from PostgREST" warnings and any board difference staff report; roll back with "rest" — dev — 2026-12-02
 - HC-SO-2609-299: is the Taman Akasig delivery address right? It geocodes oddly on the Last Mile map — owner — 2026-11-08
 - Fleet: which lorries are MSJ and which Penang; the cargo box size (L x W x H) of each lorry, for the capacity check — owner — 2026-11-08
 - VNB9058 on 2026-11-06: one or two Fair setup trips? Lorry Capacity counts it as entered — owner — 2026-11-08
