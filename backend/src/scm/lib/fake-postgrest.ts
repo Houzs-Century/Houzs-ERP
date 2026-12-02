@@ -18,6 +18,16 @@ export interface FakeUniqueIndex {
   name?: string;
 }
 
+const EMBED_FK: Record<string, string> = {
+  'purchase_order_items>mfg_sales_order_items': 'so_item_id',
+  'purchase_order_items>purchase_orders': 'purchase_order_id',
+};
+
+const pick = (r: Row, col: string): unknown => {
+  const dot = col.indexOf('.');
+  return dot < 0 ? r[col] : (r[col.slice(0, dot)] as Row | null | undefined)?.[col.slice(dot + 1)];
+};
+
 export function fakeSb(
   tables: Record<string, Row[]>,
   missing: Record<string, string[]> = {},
@@ -49,8 +59,20 @@ export function fakeSb(
     let lastInserted: Row | null = null;
     let rangeFrom: number | null = null;
     let rangeTo: number | null = null;
+    const embeds: Array<{ alias: string; target: string; fk: string }> = [];
+    const source = (): Row[] => {
+      if (embeds.length === 0) return tables[table];
+      const out: Row[] = [];
+      const byId = embeds.map((e) => new Map((tables[e.target] ?? []).map((t) => [t.id, t])));
+      for (const r of tables[table]) {
+        const row: Row = { ...r };
+        embeds.forEach((e, i) => { row[e.alias] = byId[i]!.get(r[e.fk]) ?? null; });
+        if (embeds.every((e) => row[e.alias] != null)) out.push(row);
+      }
+      return out;
+    };
     const matched = () => {
-      const rs = tables[table].filter((r) => filters.every((f) => f(r)));
+      const rs = source().filter((r) => filters.every((f) => f(r)));
       for (const { col, asc } of [...sorts].reverse()) {
         rs.sort((a, b) => {
           const x = a[col];
@@ -136,6 +158,10 @@ export function fakeSb(
         if (gone.length) columnError = { code: '42703', message: `column ${table}.${gone[0]} does not exist` };
         if (opts?.count) wantCount = true;
         if (opts?.head) headOnly = true;
+        for (const [, alias, target] of (cols ?? '').matchAll(/(\w+):(\w+)!inner\(/g)) {
+          const fk = EMBED_FK[`${table}>${target}`];
+          if (fk) embeds.push({ alias: alias!, target: target!, fk });
+        }
         selectCalled = true;
         return builder;
       },
@@ -163,7 +189,7 @@ export function fakeSb(
       },
       update(patch: Row) { pendingUpdate = patch; return builder; },
       delete() { pendingDelete = true; return builder; },
-      eq(col: string, val: unknown) { filters.push((r) => String(r[col]) === String(val)); return builder; },
+      eq(col: string, val: unknown) { filters.push((r) => String(pick(r, col)) === String(val)); return builder; },
       is(col: string, val: unknown) {
         filters.push((r) => (val === null ? r[col] === null || r[col] === undefined : r[col] === val));
         return builder;
@@ -183,8 +209,8 @@ export function fakeSb(
         filters.push((r) => !(val === null ? r[col] === null || r[col] === undefined : r[col] === val));
         return builder;
       },
-      neq(col: string, val: unknown) { filters.push((r) => String(r[col]) !== String(val)); return builder; },
-      in(col: string, vals: unknown[]) { filters.push((r) => vals.map(String).includes(String(r[col]))); return builder; },
+      neq(col: string, val: unknown) { filters.push((r) => String(pick(r, col)) !== String(val)); return builder; },
+      in(col: string, vals: unknown[]) { filters.push((r) => vals.map(String).includes(String(pick(r, col)))); return builder; },
       /* `.filter(col, 'in', '("a","b\\"c")')` — the ESCAPED in-list the shared
          readers now build, because supabase-js cannot serialise a value carrying
          a `"` (docs/bugs/0780). Parsed by the SAME function the app writes with:
