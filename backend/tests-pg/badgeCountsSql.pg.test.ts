@@ -10,10 +10,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { d1Compat } from '../src/db/d1-compat';
 import {
-  countSql, FAIR_PENDING_COUNT_SQL, PAYMENT_WAITING_COUNT_SQL, SO_AMENDMENT_PENDING_SQL, statusCountSql, type CountDb,
+  countSql, PAYMENT_WAITING_COUNT_SQL, SO_AMENDMENT_PENDING_SQL, statusCountSql, type CountDb,
   type StatusCountTable,
 } from '../src/scm/lib/badge-counts-sql';
-import { countFairPending } from '../src/scm/lib/fair-pending';
+import { countFairPending, FAIR_PENDING_COUNT_SQL } from '../src/scm/lib/fair-pending';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { awaitsRefundApproval, requestStage } from '../src/scm/lib/payment-request';
 

@@ -33,7 +33,7 @@
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanySql, scopeToCompany, activeCompanyId, requireActiveCompanyId } from '../lib/companyScope';
-import { badgeCountViaSql, countSql, FAIR_PENDING_COUNT_SQL } from '../lib/badge-counts-sql';
+import { badgeCountViaSql, countSql } from '../lib/badge-counts-sql';
 import { todayMyt } from '../lib/my-time';
 import {
   editFairKeyerId,
@@ -48,7 +48,7 @@ import {
 } from '../lib/fair-binding';
 import { allFairOptions, buildFairOptions, companyUsesKeyerFair, editFairPick, fairMissingMessage, isPickableFair } from '../lib/fair-options';
 import { deriveHeaderBrandingFromLines, loadHeaderBrandList } from '../lib/derive-line-branding';
-import { countFairPending, loadFairPending } from '../lib/fair-pending';
+import { countFairPending, FAIR_PENDING_COUNT_SQL, loadFairPending } from '../lib/fair-pending';
 import { loadFairPutAside, NOT_PUT_ASIDE, setFairPutAside } from '../lib/fair-put-aside';
 import { loadFairChecks } from '../lib/fair-checks';
 import { fairStateOf, recordFairChange } from '../lib/fair-audit';

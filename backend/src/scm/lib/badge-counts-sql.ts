@@ -1,18 +1,10 @@
 import { resolveDatabaseUrl } from '../../db/pg';
 import { activeCompanyId, allowedCompanyIds, type CompanyScopeCtx } from './companyScope';
-import { LISTED_VERDICTS, NO_VERDICT_LISTED_FROM } from './fair-pending';
 
 /** Tables whose badge counts rows in one status. */
 export type StatusCountTable = 'po_amendments' | 'product_requests' | 'so_payment_backdate_requests' | 'stock_takes';
 
 const COMPANY = `($1::text IS NULL OR company_id = $1::text::bigint)`;
-
-export const FAIR_PENDING_COUNT_SQL = `
-SELECT count(*)::int AS n FROM scm.mfg_sales_orders
- WHERE ${COMPANY}
-   AND (fair_match IN (${LISTED_VERDICTS.map((v) => `'${v}'`).join(', ')})
-        OR (fair_match IS NULL AND so_date::text >= '${NO_VERDICT_LISTED_FROM}'))
-   AND project_id IS NULL AND status::text <> 'CANCELLED' AND fair_put_aside_at IS NULL`;
 
 export const PAYMENT_WAITING_COUNT_SQL = `
 SELECT count(*)::int AS n FROM scm.acc_payment_requests r
