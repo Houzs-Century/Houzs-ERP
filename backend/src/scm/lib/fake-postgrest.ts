@@ -331,7 +331,7 @@ export function fakeSb(
   return api as never as typeof api;
 }
 
-function orTerms(expr: string): Array<(r: Row) => boolean> {
+export function orTerms(expr: string): Array<(r: Row) => boolean> {
   const parts: string[] = [];
   let cur = '', depth = 0, quoted = false;
   for (let i = 0; i < String(expr).length; i += 1) {

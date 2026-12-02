@@ -18,6 +18,7 @@ import { describe, expect, test } from 'vitest';
 import { SCM_SYSTEM_STAFF_ID } from '../src/scm/middleware/auth';
 import { paymentRequests } from '../src/scm/routes/payment-requests';
 import { awaitsRefundApproval, requestStage } from '../src/scm/lib/payment-request';
+import { orTerms } from '../src/scm/lib/fake-postgrest';
 
 type Row = Record<string, unknown>;
 const CO = 1;
@@ -37,30 +38,6 @@ const REQUESTS: Row[] = [
 ];
 const VOUCHERS: Record<string, string> = { 'pv-1': 'DRAFT', 'pv-2': 'CANCELLED' };
 const INVOICES: Record<string, string> = { 'api-1': 'POSTED', 'api-2': 'CANCELLED' };
-
-/* PostgREST's or=(…) for the terms the handler sends: eq, is.null, not.is.null, nested and()/or(). */
-function orFilter(expr: string, every = false): (r: Row) => boolean {
-  const terms: string[] = [];
-  let cur = '', depth = 0;
-  for (const ch of expr) {
-    if (ch === ',' && depth === 0) { terms.push(cur); cur = ''; continue; }
-    if (ch === '(') depth += 1;
-    if (ch === ')') depth -= 1;
-    cur += ch;
-  }
-  terms.push(cur);
-  const fs = terms.map((t): ((r: Row) => boolean) => {
-    const nested = /^(and|or)\((.*)\)$/.exec(t);
-    if (nested) return orFilter(nested[2]!, nested[1] === 'and');
-    const [col, ...rest] = t.split('.');
-    const op = rest.join('.');
-    if (op === 'is.null') return (r) => (r[col!] ?? null) === null;
-    if (op === 'not.is.null') return (r) => (r[col!] ?? null) !== null;
-    if (op.startsWith('eq.')) return (r) => r[col!] === op.slice(3);
-    throw new Error(`orFilter: ${t} is not implemented`);
-  });
-  return every ? (r) => fs.every((f) => f(r)) : (r) => fs.some((f) => f(r));
-}
 
 /* The handler's query shape, answered from the fixtures. */
 function fakeSb(reads: string[]) {
@@ -87,7 +64,7 @@ function fakeSb(reads: string[]) {
           filters.push((r) => (r[col] ?? null) !== val);
           return q;
         },
-        or(expr: string) { filters.push(orFilter(expr)); return q; },
+        or(expr: string) { const terms = orTerms(expr); filters.push((r) => terms.some((f) => f(r))); return q; },
         then(resolve: (v: { count: number; error: null }) => unknown) {
           let rows = REQUESTS.slice();
           /* An inner embed keeps only the rows whose embedded row exists. */
