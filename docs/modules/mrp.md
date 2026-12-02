@@ -83,7 +83,9 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   shown undated row is tagged **No date**.
 - The default MRP view (no category/warehouse filter, undated hidden) is
   served from a **stored snapshot** (`scm.mrp_snapshots`), refreshed by a
-  `*/15` cron and by a manual **Regenerate** button; any filtered or undated
+  `*/15` cron and by a manual **Regenerate** button. The cron skips the
+  recompute (moves `computed_at` only) when no `scm` row and no lead buffer
+  changed since its last full run, at most 60 min (`lib/scm-change-gate.ts`); any filtered or undated
   view, or a company with no snapshot row yet, computes live. A
   category/warehouse filter changes the allocation inputs, not just the
   displayed rows, so a stored result can never be safely post-filtered.

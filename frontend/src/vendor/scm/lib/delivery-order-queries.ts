@@ -138,7 +138,7 @@ export const useSoConversionSource = (docNo: string | null) => useQuery({
 const releaseSoSideQueries = (qc: ReturnType<typeof useQueryClient>) => {
   invalidateSoLists(qc);
   qc.invalidateQueries({ queryKey: ['mfg-sales-order-detail'] });
-  qc.invalidateQueries({ queryKey: ['mfg-delivery-orders', 'deliverable-so-lines'], refetchType: 'all' });
+  qc.invalidateQueries({ queryKey: ['mfg-delivery-orders', 'deliverable-so-lines'] });
   void qc.invalidateQueries({ queryKey: ['inventory'] });
 };
 

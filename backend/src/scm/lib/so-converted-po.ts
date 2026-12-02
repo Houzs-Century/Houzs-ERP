@@ -37,7 +37,7 @@ import { chunkIn } from './paginate-all';
 
 async function readIn<T>(
   ids: string[],
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
   build: (part: string[]) => any,
 ): Promise<T[] | null> {
   const r = await chunkIn<T>(ids, (part, from, to) => build(part).order('id').range(from, to));
@@ -47,7 +47,7 @@ async function readIn<T>(
 export type SoConvertedPo = { id: string; po_number: string };
 
 export async function soConvertedPoNumbers(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
   sb: any,
   docNos: Array<string | null | undefined>,
   companyId: number | null,
@@ -88,13 +88,13 @@ type DateCols = {
 const REVISED = 'supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4';
 
 export async function soLineBoundPoNumbers(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
   sb: any,
   soItemIds: Array<string | null | undefined>,
   companyId: number | null,
 ): Promise<Map<string, SoLineBoundPos>> {
   const out = new Map<string, SoLineBoundPos>();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
   const scoped = (q: any) => (companyId == null ? q : q.eq('company_id', companyId));
   const ids = [...new Set(soItemIds.filter((d): d is string => !!d))];
   if (ids.length === 0) return out;
@@ -153,65 +153,24 @@ export async function soLineBoundPoNumbers(
 }
 
 export async function soConvertedPos(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
   sb: any,
   docNos: Array<string | null | undefined>,
   companyId: number | null,
 ): Promise<Map<string, SoConvertedPo[]>> {
   const out = new Map<string, SoConvertedPo[]>();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const scoped = (q: any) => (companyId == null ? q : q.eq('company_id', companyId));
   const docs = [...new Set(docNos.filter((d): d is string => !!d))];
   if (docs.length === 0) return out;
 
   try {
-    const docByItemId = new Map<string, string>();
-    const lineRows = await readIn<{ id: string | null; doc_no: string | null }>(docs, (part) => scoped(sb
-      .from('mfg_sales_order_items')
-      .select('id, doc_no'))
-      .in('doc_no', part));
-    if (!lineRows) return out;
-    for (const r of lineRows) {
-      if (r.id && r.doc_no) docByItemId.set(r.id, r.doc_no);
-    }
-    const itemIds = [...docByItemId.keys()];
-    if (itemIds.length === 0) return out;
-
-    const links: Array<{ so_item_id: string; purchase_order_id: string }> = [];
-    const poIds = new Set<string>();
-    const linkRows = await readIn<{ so_item_id: string | null; purchase_order_id: string | null }>(itemIds, (part) => scoped(sb
-      .from('purchase_order_items')
-      .select('so_item_id, purchase_order_id'))
-      .in('so_item_id', part)
-      .not('purchase_order_id', 'is', null));
-    if (!linkRows) return out;
-    for (const r of linkRows) {
-      if (r.so_item_id && r.purchase_order_id) {
-        links.push({ so_item_id: r.so_item_id, purchase_order_id: r.purchase_order_id });
-        poIds.add(r.purchase_order_id);
-      }
-    }
-    if (links.length === 0) return out;
-
-    const numById = new Map<string, string>();
-    const heads = await readIn<{ id: string; po_number: string | null; status: string | null }>([...poIds], (part) => scoped(sb
-      .from('purchase_orders')
-      .select('id, po_number, status'))
-      .in('id', part));
-    if (!heads) return out;
-    for (const p of heads) {
-      if ((p.status ?? '').toUpperCase() === 'CANCELLED') continue;
-      if (p.po_number) numById.set(p.id, p.po_number);
-    }
-
+    const links = await soPoLinks(sb, docs, companyId);
+    if (!links) return out;
     const byDoc = new Map<string, Map<string, SoConvertedPo>>();
     for (const l of links) {
-      const doc = docByItemId.get(l.so_item_id);
-      const num = numById.get(l.purchase_order_id);
-      if (!doc || !num) continue;
-      let m = byDoc.get(doc);
-      if (!m) { m = new Map(); byDoc.set(doc, m); }
-      m.set(l.purchase_order_id, { id: l.purchase_order_id, po_number: num });
+      if (!l.po.po_number) continue;
+      let m = byDoc.get(l.so.doc_no);
+      if (!m) { m = new Map(); byDoc.set(l.so.doc_no, m); }
+      m.set(l.po.id, { id: l.po.id, po_number: l.po.po_number });
     }
     for (const [doc, m] of byDoc) {
       out.set(doc, [...m.values()].sort((a, b) => a.po_number.localeCompare(b.po_number, undefined, { numeric: true })));
@@ -220,4 +179,31 @@ export async function soConvertedPos(
   } catch {
     return out;
   }
+}
+
+export type SoPoLink = { so: { doc_no: string }; po: { id: string; po_number: string | null } };
+
+/**
+ * Every PO line raised against these SOs' lines on a PO that is not CANCELLED,
+ * with the line's doc_no and its PO head, in ONE embedded read per doc batch. It replaced a three-step walk
+ * (SO lines by doc_no, PO lines by line id, POs by id) that made 146,906
+ * requests on 27 Nov 2026 (Supabase egress review, 2 Dec 2026).
+ * `companyId` null = every company; a number scopes all three tables.
+ * Null on a read error or a truncated read.
+ */
+export async function soPoLinks(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
+  sb: any,
+  docs: string[],
+  companyId: number | null,
+): Promise<SoPoLink[] | null> {
+  const r = await chunkIn<SoPoLink>(docs, (part, from, to) => {
+    let q = sb.from('purchase_order_items')
+      .select('so:mfg_sales_order_items!inner(doc_no), po:purchase_orders!inner(id, po_number)')
+      .in('so.doc_no', part)
+      .neq('po.status', 'CANCELLED');
+    if (companyId != null) q = q.eq('company_id', companyId).eq('so.company_id', companyId).eq('po.company_id', companyId);
+    return q.order('id').range(from, to);
+  });
+  return r.error || r.truncated ? null : r.data;
 }

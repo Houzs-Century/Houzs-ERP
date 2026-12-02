@@ -1,33 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { soConvertedPoNumbers, soConvertedPos, soLineBoundPoNumbers } from './so-converted-po';
 
-type Row = Record<string, unknown>;
-
-function fakeSb(tables: Record<string, Row[]>) {
-  class Q {
-    rows: Row[];
-    constructor(rows: Row[]) { this.rows = [...rows]; }
-    select() { return this; }
-    eq(col: string, val: unknown) {
-      this.rows = this.rows.filter((r) => r[col] === val);
-      return this;
-    }
-    in(col: string, vals: unknown[]) {
-      this.rows = this.rows.filter((r) => (vals as unknown[]).includes(r[col]));
-      return this;
-    }
-    not(col: string, op: string, val: unknown) {
-      if (op === 'is' && val === null) this.rows = this.rows.filter((r) => r[col] != null);
-      return this;
-    }
-    order() { return this; }
-    range(from: number, to: number) { this.rows = this.rows.slice(from, to + 1); return this; }
-    then<T>(onFulfilled: (v: { data: Row[]; error: null }) => T, onRejected?: (e: unknown) => T) {
-      return Promise.resolve({ data: this.rows, error: null }).then(onFulfilled, onRejected);
-    }
-  }
-  return { from: (table: string) => new Q(tables[table] ?? []) };
-}
+import { fakeSb, type Row } from './fake-postgrest';
 
 const soItem = (id: string, docNo: string): Row => ({ id, doc_no: docNo });
 const poItem = (soItemId: string, poId: string): Row => ({ so_item_id: soItemId, purchase_order_id: poId });
@@ -182,7 +156,7 @@ describe('soConvertedPoNumbers', () => {
     expect(touched).toBe(false);
   });
 
-  test('a company id puts company_id = <id> on the three reads', async () => {
+  test('a company id puts company_id = <id> on the PO line, the SO line and the PO', async () => {
     const sb = fakeSb({
       mfg_sales_order_items: [
         { id: 'si-a', doc_no: 'SO-1', company_id: 1 },

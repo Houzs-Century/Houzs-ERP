@@ -2,7 +2,8 @@
    Pinned: a row per model ranked by gross profit with its own cost, its share
    of the gifts and the bedframes it gave away; the category chips tick any
    number at once; the gifts switch moves gross profit and drops the gifts
-   column; a model opens to its sizes; the three charts are drawn; the shared
+   column; the transport switch starts off and, on, adds each model's share of
+   the transport charges to its sales (owner 2026-12-02); a model opens to its sizes; the three charts are drawn; the shared
    range is read in whole months — one month is the monthly report, several add
    up (c8; owner 2026-11-03 「要」, question g2), and a part month widens with
    the subtitle saying so; Excel draws the rows as shown, Charts PNG sits under
@@ -61,19 +62,20 @@ beforeEach(() => {
     rows: [
       {
         key: 'm:1', model: 'ULTIMATE', brand: 'AKEMI', category: 'mattress', units: 2, orders: 2,
-        salesSen: 1_200_000, costSen: 300_000, giftSen: 90_000, freeBedframes: 1, freeBedframeSen: 90_000, noCostLines: 0,
+        salesSen: 1_200_000, costSen: 300_000, giftSen: 90_000, transportSen: 40_000, freeBedframes: 1, freeBedframeSen: 90_000, noCostLines: 0,
         items: [{ code: 'ULT-Q', size: 'Queen', units: 1, salesSen: 600_000, costSen: 150_000 }, { code: 'ULT-K', size: 'King', units: 1, salesSen: 600_000, costSen: 150_000 }],
       },
       {
         key: 'm:3', model: 'SOFFIO', brand: 'ZANOTTI', category: 'sofa', units: 1, orders: 1,
-        salesSen: 500_000, costSen: 200_000, giftSen: 0, freeBedframes: 0, freeBedframeSen: 0, noCostLines: 0, items: [],
+        salesSen: 500_000, costSen: 200_000, giftSen: 0, transportSen: 10_000, freeBedframes: 0, freeBedframeSen: 0, noCostLines: 0, items: [],
       },
       {
         key: 'm:4', model: 'JAGER', brand: null, category: 'bedframe', units: 1, orders: 1,
-        salesSen: 150_000, costSen: 0, giftSen: 0, freeBedframes: 0, freeBedframeSen: 0, noCostLines: 1, items: [],
+        salesSen: 150_000, costSen: 0, giftSen: 0, transportSen: 0, freeBedframes: 0, freeBedframeSen: 0, noCostLines: 1, items: [],
       },
     ],
     unallocatedGift: { orders: 0, sen: 0 },
+    unallocatedTransport: { orders: 0, sen: 0 },
     freeBedframes: { pieces: 1, sen: 90_000, orders: 1 },
     noCost: { lines: 1, salesSen: 150_000 },
   };
@@ -124,6 +126,21 @@ describe('Product profit', () => {
     expect(table().queryByText('Gifts')).toBeNull();
     expect(table().getAllByText('9,000.00').length).toBeGreaterThan(0);
     expect(within(screen.getByRole('group', { name: 'Totals' })).getByText('Gifts (not counted)')).toBeTruthy();
+  });
+
+  test("the transport switch starts off; on, each model's sales carry its transport share and a Transport column shows it", () => {
+    draw();
+    const sw = screen.getByRole('switch', { name: 'Include transport charges' });
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    expect(table().queryByText('Transport')).toBeNull();
+    expect(within(screen.getByRole('group', { name: 'Totals' })).getByText('Transport charges (not counted)')).toBeTruthy();
+    fireEvent.click(sw);
+    expect(table().getByText('Transport')).toBeTruthy();
+    expect(table().getAllByText('12,400.00').length).toBeGreaterThan(0);
+    expect(table().getAllByText('8,500.00').length).toBeGreaterThan(0);
+    expect(table().getAllByText('6,000.00').length).toBeGreaterThan(0);
+    expect(table().queryByText('6,200.00')).toBeNull();
+    expect(within(screen.getByRole('group', { name: 'Totals' })).getByText('Transport charges')).toBeTruthy();
   });
 
   test('the ranking chart follows Rank by', () => {

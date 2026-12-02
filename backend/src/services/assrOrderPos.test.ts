@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { fakeSb as fakePg } from '../scm/lib/fake-postgrest';
 import { applyErpSupplierNames, attachOrderPurchaseOrders, supplierPickerResults, orderPoSupplierCode, orderSupplierCode } from './assrOrderPos';
 
 type Row = Record<string, unknown>;
@@ -25,6 +26,18 @@ function fakeSb(tables: Record<string, Row[]>, seen: string[] = []) {
     }
   }
   return { from: (t: string) => new Q(t, tables[t] ?? []) };
+}
+
+function embedSb(tables: Record<string, Row[]>, seen: string[] = []) {
+  const sb = fakePg(structuredClone(tables));
+  const from = sb.from;
+  sb.from = (t: string) => {
+    const b = from(t);
+    const eq = b.eq;
+    b.eq = (col: string, val: unknown) => { seen.push(`${t}.${col}=${String(val)}`); return eq(col, val); };
+    return b;
+  };
+  return sb;
 }
 
 const HOUZS = 1;
@@ -57,7 +70,7 @@ describe('attachOrderPurchaseOrders', () => {
       { id: 10, doc_no: 'HC-SO-011733', company_id: HOUZS, po_no: 'SVC-PO-1' },
       { id: 11, doc_no: 'SO-2607-001', company_id: CO_2990, po_no: null },
     ];
-    await attachOrderPurchaseOrders(fakeSb(tables), rows);
+    await attachOrderPurchaseOrders(embedSb(tables), rows);
     expect(rows[0].order_pos).toEqual([
       { id: 'po-h1', po_number: 'HC-PO-008783' },
       { id: 'po-h2', po_number: 'HC-PO-008790' },
@@ -70,12 +83,12 @@ describe('attachOrderPurchaseOrders', () => {
   test("a case reads only its OWN company's books", async () => {
     const seen: string[] = [];
     const rows: Row[] = [{ id: 11, doc_no: 'SO-2607-001', company_id: CO_2990 }];
-    await attachOrderPurchaseOrders(fakeSb(tables, seen), rows);
+    await attachOrderPurchaseOrders(embedSb(tables, seen), rows);
     expect(rows[0].order_pos).toEqual([{ id: 'po-t1', po_number: 'PO-2607-004' }]);
     expect(seen).toEqual(expect.arrayContaining([
-      'mfg_sales_order_items.company_id=2',
       'purchase_order_items.company_id=2',
-      'purchase_orders.company_id=2',
+      'purchase_order_items.so.company_id=2',
+      'purchase_order_items.po.company_id=2',
     ]));
   });
 
@@ -94,16 +107,16 @@ describe('attachOrderPurchaseOrders', () => {
 
   test('a case whose SO raised no PO reads as an empty list', async () => {
     const rows: Row[] = [{ id: 12, doc_no: 'HC-SO-NOPO', company_id: HOUZS }];
-    await attachOrderPurchaseOrders(fakeSb(tables), rows);
+    await attachOrderPurchaseOrders(embedSb(tables), rows);
     expect(rows[0].order_pos).toEqual([]);
   });
 
   test('company_id arriving as a string (raw SQL bigint) still scopes', async () => {
     const seen: string[] = [];
     const rows: Row[] = [{ id: 10, doc_no: 'HC-SO-011733', company_id: '1' }];
-    await attachOrderPurchaseOrders(fakeSb(tables, seen), rows);
+    await attachOrderPurchaseOrders(embedSb(tables, seen), rows);
     expect((rows[0].order_pos as unknown[]).length).toBe(2);
-    expect(seen).toContain('purchase_orders.company_id=1');
+    expect(seen).toContain('purchase_order_items.po.company_id=1');
   });
 });
 

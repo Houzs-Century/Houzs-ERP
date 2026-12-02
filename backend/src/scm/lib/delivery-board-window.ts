@@ -19,14 +19,15 @@
       right before the rows arrive.
    3. state=OPEN and counts: a status-DELIVERED order is Delivered whatever else
       holds, so it is counted from its header and not built (2026-10-26 rule).
-   4. A self-scoped Driver / Helper: only SOs that one of their own DOs or crew
-      seats points at are built. applyDeliveryRowScope still decides per row on
-      the latest DO afterwards, so this is a superset and their board is
-      byte-identical.
+   4. A self-scoped Driver / Helper / lorry account: only SOs that one of their own
+      DOs, crew seats OR (for a lorry account) their lorry plate points at are built.
+      applyDeliveryRowScope still decides per row on the latest DO afterwards, so this
+      is a superset and their board is byte-identical.
    No band and no counts_only = the whole board, as before, for every other caller. */
 import type { Context } from 'hono';
 import { paginateAll, inList } from './paginate-all';
 import { splitDeliveredForOpen } from './delivery-board-slice';
+import { normalizePlate } from './plate-normalize';
 import type { DeliveryScope } from './deliveryScope';
 import type { Env, Variables } from '../env';
 
@@ -133,6 +134,43 @@ async function ownSoDocs(
   return { ok: docs };
 }
 
+// The board-window SO docs whose DO is crewed to one of the login's OWN lorry plates
+// (canonical) — the plate counterpart of ownSoDocs' driver/helper match, bounded to
+// docNos so it reads only the board window. A lorry account's DOs are crewed to
+// whoever drives that day, not to the account's own driver id, so without this its
+// SO deliveries were dropped before applyDeliveryRowScope (which DOES match by plate)
+// could keep them. Empty plates match nothing (owner 2026-11-28).
+async function ownSoDocsByPlate(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm service client
+  sb: any,
+  plates: ReadonlySet<string>,
+  docNos: string[],
+): Promise<{ ok: Set<string> } | { err: unknown }> {
+  const out = new Set<string>();
+  if (plates.size === 0 || docNos.length === 0) return { ok: out };
+  const docByDoId = new Map<string, string>();
+  for (let i = 0; i < docNos.length; i += 100) {
+    const batch = docNos.slice(i, i + 100);
+    const { data, error } = await paginateAll<{ id: string | null; so_doc_no: string | null }>((from, to) =>
+      sb.from('delivery_orders').select('id, so_doc_no').in('so_doc_no', batch).order('id').range(from, to));
+    if (error) return { err: error };
+    for (const d of data ?? []) if (d.id && d.so_doc_no) docByDoId.set(String(d.id), String(d.so_doc_no));
+  }
+  const doIds = [...docByDoId.keys()];
+  for (let i = 0; i < doIds.length; i += 100) {
+    const batch = doIds.slice(i, i + 100);
+    const { data, error } = await paginateAll<{ do_id: string | null; lorry_plate: string | null }>((from, to) =>
+      sb.from('delivery_order_crew').select('do_id, lorry_plate').in('do_id', batch).order('do_id').range(from, to));
+    if (error) return { err: error };
+    for (const cr of data ?? []) {
+      const doc = cr.do_id ? docByDoId.get(String(cr.do_id)) : undefined;
+      const p = normalizePlate(cr.lorry_plate);
+      if (doc && p && plates.has(p)) out.add(doc);
+    }
+  }
+  return { ok: out };
+}
+
 /** Split the dated SO header rows into the ones to build and the ones only to count. */
 export async function planBoardSoRows<T extends { doc_no: string | null; status: string | null }>(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm service client
@@ -145,7 +183,17 @@ export async function planBoardSoRows<T extends { doc_no: string | null; status:
   if (scope.mode === 'self') {
     const own = await ownSoDocs(sb, scope);
     if ('err' in own) return { stage: 'own_jobs', err: own.err };
-    rows = rows.filter((r) => own.ok.has(String(r.doc_no ?? '')));
+    let ownDocs = own.ok;
+    // LORRY-PLATE ARM (owner 2026-11-28, one phone per lorry): also keep the SO docs
+    // whose DO is on the login's lorry plate — a lorry account's own driver id matches
+    // nothing, so ownSoDocs alone dropped every plate-crewed delivery. No-op for a
+    // person driver, whose plate set is empty.
+    if (scope.lorryPlates.size > 0) {
+      const byPlate = await ownSoDocsByPlate(sb, scope.lorryPlates, rows.map((r) => String(r.doc_no ?? '')).filter(Boolean));
+      if ('err' in byPlate) return { stage: 'own_jobs_plate', err: byPlate.err };
+      if (byPlate.ok.size > 0) ownDocs = new Set([...ownDocs, ...byPlate.ok]);
+    }
+    rows = rows.filter((r) => ownDocs.has(String(r.doc_no ?? '')));
   }
   const split = (stateParam === 'OPEN' || countsOnly) && scope.mode === 'all';
   const { kept, skipped } = splitDeliveredForOpen(rows, split);

@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import before from './__fixtures__/dp-board-before.json';
 import { deliveryPlanningBoardHandler } from './delivery-planning';
-import { FIXED_NOW, fixtureTables, runBoard, type Caller } from './delivery-planning.bands.fixture';
+import { FIXED_NOW, fixtureTables, runBoard, so, line, dO, type Caller } from './delivery-planning.bands.fixture';
 import { bandHeaderOr, bandOf, parseBand } from '../lib/delivery-board-window';
 
 type Order = { so_doc_no: string; row_type: string; delivery_state: string } & Record<string, unknown>;
@@ -174,6 +174,40 @@ describe('DP_BOARD_SOURCE (lib/delivery-board-source.ts) with no Postgres reacha
       expect((await run('?counts_only=1')).counts_by_region?.ALL).toEqual(old.office_all!.counts);
     });
   }
+});
+
+// A lorry account's DOs are crewed to WHOEVER drives that day, not to the account's
+// own driver id, so planBoardSoRows (which pre-picks a self scope's own SO docs) must
+// match by the login's lorry plate too — else every plate-crewed SO delivery was
+// dropped before applyDeliveryRowScope could keep it (owner 2026-11-28; the trip rows
+// came through on a different path, which is why only those showed).
+describe('a lorry account sees its plate\'s SO deliveries', () => {
+  const withPlateDelivery = () => {
+    const tables = fixtureTables();
+    tables.drivers!.push({ id: 'drv-lorry', user_id: 88, name: 'VXX9' });
+    tables.mfg_sales_orders!.push(so('SO-PLATE', 'CONFIRMED', '2026-11-12'));
+    tables.mfg_sales_order_items!.push(line('SO-PLATE'));
+    tables.delivery_orders!.push(dO('d-plate', 'SO-PLATE', 'LOADED', null, 'drv-other'));
+    tables.delivery_order_crew!.push({
+      do_id: 'd-plate', driver_1_id: 'drv-other', driver_2_id: null, helper_1_id: null, helper_2_id: null,
+      driver_1_name: 'Someone Else', driver_1_ic: null, driver_1_contact: null, driver_2_name: null,
+      helper_1_name: null, helper_2_name: null, lorry_plate: 'VXX9',
+    });
+    return tables;
+  };
+  const soDocs = (b: Body) => b.orders.filter((o) => o.row_type === 'so').map((o) => o.so_doc_no);
+
+  it('builds a DO crewed to ANOTHER driver but on the login plate', async () => {
+    const r = await runBoard(deliveryPlanningBoardHandler, 'lorry', '?region=ALL&state=ALL', null, withPlateDelivery());
+    expect(r.status, JSON.stringify(r.body).slice(0, 300)).toBe(200);
+    expect(soDocs(r.body as Body)).toContain('SO-PLATE');
+  });
+
+  it('does not give that plate row to an in-house driver (no plate)', async () => {
+    const r = await runBoard(deliveryPlanningBoardHandler, 'driver', '?region=ALL&state=ALL', null, withPlateDelivery());
+    expect(r.status).toBe(200);
+    expect(soDocs(r.body as Body)).not.toContain('SO-PLATE');
+  });
 });
 
 describe('manual DP jobs past 1,000', () => {
