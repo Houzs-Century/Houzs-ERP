@@ -224,6 +224,7 @@ try {
 
   const oldSofa = new Map();
   const newSofa = new Map();
+  const whyBy = new Map();
   {
     const stock = loadStock();
     for (const [, g] of orderedSets) {
@@ -232,7 +233,7 @@ try {
       const batch = findCoveringBatch(g[0].wh, req, stock);
       if (batch && g[0].wh) claimSofaBatch(g[0].wh, batch, req, stock);
       for (const s of g) {
-        if (batch) { oldSofa.set(s.id, s.need); continue; }
+        if (batch) { oldSofa.set(s.id, s.need); whyBy.set(s.id, `old: covering batch ${batch}`); continue; }
         let got = s.cid === CO ? 0 : (c2ReceivedBy.get(s.id) ?? 0);
         if (s.cid === CO) {
           for (const b of ownBatches.get(s.id) ?? []) {
@@ -246,6 +247,7 @@ try {
           }
         }
         oldSofa.set(s.id, Math.min(got, s.need));
+        if (got > 0) whyBy.set(s.id, s.cid === CO ? "old: own batch per line" : "old: PO received qty");
       }
     }
   }
@@ -265,7 +267,16 @@ try {
     });
     for (const [, g] of orderedSets) {
       if (g[0].gated || !g[0].sellingOk) { for (const s of g) newSofa.set(s.id, 0); continue; }
-      if (g[0].cid === CO) { for (const s of g) newSofa.set(s.id, Math.min(binds.get(s.id)?.qtyReady ?? 0, s.need)); continue; }
+      if (g[0].cid === CO) {
+        for (const s of g) {
+          const b = binds.get(s.id);
+          newSofa.set(s.id, Math.min(b?.qtyReady ?? 0, s.need));
+          const own = ownBatches.get(s.id) ?? [];
+          const poq = Math.max(0, (poQtyBy.get(s.id) ?? 0) - (deliveredBy.get(s.id) ?? 0));
+          whyBy.set(s.id, `${whyBy.get(s.id) ?? "old: nothing"}; new: ${b?.via ?? "none"} ${b?.batchNo ?? ""}; own batches [${own.join(" ")}], live PO units ${poq}`);
+        }
+        continue;
+      }
       const req = g.map((s) => ({ itemCode: s.code, variantKey: s.vk, need: s.need }));
       const batch = findCoveringBatch(g[0].wh, req, stock);
       if (batch && g[0].wh) claimSofaBatch(g[0].wh, batch, req, stock);
@@ -368,11 +379,11 @@ try {
     notice(`${title}: ${population.length} live line(s); ${changes.length} change ready qty; ${drops.length} go from READY to not READY (${storedDrops.length} of them READY as stored now); ${gains.length} become READY.`);
     for (const [m, k] of [...byMove].sort((a, b) => b[1] - a[1])) out(`  ${String(k).padStart(5)}  ${m}`);
     out("");
-    out("doc_no | item_code | variant | warehouse | qty | stored status | old -> new status (ready qty)");
+    out("doc_no | item_code | variant | warehouse | qty | stored status / batch | old -> new status (ready qty) | why");
     const sorted = [...changes].sort((a, b) => (a.to === "READY" ? 1 : 0) - (b.to === "READY" ? 1 : 0) || a.r.docNo.localeCompare(b.r.docNo));
     for (const c of sorted.slice(0, LIMIT)) {
       const wh = whById.get(c.r.wh)?.code ?? c.r.wh ?? "-";
-      out(`${c.r.docNo} | ${c.r.code} | ${c.r.vk || "-"} | ${wh} | ${c.r.need} | ${c.r.current} | ${c.from} -> ${c.to} (${c.o} -> ${c.n})`);
+      out(`${c.r.docNo} | ${c.r.code} | ${c.r.vk || "-"} | ${wh} | ${c.r.need} | ${c.r.current} / ${c.r.curBatch ?? "-"} | ${c.from} -> ${c.to} (${c.o} -> ${c.n}) | ${whyBy.get(c.r.id) ?? "-"}`);
     }
     if (sorted.length > LIMIT) out(`... ${sorted.length - LIMIT} more (raise LIMIT to list them)`);
     out("");
