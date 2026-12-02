@@ -30,6 +30,7 @@ import { DateField } from "../vendor/scm/components/DateField";
 import { EditProjectSheet } from "./MobileEditProjectSheet";
 import { DefectActionsCtx, DefectFileActions, type AttachmentAction } from "./MobilePmsDefectActions";
 import { canPurchaseDefect, canReviewDefect } from "../pages/projects/defectReviewer";
+import { PROJECT_STAGES, projectStage, setupArrangedOf, driverKeyedOf } from "../pages/projects/projectStage";
 import {
   SalesDocsCard, BigFilePreview, ReviewBadge, ReviewButtons, R2Thumb, UploadGlyph,
   CREW_DOC_TILES, DEFECT_REVIEW_TILES,
@@ -257,26 +258,6 @@ const uploaderCredit = (photo: PhasePhoto | undefined) => {
   const who = photo.uploaded_by_name?.trim();
   const when = photo.uploaded_at ? `${dm(photo.uploaded_at)} ${tOnly(photo.uploaded_at)}` : null;
   return ["Uploaded by " + (who || "crew"), when].filter(Boolean).join(" · ");
-};
-
-const FALLBACK_PIPELINE = [
-  "Confirmed",
-  "Setup",
-  "Floorplan",
-  "3D",
-  "Stocks Transfer",
-  "Setup/Dismantle",
-  "Filled Floorplan",
-  "Event Complete",
-  "Done",
-];
-
-const STAGE_TO_INDEX: Record<string, number> = {
-  draft: 1,
-  setup: 2,
-  live: 6,
-  dismantle: 5,
-  completed: 8,
 };
 
 export function MobilePMS({
@@ -1125,7 +1106,7 @@ function ProjectDetailView({
                 removed for the ops/office AND management cohorts too (was
                 already hidden from the field/sales cohort and the owner), so
                 no mobile cohort renders it any more. */}
-            {!cohort5 && !isOwnerAdmin && !cohortMgmt && !cohortOps && !isPurchaserView && <StagePipeline stage={p.stage} sections={data.section_progress} />}
+            {!cohort5 && !isOwnerAdmin && !cohortMgmt && !cohortOps && !isPurchaserView && <StagePipeline startDate={p.start_date} checklist={data.checklist} setupCrew={p.setup_crew ?? null} setupStartAt={p.setup_start_at ?? null} />}
 
             {/* The Project info card (Venue / Organizer / Branding rows) is
                 GONE — owner 2026-07-22: the header already carries all of it
@@ -1857,33 +1838,29 @@ function SalesPanel({
   );
 }
 
-function StagePipeline({ stage, sections }: { stage: string | null; sections?: SectionProgress[] }) {
-  type Step = { label: string; sub: string | null; state: "done" | "current" | "todo" };
-  let steps: Step[];
+function StagePipeline({ startDate, checklist, setupCrew, setupStartAt }: {
+  startDate: string | null;
+  checklist?: ChecklistItem[];
+  setupCrew?: string | null;
+  setupStartAt?: string | null;
+}) {
+  const today = todayInAppTz();
+  const { currentIdx, allDone, lastIdx } = projectStage(
+    checklist ?? [], setupArrangedOf(setupCrew ?? null, setupStartAt ?? null), driverKeyedOf(setupCrew ?? null), startDate, today,
+  );
+  const todayMs = new Date(`${today}T00:00:00`).getTime();
+  const startMs = startDate ? new Date(`${startDate}T00:00:00`).getTime() : null;
+  const deadlineMs = (offset: number) => (startMs != null ? startMs + offset * 86400000 : null);
 
-  if (sections && sections.length) {
-    const ordered = [...sections].sort((a, b) => a.sort_order - b.sort_order);
-    const firstOpen = ordered.findIndex((s) => !s.complete);
-    steps = ordered.map((s, i) => ({
-      label: s.name,
-      sub: s.total > 0 ? `${s.done}/${s.total}` : null,
-      state: s.complete ? "done" : i === firstOpen ? "current" : "todo",
-    }));
-  } else {
-    const reached = STAGE_TO_INDEX[(stage ?? "").toLowerCase()] ?? 0;
-    steps = FALLBACK_PIPELINE.map((label, i) => ({
-      label,
-      sub: null,
-      state: i < reached ? "done" : i === reached ? "current" : "todo",
-    }));
-  }
-
-  const dotStyle = (state: Step["state"]): React.CSSProperties =>
+  type State = "done" | "current" | "overdue" | "todo";
+  const dotStyle = (state: State): React.CSSProperties =>
     state === "done"
       ? { background: "#2f8a5b", color: "#fff" }
-      : state === "current"
-        ? { background: "#cf9a2e", color: "#fff" }
-        : { background: "var(--hz-c-surface)", border: "2px solid var(--hz-c-border)", color: "var(--hz-c-ink-soft)" };
+      : state === "overdue"
+        ? { background: "#b23a3a", color: "#fff" }
+        : state === "current"
+          ? { background: "#cf9a2e", color: "#fff" }
+          : { background: "var(--hz-c-surface)", border: "2px solid var(--hz-c-border)", color: "var(--hz-c-ink-soft)" };
 
   return (
     <div className="card"><div className="card-b">
@@ -1897,13 +1874,23 @@ function StagePipeline({ stage, sections }: { stage: string | null; sections?: S
         ))}
       </div>
       <div style={{ display: "flex", gap: 2, overflowX: "auto", padding: "4px 2px 6px" }}>
-        {steps.map((st, i) => (
-          <div key={`${st.label}-${i}`} className="pstage">
-            <span className="pdot" style={dotStyle(st.state)}>{i + 1}</span>
-            <span style={{ fontSize: 9, fontWeight: st.state === "todo" ? 400 : 700, color: st.state === "todo" ? "var(--hz-c-ink-muted)" : "var(--hz-c-ink)", lineHeight: 1.1 }}>{st.label}</span>
-            {st.sub && <span style={{ fontSize: 8, color: "var(--hz-c-ink-soft)" }}>{st.sub}</span>}
-          </div>
-        ))}
+        {PROJECT_STAGES.map((st, i) => {
+          const dl = deadlineMs(st.offset);
+          const isDone = allDone ? true : i < currentIdx;
+          const isCurrent = !allDone && i === currentIdx;
+          const lateDays = isCurrent && i !== lastIdx && dl != null && todayMs > dl ? Math.round((todayMs - dl) / 86400000) : 0;
+          const overdue = lateDays > 0;
+          const state: State = isDone ? "done" : overdue ? "overdue" : isCurrent ? "current" : "todo";
+          const offLabel = st.offset >= 0 ? `T+${st.offset}d` : `T${st.offset}d`;
+          return (
+            <div key={st.label} className="pstage">
+              <span className="pdot" style={dotStyle(state)}>{i + 1}</span>
+              <span style={{ fontSize: 9, fontWeight: state === "todo" ? 400 : 700, color: state === "todo" ? "var(--hz-c-ink-muted)" : "var(--hz-c-ink)", lineHeight: 1.1 }}>{st.label}</span>
+              <span style={{ fontSize: 8, color: "var(--hz-c-ink-soft)" }}>{offLabel}</span>
+              {overdue && <span style={{ fontSize: 8, fontWeight: 700, color: "#b23a3a" }}>{lateDays}d late</span>}
+            </div>
+          );
+        })}
       </div>
     </div></div>
   );
