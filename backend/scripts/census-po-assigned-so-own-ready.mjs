@@ -30,8 +30,8 @@ try {
   const rows = await pg`
     WITH line AS (
       SELECT l.id, l.doc_no, l.item_code, l.stock_status, l.allocated_batch_no
-      FROM mfg_sales_order_items l
-      JOIN mfg_sales_orders s ON s.doc_no = l.doc_no AND s.company_id = l.company_id
+      FROM scm.mfg_sales_order_items l
+      JOIN scm.mfg_sales_orders s ON s.doc_no = l.doc_no AND s.company_id = l.company_id
       WHERE l.company_id = 1
         AND coalesce(l.cancelled, false) = false
         AND l.stock_status IN ('READY', 'PARTIAL')
@@ -44,25 +44,25 @@ try {
              pi.item_code AS po_item_code,
              (coalesce(pi.qty, 0) - coalesce(pi.received_qty, 0)) > 0 AS po_line_open
       FROM line
-      JOIN purchase_order_items pi ON pi.so_item_id = line.id AND pi.company_id = 1 AND pi.received_qty > 0
-      JOIN purchase_orders p ON p.id = pi.purchase_order_id AND p.company_id = 1
+      JOIN scm.purchase_order_items pi ON pi.so_item_id = line.id AND pi.company_id = 1 AND pi.received_qty > 0
+      JOIN scm.purchase_orders p ON p.id = pi.purchase_order_id AND p.company_id = 1
     ),
     pinned_elsewhere AS (
       SELECT DISTINCT o.id, o.po_number
       FROM own o
-      JOIN mfg_sales_order_items x ON x.company_id = 1 AND x.allocated_batch_no = o.po_number
+      JOIN scm.mfg_sales_order_items x ON x.company_id = 1 AND x.allocated_batch_no = o.po_number
         AND x.stock_status = 'READY' AND coalesce(x.cancelled, false) = false
         AND trim(x.item_code) = trim(o.po_item_code)
-      JOIN mfg_sales_orders xs ON xs.doc_no = x.doc_no AND xs.company_id = 1
+      JOIN scm.mfg_sales_orders xs ON xs.doc_no = x.doc_no AND xs.company_id = 1
         AND upper(coalesce(xs.status, '')) NOT IN ('DELIVERED', 'INVOICED', 'CLOSED', 'CANCELLED', 'SHIPPED')
     ),
     shipped AS (
       SELECT DISTINCT o.id, o.po_number
       FROM own o
-      JOIN inventory_lots lot ON lot.company_id = 1 AND lot.batch_no = o.po_number
-      JOIN inventory_lot_consumptions c ON c.lot_id = lot.id AND c.source_doc_type = 'DO'
+      JOIN scm.inventory_lots lot ON lot.company_id = 1 AND lot.batch_no = o.po_number
+      JOIN scm.inventory_lot_consumptions c ON c.lot_id = lot.id AND c.source_doc_type = 'DO'
         AND trim(c.item_code) = trim(o.po_item_code)
-      JOIN delivery_orders d ON d.id::text = c.source_doc_id::text AND d.company_id = 1
+      JOIN scm.delivery_orders d ON d.id::text = c.source_doc_id::text AND d.company_id = 1
         AND upper(coalesce(d.status, '')) <> 'CANCELLED'
     )
     SELECT o.id, o.doc_no, o.po_number, o.stock_status,
