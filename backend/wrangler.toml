@@ -304,6 +304,8 @@ dataset = "houzs_erp_metrics"
 #   */5    → Hyperdrive keep-warm ping + durable email-outbox drain
 #   */15   → MRP stored-planning snapshot refresh, per company (option B,
 #            2026-08-19) — so the MRP page opens instantly from a fresh plan
+#            Every 15 min in office hours (Mon-Sat 08:00-20:00 MYT), hourly
+#            otherwise (schedule A, 2026-12-02, scm/lib/cron-cadence.ts)
 #   */30   → ASSR per-stage alert scan + scheduled lead-time activations
 #            + announcement overdue escalation (supervisors notified once a
 #            must-acknowledge notice is 48h old, 2026-09-06) + 3PL bills read
