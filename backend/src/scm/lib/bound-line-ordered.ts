@@ -42,25 +42,54 @@ export async function loadBoundOrderedQty(
   rows: readonly BoundCandidate[],
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
+  for (const r of await readLiveBoundPoLines(sb, companyId, rows)) {
+    out.set(r.so_item_id, (out.get(r.so_item_id) ?? 0) + Math.max(0, Number(r.qty ?? 0)));
+  }
+  return out;
+}
+
+/**
+ * `soItemId -> qty still to arrive on live purchase-order lines` (ordered less
+ * received, per PO line), for the bound lines among `rows`, by the same live
+ * set and company rule as loadBoundOrderedQty. The dead-stock report reads it
+ * (lib/open-demand.ts): what a bound line's own PO will bring, free stock need
+ * not cover.
+ */
+export async function loadBoundIncomingQty(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
+  sb: any,
+  companyId: number | null,
+  rows: readonly BoundCandidate[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (const r of await readLiveBoundPoLines(sb, companyId, rows)) {
+    const incoming = Math.max(0, Number(r.qty ?? 0) - Number(r.received_qty ?? 0));
+    if (incoming > 0) out.set(r.so_item_id, (out.get(r.so_item_id) ?? 0) + incoming);
+  }
+  return out;
+}
+
+type LivePoLine = { so_item_id: string; qty: number | null; received_qty: number | null; po: { status: string } | null };
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
+async function readLiveBoundPoLines(sb: any, companyId: number | null, rows: readonly BoundCandidate[]): Promise<LivePoLine[]> {
   const ids = [...new Set(rows.filter((r) => isBoundForCompany(companyId, r)).map((r) => r.id))];
-  if (ids.length === 0) return out;
-  const { data, error } = await chunkIn<{ so_item_id: string; qty: number | null; po: { status: string } | null }>(
+  if (ids.length === 0) return [];
+  const { data, error } = await chunkIn<LivePoLine>(
     ids,
     (batch, from, to) => sb
       .from('purchase_order_items')
-      .select('so_item_id, qty, po:purchase_orders!inner(status)')
+      .select('so_item_id, qty, received_qty, po:purchase_orders!inner(status)')
       .eq('company_id', companyId)
       .in('so_item_id', batch)
       .order('id')
       .range(from, to),
   );
   if (error) throw new Error(`bound_ordered_read_failed: ${error.message}`);
-  for (const r of data) {
+  return data.filter((r) => {
     const status = String(r.po?.status ?? '').toUpperCase();
-    if (!status || PO_DEAD.has(status)) continue;
-    out.set(r.so_item_id, (out.get(r.so_item_id) ?? 0) + Math.max(0, Number(r.qty ?? 0)));
-  }
-  return out;
+    return !!status && !PO_DEAD.has(status);
+  });
 }
 
 /** Does every convert — MRP-origin included — cap this line? Company 1's bound

@@ -21,22 +21,25 @@ describe('dead stock = on-hand selling stock nobody claims', () => {
   });
 });
 
-/* Owner ruling B2 (2026-12-01): ONE dead-stock definition, Procurement
- * Overview's. The reservations feed's is_dead_stock reads the same function. */
-describe('dead stock = what no open order takes, whatever its location', () => {
-  const row = (id: string, kind: LocationKind, qty: number) => ({ id, itemCode: 'X', variantKey: '', kind, qty });
-  it('orders take the warehouse first; display stock beyond them is dead', () => {
-    const rows = [row('disp', 'display', 2), row('wh', 'warehouse', 3)];
-    const out = fillStockAgainstDemand(rows, new Map([['X|', { scheduled: 3, unscheduled: 1 }]]), () => null);
+/* Owner rule 2026-12-02 ("dead stock = goods no live order can or does use"):
+ * ONE dead-stock definition, Procurement Overview's. The reservations feed's
+ * is_dead_stock reads the same function. */
+describe('dead stock = what no open line could take, by the allocator rules', () => {
+  const row = (id: string, warehouseId: string, kind: LocationKind, qty: number) => ({ id, warehouseId, itemCode: 'X', variantKey: '', kind, qty });
+  const want = (warehouseId: string, qty: number, dated: boolean) => ({ warehouseId, itemCode: 'X', variantKey: '', qty, dated, match: 'exact' as const, tier: 'open' as const });
+  it('a line takes its own warehouse only; a display lot no line can draw is dead', () => {
+    const rows = [row('disp', 'DSP', 'display', 2), row('wh', 'WH', 'warehouse', 3)];
+    const out = fillStockAgainstDemand(rows, [want('WH', 3, true), want('WH', 1, false)], () => null);
     expect(out.get(rows[1]!)).toEqual({ needed: 3, buffer: 0, dead: 0 });
-    expect(out.get(rows[0]!)).toEqual({ needed: 0, buffer: 1, dead: 1 });
+    expect(out.get(rows[0]!)).toEqual({ needed: 0, buffer: 0, dead: 2 });
   });
-  it('a service-warehouse lot nobody orders is dead too (B2 supersedes the 2026-10-15 exclusion)', () => {
-    const rows = [row('svc', 'service', 1)];
-    expect(fillStockAgainstDemand(rows, new Map(), () => null).get(rows[0]!)?.dead).toBe(1);
+  it('a service-warehouse lot nobody orders is dead too', () => {
+    const rows = [row('svc', 'SVC', 'service', 1)];
+    expect(fillStockAgainstDemand(rows, [], () => null).get(rows[0]!)?.dead).toBe(1);
   });
   it('the reservations feed reads the shared rule, not a second one', () => {
     expect(inventoryRoute).toMatch(/fillStockAgainstDemand\(rows, od\.demand/);
+    expect(inventoryRoute).toMatch(/loadOpenDemand\(sb, activeCompanyId\(c\)/);
     expect(inventoryRoute).toMatch(/is_dead_stock: \(deadByLotId\.get\(l\.id\) \?\? 0\) > 0/);
   });
 });

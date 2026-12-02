@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
-const rows = Array.from({ length: 120 }, (_, i) => ({ warehouse: i % 2 ? "KL WAREHOUSE" : "PG WAREHOUSE", category: "MATTRESS", itemCode: `ITEM-${String(i).padStart(3, "0")}`, variantKey: "", name: null, qty: i + 1, valueSen: (i + 1) * 100, idleDays: i }));
+const rows = Array.from({ length: 120 }, (_, i) => ({ warehouse: i % 2 ? "KL WAREHOUSE" : "PG WAREHOUSE", category: "MATTRESS", itemCode: `ITEM-${String(i).padStart(3, "0")}`, variantKey: "", name: null, qty: i + 1, valueSen: (i + 1) * 100, idleDays: i, noVariant: i === 5 }));
 vi.mock("../../vendor/scm/lib/authed-fetch", () => ({ authedFetch: vi.fn(async () => ({ dead: rows, buffer: [] })) }));
 const { StockHealthList, stockHealthSheet, sofaSets, mergeSofaSets } = await import("./StockHealthList");
 
@@ -30,6 +30,11 @@ describe("StockHealthList", () => {
     mount("KL WAREHOUSE");
     await waitFor(() => expect(document.querySelectorAll("tbody tr").length).toBe(60));
     expect([...document.querySelectorAll("tbody tr")].every((tr) => tr.textContent.includes("KL WAREHOUSE"))).toBe(true);
+  });
+  it("blank-variant stock on a bound item carries a No variant marker so staff key the variant (owner 2026-12-02)", async () => {
+    mount();
+    await waitFor(() => expect(document.querySelectorAll("tbody tr").length).toBe(120));
+    expect(screen.getAllByText("No variant")).toHaveLength(1);
   });
   it("no sofa in the list, no Sofa set column", async () => {
     mount();

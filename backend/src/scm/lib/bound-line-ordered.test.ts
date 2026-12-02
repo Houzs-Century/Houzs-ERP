@@ -9,7 +9,7 @@
    HC-SO-013322 line 2 on HC-PO-010161 AND HC-PO-2609-060, and HC-SO-013503 line 2
    on HC-PO-2609-091 then HC-PO-2609-101 (since cancelled). */
 import { describe, expect, test } from 'vitest';
-import { loadBoundOrderedQty, boundAwarePicked } from './bound-line-ordered';
+import { loadBoundOrderedQty, loadBoundIncomingQty, boundAwarePicked } from './bound-line-ordered';
 
 type Row = Record<string, unknown>;
 
@@ -75,5 +75,17 @@ describe('boundAwarePicked', () => {
   test('never LOWERS the recorded pick count', () => {
     const row = { id: 'x', qty: 5, po_qty_picked: 4 };
     expect(boundAwarePicked(row, new Map([['x', 2]]))).toBe(4);
+  });
+});
+
+describe('loadBoundIncomingQty', () => {
+  test('ordered less received, on live PO lines only (the dead-stock report: what the PO will still bring)', async () => {
+    const sb = fakeSb({ purchase_order_items: [
+      { ...poLine('l-1', 3, 'SUBMITTED'), received_qty: 1 },
+      { ...poLine('l-1', 2, 'CANCELLED'), received_qty: 0 },
+      { ...poLine('l-1', 1, 'APPROVED'), received_qty: 1 },
+    ] });
+    const got = await loadBoundIncomingQty(sb, 1, [{ id: 'l-1', item_group: 'bedframe', item_code: 'JAGER-(Q)' }]);
+    expect(got.get('l-1')).toBe(2);
   });
 });

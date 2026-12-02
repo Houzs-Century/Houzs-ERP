@@ -66,12 +66,12 @@ export const scoreWindowFrom = (today: string) => new Date(Date.parse(`${today}T
 export const PROCOV_HARD_SECONDS = 2 * 60 * 60;
 export const PROCOV_CHANGE_GATE_KEY = 'cron-gate:procurement-overview:v1';
 export function procurementOverviewKey(companyId: number, p: ProcurementOverviewParams): string {
-  return `swr:procov:v1:${companyId}:${p.today}:${p.from}:${p.to}:${p.dueTo}:${p.basis}:${p.scope}`;
+  return `swr:procov:v2:${companyId}:${p.today}:${p.from}:${p.to}:${p.dueTo}:${p.basis}:${p.scope}`;
 }
 
 /** Every cached view of one company's report: the lead-time settings are baked into it, so a settings write drops them all. */
 export const bustProcurementOverview = (kv: KVNamespace | undefined, companyId: number) =>
-  bustSwrPrefix(kv, `swr:procov:v1:${companyId}:`);
+  bustSwrPrefix(kv, `swr:procov:v2:${companyId}:`);
 
 /** The page shows the 50 largest dead and buffer rows; the full lists stay in
  *  the cached report and are served by GET /stock-health (owner 2026-10-31). */
@@ -319,7 +319,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const inScope = (warehouseId: unknown) => stockScopeKeeps(scope, kindOf.get(String(warehouseId)) ?? 'others');
   const outOfScope = (r: Row) => !inScope(r.warehouse_id);
   const heldCodes = new Set((stock.data ?? []).map((r) => String(r.item_code)));
-  const od = await loadOpenDemand(sb, (q) => scopeToCompany(q, ctx), (code) => heldCodes.has(code));
+  const od = await loadOpenDemand(sb, activeCompanyId(ctx) ?? null, (q) => scopeToCompany(q, ctx), (code) => heldCodes.has(code));
   if (!od.ok) return fail(od.what, od.error);
   const openDemand = od.demand;
   /* When each item / variant last came in, so the buffer and dead lists say
@@ -346,7 +346,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   }
   const heldDays = (k: string) => { const d = lastIn.get(k); return d ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${d}T00:00:00Z`)) / 86400000) : null; };
   const deadRaw = deadStock((stock.data ?? []).map((r) => ({
-    warehouse: String(r.warehouse_code ?? '—'), kind: (kindOf.get(String(r.warehouse_id)) ?? 'others'), category: catOf(r), itemCode: String(r.item_code), variantKey: String(r.variant_key ?? ''), name: str(r.product_name),
+    warehouseId: String(r.warehouse_id), warehouse: String(r.warehouse_code ?? '—'), kind: (kindOf.get(String(r.warehouse_id)) ?? 'others'), category: catOf(r), itemCode: String(r.item_code), variantKey: String(r.variant_key ?? ''), name: str(r.product_name),
     qty: num(r.qty_on_hand), valueSen: num(r.value_sen), lastOut: lastOut.get(keyOf(r)) ?? null, firstMove: firstMove.get(keyOf(r)) ?? null,
   })), today, openDemand, (r) => stockScopeKeeps(scope, r.kind));
   const dead = {
@@ -394,7 +394,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
     ...turnoverAndSellers(
       (stock.data ?? []).filter((r) => !isService(r) && inScope(r.warehouse_id)).map((r) => {
         const cat = catOf(r); const model = modelOf(String(r.item_code), cat);
-        return { warehouse: String(r.warehouse_code ?? '—'), kind: kindOf.get(String(r.warehouse_id)) ?? 'others', category: cat, itemCode: model, variantKey: '', name: model === String(r.item_code) ? str(r.product_name) : `${model} (all variants)`, qty: num(r.qty_on_hand), valueSen: num(r.value_sen), lastOut: null, firstMove: null };
+        return { warehouseId: String(r.warehouse_id), warehouse: String(r.warehouse_code ?? '—'), kind: kindOf.get(String(r.warehouse_id)) ?? 'others', category: cat, itemCode: model, variantKey: '', name: model === String(r.item_code) ? str(r.product_name) : `${model} (all variants)`, qty: num(r.qty_on_hand), valueSen: num(r.value_sen), lastOut: null, firstMove: null };
       }),
       outs,
       soLines.data.filter((r) => !r.cancelled && r.item_code && !isService(r) && num(r.total_sen) > 0).map((r) => {
