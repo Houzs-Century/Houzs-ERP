@@ -20,13 +20,14 @@ import { summariseReadiness } from './so-readiness';
 import { todayMyt } from './my-time';
 import { unionSoLineChips } from './source-po-trace';
 import { warehouseLabel } from './warehouse-label';
-import { soDeliverableRemaining, computeSoLifecycle, soCurrentDocNo, soLineShippedSources } from '../routes/delivery-orders-mfg';
+import { soDeliveredCounts } from './so-deliverable-remaining';
+import { computeSoLifecycle, soCurrentDocNo, soLineShippedSources } from '../routes/delivery-orders-mfg';
 import { derivePlanningState } from '../routes/delivery-planning';
 import { soExemptionExpiryOf } from './so-exemption-expiry';
 import { soReopenable } from './so-reopen';
 
 export type SoListRow = { doc_no?: string } & Record<string, unknown>;
-export type SoDeliverableMap = Awaited<ReturnType<typeof soDeliverableRemaining>>;
+export type SoDeliverableMap = Awaited<ReturnType<typeof soDeliveredCounts>>;
 type ReadResult<T> = { data: T[] | null; error: { message: string } | null };
 /** What buildSoListRows already read for these orders, handed to the line attach
  *  (lib/so-list-lines.ts) so it does not read the same rows again. */
@@ -55,7 +56,7 @@ export async function buildSoListRows(
       chunkIn(docNos, (batch, from, to) => sb.from('delivery_orders').select('id, so_doc_no, do_number, do_date, created_at').in('so_doc_no', batch).neq('status', 'CANCELLED').order('so_doc_no').range(from, to)),
       chunkIn(docNos, (batch, from, to) => sb.from('sales_invoices').select('id, so_doc_no, invoice_number').in('so_doc_no', batch).neq('status', 'CANCELLED').order('so_doc_no').range(from, to)),
     ]);
-    const deliverableProm = soDeliverableRemaining(sb, docNos);
+    const deliverableProm = soDeliveredCounts(sb, docNos);
     const lifecycleProm = Promise.all([
       computeSoLifecycle(sb, docNos),
       soCurrentDocNo(sb, docNos),

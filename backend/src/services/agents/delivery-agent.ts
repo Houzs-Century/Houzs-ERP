@@ -10,7 +10,7 @@ import { resolveLineCategories } from '../../scm/lib/so-readiness-category';
 import { derivePlanningState, type DeliveryState } from '../../scm/routes/delivery-planning';
 import { loadAcExemptionExpiryByDoc } from '../../scm/lib/ac-exemption-expiry';
 import { soExemptionExpiryOf } from '../../scm/lib/so-exemption-expiry';
-import { soDeliverableRemaining } from '../../scm/routes/delivery-orders-mfg';
+import { soDeliveredCounts } from '../../scm/lib/so-deliverable-remaining';
 import { readAgentSetting, type ConfigParamRule } from '../agent-console';
 import {
   loadRegionConfig,
@@ -189,7 +189,7 @@ async function loadDeliverySnapshot(sb: any): Promise<DeliverySnapshot> {
 
   const deliveredByDoc = new Map<string, number>();
   const remainingByDoc = new Map<string, number>();
-  const deliverableMap = await soDeliverableRemaining(sb, docNos);
+  const deliverableMap = await soDeliveredCounts(sb, docNos);
   for (const line of deliverableMap.values()) {
     deliveredByDoc.set(line.docNo, (deliveredByDoc.get(line.docNo) ?? 0) + line.delivered);
     remainingByDoc.set(line.docNo, (remainingByDoc.get(line.docNo) ?? 0) + line.remaining);

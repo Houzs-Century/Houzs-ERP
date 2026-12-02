@@ -1,4 +1,4 @@
-import { soDeliverableRemaining } from '../routes/delivery-orders-mfg';
+import { soDeliveredCounts } from './so-deliverable-remaining';
 
 export async function soRemainingByItemId(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -10,7 +10,7 @@ export async function soRemainingByItemId(
   if (ids.length === 0) return out;
   const { data } = await sb.from('mfg_sales_order_items').select('doc_no').in('id', ids);
   const docNos = [...new Set(((data ?? []) as Array<{ doc_no: string | null }>).map((r) => r.doc_no).filter((d): d is string => !!d))];
-  const remainingMap = await soDeliverableRemaining(sb, docNos);
+  const remainingMap = await soDeliveredCounts(sb, docNos);
   for (const id of ids) out.set(id, remainingMap.get(id)?.remaining ?? 0);
   return out;
 }
