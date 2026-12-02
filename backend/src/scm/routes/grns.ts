@@ -1803,9 +1803,9 @@ grns.patch('/:id', async (c) => {
         .eq('source_doc_id', id)
         .eq('movement_type', 'IN');
       if (priorInsErr) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: priorInsErr.message }, 500);
-      const priorIns = (priorInRows ?? []) as Array<{ item_code: string; variant_key: string | null }>;
+      const priorIns = priorInRows as Array<{ item_code: string; variant_key: string | null }>;
 
-      const relocCtx = { oldWh, newWh, grnId: id, grnNo: c0.grn_number, performedBy: user?.id ?? null };
+      const relocCtx = { oldWh, newWh, grnId: id, grnNo: c0.grn_number, performedBy: user.id };
       const pieces = relocationOutPieces(lineList
         .filter((it) => !isServiceLine({ itemGroup: it.item_group ?? null, itemCode: it.item_code }))
         .filter((it) => (it.qty_accepted ?? 0) > 0)
@@ -1846,7 +1846,7 @@ grns.patch('/:id', async (c) => {
   if (relocated.length) {
     await reconcileUncostedAfterIn(sb, relocated, user?.id ?? null);
     if (relocatedFrom) {
-      const racks = await takeGrnOffOldRacks(sb, co.companyId, { grnId: id, grnNo: String(before.grn_number ?? ''), userId: user?.id ?? null, oldWh: relocatedFrom });
+      const racks = await takeGrnOffOldRacks(sb, co.companyId, { grnId: id, grnNo: String(before.grn_number), userId: user.id, oldWh: relocatedFrom });
       relocateRackError = racks.error;
       /* eslint-disable-next-line no-console -- the response carries it too; the log is the trace */
       if (racks.error) console.error(`[grn-relocate] ${id}: old-warehouse racks not cleared:`, racks.error);

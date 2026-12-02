@@ -36,9 +36,20 @@
 // own-batch claim matches on the canonical variant key. Lists the lines the
 // new cap moves off READY / PARTIAL (and any it lights), and the lines whose
 // own batch is on hand only under an equivalently written variant key.
+//
+// Section 7 (owner 2026-12-02, 1A + 2A): status, previous rule -> this rule,
+// for every company-1 bound line, sofa sets included. 1A: only own-PO units
+// still to arrive (and own units bound) keep a line off free stock; received
+// own units that are gone no longer do. 2A: a live line holds its PO's receipt
+// only up to what it still needs and only when the PO line's variant is the
+// line's; the rest is free stock. Both runs use the binders imported below;
+// the previous rule's inputs are rebuilt here (its PO count netted delivered
+// units by the ship stamp).
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
-import { bindHardBoundBatches, batchColumnTarget, bindingKindOf, capFreeBatches, freeBatchKey, heldQtyOf, isBlankVariantKey, linkedPoUnits, ownPoQtyLeft, shippedOffOwnPo } from "../src/scm/lib/hard-bound-batch-binding.ts";
+import { bindHardBoundBatches, batchColumnTarget, bindingKindOf, capFreeBatches, classifyPoBatches, freeBatchKey, heldQtyOf, isBlankVariantKey, linkedPoSupply, ownPoVariantMismatch } from "../src/scm/lib/hard-bound-batch-binding.ts";
+import { bindHouzsSofaSets } from "../src/scm/lib/houzs-sofa-set-binding.ts";
+import { sofaSetKey } from "../src/scm/shared/sofa-set-identity.ts";
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from "../src/scm/lib/so-stock-allocation.ts";
 import { resolveLineWarehouseId } from "../src/scm/lib/so-warehouse.ts";
 import { isNonSellingWarehouseType } from "../src/scm/lib/non-selling-warehouse.ts";
@@ -103,8 +114,8 @@ try {
     WHERE company_id = ${CO} AND qty_remaining > 0 AND item_code = ANY(${boundCodes})`;
   const batchNos = [...new Set(lotRows.map((l) => l.batch_no).filter(Boolean))];
   const poLines = batchNos.length === 0 ? [] : await pg`
-    SELECT p.po_number, pi.id AS po_item_id, pi.item_code, pi.so_item_id, pi.received_qty,
-           i.cancelled, i.qty AS so_qty, s.status AS so_status
+    SELECT p.po_number, pi.id AS po_item_id, pi.item_code, pi.so_item_id, pi.received_qty, pi.item_group AS po_item_group, pi.variants AS po_variants,
+           i.cancelled, i.qty AS so_qty, i.item_group AS so_item_group, i.variants AS so_variants, s.status AS so_status
     FROM scm.purchase_order_items pi
     JOIN scm.purchase_orders p ON p.id = pi.purchase_order_id
     LEFT JOIN scm.mfg_sales_order_items i ON i.id = pi.so_item_id AND i.company_id = pi.company_id
@@ -121,6 +132,13 @@ try {
     LEFT JOIN scm.mfg_sales_orders s ON s.doc_no = i.doc_no AND s.company_id = i.company_id
     WHERE a.company_id = ${CO} AND a.so_item_id IS NOT NULL AND a.purchase_order_item_id = ANY(${stockPoItemIds})
       AND (i.id IS NULL OR (i.cancelled = false AND s.status <> ALL(${DEAD})))`;
+  const slicesAll = stockPoItemIds.length === 0 ? [] : await pg`
+    SELECT a.purchase_order_item_id, a.so_item_id, i.id AS line_id, i.cancelled, i.qty AS so_qty, i.item_group AS so_item_group, i.variants AS so_variants, s.status AS so_status
+    FROM scm.purchase_order_item_allocations a
+    LEFT JOIN scm.mfg_sales_order_items i ON i.id = a.so_item_id AND i.company_id = a.company_id
+    LEFT JOIN scm.mfg_sales_orders s ON s.doc_no = i.doc_no AND s.company_id = i.company_id
+    WHERE a.company_id = ${CO} AND a.so_item_id IS NOT NULL AND a.purchase_order_item_id = ANY(${stockPoItemIds})
+    ORDER BY a.id`;
   const ownReceived = await pg`
     SELECT pi.so_item_id, p.po_number
     FROM scm.purchase_order_items pi
@@ -128,32 +146,32 @@ try {
     WHERE pi.company_id = ${CO} AND pi.so_item_id IS NOT NULL AND pi.received_qty > 0`;
 
   const linkedDirect = await pg`
-    SELECT pi.id, pi.so_item_id, pi.qty, pi.received_qty, p.status, p.po_number
+    SELECT pi.id, pi.so_item_id, pi.qty, pi.received_qty, pi.item_group, pi.variants, p.status, p.po_number
     FROM scm.purchase_order_items pi
     JOIN scm.purchase_orders p ON p.id = pi.purchase_order_id
     WHERE pi.company_id = ${CO} AND p.company_id = ${CO} AND pi.so_item_id IS NOT NULL`;
   const linkedSlices = await pg`
-    SELECT a.purchase_order_item_id, a.so_item_id, a.qty AS slice_qty, pi.qty, pi.received_qty, p.status, p.po_number
+    SELECT a.purchase_order_item_id, a.so_item_id, a.qty AS slice_qty, pi.qty, pi.received_qty, pi.item_group, pi.variants, p.status, p.po_number
     FROM scm.purchase_order_item_allocations a
     JOIN scm.purchase_order_items pi ON pi.id = a.purchase_order_item_id
     JOIN scm.purchase_orders p ON p.id = pi.purchase_order_id
     WHERE a.company_id = ${CO} AND a.so_item_id IS NOT NULL`;
   const allSliced = new Set((await pg`
     SELECT DISTINCT purchase_order_item_id FROM scm.purchase_order_item_allocations WHERE company_id = ${CO}`).map((r) => r.purchase_order_item_id));
-  const poQtyBy = new Map();
-  const poNosBy = new Map();
-  const notePo = (sid, n, po) => {
-    if (n <= 0) return;
-    poQtyBy.set(sid, (poQtyBy.get(sid) ?? 0) + n);
-    poNosBy.set(sid, [...new Set([...(poNosBy.get(sid) ?? []), po])]);
-  };
-  for (const r of linkedDirect) {
-    if (allSliced.has(r.id)) continue;
-    notePo(r.so_item_id, linkedPoUnits(r.status, Number(r.qty ?? 0), Number(r.received_qty ?? 0)), r.po_number);
-  }
-  for (const r of linkedSlices) {
-    notePo(r.so_item_id, Math.min(Number(r.slice_qty ?? 0), linkedPoUnits(r.status, Number(r.qty ?? 0), Number(r.received_qty ?? 0))), r.po_number);
-  }
+  const linkedRows = [
+    ...linkedDirect.filter((r) => !allSliced.has(r.id)).map((r) => ({ ...r, slice_qty: null })),
+    ...linkedSlices,
+  ].map((r) => ({
+    soItemId: r.so_item_id, poNumber: r.po_number, status: r.status, qty: r.qty == null ? null : Number(r.qty),
+    receivedQty: r.received_qty == null ? null : Number(r.received_qty), poVariantKey: computeVariantKey(r.item_group ?? null, r.variants ?? null),
+    sliceQty: r.slice_qty == null ? null : Number(r.slice_qty),
+  }));
+  const lineVariant = new Map(lines.map((l) => [l.id, computeVariantKey(l.item_group ?? null, l.variants ?? null)]));
+  const supplyOld = linkedPoSupply(linkedRows, null);
+  const supplyNew = linkedPoSupply(linkedRows, lineVariant);
+  const poQtyBy = supplyOld.qty;
+  const poNosBy = new Map([...supplyOld.poNos].map(([k, v]) => [k, [...v]]));
+  const mismatchedLinks = linkedRows.filter((r) => lineVariant.has(r.soItemId) && ownPoVariantMismatch(r.poVariantKey, lineVariant.get(r.soItemId)));
 
   const whById = new Map(warehouses.map((w) => [w.id, w]));
   const selling = (wh) => !isNonSellingWarehouseType(whById.get(wh)?.type ?? null);
@@ -218,6 +236,43 @@ try {
     receivedPos.set(r.so_item_id, s);
   }
 
+  const offOwnPo = (shipped, ownPoNos) => {
+    let off = 0;
+    for (const d of shipped) {
+      const qty = Math.max(0, Number(d.qty ?? 0));
+      const st = d.shippedFrom;
+      if (!st || typeof st !== "object") continue;
+      let elsewhere = Math.max(0, Number(st.adj_qty ?? 0));
+      for (const p of st.pos ?? []) {
+        if (!p.po || ownPoNos.has(String(p.po))) continue;
+        elsewhere += p.qty == null ? qty : Math.max(0, Number(p.qty));
+      }
+      off += Math.min(qty, elsewhere);
+    }
+    return off;
+  };
+  const poQtyOld = (id) => Math.max(0, (poQtyBy.get(id) ?? 0) - Math.max(0, (deliveredBy.get(id) ?? 0) - offOwnPo(shippedBy.get(id) ?? [], new Set(poNosBy.get(id) ?? []))));
+  const owners = new Map();
+  const noteOwner = (id, r) => {
+    if (id == null || r.line_id === null || owners.has(id)) return;
+    owners.set(id, {
+      dead: r.cancelled === true || DEAD.includes(String(r.so_status ?? "").toUpperCase()),
+      stillOwed: r.so_qty == null ? Infinity : Math.max(0, Number(r.so_qty) - (deliveredBy.get(id) ?? 0)),
+      variantKey: computeVariantKey(r.so_item_group ?? null, r.so_variants ?? null),
+    });
+  };
+  for (const r of poLines) if (r.so_item_id && r.so_qty !== null) noteOwner(r.so_item_id, { ...r, line_id: r.so_item_id });
+  for (const r of slicesAll) noteOwner(r.so_item_id, r);
+  const sliceOwners = new Map();
+  for (const r of slicesAll) sliceOwners.set(r.purchase_order_item_id, [...(sliceOwners.get(r.purchase_order_item_id) ?? []), r.so_item_id]);
+  const classified = classifyPoBatches({
+    received: poLines.map((r) => ({
+      poItemId: r.po_item_id, poNumber: r.po_number, itemCode: r.item_code, soItemId: r.so_item_id ?? null,
+      receivedQty: Number(r.received_qty ?? 0), poVariantKey: computeVariantKey(r.po_item_group ?? null, r.po_variants ?? null),
+    })),
+    sliceOwners, owners, lots: sellingLots,
+  });
+
   const bound = [];
   for (const l of lines) {
     if (!isHardBoundLine(l.item_group, l.item_code) && !isSofa(l)) continue;
@@ -231,13 +286,16 @@ try {
         id: l.id, docNo: l.doc_no,
         deliveryDate: effectiveSoDelivery({ customer_delivery_date: l.customer_delivery_date, amended_delivery_date: l.amended_delivery_date }),
         itemCode: l.item_code, variantKey: computeVariantKey(l.item_group ?? null, l.variants ?? null), warehouseId: wh,
-        need, ownBatches: ownBatches.get(l.id) ?? [], currentBatch: l.allocated_batch_no ?? null,
+        need, ownBatches: classified.ownBatchesBySoItem.get(l.id) ?? [], currentBatch: l.allocated_batch_no ?? null,
         heldQty: heldQtyOf(String(l.stock_status ?? "").toUpperCase(), Number(l.stock_qty_ready ?? 0)),
-        poQty: ownPoQtyLeft(poQtyBy.get(l.id) ?? 0, deliveredBy.get(l.id) ?? 0, shippedOffOwnPo(shippedBy.get(l.id) ?? [], new Set(poNosBy.get(l.id) ?? []))),
+        poQty: supplyNew.toArrive.get(l.id) ?? 0,
       },
+      oldOwn: ownBatches.get(l.id) ?? [],
+      oldPoQty: poQtyOld(l.id),
     });
   }
-  const freeCap = capFreeBatches(freeCapOld, owedBy, sellingLots);
+  const freeCapPrev = capFreeBatches(freeCapOld, owedBy, sellingLots, new Map());
+  const freeCap = classified.freeCap;
   const binds = bindHardBoundBatches({ lines: bound.filter((b) => b.eligible).map((b) => b.bind), lots: sellingLots, freeCap, poBatches });
   const bindsOldCap = bindHardBoundBatches({ lines: bound.filter((b) => b.eligible).map((b) => b.bind), lots: sellingLots, freeCap: freeCapOld, poBatches });
   const bindsNoPoRule = bindHardBoundBatches({ lines: bound.filter((b) => b.eligible).map((b) => ({ ...b.bind, poQty: 0 })), lots: sellingLots, freeCap, poBatches });
@@ -424,6 +482,64 @@ try {
     out(`${x.b.row.doc_no} | ${x.b.bind.itemCode} | ${x.b.bind.variantKey || "-"} | ${x.lotVk || "-"} | ${String(x.b.row.stock_status ?? "-")} | ${statusOf(got, x.b.bind.need)}`);
   }
   if (canonOnly.length > LIMIT) out(`... ${canonOnly.length - LIMIT} more (raise LIMIT to list them)`);
+  out("");
+
+  // Section 7: status, previous rule -> this rule (1A + 2A), every bound line, sofa sets included.
+  const eligibleBound = bound.filter((b) => b.eligible);
+  const nonSofa = eligibleBound.filter((b) => !isSofa(b.row));
+  const ownOnly = bindHardBoundBatches({ lines: nonSofa.map((b) => ({ ...b.bind, ownBatches: b.oldOwn, poQty: b.bind.need })), lots: sellingLots, freeCap: freeCapPrev, poBatches });
+  const ownGot = new Map([...ownOnly].map(([id, r]) => [id, r.qtyReady]));
+  const prevNonSofa = bindHardBoundBatches({
+    lines: nonSofa.map((b) => ({ ...b.bind, ownBatches: b.oldOwn, poQty: Math.max(0, b.oldPoQty - (ownGot.get(b.bind.id) ?? 0)) })),
+    lots: sellingLots, freeCap: freeCapPrev, poBatches,
+  });
+  const setsOf = (pick) => {
+    const m = new Map();
+    for (const b of eligibleBound.filter((x) => isSofa(x.row))) {
+      const key = `${b.bind.warehouseId ?? "-"}|${sofaSetKey(b.row.doc_no, b.bind.itemCode)}`;
+      const g = m.get(key) ?? { key, docNo: b.row.doc_no, deliveryDate: b.bind.deliveryDate, warehouseId: b.bind.warehouseId, lines: [] };
+      g.lines.push(pick(b));
+      m.set(key, g);
+    }
+    return [...m.values()];
+  };
+  const sofaLineOf = (b, ownBatchesX, poQtyX) => ({
+    id: b.bind.id, itemCode: b.bind.itemCode, variantKey: b.bind.variantKey, need: b.bind.need,
+    ownBatches: ownBatchesX, currentBatch: b.bind.currentBatch, heldQty: b.bind.heldQty, poQty: poQtyX,
+  });
+  const prevSofa = bindHouzsSofaSets({ sets: setsOf((b) => sofaLineOf(b, b.oldOwn, b.oldPoQty + (b.oldOwn.length > 0 ? 1 : 0))), lots: sellingLots, freeCap: freeCapPrev, poBatches });
+  const nextSofa = bindHouzsSofaSets({ sets: setsOf((b) => sofaLineOf(b, b.bind.ownBatches, b.bind.poQty)), lots: sellingLots, freeCap, poBatches });
+  const moved = [];
+  for (const b of eligibleBound) {
+    const sofaLine = isSofa(b.row);
+    const was = Math.min((sofaLine ? prevSofa : prevNonSofa).get(b.bind.id)?.qtyReady ?? 0, b.bind.need);
+    const now = Math.min((sofaLine ? nextSofa : binds).get(b.bind.id)?.qtyReady ?? 0, b.bind.need);
+    const from = statusOf(was, b.bind.need);
+    const to = statusOf(now, b.bind.need);
+    if (from !== to) moved.push({ b, from, to, sofa: sofaLine });
+  }
+  const byMove = new Map();
+  for (const x of moved) {
+    const k = `${x.from} -> ${x.to}${x.sofa ? " (sofa)" : ""}`;
+    byMove.set(k, (byMove.get(k) ?? 0) + 1);
+  }
+  notice(`company ${CO}: 1A+2A - ${moved.length} of ${eligibleBound.length} eligible bound line(s) change status (previous rule -> this rule); ${mismatchedLinks.length} live PO link(s) are of a variant their line no longer wants.`);
+  for (const [k, n] of [...byMove].sort((p, q) => q[1] - p[1])) out(`  ${String(n).padStart(5)}  ${k}`);
+  out("");
+  out("1A+2A: doc_no | item_code | variant | warehouse | previous -> this rule | linked PO(s) | own batch previous -> now");
+  for (const x of moved.slice(0, LIMIT)) {
+    const wh = whById.get(x.b.bind.warehouseId)?.code ?? x.b.bind.warehouseId ?? "-";
+    out(`${x.b.row.doc_no} | ${x.b.bind.itemCode} | ${x.b.bind.variantKey || "-"} | ${wh} | ${x.from} -> ${x.to} | ${(poNosBy.get(x.b.bind.id) ?? []).join(", ") || "-"} | ${x.b.oldOwn.join(", ") || "-"} -> ${x.b.bind.ownBatches.join(", ") || "-"}`);
+  }
+  if (moved.length > LIMIT) out(`... ${moved.length - LIMIT} more (raise LIMIT to list them)`);
+  out("");
+  out("2A variant: doc_no | item_code | line variant | PO | PO variant");
+  const lineById = new Map(lines.map((l) => [l.id, l]));
+  for (const r of mismatchedLinks.slice(0, LIMIT)) {
+    const l = lineById.get(r.soItemId);
+    out(`${l?.doc_no ?? r.soItemId} | ${l?.item_code ?? "-"} | ${lineVariant.get(r.soItemId) || "-"} | ${r.poNumber ?? "-"} | ${r.poVariantKey || "-"}`);
+  }
+  if (mismatchedLinks.length > LIMIT) out(`... ${mismatchedLinks.length - LIMIT} more (raise LIMIT to list them)`);
 } finally {
   await pg.end({ timeout: 5 });
 }

@@ -1,7 +1,3 @@
-/* A DO cancel inside runScmPgCommand falls back from fn_reverse_do_out to
- * fn_return_do_units_at_cost when the first one errors (4A). Without its own
- * savepoint, the failed RPC aborts the whole transaction and the fallback can
- * never run. Driven through the real shim over a statement recorder. */
 import { describe, expect, test } from 'vitest';
 import { pgTransactionSupabase } from './pg-supabase-transaction';
 
@@ -15,10 +11,10 @@ function recorder(failOn: RegExp) {
     if (failOn.test(text)) { aborted = true; return Promise.reject(new Error('fn_reverse_do_out refused')); }
     return Promise.resolve([{ n: 1, movement_id: 'm-new' }]);
   };
-  return { sql: { unsafe } as never, statements };
+  return { sql: { unsafe } as unknown as Parameters<typeof pgTransactionSupabase>[0], statements };
 }
 
-describe('stock RPCs run under their own savepoint', () => {
+describe('stock RPCs run under their own savepoint inside runScmPgCommand (DO cancel fallback, 4A)', () => {
   test('a failed fn_reverse_do_out is rolled back to its savepoint, so the fallback still runs', async () => {
     const { sql, statements } = recorder(/fn_reverse_do_out/);
     const sb = pgTransactionSupabase(sql);

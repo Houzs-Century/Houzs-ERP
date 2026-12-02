@@ -138,7 +138,12 @@ export interface ScopedDb {
  * use it too.
  */
 export function scmDb(c: CompanyScopeCtx): ScopedDb {
-  const sb = c.get('supabase') as ScmClient;
+  return scmDbOn(c.get('supabase') as ScmClient);
+}
+
+/** The same scoped surface over an explicit client: the transaction client
+ *  runScmPgCommand hands its command, so a command keeps every predicate. */
+export function scmDbOn(sb: ScmClient): ScopedDb {
   return {
     from: (table, scope) => scopedFrom(sb, table, scope),
     unscoped: (why) => {

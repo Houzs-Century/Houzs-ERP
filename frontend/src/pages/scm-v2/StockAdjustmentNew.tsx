@@ -46,7 +46,9 @@ import { AddLineButton } from '../../vendor/scm/components/AddLineButton';
 import { useAddLineHotkey } from '../../vendor/scm/lib/useAddLineHotkey';
 import { activeOptions, ADJUSTMENT_REASONS, adjustmentIncreaseErrors, maintPickerValues } from '@2990s/shared';
 import { useWarehouses } from '../../vendor/scm/lib/inventory-queries';
-import { bucketKey, NO_BUCKET_PICKED } from '../../vendor/scm/lib/stock-adjustment-buckets';
+import { bucketKey, NO_BUCKET_PICKED, poolDocBatches } from '../../vendor/scm/lib/stock-adjustment-buckets';
+import { HARD_BOUND_COMPANY_ID } from '../../vendor/scm/lib/binding-mode';
+import { getActiveCompanyId } from '../../lib/activeCompany';
 import {
   useStockAdjustment,
   useStockAdjustmentDoc,
@@ -238,7 +240,8 @@ function AdjustmentLineRow({
   const bucketsQ = useInventoryBuckets(line.itemCode || null, warehouseId || null);
   const credit = line.origQty < 0 ? -line.origQty : 0;
   const buckets = useMemo(() => {
-    const open = (bucketsQ.data ?? []).map((b) => (
+    const pools = getActiveCompanyId() === HARD_BOUND_COMPANY_ID;
+    const open = poolDocBatches(bucketsQ.data ?? [], pools).map((b) => (
       credit && bucketKey(b) === line.origBucketKey ? { ...b, qty: b.qty + credit } : b
     ));
     if (credit && !open.some((b) => bucketKey(b) === line.origBucketKey)) {

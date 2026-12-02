@@ -62,6 +62,7 @@ import { blobToSquarePdfImage } from './pdf-item-photos-canvas';
 import { fetchDoItemPhotoBlob } from './sales-order-queries';
 import { PDF_COMPRESS } from '../../../../../shared/src/vendor/scm/lib/pdf-options';
 import { markSuggestedRacks, shortRackLabels } from './rack-label';
+import { displayChains, type SourceChain } from '../../../lib/sourceChain';
 
 type DoHeader = {
   id?: string | null;
@@ -112,6 +113,8 @@ type DoItem = {
   item_group?: string | null;
   variants?: Record<string, unknown> | null;
   source_pos?: string[] | null;
+  /** Owner 2026-12-02: the document chain behind the goods (lib/sourceChain.ts). */
+  source_chains?: SourceChain[] | null;
   racks?: string[] | null;
   rack_suggested?: boolean | null;
   source_state?: 'locked' | 'worked_out' | null;
@@ -128,6 +131,18 @@ export const WORKED_OUT_NOTE = '* Source PO / Rack worked out from stock records
 export function pickingCell(vals: string[] | null | undefined, state: DoItem['source_state']): string {
   if (!vals || vals.length === 0) return '—';
   return state === 'worked_out' ? `${vals.join('\n')} *` : vals.join('\n');
+}
+
+/** The Source cell's values: one per chain, origin first then "via" the
+ *  transfers / returns (the GRN is left off for room), else the PO chips. */
+export function sourceCellValues(it: Pick<DoItem, 'source_pos' | 'source_chains'>): string[] {
+  const chains = displayChains(it.source_pos ?? [], it.source_chains);
+  if (chains.length === 0) return it.source_pos ?? [];
+  return chains.map((d) => {
+    const origin = d.parts.find((p) => p.role === 'origin')?.text ?? '';
+    const via = d.parts.filter((p) => p.role === 'via').map((p) => p.text);
+    return via.length ? `${origin} via ${via.join(', ')}` : origin;
+  });
 }
 
 /* jsPDF 'letter': 8.5 x 11 in. The 9.5 x 11 continuous form is 8.5 in between
@@ -646,7 +661,7 @@ export async function renderDeliveryOrderInto(
   const rows = items.map((it, idx) => {
     const seq = String(idx + 1).padStart(2, '0');
     return showPicking
-      ? [seq, it.item_code, descOf(it), pickingCell(it.source_pos, it.source_state), pickingCell(markSuggestedRacks(shortRackLabels(it.racks), Boolean(it.rack_suggested)), it.source_state), String(it.qty), m3Of(it)]
+      ? [seq, it.item_code, descOf(it), pickingCell(sourceCellValues(it), it.source_state), pickingCell(markSuggestedRacks(shortRackLabels(it.racks), Boolean(it.rack_suggested)), it.source_state), String(it.qty), m3Of(it)]
       : [seq, it.item_code, descOf(it), String(it.qty), m3Of(it)];
   });
 
@@ -679,7 +694,7 @@ export async function renderDeliveryOrderInto(
       };
 
   const headRow = showPicking
-    ? ['#', 'Item Code', 'Description', 'Source PO', 'Rack', 'Qty', 'm³']
+    ? ['#', 'Item Code', 'Description', 'Source', 'Rack', 'Qty', 'm³']
     : ['#', 'Item Code', 'Description', 'Qty', 'm³'];
   const rightAlignedHead = new Set(showPicking ? [5, 6] : [3, 4]);
 

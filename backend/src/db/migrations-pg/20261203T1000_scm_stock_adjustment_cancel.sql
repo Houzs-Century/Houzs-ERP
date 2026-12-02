@@ -1,4 +1,4 @@
--- 20261202T2300_scm_stock_adjustment_cancel.sql
+-- 20261203T1000_scm_stock_adjustment_cancel.sql
 -- REVERSAL:
 --   ALTER TABLE scm.stock_adjustments DROP CONSTRAINT IF EXISTS stock_adjustments_status_check;
 --   ALTER TABLE scm.stock_adjustments DROP COLUMN IF EXISTS cancelled_by;

@@ -3,11 +3,31 @@
    company predicate. */
 import { scopeToCompanyId } from './companyScope';
 import { pgrestIn } from './pgrest-in-list';
-import { pairReversalRows, type DocMove, type PairableRow } from './reversal-pairing';
+import { directionOf, pairReversalRows, type DocMove, type PairableRow } from './reversal-pairing';
 import { bucketLabel, splitDelta, type BucketDelta } from './stock-adjustment-doc';
 
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST client, untyped rows (same as the sibling stock libs). */
 type Db = any;
+
+export type OwnLotShort = { label: string; need: number; have: number };
+
+type DeltaRow = PairableRow & { item_code: string; variant_key?: string | null; batch_no?: string | null };
+
+const isOwnAddition = (m: DocMove): boolean => !m.reverses_movement_id && directionOf(m) === 'add';
+
+function capAdditions(docMoves: ReadonlyArray<DocMove>, lotLeft: ReadonlyMap<string, number>): DocMove[] {
+  const named = new Map<string, number>();
+  for (const m of docMoves) {
+    if (m.reverses_movement_id) named.set(m.reverses_movement_id, (named.get(m.reverses_movement_id) ?? 0) + Math.abs(Number(m.qty) || 0));
+  }
+  return docMoves.map((m) => {
+    const left = lotLeft.get(m.id);
+    if (!isOwnAddition(m) || left === undefined) return m;
+    const already = named.get(m.id) ?? 0;
+    const unnamed = Math.max(0, Math.abs(Number(m.qty) || 0) - already);
+    return { ...m, qty: already + Math.min(unnamed, Math.max(0, left)) };
+  });
+}
 
 /**
  * The movements an edited or cancelled stock adjustment writes, per changed
@@ -16,12 +36,18 @@ type Db = any;
  * takes found stock back out of the very lot it created and puts written-off
  * stock back into the very lots it came from (owner ruling 2026-12-01, 4A). Only
  * a move past zero is a fresh, unnamed movement. Reversals come first.
+ *
+ * Found stock is taken back from the document's own lots by what each still
+ * holds, newest first, so a reduction is not refused while another of its own
+ * lots still has the units. When its own lots cannot cover the reduction, the
+ * goods have moved on: `short` says so and the caller refuses.
  */
-export function adjustmentDeltaRows<T extends PairableRow>(
+export function adjustmentDeltaRows<T extends DeltaRow>(
   deltas: ReadonlyArray<BucketDelta>,
   base: (d: BucketDelta, qty: number) => T,
   docMoves: ReadonlyArray<DocMove>,
-): T[] {
+  lotLeft: ReadonlyMap<string, number>,
+): { rows: T[]; short: OwnLotShort | null } {
   const reversals: T[] = [];
   const fresh: T[] = [];
   for (const d of deltas) {
@@ -29,48 +55,35 @@ export function adjustmentDeltaRows<T extends PairableRow>(
     if (part.reverse !== 0) reversals.push(base(d, part.reverse));
     if (part.fresh !== 0) fresh.push(base(d, part.fresh));
   }
-  return [...pairReversalRows(reversals, docMoves), ...fresh];
-}
-
-export type OwnLotShort = { label: string; need: number; have: number };
-
-/**
- * A reversal that takes found stock back out must find it in the lot this
- * document created; if that lot was already drawn on (sold, shipped,
- * transferred), the goods have moved on and the edit / cancel is refused, as
- * a cancel is (#6185). A named movement that created no lot (it refilled
- * earlier lots, or predates lot links) is not checked here. Error = the read
- * failed, so the caller refuses rather than guessing.
- */
-export async function ownLotShortfall(
-  sb: Db, companyId: number,
-  rows: ReadonlyArray<PairableRow & { item_code: string; variant_key?: string | null; batch_no?: string | null }>,
-): Promise<OwnLotShort | null | Error> {
-  const need = new Map<string, { qty: number; row: (typeof rows)[number] }>();
-  for (const r of rows) {
-    if (!r.reverses_movement_id || Number(r.qty) >= 0) continue;
-    const cur = need.get(r.reverses_movement_id);
-    need.set(r.reverses_movement_id, { qty: (cur?.qty ?? 0) + Math.abs(Number(r.qty)), row: r });
-  }
-  if (need.size === 0) return null;
-  const { data, error } = await pgrestIn(scopeToCompanyId(sb.from('inventory_lots').select('movement_id, qty_remaining'), companyId), 'movement_id', [...need.keys()]);
-  if (error) return new Error((error as { message?: string }).message ?? String(error));
-  const have = new Map<string, number>();
-  for (const l of (data ?? []) as Array<{ movement_id: string; qty_remaining: number | null }>) {
-    have.set(l.movement_id, (have.get(l.movement_id) ?? 0) + Math.max(0, Number(l.qty_remaining ?? 0)));
-  }
-  for (const [movementId, n] of need) {
-    if (!have.has(movementId)) continue;
-    const h = have.get(movementId) ?? 0;
-    if (h < n.qty) {
-      return {
-        label: bucketLabel({ item_code: n.row.item_code, variant_key: n.row.variant_key ?? '', batch_no: n.row.batch_no ?? null }),
-        need: n.qty,
-        have: h,
-      };
+  const paired = pairReversalRows(reversals, capAdditions(docMoves, lotLeft));
+  let short: OwnLotShort | null = null;
+  for (const r of reversals) {
+    if (Number(r.qty) >= 0) continue;
+    const unnamed = paired
+      .filter((p) => !p.reverses_movement_id && Number(p.qty) < 0 && p.item_code === r.item_code
+        && (p.variant_key ?? '') === (r.variant_key ?? '') && (p.batch_no ?? null) === (r.batch_no ?? null))
+      .reduce((s, p) => s + Math.abs(Number(p.qty)), 0);
+    if (unnamed > 0) {
+      const need = Math.abs(Number(r.qty));
+      short = { label: bucketLabel({ item_code: r.item_code, variant_key: r.variant_key ?? '', batch_no: r.batch_no ?? null }), need, have: need - unnamed };
+      break;
     }
   }
-  return null;
+  return { rows: [...paired, ...fresh], short };
+}
+
+/** What is still in the lot each of the document's own additions created.
+    Error = the read failed, so the caller refuses rather than guessing. */
+export async function ownLotsLeft(sb: Db, companyId: number, docMoves: ReadonlyArray<DocMove>): Promise<Map<string, number> | Error> {
+  const ids = docMoves.filter(isOwnAddition).map((m) => m.id);
+  const left = new Map<string, number>();
+  if (ids.length === 0) return left;
+  const { data, error } = await pgrestIn(scopeToCompanyId(sb.from('inventory_lots').select('movement_id, qty_remaining'), companyId), 'movement_id', ids);
+  if (error) return new Error((error as { message?: string }).message ?? String(error));
+  for (const l of (data ?? []) as Array<{ movement_id: string; qty_remaining: number | null }>) {
+    left.set(l.movement_id, (left.get(l.movement_id) ?? 0) + Math.max(0, Number(l.qty_remaining ?? 0)));
+  }
+  return left;
 }
 
 export function ownLotShortMessage(s: OwnLotShort, docNo: string, verb: 'edit' | 'cancel'): string {

@@ -1,4 +1,5 @@
 ﻿
+import type { SourceChain } from '../../lib/sourceChain';
 import {
   forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
   type CSSProperties,
@@ -352,7 +353,8 @@ type SoItem = {
   /* Shipped from a PO-less stock ADJUSTMENT lot (free gift / add-back) —
      rendered as "STOCK ADJ", never a blank (owner 2026-08-01). */
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment' }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment'; doc?: string | null }>;
+  source_chains?: SourceChain[];
   stock_state?: 'stock' | 'po' | 'shortage' | null;
 };
 
@@ -1878,6 +1880,7 @@ export const SalesOrderDetail = () => {
                          every surface). */
                       const hasTrace = (it.shipped_source_pos?.length ?? 0) > 0
                         || it.shipped_source_adj
+                        || (it.source_chains?.length ?? 0) > 0
                         || (it.ready_source_pos?.length ?? 0) > 0
                         || Boolean(it.coverage_po);
                       const coverage = hasTrace

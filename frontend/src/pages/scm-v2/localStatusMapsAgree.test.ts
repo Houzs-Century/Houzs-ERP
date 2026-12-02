@@ -298,6 +298,7 @@ const MOBILE_MODULE_DOC: Record<string, StatusDocType | null> = {
   'purchase-consignment-orders': null,
   'purchase-consignment-receives': null,
   'purchase-consignment-returns': null,
+  'stock-adjustments': null,
 };
 
 describe('the phone document header reads its word from status-pill.ts', () => {

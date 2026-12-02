@@ -123,11 +123,21 @@ const unreadable = (what: string, message: string): ReverseRefusal => ({
 export async function reverseWouldGoNegative(
   sb: Db, args: { sourceDocTypes: ReadonlyArray<string>; docId: string; docNo: string; companyId: number | null },
 ): Promise<ReverseRefusal | null> {
+  return reverseWouldGoNegativeBucketed(sb, args, (movs) => movs);
+}
+
+/** reverseWouldGoNegative with the document's own bucket grouping: a Houzs
+ *  pooled stock adjustment counts its SA / STK pool draws on the no-batch line
+ *  (asPoolBuckets), exactly as its edit and cancel do. */
+export async function reverseWouldGoNegativeBucketed(
+  sb: Db, args: { sourceDocTypes: ReadonlyArray<string>; docId: string; docNo: string; companyId: number | null },
+  bucketed: (movs: DocMovement[]) => DocMovement[],
+): Promise<ReverseRefusal | null> {
   const { data: movs, error: movErr } = await scopeToCompanyIdOrOpen(sb.from('inventory_movements')
     .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, qty, created_at, reverses_movement_id')
     .eq('source_doc_id', args.docId).in('source_doc_type', [...args.sourceDocTypes]), args.companyId);
   if (movErr) return unreadable('the stock this document booked', movErr.message);
-  const needs = netInBuckets((movs ?? []) as DocMovement[]);
+  const needs = netInBuckets(bucketed((movs ?? []) as DocMovement[]));
   if (needs.length === 0) return null;
 
   const warehouses = [...new Set(needs.map((n) => n.warehouse_id))];

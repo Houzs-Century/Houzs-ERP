@@ -8,10 +8,16 @@
  *   5. a blank variant, or another warehouse, never matches.
  * Owner 2026-12-02:
  *   7. a Houzs sofa SET binds as a set (1A);
- *   8. 2990 keeps its pooled / receipt rule; the Houzs rules do not reach it.
+ *   8. 2990 keeps its pooled / receipt rule; the Houzs rules do not reach it;
+ *  11. a part delivered from free stock does not use up the own PO;
+ *  12. own PO goods received but gone do not keep the line waiting (1A);
+ *  13. a qty cut or a variant change frees own-PO goods (2A).
  */
 import { describe, expect, test } from 'vitest';
-import { bindHardBoundBatches, freeBatchKey, ownPoQtyLeft, shippedOffOwnPo, type BindLine, type BatchLot } from './hard-bound-batch-binding';
+import {
+  bindHardBoundBatches, classifyPoBatches, freeBatchKey, freeCapLeft, linkedPoSupply, linkedPoUnitsToArrive, ownPoVariantMismatch,
+  type BatchOwner, type BindLine, type BatchLot, type LinkedPoRow, type ReceivedPoLine,
+} from './hard-bound-batch-binding';
 import { bindHouzsSofaSets, type SofaSetBindLine, type SofaSetBindSet } from './houzs-sofa-set-binding';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
 import { computeMrp } from '../routes/mrp';
@@ -356,6 +362,18 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
     expect(out.get('b')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-STK', via: 'free' });
   });
 
+  test('R8: a stock adjustment or stock take number proves no dye lot, so it never covers a set', () => {
+    for (const docBatch of ['HC-SA-2612-003', 'HC-STK-2612-001']) {
+      const out = bindHouzsSofaSets({
+        sets: [set('s', [sl('a'), sl('b', { itemCode: SOFA_B })])],
+        lots: [sofaLot(docBatch, SOFA_A, 1), sofaLot(docBatch, SOFA_B, 1)],
+        freeCap: new Map(), poBatches: new Set(),
+      });
+      expect(out.get('a')).toEqual({ qtyReady: 0, batchNo: null, via: null });
+      expect(out.get('b')).toEqual({ qtyReady: 0, batchNo: null, via: null });
+    }
+  });
+
   test('a set is never split across two free batches', () => {
     const out = bindHouzsSofaSets({
       sets: [set('s', [sl('a'), sl('b', { itemCode: SOFA_B })])],
@@ -442,7 +460,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
     const fresh = so('SO-FRESH', '2026-12-05', 1);
     const sb = sofaWorld({
       orders: [owner, fresh],
-      lines: [sofaLine('own-a', owner, SOFA_A), sofaLine('new-a', fresh, SOFA_A)],
+      lines: [{ ...sofaLine('own-a', owner, SOFA_A), qty: 2 }, sofaLine('new-a', fresh, SOFA_A)],
       lots: [lotRow('l-own-a', SOFA_A, 'HC-PO-OWN', 2)],
       pos: [{ id: 'po-own', po_number: 'HC-PO-OWN', company_id: 1 }],
       poItems: [poItem('poi-own', 'po-own', 'HC-PO-OWN', SOFA_A, 'own-a', 2, 2)],
@@ -560,10 +578,8 @@ describe('8. 2990 keeps its pooled / receipt rule (owner 2026-12-02: only Houzs 
 });
 
 describe('11. a part delivered from free stock does not use up the own PO (owner 2026-12-02)', () => {
-  const OWN = new Set(['HC-PO-OWN']);
   test('qty 3, 2 shipped from free stock, own PO of 1 not arrived: the line waits for its PO', () => {
-    const shipped = [{ qty: 2, shippedFrom: { pos: [{ po: 'HC-PO-STK', qty: 2 }], adj_qty: 0 } }];
-    const poQty = ownPoQtyLeft(1, 2, shippedOffOwnPo(shipped, OWN));
+    const poQty = linkedPoUnitsToArrive('SUBMITTED', 1, 0);
     expect(poQty).toBe(1);
     const out = bindHardBoundBatches({
       lines: [bl('rest', { need: 1, poQty, ownBatches: ['HC-PO-OWN'] })],
@@ -573,23 +589,271 @@ describe('11. a part delivered from free stock does not use up the own PO (owner
     expect(out.get('rest')?.qtyReady ?? 0).toBe(0);
   });
 
-  test('units shipped from the own PO do use it up', () => {
-    const shipped = [{ qty: 2, shippedFrom: { pos: [{ po: 'HC-PO-OWN', qty: 2 }] } }];
-    expect(ownPoQtyLeft(3, 2, shippedOffOwnPo(shipped, OWN))).toBe(1);
+  test('what keeps a line off free stock is what its own PO has still to deliver', () => {
+    expect(linkedPoUnitsToArrive('PARTIALLY_RECEIVED', 3, 2)).toBe(1);
+    expect(linkedPoUnitsToArrive('SUBMITTED', 2, 3)).toBe(0);
+    expect(linkedPoUnitsToArrive('RECEIVED', 3, 2)).toBe(0);
+    expect(linkedPoUnitsToArrive('CLOSED', 3, 1)).toBe(0);
+    expect(linkedPoUnitsToArrive('CANCELLED', 2, 0)).toBe(0);
+    expect(linkedPoUnitsToArrive('DRAFT', 2, 0)).toBe(0);
+  });
+});
+
+const bedWorld = (extra: { orders: Row[]; lines: Row[]; lots: Row[]; poItems: Row[]; balances?: Row[] }) => sharedWorld(1, {
+  ...extra,
+  pos: [...new Map(extra.poItems.map((p) => [p.purchase_order_id, { id: p.purchase_order_id, po_number: p.po.po_number, company_id: 1 }])).values()],
+});
+const bedLot = (id: string, batch: string | null, variants: Row, qty = 1): Row => ({
+  id, company_id: 1, warehouse_id: 'WH', item_code: CODE, variant_key: vk(variants), batch_no: batch, qty_remaining: qty, received_at: '2026-10-01T00:00:00Z',
+});
+const bedPoItem = (poNo: string, soItemId: string | null, variants: Row, qty: number, received: number, status = 'RECEIVED'): Row => ({
+  id: `poi-${poNo}-${soItemId ?? 'stock'}`, purchase_order_id: `po-${poNo}`, item_code: CODE, item_group: 'bedframe', variants, so_item_id: soItemId,
+  qty, received_qty: received, company_id: 1, warehouse_id: 'WH',
+  po: { po_number: poNo, status, expected_at: '2026-12-08', purchase_location_id: 'WH', supplier_id: null },
+});
+const lineIn = (sb: { tables: Record<string, Row[]> }, id: string) => sb.tables['mfg_sales_order_items']!.find((l: Row) => l.id === id)!;
+const plannedIn = (mrp: Awaited<ReturnType<typeof computeMrp>>, id: string) => mrp.skus.flatMap((s) => s.lines).find((l) => l.soItemId === id)!;
+const BLUE_V = { fabricCode: 'BLUE' };
+const RED_V = { fabricCode: 'RED' };
+
+describe('12. own PO goods received but gone do not keep the line waiting (owner 2026-12-02, 1A)', () => {
+  test('received own goods gone, nothing still to arrive: the line takes same-variant free stock', () => {
+    const out = bindHardBoundBatches({
+      lines: [bl('gone', { ownBatches: ['HC-PO-OWN'], poQty: 0 })],
+      lots: [lt(null, 1)],
+      freeCap: new Map(), poBatches: new Set(['HC-PO-OWN']),
+    });
+    expect(out.get('gone')).toEqual({ qtyReady: 1, batchNo: null, via: 'free' });
   });
 
-  test('an adjustment unit counts as elsewhere; a mixed stamp splits', () => {
-    const shipped = [{ qty: 3, shippedFrom: { pos: [{ po: 'HC-PO-OWN', qty: 1 }], adj_qty: 2 } }];
-    expect(shippedOffOwnPo(shipped, OWN)).toBe(2);
-    expect(ownPoQtyLeft(2, 3, 2)).toBe(1);
+  test('own goods partly on hand: the own unit first, free stock for the unit that is gone', () => {
+    const out = bindHardBoundBatches({
+      lines: [bl('half', { need: 2, ownBatches: ['HC-PO-OWN'], poQty: 0 })],
+      lots: [lt('HC-PO-OWN', 1), lt(null, 1)],
+      freeCap: new Map(), poBatches: new Set(['HC-PO-OWN']),
+    });
+    expect(out.get('half')).toEqual({ qtyReady: 2, batchNo: 'HC-PO-OWN', via: 'own' });
   });
 
-  test('an unstamped DO line proves nothing and counts against the own PO, as before', () => {
-    expect(shippedOffOwnPo([{ qty: 2, shippedFrom: null }], OWN)).toBe(0);
-    expect(ownPoQtyLeft(1, 2, 0)).toBe(0);
+  test('units still to arrive keep blocking free stock', () => {
+    const out = bindHardBoundBatches({
+      lines: [bl('waits', { need: 2, ownBatches: ['HC-PO-OWN'], poQty: 1 })],
+      lots: [lt('HC-PO-OWN', 1), lt(null, 1)],
+      freeCap: new Map(), poBatches: new Set(['HC-PO-OWN']),
+    });
+    expect(out.get('waits')?.qtyReady).toBe(1);
   });
 
-  test('a stamp naming no source proves nothing', () => {
-    expect(shippedOffOwnPo([{ qty: 2, shippedFrom: { pos: [], adj_qty: 0, racks: [] } }], OWN)).toBe(0);
+  test('allocator == MRP: own unit received then lost, a stock-PO unit of the same variant on hand: READY on it, MRP plans no purchase', async () => {
+    const order = so('SO-GONE', '2026-12-10', 1);
+    const sb = bedWorld({
+      orders: [order],
+      lines: [soLine('line-gone', order, RED_V)],
+      lots: [bedLot('lot-stk', 'HC-PO-STK', RED_V)],
+      poItems: [bedPoItem('HC-PO-OWN', 'line-gone', RED_V, 1, 1), bedPoItem('HC-PO-STK', null, RED_V, 1, 1)],
+    });
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    const res = await recomputeSoStockAllocation(sb);
+    expect(res.ok).toBe(true);
+    expect(lineIn(sb, 'line-gone').stock_status).toBe('READY');
+    expect(lineIn(sb, 'line-gone').allocated_batch_no).toBe('HC-PO-STK');
+    expect(plannedIn(mrp, 'line-gone').stockQty).toBe(1);
+    expect(plannedIn(mrp, 'line-gone').shortageQty).toBe(0);
+  });
+
+  const sofaSet = (key: string, lines: SofaSetBindLine[]): SofaSetBindSet => ({ key, docNo: `SO-${key}`, deliveryDate: '2026-12-10', warehouseId: 'W1', lines });
+  const sofa = (id: string, itemCode: string, over: Partial<SofaSetBindLine> = {}): SofaSetBindLine => ({
+    id, itemCode, variantKey: SOFA_VK, need: 1, ownBatches: ['HC-PO-OWN'], currentBatch: 'HC-PO-OWN', heldQty: 1, poQty: 0, ...over,
+  });
+  const sLot = (batchNo: string, itemCode: string, qty = 1): BatchLot => ({ warehouseId: 'W1', itemCode, variantKey: SOFA_VK, batchNo, qty, receivedAt: '2026-10-01' });
+  const stkCap = new Map([[freeBatchKey('HC-PO-STK', SOFA_A), 1], [freeBatchKey('HC-PO-STK', SOFA_B), 1]]);
+
+  test('sofa set: own goods gone, nothing to arrive: a free batch covering the whole set binds it', () => {
+    const out = bindHouzsSofaSets({
+      sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B)])],
+      lots: [sLot('HC-PO-STK', SOFA_A), sLot('HC-PO-STK', SOFA_B)],
+      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']),
+    });
+    expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-STK', via: 'free' });
+    expect(out.get('b')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-STK', via: 'free' });
+  });
+
+  test('sofa set: a module still to arrive keeps the set waiting', () => {
+    const out = bindHouzsSofaSets({
+      sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B, { poQty: 1 })])],
+      lots: [sLot('HC-PO-STK', SOFA_A), sLot('HC-PO-STK', SOFA_B)],
+      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']),
+    });
+    expect(out.get('a')?.qtyReady).toBe(0);
+    expect(out.get('b')?.qtyReady).toBe(0);
+  });
+
+  test('sofa set: one module own on hand, one gone, no free batch covers: it keeps its own module', () => {
+    const out = bindHouzsSofaSets({
+      sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B)])],
+      lots: [sLot('HC-PO-OWN', SOFA_A)],
+      freeCap: new Map(), poBatches: new Set(['HC-PO-OWN']),
+    });
+    expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-OWN', via: 'own' });
+    expect(out.get('b')?.qtyReady).toBe(0);
+  });
+
+  test('sofa set: one module own on hand, one gone, a free batch covers: the whole set moves to it', () => {
+    const out = bindHouzsSofaSets({
+      sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B)])],
+      lots: [sLot('HC-PO-OWN', SOFA_A), sLot('HC-PO-STK', SOFA_A), sLot('HC-PO-STK', SOFA_B)],
+      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']),
+    });
+    expect(out.get('a')?.batchNo).toBe('HC-PO-STK');
+    expect(out.get('b')?.batchNo).toBe('HC-PO-STK');
+  });
+});
+
+describe('13. a qty cut or a variant change frees own-PO goods (owner 2026-12-02, 2A)', () => {
+  const RED_K = vk(RED_V);
+  const BLUE_K = vk(BLUE_V);
+  const recv = (soItemId: string | null, receivedQty: number, poVariantKey = RED_K, poItemId = 'poi-1'): ReceivedPoLine =>
+    ({ poItemId, poNumber: 'HC-PO-OWN', itemCode: 'BF', soItemId, receivedQty, poVariantKey });
+  const owner = (stillOwed: number, variantKey = RED_K, dead = false): BatchOwner => ({ dead, stillOwed, variantKey });
+  const ownLot = (qty: number, variantKey = RED_K): BatchLot => lt('HC-PO-OWN', qty, { variantKey });
+  const K = freeBatchKey('HC-PO-OWN', 'BF');
+
+  test('qty cut 2 -> 1 with 2 received and on hand: one unit is free; the line keeps its batch', () => {
+    const c = classifyPoBatches({ received: [recv('L', 2)], sliceOwners: new Map(), owners: new Map([['L', owner(1)]]), lots: [ownLot(2)] });
+    expect(freeCapLeft(c.freeCap, 'HC-PO-OWN', 'BF', RED_K)).toBe(1);
+    expect(c.ownBatchesBySoItem.get('L')).toEqual(['HC-PO-OWN']);
+  });
+
+  test('one of 2 delivered from the own PO: the unit left on hand is still the line\'s', () => {
+    const c = classifyPoBatches({ received: [recv('L', 2)], sliceOwners: new Map(), owners: new Map([['L', owner(1)]]), lots: [ownLot(1)] });
+    expect(c.freeCap.get(K)).toBe(0);
+  });
+
+  test('variant changed RED -> BLUE: the RED receipt is free and the batch is no longer the line\'s own', () => {
+    const c = classifyPoBatches({ received: [recv('L', 1)], sliceOwners: new Map(), owners: new Map([['L', owner(1, BLUE_K)]]), lots: [ownLot(1)] });
+    expect(c.freeCap.get(K)).toBe(1);
+    expect(c.ownBatchesBySoItem.has('L')).toBe(false);
+  });
+
+  test('a blank PO variant proves nothing: the link stands', () => {
+    expect(ownPoVariantMismatch('', BLUE_K)).toBe(false);
+    expect(ownPoVariantMismatch(RED_K, '')).toBe(false);
+    expect(ownPoVariantMismatch('FabricCode = Red', RED_K)).toBe(false);
+    const c = classifyPoBatches({ received: [recv('L', 1, '')], sliceOwners: new Map(), owners: new Map([['L', owner(1, BLUE_K)]]), lots: [ownLot(1)] });
+    expect(c.ownBatchesBySoItem.get('L')).toEqual(['HC-PO-OWN']);
+    expect(c.freeCap.get(K) ?? 0).toBe(0);
+  });
+
+  test('a released RED unit is free, a live BLUE owner of the same batch is not robbed (owner absent from the sweep)', () => {
+    const c = classifyPoBatches({
+      received: [recv('changed', 1, RED_K, 'poi-1'), recv('blue-owner', 1, BLUE_K, 'poi-2')],
+      sliceOwners: new Map(),
+      owners: new Map([['changed', owner(1, BLUE_K)], ['blue-owner', owner(1, BLUE_K)]]),
+      lots: [ownLot(1, RED_K), ownLot(1, BLUE_K)],
+    });
+    const out = bindHardBoundBatches({
+      lines: [bl('wants-blue', { variantKey: BLUE_K }), bl('wants-red', { variantKey: RED_K, deliveryDate: '2026-12-30' })],
+      lots: [ownLot(1, RED_K), ownLot(1, BLUE_K)],
+      freeCap: c.freeCap, poBatches: new Set(['HC-PO-OWN']),
+    });
+    expect(out.get('wants-blue')?.qtyReady).toBe(0);
+    expect(out.get('wants-red')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-OWN', via: 'free' });
+  });
+
+  test('a stock PO line sliced to a live line is that line\'s own batch; what the slice does not need is free', () => {
+    const c = classifyPoBatches({
+      received: [recv(null, 3)], sliceOwners: new Map([['poi-1', ['S']]]), owners: new Map([['S', owner(1)]]), lots: [ownLot(3)],
+    });
+    expect(c.ownBatchesBySoItem.get('S')).toEqual(['HC-PO-OWN']);
+    expect(c.freeCap.get(K)).toBe(2);
+  });
+
+  test('a PO line of a variant the line no longer wants is out of its PO count and its units to arrive', () => {
+    const row = (poVariantKey: string): LinkedPoRow => ({ soItemId: 'L', poNumber: 'HC-PO-OWN', status: 'SUBMITTED', qty: 2, receivedQty: 0, poVariantKey, sliceQty: null });
+    const changed = linkedPoSupply([row(RED_K)], new Map([['L', BLUE_K]]));
+    expect(changed.toArrive.get('L') ?? 0).toBe(0);
+    expect(changed.qty.get('L') ?? 0).toBe(0);
+    const same = linkedPoSupply([row(BLUE_K)], new Map([['L', BLUE_K]]));
+    expect(same.toArrive.get('L')).toBe(2);
+    expect(linkedPoSupply([row(RED_K)], null).qty.get('L')).toBe(2);
+  });
+
+  test('allocator == MRP: qty cut to 1 with 2 received: the line stands on one, the other order takes the second', async () => {
+    const cut = so('SO-CUT', '2026-12-10', 1);
+    const other = so('SO-OTHER', '2026-12-20', 1);
+    const sb = bedWorld({
+      orders: [cut, other],
+      lines: [soLine('line-cut', cut, RED_V), soLine('line-other', other, RED_V)],
+      lots: [bedLot('lot-own', 'HC-PO-OWN', RED_V, 2)],
+      poItems: [bedPoItem('HC-PO-OWN', 'line-cut', RED_V, 2, 2)],
+    });
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    await recomputeSoStockAllocation(sb);
+    expect(lineIn(sb, 'line-cut').stock_status).toBe('READY');
+    expect(lineIn(sb, 'line-other').stock_status).toBe('READY');
+    expect(lineIn(sb, 'line-other').allocated_batch_no).toBe('HC-PO-OWN');
+    expect(plannedIn(mrp, 'line-cut').shortageQty).toBe(0);
+    expect(plannedIn(mrp, 'line-other').stockQty).toBe(1);
+    expect(plannedIn(mrp, 'line-other').shortageQty).toBe(0);
+  });
+
+  test('allocator == MRP: variant changed RED -> BLUE after receipt: the RED unit goes to a RED order; the BLUE line is short', async () => {
+    const changed = so('SO-CHG', '2026-12-10', 1);
+    const other = so('SO-RED', '2026-12-20', 1);
+    const sb = bedWorld({
+      orders: [changed, other],
+      lines: [soLine('line-chg', changed, BLUE_V), soLine('line-red', other, RED_V)],
+      lots: [bedLot('lot-own', 'HC-PO-OWN', RED_V)],
+      poItems: [bedPoItem('HC-PO-OWN', 'line-chg', RED_V, 1, 1)],
+    });
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    await recomputeSoStockAllocation(sb);
+    expect(lineIn(sb, 'line-chg').stock_status).toBe('PENDING');
+    expect(lineIn(sb, 'line-red').stock_status).toBe('READY');
+    expect(lineIn(sb, 'line-red').allocated_batch_no).toBe('HC-PO-OWN');
+    expect(plannedIn(mrp, 'line-chg').shortageQty).toBe(1);
+    expect(plannedIn(mrp, 'line-red').stockQty).toBe(1);
+  });
+
+  test('allocator == MRP: variant changed while its PO is open: MRP no longer counts that PO for the line', async () => {
+    const changed = so('SO-CHG', '2026-12-10', 1);
+    const sb = bedWorld({
+      orders: [changed],
+      lines: [soLine('line-chg', changed, BLUE_V)],
+      lots: [],
+      poItems: [bedPoItem('HC-PO-OWN', 'line-chg', RED_V, 1, 0, 'SUBMITTED')],
+    });
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    await recomputeSoStockAllocation(sb);
+    expect(lineIn(sb, 'line-chg').stock_status).toBe('PENDING');
+    expect(plannedIn(mrp, 'line-chg').shortageQty).toBe(1);
+    expect(plannedIn(mrp, 'line-chg').poNumber).toBeNull();
+  });
+
+  test('allocator == MRP: variant changed while its PO is open, BLUE free stock on hand: the line takes it', async () => {
+    const changed = so('SO-CHG', '2026-12-10', 1);
+    const sb = bedWorld({
+      orders: [changed],
+      lines: [soLine('line-chg', changed, BLUE_V)],
+      lots: [bedLot('lot-free', null, BLUE_V)],
+      poItems: [bedPoItem('HC-PO-OWN', 'line-chg', RED_V, 1, 0, 'SUBMITTED')],
+    });
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    await recomputeSoStockAllocation(sb);
+    expect(lineIn(sb, 'line-chg').stock_status).toBe('READY');
+    expect(plannedIn(mrp, 'line-chg').stockQty).toBe(1);
+    expect(plannedIn(mrp, 'line-chg').shortageQty).toBe(0);
+  });
+
+  test('2990 is unchanged: a linked line is still lit by its PO receipt whatever that PO variant', async () => {
+    const order = so('2990-SO-9', '2026-12-10', 2);
+    const sb = sharedWorld(2, {
+      orders: [order],
+      lines: [{ ...soLine('line-c2', order, BLUE_V), po_items: [{ qty: 1, received_qty: 1 }] }],
+      poItems: [{ ...bedPoItem('2990-PO-9', 'line-c2', RED_V, 1, 1), company_id: 2 }],
+      pos: [{ id: 'po-2990-PO-9', po_number: '2990-PO-9', company_id: 2 }],
+    });
+    await recomputeSoStockAllocation(sb);
+    expect(lineIn(sb, 'line-c2').stock_status).toBe('READY');
   });
 });

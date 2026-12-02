@@ -12,6 +12,20 @@ import { projectReadyFifo, type ReadySourceChip } from "../src/scm/lib/source-po
 const chips = (m: Map<string, ReadySourceChip[]>, id: string) => m.get(id) ?? [];
 
 describe("projectReadyFifo", () => {
+  test("adjustment stock names its document; two adjustments stay two chips", () => {
+    const out = projectReadyFifo(
+      [{ soItemId: "a", stockQty: 3 }],
+      [
+        { qty: 1, po: null, adjustment: true, doc: "HC-SA-2612-003" },
+        { qty: 5, po: null, adjustment: true, doc: "HC-STK-2612-001" },
+      ],
+    );
+    expect(chips(out, "a")).toEqual([
+      { po: null, qty: 1, kind: "adjustment", doc: "HC-SA-2612-003" },
+      { po: null, qty: 2, kind: "adjustment", doc: "HC-STK-2612-001" },
+    ]);
+  });
+
   test("single claim, single lot: the whole slice names that lot's PO", () => {
     const out = projectReadyFifo(
       [{ soItemId: "a", stockQty: 2 }],

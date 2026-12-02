@@ -36,6 +36,8 @@
 // holds is refused before anything is written.
 // ----------------------------------------------------------------------------
 
+import { stampDocBatch, stampsDocBatch } from '../lib/stock-source-doc';
+import { asPoolBuckets, poolOpenQty, splitPoolDraw, type PoolLot } from '../lib/stock-adjustment-pool';
 import { Hono, type Context } from 'hono';
 import { resolveForcedUnitCostSen, type LotCostRow } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
@@ -46,7 +48,7 @@ import { resolveIncreaseKeys } from '../lib/stock-bucket-key';
 import { assertWarehouseInCompany } from '../lib/ref-in-company';
 import { recordEntityAudit, compactChanges, fieldChange, assertAuditWritable, auditUnavailableBody } from '../lib/entity-audit';
 import { resolveCallerStaffId } from '../lib/salesScope';
-import { scmDb, companyScope, CENTRALISED, type ScopedDb } from '../lib/scopedDb';
+import { scmDb, scmDbOn, companyScope, CENTRALISED, type ScopedDb } from '../lib/scopedDb';
 import { mintMonthlyDocNo, insertWithDocNoRetry, docMonthTag } from '../lib/doc-no';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { mytDayWindow } from '../lib/my-time';
@@ -63,8 +65,9 @@ import {
   type BucketDelta,
 } from '../lib/stock-adjustment-doc';
 import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
-import { adjustmentDeltaRows, ownLotShortfall, ownLotShortMessage } from '../lib/adjustment-reversal';
-import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
+import { adjustmentDeltaRows, ownLotsLeft, ownLotShortMessage } from '../lib/adjustment-reversal';
+import { runScmPgCommand } from '../lib/pg-supabase-transaction';
+import { reverseWouldGoNegativeBucketed, type DocMovement } from '../lib/stock-reverse-guard';
 import type { DocMove } from '../lib/reversal-pairing';
 import type { Env, Variables } from '../env';
 
@@ -85,7 +88,21 @@ const nextAdjustmentNo = (db: ScopedDb, c: Ctx): Promise<string> =>
     'library hand-off: mintMonthlyDocNo partitions by the per-company DOC-NUMBER PREFIX, not by a predicate — its .like() for HC-SA-2610-% never matches another company\'s numbers',
   ), 'stock_adjustments', 'adjustment_no', `${companyDocPrefix(c)}SA-${docMonthTag(null)}`);
 
-async function openQty(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket): Promise<number> {
+type PoolingOwnDocNoOrExactBuckets = string | null | false;
+type Pooling = PoolingOwnDocNoOrExactBuckets;
+
+async function poolLots(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket): Promise<PoolLot[]> {
+  const { data, error } = await db.from('v_inventory_lots_open', companyScope(c))
+    .select('id, batch_no, qty_remaining, received_at')
+    .eq('warehouse_id', warehouseId)
+    .eq('item_code', b.item_code)
+    .eq('variant_key', b.variant_key);
+  if (error) throw new Error(error.message);
+  return data as PoolLot[];
+}
+
+async function openQty(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket, pooling: Pooling): Promise<number> {
+  if (b.batch_no == null && pooling !== false) return poolOpenQty(await poolLots(db, c, warehouseId, b), pooling);
   let q = db.from('v_inventory_lots_open', companyScope(c))
     .select('qty_remaining')
     .eq('warehouse_id', warehouseId)
@@ -97,13 +114,25 @@ async function openQty(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket): Pr
   return (data as Array<{ qty_remaining: number | null }>).reduce((s, l) => s + Number(l.qty_remaining ?? 0), 0);
 }
 
-async function shortages(db: ScopedDb, c: Ctx, warehouseId: string, deltas: readonly BucketDelta[]): Promise<string[]> {
+async function shortages(db: ScopedDb, c: Ctx, warehouseId: string, deltas: readonly BucketDelta[], pooling: Pooling): Promise<string[]> {
   const out: string[] = [];
   for (const d of deltas) {
     if (d.delta >= 0) continue;
     // eslint-disable-next-line no-await-in-loop -- a handful of buckets per document; sequential keeps the subrequest count flat
-    const open = await openQty(db, c, warehouseId, d.bucket);
+    const open = await openQty(db, c, warehouseId, d.bucket, pooling);
     if (-d.delta > open) out.push(`${bucketLabel(d.bucket)}: only ${open} on hand, this takes out ${-d.delta}`);
+  }
+  return out;
+}
+
+async function splitPooled(db: ScopedDb, c: Ctx, warehouseId: string, rows: MovementRow[], pooling: Pooling): Promise<MovementRow[]> {
+  if (pooling === false) return rows;
+  const out: MovementRow[] = [];
+  for (const r of rows) {
+    if (r.qty >= 0 || r.batch_no != null || r.reverses_movement_id) { out.push(r); continue; }
+    // eslint-disable-next-line no-await-in-loop -- one read per no-batch write-off line
+    const lots = await poolLots(db, c, warehouseId, { item_code: r.item_code, variant_key: r.variant_key, batch_no: null });
+    for (const d of splitPoolDraw(lots, -r.qty, pooling)) out.push({ ...r, batch_no: d.batch_no, qty: -d.qty });
   }
   return out;
 }
@@ -255,9 +284,10 @@ inventoryAdjustments.post('/', async (c) => {
   const rackBad = await rackRefusal(c, co.companyId, warehouseId, lines);
   if (rackBad) return c.json(rackBad, 400);
 
+  const pooling: Pooling = stampsDocBatch(co.companyId) ? null : false;
   const deltas = bucketDeltas([], lines);
   try {
-    const short = await shortages(db, c, warehouseId, deltas);
+    const short = await shortages(db, c, warehouseId, deltas, pooling);
     if (short.length) return c.json({ error: 'insufficient_bucket', message: `Not enough stock — ${short.join('; ')}.` }, 422);
   } catch (e) {
     return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
@@ -291,6 +321,7 @@ inventoryAdjustments.post('/', async (c) => {
     'rollback of the header this handler inserted moments ago — a handler-minted id, not caller-supplied',
   )).delete().eq('id', header.id);
 
+  stampDocBatch(lines, header.adjustment_no, [], co.companyId);
   const { error: lErr } = await db.from('stock_adjustment_lines', companyScope(c))
     .insert(lines.map((l) => lineRow(header.id, l, costs.get(l.line_no) ?? null)));
   if (lErr) {
@@ -298,7 +329,7 @@ inventoryAdjustments.post('/', async (c) => {
     return c.json({ error: 'lines_insert_failed', reason: lErr.message }, 500);
   }
 
-  const movements: MovementRow[] = [...lines]
+  const lineMovements: MovementRow[] = [...lines]
     .sort((a, b) => Number(b.qty > 0) - Number(a.qty > 0))
     .map((l) => ({
       movement_type: 'ADJUSTMENT',
@@ -318,6 +349,13 @@ inventoryAdjustments.post('/', async (c) => {
       notes: l.notes,
       performed_by: performedBy,
     }));
+  let movements: MovementRow[];
+  try {
+    movements = await splitPooled(db, c, warehouseId, lineMovements, pooling);
+  } catch (e) {
+    await dropHeader();
+    return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
+  }
   const { error: mErr } = await db.from('inventory_movements', companyScope(c)).insert(movements);
   if (mErr) {
     await dropHeader();
@@ -399,7 +437,9 @@ inventoryAdjustments.patch('/:id', async (c) => {
   let oldLines: Array<{ id: string; item_code: string; qty: number; reason_code: string | null; product_name: string | null; variants: Record<string, unknown> | null; description2: string | null }> = [];
   let deltas: BucketDelta[] = [];
   let moved: Array<DocMove & { batch_no: string | null; unit_cost_sen: number | null }> = [];
+  let docMoves: DocMove[] = [];
   const costs = new Map<string, number>();
+  const pooling: Pooling = stampsDocBatch(co.companyId) ? header.adjustment_no : false;
 
   if (raw) {
     const parsed = parseAdjustmentLines(raw);
@@ -419,8 +459,10 @@ inventoryAdjustments.patch('/:id', async (c) => {
       .eq('source_doc_type', 'ADJUSTMENT')
       .eq('source_doc_id', id);
     if (mvErr) return c.json({ error: 'load_failed', reason: mvErr.message }, 500);
-    moved = mv as unknown as typeof moved;
+    docMoves = mv as unknown as DocMove[];
+    moved = pooling === false ? mv as unknown as typeof moved : asPoolBuckets(mv as unknown as typeof moved, pooling);
 
+    stampDocBatch(lines, header.adjustment_no, moved, co.companyId);
     deltas = bucketDeltas(moved, lines);
     const changed = new Set(deltas.map((d) => bucketKeyOf(d.bucket)));
     const incomplete = lines.find((l) => l.increase_errors.length > 0 && changed.has(bucketKeyOf(l)));
@@ -428,7 +470,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
       return c.json({ error: 'adjustment_incomplete', message: `${incomplete.item_code}: ${incomplete.increase_errors.join(' ')}` }, 422);
     }
     try {
-      const short = await shortages(db, c, header.warehouse_id, deltas);
+      const short = await shortages(db, c, header.warehouse_id, deltas, pooling);
       if (short.length) return c.json({ error: 'insufficient_stock', message: `Not enough stock — ${short.join('; ')}.` }, 409);
     } catch (e) {
       return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
@@ -450,7 +492,9 @@ inventoryAdjustments.patch('/:id', async (c) => {
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
 
   const performedBy = await performerStaffId(c);
-  const movements: MovementRow[] = adjustmentDeltaRows(deltas, (d, qty): MovementRow => {
+  const lotLeft = await ownLotsLeft(c.get('supabase'), co.companyId, docMoves);
+  if (lotLeft instanceof Error) return c.json(linesUnreadableBody('the lots this adjustment created', 'edited', lotLeft), 503);
+  const planned = adjustmentDeltaRows(deltas, (d, qty): MovementRow => {
     const k = bucketKeyOf(d.bucket);
     const src = lines.find((l) => bucketKeyOf(l) === k);
     return {
@@ -471,34 +515,53 @@ inventoryAdjustments.patch('/:id', async (c) => {
       notes: `Edited ${header.adjustment_no}: ${d.oldNet > 0 ? '+' : ''}${d.oldNet} -> ${d.newNet > 0 ? '+' : ''}${d.newNet}`,
       performed_by: performedBy,
     };
-  }, moved);
+  }, docMoves, lotLeft);
+  if (planned.short) return c.json({ error: 'goods_already_moved', message: ownLotShortMessage(planned.short, header.adjustment_no, 'edit') }, 409);
 
-  const short = await ownLotShortfall(c.get('supabase'), co.companyId, movements);
-  if (short instanceof Error) return c.json(linesUnreadableBody('the lots this adjustment created', 'edited', short), 503);
-  if (short) return c.json({ error: 'goods_already_moved', message: ownLotShortMessage(short, header.adjustment_no, 'edit') }, 409);
-
-  if (movements.length) {
-    const { error: mErr } = await db.from('inventory_movements', companyScope(c)).insert(movements);
-    if (mErr) return c.json({ error: 'update_failed', reason: mErr.message }, 500);
-  }
-
-  if (raw) {
-    const costFor = (l: AdjustmentLine) => (l.qty > 0 ? costs.get(bucketKeyOf(l)) ?? null : null);
-    const { error: insErr } = await db.from('stock_adjustment_lines', companyScope(c))
-      .insert(lines.map((l) => lineRow(id, l, costFor(l))));
-    if (insErr) return c.json({ error: 'lines_replace_failed', reason: insErr.message, stockMoved: movements.length > 0 }, 500);
-    if (oldLines.length) {
-      const { error: delErr } = await db.from('stock_adjustment_lines', CENTRALISED(
-        'deleting this document\'s previous lines by the ids read above, after the company-scoped header gate',
-      )).delete().in('id', oldLines.map((o) => o.id));
-      if (delErr) return c.json({ error: 'lines_replace_failed', reason: delErr.message, stockMoved: movements.length > 0 }, 500);
-    }
+  let movements: MovementRow[];
+  try {
+    movements = await splitPooled(db, c, header.warehouse_id, planned.rows, pooling);
+  } catch (e) {
+    return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
 
   const newNotes = hasNotes ? (String(body.notes ?? '').trim() || null) : header.notes;
-  const { error: upErr } = await db.from('stock_adjustments', companyScope(c))
-    .update({ notes: newNotes, updated_at: new Date().toISOString() }).eq('id', id);
-  if (upErr) return c.json({ error: 'update_failed', reason: upErr.message }, 500);
+  const plannedIds = new Set(docMoves.map((m) => m.id));
+  const wrote = await runScmPgCommand(c, async (tx) => {
+    const tdb = scmDbOn(tx as unknown as Variables['supabase']);
+    const { data: locked, error: lockErr } = await tdb.from('stock_adjustments', companyScope(c))
+      .update({ notes: newNotes, updated_at: new Date().toISOString() })
+      .eq('id', id).neq('status', 'CANCELLED').select('id').maybeSingle();
+    if (lockErr) return c.json({ error: 'update_failed', reason: lockErr.message }, 500);
+    if (!locked) return c.json({ error: 'adjustment_cancelled', message: `${header.adjustment_no} was cancelled meanwhile and cannot be edited.` }, 409);
+    if (raw) {
+      const { data: now, error: nowErr } = await tdb.from('inventory_movements', companyScope(c))
+        .select('id').eq('source_doc_type', 'ADJUSTMENT').eq('source_doc_id', id);
+      if (nowErr) return c.json({ error: 'load_failed', reason: nowErr.message }, 500);
+      const ids = now as Array<{ id: string }>;
+      if (ids.length !== plannedIds.size || ids.some((m) => !plannedIds.has(m.id))) {
+        return c.json({ error: 'adjustment_changed', message: `${header.adjustment_no} was changed meanwhile. Reload it and edit again.` }, 409);
+      }
+    }
+    if (movements.length) {
+      const { error: mErr } = await tdb.from('inventory_movements', companyScope(c)).insert(movements);
+      if (mErr) return c.json({ error: 'update_failed', reason: mErr.message }, 500);
+    }
+    if (raw) {
+      const costFor = (l: AdjustmentLine) => (l.qty > 0 ? costs.get(bucketKeyOf(l)) ?? null : null);
+      const { error: insErr } = await tdb.from('stock_adjustment_lines', companyScope(c))
+        .insert(lines.map((l) => lineRow(id, l, costFor(l))));
+      if (insErr) return c.json({ error: 'lines_replace_failed', reason: insErr.message }, 500);
+      if (oldLines.length) {
+        const { error: delErr } = await tdb.from('stock_adjustment_lines', CENTRALISED(
+          "deleting this document's previous lines by the ids read above, after the company-scoped header gate",
+        )).delete().in('id', oldLines.map((o) => o.id));
+        if (delErr) return c.json({ error: 'lines_replace_failed', reason: delErr.message }, 500);
+      }
+    }
+    return c.json({ ok: true });
+  });
+  if (!wrote.ok) return wrote;
 
   if (movements.length) await reconcileUncostedAfterIn(c.get('supabase'), movements, performedBy);
   const rackErrors = raw ? await syncAdjustmentRacks(c, co.companyId, header.adjustment_no, header.warehouse_id, lines, performedBy) : [];
@@ -534,42 +597,48 @@ inventoryAdjustments.patch('/:id', async (c) => {
 /* Cancel (owner 2026-12-02, 4A): every movement the document wrote is undone
    exactly - found stock leaves the very lot it created, written-off stock goes
    back into the lots it came from, and its rack placements come off. Refused
-   when the goods it added were already used (as every cancel is, #6185). The
-   status is claimed first so two cancels cannot both write a reversal. */
-inventoryAdjustments.post('/:id/cancel', async (c) => {
-  const db = scmDb(c);
-  const sb = c.get('supabase');
-  const id = c.req.param('id');
-  const co = requireActiveCompanyId(c);
-  if (!co.ok) return c.json(co.refusal, 409);
+   when the goods it added were already used (as every cancel is, #6185).
+   The claim, the reversal and its audit are ONE transaction, so a cancel is
+   never left CANCELLED with its stock still moved. The movements are read
+   after the claim (an edit that committed first is included; one that comes
+   later is refused by its own claim). A cancel of a CANCELLED document reverses
+   whatever net is still left and nothing more, so it is safe to run again. */
+type CancelPlan = { rows: MovementRow[]; labels: string[]; claimed: boolean };
+type TxClient = Parameters<Parameters<typeof runScmPgCommand>[1]>[0];
 
-  const { data: headerData, error: hErr } = await db.from('stock_adjustments', companyScope(c))
-    .select(HEADER).eq('id', id).maybeSingle();
-  if (hErr) return c.json({ error: 'load_failed', reason: hErr.message }, 500);
-  if (!headerData) return c.json(NOT_THIS_COMPANY, 404);
-  const header = headerData as unknown as { id: string; adjustment_no: string; warehouse_id: string; status: string | null; source_stock_take_id: string | null };
-  if (header.source_stock_take_id != null) {
-    return c.json({ error: 'stock_take_adjustment_readonly', message: 'This adjustment was created by a stock take and cannot be cancelled here. Undo the stock take to unwind it.' }, 409);
+async function cancelAdjustmentCommand(
+  c: Ctx, tx: TxClient,
+  header: { id: string; adjustment_no: string; warehouse_id: string; status: string | null },
+  performedBy: string, pooling: Pooling,
+): Promise<Response> {
+  const txc = tx as unknown as Variables['supabase'];
+  const tdb = scmDbOn(txc);
+  const id = header.id;
+  const now = new Date().toISOString();
+  const { data: claimedRow, error: claimErr } = await tdb.from('stock_adjustments', companyScope(c))
+    .update({ status: 'CANCELLED', cancelled_at: now, cancelled_by: performedBy, updated_at: now })
+    .eq('id', id).neq('status', 'CANCELLED').select('id').maybeSingle();
+  if (claimErr) return c.json({ error: 'cancel_failed', reason: claimErr.message }, 500);
+  if (!claimedRow) {
+    const { data: lockedRow, error: lockErr } = await tdb.from('stock_adjustments', companyScope(c))
+      .update({ updated_at: now }).eq('id', id).select('id').maybeSingle();
+    if (lockErr) return c.json({ error: 'cancel_failed', reason: lockErr.message }, 500);
+    if (!lockedRow) return c.json(NOT_THIS_COMPANY, 404);
   }
-  if (header.status === 'CANCELLED') return c.json({ adjustment: header, reversedBuckets: 0 });
 
-  const refusal = await reverseWouldGoNegative(sb, { sourceDocTypes: ['ADJUSTMENT'], docId: id, docNo: header.adjustment_no, companyId: co.companyId });
-  if (refusal) return c.json(refusal.body, refusal.status);
-
-  const { data: mv, error: mvErr } = await db.from('inventory_movements', companyScope(c))
+  const { data: mv, error: mvErr } = await tdb.from('inventory_movements', companyScope(c))
     .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, qty, created_at, reverses_movement_id, product_name, reason_code')
     .eq('source_doc_type', 'ADJUSTMENT')
     .eq('source_doc_id', id);
   if (mvErr) return c.json(linesUnreadableBody('the stock this adjustment moved', 'cancelled', mvErr), 503);
-  const moved = mv as Array<DocMove & { batch_no: string | null; product_name: string | null; reason_code: string | null }>;
-  const deltas = bucketDeltas(moved.filter((m) => m.warehouse_id === header.warehouse_id), []);
+  const docMoves = mv as Array<DocMove & { batch_no: string | null; product_name: string | null; reason_code: string | null }>;
+  const here = docMoves.filter((m) => m.warehouse_id === header.warehouse_id);
+  const deltas = bucketDeltas(pooling === false ? here : asPoolBuckets(here, pooling), []);
 
-  const pf = await assertAuditWritable(db.unscoped(AUDIT_CLIENT), { entityType: 'INVENTORY_ADJUSTMENT', entityId: id, action: 'CANCEL', companyId: co.companyId });
-  if (!pf.ok) return c.json(auditUnavailableBody(), 409);
-
-  const performedBy = await performerStaffId(c);
-  const movements: MovementRow[] = adjustmentDeltaRows(deltas, (d, qty): MovementRow => {
-    const src = moved.find((m) => bucketKeyOf(m) === bucketKeyOf(d.bucket));
+  const lotLeft = await ownLotsLeft(txc, Number(activeCompanyId(c)), docMoves);
+  if (lotLeft instanceof Error) return c.json(linesUnreadableBody('the lots this adjustment created', 'cancelled', lotLeft), 503);
+  const planned = adjustmentDeltaRows(deltas, (d, qty): MovementRow => {
+    const src = docMoves.find((m) => m.item_code === d.bucket.item_code && (m.variant_key ?? '') === d.bucket.variant_key);
     return {
       movement_type: 'ADJUSTMENT',
       warehouse_id: header.warehouse_id,
@@ -586,44 +655,68 @@ inventoryAdjustments.post('/:id/cancel', async (c) => {
       notes: `Cancelled ${header.adjustment_no}`,
       performed_by: performedBy,
     };
-  }, moved);
+  }, docMoves, lotLeft);
+  if (planned.short) return c.json({ error: 'goods_already_moved', message: ownLotShortMessage(planned.short, header.adjustment_no, 'cancel') }, 409);
+  const rows = await splitPooled(tdb, c, header.warehouse_id, planned.rows, pooling);
 
-  const now = new Date().toISOString();
-  const { data: claimed, error: claimErr } = await db.from('stock_adjustments', companyScope(c))
-    .update({ status: 'CANCELLED', cancelled_at: now, cancelled_by: performedBy, updated_at: now })
-    .eq('id', id).neq('status', 'CANCELLED').select('id').maybeSingle();
-  if (claimErr) return c.json({ error: 'cancel_failed', reason: claimErr.message }, 500);
-  if (!claimed) return c.json({ adjustment: { ...header, status: 'CANCELLED' }, reversedBuckets: 0 });
+  if (rows.length) {
+    const { error: mErr } = await tdb.from('inventory_movements', companyScope(c)).insert(rows);
+    if (mErr) return c.json({ error: 'cancel_failed', message: `${header.adjustment_no} was NOT cancelled: its stock could not be put back. Please try again.`, reason: mErr.message }, 500);
+  }
+  const labels = deltas.map((d) => `${bucketLabel(d.bucket)} ${d.delta > 0 ? '+' : ''}${d.delta}`);
+  if (claimedRow || rows.length) {
+    await recordEntityAudit(txc, {
+      entityType: 'INVENTORY_ADJUSTMENT',
+      entityId: id,
+      entityDocNo: header.adjustment_no,
+      action: 'CANCEL',
+      actor: c.get('houzsUser'),
+      companyId: activeCompanyId(c),
+      statusSnapshot: 'CANCELLED',
+      note: labels.length ? `Stock put back: ${labels.join('; ')}` : undefined,
+      fieldChanges: compactChanges([fieldChange('status', claimedRow ? header.status ?? 'POSTED' : 'CANCELLED', 'CANCELLED')]),
+    });
+  }
+  const plan: CancelPlan = { rows, labels, claimed: Boolean(claimedRow) };
+  return c.json(plan);
+}
 
-  if (movements.length) {
-    const { error: mErr } = await db.from('inventory_movements', companyScope(c)).insert(movements);
-    if (mErr) {
-      await db.from('stock_adjustments', companyScope(c))
-        .update({ status: 'POSTED', cancelled_at: null, cancelled_by: null }).eq('id', id);
-      return c.json({ error: 'cancel_failed', message: `${header.adjustment_no} was NOT cancelled: its stock could not be put back. Please try again.`, reason: mErr.message }, 500);
-    }
-    await reconcileUncostedAfterIn(sb, movements, performedBy);
+inventoryAdjustments.post('/:id/cancel', async (c) => {
+  const db = scmDb(c);
+  const sb = c.get('supabase');
+  const id = c.req.param('id');
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+
+  const { data: headerData, error: hErr } = await db.from('stock_adjustments', companyScope(c))
+    .select(HEADER).eq('id', id).maybeSingle();
+  if (hErr) return c.json({ error: 'load_failed', reason: hErr.message }, 500);
+  if (!headerData) return c.json(NOT_THIS_COMPANY, 404);
+  const header = headerData as unknown as { id: string; adjustment_no: string; warehouse_id: string; status: string | null; source_stock_take_id: string | null };
+  if (header.source_stock_take_id != null) {
+    return c.json({ error: 'stock_take_adjustment_readonly', message: 'This adjustment was created by a stock take and cannot be cancelled here. Undo the stock take to unwind it.' }, 409);
+  }
+
+  const pooling: Pooling = stampsDocBatch(co.companyId) ? header.adjustment_no : false;
+  const refusal = await reverseWouldGoNegativeBucketed(sb, { sourceDocTypes: ['ADJUSTMENT'], docId: id, docNo: header.adjustment_no, companyId: co.companyId },
+    (movs: DocMovement[]) => (pooling === false ? movs : asPoolBuckets(movs.map((m) => ({ ...m, batch_no: m.batch_no ?? null })), pooling)));
+  if (refusal) return c.json(refusal.body, refusal.status);
+
+  const pf = await assertAuditWritable(db.unscoped(AUDIT_CLIENT), { entityType: 'INVENTORY_ADJUSTMENT', entityId: id, action: 'CANCEL', companyId: co.companyId });
+  if (!pf.ok) return c.json(auditUnavailableBody(), 409);
+
+  const performedBy = await performerStaffId(c);
+  const res = await runScmPgCommand(c, (tx) => cancelAdjustmentCommand(c, tx, header, performedBy, pooling));
+  if (!res.ok) return res;
+  const plan = await res.json() as CancelPlan;
+
+  if (plan.rows.length) {
+    await reconcileUncostedAfterIn(sb, plan.rows, performedBy);
+    try { await recomputeAllocationAfterSave(sb, 'post-adjustment-cancel'); } catch { }
   }
   const rackErrors = await syncAdjustmentRacks(c, co.companyId, header.adjustment_no, header.warehouse_id, [], performedBy);
 
-  await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
-    entityType: 'INVENTORY_ADJUSTMENT',
-    entityId: id,
-    entityDocNo: header.adjustment_no,
-    action: 'CANCEL',
-    actor: c.get('houzsUser'),
-    companyId: co.companyId,
-    statusSnapshot: 'CANCELLED',
-    note: deltas.length
-      ? `Stock put back: ${deltas.map((d) => `${bucketLabel(d.bucket)} ${d.delta > 0 ? '+' : ''}${d.delta}`).join('; ')}`
-      : undefined,
-    fieldChanges: compactChanges([fieldChange('status', header.status ?? 'POSTED', 'CANCELLED')]),
-  });
-
-  if (movements.length) {
-    try { await recomputeAllocationAfterSave(sb, 'post-adjustment-cancel'); } catch { }
-  }
   const { data: after, error: afterErr } = await db.from('stock_adjustments', companyScope(c)).select(HEADER).eq('id', id).maybeSingle();
   if (afterErr) console.warn(`[stock-adjustment-cancel] ${id} cancelled; re-read failed: ${afterErr.message}`);
-  return c.json({ adjustment: after, reversedBuckets: deltas.length, rackErrors: rackErrors.length ? rackErrors : undefined });
+  return c.json({ adjustment: after, reversedBuckets: plan.rows.length ? plan.labels.length : 0, rackErrors: rackErrors.length ? rackErrors : undefined });
 });

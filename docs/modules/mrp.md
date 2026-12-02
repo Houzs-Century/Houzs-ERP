@@ -11,10 +11,19 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
 - **A converted bound line is hard-bound to its PO** (owner, company 1 only:
   bedframe, sofa, Sofa Accessory, Dining, (SP) mattress). Once the SO line is
   on a live PO (not DRAFT, not CANCELLED; `purchase_order_items.so_item_id`),
-  that PO is the line's supply from start to finish: only the un-ordered part
-  may come from pooled stock (`poQty` in `lib/hard-bound-batch-binding.ts`),
-  and a re-convert is capped by what live POs already hold
+  that PO is the line's supply from start to finish: what its PO has still to
+  deliver (ordered - received on an open PO; `poQty` in
+  `lib/hard-bound-batch-binding.ts`) and its own units on hand are never
+  pooled; the rest may come from pooled stock. Own goods received but gone
+  (showroom transfer, stock-take loss, write-off, another DO) do not keep it
+  waiting. A re-convert is capped by what live POs already hold
   (`lib/bound-line-ordered.ts`).
+- **A qty cut or variant change frees own-PO goods** (company 1). A live line
+  holds its PO's receipt only up to qty - delivered; the rest is free stock. A
+  PO line raised for a variant the line no longer wants (both keys non-blank,
+  canonically different) is not the line's: not its poQty, not its own batch,
+  not its dedicated MRP queue (it is pooled supply of its own variant), and
+  its receipt is free stock. The convert cap still counts it.
 - **Pooled lines float until DO.** Every other line (and all of 2990) is
   matched by the floating allocator, recomputed on every read and pooled by
   `(warehouse, item_code, variant_key)`; its `so_item_id` is provenance only.
@@ -60,7 +69,8 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   dedicated PO line — never the pooled bucket, in either direction (a bound
   demand line never reads pooled stock; a bound PO line is dedicated and
   leaves the pool), unless its SO line is cancelled or its SO is terminal:
-  then it is pooled supply again. Their STOCK is the allocator's answer
+  then it is pooled supply again (also when the PO line's variant is no
+  longer the line's). Their STOCK is the allocator's answer
   (`lib/hard-bound-batch-binding.ts`): open lots of the own batch (hard
   binding), then for the remainder any lot no live hard binding holds - freed
   batch, stock PO, no-PO stock-in - matched on a NON-BLANK equal variant (soft
