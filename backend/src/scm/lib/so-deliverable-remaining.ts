@@ -36,7 +36,6 @@ const SO_LINE_SELECT =
   'gap_inches, divan_height_inches, divan_price_sen, leg_height_inches, leg_price_sen, ' +
   'custom_specials, line_suffix, special_order_price_sen';
 
-/** The columns the line order needs (item_group rank, sofa module order in variants). */
 const SO_LINE_COUNT_SELECT = 'id, doc_no, item_code, item_group, qty, variants';
 
 /** Each SO line's DO lines with their DO's status — the linked half of Σ delivered. */
@@ -49,7 +48,7 @@ type ReturnLine = { do_item_id: string | null; qty_returned: number | null; pare
 const RETURN_SELECT = 'do_item_id, qty_returned, parent:delivery_returns(status)';
 
 function readFailed(what: string, error: { message: string }): void {
-  // eslint-disable-next-line no-console
+  // eslint-disable-next-line no-console -- a short answer must reach the Worker log
   console.error(`[so-deliverable-remaining] ${what} read failed; this answer may be short: ${error.message}`);
 }
 
