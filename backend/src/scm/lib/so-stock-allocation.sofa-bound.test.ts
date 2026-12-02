@@ -200,12 +200,12 @@ describe('sofa lines under hard binding', () => {
     expect(lineOf(sb).stock_qty_ready).toBe(0);
   });
 
-  test('a covering batch still wins and stamps allocated_batch_no', async () => {
-    const sb = world({ po_items: [] }, []);
-    sb.tables['v_inventory_lots_open'].push({
-      warehouse_id: WH, item_code: PIECE, variant_key: '', batch_no: 'PO-777',
+  test('a free covering batch of the same non-blank variant still wins and stamps allocated_batch_no', async () => {
+    const sb = world({ po_items: [], variants: { fabricCode: 'EZ-003' } }, []);
+    sb.tables['inventory_lots'] = [{
+      id: 'lot-777', company_id: 1, warehouse_id: WH, item_code: PIECE, variant_key: 'fabriccode=ez-003', batch_no: 'PO-777',
       qty_remaining: 1, received_at: '2026-08-10T00:00:00Z',
-    });
+    }];
 
     const res = await recomputeSoStockAllocation(sb);
 
@@ -214,6 +214,20 @@ describe('sofa lines under hard binding', () => {
     expect(lineOf(sb).stock_status).toBe('READY');
     expect(lineOf(sb).stock_qty_ready).toBe(1);
     expect(lineOf(sb).allocated_batch_no).toBe('PO-777');
+  });
+
+  test('a blank-variant sofa piece is never covered by a free batch (owner 2026-12-02)', async () => {
+    const sb = world({ po_items: [] }, []);
+    sb.tables['inventory_lots'] = [{
+      id: 'lot-777', company_id: 1, warehouse_id: WH, item_code: PIECE, variant_key: '', batch_no: 'PO-777',
+      qty_remaining: 1, received_at: '2026-08-10T00:00:00Z',
+    }];
+
+    const res = await recomputeSoStockAllocation(sb);
+
+    expect(res.ok).toBe(true);
+    expect(lineOf(sb).stock_status).toBe('PENDING');
+    expect(lineOf(sb).allocated_batch_no).toBeNull();
   });
 });
 
