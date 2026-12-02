@@ -16,6 +16,7 @@ import {
   salesDirectorMayAttach,
 } from "../services/projectGates";
 import { detectFloorplanSize, isFloorplanTitle, sizeSourcesReady } from "../services/floorplanSize";
+import { maybeAutoApplySummaryTotal } from "../services/salesReportAutoApply";
 import {
   createProject,
   patchProject,
@@ -2303,7 +2304,14 @@ app.post("/:id/notes", requireAnyPermission(["projects.write", "projects.chat"])
   const user = c.get("user");
   const body = await c.req.json<{ note: string }>();
   if (!body.note?.trim()) return c.json({ error: "note is required" }, 400);
-  await logProjectActivity(c.env, id, "note", null, null, body.note.trim(), user?.id);
+  const text = body.note.trim();
+  await logProjectActivity(c.env, id, "note", null, null, text, user?.id);
+  /* Auto-apply a sales-report SUMMARY's Total to project_finance.total_sales
+     when the author is admitted by canSaveSalesReport (owner 2026-11-30, SPCC
+     Homelove Melvin update). Service is silent on failure — the note is in. */
+  if (user?.id) {
+    await maybeAutoApplySummaryTotal(c.env, id, user.id, text);
+  }
   return c.json({ ok: true });
 });
 
