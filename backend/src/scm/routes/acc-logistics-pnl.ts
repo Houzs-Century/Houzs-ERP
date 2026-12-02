@@ -29,6 +29,7 @@ import { todayMyt } from '../lib/my-time';
 import { dateOrNull } from '../lib/date-coerce';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { withCopiesOf } from '../../acc/expense-estimates';
+import { LOGISTICS_COSTS } from '../lib/department-units';
 import { delivererOf, monthOf, regionOfDo, type LogisticsDo, type RegionCode } from '../lib/logistics-cost';
 import {
   AREAS, MAX_SPREAD, addMonths, areaOf, buildLogisticsPnl, incomeLines, isAreaKey, monthsBetween, pnlAccountsOf, rateOf,
@@ -83,7 +84,7 @@ export type LogisticsPnlMonth = {
   cost: ReturnType<typeof buildMonthCost>; costTotalSen: number; fairs: FairBlock[]; noFair: { lines: number; sen: number };
   estimated: Record<string, number>;
 };
-const COST_ROWS: ReadonlySet<string> = new Set(['outsource', 'petrol', 'upkeep', 'instalment', 'roadtax', 'manpower', 'other_lorry']);
+const COST_ROWS: ReadonlySet<string> = new Set(LOGISTICS_COSTS.map((x) => x.key));
 
 export async function loadLogisticsPnl(c: any, companyId: number, from: string, to: string, estimates: readonly Leg[]): Promise<LogisticsPnlLoad> {
   const no = (res: Response) => ({ ok: false as const, res });
