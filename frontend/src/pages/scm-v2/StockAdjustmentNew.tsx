@@ -71,6 +71,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { canViewProductCost } from '../../auth/salesAccess';
 import { SpecialOrders } from '../../vendor/scm/components/SpecialOrders';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
+import { LineRackSelect } from '../../vendor/scm/components/LineRackSelect';
 import { computeTotalHeight, isTotalHeightCategory, isTotalHeightPart } from '../../vendor/shared/total-height';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
@@ -97,6 +98,7 @@ type LineDraft = {
   origBucketKey: string;
   storedKey: boolean;
   costRm: number | null;
+  rackId: string | null;
 };
 
 export const blankLine = (): LineDraft => ({
@@ -115,6 +117,7 @@ export const blankLine = (): LineDraft => ({
   origBucketKey: NO_BUCKET_PICKED,
   storedKey: false,
   costRm: null,
+  rackId: null,
 });
 
 const lineFromDoc = (l: StockAdjustmentLine): LineDraft => {
@@ -135,6 +138,7 @@ const lineFromDoc = (l: StockAdjustmentLine): LineDraft => {
     origBucketKey: key,
     storedKey: true,
     costRm: null,
+    rackId: l.rack_id ?? null,
   };
 };
 
@@ -152,6 +156,7 @@ export const lineInput = (it: LineDraft): StockAdjustmentLineInput => {
     batchNo: it.batchNo.trim() || undefined,
     variantKey: isDecrease ? (it.variantKey || undefined) : (it.storedKey ? it.variantKey : undefined),
     unitCostSen: !isDecrease && it.costRm != null && it.costRm > 0 ? Math.round(it.costRm * 100) : undefined,
+    rackId: isDecrease ? null : it.rackId,
   };
 };
 
@@ -373,6 +378,17 @@ function AdjustmentLineRow({
               title="Unit cost of the found stock, in RM. Blank = the cost this item already carries here."
               style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', marginTop: 4 }}
             />
+          )}
+          {line.qty > 0 && (
+            <div style={{ marginTop: 4, textAlign: 'left' }}>
+              <LineRackSelect
+                warehouseId={warehouseId}
+                value={line.rackId}
+                onChange={(rackId) => setLine(line._key, { rackId })}
+                ariaLabel={`Rack for ${line.itemCode || 'line'}`}
+                className={styles.fieldInput}
+              />
+            </div>
           )}
         </td>
 
@@ -760,7 +776,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
               <span className={styles.fieldLabel}>Warehouse *</span>
               <select
                 value={warehouseId}
-                onChange={(e) => setWarehouseId(e.target.value)}
+                onChange={(e) => { setWarehouseId(e.target.value); setLines((ls) => ls.map((l) => ({ ...l, rackId: null }))); }}
                 className={styles.fieldInput}
                 disabled={Boolean(existing)}
                 title={existing ? 'The warehouse of a saved adjustment cannot change' : undefined}

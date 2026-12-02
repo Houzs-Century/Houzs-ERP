@@ -2,10 +2,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { pgrestIn } from './pgrest-in-list';
 import { chunkIn } from './paginate-all';
+import { canonicalVariantKey } from '../shared';
 
 export type DoLineRacks = {
   byPo: Map<string, string[]>;
   labelById: Map<string, string>;
+  /** `<warehouse>::<item code>` -> what every rack of that warehouse holds of it NOW,
+   *  whatever document put it there (GRN, adjustment, transfer, return, by hand). */
+  holding: Map<string, Array<{ rack: string; variantKey: string }>>;
 };
 
 async function readIn<T>(
@@ -25,6 +29,7 @@ export async function resolveDoLineRacks(
 ): Promise<DoLineRacks> {
   const byPo = new Map<string, string[]>();
   const labelById = new Map<string, string>();
+  const holding = new Map<string, Array<{ rack: string; variantKey: string }>>();
   try {
     const whIds = new Set<string>();
     const codes = new Set<string>();
@@ -35,7 +40,7 @@ export async function resolveDoLineRacks(
       whIds.add(wid);
       codes.add(code);
     }
-    if (whIds.size === 0) return { byPo, labelById };
+    if (whIds.size === 0) return { byPo, labelById, holding };
 
     const racks = await readIn<{ id: string; rack: string | null; warehouse_id: string | null }>(
       sb, 'warehouse_racks', 'id, rack, warehouse_id', 'warehouse_id', [...whIds]);
@@ -45,12 +50,17 @@ export async function resolveDoLineRacks(
       labelById.set(r.id, r.rack);
       whByRack.set(r.id, r.warehouse_id);
     }
-    if (labelById.size === 0 || codes.size === 0) return { byPo, labelById };
+    if (labelById.size === 0 || codes.size === 0) return { byPo, labelById, holding };
 
-    const placements = (await readIn<{ rack_id: string; item_code: string; source_grn_id: string | null }>(
-      sb, 'warehouse_rack_items', 'rack_id, item_code, source_grn_id', 'item_code', [...codes],
-    )).filter((p) => p.source_grn_id && whByRack.has(p.rack_id));
-    if (placements.length === 0) return { byPo, labelById };
+    const onRacks = (await readIn<{ rack_id: string; item_code: string; variant_key: string | null; source_grn_id: string | null }>(
+      sb, 'warehouse_rack_items', 'rack_id, item_code, variant_key, source_grn_id', 'item_code', [...codes],
+    )).filter((p) => whByRack.has(p.rack_id));
+    for (const p of onRacks) {
+      const k = `${whByRack.get(p.rack_id)}::${p.item_code}`;
+      (holding.get(k) ?? holding.set(k, []).get(k)!).push({ rack: labelById.get(p.rack_id) as string, variantKey: canonicalVariantKey(p.variant_key) });
+    }
+    const placements = onRacks.filter((p) => p.source_grn_id);
+    if (placements.length === 0) return { byPo, labelById, holding };
 
     const grnIds = [...new Set(placements.map((p) => p.source_grn_id as string))];
     const [grnLines, grnHeads] = await Promise.all([
@@ -97,7 +107,7 @@ export async function resolveDoLineRacks(
     }
     for (const [k, set] of sets) byPo.set(k, [...set].sort());
   } catch { }
-  return { byPo, labelById };
+  return { byPo, labelById, holding };
 }
 
 /** Rack label(s) for one DO line: the operator's pick, else the racks its
@@ -136,9 +146,18 @@ export async function loadShippedFromRacksByDo(
   return out;
 }
 
+/** The racks holding `itemCode` in the warehouse now: those holding the SAME
+ *  variant (canonical compare), else — only when none does — any of the item code. PURE. */
+export function racksHolding(r: DoLineRacks, warehouseId: string, itemCode: string, variantKey: string | null): string[] {
+  const all = r.holding.get(`${warehouseId}::${itemCode}`) ?? [];
+  const want = canonicalVariantKey(variantKey);
+  const same = all.filter((h) => h.variantKey === want);
+  return [...new Set((same.length > 0 ? same : all).map((h) => h.rack))].sort();
+}
+
 export function racksForDoLine(
   r: DoLineRacks,
-  line: { warehouseId: string | null; itemCode: string | null; rackId: string | null; sourcePos: readonly string[] },
+  line: { warehouseId: string | null; itemCode: string | null; variantKey: string | null; rackId: string | null; sourcePos: readonly string[] },
   shippedFrom: ReadonlyMap<string, readonly string[]> | null,
 ): string[] {
   const picked = line.rackId ? r.labelById.get(line.rackId) : undefined;
@@ -154,5 +173,8 @@ export function racksForDoLine(
   for (const po of line.sourcePos) {
     for (const rack of r.byPo.get(`${line.warehouseId}::${line.itemCode}::${po}`) ?? []) out.add(rack);
   }
-  return [...out].sort();
+  if (out.size > 0) return [...out].sort();
+  /* No PO trace (stock that came in by adjustment, transfer or return, or a GRN
+     whose PO link is gone): whichever rack holds the goods now (owner 2026-12-02). */
+  return racksHolding(r, line.warehouseId, line.itemCode, line.variantKey);
 }

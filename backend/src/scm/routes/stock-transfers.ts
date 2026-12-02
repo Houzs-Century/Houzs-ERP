@@ -16,6 +16,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { unreadableMovementError } from '../lib/failed-read-refusal';
 import { recordEntityAudit, compactChanges, fieldChange, statusChange, assertAuditWritable, auditUnavailableBody } from '../lib/entity-audit';
+import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
 
 export const stockTransfers = new Hono<{ Bindings: Env; Variables: Variables }>();
 stockTransfers.use('*', supabaseAuth);
@@ -24,9 +25,45 @@ const HEADER =
   'id, transfer_no, status, from_warehouse_id, to_warehouse_id, transfer_date, ' +
   'notes, posted_at, cancelled_at, created_at, created_by';
 const LINE =
-  'id, stock_transfer_id, item_code, product_name, variant_key, qty, notes, created_at';
+  'id, stock_transfer_id, item_code, product_name, variant_key, qty, notes, rack_id, created_at';
 
 const VALID_STATUS = new Set(['POSTED', 'CANCELLED']);
+
+type TransferRackLine = { item_code: string; product_name: string | null; variant_key: string | null; qty: number; rack_id: string | null };
+
+/** The rack ledger follows the transfer: off the racks the goods sat on in the
+    sending warehouse, onto the rack each line names in the receiving one. An
+    empty line list (a cancel) puts everything back. Best-effort, never fails the
+    transfer: racks are placement only. */
+export async function syncTransferRacks(
+  sb: unknown, companyId: number,
+  header: { transfer_no: string; from_warehouse_id: string; to_warehouse_id: string },
+  lines: readonly TransferRackLine[], userId: string,
+): Promise<void> {
+  const common = { companyId, docNo: header.transfer_no, performedBy: userId };
+  const out = await syncDocRackTakeOff(sb, {
+    ...common, warehouseId: header.from_warehouse_id,
+    outReason: RACK_REASONS.transferOut.out, backReason: RACK_REASONS.transferOut.back,
+    wanted: lines.map((l) => ({ item_code: l.item_code, variant_key: l.variant_key ?? '', product_name: l.product_name, qty: Number(l.qty) })),
+  });
+  const into = await syncDocRacks(sb, {
+    ...common, placedReason: RACK_REASONS.transferIn.placed, removedReason: RACK_REASONS.transferIn.removed,
+    wanted: lines.filter((l) => l.rack_id).map((l) => ({
+      rack_id: l.rack_id as string, item_code: l.item_code, variant_key: l.variant_key ?? '', product_name: l.product_name,
+      qty: Number(l.qty), warehouse_id: header.to_warehouse_id,
+    })),
+  });
+  /* eslint-disable-next-line no-console */
+  if (out.error || into.error) console.error(`[transfer-rack] ${header.transfer_no}: racks not synced:`, out.error ?? into.error);
+}
+
+const rackOf = (it: Record<string, unknown>): string | null => (typeof it.rackId === 'string' && it.rackId.trim() ? it.rackId.trim() : null);
+
+async function transferRackRefusal(sb: unknown, companyId: number, toWarehouseId: string, rackIds: ReadonlyArray<string | null>): Promise<{ status: 400 | 500; body: { error: string; message: string } } | null> {
+  const bad = await racksNotInWarehouse(sb, companyId, toWarehouseId, rackIds);
+  if (bad instanceof Error) return { status: 500, body: { error: 'rack_check_failed', message: `Could not check the racks: ${bad.message}` } };
+  return bad.length > 0 ? { status: 400, body: { error: 'rack_not_in_warehouse', message: 'A line names a rack that is not in the receiving warehouse. Pick the rack again.' } } : null;
+}
 
 const nextTransferNo = async (sb: ScmClient, c: CompanyScopeCtx): Promise<string> => {
   const yymm = yymmFor();
@@ -187,7 +224,7 @@ stockTransfers.patch('/:id', async (c) => {
     return c.json({ error: 'not_posted', message: `Cannot edit items on a ${before.status} transfer.` }, 409);
   }
 
-  let newLineRows: Array<{ item_code: string; product_name: string | null; variant_key: string; qty: number; notes: string | null }> = [];
+  let newLineRows: Array<{ item_code: string; product_name: string | null; variant_key: string; qty: number; notes: string | null; rack_id: string | null }> = [];
   if (itemsInput) {
     if (itemsInput.length === 0) return c.json({ error: 'items_required' }, 400);
     try {
@@ -201,11 +238,17 @@ stockTransfers.patch('/:id', async (c) => {
           variant_key: (it.variantKey as string | undefined) ?? '',
           qty,
           notes: (it.notes as string | undefined) ?? null,
+          rack_id: rackOf(it),
         };
       });
     } catch (e) {
       return c.json({ error: 'invalid_line', message: e instanceof Error ? e.message : String(e) }, 400);
     }
+  }
+
+  if (itemsInput) {
+    const rackBad = await transferRackRefusal(c.get('supabase'), co.companyId, before.to_warehouse_id, newLineRows.map((l) => l.rack_id));
+    if (rackBad) return c.json(rackBad.body, rackBad.status);
   }
 
   const pf = await assertAuditWritable(db.unscoped(
@@ -282,7 +325,7 @@ stockTransfers.patch('/:id', async (c) => {
         .from('stock_transfer_lines', CENTRALISED(
           'the header read above already proved this transfer is this company\'s — updating its own line by id',
         ))
-        .update({ product_name: newLineRows[i]!.product_name, notes: newLineRows[i]!.notes })
+        .update({ product_name: newLineRows[i]!.product_name, notes: newLineRows[i]!.notes, rack_id: newLineRows[i]!.rack_id })
         .eq('id', oldLineRows[i]!.id);
       if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
     }
@@ -335,6 +378,7 @@ stockTransfers.patch('/:id', async (c) => {
   if (movementErrors.length) {
     return c.json({ error: 'transfer_movements_failed', id, transferNo: before.transfer_no, movementErrors }, 422);
   }
+  if (itemsInput) await syncTransferRacks(c.get('supabase'), co.companyId, before, newLineRows, user?.id ?? '');
 
   const { data: after, error: afterErr } = await db
     .from('stock_transfers', companyIdScope(co.companyId))
@@ -453,12 +497,16 @@ stockTransfers.post('/', async (c) => {
 
   const items = (body.items as Array<Record<string, unknown>> | undefined) ?? [];
   if (items.length === 0) return c.json({ error: 'items_required' }, 400);
+  const createCo = requireActiveCompanyId(c);
+  if (!createCo.ok) return c.json(createCo.refusal, 409);
 
   const wanted = [...new Set([fromWarehouseId, toWarehouseId])];
   const { data: ownWhs, error: whErr } = await db
     .from('warehouses', companyScope(c)).select('id').in('id', wanted);
   if (whErr) return c.json({ error: 'warehouse_check_failed', reason: whErr.message }, 500);
   if ((ownWhs ?? []).length !== wanted.length) return c.json(NOT_THIS_COMPANY, 404);
+  const rackBad = await transferRackRefusal(c.get('supabase'), createCo.companyId, toWarehouseId, items.map(rackOf));
+  if (rackBad) return c.json(rackBad.body, rackBad.status);
 
   const headerInsert: Record<string, unknown> = {
     status:             'POSTED',
@@ -500,6 +548,7 @@ stockTransfers.post('/', async (c) => {
       variant_key: (it.variantKey as string | undefined) ?? '',
       qty,
       notes: (it.notes as string | undefined) ?? null,
+      rack_id: rackOf(it),
     };
   });
   const { error: lErr } = await db
@@ -563,6 +612,8 @@ stockTransfers.post('/', async (c) => {
     fieldChanges: transferChanges,
   });
 
+  await syncTransferRacks(c.get('supabase'), createCo.companyId, header, lineRows, user.id);
+
   return c.json({
     id: header.id,
     transferNo: header.transfer_no,
@@ -620,6 +671,9 @@ stockTransfers.patch('/:id/cancel', async (c) => {
       'library hand-off: reverseMovements resolves the rows to reverse from this document id, which the company-scoped read above already proved is ours',
     ), 'STOCK_TRANSFER', id, user.id);
     const stillShort = !again.ok || again.failed > 0;
+    if (beforeTransfer?.from_warehouse_id && beforeTransfer.to_warehouse_id) {
+      await syncTransferRacks(c.get('supabase'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id);
+    }
     if (again.reversed > 0 || stillShort) {
       await recordEntityAudit(db.unscoped(
         'library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId',
@@ -644,6 +698,9 @@ stockTransfers.patch('/:id/cancel', async (c) => {
     'library hand-off: reverseMovements resolves the rows to reverse from this document id, which the company-scoped flip directly above already proved is ours',
   ), 'STOCK_TRANSFER', id, user?.id ?? null);
   const revIncomplete = !rev.ok || rev.failed > 0;
+  if (beforeTransfer?.from_warehouse_id && beforeTransfer.to_warehouse_id) {
+    await syncTransferRacks(c.get('supabase'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user?.id ?? '');
+  }
 
   await recordEntityAudit(db.unscoped(
     'library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId',

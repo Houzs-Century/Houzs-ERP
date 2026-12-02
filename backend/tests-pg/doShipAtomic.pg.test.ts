@@ -79,11 +79,11 @@ describePg('a DO first ship is one transaction: flip, stock OUT, rack STOCK_OUT'
     await sql`CREATE TABLE scm.mfg_sales_order_items (id text PRIMARY KEY, warehouse_id text, allocated_batch_no text)`;
     await sql`CREATE TABLE scm.warehouses (id text PRIMARY KEY, code text, company_id bigint, is_default boolean)`;
     await sql`CREATE TABLE scm.warehouse_racks (id text PRIMARY KEY, rack text, warehouse_id text, company_id bigint, reserved boolean DEFAULT false, status text, updated_at timestamptz)`;
-    await sql`CREATE TABLE scm.warehouse_rack_items (id text PRIMARY KEY, rack_id text, item_code text, qty integer, stocked_in_date date, company_id bigint)`;
+    await sql`CREATE TABLE scm.warehouse_rack_items (id text PRIMARY KEY, rack_id text, item_code text, variant_key text DEFAULT '', qty integer, stocked_in_date date, company_id bigint)`;
     await sql`
       CREATE TABLE scm.warehouse_rack_movements (
         id bigserial PRIMARY KEY, company_id bigint, movement_type text, rack_id text, rack_label text, warehouse_id text,
-        item_code text, product_name text, source_doc_no text, quantity integer, reason text, performed_by text
+        item_code text, variant_key text, product_name text, source_doc_no text, quantity integer, reason text, performed_by text
       )`;
     await sql`
       CREATE TABLE scm.inventory_movements (

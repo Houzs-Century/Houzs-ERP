@@ -15,8 +15,10 @@ export type PlacementLine = {
   item_code: string;
   material_name: string | null;
   qty_accepted: number | null;
+  /** The line's stock variant; '' when the product has none. */
+  variant_key?: string;
 };
-export type Placement = { rack_id: string; item_code: string; material_name: string | null; qty: number };
+export type Placement = { rack_id: string; item_code: string; variant_key: string; material_name: string | null; qty: number };
 
 function splitsByLine(rows: ReadonlyArray<SplitRow>): Map<string, RackSplit[]> {
   const out = new Map<string, RackSplit[]>();
@@ -38,9 +40,9 @@ export function planGrnPlacements(lines: ReadonlyArray<PlacementLine>, rows: Rea
     if (accepted <= 0) continue;
     const splits = byLine.get(l.id) ?? [];
     if (splits.length > 0) {
-      for (const s of splits) out.push({ rack_id: s.rackId, item_code: l.item_code, material_name: l.material_name, qty: s.qty });
+      for (const s of splits) out.push({ rack_id: s.rackId, item_code: l.item_code, variant_key: l.variant_key ?? '', material_name: l.material_name, qty: s.qty });
     } else if (l.rack_id) {
-      out.push({ rack_id: l.rack_id, item_code: l.item_code, material_name: l.material_name, qty: accepted });
+      out.push({ rack_id: l.rack_id, item_code: l.item_code, variant_key: l.variant_key ?? '', material_name: l.material_name, qty: accepted });
     }
   }
   return out;

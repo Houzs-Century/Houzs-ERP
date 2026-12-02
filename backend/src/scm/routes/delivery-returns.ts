@@ -34,6 +34,7 @@ import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { isSoLineOverDelivered } from '../lib/so-remaining-by-item';
 import { creditNoteHold, loadReturnCredit } from '../lib/cn-from-return';
 import { soDocNosTouchedByReturn } from '../lib/delivery-return-sos';
+import { syncReturnRacks, drRackRefusal } from '../lib/delivery-return-racks';
 import {
   DR_FINANCE_KEYS,
   DR_HEADER_COLS,
@@ -69,7 +70,7 @@ const HEADER = DR_HEADER_COLS;
 const ITEM =
   'id, delivery_return_id, do_item_id, item_code, item_group, description, description2, ' +
   'uom, qty_returned, condition, unit_price_sen, discount_sen, line_total_sen, ' +
-  'unit_cost_sen, line_cost_sen, line_margin_sen, refund_sen, variants, notes, created_at';
+  'unit_cost_sen, line_cost_sen, line_margin_sen, refund_sen, variants, notes, rack_id, created_at';
 
 const nextNum = async (sb: any, c: any): Promise<string> => {
   const yymm = yymmFor();
@@ -134,22 +135,29 @@ async function afterDrStockIn(sb: any, written: DrStockResult['written'], perfor
 
 async function bookCreatedDrStock(c: any, sb: any, h: { id: string; return_number: string }, userId: string): Promise<{ refused: Response } | { movementErrors: string[] }> {
   const drTx = stockTxFor(c.env, 'DELIVERY_RETURN_MODE');
-  if (!drTx) return { movementErrors: await increaseInventoryForReturn(sb, h.id, userId) };
-  const got = await receiveCreatedDrAtomically(drTx, sb, h.id, h.return_number, activeCompanyId(c) ?? null, userId);
+  const co = activeCompanyId(c) ?? null;
+  if (!drTx) {
+    const movementErrors = await increaseInventoryForReturn(sb, h.id, userId);
+    if (co != null) await syncReturnRacks(sb, co, h.id, userId);
+    return { movementErrors };
+  }
+  const got = await receiveCreatedDrAtomically(drTx, sb, h.id, h.return_number, co, userId);
   if (!got.ok) {
     if (got.removed) markIdempotencyNoWrite(c);
     return { refused: c.json(got.body, 503) };
   }
   await afterDrStockIn(sb, got.written, userId);
+  if (co != null) await syncReturnRacks(sb, co, h.id, userId);
   return { movementErrors: [] };
 }
 
-async function resyncInventoryForReturn(sb: any, deliveryReturnId: string, performedBy: string): Promise<string[]> {
+async function resyncInventoryForReturn(sb: any, deliveryReturnId: string, performedBy: string, companyId: number | null): Promise<string[]> {
   const core = await drResyncCore(sb, deliveryReturnId, performedBy);
-  await afterDrResync(sb, deliveryReturnId, core.written, performedBy);
+  await afterDrResync(sb, deliveryReturnId, core.written, performedBy, companyId);
   return core.errors;
 }
-async function afterDrResync(sb: any, deliveryReturnId: string, written: DrStockResult['written'], performedBy: string): Promise<void> {
+async function afterDrResync(sb: any, deliveryReturnId: string, written: DrStockResult['written'], performedBy: string, companyId: number | null): Promise<void> {
+  if (companyId != null) await syncReturnRacks(sb, companyId, deliveryReturnId, performedBy);
   if (written.length > 0) {
     await reconcileUncostedAfterIn(sb, written, performedBy);
     try {
@@ -293,6 +301,7 @@ function buildItemRow(
     refund_sen: refund,
     variants,
     notes: (it.notes as string | undefined) ?? null,
+    rack_id: typeof it.rackId === 'string' && it.rackId ? it.rackId : null,
   };
 }
 
@@ -549,6 +558,11 @@ export const createDeliveryReturnHandler = async (c: Context<{ Bindings: Env; Va
   }
 
   {
+    const rackBad = await drRackRefusal(sb, activeCompanyId(c) ?? null, items);
+    if (rackBad) return c.json(rackBad, 400);
+  }
+
+  {
     const freeEntry = items.filter((it) => !((it.doItemId as string | undefined) ?? null));
     if (freeEntry.length > 0) {
       return c.json({
@@ -656,21 +670,27 @@ deliveryReturns.post('/', createDeliveryReturnHandler);
 
    Mounted at both /from-do and /from-dos so existing callers keep working. */
 export const convertDoLinesToReturn = async (c: any) => {
-  let body: { picks?: Array<{ doItemId?: string; qty?: number; qtyReturned?: number; condition?: string }> };
+  let body: { picks?: Array<{ doItemId?: string; qty?: number; qtyReturned?: number; condition?: string; rackId?: string }> };
   try { body = (await c.req.json()) as typeof body; } catch { return c.json({ error: 'invalid_json' }, 400); }
 
   const sb = c.get('supabase'); const user = c.get('user');
 
   const pickQtyById = new Map<string, number>();
   const conditionById = new Map<string, string>();
+  const rackById = new Map<string, string>();
   for (const p of (body.picks ?? [])) {
     if (!p || !p.doItemId) continue;
     const q = Number(p.qty ?? p.qtyReturned ?? 0);
     if (!(q > 0)) continue;
     pickQtyById.set(p.doItemId, (pickQtyById.get(p.doItemId) ?? 0) + q);
     if (p.condition && !conditionById.has(p.doItemId)) conditionById.set(p.doItemId, p.condition);
+    if (p.rackId && !rackById.has(p.doItemId)) rackById.set(p.doItemId, p.rackId);
   }
   if (pickQtyById.size === 0) return c.json({ error: 'picks_required' }, 400);
+  {
+    const rackBad = await drRackRefusal(sb, activeCompanyId(c) ?? null, [...rackById.values()].map((rackId) => ({ rackId })));
+    if (rackBad) return c.json(rackBad, 400);
+  }
 
   const pickedIds = [...pickQtyById.keys()];
   const { data: pickedItemRows, error: pErr } = await scopeToCompany(sb
@@ -791,6 +811,7 @@ export const convertDoLinesToReturn = async (c: any) => {
     uom: line.uom,
     qtyReturned: pickQtyById.get(line.doItemId)!,
     condition: conditionById.get(line.doItemId) ?? 'NEW',
+    rackId: rackById.get(line.doItemId),
     unitPriceSen: line.unitPriceSen,
     discountSen: line.discountSen,
     unitCostSen: line.unitCostSen,
@@ -915,6 +936,10 @@ export const addDeliveryReturnItemHandler = async (c: Context<{ Bindings: Env; V
 
   const { data: header } = await scopeToCompanyId(sb.from('delivery_returns').select('id').eq('id', id), co.companyId).maybeSingle();
   if (!header) return c.json(NOT_THIS_COMPANY, 404);
+  {
+    const rackBad = await drRackRefusal(sb, co.companyId, [it]);
+    if (rackBad) return c.json(rackBad, 400);
+  }
 
   {
     const over = await checkDrOverRemaining(sb, [it]);
@@ -941,7 +966,7 @@ export const addDeliveryReturnItemHandler = async (c: Context<{ Bindings: Env; V
   if (error) return c.json({ error: 'insert_failed', reason: error.message }, 500);
   await recomputeTotals(sb, id);
   let resyncErrs: string[] = [];
-  try { resyncErrs = await resyncInventoryForReturn(sb, id, c.get('user')?.id); }
+  try { resyncErrs = await resyncInventoryForReturn(sb, id, c.get('user')?.id, co.companyId); }
   catch (e) { resyncErrs = [`return resync threw: ${(e as Error)?.message ?? 'unknown'}`]; }
   return c.json({ item: data, movementErrors: resyncErrs.length ? resyncErrs : undefined }, 201);
 };
@@ -1028,6 +1053,11 @@ deliveryReturns.patch('/:id/items/:itemId', async (c) => {
   ] as const) {
     if (it[from] !== undefined) updates[to] = it[from];
   }
+  if (it.rackId !== undefined) {
+    const rackBad = await drRackRefusal(sb, co.companyId, [it]);
+    if (rackBad) return c.json(rackBad, 400);
+    updates['rack_id'] = typeof it.rackId === 'string' && it.rackId ? it.rackId : null;
+  }
   {
     const effGroup = (it.itemGroup ?? prev.item_group) as string | null | undefined;
     const effVariants = (it.variants ?? prev.variants) as Record<string, unknown> | null | undefined;
@@ -1048,7 +1078,7 @@ deliveryReturns.patch('/:id/items/:itemId', async (c) => {
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   await recomputeTotals(sb, id);
   let resyncErrs: string[] = [];
-  try { resyncErrs = await resyncInventoryForReturn(sb, id, user?.id); }
+  try { resyncErrs = await resyncInventoryForReturn(sb, id, user?.id, co.companyId); }
   catch (e) { resyncErrs = [`return resync threw: ${(e as Error)?.message ?? 'unknown'}`]; }
   return c.json({ ok: true, movementErrors: resyncErrs.length ? resyncErrs : undefined });
 });
@@ -1070,7 +1100,7 @@ deliveryReturns.delete('/:id/items/:itemId', async (c) => {
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
   await recomputeTotals(sb, id);
   let resyncErrs: string[] = [];
-  try { resyncErrs = await resyncInventoryForReturn(sb, id, user?.id); }
+  try { resyncErrs = await resyncInventoryForReturn(sb, id, user?.id, co.companyId); }
   catch (e) { resyncErrs = [`return resync threw: ${(e as Error)?.message ?? 'unknown'}`]; }
   return c.json({ ok: true, movementErrors: resyncErrs.length ? resyncErrs : undefined });
 });
@@ -1153,9 +1183,9 @@ export const patchDeliveryReturnStatusHandler = async (c: any) => {
   let resyncErrs: string[] = [];
   if (toStatus === 'CANCELLED') {
     resyncErrs = [];
-    if (drained) await afterDrResync(sb, id, drained, user.id);
+    if (drained) await afterDrResync(sb, id, drained, user.id, co.companyId);
     else {
-      try { resyncErrs = await resyncInventoryForReturn(sb, id, user.id); }
+      try { resyncErrs = await resyncInventoryForReturn(sb, id, user.id, co.companyId); }
       catch (e) { resyncErrs = [`return resync threw: ${(e as Error)?.message ?? 'unknown'}`]; }
     }
     try {
