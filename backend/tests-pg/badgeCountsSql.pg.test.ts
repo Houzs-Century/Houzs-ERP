@@ -117,7 +117,9 @@ function waitingByStage(company: number | null): number {
 
 async function fairPendingViaPostgrest(company: number | null): Promise<number> {
   const scope = <Q,>(q: Q): Q => (company == null ? q : (q as unknown as { eq(c: string, v: unknown): Q }).eq('company_id', company));
-  const res = await countFairPending(fakeSb({ mfg_sales_orders: world().mfg_sales_orders! }), scope);
+  // The fake's chained .neq() keeps a NULL status; PostgREST's `<>` drops it. Order K is pinned by the "A B C D E" test.
+  const withStatus = world().mfg_sales_orders!.filter((r) => r.status != null);
+  const res = await countFairPending(fakeSb({ mfg_sales_orders: withStatus }), scope);
   if (!res.ok) throw new Error('fake read failed');
   return res.count;
 }
