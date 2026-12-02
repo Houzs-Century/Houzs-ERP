@@ -15,7 +15,8 @@ import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { scopeToCompany, activeCompanyId, type CompanyScopeCtx } from '../lib/companyScope';
-import { cachedSwr, writeSwr, bustSwrPrefix, cachedAtOf, wantsFresh } from '../lib/kv-swr';
+import { cachedSwr, writeSwr, bustSwrPrefix, cachedAtOf, wantsFresh, isSwrEnvelope } from '../lib/kv-swr';
+import { inputsUnchanged, readScmChangeCounter, rememberInputs } from '../lib/scm-change-gate';
 import { MRP_REFRESH_COMPANY_IDS } from '../lib/mrp-snapshot';
 import { getSupabaseService } from '../../db/supabase';
 import type { Env as WorkerEnv } from '../../types';
@@ -63,6 +64,7 @@ export const PROCOV_SOFT_SECONDS = 20 * 60;
 /** The supplier score's window, the same 90 days the page asks for (SupplierScorecard). */
 export const scoreWindowFrom = (today: string) => new Date(Date.parse(`${today}T00:00:00Z`) - 89 * 86400000).toISOString().slice(0, 10);
 export const PROCOV_HARD_SECONDS = 2 * 60 * 60;
+export const PROCOV_CHANGE_GATE_KEY = 'cron-gate:procurement-overview:v1';
 export function procurementOverviewKey(companyId: number, p: ProcurementOverviewParams): string {
   return `swr:procov:v1:${companyId}:${p.today}:${p.from}:${p.to}:${p.dueTo}:${p.basis}:${p.scope}`;
 }
@@ -119,6 +121,8 @@ procurementOverview.get('/stock-health', async (c) => {
  * supplier score: the last 90 days to today, owner 2026-11-01) for
  * each live company and store them, so a viewer is served without waiting.
  * One company / view at a time; a failure is logged and the stale copy stays.
+ * When no scm row changed since the last full run (under an hour ago), each
+ * stored copy is re-stored as is instead of rebuilt (Supabase egress, 2 Dec 2026).
  */
 export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today: string): Promise<void> {
   const kv = env.SESSION_CACHE;
@@ -131,18 +135,30 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
     procurementOverviewParams((k) => (k === 'from' ? scoreWindowFrom(today) : k === 'to' || k === 'dueTo' ? today : undefined), today),
   ];
   const sb = getSupabaseService(env);
+  const counter = await readScmChangeCounter(env);
+  const fingerprint = counter === null ? null : `${counter}|${today}`;
+  const unchanged = await inputsUnchanged(kv, PROCOV_CHANGE_GATE_KEY, fingerprint);
+  let allOk = true;
   for (const companyId of MRP_REFRESH_COMPANY_IDS) {
     const ctx = { get: (k: string) => (k === 'companyId' ? companyId : undefined) };
     for (const p of views) {
+      const key = procurementOverviewKey(companyId, p);
       try {
+        const kept = unchanged ? await kv.get(key, { type: 'json' }) : null;
+        if (isSwrEnvelope<ProcurementOverviewResult>(kept)) {
+          await writeSwr(kv, key, kept.v, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
+          continue;
+        }
         const r = await buildProcurementOverview(sb, ctx, p);
-        if (r.ok) await writeSwr(kv, procurementOverviewKey(companyId, p), r, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
-        else console.error(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo}`, r.body.reason);
+        if (r.ok) await writeSwr(kv, key, r, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
+        else { allOk = false; console.error(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo}`, r.body.reason); }
       } catch (e) {
+        allOk = false;
         console.error(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo}`, e);
       }
     }
   }
+  if (allOk && !unchanged) await rememberInputs(kv, PROCOV_CHANGE_GATE_KEY, fingerprint);
 }
 
 /** The report itself, for the route and the cron alike: `ctx` carries only the company. */
