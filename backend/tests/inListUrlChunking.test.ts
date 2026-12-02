@@ -45,7 +45,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { netDeliveredBySoItem, type CoverageSoLine } from '../src/scm/lib/do-unlinked-coverage';
-import { chunkSizeForUrl, URL_QUERY_BUDGET } from '../src/scm/lib/paginate-all';
+import { chunkSizeForUrl, URL_QUERY_BUDGET, UUID_CHUNK } from '../src/scm/lib/paginate-all';
 import { makeFakePostgrest, type FakeDb, type Relationship, type Row } from './fakePostgrest';
 
 const RELATIONSHIPS: Relationship[] = [
@@ -208,6 +208,14 @@ describe('§0 the batch size is derived from URL bytes, not from a row count', (
     expect(listBytes).toBeLessThan(URL_QUERY_BUDGET);
     // …and not needlessly small: one more value would eat into that reserve.
     expect(listBytes + (UUID_LEN + SEPARATOR_BYTES)).toBeGreaterThan(URL_QUERY_BUDGET - 1000);
+  });
+
+  it('a uuid batch is the 200 that ran in production before #2382, not more (one request = one billed log row)', () => {
+    const size = chunkSizeForUrl([uuid(1)]);
+    expect(size).toBe(200);
+    expect(size * (UUID_LEN + SEPARATOR_BYTES)).toBeLessThanOrEqual(7800);
+    // the hand-rolled loops mostly do not page, so they keep their old batch
+    expect(UUID_CHUNK).toBe(76);
   });
 
   it('never widens an existing batch: short values keep the historical 200', () => {

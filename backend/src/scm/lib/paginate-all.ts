@@ -25,7 +25,8 @@ export async function paginateAll<T = Record<string, unknown>>(
   return { data: all, error: null, truncated: true };
 }
 
-export const URL_QUERY_BUDGET = 4000;
+/** 8,800 lets a uuid batch reach the 200 cap (~7.8KB of list), the size that ran in production before #2382; ~19.5KB was refused. Each PostgREST request is one billed Supabase log row (egress review, 2026-12-02). */
+export const URL_QUERY_BUDGET = 8800;
 
 /** What PostgREST can carry in an `in.(…)` list. Numbers are here because the
  *  ASSR stops filter on an integer key — the byte arithmetic is identical, and
@@ -62,8 +63,11 @@ export function chunkSizeForUrl(values: readonly InValue[]): number {
  * literal 300, which is a row count, and 300 uuids is ~11.7KB of filter. That is
  * the same mistake in a smaller size: within sight of the ~19.5KB that was
  * observed refused in production, and with nothing measured in between.
+ *
+ * Fixed at 76, not tied to URL_QUERY_BUDGET: most of these loops do not page,
+ * so a bigger batch brings a one-to-many read closer to the 1,000-row cap.
  */
-export const UUID_CHUNK = chunkSizeForUrl(['00000000-0000-4000-8000-000000000000']);
+export const UUID_CHUNK = 76;
 
 const CHUNK_CONCURRENCY = 6;
 
