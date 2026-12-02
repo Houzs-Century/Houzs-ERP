@@ -65,6 +65,7 @@ import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { activeCompanySql, companyDocPrefix, requireActiveCompanyId, scopeToCompany } from '../lib/companyScope';
+import { badgeCountViaSql, countSql, PAYMENT_WAITING_COUNT_SQL } from '../lib/badge-counts-sql';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { docMonthTag, mintMonthlyDocNo } from '../lib/doc-no';
 import { dateOrNull } from '../lib/date-coerce';
@@ -307,15 +308,15 @@ export const waitingCountHandler = async (c: any): Promise<Response> => {
   if (!isRequestFinance(c)) return c.json({ count: 0 });
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json({ count: 0 });
+  const viaSql = await badgeCountViaSql(c, (sql, companyId) => countSql(sql, PAYMENT_WAITING_COUNT_SQL, companyId));
+  if (viaSql != null) return c.json({ count: viaSql });
   const sb = c.get('supabase');
   const requests = (cols: string) => scopeToCompany(sb.from('acc_payment_requests').select(cols, { count: 'exact', head: true }), c);
   /* A refund request waiting for its approval (owner 2026-11-27) is not Finance's yet. */
   const counts = await Promise.all([
-    requests('id').eq('status', 'SUBMITTED').is('refund_source_doc_no', null),
-    requests('id').eq('status', 'SUBMITTED').not('refund_source_doc_no', 'is', null).not('refund_approved_at', 'is', null),
+    requests('id').or('and(status.eq.SUBMITTED,or(refund_source_doc_no.is.null,refund_approved_at.not.is.null)),and(status.eq.VOUCHERED,ap_invoice_id.is.null,pv_id.is.null)'),
     requests('id, inv:ap_invoices!inner(status)').eq('status', 'VOUCHERED').eq('inv.status', 'CANCELLED'),
     requests('id, pv:payment_vouchers!inner(status)').eq('status', 'VOUCHERED').is('ap_invoice_id', null).eq('pv.status', 'CANCELLED'),
-    requests('id').eq('status', 'VOUCHERED').is('ap_invoice_id', null).is('pv_id', null),
   ]);
   const failed = counts.find((r) => r.error);
   if (failed) return c.json({ error: 'load_failed', reason: failed.error.message }, 500);

@@ -21,6 +21,7 @@ export interface FakeUniqueIndex {
 const EMBED_FK: Record<string, string> = {
   'purchase_order_items>mfg_sales_order_items': 'so_item_id',
   'purchase_order_items>purchase_orders': 'purchase_order_id',
+  'delivery_order_items>mfg_sales_order_items': 'so_item_id',
 };
 
 const pick = (r: Row, col: string): unknown => {
@@ -59,7 +60,7 @@ export function fakeSb(
     let lastInserted: Row | null = null;
     let rangeFrom: number | null = null;
     let rangeTo: number | null = null;
-    const embeds: Array<{ alias: string; target: string; fk: string }> = [];
+    const embeds: Array<{ alias: string; target: string; fk: string; inner: boolean }> = [];
     const source = (): Row[] => {
       if (embeds.length === 0) return tables[table];
       const out: Row[] = [];
@@ -67,7 +68,7 @@ export function fakeSb(
       for (const r of tables[table]) {
         const row: Row = { ...r };
         embeds.forEach((e, i) => { row[e.alias] = byId[i]!.get(r[e.fk]) ?? null; });
-        if (embeds.every((e) => row[e.alias] != null)) out.push(row);
+        if (embeds.every((e) => !e.inner || row[e.alias] != null)) out.push(row);
       }
       return out;
     };
@@ -158,9 +159,9 @@ export function fakeSb(
         if (gone.length) columnError = { code: '42703', message: `column ${table}.${gone[0]} does not exist` };
         if (opts?.count) wantCount = true;
         if (opts?.head) headOnly = true;
-        for (const [, alias, target] of (cols ?? '').matchAll(/(\w+):(\w+)!inner\(/g)) {
+        for (const [, alias, target, inner] of (cols ?? '').matchAll(/(\w+):(\w+)(?:!(\w+))?\(/g)) {
           const fk = EMBED_FK[`${table}>${target}`];
-          if (fk) embeds.push({ alias: alias!, target: target!, fk });
+          if (fk) embeds.push({ alias: alias!, target: target!, fk, inner: inner === 'inner' });
         }
         selectCalled = true;
         return builder;
@@ -331,7 +332,7 @@ export function fakeSb(
   return api as never as typeof api;
 }
 
-function orTerms(expr: string): Array<(r: Row) => boolean> {
+export function orTerms(expr: string): Array<(r: Row) => boolean> {
   const parts: string[] = [];
   let cur = '', depth = 0, quoted = false;
   for (let i = 0; i < String(expr).length; i += 1) {
@@ -348,6 +349,10 @@ function orTerms(expr: string): Array<(r: Row) => boolean> {
     if (t.startsWith('and(') && t.endsWith(')')) {
       const all = orTerms(t.slice(4, -1));
       return (r: Row) => all.every((f) => f(r));
+    }
+    if (t.startsWith('or(') && t.endsWith(')')) {
+      const any = orTerms(t.slice(3, -1));
+      return (r: Row) => any.some((f) => f(r));
     }
     const [col, op, ...rest] = t.split('.');
     const val = rest.join('.');
@@ -375,6 +380,7 @@ function orTerms(expr: string): Array<(r: Row) => boolean> {
     if (op === 'lt') return (r: Row) => r[col!] != null && String(r[col!]) < val;
     if (op === 'is' && (val === 'true' || val === 'false')) return (r: Row) => r[col!] === (val === 'true');
     if (op === 'is' && val === 'null') return (r: Row) => r[col!] === null || r[col!] === undefined;
+    if (op === 'not' && val === 'is.null') return (r: Row) => r[col!] !== null && r[col!] !== undefined;
     throw new Error(`fake-postgrest: or(${t}) is not implemented`);
   });
 }

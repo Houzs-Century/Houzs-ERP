@@ -26,8 +26,10 @@ import { collectProcessingGateProblems } from '../shared/so-save-problems';
 import { canonicaliseSoHeaderChanges, soDateDay, soDatePairRefusal, withProcessingRemovalCascade } from '../shared/so-processing-date';
 import { recordSoAudit } from '../lib/so-audit';
 import { soHasLivePo, soHasUnreceivedPo } from '../lib/so-po-lock';
+import { soPoLinks, type SoPoLink } from '../lib/so-converted-po';
 import { deliveryBroughtForward, deliveryNeedsPurchaserOk, poAwaitingSupplier, processingDateFrozenByPo, PROCESSING_DATE_PO_LOCKED, PROCESSING_DATE_PO_OVERRIDE_KEY, PURCHASER_OK_REQUIRED } from '../shared/so-po-date-rule';
 import { scopeToCompany, isMirroredDocNo, houzsOwns2990, MIRRORED_SO_READONLY, activeCompanyId, requireActiveCompanyId } from '../lib/companyScope';
+import { badgeCountViaSql, countSql, SO_AMENDMENT_PENDING_SQL } from '../lib/badge-counts-sql';
 import {
   enqueueAmendmentCommand,
   commandsEnabled,
@@ -231,49 +233,25 @@ soAmendments.get('/', async (c) => {
      detail's light bound-PO summary resolves (purchase_order_items.so_item_id →
      mfg_sales_order_items.id). The PO Amendments inbox merges the SO amendments
      that revise a bound PO alongside the direct po_amendments, so the purchasing
-     team sees the whole revision queue in one place. Three reads over the
-     ≤500-row page, never per-row, each batched by URL budget and paged
-     (chunkIn), because the id lists ride in the request line: on 2026-09-15
+     team sees the whole revision queue in one place. One read over the
+     ≤500-row page (the PO line, with its SO line and PO embedded), never
+     per-row, batched by URL budget and paged (chunkIn), because the id lists
+     ride in the request line: on 2026-09-15
      HOUZS's PO-line read already sent 10.6KB against the tree's 4KB budget,
      with ~19.5KB known to be refused. A failed read fails the list: both PO
      Amendments queues list an SO amendment only when bound_pos is non-empty, so
      an empty field from a failed read looked exactly like "never purchased" and
      the row left purchasing's queue with nothing to say why
      (docs/bugs/0930-an-so-amendment-left-the-po-amendments-queue-when-a-bound-po.md). */
-  const boundBySo = new Map<string, Array<{ id: string; po_number: string; status: string }>>();
+  const boundBySo = new Map<string, Array<SoPoLink['po']>>();
   const allDocNos = [...new Set(rows.map((r) => r.so_doc_no).filter((x): x is string => !!x))];
   if (allDocNos.length > 0) {
-    const { data: soItemRows, error: soItemErr } = await chunkIn(allDocNos, (batch, from, to) =>
-      sb.from('mfg_sales_order_items').select('id, doc_no').in('doc_no', batch).range(from, to));
-    if (soItemErr) return c.json({ error: 'load_failed', reason: soItemErr.message }, 500);
-    const soItemToDoc = new Map<string, string>();
-    for (const r of soItemRows as Array<{ id: string; doc_no: string }>) soItemToDoc.set(r.id, r.doc_no);
-    const soItemIds = [...soItemToDoc.keys()];
-    if (soItemIds.length > 0) {
-      const { data: poItemRows, error: poItemErr } = await chunkIn(soItemIds, (batch, from, to) =>
-        sb.from('purchase_order_items').select('purchase_order_id, so_item_id').in('so_item_id', batch).range(from, to));
-      if (poItemErr) return c.json({ error: 'load_failed', reason: poItemErr.message }, 500);
-      const poToDocs = new Map<string, Set<string>>();
-      for (const r of poItemRows as Array<{ purchase_order_id: string | null; so_item_id: string | null }>) {
-        const doc = r.so_item_id ? soItemToDoc.get(r.so_item_id) : undefined;
-        if (!r.purchase_order_id || !doc) continue;
-        const set = poToDocs.get(r.purchase_order_id) ?? new Set<string>();
-        set.add(doc);
-        poToDocs.set(r.purchase_order_id, set);
-      }
-      const poIds = [...poToDocs.keys()];
-      if (poIds.length > 0) {
-        const { data: poRows, error: poErr } = await chunkIn(poIds, (batch, from, to) =>
-          sb.from('purchase_orders').select('id, po_number, status').in('id', batch).range(from, to));
-        if (poErr) return c.json({ error: 'load_failed', reason: poErr.message }, 500);
-        for (const po of poRows as Array<{ id: string; po_number: string; status: string }>) {
-          for (const doc of poToDocs.get(po.id) ?? []) {
-            const list = boundBySo.get(doc) ?? [];
-            list.push(po);
-            boundBySo.set(doc, list);
-          }
-        }
-      }
+    const links = await soPoLinks(sb, allDocNos, activeCompanyId(c) ?? null, 'keep');
+    if (!links) return c.json({ error: 'load_failed', reason: 'bound purchase orders' }, 500);
+    for (const { so, po } of links) {
+      const list = boundBySo.get(so.doc_no) ?? [];
+      if (!list.some((p) => p.id === po.id)) list.push(po);
+      boundBySo.set(so.doc_no, list);
     }
   }
   /* The queue's Reference column (owner 2026-09-14: 「要加上reference number」) —
@@ -351,7 +329,11 @@ soAmendments.get('/pending-count', async (c) => {
   const sb = c.get('supabase');
   let amendments = 0;
   let cancellations = 0;
-  if (lanes.length > 0 || legacy) {
+  const viaSql = lanes.length > 0 || legacy
+    ? await badgeCountViaSql(c, (db, co) => countSql(db, SO_AMENDMENT_PENDING_SQL, co, lanes.join(','), legacy))
+    : 0;
+  if (viaSql != null) amendments = viaSql;
+  else {
     try {
       const { data, error } = await scopeToCompany(
         sb.from('so_amendments').select('id, lane').eq('status', 'REQUESTED'),

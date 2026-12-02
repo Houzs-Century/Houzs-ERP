@@ -12,7 +12,7 @@
  * system rows elsewhere. */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { relativeTime } from "../lib/utils";
@@ -61,9 +61,6 @@ export function MobileProjectChat({
   const [failed, setFailed] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
-  // owner 2026-11-25: camera button → /sales-report-image/ocr → prefill draft
-  const [ocrBusy, setOcrBusy] = useState(false);
-  const fileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const el = taRef.current;
@@ -151,49 +148,6 @@ export function MobileProjectChat({
     const localId = `local-${Date.now()}`;
     post.mutate({ localId, note: trimmed });
   };
-
-  async function onPickImage(file: File) {
-    if (ocrBusy || post.isPending) return;
-    setFailed(null);
-    setNotice(null);
-    if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) {
-      setFailed("Please attach a JPG, PNG, WEBP or GIF image.");
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setFailed("Image is over 5MB. Please shoot or crop a smaller one.");
-      return;
-    }
-    setOcrBusy(true);
-    try {
-      const data = await api.postBinary<{ text?: string }>(
-        `/api/projects/${projectId}/sales-report-image/ocr`,
-        file,
-        file.type,
-      );
-      const incoming = String(data.text ?? "").trim();
-      if (!incoming) {
-        setFailed("The image didn't carry a readable sales report.");
-        return;
-      }
-      setDraft((cur) => (cur.trim() ? `${incoming}\n\n${cur}` : incoming));
-      setNotice("Image read. Please check and send.");
-    } catch (e: unknown) {
-      let msg = e instanceof Error ? e.message : "Couldn't read the image.";
-      try {
-        const parsed: unknown = JSON.parse(msg);
-        if (typeof parsed === "object" && parsed !== null && "error" in parsed && typeof (parsed as { error: unknown }).error === "string") {
-          msg = (parsed as { error: string }).error;
-        }
-      } catch {
-        // eslint-disable-next-line no-empty -- JSON parse failed, keep raw message
-      }
-      setFailed(msg);
-    } finally {
-      setOcrBusy(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  }
 
   return (
     <details id={MOBILE_PROJECT_CHAT_ID} className="pacc" open>
@@ -305,43 +259,11 @@ export function MobileProjectChat({
 
         {canPost && (
           <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "flex-end" }}>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              capture="environment"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void onPickImage(f);
-              }}
-            />
-            <button
-              type="button"
-              className="tinybtn"
-              onClick={() => fileRef.current?.click()}
-              disabled={ocrBusy || post.isPending}
-              aria-label="Attach a sales-report image"
-              title="Attach a sales-report image"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 40,
-                height: 40,
-                padding: 0,
-                borderRadius: 10,
-                color: "var(--hz-c-ink-secondary)",
-                borderColor: "#eceee9",
-              }}
-            >
-              <Camera size={16} />
-            </button>
             <textarea
               ref={taRef}
               className="fld-i"
               value={draft}
-              disabled={post.isPending || ocrBusy}
+              disabled={post.isPending}
               onChange={(e) => { setDraft(e.target.value); setFailed(null); setNotice(null); }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && (e.ctrlKey || e.metaKey)) {
@@ -350,13 +272,13 @@ export function MobileProjectChat({
                 }
               }}
               rows={2}
-              placeholder={ocrBusy ? "Reading the image…" : "Type a message or paste the evening report…"}
+              placeholder="Type a message or paste the evening report…"
               style={{ flex: 1, fontSize: 13, padding: "8px 10px", resize: "none", lineHeight: 1.4, minHeight: 40 }}
             />
             <button
               type="button"
               className="tinybtn"
-              disabled={post.isPending || ocrBusy || !draft.trim()}
+              disabled={post.isPending || !draft.trim()}
               onClick={send}
               aria-label="Send"
               style={{
