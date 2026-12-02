@@ -623,6 +623,7 @@ inventoryAdjustments.post('/:id/cancel', async (c) => {
   if (movements.length) {
     try { await recomputeAllocationAfterSave(sb, 'post-adjustment-cancel'); } catch { }
   }
-  const { data: after } = await db.from('stock_adjustments', companyScope(c)).select(HEADER).eq('id', id).maybeSingle();
+  const { data: after, error: afterErr } = await db.from('stock_adjustments', companyScope(c)).select(HEADER).eq('id', id).maybeSingle();
+  if (afterErr) console.warn(`[stock-adjustment-cancel] ${id} cancelled; re-read failed: ${afterErr.message}`);
   return c.json({ adjustment: after, reversedBuckets: deltas.length, rackErrors: rackErrors.length ? rackErrors : undefined });
 });
