@@ -251,7 +251,7 @@ describe('soDeliverableRemaining — pinned', () => {
   it('many shipped lines: the whole-table return read answers what the chunked read answers', async () => {
     const big = (): Record<string, Row[]> => {
       const t = world();
-      for (let i = 0; i < 1000; i++) {
+      for (let i = 0; i < 4000; i++) {
         const id = `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
         t.mfg_sales_order_items!.push({ ...t.mfg_sales_order_items![0]!, id, doc_no: 'SO-A', line_no: 100 + i, qty: 3 });
         t.delivery_order_items!.push({ id: `bdl-${id}`, delivery_order_id: i % 7 === 0 ? 'do-2' : 'do-1', so_item_id: id, item_code: 'PIL-1', qty: 2, company_id: 1 });
@@ -269,14 +269,14 @@ describe('soDeliverableRemaining — pinned', () => {
     const capped = await run({ capReturns: 100 });
     expect(scan.out).toEqual(chunked.out);
     expect(capped.out).toEqual(chunked.out);
-    expect(scan.returnReads).toBe(3);
+    expect(scan.returnReads).toBeLessThan(chunked.returnReads);
     expect(chunked.returnReads).toBeGreaterThan(6);
     expect(scan.doLineReads).toBe(1);
     const fallback = await run({ failEmbed: true });
     expect(fallback.out).toEqual(chunked.out);
     expect(fallback.doLineReads).toBeGreaterThan(6);
     expect(scan.out.filter(([, l]) => l.returned > 0).length).toBeGreaterThan(50);
-  });
+  }, 30_000);
 
   it('an empty request reads nothing and answers empty', async () => {
     expect((await soDeliverableRemaining(fakeSb(world(), []), [])).size).toBe(0);

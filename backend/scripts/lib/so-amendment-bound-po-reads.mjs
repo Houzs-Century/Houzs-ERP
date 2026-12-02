@@ -39,7 +39,7 @@ export const ASSUMED_ROW_CEILING = 1000;
 
 /** `URL_QUERY_BUDGET` in paginate-all.ts: the most one batched request is allowed
  *  to carry anywhere else in this tree. Pinned to the source by the light test. */
-export const URL_BUDGET_BYTES = 4000;
+export const URL_BUDGET_BYTES = 8800;
 
 /** The one hard datum for URI length: ~19.5KB of `in.(…)` uuids was refused at the
  *  gateway (paginate-all.ts header, docs/bugs/0317). */
