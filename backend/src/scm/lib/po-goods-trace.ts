@@ -15,15 +15,19 @@
                 CANCELLED SO is never an answer. A CLOSED SO still counts here:
                 what was delivered on it stands (docs/modules/sales-order.md).
      reserved — a live READY SO line pinned to this batch
-                (readyBatchClaims, the reservations route's batch rule).
+                (readyBatchClaims, the reservations route's batch rule), plus a
+                company-1 hard-bound line READY / PARTIAL on this, its own
+                received PO with no other batch pin (ownPoReadyClaims).
    Consumers: po-so-coverage (Assigned SO, list + drill + mobile) and
    document-flow (the Relationship Map's "goods shipped on" / "stock held for").
    ------------------------------------------------------------------------- */
 import type { Context } from 'hono';
-import { scopeToCompany } from './companyScope';
+import { activeCompanyId, scopeToCompany } from './companyScope';
 import { chunkIn } from './paginate-all';
 import { tracePoDeliveredLedger, type PoDeliveredLedger } from './source-po-trace';
-import { readyBatchClaims, type ReadyBatchClaim } from './ready-batch-claims';
+import { isLiveReadyClaimStatus, readyBatchClaims, type ReadyBatchClaim } from './ready-batch-claims';
+import { HARD_BOUND_COMPANY_ID } from './binding-mode';
+import { isHardBoundLine } from './so-stock-allocation';
 import { computeVariantKey, effectiveSoDelivery, type VariantAttrs } from '../shared';
 
 export type ShippedHop = {
@@ -135,6 +139,96 @@ export function reservedHopsFromClaims(claims: ReadyBatchClaim[]): Map<string, R
   return out;
 }
 
+export type OwnPoLink = { poNumber: string; soItemId: string };
+export type OwnPoLine = {
+  id: string;
+  doc_no: string;
+  item_code: string | null;
+  item_group: string | null;
+  stock_status: string | null;
+  stock_qty_ready: number | null;
+  allocated_batch_no: string | null;
+};
+
+/** Pure: company-1 hard-bound lines READY / PARTIAL on their OWN received PO
+ *  (purchase_order_items.so_item_id) -> reserved claims on that PO. The
+ *  allocator leaves allocated_batch_no as it was (often NULL) for a line lit by
+ *  its own PO, so the batch-pin read alone misses them while the SO line shows
+ *  the "PO" label (bindingKindOf). A line pinned to ANOTHER batch is soft-bound
+ *  there and is not counted here. `liveSo` = live orders -> delivery date. */
+export function ownPoReadyClaims(
+  links: OwnPoLink[],
+  lines: OwnPoLine[],
+  liveSo: Map<string, string | null>,
+): ReadyBatchClaim[] {
+  const lineById = new Map(lines.map((l) => [l.id, l]));
+  const out: ReadyBatchClaim[] = [];
+  const seen = new Set<string>();
+  for (const link of links) {
+    const l = lineById.get(link.soItemId);
+    if (!l || (l.stock_status !== 'READY' && l.stock_status !== 'PARTIAL')) continue;
+    if (!liveSo.has(l.doc_no) || !isHardBoundLine(l.item_group, l.item_code)) continue;
+    if (l.allocated_batch_no && l.allocated_batch_no !== link.poNumber) continue;
+    const itemCode = (l.item_code ?? '').trim();
+    const qty = Number(l.stock_qty_ready ?? 0);
+    const key = `${l.id}::${link.poNumber}`;
+    if (!itemCode || qty <= 0 || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ soItemId: l.id, soDocNo: l.doc_no, itemCode, batchNo: link.poNumber, qty, deliveryDate: liveSo.get(l.doc_no) ?? null });
+  }
+  return out;
+}
+
+/** The batch pins plus the own-PO claims, one claim per (line, PO); a batch pin wins. */
+export function mergeReadyClaims(pinned: ReadyBatchClaim[], own: ReadyBatchClaim[]): ReadyBatchClaim[] {
+  const keys = new Set(pinned.map((cl) => `${cl.soItemId}::${cl.batchNo}`));
+  return [...pinned, ...own.filter((cl) => !keys.has(`${cl.soItemId}::${cl.batchNo}`))];
+}
+
+/** Reads ownPoReadyClaims' inputs for `poNumbers` in the active company. Only
+ *  company 1 hard-binds; any other company answers none. Throws on a failed read. */
+async function readOwnPoReadyClaims(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
+  sb: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
+  c: Context<any>,
+  poNumbers: string[],
+): Promise<ReadyBatchClaim[]> {
+  if (activeCompanyId(c) !== HARD_BOUND_COMPANY_ID || poNumbers.length === 0) return [];
+  const pos = await chunkIn<{ id: string; po_number: string | null }>(poNumbers, (batch, from, to) => scopeToCompany(
+    sb.from('purchase_orders').select('id, po_number'), c,
+  ).in('po_number', batch).order('id').range(from, to));
+  if (pos.error) throw new Error(`own PO read failed: ${pos.error.message}`);
+  const poNoById = new Map<string, string>();
+  for (const p of pos.data) if (p.po_number) poNoById.set(p.id, p.po_number);
+  if (poNoById.size === 0) return [];
+  const poLines = await chunkIn<{ id: string; purchase_order_id: string; so_item_id: string | null }>([...poNoById.keys()], (batch, from, to) => scopeToCompany(
+    sb.from('purchase_order_items').select('id, purchase_order_id, so_item_id'), c,
+  ).in('purchase_order_id', batch).gt('received_qty', 0).not('so_item_id', 'is', null).order('id').range(from, to));
+  if (poLines.error) throw new Error(`own PO line read failed: ${poLines.error.message}`);
+  const links: OwnPoLink[] = [];
+  for (const r of poLines.data) {
+    const poNumber = poNoById.get(r.purchase_order_id);
+    if (poNumber && r.so_item_id) links.push({ poNumber, soItemId: r.so_item_id });
+  }
+  if (links.length === 0) return [];
+  const lines = await chunkIn<OwnPoLine>([...new Set(links.map((l) => l.soItemId))], (batch, from, to) => scopeToCompany(
+    sb.from('mfg_sales_order_items')
+      .select('id, doc_no, item_code, item_group, stock_status, stock_qty_ready, allocated_batch_no')
+      .in('stock_status', ['READY', 'PARTIAL'])
+      .eq('cancelled', false), c,
+  ).in('id', batch).order('id').range(from, to));
+  if (lines.error) throw new Error(`own PO SO line read failed: ${lines.error.message}`);
+  if (lines.data.length === 0) return [];
+  const heads = await chunkIn<SoHeader>([...new Set(lines.data.map((l) => l.doc_no))], (batch, from, to) => scopeToCompany(
+    sb.from('mfg_sales_orders').select('doc_no, status, customer_delivery_date, amended_delivery_date'), c,
+  ).in('doc_no', batch).order('doc_no').range(from, to));
+  if (heads.error) throw new Error(`own PO SO read failed: ${heads.error.message}`);
+  const liveSo = new Map<string, string | null>();
+  for (const h of heads.data) if (isLiveReadyClaimStatus(h.status)) liveSo.set(h.doc_no, effectiveSoDelivery(h));
+  return ownPoReadyClaims(links, lines.data, liveSo);
+}
+
 type SoHeader = { doc_no: string; status: string | null; customer_delivery_date: string | null; amended_delivery_date: string | null };
 
 /** Where each PO's goods are now. Batched across `poNumbers` (one pass for a
@@ -153,10 +247,12 @@ export async function tracePoGoods(
   const deliveryDateBySo = new Map<string, string | null>();
   if (pos.length === 0) return { byPo, deliveryDateBySo };
 
-  const [ledger, claims] = await Promise.all([
+  const [ledger, pinned, own] = await Promise.all([
     ledgerIn ?? tracePoDeliveredLedger(sb, pos),
     readyBatchClaims(sb, c, pos),
+    readOwnPoReadyClaims(sb, c, pos),
   ]);
+  const claims = mergeReadyClaims(pinned, own);
 
   const doIds = [...ledger.doIds];
   const doHeaders = new Map<string, TraceDoHeader>();
