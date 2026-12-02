@@ -60,7 +60,9 @@ import { unlinkedScanRefusal } from '../lib/unlinked-line-edit-guard';
 import { maybeSendDeliveryOrderEmail } from '../lib/do-email';
 import { maybeSendPodDeliveredWhatsApp } from '../lib/pod-delivered-message';
 import { todayMyt } from '../lib/my-time';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { chunkIn } from '../lib/paginate-all';
+import { getSql, resolveDatabaseUrl } from '../../db/pg';
+import { deliverableDocNos } from '../lib/deliverable-docs-sql';
 import { eager } from '../lib/concurrency';
 import { buildDoListRows } from '../lib/do-list-rows';
 import { attachDoLines } from '../lib/do-list-lines';
@@ -1701,14 +1703,9 @@ deliveryOrdersMfg.get('/deliverable-so-lines', async (c) => {
   if (docNosParam && docNosParam.trim()) {
     docNos = [...new Set(docNosParam.split(',').map((d) => d.trim()).filter(Boolean))];
   } else {
-    const { data: sos, error } = await paginateAll<{ doc_no: string; status: string }>((from, to) => scopeToCompany(sb
-      .from('mfg_sales_orders')
-      .select('doc_no, status')
-      .neq('status', 'CANCELLED'), c)
-      .order('doc_no', { ascending: false })
-      .range(from, to));
-    if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-    docNos = ((sos ?? []) as Array<{ doc_no: string }>).map((s) => s.doc_no).filter(Boolean);
+    const open = await deliverableDocNos(c, sb, () => getSql(resolveDatabaseUrl(c.env)));
+    if ('error' in open) return c.json({ error: 'load_failed', reason: open.error.message }, 500);
+    docNos = open.docNos;
   }
   if (docNos.length === 0) return c.json({ lines: [] });
 
