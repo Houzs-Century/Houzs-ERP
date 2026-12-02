@@ -70,7 +70,7 @@ import { pgrestIn } from './pgrest-in-list';
 import { timed } from '../../lib/step-timing';
 import { isDocumentHeld } from './document-hold';
 import { resolveLineWarehouseId, type SoWarehouseMasters } from './so-warehouse';
-import { bindHardBoundBatches, batchColumnTarget, heldQtyOf, loadHardBoundBatchInputs, type BatchBind, type HardBoundBatchInputs } from './hard-bound-batch-binding';
+import { bindHardBoundBatches, batchColumnTarget, heldQtyOf, loadHardBoundBatchInputs, ownPoQtyLeft, shippedOffOwnPo, type ShippedDoLine, type BatchBind, type HardBoundBatchInputs } from './hard-bound-batch-binding';
 import { releaseSlicesOfDeadSoLines } from './release-so-po-allocations';
 
 /* Only the variant-bearing categories run bound. Owner 2026-08-10:
@@ -406,19 +406,19 @@ async function runSoStockAllocation(
 
     const { data: doJoinRows, error: doLineError } = await paginateAll<{
       id: string;
-      do_items: Array<{ id: string; qty: number; delivery_order_id: string }> | null;
+      do_items: Array<{ id: string; qty: number; delivery_order_id: string; shipped_from?: unknown }> | null;
     }>((from, to) => sb
       .from('mfg_sales_order_items')
-      .select('id, so:mfg_sales_orders!inner(status), do_items:delivery_order_items!inner(id, qty, delivery_order_id)')
+      .select('id, so:mfg_sales_orders!inner(status), do_items:delivery_order_items!inner(id, qty, delivery_order_id, shipped_from)')
       .eq('cancelled', false)
       .not('so.status', 'in', SO_TERMINAL_STATES_PGREST)
       .order('id')
       .range(from, to));
     if (doLineError) throw new Error(`allocation DO-line load failed: ${doLineError.message}`);
-    const doLineRows: Array<{ id: string; so_item_id: string | null; qty: number; delivery_order_id: string }> = [];
+    const doLineRows: Array<{ id: string; so_item_id: string | null; qty: number; delivery_order_id: string; shipped_from: unknown }> = [];
     for (const r of doJoinRows ?? []) {
       for (const d of r.do_items ?? []) {
-        doLineRows.push({ id: d.id, so_item_id: r.id, qty: d.qty, delivery_order_id: d.delivery_order_id });
+        doLineRows.push({ id: d.id, so_item_id: r.id, qty: d.qty, delivery_order_id: d.delivery_order_id, shipped_from: d.shipped_from ?? null });
       }
     }
     const doIds = [...new Set(doLineRows.map((l) => l.delivery_order_id).filter(Boolean))];
@@ -433,10 +433,12 @@ async function runSoStockAllocation(
       }
     }
     const deliveredBySoItem = new Map<string, number>();
+    const shippedBySoItem = new Map<string, ShippedDoLine[]>();
     for (const l of doLineRows) {
       if (!l.so_item_id || !activeDoIds.has(l.delivery_order_id)) continue;
       doLineToSoItem.set(l.id, l.so_item_id);
       deliveredBySoItem.set(l.so_item_id, (deliveredBySoItem.get(l.so_item_id) ?? 0) + Number(l.qty ?? 0));
+      shippedBySoItem.set(l.so_item_id, [...(shippedBySoItem.get(l.so_item_id) ?? []), { qty: l.qty, shippedFrom: l.shipped_from }]);
     }
     const returnedBySoItem = new Map<string, number>();
     const activeDoLineIds = [...doLineToSoItem.keys()];
@@ -611,6 +613,11 @@ async function runSoStockAllocation(
       hbInputs = await loadHardBoundBatchInputs(sb, [...c1Bound, ...c1Sofa].map((n) => n.item_code), (wh) => warehouseCanPromise(wh, nonSellingIds), [...c1Bound, ...c1Sofa].map((n) => n.id));
     }
     const ownBatchesOf = (id: string): string[] => hbInputs?.ownBatchesBySoItem.get(id) ?? [];
+    const poQtyOf = (id: string): number => ownPoQtyLeft(
+      hbInputs?.poQtyBySoItem.get(id) ?? 0,
+      deliveredBySoItem.get(id) ?? 0,
+      shippedOffOwnPo(shippedBySoItem.get(id) ?? [], hbInputs?.poNosBySoItem.get(id) ?? new Set()),
+    );
     const bindByLine: Map<string, BatchBind> = hbInputs
       ? bindHardBoundBatches({
         lines: c1Bound
@@ -622,7 +629,7 @@ async function runSoStockAllocation(
               itemCode: n.item_code, variantKey: n.vk, warehouseId: n.whId, need: n.need,
               ownBatches: ownBatchesOf(n.id), currentBatch: n.curBatch,
               heldQty: heldQtyOf(n.current, n.curReady),
-              poQty: Math.max(0, (hbInputs?.poQtyBySoItem.get(n.id) ?? 0) - (deliveredBySoItem.get(n.id) ?? 0)),
+              poQty: poQtyOf(n.id),
             };
           }),
         lots: hbInputs.lots,
@@ -749,7 +756,7 @@ async function runSoStockAllocation(
                 lines: g.map((s) => ({
                   id: s.id, itemCode: s.item_code, variantKey: s.variant_key, need: s.need,
                   ownBatches: ownBatchesOf(s.id), currentBatch: s.curBatch, heldQty: heldQtyOf(s.current, s.curReady),
-                  poQty: Math.max(0, (hbInputs?.poQtyBySoItem.get(s.id) ?? 0) - (deliveredBySoItem.get(s.id) ?? 0)),
+                  poQty: poQtyOf(s.id),
                 })),
               };
             }),

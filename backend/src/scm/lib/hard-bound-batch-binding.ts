@@ -252,6 +252,7 @@ export type HardBoundBatchInputs = {
   poBatches: Set<string>;
   ownBatchesBySoItem: Map<string, string[]>;
   poQtyBySoItem: Map<string, number>;
+  poNosBySoItem: Map<string, Set<string>>;
 };
 
 type LinkedLine = {
@@ -313,7 +314,7 @@ export async function loadHardBoundBatchInputs(
   sellingOnly: (warehouseId: string) => boolean,
   soItemIds: readonly string[],
 ): Promise<HardBoundBatchInputs> {
-  const poQtyBySoItem = await loadLinkedPoQty(sb, soItemIds);
+  const { qty: poQtyBySoItem, poNos: poNosBySoItem } = await loadLinkedPoLinks(sb, soItemIds);
   const { data: lotRows, error: lotErr } = await chunkIn<{
     warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number; received_at: string | null;
   }>([...new Set(itemCodes.filter(Boolean))], (batch, from, to) => sb.from('inventory_lots')
@@ -338,7 +339,7 @@ export async function loadHardBoundBatchInputs(
   const ownBatchesBySoItem = new Map<string, string[]>();
   const poBatches = new Set<string>();
   const batchNos = [...new Set(lots.map((l) => l.batchNo).filter((b): b is string => !!b))];
-  if (batchNos.length === 0) return { lots, freeCap, poBatches, ownBatchesBySoItem, poQtyBySoItem };
+  if (batchNos.length === 0) return { lots, freeCap, poBatches, ownBatchesBySoItem, poQtyBySoItem, poNosBySoItem };
 
   const { data: poRows, error: poErr } = await chunkIn<{ id: string; po_number: string }>(batchNos, (batch, from, to) => sb
     .from('purchase_orders').select('id, po_number')
@@ -347,7 +348,7 @@ export async function loadHardBoundBatchInputs(
   if (poErr) throw new Error(`hard-bound PO load failed: ${poErr.message}`);
   const poNoById = new Map(poRows.map((p) => [String(p.id), String(p.po_number)]));
   for (const po of poNoById.values()) poBatches.add(po);
-  if (poNoById.size === 0) return { lots, freeCap, poBatches, ownBatchesBySoItem, poQtyBySoItem };
+  if (poNoById.size === 0) return { lots, freeCap, poBatches, ownBatchesBySoItem, poQtyBySoItem, poNosBySoItem };
 
   const { data: poLineRows, error: poLineErr } = await chunkIn<{ id: string; purchase_order_id: string; item_code: string; so_item_id: string | null; received_qty: number | null }>(
     [...poNoById.keys()], (batch, from, to) => sb
@@ -423,7 +424,7 @@ export async function loadHardBoundBatchInputs(
     addTo(freeReceived, po, r.item_code, received);
   }
   for (const [k, n] of capFreeBatches(freeReceived, owed, lots)) freeCap.set(k, n);
-  return { lots, freeCap, poBatches, ownBatchesBySoItem, poQtyBySoItem };
+  return { lots, freeCap, poBatches, ownBatchesBySoItem, poQtyBySoItem, poNosBySoItem };
 }
 
 const PO_NOT_SUPPLY = new Set(['CANCELLED', 'DRAFT']);
@@ -441,34 +442,84 @@ export async function loadLinkedPoQty(
   sb: any,
   soItemIds: readonly string[],
 ): Promise<Map<string, number>> {
+  return (await loadLinkedPoLinks(sb, soItemIds)).qty;
+}
+
+/** loadLinkedPoQty plus the PO numbers behind each line's units. */
+export async function loadLinkedPoLinks(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+  sb: any,
+  soItemIds: readonly string[],
+): Promise<{ qty: Map<string, number>; poNos: Map<string, Set<string>> }> {
   const out = new Map<string, number>();
+  const poNos = new Map<string, Set<string>>();
   const want = new Set(soItemIds.filter(Boolean).map(String));
-  if (want.size === 0) return out;
-  const add = (sid: string, n: number): void => { if (want.has(sid)) out.set(sid, (out.get(sid) ?? 0) + n); };
-  type PoRef = { qty: number | null; received_qty: number | null; po: { status: string | null } | null };
+  if (want.size === 0) return { qty: out, poNos };
+  const add = (sid: string, n: number, po: string | null | undefined): void => {
+    if (!want.has(sid)) return;
+    out.set(sid, (out.get(sid) ?? 0) + n);
+    if (po && n > 0) {
+      const set = poNos.get(sid) ?? new Set<string>();
+      set.add(String(po));
+      poNos.set(sid, set);
+    }
+  };
+  type PoRef = { qty: number | null; received_qty: number | null; po: { status: string | null; po_number?: string | null } | null };
   const { data: direct, error } = await paginateAll<PoRef & { id: string; so_item_id: string }>((from, to) => sb
-    .from('purchase_order_items').select('id, so_item_id, qty, received_qty, po:purchase_orders!inner(status)')
+    .from('purchase_order_items').select('id, so_item_id, qty, received_qty, po:purchase_orders!inner(status, po_number)')
     .eq('company_id', HARD_BOUND_COMPANY_ID)
     .not('so_item_id', 'is', null)
     .order('id').range(from, to));
   if (error) throw new Error(`hard-bound linked PO load failed: ${error.message}`);
   const { data: slices, error: sliceErr } = await paginateAll<{ qty: number; so_item_id: string | null; purchase_order_item_id: string; poi: PoRef | null }>((from, to) => sb
     .from('purchase_order_item_allocations')
-    .select('qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, po:purchase_orders!inner(status))')
+    .select('qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, po:purchase_orders!inner(status, po_number))')
     .eq('company_id', HARD_BOUND_COMPANY_ID)
     .order('id').range(from, to));
   if (sliceErr) throw new Error(`hard-bound PO slice load failed: ${sliceErr.message}`);
   const sliced = new Set((slices ?? []).map((r) => String(r.purchase_order_item_id)));
   for (const r of direct ?? []) {
     if (sliced.has(String(r.id))) continue;
-    add(String(r.so_item_id), linkedPoUnits(r.po?.status ?? null, r.qty, r.received_qty));
+    add(String(r.so_item_id), linkedPoUnits(r.po?.status ?? null, r.qty, r.received_qty), r.po?.po_number);
   }
   for (const r of slices ?? []) {
     if (!r.so_item_id) continue;
     const line = linkedPoUnits(r.poi?.po?.status ?? null, r.poi?.qty ?? null, r.poi?.received_qty ?? null);
-    add(String(r.so_item_id), Math.min(Math.max(0, Number(r.qty)), line));
+    add(String(r.so_item_id), Math.min(Math.max(0, Number(r.qty)), line), r.poi?.po?.po_number);
   }
-  return out;
+  return { qty: out, poNos };
+}
+
+export type ShippedDoLine = { qty: number | null; shippedFrom: unknown };
+type ShipStamp = { pos?: Array<{ po?: string | null; qty?: number | null }> | null; adj_qty?: number | null };
+
+/** PURE. Units of a line's shipped DO lines that the ship stamp
+ *  (delivery_order_items.shipped_from) places on ANOTHER purchase order or on
+ *  an adjustment, so they did not use up the line's own order. A line with no
+ *  stamp, or the part of a stamp that names no source, proves nothing and is
+ *  not counted here: the caller then treats it as the line's own PO units. */
+export function shippedOffOwnPo(shipped: readonly ShippedDoLine[], ownPoNos: ReadonlySet<string>): number {
+  let off = 0;
+  for (const d of shipped) {
+    const qty = Math.max(0, Number(d.qty ?? 0));
+    const s = d.shippedFrom as ShipStamp | null;
+    if (!s || typeof s !== 'object') continue;
+    let elsewhere = Math.max(0, Number(s.adj_qty ?? 0));
+    for (const p of s.pos ?? []) {
+      if (!p.po || ownPoNos.has(String(p.po))) continue;
+      elsewhere += p.qty == null ? qty : Math.max(0, Number(p.qty));
+    }
+    off += Math.min(qty, elsewhere);
+  }
+  return off;
+}
+
+/** PURE. What a line's own purchase orders still hold for it: their units less
+ *  the delivered units that came from them (delivered less what the stamp
+ *  proves came from elsewhere). Owner 2026-12-02: a line that took free stock
+ *  for part of its qty still waits for its own PO for the rest. */
+export function ownPoQtyLeft(poUnits: number, delivered: number, offOwnPo: number): number {
+  return Math.max(0, poUnits - Math.max(0, delivered - offOwnPo));
 }
 
 /** PURE. The units one linked PO line holds for its sales line. */
