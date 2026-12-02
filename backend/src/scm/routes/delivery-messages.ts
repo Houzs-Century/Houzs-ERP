@@ -52,7 +52,7 @@ import {
   type ConnectCompanyProfile,
 } from '../../services/connect';
 import { buildContactSyncEvent, SYNC_SO_SELECT } from '../lib/connect-contact-sync';
-import { latestDeliveryMessageStatuses } from '../lib/delivery-message-latest';
+import { latestDeliveryMessageStatuses, type LatestDeliveryMessage } from '../lib/delivery-message-latest';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
 
 export const deliveryMessages = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -459,7 +459,7 @@ deliveryMessages.post('/statuses', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
   const docNos = [...new Set(parsed.data.docNos)];
 
-  let statuses: Awaited<ReturnType<typeof latestDeliveryMessageStatuses>>;
+  let statuses: Record<string, LatestDeliveryMessage>;
   try {
     statuses = await latestDeliveryMessageStatuses(getSql(resolveDatabaseUrl(c.env)), docNos);
   } catch (e) {

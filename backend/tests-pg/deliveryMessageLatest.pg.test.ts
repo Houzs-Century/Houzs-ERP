@@ -1,7 +1,3 @@
-/* EXECUTES lib/delivery-message-latest.ts on real Postgres: the board's
-   /delivery-messages/statuses now reads one row per order (DISTINCT ON) instead of
-   every log row through PostgREST. Its answer must equal the old fold: every
-   delivery-planning row, newest created_at first (then id), first hit per doc. */
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { latestDeliveryMessageStatuses } from '../src/scm/lib/delivery-message-latest';
