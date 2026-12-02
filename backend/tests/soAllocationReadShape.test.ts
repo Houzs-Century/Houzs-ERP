@@ -35,6 +35,9 @@ const RELATIONSHIPS: Relationship[] = [
   { child: 'mfg_sales_order_items', childCol: 'doc_no', parent: 'mfg_sales_orders', parentCol: 'doc_no' },
   { child: 'delivery_order_items', childCol: 'so_item_id', parent: 'mfg_sales_order_items', parentCol: 'id' },
   { child: 'purchase_order_items', childCol: 'so_item_id', parent: 'mfg_sales_order_items', parentCol: 'id' },
+  /* The binder's linked-PO count (owner 2026-12-02) embeds the PO header, and a slice's PO line. */
+  { child: 'purchase_order_items', childCol: 'purchase_order_id', parent: 'purchase_orders', parentCol: 'id' },
+  { child: 'purchase_order_item_allocations', childCol: 'purchase_order_item_id', parent: 'purchase_order_items', parentCol: 'id' },
 ];
 
 const SO_COUNT = 300;
@@ -184,7 +187,7 @@ describe('SO stock-allocation sweep — read shape', () => {
     /* Owner 2026-12-01: one purchase_order_items read is back, from the
        company-1 batch binding (lib/hard-bound-batch-binding.ts) — keyed by the
        open batched lots, not by the order book. */
-    expect(db.reads.get('purchase_order_items') ?? 0).toBe(1);
+    expect(db.reads.get('purchase_order_items') ?? 0).toBe(2); // +1 owner 2026-12-02: units live POs hold per line, one company-wide read
 
     /* mfg_sales_order_items, unchanged at 4 — and that is the trade, stated
        plainly. It was 2 chunks for the line load + 2 chunks re-reading
@@ -219,6 +222,9 @@ describe('SO stock-allocation sweep — read shape', () => {
        (purchase_order_item_allocations, one per company). None grows with the
        order book. */
     expect(db.reads.get('warehouses')).toBe(2);
-    expect(db.totalReads()).toBe(21);
+    /* 23 since 2026-12-02 (owner: "once converted to a PO it is hard binding"):
+       the linked-PO count, one purchase_order_items and one slice read, both
+       company-wide, so neither grows with the order book. */
+    expect(db.totalReads()).toBe(23);
   });
 });

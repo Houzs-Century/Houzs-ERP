@@ -15,6 +15,8 @@
 //     So the units a live purchase order holds for the line (poQty) wait for
 //     that PO: the pool covers only what no PO holds, and goods the line held
 //     softly before the PO was raised go back to the pool the same sweep.
+//     Callers pass poQty net of units already delivered (a delivered unit is
+//     taken to be a PO unit), so a partly delivered line still reaches the pool.
 //
 // So a line is READY only from goods that are ON HAND in its own (selling)
 // warehouse, under its own item code:
@@ -41,7 +43,7 @@
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
 import { canonicalVariantKey } from '../shared';
 import { SO_LINK_DEAD_STATUSES } from './release-so-po-allocations';
-import { chunkIn } from './paginate-all';
+import { chunkIn, paginateAll } from './paginate-all';
 
 export type BindLine = {
   id: string;
@@ -54,10 +56,6 @@ export type BindLine = {
   ownBatches: readonly string[];
   currentBatch: string | null;
   heldQty: number;
-  /** Units on live purchase orders linked to this line (lib/bound-line-ordered.ts
-   *  liveness), less what the line has already delivered: a delivered unit is
-   *  taken to be a PO unit, so a partly delivered line can still reach the pool
-   *  for its rest. Only need - min(poQty, need) may come from the pool. */
   poQty: number;
 };
 
@@ -243,7 +241,6 @@ export type HardBoundBatchInputs = {
   freeCap: Map<string, number>;
   poBatches: Set<string>;
   ownBatchesBySoItem: Map<string, string[]>;
-  /** soItemId -> units on live purchase orders linked to it. */
   poQtyBySoItem: Map<string, number>;
 };
 
@@ -372,52 +369,40 @@ const PO_FINISHED = new Set(['RECEIVED', 'CLOSED']);
 
 /** soItemId -> units its live purchase-order lines hold: ordered qty on an open
  *  PO, received qty on a RECEIVED / CLOSED one (a short-closed remainder is not
- *  coming), nothing on a CANCELLED or DRAFT one — the live set of
+ *  coming), nothing on a CANCELLED or DRAFT one, the live set of
  *  lib/bound-line-ordered.ts and MRP's PO_DEAD. A consolidated PO line's
  *  allocation slices are the authoritative answer for it (0235), so a line
- *  with slices counts by slice and not by its own so_item_id. */
-async function loadLinkedPoQty(
+ *  with slices counts by slice and not by its own so_item_id. Two whole-company
+ *  reads, so the cost does not grow with the number of lines asked about. */
+export async function loadLinkedPoQty(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
   soItemIds: readonly string[],
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
-  const ids = [...new Set(soItemIds.filter(Boolean))];
-  if (ids.length === 0) return out;
-  const add = (sid: string, n: number): void => { out.set(sid, (out.get(sid) ?? 0) + n); };
+  const want = new Set(soItemIds.filter(Boolean).map(String));
+  if (want.size === 0) return out;
+  const add = (sid: string, n: number): void => { if (want.has(sid)) out.set(sid, (out.get(sid) ?? 0) + n); };
   type PoRef = { qty: number | null; received_qty: number | null; po: { status: string | null } | null };
-  const { data: direct, error } = await chunkIn<PoRef & { id: string; so_item_id: string }>(
-    ids, (batch, from, to) => sb
-      .from('purchase_order_items').select('id, so_item_id, qty, received_qty, po:purchase_orders!inner(status)')
-      .eq('company_id', HARD_BOUND_COMPANY_ID)
-      .in('so_item_id', batch)
-      .order('id').range(from, to));
+  const { data: direct, error } = await paginateAll<PoRef & { id: string; so_item_id: string }>((from, to) => sb
+    .from('purchase_order_items').select('id, so_item_id, qty, received_qty, po:purchase_orders!inner(status)')
+    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .not('so_item_id', 'is', null)
+    .order('id').range(from, to));
   if (error) throw new Error(`hard-bound linked PO load failed: ${error.message}`);
-  const { data: slices, error: sliceErr } = await chunkIn<{ qty: number; so_item_id: string; purchase_order_item_id: string; poi: PoRef | null }>(
-    ids, (batch, from, to) => sb
-      .from('purchase_order_item_allocations')
-      .select('qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, po:purchase_orders!inner(status))')
-      .eq('company_id', HARD_BOUND_COMPANY_ID)
-      .in('so_item_id', batch)
-      .order('id').range(from, to));
+  const { data: slices, error: sliceErr } = await paginateAll<{ qty: number; so_item_id: string | null; purchase_order_item_id: string; poi: PoRef | null }>((from, to) => sb
+    .from('purchase_order_item_allocations')
+    .select('qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, po:purchase_orders!inner(status))')
+    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .order('id').range(from, to));
   if (sliceErr) throw new Error(`hard-bound PO slice load failed: ${sliceErr.message}`);
-  const directIds = (direct ?? []).map((r) => String(r.id));
   const sliced = new Set((slices ?? []).map((r) => String(r.purchase_order_item_id)));
-  if (directIds.length > 0) {
-    const { data: anySlice, error: anyErr } = await chunkIn<{ purchase_order_item_id: string }>(
-      directIds, (batch, from, to) => sb
-        .from('purchase_order_item_allocations').select('purchase_order_item_id')
-        .eq('company_id', HARD_BOUND_COMPANY_ID)
-        .in('purchase_order_item_id', batch)
-        .order('id').range(from, to));
-    if (anyErr) throw new Error(`hard-bound PO slice load failed: ${anyErr.message}`);
-    for (const r of anySlice ?? []) sliced.add(String(r.purchase_order_item_id));
-  }
   for (const r of direct ?? []) {
     if (sliced.has(String(r.id))) continue;
     add(String(r.so_item_id), linkedPoUnits(r.po?.status ?? null, r.qty, r.received_qty));
   }
   for (const r of slices ?? []) {
+    if (!r.so_item_id) continue;
     const line = linkedPoUnits(r.poi?.po?.status ?? null, r.poi?.qty ?? null, r.poi?.received_qty ?? null);
     add(String(r.so_item_id), Math.min(Math.max(0, Number(r.qty)), line));
   }
