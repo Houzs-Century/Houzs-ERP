@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planningRefreshDue } from '../src/scm/lib/cron-cadence';
+import { JOB_CADENCE_MIN } from '../src/services/jobHealth';
 
 const at = (iso: string) => Date.parse(iso);
 
@@ -22,5 +23,13 @@ describe('schedule A: MRP and Procurement Overview cadence', () => {
     const runs = (day: string) => Array.from({ length: 96 }, (_, i) => at(`${day}T00:00:00Z`) + i * 15 * 60_000).filter(planningRefreshDue).length;
     expect(runs('2026-12-02')).toBe(60);
     expect(runs('2026-12-06')).toBe(24);
+  });
+
+  it('never leaves a gap longer than the cadence System Health expects', () => {
+    const due = Array.from({ length: 96 * 7 }, (_, i) => at('2026-11-30T00:00:00Z') + i * 15 * 60_000).filter(planningRefreshDue);
+    const gapMin = Math.max(...due.slice(1).map((t, i) => (t - due[i]) / 60_000));
+    expect(gapMin).toBe(60);
+    expect(JOB_CADENCE_MIN['mrp-snapshot']).toBe(gapMin);
+    expect(JOB_CADENCE_MIN['procurement-overview']).toBe(gapMin);
   });
 });
