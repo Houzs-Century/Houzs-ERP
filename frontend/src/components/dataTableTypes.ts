@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { CSVColumn } from "../lib/csv";
-import type { LayoutSeed } from "../lib/tableLayouts";
+import type { LayoutSeed, SavedViewFilters, StoredLayout } from "../lib/tableLayouts";
+import type { LayoutOption, MovableColumn, ViewState } from "../lib/savedViews";
 import type { DataTableLineExport, ExportCell, ExportFormat, TablePdfView } from "./dataTableLineExport";
 
 export interface Column<T, L = never> {
@@ -141,6 +142,9 @@ export interface DataTableProps<T, L = never> {
   onShownColumnsChange?: (columns: Column<T, L>[]) => void;
   toolbarExtra?: React.ReactNode;
   onColFiltersChange?: (colFilters: Record<string, string[]>) => void;
+  /** Saved views (owner 2026-12-02): told what the table shows whenever that
+   *  changes, with a way to open a view. Pass a STABLE function (a state setter). */
+  viewBridge?: (handle: DataTableViewHandle) => void;
   onImport?: (file: File) => void;
   caption?: string;
   udfTable?: string;
@@ -247,4 +251,16 @@ export type SortDir = "asc" | "desc";
 export interface SortState {
   key: string;
   dir: SortDir;
+}
+
+/** The table's side of the Views bar: its view state, its columns by key with
+ *  their labels, every layout the Columns drawer offers, and `apply` to open a
+ *  view (filters null = columns only). */
+export interface DataTableViewHandle {
+  tableKey: string;
+  state: ViewState;
+  columns: ReadonlyMap<string, string>;
+  movable: readonly MovableColumn[];
+  layouts: LayoutOption[];
+  apply: (view: { layout: StoredLayout; filters: SavedViewFilters | null }) => void;
 }

@@ -90,7 +90,8 @@ import { buildSearchBlob, conditionToken, isConditionToken, looksLikeDateColumn,
 import { MobileVirtualList } from "../mobile/MobileVirtualList";
 import { reorderKeys } from "../lib/reorder";
 import { useDragAutoScroll } from "./useDragAutoScroll";
-import type { Column, DataTableProps, SortDir, SortState } from "./dataTableTypes";
+import type { Column, DataTableProps, DataTableViewHandle, SortDir, SortState } from "./dataTableTypes";
+import type { LayoutOption, ViewState } from "../lib/savedViews";
 import { DataRowCells } from "./DataTableRowCells";
 import { DataTableExpandedRows } from "./DataTableExpandedRows";
 import {
@@ -109,7 +110,7 @@ import {
 } from "./dataTableHelpers";
 import { todayMyt } from "../vendor/scm/lib/dates";
 
-export type { Column, ColumnLayoutPreset, DataTableChildRow, DataTableProps } from "./dataTableTypes";
+export type { Column, ColumnLayoutPreset, DataTableChildRow, DataTableProps, DataTableViewHandle } from "./dataTableTypes";
 
 type Props<T, L = never> = DataTableProps<T, L>;
 
@@ -168,6 +169,7 @@ function DataTableInner<T, L>({
   onExportPdf, onShownColumnsChange,
   toolbarExtra,
   onColFiltersChange,
+  viewBridge,
   onImport,
   caption,
   udfTable,
@@ -886,7 +888,11 @@ function DataTableInner<T, L>({
     onUserAdjustColumns?.();
     const preset = resolvedPresets.find((p) => p.id === id);
     if (!preset) return;
-    const layout = presetLayout(preset);
+    applyStoredLayout(presetLayout(preset));
+    if (preset.seed) onApplyLayoutSeed?.(preset.id.slice("seed:".length));
+  }
+
+  function applyStoredLayout(layout: StoredLayout) {
     const known = new Set(allColumns.filter((c) => !c.alwaysVisible).map((c) => c.key));
     const keep = (keys: string[]) => keys.filter((k) => known.has(k));
     const ordered = keep(layout.order);
@@ -902,7 +908,6 @@ function DataTableInner<T, L>({
     setPinnedRight(keep(layout.pinnedRight).filter((k) => !hiddenSet.has(k)));
     if (Object.keys(layout.widths).length > 0) updateWidths(layout.widths, true);
     if (groupBanner) setUserGroups(keep(layout.groupBy));
-    if (preset.seed) onApplyLayoutSeed?.(preset.id.slice("seed:".length));
   }
 
   const myLayout = useMemo<StoredLayout>(
@@ -918,6 +923,49 @@ function DataTableInner<T, L>({
     [order, hiddenList, shownList, storedWidths, pinned, pinnedRight, userGroups],
   );
   const myLayoutSignature = serializeLayout(myLayout);
+  const viewState = useMemo<ViewState>(
+    () => ({
+      layout: myLayout,
+      filters: { page: {}, sort: sort ?? null, funnels: colFilters, search: clientQuery },
+      shown: visibleColumns.filter((c) => !c.alwaysVisible).map((c) => c.key),
+    }),
+    [myLayout, sort, colFilters, clientQuery, visibleColumns],
+  );
+  const viewColumns = useMemo(() => new Map(rawColumns.map((c) => [c.key, c.label] as const)), [rawColumns]);
+  const viewMovable = useMemo(
+    () => allColumns.filter((c) => !c.alwaysVisible).map((c) => ({ key: c.key, defaultHidden: !!c.defaultHidden })),
+    [allColumns],
+  );
+  const applyViewRef = useRef<DataTableViewHandle["apply"]>(() => undefined);
+  applyViewRef.current = (view) => {
+    applyStoredLayout(view.layout);
+    if (!view.filters) return;
+    setSort(view.filters.sort);
+    setColFilters(view.filters.funnels);
+    setClientQuery(view.filters.search);
+  };
+  const viewLayouts = useMemo<LayoutOption[]>(
+    () =>
+      resolvedPresets.map((p) => ({
+        ref: p.id,
+        name: p.label,
+        layout: presetLayout(p),
+        ownId: p.savedId ?? null,
+        tableKey: p.tableKey ?? baseIdKey,
+        canUpdate: p.savedId != null && !p.tableKey,
+      })),
+    [resolvedPresets, presetLayout, baseIdKey],
+  );
+  useEffect(() => {
+    viewBridge?.({
+      tableKey: baseIdKey,
+      state: viewState,
+      columns: viewColumns,
+      movable: viewMovable,
+      layouts: viewLayouts,
+      apply: (v) => applyViewRef.current(v),
+    });
+  }, [viewBridge, baseIdKey, viewState, viewColumns, viewMovable, viewLayouts]);
   const syncedRef = useRef<{ key: string; signature: string } | null>(null);
   useEffect(() => {
     const previous = syncedRef.current;
