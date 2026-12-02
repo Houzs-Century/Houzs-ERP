@@ -418,7 +418,7 @@ function StockIoTab({
   const submitStockIn = () => {
     if (!siRack) { notify({ title: 'Pick a rack to stock into.', tone: 'error' }); return; }
     if (!siCode.trim()) { notify({ title: 'A product code is required.', tone: 'error' }); return; }
-    if (siVariants.required && !siVariant) { notify({ title: 'Pick the variant, so a delivery order for it finds this rack.', tone: 'error' }); return; }
+    if (siVariants.required && !siVariant) { void notify({ title: 'Pick the variant, so a delivery order for it finds this rack.', tone: 'error' }); return; }
     stockIn.mutate(
       {
         rackId: siRack,
