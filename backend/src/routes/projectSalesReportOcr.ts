@@ -28,7 +28,7 @@ app.post(
     const result = await readSalesReportImage(c.env, {
       buf,
       mime,
-      userId: user?.id ?? null,
+      userId: user.id,
       companyId: activeCompanyId(c) ?? null,
     });
     if (!result.ok) return c.json({ error: result.error }, result.status);

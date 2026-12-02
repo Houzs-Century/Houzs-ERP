@@ -72,7 +72,6 @@ export type SalesReportOcrResult =
   | {
       ok: true;
       text: string;
-      /** The model's reason field; "" when it returned text. */
       reason: string;
     };
 
