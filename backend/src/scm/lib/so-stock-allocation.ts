@@ -56,7 +56,6 @@ import { canonicalVariantKey, computeVariantKey, isServiceLine, effectiveSoDeliv
 import { summariseReadiness } from './so-readiness';
 import { loadSofaBatchStock, findCoveringBatch, claimSofaBatch, type SofaBatchStock } from './sofa-set-coverage';
 import { bindHouzsSofaSets, type SofaSetBind } from './houzs-sofa-set-binding';
-import { isOwnBatchPo, ownBatchClaims } from './pooled-own-batch';
 import { paginateAll, chunkIn } from './paginate-all';
 import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
@@ -543,10 +542,10 @@ async function runSoStockAllocation(
     /* 6b. BOUND MODE. Company 1 (HARD_BOUND_COMPANY_ID): a bound line stands
            on goods on hand, own batch first (hard binding), then pooled lots no
            live hard binding holds (lib/hard-bound-batch-binding.ts, below).
-           Company 2 (2990), owner 2026-12-02 (3A): pooled on goods on hand like
-           every other 2990 line. A linked line no longer lights from its PO's
-           received_qty; it claims open lots of its own PO batch ahead of the
-           FIFO walk (lib/pooled-own-batch.ts) and tops up from the pool. */
+           Company 2 (2990) keeps its rule (owner 2026-12-02, "2990 rules stay
+           as they were"): a bound or sofa line linked to a PO is lit by that
+           PO's received_qty, and the units it takes come off the pooled bucket
+           (exact variant, then blank) so a receipt is never counted twice. */
     /* Which lines run bound is `isHardBoundLine` (module top) — one home for
        the two owner rulings (2026-08-10 bedframe/sofa, 2026-08-29 (SP)
        mattresses), shared with the display union's promotion gate. Mattress
@@ -554,15 +553,17 @@ async function runSoStockAllocation(
        the floor already expects, so they must NOT be diverted. */
     const isC1 = (docNo: string): boolean => companyByDoc.get(docNo) === HARD_BOUND_COMPANY_ID;
     const boundNeeds = needs.filter((n) => isHardBoundLine(n.group, n.item_code));
-    const c2Linked = boundNeeds.filter((n) => !isC1(n.doc_no) && !allocGated.has(n.doc_no) && warehouseCanPromise(n.whId, nonSellingIds));
-    const ownPosBySoItem = new Map<string, string[]>();
-    if (c2Linked.length > 0) {
-      const c2Ids = new Set(c2Linked.map((n) => n.id));
+    const c2BoundIds = new Set([
+      ...boundNeeds.filter((n) => !isC1(n.doc_no)).map((n) => n.id),
+      ...sofaLineRecs.filter((s) => !isC1(s.doc_no)).map((s) => s.id),
+    ]);
+    const dedicatedReady = new Map<string, number>();
+    if (c2BoundIds.size > 0) {
       const { data: poLinkRows, error: poLinkError } = await paginateAll<{
-        id: string; po_items: Array<{ received_qty: number | null; po: { po_number: string | null; status: string | null } | null }> | null;
+        id: string; po_items: Array<{ qty: number; received_qty: number | null }> | null;
       }>((from, to) => sb
         .from('mfg_sales_order_items')
-        .select('id, so:mfg_sales_orders!inner(status), po_items:purchase_order_items!inner(received_qty, po:purchase_orders(po_number, status))')
+        .select('id, so:mfg_sales_orders!inner(status), po_items:purchase_order_items!inner(qty, received_qty)')
         .eq('cancelled', false)
         .not('so.status', 'in', SO_TERMINAL_STATES_PGREST)
         .gt('po_items.received_qty', 0)
@@ -570,30 +571,17 @@ async function runSoStockAllocation(
         .range(from, to));
       if (poLinkError) throw new Error(`allocation PO-receipt load failed: ${poLinkError.message}`);
       for (const r of poLinkRows ?? []) {
-        if (!c2Ids.has(r.id)) continue;
+        if (!c2BoundIds.has(r.id)) continue;
         for (const p of r.po_items ?? []) {
-          const po = p.po?.po_number;
-          if (!po || !isOwnBatchPo(p.po?.status, p.received_qty)) continue;
-          const own = ownPosBySoItem.get(r.id) ?? [];
-          if (!own.includes(po)) own.push(po);
-          ownPosBySoItem.set(r.id, own);
+          const got = Number(p.received_qty ?? 0);
+          if (got > 0) dedicatedReady.set(r.id, (dedicatedReady.get(r.id) ?? 0) + got);
         }
       }
     }
-    const c2Owners = c2Linked.filter((n) => ownPosBySoItem.has(n.id));
     let sofaStock: SofaBatchStock | null = null;
-    if (sofaLineRecs.length > 0 || c2Owners.length > 0) {
-      sofaStock = await loadSofaBatchStock(sb, [...new Set([...sofaLineRecs.map((s) => s.item_code), ...c2Owners.map((n) => n.item_code)])]);
+    if (sofaLineRecs.length > 0) {
+      sofaStock = await loadSofaBatchStock(sb, [...new Set(sofaLineRecs.map((s) => s.item_code))]);
     }
-    const ownClaimByLine = sofaStock && c2Owners.length > 0
-      ? ownBatchClaims(c2Owners.map((n) => {
-        const o = orderByDoc.get(n.doc_no);
-        return {
-          id: n.id, docNo: n.doc_no, deliveryDate: o ? effectiveSoDelivery(o) : null, warehouseId: n.whId,
-          itemCode: n.item_code, variantKey: n.vk, need: n.need, ownBatches: ownPosBySoItem.get(n.id) ?? [],
-        };
-      }), sofaStock)
-      : new Map<string, number>();
 
     /* COMPANY 1 READS GOODS, NOT RECEIPTS (owner rulings 2026-12-01). A
        company-1 bound line used to light from its PO's received_qty alone, so a
@@ -635,10 +623,10 @@ async function runSoStockAllocation(
     const targetById = new Map<string, TargetState>();
     const remaining = new Map(onHandByBucket);
     const nonSellingBlockedDocs = new Set<string>();
-    for (const n of c1Bound) {
+    for (const n of boundNeeds) {
       if (allocGated.has(n.doc_no)) continue;
       if (!warehouseCanPromise(n.whId, nonSellingIds)) continue;
-      const got = bindByLine.get(n.id)?.qtyReady ?? 0;
+      const got = isC1(n.doc_no) ? (bindByLine.get(n.id)?.qtyReady ?? 0) : (dedicatedReady.get(n.id) ?? 0);
       if (got <= 0) continue;
       const fill = Math.min(got, n.need);
       targetById.set(n.id, fill >= n.need
@@ -661,23 +649,15 @@ async function runSoStockAllocation(
        (qty, variant, warehouse: its bucket moves), when the goods leave (the
        bucket shrinks), or when it is cancelled (it leaves `needs`). */
     const stickyGot = new Map<string, number>();
-    for (const n of c2Owners) {
-      const avail = remaining.get(n.bucket) ?? 0;
-      const take = Math.min(ownClaimByLine.get(n.id) ?? 0, n.need, avail);
-      if (take <= 0) continue;
-      remaining.set(n.bucket, avail - take);
-      stickyGot.set(n.id, take);
-    }
     for (const n of needs) {
       if (targetById.has(n.id) || allocGated.has(n.doc_no) || !warehouseCanPromise(n.whId, nonSellingIds)) continue;
       if (companyByDoc.get(n.doc_no) === HARD_BOUND_COMPANY_ID && isHardBoundLine(n.group, n.item_code)) continue;
-      const pre = stickyGot.get(n.id) ?? 0;
-      const keep = Math.min(heldQtyOf(n.current, n.curReady), n.need) - pre;
+      const keep = Math.min(heldQtyOf(n.current, n.curReady), n.need);
       const avail = remaining.get(n.bucket) ?? 0;
       const take = Math.min(keep, avail);
       if (take <= 0) continue;
       remaining.set(n.bucket, avail - take);
-      stickyGot.set(n.id, pre + take);
+      stickyGot.set(n.id, take);
     }
     for (const n of needs) {
       if (targetById.has(n.id)) continue;
@@ -736,8 +716,8 @@ async function runSoStockAllocation(
       /* Company 1 sofa sets (owner 2026-12-02, 1A): one batch per set, never
          another live order's own PO batch, a set with its own live PO waits
          for it, blank never matches — lib/houzs-sofa-set-binding.ts, shared
-         with MRP. Company 2 keeps its covering-batch rule (one batch covers the
-         whole set), on goods on hand only: the received-qty fallback is gone. */
+         with MRP. Company 2 keeps its rule unchanged: a covering batch (one
+         batch covers the whole set), else each line by its PO's received_qty. */
       const c1SetBind: Map<string, SofaSetBind> = hbInputs
         ? bindHouzsSofaSets({
           sets: [...setLines.entries()]
@@ -793,7 +773,16 @@ async function runSoStockAllocation(
         if (batch && whId) claimSofaBatch(whId, batch, lines, stock);
         for (const s of group) {
           batchTargetByLine.set(s.id, batch);
-          targetById.set(s.id, batch ? { status: 'READY', qtyReady: s.need } : { status: 'PENDING', qtyReady: 0 });
+          if (batch) {
+            targetById.set(s.id, { status: 'READY', qtyReady: s.need });
+            continue;
+          }
+          const fill = Math.min(dedicatedReady.get(s.id) ?? 0, s.need);
+          targetById.set(s.id, fill >= s.need
+            ? { status: 'READY', qtyReady: s.need }
+            : fill > 0
+              ? { status: 'PARTIAL', qtyReady: fill }
+              : { status: 'PENDING', qtyReady: 0 });
         }
       }
     }
