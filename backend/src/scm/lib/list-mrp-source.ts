@@ -53,13 +53,8 @@ export function forgetListMrpSnapshotBodies(): void {
   snapshotBodies.clear();
 }
 
-/**
- * The list snapshot, reading its multi-MB `result` only when `computed_at` moved
- * since this isolate last read it. Refresh always reads the stored row.
- */
-export async function readListMrpSnapshotCached(sb: any, companyId: number | null, refresh: boolean): Promise<ListMrpSnapshot | null> {
+async function readListMrpSnapshotWithHeldBody(sb: any, companyId: number | null): Promise<ListMrpSnapshot | null> {
   if (companyId == null) return null;
-  if (refresh) return readListMrpSnapshot(sb, companyId);
   const { data, error } = await sb.from('mrp_list_snapshots')
     .select('computed_at')
     .eq('company_id', companyId)
@@ -100,7 +95,7 @@ export async function resolveListMrp(
 ): Promise<ListMrp> {
   const companyId: number | null = activeCompanyId(c) ?? null;
   let snap: ListMrpSnapshot | null = null;
-  try { snap = await readListMrpSnapshotCached(sb, companyId, refresh); } catch { snap = null; }
+  try { snap = await (refresh ? readListMrpSnapshot(sb, companyId) : readListMrpSnapshotWithHeldBody(sb, companyId)); } catch { snap = null; }
 
   const decision = decideListMrp(snap?.computedAt ?? null, refresh, now());
   if (decision.use === 'snapshot' && snap) {
@@ -120,7 +115,7 @@ export async function resolveListMrp(
   if (companyId != null && MRP_REFRESH_COMPANY_IDS.includes(companyId)
       && (!snap || Date.parse(snap.computedAt) < run.startedAt)) {
     const store = storeListMrpSnapshot(sb, companyId, result, asOf).catch((e: unknown) => {
-      // eslint-disable-next-line no-console
+      // eslint-disable-next-line no-console -- a failed store must show in Worker logs; the list still answers from the live run
       console.error(`[mrp-list-snapshot] store company=${companyId}`, e);
     });
     try { c.executionCtx.waitUntil(store); } catch { }
