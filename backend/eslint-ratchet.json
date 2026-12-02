@@ -328,9 +328,6 @@
     "src/scm/lib/delivery-rate-card.ts": {
       "@typescript-eslint/no-unnecessary-condition": 3
     },
-    "src/scm/lib/delivery-return-stock.ts": {
-      "houzs/no-prose-comments": 1
-    },
     "src/scm/lib/deliveryScope.ts": {
       "@typescript-eslint/no-unnecessary-condition": 2,
       "houzs/no-prose-comments": 1

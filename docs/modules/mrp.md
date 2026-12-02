@@ -2,23 +2,25 @@
 
 A trading-company MRP: no BOM explosion. Demand = outstanding Sales-Order
 lines; supply = on-hand stock + open PO lines; allocation = greedy by
-effective delivery date. Pure calculator — no persistence and no stored
-SO<->PO lock before a Delivery Order exists. Used by procurement/purchasing
+effective delivery date. Pure calculator — no persistence of its own. Used by procurement/purchasing
 to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
 "what covers this line".
 
 ## Statuses and flow
 
-- **Soft until DO, hard from DO** (owner decision). Before a Delivery Order
-  exists, all supply-demand matching belongs to the floating MRP allocator —
-  recomputed on every read, pooled by `(warehouse, item_code, variant_key)`.
-  `purchase_order_items.so_item_id` and any stored allocation sub-line are
-  **procurement provenance only** — displayed and audited, but they influence
-  no cap, no batch expectation, no coverage precedence. At DO creation the
-  allocator commits live (including which incoming PO batch a
-  ship-before-arrival binds to) and writes `committed_po_batch_no` on the DO
-  line; from that moment the binding is anchored history and is never
-  recomputed from provenance.
+- **A converted bound line is hard-bound to its PO** (owner, company 1 only:
+  bedframe, sofa, Sofa Accessory, Dining, (SP) mattress). Once the SO line is
+  on a live PO (not DRAFT, not CANCELLED; `purchase_order_items.so_item_id`),
+  that PO is the line's supply from start to finish: only the un-ordered part
+  may come from pooled stock (`poQty` in `lib/hard-bound-batch-binding.ts`),
+  and a re-convert is capped by what live POs already hold
+  (`lib/bound-line-ordered.ts`).
+- **Pooled lines float until DO.** Every other line (and all of 2990) is
+  matched by the floating allocator, recomputed on every read and pooled by
+  `(warehouse, item_code, variant_key)`; its `so_item_id` is provenance only.
+- At DO creation the binding is committed (`committed_po_batch_no` on the DO
+  line, including which incoming PO batch a ship-before-arrival takes); from
+  then on it is anchored history, never recomputed.
 - Each demand line's coverage `source` is `stock` | `po` | `shortage`,
   decided by one shared function (`allocSourceOf`, mirrored byte-identically
   to the frontend). A second, separate question — "is a PO involved at all"
