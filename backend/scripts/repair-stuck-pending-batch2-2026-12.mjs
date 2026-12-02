@@ -149,10 +149,15 @@ async function runReclass(client, op) {
     docNo: `REPAIR-RECLASS-${op.so}`,
     notes: `Owner 2026-12-02: reclassify 1 blank migrated frame as exact-spec for ${op.so} (mis-pick of own PO ${op.ownBatch}).`,
   });
-  const bookedCost = Number(out.unit_cost_sen) || 0;
-  const [outCons] = await client.unsafe(
-    `SELECT COALESCE(SUM(qty_consumed),0)::int AS q FROM scm.inventory_lot_consumptions WHERE movement_id=$1`, [out.id]);
-  if (Number(outCons.q) !== 1) throw new Error(`${op.tag}: the -1 blank ADJUSTMENT consumed ${outCons.q} (expected 1) — aborting op`);
+  // Read the cost the FIFO trigger BOOKED (an AFTER-INSERT trigger — RETURNING on
+  // the INSERT would give the pre-trigger value, i.e. the 0 we passed), plus how
+  // much it actually consumed.
+  const [outRow] = await client.unsafe(
+    `SELECT m.unit_cost_sen,
+            (SELECT COALESCE(SUM(qty_consumed),0) FROM scm.inventory_lot_consumptions c WHERE c.movement_id=m.id)::int AS cons
+       FROM scm.inventory_movements m WHERE m.id=$1`, [out.id]);
+  const bookedCost = Number(outRow.unit_cost_sen) || 0;
+  if (Number(outRow.cons) !== 1) throw new Error(`${op.tag}: the -1 blank ADJUSTMENT consumed ${outRow.cons} (expected 1) — aborting op`);
 
   const plusCost = op.plusCost != null ? op.plusCost : bookedCost;
   if (!(plusCost > 0)) throw new Error(`${op.tag}: +1 unit cost resolved to ${plusCost} (<=0) — aborting rather than minting a zero-cost lot`);
