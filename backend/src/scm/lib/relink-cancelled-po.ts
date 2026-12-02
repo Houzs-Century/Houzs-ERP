@@ -19,7 +19,7 @@
 import { scopeToCompanyId } from './companyScope';
 import { chunkIn, paginateAll } from './paginate-all';
 import { specSignature } from './po-allocations';
-import { loadLinkedPoQty, stillOwedOf } from './hard-bound-batch-binding';
+import { linkedPoUnits, loadLinkedPoQty, stillOwedOf } from './hard-bound-batch-binding';
 import { resolveLineWarehouseId, type SoWarehouseMasters } from './so-warehouse';
 import { canonicalVariantKey, computeVariantKey } from '../shared/variant-key';
 import { effectiveSoDelivery } from '../shared/effective-delivery';
@@ -28,8 +28,6 @@ import { SO_UNORDERABLE_STATUSES } from './source-document-gates';
 import { fieldChange, recordEntityAudit, type AuditActor } from './entity-audit';
 
 export const RELINK_COMPANY_ID = 1;
-
-const PO_NOT_OPEN = new Set(['DRAFT', 'CANCELLED', 'RECEIVED', 'CLOSED']);
 
 /** `ref` is the purchase_order_items id for a direct link, the allocation slice id for a slice. */
 export type RelinkSource = {
@@ -132,10 +130,7 @@ export function planPoRelinks(sources: readonly RelinkSource[], candidates: read
 
 type One<T> = T | T[] | null | undefined;
 const one = <T>(v: One<T>): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
-const poOpen = (status: string | null | undefined): boolean => {
-  const st = String(status ?? '').toUpperCase();
-  return !!st && !PO_NOT_OPEN.has(st);
-};
+const poOpen = (status: string | null | undefined): boolean => linkedPoUnits(status ?? null, 1, 0) > 0;
 
 type PoHead = { id: string; po_number: string; status: string | null; purchase_location_id: string | null };
 type PoLineRow = {
