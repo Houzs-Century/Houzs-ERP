@@ -1,4 +1,5 @@
 
+import type { SourceChain } from "../../lib/sourceChain";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { shippedProgressColumn, ShippedProgressPill } from "./so-list-shipped-column";
 import { SO_STATUS_TABS, statusFor, type StatusTab } from "./so-list-status";
@@ -797,7 +798,8 @@ type DrillItem = {
   bound_source_pos?: string[];
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null }>;
+  source_chains?: SourceChain[];
   delivered_qty?: number | null;
   remaining_qty?: number | null;
 };

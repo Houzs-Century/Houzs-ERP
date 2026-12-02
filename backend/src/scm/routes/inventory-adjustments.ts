@@ -35,6 +35,8 @@
 // holds is refused before anything is written.
 // ----------------------------------------------------------------------------
 
+import { stampDocBatch, stampsDocBatch } from '../lib/stock-source-doc';
+import { asPoolBuckets, poolOpenQty, splitPoolDraw, type PoolLot } from '../lib/stock-adjustment-pool';
 import { Hono, type Context } from 'hono';
 import { resolveForcedUnitCostSen, type LotCostRow } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
@@ -81,7 +83,21 @@ const nextAdjustmentNo = (db: ScopedDb, c: Ctx): Promise<string> =>
     'library hand-off: mintMonthlyDocNo partitions by the per-company DOC-NUMBER PREFIX, not by a predicate — its .like() for HC-SA-2610-% never matches another company\'s numbers',
   ), 'stock_adjustments', 'adjustment_no', `${companyDocPrefix(c)}SA-${docMonthTag(null)}`);
 
-async function openQty(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket): Promise<number> {
+type PoolingOwnDocNoOrExactBuckets = string | null | false;
+type Pooling = PoolingOwnDocNoOrExactBuckets;
+
+async function poolLots(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket): Promise<PoolLot[]> {
+  const { data, error } = await db.from('v_inventory_lots_open', companyScope(c))
+    .select('id, batch_no, qty_remaining, received_at')
+    .eq('warehouse_id', warehouseId)
+    .eq('item_code', b.item_code)
+    .eq('variant_key', b.variant_key);
+  if (error) throw new Error(error.message);
+  return data as PoolLot[];
+}
+
+async function openQty(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket, pooling: Pooling): Promise<number> {
+  if (b.batch_no == null && pooling !== false) return poolOpenQty(await poolLots(db, c, warehouseId, b), pooling);
   let q = db.from('v_inventory_lots_open', companyScope(c))
     .select('qty_remaining')
     .eq('warehouse_id', warehouseId)
@@ -93,13 +109,25 @@ async function openQty(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket): Pr
   return (data as Array<{ qty_remaining: number | null }>).reduce((s, l) => s + Number(l.qty_remaining ?? 0), 0);
 }
 
-async function shortages(db: ScopedDb, c: Ctx, warehouseId: string, deltas: readonly BucketDelta[]): Promise<string[]> {
+async function shortages(db: ScopedDb, c: Ctx, warehouseId: string, deltas: readonly BucketDelta[], pooling: Pooling): Promise<string[]> {
   const out: string[] = [];
   for (const d of deltas) {
     if (d.delta >= 0) continue;
     // eslint-disable-next-line no-await-in-loop -- a handful of buckets per document; sequential keeps the subrequest count flat
-    const open = await openQty(db, c, warehouseId, d.bucket);
+    const open = await openQty(db, c, warehouseId, d.bucket, pooling);
     if (-d.delta > open) out.push(`${bucketLabel(d.bucket)}: only ${open} on hand, this takes out ${-d.delta}`);
+  }
+  return out;
+}
+
+async function splitPooled(db: ScopedDb, c: Ctx, warehouseId: string, rows: MovementRow[], pooling: Pooling): Promise<MovementRow[]> {
+  if (pooling === false) return rows;
+  const out: MovementRow[] = [];
+  for (const r of rows) {
+    if (r.qty >= 0 || r.batch_no != null) { out.push(r); continue; }
+    // eslint-disable-next-line no-await-in-loop -- one read per no-batch write-off line
+    const lots = await poolLots(db, c, warehouseId, { item_code: r.item_code, variant_key: r.variant_key, batch_no: null });
+    for (const d of splitPoolDraw(lots, -r.qty, pooling)) out.push({ ...r, batch_no: d.batch_no, qty: -d.qty });
   }
   return out;
 }
@@ -248,9 +276,10 @@ inventoryAdjustments.post('/', async (c) => {
   const rackBad = await rackRefusal(c, co.companyId, warehouseId, lines);
   if (rackBad) return c.json(rackBad, 400);
 
+  const pooling: Pooling = stampsDocBatch(co.companyId) ? null : false;
   const deltas = bucketDeltas([], lines);
   try {
-    const short = await shortages(db, c, warehouseId, deltas);
+    const short = await shortages(db, c, warehouseId, deltas, pooling);
     if (short.length) return c.json({ error: 'insufficient_bucket', message: `Not enough stock — ${short.join('; ')}.` }, 422);
   } catch (e) {
     return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
@@ -284,6 +313,7 @@ inventoryAdjustments.post('/', async (c) => {
     'rollback of the header this handler inserted moments ago — a handler-minted id, not caller-supplied',
   )).delete().eq('id', header.id);
 
+  stampDocBatch(lines, header.adjustment_no, [], co.companyId);
   const { error: lErr } = await db.from('stock_adjustment_lines', companyScope(c))
     .insert(lines.map((l) => lineRow(header.id, l, costs.get(l.line_no) ?? null)));
   if (lErr) {
@@ -291,7 +321,7 @@ inventoryAdjustments.post('/', async (c) => {
     return c.json({ error: 'lines_insert_failed', reason: lErr.message }, 500);
   }
 
-  const movements: MovementRow[] = [...lines]
+  const lineMovements: MovementRow[] = [...lines]
     .sort((a, b) => Number(b.qty > 0) - Number(a.qty > 0))
     .map((l) => ({
       movement_type: 'ADJUSTMENT',
@@ -311,6 +341,13 @@ inventoryAdjustments.post('/', async (c) => {
       notes: l.notes,
       performed_by: performedBy,
     }));
+  let movements: MovementRow[];
+  try {
+    movements = await splitPooled(db, c, warehouseId, lineMovements, pooling);
+  } catch (e) {
+    await dropHeader();
+    return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
+  }
   const { error: mErr } = await db.from('inventory_movements', companyScope(c)).insert(movements);
   if (mErr) {
     await dropHeader();
@@ -390,6 +427,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
   let deltas: BucketDelta[] = [];
   let moved: Array<{ item_code: string; variant_key: string | null; batch_no: string | null; qty: number; unit_cost_sen: number | null }> = [];
   const costs = new Map<string, number>();
+  const pooling: Pooling = stampsDocBatch(co.companyId) ? header.adjustment_no : false;
 
   if (raw) {
     const parsed = parseAdjustmentLines(raw);
@@ -409,8 +447,9 @@ inventoryAdjustments.patch('/:id', async (c) => {
       .eq('source_doc_type', 'ADJUSTMENT')
       .eq('source_doc_id', id);
     if (mvErr) return c.json({ error: 'load_failed', reason: mvErr.message }, 500);
-    moved = mv as unknown as typeof moved;
+    moved = pooling === false ? mv as unknown as typeof moved : asPoolBuckets(mv as unknown as typeof moved, pooling);
 
+    stampDocBatch(lines, header.adjustment_no, moved, co.companyId);
     deltas = bucketDeltas(moved, lines);
     const changed = new Set(deltas.map((d) => bucketKeyOf(d.bucket)));
     const incomplete = lines.find((l) => l.increase_errors.length > 0 && changed.has(bucketKeyOf(l)));
@@ -418,7 +457,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
       return c.json({ error: 'adjustment_incomplete', message: `${incomplete.item_code}: ${incomplete.increase_errors.join(' ')}` }, 422);
     }
     try {
-      const short = await shortages(db, c, header.warehouse_id, deltas);
+      const short = await shortages(db, c, header.warehouse_id, deltas, pooling);
       if (short.length) return c.json({ error: 'insufficient_stock', message: `Not enough stock — ${short.join('; ')}.` }, 409);
     } catch (e) {
       return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
@@ -440,7 +479,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
 
   const performedBy = await performerStaffId(c);
-  const movements: MovementRow[] = deltas.map((d) => {
+  const deltaMovements: MovementRow[] = deltas.map((d) => {
     const k = bucketKeyOf(d.bucket);
     const src = lines.find((l) => bucketKeyOf(l) === k);
     return {
@@ -463,6 +502,12 @@ inventoryAdjustments.patch('/:id', async (c) => {
     };
   });
 
+  let movements: MovementRow[];
+  try {
+    movements = await splitPooled(db, c, header.warehouse_id, deltaMovements, pooling);
+  } catch (e) {
+    return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
+  }
   if (movements.length) {
     const { error: mErr } = await db.from('inventory_movements', companyScope(c)).insert(movements);
     if (mErr) return c.json({ error: 'update_failed', reason: mErr.message }, 500);

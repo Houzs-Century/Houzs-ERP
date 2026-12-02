@@ -92,7 +92,7 @@ class FakeQuery {
   }
 }
 
-function harness(tables: Record<string, Row[]>, opts?: { perms?: string[] }) {
+function harness(tables: Record<string, Row[]>, opts?: { perms?: string[]; companyId?: number }) {
   const log: string[] = [];
   /* Every harness carries the caller's bridge row unless a test overrode the
      staff table — resolveCallerStaffId is what the gates and the stamping read. */
@@ -113,7 +113,7 @@ function harness(tables: Record<string, Row[]>, opts?: { perms?: string[] }) {
       from: (t: string) => new FakeQuery((tables[t] ||= []), t, log),
       rpc: async () => ({ data: true, error: null }), // audit pre-flight: writable
     } as never);
-    c.set('companyId' as never, CO as never);
+    c.set('companyId' as never, (opts?.companyId ?? CO) as never);
     c.set('companyCode' as never, 'HOUZS' as never);
     c.set('user' as never, { id: 'system-staff-uuid' } as never);
     c.set('houzsUser' as never, {
@@ -207,6 +207,24 @@ describe('post gate — assignees are a record, not a gate', () => {
     const res = await jsonReq(harness(t).app, '/stock-takes/st-1/post', 'PATCH');
     expect(res.status).toBe(200);
     expect(t.stock_takes[0].status).toBe('POSTED');
+  });
+});
+
+describe('a stock-take gain is batched by its STK number for company 1 only (owner 2026-12-02)', () => {
+  test('company 1: the gain movement and its found lot carry the take number as batch', async () => {
+    const t = takeFixture();
+    const res = await jsonReq(harness(t).app, '/stock-takes/st-1/post', 'PATCH');
+    expect(res.status).toBe(200);
+    expect(t.inventory_movements.map((m) => [m.qty, m.batch_no])).toEqual([[2, 'STK-2608-001']]);
+  });
+
+  test('company 2 (2990): the gain movement keeps no batch, exactly as before', async () => {
+    const t = takeFixture();
+    for (const rows of Object.values(t)) for (const r of rows) if ('company_id' in r) r.company_id = 2;
+    t.warehouses = [{ id: 'w1', company_id: 2, code: 'MAIN', name: 'Main' }];
+    const res = await jsonReq(harness(t, { companyId: 2 }).app, '/stock-takes/st-1/post', 'PATCH');
+    expect(res.status).toBe(200);
+    expect(t.inventory_movements.map((m) => [m.qty, m.batch_no])).toEqual([[2, null]]);
   });
 });
 

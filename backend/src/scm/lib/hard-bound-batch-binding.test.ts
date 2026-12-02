@@ -134,3 +134,22 @@ describe('capFreeBatches / stillOwedOf', () => {
     expect(stillOwedOf({ qty: null, dos: [] })).toBe(Infinity);
   });
 });
+
+/* Owner 2026-12-02: company 1 batches no-PO stock-in by its SA / STK number.
+   Such a batch is no purchase order: the caller's poBatches (PO numbers only)
+   never hold it, so it is pooled whole with no free cap, and no line ever owns
+   it — a line's own batches are the POs raised for it. */
+describe('an SA / STK document batch is pooled uncapped, never a line\'s own', () => {
+  const SA = 'HC-SA-2612-001';
+  test('two lines draw the whole SA lot with no cap, and neither binds it as own', () => {
+    const out = bindHardBoundBatches({
+      lines: [line('a', { need: 2, currentBatch: SA }), line('b', { need: 2, deliveryDate: '2026-12-02' })],
+      lots: [lot(SA, 4), lot('HC-PO-2611-004', 1)],
+      freeCap: new Map([[freeBatchKey('HC-PO-2611-004', 'BF'), 0]]),
+      poBatches: new Set(['HC-PO-2611-004']),
+    });
+    expect(out.get('a')).toMatchObject({ qtyReady: 2, batchNo: SA });
+    expect(out.get('b')).toMatchObject({ qtyReady: 2, batchNo: SA });
+    expect([out.get('a')?.via, out.get('b')?.via]).not.toContain('own');
+  });
+});

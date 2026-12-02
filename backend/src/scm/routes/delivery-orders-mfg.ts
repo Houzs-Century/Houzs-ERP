@@ -118,6 +118,7 @@ import { advanceSoGeneration } from '../lib/so-generation';
 import { recordEntityAudit, diffFields, compactChanges, fieldChange } from '../lib/entity-audit';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
 import { resolveWorkedOutSources } from '../lib/do-line-worked-out-sources';
+import { resolveDoLineSourceChains } from '../lib/stock-source-chain';
 import { queueDoShippedFromStamp, markDoShippedFromReturned, withShippedFromStamp, DO_RACK_OUT_REASON } from '../lib/do-shipped-from-stamp'; import { rackShipState, retireDoRackCycle, DO_RACK_IN_REASON } from '../lib/do-rack-cycle';
 import { withSoRefDocNos } from '../lib/so-ref-search';
 import { stockTxFor, type StockTx } from '../lib/stock-post-tx'; import { cancelDoAtomically, doCancelStockFailureBody, isDoCancelFlipMiss, type DoCancelFlipResult } from '../lib/do-cancel-atomic'; import { doShipCoreFailure, doShipFailureResponse, keepCreatedDoAsDraft, type DoShipFlip, type DoShipTail } from '../lib/do-ship-atomic';
@@ -1803,22 +1804,24 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   };
   const rawItems = i.data as unknown as Array<{ id: string; so_item_id?: string | null } & Record<string, unknown>>;
   const headerWh = (h.data as { warehouse_id?: string | null }).warehouse_id ?? null;
-  const [{ lineWh, byLine: sourcesByLine }, downstreamMap] = await Promise.all([
+  const chainLines = rawItems.map((it) => ({
+    id: it.id,
+    delivery_order_id: id,
+    item_code: (it.item_code as string | null) ?? null,
+    item_group: (it.item_group as string | null) ?? null,
+    variants: (it.variants as VariantAttrs | null) ?? null,
+    so_item_id: (it.so_item_id as string | null) ?? null,
+  }));
+  const [{ lineWh, byLine: sourcesByLine }, downstreamMap, chainsByLine] = await Promise.all([
     resolveWorkedOutSources(sb, [{
       id,
       do_number: (h.data as { do_number?: string | null }).do_number ?? null,
       warehouse_id: headerWh,
       company_id: activeCompanyId(c),
-    }], rawItems.map((it) => ({
-      id: it.id,
-      delivery_order_id: id,
-      item_code: (it.item_code as string | null) ?? null,
-      item_group: (it.item_group as string | null) ?? null,
-      variants: (it.variants as VariantAttrs | null) ?? null,
-      so_item_id: (it.so_item_id as string | null) ?? null,
-      rack_id: (it.rack_id as string | null) ?? null,
-    })), () => scopeToCompany(sb.from('warehouse_rack_movements').select('source_doc_no, item_code, rack_label'), c)),
+    }], chainLines.map((l, n) => ({ ...l, rack_id: (rawItems[n]?.rack_id as string | null) ?? null })), () => scopeToCompany(sb.from('warehouse_rack_movements').select('source_doc_no, item_code, rack_label'), c)),
     doLineDownstream(sb, rawItems.map((it) => it.id)),
+    // Owner 2026-12-02: where each line's goods came from, PO or not.
+    resolveDoLineSourceChains(sb, activeCompanyId(c) ?? null, chainLines),
   ]);
   const whLabels = await doWarehouseLabels(sb, c, [...lineWh.values(), headerWh]);
   (deliveryOrder as Record<string, unknown>).warehouse_code = headerWh ? (whLabels.get(headerWh)?.label ?? null) : null;
@@ -1858,6 +1861,7 @@ deliveryOrdersMfg.get('/:id', async (c) => {
       source_pos: src.source_pos,
       source_adj: src.source_adj,
       racks: src.racks,
+      source_chains: chainsByLine.get(it.id) ?? [],
       rack_suggested: src.rack_suggested,
       so_doc_no: it.so_item_id ? (soDocBySoItem.get(it.so_item_id as string) ?? null) : null,
       so_delivery_date: it.so_item_id

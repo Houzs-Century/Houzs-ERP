@@ -14,6 +14,7 @@ import { piPoNumbers } from "../vendor/scm/lib/pi-header-pos";
 import { MobileLineRemark } from "./MobileLineRemark";
 import { useGrnZeroCostRemedy } from "./MobileGrnZeroCost"; import { MobileGrnLineRack } from "./MobileGrnLineRack";
 import { flowAnchorForModule, type FlowNav } from "./relationship-map-model";
+import type { SourceChain } from "../lib/sourceChain";
 import { idempotentInit, useIdempotencyKey } from "../lib/idempotency";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -146,7 +147,7 @@ function Eyebrow({ children }: { children: string }) {
   return <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "4px 2px 6px" }}>{children}</div>;
 }
 
-function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, sourceLinked, provenance, allocations, poNumber, sourcePos, sourceAdj, racks, rackSuggested, sourceState, delivered, committedBatch, substituted, poRef }: {
+function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, sourceLinked, provenance, allocations, poNumber, sourcePos, sourceAdj, sourceChains, nav, racks, rackSuggested, sourceState, delivered, committedBatch, substituted, poRef }: {
   name: string; sub?: string; qty: unknown; unitSen: unknown; amountSen: unknown; remark?: string | null;
   assigned?: OriginAssignment[];
   provenance?: OriginAssignment[];
@@ -156,6 +157,9 @@ function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, source
   // data on every surface).
   sourcePos?: string[];
   sourceAdj?: boolean;
+  /** Owner 2026-12-02: the document chain behind the goods (DO lines). */
+  sourceChains?: SourceChain[];
+  nav?: FlowNav;
   racks?: string[];
   rackSuggested?: boolean;
   sourceState?: "locked" | "worked_out" | null;
@@ -177,10 +181,10 @@ function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, source
       <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600, color: "var(--hz-c-ink)" }}>
         {name || "—"} <span style={{ color: "var(--hz-c-ink-soft)", fontWeight: 600 }}>{"×"}{qtyLabel}</span>
       </span>
-      <span className="money" style={{ fontSize: 12.5, fontWeight: 800, color: "var(--hz-c-ink)", flex: "none" }}>{money(amountSen)}</span>
+      {amountSen === null ? null : <span className="money" style={{ fontSize: 12.5, fontWeight: 800, color: "var(--hz-c-ink)", flex: "none" }}>{money(amountSen)}</span>}
       <div className="money" style={{ flexBasis: "100%", fontSize: 10.5, color: "var(--hz-c-ink-soft)" }}>
         {sub ? <span style={{ marginRight: 8 }}>{sub}</span> : null}
-        <span>@ {money(unitSen)}</span>
+        {unitSen === null ? null : <span>@ {money(unitSen)}</span>}
       </div>
       <SubstitutedRowMobile on={substituted} /><MobileLineRemark text={remark} />{poRef}
       {assigned && (
@@ -197,7 +201,7 @@ function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, source
         />
       )}
       {sourcePos !== undefined && (
-        <SourcePosRowMobile pos={sourcePos} adj={sourceAdj} showEmpty />
+        <SourcePosRowMobile pos={sourcePos} adj={sourceAdj} chains={sourceChains} nav={nav} label="Source" showEmpty />
       )}
       {sourceState != null && ((racks?.length ?? 0) > 0 || sourceState === "worked_out") && (
         <div style={{ flexBasis: "100%", fontSize: 10.5, color: "#7d8476", marginTop: 3 }}>
@@ -288,6 +292,7 @@ type DocMap = {
   stats: (h: any) => Array<[string, string, string] | null>;
   line: (it: any) => { name: string; sub?: string; remark?: string | null; qty: unknown; unitSen: unknown; amountSen: unknown };
   notice?: (h: any, items: any[]) => string | null;
+  linesInHeader?: (h: { lines?: unknown }) => unknown[];
 };
 
 const nested = (v: any) => (Array.isArray(v) ? v[0] : v) ?? null;
@@ -536,6 +541,27 @@ const DOC_MODULES: Record<string, DocMap> = {
         amountSen: it.line_refund_sen,
       };
     },
+  },
+
+  "stock-adjustments": {
+    path: "/inventory/adjustments",
+    headerKey: "adjustment",
+    eyebrow: (h) => firstOf(h.adjustment_no),
+    title: (h) => firstOf(h.adjustment_no),
+    status: () => "", statusDoc: null,
+    meta: (h) => [
+      ["Created", dmy(h.created_at)],
+      ["Notes", firstOf(h.notes)],
+    ],
+    stats: () => [],
+    linesInHeader: (h) => (Array.isArray(h.lines) ? h.lines : []),
+    line: (it) => ({
+      name: firstOf(it.product_name, it.item_code),
+      sub: join(it.item_code, it.description2, it.batch_no ? `Batch ${s(it.batch_no)}` : "", it.reason_code),
+      qty: it.qty,
+      unitSen: null,
+      amountSen: null,
+    }),
   },
 
   "delivery-returns": {
@@ -1236,7 +1262,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav }:
   const { nameOf: salespersonNameOf } = useStaffLookup();
 
   const header = (data?.[map.headerKey] as any) ?? row ?? {};
-  const items = (data?.items as any[]) ?? [];
+  const items = ((map.linesInHeader ? map.linesInHeader(header) : data?.items) as any[] | undefined) ?? [];
   const meta = map.meta(header, items).filter(([, v]) => v && v !== "—");
   const stats = map.stats(header);
 
@@ -1382,7 +1408,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav }:
                   : null;
                 const delivered = coverageType ? (deliveredMap.get(code) ?? []) : undefined;
                 const provenance = coverageType ? (provByCode.get(code) ?? []) : undefined;
-                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcePos={sourcePos} sourceAdj={sourceAdj} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} rackSuggested={isDo ? Boolean(it?.rack_suggested) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}</>} />;
+                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcePos={sourcePos} sourceAdj={sourceAdj} sourceChains={isDo ? ((it?.source_chains as SourceChain[] | undefined) ?? []) : undefined} nav={flowNav} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} rackSuggested={isDo ? Boolean(it?.rack_suggested) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}</>} />;
               }) : <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", padding: "9px 0" }}>No line items.</div>)}
             </div>
             {!isLoading && !error && id && <MobileAddLine moduleKey={moduleKey} docId={id} header={header} onAdded={invalidate} />}

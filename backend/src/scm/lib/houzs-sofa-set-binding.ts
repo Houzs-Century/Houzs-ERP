@@ -37,6 +37,7 @@
 // Un-batched lots never cover a set: they prove no dye lot.
 // ----------------------------------------------------------------------------
 
+import { docBatchKind } from './stock-source-doc';
 import { canonicalVariantKey } from '../shared';
 import { compareBindPriority, freeBatchKey, freeCapLeft, isBlankVariantKey, spendFreeCap, type BatchLot } from './hard-bound-batch-binding';
 
@@ -65,6 +66,10 @@ export type SofaSetBind = { qtyReady: number; batchNo: string | null; via: 'own'
  *  own received batch. */
 export const setIsHardBound = (set: Pick<SofaSetBindSet, 'lines'>): boolean =>
   set.lines.some((l) => l.poQty > 0 || l.ownBatches.length > 0);
+
+/** R8 (mrp.md): a set needs a batch that proves one dye lot. A stock adjustment's
+ *  or stock take's own number (stamped on no-PO stock, owner 2026-12-02) proves none. */
+export const provesNoDyeLot = (batch: string): boolean => docBatchKind(batch) != null;
 
 /** The pure decision. `lots` must be company 1's open lots in SELLING
  *  warehouses; `freeCap` and `poBatches` as for bindHardBoundBatches. Every
@@ -107,6 +112,7 @@ export function bindHouzsSofaSets(input: {
   const covers = (set: SofaSetBindSet, batch: string): boolean => {
     const wh = set.warehouseId;
     if (!wh || set.lines.length === 0) return false;
+    if (provesNoDyeLot(batch)) return false;
     const byPool = new Map<string, number>();
     const byCode = new Map<string, number>();
     const capped = input.poBatches.has(batch);

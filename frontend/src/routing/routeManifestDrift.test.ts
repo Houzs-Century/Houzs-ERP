@@ -206,11 +206,13 @@ describe("mobile route drift gate", () => {
     // (Driver)", beside Last Mile Delivery in the Logistics group.
     // 44 since 2026-10-22: /hr/punch, Punch In / Out (HC-0125), the Attendance
     // group's one row: the employee's own clock.
-    expect(MOBILE_MENU_GROUPS.flatMap((group) => group.items)).toHaveLength(45);
+    // 46 since 2026-12-02: /scm/stock-adjustments, last in Warehouse, so an
+    // adjustment source chip on a DO / SO line opens its document on the phone.
+    expect(MOBILE_MENU_GROUPS.flatMap((group) => group.items)).toHaveLength(46);
     expect(PROFILE_ORG_ITEMS).toHaveLength(9);
-    expect(allMobile).toHaveLength(54);
-    expect(new Set(allMobile.map((item) => item.to)).size).toBe(54);
-    expect(new Set(allMobile.map((item) => item.to.split("?")[0])).size).toBe(52);
+    expect(allMobile).toHaveLength(55);
+    expect(new Set(allMobile.map((item) => item.to)).size).toBe(55);
+    expect(new Set(allMobile.map((item) => item.to.split("?")[0])).size).toBe(53);
   });
 
   it("maps every declared mobile row to a real screen, never a placeholder stub", () => {
@@ -225,8 +227,8 @@ describe("mobile route drift gate", () => {
       allMobile.some((item) => mobileDestinationMatches(alias.to, item.to)),
     );
     const desktopOnlyAliases = ROUTE_ALIASES.filter((alias) => !nativeAliases.includes(alias));
-    expect(nativeAliases).toHaveLength(21);
-    expect(desktopOnlyAliases).toHaveLength(10);
+    expect(nativeAliases).toHaveLength(22);
+    expect(desktopOnlyAliases).toHaveLength(9);
 
     for (const alias of ROUTE_ALIASES) {
       const canonical = resolveMobileRoute(alias.to, allMobile, allMobile);
