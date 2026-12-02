@@ -1,5 +1,6 @@
 
 import { lazy, useEffect, useMemo, useState, type ReactNode } from "react";
+import { supplierSkuFlagText } from "../../vendor/scm/lib/po-supplier-sku-flag";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { LazySlot } from "../../components/LazySlot";
 import { scmListReturnTo } from "../../lib/scmListReturn";
@@ -677,6 +678,11 @@ function PurchaseOrderDetailV2ReadOnly() {
             {remark && (
               <div className="mt-1 whitespace-pre-wrap break-words text-[11.5px] italic leading-snug text-ink-secondary">
                 {remark}
+              </div>
+            )}
+            {l.supplier_sku_flag && (
+              <div data-testid="po-line-sku-flag" className="mt-1 rounded border border-err/30 bg-err/5 px-2 py-1 text-[11px] font-semibold text-err">
+                {supplierSkuFlagText(l.supplier_sku_flag)}
               </div>
             )}
             {showDrift && l.so_drift && (

@@ -60,6 +60,7 @@ Linking PO lines to SO lines
 
 Line identity, variants, order
 - `item_group` is the SKU's (`mfg_products.category`, company-scoped) on create, add-line, both convert arms (`poConvertLineRow` takes the resolved group as a required arg), line PATCH (`editedLineGroup`) and PO amendment; caller value only for uncatalogued codes. It decides the stock bucket (`computeVariantKey`) and hard-binding.
+- `supplier_sku` and `material_name` are stored as sent; nothing is refused. `GET /:id` adds `supplier_sku_flag` to a product line whose SKU differs from the PO supplier's link (`differs`) or whose item has no link (`unlinked`); a blank SKU is never flagged. Desktop, drawer and phone show it (`po-supplier-sku-flag.ts`). Line PATCH that moves the item code with the name untouched takes the link's name, else the product's (`lib/po-line-supplier-sku-flag.ts`).
 - `description2` is server-owned: rebuilt from `buildVariantSummary` only when `item_group` or `variants` change (`lib/po-line-description2.ts`).
 - Categories that show the variant editor on PO/PC forms are defined once in `vendor/scm/lib/variant-editor-groups.ts` (`showsVariantEditor`).
 - `variants` jsonb has several writers: always MERGE owned keys, never rebuild the object.

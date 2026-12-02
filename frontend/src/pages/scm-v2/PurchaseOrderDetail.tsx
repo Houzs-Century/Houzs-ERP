@@ -78,6 +78,7 @@ import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
 import { poDriftMode } from '../../vendor/scm/lib/po-drift';
+import { supplierSkuFlagText } from '../../vendor/scm/lib/po-supplier-sku-flag';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { usePoCancelAction } from './use-po-cancel-action';
 import { SearchableSelect } from '../../vendor/scm/components/SearchableSelect';
@@ -1243,6 +1244,11 @@ export const PurchaseOrderDetail = () => {
                         || it.material_name;
                       return summary ? <div className={styles.muted} style={{ fontSize: 'var(--fs-11)' }}>{summary}</div> : null;
                     })()}
+                    {it.supplier_sku_flag && (
+                      <div data-testid="po-line-sku-flag" style={{ marginTop: 3, fontSize: 'var(--fs-11)', fontWeight: 700, color: 'var(--c-danger, var(--hz-dk-festive-b, #b8331f))' }}>
+                        {supplierSkuFlagText(it.supplier_sku_flag)}
+                      </div>
+                    )}
                     {showDrift && it.so_drift && (
                       /* English copy (owner UI rule; swept 2026-07-27 with the
                          edit-mode redline fix — both modes read identically). */
@@ -1259,7 +1265,7 @@ export const PurchaseOrderDetail = () => {
                       </div>
                     )}
                   </td>
-                  <td style={{ fontFamily: 'var(--font-mono)' }}>{it.supplier_sku?.trim() || '—'}</td>
+                  <td style={{ fontFamily: 'var(--font-mono)', ...(it.supplier_sku_flag ? { fontWeight: 700, color: 'var(--c-danger, var(--hz-dk-festive-b, #b8331f))' } : {}) }}>{it.supplier_sku?.trim() || '—'}</td>
                   <td className={styles.muted}>{it.item_group ?? it.material_kind}</td>
                   <td className={styles.tableRight}>{it.qty}</td>
                   <td>{renderReceived(it)}</td>

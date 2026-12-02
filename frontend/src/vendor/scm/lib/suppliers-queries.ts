@@ -1,4 +1,5 @@
 
+import type { SupplierSkuFlag } from './po-supplier-sku-flag';
 import { useMemo } from 'react';
 import { useListMrpEnrichmentChunks } from './list-mrp-enrichment-chunks';
 import type { ListMrpStatus } from '../../../lib/listMrpStatus';
@@ -243,6 +244,7 @@ export type PoItemRow = {
     warehousePoId: string | null;
     warehouseSoId: string | null;
   } | null;
+  supplier_sku_flag?: SupplierSkuFlag | null;
   allocations?: PoLineAllocation[];
 };
 

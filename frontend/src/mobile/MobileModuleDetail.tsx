@@ -437,11 +437,13 @@ const DOC_MODULES: Record<string, DocMap> = {
     notice: (h, items) => {
       const st = s(h?.status);
       const mode = poDriftMode(st);
-      if (!mode) return null;
+      const skuNotice = supplierSkuFlagNotice(items);
+      if (!mode) return skuNotice;
       const n = (items ?? []).filter((it) => it?.so_drift).length;
-      if (n === 0) return null;
-      if (mode === "received") return `⚠ ${n} line${n === 1 ? "'s" : "s'"} source SO changed after this PO was raised, and the goods were received to this PO's spec. Check them against the SO before delivery.`;
-      return `⚠ ${n} line${n === 1 ? "'s" : "s'"} source SO changed after this PO was raised — sync the specs and re-send to the supplier from desktop, otherwise the factory keeps building to the old spec.`;
+      if (n === 0) return skuNotice;
+      const also = skuNotice ? ` ${skuNotice}` : "";
+      if (mode === "received") return `⚠ ${n} line${n === 1 ? "'s" : "s'"} source SO changed after this PO was raised, and the goods were received to this PO's spec. Check them against the SO before delivery.${also}`;
+      return `⚠ ${n} line${n === 1 ? "'s" : "s'"} source SO changed after this PO was raised — sync the specs and re-send to the supplier from desktop, otherwise the factory keeps building to the old spec.${also}`;
     },
   },
 
@@ -1623,5 +1625,6 @@ import { MobileCollectedOnOrder } from "./MobileCollectedOnOrder";
 import { MobileDoDeliveryIssues } from "./DeliveryIssueForm";
 import { DoEarlierPodAttempts } from "../components/scm-v2/DoEarlierPodAttempts";
 import { poDriftMode } from "../vendor/scm/lib/po-drift";
+import { supplierSkuFlagNotice } from "../vendor/scm/lib/po-supplier-sku-flag";
 import { returnCreditLabel } from "../vendor/scm/lib/return-credit-state";
 import { shortRackLabels } from "../vendor/scm/lib/rack-label";
