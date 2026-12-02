@@ -52,22 +52,10 @@ export type FairPendingRow = {
   customer_so_no?: string | null;
 };
 
-function withVerdicts(q: any): any {
-  return q.in('fair_match', [...LISTED_VERDICTS]).is('project_id', null).neq('status', 'CANCELLED').is('fair_put_aside_at', null);
-}
-function withoutVerdict(q: any): any {
-  return q.is('fair_match', null).is('project_id', null).neq('status', 'CANCELLED').gte('so_date', NO_VERDICT_LISTED_FROM).is('fair_put_aside_at', null);
-}
-
 function eitherHalf(q: any): any {
   return q
     .or(`fair_match.in.(${LISTED_VERDICTS.join(',')}),and(fair_match.is.null,so_date.gte.${NO_VERDICT_LISTED_FROM})`)
     .is('project_id', null).neq('status', 'CANCELLED').is('fair_put_aside_at', null);
-}
-
-function newestFirst(a: FairPendingRow, b: FairPendingRow): number {
-  const d = String(b.so_date ?? '').localeCompare(String(a.so_date ?? ''));
-  return d !== 0 ? d : String(b.doc_no).localeCompare(String(a.doc_no));
 }
 
 /**
@@ -80,16 +68,15 @@ export async function loadFairPending(
   scope: FairPendingScope,
   limit: number,
 ): Promise<{ ok: true; rows: FairPendingRow[] } | { ok: false }> {
-  const read = (shape: (q: any) => any) =>
-    scope(shape(sb.from('mfg_sales_orders').select(FAIR_PENDING_COLUMNS)).order('so_date', { ascending: false }).limit(limit));
-  const [a, b] = await Promise.all([read(withVerdicts), read(withoutVerdict)]);
-  if (a.error || b.error) return { ok: false };
-  const rows = [...((a.data ?? []) as FairPendingRow[]), ...((b.data ?? []) as FairPendingRow[])];
-  rows.sort(newestFirst);
-  return { ok: true, rows: rows.slice(0, limit) };
+  const res = await scope(eitherHalf(sb.from('mfg_sales_orders').select(FAIR_PENDING_COLUMNS)))
+    .order('so_date', { ascending: false, nullsFirst: false })
+    .order('doc_no', { ascending: false })
+    .limit(limit);
+  if (res.error) return { ok: false };
+  return { ok: true, rows: (res.data ?? []) as FairPendingRow[] };
 }
 
-/** How many orders the page would list — the sidebar badge. Same filters, both halves in one HEAD request: the badge polls every minute and each request is a billed Supabase log row. */
+/** How many orders the page would list — the sidebar badge. Same filter, one HEAD request: the badge polls every minute and each request is a billed Supabase log row. */
 export async function countFairPending(
   sb: any,
   scope: FairPendingScope,
