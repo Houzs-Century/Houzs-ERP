@@ -30,7 +30,7 @@
 //     the opening stock, so the sheet still balances and earnings = the P&L.
 
 import { Hono } from 'hono';
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { pnlReport, balanceSheetReport } from '../src/scm/routes/accounting-reports';
 
@@ -350,5 +350,40 @@ describe('a company whose books start on a day (mig 20261028T2100: 1744164.68就
       .request('/accounting/reports/pnl?from=2026-09-01&to=2026-09-30');
     expect(res.status).toBe(500);
     expect((await res.json() as { reason: string }).reason).toContain('not a stock bucket');
+  });
+});
+
+describe('a monthly cost not recorded yet shows at last month\'s amount (owner 2026-12-02: 像hookka这样, then 要，11 月也补)', () => {
+  const advert = (dr: number, date: string): Row[] => [gl('900-A001', 'EXPENSE', dr, 0, { entry_date: date }), gl('310-0010', 'ASSET', 0, dr, { entry_date: date })];
+  const STEADY = [...advert(12_000, '2026-08-20'), ...advert(12_000, '2026-09-20'), ...advert(15_000, '2026-10-20')];
+  type Report = { expenses: Line[]; totals: { expensesSen: number }; estimates: Array<{ code: string; name: string; ym: string; sen: number; fromYm: string }> };
+  const pnl = async (rows: Row[], from: string, to: string): Promise<Report> =>
+    (await harness(rows).app.request(`/accounting/reports/pnl?from=${from}&to=${to}`)).json() as Promise<Report>;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T04:00:00Z'));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  test('November and December carry October\'s figure, in the lines and totals, listed as estimates', async () => {
+    const nov = await pnl(STEADY, '2026-11-01', '2026-11-30');
+    expect(nov.expenses.find((l) => l.code === '900-A001')?.amountSen).toBe(15_000);
+    expect(nov.totals.expensesSen).toBe(15_000);
+    expect(nov.estimates).toEqual([{ code: '900-A001', name: 'ADVERT', ym: '2026-11', sen: 15_000, fromYm: '2026-10' }]);
+    const dec = await pnl(STEADY, '2026-12-01', '2026-12-31');
+    expect(dec.estimates).toEqual([{ code: '900-A001', name: 'ADVERT', ym: '2026-12', sen: 15_000, fromYm: '2026-11' }]);
+    expect((await pnl(STEADY, '2026-10-01', '2026-12-31')).totals.expensesSen).toBe(45_000);
+  });
+
+  test('a month already keyed, an older month and half a month show the books alone', async () => {
+    const keyed = [...STEADY, ...advert(3_000, '2026-11-28')];
+    const nov = await pnl(keyed, '2026-11-01', '2026-11-30');
+    expect(nov.estimates).toEqual([]);
+    expect(nov.totals.expensesSen).toBe(3_000);
+    expect((await pnl(keyed, '2026-12-01', '2026-12-31')).estimates).toEqual([{ code: '900-A001', name: 'ADVERT', ym: '2026-12', sen: 3_000, fromYm: '2026-11' }]);
+    expect((await pnl(STEADY, '2026-10-01', '2026-10-31')).estimates).toEqual([]);
+    const half = await pnl(STEADY, '2026-11-01', '2026-11-15');
+    expect(half.estimates).toEqual([]);
+    expect(half.totals.expensesSen).toBe(0);
   });
 });

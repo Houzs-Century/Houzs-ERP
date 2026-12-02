@@ -53,6 +53,7 @@ import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayl
 import type { CommissionFacts } from '../../acc/performance-commission';
 import { loadForecastAccounts, loadGrid } from './accounting-forecast';
 import { buildBalanceSheetForecast } from './accounting-cashflow-forecast';
+import { monthSumsOf } from '../../acc/expense-estimates';
 import {
   COMPARE_GROUPS, COST_GROUPS, MONTH_RE, STAFF_COST_CATEGORY_ID, addFigures, compareAccountsOf, compareGroupOfPerformance, compareGroupOfPurchaseAccount, compareGroupOfSalesAccount,
   compareList, compareTotals, costGroupOfItemGroup, costGroupOfPerformance, costStructureList, emptyCompare, emptyCostStructure,
@@ -266,6 +267,13 @@ function sourcesOf(pre: Preload): { report: ReportSources; rp: RpSources; perf: 
   const layout = async (report: ReportKey) => pre.layouts[report] ?? { ok: false as const, reason: `${report}: no layout` };
   const report: ReportSources = {
     sums, accounts, layout,
+    monthSums: async (from, to, codes) => {
+      const wanted = new Set(codes);
+      return {
+        ok: true as const,
+        sums: monthSumsOf(pre.gl.filter((r) => wanted.has(r.account_code) && r.entry_date >= from && r.entry_date <= to) as unknown as Array<Record<string, unknown>>),
+      };
+    },
     roles: async () => pre.roles,
     stockByBucket: async (date) => ({ ok: true as const, ...foldStockByBucket(pre.moves, pre.bucketOf, date) }),
     closingBooked: async (monthEnd) => ({ ok: true as const, booked: pre.closingBooked.get(monthEnd.slice(0, 7)) === true }),
@@ -432,7 +440,7 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
       out.push({ ...p, actual: null, forecast, performance: null, compare: compareOf(pre, secOf, [], null, p.months), costStructure: null, cashFlow: null, balanceSheet: null, ratios: ratiosOf(null, null), forecastBalanceSheet: null, forecastRatios: null, stock: { closingProvisional: true } });
       continue;
     }
-    const pnl = await buildPnl(src.report, companyId, p.from, p.to);
+    const pnl = await buildPnl(src.report, companyId, p.from, p.to, today);
     if (!pnl.ok) return { ok: false, reason: `P&L ${p.key}: ${pnl.reason}` };
     const actual = actualOf(pnl.report);
 

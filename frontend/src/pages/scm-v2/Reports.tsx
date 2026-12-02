@@ -56,6 +56,7 @@ import {
   type ReportTile,
 } from './reports/reportParts';
 import { StatementSkeleton, StatementTable } from './reports/StatementTable';
+import { ESTIMATE_NOTE, estimateText, type PnlEstimate } from './reports/pnlEstimates';
 import { CodesSwitch, LevelTool, MONTH_OPTIONS, sheetTable, useColumnReads, useOpenLedger, useShowCodes } from './reports/statementTools';
 import {
   COMPARE_WITH, balanceColumns, columnsSpan, monthName, pnlColumns, statementLines,
@@ -131,6 +132,7 @@ type PnlResponse = {
     tradingIncomeSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number; expensesSen: number;
     profitBeforeTaxSen?: number; taxationSen?: number; netProfitSen: number;
   };
+  estimates?: PnlEstimate[];
 };
 const fetchPnl = (from: string, to: string) => authedFetch<PnlResponse>(`/accounting/reports/pnl?from=${from}&to=${to}`);
 
@@ -160,6 +162,8 @@ export const PnLTab = () => {
   const head = reads.byKey[columns[0]?.key ?? ''];
   const stored = head?.layout.stored;
   const span = columnsSpan(columns);
+  const anyEstimate = columns.some((c) => (reads.byKey[c.key]?.estimates?.length ?? 0) > 0);
+  const estimateOf = (l: StatementLine, c: StatementColumn) => estimateText(reads.byKey[c.key]?.estimates, l);
 
   const periodText = view === 'month'
     ? `${monthName(span.from)} – ${monthName(span.to)} · ${months} months`
@@ -175,7 +179,10 @@ export const PnLTab = () => {
   const sheet = (): ReportSheet | null => (reads.complete ? {
     title: 'P&L',
     subtitle: `${periodText} · ${showPct ? '% of sales beside' : 'amounts'}${layoutWord(stored)}${levelText}`,
-    meta: [{ label: 'Period', value: view === 'month' ? `${monthName(span.from)} – ${monthName(span.to)}` : `${fmtDate(r.from)} – ${fmtDate(r.to)}` }],
+    meta: [
+      { label: 'Period', value: view === 'month' ? `${monthName(span.from)} – ${monthName(span.to)}` : `${fmtDate(r.from)} – ${fmtDate(r.to)}` },
+      ...(anyEstimate ? [{ label: 'Estimates', value: 'Includes monthly costs not recorded yet, at last month\'s amount (not posted)' }] : []),
+    ],
     tables: [sheetTable(view, columns, shown, showPct, showCodes, '% of sales')],
   } : null);
 
@@ -224,9 +231,10 @@ export const PnLTab = () => {
           finalId="net:net"
           onCategoryFigure={openLedger}
           noteAfter={noteAfter}
-          note="Click an account’s name for its lines over the period, a figure for that column’s. Expenses print without brackets; only a line whose credits beat its debits, or a loss, prints in ( )."
+          note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}Click an account’s name for its lines over the period, a figure for that column’s. Expenses print without brackets; only a line whose credits beat its debits, or a loss, prints in ( ).`}
           drillKey={`${view}|${r.from}|${r.to}|${compareWith}|${months}`}
           ariaLabel="P&L"
+          estimateOf={estimateOf}
         />
       )}
     </>

@@ -28,6 +28,7 @@ import {
   type StatementColumn, type StatementLine,
 } from './statementColumns';
 import { StatementTable, codesUnder, nameOf } from './StatementTable';
+import { estimateText } from './pnlEstimates';
 
 describe('the columns a statement shows', () => {
   test('a whole month reads as the month, any other range as its two days', () => {
@@ -267,3 +268,36 @@ function Grid({ columns, lines }: { columns: StatementColumn[]; lines: Statement
     </MemoryRouter>
   );
 }
+
+describe('a figure that is an estimate (owner 2026-12-02: 如果没有amount的话可以自动拿上个月的amount吗？像hookka这样)', () => {
+  const ADVERT_NOV = [{ code: '900-A001', name: 'ADVERT', ym: '2026-10', sen: 20_000, fromYm: '2026-09' }];
+
+  test('the hover text names the month, the amount and the month it came from, on an account row only', () => {
+    const advert = LINES.find((l) => l.id === 'acc:900-A001')!;
+    expect(estimateText(ADVERT_NOV, advert)).toBe("Estimate, not posted. Nothing recorded yet, so last month's amount is shown (Oct 2026: 200.00, Sep 2026's amount).");
+    expect(estimateText(ADVERT_NOV, LINES.find((l) => l.id === 'cat:ops')!)).toBeNull();
+    expect(estimateText(ADVERT_NOV, LINES.find((l) => l.id === 'acc:900-A014')!)).toBeNull();
+    expect(estimateText(undefined, advert)).toBeNull();
+  });
+
+  test('the table shades that one figure and explains it on hover; the rest stay plain', () => {
+    function Shaded() {
+      const tree = useReportTree('all');
+      return (
+        <MemoryRouter>
+          <StatementTable
+            widthsKey="month" head="Account" columns={COLS} lines={LINES} shown={linesVisible(LINES, 'all', tree.open)}
+            level="all" tree={tree} showPct showCodes drillKey="k" ariaLabel="P&L"
+            estimateOf={(l, c) => (c.key === '2026-10' ? estimateText(ADVERT_NOV, l) : null)}
+          />
+        </MemoryRouter>
+      );
+    }
+    const { container } = render(<Shaded />);
+    const shaded = [...container.querySelectorAll('td[data-estimate]')];
+    expect(shaded).toHaveLength(1);
+    expect(shaded[0]!.className).toMatch(/estimate/);
+    expect(shaded[0]!.getAttribute('title')).toContain('Oct 2026: 200.00');
+    expect(within(screen.getByText('ADVERT').closest('tr')!).getAllByRole('cell').filter((td) => td.hasAttribute('data-estimate'))).toHaveLength(1);
+  });
+});

@@ -232,7 +232,7 @@ async function splitMonths(sb: any, companyId: number, ids: number[], setup: Set
   for (const m of r.months) {
     const from = `${m}-01`;
     const to = monthEnd(from);
-    const p = await buildPnl(src, companyId, from, to);
+    const p = await buildPnl(src, companyId, from, to, null);
     if (!p.ok) return { ok: false, what: 'P&L', reason: `${m}: ${p.reason}` };
     const sp = await splitPeriod(sb, companyId, p.report, setup, legsRes.legs.filter((l) => l.day >= from && l.day <= to));
     if (!sp.ok) return { ok: false, what: 'ledger', reason: sp.reason };
