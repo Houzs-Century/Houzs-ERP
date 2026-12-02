@@ -54,7 +54,7 @@
 // ----------------------------------------------------------------------------
 
 import { poAwaitingSupplier } from '../shared/so-po-date-rule';
-import { chunkIn } from './paginate-all';
+import { soPoLinks } from './so-converted-po';
 
 const IN_CHUNK = 200;
 
@@ -72,7 +72,7 @@ function chunk<T>(arr: T[], size: number): T[][] {
  * untyped supabase-js client this whole module tree passes around.
  */
 export async function soPoLocked(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
   sb: any,
   docNo: string | null | undefined,
 ): Promise<boolean> {
@@ -88,7 +88,7 @@ export async function soPoLocked(
  * may be amended. Fails closed.
  */
 export async function soHasLivePo(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
   sb: any,
   docNo: string | null | undefined,
 ): Promise<boolean> {
@@ -102,7 +102,7 @@ export async function soHasLivePo(
  * Logistic's alone. Fails closed like soHasLivePo.
  */
 export async function soHasUnreceivedPo(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
   sb: any,
   docNo: string | null | undefined,
 ): Promise<boolean> {
@@ -110,7 +110,7 @@ export async function soHasUnreceivedPo(
 }
 
 async function soHasPoInStatus(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
   sb: any,
   docNo: string | null | undefined,
   counts: (status: string) => boolean,
@@ -175,7 +175,7 @@ async function soHasPoInStatus(
  * under-report, the guard may not.
  */
 export async function soPoLockedMany(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
   sb: any,
   docNos: Array<string | null | undefined>,
 ): Promise<Set<string>> {
@@ -184,34 +184,8 @@ export async function soPoLockedMany(
   if (docs.length === 0) return locked;
 
   try {
-    const lines = await chunkIn<{ id: string | null; doc_no: string | null }>(docs, (part, from, to) =>
-      sb.from('mfg_sales_order_items').select('id, doc_no').in('doc_no', part).order('id').range(from, to));
-    if (lines.error || lines.truncated) return locked;
-    const docByItemId = new Map<string, string>();
-    for (const r of lines.data) if (r.id && r.doc_no) docByItemId.set(r.id, r.doc_no);
-    const itemIds = [...docByItemId.keys()];
-    if (itemIds.length === 0) return locked;
-
-    const links = await chunkIn<{ so_item_id: string | null; purchase_order_id: string | null }>(itemIds, (part, from, to) =>
-      sb.from('purchase_order_items').select('so_item_id, purchase_order_id')
-        .in('so_item_id', part).not('purchase_order_id', 'is', null).order('id').range(from, to));
-    if (links.error || links.truncated) return locked;
-    const docsByPoId = new Map<string, Set<string>>();
-    for (const r of links.data) {
-      const doc = r.so_item_id ? docByItemId.get(r.so_item_id) : undefined;
-      if (!doc || !r.purchase_order_id) continue;
-      let s = docsByPoId.get(r.purchase_order_id);
-      if (!s) { s = new Set(); docsByPoId.set(r.purchase_order_id, s); }
-      s.add(doc);
-    }
-    if (docsByPoId.size === 0) return locked;
-
-    const pos = await chunkIn<{ id: string; status: string | null }>([...docsByPoId.keys()], (part, from, to) =>
-      sb.from('purchase_orders').select('id, status').in('id', part).order('id').range(from, to));
-    for (const p of pos.data) {
-      if ((p.status ?? '').toUpperCase() === 'CANCELLED') continue;
-      for (const doc of docsByPoId.get(p.id) ?? []) locked.add(doc);
-    }
+    const links = await soPoLinks(sb, docs, null);
+    for (const l of links ?? []) locked.add(l.so.doc_no);
     return locked;
   } catch {
     return locked;
