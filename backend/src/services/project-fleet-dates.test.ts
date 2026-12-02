@@ -65,3 +65,99 @@ describe('deriveProjectFleetDates', () => {
     expect(deriveProjectFleetDates({ ...base, start_date: null, end_date: null })).toEqual({});
   });
 });
+
+// Owner 2026-12-02: a reschedule must MOVE a still auto-derived setup / dismantle
+// date so the board follows the new window, while leaving a hand-set date alone.
+// prev_start_date / prev_end_date carry the pre-patch window; the stored value is
+// treated as auto-derived only when it equals what we derived from that old window.
+describe('deriveProjectFleetDates — reschedule (prev window supplied)', () => {
+  // The event moved from 2026-12-04→04 to 2026-12-11→13 (the prod 202/203/204 case).
+  const moved = {
+    status: 'confirmed',
+    archived_at: null,
+    start_date: '2026-12-11',
+    end_date: '2026-12-13',
+    setup_start_at: '2026-12-03',       // = old start (2026-12-04) - 1 → auto-derived
+    dismantle_start_at: '2026-12-05',   // = old end   (2026-12-04) + 1 → auto-derived
+    prev_start_date: '2026-12-04',
+    prev_end_date: '2026-12-04',
+  };
+
+  test('both dates still auto-derived → both move to the new window', () => {
+    expect(deriveProjectFleetDates(moved)).toEqual({
+      setup_start_at: '2026-12-10',
+      dismantle_start_at: '2026-12-14',
+    });
+  });
+
+  test('only start_date changed → only setup moves, dismantle stays', () => {
+    expect(
+      deriveProjectFleetDates({
+        ...moved,
+        end_date: '2026-12-04',          // unchanged
+        prev_end_date: '2026-12-04',
+      }),
+    ).toEqual({ setup_start_at: '2026-12-10' });
+  });
+
+  test('a hand-set setup (off-convention) is NOT moved; dismantle still is', () => {
+    expect(
+      deriveProjectFleetDates({
+        ...moved,
+        setup_start_at: '2026-12-01',    // operator keyed, != old start - 1
+      }),
+    ).toEqual({ dismantle_start_at: '2026-12-14' });
+  });
+
+  test('a stored value carrying a time still counts as auto-derived (date-only compare)', () => {
+    expect(
+      deriveProjectFleetDates({
+        ...moved,
+        setup_start_at: '2026-12-03T09:00',
+        dismantle_start_at: '2026-12-05T18:30',
+      }),
+    ).toEqual({
+      setup_start_at: '2026-12-10',
+      dismantle_start_at: '2026-12-14',
+    });
+  });
+
+  test('no prev window (confirm, not a reschedule) → a set date is never moved', () => {
+    expect(
+      deriveProjectFleetDates({
+        status: 'confirmed',
+        archived_at: null,
+        start_date: '2026-12-11',
+        end_date: '2026-12-13',
+        setup_start_at: '2026-12-03',
+        dismantle_start_at: '2026-12-05',
+      }),
+    ).toEqual({});
+  });
+
+  test('date unchanged (prev === next) → no move even if auto-derived', () => {
+    expect(
+      deriveProjectFleetDates({
+        ...moved,
+        start_date: '2026-12-04',        // same as prev_start_date
+        end_date: '2026-12-04',          // same as prev_end_date
+      }),
+    ).toEqual({});
+  });
+
+  test('cancelled on reschedule → nothing (off the board regardless)', () => {
+    expect(deriveProjectFleetDates({ ...moved, status: 'cancelled' })).toEqual({});
+  });
+
+  test('an empty date is still filled even when a prev window is supplied', () => {
+    expect(
+      deriveProjectFleetDates({
+        ...moved,
+        setup_start_at: null,            // never set → fill from new start
+      }),
+    ).toEqual({
+      setup_start_at: '2026-12-10',
+      dismantle_start_at: '2026-12-14',
+    });
+  });
+});
