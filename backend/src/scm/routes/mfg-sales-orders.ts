@@ -250,7 +250,8 @@ import { loadNonSellingWarehouses } from '../lib/non-selling-warehouse';
 import { resolveLineCategories } from '../lib/so-readiness-category';
 import { deriveDisplayBrandingRowByDoc } from '../lib/so-display-branding';
 import { mintMonthlyDocNo, insertWithDocNoRetry, companyCodeById } from '../lib/doc-no';
-import { soDeliverableRemaining, soLineDeliveries, computeSoLifecycle, soCurrentDocNo, soLineShippedSources, resyncInventoryForDo, restampDoActualCost } from './delivery-orders-mfg';
+import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
+import { soLineDeliveries, computeSoLifecycle, soCurrentDocNo, soLineShippedSources, resyncInventoryForDo, restampDoActualCost } from './delivery-orders-mfg';
 import { soLineReadySourcePos } from '../lib/source-po-trace';
 import { soLineBoundPoNumbers } from '../lib/so-converted-po';
 import { mrpLineCoverage, type MrpResult } from './mrp';
@@ -1279,7 +1280,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
      `GET /:docNo/coverage` after the doc renders. The computation is UNCHANGED,
      just moved off the critical path — see that endpoint below. */
   const [remainingMap, deliveriesMap, shippedTraceMap, nonSellingWh, boundPoMap, bindingMap] = await Promise.all([
-    soDeliverableRemaining(sb, [docNo]),
+    soDeliveredCounts(sb, [docNo]),
     soLineDeliveries(sb, itemRows.map((it) => it.id)),
     soLineShippedSources(sb, itemRows.map((it) => it.id)),
     // Owner ruling 2026-09-08: a 16-row read, alongside the three above so the
@@ -1382,7 +1383,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
     ),
   );
   const [remainingMap, deliveriesMap, shippedTraceMap, cov, nonSellingWh, freezeRes] = await Promise.all([
-    soDeliverableRemaining(sb, [docNo]),
+    soDeliveredCounts(sb, [docNo]),
     soLineDeliveries(sb, itemRows.map((it) => it.id)),
     soLineShippedSources(sb, itemRows.map((it) => it.id)),
     soCoverage(c, sb, (h.data as { updated_at?: string | null } | null)?.updated_at ?? null),

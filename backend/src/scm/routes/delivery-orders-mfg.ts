@@ -1386,7 +1386,7 @@ export async function doLineConsumedQty(sb: any, doItemId: string): Promise<numb
 }
 
 export { soDeliverableRemaining, type DeliverableLine } from '../lib/so-deliverable-remaining';
-import { soDeliverableRemaining, type DeliverableLine } from '../lib/so-deliverable-remaining';
+import { soDeliverableRemaining, soDeliveredCounts, type DeliverableLine, type DeliverableCount } from '../lib/so-deliverable-remaining';
 
 export type SoLineDelivery = { doNumber: string; qty: number; status: string };
 export async function soLineDeliveries(
@@ -2524,10 +2524,10 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
   }
 
   {
-    const recheck = await soDeliverableRemaining(sb, docNos);
+    const recheck = await soDeliveredCounts(sb, docNos);
     const overcommitted = pickedIds
       .map((sid) => recheck.get(sid))
-      .filter((l): l is DeliverableLine => l !== undefined && l.remaining < 0);
+      .filter((l): l is DeliverableCount => l !== undefined && l.remaining < 0);
     if (overcommitted.length > 0) {
       await sb.from('delivery_order_items').delete().eq('delivery_order_id', dh.id);
       await sb.from('delivery_orders').delete().eq('id', dh.id);
@@ -3564,7 +3564,7 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
     if (unlinkedByItemCode.size > 0) {
       const soDocNo = (cur as { so_doc_no?: string | null }).so_doc_no ?? null;
       if (soDocNo) {
-        const remainingMap = await soDeliverableRemaining(sb, [soDocNo]);
+        const remainingMap = await soDeliveredCounts(sb, [soDocNo]);
         const openByItemCode = new Map<string, number>();
         for (const line of remainingMap.values()) {
           const key = itemCodeKey(line.itemCode);

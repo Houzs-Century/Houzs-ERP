@@ -36,6 +36,9 @@ const SO_LINE_SELECT =
   'gap_inches, divan_height_inches, divan_price_sen, leg_height_inches, leg_price_sen, ' +
   'custom_specials, line_suffix, special_order_price_sen';
 
+/** The columns the line order needs (item_group rank, sofa module order in variants). */
+const SO_LINE_COUNT_SELECT = 'id, doc_no, item_code, item_group, qty, variants';
+
 /** Each SO line's DO lines with their DO's status — the linked half of Σ delivered. */
 export const SO_LINE_DO_LINES_EMBED = 'do_lines:delivery_order_items(id, qty, parent:delivery_orders(status))';
 
@@ -131,6 +134,8 @@ export type DeliverableLine = {
   lineSeq: number;
 };
 
+export type DeliverableCount = Pick<DeliverableLine, 'soItemId' | 'docNo' | 'itemCode' | 'qty' | 'delivered' | 'returned' | 'remaining'>;
+
 const isEmbeddedDoLine = (d: unknown): boolean =>
   typeof d === 'object' && d !== null && typeof (d as { id?: unknown }).id === 'string' && 'parent' in d;
 
@@ -139,16 +144,13 @@ type SoLineRow = Record<string, unknown> & {
   do_lines?: Array<{ id: string; qty: number | null; parent: One<{ status: string | null }> }> | null;
 };
 
-export async function soDeliverableRemaining(
+async function readDeliverable(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client every engine passes around
   sb: any,
   soDocNos: string[],
-): Promise<Map<string, DeliverableLine>> {
-  const out = new Map<string, DeliverableLine>();
-  if (soDocNos.length === 0) return out;
+  lineSelect: string,
+): Promise<{ lines: SoLineRow[]; deliveredBySoItem: Map<string, number>; returnedBySoItem: Map<string, number> }> {
   const docs = [...new Set(soDocNos)];
-
-  const headsProm = eager(chunkIn<{ doc_no: string; debtor_code: string | null; debtor_name: string | null }>(docs, (batch, from, to) => sb.from('mfg_sales_orders').select('doc_no, debtor_code, debtor_name').in('doc_no', batch).order('doc_no').range(from, to)));
   const unlinkedProm = eager(readUnlinkedDoLinesUnder(sb, soDocNos));
 
   const readLines = (select: string) => chunkIn<SoLineRow>(docs, (batch, from, to) => sb.from('mfg_sales_order_items')
@@ -159,14 +161,12 @@ export async function soDeliverableRemaining(
     .order('created_at')
     .order('id')
     .range(from, to));
-  const embedded = await readLines(`${SO_LINE_SELECT}, ${SO_LINE_DO_LINES_EMBED}`);
+  const embedded = await readLines(`${lineSelect}, ${SO_LINE_DO_LINES_EMBED}`);
   const embeddedOk = !embedded.error && embedded.data.every((r) => Array.isArray(r.do_lines) && r.do_lines.every(isEmbeddedDoLine));
-  const plain = embeddedOk ? null : await readLines(SO_LINE_SELECT);
+  const plain = embeddedOk ? null : await readLines(lineSelect);
   if (plain?.error) readFailed('sales-order line', plain.error);
   const rawLines = plain ? plain.data : embedded.data;
-  if (rawLines.length === 0) return out;
-
-  const headerDebtor = new Map<string, { code: string | null; name: string | null }>();
+  if (rawLines.length === 0) return { lines: [], deliveredBySoItem: new Map(), returnedBySoItem: new Map() };
 
   const orderByDoc = new Map<string, typeof rawLines>();
   for (const l of rawLines) {
@@ -206,12 +206,6 @@ export async function soDeliverableRemaining(
     ({ deliveredBySoItem, doLineToSoItem } = await netDeliveredBySoItem(sb, soDocNos, coverageLines));
   }
 
-  const heads = (await headsProm)();
-  if (heads.error) readFailed('order header', heads.error);
-  for (const h of heads.data) {
-    headerDebtor.set(h.doc_no, { code: h.debtor_code ?? null, name: h.debtor_name ?? null });
-  }
-
   const returnedBySoItem = new Map<string, number>();
   let drLines: ReturnLine[];
   if (returnsProm) {
@@ -228,6 +222,24 @@ export async function soDeliverableRemaining(
     if (!soItemId) continue;
     returnedBySoItem.set(soItemId, (returnedBySoItem.get(soItemId) ?? 0) + Number(l.qty_returned ?? 0));
   }
+
+  return { lines, deliveredBySoItem, returnedBySoItem };
+}
+
+export async function soDeliverableRemaining(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client every engine passes around
+  sb: any,
+  soDocNos: string[],
+): Promise<Map<string, DeliverableLine>> {
+  const out = new Map<string, DeliverableLine>();
+  if (soDocNos.length === 0) return out;
+  const docs = [...new Set(soDocNos)];
+  const headsProm = eager(chunkIn<{ doc_no: string; debtor_code: string | null; debtor_name: string | null }>(docs, (batch, from, to) => sb.from('mfg_sales_orders').select('doc_no, debtor_code, debtor_name').in('doc_no', batch).order('doc_no').range(from, to)));
+  const { lines, deliveredBySoItem, returnedBySoItem } = await readDeliverable(sb, soDocNos, SO_LINE_SELECT);
+  const heads = (await headsProm)();
+  if (lines.length === 0) return out;
+  if (heads.error) readFailed('order header', heads.error);
+  const headerDebtor = new Map(heads.data.map((h) => [h.doc_no, { code: h.debtor_code ?? null, name: h.debtor_name ?? null }]));
 
   const seqByDoc = new Map<string, number>();
   for (const l of lines) {
@@ -264,6 +276,25 @@ export async function soDeliverableRemaining(
       remaining: qty - delivered + returned,
       lineSeq,
     });
+  }
+  return out;
+}
+
+/** Delivered / returned / remaining per open SO line: soDeliverableRemaining's
+ *  numbers from a narrow line read (no prices, descriptions or debtor). */
+export async function soDeliveredCounts(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client every engine passes around
+  sb: any,
+  soDocNos: string[],
+): Promise<Map<string, DeliverableCount>> {
+  const out = new Map<string, DeliverableCount>();
+  if (soDocNos.length === 0) return out;
+  const { lines, deliveredBySoItem, returnedBySoItem } = await readDeliverable(sb, soDocNos, SO_LINE_COUNT_SELECT);
+  for (const l of lines) {
+    const qty = Number(l.qty ?? 0);
+    const delivered = deliveredBySoItem.get(l.id) ?? 0;
+    const returned = returnedBySoItem.get(l.id) ?? 0;
+    out.set(l.id, { soItemId: l.id, docNo: l.doc_no, itemCode: l.item_code, qty, delivered, returned, remaining: qty - delivered + returned });
   }
   return out;
 }

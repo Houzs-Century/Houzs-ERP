@@ -64,7 +64,7 @@
 import { Hono } from 'hono';
 import { canonicalVariantKey, computeVariantKey, buildVariantSummary, isServiceLine, splitSofaCode, effectiveDelivery, effectiveSoDelivery, type VariantAttrs } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
-import { soDeliverableRemaining } from './delivery-orders-mfg';
+import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { activeCompanyId } from '../lib/companyScope';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { resolveLineWarehouseId, type SoWarehouseMasters } from '../lib/so-warehouse';
@@ -527,7 +527,7 @@ export async function computeMrp(
     const docBatches: string[][] = [];
     for (let i = 0; i < demandDocNos.length; i += 200) docBatches.push(demandDocNos.slice(i, i + 200));
     const out = new Map<string, number>();
-    for (const part of await mapBounded(docBatches, MRP_READ_CONCURRENCY, (batch) => soDeliverableRemaining(sb, batch))) {
+    for (const part of await mapBounded(docBatches, MRP_READ_CONCURRENCY, (batch) => soDeliveredCounts(sb, batch))) {
       for (const [soItemId, d] of part) out.set(soItemId, d.delivered);
     }
     return out;
