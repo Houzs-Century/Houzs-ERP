@@ -208,6 +208,7 @@ const CALLER = {
 } as unknown as User;
 
 const { deliveryOrdersMfg, soDeliverableRemaining } = await import('./delivery-orders-mfg');
+const { soDeliveredCounts } = await import('../lib/so-deliverable-remaining');
 
 async function call(method: 'GET' | 'POST', path: string, body?: unknown, extra: (t: Record<string, Row[]>) => void = () => {}) {
   const writes: Write[] = [];
@@ -240,6 +241,13 @@ describe('soDeliverableRemaining — pinned', () => {
   it('answers the same descriptor for every line of the requested orders', async () => {
     const out = await soDeliverableRemaining(fakeSb(world(), []), ['SO-A', 'SO-B', 'SO-C', 'SO-NONE']);
     expect([...out.entries()]).toMatchSnapshot();
+  });
+
+  it('the narrow counts read answers the same numbers as the full read on the embedded path', async () => {
+    const docs = ['SO-A', 'SO-B', 'SO-C'];
+    const full = await soDeliverableRemaining(fakeSb(world(), []), docs);
+    const counts = await soDeliveredCounts(fakeSb(world(), []), docs);
+    expect([...counts.entries()]).toEqual([...full.entries()].map(([id, l]) => [id, { soItemId: id, docNo: l.docNo, itemCode: l.itemCode, qty: l.qty, delivered: l.delivered, returned: l.returned, remaining: l.remaining }]));
   });
 
   it('a refused embedded read falls back to the two-step read and answers the same', async () => {

@@ -1,10 +1,10 @@
 import { describe, expect, test, vi } from 'vitest';
 
 /* Delivered rides MRP's demand read as embedded DO lines (lib/mrp-delivered.ts,
-   HC-0002); the batched soDeliverableRemaining path is only the fallback, so it
+   HC-0002); the batched soDeliveredCounts path is only the fallback, so it
    must not run here. */
-vi.mock('./delivery-orders-mfg', () => ({
-  soDeliverableRemaining: async () => { throw new Error('the batched delivered path ran'); },
+vi.mock('../lib/so-deliverable-remaining', () => ({
+  soDeliveredCounts: async () => { throw new Error('the batched delivered path ran'); },
 }));
 
 import { computeMrp } from './mrp';

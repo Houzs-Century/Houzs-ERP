@@ -184,7 +184,7 @@ export async function soPoLockedMany(
   if (docs.length === 0) return locked;
 
   try {
-    const links = await soPoLinks(sb, docs, null);
+    const links = await soPoLinks(sb, docs, null, 'drop');
     for (const l of links ?? []) locked.add(l.so.doc_no);
     return locked;
   } catch {

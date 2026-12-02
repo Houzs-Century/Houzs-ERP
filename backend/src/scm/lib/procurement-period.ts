@@ -167,41 +167,20 @@ export function procurementPeriod(lines: PLine[], from: string, to: string, dueT
   };
 }
 
-/* Dead stock and buffer stock (owner rule 2026-12-02: "dead stock = goods no
-   live order can or does use"). As of today. Each stock row is matched only
-   against the open sales-order lines that could actually take it under the
-   allocator's rules (lib/so-stock-allocation.ts, lib/hard-bound-batch-binding.ts):
-   the line's own resolved SELLING warehouse, the same item, and the variant
-   rule of its company (DemandLine.match). Stock in a showroom / display /
-   service warehouse is therefore never needed: no line can draw it there.
-   - Needed: held by, or wanted by, a line WITH a delivery date.
-   - Buffer: held by, or wanted by, a line with no date yet.
-   - Dead: the rest. Idle days (from its last OUT in that warehouse, or its
-     first movement there if it never left) are shown. */
-export interface StockRow { warehouseId: string; warehouse: string; kind: LocationKind; category: string; itemCode: string; variantKey: string; name: string | null; qty: number; valueSen: number; lastOut: string | null; firstMove: string | null }
-
-/** How a stock row's variant key must match a line's:
- *  'exact' - the same string (company 1's pooled lines; the allocator keeps
- *  company 1's keys exactly as computed); 'canonical' - canonically equal (a
- *  variant-tracked company, and the units the allocator already gave a
- *  company-1 hard-bound line); 'canonical_nonblank' - canonically equal AND
- *  non-blank (what a company-1 hard-bound line may still draw from the pool:
- *  blank-variant stock never binds, docs/bugs/0572). */
-export type VariantMatch = 'exact' | 'canonical' | 'canonical_nonblank';
-
-/** One open sales-order line's claim on stock (lib/open-demand.ts builds them).
- *  `tier` 'held': the units the allocator already gave it (stored READY /
- *  PARTIAL stock_qty_ready); 'open': what it still waits for that stock could
- *  fill (a company-1 hard-bound line's own live PO still to arrive is not). */
-export interface DemandLine { warehouseId: string; itemCode: string; variantKey: string; match: VariantMatch; dated: boolean; tier: 'held' | 'open'; qty: number }
-
-export function variantMatches(match: VariantMatch, lineKey: string, stockKey: string): boolean {
-  if (match === 'exact') return lineKey === stockKey;
-  const c = canonicalVariantKey(lineKey);
-  if (match === 'canonical_nonblank' && c === '') return false;
-  return c === canonicalVariantKey(stockKey);
-}
-
+/* Dead stock and buffer stock (owner, 2026-10-17). Stock is matched to open
+   orders per item AND variant (a sofa in one fabric does not serve an order
+   for another), across the selling warehouses. As of today.
+   - Dead stock: no open sales order wants that item/variant at all (owner: no
+     90-day wait), less what normally goes out in 14 days — a fast seller with
+     no order on hand right now is not dead. Idle days (from its last OUT in
+     that warehouse, or its first movement there if it never left) are shown.
+   - Buffer stock: bought before it was needed. What is left after the orders
+     WITH a delivery date (stock held for orders with no date yet could have
+     been ordered when the customer fixed the date), less what normally goes
+     out in 14 days — a fast seller's shelf stock is not waste. */
+export interface StockRow { warehouse: string; kind: LocationKind; category: string; itemCode: string; variantKey: string; name: string | null; qty: number; valueSen: number; lastOut: string | null; firstMove: string | null }
+/** Per item|variant: the quantity open orders wait for, with and without a delivery date. */
+export interface OpenDemand { scheduled: number; unscheduled: number }
 type Age = 'd0to90' | 'd91to180' | 'd181to365' | 'd365plus';
 const AGES: Age[] = ['d0to90', 'd91to180', 'd181to365', 'd365plus'];
 const ageOf = (idle: number | null): Age => (idle == null || idle <= 90 ? 'd0to90' : idle <= 180 ? 'd91to180' : idle <= 365 ? 'd181to365' : 'd365plus');
@@ -218,6 +197,8 @@ export function stockScopeKeeps(scope: StockScope, kind: string): boolean {
   return kind === scope;
 }
 
+const FILL_ORDER: Record<LocationKind, number> = { warehouse: 0, others: 1, service: 2, display: 3 };
+
 /** A warehouse's `type` as a location kind: display (display + showroom),
  *  service, warehouse, or others. */
 export function locationKindOf(type: string | null | undefined): LocationKind {
@@ -225,59 +206,65 @@ export function locationKindOf(type: string | null | undefined): LocationKind {
   return t === 'showroom' || t === 'display' ? 'display' : t === 'service' ? 'service' : t === 'warehouse' ? 'warehouse' : 'others';
 }
 
+/** THE dead-stock rule (owner 2026-10-19, ruling B2), as one function for
+ *  every reader: per item|variant, the open orders take stock from the
+ *  warehouse first, then others, service, display (least idle first within a
+ *  kind); dated orders make it `needed`, undated ones `buffer`, and the rest is
+ *  `dead`, whatever its location. Procurement Overview and the reservations
+ *  feed's is_dead_stock both read it. */
+export function fillStockAgainstDemand<R extends { itemCode: string; variantKey: string; kind: LocationKind; qty: number }>(
+  rows: readonly R[],
+  demand: ReadonlyMap<string, OpenDemand>,
+  idleOf: (r: R) => number | null,
+): Map<R, { needed: number; buffer: number; dead: number }> {
+  const keyOf = (r: R) => `${r.itemCode}|${r.variantKey}`;
+  const items = new Map<string, R[]>();
+  for (const r of rows) items.set(keyOf(r), [...(items.get(keyOf(r)) ?? []), r]);
+  const out = new Map<R, { needed: number; buffer: number; dead: number }>();
+  for (const [k, rs] of items) {
+    const dm = demand.get(k) ?? { scheduled: 0, unscheduled: 0 };
+    let dated = dm.scheduled; let undated = dm.unscheduled;
+    for (const r of [...rs].sort((x, y) => FILL_ORDER[x.kind] - FILL_ORDER[y.kind] || (idleOf(x) ?? Infinity) - (idleOf(y) ?? Infinity))) {
+      const needed = Math.min(dated, r.qty); dated -= needed;
+      const buffer = Math.min(undated, r.qty - needed); undated -= buffer;
+      out.set(r, { needed, buffer, dead: Math.max(0, r.qty - needed - buffer) });
+    }
+  }
+  return out;
+}
+
+/** Every location's stock is matched against the open orders as one pool
+ *  (owner 2026-10-19): the orders take the warehouse first, then service, then
+ *  display. Per item and variant, in that order, the stock goes to
+ *    1. orders with a delivery date: needed;
+ *    2. orders with no date yet: buffer (30 on hand, 5 dated, 25 undated -> 25);
+ *    3. nothing: dead, whatever its location. Display stock beyond what the
+ *       warehouse and service already cover is dead, since it would never ship.
+ *  No days of outflow come off. `shown`: the locations picked; they are shown
+ *  after the matching, so the locations add up to All. */
 /** Blank variant on an item whose lines carry one (company 1's hard-bound
- *  categories): no line can bind it, so staff must key the variant. */
+ *  categories): no order can bind it until staff key the variant. */
 export function lacksVariant(category: string | null | undefined, itemCode: string, variantKey: string): boolean {
   return canonicalVariantKey(variantKey) === '' && isHardBoundLine(String(category ?? '').toLowerCase(), itemCode);
 }
 
-/** THE dead-stock rule, one function for every reader (Procurement Overview,
- *  the reservations feed's is_dead_stock). Held units first, then what dated
- *  lines still wait for, then undated; each line takes rows in its own
- *  warehouse and item whose variant matches, the exact key first and, within
- *  that, the least idle first, so what is left is what has sat longest. */
-export function fillStockAgainstDemand<R extends { warehouseId: string; itemCode: string; variantKey: string; qty: number }>(
-  rows: readonly R[],
-  demand: readonly DemandLine[],
-  idleOf: (r: R) => number | null,
-): Map<R, { needed: number; buffer: number; dead: number }> {
-  const left = new Map<R, number>(rows.map((r) => [r, Math.max(0, r.qty)]));
-  const out = new Map<R, { needed: number; buffer: number; dead: number }>(rows.map((r) => [r, { needed: 0, buffer: 0, dead: 0 }]));
-  const groups = new Map<string, R[]>();
-  for (const r of rows) { const k = `${r.warehouseId}|${r.itemCode}`; groups.set(k, [...(groups.get(k) ?? []), r]); }
-  const rank = (d: DemandLine) => (d.tier === 'held' ? 0 : d.dated ? 1 : 2);
-  for (const d of [...demand].sort((a, b) => rank(a) - rank(b))) {
-    let want = d.qty;
-    if (!(want > 0)) continue;
-    const candidates = (groups.get(`${d.warehouseId}|${d.itemCode}`) ?? [])
-      .filter((r) => (left.get(r) ?? 0) > 0 && variantMatches(d.match, d.variantKey, r.variantKey))
-      .sort((x, y) => Number(y.variantKey === d.variantKey) - Number(x.variantKey === d.variantKey) || (idleOf(x) ?? Infinity) - (idleOf(y) ?? Infinity));
-    for (const r of candidates) {
-      if (want <= 0) break;
-      const take = Math.min(left.get(r) ?? 0, want);
-      left.set(r, (left.get(r) ?? 0) - take);
-      want -= take;
-      const o = out.get(r)!;
-      if (d.dated) o.needed += take; else o.buffer += take;
-    }
-  }
-  for (const r of rows) out.get(r)!.dead = left.get(r) ?? 0;
-  return out;
-}
-
-/** Dead and buffer stock as Procurement Overview shows it. `shown`: the
- *  locations picked; the matching runs over every row first, so the locations
- *  add up to All. */
-export function deadStock(allRows: StockRow[], today: string, demand: readonly DemandLine[], shown: (r: StockRow) => boolean) {
+/** `markNoVariant`: flag dead rows lacksVariant() names (company 1 only, owner 2026-12-02). */
+export function deadStock(allRows: StockRow[], today: string, demand: Map<string, OpenDemand>, shown: (r: StockRow) => boolean, markNoVariant: boolean) {
   const rows = allRows.filter(shown);
   const idleOf = (r: StockRow) => { const d = r.lastOut ?? r.firstMove; return d ? daysBetween(d, today) : null; };
-  const keyOf = (x: { itemCode: string; variantKey: string }) => `${x.itemCode}|${canonicalVariantKey(x.variantKey)}`;
+  const keyOf = (r: StockRow) => `${r.itemCode}|${r.variantKey}`;
   const dead = new Map<StockRow, number>(); const buffer = new Map<StockRow, number>();
   for (const [r, f] of fillStockAgainstDemand(allRows, demand, idleOf)) { buffer.set(r, f.buffer); dead.set(r, f.dead); }
+  const items = new Map<string, StockRow[]>();
+  for (const r of allRows) items.set(keyOf(r), [...(items.get(keyOf(r)) ?? []), r]);
   const itemInfo = new Map<string, { onHand: number; scheduled: number; unscheduled: number; byKind: Record<LocationKind, number> }>();
-  const infoOf = (k: string) => itemInfo.get(k) ?? itemInfo.set(k, { onHand: 0, scheduled: 0, unscheduled: 0, byKind: { warehouse: 0, others: 0, service: 0, display: 0 } }).get(k)!;
-  for (const r of allRows) { const i = infoOf(keyOf(r)); i.onHand += r.qty; i.byKind[r.kind] += r.qty; }
-  for (const d of demand) { const i = itemInfo.get(keyOf(d)); if (i) { if (d.dated) i.scheduled += d.qty; else i.unscheduled += d.qty; } }
+  for (const [k, rs] of items) {
+    const dm = demand.get(k) ?? { scheduled: 0, unscheduled: 0 };
+    /* What each kind of location holds, so each listed row can say why (owner 2026-10-19). */
+    const byKind: Record<LocationKind, number> = { warehouse: 0, others: 0, service: 0, display: 0 };
+    for (const r of rs) byKind[r.kind] += r.qty;
+    itemInfo.set(k, { onHand: rs.reduce((a, r) => a + r.qty, 0), scheduled: dm.scheduled, unscheduled: dm.unscheduled, byKind });
+  }
   const senOf = (r: StockRow, q: number) => (r.qty > 0 ? Math.round((r.valueSen * q) / r.qty) : 0);
   const deadSen = (r: StockRow) => senOf(r, dead.get(r) ?? 0);
   const bufSen = (r: StockRow) => senOf(r, buffer.get(r) ?? 0);
@@ -309,7 +296,7 @@ export function deadStock(allRows: StockRow[], today: string, demand: readonly D
     byCategory: by((r) => r.category), byWarehouse: by((r) => r.warehouse),
     top: deadRows.map((r) => {
       const info = itemInfo.get(keyOf(r))!;
-      return { ...r, qty: dead.get(r) ?? 0, onHand: r.qty, valueSen: deadSen(r), idleDays: idleOf(r), noVariant: lacksVariant(r.category, r.itemCode, r.variantKey),
+      return { ...r, qty: dead.get(r) ?? 0, onHand: r.qty, valueSen: deadSen(r), idleDays: idleOf(r), noVariant: markNoVariant && lacksVariant(r.category, r.itemCode, r.variantKey),
         poolOnHand: info.onHand, scheduled: info.scheduled, unscheduled: info.unscheduled, byKind: info.byKind };
     }).sort((a, b) => b.valueSen - a.valueSen),
     // Every row (owner 2026-10-31: list them all, sort, export); the page's route sends the first 50.

@@ -50,6 +50,7 @@ import { shippedDoSpecRefusal } from '../lib/do-spec-lock-check';
 import { doSpecLocked } from '../shared/do-spec-lock';
 import { returnDoUnitsAtCost, returnedAsInRow, describeFailedReturns, type DoUnitReturn } from '../lib/do-resync-return';
 import { canonicalVariantKey, computeVariantKey, isServiceLine, effectiveSoDelivery, type VariantAttrs } from '../shared';
+import { pickRackPlacements, type RackPlacementRow } from '../lib/doc-rack-sync';
 import { loadIncomingLines, subtractOutstanding, allocateExpectedBatches } from '../lib/do-live-allocator';
 import { loadCommittedShipments } from '../lib/committed-shipments';
 import { syncSoDeliveredFromDo } from '../lib/so-delivery-sync';
@@ -120,7 +121,7 @@ import { resolveWorkedOutSources } from '../lib/do-line-worked-out-sources';
 import { queueDoShippedFromStamp, markDoShippedFromReturned, withShippedFromStamp, DO_RACK_OUT_REASON } from '../lib/do-shipped-from-stamp'; import { rackShipState, retireDoRackCycle, DO_RACK_IN_REASON } from '../lib/do-rack-cycle';
 import { withSoRefDocNos } from '../lib/so-ref-search';
 import { stockTxFor, type StockTx } from '../lib/stock-post-tx'; import { cancelDoAtomically, doCancelStockFailureBody, isDoCancelFlipMiss, type DoCancelFlipResult } from '../lib/do-cancel-atomic'; import { doShipCoreFailure, doShipFailureResponse, keepCreatedDoAsDraft, type DoShipFlip, type DoShipTail } from '../lib/do-ship-atomic';
-import { hasUnreadableLines, unreadableMovementError } from '../lib/failed-read-refusal'; import { readFailure, readFailureError } from '../lib/read-failure'; import { noteResyncReadFailure, revertShipOnUnreadLines } from '../lib/do-read-guards'; import { reshipAfterRevert } from '../lib/do-stock-cycle';
+import { hasUnreadableLines, ReadFailedError, unreadableMovementError } from '../lib/failed-read-refusal'; import { readFailure, readFailureError } from '../lib/read-failure'; import { noteResyncReadFailure, revertShipOnUnreadLines } from '../lib/do-read-guards'; import { reshipAfterRevert } from '../lib/do-stock-cycle';
 import { stepClock, timed } from '../../lib/step-timing';
 
 export const deliveryOrdersMfg = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -544,13 +545,12 @@ async function resolveDoSofaBatchMap(
   const batchBySoItem = new Map<string, string>();
   const soItemIds = [...new Set(items.map((it) => it.so_item_id ?? null).filter((x): x is string => !!x))];
   if (soItemIds.length === 0) return batchBySoItem;
-  try {
-    const { data: bRows, error } = await sb.from('mfg_sales_order_items')
-      .select('id, allocated_batch_no').in('id', soItemIds);
-    if (!error) for (const r of (bRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
-      if (r.allocated_batch_no) batchBySoItem.set(r.id, r.allocated_batch_no);
-    }
-  } catch { }
+  const { data: bRows, error: bRowsErr } = await scopeToCompanyIdOrOpen(sb.from('mfg_sales_order_items')
+    .select('id, allocated_batch_no').in('id', soItemIds), companyId);
+  if (bRowsErr) throw new ReadFailedError('the batches the sales order lines were allocated', bRowsErr);
+  for (const r of (bRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
+    if (r.allocated_batch_no) batchBySoItem.set(r.id, r.allocated_batch_no);
+  }
   for (const it of items) {
     const sid = it.so_item_id ?? null;
     const committed = it.committed_po_batch_no ?? null;
@@ -801,13 +801,20 @@ async function deductInventoryCore(sb: Parameters<typeof writeMovements>[0], del
     sb, items as Array<{ id: string; so_item_id?: string | null }>, headerWarehouseId,
     (doHeader as { company_id?: number | null } | null)?.company_id ?? undefined);
 
-  const { batchBySoItem, notes: costNotes } = await resolveDoCostBatchMap(
-    sb,
-    items as Array<{ id: string; so_item_id?: string | null; item_code: string; item_group?: string | null; variants?: VariantAttrs | null; qty?: number | null }>,
-    isDropship,
-    (doHeader as { company_id?: number | null } | null)?.company_id ?? null,
-    lineWh, deliveryOrderId, 'ship',
-  );
+  let costBatches: { batchBySoItem: Map<string, string>; notes: CostBatchNote[] };
+  try {
+    costBatches = await resolveDoCostBatchMap(
+      sb,
+      items as Array<{ id: string; so_item_id?: string | null; item_code: string; item_group?: string | null; variants?: VariantAttrs | null; qty?: number | null }>,
+      isDropship,
+      (doHeader as { company_id?: number | null } | null)?.company_id ?? null,
+      lineWh, deliveryOrderId, 'ship',
+    );
+  } catch (e) {
+    if (e instanceof ReadFailedError) return done([e.message]);
+    throw e;
+  }
+  const { batchBySoItem, notes: costNotes } = costBatches;
 
   const byKey = new Map<string, {
     warehouse_id: string; item_code: string; variant_key: string; product_name: string | null; qty: number; batch_no: string | null;
@@ -930,23 +937,19 @@ export async function stockOutDoLinesFromRacks(
     const rackById = new Map(rackRows.map((r) => [r.id, r]));
 
     const { data: placements } = await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items')
-      .select('id, rack_id, qty, stocked_in_date')
+      .select('id, rack_id, qty, variant_key, stocked_in_date')
       .in('rack_id', rackIds).eq('item_code', itemCode), companyId)
       .order('stocked_in_date', { ascending: true });
-    const placementRows = (placements ?? []) as Array<{ id: string; rack_id: string; qty: number; stocked_in_date: string }>;
-
-    let remaining = qty;
+    /* The same variant first, item code alone only when no rack holds it (owner 2026-12-02). */
+    const variantKey = computeVariantKey((it.item_group as string | null) ?? null, (it.variants as VariantAttrs | null) ?? null);
     const outByRack = new Map<string, number>();
-    for (const p of placementRows) {
-      if (remaining <= 0) break;
-      const take = Math.min(p.qty, remaining);
+    for (const { row: p, take } of pickRackPlacements((placements ?? []) as RackPlacementRow[], variantKey, qty)) {
       if (take >= p.qty) {
         await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').delete().eq('id', p.id), companyId);
       } else {
         await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').update({ qty: p.qty - take }).eq('id', p.id), companyId);
       }
       outByRack.set(p.rack_id, (outByRack.get(p.rack_id) ?? 0) + take);
-      remaining -= take;
     }
 
     if (outByRack.size === 0) {
@@ -964,6 +967,7 @@ export async function stockOutDoLinesFromRacks(
         rack_label: r?.rack ?? null,
         warehouse_id: r?.warehouse_id ?? warehouseId,
         item_code: itemCode,
+        variant_key: variantKey,
         product_name: (it.description as string | null) ?? null,
         source_doc_no: doNo,
         quantity: movedQty,
@@ -997,9 +1001,9 @@ export async function returnDoRacksOnCancel(sb: any, deliveryOrderId: string, do
   if ((alreadyBack ?? 0) > 0) return;
 
   const { data: outs } = await sb.from('warehouse_rack_movements')
-    .select('rack_id, rack_label, warehouse_id, item_code, product_name, quantity')
+    .select('rack_id, rack_label, warehouse_id, item_code, variant_key, product_name, quantity')
     .eq('movement_type', 'STOCK_OUT').eq('source_doc_no', doNo).eq('reason', OUT_REASON);
-  const outRows = (outs ?? []) as Array<{ rack_id: string | null; rack_label: string | null; warehouse_id: string | null; item_code: string; product_name: string | null; quantity: number }>;
+  const outRows = (outs ?? []) as Array<{ rack_id: string | null; rack_label: string | null; warehouse_id: string | null; item_code: string; variant_key?: string | null; product_name: string | null; quantity: number }>;
   if (outRows.length === 0) return;
 
   const companyCol = companyId != null ? { company_id: companyId } : {};
@@ -1012,6 +1016,7 @@ export async function returnDoRacksOnCancel(sb: any, deliveryOrderId: string, do
         ...companyCol,
         rack_id: o.rack_id,
         item_code: o.item_code,
+        variant_key: o.variant_key ?? '',
         product_name: o.product_name,
         source_doc_no: doNo,
         qty: o.quantity,
@@ -1027,6 +1032,7 @@ export async function returnDoRacksOnCancel(sb: any, deliveryOrderId: string, do
       rack_label: o.rack_label,
       warehouse_id: o.warehouse_id,
       item_code: o.item_code,
+      variant_key: o.variant_key ?? '',
       product_name: o.product_name,
       source_doc_no: doNo,
       quantity: o.quantity,
@@ -1386,7 +1392,7 @@ export async function doLineConsumedQty(sb: any, doItemId: string): Promise<numb
 }
 
 export { soDeliverableRemaining, type DeliverableLine } from '../lib/so-deliverable-remaining';
-import { soDeliverableRemaining, type DeliverableLine } from '../lib/so-deliverable-remaining';
+import { soDeliverableRemaining, soDeliveredCounts, type DeliverableLine, type DeliverableCount } from '../lib/so-deliverable-remaining';
 
 export type SoLineDelivery = { doNumber: string; qty: number; status: string };
 export async function soLineDeliveries(
@@ -2524,10 +2530,10 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
   }
 
   {
-    const recheck = await soDeliverableRemaining(sb, docNos);
+    const recheck = await soDeliveredCounts(sb, docNos);
     const overcommitted = pickedIds
       .map((sid) => recheck.get(sid))
-      .filter((l): l is DeliverableLine => l !== undefined && l.remaining < 0);
+      .filter((l): l is DeliverableCount => l !== undefined && l.remaining < 0);
     if (overcommitted.length > 0) {
       await sb.from('delivery_order_items').delete().eq('delivery_order_id', dh.id);
       await sb.from('delivery_orders').delete().eq('id', dh.id);
@@ -3564,7 +3570,7 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
     if (unlinkedByItemCode.size > 0) {
       const soDocNo = (cur as { so_doc_no?: string | null }).so_doc_no ?? null;
       if (soDocNo) {
-        const remainingMap = await soDeliverableRemaining(sb, [soDocNo]);
+        const remainingMap = await soDeliveredCounts(sb, [soDocNo]);
         const openByItemCode = new Map<string, number>();
         for (const line of remainingMap.values()) {
           const key = itemCodeKey(line.itemCode);

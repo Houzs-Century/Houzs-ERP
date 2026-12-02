@@ -9,7 +9,7 @@
    HC-SO-013322 line 2 on HC-PO-010161 AND HC-PO-2609-060, and HC-SO-013503 line 2
    on HC-PO-2609-091 then HC-PO-2609-101 (since cancelled). */
 import { describe, expect, test } from 'vitest';
-import { loadBoundOrderedQty, loadBoundIncomingQty, boundAwarePicked } from './bound-line-ordered';
+import { loadBoundOrderedQty, boundAwarePicked } from './bound-line-ordered';
 
 type Row = Record<string, unknown>;
 
@@ -21,6 +21,7 @@ function fakeSb(tables: Record<string, Row[]>) {
     select() { return this; }
     eq(col: string, val: unknown) { this.rows = this.rows.filter((r) => r[col] === val); return this; }
     in(col: string, vals: unknown[]) { this.rows = this.rows.filter((r) => vals.includes(r[col])); return this; }
+    not(col: string, op: string, val: unknown) { if (op === 'is' && val === null) this.rows = this.rows.filter((r) => r[col] != null); return this; }
     order() { return this; }
     range(from: number, to: number) { this.rows = this.rows.slice(from, to + 1); return this; }
     then<T>(onF: (v: { data: Row[]; error: null }) => T) { return Promise.resolve({ data: this.rows, error: null }).then(onF); }
@@ -28,8 +29,13 @@ function fakeSb(tables: Record<string, Row[]>) {
   return { from: (t: string) => new Q(t, tables[t] ?? []), calls };
 }
 
-const poLine = (soItemId: string, qty: number, status: string, company = 1): Row => ({
-  so_item_id: soItemId, qty, company_id: company, po: { status },
+let seq = 0;
+const poLine = (soItemId: string | null, qty: number, status: string, company = 1, received = 0, id = `poi-${++seq}`): Row => ({
+  id, so_item_id: soItemId, qty, received_qty: received, company_id: company, po: { status },
+});
+const slice = (poi: Row, soItemId: string, qty: number): Row => ({
+  purchase_order_item_id: poi.id, so_item_id: soItemId, qty, company_id: poi.company_id,
+  poi: { qty: poi.qty, received_qty: poi.received_qty, po: poi.po },
 });
 
 describe('loadBoundOrderedQty', () => {
@@ -39,6 +45,38 @@ describe('loadBoundOrderedQty', () => {
     const sb = fakeSb({ purchase_order_items: [poLine('l-013503', 3, 'SUBMITTED'), poLine('l-013503', 2, 'CANCELLED'), poLine('l-013503', 1, 'DRAFT')] });
     const got = await loadBoundOrderedQty(sb, 1, [pillow]);
     expect(got.get('l-013503')).toBe(3);
+  });
+
+  test('CLOSED short: a PO for 2 closed at 1 received holds 1, so 1 unit can be converted again', async () => {
+    const sb = fakeSb({ purchase_order_items: [poLine('l-013503', 2, 'CLOSED', 1, 1)] });
+    const got = await loadBoundOrderedQty(sb, 1, [pillow]);
+    expect(got.get('l-013503')).toBe(1);
+    expect(3 - boundAwarePicked({ id: 'l-013503', po_qty_picked: 0 }, got)).toBe(2);
+  });
+
+  test('RECEIVED holds what was received; an open PO over-received holds the received count', async () => {
+    const sb = fakeSb({ purchase_order_items: [poLine('l-013503', 2, 'RECEIVED', 1, 2), poLine('l-013503', 1, 'PARTIALLY_RECEIVED', 1, 2)] });
+    expect((await loadBoundOrderedQty(sb, 1, [pillow])).get('l-013503')).toBe(4);
+  });
+
+  test("a consolidated PO line counts by its allocation slices, capped at the line's units", async () => {
+    const stock = poLine(null, 4, 'SUBMITTED');
+    const closed = poLine(null, 4, 'CLOSED', 1, 1);
+    const sb = fakeSb({
+      purchase_order_items: [stock, closed],
+      purchase_order_item_allocations: [slice(stock, 'l-013503', 2), slice(stock, 'l-other', 2), slice(closed, 'l-013503', 3)],
+    });
+    expect((await loadBoundOrderedQty(sb, 1, [pillow])).get('l-013503')).toBe(3);
+  });
+
+  test("slices supersede the PO line's own so_item_id — a reopened PO whose slices moved away holds nothing for it", async () => {
+    const consolidated = poLine('l-013503', 3, 'SUBMITTED');
+    const sb = fakeSb({
+      purchase_order_items: [consolidated],
+      purchase_order_item_allocations: [slice(consolidated, 'l-other', 3)],
+    });
+    const got = await loadBoundOrderedQty(sb, 1, [pillow]);
+    expect(got.get('l-013503') ?? 0).toBe(0);
   });
 
   test('a pooled line is not read at all — its cap stays po_qty_picked', async () => {
@@ -75,17 +113,5 @@ describe('boundAwarePicked', () => {
   test('never LOWERS the recorded pick count', () => {
     const row = { id: 'x', qty: 5, po_qty_picked: 4 };
     expect(boundAwarePicked(row, new Map([['x', 2]]))).toBe(4);
-  });
-});
-
-describe('loadBoundIncomingQty', () => {
-  test('ordered less received, on live PO lines only (the dead-stock report: what the PO will still bring)', async () => {
-    const sb = fakeSb({ purchase_order_items: [
-      { ...poLine('l-1', 3, 'SUBMITTED'), received_qty: 1 },
-      { ...poLine('l-1', 2, 'CANCELLED'), received_qty: 0 },
-      { ...poLine('l-1', 1, 'APPROVED'), received_qty: 1 },
-    ] });
-    const got = await loadBoundIncomingQty(sb, 1, [{ id: 'l-1', item_group: 'bedframe', item_code: 'JAGER-(Q)' }]);
-    expect(got.get('l-1')).toBe(2);
   });
 });

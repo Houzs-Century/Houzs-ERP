@@ -1,7 +1,7 @@
 /* Procurement Overview, period edition (owner, 2026-10-17): every figure
    follows the period; "open" and "late" are as of the period's last day. */
 import { describe, expect, test } from 'vitest';
-import { stockScopeKeeps, procurementPeriod, deadStock, turnoverAndSellers, variantMatches, type PLine, type DemandLine } from '../src/scm/lib/procurement-period';
+import { stockScopeKeeps, procurementPeriod, deadStock, turnoverAndSellers, type PLine } from '../src/scm/lib/procurement-period';
 
 const line = (o: Partial<PLine>): PLine => ({
   poId: 'p1', poNumber: 'PO-1', poDate: '2026-10-02', supplier: 'HOOKKA', category: 'BEDFRAME',
@@ -120,62 +120,45 @@ describe('procurement period', () => {
   });
 
   const row = (warehouse: string, kind: 'warehouse' | 'service' | 'display' | 'others', itemCode: string, variantKey: string, qty: number, unitSen: number, lastOut: string | null = null) =>
-    ({ warehouseId: warehouse, warehouse, kind, category: 'MATTRESS', itemCode, variantKey, name: null, qty, valueSen: qty * unitSen, lastOut, firstMove: '2025-01-01' });
+    ({ warehouse, kind, category: 'MATTRESS', itemCode, variantKey, name: null, qty, valueSen: qty * unitSen, lastOut, firstMove: '2025-01-01' });
   const D = '2026-10-17';
-  const want = (warehouseId: string, itemCode: string, variantKey: string, qty: number, dated: boolean, o: Partial<DemandLine> = {}): DemandLine =>
-    ({ warehouseId, itemCode, variantKey, qty, dated, match: 'exact', tier: 'open', ...o });
 
   test('no open order wants it: all of it is dead, wherever it is, with no days of outflow off', () => {
-    const r = deadStock([row('KL', 'warehouse', 'P', '', 20, 100, '2026-10-16'), row('KL', 'warehouse', 'C', '', 1, 500)], D, [], () => true);
+    const r = deadStock([row('KL', 'warehouse', 'P', '', 20, 100, '2026-10-16'), row('KL', 'warehouse', 'C', '', 1, 500)], D, new Map(), () => true);
     expect(r).toMatchObject({ deadSen: 2500, deadSkus: 2, bufferSen: 0 });
   });
 
   test("buffer, the owner's example: 30 on hand, 5 on dated orders, 25 undated -> 25 at cost", () => {
-    const r = deadStock([row('KL', 'warehouse', 'M', 'size=Q', 30, 1000_00)], D, [want('KL', 'M', 'size=Q', 5, true), want('KL', 'M', 'size=Q', 25, false)], () => true);
-    expect(r.bufferTop[0]).toMatchObject({ bufferQty: 25, valueSen: 25 * 1000_00, scheduled: 5, unscheduled: 25 });
+    const r = deadStock([row('KL', 'warehouse', 'M', 'size=Q', 30, 1000_00)], D, new Map([['M|size=Q', { scheduled: 5, unscheduled: 25 }]]), () => true);
+    expect(r.bufferTop[0]).toMatchObject({ bufferQty: 25, valueSen: 25 * 1000_00 });
     expect(r.deadSen).toBe(0);
   });
 
   test('matched by variant: an order for fabric X does not take fabric Y', () => {
     const r = deadStock([row('KL', 'warehouse', 'BF', 'fabric=X', 10, 100), row('KL', 'warehouse', 'BF', 'fabric=Y', 2, 100)], D,
-      [want('KL', 'BF', 'fabric=X', 3, true), want('KL', 'BF', 'fabric=X', 4, false)], () => true);
+      new Map([['BF|fabric=X', { scheduled: 3, unscheduled: 4 }]]), () => true);
     /* X: 3 needed, 4 buffer, 3 dead. Y: no order, 2 dead. */
     expect(r).toMatchObject({ bufferSen: 400, deadSen: 500 });
   });
 
-  test('(b) a line only takes stock in its own warehouse: KL stock does not serve a PJ order', () => {
-    const r = deadStock([row('KL', 'warehouse', 'M', '', 4, 100), row('PJ', 'warehouse', 'M', '', 1, 100)], D, [want('PJ', 'M', '', 3, true)], () => true);
-    expect(Object.fromEntries(r.byWarehouse.map((w) => [w.key, w.deadSen]))).toEqual({ KL: 400, PJ: 0 });
-  });
-
-  test('(b) showroom / display / service stock is never needed (no line can draw it), so it is dead; the location filter hides it', () => {
+  test("the owner's display case: orders want 10, the warehouse holds 15, so service and display stock is dead", () => {
     const rows = [row('KL WH', 'warehouse', 'S', '', 15, 100), row('KL SVC', 'service', 'S', '', 2, 100), row('KL DSP', 'display', 'S', '', 2, 100)];
-    const all = deadStock(rows, D, [want('KL WH', 'S', '', 17, true)], () => true);
-    expect(Object.fromEntries(all.byWarehouse.map((w) => [w.key, w.deadSen]))).toEqual({ 'KL WH': 0, 'KL SVC': 200, 'KL DSP': 200 });
-    expect(deadStock(rows, D, [want('KL WH', 'S', '', 17, true)], (x) => x.kind === 'warehouse')).toMatchObject({ deadSen: 0 });
+    const demand = new Map([['S|', { scheduled: 10, unscheduled: 0 }]]);
+    const all = deadStock(rows, D, demand, () => true);
+    expect(Object.fromEntries(all.byWarehouse.map((w) => [w.key, w.deadSen]))).toEqual({ 'KL WH': 500, 'KL SVC': 200, 'KL DSP': 200 });
+    /* Display picked alone: still dead - the warehouse fills the orders first. */
+    expect(deadStock(rows, D, demand, (r) => r.kind === 'display')).toMatchObject({ totalSen: 200, deadSen: 200, bufferSen: 0 });
   });
 
-  test('held units come first, then dated, then undated; the picked locations add up to All', () => {
-    const rows = [row('WH', 'warehouse', 'M', '', 3, 100), row('WH2', 'warehouse', 'M', '', 2, 100)];
-    const demand = [want('WH', 'M', '', 2, false), want('WH', 'M', '', 2, false, { tier: 'held' }), want('WH2', 'M', '', 1, true)];
-    const r = deadStock(rows, D, demand, () => true);
-    /* WH: 2 held (undated -> buffer) + 1 of the open undated (buffer); WH2: 1 needed, 1 dead. */
-    expect(Object.fromEntries(r.byWarehouse.map((w) => [w.key, [w.bufferSen, w.deadSen]]))).toEqual({ WH: [300, 0], WH2: [0, 100] });
-    const sum = ['WH', 'WH2'].map((k) => deadStock(rows, D, demand, (x) => x.warehouse === k)).reduce((a, x) => ({ d: a.d + x.deadSen, b: a.b + x.bufferSen }), { d: 0, b: 0 });
+  test('orders take the warehouse, then service, then display; dated orders before undated, the rest dead', () => {
+    const rows = [row('WH', 'warehouse', 'M', '', 3, 100), row('SVC', 'service', 'M', '', 2, 100), row('DSP', 'display', 'M', '', 2, 100)];
+    /* 7 in the pool: 3 dated (warehouse), 3 undated (service 2 + display 1) -> buffer 3, dead 1 at display. */
+    const r = deadStock(rows, D, new Map([['M|', { scheduled: 3, unscheduled: 3 }]]), () => true);
+    const by = Object.fromEntries(r.byWarehouse.map((w) => [w.key, [w.bufferSen, w.deadSen]]));
+    expect(by).toEqual({ WH: [0, 0], SVC: [200, 0], DSP: [100, 100] });
+    /* The picked locations add up to All. */
+    const sum = (['warehouse', 'service', 'display'] as const).map((k) => deadStock(rows, D, new Map([['M|', { scheduled: 3, unscheduled: 3 }]]), (x) => x.kind === k))
+      .reduce((a, x) => ({ d: a.d + x.deadSen, b: a.b + x.bufferSen }), { d: 0, b: 0 });
     expect(sum).toEqual({ d: r.deadSen, b: r.bufferSen });
-  });
-
-  test('(c) blank-variant stock is never taken by a hard-bound line still waiting, and is marked No variant', () => {
-    const bf = (variantKey: string, qty: number) => ({ ...row('KL', 'warehouse', 'JAGER-(Q)', variantKey, qty, 100), category: 'BEDFRAME' });
-    const r = deadStock([bf('', 2), bf('colour=GREY', 1)], D, [want('KL', 'JAGER-(Q)', 'colour=GREY', 3, true, { match: 'canonical_nonblank' })], () => true);
-    expect(r.top).toHaveLength(1);
-    expect(r.top[0]).toMatchObject({ variantKey: '', qty: 2, noVariant: true });
-  });
-
-  test('variant rules: exact, canonical, canonical non-blank', () => {
-    expect(variantMatches('exact', 'size=Q', 'size=Q')).toBe(true);
-    expect(variantMatches('exact', '', '')).toBe(true);
-    expect(variantMatches('canonical', '', '')).toBe(true);
-    expect(variantMatches('canonical_nonblank', '', '')).toBe(false);
   });
 });

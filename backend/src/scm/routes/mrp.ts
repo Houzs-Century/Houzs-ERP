@@ -64,7 +64,7 @@
 import { Hono } from 'hono';
 import { canonicalVariantKey, computeVariantKey, buildVariantSummary, isServiceLine, splitSofaCode, effectiveDelivery, effectiveSoDelivery, type VariantAttrs } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
-import { soDeliverableRemaining } from './delivery-orders-mfg';
+import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { activeCompanyId } from '../lib/companyScope';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { resolveLineWarehouseId, type SoWarehouseMasters } from '../lib/so-warehouse';
@@ -104,6 +104,10 @@ import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mr
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
 import { bindHardBoundBatches, heldQtyOf, loadHardBoundBatchInputs, type BatchBind } from '../lib/hard-bound-batch-binding';
+import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
+import { isOwnBatchPo, ownBatchClaims } from '../lib/pooled-own-batch';
+import { sofaSetKey } from '../shared/sofa-set-identity';
+import type { SofaBatchStock } from '../lib/sofa-set-coverage';
 import { loadNonSellingWarehouses, warehouseCanPromise } from '../lib/non-selling-warehouse';
 import { variantTrackedCompany } from '../lib/binding-mode';
 
@@ -527,7 +531,7 @@ export async function computeMrp(
     const docBatches: string[][] = [];
     for (let i = 0; i < demandDocNos.length; i += 200) docBatches.push(demandDocNos.slice(i, i + 200));
     const out = new Map<string, number>();
-    for (const part of await mapBounded(docBatches, MRP_READ_CONCURRENCY, (batch) => soDeliverableRemaining(sb, batch))) {
+    for (const part of await mapBounded(docBatches, MRP_READ_CONCURRENCY, (batch) => soDeliveredCounts(sb, batch))) {
       for (const [soItemId, d] of part) out.set(soItemId, d.delivered);
     }
     return out;
@@ -762,21 +766,48 @@ export async function computeMrp(
      (showroom transfer, repair return, write-off) nor asks to buy goods a freed
      batch already covers. */
   const bindByLine = new Map<string, BatchBind>();
+  const isSofaDemand = (d: DemandRow): boolean =>
+    (prodByCode.get(d.item_code)?.category ?? (String(d.item_group ?? '').toUpperCase().includes('SOFA') ? 'SOFA' : null)) === 'SOFA';
   if (boundCompany) {
     const nonSelling: ReadonlySet<string> = new Set((await loadNonSellingWarehouses(sb)).keys());
-    const isSofaDemand = (d: DemandRow): boolean =>
-      (prodByCode.get(d.item_code)?.category ?? (String(d.item_group ?? '').toUpperCase().includes('SOFA') ? 'SOFA' : null)) === 'SOFA';
     const boundDemand = demand.filter((d) => isHardBoundLine(d.item_group, d.item_code) || isSofaDemand(d));
-    const hb = await loadHardBoundBatchInputs(sb, boundDemand.map((d) => d.item_code), (wh) => warehouseCanPromise(wh, nonSelling));
+    const hb = await loadHardBoundBatchInputs(sb, boundDemand.map((d) => d.item_code), (wh) => warehouseCanPromise(wh, nonSelling), boundDemand.map((d) => String(d.id)));
+    const poQtyOf = (d: DemandRow): number => Math.max(0, (hb.poQtyBySoItem.get(String(d.id)) ?? 0) - deliveredOf(String(d.id)));
+    const deliveryDateOf = (d: DemandRow): string | null =>
+      (d.so ? effectiveSoDelivery({ customer_delivery_date: d.so.customer_delivery_date, amended_delivery_date: d.so.amended_delivery_date }) : null);
+    /* Houzs sofa SETS bind as a set (owner 2026-12-02, 1A), the same function
+       the stored allocator runs (lib/houzs-sofa-set-binding.ts). */
+    const sets = new Map<string, DemandRow[]>();
+    for (const d of boundDemand) {
+      if (!isSofaDemand(d)) continue;
+      const k = `${d.warehouse_id ?? WH_NONE}|${sofaSetKey(d.doc_no, d.item_code)}`;
+      sets.set(k, [...(sets.get(k) ?? []), d]);
+    }
+    const setBinds = bindHouzsSofaSets({
+      sets: [...sets.entries()].map(([key, g]) => ({
+        key, docNo: g[0]!.doc_no, deliveryDate: deliveryDateOf(g[0]!), warehouseId: g[0]!.warehouse_id ?? null,
+        lines: g.map((d) => ({
+          id: String(d.id), itemCode: d.item_code, variantKey: variantKeyOf(d.item_group, d.variants), need: effQtyOf(d),
+          ownBatches: hb.ownBatchesBySoItem.get(String(d.id)) ?? [], currentBatch: d.allocated_batch_no ?? null,
+          heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null), poQty: poQtyOf(d),
+        })),
+      })),
+      lots: hb.lots,
+      freeCap: hb.freeCap,
+      poBatches: hb.poBatches,
+    });
+    for (const [id, b] of setBinds) bindByLine.set(id, b);
     const binds = bindHardBoundBatches({
       lines: boundDemand
+        .filter((d) => !isSofaDemand(d))
         .map((d) => ({
           id: String(d.id), docNo: d.doc_no,
-          deliveryDate: d.so ? effectiveSoDelivery({ customer_delivery_date: d.so.customer_delivery_date, amended_delivery_date: d.so.amended_delivery_date }) : null,
+          deliveryDate: deliveryDateOf(d),
           itemCode: d.item_code, variantKey: variantKeyOf(d.item_group, d.variants), warehouseId: d.warehouse_id ?? null,
           need: effQtyOf(d), ownBatches: hb.ownBatchesBySoItem.get(String(d.id)) ?? [],
           currentBatch: d.allocated_batch_no ?? null,
           heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null),
+          poQty: poQtyOf(d),
         })),
       lots: hb.lots,
       freeCap: hb.freeCap,
@@ -823,6 +854,37 @@ export async function computeMrp(
       ?? (d as unknown as Record<string, string | null>).allocatedBatchNo ?? null,
     remainingQty: effQtyOf(d),
   })));
+  /* COMPANY 2 LINKED LINES (owner 2026-12-02, 3A): pooled on goods on hand; a
+     line's own PO batch on hand is claimed ahead of the date walk, the same
+     claim the stored allocator makes (lib/pooled-own-batch.ts). The claim rides
+     the bucket reserve, so it never exceeds what the bucket holds. */
+  let batchedLots: SofaBatchStock | null = null;
+  if (!boundCompany) {
+    const ownPos = new Map<string, string[]>();
+    for (const r of (poRaw ?? []) as unknown as PoLineRow[]) {
+      if (!r.so_item_id || !r.po || !isOwnBatchPo(r.po.status, r.received_qty)) continue;
+      const sid = String(r.so_item_id);
+      ownPos.set(sid, [...new Set([...(ownPos.get(sid) ?? []), r.po.po_number])]);
+    }
+    const owners = demand.filter((d) => ownPos.has(String(d.id)) && isHardBoundLine(d.item_group, d.item_code) && !isSofaDemand(d));
+    if (owners.length > 0) {
+      const sofaCodes = demand.filter(isSofaDemand).map((d) => d.item_code);
+      batchedLots = await loadSofaBatchStock(sb, [...new Set([...owners.map((d) => d.item_code), ...sofaCodes])]);
+      const claims = ownBatchClaims(owners.map((d) => ({
+        id: String(d.id), docNo: d.doc_no,
+        deliveryDate: d.so ? effectiveSoDelivery({ customer_delivery_date: d.so.customer_delivery_date, amended_delivery_date: d.so.amended_delivery_date }) : null,
+        warehouseId: d.warehouse_id ?? null, itemCode: d.item_code, variantKey: variantKeyOf(d.item_group, d.variants),
+        need: effQtyOf(d), ownBatches: ownPos.get(String(d.id)) ?? [],
+      })), batchedLots);
+      for (const d of owners) {
+        const q = claims.get(String(d.id)) ?? 0;
+        if (q <= 0) continue;
+        const bk = bucketOf(d.warehouse_id ?? null, d.item_code, variantKeyOf(d.item_group, d.variants));
+        batchClaims.qtyByLine.set(d.id, (batchClaims.qtyByLine.get(d.id) ?? 0) + q);
+        batchClaims.qtyByBucket.set(bk, (batchClaims.qtyByBucket.get(bk) ?? 0) + q);
+      }
+    }
+  }
 
   const supplierNameById = new Map<string, string>();
   if (poSupplierIds.size > 0) {
@@ -1186,7 +1248,7 @@ export async function computeMrp(
           if (front.qtyLeft <= 0) queue.shift();
         }
         const bound = bindByLine.get(d.id);
-        sofaPlanByLine.set(d.id, { fromStock, need, poNumber, poEta, poSupplierId, batchNo: bound?.via === 'free' ? bound.batchNo : poNumber });
+        sofaPlanByLine.set(d.id, { fromStock, need, poNumber, poEta, poSupplierId, batchNo: bound && bound.qtyReady > 0 ? bound.batchNo : poNumber });
       }
     }
   } else if (sofaByKey.size > 0) {
@@ -1204,7 +1266,7 @@ export async function computeMrp(
         });
       }
     }
-    const lots = await loadSofaBatchStock(sb, [...new Set(setLines.map((l) => l.code))]);
+    const lots = batchedLots ?? await loadSofaBatchStock(sb, [...new Set(setLines.map((l) => l.code))]);
     /* A bucket's OWN PO lines only (no '' fallback — owner 2026-08-16), cloned
        so the walk's decrements never touch the shared map. */
     const poByBucket = new Map<string, SofaSetPoSupply[]>();

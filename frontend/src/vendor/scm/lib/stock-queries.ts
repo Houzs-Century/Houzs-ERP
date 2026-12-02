@@ -116,6 +116,7 @@ export type StockAdjustmentLine = {
   qty: number;
   reason_code: string | null;
   notes: string | null;
+  rack_id?: string | null;
 };
 
 export type StockAdjustmentDoc = {
@@ -145,6 +146,7 @@ export type StockAdjustmentLineInput = {
   batchNo?: string | null;
   variantKey?: string | null;
   unitCostSen?: number;
+  rackId?: string | null;
 };
 
 export function useStockAdjustments(opts?: { warehouseId?: string; dateFrom?: string; dateTo?: string }) {
@@ -313,6 +315,7 @@ export type StockTransferItemInput = {
   variantKey?: string;
   qty: number;
   notes?: string;
+  rackId?: string | null;
 };
 
 export type CreateStockTransferInput = {
@@ -481,7 +484,7 @@ export type StockTakeDetail = {
   take: StockTakeRow;
   lines: StockTakeLine[];
   adjustments?: StockTakeAdjustment[];
-  /* The formal Stock Adjustment document this take booked (owner 2026-11-20) —
+  /* The formal Stock Adjustment document this take booked (owner 2026-11-20) â€”
      the take links to it instead of a stock card. Null for a take posted before
      this feature (or until a backfill mints one). */
   adjustment?: { id: string; adjustment_no: string } | null;
@@ -576,7 +579,7 @@ export function useUpdateStockTakeLines() {
 
 /* Post result. A within-limit count (or any supervisor post) books immediately
    and carries `movementsWritten`. A non-supervisor's over-limit count instead
-   comes back with `pendingApproval: true` and the breached `itemCodes` — no
+   comes back with `pendingApproval: true` and the breached `itemCodes` â€” no
    stock moved; a supervisor must /approve it (owner 2026-11-20). */
 export type PostStockTakeResult = {
   take: StockTakeRow;
@@ -664,7 +667,7 @@ export function useCancelStockTake() {
   });
 }
 
-/* Reopen a CANCELLED take → OPEN, re-snapshotting its lines to current stock
+/* Reopen a CANCELLED take â†’ OPEN, re-snapshotting its lines to current stock
    (owner 2026-11-23). `lineCount` is how many lines the fresh snapshot holds. */
 export function useReopenStockTake() {
   const qc = useQueryClient();

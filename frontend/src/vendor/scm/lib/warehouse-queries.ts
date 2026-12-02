@@ -158,6 +158,7 @@ export type StockInBody = {
   qty?: number;
   notes?: string;
   reason?: string;
+  variantKey?: string;
 };
 
 export function useStockIn() {

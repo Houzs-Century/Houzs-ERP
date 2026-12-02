@@ -163,7 +163,7 @@ export async function soConvertedPos(
   if (docs.length === 0) return out;
 
   try {
-    const links = await soPoLinks(sb, docs, companyId);
+    const links = await soPoLinks(sb, docs, companyId, 'drop');
     if (!links) return out;
     const byDoc = new Map<string, Map<string, SoConvertedPo>>();
     for (const l of links) {
@@ -181,11 +181,11 @@ export async function soConvertedPos(
   }
 }
 
-export type SoPoLink = { so: { doc_no: string }; po: { id: string; po_number: string | null } };
+export type SoPoLink = { so: { doc_no: string }; po: { id: string; po_number: string | null; status: string | null } };
 
 /**
- * Every PO line raised against these SOs' lines on a PO that is not CANCELLED,
- * with the line's doc_no and its PO head, in ONE embedded read per doc batch. It replaced a three-step walk
+ * Every PO line raised against these SOs' lines, with the line's doc_no and its
+ * PO head; `cancelled` 'drop' leaves out CANCELLED POs, in ONE embedded read per doc batch. It replaced a three-step walk
  * (SO lines by doc_no, PO lines by line id, POs by id) that made 146,906
  * requests on 27 Nov 2026 (Supabase egress review, 2 Dec 2026).
  * `companyId` null = every company; a number scopes all three tables.
@@ -196,12 +196,13 @@ export async function soPoLinks(
   sb: any,
   docs: string[],
   companyId: number | null,
+  cancelled: 'keep' | 'drop',
 ): Promise<SoPoLink[] | null> {
   const r = await chunkIn<SoPoLink>(docs, (part, from, to) => {
     let q = sb.from('purchase_order_items')
-      .select('so:mfg_sales_order_items!inner(doc_no), po:purchase_orders!inner(id, po_number)')
-      .in('so.doc_no', part)
-      .neq('po.status', 'CANCELLED');
+      .select('so:mfg_sales_order_items!inner(doc_no), po:purchase_orders!inner(id, po_number, status)')
+      .in('so.doc_no', part);
+    if (cancelled === 'drop') q = q.neq('po.status', 'CANCELLED');
     if (companyId != null) q = q.eq('company_id', companyId).eq('so.company_id', companyId).eq('po.company_id', companyId);
     return q.order('id').range(from, to);
   });

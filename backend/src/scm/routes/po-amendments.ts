@@ -27,6 +27,7 @@ import {
   requireActiveCompanyId,
   stampCompany,
 } from '../lib/companyScope';
+import { badgeCountViaSql, countSql, statusCountSql } from '../lib/badge-counts-sql';
 import { deferScmAfterCommit, runScmPgCommand } from '../lib/pg-supabase-transaction';
 import { dateOrNull } from '../lib/date-coerce';
 import { refuseWithoutWriting } from '../lib/no-write-refusal';
@@ -95,6 +96,8 @@ poAmendments.get('/pending-count', async (c) => {
   /* Literal holder only — see the SO twin. The `*` wildcard opens every gate but
      does not make the work yours (owner 2026-09-09). */
   if (!holdsHouzsPermLiterally(c, 'scm.po_amendment.approve')) return c.json({ count: 0 });
+  const viaSql = await badgeCountViaSql(c, (sql, co) => countSql(sql, statusCountSql('po_amendments', 'REQUESTED'), co));
+  if (viaSql != null) return c.json({ count: viaSql });
   const sb = c.get('supabase');
   try {
     const { data, error } = await scopeToCompany(

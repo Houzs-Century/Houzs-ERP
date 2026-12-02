@@ -46,7 +46,8 @@ export type WorkedOutSources = {
  *          adjustment — the PO bound to the line's SO line (latest live one).
  *   Rack = the operator's picked rack, else the rack this DO stocked the goods out
  *          of, else the racks the line's source PO(s) were received onto in its
- *          ship-from warehouse (do-line-racks.ts).
+ *          ship-from warehouse, else any rack of that warehouse holding the item
+ *          now, same variant first (do-line-racks.ts).
  * A line's dispatch stamp (delivery_order_items.shipped_from) is NOT read here:
  * each reader lets a fitting stamp win and marks everything else worked out.
  *
@@ -98,6 +99,7 @@ export async function resolveWorkedOutSources(
     const racks = racksForDoLine(doRacks, {
       warehouseId: lineWh.get(l.id) ?? null,
       itemCode: l.item_code,
+      variantKey: computeVariantKey(l.item_group ?? null, l.variants ?? null),
       rackId: l.rack_id,
       sourcePos,
     }, shippedByDo && doNo ? (shippedByDo.get(doNo) ?? null) : null);

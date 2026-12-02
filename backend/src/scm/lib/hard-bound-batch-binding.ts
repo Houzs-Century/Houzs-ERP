@@ -11,11 +11,17 @@
 // Owner rulings, 2026-12-01 and 2026-12-02:
 //   · "Houzs keeps its batch no, but it is hard binding."
 //   · "Hard binding is the top rule. Below it, the 2990 rule applies."
+//   · "Once converted to a PO it is hard binding, from start to finish."
+//     So the units a live purchase order holds for the line (poQty) wait for
+//     that PO: the pool covers only what no PO holds, and goods the line held
+//     softly before the PO was raised go back to the pool the same sweep.
+//     Callers pass poQty net of units already delivered (a delivered unit is
+//     taken to be a PO unit), so a partly delivered line still reaches the pool.
 //
 // So a line is READY only from goods that are ON HAND in its own (selling)
 // warehouse, under its own item code:
 //   1. its OWN batch first: the PO number of a received purchase-order line
-//      linked to it, under its exact variant. Capped by the batch's open lots,
+//      linked to it, under its own variant (canonical key). Capped by the batch's open lots,
 //      so a unit transferred to a showroom, repair-returned or adjusted out no
 //      longer lights the line, and a spec change after receipt does not either.
 //   2. then, for whatever its own batch does not cover, the POOL, as 2990
@@ -26,8 +32,12 @@
 //      stock, transfer in, goods back from a return). Matched on the canonical
 //      variant key, which must be NON-BLANK on both sides: blank never matches
 //      (docs/bugs/0572: blank-variant migrated stock lit HC-SO-013253 JAGER-(Q)
-//      with no PO). A lot of a company-1 PO batch is pooled only up to that PO's
-//      free received qty, so a live owner of the batch is never robbed. A line
+//      with no PO). A lot of a company-1 PO batch is pooled only up to what is
+//      free of it NOW: its free received qty, and never more than its on-hand
+//      units beyond what every live owner of the batch still needs (qty less
+//      delivered), whether or not that owner is in this sweep. So a free unit
+//      that already shipped does not leave a live owner's unit poolable, and a
+//      live owner of the batch is never robbed. A line
 //      standing only on pooled goods carries the first batch it draws in
 //      allocated_batch_no (null for un-batched goods).
 // Oldest order first (effective delivery date, then doc no, then line id); one
@@ -37,7 +47,8 @@
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
 import { canonicalVariantKey } from '../shared';
 import { SO_LINK_DEAD_STATUSES } from './release-so-po-allocations';
-import { chunkIn } from './paginate-all';
+import { doCountsAsDelivered } from '../shared/do-shipped-states';
+import { chunkIn, paginateAll } from './paginate-all';
 
 export type BindLine = {
   id: string;
@@ -50,6 +61,7 @@ export type BindLine = {
   ownBatches: readonly string[];
   currentBatch: string | null;
   heldQty: number;
+  poQty: number;
 };
 
 export type BatchLot = {
@@ -104,11 +116,14 @@ export function bindHardBoundBatches(input: {
   const remaining = new Map<string, number>();
   const receivedAt = new Map<string, string>();
   const poolKeysAt = new Map<string, Map<string, Set<string>>>();
+  const ownLotKeysByCanonical = new Map<string, Set<string>>();
   for (const l of input.lots) {
     if (!(l.qty > 0)) continue;
     const batch = l.batchNo ?? '';
     const k = lotKey(l.warehouseId, batch, l.itemCode, l.variantKey);
     remaining.set(k, (remaining.get(k) ?? 0) + l.qty);
+    const ok = lotKey(l.warehouseId, batch, l.itemCode, canonicalVariantKey(l.variantKey));
+    (ownLotKeysByCanonical.get(ok) ?? ownLotKeysByCanonical.set(ok, new Set()).get(ok)!).add(k);
     const prev = receivedAt.get(batch);
     if (prev === undefined || (l.receivedAt && l.receivedAt < prev)) receivedAt.set(batch, l.receivedAt);
     if (isBlankVariantKey(l.variantKey)) continue;
@@ -118,6 +133,7 @@ export function bindHardBoundBatches(input: {
   }
   const cap = new Map(input.freeCap);
   const ordered = [...input.lines].sort(compareBindPriority);
+  const poolLeft = new Map(ordered.map((l) => [l.id, Math.max(0, l.need - Math.min(Math.max(0, Number(l.poQty) || 0), l.need))]));
   const out = new Map<string, BatchBind>();
 
   for (const line of ordered) {
@@ -128,13 +144,15 @@ export function bindHardBoundBatches(input: {
         (a === line.currentBatch ? -1 : b === line.currentBatch ? 1 : a.localeCompare(b, undefined, { numeric: true })));
       for (const b of own) {
         if (got >= line.need) break;
-        const k = lotKey(line.warehouseId, b, line.itemCode, line.variantKey);
-        const have = remaining.get(k) ?? 0;
-        if (have <= 0) continue;
-        const take = Math.min(have, line.need - got);
-        remaining.set(k, have - take);
-        got += take;
-        first ??= b;
+        for (const k of ownLotKeysByCanonical.get(lotKey(line.warehouseId, b, line.itemCode, canonicalVariantKey(line.variantKey))) ?? []) {
+          if (got >= line.need) break;
+          const have = remaining.get(k) ?? 0;
+          if (have <= 0) continue;
+          const take = Math.min(have, line.need - got);
+          remaining.set(k, have - take);
+          got += take;
+          first ??= b;
+        }
       }
     }
     out.set(line.id, { qtyReady: got, batchNo: first, via: got > 0 ? 'own' : null });
@@ -189,6 +207,7 @@ export function bindHardBoundBatches(input: {
   const credit = (line: BindLine, took: number, first: string | null | undefined): void => {
     const cur = out.get(line.id)!;
     if (took <= 0) return;
+    poolLeft.set(line.id, (poolLeft.get(line.id) ?? 0) - took);
     out.set(line.id, cur.qtyReady > 0
       ? { qtyReady: cur.qtyReady + took, batchNo: cur.batchNo, via: cur.via ?? 'free' }
       : { qtyReady: took, batchNo: first ?? null, via: 'free' });
@@ -200,7 +219,7 @@ export function bindHardBoundBatches(input: {
      line whose carried batch is its own PO has no soft claim to keep. */
   for (const line of ordered) {
     const cur = out.get(line.id)!;
-    const keep = Math.min(line.heldQty, line.need) - cur.qtyReady;
+    const keep = Math.min(Math.min(line.heldQty, line.need) - cur.qtyReady, poolLeft.get(line.id) ?? 0);
     if (keep <= 0) continue;
     if (line.currentBatch && line.ownBatches.includes(line.currentBatch)) continue;
     const { took, first } = drawPool(line, keep, line.currentBatch ?? '');
@@ -209,7 +228,9 @@ export function bindHardBoundBatches(input: {
   for (const line of ordered) {
     const cur = out.get(line.id)!;
     if (!(line.need > 0) || cur.qtyReady >= line.need) continue;
-    const { took, first } = drawPool(line, line.need - cur.qtyReady, undefined);
+    const want = Math.min(line.need - cur.qtyReady, poolLeft.get(line.id) ?? 0);
+    if (want <= 0) continue;
+    const { took, first } = drawPool(line, want, undefined);
     credit(line, took, first);
   }
   return out;
@@ -230,15 +251,55 @@ export type HardBoundBatchInputs = {
   freeCap: Map<string, number>;
   poBatches: Set<string>;
   ownBatchesBySoItem: Map<string, string[]>;
+  poQtyBySoItem: Map<string, number>;
 };
 
-type LinkedLine = { id: string; cancelled: boolean | null; so: { status: string | null } | Array<{ status: string | null }> | null };
+type LinkedLine = {
+  id: string; cancelled: boolean | null; qty?: number | null;
+  so: { status: string | null } | Array<{ status: string | null }> | null;
+  dos?: Array<{ qty: number | null; do: { status: string | null } | Array<{ status: string | null }> | null }> | null;
+};
 
 const isDead = (l: LinkedLine | undefined): boolean => {
   if (!l) return false;
   const so = Array.isArray(l.so) ? l.so[0] : l.so;
   return l.cancelled === true || SO_LINK_DEAD_STATUSES.has(String(so?.status ?? '').toUpperCase());
 };
+
+/** Units a live line still needs: qty less what its delivered DOs carried.
+ *  Infinity when qty is unknown, so the caller reserves the whole receipt. */
+export const stillOwedOf = (l: Pick<LinkedLine, 'qty' | 'dos'>): number => {
+  const qty = Number(l.qty);
+  if (l.qty == null || !Number.isFinite(qty)) return Infinity;
+  let delivered = 0;
+  for (const d of l.dos ?? []) {
+    const doRow = Array.isArray(d.do) ? d.do[0] : d.do;
+    if (doRow && doCountsAsDelivered(doRow.status)) delivered += Math.max(0, Number(d.qty ?? 0));
+  }
+  return Math.max(0, qty - delivered);
+};
+
+/** PURE. The pool cap of each company-1 PO batch + item code: its free
+ *  received qty, never more than the units of it on hand in selling warehouses
+ *  beyond what live owners still need (`owed`), so a free unit that already
+ *  shipped cannot leave an owner's unit poolable. */
+export function capFreeBatches(
+  freeReceived: ReadonlyMap<string, number>,
+  owed: ReadonlyMap<string, number>,
+  lots: readonly BatchLot[],
+): Map<string, number> {
+  const onHand = new Map<string, number>();
+  for (const l of lots) {
+    if (!l.batchNo || !(l.qty > 0)) continue;
+    const k = freeBatchKey(l.batchNo, l.itemCode);
+    onHand.set(k, (onHand.get(k) ?? 0) + l.qty);
+  }
+  const out = new Map<string, number>();
+  for (const [k, free] of freeReceived) {
+    out.set(k, Math.max(0, Math.min(free, (onHand.get(k) ?? 0) - (owed.get(k) ?? 0))));
+  }
+  return out;
+}
 
 /** The DB half, shared by the allocator and MRP. `itemCodes` are the bound
  *  lines' codes (only their lots can matter); `sellingOnly` drops lots in a
@@ -250,7 +311,9 @@ export async function loadHardBoundBatchInputs(
   sb: any,
   itemCodes: readonly string[],
   sellingOnly: (warehouseId: string) => boolean,
+  soItemIds: readonly string[],
 ): Promise<HardBoundBatchInputs> {
+  const poQtyBySoItem = await loadLinkedPoQty(sb, soItemIds);
   const { data: lotRows, error: lotErr } = await chunkIn<{
     warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number; received_at: string | null;
   }>([...new Set(itemCodes.filter(Boolean))], (batch, from, to) => sb.from('inventory_lots')
@@ -275,7 +338,7 @@ export async function loadHardBoundBatchInputs(
   const ownBatchesBySoItem = new Map<string, string[]>();
   const poBatches = new Set<string>();
   const batchNos = [...new Set(lots.map((l) => l.batchNo).filter((b): b is string => !!b))];
-  if (batchNos.length === 0) return { lots, freeCap, poBatches, ownBatchesBySoItem };
+  if (batchNos.length === 0) return { lots, freeCap, poBatches, ownBatchesBySoItem, poQtyBySoItem };
 
   const { data: poRows, error: poErr } = await chunkIn<{ id: string; po_number: string }>(batchNos, (batch, from, to) => sb
     .from('purchase_orders').select('id, po_number')
@@ -284,7 +347,7 @@ export async function loadHardBoundBatchInputs(
   if (poErr) throw new Error(`hard-bound PO load failed: ${poErr.message}`);
   const poNoById = new Map(poRows.map((p) => [String(p.id), String(p.po_number)]));
   for (const po of poNoById.values()) poBatches.add(po);
-  if (poNoById.size === 0) return { lots, freeCap, poBatches, ownBatchesBySoItem };
+  if (poNoById.size === 0) return { lots, freeCap, poBatches, ownBatchesBySoItem, poQtyBySoItem };
 
   const { data: poLineRows, error: poLineErr } = await chunkIn<{ id: string; purchase_order_id: string; item_code: string; so_item_id: string | null; received_qty: number | null }>(
     [...poNoById.keys()], (batch, from, to) => sb
@@ -317,14 +380,16 @@ export async function loadHardBoundBatchInputs(
 
   const soIds = [...new Set([...linked.map((r) => String(r.so_item_id)), ...[...sliceSoByPoLine.values()].flat()])];
   const { data: soRows, error: soErr } = await chunkIn<LinkedLine>(soIds, (batch, from, to) => sb
-    .from('mfg_sales_order_items').select('id, cancelled, so:mfg_sales_orders!inner(status)')
+    .from('mfg_sales_order_items').select('id, cancelled, qty, so:mfg_sales_orders!inner(status), dos:delivery_order_items(qty, do:delivery_orders(status))')
     .eq('company_id', HARD_BOUND_COMPANY_ID)
     .in('id', batch).order('id').range(from, to));
   if (soErr) throw new Error(`hard-bound SO line load failed: ${soErr.message}`);
   const soById = new Map(soRows.map((l) => [String(l.id), l]));
-  const addFree = (po: string, code: string, qty: number): void => {
+  const freeReceived = new Map<string, number>();
+  const owed = new Map<string, number>();
+  const addTo = (m: Map<string, number>, po: string, code: string, qty: number): void => {
     const k = freeBatchKey(po, code);
-    freeCap.set(k, (freeCap.get(k) ?? 0) + qty);
+    m.set(k, (m.get(k) ?? 0) + qty);
   };
   for (const r of linked) {
     const po = poNoById.get(String(r.purchase_order_id))!;
@@ -332,8 +397,9 @@ export async function loadHardBoundBatchInputs(
     const line = soById.get(sid);
     if (!line) continue;
     if (isDead(line)) {
-      addFree(po, r.item_code, Number(r.received_qty ?? 0));
+      addTo(freeReceived, po, r.item_code, Number(r.received_qty ?? 0));
     } else {
+      addTo(owed, po, r.item_code, Math.min(Number(r.received_qty ?? 0), stillOwedOf(line)));
       const own = ownBatchesBySoItem.get(sid) ?? [];
       if (!own.includes(po)) own.push(po);
       ownBatchesBySoItem.set(sid, own);
@@ -344,10 +410,73 @@ export async function loadHardBoundBatchInputs(
      slice naming a line this read cannot see counts as live, never as free. */
   for (const r of stockLines) {
     const slicedTo = sliceSoByPoLine.get(String(r.id)) ?? [];
-    if (slicedTo.some((sid) => { const l = soById.get(sid); return !l || !isDead(l); })) continue;
-    addFree(poNoById.get(String(r.purchase_order_id))!, r.item_code, Number(r.received_qty ?? 0));
+    const po = poNoById.get(String(r.purchase_order_id))!;
+    const received = Number(r.received_qty ?? 0);
+    if (slicedTo.some((sid) => { const l = soById.get(sid); return !l || !isDead(l); })) {
+      const still = [...new Set(slicedTo)].reduce((t, sid) => {
+        const l = soById.get(sid);
+        return t + (!l ? Infinity : isDead(l) ? 0 : stillOwedOf(l));
+      }, 0);
+      addTo(owed, po, r.item_code, Math.min(received, still));
+      continue;
+    }
+    addTo(freeReceived, po, r.item_code, received);
   }
-  return { lots, freeCap, poBatches, ownBatchesBySoItem };
+  for (const [k, n] of capFreeBatches(freeReceived, owed, lots)) freeCap.set(k, n);
+  return { lots, freeCap, poBatches, ownBatchesBySoItem, poQtyBySoItem };
+}
+
+const PO_NOT_SUPPLY = new Set(['CANCELLED', 'DRAFT']);
+const PO_FINISHED = new Set(['RECEIVED', 'CLOSED']);
+
+/** soItemId -> units its live purchase-order lines hold: ordered qty on an open
+ *  PO, received qty on a RECEIVED / CLOSED one (a short-closed remainder is not
+ *  coming), nothing on a CANCELLED or DRAFT one, the live set of
+ *  lib/bound-line-ordered.ts and MRP's PO_DEAD. A consolidated PO line's
+ *  allocation slices are the authoritative answer for it (0235), so a line
+ *  with slices counts by slice and not by its own so_item_id. Two whole-company
+ *  reads, so the cost does not grow with the number of lines asked about. */
+export async function loadLinkedPoQty(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+  sb: any,
+  soItemIds: readonly string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const want = new Set(soItemIds.filter(Boolean).map(String));
+  if (want.size === 0) return out;
+  const add = (sid: string, n: number): void => { if (want.has(sid)) out.set(sid, (out.get(sid) ?? 0) + n); };
+  type PoRef = { qty: number | null; received_qty: number | null; po: { status: string | null } | null };
+  const { data: direct, error } = await paginateAll<PoRef & { id: string; so_item_id: string }>((from, to) => sb
+    .from('purchase_order_items').select('id, so_item_id, qty, received_qty, po:purchase_orders!inner(status)')
+    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .not('so_item_id', 'is', null)
+    .order('id').range(from, to));
+  if (error) throw new Error(`hard-bound linked PO load failed: ${error.message}`);
+  const { data: slices, error: sliceErr } = await paginateAll<{ qty: number; so_item_id: string | null; purchase_order_item_id: string; poi: PoRef | null }>((from, to) => sb
+    .from('purchase_order_item_allocations')
+    .select('qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, po:purchase_orders!inner(status))')
+    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .order('id').range(from, to));
+  if (sliceErr) throw new Error(`hard-bound PO slice load failed: ${sliceErr.message}`);
+  const sliced = new Set((slices ?? []).map((r) => String(r.purchase_order_item_id)));
+  for (const r of direct ?? []) {
+    if (sliced.has(String(r.id))) continue;
+    add(String(r.so_item_id), linkedPoUnits(r.po?.status ?? null, r.qty, r.received_qty));
+  }
+  for (const r of slices ?? []) {
+    if (!r.so_item_id) continue;
+    const line = linkedPoUnits(r.poi?.po?.status ?? null, r.poi?.qty ?? null, r.poi?.received_qty ?? null);
+    add(String(r.so_item_id), Math.min(Math.max(0, Number(r.qty)), line));
+  }
+  return out;
+}
+
+/** PURE. The units one linked PO line holds for its sales line. */
+export function linkedPoUnits(status: string | null, qty: number | null, receivedQty: number | null): number {
+  const st = String(status ?? '').toUpperCase();
+  if (!st || PO_NOT_SUPPLY.has(st)) return 0;
+  const got = Math.max(0, Number(receivedQty ?? 0));
+  return PO_FINISHED.has(st) ? got : Math.max(got, Math.max(0, Number(qty ?? 0)));
 }
 
 export type BindingKind = { binding_kind: 'po' | 'stock' | null; binding_ref: string | null };

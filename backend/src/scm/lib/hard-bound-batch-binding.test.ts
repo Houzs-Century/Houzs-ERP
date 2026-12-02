@@ -3,7 +3,7 @@ import { bindHardBoundBatches, batchColumnTarget, freeBatchKey, type BindLine, t
 
 const line = (id: string, over: Partial<BindLine> = {}): BindLine => ({
   id, docNo: `SO-${id}`, deliveryDate: '2026-12-01', itemCode: 'BF', variantKey: 'fabriccode=red', warehouseId: 'W1',
-  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, ...over,
+  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, ...over,
 });
 const lot = (batchNo: string, qty: number, over: Partial<BatchLot> = {}): BatchLot => ({
   warehouseId: 'W1', itemCode: 'BF', variantKey: 'fabriccode=red', batchNo, qty, receivedAt: '2026-10-01', ...over,
@@ -115,5 +115,22 @@ describe('batchColumnTarget', () => {
     expect(batchColumnTarget({ qtyReady: 1, batchNo: 'PO-1', via: 'free' }, { ownBatches: [], currentBatch: null })).toBe('PO-1');
     expect(batchColumnTarget({ qtyReady: 0, batchNo: null, via: null }, { ownBatches: [], currentBatch: 'PO-1' })).toBeNull();
     expect(batchColumnTarget({ qtyReady: 1, batchNo: 'PO-2', via: 'own' }, { ownBatches: ['PO-2'], currentBatch: null })).toBeUndefined();
+  });
+});
+
+describe('capFreeBatches / stillOwedOf', () => {
+  test('a freed unit that shipped leaves no free cap while a live owner still needs the unit on hand', async () => {
+    const { capFreeBatches } = await import('./hard-bound-batch-binding');
+    const k = freeBatchKey('PO-1', 'BF');
+    expect(capFreeBatches(new Map([[k, 1]]), new Map([[k, 1]]), [lot('PO-1', 1)]).get(k)).toBe(0);
+    expect(capFreeBatches(new Map([[k, 1]]), new Map([[k, 1]]), [lot('PO-1', 2)]).get(k)).toBe(1);
+    expect(capFreeBatches(new Map([[k, 1]]), new Map(), [lot('PO-1', 5)]).get(k)).toBe(1);
+  });
+
+  test('owed is qty less delivered DOs only; unknown qty reserves everything', async () => {
+    const { stillOwedOf } = await import('./hard-bound-batch-binding');
+    expect(stillOwedOf({ qty: 2, dos: [{ qty: 1, do: { status: 'DELIVERED' } }, { qty: 1, do: { status: 'CANCELLED' } }] })).toBe(1);
+    expect(stillOwedOf({ qty: 1, dos: null })).toBe(1);
+    expect(stillOwedOf({ qty: null, dos: [] })).toBe(Infinity);
   });
 });

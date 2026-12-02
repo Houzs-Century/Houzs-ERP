@@ -13,6 +13,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { todayMyt } from './my-time';
 import { refreshRackStatus } from './grn-rack-sync';
+import { rackMoveStamp } from './doc-rack-sync';
 
 export type RackCountLine = { item_code: string; variant_key: string | null; product_name: string | null; counted_qty: number | null; rack_id: string | null };
 export type RackPlacement = { id: string; rack_id: string; item_code: string; product_name: string | null; qty: number };
@@ -80,7 +81,7 @@ export async function applyStockTakeRacks(
   const plan = planStockTakeRackMoves((lines ?? []) as RackCountLine[], (existing ?? []) as RackPlacement[]);
   if (plan.place.length === 0) return { moved: 0, skippedCodes: plan.skippedCodes, error: null };
 
-  const base = { company_id: args.companyId, warehouse_id: args.warehouseId, source_doc_no: args.takeNo, performed_by: args.performedBy };
+  const base = rackMoveStamp(args.companyId, args.takeNo, args.performedBy, args.warehouseId);
   if (plan.remove.length > 0) {
     const { error: dErr } = await sb.from('warehouse_rack_items').delete().in('id', plan.remove.map((p) => p.id));
     if (dErr) return { moved: 0, skippedCodes: plan.skippedCodes, error: dErr.message };

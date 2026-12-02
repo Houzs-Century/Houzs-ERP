@@ -1324,6 +1324,13 @@ inventory.get('/reservations', async (c) => {
     console.error('[inventory] reservations MRP assignment failed (degraded to all-free):', e instanceof Error ? e.message : e);
   }
 
+  /* DEAD STOCK IS ONE DEFINITION (owner ruling B2, 2026-12-01): Procurement Overview's —
+     every location, open orders filled from the warehouse first, then others,
+     service, display; what no order takes is dead, wherever it stands
+     (fillStockAgainstDemand). Matched over EVERY open lot of these codes, so a
+     ?warehouseId view flags the same units the unfiltered one does. The MRP
+     split above (assigned_qty / free_qty) is a different question — "not
+     promised by MRP" — and is kept under those names. */
   const deadByLotId = new Map<string, number>();
   {
     const codes = new Set(lots.map((l) => l.item_code));
@@ -1340,7 +1347,7 @@ inventory.get('/reservations', async (c) => {
     if (!od.ok) return c.json({ error: 'load_failed', reason: `${od.what}: ${od.error.message}` }, 500);
     const nowMs = Date.now();
     const rows = fillLots.map((l) => ({
-      id: l.id, warehouseId: l.warehouse_id, itemCode: l.item_code, variantKey: l.variant_key ?? '', qty: Number(l.qty_remaining ?? 0),
+      id: l.id, itemCode: l.item_code, variantKey: l.variant_key ?? '', qty: Number(l.qty_remaining ?? 0),
       kind: locationKindOf((whMap.get(l.warehouse_id) as { type?: string | null } | undefined)?.type ?? null),
       receivedMs: l.received_at ? Date.parse(String(l.received_at)) : NaN,
     }));

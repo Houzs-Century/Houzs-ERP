@@ -12,6 +12,7 @@ import { useIdempotencyKey } from '../../lib/idempotency';
 import { useMfgProducts } from '../../vendor/scm/lib/mfg-products-queries';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
+import { LineRackSelect } from '../../vendor/scm/components/LineRackSelect';
 import {
   useCreateStockTransfer,
   type StockTransferItemInput,
@@ -46,10 +47,11 @@ const UNPICKED = '__UNPICKED__';
 // its SKU's real variant buckets (with on-hand qty) at the From warehouse — the
 // operator moves the exact bucket, keeping stock + MRP accurate (owner 2026-07-20).
 function TransferLineRow({
-  line, fromWarehouseId, skus, onPickCode, setLine, removeLine, canRemove,
+  line, fromWarehouseId, toWarehouseId, skus, onPickCode, setLine, removeLine, canRemove,
 }: {
   line: LineDraft;
   fromWarehouseId: string;
+  toWarehouseId: string;
   skus: Array<{ id: string | number; code: string; name: string }>;
   onPickCode: (key: string, code: string) => void;
   setLine: (key: string, patch: Partial<LineDraft>) => void;
@@ -144,6 +146,15 @@ function TransferLineRow({
             fontFamily: 'var(--font-mono)',
             color: isOverdrawn ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--c-ink)',
           }}
+        />
+      </td>
+      <td>
+        <LineRackSelect
+          warehouseId={toWarehouseId || null}
+          value={line.rackId ?? null}
+          onChange={(rackId) => setLine(line._key, { rackId })}
+          ariaLabel={`Rack at the destination for ${line.itemCode || 'line'}`}
+          className={styles.fieldInput}
         />
       </td>
       <td>
@@ -322,7 +333,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
               </span>
               <select
                 value={toWarehouseId}
-                onChange={(e) => setToWarehouseId(e.target.value)}
+                onChange={(e) => { setToWarehouseId(e.target.value); setLines((ls) => ls.map((l) => ({ ...l, rackId: null }))); }}
                 className={styles.fieldSelect}
               >
                 <option value="">— Pick destination —</option>
@@ -382,6 +393,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
                 <th>Variant bucket *</th>
                 <th style={{ width: 110, textAlign: 'right' }}>Available</th>
                 <th style={{ width: 110, textAlign: 'right' }}>Qty *</th>
+                <th style={{ width: 180 }}>Rack at destination</th>
                 <th style={{ width: 200 }}>Remarks</th>
                 <th style={{ width: 40 }} />
               </tr>
@@ -392,6 +404,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
                   key={ln._key}
                   line={ln}
                   fromWarehouseId={fromWarehouseId}
+                  toWarehouseId={toWarehouseId}
                   skus={allSkus.data ?? []}
                   onPickCode={onPickCode}
                   setLine={setLine}

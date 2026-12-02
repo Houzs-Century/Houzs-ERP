@@ -15,25 +15,34 @@
    imported PO plus an MRP-origin HC-PO-2609-0xx; HC-SO-013503 on HC-PO-2609-091
    then HC-PO-2609-101).
 
-   The count uses the SAME live set MRP plans from — a CANCELLED or DRAFT purchase
-   order is not supply there (`PO_DEAD`, routes/mrp.ts), so it is not an order
-   here either; otherwise the server would refuse a line MRP is showing as short.
+   The count is the allocator's own (`loadLinkedPoQty`, hard-bound-batch-binding.ts),
+   so the convert cap and the binder can never disagree about how many units of a
+   line live purchase orders hold:
+     · CANCELLED / DRAFT holds nothing — MRP's `PO_DEAD` live set;
+     · an open PO holds max(ordered, received);
+     · a RECEIVED / CLOSED PO holds what was received — a short-closed
+       remainder is not coming, so the line may be converted for it again;
+     · a consolidated PO line with allocation slices (0235) counts by slice, and
+       its own so_item_id is ignored — the slices supersede it.
+   With two counts, a PO for 2 short-closed at 1 left the binder covering the
+   missing unit from free stock while the cap refused converting it; with no
+   free stock the line could never be supplied.
    -------------------------------------------------------------------------- */
 
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from './so-stock-allocation';
-import { chunkIn } from './paginate-all';
-
-const PO_DEAD = new Set(['CANCELLED', 'DRAFT']);
+import { loadLinkedPoQty } from './hard-bound-batch-binding';
 
 type BoundCandidate = { id: string; item_group: string | null; item_code: string | null };
 
 /**
- * `soItemId -> qty on live purchase-order lines`, for the bound lines among
+ * `soItemId -> units live purchase orders hold`, for the bound lines among
  * `rows` only. A pooled line gets no entry and costs no read.
  *
  * `companyId` is REQUIRED: binding is a company-1 rule, and a caller that did not
  * say which company it is must not silently get either answer (CLAUDE.md, BUG
  * CLASS optional-param-noop). `null` binds nothing — the pre-existing behaviour.
+ * A failed read throws (inside loadLinkedPoQty): "nothing ordered" is the
+ * permissive direction, exactly the double order this guard exists to stop.
  */
 export async function loadBoundOrderedQty(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
@@ -41,55 +50,9 @@ export async function loadBoundOrderedQty(
   companyId: number | null,
   rows: readonly BoundCandidate[],
 ): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  for (const r of await readLiveBoundPoLines(sb, companyId, rows)) {
-    out.set(r.so_item_id, (out.get(r.so_item_id) ?? 0) + Math.max(0, Number(r.qty ?? 0)));
-  }
-  return out;
-}
-
-/**
- * `soItemId -> qty still to arrive on live purchase-order lines` (ordered less
- * received, per PO line), for the bound lines among `rows`, by the same live
- * set and company rule as loadBoundOrderedQty. The dead-stock report reads it
- * (lib/open-demand.ts): what a bound line's own PO will bring, free stock need
- * not cover.
- */
-export async function loadBoundIncomingQty(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
-  sb: any,
-  companyId: number | null,
-  rows: readonly BoundCandidate[],
-): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  for (const r of await readLiveBoundPoLines(sb, companyId, rows)) {
-    const incoming = Math.max(0, Number(r.qty ?? 0) - Number(r.received_qty ?? 0));
-    if (incoming > 0) out.set(r.so_item_id, (out.get(r.so_item_id) ?? 0) + incoming);
-  }
-  return out;
-}
-
-type LivePoLine = { so_item_id: string; qty: number | null; received_qty: number | null; po: { status: string } | null };
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
-async function readLiveBoundPoLines(sb: any, companyId: number | null, rows: readonly BoundCandidate[]): Promise<LivePoLine[]> {
   const ids = [...new Set(rows.filter((r) => isBoundForCompany(companyId, r)).map((r) => r.id))];
-  if (ids.length === 0) return [];
-  const { data, error } = await chunkIn<LivePoLine>(
-    ids,
-    (batch, from, to) => sb
-      .from('purchase_order_items')
-      .select('so_item_id, qty, received_qty, po:purchase_orders!inner(status)')
-      .eq('company_id', companyId)
-      .in('so_item_id', batch)
-      .order('id')
-      .range(from, to),
-  );
-  if (error) throw new Error(`bound_ordered_read_failed: ${error.message}`);
-  return data.filter((r) => {
-    const status = String(r.po?.status ?? '').toUpperCase();
-    return !!status && !PO_DEAD.has(status);
-  });
+  if (ids.length === 0) return new Map();
+  return loadLinkedPoQty(sb, ids);
 }
 
 /** Does every convert — MRP-origin included — cap this line? Company 1's bound

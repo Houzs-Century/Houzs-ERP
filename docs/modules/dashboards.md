@@ -73,13 +73,12 @@
 - 放在 "Lead time & stock" 一个面板里：三个数字（Dead、Buffer、两个加起来），按类别、按仓库的表两者并排，每个都有 "% of all dead/buffer" 和 "% of its stock"，字眼相同。同一件货只会算在其中一边，所以两者可以相加。
 
 - 范围：现在有货的每个地点。右上角可选：全部（默认）、不含 Display、不含 Display 和 Service、只看 Warehouse / Display / Service / Others。地点类型来自仓库设定：Display = display + showroom。库存金额、dead stock、buffer、周转率都跟着这个选择。
-- **Dead stock** = 没有任何未完成订单"正在用"或"能用"的货（老板 2026-12-02）。规则跟自动分配（allocator）一样：
-  - 正在用：订单行已经 READY / PARTIAL 的那几件（读存好的 stock_status / stock_qty_ready）。
-  - 能用：还在等的数量，只能拿 **同一个仓库**（订单行的仓库，没有就跟 SO）、**可卖的仓库**（showroom / display / service 的货永远不算被需要）、**同品项 + 同款式** 的货。Company 1 的 hard-bound（床架 / 沙发 / Sofa Accessory / Dining / (SP) 床褥）：款式必须非空才配得上；它自己的 PO 还没到的部分不算需要。
-  - 没有款式（variant 空白）的床架 / 沙发 / Dining 货永远配不到订单，会显示成 Dead 并标 "No variant"，提醒员工补 variant。
-  - 图表按 "多久没出货" 分段：90 天内、91–180、181–365、超过一年。
-- **Buffer stock（太早买的）** = 被没有交货日期的订单占着或能用的货。例：库存 30、有日期的订单 5、没日期的 25 → buffer 25，金额 = 25 × 成本。
-- 顺序：先算正在用的，再算有日期订单能用的，再算没日期的（Buffer），剩下的是 Dead；同一件货只算一边。选单一地点时也是先全部算完再显示那个地点，所以各地点加起来 = 全部。
+- 订单按 **品项 + 款式** 对货：沙发、床架要面料、尺寸都一样才算同一款。
+- 所有地点的货当成一个池子对订单，订单先用 Warehouse 的货，再用 Service（回来就能出），最后才用 Display（要先进 Service repack）。选单一地点时也照这个算，只是只显示那个地点的部分，所以各地点加起来 = 全部。
+- **Dead stock** = 没有任何未完成的订单需要的货（不再扣 14 天出货量）。例：订单要 10、仓库有 15 → 仓库多的 5 件和 Service、Display 的全部都算 Dead，因为出货一定先拿仓库的。图表按 "多久没出货" 分段：90 天内、91–180、181–365、超过一年。
+- 只限 Houzs（company 1）的 hard-bound 订单行（床架 / 沙发 / Sofa Accessory / Dining / (SP) 床褥，老板 2026-12-02）：自己的 PO（还有效的）会带来的数量不算需要库存；但已经分配给它的（READY / PARTIAL）永远算需要。款式空白的行，除了已分配的，不需要任何库存（空白款式永远配不到，bug 0572）。款式空白的这类货在 Dead 列表标 "No variant"。2990 照旧。
+- **Buffer stock（太早买的）** = 留给还没有交货日期的订单的货。例：库存 30、有日期的订单 5、没日期的 25 → buffer 25，金额 = 25 × 成本。
+- 顺序：每款货先给有日期的订单，再给没日期的订单（Buffer），剩下的是 Dead；同一件货只算一边。
 - 同一个规则只有一份：`fillStockAgainstDemand`（`lib/procurement-period.ts`），需求来自 `lib/open-demand.ts`。Inventory 页每批货的 dead 标记（`GET /inventory/reservations` 的 `is_dead_stock` / `dead_qty`）也用它；那里的 `free_qty` 是另一个问题：MRP 没有许给任何订单。
 - 最后入库日期 = 还在库存里的那批货的入库日（库存批次记录；AutoCount 转入的期初库存也有日期）。放了几天 = 今天 − 最后入库日期。
 - 金额 = 数量 × 成本（v_inventory_value）。
