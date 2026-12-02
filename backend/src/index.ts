@@ -48,7 +48,6 @@ import { HEALTH_HUB_JOB, sendHealthReportToHub } from "./services/healthHub";
 import { runPushFleetReminders } from "./services/pushFleetReminders";
 import presence from "./routes/presence";
 import projects from "./routes/projects";
-import projectSalesReportOcr from "./routes/projectSalesReportOcr";
 import { projectSalesOrders } from "./routes/project-sales-orders";
 import { projectSalesBills } from "./routes/project-sales-bills";
 import { projectPosSales } from "./routes/project-pos-sales";
@@ -395,8 +394,6 @@ app.use("/api/projects/*", bustProjectOverviewOnWrite);
 app.use("/api/project-forecast/*", bustProjectOverviewOnWrite);
 app.use("/api/projects/overview/*", requirePageAccessOrDirector);
 app.route("/api/projects/overview", projectOverview);
-// owner 2026-11-25: OCR route mounted before general /api/projects
-app.route("/api/projects", projectSalesReportOcr);
 app.route("/api/projects", projects);
 app.route("/api/brand-share", brandShare);
 app.route("/api/project-forecast", projectForecast);
