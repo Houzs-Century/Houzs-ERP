@@ -61,11 +61,7 @@ export function MobileProjectChat({
   const [failed, setFailed] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
-  // OCR flow (owner 2026-11-25): camera button next to Send opens the phone
-  // camera / gallery; the picked image goes to /sales-report-image/ocr, which
-  // returns the transcribed text; we drop that text into the draft box so the
-  // salesperson previews, corrects, and sends through the normal path. See
-  // backend/src/services/salesReportOcr.ts for the model prompt.
+  // owner 2026-11-25: camera button → /sales-report-image/ocr → prefill draft
   const [ocrBusy, setOcrBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -183,16 +179,15 @@ export function MobileProjectChat({
       setDraft((cur) => (cur.trim() ? `${incoming}\n\n${cur}` : incoming));
       setNotice("Image read. Please check and send.");
     } catch (e: unknown) {
-      /* postBinary throws HttpError whose message carries the response body
-         verbatim — our backend returns {"error":"..."} JSON for failures, so
-         pull .error back out before showing it. */
       let msg = e instanceof Error ? e.message : "Couldn't read the image.";
       try {
-        const parsed = JSON.parse(msg) as { error?: unknown };
-        if (parsed && typeof parsed === "object" && typeof parsed.error === "string") {
-          msg = parsed.error;
+        const parsed: unknown = JSON.parse(msg);
+        if (typeof parsed === "object" && parsed !== null && "error" in parsed && typeof (parsed as { error: unknown }).error === "string") {
+          msg = (parsed as { error: string }).error;
         }
-      } catch { /* not JSON; keep as-is */ }
+      } catch {
+        // eslint-disable-next-line no-empty -- JSON parse failed, keep raw message
+      }
       setFailed(msg);
     } finally {
       setOcrBusy(false);
@@ -314,9 +309,6 @@ export function MobileProjectChat({
               ref={fileRef}
               type="file"
               accept="image/jpeg,image/png,image/webp,image/gif"
-              /* capture="environment" opens the back camera first on iOS/Android.
-                 The native picker still lets the user swap to Gallery, so this
-                 is a hint, not a lock. */
               capture="environment"
               style={{ display: "none" }}
               onChange={(e) => {

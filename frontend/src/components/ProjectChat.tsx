@@ -57,12 +57,7 @@ export function ProjectChat({
   });
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
-  // OCR flow (owner 2026-11-25): a camera button on the composer opens the
-  // image picker; the picked image goes to /sales-report-image/ocr, which
-  // returns the transcribed text; we drop that text into the draft box so the
-  // salesperson can preview, correct the model's misreads, and send through
-  // the normal path. No image is stored — the note that ends up in the chat
-  // carries the text, same as a typed paste.
+  // owner 2026-11-25: camera button → /sales-report-image/ocr → prefill draft
   const [ocrBusy, setOcrBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   // Optimistic "Sending…" rows (owner 2026-11-19: "after salesman taip and
@@ -266,36 +261,28 @@ export function ProjectChat({
         file,
         file.type,
       );
-      /* Prepend to whatever is already in the draft so a report half-typed
-         isn't lost; most of the time the box is empty so it reads as a
-         straight fill. Grow to fit so the whole transcription shows. */
       const incoming = String(data.text ?? "").trim();
       if (!incoming) {
         toast.error("The image didn't carry a readable sales report.");
         return;
       }
       setDraft((cur) => (cur.trim() ? `${incoming}\n\n${cur}` : incoming));
-      /* Focus the textarea so the sender can edit right away. growToFit runs
-         after the next paint; the ref is already set. */
-      setTimeout(() => {
-        const el = inputRef.current;
-        if (!el) return;
+      const el = inputRef.current;
+      if (el) {
         el.focus();
         growToFit(el);
-      }, 0);
+      }
       toast.success("Image read. Please check and send.");
     } catch (e: unknown) {
-      /* postBinary throws HttpError whose message carries the response body
-         verbatim — our backend returns {"error":"..."} JSON for failures, so
-         pull .error back out before showing it, or fall back to the whole
-         message when it isn't JSON. */
       let msg = e instanceof Error ? e.message : "Couldn't read the image.";
       try {
-        const parsed = JSON.parse(msg) as { error?: unknown };
-        if (parsed && typeof parsed === "object" && typeof parsed.error === "string") {
-          msg = parsed.error;
+        const parsed: unknown = JSON.parse(msg);
+        if (typeof parsed === "object" && parsed !== null && "error" in parsed && typeof (parsed as { error: unknown }).error === "string") {
+          msg = (parsed as { error: string }).error;
         }
-      } catch { /* not JSON; keep as-is */ }
+      } catch {
+        // eslint-disable-next-line no-empty -- JSON parse failed, keep raw message
+      }
       toast.error(msg);
     } finally {
       setOcrBusy(false);
