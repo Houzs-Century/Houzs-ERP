@@ -24,11 +24,11 @@
    Every read is one statement per id chunk and per walk step (at most
    MAX_DEPTH steps): the count never grows with the number of lines. Every
    read carries the company predicate; the ids it starts from were read by the
-   caller under its own.
+   caller under its own. No resolved company = no chain and no read.
 --------------------------------------------------------------------------- */
 
 import { computeVariantKey, type VariantAttrs } from '../shared';
-import { scopeToCompanyIdOrOpen } from './companyScope';
+import { scopeToCompanyId } from './companyScope';
 import { chunkIn } from './paginate-all';
 import { pgrestIn } from './pgrest-in-list';
 import { poNumbersByGrnId } from './source-po-trace';
@@ -70,11 +70,11 @@ export function viaKindOf(l: Pick<LotRow, 'source_doc_type' | 'source_doc_no'>):
   return null;
 }
 
-async function readIn<T>(sb: any, companyId: number | null, table: string, cols: string, column: string, values: string[], extra?: (q: any) => any): Promise<T[]> {
+async function readIn<T>(sb: any, companyId: number, table: string, cols: string, column: string, values: string[], extra?: (q: any) => any): Promise<T[]> {
   const ids = [...new Set(values.filter(Boolean))];
   if (ids.length === 0) return [];
   const { data, error } = await chunkIn<T>(ids, (part, from, to) => {
-    let q = scopeToCompanyIdOrOpen(pgrestIn(sb.from(table).select(cols), column, part), companyId);
+    let q = scopeToCompanyId(pgrestIn(sb.from(table).select(cols), column, part), companyId);
     if (extra) q = extra(q);
     return q.order('id').range(from, to);
   });
@@ -86,6 +86,7 @@ type LotOrigin = Omit<SourceChain, 'qty' | 'state'>;
 
 /** Origin chain per lot id. Lots of another company are not read, so they get no chain. */
 export async function resolveLotChains(sb: any, companyId: number | null, lotIds: string[]): Promise<Map<string, LotOrigin>> {
+  if (companyId == null) return new Map();
   const lotById = new Map<string, LotRow>();
   for (const l of await readIn<LotRow>(sb, companyId, 'inventory_lots', LOT_COLS, 'id', lotIds)) lotById.set(l.id, l);
   const parentOf = new Map<string, string>();
@@ -197,7 +198,7 @@ function addChain(into: Map<string, SourceChain>, c: LotOrigin, qty: number, sta
   else into.set(k, { ...c, via: [...c.via], qty, state });
 }
 
-async function fillDocIds(sb: any, companyId: number | null, chains: SourceChain[]): Promise<void> {
+async function fillDocIds(sb: any, companyId: number, chains: SourceChain[]): Promise<void> {
   const want = (kind: SourceOriginKind) => chains.filter((c) => c.origin.kind === kind && c.origin.docNo && !c.origin.docId).map((c) => c.origin.docNo as string);
   const [pos, adjs, takes] = await Promise.all([
     readIn<{ id: string; po_number: string | null }>(sb, companyId, 'purchase_orders', 'id, po_number', 'po_number', want('PO')),
@@ -231,7 +232,7 @@ export type ChainDoLine = {
 /** Source chains per DO line id. Best-effort: a failed read answers an empty map. */
 export async function resolveDoLineSourceChains(sb: any, companyId: number | null, lines: readonly ChainDoLine[]): Promise<Map<string, SourceChain[]>> {
   const out = new Map<string, SourceChain[]>();
-  if (lines.length === 0) return out;
+  if (lines.length === 0 || companyId == null) return out;
   try {
     const doIds = [...new Set(lines.map((l) => l.delivery_order_id))];
     const cons = (await readIn<ConsRow>(sb, companyId, 'inventory_lot_consumptions', CONS_COLS, 'source_doc_id', doIds, (q) => q.eq('source_doc_type', 'DO')))
@@ -266,7 +267,7 @@ export async function resolveDoLineSourceChains(sb: any, companyId: number | nul
   return out;
 }
 
-async function allocatedBatches(sb: any, companyId: number | null, soItemIds: string[]): Promise<Map<string, { batch: string; qty: number }>> {
+async function allocatedBatches(sb: any, companyId: number, soItemIds: string[]): Promise<Map<string, { batch: string; qty: number }>> {
   const rows = await readIn<{ id: string; allocated_batch_no: string | null; qty: number | null }>(
     sb, companyId, 'mfg_sales_order_items', 'id, allocated_batch_no, qty', 'id', soItemIds);
   return new Map(rows.filter((r) => (r.allocated_batch_no ?? '').trim())
@@ -284,7 +285,7 @@ export async function resolveSoLineSourceChains(
   soLines: ReadonlyArray<{ id: string; allocated_batch_no?: string | null; qty?: number | null; remaining_qty?: number | null }>,
 ): Promise<Map<string, SourceChain[]>> {
   const out = new Map<string, SourceChain[]>();
-  if (soLines.length === 0) return out;
+  if (soLines.length === 0 || companyId == null) return out;
   try {
     const doLines = await readIn<ChainDoLine>(sb, companyId, 'delivery_order_items',
       'id, delivery_order_id, item_code, item_group, variants, so_item_id', 'so_item_id', soLines.map((l) => l.id));

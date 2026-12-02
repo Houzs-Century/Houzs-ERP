@@ -356,6 +356,18 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
     expect(out.get('b')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-STK', via: 'free' });
   });
 
+  test('R8: a stock adjustment or stock take number proves no dye lot, so it never covers a set', () => {
+    for (const docBatch of ['HC-SA-2612-003', 'HC-STK-2612-001']) {
+      const out = bindHouzsSofaSets({
+        sets: [set('s', [sl('a'), sl('b', { itemCode: SOFA_B })])],
+        lots: [sofaLot(docBatch, SOFA_A, 1), sofaLot(docBatch, SOFA_B, 1)],
+        freeCap: new Map(), poBatches: new Set(),
+      });
+      expect(out.get('a')).toEqual({ qtyReady: 0, batchNo: null, via: null });
+      expect(out.get('b')).toEqual({ qtyReady: 0, batchNo: null, via: null });
+    }
+  });
+
   test('a set is never split across two free batches', () => {
     const out = bindHouzsSofaSets({
       sets: [set('s', [sl('a'), sl('b', { itemCode: SOFA_B })])],

@@ -220,3 +220,18 @@ describe('company 2 (2990) stock-in batches do not change', () => {
     expect(stampsDocBatch(null)).toBe(false);
   });
 });
+
+describe('no active company', () => {
+  test('answers no chain and reads nothing', async () => {
+    const t = base();
+    t.inventory_lots.push(lot('L1', { batch_no: 'HC-PO-2607-018' }));
+    t.inventory_lot_consumptions.push(cons('c1', 'L1', 'DO', 'do-1', 1));
+    t.delivery_order_items.push({ id: 'dl1', delivery_order_id: 'do-1', item_code: 'BED-1', item_group: null, variants: null, so_item_id: 'so-1', company_id: CO });
+    let reads = 0;
+    const sb = fakeSb(t);
+    const counted = { from: (tbl: string) => { reads += 1; return sb.from(tbl); } };
+    expect((await resolveDoLineSourceChains(counted, null, [doLine('dl1', 'do-1')])).size).toBe(0);
+    expect((await resolveSoLineSourceChains(counted, null, [{ id: 'so-1' }])).size).toBe(0);
+    expect(reads).toBe(0);
+  });
+});
