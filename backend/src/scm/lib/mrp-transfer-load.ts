@@ -1,5 +1,5 @@
 import { canonicalVariantKey } from '../shared';
-import { computeMrp, mrpStockAssignment, type MrpResult } from '../routes/mrp';
+import { computeMrp, mrpStockAssignment, type MrpResult, type MrpStockBind } from '../routes/mrp';
 import { sofaSetKey } from '../shared/sofa-set-identity';
 import { isHardBoundLine } from './so-stock-allocation';
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
@@ -92,7 +92,7 @@ export async function loadTransferContext(
   includeUndated: boolean,
 ): Promise<TransferContext> {
   const scoped = <Q>(q: Q): Q => scopeToCompanyId(q, companyId);
-  const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId, leadBuffers });
+  const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId, leadBuffers, withStockBinds: true });
   const { skus, sofa, rowInfo } = shortagesFromMrp(mrp, includeUndated);
 
   const { data: whRows, error: whErr } = await paginateAll<{ id: string; code: string | null; name: string | null; type: string | null; is_active: boolean | null }>(
@@ -124,7 +124,7 @@ export async function loadTransferContext(
   const hb = hardCodes.size > 0 ? await loadHardBoundBatchInputs(sb, [...hardCodes], () => true, new Map()) : null;
 
   return { mrp, warehouses, skuShortages: skus, sofaSets: sofa, rowInfo, lots: buildPlannerLots({
-    mrp, lots: lotRows, warehouses, hardCodes, demand: od.demand, freeCap: hb?.freeCap ?? new Map(), poBatches: hb?.poBatches ?? new Set(),
+    mrp, lots: lotRows, warehouses, hardCodes, demand: od.demand, stockBinds: stockBindsByLine(mrp), freeCap: hb?.freeCap ?? new Map(), poBatches: hb?.poBatches ?? new Set(),
     nowMs: Date.now(),
   }) };
 }
@@ -140,6 +140,7 @@ export function buildPlannerLots(input: {
   demand: Parameters<typeof fillStockAgainstDemand>[1];
   freeCap: ReadonlyMap<string, number>;
   poBatches: ReadonlySet<string>;
+  stockBinds: ReadonlyMap<string, MrpStockBind>;
   nowMs: number;
 }): PlannerLot[] {
   const { hardCodes, warehouses } = input;
@@ -156,11 +157,25 @@ export function buildPlannerLots(input: {
     const k = keyOf(l.warehouse_id, l.item_code, l.variant_key ?? '');
     byBucket.set(k, [...(byBucket.get(k) ?? []), l]);
   }
+  const boundByBatch = boundUnitsByBatch(input.mrp, input.stockBinds, hardCodes, keyOf);
   const claim = new Map<string, number>();
   for (const [k, bucketLots] of byBucket) {
-    const splits = distributeAssignedToLots(bucketLots.map((l) => Number(l.qty_remaining ?? 0)), assigned.get(k) ?? 0, []);
-    bucketLots.forEach((l, i) => claim.set(l.id, splits[i]?.assignedQty ?? 0));
+    let reserved = 0;
+    for (const l of bucketLots) {
+      if (!l.batch_no) continue;
+      const bk = `${k}#${l.batch_no}`;
+      const want = boundByBatch.get(bk) ?? 0;
+      const take = Math.min(want, Number(l.qty_remaining ?? 0));
+      if (take <= 0) continue;
+      claim.set(l.id, take);
+      boundByBatch.set(bk, want - take);
+      reserved += take;
+    }
+    const rest = Math.max(0, (assigned.get(k) ?? 0) - reserved);
+    const splits = distributeAssignedToLots(bucketLots.map((l) => Number(l.qty_remaining ?? 0) - (claim.get(l.id) ?? 0)), rest, []);
+    bucketLots.forEach((l, i) => claim.set(l.id, (claim.get(l.id) ?? 0) + (splits[i]?.assignedQty ?? 0)));
   }
+  const olderBatchedLot = unbatchedBehindBatched(sorted);
   const rows = sorted.map((l) => ({
     lot: l, itemCode: l.item_code, variantKey: l.variant_key ?? '', qty: Number(l.qty_remaining ?? 0),
     kind: locationKindOf(warehouses.get(l.warehouse_id)?.type ?? null),
@@ -175,6 +190,7 @@ export function buildPlannerLots(input: {
     const kind = wh?.kind ?? null;
     const neededThere = claim.get(l.id) ?? 0;
     let free = Math.max(0, r.qty - neededThere);
+    if (hardCodes.has(l.item_code) && !l.batch_no && olderBatchedLot.has(l.id)) free = 0;
     if (hardCodes.has(l.item_code) && l.batch_no && input.poBatches.has(l.batch_no)) {
       free = Math.min(free, freeCapLeft(cap, l.batch_no, l.item_code, r.variantKey));
       if (free > 0) spendFreeCap(cap, l.batch_no, l.item_code, r.variantKey, free);
@@ -187,6 +203,47 @@ export function buildPlannerLots(input: {
       deadFree: Math.min(f.dead, free), bufferFree: Math.min(f.buffer, Math.max(0, free - Math.min(f.dead, free))),
       receivedAt: String(l.received_at ?? ''),
     });
+  }
+  return out;
+}
+
+/** The SO lines' own binding results, by SO line id. */
+export function stockBindsByLine(mrp: Pick<MrpResult, 'stockBinds'>): Map<string, MrpStockBind> {
+  return new Map((mrp.stockBinds ?? []).map((b) => [b.soItemId, b]));
+}
+
+/** PURE. For hard-bound codes: the on-hand units each location's own lines are
+ *  bound to, per (bucket, batch). A source keeps those exact batches; only the
+ *  rest of its claim is spread oldest first. */
+export function boundUnitsByBatch(
+  mrp: Pick<MrpResult, 'skus' | 'sofaSets'>,
+  binds: ReadonlyMap<string, MrpStockBind>,
+  hardCodes: ReadonlySet<string>,
+  keyOf: (wh: string | null, code: string, vk: string) => string,
+): Map<string, number> {
+  const out = new Map<string, number>();
+  const add = (soItemId: string, wh: string | null, code: string, vk: string): void => {
+    if (!hardCodes.has(code)) return;
+    const b = binds.get(soItemId);
+    if (!b?.batchNo || !(b.qtyReady > 0)) return;
+    const k = `${keyOf(wh, code, vk)}#${b.batchNo}`;
+    out.set(k, (out.get(k) ?? 0) + b.qtyReady);
+  };
+  for (const sku of mrp.skus) for (const l of sku.lines) add(l.soItemId, sku.warehouseId, sku.itemCode, sku.variantKey);
+  for (const s of mrp.sofaSets) add(s.soItemId, s.warehouseId, s.itemCode, s.variantKey);
+  return out;
+}
+
+/** PURE. Unbatched lots with an older batched lot in the same exact stock
+ *  bucket: an unbatched transfer OUT drains FIFO, so it would reach the batched
+ *  lot first. */
+export function unbatchedBehindBatched(sortedOldestFirst: readonly LotRow[]): Set<string> {
+  const seenBatched = new Set<string>();
+  const out = new Set<string>();
+  for (const l of sortedOldestFirst) {
+    const k = `${l.warehouse_id}|${l.item_code}|${l.variant_key ?? ''}`;
+    if (l.batch_no) seenBatched.add(k);
+    else if (seenBatched.has(k)) out.add(l.id);
   }
   return out;
 }

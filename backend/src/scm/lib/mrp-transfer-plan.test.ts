@@ -9,7 +9,8 @@ import { buildTransferPayload } from './stock-transfer-atomic';
 import coverHere from '../shared/mrp-transfer-cover.ts?raw';
 import coverThere from '../../../../frontend/src/vendor/shared/mrp-transfer-cover.ts?raw';
 import type { MrpResult } from '../routes/mrp';
-import { planApproval, parseApprove, suggestionsResponse, transferNote } from '../routes/mrp-transfers';
+import { approveLocked, planApproval, parseApprove, suggestionsResponse, transferNote } from '../routes/mrp-transfers';
+import { withApprovalLock, type ApprovalLock } from './mrp-transfer-lock';
 
 const fakeMrp = (partial: unknown): MrpResult => partial as MrpResult;
 
@@ -185,14 +186,14 @@ describe('buildPlannerLots', () => {
   it('subtracts MRP\'s local claim oldest lot first and drops non-source locations', () => {
     const out = buildPlannerLots({
       mrp, lots: rows, warehouses: new Map([wh('KL', 'warehouse'), wh('SVC', 'service')]), hardCodes: new Set(),
-      demand: new Map(), freeCap: new Map(), poBatches: new Set(), nowMs: Date.parse('2026-12-03'),
+      demand: new Map(), freeCap: new Map(), poBatches: new Set(), stockBinds: new Map(), nowMs: Date.parse('2026-12-03'),
     });
     expect(out.map((l) => [l.lotId, l.neededThere, l.free])).toEqual([['old', 3, 0], ['new', 1, 4]]);
   });
   it('splits the spare units into dead and buffer by the dead-stock rule', () => {
     const out = buildPlannerLots({
       mrp: fakeMrp({ skus: [], sofaSets: [] }), lots: rows.slice(0, 2), warehouses: new Map([wh('KL', 'warehouse')]), hardCodes: new Set(),
-      demand: new Map([['PIL|', { scheduled: 2, unscheduled: 3 }]]), freeCap: new Map(), poBatches: new Set(), nowMs: Date.parse('2026-12-03'),
+      demand: new Map([['PIL|', { scheduled: 2, unscheduled: 3 }]]), freeCap: new Map(), poBatches: new Set(), stockBinds: new Map(), nowMs: Date.parse('2026-12-03'),
     });
     expect(out.map((l) => [l.lotId, l.free, l.deadFree, l.bufferFree])).toEqual([['old', 3, 3, 0], ['new', 5, 0, 3]]);
   });
@@ -201,7 +202,7 @@ describe('buildPlannerLots', () => {
       mrp: fakeMrp({ skus: [], sofaSets: [] }),
       lots: [{ id: 'b', warehouse_id: 'KL', item_code: 'BF', variant_key: 'colour=grey', batch_no: 'HC-PO-7', qty_remaining: 4, received_at: '2026-01-01' }],
       warehouses: new Map([wh('KL', 'warehouse')]), hardCodes: new Set(['BF']),
-      demand: new Map(), freeCap: new Map([['HC-PO-7|BF', 1]]), poBatches: new Set(['HC-PO-7']), nowMs: Date.parse('2026-12-03'),
+      demand: new Map(), freeCap: new Map([['HC-PO-7|BF', 1]]), poBatches: new Set(['HC-PO-7']), stockBinds: new Map(), nowMs: Date.parse('2026-12-03'),
     });
     expect(out[0]!.free).toBe(1);
   });
@@ -320,5 +321,120 @@ describe('suggestionsResponse', () => {
     });
     expect(res.skus[0]).toMatchObject({ suggestedQty: 2, sources: [{ warehouseId: 'KL', warehouseCode: 'KL', suggestedQty: 2 }] });
     expect(res.sofaSets.map((x) => [x.soDocNo, x.ok])).toEqual([['HC-SO-9', false]]);
+  });
+});
+
+describe('review fixes: a source keeps the batch its own orders stand on', () => {
+  const rows = [
+    { id: 'A', warehouse_id: 'KL', item_code: 'BF', variant_key: 'colour=grey', batch_no: 'HC-PO-A', qty_remaining: 3, received_at: '2025-01-01' },
+    { id: 'B', warehouse_id: 'KL', item_code: 'BF', variant_key: 'colour=grey', batch_no: 'HC-PO-B', qty_remaining: 2, received_at: '2026-06-01' },
+  ];
+  const mrp = fakeMrp({
+    skus: [{ warehouseId: 'KL', itemCode: 'BF', variantKey: 'colour=grey', lines: [{ soItemId: 'k1', stockQty: 2, soDocNo: 'HC-SO-KL', deliveryDate: '2026-12-20' }] }],
+    sofaSets: [],
+  });
+  const build = (stockBinds: Map<string, { soItemId: string; batchNo: string | null; qtyReady: number }>) => buildPlannerLots({
+    mrp, lots: rows, warehouses: new Map([wh('KL', 'warehouse')]), hardCodes: new Set(['BF']),
+    demand: new Map(), freeCap: new Map(), poBatches: new Set(), stockBinds, nowMs: Date.parse('2026-12-03'),
+  });
+  it('KL\'s order bound to the newer batch B keeps B; the older batch A is what is free', () => {
+    const out = build(new Map([['k1', { soItemId: 'k1', batchNo: 'HC-PO-B', qtyReady: 2 }]]));
+    expect(out.map((l) => [l.lotId, l.neededThere, l.free])).toEqual([['A', 0, 3], ['B', 2, 0]]);
+    const [plan] = planSkuTransfers([short({ qty: 5, itemCode: 'BF', variantKey: 'colour=grey', hardBound: true })], out);
+    expect(plan!.takes.map((t) => [t.batchNo, t.qty])).toEqual([['HC-PO-A', 3]]);
+  });
+  it('a claim with no bound batch still falls on the oldest lot', () => {
+    const out = build(new Map());
+    expect(out.map((l) => [l.lotId, l.neededThere, l.free])).toEqual([['A', 2, 1], ['B', 0, 2]]);
+  });
+  it('an unbatched hard-bound lot behind an older batched lot is not movable (an unbatched OUT drains FIFO)', () => {
+    const out = buildPlannerLots({
+      mrp: fakeMrp({ skus: [], sofaSets: [] }),
+      lots: [rows[0]!, { id: 'N', warehouse_id: 'KL', item_code: 'BF', variant_key: 'colour=grey', batch_no: null, qty_remaining: 4, received_at: '2026-01-01' },
+        { id: 'P', warehouse_id: 'KL', item_code: 'PIL', variant_key: '', batch_no: 'X', qty_remaining: 1, received_at: '2025-01-01' },
+        { id: 'Q', warehouse_id: 'KL', item_code: 'PIL', variant_key: '', batch_no: null, qty_remaining: 2, received_at: '2026-01-01' }],
+      warehouses: new Map([wh('KL', 'warehouse')]), hardCodes: new Set(['BF']),
+      demand: new Map(), freeCap: new Map(), poBatches: new Set(), stockBinds: new Map(), nowMs: Date.parse('2026-12-03'),
+    });
+    expect(out.map((l) => [l.lotId, l.free])).toEqual([['A', 3], ['P', 1], ['N', 0], ['Q', 2]]);
+  });
+});
+
+describe('review fixes: one approval at a time per company', () => {
+  const memoryLock = (rows: Map<number, string>, company: number, token: string): ApprovalLock => ({
+    acquire: async () => { if (rows.has(company)) return false; rows.set(company, token); return true; },
+    release: async () => { if (rows.get(company) === token) rows.delete(company); },
+  });
+  it('a second approval while the first holds the lock is refused and runs nothing', async () => {
+    const rows = new Map<number, string>();
+    let finishFirst!: () => void;
+    const firstWork = new Promise<void>((r) => { finishFirst = r; });
+    const ran: string[] = [];
+    const first = withApprovalLock(memoryLock(rows, 1, 't1'), async () => { ran.push('first'); await firstWork; return 'done'; });
+    const second = await withApprovalLock(memoryLock(rows, 1, 't2'), async () => { ran.push('second'); return 'done'; });
+    expect(second).toEqual({ locked: false });
+    finishFirst();
+    expect(await first).toEqual({ locked: true, value: 'done' });
+    expect(ran).toEqual(['first']);
+    expect(rows.size).toBe(0);
+  });
+  it('the lock is freed when the approval throws', async () => {
+    const rows = new Map<number, string>();
+    await expect(withApprovalLock(memoryLock(rows, 1, 't'), async () => { throw new Error('boom'); })).rejects.toThrow('boom');
+    expect(rows.size).toBe(0);
+  });
+  it('the re-check reads the plan inside the lock: a changed plan creates nothing', async () => {
+    const create = async () => ({ status: 201 as const, body: { id: 'x', transferNo: 'T' } });
+    const calls: string[] = [];
+    const out = await approveLocked({
+      load: async () => { calls.push('load'); return { mrp: fakeMrp({}), warehouses: new Map([wh('KL', 'warehouse'), wh('SRW', 'warehouse')]), skuShortages: [], sofaSets: [], rowInfo: new Map(), lots: [] }; },
+      create: async () => { calls.push('create'); return create(); },
+    }, { moves: [{ suggestionId: 'gone', fromWarehouseId: 'KL', qty: 1 }], sofaSets: [], notes: null, transferDate: null });
+    expect(out.status).toBe(409);
+    expect(calls).toEqual(['load']);
+  });
+});
+
+describe('review fixes: unbatched lines may not drain a batch; a failed route is named', () => {
+  it('a strict unbatched line is sent strict with no batch, after the strict batched lines and before plain ones', () => {
+    const out = buildTransferPayload([
+      { item_code: 'P', product_name: null, variant_key: '', qty: 1, batch_no: null },
+      { item_code: 'N', product_name: null, variant_key: '', qty: 2, batch_no: null, strict_batch: true },
+      { item_code: 'B', product_name: null, variant_key: '', qty: 3, batch_no: 'HC-PO-1' },
+    ], new Map([['N::', 'WOULD-STEER'], ['P::', 'ONLY']]));
+    expect(out.map((p) => [p.item_code, p.batch_no, p.strict_batch ?? false])).toEqual([
+      ['B', 'HC-PO-1', true], ['N', null, true], ['P', 'ONLY', false],
+    ]);
+  });
+  const ctxOf = (hardBound: boolean) => ({
+    mrp: fakeMrp({}), warehouses: new Map([wh('KL', 'warehouse'), wh('PG', 'warehouse'), wh('SRW', 'warehouse')]),
+    skuShortages: [short({ qty: 3, id: 'row', hardBound, variantKey: 'colour=grey' })], sofaSets: [], rowInfo: new Map(),
+    lots: [lot({ lotId: 'n', warehouseId: 'KL', free: 2, variantKey: 'colour=grey' }), lot({ lotId: 'm', warehouseId: 'PG', free: 1, variantKey: 'colour=grey' })],
+  });
+  const req = { moves: [{ suggestionId: 'row', fromWarehouseId: 'KL', qty: 2 }, { suggestionId: 'row', fromWarehouseId: 'PG', qty: 1 }], sofaSets: [], notes: null, transferDate: null };
+  it('a hard-bound line from an unbatched lot is marked strict; a pooled one is not', () => {
+    const hard = planApproval(ctxOf(true), req);
+    const pooled = planApproval(ctxOf(false), req);
+    expect(hard.ok && hard.routes.flatMap((r) => r.lines.map((l) => l.strictBatch))).toEqual([true, true]);
+    expect(pooled.ok && pooled.routes.flatMap((r) => r.lines.map((l) => l.strictBatch))).toEqual([false, false]);
+  });
+  it('when one route fails the answer names it next to the routes that were created', async () => {
+    const sent: unknown[] = [];
+    const out = await approveLocked({
+      load: async () => ctxOf(true),
+      create: async (b) => {
+        sent.push(b);
+        return b.fromWarehouseId === 'KL'
+          ? { status: 201 as const, body: { id: 't1', transferNo: 'HC-ST-1' } }
+          : { status: 422 as const, body: { error: 'transfer_movements_failed', movementErrors: ['strict_batch: PIL needs 1 from unbatched lots at the source, found 0'] } };
+      },
+    }, req);
+    expect(out.status).toBe(207);
+    expect(out.body).toMatchObject({
+      partial: true,
+      created: [{ transferNo: 'HC-ST-1', fromWarehouseId: 'KL', toWarehouseId: 'SRW', units: 2 }],
+      failed: [{ fromWarehouseId: 'PG', toWarehouseId: 'SRW', error: expect.stringContaining('unbatched lots') }],
+    });
+    expect(sent[0]).toMatchObject({ items: [{ itemCode: 'PIL', batchNo: null, strictBatch: true }] });
   });
 });

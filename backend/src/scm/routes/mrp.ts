@@ -347,9 +347,13 @@ export type UnmatchedCommitment = {
   qty: number;
 };
 
+/** The on-hand units the hard-bound / sofa binding gave one SO line, and from which batch. */
+export type MrpStockBind = { soItemId: string; batchNo: string | null; qtyReady: number };
+
 export type MrpResult = {
   asOf: string;
   nettingCheck?: NettingCheck;
+  stockBinds?: MrpStockBind[];
   categories: string[];
   warehouses: unknown[];
   skus: MrpSku[];
@@ -407,6 +411,7 @@ export async function computeMrp(
     leadBuffers: LeadBuffers;
     nettingCheck?: boolean;
     poReads?: MrpPoReads;
+    withStockBinds?: true;
   },
 ): Promise<MrpResult> {
   const { catFilter, whFilter, includeUndated, companyId, leadBuffers } = opts;
@@ -1325,6 +1330,7 @@ export async function computeMrp(
   return {
     asOf: new Date().toISOString(),
     ...(nettingCheck ? { nettingCheck } : {}),
+    ...(opts.withStockBinds ? { stockBinds: [...bindByLine].map(([soItemId, b]) => ({ soItemId, batchNo: b.batchNo, qtyReady: b.qtyReady })) } : {}),
     categories: [...categorySet].sort(),
     warehouses: warehouses ?? [],
     skus,

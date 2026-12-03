@@ -36,7 +36,10 @@ export function MrpTransferDialog({ data, picks, proceedBefore, proceedAfter, on
     return (
       <div className={styles.dialogBackdrop} onClick={onClose}>
         <div className={styles.dialog} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Stock transfers created">
-          <h2 className={styles.dialogTitle}>{result.created.length} stock {result.created.length === 1 ? 'transfer' : 'transfers'} created</h2>
+          <h2 className={styles.dialogTitle}>
+            {result.created.length} stock {result.created.length === 1 ? 'transfer' : 'transfers'} created
+            {result.failed.length > 0 ? `, ${result.failed.length} not created` : ''}
+          </h2>
           <div className="flex flex-col gap-2">
             {result.created.map((t) => (
               <div key={t.id} className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-[13px]">

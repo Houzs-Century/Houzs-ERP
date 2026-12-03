@@ -405,10 +405,10 @@ export async function writeTransferMovements(
     ))
     .select(cols)
     .eq('stock_transfer_id', header.id);
-  let { data: lines, error: linesErr } = await readLines('item_code, product_name, variant_key, qty, batch_no');
+  let { data: lines, error: linesErr } = await readLines('item_code, product_name, variant_key, qty, batch_no, strict_batch');
   if (linesErr?.code === '42703') ({ data: lines, error: linesErr } = await readLines('item_code, product_name, variant_key, qty'));
   if (linesErr) return [unreadableMovementError(`the lines of transfer ${header.transfer_no}`, linesErr)];
-  const lineList = (lines as unknown as Array<{ item_code: string; product_name: string | null; variant_key: string | null; qty: number; batch_no?: string | null }> | null) ?? [];
+  const lineList = (lines as unknown as Array<{ item_code: string; product_name: string | null; variant_key: string | null; qty: number; batch_no?: string | null; strict_batch?: boolean | null }> | null) ?? [];
 
   const batchByBucket = new Map<string, string | null>();
   try {
@@ -570,6 +570,7 @@ export async function createStockTransfer(
       notes: (it.notes as string | undefined) ?? null,
       rack_id: rackOf(it),
       ...(batchOf(it) ? { batch_no: batchOf(it) } : {}),
+      ...(it.strictBatch === true ? { strict_batch: true } : {}),
     };
   });
   const { error: lErr } = await db

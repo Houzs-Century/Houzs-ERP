@@ -22,6 +22,7 @@ import { activeCompanyId } from '../lib/companyScope';
 import { loadLeadBuffers } from '../../services/agents/procurement-learning';
 import { parseIncludeUndated } from './mrp';
 import { createStockTransfer } from './stock-transfers';
+import { APPROVAL_LOCK_TTL_SECONDS, rpcApprovalLock, withApprovalLock } from '../lib/mrp-transfer-lock';
 import {
   loadTransferContext, transferSuggestionsEnabled, type TransferContext,
 } from '../lib/mrp-transfer-load';
@@ -108,7 +109,8 @@ export type ApproveRequest = {
   transferDate: string | null;
 };
 
-type RouteTransfer = { fromWarehouseId: string; toWarehouseId: string; lines: TransferLine[]; soDocNos: Set<string> };
+type RouteLine = TransferLine & { strictBatch: boolean };
+type RouteTransfer = { fromWarehouseId: string; toWarehouseId: string; lines: RouteLine[]; soDocNos: Set<string> };
 
 export function parseApprove(raw: unknown): ApproveRequest | string {
   if (!raw || typeof raw !== 'object') return 'The request is empty.';
@@ -140,12 +142,12 @@ export function planApproval(ctx: TransferContext, req: ApproveRequest): { ok: t
   const lots = cloneLots(ctx.lots);
   const problems: string[] = [];
   const routes = new Map<string, RouteTransfer>();
-  const add = (toWarehouseId: string, takes: readonly LotTake[], soDocNos: readonly string[]): void => {
+  const add = (toWarehouseId: string, takes: readonly LotTake[], soDocNos: readonly string[], hardBound: boolean): void => {
     for (const l of linesFromTakes(toWarehouseId, takes)) {
       const k = `${l.fromWarehouseId}|${l.toWarehouseId}`;
       const r = routes.get(k) ?? { fromWarehouseId: l.fromWarehouseId, toWarehouseId, lines: [], soDocNos: new Set<string>() };
       const same = r.lines.find((x) => x.itemCode === l.itemCode && x.variantKey === l.variantKey && x.batchNo === l.batchNo);
-      if (same) same.qty += l.qty; else r.lines.push({ ...l });
+      if (same) same.qty += l.qty; else r.lines.push({ ...l, strictBatch: hardBound || l.batchNo !== null });
       for (const d of soDocNos) r.soDocNos.add(d);
       routes.set(k, r);
     }
@@ -172,7 +174,7 @@ export function planApproval(ctx: TransferContext, req: ApproveRequest): { ok: t
     const got = takes.reduce((s, t) => s + t.qty, 0);
     if (got < m.qty) { problems.push(`${row.itemCode}: ${name(m.fromWarehouseId)} has ${got} free to move now, not ${m.qty}.`); continue; }
     const covered = coverShortLines(row.lines, m.qty);
-    add(row.warehouseId, takes, row.lines.filter((l) => covered.has(l.soItemId)).map((l) => l.soDocNo));
+    add(row.warehouseId, takes, row.lines.filter((l) => covered.has(l.soItemId)).map((l) => l.soDocNo), row.hardBound);
   }
 
   const bySet = new Map(ctx.sofaSets.map((s) => [s.id, s]));
@@ -182,7 +184,7 @@ export function planApproval(ctx: TransferContext, req: ApproveRequest): { ok: t
     const plan = planSofaSet(set, lots, s.batchNo);
     if (!plan.ok) { problems.push(`Sofa ${set.soDocNo}: ${plan.reason}.`); continue; }
     if (plan.batchNo !== s.batchNo) { problems.push(`Sofa ${set.soDocNo}: batch ${s.batchNo} no longer completes the set.`); continue; }
-    add(set.warehouseId, plan.takes, [set.soDocNo]);
+    add(set.warehouseId, plan.takes, [set.soDocNo], true);
   }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, routes: [...routes.values()] };
 }
@@ -197,7 +199,7 @@ export function transferNote(prefix: string | null, toCode: string | null, soDoc
 
 mrpTransfers.post('/approve', scmAreaGuard('scm.warehouse.transfers'), async (c) => {
   const companyId = activeCompanyId(c);
-  if (!transferSuggestionsEnabled(companyId)) {
+  if (!transferSuggestionsEnabled(companyId) || companyId == null) {
     return c.json({ error: 'not_available', message: 'Transfer suggestions are not available for this company.' }, 404);
   }
   let raw: unknown;
@@ -205,27 +207,55 @@ mrpTransfers.post('/approve', scmAreaGuard('scm.warehouse.transfers'), async (c)
   const req = parseApprove(raw);
   if (typeof req === 'string') return c.json({ error: 'bad_request', message: req }, 400);
 
+  const sb = c.get('supabase');
+  const lock = rpcApprovalLock(sb, companyId, crypto.randomUUID(), APPROVAL_LOCK_TTL_SECONDS);
+  let run: Awaited<ReturnType<typeof withApprovalLock<ApproveOutcome>>>;
+  try {
+    run = await withApprovalLock(lock, async () => approveLocked({
+      load: async () => loadTransferContext(sb, companyId, await loadLeadBuffers(c.env.DB), true),
+      create: (body) => createStockTransfer(c, body),
+    }, req));
+  } catch (e) {
+    return c.json({ error: 'approve_failed', message: `Nothing was checked: ${e instanceof Error ? e.message : String(e)}` }, 500);
+  }
+  if (!run.locked) {
+    return c.json({ error: 'approval_in_progress', message: 'Another MRP transfer approval for this company is running. Nothing was created; try again in a moment.' }, 409);
+  }
+  return c.json(run.value.body, run.value.status);
+});
+
+type ApproveOutcome = { status: 201 | 207 | 409 | 422 | 500; body: Record<string, unknown> };
+type CreatedTransfer = { id: string; transferNo: string; fromWarehouseId: string; toWarehouseId: string; units: number };
+
+/** The approval proper, run while the company's lock is held: re-read the
+ *  plan, re-check every move, then create one POSTED transfer per route. A
+ *  route that fails is reported by name next to the ones that were created. */
+export async function approveLocked(
+  deps: {
+    load: () => Promise<TransferContext>;
+    create: (body: Parameters<typeof createStockTransfer>[1]) => ReturnType<typeof createStockTransfer>;
+  },
+  req: ApproveRequest,
+): Promise<ApproveOutcome> {
   let ctx: TransferContext;
   try {
-    ctx = await loadTransferContext(c.get('supabase'), companyId!, await loadLeadBuffers(c.env.DB), true);
+    ctx = await deps.load();
   } catch (e) {
-    return c.json({ error: 'load_failed', message: `Could not re-check the plan: ${e instanceof Error ? e.message : String(e)}` }, 500);
+    return { status: 500, body: { error: 'load_failed', message: `Could not re-check the plan: ${e instanceof Error ? e.message : String(e)}` } };
   }
   const plan = planApproval(ctx, req);
-  if (!plan.ok) {
-    return c.json({ error: 'plan_changed', message: `Nothing was created. ${plan.problems.join(' ')}`, problems: plan.problems }, 409);
-  }
+  if (!plan.ok) return { status: 409, body: { error: 'plan_changed', message: `Nothing was created. ${plan.problems.join(' ')}`, problems: plan.problems } };
 
-  const created: Array<{ id: string; transferNo: string; fromWarehouseId: string; toWarehouseId: string; units: number }> = [];
+  const created: CreatedTransfer[] = [];
   const failed: Array<{ fromWarehouseId: string; toWarehouseId: string; error: string }> = [];
   for (const r of plan.routes) {
     const to = ctx.warehouses.get(r.toWarehouseId);
-    const res = await createStockTransfer(c, {
+    const res = await deps.create({
       fromWarehouseId: r.fromWarehouseId,
       toWarehouseId: r.toWarehouseId,
       notes: transferNote(req.notes, to?.code ?? to?.name ?? null, r.soDocNos),
       ...(req.transferDate ? { transferDate: req.transferDate } : {}),
-      items: r.lines.map((l) => ({ itemCode: l.itemCode, variantKey: l.variantKey, qty: l.qty, batchNo: l.batchNo })),
+      items: r.lines.map((l) => ({ itemCode: l.itemCode, variantKey: l.variantKey, qty: l.qty, batchNo: l.batchNo, strictBatch: l.strictBatch })),
     });
     if (res.status === 201) {
       created.push({ id: String(res.body.id), transferNo: String(res.body.transferNo), fromWarehouseId: r.fromWarehouseId, toWarehouseId: r.toWarehouseId, units: r.lines.reduce((s, l) => s + l.qty, 0) });
@@ -234,5 +264,6 @@ mrpTransfers.post('/approve', scmAreaGuard('scm.warehouse.transfers'), async (c)
       failed.push({ fromWarehouseId: r.fromWarehouseId, toWarehouseId: r.toWarehouseId, error: b.movementErrors?.join('; ') ?? b.message ?? b.error ?? 'failed' });
     }
   }
-  return c.json({ created, failed }, failed.length > 0 && created.length === 0 ? 422 : 201);
-});
+  const status = failed.length === 0 ? 201 : created.length === 0 ? 422 : 207;
+  return { status, body: { created, failed, partial: status === 207 } };
+}

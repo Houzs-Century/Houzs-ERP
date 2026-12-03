@@ -113,4 +113,21 @@ describe('the approve dialog', () => {
     expect(JSON.parse(init.body)).toMatchObject({ moves: [{ fromWarehouseId: 'KL', qty: 9 }], sofaSets: [{ batchNo: 'HC-PO-1' }], notes: 'MRP shortage SRW WAREHOUSE' });
     expect(onDone).toHaveBeenCalled();
   });
+  test('a partial result names the route that was not created', async () => {
+    authedFetch.mockResolvedValueOnce({
+      created: [{ id: 't1', transferNo: 'HC-ST-2612-001', fromWarehouseId: 'KL', toWarehouseId: 'SRW', units: 9 }],
+      failed: [{ fromWarehouseId: 'PG', toWarehouseId: 'SRW', error: 'strict_batch: CODY-1A needs 1 from batch HC-PO-1 at the source, found 0' }],
+      partial: true,
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <MrpTransferDialog data={data} picks={NO_PICKS} proceedBefore={13} proceedAfter={10} onClose={() => undefined} onDone={() => undefined} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText('Approve and create 2 transfers'));
+    await waitFor(() => expect(screen.getByText(/1 stock transfer created, 1 not created/)).toBeTruthy());
+    expect(screen.getByText(/PG WAREHOUSE to SRW WAREHOUSE was not created/)).toBeTruthy();
+  });
 });

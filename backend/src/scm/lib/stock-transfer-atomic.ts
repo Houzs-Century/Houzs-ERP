@@ -15,6 +15,7 @@ type RawLine = {
   variant_key: string | null;
   qty: number;
   batch_no?: string | null;
+  strict_batch?: boolean | null;
 };
 
 /**
@@ -29,7 +30,11 @@ type RawLine = {
  *     (batchByBucket already collapses multi-batch/plain to null),
  *   - except a line that stored its own batch (an MRP transfer suggestion):
  *     that batch is carried and marked strict, so the OUT may not fall back
- *     to another batch (a sofa set must arrive from one dye lot).
+ *     to another batch (a sofa set must arrive from one dye lot),
+ *   - and a line stored strict with no batch: it is sent strict with a null
+ *     batch, so the OUT may draw only unbatched lots,
+ *   - strict batched lines go first, then strict unbatched, then the rest, so
+ *     no FIFO line can drain a batch a strict line on the same transfer needs.
  */
 export function buildTransferPayload(
   lines: RawLine[],
@@ -41,15 +46,17 @@ export function buildTransferPayload(
     if (qty <= 0) continue;
     const variantKey = ln.variant_key ?? '';
     const own = ln.batch_no ? ln.batch_no : null;
-    const batchNo = own ?? batchByBucket.get(`${ln.item_code}::${variantKey}`) ?? null;
+    const strictNull = !own && ln.strict_batch === true;
+    const batchNo = own ?? (strictNull ? null : batchByBucket.get(`${ln.item_code}::${variantKey}`) ?? null);
     out.push({
       item_code: ln.item_code,
       product_name: ln.product_name ?? null,
       variant_key: variantKey,
       qty,
       batch_no: batchNo,
-      ...(own ? { strict_batch: true as const } : {}),
+      ...(own || strictNull ? { strict_batch: true as const } : {}),
     });
   }
-  return out;
+  const rank = (p: TransferLinePayload): number => (p.strict_batch ? (p.batch_no ? 0 : 1) : 2);
+  return out.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
 }
