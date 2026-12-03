@@ -111,7 +111,7 @@ export async function loadBuckets(
       scopeToCompanyIdOrOpen(
         pgrestIn(pgrestIn(sb.from('inventory_balances').select('warehouse_id, item_code, variant_key, qty'), 'item_code', batch), 'warehouse_id', whs),
         companyId,
-      ).range(from, to));
+      ).order('warehouse_id').order('item_code').order('variant_key').order('company_id').range(from, to));
     if (error) {
       /* eslint-disable-next-line no-console */
       console.error('[stock-bucket-key] balance read failed - writing computed keys:', error.message);
