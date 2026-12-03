@@ -74,13 +74,18 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   (`lib/hard-bound-batch-binding.ts`): open lots of the own batch (hard
   binding), then for the remainder any lot no live hard binding holds - freed
   batch, stock PO, no-PO stock-in - matched on a NON-BLANK equal variant (soft
-  binding, sticky), own selling warehouse. Open stock-PO qty is not cover for a
+  binding, by delivery date), own selling warehouse. Open stock-PO qty is not cover for a
   bound line (shown only in the SKU's poOutstanding). Received but no longer on
   hand is not stock. Company 2 stays fully pooled/soft.
-- **A return is demand again** (owner 2026-12-01). A line's demand is
-  ordered - delivered + returned (a non-cancelled delivery return of a shipped
-  DO line, `lib/mrp-returned.ts`), the number `soDeliverableRemaining` gives,
-  so purchasing sees the re-delivery need.
+- **A return is demand again, Houzs only** (owner 2026-12-01, 2026-12-03). A
+  company-1 line's demand is ordered - delivered + returned (a non-cancelled
+  delivery return of a shipped DO line, `lib/mrp-returned.ts`) in MRP and in
+  the stored allocator alike. 2990 keeps ordered - delivered.
+- **Pooled and soft-bound goods go strictly by delivery date** (owner
+  2026-12-03): no line keeps a unit from an older order; only hard binding is
+  exempt. The date is the line's override when set, else the order's (MRP both
+  companies, stored allocator company 1; 2990's allocator ranks on the order
+  date).
 - **No Processing Date, no demand** (owner 2026-09-15, BUG-39). A line whose
   SO has no `processing_date` is not in the allocation at all: no stock
   claim, no PO coverage, no shortage, on every consumer. Unlike
