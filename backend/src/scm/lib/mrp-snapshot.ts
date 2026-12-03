@@ -191,7 +191,7 @@ async function touchSnapshot(sb: Sb, table: 'mrp_snapshots' | 'mrp_list_snapshot
 /** Moves the list snapshot's time and its R2 copy's tag together. The row moves
     only if it still has the R2 copy's time, so a body written in between is
     never paired with the old R2 body; then false sends the cron to a full run. */
-async function touchListSnapshot(sb: Sb, bucket: R2Bucket | null, companyId: number, nowIso: string): Promise<boolean> {
+export async function touchListSnapshot(sb: Sb, bucket: R2Bucket | null, companyId: number, nowIso: string): Promise<boolean> {
   let copiedFrom: string | null = null;
   if (bucket) {
     try {
