@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   loadSoLinesOrderedSincePlan,
   settleFromSosForMrp,
+  fromSosOutcomeLog,
   parsePlanAsOf,
   soLinesOrderedSincePlan,
   type PoLineSince,
@@ -96,5 +97,33 @@ describe('settleFromSosForMrp', () => {
     const other = ctx();
     settleFromSosForMrp(other.c, 1, { status: 409, body: { error: 'qty_exceeds_remaining' } });
     expect(other.headers).toEqual({});
+  });
+});
+
+describe('fromSosOutcomeLog', () => {
+  it('names the refusal and what it pointed at, and stays silent when a PO was created', () => {
+    expect(fromSosOutcomeLog({ status: 409, body: { error: 'so_has_po', poNumbers: ['HC-PO-2610-410'] } }))
+      .toBe('[po-from-sos] refused 409 so_has_po pos=HC-PO-2610-410');
+    expect(fromSosOutcomeLog({ status: 409, body: { error: 'so_not_orderable', soDocNo: 'HC-SO-1' } }))
+      .toBe('[po-from-sos] refused 409 so_not_orderable so=HC-SO-1');
+    expect(fromSosOutcomeLog({ status: 409, body: { error: 'mrp_plan_stale', soItemIds: ['a', 'b'] } }))
+      .toBe('[po-from-sos] refused 409 mrp_plan_stale lines=2');
+    expect(fromSosOutcomeLog({ status: 400, body: { error: 'missing_bindings', itemCodes: ['SOF-1'] } }))
+      .toBe('[po-from-sos] refused 400 missing_bindings items=SOF-1');
+    expect(fromSosOutcomeLog({ status: 500, body: {} })).toBe('[po-from-sos] refused 500 unknown');
+    expect(fromSosOutcomeLog({ status: 201, body: { total: 0, dropped: [{ reason: 'po_header_insert_failed' }] } }))
+      .toBe('[po-from-sos] created 0 dropped=po_header_insert_failed');
+    expect(fromSosOutcomeLog({ status: 201, body: { total: 2 } })).toBeNull();
+    expect(fromSosOutcomeLog({ status: 200, body: { added: 1 } })).toBeNull();
+  });
+
+  it('settle writes that line to the log', () => {
+    const seen: unknown[] = [];
+    const warn = console.warn;
+    console.warn = (m: unknown) => { seen.push(m); };
+    try {
+      settleFromSosForMrp({ header: () => {}, get: () => ({}), env: {} }, 1, { status: 409, body: { error: 'so_has_po', poNumbers: ['P1'] } });
+    } finally { console.warn = warn; }
+    expect(seen).toEqual(['[po-from-sos] refused 409 so_has_po pos=P1']);
   });
 });
