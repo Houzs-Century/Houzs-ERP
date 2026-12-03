@@ -105,7 +105,7 @@ import { SO_PROCESSING_DATE_COLUMN } from '../shared/so-processing-date';
 import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mrp-snapshot';
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
-import { bindHardBoundBatches, heldQtyOf, loadHardBoundBatchInputs, ownPoVariantMismatch, type BatchBind } from '../lib/hard-bound-batch-binding';
+import { bindHardBoundBatches, loadHardBoundBatchInputs, ownPoVariantMismatch, type BatchBind } from '../lib/hard-bound-batch-binding';
 import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
 import { sofaSetKey } from '../shared/sofa-set-identity';
 import { loadNonSellingWarehouses, warehouseCanPromise } from '../lib/non-selling-warehouse';
@@ -555,10 +555,13 @@ export async function computeMrp(
     const batched = await deliveredBatched();
     nettingCheck = compareDelivered(demandActive, (id) => Math.max(0, batched.get(id) ?? 0), deliveredOf);
   }
-  /* Owner 2026-12-01: a delivery return keeps the order open to be delivered
-     again, so demand is ordered - delivered + returned (soDeliverableRemaining's
-     number) and purchasing sees the re-delivery need. */
-  const returned = await returnedBySoItemForMrp(sb, scoped, new Set(demandActive.map((d) => String(d.id))));
+  /* Owner 2026-12-01 / 2026-12-03 (2A): a delivery return keeps the order open
+     to be delivered again, so demand is ordered - delivered + returned
+     (soDeliverableRemaining's number), the same need the stored allocator
+     uses. Company 1 only: 2990 keeps ordered - delivered (owner 2026-12-03). */
+  const returned = companyId === HARD_BOUND_COMPANY_ID
+    ? await returnedBySoItemForMrp(sb, scoped, new Set(demandActive.map((d) => String(d.id))))
+    : new Map<string, number>();
   const effQtyOf = (r: DemandRow): number => Math.max(0, r.qty - deliveredOf(r.id) + (returned.get(String(r.id)) ?? 0));
   const demand = demandActive.filter((r) => effQtyOf(r) > 0);
 
@@ -801,7 +804,7 @@ export async function computeMrp(
         lines: g.map((d) => ({
           id: String(d.id), itemCode: d.item_code, variantKey: variantKeyOf(d.item_group, d.variants), need: effQtyOf(d),
           ownBatches: hb.ownBatchesBySoItem.get(String(d.id)) ?? [], currentBatch: d.allocated_batch_no ?? null,
-          heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null), poQty: poQtyOf(d),
+          poQty: poQtyOf(d),
         })),
       })),
       lots: hb.lots,
@@ -818,7 +821,6 @@ export async function computeMrp(
           itemCode: d.item_code, variantKey: variantKeyOf(d.item_group, d.variants), warehouseId: d.warehouse_id ?? null,
           need: effQtyOf(d), ownBatches: hb.ownBatchesBySoItem.get(String(d.id)) ?? [],
           currentBatch: d.allocated_batch_no ?? null,
-          heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null),
           poQty: poQtyOf(d),
           migratedQty: hb.migratedBySoItem.get(String(d.id))?.qty ?? 0,
           migratedBatch: hb.migratedBySoItem.get(String(d.id))?.poNumber ?? null,
@@ -868,23 +870,6 @@ export async function computeMrp(
       ?? (d as unknown as Record<string, string | null>).allocatedBatchNo ?? null,
     remainingQty: effQtyOf(d),
   })));
-  /* STICKY POOL, AS THE STORED ALLOCATOR (owner 2026-12-02; HC-SO-002297). A
-     pooled line already READY / PARTIAL keeps its units across sweeps, so the
-     allocator (so-stock-allocation.ts, "STICKY POOL") never hands them to an
-     earlier-dated order. This walk re-shared the bucket by date instead, so the
-     SO line read READY from units the allocator keeps for another order and
-     the order never advanced. Its held units are now a claim like a batch lock.
-     Company 1 only: 2990's MRP stays as it was (owner). */
-  if (boundCompany) {
-    for (const d of demand) {
-      if (isHardBoundLine(d.item_group, d.item_code) || batchClaims.qtyByLine.has(d.id)) continue;
-      const held = Math.min(heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null), effQtyOf(d));
-      if (held <= 0) continue;
-      const key = bucketOf(d.warehouse_id ?? null, d.item_code, variantKeyOf(d.item_group, d.variants));
-      batchClaims.qtyByLine.set(d.id, held);
-      batchClaims.qtyByBucket.set(key, (batchClaims.qtyByBucket.get(key) ?? 0) + held);
-    }
-  }
 
   const supplierNameById = new Map<string, string>();
   if (poSupplierIds.size > 0) {

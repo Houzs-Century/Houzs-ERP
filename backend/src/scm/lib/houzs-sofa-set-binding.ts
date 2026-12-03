@@ -17,8 +17,8 @@
 //   · free batches (a cancelled / closed order's PO, a stock PO, a no-PO
 //     stock-in carrying a batch) with a matching non-blank variant may cover a
 //     whole set;
-//   · a set already READY on a free batch keeps it while that batch still
-//     covers it (sticky).
+//   · free batches go by delivery date, oldest set first: a set READY on a
+//     free batch does not keep it from an older set (owner 2026-12-03).
 //
 // Order of the walk, oldest set first (effective delivery date, doc no, key):
 //   1. HARD — a set any of whose lines has own-PO units still to arrive
@@ -28,9 +28,7 @@
 //      set with nothing still to arrive whose own lots do not cover every line
 //      gives them back and goes on to 2 and 3; if no free batch covers it, it
 //      takes its own lots again.
-//   2. STICKY — a set with no PO, READY on one free batch carried by every line,
-//      keeps that batch if it still covers the whole set.
-//   3. FREE — every other set with no PO takes the FIFO-oldest free batch that
+//   2. FREE — every other set with no PO takes the FIFO-oldest free batch that
 //      covers every line, or nothing.
 // A free batch that is a company-1 PO number is pooled only up to that PO's
 // free received qty (freeCap), so a live owner of the batch is never robbed.
@@ -48,7 +46,6 @@ export type SofaSetBindLine = {
   need: number;
   ownBatches: readonly string[];
   currentBatch: string | null;
-  heldQty: number;
   poQty: number;
 };
 
@@ -185,14 +182,6 @@ export function bindHouzsSofaSets(input: {
     reopened.add(set.key);
   }
   const done = new Set<string>([...hard].filter((k) => !reopened.has(k)));
-  for (const set of ordered) {
-    if (done.has(set.key)) continue;
-    const b = set.lines[0]?.currentBatch ?? null;
-    if (!b || set.lines.some((l) => l.currentBatch !== b || l.heldQty < l.need)) continue;
-    if (!covers(set, b)) continue;
-    claim(set, b);
-    done.add(set.key);
-  }
   const batches = [...receivedAt.keys()].sort((a, b) =>
     (receivedAt.get(a) ?? '').localeCompare(receivedAt.get(b) ?? '') || a.localeCompare(b, undefined, { numeric: true }));
   for (const set of ordered) {
