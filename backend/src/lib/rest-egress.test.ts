@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { callerPath, countRestBytes, REST_BYTES_LOG_MIN, restTarget, withEgressCaller } from "./rest-egress";
+import { callerPath, countRestBytes, restTarget, withEgressCaller } from "./rest-egress";
+
+const LOG_DAY = new Date("2026-12-05T10:00:00Z");
+const OTHER_DAY = new Date("2026-12-06T00:00:01Z");
 
 function captureLogs() {
   return vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -19,13 +22,14 @@ describe("rest-egress", () => {
 
   it("passes the body through unchanged and logs its bytes against the nested caller", async () => {
     const log = captureLogs();
-    const body = JSON.stringify([{ doc_no: "SO-1", note: "é".repeat(REST_BYTES_LOG_MIN) }]);
+    const body = JSON.stringify([{ doc_no: "SO-1", note: "é".repeat(50) }]);
     const text = await withEgressCaller("cron:mcp-alerts", () =>
       withEgressCaller("GET /api/scm/mfg-purchase-orders", async () => {
         const res = countRestBytes(
           new Response(body, { status: 200, headers: { "content-range": "0-0/*" } }),
           "https://x.supabase.co/rest/v1/purchase_orders?select=*",
           "GET",
+          LOG_DAY,
         );
         expect(res.status).toBe(200);
         expect(res.headers.get("content-range")).toBe("0-0/*");
@@ -42,9 +46,16 @@ describe("rest-egress", () => {
     });
   });
 
-  it("does not log a small response", async () => {
+  it("logs a small response on the log day, so the day's total is exact", async () => {
     const log = captureLogs();
-    await countRestBytes(new Response("[]"), "https://x.supabase.co/rest/v1/t", "GET").text();
+    await countRestBytes(new Response("[]"), "https://x.supabase.co/rest/v1/t", "GET", LOG_DAY).text();
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ table: "t", bytes: 2 }));
+  });
+
+  it("logs nothing on any other day", async () => {
+    const log = captureLogs();
+    const res = countRestBytes(new Response("[1]"), "https://x.supabase.co/rest/v1/t", "GET", OTHER_DAY);
+    expect(await res.text()).toBe("[1]");
     expect(log).not.toHaveBeenCalled();
   });
 });

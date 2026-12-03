@@ -20,19 +20,24 @@ export function restTarget(url: string): string {
   return i < 0 ? path : path.slice(i + "/rest/v1/".length);
 }
 
-/** Responses below this are not logged: 1 KB x every REST call is under 1 GB a day, and logging them would double the log volume. */
-export const REST_BYTES_LOG_MIN = 1024;
+/** The one UTC day bytes are logged, approved by YH on 3 Dec 2026 as a one-day count; nothing is logged on any other day. */
+export const REST_BYTES_LOG_DAY = "2026-12-05";
+
+/** True only during REST_BYTES_LOG_DAY (UTC). */
+export function isRestBytesLogDay(now: Date): boolean {
+  return now.toISOString().slice(0, 10) === REST_BYTES_LOG_DAY;
+}
 
 /**
  * The response with its body counted: once supabase-js has read it, a
  * structured Workers Logs line `rest-bytes` with table, caller, method and
- * bytes (responses of REST_BYTES_LOG_MIN or more). Supabase's own logs carry
+ * bytes, on REST_BYTES_LOG_DAY only. Supabase's own logs carry
  * no response size (its egress guide says so), so this is the only per-table
  * record of PostgREST egress: sum `bytes` by `table` and `caller` in Workers
  * Observability.
  */
-export function countRestBytes(res: Response, url: string, method: string): Response {
-  if (!res.body) return res;
+export function countRestBytes(res: Response, url: string, method: string, now: Date): Response {
+  if (!res.body || !isRestBytesLogDay(now)) return res;
   const caller = callerStore.getStore() ?? "-";
   let bytes = 0;
   const counter = new TransformStream<Uint8Array, Uint8Array>({
@@ -41,7 +46,7 @@ export function countRestBytes(res: Response, url: string, method: string): Resp
       ctl.enqueue(chunk);
     },
     flush() {
-      if (bytes >= REST_BYTES_LOG_MIN) console.log({ msg: "rest-bytes", table: restTarget(url), caller, method, bytes });
+      console.log({ msg: "rest-bytes", table: restTarget(url), caller, method, bytes });
     },
   });
   return new Response(res.body.pipeThrough(counter), res);
