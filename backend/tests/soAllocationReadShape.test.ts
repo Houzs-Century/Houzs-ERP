@@ -38,6 +38,8 @@ const RELATIONSHIPS: Relationship[] = [
   /* The binder's linked-PO count (owner 2026-12-02) embeds the PO header, and a slice's PO line. */
   { child: 'purchase_order_items', childCol: 'purchase_order_id', parent: 'purchase_orders', parentCol: 'id' },
   { child: 'purchase_order_item_allocations', childCol: 'purchase_order_item_id', parent: 'purchase_order_items', parentCol: 'id' },
+  /* The binder's migrated-receipt read (owner 2026-12-03, 甲) embeds the GRN header. */
+  { child: 'grn_items', childCol: 'grn_id', parent: 'grns', parentCol: 'id' },
 ];
 
 const SO_COUNT = 300;
@@ -227,6 +229,8 @@ describe('SO stock-allocation sweep — read shape', () => {
        company-wide, so neither grows with the order book. */
     /* 22 since 2026-12-02 (3A): the embedded PO-receipt read is gone for an
        all-company-1 book; it runs only when a company-2 linked line exists. */
-    expect(db.totalReads()).toBe(22);
+    /* 23 since 2026-12-03 (甲): one grn_items read for the received linked PO
+       lines, to find receipts made by a migrated (AutoCount mirror) GRN. */
+    expect(db.totalReads()).toBe(23);
   });
 });

@@ -73,7 +73,6 @@ export type BindLine = {
   currentBatch: string | null;
   heldQty: number;
   poQty: number;
-  /** Units its own PO line received through a migrated (AutoCount mirror) GRN. */
   migratedQty: number;
   migratedBatch: string | null;
 };
@@ -433,8 +432,9 @@ export async function loadHardBoundBatchInputs(
   sellingOnly: (warehouseId: string) => boolean,
   lineVariantBySoItem: ReadonlyMap<string, string>,
 ): Promise<HardBoundBatchInputs> {
-  const { qty: poQtyBySoItem, toArrive: poToArriveBySoItem, poNos: poNosBySoItem } = await loadLinkedPoLinks(sb, [...lineVariantBySoItem.keys()], lineVariantBySoItem);
-  const migratedBySoItem = await loadMigratedReceipts(sb, lineVariantBySoItem);
+  const linked = await loadLinkedPoRows(sb, [...lineVariantBySoItem.keys()], lineVariantBySoItem);
+  const { qty: poQtyBySoItem, toArrive: poToArriveBySoItem, poNos: poNosBySoItem } = linked.supply;
+  const migratedBySoItem = await loadMigratedReceipts(sb, linked.receivedDirect, lineVariantBySoItem);
   const { data: lotRows, error: lotErr } = await chunkIn<{
     warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number; received_at: string | null;
   }>([...new Set(itemCodes.filter(Boolean))], (batch, from, to) => sb.from('inventory_lots')
@@ -546,28 +546,27 @@ export function migratedReceiptsOf(rows: readonly MigratedReceiptRow[], lineVari
 async function loadMigratedReceipts(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
+  receivedDirect: readonly ReceivedDirectPoLine[],
   lineVariant: ReadonlyMap<string, string>,
 ): Promise<Map<string, { qty: number; poNumber: string }>> {
-  const ids = [...lineVariant.keys()].filter(Boolean);
-  if (ids.length === 0) return new Map();
-  type Row = {
-    qty_accepted: number | null;
-    grn: { status: string | null } | null;
-    poi: { so_item_id: string | null; item_group: string | null; variants: unknown; po: { status: string | null; po_number: string | null } | null } | null;
-  };
-  const { data, error } = await chunkIn<Row>(ids, (batch, from, to) => sb
-    .from('grn_items')
-    .select('qty_accepted, grn:grns!inner(status, migrated_no_stock), poi:purchase_order_items!inner(so_item_id, item_group, variants, po:purchase_orders!inner(status, po_number))')
-    .eq('company_id', HARD_BOUND_COMPANY_ID)
-    .eq('grn.migrated_no_stock', true)
-    .in('poi.so_item_id', batch)
-    .order('id').range(from, to));
+  if (receivedDirect.length === 0) return new Map();
+  const byPoItem = new Map(receivedDirect.map((r) => [r.poItemId, r]));
+  const { data, error } = await chunkIn<{ qty_accepted: number | null; purchase_order_item_id: string; grn: { status: string | null; migrated_no_stock: boolean | null } | null }>(
+    [...byPoItem.keys()], (batch, from, to) => sb
+      .from('grn_items')
+      .select('qty_accepted, purchase_order_item_id, grn:grns!inner(status, migrated_no_stock)')
+      .eq('company_id', HARD_BOUND_COMPANY_ID)
+      .in('purchase_order_item_id', batch)
+      .order('id').range(from, to));
   if (error) throw new Error(`hard-bound migrated GRN load failed: ${error.message}`);
-  return migratedReceiptsOf((data ?? []).map((r) => ({
-    soItemId: String(r.poi?.so_item_id ?? ''), poNumber: r.poi?.po?.po_number ?? null, poStatus: r.poi?.po?.status ?? null,
-    grnStatus: r.grn?.status ?? null, qtyAccepted: r.qty_accepted,
-    poVariantKey: computeVariantKey(r.poi?.item_group ?? null, (r.poi?.variants ?? null) as VariantAttrs | null),
-  })), lineVariant);
+  const rows: MigratedReceiptRow[] = [];
+  for (const g of data ?? []) {
+    const grn = Array.isArray(g.grn) ? g.grn[0] : g.grn;
+    const po = byPoItem.get(String(g.purchase_order_item_id));
+    if (!po || grn?.migrated_no_stock !== true) continue;
+    rows.push({ soItemId: po.soItemId, poNumber: po.poNumber, poStatus: po.poStatus, grnStatus: grn.status, qtyAccepted: g.qty_accepted, poVariantKey: po.poVariantKey });
+  }
+  return migratedReceiptsOf(rows, lineVariant);
 }
 
 const PO_NOT_SUPPLY = new Set(['CANCELLED', 'DRAFT']);
@@ -626,8 +625,19 @@ export async function loadLinkedPoLinks(
   soItemIds: readonly string[],
   lineVariant: ReadonlyMap<string, string> | null,
 ): Promise<LinkedPoSupply> {
+  return (await loadLinkedPoRows(sb, soItemIds, lineVariant)).supply;
+}
+
+type ReceivedDirectPoLine = { poItemId: string; soItemId: string; poNumber: string | null; poStatus: string | null; poVariantKey: string };
+
+async function loadLinkedPoRows(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+  sb: any,
+  soItemIds: readonly string[],
+  lineVariant: ReadonlyMap<string, string> | null,
+): Promise<{ supply: LinkedPoSupply; receivedDirect: ReceivedDirectPoLine[] }> {
   const want = new Set(soItemIds.filter(Boolean).map(String));
-  if (want.size === 0) return { qty: new Map(), toArrive: new Map(), poNos: new Map() };
+  if (want.size === 0) return { supply: { qty: new Map(), toArrive: new Map(), poNos: new Map() }, receivedDirect: [] };
   type PoRef = { qty: number | null; received_qty: number | null; item_group?: string | null; variants?: unknown; po: { status: string | null; po_number?: string | null } | null };
   const { data: direct, error } = await paginateAll<PoRef & { id: string; so_item_id: string }>((from, to) => sb
     .from('purchase_order_items').select('id, so_item_id, qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number)')
@@ -644,9 +654,13 @@ export async function loadLinkedPoLinks(
   const sliced = new Set((slices ?? []).map((r) => String(r.purchase_order_item_id)));
   const vkOf = (p: PoRef | null): string => computeVariantKey(p?.item_group ?? null, (p?.variants ?? null) as VariantAttrs | null);
   const rows: LinkedPoRow[] = [];
+  const receivedDirect: ReceivedDirectPoLine[] = [];
   for (const r of direct ?? []) {
     if (sliced.has(String(r.id)) || !want.has(String(r.so_item_id))) continue;
     rows.push({ soItemId: String(r.so_item_id), poNumber: r.po?.po_number ?? null, status: r.po?.status ?? null, qty: r.qty, receivedQty: r.received_qty, poVariantKey: vkOf(r), sliceQty: null });
+    if (Number(r.received_qty ?? 0) > 0) {
+      receivedDirect.push({ poItemId: String(r.id), soItemId: String(r.so_item_id), poNumber: r.po?.po_number ?? null, poStatus: r.po?.status ?? null, poVariantKey: vkOf(r) });
+    }
   }
   for (const r of slices ?? []) {
     if (!r.so_item_id || !want.has(String(r.so_item_id))) continue;
@@ -655,7 +669,7 @@ export async function loadLinkedPoLinks(
       qty: r.poi?.qty ?? null, receivedQty: r.poi?.received_qty ?? null, poVariantKey: vkOf(r.poi), sliceQty: Number(r.qty),
     });
   }
-  return linkedPoSupply(rows, lineVariant);
+  return { supply: linkedPoSupply(rows, lineVariant), receivedDirect };
 }
 
 /** PURE. The units one linked PO line holds for its sales line. */
