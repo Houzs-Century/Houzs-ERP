@@ -3,11 +3,13 @@
    figures, the accounts a line may name, the P&L's layout tree and the
    company's suppliers — and one write, the whole grid with its supplier
    figures. The server half is backend/src/scm/routes/accounting-forecast.ts;
-   the arithmetic both sides share is vendor/shared/forecast-pnl.ts. */
+   the arithmetic both sides share is vendor/shared/forecast-pnl.ts. The
+   Performance view (owner 2026-12-03) reads the fairs on its own, only when
+   it is open: they are many reads on the server. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
-import type { ForecastAccount, ForecastGrid, SupplierGrid } from '../../shared/forecast-pnl';
+import type { FairMonth, FairStandIns, ForecastAccount, ForecastGrid, SupplierGrid } from '../../shared/forecast-pnl';
 import type { LayoutItem } from './report-layout';
 
 /** A supplier of the active company: `recent` — the purchase accounts its bills landed on lately. */
@@ -19,7 +21,11 @@ export type ForecastResponse = {
   accounts: ForecastAccount[];
   layout: { stored: boolean; blocks: Record<string, LayoutItem[]> };
   supplierList?: ForecastSupplier[];
+  sellsAtFairs?: boolean;
 };
+
+/** The Performance view's fairs: each month's fairs by the month they start, and the accounts each fairs' line stands in for. */
+export type ForecastFairsResponse = { from: string; to: string; sellsAtFairs: boolean; standIns: FairStandIns; months: FairMonth[] };
 
 /** What Save sends: the whole grid and its supplier figures. */
 export type ForecastSave = { months: ForecastGrid; suppliers: SupplierGrid };
@@ -46,3 +52,15 @@ export const useSaveForecast = () => {
     },
   });
 };
+
+export const forecastFairsPath = (from: string, to: string): string =>
+  `/accounting/forecast/fairs?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+
+/** The fairs for the Performance view, read only while it is open. Not under the grid's key: a save does not change them. */
+export const useForecastFairs = (from: string, to: string, enabled: boolean) => useQuery({
+  queryKey: ['forecast-pnl-fairs', from, to],
+  queryFn: () => authedFetch<ForecastFairsResponse>(forecastFairsPath(from, to)),
+  enabled,
+  staleTime: 5 * 60_000,
+  retry: retryUnlessClientError,
+});

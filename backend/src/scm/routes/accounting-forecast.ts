@@ -14,6 +14,9 @@
 //                                                  `suppliers` keeps each kept month's supplier figures
 //   GET /accounting/forecast/figures?from&to       each month's figures — the Dashboard's forecast
 //                                                  side, the same arithmetic the page shows
+//   GET /accounting/forecast/fairs?from&to         the Performance view's fairs (owner 2026-12-03):
+//                                                  each month's fairs by the month they start, and
+//                                                  the accounts each fairs' line stands in for
 //
 // scm.acc_forecast_pnl is a planning table, one row per month per company;
 // nothing here posts. The rules — one of amount / percent, a sales line an
@@ -31,6 +34,8 @@ import { paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
+import { fairStandIns, loadFairSetup, loadSellsAtFairs } from '../lib/forecast-fairs';
+import { fairForecastByMonth } from '../../services/fairForecastMonths';
 import {
   FORECAST_MONTH_RE, blockOfSection, isPurchaseAccount, isPurchaseOfChart, isSalesAccount, monthFigures, sortedMonths, validateGrid, validateSuppliers,
   type ForecastAccount, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines,
@@ -211,24 +216,27 @@ export const forecastGetHandler = async (c: Ctx): Promise<Response> => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const sb = c.get('supabase');
-  const [accs, grid, laid, master, bills] = await Promise.all([
+  const [accs, grid, laid, master, bills, fairs] = await Promise.all([
     loadForecastAccounts(sb, co.companyId),
     loadGrid(sb, co.companyId),
     resolveLayout(sb, allowedIds(c), 'pnl'),
     loadSupplierMaster(sb, co.companyId),
     loadSupplierBills(sb, co.companyId, recentFrom(todayMyt()), null),
+    loadSellsAtFairs(sb, co.companyId),
   ]);
   if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
   if (!grid.ok) return c.json({ error: 'load_failed', reason: grid.reason }, 500);
   if (!laid.ok) return c.json({ error: 'load_failed', reason: laid.reason }, 500);
   if (!master.ok) return c.json({ error: 'load_failed', reason: master.reason }, 500);
   if (!bills.ok) return c.json({ error: 'load_failed', reason: bills.reason }, 500);
+  if (!fairs.ok) return c.json({ error: 'load_failed', reason: fairs.reason }, 500);
   return c.json({
     months: grid.grid,
     suppliers: grid.suppliers,
     accounts: accs.accounts,
     layout: { stored: laid.stored, blocks: laid.layout.blocks },
     supplierList: forecastSuppliersOf(master.rows, bills.rows, accs.accounts),
+    sellsAtFairs: fairs.sellsAtFairs,
   });
 };
 
@@ -290,4 +298,33 @@ export const forecastFiguresHandler = async (c: Ctx): Promise<Response> => {
   if (!grid.ok) return c.json({ error: 'load_failed', reason: grid.reason }, 500);
   const months = sortedMonths(grid.grid).filter((m) => m >= from && m <= to);
   return c.json({ from, to, months: months.map((m) => ({ month: m, ...monthFigures(grid.grid[m] ?? {}, grid.suppliers[m] ?? {}, accs.accounts) })) });
+};
+
+/** The most months the fairs are read for at once. */
+export const FAIRS_MONTHS_MAX = 24;
+const monthIndex = (m: string): number => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
+
+export const forecastFairsHandler = async (c: Ctx): Promise<Response> => {
+  if (!hasHouzsPerm(c, READ_PERM)) return c.json(NO_READ, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const from = String(c.req.query('from') ?? '').trim();
+  const to = String(c.req.query('to') ?? '').trim();
+  if (!FORECAST_MONTH_RE.test(from) || !FORECAST_MONTH_RE.test(to) || from > to) {
+    return c.json({ error: 'bad_range', message: 'from and to must be YYYY-MM, from on or before to.' }, 400);
+  }
+  if (monthIndex(to) - monthIndex(from) + 1 > FAIRS_MONTHS_MAX) {
+    return c.json({ error: 'bad_range', message: `At most ${FAIRS_MONTHS_MAX} months.` }, 400);
+  }
+  const sb = c.get('supabase');
+  const setup = await loadFairSetup(sb, co.companyId);
+  if (!setup.ok) return c.json({ error: 'load_failed', reason: setup.reason }, 500);
+  if (!setup.sellsAtFairs) return c.json({ from, to, sellsAtFairs: false, standIns: {}, months: [] });
+  const [accs, fairs] = await Promise.all([
+    loadForecastAccounts(sb, co.companyId),
+    fairForecastByMonth(c.env, co.companyId, from, to, todayMyt()),
+  ]);
+  if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
+  if (!fairs.ok) return c.json({ error: 'load_failed', reason: fairs.reason }, 500);
+  return c.json({ from, to, sellsAtFairs: true, standIns: fairStandIns(accs.accounts, setup), months: fairs.months });
 };

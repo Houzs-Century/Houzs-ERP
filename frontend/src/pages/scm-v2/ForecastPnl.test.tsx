@@ -5,12 +5,14 @@
    the %; the totals follow the shared arithmetic; Add month inherits the
    percentages and starts the amounts blank; Save sends the whole grid and a
    refused save shows the server's sentence naming the cell; empty lines hide
-   and show; a purchase line splits by supplier and is then their sum. The
-   server half is backend/tests/forecastPnl.test.ts. */
+   and show; a purchase line splits by supplier and is then their sum; for a
+   company that sells at fairs, Actual | Performance, Performance the fairs'
+   forecasts with Finance's other lines. The server half is
+   backend/tests/forecastPnl.test.ts and forecastPerformance.test.ts. */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import type { ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
+import type { ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
 
 const DATA: ForecastResponse = {
   months: {
@@ -38,10 +40,12 @@ const DATA: ForecastResponse = {
 };
 const mutate = vi.fn();
 const state = { data: DATA as ForecastResponse | undefined };
+const fairs = { data: undefined as ForecastFairsResponse | undefined, asked: [] as unknown[][] };
 vi.mock('../../lib/activeCompany', async (importOriginal) => ({ ...(await importOriginal() as object), getActiveCompanyId: () => 2 }));
 vi.mock('../../vendor/scm/lib/forecast-queries', () => ({
   useForecast: () => ({ data: state.data, isLoading: false, isError: false, error: null }),
   useSaveForecast: () => ({ mutate, isPending: false }),
+  useForecastFairs: (...a: unknown[]) => { fairs.asked.push(a); return { data: fairs.data, isLoading: false, isError: false, error: null }; },
 }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: () => true, pageAccess: () => 'full' }) }));
 const xlsx = vi.fn(async (..._a: unknown[]) => {});
@@ -53,7 +57,7 @@ const percent = (m: string, code: string) => screen.getByLabelText(`${m} ${code}
 const key = (el: HTMLInputElement, value: string) => { fireEvent.focus(el); fireEvent.change(el, { target: { value } }); fireEvent.blur(el); };
 const rowText = (id: string): string => String((document.querySelector(`[data-row="${id}"]`) as HTMLElement).textContent);
 
-beforeEach(() => { mutate.mockReset(); state.data = DATA; });
+beforeEach(() => { mutate.mockReset(); state.data = DATA; fairs.data = undefined; fairs.asked = []; });
 
 describe('the Forecast P&L page', () => {
   test('lays the accounts on the tree, reads the saved cells and the implied figures, and hides the empty lines', () => {
@@ -280,5 +284,102 @@ describe('a purchase line split by supplier', () => {
     expect(percent('2026-09', '601-0003').value).toBe('60');
     fireEvent.click(screen.getByLabelText('Show the suppliers of 601-0003'));
     expect([...document.querySelectorAll('[data-row^="sup:601-0003:"]')].map((r) => r.getAttribute('data-row'))).toEqual(['sup:601-0003:other', 'sup:601-0003:add']);
+  });
+});
+
+/* Forecast Actual | Performance (owner 2026-12-03: 我的 forecast P&L 也可能需要分
+   actual 和 performance， performance 就是根据 project 的). Performance: the fairs'
+   own forecasts stand in for the sales, the cost of goods and the fair costs; the
+   accounts they stand in for drop out; Finance's other lines stay, a % line of the
+   month's Performance sales. */
+describe('Forecast Actual | Performance', () => {
+  const PERF_DATA: ForecastResponse = {
+    ...DATA,
+    sellsAtFairs: true,
+    months: {
+      '2026-12': {
+        '500-0003': { amtSen: 10_000_000 }, '601-0003': { bp: 6000 }, '900-S001': { amtSen: 2_000_000 },
+        '900-A001': { bp: 500 }, '900-R032': { amtSen: 999_900 },
+      },
+    },
+    accounts: [...DATA.accounts, { code: '900-R032', name: 'RENTAL - EXHIBITION', section: 'EXPENSES', type: 'EXPENSE' }],
+  };
+  const FAIRS: ForecastFairsResponse = {
+    from: '2026-12', to: '2027-11', sellsAtFairs: true,
+    standIns: { sales: ['500-0003', '520-0000'], goods: ['601-0003'], rental: ['900-R032'] },
+    months: [
+      { month: '2026-12', events: 3, estimated: 2, amounts: { sales: 20_000_000, cogs_matt_sofa: 8_000_000, rental: 1_500_000, commission: 2_000_000 } },
+      { month: '2027-01', events: 1, estimated: 1, amounts: { sales: 5_000_000 } },
+    ],
+  };
+  const atPerformance = () => render(<MemoryRouter initialEntries={['/scm/forecast?fbasis=performance']}><ForecastPnl /></MemoryRouter>);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T04:00:00Z'));
+    return () => { vi.useRealTimers(); };
+  });
+
+  test('a company that does not sell at fairs keeps the one view, whatever the address says', () => {
+    render(<MemoryRouter initialEntries={['/scm/forecast?fbasis=performance']}><ForecastPnl /></MemoryRouter>);
+    expect(screen.queryByRole('group', { name: 'Forecast view' })).toBeNull();
+    expect(screen.getByLabelText('2026-09 500-0003 amount')).toBeTruthy();
+    expect(fairs.asked).toEqual([]);
+  });
+
+  test('Actual is the grid; pressing Performance opens the fairs\' view, read-only, and reads the fairs from this month a year ahead', () => {
+    state.data = PERF_DATA;
+    fairs.data = FAIRS;
+    render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    const group = screen.getByRole('group', { name: 'Forecast view' });
+    expect(within(group).getByRole('button', { name: 'Actual' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByLabelText('2026-12 500-0003 amount')).toBeTruthy();
+    expect(fairs.asked).toEqual([]);
+    fireEvent.click(within(group).getByRole('button', { name: 'Performance' }));
+    expect(screen.getByRole('group', { name: 'Forecast view' }).querySelector('[aria-pressed="true"]')?.textContent).toBe('Performance');
+    expect(screen.getByRole('table', { name: 'Forecast P&L, Performance' })).toBeTruthy();
+    expect(screen.queryByLabelText('2026-12 500-0003 amount')).toBeNull();
+    expect(fairs.asked[fairs.asked.length - 1]).toEqual(['2026-12', '2027-11', true]);
+  });
+
+  test('the fairs stand in for the sales, the cost of goods and the fair costs; Finance\'s other lines stay, a % of the fairs\' sales', () => {
+    state.data = PERF_DATA;
+    fairs.data = FAIRS;
+    atPerformance();
+    expect(screen.getByText('Dec 2026 – Jan 2027 · Performance: the fairs\' forecasts with Finance\'s other lines')).toBeTruthy();
+    expect(rowText('fairs-count')).toContain('3 fairs');
+    expect(rowText('fairs-count')).toContain('1 fair');
+    expect(rowText('fair:sales')).toContain('200,000.00');
+    expect(rowText('fair:sales')).toContain('50,000.00');
+    expect(rowText('fair:cogs_matt_sofa')).toContain('80,000.00');
+    expect(rowText('gross-profit')).toContain('120,000.00');
+    expect(rowText('fair:rental')).toContain('15,000.00');
+    expect(screen.getByText('Rental').getAttribute('title')).toBe("From the fairs' forecasts. Stands in for 900-R032.");
+    expect(rowText('fair:commission')).toContain('20,000.00');
+    expect(rowText('acc:900-S001')).toContain('20,000.00');
+    expect(rowText('acc:900-A001')).toContain('10,000.00');
+    expect(rowText('acc:900-A001')).toContain('5.0%');
+    expect(rowText('total:expenses')).toContain('65,000.00');
+    expect(rowText('net-profit')).toContain('55,000.00');
+    expect(document.querySelector('[data-row="acc:500-0003"]')).toBeNull();
+    expect(document.querySelector('[data-row="acc:601-0003"]')).toBeNull();
+    expect(document.querySelector('[data-row="acc:900-R032"]')).toBeNull();
+    expect(document.querySelector('input')).toBeNull();
+  });
+
+  test('Excel of the Performance view as shown', async () => {
+    state.data = PERF_DATA;
+    fairs.data = FAIRS;
+    atPerformance();
+    fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+    await waitFor(() => expect(xlsx).toHaveBeenCalled());
+    const [sheet, file] = xlsx.mock.calls[xlsx.mock.calls.length - 1]! as [{ title: string; tables: Array<{ columns: Array<{ label: string }>; rows: Array<{ label: string }> }> }, string];
+    expect(file).toBe('forecast-pnl-performance-2026-12-to-2027-01.xlsx');
+    expect(sheet.title).toBe('Forecast P&L · Performance');
+    expect(sheet.tables[0]!.columns.map((c) => c.label)).toEqual(['Dec 2026', 'Jan 2027']);
+    const labels = sheet.tables[0]!.rows.map((r) => r.label);
+    expect(labels).toContain('Fairs (forecast)');
+    expect(labels).toContain('Cost of goods: mattress & sofa');
+    expect(labels).not.toContain('500-0003 · SALES OF SOFA');
   });
 });
