@@ -47,7 +47,7 @@ import {
   logisticsPnlHandler, saveAreaRateHandler, saveFairIncomeRateHandler, saveIncomeRateHandler, saveSpreadHandler, saveTripMarkHandler,
 } from './acc-logistics-pnl';
 import {
-  departmentLinesHandler, departmentUnitHandler, departmentViewHandler, departmentsAllHandler, departmentsGaHandler, departmentsOperationHandler, departmentsPlanHandler,
+  departmentLinesHandler, departmentViewHandler, departmentsAllHandler, departmentsOperationHandler, departmentsPlanHandler,
   saveDepartmentRateHandler, saveSupplierRebatesHandler,
 } from './acc-departments';
 
@@ -147,8 +147,6 @@ accEvents.put('/logistics/trip', saveTripMarkHandler);
 accEvents.get('/departments/plan', departmentsPlanHandler);
 accEvents.get('/departments/all', departmentsAllHandler);
 accEvents.get('/departments/dept', departmentViewHandler);
-accEvents.get('/departments/ga', departmentsGaHandler);
-accEvents.get('/departments/unit', departmentUnitHandler);
 accEvents.get('/departments/operation', departmentsOperationHandler);
 accEvents.get('/departments/lines', departmentLinesHandler);
 accEvents.put('/departments/rate', saveDepartmentRateHandler);
