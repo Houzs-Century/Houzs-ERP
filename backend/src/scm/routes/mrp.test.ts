@@ -1199,6 +1199,8 @@ describe('company 1: a bound line is planned from its own purchase order only', 
     const row = res.skus.find((s) => s.variantKey === 'fabriccode=red')!;
     expect(row.shortage).toBe(0);
     expect(row.lines[0]!.poNumber).toBe('PO-OWN');
+    // The SKU row counts the PO raised from its own line (owner 2026-12-03: it read "-").
+    expect(row.poOutstanding).toBe(5);
   });
 
   test('NO purchase order of its own: short, even with matching stock sitting in its bucket', async () => {

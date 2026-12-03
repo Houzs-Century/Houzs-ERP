@@ -992,6 +992,11 @@ export async function computeMrp(
       if (byDate !== 0) return byDate;
       return (a.doc_no ?? '').localeCompare(b.doc_no ?? '');
     });
+    /* A PO raised from one of these lines (dedicated, company 1) is still on
+       order for this SKU: the row's PO Outstanding counts it, read before the
+       walk below draws the queues down. */
+    const dedicatedOpen = rows.reduce((acc, r) =>
+      acc + (dedicatedOpenByLine.get(r.id) ?? []).reduce((s, q) => s + q.qtyLeft, 0), 0);
 
     const bucketStock = openBucketStock(stockByKey.get(k) ?? 0, batchClaims.qtyByBucket.get(k) ?? 0);
     /* Clone PO supply so the greedy walk can mutate qtyLeft without touching the
@@ -1146,7 +1151,7 @@ export async function computeMrp(
     if (lines.length === 0) continue;
 
     const stock = stockByKey.get(k) ?? 0;
-    const poOutstanding = poOutstandingByKey.get(k) ?? 0;
+    const poOutstanding = (poOutstandingByKey.get(k) ?? 0) + dedicatedOpen;
     const shortage = lines.reduce((acc, l) => acc + l.shortageQty, 0);
     const main = mainByCode.get(code);
     const wh = whId ? whById.get(whId) : null;
