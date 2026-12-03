@@ -20,7 +20,6 @@ type BoardCtx = Context<{ Bindings: Env; Variables: Variables }>;
 const SO_COLS = 'doc_no, company_id, debtor_code, debtor_name, phone, status, delivery_state, agent, salesperson_id, venue, customer_state, customer_country, customer_delivery_date, sales_exemption_expiry, amend_date_from_customer, amended_delivery_date, amend_reason, amend_reason_from_customer, processing_date, so_date, address1, address2, postcode, building_type, local_total_sen, balance_sen, possession_date, house_type, replacement_disposal, referral, ref, customer_so_no, delivery_message_status, disposal_request, dp_remark, linked_ac_docno';
 const DO_COLS = 'id, do_number, so_doc_no, status, driver_id, driver_name, vehicle, do_date, delivered_at, pod_r2_key, pod_lat, time_range, time_confirmed, arrival_at, departure_at, shipout_date, customer_delivered_date, eta_arriving_port, delivery_substatus, arrives_em_warehouse_date, em_delivery_status, consignment_no, vessel_voyage, etd_port_klang, bs_delivery_date, esb_remarks, bs_remarks, ctn, em_delivered_date, created_at';
 const EFF = 'coalesce(amended_delivery_date, customer_delivery_date)';
-/** A DELIVERED order the Open view / counts only counts: the fields planBoardSoRows and the region tally read. */
 const DELIVERED_HEAD = "json_build_object('doc_no', so.doc_no, 'company_id', so.company_id, 'status', so.status, 'customer_state', so.customer_state, 'customer_country', so.customer_country, 'customer_delivery_date', so.customer_delivery_date, 'processing_date', so.processing_date)";
 export const BOARD_HEAD_SQL = `
 WITH so AS (
