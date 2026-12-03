@@ -232,6 +232,30 @@ describe('2b. sticky in the pooled walk (2990 and every pooled line)', () => {
   });
 });
 
+describe('2c. sticky: MRP keeps a held pooled unit where the allocator does (HC-SO-002297)', () => {
+  test('company 1 soft mattress: the READY line keeps its unit in both engines; the older order is the shortage', async () => {
+    const SOFT = 'SOFT MATT (Q)';
+    const held = so('SO-HELD', '2026-12-20', 1);
+    const older = so('SO-OLDER', '2026-11-01', 1);
+    const soft = (l: Row): Row => ({ ...l, item_code: SOFT, description: SOFT, item_group: 'mattress', variants: null });
+    const sb = sharedWorld(1, {
+      orders: [held, older],
+      lines: [soft(soLine('line-held', held, {}, 'READY')), soft(soLine('line-older', older, {}))],
+      balances: [{ warehouse_id: 'WH', item_code: SOFT, variant_key: '', qty: 1, company_id: 1 }],
+    });
+    sb.tables['mfg_products'].push({ id: 'p2', code: SOFT, name: SOFT, category: 'MATTRESS', company_id: 1 });
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    await recomputeSoStockAllocation(sb);
+    const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+    expect(byId('line-held').stock_status).toBe('READY');
+    expect(byId('line-older').stock_status).toBe('PENDING');
+    const planned = (id: string) => mrp.skus.flatMap((x) => x.lines).find((l) => l.soItemId === id)!;
+    expect(planned('line-held').stockQty).toBe(1);
+    expect(planned('line-older').stockQty).toBe(0);
+    expect(planned('line-older').shortageQty).toBe(1);
+  });
+});
+
 describe('6. once converted to a PO, hard binding from start to finish (owner 2026-12-02)', () => {
   test('a soft-held line whose units a live PO now holds gives its stock back', () => {
     const out = bindHardBoundBatches({
