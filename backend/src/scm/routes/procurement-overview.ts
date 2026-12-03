@@ -184,7 +184,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const poById = new Map((pos.data ?? []).map((r) => [String(r.id), r]));
   const one = (x: unknown) => (Array.isArray(x) ? x[0] : x) as Row | null | undefined;
   const itemsAll = await once('poLines', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('purchase_order_items')
-    .select('id, purchase_order_id, item_code, item_group, description, qty, received_qty, unit_price_sen, line_total_sen, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, so_item_id, po:purchase_orders!inner(po_date, status), si:mfg_sales_order_items(doc_no, so:mfg_sales_orders(customer_delivery_date, amended_delivery_date))')
+    .select('id, purchase_order_id, item_code, item_group, description, qty, received_qty, unit_price_sen, line_total_sen, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, so_item_id, po:purchase_orders!inner(), si:mfg_sales_order_items(doc_no, so:mfg_sales_orders(customer_delivery_date, amended_delivery_date))')
     .gte('po.po_date', windowStart).lte('po.po_date', to).not('po.status', 'in', '("DRAFT","CANCELLED")'), ctx).order('id').range(f, t)));
   if (itemsAll.error) return fail('PO lines', itemsAll.error);
   const items = { data: (itemsAll.data ?? []).filter((r) => poById.has(String(r.purchase_order_id))) };
