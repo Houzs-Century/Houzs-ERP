@@ -74,7 +74,7 @@ import type { Env, Variables } from '../env';
 import { todayMyt } from '../lib/my-time';
 import { docsEnteringPendingSchedule, stampPendingScheduleAfterResponse } from '../lib/pending-schedule-stays';
 import { boardSlice, addSkippedDelivered, parseOnlyDocs, onlyDocsFilter } from '../lib/delivery-board-slice';
-import { parseBand, planBoardSoRows, bandFilter, bandRows, countsByRegion } from '../lib/delivery-board-window';
+import { parseBand, planBoardSoRows, bandFilter, bandRows, countsByRegion, countsDeliveredOnly } from '../lib/delivery-board-window';
 import { boardChangesHandler } from './delivery-planning-changes';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
@@ -285,7 +285,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   if (band === 'invalid') return c.json({ error: 'bad_request', reason: 'band must be 1-5, with a page number.' }, 400);
   const countsOnly = c.req.query('counts_only') === '1' && scope.mode === 'all' && !onlyDocs && !band;
 
-  const head = await loadBoardHead(c, sb, source, { onlyDocs, band, today, lap });
+  const head = await loadBoardHead(c, sb, source, { onlyDocs, band, today, countDeliveredOnly: countsDeliveredOnly(stateParam, countsOnly, scope), lap });
   if ('err' in head) return c.json(readFailure(head.stage, head.err), 500);
   const { regionCfg, whRows, soRowsRaw } = head.ok;
   const whCode = new Map<string, string>();

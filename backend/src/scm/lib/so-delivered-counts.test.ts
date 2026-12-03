@@ -92,3 +92,13 @@ describe('soDeliveredCounts', () => {
     expect(reads).toEqual([]);
   });
 });
+
+describe('soDeliverableRemaining debtor', () => {
+  it('takes debtor code and name from the order header and reads no debtor column on the lines (Supabase egress)', async () => {
+    const { sb, reads } = recorded();
+    const out = await soDeliverableRemaining(sb, DOCS);
+    expect(out.get('a1')).toMatchObject({ debtorCode: 'D1', debtorName: 'ALICE' });
+    expect(out.get('b1')).toMatchObject({ debtorCode: 'D2', debtorName: 'BOB' });
+    for (const r of reads.filter((x) => x.table === 'mfg_sales_order_items')) expect(r.cols).not.toMatch(/debtor_/);
+  });
+});

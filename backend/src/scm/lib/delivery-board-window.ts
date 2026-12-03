@@ -171,6 +171,11 @@ async function ownSoDocsByPlate(
   return { ok: out };
 }
 
+/** True when the board only counts status-DELIVERED orders (splitDeliveredForOpen), so their head rows can be narrow. */
+export function countsDeliveredOnly(stateParam: string, countsOnly: boolean, scope: DeliveryScope): boolean {
+  return (stateParam === 'OPEN' || countsOnly) && scope.mode === 'all';
+}
+
 /** Split the dated SO header rows into the ones to build and the ones only to count. */
 export async function planBoardSoRows<T extends { doc_no: string | null; status: string | null }>(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm service client
@@ -195,8 +200,7 @@ export async function planBoardSoRows<T extends { doc_no: string | null; status:
     }
     rows = rows.filter((r) => ownDocs.has(String(r.doc_no ?? '')));
   }
-  const split = (stateParam === 'OPEN' || countsOnly) && scope.mode === 'all';
-  const { kept, skipped } = splitDeliveredForOpen(rows, split);
+  const { kept, skipped } = splitDeliveredForOpen(rows, countsDeliveredOnly(stateParam, countsOnly, scope));
   if (!band || band === 'invalid') return { kept, skipped, pageCount: null };
   const from = band.page * BAND_PAGE_SIZE;
   return {

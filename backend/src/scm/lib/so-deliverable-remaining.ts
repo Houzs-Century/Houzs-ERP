@@ -31,7 +31,7 @@ import { attributeUnlinkedDoLines, netDeliveredBySoItem, readUnlinkedDoLinesUnde
 import { chunkIn, chunkSizeForUrl, PAGE } from './paginate-all';
 
 const SO_LINE_SELECT =
-  'id, doc_no, debtor_code, debtor_name, item_code, item_group, description, description2, ' +
+  'id, doc_no, item_code, item_group, description, description2, ' +
   'uom, qty, unit_price_sen, unit_cost_sen, discount_sen, variants, ' +
   'gap_inches, divan_height_inches, divan_price_sen, leg_height_inches, leg_price_sen, ' +
   'custom_specials, line_suffix, special_order_price_sen';
@@ -253,8 +253,8 @@ export async function soDeliverableRemaining(
     seqByDoc.set(l.doc_no, lineSeq + 1);
     out.set(l.id, {
       ...counts.get(l.id)!,
-      debtorCode: headerDebtor.get(l.doc_no)?.code ?? (l.debtor_code as string | null) ?? null,
-      debtorName: headerDebtor.get(l.doc_no)?.name ?? (l.debtor_name as string | null) ?? null,
+      debtorCode: headerDebtor.get(l.doc_no)?.code ?? null,
+      debtorName: headerDebtor.get(l.doc_no)?.name ?? null,
       itemGroup: (l.item_group as string | null) ?? null,
       description: (l.description as string | null) ?? null,
       description2: (l.description2 as string | null) ?? null,
