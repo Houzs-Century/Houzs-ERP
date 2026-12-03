@@ -107,7 +107,9 @@ export async function runOverdueEscalation(
   const cutoff = new Date(now - ACK_OVERDUE_HOURS * 3_600_000).toISOString();
   // company-scope: the cron has no caller; it walks every company's notices on purpose (each supervisor notice is addressed to that supervisor alone).
   const res = await env.DB.prepare(
-    `SELECT * FROM announcements
+    `SELECT id, title, category, is_active, approval_status, voided_at, scheduled_at, expires_at, created_at, require_ack,
+            target_type, target_dept_ids, target_divisions, target_position_ids, target_user_ids, target_company_ids, excluded_user_ids
+       FROM announcements
       WHERE source IS NULL AND is_active = 1 AND escalated_at IS NULL AND created_at < ?
       ORDER BY created_at ASC`,
   )

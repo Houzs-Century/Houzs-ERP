@@ -35,10 +35,11 @@ export type FlatLine = {
   sd?: SettleDeposit;
 };
 
-export type MonthlyCell = { amountSen: number; pct: number | null; sd?: SettleDeposit };
+export type MonthlyCell = { amountSen: number; pct: number | null; sd?: SettleDeposit; title?: string };
 export type MonthlyLine = Omit<FlatLine, 'amountSen' | 'pct' | 'sd'> & {
   cells: Partial<Record<string, MonthlyCell>>;
   spans?: Partial<Record<string, number>>;
+  hint?: string;
 };
 
 export type MonthColumn = { key: string; label: string; from: string; to: string; cumulative: boolean };

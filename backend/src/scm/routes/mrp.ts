@@ -137,7 +137,6 @@ type DemandRow = {
   line_delivery_date_overridden: boolean | null;
   line_no: number | null;
   created_at: string | null;
-  cancelled: boolean;
   allocated_batch_no: string | null;
   stock_status?: string | null;
   stock_qty_ready?: number | null;
@@ -310,7 +309,7 @@ async function loadDeadSoLinks(
   demandRows: DemandRow[],
 ): Promise<Set<string>> {
   const known = new Map<string, LinkedSoLine>(
-    demandRows.map((d) => [String(d.id), { id: String(d.id), cancelled: d.cancelled, so: d.so ? { status: d.so.status } : null }]),
+    demandRows.map((d) => [String(d.id), { id: String(d.id), cancelled: false, so: d.so ? { status: d.so.status } : null }]),
   );
   const linked = new Set<string>();
   for (const r of poRows) {
@@ -487,7 +486,7 @@ export async function computeMrp(
   const readDemand = (embedDelivered: boolean) => paginateAll<DemandRow>((from, to) => scoped(sb
     .from('mfg_sales_order_items')
     .select(`
-      id, doc_no, item_code, description, item_group, variants, qty, warehouse_id, line_delivery_date, line_delivery_date_overridden, line_no, created_at, cancelled, allocated_batch_no, stock_status, stock_qty_ready,
+      id, doc_no, item_code, description, item_group, variants, qty, warehouse_id, line_delivery_date, line_delivery_date_overridden, line_no, created_at, allocated_batch_no, stock_status, stock_qty_ready,
       so:mfg_sales_orders!inner ( debtor_name, status, on_hold, so_date, customer_delivery_date, amended_delivery_date, processing_date, customer_state, sales_location )${embedDelivered ? `, ${MRP_DELIVERED_EMBED}` : ''}
     `)
     .eq('cancelled', false)

@@ -27,8 +27,6 @@ export interface NotificationItem {
   user_email: string | null;
   user_profile_pic_r2_key: string | null;
   created_at: string;
-  project_start_date: string | null;
-  project_end_date: string | null;
 }
 
 export interface NotificationsPayload {
