@@ -43,6 +43,9 @@ import {
   buildMrpChildRows, distinctLineValues, rollupLabel, shortageLineIdsOf, supplierRollup, type MrpLineControls,
 } from './mrp-tree-rows';
 import { isSofaAccessory } from './mrp-sofa-accessory';
+import { alreadyOrderedBody, refusedLinesOf } from './mrp-refused-lines';
+import { tickedLinesOf, tickedSummary } from './mrp-ticked-lines';
+import { MrpTickedLinesDialog } from './MrpTickedLinesDialog';
 import { checkSofaSetsBeforePo } from './mrp-sofa-set-gate';
 import { fmtDate, fmtDateTime, fmtQty } from '../../../../shared/src/vendor/shared/format';
 import { DateField } from '../../vendor/scm/components/DateField';
@@ -161,6 +164,7 @@ export const Mrp = () => {
   const [onlyShort, setOnlyShort] = useState<boolean>(false);
   const [hideStockCheck, setHideStockCheck] = useState<boolean>(true);
   const [showHoldList, setShowHoldList] = useState(false);
+  const [showTicked, setShowTicked] = useState(false);
   /* Owner 2026-09-11 — "我的 MRP 也要有 search 的功能，要不然我都找不出 MRP 的
      list,那版太长了". A find box over the rows already in view: matches item
      code, description, variant/module label, and each SO line's doc no +
@@ -301,11 +305,13 @@ export const Mrp = () => {
         const raw = err instanceof Error ? err.message : 'Something went wrong.';
         let codes: string[] = [];
         let errCode = '';
+        let payload: Record<string, unknown> = {};
         try {
           const rawBody = (err as { body?: unknown }).body;
           const m = (typeof rawBody === 'string' ? rawBody : raw).match(/\{.*\}/s);
           if (m) {
             const j = JSON.parse(m[0]);
+            payload = j;
             errCode = typeof j.error === 'string' ? j.error : '';
             if (j.error === 'missing_bindings' && Array.isArray(j.itemCodes)) codes = j.itemCodes;
             if ((j.error === 'sofa_set_supplier_split' || j.error === 'sofa_set_suppliers_unconfirmed') && typeof j.reason === 'string') {
@@ -319,7 +325,7 @@ export const Mrp = () => {
           setDialog({
             kind: 'info',
             title: 'Already ordered',
-            body: 'Some of these lines were put on a PO after this plan was calculated. The plan has been recalculated. Review what still needs ordering and proceed again.',
+            body: alreadyOrderedBody(errCode, refusedLinesOf(payload, data?.skus ?? [])),
           });
           return;
         }
@@ -464,6 +470,11 @@ export const Mrp = () => {
 
   const shortCount = allShortageLineIds.length;
   const selectedShortCount = allShortageLineIds.filter((id) => selected.has(id)).length;
+
+  const tickedLines = tickedLinesOf(
+    selected, [...(data?.skus ?? []), ...viewSkus], new Set(allShortageLineIds),
+    new Set(displayModels.flatMap((g) => g.variants.flatMap((v) => v.lines.map((l) => l.soItemId)))),
+  );
 
   const allShortSelected = shortCount > 0 && selectedShortCount === shortCount;
   const someShortSelected = selectedShortCount > 0 && !allShortSelected;
@@ -745,6 +756,7 @@ export const Mrp = () => {
           </>
         }
         primaryAction={
+          <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="primary"
@@ -765,6 +777,17 @@ export const Mrp = () => {
                   ? `Proceed PO · window (${shortCount})`
                   : `Proceed PO (${shortCount})`}
           </Button>
+          {tickedLines.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowTicked(true)}
+              title="See every ticked line and untick from one place"
+              className="whitespace-nowrap rounded-full border border-primary bg-primary-soft px-3.5 py-1.5 text-[12px] font-semibold text-primary"
+            >
+              {tickedSummary(tickedLines)}
+            </button>
+          )}
+          </div>
         }
       />
 
@@ -982,6 +1005,15 @@ export const Mrp = () => {
         </div>
       )}
 
+      {showTicked && tickedLines.length > 0 && (
+        <MrpTickedLinesDialog
+          lines={tickedLines}
+          onUntick={(id) => setLinesSelected([id], false)}
+          onClearAll={() => { setSelected(new Set()); setShowTicked(false); }}
+          onShowHidden={() => { setSearch(''); setDateFrom(''); setDateTo(''); setHideStockCheck(false); setShowTicked(false); }}
+          onClose={() => setShowTicked(false)}
+        />
+      )}
       {showHoldList && (
         <MrpHoldListDialog soDocNos={holdSoDocNos} onClose={() => setShowHoldList(false)} />
       )}

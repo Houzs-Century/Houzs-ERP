@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   loadSoLinesOrderedSincePlan,
+  FROM_SOS_NO_WRITE_REFUSALS,
   settleFromSosForMrp,
   fromSosOutcomeLog,
   parsePlanAsOf,
@@ -85,18 +86,47 @@ describe('settleFromSosForMrp', () => {
     const headers: Record<string, string> = {};
     return { headers, c: { header: (k: string, v: string) => { headers[k] = v; }, get: () => ({}), env: {} } };
   };
-  it('releases the idempotency claim on a plan refusal, never on a created PO', () => {
-    for (const error of ['mrp_plan_stale', 'mrp_plan_check_failed']) {
+  it('releases the idempotency claim on a refusal that wrote nothing, never on a created PO', () => {
+    for (const error of FROM_SOS_NO_WRITE_REFUSALS) {
       const t = ctx();
       settleFromSosForMrp(t.c, 1, { status: 409, body: { error } });
-      expect(Object.values(t.headers)).toHaveLength(1);
+      expect(Object.values(t.headers), error).toHaveLength(1);
     }
+    expect(FROM_SOS_NO_WRITE_REFUSALS).toContain('qty_exceeds_remaining');
     const ok = ctx();
     settleFromSosForMrp(ok.c, 99, { status: 201, body: { total: 1 } });
     expect(ok.headers).toEqual({});
     const other = ctx();
-    settleFromSosForMrp(other.c, 1, { status: 409, body: { error: 'qty_exceeds_remaining' } });
+    settleFromSosForMrp(other.c, 1, { status: 500, body: { error: 'items_insert_failed' } });
     expect(other.headers).toEqual({});
+  });
+
+  it('an over-ordered convert names every such line, not only the first', () => {
+    const src = readFileSync(new URL('../src/scm/routes/mfg-purchase-orders.ts', import.meta.url), 'utf8');
+    const core = src.slice(src.indexOf('export async function convertSosToPosCore('), src.indexOf("mfgPurchaseOrders.post('/from-sos'"));
+    expect(core).toContain('overRemaining.push({ soItemId: p.soItemId, soDocNo: row.doc_no ?? null, itemCode: row.item_code ?? null, requested: p.qty, remaining })');
+    expect(core).toContain('lines: overRemaining,');
+  });
+
+  it('every released refusal is returned by the convert core before its first write', () => {
+    const src = readFileSync(new URL('../src/scm/routes/mfg-purchase-orders.ts', import.meta.url), 'utf8');
+    const start = src.indexOf('export async function convertSosToPosCore(');
+    const core = src.slice(start, src.indexOf("mfgPurchaseOrders.post('/from-sos'"));
+    const writes = ['.insert(', '.update(', '.upsert(', '.delete(', '.rpc(']
+      .map((w) => core.indexOf(w)).filter((i) => i >= 0);
+    const firstWrite = Math.min(...writes);
+    expect(firstWrite).toBeGreaterThan(0);
+    const returnedAt: Record<string, string> = {
+      mrp_plan_stale: 'mrpPlanStaleRefusal(',
+      mrp_plan_check_failed: 'mrpPlanStaleRefusal(',
+      so_not_orderable: 'soNotOrderableResponse(',
+    };
+    for (const error of FROM_SOS_NO_WRITE_REFUSALS) {
+      const marker = returnedAt[error] ?? `error: '${error}'`;
+      const at = core.indexOf(marker);
+      expect(at, error).toBeGreaterThan(0);
+      expect(core.lastIndexOf(marker), error).toBeLessThan(firstWrite);
+    }
   });
 });
 

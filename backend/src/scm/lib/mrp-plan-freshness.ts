@@ -86,10 +86,22 @@ export async function mrpPlanStaleRefusal(
 }
 
 /** POST /from-sos after the core has answered. New POs move MRP supply, so the
- *  stored plan is refreshed now, as cancel and reopen do. A plan refusal wrote
- *  nothing, so its idempotency claim is released: the page keeps its key on an
- *  error, and the stored 409 would otherwise refuse the next Proceed on the
- *  recalculated plan as a reused key. */
+ *  stored plan is refreshed now, as cancel and reopen do. A refusal the core
+ *  returns before its first write wrote nothing, so its idempotency claim is
+ *  released: the page keeps its key on an error, and the stored refusal would
+ *  otherwise answer every later Proceed, a corrected one included, until the
+ *  page is reloaded. */
+export const FROM_SOS_NO_WRITE_REFUSALS: readonly string[] = [
+  'so_line_cancelled',
+  'qty_exceeds_remaining',
+  'mrp_plan_stale',
+  'mrp_plan_check_failed',
+  'so_not_orderable',
+  'missing_bindings',
+  'sofa_set_supplier_split',
+  'sofa_set_suppliers_unconfirmed',
+];
+
 export function settleFromSosForMrp(
   c: any,
   companyId: number | null,
@@ -98,7 +110,7 @@ export function settleFromSosForMrp(
   if (out.status === 201 && Number(out.body.total ?? 0) > 0 && companyId !== null) {
     deferMrpSnapshotRefresh(c, c.get('supabase'), companyId, 'po-from-sos');
   }
-  if (out.body.error === 'mrp_plan_stale' || out.body.error === 'mrp_plan_check_failed') {
+  if (typeof out.body.error === 'string' && FROM_SOS_NO_WRITE_REFUSALS.includes(out.body.error)) {
     markIdempotencyNoWrite(c);
   }
   const line = fromSosOutcomeLog(out);
