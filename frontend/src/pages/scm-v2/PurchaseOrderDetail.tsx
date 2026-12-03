@@ -60,6 +60,7 @@ import {
   useOutstandingSoItems,
   type BindingRow,
   type PoItemRow,
+  type PoLineUpdateResult,
   type SupplierRow,
 } from '../../vendor/scm/lib/suppliers-queries';
 import { useMfgProducts, useMaintenanceConfig, useSpecialAddons } from '../../vendor/scm/lib/mfg-products-queries';
@@ -74,6 +75,8 @@ import {
 } from '@2990s/shared/mfg-pricing';
 import { PoLineCard, emptyPoLine, type PoLineDraft } from '../../vendor/scm/components/PoLineCard';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
+import { useLinkedSoChoice } from '../../vendor/scm/components/LinkedSoChoiceDialog';
+import { LINKED_SO_SAVE_STOPPED, parseLinkedSoRefusal } from '../../vendor/scm/lib/linked-docs-change';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
@@ -218,6 +221,7 @@ export const PurchaseOrderDetail = () => {
   const deleteItem = useDeletePurchaseOrderItem();
   const askConfirm = useConfirm();
   const notify = useNotify();
+  const linkedSoChoice = useLinkedSoChoice();
   /* The cancel itself — ask why, then cancel. Owner 2026-09-09: no approval,
      but no silent cancel either (./use-po-cancel-action.ts, shared with the
      read page, the list menu and mobile). */
@@ -603,6 +607,29 @@ export const PurchaseOrderDetail = () => {
     setIsEditing(true);
   };
 
+  /* Owner 2026-12-03: a line whose new spec differs from its linked SO line(s)
+     is refused until the user picks update / keep (lib/linked-docs-change.ts). */
+  const saveLineAskingLinkedSo = async (body: Parameters<typeof updateItem.mutateAsync>[0]) => {
+    let res: PoLineUpdateResult;
+    try {
+      res = await updateItem.mutateAsync(body);
+    } catch (e) {
+      const refusal = parseLinkedSoRefusal((e as { body?: string }).body);
+      if (refusal?.error !== 'linked_so_variant_differs') throw e;
+      const decision = await linkedSoChoice.ask(refusal.lines);
+      if (!decision) throw new Error(LINKED_SO_SAVE_STOPPED);
+      res = await updateItem.mutateAsync({ ...body, linkedSoDecision: decision });
+    }
+    const failed = res.linkedSoUpdateFailed ?? [];
+    if (failed.length > 0) {
+      void notify({
+        title: 'Sales Order not updated',
+        body: `The purchase order line was saved, but ${[...new Set(failed.map((f) => f.soDocNo))].join(', ')} could not be updated. Change it with a Sales Order amendment, or the goods will not match.`,
+        tone: 'error',
+      });
+    }
+  };
+
   /* Single Save (owner 2026-06-19) — whole-line diff. For each draft:
        · no itemId → ADD (full payload incl. variants / itemCode / SKU)
        · itemId + changed any field → UPDATE (full payload)
@@ -658,7 +685,7 @@ export const PurchaseOrderDetail = () => {
         }
         const it = byId.get(d.itemId);
         if (!it || !lineChanged(d, it)) continue;
-        await updateItem.mutateAsync({
+        await saveLineAskingLinkedSo({
           poId: po.id, itemId: d.itemId,
           itemCode:   d.itemCode,
           materialName:   d.materialName || d.itemCode,
@@ -755,6 +782,7 @@ export const PurchaseOrderDetail = () => {
 
   return (
     <div className={styles.page}>
+      {linkedSoChoice.dialog}
 
       {/* ── Header — V2-parity chrome (owner 2026-07-27 "这里设计不对"): the
           edit surface opens with the same header language as the V2 detail

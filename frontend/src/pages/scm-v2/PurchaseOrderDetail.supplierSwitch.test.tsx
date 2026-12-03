@@ -176,3 +176,39 @@ describe("PO Edit — switching supplier re-prices the lines (HC-0207)", () => {
     expect(h.updateItem).not.toHaveBeenCalled();
   });
 });
+
+/* Owner 2026-12-03: a line the server refuses with `linked_so_variant_differs`
+   asks update / keep / cancel, and resends with the answer. */
+describe("PO Save asks about a linked Sales Order line", () => {
+  const refusal = () => Object.assign(new Error("linked"), {
+    status: 409,
+    body: JSON.stringify({
+      error: "linked_so_variant_differs", message: "m",
+      lines: [{ soItemId: "si-1", soDocNo: "HC-SO-2612-001", itemCode: CODE, description: null, link: "direct", soSpec: "Old", poSpec: "New", canUpdate: true, blockedReason: null }],
+    }),
+  });
+
+  for (const [label, decision] of [["Also update the SO line", "update"], ["Keep the SO as is", "keep"]] as const) {
+    it(`"${label}" resends the line with linkedSoDecision=${decision}`, async () => {
+      h.updateItem.mockImplementationOnce(async () => { throw refusal(); });
+      mount();
+      await waitFor(() => expect(supplierSelect()).toBeTruthy());
+      fireEvent.change(supplierSelect(), { target: { value: DUNLOP } });
+      fireEvent.click(await screen.findByRole("button", { name: /^Save$/ }));
+      fireEvent.click(await screen.findByText(label));
+      await waitFor(() => expect(h.updateItem).toHaveBeenCalledTimes(2));
+      expect(h.updateItem.mock.calls[1]?.[0]).toMatchObject({ itemId: "item-1", linkedSoDecision: decision });
+    });
+  }
+
+  it('"Cancel save" sends nothing more and stays in edit', async () => {
+    h.updateItem.mockImplementationOnce(async () => { throw refusal(); });
+    mount();
+    await waitFor(() => expect(supplierSelect()).toBeTruthy());
+    fireEvent.change(supplierSelect(), { target: { value: DUNLOP } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Save$/ }));
+    fireEvent.click(await screen.findByText("Cancel save"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Save$/ })).toBeTruthy());
+    expect(h.updateItem).toHaveBeenCalledTimes(1);
+  });
+});

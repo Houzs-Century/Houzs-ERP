@@ -73,6 +73,7 @@ import { AMEND_SOURCE, ledgerFieldChange } from '../../acc/payment-corrections';
 import { paymentReasonRule } from '../lib/so-payment-reason';
 import { paymentVersionGuard, soCasGrace, soCasGraceOpen } from '../lib/so-cas';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
+import { amendmentSpecChangedLineIds, linkedPoGate, linkedPoLinesOfSoLines } from '../lib/linked-doc-spec';
 import {
   isServiceLine, isDeliveryFeeServiceCode,
   SVC_DELIVERY_ADD,
@@ -8595,6 +8596,7 @@ mfgSalesOrders.post('/:docNo/amendments', async (c) => {
       newUnitPriceSen?: number | null;
       oldSnapshot?: unknown;
     }>;
+    linkedPoConfirmed?: boolean;
   };
   try { body = (await c.req.json()) as typeof body; } catch { return c.json({ error: 'invalid_json' }, 400); }
 
@@ -8842,6 +8844,16 @@ mfgSalesOrders.post('/:docNo/amendments', async (c) => {
       reason: `An amendment for ${blockedLanes.map((l) => LANE_LABEL[l]).join(' and ')} is already awaiting approval on this Sales Order — resolve it before requesting another change of that kind.`,
       lanes: blockedLanes,
     }, 409);
+  }
+
+  /* Owner 2026-12-03: a spec change names the linked PO lines first; a received one will not match (lib/linked-doc-spec.ts). */
+  {
+    const co = requireActiveCompanyId(c); if (!co.ok) return c.json(co.refusal, 409);
+    const changed = await amendmentSpecChangedLineIds(sb, co.companyId, docNo, submittedLines);
+    const linked = changed.ok ? await linkedPoLinesOfSoLines(sb, co.companyId, changed.ids) : changed;
+    if (!linked.ok) { markIdempotencyNoWrite(c); return c.json({ error: 'linked_po_read_failed', message: 'The linked purchase order lines could not be checked, so nothing was submitted. Try again.', reason: linked.reason }, 409); }
+    const gate = linkedPoGate(linked.lines, body.linkedPoConfirmed === true);
+    if (gate) { markIdempotencyNoWrite(c); return c.json(gate, 409); }
   }
 
   lap('amd-checks');
