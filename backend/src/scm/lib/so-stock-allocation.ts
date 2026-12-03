@@ -248,6 +248,7 @@ async function runSoStockAllocation(
       .not('status', 'in', SO_TERMINAL_STATES_PGREST)
       .order('customer_delivery_date',  { ascending: true, nullsFirst: false })
       .order('created_at',              { ascending: true })
+      .order('doc_no')
       .range(from, to));
     if (orderError) throw new Error(`allocation order load failed: ${orderError.message}`);
     const orders = (orderRows ?? []) as Array<{
@@ -332,6 +333,7 @@ async function runSoStockAllocation(
       .select(cols)
       .in('doc_no', batch)
       .eq('cancelled', false)
+      .order('id')
       .range(from, to));
     const LINE_COLS = 'id, doc_no, item_code, item_group, variants, qty, warehouse_id, stock_status, stock_qty_ready, line_delivery_date, line_delivery_date_overridden';
     const missingBatchCol = (m: string | undefined) => /allocated_batch_no|column .* does not exist/i.test(m ?? '');
@@ -439,7 +441,7 @@ async function runSoStockAllocation(
     const doLineToSoItem = new Map<string, string>();
     if (doIds.length > 0) {
       const { data: dos, error: doError } = await chunkIn<{ id: string; status: string | null }>(doIds, (batch, from, to) =>
-        sb.from('delivery_orders').select('id, status').in('id', batch).range(from, to));
+        sb.from('delivery_orders').select('id, status').in('id', batch).order('id').range(from, to));
       if (doError) throw new Error(`allocation DO load failed: ${doError.message}`);
       for (const d of (dos ?? []) as Array<{ id: string; status: string | null }>) {
         if (doCountsAsDelivered(d.status)) activeDoIds.add(d.id);
@@ -458,6 +460,7 @@ async function runSoStockAllocation(
         .from('delivery_return_items')
         .select('do_item_id, qty_returned, delivery_return_id')
         .in('do_item_id', batch)
+        .order('id')
         .range(from, to));
       if (drLineError) throw new Error(`allocation return-line load failed: ${drLineError.message}`);
       const drLineRows = (drLines ?? []) as Array<{ do_item_id: string | null; qty_returned: number; delivery_return_id: string }>;
@@ -465,7 +468,7 @@ async function runSoStockAllocation(
       const activeDrIds = new Set<string>();
       if (drIds.length > 0) {
         const { data: drs, error: drError } = await chunkIn<{ id: string; status: string | null }>(drIds, (batch, from, to) =>
-          sb.from('delivery_returns').select('id, status').in('id', batch).range(from, to));
+          sb.from('delivery_returns').select('id, status').in('id', batch).order('id').range(from, to));
         if (drError) throw new Error(`allocation return load failed: ${drError.message}`);
         for (const d of (drs ?? []) as Array<{ id: string; status: string | null }>) {
           if ((d.status ?? '').toUpperCase() !== 'CANCELLED') activeDrIds.add(d.id);
@@ -555,6 +558,7 @@ async function runSoStockAllocation(
     const { data: balRows, error: balanceError } = await chunkIn<{ warehouse_id: string; item_code: string; variant_key: string | null; qty: number; company_id: number | null }>(itemCodes, (batch, from, to) => pgrestIn(sb
       .from('inventory_balances')
       .select('warehouse_id, item_code, variant_key, qty, company_id'), 'item_code', batch)
+      .order('warehouse_id').order('item_code').order('variant_key').order('company_id')
       .range(from, to));
     if (balanceError) throw new Error(`allocation balance load failed: ${balanceError.message}`);
     const onHandByBucket = new Map<string, number>();

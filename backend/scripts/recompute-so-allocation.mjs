@@ -52,7 +52,12 @@ if (!DATABASE_URL) {
   console.error("DATABASE_URL not set (env var or .dev.vars). Aborting.");
   process.exit(1);
 }
-const pg = postgres(DATABASE_URL, { ssl: "require", prepare: false, max: 1 });
+// PostgREST hands a date column over as "YYYY-MM-DD" text; postgres.js would
+// make it a Date, which the canonical function then calls .trim() on.
+const pg = postgres(DATABASE_URL, {
+  ssl: "require", prepare: false, max: 1,
+  types: { dateAsText: { to: 1082, from: [1082], serialize: (x) => x, parse: (x) => x } },
+});
 
 // The allocator's own live-SO lens (so-stock-allocation.ts step 1), IMPORTED:
 // the snapshot must cover exactly the rows the function can touch, and "must"
