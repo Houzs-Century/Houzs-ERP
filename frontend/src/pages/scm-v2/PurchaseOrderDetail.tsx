@@ -76,7 +76,7 @@ import {
 import { PoLineCard, emptyPoLine, type PoLineDraft } from '../../vendor/scm/components/PoLineCard';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useLinkedSoChoice } from '../../vendor/scm/components/LinkedSoChoiceDialog';
-import { LINKED_SO_SAVE_STOPPED, parseLinkedSoRefusal } from '../../vendor/scm/lib/linked-docs-change';
+import { LINKED_SO_SAVE_STOPPED, parseLinkedSoAmendmentFailure, parseLinkedSoRefusal, raisedSoAmendmentsNotice } from '../../vendor/scm/lib/linked-docs-change';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
@@ -608,7 +608,7 @@ export const PurchaseOrderDetail = () => {
   };
 
   /* Owner 2026-12-03: a line whose new spec differs from its linked SO line(s)
-     is refused until the user picks update / keep (lib/linked-docs-change.ts). */
+     is refused until the user picks amend / keep (lib/linked-docs-change.ts). */
   const saveLineAskingLinkedSo = async (body: Parameters<typeof updateItem.mutateAsync>[0]) => {
     let res: PoLineUpdateResult;
     try {
@@ -618,16 +618,15 @@ export const PurchaseOrderDetail = () => {
       if (refusal?.error !== 'linked_so_variant_differs') throw e;
       const decision = await linkedSoChoice.ask(refusal.lines);
       if (!decision) throw new Error(LINKED_SO_SAVE_STOPPED);
-      res = await updateItem.mutateAsync({ ...body, linkedSoDecision: decision });
+      try {
+        res = await updateItem.mutateAsync({ ...body, linkedSoDecision: decision });
+      } catch (retryErr) {
+        const failure = parseLinkedSoAmendmentFailure((retryErr as { body?: string }).body);
+        throw failure ? new Error(failure) : retryErr;
+      }
     }
-    const failed = res.linkedSoUpdateFailed ?? [];
-    if (failed.length > 0) {
-      void notify({
-        title: 'Sales Order not updated',
-        body: `The purchase order line was saved, but ${[...new Set(failed.map((f) => f.soDocNo))].join(', ')} could not be updated. Change it with a Sales Order amendment, or the goods will not match.`,
-        tone: 'error',
-      });
-    }
+    const notice = raisedSoAmendmentsNotice(res.linkedSoAmendments);
+    if (notice) void notify({ title: 'Sales Order amendment raised', body: notice });
   };
 
   /* Single Save (owner 2026-06-19) — whole-line diff. For each draft:

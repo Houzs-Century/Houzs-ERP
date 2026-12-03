@@ -8572,7 +8572,33 @@ mfgSalesOrders.patch('/:docNo/items/:itemId/stock-status', async (c) => {
 });
 
 mfgSalesOrders.post('/:docNo/amendments', async (c) => {
-  const sb = c.get('supabase'); const docNo = c.req.param('docNo'); const user = c.get('user');
+  let body: SoAmendmentSubmitBody;
+  try { body = (await c.req.json()) as SoAmendmentSubmitBody; } catch { return c.json({ error: 'invalid_json' }, 400); }
+  return submitSoAmendment(c, c.req.param('docNo'), body);
+});
+
+export type SoAmendmentSubmitBody = {
+  reason?: string;
+  headerChanges?: Record<string, unknown> | null;
+  lines?: Array<{
+    salesOrderItemId?: string | null;
+    changeType?: string;
+    newItemCode?: string | null;
+    newVariants?: unknown;
+    newQty?: number | null;
+    newUnitPriceSen?: number | null;
+    oldSnapshot?: unknown;
+  }>;
+  linkedPoConfirmed?: boolean;
+};
+
+/** The amendment submit, also called by the PO line edit that asks its linked SO line to follow. */
+export async function submitSoAmendment(
+  c: Context<{ Bindings: Env; Variables: Variables }>,
+  docNo: string,
+  body: SoAmendmentSubmitBody,
+): Promise<Response> {
+  const sb = c.get('supabase'); const user = c.get('user');
   const lap = stepClock();
 
   const isLaneApprover =
@@ -8583,22 +8609,6 @@ mfgSalesOrders.post('/:docNo/amendments', async (c) => {
       message: 'You do not have permission to raise a Sales Order amendment.',
     }, 403);
   }
-
-  let body: {
-    reason?: string;
-    headerChanges?: Record<string, unknown> | null;
-    lines?: Array<{
-      salesOrderItemId?: string | null;
-      changeType?: string;
-      newItemCode?: string | null;
-      newVariants?: unknown;
-      newQty?: number | null;
-      newUnitPriceSen?: number | null;
-      oldSnapshot?: unknown;
-    }>;
-    linkedPoConfirmed?: boolean;
-  };
-  try { body = (await c.req.json()) as typeof body; } catch { return c.json({ error: 'invalid_json' }, 400); }
 
   /* Guard 0 (owner 2026-09-15, 「SO amendment reason 换成一定 fill in」) — the
      reason is REQUIRED. The approver reads it before the lines, and the notice
@@ -8970,4 +8980,4 @@ mfgSalesOrders.post('/:docNo/amendments', async (c) => {
     lanes: split.lanes,
     selfApprovable,
   }, 201);
-});
+}

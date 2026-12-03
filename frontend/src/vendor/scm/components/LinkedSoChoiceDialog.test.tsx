@@ -10,7 +10,9 @@ import {
   LINKED_SO_MISMATCH_WARNING,
   linkedPoConfirmText,
   parseLinkedPoRefusal,
+  parseLinkedSoAmendmentFailure,
   parseLinkedSoRefusal,
+  raisedSoAmendmentsNotice,
   type LinkedSoLine,
 } from '../lib/linked-docs-change';
 
@@ -33,7 +35,7 @@ const Asker = ({ lines }: { lines: LinkedSoLine[] }) => {
 
 describe('LinkedSoChoiceDialog', () => {
   test('lists the SO line, both specs and the warning; each button answers', async () => {
-    for (const [label, expected] of [['Also update the SO line', 'update'], ['Keep the SO as is', 'keep'], ['Cancel save', 'null']] as const) {
+    for (const [label, expected] of [['Raise an SO amendment for the SO line', 'amend'], ['Keep the SO as is', 'keep'], ['Cancel save', 'null']] as const) {
       const { unmount } = render(<Asker lines={[line()]} />);
       fireEvent.click(screen.getByText('ask'));
       expect(await screen.findByText('HC-SO-2612-001')).toBeTruthy();
@@ -49,8 +51,8 @@ describe('LinkedSoChoiceDialog', () => {
   test('a line that cannot change says why and "update" is not offered', async () => {
     render(<Asker lines={[line(), line({ soItemId: 'si-2', canUpdate: false, blockedReason: 'Already delivered.' })]} />);
     fireEvent.click(screen.getByText('ask'));
-    expect(await screen.findByText(/Cannot update: Already delivered\./)).toBeTruthy();
-    expect(screen.queryByText(/Also update/)).toBeNull();
+    expect(await screen.findByText(/Cannot amend: Already delivered\./)).toBeTruthy();
+    expect(screen.queryByText(/Raise an SO amendment/)).toBeNull();
     expect(screen.getByText('Keep the SO as is')).toBeTruthy();
   });
 });
@@ -84,7 +86,23 @@ describe('linked-docs-change parsing and text', () => {
       error: 'linked_po_lines_affected', mismatch: false, message: 'm',
       lines: [{ soItemId: 'si-2', itemCode: 'BED-Q', description: null, poNumber: 'HC-PO-2', link: 'direct', receivedQty: 0, grnNumbers: [], willFollow: true }],
     });
-    expect(t).toMatchObject({ title: 'Purchase order will also change', confirmLabel: 'Save', danger: false });
-    expect(t.body).toContain('will also be changed');
+    expect(t).toMatchObject({ title: 'Purchase order amendment will follow', confirmLabel: 'Save', danger: false });
+    expect(t.body).toContain('A follow-up purchase order amendment will be raised');
+  });
+
+  test('raised SO amendments are named with the approval they need', () => {
+    expect(raisedSoAmendmentsNotice(undefined)).toBeNull();
+    expect(raisedSoAmendmentsNotice([])).toBeNull();
+    expect(raisedSoAmendmentsNotice([{ soDocNo: 'HC-SO-1', amendmentId: 'a', amendmentNo: 'HC-SOA-1' }]))
+      .toBe('Sales Order amendment HC-SOA-1 (HC-SO-1) was raised. It needs approval before the Sales Order changes.');
+    expect(raisedSoAmendmentsNotice([
+      { soDocNo: 'HC-SO-1', amendmentId: 'a', amendmentNo: 'HC-SOA-1' },
+      { soDocNo: 'HC-SO-2', amendmentId: 'b', amendmentNo: 'HC-SOA-2' },
+    ])).toContain('were raised. They need approval');
+  });
+
+  test('a refused SO amendment reads back its reason', () => {
+    expect(parseLinkedSoAmendmentFailure(JSON.stringify({ error: 'linked_so_amendment_failed', message: 'why' }))).toBe('why');
+    expect(parseLinkedSoAmendmentFailure(JSON.stringify({ error: 'other', message: 'why' }))).toBeNull();
   });
 });

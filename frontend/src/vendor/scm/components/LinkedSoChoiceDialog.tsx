@@ -1,6 +1,6 @@
 // Owner 2026-12-03: a PO line whose spec now differs from its linked Sales
 // Order line(s) asks, before it saves, whether the SO changes too. Three
-// answers, so not ConfirmDialog: update, keep, or stop the save.
+// answers, so not ConfirmDialog: raise an SO amendment, keep, or stop the save.
 
 import { useCallback, useState, type CSSProperties, type ReactNode } from 'react';
 import { useEscapeLayer } from '../../../lib/escapeStack';
@@ -51,16 +51,17 @@ export const LinkedSoChoiceDialog = ({ lines, onChoose }: LinkedSoChoiceDialogPr
             <div><strong>{l.soDocNo}</strong> - {l.itemCode}{l.description && l.description !== l.itemCode ? ` (${l.description})` : ''}</div>
             <div><span style={muted}>Sales Order now:</span> {l.soSpec}</div>
             <div><span style={muted}>Purchase order new:</span> {l.poSpec}</div>
-            {!l.canUpdate && l.blockedReason && <div style={{ color: 'var(--c-danger, #c0392b)' }}>Cannot update: {l.blockedReason}</div>}
+            {!l.canUpdate && l.blockedReason && <div style={{ color: 'var(--c-danger, #c0392b)' }}>Cannot amend: {l.blockedReason}</div>}
           </div>
         ))}
+        {canUpdate && <p style={text}>An amendment goes through the normal Sales Order approval. The price is worked out again when it is approved.</p>}
         <p style={warn}>{LINKED_SO_MISMATCH_WARNING}</p>
         <div style={actions}>
           <button type="button" style={ghost} onClick={cancel}>Cancel save</button>
           <button type="button" style={ghost} onClick={() => onChoose('keep')}>Keep the SO as is</button>
           {canUpdate && (
-            <button type="button" style={primary} onClick={() => onChoose('update')} autoFocus>
-              Also update the SO {lines.length === 1 ? 'line' : 'lines'}
+            <button type="button" style={primary} onClick={() => onChoose('amend')} autoFocus>
+              Raise an SO amendment for the SO {lines.length === 1 ? 'line' : 'lines'}
             </button>
           )}
         </div>

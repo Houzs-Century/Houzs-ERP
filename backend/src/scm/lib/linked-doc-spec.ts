@@ -13,8 +13,6 @@ import { readSoLineFreeze, soLineWriteRefusal, type SoLineFreezeRead } from './d
 import { migratedSoReadonlyState, soIsMigrated } from './migrated-so-readonly';
 import { SO_LINK_DEAD_STATUSES } from './release-so-po-allocations';
 import { chunkIn } from './paginate-all';
-import { recordSoAudit } from './so-audit';
-import { soLineFieldChanges } from './so-line-audit-diff';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client every SCM lib passes around
 type Sb = SupabaseClient<any, any, any>;
@@ -62,10 +60,10 @@ export function soVariantsFollowingPo(
   return canonicalizeVariants(soGroup, next);
 }
 
-export type LinkedSoDecision = 'update' | 'keep';
+export type LinkedSoDecision = 'amend' | 'keep';
 
 export function parseLinkedSoDecision(v: unknown): LinkedSoDecision | null {
-  return v === 'update' || v === 'keep' ? v : null;
+  return v === 'amend' || v === 'keep' ? v : null;
 }
 
 type SoLineRow = SpecLine & {
@@ -73,6 +71,8 @@ type SoLineRow = SpecLine & {
   doc_no: string;
   description: string | null;
   description2: string | null;
+  qty: number | null;
+  unit_price_sen: number | null;
   cancelled: boolean | null;
 };
 
@@ -93,12 +93,12 @@ export type LinkedSoLineRead = LinkedSoLine & { row: SoLineRow };
 /** Why an SO document cannot be written from here (2990-mirrored, migrated read-only), or null. */
 export type DocLockReason = (docNo: string) => Promise<string | null>;
 
-export async function soDocLockReason(c: Context, sb: Sb, docNo: string): Promise<string | null> {
+export async function soDocLockReason(c: Context, sb: Sb, companyId: number, docNo: string): Promise<string | null> {
   if (isMirroredDocNo(docNo) && !houzsOwns2990(c.env as { HOUZS_OWNS_2990?: string } | undefined)) {
     return MIRRORED_SO_READONLY.message;
   }
   const migrated = await soIsMigrated(
-    (d) => sb.from('mfg_sales_orders').select('doc_no, linked_ac_docno').eq('doc_no', d).maybeSingle(),
+    (d) => scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, linked_ac_docno').eq('doc_no', d), companyId).maybeSingle(),
     docNo,
   );
   const state = await migratedSoReadonlyState(c, docNo, migrated);
@@ -114,8 +114,8 @@ export async function linkedSoLinesDiffering(
   sb: Sb,
   args: { companyId: number; poItemId: string; soItemId: string | null; nextPo: SpecLine; docLock: DocLockReason },
 ): Promise<{ ok: true; lines: LinkedSoLineRead[] } | { ok: false; reason: string }> {
-  const { data: slices, error: sliceErr } = await sb.from('purchase_order_item_allocations')
-    .select('so_item_id').eq('purchase_order_item_id', args.poItemId);
+  const { data: slices, error: sliceErr } = await scopeToCompanyId(sb.from('purchase_order_item_allocations')
+    .select('so_item_id').eq('purchase_order_item_id', args.poItemId), args.companyId);
   if (sliceErr) return { ok: false, reason: `purchase_order_item_allocations: ${sliceErr.message}` };
 
   const linkOf = new Map<string, 'direct' | 'allocation'>();
@@ -126,7 +126,7 @@ export async function linkedSoLinesDiffering(
   if (linkOf.size === 0) return { ok: true, lines: [] };
 
   const { data: lineRows, error: lineErr } = await scopeToCompanyId(sb.from('mfg_sales_order_items')
-    .select('id, doc_no, item_code, item_group, variants, description, description2, cancelled')
+    .select('id, doc_no, item_code, item_group, variants, description, description2, qty, unit_price_sen, cancelled')
     .in('id', [...linkOf.keys()]), args.companyId);
   if (lineErr) return { ok: false, reason: `mfg_sales_order_items: ${lineErr.message}` };
   const live = (lineRows as SoLineRow[]).filter((r) => r.cancelled !== true);
@@ -193,67 +193,51 @@ export function linkedSoGate(
     return {
       error: 'linked_so_variant_differs',
       message: 'This purchase order line is linked to Sales Order line(s) with a different specification. '
-        + 'Choose whether to update the Sales Order too. If it is not updated, the received goods will not match the Sales Order.',
+        + 'Choose whether to raise a Sales Order amendment for them. If the Sales Order is not changed, the received goods will not match it.',
       lines: lines.map(publicSoLine),
     };
   }
-  if (decision === 'update' && lines.some((l) => !l.canUpdate)) {
+  if (decision === 'amend' && lines.some((l) => !l.canUpdate)) {
     return {
       error: 'linked_so_not_updatable',
-      message: 'A linked Sales Order line cannot be changed from here, so nothing was saved. Keep the Sales Order as is, or change it with a Sales Order amendment.',
+      message: 'A Sales Order amendment cannot be raised for a linked line, so nothing was saved. Keep the Sales Order as is, or change it yourself.',
       lines: lines.map(publicSoLine),
     };
   }
   return null;
 }
 
-export type LinkedSoUpdateResult = {
-  updated: Array<{ soDocNo: string; soItemId: string }>;
-  failed: Array<{ soDocNo: string; soItemId: string; reason: string }>;
+export type LinkedSoAmendmentRequest = {
+  soDocNo: string;
+  reason: string;
+  lines: Array<{ salesOrderItemId: string; changeType: 'SPEC'; newVariants: Record<string, unknown>; oldSnapshot: Record<string, unknown> }>;
 };
 
-/** Write the PO line's spec onto each linked SO line, company-scoped, one
- *  UPDATE_LINE audit row per line (the SO line edit's own action). */
-export async function updateLinkedSoLines(
-  sb: Sb,
-  args: {
-    companyId: number;
-    lines: LinkedSoLineRead[];
-    poVariants: Record<string, unknown> | null;
-    poNumber: string | null;
-    actorId: string | null;
-    actorName: string | null;
-  },
-): Promise<LinkedSoUpdateResult> {
-  const result: LinkedSoUpdateResult = { updated: [], failed: [] };
-  for (const line of args.lines) {
+/** One SO amendment request per Sales Order, each line asking for the PO line's spec. */
+export function linkedSoAmendmentRequests(
+  picks: Array<{ line: LinkedSoLineRead; poVariants: Record<string, unknown> | null }>,
+  poNumber: string | null,
+): LinkedSoAmendmentRequest[] {
+  const byDoc = new Map<string, LinkedSoAmendmentRequest>();
+  for (const { line, poVariants } of picks) {
     const { row } = line;
-    const variants = soVariantsFollowingPo(asVariants(row.variants), args.poVariants, row.item_group);
-    const updates: Record<string, unknown> = {
-      variants,
-      description2: buildVariantSummary(String(row.item_group ?? ''), variants) || null,
+    const req = byDoc.get(row.doc_no) ?? {
+      soDocNo: row.doc_no,
+      reason: `${poNumber ? `Purchase order ${poNumber}` : 'The purchase order'} changed this item's specification. The Sales Order line follows it so the goods match.`,
+      lines: [],
     };
-    const { error } = await scopeToCompanyId(
-      sb.from('mfg_sales_order_items').update(updates).eq('id', row.id).eq('doc_no', row.doc_no),
-      args.companyId,
-    );
-    if (error) {
-      result.failed.push({ soDocNo: row.doc_no, soItemId: row.id, reason: error.message });
-      continue;
-    }
-    const fieldChanges = soLineFieldChanges(row as unknown as Record<string, unknown>, updates);
-    fieldChanges.unshift({ field: 'itemCode', to: row.item_code });
-    await recordSoAudit(sb, {
-      docNo: row.doc_no,
-      action: 'UPDATE_LINE',
-      actorId: args.actorId,
-      actorName: args.actorName,
-      fieldChanges,
-      note: `Specification changed to match purchase order ${args.poNumber ?? '(unnumbered)'} when its line was edited.`,
+    req.lines.push({
+      salesOrderItemId: row.id,
+      changeType: 'SPEC',
+      newVariants: soVariantsFollowingPo(asVariants(row.variants), poVariants, row.item_group),
+      oldSnapshot: {
+        itemCode: row.item_code, variants: row.variants, description2: row.description2,
+        qty: row.qty, unitPriceSen: row.unit_price_sen,
+      },
     });
-    result.updated.push({ soDocNo: row.doc_no, soItemId: row.id });
+    byDoc.set(row.doc_no, req);
   }
-  return result;
+  return [...byDoc.values()];
 }
 
 export type LinkedPoLine = {
@@ -327,7 +311,7 @@ export async function linkedPoLinesOfSoLines(
   if (direct.error) return { ok: false, reason: `purchase_order_items: ${direct.error.message}` };
 
   const slices = await chunkIn<{ purchase_order_item_id: string; so_item_id: string | null }>(soItemIds, (batch, from, to) =>
-    sb.from('purchase_order_item_allocations').select('purchase_order_item_id, so_item_id').in('so_item_id', batch)
+    scopeToCompanyId(sb.from('purchase_order_item_allocations').select('purchase_order_item_id, so_item_id').in('so_item_id', batch), companyId)
       .order('purchase_order_item_id', { ascending: true }).range(from, to));
   if (slices.error) return { ok: false, reason: `purchase_order_item_allocations: ${slices.error.message}` };
 
@@ -364,12 +348,12 @@ export async function linkedPoLinesOfSoLines(
   const grnsByItem = new Map<string, Set<string>>();
   if (receivedItemIds.length > 0) {
     const gl = await chunkIn<{ grn_id: string | null; purchase_order_item_id: string | null }>(receivedItemIds, (batch, from, to) =>
-      sb.from('grn_items').select('grn_id, purchase_order_item_id').in('purchase_order_item_id', batch)
+      scopeToCompanyId(sb.from('grn_items').select('grn_id, purchase_order_item_id').in('purchase_order_item_id', batch), companyId)
         .order('grn_id', { ascending: true }).range(from, to));
     if (gl.error) return { ok: false, reason: `grn_items: ${gl.error.message}` };
     const grnIds = [...new Set(gl.data.map((g) => g.grn_id).filter((x): x is string => Boolean(x)))];
     const grns = await chunkIn<{ id: string; grn_number: string | null; status: string | null }>(grnIds, (batch, from, to) =>
-      sb.from('grns').select('id, grn_number, status').in('id', batch).order('id', { ascending: true }).range(from, to));
+      scopeToCompanyId(sb.from('grns').select('id, grn_number, status').in('id', batch), companyId).order('id', { ascending: true }).range(from, to));
     if (grns.error) return { ok: false, reason: `grns: ${grns.error.message}` };
     const liveGrn = new Map(grns.data
       .filter((g) => String(g.status ?? '').toUpperCase() !== 'CANCELLED')
@@ -425,7 +409,52 @@ export function linkedPoGate(
     message: mismatch
       ? 'A changed line is already received on a purchase order, or is allocated from one that will not change. '
         + 'The goods on it are the old specification and will not match the Sales Order. Confirm to save anyway.'
-      : 'The linked purchase order line(s) will also be changed to the new specification. Confirm to continue.',
+      : 'A follow-up purchase order amendment will be raised for the linked purchase order line(s) when this is approved. Confirm to continue.',
     lines,
   };
+}
+
+type PoAmendmentLineIn = {
+  purchaseOrderItemId?: string | null;
+  changeType?: string;
+  newMaterialCode?: string | null;
+  newVariants?: unknown;
+};
+
+/** The PO amendment submit's view of the same question: every requested PO
+ *  line spec change, with the linked SO lines that would then differ. */
+export async function poAmendmentLinkedSoLines(
+  sb: Sb,
+  companyId: number,
+  poId: string,
+  lines: PoAmendmentLineIn[],
+  docLock: DocLockReason,
+): Promise<{ ok: true; picks: Array<{ line: LinkedSoLineRead; poVariants: Record<string, unknown> | null }> } | { ok: false; reason: string }> {
+  const changes = lines.filter((l) => {
+    const t = String(l.changeType ?? '').toUpperCase();
+    return t !== 'ADD' && t !== 'REMOVE' && typeof l.purchaseOrderItemId === 'string' && l.purchaseOrderItemId !== ''
+      && (l.newVariants !== undefined || (typeof l.newMaterialCode === 'string' && l.newMaterialCode.trim() !== ''));
+  });
+  if (changes.length === 0) return { ok: true, picks: [] };
+  const { data, error } = await scopeToCompanyId(sb.from('purchase_order_items')
+    .select('id, item_code, item_group, variants, so_item_id')
+    .eq('purchase_order_id', poId)
+    .in('id', changes.map((l) => String(l.purchaseOrderItemId))), companyId);
+  if (error) return { ok: false, reason: `purchase_order_items: ${error.message}` };
+  const current = new Map((data as Array<SpecLine & { id: string; so_item_id: string | null }>).map((r) => [r.id, r]));
+  const picks: Array<{ line: LinkedSoLineRead; poVariants: Record<string, unknown> | null }> = [];
+  for (const l of changes) {
+    const cur = current.get(String(l.purchaseOrderItemId));
+    if (!cur) continue;
+    const next: SpecLine = {
+      item_code: typeof l.newMaterialCode === 'string' && l.newMaterialCode.trim() !== '' ? l.newMaterialCode.trim() : cur.item_code,
+      item_group: cur.item_group,
+      variants: l.newVariants !== undefined ? asVariants(l.newVariants) : cur.variants,
+    };
+    if (sameSpec(cur, next)) continue;
+    const read = await linkedSoLinesDiffering(sb, { companyId, poItemId: cur.id, soItemId: cur.so_item_id, nextPo: next, docLock });
+    if (!read.ok) return read;
+    for (const line of read.lines) picks.push({ line, poVariants: next.variants });
+  }
+  return { ok: true, picks };
 }

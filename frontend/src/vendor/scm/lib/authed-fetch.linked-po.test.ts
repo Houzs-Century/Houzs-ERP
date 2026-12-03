@@ -55,7 +55,7 @@ describe("linked_po_lines_affected", () => {
       .mockResolvedValueOnce(linked409(false))
       .mockResolvedValueOnce(new Response(JSON.stringify({ amendments: [] }), { status: 201 }));
     await authedFetch("/mfg-sales-orders/HC-SO-2612-001/amendments", { method: "POST", body: JSON.stringify({ lines: [] }) });
-    expect(asked[0]).toMatchObject({ title: "Purchase order will also change", confirmLabel: "Save" });
+    expect(asked[0]).toMatchObject({ title: "Purchase order amendment will follow", confirmLabel: "Save" });
     expect(String(asked[0]?.body)).toContain("HC-PO-2612-001");
   });
 

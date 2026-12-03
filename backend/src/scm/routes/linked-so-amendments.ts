@@ -1,0 +1,70 @@
+import type { Context } from 'hono';
+import type { Env, Variables } from '../env';
+import { scopeToCompanyId } from '../lib/companyScope';
+import type { LinkedSoAmendmentRequest } from '../lib/linked-doc-spec';
+import { submitSoAmendment } from './mfg-sales-orders';
+
+type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
+
+export type RaisedSoAmendment = { soDocNo: string; amendmentId: string; amendmentNo: string };
+
+export type LinkedSoAmendmentFailure = {
+  error: 'linked_so_amendment_failed';
+  message: string;
+  soDocNo: string;
+  cause: string | null;
+};
+
+type SubmitAnswer = {
+  error?: string;
+  message?: string;
+  reason?: string;
+  amendments?: Array<{ id: string; amendment_no: string }>;
+};
+
+/** Raise each request through the ordinary SO amendment submit (same guards,
+ *  lanes, approval and apply-time re-pricing). All or nothing: a refusal
+ *  withdraws the ones already raised and names the reason. */
+export async function raiseLinkedSoAmendments(
+  c: Ctx,
+  companyId: number,
+  requests: LinkedSoAmendmentRequest[],
+): Promise<{ ok: true; raised: RaisedSoAmendment[] } | { ok: false; failure: LinkedSoAmendmentFailure }> {
+  const raised: RaisedSoAmendment[] = [];
+  for (const req of requests) {
+    const res = await submitSoAmendment(c, req.soDocNo, { reason: req.reason, lines: req.lines, linkedPoConfirmed: true });
+    const answer = (await res.json().catch(() => null)) as SubmitAnswer | null;
+    if (!res.ok) {
+      const undone = await withdrawRaisedSoAmendments(c, companyId, raised);
+      const why = answer?.message ?? answer?.reason ?? `the server answered ${res.status}`;
+      return {
+        ok: false,
+        failure: {
+          error: 'linked_so_amendment_failed',
+          message: `A Sales Order amendment for ${req.soDocNo} could not be raised, so nothing was saved. ${why}`
+            + (undone.length > 0 ? ` These amendments were raised but could not be taken back: ${undone.join(', ')}.` : ''),
+          soDocNo: req.soDocNo,
+          cause: answer?.error ?? null,
+        },
+      };
+    }
+    for (const a of answer?.amendments ?? []) {
+      raised.push({ soDocNo: req.soDocNo, amendmentId: a.id, amendmentNo: a.amendment_no });
+    }
+  }
+  return { ok: true, raised };
+}
+
+/** Delete amendments this request raised, when the save they belong to did not land. Returns the numbers it could not delete. */
+export async function withdrawRaisedSoAmendments(c: Ctx, companyId: number, raised: RaisedSoAmendment[]): Promise<string[]> {
+  const sb = c.get('supabase');
+  const failed: string[] = [];
+  for (const a of raised) {
+    const { error: lineErr } = await scopeToCompanyId(sb.from('so_amendment_lines').delete().eq('amendment_id', a.amendmentId), companyId);
+    const { error } = lineErr
+      ? { error: lineErr }
+      : await scopeToCompanyId(sb.from('so_amendments').delete().eq('id', a.amendmentId).eq('status', 'REQUESTED'), companyId);
+    if (error) failed.push(a.amendmentNo);
+  }
+  return failed;
+}

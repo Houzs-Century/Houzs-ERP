@@ -1,5 +1,5 @@
 
-import type { LinkedSoDecision } from './linked-docs-change';
+import type { LinkedSoDecision, RaisedSoAmendment } from './linked-docs-change';
 import { useMemo } from 'react';
 import { useListMrpEnrichmentChunks } from './list-mrp-enrichment-chunks';
 import type { ListMrpStatus } from '../../../lib/listMrpStatus';
@@ -1061,11 +1061,10 @@ export function useAddPurchaseOrderItem() {
   });
 }
 
-/** `linkedSo*` only when the edit chose to update its linked Sales Order line(s). */
+/** `linkedSoAmendments` only when the edit raised SO amendments for its linked Sales Order line(s). */
 export type PoLineUpdateResult = {
   ok: true;
-  linkedSoUpdated?: Array<{ soDocNo: string; soItemId: string }>;
-  linkedSoUpdateFailed?: Array<{ soDocNo: string; soItemId: string; reason: string }>;
+  linkedSoAmendments?: RaisedSoAmendment[];
 };
 
 export function useUpdatePurchaseOrderItem() {

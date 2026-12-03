@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   updateHeader: vi.fn(async (..._a: unknown[]) => ({})),
   updateItem: vi.fn(async (..._a: unknown[]) => ({})),
   addItem: vi.fn(async (..._a: unknown[]) => ({})),
+  notify: vi.fn(async (..._a: unknown[]) => {}),
   bindingsBySupplier: {} as Record<string, unknown[]>,
   supplierDetails: new Map<string, unknown>(),
   supplierDetail(id: string) {
@@ -113,7 +114,7 @@ vi.mock("../../vendor/scm/lib/so-amendment-queries", async (importOriginal) => (
 }));
 vi.mock("./use-po-cancel-action", () => ({ usePoCancelAction: () => ({ cancelPo: vi.fn() }) }));
 vi.mock("../../vendor/scm/components/ConfirmDialog", () => ({ useConfirm: () => vi.fn(async () => true) }));
-vi.mock("../../vendor/scm/components/NotifyDialog", () => ({ useNotify: () => vi.fn(async () => {}) }));
+vi.mock("../../vendor/scm/components/NotifyDialog", () => ({ useNotify: () => h.notify }));
 vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ can: () => true, pageAccess: () => "edit", user: { id: "u1" } }) }));
 vi.mock("../../vendor/scm/components/SearchableSelect", () => ({
   SearchableSelect: ({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) => (
@@ -148,6 +149,7 @@ afterEach(cleanup);
 beforeEach(() => {
   h.updateHeader.mockClear();
   h.updateItem.mockClear();
+  h.notify.mockClear();
   h.supplierDetails.clear();
   h.bindingsBySupplier = { [EADECO]: [], [DUNLOP]: [binding("b-dl", DUNLOP, "DL-GENERASI 3.0 20CM (S)", 55_000)] };
 });
@@ -178,7 +180,7 @@ describe("PO Edit — switching supplier re-prices the lines (HC-0207)", () => {
 });
 
 /* Owner 2026-12-03: a line the server refuses with `linked_so_variant_differs`
-   asks update / keep / cancel, and resends with the answer. */
+   asks amend / keep / cancel, and resends with the answer. */
 describe("PO Save asks about a linked Sales Order line", () => {
   const refusal = () => Object.assign(new Error("linked"), {
     status: 409,
@@ -188,7 +190,7 @@ describe("PO Save asks about a linked Sales Order line", () => {
     }),
   });
 
-  for (const [label, decision] of [["Also update the SO line", "update"], ["Keep the SO as is", "keep"]] as const) {
+  for (const [label, decision] of [["Raise an SO amendment for the SO line", "amend"], ["Keep the SO as is", "keep"]] as const) {
     it(`"${label}" resends the line with linkedSoDecision=${decision}`, async () => {
       h.updateItem.mockImplementationOnce(async () => { throw refusal(); });
       mount();
@@ -200,6 +202,41 @@ describe("PO Save asks about a linked Sales Order line", () => {
       expect(h.updateItem.mock.calls[1]?.[0]).toMatchObject({ itemId: "item-1", linkedSoDecision: decision });
     });
   }
+
+  const answer = async (label: string) => {
+    mount();
+    await waitFor(() => expect(supplierSelect()).toBeTruthy());
+    fireEvent.change(supplierSelect(), { target: { value: DUNLOP } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Save$/ }));
+    fireEvent.click(await screen.findByText(label));
+  };
+
+  it("a raised SO amendment is named, with the approval it needs", async () => {
+    h.updateItem
+      .mockImplementationOnce(async () => { throw refusal(); })
+      .mockImplementationOnce(async () => ({ ok: true, linkedSoAmendments: [{ soDocNo: "HC-SO-2612-001", amendmentId: "a-1", amendmentNo: "HC-SOA-2612-004" }] }));
+    await answer("Raise an SO amendment for the SO line");
+    await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Sales Order amendment raised",
+      body: expect.stringContaining("HC-SOA-2612-004 (HC-SO-2612-001) was raised. It needs approval"),
+    })));
+  });
+
+  it("an SO amendment that cannot be raised shows why, and the save fails", async () => {
+    h.updateItem
+      .mockImplementationOnce(async () => { throw refusal(); })
+      .mockImplementationOnce(async () => {
+        throw Object.assign(new Error("409"), {
+          status: 409,
+          body: JSON.stringify({ error: "linked_so_amendment_failed", message: "A Sales Order amendment for HC-SO-2612-001 could not be raised, so nothing was saved. Pending amendment." }),
+        });
+      });
+    await answer("Raise an SO amendment for the SO line");
+    await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Save failed",
+      body: expect.stringContaining("could not be raised, so nothing was saved. Pending amendment."),
+    })));
+  });
 
   it('"Cancel save" sends nothing more and stays in edit', async () => {
     h.updateItem.mockImplementationOnce(async () => { throw refusal(); });
