@@ -73,4 +73,28 @@ describe('mergePdfWithAttachments', () => {
     const out = await PDFDocument.load(merged);
     expect(out.getPages().map((p) => Math.round(p.getWidth()))).toEqual([500, 600, 600, 700, 700]);
   });
+
+  test('Excel / Word files print as ONE list page per voucher, after its printable files, never an error page each', async () => {
+    const xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const none = new ArrayBuffer(0);
+    const single = await mergePdfWithAttachments(await pdfBytes(1), [
+      { fileName: 'quote.xlsx', mime: xlsx, bytes: none },
+      { fileName: 'bill.pdf', mime: 'application/pdf', bytes: await pdfBytes(1) },
+      { fileName: 'letter.doc', mime: 'application/msword', bytes: none },
+    ]);
+    expect(await pageCount(single)).toBe(3);
+
+    /* Voucher A = 500 with a 600-wide bill and an Excel file; voucher B = 700
+       with only a Word file. The list page is A4 (595). */
+    const batch = await PDFDocument.load(await assemblePvBatchPdf([
+      { voucher: await pdfBytes(1, 500), files: [{ fileName: 'q.xlsx', mime: xlsx, bytes: none }, { fileName: 'a.pdf', mime: 'application/pdf', bytes: await pdfBytes(1, 600) }] },
+      { voucher: await pdfBytes(1, 700), files: [{ fileName: 'l.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', bytes: none }] },
+    ]));
+    expect(batch.getPages().map((p) => Math.round(p.getWidth()))).toEqual([500, 600, 595, 700, 595]);
+  });
+
+  test('a long list of Excel / Word names runs onto a second page instead of off the paper', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ fileName: `sheet-${i}.xlsx`, mime: 'application/vnd.ms-excel', bytes: new ArrayBuffer(0) }));
+    expect(await pageCount(await mergePdfWithAttachments(await pdfBytes(1), many))).toBe(3);
+  });
 });

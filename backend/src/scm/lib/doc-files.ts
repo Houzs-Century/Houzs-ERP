@@ -19,6 +19,7 @@
 import { hasHouzsPerm } from './houzs-perms';
 import { requireActiveCompanyId, scopeToCompany } from './companyScope';
 import { assertAuditWritable, auditUnavailableBody, compactChanges, fieldChange, recordEntityAudit, type EntityType } from './entity-audit';
+import { isOfficeMime, OFFICE_FILE_EXT } from './office-files';
 import type { PdfAttachment } from './pdf-attach';
 import { linkScanFiles, type ScanFileKind } from './scan-files';
 import { sha256Hex } from './scan-ocr';
@@ -57,6 +58,7 @@ export type DocFilesSpec = {
   /** The scan kind whose kept original (scm.scan_files) an attached file links
       to by its bytes (HC-0006 T7), or null when this document is never scanned. */
   scanKind: ScanFileKind | null;
+  takesOffice: boolean;
 };
 
 type Bucket = {
@@ -95,8 +97,10 @@ export function makeDocFileHandlers(spec: DocFilesSpec) {
     /* Two spellings some tools write (owner 2026-10-15: attach 不到 pdf) read as the real one. */
     const mime = String(body.mime ?? '').trim().toLowerCase().replace(/^application\/x-pdf$/, 'application/pdf').replace(/^image\/jpg$/, 'image/jpeg');
     const b64 = String(body.dataBase64 ?? '');
-    if (!DOC_FILE_MIMES.has(mime)) {
-      return c.json({ error: 'bad_mime', message: `${mime || '(none)'} is not an image or a PDF.` }, 400);
+    const office = spec.takesOffice && isOfficeMime(mime);
+    if (!DOC_FILE_MIMES.has(mime) && !office) {
+      const takes = spec.takesOffice ? 'an image, a PDF, an Excel or a Word file' : 'an image or a PDF';
+      return c.json({ error: 'bad_mime', message: `${mime || '(none)'} is not ${takes}.` }, 400);
     }
     if (!b64) return c.json({ error: 'no_data' }, 400);
     const bytes = decodeBase64(b64);
@@ -114,7 +118,7 @@ export function makeDocFileHandlers(spec: DocFilesSpec) {
     if (exErr) return c.json({ error: 'load_failed', reason: exErr.message }, 500);
     const sortNo = ((existing ?? []) as Row[]).reduce((m, r) => Math.max(m, Number(r.sort_no ?? 0)), 0) + 1;
 
-    const fileKey = `${spec.keyPrefix}/${co.companyId}/${found.doc.id}/${crypto.randomUUID()}.${EXT[mime]}`;
+    const fileKey = `${spec.keyPrefix}/${co.companyId}/${found.doc.id}/${crypto.randomUUID()}.${office ? OFFICE_FILE_EXT[mime] : EXT[mime]}`;
     await bucket.put(fileKey, bytes.buffer as ArrayBuffer, { httpMetadata: { contentType: mime } });
 
     const { data: row, error: insErr } = await sb.from(spec.table).insert({
@@ -128,7 +132,7 @@ export function makeDocFileHandlers(spec: DocFilesSpec) {
       created_by: String(c.get('user')?.id ?? ''),
     }).select('id, file_name, mime, size_bytes, sort_no').single();
     if (insErr || !row) return c.json({ error: 'save_failed', reason: insErr?.message ?? 'insert returned nothing' }, 500);
-    if (spec.scanKind) {
+    if (spec.scanKind && !office) {
       await linkScanFiles(sb, { companyId: co.companyId, kind: spec.scanKind, documentId: found.doc.id, keys: [], sha256: await sha256Hex(bytes.buffer as ArrayBuffer) });
     }
     return c.json({ ok: true, file: row }, 201);
@@ -161,7 +165,7 @@ export function makeDocFileHandlers(spec: DocFilesSpec) {
     return new Response(obj.body, {
       headers: {
         'content-type': (row as Row).mime,
-        'content-disposition': `inline; filename="${String((row as Row).file_name).replace(/"/g, '')}"`,
+        'content-disposition': `${isOfficeMime(String((row as Row).mime)) ? 'attachment' : 'inline'}; filename="${String((row as Row).file_name).replace(/"/g, '')}"`,
         'cache-control': 'private, max-age=300',
       },
     });
@@ -243,6 +247,7 @@ export async function listDocAttachmentRefs(
 /** The bytes half: one R2 read. A gone object becomes a notice entry — the
  *  index said it existed, so paper must say it did not print. */
 export async function fetchDocAttachment(bucket: Pick<Bucket, 'get'>, ref: DocAttachmentRef): Promise<PdfAttachment> {
+  if (isOfficeMime(ref.mime)) return { fileName: ref.fileName, mime: ref.mime, bytes: new ArrayBuffer(0) };
   const obj = await bucket.get(ref.key);
   if (!obj) return { fileName: `${ref.fileName} (stored file missing)`, mime: 'application/x-missing', bytes: new ArrayBuffer(0) };
   const bytes: ArrayBuffer = typeof obj.arrayBuffer === 'function'
