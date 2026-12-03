@@ -22,7 +22,7 @@
 
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { RefreshCw, ShoppingCart, CalendarRange, Clock, Download } from 'lucide-react';
+import { RefreshCw, ShoppingCart, CalendarRange, Clock, Download, ArrowLeftRight } from 'lucide-react';
 import { DataTable, type Column } from '../../components/DataTable';
 import {
   useMrp, useRegenerateMrp, useCategoryLeadTimes, useUpdateCategoryLeadTime, GLOBAL_LEAD_KEY,
@@ -50,6 +50,13 @@ import { sortByText } from '../../vendor/scm/lib/sort-options';
 import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/Layout';
 import styles from './Mrp.module.css';
+import { useMrpTransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
+import { qtyLeftToOrder } from '../../vendor/shared/mrp-transfer-cover';
+import {
+  NO_PICKS, coverBySoItem, moveKey, sofaSuggestionsFor, suggestionForSku, transferSummary, type TransferPicks,
+} from './mrp-transfer';
+import { SkuTransferPanel, SofaTransferPanel, TransferCell } from './MrpTransferPanel';
+import { MrpTransferDialog } from './MrpTransferDialog';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 
@@ -208,6 +215,26 @@ export const Mrp = () => {
   };
   const createPos = useCreatePosFromSoItems();
 
+  /* Transfer suggestions (owner 2026-12-03, Houzs only; the server answers
+     enabled:false for 2990, which then sees no column, no button, no change to
+     Proceed PO). Picked moves take their units out of Proceed PO (3A). */
+  const transferQ = useMrpTransferSuggestions(showUndated);
+  const transfers = transferQ.data?.enabled ? transferQ.data : undefined;
+  const [transferPicks, setTransferPicks] = useState<TransferPicks>(NO_PICKS);
+  const [showTransfer, setShowTransfer] = useState(false);
+  const transferCover = coverBySoItem(transfers, transferPicks);
+  const leftToOrder = (l: MrpLine): number => qtyLeftToOrder(l.shortageQty, transferCover.get(l.soItemId) ?? 0);
+  const orderableLinesOf = (s: MrpSku) => shortageLinesOf(s).filter((l) => leftToOrder(l) > 0);
+  const transferSum = transferSummary(transfers, transferPicks);
+  const setMove = (suggestionId: string, fromWarehouseId: string, qty: number) =>
+    setTransferPicks((p) => ({ ...p, qty: { ...p.qty, [moveKey(suggestionId, fromWarehouseId)]: qty } }));
+  const setSofaOn = (suggestionId: string, on: boolean) =>
+    setTransferPicks((p) => {
+      const off = new Set(p.sofaOff);
+      if (on) off.delete(suggestionId); else off.add(suggestionId);
+      return { ...p, sofaOff: off };
+    });
+
   const runKeyRef = useRef<string | null>(null);
 
   const activeView = views.find((v) => v.value === view) ?? views[0]!;
@@ -336,11 +363,12 @@ export const Mrp = () => {
     let units = 0;
     for (const s of skus) {
       const def = skuDefaultSupplierId(s);
-      for (const l of shortageLinesOf(s)) {
+      for (const l of orderableLinesOf(s)) {
         if (onlySelected && !selected.has(l.soItemId)) continue;
-        picks.push({ soItemId: l.soItemId, qty: l.shortageQty, supplierId: lineSupplier[l.soItemId] ?? l.ruleSupplierId ?? def });
+        const qty = leftToOrder(l);
+        picks.push({ soItemId: l.soItemId, qty, supplierId: lineSupplier[l.soItemId] ?? l.ruleSupplierId ?? def });
         orderedCodes.add(s.itemCode);
-        units += l.shortageQty;
+        units += qty;
       }
     }
     return { picks, orderedCodes, units };
@@ -399,20 +427,21 @@ export const Mrp = () => {
       .filter((s) => (s.category ?? '').toUpperCase() === 'ACCESSORY')
       .flatMap((s) => s.lines.map((l) => ({ line: l, itemCode: s.itemCode, supplierId: lineSupplier[l.soItemId] ?? l.ruleSupplierId ?? skuDefaultSupplierId(s) })))
       .filter(({ line }) =>
-        line.source === 'shortage' && line.shortageQty > 0 && line.soItemId
+        line.source === 'shortage' && leftToOrder(line) > 0 && line.soItemId
         && setDocs.has(line.soDocNo) && (!hasWindow || lineInWindow(line, filters)));
     for (const { line, itemCode, supplierId } of accessoryLines) {
       if (already.has(line.soItemId)) continue;
       already.add(line.soItemId);
-      picks.push({ soItemId: line.soItemId, qty: line.shortageQty, supplierId });
+      picks.push({ soItemId: line.soItemId, qty: leftToOrder(line), supplierId });
       orderedCodes.add(itemCode);
-      units += line.shortageQty;
+      units += leftToOrder(line);
     }
     return { picks, orderedCodes, units, blocked: undefined, confirmSuppliers };
   };
 
   const shortageSkus = viewSkus.filter((s) => s.shortage > 0);
-  const allShortageLineIds = shortageSkus.flatMap((s) => shortageLinesOf(s).map((l) => l.soItemId));
+  const allShortageLineIds = shortageSkus.flatMap((s) => orderableLinesOf(s).map((l) => l.soItemId));
+  const shortCountBeforeTransfer = shortageSkus.reduce((n, s) => n + shortageLinesOf(s).length, 0);
 
   /* Sofa set-selection (Commander 2026-05-30 — "选1 就整套一起选 同个SO"): a sofa
      is colour-matched and proceeded as ONE PO per SO, so selecting any sofa
@@ -634,6 +663,19 @@ export const Mrp = () => {
       getValue: (g) => g.shortage,
       render: (g) => (g.shortage > 0 ? <span className={styles.shortNum}>{g.shortage}</span> : '—'),
     },
+    ...(transfers
+      ? [{
+          key: 'transfer', label: 'Transfer', width: '210px', align: 'left',
+          disableSort: true, disableFilter: true, className: 'whitespace-normal align-top',
+          render: (g: ModelGroup) => (
+            <TransferCell
+              skus={isSofa ? [] : g.variants.flatMap((v) => suggestionForSku(transfers, v) ?? [])}
+              sofa={isSofa ? sofaSuggestionsFor(transfers, g.warehouseId, g.itemCode) : []}
+              picks={transferPicks}
+            />
+          ),
+        }] satisfies Column<ModelGroup>[]
+      : []),
     /* Planning dates (owner 2026-09-17). A Model row can span several SO lines, so
        each shows the EARLIEST of the group's lines on that basis (the leading edge
        the plan sorts by); the expanded lines show their own dates in the same
@@ -674,6 +716,21 @@ export const Mrp = () => {
       render: (g) => supplierRollup(g, lineControls),
     },
   ];
+
+  /* The sources of a row's suggestions, as full-width rows at the top of its
+     drill-down (owner design 2026-12-03). */
+  const transferPanelRows = (g: ModelGroup) => {
+    if (!transfers) return [];
+    if (isSofa) {
+      return sofaSuggestionsFor(transfers, g.warehouseId, g.itemCode).map((s) => ({
+        key: `transfer|${s.id}`, cells: {},
+        caption: <SofaTransferPanel s={s} picks={transferPicks} onToggle={setSofaOn} />,
+      }));
+    }
+    return g.variants.flatMap((v) => suggestionForSku(transfers, v) ?? [])
+      .filter((s) => s.sources.length > 0)
+      .map((s) => ({ key: `transfer|${s.id}`, cells: {}, caption: <SkuTransferPanel s={s} picks={transferPicks} onMove={setMove} /> }));
+  };
 
   const modelExpandedIds = forceOpen
     ? new Set(displayModels.map((m) => m.groupKey))
@@ -735,6 +792,12 @@ export const Mrp = () => {
                   {backfilling ? 'Re-binding…' : 'Re-bind WH'}
                 </button>
               )}
+              {transfers && (
+                <button type="button" className={TOOLBAR_BTN} onClick={() => setShowTransfer(true)} disabled={transferSum.transfers === 0}
+                  title="Move stock from other Houzs locations instead of ordering">
+                  <ArrowLeftRight {...ICON} /> Transfer ({transferSum.transfers})
+                </button>
+              )}
               {canWriteScmConfig && (
                 <button type="button" className={TOOLBAR_BTN} onClick={() => setShowLeadTimes(true)}
                   title="Set how many days early each category's PO is ordered (applied when you Proceed PO)">
@@ -767,6 +830,20 @@ export const Mrp = () => {
           </Button>
         }
       />
+
+      {transfers && transferSum.moved > 0 && (
+        <section aria-label="Transfer summary" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning-text/30 bg-warning-bg px-4 py-3">
+          <div className="flex flex-col gap-1">
+            <span className="text-[14px] font-bold text-warning-text">
+              {transferSum.moved} of {transferSum.short} short units can come from other Houzs locations ({transferSum.rows} {transferSum.rows === 1 ? 'row' : 'rows'}).
+            </span>
+            <span className="text-[13px] text-warning-text">
+              Move them instead of ordering: {transferSum.transfers} stock {transferSum.transfers === 1 ? 'transfer' : 'transfers'}. Covered units are taken out of Proceed PO (this tab: {shortCountBeforeTransfer} to {shortCount} lines).
+            </span>
+          </div>
+          <Button type="button" variant="secondary" onClick={() => setShowTransfer(true)}>Review and approve</Button>
+        </section>
+      )}
 
       <div className="no-scrollbar -mx-4 flex items-center gap-1 overflow-x-auto border-b border-border px-4 sm:mx-0 sm:px-0 [&>*]:shrink-0" role="tablist">
         {views.map((t) => (
@@ -885,7 +962,7 @@ export const Mrp = () => {
           rowKey: (g) => g.groupKey,
           expandedIds: modelExpandedIds,
           onExpandedChange: setExpandedModels,
-          childRows: (g) => buildMrpChildRows(g, {
+          childRows: (g) => [...transferPanelRows(g), ...buildMrpChildRows(g, {
             ...lineControls,
             shape: isSofa ? 'sofa' : view === 'bedframe' ? 'bedframe' : 'model',
             expandedVariants,
@@ -893,7 +970,7 @@ export const Mrp = () => {
             isEveryVariantOpen: forceOpen,
             accessoryRiders: isSofa ? (accessoryBySoDoc.get(g.itemCode) ?? []) : [],
             poMode,
-          }),
+          })],
         }}
         emptyLabel={
           search.trim() ? `No rows match "${search.trim()}" on this tab.`
@@ -982,6 +1059,16 @@ export const Mrp = () => {
         </div>
       )}
 
+      {showTransfer && transfers && (
+        <MrpTransferDialog
+          data={transfers}
+          picks={transferPicks}
+          proceedBefore={shortCountBeforeTransfer}
+          proceedAfter={shortCount}
+          onClose={() => setShowTransfer(false)}
+          onDone={() => { setTransferPicks(NO_PICKS); recalculatePlan(); void transferQ.refetch(); }}
+        />
+      )}
       {showHoldList && (
         <MrpHoldListDialog soDocNos={holdSoDocNos} onClose={() => setShowHoldList(false)} />
       )}

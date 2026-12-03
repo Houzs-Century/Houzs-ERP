@@ -1,6 +1,6 @@
 
 import { yymmFor } from '../../services/documentRefs';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { stockTransferDeliveryPodHandler, stockTransferDeliveryPhotoHandler } from './delivery-job-progress';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -61,6 +61,7 @@ export async function syncTransferRacks(
 }
 
 const rackOf = (it: Record<string, unknown>): string | null => (typeof it.rackId === 'string' && it.rackId.trim() ? it.rackId.trim() : null);
+const batchOf = (it: Record<string, unknown>): string | null => (typeof it.batchNo === 'string' && it.batchNo.trim() ? it.batchNo.trim() : null);
 
 async function transferRackRefusal(sb: unknown, companyId: number, toWarehouseId: string, rackIds: ReadonlyArray<string | null>): Promise<{ status: 400 | 500; body: { error: string; message: string } } | null> {
   const bad = await racksNotInWarehouse(sb, companyId, toWarehouseId, rackIds);
@@ -398,14 +399,17 @@ export async function writeTransferMovements(
   c: CompanyScopeCtx,
 ): Promise<string[]> {
   const movementErrors: string[] = [];
-  const { data: lines, error: linesErr } = await db
+  const readLines = (cols: string) => db
     .from('stock_transfer_lines', CENTRALISED(
       'header.id was minted by the company-scoped insert in the caller moments ago, so these lines are that document\'s by construction',
     ))
-    .select('item_code, product_name, variant_key, qty')
+    .select(cols)
     .eq('stock_transfer_id', header.id);
+  /* batch_no arrived with 20261203T1200; a database without it still moves stock. */
+  let { data: lines, error: linesErr } = await readLines('item_code, product_name, variant_key, qty, batch_no');
+  if (linesErr?.code === '42703') ({ data: lines, error: linesErr } = await readLines('item_code, product_name, variant_key, qty'));
   if (linesErr) return [unreadableMovementError(`the lines of transfer ${header.transfer_no}`, linesErr)];
-  const lineList = (lines as Array<{ item_code: string; product_name: string | null; variant_key: string | null; qty: number }>) ?? [];
+  const lineList = (lines as unknown as Array<{ item_code: string; product_name: string | null; variant_key: string | null; qty: number; batch_no?: string | null }> | null) ?? [];
 
   const batchByBucket = new Map<string, string | null>();
   try {
@@ -478,6 +482,25 @@ export async function writeTransferMovements(
 }
 
 stockTransfers.post('/', async (c) => {
+  let body: Record<string, unknown>;
+  try { body = (await c.req.json()) as Record<string, unknown>; }
+  catch { return c.json({ error: 'invalid_json' }, 400); }
+  if (body.status === 'DRAFT') return c.json({ error: 'draft_status_not_supported', message: 'DRAFT was removed in migration 0078.' }, 400);
+  const res = await createStockTransfer(c, body);
+  return c.json(res.body, res.status);
+});
+
+type CreateTransferStatus = 201 | 400 | 403 | 404 | 409 | 422 | 500;
+export type CreateTransferResult = { status: CreateTransferStatus; body: Record<string, unknown> };
+
+/** THE create path for a stock transfer (POSTED at once, movements written by
+ *  fn_stock_transfer_apply): the manual POST and MRP's approved transfer
+ *  suggestions both run it. An item may carry `batchNo`: the line then stores
+ *  it and its OUT must draw exactly that batch (strict). */
+export async function createStockTransfer(
+  c: Context<{ Bindings: Env; Variables: Variables }>,
+  body: Record<string, unknown>,
+): Promise<CreateTransferResult> {
   /* company-scope: the only by-id write here is the ROLLBACK — the header this
      handler inserted moments earlier is deleted when the child insert fails.
      insertHeader / insertWithDocNoRetry stamp the active company on that row, so
@@ -487,29 +510,24 @@ stockTransfers.post('/', async (c) => {
      unavoidable, instead of relying on this paragraph being re-read. */
   const db = scmDb(c);
   const user = c.get('user');
-  let body: Record<string, unknown>;
-  try { body = (await c.req.json()) as Record<string, unknown>; }
-  catch { return c.json({ error: 'invalid_json' }, 400); }
-  if (body.status === 'DRAFT') return c.json({ error: 'draft_status_not_supported', message: 'DRAFT was removed in migration 0078.' }, 400);
-
   const fromWarehouseId = body.fromWarehouseId as string | undefined;
   const toWarehouseId   = body.toWarehouseId   as string | undefined;
-  if (!fromWarehouseId) return c.json({ error: 'from_warehouse_required' }, 400);
-  if (!toWarehouseId)   return c.json({ error: 'to_warehouse_required' }, 400);
-  if (fromWarehouseId === toWarehouseId) return c.json({ error: 'same_warehouse' }, 400);
+  if (!fromWarehouseId) return { status: 400, body: { error: 'from_warehouse_required' } };
+  if (!toWarehouseId)   return { status: 400, body: { error: 'to_warehouse_required' } };
+  if (fromWarehouseId === toWarehouseId) return { status: 400, body: { error: 'same_warehouse' } };
 
   const items = (body.items as Array<Record<string, unknown>> | undefined) ?? [];
-  if (items.length === 0) return c.json({ error: 'items_required' }, 400);
+  if (items.length === 0) return { status: 400, body: { error: 'items_required' } };
   const createCo = requireActiveCompanyId(c);
-  if (!createCo.ok) return c.json(createCo.refusal, 409);
+  if (!createCo.ok) return { status: 409, body: createCo.refusal };
 
   const wanted = [...new Set([fromWarehouseId, toWarehouseId])];
   const { data: ownWhs, error: whErr } = await db
     .from('warehouses', companyScope(c)).select('id').in('id', wanted);
-  if (whErr) return c.json({ error: 'warehouse_check_failed', reason: whErr.message }, 500);
-  if ((ownWhs ?? []).length !== wanted.length) return c.json(NOT_THIS_COMPANY, 404);
+  if (whErr) return { status: 500, body: { error: 'warehouse_check_failed', reason: whErr.message } };
+  if ((ownWhs ?? []).length !== wanted.length) return { status: 404, body: NOT_THIS_COMPANY };
   const rackBad = await transferRackRefusal(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), createCo.companyId, toWarehouseId, items.map(rackOf));
-  if (rackBad) return c.json(rackBad.body, rackBad.status);
+  if (rackBad) return { status: rackBad.status, body: rackBad.body };
 
   const headerInsert: Record<string, unknown> = {
     status:             'POSTED',
@@ -524,7 +542,7 @@ stockTransfers.post('/', async (c) => {
   const pf = await assertAuditWritable(db.unscoped(
     'library hand-off: the audit sink takes the raw client and is told the company explicitly as companyId',
   ), { entityType: 'STOCK_TRANSFER', action: 'CREATE', companyId: activeCompanyId(c) });
-  if (!pf.ok) return c.json(auditUnavailableBody(), 409);
+  if (!pf.ok) return { status: 409, body: auditUnavailableBody() };
 
   const { data: headerData, error: hErr } = await insertWithDocNoRetry<{ id: string; transfer_no: string; from_warehouse_id: string; to_warehouse_id: string }>(
     () => nextTransferNo(db.unscoped(
@@ -535,8 +553,8 @@ stockTransfers.post('/', async (c) => {
       .insert({ transfer_no: transferNo, ...headerInsert }).select(HEADER).single(),
   );
   if (hErr) {
-    if (hErr.code === '42501') return c.json({ error: 'forbidden', reason: hErr.message }, 403);
-    return c.json({ error: 'insert_failed', reason: hErr.message }, 500);
+    if (hErr.code === '42501') return { status: 403, body: { error: 'forbidden', reason: hErr.message } };
+    return { status: 500, body: { error: 'insert_failed', reason: hErr.message } };
   }
   const header = headerData as unknown as { id: string; transfer_no: string; from_warehouse_id: string; to_warehouse_id: string };
 
@@ -552,6 +570,7 @@ stockTransfers.post('/', async (c) => {
       qty,
       notes: (it.notes as string | undefined) ?? null,
       rack_id: rackOf(it),
+      ...(batchOf(it) ? { batch_no: batchOf(it) } : {}),
     };
   });
   const { error: lErr } = await db
@@ -560,7 +579,7 @@ stockTransfers.post('/', async (c) => {
     await db.from('stock_transfers', CENTRALISED(
       'the ROLLBACK of the header this handler inserted seconds ago: the id was minted here, is not caller-supplied, and cannot name another company\'s document — while a predicate WOULD strand the row whenever the active company is unresolved',
     )).delete().eq('id', header.id);
-    return c.json({ error: 'lines_insert_failed', reason: lErr.message }, 500);
+    return { status: 500, body: { error: 'lines_insert_failed', reason: lErr.message } };
   }
 
   const movementErrors = await writeTransferMovements(db, header, user.id, activeCompanyId(c) ?? null, c);
@@ -593,13 +612,13 @@ stockTransfers.post('/', async (c) => {
       note: `Auto-cancelled — movements failed: ${movementErrors.join('; ')}`,
       fieldChanges: transferChanges,
     });
-    return c.json({
+    return { status: 422, body: {
       error: 'transfer_movements_failed',
       id: header.id,
       transferNo: header.transfer_no,
       status: 'CANCELLED',
       movementErrors,
-    }, 422);
+    } };
   }
 
   await recordEntityAudit(db.unscoped(
@@ -617,12 +636,12 @@ stockTransfers.post('/', async (c) => {
 
   const rackErrors = await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), createCo.companyId, header, lineRows, user.id);
 
-  return c.json({
+  return { status: 201, body: {
     id: header.id,
     transferNo: header.transfer_no,
     rackErrors: rackErrors.length ? rackErrors : undefined,
-  }, 201);
-});
+  } };
+}
 
 stockTransfers.patch('/:id/cancel', async (c) => {
   const db = scmDb(c);

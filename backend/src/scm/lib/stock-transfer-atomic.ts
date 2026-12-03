@@ -6,6 +6,7 @@ export type TransferLinePayload = {
   variant_key: string;
   qty: number;
   batch_no: string | null;
+  strict_batch?: true;
 };
 
 type RawLine = {
@@ -13,6 +14,7 @@ type RawLine = {
   product_name: string | null;
   variant_key: string | null;
   qty: number;
+  batch_no?: string | null;
 };
 
 /**
@@ -24,7 +26,10 @@ type RawLine = {
  *   - drops qty <= 0 lines (a zero line moved nothing before either),
  *   - normalises variant_key null -> '' (the bucket key the FIFO layer uses),
  *   - carries the batch only when the source bucket resolved to a SINGLE batch
- *     (batchByBucket already collapses multi-batch/plain to null).
+ *     (batchByBucket already collapses multi-batch/plain to null),
+ *   - except a line that stored its own batch (an MRP transfer suggestion):
+ *     that batch is carried and marked strict, so the OUT may not fall back
+ *     to another batch (a sofa set must arrive from one dye lot).
  */
 export function buildTransferPayload(
   lines: RawLine[],
@@ -35,13 +40,15 @@ export function buildTransferPayload(
     const qty = Math.floor(Number(ln.qty ?? 0));
     if (qty <= 0) continue;
     const variantKey = ln.variant_key ?? '';
-    const batchNo = batchByBucket.get(`${ln.item_code}::${variantKey}`) ?? null;
+    const own = ln.batch_no ? ln.batch_no : null;
+    const batchNo = own ?? batchByBucket.get(`${ln.item_code}::${variantKey}`) ?? null;
     out.push({
       item_code: ln.item_code,
       product_name: ln.product_name ?? null,
       variant_key: variantKey,
       qty,
       batch_no: batchNo,
+      ...(own ? { strict_batch: true as const } : {}),
     });
   }
   return out;
