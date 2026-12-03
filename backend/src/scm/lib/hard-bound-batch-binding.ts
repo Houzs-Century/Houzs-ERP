@@ -125,10 +125,12 @@ export function ownPoVariantMismatch(poVariantKey: string | null, lineVariantKey
  *  bind on a blank key (docs/bugs/0572). */
 export const isBlankVariantKey = (vk: string | null | undefined): boolean => canonicalVariantKey(vk) === '';
 
-/** The units a line already holds and keeps ahead of FIFO (sticky): its stored
- *  stock_qty_ready while it reads READY or PARTIAL, else none. */
-export const heldQtyOf = (status: string | null, qtyReady: number | null): number =>
-  status === 'READY' || status === 'PARTIAL' ? Math.max(0, Number(qtyReady ?? 0)) : 0;
+/** The units a line keeps ahead of the delivery-date order: its stored
+ *  stock_qty_ready while it reads READY or PARTIAL, and only once the delivery
+ *  team has contacted the customer (owner 2026-12-04, `contacted-orders.ts`);
+ *  otherwise none, and the line competes by date. */
+export const heldQtyOf = (status: string | null, qtyReady: number | null, contacted: boolean): number =>
+  contacted && (status === 'READY' || status === 'PARTIAL') ? Math.max(0, Number(qtyReady ?? 0)) : 0;
 
 /** The allocator's FIFO: effective delivery date (undated last), doc no, line id. */
 export function compareBindPriority(
@@ -256,9 +258,9 @@ export function bindHardBoundBatches(input: {
       : { qtyReady: took, batchNo: first ?? null, via: 'free' });
   };
 
-  /* STICKY (owner 2026-12-02): a line already READY / PARTIAL on soft-bound
-     goods keeps them; an older order arriving later does not take them. Its
-     units are found again in the batch it carries (un-batched when none). A
+  /* CONTACTED HOLD (owner 2026-12-04): a line whose customer was already
+     contacted keeps the soft-bound goods it holds; an older order does not
+     take them. Found again in the batch it carries (un-batched when none). A
      line whose carried batch is its own PO has no soft claim to keep. */
   for (const line of ordered) {
     const cur = out.get(line.id)!;
