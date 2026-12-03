@@ -613,6 +613,8 @@ async function runSoStockAllocation(
               ownBatches: ownBatchesOf(n.id), currentBatch: n.curBatch,
               heldQty: heldQtyOf(n.current, n.curReady),
               poQty: poQtyOf(n.id),
+              migratedQty: hbInputs?.migratedBySoItem.get(n.id)?.qty ?? 0,
+              migratedBatch: hbInputs?.migratedBySoItem.get(n.id)?.poNumber ?? null,
             };
           }),
         lots: hbInputs.lots,

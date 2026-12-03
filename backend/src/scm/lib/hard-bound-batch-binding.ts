@@ -1,6 +1,6 @@
 // ----------------------------------------------------------------------------
 // company-scope-file: every read here is pinned to HARD_BOUND_COMPANY_ID
-// (inventory_lots, purchase_orders, purchase_order_items,
+// (inventory_lots, purchase_orders, purchase_order_items, grn_items,
 // purchase_order_item_allocations, mfg_sales_order_items),
 // so the answer can only ever describe company 1's goods.
 //
@@ -46,6 +46,11 @@
 //      live owner of the batch is never robbed. A line
 //      standing only on pooled goods carries the first batch it draws in
 //      allocated_batch_no (null for un-batched goods).
+//   0. before both: units its OWN purchase-order line received through a
+//      MIGRATED goods receipt (grns.migrated_no_stock, the AutoCount mirror).
+//      That receipt posts no movement because the balance snapshot already
+//      holds the units, with a blank variant, so no lot of the line's batch
+//      will ever exist. Owner 2026-12-03 (甲): "PO 收了 GR 就代表收货了".
 // Oldest order first (effective delivery date, then doc no, then line id); one
 // lot unit serves one line.
 // ----------------------------------------------------------------------------
@@ -68,6 +73,9 @@ export type BindLine = {
   currentBatch: string | null;
   heldQty: number;
   poQty: number;
+  /** Units its own PO line received through a migrated (AutoCount mirror) GRN. */
+  migratedQty: number;
+  migratedBatch: string | null;
 };
 
 export type BatchLot = {
@@ -190,6 +198,8 @@ export function bindHardBoundBatches(input: {
         }
       }
     }
+    const mig = line.need > 0 ? Math.min(Math.max(0, Number(line.migratedQty) || 0), line.need - got) : 0;
+    if (mig > 0) { got += mig; first ??= line.migratedBatch; }
     out.set(line.id, { qtyReady: got, batchNo: first, via: got > 0 ? 'own' : null });
     const blocked = Math.max(0, Number(line.poQty) || 0) + got;
     poolLeft.set(line.id, Math.max(0, line.need - Math.min(blocked, line.need)));
@@ -288,6 +298,7 @@ export type HardBoundBatchInputs = {
   poQtyBySoItem: Map<string, number>;
   poToArriveBySoItem: Map<string, number>;
   poNosBySoItem: Map<string, Set<string>>;
+  migratedBySoItem: Map<string, { qty: number; poNumber: string }>;
 };
 
 type LinkedLine = {
@@ -423,6 +434,7 @@ export async function loadHardBoundBatchInputs(
   lineVariantBySoItem: ReadonlyMap<string, string>,
 ): Promise<HardBoundBatchInputs> {
   const { qty: poQtyBySoItem, toArrive: poToArriveBySoItem, poNos: poNosBySoItem } = await loadLinkedPoLinks(sb, [...lineVariantBySoItem.keys()], lineVariantBySoItem);
+  const migratedBySoItem = await loadMigratedReceipts(sb, lineVariantBySoItem);
   const { data: lotRows, error: lotErr } = await chunkIn<{
     warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number; received_at: string | null;
   }>([...new Set(itemCodes.filter(Boolean))], (batch, from, to) => sb.from('inventory_lots')
@@ -444,7 +456,7 @@ export async function loadHardBoundBatchInputs(
     });
   }
   const poBatches = new Set<string>();
-  const none = (): HardBoundBatchInputs => ({ lots, freeCap: new Map(), poBatches, ownBatchesBySoItem: new Map(), poQtyBySoItem, poToArriveBySoItem, poNosBySoItem });
+  const none = (): HardBoundBatchInputs => ({ lots, freeCap: new Map(), poBatches, ownBatchesBySoItem: new Map(), poQtyBySoItem, poToArriveBySoItem, poNosBySoItem, migratedBySoItem });
   const batchNos = [...new Set(lots.map((l) => l.batchNo).filter((b): b is string => !!b))];
   if (batchNos.length === 0) return none();
 
@@ -506,7 +518,56 @@ export async function loadHardBoundBatchInputs(
     owners,
     lots,
   });
-  return { lots, freeCap, poBatches, ownBatchesBySoItem, poQtyBySoItem, poToArriveBySoItem, poNosBySoItem };
+  return { lots, freeCap, poBatches, ownBatchesBySoItem, poQtyBySoItem, poToArriveBySoItem, poNosBySoItem, migratedBySoItem };
+}
+
+export type MigratedReceiptRow = {
+  soItemId: string; poNumber: string | null; poStatus: string | null; grnStatus: string | null;
+  qtyAccepted: number | null; poVariantKey: string;
+};
+
+/** PURE. soItemId -> units its own PO lines received through a POSTED migrated
+ *  GRN, on a PO that is not cancelled, raised for the variant the line still
+ *  wants (ownPoVariantMismatch), and the first such PO number. */
+export function migratedReceiptsOf(rows: readonly MigratedReceiptRow[], lineVariant: ReadonlyMap<string, string>): Map<string, { qty: number; poNumber: string }> {
+  const out = new Map<string, { qty: number; poNumber: string }>();
+  for (const r of rows) {
+    if (String(r.grnStatus ?? '').toUpperCase() !== 'POSTED') continue;
+    if (PO_NOT_SUPPLY.has(String(r.poStatus ?? '').toUpperCase())) continue;
+    if (!lineVariant.has(r.soItemId) || ownPoVariantMismatch(r.poVariantKey, lineVariant.get(r.soItemId) ?? null)) continue;
+    const q = Math.max(0, Number(r.qtyAccepted) || 0);
+    if (q <= 0) continue;
+    const cur = out.get(r.soItemId);
+    out.set(r.soItemId, { qty: (cur?.qty ?? 0) + q, poNumber: cur?.poNumber ?? String(r.poNumber ?? '') });
+  }
+  return out;
+}
+
+async function loadMigratedReceipts(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+  sb: any,
+  lineVariant: ReadonlyMap<string, string>,
+): Promise<Map<string, { qty: number; poNumber: string }>> {
+  const ids = [...lineVariant.keys()].filter(Boolean);
+  if (ids.length === 0) return new Map();
+  type Row = {
+    qty_accepted: number | null;
+    grn: { status: string | null } | null;
+    poi: { so_item_id: string | null; item_group: string | null; variants: unknown; po: { status: string | null; po_number: string | null } | null } | null;
+  };
+  const { data, error } = await chunkIn<Row>(ids, (batch, from, to) => sb
+    .from('grn_items')
+    .select('qty_accepted, grn:grns!inner(status, migrated_no_stock), poi:purchase_order_items!inner(so_item_id, item_group, variants, po:purchase_orders!inner(status, po_number))')
+    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .eq('grn.migrated_no_stock', true)
+    .in('poi.so_item_id', batch)
+    .order('id').range(from, to));
+  if (error) throw new Error(`hard-bound migrated GRN load failed: ${error.message}`);
+  return migratedReceiptsOf((data ?? []).map((r) => ({
+    soItemId: String(r.poi?.so_item_id ?? ''), poNumber: r.poi?.po?.po_number ?? null, poStatus: r.poi?.po?.status ?? null,
+    grnStatus: r.grn?.status ?? null, qtyAccepted: r.qty_accepted,
+    poVariantKey: computeVariantKey(r.poi?.item_group ?? null, (r.poi?.variants ?? null) as VariantAttrs | null),
+  })), lineVariant);
 }
 
 const PO_NOT_SUPPLY = new Set(['CANCELLED', 'DRAFT']);
