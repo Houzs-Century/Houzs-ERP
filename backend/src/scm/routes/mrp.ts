@@ -820,6 +820,8 @@ export async function computeMrp(
           currentBatch: d.allocated_batch_no ?? null,
           heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null),
           poQty: poQtyOf(d),
+          migratedQty: hb.migratedBySoItem.get(String(d.id))?.qty ?? 0,
+          migratedBatch: hb.migratedBySoItem.get(String(d.id))?.poNumber ?? null,
         })),
       lots: hb.lots,
       freeCap: hb.freeCap,
