@@ -28,7 +28,9 @@ import { X, MessageSquare } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import {
   assrJobKindLabel,
+  useCoDeliverySiblings,
   useSendDeliveryMessages,
+  type CoDeliverySibling,
   type PlanningOrder,
   type SendDeliveryMessagesBody,
   type SendDeliveryMessagesResult,
@@ -100,16 +102,21 @@ export async function sendInChunks(
   kind: SendMessageKind,
   customers: Array<{ phone: string; docNos: string[] }>,
   onProgress?: (customersDone: number) => void,
+  /* Co-delivered siblings the operator unticked (owner 2026-12-03) — passed on
+     every chunk so the backend backstop leaves them out wherever it would
+     otherwise fold them in. */
+  excludeDocNos?: string[],
 ): Promise<Required<SendDeliveryMessagesResult>> {
-  const agg: Required<SendDeliveryMessagesResult> = { sent: [], failed: [], skipped: [], statusNotMoved: [] };
+  const agg: Required<SendDeliveryMessagesResult> = { sent: [], failed: [], skipped: [], statusNotMoved: [], autoIncluded: [] };
   for (let i = 0; i < customers.length; i += SEND_CHUNK) {
     const chunk = customers.slice(i, i + SEND_CHUNK);
     try {
-      const res = await sendOne({ docNos: chunk.flatMap((g) => g.docNos), kind });
+      const res = await sendOne({ docNos: chunk.flatMap((g) => g.docNos), kind, ...(excludeDocNos?.length ? { excludeDocNos } : {}) });
       agg.sent.push(...res.sent);
       agg.failed.push(...res.failed);
       agg.skipped.push(...res.skipped);
       agg.statusNotMoved.push(...(res.statusNotMoved ?? []));
+      agg.autoIncluded.push(...(res.autoIncluded ?? []));
     } catch (err) {
       const error = err instanceof Error ? err.message : 'send failed';
       for (const g of chunk) agg.failed.push({ phone: g.phone, docNos: g.docNos, error });
@@ -176,7 +183,35 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
     groups.set(key, arr);
   }
   const sendableDocs = [...groups.values()].flat().map((r) => r.so_doc_no);
-  const customers = [...groups.entries()].map(([phone, list]) => ({ phone, docNos: list.map((r) => r.so_doc_no) }));
+
+  // Co-delivery safeguard (owner 2026-12-03): for the plain delivery follow-up,
+  // pull in the customer's OTHER same-day orders that were not ticked, listed
+  // under their card default-included so a sibling is never silently dropped.
+  // The operator may untick one to leave it out; an unticked sibling rides in
+  // excludeDocNos so the server's backstop also leaves it out.
+  const isDelivery = kind === 'delivery';
+  const siblingQuery = useCoDeliverySiblings(sendableDocs, isDelivery);
+  const [excludedSiblings, setExcludedSiblings] = useState<Record<string, boolean>>({});
+  const siblingsByPhone = new Map<string, CoDeliverySibling[]>();
+  if (isDelivery) {
+    for (const s of siblingQuery.data?.siblings ?? []) {
+      const key = phoneKey(s.phone);
+      if (!key || !groups.has(key)) continue;
+      siblingsByPhone.set(key, [...(siblingsByPhone.get(key) ?? []), s]);
+    }
+  }
+  const siblingIncluded = (doc: string): boolean => excludedSiblings[doc] !== true;
+  const excludeDocNos = [...siblingsByPhone.values()].flat()
+    .filter((s) => !siblingIncluded(s.so_doc_no)).map((s) => s.so_doc_no);
+
+  const customers = [...groups.entries()].map(([phone, list]) => ({
+    phone,
+    docNos: [
+      ...list.map((r) => r.so_doc_no),
+      ...(siblingsByPhone.get(phone) ?? []).filter((s) => siblingIncluded(s.so_doc_no)).map((s) => s.so_doc_no),
+    ],
+  }));
+  const orderCount = customers.reduce((n, g) => n + g.docNos.length, 0);
 
   const timeFor = (phone: string, list: PlanningOrder[]): string => timeByPhone[phone] ?? groupTimeSlot(list);
   const driverGroups = needsDriver
@@ -201,6 +236,7 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
     const failed = failedNote(res.failed);
     const parts: string[] = [];
     if (res.sent.length) parts.push(`Sent ${res.sent.length} message${res.sent.length === 1 ? '' : 's'}${isAssrSend ? '.' : ` (${res.sent.reduce((n, s) => n + s.docNos.length, 0)} orders).`}`);
+    if (res.autoIncluded?.length) parts.push(`Also included ${res.autoIncluded.length} same-day order${res.autoIncluded.length === 1 ? '' : 's'} not shown on the board.`);
     if (failed) parts.push(failed);
     if (res.skipped.length) parts.push(`Skipped ${res.skipped.length}: ${res.skipped.map((s) => `${s.docNo} (${SKIP_LABEL[s.reason] ?? s.reason})`).join(', ')}.`);
     if (notMoved) parts.push(notMoved);
@@ -217,7 +253,7 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
 
     if (needsDriver) {
       setBusy(true);
-      const agg: Required<SendDeliveryMessagesResult> = { sent: [], failed: [], skipped: [], statusNotMoved: [] };
+      const agg: Required<SendDeliveryMessagesResult> = { sent: [], failed: [], skipped: [], statusNotMoved: [], autoIncluded: [] };
       for (const g of readyDriverGroups) {
         try {
           const res = await send.mutateAsync({ docNos: g.docNos, kind, driverInfo: g.plan.payload! });
@@ -236,7 +272,7 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
 
     setBusy(true);
     setCustomersDone(0);
-    const res = await sendInChunks(send.mutateAsync, kind, customers, setCustomersDone);
+    const res = await sendInChunks(send.mutateAsync, kind, customers, setCustomersDone, excludeDocNos);
     setBusy(false);
     finish(res);
   };
@@ -253,8 +289,14 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
 
         <div className={styles.drawerBody}>
           <div className={styles.eyebrow} style={{ marginBottom: 'var(--space-3)', color: 'var(--c-burnt)' }}>
-            One message per {isAssrSend ? 'Service Case job' : 'customer phone'} — {groups.size} message{groups.size === 1 ? '' : 's'}{isAssrSend ? '' : `, ${sendableDocs.length} order${sendableDocs.length === 1 ? '' : 's'}`}
+            One message per {isAssrSend ? 'Service Case job' : 'customer phone'} — {groups.size} message{groups.size === 1 ? '' : 's'}{isAssrSend ? '' : `, ${orderCount} order${orderCount === 1 ? '' : 's'}`}
           </div>
+
+          {isDelivery && siblingQuery.isLoading && (
+            <div style={{ marginBottom: 'var(--space-3)', fontSize: 'var(--fs-12)', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>
+              Checking for same-day orders from the same customer…
+            </div>
+          )}
 
           {needsDriver && (
             <div style={noteStyle}>
@@ -346,6 +388,27 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
                     <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>{effectiveDate(r)}</span>
                   </div>
                 ))}
+
+                {(siblingsByPhone.get(phone) ?? []).length > 0 && (
+                  <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px dashed var(--line)' }}>
+                    <div style={{ fontSize: 'var(--fs-12)', color: 'var(--c-burnt)', marginBottom: 2 }}>
+                      Same customer, same delivery day — included by default. Untick to leave one out.
+                    </div>
+                    {(siblingsByPhone.get(phone) ?? []).map((s) => (
+                      <label key={s.so_doc_no} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 'var(--fs-12)', padding: '2px 0', cursor: 'pointer' }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <input
+                            type="checkbox"
+                            checked={siblingIncluded(s.so_doc_no)}
+                            onChange={(e) => setExcludedSiblings((m) => ({ ...m, [s.so_doc_no]: !e.target.checked }))}
+                          />
+                          <span>{s.so_doc_no}{s.branding ? ` · ${s.branding}` : ''}</span>
+                        </span>
+                        <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>{s.effective_date.replace(/-/g, '/')}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}
