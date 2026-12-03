@@ -58,11 +58,10 @@ const run = (returnStatus: string, companyId: number | null) => computeMrp(fakeS
   }],
 }, companyId)) as unknown as Parameters<typeof computeMrp>[0], { catFilter: null, whFilter: null, includeUndated: true, companyId, leadBuffers: NO_BUFFERS });
 
-/* Owner rulings 2026-12-01 / 2026-12-03 (2A): for Houzs (company 1) a delivery
-   return keeps the order open to be delivered again, so MRP demand is
-   ordered - delivered + returned. 2990 keeps ordered - delivered (2990-0011,
-   owner 2026-12-03: 2990 stays as it was). */
-describe('computeMrp — a returned unit is demand again (Houzs only)', () => {
+/* Owner rulings 2026-12-01 / 2026-12-04: a delivery return keeps the order
+   open to be delivered again, so MRP demand is ordered - delivered + returned,
+   for both companies. */
+describe('computeMrp — a returned unit is demand again', () => {
   test('company 1: a posted return puts the returned qty back on MRP', async () => {
     const res = await run('POSTED', 1);
 
@@ -77,9 +76,9 @@ describe('computeMrp — a returned unit is demand again (Houzs only)', () => {
     expect(res.sofaSets.map((s) => s.soDocNo)).toEqual(['2990-SO-2611-001']);
   });
 
-  test('company 2: a posted return is not demand again', async () => {
+  test('company 2: a posted return is demand again too (owner 2026-12-04: returns follow the Houzs rule)', async () => {
     const res = await run('POSTED', 2);
 
-    expect(res.sofaSets.map((s) => s.soDocNo)).toEqual(['2990-SO-2611-001']);
+    expect(res.sofaSets.map((s) => s.soDocNo).sort()).toEqual(['2990-SO-2606-001', '2990-SO-2611-001']);
   });
 });

@@ -3,7 +3,8 @@
  * safe together, one test each:
  *   1. no unit counts for two lines;
  *   2. free (soft / pooled) goods go by delivery date: a READY line does not
- *      keep its unit from an older order (owner 2026-12-03, both companies);
+ *      keep its unit from an older order (owner 2026-12-03), unless Delivery
+ *      Planning already messaged its customer (Houzs, owner 2026-12-04);
  *   3. a line's own PO goods never go to soft binding;
  *   4. the stored allocator and MRP answer the same for the same data;
  *   5. a blank variant, or another warehouse, never matches.
@@ -19,6 +20,7 @@ import {
   bindHardBoundBatches, classifyPoBatches, freeBatchKey, freeCapLeft, linkedPoSupply, linkedPoUnitsToArrive, ownPoVariantMismatch,
   type BatchOwner, type BindLine, type BatchLot, type LinkedPoRow, type ReceivedPoLine,
 } from './hard-bound-batch-binding';
+import { customerContacted } from './contacted-orders';
 import { bindHouzsSofaSets, type SofaSetBindLine, type SofaSetBindSet } from './houzs-sofa-set-binding';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
 import { computeMrp } from '../routes/mrp';
@@ -30,7 +32,7 @@ type Row = Record<string, any>;
 const RED = 'fabriccode=red';
 const bl = (id: string, over: Partial<BindLine> = {}): BindLine => ({
   id, docNo: `SO-${id}`, deliveryDate: '2026-12-01', itemCode: 'BF', variantKey: RED, warehouseId: 'W1',
-  need: 1, ownBatches: [], currentBatch: null, poQty: 0, migratedQty: 0, migratedBatch: null, ...over,
+  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, migratedQty: 0, migratedBatch: null, ...over,
 });
 const lt = (batchNo: string | null, qty: number, over: Partial<BatchLot> = {}): BatchLot => ({
   warehouseId: 'W1', itemCode: 'BF', variantKey: RED, batchNo, qty, receivedAt: '2026-10-01', ...over,
@@ -81,6 +83,28 @@ describe('2. by date: free goods go to the oldest order', () => {
     });
     expect(out.get('held')?.qtyReady).toBe(0);
     expect(out.get('other')?.qtyReady).toBe(1);
+  });
+});
+
+describe('2a. a contacted Houzs order keeps its goods (owner 2026-12-04)', () => {
+  test('binder: a held line keeps the unit an older order would take', () => {
+    const out = bindHardBoundBatches({
+      lines: [bl('held', { deliveryDate: '2026-12-20', heldQty: 1, currentBatch: 'TAKE-1' }), bl('older', { deliveryDate: '2026-11-01' })],
+      lots: [lt('TAKE-1', 1)],
+      freeCap: new Map(),
+      poBatches: new Set(),
+    });
+    expect(out.get('held')?.qtyReady).toBe(1);
+    expect(out.get('older')?.qtyReady).toBe(0);
+  });
+  test('customerContacted: past "To Send Delivery Date" on a Houzs order only', () => {
+    expect(customerContacted(1, 'Done Send')).toBe(true);
+    expect(customerContacted(1, 'To Send Driver Info')).toBe(true);
+    expect(customerContacted(1, 'To Send Delivery Date')).toBe(false);
+    expect(customerContacted(1, 'Not Sent (D)')).toBe(false);
+    expect(customerContacted(1, null)).toBe(false);
+    expect(customerContacted(1, '  ')).toBe(false);
+    expect(customerContacted(2, 'Done Send')).toBe(false);
   });
 });
 
@@ -254,6 +278,31 @@ describe('2c. MRP and the allocator rank pooled lines on the same date (HC-SO-00
     expect(planned('line-held').shortageQty).toBe(1);
   });
 
+  test('company 1: once Delivery Planning messaged the customer, the READY line keeps its unit in both engines', async () => {
+    const held = { ...so('SO-HELD', '2026-12-20', 1), delivery_message_status: 'Done Send' };
+    const older = so('SO-OLDER', '2026-11-01', 1);
+    const sb = softWorld([held, older], [soLine('line-held', held, {}, 'READY'), soLine('line-older', older, {})], 1);
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    await recomputeSoStockAllocation(sb);
+    const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+    expect(byId('line-held').stock_status).toBe('READY');
+    expect(byId('line-older').stock_status).toBe('PENDING');
+    const planned = (id: string) => mrp.skus.flatMap((x) => x.lines).find((l) => l.soItemId === id)!;
+    expect(planned('line-held').stockQty).toBe(1);
+    expect(planned('line-older').stockQty).toBe(0);
+    expect(planned('line-older').shortageQty).toBe(1);
+  });
+
+  test('company 1: "To Send Delivery Date" is not contacted yet, so the older order takes the unit', async () => {
+    const held = { ...so('SO-HELD', '2026-12-20', 1), delivery_message_status: 'To Send Delivery Date' };
+    const older = so('SO-OLDER', '2026-11-01', 1);
+    const sb = softWorld([held, older], [soLine('line-held', held, {}, 'READY'), soLine('line-older', older, {})], 1);
+    await recomputeSoStockAllocation(sb);
+    const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+    expect(byId('line-older').stock_status).toBe('READY');
+    expect(byId('line-held').stock_status).toBe('PENDING');
+  });
+
   test("company 1: a line whose own delivery date was moved earlier ranks on it in both engines", async () => {
     const early = so('SO-EARLY', '2026-11-01', 1);
     const moved = so('SO-MOVED', '2026-12-20', 1);
@@ -280,6 +329,22 @@ describe('2c. MRP and the allocator rank pooled lines on the same date (HC-SO-00
     await recomputeSoStockAllocation(sb);
     const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
     expect(byId('line-ret').stock_status).toBe('READY');
+  });
+
+  test('company 2: a returned unit is owed again in the stored allocator too (owner 2026-12-04)', async () => {
+    const order = so('SO-RET2', '2026-11-01', 2);
+    const line = { ...soLine('line-ret2', order, { fabricCode: 'RED' }), do_items: [{ id: 'dl-2', qty: 1, delivery_order_id: 'do-2' }] };
+    const sb = sharedWorld(2, {
+      orders: [order], lines: [line],
+      balances: [{ warehouse_id: 'WH', item_code: CODE, variant_key: vk({ fabricCode: 'RED' }), qty: 1, company_id: 2 }],
+    });
+    sb.tables['delivery_orders'].push({ id: 'do-2', status: 'DELIVERED', company_id: 2 });
+    sb.tables['delivery_order_items'].push({ id: 'dl-2', so_item_id: 'line-ret2', qty: 1, delivery_order_id: 'do-2', company_id: 2 });
+    sb.tables['delivery_returns'].push({ id: 'dr-2', status: 'POSTED', company_id: 2 });
+    sb.tables['delivery_return_items'].push({ id: 'dri-2', do_item_id: 'dl-2', qty_returned: 1, delivery_return_id: 'dr-2', company_id: 2 });
+    await recomputeSoStockAllocation(sb);
+    const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+    expect(byId('line-ret2').stock_status).toBe('READY');
   });
 
   test('company 2 keeps ranking on the order date in the stored allocator', async () => {
@@ -388,7 +453,7 @@ const SOFA_A = 'BOOQIT-1A(LHF)';
 const SOFA_B = 'BOOQIT-2A(RHF)';
 const SOFA_VK = computeVariantKey('sofa', { fabricCode: 'EZ-003' });
 const sl = (id: string, over: Partial<SofaSetBindLine> = {}): SofaSetBindLine => ({
-  id, itemCode: SOFA_A, variantKey: SOFA_VK, need: 1, ownBatches: [], currentBatch: null, poQty: 0, ...over,
+  id, itemCode: SOFA_A, variantKey: SOFA_VK, need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, ...over,
 });
 const set = (key: string, lines: SofaSetBindLine[], over: Partial<SofaSetBindSet> = {}): SofaSetBindSet => ({
   key, docNo: `SO-${key}`, deliveryDate: '2026-12-10', warehouseId: 'W1', lines, ...over,
@@ -729,7 +794,7 @@ describe('12. own PO goods received but gone do not keep the line waiting (owner
 
   const sofaSet = (key: string, lines: SofaSetBindLine[]): SofaSetBindSet => ({ key, docNo: `SO-${key}`, deliveryDate: '2026-12-10', warehouseId: 'W1', lines });
   const sofa = (id: string, itemCode: string, over: Partial<SofaSetBindLine> = {}): SofaSetBindLine => ({
-    id, itemCode, variantKey: SOFA_VK, need: 1, ownBatches: ['HC-PO-OWN'], currentBatch: 'HC-PO-OWN', poQty: 0, ...over,
+    id, itemCode, variantKey: SOFA_VK, need: 1, ownBatches: ['HC-PO-OWN'], currentBatch: 'HC-PO-OWN', heldQty: 1, poQty: 0, ...over,
   });
   const sLot = (batchNo: string, itemCode: string, qty = 1): BatchLot => ({ warehouseId: 'W1', itemCode, variantKey: SOFA_VK, batchNo, qty, receivedAt: '2026-10-01' });
   const stkCap = new Map([[freeBatchKey('HC-PO-STK', SOFA_A), 1], [freeBatchKey('HC-PO-STK', SOFA_B), 1]]);

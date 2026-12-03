@@ -71,6 +71,7 @@ export type BindLine = {
   need: number;
   ownBatches: readonly string[];
   currentBatch: string | null;
+  heldQty: number;
   poQty: number;
   migratedQty: number;
   migratedBatch: string | null;
@@ -124,6 +125,13 @@ export function ownPoVariantMismatch(poVariantKey: string | null, lineVariantKey
  *  bind on a blank key (docs/bugs/0572). */
 export const isBlankVariantKey = (vk: string | null | undefined): boolean => canonicalVariantKey(vk) === '';
 
+/** The units a line keeps ahead of the delivery-date order: its stored
+ *  stock_qty_ready while it reads READY or PARTIAL, and only once the delivery
+ *  team has contacted the customer (owner 2026-12-04, `contacted-orders.ts`);
+ *  otherwise none, and the line competes by date. */
+export const heldQtyOf = (status: string | null, qtyReady: number | null, contacted: boolean): number =>
+  contacted && (status === 'READY' || status === 'PARTIAL') ? Math.max(0, Number(qtyReady ?? 0)) : 0;
+
 /** The allocator's FIFO: effective delivery date (undated last), doc no, line id. */
 export function compareBindPriority(
   a: Pick<BindLine, 'deliveryDate' | 'docNo' | 'id'>,
@@ -139,8 +147,9 @@ export function compareBindPriority(
 /** The pure decision. `lots` must already be company 1's open lots in SELLING
  *  warehouses only. `poBatches` names the batches that are company-1 PO
  *  numbers: such a batch is pooled only up to `freeCap` (freeCapLeft); any
- *  other lot, un-batched included, is pooled whole, by delivery date (owner
- *  2026-12-03: only hard binding is exempt from the date). `poQty` is the units its own live PO lines have still
+ *  other lot, un-batched included, is pooled whole. `heldQty` is the line's
+ *  stored stock_qty_ready when it reads READY / PARTIAL (else 0): the units it
+ *  keeps ahead of FIFO. `poQty` is the units its own live PO lines have still
  *  to deliver: those, plus the own-batch units it binds, are not pooled. */
 export function bindHardBoundBatches(input: {
   lines: readonly BindLine[];
@@ -249,6 +258,18 @@ export function bindHardBoundBatches(input: {
       : { qtyReady: took, batchNo: first ?? null, via: 'free' });
   };
 
+  /* CONTACTED HOLD (owner 2026-12-04): a line whose customer was already
+     contacted keeps the soft-bound goods it holds; an older order does not
+     take them. Found again in the batch it carries (un-batched when none). A
+     line whose carried batch is its own PO has no soft claim to keep. */
+  for (const line of ordered) {
+    const cur = out.get(line.id)!;
+    const keep = Math.min(Math.min(line.heldQty, line.need) - cur.qtyReady, poolLeft.get(line.id) ?? 0);
+    if (keep <= 0) continue;
+    if (line.currentBatch && line.ownBatches.includes(line.currentBatch)) continue;
+    const { took, first } = drawPool(line, keep, line.currentBatch ?? '');
+    credit(line, took, first);
+  }
   for (const line of ordered) {
     const cur = out.get(line.id)!;
     if (!(line.need > 0) || cur.qtyReady >= line.need) continue;
