@@ -311,7 +311,7 @@ export const productTotalsHandler = async (
 
   const s = search ? escapeForOr(search) : '';
   const { data, error } = await paginateAll((from, to) => {
-    let q = sb.from('v_inventory_product_totals').select('*');
+    let q = sb.from('v_inventory_product_totals').select('item_code, product_name, category, barcode, total_qty, company_id');
     q = scopeToCompany(q, c);
     if (s) q = q.or(`item_code.ilike.%${s}%,product_name.ilike.%${s}%,barcode.ilike.%${s}%`);
     if (category && category !== 'all') q = q.eq('category', category);
@@ -469,7 +469,7 @@ export const productTotalsHandler = async (
 
     const { data: poItems, error: poErr } = await chunkIn(codes, (batch, from, to) => pgrestIn(scopeToCompany(sb
       .from('purchase_order_items')
-      .select('item_code, qty, received_qty, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, warehouse_id, po:purchase_orders!inner(po_number, status, expected_at, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, purchase_location_id)'), c), 'item_code', batch).order('id').range(from, to));
+      .select('item_code, qty, received_qty, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, warehouse_id, po:purchase_orders!inner(po_number, status, expected_at, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, purchase_location_id)'), c), 'item_code', batch).in('po.status', [...PO_LIVE]).order('id').range(from, to));
     if (poErr) {
       // eslint-disable-next-line no-console
       console.error('[inventory] incoming PO lines read failed:', (poErr as { message?: unknown }).message ?? poErr);

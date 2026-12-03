@@ -17,8 +17,8 @@ import type { Env, Variables } from '../env';
 
 type BoardCtx = Context<{ Bindings: Env; Variables: Variables }>;
 
-const SO_COLS = 'doc_no, company_id, debtor_code, debtor_name, phone, branding, status, delivery_state, agent, salesperson_id, venue, customer_state, customer_country, customer_delivery_date, sales_exemption_expiry, amend_date_from_customer, amended_delivery_date, amend_reason, amend_reason_from_customer, processing_date, so_date, address1, address2, postcode, building_type, local_total_sen, balance_sen, possession_date, house_type, replacement_disposal, referral, ref, customer_so_no, delivery_message_status, disposal_request, dp_remark, linked_ac_docno';
-const DO_COLS = 'id, do_number, so_doc_no, status, driver_id, driver_name, vehicle, delivery_state, customer_delivery_date, do_date, delivered_at, pod_r2_key, pod_lat, time_range, time_confirmed, arrival_at, departure_at, shipout_date, customer_delivered_date, eta_arriving_port, delivery_substatus, arrives_em_warehouse_date, em_delivery_status, consignment_no, vessel_voyage, etd_port_klang, bs_delivery_date, esb_remarks, bs_remarks, ctn, em_delivered_date, created_at';
+const SO_COLS = 'doc_no, company_id, debtor_code, debtor_name, phone, status, delivery_state, agent, salesperson_id, venue, customer_state, customer_country, customer_delivery_date, sales_exemption_expiry, amend_date_from_customer, amended_delivery_date, amend_reason, amend_reason_from_customer, processing_date, so_date, address1, address2, postcode, building_type, local_total_sen, balance_sen, possession_date, house_type, replacement_disposal, referral, ref, customer_so_no, delivery_message_status, disposal_request, dp_remark, linked_ac_docno';
+const DO_COLS = 'id, do_number, so_doc_no, status, driver_id, driver_name, vehicle, do_date, delivered_at, pod_r2_key, pod_lat, time_range, time_confirmed, arrival_at, departure_at, shipout_date, customer_delivered_date, eta_arriving_port, delivery_substatus, arrives_em_warehouse_date, em_delivery_status, consignment_no, vessel_voyage, etd_port_klang, bs_delivery_date, esb_remarks, bs_remarks, ctn, em_delivered_date, created_at';
 const EFF = 'coalesce(amended_delivery_date, customer_delivery_date)';
 export const BOARD_HEAD_SQL = `
 WITH so AS (
@@ -84,12 +84,12 @@ po_nos AS (
    WHERE $2::boolean
 )
 SELECT
-  (SELECT coalesce(json_agg(t ORDER BY t.doc_no, t.line_no ASC NULLS LAST, t.created_at, t.id), '[]'::json) FROM items t) AS items,
+  (SELECT coalesce(json_agg(json_build_object('id', t.id, 'doc_no', t.doc_no, 'item_group', t.item_group, 'item_code', t.item_code, 'stock_status', t.stock_status, 'warehouse_id', t.warehouse_id, 'branding', t.branding, 'qty', t.qty) ORDER BY t.doc_no, t.line_no ASC NULLS LAST, t.created_at, t.id), '[]'::json) FROM items t) AS items,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (
      SELECT code, category, branding FROM scm.mfg_products
       WHERE code IN (SELECT item_code FROM items WHERE item_code IS NOT NULL)
         AND CASE $3::text WHEN 'company' THEN company_id = $4::bigint WHEN 'none' THEN false ELSE true END) t) AS products,
-  (SELECT coalesce(json_agg(t ORDER BY t.created_at, t.id), '[]'::json) FROM dos t) AS dos,
+  (SELECT coalesce(json_agg(to_jsonb(t) - 'created_at' ORDER BY t.created_at, t.id), '[]'::json) FROM dos t) AS dos,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM linked t) AS linked,
   (SELECT coalesce(json_agg(t ORDER BY t.id), '[]'::json) FROM unlinked t) AS unlinked,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM rets t) AS rets,
