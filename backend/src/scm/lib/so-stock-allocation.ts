@@ -480,9 +480,6 @@ async function runSoStockAllocation(
         itemCode: l.item_code,
         category: serviceCodes.has(l.item_code) ? 'SERVICE' : null,
       })) continue;
-      /* Company 1 (owner 2026-12-03, 2A): a returned unit is owed again, the
-         same need MRP plans (ordered - delivered + returned). 2990 keeps
-         ordered - delivered. */
       const returnedBack = companyByDoc.get(l.doc_no) === HARD_BOUND_COMPANY_ID ? (returnedBySoItem.get(l.id) ?? 0) : 0;
       const remaining = Number(l.qty ?? 0) - (deliveredBySoItem.get(l.id) ?? 0) + returnedBack;
       if (remaining <= 0) continue;
@@ -513,10 +510,6 @@ async function runSoStockAllocation(
     const FAR_FUTURE = '9999-12-31';
     const effDate = (o?: { customer_delivery_date: string | null; amended_delivery_date: string | null }): string =>
       (o ? effectiveSoDelivery(o) : null) ?? '';
-    /* THE date a line is ranked on. Company 1: the line's own date when it was
-       overridden, else the order's - the same reader MRP uses (owner
-       2026-08-18: every screen plans on one date; 2026-12-03: by date). 2990
-       keeps the order's date. */
     const lineById = new Map(lines.map((l) => [l.id, l]));
     const rankDate = (id: string, docNo: string): string => {
       const o = orderByDoc.get(docNo);
@@ -693,9 +686,6 @@ async function runSoStockAllocation(
         targetById.set(n.id, { status: 'PENDING', qtyReady: 0 });
         continue;
       }
-      /* Pooled lines go strictly by delivery date (owner 2026-12-03: only hard
-         binding is exempt from the date); a READY line does not keep its unit
-         from an older order. */
       const avail = remaining.get(n.bucket) ?? 0;
       const take = Math.max(0, Math.min(avail, n.need));
       if (take > 0) remaining.set(n.bucket, avail - take);
