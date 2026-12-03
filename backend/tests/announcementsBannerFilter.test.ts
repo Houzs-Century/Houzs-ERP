@@ -22,7 +22,7 @@
 import { env } from "cloudflare:test";
 import { Hono } from "hono";
 import { beforeAll, describe, expect, test } from "vitest";
-import announcementRoutes from "../src/routes/announcements";
+import announcementRoutes, { bannerFeedSql } from "../src/routes/announcements";
 
 const state = { user: undefined as unknown };
 const app = new Hono();
@@ -34,8 +34,8 @@ app.route("/api/announcements", announcementRoutes);
 
 const USER = { id: 505, department_id: null, position_id: null, permissions: [] as string[], permissions_set: new Set<string>() };
 
-async function getBanner(scope: string) {
-  state.user = USER;
+async function getBanner(scope: string, user: typeof USER = USER) {
+  state.user = user;
   const path = scope
     ? `/api/announcements/banner?scope=${scope}`
     : "/api/announcements/banner";
@@ -125,5 +125,36 @@ describe("/api/announcements/banner — scope slices", () => {
     const unknown = await getBanner("all");
     expect(unknown.ids).toEqual(["ann-human"]);
     expect(unknown.sources).toEqual([null]);
+  });
+
+  test("the feed read skips expired machine notices and other users' USER_IDS notices; a human post and an old SOP still show", async () => {
+    const past = new Date(Date.now() - 86_400_000).toISOString();
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    const insert = (id: string, expires: string, type: string, userIds: string | null, category: string, source: string | null, ageMs: number) =>
+      env.DB.prepare(
+        `INSERT INTO announcements (id, title, body, is_active, expires_at, created_at, target_type, target_user_ids, category, source)
+         VALUES (?, 't', 'b', 1, ?, ?, ?, ?, ?, ?)`,
+      ).bind(id, expires, new Date(Date.now() - ageMs).toISOString(), type, userIds, category, source).run();
+    await insert("m-expired", past, "USER_IDS", "[606]", "GENERAL", "so_amendment", 5000);
+    await insert("m-other-user", future, "USER_IDS", "[707]", "GENERAL", "scan", 4000);
+    await insert("m-mine", future, "USER_IDS", "[606]", "GENERAL", "scan", 3000);
+    await insert("h-all", future, "ALL_USERS", null, "GENERAL", null, 2000);
+    await insert("h-sop-old", past, "ALL_USERS", null, "SOP", null, 1000);
+
+    const read = async (systemOnly: boolean) => {
+      const res = await env.DB.prepare(bannerFeedSql(systemOnly)).bind(new Date().toISOString(), "%606%").all<{ id: string }>();
+      return res.results.map((r) => r.id);
+    };
+    const systemRead = await read(true);
+    expect(systemRead).toContain("m-mine");
+    expect(systemRead).not.toContain("m-expired");
+    expect(systemRead).not.toContain("m-other-user");
+    expect(systemRead).not.toContain("ann-scan");
+    const humanRead = await read(false);
+    expect(humanRead).toEqual(["h-sop-old", "h-all"]);
+
+    const user606 = { ...USER, id: 606 };
+    expect((await getBanner("", user606)).ids).toEqual(["h-sop-old", "h-all"]);
+    expect((await getBanner("system", user606)).ids).toEqual(["m-mine"]);
   });
 });

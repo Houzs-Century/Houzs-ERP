@@ -494,6 +494,26 @@ app.get("/", async (c) => {
   return c.json({ success: true, data: await withNames(c.env, rows) });
 });
 
+/**
+ * The banner feed read, pre-filtered in SQL so a cache miss does not download every
+ * expired machine notice (Supabase pooler egress, 2026-12-03). It only drops rows the
+ * JS filters below would drop: the wrong scope, an ISO `expires_at` in the past
+ * (SOP never expires), and a USER_IDS notice whose only target is other users.
+ * Binds: now as ISO text, then `%<caller id>%`.
+ */
+export function bannerFeedSql(systemOnly: boolean): string {
+  const scope = systemOnly ? "source IS NOT NULL AND source <> ''" : "(source IS NULL OR source = '')";
+  return `SELECT * FROM announcements
+    WHERE is_active = 1 AND ${scope}
+      AND (expires_at IS NULL OR length(expires_at) <> 24 OR expires_at > ? OR UPPER(COALESCE(category, '')) = 'SOP')
+      AND (UPPER(COALESCE(target_type, '')) <> 'USER_IDS'
+        OR COALESCE(target_dept_ids, '') NOT IN ('', '[]')
+        OR COALESCE(target_position_ids, '') NOT IN ('', '[]')
+        OR COALESCE(target_divisions, '') NOT IN ('', '[]')
+        OR COALESCE(target_user_ids, '') LIKE ?)
+    ORDER BY created_at DESC`;
+}
+
 app.get("/banner", async (c) => {
   const user = c.get("user");
   if (!user || !user.id) {
@@ -549,7 +569,8 @@ app.get("/banner", async (c) => {
   // for a notice the caller's companies cannot see never reaches the payload.
   const [res, ackRes, myReminders] = await Promise.all([
     c.env.DB
-      .prepare(`SELECT * FROM announcements WHERE is_active = 1 ORDER BY created_at DESC`)
+      .prepare(bannerFeedSql(systemOnly))
+      .bind(new Date().toISOString(), `%${user.id}%`)
       .all<AnnouncementRow>(),
     c.env.DB
       // company-scope: keyed on the caller's own user_id; the notice side is gated by companyCanSee below.
