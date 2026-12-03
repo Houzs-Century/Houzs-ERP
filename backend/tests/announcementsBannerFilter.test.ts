@@ -22,7 +22,8 @@
 import { env } from "cloudflare:test";
 import { Hono } from "hono";
 import { beforeAll, describe, expect, test } from "vitest";
-import announcementRoutes, { bannerFeedSql } from "../src/routes/announcements";
+import announcementRoutes from "../src/routes/announcements";
+import { bannerFeedQuery } from "../src/lib/announcementAudience";
 
 const state = { user: undefined as unknown };
 const app = new Hono();
@@ -139,10 +140,12 @@ describe("/api/announcements/banner — scope slices", () => {
     await insert("m-other-user", future, "USER_IDS", "[707]", "GENERAL", "scan", 4000);
     await insert("m-mine", future, "USER_IDS", "[606]", "GENERAL", "scan", 3000);
     await insert("h-all", future, "ALL_USERS", null, "GENERAL", null, 2000);
-    await insert("h-sop-old", past, "ALL_USERS", null, "SOP", null, 1000);
+    await insert("h-sop-old", past, "ALL_USERS", null, " sop ", null, 1000);
+    await insert("h-offset-expired", "2020-01-01T08:00:00+0800", "ALL_USERS", null, "GENERAL", null, 6000);
 
     const read = async (systemOnly: boolean) => {
-      const res = await env.DB.prepare(bannerFeedSql(systemOnly)).bind(new Date().toISOString(), "%606%").all<{ id: string }>();
+      const q = bannerFeedQuery(systemOnly, 606, new Date().toISOString());
+      const res = await env.DB.prepare(q.sql).bind(...q.binds).all<{ id: string }>();
       return res.results.map((r) => r.id);
     };
     const systemRead = await read(true);
@@ -151,7 +154,7 @@ describe("/api/announcements/banner — scope slices", () => {
     expect(systemRead).not.toContain("m-other-user");
     expect(systemRead).not.toContain("ann-scan");
     const humanRead = await read(false);
-    expect(humanRead).toEqual(["h-sop-old", "h-all"]);
+    expect(humanRead).toEqual(["h-sop-old", "h-all", "h-offset-expired"]);
 
     const user606 = { ...USER, id: 606 };
     expect((await getBanner("", user606)).ids).toEqual(["h-sop-old", "h-all"]);
