@@ -97,10 +97,11 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   hidden (owner ruling: an undated line is not orderable yet); the
   always-visible **Show no-date** checkbox is the only toggle, and every
   shown undated row is tagged **No date**.
-- **Hide already on PO** (ticked by default, display-only): hides a short line
-  whose own live POs (`purchase_order_items.so_item_id`, not DRAFT/CANCELLED)
-  already cover its full quantity (`orderedOnPo`) — received, but the stock
-  record does not cover it. The label carries the hidden count; untick to order them.
+- **Hide stock-check orders** (ticked by default, display-only): hides the lines
+  in `frontend/src/pages/scm-v2/mrp-stock-check-hold.ts` (SO + item) and every
+  line of an SO on the company's editable list (**Edit list**, SCM config-write;
+  `app_settings` key `mrp_hold_sos:company:<id>`, sent as `holdSoDocNos`). The
+  label carries the held count. Allocation and Proceed PO are unchanged.
 - The default MRP view (no category/warehouse filter, undated hidden) is
   served from a **stored snapshot** (`scm.mrp_snapshots`), refreshed by a
   `*/15` cron and by a manual **Regenerate** button. The cron skips the

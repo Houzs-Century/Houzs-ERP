@@ -66,6 +66,8 @@ import { canonicalVariantKey, computeVariantKey, buildVariantSummary, isServiceL
 import { supabaseAuth } from '../middleware/auth';
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { activeCompanyId } from '../lib/companyScope';
+import { canWriteScmConfig } from '../lib/houzs-perms';
+import { loadMrpHoldSos, saveMrpHoldSos } from '../lib/mrp-hold-list';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { resolveLineWarehouseId, type SoWarehouseMasters } from '../lib/so-warehouse';
 import {
@@ -214,7 +216,6 @@ export type MrpLine = {
      fabric -> NB FURNITURE), when that supplier is bound to the SKU; the UI
      pre-selects it instead of the SKU's main supplier. NULL = no rule fired. */
   ruleSupplierId: string | null;
-  orderedOnPo: string[];
 };
 
 export type MrpSku = {
@@ -274,7 +275,6 @@ type SofaSet = {
   poSupplierId: string | null;
   poSupplierName: string | null;
   batchNo: string | null;
-  orderedOnPo: string[];
   suppliers: Array<{ supplierId: string; code: string; name: string; isMain: boolean }>;
 };
 
@@ -716,21 +716,12 @@ export async function computeMrp(
     && (isHardBoundLine(r.item_group, r.item_code) || demandBoundById.has(String(r.so_item_id)))
     && !ownPoVariantMismatch(variantKeyOf(r.item_group, r.variants), demandVariantById.get(String(r.so_item_id)) ?? null);
   const poRaisedFor = new Map<string, Set<string>>();
-  const ownPoByLine = new Map<string, { qty: number; poNumbers: Set<string> }>();
-  const orderedOnPoOf = (soItemId: string, lineQty: number, need: number): string[] => {
-    const own = ownPoByLine.get(soItemId);
-    return need > 0 && own && own.qty >= lineQty ? [...own.poNumbers].sort() : [];
-  };
   for (const r of (poRaw ?? []) as unknown as PoLineRow[]) {
     if (!r.po || PO_DEAD.has(r.po.status)) continue;
     if (r.so_item_id) {
       const ids = poRaisedFor.get(r.po.po_number) ?? new Set<string>();
       ids.add(String(r.so_item_id));
       poRaisedFor.set(r.po.po_number, ids);
-      const own = ownPoByLine.get(String(r.so_item_id)) ?? { qty: 0, poNumbers: new Set<string>() };
-      own.qty += Number(r.qty ?? 0);
-      own.poNumbers.add(r.po.po_number);
-      ownPoByLine.set(String(r.so_item_id), own);
     }
     const rr = r as unknown as Record<string, string | null | undefined>;
     const poh = r.po as unknown as Record<string, string | null | undefined>;
@@ -1121,7 +1112,6 @@ export async function computeMrp(
         poSupplierId: source === 'po' ? poSupplierId : null,
         poSupplierName: source === 'po' && poSupplierId ? (supplierNameById.get(poSupplierId) ?? null) : null,
         ruleSupplierId: ruleSupplierIdOf(r),
-        orderedOnPo: orderedOnPoOf(String(r.id), eff, need),
       });
     }
 
@@ -1309,7 +1299,6 @@ export async function computeMrp(
         shortageQty: need,
         poNumber: plan.poNumber,
         poEta: plan.poEta,
-        orderedOnPo: orderedOnPoOf(String(d.id), eff, need),
         poSupplierId: plan.poSupplierId,
         poSupplierName: plan.poSupplierId ? (supplierNameById.get(plan.poSupplierId) ?? null) : null,
         batchNo: plan.batchNo,
@@ -1570,14 +1559,30 @@ mrp.get('/', async (c) => {
   }
   const companyId = activeCompanyId(c);
   try {
+    const holdSoDocNos = await loadMrpHoldSos(c.env.DB, companyId ?? null).catch((e: unknown) => {
+      console.warn(`[mrp] hold list unreadable: ${e instanceof Error ? e.message : String(e)}`);
+      return [] as string[];
+    });
     if (isDefaultMrpView(catFilter, whFilter, includeUndated)) {
       const snap = await readMrpSnapshot(sb, companyId);
-      if (snap) return c.json({ ...snap.result, computedAt: snap.computedAt, stored: true });
+      if (snap) return c.json({ ...snap.result, holdSoDocNos, computedAt: snap.computedAt, stored: true });
     }
     const result = await computeMrp(sb, { catFilter, whFilter, includeUndated, companyId, leadBuffers: await loadLeadBuffers(c.env.DB), nettingCheck: c.req.query('nettingCheck') === '1' });
-    return c.json({ ...result, computedAt: new Date().toISOString(), stored: false });
+    return c.json({ ...result, holdSoDocNos, computedAt: new Date().toISOString(), stored: false });
   } catch (e) {
     return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
+  }
+});
+
+mrp.put('/hold-list', async (c) => {
+  if (!canWriteScmConfig(c)) return c.json({ error: 'forbidden', reason: 'missing_scm_config_write' }, 403);
+  let body: { soDocNos?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  if (!Array.isArray(body.soDocNos)) return c.json({ error: 'invalid_body', reason: 'soDocNos must be a list' }, 400);
+  try {
+    return c.json({ soDocNos: await saveMrpHoldSos(c.env.DB, activeCompanyId(c) ?? null, body.soDocNos) });
+  } catch (e) {
+    return c.json({ error: 'save_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
 });
 

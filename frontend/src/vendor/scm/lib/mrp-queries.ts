@@ -28,7 +28,6 @@ export type MrpLine = {
      stored before the field existed. */
   ruleSupplierId?: string | null;
   batchNo?: string | null;
-  orderedOnPo?: string[];
 };
 
 export type MrpSku = {
@@ -81,7 +80,6 @@ export type SofaSet = {
   poSupplierName: string | null;
   stockQty?: number;
   batchNo?: string | null;
-  orderedOnPo?: string[];
   suppliers: Array<{ supplierId: string; code: string; name: string; isMain: boolean }>;
 };
 
@@ -112,6 +110,7 @@ export type MrpResponse = {
   };
   computedAt?: string;
   stored?: boolean;
+  holdSoDocNos?: string[];
 };
 
 /** Stock Status Report / MRP — recomputed server-side on every call. */
@@ -152,6 +151,16 @@ export interface LeadCategoryOption { key: LeadCategory; label: string }
 
 export const GLOBAL_LEAD_KEY = 'null';
 export type WarehouseLeadTimes = Record<string, CategoryLeadTimes>;
+
+export function useSaveMrpHoldList() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (soDocNos: string[]) =>
+      authedFetch<{ soDocNos: string[] }>(`/mrp/hold-list`, { method: 'PUT', body: JSON.stringify({ soDocNos }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['mrp'] }),
+    onError: writeFailed,
+  });
+}
 
 export function useCategoryLeadTimes() {
   return useQuery({

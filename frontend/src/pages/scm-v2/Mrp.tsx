@@ -29,6 +29,7 @@ import {
   leadFallbackLabel, type MrpSku, type MrpLine, type MrpResponse, type MrpWarehouse,
 } from '../../vendor/scm/lib/mrp-queries';
 import { LeadTimesTable } from './LeadTimesTable';
+import { MrpHoldListDialog } from './MrpHoldListDialog';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { useAuth, isAdminLevel } from '../../vendor/scm/lib/auth';
 import { useCreatePosFromSoItems } from '../../vendor/scm/lib/suppliers-queries';
@@ -57,6 +58,8 @@ const TOOLBAR_BTN =
 
 
 type View = string;
+
+const NO_HOLD_SOS: readonly string[] = [];
 
 function LeadTimesDialog({ onClose, warehouses }: { onClose: () => void; warehouses: MrpWarehouse[] }) {
   const q = useCategoryLeadTimes();
@@ -156,7 +159,8 @@ export const Mrp = () => {
      backend/src/scm/routes/mrp.test.ts); nothing on this page reads it now. */
   const [showUndated, setShowUndated] = useState<boolean>(false);
   const [onlyShort, setOnlyShort] = useState<boolean>(false);
-  const [hideOrderedOnPo, setHideOrderedOnPo] = useState<boolean>(true);
+  const [hideStockCheck, setHideStockCheck] = useState<boolean>(true);
+  const [showHoldList, setShowHoldList] = useState(false);
   /* Owner 2026-09-11 — "我的 MRP 也要有 search 的功能，要不然我都找不出 MRP 的
      list,那版太长了". A find box over the rows already in view: matches item
      code, description, variant/module label, and each SO line's doc no +
@@ -195,6 +199,7 @@ export const Mrp = () => {
   const apiCategory = view === 'sofa' ? null : mrpCategoryOf(view);
   const q = useMrp({ category: apiCategory, warehouseId, includeUndated: showUndated });
   const data = q.data;
+  const holdSoDocNos = data?.holdSoDocNos ?? NO_HOLD_SOS;
   const views = mrpViews(data?.categories);
   const regenerate = useRegenerateMrp();
   const recalculatePlan = () => {
@@ -206,12 +211,12 @@ export const Mrp = () => {
   const runKeyRef = useRef<string | null>(null);
 
   const activeView = views.find((v) => v.value === view) ?? views[0]!;
-  const filters: MrpFilters = { dateFrom, dateTo, dateBasis, onlyShort, search, hideOrderedOnPo };
+  const filters: MrpFilters = { dateFrom, dateTo, dateBasis, onlyShort, search, hideStockCheck, holdSoDocNos };
   const hasWindow = Boolean(dateFrom || dateTo);
   /* Tab category funnel -> date window -> grouper -> only-shortages -> search,
      as ONE shared function so the screen and the workbook export can never
      disagree ("看到怎么样的 就出来怎么样的"). */
-  const { viewSkus, models, displayModels, accessoryBySoDoc, forceOpen, orderedOnPoLines } =
+  const { viewSkus, models, displayModels, accessoryBySoDoc, forceOpen, stockCheckLines } =
     computeTabModels(data, activeView, filters);
 
   const [exporting, setExporting] = useState(false);
@@ -825,10 +830,14 @@ export const Mrp = () => {
           <input type="checkbox" checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} />
           <span className={styles.filterLabel}>Only shortages</span>
         </label>
-        <label className={styles.filterField} title="Hide lines whose own PO already covers the full quantity but still show short (PO received, stock record under check). Untick to see and order them.">
-          <input type="checkbox" checked={hideOrderedOnPo} onChange={(e) => setHideOrderedOnPo(e.target.checked)} />
-          <span className={styles.filterLabel}>Hide already on PO ({orderedOnPoLines})</span>
+        <label className={styles.filterField} title="Hide the orders under stock check (PO already received, goods being verified). Untick to see them.">
+          <input type="checkbox" checked={hideStockCheck} onChange={(e) => setHideStockCheck(e.target.checked)} />
+          <span className={styles.filterLabel}>Hide stock-check orders ({stockCheckLines})</span>
         </label>
+        {canWriteScmConfig && (
+          <button type="button" className={TOOLBAR_BTN} onClick={() => setShowHoldList(true)}
+            title="Add or remove sales orders held off this list">Edit list</button>
+        )}
         {/* Commander 2026-05-29 — "排版整理一下": Warehouse + Category used to sit
             in a right-aligned vertical stack (pushed by a spacer), which read as
             mis-indented. Flattened into the same left-aligned wrapping row as the
@@ -973,6 +982,9 @@ export const Mrp = () => {
         </div>
       )}
 
+      {showHoldList && (
+        <MrpHoldListDialog soDocNos={holdSoDocNos} onClose={() => setShowHoldList(false)} />
+      )}
       {showLeadTimes && (
         <LeadTimesDialog
           onClose={() => setShowLeadTimes(false)}

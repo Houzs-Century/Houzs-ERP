@@ -1087,21 +1087,6 @@ describe('company 1: a bound line is planned from its own purchase order only', 
 
     const row = res.skus.find((s) => s.variantKey === 'fabriccode=red')!;
     expect(row.shortage).toBe(5);
-    expect(row.lines[0]!.orderedOnPo).toEqual(['PO-OWN']);
-  });
-
-  test('a short line is flagged as already ordered only when its own POs cover its full quantity', async () => {
-    const short = async (poItems: Row[]) => {
-      const res = await computeMrp(asSb(world({ mfg_sales_order_items: [demandRed(5)], purchase_order_items: poItems })), co1);
-      return res.skus.find((s) => s.variantKey === 'fabriccode=red')!.lines[0]!.orderedOnPo;
-    };
-
-    expect(await short([])).toEqual([]);
-    expect(await short([boundPo('PO-PART', 2, 2, 'si-red', { fabricCode: 'RED' }, '2026-10-01')])).toEqual([]);
-    expect(await short([
-      boundPo('PO-B', 3, 3, 'si-red', { fabricCode: 'RED' }, '2026-10-01'),
-      boundPo('PO-A', 2, 2, 'si-red', { fabricCode: 'RED' }, '2026-10-01'),
-    ])).toEqual(['PO-A', 'PO-B']);
   });
 
   test('its own PO is RECEIVED but only 2 of the 5 units are still on hand: 3 short', async () => {

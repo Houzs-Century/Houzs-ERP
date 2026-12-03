@@ -45,7 +45,7 @@ const emptyResp = (over: Partial<MrpResponse>): MrpResponse => ({
   ...over,
 });
 
-const NO_FILTERS = { dateFrom: '', dateTo: '', dateBasis: 'delivery' as const, onlyShort: false, search: '', hideOrderedOnPo: false };
+const NO_FILTERS = { dateFrom: '', dateTo: '', dateBasis: 'delivery' as const, onlyShort: false, search: '', hideStockCheck: false, holdSoDocNos: [] as string[] };
 const views = mrpViews(undefined);
 const viewOf = (v: string) => views.find((x) => x.value === v)!;
 
@@ -201,21 +201,20 @@ describe('computeTabModels — grouping, filters, whole set', () => {
     expect(displayModels.map((g) => g.itemCode).sort()).toEqual(['MATT-A', 'MATT-B']);
   });
 
-  test('hide-already-on-PO drops only the short lines whose own PO covers them, and counts them', () => {
+  test('hide-stock-check drops the guide-list line and any added SO, and counts them', () => {
+    const short = (soItemId: string, soDocNo: string) => line({ soItemId, soDocNo, source: 'shortage', shortageQty: 1 });
     const bed = emptyResp({ skus: [sku({
-      itemCode: 'CODY-(Q)', category: 'BEDFRAME', qtyNeeded: 2, stock: 0, shortage: 2,
-      lines: [
-        line({ soItemId: 'old', soDocNo: 'HC-SO-002995', source: 'shortage', shortageQty: 1, orderedOnPo: ['HC-PO-2611-127'] }),
-        line({ soItemId: 'new', soDocNo: 'HC-SO-2612-001', source: 'shortage', shortageQty: 1, orderedOnPo: [] }),
-      ],
+      itemCode: 'CODY-(Q)', category: 'BEDFRAME', qtyNeeded: 3, stock: 0, shortage: 3,
+      lines: [short('guide', 'HC-SO-002995'), short('added', 'HC-SO-2612-777'), short('today', 'HC-SO-2612-001')],
     })] });
-    const docs = (hide: boolean) => {
-      const out = computeTabModels(bed, viewOf('bedframe'), { ...NO_FILTERS, hideOrderedOnPo: hide });
-      return { docs: out.viewSkus.flatMap((s) => s.lines.map((l) => l.soDocNo)), shortage: out.viewSkus[0]!.shortage, count: out.orderedOnPoLines };
+    const run = (hideStockCheck: boolean, holdSoDocNos: string[]) => {
+      const out = computeTabModels(bed, viewOf('bedframe'), { ...NO_FILTERS, hideStockCheck, holdSoDocNos });
+      return { docs: out.viewSkus.flatMap((s) => s.lines.map((l) => l.soDocNo)), shortage: out.viewSkus[0]!.shortage, count: out.stockCheckLines };
     };
 
-    expect(docs(true)).toEqual({ docs: ['HC-SO-2612-001'], shortage: 1, count: 1 });
-    expect(docs(false)).toEqual({ docs: ['HC-SO-002995', 'HC-SO-2612-001'], shortage: 2, count: 1 });
+    expect(run(true, [])).toEqual({ docs: ['HC-SO-2612-777', 'HC-SO-2612-001'], shortage: 2, count: 1 });
+    expect(run(true, ['hc-so-2612-777'])).toEqual({ docs: ['HC-SO-2612-001'], shortage: 1, count: 2 });
+    expect(run(false, ['HC-SO-2612-777'])).toEqual({ docs: ['HC-SO-002995', 'HC-SO-2612-777', 'HC-SO-2612-001'], shortage: 3, count: 2 });
   });
 
   test('only-shortages keeps just the short group; search narrows by code', () => {

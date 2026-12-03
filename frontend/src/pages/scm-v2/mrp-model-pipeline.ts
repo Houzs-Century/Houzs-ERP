@@ -9,6 +9,7 @@ import type { MrpSku, MrpLine, MrpResponse, SofaSet } from '../../vendor/scm/lib
 import { allocSourceOf } from '../../vendor/shared/mrp-alloc-source';
 import { rowBelongsToView, type MrpView } from './mrp-views';
 import { sofaAccessoryRowsPerSo } from './mrp-sofa-accessory';
+import { isStockCheckHold } from './mrp-stock-check-hold';
 
 export type ModelGroup = {
   groupKey: string;
@@ -100,7 +101,6 @@ export function sofaSetsToSkus(sets: SofaSet[]): MrpSku[] {
       shortageQty: s.shortageQty,
       poSupplierId: s.poSupplierId, poSupplierName: s.poSupplierName,
       batchNo: s.batchNo ?? null,
-      orderedOnPo: s.orderedOnPo ?? [],
     });
   }
   return [...map.values()];
@@ -195,11 +195,9 @@ export type MrpFilters = {
   dateBasis: DateBasis;
   onlyShort: boolean;
   search: string;
-  hideOrderedOnPo: boolean;
+  hideStockCheck: boolean;
+  holdSoDocNos: readonly string[];
 };
-
-/** Short although live POs for this very SO line already cover its full quantity. */
-export const isOrderedOnPo = (l: MrpLine): boolean => (l.orderedOnPo?.length ?? 0) > 0;
 
 export const lineDateOf = (l: MrpLine, dateBasis: DateBasis): string | null =>
   dateBasis === 'processing' ? l.processingDate
@@ -254,7 +252,7 @@ export function computeTabModels(
   displayModels: ModelGroup[];
   accessoryBySoDoc: AccessoryBySoDoc;
   forceOpen: boolean;
-  orderedOnPoLines: number;
+  stockCheckLines: number;
 } {
   const isSofa = view.value === 'sofa';
   const tabSkus = isSofa
@@ -263,12 +261,13 @@ export function computeTabModels(
 
   const hasWindow = Boolean(filters.dateFrom || filters.dateTo);
   const inWindow = (l: MrpLine): boolean => !hasWindow || lineInWindow(l, filters);
-  const keepLine = (l: MrpLine): boolean => inWindow(l) && !(filters.hideOrderedOnPo && isOrderedOnPo(l));
-  const orderedOnPoLines = tabSkus.reduce(
-    (n, s) => n + s.lines.filter((l) => inWindow(l) && isOrderedOnPo(l)).length, 0);
+  const held = (s: MrpSku, l: MrpLine): boolean => isStockCheckHold(s, l, filters.holdSoDocNos);
+  const keepLine = (s: MrpSku, l: MrpLine): boolean => inWindow(l) && !(filters.hideStockCheck && held(s, l));
+  const stockCheckLines = tabSkus.reduce(
+    (n, s) => n + s.lines.filter((l) => inWindow(l) && held(s, l)).length, 0);
   const viewSkus: MrpSku[] = tabSkus
     .map((s) => {
-      const lines = s.lines.filter(keepLine);
+      const lines = s.lines.filter((l) => keepLine(s, l));
       if (lines.length === s.lines.length) return s;
       const qtyNeeded = lines.reduce((a, l) => a + l.qty, 0);
       const shortage = lines.reduce((a, l) => a + (l.source === 'shortage' ? l.shortageQty : 0), 0);
@@ -292,7 +291,7 @@ export function computeTabModels(
       for (const l of s.lines) {
         if (l.source !== 'shortage' || l.shortageQty <= 0 || !l.soItemId) continue;
         if (!sofaDocsInView.has(l.soDocNo)) continue;
-        if (!keepLine(l)) continue;
+        if (!keepLine(s, l)) continue;
         const arr = accessoryBySoDoc.get(l.soDocNo) ?? [];
         arr.push({ sku: s, line: l });
         accessoryBySoDoc.set(l.soDocNo, arr);
@@ -317,5 +316,5 @@ export function computeTabModels(
   };
   const displayModels = searchQ ? shortModels.filter(matchModel) : shortModels;
 
-  return { viewSkus, models, displayModels, accessoryBySoDoc, forceOpen: Boolean(searchQ), orderedOnPoLines };
+  return { viewSkus, models, displayModels, accessoryBySoDoc, forceOpen: Boolean(searchQ), stockCheckLines };
 }
