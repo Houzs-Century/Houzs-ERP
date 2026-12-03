@@ -405,7 +405,6 @@ export async function writeTransferMovements(
     ))
     .select(cols)
     .eq('stock_transfer_id', header.id);
-  /* batch_no arrived with 20261203T1200; a database without it still moves stock. */
   let { data: lines, error: linesErr } = await readLines('item_code, product_name, variant_key, qty, batch_no');
   if (linesErr?.code === '42703') ({ data: lines, error: linesErr } = await readLines('item_code, product_name, variant_key, qty'));
   if (linesErr) return [unreadableMovementError(`the lines of transfer ${header.transfer_no}`, linesErr)];
