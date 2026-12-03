@@ -28,6 +28,9 @@ export type MrpLine = {
      stored before the field existed. */
   ruleSupplierId?: string | null;
   batchNo?: string | null;
+  /** Live POs already raised for this line's full quantity while it is still
+   *  short. Absent on a snapshot stored before the field existed. */
+  orderedOnPo?: string[];
 };
 
 export type MrpSku = {
@@ -80,6 +83,7 @@ export type SofaSet = {
   poSupplierName: string | null;
   stockQty?: number;
   batchNo?: string | null;
+  orderedOnPo?: string[];
   suppliers: Array<{ supplierId: string; code: string; name: string; isMain: boolean }>;
 };
 

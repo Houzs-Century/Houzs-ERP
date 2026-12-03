@@ -45,7 +45,7 @@ const emptyResp = (over: Partial<MrpResponse>): MrpResponse => ({
   ...over,
 });
 
-const NO_FILTERS = { dateFrom: '', dateTo: '', dateBasis: 'delivery' as const, onlyShort: false, search: '' };
+const NO_FILTERS = { dateFrom: '', dateTo: '', dateBasis: 'delivery' as const, onlyShort: false, search: '', hideOrderedOnPo: false };
 const views = mrpViews(undefined);
 const viewOf = (v: string) => views.find((x) => x.value === v)!;
 
@@ -199,6 +199,23 @@ describe('computeTabModels — grouping, filters, whole set', () => {
   test('mattress groups by SKU: one group per item code, ALL rows (never a page)', () => {
     const { displayModels } = computeTabModels(data, viewOf('mattress'), NO_FILTERS);
     expect(displayModels.map((g) => g.itemCode).sort()).toEqual(['MATT-A', 'MATT-B']);
+  });
+
+  test('hide-already-on-PO drops only the short lines whose own PO covers them, and counts them', () => {
+    const bed = emptyResp({ skus: [sku({
+      itemCode: 'CODY-(Q)', category: 'BEDFRAME', qtyNeeded: 2, stock: 0, shortage: 2,
+      lines: [
+        line({ soItemId: 'old', soDocNo: 'HC-SO-002995', source: 'shortage', shortageQty: 1, orderedOnPo: ['HC-PO-2611-127'] }),
+        line({ soItemId: 'new', soDocNo: 'HC-SO-2612-001', source: 'shortage', shortageQty: 1, orderedOnPo: [] }),
+      ],
+    })] });
+    const docs = (hide: boolean) => {
+      const out = computeTabModels(bed, viewOf('bedframe'), { ...NO_FILTERS, hideOrderedOnPo: hide });
+      return { docs: out.viewSkus.flatMap((s) => s.lines.map((l) => l.soDocNo)), shortage: out.viewSkus[0]!.shortage, count: out.orderedOnPoLines };
+    };
+
+    expect(docs(true)).toEqual({ docs: ['HC-SO-2612-001'], shortage: 1, count: 1 });
+    expect(docs(false)).toEqual({ docs: ['HC-SO-002995', 'HC-SO-2612-001'], shortage: 2, count: 1 });
   });
 
   test('only-shortages keeps just the short group; search narrows by code', () => {

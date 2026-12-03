@@ -156,6 +156,7 @@ export const Mrp = () => {
      backend/src/scm/routes/mrp.test.ts); nothing on this page reads it now. */
   const [showUndated, setShowUndated] = useState<boolean>(false);
   const [onlyShort, setOnlyShort] = useState<boolean>(false);
+  const [hideOrderedOnPo, setHideOrderedOnPo] = useState<boolean>(true);
   /* Owner 2026-09-11 — "我的 MRP 也要有 search 的功能，要不然我都找不出 MRP 的
      list,那版太长了". A find box over the rows already in view: matches item
      code, description, variant/module label, and each SO line's doc no +
@@ -205,12 +206,12 @@ export const Mrp = () => {
   const runKeyRef = useRef<string | null>(null);
 
   const activeView = views.find((v) => v.value === view) ?? views[0]!;
-  const filters: MrpFilters = { dateFrom, dateTo, dateBasis, onlyShort, search };
+  const filters: MrpFilters = { dateFrom, dateTo, dateBasis, onlyShort, search, hideOrderedOnPo };
   const hasWindow = Boolean(dateFrom || dateTo);
   /* Tab category funnel -> date window -> grouper -> only-shortages -> search,
      as ONE shared function so the screen and the workbook export can never
      disagree ("看到怎么样的 就出来怎么样的"). */
-  const { viewSkus, models, displayModels, accessoryBySoDoc, forceOpen } =
+  const { viewSkus, models, displayModels, accessoryBySoDoc, forceOpen, orderedOnPoLines } =
     computeTabModels(data, activeView, filters);
 
   const [exporting, setExporting] = useState(false);
@@ -823,6 +824,10 @@ export const Mrp = () => {
         <label className={styles.filterField} title="Hide fully-covered rows — show only what still needs ordering">
           <input type="checkbox" checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} />
           <span className={styles.filterLabel}>Only shortages</span>
+        </label>
+        <label className={styles.filterField} title="Hide lines whose own PO already covers the full quantity but still show short (PO received, stock record under check). Untick to see and order them.">
+          <input type="checkbox" checked={hideOrderedOnPo} onChange={(e) => setHideOrderedOnPo(e.target.checked)} />
+          <span className={styles.filterLabel}>Hide already on PO ({orderedOnPoLines})</span>
         </label>
         {/* Commander 2026-05-29 — "排版整理一下": Warehouse + Category used to sit
             in a right-aligned vertical stack (pushed by a spacer), which read as

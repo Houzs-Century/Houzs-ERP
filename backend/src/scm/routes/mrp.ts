@@ -214,6 +214,9 @@ export type MrpLine = {
      fabric -> NB FURNITURE), when that supplier is bound to the SKU; the UI
      pre-selects it instead of the SKU's main supplier. NULL = no rule fired. */
   ruleSupplierId: string | null;
+  /** Live POs already raised for this SO line's full quantity while the line is
+   *  still short (received, but the stock record does not cover it). Empty otherwise. */
+  orderedOnPo: string[];
 };
 
 export type MrpSku = {
@@ -273,6 +276,8 @@ type SofaSet = {
   poSupplierId: string | null;
   poSupplierName: string | null;
   batchNo: string | null;
+  /** Mirrors MrpLine.orderedOnPo for the sofa path. */
+  orderedOnPo: string[];
   suppliers: Array<{ supplierId: string; code: string; name: string; isMain: boolean }>;
 };
 
@@ -714,12 +719,21 @@ export async function computeMrp(
     && (isHardBoundLine(r.item_group, r.item_code) || demandBoundById.has(String(r.so_item_id)))
     && !ownPoVariantMismatch(variantKeyOf(r.item_group, r.variants), demandVariantById.get(String(r.so_item_id)) ?? null);
   const poRaisedFor = new Map<string, Set<string>>();
+  const ownPoByLine = new Map<string, { qty: number; poNumbers: Set<string> }>();
+  const orderedOnPoOf = (soItemId: string, lineQty: number, need: number): string[] => {
+    const own = ownPoByLine.get(soItemId);
+    return need > 0 && own && own.qty >= lineQty ? [...own.poNumbers].sort() : [];
+  };
   for (const r of (poRaw ?? []) as unknown as PoLineRow[]) {
     if (!r.po || PO_DEAD.has(r.po.status)) continue;
     if (r.so_item_id) {
       const ids = poRaisedFor.get(r.po.po_number) ?? new Set<string>();
       ids.add(String(r.so_item_id));
       poRaisedFor.set(r.po.po_number, ids);
+      const own = ownPoByLine.get(String(r.so_item_id)) ?? { qty: 0, poNumbers: new Set<string>() };
+      own.qty += Number(r.qty ?? 0);
+      own.poNumbers.add(r.po.po_number);
+      ownPoByLine.set(String(r.so_item_id), own);
     }
     const rr = r as unknown as Record<string, string | null | undefined>;
     const poh = r.po as unknown as Record<string, string | null | undefined>;
@@ -1110,6 +1124,7 @@ export async function computeMrp(
         poSupplierId: source === 'po' ? poSupplierId : null,
         poSupplierName: source === 'po' && poSupplierId ? (supplierNameById.get(poSupplierId) ?? null) : null,
         ruleSupplierId: ruleSupplierIdOf(r),
+        orderedOnPo: orderedOnPoOf(String(r.id), eff, need),
       });
     }
 
@@ -1297,6 +1312,7 @@ export async function computeMrp(
         shortageQty: need,
         poNumber: plan.poNumber,
         poEta: plan.poEta,
+        orderedOnPo: orderedOnPoOf(String(d.id), eff, need),
         poSupplierId: plan.poSupplierId,
         poSupplierName: plan.poSupplierId ? (supplierNameById.get(plan.poSupplierId) ?? null) : null,
         batchNo: plan.batchNo,
