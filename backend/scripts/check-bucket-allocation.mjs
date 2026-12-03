@@ -33,13 +33,13 @@ try {
              s.line_delivery_date::text AS line_date, coalesce(s.line_delivery_date_overridden, false) AS line_overridden,
              w.code AS wh, s.qty::float8 AS qty, s.stock_status, coalesce(s.stock_qty_ready, 0)::float8 AS held,
              coalesce((SELECT SUM(di.qty) FROM scm.delivery_order_items di JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
-                        WHERE di.so_item_id = s.id AND d.company_id = ${CO} AND upper(coalesce(d.status, '')) NOT IN ('DRAFT', 'CANCELLED')), 0)::float8 AS delivered,
+                        WHERE di.so_item_id = s.id AND d.company_id = ${CO} AND upper(coalesce(d.status::text, '')) NOT IN ('DRAFT', 'CANCELLED')), 0)::float8 AS delivered,
              s.allocated_batch_no AS batch, s.updated_at::text AS line_updated
       FROM scm.mfg_sales_order_items s
       JOIN scm.mfg_sales_orders so ON so.doc_no = s.doc_no AND so.company_id = s.company_id
       LEFT JOIN scm.warehouses w ON w.id = s.warehouse_id
       WHERE s.company_id = ${CO} AND s.item_code = ${ITEM} AND coalesce(s.cancelled, false) = false
-        AND upper(coalesce(so.status, '')) NOT IN ('CANCELLED', 'CLOSED', 'DELIVERED', 'INVOICED', 'DRAFT')
+        AND upper(coalesce(so.status::text, '')) NOT IN ('CANCELLED', 'CLOSED', 'DELIVERED', 'INVOICED', 'DRAFT')
       ORDER BY coalesce(so.amended_delivery_date, so.customer_delivery_date) NULLS LAST, s.doc_no`,
   }));
   notice(`BUCKET ${ITEM} — company ${CO}: ${lines.length} open lines`);
