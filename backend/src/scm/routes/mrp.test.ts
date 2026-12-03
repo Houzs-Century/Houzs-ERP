@@ -412,6 +412,45 @@ describe('computeMrp — sofa supply matches on the full variant key too', () =>
   });
 });
 
+describe('computeMrp — one PO read shared by the two snapshot views (Supabase egress)', () => {
+  const tables = () => ({
+    ...BASE_TABLES,
+    mfg_sales_order_items: [demandRed(5), { ...demandRed(5), id: 'si-undated', doc_no: 'SO-2', line_delivery_date: null }],
+    purchase_order_items: [poLine('PO-RED', 6, { fabricCode: 'RED' }, '2026-11-01')],
+  });
+  const counted = () => {
+    const sb = fakeSb(tables());
+    let poReads = 0;
+    return {
+      sb: { from: (t: string) => { if (t === 'purchase_order_items') poReads++; return sb.from(t); } },
+      poReadCount: () => poReads,
+    };
+  };
+
+  test('reads purchase_order_items once for both views, with the same results as unshared runs', async () => {
+    const page = await computeMrp(fakeSb(tables()) as any, { ...opts, includeUndated: false });
+    const list = await computeMrp(fakeSb(tables()) as any, { ...opts, includeUndated: true });
+
+    const { sb, poReadCount } = counted();
+    const shared = new Map();
+    const sharedPage = await computeMrp(sb as any, { ...opts, includeUndated: false, poReads: shared });
+    const sharedList = await computeMrp(sb as any, { ...opts, includeUndated: true, poReads: shared });
+
+    expect(poReadCount()).toBe(1);
+    const noClock = (r: typeof page) => ({ ...r, asOf: null });
+    expect(noClock(sharedPage)).toEqual(noClock(page));
+    expect(noClock(sharedList)).toEqual(noClock(list));
+    expect(list.skus[0]!.lines).toHaveLength(2);
+  });
+
+  test('without a shared map each view reads on its own, as before', async () => {
+    const { sb, poReadCount } = counted();
+    await computeMrp(sb as any, { ...opts, includeUndated: false });
+    await computeMrp(sb as any, { ...opts, includeUndated: true });
+    expect(poReadCount()).toBe(2);
+  });
+});
+
 describe('computeMrp — includeUndated is visibility, not a demand filter (audit D6)', () => {
   const dated = demandRed(5);
   const undated: Row = {

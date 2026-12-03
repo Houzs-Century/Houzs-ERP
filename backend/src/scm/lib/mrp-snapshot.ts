@@ -3,7 +3,7 @@
 import type { Env } from '../../types';
 import { getSupabaseService } from '../../db/supabase';
 import { loadLeadBuffers } from '../../services/agents/procurement-learning';
-import { computeMrp, type MrpResult } from '../routes/mrp';
+import { computeMrp, type MrpPoReads, type MrpResult } from '../routes/mrp';
 import { refreshUnlessUnchanged } from './scm-change-gate';
 
 type Sb = any;
@@ -48,9 +48,10 @@ export async function refreshMrpSnapshot(
   companyId: number,
   leadBuffers: LeadBuffers,
   nowIso: string,
+  poReads?: MrpPoReads,
 ): Promise<{ result: MrpResult; computedAt: string }> {
   const result = await computeMrp(sb, {
-    catFilter: null, whFilter: null, includeUndated: false, companyId, leadBuffers,
+    catFilter: null, whFilter: null, includeUndated: false, companyId, leadBuffers, poReads,
   });
   const { error } = await sb.from('mrp_snapshots').upsert(
     { company_id: companyId, result, computed_at: nowIso, updated_at: nowIso },
@@ -91,9 +92,10 @@ export async function refreshListMrpSnapshot(
   companyId: number,
   leadBuffers: LeadBuffers,
   nowIso: string,
+  poReads?: MrpPoReads,
 ): Promise<{ result: MrpResult; computedAt: string }> {
   const result = await computeMrp(sb, {
-    catFilter: null, whFilter: null, includeUndated: true, companyId, leadBuffers,
+    catFilter: null, whFilter: null, includeUndated: true, companyId, leadBuffers, poReads,
   });
   await storeListMrpSnapshot(sb, companyId, result, nowIso);
   return { result, computedAt: nowIso };
@@ -155,6 +157,7 @@ export async function refreshAllMrpSnapshots(env: Env, nowIso: string, today: st
   await refreshUnlessUnchanged(env, MRP_CHANGE_GATE_KEY, `${today}|${JSON.stringify(leadBuffers)}`, async (unchanged) => {
     let allOk = true;
     for (const companyId of MRP_REFRESH_COMPANY_IDS) {
+      const poReads: MrpPoReads = new Map();
       for (const v of views) {
         try {
           if (unchanged && await touchSnapshot(sb, v.table, companyId, nowIso)) {
@@ -162,7 +165,7 @@ export async function refreshAllMrpSnapshots(env: Env, nowIso: string, today: st
             console.log(`[cron ${v.label}] company=${companyId} unchanged, kept`);
             continue;
           }
-          const { computedAt } = await v.refresh(sb, companyId, leadBuffers, nowIso);
+          const { computedAt } = await v.refresh(sb, companyId, leadBuffers, nowIso, poReads);
           // eslint-disable-next-line no-console -- cron outcome line, read in the Worker log
           console.log(`[cron ${v.label}] company=${companyId} computedAt=${computedAt}`);
         } catch (e) {
