@@ -1,5 +1,5 @@
 
-import { soDeliverableRemaining } from '../routes/delivery-orders-mfg';
+import { soDeliveredCounts } from './so-deliverable-remaining';
 
 /** Σ delivered / Σ remaining per SO doc_no.
  *
@@ -12,7 +12,7 @@ export async function boardDeliverableByDoc(
 ): Promise<{ deliveredByDoc: Map<string, number>; remainingByDoc: Map<string, number> }> {
   const deliveredByDoc = new Map<string, number>();
   const remainingByDoc = new Map<string, number>();
-  for (const line of (await soDeliverableRemaining(sb, docNos)).values()) {
+  for (const line of (await soDeliveredCounts(sb, docNos)).values()) {
     deliveredByDoc.set(line.docNo, (deliveredByDoc.get(line.docNo) ?? 0) + line.delivered);
     remainingByDoc.set(line.docNo, (remainingByDoc.get(line.docNo) ?? 0) + line.remaining);
   }
