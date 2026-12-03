@@ -214,8 +214,6 @@ export type MrpLine = {
      fabric -> NB FURNITURE), when that supplier is bound to the SKU; the UI
      pre-selects it instead of the SKU's main supplier. NULL = no rule fired. */
   ruleSupplierId: string | null;
-  /** Live POs already raised for this SO line's full quantity while the line is
-   *  still short (received, but the stock record does not cover it). Empty otherwise. */
   orderedOnPo: string[];
 };
 
@@ -276,7 +274,6 @@ type SofaSet = {
   poSupplierId: string | null;
   poSupplierName: string | null;
   batchNo: string | null;
-  /** Mirrors MrpLine.orderedOnPo for the sofa path. */
   orderedOnPo: string[];
   suppliers: Array<{ supplierId: string; code: string; name: string; isMain: boolean }>;
 };

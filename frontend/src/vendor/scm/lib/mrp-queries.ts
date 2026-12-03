@@ -28,8 +28,6 @@ export type MrpLine = {
      stored before the field existed. */
   ruleSupplierId?: string | null;
   batchNo?: string | null;
-  /** Live POs already raised for this line's full quantity while it is still
-   *  short. Absent on a snapshot stored before the field existed. */
   orderedOnPo?: string[];
 };
 
