@@ -26,6 +26,9 @@
 // Supplier figures under an account that is not a purchase account count
 // nowhere.
 //
+// The Performance view (owner 2026-12-03) lays the fairs' own forecasts over
+// the grid: performanceMonthFigures, below.
+//
 // Byte-identical on both sides — backend/src/scm/shared and the frontend's
 // vendor/shared copy; the route test pins FORECAST_BLOCKS to the statement's
 // own REPORT_BLOCKS, so the two can never file a section apart.
@@ -261,7 +264,10 @@ export function monthFigures(lines: ForecastLines, suppliers: SupplierLines, acc
     if (!c) continue;
     out.push({ code: a.code, name: a.name, section: a.section, block, ...workOut(c, basisSen), basisSen, bySupplier: [] });
   }
-  const sum = (key: ForecastBlockKey): number => out.filter((l) => l.block === key).reduce((s, l) => s + l.amountSen, 0);
+  return { salesSen, lines: out, totals: totalsOf((key) => out.filter((l) => l.block === key).reduce((s, l) => s + l.amountSen, 0)) };
+}
+
+function totalsOf(sum: (key: ForecastBlockKey) => number): ForecastTotals {
   const tradingIncomeSen = sum('tradingIncome');
   const costOfSalesSen = sum('costOfSales');
   const otherIncomeSen = sum('otherIncome');
@@ -269,10 +275,84 @@ export function monthFigures(lines: ForecastLines, suppliers: SupplierLines, acc
   const taxationSen = sum('taxation');
   const grossProfitSen = tradingIncomeSen - costOfSalesSen;
   const profitBeforeTaxSen = grossProfitSen + otherIncomeSen - expensesSen;
-  return {
-    salesSen, lines: out,
-    totals: { tradingIncomeSen, costOfSalesSen, grossProfitSen, otherIncomeSen, expensesSen, profitBeforeTaxSen, taxationSen, netProfitSen: profitBeforeTaxSen - taxationSen },
-  };
+  return { tradingIncomeSen, costOfSalesSen, grossProfitSen, otherIncomeSen, expensesSen, profitBeforeTaxSen, taxationSen, netProfitSen: profitBeforeTaxSen - taxationSen };
+}
+
+// ---------------------------------------------------------------------------
+// The Performance view (owner 2026-12-03: 我的 forecast P&L 也可能需要分 actual 和
+// performance， performance 就是根据 project 的). Actual is the grid above,
+// Finance's figures. Performance takes the sales and the fair costs from the
+// fairs' own forecasts — each fair's typed forecast, else the last same-
+// organiser-venue-and-brand fair's actual, added up under the month the fair
+// starts (services/fairForecastMonths.ts) — and keeps every other line Finance
+// keyed. A fairs' line stands in for the accounts it covers (the sales lines,
+// the goods purchase lines, the accounts the chart files under each event row,
+// the merchandise accounts), so those accounts drop out of the view; a kept
+// line keyed as a % is of the month's Performance sales.
+// ---------------------------------------------------------------------------
+
+/** What a fairs' line stands in for; the server names the accounts of each. */
+export type FairStandIn = 'sales' | 'goods' | 'rental' | 'setup' | 'transport_fee' | 'transport_setup_dismantle' | 'commission' | 'merchandise' | 'others';
+export type FairLineKey =
+  | 'sales' | 'service' | 'cogs_matt_sofa' | 'cogs_bedframe' | 'cogs_accessories' | 'cogs_other'
+  | 'rental' | 'setup' | 'transport_fee' | 'transport_setup_dismantle' | 'commission' | 'merchandise' | 'others';
+export type FairLineDef = { key: FairLineKey; block: ForecastBlockKey; label: string; standsIn: FairStandIn };
+/** The fairs' lines, in the event page's order. */
+export const FAIR_LINES: readonly FairLineDef[] = [
+  { key: 'sales', block: 'tradingIncome', label: 'Sales', standsIn: 'sales' },
+  { key: 'service', block: 'tradingIncome', label: 'Service charges', standsIn: 'sales' },
+  { key: 'cogs_matt_sofa', block: 'costOfSales', label: 'Cost of goods: mattress & sofa', standsIn: 'goods' },
+  { key: 'cogs_bedframe', block: 'costOfSales', label: 'Cost of goods: bedframe', standsIn: 'goods' },
+  { key: 'cogs_accessories', block: 'costOfSales', label: 'Cost of goods: accessories', standsIn: 'goods' },
+  { key: 'cogs_other', block: 'costOfSales', label: 'Cost of goods: other', standsIn: 'goods' },
+  { key: 'rental', block: 'expenses', label: 'Rental', standsIn: 'rental' },
+  { key: 'setup', block: 'expenses', label: 'Booth setup', standsIn: 'setup' },
+  { key: 'transport_fee', block: 'expenses', label: 'Transport fee', standsIn: 'transport_fee' },
+  { key: 'transport_setup_dismantle', block: 'expenses', label: 'Transport: setup & dismantle', standsIn: 'transport_setup_dismantle' },
+  { key: 'commission', block: 'expenses', label: 'Commission', standsIn: 'commission' },
+  { key: 'merchandise', block: 'expenses', label: 'Merchandise', standsIn: 'merchandise' },
+  { key: 'others', block: 'expenses', label: 'Other fair costs', standsIn: 'others' },
+];
+
+/** A month's fairs: how many start in it, how many of those carry an estimate (a typed
+    forecast or the last fair's actual on some line), and each line in sen. */
+export type FairMonth = { month: string; events: number; estimated: number; amounts: Partial<Record<FairLineKey, number>> };
+/** The accounts each kind of fairs' line stands in for. */
+export type FairStandIns = Partial<Record<FairStandIn, string[]>>;
+export type FairFigure = { key: FairLineKey; label: string; block: ForecastBlockKey; amountSen: number };
+export type PerformanceFigures = ForecastFigures & { fairs: FairFigure[]; events: number; estimated: number };
+
+/** The accounts the fairs' lines stand in for: they drop out of the Performance view. */
+export const standInCodes = (standIns: FairStandIns): Set<string> =>
+  new Set(Object.values(standIns).flat());
+
+/** One month of the Performance view: the fairs' lines, every other line Finance keyed
+    (a % of the month's Performance sales; a purchase line split by supplier is their
+    sum, as on the grid), and the P&L's totals over both. A month with no fair keeps
+    Finance's other lines, at zero sales. */
+export function performanceMonthFigures(
+  lines: ForecastLines, suppliers: SupplierLines, accounts: ForecastAccount[], fair: FairMonth | null, replaced: ReadonlySet<string>,
+): PerformanceFigures {
+  const fairs: FairFigure[] = FAIR_LINES.map((l) => ({ key: l.key, label: l.label, block: l.block, amountSen: round(fair?.amounts[l.key] ?? 0) }));
+  const kept = accounts.filter((a) => !replaced.has(a.code));
+  const salesSen = fairs.filter((x) => x.block === 'tradingIncome').reduce((s, x) => s + x.amountSen, 0) + forecastSalesSen(lines, kept);
+  const out: ForecastLine[] = [];
+  for (const a of kept) {
+    const block = blockOfSection(a.section);
+    if (!block) continue;
+    const bySupplier = supplierFigures(suppliers, a, salesSen);
+    if (bySupplier.length > 0) {
+      const amountSen = bySupplier.reduce((s, x) => s + x.amountSen, 0);
+      out.push({ code: a.code, name: a.name, section: a.section, block, amountSen, bp: salesSen !== 0 ? round((amountSen / salesSen) * 10000) : null, basisSen: salesSen, keyed: 'suppliers', bySupplier });
+      continue;
+    }
+    const c = cellOf(lines, a.code);
+    if (!c) continue;
+    out.push({ code: a.code, name: a.name, section: a.section, block, ...workOut(c, salesSen), basisSen: salesSen, bySupplier: [] });
+  }
+  const totals = totalsOf((key) => out.filter((l) => l.block === key).reduce((s, l) => s + l.amountSen, 0)
+    + fairs.filter((x) => x.block === key).reduce((s, x) => s + x.amountSen, 0));
+  return { salesSen, lines: out, totals, fairs, events: fair?.events ?? 0, estimated: fair?.estimated ?? 0 };
 }
 
 /** A new month starts from the previous month's percentages; its amounts — the sales above all — start blank. */
