@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { scopeToCompanyId } from '../lib/companyScope';
+import { scmAreaGuard } from '../middleware/area-guard';
 import type { LinkedSoAmendmentRequest } from '../lib/linked-doc-spec';
 import { submitSoAmendment } from './mfg-sales-orders';
 
@@ -22,6 +23,14 @@ type SubmitAnswer = {
   amendments?: Array<{ id: string; amendment_no: string }>;
 };
 
+async function soAreaRefusal(c: Ctx): Promise<string | null> {
+  const seen = { admitted: false };
+  const res = await scmAreaGuard('scm.sales.orders')(c, async () => { seen.admitted = true; });
+  if (seen.admitted) return null;
+  const body = res ? ((await res.json().catch(() => null)) as { error?: unknown } | null) : null;
+  return typeof body?.error === 'string' ? body.error : 'You do not have edit access to Sales Orders.';
+}
+
 /** Raise each request through the ordinary SO amendment submit (same guards,
  *  lanes, approval and apply-time re-pricing). All or nothing: a refusal
  *  withdraws the ones already raised and names the reason. */
@@ -31,6 +40,19 @@ export async function raiseLinkedSoAmendments(
   requests: LinkedSoAmendmentRequest[],
 ): Promise<{ ok: true; raised: RaisedSoAmendment[] } | { ok: false; failure: LinkedSoAmendmentFailure }> {
   const raised: RaisedSoAmendment[] = [];
+  const first = requests.at(0);
+  const denied = first ? await soAreaRefusal(c) : null;
+  if (first && denied) {
+    return {
+      ok: false,
+      failure: {
+        error: 'linked_so_amendment_failed',
+        message: `A Sales Order amendment for ${first.soDocNo} could not be raised, so nothing was saved. ${denied}`,
+        soDocNo: first.soDocNo,
+        cause: 'so_area_denied',
+      },
+    };
+  }
   for (const req of requests) {
     const res = await submitSoAmendment(c, req.soDocNo, { reason: req.reason, lines: req.lines, linkedPoConfirmed: true });
     const answer = (await res.json().catch(() => null)) as SubmitAnswer | null;

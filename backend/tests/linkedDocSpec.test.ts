@@ -290,3 +290,21 @@ describe('route wiring', () => {
     expect(handler.slice(gate, gate + 200)).toContain('markIdempotencyNoWrite(c)');
   });
 });
+
+describe('linked SO amendments need Sales Order edit access', () => {
+  test('a caller with Sales Orders at view is refused before any amendment is raised', async () => {
+    const { raiseLinkedSoAmendments } = await import('../src/scm/routes/linked-so-amendments');
+    const user = { id: 'u-1', permissions: [], permissions_set: new Set<string>(), scm_l2_configured: true, page_access: { 'scm.sales.orders': 'view' } };
+    const c = {
+      get: (k: string) => (k === 'user' ? user : undefined),
+      req: { method: 'PATCH', path: '/api/scm/mfg-purchase-orders/po-1/items/poi-1' },
+      json: (b: unknown, s: number) => Response.json(b, { status: s }),
+    } as unknown as Parameters<typeof raiseLinkedSoAmendments>[0];
+    const out = await raiseLinkedSoAmendments(c, CO, [{ soDocNo: SO, reason: 'r', lines: [] }]);
+    expect(out.ok).toBe(false);
+    if (out.ok) return;
+    expect(out.failure).toMatchObject({ error: 'linked_so_amendment_failed', cause: 'so_area_denied', soDocNo: SO });
+    expect(out.failure.message).toContain('nothing was saved');
+    expect(out.failure.message).toContain('edit access to scm.sales.orders');
+  }, 60_000);
+});
