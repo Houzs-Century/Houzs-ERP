@@ -33,7 +33,7 @@ try {
       SELECT di.so_item_id, SUM(di.qty)::float8 AS qty_dlv
       FROM scm.delivery_order_items di
       JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
-      WHERE d.company_id = ${CO} AND upper(coalesce(d.status, '')) NOT IN ('DRAFT', 'CANCELLED')
+      WHERE d.company_id = ${CO} AND upper(coalesce(d.status::text, '')) NOT IN ('DRAFT', 'CANCELLED')
       GROUP BY di.so_item_id
     )
     SELECT s.doc_no, so.status AS so_status, s.item_code, s.item_group, s.qty::float8 AS qty,
@@ -47,8 +47,8 @@ try {
     LEFT JOIN dlv ON dlv.so_item_id = s.id
     WHERE s.company_id = ${CO}
       AND coalesce(s.cancelled, false) = false
-      AND upper(coalesce(so.status, '')) NOT IN ('CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED', 'INVOICED')
-      AND upper(coalesce(p.status, '')) NOT IN ('CANCELLED', 'DRAFT')
+      AND upper(coalesce(so.status::text, '')) NOT IN ('CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED', 'INVOICED')
+      AND upper(coalesce(p.status::text, '')) NOT IN ('CANCELLED', 'DRAFT')
       AND coalesce(dlv.qty_dlv, 0) < s.qty
     ORDER BY s.doc_no, s.item_code`);
 
