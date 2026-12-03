@@ -30,6 +30,7 @@ try {
     lines: await tx`
       SELECT s.doc_no, so.status AS so_status, so.processing_date IS NOT NULL AS processed, coalesce(so.on_hold, false) AS on_hold,
              coalesce(so.amended_delivery_date, so.customer_delivery_date)::text AS eff_date,
+             s.line_delivery_date::text AS line_date, coalesce(s.line_delivery_date_overridden, false) AS line_overridden,
              w.code AS wh, s.qty::float8 AS qty, s.stock_status, coalesce(s.stock_qty_ready, 0)::float8 AS held,
              coalesce((SELECT SUM(di.qty) FROM scm.delivery_order_items di JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
                         WHERE di.so_item_id = s.id AND d.company_id = ${CO} AND upper(coalesce(d.status, '')) NOT IN ('DRAFT', 'CANCELLED')), 0)::float8 AS delivered,
@@ -46,7 +47,7 @@ try {
   for (const b of bal) console.log(["", b.code, b.type, b.vk || "(blank)", b.qty].join("\t"));
   console.log("\nLINES\tSO\tSO status\tprocessed\ton hold\teff date\twarehouse\tqty\tdelivered\tstock\theld\tbatch\tline updated");
   for (const l of lines) {
-    console.log(["", l.doc_no, l.so_status, l.processed, l.on_hold, l.eff_date ?? "-", l.wh ?? "-", l.qty, l.delivered, l.stock_status, l.held, l.batch ?? "-", l.line_updated].join("\t"));
+    console.log(["", l.doc_no, l.so_status, l.processed, l.on_hold, l.eff_date ?? "-", l.line_date ?? "-", l.line_overridden, l.wh ?? "-", l.qty, l.delivered, l.stock_status, l.held, l.batch ?? "-", l.line_updated].join("\t"));
   }
 } catch (e) {
   console.error(`READ FAILED: ${e.message}`);
