@@ -13,8 +13,8 @@ import type { Env, Variables } from '../env';
 
 export type BoardItemRow = {
   doc_no: string; item_group: string | null; item_code: string | null;
-  stock_status: string | null; cancelled: boolean | null; warehouse_id: string | null;
-  branding: string | null; created_at: string | null;
+  stock_status: string | null; cancelled?: boolean | null; warehouse_id: string | null;
+  branding: string | null; created_at?: string | null;
 };
 export type BoardProductRow = { code: string; category: string | null; branding: string | null };
 export type BoardStopRow = { dp_no?: string | null; do_id?: string | null; trip_id?: string | null; tripId?: string | null; stop_no?: number | null; stopNo?: number | null; eta_offset_s?: number | null; etaOffsetS?: number | null };

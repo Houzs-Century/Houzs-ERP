@@ -97,26 +97,21 @@ type MovementRow = {
 };
 const REPLAY_COLS = 'item_code, warehouse_id, movement_type, qty, total_cost_sen, source_doc_type, source_doc_no';
 
-async function ownedMovementsAsOf(sb: any, companyId: number, date: string): Promise<{ ok: true; rows: MovementRow[] } | { ok: false; reason: string }> {
-  const { data, error } = await paginateAll((from, to) => sb
-    .from('inventory_movements')
-    .select(REPLAY_COLS)
-    .eq('company_id', companyId)
-    .lte('movement_date', date)
-    .order('id')
-    .range(from, to));
-  if (error) return { ok: false, reason: (error as { message?: string }).message ?? String(error) };
-  const { data: dateless, error: dlErr } = await sb
-    .from('inventory_movements')
-    .select(REPLAY_COLS)
-    .eq('company_id', companyId)
-    .is('movement_date', null)
-    .lte('created_at', `${date}T23:59:59.999`);
-  if (dlErr) return { ok: false, reason: dlErr.message };
-  const rows = [...((data ?? []) as MovementRow[]), ...((dateless ?? []) as MovementRow[])]
+async function readOwnedMovements<T extends MovementRow>(sb: any, companyId: number, date: string, cols: string): Promise<{ ok: true; rows: T[] } | { ok: false; reason: string }> {
+  const base = () => sb.from('inventory_movements').select(cols).eq('company_id', companyId);
+  const dated = await paginateAll<T>((from, to) => base().lte('movement_date', date).order('id').range(from, to));
+  if (dated.error) return { ok: false, reason: dated.error.message ?? String(dated.error) };
+  const dateless = await paginateAll<T>((from, to) => base().is('movement_date', null).lte('created_at', `${date}T23:59:59.999`).order('id').range(from, to));
+  if (dateless.error) return { ok: false, reason: dateless.error.message ?? String(dateless.error) };
+  if (dated.truncated || dateless.truncated) {
+    return { ok: false, reason: `inventory_movements read hit the page cap (${(dated.data ?? []).length} dated, ${(dateless.data ?? []).length} dateless rows): a partial replay is never posted` };
+  }
+  const rows = [...(dated.data ?? []), ...(dateless.data ?? [])]
     .filter((r) => !isConsignmentLotSource(r.source_doc_type, r.source_doc_no));
   return { ok: true, rows };
 }
+
+const ownedMovementsAsOf = (sb: any, companyId: number, date: string) => readOwnedMovements<MovementRow>(sb, companyId, date, REPLAY_COLS);
 
 /** Signs: IN adds, OUT subtracts, ADJUSTMENT follows its own qty sign
     (write-offs negative). AC_CUTOVER — the migrated opening — is an
@@ -170,25 +165,7 @@ type Sb = Parameters<typeof resolveRoles>[0];
  * exclusion, same dateless fallback as ownedMovementsAsOf.
  */
 export async function loadOwnedMovementsUpTo(sb: Sb, companyId: number, date: string): Promise<{ ok: true; rows: OwnedMovement[] } | { ok: false; reason: string }> {
-  const cols = `${REPLAY_COLS}, movement_date, created_at`;
-  const { data, error } = await paginateAll((from, to) => sb
-    .from('inventory_movements')
-    .select(cols)
-    .eq('company_id', companyId)
-    .lte('movement_date', date)
-    .order('id')
-    .range(from, to));
-  if (error) return { ok: false, reason: (error as { message?: string }).message ?? String(error) };
-  const { data: dateless, error: dlErr } = await sb
-    .from('inventory_movements')
-    .select(cols)
-    .eq('company_id', companyId)
-    .is('movement_date', null)
-    .lte('created_at', `${date}T23:59:59.999`);
-  if (dlErr) return { ok: false, reason: dlErr.message };
-  const rows = [...((data ?? []) as OwnedMovement[]), ...((dateless ?? []) as OwnedMovement[])]
-    .filter((r) => !isConsignmentLotSource(r.source_doc_type, r.source_doc_no));
-  return { ok: true, rows };
+  return readOwnedMovements<OwnedMovement>(sb, companyId, date, `${REPLAY_COLS}, movement_date, created_at`);
 }
 
 /** Whether a preloaded movement counts as of END OF `date` — by its business

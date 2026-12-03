@@ -59,19 +59,11 @@ export type InventoryProductTotal = {
   product_name: string;
   barcode: string | null;
   category: 'ACCESSORY' | 'BEDFRAME' | 'SOFA' | 'MATTRESS' | 'SERVICE';
-  size_label: string | null;
-  base_price_sen: number | null;
-  price1_sen: number | null;
-  branding: string | null;
   total_qty: number;
   total_value_sen: number;
   owned_qty?: number;
   held_qty?: number;
   held_value_sen?: number;
-  last_movement_at: string | null;
-  main_supplier_code: string | null;
-  main_supplier_name: string | null;
-  main_supplier_price_sen: number | null;
   /* Owner 2026-07-24 six-column planning model (computed server-side, GET
      /inventory/products). committed_scheduled + unscheduled_qty == the whole
      open net-of-delivered SO demand (reserved_total):
