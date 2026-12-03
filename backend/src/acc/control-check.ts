@@ -159,7 +159,7 @@ async function runOne(sb: Db, companyId: number, role: 'AR' | 'AP' | 'AP_OTHER' 
   }
 
   const { data: lines, error: linesErr } = await paginateAll<Row>((from, to) =>
-    sb.from('v_gl_entries').select('*').eq('company_id', companyId).eq('account_code', accountCode).order('line_id').range(from, to));
+    sb.from('v_gl_entries').select('je_no, source_type, debit_sen, credit_sen').eq('company_id', companyId).eq('account_code', accountCode).order('line_id').range(from, to));
   if (linesErr) return { role, accountCode, error: linesErr.message };
   let bal = 0;
   const foreign: ControlForeign[] = [];

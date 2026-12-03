@@ -12,7 +12,7 @@ import type { SoBoardMaps } from './delivery-board-maps';
 export type SoHeaderRow = {
   doc_no: string | null; debtor_code: string | null; debtor_name: string | null;
   company_id: number | null;
-  phone: string | null; branding: string | null; status: string | null; delivery_state: string | null;
+  phone: string | null; status: string | null; delivery_state: string | null;
   agent: string | null; salesperson_id: string | null; salespersonId?: string | null; venue: string | null;
   customer_state: string | null; customer_country: string | null;
   customer_delivery_date: string | null; sales_exemption_expiry: string | null; salesExemptionExpiry?: string | null; processing_date: string | null;

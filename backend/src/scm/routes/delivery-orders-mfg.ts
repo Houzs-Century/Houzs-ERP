@@ -255,7 +255,8 @@ const HEADER =
   /* Mig 0324 — the HOLD MARKER, the DO's first hold ever and the one that
      needed no enum change. docs/modules/delivery-order.md. */
   HOLD_COLUMNS;
-export const DO_LIST_HEADER = HEADER;
+/** The list and export rows: no `signature_data` (a base64 PNG, ~17 KB per signed DO); only GET /:id shows it. */
+export const DO_LIST_HEADER = HEADER.replace('signature_data, ', '');
 
 const DO_FINANCE_KEYS = [
   'mattress_sofa_sen', 'bedframe_sen', 'accessories_sen', 'others_sen', 'service_sen',
@@ -1663,7 +1664,7 @@ deliveryOrdersMfg.get('/', async (c) => {
   let countError: string | null = null;
 
   if (!paginate) {
-    let q = sb.from('delivery_orders').select(HEADER).order('do_date', { ascending: false }).limit(500);
+    let q = sb.from('delivery_orders').select(DO_LIST_HEADER).order('do_date', { ascending: false }).limit(500);
     q = scopeToCompany(q, c);
     if (scopeIds) q = q.in('salesperson_id', scopeIds);
     const status = c.req.query('status'); if (status) q = q.eq('status', status);
@@ -1676,7 +1677,7 @@ deliveryOrdersMfg.get('/', async (c) => {
     pageSize = Number.isFinite(psRaw) && psRaw > 0 ? Math.min(100, Math.max(1, Math.trunc(psRaw))) : 50;
 
     const listParams = await withSoRefDocNos(sb, c, readDoListParams((k) => c.req.query(k)));
-    let q = filterDoList(orderDoList(fromDoList(sb, HEADER, { count: 'exact' }), listParams.sort), listParams, c, scopeIds);
+    let q = filterDoList(orderDoList(fromDoList(sb, DO_LIST_HEADER, { count: 'exact' }), listParams.sort), listParams, c, scopeIds);
     q = q.range(page * pageSize, page * pageSize + pageSize - 1);
     const res = await q;
     data = res.data;
