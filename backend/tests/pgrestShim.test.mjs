@@ -276,12 +276,21 @@ test("an ambiguous relationship gaps with its count instead of picking a join co
   assert.match(String(error?.message), /2 single-column foreign key\(s\)/);
 });
 
-test("a nested embed inside a to-MANY embed is refused", async () => {
-  const sql = fakeSqlWithCatalog(SO_FKS, []);
+test("a LEFT to-one embed nested in a LEFT to-many embed joins inside the aggregate", async () => {
+  const sql = fakeSqlWithCatalog([
+    ...SO_FKS,
+    { src_table: "delivery_order_items", tgt_table: "delivery_orders", src_col: "delivery_order_id", tgt_col: "id" },
+  ], [{ id: "so-1", dos: [{ qty: 1, do: { status: "DELIVERED" } }] }]);
   const sb = pgrestShim(sql);
-  const { error } = await sb.from("mfg_sales_order_items")
-    .select("id, do_items:delivery_order_items!inner(id, do:delivery_orders!inner(status))");
-  assert.match(String(error?.message), /only inside a to-one !inner embed/);
+  const { data, error } = await sb.from("mfg_sales_order_items")
+    .select("id, dos:delivery_order_items(qty, do:delivery_orders(status))")
+    .order("id").range(0, 9);
+  assert.equal(error, null, `expected no error, got ${error && error.message}`);
+  assert.equal(data[0].dos[0].do.status, "DELIVERED");
+  const { text } = lastCall(sql);
+  assert.match(text, /FROM "scm"."delivery_order_items" "c_dos" LEFT JOIN "scm"."delivery_orders" "dos__do" ON "dos__do"."id" = "c_dos"."delivery_order_id" WHERE "c_dos"."so_item_id" = "p"."id"/);
+  assert.match(text, /'do', CASE WHEN "dos__do"."id" IS NULL THEN NULL ELSE json_build_object\('status', "dos__do"."status"\) END/);
+  assert.doesNotMatch(text, /EXISTS/);
 });
 
 const PO_FKS = [

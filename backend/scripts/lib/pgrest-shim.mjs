@@ -75,9 +75,9 @@
 //   * `!inner` is required. A plain `rel(...)` embed is a GAP, because a LEFT
 //     embed changes which parents come back and no caller here wants one.
 //
-// NOT a general client. One level of embedding, plus to-one `!inner` embeds
-// nested inside a to-one `!inner` embed (the allocator's PO-slice read,
-// po:purchase_orders inside poi:purchase_order_items), and a delete only with a
+// NOT a general client. One level of embedding, plus to-one embeds nested one
+// level inside any embed (the allocator's PO-slice read, poi -> po, and its
+// DO read, dos -> do), and a delete only with a
 // filter (2026-10-15). The day a canonical function needs more, the gap list
 // names it and the shim grows a tested method.
 const IDENT = /^[a-z_][a-z0-9_]*$/;
@@ -363,11 +363,11 @@ export function pgrestShim(sql, schema = "scm", opts = {}) {
             }
             const nested = [];
             for (const nt of allCols.filter((c) => c.includes("("))) {
-              const nm = /^(?:([A-Za-z_][A-Za-z0-9_]*)\s*:\s*)?([A-Za-z_][A-Za-z0-9_]*)!inner\s*\(([^()]*)\)$/.exec(nt);
-              if (!nm) return gap(`embedded select ${JSON.stringify(t)} — beyond two levels, or a nested embed without !inner, is not implemented`);
-              const nCols = splitTopLevel(nm[3]);
+              const nm = /^(?:([A-Za-z_][A-Za-z0-9_]*)\s*:\s*)?([A-Za-z_][A-Za-z0-9_]*)(!inner)?\s*\(([^()]*)\)$/.exec(nt);
+              if (!nm) return gap(`embedded select ${JSON.stringify(t)} — beyond two levels is not implemented`);
+              const nCols = splitTopLevel(nm[4]);
               if (nCols.length === 0 || nCols.some((c) => c.includes(":"))) return gap(`nested embed ${JSON.stringify(nt)} needs plain columns`);
-              nested.push({ alias: nm[1] || nm[2], table: nm[2], cols: nCols });
+              nested.push({ alias: nm[1] || nm[2], table: nm[2], cols: nCols, inner: Boolean(nm[3]) });
             }
             const alias = m[1] || m[2];
             /* "p" is this translation's own name for the parent table. */
@@ -408,8 +408,8 @@ export function pgrestShim(sql, schema = "scm", opts = {}) {
             e.toOne = r.src_table === state.table;
             e.parentCol = e.toOne ? r.src_col : r.tgt_col;
             e.childCol = e.toOne ? r.tgt_col : r.src_col;
-            if (e.nested.length > 0 && !(e.toOne && e.inner)) {
-              return gap(`embed "${e.alias}": a nested embed is implemented only inside a to-one !inner embed`);
+            if (e.toOne && !e.inner && e.nested.some((n) => n.inner)) {
+              return gap(`embed "${e.alias}": a nested !inner embed inside a LEFT to-one embed is not implemented`);
             }
             for (const n of e.nested) {
               const nr = await resolveRelation(e.table, n.table);
@@ -429,7 +429,12 @@ export function pgrestShim(sql, schema = "scm", opts = {}) {
           const P = `"p"`;
           const A = (e) => q(e.alias);
           const C = (e) => `"c_${e.alias}"`;
-          const childFrom = (e, extra) => `FROM "${schema}".${q(e.table)} ${C(e)} WHERE ${C(e)}.${q(e.childCol)} = ${P}.${q(e.parentCol)}${extra}`;
+          const NJ = (e, n, base) => `${n.inner ? "JOIN" : "LEFT JOIN"} "${schema}".${q(n.table)} ${q(`${e.alias}__${n.alias}`)} ON ${q(`${e.alias}__${n.alias}`)}.${q(n.childCol)} = ${base}.${q(n.parentCol)}`;
+          const nestedObj = (e, n) => {
+            const o = `json_build_object(${n.cols.map((c) => `'${c}', ${q(`${e.alias}__${n.alias}`)}.${q(c)}`).join(", ")})`;
+            return n.inner ? o : `CASE WHEN ${q(`${e.alias}__${n.alias}`)}.${q(n.childCol)} IS NULL THEN NULL ELSE ${o} END`;
+          };
+          const childFrom = (e, extra) => `FROM "${schema}".${q(e.table)} ${C(e)}${e.nested.map((n) => ` ${NJ(e, n, C(e))}`).join("")} WHERE ${C(e)}.${q(e.childCol)} = ${P}.${q(e.parentCol)}${extra}`;
           const embedWhere = (e) => {
             const f = clausesFor(e.filters ?? [], (c) => `${C(e)}.${q(c)}`);
             return f.length ? ` AND ${f.join(" AND ")}` : "";
@@ -437,10 +442,9 @@ export function pgrestShim(sql, schema = "scm", opts = {}) {
           const selectList = [...baseCols.map((c) => `${P}.${q(c)}`)];
           for (const e of embeds) {
             if (e.toOne) {
-              const NA = (n) => q(`${e.alias}__${n.alias}`);
               const fields = [
                 ...e.cols.map((c) => `'${c}', ${A(e)}.${q(c)}`),
-                ...e.nested.map((n) => `'${n.alias}', json_build_object(${n.cols.map((c) => `'${c}', ${NA(n)}.${q(c)}`).join(", ")})`),
+                ...e.nested.map((n) => `'${n.alias}', ${nestedObj(e, n)}`),
               ];
               const obj = `json_build_object(${fields.join(", ")})`;
               /* LEFT and unmatched -> null, which is what PostgREST returns. */
@@ -448,14 +452,17 @@ export function pgrestShim(sql, schema = "scm", opts = {}) {
             } else {
               /* to-MANY: aggregate in a correlated subquery so the parent row
                  set is never multiplied. */
-              const obj = `json_build_object(${e.cols.map((c) => `'${c}', ${C(e)}.${q(c)}`).join(", ")})`;
+              const obj = `json_build_object(${[
+                ...e.cols.map((c) => `'${c}', ${C(e)}.${q(c)}`),
+                ...e.nested.map((n) => `'${n.alias}', ${nestedObj(e, n)}`),
+              ].join(", ")})`;
               selectList.push(`(SELECT COALESCE(json_agg(${obj}), '[]'::json) ${childFrom(e, embedWhere(e))}) AS ${A(e)}`);
             }
           }
           const joins = embeds.filter((e) => e.toOne)
             .flatMap((e) => [
               `${e.inner ? "JOIN" : "LEFT JOIN"} "${schema}".${q(e.table)} ${A(e)} ON ${A(e)}.${q(e.childCol)} = ${P}.${q(e.parentCol)}`,
-              ...e.nested.map((n) => `JOIN "${schema}".${q(n.table)} ${q(`${e.alias}__${n.alias}`)} ON ${q(`${e.alias}__${n.alias}`)}.${q(n.childCol)} = ${A(e)}.${q(n.parentCol)}`),
+              ...e.nested.map((n) => NJ(e, n, A(e))),
             ]);
           const allWhere = [
             ...clausesFor(parentFilters, (c) => `${P}.${q(c)}`),
