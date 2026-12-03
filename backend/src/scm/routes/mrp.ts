@@ -992,9 +992,6 @@ export async function computeMrp(
       if (byDate !== 0) return byDate;
       return (a.doc_no ?? '').localeCompare(b.doc_no ?? '');
     });
-    /* A PO raised from one of these lines (dedicated, company 1) is still on
-       order for this SKU: the row's PO Outstanding counts it, read before the
-       walk below draws the queues down. */
     const dedicatedOpen = rows.reduce((acc, r) =>
       acc + (dedicatedOpenByLine.get(r.id) ?? []).reduce((s, q) => s + q.qtyLeft, 0), 0);
 
