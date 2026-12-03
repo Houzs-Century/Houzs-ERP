@@ -396,8 +396,6 @@ export function FleetDay() {
           onDateChange={(iso) => setParam('date', iso)}
           byRegion={params.get('packing') === 'region'}
           onByRegionChange={(r) => setParam('packing', r ? 'region' : null)}
-          noLorryOnly={params.get('packingNoLorry') === '1'}
-          onNoLorryOnlyChange={(only) => setParam('packingNoLorry', only ? '1' : null)}
         />
       </div>
 

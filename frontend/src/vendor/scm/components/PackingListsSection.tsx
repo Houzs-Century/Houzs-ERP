@@ -41,20 +41,19 @@ const TONE_FOR: Record<string, 'neutral' | 'warning' | 'success'> = {
 };
 
 /* Owner 2026-12-03: print here By lorry OR By region like the Delivery Orders tab, and
-   reach DOs that have no lorry yet (By region lists every DO of the day). The date and
-   the switch are the page's URL state, owned by FleetDay and passed in. */
+   reach DOs that have no lorry yet: By region lists every DO of the day, lorry or not,
+   exactly like the Delivery Orders tab. The date and the switch are the page's URL
+   state, owned by FleetDay and passed in. */
 export function PackingListsSection(props: {
   date: string;
   warehouseId: string | null;
   onDateChange: (iso: string | null) => void;
   byRegion: boolean;
   onByRegionChange: (byRegion: boolean) => void;
-  noLorryOnly: boolean;
-  onNoLorryOnlyChange: (only: boolean) => void;
 }) {
-  const { date, warehouseId, byRegion, noLorryOnly } = props;
+  const { date, warehouseId, byRegion } = props;
   const query = usePackingLists({ date, warehouseId, scope: 'tms' });
-  const regionQuery = usePackingRegions({ date, unassignedOnly: noLorryOnly, enabled: byRegion, scope: 'tms' });
+  const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: byRegion, scope: 'tms' });
   const regions = regionQuery.data?.regions ?? [];
   const regionDos = regions.reduce((n, r) => n + r.do_count, 0);
   const scanSheets = usePackingScanStatus(date).data?.sheets;
@@ -173,12 +172,6 @@ export function PackingListsSection(props: {
             </button>
           ))}
         </div>
-        {byRegion && (
-          <label className="inline-flex items-center gap-1.5 text-[12px] text-ink-secondary">
-            <input type="checkbox" checked={noLorryOnly} onChange={(e) => props.onNoLorryOnlyChange(e.target.checked)} />
-            Only delivery orders without a lorry
-          </label>
-        )}
       </div>
       {print.error && <p role="alert" className="text-[12px] text-err">{print.error}</p>}
 

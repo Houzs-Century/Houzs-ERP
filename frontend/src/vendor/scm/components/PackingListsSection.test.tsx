@@ -31,14 +31,13 @@ vi.mock('../lib/packing-list-pdf', () => ({ generatePackingListsPdf: printAll, g
 
 const { PackingListsSection } = await import('./PackingListsSection');
 
-const handlers = { onDateChange: vi.fn(), onByRegionChange: vi.fn(), onNoLorryOnlyChange: vi.fn() };
-function renderSection(opts: { byRegion?: boolean; noLorryOnly?: boolean } = {}) {
+const handlers = { onDateChange: vi.fn(), onByRegionChange: vi.fn() };
+function renderSection(opts: { byRegion?: boolean } = {}) {
   return render(
     <PackingListsSection
       date="2026-08-26"
       warehouseId={null}
       byRegion={opts.byRegion ?? false}
-      noLorryOnly={opts.noLorryOnly ?? false}
       {...handlers}
     />,
   );
@@ -168,17 +167,15 @@ describe('PackingListsSection', () => {
     expect(new Set(seenScopes)).toEqual(new Set(['tms']));
   });
 
-  it('the switch, the date and the no-lorry filter report to the page that owns the URL', () => {
+  it('the switch reports to the page that owns the URL; By region never filters out lorried DOs', () => {
     state.data = { date: '2026-08-26', lists: [] };
     renderSection();
     expect(regionState.lastEnabled).toBe(false);
-    expect(screen.queryByLabelText(/Only delivery orders without a lorry/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /By region/ }));
     expect(handlers.onByRegionChange).toHaveBeenCalledWith(true);
     cleanup();
-    renderSection({ byRegion: true, noLorryOnly: true });
-    expect(regionState.lastUnassigned).toBe(true);
-    fireEvent.click(screen.getByLabelText(/Only delivery orders without a lorry/));
-    expect(handlers.onNoLorryOnlyChange).toHaveBeenCalledWith(false);
+    renderSection({ byRegion: true });
+    expect(regionState.lastUnassigned).toBe(false);
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 });
