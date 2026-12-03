@@ -89,7 +89,7 @@ import { collectBatchClaims, openBucketStock, drawBucketStock } from '../lib/bat
 import { loadSofaBatchStock } from '../lib/sofa-set-coverage';
 import { planSofaSets, type SofaPlan, type SofaSetLine, type SofaSetPoSupply } from '../lib/sofa-set-plan';
 import { WH_NONE, composite, loadCommittedShipments } from '../lib/committed-shipments';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { paginateAll, chunkIn, type PagedResult } from '../lib/paginate-all';
 import { isDocumentHeld } from '../lib/document-hold';
 import { returnedBySoItemForMrp } from '../lib/mrp-returned';
 import { MRP_DELIVERED_EMBED, compareDelivered, deliveredBySoItemFrom, readUnlinkedDoLines, type MrpDemandLine, type NettingCheck } from '../lib/mrp-delivered';
@@ -391,6 +391,9 @@ export type MrpResult = {
   };
 };
 
+/** One PO-line read per company, shared by the views of one snapshot refresh (key `po|<companyId>`). */
+export type MrpPoReads = Map<string, Promise<PagedResult<PoLineRow>>>;
+
 export type SoLineCoverage = { source: AllocSource; po: string | null; eta: string | null };
 
 export async function computeMrp(
@@ -402,6 +405,7 @@ export async function computeMrp(
     companyId: number | null | undefined;
     leadBuffers: LeadBuffers;
     nettingCheck?: boolean;
+    poReads?: MrpPoReads;
   },
 ): Promise<MrpResult> {
   const { catFilter, whFilter, includeUndated, companyId, leadBuffers } = opts;
@@ -440,7 +444,10 @@ export async function computeMrp(
     if (whFilter) q = q.eq('warehouse_id', whFilter);
     return q.order('item_code').order('warehouse_id').order('variant_key').order('company_id').range(from, to);
   }));
-  const poRawProm = eager(paginateAll<PoLineRow>((from, to) => scoped(sb
+  const poKey = `po|${companyId}`;
+  let poRead = opts.poReads?.get(poKey);
+  if (!poRead) {
+    poRead = paginateAll<PoLineRow>((from, to) => scoped(sb
     .from('purchase_order_items')
     .select(`
       item_code, item_group, variants, qty, received_qty, delivery_date,
@@ -450,7 +457,10 @@ export async function computeMrp(
     `)
     .not('po.status', 'in', PO_DEAD_SQL))
     .order('id')
-    .range(from, to)));
+    .range(from, to));
+    opts.poReads?.set(poKey, poRead);
+  }
+  const poRawProm = eager(opts.poReads ? poRead.then((r) => structuredClone(r)) : poRead);
 
   const leadBase = (await leadBaseProm)();
   const leadOverrides = (await leadOverridesProm)();
