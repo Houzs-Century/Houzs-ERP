@@ -40,6 +40,8 @@
 
    RE-RUN: inert. Keyed on the consumption still pointing at the FROM lot; once
    swapped the guard finds nothing to do and the script exits clean. */
+// PUBLIC repo: Actions logs are world-readable, so this guard redacts money in CI. MUST be the first import.
+import "./lib/public-log-guard.mjs";
 import postgres from 'postgres';
 
 const DSN = process.env.DATABASE_URL;
