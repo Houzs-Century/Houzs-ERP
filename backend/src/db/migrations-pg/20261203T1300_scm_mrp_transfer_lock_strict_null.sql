@@ -72,31 +72,6 @@ BEGIN
 END
 $grant$;
 
-CREATE OR REPLACE FUNCTION scm.fn_stock_transfer_apply block of
---           20261201T1700_scm_stock_transfer_per_lot.sql verbatim (it ignores strict_batch),
---           then: ALTER TABLE scm.stock_transfer_lines DROP COLUMN IF EXISTS batch_no;
---           (the column only records which batch an MRP-suggested line drew; dropping it loses
---           that note, never stock: the movements and lots carry the batch themselves).
---
--- A stock transfer line can name its batch, and then draws exactly that batch.
---
--- WHY
---   MRP now suggests moving stock between Houzs locations instead of buying (owner 2026-12-03).
---   The owner's rule: a sofa set arrives from ONE batch (one dye lot). fn_stock_transfer_apply's
---   payload batch only STEERS the OUT: the FIFO trigger drains that batch first and then falls
---   back to plain FIFO over any batch, so a short batch would silently complete the line from
---   another dye lot.
---
--- WHAT
---   1. scm.stock_transfer_lines.batch_no (nullable): the batch a line was picked from. Manual
---      transfers leave it NULL and behave exactly as before.
---   2. fn_stock_transfer_apply: a line with "strict_batch": true and a batch_no must have its OUT
---      consume exactly qty units of lots carrying that batch; anything else RAISEs, and the whole
---      call (every line, both sides) rolls back. Lines without the flag are unchanged.
---   No existing row is touched.
-
-ALTER TABLE scm.stock_transfer_lines ADD COLUMN IF NOT EXISTS batch_no text;
-
 CREATE OR REPLACE FUNCTION scm.fn_stock_transfer_apply(p_from_warehouse_id uuid, p_to_warehouse_id uuid, p_source_doc_id uuid, p_source_doc_no text, p_company_id bigint, p_performed_by uuid, p_lines jsonb)
  RETURNS integer
  LANGUAGE plpgsql
