@@ -69,7 +69,8 @@ import { pgrestIn } from './pgrest-in-list';
 import { timed } from '../../lib/step-timing';
 import { isDocumentHeld } from './document-hold';
 import { resolveLineWarehouseId, type SoWarehouseMasters } from './so-warehouse';
-import { bindHardBoundBatches, batchColumnTarget, loadHardBoundBatchInputs, type BatchBind, type HardBoundBatchInputs } from './hard-bound-batch-binding';
+import { customerContacted } from './contacted-orders';
+import { bindHardBoundBatches, batchColumnTarget, heldQtyOf, loadHardBoundBatchInputs, type BatchBind, type HardBoundBatchInputs } from './hard-bound-batch-binding';
 import { releaseSlicesOfDeadSoLines } from './release-so-po-allocations';
 
 /* Only the variant-bearing categories run bound. Owner 2026-08-10:
@@ -230,9 +231,9 @@ async function runSoStockAllocation(
     };
   }
   try {
-    const { data: orderRows, error: orderError } = await paginateAll<{ doc_no: string; status: string; on_hold: boolean | null; created_at: string; customer_delivery_date: string | null; amended_delivery_date: string | null; company_id: number | null; processing_date: string | null; sales_location: string | null; customer_state: string | null }>((from, to) => sb
+    const { data: orderRows, error: orderError } = await paginateAll<{ doc_no: string; status: string; on_hold: boolean | null; created_at: string; customer_delivery_date: string | null; amended_delivery_date: string | null; company_id: number | null; processing_date: string | null; sales_location: string | null; customer_state: string | null; delivery_message_status: string | null }>((from, to) => sb
       .from('mfg_sales_orders')
-      .select(`doc_no, status, created_at, customer_delivery_date, amended_delivery_date, company_id, on_hold, sales_location, customer_state, ${SO_PROCESSING_DATE_COLUMN}`)
+      .select(`doc_no, status, created_at, customer_delivery_date, amended_delivery_date, company_id, on_hold, sales_location, customer_state, delivery_message_status, ${SO_PROCESSING_DATE_COLUMN}`)
       .not('status', 'in', SO_TERMINAL_STATES_PGREST)
       .order('customer_delivery_date',  { ascending: true, nullsFirst: false })
       .order('created_at',              { ascending: true })
@@ -244,6 +245,7 @@ async function runSoStockAllocation(
       company_id: number | null;
       processing_date: string | null;
       sales_location?: string | null; customer_state?: string | null;
+      delivery_message_status?: string | null;
     }>;
     if (orders.length === 0) return { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0 };
     const orderByDoc = new Map(orders.map((o) => [o.doc_no, o]));
@@ -480,8 +482,7 @@ async function runSoStockAllocation(
         itemCode: l.item_code,
         category: serviceCodes.has(l.item_code) ? 'SERVICE' : null,
       })) continue;
-      const returnedBack = companyByDoc.get(l.doc_no) === HARD_BOUND_COMPANY_ID ? (returnedBySoItem.get(l.id) ?? 0) : 0;
-      const remaining = Number(l.qty ?? 0) - (deliveredBySoItem.get(l.id) ?? 0) + returnedBack;
+      const remaining = Number(l.qty ?? 0) - (deliveredBySoItem.get(l.id) ?? 0) + (returnedBySoItem.get(l.id) ?? 0);
       if (remaining <= 0) continue;
       const variant_key = computeVariantKey(l.item_group ?? null, l.variants ?? null);
       const whId = lineWarehouseOf(l);
@@ -567,6 +568,8 @@ async function runSoStockAllocation(
        and accessories are common stock: pooling them is correct and is what
        the floor already expects, so they must NOT be diverted. */
     const isC1 = (docNo: string): boolean => companyByDoc.get(docNo) === HARD_BOUND_COMPANY_ID;
+    const contactedDoc = (docNo: string): boolean =>
+      customerContacted(companyByDoc.get(docNo) ?? null, orderByDoc.get(docNo)?.delivery_message_status ?? null);
     const boundNeeds = needs.filter((n) => isHardBoundLine(n.group, n.item_code));
     const c2BoundIds = new Set([
       ...boundNeeds.filter((n) => !isC1(n.doc_no)).map((n) => n.id),
@@ -625,6 +628,7 @@ async function runSoStockAllocation(
               id: n.id, docNo: n.doc_no, deliveryDate: rankDate(n.id, n.doc_no) || null,
               itemCode: n.item_code, variantKey: n.vk, warehouseId: n.whId, need: n.need,
               ownBatches: ownBatchesOf(n.id), currentBatch: n.curBatch,
+              heldQty: heldQtyOf(n.current, n.curReady, contactedDoc(n.doc_no)),
               poQty: poQtyOf(n.id),
               migratedQty: hbInputs?.migratedBySoItem.get(n.id)?.qty ?? 0,
               migratedBatch: hbInputs?.migratedBySoItem.get(n.id)?.poNumber ?? null,
@@ -659,6 +663,17 @@ async function runSoStockAllocation(
         left -= take;
       }
     }
+    const heldGot = new Map<string, number>();
+    for (const n of needs) {
+      if (targetById.has(n.id) || allocGated.has(n.doc_no) || !warehouseCanPromise(n.whId, nonSellingIds)) continue;
+      if (isC1(n.doc_no) && isHardBoundLine(n.group, n.item_code)) continue;
+      const keep = Math.min(heldQtyOf(n.current, n.curReady, contactedDoc(n.doc_no)), n.need);
+      const avail = remaining.get(n.bucket) ?? 0;
+      const take = Math.min(keep, avail);
+      if (take <= 0) continue;
+      remaining.set(n.bucket, avail - take);
+      heldGot.set(n.id, take);
+    }
     for (const n of needs) {
       if (targetById.has(n.id)) continue;
       if (allocGated.has(n.doc_no)) {
@@ -686,12 +701,14 @@ async function runSoStockAllocation(
         targetById.set(n.id, { status: 'PENDING', qtyReady: 0 });
         continue;
       }
+      const pre = heldGot.get(n.id) ?? 0;
       const avail = remaining.get(n.bucket) ?? 0;
-      const take = Math.max(0, Math.min(avail, n.need));
+      const take = Math.max(0, Math.min(avail, n.need - pre));
       if (take > 0) remaining.set(n.bucket, avail - take);
-      targetById.set(n.id, take >= n.need
+      const got = pre + take;
+      targetById.set(n.id, got >= n.need
         ? { status: 'READY', qtyReady: n.need }
-        : take > 0 ? { status: 'PARTIAL', qtyReady: take } : { status: 'PENDING', qtyReady: 0 });
+        : got > 0 ? { status: 'PARTIAL', qtyReady: got } : { status: 'PENDING', qtyReady: 0 });
     }
 
     const batchTargetByLine = new Map<string, string | null>();
@@ -725,6 +742,7 @@ async function runSoStockAllocation(
                 lines: g.map((s) => ({
                   id: s.id, itemCode: s.item_code, variantKey: s.variant_key, need: s.need,
                   ownBatches: ownBatchesOf(s.id), currentBatch: s.curBatch,
+                  heldQty: heldQtyOf(s.current, s.curReady, contactedDoc(s.doc_no)),
                   poQty: poQtyOf(s.id),
                 })),
               };
