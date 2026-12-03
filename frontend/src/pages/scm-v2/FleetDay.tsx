@@ -390,7 +390,13 @@ export function FleetDay() {
             </section>
           </div>
         )}
-        <PackingListsSection date={date} warehouseId={warehouseId || null} />
+        <PackingListsSection
+          date={date}
+          warehouseId={warehouseId || null}
+          onDateChange={(iso) => setParam('date', iso)}
+          byRegion={params.get('packing') === 'region'}
+          onByRegionChange={(r) => setParam('packing', r ? 'region' : null)}
+        />
       </div>
 
       {mapOpen && (

@@ -866,6 +866,23 @@ export async function computeMrp(
       ?? (d as unknown as Record<string, string | null>).allocatedBatchNo ?? null,
     remainingQty: effQtyOf(d),
   })));
+  /* STICKY POOL, AS THE STORED ALLOCATOR (owner 2026-12-02; HC-SO-002297). A
+     pooled line already READY / PARTIAL keeps its units across sweeps, so the
+     allocator (so-stock-allocation.ts, "STICKY POOL") never hands them to an
+     earlier-dated order. This walk re-shared the bucket by date instead, so the
+     SO line read READY from units the allocator keeps for another order and
+     the order never advanced. Its held units are now a claim like a batch lock.
+     Company 1 only: 2990's MRP stays as it was (owner). */
+  if (boundCompany) {
+    for (const d of demand) {
+      if (isHardBoundLine(d.item_group, d.item_code) || batchClaims.qtyByLine.has(d.id)) continue;
+      const held = Math.min(heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null), effQtyOf(d));
+      if (held <= 0) continue;
+      const key = bucketOf(d.warehouse_id ?? null, d.item_code, variantKeyOf(d.item_group, d.variants));
+      batchClaims.qtyByLine.set(d.id, held);
+      batchClaims.qtyByBucket.set(key, (batchClaims.qtyByBucket.get(key) ?? 0) + held);
+    }
+  }
 
   const supplierNameById = new Map<string, string>();
   if (poSupplierIds.size > 0) {

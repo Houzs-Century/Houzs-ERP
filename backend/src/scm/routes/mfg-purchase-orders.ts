@@ -1712,7 +1712,6 @@ mfgPurchaseOrders.post('/from-sos', async (c) => {
     json: (b, status) => ({ status: status ?? 200, body: b as Record<string, unknown> }),
   });
   settleFromSosForMrp(c, activeCompanyId(c) ?? null, out);
-  if (out.body.error === 'so_has_po') markIdempotencyNoWrite(c);
   return c.json(out.body, out.status as 201);
 });
 

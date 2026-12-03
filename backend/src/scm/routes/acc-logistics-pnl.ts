@@ -28,8 +28,6 @@ import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { dateOrNull } from '../lib/date-coerce';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
-import { withCopiesOf } from '../../acc/expense-estimates';
-import { LOGISTICS_COSTS } from '../lib/department-units';
 import { delivererOf, monthOf, regionOfDo, type LogisticsDo, type RegionCode } from '../lib/logistics-cost';
 import {
   AREAS, MAX_SPREAD, addMonths, areaOf, buildLogisticsPnl, incomeLines, isAreaKey, monthsBetween, pnlAccountsOf, rateOf,
@@ -65,14 +63,14 @@ export const logisticsPnlHandler = async (c: any): Promise<Response> => {
   const from = dateOrNull(c.req.query('from')) ?? monthStart(today);
   const to = dateOrNull(c.req.query('to')) ?? monthEnd(today);
   if (from > to) return c.json({ error: 'bad_range', message: 'The From date is after the To date.' }, 400);
-  const r = await loadLogisticsPnl(c, co.companyId, from, to, []);
+  const r = await loadLogisticsPnl(c, co.companyId, from, to, true);
   return r.ok ? c.json(r.body) : r.res;
 };
 
 /** The Logistics P&L for [from, to] and the Other Debtor bill lines it read — the
-    route's reply, and what the Department P&L's Operation view builds on. `estimates`: the
-    Department P&L's estimate copies (acc/expense-estimates.ts estimateLines; owner 2026-12-02),
-    kept out of the rows and added up per month by cost row in `estimated`; none on its own report. */
+    route's reply, and what the Department P&L's Operation sheet and in-house trips build on.
+    `spread`: upkeep and road tax over their months (this report), else in the month booked (the
+    Department P&L, owner 2026-12-03: as the books take them). */
 export type LogisticsPnlLoad = { ok: true; body: LogisticsPnlBody; billLines: BillLine[] } | { ok: false; res: Response };
 export type LogisticsPnlBody = ReturnType<typeof buildLogisticsPnl> & {
   tripsProblem: string | null; fairsProblem: string | null; perMonth: LogisticsPnlMonth[];
@@ -82,11 +80,9 @@ export type LogisticsPnlBody = ReturnType<typeof buildLogisticsPnl> & {
 export type LogisticsPnlMonth = {
   month: string; rows: ReturnType<typeof buildLogisticsPnl>['rows']; dos: ReturnType<typeof buildLogisticsPnl>['dos'];
   cost: ReturnType<typeof buildMonthCost>; costTotalSen: number; fairs: FairBlock[]; noFair: { lines: number; sen: number };
-  estimated: Record<string, number>;
 };
-const COST_ROWS: ReadonlySet<string> = new Set(LOGISTICS_COSTS.map((x) => x.key));
 
-export async function loadLogisticsPnl(c: any, companyId: number, from: string, to: string, estimates: readonly Leg[]): Promise<LogisticsPnlLoad> {
+export async function loadLogisticsPnl(c: any, companyId: number, from: string, to: string, spread: boolean): Promise<LogisticsPnlLoad> {
   const no = (res: Response) => ({ ok: false as const, res });
   const sb = c.get('supabase');
   const wholeFrom = monthStart(from);
@@ -117,7 +113,7 @@ export async function loadLogisticsPnl(c: any, companyId: number, from: string, 
   if (rateRes.error) return no(fail(c, 'area rates', rateRes.error.message));
   const rates = new Map(((rateRes.data ?? []) as Row[]).map((r) => [String(r.area), r.rate_sen == null ? null : Number(r.rate_sen)] as const));
 
-  const spreadFrom = `${addMonths(monthOf(wholeFrom), -(MAX_SPREAD - 1))}-01`;
+  const spreadFrom = spread ? `${addMonths(monthOf(wholeFrom), -(MAX_SPREAD - 1))}-01` : wholeFrom;
   const legsRes = await chunkIn<Row>(accounts.all, (b, lo, hi) => sb.from('v_gl_entries')
     .select('line_id, account_code, account_name, entry_date, debit_sen, credit_sen, posted, reversed, reversed_by_je, opening, notes, je_no, source_type, source_doc_no, party_name')
     .eq('company_id', companyId).in('account_code', b).gte('entry_date', spreadFrom).lte('entry_date', wholeTo)
@@ -231,15 +227,6 @@ export async function loadLogisticsPnl(c: any, companyId: number, from: string, 
   const charged = new Set(read.charges.map((ch) => String(ch.do_id)));
 
   const range = monthsBetween(from, to);
-  const mine = new Set(accounts.all);
-  const copies = estimates.filter((l) => mine.has(l.accountCode));
-  const copySpreads = withCopiesOf(spreadMonths, copies);
-  const estimatedFor = (f: string, t: string): Record<string, number> => (copies.length === 0 ? {} : Object.fromEntries(
-    buildLogisticsPnl({
-      from: f, to: t, dos: [], doIncomeBp: setup.doIncomeBp, fairs: [], fairIncomeBp: setup.fairIncomeBp,
-      income: [], trips: [], legs: copies, accounts, spreadMonths: copySpreads, ownTrips: 0,
-    }).rows.filter((x) => COST_ROWS.has(x.key) && (x.totalSen ?? 0) !== 0).map((x) => [x.key, x.totalSen ?? 0] as const),
-  ));
   const pnlFor = (f: string, t: string) => {
     const ms = monthsBetween(f, t);
     return buildLogisticsPnl({
@@ -250,7 +237,7 @@ export async function loadLogisticsPnl(c: any, companyId: number, from: string, 
       fairIncomeBp: setup.fairIncomeBp,
       income: incomeLines(billLines, ms, accounts.income),
       trips: trips.filter((x) => x.day >= f && x.day <= t),
-      legs, accounts, spreadMonths,
+      legs, accounts, spreadMonths, spread,
       ownTrips: ownTripsIn(read.dos.filter((d) => d.day >= f && d.day <= t)),
     });
   };
@@ -282,7 +269,6 @@ export async function loadLogisticsPnl(c: any, companyId: number, from: string, 
     return {
       month: m, rows: p.rows, dos: p.dos, cost, costTotalSen: monthCostTotal(cost),
       fairs: fairBlocks, noFair: { lines: noFair.length, sen: noFair.reduce((s, l) => s + Number(l.amount_sen ?? 0), 0) },
-      estimated: estimatedFor(f, t),
     };
   });
   return {
