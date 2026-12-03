@@ -66,6 +66,8 @@ import { canonicalVariantKey, computeVariantKey, buildVariantSummary, isServiceL
 import { supabaseAuth } from '../middleware/auth';
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { activeCompanyId } from '../lib/companyScope';
+import { canWriteScmConfig } from '../lib/houzs-perms';
+import { loadMrpHoldSos, saveMrpHoldSos } from '../lib/mrp-hold-list';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { resolveLineWarehouseId, type SoWarehouseMasters } from '../lib/so-warehouse';
 import {
@@ -1567,14 +1569,30 @@ mrp.get('/', async (c) => {
   }
   const companyId = activeCompanyId(c);
   try {
+    const holdSoDocNos = await loadMrpHoldSos(c.env.DB, companyId ?? null).catch((e: unknown) => {
+      console.warn(`[mrp] hold list unreadable: ${e instanceof Error ? e.message : String(e)}`);
+      return [] as string[];
+    });
     if (isDefaultMrpView(catFilter, whFilter, includeUndated)) {
       const snap = await readMrpSnapshot(sb, companyId);
-      if (snap) return c.json({ ...snap.result, computedAt: snap.computedAt, stored: true });
+      if (snap) return c.json({ ...snap.result, holdSoDocNos, computedAt: snap.computedAt, stored: true });
     }
     const result = await computeMrp(sb, { catFilter, whFilter, includeUndated, companyId, leadBuffers: await loadLeadBuffers(c.env.DB), nettingCheck: c.req.query('nettingCheck') === '1' });
-    return c.json({ ...result, computedAt: new Date().toISOString(), stored: false });
+    return c.json({ ...result, holdSoDocNos, computedAt: new Date().toISOString(), stored: false });
   } catch (e) {
     return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
+  }
+});
+
+mrp.put('/hold-list', async (c) => {
+  if (!canWriteScmConfig(c)) return c.json({ error: 'forbidden', reason: 'missing_scm_config_write' }, 403);
+  let body: { soDocNos?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  if (!Array.isArray(body.soDocNos)) return c.json({ error: 'invalid_body', reason: 'soDocNos must be a list' }, 400);
+  try {
+    return c.json({ soDocNos: await saveMrpHoldSos(c.env.DB, activeCompanyId(c) ?? null, body.soDocNos) });
+  } catch (e) {
+    return c.json({ error: 'save_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
 });
 

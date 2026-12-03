@@ -45,7 +45,7 @@ const emptyResp = (over: Partial<MrpResponse>): MrpResponse => ({
   ...over,
 });
 
-const NO_FILTERS = { dateFrom: '', dateTo: '', dateBasis: 'delivery' as const, onlyShort: false, search: '' };
+const NO_FILTERS = { dateFrom: '', dateTo: '', dateBasis: 'delivery' as const, onlyShort: false, search: '', hideStockCheck: false, holdSoDocNos: [] as string[] };
 const views = mrpViews(undefined);
 const viewOf = (v: string) => views.find((x) => x.value === v)!;
 
@@ -199,6 +199,22 @@ describe('computeTabModels — grouping, filters, whole set', () => {
   test('mattress groups by SKU: one group per item code, ALL rows (never a page)', () => {
     const { displayModels } = computeTabModels(data, viewOf('mattress'), NO_FILTERS);
     expect(displayModels.map((g) => g.itemCode).sort()).toEqual(['MATT-A', 'MATT-B']);
+  });
+
+  test('hide-stock-check drops the guide-list line and any added SO, and counts them', () => {
+    const short = (soItemId: string, soDocNo: string) => line({ soItemId, soDocNo, source: 'shortage', shortageQty: 1 });
+    const bed = emptyResp({ skus: [sku({
+      itemCode: 'CODY-(Q)', category: 'BEDFRAME', qtyNeeded: 3, stock: 0, shortage: 3,
+      lines: [short('guide', 'HC-SO-002995'), short('added', 'HC-SO-2612-777'), short('today', 'HC-SO-2612-001')],
+    })] });
+    const run = (hideStockCheck: boolean, holdSoDocNos: string[]) => {
+      const out = computeTabModels(bed, viewOf('bedframe'), { ...NO_FILTERS, hideStockCheck, holdSoDocNos });
+      return { docs: out.viewSkus.flatMap((s) => s.lines.map((l) => l.soDocNo)), shortage: out.viewSkus[0]!.shortage, count: out.stockCheckLines };
+    };
+
+    expect(run(true, [])).toEqual({ docs: ['HC-SO-2612-777', 'HC-SO-2612-001'], shortage: 2, count: 1 });
+    expect(run(true, ['hc-so-2612-777'])).toEqual({ docs: ['HC-SO-2612-001'], shortage: 1, count: 2 });
+    expect(run(false, ['HC-SO-2612-777'])).toEqual({ docs: ['HC-SO-002995', 'HC-SO-2612-777', 'HC-SO-2612-001'], shortage: 3, count: 2 });
   });
 
   test('only-shortages keeps just the short group; search narrows by code', () => {
