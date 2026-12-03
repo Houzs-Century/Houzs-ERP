@@ -41,10 +41,6 @@ export function estimateCells(byMonth: Readonly<Record<string, number>> | undefi
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** The hover text of a department's expenses on All, holding `sen` of estimates. */
-export const allEstimateText = (sen: number): string =>
-  `Includes ${fmtSenPlain(sen)} of estimates, not posted: monthly costs with nothing recorded yet, at last month's amount.`;
-
 /** What an estimate's line behind a figure says. */
 export const estimateLineText = (ym: string): string =>
   `Estimate, not posted: nothing recorded for ${monthName(ym)} yet, so ${monthName(monthBefore(ym))}'s figure stands`;
