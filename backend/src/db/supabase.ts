@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Env } from "../types";
 import { recordStep } from "../lib/step-timing";
+import { countRestBytes } from "../lib/rest-egress";
 
 
 function requireConfig(env: Env): { url: string; serviceKey: string } {
@@ -28,7 +29,7 @@ async function retryingFetch(input: RequestInfo | URL, init?: RequestInit): Prom
         await new Promise((r) => setTimeout(r, 300 + i * 500));
         continue;
       }
-      return res;
+      return countRestBytes(res, input instanceof Request ? input.url : String(input), method, new Date());
     } catch (e) {
       lastErr = e;
       if (i < REST_RETRIES) {

@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import type { Env } from "../types";
+import { callerPath, withEgressCaller } from "../lib/rest-egress";
 import { dbTotals, stepTimingEntries, withStepTiming, type StepMark } from "../lib/step-timing";
 
 
@@ -21,7 +22,7 @@ export const requestLog: MiddlewareHandler<{ Bindings: Env }> = async (c, next) 
   c.set("requestId", id);
   const t0 = Date.now();
   const marks: StepMark[] = [];
-  await withStepTiming(marks, () => next());
+  await withStepTiming(marks, () => withEgressCaller(callerPath(c.req.method, new URL(c.req.url).pathname), () => next()));
   const ms = Date.now() - t0;
   const db = dbTotals(marks);
   try {
