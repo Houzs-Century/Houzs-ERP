@@ -1,0 +1,112 @@
+// ----------------------------------------------------------------------------
+// fairForecastMonths.ts — the fairs' forecast by the month each fair starts:
+// the Forecast P&L's Performance view (owner 2026-12-03: 我的 forecast P&L 也可能
+// 需要分 actual 和 performance， performance 就是根据 project 的).
+//
+// Each live event of the company (not archived, not cancelled) starting in the
+// range is read the way Project Overview reads it (services/eventLayers.ts): its
+// own figures, else its typed forecast, else the last same-organiser-venue-and-
+// brand event's actual. Its lines are added up under the month it starts in; a
+// fair across two months counts in its first, as Project Overview groups them.
+//
+// Reads env.DB (the D1-compatible connection over the same Postgres), as the
+// event page and Project Overview do. Company scope: every read names the company.
+// ----------------------------------------------------------------------------
+
+import type { Env } from '../types';
+import { pnlAndLinesForProjects } from './eventPnlBatch';
+import { readForecasts } from './eventForecastLoad';
+import { lastEventsOf } from './eventForecast';
+import { layerEvent, type EventLayered, type LayerProject } from './eventLayers';
+import { LEDGER_COST_CATEGORIES } from './projects';
+import type { FairLineKey, FairMonth } from '../scm/shared/forecast-pnl';
+
+type ProjectRow = LayerProject & { code: string | null; total_sales: number | string | null };
+
+const toSen = (rm: number): number => Math.round(rm * 100);
+
+/** One event's lines in sen, as Project Overview's figures read them (the layered
+    lines, the column's own service revenue and cost of other goods). */
+export function fairLinesOf(e: EventLayered<LayerProject>): Record<FairLineKey, number> {
+  const v = (k: keyof EventLayered<LayerProject>['layers']['lines']): number => toSen(e.layers.lines[k].amount);
+  return {
+    sales: v('sales'),
+    service: toSen(e.own.col.serviceRevenue),
+    cogs_matt_sofa: v('cogs_matt_sofa'),
+    cogs_bedframe: v('cogs_bedframe'),
+    cogs_accessories: v('cogs_accessories'),
+    cogs_other: toSen(e.own.col.cogs.other),
+    rental: v('rental'),
+    setup: v('setup'),
+    transport_fee: v('transport_fee'),
+    transport_setup_dismantle: v('transport_setup_dismantle'),
+    commission: v('commission'),
+    merchandise: v('merchandise'),
+    others: v('others'),
+  };
+}
+
+/** The month an event counts in: the month it starts, 'YYYY-MM', or null without a start. */
+export const startMonthOf = (start: string | null): string | null => {
+  const m = String(start ?? '').slice(0, 7);
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? m : null;
+};
+
+/** The events' lines added up by start month, months with no event left out, in order. */
+export function addUpFairMonths(events: ReadonlyArray<{ start_date: string | null; lines: Record<FairLineKey, number>; estimated: boolean }>): FairMonth[] {
+  const byMonth = new Map<string, FairMonth>();
+  for (const e of events) {
+    const month = startMonthOf(e.start_date);
+    if (!month) continue;
+    const m = byMonth.get(month) ?? { month, events: 0, estimated: 0, amounts: {} };
+    m.events += 1;
+    if (e.estimated) m.estimated += 1;
+    for (const [k, sen] of Object.entries(e.lines) as Array<[FairLineKey, number]>) m.amounts[k] = (m.amounts[k] ?? 0) + sen;
+    byMonth.set(month, m);
+  }
+  return [...byMonth.values()].sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
+}
+
+/** The company's fairs starting from `from` to `to` (YYYY-MM, both included), by month.
+    A failed read says why. */
+export async function fairForecastByMonth(
+  env: Env, companyId: number, from: string, to: string, today: string,
+): Promise<{ ok: true; months: FairMonth[] } | { ok: false; reason: string }> {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT p.id, p.company_id, p.code, p.brand, p.organizer, p.venue, p.start_date, p.end_date,
+              (SELECT f.total_sales FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS total_sales,
+              COALESCE((SELECT SUM(l.amount) FROM project_finance_lines l
+                         WHERE l.project_id = p.id AND l.archived_at IS NULL AND l.kind = 'income'), 0) AS income
+         FROM projects p
+        WHERE p.company_id = ? AND p.archived_at IS NULL AND COALESCE(p.status, '') <> 'cancelled'`,
+    ).bind(companyId).all<ProjectRow>();
+    const all: ProjectRow[] = rows.results.map((p) => ({ ...p, id: Number(p.id), company_id: p.company_id == null ? null : Number(p.company_id) }));
+    const inRange = all.filter((p) => {
+      const m = startMonthOf(p.start_date);
+      return m != null && m >= from && m <= to;
+    });
+    if (inRange.length === 0) return { ok: true, months: [] };
+    const lastOf = lastEventsOf(all);
+    const needed = new Map<number, ProjectRow>();
+    for (const p of inRange) {
+      needed.set(p.id, p);
+      const last = lastOf.get(p.id);
+      if (last) needed.set(last.id, last);
+    }
+    const [read, forecasts] = await Promise.all([
+      pnlAndLinesForProjects(env, [...needed.values()].map((p) => ({ id: p.id, brand: p.brand, total_sales: p.total_sales })), companyId, LEDGER_COST_CATEGORIES),
+      readForecasts(env.DB, inRange.map((p) => p.id), companyId),
+    ]);
+    if (!read.ok) return { ok: false, reason: `the fairs' figures: ${read.reason}` };
+    const events: Array<{ start_date: string | null; lines: Record<FairLineKey, number>; estimated: boolean }> = [];
+    for (const p of inRange) {
+      const got = layerEvent(p, { pnls: read.byId, forecasts, lastOf, today });
+      if (!got) return { ok: false, reason: `no figures for event ${p.code ?? p.id}` };
+      events.push({ start_date: p.start_date, lines: fairLinesOf(got), estimated: got.layers.estimated });
+    }
+    return { ok: true, months: addUpFairMonths(events) };
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+  }
+}
