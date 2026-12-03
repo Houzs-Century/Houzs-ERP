@@ -101,4 +101,31 @@ export function settleFromSosForMrp(
   if (out.body.error === 'mrp_plan_stale' || out.body.error === 'mrp_plan_check_failed') {
     markIdempotencyNoWrite(c);
   }
+  const line = fromSosOutcomeLog(out);
+  if (line) console.warn(line);
+}
+
+const logList = (v: unknown): string =>
+  Array.isArray(v) ? v.slice(0, 10).map((x) => String(x)).join(',') : '';
+
+/** The log line for a POST /from-sos that created no PO, else null: the refusal
+ *  code with the PO numbers, Sales Order or item codes it named, or the dropped
+ *  buckets of a 201 that created nothing. */
+export function fromSosOutcomeLog(out: { status: number; body: Record<string, unknown> }): string | null {
+  const body = out.body;
+  if (out.status >= 400) {
+    const parts = [`[po-from-sos] refused ${out.status} ${typeof body.error === 'string' ? body.error : 'unknown'}`];
+    if (logList(body.poNumbers)) parts.push(`pos=${logList(body.poNumbers)}`);
+    if (typeof body.soDocNo === 'string') parts.push(`so=${body.soDocNo}`);
+    if (logList(body.itemCodes)) parts.push(`items=${logList(body.itemCodes)}`);
+    if (Array.isArray(body.soItemIds)) parts.push(`lines=${body.soItemIds.length}`);
+    return parts.join(' ');
+  }
+  if (out.status === 201 && Number(body.total ?? 0) === 0) {
+    const dropped = Array.isArray(body.dropped)
+      ? body.dropped.slice(0, 10).map((d) => String((d as { reason?: unknown }).reason ?? '')).join(',')
+      : '';
+    return `[po-from-sos] created 0${dropped ? ` dropped=${dropped}` : ''}`;
+  }
+  return null;
 }
