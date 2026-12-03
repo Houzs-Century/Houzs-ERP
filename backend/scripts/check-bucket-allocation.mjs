@@ -45,7 +45,7 @@ try {
   notice(`BUCKET ${ITEM} — company ${CO}: ${lines.length} open lines`);
   console.log("\nON HAND\twarehouse\ttype\tvariant\tqty");
   for (const b of bal) console.log(["", b.code, b.type, b.vk || "(blank)", b.qty].join("\t"));
-  console.log("\nLINES\tSO\tSO status\tprocessed\ton hold\teff date\twarehouse\tqty\tdelivered\tstock\theld\tbatch\tline updated");
+  console.log("\nLINES\tSO\tSO status\tprocessed\ton hold\teff date\tline date\tline overridden\twarehouse\tqty\tdelivered\tstock\theld\tbatch\tline updated");
   for (const l of lines) {
     console.log(["", l.doc_no, l.so_status, l.processed, l.on_hold, l.eff_date ?? "-", l.line_date ?? "-", l.line_overridden, l.wh ?? "-", l.qty, l.delivered, l.stock_status, l.held, l.batch ?? "-", l.line_updated].join("\t"));
   }
