@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { useSaveMrpHoldList } from '../../vendor/scm/lib/mrp-queries';
-import { STOCK_CHECK_LINE_COUNT, parseHoldSoText } from './mrp-stock-check-hold';
+import { parseHoldSoText } from './mrp-stock-check-hold';
 import styles from './Mrp.module.css';
 
 /** Edits the extra SO numbers held off the MRP ordering list (owner 2026-12-03). */
@@ -15,7 +15,7 @@ export function MrpHoldListDialog({ soDocNos, onClose }: { soDocNos: readonly st
       <div className={styles.dialog} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <h2 className={styles.dialogTitle}>Stock-check orders</h2>
         <p className={styles.dialogBody}>
-          The {STOCK_CHECK_LINE_COUNT} lines on the 3 Dec 2026 stock-check list are always held. Add any
+          The orders on the 3 Dec 2026 stock-check list are always held. Add any
           other sales order here, one SO number per line, to hold the whole order as well. Held orders
           are hidden while <strong>Hide stock-check orders</strong> is ticked; nothing else about them changes.
         </p>

@@ -54,8 +54,6 @@ const STOCK_CHECK_LINES: ReadonlyArray<readonly [soDocNo: string, itemCode: stri
 const lineKey = (soDocNo: string, itemCode: string): string => `${norm(soDocNo)}|${norm(itemCode)}`;
 const STOCK_CHECK_KEYS = new Set(STOCK_CHECK_LINES.map(([so, code]) => lineKey(so, code)));
 
-export const STOCK_CHECK_LINE_COUNT = STOCK_CHECK_KEYS.size;
-
 /** Turns the editable list's text (one SO number per line, commas allowed) into SO numbers. */
 export const parseHoldSoText = (text: string): string[] =>
   [...new Set(text.split(/[\s,;]+/).map(norm).filter(Boolean))];
