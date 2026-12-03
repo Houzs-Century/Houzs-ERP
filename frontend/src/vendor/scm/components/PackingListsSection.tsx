@@ -25,9 +25,11 @@ import { Printer, QrCode, PackageCheck } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { Badge } from '../../../components/Badge';
 import { DataTable, type Column } from '../../../components/DataTable';
-import { usePackingLists, type PackingListRow } from '../lib/packing-list-queries';
+import { usePackingLists, usePackingRegions, usePackingScanStatus, type PackingListRow } from '../lib/packing-list-queries';
 import { rollupDeliveryStatus, rollupLabel, fmtM3 } from '../lib/packing-list-model';
 import { usePackingPrint } from './usePackingPrint';
+import { DateField } from './DateField';
+import { DoPackingRegionsTable } from './DoPackingRegionsTable';
 import { fmtDate } from '../../../../../shared/src/vendor/shared/format';
 
 const TONE_FOR: Record<string, 'neutral' | 'warning' | 'success'> = {
@@ -38,12 +40,31 @@ const TONE_FOR: Record<string, 'neutral' | 'warning' | 'success'> = {
   Delivered: 'success',
 };
 
-export function PackingListsSection(props: { date: string; warehouseId: string | null }) {
-  const { date, warehouseId } = props;
+/* Owner 2026-12-03: print here By lorry OR By region like the Delivery Orders tab, and
+   reach DOs that have no lorry yet: By region lists every DO of the day, lorry or not,
+   exactly like the Delivery Orders tab. The date and the switch are the page's URL
+   state, owned by FleetDay and passed in. */
+export function PackingListsSection(props: {
+  date: string;
+  warehouseId: string | null;
+  onDateChange: (iso: string | null) => void;
+  byRegion: boolean;
+  onByRegionChange: (byRegion: boolean) => void;
+}) {
+  const { date, warehouseId, byRegion } = props;
   const query = usePackingLists({ date, warehouseId, scope: 'tms' });
+  const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: byRegion, scope: 'tms' });
+  const regions = regionQuery.data?.regions ?? [];
+  const regionDos = regions.reduce((n, r) => n + r.do_count, 0);
+  const scanSheets = usePackingScanStatus(date).data?.sheets;
   const [qrOpen, setQrOpen] = useState<Set<string>>(new Set());
   const lists = query.data?.lists ?? [];
   const print = usePackingPrint(date, 'tms');
+  const nr = regions.length;
+  const kinds: Array<{ region: boolean; label: string; badge: string | null }> = [
+    { region: false, label: 'By lorry', badge: query.data ? String(lists.length) : null },
+    { region: true, label: 'By region', badge: regionQuery.data ? `${regionDos} DO` : null },
+  ];
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const toggleQr = (tripId: string) =>
@@ -103,20 +124,68 @@ export function PackingListsSection(props: { date: string; warehouseId: string |
         <PackageCheck size={14} strokeWidth={1.75} />
         <span className="text-[13px] font-semibold text-ink">Packing lists</span>
         <span className="text-[11.5px] text-ink-muted">
-          One per lorry per day. Part A picks by category; Part B loads the last customer first.
+          {byRegion
+            ? 'One per region per day, every delivery order whether or not it has a lorry. Picks by category.'
+            : 'One per lorry per day. Part A picks by category; Part B loads the last customer first.'}
         </span>
         <span className="flex-1" />
-        <Button
-          variant="primary"
-          icon={<Printer size={13} />}
-          disabled={print.busy || lists.length === 0}
-          onClick={() => print.all(lists, 'print')}
-        >
-          {print.busy ? 'Preparing…' : `Print all for ${fmtDate(date)}`}
-        </Button>
+        {byRegion ? (
+          <Button
+            variant="primary"
+            icon={<Printer size={13} />}
+            disabled={print.busy || nr === 0}
+            onClick={() => print.regions(regions, 'print')}
+          >
+            {print.busy ? 'Preparing…' : `Print all ${nr} ${nr === 1 ? 'region' : 'regions'} for ${fmtDate(date)}`}
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            icon={<Printer size={13} />}
+            disabled={print.busy || lists.length === 0}
+            onClick={() => print.all(lists, 'print')}
+          >
+            {print.busy ? 'Preparing…' : `Print all for ${fmtDate(date)}`}
+          </Button>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="rounded-md border border-border bg-surface">
+          <DateField
+            value={date}
+            onChange={(iso) => props.onDateChange(iso || null)}
+            aria-label="Packing list date"
+            className="border-0 bg-transparent px-2 py-1.5 text-[13px] font-semibold text-ink"
+          />
+        </div>
+        <div role="group" aria-label="Kind of packing list" className="inline-flex rounded-md border border-border bg-surface p-0.5">
+          {kinds.map((k) => (
+            <button
+              key={k.label}
+              type="button"
+              aria-pressed={byRegion === k.region}
+              onClick={() => props.onByRegionChange(k.region)}
+              className={`inline-flex items-center gap-1.5 rounded px-3 py-1 text-[12px] font-semibold ${byRegion === k.region ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink'}`}
+            >
+              {k.label}
+              {k.badge && <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${byRegion === k.region ? 'bg-white/20' : 'bg-surface-2'}`}>{k.badge}</span>}
+            </button>
+          ))}
+        </div>
       </div>
       {print.error && <p role="alert" className="text-[12px] text-err">{print.error}</p>}
 
+      {byRegion ? (
+        <DoPackingRegionsTable
+          date={date}
+          regions={regionQuery.data ? regions : null}
+          loading={regionQuery.isLoading}
+          error={regionQuery.error ? `Could not load the delivery orders by region for this day. ${regionQuery.error instanceof Error ? regionQuery.error.message : ''}` : null}
+          scanSheets={scanSheets}
+          busy={print.busy}
+          onPrint={print.regions}
+        />
+      ) : (
       <DataTable<PackingListRow>
         tableId="packing-lists"
         exportName={`packing-lists-${date}`}
@@ -134,6 +203,7 @@ export function PackingListsSection(props: { date: string; warehouseId: string |
           onExpandedChange: setQrOpen,
         }}
       />
+      )}
     </div>
   );
 }
