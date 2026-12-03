@@ -10,6 +10,7 @@
 // line under it (his "Net operation surplus"). Nothing is computed here but placement.
 // ----------------------------------------------------------------------------
 
+import type { RpDocTotals } from '../../../vendor/scm/lib/rp-report-queries';
 import type { StatementColumn, StatementLine } from './statementColumns';
 
 export type SplitPart = 'S' | 'D';
@@ -33,6 +34,29 @@ export function splitColumns(months: StatementColumn[]): StatementColumn[] {
       mark: part === 'S' ? 'petrol' : 'gold',
     }));
   });
+}
+
+export const DOC_TOTALS_ID = 'ref:docs';
+export const DOC_TOTALS_LABEL = 'For reference: SI total / SO total';
+export const DOC_TOTALS_HINT = 'Settlement column: sales invoices dated in the month (not draft or cancelled). '
+  + 'Deposit column: sales orders dated in the month (not draft or cancelled). For reference only, not part of any total.';
+
+const howMany = (n: number, what: string): string => `${n.toLocaleString('en-US')} ${what}${n === 1 ? '' : 's'}`;
+
+/** The view's first line (owner 2026-12-03: at the very top, above each month's Settlement its sales
+    invoice total, above its Deposit its sales order total; Excel and PDF carry it too): each figure
+    names its count on hover, Total stays blank, and as a memo line it reads muted and opens nothing.
+    No total, % or check reads it. Null while no month's read carries the figures. */
+export function docTotalsLine(months: StatementColumn[], byMonth: Partial<Record<string, { docTotals?: RpDocTotals }>>): StatementLine | null {
+  const cells: StatementLine['cells'] = {};
+  for (const m of months) {
+    const t = m.kind === 'period' ? byMonth[m.key]?.docTotals : undefined;
+    if (!t) continue;
+    cells[splitKey(m.key, 'S')] = { amountSen: t.siSen, pct: null, title: howMany(t.siCount, 'sales invoice') };
+    cells[splitKey(m.key, 'D')] = { amountSen: t.soSen, pct: null, title: howMany(t.soCount, 'sales order') };
+  }
+  if (Object.keys(cells).length === 0) return null;
+  return { id: DOC_TOTALS_ID, label: DOC_TOTALS_LABEL, hint: DOC_TOTALS_HINT, kind: 'memo', depth: 0, cells };
 }
 
 /** The By month lines (merged by id, a month's cell carrying the server's split) laid on

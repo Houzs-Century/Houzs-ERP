@@ -228,7 +228,7 @@ export function StatementTable({
               return (
                 <Fragment key={l.id}>
                   <tr data-kind={l.kind} data-depth={l.depth} className={rowClass(l)} onDoubleClick={opensElsewhere ? () => onOpenRow?.(l) : undefined}>
-                    <th scope="row" className={s.name} style={{ paddingLeft: depthPad }}>
+                    <th scope="row" className={s.name} style={{ paddingLeft: depthPad }} title={l.hint}>
                       <span className={s.nameInner}>
                         {folder ? (
                           <button type="button" className={s.chev} aria-label={`${open ? 'Collapse' : 'Expand'} ${l.label}`} aria-expanded={open}
@@ -269,7 +269,7 @@ export function StatementTable({
                       const opens = Boolean(cell) && c.kind !== 'change' && c.noDrill !== true && (drillable || ((folder || sub) && onCategoryFigure))
                         && (figureOpens?.(own, c, across > 1) ?? true);
                       return (
-                        <td key={c.key} className={cls} colSpan={across > 1 ? across : undefined} title={estimate ?? undefined} data-estimate={estimate ? '' : undefined}>
+                        <td key={c.key} className={cls} colSpan={across > 1 ? across : undefined} title={estimate ?? cell?.title} data-estimate={estimate ? '' : undefined}>
                           <span className={s.cellInner}>
                             {opens ? (
                               <button
