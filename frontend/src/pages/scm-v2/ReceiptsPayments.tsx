@@ -62,7 +62,7 @@ import {
 import { StatementSkeleton, StatementTable } from './reports/StatementTable';
 import { CodesSwitch, linesWithCodes, useShowCodes } from './reports/statementTools';
 import { MONTH_COUNTS, columnsSpan, monthColumns, monthName, type StatementColumn, type StatementLine } from './reports/statementColumns';
-import { splitColumns, splitLines } from './reports/cashFlowSplit';
+import { docTotalsLine, splitColumns, splitLines } from './reports/cashFlowSplit';
 import { forecastColumns, forecastNote, isForecastKey, rollForecast } from './reports/cashFlowForecast';
 import { useCashFlowForecast } from '../../vendor/scm/lib/cash-flow-forecast-queries';
 import { CapexFinancingDialog } from './reports/CapexFinancingDialog';
@@ -220,11 +220,14 @@ export const ReceiptsPaymentsTab = () => {
   const columns = useMemo(() => (r.usable && monthly ? monthColumns(r.to, months, r.today, true) : []), [r.usable, monthly, r.to, months, r.today]);
   const splitCols = useMemo(() => (view === 'split' ? splitColumns(columns) : []), [view, columns]);
   const monthReads = useQueries({
-    queries: columns.map((c) => ({
-      queryKey: ['report-rp', c.from, c.to, '', byParty],
-      queryFn: () => authedFetch<RpReport>(rpReportPath(c.from, c.to, [], byParty)),
-      staleTime: 30_000,
-    })),
+    queries: columns.map((c) => {
+      const refs = view === 'split' && c.kind === 'period';
+      return {
+        queryKey: refs ? ['report-rp', c.from, c.to, '', byParty, 'refs'] : ['report-rp', c.from, c.to, '', byParty],
+        queryFn: () => authedFetch<RpReport>(rpReportPath(c.from, c.to, [], byParty, refs)),
+        staleTime: 30_000,
+      };
+    }),
   });
   const byKey: Partial<Record<string, RpReport>> = {};
   columns.forEach((c, i) => { const d = monthReads[i]?.data; if (d) byKey[c.key] = d; });
@@ -242,9 +245,10 @@ export const ReceiptsPaymentsTab = () => {
   ], [codes, report, r.from, r.to]);
   const monthCols = fcColumns ?? columns;
   const shownColumns = view === 'total' ? totalColumns : view === 'split' ? splitCols : monthCols;
+  const docsLine = view === 'split' ? docTotalsLine(columns, byKey) : null;
   const lines = view === 'total'
     ? (report ? cashFlowLines(report, codes) : [])
-    : view === 'split' ? splitLines(cashFlowMonthLines(columns, byKey), columns) : cashFlowMonthLines(monthCols, allByKey);
+    : view === 'split' ? [...(docsLine ? [docsLine] : []), ...splitLines(cashFlowMonthLines(columns, byKey), columns)] : cashFlowMonthLines(monthCols, allByKey);
   const shown = linesVisible(lines, level, tree.open);
   const depth = lines.reduce((d, l) => Math.max(d, l.depth), 0);
   const loading = view === 'total' ? q.isLoading : monthReads.some((x) => x.isLoading) || (forecastOn && fq.isLoading);

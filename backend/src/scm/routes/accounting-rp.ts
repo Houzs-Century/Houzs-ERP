@@ -71,6 +71,8 @@ import { loadOrderPaymentFacts, paymentKinds, type OrderPaymentFacts, type Payme
 import { loadAutoCountReceipts, type AutoCountReceipt } from '../../acc/autocount-receipts';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
 import { partyNameKey } from '../../acc/typed-text';
+import { absorbsOrderDeposit } from '../lib/si-order-deposit';
+import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 
 const requirePerm = (c: any): boolean => hasHouzsPerm(c, 'scm.payment_voucher.post');
 const NO_PERM = { error: "You don't have permission to read the financial statements." };
@@ -116,6 +118,10 @@ export type RpReport = {
 };
 export type RpAutoCount = { sen: number; count: number; entries: RpEntry[] };
 const NO_AUTOCOUNT: RpAutoCount = { sen: 0, count: 0, entries: [] };
+/** The sales paperwork of the period, beside the Settlement / Deposit view (owner 2026-12-03):
+    the sales invoices dated in it and the sales orders dated in it, neither a draft nor
+    cancelled. Only a read asking `refs=1` carries it; for reference only, in no total. */
+export type RpDocTotals = { siSen: number; siCount: number; soSen: number; soCount: number };
 /** A swipe books Dr card-machine clearing / Cr the customer; the acquirer's payout
     Dr bank / Cr clearing. Since 2026-11-05 the swipes are Cash In in the Card column;
     these two figures stay for the API's readers: what was swiped in the period — every
@@ -728,6 +734,33 @@ export async function buildReceiptsPayments(companyId: number, q: RpQuery, src: 
   return { ok: true, report: { from, to, byParty, columns, opening, receipts: receiptRows, payments: paymentRows, layout, totals, entries, card, autoCount } };
 }
 
+/** RpDocTotals of one company over from..to, both days counted: the statuses the Collection
+    report and the order-deposit rule read (SO_NOT_AN_ORDER, absorbsOrderDeposit). */
+export async function loadDocTotals(sb: Sb, companyId: number, from: string, to: string): Promise<{ ok: true; totals: RpDocTotals } | Fail> {
+  const [sis, sos] = await Promise.all([
+    paginateAll<{ status: string | null; total_sen: number | null }>((f, t) => sb.from('sales_invoices')
+      .select('status, total_sen')
+      .eq('company_id', companyId).gte('invoice_date', from).lte('invoice_date', to)
+      .order('id').range(f, t)),
+    paginateAll<{ status: string | null; local_total_sen: number | null }>((f, t) => sb.from('mfg_sales_orders')
+      .select('status, local_total_sen')
+      .eq('company_id', companyId).gte('so_date', from).lte('so_date', to)
+      .order('doc_no').range(f, t)),
+  ]);
+  if (sis.error) return { ok: false, reason: `sales invoices: ${failed(sis.error)}` };
+  if (sos.error) return { ok: false, reason: `sales orders: ${failed(sos.error)}` };
+  if (sis.truncated || sos.truncated) return { ok: false, reason: 'too many sales documents in the period to add up' };
+  const invoices = (sis.data ?? []).filter((i) => absorbsOrderDeposit(i.status));
+  const orders = (sos.data ?? []).filter((o) => !SO_NOT_AN_ORDER.has(String(o.status)));
+  return {
+    ok: true,
+    totals: {
+      siSen: invoices.reduce((s, i) => s + Number(i.total_sen ?? 0), 0), siCount: invoices.length,
+      soSen: orders.reduce((s, o) => s + Number(o.local_total_sen ?? 0), 0), soCount: orders.length,
+    },
+  };
+}
+
 export const receiptsPaymentsReport = async (c: any): Promise<Response> => {
   if (!requirePerm(c)) return c.json(NO_PERM, 403);
   const co = requireActiveCompanyId(c);
@@ -738,11 +771,16 @@ export const receiptsPaymentsReport = async (c: any): Promise<Response> => {
     return c.json({ error: 'bad_range', message: 'from and to must be YYYY-MM-DD, from on or before to.' }, 400);
   }
   const byParty = String(c.req.query('party') ?? '') === '1';
+  const refs = String(c.req.query('refs') ?? '') === '1';
   const wanted = String(c.req.query('accounts') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const sb = c.get('supabase');
-  const r = await buildReceiptsPayments(co.companyId, { from, to, byParty, wanted }, rpDbSources(sb, co.companyId, allowedIds(c)));
+  const [r, docs] = await Promise.all([
+    buildReceiptsPayments(co.companyId, { from, to, byParty, wanted }, rpDbSources(sb, co.companyId, allowedIds(c))),
+    refs ? loadDocTotals(sb, co.companyId, from, to) : null,
+  ]);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
-  return c.json(r.report);
+  if (docs && !docs.ok) return c.json({ error: 'load_failed', reason: docs.reason }, 500);
+  return c.json(docs ? { ...r.report, docTotals: docs.totals } : r.report);
 };
 
 /** One side's rows as lines for the tree: a coded row sits where its code
