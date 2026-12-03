@@ -23,6 +23,7 @@ vi.mock('../src/db/pg', async (orig) => ({ ...(await orig<typeof import('../src/
 let client: Sql;
 
 import before from '../src/scm/routes/__fixtures__/dp-board-before.json';
+import { BOARD_HEAD_SQL } from '../src/scm/lib/delivery-board-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
 import type { Row } from '../src/scm/lib/fake-postgrest';
@@ -218,7 +219,8 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     const tables = richTables();
     await seed(client, tables);
     warnings.length = 0;
-    for (const [qs, caller] of [['', 'office'], ['?state=OPEN', 'office'], ['?band=1&page=0', 'office'], ['?region=NORTHERN', 'office'], ['?region=ALL&state=ALL', 'driver']] as Array<[string, Caller]>) {
+    for (const [qs, caller] of [['', 'office'], ['?state=OPEN', 'office'], ['?band=1&page=0', 'office'], ['?region=NORTHERN', 'office'], ['?region=ALL&state=ALL', 'driver'],
+      ['?counts_only=1', 'office'], ['?state=OPEN&region=NORTHERN', 'office'], ['?state=OPEN&band=1&page=0', 'office'], ['?state=OPEN', 'driver']] as Array<[string, Caller]>) {
       const rest = await board(qs, null, caller, richTables());
       const sql = await board(qs, 'sql', caller, richTables());
       expect(instants(sql), `${caller} ${qs}`).toEqual(instants(rest));
@@ -229,6 +231,25 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(open1).toMatchObject({ delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
     const open2 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-2')!;
     expect(open2).toMatchObject({ dp_no: 'DP-77', trip_no: 'TR-1', trip_stop_no: 2, ac_sales_exemption_expiry: '2026-12-31', region: 'NORTHERN' });
+  });
+
+  test('countDeliveredOnly ($6): DELIVERED head rows carry only what the counts read; other rows and the flag-off read stay whole', async () => {
+    await seed(client, fixtureTables());
+    type HeadSo = Array<Record<string, unknown>>;
+    const head = async (flag: boolean) => ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, flag] as never[]))[0] as { so: HeadSo }).so;
+    const narrow = await head(true);
+    const whole = await head(false);
+    expect(narrow.map((r) => r.doc_no)).toEqual(whole.map((r) => r.doc_no));
+    const delivered = narrow.filter((r) => r.status === 'DELIVERED');
+    expect(delivered.length).toBeGreaterThan(3);
+    for (const r of delivered) {
+      expect(Object.keys(r).sort()).toEqual(['company_id', 'customer_country', 'customer_delivery_date', 'customer_state', 'doc_no', 'processing_date', 'status']);
+      expect(r).toEqual(Object.fromEntries(Object.keys(r).map((k) => [k, whole.find((w) => w.doc_no === r.doc_no)![k]])));
+    }
+    const fullKeys = Object.keys(whole[0]!).sort();
+    expect(fullKeys).toContain('debtor_name');
+    for (const r of narrow.filter((x) => x.status !== 'DELIVERED')) expect(Object.keys(r).sort()).toEqual(fullKeys);
+    for (const r of whole) expect(Object.keys(r).sort()).toEqual(fullKeys);
   });
 
   test('shadow serves the old board and records a comparison with no differences', async () => {

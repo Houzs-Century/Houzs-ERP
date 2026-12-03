@@ -269,6 +269,23 @@ function Grid({ columns, lines }: { columns: StatementColumn[]; lines: Statement
   );
 }
 
+describe('hover text a line carries (owner 2026-12-03: the Cash Flow’s SI / SO reference line)', () => {
+  test('a line’s hint on its name, a cell’s own title on its figure; a line without either has none', () => {
+    const lines: StatementLine[] = [
+      { id: 'ref', label: 'For reference', kind: 'memo', depth: 0, hint: 'What the line is.', cells: { '2026-10': { amountSen: 64_000, pct: null, title: '4 sales invoices' } } },
+      { id: 'dep', label: 'Deposit received', kind: 'row', depth: 1, cells: { '2026-10': { amountSen: 4_000, pct: null } } },
+    ];
+    render(<Grid columns={COLS.map((c) => ({ ...c, pct: false }))} lines={lines} />);
+    const ref = screen.getByText('For reference').closest('tr')!;
+    expect(ref.querySelector('th')!.getAttribute('title')).toBe('What the line is.');
+    expect(ref.className).toMatch(/rowMuted/);
+    expect([...ref.querySelectorAll('td')].map((td) => [td.textContent, td.getAttribute('title')])).toEqual([['', null], ['640.00', '4 sales invoices'], ['', null]]);
+    const dep = screen.getByText('Deposit received').closest('tr')!;
+    expect(dep.querySelector('th')!.hasAttribute('title')).toBe(false);
+    expect([...dep.querySelectorAll('td')].some((td) => td.hasAttribute('title'))).toBe(false);
+  });
+});
+
 describe('a figure that is an estimate (owner 2026-12-02: 如果没有amount的话可以自动拿上个月的amount吗？像hookka这样)', () => {
   const ADVERT_NOV = [{ code: '900-A001', name: 'ADVERT', ym: '2026-10', sen: 20_000, fromYm: '2026-09' }];
 

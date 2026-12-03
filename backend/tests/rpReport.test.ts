@@ -260,3 +260,72 @@ describe('Receipts & Payments — columns per money account, rows in the owner\'
   });
 });
 type Laid = { kind: string; id: string; key?: string; label: string; flow?: string; totalLabel?: string; amountSen: number; pct: number | null; cells?: Record<string, number>; children: Laid[] };
+
+/* Owner 2026-12-03: the Settlement / Deposit view's first line — each month's sales invoices under
+   Settlement, its sales orders under Deposit — read beside the report only when it asks (refs=1),
+   for reference, in none of the report's figures. */
+describe('refs=1: the sales invoices and sales orders of the period, beside the report', () => {
+  const OTHER = 3;
+  const si = (company: number, no: string, date: string, status: string, total: number): Row =>
+    ({ id: `si-${no}`, company_id: company, invoice_number: no, invoice_date: date, status, total_sen: total });
+  const so = (company: number, no: string, date: string, status: string, total: number): Row =>
+    ({ company_id: company, doc_no: no, so_date: date, status, local_total_sen: total });
+  const withDocs = () => {
+    const sb = world();
+    sb.tables.sales_invoices = [
+      si(CO, 'SI-01', '2026-07-01', 'SENT', 10000),
+      si(CO, 'SI-02', '2026-07-31', 'PAID', 20000),
+      si(CO, 'SI-03', '2026-07-15', 'PARTIALLY_PAID', 3000),
+      si(CO, 'SI-04', '2026-07-16', 'OVERDUE', 400),
+      si(CO, 'SI-05', '2026-07-10', 'DRAFT', 500000),
+      si(CO, 'SI-06', '2026-07-11', 'CANCELLED', 600000),
+      si(CO, 'SI-07', '2026-06-30', 'SENT', 700000),
+      si(CO, 'SI-08', '2026-08-01', 'SENT', 800000),
+      si(OTHER, 'SI-09', '2026-07-15', 'SENT', 900000),
+    ];
+    (sb.tables.mfg_sales_orders as Row[]).push(
+      so(CO, 'SO-11', '2026-07-01', 'CONFIRMED', 100000),
+      so(CO, 'SO-12', '2026-07-31', 'DELIVERED', 200000),
+      so(CO, 'SO-13', '2026-07-20', 'CLOSED', 5000),
+      so(CO, 'SO-14', '2026-07-21', 'IN_PRODUCTION', 600),
+      so(CO, 'SO-15', '2026-07-05', 'DRAFT', 3000000),
+      so(CO, 'SO-16', '2026-07-06', 'CANCELLED', 4000000),
+      so(CO, 'SO-17', '2026-06-30', 'CONFIRMED', 5000000),
+      so(CO, 'SO-18', '2026-08-01', 'CONFIRMED', 6000000),
+      so(OTHER, 'SO-19', '2026-07-15', 'CONFIRMED', 7000000),
+    );
+    return sb;
+  };
+  const JULY_QS = 'from=2026-07-01&to=2026-07-31';
+
+  test('both days of the period count; a draft, a cancelled one and another company\'s do not', async () => {
+    const r = await fetchReport(harness(withDocs()), `${JULY_QS}&refs=1`) as Report & { docTotals?: unknown };
+    expect(r.docTotals).toEqual({ siSen: 33400, siCount: 4, soSen: 305600, soCount: 4 });
+  });
+
+  test('the report is the same with or without them: no total, balance or line reads them', async () => {
+    const sb = withDocs();
+    const plain = await fetchReport(harness(sb), JULY_QS);
+    const { docTotals, ...rest } = await fetchReport(harness(sb), `${JULY_QS}&refs=1`) as Report & { docTotals?: unknown };
+    expect(docTotals).toBeDefined();
+    expect(rest).toEqual(plain);
+  });
+
+  test('without refs=1 the answer carries none and the sales invoices are not read', async () => {
+    const sb = withDocs();
+    const read: string[] = [];
+    const from = sb.from;
+    sb.from = (t: string) => { read.push(t); return from(t); };
+    const r = await fetchReport(harness(sb), JULY_QS);
+    expect(r).not.toHaveProperty('docTotals');
+    expect(read).not.toContain('sales_invoices');
+  });
+
+  test('a read that fails says so rather than answering without them', async () => {
+    const sb = fakeSb(withDocs().tables, { sales_invoices: ['total_sen'] });
+    const res = await harness(sb).request(`/accounting/reports/receipts-payments?${JULY_QS}&refs=1`);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: 'load_failed', reason: expect.stringContaining('sales invoices') });
+    expect((await harness(sb).request(`/accounting/reports/receipts-payments?${JULY_QS}`)).status).toBe(200);
+  });
+});

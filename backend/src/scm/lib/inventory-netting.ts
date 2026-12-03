@@ -24,7 +24,7 @@ export type Netting = { deliveredBySoItem: Map<string, number>; returnedBySoItem
 
 /** The embed the SO-demand read adds: each line's DO lines with their DO's status, and those lines' returns with the return's status. */
 export const NETTING_EMBED =
-  'do_lines:delivery_order_items(id, qty, delivery_order:delivery_orders(status), returns:delivery_return_items(qty_returned, delivery_return:delivery_returns(status)))';
+  'do_lines:delivery_order_items(qty, delivery_order:delivery_orders(status), returns:delivery_return_items(qty_returned, delivery_return:delivery_returns(status)))';
 
 type One<T> = T | T[] | null | undefined;
 const one = <T>(x: One<T>): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
@@ -32,7 +32,6 @@ const one = <T>(x: One<T>): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x 
 export type EmbeddedDemandLine = {
   id: string;
   do_lines?: Array<{
-    id: string;
     qty: number | null;
     delivery_order: One<{ status: string | null }>;
     returns?: Array<{ qty_returned: number | null; delivery_return: One<{ status: string | null }> }> | null;

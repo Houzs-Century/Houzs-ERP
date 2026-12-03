@@ -41,7 +41,13 @@ export type RpReport = {
   /** Customers' money AutoCount recorded after the books started, which no journal carries
       (owner 2026-11-08): printed under the customer receipts, in no total. */
   autoCount?: { sen: number; count: number; entries: RpEntry[] };
+  /** Only on a read that asked `refs=1` (owner 2026-12-03, the Settlement / Deposit view's months). */
+  docTotals?: RpDocTotals;
 };
+
+/** The sales invoices and the sales orders dated in the period, neither a draft nor cancelled:
+    the Settlement / Deposit view's reference line, in no total. */
+export type RpDocTotals = { siSen: number; siCount: number; soSen: number; soCount: number };
 
 /** The card-machine clearing accounts as one money column (owner 2026-11-05): a swipe is
     Cash In on its own day, into this column; the payout is a transfer to the bank. */
@@ -59,14 +65,15 @@ export function balanceParts(r: { columns: RpColumn[] }, id: string, per: Record
   ];
 }
 
-export const rpReportPath = (from: string, to: string, accounts: readonly string[], byParty: boolean): string =>
+export const rpReportPath = (from: string, to: string, accounts: readonly string[], byParty: boolean, refs: boolean): string =>
   `/accounting/reports/receipts-payments?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
   + (accounts.length > 0 ? `&accounts=${encodeURIComponent(accounts.join(','))}` : '')
-  + (byParty ? '&party=1' : '');
+  + (byParty ? '&party=1' : '')
+  + (refs ? '&refs=1' : '');
 
 export const useRpReport = (from: string, to: string, accounts: readonly string[], byParty: boolean) => useQuery({
   queryKey: ['report-rp', from, to, accounts.join(','), byParty],
-  queryFn: () => authedFetch<RpReport>(rpReportPath(from, to, accounts, byParty)),
+  queryFn: () => authedFetch<RpReport>(rpReportPath(from, to, accounts, byParty, false)),
   enabled: Boolean(from && to),
   staleTime: 30_000,
   retry: retryUnlessClientError,

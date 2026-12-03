@@ -424,7 +424,7 @@ export const productTotalsHandler = async (
     const readDemand = (embedNetting: boolean) => chunkIn(codes, (batch, from, to) => {
       let dq = pgrestIn(scopeToCompany(sb
         .from('mfg_sales_order_items')
-        .select(`id, doc_no, item_code, qty, warehouse_id, line_delivery_date, cancelled, so:mfg_sales_orders!inner(status, customer_delivery_date, debtor_name, so_date)${embedNetting ? `, ${NETTING_EMBED}` : ''}`), c), 'item_code', batch)
+        .select(`id, doc_no, item_code, qty, line_delivery_date, so:mfg_sales_orders!inner(status, customer_delivery_date, debtor_name, so_date)${embedNetting ? `, ${NETTING_EMBED}` : ''}`), c), 'item_code', batch)
         .eq('cancelled', false);
       if (embedNetting) dq = dq.not('so.status', 'in', SO_DONE_SQL);
       if (scopedToWarehouses) dq = dq.in('warehouse_id', warehouseIds);
