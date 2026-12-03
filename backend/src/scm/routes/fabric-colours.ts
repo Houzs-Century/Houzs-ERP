@@ -98,6 +98,37 @@ export function coloursOnOffer<T extends Record<string, unknown>>(
  *  outgrows 1000 matching colours for one search would lose the tail again. */
 export const OFFER_SCAN_ROWS = 1000;
 
+/** The showroom swatch-card name per fabric code, for the 2990 POS colour
+ *  picker only (owner 2026-12-03). It is the fabric's whole Description as
+ *  typed in the Fabrics table ("HOME-01 Cream" on code BROWNIE-01).
+ *
+ *  `label` cannot carry it: colourLabelOf keeps only what follows the first
+ *  space, on the assumption that the Description starts with the code
+ *  ("CG-001 Pearl"). The swatch cards use their own prefix (HOME-01, EM-01,
+ *  BE-01), so that prefix was dropped and the POS showed "BROWNIE-01 Cream".
+ *  `label` stays as it is - Houzs's own SO screens keep reading it.
+ *
+ *  An ACTIVE row's Description wins over a retired twin of the same code (21
+ *  codes carry two rows - see retiredByCode). A blank Description, or one that
+ *  is only the code, gives no card name. EXTERNAL CLIENT: 2990s
+ *  apps/pos/src/lib/queries.ts useFabricColours. */
+export const cardNameByCode = (
+  rows: readonly { fabric_code?: unknown; fabric_description?: unknown; is_active?: unknown }[],
+): Map<string, string> => {
+  const out = new Map<string, string>();
+  const fromActive = new Set<string>();
+  for (const r of rows) {
+    const code = String(r.fabric_code ?? "").trim();
+    const desc = typeof r.fabric_description === "string" ? r.fabric_description.trim() : "";
+    if (!code || !desc || desc === code) continue;
+    const active = r.is_active === true;
+    if (fromActive.has(code) && !active) continue;
+    out.set(code, desc);
+    if (active) fromActive.add(code);
+  }
+  return out;
+};
+
 export const seriesIsRetired = (retired: ReadonlySet<string>, series: unknown): boolean => {
   const s = String(series ?? "").trim();
   return s !== "" && retired.has(s);
@@ -173,11 +204,15 @@ fabricColours.get("/", async (c) => {
      for free, with no extra fetch on a phone. Owner 2026-09-11:
      「它只要有启用，就有打开」. docs/bugs/0818. */
   let retiredCodes = new Set<string>();
+  let cardNames = new Map<string, string>();
   {
-    let trk = supabase.from("fabric_trackings").select("fabric_code, is_active");
+    let trk = supabase.from("fabric_trackings").select("fabric_code, fabric_description, is_active");
     trk = scopeToCompany(trk, c);
     const { data: trkRows, error: trkErr } = await trk;
-    if (!trkErr) retiredCodes = retiredByCode(trkRows ?? [], "fabric_code", "is_active");
+    if (!trkErr) {
+      retiredCodes = retiredByCode(trkRows ?? [], "fabric_code", "is_active");
+      cardNames = cardNameByCode(trkRows ?? []);
+    }
   }
 
   let retiredSeries = new Set<string>();
@@ -203,6 +238,7 @@ fabricColours.get("/", async (c) => {
     fabricId: r.fabricId ?? r.fabric_id ?? "",
     colourId: r.colourId ?? r.colour_id ?? "",
     label: r.label ?? null,
+    cardName: cardNames.get(String(r.colourId ?? r.colour_id ?? "").trim()) ?? null,
     swatchHex: r.swatchHex ?? r.swatch_hex ?? null,
     active: (r.active ?? true) as boolean,
     sortOrder: r.sortOrder ?? r.sort_order ?? 0,
