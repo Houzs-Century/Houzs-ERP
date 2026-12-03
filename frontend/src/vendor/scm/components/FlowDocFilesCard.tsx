@@ -21,6 +21,7 @@ export const FlowDocFilesCard = ({ kind, docId, status }: { kind: FlowDocKind; d
       emptyNote="No files yet. Attach the supplier's paperwork, an invoice scan or photos of the goods."
       removeBody={`The stored file is deleted. Once the ${noun} is finished its files stay.`}
       attachAriaLabel={`Attach files to this ${noun}`}
+      takesOffice={false}
       uploading={upload.isPending} removing={remove.isPending}
       onUpload={(file) => upload.mutateAsync(file)}
       onRemove={(fileId) => remove.mutateAsync(fileId)}

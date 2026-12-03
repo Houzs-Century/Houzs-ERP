@@ -758,6 +758,7 @@ const NoteFilesCard = ({ noteId, locked, closed }: { noteId: string; locked: boo
       emptyNote="No files yet. A credit note scanned with Scan supplier CN attaches its pages here by itself; use Attach file for anything else."
       removeBody="The stored file is deleted with its row. A posted note refuses this — evidence locks with the document."
       attachAriaLabel="Attach credit note files"
+      takesOffice={false}
       uploading={upload.isPending} removing={remove.isPending}
       onUpload={(file) => upload.mutateAsync({ noteId, file })}
       onRemove={(fileId) => remove.mutateAsync({ noteId, fileId })}
