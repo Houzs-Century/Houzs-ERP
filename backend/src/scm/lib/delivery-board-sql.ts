@@ -20,6 +20,7 @@ type BoardCtx = Context<{ Bindings: Env; Variables: Variables }>;
 const SO_COLS = 'doc_no, company_id, debtor_code, debtor_name, phone, status, delivery_state, agent, salesperson_id, venue, customer_state, customer_country, customer_delivery_date, sales_exemption_expiry, amend_date_from_customer, amended_delivery_date, amend_reason, amend_reason_from_customer, processing_date, so_date, address1, address2, postcode, building_type, local_total_sen, balance_sen, possession_date, house_type, replacement_disposal, referral, ref, customer_so_no, delivery_message_status, disposal_request, dp_remark, linked_ac_docno';
 const DO_COLS = 'id, do_number, so_doc_no, status, driver_id, driver_name, vehicle, do_date, delivered_at, pod_r2_key, pod_lat, time_range, time_confirmed, arrival_at, departure_at, shipout_date, customer_delivered_date, eta_arriving_port, delivery_substatus, arrives_em_warehouse_date, em_delivery_status, consignment_no, vessel_voyage, etd_port_klang, bs_delivery_date, esb_remarks, bs_remarks, ctn, em_delivered_date, created_at';
 const EFF = 'coalesce(amended_delivery_date, customer_delivery_date)';
+const DELIVERED_HEAD = "json_build_object('doc_no', so.doc_no, 'company_id', so.company_id, 'status', so.status, 'customer_state', so.customer_state, 'customer_country', so.customer_country, 'customer_delivery_date', so.customer_delivery_date, 'processing_date', so.processing_date)";
 export const BOARD_HEAD_SQL = `
 WITH so AS (
   SELECT ${SO_COLS}
@@ -34,7 +35,8 @@ SELECT
   (SELECT coalesce(json_agg(r ORDER BY r.sort_order, r.code), '[]'::json) FROM (SELECT id, code, name, sort_order, active FROM scm.delivery_planning_regions) r) AS regions,
   (SELECT coalesce(json_agg(m), '[]'::json) FROM (SELECT state_key, country, region_id FROM scm.state_delivery_regions) m) AS state_map,
   (SELECT coalesce(json_agg(w), '[]'::json) FROM (SELECT id, code, name FROM scm.warehouses) w) AS warehouses,
-  (SELECT coalesce(json_agg(so ORDER BY so.customer_delivery_date ASC NULLS LAST, so.doc_no), '[]'::json) FROM so) AS so`;
+  (SELECT coalesce(json_agg(CASE WHEN $6::boolean AND upper(so.status::text) = 'DELIVERED' THEN ${DELIVERED_HEAD} ELSE row_to_json(so) END
+     ORDER BY so.customer_delivery_date ASC NULLS LAST, so.doc_no), '[]'::json) FROM so) AS so`;
 
 export const BOARD_DATA_SQL = `
 WITH docs AS (SELECT DISTINCT d AS doc_no FROM jsonb_array_elements_text($1::text::jsonb) d),
@@ -115,11 +117,11 @@ export type BoardHead = {
 
 const jsonOrNull = (v: unknown): string | null => (v == null ? null : JSON.stringify(v));
 
-/** Round trip 1: region config, warehouses and the SO headers. */
+/** Round trip 1: region config, warehouses and the SO headers (countDeliveredOnly: DELIVERED rows narrow, see DELIVERED_HEAD). */
 export async function loadBoardHeadSql(
   sql: Sql,
   c: BoardCtx,
-  input: { onlyDocs: string[] | null; band: BandParams; today: string },
+  input: { onlyDocs: string[] | null; band: BandParams; today: string; countDeliveredOnly: boolean },
 ): Promise<BoardHead> {
   const band = input.band && input.band !== 'invalid' ? bandDateRanges(input.band.band, input.today) : null;
   const rows = await sql.unsafe(BOARD_HEAD_SQL, [
@@ -128,6 +130,7 @@ export async function loadBoardHeadSql(
     jsonOrNull(band?.inside ?? null),
     band?.outside?.[0] ?? null,
     band?.outside?.[1] ?? null,
+    input.countDeliveredOnly,
   ] as never[]) as unknown as Array<{ regions: RegionRow[]; state_map: StateRegionRow[]; warehouses: BoardHead['warehouses']; so: SoHeaderRow[] }>;
   const row = rows.at(0);
   if (!row) throw new Error('board head query returned no row');

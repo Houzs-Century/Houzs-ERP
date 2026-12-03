@@ -38,8 +38,10 @@ describe("announcements — overdue escalation cron", () => {
          source TEXT, company_id INTEGER, require_ack INTEGER, scheduled_at TEXT,
          target_divisions TEXT, excluded_user_ids TEXT, escalated_at TEXT,
          approval_status TEXT, submitted_by INTEGER, submitted_at TEXT, reviewed_by INTEGER,
-         reviewed_at TEXT, reject_reason TEXT, ref_no TEXT, doc_type TEXT)`,
+         reviewed_at TEXT, reject_reason TEXT, ref_no TEXT, doc_type TEXT, voided_at TEXT)`,
     ).run();
+    // The cron names its columns (Supabase egress); voided_at is one, so an older test table gets it.
+    try { await env.DB.prepare("ALTER TABLE announcements ADD COLUMN voided_at TEXT").run(); } catch { /* already there */ }
     await env.DB.prepare(
       `CREATE TABLE IF NOT EXISTS announcement_acks (
          announcement_id TEXT NOT NULL, user_id INTEGER NOT NULL, acked_at TEXT,
