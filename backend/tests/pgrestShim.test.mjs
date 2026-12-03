@@ -276,12 +276,42 @@ test("an ambiguous relationship gaps with its count instead of picking a join co
   assert.match(String(error?.message), /2 single-column foreign key\(s\)/);
 });
 
-test("two levels of embedding are refused", async () => {
+test("a nested embed inside a to-MANY embed is refused", async () => {
   const sql = fakeSqlWithCatalog(SO_FKS, []);
   const sb = pgrestShim(sql);
   const { error } = await sb.from("mfg_sales_order_items")
     .select("id, do_items:delivery_order_items!inner(id, do:delivery_orders!inner(status))");
-  assert.match(String(error?.message), /ONE level of embedding/);
+  assert.match(String(error?.message), /only inside a to-one !inner embed/);
+});
+
+const PO_FKS = [
+  { src_table: "purchase_order_item_allocations", tgt_table: "purchase_order_items", src_col: "purchase_order_item_id", tgt_col: "id" },
+  { src_table: "purchase_order_items", tgt_table: "purchase_orders", src_col: "purchase_order_id", tgt_col: "id" },
+];
+
+test("the allocator's PO-slice read: a to-one embed nested in a to-one embed joins twice", async () => {
+  const sql = fakeSqlWithCatalog(PO_FKS, [{ qty: 1, poi: { qty: 2, po: { status: "RECEIVED", po_number: "PO-1" } } }]);
+  const sb = pgrestShim(sql);
+  const { data, error } = await sb.from("purchase_order_item_allocations")
+    .select("qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number))")
+    .eq("company_id", 1)
+    .order("id").range(0, 999);
+  assert.equal(error, null, `expected no error, got ${error && error.message}`);
+  assert.equal(data[0].poi.po.po_number, "PO-1");
+  const { text, params } = lastCall(sql);
+  assert.match(text, /JOIN "scm"."purchase_order_items" "poi" ON "poi"."id" = "p"."purchase_order_item_id"/);
+  assert.match(text, /JOIN "scm"."purchase_orders" "poi__po" ON "poi__po"."id" = "poi"."purchase_order_id"/);
+  assert.match(text, /'po', json_build_object\('status', "poi__po"."status", 'po_number', "poi__po"."po_number"\)/);
+  assert.match(text, /WHERE "p"."company_id" = \$1 ORDER BY "p"."id" ASC LIMIT 1000 OFFSET 0/);
+  assert.deepEqual(params, [1]);
+});
+
+test("three levels of embedding are refused", async () => {
+  const sql = fakeSqlWithCatalog(PO_FKS, []);
+  const sb = pgrestShim(sql);
+  const { error } = await sb.from("purchase_order_item_allocations")
+    .select("qty, poi:purchase_order_items!inner(qty, po:purchase_orders!inner(status, s:suppliers!inner(code)))");
+  assert.match(String(error?.message), /beyond two levels/);
 });
 
 test("a select with no embed emits exactly the SQL it always did", async () => {

@@ -143,6 +143,17 @@ export type AllocationResult = {
 };
 
 const ALLOCATION_LOCK_ROW = 'GLOBAL';
+
+let traceItemCode: string | null = null;
+/** Diagnostic only, for scripts/recompute-so-allocation.mjs (TRACE_ITEM): log
+ *  each decision the next run makes for one item code. Never set by the Worker. */
+export function setAllocationTrace(itemCode: string | null): void {
+  traceItemCode = itemCode;
+}
+const trace = (itemCode: string, msg: string): void => {
+  // eslint-disable-next-line no-console -- diagnostic output a script asked for
+  if (traceItemCode !== null && itemCode === traceItemCode) console.log(`[alloc-trace] ${msg}`);
+};
 const ALLOCATION_LOCK_MS = 15 * 60_000;
 
 /* SKIP LEAVES A TRACE (owner-visible defect, 2026-08-17).
@@ -663,6 +674,7 @@ async function runSoStockAllocation(
         left -= take;
       }
     }
+    for (const [k, v] of onHandByBucket) if (k.split('::')[1] === traceItemCode) trace(traceItemCode, `on hand ${k} = ${v}; after bound = ${remaining.get(k) ?? 0}`);
     const heldGot = new Map<string, number>();
     for (const n of needs) {
       if (targetById.has(n.id) || allocGated.has(n.doc_no) || !warehouseCanPromise(n.whId, nonSellingIds)) continue;
@@ -675,6 +687,7 @@ async function runSoStockAllocation(
       heldGot.set(n.id, take);
     }
     for (const n of needs) {
+      trace(n.item_code, `${n.doc_no} preset=${targetById.get(n.id)?.status ?? '-'} gated=${allocGated.has(n.doc_no)} sells=${warehouseCanPromise(n.whId, nonSellingIds)} hardBound=${isHardBoundLine(n.group, n.item_code)}`);
       if (targetById.has(n.id)) continue;
       if (allocGated.has(n.doc_no)) {
         targetById.set(n.id, { status: 'PENDING', qtyReady: 0 });
@@ -703,6 +716,7 @@ async function runSoStockAllocation(
       }
       const pre = heldGot.get(n.id) ?? 0;
       const avail = remaining.get(n.bucket) ?? 0;
+      trace(n.item_code, `${n.doc_no} rank=${rankDate(n.id, n.doc_no)} bucket=${n.bucket} need=${n.need} held=${pre} avail=${avail}`);
       const take = Math.max(0, Math.min(avail, n.need - pre));
       if (take > 0) remaining.set(n.bucket, avail - take);
       const got = pre + take;
