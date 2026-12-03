@@ -1,12 +1,8 @@
-
 import { soDeliveredCounts } from './so-deliverable-remaining';
 
-/** Σ delivered / Σ remaining per SO doc_no.
- *
- *  eslint-disable-next-line @typescript-eslint/no-explicit-any — `sb` is the
- *  untyped supabase-js client this tree passes around. */
+/** Σ delivered / Σ remaining per SO doc_no. */
 export async function boardDeliverableByDoc(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client
   sb: any,
   docNos: string[],
 ): Promise<{ deliveredByDoc: Map<string, number>; remainingByDoc: Map<string, number> }> {
