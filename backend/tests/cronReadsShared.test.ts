@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const { sbFrom } = vi.hoisted(() => ({ sbFrom: vi.fn() }));
+const { sbFrom, counters } = vi.hoisted(() => ({ sbFrom: vi.fn(), counters: { all: '100', moves: '7' } }));
 vi.mock('../src/db/supabase', () => ({ getSupabaseService: () => ({ from: sbFrom }) }));
-vi.mock('../src/db/client', () => ({ getDb: () => ({ get: async () => ({ changes: '100' }) }) }));
+vi.mock('../src/db/client', () => ({ getDb: () => ({
+  get: async (q: { queryChunks: unknown[] }) => ({ changes: q.queryChunks.includes('inventory_movements') ? counters.moves : counters.all }),
+}) }));
 
-import { refreshProcurementOverviewSnapshots } from '../src/scm/routes/procurement-overview';
+import { refreshProcurementOverviewSnapshots, procurementOverviewKey, procurementOverviewParams, procurementMovesCacheKey } from '../src/scm/routes/procurement-overview';
 import { loadOpenDemand } from '../src/scm/lib/open-demand';
 import { loadStockDemand } from '../src/scm/lib/receipt-so-assignment';
 
@@ -17,7 +19,7 @@ function fakeSb(rowsOf: (table: string) => Row[]) {
     const read: Read = { table, calls: [] };
     reads.push(read);
     const q: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'not', 'in', 'filter', 'gte', 'lte', 'gt', 'is', 'order', 'range']) {
+    for (const m of ['select', 'eq', 'not', 'in', 'filter', 'gte', 'lte', 'gt', 'is', 'order', 'range', 'neq']) {
       q[m] = (...a: unknown[]) => { read.calls.push([m, a]); return q; };
     }
     q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: rowsOf(table), error: null }).then(ok);
@@ -74,5 +76,39 @@ describe('loadStockDemand filters orders on the server', () => {
     expect(lineRead.calls).toContainEqual(['lte', ['so.so_date', '2026-12-02']]);
     expect(reads.map((x) => x.table)).toEqual(['mfg_sales_order_items', 'purchase_order_items', 'po_receipt_so_assignments']);
     expect(demand.map((d) => [d.soItemId, d.delivered])).toEqual([['l1', [{ date: '2026-11-20', qty: 1 }]]]);
+  });
+});
+
+describe('the Procurement Overview cron re-reads stock movements only when that table changed', () => {
+  const rowsOf = (t: string): Row[] => t === 'inventory_movements' ? [
+    { warehouse_id: 'w1', item_code: 'A', variant_key: '', movement_type: 'IN', movement_date: '2026-09-02', created_at: '2026-09-02T01:00:00Z', total_cost_sen: 1000 },
+    { warehouse_id: 'w1', item_code: 'A', variant_key: '', movement_type: 'OUT', movement_date: '2026-11-20', created_at: '2026-11-20T01:00:00Z', total_cost_sen: 400 },
+  ] : t === 'v_inventory_value' ? [{ warehouse_id: 'w1', warehouse_code: 'WH1', item_code: 'A', variant_key: '', product_name: 'Bed A', qty_on_hand: 3, value_sen: 900 }]
+    : t === 'warehouses' ? [{ id: 'w1', code: 'WH1', type: 'warehouse' }] : [];
+  const reportOf = (store: Map<string, string>) => JSON.parse(store.get(procurementOverviewKey(1, procurementOverviewParams(() => undefined, '2026-12-03'))) as string).v;
+
+  it('serves an unchanged table from the kept copy, with the same report, and reads it again once it changes', async () => {
+    const store = new Map<string, string>();
+    const cache = { get: async (k: string, o?: { type?: string }) => { const v = store.get(k); return v === undefined ? null : o?.type === 'json' ? JSON.parse(v) : v; },
+      put: async (k: string, v: string) => { store.set(k, v); }, delete: async (k: string) => { store.delete(k); } } as unknown as KVNamespace;
+    const run = async (all: string, moves: string) => {
+      counters.all = all; counters.moves = moves;
+      const { sb, reads } = fakeSb(rowsOf);
+      sbFrom.mockReset().mockImplementation(sb.from);
+      await refreshProcurementOverviewSnapshots({ SESSION_CACHE: cache } as never, '2026-12-03');
+      return reads.filter((r) => r.table === 'inventory_movements').length;
+    };
+
+    expect(await run('100', '7')).toBe(2);
+    const first = reportOf(store);
+    expect(first.body.deadStock.top[0]).toMatchObject({ itemCode: 'A', lastOut: '2026-11-20' });
+    expect(JSON.parse(store.get(procurementMovesCacheKey(1)) as string).counter).toBe('7');
+
+    expect(await run('101', '7')).toBe(0);
+    expect(reportOf(store)).toEqual(first);
+
+    expect(await run('102', '8')).toBe(2);
+    expect(reportOf(store)).toEqual(first);
+    counters.all = '100'; counters.moves = '7';
   });
 });
