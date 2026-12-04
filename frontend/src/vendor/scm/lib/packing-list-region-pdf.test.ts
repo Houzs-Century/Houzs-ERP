@@ -10,7 +10,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { DEFAULT_BRANDING, clearBrandingLogoCache, setBrandingCache } from '../../../lib/branding';
 import type { PackingItem, PackingRegionDo, PackingRegionRow } from './packing-list-queries';
 import { lorriesFor, regionCategoryUnits, regionLorrySummary, regionStops } from './packing-list-model';
-import { WORKED_OUT_NOTE } from './delivery-order-pdf';
 
 vi.mock('./authed-fetch', () => ({ authedFetch: async () => { throw new Error('offline in tests'); } }));
 
@@ -158,9 +157,9 @@ describe('region model helpers', () => {
 });
 
 describe('the region sheet', () => {
-  test('an armed region sheet prints the QR with the two-scan caption (owner 2026-11-28)', async () => {
+  test('an armed region sheet prints the QR with no caption (owner 2026-12-04)', async () => {
     const { spans } = await render(realisticRegion(), `https://erp.example.test/d/${'k'.repeat(10)}`);
-    expect(has(spans, 'SCAN: PREPARED, THEN LOADED')).toBe(true);
+    expect(spans.some((s) => s.text.includes('SCAN'))).toBe(false);
     expect(has(spans, 'Region : KL/SEL')).toBe(true);
   });
 
@@ -295,17 +294,14 @@ test.skipIf(!process.env.PL_REGION_SAMPLE_OUT)('writes a sample region PDF', asy
 }, 60_000);
 
 describe('worked-out PO / Rack on a region sheet', () => {
-  test('a worked-out value is starred and the DO PDF footnote is printed once', async () => {
+  test('a worked-out value prints plain, no star and no footnote (owner 2026-12-04)', async () => {
     const r = region([
       regionDo(1, 'VPC9058', [item('AKM-MAT-Q10', 'mattress', 1, { rack: 'L3.2', po: 'HC-PO-2610-050', rack_locked: false, po_locked: false, worked_out: true })]),
       regionDo(2, null, [item('XAM-1S-LHF', 'sofa', 1, { rack: 'L16.1', po: 'HC-PO-2609-229' })]),
     ]);
     const { spans } = await render(r);
-    expect(spans.some((s) => s.text === 'HC-PO-2610-050 *')).toBe(true);
-    expect(spans.some((s) => s.text === 'L3.2 *')).toBe(true);
-    expect(spans.some((s) => s.text.includes('HC-PO-2609-229 *'))).toBe(false);
-    expect(spans.filter((s) => s.text === WORKED_OUT_NOTE)).toHaveLength(1);
-    const plain = await render(region([regionDo(2, null, [item('XAM-1S-LHF', 'sofa', 1)])]));
-    expect(plain.spans.some((s) => s.text === WORKED_OUT_NOTE)).toBe(false);
+    expect(spans.some((s) => s.text === 'HC-PO-2610-050')).toBe(true);
+    expect(spans.some((s) => s.text.endsWith(' *'))).toBe(false);
+    expect(spans.some((s) => s.text.startsWith('* '))).toBe(false);
   });
 });
