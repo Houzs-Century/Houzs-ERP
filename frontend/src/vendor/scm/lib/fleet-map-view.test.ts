@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FADED, fmtVsPlan, kmVsPlan, lorryColour, trailStyle } from './fleet-map-view';
+import { FADED, contrastWithWhite, fmtVsPlan, kmVsPlan, lorryColour, trailStyle } from './fleet-map-view';
 
 describe('kmVsPlan', () => {
   it('GPS 118 km against a 100 km plan is 18 km and 18% over', () => {
@@ -41,8 +41,17 @@ describe('trailStyle', () => {
 });
 
 describe('lorryColour', () => {
-  it('wraps round the palette', () => {
-    expect(lorryColour(10)).toBe(lorryColour(0));
-    expect(lorryColour(1)).not.toBe(lorryColour(0));
+  it('gives 25 lorries 25 distinct colours, each readable under white text', () => {
+    const colours = Array.from({ length: 25 }, (_, i) => lorryColour(i));
+    expect(new Set(colours).size).toBe(25);
+    for (const c of colours) {
+      expect(c).toMatch(/^#[0-9a-f]{6}$/);
+      expect(contrastWithWhite(c)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('does not repeat a colour across a large fleet', () => {
+    const colours = Array.from({ length: 200 }, (_, i) => lorryColour(i));
+    expect(new Set(colours).size).toBe(200);
   });
 });
