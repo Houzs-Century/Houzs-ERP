@@ -1,14 +1,16 @@
 
 import { fmtTime } from '@2990s/shared';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { fmtSen } from '../../../../shared/src/vendor/shared/format';
 import { PageHeader } from '../../components/Layout';
 import { useMemo } from 'react';
 import { LorryKmDaily } from './LorryKmDaily';
-import { LiveTripMap, type LiveMarker, type LiveTrail } from '../../vendor/scm/components/LiveTripMap';
+import { LiveTripMap, type LiveMapView, type LiveMarker, type LiveTrail } from '../../vendor/scm/components/LiveTripMap';
+import { DateField } from '../../vendor/scm/components/DateField';
+import { LIGHT_GREY_MAP_STYLES, lorryColour } from '../../vendor/scm/lib/fleet-map-view';
 import { useLorryRoadTracks } from '../../vendor/scm/lib/lorry-road-track';
 import { todayMY } from '../../../../shared/src/vendor/shared/format';
-import { useLorryKmCost, useLorryPositions, type LorryKmCost, type LorryPosition } from '../../vendor/scm/lib/lorries-queries';
+import { useLorries, useLorryKmCost, useLorryPositions, type LorryKmCost, type LorryPosition } from '../../vendor/scm/lib/lorries-queries';
 
 const STALE_MS = 15 * 60_000;
 
@@ -40,12 +42,26 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
   const positions = useMemo(() => q.data ?? [], [q.data]);
   const kmCost = new Map((useLorryKmCost().data ?? []).map((k) => [k.lorry_id, k]));
   const mapsKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
-  const roads = useLorryRoadTracks(mapsKey ? positions.map((p) => p.lorry_id) : [], todayMY());
+  const [params, setParams] = useSearchParams();
+  const today = todayMY();
+  const picked = params.get('mapLorry') || null;
+  const date = params.get('mapDate') || today;
+  const set = (key: string, v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set(key, v); else n.delete(key); return n; }, { replace: true });
+  const lorries = useLorries();
+  const trailIds = useMemo(() => {
+    const ids = positions.map((p) => p.lorry_id);
+    return picked && !ids.includes(picked) ? [...ids, picked] : ids;
+  }, [positions, picked]);
+  const roads = useLorryRoadTracks(mapsKey ? trailIds : [], date);
   const roadsKey = roads.map((r) => r.dataUpdatedAt).join(',');
   const trails: LiveTrail[] = useMemo(
-    () => roads.flatMap((r, i) => (r.data && positions[i] ? [{ key: positions[i].lorry_id, path: r.data.path }] : [])),
-    [roadsKey, positions],
+    () => roads.flatMap((r, i) => (r.data && trailIds[i] ? [{ key: trailIds[i], path: r.data.path }] : [])),
+    [roadsKey, trailIds],
   );
+  const view: LiveMapView = useMemo(() => {
+    const index = new Map(trailIds.map((id, i) => [id, i]));
+    return { styles: LIGHT_GREY_MAP_STYLES, colourOf: (id) => lorryColour(index.get(id) ?? 0), picked };
+  }, [trailIds, picked]);
 
   const markers: LiveMarker[] = useMemo(() => positions.map((p) => ({
     location: {
@@ -64,13 +80,13 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
   return (
     <div>
       {embedded ? (
-        <p className="text-[13px] text-ink-muted">GPS trackers (Velocity and iTrack), updated every 5 min. Grey line: where each lorry drove today, along the roads. The number on a pin is the # in the table below; click a pin to see the lorry. Lorries with no tracker, or no position in 24 h, are not shown.</p>
+        <p className="text-[13px] text-ink-muted">GPS trackers (Velocity and iTrack), updated every 5 min. Pins: where each lorry is now. Line: where it drove on the chosen date, along the roads, in the lorry's colour. Pick a lorry to show its route and fade the others. The number on a pin is the # in the table below; click a pin to see the lorry. Lorries with no tracker, or no position in 24 h, are not shown.</p>
       ) : (
         <PageHeader
           dense
           eyebrow="Delivery · TMS"
           title="Lorry Live Map"
-          description="GPS trackers (Velocity and iTrack), updated every 5 min. Grey line: where each lorry drove today, along the roads. The number on a pin is the # in the table below; click a pin to see the lorry. Lorries with no tracker, or no position in 24 h, are not shown."
+          description="GPS trackers (Velocity and iTrack), updated every 5 min. Pins: where each lorry is now. Line: where it drove on the chosen date, along the roads, in the lorry's colour. Pick a lorry to show its route and fade the others. The number on a pin is the # in the table below; click a pin to see the lorry. Lorries with no tracker, or no position in 24 h, are not shown."
         />
       )}
       <div className={embedded ? 'space-y-4 pt-3' : 'space-y-4 p-4'}>
@@ -85,7 +101,26 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
         ) : (
           <>
             {mapsKey ? (
-              <LiveTripMap apiKey={mapsKey} markers={markers} trails={trails} height={420} />
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex items-center gap-1.5 text-[12px] text-ink-muted">Lorry
+                    <select
+                      aria-label="Lorry"
+                      className="rounded-md border border-border bg-surface px-2 py-1 text-[13px] text-ink"
+                      value={picked ?? ''}
+                      onChange={(e) => set('mapLorry', e.target.value)}
+                    >
+                      <option value="">All lorries</option>
+                      {(lorries.data ?? []).map((l) => <option key={l.id} value={l.id}>{l.plate}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-[12px] text-ink-muted">Route date
+                    <DateField aria-label="Route date" value={date} max={today} onChange={(v) => set('mapDate', v === today ? '' : v)} />
+                  </label>
+                  {lorries.isError && <span className="text-[12px] text-red-600 dark:text-red-300">Lorry list could not load.</span>}
+                </div>
+                <LiveTripMap apiKey={mapsKey} markers={markers} trails={trails} height={420} view={view} />
+              </>
             ) : (
               <p className="text-[12px] text-ink-muted">Map key not configured; the table below still lists every position.</p>
             )}
@@ -107,9 +142,14 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
                   {positions.map((p, i) => (
                     <tr key={p.lorry_id} className="border-t border-border">
                       <td className="px-3 py-2">
-                        <span className={`grid h-6 w-6 place-items-center rounded-full text-[12px] font-bold text-white ${isStale(p) ? 'bg-[#d97706]' : 'bg-[#2563eb]'}`}>{i + 1}</span>
+                        <span
+                          className={`grid h-6 w-6 place-items-center rounded-full text-[12px] font-bold text-white ${isStale(p) ? 'ring-2 ring-[#d97706]' : ''}`}
+                          style={{ backgroundColor: view.colourOf(p.lorry_id) }}
+                        >{i + 1}</span>
                       </td>
-                      <td className="px-3 py-2 font-semibold text-ink">{p.plate}</td>
+                      <td className="px-3 py-2 font-semibold">
+                        <Link className="text-accent underline-offset-2 hover:underline" to={`/fleet-health/${p.lorry_id}`}>{p.plate}</Link>
+                      </td>
                       <td className={isStale(p) ? 'px-3 py-2 text-amber-600 dark:text-amber-300' : 'px-3 py-2 text-ink-secondary'}>
                         {ago(p.recorded_at)}
                         <span className="ml-1 text-ink-muted">({fmtTime(p.recorded_at)})</span>
