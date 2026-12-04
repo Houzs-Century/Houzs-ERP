@@ -55,6 +55,44 @@ async function lines(tx, table, itemCode, hint, header) {
   return { rows, hit, c, header };
 }
 
+
+// Who owns a movement: a DO OUT -> its SO line (+ that line's own PO/GRN);
+// a GRN IN -> the PO line(s) of that batch for this item -> the SO line it was bought for.
+async function soLineInfo(tx, id, itemCode) {
+  {
+    if (!id) return "no SO link";
+    const [s] = await tx`SELECT doc_no, line_no, qty::float8 AS qty, stock_status, stock_qty_ready::float8 AS ready, allocated_batch_no, cancelled FROM scm.mfg_sales_order_items WHERE id = ${id}`;
+    if (!s) return "SO line missing";
+    const own = await tx`
+      SELECT po.po_number, pi.qty::float8 AS q, pi.received_qty::float8 AS rq,
+             (SELECT string_agg(g.grn_number || CASE WHEN coalesce(g.migrated_no_stock,false) THEN '*' ELSE '' END, ',') FROM scm.grn_items gi JOIN scm.grns g ON g.id = gi.grn_id WHERE gi.purchase_order_item_id = pi.id) AS grns
+        FROM scm.purchase_order_items pi JOIN scm.purchase_orders po ON po.id = pi.purchase_order_id
+       WHERE pi.so_item_id = ${id} AND pi.item_code = ${itemCode}`;
+    const dos = await tx`
+      SELECT d.do_number, di.qty::float8 AS q, d.status::text AS st FROM scm.delivery_order_items di JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
+       WHERE di.so_item_id = ${id}`;
+    return `${s.doc_no} L${s.line_no} qty ${s.qty}${s.cancelled ? " CANCELLED" : ""} ${s.stock_status}/${s.ready ?? "-"}/${s.allocated_batch_no ?? "-"}; own PO ${own.map((o) => `${o.po_number} q${o.q} rcv${o.rq} -> ${o.grns ?? "no GRN"}`).join(" ; ") || "none"}; DOs ${dos.map((d) => `${d.do_number} x${d.q} ${d.st}`).join(" ; ") || "none"}`;
+  }
+}
+async function owner(tx, m, itemCode) {
+  const soLine = (id) => soLineInfo(tx, id, itemCode);
+  if (m.source_doc_type === "DO") {
+    const ls = await tx`SELECT di.so_item_id, di.qty::float8 AS q, di.committed_po_batch_no AS cb, di.committed_variant_key AS cvk, di.shipped_from, coalesce(di.ac_substituted,false) AS sub
+                          FROM scm.delivery_order_items di WHERE di.delivery_order_id = ${m.source_doc_id} AND di.item_code = ${itemCode}`;
+    const out = [];
+    for (const l of ls) out.push(`DO line x${l.q} committed batch ${l.cb ?? "-"} committed vk ${l.cvk ? JSON.stringify(l.cvk) : "-"} shipped_from ${l.shipped_from ?? "-"}${l.sub ? " AC-SUBSTITUTED" : ""} => ${await soLine(l.so_item_id)}`);
+    return out.join(" || ") || "DO has no line for item";
+  }
+  if (m.source_doc_type === "GRN" && m.batch_no) {
+    const ps = await tx`SELECT pi.so_item_id, pi.qty::float8 AS q FROM scm.purchase_order_items pi JOIN scm.purchase_orders po ON po.id = pi.purchase_order_id
+                         WHERE po.po_number = ${m.batch_no} AND po.company_id = 1 AND pi.item_code = ${itemCode}`;
+    const out = [];
+    for (const p of ps) out.push(`bought for => ${await soLine(p.so_item_id)}`);
+    return out.join(" || ") || "PO has no line for item";
+  }
+  return "";
+}
+
 async function runCase(tx, cs) {
   console.log(`\n\n################ CASE ${cs.tag}: ${cs.so} / ${cs.item} / hint "${cs.hint}" / ${cs.wh} / own PO ${cs.po}`);
   const whs = await tx`
@@ -72,6 +110,9 @@ async function runCase(tx, cs) {
   const itemCode = items.find((i) => i.item_code === cs.item)?.item_code ?? items[0]?.item_code;
   if (!itemCode) return;
   const docs = [cs.po, ...cs.docs];
+  const tgt = await tx`SELECT id FROM scm.mfg_sales_order_items WHERE company_id = 1 AND doc_no = ${cs.so} AND item_code = ${itemCode}`;
+  for (const t of tgt) console.log(`  TARGET: ${await soLineInfo(tx, t.id, itemCode)}`);
+
   const vks = await tx`
     SELECT coalesce(variant_key, '') AS vk, count(*)::int AS n
       FROM scm.inventory_movements
@@ -111,7 +152,9 @@ async function runCase(tx, cs) {
       const took = cs2.map((c) => `${Number(c.qty_consumed)} of lot[${c.lot_src ?? "-"} b=${c.lot_batch ?? "-"} rcv ${fmt(c.lot_rcv).slice(0, 10)}${c.lot_vk !== v.vk ? ` vk=${JSON.stringify(c.lot_vk)}` : ""}]${c.consumed_at ? ` @${fmt(c.consumed_at)}` : ""}`).join("; ");
       const taken = cs2.reduce((s, c) => s + Number(c.qty_consumed), 0);
       const isOut = sign(m) < 0;
-      console.log(`  ${fmt(m.created_at)} | ${m.movement_type} | ${m.source_doc_type ?? "-"} ${m.source_doc_no ?? "-"} | ${m.qty} | ${sign(m)} | ${run} | ${m.batch_no ?? "-"} | ${took || (isOut ? "NONE" : "")}${isOut && taken < Math.abs(Number(m.qty)) ? `  [UNCOSTED ${Math.abs(Number(m.qty)) - taken}]` : ""}${m.reverses_movement_id ? " [reversal]" : ""}`);
+      const own = v.vk && mv.length <= 40 ? await owner(tx, m, itemCode) : "";
+      console.log(`  ${fmt(m.created_at)} | ${m.movement_type} | ${m.source_doc_type ?? "-"} ${m.source_doc_no ?? "-"} | ${m.qty} | ${sign(m)} | ${run} | ${m.batch_no ?? "-"} | ${took || (isOut ? "NONE" : "")}${isOut && taken < Math.abs(Number(m.qty)) ? `  [UNCOSTED ${Math.abs(Number(m.qty)) - taken}]` : ""}${m.reverses_movement_id ? " [reversal]" : ""}${own ? `
+        OWNER: ${own}` : ""}`);
     }
     if (run !== Number(bal.q)) console.log(`  NOTE: running ${run} != view ${bal.q} (view sign convention differs)`);
 
@@ -155,6 +198,7 @@ async function runCase(tx, cs) {
     if (!r.rows) continue;
     console.log(`\n  ${table}: ${r.rows.length} lines of ${itemCode}, ${r.hit.length} carry "${cs.hint}". columns: ${r.c.filter((k) => !DROP.test(k)).join(",")}`);
     // parent doc numbers
+    if (r.hit.length > 12) { console.log(`    (${r.hit.length} lines; not listed)`); continue; }
     for (const row of r.hit) {
       let parent = "";
       const pt = { purchase_order_items: ["purchase_orders", "purchase_order_id"], grn_items: ["grns", "grn_id"], delivery_order_items: ["delivery_orders", "delivery_order_id"] }[table];
