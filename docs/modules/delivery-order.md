@@ -64,6 +64,7 @@ Stock
 - `ship_cost_sen` freezes at the first post-ship costing (`freezeShipCost`); `unit_cost_sen`, `line_cost_sen`, `line_margin_sen` restamp live.
 - `recomputeTotals` fails closed and never throws (it runs after the line write has committed).
 - A drop-ship DO (`is_dropship`) ships before receipt and is netted by the GRN; cancelling that PO is blocked while such an OUT is outstanding.
+- An AutoCount mirror GRN (`grns.migrated_no_stock`) writes no IN, so it never nets a drop-ship OUT: the hole stays negative. Find them with `scripts/check-dropship-uncovered-outs.mjs`; fix with `scripts/repair-dropship-holes.mjs` (moves the units from blank stock at the receiving warehouse, else receives at PO cost; KL WAREHOUSE is the Balakong site).
 
 Locks
 - A live (non-cancelled) SI or DR locks the header's customer, address, contact and commercial fields, DO date, customer delivery date, notes and salesperson (409 `do_identity_locked`), plus line add / edit and cancel. One rule, `backend/src/scm/shared/do-header-lock.ts`, read by the PATCH, the desktop edit and the phone edit.
