@@ -123,7 +123,8 @@ type DoItem = {
 
 type Doc = import('jspdf').jsPDF;
 
-/** Printed under the table when any Source PO / Rack cell was worked out. */
+/** The packing list's note under a table whose Source PO / Rack cell was worked out.
+ *  The DO goes to the customer, so it prints the cells plain (owner 2026-12-04). */
 export const WORKED_OUT_NOTE = '* Source PO / Rack worked out from stock records, not locked at dispatch.';
 
 /** A Source PO or Rack cell: one value per line, a dash when empty, and a
@@ -661,7 +662,7 @@ export async function renderDeliveryOrderInto(
   const rows = items.map((it, idx) => {
     const seq = String(idx + 1).padStart(2, '0');
     return showPicking
-      ? [seq, it.item_code, descOf(it), pickingCell(sourceCellValues(it), it.source_state), pickingCell(markSuggestedRacks(shortRackLabels(it.racks), Boolean(it.rack_suggested)), it.source_state), String(it.qty), m3Of(it)]
+      ? [seq, it.item_code, descOf(it), pickingCell(sourceCellValues(it), null), pickingCell(markSuggestedRacks(shortRackLabels(it.racks), Boolean(it.rack_suggested)), null), String(it.qty), m3Of(it)]
       : [seq, it.item_code, descOf(it), String(it.qty), m3Of(it)];
   });
 
@@ -752,12 +753,6 @@ export async function renderDeliveryOrderInto(
   });
 
   let finalY = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? panelBottom);
-  if (showPicking && rows.some((r) => String(r[3]).endsWith(' *') || String(r[4]).endsWith(' *'))) {
-    font(doc, S.body, 'normal');
-    setInk(doc, T.ink);
-    doc.text(WORKED_OUT_NOTE, M, baselineOf(finalY + 2, S.body));
-    finalY += 6;
-  }
   if (photoImages.size > 0) {
     const photoRes = drawItemPhotosBlock(doc, photoGroups, photoImages, {
       margin: M,
