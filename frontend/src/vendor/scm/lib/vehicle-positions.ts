@@ -18,6 +18,8 @@ export type VehiclePosition = {
   lng: number;
   recordedAt: string;
   source: "phone" | "gps";
+  speedKmh: number | null;
+  heading: number | null;
 };
 
 type RunOfLorry = { id: string; status: string; lorry: { id: string; plate: string } | null; driver?: { name: string } | null };
@@ -44,9 +46,9 @@ export function vehiclePositionsFrom(locations: TripLocation[], runs: RunOfLorry
     const fresh = t != null && now - Date.parse(t.recorded_at) <= TRACKER_FRESH_MS;
     const base = { key: run.lorry?.id ?? run.id, lorryId: run.lorry?.id ?? null, tripId: run.id, label: run.lorry?.plate ?? run.driver?.name ?? "Lorry" };
     const v: VehiclePosition | null = t && (fresh || !p)
-      ? { ...base, lat: t.lat, lng: t.lng, recordedAt: t.recorded_at, source: "gps" }
+      ? { ...base, lat: t.lat, lng: t.lng, recordedAt: t.recorded_at, source: "gps", speedKmh: t.speed_kmh, heading: t.heading }
       : p
-        ? { ...base, lat: p.lat, lng: p.lng, recordedAt: p.recordedAt, source: "phone" }
+        ? { ...base, lat: p.lat, lng: p.lng, recordedAt: p.recordedAt, source: "phone", speedKmh: null, heading: null }
         : null;
     const cur = v ? out.get(v.key) : undefined;
     if (v && (!cur || Date.parse(v.recordedAt) > Date.parse(cur.recordedAt))) out.set(v.key, v);

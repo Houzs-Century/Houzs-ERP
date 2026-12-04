@@ -3,16 +3,16 @@
  *  circle marker + a polyline on a raster map, and print acceptably. Cycles when
  *  a day has more trips than colours (rare — a depot rarely runs >10 lorries). */
 export const FLEET_ROUTE_COLORS: readonly string[] = [
-  '#2563eb',
-  '#dc2626',
-  '#059669',
-  '#d97706',
-  '#7c3aed',
-  '#0891b2',
-  '#db2777',
-  '#65a30d',
-  '#ea580c',
-  '#4f46e5',
+  '#1d4ed8',
+  '#b91c1c',
+  '#047857',
+  '#7e22ce',
+  '#c2410c',
+  '#0e7490',
+  '#be185d',
+  '#4d7c0f',
+  '#a16207',
+  '#334155',
 ];
 
 /**
