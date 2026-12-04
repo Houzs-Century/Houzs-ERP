@@ -157,7 +157,6 @@ type SoRow = HoldFields & {
   source_po_adj?: boolean;
   processing_date: string | null;
   customer_delivery_date: string | null;
-  /** Set when Delivery Planning schedules the order; shown in place of the customer date. */
   amended_delivery_date?: string | null;
   ac_sales_exemption_expiry?: string | null;
   mattress_sofa_sen?: number;
