@@ -20,7 +20,7 @@ import { canonicalVariantKey, computeVariantKey, isServiceLine, type VariantAttr
 import { scopeToCompanyIdOrOpen } from './companyScope';
 import { classifyLots, traceDoShipmentSources } from './source-po-trace';
 import { poOfBatch } from './stock-source-doc';
-import { variantTrackedCompany } from './binding-mode';
+import { canonicalBucketCompany } from './binding-mode';
 import { loadGrnRacksForPos } from './do-shipped-from-grn';
 import { resolveDoLineWarehouses } from './do-line-warehouses';
 import { afterResponse } from '../../lib/after-response';
@@ -82,7 +82,7 @@ export async function planDoShippedFrom(
   if (consErr) return null;
   const cons = (consData ?? []) as Array<{ lot_id: string; item_code: string | null; variant_key: string | null; qty_consumed: number | null }>;
   const lotClass = await classifyLots(sb, cons.map((r) => r.lot_id));
-  const idOf = (vk: string | null): string => (variantTrackedCompany(companyId) ? canonicalVariantKey(vk) : (vk ?? ''));
+  const idOf = (vk: string | null): string => (canonicalBucketCompany(companyId) ? canonicalVariantKey(vk) : (vk ?? ''));
   const poUnits = cons.map((r) => {
     const cls = lotClass.get(r.lot_id);
     return { item_code: r.item_code, variant_key: idOf(r.variant_key), po: cls?.po ?? null, adjustment: cls?.adjustment ?? false, qty: Number(r.qty_consumed ?? 0) };
@@ -108,7 +108,7 @@ export async function planDoShippedFrom(
       if (!k.startsWith(prefix) || t.pos.length === 0) continue;
       const rest = k.slice(prefix.length);
       const sep = rest.indexOf('::');
-      const b = sep < 0 || !variantTrackedCompany(companyId) ? rest : `${rest.slice(0, sep)}::${idOf(rest.slice(sep + 2))}`;
+      const b = sep < 0 || !canonicalBucketCompany(companyId) ? rest : `${rest.slice(0, sep)}::${idOf(rest.slice(sep + 2))}`;
       const mine = ledger.get(b) ?? new Set<string>();
       if (t.pos.length !== mine.size || t.pos.some((p) => !mine.has(p))) poOverride.set(b, t.pos);
     }
