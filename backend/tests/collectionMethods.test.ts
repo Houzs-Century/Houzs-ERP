@@ -9,7 +9,8 @@
        one line paid by two payments splits by amount;
      • a payment matched to a card line is card money whatever it was keyed as;
        a card payment not matched yet has no charge and is counted as such;
-     • a conversion between orders and an AutoCount import are not money in;
+     • a conversion between orders, an AutoCount import and a fair voucher
+       (owed by its organiser, on VOUCHER RECEIVED) are not money in;
        a cancelled order's payment is money that came in, and says so;
      • another company's payments and matches are never read;
      • a bad range, a missing permission and no active company are refused.
@@ -56,6 +57,7 @@ const world = () => fakeSb({
     pay('p8', 1, 'HC-SO-2611-001', '2026-10-31', 'cash', 999),
     pay('p9', 1, 'HC-SO-2611-001', '2026-11-12', 'converted', -5_000),
     pay('p10', 1, 'HC-SO-2611-001', '2026-11-12', 'imported', 7_000),
+    pay('p11', 1, 'HC-SO-2611-001', '2026-11-13', 'transfer', 30_000, { online_type: 'Voucher' }),
     pay('q1', 2, '2990-SO-2611-001', '2026-11-05', 'cash', 123_400),
   ],
   acc_settlement_batches: [
@@ -126,12 +128,13 @@ describe('the Collection report, Methods & charges', () => {
     ]);
   });
 
-  test('conversions and AutoCount imports are not money in, outside the range is not read, a cancelled order\'s money is in and marked', async () => {
+  test('conversions, AutoCount imports and fair vouchers are not money in, outside the range is not read, a cancelled order\'s money is in and marked', async () => {
     const { body } = await read(NOV);
     const ids = body.rows.flatMap((r) => r.list.map((p) => p.id));
     expect(ids).not.toContain('p8');
     expect(ids).not.toContain('p9');
     expect(ids).not.toContain('p10');
+    expect(ids).not.toContain('p11');
     expect(sellerOf(body, 'Walk-in desk')!.list).toEqual([expect.objectContaining({ id: 'p7', orderCancelled: true })]);
   });
 

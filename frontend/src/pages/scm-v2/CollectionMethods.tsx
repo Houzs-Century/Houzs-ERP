@@ -43,6 +43,7 @@ const WIDTHS: ColumnWidthSpec = {
 };
 
 const NOTE = 'Money in is the order payments by the day they were paid, as the Cash Flow counts them; conversions between orders and money recorded in AutoCount are left out. '
+  + 'A fair voucher (Online, sub-type Voucher) is left out too: it is owed by the organiser, on VOUCHER RECEIVED, until the organiser pays. '
   + 'A card payment costs its share of the merchant report lines it was matched with in Merchant Recon, the statement charge included; one not matched yet has no charge until it is. '
   + 'Card includes instalments. Charge % is the charges over all the money in.';
 

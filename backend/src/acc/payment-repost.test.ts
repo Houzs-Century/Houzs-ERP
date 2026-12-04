@@ -8,9 +8,10 @@
  *
  * Two decisions are pinned here and neither is obvious.
  *
- * WHICH EDITS MOVE THE BOOKS. Only four of a payment's fields reach the
- * ledger: the amount, the date, the method (it picks the debit account) and
- * the acquirer behind a card payment (it picks WHICH transit account). An
+ * WHICH EDITS MOVE THE BOOKS. Only five of a payment's fields reach the
+ * ledger: the amount, the date, the method (it picks the debit account), the
+ * acquirer behind a card payment (it picks WHICH transit account) and a
+ * transfer's Voucher sub-type (it lands on VOUCHER RECEIVED, not a bank). An
  * approval code, an account sheet, a collector, an installment term — none of
  * them change a single line, and re-posting for those would churn the ledger
  * and spend a JE number for nothing.
@@ -29,7 +30,7 @@ import { ledgerBearingChange, repostSoPaymentEdit, type PaymentLedgerFacts } fro
 import { postSoPayment, type SoPaymentRow } from './payments';
 import { DEFAULT_ROLE_CODES } from './rules';
 
-const CHART: Row[] = ['300-0000', '500-0000', '320-0000', '310-0010', '888-0000', '999-0000'].map((code) => ({
+const CHART: Row[] = ['300-0000', '500-0000', '320-0000', '310-0010', '322-0000', '888-0000', '999-0000'].map((code) => ({
   account_code: code, account_name: code, account_type: 'ASSET', parent_code: null, is_active: true, company_id: 1,
 }));
 
@@ -47,7 +48,7 @@ const PAY = (over: Partial<Row> = {}): Row => ({
 });
 
 const facts = (over: Partial<PaymentLedgerFacts> = {}): PaymentLedgerFacts => ({
-  amountSen: 199_000, paidOn: '2026-09-01', method: 'cash', merchantProvider: null, ...over,
+  amountSen: 199_000, paidOn: '2026-09-01', method: 'cash', merchantProvider: null, onlineType: null, ...over,
 });
 
 const world = () => fakeSb({
@@ -102,6 +103,14 @@ describe('ledgerBearingChange — which edits move the books', () => {
       facts({ method: 'merchant', merchantProvider: '' }),
       facts({ method: 'merchant', merchantProvider: null }),
     )).toEqual([]);
+  });
+
+  it('a transfer re-keyed to or from Voucher moves the books; any other sub-type does not', () => {
+    const transfer = (onlineType: string | null) => facts({ method: 'transfer', onlineType });
+    expect(ledgerBearingChange(transfer('DuitNow'), transfer('Voucher'))).toEqual(['voucher']);
+    expect(ledgerBearingChange(transfer('Voucher'), transfer(null))).toEqual(['voucher']);
+    expect(ledgerBearingChange(transfer('DuitNow'), transfer('TNG'))).toEqual([]);
+    expect(ledgerBearingChange(facts({ onlineType: 'Voucher' }), facts())).toEqual([]);
   });
 
   it('reads the date off a timestamp, so a changed clock time is not a changed date', () => {
@@ -173,6 +182,21 @@ describe('repostSoPaymentEdit — the entry follows the payment', () => {
     const live = active(sb)[0];
     const lines = sb.tables.journal_entry_lines.filter((l: Row) => l.journal_entry_id === live.id);
     expect(lines[0]).toMatchObject({ account_code: DEFAULT_ROLE_CODES.BANK_DEFAULT, debit_sen: 199_000 });
+  });
+
+  it('a transfer re-keyed as Voucher leaves the bank for VOUCHER RECEIVED', async () => {
+    const sb = world();
+    await postSoPayment(sb, PAY({ method: 'transfer', online_type: 'DuitNow' }) as unknown as SoPaymentRow);
+    const out = await repostSoPaymentEdit(sb, {
+      before: facts({ method: 'transfer', onlineType: 'DuitNow' }),
+      after: PAY({ method: 'transfer', online_type: 'Voucher' }) as unknown as SoPaymentRow,
+    });
+    expect(out).toMatchObject({ ok: true, status: 'reposted', moved: ['voucher'] });
+    const live = active(sb);
+    expect(live).toHaveLength(1);
+    const lines = sb.tables.journal_entry_lines.filter((l: Row) => l.journal_entry_id === live[0].id);
+    expect(lines[0]).toMatchObject({ account_code: DEFAULT_ROLE_CODES.VOUCHER_RECEIVED, debit_sen: 199_000 });
+    expect(lines[1]).toMatchObject({ account_code: DEFAULT_ROLE_CODES.AR, credit_sen: 199_000 });
   });
 
   it('a corrected ACQUIRER moves the money to that acquirer\'s own transit account', async () => {

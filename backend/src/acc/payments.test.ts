@@ -4,7 +4,7 @@ import { fakeSb, type Row } from '../scm/lib/fake-postgrest';
 import { postSoPayment, postSiPayment, reverseSoPayment, backfillSoPayments, unbookedPayments } from './payments';
 import { DEFAULT_ROLE_CODES } from './rules';
 
-const CHART: Row[] = ['300-0000', '500-0000', '320-0000', '310-0010', '326-0000', '327-0000', '888-0000'].map((code) => ({
+const CHART: Row[] = ['300-0000', '500-0000', '320-0000', '310-0010', '322-0000', '326-0000', '327-0000', '888-0000'].map((code) => ({
   account_code: code, account_name: code, account_type: 'ASSET', parent_code: null, is_active: true, company_id: 1,
 }));
 
@@ -84,6 +84,14 @@ describe('postSoPayment — the money finally reaches the books', () => {
     expect(debits).toEqual([DEFAULT_ROLE_CODES.CASH, DEFAULT_ROLE_CODES.BANK_DEFAULT]);
   });
 
+  it('a transfer keyed Voucher debits VOUCHER RECEIVED, never a bank, even one named for it', async () => {
+    const sb = world();
+    await postSoPayment(sb, PAY({ id: 'pay-v', method: 'transfer', merchant_provider: null, online_type: 'Voucher' }) as never, { bankAccountCode: '310-0010' });
+    await postSoPayment(sb, PAY({ id: 'pay-c', method: 'cash', merchant_provider: null, online_type: 'Voucher' }) as never);
+    const debits = sb.tables.journal_entry_lines.filter((l) => l.debit_sen > 0).map((l) => l.account_code);
+    expect(debits).toEqual([DEFAULT_ROLE_CODES.VOUCHER_RECEIVED, DEFAULT_ROLE_CODES.CASH]);
+  });
+
   it('imported rows never book — AutoCount already carries that money', async () => {
     const sb = world();
     const out = await postSoPayment(sb, PAY({ method: 'imported' }) as never);
@@ -147,6 +155,13 @@ describe('postSiPayment — the invoice-side twin', () => {
     const out = await postSiPayment(sb, SIPAY as never);
     expect(out).toMatchObject({ ok: true, status: 'posted' });
     expect(sb.tables.journal_entries[0]).toMatchObject({ source_type: 'SIPAY', source_doc_no: 'sp-1' });
+  });
+
+  it('an invoice payment keyed Voucher debits VOUCHER RECEIVED', async () => {
+    const sb = siWorld();
+    await postSiPayment(sb, { ...SIPAY, method: 'transfer', online_type: 'Voucher' } as never);
+    const debit = sb.tables.journal_entry_lines.find((l) => l.debit_sen > 0);
+    expect(debit).toMatchObject({ account_code: DEFAULT_ROLE_CODES.VOUCHER_RECEIVED, debit_sen: 1000 });
   });
 
   it('an invoice with no debtor code books the payment under its order’s customer', async () => {

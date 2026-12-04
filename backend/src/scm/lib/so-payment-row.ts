@@ -176,6 +176,7 @@ export async function repostSoPaymentBestEffort(
     paid_at: p.next.paid_at,
     method: p.next.method,
     merchant_provider: p.next.merchant_provider,
+    online_type: p.next.online_type,
     amount_sen: p.next.amount_sen,
     company_id: p.companyId,
   };

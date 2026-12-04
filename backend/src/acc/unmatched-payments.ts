@@ -66,6 +66,7 @@ import { keyedAs, merchantNamesOf } from './merchant-names';
 import { loadPreviousKeys, previousKey } from './previous-payments';
 import { loadBankCardKeys } from './bank-card-settled';
 import { loadMoneyAtKeys } from './money-at-company-keys';
+import { isVoucherPayment } from './voucher-payment';
 
 export type PaymentSource = 'SOPAY' | 'SIPAY';
 
@@ -207,6 +208,8 @@ export function classifyUnmatched(payments: readonly PaymentFact[], facts: Match
       continue;
     }
     if (p.method !== 'transfer') continue;
+    /* A voucher waits for its fair organiser, not a bank statement (acc/voucher-payment). */
+    if (isVoucherPayment(p.method, p.onlineType)) continue;
     const entry = facts.entries.get(key);
     if (!entry) {
       out.push({ ...base, kind: 'transfer', channel: tagOf(p.onlineType), state: 'TRANSFER_NOT_BOOKED', bankAccountCode: null, statementUpTo: null });
