@@ -36,6 +36,7 @@ vi.mock('../../vendor/scm/lib/stock-queries', async (importOriginal) => ({
     isLoading: false,
   }),
   useStockAdjustment: () => ({ isPending: false, mutateAsync: async () => ({ id: 'x', adjustmentNo: 'x' }) }),
+  useCancelStockAdjustment: () => ({ isPending: false, mutate: () => undefined }),
   useUpdateStockAdjustment: () => ({
     isPending: false,
     mutateAsync: async (vars: (typeof updateCalls)[number]) => { updateCalls.push(vars); return {}; },

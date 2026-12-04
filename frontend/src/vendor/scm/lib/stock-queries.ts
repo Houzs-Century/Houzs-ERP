@@ -128,6 +128,8 @@ export type StockAdjustmentDoc = {
   created_at: string;
   updated_at: string;
   source_stock_take_id?: string | null;
+  status?: 'POSTED' | 'CANCELLED' | null;
+  cancelled_at?: string | null;
   lines: StockAdjustmentLine[];
 };
 
@@ -200,6 +202,23 @@ export function useUpdateStockAdjustment(id: string) {
       reportInBandFailure('Adjustment saved, but the racks were not updated', data);
       void qc.invalidateQueries({ queryKey: ['inventory'] });
     },
+  });
+}
+
+/** Cancel: every movement is undone exactly (same lots, same racks). Refused
+    when the goods it added were already used. */
+export function useCancelStockAdjustment(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      authedFetch<{ adjustment: Omit<StockAdjustmentDoc, 'lines'>; reversedBuckets: number } & InBandFailure>(`/inventory/adjustments/${id}/cancel`, {
+        method: 'POST',
+      }),
+    onSuccess: (data) => {
+      reportInBandFailure('Adjustment cancelled, but the racks were not updated', data);
+      void qc.invalidateQueries({ queryKey: ['inventory'] });
+    },
+    onError: writeFailedAs('Stock adjustment not cancelled'),
   });
 }
 

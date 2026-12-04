@@ -61,6 +61,22 @@ function makeSb() {
 vi.mock('../../db/supabase', () => ({ getSupabaseService: () => sb }));
 vi.mock('../lib/so-stock-allocation', () => ({ recomputeSoStockAllocation: async () => undefined }));
 vi.mock('../lib/oversell-retrocost', () => ({ reconcileUncostedAfterIn: async () => ({ reconciled: 0, affectedDoIds: [] }) }));
+vi.mock('../lib/pg-supabase-transaction', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  runScmPgCommand: async (c: { get(k: 'supabase'): unknown }, command: (tx: unknown) => Promise<Response>) => {
+    const tables = sb.tables as Record<string, Row[]>;
+    const snapshot = JSON.parse(JSON.stringify(tables)) as Record<string, Row[]>;
+    const restore = () => { for (const k of Object.keys(tables)) tables[k]!.splice(0, tables[k]!.length, ...(snapshot[k] ?? [])); };
+    try {
+      const res = await command(c.get('supabase'));
+      if (!res.ok) restore();
+      return res;
+    } catch {
+      restore();
+      return new Response(JSON.stringify({ error: 'command_failed' }), { status: 500 });
+    }
+  },
+}));
 
 let sb = makeSb();
 beforeEach(() => { sb = makeSb(); });

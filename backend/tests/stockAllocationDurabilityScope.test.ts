@@ -114,8 +114,9 @@ const LEDGER: Array<{
   { module: 'lib/grn-post-tail.ts', source: grnPostTail, inline: 0, durable: 0, deferred: 0, afterSave: 1 },
   /* inventory-adjustments.ts went 1 -> 2 inline on 2026-10-07 (BUG-66): the
      adjustment became an editable document, and an edit that changes a
-     bucket's net moves stock, so it re-walks the allocation like the create. */
-  { module: 'routes/inventory-adjustments.ts', source: inventoryAdjustments, inline: 0, durable: 0, deferred: 0, afterSave: 2 },
+     bucket's net moves stock, so it re-walks the allocation like the create.
+     2 -> 3 on 2026-12-02 (4A): a cancel puts the stock back, and re-walks it too. */
+  { module: 'routes/inventory-adjustments.ts', source: inventoryAdjustments, inline: 0, durable: 0, deferred: 0, afterSave: 3 },
   /* mfg-sales-orders.ts moved 7 -> 3 inline and 1 -> 5 deferred on 2026-09-11:
      the SO line ADD (sofa + non-sofa branches), EDIT and DELETE routes now defer
      the global sweep under ctx.waitUntil instead of awaiting it. Each had blocked
@@ -156,7 +157,7 @@ describe('durable allocation coverage is stated honestly', () => {
     });
   }
 
-  test('the totals match the documented scope: 6 durable of 41 triggers', () => {
+  test('the totals match the documented scope: 6 durable of 42 triggers', () => {
     const durable = LEDGER.reduce((sum, entry) => sum + entry.durable, 0);
     const inline = LEDGER.reduce((sum, entry) => sum + entry.inline, 0);
     const deferred = LEDGER.reduce((sum, entry) => sum + entry.deferred, 0);
@@ -164,16 +165,17 @@ describe('durable allocation coverage is stated honestly', () => {
     expect(durable).toBe(6);
     expect(inline).toBe(1);
     expect(deferred).toBe(6);
-    expect(afterSave).toBe(28);
+    expect(afterSave).toBe(29);
     /* The trigger count is unchanged: deferring the four SO line routes
        (2026-09-11) moved them between columns, it did not remove them. 32 are
        still best-effort (27 inline + 5 deferred). The stock-adjustment edit
        (2026-10-07) added one inline trigger: 33 best-effort, 39 in all. The SO
        hold / release (2026-11-10) added one deferred trigger: 34 and 40.
        2026-11-22: 27 inline moved to after-save, and the DO revert (always a
-       trigger, never listed) joined: 1 inline + 6 deferred + 28 after save. */
-    expect(inline + deferred + afterSave).toBe(35);
-    expect(durable + inline + deferred + afterSave).toBe(41);
+       trigger, never listed) joined: 1 inline + 6 deferred + 28 after save.
+       2026-12-02: the stock-adjustment cancel added one after-save: 29, 42. */
+    expect(inline + deferred + afterSave).toBe(36);
+    expect(durable + inline + deferred + afterSave).toBe(42);
   });
 
   test('the code says out loud that the other triggers are still best-effort', () => {

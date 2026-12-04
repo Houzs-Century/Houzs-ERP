@@ -121,6 +121,14 @@ export function StockAdjustments() {
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
           <span className="font-mono text-[12px] font-semibold text-primary-ink">{d.adjustment_no}</span>
           {/* From-stock-take marker (owner 2026-11-20): a count's mirror adjustment. */}
+          {d.status === 'CANCELLED' && (
+            <span
+              title="Cancelled - its stock was put back"
+              style={{ borderRadius: 4, padding: '1px 6px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', background: 'rgba(184, 51, 31, 0.12)', color: '#B8331F' }}
+            >
+              Cancelled
+            </span>
+          )}
           {d.source_stock_take_id && (
             <span
               title="Auto-created from a stock take"
