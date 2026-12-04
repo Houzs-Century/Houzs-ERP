@@ -32,17 +32,46 @@ function fakeKv() {
   return { kv: kv as unknown as KVNamespace, store, ttl };
 }
 
-function mrpSb() {
+function mrpSb(rowComputedAt: Map<number, string> = new Map()) {
   const ops: string[] = [];
   sbFrom.mockReset().mockImplementation((table: string) => ({
-    upsert: async () => { ops.push(`upsert ${table}`); return { error: null }; },
-    update: () => ({
-      eq: (_c: string, id: number) => ({
-        select: async () => { ops.push(`touch ${table} ${id}`); return { data: [{ company_id: id }], error: null }; },
-      }),
+    upsert: async (row: { company_id: number; computed_at: string }) => {
+      ops.push(`upsert ${table}`);
+      if (table === 'mrp_list_snapshots') rowComputedAt.set(row.company_id, row.computed_at);
+      return { error: null };
+    },
+    update: (set: { computed_at: string }) => ({
+      eq: (_c: string, id: number) => {
+        let onlyIf: string | null = null;
+        const q = {
+          eq: (_c2: string, v: string) => { onlyIf = v; return q; },
+          select: async () => {
+            ops.push(onlyIf ? `touch ${table} ${id} if ${onlyIf}` : `touch ${table} ${id}`);
+            if (onlyIf && rowComputedAt.get(id) !== onlyIf) return { data: [], error: null };
+            if (table === 'mrp_list_snapshots') rowComputedAt.set(id, set.computed_at);
+            return { data: [{ company_id: id }], error: null };
+          },
+        };
+        return q;
+      },
     }),
   }));
   return ops;
+}
+
+function fakeR2() {
+  const objs = new Map<string, { body: string; computedAt: string }>();
+  const bucket = {
+    get: async (k: string) => {
+      const o = objs.get(k);
+      return o ? { customMetadata: { computedAt: o.computedAt }, arrayBuffer: async () => new TextEncoder().encode(o.body).buffer } : null;
+    },
+    put: async (k: string, v: string | ArrayBuffer, o: { customMetadata: { computedAt: string } }) => {
+      objs.set(k, { body: typeof v === 'string' ? v : new TextDecoder().decode(v), computedAt: o.customMetadata.computedAt });
+      return {};
+    },
+  };
+  return { bucket, objs };
 }
 
 describe('refreshUnlessUnchanged', () => {
@@ -113,6 +142,29 @@ describe('refreshAllMrpSnapshots skips MRP reads when nothing changed', () => {
     computeMrp.mockClear(); mrpSb();
     await refreshAllMrpSnapshots(env, '2026-12-03T00:00:00Z', '2026-12-03');
     expect(computeMrp).toHaveBeenCalledTimes(4);
+  });
+
+  it('writes the list body to R2 and, when unchanged, moves its tag with the row; a row changed in between gets a full run', async () => {
+    const { kv } = fakeKv();
+    const { bucket, objs } = fakeR2();
+    const env = { SESSION_CACHE: kv, DB: {}, POD_BUCKET: bucket } as never;
+    const rows = new Map<number, string>();
+    mrpSb(rows);
+    await refreshAllMrpSnapshots(env, '2026-12-02T00:00:00Z', '2026-12-02');
+    expect(objs.get('mrp-list-snapshot/1.json')).toEqual({ body: '{"skus":[],"sofaSets":[]}', computedAt: '2026-12-02T00:00:00Z' });
+
+    rows.set(2, '2026-12-02T00:05:00Z');
+    computeMrp.mockClear();
+    const ops = mrpSb(rows);
+    await refreshAllMrpSnapshots(env, '2026-12-02T00:15:00Z', '2026-12-02');
+    expect(ops).toEqual([
+      'touch mrp_snapshots 1', 'touch mrp_list_snapshots 1 if 2026-12-02T00:00:00Z',
+      'touch mrp_snapshots 2', 'touch mrp_list_snapshots 2 if 2026-12-02T00:00:00Z', 'upsert mrp_list_snapshots',
+    ]);
+    expect(computeMrp).toHaveBeenCalledTimes(1);
+    expect(objs.get('mrp-list-snapshot/1.json')!.computedAt).toBe('2026-12-02T00:15:00Z');
+    expect(objs.get('mrp-list-snapshot/2.json')!.computedAt).toBe('2026-12-02T00:15:00Z');
+    expect(rows.get(2)).toBe('2026-12-02T00:15:00Z');
   });
 
   it('does not remember the inputs when a company failed, so the next run retries', async () => {
