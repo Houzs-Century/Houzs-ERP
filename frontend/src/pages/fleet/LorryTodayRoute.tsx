@@ -31,9 +31,9 @@ const hm = (t: string | null) => (t ? t.slice(0, 5) : null);
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The caption under the map: names only what is drawn, and says why a colour is missing. */
-export function mapLegend(m: { dayWord: string; byRoad: boolean; planned: number; delivered: number; deliveredNoGps: number; isToday: boolean }): string {
+export function mapLegend(m: { dayWord: string; byRoad: boolean; planned: number; assignedNoRun: boolean; delivered: number; deliveredNoGps: number; isToday: boolean }): string {
   const parts = [`Grey line: where it drove ${m.dayWord}${m.byRoad ? ", along the roads" : ", joined straight between GPS fixes"}.`];
-  parts.push(m.planned > 0 ? "Blue: planned stops." : "No blue pins: no planned stop with a map location.");
+  parts.push(m.planned > 0 ? "Blue: planned stops." : m.assignedNoRun ? "No blue pins: its stops were assigned in Last Mile but no run was opened." : "No blue pins: no planned stop with a map location.");
   parts.push(m.delivered > 0
     ? "Orange: where it delivered (GPS on the delivery photo)."
     : m.deliveredNoGps > 0 ? "No orange pins: the deliveries have no GPS on their photo." : "No orange pins: no delivery recorded with GPS.");
@@ -151,7 +151,7 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
       )}
       {track?.dropsError && <p className="text-[12.5px] text-err">Drop points could not load: {track.dropsError}</p>}
       {fixes.length > 0 && <PlaybackBar p={playback} count={fixes.length} />}
-      {MAPS_KEY && <p className="text-[12px] text-ink-muted">{mapLegend({ dayWord, byRoad: driven.byRoad, planned: points.length, delivered: dropPoints.length, deliveredNoGps: drops.length - dropPoints.length, isToday })}</p>}
+      {MAPS_KEY && <p className="text-[12px] text-ink-muted">{mapLegend({ dayWord, byRoad: driven.byRoad, planned: points.length, assignedNoRun: runs.length === 0 && roadToday != null, delivered: dropPoints.length, deliveredNoGps: drops.length - dropPoints.length, isToday })}</p>}
       {drops.length > 0 && (
         <ol className="flex flex-col gap-2">
           {drops.map((d, i) => (
