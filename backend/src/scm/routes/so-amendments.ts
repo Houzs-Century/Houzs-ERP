@@ -25,6 +25,8 @@ import {
 import { collectProcessingGateProblems } from '../shared/so-save-problems';
 import { canonicaliseSoHeaderChanges, soDateDay, soDatePairRefusal, withProcessingRemovalCascade } from '../shared/so-processing-date';
 import { recordSoAudit } from '../lib/so-audit';
+import { complementaryDateKey } from '../shared/amendment-date-pair';
+import { loadDatePairSibling, voidHeldDatePairSibling, waitingForText } from '../lib/amendment-date-pair-store';
 import { soHasLivePo, soHasUnreceivedPo } from '../lib/so-po-lock';
 import { soPoLinks, type SoPoLink } from '../lib/so-converted-po';
 import { deliveryBroughtForward, deliveryNeedsPurchaserOk, poAwaitingSupplier, processingDateFrozenByPo, PROCESSING_DATE_PO_LOCKED, PROCESSING_DATE_PO_OVERRIDE_KEY, PURCHASER_OK_REQUIRED } from '../shared/so-po-date-rule';
@@ -73,6 +75,9 @@ type AmendmentForWrite = {
   lane_flag_note?: string | null;
   purchaser_ok_at?: string | null;
   po_date_override_by?: string | null;
+  created_at?: string | null;
+  pair_approved_by?: string | null;
+  pair_approved_at?: string | null;
 };
 
 const laneOf = (a: AmendmentForWrite): AmendmentLane | null =>
@@ -124,6 +129,8 @@ type AmendmentWriteLoad =
   | { ok: true; mirrored: true; amendment: AmendmentForWrite }
   | { ok: false; reason: 'not_found' };
 
+const AMENDMENT_WRITE_COLS = 'id, so_doc_no, amendment_no, status, version, lane, reason, apply_lease_token, apply_lease_expires_at, header_changes, requested_by, lane_flag_note, purchaser_ok_at, po_date_override_by, created_at, pair_approved_by, pair_approved_at';
+
 async function loadAmendmentForWrite(
   sb: any,
   id: string,
@@ -131,7 +138,7 @@ async function loadAmendmentForWrite(
 ): Promise<AmendmentWriteLoad> {
   const { data } = await scopeToCompany(
     sb.from('so_amendments')
-      .select('id, so_doc_no, amendment_no, status, version, lane, reason, apply_lease_token, apply_lease_expires_at, header_changes, requested_by, lane_flag_note, purchaser_ok_at, po_date_override_by')
+      .select(AMENDMENT_WRITE_COLS)
       .eq('id', id),
     c,
   ).maybeSingle();
@@ -201,7 +208,7 @@ async function dispatchMirroredCommand(
   }, 202);
 }
 
-const AMENDMENT_LIST_COLS = 'id, so_doc_no, amendment_no, status, lane, reason, lane_flag_note, requested_by, created_at, updated_at';
+const AMENDMENT_LIST_COLS = 'id, so_doc_no, amendment_no, status, lane, reason, lane_flag_note, requested_by, created_at, updated_at, pair_approved_at';
 const AMENDMENT_LIST_CAP = 500;
 
 soAmendments.get('/', async (c) => {
@@ -336,7 +343,7 @@ soAmendments.get('/pending-count', async (c) => {
   else {
     try {
       const { data, error } = await scopeToCompany(
-        sb.from('so_amendments').select('id, lane').eq('status', 'REQUESTED'),
+        sb.from('so_amendments').select('id, lane').eq('status', 'REQUESTED').is('pair_approved_at', null),
         c,
       );
       if (error) {
@@ -406,7 +413,7 @@ soAmendments.get('/:id', async (c) => {
         'supplier_confirmation_attachment_key, so_approved_by, so_approved_at, ' +
         'po_approved_by, po_approved_at, sent_at, created_at, updated_at, ' +
       'rejected_by, rejected_at, rejection_reason, resolution, edited_at, edit_count, ' +
-        'purchaser_ok_by, purchaser_ok_at, po_date_override_by, ' +
+        'purchaser_ok_by, purchaser_ok_at, po_date_override_by, pair_approved_by, pair_approved_at, ' +
         'header_changes, old_header_snapshot')
       .eq('id', id), c).maybeSingle(),
     sb.from('so_amendment_lines')
@@ -465,14 +472,34 @@ soAmendments.get('/:id', async (c) => {
   const requestedDeliv = canonicaliseSoHeaderChanges(
     (amendment.header_changes ?? null) as Record<string, unknown> | null,
   )?.['customerDeliveryDate'];
-  const purchaserOkRequired = amendment.lane === 'DELIVERY' && amendment.status === 'REQUESTED'
+  /* Both-dates pair (owner 2026-12-04): the other desk's half this one waits
+     for or completes. A read failure shows no pair, never a wrong one: the
+     approve route re-reads it and refuses on failure. */
+  let datePair: {
+    siblingId: string; siblingAmendmentNo: string | null; siblingLane: string;
+    siblingApprovedAt: string | null; waitingText: string | null;
+  } | null = null;
+  if (amendment.status === 'REQUESTED' && (amendment.lane === 'LINES' || amendment.lane === 'DELIVERY')) {
+    const sib = await loadDatePairSibling<AmendmentForWrite & { version: number }>(
+      sb, c, { ...(amendment as unknown as AmendmentForWrite), version: Number(amendment.version ?? 1) }, AMENDMENT_WRITE_COLS);
+    if (sib && sib !== 'unreadable') {
+      datePair = {
+        siblingId: sib.id,
+        siblingAmendmentNo: sib.amendment_no ?? null,
+        siblingLane: String(sib.lane),
+        siblingApprovedAt: sib.pair_approved_at ?? null,
+        waitingText: amendment.pair_approved_at ? waitingForText(sib.lane as 'LINES' | 'DELIVERY') : null,
+      };
+    }
+  }
+  const purchaserOkRequired = amendment.lane === 'DELIVERY' && amendment.status === 'REQUESTED' && !datePair
     && deliveryNeedsPurchaserOk({
       storedDeliv: soDateDay(salesOrder?.customer_delivery_date),
       nextDeliv: requestedDeliv === undefined ? null : soDateDay(requestedDeliv as string | null),
       hasUnreceivedPo: purchaseOrders.some((p) => poAwaitingSupplier(p.status)),
     });
 
-  return c.json({ amendment, lines, salesOrder, purchaseOrders, poFollowUps, viewerIsRequester, purchaserOkRequired });
+  return c.json({ amendment, lines, salesOrder, purchaseOrders, poFollowUps, viewerIsRequester, purchaserOkRequired, datePair });
 });
 
 soAmendments.patch('/:id/supplier-confirm', async (c) => {
@@ -574,6 +601,23 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
   const to = lane ? ('SO_APPROVED' as AmendStatus) : nextStatus(amendment.status, action);
   if (!to) return c.json({ error: 'bad_transition' }, 409);
 
+  /* ── Both-dates pair (owner 2026-12-04, HC-SO-012127) ─────────────────────
+     A Processing Date half and a Delivery Date half of ONE submission that
+     cannot each stand alone wait for each other: shared/amendment-date-pair.ts.
+     The gates below then judge the COMBINED dates. */
+  if (amendment.pair_approved_at) {
+    const want = complementaryDateKey(amendment.lane, canonicaliseSoHeaderChanges(amendment.header_changes ?? null));
+    return c.json({
+      error: 'pair_already_approved',
+      message: want ? `${waitingForText(want.siblingLane)}.` : 'This amendment is already approved.',
+    }, 409);
+  }
+  const pairLoad = lane === 'LINES' || lane === 'DELIVERY'
+    ? await loadDatePairSibling<AmendmentForWrite & { version: number }>(sb, c, { ...amendment, version: Number(amendment.version ?? 1) }, AMENDMENT_WRITE_COLS)
+    : null;
+  if (pairLoad === 'unreadable') return c.json({ error: 'load_failed', reason: 'The other half of this date change could not be read.' }, 500);
+  const pairSibling: AmendmentForWrite | null = pairLoad;
+
   /* ── Approve-time date-pair re-check (owner 2026-07-28) ────────────────────
      The submit-time pair guard (mfg-sales-orders.ts, amendment_dates_order)
      validates proc ≤ delivery on the COMBINED request, but the two-lane split
@@ -584,7 +628,9 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
      Re-validate against the SO's CURRENT other date at the moment of
      approval: the last write that can still say no. Fail-open on a missing SO
      row — the apply path right below owns that refusal. */
-  const headerChanges = canonicaliseSoHeaderChanges(amendment.header_changes ?? null);
+  const ownHeader = canonicaliseSoHeaderChanges(amendment.header_changes ?? null);
+  const headerChanges = pairSibling ? { ...(pairSibling.header_changes ?? {}), ...(ownHeader ?? {}) } as Record<string, string | null> : ownHeader;
+  const procAmendment = pairSibling && lane === 'DELIVERY' ? pairSibling : amendment;
   if (headerChanges && ('processingDate' in headerChanges || 'customerDeliveryDate' in headerChanges)) {
     const { data: soDates } = await sb.from('mfg_sales_orders')
       .select('processing_date, customer_delivery_date, debtor_name, address1, postcode')
@@ -640,9 +686,11 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
     }
 
     const origProc = ymd(cur.processing_date);
-    const poDateOverridden = Boolean(amendment.po_date_override_by) || hasHouzsPerm(c, PROCESSING_DATE_PO_OVERRIDE_KEY);
+    const poDateOverridden = Boolean(procAmendment.po_date_override_by) || hasHouzsPerm(c, PROCESSING_DATE_PO_OVERRIDE_KEY);
     const procMoves = 'processingDate' in headerChanges && origProc !== '' && nextProc !== origProc && !poDateOverridden;
-    const delivForward = lane === 'DELIVERY' && 'customerDeliveryDate' in headerChanges
+    /* A date pair carries the Purchaser's own signature on its Processing Date
+       half, and nothing applies until both desks signed: no separate OK. */
+    const delivForward = lane === 'DELIVERY' && !pairSibling && 'customerDeliveryDate' in headerChanges
       && deliveryBroughtForward(ymd(cur.customer_delivery_date), nextDeliv);
     const hasLivePo = procMoves && await soHasLivePo(sb, amendment.so_doc_no);
     if (!poDateOverridden && processingDateFrozenByPo({ storedProc: origProc, nextProc, hasLivePo })) {
@@ -687,156 +735,233 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
   }
 
   lap('date-gates');
-  const applyToken = crypto.randomUUID();
-  const applyVersion = Number(amendment.version ?? 1);
-  const claimNow = new Date().toISOString();
-  const claimExpiry = new Date(Date.now() + 10 * 60_000).toISOString();
-  const { data: claimed, error: claimError } = await sb.from('so_amendments').update({
-    version: applyVersion + 1,
-    apply_lease_token: applyToken,
-    apply_lease_expires_at: claimExpiry,
-    updated_at: claimNow,
-  }).eq('id', id)
-    .eq('status', amendment.status)
-    .eq('version', applyVersion)
-    .or(`apply_lease_token.is.null,apply_lease_expires_at.lt.${claimNow}`)
-    .select('id, version')
-    .maybeSingle();
-  if (claimError) return c.json({ error: 'update_failed', reason: claimError.message }, 500);
-  if (!claimed) return c.json({ error: 'amendment_version_conflict' }, 409);
 
-  const releaseAmendmentClaim = async () => {
-    await sb.from('so_amendments').update({
-      apply_lease_token: null,
-      apply_lease_expires_at: null,
-    }).eq('id', id).eq('version', applyVersion + 1).eq('apply_lease_token', applyToken);
-  };
-
-  const { data: soGeneration, error: soGenerationError } = await sb.from('mfg_sales_orders')
-    .select('version, status, edit_lease_token, edit_lease_expires_at')
-    .eq('doc_no', amendment.so_doc_no)
-    .maybeSingle();
-  if (soGenerationError || !soGeneration) {
-    await releaseAmendmentClaim();
-    return c.json({
-      error: soGenerationError ? 'load_failed' : 'not_found',
-      reason: soGenerationError?.message,
-    }, soGenerationError ? 500 : 404);
-  }
-  if (soAmendmentRefusedForCancelledSo((soGeneration as { status?: string | null }).status ?? null)) {
-    await releaseAmendmentClaim();
-    return c.json(SO_CANCELLED_AMENDMENT_REFUSAL, 409);
-  }
-  const soVersion = Number((soGeneration as { version?: number | string }).version ?? 1);
-  const { data: soClaimed, error: soClaimError } = await sb.from('mfg_sales_orders').update({
-    edit_lease_token: applyToken,
-    edit_lease_expires_at: claimExpiry,
-  }).eq('doc_no', amendment.so_doc_no)
-    .eq('version', soVersion)
-    .or(`edit_lease_token.is.null,edit_lease_expires_at.lt.${claimNow}`)
-    .select('doc_no')
-    .maybeSingle();
-  if (soClaimError || !soClaimed) {
-    await releaseAmendmentClaim();
-    if (soClaimError) return c.json({ error: 'update_failed', reason: soClaimError.message }, 500);
-    return c.json({ error: 'so_edit_lease_conflict' }, 409);
-  }
-  lap('claim');
-
-  let applied: { soDocNo: string; revision: number; addedLineIds: string[] };
-  try {
-    /* The sixth argument is this gate's RECEIPT, and it is what lets the apply
-       persist the unit prices the amendment requested instead of re-pricing them
-       to the catalogue (owner 2026-08-16 — the amendment is the sanctioned road
-       for money on a locked SO). It is constructed HERE and nowhere else,
-       AFTER `hasHouzsPerm(c, approveKey)` above and the transition check: a
-       requested price is client-authored and unvalidated, so what makes it
-       payable is this signature, never the payload. Any other caller of
-       applySoAmendment must pass `null` and gets the catalogue behaviour. */
-    applied = await applySoAmendment(sb, id, user.id, c, { soVersion, leaseToken: applyToken }, {
-      approvedByUserId: String(user.id),
-      approvalPermission: approveKey,
-    });
-    lap('apply');
-  } catch (e) {
-    await sb.from('mfg_sales_orders').update({
-      edit_lease_token: null,
-      edit_lease_expires_at: null,
-    }).eq('doc_no', amendment.so_doc_no).eq('version', soVersion).eq('edit_lease_token', applyToken);
-    await sb.from('so_amendments').update({
-      apply_lease_token: null,
-      apply_lease_expires_at: null,
-    }).eq('id', id).eq('version', applyVersion + 1).eq('apply_lease_token', applyToken);
-    // eslint-disable-next-line no-console
-    console.error('[so-amendment] approve-so apply failed:', e);
-    /* HC-0004: the DB floor (mig 20261014T1420) refused a qty cut below what
-       live delivery orders already ship — one raced in after the freeze read. */
-    if (e instanceof Error && e.message.includes('so_line_over_delivered')) {
-      return c.json({
-        error: 'qty_below_delivered',
-        message: 'A Delivery Order has just shipped this Sales Order line. Its qty can no longer be cut below what was delivered. Refresh and check the order.',
-        reason: e.message,
-      }, 409);
-    }
-    return c.json({
-      error: 'apply_failed',
-      reason: e instanceof Error ? e.message : 'Failed to apply the SO revision.',
-    }, 500);
-  }
-
-  const { data: updated, error: updErr } = await sb.from('so_amendments').update({
-    status:         to,
-    version:        applyVersion + 2,
-    apply_lease_token: null,
-    apply_lease_expires_at: null,
-    so_approved_by: await gateActorStaffId(sb, c.get('houzsUser')?.id, user.id),
-    so_approved_at: new Date().toISOString(),
-    updated_at:     new Date().toISOString(),
-  }).eq('id', id)
-    .eq('status', amendment.status)
-    .eq('version', applyVersion + 1)
-    .eq('apply_lease_token', applyToken)
-    .select('id, so_doc_no, amendment_no, status, version')
-    .maybeSingle();
-  if (updErr) return c.json({ error: 'update_failed', reason: updErr.message }, 500);
-  if (!updated) return c.json({ error: 'amendment_version_conflict' }, 409);
-  lap('status');
-
-  /* Two-lane rework — the product-line lanes' PO leg: raise the follow-up PO
-     Amendment(s) INSIDE this same transaction (runScmPgCommand), so the SO
-     revision and the purchaser's to-do commit or roll back together. The
-     purchaser confirms them in PO Amendments (their second signature), where
-     the apply is reviseBoundPo scoped to that one PO. BOTH LINES (spec / qty)
-     and LINE_ADDREMOVE (a product line added / cancelled, signed by the Sales
-     Director — owner 2026-11-16) carry changes the supplier must follow, so both
-     raise the follow-up; raisePoFollowUps filters to the PO-relevant lines, so a
-     half with nothing for the PO raises nothing. DELIVERY lane and legacy rows
-     never reach this: DELIVERY never touches a PO, legacy uses approve-po. */
-  let poFollowUps: Awaited<ReturnType<typeof raisePoFollowUps>> = { followUps: [], warnings: [] };
-  if (lane === 'LINES' || lane === 'LINE_ADDREMOVE') {
-    poFollowUps = await raisePoFollowUps(sb, c, {
-      soAmendmentId: amendment.id,
-      soAmendmentNo: amendment.amendment_no ?? '',
-      soDocNo: amendment.so_doc_no,
-      reason: amendment.reason ?? null,
-      requesterStaffId: await gateActorStaffId(sb, c.get('houzsUser')?.id, user.id),
-    });
+  /* Both desks, one apply (owner 2026-12-04). The FIRST approval of a pair is
+     recorded on its row and nothing is applied; the sibling is touched (version
+     bump) in the same transaction, so two desks approving at the same moment
+     cannot both record and leave the pair with nobody to apply it: the second
+     writer's version check fails and it retries into the "complete" branch. */
+  if (pairSibling && !pairSibling.pair_approved_at) {
+    const siblingLane = pairSibling.lane as 'LINES' | 'DELIVERY';
+    const now = new Date().toISOString();
+    const { data: touched, error: touchErr } = await sb.from('so_amendments').update({
+      version: Number(pairSibling.version ?? 1) + 1, updated_at: now,
+    }).eq('id', pairSibling.id).eq('status', 'REQUESTED').eq('version', Number(pairSibling.version ?? 1))
+      .is('pair_approved_at', null)
+      .select('id').maybeSingle();
+    if (touchErr) return c.json({ error: 'update_failed', reason: touchErr.message }, 500);
+    if (!touched) return c.json({ error: 'amendment_version_conflict' }, 409);
+    const { data: held, error: heldErr } = await sb.from('so_amendments').update({
+      pair_approved_by: await gateActorStaffId(sb, c.get('houzsUser')?.id, user.id),
+      pair_approved_at: now,
+      version: Number(amendment.version ?? 1) + 1,
+      updated_at: now,
+    }).eq('id', id).eq('status', 'REQUESTED').eq('version', Number(amendment.version ?? 1))
+      .is('pair_approved_at', null)
+      .select('id, so_doc_no, amendment_no, status, version, pair_approved_by, pair_approved_at')
+      .maybeSingle();
+    if (heldErr) return c.json({ error: 'update_failed', reason: heldErr.message }, 500);
+    if (!held) return c.json({ error: 'amendment_version_conflict' }, 409);
+    const waiting = waitingForText(siblingLane);
     await recordSoAudit(sb, {
       docNo: amendment.so_doc_no,
-      action: 'AMENDMENT_PO_FOLLOWUP_RAISED',
+      action: 'AMENDMENT_PAIR_APPROVED',
       actorId: user.id,
       actorName: actorName(user),
       fieldChanges: [
-        { field: 'po_follow_ups', to: poFollowUps.followUps.map((f) => f.amendmentNo).join(', ') || 'none' },
-        ...(poFollowUps.warnings.length ? [{ field: 'needs_attention', to: poFollowUps.warnings.join(' | ') }] : []),
+        { field: 'amendment_id', to: amendment.id },
+        { field: 'waiting_for', to: pairSibling.amendment_no ?? siblingLane },
       ],
-      note: poFollowUps.followUps.length
-        ? `Follow-up PO amendment(s) raised for purchasing to confirm: ${poFollowUps.followUps.map((f) => `${f.amendmentNo} (${f.poNumber})`).join('; ')}`
-        : 'No PO follow-up needed for this amendment.',
+      note: `${amendment.amendment_no ?? 'Amendment'} ${waiting} (${pairSibling.amendment_no ?? 'the other half'}). Nothing is applied until both are approved.`,
+    });
+    return c.json({
+      amendment: held,
+      waitingFor: { lane: siblingLane, amendmentNo: pairSibling.amendment_no ?? null, message: waiting },
     });
   }
 
-  lap('po-follow-ups');
+  /* Claim, apply and close ONE lane row. Run once for an ordinary approval and
+     twice for the second half of a date pair (the recorded half first, then
+     this one), all inside the one command transaction, so the order is never
+     committed holding one date. */
+  const applyOne = async (
+    target: AmendmentForWrite, targetLane: AmendmentLane | null,
+    signer: { staffId: string; at: string; approveKey: string },
+  ): Promise<Response | {
+    updated: unknown; applied: { revision: number; addedLineIds: string[] };
+    poFollowUps: Awaited<ReturnType<typeof raisePoFollowUps>>;
+  }> => {
+    const targetId = target.id;
+    const applyToken = crypto.randomUUID();
+    const applyVersion = Number(target.version ?? 1);
+    const claimNow = new Date().toISOString();
+    const claimExpiry = new Date(Date.now() + 10 * 60_000).toISOString();
+    const { data: claimed, error: claimError } = await sb.from('so_amendments').update({
+      version: applyVersion + 1,
+      apply_lease_token: applyToken,
+      apply_lease_expires_at: claimExpiry,
+      updated_at: claimNow,
+    }).eq('id', targetId)
+      .eq('status', target.status)
+      .eq('version', applyVersion)
+      .or(`apply_lease_token.is.null,apply_lease_expires_at.lt.${claimNow}`)
+      .select('id, version')
+      .maybeSingle();
+    if (claimError) return c.json({ error: 'update_failed', reason: claimError.message }, 500);
+    if (!claimed) return c.json({ error: 'amendment_version_conflict' }, 409);
+
+    const releaseAmendmentClaim = async () => {
+      await sb.from('so_amendments').update({
+        apply_lease_token: null,
+        apply_lease_expires_at: null,
+      }).eq('id', targetId).eq('version', applyVersion + 1).eq('apply_lease_token', applyToken);
+    };
+
+    const { data: soGeneration, error: soGenerationError } = await sb.from('mfg_sales_orders')
+      .select('version, status, edit_lease_token, edit_lease_expires_at')
+      .eq('doc_no', target.so_doc_no)
+      .maybeSingle();
+    if (soGenerationError || !soGeneration) {
+      await releaseAmendmentClaim();
+      return c.json({
+        error: soGenerationError ? 'load_failed' : 'not_found',
+        reason: soGenerationError?.message,
+      }, soGenerationError ? 500 : 404);
+    }
+    if (soAmendmentRefusedForCancelledSo((soGeneration as { status?: string | null }).status ?? null)) {
+      await releaseAmendmentClaim();
+      return c.json(SO_CANCELLED_AMENDMENT_REFUSAL, 409);
+    }
+    const soVersion = Number((soGeneration as { version?: number | string }).version ?? 1);
+    const { data: soClaimed, error: soClaimError } = await sb.from('mfg_sales_orders').update({
+      edit_lease_token: applyToken,
+      edit_lease_expires_at: claimExpiry,
+    }).eq('doc_no', target.so_doc_no)
+      .eq('version', soVersion)
+      .or(`edit_lease_token.is.null,edit_lease_expires_at.lt.${claimNow}`)
+      .select('doc_no')
+      .maybeSingle();
+    if (soClaimError || !soClaimed) {
+      await releaseAmendmentClaim();
+      if (soClaimError) return c.json({ error: 'update_failed', reason: soClaimError.message }, 500);
+      return c.json({ error: 'so_edit_lease_conflict' }, 409);
+    }
+    lap('claim');
+
+    let applied: { soDocNo: string; revision: number; addedLineIds: string[] };
+    try {
+      /* The sixth argument is this gate's RECEIPT, and it is what lets the apply
+         persist the unit prices the amendment requested instead of re-pricing them
+         to the catalogue (owner 2026-08-16 — the amendment is the sanctioned road
+         for money on a locked SO). It is constructed HERE and nowhere else,
+         AFTER `hasHouzsPerm(c, approveKey)` above and the transition check: a
+         requested price is client-authored and unvalidated, so what makes it
+         payable is this signature, never the payload. A recorded date-pair half
+         carries the receipt of ITS desk's key, which that desk's approver held
+         when it was recorded. Any other caller of applySoAmendment must pass
+         `null` and gets the catalogue behaviour. */
+      applied = await applySoAmendment(sb, targetId, user.id, c, { soVersion, leaseToken: applyToken }, {
+        approvedByUserId: String(user.id),
+        approvalPermission: signer.approveKey,
+      });
+      lap('apply');
+    } catch (e) {
+      await sb.from('mfg_sales_orders').update({
+        edit_lease_token: null,
+        edit_lease_expires_at: null,
+      }).eq('doc_no', target.so_doc_no).eq('version', soVersion).eq('edit_lease_token', applyToken);
+      await releaseAmendmentClaim();
+      // eslint-disable-next-line no-console
+      console.error('[so-amendment] approve-so apply failed:', e);
+      /* HC-0004: the DB floor (mig 20261014T1420) refused a qty cut below what
+         live delivery orders already ship — one raced in after the freeze read. */
+      if (e instanceof Error && e.message.includes('so_line_over_delivered')) {
+        return c.json({
+          error: 'qty_below_delivered',
+          message: 'A Delivery Order has just shipped this Sales Order line. Its qty can no longer be cut below what was delivered. Refresh and check the order.',
+          reason: e.message,
+        }, 409);
+      }
+      return c.json({
+        error: 'apply_failed',
+        reason: e instanceof Error ? e.message : 'Failed to apply the SO revision.',
+      }, 500);
+    }
+
+    const { data: updated, error: updErr } = await sb.from('so_amendments').update({
+      status:         to,
+      version:        applyVersion + 2,
+      apply_lease_token: null,
+      apply_lease_expires_at: null,
+      so_approved_by: signer.staffId,
+      so_approved_at: signer.at,
+      updated_at:     new Date().toISOString(),
+    }).eq('id', targetId)
+      .eq('status', target.status)
+      .eq('version', applyVersion + 1)
+      .eq('apply_lease_token', applyToken)
+      .select('id, so_doc_no, amendment_no, status, version')
+      .maybeSingle();
+    if (updErr) return c.json({ error: 'update_failed', reason: updErr.message }, 500);
+    if (!updated) return c.json({ error: 'amendment_version_conflict' }, 409);
+    lap('status');
+
+    /* Two-lane rework — the product-line lanes' PO leg: raise the follow-up PO
+       Amendment(s) INSIDE this same transaction (runScmPgCommand), so the SO
+       revision and the purchaser's to-do commit or roll back together. The
+       purchaser confirms them in PO Amendments (their second signature), where
+       the apply is reviseBoundPo scoped to that one PO. BOTH LINES (spec / qty)
+       and LINE_ADDREMOVE (a product line added / cancelled, signed by the Sales
+       Director — owner 2026-11-16) carry changes the supplier must follow, so both
+       raise the follow-up; raisePoFollowUps filters to the PO-relevant lines, so a
+       half with nothing for the PO raises nothing. DELIVERY lane and legacy rows
+       never reach this: DELIVERY never touches a PO, legacy uses approve-po. A
+       date pair has exactly one LINES half, so this runs once, when it applies. */
+    let poFollowUps: Awaited<ReturnType<typeof raisePoFollowUps>> = { followUps: [], warnings: [] };
+    if (targetLane === 'LINES' || targetLane === 'LINE_ADDREMOVE') {
+      poFollowUps = await raisePoFollowUps(sb, c, {
+        soAmendmentId: target.id,
+        soAmendmentNo: target.amendment_no ?? '',
+        soDocNo: target.so_doc_no,
+        reason: target.reason ?? null,
+        requesterStaffId: await gateActorStaffId(sb, c.get('houzsUser')?.id, user.id),
+      });
+      await recordSoAudit(sb, {
+        docNo: target.so_doc_no,
+        action: 'AMENDMENT_PO_FOLLOWUP_RAISED',
+        actorId: user.id,
+        actorName: actorName(user),
+        fieldChanges: [
+          { field: 'po_follow_ups', to: poFollowUps.followUps.map((f) => f.amendmentNo).join(', ') || 'none' },
+          ...(poFollowUps.warnings.length ? [{ field: 'needs_attention', to: poFollowUps.warnings.join(' | ') }] : []),
+        ],
+        note: poFollowUps.followUps.length
+          ? `Follow-up PO amendment(s) raised for purchasing to confirm: ${poFollowUps.followUps.map((f) => `${f.amendmentNo} (${f.poNumber})`).join('; ')}`
+          : 'No PO follow-up needed for this amendment.',
+      });
+    }
+    lap('po-follow-ups');
+    return { updated, applied, poFollowUps };
+  };
+
+  const done: Array<{ target: AmendmentForWrite; result: Exclude<Awaited<ReturnType<typeof applyOne>>, Response> }> = [];
+  if (pairSibling) {
+    const first = await applyOne(pairSibling, laneOf(pairSibling), {
+      staffId: pairSibling.pair_approved_by ?? (await gateActorStaffId(sb, c.get('houzsUser')?.id, user.id)),
+      at: pairSibling.pair_approved_at ?? new Date().toISOString(),
+      approveKey: LANE_APPROVE_KEY[pairSibling.lane as 'LINES' | 'DELIVERY'],
+    });
+    if (first instanceof Response) return first;
+    done.push({ target: pairSibling, result: first });
+  }
+  const own = await applyOne(amendment, lane, {
+    staffId: await gateActorStaffId(sb, c.get('houzsUser')?.id, user.id),
+    at: new Date().toISOString(),
+    approveKey,
+  });
+  if (own instanceof Response) return own;
+  done.push({ target: amendment, result: own });
+
   await enqueueEdit(sb, {
     companyId: activeCompanyId(c),
     docType: 'SO',
@@ -846,7 +971,7 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
        composeEdit appends them instead of refusing the whole document as keyless
        (docs/bugs/0942). Existing lines already carry keys, which is the condition
        composeEdit requires before it honours a new line. */
-    newLineIds: applied.addedLineIds,
+    newLineIds: done.flatMap((d) => d.result.applied.addedLineIds),
   });
   lap('ac-enqueue');
 
@@ -859,28 +984,30 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
     const audience = await resolvedAmendmentAudience(sb, c, amendment);
     const actorUserId = c.get('houzsUser')?.id ?? null;
     const actorLabel = c.get('houzsUser')?.name ?? actorName(user);
-    const followUps = poFollowUps.followUps.map((f) => ({
-      amendmentNo: f.amendmentNo,
-      poNumber: f.poNumber,
+    const resolved = done.map((d) => ({
+      amendmentNo: d.target.amendment_no ?? '',
+      followUps: d.result.poFollowUps.followUps.map((f) => ({ amendmentNo: f.amendmentNo, poNumber: f.poNumber })),
     }));
     deferScmAfterCommit(c, async () => {
-      await notifySoAmendmentResolved(c.env, {
-        amendmentNo: amendment.amendment_no ?? '',
-        soDocNo: amendment.so_doc_no,
-        outcome: 'approved',
-        actorName: actorLabel,
-        actorUserId,
-        requesterUserId: audience.requesterUserId,
-        salespersonUserId: audience.salespersonUserId,
-      });
-      for (const f of followUps) {
-        await notifyPoAmendmentRaised(c.env, {
-          amendmentNo: f.amendmentNo,
-          poNumber: f.poNumber,
-          companyId: activeCompanyId(c),
-          requesterUserId: actorUserId,
-          sourceSoAmendmentNo: amendment.amendment_no ?? null,
+      for (const r of resolved) {
+        await notifySoAmendmentResolved(c.env, {
+          amendmentNo: r.amendmentNo,
+          soDocNo: amendment.so_doc_no,
+          outcome: 'approved',
+          actorName: actorLabel,
+          actorUserId,
+          requesterUserId: audience.requesterUserId,
+          salespersonUserId: audience.salespersonUserId,
         });
+        for (const f of r.followUps) {
+          await notifyPoAmendmentRaised(c.env, {
+            amendmentNo: f.amendmentNo,
+            poNumber: f.poNumber,
+            companyId: activeCompanyId(c),
+            requesterUserId: actorUserId,
+            sourceSoAmendmentNo: r.amendmentNo || null,
+          });
+        }
       }
     });
   }
@@ -888,11 +1015,13 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
   lap('notice-audience');
   await scheduleStockAllocationAfterCommand(c, sb, `amendment-approve-so:${amendment.so_doc_no}`);
   lap('alloc-schedule');
+  const allFollowUps = done.flatMap((d) => d.result.poFollowUps.followUps);
   return c.json({
-    amendment: updated,
-    revision: applied.revision,
-    poFollowUps: poFollowUps.followUps,
-    warnings: poFollowUps.warnings,
+    amendment: own.updated,
+    revision: own.applied.revision,
+    poFollowUps: allFollowUps,
+    warnings: done.flatMap((d) => d.result.poFollowUps.warnings),
+    ...(pairSibling ? { appliedWith: { id: pairSibling.id, amendmentNo: pairSibling.amendment_no ?? null } } : {}),
   });
 }
 /* HC-0167: logged laps, so an approve the browser gave up on at 30 s still says
@@ -1079,6 +1208,55 @@ soAmendments.patch('/:id/send', async (c) => {
   return c.json({ amendment: updated });
 });
 
+/* A rejected or withdrawn half whose sibling's approval was recorded but not
+   applied (a both-dates pair, owner 2026-12-04): that approval is voided so the
+   order is never left to take one date, and the requester is told to
+   re-request both. These routes write outside a transaction, so a failed void
+   answers 500 AFTER the close: the waiting half then stays rejectable by its
+   own desk, and the message says so. */
+async function voidPairAfterClose(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM client and Hono context are untyped across this router.
+  sb: any, c: Context<any>, user: any, closed: AmendmentForWrite, how: 'rejected' | 'withdrawn',
+): Promise<Response | { id: string; amendment_no: string | null; reason: string } | null> {
+  if (laneOf(closed) !== 'LINES' && laneOf(closed) !== 'DELIVERY') return null;
+  let voided: Awaited<ReturnType<typeof voidHeldDatePairSibling>>;
+  try {
+    voided = await voidHeldDatePairSibling(sb, c, { ...closed, version: Number(closed.version ?? 1) }, how,
+      await gateActorStaffId(sb, c.get('houzsUser')?.id, user.id));
+  } catch (e) {
+    return c.json({
+      error: 'pair_void_failed',
+      message: `This amendment was ${how}, but the other half of the date change, already approved, could not be voided. `
+        + 'Ask its desk to reject it, then re-request both dates together.',
+      reason: e instanceof Error ? e.message : String(e),
+    }, 500);
+  }
+  if (!voided) return null;
+  await recordSoAudit(sb, {
+    docNo: closed.so_doc_no,
+    action: 'AMENDMENT_REJECTED',
+    actorId: user.id,
+    actorName: c.get('houzsUser')?.name ?? actorName(user),
+    fieldChanges: [
+      { field: 'amendment_status', from: 'REQUESTED', to: 'REJECTED' },
+      { field: 'rejection_reason', to: voided.reason },
+    ],
+    note: `${voided.amendment_no ?? 'Amendment'}: ${voided.reason}`,
+  });
+  const audience = await resolvedAmendmentAudience(sb, c, closed);
+  await notifySoAmendmentResolved(c.env, {
+    amendmentNo: voided.amendment_no ?? '',
+    soDocNo: closed.so_doc_no,
+    outcome: 'rejected',
+    reason: voided.reason,
+    actorName: c.get('houzsUser')?.name ?? actorName(user),
+    actorUserId: c.get('houzsUser')?.id ?? null,
+    requesterUserId: audience.requesterUserId,
+    salespersonUserId: audience.salespersonUserId,
+  });
+  return voided;
+}
+
 /* ── PATCH /:id/reject ─────────────────────────────────────────────────────
    Reject an in-flight amendment from ANY pre-approved gate (REQUESTED /
    SUPPLIER_PENDING / SO_APPROVED / PO_APPROVED). NO document changes: the SO/PO
@@ -1170,6 +1348,8 @@ soAmendments.patch('/:id/reject', async (c) => {
     ],
     note: reason,
   });
+  const voided = await voidPairAfterClose(sb, c, user, amendment, 'rejected');
+  if (voided instanceof Response) return voided;
 
   /* Tell the requester WHY (owner 2026-09-02). The reject gate already insists
      on a reason "because the person who raised it needs to know what to
@@ -1190,7 +1370,7 @@ soAmendments.patch('/:id/reject', async (c) => {
     });
   }
 
-  return c.json({ amendment: updated });
+  return c.json({ amendment: updated, ...(voided ? { voided } : {}) });
 });
 
 /* ── PATCH /:id/purchaser-ok ───────────────────────────────────────────────
@@ -1318,7 +1498,7 @@ soAmendments.patch('/:id/flag-lane', async (c) => {
   }
   if (loaded.mirrored) return c.json(MIRRORED_SO_READONLY, 409);
   const { amendment } = loaded;
-  if (amendment.status !== 'REQUESTED') {
+  if (amendment.status !== 'REQUESTED' || amendment.pair_approved_at) {
     return c.json({
       error: 'bad_transition',
       reason: 'This amendment has already been acted on, so it can no longer be passed to the other desk.',
@@ -1408,7 +1588,7 @@ soAmendments.patch('/:id/lane', async (c) => {
   if (!lane) return c.json(LEGACY_HAS_NO_DESK, 409);
   if (loaded.mirrored) return c.json(MIRRORED_SO_READONLY, 409);
   const { amendment } = loaded;
-  if (amendment.status !== 'REQUESTED') {
+  if (amendment.status !== 'REQUESTED' || amendment.pair_approved_at) {
     return c.json({ error: 'bad_transition', reason: 'This amendment has already been acted on, so its approver can no longer change.' }, 409);
   }
   if (lane === toLane) return c.json({ error: 'same_lane', reason: `It is already waiting on the ${DESK[lane]} desk.` }, 409);
@@ -1540,7 +1720,9 @@ soAmendments.patch('/:id/withdraw', async (c) => {
     fieldChanges: [{ field: 'amendment_status', from: amendment.status, to }],
     note: reason || 'Withdrawn by the person who raised it.',
   });
+  const voided = await voidPairAfterClose(sb, c, user, amendment, 'withdrawn');
+  if (voided instanceof Response) return voided;
 
-  return c.json({ amendment: updated });
+  return c.json({ amendment: updated, ...(voided ? { voided } : {}) });
 });
 

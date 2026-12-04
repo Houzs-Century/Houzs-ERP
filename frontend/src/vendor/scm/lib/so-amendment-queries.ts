@@ -6,6 +6,7 @@ import { AMENDMENT_APPROVALS_KEY } from '../../../hooks/useAmendmentApprovals';
 import { invalidateSoLists } from './sales-order-queries';
 import type { SoAmendmentHeaderChanges } from './so-amendment-header';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
+import type { DatePairInfo } from './amendment-date-pair';
 
 export type AmendmentRow = {
   id: string;
@@ -27,6 +28,9 @@ export type AmendmentRow = {
      to the other desk (owner 2026-09-17). `lane` is already the receiving desk;
      this is the note that came with it. NULL when it never changed hands. */
   lane_flag_note?: string | null;
+  /* Owner 2026-12-04 — set on one half of a both-dates pair whose approval is
+     recorded but not applied yet (it waits for the other desk). Still REQUESTED. */
+  pair_approved_at?: string | null;
   /* Owner 2026-07-27 — the PO(s) this SO's lines were purchased on
      (purchase_order_items.so_item_id linkage, resolved by the list endpoint).
      The PO Amendments inbox merges rows with a bound PO alongside the direct
@@ -63,12 +67,15 @@ export type AmendmentDetail = {
     purchaser_ok_by?: string | null;
     purchaser_ok_at?: string | null;
     po_date_override_by?: string | null;
+    pair_approved_by?: string | null;
+    pair_approved_at?: string | null;
   };
   lines: AmendmentLine[];
   salesOrder: { doc_no: string; status: string; revision: number } | null;
   purchaseOrders: Array<{ id: string; po_number: string; status: string }>;
   viewerIsRequester?: boolean;
   purchaserOkRequired?: boolean;
+  datePair?: DatePairInfo | null;
 };
 
 export type SoRevisionRow = {
@@ -200,6 +207,9 @@ export type CreateAmendmentResult = {
   selfApprovable?: string[];
   autoApplied?: number;
   notApplied?: string[];
+  /* Halves the raiser approved that now wait for the other desk (a both-dates
+     pair): signed, not applied. Their waiting text, one per half. */
+  heldForPair?: string[];
 };
 
 /* THE SHORTCUT THE SERVER OFFERS (owner 2026-09-24: 「如果是 Logistic admin 修改
@@ -234,18 +244,20 @@ async function createAmendmentThenApplyOwn(
     idempotentInit(idempotencyKey, { method: 'POST', body: JSON.stringify(body) }),
   );
   const ids = created.selfApprovable ?? [];
-  if (ids.length === 0) return { ...created, autoApplied: 0, notApplied: [] };
+  if (ids.length === 0) return { ...created, autoApplied: 0, notApplied: [], heldForPair: [] };
   let autoApplied = 0;
   const notApplied: string[] = [];
+  const heldForPair: string[] = [];
   for (const id of ids) {
     try {
-      await authedFetch(`/so-amendments/${id}/approve-so`, { method: 'PATCH' });
-      autoApplied += 1;
+      const res = await authedFetch<{ waitingFor?: { message?: string } | null }>(`/so-amendments/${id}/approve-so`, { method: 'PATCH' });
+      if (res?.waitingFor) heldForPair.push(res.waitingFor.message ?? 'Approved - waiting for the other desk');
+      else autoApplied += 1;
     } catch {
       notApplied.push(id);
     }
   }
-  return { ...created, autoApplied, notApplied };
+  return { ...created, autoApplied, notApplied, heldForPair };
 }
 
 export const useCreateAmendment = () => {

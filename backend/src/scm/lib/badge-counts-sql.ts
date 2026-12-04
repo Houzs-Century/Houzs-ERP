@@ -18,7 +18,7 @@ SELECT count(*)::int AS n FROM scm.acc_payment_requests r
 
 export const SO_AMENDMENT_PENDING_SQL = `
 SELECT count(*)::int AS n FROM scm.so_amendments
- WHERE ${COMPANY} AND status::text = 'REQUESTED'
+ WHERE ${COMPANY} AND status::text = 'REQUESTED' AND pair_approved_at IS NULL
    AND (lane = ANY(string_to_array($2::text, ',')) OR (lane IS NULL AND $3::boolean))`;
 
 export const statusCountSql = (table: StatusCountTable, status: string): string =>
