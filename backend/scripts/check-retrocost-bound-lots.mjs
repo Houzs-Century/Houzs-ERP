@@ -74,18 +74,29 @@ async function caseDetail(tx, r) {
            coalesce((SELECT sum(qty_remaining) FROM scm.inventory_lots
                       WHERE company_id = 1 AND warehouse_id = ${r.warehouse_id} AND item_code = ${r.item_code}
                         AND coalesce(variant_key, '') = ${r.vk} AND qty_remaining > 0), 0)::float8 AS lots`;
+  const [short] = await tx`
+    SELECT coalesce(sum(greatest(abs(m.qty) - coalesce((SELECT sum(c.qty_consumed) FROM scm.inventory_lot_consumptions c
+                                                         WHERE c.movement_id = m.id), 0), 0)), 0)::float8 AS uncosted
+      FROM scm.inventory_movements m
+     WHERE m.company_id = 1 AND m.warehouse_id = ${r.warehouse_id} AND m.item_code = ${r.item_code}
+       AND coalesce(m.variant_key, '') = ${r.vk} AND m.movement_type = 'OUT' AND m.source_doc_type = 'DO'`;
+  const doItems = oldLines.length ? [] : await tx`
+    SELECT di.item_code, count(*)::int AS lines FROM scm.delivery_order_items di
+     WHERE di.delivery_order_id = ${r.do_id} GROUP BY di.item_code ORDER BY di.item_code`;
   const newLines = await tx`
     SELECT s.doc_no, s.line_no, s.qty::float8 AS qty, s.stock_status,
            s.stock_qty_ready::float8 AS ready, s.allocated_batch_no
       FROM scm.mfg_sales_order_items s
      WHERE s.company_id = 1 AND s.id::text = ANY(${r.bound_so_item_ids}::text[])
      ORDER BY s.doc_no, s.line_no`;
-  return { oldLines, blankBal: n(blank.bal), blankLots, fullBal: n(full.bal), fullLots: n(full.lots), newLines };
+  return { oldLines, blankBal: n(blank.bal), blankLots, fullBal: n(full.bal), fullLots: n(full.lots), uncosted: n(short.uncosted), doItems, newLines };
 }
 
 // SAFE = re-keying the stolen units from the blank bucket to the full variant
 // restores exactly what was taken: blank ledger AND blank open lots cover every
-// case drawing on this item+warehouse, the full-variant ledger is <= 0 (no
+// unit to re-key on this item+warehouse (stolen units, plus any deficit still
+// left below 0 on the full variant, for every variant drawn on), the
+// full-variant ledger is <= 0 (no
 // spare full-spec unit already there), the old SO line's own unit is evidenced
 // as a cutover mirror receipt, and the new SO line still reads not ready.
 function classify(c, needItemWh) {
@@ -96,6 +107,7 @@ function classify(c, needItemWh) {
   const blankLotQty = c.blankLots.reduce((s, l) => s + l.rem, 0);
   if (blankLotQty < needItemWh) reasons.push(`blank open lots ${blankLotQty} < needed ${needItemWh}`);
   if (c.fullBal > 0) reasons.push(`full-variant ledger already ${c.fullBal} > 0`);
+  if (c.oldLines.length === 0) reasons.push("old DO has no line for this item code");
   const own = c.oldLines.flatMap((l) => l.own ?? []);
   if (c.oldLines.length === 0 || c.oldLines.every((l) => !l.id)) reasons.push("old DO line has no SO line link");
   else if (!own.some((o) => o.migrated)) {
@@ -142,10 +154,22 @@ try {
   });
   const { rows, hits } = out;
 
-  const needItemWh = new Map();
+  // Units to re-key per item+variant+warehouse: what the retro-cost took, plus
+  // any deficit the full-variant ledger still shows (more old short OUTs).
+  const stolenBucket = new Map();
   for (const r of hits) {
+    const k = `${r.item_code}|${r.warehouse_id}|${r.vk}`;
+    stolenBucket.set(k, (stolenBucket.get(k) ?? 0) + r.qty);
+  }
+  const needItemWh = new Map();
+  const seen = new Set();
+  for (const r of hits) {
+    const kb = `${r.item_code}|${r.warehouse_id}|${r.vk}`;
+    r.rekey = stolenBucket.get(kb) + Math.max(0, -r.d.fullBal);
+    if (seen.has(kb)) continue;
+    seen.add(kb);
     const k = `${r.item_code}|${r.warehouse_id}`;
-    needItemWh.set(k, (needItemWh.get(k) ?? 0) + r.qty);
+    needItemWh.set(k, (needItemWh.get(k) ?? 0) + r.rekey);
   }
   for (const r of hits) r.c = classify(r.d, needItemWh.get(`${r.item_code}|${r.warehouse_id}`));
 
@@ -160,9 +184,11 @@ try {
       const own = (ol.own ?? []).map((o) => `${o.po_number} -> ${o.grn_number ?? "no GRN"}${o.grn_number ? (o.migrated ? " [MIGRATED mirror, no stock]" : ` [ERP GRN, IN vk ${o.grn_in_vk ?? "none"}]`) : ""}`);
       console.log(`  1. old SO line: ${ol.doc_no ?? "(no SO link)"} line ${ol.line_no ?? "-"} (qty ${ol.qty ?? "-"}, DO qty ${ol.do_qty}, status ${ol.stock_status ?? "-"}); own PO/GRN: ${own.length ? own.join("; ") : "none"}`);
     }
-    if (d.oldLines.length === 0) console.log("  1. old DO has no line for this item");
+    if (d.oldLines.length === 0) console.log(`  1. old DO has no line for this item; its lines: ${d.doItems.map((x) => `${x.item_code} x${x.lines}`).join(", ") || "none"}`);
     console.log(`  2. blank-variant on-hand: ledger ${d.blankBal}; open blank lots: ${d.blankLots.length ? d.blankLots.map((l) => `${l.rem} from ${l.src}${l.batch !== "-" ? ` (batch ${l.batch})` : ""} rcv ${l.rcv}`).join("; ") : "none"}`);
-    console.log(`  3. full-variant on-hand: ledger ${d.fullBal}; open lots ${d.fullLots}`);
+    console.log(`  3. full-variant on-hand: ledger ${d.fullBal}; open lots ${d.fullLots}; DO OUT units still uncosted ${d.uncosted}; units to re-key for this variant ${r.rekey} (stolen ${stolenBucket.get(`${r.item_code}|${r.warehouse_id}|${r.vk}`)} + deficit ${Math.max(0, -d.fullBal)})`);
+    const blankLotQty = d.blankLots.reduce((s, l) => s + l.rem, 0);
+    if (blankLotQty !== d.blankBal) console.log(`  NOTE: blank ledger ${d.blankBal} != blank open lots ${blankLotQty}`);
     for (const nl of d.newLines) console.log(`  4. new SO line: ${nl.doc_no} line ${nl.line_no} qty ${nl.qty} — stock_status ${nl.stock_status ?? "-"}, stock_qty_ready ${nl.ready ?? "-"}, allocated_batch_no ${nl.allocated_batch_no ?? "-"}`);
     console.log(`  5. ${r.c.cls}${r.c.reasons.length ? ": " + r.c.reasons.join("; ") : ""} (units needed from this item+wh blank bucket across all cases: ${needItemWh.get(`${r.item_code}|${r.warehouse_id}`)})`);
   });
@@ -173,13 +199,13 @@ try {
     console.log(`  ${nc.so} / ${nc.po} / old DO ${nc.oldDo}: ${m.length ? m.map((r) => `CASE ${hits.indexOf(r) + 1} ${r.c.cls}`).join(", ") : "NOT FOUND among the hits"}`);
   }
 
-  console.log("\nSUMMARY\n#\tclass\titem\twh\tPO lot\told DO\told SO\told own GRN\tnew SO\tqty\tblank bal\tblank lots\tfull bal\tnew status/ready/batch\treason");
+  console.log("\nSUMMARY\n#\tclass\titem\twh\tPO lot\told DO\told SO\told own GRN\tnew SO\tqty\tblank bal\tblank lots\tfull bal\tuncosted\tre-key\tnew status/ready/batch\treason");
   hits.forEach((r, i) => {
     const d = r.d;
     const own = d.oldLines.flatMap((l) => l.own ?? []).filter((o) => o.grn_number).map((o) => `${o.grn_number}${o.migrated ? "*" : ""}`);
     console.log([i + 1, r.c.cls, r.item_code, r.wh ?? "-", r.batch_no, r.consumed_by_do,
       [...new Set(d.oldLines.map((l) => l.doc_no ?? "-"))].join(" "), own.join(" ") || "-", r.bought_for_open_so, r.qty,
-      d.blankBal, d.blankLots.reduce((s, l) => s + l.rem, 0), d.fullBal,
+      d.blankBal, d.blankLots.reduce((s, l) => s + l.rem, 0), d.fullBal, d.uncosted, r.rekey,
       d.newLines.map((l) => `${l.stock_status ?? "-"}/${l.ready ?? "-"}/${l.allocated_batch_no ?? "-"}`).join(" "),
       r.c.reasons.join("; ") || "-"].join("\t"));
   });
