@@ -411,7 +411,7 @@ async function runSoStockAllocation(
       do_items: Array<{ id: string; qty: number; delivery_order_id: string }> | null;
     }>((from, to) => sb
       .from('mfg_sales_order_items')
-      .select('id, so:mfg_sales_orders!inner(status), do_items:delivery_order_items!inner(id, qty, delivery_order_id)')
+      .select('id, so:mfg_sales_orders!inner(), do_items:delivery_order_items!inner(id, qty, delivery_order_id)')
       .eq('cancelled', false)
       .not('so.status', 'in', SO_TERMINAL_STATES_PGREST)
       .order('id')
@@ -581,7 +581,7 @@ async function runSoStockAllocation(
         id: string; po_items: Array<{ qty: number; received_qty: number | null }> | null;
       }>((from, to) => sb
         .from('mfg_sales_order_items')
-        .select('id, so:mfg_sales_orders!inner(status), po_items:purchase_order_items!inner(qty, received_qty)')
+        .select('id, so:mfg_sales_orders!inner(), po_items:purchase_order_items!inner(qty, received_qty)')
         .eq('cancelled', false)
         .not('so.status', 'in', SO_TERMINAL_STATES_PGREST)
         .gt('po_items.received_qty', 0)

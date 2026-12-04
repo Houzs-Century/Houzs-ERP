@@ -1,20 +1,18 @@
 
 import type { LucideIcon } from 'lucide-react';
 import {
-  ArrowLeftRight, Banknote, BarChart3, BookOpen, CalendarDays, Columns3, CreditCard, FileText, Flag, HandCoins, History,
+  ArrowLeftRight, Banknote, BookOpen, CalendarDays, Columns3, CreditCard, FileText, Flag, HandCoins, History,
   LayoutDashboard, ListChecks, Network, Package, PieChart, Replace, Scale, TrendingUp, Truck, Users, Wallet,
 } from 'lucide-react';
 import type { PnlFamily, ReportId } from '../reports-catalog';
 
-/** The list's entry for each P&L, its views folded into it (owner 2026-11-25). */
+/** The list's entry for the P&L, its views folded into it (owner 2026-11-25, 2026-12-04). */
 export const PNL_LOOK: Readonly<Record<PnlFamily, { label: string; icon: LucideIcon; desc: string }>> = {
-  overall: { label: 'Overall P&L', icon: BarChart3, desc: 'The company as a whole, in two views: Actual by sales invoice and Forecast' },
-  department: { label: 'Department P&L', icon: Network, desc: 'Each department by its own P&L — Exhibition, Operation, Logistics, G&A — Actual by sales invoice or Performance by sales order' },
+  department: { label: 'Department P&L', icon: Network, desc: 'The company and each department by its own P&L: Actual by sales invoice, Performance by sales order, and Forecast' },
 };
 
 export const REPORT_LOOK: Readonly<Record<ReportId, { icon: LucideIcon; desc: string }>> = {
-  pnl: { icon: BarChart3, desc: 'Income and expenses for a period on the report layout, with each line’s % of sales' },
-  pnlviews: { icon: Columns3, desc: 'The Overall P&L’s views side by side — Actual and Forecast on the same rows, with their difference' },
+  pnlviews: { icon: Columns3, desc: 'Actual and Forecast side by side on the same rows, with their difference' },
   departments: { icon: Network, desc: 'Each department by its own P&L: the Exhibition on its orders, Operation by its sheet, G&A against its share, Logistics with its whole cost report' },
   bs: { icon: Scale, desc: 'What the company owns and owes as at a day, with each line’s % of total assets' },
   rp: { icon: Banknote, desc: 'Money in and out of every bank and cash account, by layout row' },

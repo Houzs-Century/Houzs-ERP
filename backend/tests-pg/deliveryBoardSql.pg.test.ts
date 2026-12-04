@@ -23,7 +23,7 @@ vi.mock('../src/db/pg', async (orig) => ({ ...(await orig<typeof import('../src/
 let client: Sql;
 
 import before from '../src/scm/routes/__fixtures__/dp-board-before.json';
-import { BOARD_HEAD_SQL } from '../src/scm/lib/delivery-board-sql';
+import { BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST, fromArrays } from '../src/scm/lib/delivery-board-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
 import type { Row } from '../src/scm/lib/fake-postgrest';
@@ -235,21 +235,22 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
 
   test('countDeliveredOnly ($6): DELIVERED head rows carry only what the counts read; other rows and the flag-off read stay whole', async () => {
     await seed(client, fixtureTables());
-    type HeadSo = Array<Record<string, unknown>>;
-    const head = async (flag: boolean) => ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, flag] as never[]))[0] as { so: HeadSo }).so;
+    const head = async (flag: boolean) => {
+      const wire = ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, flag] as never[]))[0] as { so: unknown[][] }).so;
+      for (const r of wire) expect(r).toHaveLength(SO_LIST.length);
+      return fromArrays<Record<string, unknown>>(SO_LIST, wire);
+    };
     const narrow = await head(true);
     const whole = await head(false);
     expect(narrow.map((r) => r.doc_no)).toEqual(whole.map((r) => r.doc_no));
     const delivered = narrow.filter((r) => r.status === 'DELIVERED');
     expect(delivered.length).toBeGreaterThan(3);
     for (const r of delivered) {
-      expect(Object.keys(r).sort()).toEqual(['company_id', 'customer_country', 'customer_delivery_date', 'customer_state', 'doc_no', 'processing_date', 'status']);
-      expect(r).toEqual(Object.fromEntries(Object.keys(r).map((k) => [k, whole.find((w) => w.doc_no === r.doc_no)![k]])));
+      const w = whole.find((x) => x.doc_no === r.doc_no)!;
+      for (const k of SO_LIST) expect([k, r[k]]).toEqual([k, DELIVERED_KEEP.has(k) ? w[k] : null]);
     }
-    const fullKeys = Object.keys(whole[0]!).sort();
-    expect(fullKeys).toContain('debtor_name');
-    for (const r of narrow.filter((x) => x.status !== 'DELIVERED')) expect(Object.keys(r).sort()).toEqual(fullKeys);
-    for (const r of whole) expect(Object.keys(r).sort()).toEqual(fullKeys);
+    expect(whole.some((r) => r.debtor_name != null)).toBe(true);
+    for (const r of narrow.filter((x) => x.status !== 'DELIVERED')) expect(r).toEqual(whole.find((w) => w.doc_no === r.doc_no));
   });
 
   test('shadow serves the old board and records a comparison with no differences', async () => {

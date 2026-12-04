@@ -1,0 +1,115 @@
+import type { MapLatLng, MapRoute } from './delivery-map-model';
+import type { VehiclePosition } from './vehicle-positions';
+
+/** Route line widths on the Last Mile map: normal, hovered, and the opacity of the routes that fade while another is hovered. */
+export const ROUTE_LINE = { width: 5, hoverWidth: 9, dimWidth: 2, dimOpacity: 0.2 } as const;
+
+/** The part of a run still to drive (planned). */
+export const PLAN_STYLE = { weight: 3, opacity: 0.9, dashed: true } as const;
+
+/** The part already driven (the lorry's GPS track). */
+export const ACTUAL_STYLE = { weight: 6, opacity: 1, dashed: false } as const;
+
+const NEAR_STOP_DEG_50M = 0.00045;
+
+const dist2 = (a: MapLatLng, b: MapLatLng) => (a.lat - b.lat) ** 2 + (a.lng - b.lng) ** 2;
+
+/** Cuts a planned path at the last delivered stop. Stops are matched to path vertices in order, each at or after the previous
+ *  match, at the FIRST pass near the stop, so an out-and-back route that passes one area twice cuts at the right pass. Done out of order: the highest-order done stop wins.
+ *  visitedUpTo is that stop's order, -1 when none is done. */
+export function splitPlanAtVisited(
+  plan: readonly MapLatLng[],
+  stops: ReadonlyArray<MapLatLng & { order: number; done: boolean }>,
+): { visitedUpTo: number; remainingPlan: MapLatLng[] } {
+  const ordered = [...stops].sort((a, b) => a.order - b.order);
+  const lastDone = ordered.reduce((hi, s) => (s.done ? Math.max(hi, s.order) : hi), -1);
+  if (lastDone < 0 || plan.length === 0) return { visitedUpTo: lastDone, remainingPlan: [...plan] };
+  let cursor = 0;
+  for (const s of ordered) {
+    if (s.order > lastDone) break;
+    let min = Infinity;
+    for (let i = cursor; i < plan.length; i++) min = Math.min(min, dist2(plan[i]!, s));
+    const near = Math.max(min * 4, NEAR_STOP_DEG_50M ** 2);
+    let first = cursor;
+    while (first < plan.length - 1 && dist2(plan[first]!, s) > near) first++;
+    cursor = first;
+  }
+  return { visitedUpTo: lastDone, remainingPlan: plan.slice(cursor) };
+}
+
+/** The route a lorry marker belongs to: route ids are plates with spaces removed, upper-cased. */
+export function routeOfVehicle(routes: readonly MapRoute[], v: Pick<VehiclePosition, 'label'>): MapRoute | null {
+  const key = v.label.replace(/\s+/g, '').toUpperCase();
+  return routes.find((r) => r.id === key) ?? null;
+}
+
+type Fix = { lat: number; lng: number; recorded_at: string; speed_kmh: number | null };
+
+/** During playback the focused lorry is drawn at the playhead instead of its live position (added when it has no live marker). */
+export function vehiclesWithPlayhead(
+  vehicles: VehiclePosition[],
+  lorry: { id: string; plate: string } | null,
+  playhead: Fix | null,
+  heading: number | null,
+): VehiclePosition[] {
+  if (!lorry || !playhead) return vehicles;
+  const at: VehiclePosition = {
+    key: lorry.id, lorryId: lorry.id, tripId: '', label: lorry.plate,
+    lat: playhead.lat, lng: playhead.lng, recordedAt: playhead.recorded_at, source: 'gps', speedKmh: playhead.speed_kmh, heading,
+  };
+  return [...vehicles.filter((v) => v.lorryId !== lorry.id), at];
+}
+
+/** Stop pins change at two zoom levels (owner 2026-12-04): far = dots, middle = numbered pins, close = pins with a text label. */
+export const STOP_ZOOM = { farMax: 11, nearMin: 15 } as const;
+
+export type ZoomBand = 'far' | 'mid' | 'near';
+
+export function zoomBandOf(zoom: number): ZoomBand {
+  return zoom <= STOP_ZOOM.farMax ? 'far' : zoom >= STOP_ZOOM.nearMin ? 'near' : 'mid';
+}
+
+/** How one stop draws at a zoom band. Late and selected stops stay full numbered pins at every zoom (owner 2026-12-04). */
+export function stopLook(band: ZoomBand, s: { late: boolean; selected: boolean }): { dot: boolean; label: boolean } {
+  const big = s.late || s.selected;
+  return { dot: band === 'far' && !big, label: band === 'near' };
+}
+
+/** The close-zoom label beside a stop: customer and time window. */
+export function stopLabelText(s: { label: string; windowLabel?: string | null }): string {
+  return s.windowLabel ? `${s.label} · ${s.windowLabel}` : s.label;
+}
+
+/** Compass bearing in degrees (0 = north, clockwise) from a to b. */
+export function bearing(a: MapLatLng, b: MapLatLng): number {
+  const r = Math.PI / 180;
+  const y = Math.sin((b.lng - a.lng) * r) * Math.cos(b.lat * r);
+  const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lng - a.lng) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+
+/** Heading at fix i during replay: from the last fix at a different spot, so a parked lorry (0 km/h) keeps facing the way it came. */
+export function headingAt(fixes: readonly MapLatLng[], i: number): number | null {
+  if (i < 0 || i >= fixes.length) return null;
+  const here = fixes[i];
+  for (let j = i - 1; j >= 0; j--) {
+    const f = fixes[j];
+    if (f.lat !== here.lat || f.lng !== here.lng) return bearing(f, here);
+  }
+  return null;
+}
+
+/** The lorry's cab: its route colour darkened, so the top-down lorry reads as one vehicle in the route colour. */
+export function cabColor(hex: string): string {
+  if (!/^#?[0-9a-f]{6}$/i.test(hex)) return '#111827';
+  const n = Number.parseInt(hex.replace('#', ''), 16);
+  const ch = (shift: number) => Math.round(((n >> shift) & 255) * 0.45).toString(16).padStart(2, '0');
+  return `#${ch(16)}${ch(8)}${ch(0)}`;
+}
+
+/** Top-down lorry (owner pick 2026-12-04, option C): cargo box and cab as two symbol paths, nose pointing up (north). */
+export const LORRY_SHAPE = {
+  cargo: 'M -9 -5 L 9 -5 L 9 21 L -9 21 Z',
+  cab: 'M -8 -19 L 8 -19 L 8 -7 L -8 -7 Z',
+  scale: 0.95,
+} as const;

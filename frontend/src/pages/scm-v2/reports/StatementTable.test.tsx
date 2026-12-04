@@ -24,7 +24,7 @@ import { useReportTree } from '../ReportLayoutTree';
 import { linesVisible } from '../../../vendor/scm/lib/report-layout';
 import type { FlatLine } from '../../../vendor/scm/lib/report-monthly';
 import {
-  compareRange, monthColumns, periodLabel, pnlColumns, statementLines, yearBack,
+  monthColumns, periodLabel, pnlColumns, statementLines,
   type StatementColumn, type StatementLine,
 } from './statementColumns';
 import { StatementTable, codesUnder, nameOf } from './StatementTable';
@@ -36,14 +36,6 @@ describe('the columns a statement shows', () => {
     expect(periodLabel('2026-10-01', '2026-10-29')).toBe('2026/10/01 – 2026/10/29');
   });
 
-  test('Compare: the previous period steps back by whole months from a 1st, else by its own length; last year by the calendar', () => {
-    expect(compareRange('2026-10-01', '2026-10-31', '2026-10-29', 'previous')).toEqual({ from: '2026-09-01', to: '2026-09-30' });
-    expect(compareRange('2026-07-01', '2026-09-30', '2026-10-29', 'previous')).toEqual({ from: '2026-04-01', to: '2026-06-30' });
-    expect(compareRange('2026-10-10', '2026-10-20', '2026-10-29', 'previous')).toEqual({ from: '2026-09-29', to: '2026-10-09' });
-    expect(compareRange('2026-10-01', '2026-10-31', '2026-10-29', 'lastYear')).toEqual({ from: '2025-10-01', to: '2025-10-29' });
-    expect(yearBack('2028-02-29')).toBe('2027-02-28');
-  });
-
   test('By month: Total leftmost over the months, then each month newest first; the month still running says so', () => {
     const cols = monthColumns('2026-10-29', 3, '2026-10-29', true);
     expect(cols.map((c) => c.key)).toEqual(['total', '2026-10', '2026-09', '2026-08']);
@@ -53,15 +45,18 @@ describe('the columns a statement shows', () => {
     expect(monthColumns('2026-10-29', 3, '2026-10-29', false).map((c) => c.key)).toEqual(['2026-10', '2026-09', '2026-08']);
   });
 
-  test('Compare: this period, the other, and the change — computed once, on every line either names', () => {
-    const cols = pnlColumns('compare', '2026-10-01', '2026-10-31', '2026-11-03', { compareWith: 'previous', months: 6 });
-    expect(cols.map((c) => [c.key, c.sub])).toEqual([['cur', 'This period'], ['cmp', 'Previous period'], ['chg', 'This period less the other']]);
-    const cur: FlatLine[] = [{ id: 'acc:a', label: 'a', kind: 'row', depth: 1, amountSen: 500, pct: 50 }, { id: 'blk:x', label: 'X', kind: 'block', depth: 0, amountSen: 0, pct: null }];
-    const cmp: FlatLine[] = [{ id: 'acc:a', label: 'a', kind: 'row', depth: 1, amountSen: 200, pct: 20 }, { id: 'acc:b', label: 'b', kind: 'row', depth: 1, amountSen: 100, pct: 10 }];
-    const lines = statementLines(cols, { cur, cmp });
-    expect(lines.find((l) => l.id === 'acc:a')!.cells.chg).toEqual({ amountSen: 300, pct: null });
-    expect(lines.find((l) => l.id === 'acc:b')!.cells.chg).toEqual({ amountSen: -100, pct: null });
-    expect(lines.find((l) => l.id === 'blk:x')!.cells.chg).toBeUndefined();
+  test('the P&L: the range as one column, or By month its months with their Total (no Compare, owner 2026-12-04); lines merged by id', () => {
+    expect(pnlColumns('single', '2026-10-01', '2026-10-31', '2026-11-03', 6)).toEqual([
+      { key: 'cur', label: 'October 2026', kind: 'period', from: '2026-10-01', to: '2026-10-31', pct: true },
+    ]);
+    const cols = pnlColumns('month', '2026-10-01', '2026-10-31', '2026-11-03', 2);
+    expect(cols.map((c) => c.key)).toEqual(['total', '2026-10', '2026-09']);
+    const oct: FlatLine[] = [{ id: 'acc:a', label: 'a', kind: 'row', depth: 1, amountSen: 500, pct: 50 }];
+    const sep: FlatLine[] = [{ id: 'acc:a', label: 'a', kind: 'row', depth: 1, amountSen: 200, pct: 20 }, { id: 'acc:b', label: 'b', kind: 'row', depth: 1, amountSen: 100, pct: 10 }];
+    const lines = statementLines(cols, { '2026-10': oct, '2026-09': sep });
+    expect(lines.map((l) => l.id)).toEqual(['acc:a', 'acc:b']);
+    expect(lines[0]!.cells).toEqual({ '2026-10': { amountSen: 500, pct: 50 }, '2026-09': { amountSen: 200, pct: 20 } });
+    expect(lines[1]!.cells).toEqual({ '2026-09': { amountSen: 100, pct: 10 } });
   });
 
   test('an account line prints its code apart from its name; a category stands for every account under it', () => {

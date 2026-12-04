@@ -9,7 +9,8 @@
 // column and the salary journal's team lines). Money in sen.
 // ----------------------------------------------------------------------------
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import { authedFetch } from './authed-fetch';
 import { writeFailedAs } from './mutation-error';
 
@@ -199,11 +200,28 @@ export function useDepartmentView(dept: string, basis: DeptBasis, from: string, 
   });
 }
 
+const allPath = (basis: DeptBasis, from: string, to: string): string => `/acc-events/departments/all?dbasis=${basis}&from=${from}&to=${to}`;
 export function useDepartmentsAll(basis: DeptBasis, from: string, to: string, enabled: boolean) {
   return useQuery({
     queryKey: [...KEY, 'all', basis, from, to],
-    queryFn: () => authedFetch<DepartmentsAll>(`/acc-events/departments/all?dbasis=${basis}&from=${from}&to=${to}`),
+    queryFn: () => authedFetch<DepartmentsAll>(allPath(basis, from, to)),
     staleTime: 30_000, enabled,
+  });
+}
+const combineAll = (results: ReadonlyArray<{ data?: DepartmentsAll; isError: boolean; error: unknown }>) => {
+  const data = results.map((r) => r.data);
+  return { data, complete: data.length > 0 && data.every((d) => d !== undefined), error: results.find((r) => r.isError)?.error ?? null };
+};
+/** All departments for each period, a read each (the side-by-side table by month); `data` in the
+    periods' order, complete once every read is in. */
+export function useDepartmentsAllFor(basis: DeptBasis, periods: ReadonlyArray<{ from: string; to: string }>, enabled: boolean) {
+  return useQueries({
+    queries: periods.map((p) => ({
+      queryKey: [...KEY, 'all', basis, p.from, p.to],
+      queryFn: () => authedFetch<DepartmentsAll>(allPath(basis, p.from, p.to)),
+      staleTime: 30_000, enabled, retry: retryUnlessClientError,
+    })),
+    combine: combineAll,
   });
 }
 export function useDepartmentsOperation(from: string, to: string, enabled: boolean) {

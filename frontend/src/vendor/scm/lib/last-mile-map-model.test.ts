@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { bearing, cabColor, headingAt, routeOfVehicle, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf } from './last-mile-map-model';
+import type { MapRoute } from './delivery-map-model';
+import type { VehiclePosition } from './vehicle-positions';
+
+const p = (lat: number, lng = 0) => ({ lat, lng });
+const stop = (order: number, lat: number, done: boolean) => ({ order, lat, lng: 0, done });
+
+describe('splitPlanAtVisited', () => {
+  const plan = [p(0), p(1), p(2), p(3), p(4), p(5)];
+
+  it('cuts at the first pass on an out-and-back route even when the way back runs closer to the stop', () => {
+    const outBack = [p(0, 0), p(1, 0.0003), p(2, 0.0003), p(1, 0), p(0, 0)];
+    expect(splitPlanAtVisited(outBack, [stop(1, 1, true), stop(2, 2, false)]).remainingPlan).toEqual(outBack.slice(1));
+  });
+
+  it('keeps the whole plan when nothing is delivered', () => {
+    expect(splitPlanAtVisited(plan, [stop(1, 2, false), stop(2, 4, false)])).toEqual({ visitedUpTo: -1, remainingPlan: plan });
+  });
+
+  it('cuts at the vertex nearest the last delivered stop', () => {
+    expect(splitPlanAtVisited(plan, [stop(1, 2.1, true), stop(2, 4, false)])).toEqual({ visitedUpTo: 1, remainingPlan: [p(2), p(3), p(4), p(5)] });
+  });
+
+  it('uses the highest-order delivered stop when stops are done out of order', () => {
+    expect(splitPlanAtVisited(plan, [stop(1, 2, false), stop(2, 4, true)]).remainingPlan).toEqual([p(4), p(5)]);
+  });
+
+  it('cuts at the later pass when the route goes through the same spot twice', () => {
+    const loop = [p(0), p(1), p(2), p(1), p(0)];
+    expect(splitPlanAtVisited(loop, [stop(1, 2, true), stop(2, 1, true), stop(3, 0, false)]).remainingPlan).toEqual([p(1), p(0)]);
+  });
+});
+
+describe('routeOfVehicle', () => {
+  it('matches the plate to the route id regardless of spaces and case', () => {
+    const r = { id: 'VKA1234' } as MapRoute;
+    expect(routeOfVehicle([r], { label: 'vka 1234' })).toBe(r);
+    expect(routeOfVehicle([r], { label: 'Ali' })).toBeNull();
+  });
+});
+
+describe('vehiclesWithPlayhead', () => {
+  const live = { key: 'l1', lorryId: 'l1', tripId: 't1', label: 'VKA 1234', lat: 9, lng: 9, recordedAt: 'x', source: 'gps', speedKmh: 40, heading: null } satisfies VehiclePosition;
+  const other = { ...live, key: 'l2', lorryId: 'l2' };
+  const fix = { lat: 1, lng: 2, recorded_at: '2026-12-04T02:00:00Z', speed_kmh: 0 };
+
+  it('moves the focused lorry to the playhead and keeps a stopped (0 km/h) fix', () => {
+    const out = vehiclesWithPlayhead([live, other], { id: 'l1', plate: 'VKA 1234' }, fix, 90);
+    expect(out).toEqual([other, expect.objectContaining({ lorryId: 'l1', lat: 1, lng: 2, speedKmh: 0, heading: 90 })]);
+  });
+
+  it('adds the lorry on a past day with no live marker, and changes nothing without a playhead', () => {
+    expect(vehiclesWithPlayhead([], { id: 'l1', plate: 'VKA 1234' }, fix, 90)).toHaveLength(1);
+    expect(vehiclesWithPlayhead([live], { id: 'l1', plate: 'VKA 1234' }, null, null)).toEqual([live]);
+  });
+});
+
+describe('zoom bands', () => {
+  it('splits far / middle / close at zoom 11 and 15', () => {
+    expect([10, 11, 12, 14, 15, 18].map(zoomBandOf)).toEqual(['far', 'far', 'mid', 'mid', 'near', 'near']);
+  });
+
+  it('shrinks stops to dots only when far, and keeps late and selected stops as full pins', () => {
+    expect(stopLook('far', { late: false, selected: false })).toEqual({ dot: true, label: false });
+    expect(stopLook('far', { late: true, selected: false })).toEqual({ dot: false, label: false });
+    expect(stopLook('far', { late: false, selected: true })).toEqual({ dot: false, label: false });
+    expect(stopLook('mid', { late: false, selected: false })).toEqual({ dot: false, label: false });
+    expect(stopLook('near', { late: false, selected: false })).toEqual({ dot: false, label: true });
+  });
+
+  it('labels a close stop with the customer and its window', () => {
+    expect(stopLabelText({ label: 'Tan', windowLabel: '10:00-12:00' })).toBe('Tan · 10:00-12:00');
+    expect(stopLabelText({ label: 'Tan', windowLabel: null })).toBe('Tan');
+  });
+});
+
+describe('lorry heading', () => {
+  it('measures a compass bearing', () => {
+    expect(Math.round(bearing(p(0, 0), p(1, 0)))).toBe(0);
+    expect(Math.round(bearing(p(0, 0), p(0, 1)))).toBe(90);
+    expect(Math.round(bearing(p(1, 0), p(0, 0)))).toBe(180);
+  });
+
+  it('keeps the last driving direction while parked, null with no earlier spot', () => {
+    const fixes = [p(0, 0), p(0, 1), p(0, 1), p(0, 1)];
+    expect(Math.round(headingAt(fixes, 3)!)).toBe(90);
+    expect(headingAt(fixes, 0)).toBeNull();
+    expect(headingAt([p(0, 1), p(0, 1)], 1)).toBeNull();
+    expect(headingAt(fixes, 9)).toBeNull();
+  });
+});
+
+describe('cabColor', () => {
+  it('darkens the route colour, falls back on a bad value', () => {
+    expect(cabColor('#ffffff')).toBe('#737373');
+    expect(cabColor('#1d4ed8')).toBe('#0d2361');
+    expect(cabColor('blue')).toBe('#111827');
+  });
+});
