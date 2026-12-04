@@ -650,4 +650,15 @@ describe('Delivery Order — Theme C template', () => {
 
     expect(spy).not.toHaveBeenCalled();
   });
+
+  /* Owner 2026-12-04: the DO goes to the customer, so a PO / rack not yet locked
+     at dispatch prints plain, with no star and no note under the table. */
+  test('a worked-out PO and rack still print, with no star and no footnote', async () => {
+    const { spans } = await renderDo([{ ...itemAt(1), source_state: 'worked_out' } as ReturnType<typeof itemAt>]);
+    const texts = spans.map((s) => s.text);
+    expect(texts).toContain('2990-PO-2607-003');
+    expect(texts.some((t) => t.includes('A-12'))).toBe(true);
+    expect(texts.some((t) => t.endsWith(' *'))).toBe(false);
+    expect(texts.some((t) => t.includes('not locked at dispatch'))).toBe(false);
+  });
 });
