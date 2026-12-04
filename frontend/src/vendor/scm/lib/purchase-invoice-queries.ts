@@ -21,6 +21,19 @@ export const usePurchaseInvoices = (status?: string) =>
     retryDelay: 800,
   });
 
+/** One supplier's open invoices, every one of them (the AP Payment's pickers; null = no
+    supplier yet, nothing read). The unpaged list above is the newest 500 of the whole
+    company, so an older open bill was out of reach (owner 2026-12-04). */
+export const useSupplierOpenPurchaseInvoices = (supplierId: string | null) =>
+  useQuery({
+    queryKey: ['purchase-invoices', 'open-for', supplierId ?? ''],
+    queryFn: () => authedFetch<{ purchaseInvoices: Array<Record<string, unknown>> }>(`/purchase-invoices?openFor=${encodeURIComponent(supplierId ?? '')}`),
+    enabled: supplierId != null && supplierId !== '',
+    staleTime: 30_000,
+    retry: retryUnlessClientError,
+    retryDelay: 800,
+  });
+
 export function usePurchaseInvoicesPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[] }) {
   const { page, pageSize, status, q, sort, creditorNames, creditorCodes, currencies, from, to } = params;
   const usp = piListParams({ status, q, sort, creditorNames, creditorCodes, currencies, from, to });
