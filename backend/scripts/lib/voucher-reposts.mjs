@@ -16,6 +16,19 @@ export const dayOf = (v) => {
 const isVoucherSubType = (value) => /voucher/i.test(String(value ?? ''));
 
 /**
+ * What a run changes: 'lists' (the company's lists only; its older voucher
+ * payments stay as they are, owner 2026-12-04: 只加 Voucher) or 'all' (the
+ * lists and those payments). Anything else is no scope: the script stops.
+ */
+export function scopeOf(value) {
+  const scope = String(value ?? '').trim().toLowerCase();
+  return scope === 'lists' || scope === 'all' ? scope : null;
+}
+
+/** The payments a run of `scope` changes: none for 'lists'. */
+export const movesIn = (scope, moves) => (scope === 'all' ? moves : []);
+
+/**
  * What the company's two lists need (owner 2026-12-04: voucher 也是一个大类):
  * the Voucher payment method on, and no voucher sub-type under Bank transfer
  * left to pick. `methods` are its payment_method rows, `subTypes` its
@@ -80,13 +93,13 @@ export function voucherMoves(rows, target) {
   return { moves: moves.sort(order), refused: refused.sort(order) };
 }
 
-/** The plan's id: the list steps, the payments and the account they go to, in a fixed order. */
-export function planId(steps, moves, target) {
+/** The plan's id: the scope, the list steps, the payments and the account they go to, in a fixed order. */
+export function planId(steps, moves, target, scope) {
   const lines = [
     ...steps.map((s) => `list|${s.kind}|${s.id ?? ''}|${s.value ?? ''}|${s.sort_order ?? ''}`),
     ...moves.map((m) => `pay|${m.id}|${m.so_doc_no}|${m.day}|${m.amount_sen}|${m.version}|${m.je_no}|${m.from ?? ''}`),
   ];
-  return createHash('sha256').update([`target|${target}`, ...lines.sort()].join('\n')).digest('hex').slice(0, 12);
+  return createHash('sha256').update([`scope|${scope}`, `target|${target}`, ...lines.sort()].join('\n')).digest('hex').slice(0, 12);
 }
 
 /**
