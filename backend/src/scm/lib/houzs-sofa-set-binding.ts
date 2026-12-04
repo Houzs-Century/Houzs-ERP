@@ -17,8 +17,9 @@
 //   · free batches (a cancelled / closed order's PO, a stock PO, a no-PO
 //     stock-in carrying a batch) with a matching non-blank variant may cover a
 //     whole set;
-//   · a set already READY on a free batch keeps it while that batch still
-//     covers it (sticky).
+//   · a set READY on a free batch whose customer was already contacted keeps
+//     it while that batch still covers it (owner 2026-12-04; heldQty is 0
+//     otherwise, so the set competes by date).
 //
 // Order of the walk, oldest set first (effective delivery date, doc no, key):
 //   1. HARD — a set any of whose lines has own-PO units still to arrive
@@ -28,7 +29,7 @@
 //      set with nothing still to arrive whose own lots do not cover every line
 //      gives them back and goes on to 2 and 3; if no free batch covers it, it
 //      takes its own lots again.
-//   2. STICKY — a set with no PO, READY on one free batch carried by every line,
+//   2. CONTACTED — a set with no PO, held on one free batch carried by every line,
 //      keeps that batch if it still covers the whole set.
 //   3. FREE — every other set with no PO takes the FIFO-oldest free batch that
 //      covers every line, or nothing.

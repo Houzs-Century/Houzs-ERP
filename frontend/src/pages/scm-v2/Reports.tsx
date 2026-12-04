@@ -1,8 +1,10 @@
 // ----------------------------------------------------------------------------
 // Reports — the P&L and the Balance sheet (GL redesign item 6), in the owner's
 // Claude Design (batch 6, step 2): the report shell's header and toolbar, the
-// statement table, the views Single / Compare / By month (the balance sheet:
-// Single / By month), levels, "% beside". One source: /accounting/reports/*
+// statement table, the views Single / By month, levels, "% beside". The P&L is
+// the Department P&L's Actual for All departments, the company's (owner
+// 2026-12-04: the Overall P&L moved there, its Compare dropped: 跟上一期或去年同期
+// 比较 这个不需要). One source: /accounting/reports/*
 // over v_gl_entries — a column IS the report for its period, so these can
 // never argue with the Journal / GL / TB beside them, nor a month with itself.
 //
@@ -37,7 +39,7 @@
 // beside or not — through the shared report sheet.
 // ----------------------------------------------------------------------------
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { fmtDate, fmtSen, fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { DateField } from '../../vendor/scm/components/DateField';
@@ -59,8 +61,8 @@ import { StatementSkeleton, StatementTable } from './reports/StatementTable';
 import { ESTIMATE_NOTE, estimateText, type PnlEstimate } from './reports/pnlEstimates';
 import { CodesSwitch, LevelTool, MONTH_OPTIONS, sheetTable, useColumnReads, useOpenLedger, useShowCodes } from './reports/statementTools';
 import {
-  COMPARE_WITH, balanceColumns, columnsSpan, monthName, pnlColumns, statementLines,
-  type CompareWith, type StatementColumn, type StatementLine, type StatementView,
+  balanceColumns, columnsSpan, monthName, pnlColumns, statementLines,
+  type StatementColumn, type StatementLine, type StatementView,
 } from './reports/statementColumns';
 import {
   REPORT_CHART_COLORS, ReportBarChart, chartMonths, thousands, useChartMonths, useChartPeriods,
@@ -108,12 +110,10 @@ function PnlChart({ win }: { win: ChartWindow }) {
   );
 }
 
-const PNL_VIEWS: ReadonlyArray<{ value: StatementView; label: string }> = [
+const VIEWS: ReadonlyArray<{ value: StatementView; label: string }> = [
   { value: 'single', label: 'Single' },
-  { value: 'compare', label: 'Compare' },
   { value: 'month', label: 'By month' },
 ];
-const BS_VIEWS = PNL_VIEWS.filter((v) => v.value !== 'compare');
 
 const layoutWord = (stored: boolean | undefined): string =>
   stored === undefined ? '' : stored ? ' · on the saved layout' : " · on the chart's own tree";
@@ -136,10 +136,10 @@ type PnlResponse = {
 };
 const fetchPnl = (from: string, to: string) => authedFetch<PnlResponse>(`/accounting/reports/pnl?from=${from}&to=${to}`);
 
-export const PnLTab = () => {
+/** The company's P&L; `departmentPicker` is the Department P&L's department control, in its toolbar. */
+export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) => {
   const r = useReportRange();
   const [view, setView] = useState<StatementView>('single');
-  const [compareWith, setCompareWith] = useState<CompareWith>('previous');
   const [months, setMonths] = useState<number>(6);
   const [level, setLevel] = useState<Level>('all');
   const [showPct, setShowPct] = useState(true);
@@ -152,8 +152,8 @@ export const PnLTab = () => {
   const chartWin = useChartMonths(r.from, r.to, r.usable);
 
   const columns = useMemo(
-    () => (r.usable ? pnlColumns(view, r.from, r.to, r.today, { compareWith, months }) : []),
-    [r.usable, r.from, r.to, r.today, view, compareWith, months],
+    () => (r.usable ? pnlColumns(view, r.from, r.to, r.today, months) : []),
+    [r.usable, r.from, r.to, r.today, view, months],
   );
   const reads = useColumnReads<PnlResponse>(columns, (c) => ['report-pnl', c.from, c.to], (c) => fetchPnl(c.from, c.to));
   const lines = useMemo(() => statementLines(columns, Object.fromEntries(Object.entries(reads.byKey).map(([k, d]) => [k, pnlLines(d!)]))), [columns, reads.byKey]);
@@ -167,15 +167,11 @@ export const PnLTab = () => {
 
   const periodText = view === 'month'
     ? `${monthName(span.from)} – ${monthName(span.to)} · ${months} months`
-    : view === 'compare' && columns[1]
-      ? `${fmtDate(r.from)} – ${fmtDate(r.to)} against ${fmtDate(columns[1].from)} – ${fmtDate(columns[1].to)}`
-      : `${fmtDate(r.from)} – ${fmtDate(r.to)}`;
+    : `${fmtDate(r.from)} – ${fmtDate(r.to)}`;
   const levelText = level === 'all' ? '' : ` · level ${level}`;
   useReportSubtitle(r.usable ? `${periodText} · % of sales${layoutWord(stored)}${levelText}` : 'Pick dates.');
 
-  const fileBase = view === 'month'
-    ? `pnl-monthly-${span.from.slice(0, 7)}-${span.to.slice(0, 7)}`
-    : view === 'compare' ? `pnl-compare-${r.from}-to-${r.to}` : `pnl-${r.from}-to-${r.to}`;
+  const fileBase = view === 'month' ? `pnl-monthly-${span.from.slice(0, 7)}-${span.to.slice(0, 7)}` : `pnl-${r.from}-to-${r.to}`;
   const sheet = (): ReportSheet | null => (reads.complete ? {
     title: 'P&L',
     subtitle: `${periodText} · ${showPct ? '% of sales beside' : 'amounts'}${layoutWord(stored)}${levelText}`,
@@ -197,10 +193,8 @@ export const PnLTab = () => {
       </ReportHeaderActions>
       <ReportToolbar>
         <FinanceDateRange />
-        <ReportTool label="View"><Segmented options={PNL_VIEWS} value={view} onChange={setView} label="View" /></ReportTool>
-        {view === 'compare' && (
-          <ReportTool label="Against"><Segmented options={COMPARE_WITH} value={compareWith} onChange={setCompareWith} label="Compare against" /></ReportTool>
-        )}
+        {departmentPicker}
+        <ReportTool label="View"><Segmented options={VIEWS} value={view} onChange={setView} label="View" /></ReportTool>
         {view === 'month' && (
           <ReportTool label="Months"><Segmented options={MONTH_OPTIONS} value={months} onChange={setMonths} label="Months" /></ReportTool>
         )}
@@ -232,7 +226,7 @@ export const PnLTab = () => {
           onCategoryFigure={openLedger}
           noteAfter={noteAfter}
           note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}Click an account’s name for its lines over the period, a figure for that column’s. Expenses print without brackets; only a line whose credits beat its debits, or a loss, prints in ( ).`}
-          drillKey={`${view}|${r.from}|${r.to}|${compareWith}|${months}`}
+          drillKey={`${view}|${r.from}|${r.to}|${months}`}
           ariaLabel="P&L"
           estimateOf={estimateOf}
         />
@@ -323,7 +317,7 @@ export const BalanceSheetTab = () => {
         <ReportTool label="As at">
           <DateField value={asAt} onChange={r.setAsAt} aria-label="Balance sheet as at" />
         </ReportTool>
-        <ReportTool label="View"><Segmented options={BS_VIEWS} value={view} onChange={setView} label="View" /></ReportTool>
+        <ReportTool label="View"><Segmented options={VIEWS} value={view} onChange={setView} label="View" /></ReportTool>
         {view === 'month' && (
           <ReportTool label="Months"><Segmented options={MONTH_OPTIONS} value={months} onChange={setMonths} label="Months" /></ReportTool>
         )}

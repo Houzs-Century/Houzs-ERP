@@ -4,7 +4,7 @@
 // the self-check is zero. Since docs/bugs/0911 the P&L draws each block on the
 // report's LAYOUT — category subtotals, % of sales on every row, L1..Ln — and
 // offers the layout editor. The redesign adds the shared range in the
-// address, Single / Compare / By month, "% beside", the lines opened under a
+// address, Single / By month, "% beside", the lines opened under a
 // row, the balance sheet's tiles, and Excel · PDF · Print in the header.
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -105,7 +105,7 @@ beforeEach(() => {
 
 describe('the P&L', () => {
   test('sections in order, gross and net where they belong, the closing stock note under cost of sales', () => {
-    at(OCT, <PnLTab />);
+    at(OCT, <PnLTab departmentPicker={null} />);
     expect(screen.getByText('Trading income')).toBeTruthy();
     expect(screen.getByText('GROSS PROFIT').closest('tr')!.textContent).toContain('500.00');
     expect(screen.getByText('PROFIT BEFORE TAX').closest('tr')!.textContent).toContain('445.00');
@@ -122,7 +122,7 @@ describe('the P&L', () => {
      figure it is; only a period whose credits beat its debits prints in
      parentheses — and never "(-1,139.19)". No RM prefix (owner 2026-09-19). */
   test('expenses print plain, a reversed line in parentheses with no minus inside them; the code before the name on the Codes switch', () => {
-    at(OCT, <PnLTab />);
+    at(OCT, <PnLTab departmentPicker={null} />);
     const advert = screen.getByText('ADVERT').closest('tr')!;
     /* Owner 2026-11-27: 代码可以收起来，但要能有个按钮点开. */
     expect(within(advert).queryByText('900-A001')).toBeNull();
@@ -138,7 +138,7 @@ describe('the P&L', () => {
   });
 
   test('the tree: a category with its subtotal and %, every row with its % of sales beside; L1 / L2 / All fold it', () => {
-    at(OCT, <PnLTab />);
+    at(OCT, <PnLTab departmentPicker={null} />);
     /* An open group prints its figures on its Total line below its rows, the title bare (owner 2026-11-05). */
     const op = screen.getByText('Operating Expense').closest('tr')!;
     expect(op.getAttribute('data-kind')).toBe('category');
@@ -164,7 +164,7 @@ describe('the P&L', () => {
      opens its lines under its row; a category's opens the ledger on every
      account beneath it, with Back to the report. */
   test('an account’s figure opens its lines under the row; a category’s opens the General ledger', () => {
-    at(OCT, <PnLTab />);
+    at(OCT, <PnLTab departmentPicker={null} />);
     fireEvent.click(screen.getByRole('button', { name: /^501-0000 · SALES · / }));
     expect(screen.getByRole('region', { name: 'Lines of 501-0000 SALES' })).toBeTruthy();
     expect(navigateSpy).not.toHaveBeenCalled();
@@ -176,7 +176,7 @@ describe('the P&L', () => {
   });
 
   test('% beside switches off: amounts alone on screen and in the export', async () => {
-    at(OCT, <PnLTab />);
+    at(OCT, <PnLTab departmentPicker={null} />);
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Account', 'October 2026%']);
     fireEvent.click(screen.getByRole('switch', { name: '% beside' }));
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Account', 'October 2026']);
@@ -185,22 +185,15 @@ describe('the P&L', () => {
     expect((xlsx.mock.calls[0]![0] as Sheet).tables[0]!.columns.map((c) => c.label)).toEqual(['Amount']);
   });
 
-  test('Compare: this period, the other and the change, each read once; against the same period last year', () => {
-    at(OCT, <PnLTab />);
-    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Compare' }));
-    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(heads).toEqual(['Account', 'October 2026This period%', 'September 2026Previous period%', 'ChangeThis period less the other']);
-    expect(reads.keys).toContainEqual(['report-pnl', '2026-09-01', '2026-09-30']);
-    fireEvent.click(screen.getByRole('switch', { name: 'Codes' }));
-    const sales = screen.getByText('501-0000').closest('tr')!;
-    expect([...sales.querySelectorAll('td')].at(-1)!.textContent).toBe('200.00');
-    expect([...screen.getByText('NET PROFIT').closest('tr')!.querySelectorAll('td')].at(-1)!.textContent).toBe('200.00');
-    fireEvent.click(within(screen.getByRole('group', { name: 'Compare against' })).getByRole('button', { name: 'Same period last year' }));
-    expect(reads.keys).toContainEqual(['report-pnl', '2025-10-01', expect.stringMatching(/^2025-10-/)]);
+  test('the views are Single and By month, no Compare (owner 2026-12-04); the Department P&L’s department control sits in the toolbar', () => {
+    at(OCT, <PnLTab departmentPicker={<span>the department control</span>} />);
+    expect(within(screen.getByRole('group', { name: 'View' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Single', 'By month']);
+    expect(screen.queryByRole('group', { name: 'Compare against' })).toBeNull();
+    expect(screen.getByText('the department control')).toBeTruthy();
   });
 
   test('By month: Total leftmost, then each month newest first — one read per column; Months picks how many', () => {
-    at(OCT, <PnLTab />);
+    at(OCT, <PnLTab departmentPicker={null} />);
     fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'By month' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
     const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
@@ -212,7 +205,7 @@ describe('the P&L', () => {
   /* EXPORTS (owner 2026-09-19: 我这页显示什么就要 export 什么): Excel, PDF and
      Print carry the statement as shown — the lines at the level chosen. */
   test('Excel, PDF and Print carry the statement as shown — the lines at the level chosen', async () => {
-    at(OCT, <PnLTab />);
+    at(OCT, <PnLTab departmentPicker={null} />);
     fireEvent.click(within(screen.getByRole('group', { name: 'Levels' })).getByRole('button', { name: 'L1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
     await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(1));
@@ -234,13 +227,13 @@ describe('the P&L', () => {
   });
 
   test('the Layout button opens the editor; a bad range asks for dates; a failed read says so', () => {
-    at(OCT, <PnLTab />);
+    at(OCT, <PnLTab departmentPicker={null} />);
     fireEvent.click(screen.getByRole('button', { name: 'Layout' }));
     expect(screen.getByRole('dialog', { name: 'Layout · P&L' })).toBeTruthy();
-    at('/scm/accounting?tab=pnl&from=2026-10-31&to=2026-10-01', <PnLTab />);
+    at('/scm/accounting?tab=pnl&from=2026-10-31&to=2026-10-01', <PnLTab departmentPicker={null} />);
     expect(screen.getByText('Pick dates.')).toBeTruthy();
     reads.fail = true;
-    at(OCT, <PnLTab />);
+    at(OCT, <PnLTab departmentPicker={null} />);
     expect(screen.getByRole('alert').textContent).toBe('The statement did not load — adjust the dates to retry.');
   });
 });

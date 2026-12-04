@@ -13,7 +13,7 @@
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMemo } from "react";
 import { PlaybackBar, useDayPlayback } from "./DayPlayback";
-import { FAR_FROM_ADDRESS_M, metresFromAddress, minutesOnSite } from "./drop-facts";
+import { FAR_FROM_ADDRESS_M, metresFromAddress, minutesOnSite, stopsFromFixes } from "./drop-facts";
 import { useFleetDay } from "../../vendor/scm/lib/fleet-day-queries";
 import { useActiveTripLocations } from "../../vendor/scm/lib/trip-locations-queries";
 import { useLorries, useLorryPositions, useLorryTrack, useLorryKmCost } from "../../vendor/scm/lib/lorries-queries";
@@ -29,6 +29,17 @@ const MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined
 const hm = (t: string | null) => (t ? t.slice(0, 5) : null);
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The caption under the map: names only what is drawn, and says why a colour is missing. */
+export function mapLegend(m: { dayWord: string; byRoad: boolean; planned: number; assignedNoRun: boolean; delivered: number; deliveredNoGps: number; isToday: boolean }): string {
+  const parts = [`Grey line: where it drove ${m.dayWord}${m.byRoad ? ", along the roads" : ", joined straight between GPS fixes"}.`];
+  parts.push(m.planned > 0 ? "Blue: planned stops." : m.assignedNoRun ? "No blue pins: its stops were assigned in Last Mile but no run was opened." : "No blue pins: no planned stop with a map location.");
+  parts.push(m.delivered > 0
+    ? "Orange: where it delivered (GPS on the delivery photo)."
+    : m.deliveredNoGps > 0 ? "No orange pins: the deliveries have no GPS on their photo." : "No orange pins: no delivery recorded with GPS.");
+  parts.push(m.isToday ? "Dark marker: where it is now." : "Dark marker: the lorry during playback.");
+  return parts.join(" ");
+}
 
 export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
   const today = todayMY();
@@ -74,6 +85,7 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
   const roadTrack = useLorryRoadTrack(lorryId, date);
   const fixes = useMemo(() => track?.fixes ?? [], [track]);
   const driven = useMemo(() => drivenPath(roadTrack.data, fixes), [roadTrack.data, fixes]);
+  const gpsStops = useMemo(() => stopsFromFixes(fixes), [fixes]);
   const playback = useDayPlayback(fixes, date);
   const playhead = playback.playhead;
   const drops = useMemo(() => {
@@ -88,6 +100,7 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
     ? [{ ref: d.ref, lat: d.lat, lng: d.lng, order: i + 1, label: d.label }] : []), [drops]);
   const navigate = useNavigate();
   const lorries = useLorries();
+  const plate = (lorries.data ?? []).find((l) => l.id === lorryId)?.plate ?? null;
   const dayWord = isToday ? "today" : date;
   const dayOf = isToday ? "today's" : date;
 
@@ -117,8 +130,8 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
             : "Shows once the GPS tracker reports, or the driver taps On the way"} />}
         <Tile label={`Driven ${dayWord}`} value={track ? `${track.km.toFixed(1)} km` : "No track yet"}
           hint={!isToday ? "straight line between GPS fixes" : kmCost?.cost_sen != null ? `running cost ${fmtSen(kmCost.cost_sen)}` : "set RM/km in Vehicle details to see the cost"} />
-        <Tile label={isToday ? "Today's run" : "Run"} value={runs.length ? runs.map((t) => t.trip_no ?? "Run").join(", ") : isToday ? "No run today" : "No run that day"}
-          hint={runs.length ? `${runs[0]?.driver?.name ?? "no driver"} · ${stops.length} stop${stops.length === 1 ? "" : "s"}` : "Runs are planned in Delivery Time Arrangement"} />
+        <Tile label={isToday ? "Today's run" : "Run"} value={runs.length ? runs.map((t) => t.trip_no ?? "Run").join(", ") : roadToday ? "Planned in Last Mile" : isToday ? "No run today" : "No run that day"}
+          hint={runs.length ? `${runs[0]?.driver?.name ?? "no driver"} · ${stops.length} stop${stops.length === 1 ? "" : "s"}` : roadToday ? `${roadToday.stopCount} stop${roadToday.stopCount === 1 ? "" : "s"} assigned to this lorry, no run opened` : "Runs are planned in Delivery Time Arrangement"} />
         <Tile label={`Google km · Google time ${dayWord}`} value={roadToday ? `${fmtKm(roadToday.distanceM)} · ${fmtDrive(roadToday.durationS)}` : road.isError ? "Could not load" : "Not worked out yet"}
           hint={roadMonth.d ? `this month ${fmtKm(roadMonth.m)} · ${fmtDrive(roadMonth.s)} over ${roadMonth.d} day${roadMonth.d === 1 ? "" : "s"}` : "from its warehouse and back, worked out on Last Mile"} />
       </div>
@@ -139,7 +152,7 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
       )}
       {track?.dropsError && <p className="text-[12.5px] text-err">Drop points could not load: {track.dropsError}</p>}
       {fixes.length > 0 && <PlaybackBar p={playback} count={fixes.length} />}
-      {MAPS_KEY && <p className="text-[12px] text-ink-muted">Grey line: where it drove {dayWord}{driven.byRoad ? ", along the roads" : ", joined straight between GPS fixes"}. Blue: planned stops. Orange: where it delivered.{isToday ? " Dark marker: where it is now." : ""}</p>}
+      {MAPS_KEY && <p className="text-[12px] text-ink-muted">{mapLegend({ dayWord, byRoad: driven.byRoad, planned: points.length, assignedNoRun: runs.length === 0 && roadToday != null, delivered: dropPoints.length, deliveredNoGps: drops.length - dropPoints.length, isToday })}</p>}
       {drops.length > 0 && (
         <ol className="flex flex-col gap-2">
           {drops.map((d, i) => (
@@ -159,6 +172,23 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
         </ol>
       )}
 
+      {gpsStops.length > 0 && (
+        <section aria-label="Where it stopped" className="space-y-1.5">
+          <h3 className="text-[12.5px] font-semibold text-ink-muted">Where it stopped (GPS, 2+ fixes within 150 m; ~ = tracker went quiet, ends at its next fix)</h3>
+          <ol className="flex flex-col gap-1.5">
+            {gpsStops.map((s) => (
+              <li key={s.start} className="flex items-start gap-2.5 text-[13px]">
+                <span className="min-w-0 flex-1 truncate text-ink">{s.street ?? `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}`}</span>
+                <span className="flex-none text-right text-[12px] tabular-nums text-ink-muted">
+                  {fmtTime(s.start)}–{fmtTime(s.end)} · {s.approx ? "~" : ""}{s.minutes} min
+                  {s.engineOffMin != null && <span className="block">engine off {s.engineOffMin} min</span>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
       {stops.length > 0 && (
         <ol className="flex flex-col gap-2">
           {stops.map((s, i) => (
@@ -176,9 +206,11 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
           ))}
         </ol>
       )}
-      {runs.length > 0 && (
+      {runs.length > 0 ? (
         <Link to={`/scm/fleet-day?date=${date}&trip=${runs[0]?.id ?? ""}`} className={BTN_SEC}>Open {isToday ? "today's" : "this day's"} run in Last Mile</Link>
-      )}
+      ) : roadToday && plate ? (
+        <Link to={`/scm/fleet-day?date=${date}&lorry=${encodeURIComponent(plate)}`} className={BTN_SEC}>Open {isToday ? "today" : "this day"} in Last Mile</Link>
+      ) : null}
     </div>
   );
 }

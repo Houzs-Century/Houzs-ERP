@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSb, type Row } from './fake-postgrest';
 import { soDeliverableRemaining, soDeliveredCounts } from './so-deliverable-remaining';
+import { boardDeliverableByDoc } from './board-deliverable';
 
 const line = (id: string, doc_no: string, item_code: string, qty: number, extra: Row = {}): Row => ({
   id, doc_no, item_code, item_group: 'ACCESSORY', qty, cancelled: false, line_no: Number(id.replace(/\D/g, '')) || null,
@@ -100,5 +101,23 @@ describe('soDeliverableRemaining debtor', () => {
     expect(out.get('a1')).toMatchObject({ debtorCode: 'D1', debtorName: 'ALICE' });
     expect(out.get('b1')).toMatchObject({ debtorCode: 'D2', debtorName: 'BOB' });
     for (const r of reads.filter((x) => x.table === 'mfg_sales_order_items')) expect(r.cols).not.toMatch(/debtor_/);
+  });
+});
+
+describe('boardDeliverableByDoc', () => {
+  it('sums the same delivered / remaining per order as soDeliverableRemaining, from the narrow line read (Supabase egress)', async () => {
+    const full = await soDeliverableRemaining(fakeSb(world()), DOCS);
+    const delivered = new Map<string, number>();
+    const remaining = new Map<string, number>();
+    for (const l of full.values()) {
+      delivered.set(l.docNo, (delivered.get(l.docNo) ?? 0) + l.delivered);
+      remaining.set(l.docNo, (remaining.get(l.docNo) ?? 0) + l.remaining);
+    }
+    const { sb, reads } = recorded();
+    const out = await boardDeliverableByDoc(sb, DOCS);
+    expect(out.deliveredByDoc).toEqual(delivered);
+    expect(out.remainingByDoc).toEqual(remaining);
+    for (const r of reads.filter((x) => x.table === 'mfg_sales_order_items')) expect(r.cols).not.toMatch(/unit_price_sen|description|custom_specials/);
+    expect(reads.some((r) => r.table === 'mfg_sales_orders')).toBe(false);
   });
 });

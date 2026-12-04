@@ -5,7 +5,7 @@
    page's own default. */
 /* Each tab's title, as the page header names it once the tab strip is gone
    (owner 2026-09-12: 只靠侧栏就好，不然太乱了; docs/bugs/0841) — the Finance
-   sidebar is the one way in, and "Accounting · P&L" says where you are.
+   sidebar is the one way in, and "Accounting · Balance sheet" says where you are.
    In sentence case, as the owner's Claude Design names them (batch 6 §1.1):
    the header, the report list and the workspace tab all read these. */
 export const ACCOUNTING_TAB_TITLES = {
@@ -16,7 +16,6 @@ export const ACCOUNTING_TAB_TITLES = {
   tb: 'Trial balance',
   close: 'Stock close',
   commrel: 'Commission release',
-  pnl: 'P&L',
   bs: 'Balance sheet',
   rp: 'Cash flow',
   ar: 'AR aging',
@@ -33,7 +32,7 @@ export const ACCOUNTING_TAB_TITLES = {
   sotodo: 'SO conversion & backlog',
   logistics: 'Logistics cost',
   departments: 'Department P&L',
-  pnlviews: 'Overall P&L',
+  pnlviews: 'Department P&L',
 } as const;
 
 export type AccountingTab = keyof typeof ACCOUNTING_TAB_TITLES;

@@ -2,17 +2,19 @@
    PNL - Auto" sheet, a G&A report, and 「我要可以看全部的，也要可以看单独部门的」;
    2026-11-25: Actual or Performance, the selling department paying the others;
    owner 2026-12-03: 「我希望overall actual 和department （all department）actual 应该一样」,
-   「就是每个account的 detail」, nothing spread). The replies are made up in the
-   handlers' own shapes over a two-month world (DepartmentPnl.fixture.json; the server
-   half is backend/tests/departmentPnl.test.ts). Pinned:
-     • All: the Overall P&L's accounts on its tree, a column per department, then the
-       Total (in Actual, the Overall P&L); the charges between departments rows of their
-       own, - in the department paying, + in the one paid, 0.00 in the Total; the levels
-       and the Codes switch; the % of the company's sales beside;
+   「就是每个account的 detail」, nothing spread; 2026-12-04: the Overall P&L moved here,
+   「all department 我只想看total」). The replies are made up in the handlers' own shapes
+   over a two-month world (DepartmentPnl.fixture.json; the server half is
+   backend/tests/departmentPnl.test.ts). Pinned:
+     • Actual, the default: All departments is the company's P&L page itself (Reports.tsx,
+       its own test), the department switch in its toolbar;
+     • Performance: All departments the company's accounts on its tree, the Total only —
+       the departments added up, no department's column, no charges between them; the
+       levels and the Codes switch; the % of the company's sales beside; its figures open
+       no lines (a department's own page does);
      • a figure opens the lines behind it under its line (owner 2026-11-20: 「我希望这里点开
-       也能看」): a department's figure its lines, the Total's (Actual only) every
-       department's, a charge its months at the rate; on orders the selling department's
-       sales and cost, and the Total, open no lines;
+       也能看」); a charge its months at the rate; on orders the selling department's
+       sales and cost open no lines;
      • a department's own P&L: its part of the books (Performance: its orders' sales and
        cost by product group), the charges between departments, its profit — the profit
        of its column on All; the rates Finance sets here; G&A's HQ teams; Operation's
@@ -25,6 +27,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { ReactNode } from 'react';
 import fixture from './DepartmentPnl.fixture.json';
 
 const { fetchMock } = vi.hoisted(() => ({
@@ -32,6 +35,9 @@ const { fetchMock } = vi.hoisted(() => ({
 }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
   authedFetch: (path: string, init?: RequestInit) => fetchMock(path, init),
+}));
+vi.mock('./Reports', () => ({
+  PnLTab: ({ departmentPicker }: { departmentPicker: ReactNode }) => <section aria-label="The company's P&L">{departmentPicker}</section>,
 }));
 
 import { DepartmentPnlTab, departmentChoices } from './DepartmentPnl';
@@ -92,101 +98,63 @@ const read = (path: string) => fetchMock.mock.calls.some(([p]) => String(p) === 
 const MONTHS = { from: '2026-09-01', to: '2026-10-31' };
 
 describe('All departments', () => {
-  test("Actual: every account of the Overall P&L on its tree, a column per department, the Total the Overall P&L; each charge a row of its own, 0.00 in the Total", async () => {
-    draw('&dbasis=actual&dpct=0');
+  test("Actual, the default: All departments is the company's P&L page itself, the department switch in its toolbar; no department's figures are read", async () => {
+    draw('');
+    const page = await screen.findByRole('region', { name: "The company's P&L" });
+    const group = within(page).getByRole('group', { name: 'Department' });
+    await waitFor(() => expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['All departments', 'Exhibition', 'Operation', 'Logistics', 'Setup & dismantle', 'G&A']));
+    expect(fetchMock.mock.calls.some(([p]) => String(p).startsWith('/acc-events/departments/all'))).toBe(false);
+    fireEvent.click(within(group).getByRole('button', { name: 'Operation' }));
+    expect(await screen.findByRole('table', { name: 'Department P&L, Operation' })).toBeTruthy();
+    expect(read('/acc-events/departments/dept?d=operation&dbasis=actual&from=2026-09-01&to=2026-10-31')).toBe(true);
+    expect(screen.queryByRole('region', { name: "The company's P&L" })).toBeNull();
+    expect(document.body.textContent).toContain('as the company P&L takes it');
+    expect(document.body.textContent).not.toContain('Overall P&L');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Department' })).getByRole('button', { name: 'All departments' }));
+    expect(await screen.findByRole('region', { name: "The company's P&L" })).toBeTruthy();
+  });
+
+  test("Performance: the company's accounts on its tree, the Total only — the departments added up; no department's column, no charges between them", async () => {
+    draw('&dbasis=performance&dpct=0');
     const table = await screen.findByRole('table', { name: ALL });
-    expect(heads(table)).toEqual([
-      'Account', 'Exhibitionsales invoices, as booked', 'Operationwarehouse', 'Logisticsdelivery', 'Setup & dismantlefair transport',
-      'G&Aadmin, IT, legal, HQ', 'No department yetgive each a Department', 'Totalthe Overall P&L',
-    ]);
-    expect(figures(table, 'BOOTH SET UP')).toEqual(['8,500.00', '', '', '', '', '', '8,500.00']);
-    expect(figures(table, 'STAFF SALARIES & OVERTIME')).toEqual(['410.00', '2,130.00', '1,010.00', '', '1,620.00', '', '5,170.00']);
-    expect(figures(table, 'Total STAFF COSTS')).toEqual(['410.00', '2,130.00', '1,010.00', '', '5,720.00', '', '9,270.00']);
-    expect(figures(table, 'Total expenses')).toEqual(['9,045.00', '9,390.00', '2,510.00', '620.00', '7,995.00', '200.00', '29,760.00']);
-    expect(figures(table, 'G&A — 5% of sales excluding service')).toEqual(['(4,700.00)', '', '', '', '4,700.00', '', '0.00']);
-    expect(figures(table, 'Logistics — 3% of sales excluding service, from Operation')).toEqual(['', '(2,820.00)', '2,820.00', '', '', '', '0.00']);
-    expect(figures(table, 'Total charges between departments')).toEqual(['(12,220.00)', '3,760.00', '2,820.00', '940.00', '4,700.00', '', '0.00']);
-    expect(figures(table, 'NET PROFIT')).toEqual(['72,735.00', '(4,930.00)', '710.00', '320.00', '(3,285.00)', '(200.00)', '65,350.00']);
-    expect(within(table).queryByText('PROFIT BEFORE TAX')).toBeNull();
-    expect(screen.getByText(/Closing stock is what the shelves hold now/)).toBeTruthy();
-    expect(screen.getByText(/No department yet: 900-U014 · UPKEEP OF LORI - VRH 9058 \(200\.00\)/)).toBeTruthy();
-    const tiles = screen.getByRole('group', { name: 'Department totals' });
-    expect(within(tiles).getByText('Total · the Overall P&L')).toBeTruthy();
-    expect(within(tiles).getByText('65,350')).toBeTruthy();
-    expect(read('/acc-events/departments/all?dbasis=actual&from=2026-09-01&to=2026-10-31')).toBe(true);
+    expect(heads(table)).toEqual(['Account', 'Totaldepartments added up']);
+    const bedframe = within(table).getAllByText('Bedframe').map((el) => el.closest('tr')!);
+    expect(bedframe.map((tr) => within(tr).getAllByRole('cell').map((td) => td.textContent))).toEqual([['25,000.00'], ['10,000.00']]);
+    expect(figures(table, 'Merchandise — 2% of sales excluding service, in place of 900-T009 TERMINAL INTEREST CHARGES (RM 135.00 booked)')).toEqual(['860.00']);
+    expect(figures(table, 'NET PROFIT')).toEqual(['(3,375.00)']);
+    expect(within(table).queryByText('G&A — 5% of sales excluding service')).toBeNull();
+    expect(within(table).queryByText('Total charges between departments')).toBeNull();
+    expect(screen.queryByText(/Closing stock is what the shelves hold now/)).toBeNull();
+    expect(screen.getByText(/No department yet: 900-U014 · UPKEEP OF LORI - VRH 9058 \(200\.00\) — .* until then it is in the Total but in no department\./)).toBeTruthy();
+    const tiles = screen.getByRole('group', { name: 'All departments totals' });
+    expect(within(tiles).getByText('43,000')).toBeTruthy();
+    expect(within(tiles).getByText('60.5% of sales')).toBeTruthy();
+    expect(within(tiles).getByText('(3,375)')).toBeTruthy();
+    expect(within(tiles).queryByText(/Exhibition profit/)).toBeNull();
+    expect(read('/acc-events/departments/all?dbasis=performance&from=2026-09-01&to=2026-10-31')).toBe(true);
   });
 
   test("each % beside is of the company's sales", async () => {
-    draw('&dbasis=actual');
+    draw('&dbasis=performance');
     const table = await screen.findByRole('table', { name: ALL });
-    expect(heads(table).at(-1)).toBe('Totalthe Overall P&L%');
-    expect(figures(table, 'BOOTH SET UP')).toEqual(['8,500.009.0%', '', '', '', '', '', '8,500.009.0%']);
+    expect(heads(table)).toEqual(['Account', 'Totaldepartments added up%']);
+    expect(figures(table, 'BOOTH SET UP')).toEqual(['8,500.0019.8%']);
   });
 
-  test("Actual: a department's figure opens its lines; the Total's every department's; a total its accounts'", async () => {
-    draw('&dbasis=actual&dpct=0');
+  test("Performance: the Total's figures open no lines — a department's own page does; an account's name says so", async () => {
+    draw('&dbasis=performance&dpct=0');
     const table = await screen.findByRole('table', { name: ALL });
-    fireEvent.click(within(table).getByRole('button', { name: '900-S100 · STAFF SALARIES & OVERTIME · Operation' }));
-    const panel = await screen.findByRole('region', { name: 'Lines of 900-S100 · STAFF SALARIES & OVERTIME' });
-    expect(await within(panel).findByText("WAREHOUSE OPERATIONS SALARY - SEPT'26")).toBeTruthy();
-    expect(within(panel).getByText(/Operation · Sep 2026 – Oct 2026 · 3 lines/)).toBeTruthy();
-    expect(within(panel).getByText('2,130.00')).toBeTruthy();
-    expect(linesAsked().at(-1)).toEqual({ view: 'all', dbasis: 'actual', ...MONTHS, block: 'expenses', d: 'operation', keys: '900-S100' });
-    fireEvent.click(within(table).getByRole('button', { name: '900-S100 · STAFF SALARIES & OVERTIME · Total' }));
-    await waitFor(() => expect(linesAsked().at(-1)).toEqual({ view: 'all', dbasis: 'actual', ...MONTHS, block: 'expenses', d: 'all', keys: '900-S100' }));
-    fireEvent.click(within(table).getByRole('button', { name: 'Total STAFF COSTS · G&A' }));
-    await waitFor(() => expect(linesAsked().at(-1)).toMatchObject({ d: 'ga', block: 'expenses', keys: '900-D100,900-S100' }));
-    fireEvent.click(within(table).getByRole('button', { name: 'Total income · Exhibition' }));
-    await waitFor(() => expect(linesAsked().at(-1)).toMatchObject({ d: 'exhibition', block: 'tradingIncome', keys: '501-0000,503-0000' }));
-  });
-
-  test("Performance: the selling department on its orders — those figures and the Total open no lines; a booked figure opens on the orders' basis", async () => {
-    draw('&dpct=0');
-    const table = await screen.findByRole('table', { name: ALL });
-    expect(heads(table)[1]).toBe('Exhibitionsales orders by SO date');
-    expect(heads(table).at(-1)).toBe('Totaldepartments added up');
-    const bedframe = within(table).getAllByText('Bedframe').map((el) => el.closest('tr')!);
-    expect(bedframe.map((tr) => within(tr).getAllByRole('cell').map((td) => td.textContent))).toEqual([
-      ['25,000.00', '', '', '', '', '', '25,000.00'],
-      ['10,000.00', '', '', '', '', '', '10,000.00'],
-    ]);
-    for (const tr of bedframe) expect(within(tr).getAllByRole('cell').filter((td) => within(td).queryByRole('button'))).toEqual([]);
-    expect(figures(table, 'Merchandise — 2% of sales excluding service, in place of 900-T009 TERMINAL INTEREST CHARGES (RM 135.00 booked)'))
-      .toEqual(['860.00', '', '', '', '', '', '860.00']);
-    expect(figures(table, 'NET PROFIT')).toEqual(['10,640.00', '(6,970.00)', '(820.00)', '(190.00)', '(5,835.00)', '(200.00)', '(3,375.00)']);
-    expect(screen.queryByText(/Closing stock is what the shelves hold now/)).toBeNull();
+    const room = rowOf(table, 'SHOW ROOM (KELANA JAYA)');
+    expect(within(room).getAllByRole('cell').filter((td) => within(td).queryByRole('button'))).toEqual([]);
+    fireEvent.click(within(room).getByRole('button', { name: 'Lines of 900-R009 · SHOW ROOM (KELANA JAYA)' }));
+    expect(await screen.findByText(/On orders the Total adds the departments up: pick a department above/)).toBeTruthy();
     fireEvent.click(within(table).getAllByRole('button', { name: 'Lines of Bedframe' })[0]!);
     expect(await screen.findByText(/These are the sales orders’ own figures, by product group/)).toBeTruthy();
-    const room = rowOf(table, 'SHOW ROOM (KELANA JAYA)');
-    expect(within(within(room).getAllByRole('cell')[6]!).queryByRole('button')).toBeNull();
-    fireEvent.click(within(room).getByRole('button', { name: '900-R009 · SHOW ROOM (KELANA JAYA) · G&A' }));
-    await screen.findByRole('region', { name: 'Lines of 900-R009 · SHOW ROOM (KELANA JAYA)' });
-    expect(linesAsked().at(-1)).toEqual({ view: 'all', dbasis: 'performance', ...MONTHS, block: 'expenses', d: 'ga', keys: '900-R009' });
-    fireEvent.click(within(room).getByRole('button', { name: 'Lines of 900-R009 · SHOW ROOM (KELANA JAYA)' }));
-    expect(await screen.findByText(/On orders the Total adds the departments up/)).toBeTruthy();
-    expect(linesAsked()).toHaveLength(1);
-  });
-
-  test('a charge opens its months at the rate in the column paying or paid; its Total opens nothing', async () => {
-    draw('&dpct=0');
-    const table = await screen.findByRole('table', { name: ALL });
-    const label = 'G&A — 5% of sales excluding service';
-    const row = rowOf(table, label);
-    expect(within(within(row).getAllByRole('cell')[6]!).queryByRole('button')).toBeNull();
-    fireEvent.click(within(row).getByRole('button', { name: `${label} · Exhibition` }));
-    const panel = await screen.findByRole('region', { name: `Lines of ${label}` });
-    expect(within(panel).getByText(/Exhibition · Sep 2026 – Oct 2026 · 2 lines/)).toBeTruthy();
-    expect(within(panel).getByText("5% of the month's sales excluding service, 25,000.00")).toBeTruthy();
-    expect(within(panel).getByText("5% of the month's sales excluding service, 18,000.00")).toBeTruthy();
-    expect(within(panel).getByText('(1,250.00)')).toBeTruthy();
-    expect(within(panel).getByText('(2,150.00)')).toBeTruthy();
-    fireEvent.click(within(row).getByRole('button', { name: `Lines of ${label}` }));
-    expect(await screen.findByText(/Exhibition to G&A · Sep 2026 – Oct 2026 · 2 lines/)).toBeTruthy();
     expect(linesAsked()).toEqual([]);
   });
 
   test("the levels fold the categories; Codes puts each account's code before its name", async () => {
-    draw('&dbasis=actual&dpct=0');
+    draw('&dbasis=performance&dpct=0');
     const table = await screen.findByRole('table', { name: ALL });
     expect(within(table).queryByText('900-B003')).toBeNull();
     fireEvent.click(screen.getByRole('switch', { name: 'Codes' }));
@@ -196,24 +164,13 @@ describe('All departments', () => {
     fireEvent.click(within(levels).getByRole('button', { name: 'L1' }));
     await waitFor(() => expect(within(table).queryByText('WAREHOUSE - (PENANG)')).toBeNull());
     expect(within(table).queryByText('Total RENTAL')).toBeNull();
-    expect(figures(table, 'RENTAL')).toEqual(['', '7,200.00', '', '', '2,200.00', '', '9,400.00']);
-  });
-
-  test('the switch offers every department of the company, Setup & dismantle after Logistics, and lives in the URL', async () => {
-    draw();
-    await screen.findByRole('table', { name: ALL });
-    expect(read('/acc-events/departments/all?dbasis=performance&from=2026-09-01&to=2026-10-31')).toBe(true);
-    const group = screen.getByRole('group', { name: 'Department' });
-    await waitFor(() => expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['All departments', 'Exhibition', 'Operation', 'Logistics', 'Setup & dismantle', 'G&A']));
-    fireEvent.click(within(group).getByRole('button', { name: 'Operation' }));
-    expect(await screen.findByRole('table', { name: 'Department P&L, Operation' })).toBeTruthy();
-    expect(read('/acc-events/departments/dept?d=operation&dbasis=performance&from=2026-09-01&to=2026-10-31')).toBe(true);
+    expect(figures(table, 'RENTAL')).toEqual(['9,400.00']);
   });
 });
 
 describe("a department's own P&L", () => {
   test("Exhibition on its orders: the product groups' sales and cost, what it booked, the charges it pays; the profit of its column on All", async () => {
-    draw('&dv=exhibition');
+    draw('&dbasis=performance&dv=exhibition');
     const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
     expect(within(table).getByText('SALES (SALES ORDERS BY SO DATE)')).toBeTruthy();
     expect(rowText(table, 'Bedframe')).toContain('25,000.00');
@@ -230,7 +187,7 @@ describe("a department's own P&L", () => {
   });
 
   test("Exhibition: a charge opens its months at the rate; merchandise's rate is Finance's to set", async () => {
-    draw('&dv=exhibition');
+    draw('&dbasis=performance&dv=exhibition');
     const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
     fireEvent.click(within(rowOf(table, 'G&A — 5% of sales excluding service')).getByRole('button', { name: '(2,150.00)' }));
     const panel = await screen.findByRole('region', { name: 'Lines of G&A — 5% of sales excluding service' });
@@ -242,7 +199,7 @@ describe("a department's own P&L", () => {
   });
 
   test("Exhibition: a figure reads the department's lines on the page's basis; merchandise's are at its rate", async () => {
-    draw('&dv=exhibition');
+    draw('&dbasis=performance&dv=exhibition');
     const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
     fireEvent.click(within(rowOf(table, 'BOOTH SET UP')).getByRole('button', { name: '8,500.00' }));
     await screen.findByRole('region', { name: 'Lines of 900-B003 · BOOTH SET UP' });
@@ -255,7 +212,7 @@ describe("a department's own P&L", () => {
   });
 
   test('Operation: what it is paid less its own costs and what it passes on to Logistics; a figure reads its lines', async () => {
-    draw('&dv=operation');
+    draw('&dbasis=performance&dv=operation');
     const table = await screen.findByRole('table', { name: 'Department P&L, Operation' });
     expect(within(table).queryByText('GROSS PROFIT')).toBeNull();
     expect(rowText(table, 'ADDITIONAL INCOME')).toContain('700.00');
@@ -271,7 +228,7 @@ describe("a department's own P&L", () => {
   });
 
   test("Operation: its P&L, or the owner's sheet by DO and region beside", async () => {
-    draw('&dv=operation');
+    draw('&dbasis=performance&dv=operation');
     await screen.findByRole('table', { name: 'Department P&L, Operation' });
     fireEvent.click(within(screen.getByRole('group', { name: 'Operation P&L or its sheet' })).getByRole('button', { name: 'Sheet by DO & region' }));
     expect(await screen.findByRole('table', { name: 'Operation sheet, by DO and region' })).toBeTruthy();
@@ -279,7 +236,7 @@ describe("a department's own P&L", () => {
   });
 
   test('Logistics: its 3% from Operation less the delivery cost; the fairs said when unread', async () => {
-    draw('&dv=logistics');
+    draw('&dbasis=performance&dv=logistics');
     const table = await screen.findByRole('table', { name: 'Department P&L, Logistics' });
     expect(rowText(table, 'Logistics — 3% of sales excluding service, from Operation')).toContain('1,290.00');
     expect(rowText(table, 'LOGISTICS PROFIT / (LOSS)')).toContain('(820.00)');
@@ -288,7 +245,7 @@ describe("a department's own P&L", () => {
   });
 
   test('Setup & dismantle: its 1% less the fair transport, whichever department booked it; an account opens its lines', async () => {
-    draw('&dv=setupDismantle');
+    draw('&dbasis=performance&dv=setupDismantle');
     const table = await screen.findByRole('table', { name: 'Department P&L, Setup & dismantle' });
     expect(rowText(table, 'Setup & dismantle — 1% of sales excluding service')).toContain('430.00');
     expect(rowText(table, 'SETUP & DISMANTLE PROFIT / (LOSS)')).toContain('(190.00)');
@@ -298,7 +255,7 @@ describe("a department's own P&L", () => {
   });
 
   test('G&A: what it booked, the HQ teams on rows of their own, its share from the selling department; the rate saved', async () => {
-    draw('&dv=ga');
+    draw('&dbasis=performance&dv=ga');
     const table = await screen.findByRole('table', { name: 'Department P&L, G&A' });
     expect(rowText(table, 'Finance team · salary, EPF, SOCSO, EIS, allowance')).toContain('1,620.00');
     expect(rowText(table, 'G&A — 5% of sales excluding service')).toContain('2,150.00');
@@ -310,7 +267,7 @@ describe("a department's own P&L", () => {
   });
 
   test("G&A: a team's figure reads its lines", async () => {
-    draw('&dv=ga');
+    draw('&dbasis=performance&dv=ga');
     const table = await screen.findByRole('table', { name: 'Department P&L, G&A' });
     fireEvent.click(within(rowOf(table, 'Finance team · salary, EPF, SOCSO, EIS, allowance')).getByRole('button', { name: '1,620.00' }));
     const panel = await screen.findByRole('region', { name: 'Lines of Finance team · salary, EPF, SOCSO, EIS, allowance' });
@@ -320,7 +277,7 @@ describe("a department's own P&L", () => {
   });
 
   test('by month: a Total, then one column per month', async () => {
-    draw('&dv=ga&dm=months');
+    draw('&dbasis=performance&dv=ga&dm=months');
     const table = await screen.findByRole('table', { name: 'Department P&L, G&A' });
     const names = within(table).getAllByRole('columnheader').map((h) => h.textContent);
     expect(names[1]).toMatch(/^Total/);
@@ -328,7 +285,7 @@ describe("a department's own P&L", () => {
   });
 
   test('the Show switch keeps its place in the URL from one department to another', async () => {
-    draw('&dv=operation&dm=months');
+    draw('&dbasis=performance&dv=operation&dm=months');
     await screen.findByRole('table', { name: 'Department P&L, Operation' });
     fireEvent.click(within(screen.getByRole('group', { name: 'Department' })).getByRole('button', { name: 'Logistics' }));
     await screen.findByRole('table', { name: 'Department P&L, Logistics' });
@@ -346,7 +303,7 @@ describe("an older server's reply, while a deploy finishes", () => {
       if (path.startsWith('/acc-events/departments/dept?')) return { ...fixture.ga, between: undefined };
       return base(path, init);
     });
-    draw();
+    draw('&dbasis=performance');
     expect(await screen.findByText('The report is being updated — reload the page in a minute.')).toBeTruthy();
     expect(screen.queryByRole('table', { name: ALL })).toBeNull();
     fireEvent.click(within(screen.getByRole('group', { name: 'Department' })).getByRole('button', { name: 'G&A' }));
@@ -368,7 +325,7 @@ describe('departmentChoices', () => {
 
 describe("Operation's sheet by DO and region", () => {
   test("the owner's sheet by region, a % of DO beside; the fairs said when unread; nothing spread", async () => {
-    draw('&dv=operation&dop=sheet');
+    draw('&dbasis=performance&dv=operation&dop=sheet');
     const table = await screen.findByRole('table', { name: 'Operation sheet, by DO and region' });
     for (const h of ['Penang', 'KL', 'SBH & SWK', 'Total']) expect(within(table).getAllByText(h).length).toBeGreaterThan(0);
     expect(rowText(table, '7% Income from Delivery Order')).toContain('2,800.007.0%');
@@ -382,7 +339,7 @@ describe("Operation's sheet by DO and region", () => {
   });
 
   test("a row's figure opens its lines in that column, totalled to the figure; the results open nothing", async () => {
-    draw('&dv=operation&dop=sheet');
+    draw('&dbasis=performance&dv=operation&dop=sheet');
     const table = await screen.findByRole('table', { name: 'Operation sheet, by DO and region' });
     fireEvent.click(within(rowOf(table, 'Rental Warehouse')).getByRole('button', { name: '5,400.00' }));
     const rental = await screen.findByRole('region', { name: 'Lines of Rental Warehouse' });
@@ -405,7 +362,7 @@ describe("Operation's sheet by DO and region", () => {
   });
 
   test('Total Warehouse Expenses opens every warehouse line, each with its row', async () => {
-    draw('&dv=operation&dop=sheet');
+    draw('&dbasis=performance&dv=operation&dop=sheet');
     const table = await screen.findByRole('table', { name: 'Operation sheet, by DO and region' });
     fireEvent.click(within(rowOf(table, 'Total Warehouse Expenses')).getByRole('button', { name: '9,390.00' }));
     const lines = await screen.findByRole('region', { name: 'Lines of Total Warehouse Expenses' });
@@ -426,7 +383,7 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
   const REPLIES: Array<[string, unknown]> = [
     ['/acc-events/departments/dept?d=exhibition&', { ...fixture.exhibition, estimated: BOOTH_OCT }],
     ['/acc-events/departments/dept?d=ga&', { ...fixture.ga, estimated: { 'team:FINANCE': { '2026-10': 82_000 } } }],
-    ['/acc-events/departments/all?dbasis=actual&', { ...fixture.allActual, estimated: { exhibition: BOOTH_OCT, total: BOOTH_OCT } }],
+    ['/acc-events/departments/all?dbasis=performance&', { ...fixture.all, estimated: { exhibition: BOOTH_OCT, total: BOOTH_OCT } }],
     ['/acc-events/departments/operation?', {
       ...fixture.sheet,
       lines: fixture.sheet.lines.map((l) => (l.id === 'gl:g31' ? { ...l, id: 'est:rental:2026-10:900-R005', src: 'estimate', day: null, ref: null, text: null } : l)),
@@ -443,7 +400,7 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
   const shaded = (row: HTMLElement) => within(row).getAllByRole('cell').filter((td) => td.hasAttribute('data-estimate'));
 
   test("a department's own page: the figure's month and its Total shaded, said on hover and in the note; its lines say what the estimate is", async () => {
-    draw('&dv=exhibition&dm=months');
+    draw('&dbasis=performance&dv=exhibition&dm=months');
     const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
     const booth = shaded(rowOf(table, 'BOOTH SET UP'));
     expect(booth.map((td) => td.getAttribute('data-col'))).toEqual(['T', '2026-10']);
@@ -458,23 +415,23 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
   });
 
   test("G&A by month: the Finance team's October shaded, not its September", async () => {
-    draw('&dv=ga&dm=months');
+    draw('&dbasis=performance&dv=ga&dm=months');
     const table = await screen.findByRole('table', { name: 'Department P&L, G&A' });
     expect(shaded(rowOf(table, 'Finance team · salary, EPF, SOCSO, EIS, allowance')).map((td) => td.getAttribute('data-col'))).toEqual(['T', '2026-10']);
     expect(shaded(rowOf(table, 'DIRECTOR REMUNERATION'))).toEqual([]);
   });
 
-  test("All: an account's figure holding an estimate shaded in its department's column and in the Total; a total line is not", async () => {
-    draw('&dbasis=actual');
+  test("All: an account's Total holding an estimate shaded; a total line is not", async () => {
+    draw('&dbasis=performance');
     const table = await screen.findByRole('table', { name: ALL });
     const cells = within(rowOf(table, 'BOOTH SET UP')).getAllByRole('cell');
-    expect(cells.flatMap((td, i) => (td.hasAttribute('data-estimate') ? [[i, td.getAttribute('title')]] : []))).toEqual([[0, OCT('4,500.00')], [6, OCT('4,500.00')]]);
+    expect(cells.flatMap((td, i) => (td.hasAttribute('data-estimate') ? [[i, td.getAttribute('title')]] : []))).toEqual([[0, OCT('4,500.00')]]);
     expect(shaded(rowOf(table, 'Total expenses'))).toEqual([]);
     expect(screen.getByText(/Shaded figures are estimates/)).toBeTruthy();
   });
 
   test("Operation's sheet: the region and the Total holding the estimate's line shaded; its line says so", async () => {
-    draw('&dv=operation&dop=sheet');
+    draw('&dbasis=performance&dv=operation&dop=sheet');
     const table = await screen.findByRole('table', { name: 'Operation sheet, by DO and region' });
     const cells = shaded(rowOf(table, 'Rental Warehouse'));
     expect(cells.map((td) => td.getAttribute('data-col'))).toEqual(['KL', 'T']);

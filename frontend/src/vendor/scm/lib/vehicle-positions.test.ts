@@ -18,10 +18,14 @@ describe("vehiclePositionsFrom", () => {
     const out = vehiclePositionsFrom([fix("t1", "2026-10-08T02:09:00Z", 3.0)], runs, [tracker("2026-10-08T01:00:00Z")], NOW, true);
     expect(out).toEqual([expect.objectContaining({ lat: 3.0, source: "phone" })]);
   });
-  test("a past day or a run not in progress never takes the tracker", () => {
+  test("a past day or a cancelled run never takes the tracker", () => {
     const t = [tracker("2026-10-08T02:05:00Z")];
     expect(vehiclePositionsFrom([], runs, t, NOW, false)).toEqual([]);
-    expect(vehiclePositionsFrom([], [{ ...runs[0]!, status: "PLANNED" }], t, NOW, true)).toEqual([]);
+    expect(vehiclePositionsFrom([], [{ ...runs[0]!, status: "CANCELLED" }], t, NOW, true)).toEqual([]);
+  });
+  test("a run still PLANNED (crew tapped On the way, driver never clocked in) shows the lorry's tracker", () => {
+    const out = vehiclePositionsFrom([], [{ ...runs[0]!, status: "PLANNED" }], [tracker("2026-10-08T02:05:00Z")], NOW, true);
+    expect(out).toEqual([expect.objectContaining({ lat: 4, source: "gps" })]);
   });
   test("two runs on one lorry: the newest fix wins, a fresh phone beats a stale tracker", () => {
     const two = [...runs, { id: "t9", status: "IN_PROGRESS", lorry: { id: "l1", plate: "VAA1234" } }];
