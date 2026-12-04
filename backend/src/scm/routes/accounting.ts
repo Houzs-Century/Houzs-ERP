@@ -71,9 +71,10 @@ import { receiptsPaymentsReport } from './accounting-rp';
 import { openingBillPlacePut, openingBillsGet, openingBillsOfSupplier } from './accounting-opening-bill-places';
 import { cashFlowForecastHandler, forecastInputsGetHandler, forecastInputsPutHandler, tfGetHandler, tfPutHandler, balanceSheetForecastHandler } from './accounting-cashflow-forecast';
 import { collectionReport } from './accounting-collection';
+import { collectionMethodsReport } from './accounting-collection-methods';
 import { merchantChargesReport } from './accounting-merchant-charges';
 import { performanceMonthsHandler, performanceReport, savePerformanceSettingsHandler } from './accounting-performance';
-import { forecastFiguresHandler, forecastGetHandler, forecastPutHandler } from './accounting-forecast';
+import { forecastFairsHandler, forecastFiguresHandler, forecastGetHandler, forecastPutHandler } from './accounting-forecast';
 import { pnlViewsReport } from './accounting-pnl-views';
 import { dashboardForecastMonthHandler, dashboardHandler } from './accounting-dashboard';
 import { financeTodoHandler, financeTodoCountHandler } from './accounting-todo';
@@ -223,6 +224,8 @@ accounting.put('/reports/cash-flow-forecast/tf', tfPutHandler);
 accounting.get('/reports/balance-sheet-forecast', balanceSheetForecastHandler);
 /* Deposit and balance collected per salesman (owner 2026-09-12; docs/bugs/0825). */
 accounting.get('/reports/collection', collectionReport);
+/* Money in per salesman by the day paid, by method, with what the card money cost (owner 2026-12-04: 按收钱日期). */
+accounting.get('/reports/collection-methods', collectionMethodsReport);
 /* What each acquirer charged against the gross, per month and per merchant (owner 2026-09-12; docs/bugs/0826). */
 accounting.get('/reports/merchant-charges', merchantChargesReport);
 accounting.get('/reports/balance-sheet', balanceSheetReport);
@@ -253,6 +256,7 @@ accounting.get('/so-backlog-cover', soBacklogCoverHandler);
 accounting.get('/forecast', forecastGetHandler);
 accounting.put('/forecast', forecastPutHandler);
 accounting.get('/forecast/figures', forecastFiguresHandler);
+accounting.get('/forecast/fairs', forecastFairsHandler);
 /* The Financial Dashboard (owner 2026-09-21): the statements per period, beside the forecast. */
 accounting.get('/dashboard', dashboardHandler);
 accounting.get('/dashboard/forecast-month', dashboardForecastMonthHandler);

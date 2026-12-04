@@ -24,6 +24,12 @@
 // stays saved for when the suppliers are cleared. Closed (the default), a
 // line still shows the suppliers that carry a figure.
 //
+// Two views (owner 2026-12-03: 我的 forecast P&L 也可能需要分 actual 和
+// performance， performance 就是根据 project 的), for a company that sells at
+// fairs: Actual, this grid, and Performance (ForecastPerformance.tsx), the
+// fairs' own forecasts with Finance's other lines, read-only. `fbasis` in the
+// address names the view, as `dbasis` does on the Department P&L.
+//
 // In the owner's Claude Design (batch 6 §5.10, step 15), inside the report
 // shell: the months it covers as the grey line; the bar — Add month (the six
 // after the last, or Other…), "A new month inherits the % of the month
@@ -32,20 +38,22 @@
 // and a save; Excel / PDF / Print of the grid as shown.
 // ----------------------------------------------------------------------------
 import { Fragment, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Plus, X } from 'lucide-react';
 import { ReportShell } from './reports/ReportShell';
 import { getActiveCompanyId } from '../../lib/activeCompany';
 import { fmtMoneyAtRest } from '../../vendor/scm/components/MoneyInput';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import {
-  FORECAST_BLOCKS, OTHER_SUPPLIER, blockOfSection, inheritMonth, inheritSuppliers, isAmountCell, isPurchaseAccount, isSalesAccount, monthFigures, nextMonth, sortedMonths,
+  OTHER_SUPPLIER, inheritMonth, inheritSuppliers, isAmountCell, isPurchaseAccount, isSalesAccount, monthFigures, nextMonth, sortedMonths,
   type ForecastAccount, type ForecastBlockKey, type ForecastCell, type ForecastFigures, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines,
 } from '../../vendor/shared/forecast-pnl';
-import type { LayoutItem } from '../../vendor/scm/lib/report-layout';
+import { forecastBlocks, type ForecastBlock as Block, type ForecastRow as Row } from './forecastRows';
 import { AMOUNT_COLUMN, type ReportSheet, type SheetRow } from '../../vendor/scm/lib/report-sheet';
 import { useForecast, useSaveForecast, type ForecastSupplier } from '../../vendor/scm/lib/forecast-queries';
 import { useBooksToast } from './books/BooksToast';
-import { ReportExports, ReportHeaderActions, ReportMessage, useReportSubtitle } from './reports/reportParts';
+import { ReportExports, ReportHeaderActions, ReportMessage, Segmented, useReportSubtitle } from './reports/reportParts';
+import { ForecastPerformance } from './ForecastPerformance';
 import { monthName } from './reports/statementColumns';
 import f from './reports/Forecast.module.css';
 
@@ -68,43 +76,6 @@ export const monthsToAdd = (last: string | undefined, today: string): string[] =
   return out;
 };
 const OTHER = 'other';
-
-
-type Row =
-  | { kind: 'category'; id: string; depth: number; label: string; codes: string[] }
-  | { kind: 'account'; id: string; depth: number; account: ForecastAccount };
-type Block = { key: ForecastBlockKey; title: string; rows: Row[]; codes: string[] };
-
-function layBlock(items: LayoutItem[], accounts: ForecastAccount[], companyId: number | null): { rows: Row[]; codes: string[] } {
-  const byCode = new Map(accounts.map((a) => [a.code, a]));
-  const placed = new Set<string>();
-  const take = (code: string | undefined, depth: number): Row[] => {
-    const a = code ? byCode.get(code) : undefined;
-    if (!a || placed.has(a.code)) return [];
-    placed.add(a.code);
-    return [{ kind: 'account', id: `acc:${a.code}`, depth, account: a }];
-  };
-  const walk = (list: LayoutItem[], depth: number): Row[] => {
-    const out: Row[] = [];
-    for (const it of list) {
-      if (it.kind === 'account') { out.push(...take(it.code, depth)); continue; }
-      if (it.kind === 'subtotal') continue;
-      if (companyId != null && it.hiddenFor?.includes(companyId)) continue;
-      const kids: Row[] = [...take(it.code, depth + 1), ...walk(it.children, depth + 1)];
-      if (kids.length === 0) continue;
-      const codes = kids.flatMap((r) => (r.kind === 'account' ? [r.account.code] : []));
-      out.push({ kind: 'category', id: it.id, depth, label: it.label, codes }, ...kids);
-    }
-    return out;
-  };
-  const rows = walk(items, 1);
-  const rest = accounts.filter((a) => !placed.has(a.code)).sort((a, b) => a.code.localeCompare(b.code));
-  if (rest.length > 0) {
-    rows.push({ kind: 'category', id: 'unassigned', depth: 1, label: 'Unassigned', codes: rest.map((a) => a.code) });
-    for (const a of rest) rows.push({ kind: 'account', id: `acc:${a.code}`, depth: 2, account: a });
-  }
-  return { rows, codes: accounts.map((a) => a.code) };
-}
 
 
 const AmountBox = ({ valueSen, impliedSen, onCommit, label, cellKey }: { valueSen: number | null; impliedSen: number | null; onCommit: (sen: number | null) => void; label: string; cellKey: string }) => {
@@ -229,8 +200,21 @@ const NOTE = 'Sales lines take an amount; every other line takes a % of that mon
   + 'Nothing here posts to the books.';
 const SUM_TITLE = 'The sum of its suppliers this month. Clear the suppliers to type the line itself.';
 
+export type ForecastBasis = 'actual' | 'performance';
+/** The address names the view: `fbasis=performance`, else Actual. Performance only for a company that sells at fairs. */
+export const forecastBasisOf = (params: URLSearchParams, sellsAtFairs: boolean): ForecastBasis =>
+  (sellsAtFairs && params.get('fbasis') === 'performance' ? 'performance' : 'actual');
+const BASIS_OPTIONS: ReadonlyArray<{ value: ForecastBasis; label: string }> = [
+  { value: 'actual', label: 'Actual' },
+  { value: 'performance', label: 'Performance' },
+];
+const BASIS_HINT: Record<ForecastBasis, string> = {
+  actual: "Finance's figures, typed per account.",
+  performance: "The fairs' forecasts, with Finance's other lines. Read only.",
+};
+
 function ForecastGridPage() {
-  const q = useForecast();
+  const q = useForecast(true);
   const save = useSaveForecast();
   const toast = useBooksToast();
   const companyId = getActiveCompanyId();
@@ -245,6 +229,15 @@ function ForecastGridPage() {
   const [pick, setPick] = useState('');
   const [otherMonth, setOtherMonth] = useState('');
   const [refusal, setRefusal] = useState<{ cell: string | null; message: string } | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [performanceSubtitle, setPerformanceSubtitle] = useState<string | null>(null);
+  const sellsAtFairs = q.data?.sellsAtFairs === true;
+  const basis = forecastBasisOf(params, sellsAtFairs);
+  const setBasis = (b: ForecastBasis) => setParams((cur) => {
+    const next = new URLSearchParams(cur);
+    if (b === 'performance') next.set('fbasis', 'performance'); else next.delete('fbasis');
+    return next;
+  }, { replace: true });
 
   useEffect(() => {
     if (!q.data) return;
@@ -259,11 +252,7 @@ function ForecastGridPage() {
   }, [q.data]);
 
   const accounts = useMemo(() => q.data?.accounts ?? [], [q.data]);
-  const blocks = useMemo<Block[]>(() => FORECAST_BLOCKS.map((b) => {
-    const own = accounts.filter((a) => blockOfSection(a.section) === b.key);
-    const laid = layBlock(q.data?.layout.blocks[b.key] ?? [], own, companyId);
-    return { key: b.key, title: b.title, rows: laid.rows, codes: laid.codes };
-  }), [accounts, q.data, companyId]);
+  const blocks = useMemo<Block[]>(() => forecastBlocks(accounts, q.data?.layout.blocks ?? {}, companyId), [accounts, q.data, companyId]);
 
   const months = useMemo(() => (grid ? sortedMonths(grid) : []), [grid]);
   const lastMonth = months.length > 0 ? months[months.length - 1] : undefined;
@@ -291,7 +280,7 @@ function ForecastGridPage() {
   const keyed = (code: string): boolean => months.some((m) => cellOf(m, code) != null) || keyedSuppliers(code).size > 0;
   const supplierList = useMemo(() => q.data?.supplierList ?? [], [q.data]);
 
-  useReportSubtitle(firstMonth && lastMonth
+  useReportSubtitle(basis === 'performance' ? performanceSubtitle : firstMonth && lastMonth
     ? `${monthLabel(firstMonth)} – ${monthLabel(lastMonth)} · ${months.length} ${months.length === 1 ? 'month' : 'months'} · targets per account on the P&L’s layout`
     : 'No month yet');
 
@@ -549,11 +538,28 @@ function ForecastGridPage() {
     return out;
   };
 
+  const basisBar = sellsAtFairs ? (
+    <div className={f.bar} role="toolbar" aria-label="Forecast view">
+      <span className={f.barLabel}>Forecast</span>
+      <Segmented label="Forecast view" value={basis} onChange={setBasis} options={BASIS_OPTIONS} />
+      <span className={f.hint}>{BASIS_HINT[basis]}</span>
+    </div>
+  ) : null;
+  if (basis === 'performance') {
+    return (
+      <>
+        {basisBar}
+        <ForecastPerformance grid={grid} sup={sup} accounts={accounts} blocks={blocks} today={mytMonth()} onSubtitle={setPerformanceSubtitle} />
+      </>
+    );
+  }
+
   return (
     <>
       <ReportHeaderActions>
         <ReportExports sheet={sheet} fileBase={firstMonth && lastMonth ? `forecast-pnl-${firstMonth}-to-${lastMonth}` : 'forecast-pnl'} />
       </ReportHeaderActions>
+      {basisBar}
       {toast.node}
       <div className={f.bar} role="toolbar" aria-label="Forecast tools">
         <span className={f.barLabel}>Add month</span>

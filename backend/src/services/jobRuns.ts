@@ -2,6 +2,7 @@ import { eq, lt, sql } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb, type DB } from "../db/client";
 import { job_runs } from "../db/schema";
+import { withEgressCaller } from "../lib/rest-egress";
 
 /**
  * One tracker per scheduled() invocation. `track(name, run)` records the run in
@@ -20,7 +21,8 @@ export function jobTracker(env: Env) {
     console.error("[job-runs] no database, runs are not recorded", e);
   }
 
-  return async function track<T>(job: string, run: () => Promise<T>): Promise<T> {
+  return async function track<T>(job: string, work: () => Promise<T>): Promise<T> {
+    const run = () => withEgressCaller(`cron:${job}`, work);
     if (!db) return run();
     const id = crypto.randomUUID();
     const started = Date.now();

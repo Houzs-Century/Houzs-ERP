@@ -105,6 +105,7 @@ import { SO_PROCESSING_DATE_COLUMN } from '../shared/so-processing-date';
 import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mrp-snapshot';
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
 import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
+import { customerContacted } from '../lib/contacted-orders';
 import { bindHardBoundBatches, heldQtyOf, loadHardBoundBatchInputs, ownPoVariantMismatch, type BatchBind } from '../lib/hard-bound-batch-binding';
 import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
 import { sofaSetKey } from '../shared/sofa-set-identity';
@@ -147,6 +148,7 @@ type DemandRow = {
     so_date: string | null;
     customer_delivery_date: string | null;
     amended_delivery_date: string | null;
+    delivery_message_status?: string | null;
     processing_date: string | null; /* Release-for-purchasing signal (owner 2026-08-18: "Processing Date
        就代表这张单可以安排订货了"). GATES entry: a line whose order has none is
        not demand (see isReleased). Once in, "when to order" is orderByDate below,
@@ -492,7 +494,7 @@ export async function computeMrp(
     .from('mfg_sales_order_items')
     .select(`
       id, doc_no, item_code, description, item_group, variants, qty, warehouse_id, line_delivery_date, line_delivery_date_overridden, line_no, created_at, allocated_batch_no, stock_status, stock_qty_ready,
-      so:mfg_sales_orders!inner ( debtor_name, status, on_hold, so_date, customer_delivery_date, amended_delivery_date, processing_date, customer_state, sales_location )${embedDelivered ? `, ${MRP_DELIVERED_EMBED}` : ''}
+      so:mfg_sales_orders!inner ( debtor_name, status, on_hold, so_date, customer_delivery_date, amended_delivery_date, delivery_message_status, processing_date, customer_state, sales_location )${embedDelivered ? `, ${MRP_DELIVERED_EMBED}` : ''}
     `)
     .eq('cancelled', false)
     .not('so.status', 'in', SO_DONE_SQL)
@@ -560,10 +562,12 @@ export async function computeMrp(
     const batched = await deliveredBatched();
     nettingCheck = compareDelivered(demandActive, (id) => Math.max(0, batched.get(id) ?? 0), deliveredOf);
   }
-  /* Owner 2026-12-01: a delivery return keeps the order open to be delivered
-     again, so demand is ordered - delivered + returned (soDeliverableRemaining's
-     number) and purchasing sees the re-delivery need. */
+  /* Owner 2026-12-01 / 2026-12-04: a delivery return keeps the order open to be
+     delivered again, so demand is ordered - delivered + returned
+     (soDeliverableRemaining's number), the same need the stored allocator
+     uses, for both companies. */
   const returned = await returnedBySoItemForMrp(sb, scoped, new Set(demandActive.map((d) => String(d.id))));
+  const contactedLine = (r: DemandRow): boolean => customerContacted(companyId ?? null, r.so?.delivery_message_status ?? null);
   const effQtyOf = (r: DemandRow): number => Math.max(0, r.qty - deliveredOf(r.id) + (returned.get(String(r.id)) ?? 0));
   const demand = demandActive.filter((r) => effQtyOf(r) > 0);
 
@@ -806,7 +810,8 @@ export async function computeMrp(
         lines: g.map((d) => ({
           id: String(d.id), itemCode: d.item_code, variantKey: variantKeyOf(d.item_group, d.variants), need: effQtyOf(d),
           ownBatches: hb.ownBatchesBySoItem.get(String(d.id)) ?? [], currentBatch: d.allocated_batch_no ?? null,
-          heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null), poQty: poQtyOf(d),
+          heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null, contactedLine(d)),
+          poQty: poQtyOf(d),
         })),
       })),
       lots: hb.lots,
@@ -823,8 +828,10 @@ export async function computeMrp(
           itemCode: d.item_code, variantKey: variantKeyOf(d.item_group, d.variants), warehouseId: d.warehouse_id ?? null,
           need: effQtyOf(d), ownBatches: hb.ownBatchesBySoItem.get(String(d.id)) ?? [],
           currentBatch: d.allocated_batch_no ?? null,
-          heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null),
+          heldQty: heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null, contactedLine(d)),
           poQty: poQtyOf(d),
+          migratedQty: hb.migratedBySoItem.get(String(d.id))?.qty ?? 0,
+          migratedBatch: hb.migratedBySoItem.get(String(d.id))?.poNumber ?? null,
         })),
       lots: hb.lots,
       freeCap: hb.freeCap,
@@ -871,6 +878,16 @@ export async function computeMrp(
       ?? (d as unknown as Record<string, string | null>).allocatedBatchNo ?? null,
     remainingQty: effQtyOf(d),
   })));
+  if (companyId === HARD_BOUND_COMPANY_ID) {
+    for (const d of demand) {
+      if (isHardBoundLine(d.item_group, d.item_code) || batchClaims.qtyByLine.has(d.id)) continue;
+      const held = Math.min(heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null, contactedLine(d)), effQtyOf(d));
+      if (held <= 0) continue;
+      const key = bucketOf(d.warehouse_id ?? null, d.item_code, variantKeyOf(d.item_group, d.variants));
+      batchClaims.qtyByLine.set(d.id, held);
+      batchClaims.qtyByBucket.set(key, (batchClaims.qtyByBucket.get(key) ?? 0) + held);
+    }
+  }
 
   const supplierNameById = new Map<string, string>();
   if (poSupplierIds.size > 0) {
@@ -978,6 +995,8 @@ export async function computeMrp(
       if (byDate !== 0) return byDate;
       return (a.doc_no ?? '').localeCompare(b.doc_no ?? '');
     });
+    const dedicatedOpen = rows.reduce((acc, r) =>
+      acc + (dedicatedOpenByLine.get(r.id) ?? []).reduce((s, q) => s + q.qtyLeft, 0), 0);
 
     const bucketStock = openBucketStock(stockByKey.get(k) ?? 0, batchClaims.qtyByBucket.get(k) ?? 0);
     /* Clone PO supply so the greedy walk can mutate qtyLeft without touching the
@@ -1132,7 +1151,7 @@ export async function computeMrp(
     if (lines.length === 0) continue;
 
     const stock = stockByKey.get(k) ?? 0;
-    const poOutstanding = poOutstandingByKey.get(k) ?? 0;
+    const poOutstanding = (poOutstandingByKey.get(k) ?? 0) + dedicatedOpen;
     const shortage = lines.reduce((acc, l) => acc + l.shortageQty, 0);
     const main = mainByCode.get(code);
     const wh = whId ? whById.get(whId) : null;

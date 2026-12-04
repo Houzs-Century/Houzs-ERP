@@ -226,14 +226,16 @@ export type SpreadLeg = {
 };
 export type SpreadRow = SpreadLeg & { months: number; isDefault: boolean; perMonthSen: number; inRangeSen: number; lastMonth: string };
 
-/** Each bill's share of the months asked for; the bills whose spread reaches into them. */
-export function spreadBills(legs: readonly SpreadLeg[], months: ReadonlyMap<string, number>, range: readonly string[]): { sen: Record<SpreadKind, number>; rows: SpreadRow[] } {
+/** Each bill's share of the months asked for; the bills whose spread reaches into them.
+    `spread` false: every bill in the month it was booked, as the books take it (the
+    Department P&L, owner 2026-12-03); the Logistics cost report spreads. */
+export function spreadBills(legs: readonly SpreadLeg[], months: ReadonlyMap<string, number>, range: readonly string[], spread: boolean): { sen: Record<SpreadKind, number>; rows: SpreadRow[] } {
   const inRange = new Set(range);
   const sen: Record<SpreadKind, number> = { upkeep: 0, roadtax: 0 };
   const rows: SpreadRow[] = [];
   for (const l of legs) {
     const own = months.get(l.lineId);
-    const n = own ?? DEFAULT_SPREAD[l.kind];
+    const n = spread ? own ?? DEFAULT_SPREAD[l.kind] : 1;
     const start = monthOf(l.day);
     const parts = share(l.amountSen, n);
     let mine = 0;
@@ -309,6 +311,7 @@ export type PnlInput = {
   legs: readonly Leg[];
   accounts: PnlAccounts;
   spreadMonths: ReadonlyMap<string, number>;
+  spread: boolean;
   ownTrips: number;
 };
 /** A line the P&L counts in an in-house row it does not spread, with the amount it counts. */
@@ -383,7 +386,7 @@ export function buildLogisticsPnl(input: PnlInput): LogisticsPnl {
     else if (a.instalment.has(l.accountCode)) kl.instalment += counted(l, 'instalment', l.debitSen);
     else if (a.salary.has(l.accountCode) && isManpowerLine(l.notes)) kl.manpower += counted(l, 'manpower', net);
   }
-  const spread = spreadBills(spreadLegs, input.spreadMonths, range);
+  const spread = spreadBills(spreadLegs, input.spreadMonths, range, input.spread);
 
   const klOnly = (sen: number): RegionSen => ({ ...zero(), KL: sen });
   const money = (key: PnlRowKey, label: string, sen: RegionSen): PnlRow => ({ key, label, sen, totalSen: total(sen) });

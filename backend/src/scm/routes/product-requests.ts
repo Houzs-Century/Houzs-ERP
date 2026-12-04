@@ -257,6 +257,7 @@ export const PRODUCT_REQUEST_FILES: DocFilesSpec = {
   writePerms: [PRODUCT_REQUEST_CREATE_KEY, PRODUCT_REQUEST_APPROVE_KEY],
   mayWrite: (c: any) => mayRequest(c) || isApprover(c),
   scanKind: null,
+  takesOffice: false,
   load: async (c: any) => {
     const found = await loadVisible(c, c.req.param('id'));
     if ('resp' in found) return found;

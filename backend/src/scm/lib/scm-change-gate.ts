@@ -19,6 +19,20 @@ async function readScmChangeCounter(env: Env): Promise<string | null> {
   }
 }
 
+/** Inserts + updates + deletes on one scm table so far, or null when unreadable (the caller then reads afresh). */
+export async function readScmTableChangeCounter(env: Env, table: string): Promise<string | null> {
+  try {
+    const row = await getDb(env).get<{ changes: string | null }>(sql`
+      SELECT (n_tup_ins + n_tup_upd + n_tup_del)::text AS changes
+      FROM pg_stat_user_tables
+      WHERE schemaname = 'scm' AND relname = ${table}`);
+    return row.changes ?? null;
+  } catch (e) {
+    console.warn(`[scm-change-gate] ${table} counter read failed; reading afresh:`, e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
 async function inputsUnchanged(kv: KVNamespace | undefined, key: string, fingerprint: string | null): Promise<boolean> {
   if (!kv || fingerprint === null) return false;
   try { return (await kv.get(key)) === fingerprint; } catch { return false; }

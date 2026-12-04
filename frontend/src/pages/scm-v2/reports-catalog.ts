@@ -19,16 +19,16 @@
 // so the Finance group's own gate still applies). Journal entries, the General
 // ledger and the Trial balance keep their Books entries' gates.
 //
-// THE P&Ls ARE TWO ENTRIES (owner 2026-11-25: 入口可以改成根据overall P&L,
-// Department P&L 每个P&L 有三个view): Overall P&L and Department P&L, and across
-// the top of each its views (PNL_FAMILY_VIEWS, PNL_CHOICES): the Overall P&L's
-// Actual (by sales invoice: the books) | Forecast — its Performance view is gone
-// (owner 2026-11-28: Remove Performance View 的 P&L), its links landing on Actual;
-// the Department P&L's Actual | Performance (by sales order) | Forecast.
+// THE P&L IS ONE ENTRY (owner 2026-12-04: 「overall我想要把它移除掉，forecast 也要移过去
+// department 那边」): the Department P&L, and across its top its views (PNL_VIEWS,
+// PNL_CHOICES): Actual (by sales invoice: the books) | Performance (by sales order) |
+// Forecast. Its All departments is the company's P&L, the Total only — in Actual the
+// company P&L page with its months and chart; the Forecast turns on beside Actual, or
+// beside Performance (owner 2026-12-04: performance vs forecast performance), into one
+// table (PNL_SIDE_BY_SIDE). The Overall P&L's old links land on Actual.
 // Each view stays a report of its own here — its address, its gate, its method
-// and data — so old links land where they did and a reader is offered only the
-// views they may open. Logistics cost (by DO) and the Product changes P&L are
-// entries of their own (「现有的logistics by DO的放side bar 先」).
+// and data — so a reader is offered only the views they may open. Logistics cost (by
+// DO) and the Product changes P&L are entries of their own (「现有的logistics by DO的放side bar 先」).
 // ----------------------------------------------------------------------------
 
 import type { LucideIcon } from 'lucide-react';
@@ -38,12 +38,12 @@ import { ACCOUNTING_TAB_TITLES, type AccountingTab } from './accounting-tabs';
 export type ReportGroupId = 'statements' | 'owes' | 'sales' | 'events' | 'cards' | 'plan' | 'books' | 'audit';
 
 export type ReportId =
-  | 'pnl' | 'pnlviews' | 'departments' | 'bs' | 'rp' | 'tb'
+  | 'departments' | 'forecast' | 'pnlviews' | 'bs' | 'rp' | 'tb'
   | 'ar' | 'ap'
   | 'collection' | 'fair' | 'products' | 'changes' | 'changesum' | 'sotodo'
   | 'events' | 'commission' | 'logistics'
   | 'charges'
-  | 'forecast' | 'dashboard'
+  | 'dashboard'
   | 'je' | 'gl'
   | 'corrections';
 
@@ -98,17 +98,15 @@ const tabItem = (tab: AccountingTab & ReportId, group: ReportGroupId, books = fa
 
 /** Every report, in the design's order (the list draws them group by group). */
 export const REPORT_CATALOG: readonly ReportItem[] = [
-  // The Overall P&L's views, each with its own method and data (owner 2026-11-25: 我会有很多个不同的p&L,
-  // 每个的算法和提取的资料不一样). Actual: the books' P&L.
-  tabItem('pnl', 'statements'),
-  // Forecast: the Forecast P&L (owner 2026-09-21: the Hookka Forecast P&L, trading edition — a target per account on
-  // the P&L's own tree; the Dashboard reads them beside the actuals).
-  { id: 'forecast', label: 'Forecast P&L', group: 'statements', path: '/scm/forecast', navTo: '/scm/forecast', gate: FORECAST_GATE },
-  // The Overall P&L's views side by side, Actual and Forecast on the P&L's own rows (owner 2026-11-25: 一张表并排).
-  tabItem('pnlviews', 'statements'),
-  // The Department P&L: each department by its own P&L, Actual on the invoices or Performance on the orders
-  // (`dbasis`; owner 2026-11-19, 2026-11-25).
+  // The Department P&L: All departments (the company) and each department by its own P&L, Actual on the invoices
+  // or Performance on the orders (`dbasis`, Actual when absent; owner 2026-11-19, 2026-11-25, 2026-12-04). Each view
+  // with its own method and data (owner 2026-11-25: 我会有很多个不同的p&L, 每个的算法和提取的资料不一样).
   tabItem('departments', 'statements'),
+  // Its Forecast: the Forecast P&L (owner 2026-09-21: the Hookka Forecast P&L, trading edition — a target per account
+  // on the P&L's own tree; the Dashboard reads them beside the actuals).
+  { id: 'forecast', label: 'Forecast P&L', group: 'statements', path: '/scm/forecast', navTo: '/scm/forecast', gate: FORECAST_GATE },
+  // Actual and Forecast side by side on the P&L's own rows, the company's (owner 2026-11-25: 一张表并排).
+  tabItem('pnlviews', 'statements'),
   tabItem('bs', 'statements'),
   tabItem('rp', 'statements'),
   tabItem('tb', 'statements', true),
@@ -147,82 +145,80 @@ export const REPORT_CATALOG: readonly ReportItem[] = [
   tabItem('corrections', 'audit'),
 ];
 
-/** The two P&L entries and their views (owner 2026-11-25): Overall P&L and
- *  Department P&L, Actual by sales invoice (the books), Performance by sales
- *  order, Forecast. A view opens a report of the list; the Department P&L
- *  takes its basis from `dbasis` (none reads as Performance there). A view a
- *  P&L has with no row is not built yet (the Department P&L's Forecast). */
-export type PnlFamily = 'overall' | 'department';
+/** The P&L entry and its views (owner 2026-11-25, 2026-12-04): the Department P&L, Actual
+ *  by sales invoice (the books), Performance by sales order, Forecast. A view opens a
+ *  report of the list; the Department P&L takes its basis from `dbasis` (none reads as
+ *  Actual). */
+export type PnlFamily = 'department';
 export type PnlView = 'actual' | 'performance' | 'forecast';
 export type PnlChoice = { family: PnlFamily; view: PnlView; report: ReportId; dbasis: 'actual' | 'performance' | null };
 
-/** The Overall P&L's views: no Performance (owner 2026-11-28: Overall P&L 那边，可以帮我 Remove Performance View 的 P&L 吗？);
- *  the Department P&L keeps its own (its Exhibition and the supplier rebates read it). */
-export const OVERALL_PNL_VIEWS = ['actual', 'forecast'] as const;
-export type OverallPnlView = (typeof OVERALL_PNL_VIEWS)[number];
-
-export const PNL_FAMILIES: ReadonlyArray<{ id: PnlFamily; label: string }> = [
-  { id: 'overall', label: 'Overall P&L' },
-  { id: 'department', label: 'Department P&L' },
-];
+export const PNL_FAMILY_NAMES: Readonly<Record<PnlFamily, string>> = { department: 'Department P&L' };
 export const PNL_VIEWS: ReadonlyArray<{ id: PnlView; label: string }> = [
   { id: 'actual', label: 'Actual' },
   { id: 'performance', label: 'Performance' },
   { id: 'forecast', label: 'Forecast' },
 ];
-/** The views each P&L offers across its top, in order: the Department P&L all three. */
-export const PNL_FAMILY_VIEWS: Readonly<Record<PnlFamily, readonly PnlView[]>> = {
-  overall: OVERALL_PNL_VIEWS,
-  department: PNL_VIEWS.map((v) => v.id),
-};
+/** The views that turn on together into one table, every one of them: the Forecast beside Actual or
+ *  beside Performance, never Actual and Performance together (pnlViewsOf). */
+export const SIDE_BY_SIDE_VIEWS: readonly PnlView[] = PNL_VIEWS.map((v) => v.id);
+export type SideBySideView = PnlView;
 export const PNL_CHOICES: readonly PnlChoice[] = [
-  { family: 'overall', view: 'actual', report: 'pnl', dbasis: null },
-  { family: 'overall', view: 'forecast', report: 'forecast', dbasis: null },
   { family: 'department', view: 'actual', report: 'departments', dbasis: 'actual' },
   { family: 'department', view: 'performance', report: 'departments', dbasis: 'performance' },
+  { family: 'department', view: 'forecast', report: 'forecast', dbasis: null },
 ];
 
-/** The Overall P&L's views side by side (`?tab=pnlviews&views=actual,forecast`): both on one table. */
-export const PNL_SIDE_BY_SIDE: { family: PnlFamily; report: ReportId } = { family: 'overall', report: 'pnlviews' };
+/** The Forecast beside Actual (`?tab=pnlviews&views=actual,forecast`) or Performance (`views=performance,forecast`): one table, the company's. */
+export const PNL_SIDE_BY_SIDE: { family: PnlFamily; report: ReportId; views: readonly SideBySideView[] } = {
+  family: 'department', report: 'pnlviews', views: SIDE_BY_SIDE_VIEWS,
+};
 /** The side-by-side table read month by month (`&by=month`); it stays as the views turn on and off. */
 export const PNL_BY_MONTH = { param: 'by', value: 'month' } as const;
 
-/** The P&L a report is a view of: the list shows each P&L's views as one entry. */
+/** The P&L a report is a view of: the list shows the P&L's views as one entry. */
 export const pnlFamilyOf = (id: ReportId): PnlFamily | null =>
   PNL_CHOICES.find((c) => c.report === id)?.family ?? (id === PNL_SIDE_BY_SIDE.report ? PNL_SIDE_BY_SIDE.family : null);
 
-/** The Overall P&L views an address names (`views=actual,forecast`), each once, in the picker's order;
- *  an old link's `performance` is dropped. */
-export const pnlViewsOf = (raw: string | null): OverallPnlView[] => {
-  const named = new Set((raw ?? '').split(',').map((v) => v.trim()));
-  return OVERALL_PNL_VIEWS.filter((v) => named.has(v));
+const viewsNamed = (raw: string | null): Set<string> => new Set((raw ?? '').split(',').map((v) => v.trim()));
+/** The side-by-side views an address names (`views=actual,forecast`), each once, in the picker's order;
+ *  an old link naming Actual and Performance keeps Actual. */
+export const pnlViewsOf = (raw: string | null): SideBySideView[] => {
+  const named = viewsNamed(raw);
+  if (named.has('actual')) named.delete('performance');
+  return SIDE_BY_SIDE_VIEWS.filter((v) => named.has(v));
 };
 
-/** Where an old Overall P&L address lands now that its Performance view is gone (owner 2026-11-28):
- *  the Performance page on Actual; the side-by-side table keeps its other views, and with one left
- *  it is Actual's own page. Null when the address needs no move. */
+/** Where an old address of the Overall P&L lands now that it is gone (owner 2026-12-04): its page —
+ *  and its Performance view's, gone since 2026-11-28 — on the Department P&L's Actual, whose All
+ *  departments is the company's P&L; an old side-by-side link naming Performance with Actual, or
+ *  alone, keeps its other views, and with one left it is Actual's page. Performance with the
+ *  Forecast alone is today's table. Null when the address needs no move. */
 export function movedPnlSearch(params: URLSearchParams): URLSearchParams | null {
   const tab = params.get('tab');
   const q = new URLSearchParams(params);
-  if (tab === 'performance') {
-    q.set('tab', 'pnl');
+  const onActual = (): URLSearchParams => {
+    q.set('tab', 'departments');
+    q.set('dbasis', 'actual');
     return q;
-  }
-  if (tab !== PNL_SIDE_BY_SIDE.report || !(params.get('views') ?? '').split(',').some((v) => v.trim() === 'performance')) return null;
-  const left = pnlViewsOf(params.get('views'));
+  };
+  if (tab === 'pnl' || tab === 'performance') return onActual();
+  const named = viewsNamed(params.get('views'));
+  if (tab !== PNL_SIDE_BY_SIDE.report || !named.has('performance')) return null;
+  if (named.has('forecast') && !named.has('actual')) return null;
+  const left = pnlViewsOf(params.get('views')).filter((v) => v !== 'performance');
   if (left.length >= 2) {
     q.set('views', left.join(','));
     return q;
   }
-  q.set('tab', 'pnl');
   q.delete('views');
   q.delete(PNL_BY_MONTH.param);
-  return q;
+  return onActual();
 }
 
-/** The view a page is: its report, and on the Department P&L its basis. */
+/** The view a page is: its report, and on the Department P&L its basis (none reads as Actual). */
 export function pnlChoiceOf(id: ReportId, dbasis: string | null): PnlChoice | null {
-  const basis = dbasis === 'actual' ? 'actual' : 'performance';
+  const basis = dbasis === 'performance' ? 'performance' : 'actual';
   return PNL_CHOICES.find((c) => c.report === id && (c.dbasis == null || c.dbasis === basis)) ?? null;
 }
 

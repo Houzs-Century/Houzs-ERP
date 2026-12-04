@@ -1,0 +1,178 @@
+/* Performance beside the Forecast's Performance, All departments (owner 2026-12-04: 「这个没有办法看
+   performance vs forecast performance?」, then 「可以，做」). Performance is the All departments Total
+   on orders (DepartmentPnl.fixture.json `all`); Forecast Performance the Forecast P&L's Performance
+   view over the same months, made up here. Pinned:
+     • Forecast Performance adds the view's months up — the fairs' lines, Finance's other lines, the
+       lines the fairs stand in for left out — and a period with no fair and no grid month has none;
+     • on a fairs' line Performance puts the product groups (service apart) and the accounts the
+       line stands in for; one sitting in another block stays an account there;
+     • the rows: each block's fairs' lines, the forecast's rows, what only Performance has, its
+       total — every figure on one row, so each side's rows add up to its totals;
+     • each % of that side's own sales; the difference Performance less Forecast Performance, none
+       where a period has no forecast; by month every cell under its period;
+     • profit before tax and Taxation only when something is taxed. */
+
+import { describe, expect, test } from 'vitest';
+import { FAIR_LINES, standInCodes, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastGrid } from '../../vendor/shared/forecast-pnl';
+import type { DepartmentsAll, DeptNode } from '../../vendor/scm/lib/department-queries';
+import type { MonthlyLine } from '../../vendor/scm/lib/report-monthly';
+import fixture from './DepartmentPnl.fixture.json';
+import { forecastBlocks } from './forecastRows';
+import { fairLineHint, forecastSideOf, monthsIn, perfSideOf, perfVsForecastLines, type PerfForecastRead } from './perfVsForecastLines';
+
+const perf = fixture.all as unknown as DepartmentsAll;
+
+const STAND_INS: FairStandIns = {
+  sales: ['501-0000'], goods: ['601-0000'], setup: ['900-B003'], transport_setup_dismantle: ['900-T031'], merchandise: ['900-T009'],
+};
+const acc = (code: string, name: string, section: string, purchase = false): ForecastAccount => ({ code, name, section, type: 'x', ...(purchase ? { purchase } : {}) });
+const ACCOUNTS: ForecastAccount[] = [
+  acc('501-0000', 'SALES', 'SALES'),
+  acc('601-0000', 'PURCHASE', 'COST OF GOODS SOLD', true),
+  acc('599-0000', 'ADDITIONAL INCOME', 'OTHER INCOMES'),
+  acc('900-B003', 'BOOTH SET UP', 'EXPENSES'),
+  acc('900-D100', 'DIRECTOR REMUNERATION', 'EXPENSES'),
+  acc('900-R005', 'WAREHOUSE - (BELAKONG)', 'EXPENSES'),
+  acc('900-S100', 'STAFF SALARIES & OVERTIME', 'EXPENSES'),
+  acc('900-T009', 'MERCHANT CHARGES', 'EXPENSES'),
+  acc('900-T031', 'TRANSPORT FAIR', 'EXPENSES'),
+];
+const BLOCKS = forecastBlocks(ACCOUNTS, {
+  expenses: [
+    { kind: 'category', id: 'pl:staff', label: 'STAFF COSTS', children: [{ kind: 'account', code: '900-D100' }, { kind: 'account', code: '900-S100' }] },
+    { kind: 'account', code: '900-R005' },
+  ],
+}, 1);
+const GRID: ForecastGrid = {
+  '2026-09': { '900-S100': { amtSen: 500_000 }, '900-R005': { bp: 1000 }, '501-0000': { amtSen: 9_999_999 } },
+  '2026-10': { '900-S100': { amtSen: 500_000 } },
+};
+const FAIRS: FairMonth[] = [{
+  month: '2026-09', events: 2, estimated: 1,
+  amounts: { sales: 3_000_000, service: 100_000, cogs_matt_sofa: 600_000, cogs_bedframe: 400_000, setup: 300_000, commission: 150_000 },
+}];
+const REPLACED = standInCodes(STAND_INS);
+const side = (months: string[]) => forecastSideOf(months, GRID, {}, ACCOUNTS, FAIRS, REPLACED);
+const read = (period: string | null, months: string[]): PerfForecastRead => ({ period, perf, forecast: side(months) });
+
+const line = (lines: MonthlyLine[], id: string): MonthlyLine => {
+  const l = lines.find((x) => x.id === id);
+  if (!l) throw new Error(`no line ${id}`);
+  return l;
+};
+const amounts = (l: MonthlyLine) => Object.fromEntries(Object.entries(l.cells).map(([k, c]) => [k, c!.amountSen]));
+
+describe('Forecast Performance over a period', () => {
+  test("the view's months added up: the fairs' lines and Finance's other lines, a % one of the month's fair sales; what the fairs stand in for left out", () => {
+    const f = side(['2026-09', '2026-10'])!;
+    expect(f.fairs).toEqual({ sales: 3_000_000, service: 100_000, cogs_matt_sofa: 600_000, cogs_bedframe: 400_000, setup: 300_000, commission: 150_000 });
+    expect(f.lines).toEqual({ '900-S100': 1_000_000, '900-R005': 310_000 });
+    expect(f.totals).toEqual({
+      tradingIncomeSen: 3_100_000, costOfSalesSen: 1_000_000, grossProfitSen: 2_100_000, otherIncomeSen: 0,
+      expensesSen: 1_760_000, profitBeforeTaxSen: 340_000, taxationSen: 0, netProfitSen: 340_000,
+    });
+  });
+
+  test('a period with no fair starting and no month on the grid has none', () => {
+    expect(side(['2026-11', '2026-12'])).toBeNull();
+    expect(side(['2026-10'])!.totals.netProfitSen).toBe(-500_000);
+    expect(monthsIn('2026-11-01', '2027-02-28')).toEqual(['2026-11', '2026-12', '2027-01', '2027-02']);
+  });
+});
+
+describe('Performance on the same rows', () => {
+  test("the product groups on the fairs' lines, service apart; the accounts the fairs stand in for on theirs; the rest by code", () => {
+    const p = perfSideOf(perf, STAND_INS);
+    expect(p.fairs).toEqual({ sales: 4_300_000, cogs_bedframe: 1_000_000, cogs_matt_sofa: 700_000, setup: 850_000, merchandise: 86_000, transport_setup_dismantle: 62_000 });
+    expect(p.rest.get('expenses|900-S100')).toEqual({ label: '900-S100 · STAFF SALARIES & OVERTIME', code: '900-S100', sen: 517_000 });
+    expect(p.rest.has('expenses|900-B003')).toBe(false);
+    const service: DeptNode = { kind: 'account', id: 'order:service', key: 'order:service', label: 'Service / transport income', amountSen: 9, pct: null, cells: { exhibition: 9, total: 9 }, children: [] };
+    const dining: DeptNode = { ...service, id: 'order:dining', key: 'order:dining', label: 'Dining', cells: { total: 4 } };
+    const withMore = { ...perf, blocks: { ...perf.blocks, tradingIncome: [...perf.blocks.tradingIncome, service], costOfSales: [...perf.blocks.costOfSales, dining] } };
+    expect(perfSideOf(withMore, STAND_INS).fairs).toMatchObject({ sales: 4_300_000, service: 9, cogs_other: 4 });
+  });
+
+  test('an account the fairs stand in for that sits in another block stays an account of that block', () => {
+    const p = perfSideOf(perf, { rental: ['599-0000'] });
+    expect(p.fairs.rental).toBeUndefined();
+    expect(p.rest.get('otherIncome|599-0000')?.sen).toBe(111_000);
+  });
+});
+
+describe('the table', () => {
+  const lines = perfVsForecastLines([read(null, ['2026-09', '2026-10'])], BLOCKS, STAND_INS);
+
+  test("each block: its fairs' lines, the forecast's rows, what only Performance has, its total; then the profits", () => {
+    expect(lines.filter((l) => l.depth === 0).map((l) => l.id)).toEqual([
+      'blk:tradingIncome', 'tot:tradingIncome', 'blk:costOfSales', 'tot:costOfSales', 'net:gross',
+      'blk:otherIncome', 'tot:otherIncome', 'blk:expenses', 'tot:expenses', 'net:net',
+    ]);
+    const expenses = lines.slice(lines.findIndex((l) => l.id === 'blk:expenses') + 1, lines.findIndex((l) => l.id === 'tot:expenses'));
+    expect(expenses.map((l) => `${l.depth} ${l.label}`)).toEqual([
+      '1 Fair costs', '2 Booth setup', '2 Transport: setup & dismantle', '2 Commission', '2 Merchandise',
+      '1 STAFF COSTS', '2 900-D100 · DIRECTOR REMUNERATION', '2 900-S100 · STAFF SALARIES & OVERTIME',
+      '1 900-R005 · WAREHOUSE - (BELAKONG)',
+      '1 Only in Performance', '2 900-A004 · ADVERTISEMENT - MANAGEMENT FEES', '2 900-P001 · PRINTING & STATIONERY',
+      '2 900-R004 · WAREHOUSE - (PENANG)', '2 900-R009 · SHOW ROOM (KELANA JAYA)',
+      '2 900-T005 · TRANSPORT (PNG, PERLIS, KEDAH, KELATAN, TERENGGANU, PAHANG)', '2 900-U014 · UPKEEP OF LORI - VRH 9058',
+    ]);
+    expect(line(lines, 'expenses|acc:900-S100')).toMatchObject({ kind: 'row', code: '900-S100' });
+    expect(lines.some((l) => l.code === '900-B003' || l.code === '501-0000')).toBe(false);
+    const sales = lines.slice(1, lines.findIndex((l) => l.id === 'tot:tradingIncome')).map((l) => l.label);
+    expect(sales).toEqual(['Sales and service', 'Sales', 'Service charges']);
+  });
+
+  test('Performance, Forecast Performance and the difference; each % of its own side’s sales', () => {
+    expect(line(lines, 'fair:setup').cells).toEqual({
+      performance: { amountSen: 850_000, pct: 19.8 }, forecast: { amountSen: 300_000, pct: 9.7 }, 'performance-forecast': { amountSen: 550_000, pct: null },
+    });
+    expect(amounts(line(lines, 'fair:commission'))).toEqual({ forecast: 150_000, 'performance-forecast': -150_000 });
+    expect(amounts(line(lines, 'fair:sales'))).toEqual({ performance: 4_300_000, forecast: 3_000_000, 'performance-forecast': 1_300_000 });
+    expect(amounts(line(lines, 'expenses|pl:staff'))).toEqual({ performance: 927_000, forecast: 1_000_000, 'performance-forecast': -73_000 });
+    expect(amounts(line(lines, 'expenses|acc:900-R005'))).toEqual({ performance: 540_000, forecast: 310_000, 'performance-forecast': 230_000 });
+    expect(amounts(line(lines, 'otherIncome|acc:599-0000'))).toEqual({ performance: 111_000, 'performance-forecast': 111_000 });
+    expect(amounts(line(lines, 'net:gross'))).toEqual({ performance: 2_600_000, forecast: 2_100_000, 'performance-forecast': 500_000 });
+    expect(amounts(line(lines, 'net:net'))).toEqual({ performance: -337_500, forecast: 340_000, 'performance-forecast': -677_500 });
+    expect(line(lines, 'blk:expenses').cells).toEqual({});
+  });
+
+  test("every figure on one row: each side's rows add up to its block totals", () => {
+    for (const block of ['tradingIncome', 'costOfSales', 'otherIncome', 'expenses']) {
+      const from = lines.findIndex((l) => l.id === `blk:${block}`);
+      const to = lines.findIndex((l) => l.id === `tot:${block}`);
+      const top = lines.slice(from + 1, to).filter((l) => l.depth === 1);
+      for (const key of ['performance', 'forecast']) {
+        const sum = top.reduce((s, l) => s + (l.cells[key]?.amountSen ?? 0), 0);
+        expect(sum, `${block} ${key}`).toBe(lines[to]!.cells[key]?.amountSen ?? 0);
+      }
+    }
+  });
+
+  test('a period with no forecast: its Performance alone, no difference', () => {
+    const none = perfVsForecastLines([read(null, ['2026-11'])], BLOCKS, STAND_INS);
+    expect(amounts(line(none, 'fair:setup'))).toEqual({ performance: 850_000 });
+    expect(line(none, 'expenses|acc:900-S100').cells).toEqual({ performance: { amountSen: 517_000, pct: 12 } });
+  });
+
+  test('by month every cell is under its period', () => {
+    const by = perfVsForecastLines([read('total', ['2026-09', '2026-10']), read('2026-10', ['2026-10'])], BLOCKS, STAND_INS);
+    expect(Object.keys(line(by, 'expenses|acc:900-S100').cells).sort()).toEqual([
+      '2026-10:forecast', '2026-10:performance', '2026-10:performance-forecast', 'total:forecast', 'total:performance', 'total:performance-forecast',
+    ]);
+    expect(line(by, 'fair:setup').cells['2026-10:forecast']).toBeUndefined();
+  });
+
+  test('profit before tax and Taxation only when something is taxed', () => {
+    const tax: DeptNode = { kind: 'account', id: 'acc:950-0000', key: '950-0000', code: '950-0000', label: '950-0000 · TAXATION', amountSen: 9, pct: null, cells: { total: 9 }, children: [] };
+    const taxed = perfVsForecastLines([{ ...read(null, ['2026-09']), perf: { ...perf, blocks: { ...perf.blocks, taxation: [tax] } } }], BLOCKS, STAND_INS);
+    expect(taxed.filter((l) => l.depth === 0).map((l) => l.id).slice(-5)).toEqual(['tot:expenses', 'net:pbt', 'blk:taxation', 'tot:taxation', 'net:net']);
+    expect(lines.some((l) => l.id === 'net:pbt')).toBe(false);
+  });
+
+  test("a fairs' line says what each side puts on it", () => {
+    const at = (key: string) => FAIR_LINES.find((l) => l.key === key)!;
+    expect(fairLineHint(at('sales'), STAND_INS)).toBe("Performance: the sales orders' sales by product group, service apart; 501-0000 as on Performance. Forecast Performance: the fairs' forecasts.");
+    expect(fairLineHint(at('cogs_other'), STAND_INS)).toMatch(/dining, service and other cost; 601-0000 as on Performance/);
+    expect(fairLineHint(at('rental'), STAND_INS)).toBe("Performance: none. Forecast Performance: the fairs' forecasts.");
+  });
+});

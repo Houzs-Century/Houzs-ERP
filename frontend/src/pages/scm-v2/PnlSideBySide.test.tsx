@@ -1,4 +1,5 @@
-/* The Overall P&L's views side by side (owner 2026-11-25: 一张表并排). Pinned:
+/* The company's P&L views side by side, All departments of the Department P&L (owner 2026-11-25:
+   一张表并排; 2026-12-04: the Overall P&L moved under the Department P&L). Pinned:
    one table on the P&L's rows, a column per view named in the address (each
    with its % of its own sales), then the difference — Actual less Forecast —
    on every line a view names; an old link's Performance left out (owner
@@ -9,7 +10,11 @@
    over the months, then each month newest first, each the server's read for
    it, the views and their differences under its name; a month with no
    forecast left blank there and said; the range's newest 12 months at most.
-   The replies are made up in the server's own shape. */
+   Performance beside the Forecast's Performance (owner 2026-12-04: 「这个没有办法看performance
+   vs forecast performance?」): All departments on orders and the Forecast P&L with its fairs,
+   read only for a company that sells at fairs, the two on the forecast's rows with their
+   difference; by month each month its own All departments read, a month with no fair and no
+   forecast month said. The replies are made up in the server's own shape. */
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -17,6 +22,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { LaidNode } from '../../vendor/scm/lib/report-layout';
 import type { PnlViewSide, PnlViewsPayload } from '../../vendor/scm/lib/pnl-views-queries';
+import type { ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
+import departments from './DepartmentPnl.fixture.json';
 
 const { fetchMock, auth } = vi.hoisted(() => ({
   fetchMock: vi.fn(async (_path: string): Promise<unknown> => ({})),
@@ -66,7 +73,7 @@ const draw = (search: string) => {
     </MemoryRouter>,
   );
 };
-const table = () => screen.findByRole('table', { name: 'Overall P&L, views side by side' });
+const table = () => screen.findByRole('table', { name: 'All departments, views side by side' });
 const rowText = (t: HTMLElement, text: string) => within(t).getAllByRole('row').find((r) => r.textContent.includes(text))?.textContent ?? '';
 const heads = (t: HTMLElement) => within(t).getAllByRole('columnheader').map((h) => h.textContent);
 
@@ -135,7 +142,7 @@ describe('the table', () => {
 
   test('Actual alone (an old Actual and Performance link) is not a table', async () => {
     draw('&views=actual,performance&from=2026-11-01&to=2026-11-30');
-    expect(await screen.findByText('Turn on Actual and Forecast above to see them side by side.')).toBeTruthy();
+    expect(await screen.findByText('Turn on the Forecast with Actual or Performance above to see them side by side.')).toBeTruthy();
     await waitFor(() => expect(fetchMock).not.toHaveBeenCalled());
   });
 
@@ -160,7 +167,7 @@ describe('the table', () => {
   test('a view the reader may not open is left out; one view is not a table', async () => {
     auth.access = new Set(['scm.finance', 'scm.finance.reports']);
     draw('&views=actual,forecast&from=2026-11-01&to=2026-11-30');
-    expect(await screen.findByText('Turn on Actual and Forecast above to see them side by side.')).toBeTruthy();
+    expect(await screen.findByText('Turn on the Forecast with Actual or Performance above to see them side by side.')).toBeTruthy();
     await waitFor(() => expect(fetchMock).not.toHaveBeenCalled());
   });
 });
@@ -210,5 +217,78 @@ describe('by month', () => {
       '200,000.00', '250,000.00', '(50,000.00)',
       '100,000.00', '', '',
     ]);
+  });
+});
+
+describe('Performance beside the Forecast’s Performance', () => {
+  const FORECAST: ForecastResponse = {
+    months: { '2026-09': { '900-S100': { amtSen: 500_000 } }, '2026-10': { '900-S100': { amtSen: 500_000 } } },
+    suppliers: {},
+    accounts: [
+      { code: '501-0000', name: 'SALES', section: 'SALES', type: 'x' },
+      { code: '900-B003', name: 'BOOTH SET UP', section: 'EXPENSES', type: 'x' },
+      { code: '900-S100', name: 'STAFF SALARIES & OVERTIME', section: 'EXPENSES', type: 'x' },
+    ],
+    layout: { stored: true, blocks: { expenses: [{ kind: 'category', id: 'pl:staff', label: 'STAFF COSTS', children: [{ kind: 'account', code: '900-S100' }] }] } },
+    sellsAtFairs: true,
+  };
+  const FAIRS: ForecastFairsResponse = {
+    from: '2026-09', to: '2026-10', sellsAtFairs: true, standIns: { sales: ['501-0000'], setup: ['900-B003'] },
+    months: [{ month: '2026-09', events: 1, estimated: 0, amounts: { sales: 3_000_000, setup: 300_000 } }],
+  };
+  const answer = (forecast: ForecastResponse) => async (path: string): Promise<unknown> => {
+    if (path === '/accounting/forecast') return forecast;
+    if (path.startsWith('/accounting/forecast/fairs?')) return { ...FAIRS, months: path.includes('from=2026-09') ? FAIRS.months : [] };
+    if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return departments.all;
+    throw new Error(`unexpected read ${path}`);
+  };
+  const asked = () => fetchMock.mock.calls.map((c) => c[0]);
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(answer(FORECAST));
+  });
+
+  test('the two on the forecast’s rows with their difference, each % of its own sales; the reads', async () => {
+    draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
+    const t = await table();
+    expect(asked().sort()).toEqual([
+      '/acc-events/departments/all?dbasis=performance&from=2026-09-01&to=2026-10-31', '/accounting/forecast', '/accounting/forecast/fairs?from=2026-09&to=2026-10',
+    ]);
+    for (const h of ['Performance', 'Forecast Performance', 'Performance − Forecast']) expect(heads(t).some((x) => x.startsWith(h))).toBe(true);
+    const booth = rowText(t, 'Booth setup');
+    expect(booth).toContain('8,500.00');
+    expect(booth).toContain('3,000.00');
+    expect(booth).toContain('5,500.00');
+    expect(booth).toContain('19.8%');
+    expect(rowText(t, 'STAFF SALARIES')).toContain('(4,830.00)');
+    expect(rowText(t, 'Only in Performance')).toBeTruthy();
+    expect(rowText(t, 'NET PROFIT')).toContain('(3,375.00)');
+    expect(rowText(t, 'NET PROFIT')).toContain('17,000.00');
+    expect(within(t).getByText('Booth setup').closest('th')!.getAttribute('title')).toMatch(/^Performance: 900-B003 as on Performance/);
+    expect(screen.getByText(/Forecast Performance is the Forecast P&L’s Performance view/)).toBeTruthy();
+  });
+
+  test('a company that does not sell at fairs: said, and neither the fairs nor Performance read', async () => {
+    fetchMock.mockImplementation(answer({ ...FORECAST, sellsAtFairs: false }));
+    draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
+    expect(await screen.findByText(/This company does not sell at fairs/)).toBeTruthy();
+    expect(asked()).toEqual(['/accounting/forecast']);
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  test('by month each month is its own read; a month with no fair and no forecast month is said, its Forecast Performance blank', async () => {
+    draw('&views=performance,forecast&by=month&from=2026-09-01&to=2026-11-30');
+    expect(await screen.findByText('No forecast for Nov 2026 — no fair starts then and the Forecast P&L has none for that month.')).toBeTruthy();
+    const t = await table();
+    expect(asked().filter((x) => x.startsWith('/acc-events/')).sort()).toEqual([
+      '/acc-events/departments/all?dbasis=performance&from=2026-09-01&to=2026-09-30',
+      '/acc-events/departments/all?dbasis=performance&from=2026-09-01&to=2026-11-30',
+      '/acc-events/departments/all?dbasis=performance&from=2026-10-01&to=2026-10-31',
+      '/acc-events/departments/all?dbasis=performance&from=2026-11-01&to=2026-11-30',
+    ]);
+    expect(asked()).toContain('/accounting/forecast/fairs?from=2026-09&to=2026-11');
+    const cells = within(within(t).getAllByRole('row').find((r) => r.textContent.includes('Booth setup'))!).getAllByRole('cell')
+      .map((td) => td.textContent.replace(td.querySelector('[data-pct]')?.textContent ?? '', ''));
+    expect(cells.slice(3, 6)).toEqual(['8,500.00', '', '']);
   });
 });

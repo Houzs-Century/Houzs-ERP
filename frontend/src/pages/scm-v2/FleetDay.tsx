@@ -43,6 +43,10 @@ import { mytClock } from '../../vendor/scm/lib/delivery-stop-status';
 import { useJobProgressMap } from '../../vendor/scm/lib/job-progress-queries';
 import { jobRefOf, jobKey } from '../../vendor/scm/lib/delivery-job';
 import { useVehiclePositions } from '../../vendor/scm/lib/vehicle-positions';
+import { useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
+import { drivenPath, useLorryRoadTrackOnce } from '../../vendor/scm/lib/lorry-road-track';
+import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-map-model';
+import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
 import { dayStatsFrom } from '../../vendor/scm/lib/fleet-day-cards';
 import {
@@ -296,7 +300,28 @@ export function FleetDay() {
     if (!run) return null;
     return { routeId: focusedPlate, refs: run.docs.map((d) => d.soDocNo) };
   }, [focusedPlate, runByPlate]);
-  const vehicles = useVehiclePositions(trips, mapOpen, date === todayMY());
+  const liveVehicles = useVehiclePositions(trips, mapOpen, date === todayMY());
+  const driven = mapOpen && date <= todayMY();
+  const deliveredAtByRef = useMemo(
+    () => new Map(runs.flatMap((r) => r.docs).flatMap((d) => (d.deliveredAt ? [[d.soDocNo, d.deliveredAt] as const] : []))),
+    [runs],
+  );
+  const focusedRun = focusedPlate ? runByPlate.get(focusedPlate) ?? null : null;
+  const replayLorryId = focusedRun?.lorryId ?? null;
+  const replayPlate = focusedRun?.plate ?? '';
+  const focusedLorryId = driven && replayLorryId ? replayLorryId : '';
+  const roadTrack = useLorryRoadTrackOnce(focusedLorryId, date);
+  const actualPathByRoute = useMemo(() => {
+    const p = drivenPath(roadTrack.data, []).path;
+    return focusedRun && p.length >= 2 ? new Map([[platekey(focusedRun.plate), p]]) : new Map<string, typeof p>();
+  }, [roadTrack.data, focusedRun]);
+  const replayTrack = useLorryTrackOnce(focusedLorryId, date);
+  const replayFixes = useMemo(() => replayTrack.data?.fixes ?? [], [replayTrack.data]);
+  const playback = useDayPlayback(replayFixes, `${replayLorryId ?? ''}|${date}`);
+  const vehicles = useMemo(
+    () => vehiclesWithPlayhead(liveVehicles, replayLorryId ? { id: replayLorryId, plate: replayPlate } : null, playback.playhead, playback.playhead ? headingAt(replayFixes, playback.position) : null),
+    [liveVehicles, replayLorryId, replayPlate, playback.playhead, playback.position, replayFixes],
+  );
   const toggleFocus = (routeId: string) => {
     setMapZone((z) => ({ key: null, n: z.n }));
     setParam('lorry', focusedPlate === routeId ? null : routeId);
@@ -390,7 +415,13 @@ export function FleetDay() {
             </section>
           </div>
         )}
-        <PackingListsSection date={date} warehouseId={warehouseId || null} />
+        <PackingListsSection
+          date={date}
+          warehouseId={warehouseId || null}
+          onDateChange={(iso) => setParam('date', iso)}
+          byRegion={params.get('packing') === 'region'}
+          onByRegionChange={(r) => setParam('packing', r ? 'region' : null)}
+        />
       </div>
 
       {mapOpen && (
@@ -421,6 +452,14 @@ export function FleetDay() {
           routeStopRings
           vehicles={vehicles}
           onVehicleClick={(v) => { if (v.lorryId) navigate(`/fleet-health/${v.lorryId}`); }}
+          actualPathByRoute={actualPathByRoute}
+          deliveredAtByRef={deliveredAtByRef}
+          belowMap={replayLorryId && replayFixes.length > 0 ? (
+            <div className="space-y-1">
+              <span className="text-[11.5px] font-semibold text-ink-secondary">Replay {replayPlate}</span>
+              <PlaybackBar p={playback} count={replayFixes.length} />
+            </div>
+          ) : null}
         />
         {roadTotal && <p className="mt-2 text-right text-[12.5px] font-semibold text-ink-secondary">{roadTotal}</p>}
         </div>
