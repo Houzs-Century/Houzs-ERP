@@ -123,15 +123,11 @@ type DoItem = {
 
 type Doc = import('jspdf').jsPDF;
 
-/** The packing list's note under a table whose Source PO / Rack cell was worked out.
- *  The DO goes to the customer, so it prints the cells plain (owner 2026-12-04). */
-export const WORKED_OUT_NOTE = '* Source PO / Rack worked out from stock records, not locked at dispatch.';
-
-/** A Source PO or Rack cell: one value per line, a dash when empty, and a
- *  trailing " *" when the value was worked out rather than locked at dispatch. */
-export function pickingCell(vals: string[] | null | undefined, state: DoItem['source_state']): string {
+/** A Source PO or Rack cell: one value per line, a dash when empty. A worked-out
+ *  value prints plain, never starred (owner 2026-12-04). */
+export function pickingCell(vals: string[] | null | undefined): string {
   if (!vals || vals.length === 0) return '—';
-  return state === 'worked_out' ? `${vals.join('\n')} *` : vals.join('\n');
+  return vals.join('\n');
 }
 
 /** The Source cell's values: one per chain, origin first then "via" the
@@ -193,6 +189,8 @@ export type LetterheadSpec = {
   subLine: string | null;
   qr: { url: string; caption: string } | null;
   logo: BrandingLogo | null;
+  docNoPt: number;
+  writeInBoxLabel: string | null;
 };
 
 function drawDoHeader(
@@ -201,15 +199,15 @@ function drawDoHeader(
   opts: { docTitle: string; logo?: BrandingLogo | null },
 ): number {
   return drawLetterhead(doc, {
-    titleLines: opts.docTitle.trim().split(/\s+/),
+    titleLines: [opts.docTitle.trim()],
     // Owner 2026-09-21: label the number "No. :" so it reads as the document
     // number, not a bare code.
     docNoText: `No. : ${header.do_number}`,
     subLine: null,
-    qr: header.scanToken && typeof window !== 'undefined'
-      ? { url: `${window.location.origin}/d/${encodeURIComponent(header.scanToken)}`, caption: 'SCAN AT EACH STEP' }
-      : null,
+    qr: null,
     logo: opts.logo ?? null,
+    docNoPt: S.docNoDo,
+    writeInBoxLabel: 'TRIP',
   });
 }
 
@@ -231,8 +229,8 @@ export function drawLetterhead(doc: Doc, spec: LetterheadSpec): number {
     ty += pt(S.title * 1.1);
   }
 
-  const docNoBaseline = ty - pt(S.title * 1.1) + pt(S.docNo) + 2.5;
-  font(doc, S.docNo, 'bold');
+  const docNoBaseline = ty - pt(S.title * 1.1) + pt(spec.docNoPt) + 2.5;
+  font(doc, spec.docNoPt, 'bold');
   const docNoText = spec.docNoText;
   doc.text(docNoText, rightEdge, docNoBaseline, { align: 'right' });
   rightW = Math.max(rightW, doc.getTextWidth(docNoText));
@@ -246,6 +244,19 @@ export function drawLetterhead(doc: Doc, spec: LetterheadSpec): number {
     doc.text(spec.subLine, rightEdge, subBaseline, { align: 'right' });
     rightW = Math.max(rightW, doc.getTextWidth(spec.subLine));
     rightBottom = subBaseline + 1.2;
+  }
+  if (spec.writeInBoxLabel) {
+    const BOX_W = 38;
+    const BOX_H = 9;
+    const boxTop = rightBottom + 2;
+    setStroke(doc, T.line);
+    doc.setLineWidth(RULE_THIN);
+    doc.rect(rightEdge - BOX_W, boxTop, BOX_W, BOX_H, 'S');
+    font(doc, S.min);
+    setInk(doc, T.ink);
+    doc.text(spec.writeInBoxLabel, rightEdge - BOX_W + 1.5, baselineOf(boxTop + 1, S.min));
+    rightW = Math.max(rightW, BOX_W);
+    rightBottom = boxTop + BOX_H;
   }
 
   /* THE SCAN QR. It points at the PUBLIC page now (2026-08-26): the driver has
@@ -337,9 +348,9 @@ export function drawLetterhead(doc: Doc, spec: LetterheadSpec): number {
     doc.text(COMPANY.reg, textX, y);
   }
 
-  const addressLines = COMPANY.addressLines.flatMap(
-    (line) => doc.splitTextToSize(line, leftMaxW) as string[],
-  );
+  const addressLines = doc.splitTextToSize(
+    COMPANY.addressLines.map((l) => l.trim()).filter(Boolean).join(' '), leftMaxW,
+  ) as string[];
   let first = true;
   for (const line of addressLines) {
     y += first ? 2 + pt(S.meta) : pt(S.meta * LINE);
@@ -387,7 +398,13 @@ function drawCaption(doc: Doc, text: string, x: number, top: number): number {
   return top + pt(S.caption) + 3;
 }
 
-function drawInfoPanel(doc: Doc, top: number, header: DoHeader): number {
+function doScanQr(header: DoHeader): { url: string; caption: string } | null {
+  return header.scanToken && typeof window !== 'undefined'
+    ? { url: `${window.location.origin}/d/${encodeURIComponent(header.scanToken)}`, caption: 'SCAN AT EACH STEP' }
+    : null;
+}
+
+function drawInfoPanel(doc: Doc, top: number, header: DoHeader, qr: { url: string; caption: string } | null): number {
   const PAD_X = 5;
   const PAD_Y = 3;
   const GAP = 8;
@@ -460,6 +477,8 @@ function drawInfoPanel(doc: Doc, top: number, header: DoHeader): number {
 
   const LABEL_W = 30;
   const ROW_GAP = 2.2;
+  const QR = 14;
+  const QR_BOX = qr ? 18 : 0;
   /* Houzs prints OUR number and the CUSTOMER'S own reference on separate lines;
      2990 prints the single "SO Ref" (owner 2026-08-07). The customer reference
      resolves exactly as the DO detail page's refOf() does — po_doc_no, then
@@ -495,7 +514,7 @@ function drawInfoPanel(doc: Doc, top: number, header: DoHeader): number {
     let y = draw ? drawCaption(doc, 'Delivery Details', rightX, contentTop) : contentTop + pt(S.caption) + 3;
     for (const row of rows) {
       font(doc, S.body, row.bold ? 'bold' : 'normal');
-      const lines = doc.splitTextToSize(row.value || EM_DASH, colW - LABEL_W - 4) as string[];
+      const lines = doc.splitTextToSize(row.value || EM_DASH, colW - LABEL_W - 4 - QR_BOX) as string[];
       y += ROW_GAP + pt(S.body);
       if (draw) {
         font(doc, S.body);
@@ -510,7 +529,8 @@ function drawInfoPanel(doc: Doc, top: number, header: DoHeader): number {
     return y;
   };
 
-  const bottom = Math.max(drawLeft(false), drawRight(false)) + PAD_Y;
+  const qrBottom = qr ? contentTop + QR : 0;
+  const bottom = Math.max(drawLeft(false), drawRight(false), qrBottom) + PAD_Y;
   const panelH = bottom - top;
 
   setStroke(doc, T.line);
@@ -519,6 +539,10 @@ function drawInfoPanel(doc: Doc, top: number, header: DoHeader): number {
 
   drawLeft(true);
   drawRight(true);
+  if (qr) {
+    const qrX = M + CONTENT_W - PAD_X - QR;
+    drawQrIntoPdf(doc, qr.url, qrX, contentTop, QR);
+  }
   return top + panelH;
 }
 
@@ -645,7 +669,7 @@ export async function renderDeliveryOrderInto(
     docTitle: opts?.docTitle ?? 'DELIVERY ORDER',
     logo: opts?.logo,
   });
-  const panelBottom = drawInfoPanel(doc, ruleY + 4, header);
+  const panelBottom = drawInfoPanel(doc, ruleY + 4, header, doScanQr(header));
 
   const fabric = await loadCustomerFabricMaps(items);
   // DO is QUANTITY-only (Owner 2026-06-26) — a delivery doc shows quantity /
@@ -662,7 +686,7 @@ export async function renderDeliveryOrderInto(
   const rows = items.map((it, idx) => {
     const seq = String(idx + 1).padStart(2, '0');
     return showPicking
-      ? [seq, it.item_code, descOf(it), pickingCell(sourceCellValues(it), null), pickingCell(markSuggestedRacks(shortRackLabels(it.racks), Boolean(it.rack_suggested)), null), String(it.qty), m3Of(it)]
+      ? [seq, it.item_code, descOf(it), pickingCell(sourceCellValues(it)), pickingCell(markSuggestedRacks(shortRackLabels(it.racks), Boolean(it.rack_suggested))), String(it.qty), m3Of(it)]
       : [seq, it.item_code, descOf(it), String(it.qty), m3Of(it)];
   });
 

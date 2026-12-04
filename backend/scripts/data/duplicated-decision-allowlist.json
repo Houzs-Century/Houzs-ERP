@@ -257,8 +257,13 @@
     },
     {
       "check": "D1",
-      "key": "CASH,INSTALLMENT,MERCHANT,TRANSFER|backend/src/scm/routes/mfg-sales-orders.ts backend/src/scm/shared/payment-methods.ts shared/src/vendor/scm/lib/payment-methods.ts",
-      "why": "THE PAYMENT-METHOD CODES with TRANSFER instead of ONLINE — the write-side vocabulary the SO route validates against, versus the read-side labels. Three homes (VALID_METHODS, PAYMENT_METHOD_CODES); the ONLINE/TRANSFER split is real and is why the two sets do not fold together."
+      "key": "CASH,INSTALLMENT,MERCHANT,TRANSFER,VOUCHER|backend/src/scm/shared/payment-methods.ts shared/src/vendor/scm/lib/payment-methods.ts",
+      "why": "THE PAYMENT-METHOD CODES (TRANSFER, not ONLINE: the stored codes, not the row values). One home, backend/src/scm/shared/payment-methods.ts, and its shared/ copy for the frontend; the SO route's old VALID_METHODS now reads PAYMENT_METHOD_CODES. VOUCHER joined both together (owner 2026-12-04: a fair voucher is a method of its own); backend/tests/paymentMethodMirror.test.ts pins the two copies equal."
+    },
+    {
+      "check": "D2",
+      "key": "CASH,INSTALLMENT,MERCHANT,ONLINE ~ CASH,INSTALLMENT,MERCHANT,ONLINE,VOUCHER",
+      "why": "TWO DIFFERENT QUESTIONS over the payment methods. fair-report.ts TENDER_LABELS are the Fair Report's tender columns, one per method a payment can carry, Voucher included (owner 2026-12-04). PAYMENT_METHOD_CORE_VALUES are the SO Maintenance rows that can never be turned off; Voucher is a method a company may turn off, so it is a tender but not a core row. A divergence on purpose."
     },
     {
       "check": "D1",
@@ -1812,8 +1817,8 @@
     },
     {
       "check": "D1",
-      "key": "JOHOR,KEDAH,KELANTAN,KUALA LUMPUR,LABUAN,MELAKA,NEGERI SEMBILAN,PAHANG,PERAK,PERLIS,PULAU PINANG,PUTRAJAYA,SABAH,SARAWAK,SELANGOR,TERENGGANU|backend/src/scm/lib/canonical-state.ts backend/src/scm/shared/hr-trip-pay.ts frontend/src/pages/projects/CreateProjectPanel.tsx frontend/src/vendor/shared/hr-trip-pay.ts",
-      "why": "The 16 Malaysian states, one vocabulary (scm.my_localities spelling). canonical-state.ts is backend-only (mirrors SQL canonicalize_my_state), CreateProjectPanel lists them for a picker, and hr-trip-pay.ts (vendored twin) needs them in the browser for the Trip Pay outstation state picker and state matching; the set is fixed by the federation, so drift is a typo, not a policy change."
+      "key": "JOHOR,KEDAH,KELANTAN,KUALA LUMPUR,LABUAN,MELAKA,NEGERI SEMBILAN,PAHANG,PERAK,PERLIS,PULAU PINANG,PUTRAJAYA,SABAH,SARAWAK,SELANGOR,TERENGGANU|backend/src/scm/lib/canonical-state.ts backend/src/scm/shared/hr-trip-pay.ts frontend/src/pages/projects/CreateProjectPanel.tsx frontend/src/vendor/scm/lib/canonical-state.ts frontend/src/vendor/shared/hr-trip-pay.ts",
+      "why": "The 16 Malaysian states, one vocabulary (scm.my_localities spelling). canonical-state.ts (mirrors SQL canonicalize_my_state) has a byte-identical frontend twin in vendor/scm/lib so list columns label states as the server filters them (canonical-state.canonical.test.ts pins the pair), CreateProjectPanel lists them for a picker, and hr-trip-pay.ts (vendored twin) needs them in the browser for the Trip Pay outstation state picker and state matching; the set is fixed by the federation, so drift is a typo, not a policy change."
     },
     {
       "check": "D1",

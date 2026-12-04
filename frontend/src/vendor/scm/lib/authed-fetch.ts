@@ -1,6 +1,7 @@
 
 import { serviceConfirm } from './dialog-service';
 import { describeRefusal } from './refusal-detail';
+import { linkedPoConfirmText, parseLinkedPoRefusal } from './linked-docs-change';
 import {
   ZERO_COST_RECEIPT_ERROR,
   parseZeroCostRefusal,
@@ -232,6 +233,16 @@ async function confirmSoHasPo(raw: string): Promise<boolean> {
   }
 }
 
+async function confirmLinkedPoLines(raw: string): Promise<boolean> {
+  const refusal = parseLinkedPoRefusal(raw);
+  if (!refusal) return false;
+  try {
+    return await serviceConfirm(linkedPoConfirmText(refusal));
+  } catch {
+    return false;
+  }
+}
+
 async function confirmShortStock(raw: string): Promise<boolean> {
   try {
     const jsonStart = raw.indexOf('{');
@@ -357,6 +368,11 @@ export async function authedFetch<T>(path: string, init?: RequestInit): Promise<
           );
         }
         mergedBody = { ...mergedBody, confirmDuplicatePo: true };
+      } else if (text.includes('"linked_po_lines_affected"') && mergedBody.linkedPoConfirmed !== true) {
+        if (!(await confirmLinkedPoLines(text))) {
+          throw correlateError(new Error('The amendment was not submitted. Nothing has changed.'), requestIdFromResponse(res));
+        }
+        mergedBody = { ...mergedBody, linkedPoConfirmed: true };
       } else if (text.includes('"short_stock"') && mergedBody.confirmShortStock !== true) {
         if (mergedBody.dropShip !== true && !(await confirmShortStock(text))) break;
         mergedBody = { ...mergedBody, confirmShortStock: true };

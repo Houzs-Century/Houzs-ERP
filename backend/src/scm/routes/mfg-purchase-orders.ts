@@ -34,6 +34,8 @@ import { description2InputsChanged } from '../lib/po-line-description2';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { todayMyt } from '../lib/my-time';
 import { enqueuePoCreate, enqueueCancel, enqueueEdit, retiredLineOf, type AcRetiredLine } from '../lib/autocount-outbox';
+import { linkedSoAmendmentRequests, linkedSoGate, linkedSoLinesDiffering, parseLinkedSoDecision, sameSpec, soDocLockReason } from '../lib/linked-doc-spec';
+import { raiseLinkedSoAmendments, withdrawRaisedSoAmendments, type RaisedSoAmendment } from './linked-so-amendments';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { readStatusCounts } from '../lib/status-counts';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
@@ -2319,7 +2321,25 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
     if (over) return c.json({ error: 'qty_exceeds_remaining', ...over }, 409);
   }
 
+  /* Owner 2026-12-03: a spec change asks about the linked SO line(s) first (lib/linked-doc-spec.ts). */
+  const linkedSoDecision = parseLinkedSoDecision(it.linkedSoDecision);
+  const nextPoSpec = { item_code: effCode, item_group: effGroup, variants: (it.variants !== undefined ? it.variants : prev.variants) as Record<string, unknown> | null };
+  let linkedSoAmendments: RaisedSoAmendment[] = [];
+  if (!sameSpec({ item_code: String(prev.item_code ?? ''), item_group: (prev.item_group ?? null) as string | null, variants: (prev.variants ?? null) as Record<string, unknown> | null }, nextPoSpec)) {
+    const read = await linkedSoLinesDiffering(sb, { companyId: co.companyId, poItemId: itemId, soItemId: nextSoItemId, nextPo: nextPoSpec, docLock: (d) => soDocLockReason(c, sb, co.companyId, d) });
+    if (!read.ok) return c.json({ error: 'linked_so_read_failed', message: 'The linked Sales Order lines could not be checked, so nothing was saved. Try again.', reason: read.reason }, 409);
+    const gate = linkedSoGate(read.lines, linkedSoDecision);
+    if (gate) return c.json(gate, 409);
+    if (linkedSoDecision === 'amend' && read.lines.length > 0) {
+      const meta = await loadPoAuditMeta(sb, poId);
+      const raised = await raiseLinkedSoAmendments(c, co.companyId, linkedSoAmendmentRequests(read.lines.map((line) => ({ line, poVariants: nextPoSpec.variants })), meta.docNo));
+      if (!raised.ok) return c.json(raised.failure, 409);
+      linkedSoAmendments = raised.raised;
+    }
+  }
+
   const { error } = await scopeToCompanyId(sb.from('purchase_order_items').update(coerceEmptyDates(updates)).eq('id', itemId).eq('purchase_order_id', poId), co.companyId);
+  if (error && linkedSoAmendments.length > 0) await withdrawRaisedSoAmendments(c, co.companyId, linkedSoAmendments);
   // HC-0004: the DB floor (mig 20261014T1430) refused a cut below what a GRN, posted after the lock read above, received.
   if (isPoLineOverReceived(error)) return c.json({ error: 'received_floor', message: 'A goods received note has just received this line. Its qty can no longer be cut below what was received. Refresh and check the order.', reason: error!.message }, 409);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
@@ -2355,6 +2375,8 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
   }
 
   await queueAcPoEdit(c, poId);
+
+  if (linkedSoAmendments.length > 0) return c.json({ ok: true, linkedSoAmendments });
 
   return c.json({ ok: true });
 });

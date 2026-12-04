@@ -13,26 +13,30 @@
 
 import { reverseJournal } from './engine';
 import { postSoPayment, type PostPaymentResult, type SoPaymentRow } from './payments';
+import { isVoucherPayment } from './voucher-payment';
 
 type Db = Parameters<typeof postSoPayment>[0];
 
-/** The FOUR fields of a payment that reach the ledger, and nothing else:
+/** The FIVE things about a payment that reach the ledger, and nothing else:
     - `amount`   — the figure on both lines
     - `date`     — the entry date, which decides the period
     - `method`   — picks the debit account (cash / bank / EDC transit)
     - `acquirer` — picks WHICH transit account a card payment lands in
+    - `voucher`  — a transfer keyed Voucher lands on VOUCHER RECEIVED, not the
+                   bank (owner 2026-12-04, acc/voucher-payment)
 
-    An approval code, an account sheet, a collector, an installment term, an
-    online sub-type: none of them change a single line, and re-posting for one
-    of those would churn the ledger and spend a JE number to write the same
-    entry back. */
-export type LedgerField = 'amount' | 'date' | 'method' | 'acquirer';
+    An approval code, an account sheet, a collector, an installment term, any
+    other online sub-type: none of them change a single line, and re-posting
+    for one of those would churn the ledger and spend a JE number to write the
+    same entry back. */
+export type LedgerField = 'amount' | 'date' | 'method' | 'acquirer' | 'voucher';
 
 export type PaymentLedgerFacts = {
   amountSen: number;
   paidOn: string;
   method: string;
   merchantProvider: string | null;
+  onlineType: string | null;
 };
 
 export type RepostResult =
@@ -60,17 +64,20 @@ export function ledgerBearingChange(before: PaymentLedgerFacts, after: PaymentLe
   if (dayOf(before.paidOn) !== dayOf(after.paidOn)) moved.push('date');
   if (before.method !== after.method) moved.push('method');
   else if (acquirerOf(before) !== acquirerOf(after)) moved.push('acquirer');
+  else if (isVoucherPayment(before.method, before.onlineType) !== isVoucherPayment(after.method, after.onlineType)) moved.push('voucher');
   return moved;
 }
 
 /** The facts a payment ROW carries, whichever shape it arrives in. */
 export const ledgerFactsOf = (row: {
   amount_sen?: number | null; paid_at?: string | null; method?: string | null; merchant_provider?: string | null;
+  online_type?: string | null;
 }): PaymentLedgerFacts => ({
   amountSen: Number(row.amount_sen ?? 0),
   paidOn: dayOf(row.paid_at),
   method: String(row.method ?? ''),
   merchantProvider: row.merchant_provider ?? null,
+  onlineType: row.online_type ?? null,
 });
 
 /**

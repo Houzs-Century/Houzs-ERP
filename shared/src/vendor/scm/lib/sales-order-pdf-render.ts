@@ -123,7 +123,7 @@ type SoPayment = {
   paid_at: string;
   /* 2026-06-06 payment-method unify — 'installment' is first-class;
      'converted' = money moved from a cancelled order (docs/bugs/0931). */
-  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'converted';
+  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'voucher' | 'converted';
   converted_from_so_doc_no?: string | null;
   /* A negative converted row is money that LEFT (owner 2026-09-16). */
   converted_to_so_doc_no?: string | null;
@@ -248,6 +248,7 @@ const methodLabel = (p: SoPayment): string => {
     return p.installment_months ? `${base} · ${p.installment_months}m installment` : base;
   }
   if (p.method === 'transfer') return p.online_type ? `Online (${p.online_type})` : 'Online';
+  if (p.method === 'voucher') return 'Voucher';
   if (p.method === 'installment') {
     const base = p.merchant_provider ? `Installment (${p.merchant_provider})` : 'Installment';
     return p.installment_months ? `${base} · ${p.installment_months}m` : base;

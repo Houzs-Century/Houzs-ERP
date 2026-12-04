@@ -330,6 +330,11 @@
       "file": "backend/src/scm/routes/mfgPoWarehouseLines.test.ts",
       "text": "it('refuses, and changes nothing, when goods were already received on a line of the old warehouse', async () => {",
       "why": "A test title describing the refusal case above; no user-facing claim."
+    },
+    {
+      "file": "backend/src/scm/lib/linked-doc-spec.ts",
+      "text": "? 'A changed line is already received on a purchase order, or is allocated from one that will not change. '",
+      "why": "A warning before a save, stating a fact the gate just read from the linked PO line (received or allocated); it reports no completed work and no empty result."
     }
   ]
 }

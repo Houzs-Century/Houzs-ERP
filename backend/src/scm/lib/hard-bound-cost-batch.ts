@@ -32,6 +32,7 @@
 import { HARD_BOUND_COMPANY_ID, isHardBoundLine } from './so-stock-allocation';
 import { receivedBoundPosBySoItem } from './source-po-trace';
 import { chunkIn } from './paginate-all';
+import { canonicalVariantKey } from '../shared/variant-key';
 
 export const HARD_BOUND_COST_NOTE = 'Hard-bound cost:';
 
@@ -63,6 +64,21 @@ export type CostBatchMode = 'ship' | 'resync' | 'restamp';
 
 const bucketOf = (wh: string, code: string, vk: string): string => `${wh}::${code}::${vk}`;
 
+const canonKey = (k: string): string => {
+  const [wh = '', code = '', vk = '', ...rest] = k.split('::');
+  return [wh, code, canonicalVariantKey(vk), ...rest].join('::');
+};
+function canonFirst<T>(m: ReadonlyMap<string, T>): Map<string, T> {
+  const out = new Map<string, T>();
+  for (const [k, v] of m) { const c = canonKey(k); if (!out.has(c)) out.set(c, v); }
+  return out;
+}
+function canonSum(m: ReadonlyMap<string, number>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const [k, v] of m) { const c = canonKey(k); out.set(c, (out.get(c) ?? 0) + v); }
+  return out;
+}
+
 /** The pure decision. `stamped` is null on the first ship (no OUT yet); otherwise
  *  it maps `${wh}::${item}::${vk}` to the batch_no this DO's first-ship OUT row
  *  carries (null = shipped un-batched). `openQty` maps `${wh}::${item}::${vk}::${po}`
@@ -81,6 +97,8 @@ export function pickHardBoundCostBatches(input: {
   if (input.companyId !== HARD_BOUND_COMPANY_ID) return { batchBySoItem, notes };
 
   const decided = new Map<string, { po: string; line: CostBatchLine & { warehouseId: string } }>();
+  const stampedC = input.stamped ? canonFirst(input.stamped) : null;
+  const openC = canonSum(input.openQty);
   for (const line of input.lines) {
     const sid = line.soItemId;
     const wh = line.warehouseId;
@@ -88,8 +106,8 @@ export function pickHardBoundCostBatches(input: {
     if (!isHardBoundLine(line.itemGroup, line.itemCode)) continue;
     if (input.already.has(sid) || batchBySoItem.has(sid) || decided.has(sid)) continue;
     const bk = bucketOf(wh, line.itemCode, line.variantKey);
-    if (input.stamped && input.stamped.has(bk)) {
-      const b = input.stamped.get(bk) ?? null;
+    if (input.stamped && stampedC && (input.stamped.has(bk) || stampedC.has(canonKey(bk)))) {
+      const b = (input.stamped.has(bk) ? input.stamped.get(bk) : stampedC.get(canonKey(bk))) ?? null;
       if (b) batchBySoItem.set(sid, b);
       continue;
     }
@@ -102,7 +120,7 @@ export function pickHardBoundCostBatches(input: {
       notes.push({ ...base, reason: 'no-received-bound-po', poNumbers: [] });
       continue;
     }
-    const open = candidates.map((po) => ({ po, qty: input.openQty.get(`${bk}::${po}`) ?? 0 })).filter((c) => c.qty > 0);
+    const open = candidates.map((po) => ({ po, qty: input.openQty.get(`${bk}::${po}`) ?? openC.get(canonKey(`${bk}::${po}`)) ?? 0 })).filter((c) => c.qty > 0);
     if (open.length === 0) {
       notes.push({ ...base, reason: 'own-po-lot-not-here', poNumbers: candidates });
       continue;
@@ -119,13 +137,13 @@ export function pickHardBoundCostBatches(input: {
       if (!line.warehouseId || !(line.qty > 0)) continue;
       const sid = line.soItemId;
       const b = sid ? (input.already.get(sid) ?? decided.get(sid)?.po ?? '') : '';
-      const pair = `${line.itemCode}::${line.variantKey}`;
+      const pair = `${line.itemCode}::${canonicalVariantKey(line.variantKey)}`;
       const set = finalByPair.get(pair) ?? new Set<string>();
       set.add(b);
       finalByPair.set(pair, set);
     }
     for (const [sid, d] of [...decided]) {
-      const pair = `${d.line.itemCode}::${d.line.variantKey}`;
+      const pair = `${d.line.itemCode}::${canonicalVariantKey(d.line.variantKey)}`;
       if ((finalByPair.get(pair)?.size ?? 0) > 1) {
         decided.delete(sid);
         for (let i = notes.length - 1; i >= 0; i--) if (notes[i]!.soItemId === sid) notes.splice(i, 1);
@@ -214,7 +232,12 @@ export async function resolveHardBoundCostBatches(
     stamped = stampedBatchByBucket((data ?? []) as StampRow[]);
   }
   const allowDecide = args.mode !== 'restamp';
-  const toDecide = eligible.filter((l) => !stamped || !stamped.has(bucketOf(l.warehouseId!, l.itemCode, l.variantKey)));
+  const stampedC = stamped ? canonFirst(stamped) : null;
+  const toDecide = eligible.filter((l) => {
+    if (!stamped || !stampedC) return true;
+    const bk = bucketOf(l.warehouseId!, l.itemCode, l.variantKey);
+    return !stamped.has(bk) && !stampedC.has(canonKey(bk));
+  });
 
   let boundPos = new Map<string, Array<{ itemCode: string; poNumber: string }>>();
   const openQty = new Map<string, number>();

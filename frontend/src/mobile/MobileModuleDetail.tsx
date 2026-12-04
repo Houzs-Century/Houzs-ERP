@@ -35,7 +35,8 @@ import {
 } from "../vendor/scm/lib/do-next-step";
 import { fmtSen } from "../lib/scm";
 import { formatDate } from "../lib/utils";
-import { PAYMENT_METHOD_CODES, PAYMENT_METHOD_DEFAULT_LABELS } from "../vendor/scm/lib/payment-methods";
+import { useSoDropdownOptions } from "../vendor/scm/lib/so-dropdown-options-queries";
+import { siPaymentMethods } from "./si-payment-methods";
 import { PrintPreviewModal, usePrintPreview } from "../components/scm-v2/PrintPreviewModal";
 import type { PdfAction } from "../vendor/scm/lib/pdf-common";
 import { humaniseStatusKey, statusLabel, type StatusDocType } from "../../../shared/src/vendor/scm/lib/status-pill";
@@ -1013,10 +1014,6 @@ function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate
   }
 }
 
-const SI_METHODS: Array<{ value: string; label: string }> = PAYMENT_METHOD_CODES.map(
-  (code) => ({ value: code, label: PAYMENT_METHOD_DEFAULT_LABELS[code] }),
-);
-
 function actSkin(variant: ActVariant, disabled: boolean): React.CSSProperties {
   const skin: React.CSSProperties =
     variant === "solid" ? { background: "var(--hz-c-primary)", color: "#fff", border: "none" }
@@ -1039,6 +1036,7 @@ function PaymentSheet({ id, header, onClose, onDone }: {
   const [ref, setRef] = useState("");
   const [error, setError] = useState<string | null>(null);
   const idemKey = useIdempotencyKey();
+  const methods = siPaymentMethods((useSoDropdownOptions("payment_method").data ?? []).some((o) => o.value === "Voucher"));
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -1081,7 +1079,7 @@ function PaymentSheet({ id, header, onClose, onDone }: {
         <div style={{ marginBottom: 12 }}>
           <label style={labelStyle}>Method</label>
           <select value={method} onChange={(e) => setMethod(e.target.value)} style={{ ...inputStyle, appearance: "none", WebkitAppearance: "none" }}>
-            {SI_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+            {methods.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
           </select>
         </div>
 

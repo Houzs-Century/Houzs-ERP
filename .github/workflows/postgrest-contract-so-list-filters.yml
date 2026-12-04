@@ -16,6 +16,8 @@ on:
     paths:
       - backend/src/db/migrations-pg/20260914T1600_scm_so_list_line_filter_fields.sql
       - backend/src/scm/lib/so-list-query-filters.ts
+      - backend/src/scm/lib/state-filter.ts
+      - backend/src/scm/lib/canonical-state.ts
       - backend/src/scm/shared/so-list-filter-model.ts
       - backend/scripts/postgrest-contract/**
       - .github/workflows/postgrest-contract-so-list-filters.yml

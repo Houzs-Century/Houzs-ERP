@@ -21,6 +21,7 @@ export function deriveAccountSheet(
     return merchantProvider?.trim() || 'Card terminal';
   }
   if (method === 'transfer') return onlineType?.trim() || 'Bank transfer';
+  if (method === 'voucher') return 'Voucher';
   return 'Cash';
 }
 
@@ -33,7 +34,7 @@ export const PAYMENT_COLS =
 export type SoPaymentRowInput = {
   docNo: string;
   paidAt: string;
-  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'converted';
+  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'voucher' | 'converted';
   /** A converted row (docs/bugs/0927): the order the money comes from. */
   convertedFromDocNo?: string | null;
   /** A MIRROR row (owner 2026-09-16): the money that left this order — a
@@ -176,6 +177,7 @@ export async function repostSoPaymentBestEffort(
     paid_at: p.next.paid_at,
     method: p.next.method,
     merchant_provider: p.next.merchant_provider,
+    online_type: p.next.online_type,
     amount_sen: p.next.amount_sen,
     company_id: p.companyId,
   };

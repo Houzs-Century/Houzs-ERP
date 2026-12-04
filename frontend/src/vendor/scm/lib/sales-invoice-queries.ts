@@ -220,7 +220,7 @@ export type SiPayment = {
   id: string;
   sales_invoice_id: string;
   paid_at: string;
-  method: 'merchant' | 'transfer' | 'cash';
+  method: 'merchant' | 'transfer' | 'cash' | 'voucher';
   merchant_provider: string | null;
   installment_months: number | null;
   online_type: string | null;
