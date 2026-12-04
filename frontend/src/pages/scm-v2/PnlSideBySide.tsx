@@ -2,12 +2,16 @@
 // PnlSideBySide — the company's P&L views side by side, All departments of the
 // Department P&L (owner 2026-11-25: 这个 view 我可以select我要看什么view，也可以同时
 // 显示两个还是三个; 一张表并排; 2026-12-04: the Overall P&L moved under the
-// Department P&L): one table on the P&L's own rows, a column per view on in the
-// P&L views bar —
-// Actual (by sales invoice: the books) and Forecast (the targets; the
-// Performance view is gone, owner 2026-11-28) — each with its % of its own
-// sales, then the difference, Actual less Forecast. The range's whole months,
-// as the Forecast is kept.
+// Department P&L): one table, a column per view on in the P&L views bar — the
+// Forecast beside Actual or beside Performance — each with its % of its own sales,
+// then the difference, that view less the Forecast. The range's whole months, as
+// the Forecast is kept.
+//
+// Actual (by sales invoice: the books) and Forecast (the targets) on the P&L's own
+// rows. Performance (by sales order, All departments' Total) and the Forecast's
+// Performance view (the fairs' forecasts; owner 2026-12-04: 「这个没有办法看
+// performance vs forecast performance?」) on that view's rows — perfVsForecastLines.ts,
+// read by usePerfVsForecast.ts — for a company that sells at fairs.
 //
 // Whole range | By month (the same day: 可以by month 显示两份以上吗？): By month
 // puts those columns under each month's name — the Total over the months
@@ -15,7 +19,7 @@
 // newest 12 months at most. Each period is the server's read for it; a month
 // with no forecast leaves its Forecast and differences blank, and says so.
 //
-// The rows are the P&L's (GET /accounting/reports/pnl-views lays the Forecast
+// Actual's rows are the P&L's (GET /accounting/reports/pnl-views lays the Forecast
 // on its tree). A view the reader may not open is left out, as the bar leaves
 // it out.
 // ----------------------------------------------------------------------------
@@ -28,6 +32,9 @@ import { mergeColumns, monthlyDepth, pnlLines } from '../../vendor/scm/lib/repor
 import { linesVisible } from '../../vendor/scm/lib/report-layout';
 import { statementColumnsTable, type ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { usePnlViews, type PnlViewsPayload } from '../../vendor/scm/lib/pnl-views-queries';
+import { ALL_TOTAL } from './departmentPnlAllLines';
+import { keyIn } from './perfVsForecastLines';
+import { usePerfVsForecast } from './usePerfVsForecast';
 import { useReportTree, type Level } from './ReportLayoutTree';
 import { PNL_BY_MONTH, PNL_CHOICES, pnlViewsOf, type SideBySideView } from './reports-catalog';
 import { FinanceDateRange } from './reports/FinanceDateRange';
@@ -36,15 +43,20 @@ import {
   ReportExports, ReportHeaderActions, ReportMessage, ReportSwitch, ReportTool, ReportToolbar, Segmented, useReportSubtitle,
 } from './reports/reportParts';
 import { StatementSkeleton, StatementTable } from './reports/StatementTable';
-import { ESTIMATE_NOTE, estimateText } from './reports/pnlEstimates';
+import { ESTIMATE_NOTE, deptEstimateText, estimateText } from './reports/pnlEstimates';
 import { monthName, monthsSpanned, type StatementColumn, type StatementLine } from './reports/statementColumns';
 import { CodesSwitch, LevelTool, linesWithCodes, useShowCodes } from './reports/statementTools';
 import { useReportRange } from './reports/useReportRange';
 
-const VIEW_COLUMN: Record<SideBySideView, { label: string; sub: string; mark: NonNullable<StatementColumn['mark']> }> = {
+type ColumnLook = { label: string; sub: string; mark: NonNullable<StatementColumn['mark']> };
+const VIEW_COLUMN: Record<SideBySideView, ColumnLook> = {
   actual: { label: 'Actual', sub: 'by sales invoice', mark: 'petrol' },
+  performance: { label: 'Performance', sub: 'by sales order', mark: 'brass' },
   forecast: { label: 'Forecast', sub: 'the targets', mark: 'gold' },
 };
+const FORECAST_PERFORMANCE: ColumnLook = { label: 'Forecast Performance', sub: 'by the fairs', mark: 'gold' };
+const lookOf = (v: SideBySideView, views: readonly SideBySideView[]): ColumnLook =>
+  (v === 'forecast' && views.includes('performance') ? FORECAST_PERFORMANCE : VIEW_COLUMN[v]);
 
 /** The range as one, or month by month. */
 export type SideBySideShow = 'range' | 'month';
@@ -78,8 +90,6 @@ export function monthPeriods(from: string, to: string, today: string): SideBySid
   return [{ key: 'total', label: 'Total', sub: `${n} months`, from: months[n - 1]!, to: monthEnd(months[0]!) }, ...each];
 }
 
-const keyIn = (period: string | null, key: string): string => (period ? `${period}:${key}` : key);
-
 /** The differences a set of views shows: each less the Forecast where it is on. */
 export function differencesOf(views: readonly SideBySideView[]): Array<[SideBySideView, SideBySideView]> {
   if (!views.includes('forecast')) return [];
@@ -91,10 +101,10 @@ export function sideBySideColumns(views: readonly SideBySideView[], periods: rea
   return periods.flatMap((p) => {
     const group = p.key ? { group: { key: p.key, label: p.label, ...(p.sub ? { sub: p.sub } : {}) } } : {};
     return [
-      ...views.map((v): StatementColumn => ({
-        key: keyIn(p.key, v), label: VIEW_COLUMN[v].label, sub: VIEW_COLUMN[v].sub, kind: 'period', from: p.from, to: p.to, pct: true,
-        mark: VIEW_COLUMN[v].mark, noDrill: true, ...group,
-      })),
+      ...views.map((v): StatementColumn => {
+        const look = lookOf(v, views);
+        return { key: keyIn(p.key, v), label: look.label, sub: look.sub, kind: 'period', from: p.from, to: p.to, pct: true, mark: look.mark, noDrill: true, ...group };
+      }),
       ...differencesOf(views).map(([a, b]): StatementColumn => ({
         key: keyIn(p.key, `${a}-${b}`), label: `${VIEW_COLUMN[a].label} − ${VIEW_COLUMN[b].label}`, kind: 'change', from: p.from, to: p.to, pct: false, ...group,
       })),
@@ -129,6 +139,10 @@ export function sideBySideLines(reads: ReadonlyArray<{ period: string | null; da
 
 const NOTE = 'Actual is the books: sales as invoiced. Forecast is the targets per account. '
   + 'Each % is of that view’s own sales; the difference is Actual less Forecast.';
+const PERF_NOTE = 'Performance is All departments on the sales orders by SO date: sales and cost by product group, the commission bills, '
+  + 'merchandise at its rate, every other figure as booked. Forecast Performance is the Forecast P&L’s Performance view: each fair’s '
+  + 'forecast in the month it starts, with Finance’s other lines. On the fairs’ lines Performance puts the product groups and the '
+  + 'accounts each line stands in for (hover a line). Each % is of that view’s own sales; the difference is Performance less Forecast Performance.';
 const MONTH_NOTE = ' By month: the Total over the months, then each month, newest first.';
 
 export const PnlSideBySideTab = () => {
@@ -161,23 +175,42 @@ export const PnlSideBySideTab = () => {
   const partMonths = r.usable && (r.from !== from || r.to !== to);
   const cut = span.from !== from;
   const enough = views.length >= 2;
+  const perfMode = views.includes('performance');
+  const labels = (vs: readonly SideBySideView[]): string => vs.map((v) => lookOf(v, views).label).join(', ');
   useReportSubtitle(`${period}${partMonths ? ' · whole months' : ''}${cut ? ` · the range’s newest ${MONTHS_AT_MOST} months` : ''} · All departments`
-    + `${enough ? ` · ${views.map((v) => VIEW_COLUMN[v].label).join(', ')} side by side` : ''}${show === 'month' ? ' · by month' : ''}`);
+    + `${enough ? ` · ${labels(views)} side by side` : ''}${show === 'month' ? ' · by month' : ''}`);
 
-  const q = usePnlViews(periods, enough);
-  const reads = q.complete ? periods.map((p, i) => ({ period: p.key, label: p.label, data: q.data[i]! })) : [];
-  const sides = views.filter((v) => v !== 'forecast' || reads.some((x) => x.data.forecast != null));
+  const q = usePnlViews(periods, enough && !perfMode);
+  const pf = usePerfVsForecast(periods, enough && perfMode);
+  const reads = !perfMode && q.complete ? periods.map((p, i) => ({ period: p.key, label: p.label, data: q.data[i]! })) : [];
+  const perfReads = perfMode ? pf.reads ?? [] : [];
+  const got = perfMode
+    ? perfReads.map((x, i) => ({ period: x.period, label: periods[i]!.label, forecast: x.forecast != null }))
+    : reads.map((x) => ({ period: x.period, label: x.label, forecast: x.data.forecast != null }));
+  const sides = views.filter((v) => v !== 'forecast' || got.some((x) => x.forecast));
   const columns = sideBySideColumns(sides, periods);
-  const lines = reads.length > 0 && sides.length > 0 ? sideBySideLines(reads, sides) : [];
+  const lines = perfMode ? pf.lines : reads.length > 0 && sides.length > 0 ? sideBySideLines(reads, sides) : [];
   const shown = linesVisible(lines, level, tree.open);
   const estimatesOf = new Map(reads.map((x) => [keyIn(x.period, 'actual'), x.data.estimates ?? []]));
-  const anyEstimate = sides.includes('actual') && reads.some((x) => (x.data.estimates?.length ?? 0) > 0);
-  const monthsRead = reads.filter((x) => x.period !== 'total');
-  const noForecast = views.includes('forecast') ? monthsRead.filter((x) => x.data.forecast == null) : [];
+  const perfOf = new Map(perfReads.map((x) => [keyIn(x.period, 'performance'), x.perf]));
+  const perfEstimate = (code: string | undefined, column: string): Record<string, number> | undefined =>
+    (code ? perfOf.get(column)?.estimated[ALL_TOTAL]?.[code] : undefined);
+  const estimateOf = (l: StatementLine, c: StatementColumn): string | null => {
+    if (!perfMode) return estimateText(estimatesOf.get(c.key), l);
+    const byMonth = perfEstimate(l.code, c.key);
+    return byMonth ? deptEstimateText(perfOf.get(c.key)!.months.map((ym) => ({ ym, sen: byMonth[ym] ?? 0 }))) : null;
+  };
+  const anyEstimate = perfMode
+    ? lines.some((l) => [...perfOf.keys()].some((k) => perfEstimate(l.code, k) != null))
+    : sides.includes('actual') && reads.some((x) => (x.data.estimates?.length ?? 0) > 0);
+  const monthsRead = got.filter((x) => x.period !== 'total');
+  const noForecast = views.includes('forecast') ? monthsRead.filter((x) => !x.forecast) : [];
   const noForecastText = noForecast.length === monthsRead.length ? period : noForecast.map((x) => x.label).join(', ');
+  const error = !enough ? null : perfMode ? pf.error : q.failed > 0 ? q.error : null;
+  const loading = enough && error == null && (perfMode ? pf.sellsAtFairs !== false && pf.reads == null : !q.complete);
   const sheet = (): ReportSheet | null => (lines.length > 0 ? {
     title: 'Department P&L · All departments',
-    subtitle: `${period}${show === 'month' ? ' · by month' : ''} · ${sides.map((v) => VIEW_COLUMN[v].label).join(', ')} side by side${showPct ? ' · % of each view’s sales beside' : ''}`,
+    subtitle: `${period}${show === 'month' ? ' · by month' : ''} · ${labels(sides)} side by side${showPct ? ' · % of each view’s sales beside' : ''}`,
     meta: [{ label: 'Months', value: period }],
     tables: [statementColumnsTable(columns.map((c) => ({
       key: c.key, label: c.label, pct: c.pct && showPct, ...(c.group ? { group: c.group.label } : {}),
@@ -196,13 +229,18 @@ export const PnlSideBySideTab = () => {
         <ReportSwitch on={showPct} onChange={setShowPct}>% beside</ReportSwitch>
         <CodesSwitch on={showCodes} onChange={setShowCodes} />
       </ReportToolbar>
-      {!enough && <ReportMessage>Turn on Actual and Forecast above to see them side by side.</ReportMessage>}
-      {enough && q.failed > 0 && (
-        <ReportMessage tone="error">The views could not be read — {q.error instanceof Error ? q.error.message : String(q.error)}</ReportMessage>
+      {!enough && <ReportMessage>Turn on the Forecast with Actual or Performance above to see them side by side.</ReportMessage>}
+      {error != null && (
+        <ReportMessage tone="error">The views could not be read — {error instanceof Error ? error.message : String(error)}</ReportMessage>
       )}
-      {enough && q.failed === 0 && !q.complete && <StatementSkeleton label="Working the views out" />}
+      {enough && perfMode && pf.sellsAtFairs === false && (
+        <ReportMessage>This company does not sell at fairs, so its forecast has no Performance view to set beside Performance.</ReportMessage>
+      )}
+      {loading && <StatementSkeleton label="Working the views out" />}
       {noForecast.length > 0 && (
-        <ReportMessage>No forecast for {noForecastText} — the Forecast P&amp;L has none for {noForecast.length === 1 && monthsRead.length > 1 ? 'that month' : 'these months'}.</ReportMessage>
+        <ReportMessage>
+          No forecast for {noForecastText} — {perfMode ? 'no fair starts then and ' : ''}the Forecast P&amp;L has none for {noForecast.length === 1 && monthsRead.length > 1 ? 'that month' : 'these months'}.
+        </ReportMessage>
       )}
       {lines.length > 0 && (
         <StatementTable
@@ -216,10 +254,10 @@ export const PnlSideBySideTab = () => {
           showPct={showPct}
           showCodes={showCodes}
           finalId="net:net"
-          note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}${show === 'month' ? `${NOTE}${MONTH_NOTE}` : NOTE}`}
+          note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}${perfMode ? PERF_NOTE : NOTE}${show === 'month' ? MONTH_NOTE : ''}`}
           drillKey={`${show}|${span.from}|${span.to}|${sides.join(',')}`}
           ariaLabel="All departments, views side by side"
-          estimateOf={(l, c) => estimateText(estimatesOf.get(c.key), l)}
+          estimateOf={estimateOf}
         />
       )}
     </>
