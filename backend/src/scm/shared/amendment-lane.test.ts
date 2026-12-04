@@ -5,6 +5,8 @@ import {
   classifyLine,
   classifyLineItemCode,
   splitAmendmentByLane,
+  datePairMustTravelTogether,
+  keepDatePairOnLines,
   canLaneTransition,
   laneActionTarget,
   laneIsOpen,
@@ -304,5 +306,35 @@ describe('PRICE_LANE_COMPANY_CODES', () => {
 describe('ADD_REMOVE_LANE_COMPANY_CODES', () => {
   it('routes an add/cancel-line change to the Sales Director on BOTH companies (owner 2026-11-16)', () => {
     expect([...ADD_REMOVE_LANE_COMPANY_CODES].sort()).toEqual(['2990', 'HOUZS']);
+  });
+});
+
+describe('datePairMustTravelTogether (owner 2026-12-04, HC-SO-012127)', () => {
+  const both = { processingDate: '2026-12-04', customerDeliveryDate: '2026-12-20' };
+  it('an order with no dates yet: both dates are one request', () => {
+    expect(datePairMustTravelTogether(both, { processingDate: null, deliveryDate: null })).toBe(true);
+  });
+  it('a move where one half alone would put Processing after Delivery: one request', () => {
+    expect(datePairMustTravelTogether(
+      { processingDate: '2026-12-25', customerDeliveryDate: '2026-12-30' },
+      { processingDate: '2026-12-10', deliveryDate: '2026-12-15' },
+    )).toBe(true);
+  });
+  it('a move where each half alone is fine still splits', () => {
+    expect(datePairMustTravelTogether(
+      { processingDate: '2026-12-11', customerDeliveryDate: '2026-12-16' },
+      { processingDate: '2026-12-10', deliveryDate: '2026-12-15' },
+    )).toBe(false);
+  });
+  it('only one date in the request: never moved', () => {
+    expect(datePairMustTravelTogether({ customerDeliveryDate: '2026-12-20' }, { processingDate: null, deliveryDate: null })).toBe(false);
+  });
+  it('keepDatePairOnLines puts the Delivery Date on LINES and drops the empty DELIVERY lane', () => {
+    type L = { id: string; code: string | null };
+    const split = splitAmendmentByLane<L>(both, [], (l) => ({ itemCode: l.code }), () => false, false, () => null, () => false, false);
+    const kept = keepDatePairOnLines(split);
+    expect(kept.lanes).toEqual(['LINES']);
+    expect(kept.perLane.LINES.headerChanges).toEqual(both);
+    expect(kept.perLane.DELIVERY.headerKeys).toEqual([]);
   });
 });

@@ -18,8 +18,9 @@
 // nothing — an empty identity reads as "not a service", which is the mis-route
 // this module's inputs exist to stop.
 
-import { splitAmendmentByLane, type LaneSplit, type AmendmentLane } from '../shared/amendment-lane';
+import { datePairMustTravelTogether, keepDatePairOnLines, splitAmendmentByLane, type LaneSplit, type AmendmentLane } from '../shared/amendment-lane';
 import { catalogCategoriesByCode } from './validate-item-codes';
+import { scopeToCompanyIdOrOpen } from './companyScope';
 import { amendmentLinePriceOnly, lineIsAddRemove, splitPriceFromSpec, type NoopCheckLine, type StoredLine } from './amendment-noop-lines';
 
 /** A submitted line, from the caller's payload — the same shape the no-op drop
@@ -54,7 +55,17 @@ export async function resolveAmendmentLaneSplit<L extends LaneResolvableLine>(
     sb, lines.filter((l) => !l.salesOrderItemId).map((l) => l.newItemCode), companyId,
   );
   if (!addedCategory) return null;
-  return splitAmendmentByLane(
+  let together = false;
+  if ('processingDate' in headerChanges && 'customerDeliveryDate' in headerChanges) {
+    const { data: so, error: soErr } = await scopeToCompanyIdOrOpen(sb.from('mfg_sales_orders')
+      .select('processing_date, customer_delivery_date').eq('doc_no', docNo), companyId ?? null).maybeSingle();
+    if (soErr) return null;
+    const cur = (so ?? {}) as { processing_date?: unknown; customer_delivery_date?: unknown };
+    together = datePairMustTravelTogether(headerChanges, {
+      processingDate: cur.processing_date ?? null, deliveryDate: cur.customer_delivery_date ?? null,
+    });
+  }
+  const split = splitAmendmentByLane(
     headerChanges,
     lines,
     (l) => {
@@ -76,6 +87,7 @@ export async function resolveAmendmentLaneSplit<L extends LaneResolvableLine>(
     (l) => lineIsAddRemove(l),
     addRemoveLaneEnabled,
   );
+  return together ? keepDatePairOnLines(split) : split;
 }
 
 /** The preview's answer: which lanes, and how much of the request each takes.

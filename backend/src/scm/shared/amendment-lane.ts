@@ -48,6 +48,7 @@
 // line's item_group server-side and passes it alongside the code.
 
 import { isServiceLine } from './service-sku';
+import { soDatePairRefusal, soDateYmd } from './so-processing-date';
 
 export type AmendmentLane = 'LINES' | 'DELIVERY' | 'PRICE' | 'LINE_ADDREMOVE';
 
@@ -251,3 +252,40 @@ export function laneActionTarget(action: LaneAction): 'SO_APPROVED' | 'REJECTED'
 
 /** True when a lane row's status means "still awaiting its approver". */
 export const laneIsOpen = (status: string): boolean => status === 'REQUESTED';
+
+/** Owner 2026-12-04, HC-SO-012127 A10 / A11: a request that sets BOTH dates is
+ *  split into a Purchaser half and a Logistic half, and the approve-time pair
+ *  re-check refuses a half that would leave the order with one date or with the
+ *  Processing Date after the Delivery Date. On an order with no dates yet, each
+ *  half alone does exactly that, so neither can ever be approved. When either
+ *  half alone would be refused against the order's CURRENT dates, the pair is
+ *  one request on LINES (the Purchaser signs both), as a removal already is. */
+export function datePairMustTravelTogether(
+  headerChanges: Record<string, string | null>,
+  current: { processingDate: unknown; deliveryDate: unknown },
+): boolean {
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(headerChanges, k);
+  if (!has('processingDate') || !has('customerDeliveryDate')) return false;
+  const day = (v: unknown): string => soDateYmd(v) ?? String(v ?? '').trim();
+  const curProc = day(current.processingDate);
+  const curDeliv = day(current.deliveryDate);
+  const refusedAlone = (nextProc: string, nextDeliv: string): boolean =>
+    soDatePairRefusal({ nextProc, nextDeliv, origProc: curProc, origDeliv: curDeliv }) !== null
+    || (nextProc !== '' && nextDeliv !== '' && nextProc > nextDeliv);
+  return refusedAlone(day(headerChanges['processingDate']), curDeliv)
+    || refusedAlone(curProc, day(headerChanges['customerDeliveryDate']));
+}
+
+/** Move a split's Delivery Date change onto LINES beside the Processing Date. */
+export function keepDatePairOnLines<L>(split: LaneSplit<L>): LaneSplit<L> {
+  const d = split.perLane.DELIVERY;
+  if (!d.headerKeys.includes('customerDeliveryDate')) return split;
+  split.perLane.LINES.headerChanges['customerDeliveryDate'] = d.headerChanges['customerDeliveryDate'] ?? null;
+  split.perLane.LINES.headerKeys.push('customerDeliveryDate');
+  delete d.headerChanges['customerDeliveryDate'];
+  d.headerKeys = d.headerKeys.filter((k) => k !== 'customerDeliveryDate');
+  const lanes = (['LINES', 'DELIVERY', 'PRICE', 'LINE_ADDREMOVE'] as AmendmentLane[]).filter(
+    (l) => split.perLane[l].headerKeys.length > 0 || split.perLane[l].lines.length > 0,
+  );
+  return { ...split, lanes };
+}
