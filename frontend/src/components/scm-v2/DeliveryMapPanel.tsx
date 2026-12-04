@@ -62,9 +62,12 @@ import {
   SINGLE_PIN_ZOOM,
   type MapFocus,
   type MapPin,
+  type MapLatLng,
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
+import { ACTUAL_STYLE, LORRY_SHAPE, PLAN_STYLE, ROUTE_LINE, cabColor, routeOfVehicle, splitPlanAtVisited, stopLabelText, stopLook, zoomBandOf } from '../../vendor/scm/lib/last-mile-map-model';
+import { LorryMapCard } from './LastMileMapCards';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
 
@@ -118,17 +121,38 @@ type OverlayProps = {
   onMapTypeChange?: (mapTypeId: string) => void;
   statusByRef: Map<string, StopStatus> | null;
   ringStops: boolean;
+  zoomBands: boolean;
   vehicles: VehiclePosition[];
   onVehicleClick?: (v: VehiclePosition) => void;
+  onHoverRoute: (routeId: string | null) => void;
+  hoverRouteId: string | null;
+  onHoverVehicle: (key: string | null) => void;
+  actualPathByRoute: ReadonlyMap<string, MapLatLng[]> | null;
+  doneStatusByRef: Map<string, StopStatus> | null;
 };
+
+type LineStyle = { weight: number; opacity: number; dashed: boolean };
+
+function lineOptions(color: string, style: LineStyle, arrows: boolean): google.maps.PolylineOptions {
+  const dash = { icon: { path: 'M 0,-1 0,1', strokeColor: color, strokeOpacity: style.opacity, scale: style.weight }, offset: '0', repeat: `${style.weight * 4}px` };
+  const arrow = { icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 2.4, fillColor: color, fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 1 }, offset: '30px', repeat: '90px' };
+  return {
+    strokeColor: color,
+    strokeOpacity: style.dashed ? 0 : style.opacity,
+    strokeWeight: style.weight,
+    icons: [...(style.dashed ? [dash] : []), ...(arrows ? [arrow] : [])],
+  };
+}
 
 function PanelOverlay({
   pins, routes, depot, focus, selectedRef, emphasisRouteId, regionKey, viewKey, fitRefs,
-  onPinClick, onRouteClick, onHoverRef, onMapTypeChange, statusByRef, ringStops, vehicles, onVehicleClick,
+  onPinClick, onRouteClick, onHoverRef, onMapTypeChange, statusByRef, ringStops, zoomBands, vehicles, onVehicleClick,
+  onHoverRoute, onHoverVehicle, actualPathByRoute, doneStatusByRef, hoverRouteId,
 }: OverlayProps) {
   const map = useMap();
   const objectsRef = useRef<Array<{ setMap: (m: google.maps.Map | null) => void }>>([]);
   const listenersRef = useRef<google.maps.MapsEventListener[]>([]);
+  const linesRef = useRef<Array<{ routeId: string; line: google.maps.Polyline; color: string; style: LineStyle; arrows: boolean; z: number }>>([]);
 
   const [zoomBucket, setZoomBucket] = useState<number>(11);
   useEffect(() => {
@@ -161,7 +185,49 @@ function PanelOverlay({
     [viewKey, pins, routes, depot, focus, fitRefs],
   );
   const appliedFitSigRef = useRef<string | null>(null);
-  const roadSig = routes.map((r) => r.roadPath?.length ?? 0).join(',');
+  const roadSig = routes.map((r) => `${r.roadPath?.length ?? 0}:${actualPathByRoute?.get(r.id)?.length ?? 0}`).join(',');
+
+  const routesRef = useRef(routes);
+  routesRef.current = routes;
+  const routeColorKey = routes.map((r) => `${r.id}:${r.color}`).join(',');
+  useEffect(() => {
+    if (!map || typeof google === 'undefined') return;
+    const drawn: google.maps.Marker[] = [];
+    const heard: google.maps.MapsEventListener[] = [];
+    let hovering = false;
+    for (const v of vehicles) {
+      const at = fmtTime(v.recordedAt);
+      const color = routeOfVehicle(routesRef.current, v)?.color ?? '#334155';
+      const position = { lat: v.lat, lng: v.lng };
+      const rotation = v.heading ?? 0;
+      const title = `${v.label} · ${v.source === 'gps' ? 'Tracker' : 'Phone'} fix ${at} (${Math.max(0, Math.round((Date.now() - Date.parse(v.recordedAt)) / 60_000))} min ago)`;
+      const part = (path: string, fillColor: string, zIndex: number) => new google.maps.Marker({
+        position, map, title, zIndex,
+        icon: { path, rotation, scale: LORRY_SHAPE.scale, fillColor, fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2.5 },
+      });
+      const body = [part(LORRY_SHAPE.cargo, color, 4000), part(LORRY_SHAPE.cab, cabColor(color), 4001)];
+      drawn.push(...body);
+      if (!zoomBands || zoomBandOf(zoomBucket) !== 'far') {
+        drawn.push(new google.maps.Marker({
+          position, map, title, zIndex: 4002, clickable: false,
+          label: { text: v.label, color, fontWeight: 'bold', fontSize: '11px', className: 'map-halo-label' },
+          icon: { path: 'M 0 0', scale: 1, strokeOpacity: 0, labelOrigin: new google.maps.Point(0, 30) },
+        }));
+      }
+      const routeId = routeOfVehicle(routesRef.current, v)?.id ?? null;
+      for (const m of body) {
+        if (onVehicleClick) heard.push(m.addListener('click', () => onVehicleClick(v)));
+        heard.push(m.addListener('mouseover', () => { hovering = true; onHoverVehicle(v.key); onHoverRoute(routeId); }));
+        heard.push(m.addListener('mouseout', () => { hovering = false; onHoverVehicle(null); onHoverRoute(null); }));
+      }
+    }
+    return () => {
+      if (hovering) { onHoverVehicle(null); onHoverRoute(null); }
+      for (const l of heard) l.remove();
+      for (const m of drawn) m.setMap(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- markers redraw when the lorries move; the hover callbacks are state setters
+  }, [map, vehicles, zoomBucket, zoomBands, routeColorKey]);
 
   useEffect(() => {
     if (!map || typeof google === 'undefined') return;
@@ -169,6 +235,8 @@ function PanelOverlay({
     listenersRef.current = [];
     for (const o of objectsRef.current) o.setMap(null);
     objectsRef.current = [];
+    linesRef.current = [];
+    onHoverRoute(null);
 
     const fitPoints: google.maps.LatLngLiteral[] = [];
     const extend = (p: google.maps.LatLngLiteral, counts: boolean) => {
@@ -186,27 +254,6 @@ function PanelOverlay({
 
     const statusOf = (ref: string): StopStatus | null => statusByRef?.get(ref) ?? null;
 
-    for (const v of vehicles) {
-      const at = fmtTime(v.recordedAt);
-      const marker = new google.maps.Marker({
-        position: { lat: v.lat, lng: v.lng },
-        map,
-        title: `${v.label} · ${v.source === 'gps' ? 'Tracker' : 'Phone'} fix ${at} (${Math.max(0, Math.round((Date.now() - Date.parse(v.recordedAt)) / 60_000))} min ago)${v.lorryId ? ' · click for Fleet Health' : ''}`,
-        zIndex: 4000,
-        label: { text: v.label, color: '#111827', fontWeight: 'bold', fontSize: '11px' },
-        icon: {
-          path: 'M -11 -7 L 5 -7 L 5 -3 L 9 -3 L 12 1 L 12 6 L -11 6 Z',
-          scale: 1.3,
-          fillColor: '#111827',
-          fillOpacity: 1,
-          strokeColor: '#ffffff',
-          strokeWeight: 2,
-          labelOrigin: new google.maps.Point(0, 18),
-        },
-      });
-      objectsRef.current.push(marker);
-      if (onVehicleClick) listenersRef.current.push(marker.addListener('click', () => onVehicleClick(v)));
-    }
 
     if (depot) {
       const d = { lat: depot.lat, lng: depot.lng };
@@ -229,11 +276,15 @@ function PanelOverlay({
       objectsRef.current.push(marker);
     }
 
-    const wirePinEvents = (marker: google.maps.Marker, ref: string) => {
+    const wirePinEvents = (marker: google.maps.Marker, ref: string, routeId: string | null) => {
       if (onPinClick) listenersRef.current.push(marker.addListener('click', () => onPinClick(ref)));
       if (onHoverRef) {
         listenersRef.current.push(marker.addListener('mouseover', () => onHoverRef(ref)));
         listenersRef.current.push(marker.addListener('mouseout', () => onHoverRef(null)));
+      }
+      if (routeId) {
+        listenersRef.current.push(marker.addListener('mouseover', () => onHoverRoute(routeId)));
+        listenersRef.current.push(marker.addListener('mouseout', () => onHoverRoute(null)));
       }
     };
 
@@ -266,50 +317,64 @@ function PanelOverlay({
           strokeWeight = isSel || st ? 3 : 2;
           labelColor = '#ffffff';
         }
+        const look = stopLook(zoomBands ? zoomBandOf(zoomBucket) : 'mid', { late: (doneStatusByRef?.get(s.ref) ?? st) === 'overdue', selected: isSel });
         const marker = new google.maps.Marker({
           position: p,
           map,
           title: `${route.title} · ${s.pinLabel ? `Stops ${s.pinLabel} (same address)` : `${s.order}.`} ${s.label}${s.windowLabel ? ` (${s.windowLabel})` : ''}${s.approximate ? ' · approximate location (postcode area)' : ''}`,
           zIndex: isSel ? 3000 : dimmed ? 1 : 500,
-          label: { text: pinText, color: labelColor, fontWeight: 'bold', fontSize: pinText.length > 3 ? '10px' : '12px' },
+          label: look.dot ? null : { text: pinText, color: labelColor, fontWeight: 'bold', fontSize: pinText.length > 3 ? '10px' : '12px' },
           icon: {
             path: google.maps.SymbolPath.CIRCLE,
-            scale: (isSel ? 15 : 12) + (pinText.length > 3 ? 4 : 0),
+            scale: look.dot ? 5 : (isSel ? 15 : 12) + (pinText.length > 3 ? 4 : 0),
             fillColor,
             fillOpacity: opacity,
             strokeColor,
-            strokeWeight,
+            strokeWeight: look.dot ? Math.min(strokeWeight, 2.5) : strokeWeight,
           },
         });
         objectsRef.current.push(marker);
-        wirePinEvents(marker, s.ref);
+        if (look.label && !dimmed) {
+          objectsRef.current.push(new google.maps.Marker({
+            position: p, map, clickable: false, zIndex: isSel ? 3001 : 501,
+            label: { text: stopLabelText(s), color: '#0f172a', fontWeight: '600', fontSize: '11px', className: 'map-halo-label' },
+            icon: { path: 'M 0 0', scale: 1, strokeOpacity: 0, labelOrigin: new google.maps.Point(0, 28) },
+          }));
+        }
+        wirePinEvents(marker, s.ref, route.id);
       }
       if (route.depot && route.stops.length > 0) path.push({ lat: route.depot.lat, lng: route.depot.lng });
       if (path.length >= 2) {
         const onRoads = (route.roadPath?.length ?? 0) >= 2;
-        const line = new google.maps.Polyline({
-          path: onRoads ? route.roadPath! : path,
-          map,
-          geodesic: !onRoads,
-          strokeColor: route.color,
-          strokeOpacity: dimmed ? 0.2 : 0.9,
-          strokeWeight: dimmed ? 2 : 4,
-          zIndex: dimmed ? 1 : 100,
-          icons: dimmed ? [] : [{
-            icon: {
-              path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-              scale: 2.4,
-              fillColor: route.color,
-              fillOpacity: 1,
-              strokeColor: '#ffffff',
-              strokeWeight: 1,
-            },
-            offset: '30px',
-            repeat: '90px',
-          }],
-        });
-        objectsRef.current.push(line);
-        if (onRouteClick) listenersRef.current.push(line.addListener('click', () => onRouteClick(route.id)));
+        const hovered = !dimmed && emphasisRouteId === route.id;
+        const sized = (st: LineStyle): LineStyle => dimmed
+          ? { weight: ROUTE_LINE.dimWidth, opacity: ROUTE_LINE.dimOpacity, dashed: st.dashed }
+          : hovered ? { ...st, weight: st.weight * (ROUTE_LINE.hoverWidth / ROUTE_LINE.width) } : st;
+        const actual = actualPathByRoute?.get(route.id) ?? null;
+        let plan = onRoads ? route.roadPath! : path;
+        let planStyle: LineStyle = { weight: zoomBands ? ROUTE_LINE.width : 4, opacity: 0.9, dashed: false };
+        const lines: Array<{ path: MapLatLng[]; style: LineStyle; z: number }> = [];
+        if (actual && actual.length >= 2) {
+          const done = route.stops.map((st) => ({ lat: st.lat, lng: st.lng, order: st.order, done: (st.spotRefs ?? [st.ref]).every((r) => doneStatusByRef?.get(r) === 'done') }));
+          plan = splitPlanAtVisited(plan, done).remainingPlan;
+          planStyle = PLAN_STYLE;
+          lines.push({ path: actual, style: ACTUAL_STYLE, z: 110 });
+        }
+        if (plan.length >= 2) lines.push({ path: plan, style: planStyle, z: 100 });
+        for (const ln of lines) {
+          const line = new google.maps.Polyline({
+            ...lineOptions(route.color, sized(ln.style), !dimmed && ln.style === planStyle),
+            path: ln.path,
+            map,
+            geodesic: !onRoads,
+            zIndex: dimmed ? 1 : hovered ? ln.z + 50 : ln.z,
+          });
+          objectsRef.current.push(line);
+          linesRef.current.push({ routeId: route.id, line, color: route.color, style: sized(ln.style), arrows: !dimmed && ln.style === planStyle, z: dimmed ? 1 : hovered ? ln.z + 50 : ln.z });
+          if (onRouteClick) listenersRef.current.push(line.addListener('click', () => onRouteClick(route.id)));
+          listenersRef.current.push(line.addListener('mouseover', () => onHoverRoute(route.id)));
+          listenersRef.current.push(line.addListener('mouseout', () => onHoverRoute(null)));
+        }
       }
     }
 
@@ -342,7 +407,7 @@ function PanelOverlay({
         },
       });
       objectsRef.current.push(marker);
-      wirePinEvents(marker, pin.ref);
+      wirePinEvents(marker, pin.ref, null);
     };
 
     for (const pin of singles) drawPlainPin(pin);
@@ -420,7 +485,18 @@ function PanelOverlay({
       objectsRef.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- routes and pins redraw through fitSig and roadSig; the arrays are new every render
-  }, [map, fitSig, roadSig, selectedRef, zoomBucket, emphasisRouteId, statusByRef, vehicles]);
+  }, [map, fitSig, roadSig, selectedRef, zoomBucket, zoomBands, emphasisRouteId, statusByRef, doneStatusByRef]);
+
+  useEffect(() => {
+    if (typeof google === 'undefined' || focus != null || emphasisRouteId != null) return;
+    for (const r of linesRef.current) {
+      const hovered = r.routeId === hoverRouteId;
+      const faded = hoverRouteId != null && !hovered;
+      const style = hovered ? { ...r.style, weight: r.style.weight * (ROUTE_LINE.hoverWidth / ROUTE_LINE.width) }
+        : faded ? { weight: ROUTE_LINE.dimWidth, opacity: ROUTE_LINE.dimOpacity, dashed: r.style.dashed } : r.style;
+      r.line.setOptions({ ...lineOptions(r.color, style, r.arrows && !faded), zIndex: hovered ? r.z + 50 : r.z });
+    }
+  }, [hoverRouteId, focus, emphasisRouteId]);
 
   useEffect(() => {
     if (!map || !selectedRef) return;
@@ -463,6 +539,10 @@ export type DeliveryMapPanelProps = {
   routeStopRings?: boolean;
   vehicles?: VehiclePosition[];
   onVehicleClick?: (v: VehiclePosition) => void;
+  actualPathByRoute?: ReadonlyMap<string, MapLatLng[]> | null;
+  deliveredAtByRef?: ReadonlyMap<string, string> | null;
+  stopDurationByRef?: ReadonlyMap<string, string> | null;
+  belowMap?: ReactNode;
   className?: string;
 };
 
@@ -499,6 +579,10 @@ export function DeliveryMapPanel({
   routeStopRings = false,
   vehicles = NO_VEHICLES,
   onVehicleClick,
+  actualPathByRoute = null,
+  deliveredAtByRef = null,
+  stopDurationByRef = null,
+  belowMap,
 }: DeliveryMapPanelProps) {
   const [colorBy, setColorBy] = useState<'status' | 'trip'>('status');
   const activeStatus = statusByRef && colorBy === 'status' ? statusByRef : null;
@@ -511,6 +595,10 @@ export function DeliveryMapPanel({
   const [failed, setFailed] = useState(false);
   const [hoverRef, setHoverRef] = useState<string | null>(null);
   const [legendHoverId, setLegendHoverId] = useState<string | null>(null);
+  const [mapHoverRouteId, setMapHoverRouteId] = useState<string | null>(null);
+  const [hoverVehicleKey, setHoverVehicleKey] = useState<string | null>(null);
+  const [pinnedVehicleKey, setPinnedVehicleKey] = useState<string | null>(null);
+  const shownVehicle = vehicles.find((v) => v.key === (hoverVehicleKey ?? pinnedVehicleKey)) ?? null;
   /* Which per-lorry rows have their stop-time windows expanded (owner 2026-11-04:
      the windows are secondary — a compact span shows on the row, per-stop times
      open on demand). */
@@ -673,6 +761,7 @@ export function DeliveryMapPanel({
                 focus={focus}
                 selectedRef={selectedRef}
                 emphasisRouteId={legendHoverId}
+                hoverRouteId={mapHoverRouteId}
                 regionKey={regionKey}
                 viewKey={viewKey}
                 fitRefs={fitRefs}
@@ -682,8 +771,13 @@ export function DeliveryMapPanel({
                 onMapTypeChange={setMapTypeId}
                 statusByRef={activeStatus}
                 ringStops={ringStops}
+                zoomBands={routeStopRings}
                 vehicles={vehicles}
-                onVehicleClick={onVehicleClick}
+                onVehicleClick={(v) => setPinnedVehicleKey((k) => (k === v.key ? null : v.key))}
+                onHoverRoute={setMapHoverRouteId}
+                onHoverVehicle={setHoverVehicleKey}
+                actualPathByRoute={actualPathByRoute}
+                doneStatusByRef={statusByRef}
               />
             </GoogleMap>
           </APIProvider>
@@ -719,6 +813,15 @@ export function DeliveryMapPanel({
                 {cardStop.windowLabel ? ` · ${cardStop.windowLabel}` : ''}
               </div>
             )}
+            {cardRef && statusByRef?.get(cardRef) && (
+              <div className="text-[11.5px] text-ink-secondary">
+                {STOP_STATUS_LABEL[statusByRef.get(cardRef)!]}
+                {deliveredAtByRef?.get(cardRef) ? ` · ${fmtTime(deliveredAtByRef.get(cardRef)!)}` : ''}
+              </div>
+            )}
+            {cardRef && stopDurationByRef?.get(cardRef) && (
+              <div className="text-[11.5px] text-ink-secondary">Time on site: {stopDurationByRef.get(cardRef)}</div>
+            )}
             <div className="text-[11.5px] text-ink-secondary">
               {card.sets} set{card.sets === 1 ? '' : 's'} · {fmtSen(card.revenueSen)}
             </div>
@@ -728,7 +831,18 @@ export function DeliveryMapPanel({
             )}
           </div>
         )}
+
+        {shownVehicle && (
+          <LorryMapCard
+            vehicle={shownVehicle}
+            route={routeOfVehicle(routes, shownVehicle)}
+            pinned={pinnedVehicleKey === shownVehicle.key}
+            onClose={() => setPinnedVehicleKey(null)}
+            onOpen={onVehicleClick && shownVehicle.lorryId ? () => onVehicleClick(shownVehicle) : null}
+          />
+        )}
       </div>
+      {belowMap && <div className="border-b border-border px-3 py-2">{belowMap}</div>}
 
       {ringStops && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5 text-[11.5px] text-ink-secondary">
@@ -746,7 +860,7 @@ export function DeliveryMapPanel({
           </span>
           {vehicles.length > 0 && (
             <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-2.5 w-3.5 rounded-sm bg-[#111827]" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
+              <span className="inline-block h-2.5 w-3.5 rounded-sm bg-ink-secondary" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
             </span>
           )}
         </div>
@@ -761,7 +875,7 @@ export function DeliveryMapPanel({
           ))}
           {vehicles.length > 0 && (
             <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-2.5 w-3.5 rounded-sm bg-[#111827]" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
+              <span className="inline-block h-2.5 w-3.5 rounded-sm bg-ink-secondary" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
             </span>
           )}
         </div>
