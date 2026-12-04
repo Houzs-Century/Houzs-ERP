@@ -499,6 +499,18 @@
       "text": "return [...codes].sort((a, b) => Number(b === HOUZS_COMPANY_CODE) - Number(a === HOUZS_COMPANY_CODE) || a.localeCompare(b));",
       "why": "Short company name printed beside each line of the TMS packing list (Houzs / 2990s), and Houzs-first order of the sheet head. A label, nothing else: both companies get the same sheet.",
       "whoSetIt": "Owner, 2026-12-01 (packing list COMPANY column, labels Houzs and 2990s)."
+    },
+    {
+      "file": "backend/src/scm/lib/linked-doc-spec.ts",
+      "text": "import { houzsOwns2990, isMirroredDocNo, MIRRORED_SO_READONLY, scopeToCompanyId } from './companyScope';",
+      "why": "A 2990-mirrored SO is read-only in Houzs until the cutover switch, so the linked-SO amendment refuses it with the same MIRRORED_SO_READONLY message every other SO write path uses; it is the shared mirrored-document rule, not a new per-company capability.",
+      "whoSetIt": "Phase 0b multi-company design (docs/2026-07-多公司合并设计.md, locked); mirrored-SO read-only rule."
+    },
+    {
+      "file": "backend/src/scm/lib/linked-doc-spec.ts",
+      "text": "if (isMirroredDocNo(docNo) && !houzsOwns2990(c.env as { HOUZS_OWNS_2990?: string } | undefined)) {",
+      "why": "A 2990-mirrored SO is read-only in Houzs until the cutover switch, so the linked-SO amendment refuses it with the same MIRRORED_SO_READONLY message every other SO write path uses; it is the shared mirrored-document rule, not a new per-company capability.",
+      "whoSetIt": "Phase 0b multi-company design (docs/2026-07-多公司合并设计.md, locked); mirrored-SO read-only rule."
     }
   ]
 }
