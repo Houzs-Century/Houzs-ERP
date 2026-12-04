@@ -110,7 +110,7 @@ const VALUE_TO_CODE: Readonly<Partial<Record<string, PaymentMethod>>> = Object.f
 
 export class UnknownPaymentMethodError extends Error {
   constructor(label: string) {
-    super(`Payment method "${label}" is not one of Merchant / Online / Installment / Cash — pick the method again before saving.`);
+    super(`Payment method "${label}" is not one of Merchant / Online / Installment / Cash / Voucher — pick the method again before saving.`);
     this.name = 'UnknownPaymentMethodError';
   }
 }

@@ -195,7 +195,7 @@ describe('stage=so', () => {
     expect(so1.order_form).toBe('OF-1');
     expect(so1.salesperson).toBe('Alice');
     expect(so1.project).toBe('KL Fair');
-    expect(so1.deposit_by_tender).toEqual({ Cash: 10000, Merchant: 0, Installment: 0, Online: 0 });
+    expect(so1.deposit_by_tender).toEqual({ Cash: 10000, Merchant: 0, Installment: 0, Online: 0, Voucher: 0 });
     expect(so1.payment_methods).toEqual(['Cash']);
     expect(so1.below_deposit).toBe(true);        // balance 40000, paid == deposit 10000
     // draft never appears
@@ -429,7 +429,7 @@ describe('per-order detail', () => {
     expect(body.lines[0].item_code).toBe('M1');
     expect(body.lines[0].line_cost_sen).toBe(50000);
     expect(body.cost_by_category.mattress_sofa_cost_sen).toBe(20000);
-    expect(body.deposit_by_tender).toEqual({ Cash: 10000, Merchant: 0, Installment: 0, Online: 0 });
+    expect(body.deposit_by_tender).toEqual({ Cash: 10000, Merchant: 0, Installment: 0, Online: 0, Voucher: 0 });
     expect(body.linkage.do_nos).toEqual(['DO-1']);
     expect(body.linkage.invoice_nos).toEqual(['INV-1']);
   });

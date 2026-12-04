@@ -11,6 +11,7 @@ import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { paginateAll } from '../lib/paginate-all';
 import { chargeSharesOf } from '../../acc/settlement-sold-by';
+import { isVoucherPayment } from '../../acc/voucher-payment';
 import {
   NOT_MONEY_IN, buildCollectionMethods, paymentCharges, type MethodLine, type MethodMatch, type MethodPaymentFact,
 } from '../lib/collection-methods';
@@ -57,7 +58,7 @@ export const collectionMethodsReport = async (c: Ctx): Promise<Response> => {
       .gte('paid_at', from).lte('paid_at', to)
       .order('paid_at').order('id').range(f, t));
   if (pays.error) return failed('payments', pays.error);
-  const payRows = (pays.data ?? []) as PayRow[];
+  const payRows = ((pays.data ?? []) as PayRow[]).filter((p) => !isVoucherPayment(p.method, p.online_type));
 
   const orders = new Map<string, OrderRow>();
   for (const docs of chunks([...new Set(payRows.map((p) => p.so_doc_no))])) {

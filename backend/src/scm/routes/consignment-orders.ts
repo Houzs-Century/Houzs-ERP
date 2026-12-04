@@ -285,6 +285,7 @@ consignmentOrders.get('/', async (c) => {
         if (m === 'cash') label = 'Cash';
         else if (m === 'merchant') label = 'Card';
         else if (m === 'transfer') label = (p.online_type && p.online_type.trim()) ? p.online_type.trim() : 'Transfer';
+        else if (m === 'voucher') label = 'Voucher';
         else continue;
         let set = paymentMethods.get(p.so_doc_no);
         if (!set) { set = new Set(); paymentMethods.set(p.so_doc_no, set); }
