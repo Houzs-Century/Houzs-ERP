@@ -47,7 +47,7 @@ export function ReportShell({ report, subtitle, actions, ownHeader = false, chil
   const entries = useMemo(() => reportListEntries(reports), [reports]);
   const showRail = entries.length > 1;
   const family = pnlFamilyOf(report);
-  const choices = useMemo(() => (family ? PNL_CHOICES.filter((c) => c.family === family && reports.some((r) => r.id === c.report)) : []), [family, reports]);
+  const choices = useMemo(() => (family ? PNL_CHOICES.filter((c) => reports.some((r) => r.id === c.report)) : []), [family, reports]);
   const pnlNow = pnlChoiceOf(report, params.get('dbasis'));
   const sideBySide = report === PNL_SIDE_BY_SIDE.report;
   const views = params.get('views');

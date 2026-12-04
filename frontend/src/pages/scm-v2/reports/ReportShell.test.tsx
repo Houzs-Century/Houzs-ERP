@@ -2,8 +2,8 @@
 // list — the design's groups and order, today's sidebar gates, the open report
 // lit, hover / tap / pin — the header ("Finance · Reports", the report's name,
 // its grey line, its actions), the shared date range in the address and the
-// Excel / PDF / Print buttons. The P&Ls are one entry with a picker across the
-// top of each (owner 2026-11-25).
+// Excel / PDF / Print buttons. The P&L is one entry, the Department P&L, with a
+// picker across the top of each view (owner 2026-11-25, 2026-12-04).
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -25,7 +25,7 @@ vi.mock('../../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx
 vi.mock('../../../vendor/scm/lib/report-sheet-pdf', () => ({ generateReportPdf: (...a: unknown[]) => pdf(...a) }));
 
 import { ACCOUNTING_TAB_TITLES } from '../accounting-tabs';
-import { PNL_CHOICES, PNL_FAMILY_VIEWS, REPORT_CATALOG, REPORT_GROUPS, movedPnlSearch, pnlChoiceOf, pnlFamilyOf, pnlViewsOf, reportHref, reportOfAccountingTab } from '../reports-catalog';
+import { PNL_CHOICES, PNL_SIDE_BY_SIDE, REPORT_CATALOG, REPORT_GROUPS, movedPnlSearch, pnlChoiceOf, pnlFamilyOf, pnlViewsOf, reportHref, reportOfAccountingTab } from '../reports-catalog';
 import { REPORT_RANGE_PRESETS, presetLabel } from '../../../lib/dateRangePresets';
 import { classifyBrowserStorageKey } from '../../../lib/browserStorageRegistry';
 import { ReportShell } from './ReportShell';
@@ -66,18 +66,16 @@ describe('the report catalog', () => {
       'Statements', 'Who owes whom', 'Sales & collection', 'Events & logistics', 'Card money', 'Plan', 'Books', 'Audit',
     ]);
     expect(REPORT_CATALOG.map((r) => r.id)).toEqual([
-      'pnl', 'forecast', 'pnlviews', 'departments', 'bs', 'rp', 'tb', 'ar', 'ap', 'collection', 'fair', 'products', 'changes', 'changesum', 'sotodo',
+      'departments', 'forecast', 'pnlviews', 'bs', 'rp', 'tb', 'ar', 'ap', 'collection', 'fair', 'products', 'changes', 'changesum', 'sotodo',
       'events', 'commission', 'logistics', 'charges', 'dashboard', 'je', 'gl', 'corrections',
     ]);
-    /* Two P&Ls, each with its views (owner 2026-11-25); the Department P&L on its basis, its Forecast not built yet. */
+    /* One P&L, the Department P&L, with its three views (owner 2026-12-04: the Overall P&L moved under it, its Forecast with it). */
     expect(PNL_CHOICES.map((c) => `${c.family}/${c.view}: ${c.report}${c.dbasis ? `?dbasis=${c.dbasis}` : ''}`)).toEqual([
-      'overall/actual: pnl', 'overall/forecast: forecast',
-      'department/actual: departments?dbasis=actual', 'department/performance: departments?dbasis=performance',
+      'department/actual: departments?dbasis=actual', 'department/performance: departments?dbasis=performance', 'department/forecast: forecast',
     ]);
     expect(REPORT_CATALOG.filter((r) => pnlFamilyOf(r.id)).map((r) => `${r.id}:${pnlFamilyOf(r.id)}:${r.group}`))
-      .toEqual(['pnl:overall:statements', 'forecast:overall:statements', 'pnlviews:overall:statements', 'departments:department:statements']);
-    /* Owner 2026-11-28 (Remove Performance View 的 P&L): the Overall P&L is Actual | Forecast, the Department P&L keeps Performance. */
-    expect(PNL_FAMILY_VIEWS).toEqual({ overall: ['actual', 'forecast'], department: ['actual', 'performance', 'forecast'] });
+      .toEqual(['departments:department:statements', 'forecast:department:statements', 'pnlviews:department:statements']);
+    expect(PNL_SIDE_BY_SIDE.views).toEqual(['actual', 'forecast']);
     expect(pnlViewsOf('forecast,actual,actual,bogus')).toEqual(['actual', 'forecast']);
     expect(pnlViewsOf('actual,performance')).toEqual(['actual']);
     expect(pnlViewsOf(null)).toEqual([]);
@@ -88,7 +86,7 @@ describe('the report catalog', () => {
   });
 
   test('Journal entries, the General ledger and the Trial balance are reports only from the list', () => {
-    expect(reportOfAccountingTab('pnl', false)?.id).toBe('pnl');
+    expect(reportOfAccountingTab('departments', false)?.id).toBe('departments');
     expect(reportOfAccountingTab('tb', false)).toBeNull();
     expect(reportOfAccountingTab('tb', true)?.id).toBe('tb');
     expect(reportOfAccountingTab('je', true)?.id).toBe('je');
@@ -98,7 +96,7 @@ describe('the report catalog', () => {
 
   test('a link carries its tab, in=reports for a Books page, and the range in use', () => {
     const byId = (id: string) => REPORT_CATALOG.find((r) => r.id === id)!;
-    expect(reportHref(byId('pnl'), { from: '2026-10-01', to: '2026-10-29' })).toBe('/scm/accounting?tab=pnl&from=2026-10-01&to=2026-10-29');
+    expect(reportHref(byId('departments'), { from: '2026-10-01', to: '2026-10-29' })).toBe('/scm/accounting?tab=departments&from=2026-10-01&to=2026-10-29');
     expect(reportHref(byId('gl'), null)).toBe('/scm/accounting?tab=gl&in=reports');
     expect(reportHref(byId('fair'), { from: '2026-10-01', to: '' })).toBe('/reports/fair-report');
   });
@@ -121,7 +119,7 @@ describe('the report list', () => {
     const nav = screen.getByRole('navigation', { name: 'Reports' });
     const statements = within(nav).getByRole('group', { name: 'Statements' });
     expect(within(statements).getAllByRole('link').map((a) => a.textContent)).toEqual([
-      'Overall P&L', 'Department P&L', ACCOUNTING_TAB_TITLES.bs, ACCOUNTING_TAB_TITLES.rp,
+      'Department P&L', ACCOUNTING_TAB_TITLES.bs, ACCOUNTING_TAB_TITLES.rp,
     ]);
     expect(within(nav).queryByRole('group', { name: 'Books' })).toBeNull();
     expect(within(nav).queryByRole('group', { name: 'Plan' })).toBeNull();
@@ -135,7 +133,7 @@ describe('the report list', () => {
 
   test('Books pages open from the list with in=reports, and every link carries the range in use', () => {
     auth.access = new Set(['scm.finance', 'scm.finance.reports', 'scm.finance.books']);
-    at('/scm/accounting?tab=pnl&from=2026-09-01&to=2026-09-30', <ReportShell report="pnl"><p>body</p></ReportShell>);
+    at('/scm/accounting?tab=bs&from=2026-09-01&to=2026-09-30', <ReportShell report="bs"><p>body</p></ReportShell>);
     const books = within(screen.getByRole('navigation', { name: 'Reports' })).getByRole('group', { name: 'Books' });
     expect(within(books).getByText(ACCOUNTING_TAB_TITLES.gl).closest('a')!.getAttribute('href'))
       .toBe('/scm/accounting?tab=gl&in=reports&from=2026-09-01&to=2026-09-30');
@@ -146,7 +144,7 @@ describe('the report list', () => {
   });
 
   test('with no dates in the address, the links carry the range picked earlier in the tab — never the bare default', () => {
-    at('/scm/accounting?tab=pnl', <ReportShell report="pnl"><p>body</p></ReportShell>);
+    at('/scm/accounting?tab=departments', <ReportShell report="departments"><p>body</p></ReportShell>);
     expect(screen.getAllByRole('link', { name: ACCOUNTING_TAB_TITLES.bs })[0]!.getAttribute('href')).toBe('/scm/accounting?tab=bs');
     window.sessionStorage.setItem('fin-report-range', JSON.stringify({ from: '2026-07-01', to: '2026-09-30' }));
     at('/scm/accounting?tab=ar', <ReportShell report="ar"><p>body</p></ReportShell>);
@@ -156,7 +154,7 @@ describe('the report list', () => {
 
   test('pointing opens the full list after 90 ms; it closes 200 ms after the pointer leaves', () => {
     vi.useFakeTimers();
-    at('/scm/accounting?tab=pnl', <ReportShell report="pnl"><p>body</p></ReportShell>);
+    at('/scm/accounting?tab=departments', <ReportShell report="departments"><p>body</p></ReportShell>);
     const nav = screen.getByRole('navigation', { name: 'Reports' });
     const toggle = screen.getByRole('button', { name: 'Choose a report' });
     pointer(nav, 'pointerover', 'mouse');
@@ -172,7 +170,7 @@ describe('the report list', () => {
   });
 
   test('a touch does not open it; the list icon does, and Esc closes it', () => {
-    at('/scm/accounting?tab=pnl', <ReportShell report="pnl"><p>body</p></ReportShell>);
+    at('/scm/accounting?tab=departments', <ReportShell report="departments"><p>body</p></ReportShell>);
     const nav = screen.getByRole('navigation', { name: 'Reports' });
     const toggle = screen.getByRole('button', { name: 'Choose a report' });
     expect(toggle.getAttribute('title')).toBe('Reports · point here to open the list');
@@ -185,7 +183,7 @@ describe('the report list', () => {
   });
 
   test('the pin keeps the list open, remembered on this device', () => {
-    at('/scm/accounting?tab=pnl', <ReportShell report="pnl"><p>body</p></ReportShell>);
+    at('/scm/accounting?tab=departments', <ReportShell report="departments"><p>body</p></ReportShell>);
     fireEvent.click(screen.getByRole('button', { name: 'Keep the list open' }));
     expect(window.localStorage.getItem('fin-reports-rail-pinned')).toBe('1');
     expect(screen.getByRole('button', { name: 'Unpin the list' }).getAttribute('aria-pressed')).toBe('true');
@@ -203,7 +201,7 @@ describe('the report list', () => {
   });
 });
 
-describe('two P&Ls, Overall and Department, each with its views Actual | Performance | Forecast (owner 2026-11-25)', () => {
+describe('one P&L, the Department P&L, its views Actual | Performance | Forecast (owner 2026-11-25; 2026-12-04: the Overall P&L moved under it)', () => {
   const ALL = ['scm.finance', 'scm.finance.reports', 'scm.finance.forecast'];
   const picker = () => screen.getByRole('navigation', { name: 'P&L views' });
   const views = () => within(picker()).getByRole('group', { name: 'View' });
@@ -211,24 +209,20 @@ describe('two P&Ls, Overall and Department, each with its views Actual | Perform
   const lit = (el: HTMLElement) => within(el).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent);
   const href = (el: HTMLElement, name: string) => within(el).getByRole('link', { name }).getAttribute('href');
 
-  test('the list shows the Overall P&L where its views were, and the Department P&L, each lit on its own views; Logistics cost and the Product changes P&L are entries of their own', () => {
+  test('the list shows the Department P&L where its views were, lit on any of them; no Overall P&L; Logistics cost and the Product changes P&L are entries of their own', () => {
     auth.access = new Set(ALL);
-    at('/scm/accounting?tab=pnl&from=2026-09-01&to=2026-09-30', <ReportShell report="pnl"><p>body</p></ReportShell>);
+    at('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-09-30', <ReportShell report="departments"><p>body</p></ReportShell>);
     const nav = screen.getByRole('navigation', { name: 'Reports' });
-    expect(names(within(nav).getByRole('group', { name: 'Statements' }))).toEqual(['Overall P&L', 'Department P&L', ACCOUNTING_TAB_TITLES.bs, ACCOUNTING_TAB_TITLES.rp]);
+    expect(names(within(nav).getByRole('group', { name: 'Statements' }))).toEqual(['Department P&L', ACCOUNTING_TAB_TITLES.bs, ACCOUNTING_TAB_TITLES.rp]);
     const shown = within(nav).getAllByRole('link').map((a) => a.getAttribute('aria-label') ?? a.textContent);
-    for (const gone of ['P&L', 'Performance P&L', 'Forecast P&L']) expect(shown).not.toContain(gone);
-    const overall = within(nav).getAllByRole('link', { name: 'Overall P&L' });
-    expect(overall).toHaveLength(2);
-    for (const a of overall) {
-      expect(a.getAttribute('href')).toBe('/scm/accounting?tab=pnl&from=2026-09-01&to=2026-09-30');
+    for (const gone of ['P&L', 'Overall P&L', 'Performance P&L', 'Forecast P&L']) expect(shown).not.toContain(gone);
+    const entry = within(nav).getAllByRole('link', { name: 'Department P&L' });
+    expect(entry).toHaveLength(2);
+    for (const a of entry) {
+      expect(a.getAttribute('href')).toBe('/scm/accounting?tab=departments&from=2026-09-01&to=2026-09-30');
       expect(a.getAttribute('aria-current')).toBe('page');
     }
-    expect(overall[1]!.getAttribute('title')).toMatch(/^The company as a whole, in two views/);
-    for (const a of within(nav).getAllByRole('link', { name: 'Department P&L' })) {
-      expect(a.getAttribute('href')).toBe('/scm/accounting?tab=departments&from=2026-09-01&to=2026-09-30');
-      expect(a.getAttribute('aria-current')).toBeNull();
-    }
+    expect(entry[1]!.getAttribute('title')).toMatch(/^The company and each department/);
     expect(names(within(nav).getByRole('group', { name: 'Sales & collection' }))).toContain(ACCOUNTING_TAB_TITLES.changesum);
     expect(names(within(nav).getByRole('group', { name: 'Events & logistics' }))).toContain(ACCOUNTING_TAB_TITLES.logistics);
     expect(names(within(nav).getByRole('group', { name: 'Plan' }))).toEqual(['Dashboard']);
@@ -239,29 +233,45 @@ describe('two P&Ls, Overall and Department, each with its views Actual | Perform
   const toggle = (name: string) => within(views()).getByRole('button', { name: new RegExp(`^${name}$`) });
   const pressed = () => toggles().filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
 
-  test('the Overall P&L: its name, then Actual | Forecast turning on and off (no Performance, owner 2026-11-28) — one on is its own page, both the side-by-side table', () => {
+  test('Actual and Forecast turn on and off — one on is its own page, both the side-by-side table; Performance is picked on its own', () => {
     auth.access = new Set(ALL);
-    at('/scm/accounting?tab=pnl&from=2026-09-01&to=2026-09-30', <ReportShell report="pnl"><p>body</p></ReportShell>);
-    expect(within(picker()).getByText('Overall P&L')).toBeTruthy();
+    at('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-09-30', <ReportShell report="departments"><p>body</p></ReportShell>);
+    expect(within(picker()).getByText('Department P&L')).toBeTruthy();
     expect(toggles().map((b) => b.textContent)).toEqual(['Actual', 'Forecast']);
-    expect(within(picker()).queryByText('Performance')).toBeNull();
+    expect(names(views())).toEqual(['Performance']);
     expect(pressed()).toEqual(['Actual']);
-    expect(within(picker()).getByText(/Turn both on to see them side by side/)).toBeTruthy();
+    expect(within(picker()).getByText(/Turn on Actual and Forecast together to see them side by side/)).toBeTruthy();
     expect(toggle('Actual').getAttribute('title')).toMatch(/sales invoice.*stays on/);
+    expect(href(views(), 'Performance')).toBe('/scm/accounting?tab=departments&dbasis=performance&from=2026-09-01&to=2026-09-30');
     fireEvent.click(toggle('Actual'));
-    expect(address()).toBe('/scm/accounting?tab=pnl&from=2026-09-01&to=2026-09-30');
+    expect(address()).toBe('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-09-30');
     fireEvent.click(toggle('Forecast'));
     expect(address()).toBe('/scm/accounting?tab=pnlviews&views=actual%2Cforecast&from=2026-09-01&to=2026-09-30');
+  });
+
+  test('on Performance: Actual and Forecast are off and each opens its own page; the department and its view come along to Actual', () => {
+    auth.access = new Set(ALL);
+    const url = '/scm/accounting?tab=departments&dbasis=performance&dv=exhibition&dm=months&from=2026-09-01&to=2026-09-30';
+    at(url, <ReportShell report="departments"><p>body</p></ReportShell>);
+    expect(pressed()).toEqual([]);
+    expect(lit(views())).toEqual(['Performance']);
+    fireEvent.click(toggle('Actual'));
+    expect(address()).toBe('/scm/accounting?tab=departments&dbasis=actual&dv=exhibition&dm=months&from=2026-09-01&to=2026-09-30');
+    cleanup();
+    at(url, <ReportShell report="departments"><p>body</p></ReportShell>);
+    fireEvent.click(toggle('Forecast'));
+    expect(address()).toBe('/scm/forecast?from=2026-09-01&to=2026-09-30');
   });
 
   test('on the side-by-side table: both views on; one off is the other view’s own page', () => {
     auth.access = new Set(ALL);
     at('/scm/accounting?tab=pnlviews&views=actual,forecast&from=2026-09-01&to=2026-09-30', <ReportShell report="pnlviews"><p>body</p></ReportShell>);
     expect(pressed()).toEqual(['Actual', 'Forecast']);
+    expect(href(views(), 'Performance')).toBe('/scm/accounting?tab=departments&dbasis=performance&from=2026-09-01&to=2026-09-30');
     fireEvent.click(toggle('Forecast'));
-    expect(address()).toBe('/scm/accounting?tab=pnl&from=2026-09-01&to=2026-09-30');
+    expect(address()).toBe('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-09-30');
     const nav = screen.getByRole('navigation', { name: 'Reports' });
-    expect(within(nav).getAllByRole('link', { name: 'Overall P&L' }).map((a) => a.getAttribute('aria-current'))).toEqual(['page', 'page']);
+    expect(within(nav).getAllByRole('link', { name: 'Department P&L' }).map((a) => a.getAttribute('aria-current'))).toEqual(['page', 'page']);
     expect(within(nav).getAllByRole('link').map((a) => a.getAttribute('href'))).not.toContain('/scm/accounting?tab=pnlviews&from=2026-09-01&to=2026-09-30');
   });
 
@@ -269,50 +279,40 @@ describe('two P&Ls, Overall and Department, each with its views Actual | Perform
     auth.access = new Set(ALL);
     at('/scm/accounting?tab=pnlviews&views=actual,forecast&by=month&from=2026-09-01&to=2026-11-30', <ReportShell report="pnlviews"><p>body</p></ReportShell>);
     fireEvent.click(toggle('Forecast'));
-    expect(address()).toBe('/scm/accounting?tab=pnl&from=2026-09-01&to=2026-11-30');
+    expect(address()).toBe('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-11-30');
   });
 
-  test('an old link to the Overall P&L’s Performance view lands on Actual; an old side-by-side link keeps its other views (owner 2026-11-28)', () => {
+  test('an old link to the Overall P&L, or its Performance view, lands on the Department P&L’s Actual; an old side-by-side link keeps its other views', () => {
     const moved = (search: string) => movedPnlSearch(new URLSearchParams(search))?.toString() ?? null;
-    expect(moved('tab=performance&from=2026-09-01&to=2026-09-30')).toBe('tab=pnl&from=2026-09-01&to=2026-09-30');
+    expect(moved('tab=pnl&from=2026-09-01&to=2026-09-30')).toBe('tab=departments&from=2026-09-01&to=2026-09-30&dbasis=actual');
+    expect(moved('tab=performance&from=2026-09-01&to=2026-09-30')).toBe('tab=departments&from=2026-09-01&to=2026-09-30&dbasis=actual');
     expect(moved('tab=pnlviews&views=actual,performance,forecast&by=month')).toBe('tab=pnlviews&views=actual%2Cforecast&by=month');
-    expect(moved('tab=pnlviews&views=actual,performance&by=month&from=2026-09-01')).toBe('tab=pnl&from=2026-09-01');
-    expect(moved('tab=pnlviews&views=performance')).toBe('tab=pnl');
+    expect(moved('tab=pnlviews&views=actual,performance&by=month&from=2026-09-01')).toBe('tab=departments&from=2026-09-01&dbasis=actual');
+    expect(moved('tab=pnlviews&views=performance')).toBe('tab=departments&dbasis=actual');
     expect(moved('tab=pnlviews&views=actual,forecast')).toBeNull();
-    expect(moved('tab=pnl')).toBeNull();
+    expect(moved('tab=departments')).toBeNull();
     expect(moved('tab=departments&dbasis=performance')).toBeNull();
   });
 
-  test('the Department P&L: Actual | Performance, its Forecast greyed as coming later; the other view keeps the department and its view', () => {
-    auth.access = new Set(ALL);
-    at('/scm/accounting?tab=departments&dbasis=actual&dv=exhibition&dm=months&from=2026-09-01&to=2026-09-30', <ReportShell report="departments"><p>body</p></ReportShell>);
-    expect(within(picker()).getByText('Department P&L')).toBeTruthy();
+  test('a Department P&L link with no basis is its Actual view, as the page reads it; without the Forecast, Actual and Performance are picked one at a time', () => {
+    at('/scm/accounting?tab=departments', <ReportShell report="departments"><p>body</p></ReportShell>);
     expect(names(views())).toEqual(['Actual', 'Performance']);
     expect(lit(views())).toEqual(['Actual']);
-    const later = within(views()).getByText('Forecast');
-    expect(later.tagName).toBe('SPAN');
-    expect(later.getAttribute('aria-disabled')).toBe('true');
-    expect(later.getAttribute('title')).toMatch(/^Comes later/);
-    expect(href(views(), 'Performance')).toBe('/scm/accounting?tab=departments&dbasis=performance&dv=exhibition&dm=months&from=2026-09-01&to=2026-09-30');
-  });
-
-  test('an old Department P&L link (no basis) is its Performance view, as the page reads it', () => {
-    at('/scm/accounting?tab=departments', <ReportShell report="departments"><p>body</p></ReportShell>);
-    expect(lit(views())).toEqual(['Performance']);
-    expect(href(views(), 'Actual')).toBe('/scm/accounting?tab=departments&dbasis=actual');
-    expect(pnlChoiceOf('departments', null)).toMatchObject({ family: 'department', view: 'performance' });
-    expect(pnlChoiceOf('departments', 'actual')).toMatchObject({ family: 'department', view: 'actual' });
+    expect(within(picker()).queryByText(/side by side/)).toBeNull();
+    expect(href(views(), 'Performance')).toBe('/scm/accounting?tab=departments&dbasis=performance');
+    expect(pnlChoiceOf('departments', null)).toMatchObject({ family: 'department', view: 'actual' });
+    expect(pnlChoiceOf('departments', 'performance')).toMatchObject({ family: 'department', view: 'performance' });
+    expect(pnlChoiceOf('forecast', null)).toMatchObject({ family: 'department', view: 'forecast' });
     expect(pnlChoiceOf('changesum', null)).toBeNull();
-    for (const [tab, family] of [['pnl', 'overall'], ['departments', 'department']] as const) {
-      expect(pnlFamilyOf(reportOfAccountingTab(tab, false)!.id), tab).toBe(family);
-    }
+    expect(pnlFamilyOf(reportOfAccountingTab('departments', false)!.id)).toBe('department');
   });
 
-  test('on the Forecast P&L: its view on in the Overall P&L', () => {
+  test('on the Forecast P&L: its view on in the Department P&L', () => {
     auth.access = new Set(ALL);
     at('/scm/forecast', <ReportShell report="forecast"><p>body</p></ReportShell>);
-    expect(within(picker()).getByText('Overall P&L')).toBeTruthy();
+    expect(within(picker()).getByText('Department P&L')).toBeTruthy();
     expect(pressed()).toEqual(['Forecast']);
+    expect(href(views(), 'Performance')).toBe('/scm/accounting?tab=departments&dbasis=performance');
     fireEvent.click(toggle('Actual'));
     expect(address()).toBe('/scm/accounting?tab=pnlviews&views=actual%2Cforecast');
   });
@@ -320,23 +320,19 @@ describe('two P&Ls, Overall and Department, each with its views Actual | Perform
   test('with no dates in the address the views carry the range picked earlier in the tab, never the bare default', () => {
     window.sessionStorage.setItem('fin-report-range', JSON.stringify({ from: '2026-07-01', to: '2026-09-30' }));
     auth.access = new Set(ALL);
-    at('/scm/accounting?tab=pnl', <ReportShell report="pnl"><p>body</p></ReportShell>);
+    at('/scm/accounting?tab=departments', <ReportShell report="departments"><p>body</p></ReportShell>);
     fireEvent.click(toggle('Forecast'));
     expect(address()).toBe('/scm/accounting?tab=pnlviews&views=actual%2Cforecast&from=2026-07-01&to=2026-09-30');
   });
 
   test('a reader is offered only the views they may open — one view is no picker; a report that is not a P&L has none', () => {
-    at('/scm/accounting?tab=pnl', <ReportShell report="pnl"><p>body</p></ReportShell>);
-    expect(screen.queryByRole('navigation', { name: 'P&L views' })).toBeNull();
-    cleanup();
     at('/scm/accounting?tab=logistics', <ReportShell report="logistics"><p>body</p></ReportShell>);
     expect(screen.queryByRole('navigation', { name: 'P&L views' })).toBeNull();
     cleanup();
     auth.access = new Set(['scm.finance', 'scm.finance.forecast']);
     at('/scm/forecast', <ReportShell report="forecast"><p>body</p></ReportShell>);
     const nav = screen.getByRole('navigation', { name: 'Reports' });
-    expect(within(nav).getAllByRole('link', { name: 'Overall P&L' }).map((a) => a.getAttribute('href'))).toEqual(['/scm/forecast', '/scm/forecast']);
-    expect(within(nav).queryAllByRole('link', { name: 'Department P&L' })).toHaveLength(0);
+    expect(within(nav).getAllByRole('link', { name: 'Department P&L' }).map((a) => a.getAttribute('href'))).toEqual(['/scm/forecast', '/scm/forecast']);
     expect(screen.queryByRole('navigation', { name: 'P&L views' })).toBeNull();
   });
 
@@ -347,7 +343,7 @@ describe('two P&Ls, Overall and Department, each with its views Actual | Perform
       const r = !lit ? { left: 0, right: 200 } : this.textContent === 'Forecast' ? { left: 380, right: 460 } : { left: -90, right: -40 };
       return { ...r, top: 0, bottom: 26, width: r.right - r.left, height: 26, x: r.left, y: 0, toJSON: () => r } as DOMRect;
     });
-    const tree = (report: 'forecast' | 'pnl') => (
+    const tree = (report: 'forecast' | 'departments') => (
       <MemoryRouter initialEntries={['/scm/forecast']}>
         <Routes><Route path="*" element={<ReportShell report={report}><p>body</p></ReportShell>} /></Routes>
       </MemoryRouter>
@@ -356,9 +352,9 @@ describe('two P&Ls, Overall and Department, each with its views Actual | Perform
       const { rerender } = render(tree('forecast'));
       const track = views();
       expect(track.scrollLeft).toBe(260);
-      rerender(tree('pnl'));
+      rerender(tree('departments'));
       expect(track.scrollLeft).toBe(170);
-      rerender(tree('pnl'));
+      rerender(tree('departments'));
       expect(track.scrollLeft).toBe(170);
     } finally {
       box.mockRestore();
@@ -373,7 +369,7 @@ describe('two P&Ls, Overall and Department, each with its views Actual | Perform
         <InPlaceOfReport><section aria-label="Layout · P&L">the editor</section></InPlaceOfReport>
       </>
     );
-    at('/scm/accounting?tab=pnl', <ReportShell report="pnl"><Report /></ReportShell>);
+    at('/scm/accounting?tab=departments', <ReportShell report="departments"><Report /></ReportShell>);
     await waitFor(() => expect(screen.getByRole('region', { name: 'Layout · P&L' })).toBeTruthy());
     expect(picker().parentElement!.className).toMatch(/asideNow/);
   });
@@ -425,20 +421,20 @@ describe('the header and the shared pieces', () => {
         {editing && <InPlaceOfReport><section aria-label="Layout · P&L">the editor</section></InPlaceOfReport>}
       </>
     );
-    const { rerender } = at('/scm/accounting?tab=pnl', <ReportShell report="pnl"><Report editing={false} /></ReportShell>);
+    const { rerender } = at('/scm/accounting?tab=bs', <ReportShell report="bs"><Report editing={false} /></ReportShell>);
     const header = screen.getByRole('heading', { level: 1 }).closest('.sticky') as HTMLElement;
     await waitFor(() => expect(within(header).getByRole('button', { name: 'Mine' })).toBeTruthy());
     const body = screen.getByText('the statement').closest('[data-report-body]')!;
     expect(body.className).not.toMatch(/asideNow/);
 
-    rerender(<MemoryRouter initialEntries={['/scm/accounting?tab=pnl']}><Routes><Route path="*" element={<ReportShell report="pnl"><Report editing /></ReportShell>} /></Routes></MemoryRouter>);
+    rerender(<MemoryRouter initialEntries={['/scm/accounting?tab=bs']}><Routes><Route path="*" element={<ReportShell report="bs"><Report editing /></ReportShell>} /></Routes></MemoryRouter>);
     await waitFor(() => expect(screen.getByRole('region', { name: 'Layout · P&L' })).toBeTruthy());
     expect(screen.getByRole('region', { name: 'Layout · P&L' }).closest('[data-report-body]')).toBeNull();
     expect(screen.getByText('the statement').closest('[data-report-body]')!.className).toMatch(/asideNow/);
     expect(within(header).getByRole('button', { name: 'Mine' }).closest('div')!.className).toMatch(/asideNow/);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('P&L');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(ACCOUNTING_TAB_TITLES.bs);
 
-    rerender(<MemoryRouter initialEntries={['/scm/accounting?tab=pnl']}><Routes><Route path="*" element={<ReportShell report="pnl"><Report editing={false} /></ReportShell>} /></Routes></MemoryRouter>);
+    rerender(<MemoryRouter initialEntries={['/scm/accounting?tab=bs']}><Routes><Route path="*" element={<ReportShell report="bs"><Report editing={false} /></ReportShell>} /></Routes></MemoryRouter>);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Layout · P&L' })).toBeNull());
     expect(screen.getByText('the statement').closest('[data-report-body]')!.className).not.toMatch(/asideNow/);
   });
