@@ -72,6 +72,10 @@ const fmtMoney = (centi: number, currency = 'MYR'): string => fmtMoneySen(centi,
 const PV_LIST_STORAGE_KEY = 'pv-list.layout.v1';
 const LIST_CAP = 500;
 
+const byNumber = (a: PaymentVoucherRow, b: PaymentVoucherRow): number => String(a.pv_number).localeCompare(String(b.pv_number));
+const byDateThenNumber = (a: PaymentVoucherRow, b: PaymentVoucherRow): number =>
+  String(a.voucher_date ?? '').localeCompare(String(b.voucher_date ?? '')) || byNumber(a, b);
+
 const notesOf = (r: PaymentVoucherRow): string => (r.notes ?? '').trim();
 const descriptionOf = (r: PaymentVoucherRow): string => (r.description_text ?? '').trim();
 const forOf = (r: PaymentVoucherRow): string => {
@@ -198,7 +202,7 @@ export const PaymentVouchers = () => {
        ran in TICK order once gave the 28/04 vouchers 001/002 and the 21/04 ones
        003–006. Tick order is the operator's mouse; the date is the paper's. */
     const targets = [...(kind === 'prepare' ? prepareTargets : kind === 'check' ? checkTargets : approveTargets)]
-      .sort((a, b) => String(a.voucher_date ?? '').localeCompare(String(b.voucher_date ?? '')) || String(a.pv_number).localeCompare(String(b.pv_number)));
+      .sort(byDateThenNumber);
     if (targets.length === 0) return;
     if (kind !== 'prepare') {
       const verb = kind === 'check' ? 'Check' : 'Approve & post';
@@ -410,13 +414,13 @@ export const PaymentVouchers = () => {
       ),
       searchValue: (r) => r.pv_number,
       exportValue: (r) => r.pv_number,
-      sortFn: (a, b) => a.pv_number.localeCompare(b.pv_number),
+      sortFn: byNumber,
     },
     {
       key: 'voucher_date', label: 'Date', width: 110, sortable: true,
       accessor: (r) => fmtDateOrDash(r.voucher_date),
       searchValue: (r) => r.voucher_date ?? '',
-      sortFn: (a, b) => String(a.voucher_date ?? '').localeCompare(String(b.voucher_date ?? '')),
+      sortFn: byDateThenNumber,
       filterType: 'date', dateValue: (r) => r.voucher_date,
     },
     {

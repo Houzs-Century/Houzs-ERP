@@ -1091,6 +1091,7 @@ const PvFilesCard = ({ pvId, canWrite, locked, cancelled }: { pvId: string; canW
       emptyNote="No files attached. The bill or quotation goes here and prints with the voucher; one opened from Scan bills attaches its scans by itself."
       removeBody="The stored file is deleted, and the voucher's history records who removed which file. Once the voucher is approved, its files stay."
       attachAriaLabel="Attach voucher files"
+      takesOffice
       uploading={upload.isPending} removing={remove.isPending}
       onUpload={(file) => upload.mutateAsync({ pvId, file })}
       onRemove={(fileId) => remove.mutateAsync({ pvId, fileId })}

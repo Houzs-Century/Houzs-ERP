@@ -69,6 +69,7 @@ import { pgrestIn } from './pgrest-in-list';
 import { timed } from '../../lib/step-timing';
 import { isDocumentHeld } from './document-hold';
 import { resolveLineWarehouseId, type SoWarehouseMasters } from './so-warehouse';
+import { customerContacted } from './contacted-orders';
 import { bindHardBoundBatches, batchColumnTarget, heldQtyOf, loadHardBoundBatchInputs, type BatchBind, type HardBoundBatchInputs } from './hard-bound-batch-binding';
 import { releaseSlicesOfDeadSoLines } from './release-so-po-allocations';
 
@@ -230,9 +231,9 @@ async function runSoStockAllocation(
     };
   }
   try {
-    const { data: orderRows, error: orderError } = await paginateAll<{ doc_no: string; status: string; on_hold: boolean | null; created_at: string; customer_delivery_date: string | null; amended_delivery_date: string | null; company_id: number | null; processing_date: string | null; sales_location: string | null; customer_state: string | null }>((from, to) => sb
+    const { data: orderRows, error: orderError } = await paginateAll<{ doc_no: string; status: string; on_hold: boolean | null; created_at: string; customer_delivery_date: string | null; amended_delivery_date: string | null; company_id: number | null; processing_date: string | null; sales_location: string | null; customer_state: string | null; delivery_message_status: string | null }>((from, to) => sb
       .from('mfg_sales_orders')
-      .select(`doc_no, status, created_at, customer_delivery_date, amended_delivery_date, company_id, on_hold, sales_location, customer_state, ${SO_PROCESSING_DATE_COLUMN}`)
+      .select(`doc_no, status, created_at, customer_delivery_date, amended_delivery_date, company_id, on_hold, sales_location, customer_state, delivery_message_status, ${SO_PROCESSING_DATE_COLUMN}`)
       .not('status', 'in', SO_TERMINAL_STATES_PGREST)
       .order('customer_delivery_date',  { ascending: true, nullsFirst: false })
       .order('created_at',              { ascending: true })
@@ -244,6 +245,7 @@ async function runSoStockAllocation(
       company_id: number | null;
       processing_date: string | null;
       sales_location?: string | null; customer_state?: string | null;
+      delivery_message_status?: string | null;
     }>;
     if (orders.length === 0) return { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0 };
     const orderByDoc = new Map(orders.map((o) => [o.doc_no, o]));
@@ -320,7 +322,7 @@ async function runSoStockAllocation(
       .in('doc_no', batch)
       .eq('cancelled', false)
       .range(from, to));
-    const LINE_COLS = 'id, doc_no, item_code, item_group, variants, qty, warehouse_id, stock_status, stock_qty_ready';
+    const LINE_COLS = 'id, doc_no, item_code, item_group, variants, qty, warehouse_id, stock_status, stock_qty_ready, line_delivery_date, line_delivery_date_overridden';
     const missingBatchCol = (m: string | undefined) => /allocated_batch_no|column .* does not exist/i.test(m ?? '');
     let { data: lineRows, error: lineError } = await readLines(`${LINE_COLS}, allocated_batch_no`);
     if (lineError && missingBatchCol(lineError.message)) {
@@ -331,6 +333,7 @@ async function runSoStockAllocation(
       id: string; doc_no: string; item_code: string; item_group: string | null;
       variants: VariantAttrs | null; qty: number; warehouse_id: string | null;
       stock_status: string; stock_qty_ready: number | null;
+      line_delivery_date?: string | null; line_delivery_date_overridden?: boolean | null;
       allocated_batch_no?: string | null;
     }>;
     if (lines.length === 0) return { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0 };
@@ -479,7 +482,7 @@ async function runSoStockAllocation(
         itemCode: l.item_code,
         category: serviceCodes.has(l.item_code) ? 'SERVICE' : null,
       })) continue;
-      const remaining = Number(l.qty ?? 0) - (deliveredBySoItem.get(l.id) ?? 0);
+      const remaining = Number(l.qty ?? 0) - (deliveredBySoItem.get(l.id) ?? 0) + (returnedBySoItem.get(l.id) ?? 0);
       if (remaining <= 0) continue;
       const variant_key = computeVariantKey(l.item_group ?? null, l.variants ?? null);
       const whId = lineWarehouseOf(l);
@@ -508,12 +511,25 @@ async function runSoStockAllocation(
     const FAR_FUTURE = '9999-12-31';
     const effDate = (o?: { customer_delivery_date: string | null; amended_delivery_date: string | null }): string =>
       (o ? effectiveSoDelivery(o) : null) ?? '';
+    const lineById = new Map(lines.map((l) => [l.id, l]));
+    const rankDate = (id: string, docNo: string): string => {
+      const o = orderByDoc.get(docNo);
+      if (!o) return '';
+      const l = lineById.get(id);
+      if (companyByDoc.get(docNo) !== HARD_BOUND_COMPANY_ID || !l) return effDate(o);
+      return effectiveSoDelivery({
+        line_delivery_date: l.line_delivery_date ?? null,
+        line_delivery_date_overridden: l.line_delivery_date_overridden ?? null,
+        amended_delivery_date: o.amended_delivery_date,
+        customer_delivery_date: o.customer_delivery_date,
+      }) ?? '';
+    };
     const stampKey = (v: unknown): string =>
       v instanceof Date ? v.toISOString() : String(v ?? '');
     needs.sort((a, b) => {
       const A = orderByDoc.get(a.doc_no); const B = orderByDoc.get(b.doc_no);
-      const ad = effDate(A) || FAR_FUTURE;
-      const bd = effDate(B) || FAR_FUTURE;
+      const ad = rankDate(a.id, a.doc_no) || FAR_FUTURE;
+      const bd = rankDate(b.id, b.doc_no) || FAR_FUTURE;
       if (ad !== bd) return ad.localeCompare(bd);
       if (a.doc_no !== b.doc_no) return a.doc_no.localeCompare(b.doc_no);
       const ac = stampKey(A?.created_at);
@@ -552,6 +568,8 @@ async function runSoStockAllocation(
        and accessories are common stock: pooling them is correct and is what
        the floor already expects, so they must NOT be diverted. */
     const isC1 = (docNo: string): boolean => companyByDoc.get(docNo) === HARD_BOUND_COMPANY_ID;
+    const contactedDoc = (docNo: string): boolean =>
+      customerContacted(companyByDoc.get(docNo) ?? null, orderByDoc.get(docNo)?.delivery_message_status ?? null);
     const boundNeeds = needs.filter((n) => isHardBoundLine(n.group, n.item_code));
     const c2BoundIds = new Set([
       ...boundNeeds.filter((n) => !isC1(n.doc_no)).map((n) => n.id),
@@ -606,13 +624,14 @@ async function runSoStockAllocation(
         lines: c1Bound
           .filter((n) => !allocGated.has(n.doc_no) && warehouseCanPromise(n.whId, nonSellingIds))
           .map((n) => {
-            const o = orderByDoc.get(n.doc_no);
             return {
-              id: n.id, docNo: n.doc_no, deliveryDate: o ? effectiveSoDelivery(o) : null,
+              id: n.id, docNo: n.doc_no, deliveryDate: rankDate(n.id, n.doc_no) || null,
               itemCode: n.item_code, variantKey: n.vk, warehouseId: n.whId, need: n.need,
               ownBatches: ownBatchesOf(n.id), currentBatch: n.curBatch,
-              heldQty: heldQtyOf(n.current, n.curReady),
+              heldQty: heldQtyOf(n.current, n.curReady, contactedDoc(n.doc_no)),
               poQty: poQtyOf(n.id),
+              migratedQty: hbInputs?.migratedBySoItem.get(n.id)?.qty ?? 0,
+              migratedBatch: hbInputs?.migratedBySoItem.get(n.id)?.poNumber ?? null,
             };
           }),
         lots: hbInputs.lots,
@@ -644,22 +663,16 @@ async function runSoStockAllocation(
         left -= take;
       }
     }
-    /* STICKY POOL (owner 2026-12-02, both companies): a pooled line already
-       READY / PARTIAL keeps its units across sweeps; FIFO ranks only the
-       demand not yet allocated, so an older order keyed in later waits for new
-       goods instead of taking them. The line still loses them when it changes
-       (qty, variant, warehouse: its bucket moves), when the goods leave (the
-       bucket shrinks), or when it is cancelled (it leaves `needs`). */
-    const stickyGot = new Map<string, number>();
+    const heldGot = new Map<string, number>();
     for (const n of needs) {
       if (targetById.has(n.id) || allocGated.has(n.doc_no) || !warehouseCanPromise(n.whId, nonSellingIds)) continue;
-      if (companyByDoc.get(n.doc_no) === HARD_BOUND_COMPANY_ID && isHardBoundLine(n.group, n.item_code)) continue;
-      const keep = Math.min(heldQtyOf(n.current, n.curReady), n.need);
+      if (isC1(n.doc_no) && isHardBoundLine(n.group, n.item_code)) continue;
+      const keep = Math.min(heldQtyOf(n.current, n.curReady, contactedDoc(n.doc_no)), n.need);
       const avail = remaining.get(n.bucket) ?? 0;
       const take = Math.min(keep, avail);
       if (take <= 0) continue;
       remaining.set(n.bucket, avail - take);
-      stickyGot.set(n.id, take);
+      heldGot.set(n.id, take);
     }
     for (const n of needs) {
       if (targetById.has(n.id)) continue;
@@ -688,7 +701,7 @@ async function runSoStockAllocation(
         targetById.set(n.id, { status: 'PENDING', qtyReady: 0 });
         continue;
       }
-      const pre = stickyGot.get(n.id) ?? 0;
+      const pre = heldGot.get(n.id) ?? 0;
       const avail = remaining.get(n.bucket) ?? 0;
       const take = Math.max(0, Math.min(avail, n.need - pre));
       if (take > 0) remaining.set(n.bucket, avail - take);
@@ -709,9 +722,8 @@ async function runSoStockAllocation(
       }
       const orderedSets = [...setLines.values()].sort((ga, gb) => {
         const a = ga[0]!; const b = gb[0]!;
-        const A = orderByDoc.get(a.doc_no); const B = orderByDoc.get(b.doc_no);
-        const ad = effDate(A) || FAR_FUTURE;
-        const bd = effDate(B) || FAR_FUTURE;
+        const ad = rankDate(a.id, a.doc_no) || FAR_FUTURE;
+        const bd = rankDate(b.id, b.doc_no) || FAR_FUTURE;
         if (ad !== bd) return ad.localeCompare(bd);
         return a.doc_no.localeCompare(b.doc_no);
       });
@@ -725,12 +737,12 @@ async function runSoStockAllocation(
           sets: [...setLines.entries()]
             .filter(([, g]) => isC1(g[0]!.doc_no) && !allocGated.has(g[0]!.doc_no) && warehouseCanPromise(g[0]!.whId, nonSellingIds))
             .map(([key, g]) => {
-              const o = orderByDoc.get(g[0]!.doc_no);
               return {
-                key, docNo: g[0]!.doc_no, deliveryDate: o ? effectiveSoDelivery(o) : null, warehouseId: g[0]!.whId,
+                key, docNo: g[0]!.doc_no, deliveryDate: rankDate(g[0]!.id, g[0]!.doc_no) || null, warehouseId: g[0]!.whId,
                 lines: g.map((s) => ({
                   id: s.id, itemCode: s.item_code, variantKey: s.variant_key, need: s.need,
-                  ownBatches: ownBatchesOf(s.id), currentBatch: s.curBatch, heldQty: heldQtyOf(s.current, s.curReady),
+                  ownBatches: ownBatchesOf(s.id), currentBatch: s.curBatch,
+                  heldQty: heldQtyOf(s.current, s.curReady, contactedDoc(s.doc_no)),
                   poQty: poQtyOf(s.id),
                 })),
               };

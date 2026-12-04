@@ -313,6 +313,7 @@ function RequestFiles({ request, canWrite, approver }: { request: ProductRequest
       emptyNote="No file yet — attach the supplier's quotation, a photo or a drawing (image or PDF)."
       removeBody="The file leaves this request."
       attachAriaLabel="Attach a file"
+      takesOffice={false}
       uploading={upload.isPending}
       removing={remove.isPending}
       onUpload={(file) => upload.mutateAsync({ id: request.id, file })}

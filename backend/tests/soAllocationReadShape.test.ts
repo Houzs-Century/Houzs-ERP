@@ -15,7 +15,7 @@
  *   2. it computes exactly the SAME allocation (the constraint). The fixture
  *      carries every case the inverted reads could have broken: a line already
  *      fully delivered, a DRAFT delivery order that must not count, a returned
- *      delivery that does NOT re-open a line (2990-0011), a bound PO with stock received, a bound PO
+ *      delivery that re-opens a Houzs line (owner 2026-12-03, 2A), a bound PO with stock received, a bound PO
  *      with nothing received, a cancelled SO line, and a DO line hanging off a
  *      CANCELLED sales order that must never be read at all.
  *
@@ -38,6 +38,8 @@ const RELATIONSHIPS: Relationship[] = [
   /* The binder's linked-PO count (owner 2026-12-02) embeds the PO header, and a slice's PO line. */
   { child: 'purchase_order_items', childCol: 'purchase_order_id', parent: 'purchase_orders', parentCol: 'id' },
   { child: 'purchase_order_item_allocations', childCol: 'purchase_order_item_id', parent: 'purchase_order_items', parentCol: 'id' },
+  /* The binder's migrated-receipt read (owner 2026-12-03, 甲) embeds the GRN header. */
+  { child: 'grn_items', childCol: 'grn_id', parent: 'grns', parentCol: 'id' },
 ];
 
 const SO_COUNT = 300;
@@ -109,7 +111,7 @@ function fixture() {
       { id: 'DOI-1', so_item_id: 'SO-0000-mat', qty: 1, delivery_order_id: 'DO-LIVE' },
       // A DRAFT DO has not shipped. It must not shrink SO-0001's remaining.
       { id: 'DOI-2', so_item_id: 'SO-0001-mat', qty: 1, delivery_order_id: 'DO-DRAFT' },
-      // Delivered then returned -> not owed again (2990-0011), takes no stock.
+      // Delivered then returned -> owed again for Houzs (owner 2026-12-03, 2A), takes stock.
       { id: 'DOI-3', so_item_id: 'SO-0002-mat', qty: 1, delivery_order_id: 'DO-LIVE' },
       // Hangs off a CANCELLED sales order: must never be read.
       { id: 'DOI-DEAD', so_item_id: 'SO-DEAD-mat', qty: 1, delivery_order_id: 'DO-LIVE' },
@@ -158,8 +160,8 @@ describe('SO stock-allocation sweep — read shape', () => {
     // a DRAFT DO delivered nothing -> the line still needs stock, and gets it
     expect(status('SO-0001-mat')).toBe('READY');
     expect(ready('SO-0001-mat')).toBe(1);
-    // delivered then returned -> not re-opened, never allocated
-    expect(status('SO-0002-mat')).toBe('PENDING');
+    // delivered then returned -> owed again (Houzs, 2A), allocated like any open line
+    expect(status('SO-0002-mat')).toBe('READY');
     // bound mode: received against its own PO, with an empty pooled bucket
     expect(status('SO-0003-bed')).toBe('READY');
     // a PO with nothing received changes nothing
@@ -172,8 +174,8 @@ describe('SO stock-allocation sweep — read shape', () => {
     // service lines never carry stock
     expect(status('SO-0005-svc')).toBe('PENDING');
 
-    // 298 mattress lines (SO-0000's is delivered, SO-0002's came back) + one bound bedframe
-    expect(result.linesFlipped).toBe(SO_COUNT - 2 + 1);
+    // 299 mattress lines (SO-0000's is delivered; SO-0002's came back and is owed again) + one bound bedframe
+    expect(result.linesFlipped).toBe(SO_COUNT - 1 + 1);
     // no order becomes ship-ready while its sofa line is PENDING
     expect(result.ordersAdvanced).toBe(0);
     expect(result.ordersRegressed).toBe(0);
@@ -227,6 +229,8 @@ describe('SO stock-allocation sweep — read shape', () => {
        company-wide, so neither grows with the order book. */
     /* 22 since 2026-12-02 (3A): the embedded PO-receipt read is gone for an
        all-company-1 book; it runs only when a company-2 linked line exists. */
-    expect(db.totalReads()).toBe(22);
+    /* 23 since 2026-12-03 (甲): one grn_items read for the received linked PO
+       lines, to find receipts made by a migrated (AutoCount mirror) GRN. */
+    expect(db.totalReads()).toBe(23);
   });
 });

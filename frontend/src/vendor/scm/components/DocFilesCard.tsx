@@ -7,7 +7,8 @@
 // the server refuses too) and a CLOSED one takes no more (attach hidden).
 // sort_no = attach order = the order printing appends the files. View
 // streams the bytes through the Worker (authed) into a blob tab — there is
-// no public URL to leak.
+// no public URL to leak. An Excel / Word file (the voucher keeps those,
+// `takesOffice`) downloads under its own name instead: no browser shows it.
 // ----------------------------------------------------------------------------
 
 import { useState } from 'react';
@@ -17,7 +18,7 @@ import { fmtDate } from '../../../../../shared/src/vendor/shared/format';
 import { useConfirm } from './ConfirmDialog';
 import { useNotify } from './NotifyDialog';
 import { fileToBase64, PV_FILE_ACCEPT, type PvFile, type PvFilePayload } from '../lib/payment-voucher-queries';
-import { docFileMime } from '../lib/doc-file-mime';
+import { docFileMime, OFFICE_FILE_ACCEPT, officeKind } from '../lib/doc-file-mime';
 import styles from '../../../pages/scm-v2/SalesOrderDetail.module.css';
 import { openLoadedTab } from '../../../lib/openLoadedTab';
 
@@ -30,6 +31,7 @@ export type DocFilesCardProps = {
   emptyNote: string;
   removeBody: string;
   attachAriaLabel: string;
+  takesOffice: boolean;
   uploading: boolean;
   removing: boolean;
   onUpload: (file: PvFilePayload) => Promise<unknown>;
@@ -40,19 +42,31 @@ export type DocFilesCardProps = {
 const fmtSize = (bytes: number): string =>
   bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
+const saveAs = (url: string, fileName: string): void => {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // eslint-disable-next-line houzs/no-imperative-timers -- the blob must outlive the click: revoking at once can cancel the download
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+};
+
 export const DocFilesCard = ({
-  files, canWrite, locked, closed, lockedNote, emptyNote, removeBody, attachAriaLabel, uploading, removing, onUpload, onRemove, openUrl,
+  files, canWrite, locked, closed, lockedNote, emptyNote, removeBody, attachAriaLabel, takesOffice, uploading, removing, onUpload, onRemove, openUrl,
 }: DocFilesCardProps) => {
   const notify = useNotify();
   const askConfirm = useConfirm();
   const [viewingId, setViewingId] = useState<string | null>(null);
 
-  const view = async (fileId: string, fileName: string) => {
-    setViewingId(fileId);
+  const view = async (f: PvFile) => {
+    setViewingId(f.id);
     try {
-      await openLoadedTab(async () => (await openUrl(fileId)).url, 60_000);
+      if (officeKind(f.mime)) saveAs((await openUrl(f.id)).url, f.file_name);
+      else await openLoadedTab(async () => (await openUrl(f.id)).url, 60_000);
     } catch (e) {
-      void notify({ title: `Couldn't open ${fileName}`, body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
+      void notify({ title: `Couldn't open ${f.file_name}`, body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
     } finally {
       setViewingId(null);
     }
@@ -86,7 +100,7 @@ export const DocFilesCard = ({
         {canWrite && !closed && (
           <label style={{ fontSize: 'var(--fs-12)', color: 'var(--c-orange)', cursor: 'pointer', fontWeight: 600 }}>
             📎 {uploading ? 'Attaching…' : 'Attach file'}
-            <input type="file" multiple accept={PV_FILE_ACCEPT}
+            <input type="file" multiple accept={takesOffice ? `${PV_FILE_ACCEPT},${OFFICE_FILE_ACCEPT}` : PV_FILE_ACCEPT}
               aria-label={attachAriaLabel} style={{ display: 'none' }}
               disabled={uploading}
               onChange={(e) => { void onPick(e.target.files); e.target.value = ''; }} />
@@ -106,10 +120,10 @@ export const DocFilesCard = ({
                 <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--fg-muted)', width: 18, textAlign: 'right' }}>{f.sort_no}</span>
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.file_name}</span>
                 <span style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-12)', whiteSpace: 'nowrap' }}>
-                  {f.mime === 'application/pdf' ? 'PDF' : 'image'} · {fmtSize(f.size_bytes)} · {fmtDate(f.created_at)}
+                  {officeKind(f.mime) ?? (f.mime === 'application/pdf' ? 'PDF' : 'image')} · {fmtSize(f.size_bytes)} · {fmtDate(f.created_at)}
                 </span>
-                <Button variant="secondary" size="sm" disabled={viewingId === f.id} onClick={() => void view(f.id, f.file_name)}>
-                  {viewingId === f.id ? 'Opening…' : 'View'}
+                <Button variant="secondary" size="sm" disabled={viewingId === f.id} onClick={() => void view(f)}>
+                  {viewingId === f.id ? 'Opening…' : officeKind(f.mime) ? 'Download' : 'View'}
                 </Button>
                 {canWrite && !locked && !closed && (
                   <button type="button" aria-label={`Remove ${f.file_name}`} disabled={removing}

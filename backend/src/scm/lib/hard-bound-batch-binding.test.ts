@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { bindHardBoundBatches, batchColumnTarget, freeBatchKey, type BindLine, type BatchLot } from './hard-bound-batch-binding';
+import { bindHardBoundBatches, batchColumnTarget, freeBatchKey, migratedReceiptsOf, type BindLine, type BatchLot, type MigratedReceiptRow } from './hard-bound-batch-binding';
 
 const line = (id: string, over: Partial<BindLine> = {}): BindLine => ({
   id, docNo: `SO-${id}`, deliveryDate: '2026-12-01', itemCode: 'BF', variantKey: 'fabriccode=red', warehouseId: 'W1',
-  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, ...over,
+  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, migratedQty: 0, migratedBatch: null, ...over,
 });
 const lot = (batchNo: string, qty: number, over: Partial<BatchLot> = {}): BatchLot => ({
   warehouseId: 'W1', itemCode: 'BF', variantKey: 'fabriccode=red', batchNo, qty, receivedAt: '2026-10-01', ...over,
@@ -151,5 +151,57 @@ describe('an SA / STK document batch is pooled uncapped, never a line\'s own', (
     expect(out.get('a')).toMatchObject({ qtyReady: 2, batchNo: SA });
     expect(out.get('b')).toMatchObject({ qtyReady: 2, batchNo: SA });
     expect([out.get('a')?.via, out.get('b')?.via]).not.toContain('own');
+  });
+});
+
+/* Owner 2026-12-03 (甲): "PO 收了 GR 就代表收货了". A migrated (AutoCount mirror)
+   GRN posts no movement, so no lot of the line's batch ever exists; its received
+   units still cover the line (HC-SO-011850 / HC-PO-008887). */
+describe('migrated goods receipts cover the own line', () => {
+  test('a line whose own PO came in on a migrated GRN is ready with no lot', () => {
+    const out = bindPo({ lines: [line('a', { need: 2, migratedQty: 2, migratedBatch: 'HC-PO-008887' })], lots: [], freeCap: new Map() });
+    expect(out.get('a')).toEqual({ qtyReady: 2, batchNo: 'HC-PO-008887', via: 'own' });
+  });
+
+  test('it covers only what own lots leave, never past the need', () => {
+    const out = bindPo({
+      lines: [line('a', { need: 2, ownBatches: ['PO-1'], migratedQty: 5, migratedBatch: 'PO-1' })],
+      lots: [lot('PO-1', 1)],
+      freeCap: new Map(),
+    });
+    expect(out.get('a')).toEqual({ qtyReady: 2, batchNo: 'PO-1', via: 'own' });
+  });
+
+  test('a covered line takes nothing from the pool', () => {
+    const out = bindPo({
+      lines: [line('a', { deliveryDate: '2026-11-01', migratedQty: 1, migratedBatch: 'PO-M' }), line('b', { deliveryDate: '2026-11-02' })],
+      lots: [lot('', 1, { batchNo: null })],
+      freeCap: new Map(),
+    });
+    expect(out.get('a')?.qtyReady).toBe(1);
+    expect(out.get('b')?.qtyReady).toBe(1);
+  });
+
+  test('batchColumnTarget leaves the stored batch alone for a migrated cover', () => {
+    expect(batchColumnTarget({ qtyReady: 1, batchNo: 'PO-M', via: 'own' }, { ownBatches: [], currentBatch: null })).toBeUndefined();
+  });
+});
+
+describe('migratedReceiptsOf', () => {
+  const vk = new Map([['L1', 'fabriccode=red'], ['L2', 'fabriccode=red']]);
+  const row = (over: Partial<MigratedReceiptRow> = {}): MigratedReceiptRow => ({
+    soItemId: 'L1', poNumber: 'HC-PO-1', poStatus: 'RECEIVED', grnStatus: 'POSTED', qtyAccepted: 1, poVariantKey: 'fabriccode=red', ...over,
+  });
+  test('sums posted receipts per line', () => {
+    expect(migratedReceiptsOf([row(), row({ qtyAccepted: 2 })], vk).get('L1')).toEqual({ qty: 3, poNumber: 'HC-PO-1' });
+  });
+  test('skips a cancelled GRN, a cancelled PO, another variant and a line not asked for', () => {
+    const out = migratedReceiptsOf([
+      row({ grnStatus: 'CANCELLED' }),
+      row({ poStatus: 'CANCELLED' }),
+      row({ soItemId: 'L2', poVariantKey: 'fabriccode=blue' }),
+      row({ soItemId: 'L9' }),
+    ], vk);
+    expect(out.size).toBe(0);
   });
 });
