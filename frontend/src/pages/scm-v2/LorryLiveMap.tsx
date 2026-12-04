@@ -37,7 +37,7 @@ function KmCostCells({ kc }: { kc: LorryKmCost | undefined }) {
 /** `embedded`: shown inside Coverage & Fleet or Fleet Health (owner 2026-11-08), which carry their own header. */
 export function LorryLiveMap({ embedded }: { embedded: boolean }) {
   const q = useLorryPositions(true);
-  const positions = q.data ?? [];
+  const positions = useMemo(() => q.data ?? [], [q.data]);
   const kmCost = new Map((useLorryKmCost().data ?? []).map((k) => [k.lorry_id, k]));
   const mapsKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
   const roads = useLorryRoadTracks(mapsKey ? positions.map((p) => p.lorry_id) : [], todayMY());
@@ -47,7 +47,7 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
     [roadsKey, positions],
   );
 
-  const markers: LiveMarker[] = positions.map((p) => ({
+  const markers: LiveMarker[] = useMemo(() => positions.map((p) => ({
     location: {
       tripId: p.lorry_id,
       driverId: null,
@@ -59,18 +59,18 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
     },
     label: p.plate,
     stale: isStale(p),
-  }));
+  })), [positions]);
 
   return (
     <div>
       {embedded ? (
-        <p className="text-[13px] text-ink-muted">GPS trackers (Velocity and iTrack), updated every 5 min. Grey line: where each lorry drove today, along the roads. Lorries with no tracker, or no position in 24 h, are not shown.</p>
+        <p className="text-[13px] text-ink-muted">GPS trackers (Velocity and iTrack), updated every 5 min. Grey line: where each lorry drove today, along the roads. The number on a pin is the # in the table below; click a pin to see the lorry. Lorries with no tracker, or no position in 24 h, are not shown.</p>
       ) : (
         <PageHeader
           dense
           eyebrow="Delivery · TMS"
           title="Lorry Live Map"
-          description="GPS trackers (Velocity and iTrack), updated every 5 min. Grey line: where each lorry drove today, along the roads. Lorries with no tracker, or no position in 24 h, are not shown."
+          description="GPS trackers (Velocity and iTrack), updated every 5 min. Grey line: where each lorry drove today, along the roads. The number on a pin is the # in the table below; click a pin to see the lorry. Lorries with no tracker, or no position in 24 h, are not shown."
         />
       )}
       <div className={embedded ? 'space-y-4 pt-3' : 'space-y-4 p-4'}>
@@ -93,6 +93,7 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
               <table className="w-full text-[13px]">
                 <thead className="bg-surface-dim text-left text-[11px] uppercase tracking-wide text-ink-muted">
                   <tr>
+                    <th className="px-3 py-2" title="The number on the map pin">#</th>
                     <th className="px-3 py-2">Lorry</th>
                     <th className="px-3 py-2">Last seen</th>
                     <th className="px-3 py-2">Speed</th>
@@ -103,8 +104,11 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {positions.map((p) => (
+                  {positions.map((p, i) => (
                     <tr key={p.lorry_id} className="border-t border-border">
+                      <td className="px-3 py-2">
+                        <span className={`grid h-6 w-6 place-items-center rounded-full text-[12px] font-bold text-white ${isStale(p) ? 'bg-[#d97706]' : 'bg-[#2563eb]'}`}>{i + 1}</span>
+                      </td>
                       <td className="px-3 py-2 font-semibold text-ink">{p.plate}</td>
                       <td className={isStale(p) ? 'px-3 py-2 text-amber-600 dark:text-amber-300' : 'px-3 py-2 text-ink-secondary'}>
                         {ago(p.recorded_at)}

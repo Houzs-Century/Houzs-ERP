@@ -39,7 +39,7 @@ export function vehiclePositionsFrom(locations: TripLocation[], runs: RunOfLorry
   }
   const out = new Map<string, VehiclePosition>();
   for (const run of runs) {
-    const t = isToday && run.status.toUpperCase() === "IN_PROGRESS" && run.lorry ? trackerByLorry.get(run.lorry.id) ?? null : null;
+    const t = isToday && run.status.toUpperCase() !== "CANCELLED" && run.lorry ? trackerByLorry.get(run.lorry.id) ?? null : null;
     const p = newest.get(run.id) ?? null;
     const fresh = t != null && now - Date.parse(t.recorded_at) <= TRACKER_FRESH_MS;
     const base = { key: run.lorry?.id ?? run.id, lorryId: run.lorry?.id ?? null, tripId: run.id, label: run.lorry?.plate ?? run.driver?.name ?? "Lorry" };
