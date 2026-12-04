@@ -1,4 +1,5 @@
-/* The Overall P&L's views side by side (owner 2026-11-25: 一张表并排). Pinned:
+/* The company's P&L views side by side, All departments of the Department P&L (owner 2026-11-25:
+   一张表并排; 2026-12-04: the Overall P&L moved under the Department P&L). Pinned:
    one table on the P&L's rows, a column per view named in the address (each
    with its % of its own sales), then the difference — Actual less Forecast —
    on every line a view names; an old link's Performance left out (owner
@@ -66,7 +67,7 @@ const draw = (search: string) => {
     </MemoryRouter>,
   );
 };
-const table = () => screen.findByRole('table', { name: 'Overall P&L, views side by side' });
+const table = () => screen.findByRole('table', { name: 'All departments, views side by side' });
 const rowText = (t: HTMLElement, text: string) => within(t).getAllByRole('row').find((r) => r.textContent.includes(text))?.textContent ?? '';
 const heads = (t: HTMLElement) => within(t).getAllByRole('columnheader').map((h) => h.textContent);
 
