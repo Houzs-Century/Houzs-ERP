@@ -25,6 +25,7 @@ import { poVariantGaps, poVariantCheckFailedBody, poVariantConfirmRefusal, poWar
 import { VALID_CURRENCIES, VALID_KINDS } from '../lib/purchase-doc-vocab';
 import { resolveMaintenanceConfigForSupplier, poVariantPricingInput } from '../lib/po-pricing';
 import { readMfgProductBindings } from '../lib/supplier-bindings';
+import { supplierSkuFlags, editedLineName, type SupplierSkuFlagLine } from '../lib/po-line-supplier-sku-flag';
 import { loadOutstandingSoLines } from '../lib/outstanding-so-lines'; import { readFailure, readFailureError } from '../lib/read-failure';
 import { poHasDownstream } from '../lib/downstream-lock';
 import { claimPoVersion, poVersionRaced, poVersionRefusal } from '../lib/po-version';
@@ -744,6 +745,7 @@ mfgPurchaseOrders.get('/:id', async (c) => {
     }
   } catch { }
 
+  const skuFlags = await supplierSkuFlags(supabase, { supplierId: ((purchaseOrder as Record<string, unknown>).supplier_id as string | null | undefined) ?? null, companyId: activeCompanyId(c) ?? null, lines: itemRows as unknown as SupplierSkuFlagLine[] });
   const items = itemRows.map((it) => {
     const soId = it.so_item_id as string | null;
     const so = soId ? soLineById.get(soId) ?? null : null;
@@ -755,6 +757,7 @@ mfgPurchaseOrders.get('/:id', async (c) => {
       allocations: allocationsMap.get(it.id) ?? [],
       so_doc_no: soId ? soDocByItem.get(soId) ?? null : null,
       so_drift,
+      supplier_sku_flag: skuFlags.get(it.id) ?? null,
     };
   });
 
@@ -2263,6 +2266,9 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
 
   const editedGroup = await editedLineGroup(sb, co.companyId ?? null, prev, it);
   if (editedGroup !== undefined) it.itemGroup = editedGroup;
+  const lineSupplier = it.itemCode === undefined ? null : await scopeToCompanyId(sb.from('purchase_orders').select('supplier_id').eq('id', poId), co.companyId).maybeSingle();
+  const editedName = await editedLineName(sb, { companyId: co.companyId ?? null, supplierId: ((lineSupplier?.data as { supplier_id?: string | null } | null)?.supplier_id) ?? null, prev, body: it });
+  if (editedName !== undefined) it.materialName = editedName;
   const updates: Record<string, unknown> = {
     qty, unit_price_sen: unit, discount_sen: discount, line_total_sen: lineTotal,
   };

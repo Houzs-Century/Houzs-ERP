@@ -1,5 +1,6 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { supplierSkuFlagText } from "../../vendor/scm/lib/po-supplier-sku-flag";
 import { funnelTicked } from "../../hooks/useServerColumnFunnels";
 import { conditionDateRange } from "../../components/dataTableConditionFilters";
 import { purchaseOrderRowMenu } from "./row-menus";
@@ -554,6 +555,11 @@ export function DetailDrawer({
                               Remark
                             </span>{" "}
                             {diningRemark}
+                          </div>
+                        )}
+                        {l.supplier_sku_flag && (
+                          <div data-testid="po-line-sku-flag" className="mt-1 rounded border border-err/30 bg-err/5 px-1.5 py-1 text-[10.5px] font-semibold text-err">
+                            {supplierSkuFlagText(l.supplier_sku_flag)}
                           </div>
                         )}
                         {showDrift && l.so_drift && (
