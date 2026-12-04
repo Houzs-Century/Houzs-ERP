@@ -1,4 +1,6 @@
 
+import { lotFreeQty, type HoldGuard } from './hard-bound-lot-hold';
+
 /** One open FIFO lot for a single (warehouse, product, variant) bucket. The
  *  caller has already filtered to the OUT's warehouse + item_code + variant_key
  *  (both consumers key on all three); batchNo is what the exact-batch pass keys on. */
@@ -24,7 +26,11 @@ function fifo(a: OutLot, b: OutLot): number {
   return a.lotId < b.lotId ? -1 : a.lotId > b.lotId ? 1 : 0;
 }
 
-function consume(lots: OutLot[], need: number, batchNo: string | null): { cost: number; taken: number } {
+/** The ship guard of a company-1 DO OUT (20261204T1200): its plain-FIFO pass
+ *  takes a lot only up to lotFreeQty. `itemCode` is the bucket's. */
+export type OutHoldGuard = HoldGuard & { itemCode: string };
+
+function consume(lots: OutLot[], need: number, batchNo: string | null, guard: OutHoldGuard | null): { cost: number; taken: number } {
   let remaining = need;
   let cost = 0;
   let taken = 0;
@@ -32,7 +38,9 @@ function consume(lots: OutLot[], need: number, batchNo: string | null): { cost: 
     if (remaining <= 0) break;
     if (lot.qtyRemaining <= 0) continue;
     if (batchNo !== null && lot.batchNo !== batchNo) continue;
-    const take = Math.min(lot.qtyRemaining, remaining);
+    const free = guard ? lotFreeQty(lot, lots, guard.itemCode, guard) : lot.qtyRemaining;
+    const take = Math.min(free, remaining);
+    if (take <= 0) continue;
     lot.qtyRemaining -= take;
     cost += take * lot.unitCostSen;
     taken += take;
@@ -49,10 +57,14 @@ function consume(lots: OutLot[], need: number, batchNo: string | null): { cost: 
  *     the 0195 fallback consumes the residual via plain product+variant FIFO
  *     (fn_consume_fifo, any batch).
  *   - batchNo == null → plain product+variant FIFO only (unchanged pre/post 0195).
+ *   - guard != null (a company-1 DO OUT, 20261204T1200): the plain pass is
+ *     fn_consume_fifo_unheld: a lot another sales order's live hard binding holds
+ *     gives only its free qty. The exact-batch pass is unchanged. null for every
+ *     other OUT (company 2, non-DO).
  *
  * qty is a positive count (the OUT stores it positive; the trigger uses ABS()).
  */
-export function planOutConsume(qty: number, batchNo: string | null, lots: OutLot[]): OutConsumeResult {
+export function planOutConsume(qty: number, batchNo: string | null, lots: OutLot[], guard: OutHoldGuard | null): OutConsumeResult {
   const absQty = Math.abs(qty);
   const lotsAfter = lots.map((l) => ({ ...l })).sort(fifo);
 
@@ -61,17 +73,17 @@ export function planOutConsume(qty: number, batchNo: string | null, lots: OutLot
   let usedFallback = false;
 
   if (batchNo !== null) {
-    const batchPass = consume(lotsAfter, absQty, batchNo);
+    const batchPass = consume(lotsAfter, absQty, batchNo, null);
     cost += batchPass.cost;
     short = absQty - batchPass.taken;
     if (short > 0) {
       usedFallback = true;
-      const plainPass = consume(lotsAfter, short, null);
+      const plainPass = consume(lotsAfter, short, null, guard);
       cost += plainPass.cost;
       short -= plainPass.taken;
     }
   } else {
-    const plainPass = consume(lotsAfter, absQty, null);
+    const plainPass = consume(lotsAfter, absQty, null, guard);
     cost += plainPass.cost;
     short = absQty - plainPass.taken;
   }

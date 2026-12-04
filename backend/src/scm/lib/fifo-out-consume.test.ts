@@ -17,7 +17,7 @@ describe('planOutConsume — MAKOTO false-short (the divergence the fix closes)'
       lot('GRN-010', 2, 53000, 'PO_A', '2026-07-13T00:00:00.000Z'),
       lot('GRN-017', 2, 54000, 'PO_B', '2026-07-20T00:00:00.000Z'),
     ];
-    const r = planOutConsume(1, 'PO_DRIFT', lots);
+    const r = planOutConsume(1, 'PO_DRIFT', lots, null);
 
     expect(r.usedFallback).toBe(true);
     expect(r.qtyShort).toBe(0);
@@ -38,8 +38,8 @@ describe('planOutConsume — MAKOTO false-short (the divergence the fix closes)'
     ];
     const receivedQty = 5;
 
-    const ship1 = planOutConsume(1, 'PO_A', opening);
-    const ship2 = planOutConsume(1, 'PO_DRIFT', ship1.lotsAfter);
+    const ship1 = planOutConsume(1, 'PO_A', opening, null);
+    const ship2 = planOutConsume(1, 'PO_DRIFT', ship1.lotsAfter, null);
 
     const totalOutQty = 1 + 1;
     const totalConsumed = ship1.qtyConsumed + ship2.qtyConsumed;
@@ -56,7 +56,7 @@ describe('planOutConsume — MAKOTO false-short (the divergence the fix closes)'
       lot('GRN-010', 2, 53000, 'PO_A', '2026-07-13T00:00:00.000Z'),
       lot('GRN-017', 2, 54000, 'PO_B', '2026-07-20T00:00:00.000Z'),
     ];
-    const r = planOutConsume(3, 'PO_DRIFT', lots);
+    const r = planOutConsume(3, 'PO_DRIFT', lots, null);
     expect(r.usedFallback).toBe(true);
     expect(r.qtyConsumed).toBe(3);
     expect(r.qtyShort).toBe(0);
@@ -69,7 +69,7 @@ describe('planOutConsume — MAKOTO false-short (the divergence the fix closes)'
       lot('GRN-010', 1, 53000, 'PO_A', '2026-07-13T00:00:00.000Z'),
       lot('GRN-017', 3, 54000, 'PO_B', '2026-07-20T00:00:00.000Z'),
     ];
-    const r = planOutConsume(2, 'PO_A', lots);
+    const r = planOutConsume(2, 'PO_A', lots, null);
     expect(r.usedFallback).toBe(true);
     expect(r.qtyConsumed).toBe(2);
     expect(r.qtyShort).toBe(0);
@@ -83,7 +83,7 @@ describe('planOutConsume — correctly-matched OUTs are UNCHANGED', () => {
       lot('GRN-010', 5, 53000, 'PO_A'),
       lot('GRN-017', 5, 54000, 'PO_B'),
     ];
-    const r = planOutConsume(3, 'PO_A', lots);
+    const r = planOutConsume(3, 'PO_A', lots, null);
     expect(r.usedFallback).toBe(false);
     expect(r.qtyConsumed).toBe(3);
     expect(r.qtyShort).toBe(0);
@@ -98,7 +98,7 @@ describe('planOutConsume — correctly-matched OUTs are UNCHANGED', () => {
       lot('L1', 4, 10000, null, '2026-07-10T00:00:00.000Z'),
       lot('L2', 4, 11000, null, '2026-07-12T00:00:00.000Z'),
     ];
-    const r = planOutConsume(6, null, lots);
+    const r = planOutConsume(6, null, lots, null);
     expect(r.usedFallback).toBe(false);
     expect(r.qtyConsumed).toBe(6);
     expect(r.qtyShort).toBe(0);
@@ -109,7 +109,7 @@ describe('planOutConsume — correctly-matched OUTs are UNCHANGED', () => {
 
 describe('planOutConsume — a GENUINE short is never silently dropped', () => {
   test('no open stock at all: qtyShort reflects the whole qty, left for 0154 retro-cost', () => {
-    const r = planOutConsume(4, 'PO_A', []);
+    const r = planOutConsume(4, 'PO_A', [], null);
     expect(r.qtyConsumed).toBe(0);
     expect(r.qtyShort).toBe(4);
     expect(r.totalCostSen).toBe(0);
@@ -117,7 +117,7 @@ describe('planOutConsume — a GENUINE short is never silently dropped', () => {
 
   test('a real oversell (some stock, not enough) costs what is present and shorts the rest', () => {
     const lots = [lot('L1', 2, 50000, null)];
-    const r = planOutConsume(5, 'PO_A', lots);
+    const r = planOutConsume(5, 'PO_A', lots, null);
     expect(r.usedFallback).toBe(true);
     expect(r.qtyConsumed).toBe(2);
     expect(r.qtyShort).toBe(3);

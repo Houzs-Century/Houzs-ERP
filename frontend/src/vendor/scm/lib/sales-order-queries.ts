@@ -272,7 +272,7 @@ export type SoPayment = {
   /* `converted` = money moved from another order (docs/bugs/0927/0931) — or,
      with a NEGATIVE amount, a MIRROR: money that left this order (owner
      2026-09-16), following the converted row it became or the refund voucher. */
-  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'converted';
+  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'voucher' | 'converted';
   converted_from_so_doc_no?: string | null;
   converted_to_so_doc_no?: string | null;
   mirror_of_payment_id?: string | null;

@@ -95,6 +95,8 @@ describe('tender mapping', () => {
     expect(tenderLabel('merchant')).toBe('Merchant');
     expect(tenderLabel('installment')).toBe('Installment');
     expect(tenderLabel('transfer')).toBe('Online');
+    /* A fair organiser's voucher is its own method (owner 2026-12-04). */
+    expect(tenderLabel('voucher')).toBe('Voucher');
   });
   test('unknown / empty → null (dropped, never mislabelled)', () => {
     expect(tenderLabel('cheque')).toBeNull();
@@ -106,16 +108,18 @@ describe('tender mapping', () => {
       { method: 'cash', amount_sen: 1000 },
       { method: 'cash', amount_sen: 500 },
       { method: 'transfer', amount_sen: 2000 },
+      { method: 'voucher', amount_sen: 300 },
       { method: 'cheque', amount_sen: 9999 },
     ]);
-    expect(split).toEqual({ Cash: 1500, Merchant: 0, Installment: 0, Online: 2000 });
+    expect(split).toEqual({ Cash: 1500, Merchant: 0, Installment: 0, Online: 2000, Voucher: 300 });
   });
   test('paymentMethodsUsed returns distinct labels in canonical order', () => {
     expect(paymentMethodsUsed([
       { method: 'transfer', amount_sen: 1 },
+      { method: 'voucher', amount_sen: 1 },
       { method: 'cash', amount_sen: 1 },
       { method: 'cash', amount_sen: 1 },
-    ])).toEqual(['Cash', 'Online']);
+    ])).toEqual(['Cash', 'Online', 'Voucher']);
   });
 });
 
@@ -277,8 +281,8 @@ describe('resolveDateWindow — month + from/to AND-ing', () => {
 describe('summaries', () => {
   test('summarizeSo aggregates money + tender + below-deposit', () => {
     const s = summarizeSo([
-      { amount_sen: 100000, selling_sen: 70000, service_rev_sen: 30000, total_so_cost_sen: 50000, goods_cost_sen: 35000, balance_sen: 40000, below_deposit: true, deposit_by_tender: { Cash: 10000, Merchant: 0, Installment: 0, Online: 0 } },
-      { amount_sen: 50000, selling_sen: 50000, service_rev_sen: 0, total_so_cost_sen: 20000, goods_cost_sen: 20000, balance_sen: 0, below_deposit: false, deposit_by_tender: { Cash: 0, Merchant: 5000, Installment: 0, Online: 0 } },
+      { amount_sen: 100000, selling_sen: 70000, service_rev_sen: 30000, total_so_cost_sen: 50000, goods_cost_sen: 35000, balance_sen: 40000, below_deposit: true, deposit_by_tender: { Cash: 10000, Merchant: 0, Installment: 0, Online: 0, Voucher: 2000 } },
+      { amount_sen: 50000, selling_sen: 50000, service_rev_sen: 0, total_so_cost_sen: 20000, goods_cost_sen: 20000, balance_sen: 0, below_deposit: false, deposit_by_tender: { Cash: 0, Merchant: 5000, Installment: 0, Online: 0, Voucher: 0 } },
     ]);
     expect(s.orders).toBe(2);
     expect(s.total_amount_sen).toBe(150000);
@@ -289,7 +293,7 @@ describe('summaries', () => {
     expect(s.total_margin_sen).toBe(65000);
     expect(s.margin_pct).toBeCloseTo((65000 / 120000) * 100);
     expect(s.below_deposit_count).toBe(1);
-    expect(s.tender_totals).toEqual({ Cash: 10000, Merchant: 5000, Installment: 0, Online: 0 });
+    expect(s.tender_totals).toEqual({ Cash: 10000, Merchant: 5000, Installment: 0, Online: 0, Voucher: 2000 });
   });
   test('summarizeDo computes cost delta', () => {
     const s = summarizeDo([

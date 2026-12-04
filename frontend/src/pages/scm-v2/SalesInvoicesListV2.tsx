@@ -81,6 +81,7 @@ import { salesInvoicePrintChain } from "../../lib/printChain";
 import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
 import { OVERDUE_CLASS, isPastDue } from '../../lib/tableHighlight';
 import { todayMyt } from "../../vendor/scm/lib/dates";
+import { myStateLabel } from "../../vendor/scm/lib/canonical-state";
 
 
 type SiRow = {
@@ -1339,9 +1340,9 @@ export function SalesInvoicesListV2() {
       width: "130px",
       defaultHidden: true,
       disableSort: true,
-      getValue: (r) => r.customer_state ?? "",
+      getValue: (r) => myStateLabel(r.customer_state),
       render: (r) => (
-        <span className="text-[12.5px] text-ink-secondary">{r.customer_state || "—"}</span>
+        <span className="text-[12.5px] text-ink-secondary">{myStateLabel(r.customer_state) || "—"}</span>
       ),
     },
     {

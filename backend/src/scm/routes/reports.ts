@@ -28,6 +28,8 @@ import {
   type DoCostLine, type SiGoodsLine,
 } from '../lib/fair-report';
 import type { AuthUser } from '../../services/auth';
+import { stateOrTerms } from '../lib/state-filter';
+import { myStateLabel } from '../lib/canonical-state';
 
 const gateReportFinance = (
   c: Parameters<typeof canViewScmFinance>[0],
@@ -607,7 +609,7 @@ async function fetchFairSos(
     let q = sb.from('mfg_sales_orders').select(FAIR_SO_COLS).not('status', 'in', '(DRAFT,CANCELLED)');
     if (filters.project != null) q = q.eq('project_id', filters.project);
     if (filters.venue)       q = q.eq('venue', filters.venue);
-    if (filters.state)       q = q.eq('customer_state', filters.state);
+    if (filters.state)       q = q.or(stateOrTerms('customer_state', filters.state, 'is').join(','));
     if (filters.salesperson) q = q.eq('salesperson_id', filters.salesperson);
     if (batch) q = q.in('doc_no', batch);
     if (from) q = q.gte('so_date', from);
@@ -730,7 +732,7 @@ function fairDims(
   return {
     venue: h.venue,
     venue_id: h.venue_id,
-    state: h.customer_state,
+    state: myStateLabel(h.customer_state) || null,
     project_id: h.project_id,
     project: proj?.name ?? null,
     project_start_date: proj?.start_date ?? null,

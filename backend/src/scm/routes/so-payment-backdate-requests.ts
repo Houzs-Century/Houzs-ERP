@@ -338,7 +338,7 @@ paymentBackdateInbox.post('/:id/approve', async (c: AnyCtx) => {
   const { payment, errorMessage } = await recordSoPaymentRow(sb, {
     docNo: r.so_doc_no,
     paidAt: String(r.paid_at).slice(0, 10),
-    method: r.method as 'merchant' | 'transfer' | 'cash' | 'installment',
+    method: r.method as 'merchant' | 'transfer' | 'cash' | 'installment' | 'voucher',
     merchantProvider: r.merchant_provider,
     installmentMonths: r.installment_months,
     onlineType: r.online_type,

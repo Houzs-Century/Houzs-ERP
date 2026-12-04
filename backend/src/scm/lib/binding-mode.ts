@@ -18,3 +18,14 @@ export const HARD_BOUND_COMPANY_ID = 1;
 export function variantTrackedCompany(companyId: number | null | undefined): boolean {
   return companyId != null && companyId !== HARD_BOUND_COMPANY_ID;
 }
+
+/** True for a company whose stock writes join a canonically equal bucket and
+ *  whose readers compare bucket keys canonically: one physical spec = one
+ *  bucket. Every resolved company, Houzs included (the FIFO trigger matches
+ *  variant_key exactly, so `legheight=default` beside no legheight split one
+ *  PO's IN from its own DO's OUT). This is about the key STRING only: it never
+ *  makes company 1 pick stock by spec; hard binding (batch_no /
+ *  allocated_batch_no) still decides whose goods they are. */
+export function canonicalBucketCompany(companyId: number | null | undefined): boolean {
+  return companyId != null;
+}
