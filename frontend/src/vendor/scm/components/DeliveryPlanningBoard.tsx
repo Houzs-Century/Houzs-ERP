@@ -5,6 +5,7 @@ import { useUpdateTrip } from '../lib/trips-queries';
 import { buildVariantSummary, fmtSen, fmtDate, fmtDateOrDash, fmtDateTime } from '@2990s/shared';
 import { formatPhone } from '@2990s/shared/phone';
 import { DataGridCompat, type GridColumn, type GridContextMenuItem } from '../../../components/DataGridCompat';
+import type { DataTableViewHandle } from '../../../components/dataTableTypes';
 import { useConfirm } from './ConfirmDialog';
 import { useNotify } from './NotifyDialog';
 import { crewSaveFailed } from '../lib/crew-save-error';
@@ -702,6 +703,8 @@ export type DeliveryPlanningBoardProps = {
   emptyMessage?: string;
   layoutPresets?: LayoutSeed[];
   onApplyLayoutPreset?: (presetId: string) => void;
+  viewBridge?: (handle: DataTableViewHandle) => void;
+  viewsBar?: ReactNode;
   initialRowLimit?: number;
   /* Drag-to-reorder the board rows (owner 2026-09-26): called with the new order
      of the displayed rows. Passed only by the main Delivery Planning page, whose
@@ -756,6 +759,8 @@ export function DeliveryPlanningBoard({
   defaultSort,
   layoutPresets,
   onApplyLayoutPreset,
+  viewBridge,
+  viewsBar,
   initialRowLimit,
   onRowReorder,
   resetFilters,
@@ -1497,6 +1502,7 @@ export function DeliveryPlanningBoard({
 
   return (
     <div className="space-y-4">
+      {viewsBar}
       {stateTabs && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border pb-0.5">
           {([{ key: 'ALL' as const, label: 'All' },
@@ -1660,6 +1666,7 @@ export function DeliveryPlanningBoard({
         }}
         layoutPresets={layoutPresets}
         onApplyLayoutPreset={onApplyLayoutPreset}
+        viewBridge={viewBridge}
         initialRowLimit={initialRowLimit}
         onRowReorder={onRowReorder}
         /* Drag over the Total Amount / Balance cells to add them up, like Excel

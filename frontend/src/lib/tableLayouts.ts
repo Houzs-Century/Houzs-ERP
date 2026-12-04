@@ -100,6 +100,17 @@ export interface LayoutSeed {
   layout: StoredLayout;
 }
 
+/** A saved view's filters (owner 2026-12-02), stored beside its columns. */
+export interface SavedViewFilters {
+  page: Record<string, string>;
+  sort: { key: string; dir: "asc" | "desc" } | null;
+  funnels: Record<string, string[]>;
+  search: string;
+}
+
+/** `viewFilters`: filters of the user's named rows that are views, by row id; a
+ *  named row with no entry is a columns-only layout saved before views existed.
+ *  `activeViews`: the view last opened on each table, in the active company. */
 export interface TableLayoutsSnapshot {
   ready: boolean;
   companies: LayoutCompany[];
@@ -110,6 +121,8 @@ export interface TableLayoutsSnapshot {
   defaultNames: Record<string, Record<string, string>>;
   myLayouts: Record<string, NamedLayout[]>;
   sharedLayouts: Record<string, NamedLayout[]>;
+  viewFilters: Partial<Record<number, SavedViewFilters>>;
+  activeViews: Partial<Record<string, string>>;
   epoch: number;
 }
 
@@ -123,6 +136,8 @@ const EMPTY: TableLayoutsSnapshot = {
   defaultNames: {},
   myLayouts: {},
   sharedLayouts: {},
+  viewFilters: {},
+  activeViews: {},
   epoch: 0,
 };
 
@@ -278,8 +293,47 @@ interface LayoutsResponse {
   defaults?: Record<string, Record<string, StoredLayout>>;
   defaultNames?: Record<string, Record<string, string>>;
   mine?: Record<string, { layout: StoredLayout; updatedAt: string | null }>;
-  myLayouts?: Record<string, Array<{ id: number; name: string; layout: StoredLayout }>>;
+  myLayouts?: Record<
+    string,
+    Array<{ id: number; name: string; layout: StoredLayout; filters?: SavedViewFilters | null }>
+  >;
   sharedLayouts?: Record<string, Array<{ id: number; name: string; layout: StoredLayout }>>;
+  activeViews?: Record<string, string>;
+}
+
+function collectViewFilters(raw: LayoutsResponse["myLayouts"]): Record<number, SavedViewFilters> {
+  const out: Record<number, SavedViewFilters> = {};
+  for (const list of Object.values(raw ?? {})) {
+    if (!Array.isArray(list)) continue;
+    for (const l of list) {
+      if (l.filters && Number.isFinite(Number(l.id))) out[Number(l.id)] = normalizeFilters(l.filters);
+    }
+  }
+  return out;
+}
+
+export function normalizeFilters(raw: unknown): SavedViewFilters {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const page: Record<string, string> = {};
+  if (r.page && typeof r.page === "object") {
+    for (const [k, v] of Object.entries(r.page as Record<string, unknown>)) {
+      if (typeof v === "string") page[k] = v;
+    }
+  }
+  const sortRaw = r.sort as { key?: unknown; dir?: unknown } | null | undefined;
+  const sort =
+    sortRaw && typeof sortRaw.key === "string" && (sortRaw.dir === "asc" || sortRaw.dir === "desc")
+      ? { key: sortRaw.key, dir: sortRaw.dir as "asc" | "desc" }
+      : null;
+  const funnels: Record<string, string[]> = {};
+  if (r.funnels && typeof r.funnels === "object") {
+    for (const [k, v] of Object.entries(r.funnels as Record<string, unknown>)) {
+      if (!Array.isArray(v)) continue;
+      const values = v.filter((x): x is string => typeof x === "string");
+      if (values.length > 0) funnels[k] = values;
+    }
+  }
+  return { page, sort, funnels, search: typeof r.search === "string" ? r.search : "" };
 }
 
 function normalizeNamed(
@@ -375,6 +429,8 @@ export async function hydrateTableLayouts(): Promise<void> {
       defaultNames: res.defaultNames ?? {},
       myLayouts: normalizeNamed(res.myLayouts),
       sharedLayouts: normalizeNamed(res.sharedLayouts),
+      viewFilters: collectViewFilters(res.myLayouts),
+      activeViews: res.activeViews ?? {},
       defaults: Object.fromEntries(
         Object.entries(res.defaults ?? {}).map(([cid, tables]) => [
           cid,
@@ -602,4 +658,74 @@ export function makeLayoutShareActions(
     unshare: (id) =>
       id.startsWith("shared:") ? deleteSharedLayout(tableKey, id.slice("shared:".length)) : Promise.resolve(),
   };
+}
+
+/** Save what is on screen as a NEW view: columns and filters together. Any
+ *  signed-in user manages their own views (owner 2026-12-02). */
+export async function createView(
+  tableKey: string,
+  name: string,
+  layout: StoredLayout,
+  filters: SavedViewFilters,
+): Promise<NamedLayout> {
+  const res = await api.post<{ view: NamedLayout }>(
+    `/api/table-layouts/${encodeURIComponent(tableKey)}/views`,
+    { name, layout, filters },
+  );
+  const created: NamedLayout = { id: Number(res.view.id), name: res.view.name, layout };
+  emit({ ...snapshot, viewFilters: { ...snapshot.viewFilters, [created.id]: filters } });
+  putMyLayouts(tableKey, [...(snapshot.myLayouts[tableKey] ?? []), created]);
+  return created;
+}
+
+/** Overwrite a view. With filters, a columns-only layout becomes a full view;
+ *  with null it stays columns-only (repairing an old layout). */
+export async function updateView(
+  tableKey: string,
+  id: number,
+  layout: StoredLayout,
+  filters: SavedViewFilters | null,
+): Promise<void> {
+  await api.put(`/api/table-layouts/${encodeURIComponent(tableKey)}/views/${id}`, { layout, filters });
+  const viewFilters = { ...snapshot.viewFilters };
+  if (filters) viewFilters[id] = filters;
+  else delete viewFilters[id];
+  emit({ ...snapshot, viewFilters });
+  putMyLayouts(
+    tableKey,
+    (snapshot.myLayouts[tableKey] ?? []).map((l) => (l.id === id ? { ...l, layout } : l)),
+  );
+}
+
+export async function renameView(tableKey: string, id: number, name: string): Promise<void> {
+  await api.patch(`/api/table-layouts/${encodeURIComponent(tableKey)}/views/${id}`, { name });
+  putMyLayouts(
+    tableKey,
+    (snapshot.myLayouts[tableKey] ?? []).map((l) => (l.id === id ? { ...l, name } : l)),
+  );
+}
+
+export async function deleteView(tableKey: string, id: number): Promise<void> {
+  await api.del(`/api/table-layouts/${encodeURIComponent(tableKey)}/views/${id}`);
+  const viewFilters = { ...snapshot.viewFilters };
+  delete viewFilters[id];
+  emit({ ...snapshot, viewFilters });
+  putMyLayouts(
+    tableKey,
+    (snapshot.myLayouts[tableKey] ?? []).filter((l) => l.id !== id),
+  );
+}
+
+/** Remember the view this user last opened on a table (null = none), so the
+ *  board reopens on it. `layout` only seeds a live row that does not exist yet. */
+export async function rememberActiveView(
+  tableKey: string,
+  ref: string | null,
+  layout: StoredLayout,
+): Promise<void> {
+  const activeViews = { ...snapshot.activeViews };
+  if (ref) activeViews[tableKey] = ref;
+  else delete activeViews[tableKey];
+  emit({ ...snapshot, activeViews });
+  await api.put(`/api/table-layouts/${encodeURIComponent(tableKey)}/active-view`, { ref, layout });
 }

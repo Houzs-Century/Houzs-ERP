@@ -29,6 +29,9 @@ import {
 } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { DELIVERY_PLANNING_LAYOUT_PRESETS, LAYOUT_PRESET_REGION } from '../../vendor/scm/lib/deliveryPlanningLayouts';
 import { RowColorModal } from './RowColorModal';
+import { ViewsBar, type ViewsPageFilters } from '../../components/ViewsBar';
+import { publishViewHandle } from '../../components/viewHandleStore';
+import { DELIVERY_STATE_LABEL } from '../../vendor/scm/lib/delivery-planning-queries';
 import { useDeliveryRowMarks, type RowMarkColour } from '../../vendor/scm/lib/delivery-row-mark';
 import { useBandedBoard, useBoardCounts, sumDelivered } from '../../vendor/scm/lib/delivery-board-bands';
 import { BoardLoadStatus, stillLoadingMessage } from '../../vendor/scm/components/BoardLoadStatus';
@@ -249,6 +252,31 @@ export const DeliveryPlanning = () => {
     next.delete('region');
     setParams(next, { replace: true });
   };
+
+  const regionsLoaded = bands.regions != null;
+  const viewFilters = useMemo<ViewsPageFilters>(() => {
+    const values: Record<string, string> = {};
+    if (activeState !== 'ALL') values.state = activeState;
+    if (activeRegion !== 'ALL') values.region = activeRegion;
+    return {
+      values,
+      labels: { state: 'State', region: 'Region' },
+      options: {
+        state: new Map(Object.entries(DELIVERY_STATE_LABEL)),
+        region: regionsLoaded
+          ? new Map(regionTabs.filter((r) => r.key !== 'ALL').map((r) => [r.key, r.label] as const))
+          : null,
+      },
+      apply: (next) => {
+        const merged = new URLSearchParams(params);
+        for (const key of ['state', 'region']) {
+          if (next[key]) merged.set(key, next[key]);
+          else merged.delete(key);
+        }
+        setParams(merged, { replace: true });
+      },
+    };
+  }, [activeState, activeRegion, regionsLoaded, regionTabs, params, setParams]);
 
   const fetchedOrders = bands.orders;
   const regionKeys = useMemo(() => new Set(regionTabs.map((r) => r.key)), [regionTabs]);
@@ -505,6 +533,8 @@ export const DeliveryPlanning = () => {
         emptyMessage={stillLoadingMessage(bands, 'No orders need delivering in this view.')}
         resetFilters={{ active: activeState !== 'ALL' || activeRegion !== 'ALL', onReset: resetView }}
         layoutPresets={DELIVERY_PLANNING_LAYOUT_PRESETS}
+        viewBridge={publishViewHandle}
+        viewsBar={<ViewsBar table="dg-delivery-planning-v2" page={viewFilters} />}
         onApplyLayoutPreset={(id) => {
           const region = LAYOUT_PRESET_REGION[id];
           if (region && regionKeys.has(region)) setRegion(region);
