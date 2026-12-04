@@ -165,6 +165,7 @@ export async function buildSoListRows(
         if (m === 'cash') label = 'Cash';
         else if (m === 'merchant') label = 'Card';
         else if (m === 'transfer') label = (p.online_type && p.online_type.trim()) ? p.online_type.trim() : 'Transfer';
+        else if (m === 'voucher') label = 'Voucher';
         else if (m === 'installment') label = 'Installment';
         else continue;
         let set = paymentMethods.get(p.so_doc_no);
@@ -301,6 +302,8 @@ export async function buildSoListRows(
       const primaryWh = firstWarehouseByDoc.get(docNo) ?? null;
       (r as Record<string, unknown>).warehouse_name = primaryWh ? (whName.get(primaryWh) ?? null) : null;
       const effectiveDD = (amendedDDByDoc.get(docNo) ?? null) ?? ((r as Record<string, unknown>).customer_delivery_date as string | null ?? null);
+      // Owner 2026-12-04 (HC-SO-006437): the list shows the scheduled date once planning sets one.
+      (r as Record<string, unknown>).amended_delivery_date = amendedDDByDoc.get(docNo) ?? null;
       (r as Record<string, unknown>).planning_state = derivePlanningState({
         storedOverride: overrideByDoc.get(docNo) ?? null,
         status: (r as Record<string, unknown>).status as string | null,

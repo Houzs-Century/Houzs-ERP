@@ -15,11 +15,15 @@
         (shared/variant-key.ts pickStockBucketKey), and its OUT consumes the
         goods that are actually there.
 
-   ONLY FOR A VARIANT-TRACKED COMPANY (binding-mode.ts). Company 1 binds lines
-   to their PO and does not pick stock by spec (owner 2026-11-10), so for it
-   every helper here returns exactly what the writer computed before this file:
-   `computeVariantKey(line.item_group, line.variants)`, no product read, no
-   bucket lookup, no own-bucket remap, no resync fold.
+   DECISION 2 APPLIES TO EVERY COMPANY (binding-mode.ts canonicalBucketCompany).
+   Company 1 too: its PO's GRN IN keyed `...|seatheight=30|special=x` and the
+   SO line's DO OUT keyed `...|seatheight=30|legheight=default|special=x` were
+   +1 and -1 in two buckets, the OUT never drew its own PO lot, and hard binding
+   by batch failed. Reusing the stocked string fixes the key only; it does not
+   make company 1 pick stock by spec (owner 2026-11-10) - hard binding
+   (batch_no / allocated_batch_no) still decides whose goods they are.
+   DECISION 1 (the product master's category) stays variant-tracked only
+   (binding-mode.ts variantTrackedCompany): company 1 keys from the line's group.
 
    The key itself is unchanged (`computeVariantKey`); only the CHOICE between
    it and an existing canonically equal string is new.
@@ -32,7 +36,7 @@ import { canonicalVariantKey, computeVariantKey, pickStockBucketKey, type Varian
 import { chunkIn } from './paginate-all';
 import { pgrestIn } from './pgrest-in-list';
 import { scopeToCompanyIdOrOpen } from './companyScope';
-import { variantTrackedCompany } from './binding-mode';
+import { canonicalBucketCompany, variantTrackedCompany } from './binding-mode';
 
 export type StockKeyLine = {
   item_code: string | null;
@@ -123,6 +127,15 @@ export async function loadBuckets(
   }
 }
 
+async function categoriesFor(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client without generated types; project-wide pattern
+  sb: any,
+  codes: readonly string[],
+  companyId: number | null,
+): Promise<Map<string, string>> {
+  return variantTrackedCompany(companyId) ? productCategoryMap(sb, codes, companyId) : new Map();
+}
+
 /**
  * The whole rule as one call: `const keyOf = await stockBucketKeyResolver(sb, co, lines)`,
  * then `keyOf(line)` for each of those lines (any line with the same code and warehouse works).
@@ -133,17 +146,26 @@ export async function stockBucketKeyResolver(
   companyId: number | null,
   lines: readonly StockKeyLine[],
 ): Promise<(line: StockKeyLine) => string> {
-  if (!variantTrackedCompany(companyId)) {
+  if (!canonicalBucketCompany(companyId)) {
     return (line) => computeVariantKey(line.item_group, (line.variants ?? null) as VariantAttrs | null);
   }
   const codes = lines.map((l) => String(l.item_code ?? ''));
   const whs = lines.map((l) => l.warehouse_id).filter((w): w is string => !!w);
   const [cats, rows] = await Promise.all([
-    productCategoryMap(sb, codes, companyId),
+    categoriesFor(sb, codes, companyId),
     loadBuckets(sb, codes, whs, companyId),
   ]);
   const buckets = groupBuckets(rows);
-  return (line) => stockBucketKeyFor(line, cats, buckets);
+  if (variantTrackedCompany(companyId)) return (line) => stockBucketKeyFor(line, cats, buckets);
+  return (line) => {
+    const key = stockBucketKeyFor(line, cats, buckets);
+    if (line.warehouse_id) {
+      const k = `${line.warehouse_id}::${String(line.item_code ?? '').trim()}`;
+      const list = buckets.get(k) ?? [];
+      if (!list.some((b) => (b.variantKey ?? '') === key)) buckets.set(k, [...list, { variantKey: key, qty: 0 }]);
+    }
+    return key;
+  };
 }
 
 /**
@@ -172,7 +194,7 @@ export async function loadOwnBucketKeys(
   movementType: 'IN' | 'OUT',
   companyId: number | null,
 ): Promise<Map<string, string> | null> {
-  if (!variantTrackedCompany(companyId)) return null;
+  if (!canonicalBucketCompany(companyId)) return null;
   const { data, error } = await scopeToCompanyIdOrOpen(sb.from('inventory_movements')
     .select('item_code, variant_key')
     .eq('source_doc_type', sourceDocType)
@@ -194,7 +216,7 @@ export function foldTargetsIntoOwnBuckets<T extends { variant_key: string; qty: 
   ownKeys: Iterable<string>,
   companyId: number | null,
 ): Map<string, T> {
-  if (!variantTrackedCompany(companyId)) return targets;
+  if (!canonicalBucketCompany(companyId)) return targets;
   const own = [...ownKeys];
   for (const [tk, t] of [...targets.entries()]) {
     if (own.includes(tk)) continue;
@@ -226,12 +248,12 @@ export async function resolveIncreaseKeys<L extends { item_code: string; item_gr
   warehouseId: string,
   lines: L[],
 ): Promise<L[]> {
-  if (!variantTrackedCompany(companyId)) return lines;
+  if (!canonicalBucketCompany(companyId)) return lines;
   const ups = lines.filter((l) => l.qty > 0);
   if (ups.length === 0) return lines;
   const codes = ups.map((l) => l.item_code);
   const [cats, rows] = await Promise.all([
-    productCategoryMap(sb, codes, companyId),
+    categoriesFor(sb, codes, companyId),
     loadBuckets(sb, codes, [warehouseId], companyId),
   ]);
   const buckets = groupBuckets(rows);
@@ -254,7 +276,7 @@ export async function stockBucketKeyOne(
   return (await stockBucketKeyResolver(sb, companyId, [line]))(line);
 }
 
-/** The document's own stored bucket for this line (variant-tracked company), else `computed`. */
+/** The document's own stored bucket for this line (any resolved company), else `computed`. */
 export async function ownDocBucketKey(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client without generated types; project-wide pattern
   sb: any,
@@ -265,17 +287,17 @@ export async function ownDocBucketKey(
   return ownBucketKey(await loadOwnBucketKeys(sb, doc.type, doc.id, doc.movement, doc.companyId), itemCode, computed);
 }
 
-/** Bucket equality for the company: canonical when variant-tracked, exact string otherwise. */
+/** Bucket equality for the company: canonical for a resolved company, exact string otherwise. */
 export function sameBucketFor(companyId: number | null, a: string, b: string): boolean {
-  return variantTrackedCompany(companyId) ? canonicalVariantKey(a) === canonicalVariantKey(b) : a === b;
+  return canonicalBucketCompany(companyId) ? canonicalVariantKey(a) === canonicalVariantKey(b) : a === b;
 }
 
-/** ownBucketKeyMap for a variant-tracked company; null (no remap) otherwise. */
+/** ownBucketKeyMap for a resolved company; null (no remap) otherwise. */
 export function ownBucketKeyMapFor(
   companyId: number | null,
   rows: ReadonlyArray<{ item_code: string; variant_key: string | null }>,
 ): Map<string, string> | null {
-  return variantTrackedCompany(companyId) ? ownBucketKeyMap(rows) : null;
+  return canonicalBucketCompany(companyId) ? ownBucketKeyMap(rows) : null;
 }
 
 /** A stored line row (snake_case) as a StockKeyLine for this warehouse. */
@@ -288,5 +310,5 @@ export function stockKeyLine(
 
 /** A stored key in the form buckets are compared in for this company. */
 export function bucketIdFor(companyId: number | null, vk: string | null): string {
-  return variantTrackedCompany(companyId) ? canonicalVariantKey(vk) : (vk ?? '');
+  return canonicalBucketCompany(companyId) ? canonicalVariantKey(vk) : (vk ?? '');
 }

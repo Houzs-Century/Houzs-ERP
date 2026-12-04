@@ -68,6 +68,7 @@ import {
 import { fetchDeliveryReturnExportRows } from "../../vendor/scm/lib/return-list-export";
 import { returnGridColumns, type ReturnColumnValues } from "./return-list-line-columns";
 import { todayMyt } from "../../vendor/scm/lib/dates";
+import { myStateLabel } from "../../vendor/scm/lib/canonical-state";
 
 
 type DrRow = {
@@ -1156,9 +1157,9 @@ export function DeliveryReturnsListV2() {
       label: "State",
       width: "130px",
       defaultHidden: true,
-      getValue: (r) => r.customer_state ?? "",
+      getValue: (r) => myStateLabel(r.customer_state),
       render: (r) => (
-        <span className="text-[12.5px] text-ink-secondary">{r.customer_state || "—"}</span>
+        <span className="text-[12.5px] text-ink-secondary">{myStateLabel(r.customer_state) || "—"}</span>
       ),
     },
     {

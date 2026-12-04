@@ -45,6 +45,7 @@ import { retryUnlessClientError } from '../../lib/retryPolicy';
 import { transferToColumnLabel } from "../../lib/convertScope";
 import { cancelledDocNoClass, cancelledRowClass } from '../../lib/scm';
 import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
 type SoPaymentRow = {
   id: string;
@@ -1383,8 +1384,8 @@ const buildAllColumns = (
   {
     key: 'customer_state', label: 'State', width: 130, sortable: true, groupable: true,
     defaultHidden: true,
-    accessor: (r) => r.customer_state ?? '',
-    searchValue: (r) => r.customer_state ?? '',
+    accessor: (r) => myStateLabel(r.customer_state),
+    searchValue: (r) => myStateLabel(r.customer_state),
   },
   {
     key: 'customer_country', label: 'Country', width: 110, sortable: true, groupable: true,

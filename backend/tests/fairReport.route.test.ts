@@ -21,6 +21,17 @@ class FakeQuery {
   select() { return this; }
   order() { return this; }
   eq(col: string, val: unknown) { this.preds.push((r) => String(r[col]) === String(val)); return this; }
+  /* `.or('col.ilike.A,col.ilike.B')` — the state filter matches every spelling. */
+  or(expr: string) {
+    const terms = expr.split(',').map((t) => {
+      const [col, op, ...rest] = t.split('.');
+      if (op !== 'ilike') throw new Error(`FakeQuery: unsupported .or(${op})`);
+      const pat = rest.join('.').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.');
+      return { col, re: new RegExp(`^${pat}$`, 'i') };
+    });
+    this.preds.push((r) => terms.some((t) => t.re.test(String(r[t.col] ?? ''))));
+    return this;
+  }
   in(col: string, vals: unknown[]) { const s = new Set(vals.map(String)); this.preds.push((r) => s.has(String(r[col]))); return this; }
   /* `.not(col,'in','(A,B)')` — the report's scope predicate since 2026-08-31
      (draft/cancelled out, every other status in). PostgREST spells the list
@@ -195,7 +206,7 @@ describe('stage=so', () => {
     expect(so1.order_form).toBe('OF-1');
     expect(so1.salesperson).toBe('Alice');
     expect(so1.project).toBe('KL Fair');
-    expect(so1.deposit_by_tender).toEqual({ Cash: 10000, Merchant: 0, Installment: 0, Online: 0 });
+    expect(so1.deposit_by_tender).toEqual({ Cash: 10000, Merchant: 0, Installment: 0, Online: 0, Voucher: 0 });
     expect(so1.payment_methods).toEqual(['Cash']);
     expect(so1.below_deposit).toBe(true);        // balance 40000, paid == deposit 10000
     // draft never appears
@@ -357,6 +368,12 @@ describe('filters narrow correctly', () => {
     const body = (await (await req(app, '/fair-report?stage=so&state=Johor', env)).json()) as any;
     expect(body.rows.map((r: any) => r.so_no)).toEqual(['SO-2']);
   });
+  test('state filter matches every spelling, and the row shows one name (Penang = Pulau Pinang)', async () => {
+    const { app, env } = appWith(fixture());
+    const body = (await (await req(app, '/fair-report?stage=so&state=Pulau%20Pinang', env)).json()) as any;
+    expect(body.rows.map((r: any) => r.so_no)).toEqual(['SO-4']);
+    expect(body.rows[0].state).toBe('Pulau Pinang');
+  });
   test('venue filter (on the venue TEXT, not the dead venue_id column)', async () => {
     const { app, env } = appWith(fixture());
     const body = (await (await req(app, '/fair-report?stage=so&venue=Hall%201', env)).json()) as any;
@@ -429,7 +446,7 @@ describe('per-order detail', () => {
     expect(body.lines[0].item_code).toBe('M1');
     expect(body.lines[0].line_cost_sen).toBe(50000);
     expect(body.cost_by_category.mattress_sofa_cost_sen).toBe(20000);
-    expect(body.deposit_by_tender).toEqual({ Cash: 10000, Merchant: 0, Installment: 0, Online: 0 });
+    expect(body.deposit_by_tender).toEqual({ Cash: 10000, Merchant: 0, Installment: 0, Online: 0, Voucher: 0 });
     expect(body.linkage.do_nos).toEqual(['DO-1']);
     expect(body.linkage.invoice_nos).toEqual(['INV-1']);
   });

@@ -16,10 +16,24 @@ export type CollectionOrder = {
 export type CollectionDelivered = {
   orders: number; totalSen: number; billedSen: number; depositSen: number; balanceDueSen: number; balancePaidSen: number; balancePct: number; outstandingSen: number;
 };
+/** An order under one method: its part of the deposit paid that way, what that part cost (null = card money not matched yet), and the other methods the deposit came by. */
+export type DepositMethodOrder = {
+  docNo: string; depositSen: number; depositPct: number;
+  chargeSen: number | null; chargePct: number | null; notMatched: number; how: string; alsoBy: string[];
+};
+/** One method a salesman's deposits came in by, or his orders with no deposit yet (method `none`). */
+export type DepositMethodRow = {
+  method: string; label: string;
+  orders: number; totalSen: number; depositSen: number; depositPct: number; belowCount: number;
+  chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
+  sos: DepositMethodOrder[];
+};
 export type CollectionRow = {
   salespersonId: string | null; salesperson: string;
   orders: number; totalSen: number; depositSen: number; depositPct: number; belowCount: number;
   delivered: CollectionDelivered;
+  chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
+  methods: DepositMethodRow[];
   sos: CollectionOrder[];
 };
 export type CollectionReport = { from: string; to: string; thresholdPct: number; rows: CollectionRow[]; totals: CollectionRow };

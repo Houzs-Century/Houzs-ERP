@@ -31,6 +31,8 @@ import { badgeCountViaSql, countSql, statusCountSql } from '../lib/badge-counts-
 import { deferScmAfterCommit, runScmPgCommand } from '../lib/pg-supabase-transaction';
 import { dateOrNull } from '../lib/date-coerce';
 import { refuseWithoutWriting } from '../lib/no-write-refusal';
+import { linkedSoAmendmentRequests, linkedSoGate, parseLinkedSoDecision, poAmendmentLinkedSoLines, soDocLockReason } from '../lib/linked-doc-spec';
+import { raiseLinkedSoAmendments, withdrawRaisedSoAmendments, type RaisedSoAmendment } from './linked-so-amendments';
 
 export const poAmendments = new Hono<{ Bindings: Env; Variables: Variables }>();
 poAmendments.use('*', supabaseAuth);
@@ -168,6 +170,7 @@ poAmendments.post('/', async (c) => {
       newDeliveryDate?: string | null;
       oldSnapshot?: unknown;
     }>;
+    linkedSoDecision?: unknown;
   };
   try { body = (await c.req.json()) as typeof body; } catch { return refuseWithoutWriting(c, { error: 'invalid_json' }, 400); }
 
@@ -220,6 +223,20 @@ poAmendments.post('/', async (c) => {
     throw e;
   }
 
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return refuseWithoutWriting(c, co.refusal, 409);
+  const linked = await poAmendmentLinkedSoLines(sb, co.companyId, poId, submittedLines, (d) => soDocLockReason(c, sb, co.companyId, d));
+  if (!linked.ok) return refuseWithoutWriting(c, { error: 'linked_so_read_failed', message: 'The linked Sales Order lines could not be checked, so nothing was submitted. Try again.', reason: linked.reason }, 409);
+  const linkedSoDecision = parseLinkedSoDecision(body.linkedSoDecision);
+  const linkedGate = linkedSoGate(linked.picks.map((p) => p.line), linkedSoDecision);
+  if (linkedGate) return refuseWithoutWriting(c, linkedGate, 409);
+  let linkedSoAmendments: RaisedSoAmendment[] = [];
+  if (linkedSoDecision === 'amend' && linked.picks.length > 0) {
+    const raised = await raiseLinkedSoAmendments(c, co.companyId, linkedSoAmendmentRequests(linked.picks, po.po_number));
+    if (!raised.ok) return refuseWithoutWriting(c, raised.failure, 409);
+    linkedSoAmendments = raised.raised;
+  }
+
   const amendmentNo = `${po.po_number}/A${prior.length + 1}`;
 
   const oldHeaderSnapshot: Record<string, string | null> = {};
@@ -245,6 +262,7 @@ poAmendments.post('/', async (c) => {
     old_header_snapshot: hasHeaderChanges ? oldHeaderSnapshot : null,
   }).select('id, po_id, po_number, amendment_no, status, reason, requested_by, created_at').single();
   if (insErr) {
+    await withdrawRaisedSoAmendments(c, co.companyId, linkedSoAmendments);
     if (/uq_po_amendment_open|duplicate key/i.test(insErr.message)) {
       return refuseWithoutWriting(c, { error: 'amendment_already_open', reason: 'An amendment is already open on this Purchase Order.' }, 409);
     }
@@ -268,6 +286,7 @@ poAmendments.post('/', async (c) => {
     const { error: lineErr } = await sb.from('po_amendment_lines').insert(stampCompany(lineRows, c));
     if (lineErr) {
       await sb.from('po_amendments').delete().eq('id', amendment.id);
+      await withdrawRaisedSoAmendments(c, co.companyId, linkedSoAmendments);
       return c.json({ error: 'create_failed', reason: lineErr.message }, 500);
     }
   }
@@ -285,7 +304,7 @@ poAmendments.post('/', async (c) => {
     requesterUserId: c.get('houzsUser')?.id ?? null,
   });
 
-  return c.json({ amendment: created }, 201);
+  return c.json({ amendment: created, ...(linkedSoAmendments.length > 0 ? { linkedSoAmendments } : {}) }, 201);
 });
 
 export async function approvePoAmendmentHandler(c: any, sb: any): Promise<Response> {
