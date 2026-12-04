@@ -70,6 +70,7 @@ export function LorryKmDaily() {
                   const gpsKm = l.km.reduce<number>((a, k) => a + (k ?? 0), 0);
                   const g = days.map((d) => googleM.get(`${l.id}|${d}`) ?? null);
                   const gTotal = g.some((m) => m != null) ? g.reduce<number>((a, m) => a + (m ?? 0), 0) : null;
+                  const gDone = days.map((d, i) => (d === today ? null : g[i] ?? null));
                   const oTotal = l.odoKm.some((k) => k != null) ? l.odoKm.reduce<number>((a, k) => a + (k ?? 0), 0) : null;
                   return (
                     <tr key={l.id} className="border-t border-border align-top">
@@ -79,12 +80,12 @@ export function LorryKmDaily() {
                       {l.km.map((k, i) => (
                         <td key={days[i]} className="px-3 py-2 text-right tabular-nums">
                           {k != null && <Link className="text-accent underline-offset-2 hover:underline" to={`/fleet-health/${l.id}?day=${days[i]}`}>{k.toFixed(1)}</Link>}
-                          <Sub odoKm={l.odoKm[i] ?? null} googleM={g[i] ?? null} costSen={cost(l.id, k)} vsPlan={kmVsPlan([k], [g[i] ?? null])} />
+                          <Sub odoKm={l.odoKm[i] ?? null} googleM={g[i] ?? null} costSen={cost(l.id, k)} vsPlan={kmVsPlan([k], [gDone[i] ?? null])} />
                         </td>
                       ))}
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">
                         {gpsKm.toFixed(1)}
-                        <Sub odoKm={oTotal} googleM={gTotal} costSen={cost(l.id, gpsKm)} vsPlan={kmVsPlan(l.km, g)} />
+                        <Sub odoKm={oTotal} googleM={gTotal} costSen={cost(l.id, gpsKm)} vsPlan={kmVsPlan(l.km, gDone)} />
                       </td>
                     </tr>
                   );
@@ -94,7 +95,7 @@ export function LorryKmDaily() {
           </div>
           <p className="text-[12px] text-ink-muted">
             Top: km by GPS. O: km by the lorry's own odometer (iTrack lorries only). G: Google km for the planned run, warehouse and back.{' '}
-            +/− km (%): GPS km over or under Google km; the Total counts only days that have both.{' '}
+            +/− km (%): GPS km over or under Google km; today is left out until the day ends; the Total counts only finished days that have both.{' '}
             RM: GPS km times the lorry's RM/km (set in Vehicle details).
             {road.isError && ' Google km could not load.'}
             {lorries.isError && ' RM/km could not load.'}
