@@ -10,11 +10,9 @@ import type { Env, Variables } from '../env';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { paginateAll } from '../lib/paginate-all';
-import { chargeSharesOf } from '../../acc/settlement-sold-by';
 import { isVoucherPayment } from '../../acc/voucher-payment';
-import {
-  NOT_MONEY_IN, buildCollectionMethods, paymentCharges, type MethodLine, type MethodMatch, type MethodPaymentFact,
-} from '../lib/collection-methods';
+import { NOT_MONEY_IN, buildCollectionMethods, type MethodPaymentFact } from '../lib/collection-methods';
+import { readPaymentCharges } from '../lib/payment-charges-read';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 const requirePerm = (c: Ctx): boolean => hasHouzsPerm(c, 'scm.payment_voucher.post');
@@ -27,8 +25,6 @@ type PayRow = {
   installment_months: number | null; online_type: string | null; amount_sen: number | null;
 };
 type OrderRow = { doc_no: string; salesperson_id: string | null; agent: string | null; status: string | null };
-type MatchRow = { settlement_row_id: number; payment_id: string; amount_sen: number | null };
-type LineRow = { id: number; batch_id: number | null; acquirer_code: string | null; gross_sen: number | null; fee_sen: number | null; matched_with_row_id: number | null };
 
 const chunks = <T,>(list: readonly T[]): T[][] => {
   const out: T[][] = [];
@@ -79,66 +75,8 @@ export const collectionMethodsReport = async (c: Ctx): Promise<Response> => {
     for (const s of (Array.isArray(data) ? data : []) as Array<{ id: string; name: string | null }>) nameOf.set(String(s.id), String(s.name ?? s.id));
   }
 
-  const matches: MethodMatch[] = [];
-  for (const ids of chunks(kept.map((p) => String(p.id)))) {
-    const res = await paginateAll<MatchRow>((f, t) =>
-      sb.from('acc_settlement_matches').select('settlement_row_id, payment_id, amount_sen')
-        .eq('company_id', companyId).eq('payment_source', 'SOPAY').in('payment_id', ids)
-        .order('id').range(f, t));
-    if (res.error) return failed('card matches', res.error);
-    for (const m of (res.data ?? []) as MatchRow[]) {
-      matches.push({ rowId: Number(m.settlement_row_id), paymentId: String(m.payment_id), amountSen: Number(m.amount_sen ?? 0) });
-    }
-  }
-
-  const lineRows = new Map<number, LineRow>();
-  const readLines = async (column: 'id' | 'matched_with_row_id', ids: number[]): Promise<unknown> => {
-    for (const part of chunks(ids)) {
-      const res = await paginateAll<LineRow>((f, t) =>
-        sb.from('acc_settlement_rows').select('id, batch_id, acquirer_code, gross_sen, fee_sen, matched_with_row_id')
-          .eq('company_id', companyId).in(column, part).order('id').range(f, t));
-      if (res.error) return res.error;
-      for (const r of (res.data ?? []) as LineRow[]) lineRows.set(Number(r.id), r);
-    }
-    return null;
-  };
-  const matchedErr = await readLines('id', [...new Set(matches.map((m) => m.rowId))]);
-  if (matchedErr) return failed('card lines', matchedErr);
-  const leads = [...new Set([...lineRows.values()].map((r) => Number(r.matched_with_row_id ?? r.id)))];
-  const leadErr = await readLines('id', leads.filter((id) => !lineRows.has(id)));
-  if (leadErr) return failed('card lines', leadErr);
-  const memberErr = await readLines('matched_with_row_id', leads);
-  if (memberErr) return failed('card lines', memberErr);
-
-  const adjustmentOf = new Map<number, number>();
-  for (const ids of chunks([...new Set([...lineRows.values()].map((r) => r.batch_id).filter((x): x is number => x != null))])) {
-    const { data, error } = await sb.from('acc_settlement_batches').select('id, adjustment_sen').eq('company_id', companyId).in('id', ids);
-    if (error) return failed('merchant reports', error);
-    for (const b of (Array.isArray(data) ? data : []) as Array<{ id: number; adjustment_sen: number | null }>) {
-      if (Number(b.adjustment_sen ?? 0) !== 0) adjustmentOf.set(Number(b.id), Number(b.adjustment_sen));
-    }
-  }
-  const shareOf = new Map<number, number>();
-  for (const ids of chunks([...adjustmentOf.keys()])) {
-    const siblings = await paginateAll<{ id: number; batch_id: number; gross_sen: number | null }>((f, t) =>
-      sb.from('acc_settlement_rows').select('id, batch_id, gross_sen')
-        .eq('company_id', companyId).in('batch_id', ids).order('id').range(f, t));
-    if (siblings.error) return failed('merchant report lines', siblings.error);
-    const byBatch = new Map<number, Array<{ id: number; grossSen: number }>>();
-    for (const r of (siblings.data ?? []) as Array<{ id: number; batch_id: number; gross_sen: number | null }>) {
-      const list = byBatch.get(Number(r.batch_id)) ?? [];
-      list.push({ id: Number(r.id), grossSen: Number(r.gross_sen ?? 0) });
-      byBatch.set(Number(r.batch_id), list);
-    }
-    for (const [batchId, list] of byBatch) {
-      for (const [rowId, sen] of chargeSharesOf(adjustmentOf.get(batchId) ?? 0, list)) shareOf.set(rowId, sen);
-    }
-  }
-
-  const lines: MethodLine[] = [...lineRows.values()].map((r) => ({
-    id: Number(r.id), leadId: r.matched_with_row_id == null ? null : Number(r.matched_with_row_id), acquirer: r.acquirer_code,
-    grossSen: Number(r.gross_sen ?? 0), feeSen: Number(r.fee_sen ?? 0), statementShareSen: shareOf.get(Number(r.id)) ?? 0,
-  }));
+  const read = await readPaymentCharges(sb, companyId, kept.map((p) => String(p.id)));
+  if (!read.ok) return failed(read.what, read.error);
 
   const facts: MethodPaymentFact[] = kept.map((p) => {
     const o = orders.get(p.so_doc_no);
@@ -151,5 +89,5 @@ export const collectionMethodsReport = async (c: Ctx): Promise<Response> => {
     };
   });
 
-  return c.json(buildCollectionMethods(from, to, facts, paymentCharges(lines, matches)));
+  return c.json(buildCollectionMethods(from, to, facts, read.charges));
 };

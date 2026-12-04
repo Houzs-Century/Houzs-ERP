@@ -104,7 +104,7 @@ import { releaseSlicesOfDeadSoLines } from './release-so-po-allocations';
    model lives only in free text, so pooled stock of one model covered an order
    for another. Lines migrated from AutoCount before the DINING category existed
    still carry `others` and keep pooling. */
-const HARD_BOUND_GROUPS = new Set(['bedframe', 'sofa', 'fabric_accessory', 'dining']);
+export const HARD_BOUND_GROUPS: ReadonlySet<string> = new Set(['bedframe', 'sofa', 'fabric_accessory', 'dining']);
 
 export function isHardBoundLine(
   itemGroup: string | null | undefined,

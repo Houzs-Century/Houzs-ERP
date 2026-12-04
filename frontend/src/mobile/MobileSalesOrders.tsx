@@ -27,6 +27,7 @@ import { useDebouncedSearchTerm, useSearchResultTransition } from "../hooks/useS
 import { appendSoListFilterParams, useSoListFilters } from "../vendor/scm/lib/so-list-filter-state";
 import { soDatePresetRange, soTodayYmd } from "../vendor/shared/so-list-filter-model";
 import { MobileSoFilterSheet } from "./MobileSoFilterSheet";
+import { shownDeliveryDate } from "../vendor/scm/lib/shown-delivery-date";
 import "./mobile.css";
 
 type SoRow = {
@@ -36,7 +37,7 @@ type SoRow = {
   customer_so_no: string | null;
   branding: string | null; first_item_branding: string | null;
   first_item_category: string | null;
-  customer_delivery_date: string | null; processing_date: string | null;
+  customer_delivery_date: string | null; amended_delivery_date?: string | null; processing_date: string | null;
   so_date: string | null; created_at: string | null;
   local_total_sen: number | null; total_revenue_sen: number | null; paid_total_sen: number | null;
   balance_sen: number | null; balance_sen_live: number | null;
@@ -501,7 +502,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
                     <span className="money" style={{ fontWeight: 600 }}>{dm(r.processing_date)}</span>
                     <span style={{ color: "#c2c6bd" }}>&rarr;</span>
                     <span style={{ color: "var(--mut2)", fontWeight: 600 }}>Delivery</span>
-                    <span className="money" style={{ fontWeight: 600 }}>{dm(r.customer_delivery_date)}</span>
+                    <span className="money" style={{ fontWeight: 600 }}>{dm(shownDeliveryDate(r))}</span>
                   </div>
                   <FulfilChips row={r} />
                   {/* Line 4b — source PO union + raised POs (desktop PO No.

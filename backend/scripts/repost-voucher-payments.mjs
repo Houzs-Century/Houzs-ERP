@@ -37,6 +37,9 @@
 // decides it.
 //
 // HOW.
+// SCOPE (required): lists = the company's lists only, its older voucher
+// payments stay as they are and are listed as LEFT (owner 2026-12-04: 只加
+// Voucher); all = the lists and those payments.
 // MODE=plan (the default) reads and prints the list steps, each payment
 // (order, payment, day, amount, the account its entry leaves, if any), the
 // refused and named ones, and the plan's id; it writes nothing.
@@ -55,16 +58,17 @@
 // RE-RUN: harmless. A changed payment is the Voucher method on VOUCHER
 // RECEIVED, so it is not selected again; the lists, once right, need no step; a
 // run stopped part-way leaves each payment changed whole or untouched, and the
-// next run takes the rest.
+// next run takes the rest. A SCOPE=lists run leaves every payment for a later
+// SCOPE=all run.
 //
-// Env: COMPANY_ID (1 = Houzs Century), DATABASE_URL, PLAN_ID (apply).
-//   COMPANY_ID=1 npx tsx scripts/repost-voucher-payments.mjs   # plan
-//   COMPANY_ID=1 PLAN_ID=<from the plan> MODE=apply CONFIRM="MAKE FAIR VOUCHERS THE VOUCHER METHOD" npx tsx scripts/repost-voucher-payments.mjs
+// Env: COMPANY_ID (1 = Houzs Century), SCOPE (lists | all), DATABASE_URL, PLAN_ID (apply).
+//   COMPANY_ID=1 SCOPE=lists npx tsx scripts/repost-voucher-payments.mjs   # plan
+//   COMPANY_ID=1 SCOPE=lists PLAN_ID=<from the plan> MODE=apply CONFIRM="MAKE FAIR VOUCHERS THE VOUCHER METHOD" npx tsx scripts/repost-voucher-payments.mjs
 
 import './lib/public-log-guard.mjs';
 import postgres from 'postgres';
 import { pgrestShim } from './lib/pgrest-shim.mjs';
-import { dayOf, listProblems, listSteps, movedProblems, planId, voucherMoves } from './lib/voucher-reposts.mjs';
+import { dayOf, listProblems, listSteps, movedProblems, movesIn, planId, scopeOf, voucherMoves } from './lib/voucher-reposts.mjs';
 import { ledgerFactsOf, repostSoPaymentEdit } from '../src/acc/payment-repost.ts';
 import { AMEND_SOURCE, ledgerFieldChange } from '../src/acc/payment-corrections.ts';
 import { followPaymentEdit } from '../src/acc/receipts.ts';
@@ -84,6 +88,8 @@ const REASON = 'Owner 2026-12-04: a fair voucher is a payment method of its own,
 
 const stop = (msg, code = 1) => { console.error(msg); process.exit(code); };
 if (!Number.isInteger(COMPANY_ID) || COMPANY_ID <= 0) stop('COMPANY_ID is required (1 = Houzs Century).', 2);
+const SCOPE = scopeOf(process.env.SCOPE);
+if (SCOPE === null) stop('SCOPE is required: lists (the company\'s lists only) or all (the lists and its older voucher payments). Nothing was written.', 2);
 const confirm = (process.env.CONFIRM ?? '').trim();
 if (APPLY && confirm !== PHRASE) stop(`CONFIRM must be exactly "${PHRASE}" to apply. Nothing was written.`, 2);
 const PLAN_ID = (process.env.PLAN_ID ?? '').trim();
@@ -177,30 +183,33 @@ try {
   stop(String(e?.message ?? e));
 }
 
-const id = planId(steps, moves, target);
-const total = moves.reduce((s, m) => s + m.amount_sen, 0);
-console.log(`Company ${COMPANY_ID}: ${steps.length} list step(s); ${moves.length} voucher payment(s), ${rm(total)} in all, to make the Voucher method on VOUCHER RECEIVED (${target}); ${refused.length} refused; ${named.length} invoice payment(s) named.`);
+const applied = movesIn(SCOPE, moves);
+const left = moves.filter((m) => !applied.includes(m));
+const id = planId(steps, applied, target, SCOPE);
+const total = applied.reduce((s, m) => s + m.amount_sen, 0);
+console.log(`Company ${COMPANY_ID}, SCOPE=${SCOPE}: ${steps.length} list step(s); ${applied.length} voucher payment(s), ${rm(total)} in all, to make the Voucher method on VOUCHER RECEIVED (${target}); ${left.length} left as they are; ${refused.length} refused; ${named.length} invoice payment(s) named.`);
 for (const s of steps) {
   if (s.kind === 'add_method') console.log(`  LIST add the payment method ${s.value} (label ${s.label}, order ${s.sort_order})`);
   else if (s.kind === 'method_on') console.log(`  LIST turn the payment method Voucher on (row ${s.id.slice(0, 8)})`);
   else console.log(`  LIST turn the Bank transfer sub-type ${s.value} off (row ${s.id.slice(0, 8)})`);
 }
-for (const m of moves) {
+for (const m of applied) {
   const entry = m.from ? `${m.je_no} on ${m.from} -> ${target}` : `${m.je_no} already on ${target}, stays`;
   console.log(`  PAYMENT ${m.so_doc_no} payment ${m.id.slice(0, 8)} ${m.day} ${rm(m.amount_sen)}: Bank transfer / Voucher -> Voucher; ${entry}`);
 }
+for (const m of left) console.log(`  LEFT ${m.so_doc_no} payment ${m.id.slice(0, 8)} ${m.day} ${rm(m.amount_sen)}: stays Bank transfer / Voucher, ${m.je_no} on ${m.from ?? target}`);
 for (const r of refused) console.log(`  REFUSED ${r.so_doc_no} payment ${r.id.slice(0, 8)}: ${r.why}`);
 for (const n of named) console.log(`  NAMED ${n.invoice_number ?? '(no invoice)'} invoice payment ${String(n.id).slice(0, 8)} ${rm(n.amount_sen)}: on ${n.debit ?? 'no entry'}, left for a person`);
 console.log(`PLAN_ID ${id}`);
 
-if (steps.length === 0 && moves.length === 0) {
+if (steps.length === 0 && applied.length === 0) {
   await sql.end();
   console.log('Nothing to change.');
   process.exit(0);
 }
 if (!APPLY) {
   await sql.end();
-  console.log(`\nPLAN only — nothing was written. To do it: MODE=apply, CONFIRM="${PHRASE}", PLAN_ID=${id}.`);
+  console.log(`\nPLAN only — nothing was written. To do it: SCOPE=${SCOPE}, MODE=apply, CONFIRM="${PHRASE}", PLAN_ID=${id}.`);
   process.exit(0);
 }
 if (PLAN_ID !== id) {
@@ -237,7 +246,7 @@ if (steps.length > 0) {
 }
 
 const done = [];
-for (const m of failed.length > 0 ? [] : moves) {
+for (const m of failed.length > 0 ? [] : applied) {
   try {
     const out = await sql.begin(async (tx) => {
       const [p] = await tx`

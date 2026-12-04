@@ -89,7 +89,7 @@ import { validateItemCodes, unknownItemCodeResponse } from '../lib/validate-item
 import { resolveItemGroups } from '../lib/sku-category';
 import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-bucket-key';
 import { adoptSoLineSpecs } from '../lib/do-so-spec';
-import { variantTrackedCompany } from '../lib/binding-mode';
+import { canonicalBucketCompany, variantTrackedCompany } from '../lib/binding-mode';
 import { buildDoItemRow as buildItemRow, loadCarriedSoLinePhotos, carriedPhotoUrls } from '../lib/do-item-row';
 import { recomputeDoTotals as recomputeTotals } from '../lib/do-totals';
 import { isSoLineOverDelivered, soRemainingByItemId } from '../lib/so-remaining-by-item';
@@ -658,7 +658,7 @@ async function restampDoActualCostInner(sb: Parameters<typeof restampDoActualCos
     type Agg = { net_qty: number; net_cost: number };
     const aggByBucket = new Map<string, Agg>();
     const costVk = (vk: string | null): string =>
-      variantTrackedCompany((doHeader as { company_id?: number | null }).company_id ?? null) ? canonicalVariantKey(vk) : (vk ?? '');
+      canonicalBucketCompany((doHeader as { company_id?: number | null }).company_id ?? null) ? canonicalVariantKey(vk) : (vk ?? '');
     for (const m of (movs ?? []) as Array<{
       movement_type: string; warehouse_id: string; item_code: string;
       variant_key: string | null; batch_no?: string | null; qty: number; total_cost_sen: number | null;

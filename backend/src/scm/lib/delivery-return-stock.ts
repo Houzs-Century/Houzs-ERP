@@ -8,7 +8,7 @@ import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from './stock-bucke
 import { hasUnreadableLines, LINES_UNREADABLE, linesUnreadableMessage, ReadFailedError, unreadableMovementError } from './failed-read-refusal';
 import { scopeToCompanyIdOrOpen } from './companyScope';
 import { STOCK_TX_ROLLED_BACK, stockTxFailureBody, type StockTx, type StockTxClient } from './stock-post-tx';
-import { computeVariantKey, isServiceLine, type VariantAttrs } from '../shared';
+import { canonicalVariantKey, computeVariantKey, isServiceLine, type VariantAttrs } from '../shared';
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unnecessary-condition -- the
    resolvers and the two cores moved here verbatim from routes/delivery-returns.ts
@@ -129,14 +129,14 @@ export async function resolveDrLineBatches(
     const batchesByBucket = new Map<string, Set<string>>();
     for (const m of (outs ?? []) as Array<{ source_doc_id: string; item_code: string; variant_key: string | null; batch_no: string | null }>) {
       if (!m.batch_no) continue;
-      const k = `${m.source_doc_id}::${m.item_code}::${m.variant_key ?? ''}`;
+      const k = `${m.source_doc_id}::${m.item_code}::${canonicalVariantKey(m.variant_key)}`;
       const set = batchesByBucket.get(k) ?? new Set<string>();
       set.add(m.batch_no);
       batchesByBucket.set(k, set);
     }
     for (const it of hbItems) {
       const doId = it.do_item_id ? doByDoLine.get(it.do_item_id) : undefined;
-      const set = doId ? batchesByBucket.get(`${doId}::${it.item_code}::${computeVariantKey(it.item_group ?? null, it.variants ?? null)}`) : undefined;
+      const set = doId ? batchesByBucket.get(`${doId}::${it.item_code}::${canonicalVariantKey(computeVariantKey(it.item_group ?? null, it.variants ?? null))}`) : undefined;
       if (set && set.size === 1) out.set(it.id, [...set][0]!);
     }
   }

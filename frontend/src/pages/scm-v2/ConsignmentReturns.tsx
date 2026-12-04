@@ -30,6 +30,7 @@ import { StatCard } from '../../components/StatCard';
 import { FilterPills } from '../../components/FilterPills';
 import soDetailStyles from './SalesOrderDetail.module.css';
 import { cancelledDocNoClass, cancelledRowClass } from '../../lib/scm';
+import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
 type CrnRow = {
   id: string;
@@ -872,8 +873,8 @@ const buildColumns = (staffById: Map<string, string>, canFinance: boolean): Grid
   },
   {
     key: 'customer_state', label: 'State', width: 130, sortable: true, groupable: true, defaultHidden: true,
-    accessor: (r) => r.customer_state ?? '',
-    searchValue: (r) => r.customer_state ?? '',
+    accessor: (r) => myStateLabel(r.customer_state),
+    searchValue: (r) => myStateLabel(r.customer_state),
   },
   {
     key: 'city', label: 'City', width: 130, sortable: true, groupable: true, defaultHidden: true,
