@@ -21,6 +21,8 @@ describe("labelToApi — every value the ledger stores resolves, an unknown one 
     expect(labelToApi("Online").method).toBe("transfer");
     expect(labelToApi("Installment").method).toBe("installment");
     expect(labelToApi("Cash").method).toBe("cash");
+    /* A fair organiser's voucher is a method of its own (owner 2026-12-04). */
+    expect(labelToApi("Voucher").method).toBe("voucher");
   });
 
   it("refuses a value that is none of the four instead of falling back to cash", () => {

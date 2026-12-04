@@ -84,12 +84,13 @@ describe('postSoPayment — the money finally reaches the books', () => {
     expect(debits).toEqual([DEFAULT_ROLE_CODES.CASH, DEFAULT_ROLE_CODES.BANK_DEFAULT]);
   });
 
-  it('a transfer keyed Voucher debits VOUCHER RECEIVED, never a bank, even one named for it', async () => {
+  it('a Voucher payment debits VOUCHER RECEIVED, never a bank, even one named for it; so does an older transfer keyed Voucher', async () => {
     const sb = world();
+    await postSoPayment(sb, PAY({ id: 'pay-m', method: 'voucher', merchant_provider: null, online_type: null }) as never, { bankAccountCode: '310-0010' });
     await postSoPayment(sb, PAY({ id: 'pay-v', method: 'transfer', merchant_provider: null, online_type: 'Voucher' }) as never, { bankAccountCode: '310-0010' });
     await postSoPayment(sb, PAY({ id: 'pay-c', method: 'cash', merchant_provider: null, online_type: 'Voucher' }) as never);
     const debits = sb.tables.journal_entry_lines.filter((l) => l.debit_sen > 0).map((l) => l.account_code);
-    expect(debits).toEqual([DEFAULT_ROLE_CODES.VOUCHER_RECEIVED, DEFAULT_ROLE_CODES.CASH]);
+    expect(debits).toEqual([DEFAULT_ROLE_CODES.VOUCHER_RECEIVED, DEFAULT_ROLE_CODES.VOUCHER_RECEIVED, DEFAULT_ROLE_CODES.CASH]);
   });
 
   it('imported rows never book — AutoCount already carries that money', async () => {
@@ -157,9 +158,9 @@ describe('postSiPayment — the invoice-side twin', () => {
     expect(sb.tables.journal_entries[0]).toMatchObject({ source_type: 'SIPAY', source_doc_no: 'sp-1' });
   });
 
-  it('an invoice payment keyed Voucher debits VOUCHER RECEIVED', async () => {
+  it('an invoice payment by Voucher debits VOUCHER RECEIVED', async () => {
     const sb = siWorld();
-    await postSiPayment(sb, { ...SIPAY, method: 'transfer', online_type: 'Voucher' } as never);
+    await postSiPayment(sb, { ...SIPAY, method: 'voucher', online_type: null } as never);
     const debit = sb.tables.journal_entry_lines.find((l) => l.debit_sen > 0);
     expect(debit).toMatchObject({ account_code: DEFAULT_ROLE_CODES.VOUCHER_RECEIVED, debit_sen: 1000 });
   });

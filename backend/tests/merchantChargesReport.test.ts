@@ -76,6 +76,7 @@ const keyedTables = (): Record<string, Row[]> => ({
     pay('p6', '2990-SO-2607-003', '2026-07-02', 'transfer', 45000, 'TNG'),
     pay('p7', '2990-SO-2607-003', '2026-09-01', 'transfer', 999900, 'TNG'),   // outside the range
     pay('p10', '2990-SO-2606-002', '2026-06-19', 'transfer', 50000, 'Voucher'), // a fair voucher: owed by its organiser
+    pay('p12v', '2990-SO-2606-002', '2026-06-19', 'voucher', 40000),            // and one by the Voucher method
   ],
 });
 const keyedWorld = () => fakeSb(keyedTables());

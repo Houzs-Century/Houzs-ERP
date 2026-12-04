@@ -36,6 +36,7 @@ export function bucketPayments(
     const key =
       r.method === 'cash' ? 'cash'
       : r.method === 'transfer' ? 'transfer'
+      : r.method === 'voucher' ? 'voucher' // the fair organiser pays it later (acc/voucher-payment)
       : (r.merchant_provider?.trim() || 'UNMAPPED');
     buckets.set(key, (buckets.get(key) ?? 0) + Number(r.amount_sen || 0));
   }

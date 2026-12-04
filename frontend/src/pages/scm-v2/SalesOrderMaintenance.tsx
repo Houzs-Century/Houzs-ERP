@@ -976,10 +976,12 @@ const DROPDOWN_CARDS: Array<{ category: SoDropdownCategory; title: string; help:
     category: 'payment_method',
     title:    'Payment Method',
     help: 'One list for everything — the POS handover cards and the Payments ' +
-          'cascade on New SO / SO Detail both read these four rows. Rename a ' +
-          'label or reorder anytime and every screen follows. The four are ' +
-          'wired to order logic, so they can\'t be removed, turned off, or ' +
-          'added to; the Value column is the fixed key each app maps on.',
+          'cascade on New SO / SO Detail both read these rows. Rename a ' +
+          'label or reorder anytime and every screen follows. Merchant, ' +
+          'Online, Installment and Cash are wired to order logic, so they ' +
+          'can\'t be removed or turned off; Voucher (a fair organiser\'s ' +
+          'voucher) can be turned off. Nothing can be added here, and the ' +
+          'Value column is the fixed key each app maps on.',
   },
   {
     category: 'payment_merchant',
@@ -1164,8 +1166,10 @@ const DropdownCategoryCard = ({
               <tbody>
                 {rows.map((row) => {
                   const lockedRow = isCorePaymentMethodRow(category, row.value);
-                  const lockHint =
-                    'Core payment method — wired to order logic. Rename or reorder it; it can\'t be removed or turned off.';
+                  const keyedRow = category === 'payment_method';
+                  const lockHint = lockedRow
+                    ? 'Core payment method — wired to order logic. Rename or reorder it; it can\'t be removed or turned off.'
+                    : 'Payment method — its Value is the key every app maps on. Rename, reorder or turn it off; it can\'t be removed.';
                   const buf = edits[row.id] ?? {};
                   const curValue     = buf.value     ?? row.value;
                   const curLabel     = buf.label     ?? row.label;
@@ -1180,8 +1184,8 @@ const DropdownCategoryCard = ({
                         <input
                           className={styles.input}
                           value={curValue}
-                          disabled={!canEdit || updateOpt.isPending || lockedRow}
-                          title={lockedRow ? lockHint : undefined}
+                          disabled={!canEdit || updateOpt.isPending || keyedRow}
+                          title={keyedRow ? lockHint : undefined}
                           onChange={(e) => setEdits((s) => ({
                             ...s, [row.id]: { ...s[row.id], value: e.target.value },
                           }))}
@@ -1228,7 +1232,7 @@ const DropdownCategoryCard = ({
                               Save
                             </button>
                           )}
-                          {lockedRow ? (
+                          {keyedRow ? (
                             <span
                               title={lockHint}
                               aria-label={lockHint}
@@ -1264,10 +1268,11 @@ const DropdownCategoryCard = ({
             >
               <Lock size={14} strokeWidth={1.75} />
               <span>
-                These four are core methods wired to order logic — rename or
-                reorder them anytime, but they can&apos;t be removed, turned
-                off, or added to. Banks, online types and installment plans
-                are managed in the cards below.
+                Merchant, Online, Installment and Cash are core methods wired
+                to order logic — rename or reorder them anytime, but they
+                can&apos;t be removed or turned off. Voucher can be turned off.
+                No method can be added here. Banks, online types and
+                installment plans are managed in the cards below.
               </span>
             </div>
           )}

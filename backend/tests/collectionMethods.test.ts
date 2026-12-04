@@ -58,6 +58,7 @@ const world = () => fakeSb({
     pay('p9', 1, 'HC-SO-2611-001', '2026-11-12', 'converted', -5_000),
     pay('p10', 1, 'HC-SO-2611-001', '2026-11-12', 'imported', 7_000),
     pay('p11', 1, 'HC-SO-2611-001', '2026-11-13', 'transfer', 30_000, { online_type: 'Voucher' }),
+    pay('p12', 1, 'HC-SO-2611-003', '2026-11-14', 'voucher', 25_000),
     pay('q1', 2, '2990-SO-2611-001', '2026-11-05', 'cash', 123_400),
   ],
   acc_settlement_batches: [
@@ -135,6 +136,7 @@ describe('the Collection report, Methods & charges', () => {
     expect(ids).not.toContain('p9');
     expect(ids).not.toContain('p10');
     expect(ids).not.toContain('p11');
+    expect(ids).not.toContain('p12');
     expect(sellerOf(body, 'Walk-in desk')!.list).toEqual([expect.objectContaining({ id: 'p7', orderCancelled: true })]);
   });
 

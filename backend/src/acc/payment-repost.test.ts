@@ -113,6 +113,15 @@ describe('ledgerBearingChange — which edits move the books', () => {
     expect(ledgerBearingChange(facts({ onlineType: 'Voucher' }), facts())).toEqual([]);
   });
 
+  it('a payment re-keyed to or from the Voucher method moves the books as a method change', () => {
+    expect(ledgerBearingChange(
+      facts({ method: 'transfer', onlineType: 'Voucher' }),
+      facts({ method: 'voucher', onlineType: null }),
+    )).toEqual(['method']);
+    expect(ledgerBearingChange(facts({ method: 'cash' }), facts({ method: 'voucher' }))).toEqual(['method']);
+    expect(ledgerBearingChange(facts({ method: 'voucher' }), facts({ method: 'voucher' }))).toEqual([]);
+  });
+
   it('reads the date off a timestamp, so a changed clock time is not a changed date', () => {
     expect(ledgerBearingChange(
       facts({ paidOn: '2026-09-01T09:00:00+08:00' }),
@@ -182,6 +191,21 @@ describe('repostSoPaymentEdit — the entry follows the payment', () => {
     const live = active(sb)[0];
     const lines = sb.tables.journal_entry_lines.filter((l: Row) => l.journal_entry_id === live.id);
     expect(lines[0]).toMatchObject({ account_code: DEFAULT_ROLE_CODES.BANK_DEFAULT, debit_sen: 199_000 });
+  });
+
+  it('a transfer re-keyed to the Voucher method leaves the bank for VOUCHER RECEIVED', async () => {
+    const sb = world();
+    await postSoPayment(sb, PAY({ method: 'transfer', online_type: 'DuitNow' }) as unknown as SoPaymentRow);
+    const out = await repostSoPaymentEdit(sb, {
+      before: facts({ method: 'transfer', onlineType: 'DuitNow' }),
+      after: PAY({ method: 'voucher', online_type: null }) as unknown as SoPaymentRow,
+    });
+    expect(out).toMatchObject({ ok: true, status: 'reposted', moved: ['method'] });
+    const live = active(sb);
+    expect(live).toHaveLength(1);
+    const lines = sb.tables.journal_entry_lines.filter((l: Row) => l.journal_entry_id === live[0].id);
+    expect(lines[0]).toMatchObject({ account_code: DEFAULT_ROLE_CODES.VOUCHER_RECEIVED, debit_sen: 199_000 });
+    expect(lines[1]).toMatchObject({ account_code: DEFAULT_ROLE_CODES.AR, credit_sen: 199_000 });
   });
 
   it('a transfer re-keyed as Voucher leaves the bank for VOUCHER RECEIVED', async () => {

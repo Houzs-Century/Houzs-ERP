@@ -366,6 +366,7 @@ export function soColumns(hidden: ReadonlySet<string>, open: (so: string) => voi
       moneyCol<FairSoRow>('merchant', 'Merchant', (r) => r.deposit_by_tender.Merchant),
       moneyCol<FairSoRow>('installment', 'Installment', (r) => r.deposit_by_tender.Installment),
       moneyCol<FairSoRow>('online', 'Online', (r) => r.deposit_by_tender.Online),
+      moneyCol<FairSoRow>('voucher', 'Voucher', (r) => r.deposit_by_tender.Voucher),
     ]),
     {
       key: 'pending', label: 'Pending', getValue: (r) => (r.below_deposit ? 'Below deposit' : ''),
@@ -570,13 +571,13 @@ export function buildExport(data: FairReportResponse): { headers: string[]; body
   if (data.stage === 'so') {
     return {
       name: 'fair-report-sales-orders.csv',
-      headers: ['Date', 'Venue', 'Project', 'SO No', 'Order Form', 'Salesperson', 'Branding', 'Amount', 'Selling', 'Service Rev', 'Mattress/Sofa Cost', 'Bedframe Cost', 'Accessories Cost', 'Others Cost', 'Service Cost', 'Total SO Cost', 'Margin %', 'Balance', 'Payment', 'Cash', 'Merchant', 'Installment', 'Online', 'Below Deposit'],
+      headers: ['Date', 'Venue', 'Project', 'SO No', 'Order Form', 'Salesperson', 'Branding', 'Amount', 'Selling', 'Service Rev', 'Mattress/Sofa Cost', 'Bedframe Cost', 'Accessories Cost', 'Others Cost', 'Service Cost', 'Total SO Cost', 'Margin %', 'Balance', 'Payment', 'Cash', 'Merchant', 'Installment', 'Online', 'Voucher', 'Below Deposit'],
       body: data.rows.map((r) => [
         csvDate(r.so_date), r.venue, r.project, r.so_no, r.order_form, r.salesperson, r.branding,
         c(r.amount_sen), c(r.selling_sen), c(r.service_rev_sen),
         c(r.cost_by_category.mattress_sofa_cost_sen), c(r.cost_by_category.bedframe_cost_sen), c(r.cost_by_category.accessories_cost_sen), c(r.cost_by_category.others_cost_sen), c(r.cost_by_category.service_cost_sen),
         c(r.total_so_cost_sen), r.margin_pct == null ? '' : r.margin_pct.toFixed(1), c(r.balance_sen), r.payment_methods.join(' + '),
-        c(r.deposit_by_tender.Cash), c(r.deposit_by_tender.Merchant), c(r.deposit_by_tender.Installment), c(r.deposit_by_tender.Online), r.below_deposit ? 'Yes' : '',
+        c(r.deposit_by_tender.Cash), c(r.deposit_by_tender.Merchant), c(r.deposit_by_tender.Installment), c(r.deposit_by_tender.Online), c(r.deposit_by_tender.Voucher), r.below_deposit ? 'Yes' : '',
       ]),
     };
   }
