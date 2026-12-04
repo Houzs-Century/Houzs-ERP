@@ -3189,7 +3189,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     }
   } else {
     const depositSen = typeof body.depositSen === 'number' ? body.depositSen : 0;
-    const VALID_METHODS = new Set(['cash', 'merchant', 'transfer', 'installment']);
+    const VALID_METHODS = new Set<string>(PAYMENT_METHOD_CODES);
     const rawMethod = typeof body.paymentMethod === 'string' ? body.paymentMethod.trim() : '';
     const depositMethod = VALID_METHODS.has(rawMethod) ? rawMethod : null;
     if (depositSen > 0 && depositMethod) {
@@ -8069,7 +8069,7 @@ mfgSalesOrders.patch('/:docNo/payments/:id', async (c) => {
   const before = row as {
     so_doc_no: string; created_at: string; paid_at: string;
     version: number;
-    method: 'merchant' | 'transfer' | 'cash' | 'installment';
+    method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'voucher';
     merchant_provider: string | null; installment_months: number | null;
     online_type: string | null; approval_code: string | null;
     amount_sen: number; account_sheet: string | null; collected_by: string | null;

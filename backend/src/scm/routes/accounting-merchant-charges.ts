@@ -14,7 +14,8 @@
    at the counter and online transfers are channels that cost nothing. No
    merchant carries them, so they are read where they live: the payments keyed
    on sales orders (`mfg_sales_order_payments`, method cash / transfer), by the
-   day the payment was made, a cancelled order's money left out, and the money
+   day the payment was made, a cancelled order's money and a fair voucher (owed
+   by its organiser, acc/voucher-payment) left out, and the money
    a merchant report does carry (matched in Merchant Recon) left to that
    merchant's row (owner 2026-12-04, below). They stand
    under each month as CASH and ONLINE, at 0.0%, opening to the payments
@@ -32,6 +33,7 @@ import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { paginateAll } from '../lib/paginate-all';
 import { chargeSharesOf } from '../../acc/settlement-sold-by';
+import { isVoucherPayment } from '../../acc/voucher-payment';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 const requirePerm = (c: Ctx): boolean => hasHouzsPerm(c, 'scm.payment_voucher.post');
@@ -177,7 +179,7 @@ export const merchantChargesReport = async (c: Ctx): Promise<Response> => {
         .eq('company_id', companyId).in('method', methods).gte('paid_at', fromDay).lte('paid_at', toDay)
         .order('paid_at').order('id').range(f, t));
     if (pays.error) return failed('payments', pays.error);
-    keyed = (pays.data ?? []) as PaymentRow[];
+    keyed = ((pays.data ?? []) as PaymentRow[]).filter((p) => !isVoucherPayment(p.method, p.online_type));
     const docs = [...new Set(keyed.map((p) => p.so_doc_no))];
     const cancelled = new Set<string>();
     for (let i = 0; i < docs.length; i += 150) {

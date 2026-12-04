@@ -257,8 +257,13 @@
     },
     {
       "check": "D1",
-      "key": "CASH,INSTALLMENT,MERCHANT,TRANSFER|backend/src/scm/routes/mfg-sales-orders.ts backend/src/scm/shared/payment-methods.ts shared/src/vendor/scm/lib/payment-methods.ts",
-      "why": "THE PAYMENT-METHOD CODES with TRANSFER instead of ONLINE — the write-side vocabulary the SO route validates against, versus the read-side labels. Three homes (VALID_METHODS, PAYMENT_METHOD_CODES); the ONLINE/TRANSFER split is real and is why the two sets do not fold together."
+      "key": "CASH,INSTALLMENT,MERCHANT,TRANSFER,VOUCHER|backend/src/scm/shared/payment-methods.ts shared/src/vendor/scm/lib/payment-methods.ts",
+      "why": "THE PAYMENT-METHOD CODES (TRANSFER, not ONLINE: the stored codes, not the row values). One home, backend/src/scm/shared/payment-methods.ts, and its shared/ copy for the frontend; the SO route's old VALID_METHODS now reads PAYMENT_METHOD_CODES. VOUCHER joined both together (owner 2026-12-04: a fair voucher is a method of its own); backend/tests/paymentMethodMirror.test.ts pins the two copies equal."
+    },
+    {
+      "check": "D2",
+      "key": "CASH,INSTALLMENT,MERCHANT,ONLINE ~ CASH,INSTALLMENT,MERCHANT,ONLINE,VOUCHER",
+      "why": "TWO DIFFERENT QUESTIONS over the payment methods. fair-report.ts TENDER_LABELS are the Fair Report's tender columns, one per method a payment can carry, Voucher included (owner 2026-12-04). PAYMENT_METHOD_CORE_VALUES are the SO Maintenance rows that can never be turned off; Voucher is a method a company may turn off, so it is a tender but not a core row. A divergence on purpose."
     },
     {
       "check": "D1",

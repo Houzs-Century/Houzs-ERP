@@ -32,7 +32,7 @@ describe('planUncostedRetrocost — the oversell retro-cost mechanism', () => {
     expect(balance).toBe(6);
     expect(lotSum([newLot])).not.toBe(balance);
 
-    const plan = planUncostedRetrocost([shortOut], [newLot], CUTOFF);
+    const plan = planUncostedRetrocost([shortOut], [newLot], CUTOFF, null);
     expect(plan.totalRetroQty).toBe(4);
     expect(plan.lines).toHaveLength(1);
     const line = plan.lines[0];
@@ -49,7 +49,7 @@ describe('planUncostedRetrocost — the oversell retro-cost mechanism', () => {
   test('re-running the reconcile is idempotent — a short costed once is never double-costed', () => {
     const costedOut = out({ movementId: 'm1', qty: 10, alreadyConsumedQty: 10, alreadyCostedSen: 6 * 500 + 4 * 550 });
     const remainingLot = lot('L2', 6, 550);
-    const plan = planUncostedRetrocost([costedOut], [remainingLot], CUTOFF);
+    const plan = planUncostedRetrocost([costedOut], [remainingLot], CUTOFF, null);
     expect(plan.lines).toHaveLength(0);
     expect(plan.totalRetroQty).toBe(0);
     expect(lotSum(plan.lotsAfter)).toBe(6);
@@ -58,7 +58,7 @@ describe('planUncostedRetrocost — the oversell retro-cost mechanism', () => {
   test('a NON-shorted normal receipt is unaffected', () => {
     const fullyCosted = out({ movementId: 'm1', qty: 5, alreadyConsumedQty: 5, alreadyCostedSen: 5 * 500 });
     const freshLot = lot('L9', 20, 550);
-    const plan = planUncostedRetrocost([fullyCosted], [freshLot], CUTOFF);
+    const plan = planUncostedRetrocost([fullyCosted], [freshLot], CUTOFF, null);
     expect(plan.lines).toHaveLength(0);
     expect(plan.affectedDoIds).toEqual([]);
     expect(lotSum(plan.lotsAfter)).toBe(20);
@@ -67,7 +67,7 @@ describe('planUncostedRetrocost — the oversell retro-cost mechanism', () => {
   test('partial coverage: arriving stock smaller than the shortfall leaves a residual for the next receipt', () => {
     const shortOut = out({ movementId: 'm1', qty: 10, alreadyConsumedQty: 2, alreadyCostedSen: 2 * 500 });
     const smallLot = lot('L3', 5, 550);
-    const plan = planUncostedRetrocost([shortOut], [smallLot], CUTOFF);
+    const plan = planUncostedRetrocost([shortOut], [smallLot], CUTOFF, null);
     expect(plan.lines[0].retroQty).toBe(5);
     expect(plan.lines[0].stillShortQty).toBe(3);
     expect(plan.lines[0].newTotalCostSen).toBe(2 * 500 + 5 * 550);
@@ -76,7 +76,7 @@ describe('planUncostedRetrocost — the oversell retro-cost mechanism', () => {
 
   test('cost comes only from real lots — never a fabricated fallback when no lot is available', () => {
     const shortOut = out({ movementId: 'm1', qty: 10, alreadyConsumedQty: 6, alreadyCostedSen: 6 * 500 });
-    const plan = planUncostedRetrocost([shortOut], [], CUTOFF);
+    const plan = planUncostedRetrocost([shortOut], [], CUTOFF, null);
     expect(plan.lines).toHaveLength(0);
     expect(plan.totalRetroQty).toBe(0);
   });
@@ -88,13 +88,13 @@ describe('planUncostedRetrocost — anti "coverage-theft" guards', () => {
     const freshOrder = out({ movementId: 'm-new', qty: 4, createdAt: '2026-07-16T00:00:00.000Z', alreadyConsumedQty: 0, alreadyCostedSen: 0 });
     const arriving = lot('L4', 4, 550);
 
-    const plan = planUncostedRetrocost([priorShort, freshOrder], [arriving], CUTOFF);
+    const plan = planUncostedRetrocost([priorShort, freshOrder], [arriving], CUTOFF, null);
     expect(plan.affectedDoIds).toEqual(['do-m-old']);
     expect(plan.lines.map((l) => l.movementId)).toEqual(['m-old']);
     expect(plan.lines[0].retroQty).toBe(4);
     expect(lotSum(plan.lotsAfter)).toBe(0);
 
-    const noGuard = planUncostedRetrocost([freshOrder], [lot('L4', 4, 550)], '2026-07-20T00:00:00.000Z');
+    const noGuard = planUncostedRetrocost([freshOrder], [lot('L4', 4, 550)], '2026-07-20T00:00:00.000Z', null);
     expect(noGuard.totalRetroQty).toBe(4);
   });
 
@@ -102,7 +102,7 @@ describe('planUncostedRetrocost — anti "coverage-theft" guards', () => {
     const older = out({ movementId: 'm-a', qty: 5, createdAt: '2026-07-10T00:00:00.000Z', alreadyConsumedQty: 0, alreadyCostedSen: 0 });
     const newer = out({ movementId: 'm-b', qty: 5, createdAt: '2026-07-12T00:00:00.000Z', alreadyConsumedQty: 0, alreadyCostedSen: 0 });
     const arriving = lot('L5', 6, 550);
-    const plan = planUncostedRetrocost([newer, older], [arriving], CUTOFF);
+    const plan = planUncostedRetrocost([newer, older], [arriving], CUTOFF, null);
     expect(plan.lines.map((l) => l.movementId)).toEqual(['m-a', 'm-b']);
     expect(plan.lines[0].retroQty).toBe(5);
     expect(plan.lines[1].retroQty).toBe(1);
@@ -111,14 +111,14 @@ describe('planUncostedRetrocost — anti "coverage-theft" guards', () => {
 
   test('a CANCELLED DO OUT is excluded (its shipment was already reversed)', () => {
     const cancelled = out({ movementId: 'm1', qty: 10, doStatus: 'CANCELLED', alreadyConsumedQty: 6, alreadyCostedSen: 6 * 500 });
-    const plan = planUncostedRetrocost([cancelled], [lot('L6', 10, 550)], CUTOFF);
+    const plan = planUncostedRetrocost([cancelled], [lot('L6', 10, 550)], CUTOFF, null);
     expect(plan.lines).toHaveLength(0);
     expect(lotSum(plan.lotsAfter)).toBe(10);
   });
 
   test('a drop-ship DO OUT is excluded here (owned by the 0088 batched reconcile)', () => {
     const dropship = out({ movementId: 'm1', qty: 10, isDropship: true, alreadyConsumedQty: 6, alreadyCostedSen: 6 * 500 });
-    const plan = planUncostedRetrocost([dropship], [lot('L7', 10, 550)], CUTOFF);
+    const plan = planUncostedRetrocost([dropship], [lot('L7', 10, 550)], CUTOFF, null);
     expect(plan.lines).toHaveLength(0);
     expect(lotSum(plan.lotsAfter)).toBe(10);
   });
@@ -127,7 +127,7 @@ describe('planUncostedRetrocost — anti "coverage-theft" guards', () => {
     const shortOut = out({ movementId: 'm1', qty: 10, alreadyConsumedQty: 4, alreadyCostedSen: 4 * 500 });
     const oldLot = lot('L-old', 3, 520, '2026-07-14T00:00:00.000Z');
     const newLot = lot('L-new', 10, 560, '2026-07-15T06:00:00.000Z');
-    const plan = planUncostedRetrocost([shortOut], [newLot, oldLot], CUTOFF);
+    const plan = planUncostedRetrocost([shortOut], [newLot, oldLot], CUTOFF, null);
     expect(plan.lines[0].retroCostSen).toBe(3 * 520 + 3 * 560);
     const byId = Object.fromEntries(plan.lotsAfter.map((l) => [l.lotId, l.qtyRemaining]));
     expect(byId['L-old']).toBe(0);
