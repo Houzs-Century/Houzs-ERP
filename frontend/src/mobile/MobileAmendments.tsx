@@ -1,3 +1,4 @@
+import { isPairHeld } from "../vendor/scm/lib/amendment-date-pair";
 import { useMemo, useState } from "react";
 import { useAmendments, type AmendmentRow } from "../vendor/scm/lib/so-amendment-queries";
 import {
@@ -139,7 +140,7 @@ export function MobileAmendments({
             {r.reason ? `"${r.reason}"` : ""}
           </div>
         )}
-        {r.kind === "CANCEL" && <div className="amdno">{r.statusLabel}</div>}
+        {(r.kind === "CANCEL" || isPairHeld(a)) && <div className="amdno">{r.statusLabel}</div>}
         {r.approvalRemarks && <div className="amdno">Approval remarks: "{r.approvalRemarks}"</div>}
         {a && (a.lane_flag_note ?? "").trim() && (
           <div className="amdno" style={{ color: "var(--amber, #a66a00)" }}>

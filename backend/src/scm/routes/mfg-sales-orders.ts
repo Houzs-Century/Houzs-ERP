@@ -1153,12 +1153,12 @@ mfgSalesOrders.get('/:docNo', async (c) => {
   const amendSoStatus = String((h.data as { status?: string | null }).status ?? '').toUpperCase();
   const amendTerminalStatus = ['SHIPPED', 'DELIVERED', 'INVOICED', 'CLOSED', 'CANCELLED'].includes(amendSoStatus);
   const amendmentEligible = amendProcessingLocked && !amendHardLocked && !amendTerminalStatus;
-  type OpenAmendment = { id: string; status: string; amendment_no: string; lane: string | null };
+  type OpenAmendment = { id: string; status: string; amendment_no: string; lane: string | null; pair_approved_at: string | null };
   let openAmendments: OpenAmendment[] = [];
   {
     const { data: amRows, error: amErr } = await scopeToCompany(sb
       .from('so_amendments')
-      .select('id, status, amendment_no, lane')
+      .select('id, status, amendment_no, lane, pair_approved_at')
       .eq('so_doc_no', docNo), c)
       .not('status', 'in', '("SENT","REJECTED")')
       .or('lane.is.null,status.eq.REQUESTED')
@@ -1171,6 +1171,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
         status: String(am.status ?? ''),
         amendment_no: String((am.amendment_no ?? (am as Record<string, unknown>).amendmentNo) ?? ''),
         lane: am.lane == null ? null : String(am.lane),
+        pair_approved_at: am.pair_approved_at == null ? null : String(am.pair_approved_at),
       }));
   }
   const openAmendment = openAmendments[0] ?? null;

@@ -33,6 +33,7 @@ import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
 import { useNotify } from "../../vendor/scm/components/NotifyDialog";
 import { usePrompt } from "../../vendor/scm/components/PromptDialog";
 import { WrongApproverFlagButton } from "./WrongApproverFlagButton";
+import { approveResultNotice, datePairPanelText, isPairHeld } from "../../vendor/scm/lib/amendment-date-pair";
 import {
   useAmendmentDetail,
   useSupplierConfirm,
@@ -524,6 +525,12 @@ export function AmendmentDetailV2() {
   const purchaserOkAt = asStr(amendment?.purchaser_ok_at);
   const awaitingPurchaserOk = purchaserOkRequired && !purchaserOkAt;
   const canPurchaserOk = can(SO_AMENDMENT_LANE_APPROVE_PERM.LINES);
+  /* Both-dates pair (owner 2026-12-04): this half may be recorded and waiting
+     for the other desk, or be the one whose approval applies both. */
+  const pairHeld = isPairHeld(amendment as { status?: string | null; pair_approved_at?: string | null } | undefined);
+  const datePairText = amendment
+    ? datePairPanelText(amendment as { status?: string | null; lane?: string | null; pair_approved_at?: string | null }, data?.datePair)
+    : null;
 
   /* Withdraw is the REQUESTER's own escape hatch, which reject cannot be: reject
      is gated to approve_po, which a salesperson does not hold. Without it the
@@ -656,19 +663,7 @@ export function AmendmentDetailV2() {
     approveSo.mutate(
       { id },
       {
-        onSuccess: (res: unknown) => {
-          const followUps = ((res as { poFollowUps?: Array<{ amendmentNo?: string; poNumber?: string }> } | undefined)?.poFollowUps ?? []);
-          const warnings = ((res as { warnings?: string[] } | undefined)?.warnings ?? []);
-          notify({
-            title: lane ? "Amendment applied" : "SO revision approved",
-            body: [
-              followUps.length
-                ? `Follow-up PO amendment${followUps.length === 1 ? "" : "s"} raised: ${followUps.map((f) => `${f.amendmentNo ?? ""} (${f.poNumber ?? ""})`).join("; ")} — confirm ${followUps.length === 1 ? "it" : "them"} in PO Amendments.`
-                : "",
-              ...warnings,
-            ].filter(Boolean).join(" ") || undefined,
-          });
-        },
+        onSuccess: (res: unknown) => notify(approveResultNotice(res, lane != null)),
         onError: (e) =>
           notify({
             title: lane ? "Could not apply this amendment" : "Could not approve the revision",
@@ -974,7 +969,23 @@ export function AmendmentDetailV2() {
                       )}
                     </div>
                   )}
-                  {status === "REQUESTED" && canApproveLane && (
+                  {datePairText && (
+                    <p
+                      data-testid="date-pair-status"
+                      className={pairHeld
+                        ? "rounded-md border border-primary/40 bg-primary/10 px-2.5 py-2 text-[12px] text-ink"
+                        : "rounded-md border border-border bg-surface-2 px-2.5 py-2 text-[12px] text-ink"}
+                    >
+                      {datePairText}
+                      {pairHeld && amendment.pair_approved_at ? (
+                        <span className="mt-1 block text-[11px] text-ink-muted">
+                          {fmtDateTime(asStr(amendment.pair_approved_at))}
+                          {amendment.pair_approved_by ? ` · ${actorNameOf(asStr(amendment.pair_approved_by))}` : ""}
+                        </span>
+                      ) : null}
+                    </p>
+                  )}
+                  {status === "REQUESTED" && canApproveLane && !pairHeld && (
                     <Button
                       variant={awaitingPurchaserOk && canPurchaserOk ? "secondary" : "primary"}
                       className="w-full"
@@ -991,7 +1002,7 @@ export function AmendmentDetailV2() {
                               : "Approve delivery changes"}
                     </Button>
                   )}
-                  {status === "REQUESTED" && !canApproveLane && (
+                  {status === "REQUESTED" && !canApproveLane && !pairHeld && (
                     <p className="text-[12px] text-ink-muted">
                       Awaiting {AMENDMENT_APPROVER_LABEL[soAmendmentApprover(lane)]} approval — one
                       signature applies the change to the Sales Order.

@@ -1,3 +1,4 @@
+import { approveResultNotice, isPairHeld, pairWaitingText } from "../vendor/scm/lib/amendment-date-pair";
 import { ViewOriginalScan } from "../vendor/scm/components/ViewOriginalScan";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { formatDate } from "../lib/utils";
@@ -142,7 +143,7 @@ type SoHeader = {
      fields the desktop does with no processing date involved. */
   po_locked: boolean | null;
   has_open_amendment: boolean | null;
-  open_amendment: { id: string; status: string; amendment_no: string; lane?: string | null } | null;
+  open_amendment: { id: string; status: string; amendment_no: string; lane?: string | null; pair_approved_at?: string | null } | null;
   slip_image_key: string | null;
   receipt_image_key: string | null;
 };
@@ -478,16 +479,8 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
     }))) return;
     setBusy(true);
     try {
-      const res = await approveSo.mutateAsync({ id: openAmendment.id }) as unknown as {
-        poFollowUps?: Array<{ amendmentNo?: string; poNumber?: string }>;
-      } | undefined;
-      const fu = res?.poFollowUps ?? [];
-      void notifyTop({
-        title: amendmentLane ? "Amendment applied" : "SO revision approved",
-        body: fu.length
-          ? `Follow-up PO amendment${fu.length === 1 ? "" : "s"} raised: ${fu.map((f) => f.amendmentNo ?? "").join("; ")} — confirm in PO Amendments.`
-          : undefined,
-      });
+      const res = await approveSo.mutateAsync({ id: openAmendment.id });
+      void notifyTop(approveResultNotice(res, amendmentLane != null));
     } catch (e) {
       void notifyTop({ title: "Could not approve the revision", body: e instanceof Error ? `${e.message}${itDetailOf(e)}` : "Something went wrong.", tone: "error" });
     } finally {
@@ -686,7 +679,12 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                     View changes
                   </button>
                 </div>
-                {amendmentLane != null && openAmendment.status === "REQUESTED" && canApproveLane && (
+                {amendmentLane != null && isPairHeld(openAmendment) && (
+                  <div data-testid="date-pair-status" style={{ fontSize: 11.5, lineHeight: 1.45, color: "#6d5626" }}>
+                    {pairWaitingText(amendmentLane)}. Nothing changes on the order until both are approved.
+                  </div>
+                )}
+                {amendmentLane != null && openAmendment.status === "REQUESTED" && canApproveLane && !isPairHeld(openAmendment) && (
                   <button
                     type="button"
                     onClick={() => void handleApproveSo()}
@@ -697,7 +695,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                     {busy ? "Working…" : amendmentLane === "LINES" ? "Approve product changes" : amendmentLane === "LINE_ADDREMOVE" ? "Approve add / cancel line" : amendmentLane === "PRICE" ? "Approve price change" : "Approve delivery changes"}
                   </button>
                 )}
-                {amendmentLane != null && openAmendment.status === "REQUESTED" && !canApproveLane && (
+                {amendmentLane != null && openAmendment.status === "REQUESTED" && !canApproveLane && !isPairHeld(openAmendment) && (
                   <div style={{ fontSize: 11.5, lineHeight: 1.45, color: "#6d5626" }}>
                     Waiting for {AMENDMENT_APPROVER_LABEL[soAmendmentApprover(amendmentLane)]} — one signature applies it.
                   </div>
