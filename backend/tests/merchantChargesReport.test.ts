@@ -55,7 +55,8 @@ const world = () => fakeSb(MERCHANT_TABLES());
 
 /* The same world plus the payments keyed on orders — cash, online, and the
    ones that must NOT count: on a cancelled order, a card payment (the
-   acquirer's report carries it), and outside the range. */
+   acquirer's report carries it), a fair voucher (owed by its organiser), and
+   outside the range. */
 const pay = (id: string, doc: string, paidAt: string, method: string, amount: number, onlineType: string | null = null): Row =>
   ({ id, company_id: CO, so_doc_no: doc, paid_at: paidAt, method, online_type: onlineType, merchant_provider: null, amount_sen: amount, collected_by: null, created_at: `${paidAt}T03:00:00Z` });
 const keyedTables = (): Record<string, Row[]> => ({
@@ -74,6 +75,7 @@ const keyedTables = (): Record<string, Row[]> => ({
     pay('p5', '2990-SO-2606-001', '2026-06-05', 'merchant', 100000),           // the acquirer's report carries it
     pay('p6', '2990-SO-2607-003', '2026-07-02', 'transfer', 45000, 'TNG'),
     pay('p7', '2990-SO-2607-003', '2026-09-01', 'transfer', 999900, 'TNG'),   // outside the range
+    pay('p10', '2990-SO-2606-002', '2026-06-19', 'transfer', 50000, 'Voucher'), // a fair voucher: owed by its organiser
   ],
 });
 const keyedWorld = () => fakeSb(keyedTables());
@@ -237,7 +239,7 @@ describe('the Cash and Online rows', () => {
     expect(body.totals).toMatchObject({ lines: 8, grossSen: 915000, feeSen: 6190, chargeSen: 38590, chargePct: 4.2 });
   });
 
-  test('a cancelled order\'s money, a card payment and a payment outside the range are not rows', async () => {
+  test('a cancelled order\'s money, a card payment, a fair voucher and a payment outside the range are not rows', async () => {
     const { app } = harness([GL_PERM], keyedWorld);
     const { body } = await read(app, 'from=2026-06&to=2026-07');
     const ids = body.months.flatMap((m: any) => m.acquirers.flatMap((a: any) => (a.payments ?? []).map((p: any) => p.id)));

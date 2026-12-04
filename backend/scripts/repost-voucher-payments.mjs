@@ -149,10 +149,10 @@ try {
 
 const id = planId(moves, target);
 const total = moves.reduce((s, m) => s + m.amount_sen, 0);
-console.log(`Company ${COMPANY_ID}: ${moves.length} voucher payment(s), ${(total / 100).toFixed(2)} in all, to move onto VOUCHER RECEIVED (${target}); ${refused.length} refused; ${named.length} invoice payment(s) named.`);
-for (const m of moves) console.log(`  MOVE ${m.so_doc_no} payment ${m.id.slice(0, 8)} ${m.day} ${(m.amount_sen / 100).toFixed(2)}: ${m.je_no} on ${m.from} -> ${target}`);
+console.log(`Company ${COMPANY_ID}: ${moves.length} voucher payment(s), RM ${(total / 100).toFixed(2)} in all, to move onto VOUCHER RECEIVED (${target}); ${refused.length} refused; ${named.length} invoice payment(s) named.`);
+for (const m of moves) console.log(`  MOVE ${m.so_doc_no} payment ${m.id.slice(0, 8)} ${m.day} RM ${(m.amount_sen / 100).toFixed(2)}: ${m.je_no} on ${m.from} -> ${target}`);
 for (const r of refused) console.log(`  REFUSED ${r.so_doc_no} payment ${r.id.slice(0, 8)}: ${r.why}`);
-for (const n of named) console.log(`  NAMED ${n.invoice_number ?? '(no invoice)'} invoice payment ${String(n.id).slice(0, 8)} ${(Number(n.amount_sen) / 100).toFixed(2)}: on ${n.debit ?? 'no entry'}, left for a person`);
+for (const n of named) console.log(`  NAMED ${n.invoice_number ?? '(no invoice)'} invoice payment ${String(n.id).slice(0, 8)} RM ${(Number(n.amount_sen) / 100).toFixed(2)}: on ${n.debit ?? 'no entry'}, left for a person`);
 console.log(`PLAN_ID ${id}`);
 
 if (moves.length === 0) {
