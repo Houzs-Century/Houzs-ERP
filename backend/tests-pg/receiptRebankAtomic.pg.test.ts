@@ -1,9 +1,10 @@
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { pgTransactionSupabase } from '../src/scm/lib/pg-supabase-transaction';
+import { pgTransactionSupabase, settleScmStatements } from '../src/scm/lib/pg-supabase-transaction';
 import { postSoPayment, type SoPaymentRow } from '../src/acc/payments';
 import { rebankReceipts } from '../src/acc/receipt-rebank';
-import { rebankTxOver } from '../src/acc/rebank-transaction';
+import { rebankTxClient, rebankTxOver } from '../src/acc/rebank-transaction';
+import { ledgerFactsOf, repostSoPaymentEdit } from '../src/acc/payment-repost';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
 /* END-TO-END PROOF that moving a receipt to another bank is ALL OR NOTHING,
@@ -91,7 +92,7 @@ describePg('moving a receipt to another bank is one transaction', () => {
       INSERT INTO scm.acc_account_roles VALUES (1, 'BANK_DEFAULT', '${HLB}'), (2, 'BANK_DEFAULT', '${HLB}');
       CREATE TABLE scm.mfg_sales_orders (doc_no text, company_id integer, debtor_name text, phone text, customer_id text, debtor_code text);
       INSERT INTO scm.mfg_sales_orders VALUES ('SO-2610-001', 1, 'Ah Meng', '0123', 'cust-1', NULL), ('SO-2610-900', 2, 'Other', '0999', 'cust-9', NULL);
-      CREATE TABLE scm.mfg_sales_order_payments (id text, so_doc_no text, paid_at text, method text, merchant_provider text, amount_sen bigint, company_id integer);
+      CREATE TABLE scm.mfg_sales_order_payments (id text, so_doc_no text, paid_at text, method text, merchant_provider text, online_type text, amount_sen bigint, company_id integer);
       CREATE TABLE scm.journal_entries (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id integer, je_no text NOT NULL UNIQUE, entry_date date NOT NULL,
         source_type text, source_doc_no text, narration text, total_debit_sen bigint, total_credit_sen bigint,
@@ -189,5 +190,43 @@ describePg('moving a receipt to another bank is one transaction', () => {
     const r = await move(['pay-other-co']);
     expect(r.ok && r.results.map((x) => x.status)).toEqual(['skipped']);
     expect(await entries()).toEqual(before);
+  });
+
+  /* scripts/repost-voucher-payments.mjs's apply step (owner 2026-12-04: a fair
+     voucher is owed by its organiser, not money in a bank, and a payment method
+     of its own): one transaction per payment, the re-key to the Voucher method
+     and the re-post thrown out whole when the new entry does not post. */
+  const voucherMove = (paymentId: string) => {
+    const before = { ...(PAY(paymentId) as unknown as Record<string, unknown>), online_type: 'Voucher' };
+    const after = { ...before, method: 'voucher', online_type: null } as unknown as SoPaymentRow;
+    return sql.begin(async (tx) => {
+      await tx`UPDATE scm.mfg_sales_order_payments SET method = 'voucher', online_type = NULL WHERE id = ${paymentId}`;
+      const out = await repostSoPaymentEdit(rebankTxClient(tx as unknown as Sql), { before: ledgerFactsOf(before), after });
+      await settleScmStatements(tx as unknown as Sql);
+      if (!out.ok) throw new Error(out.reason);
+      return out;
+    });
+  };
+  const keyedAs = async (paymentId: string) => plain(await sql`
+    SELECT method, online_type FROM scm.mfg_sales_order_payments WHERE id = ${paymentId}`);
+
+  test('a fair voucher booked into a bank becomes the Voucher method on VOUCHER RECEIVED, on its own day', async () => {
+    await sql`INSERT INTO scm.accounts VALUES (${CO}, '322-0000', NULL, true)`;
+    await sql`UPDATE scm.mfg_sales_order_payments SET online_type = 'Voucher' WHERE id = 'pay-1'`;
+    const r = await voucherMove('pay-1');
+    expect(r).toMatchObject({ ok: true, status: 'reposted', moved: ['method'] });
+    expect(await keyedAs('pay-1')).toEqual([{ method: 'voucher', online_type: null }]);
+    expect(await live('pay-1')).toEqual([{ day: '2026-10-05', bank: '322-0000' }]);
+    const contra = (await entries()).find((e) => e.source_type === 'SOPAY_REVERSAL' && e.source_doc_no === 'pay-1');
+    expect(contra).toMatchObject({ day: '2026-10-05', posted: true, company_id: CO });
+  });
+
+  test('a voucher whose new entry is refused keeps its method and its bank entry, and nothing else is written', async () => {
+    await sql`UPDATE scm.mfg_sales_order_payments SET online_type = 'Voucher' WHERE id = 'pay-1'`;
+    const before = await entries();
+    await expect(voucherMove('pay-1')).rejects.toThrow(/account/);
+    expect(await entries()).toEqual(before);
+    expect(await keyedAs('pay-1')).toEqual([{ method: 'transfer', online_type: 'Voucher' }]);
+    expect(await live('pay-1')).toEqual([{ day: '2026-10-05', bank: HLB }]);
   });
 });

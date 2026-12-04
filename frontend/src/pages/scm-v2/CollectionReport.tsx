@@ -10,7 +10,11 @@
 //             against the FINAL INVOICE's total when one exists (docs/bugs/
 //             0831), the order's otherwise.
 // A salesman opens to the orders behind the figures; "only below" narrows to
-// the orders under the line.
+// the orders under the line. In the deposit view (owner 2026-12-04: 点开 sales
+// person 看到他们用什么方式收钱，然后点开那个方式才看到订单; 也要能看到 charges) a
+// salesman opens to the methods his deposits came in by, a method to its
+// orders, each with what the card money cost and the card payments not
+// matched in Merchant Recon yet.
 //
 // In the owner's Claude Design (batch 6 step 13, §5.7): the report shell, the
 // shared range read as the SO date, View / Salesman / Threshold (10%–90% or
@@ -24,7 +28,7 @@ import { guardFormula } from '../../lib/csv';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
-  useCollectionReport, type CollectionOrder, type CollectionReport, type CollectionRow,
+  useCollectionReport, type CollectionOrder, type CollectionReport, type CollectionRow, type DepositMethodOrder, type DepositMethodRow,
 } from '../../vendor/scm/lib/collection-report-queries';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { AMOUNT_COLUMN, PCT_COLUMN, type ReportSheet, type SheetColumn, type SheetRow } from '../../vendor/scm/lib/report-sheet';
@@ -42,6 +46,7 @@ import co from './reports/Collection.module.css';
 
 export const fmtRm = (sen: number): string => fmtSenPlain(sen);
 const fmtPct = (pct: number): string => `${pct.toFixed(1)}%`;
+const fmtPct2 = (pct: number): string => `${pct.toFixed(2)}%`;
 const statusWord = (s: string): string => s.replace(/_/g, ' ').toLowerCase();
 
 type OrderView = 'deposit' | 'balance';
@@ -51,16 +56,92 @@ const VIEWS: ReadonlyArray<{ value: View; label: string }> = [
 ];
 const THRESHOLDS = [10, 20, 30, 40, 50, 60, 70, 80, 90] as const;
 
+type Cell = { text: string; under?: boolean; sheet: number | string | null };
+const BLANK: Cell = { text: '', sheet: null };
+
+const sellerKey = (row: CollectionRow): string => row.salespersonId ?? `agent:${row.salesperson}`;
+const methodKey = (row: CollectionRow, m: DepositMethodRow): string => `${sellerKey(row)}|${m.method}`;
+const isNoDeposit = (m: DepositMethodRow): boolean => m.method === 'none';
+const ordersByDoc = (row: CollectionRow): Map<string, CollectionOrder> => new Map(row.sos.map((o) => [o.docNo, o]));
+const visibleMethods = (row: CollectionRow, onlyBelow: boolean): DepositMethodRow[] => row.methods.filter((m) => !onlyBelow || m.belowCount > 0);
+const methodParts = (m: DepositMethodRow, byDoc: ReadonlyMap<string, CollectionOrder>, onlyBelow: boolean): Array<{ o: CollectionOrder; p: DepositMethodOrder }> =>
+  m.sos.flatMap((p) => {
+    const o = byDoc.get(p.docNo);
+    return o && (!onlyBelow || o.belowThreshold) ? [{ o, p }] : [];
+  });
+const deliveredOrders = (row: CollectionRow): CollectionOrder[] => row.sos.filter((o) => o.delivered);
+
+const notMatchedText = (n: number): string => (n === 1 ? 'not matched' : `${n} not matched`);
+const chargeCells = (chargeSen: number, chargePct: number, notMatched: number, marked: boolean): Cell[] => [
+  { text: fmtRm(chargeSen), sheet: chargeSen },
+  { text: fmtPct2(chargePct), sheet: chargePct },
+  notMatched > 0 ? { text: String(notMatched), under: marked, sheet: String(notMatched) } : BLANK,
+];
+
+const partSub = (o: CollectionOrder, p: DepositMethodOrder): string =>
+  [o.invoiceNumber ?? '', p.how, o.customer ?? '—', fmtDateOrDash(o.soDate), statusWord(o.status), p.alsoBy.length > 0 ? `also ${p.alsoBy.join(', ')}` : '']
+    .filter(Boolean).join(' · ');
+
+const methodCells = (m: DepositMethodRow, t: number): Cell[] => [
+  { text: String(m.orders), sheet: String(m.orders) },
+  { text: fmtRm(m.totalSen), sheet: m.totalSen },
+  { text: fmtRm(m.depositSen), sheet: m.depositSen },
+  { text: fmtPct(m.depositPct), under: m.depositPct < t, sheet: m.depositPct },
+  { text: String(m.belowCount), under: m.belowCount > 0, sheet: String(m.belowCount) },
+  ...(isNoDeposit(m) ? [BLANK, BLANK, BLANK] : chargeCells(m.chargeSen, m.chargePct, m.notMatched, true)),
+];
+
+const partCells = (o: CollectionOrder, p: DepositMethodOrder): Cell[] => [
+  BLANK,
+  { text: fmtRm(o.totalSen), sheet: o.totalSen },
+  { text: fmtRm(p.depositSen), sheet: p.depositSen },
+  { text: fmtPct(p.depositPct), under: o.belowThreshold, sheet: p.depositPct },
+  o.belowThreshold ? { text: 'below', under: true, sheet: 'below' } : BLANK,
+  p.chargeSen == null ? BLANK : { text: fmtRm(p.chargeSen), sheet: p.chargeSen },
+  p.chargePct == null ? BLANK : { text: fmtPct2(p.chargePct), sheet: p.chargePct },
+  p.notMatched > 0 ? { text: notMatchedText(p.notMatched), under: true, sheet: notMatchedText(p.notMatched) } : BLANK,
+];
+
+const balanceOrderCells = (o: CollectionOrder): Cell[] => [
+  BLANK,
+  { text: fmtRm(o.billedSen), sheet: o.billedSen },
+  { text: fmtRm(o.depositSen), sheet: o.depositSen },
+  { text: fmtRm(o.balanceDueSen), sheet: o.balanceDueSen },
+  { text: fmtRm(o.balancePaidSen), sheet: o.balancePaidSen },
+  { text: fmtPct(o.balancePct), sheet: o.balancePct },
+  { text: fmtRm(o.outstandingSen), under: o.outstandingSen > 0, sheet: o.outstandingSen },
+];
+
 export const collectionCsv = (r: CollectionReport, view: OrderView, onlyBelow: boolean): string => {
   const esc = (v: string | number | null) => `"${guardFormula(String(v ?? '')).replace(/"/g, '""')}"`;
   const lines: string[] = [];
+  const below = `Below ${r.thresholdPct}%`;
   if (view === 'deposit') {
-    lines.push(['Salesman', 'Orders', 'Order value', 'Deposit', 'Deposit %', `Below ${r.thresholdPct}%`].map(esc).join(','));
-    for (const row of [...r.rows, r.totals]) lines.push([row.salesperson, row.orders, fmtRm(row.totalSen), fmtRm(row.depositSen), fmtPct(row.depositPct), row.belowCount].map(esc).join(','));
+    lines.push(['Salesman', 'Orders', 'Order value', 'Deposit', 'Deposit %', below, 'Charges', 'Charge %', 'Not matched'].map(esc).join(','));
+    for (const row of [...r.rows, r.totals]) {
+      lines.push([row.salesperson, row.orders, fmtRm(row.totalSen), fmtRm(row.depositSen), fmtPct(row.depositPct), row.belowCount,
+        fmtRm(row.chargeSen), fmtPct2(row.chargePct), row.notMatched].map(esc).join(','));
+    }
     lines.push('');
-    lines.push(['Salesman', 'SO', 'Customer', 'SO date', 'Status', 'Order value', 'Deposit', 'Deposit %', 'Outstanding'].map(esc).join(','));
-    for (const row of r.rows) for (const o of row.sos.filter((x) => !onlyBelow || x.belowThreshold)) {
-      lines.push([row.salesperson, o.docNo, o.customer, o.soDate, o.status, fmtRm(o.totalSen), fmtRm(o.depositSen), fmtPct(o.depositPct), fmtRm(o.outstandingSen)].map(esc).join(','));
+    lines.push(['Salesman', 'Method', 'Orders', 'Order value', 'Deposit', 'Deposit %', below, 'Charges', 'Charge %', 'Not matched'].map(esc).join(','));
+    for (const row of r.rows) {
+      for (const m of visibleMethods(row, onlyBelow)) {
+        const charges = isNoDeposit(m) ? ['', '', ''] : [fmtRm(m.chargeSen), fmtPct2(m.chargePct), m.notMatched];
+        lines.push([row.salesperson, m.label, m.orders, fmtRm(m.totalSen), fmtRm(m.depositSen), fmtPct(m.depositPct), m.belowCount, ...charges].map(esc).join(','));
+      }
+    }
+    lines.push('');
+    lines.push(['Salesman', 'Method', 'Detail', 'SO', 'Customer', 'SO date', 'Status', 'Order value', 'Deposit', 'Deposit %',
+      'Charges', 'Charge %', 'Not matched', 'Also paid by', 'Outstanding'].map(esc).join(','));
+    for (const row of r.rows) {
+      const byDoc = ordersByDoc(row);
+      for (const m of visibleMethods(row, onlyBelow)) {
+        for (const { o, p } of methodParts(m, byDoc, onlyBelow)) {
+          lines.push([row.salesperson, m.label, p.how, o.docNo, o.customer, o.soDate, o.status, fmtRm(o.totalSen), fmtRm(p.depositSen), fmtPct(p.depositPct),
+            p.chargeSen == null ? '' : fmtRm(p.chargeSen), p.chargePct == null ? '' : fmtPct2(p.chargePct), p.notMatched > 0 ? p.notMatched : '',
+            p.alsoBy.join(', '), fmtRm(o.outstandingSen)].map(esc).join(','));
+        }
+      }
     }
   } else {
     lines.push(['Salesman', 'Delivered orders', 'Invoiced value', 'Deposit', 'Balance due', 'Balance paid', 'Balance %', 'Outstanding'].map(esc).join(','));
@@ -70,7 +151,7 @@ export const collectionCsv = (r: CollectionReport, view: OrderView, onlyBelow: b
     }
     lines.push('');
     lines.push(['Salesman', 'SO', 'Invoice', 'Customer', 'SO date', 'Status', 'Invoiced value', 'Deposit', 'Balance due', 'Balance paid', 'Balance %', 'Outstanding'].map(esc).join(','));
-    for (const row of r.rows) for (const o of row.sos.filter((x) => x.delivered)) {
+    for (const row of r.rows) for (const o of deliveredOrders(row)) {
       lines.push([row.salesperson, o.docNo, o.invoiceNumber ?? '', o.customer, o.soDate, o.status, fmtRm(o.billedSen), fmtRm(o.depositSen), fmtRm(o.balanceDueSen), fmtRm(o.balancePaidSen), fmtPct(o.balancePct), fmtRm(o.outstandingSen)].map(esc).join(','));
     }
   }
@@ -89,29 +170,23 @@ type ViewGrid = {
   heads: string[];
   widths: ColumnWidthSpec;
   seller: (row: CollectionRow, thresholdPct: number) => Cell[];
-  order: (o: CollectionOrder) => Cell[];
   total: (row: CollectionRow) => Cell[];
-  orders: (row: CollectionRow, onlyBelow: boolean) => CollectionOrder[];
-  none: string;
 };
-type Cell = { text: string; under?: boolean; sheet: number | string | null };
 
 const DEPOSIT: ViewGrid = {
-  heads: ['Salesman / order', 'Orders', 'Order value', 'Deposit', 'Deposit %', 'Below N%'],
-  widths: { defaults: ['minmax(240px,1fr)', '72px', '120px', '120px', '84px', '84px'], min: [180, 52, 90, 90, 64, 64], fit: [false, true, true, true, true, true] },
+  heads: ['Salesman / method / order', 'Orders', 'Order value', 'Deposit', 'Deposit %', 'Below N%', 'Charges', 'Charge %', 'Not matched'],
+  widths: {
+    defaults: ['minmax(260px,1fr)', '72px', '120px', '120px', '84px', '84px', '96px', '80px', '96px'],
+    min: [180, 52, 90, 90, 64, 64, 72, 60, 72],
+    fit: [false, true, true, true, true, true, true, true, true],
+  },
   seller: (row, t) => [
     { text: String(row.orders), sheet: String(row.orders) },
     { text: fmtRm(row.totalSen), sheet: row.totalSen },
     { text: fmtRm(row.depositSen), sheet: row.depositSen },
     { text: fmtPct(row.depositPct), under: row.depositPct < t, sheet: row.depositPct },
     { text: String(row.belowCount), under: row.belowCount > 0, sheet: String(row.belowCount) },
-  ],
-  order: (o) => [
-    { text: '', sheet: null },
-    { text: fmtRm(o.totalSen), sheet: o.totalSen },
-    { text: fmtRm(o.depositSen), sheet: o.depositSen },
-    { text: fmtPct(o.depositPct), under: o.belowThreshold, sheet: o.depositPct },
-    { text: o.belowThreshold ? 'below' : '', under: o.belowThreshold, sheet: o.belowThreshold ? 'below' : null },
+    ...chargeCells(row.chargeSen, row.chargePct, row.notMatched, true),
   ],
   total: (row) => [
     { text: String(row.orders), sheet: String(row.orders) },
@@ -119,9 +194,8 @@ const DEPOSIT: ViewGrid = {
     { text: fmtRm(row.depositSen), sheet: row.depositSen },
     { text: fmtPct(row.depositPct), sheet: row.depositPct },
     { text: String(row.belowCount), sheet: String(row.belowCount) },
+    ...chargeCells(row.chargeSen, row.chargePct, row.notMatched, false),
   ],
-  orders: (row, onlyBelow) => row.sos.filter((o) => !onlyBelow || o.belowThreshold),
-  none: 'No order under the line.',
 };
 
 const BALANCE: ViewGrid = {
@@ -139,15 +213,6 @@ const BALANCE: ViewGrid = {
       { text: fmtRm(d.outstandingSen), under: d.outstandingSen > 0, sheet: d.outstandingSen },
     ];
   },
-  order: (o) => [
-    { text: '', sheet: null },
-    { text: fmtRm(o.billedSen), sheet: o.billedSen },
-    { text: fmtRm(o.depositSen), sheet: o.depositSen },
-    { text: fmtRm(o.balanceDueSen), sheet: o.balanceDueSen },
-    { text: fmtRm(o.balancePaidSen), sheet: o.balancePaidSen },
-    { text: fmtPct(o.balancePct), sheet: o.balancePct },
-    { text: fmtRm(o.outstandingSen), under: o.outstandingSen > 0, sheet: o.outstandingSen },
-  ],
   total: (row) => {
     const d = row.delivered;
     return [
@@ -160,8 +225,6 @@ const BALANCE: ViewGrid = {
       { text: fmtRm(d.outstandingSen), sheet: d.outstandingSen },
     ];
   },
-  orders: (row) => row.sos.filter((o) => o.delivered),
-  none: 'No delivered order in the period.',
 };
 const GRIDS: Record<OrderView, ViewGrid> = { deposit: DEPOSIT, balance: BALANCE };
 const headOf = (h: string, thresholdPct: number): string => (h === 'Below N%' ? `Below ${thresholdPct}%` : h);
@@ -190,22 +253,38 @@ export function collectionTiles(r: CollectionReport, view: OrderView, period: st
 }
 
 const NOTES: Record<OrderView, string> = {
-  deposit: 'Deposit collected against order value, for the orders opened in the period. A salesman opens to the orders; an order opens its sales order.',
+  deposit: 'Deposit collected against order value, for the orders opened in the period. A salesman opens to the methods the deposit came in by, '
+    + 'a method to its orders, an order to its sales order; an order paid two ways is under each with its own part. '
+    + 'Charges are what the card and instalment deposits cost: each payment\'s share of the merchant report lines it was matched with in Merchant Recon, '
+    + 'the statement charge included; a card payment not matched yet has no charge until it is. Charge % is the charges over the deposit.',
   balance: 'Of the delivered or invoiced orders: the balance after deposit and how much of it has come in — against the final invoice when there is one.',
 };
 
-/** The view as the screen shows it — the opened salesmen's orders included — for Excel and PDF. */
-export function collectionSheet(r: CollectionReport, view: OrderView, onlyBelow: boolean, open: ReadonlySet<string>, subtitle: string): ReportSheet {
+/** The view as the screen shows it — the opened salesmen's methods and orders included — for Excel and PDF. */
+export function collectionSheet(
+  r: CollectionReport, view: OrderView, onlyBelow: boolean, open: ReadonlySet<string>, openMethods: ReadonlySet<string>, subtitle: string,
+): ReportSheet {
   const g = GRIDS[view];
   const cols: SheetColumn[] = g.heads.slice(1).map((h) => {
     const label = headOf(h, r.thresholdPct);
-    return /%$/.test(h) && h !== 'Below N%' ? PCT_COLUMN(label) : ['Orders', 'Delivered', 'Below N%'].includes(h) ? { label, kind: 'text' } : AMOUNT_COLUMN(label);
+    return /%$/.test(h) && h !== 'Below N%' ? PCT_COLUMN(label) : ['Orders', 'Delivered', 'Below N%', 'Not matched'].includes(h) ? { label, kind: 'text' } : AMOUNT_COLUMN(label);
   });
   const rows: SheetRow[] = [];
   for (const row of r.rows) {
     rows.push({ kind: 'row', depth: 0, label: row.salesperson, cells: g.seller(row, r.thresholdPct).map((c) => c.sheet) });
     if (!open.has(sellerKey(row))) continue;
-    for (const o of g.orders(row, onlyBelow)) rows.push({ kind: 'memo', depth: 1, label: orderName(o), cells: g.order(o).map((c) => c.sheet) });
+    if (view === 'balance') {
+      for (const o of deliveredOrders(row)) rows.push({ kind: 'memo', depth: 1, label: orderName(o), cells: balanceOrderCells(o).map((c) => c.sheet) });
+      continue;
+    }
+    const byDoc = ordersByDoc(row);
+    for (const m of visibleMethods(row, onlyBelow)) {
+      rows.push({ kind: 'row', depth: 1, label: m.label, cells: methodCells(m, r.thresholdPct).map((c) => c.sheet) });
+      if (!openMethods.has(methodKey(row, m))) continue;
+      for (const { o, p } of methodParts(m, byDoc, onlyBelow)) {
+        rows.push({ kind: 'memo', depth: 2, label: `${o.docNo} · ${partSub(o, p)}`, cells: partCells(o, p).map((c) => c.sheet) });
+      }
+    }
   }
   rows.push({ kind: 'total', depth: 0, label: `Total · ${r.rows.length} salesm${r.rows.length === 1 ? 'an' : 'en'}`, cells: g.total(r.totals).map((c) => c.sheet) });
   return {
@@ -217,7 +296,11 @@ export function collectionSheet(r: CollectionReport, view: OrderView, onlyBelow:
   };
 }
 
-const sellerKey = (row: CollectionRow): string => row.salespersonId ?? `agent:${row.salesperson}`;
+const flip = (set: ReadonlySet<string>, key: string): Set<string> => {
+  const next = new Set(set);
+  if (next.has(key)) next.delete(key); else next.add(key);
+  return next;
+};
 
 export const CollectionTab = () => {
   const [view, setView] = useState<View>('deposit');
@@ -232,6 +315,7 @@ const CollectionOrders = ({ view, viewTool }: { view: OrderView; viewTool: React
   const [onlyBelow, setOnlyBelow] = useState(false);
   const [salesperson, setSalesperson] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [openMethods, setOpenMethods] = useState<Set<string>>(() => new Set());
   const q = useCollectionReport(r.usable ? r.from : '', r.usable ? r.to : '', threshold, salesperson);
   const d = q.data;
   const g = GRIDS[view];
@@ -244,13 +328,6 @@ const CollectionOrders = ({ view, viewTool }: { view: OrderView; viewTool: React
     if (d && salesperson == null) setSellers(d.rows.filter((x) => x.salespersonId).map((x) => ({ id: x.salespersonId as string, name: x.salesperson })));
   }, [d, salesperson]);
 
-  const toggle = (row: CollectionRow) => setOpen((prev) => {
-    const next = new Set(prev);
-    const k = sellerKey(row);
-    if (next.has(k)) next.delete(k); else next.add(k);
-    return next;
-  });
-
   const period = `${fmtDate(r.from)} – ${fmtDate(r.to)}`;
   const subtitle = r.usable
     ? `${period} · orders by SO date · ${view === 'deposit' ? `deposit against order value, below ${threshold}% marked` : 'balance against the final invoice'}`
@@ -262,7 +339,7 @@ const CollectionOrders = ({ view, viewTool }: { view: OrderView; viewTool: React
   return (
     <>
       <ReportHeaderActions>
-        <ReportExports sheet={() => (d ? collectionSheet(d, view, onlyBelow, open, subtitle) : null)} fileBase={`collection-${view}-${r.from}-${r.to}`} />
+        <ReportExports sheet={() => (d ? collectionSheet(d, view, onlyBelow, open, openMethods, subtitle) : null)} fileBase={`collection-${view}-${r.from}-${r.to}`} />
         <ReportMore items={[{ label: 'CSV', disabled: !d, onClick: () => { if (d) downloadText(`collection-${view}-${r.from}-${r.to}.csv`, collectionCsv(d, view, onlyBelow)); } }]} />
       </ReportHeaderActions>
       <ReportToolbar>
@@ -317,25 +394,21 @@ const CollectionOrders = ({ view, viewTool }: { view: OrderView; viewTool: React
               {d.rows.length === 0 && <p className={co.empty}>No order in the period.</p>}
               {d.rows.map((row) => {
                 const isOpen = open.has(sellerKey(row));
-                const orders = g.orders(row, onlyBelow);
+                const what = view === 'deposit' ? 'methods' : 'orders';
                 return (
                   <Fragment key={sellerKey(row)}>
                     <Line template={cw.template} className={`${co.seller} ${isOpen ? co.sellerOpen : ''}`} cells={g.seller(row, d.thresholdPct)} name={(
-                      <button type="button" className={co.toggle} onClick={() => toggle(row)} aria-expanded={isOpen}
-                        aria-label={`${isOpen ? 'Hide' : 'Show'} the orders of ${row.salesperson}`}>
+                      <button type="button" className={co.toggle} onClick={() => setOpen((prev) => flip(prev, sellerKey(row)))} aria-expanded={isOpen}
+                        aria-label={`${isOpen ? 'Hide' : 'Show'} the ${what} of ${row.salesperson}`}>
                         {isOpen ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
                         <span>{row.salesperson}</span>
                       </button>
                     )} />
-                    {isOpen && orders.length === 0 && <div className={co.none} role="row"><span role="cell">{g.none}</span></div>}
-                    {isOpen && orders.map((o) => (
-                      <Line key={o.docNo} template={cw.template} className={co.order} cells={g.order(o)} data={{ 'data-order': o.docNo }} name={(
-                        <span className={co.orderName}>
-                          <FinanceDocLink to={`/scm/sales-orders/${encodeURIComponent(o.docNo)}`}>{o.docNo}</FinanceDocLink>
-                          <span className={co.sub}>{o.invoiceNumber ? ` · ${o.invoiceNumber}` : ''} · {o.customer ?? '—'} · {fmtDateOrDash(o.soDate)} · {statusWord(o.status)}</span>
-                        </span>
-                      )} />
-                    ))}
+                    {isOpen && view === 'deposit' && (
+                      <MethodLines row={row} thresholdPct={d.thresholdPct} onlyBelow={onlyBelow} template={cw.template}
+                        openMethods={openMethods} onToggle={(key) => setOpenMethods((prev) => flip(prev, key))} />
+                    )}
+                    {isOpen && view === 'balance' && <BalanceOrderLines row={row} template={cw.template} />}
                   </Fragment>
                 );
               })}
@@ -354,11 +427,66 @@ const CollectionOrders = ({ view, viewTool }: { view: OrderView; viewTool: React
   );
 };
 
+function MethodLines({ row, thresholdPct, onlyBelow, template, openMethods, onToggle }: {
+  row: CollectionRow; thresholdPct: number; onlyBelow: boolean; template: string; openMethods: ReadonlySet<string>; onToggle: (key: string) => void;
+}) {
+  const methods = visibleMethods(row, onlyBelow);
+  if (methods.length === 0) return <div className={co.none} role="row"><span role="cell">No order under the line.</span></div>;
+  const byDoc = ordersByDoc(row);
+  return (
+    <>
+      {methods.map((m) => {
+        const key = methodKey(row, m);
+        const isOpen = openMethods.has(key);
+        return (
+          <Fragment key={key}>
+            <Line template={template} className={co.method} cells={methodCells(m, thresholdPct)} data={{ 'data-method': m.method }} name={(
+              <span className={co.methodName}>
+                <button type="button" className={co.toggle} onClick={() => onToggle(key)} aria-expanded={isOpen}
+                  aria-label={`${isOpen ? 'Hide' : 'Show'} the ${m.label} orders of ${row.salesperson}`}>
+                  {isOpen ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
+                  <span>{m.label}</span>
+                </button>
+              </span>
+            )} />
+            {isOpen && methodParts(m, byDoc, onlyBelow).map(({ o, p }) => (
+              <Line key={o.docNo} template={template} className={co.order} cells={partCells(o, p)} data={{ 'data-order': o.docNo }} name={(
+                <span className={`${co.orderName} ${co.deepOrderName}`}>
+                  <FinanceDocLink to={`/scm/sales-orders/${encodeURIComponent(o.docNo)}`}>{o.docNo}</FinanceDocLink>
+                  <span className={co.sub}> · {partSub(o, p)}</span>
+                </span>
+              )} />
+            ))}
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+function BalanceOrderLines({ row, template }: { row: CollectionRow; template: string }) {
+  const orders = deliveredOrders(row);
+  if (orders.length === 0) return <div className={co.none} role="row"><span role="cell">No delivered order in the period.</span></div>;
+  return (
+    <>
+      {orders.map((o) => (
+        <Line key={o.docNo} template={template} className={co.order} cells={balanceOrderCells(o)} data={{ 'data-order': o.docNo }} name={(
+          <span className={co.orderName}>
+            <FinanceDocLink to={`/scm/sales-orders/${encodeURIComponent(o.docNo)}`}>{o.docNo}</FinanceDocLink>
+            <span className={co.sub}>{o.invoiceNumber ? ` · ${o.invoiceNumber}` : ''} · {o.customer ?? '—'} · {fmtDateOrDash(o.soDate)} · {statusWord(o.status)}</span>
+          </span>
+        )} />
+      ))}
+    </>
+  );
+}
+
 const EMPTY: CollectionReport = {
   from: '', to: '', thresholdPct: 50, rows: [],
   totals: {
     salespersonId: null, salesperson: '', orders: 0, totalSen: 0, depositSen: 0, depositPct: 0, belowCount: 0, sos: [],
     delivered: { orders: 0, totalSen: 0, billedSen: 0, depositSen: 0, balanceDueSen: 0, balancePaidSen: 0, balancePct: 0, outstandingSen: 0 },
+    chargeSen: 0, chargePct: 0, notMatched: 0, notMatchedSen: 0, methods: [],
   },
 };
 
