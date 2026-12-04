@@ -122,7 +122,10 @@ async function readHole(tx, mvtId) {
        WHERE im.company_id = ${COMPANY} AND im.source_doc_type = 'GRN' AND im.source_doc_id = ANY(${real.map((g) => g.grn_id)})
          AND im.item_code = ${o.item_code} AND im.warehouse_id = ${o.warehouse_id}
        GROUP BY 1, 2`;
-    const other = ins.filter((i) => i.vk !== o.vk && i.q > 0);
+    // A GRN can receive several POs; the receipt IN's batch is its PO line's PO, so this line's own PO picks it (owner 2026-12-05).
+    const anyOther = ins.filter((i) => i.vk !== o.vk && i.q > 0);
+    const ownPo = anyOther.filter((i) => h.pos.includes(i.batch_no));
+    const other = ownPo.length > 0 ? ownPo : anyOther;
     if (other.length !== 1) { h.status = "SKIP"; h.reasons.push(`receipt IN in the same warehouse: ${ins.length ? ins.map((i) => `${JSON.stringify(i.vk)}/${i.batch_no ?? "-"}/${i.q}`).join(", ") : "none"} (want exactly one other bucket)`); return h; }
     const src = other[0];
     const fabric = (k) => (/(?:^|\|)fabriccode=([^|]*)/.exec(k)?.[1] ?? "").trim().toLowerCase();
