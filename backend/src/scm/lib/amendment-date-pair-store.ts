@@ -76,7 +76,7 @@ export async function voidHeldDatePairSibling(
   const reason = `Voided: ${closed.amendment_no ?? 'the other half'} (the ${closedDate}) was ${how}, and this half `
     + 'alone would leave the order with only one date. Nothing was applied. Re-request both dates together.';
   const now = new Date().toISOString();
-  const { data: voided, error: updErr } = await sb.from('so_amendments').update({
+  const { data: voided, error: updErr } = await scopeToCompany(sb.from('so_amendments').update({
     status: 'REJECTED',
     version: held.version + 1,
     resolution: 'REJECTED',
@@ -84,7 +84,7 @@ export async function voidHeldDatePairSibling(
     rejected_by: actorStaffId,
     rejected_at: now,
     updated_at: now,
-  }).eq('id', held.id).eq('status', 'REQUESTED').eq('version', held.version)
+  }).eq('id', held.id).eq('status', 'REQUESTED').eq('version', held.version), c)
     .select('id, amendment_no').maybeSingle();
   if (updErr) throw new Error(`date-pair void failed: ${updErr.message}`);
   if (!voided) throw new Error('date-pair void lost a race: the waiting half changed; reload and try again.');
