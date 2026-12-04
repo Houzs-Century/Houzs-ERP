@@ -6,7 +6,7 @@
    back. */
 
 import { describe, expect, test } from 'vitest';
-import { listProblems, listSteps, movedProblems, planId, voucherMoves } from '../scripts/lib/voucher-reposts.mjs';
+import { listProblems, listSteps, movedProblems, movesIn, planId, scopeOf, voucherMoves } from '../scripts/lib/voucher-reposts.mjs';
 
 const VR = '322-0000';
 const BANK = '310-0010';
@@ -78,16 +78,31 @@ describe('which voucher payments change', () => {
     ]);
   });
 
-  test('the plan id moves with any list step, any payment and the target, never with the order rows came in', () => {
+  test('the plan id moves with the scope, any list step, any payment and the target, never with the order rows came in', () => {
     const steps = listSteps([method('Cash')], [subType('Voucher')]);
     const one = voucherMoves([row('a'), row('b')], VR).moves;
     const other = voucherMoves([row('b'), row('a')], VR).moves;
-    expect(planId(steps, one, VR)).toBe(planId(steps, other, VR));
-    expect(planId(steps, one, VR)).toMatch(/^[0-9a-f]{12}$/);
-    expect(planId([], one, VR)).not.toBe(planId(steps, one, VR));
-    expect(planId(steps, one, '322-0001')).not.toBe(planId(steps, one, VR));
-    expect(planId(steps, voucherMoves([row('a', { amount_sen: 1 }), row('b')], VR).moves, VR)).not.toBe(planId(steps, one, VR));
-    expect(planId(steps, voucherMoves([row('a', { version: 2 }), row('b')], VR).moves, VR)).not.toBe(planId(steps, one, VR));
+    expect(planId(steps, one, VR, 'all')).toBe(planId(steps, other, VR, 'all'));
+    expect(planId(steps, one, VR, 'all')).toMatch(/^[0-9a-f]{12}$/);
+    expect(planId(steps, [], VR, 'lists')).not.toBe(planId(steps, [], VR, 'all'));
+    expect(planId([], one, VR, 'all')).not.toBe(planId(steps, one, VR, 'all'));
+    expect(planId(steps, one, '322-0001', 'all')).not.toBe(planId(steps, one, VR, 'all'));
+    expect(planId(steps, voucherMoves([row('a', { amount_sen: 1 }), row('b')], VR).moves, VR, 'all')).not.toBe(planId(steps, one, VR, 'all'));
+    expect(planId(steps, voucherMoves([row('a', { version: 2 }), row('b')], VR).moves, VR, 'all')).not.toBe(planId(steps, one, VR, 'all'));
+  });
+});
+
+describe('what a run changes (owner 2026-12-04: 只加 Voucher)', () => {
+  test('SCOPE is lists or all, any case and spacing; anything else is no scope', () => {
+    expect(scopeOf('lists')).toBe('lists');
+    expect(scopeOf(' ALL ')).toBe('all');
+    for (const v of [undefined, null, '', 'list', 'payments', 'none']) expect(scopeOf(v)).toBeNull();
+  });
+
+  test('a lists run changes no payment; an all run changes every planned one', () => {
+    const { moves } = voucherMoves([row('a'), row('b')], VR);
+    expect(movesIn('lists', moves)).toEqual([]);
+    expect(movesIn('all', moves)).toEqual(moves);
   });
 });
 
