@@ -194,7 +194,7 @@ function footOf(p: DepartmentView, hasSales: boolean): string {
   }
   if (p.dept === 'ga') words.push("The HQ teams' pay is on rows of its own under the payroll account.");
   if (p.dept === 'setupDismantle') words.push("Its expenses are the fair transport accounts, whichever department booked them; the booth setup stays the selling department's.");
-  words.push('Charges between departments: plus what it is paid, minus what it pays, each a rate of the selling department\'s sales excluding service. Nothing is spread: every amount counts in the month it is booked, as the Overall P&L takes it.');
+  words.push('Charges between departments: plus what it is paid, minus what it pays, each a rate of the selling department\'s sales excluding service. Nothing is spread: every amount counts in the month it is booked, as the company P&L takes it.');
   words.push(`Every % is of the column's ${hasSales ? 'sales' : 'sales excluding service'}. Click a figure for the lines behind it.`);
   return words.join(' ');
 }
