@@ -1,4 +1,5 @@
 
+import { shownDeliveryDate } from "../../vendor/scm/lib/shown-delivery-date";
 import type { SourceChain } from "../../lib/sourceChain";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { shippedProgressColumn, ShippedProgressPill } from "./so-list-shipped-column";
@@ -157,6 +158,7 @@ type SoRow = HoldFields & {
   source_po_adj?: boolean;
   processing_date: string | null;
   customer_delivery_date: string | null;
+  amended_delivery_date?: string | null;
   ac_sales_exemption_expiry?: string | null;
   mattress_sofa_sen?: number;
   bedframe_sen?: number;
@@ -497,7 +499,7 @@ function DetailDrawer({
                     true user date) and Delivery at a glance. Both already ride
                     the list payload (HEADER). */}
                 <MetaItem k="Processing" v={fmtDate(row.processing_date)} />
-                <MetaItem k="Delivery" v={fmtDate(row.customer_delivery_date)} />
+                <MetaItem k="Delivery" v={fmtDate(shownDeliveryDate(row))} />
                 <MetaItem
                   k="Payment"
                   v={row.payment_methods_summary || row.payment_method || "—"}
@@ -1615,13 +1617,13 @@ export function MfgSalesOrdersListV2() {
       defaultHidden: true,
       disableSort: true,
       exportFormat: "date",
-      getValue: (r) => r.customer_delivery_date ?? "",
+      getValue: (r) => shownDeliveryDate(r) ?? "",
       lineValue: (_r, l) => l.delivery_date,
       render: (r) => {
-        const late = isPastDue(r.customer_delivery_date, soAwaitingDelivery(r));
+        const late = isPastDue(shownDeliveryDate(r), soAwaitingDelivery(r));
         return (
           <span className={cn("text-[12.5px]", late ? OVERDUE_CLASS : "text-ink-secondary")} title={late ? "Delivery date passed, not delivered yet" : undefined}>
-            {fmtDate(r.customer_delivery_date)}
+            {fmtDate(shownDeliveryDate(r))}
           </span>
         );
       },
