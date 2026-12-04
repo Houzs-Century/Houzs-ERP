@@ -665,7 +665,7 @@ export function Trips() {
                       })()}
                     </div>
                     {mapsKey ? (
-                      <LiveTripMap apiKey={mapsKey} markers={liveMarkers} />
+                      <LiveTripMap apiKey={mapsKey} markers={liveMarkers} view={null} />
                     ) : (
                       <div className="flex h-[120px] items-center justify-center rounded-lg border border-dashed border-border bg-surface-dim px-4 text-center text-[12px] text-ink-muted">
                         Set VITE_GOOGLE_MAPS_API_KEY to show the live driver map. The last-seen time above still updates.

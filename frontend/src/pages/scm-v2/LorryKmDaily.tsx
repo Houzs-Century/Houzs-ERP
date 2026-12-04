@@ -3,15 +3,21 @@ import { fmtSen, todayMY } from '../../../../shared/src/vendor/shared/format';
 import { useLorries, useLorryKmDaily } from '../../vendor/scm/lib/lorries-queries';
 import { fmtKm, useRoadFigures } from '../../vendor/scm/lib/lorry-routes-queries';
 import { DateField } from '../../vendor/scm/components/DateField';
+import { fmtVsPlan, kmVsPlan } from '../../vendor/scm/lib/fleet-map-view';
 
-function Sub({ odoKm, googleM, costSen }: { odoKm: number | null; googleM: number | null; costSen: number | null }) {
+function Sub({ odoKm, googleM, costSen, vsPlan }: { odoKm: number | null; googleM: number | null; costSen: number | null; vsPlan: ReturnType<typeof kmVsPlan> }) {
   const parts = [
     odoKm != null && <span key="o" title="Odometer km, from the iTrack device">O {odoKm.toFixed(1)}</span>,
     googleM != null && <span key="g" title="Google km, from its warehouse and back">G {fmtKm(googleM)}</span>,
     costSen != null && <span key="c">{fmtSen(costSen)}</span>,
   ].filter(Boolean);
-  if (!parts.length) return null;
-  return <span className="block space-x-1.5 text-[11px] text-ink-muted">{parts}</span>;
+  if (!parts.length && !vsPlan) return null;
+  return (
+    <span className="block text-[11px] text-ink-muted">
+      {parts.length > 0 && <span className="block space-x-1.5">{parts}</span>}
+      {vsPlan && <span className="block" title="GPS km minus Google km, on days that have both">{fmtVsPlan(vsPlan)}</span>}
+    </span>
+  );
 }
 
 export function LorryKmDaily() {
@@ -67,16 +73,18 @@ export function LorryKmDaily() {
                   const oTotal = l.odoKm.some((k) => k != null) ? l.odoKm.reduce<number>((a, k) => a + (k ?? 0), 0) : null;
                   return (
                     <tr key={l.id} className="border-t border-border align-top">
-                      <td className="px-3 py-2 font-semibold text-ink">{l.plate}</td>
+                      <td className="px-3 py-2 font-semibold">
+                        <Link className="text-accent underline-offset-2 hover:underline" to={`/fleet-health/${l.id}`}>{l.plate}</Link>
+                      </td>
                       {l.km.map((k, i) => (
                         <td key={days[i]} className="px-3 py-2 text-right tabular-nums">
                           {k != null && <Link className="text-accent underline-offset-2 hover:underline" to={`/fleet-health/${l.id}?day=${days[i]}`}>{k.toFixed(1)}</Link>}
-                          <Sub odoKm={l.odoKm[i] ?? null} googleM={g[i] ?? null} costSen={cost(l.id, k)} />
+                          <Sub odoKm={l.odoKm[i] ?? null} googleM={g[i] ?? null} costSen={cost(l.id, k)} vsPlan={kmVsPlan([k], [g[i] ?? null])} />
                         </td>
                       ))}
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">
                         {gpsKm.toFixed(1)}
-                        <Sub odoKm={oTotal} googleM={gTotal} costSen={cost(l.id, gpsKm)} />
+                        <Sub odoKm={oTotal} googleM={gTotal} costSen={cost(l.id, gpsKm)} vsPlan={kmVsPlan(l.km, g)} />
                       </td>
                     </tr>
                   );
@@ -86,6 +94,7 @@ export function LorryKmDaily() {
           </div>
           <p className="text-[12px] text-ink-muted">
             Top: km by GPS. O: km by the lorry's own odometer (iTrack lorries only). G: Google km for the planned run, warehouse and back.{' '}
+            +/− km (%): GPS km over or under Google km; the Total counts only days that have both.{' '}
             RM: GPS km times the lorry's RM/km (set in Vehicle details).
             {road.isError && ' Google km could not load.'}
             {lorries.isError && ' RM/km could not load.'}
