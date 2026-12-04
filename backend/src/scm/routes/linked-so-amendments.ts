@@ -23,11 +23,22 @@ type SubmitAnswer = {
   amendments?: Array<{ id: string; amendment_no: string }>;
 };
 
+/** An internal sub-request's body, or null when it is not JSON (the caller
+ *  then reports the HTTP status instead). */
+async function jsonBodyOrNull(res: Response): Promise<unknown> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as unknown;
+  } catch (e) {
+    return e instanceof SyntaxError ? null : Promise.reject(e);
+  }
+}
+
 async function soAreaRefusal(c: Ctx): Promise<string | null> {
   const seen = { admitted: false };
   const res = await scmAreaGuard('scm.sales.orders')(c, async () => { seen.admitted = true; });
   if (seen.admitted) return null;
-  const body = res ? ((await res.json().catch(() => null)) as { error?: unknown } | null) : null;
+  const body = res ? ((await jsonBodyOrNull(res)) as { error?: unknown } | null) : null;
   return typeof body?.error === 'string' ? body.error : 'You do not have edit access to Sales Orders.';
 }
 
@@ -55,7 +66,7 @@ export async function raiseLinkedSoAmendments(
   }
   for (const req of requests) {
     const res = await submitSoAmendment(c, req.soDocNo, { reason: req.reason, lines: req.lines, linkedPoConfirmed: true });
-    const answer = (await res.json().catch(() => null)) as SubmitAnswer | null;
+    const answer = (await jsonBodyOrNull(res)) as SubmitAnswer | null;
     if (!res.ok) {
       const undone = await withdrawRaisedSoAmendments(c, companyId, raised);
       const why = answer?.message ?? answer?.reason ?? `the server answered ${res.status}`;
