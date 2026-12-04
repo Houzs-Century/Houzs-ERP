@@ -23,8 +23,6 @@ type SubmitAnswer = {
   amendments?: Array<{ id: string; amendment_no: string }>;
 };
 
-/** An internal sub-request's body, or null when it is not JSON (the caller
- *  then reports the HTTP status instead). */
 async function jsonBodyOrNull(res: Response): Promise<unknown> {
   const text = await res.text();
   try {
