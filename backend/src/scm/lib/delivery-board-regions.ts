@@ -12,8 +12,6 @@ const FALLBACK_REGIONS: Array<{ key: Region; label: string }> = [
 ];
 
 function normState(s: string | null | undefined): string {
-  /* Spelling first: a mapping saved as "Pulau Pinang" must catch an order saved
-     as "Penang" (and the reverse), which no punctuation fold can. */
   return (canonicalizeMyState(s) ?? '')
     .normalize('NFKD').replace(/[̀-ͯ]/g, '')
     .toUpperCase()

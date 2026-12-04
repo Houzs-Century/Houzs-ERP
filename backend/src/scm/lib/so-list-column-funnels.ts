@@ -55,7 +55,6 @@ type Spec =
   | { kind: 'text'; col: string }
   | { kind: 'date'; col: string }
   | { kind: 'number'; col: string; zeroIsNull: boolean }
-  /** A state column: the cell shows the canonical name, every spelling matches. */
   | { kind: 'state'; col: string }
   | { kind: 'doc_no' | 'debtor_code' | 'salesperson' | 'venue' | 'reference' | 'sales_location' };
 

@@ -4,14 +4,12 @@
 // the same state (owner 2026-12-04). Each spelling is a case-insensitive ilike.
 import { myStateSpellings } from './canonical-state';
 
-/* PostgREST grammar characters become the single-character wildcard, as
-   escapeForOr does for the search box: a superset at worst. */
-const safe = (v: string): string => v.replace(/[,(){}"\\]/g, '_');
+const toIlikeLiteral = (v: string): string => v.replace(/[,(){}"\\]/g, '_');
 
 /** `contains` also keeps the substring match on what was typed. */
 export function stateOrTerms(col: string, value: string, op: 'is' | 'contains'): string[] {
   const v = value.trim();
-  const terms = myStateSpellings(v).map((s) => `${col}.ilike.${safe(s)}`);
-  if (op === 'contains' && v !== '') terms.push(`${col}.ilike.%${safe(v)}%`);
+  const terms = myStateSpellings(v).map((s) => `${col}.ilike.${toIlikeLiteral(s)}`);
+  if (op === 'contains' && v !== '') terms.push(`${col}.ilike.%${toIlikeLiteral(v)}%`);
   return [...new Set(terms)];
 }
