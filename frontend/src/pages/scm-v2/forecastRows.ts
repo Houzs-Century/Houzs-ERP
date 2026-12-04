@@ -1,4 +1,4 @@
-import type { ForecastAccount, ForecastBlockKey } from '../../vendor/shared/forecast-pnl';
+import { FORECAST_BLOCKS, blockOfSection, type ForecastAccount, type ForecastBlockKey } from '../../vendor/shared/forecast-pnl';
 import type { LayoutItem } from '../../vendor/scm/lib/report-layout';
 
 export type ForecastRow =
@@ -39,3 +39,11 @@ export function layBlock(items: LayoutItem[], accounts: ForecastAccount[], compa
   }
   return { rows, codes: accounts.map((a) => a.code) };
 }
+
+/** Each block of the P&L with the forecast's accounts laid on it: the grid's, its Performance
+    view's and the side-by-side table's rows. */
+export const forecastBlocks = (accounts: ForecastAccount[], layout: Readonly<Record<string, LayoutItem[]>>, companyId: number | null): ForecastBlock[] =>
+  FORECAST_BLOCKS.map((b) => {
+    const laid = layBlock(layout[b.key] ?? [], accounts.filter((a) => blockOfSection(a.section) === b.key), companyId);
+    return { key: b.key, title: b.title, rows: laid.rows, codes: laid.codes };
+  });

@@ -23,8 +23,9 @@
 // department 那边」): the Department P&L, and across its top its views (PNL_VIEWS,
 // PNL_CHOICES): Actual (by sales invoice: the books) | Performance (by sales order) |
 // Forecast. Its All departments is the company's P&L, the Total only — in Actual the
-// company P&L page with its months and chart; Actual and Forecast turn on together into
-// one table (PNL_SIDE_BY_SIDE). The Overall P&L's old links land on Actual.
+// company P&L page with its months and chart; the Forecast turns on beside Actual, or
+// beside Performance (owner 2026-12-04: performance vs forecast performance), into one
+// table (PNL_SIDE_BY_SIDE). The Overall P&L's old links land on Actual.
 // Each view stays a report of its own here — its address, its gate, its method
 // and data — so a reader is offered only the views they may open. Logistics cost (by
 // DO) and the Product changes P&L are entries of their own (「现有的logistics by DO的放side bar 先」).
@@ -152,23 +153,23 @@ export type PnlFamily = 'department';
 export type PnlView = 'actual' | 'performance' | 'forecast';
 export type PnlChoice = { family: PnlFamily; view: PnlView; report: ReportId; dbasis: 'actual' | 'performance' | null };
 
-/** The views that turn on together into one table: Actual and Forecast (Performance is picked on its own). */
-export const SIDE_BY_SIDE_VIEWS = ['actual', 'forecast'] as const;
-export type SideBySideView = (typeof SIDE_BY_SIDE_VIEWS)[number];
-
 export const PNL_FAMILY_NAMES: Readonly<Record<PnlFamily, string>> = { department: 'Department P&L' };
 export const PNL_VIEWS: ReadonlyArray<{ id: PnlView; label: string }> = [
   { id: 'actual', label: 'Actual' },
   { id: 'performance', label: 'Performance' },
   { id: 'forecast', label: 'Forecast' },
 ];
+/** The views that turn on together into one table, every one of them: the Forecast beside Actual or
+ *  beside Performance, never Actual and Performance together (pnlViewsOf). */
+export const SIDE_BY_SIDE_VIEWS: readonly PnlView[] = PNL_VIEWS.map((v) => v.id);
+export type SideBySideView = PnlView;
 export const PNL_CHOICES: readonly PnlChoice[] = [
   { family: 'department', view: 'actual', report: 'departments', dbasis: 'actual' },
   { family: 'department', view: 'performance', report: 'departments', dbasis: 'performance' },
   { family: 'department', view: 'forecast', report: 'forecast', dbasis: null },
 ];
 
-/** Actual and Forecast side by side (`?tab=pnlviews&views=actual,forecast`): both on one table, the company's. */
+/** The Forecast beside Actual (`?tab=pnlviews&views=actual,forecast`) or Performance (`views=performance,forecast`): one table, the company's. */
 export const PNL_SIDE_BY_SIDE: { family: PnlFamily; report: ReportId; views: readonly SideBySideView[] } = {
   family: 'department', report: 'pnlviews', views: SIDE_BY_SIDE_VIEWS,
 };
@@ -179,17 +180,20 @@ export const PNL_BY_MONTH = { param: 'by', value: 'month' } as const;
 export const pnlFamilyOf = (id: ReportId): PnlFamily | null =>
   PNL_CHOICES.find((c) => c.report === id)?.family ?? (id === PNL_SIDE_BY_SIDE.report ? PNL_SIDE_BY_SIDE.family : null);
 
+const viewsNamed = (raw: string | null): Set<string> => new Set((raw ?? '').split(',').map((v) => v.trim()));
 /** The side-by-side views an address names (`views=actual,forecast`), each once, in the picker's order;
- *  an old link's `performance` is dropped. */
+ *  an old link naming Actual and Performance keeps Actual. */
 export const pnlViewsOf = (raw: string | null): SideBySideView[] => {
-  const named = new Set((raw ?? '').split(',').map((v) => v.trim()));
+  const named = viewsNamed(raw);
+  if (named.has('actual')) named.delete('performance');
   return SIDE_BY_SIDE_VIEWS.filter((v) => named.has(v));
 };
 
 /** Where an old address of the Overall P&L lands now that it is gone (owner 2026-12-04): its page —
  *  and its Performance view's, gone since 2026-11-28 — on the Department P&L's Actual, whose All
- *  departments is the company's P&L; an old side-by-side link naming Performance keeps its other
- *  views, and with one left it is Actual's page. Null when the address needs no move. */
+ *  departments is the company's P&L; an old side-by-side link naming Performance with Actual, or
+ *  alone, keeps its other views, and with one left it is Actual's page. Performance with the
+ *  Forecast alone is today's table. Null when the address needs no move. */
 export function movedPnlSearch(params: URLSearchParams): URLSearchParams | null {
   const tab = params.get('tab');
   const q = new URLSearchParams(params);
@@ -199,8 +203,10 @@ export function movedPnlSearch(params: URLSearchParams): URLSearchParams | null 
     return q;
   };
   if (tab === 'pnl' || tab === 'performance') return onActual();
-  if (tab !== PNL_SIDE_BY_SIDE.report || !(params.get('views') ?? '').split(',').some((v) => v.trim() === 'performance')) return null;
-  const left = pnlViewsOf(params.get('views'));
+  const named = viewsNamed(params.get('views'));
+  if (tab !== PNL_SIDE_BY_SIDE.report || !named.has('performance')) return null;
+  if (named.has('forecast') && !named.has('actual')) return null;
+  const left = pnlViewsOf(params.get('views')).filter((v) => v !== 'performance');
   if (left.length >= 2) {
     q.set('views', left.join(','));
     return q;

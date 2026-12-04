@@ -6,10 +6,12 @@
 // PNL_CHOICES) — Actual (by sales invoice) | Performance (by sales order) | Forecast.
 // Only the views the reader may open are offered.
 //
-// Actual and Forecast turn on and off (the same day: 这个view 我可以select 我要看什么
-// view，也可以同时显示两个还是三个): one on is that view's own page, both on are the
-// side-by-side table (PNL_SIDE_BY_SIDE); the last one on stays on. Performance is
-// picked on its own.
+// The views turn on and off (the same day: 这个view 我可以select 我要看什么 view，也可以
+// 同时显示两个还是三个): one on is that view's own page; the Forecast on beside Actual,
+// or beside Performance (owner 2026-12-04: performance vs forecast performance), is the
+// side-by-side table (PNL_SIDE_BY_SIDE). Actual and Performance are never on together:
+// turning one on turns the other off. The last view on stays on. A reader who may not
+// open the Forecast picks Actual or Performance, one at a time.
 //
 // A view is that report's own address — so a link to it, old or new, lands on
 // it — carrying the range in use, so the dates follow the reader; between Actual and
@@ -35,6 +37,12 @@ const VIEW_TITLE: Record<PnlView, string> = {
 };
 const NOT_CARRIED = new Set(['tab', 'dbasis', 'from', 'to']);
 const TOGETHER: readonly PnlView[] = PNL_SIDE_BY_SIDE.views;
+const BESIDE: PnlView = 'forecast';
+
+const nextViews = (selected: readonly PnlView[], id: PnlView): PnlView[] => {
+  if (selected.includes(id)) return selected.filter((x) => x !== id);
+  return TOGETHER.filter((x) => x === id || (selected.includes(x) && (id === BESIDE || x === BESIDE)));
+};
 
 export function PnlPicker({ family, current, selected, choices, range }: {
   family: PnlFamily;
@@ -97,8 +105,7 @@ export function PnlPicker({ family, current, selected, choices, range }: {
           {views.map((v) => {
             if (toggles && TOGETHER.includes(v.id)) {
               const on = selected.includes(v.id);
-              const next = on ? selected.filter((x) => x !== v.id) : TOGETHER.filter((x) => x === v.id || selected.includes(x));
-              const to = openOf(next);
+              const to = openOf(nextViews(selected, v.id));
               return (
                 <button key={v.id} type="button" className={`${s.seg} ${s.segToggle} ${on ? s.segOn : ''}`} aria-pressed={on}
                   title={to ? VIEW_TITLE[v.id] : `${VIEW_TITLE[v.id]} — the one view shown, it stays on`}
@@ -118,7 +125,7 @@ export function PnlPicker({ family, current, selected, choices, range }: {
           })}
         </div>
       </ReportTool>
-      {toggles && <span className={s.pickerHint}>Turn on Actual and Forecast together to see them side by side.</span>}
+      {toggles && <span className={s.pickerHint}>Turn on the Forecast with Actual or Performance to see them side by side.</span>}
     </nav>
   );
 }
