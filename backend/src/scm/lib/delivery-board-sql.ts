@@ -17,13 +17,13 @@ import type { Env, Variables } from '../env';
 
 type BoardCtx = Context<{ Bindings: Env; Variables: Variables }>;
 
-const SO_LIST = ['doc_no', 'company_id', 'debtor_code', 'debtor_name', 'phone', 'status', 'delivery_state', 'agent', 'salesperson_id', 'venue', 'customer_state', 'customer_country', 'customer_delivery_date', 'sales_exemption_expiry', 'amend_date_from_customer', 'amended_delivery_date', 'amend_reason', 'amend_reason_from_customer', 'processing_date', 'so_date', 'address1', 'address2', 'postcode', 'building_type', 'local_total_sen', 'balance_sen', 'possession_date', 'house_type', 'replacement_disposal', 'referral', 'ref', 'customer_so_no', 'delivery_message_status', 'disposal_request', 'dp_remark', 'linked_ac_docno'] as const;
+export const SO_LIST = ['doc_no', 'company_id', 'debtor_code', 'debtor_name', 'phone', 'status', 'delivery_state', 'agent', 'salesperson_id', 'venue', 'customer_state', 'customer_country', 'customer_delivery_date', 'sales_exemption_expiry', 'amend_date_from_customer', 'amended_delivery_date', 'amend_reason', 'amend_reason_from_customer', 'processing_date', 'so_date', 'address1', 'address2', 'postcode', 'building_type', 'local_total_sen', 'balance_sen', 'possession_date', 'house_type', 'replacement_disposal', 'referral', 'ref', 'customer_so_no', 'delivery_message_status', 'disposal_request', 'dp_remark', 'linked_ac_docno'] as const;
 const DO_LIST = ['id', 'do_number', 'so_doc_no', 'status', 'driver_id', 'driver_name', 'vehicle', 'do_date', 'delivered_at', 'pod_r2_key', 'pod_lat', 'time_range', 'time_confirmed', 'arrival_at', 'departure_at', 'shipout_date', 'customer_delivered_date', 'eta_arriving_port', 'delivery_substatus', 'arrives_em_warehouse_date', 'em_delivery_status', 'consignment_no', 'vessel_voyage', 'etd_port_klang', 'bs_delivery_date', 'esb_remarks', 'bs_remarks', 'ctn', 'em_delivered_date'] as const;
 const ITEM_LIST = ['id', 'doc_no', 'item_group', 'item_code', 'stock_status', 'warehouse_id', 'branding', 'qty'] as const;
 const LINKED_LIST = ['id', 'so_item_id', 'qty', 'parent_status', 'has_parent'] as const;
 const PO_NOS_LIST = ['cid', 'doc_no', 'po_id', 'po_number', 'status'] as const;
 const CREW_LIST = ['do_id', 'driver_1_id', 'driver_2_id', 'helper_1_id', 'helper_2_id', 'driver_1_name', 'driver_1_ic', 'driver_1_contact', 'driver_2_name', 'helper_1_name', 'helper_2_name', 'lorry_plate'] as const;
-const DELIVERED_KEEP = new Set(['doc_no', 'company_id', 'status', 'customer_state', 'customer_country', 'customer_delivery_date', 'processing_date']);
+export const DELIVERED_KEEP = new Set(['doc_no', 'company_id', 'status', 'customer_state', 'customer_country', 'customer_delivery_date', 'processing_date']);
 
 const asArray = (cols: readonly string[], alias: string) => `json_build_array(${cols.map((c) => `${alias}.${c}`).join(', ')})`;
 /** Rebuilds the objects row_to_json would have sent from asArray's positional rows (key names were ~60% of the board's pooler egress, 3 Dec 2026). */
