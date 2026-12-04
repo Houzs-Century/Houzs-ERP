@@ -65,6 +65,10 @@ const bedframeSku = (): MrpResponse['skus'] => [{
 let mrpData: MrpResponse = response({ lines: 0, shortageUnits: 0, sofaSets: 0, sofaShortageUnits: 0, hidden: true });
 let lastIncludeUndated: boolean | undefined;
 
+vi.mock('../../vendor/scm/lib/mrp-transfer-queries', () => ({
+  useMrpTransferSuggestions: () => ({ data: { enabled: false, skus: [], sofaSets: [] } }),
+  useApproveMrpTransfers: () => ({ mutate: () => undefined, isPending: false }),
+}));
 vi.mock('../../vendor/scm/lib/mrp-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/mrp-queries')>()),
   useMrp: (args: { includeUndated?: boolean }) => {
