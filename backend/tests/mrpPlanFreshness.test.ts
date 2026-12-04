@@ -100,6 +100,13 @@ describe('settleFromSosForMrp', () => {
     settleFromSosForMrp(other.c, 1, { status: 500, body: { error: 'items_insert_failed' } });
     expect(other.headers).toEqual({});
   });
+  it('an over-ordered convert names every such line, not only the first', () => {
+    const src = readFileSync(new URL('../src/scm/routes/mfg-purchase-orders.ts', import.meta.url), 'utf8');
+    const core = src.slice(src.indexOf('export async function convertSosToPosCore('), src.indexOf("mfgPurchaseOrders.post('/from-sos'"));
+    expect(core).toContain('overRemaining.push({ soItemId: p.soItemId, soDocNo: row.doc_no ?? null, itemCode: row.item_code ?? null, requested: p.qty, remaining })');
+    expect(core).toContain('lines: overRemaining,');
+  });
+
   it('every released refusal is returned by the convert core before its first write', () => {
     const src = readFileSync(new URL('../src/scm/routes/mfg-purchase-orders.ts', import.meta.url), 'utf8');
     const lib = readFileSync(new URL('../src/scm/lib/mrp-plan-freshness.ts', import.meta.url), 'utf8')

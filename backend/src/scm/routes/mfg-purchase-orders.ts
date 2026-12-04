@@ -1172,6 +1172,7 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
     const byId = new Map<string, SoItem>();
     for (const r of (rows ?? []) as unknown as SoItem[]) byId.set(r.id, { ...r, so: normSo(r) });
     const boundOrdered = await loadBoundOrderedQty(supabase, activeCompanyId(c) ?? null, [...byId.values()]);
+    const overRemaining: Array<{ soItemId: string; soDocNo: string | null; itemCode: string | null; requested: number; remaining: number }> = [];
     for (const p of body.picks) {
       const row = byId.get(p.soItemId);
       if (!row) return c.json({ error: 'item_not_found', soItemId: p.soItemId }, 400);
@@ -1187,9 +1188,19 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
       // Commander 2026-05-31 — an MRP-origin convert skips the cap on a POOLED line (the
       // pooled picker decides). A company-1 BOUND line is capped on every path against
       // every live PO on it, MRP-origin included (owner 2026-09-14; lib/bound-line-ordered.ts).
-      if ((!fromMrp || isBoundForCompany(activeCompanyId(c) ?? null, row)) && p.qty > remaining)
-        return c.json({ error: 'qty_exceeds_remaining', soItemId: p.soItemId, requested: p.qty, remaining }, 409);
+      if ((!fromMrp || isBoundForCompany(activeCompanyId(c) ?? null, row)) && p.qty > remaining) {
+        overRemaining.push({ soItemId: p.soItemId, soDocNo: row.doc_no ?? null, itemCode: row.item_code ?? null, requested: p.qty, remaining });
+        continue;
+      }
       pickedItems.push({ row, qty: p.qty, pickSupplierId: p.supplierId ?? null });
+    }
+    const firstOver = overRemaining[0];
+    if (firstOver) {
+      return c.json({
+        error: 'qty_exceeds_remaining',
+        soItemId: firstOver.soItemId, requested: firstOver.requested, remaining: firstOver.remaining,
+        lines: overRemaining,
+      }, 409);
     }
     const stale = await mrpPlanStaleRefusal(supabase, activeCompanyId(c) ?? null, ids, fromMrp ? body.planAsOf : null);
     if (stale) return c.json(stale.body, stale.status);

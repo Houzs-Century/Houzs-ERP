@@ -80,6 +80,26 @@ describe('MRP Proceed PO and a stale plan', () => {
     act(() => handlers.onError(staleError()));
     expect(regenerateMutate).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Already ordered')).toBeTruthy();
+    expect(screen.getByText(/SO-T-001 \/ MAT-Q/)).toBeTruthy();
+  });
+
+  test('a line already fully on a PO is named in the pop-up', () => {
+    mrpData = base(true);
+    const [, handlers] = proceedAndConfirm();
+    act(() => handlers.onError(Object.assign(new Error('qty_exceeds_remaining'), {
+      status: 409,
+      body: JSON.stringify({
+        error: 'qty_exceeds_remaining', soItemId: 'si-9', requested: 1, remaining: 0,
+        lines: [
+          { soItemId: 'si-9', soDocNo: 'SO-T-009', itemCode: 'BF-Q', requested: 1, remaining: 0 },
+          { soItemId: 'si-1', soDocNo: null, itemCode: null, requested: 2, remaining: 1 },
+        ],
+      }),
+    })));
+    const body = screen.getByText(/already fully on a purchase order/);
+    expect(body.textContent).toContain('SO-T-009 / BF-Q (asked for 1, 0 left to order)');
+    expect(body.textContent).toContain('SO-T-001 / MAT-Q (asked for 2, 1 left to order)');
+    expect(body.textContent).toContain('Untick them');
   });
 
   test('a successful create recalculates a stored plan', () => {
