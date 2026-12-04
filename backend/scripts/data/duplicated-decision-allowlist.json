@@ -1817,8 +1817,8 @@
     },
     {
       "check": "D1",
-      "key": "JOHOR,KEDAH,KELANTAN,KUALA LUMPUR,LABUAN,MELAKA,NEGERI SEMBILAN,PAHANG,PERAK,PERLIS,PULAU PINANG,PUTRAJAYA,SABAH,SARAWAK,SELANGOR,TERENGGANU|backend/src/scm/lib/canonical-state.ts backend/src/scm/shared/hr-trip-pay.ts frontend/src/pages/projects/CreateProjectPanel.tsx frontend/src/vendor/shared/hr-trip-pay.ts",
-      "why": "The 16 Malaysian states, one vocabulary (scm.my_localities spelling). canonical-state.ts is backend-only (mirrors SQL canonicalize_my_state), CreateProjectPanel lists them for a picker, and hr-trip-pay.ts (vendored twin) needs them in the browser for the Trip Pay outstation state picker and state matching; the set is fixed by the federation, so drift is a typo, not a policy change."
+      "key": "JOHOR,KEDAH,KELANTAN,KUALA LUMPUR,LABUAN,MELAKA,NEGERI SEMBILAN,PAHANG,PERAK,PERLIS,PULAU PINANG,PUTRAJAYA,SABAH,SARAWAK,SELANGOR,TERENGGANU|backend/src/scm/lib/canonical-state.ts backend/src/scm/shared/hr-trip-pay.ts frontend/src/pages/projects/CreateProjectPanel.tsx frontend/src/vendor/scm/lib/canonical-state.ts frontend/src/vendor/shared/hr-trip-pay.ts",
+      "why": "The 16 Malaysian states, one vocabulary (scm.my_localities spelling). canonical-state.ts (mirrors SQL canonicalize_my_state) has a byte-identical frontend twin in vendor/scm/lib so list columns label states as the server filters them (canonical-state.canonical.test.ts pins the pair), CreateProjectPanel lists them for a picker, and hr-trip-pay.ts (vendored twin) needs them in the browser for the Trip Pay outstation state picker and state matching; the set is fixed by the federation, so drift is a typo, not a policy change."
     },
     {
       "check": "D1",

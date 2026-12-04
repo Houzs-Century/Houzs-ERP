@@ -31,6 +31,7 @@ import { cancelledDocNoClass, cancelledRowClass } from '../../lib/scm';
 import { PageHeader } from '../../components/Layout';
 import { StatCard } from '../../components/StatCard';
 import { FilterPills } from '../../components/FilterPills';
+import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
 type CnRow = {
   id: string;
@@ -885,8 +886,8 @@ const buildColumns = (staffById: Map<string, string>, canFinance: boolean): Grid
   },
   {
     key: 'customer_state', label: 'State', width: 130, sortable: true, groupable: true, defaultHidden: true,
-    accessor: (r) => r.customer_state ?? '',
-    searchValue: (r) => r.customer_state ?? '',
+    accessor: (r) => myStateLabel(r.customer_state),
+    searchValue: (r) => myStateLabel(r.customer_state),
   },
   {
     key: 'city', label: 'City', width: 130, sortable: true, groupable: true, defaultHidden: true,
