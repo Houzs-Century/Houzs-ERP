@@ -13,7 +13,7 @@
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMemo } from "react";
 import { PlaybackBar, useDayPlayback } from "./DayPlayback";
-import { FAR_FROM_ADDRESS_M, metresFromAddress, minutesOnSite } from "./drop-facts";
+import { FAR_FROM_ADDRESS_M, metresFromAddress, minutesOnSite, stopsFromFixes } from "./drop-facts";
 import { useFleetDay } from "../../vendor/scm/lib/fleet-day-queries";
 import { useActiveTripLocations } from "../../vendor/scm/lib/trip-locations-queries";
 import { useLorries, useLorryPositions, useLorryTrack, useLorryKmCost } from "../../vendor/scm/lib/lorries-queries";
@@ -85,6 +85,7 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
   const roadTrack = useLorryRoadTrack(lorryId, date);
   const fixes = useMemo(() => track?.fixes ?? [], [track]);
   const driven = useMemo(() => drivenPath(roadTrack.data, fixes), [roadTrack.data, fixes]);
+  const gpsStops = useMemo(() => stopsFromFixes(fixes), [fixes]);
   const playback = useDayPlayback(fixes, date);
   const playhead = playback.playhead;
   const drops = useMemo(() => {
@@ -169,6 +170,23 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
             </li>
           ))}
         </ol>
+      )}
+
+      {gpsStops.length > 0 && (
+        <section aria-label="Where it stopped" className="space-y-1.5">
+          <h3 className="text-[12.5px] font-semibold text-ink-muted">Where it stopped (GPS, 2+ fixes within 150 m; ~ = tracker went quiet, ends at its next fix)</h3>
+          <ol className="flex flex-col gap-1.5">
+            {gpsStops.map((s) => (
+              <li key={s.start} className="flex items-start gap-2.5 text-[13px]">
+                <span className="min-w-0 flex-1 truncate text-ink">{s.street ?? `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}`}</span>
+                <span className="flex-none text-right text-[12px] tabular-nums text-ink-muted">
+                  {fmtTime(s.start)}–{fmtTime(s.end)} · {s.approx ? "~" : ""}{s.minutes} min
+                  {s.engineOffMin != null && <span className="block">engine off {s.engineOffMin} min</span>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
       )}
 
       {stops.length > 0 && (
