@@ -21,7 +21,7 @@ describe('backfill reconciliation invariant — the MAKOTO divergent bucket', ()
       alreadyConsumedQty: 0, alreadyCostedSen: 0,
     };
 
-    const plan = planUncostedRetrocost([uncostedOut], openLots, CUTOFF);
+    const plan = planUncostedRetrocost([uncostedOut], openLots, CUTOFF, null);
 
     expect(plan.totalRetroQty).toBe(1);
     expect(plan.lines).toHaveLength(1);
@@ -50,7 +50,7 @@ describe('backfill reconciliation invariant — the MAKOTO divergent bucket', ()
       { lotId: 'GRN-010', receivedAt: '2026-07-13T00:00:00.000Z', qtyRemaining: 1, unitCostSen: 53000 },
       { lotId: 'GRN-017', receivedAt: '2026-07-20T00:00:00.000Z', qtyRemaining: 2, unitCostSen: 54000 },
     ];
-    const plan = planUncostedRetrocost([repairedOut], lotsNow, CUTOFF);
+    const plan = planUncostedRetrocost([repairedOut], lotsNow, CUTOFF, null);
     expect(plan.totalRetroQty).toBe(0);
     expect(plan.lines).toHaveLength(0);
     expect(lotSum(plan.lotsAfter)).toBe(3);
@@ -62,7 +62,7 @@ describe('backfill reconciliation invariant — the MAKOTO divergent bucket', ()
       createdAt: '2026-07-23T00:00:00.000Z', isDropship: false, doStatus: 'SIGNED',
       alreadyConsumedQty: 0, alreadyCostedSen: 0,
     };
-    const plan = planUncostedRetrocost([uncostedOut], [], CUTOFF);
+    const plan = planUncostedRetrocost([uncostedOut], [], CUTOFF, null);
     expect(plan.totalRetroQty).toBe(0);
     expect(plan.lines).toHaveLength(0);
   });
