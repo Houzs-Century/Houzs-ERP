@@ -57,6 +57,7 @@ import {
 } from './mrp-transfer';
 import { SkuTransferPanel, SofaTransferPanel, TransferCell } from './MrpTransferPanel';
 import { MrpTransferDialog } from './MrpTransferDialog';
+import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 
@@ -707,8 +708,8 @@ export const Mrp = () => {
     },
     {
       key: 'state', label: 'State', group: 'Basic', width: '130px', align: 'center',
-      getValue: (g) => distinctLineValues(g, (l) => l.customerState).join(', '),
-      render: (g) => rollupLabel(distinctLineValues(g, (l) => l.customerState)),
+      getValue: (g) => distinctLineValues(g, (l) => myStateLabel(l.customerState)).join(', '),
+      render: (g) => rollupLabel(distinctLineValues(g, (l) => myStateLabel(l.customerState))),
     },
     {
       key: 'supplier', label: 'Supplier', group: 'Purchasing', width: '190px', align: 'center',
