@@ -1,19 +1,19 @@
+import { roadmapDeclutterStyles } from './delivery-map-model';
+
 /** Light grey map for Coverage & Fleet (owner 2026-12-04): pale land, white roads, road names kept, POI and transit hidden. */
 export const LIGHT_GREY_MAP_STYLES = [
+  ...roadmapDeclutterStyles(true),
   { elementType: 'geometry', stylers: [{ color: '#f5f5f5' }] },
-  { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
   { elementType: 'labels.text.fill', stylers: [{ color: '#616161' }] },
   { elementType: 'labels.text.stroke', stylers: [{ color: '#f5f5f5' }] },
   { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
-  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
   { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#ffffff' }] },
   { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#dadada' }] },
   { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#9e9e9e' }] },
   { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#c9d6e3' }] },
 ];
 
-const PALETTE = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#0891b2', '#db2777', '#65a30d', '#4f46e5', '#0f766e', '#be123c'];
+const PALETTE = ['#2563eb', '#dc2626', '#15803d', '#9333ea', '#0e7490', '#db2777', '#4d7c0f', '#4f46e5', '#0f766e', '#be123c'];
 
 /** A lorry's colour by its # on the Live map, shared by pin, badge and route (owner 2026-12-04). */
 export const lorryColour = (index: number): string => PALETTE[index % PALETTE.length]!;

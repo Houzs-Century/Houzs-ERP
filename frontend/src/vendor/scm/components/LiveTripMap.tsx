@@ -36,6 +36,7 @@ function TrailsOverlay({ trails, view }: { trails: LiveTrail[]; view: LiveMapVie
   const pickedPath = trails.find((t) => t.key === picked)?.path;
   const fittedRef = useRef<string | null>(null);
   useEffect(() => {
+    if (!picked) { fittedRef.current = null; return; }
     if (!map || typeof google === 'undefined' || !pickedPath || pickedPath.length < 2) return;
     const fitKey = `${picked}|${pickedPath[0]!.lat},${pickedPath[0]!.lng}`;
     if (fittedRef.current === fitKey) return;
@@ -119,7 +120,7 @@ function MarkersOverlay({ markers, view }: { markers: LiveMarker[]; view: LiveMa
       }
     }
 
-    if (!bounds.isEmpty() && !fittedRef.current) {
+    if (!bounds.isEmpty() && !fittedRef.current && view?.picked == null) {
       map.fitBounds(bounds, 64);
       if (n <= 1) map.setZoom(14);
       fittedRef.current = true;

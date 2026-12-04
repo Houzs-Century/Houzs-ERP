@@ -15,7 +15,7 @@ function Sub({ odoKm, googleM, costSen, vsPlan }: { odoKm: number | null; google
   return (
     <span className="block text-[11px] text-ink-muted">
       {parts.length > 0 && <span className="block space-x-1.5">{parts}</span>}
-      {vsPlan && <span className="block" title="GPS km minus Google km, on days that have both">{fmtVsPlan(vsPlan)}</span>}
+      {vsPlan && <span className="block" title="GPS km minus Google km, on days that have both">vs G {fmtVsPlan(vsPlan)}</span>}
     </span>
   );
 }
