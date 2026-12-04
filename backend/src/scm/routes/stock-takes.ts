@@ -743,7 +743,7 @@ export const stockTakeBucketOptionsHandler = async (c: any) => {
   const { data: bal, error } = await paginateAll((pFrom, pTo) => scopeToCompany(
     sb.from('inventory_balances').select('warehouse_id, variant_key, qty').eq('item_code', itemCode),
     c,
-  ).range(pFrom, pTo));
+  ).order('warehouse_id').order('variant_key').order('company_id').range(pFrom, pTo));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const here = new Map<string, number>();
   const known = new Set<string>();

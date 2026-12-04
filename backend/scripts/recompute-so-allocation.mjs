@@ -28,6 +28,7 @@
 //
 // Env: DATABASE_URL (the only credential). APPLY=1 to commit. DOC=<doc_no>
 //      optional single-SO scope (passed to the function's scopeToDocNo).
+//      TRACE_ITEM=<item code> optional: log every allocation decision for it.
 // Run under tsx (TS imports): npx tsx scripts/recompute-so-allocation.mjs
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
@@ -51,7 +52,12 @@ if (!DATABASE_URL) {
   console.error("DATABASE_URL not set (env var or .dev.vars). Aborting.");
   process.exit(1);
 }
-const pg = postgres(DATABASE_URL, { ssl: "require", prepare: false, max: 1 });
+// PostgREST hands a date column over as "YYYY-MM-DD" text; postgres.js would
+// make it a Date, which the canonical function then calls .trim() on.
+const pg = postgres(DATABASE_URL, {
+  ssl: "require", prepare: false, max: 1,
+  types: { dateAsText: { to: 1082, from: [1082], serialize: (x) => x, parse: (x) => x } },
+});
 
 // The allocator's own live-SO lens (so-stock-allocation.ts step 1), IMPORTED:
 // the snapshot must cover exactly the rows the function can touch, and "must"
@@ -111,7 +117,8 @@ async function main() {
   for (const r of staleBefore) notice(`  ${r.doc_no} (co=${r.company_id}) ${r.item_code} — READY with zero open lots in its bucket`);
   notice("");
 
-  const { recomputeSoStockAllocation } = await import("../src/scm/lib/so-stock-allocation.ts");
+  const { recomputeSoStockAllocation, setAllocationTrace } = await import("../src/scm/lib/so-stock-allocation.ts");
+  setAllocationTrace((process.env.TRACE_ITEM || "").trim() || null);
   const { pgrestShim } = await import("./lib/pgrest-shim.mjs");
 
   // Per-statement savepoints restore PostgREST's autocommit semantics inside
