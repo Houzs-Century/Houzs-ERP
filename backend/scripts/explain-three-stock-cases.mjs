@@ -18,7 +18,7 @@ if (!url) { console.error("REFUSED: DATABASE_URL not set."); process.exit(2); }
 const sql = postgres(url, { ssl: "require", prepare: false, max: 1 });
 
 const CASES = [
-  { tag: "1", item: "JAGER-(Q)", itemLike: "%JAGER%", hint: "12/4/24", wh: "KL", so: "HC-SO-2610-175", po: "HC-PO-2611-091",
+  { tag: "1", item: "JAGER-(Q)", itemLike: "%JAGER%", hint: "pc151-01", wh: "KL", so: "HC-SO-2610-175", po: "HC-PO-2611-091",
     docs: ["HC-DO-2610-401", "HC-DO-2610-396", "HC-SO-012996", "HC-SO-2609-199", "HC-GRN-2610-155", "HC-GRN-2610-064"] },
   { tag: "2", item: "SQUARE PILLOW", itemLike: "%SQUARE%PILLOW%", hint: "ch141-05", wh: "KL", so: "HC-SO-010070", po: "HC-PO-2610-319",
     docs: ["HC-DO-2610-231", "HC-SO-010214", "HC-GR-004091"] },
@@ -71,13 +71,22 @@ async function runCase(tx, cs) {
   console.log(`  item codes like ${cs.itemLike} in ${cs.wh}: ${items.map((i) => `${i.item_code}(${i.n})`).join(", ")}`);
   const itemCode = items.find((i) => i.item_code === cs.item)?.item_code ?? items[0]?.item_code;
   if (!itemCode) return;
+  const docs = [cs.po, ...cs.docs];
   const vks = await tx`
-    SELECT coalesce(variant_key, '') AS vk, count(*)::int AS n, sum(qty)::float8 AS raw_sum
+    SELECT coalesce(variant_key, '') AS vk, count(*)::int AS n
       FROM scm.inventory_movements
      WHERE company_id = 1 AND warehouse_id = ${w.id} AND item_code = ${itemCode}
-       AND (coalesce(variant_key, '') = '' OR variant_key ILIKE ${"%" + cs.hint + "%"})
+       AND (coalesce(variant_key, '') = '' OR variant_key ILIKE ${"%" + cs.hint + "%"}
+            OR source_doc_no = ANY(${docs}::text[]) OR batch_no = ANY(${docs}::text[]))
      GROUP BY 1 ORDER BY 1`;
   console.log(`  variant keys in scope: ${vks.map((v) => JSON.stringify(v.vk) + ` (${v.n} mvts)`).join(" | ")}`);
+  const named = await tx`
+    SELECT m.created_at, m.movement_type::text AS t, m.source_doc_type, m.source_doc_no, m.qty::float8 AS qty, m.batch_no, coalesce(m.variant_key,'') AS vk, w2.code AS wh
+      FROM scm.inventory_movements m LEFT JOIN scm.warehouses w2 ON w2.id = m.warehouse_id
+     WHERE m.company_id = 1 AND m.item_code = ${itemCode} AND (m.source_doc_no = ANY(${docs}::text[]) OR m.batch_no = ANY(${docs}::text[]))
+     ORDER BY m.created_at`;
+  console.log(`  movements of ${itemCode} (any warehouse) on the named docs / batches:`);
+  for (const m of named) console.log(`   ${fmt(m.created_at)} ${m.wh} ${m.t} ${m.source_doc_type} ${m.source_doc_no} qty ${m.qty} batch ${m.batch_no ?? "-"} vk ${JSON.stringify(m.vk)}`);
   const allVk = await tx`SELECT count(DISTINCT coalesce(variant_key,''))::int AS n FROM scm.inventory_movements WHERE company_id = 1 AND warehouse_id = ${w.id} AND item_code = ${itemCode}`;
   console.log(`  (item has ${allVk[0].n} distinct variant keys in ${cs.wh})`);
 
@@ -99,7 +108,7 @@ async function runCase(tx, cs) {
     for (const m of mv) {
       run += sign(m);
       const cs2 = cons.filter((c) => String(c.movement_id) === String(m.id));
-      const took = cs2.map((c) => `${Number(c.qty_consumed)} of lot[${c.lot_src ?? "-"} b=${c.lot_batch ?? "-"} rcv ${fmt(c.lot_rcv).slice(0, 10)}${c.lot_vk !== v.vk ? ` vk=${JSON.stringify(c.lot_vk)}` : ""}]${c.created_at ? ` @${fmt(c.created_at)}` : ""}`).join("; ");
+      const took = cs2.map((c) => `${Number(c.qty_consumed)} of lot[${c.lot_src ?? "-"} b=${c.lot_batch ?? "-"} rcv ${fmt(c.lot_rcv).slice(0, 10)}${c.lot_vk !== v.vk ? ` vk=${JSON.stringify(c.lot_vk)}` : ""}]${c.consumed_at ? ` @${fmt(c.consumed_at)}` : ""}`).join("; ");
       const taken = cs2.reduce((s, c) => s + Number(c.qty_consumed), 0);
       const isOut = sign(m) < 0;
       console.log(`  ${fmt(m.created_at)} | ${m.movement_type} | ${m.source_doc_type ?? "-"} ${m.source_doc_no ?? "-"} | ${m.qty} | ${sign(m)} | ${run} | ${m.batch_no ?? "-"} | ${took || (isOut ? "NONE" : "")}${isOut && taken < Math.abs(Number(m.qty)) ? `  [UNCOSTED ${Math.abs(Number(m.qty)) - taken}]` : ""}${m.reverses_movement_id ? " [reversal]" : ""}`);
@@ -121,9 +130,9 @@ async function runCase(tx, cs) {
       console.log(`   lot rcv ${fmt(l.received_at)} | ${l.source_doc_type ?? "-"} ${l.source_doc_no ?? "-"} | batch ${l.batch_no ?? "-"} | received ${l.qty_received} | remaining ${l.qty_remaining}`);
       ev.push({ at: l.received_at, d: Number(l.qty_received), what: `open ${l.source_doc_no ?? "-"} b=${l.batch_no ?? "-"}` });
       for (const c of lcons.filter((c) => String(c.lot_id) === String(l.id))) {
-        const late = c.created_at && c.m_at && (new Date(c.created_at) - new Date(c.m_at)) > 60_000;
-        console.log(`      -> ${Number(c.qty_consumed)} by ${c.m_mt ?? "?"} ${c.m_type ?? "-"} ${c.m_doc ?? c.source_doc_no ?? "-"} (mvt ${fmt(c.m_at)}${c.created_at ? `, consumed ${fmt(c.created_at)}` : ""}${late ? " RETRO" : ""}${c.m_vk !== v.vk ? ` mvt vk=${JSON.stringify(c.m_vk)}` : ""}${c.m_batch ? ` mvt batch ${c.m_batch}` : ""})`);
-        ev.push({ at: c.created_at ?? c.m_at, d: -Number(c.qty_consumed), what: `consumed by ${c.m_doc ?? c.source_doc_no ?? "-"}` });
+        const late = c.consumed_at && c.m_at && (new Date(c.consumed_at) - new Date(c.m_at)) > 60_000;
+        console.log(`      -> ${Number(c.qty_consumed)} by ${c.m_mt ?? "?"} ${c.m_type ?? "-"} ${c.m_doc ?? c.source_doc_no ?? "-"} (mvt ${fmt(c.m_at)}${c.consumed_at ? `, consumed ${fmt(c.consumed_at)}` : ""}${late ? " RETRO" : ""}${c.m_vk !== v.vk ? ` mvt vk=${JSON.stringify(c.m_vk)}` : ""}${c.m_batch ? ` mvt batch ${c.m_batch}` : ""})`);
+        ev.push({ at: c.consumed_at ?? c.m_at, d: -Number(c.qty_consumed), what: `consumed by ${c.m_doc ?? c.source_doc_no ?? "-"}` });
       }
     }
     ev.sort((a, b) => new Date(a.at) - new Date(b.at));
