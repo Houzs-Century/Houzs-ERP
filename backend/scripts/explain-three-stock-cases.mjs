@@ -57,8 +57,14 @@ async function lines(tx, table, itemCode, hint, header) {
 
 async function runCase(tx, cs) {
   console.log(`\n\n################ CASE ${cs.tag}: ${cs.so} / ${cs.item} / hint "${cs.hint}" / ${cs.wh} / own PO ${cs.po}`);
-  const [w] = await tx`SELECT id, code FROM scm.warehouses WHERE code = ${cs.wh} AND company_id = 1`;
+  const whs = await tx`
+    SELECT DISTINCT l.warehouse_id AS id, w.code, l.item_code, coalesce(l.variant_key,'') AS vk, l.qty_received::float8 AS q, l.qty_remaining::float8 AS rem, l.received_at
+      FROM scm.inventory_lots l LEFT JOIN scm.warehouses w ON w.id = l.warehouse_id
+     WHERE l.company_id = 1 AND l.batch_no = ${cs.po}`;
+  console.log(`  lots with batch ${cs.po}: ${whs.map((x) => `${x.code ?? x.id} ${x.item_code} ${JSON.stringify(x.vk)} recv ${x.q} rem ${x.rem} @${fmt(x.received_at)}`).join(" | ") || "none"}`);
+  const w = whs.find((x) => x.item_code.toUpperCase().includes(cs.item.split(" ")[0].replace("-(Q)", "").toUpperCase())) ?? whs[0];
   if (!w) { console.log("  warehouse not found"); return; }
+  w.code = w.code ?? String(w.id);
   const items = await tx`
     SELECT item_code, count(*)::int AS n FROM scm.inventory_movements
      WHERE company_id = 1 AND warehouse_id = ${w.id} AND item_code ILIKE ${cs.itemLike} GROUP BY item_code ORDER BY item_code`;
@@ -146,7 +152,7 @@ async function runCase(tx, cs) {
       if (pt && row[pt[1]]) { const [p] = await tx.unsafe(`SELECT * FROM scm.${pt[0]} WHERE id = $1`, [row[pt[1]]]); parent = p ? `[${show(p, HEAD)}]` : ""; }
       let soRef = "";
       if (row.so_item_id) { const [s] = await tx`SELECT doc_no, line_no FROM scm.mfg_sales_order_items WHERE id = ${row.so_item_id}`; soRef = s ? ` <SO ${s.doc_no} L${s.line_no}>` : ""; }
-      console.log(`    ${parent}${soRef} :: ${show(row)}`);
+      console.log(`    ${parent}${soRef} :: ${show(row)} variants=${JSON.stringify(row.variants ?? null).slice(0, 300)}`);
     }
   }
 }
