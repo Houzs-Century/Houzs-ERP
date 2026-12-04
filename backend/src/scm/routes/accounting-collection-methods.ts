@@ -58,8 +58,6 @@ export const collectionMethodsReport = async (c: Ctx): Promise<Response> => {
       .gte('paid_at', from).lte('paid_at', to)
       .order('paid_at').order('id').range(f, t));
   if (pays.error) return failed('payments', pays.error);
-  /* A voucher is not money in until its fair organiser pays (acc/voucher-payment):
-     it sits on VOUCHER RECEIVED, so the Cash Flow does not count it either. */
   const payRows = ((pays.data ?? []) as PayRow[]).filter((p) => !isVoucherPayment(p.method, p.online_type));
 
   const orders = new Map<string, OrderRow>();

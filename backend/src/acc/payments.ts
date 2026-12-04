@@ -12,7 +12,6 @@ export type SoPaymentRow = {
   paid_at: string | null;
   method: string;
   merchant_provider: string | null;
-  /** The online sub-type; Voucher books to VOUCHER RECEIVED (acc/voucher-payment). */
   online_type: string | null;
   amount_sen: number;
   company_id: number | null;

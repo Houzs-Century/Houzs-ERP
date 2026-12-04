@@ -208,7 +208,6 @@ export function classifyUnmatched(payments: readonly PaymentFact[], facts: Match
       continue;
     }
     if (p.method !== 'transfer') continue;
-    /* A voucher waits for its fair organiser, not a bank statement (acc/voucher-payment). */
     if (isVoucherPayment(p.method, p.onlineType)) continue;
     const entry = facts.entries.get(key);
     if (!entry) {

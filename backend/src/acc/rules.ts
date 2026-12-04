@@ -572,7 +572,6 @@ export function customerPaymentLines(
   roles: RoleCodes,
   p: {
     method: string;
-    /** The online sub-type: Voucher books to VOUCHER_RECEIVED, never a bank. */
     onlineType: string | null;
     docNo: string;
     transitAccountCode?: string | null;

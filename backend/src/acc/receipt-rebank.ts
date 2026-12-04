@@ -83,7 +83,6 @@ async function readTransfers(
         .gte('paid_at', range!.from).lt('paid_at', nextDay(range!.to)).order('id').range(lo, hi));
     if (r.error) return { ok: false, reason: `${t.table}: ${r.error.message}` };
     for (const row of r.data ?? []) {
-      /* A voucher is never in a bank (acc/voucher-payment): it has no receipt to move. */
       if (isVoucherPayment(String(row.method ?? ''), row.online_type == null ? null : String(row.online_type))) continue;
       out.push({ source: t.source, row, docNo: String((t.source === 'SOPAY' ? row.so_doc_no : row.sales_invoice_id) ?? '') });
     }
