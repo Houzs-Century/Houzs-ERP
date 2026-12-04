@@ -108,6 +108,8 @@ describe('All departments', () => {
     expect(await screen.findByRole('table', { name: 'Department P&L, Operation' })).toBeTruthy();
     expect(read('/acc-events/departments/dept?d=operation&dbasis=actual&from=2026-09-01&to=2026-10-31')).toBe(true);
     expect(screen.queryByRole('region', { name: "The company's P&L" })).toBeNull();
+    expect(document.body.textContent).toContain('as the company P&L takes it');
+    expect(document.body.textContent).not.toContain('Overall P&L');
     fireEvent.click(within(screen.getByRole('group', { name: 'Department' })).getByRole('button', { name: 'All departments' }));
     expect(await screen.findByRole('region', { name: "The company's P&L" })).toBeTruthy();
   });
