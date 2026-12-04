@@ -183,7 +183,7 @@ export function makeFakePostgrest(
           /* PostgREST returns an OBJECT for a to-one embed and an ARRAY for a
              to-many one. The direction is the FK's, not the caller's wish. */
           const toOne = rel.child === table;
-          parent[e.alias] = toOne ? (projectedChildren[0] ?? null) : projectedChildren;
+          if (e.cols.length > 0) parent[e.alias] = toOne ? (projectedChildren[0] ?? null) : projectedChildren;
           kept.push(parent);
         }
         out = kept;

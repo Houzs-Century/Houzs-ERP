@@ -361,7 +361,7 @@ export function pgrestShim(sql, schema = "scm", opts = {}) {
             const alias = m[1] || m[2];
             /* "p" is this translation's own name for the parent table. */
             if (alias === "p") return gap(`embed aliased "p" — that name is taken by the parent row`);
-            if (embedCols.length === 0) return gap(`embedded select ${JSON.stringify(t)} names no columns`);
+            if (embedCols.length === 0 && !m[3]) return gap(`embedded select ${JSON.stringify(t)} names no columns`);
             embeds.push({ alias, table: m[2], cols: embedCols, inner: Boolean(m[3]) });
           }
           const byAlias = new Map(embeds.map((e) => [e.alias, e]));
@@ -413,7 +413,7 @@ export function pgrestShim(sql, schema = "scm", opts = {}) {
             return f.length ? ` AND ${f.join(" AND ")}` : "";
           };
           const selectList = [...baseCols.map((c) => `${P}.${q(c)}`)];
-          for (const e of embeds) {
+          for (const e of embeds.filter((x) => x.cols.length > 0)) {
             if (e.toOne) {
               const obj = `json_build_object(${e.cols.map((c) => `'${c}', ${A(e)}.${q(c)}`).join(", ")})`;
               /* LEFT and unmatched -> null, which is what PostgREST returns. */
