@@ -68,7 +68,7 @@ export function planRekeyBucket(b) {
   }
   if (n === 0) return { ...base, status: "NOTHING", reasons: [`full variant already holds ${b.fullBal} >= ${b.stolenOpen} owed`] };
   if (nQty !== nLots) {
-    return { ...base, status: "SKIP", reasons: [`full-variant ledgers disagree: qty ledger needs ${nQty}, lot ledger needs ${nLots} (balance ${b.fullBal}, open lots ${b.fullLots}, uncosted DO units ${b.uncosted})`] };
+    return { ...base, status: "SKIP", reasons: [`full-variant ledgers disagree: qty ledger needs ${nQty}, lot ledger needs ${nLots} (full ledger ${b.fullBal} units, open lots ${b.fullLots}, uncosted DO units ${b.uncosted})`] };
   }
   const reasons = [];
   if (b.blankBal < n) reasons.push(`blank ledger ${b.blankBal} < ${n}`);

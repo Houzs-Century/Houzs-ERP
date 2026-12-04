@@ -113,6 +113,8 @@ async function readBucket(tx, t, lock) {
      WHERE warehouse_id = ${whId} AND item_code = ${t.item} AND company_id <> ${COMPANY} AND qty_remaining > 0`;
   // Swallowed PO units: a DO OUT that was costed later by a PO lot whose PO
   // carries a line for a DIFFERENT, still open and undelivered SO line.
+  // "Delivered" = on a DO in a stock-out state (shared/do-shipped-states.ts
+  // DO_STOCK_OUT_STATES): a DRAFT DO has taken nothing off the shelf yet.
   const stolen = await tx`
     SELECT c.qty_consumed::int AS qty, m.source_doc_no AS do_no, l.batch_no, l.source_doc_no AS lot_doc,
            bound.lines
@@ -132,7 +134,8 @@ async function readBucket(tx, t, lock) {
             SELECT coalesce(sum(di.qty), 0)::float8 AS qty
               FROM scm.delivery_order_items di
               JOIN scm.delivery_orders d ON d.id = di.delivery_order_id AND d.company_id = ${COMPANY}
-             WHERE di.so_item_id = s.id AND upper(coalesce(d.status::text, '')) <> 'CANCELLED') dl
+             WHERE di.so_item_id = s.id
+               AND upper(coalesce(d.status::text, '')) IN ('LOADED', 'DISPATCHED', 'IN_TRANSIT', 'SIGNED', 'DELIVERED', 'INVOICED')) dl
          WHERE po.po_number = l.batch_no AND po.company_id = ${COMPANY}
            AND pi.item_code = l.item_code
            AND coalesce(s.cancelled, false) = false
