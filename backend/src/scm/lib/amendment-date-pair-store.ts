@@ -8,6 +8,7 @@ import {
 type PairRow = DatePairCandidate & {
   amendment_no?: string | null;
   version: number;
+  company_id?: number | null;
   pair_approved_by?: string | null;
   pair_approved_at?: string | null;
 };
@@ -62,7 +63,7 @@ export async function voidHeldDatePairSibling(
   if (!want) return null;
   const { data: rows, error } = await scopeToCompany(
     sb.from('so_amendments')
-      .select('id, so_doc_no, amendment_no, lane, status, version, requested_by, reason, created_at, header_changes, pair_approved_by, pair_approved_at')
+      .select('id, company_id, so_doc_no, amendment_no, lane, status, version, requested_by, reason, created_at, header_changes, pair_approved_by, pair_approved_at')
       .eq('so_doc_no', closed.so_doc_no).eq('lane', want.siblingLane).eq('status', 'REQUESTED')
       .not('pair_approved_at', 'is', null),
     c,
@@ -72,11 +73,12 @@ export async function voidHeldDatePairSibling(
     complementaryDateKey(r.lane, r.header_changes)?.siblingLane === closed.lane
     && sameSubmission(r, closed));
   if (!held) return null;
+  if (held.company_id == null) throw new Error('date-pair void: the waiting half carries no company.');
   const closedDate = DATE_OF_LANE[closed.lane as 'LINES' | 'DELIVERY'];
   const reason = `Voided: ${closed.amendment_no ?? 'the other half'} (the ${closedDate}) was ${how}, and this half `
     + 'alone would leave the order with only one date. Nothing was applied. Re-request both dates together.';
   const now = new Date().toISOString();
-  const voidHeld = sb.from('so_amendments').update({
+  const { data: voided, error: updErr } = await sb.from('so_amendments').update({
     status: 'REJECTED',
     version: held.version + 1,
     resolution: 'REJECTED',
@@ -84,8 +86,7 @@ export async function voidHeldDatePairSibling(
     rejected_by: actorStaffId,
     rejected_at: now,
     updated_at: now,
-  }).eq('id', held.id).eq('status', 'REQUESTED').eq('version', held.version);
-  const { data: voided, error: updErr } = await scopeToCompany(voidHeld, c)
+  }).eq('id', held.id).eq('company_id', held.company_id).eq('status', 'REQUESTED').eq('version', held.version)
     .select('id, amendment_no').maybeSingle();
   if (updErr) throw new Error(`date-pair void failed: ${updErr.message}`);
   if (!voided) throw new Error('date-pair void lost a race: the waiting half changed; reload and try again.');
