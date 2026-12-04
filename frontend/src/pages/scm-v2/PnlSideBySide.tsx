@@ -1,7 +1,9 @@
 // ----------------------------------------------------------------------------
-// PnlSideBySide — the Overall P&L's views side by side (owner 2026-11-25: 这个
-// view 我可以select我要看什么view，也可以同时显示两个还是三个; 一张表并排):
-// one table on the P&L's own rows, a column per view on in the P&L views bar —
+// PnlSideBySide — the company's P&L views side by side, All departments of the
+// Department P&L (owner 2026-11-25: 这个 view 我可以select我要看什么view，也可以同时
+// 显示两个还是三个; 一张表并排; 2026-12-04: the Overall P&L moved under the
+// Department P&L): one table on the P&L's own rows, a column per view on in the
+// P&L views bar —
 // Actual (by sales invoice: the books) and Forecast (the targets; the
 // Performance view is gone, owner 2026-11-28) — each with its % of its own
 // sales, then the difference, Actual less Forecast. The range's whole months,
@@ -27,7 +29,7 @@ import { linesVisible } from '../../vendor/scm/lib/report-layout';
 import { statementColumnsTable, type ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { usePnlViews, type PnlViewsPayload } from '../../vendor/scm/lib/pnl-views-queries';
 import { useReportTree, type Level } from './ReportLayoutTree';
-import { PNL_BY_MONTH, PNL_CHOICES, pnlViewsOf, type OverallPnlView } from './reports-catalog';
+import { PNL_BY_MONTH, PNL_CHOICES, pnlViewsOf, type SideBySideView } from './reports-catalog';
 import { FinanceDateRange } from './reports/FinanceDateRange';
 import { useVisibleReports } from './reports/ReportRail';
 import {
@@ -39,7 +41,7 @@ import { monthName, monthsSpanned, type StatementColumn, type StatementLine } fr
 import { CodesSwitch, LevelTool, linesWithCodes, useShowCodes } from './reports/statementTools';
 import { useReportRange } from './reports/useReportRange';
 
-const VIEW_COLUMN: Record<OverallPnlView, { label: string; sub: string; mark: NonNullable<StatementColumn['mark']> }> = {
+const VIEW_COLUMN: Record<SideBySideView, { label: string; sub: string; mark: NonNullable<StatementColumn['mark']> }> = {
   actual: { label: 'Actual', sub: 'by sales invoice', mark: 'petrol' },
   forecast: { label: 'Forecast', sub: 'the targets', mark: 'gold' },
 };
@@ -79,13 +81,13 @@ export function monthPeriods(from: string, to: string, today: string): SideBySid
 const keyIn = (period: string | null, key: string): string => (period ? `${period}:${key}` : key);
 
 /** The differences a set of views shows: each less the Forecast where it is on. */
-export function differencesOf(views: readonly OverallPnlView[]): Array<[OverallPnlView, OverallPnlView]> {
+export function differencesOf(views: readonly SideBySideView[]): Array<[SideBySideView, SideBySideView]> {
   if (!views.includes('forecast')) return [];
-  return views.filter((v) => v !== 'forecast').map((v): [OverallPnlView, OverallPnlView] => [v, 'forecast']);
+  return views.filter((v) => v !== 'forecast').map((v): [SideBySideView, SideBySideView] => [v, 'forecast']);
 }
 
 /** The table's columns: a view each, then the differences — by month, the lot under each period's name. */
-export function sideBySideColumns(views: readonly OverallPnlView[], periods: readonly SideBySidePeriod[]): StatementColumn[] {
+export function sideBySideColumns(views: readonly SideBySideView[], periods: readonly SideBySidePeriod[]): StatementColumn[] {
   return periods.flatMap((p) => {
     const group = p.key ? { group: { key: p.key, label: p.label, ...(p.sub ? { sub: p.sub } : {}) } } : {};
     return [
@@ -103,7 +105,7 @@ export function sideBySideColumns(views: readonly OverallPnlView[], periods: rea
 /** The views' lines on the P&L's rows, merged — each period's views where its read has
  *  them — and each period's differences worked out on every line a view names, where
  *  the period has both views. */
-export function sideBySideLines(reads: ReadonlyArray<{ period: string | null; data: PnlViewsPayload }>, views: readonly OverallPnlView[]): StatementLine[] {
+export function sideBySideLines(reads: ReadonlyArray<{ period: string | null; data: PnlViewsPayload }>, views: readonly SideBySideView[]): StatementLine[] {
   const merged = mergeColumns(reads.flatMap(({ period, data }) => views.flatMap((v) => {
     const side = data[v];
     return side ? [{ key: keyIn(period, v), lines: pnlLines(side) }] : [];
@@ -134,7 +136,7 @@ export const PnlSideBySideTab = () => {
   const [params, setParams] = useSearchParams();
   const reports = useVisibleReports();
   const views = useMemo(() => pnlViewsOf(params.get('views')).filter((v) => {
-    const choice = PNL_CHOICES.find((c) => c.family === 'overall' && c.view === v);
+    const choice = PNL_CHOICES.find((c) => c.view === v);
     return choice != null && reports.some((x) => x.id === choice.report);
   }), [params, reports]);
   const show: SideBySideShow = params.get(PNL_BY_MONTH.param) === PNL_BY_MONTH.value ? 'month' : 'range';
@@ -159,7 +161,7 @@ export const PnlSideBySideTab = () => {
   const partMonths = r.usable && (r.from !== from || r.to !== to);
   const cut = span.from !== from;
   const enough = views.length >= 2;
-  useReportSubtitle(`${period}${partMonths ? ' · whole months' : ''}${cut ? ` · the range’s newest ${MONTHS_AT_MOST} months` : ''}`
+  useReportSubtitle(`${period}${partMonths ? ' · whole months' : ''}${cut ? ` · the range’s newest ${MONTHS_AT_MOST} months` : ''} · All departments`
     + `${enough ? ` · ${views.map((v) => VIEW_COLUMN[v].label).join(', ')} side by side` : ''}${show === 'month' ? ' · by month' : ''}`);
 
   const q = usePnlViews(periods, enough);
@@ -174,7 +176,7 @@ export const PnlSideBySideTab = () => {
   const noForecast = views.includes('forecast') ? monthsRead.filter((x) => x.data.forecast == null) : [];
   const noForecastText = noForecast.length === monthsRead.length ? period : noForecast.map((x) => x.label).join(', ');
   const sheet = (): ReportSheet | null => (lines.length > 0 ? {
-    title: 'Overall P&L',
+    title: 'Department P&L · All departments',
     subtitle: `${period}${show === 'month' ? ' · by month' : ''} · ${sides.map((v) => VIEW_COLUMN[v].label).join(', ')} side by side${showPct ? ' · % of each view’s sales beside' : ''}`,
     meta: [{ label: 'Months', value: period }],
     tables: [statementColumnsTable(columns.map((c) => ({
@@ -216,7 +218,7 @@ export const PnlSideBySideTab = () => {
           finalId="net:net"
           note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}${show === 'month' ? `${NOTE}${MONTH_NOTE}` : NOTE}`}
           drillKey={`${show}|${span.from}|${span.to}|${sides.join(',')}`}
-          ariaLabel="Overall P&L, views side by side"
+          ariaLabel="All departments, views side by side"
           estimateOf={(l, c) => estimateText(estimatesOf.get(c.key), l)}
         />
       )}

@@ -164,7 +164,7 @@ test("the allocator's DO-line load translates into one parent-grained statement"
   const sb = pgrestShim(sql);
   const { data, error } = await sb
     .from("mfg_sales_order_items")
-    .select("id, so:mfg_sales_orders!inner(status), do_items:delivery_order_items!inner(id, qty, delivery_order_id)")
+    .select("id, so:mfg_sales_orders!inner(), do_items:delivery_order_items!inner(id, qty, delivery_order_id)")
     .eq("cancelled", false)
     .not("so.status", "in", "(CANCELLED,CLOSED)")
     .order("id")
@@ -174,6 +174,7 @@ test("the allocator's DO-line load translates into one parent-grained statement"
   const { text, params } = lastCall(sql);
   // The header embed is an INNER JOIN on the REAL foreign key column.
   assert.match(text, /JOIN "scm"."mfg_sales_orders" "so" ON "so"."doc_no" = "p"."doc_no"/);
+  assert.match(text, /^SELECT "p"\."id", \(SELECT COALESCE/);
   // The DO lines are aggregated, not joined — otherwise .range() would page
   // over joined rows and both repeat and skip parents.
   assert.match(text, /json_agg\(json_build_object\('id', "c_do_items"."id", 'qty', "c_do_items"."qty", 'delivery_order_id', "c_do_items"."delivery_order_id"\)\)/);
@@ -193,7 +194,7 @@ test("a filter on a to-many embed narrows BOTH the aggregate and the EXISTS", as
   const sb = pgrestShim(sql);
   const { error } = await sb
     .from("mfg_sales_order_items")
-    .select("id, so:mfg_sales_orders!inner(status), po_items:purchase_order_items!inner(qty, received_qty)")
+    .select("id, so:mfg_sales_orders!inner(), po_items:purchase_order_items!inner(qty, received_qty)")
     .eq("cancelled", false)
     .not("so.status", "in", "(CANCELLED)")
     .gt("po_items.received_qty", 0)
@@ -207,6 +208,15 @@ test("a filter on a to-many embed narrows BOTH the aggregate and the EXISTS", as
   assert.match(text, /EXISTS \(SELECT 1 FROM "scm"."purchase_order_items" "c_po_items" WHERE "c_po_items"."so_item_id" = "p"."id" AND "c_po_items"."received_qty" > \$\d+\)/);
   assert.deepEqual(params, [0, false, "CANCELLED", 0]);
   assert.match(text, /^SELECT .*LIMIT 100 OFFSET 0$/);
+  assert.match(text, /JOIN "scm"."mfg_sales_orders" "so" ON/);
+  assert.doesNotMatch(text, /AS "so"/);
+});
+
+test("a plain embed with no columns is still a gap", async () => {
+  const sql = fakeSqlWithCatalog(SO_FKS, []);
+  const sb = pgrestShim(sql);
+  const { error } = await sb.from("mfg_sales_order_items").select("id, so:mfg_sales_orders()").range(0, 9);
+  assert.match(String(error && error.message), /names no columns/);
 });
 
 test("a filter naming an alias select() never declared is a loud gap", async () => {

@@ -81,7 +81,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export type RpGlLine = {
   je_no: string; entry_date: string; source_type: string | null; source_doc_no: string | null;
   account_code: string; account_name: string | null; debit_sen: number; credit_sen: number;
-  party_type: string | null; party_code?: string | null; party_name: string | null; notes: string | null;
+  party_code?: string | null; party_name: string | null; notes: string | null;
   posted: boolean | null; reversed: boolean | null; reversed_by_je?: string | null;
 };
 type GlLine = RpGlLine;

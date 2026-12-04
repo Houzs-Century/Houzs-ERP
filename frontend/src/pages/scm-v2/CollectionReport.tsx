@@ -16,7 +16,8 @@
 // shared range read as the SO date, View / Salesman / Threshold (10%–90% or
 // Other…, any whole %) / Orders in the toolbar, the tiles of the view, the
 // grid with resizable columns, an order opening its sales order, Excel / PDF /
-// Print as shown and the CSV under ⋯.
+// Print as shown and the CSV under ⋯. A third view, Methods & charges, reads the
+// money by the day it was paid (CollectionMethods, owner 2026-12-04: 按收钱日期).
 // ----------------------------------------------------------------------------
 
 import { guardFormula } from '../../lib/csv';
@@ -28,6 +29,7 @@ import {
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { AMOUNT_COLUMN, PCT_COLUMN, type ReportSheet, type SheetColumn, type SheetRow } from '../../vendor/scm/lib/report-sheet';
 import { fmtDate, fmtDateOrDash, fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
+import { CollectionMethods } from './CollectionMethods';
 import { FinanceDocLink } from './finance/FinanceDocLink';
 import { useColumnWidths, type ColumnWidthSpec } from './finance/useColumnWidths';
 import { FinanceDateRange } from './reports/FinanceDateRange';
@@ -42,11 +44,14 @@ export const fmtRm = (sen: number): string => fmtSenPlain(sen);
 const fmtPct = (pct: number): string => `${pct.toFixed(1)}%`;
 const statusWord = (s: string): string => s.replace(/_/g, ' ').toLowerCase();
 
-type View = 'deposit' | 'balance';
-const VIEWS: ReadonlyArray<{ value: View; label: string }> = [{ value: 'deposit', label: 'Deposit' }, { value: 'balance', label: 'Balance' }];
+type OrderView = 'deposit' | 'balance';
+type View = OrderView | 'methods';
+const VIEWS: ReadonlyArray<{ value: View; label: string }> = [
+  { value: 'deposit', label: 'Deposit' }, { value: 'balance', label: 'Balance' }, { value: 'methods', label: 'Methods & charges' },
+];
 const THRESHOLDS = [10, 20, 30, 40, 50, 60, 70, 80, 90] as const;
 
-export const collectionCsv = (r: CollectionReport, view: View, onlyBelow: boolean): string => {
+export const collectionCsv = (r: CollectionReport, view: OrderView, onlyBelow: boolean): string => {
   const esc = (v: string | number | null) => `"${guardFormula(String(v ?? '')).replace(/"/g, '""')}"`;
   const lines: string[] = [];
   if (view === 'deposit') {
@@ -158,14 +163,14 @@ const BALANCE: ViewGrid = {
   orders: (row) => row.sos.filter((o) => o.delivered),
   none: 'No delivered order in the period.',
 };
-const GRIDS: Record<View, ViewGrid> = { deposit: DEPOSIT, balance: BALANCE };
+const GRIDS: Record<OrderView, ViewGrid> = { deposit: DEPOSIT, balance: BALANCE };
 const headOf = (h: string, thresholdPct: number): string => (h === 'Below N%' ? `Below ${thresholdPct}%` : h);
 
 const orderName = (o: CollectionOrder): string =>
   `${o.docNo}${o.invoiceNumber ? ` · ${o.invoiceNumber}` : ''} · ${o.customer ?? '—'} · ${fmtDateOrDash(o.soDate)} · ${statusWord(o.status)}`;
 
 /** The tiles of a view — the report's own totals. */
-export function collectionTiles(r: CollectionReport, view: View, period: string): ReportTile[] {
+export function collectionTiles(r: CollectionReport, view: OrderView, period: string): ReportTile[] {
   const t = r.totals;
   if (view === 'deposit') {
     return [
@@ -184,13 +189,13 @@ export function collectionTiles(r: CollectionReport, view: View, period: string)
   ];
 }
 
-const NOTES: Record<View, string> = {
+const NOTES: Record<OrderView, string> = {
   deposit: 'Deposit collected against order value, for the orders opened in the period. A salesman opens to the orders; an order opens its sales order.',
   balance: 'Of the delivered or invoiced orders: the balance after deposit and how much of it has come in — against the final invoice when there is one.',
 };
 
 /** The view as the screen shows it — the opened salesmen's orders included — for Excel and PDF. */
-export function collectionSheet(r: CollectionReport, view: View, onlyBelow: boolean, open: ReadonlySet<string>, subtitle: string): ReportSheet {
+export function collectionSheet(r: CollectionReport, view: OrderView, onlyBelow: boolean, open: ReadonlySet<string>, subtitle: string): ReportSheet {
   const g = GRIDS[view];
   const cols: SheetColumn[] = g.heads.slice(1).map((h) => {
     const label = headOf(h, r.thresholdPct);
@@ -215,10 +220,15 @@ export function collectionSheet(r: CollectionReport, view: View, onlyBelow: bool
 const sellerKey = (row: CollectionRow): string => row.salespersonId ?? `agent:${row.salesperson}`;
 
 export const CollectionTab = () => {
+  const [view, setView] = useState<View>('deposit');
+  const viewTool = <ReportTool label="View"><Segmented options={VIEWS} value={view} onChange={setView} label="View" /></ReportTool>;
+  return view === 'methods' ? <CollectionMethods viewTool={viewTool} /> : <CollectionOrders view={view} viewTool={viewTool} />;
+};
+
+const CollectionOrders = ({ view, viewTool }: { view: OrderView; viewTool: ReactNode }) => {
   const r = useReportRange();
   const [threshold, setThreshold] = useState(50);
   const [other, setOther] = useState(false);
-  const [view, setView] = useState<View>('deposit');
   const [onlyBelow, setOnlyBelow] = useState(false);
   const [salesperson, setSalesperson] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
@@ -257,7 +267,7 @@ export const CollectionTab = () => {
       </ReportHeaderActions>
       <ReportToolbar>
         <FinanceDateRange />
-        <ReportTool label="View"><Segmented options={VIEWS} value={view} onChange={setView} label="View" /></ReportTool>
+        {viewTool}
         <ReportTool label="Salesman">
           <select className={co.select} value={salesperson ?? ''} onChange={(e) => setSalesperson(e.target.value || null)} aria-label="Salesman">
             <option value="">Every salesman</option>

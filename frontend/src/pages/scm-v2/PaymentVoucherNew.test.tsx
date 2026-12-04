@@ -66,12 +66,16 @@ vi.mock('../../vendor/scm/lib/accounting-queries', async (importOriginal) => ({
   useAccountRoles: () => ({ data: { roles: { BANK_DEFAULT: '310-0010', ...(payFromRole ? { BANK_PAY_DEFAULT: payFromRole } : {}), AP: '400-0000', AP_OTHER: '405-0000', AR: '300-0000' }, overridden: {} }, isLoading: false }),
   useSaveBankDefault: () => ({ mutate: vi.fn(), isPending: false }),
 }));
+const piReadsFor: Array<string | null> = [];
 vi.mock('../../vendor/scm/lib/purchase-invoice-queries', () => ({
-  usePurchaseInvoices: () => ({ data: { purchaseInvoices: [
-    { id: 'pi-1', invoice_number: '2990-PI-2609-001', supplier_invoice_ref: 'INV-77', supplier_id: 'sup-1', status: 'POSTED', total_sen: 255000, paid_sen: 0, invoice_date: '2026-09-01' },
-    { id: 'pi-2', invoice_number: '2990-PI-2609-002', supplier_invoice_ref: null, supplier_id: 'sup-1', status: 'POSTED', total_sen: 100000, paid_sen: 40000, invoice_date: '2026-08-15' },
-    { id: 'pi-9', invoice_number: '2990-PI-2608-018', supplier_invoice_ref: null, supplier_id: 'sup-405', status: 'POSTED', total_sen: 1644000, paid_sen: 0, invoice_date: '2026-08-20' },
-  ] }, isLoading: false }),
+  useSupplierOpenPurchaseInvoices: (supplierId: string | null) => {
+    piReadsFor.push(supplierId);
+    return { data: { purchaseInvoices: [
+      { id: 'pi-1', invoice_number: '2990-PI-2609-001', supplier_invoice_ref: 'INV-77', supplier_id: 'sup-1', status: 'POSTED', total_sen: 255000, paid_sen: 0, invoice_date: '2026-09-01' },
+      { id: 'pi-2', invoice_number: '2990-PI-2609-002', supplier_invoice_ref: null, supplier_id: 'sup-1', status: 'POSTED', total_sen: 100000, paid_sen: 40000, invoice_date: '2026-08-15' },
+      { id: 'pi-9', invoice_number: '2990-PI-2608-018', supplier_invoice_ref: null, supplier_id: 'sup-405', status: 'POSTED', total_sen: 1644000, paid_sen: 0, invoice_date: '2026-08-20' },
+    ] }, isLoading: false };
+  },
 }));
 vi.mock('../../vendor/scm/lib/suppliers-queries', () => ({
   useSuppliers: () => ({ data: [
@@ -151,6 +155,18 @@ describe('the AP Payment (?type=ap)', () => {
       expect.objectContaining({ debitAccountCode: '400-0000', amountSen: 255000 }),
     ]);
     expect(payload.allocations).toEqual([{ piId: 'pi-1', amountSen: 255000 }]);
+  });
+
+  /* Owner 2026-12-04 (为什么ap payment 看没有): the bills are read for the supplier picked,
+     every open one, not picked out of the company's newest 500 invoices. */
+  test('the bills listed are read for the supplier picked, nothing before one is picked', () => {
+    piReadsFor.length = 0;
+    draw('/scm/payment-vouchers/new?type=ap');
+    expect(piReadsFor.length).toBeGreaterThan(0);
+    expect(piReadsFor.every((s) => s === null)).toBe(true);
+    fireEvent.focus(screen.getByLabelText(/Supplier \*/));
+    fireEvent.mouseDown(screen.getByText('S001 · Foshan Chairs'));
+    expect(piReadsFor.at(-1)).toBe('sup-1');
   });
 
   /* Owner 2026-11-08 (pv notes 我不想要全部挤在一排): the bank in fields of its own. */

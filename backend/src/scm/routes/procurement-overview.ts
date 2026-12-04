@@ -13,10 +13,10 @@
 import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { paginateAll, chunkIn, type PagedResult } from '../lib/paginate-all';
 import { scopeToCompany, activeCompanyId, type CompanyScopeCtx } from '../lib/companyScope';
 import { cachedSwr, writeSwr, bustSwrPrefix, cachedAtOf, wantsFresh, isSwrEnvelope } from '../lib/kv-swr';
-import { refreshUnlessUnchanged } from '../lib/scm-change-gate';
+import { refreshUnlessUnchanged, readScmTableChangeCounter, CHANGE_GATE_MAX_SKIP_SECONDS } from '../lib/scm-change-gate';
 import { MRP_REFRESH_COMPANY_IDS } from '../lib/mrp-snapshot';
 import { getSupabaseService } from '../../db/supabase';
 import type { Env as WorkerEnv } from '../../types';
@@ -65,6 +65,9 @@ export const PROCOV_SOFT_SECONDS = 20 * 60;
 export const scoreWindowFrom = (today: string) => new Date(Date.parse(`${today}T00:00:00Z`) - 89 * 86400000).toISOString().slice(0, 10);
 export const PROCOV_HARD_SECONDS = 2 * 60 * 60;
 export const PROCOV_CHANGE_GATE_KEY = 'cron-gate:procurement-overview:v1';
+/** One company's stock movements as the cron last read them, kept with the table's change counter at that read (Supabase egress, 3 Dec 2026). */
+export const procurementMovesCacheKey = (companyId: number) => `cron-cache:procurement-overview:moves:v1:${companyId}`;
+const sharedReadKey = (key: string, to: string) => `${key}|${to}`;
 export function procurementOverviewKey(companyId: number, p: ProcurementOverviewParams): string {
   return `swr:procov:v1:${companyId}:${p.today}:${p.from}:${p.to}:${p.dueTo}:${p.basis}:${p.scope}`;
 }
@@ -123,6 +126,7 @@ procurementOverview.get('/stock-health', async (c) => {
  * One company / view at a time; a failure is logged and the stale copy stays.
  * When no scm row changed since the last full run (under an hour ago), each
  * stored copy is re-stored as is instead of rebuilt (Supabase egress, 2 Dec 2026).
+ * A rebuild re-reads stock movements only when that table changed since the kept copy.
  */
 export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today: string): Promise<void> {
   const kv = env.SESSION_CACHE;
@@ -137,9 +141,13 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
   const sb = getSupabaseService(env);
   await refreshUnlessUnchanged(env, PROCOV_CHANGE_GATE_KEY, today, async (unchanged) => {
     let allOk = true;
+    const movesCounter = await readScmTableChangeCounter(env, 'inventory_movements');
     for (const companyId of MRP_REFRESH_COMPANY_IDS) {
       const ctx = { get: (k: string) => (k === 'companyId' ? companyId : undefined) };
       const reads: SharedReads = new Map();
+      const movesKey = sharedReadKey('moves', today);
+      const keptMoves = await movesKeptAt(kv, companyId, movesCounter);
+      if (keptMoves) reads.set(movesKey, Promise.resolve({ data: keptMoves, error: null, truncated: false }));
       for (const p of views) {
         const key = procurementOverviewKey(companyId, p);
         try {
@@ -157,12 +165,28 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
           console.error(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo}`, e);
         }
       }
+      if (!keptMoves && movesCounter !== null && reads.has(movesKey)) await keepMoves(kv, companyId, movesCounter, await reads.get(movesKey) as PagedResult<Row>);
     }
     return allOk;
   });
 }
 
 type SharedReads = Map<string, Promise<unknown>>;
+
+async function movesKeptAt(kv: KVNamespace, companyId: number, counter: string | null): Promise<Row[] | null> {
+  if (counter === null) return null;
+  try {
+    const kept = await kv.get<{ counter: string; rows: Row[] }>(procurementMovesCacheKey(companyId), { type: 'json' });
+    return kept?.counter === counter && Array.isArray(kept.rows) ? kept.rows : null;
+  } catch { return null; }
+}
+
+async function keepMoves(kv: KVNamespace, companyId: number, counter: string, read: PagedResult<Row>): Promise<void> {
+  if (read.error || read.truncated || !read.data) return;
+  try {
+    await kv.put(procurementMovesCacheKey(companyId), JSON.stringify({ counter, rows: read.data }), { expirationTtl: CHANGE_GATE_MAX_SKIP_SECONDS });
+  } catch (e) { console.warn(`[cron procurement-overview] company=${companyId} moves not kept:`, e instanceof Error ? e.message : e); }
+}
 
 /** The report itself, for the route and the cron alike: `ctx` carries only the company; `reads` is the cron's share of identical reads between one company's views, keyed by every input a read depends on (null on the route). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client every SCM read helper takes (companyScope.ts header)
@@ -172,7 +196,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const fail = (what: string, e: { message: string }): ProcurementOverviewResult => ({ ok: false, body: { error: 'load_failed', reason: `${what}: ${e.message}` } });
 
   const once = <T>(key: string, read: () => Promise<T>): Promise<T> => {
-    const k = `${key}|${to}`;
+    const k = sharedReadKey(key, to);
     if (!reads) return read();
     if (!reads.has(k)) reads.set(k, read());
     return reads.get(k) as Promise<T>;
@@ -184,7 +208,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const poById = new Map((pos.data ?? []).map((r) => [String(r.id), r]));
   const one = (x: unknown) => (Array.isArray(x) ? x[0] : x) as Row | null | undefined;
   const itemsAll = await once('poLines', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('purchase_order_items')
-    .select('id, purchase_order_id, item_code, item_group, description, qty, received_qty, unit_price_sen, line_total_sen, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, so_item_id, po:purchase_orders!inner(po_date, status), si:mfg_sales_order_items(doc_no, so:mfg_sales_orders(customer_delivery_date, amended_delivery_date))')
+    .select('id, purchase_order_id, item_code, item_group, description, qty, received_qty, unit_price_sen, line_total_sen, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, so_item_id, po:purchase_orders!inner(), si:mfg_sales_order_items(doc_no, so:mfg_sales_orders(customer_delivery_date, amended_delivery_date))')
     .gte('po.po_date', windowStart).lte('po.po_date', to).not('po.status', 'in', '("DRAFT","CANCELLED")'), ctx).order('id').range(f, t)));
   if (itemsAll.error) return fail('PO lines', itemsAll.error);
   const items = { data: (itemsAll.data ?? []).filter((r) => poById.has(String(r.purchase_order_id))) };

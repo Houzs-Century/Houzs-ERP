@@ -14,6 +14,8 @@ export type RoutePoint = {
 /** Where the lorry is now (Fleet Health's lorry page) — a dark marker on top. */
 export type RouteVehicle = { lat: number; lng: number; label: string };
 
+const GLIDE_MS = 350;
+
 /** True when every point is the same spot, so fitBounds has no area to fit and the map needs a fixed street zoom. */
 export function isOnePlace(points: ReadonlyArray<{ lat: number; lng: number }>): boolean {
   const first = points.at(0);
@@ -37,8 +39,20 @@ function RouteOverlay({ depot, stops, vehicle, track, drops }: { depot: { lat: n
         icon: { path: "M -11 -7 L 5 -7 L 5 -3 L 9 -3 L 12 1 L 12 6 L -11 6 Z", scale: 1.4, fillColor: "#111827", fillOpacity: 1, strokeColor: "#ffffff", strokeWeight: 2 },
       });
     } else {
-      markerRef.current.setPosition(v);
-      markerRef.current.setTitle(vehicle.label);
+      const marker = markerRef.current;
+      marker.setTitle(vehicle.label);
+      const from = marker.getPosition();
+      if (!from) { marker.setPosition(v); return; }
+      const a = { lat: from.lat(), lng: from.lng() };
+      const t0 = performance.now();
+      let raf = 0;
+      const step = (now: number) => {
+        const k = Math.min((now - t0) / GLIDE_MS, 1);
+        marker.setPosition({ lat: a.lat + (v.lat - a.lat) * k, lng: a.lng + (v.lng - a.lng) * k });
+        if (k < 1) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+      return () => cancelAnimationFrame(raf);
     }
   }, [map, vehicle]);
   useEffect(() => () => { markerRef.current?.setMap(null); markerRef.current = null; }, []);

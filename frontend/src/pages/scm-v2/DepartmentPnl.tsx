@@ -3,13 +3,15 @@
 // his "Operation PNL - Auto" sheet, a G&A report = admin, IT, legal and HQ, and
 // 「我要可以看全部的，也要可以看单独部门的」; 2026-11-25: his three categories — each P&L
 // Actual (the sales invoices), Performance (the sales orders) or Forecast — the
-// P&L picker above choosing, here `dbasis`, Performance when absent). Each company
+// P&L picker above choosing, here `dbasis`, Actual when absent). Each company
 // has its own departments (its plan: Houzs — Exhibition, Operation, Logistics and
 // its branch Setup & dismantle, G&A; 2990 — Showroom, G&A). The selling department
 // pays the others a rate of its sales excluding service: G&A, Operation (part of it
-// on to Logistics), Setup & dismantle. Owner 2026-12-03 (「可以，照做」):
-//   • All departments — the Overall P&L's own table, a column per department and the
-//     Total (DepartmentPnlAll.tsx); in Actual the Total is the Overall P&L;
+// on to Logistics), Setup & dismantle. Owner 2026-12-03 (「可以，照做」) and 2026-12-04
+// (the Overall P&L moved here; 「all department 我只想看total」):
+//   • All departments — the company's P&L, the Total only: in Actual the company P&L
+//     page itself (Reports.tsx PnLTab: its months, chart and layout), in Performance
+//     the departments added up (DepartmentPnlAll.tsx);
 //   • a department — its own P&L month by month on the same tree: its part of the
 //     books (Performance: the selling department's sales and cost from its orders),
 //     the charges between departments (+ paid to it, - paid by it), its profit — the
@@ -32,6 +34,7 @@ import {
 } from '../../vendor/scm/lib/department-queries';
 import type { Level } from './ReportLayoutTree';
 import { AllView } from './DepartmentPnlAll';
+import { PnLTab } from './Reports';
 import { DeptLinesPanel, DrillPanel } from './DepartmentPnlLines';
 import { RatePanel, opDrillRow, opLedger, regionNameOf } from './DepartmentPnlUnits';
 import { SupplierRebatesBox } from './DepartmentRebates';
@@ -63,25 +66,42 @@ export function departmentChoices(plan: DepartmentPlan | undefined): DeptChoice[
   return out;
 }
 
-/** The basis the address names (the P&L picker's): Actual, else Performance. */
-export const basisOfParams = (params: URLSearchParams): DeptBasis => (params.get('dbasis') === 'actual' ? 'actual' : 'performance');
+/** The basis the address names (the P&L picker's): Performance, else Actual. */
+export const basisOfParams = (params: URLSearchParams): DeptBasis => (params.get('dbasis') === 'performance' ? 'performance' : 'actual');
 
 const OP_VIEWS: ReadonlyArray<{ value: 'pnl' | 'sheet'; label: string }> = [{ value: 'pnl', label: 'P&L' }, { value: 'sheet', label: 'Sheet by DO & region' }];
 const RATE_LABEL: Record<RateKey, string> = { ga: 'G&A share percent', operation: 'Operation percent', merchandise: 'Merchandise percent' };
 const UPDATING = 'The report is being updated — reload the page in a minute.';
 
-export const DepartmentPnlTab = () => {
+function useParam(): [URLSearchParams, (k: string, v: string | null) => void] {
   const [params, setParams] = useSearchParams();
-  const plan = useDepartmentPlan();
-  const views = useMemo(() => departmentChoices(plan.data), [plan.data]);
-  const wanted = params.get('dv');
-  const current = views.find((v) => v.value === wanted) ?? (plan.data || !wanted ? views[0]! : null);
   const setParam = (k: string, v: string | null) => setParams((prev) => {
     const n = new URLSearchParams(prev);
     if (v == null) n.delete(k); else n.set(k, v);
     return n;
   }, { replace: true });
+  return [params, setParam];
+}
+
+/** All departments in Actual is the company's P&L page itself; the rest are the department pages. */
+export const DepartmentPnlTab = () => {
+  const [params, setParam] = useParam();
+  const plan = useDepartmentPlan();
+  const views = useMemo(() => departmentChoices(plan.data), [plan.data]);
+  const wanted = params.get('dv');
+  const current = views.find((v) => v.value === wanted) ?? (plan.data || !wanted ? views[0]! : null);
   const basis = basisOfParams(params);
+  const picker = (
+    <ReportTool label="Department"><Segmented options={views} value={current?.value ?? 'all'} onChange={(v) => setParam('dv', v === 'all' ? null : v)} label="Department" /></ReportTool>
+  );
+  if (basis === 'actual' && current?.kind === 'all') return <PnLTab departmentPicker={picker} />;
+  return <DepartmentPages plan={plan} current={current} basis={basis} picker={picker} />;
+};
+
+function DepartmentPages({ plan, current, basis, picker }: {
+  plan: ReturnType<typeof useDepartmentPlan>; current: DeptChoice | null; basis: DeptBasis; picker: ReactNode;
+}) {
+  const [params, setParam] = useParam();
   const r = useReportRange();
   const kind = current?.kind ?? null;
   const mode: Mode = params.get('dm') === 'months' ? 'months' : 'single';
@@ -109,7 +129,7 @@ export const DepartmentPnlTab = () => {
     <>
       <ReportToolbar>
         <FinanceDateRange label="Months" />
-        <ReportTool label="Department"><Segmented options={views} value={current?.value ?? 'all'} onChange={(v) => setParam('dv', v === 'all' ? null : v)} label="Department" /></ReportTool>
+        {picker}
         {kind === 'operation' && <ReportTool label="View"><Segmented options={OP_VIEWS} value={sheetView ? 'sheet' : 'pnl'} onChange={(v) => setParam('dop', v === 'pnl' ? null : v)} label="Operation P&L or its sheet" /></ReportTool>}
         {kind === 'all' && laid && <LevelTool depth={monthlyDepth(laid.lines)} level={level} onLevel={setLevel} />}
         {kind != null && kind !== 'all' && <ReportTool label="Show"><Segmented options={MODES} value={mode} onChange={(v) => setParam('dm', v === 'single' ? null : v)} label="Whole range or by month" /></ReportTool>}
@@ -127,7 +147,7 @@ export const DepartmentPnlTab = () => {
       {sheetView && op.data && <OperationView p={op.data} mode={mode} split={split} showPct={showPct} period={period} />}
     </>
   );
-};
+}
 
 type DetailOf = (keys: string[], title: string) => GridRow['detail'];
 type EstimateOf = (key: string) => GridRow['estimate'];
@@ -174,7 +194,7 @@ function footOf(p: DepartmentView, hasSales: boolean): string {
   }
   if (p.dept === 'ga') words.push("The HQ teams' pay is on rows of its own under the payroll account.");
   if (p.dept === 'setupDismantle') words.push("Its expenses are the fair transport accounts, whichever department booked them; the booth setup stays the selling department's.");
-  words.push('Charges between departments: plus what it is paid, minus what it pays, each a rate of the selling department\'s sales excluding service. Nothing is spread: every amount counts in the month it is booked, as the Overall P&L takes it.');
+  words.push('Charges between departments: plus what it is paid, minus what it pays, each a rate of the selling department\'s sales excluding service. Nothing is spread: every amount counts in the month it is booked, as the company P&L takes it.');
   words.push(`Every % is of the column's ${hasSales ? 'sales' : 'sales excluding service'}. Click a figure for the lines behind it.`);
   return words.join(' ');
 }
