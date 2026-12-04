@@ -70,3 +70,21 @@ export function deliveryNeedsPurchaserOk(args: {
 }): boolean {
   return args.hasUnreceivedPo && args.nextDeliv != null && deliveryBroughtForward(args.storedDeliv, args.nextDeliv);
 }
+
+/** Who may CLEAR a set Processing Date (with its paired Delivery Date). Owner,
+ *  2026-12-04: before the lock (the processing day has not elapsed) anyone who
+ *  can edit the order clears it directly, sales included, with no approval.
+ *  Once a live PO exists the clear is always an amendment the Purchaser signs,
+ *  for every caller, the Owner included, locked or not. After the lock with no
+ *  PO, only a `scm.so.remove_processing_date` holder clears it. */
+export type ProcessingDateClearVerdict = 'allow' | 'needs_amendment' | 'needs_permission';
+
+export function processingDateClearVerdict(args: {
+  dateLocked: boolean;
+  hasLivePo: boolean;
+  canRemoveLocked: boolean;
+}): ProcessingDateClearVerdict {
+  if (args.hasLivePo) return 'needs_amendment';
+  if (args.dateLocked && !args.canRemoveLocked) return 'needs_permission';
+  return 'allow';
+}
