@@ -43,8 +43,8 @@ import { mytClock } from '../../vendor/scm/lib/delivery-stop-status';
 import { useJobProgressMap } from '../../vendor/scm/lib/job-progress-queries';
 import { jobRefOf, jobKey } from '../../vendor/scm/lib/delivery-job';
 import { useVehiclePositions } from '../../vendor/scm/lib/vehicle-positions';
-import { useLorryTrack } from '../../vendor/scm/lib/lorries-queries';
-import { drivenPath, useLorryRoadTracks } from '../../vendor/scm/lib/lorry-road-track';
+import { useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
+import { drivenPath, useLorryRoadTrackOnce } from '../../vendor/scm/lib/lorry-road-track';
 import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-map-model';
 import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
@@ -302,12 +302,6 @@ export function FleetDay() {
   }, [focusedPlate, runByPlate]);
   const liveVehicles = useVehiclePositions(trips, mapOpen, date === todayMY());
   const driven = mapOpen && date <= todayMY();
-  const routeLorries = useMemo(() => runs.flatMap((r) => (r.lorryId ? [{ id: r.lorryId, routeId: platekey(r.plate) }] : [])), [runs]);
-  const roadTracks = useLorryRoadTracks(driven ? routeLorries.map((l) => l.id) : [], date);
-  const actualPathByRoute = new Map(routeLorries.flatMap((l, i) => {
-    const p = drivenPath(roadTracks[i]?.data, []).path;
-    return p.length >= 2 ? [[l.routeId, p] as const] : [];
-  }));
   const deliveredAtByRef = useMemo(
     () => new Map(runs.flatMap((r) => r.docs).flatMap((d) => (d.deliveredAt ? [[d.soDocNo, d.deliveredAt] as const] : []))),
     [runs],
@@ -315,7 +309,13 @@ export function FleetDay() {
   const focusedRun = focusedPlate ? runByPlate.get(focusedPlate) ?? null : null;
   const replayLorryId = focusedRun?.lorryId ?? null;
   const replayPlate = focusedRun?.plate ?? '';
-  const replayTrack = useLorryTrack(driven && replayLorryId ? replayLorryId : '', date);
+  const focusedLorryId = driven && replayLorryId ? replayLorryId : '';
+  const roadTrack = useLorryRoadTrackOnce(focusedLorryId, date);
+  const actualPathByRoute = useMemo(() => {
+    const p = drivenPath(roadTrack.data, []).path;
+    return focusedRun && p.length >= 2 ? new Map([[platekey(focusedRun.plate), p]]) : new Map<string, typeof p>();
+  }, [roadTrack.data, focusedRun]);
+  const replayTrack = useLorryTrackOnce(focusedLorryId, date);
   const replayFixes = useMemo(() => replayTrack.data?.fixes ?? [], [replayTrack.data]);
   const playback = useDayPlayback(replayFixes, `${replayLorryId ?? ''}|${date}`);
   const vehicles = useMemo(

@@ -12,6 +12,7 @@ import {
   requestIdFromResponse,
 } from '../../../lib/requestCorrelation';
 import { writeFailed } from './mutation-error';
+import { LOAD_ONCE } from './lorry-road-track';
 
 export const LORRY_TYPES = [
   'LORRY_10FT', 'LORRY_14FT', 'LORRY_17FT', 'LORRY_21FT', 'VAN', 'OUTSOURCE', 'OTHER',
@@ -328,13 +329,22 @@ export type LorryTrack = {
   dropsError: string | null;
 };
 
+const lorryTrackQuery = (lorryId: string, date: string) => ({
+  queryKey: ['lorries', 'track', lorryId, date],
+  queryFn: () => authedFetch<LorryTrack>(`/lorries/${encodeURIComponent(lorryId)}/track?date=${date}`),
+  enabled: !!lorryId,
+});
+
 export function useLorryTrack(lorryId: string, date: string) {
-  return useQuery({
-    queryKey: ['lorries', 'track', lorryId, date],
-    queryFn: () => authedFetch<LorryTrack>(`/lorries/${encodeURIComponent(lorryId)}/track?date=${date}`),
-    enabled: !!lorryId,
-    refetchInterval: date === todayMY() ? 5 * 60_000 : (false as const),
-  });
+  return useQuery({ ...lorryTrackQuery(lorryId, date), refetchInterval: date === todayMY() ? 5 * 60_000 : (false as const) });
+}
+
+export function lorryTrackOnceQuery(lorryId: string, date: string) {
+  return { ...lorryTrackQuery(lorryId, date), ...LOAD_ONCE };
+}
+
+export function useLorryTrackOnce(lorryId: string, date: string) {
+  return useQuery(lorryTrackOnceQuery(lorryId, date));
 }
 
 /** Km per lorry per Malaysia day (GET /lorries/km-daily); null = no fixes that day. odoKm: by the iTrack odometer, null = no readings. */
