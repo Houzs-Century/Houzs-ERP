@@ -210,9 +210,9 @@ describe('Delivery Order — Theme C template', () => {
     const { spans } = await renderDo([itemAt(1)]);
 
     const meta = spans.filter(
-      (s) => ['DELIVERY', 'ORDER', `No. : ${HEADER.do_number}`].includes(s.text) && s.y < 50,
+      (s) => ['DELIVERY ORDER', `No. : ${HEADER.do_number}`, 'TRIP'].includes(s.text) && s.y < 50,
     );
-    expect(meta.length).toBeGreaterThanOrEqual(3);
+    expect(meta.length).toBeGreaterThanOrEqual(2);
     const metaLeft = Math.min(...meta.map((s) => s.left));
 
     const company = spans.filter(
@@ -495,6 +495,7 @@ describe('Delivery Order — Theme C template', () => {
       tall(4, '5FT', '152X190CM'),
       short(5, 'NTYR-MEMORY FOAM CONTOUR PILLOW'),
       short(6, 'MATTRESS PROTECTOR TENCEL (KING)'),
+      short(7, 'MATTRESS PROTECTOR TENCEL (QUEEN)'),
     ];
     const { doc, spans } = await renderDo(items, { ...HEADER, scanToken: 'a'.repeat(64) });
     const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 0;
@@ -618,8 +619,7 @@ describe('Delivery Order — Theme C template', () => {
       logo: LOGO,
     });
 
-    expect(spans.some((s) => s.text === 'CONSIGNMENT')).toBe(true);
-    expect(spans.some((s) => s.text === 'NOTE')).toBe(true);
+    expect(spans.some((s) => s.text === 'CONSIGNMENT NOTE')).toBe(true);
     expect(spans.some((s) => s.text === 'SOURCE PO')).toBe(false);
     expect(spans.some((s) => s.text === 'RACK')).toBe(false);
     expect(spans.some((s) => s.text === 'QTY')).toBe(true);

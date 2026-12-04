@@ -12,7 +12,6 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { DEFAULT_BRANDING, clearBrandingLogoCache, setBrandingCache } from '../../../lib/branding';
 import type { PackingItem, PackingListRow, PackingStop } from './packing-list-queries';
-import { WORKED_OUT_NOTE } from './delivery-order-pdf';
 
 vi.mock('./authed-fetch', () => ({ authedFetch: async () => { throw new Error('offline in tests'); } }));
 
@@ -149,11 +148,9 @@ describe('letterhead and crew box', () => {
     expect(spans.some((s) => /12-388 4410|123884410/.test(s.text.replace(/\s/g, ' ')))).toBe(true);
   });
 
-  test('the QR is captioned SCAN: PREPARED, THEN LOADED, and only drawn when armed', async () => {
+  test('the QR prints with no caption under it (owner 2026-12-04)', async () => {
     const withQr = await render(SMALL, `https://erp.example.test/d/${'a'.repeat(10)}`);
-    expect(has(withQr.spans, 'SCAN: PREPARED, THEN LOADED')).toBe(true);
-    const without = await render(SMALL, null);
-    expect(has(without.spans, 'SCAN: PREPARED, THEN LOADED')).toBe(false);
+    expect(withQr.spans.some((s) => /^SCAN/.test(s.text))).toBe(false);
   });
 });
 
@@ -393,20 +390,11 @@ const WORKED = list([
 ], { lorry_plate: 'VPC9058' });
 
 describe('worked-out PO / Rack', () => {
-  test('a worked-out value is starred once in the aggregated Part A row and once on its own Part B line; a locked one and a dash are not', async () => {
+  test('a worked-out value prints plain, with no star and no footnote (owner 2026-12-04)', async () => {
     const { spans } = await render(WORKED);
-    const starred = spans.filter((s) => s.text.endsWith(' *')).map((s) => s.text);
-    expect(starred.filter((t) => t === 'HC-PO-2610-050 *')).toHaveLength(2);
-    expect(starred.filter((t) => t === 'L3.2 *')).toHaveLength(2);
-    expect(starred.some((t) => t.includes('HC-PO-2609-229') || t.includes('L16.1'))).toBe(false);
-    expect(spans.some((s) => s.text === '— *')).toBe(false);
-    expect(spans.filter((s) => s.text === WORKED_OUT_NOTE)).toHaveLength(1);
-  });
-
-  test('a sheet with nothing worked out prints no footnote', async () => {
-    const { spans } = await render(SMALL);
-    expect(spans.some((s) => s.text === WORKED_OUT_NOTE)).toBe(false);
     expect(spans.some((s) => s.text.endsWith(' *'))).toBe(false);
+    expect(spans.some((s) => s.text.startsWith('* '))).toBe(false);
+    expect(spans.filter((s) => s.text === 'HC-PO-2610-050').length).toBeGreaterThanOrEqual(2);
   });
 });
 
