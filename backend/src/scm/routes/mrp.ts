@@ -794,8 +794,8 @@ export async function computeMrp(
     const hb = await loadHardBoundBatchInputs(sb, boundDemand.map((d) => d.item_code), (wh) => warehouseCanPromise(wh, nonSelling),
       new Map(boundDemand.map((d): [string, string] => [String(d.id), variantKeyOf(d.item_group, d.variants)])));
     const poQtyOf = (d: DemandRow): number => hb.poToArriveBySoItem.get(String(d.id)) ?? 0;
-    const deliveryDateOf = (d: DemandRow): string | null =>
-      (d.so ? effectiveSoDelivery({ customer_delivery_date: d.so.customer_delivery_date, amended_delivery_date: d.so.amended_delivery_date }) : null);
+    // Same date as the allocator's rankDate, or the engines bind different lines.
+    const deliveryDateOf = (d: DemandRow): string | null => deliveryOf(d);
     /* Houzs sofa SETS bind as a set (owner 2026-12-02, 1A), the same function
        the stored allocator runs (lib/houzs-sofa-set-binding.ts). */
     const sets = new Map<string, DemandRow[]>();
