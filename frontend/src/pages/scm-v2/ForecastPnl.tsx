@@ -45,10 +45,10 @@ import { getActiveCompanyId } from '../../lib/activeCompany';
 import { fmtMoneyAtRest } from '../../vendor/scm/components/MoneyInput';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import {
-  FORECAST_BLOCKS, OTHER_SUPPLIER, blockOfSection, inheritMonth, inheritSuppliers, isAmountCell, isPurchaseAccount, isSalesAccount, monthFigures, nextMonth, sortedMonths,
+  OTHER_SUPPLIER, inheritMonth, inheritSuppliers, isAmountCell, isPurchaseAccount, isSalesAccount, monthFigures, nextMonth, sortedMonths,
   type ForecastAccount, type ForecastBlockKey, type ForecastCell, type ForecastFigures, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines,
 } from '../../vendor/shared/forecast-pnl';
-import { layBlock, type ForecastBlock as Block, type ForecastRow as Row } from './forecastRows';
+import { forecastBlocks, type ForecastBlock as Block, type ForecastRow as Row } from './forecastRows';
 import { AMOUNT_COLUMN, type ReportSheet, type SheetRow } from '../../vendor/scm/lib/report-sheet';
 import { useForecast, useSaveForecast, type ForecastSupplier } from '../../vendor/scm/lib/forecast-queries';
 import { useBooksToast } from './books/BooksToast';
@@ -214,7 +214,7 @@ const BASIS_HINT: Record<ForecastBasis, string> = {
 };
 
 function ForecastGridPage() {
-  const q = useForecast();
+  const q = useForecast(true);
   const save = useSaveForecast();
   const toast = useBooksToast();
   const companyId = getActiveCompanyId();
@@ -252,11 +252,7 @@ function ForecastGridPage() {
   }, [q.data]);
 
   const accounts = useMemo(() => q.data?.accounts ?? [], [q.data]);
-  const blocks = useMemo<Block[]>(() => FORECAST_BLOCKS.map((b) => {
-    const own = accounts.filter((a) => blockOfSection(a.section) === b.key);
-    const laid = layBlock(q.data?.layout.blocks[b.key] ?? [], own, companyId);
-    return { key: b.key, title: b.title, rows: laid.rows, codes: laid.codes };
-  }), [accounts, q.data, companyId]);
+  const blocks = useMemo<Block[]>(() => forecastBlocks(accounts, q.data?.layout.blocks ?? {}, companyId), [accounts, q.data, companyId]);
 
   const months = useMemo(() => (grid ? sortedMonths(grid) : []), [grid]);
   const lastMonth = months.length > 0 ? months[months.length - 1] : undefined;

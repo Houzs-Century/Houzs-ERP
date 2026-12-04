@@ -75,8 +75,9 @@ describe('the report catalog', () => {
     ]);
     expect(REPORT_CATALOG.filter((r) => pnlFamilyOf(r.id)).map((r) => `${r.id}:${pnlFamilyOf(r.id)}:${r.group}`))
       .toEqual(['departments:department:statements', 'forecast:department:statements', 'pnlviews:department:statements']);
-    expect(PNL_SIDE_BY_SIDE.views).toEqual(['actual', 'forecast']);
+    expect(PNL_SIDE_BY_SIDE.views).toEqual(['actual', 'performance', 'forecast']);
     expect(pnlViewsOf('forecast,actual,actual,bogus')).toEqual(['actual', 'forecast']);
+    expect(pnlViewsOf('forecast,performance')).toEqual(['performance', 'forecast']);
     expect(pnlViewsOf('actual,performance')).toEqual(['actual']);
     expect(pnlViewsOf(null)).toEqual([]);
     for (const r of REPORT_CATALOG) {
@@ -233,41 +234,65 @@ describe('one P&L, the Department P&L, its views Actual | Performance | Forecast
   const toggle = (name: string) => within(views()).getByRole('button', { name: new RegExp(`^${name}$`) });
   const pressed = () => toggles().filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
 
-  test('Actual and Forecast turn on and off — one on is its own page, both the side-by-side table; Performance is picked on its own', () => {
+  test('the views turn on and off — one on is its own page, the Forecast beside Actual or Performance the side-by-side table; Actual and Performance never together', () => {
     auth.access = new Set(ALL);
     at('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-09-30', <ReportShell report="departments"><p>body</p></ReportShell>);
     expect(within(picker()).getByText('Department P&L')).toBeTruthy();
-    expect(toggles().map((b) => b.textContent)).toEqual(['Actual', 'Forecast']);
-    expect(names(views())).toEqual(['Performance']);
+    expect(toggles().map((b) => b.textContent)).toEqual(['Actual', 'Performance', 'Forecast']);
+    expect(within(views()).queryAllByRole('link')).toEqual([]);
     expect(pressed()).toEqual(['Actual']);
-    expect(within(picker()).getByText(/Turn on Actual and Forecast together to see them side by side/)).toBeTruthy();
+    expect(within(picker()).getByText(/Turn on the Forecast with Actual or Performance to see them side by side/)).toBeTruthy();
     expect(toggle('Actual').getAttribute('title')).toMatch(/sales invoice.*stays on/);
-    expect(href(views(), 'Performance')).toBe('/scm/accounting?tab=departments&dbasis=performance&from=2026-09-01&to=2026-09-30');
     fireEvent.click(toggle('Actual'));
     expect(address()).toBe('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-09-30');
     fireEvent.click(toggle('Forecast'));
     expect(address()).toBe('/scm/accounting?tab=pnlviews&views=actual%2Cforecast&from=2026-09-01&to=2026-09-30');
+    cleanup();
+    at('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-09-30', <ReportShell report="departments"><p>body</p></ReportShell>);
+    fireEvent.click(toggle('Performance'));
+    expect(address()).toBe('/scm/accounting?tab=departments&dbasis=performance&from=2026-09-01&to=2026-09-30');
+    expect(pressed()).toEqual(['Performance']);
+    fireEvent.click(toggle('Forecast'));
+    expect(address()).toBe('/scm/accounting?tab=pnlviews&views=performance%2Cforecast&from=2026-09-01&to=2026-09-30');
   });
 
-  test('on Performance: Actual and Forecast are off and each opens its own page; the department and its view come along to Actual', () => {
+  test('on Performance: it is on; Actual takes its place, the department and its view along; the Forecast goes beside it', () => {
     auth.access = new Set(ALL);
     const url = '/scm/accounting?tab=departments&dbasis=performance&dv=exhibition&dm=months&from=2026-09-01&to=2026-09-30';
     at(url, <ReportShell report="departments"><p>body</p></ReportShell>);
-    expect(pressed()).toEqual([]);
-    expect(lit(views())).toEqual(['Performance']);
+    expect(pressed()).toEqual(['Performance']);
+    expect(toggle('Performance').getAttribute('title')).toMatch(/sales order.*stays on/);
+    fireEvent.click(toggle('Performance'));
+    expect(address()).toBe(url);
     fireEvent.click(toggle('Actual'));
     expect(address()).toBe('/scm/accounting?tab=departments&dbasis=actual&dv=exhibition&dm=months&from=2026-09-01&to=2026-09-30');
     cleanup();
     at(url, <ReportShell report="departments"><p>body</p></ReportShell>);
     fireEvent.click(toggle('Forecast'));
-    expect(address()).toBe('/scm/forecast?from=2026-09-01&to=2026-09-30');
+    expect(address()).toBe('/scm/accounting?tab=pnlviews&views=performance%2Cforecast&from=2026-09-01&to=2026-09-30');
   });
 
-  test('on the side-by-side table: both views on; one off is the other view’s own page', () => {
+  test('Performance beside the Forecast: both on; the Forecast off is Performance’s page; Actual takes Performance’s place', () => {
+    auth.access = new Set(ALL);
+    const url = '/scm/accounting?tab=pnlviews&views=performance,forecast&by=month&from=2026-09-01&to=2026-11-30';
+    at(url, <ReportShell report="pnlviews"><p>body</p></ReportShell>);
+    expect(pressed()).toEqual(['Performance', 'Forecast']);
+    fireEvent.click(toggle('Forecast'));
+    expect(address()).toBe('/scm/accounting?tab=departments&dbasis=performance&from=2026-09-01&to=2026-11-30');
+    cleanup();
+    at(url, <ReportShell report="pnlviews"><p>body</p></ReportShell>);
+    fireEvent.click(toggle('Actual'));
+    expect(address()).toBe('/scm/accounting?tab=pnlviews&views=actual%2Cforecast&from=2026-09-01&to=2026-11-30&by=month');
+  });
+
+  test('on the side-by-side table: both views on; one off is the other view’s own page; Performance takes Actual’s place', () => {
     auth.access = new Set(ALL);
     at('/scm/accounting?tab=pnlviews&views=actual,forecast&from=2026-09-01&to=2026-09-30', <ReportShell report="pnlviews"><p>body</p></ReportShell>);
     expect(pressed()).toEqual(['Actual', 'Forecast']);
-    expect(href(views(), 'Performance')).toBe('/scm/accounting?tab=departments&dbasis=performance&from=2026-09-01&to=2026-09-30');
+    fireEvent.click(toggle('Performance'));
+    expect(address()).toBe('/scm/accounting?tab=pnlviews&views=performance%2Cforecast&from=2026-09-01&to=2026-09-30');
+    cleanup();
+    at('/scm/accounting?tab=pnlviews&views=actual,forecast&from=2026-09-01&to=2026-09-30', <ReportShell report="pnlviews"><p>body</p></ReportShell>);
     fireEvent.click(toggle('Forecast'));
     expect(address()).toBe('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-09-30');
     const nav = screen.getByRole('navigation', { name: 'Reports' });
@@ -290,6 +315,7 @@ describe('one P&L, the Department P&L, its views Actual | Performance | Forecast
     expect(moved('tab=pnlviews&views=actual,performance&by=month&from=2026-09-01')).toBe('tab=departments&from=2026-09-01&dbasis=actual');
     expect(moved('tab=pnlviews&views=performance')).toBe('tab=departments&dbasis=actual');
     expect(moved('tab=pnlviews&views=actual,forecast')).toBeNull();
+    expect(moved('tab=pnlviews&views=performance,forecast&by=month')).toBeNull();
     expect(moved('tab=departments')).toBeNull();
     expect(moved('tab=departments&dbasis=performance')).toBeNull();
   });
@@ -312,9 +338,12 @@ describe('one P&L, the Department P&L, its views Actual | Performance | Forecast
     at('/scm/forecast', <ReportShell report="forecast"><p>body</p></ReportShell>);
     expect(within(picker()).getByText('Department P&L')).toBeTruthy();
     expect(pressed()).toEqual(['Forecast']);
-    expect(href(views(), 'Performance')).toBe('/scm/accounting?tab=departments&dbasis=performance');
     fireEvent.click(toggle('Actual'));
     expect(address()).toBe('/scm/accounting?tab=pnlviews&views=actual%2Cforecast');
+    cleanup();
+    at('/scm/forecast', <ReportShell report="forecast"><p>body</p></ReportShell>);
+    fireEvent.click(toggle('Performance'));
+    expect(address()).toBe('/scm/accounting?tab=pnlviews&views=performance%2Cforecast');
   });
 
   test('with no dates in the address the views carry the range picked earlier in the tab, never the bare default', () => {

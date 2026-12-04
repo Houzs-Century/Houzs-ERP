@@ -133,7 +133,7 @@ import { SO_CUSTOMER_COLS, soCustomerRowsSql } from '../lib/so-customers-sql';
 /* "A PO is already out for this SO" — the second road to the same soft lock
    (owner 2026-08-12; every company since 2026-11-09). See lib/so-po-lock.ts. */
 import { soHasLivePo, soHasUnreceivedPo, soPoLocked } from '../lib/so-po-lock';
-import { deliveryBroughtForward, deliveryNeedsPurchaserOk, processingDateFrozenByPo, PROCESSING_DATE_PO_LOCKED, PROCESSING_DATE_PO_OVERRIDE_KEY } from '../shared/so-po-date-rule';
+import { deliveryBroughtForward, deliveryNeedsPurchaserOk, processingDateClearVerdict, processingDateFrozenByPo, PROCESSING_DATE_PO_LOCKED, PROCESSING_DATE_PO_OVERRIDE_KEY } from '../shared/so-po-date-rule';
 import { notifySoAmendmentPurchaserOkNeeded } from '../../services/amendmentNotify';
 import { monthBoundsMy, rangeBoundsMy, todayMyt, mytDateOf } from '../lib/my-time';
 import { hasHouzsPerm, canViewAllSales, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
@@ -4610,7 +4610,9 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
      the supplier"), so the REMOVE action is admin-level only. 2990 gates on
      super_admin; Houzs has no live staff_role (the SCM bridge pins every caller to
      one super_admin row), so gate on the flat `scm.so.remove_processing_date` key
-     (Owner + IT Admin pass via `*`). Setting it the first time, or moving it to
+     (Owner + IT Admin pass via `*`). Owner 2026-12-04: that key is needed only
+     after the lock; before it anyone clears, and a live PO always means an
+     amendment (processingDateClearVerdict). Setting it the first time, or moving it to
      another date, stays governed by the existing gates (payment ≥30%, variants
      complete, not-in-the-past, processing lock). */
   let superAdminClearsProc = false;
@@ -4621,7 +4623,15 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
       ((before as unknown as Record<string, unknown> | null)?.['processing_date'] as string | null)
       ?? null;
     if (proc !== undefined && norm(proc) === '' && origProc) {
-      if (!hasHouzsPerm(c, 'scm.so.remove_processing_date')) {
+      const verdict = processingDateClearVerdict({
+        dateLocked: soProcessingLocked(before as unknown as { processing_date?: string | null; status: string | null } | null),
+        hasLivePo: await soHasLivePo(sb, docNo),
+        canRemoveLocked: hasHouzsPerm(c, 'scm.so.remove_processing_date'),
+      });
+      if (verdict === 'needs_amendment') {
+        return c.json(hasHouzsPerm(c, PROCESSING_DATE_PO_OVERRIDE_KEY) ? SO_PO_LOCKED_RESPONSE : PROCESSING_DATE_PO_LOCKED, 409);
+      }
+      if (verdict === 'needs_permission') {
         return c.json({
           error: 'processing_date_remove_forbidden',
           reason: 'Only a Super Admin can remove the Processing Date.',

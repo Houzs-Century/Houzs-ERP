@@ -122,6 +122,27 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   writes (`lib/list-mrp-source.ts`). Older than 30 min or missing = live, and
   the list says so; **Refresh** recomputes at most once a minute. Each list
   shows "MRP as of hh:mm". SO detail `/:docNo/coverage` stays live.
+- **Transfer instead of PO** (company 1 only; 2990 sees no column, no button,
+  no Proceed PO change; owner 2026-12-03). Each short row (and each short sofa
+  set) is offered the same item in other Houzs warehouse / showroom / display
+  locations (never service or others): same code, same variant (pooled rows the
+  exact key, hard-bound rows canonical and non-blank). A location spares on hand
+  less MRP's own stock claim for its orders; for hard-bound codes the claim sits
+  on the exact batch each local line is bound to (`stockBinds`), the rest oldest
+  first; a hard-bound PO batch only up to its free cap; an unbatched hard-bound
+  lot behind an older batched lot is not movable. Order: warehouse dead (oldest first), buffer, other free, then
+  display ("check condition"), dead / buffer by `fillStockAgainstDemand`. A sofa
+  set moves from ONE batch: a set standing on batch X (destination stock or its
+  PO) only from X, else the whole set from one batch; never part of a set, never
+  un-batched or SA / STK numbers. Picked units come out of Proceed PO, earliest
+  delivery first (`shared/mrp-transfer-cover.ts`). Approve re-checks everything
+  on a fresh read inside a per-company lock (a second approval gets 409
+  `approval_in_progress`; a changed plan 409 `plan_changed`, nothing written) and
+  creates one POSTED transfer per route through `createStockTransfer`; each line
+  carries its batch, strict (hard-bound unbatched lines strict to unbatched lots).
+  A failed route is named next to the created ones (207); it is not rolled back. Needs MRP edit and `scm.warehouse.transfers`. The moved units
+  are bound by the normal allocator rerun on post, not pinned to the SOs. Code:
+  `lib/mrp-transfer-plan.ts`, `lib/mrp-transfer-load.ts`, `routes/mrp-transfers.ts`.
 - **Proceed PO refuses a stale plan.** The page sends the plan's
   `computedAt` as `planAsOf`; `POST /from-sos` with `fromMrp` answers 409
   `mrp_plan_stale` (no write, idempotency claim released) when a PO line on any

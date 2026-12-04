@@ -995,6 +995,8 @@ export function MobileNewSO({
      clearing) a locked date still 409s server-side — same as desktop. */
   const scheduleDatesLocked = migratedLocked || (procLocked && !amendmentMode && !canRemoveProcessingDate);
   const procDateFrozen = isEdit && procPoLocked && origProcDate !== "" && !canOverridePoProcessingDate;
+  /* Owner 2026-12-04: before the lock anyone clears the date pair directly; a live PO makes the clear an amendment for everyone. */
+  const canClearProcessingDate = !procPoLocked && (canRemoveProcessingDate || !procLocked);
   const today = todayMyt();
 
   /* ── FIX A — Salesperson default (desktop parity) ─────────────────────────
@@ -1975,7 +1977,7 @@ export function MobileNewSO({
                 <div style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginTop: -3 }}>
                   {amendmentMode ? "Changing a date here submits an amendment request — it applies once approved." : "Set both dates together, or leave both empty to keep this a draft."}
                 </div>
-                <RequestProcessingDateRemoval docNo={docNo ?? ""} surface="mobile" show={!!(isEdit && docNo && origProcDate) && !procLocked && !procDateFrozen && !amendmentMode && !migratedLocked && !lineLocked && !canRemoveProcessingDate} />
+                <RequestProcessingDateRemoval docNo={docNo ?? ""} surface="mobile" show={!!(isEdit && docNo && origProcDate) && !procLocked && !procDateFrozen && !amendmentMode && !migratedLocked && !lineLocked && !canClearProcessingDate} />
                 <Field label="Note" scanned={scanned("note", note)}>
                   <input className="fld-i" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Internal notes — SO detail only" />
                 </Field>
