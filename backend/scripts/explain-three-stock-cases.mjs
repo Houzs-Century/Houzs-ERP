@@ -219,7 +219,12 @@ try {
     console.log(`VIEW inventory_balances: ${vd.d.replace(/\s+/g, " ")}`);
     const types = await tx`SELECT movement_type::text AS t, coalesce(source_doc_type,'-') AS s, count(*)::int AS n, min(qty)::float8 AS mn, max(qty)::float8 AS mx FROM scm.inventory_movements WHERE company_id = 1 GROUP BY 1,2 ORDER BY 1,2`;
     console.log(`MOVEMENT TYPES: ${types.map((x) => `${x.t}/${x.s} n=${x.n} [${x.mn}..${x.mx}]`).join("; ")}`);
-    for (const cs of CASES) {
+    const dchk = await tx`SELECT do_number, status::text AS st, coalesce(is_dropship,false) AS ds, company_id, warehouse_id FROM scm.delivery_orders
+                          WHERE do_number = ANY(${["HC-DO-2609-201", "HC-DO-2609-303", "HC-DO-2610-231", "HC-DO-2610-396", "HC-DO-2610-401", "HC-DO-2610-086", "HC-DO-2610-290", "HC-DO-2609-034"]}::text[])`;
+    for (const d of dchk) console.log(`DO CHECK ${d.do_number} status ${d.st} dropship ${d.ds} company ${d.company_id}`);
+    const [fd] = await tx`SELECT pg_get_functiondef('scm.fn_reconcile_uncosted_out'::regproc) AS d`.catch(() => [{ d: "n/a" }]);
+    console.log(`RECONCILE WHERE: ${(fd.d.match(/WHERE[\s\S]{0,900}?ORDER BY/g) ?? []).map((x) => x.replace(/\s+/g, " ")).join(" ## ")}`);
+    for (const cs of CASES.filter(() => process.env.SKIP_CASES !== "1")) {
       try { await runCase(tx, cs); } catch (e) { console.log(`  CASE ${cs.tag} FAILED: ${e.message}`); throw e; }
     }
   });
