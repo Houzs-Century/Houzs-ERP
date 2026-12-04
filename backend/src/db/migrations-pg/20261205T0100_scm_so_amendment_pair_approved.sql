@@ -1,4 +1,4 @@
--- 20261204T1200_scm_so_amendment_pair_approved.sql
+-- 20261205T0100_scm_so_amendment_pair_approved.sql
 -- REVERSAL:
 --   ALTER TABLE scm.so_amendments DROP COLUMN IF EXISTS pair_approved_at;
 --   ALTER TABLE scm.so_amendments DROP COLUMN IF EXISTS pair_approved_by;

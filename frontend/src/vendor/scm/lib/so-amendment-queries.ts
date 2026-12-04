@@ -207,8 +207,6 @@ export type CreateAmendmentResult = {
   selfApprovable?: string[];
   autoApplied?: number;
   notApplied?: string[];
-  /* Halves the raiser approved that now wait for the other desk (a both-dates
-     pair): signed, not applied. Their waiting text, one per half. */
   heldForPair?: string[];
 };
 
@@ -251,7 +249,7 @@ async function createAmendmentThenApplyOwn(
   for (const id of ids) {
     try {
       const res = await authedFetch<{ waitingFor?: { message?: string } | null }>(`/so-amendments/${id}/approve-so`, { method: 'PATCH' });
-      if (res?.waitingFor) heldForPair.push(res.waitingFor.message ?? 'Approved - waiting for the other desk');
+      if (res.waitingFor) heldForPair.push(res.waitingFor.message ?? 'Approved - waiting for the other desk');
       else autoApplied += 1;
     } catch {
       notApplied.push(id);

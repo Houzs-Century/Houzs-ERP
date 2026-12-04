@@ -34,7 +34,6 @@ vi.mock('../../services/amendmentNotify', () => ({
 }));
 vi.mock('../lib/so-revision', async (orig) => ({
   ...(await orig<typeof import('../lib/so-revision')>()),
-  // The real apply bumps the SO version and releases its lease; so does this.
   applySoAmendment: async (db: typeof sb, id: string, _u: unknown, _c: unknown, cc: { soVersion: number } | null) => {
     applied.push(id);
     const so = (db.tables.mfg_sales_orders as Row[])[0]!;
@@ -92,7 +91,6 @@ function seed(so: { processing_date: string | null; customer_delivery_date: stri
     doc_no: DOC, company_id: 1, ...so, debtor_name: 'Customer', address1: 'Jalan 1', postcode: '81100',
     version: 1, status: 'CONFIRMED', edit_lease_token: null, edit_lease_expires_at: null, salesperson_id: null,
   }];
-  // A live PO, as on HC-SO-012127.
   sb.tables.mfg_sales_order_items = [{ id: 'si-1', doc_no: DOC }];
   sb.tables.purchase_order_items = [{ so_item_id: 'si-1', purchase_order_id: 'po-1' }];
   sb.tables.purchase_orders = [{ id: 'po-1', po_number: 'PO-2612-001', status: 'SUBMITTED' }];

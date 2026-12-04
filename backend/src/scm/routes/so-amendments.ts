@@ -688,8 +688,6 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
     const origProc = ymd(cur.processing_date);
     const poDateOverridden = Boolean(procAmendment.po_date_override_by) || hasHouzsPerm(c, PROCESSING_DATE_PO_OVERRIDE_KEY);
     const procMoves = 'processingDate' in headerChanges && origProc !== '' && nextProc !== origProc && !poDateOverridden;
-    /* A date pair carries the Purchaser's own signature on its Processing Date
-       half, and nothing applies until both desks signed: no separate OK. */
     const delivForward = lane === 'DELIVERY' && !pairSibling && 'customerDeliveryDate' in headerChanges
       && deliveryBroughtForward(ymd(cur.customer_delivery_date), nextDeliv);
     const hasLivePo = procMoves && await soHasLivePo(sb, amendment.so_doc_no);
@@ -780,10 +778,6 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
     });
   }
 
-  /* Claim, apply and close ONE lane row. Run once for an ordinary approval and
-     twice for the second half of a date pair (the recorded half first, then
-     this one), all inside the one command transaction, so the order is never
-     committed holding one date. */
   const applyOne = async (
     target: AmendmentForWrite, targetLane: AmendmentLane | null,
     signer: { staffId: string; at: string; approveKey: string },

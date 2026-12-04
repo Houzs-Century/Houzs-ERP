@@ -1,7 +1,3 @@
-// The database half of shared/amendment-date-pair.ts: find the sibling half a
-// both-dates amendment must wait for, and void a recorded approval whose
-// sibling closed without being approved.
-
 import type { Context } from 'hono';
 import { scopeToCompany } from './companyScope';
 import { canonicaliseSoHeaderChanges } from '../shared/so-processing-date';

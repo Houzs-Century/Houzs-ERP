@@ -88,8 +88,6 @@ export function pickDatePairSibling<T extends DatePairCandidate>(
     && complementaryDateKey(s.lane, s.header_changes)?.siblingLane === self.lane
     && sameSubmission(self, s));
   if (!sibling) return null;
-  // Already recorded as waiting for this half: they finish together, whatever
-  // has happened to the order's dates since.
   if (sibling.pair_approved_at) return sibling;
   const selfHeader = self.header_changes ?? {};
   const sibHeader = sibling.header_changes ?? {};

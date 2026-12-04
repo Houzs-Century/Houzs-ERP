@@ -13,7 +13,6 @@ describe('date pair (owner 2026-12-04, HC-SO-012127)', () => {
   it('names the other desk a half needs', () => {
     expect(complementaryDateKey('LINES', { processingDate: '2026-12-10' })).toEqual({ siblingLane: 'DELIVERY', siblingKey: 'customerDeliveryDate' });
     expect(complementaryDateKey('DELIVERY', { customerDeliveryDate: '2026-12-20' })).toEqual({ siblingLane: 'LINES', siblingKey: 'processingDate' });
-    // A removal keeps both dates on LINES: one document, never a pair.
     expect(complementaryDateKey('LINES', { processingDate: null, customerDeliveryDate: null })).toBeNull();
     expect(complementaryDateKey('PRICE', { processingDate: '2026-12-10' })).toBeNull();
   });
