@@ -404,7 +404,7 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
                           />
                           <span>{s.so_doc_no}{s.branding ? ` · ${s.branding}` : ''}</span>
                         </span>
-                        <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>{s.effective_date.replace(/-/g, '/')}</span>
+                        <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>{s.effective_date.slice(0, 10)}</span>
                       </label>
                     ))}
                   </div>
