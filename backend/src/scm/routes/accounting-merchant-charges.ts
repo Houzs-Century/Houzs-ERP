@@ -14,7 +14,9 @@
    at the counter and online transfers are channels that cost nothing. No
    merchant carries them, so they are read where they live: the payments keyed
    on sales orders (`mfg_sales_order_payments`, method cash / transfer), by the
-   day the payment was made, a cancelled order's money left out. They stand
+   day the payment was made, a cancelled order's money left out, and the money
+   a merchant report does carry (matched in Merchant Recon) left to that
+   merchant's row (owner 2026-12-04, below). They stand
    under each month as CASH and ONLINE, at 0.0%, opening to the payments
    themselves rather than to report files, and they count in the month's line
    and the grand total — so Charge % reads against everything received. The
@@ -47,6 +49,7 @@ type BatchRow = { id: number; acquirer_code: string | null; file_name: string | 
 type PayoutRow = { batch_id: number | null; settled_on: string; charge_sen: number | null };
 type KeptRow = { batch_id: number | null; charge_sen: number | null };
 type PaymentRow = { id: string; so_doc_no: string; paid_at: string; method: string; online_type: string | null; amount_sen: number | null };
+type MatchRow = { settlement_row_id: number; payment_id: string; amount_sen: number | null };
 
 export type ChargeFigures = {
   lines: number; grossSen: number; feeSen: number; netSen: number; feePct: number;
@@ -187,6 +190,37 @@ export const merchantChargesReport = async (c: Ctx): Promise<Response> => {
       }
     }
     keyed = keyed.filter((p) => !cancelled.has(p.so_doc_no));
+
+    /* A KEYED PAYMENT A MERCHANT REPORT CARRIES IS THAT MERCHANT'S (owner 2026-12-04: 修 —
+       2990's HLB swipes keyed as transfer stood under HLB and again under ONLINE). The
+       money its Merchant Recon matches carry leaves the channel row, since the merchant's
+       line counts it; under the confirmed-only tick only a confirmed line takes it, as
+       only those lines count then. A payment no report carries is left as it was. */
+    const matchedSen = new Map<string, number>();
+    const ids = keyed.map((p) => String(p.id));
+    for (let i = 0; i < ids.length; i += 150) {
+      const res = await paginateAll<MatchRow>((f, t) =>
+        sb.from('acc_settlement_matches').select('settlement_row_id, payment_id, amount_sen')
+          .eq('company_id', companyId).eq('payment_source', 'SOPAY').in('payment_id', ids.slice(i, i + 150))
+          .order('id').range(f, t));
+      if (res.error) return failed('card matches', res.error);
+      let links = (res.data ?? []) as MatchRow[];
+      if (confirmedOnly && links.length > 0) {
+        const { data, error } = await sb.from('acc_settlement_rows').select('id, confirmed_at')
+          .eq('company_id', companyId).in('id', [...new Set(links.map((l) => Number(l.settlement_row_id)))]);
+        if (error) return failed('card lines', error);
+        const rows = (Array.isArray(data) ? data : []) as Array<{ id: number; confirmed_at: string | null }>;
+        const confirmed = new Set(rows.filter((r) => r.confirmed_at != null).map((r) => Number(r.id)));
+        links = links.filter((l) => confirmed.has(Number(l.settlement_row_id)));
+      }
+      for (const l of links) matchedSen.set(String(l.payment_id), (matchedSen.get(String(l.payment_id)) ?? 0) + Number(l.amount_sen ?? 0));
+    }
+    keyed = keyed.flatMap((p) => {
+      const onReport = matchedSen.get(String(p.id));
+      if (onReport == null) return [p];
+      const left = Number(p.amount_sen ?? 0) - onReport;
+      return left > 0 ? [{ ...p, amount_sen: left }] : [];
+    });
   }
 
   const months = new Map<string, Map<string, Map<number, ChargeReport>>>();

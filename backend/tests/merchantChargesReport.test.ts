@@ -12,7 +12,11 @@
      • cash and online payments keyed on sales orders are rows of their own at
        0%, by payment date, a cancelled order's left out, counted in the month
        and the total; they open to the payments; the confirmed-only tick does
-       not reach them; the acquirer filter names them.
+       not reach them; the acquirer filter names them;
+     • a keyed payment a merchant report carries (its Merchant Recon match) is
+       counted once, under the merchant: the matched money leaves Cash / Online,
+       a part no line carries stays; under confirmed-only only a confirmed
+       line takes it; another company's match is not read.
    Real handler, fake PostgREST (fakeSb). */
 
 import { Hono } from 'hono';
@@ -52,25 +56,51 @@ const world = () => fakeSb(MERCHANT_TABLES());
 /* The same world plus the payments keyed on orders — cash, online, and the
    ones that must NOT count: on a cancelled order, a card payment (the
    acquirer's report carries it), and outside the range. */
-const keyedWorld = () => {
-  const pay = (id: string, doc: string, paidAt: string, method: string, amount: number, onlineType: string | null = null): Row =>
-    ({ id, company_id: CO, so_doc_no: doc, paid_at: paidAt, method, online_type: onlineType, merchant_provider: null, amount_sen: amount, collected_by: null, created_at: `${paidAt}T03:00:00Z` });
+const pay = (id: string, doc: string, paidAt: string, method: string, amount: number, onlineType: string | null = null): Row =>
+  ({ id, company_id: CO, so_doc_no: doc, paid_at: paidAt, method, online_type: onlineType, merchant_provider: null, amount_sen: amount, collected_by: null, created_at: `${paidAt}T03:00:00Z` });
+const keyedTables = (): Record<string, Row[]> => ({
+  ...MERCHANT_TABLES(),
+  mfg_sales_orders: [
+    { doc_no: '2990-SO-2606-001', company_id: CO, status: 'CONFIRMED', debtor_name: 'Wong' },
+    { doc_no: '2990-SO-2606-002', company_id: CO, status: 'DELIVERED', debtor_name: 'Lim' },
+    { doc_no: '2990-SO-2606-009', company_id: CO, status: 'CANCELLED', debtor_name: 'Gone' },
+    { doc_no: '2990-SO-2607-003', company_id: CO, status: 'CONFIRMED', debtor_name: 'Tan' },
+  ],
+  mfg_sales_order_payments: [
+    pay('p1', '2990-SO-2606-001', '2026-06-03', 'cash', 100000),
+    pay('p2', '2990-SO-2606-002', '2026-06-18', 'cash', 20000),
+    pay('p3', '2990-SO-2606-002', '2026-06-18', 'transfer', 300000, 'DuitNow'),
+    pay('p4', '2990-SO-2606-009', '2026-06-20', 'cash', 999900),               // cancelled order: not a collection
+    pay('p5', '2990-SO-2606-001', '2026-06-05', 'merchant', 100000),           // the acquirer's report carries it
+    pay('p6', '2990-SO-2607-003', '2026-07-02', 'transfer', 45000, 'TNG'),
+    pay('p7', '2990-SO-2607-003', '2026-09-01', 'transfer', 999900, 'TNG'),   // outside the range
+  ],
+});
+const keyedWorld = () => fakeSb(keyedTables());
+
+/* Two HLB lines in June that carry payments keyed as online (owner 2026-12-04: 修 — 2990's
+   HLB swipes keyed as transfer stood under HLB and again under ONLINE): p8 whole on one
+   line, p9 only 30,000 of its 80,000 on the other. Another company's match on p3 must
+   not take it off. */
+const onReportWorld = (linesConfirmed: boolean) => {
+  const tables = keyedTables();
+  const whole = line(13, 'HLB', '2026-06-10', 50000, 400, linesConfirmed);
+  const part = line(13, 'HLB', '2026-06-11', 30000, 240, linesConfirmed);
+  const match = (id: number, company: number, rowId: number, paymentId: string, amount: number): Row =>
+    ({ id, company_id: company, settlement_row_id: rowId, payment_source: 'SOPAY', payment_id: paymentId, doc_no: null, amount_sen: amount });
   return fakeSb({
-    ...MERCHANT_TABLES(),
-    mfg_sales_orders: [
-      { doc_no: '2990-SO-2606-001', company_id: CO, status: 'CONFIRMED', debtor_name: 'Wong' },
-      { doc_no: '2990-SO-2606-002', company_id: CO, status: 'DELIVERED', debtor_name: 'Lim' },
-      { doc_no: '2990-SO-2606-009', company_id: CO, status: 'CANCELLED', debtor_name: 'Gone' },
-      { doc_no: '2990-SO-2607-003', company_id: CO, status: 'CONFIRMED', debtor_name: 'Tan' },
-    ],
+    ...tables,
+    acc_settlement_batches: [...tables.acc_settlement_batches!, { id: 13, company_id: CO, acquirer_code: 'HLB', file_name: 'HLB_202606.xlsx', period_from: '2026-06-10', period_to: '2026-06-11' }],
+    acc_settlement_rows: [...tables.acc_settlement_rows!, whole, part],
     mfg_sales_order_payments: [
-      pay('p1', '2990-SO-2606-001', '2026-06-03', 'cash', 100000),
-      pay('p2', '2990-SO-2606-002', '2026-06-18', 'cash', 20000),
-      pay('p3', '2990-SO-2606-002', '2026-06-18', 'transfer', 300000, 'DuitNow'),
-      pay('p4', '2990-SO-2606-009', '2026-06-20', 'cash', 999900),               // cancelled order: not a collection
-      pay('p5', '2990-SO-2606-001', '2026-06-05', 'merchant', 100000),           // the acquirer's report carries it
-      pay('p6', '2990-SO-2607-003', '2026-07-02', 'transfer', 45000, 'TNG'),
-      pay('p7', '2990-SO-2607-003', '2026-09-01', 'transfer', 999900, 'TNG'),   // outside the range
+      ...tables.mfg_sales_order_payments!,
+      pay('p8', '2990-SO-2606-001', '2026-06-10', 'transfer', 50000, 'DuitNow'),
+      pay('p9', '2990-SO-2606-002', '2026-06-11', 'transfer', 80000, 'DuitNow'),
+    ],
+    acc_settlement_matches: [
+      match(1, CO, Number(whole.id), 'p8', 50000),
+      match(2, CO, Number(part.id), 'p9', 30000),
+      match(3, 1, Number(whole.id), 'p3', 300000),
     ],
   });
 };
@@ -239,5 +269,31 @@ describe('the Cash and Online rows', () => {
     const { app } = harness();
     const { body } = await read(app, 'from=2026-06&to=2026-07');
     expect(body.months.flatMap((m: any) => m.acquirers.map((a: any) => a.acquirer))).toEqual(['GHL', 'PBB', 'PBB']);
+  });
+});
+
+describe('a keyed payment a merchant report carries', () => {
+  test('counts once, under the merchant: its matched money leaves Online, a part no line carries stays', async () => {
+    const { app } = harness([GL_PERM], () => onReportWorld(true));
+    const { body } = await read(app, 'from=2026-06&to=2026-06');
+    const june = body.months[0];
+    expect(june.acquirers.map((a: any) => a.acquirer)).toEqual(['GHL', 'HLB', 'PBB', 'CASH', 'ONLINE']);
+    expect(june.acquirers[1]).toMatchObject({ acquirer: 'HLB', lines: 2, grossSen: 80000, feeSen: 640 });
+    const online = june.acquirers[4];
+    expect(online.payments.map((p: any) => [p.id, p.amountSen])).toEqual([['p9', 50000], ['p3', 300000]]);
+    expect(online).toMatchObject({ lines: 2, grossSen: 350000 });
+    /* Everything received once: 430,000 on the reports + 120,000 cash + 350,000 online. */
+    expect(june.grossSen).toBe(900000);
+  });
+
+  test('under confirmed-only an unconfirmed line takes nothing, so the payment stays in Online until it is confirmed', async () => {
+    const { app } = harness([GL_PERM], () => onReportWorld(false));
+    const confirmed = (await read(app, 'from=2026-06&to=2026-06&confirmed=1')).body.months[0];
+    expect(confirmed.acquirers.map((a: any) => a.acquirer)).toEqual(['GHL', 'PBB', 'CASH', 'ONLINE']);
+    expect(confirmed.acquirers[3].payments.map((p: any) => [p.id, p.amountSen])).toEqual([['p8', 50000], ['p9', 80000], ['p3', 300000]]);
+    expect(confirmed.grossSen).toBe(900000);
+    const every = (await read(app, 'from=2026-06&to=2026-06')).body.months[0];
+    expect(every.acquirers.find((a: any) => a.acquirer === 'ONLINE').payments.map((p: any) => p.id)).toEqual(['p9', 'p3']);
+    expect(every.grossSen).toBe(900000);
   });
 });
