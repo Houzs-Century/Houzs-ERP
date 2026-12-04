@@ -12,18 +12,9 @@ import { piLedgerGap, type PiLedgerOutcome } from './pi-ledger-outcome';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import { applyPiListMrpEnrichment, type EnrichablePiRow, type PiListMrpEnrichment } from '../../../lib/piListEnrichment';
 
-export const usePurchaseInvoices = (status?: string) =>
-  useQuery({
-    queryKey: ['purchase-invoices', status ?? 'all'],
-    queryFn: () => authedFetch<{ purchaseInvoices: any[] }>(`/purchase-invoices${status ? `?status=${status}` : ''}`),
-    staleTime: 30_000,
-    retry: retryUnlessClientError,
-    retryDelay: 800,
-  });
-
 /** One supplier's open invoices, every one of them (the AP Payment's pickers; null = no
-    supplier yet, nothing read). The unpaged list above is the newest 500 of the whole
-    company, so an older open bill was out of reach (owner 2026-12-04). */
+    supplier yet, nothing read). The unpaged list is the newest 500 of the whole company,
+    so an older open bill was out of reach when the pickers read it (owner 2026-12-04). */
 export const useSupplierOpenPurchaseInvoices = (supplierId: string | null) =>
   useQuery({
     queryKey: ['purchase-invoices', 'open-for', supplierId ?? ''],
