@@ -221,6 +221,14 @@ try {
     console.log(`MOVEMENT TYPES: ${types.map((x) => `${x.t}/${x.s} n=${x.n} [${x.mn}..${x.mx}]`).join("; ")}`);
     const dchk = await tx`SELECT do_number, status::text AS st, coalesce(is_dropship,false) AS ds, company_id, warehouse_id FROM scm.delivery_orders
                           WHERE do_number = ANY(${["HC-DO-2609-201", "HC-DO-2609-303", "HC-DO-2610-231", "HC-DO-2610-396", "HC-DO-2610-401", "HC-DO-2610-086", "HC-DO-2610-290", "HC-DO-2609-034"]}::text[])`;
+    const [dsx] = await tx`SELECT count(DISTINCT d.id)::int AS dos, count(m.id)::int AS outs, coalesce(sum(m.qty),0)::float8 AS units,
+                                  count(DISTINCT d.id) FILTER (WHERE m.id IS NULL)::int AS dos_no_out
+                             FROM scm.delivery_orders d LEFT JOIN scm.inventory_movements m ON m.source_doc_id = d.id AND m.source_doc_type = 'DO' AND m.movement_type = 'OUT'
+                            WHERE d.company_id = 1 AND coalesce(d.is_dropship,false) = true AND upper(coalesce(d.status::text,'')) <> 'CANCELLED'`;
+    console.log(`DROPSHIP DOs company 1: ${dsx.dos} DOs, ${dsx.outs} stock OUT movements (${dsx.units} units), ${dsx.dos_no_out} DOs with no OUT`);
+    const dsl = await tx`SELECT d.do_number, d.created_at, m.item_code, m.qty::float8 AS q, coalesce(m.variant_key,'') AS vk FROM scm.delivery_orders d JOIN scm.inventory_movements m ON m.source_doc_id = d.id AND m.source_doc_type = 'DO' AND m.movement_type = 'OUT'
+                          WHERE d.company_id = 1 AND coalesce(d.is_dropship,false) = true AND upper(coalesce(d.status::text,'')) <> 'CANCELLED' ORDER BY d.created_at LIMIT 40`;
+    for (const x of dsl) console.log(`  DROPSHIP OUT ${x.do_number} ${fmt(x.created_at)} ${x.item_code} x${x.q} ${JSON.stringify(x.vk)}`);
     for (const d of dchk) console.log(`DO CHECK ${d.do_number} status ${d.st} dropship ${d.ds} company ${d.company_id}`);
     const [fd] = await tx`SELECT pg_get_functiondef('scm.fn_reconcile_uncosted_out'::regproc) AS d`.catch(() => [{ d: "n/a" }]);
     console.log(`RECONCILE WHERE: ${(fd.d.match(/WHERE[\s\S]{0,900}?ORDER BY/g) ?? []).map((x) => x.replace(/\s+/g, " ")).join(" ## ")}`);
