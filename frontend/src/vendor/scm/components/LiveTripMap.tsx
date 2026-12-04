@@ -1,6 +1,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { APIProvider, Map, useMap } from '@vis.gl/react-google-maps';
+import { fmtTime } from '@2990s/shared';
 import type { TripLocation } from '../lib/trip-locations-queries';
 
 export type LiveMarker = {
@@ -25,15 +26,31 @@ function TrailsOverlay({ trails }: { trails: LiveTrail[] }) {
   return null;
 }
 
+/** Pin numbers follow the order of `markers`, so a list in the same order can show the same number. */
+export function markerCard(n: number, m: LiveMarker): HTMLElement {
+  const box = document.createElement('div');
+  box.style.cssText = 'font: 13px/1.4 system-ui, sans-serif; color: #111827';
+  const title = document.createElement('div');
+  title.style.fontWeight = '700';
+  title.textContent = `${n}. ${m.label}`;
+  const when = document.createElement('div');
+  when.textContent = `Last seen ${fmtTime(m.location.recordedAt)}${m.stale ? ' (stale)' : ''}`;
+  box.append(title, when);
+  return box;
+}
+
 function MarkersOverlay({ markers }: { markers: LiveMarker[] }) {
   const map = useMap();
   const objectsRef = useRef<Array<{ setMap: (m: google.maps.Map | null) => void }>>([]);
   const fittedRef = useRef(false);
+  const infoRef = useRef<google.maps.InfoWindow | null>(null);
 
   useEffect(() => {
     if (!map || typeof google === 'undefined') return;
     for (const o of objectsRef.current) o.setMap(null);
     objectsRef.current = [];
+    infoRef.current ??= new google.maps.InfoWindow();
+    const info = infoRef.current;
 
     const bounds = new google.maps.LatLngBounds();
     let n = 0;
@@ -54,6 +71,10 @@ function MarkersOverlay({ markers }: { markers: LiveMarker[] }) {
           strokeColor: '#ffffff',
           strokeWeight: 2,
         },
+      });
+      marker.addListener('click', () => {
+        info.setContent(markerCard(n, m));
+        info.open({ map, anchor: marker });
       });
       objectsRef.current.push(marker);
 
