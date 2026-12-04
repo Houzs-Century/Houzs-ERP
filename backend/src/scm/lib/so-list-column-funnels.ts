@@ -45,6 +45,8 @@ import { SO_FINANCE_KEYS } from './finance-keys';
 import { AC_DEBTOR_CODE } from '../../services/autocount-writeback';
 import { AGENT_MAP, VENUE_MAP } from '../../services/autocount-master-maps';
 import { soFunnelRowsSql, type SqlEnv } from './so-funnel-values-sql';
+import { stateOrTerms } from './state-filter';
+import { myStateLabel } from './canonical-state';
 
 /** The blank-cell key the grid uses (dataTableRows.filterKeyOf). */
 export const BLANK = '—';
@@ -53,6 +55,8 @@ type Spec =
   | { kind: 'text'; col: string }
   | { kind: 'date'; col: string }
   | { kind: 'number'; col: string; zeroIsNull: boolean }
+  /** A state column: the cell shows the canonical name, every spelling matches. */
+  | { kind: 'state'; col: string }
   | { kind: 'doc_no' | 'debtor_code' | 'salesperson' | 'venue' | 'reference' | 'sales_location' };
 
 const money = (col: string): Spec => ({ kind: 'number', col, zeroIsNull: true });
@@ -75,7 +79,7 @@ export const SO_COLUMN_FUNNELS: Record<string, Spec> = {
   address2: { kind: 'text', col: 'address2' },
   city: { kind: 'text', col: 'city' },
   postcode: { kind: 'text', col: 'postcode' },
-  customer_state: { kind: 'text', col: 'customer_state' },
+  customer_state: { kind: 'state', col: 'customer_state' },
   paid: money('paid_total_sen'),
   balance: { kind: 'number', col: 'balance_sen_live', zeroIsNull: false },
   venue: { kind: 'venue' },
@@ -142,6 +146,10 @@ export async function resolveSoColumnFunnels(sb: Sb, c: CompanyScopeCtx, funnels
     switch (spec.kind) {
       case 'text':
         if (plain.length) terms.push(inList(spec.col, plain));
+        if (blank) terms.push(...blankText(spec.col));
+        break;
+      case 'state':
+        for (const v of plain) terms.push(...stateOrTerms(spec.col, v, 'is'));
         if (blank) terms.push(...blankText(spec.col));
         break;
       case 'date': {
@@ -236,6 +244,7 @@ function cellOf(key: string, r: ValueRow, ctx: { acDocNo: string | null; staffNa
     ctx.acDocNo, ctx.staffName(r.salesperson_id));
   switch (spec.kind) {
     case 'text': case 'date': return str(r[spec.col]);
+    case 'state': return myStateLabel(orNull(r[spec.col]));
     case 'number': {
       if (key === 'balance') return str(r.balance_sen_live ?? r.balance_sen);
       if (key === 'paid') return str(r.paid_total_sen ?? r.paid_sen ?? 0);

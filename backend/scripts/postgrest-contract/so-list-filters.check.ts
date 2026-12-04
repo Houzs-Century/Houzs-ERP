@@ -70,6 +70,9 @@ async function main(): Promise<void> {
   await run('pending amendment yes', ['pendingAmendment:is:yes'], ['SO-1', 'SO-3']);
   await run('pending amendment no', ['pendingAmendment:is:no'], ['SO-2', 'SO-4', 'SO-5']);
   await run('warehouse B + sofa + pending', [`warehouse:is:${WH_B}`, 'itemCategory:is:sofa', 'pendingAmendment:is:yes'], ['SO-1']);
+  await run('state is Penang (every spelling)', ['state:is:Penang'], ['SO-1', 'SO-2', 'SO-3']);
+  await run('state contains pulau pinang', ['state:contains:pulau pinang'], ['SO-1', 'SO-2', 'SO-3']);
+  await run('state is Johor', ['state:is:Johor'], ['SO-4']);
   const refused = await prepareSoListFilters(sb, ['warehouse:is:KL'], null, new Date());
   check('an invalid row is refused before PostgREST', refused.ok ? 'ok' : refused.status, 400);
   console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`);
