@@ -81,7 +81,7 @@ try {
       // Demand: open SO lines of this item whose variant matches (by any PO of the bucket or by text).
       const dem = await tx`
         SELECT s.doc_no, s.line_no, s.qty::int AS qty, s.stock_status, s.stock_qty_ready::int AS ready, s.allocated_batch_no,
-               so.status AS so_status, s.variant_key AS svk,
+               so.status AS so_status, s.variants::text AS svars,
                (SELECT string_agg(d.do_number || ' ' || coalesce(d.status::text, '-') || ' x' || di.qty::int, '; ')
                   FROM scm.delivery_order_items di JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
                  WHERE di.so_item_id = s.id) AS dos,
@@ -90,17 +90,17 @@ try {
                  WHERE pi.so_item_id = s.id AND pi.item_code = s.item_code) AS own_po
           FROM scm.mfg_sales_order_items s
           JOIN scm.mfg_sales_orders so ON so.doc_no = s.doc_no AND so.company_id = ${C}
-         WHERE s.company_id = ${C} AND s.item_code = ${b.item} AND coalesce(s.variant_key, '') = ${b.vk}
+         WHERE s.company_id = ${C} AND s.item_code = ${b.item} AND s.variants::text ILIKE ${"%" + b.vk.split("|")[0].replace("fabriccode=", "") + "%"}
            AND coalesce(s.cancelled, false) = false
            AND upper(coalesce(so.status::text, '')) NOT IN ('CANCELLED', 'CLOSED')
            AND (upper(coalesce(s.stock_status::text, '')) <> 'DELIVERED')
          ORDER BY s.doc_no, s.line_no`;
       console.log("SO LINES on this item + variant (not cancelled/closed)");
-      for (const d of dem) console.log(`  ${d.doc_no} L${d.line_no} qty ${d.qty} ${d.so_status} ${d.stock_status ?? "-"}/${d.ready ?? "-"}/${d.allocated_batch_no ?? "-"} own PO: ${d.own_po ?? "-"} DOs: ${d.dos ?? "none"}`);
+      for (const d of dem) console.log(`  ${d.doc_no} L${d.line_no} qty ${d.qty} ${d.so_status} ${d.stock_status ?? "-"}/${d.ready ?? "-"}/${d.allocated_batch_no ?? "-"} own PO: ${d.own_po ?? "-"} DOs: ${d.dos ?? "none"} vars ${d.svars}`);
     }
     console.log("\n######## NAMED SO LINES (item lines of interest)");
     const sl = await tx`
-      SELECT s.doc_no, s.line_no, s.item_code, s.variant_key, s.qty::int AS qty, s.stock_status, s.stock_qty_ready::int AS ready,
+      SELECT s.doc_no, s.line_no, s.item_code, s.variants::text AS variant_key, s.qty::int AS qty, s.stock_status, s.stock_qty_ready::int AS ready,
              s.allocated_batch_no, so.status AS so_status, s.item_group,
              (SELECT string_agg(d.do_number || ' ' || coalesce(d.status::text, '-') || ' x' || di.qty::int, '; ')
                 FROM scm.delivery_order_items di JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
