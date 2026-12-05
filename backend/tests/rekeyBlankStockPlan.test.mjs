@@ -6,7 +6,7 @@ import { fifoSlices, planRekeyAll, planRekeyBucket } from "../scripts/lib/rekey-
 const lot = (id, qty, receivedAt, cost = 100) => ({ id, qtyRemaining: qty, receivedAt, unitCostSen: cost, sourceDocNo: `AC-BAL-${id}`, batchNo: null });
 const bucket = (over) => ({
   warehouseId: "wh-kl", itemCode: "CODY-(Q)", evidenceFound: true, foreignLots: false,
-  stolenOpen: 1, fullBal: -1, fullLots: 0, uncosted: 1, priorRekeyQty: 0,
+  stolenOpen: 1, heldOther: 0, mirrorShipped: 2, fullBal: -1, fullLots: 0, uncosted: 1, priorRekeyQty: 0,
   blankBal: 32, blankLots: [lot("a", 34, "2026-08-29T00:00:00.000000")], ...over,
 });
 
@@ -50,6 +50,26 @@ describe("planRekeyBucket", () => {
     expect(planRekeyBucket(bucket({ evidenceFound: false })).status).toBe("SKIP");
     expect(planRekeyBucket(bucket({ foreignLots: true })).status).toBe("SKIP");
   });
+  test("a unit another order's PO put in the full variant is not counted as given back (case 12, SQUARE PILLOW ch141-05)", () => {
+    // HC-PO-2610-319's 3 units went to an old DO; the 1 on hand is HC-SO-011561's (HC-PO-2610-249).
+    const p = planRekeyBucket(bucket({ stolenOpen: 3, heldOther: 1, mirrorShipped: 3, fullBal: 1, fullLots: 1, uncosted: 0 }));
+    expect(p).toMatchObject({ status: "REKEY", n: 3, nQty: 3, nLots: 3 });
+  });
+  test("swallowed through a FIFO cascade, 1 unit held for another line (cases 14/15, JAGER-(Q) 4in leg)", () => {
+    const p = planRekeyBucket(bucket({ stolenOpen: 2, heldOther: 1, mirrorShipped: 2, fullBal: 1, fullLots: 1, uncosted: 0 }));
+    expect(p).toMatchObject({ status: "REKEY", n: 2 });
+    // after apply: ledger 3 = 2 owed + 1 held
+    expect(planRekeyBucket(bucket({ stolenOpen: 2, heldOther: 1, mirrorShipped: 2, fullBal: 3, fullLots: 3, uncosted: 0 }))).toMatchObject({ status: "NOTHING" });
+  });
+  test("refuses to move more than the mirror-received units this bucket shipped", () => {
+    const p = planRekeyBucket(bucket({ stolenOpen: 2, heldOther: 1, mirrorShipped: 1, fullBal: 1, fullLots: 1, uncosted: 0 }));
+    expect(p.status).toBe("SKIP");
+    expect(p.reasons).toEqual(["only 1 unit(s) shipped from this bucket for mirror-received order lines < 2"]);
+  });
+  test("heldOther and mirrorShipped are required", () => {
+    expect(() => planRekeyBucket(bucket({ heldOther: undefined }))).toThrow(/heldOther is required/);
+    expect(() => planRekeyBucket(bucket({ mirrorShipped: null }))).toThrow(/mirrorShipped is required/);
+  });
   test("an order line already filled from stock owes nothing (full variant already holds it)", () => {
     expect(planRekeyBucket(bucket({ stolenOpen: 0, fullBal: 0, uncosted: 0 }))).toMatchObject({ status: "NOTHING" });
   });
@@ -60,7 +80,7 @@ describe("planRekeyAll", () => {
     const shared = [lot("a", 3, "2026-08-29"), lot("b", 5, "2026-09-07")];
     const [one, two] = planRekeyAll([
       bucket({ blankBal: 6, blankLots: shared }),
-      bucket({ stolenOpen: 1, fullBal: -2, uncosted: 2, blankBal: 6, blankLots: shared }),
+      bucket({ stolenOpen: 1, fullBal: -2, uncosted: 2, mirrorShipped: 3, blankBal: 6, blankLots: shared }),
     ]).map((b) => b.plan);
     expect(one.slices.map((s) => [s.lotId, s.qty])).toEqual([["a", 2]]);
     expect(two.slices.map((s) => [s.lotId, s.qty])).toEqual([["a", 1], ["b", 2]]);
