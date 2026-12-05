@@ -424,7 +424,10 @@ try {
     // ── Verify on a FRESH connection: the SHAPE of every applied bucket ──
     const v = postgres(url, { ssl: "require", prepare: false, max: 1 });
     console.log("\nVERIFY (fresh connection)");
-    for (const { b, r } of done) {
+    // Buckets of one item and warehouse share one blank pool, applied in order: each read its
+    // "before" after the earlier ones, so it expects its own move plus every later one in the pool.
+    const laterOut = (i) => done.slice(i).filter((d) => d.b.item === done[i].b.item && d.b.wh === done[i].b.wh).reduce((t, d) => t + d.r.n, 0);
+    for (const [i, { b, r }] of done.entries()) {
       const now = await v.begin("READ ONLY", (tx) => readBucket(tx, b, false));
       const [replan] = planRekeyAll([now]).map((x) => x.plan);
       const docMv = await v`
@@ -437,7 +440,8 @@ try {
       const owed = r.before.stolenOpen + r.before.heldOther;
       if (now.fullBal !== owed) problems.push(`full ledger ${now.fullBal}, want ${owed}`);
       if (now.fullLots - now.uncosted !== owed) problems.push(`full open lots ${now.fullLots} - uncosted ${now.uncosted}, want ${owed}`);
-      if (now.blankBal !== r.before.blankBal - r.n) problems.push(`blank ledger ${now.blankBal}, want ${r.before.blankBal - r.n}`);
+      const blankWant = r.before.blankBal - laterOut(i);
+      if (now.blankBal !== blankWant) problems.push(`blank ledger ${now.blankBal}, want ${blankWant}`);
       if (replan.status !== "NOTHING") problems.push(`re-plan reads ${replan.status} ${replan.n}, want NOTHING`);
       console.log(`  ${r.docNo} ${b.item} @ ${b.wh}: ${problems.length ? "SHAPE PROBLEM — " + problems.join("; ") : `ok (full ledger ${now.fullBal}, full open lots ${now.fullLots}, blank ledger ${now.blankBal}, re-plan NOTHING)`}`);
       if (problems.length) failed = true;
