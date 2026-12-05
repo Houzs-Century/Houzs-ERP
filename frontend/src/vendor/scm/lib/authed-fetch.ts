@@ -210,15 +210,19 @@ export function soHasPoMessage(raw: string): string {
     byLine.set(k, [...(byLine.get(k) ?? []), `${l.poNumber}${where}`]);
   }
   const lines = [...byLine.entries()].map(([k, pos]) => `• ${k}\n${pos.map((p) => `   Ordered on ${p}`).join('\n')}`).join('\n\n');
+  const pos = (body.poNumbers ?? []).join(', ');
   const all = body.lines ?? [];
   const known = all.length > 0 && all.every((l) => l.assignedTo != null);
   const stillHere = all.some((l) => l.coversThisSo === true);
-  const foot = !known
-    ? (body.assignmentError ? `\n\nWe could not check where these goods are going (${body.assignmentError}).` : '')
+  const head = !known
+    ? `This order already has a PO (${pos}).${body.assignmentError ? ` We could not check where its goods are going (${body.assignmentError}).` : ''}`
     : stillHere
-      ? '\n\nSome of these goods are still coming for this order. A new PO would order the same goods twice.'
-      : '\n\nAll of these goods now go to other orders, so nothing is coming for this order any more. It needs a new PO.';
-  return `We already ordered goods for this Sales Order on ${(body.poNumbers ?? []).join(', ')}.\n\n${lines}${foot}\n\nCreate a new PO for these lines?`;
+      ? `This order already has a PO (${pos}), and some of its goods are still coming for this order.`
+      : `This order had a PO before (${pos}), but those goods were given to other orders that are ahead in the queue. Nothing is coming for this order now, so it needs a new PO.`;
+  const warn = known && !stillHere
+    ? 'Check the lines below so nothing is ordered twice.'
+    : 'Be careful: a new PO for goods that are still coming would order the same goods twice.';
+  return `${head}\n\n${lines}\n\n${warn}\n\nCreate a new PO for these lines?`;
 }
 async function confirmSoHasPo(raw: string): Promise<boolean> {
   try {
