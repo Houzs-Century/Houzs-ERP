@@ -28,7 +28,9 @@
 //      resolved like the allocator, variant key by computeVariantKey (canonical for
 //      the variant-tracked company), claim order by stockClaimKey.
 //        B1 over-claim: READY/PARTIAL units in a warehouse + item beyond what the
-//           ledgers show there (vs movement, vs lots, vs both = min of the two)
+//           ledgers show there, all variants summed so a negative full-spec bucket
+//           nets against its blank bucket (vs movement, vs lots, vs both = the
+//           smaller of the two)
 //        B2 READY/PARTIAL lines in a non-selling warehouse (never promised)
 //        B3 pooled lines PENDING/PARTIAL while their bucket holds free units
 //        B4 pooled queue inversions: a pending line ahead in the claim order of a
@@ -211,12 +213,11 @@ async function sectionB(sql, wh, buckets) {
   }
 
   // On hand per warehouse + item (all variants) and per allocator bucket.
-  const wiMv = new Map(); const wiLot = new Map(); const wiBoth = new Map(); const poolMv = new Map();
+  const wiMv = new Map(); const wiLot = new Map(); const poolMv = new Map();
   for (const b of buckets) {
     const wi = `${b.wh}|${b.item}`;
     wiMv.set(wi, (wiMv.get(wi) ?? 0) + b.mv);
     wiLot.set(wi, (wiLot.get(wi) ?? 0) + b.lots);
-    wiBoth.set(wi, (wiBoth.get(wi) ?? 0) + Math.min(Math.max(b.mv, 0), Math.max(b.lots, 0)));
     const bvk = variantTrackedCompany(b.co) ? canonicalVariantKey(b.vk) : b.vk;
     const pk = `${b.wh}::${b.item}::${bvk}`;
     poolMv.set(pk, (poolMv.get(pk) ?? 0) + b.mv);
@@ -236,7 +237,7 @@ async function sectionB(sql, wh, buckets) {
     }
     const over = [];
     for (const [k, g] of byWi) {
-      const mv = Math.max(0, wiMv.get(k) ?? 0); const lt = Math.max(0, wiLot.get(k) ?? 0); const both = wiBoth.get(k) ?? 0;
+      const mv = Math.max(0, wiMv.get(k) ?? 0); const lt = Math.max(0, wiLot.get(k) ?? 0); const both = Math.min(mv, lt);
       if (g.ready > both) over.push({ ...g, mv, lt, both, overMv: Math.max(0, g.ready - mv), overLot: Math.max(0, g.ready - lt), overBoth: g.ready - both });
     }
     const sumOf = (f) => over.reduce((s, g) => s + f(g), 0);
