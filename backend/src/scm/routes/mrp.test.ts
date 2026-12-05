@@ -957,16 +957,16 @@ describe('computeMrp — allocation ranks on the EFFECTIVE delivery date', () =>
     expect(res.skus[0]!.lines.find((l) => l.soDocNo === 'SO-2')!.deliveryDate).toBe('2026-10-01');
   });
 
-  test('an order rescheduled LATER loses the stock to one whose original was later', async () => {
+  test('a Delivery Date more than 7 days out keeps the Sales Exemption queue', async () => {
     const sb = oneUnitWorld(
-      demandFor('SO-1', { customer_delivery_date: '2026-11-01', amended_delivery_date: '2027-01-01' }),
+      demandFor('SO-1', { customer_delivery_date: '2026-11-01', amended_delivery_date: '2099-01-01' }),
       demandFor('SO-2', { customer_delivery_date: '2026-12-01' }),
     );
 
     const res = await computeMrp(asSb(sb), opts);
 
     expect(res.skus[0]!.stock).toBe(1);
-    expect(sourceByDoc(res)).toEqual({ 'SO-2': 'stock', 'SO-1': 'shortage' });
+    expect(sourceByDoc(res)).toEqual({ 'SO-1': 'stock', 'SO-2': 'shortage' });
   });
 
   test('CONTROL — with no amendment the earlier original still wins', async () => {
