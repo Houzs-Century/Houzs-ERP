@@ -3,6 +3,7 @@ import {
   forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
 } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+<<<<<<< HEAD
 import { DataTable } from '../../components/DataTable';
 import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
 import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn, textColumn } from './consignment-line-columns';
@@ -10,6 +11,12 @@ import { scmListReturnTo } from '../../lib/scmListReturn';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
+=======
+import { scmListReturnTo } from '../../lib/scmListReturn';
+import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
+import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
+import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
+>>>>>>> origin/main
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
@@ -345,7 +352,11 @@ export const ConsignmentNoteDetail = () => {
             <span className={styles.totalRailValue}>{fmtRm(header.local_total_sen, header.currency)}</span>
           </div>
           <StatusPill docType="do" status={header.status} />
+<<<<<<< HEAD
           <ConsignmentRelationshipMapButton type="cdo" id={id} docLabel={header.do_number} />
+=======
+          <RelationshipMapButton type="cdo" id={id} />
+>>>>>>> origin/main
           <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
             <History {...ICON} /><span>History</span>
           </Button>

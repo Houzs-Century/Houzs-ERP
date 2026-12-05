@@ -5,6 +5,7 @@ import {
 } from 'react';
 import { canViewScmCosting } from "../../auth/salesAccess";
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+<<<<<<< HEAD
 import { DataTable } from '../../components/DataTable';
 import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
 import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn, textColumn } from './consignment-line-columns';
@@ -12,6 +13,12 @@ import { scmListReturnTo } from '../../lib/scmListReturn';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
+=======
+import { scmListReturnTo } from '../../lib/scmListReturn';
+import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
+import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
+import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
+>>>>>>> origin/main
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
@@ -343,7 +350,11 @@ export const ConsignmentReturnDetail = () => {
             <span className={styles.totalRailValue}>{fmtRm(header.local_total_sen, header.currency)}</span>
           </div>
           <StatusPill docType="dr" status={header.status} />
+<<<<<<< HEAD
           <ConsignmentRelationshipMapButton type="cdr" id={id} docLabel={header.return_number} />
+=======
+          <RelationshipMapButton type="cdr" id={id} />
+>>>>>>> origin/main
           <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
             <History {...ICON} /><span>History</span>
           </Button>

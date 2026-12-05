@@ -4,10 +4,13 @@ import {
   type CSSProperties,
 } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+<<<<<<< HEAD
 import { DataTable } from '../../components/DataTable';
 import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
 import { SoLinePhotoStrip } from '../../components/scm-v2/SoLinePhotoStrip';
 import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn } from './consignment-line-columns';
+=======
+>>>>>>> origin/main
 import { scmListReturnTo } from '../../lib/scmListReturn';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
@@ -487,7 +490,11 @@ export const ConsignmentOrderDetail = () => {
               {fmtRm(header.local_total_sen, header.currency)}
             </span>
           </div>
+<<<<<<< HEAD
           <ConsignmentRelationshipMapButton type="cso" id={header.doc_no} docLabel={header.doc_no} />
+=======
+          <RelationshipMapButton type="cso" id={header.doc_no} />
+>>>>>>> origin/main
           <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
             <History {...ICON} /><span>History</span>
           </Button>
