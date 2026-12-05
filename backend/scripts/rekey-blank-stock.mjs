@@ -26,10 +26,14 @@
 // History is not edited: no movement, lot or consumption is updated by hand.
 // N is recomputed from live data (lib/rekey-blank-stock-plan.mjs): the full
 // variant ends holding exactly the swallowed PO units whose order line is
-// still open and undelivered, in both ledgers. A bucket is skipped when the
-// two ledgers disagree, when blank ledger or blank open lots cannot cover N,
-// when another company's lots share the warehouse + item, or when the
-// evidence consumption is not found.
+// still open and undelivered, plus what it already holds for OTHER live
+// hard-bound lines (scm.fn_hard_bound_held_qty, capped at the batch's units in
+// the bucket), in both ledgers. A bucket is skipped when the two ledgers
+// disagree, when blank ledger or blank open lots cannot cover N, when N is
+// more than the bucket's DOs shipped for order lines whose own receipt is an
+// AutoCount mirror GRN (the units the blank bucket still counts), when another
+// company's lots share the warehouse + item, or when the evidence consumption
+// is not found.
 //
 // WHY NOT THE ROUTE ITSELF. POST /inventory/adjustments needs a Worker request
 // context (auth, company, supabase client) and prices found stock from the
@@ -44,9 +48,22 @@
 // the DOs to pass to restamp-do-actual-cost.mjs (DOS=...). The SO allocation
 // recompute is requested through its queue row, the production path.
 //
-// Scope: only the SAFE buckets of run 47314607316 (cases 6-11, 13, 16, 18-21).
-// MANUAL cases 12, 14, 15 and every RESOLVED case are not targets. Only the
-// bucket list and the evidence DO numbers are hard-coded; no count is.
+// Scope: the SAFE buckets of run 47314607316 (cases 6-11, 13, 16, 18-21), and
+// (owner 2026-12-05: follow SO -> PO -> GR; an order whose own PO has a GR
+// gets back the goods that PO received) the MANUAL cases of run 47482128362:
+//   12     SQUARE PILLOW ch141-05: HC-PO-2610-319's 3 units (HC-SO-010070)
+//          went to old DO HC-DO-2610-231, whose order's own receipt is mirror
+//          HC-GR-004091. The 1 unit on hand is HC-SO-011561's (HC-PO-2610-249),
+//          hence heldOther: re-key 3, not 2.
+//   14/15  JAGER-(Q) 4in leg: HC-PO-2611-091's 2 units (HC-SO-2610-175) went to
+//          old DOs HC-DO-2610-396 / -401. Those orders' own GRNs are real, but
+//          their units were taken earlier by a FIFO cascade that starts at DOs
+//          shipping mirror-received orders (HC-DO-2610-086, HC-DO-2610-290); the
+//          plan prints that chain (mirrorShipped). Re-key 2.
+//   11     (same bucket as 19/20) needs nothing: HC-SO-012485 shipped on
+//          HC-DO-2611-342 from HC-SA-2612-004.
+// Every RESOLVED case is not a target. Only the bucket list and the evidence
+// DO numbers are hard-coded; no count is.
 //
 // Public repository: output carries doc numbers, item codes and quantities
 // only, never money or customer names (lib/public-log-guard.mjs).
@@ -94,6 +111,9 @@ const TARGETS = [
   { cases: "16", wh: "KL WAREHOUSE", item: "SQUARE PILLOW", vk: "fabriccode=ch141-01", dos: ["HC-DO-2609-201"] },
   { cases: "18", wh: "KL WAREHOUSE", item: "FENRIR-(Q)", vk: 'fabriccode=pc151-01|gap=14"|divanheight=8"|legheight=4"|totalheight=26"', dos: ["HC-DO-2609-071"] },
   { cases: "21", wh: "KL WAREHOUSE", item: "TRION (A) (HB STR)-(K)", vk: 'fabriccode=pc151-02|gap=12"|divanheight=8"|legheight=4"|totalheight=24"', dos: ["HC-DO-2610-154"] },
+  // MANUAL cases of run 47482128362 (owner rule 2026-12-05, see header).
+  { cases: "12", wh: "KL WAREHOUSE", item: "SQUARE PILLOW", vk: "fabriccode=ch141-05", dos: ["HC-DO-2610-231"] },
+  { cases: "14/15", wh: "KL WAREHOUSE", item: "JAGER-(Q)", vk: 'fabriccode=pc151-01|gap=12"|divanheight=8"|legheight=4"|totalheight=24"', dos: ["HC-DO-2610-396", "HC-DO-2610-401"] },
 ];
 
 /** Everything the planner needs about one bucket, company 1 only. `lock` takes
@@ -191,6 +211,49 @@ async function readBucket(tx, t, lock) {
        AND warehouse_id = ${whId} AND item_code = ${t.item} AND coalesce(variant_key, '') = ${t.vk}
        AND qty > 0 AND notes LIKE ${NOTE_PREFIX + "%"}`;
   const open = stolen.filter((s) => s.lines.length > 0);
+  // Units on hand that belong to OTHER live hard-bound lines: per open PO batch
+  // in the full bucket (not a swallowed one), what its live lines still hold,
+  // capped at the batch's units here. Same hold the FIFO trigger honours.
+  const openBatches = [...new Set(open.map((s) => s.batch_no))];
+  const held = await tx`
+    SELECT x.batch_no, x.onhand, least(x.onhand, scm.fn_hard_bound_held_qty(x.batch_no, ${t.item}, NULL::uuid))::int AS held
+      FROM (SELECT batch_no, sum(qty_remaining)::int AS onhand FROM scm.inventory_lots
+             WHERE company_id = ${COMPANY} AND warehouse_id = ${whId} AND item_code = ${t.item}
+               AND coalesce(variant_key, '') = ${t.vk} AND qty_remaining > 0
+               AND batch_no IS NOT NULL AND NOT (batch_no = ANY(${openBatches}::text[]))
+             GROUP BY batch_no) x
+     ORDER BY x.batch_no`;
+  // DO OUT units of this full bucket whose order line's own receipt is an
+  // AutoCount mirror GRN: shipped from stock the blank bucket still counts.
+  const mirror = await tx`
+    SELECT m.source_doc_no AS do_no, abs(m.qty)::int AS qty, coalesce(c.took, '-') AS took,
+           (SELECT string_agg(DISTINCT s.doc_no || ' line ' || s.line_no || ' own ' || g.grn_number, '; ')
+              FROM scm.delivery_order_items di
+              JOIN scm.mfg_sales_order_items s ON s.id = di.so_item_id AND s.company_id = ${COMPANY}
+              JOIN scm.purchase_order_items pi ON pi.so_item_id = s.id AND pi.item_code = di.item_code AND pi.company_id = ${COMPANY}
+              JOIN scm.grn_items gi ON gi.purchase_order_item_id = pi.id
+              JOIN scm.grns g ON g.id = gi.grn_id AND g.company_id = ${COMPANY} AND coalesce(g.migrated_no_stock, false)
+             WHERE di.delivery_order_id = m.source_doc_id AND di.item_code = m.item_code) AS own
+      FROM scm.inventory_movements m
+      LEFT JOIN LATERAL (
+        SELECT string_agg(coalesce(l.source_doc_no, '-') || ' x' || c.qty_consumed::int, ', ' ORDER BY c.id) AS took
+          FROM scm.inventory_lot_consumptions c JOIN scm.inventory_lots l ON l.id = c.lot_id
+         WHERE c.movement_id = m.id) c ON true
+     WHERE m.company_id = ${COMPANY} AND m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
+       AND m.warehouse_id = ${whId} AND m.item_code = ${t.item} AND coalesce(m.variant_key, '') = ${t.vk}
+       AND EXISTS (SELECT 1 FROM scm.delivery_orders d
+                    WHERE d.id = m.source_doc_id AND d.company_id = ${COMPANY}
+                      AND coalesce(d.is_dropship, false) = false AND upper(coalesce(d.status::text, '')) <> 'CANCELLED')
+     ORDER BY m.created_at, m.id`;
+  const mirrorRows = mirror.filter((r) => r.own);
+  // Blank-bucket outflows the lot ledger never took (explains blank ledger != blank lots).
+  const [blankShort] = await tx`
+    SELECT coalesce(sum(greatest(abs(m.qty) - coalesce((SELECT sum(c.qty_consumed) FROM scm.inventory_lot_consumptions c
+                                                          WHERE c.movement_id = m.id), 0), 0)), 0)::float8 AS q,
+           string_agg(DISTINCT m.source_doc_no, ' ') FILTER (WHERE abs(m.qty) > coalesce((SELECT sum(c.qty_consumed) FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id), 0)) AS docs
+      FROM scm.inventory_movements m
+     WHERE m.company_id = ${COMPANY} AND m.warehouse_id = ${whId} AND m.item_code = ${t.item}
+       AND coalesce(m.variant_key, '') = '' AND (m.movement_type = 'OUT' OR m.qty < 0)`;
   return {
     ...t, warehouseId: whId, itemCode: t.item,
     stolen, evidenceFound: stolen.some((s) => t.dos.includes(s.do_no)),
@@ -200,6 +263,9 @@ async function readBucket(tx, t, lock) {
     blankBal: await bal(""), nullBlankLots: n(nullBlank.q),
     blankLots: blankLots.map((l) => ({ id: l.id, qtyRemaining: l.qty_remaining, unitCostSen: n(l.unit_cost_sen), sourceDocNo: l.source_doc_no, batchNo: l.batch_no, receivedAt: l.received_at })),
     priorRekeyQty: n(prior.q), priorRekeyDocs: prior.docs,
+    heldRows: held, heldOther: held.reduce((s, h) => s + n(h.held), 0),
+    mirrorRows, mirrorShipped: mirrorRows.reduce((s, r) => s + n(r.qty), 0), fullDoOuts: mirror,
+    blankUncostedOut: n(blankShort.q), blankUncostedDocs: blankShort.docs,
   };
 }
 
@@ -216,8 +282,11 @@ function printBucket(i, b) {
       : "no open undelivered line (not counted)";
     console.log(`  swallowed: ${s.qty} of PO lot ${s.batch_no} (${s.lot_doc ?? "-"}) by ${s.do_no} -> owed to ${lines}`);
   }
-  console.log(`  full variant: ledger ${b.fullBal}, open lots ${b.fullLots}, uncosted DO units ${b.uncosted}; owed (swallowed, open) ${b.stolenOpen}`);
-  console.log(`  blank variant: ledger ${b.blankBal}, open lots (key '') ${b.blankLots.reduce((s, l) => s + l.qtyRemaining, 0)}${b.nullBlankLots ? `, NULL-key lots ${b.nullBlankLots} (not consumable by the trigger, ignored)` : ""}`);
+  for (const h of b.heldRows) console.log(`  held for other lines: ${h.held} of ${h.onhand} on hand from PO batch ${h.batch_no}`);
+  console.log(`  full variant: ledger ${b.fullBal}, open lots ${b.fullLots}, uncosted DO units ${b.uncosted}; owed (swallowed, open) ${b.stolenOpen} + held for other lines ${b.heldOther}`);
+  for (const r of b.fullDoOuts) console.log(`  DO OUT ${r.do_no} x${r.qty} took ${r.took}${r.own ? ` — MIRROR-RECEIVED order line (${r.own})` : ""}`);
+  console.log(`  units shipped from this bucket for mirror-received order lines: ${b.mirrorShipped}`);
+  console.log(`  blank variant: ledger ${b.blankBal}, open lots (key '') ${b.blankLots.reduce((s, l) => s + l.qtyRemaining, 0)}${b.nullBlankLots ? `, NULL-key lots ${b.nullBlankLots} (not consumable by the trigger, ignored)` : ""}${b.blankUncostedOut ? `; blank outflow units no lot covered ${b.blankUncostedOut} (${b.blankUncostedDocs})` : ""}`);
   if (b.priorRekeyQty) console.log(`  already re-keyed by this tool: ${b.priorRekeyQty} (${b.priorRekeyDocs})`);
   console.log(`  N: qty ledger needs ${p.nQty}, lot ledger needs ${p.nLots} -> ${p.status === "REKEY" ? `re-key ${p.n}` : p.status}${p.reasons.length ? ` (${p.reasons.join("; ")})` : ""}`);
   for (const s of p.slices) console.log(`    take ${s.qty} from blank lot ${lotLabel(s)}; IN ${s.qty} to the full variant at the unit cost of that lot`);
@@ -251,7 +320,8 @@ async function applyBucket(sql, planned) {
     const [{ next }] = await tx`SELECT scm.next_doc_no_n(${series}::text, ${n(floor)}::int) AS next`;
     const docNo = `${series}-${String(next).padStart(3, "0")}`;
     const lotsNamed = [...new Set(live.stolen.filter((s) => s.lines.length).map((s) => s.batch_no))];
-    const notes = `${NOTE_PREFIX} AutoCount blank stock shipped under full spec by ${planned.dos.join(", ")}; ${p.n} unit(s) back to the full variant for ${lotsNamed.join(", ")} (rekey-blank-stock.mjs, run 47314607316 cases ${planned.cases})`;
+    const shippers = [...new Set(live.mirrorRows.map((r) => r.do_no))];
+    const notes = `${NOTE_PREFIX} AutoCount blank stock shipped under full spec by ${(shippers.length ? shippers : planned.dos).join(", ")}; ${p.n} unit(s) back to the full variant for ${lotsNamed.join(", ")} (rekey-blank-stock.mjs, runs 47314607316 / 47482128362 cases ${planned.cases})`;
     const [meta] = await tx`
       SELECT product_name, variants, description2 FROM scm.inventory_movements
        WHERE company_id = ${COMPANY} AND warehouse_id = ${live.warehouseId} AND item_code = ${live.item}
@@ -302,8 +372,9 @@ async function applyBucket(sql, planned) {
         JOIN scm.inventory_lots l ON l.id = c.lot_id
        WHERE l.movement_id = ANY(${inIds}) AND l.company_id = ${COMPANY} AND c.source_doc_type = 'DO'`;
     const after = await readBucket(tx, planned, false);
-    if (after.fullBal !== live.stolenOpen || after.fullLots - after.uncosted !== live.stolenOpen || after.blankBal !== live.blankBal - p.n) {
-      throw new Error(`in-transaction shape check failed (full ledger ${after.fullBal}, full lots ${after.fullLots}, uncosted ${after.uncosted}, blank ledger ${after.blankBal}; owed ${live.stolenOpen}); bucket rolled back`);
+    const owed = live.stolenOpen + live.heldOther;
+    if (after.fullBal !== owed || after.fullLots - after.uncosted !== owed || after.blankBal !== live.blankBal - p.n) {
+      throw new Error(`in-transaction shape check failed (full ledger ${after.fullBal}, full lots ${after.fullLots}, uncosted ${after.uncosted}, blank ledger ${after.blankBal}; owed ${owed}); bucket rolled back`);
     }
     return { docNo, n: p.n, reconciled: n(rc.q), recostedDos: recosted.map((r) => r.source_doc_no), before: live };
   });
@@ -353,7 +424,10 @@ try {
     // ── Verify on a FRESH connection: the SHAPE of every applied bucket ──
     const v = postgres(url, { ssl: "require", prepare: false, max: 1 });
     console.log("\nVERIFY (fresh connection)");
-    for (const { b, r } of done) {
+    // Buckets of one item and warehouse share one blank pool, applied in order: each read its
+    // "before" after the earlier ones, so it expects its own move plus every later one in the pool.
+    const laterOut = (i) => done.slice(i).filter((d) => d.b.item === done[i].b.item && d.b.wh === done[i].b.wh).reduce((t, d) => t + d.r.n, 0);
+    for (const [i, { b, r }] of done.entries()) {
       const now = await v.begin("READ ONLY", (tx) => readBucket(tx, b, false));
       const [replan] = planRekeyAll([now]).map((x) => x.plan);
       const docMv = await v`
@@ -363,9 +437,11 @@ try {
       const inQ = docMv.find((m) => m.vk === b.vk)?.q ?? 0;
       const problems = [];
       if (outQ !== -r.n || inQ !== r.n || docMv.length !== 2) problems.push(`document movements blank ${outQ} / full ${inQ} (want -${r.n} / +${r.n})`);
-      if (now.fullBal !== r.before.stolenOpen) problems.push(`full ledger ${now.fullBal}, want ${r.before.stolenOpen}`);
-      if (now.fullLots - now.uncosted !== r.before.stolenOpen) problems.push(`full open lots ${now.fullLots} - uncosted ${now.uncosted}, want ${r.before.stolenOpen}`);
-      if (now.blankBal !== r.before.blankBal - r.n) problems.push(`blank ledger ${now.blankBal}, want ${r.before.blankBal - r.n}`);
+      const owed = r.before.stolenOpen + r.before.heldOther;
+      if (now.fullBal !== owed) problems.push(`full ledger ${now.fullBal}, want ${owed}`);
+      if (now.fullLots - now.uncosted !== owed) problems.push(`full open lots ${now.fullLots} - uncosted ${now.uncosted}, want ${owed}`);
+      const blankWant = r.before.blankBal - laterOut(i);
+      if (now.blankBal !== blankWant) problems.push(`blank ledger ${now.blankBal}, want ${blankWant}`);
       if (replan.status !== "NOTHING") problems.push(`re-plan reads ${replan.status} ${replan.n}, want NOTHING`);
       console.log(`  ${r.docNo} ${b.item} @ ${b.wh}: ${problems.length ? "SHAPE PROBLEM — " + problems.join("; ") : `ok (full ledger ${now.fullBal}, full open lots ${now.fullLots}, blank ledger ${now.blankBal}, re-plan NOTHING)`}`);
       if (problems.length) failed = true;

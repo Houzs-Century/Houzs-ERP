@@ -11,13 +11,19 @@
 // Re-key = take N units out of blank (FIFO, as the trigger will) and put N into
 // the full variant at the consumed lots' own cost. N is chosen so that, after
 // the re-key, the full variant holds exactly the swallowed PO units whose open
-// order has not shipped yet ("stolenOpen"):
+// order has not shipped yet ("stolenOpen"), on top of the units it already
+// holds for OTHER hard-bound order lines ("heldOther": open lots of another PO
+// batch that a live sales line of that PO still owns — HC-SO-011561's unit in
+// the SQUARE PILLOW ch141-05 bucket is not HC-SO-010070's to take):
 //
-//   qty ledger : fullBal + N                     = stolenOpen
-//   lot ledger : fullLots + N - uncostedDoUnits  = stolenOpen
+//   qty ledger : fullBal + N                     = stolenOpen + heldOther
+//   lot ledger : fullLots + N - uncostedDoUnits  = stolenOpen + heldOther
 //
 // (the uncosted DO units are what fn_reconcile_uncosted_out takes from the new
 // lot straight away — the old DOs' own shipments, now costed at blank cost).
+// N may never exceed the units DOs shipped from this full bucket for order
+// lines whose own receipt is an AutoCount mirror GRN ("mirrorShipped"): those
+// are the units the blank bucket still counts, so they bound what can move.
 // The two equations give the same N only when the two ledgers already agree on
 // the full bucket; when they do not, the bucket is refused: re-keying would fix
 // one ledger and leave the other wrong, and which one is right is a person's
@@ -47,6 +53,8 @@ export function fifoSlices(lots, n) {
  * @param {boolean} b.evidenceFound   a retro consumption by one of the bucket's evidence DOs exists
  * @param {boolean} b.foreignLots     a lot of another company sits in this warehouse + item (the trigger's FIFO has no company predicate)
  * @param {number}  b.stolenOpen      swallowed PO units whose bound order line is still open and undelivered
+ * @param {number}  b.heldOther       full-variant open units of OTHER PO batches still owned by a live hard-bound line
+ * @param {number}  b.mirrorShipped   full-bucket DO OUT units of order lines whose own receipt is a mirror GRN
  * @param {number}  b.fullBal         qty ledger, full variant
  * @param {number}  b.fullLots        open lots, full variant
  * @param {number}  b.uncosted        DO OUT units in the full bucket that fn_reconcile_uncosted_out would cost
@@ -55,8 +63,12 @@ export function fifoSlices(lots, n) {
  * @param {Array}   b.blankLots       open blank lots (variant_key = ''), remaining after earlier buckets of this run
  */
 export function planRekeyBucket(b) {
-  const nQty = b.stolenOpen - b.fullBal;
-  const nLots = b.stolenOpen + b.uncosted - b.fullLots;
+  for (const k of ["heldOther", "mirrorShipped"]) {
+    if (typeof b[k] !== "number" || !Number.isFinite(b[k])) throw new Error(`planRekeyBucket: ${k} is required (got ${b[k]})`);
+  }
+  const owed = b.stolenOpen + b.heldOther;
+  const nQty = owed - b.fullBal;
+  const nLots = owed + b.uncosted - b.fullLots;
   const base = { nQty, nLots, n: 0, slices: [] };
   if (b.foreignLots) return { ...base, status: "SKIP", reasons: ["another company's lots share this warehouse + item"] };
   if (!b.evidenceFound) return { ...base, status: "SKIP", reasons: ["none of the evidence DOs' retro consumptions found on this bucket"] };
@@ -66,11 +78,12 @@ export function planRekeyBucket(b) {
       ? { ...base, status: "NOTHING", reasons: [`already re-keyed ${b.priorRekeyQty} unit(s)`] }
       : { ...base, status: "SKIP", reasons: [`already re-keyed ${b.priorRekeyQty} unit(s) and still ${n} short: manual review`] };
   }
-  if (n === 0) return { ...base, status: "NOTHING", reasons: [`full variant already holds ${b.fullBal} >= ${b.stolenOpen} owed`] };
+  if (n === 0) return { ...base, status: "NOTHING", reasons: [`full variant already holds ${b.fullBal} >= ${owed} owed${b.heldOther ? ` (${b.stolenOpen} swallowed + ${b.heldOther} held for other lines)` : ""}`] };
   if (nQty !== nLots) {
     return { ...base, status: "SKIP", reasons: [`full-variant ledgers disagree: qty ledger needs ${nQty}, lot ledger needs ${nLots} (full ledger ${b.fullBal} units, open lots ${b.fullLots}, uncosted DO units ${b.uncosted})`] };
   }
   const reasons = [];
+  if (b.mirrorShipped < n) reasons.push(`only ${b.mirrorShipped} unit(s) shipped from this bucket for mirror-received order lines < ${n}`);
   if (b.blankBal < n) reasons.push(`blank ledger ${b.blankBal} < ${n}`);
   const lotQty = b.blankLots.reduce((s, l) => s + Number(l.qtyRemaining), 0);
   if (lotQty < n) reasons.push(`blank open lots ${lotQty} < ${n}`);
