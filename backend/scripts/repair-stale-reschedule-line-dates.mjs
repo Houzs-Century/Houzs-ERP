@@ -55,11 +55,11 @@ const targets = () => sql`
      AND h.amended_delivery_date IS NOT NULL
      AND h.amended_delivery_date::date <> h.customer_delivery_date::date
      AND i.line_delivery_date::date = h.customer_delivery_date::date
-     AND h.status NOT IN ('CANCELLED','CLOSED','SHIPPED','DELIVERED','INVOICED','DRAFT')
+     AND h.status::text NOT IN ('CANCELLED','CLOSED','SHIPPED','DELIVERED','INVOICED','DRAFT')
      AND NOT EXISTS (
        SELECT 1 FROM scm.delivery_order_items di
          JOIN scm.delivery_orders o ON o.id = di.delivery_order_id
-        WHERE di.so_item_id = i.id AND UPPER(COALESCE(o.status, '')) <> 'CANCELLED')
+        WHERE di.so_item_id = i.id AND UPPER(COALESCE(o.status::text, '')) <> 'CANCELLED')
    ORDER BY i.doc_no, i.item_code`;
 
 async function main() {
