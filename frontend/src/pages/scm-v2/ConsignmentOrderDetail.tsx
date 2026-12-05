@@ -4,8 +4,11 @@ import {
   type CSSProperties,
 } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { scmListReturnTo } from '../../lib/scmListReturn';
+import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
+import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import {
-  ArrowLeft, Copy, FileText, Pencil, Plus, Printer, Save, X, ChevronDown,
+  ArrowLeft, Copy, FileText, Pencil, Plus, Printer, Save, X, ChevronDown, History,
 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { buildVariantSummary, fmtDateOrDash, fmtMoneySen, orderLineIdentity } from '@2990s/shared';
@@ -19,10 +22,8 @@ import {
   useUpdateConsignmentOrderItem,
   useDeleteConsignmentOrderItem,
   useConsignmentDebtorSearch,
-  useConsignmentOrderPayments,
   useUploadConsignmentItemPhoto,
   type DebtorSuggestion,
-  type ConsignmentPayment,
 } from '../../vendor/scm/lib/consignment-order-queries';
 import { SoLineCard, emptySoLine, missingRequiredVariants, type SoLineDraft } from '../../vendor/scm/components/SoLineCard';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
@@ -445,13 +446,19 @@ export const ConsignmentOrderDetail = () => {
   };
   const print = usePrintPreview(deliverPrintPdf);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useSetBreadcrumbs([
+    { label: 'Consignment Orders', to: scmListReturnTo('/scm/consignment-orders') },
+    { label: header?.doc_no || docNo || '' },
+  ]);
+
   if (detail.isPending) {
     return <SkeletonDetailPage />;
   }
   if (detail.isError || !header) {
     return (
       <div className="space-y-4">
-        <Link to="/scm/consignment-orders" className={styles.backBtn}>
+        <Link to={scmListReturnTo('/scm/consignment-orders')} className={styles.backBtn}>
           <ArrowLeft {...ICON} />
           <span>Back</span>
         </Link>
@@ -462,7 +469,7 @@ export const ConsignmentOrderDetail = () => {
 
   return (
     <div className="space-y-4">
-      <PageHeader back
+      <PageHeader back={scmListReturnTo('/scm/consignment-orders')}
         eyebrow="Supply Chain"
         title={`${header.doc_no} — ${header.debtor_name}`}
         description={`Date ${fmtDateOrDash(header.so_date)} · ${header.line_count} ${header.line_count === 1 ? 'line' : 'lines'}${header.customer_so_no ? ` · Ref No. ${header.customer_so_no}` : ''}`}
@@ -476,6 +483,13 @@ export const ConsignmentOrderDetail = () => {
             </span>
           </div>
           <RelationshipMapButton type="cso" id={header.doc_no} />
+          <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
+            <History {...ICON} /><span>History</span>
+          </Button>
+          {historyOpen && (
+            <DocumentHistoryDrawer doc="CONSIGNMENT_ORDER" id={header.doc_no}
+              label={header.doc_no} onClose={() => setHistoryOpen(false)} />
+          )}
           <Button variant="ghost" size="md"
             onClick={() => navigate(`/scm/consignment-orders/new?copyFrom=${encodeURIComponent(header.doc_no)}`)}>
             <Copy {...ICON} /><span>Copy as new</span>

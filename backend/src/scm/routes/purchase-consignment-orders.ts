@@ -48,6 +48,7 @@ import {
   sortSoLinesByGroupRank,
 } from '../shared/so-line-display';
 import { supabaseAuth } from '../middleware/auth';
+import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS } from '../lib/consignment-audit';
 import { VALID_CURRENCIES, VALID_KINDS } from '../lib/purchase-doc-vocab';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { todayMyt } from '../lib/my-time';
@@ -59,12 +60,13 @@ import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { loadRequestForPco, markRequestPcoIssued } from '../lib/product-request-link';
 import { poInactivePickRefusal } from './po-gates';
-import { pcoHasDownstream } from '../lib/pco-downstream';
+import { pcoHasDownstream, liveReceivesForPcos, LIVE } from '../lib/pco-downstream';
 import type { Env, Variables } from '../env';
 
 export const purchaseConsignmentOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 purchaseConsignmentOrders.use('*', supabaseAuth);
+purchaseConsignmentOrders.use('*', consignmentAudit(CONSIGNMENT_AUDIT_SPECS.PC_ORDER));
 
 const PCO_IDENTITY_LOCK_COLS = PCO_LOCK_COLS;
 const PCO_IDENTITY_LABELS = PCO_LOCK_LABELS;
@@ -110,18 +112,9 @@ purchaseConsignmentOrders.get('/', async (c) => {
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
   const rows = (data ?? []) as Array<{ id: string } & Record<string, unknown>>;
-  const childIds = new Set<string>();
-  if (rows.length > 0) {
-    const ids = rows.map((r) => r.id);
-    const { data: recvRows } = await supabase
-      .from('purchase_consignment_receives')
-      .select('purchase_consignment_order_id')
-      .in('purchase_consignment_order_id', ids)
-      .neq('status', 'CANCELLED');
-    for (const g of (recvRows ?? []) as Array<{ purchase_consignment_order_id: string | null }>) {
-      if (g.purchase_consignment_order_id) childIds.add(g.purchase_consignment_order_id);
-    }
-  }
+  const recv = await liveReceivesForPcos(supabase, (q) => scopeToCompany(q, c), rows.map((r) => r.id));
+  if (recv.error) return c.json({ error: 'load_failed', reason: recv.error.message }, 500);
+  const childIds = new Set(recv.data.filter((r) => LIVE(r.status)).flatMap((r) => r.pcoIds));
   const purchaseConsignmentOrdersList = rows.map((r) => ({ ...r, has_children: childIds.has(r.id) }));
   return c.json({ purchaseOrders: purchaseConsignmentOrdersList });
 });
@@ -175,10 +168,9 @@ purchaseConsignmentOrders.get('/:id', async (c) => {
   if (headerRes.error) return c.json({ error: 'load_failed', reason: headerRes.error.message }, 500);
   if (!headerRes.data) return c.json({ error: 'not_found' }, 404);
 
-  const { count: childCount } = await supabase.from('purchase_consignment_receives')
-    .select('id', { head: true, count: 'exact' })
-    .eq('purchase_consignment_order_id', id)
-    .neq('status', 'CANCELLED');
+  const recv = await liveReceivesForPcos(supabase, (q) => scopeToCompany(q, c), [id]);
+  if (recv.error) return c.json({ error: 'load_failed', reason: recv.error.message }, 500);
+  const childCount = recv.data.filter((r) => LIVE(r.status)).length;
   /* The product request this order was raised from (owner 2026-10-06), as a
      link the detail page shows. A failed read is said, not shown as "no
      request": the detail would otherwise hide a link that exists. */
@@ -191,7 +183,7 @@ purchaseConsignmentOrders.get('/:id', async (c) => {
   }
   const purchaseConsignmentOrder = {
     ...(headerRes.data as Record<string, unknown>),
-    has_children: (childCount ?? 0) > 0,
+    has_children: childCount > 0,
     productRequest,
   };
 
@@ -225,21 +217,21 @@ purchaseConsignmentOrders.get('/:id/linked', async (c) => {
   if (!owner.data) return c.json({ error: 'not_found' }, 404);
 
   const [recvRes, retRes] = await Promise.all([
-    sb.from('purchase_consignment_receives')
-      .select('id, receive_number, status, received_at')
-      .eq('purchase_consignment_order_id', id)
-      .order('received_at', { ascending: false }),
-    sb.from('purchase_consignment_returns')
+    liveReceivesForPcos(sb, (q) => scopeToCompany(q, c), [id]),
+    scopeToCompany(sb.from('purchase_consignment_returns')
       .select('id, return_number, status, return_date')
-      .eq('pc_order_id', id)
+      .eq('pc_order_id', id), c)
       .order('return_date', { ascending: false }),
   ]);
 
   if (recvRes.error) return c.json({ error: 'load_failed', reason: recvRes.error.message }, 500);
   if (retRes.error)  return c.json({ error: 'load_failed', reason: retRes.error.message  }, 500);
 
+  const receives = recvRes.data
+    .map(({ pcoIds: _p, ...r }) => r)
+    .sort((a, b) => String(b.received_at ?? '').localeCompare(String(a.received_at ?? '')));
   return c.json({
-    receives: recvRes.data ?? [],
+    receives,
     returns:  retRes.data  ?? [],
   });
 });

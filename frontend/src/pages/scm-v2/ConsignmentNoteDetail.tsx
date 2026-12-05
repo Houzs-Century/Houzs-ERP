@@ -3,12 +3,15 @@ import {
   forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
 } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { scmListReturnTo } from '../../lib/scmListReturn';
+import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
+import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import {
-  ArrowLeft, FileText, Pencil, Plus, Printer, Save, Ban, RotateCcw, ChevronDown,
+  ArrowLeft, FileText, Pencil, Plus, Printer, Save, Ban, RotateCcw, ChevronDown, History,
 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { buildVariantSummary, fmtDateOrDash, fmtMoneySen, orderLineIdentity } from '@2990s/shared';
@@ -285,13 +288,19 @@ export const ConsignmentNoteDetail = () => {
   };
   const print = usePrintPreview(deliverPrintPdf);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useSetBreadcrumbs([
+    { label: 'Consignment Notes', to: scmListReturnTo('/scm/consignment-notes') },
+    { label: header?.do_number || id || '' },
+  ]);
+
   if (detail.isPending) {
     return <SkeletonDetailPage />;
   }
   if (detail.isError || !header) {
     return (
       <div className="space-y-4">
-        <Link to="/scm/consignment-notes" className={styles.backBtn}>
+        <Link to={scmListReturnTo('/scm/consignment-notes')} className={styles.backBtn}>
           <ArrowLeft {...ICON} /><span>Back</span>
         </Link>
         <DetailLoadFailure noun="Consignment note" error={detail.isError ? detail.error : null} onRetry={() => void detail.refetch()} retrying={detail.isFetching} />
@@ -321,7 +330,7 @@ export const ConsignmentNoteDetail = () => {
 
   return (
     <div className="space-y-4" style={isCancelled ? { filter: 'grayscale(0.7)' } : undefined}>
-      <PageHeader back
+      <PageHeader back={scmListReturnTo('/scm/consignment-notes')}
         eyebrow="Supply Chain"
         title={`${header.do_number} — ${header.debtor_name}`}
         description={`Date ${fmtDateOrDash(header.do_date)} · ${header.line_count} ${header.line_count === 1 ? 'line' : 'lines'}${header.customer_so_no ? ` · Ref No. ${header.customer_so_no}` : ''}`}
@@ -334,6 +343,13 @@ export const ConsignmentNoteDetail = () => {
           </div>
           <StatusPill docType="do" status={header.status} />
           <RelationshipMapButton type="cdo" id={id} />
+          <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
+            <History {...ICON} /><span>History</span>
+          </Button>
+          {historyOpen && (
+            <DocumentHistoryDrawer doc="CONSIGNMENT_NOTE" id={String(header.id)}
+              label={header.do_number} onClose={() => setHistoryOpen(false)} />
+          )}
           <Button variant="ghost" size="md" onClick={print.openPreview}>
             <Printer size={15} strokeWidth={1.75} /><span>Print PDF</span>
           </Button>

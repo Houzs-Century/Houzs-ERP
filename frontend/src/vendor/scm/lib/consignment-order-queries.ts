@@ -214,59 +214,6 @@ export const useOverrideConsignmentLinePrice = () => {
   });
 };
 
-export type ConsignmentPayment = {
-  id: string;
-  so_doc_no: string;
-  paid_at: string;
-  method: 'merchant' | 'transfer' | 'cash';
-  merchant_provider: string | null;
-  installment_months: number | null;
-  online_type: string | null;
-  approval_code: string | null;
-  amount_sen: number;
-  account_sheet: string | null;
-  collected_by: string | null;
-  collected_by_name: string | null;
-  note: string | null;
-  created_at: string;
-  created_by: string | null;
-};
-
-export const useConsignmentOrderPayments = (docNo: string | null) => useQuery({
-  queryKey: ['consignment-order', docNo, 'payments'],
-  queryFn: () => authedFetch<{ payments: ConsignmentPayment[] }>(`/consignment-orders/${docNo}/payments`).then((r) => r.payments),
-  enabled: Boolean(docNo),
-  staleTime: 2 * 60_000,
-  retry: retryUnlessClientError,
-  retryDelay: 800,
-});
-
-export const useAddConsignmentOrderPayment = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ docNo, idempotencyKey, ...body }: { docNo: string; idempotencyKey?: string } & Record<string, unknown>) =>
-      authedFetch<{ payment: ConsignmentPayment }>(`/consignment-orders/${docNo}/payments`,
-        idempotentInit(idempotencyKey, { method: 'POST', body: JSON.stringify(body) })),
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ['consignment-order', vars.docNo, 'payments'] });
-      qc.invalidateQueries({ queryKey: ['consignment-order', vars.docNo] });
-    },
-  });
-};
-
-export const useDeleteConsignmentOrderPayment = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ docNo, id }: { docNo: string; id: string }) =>
-      authedFetch<{ ok: boolean }>(`/consignment-orders/${docNo}/payments/${id}`, { method: 'DELETE' }),
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ['consignment-order', vars.docNo, 'payments'] });
-      qc.invalidateQueries({ queryKey: ['consignment-order', vars.docNo] });
-    },
-    onError: writeFailedAs('Payment not deleted'),
-  });
-};
-
 export type DebtorSuggestion = {
   debtor_code: string | null;
   debtor_name: string | null;

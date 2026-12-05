@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { normalizePhone } from '../shared/phone';
 import { buildVariantSummary } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
+import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS } from '../lib/consignment-audit';
 import type { Env, Variables } from '../env';
 import { defaultWarehouseId, writeMovements, resolveWarehouseLotBatches, resolveWarehouseLotCosts } from '../lib/inventory-movements';
 import { withReversalRefs } from '../lib/reversal-pairing';
@@ -31,6 +32,7 @@ import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-
 
 export const consignmentReturns = new Hono<{ Bindings: Env; Variables: Variables }>();
 consignmentReturns.use('*', supabaseAuth);
+consignmentReturns.use('*', consignmentAudit(CONSIGNMENT_AUDIT_SPECS.CONSIGNMENT_RETURN));
 
 const HEADER =
   'id, return_number, do_doc_no, consignment_do_id, ' +

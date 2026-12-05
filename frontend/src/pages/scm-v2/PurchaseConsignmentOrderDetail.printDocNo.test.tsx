@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { PurchaseConsignmentOrderDetail } from './PurchaseConsignmentOrderDetail';
 
@@ -67,6 +67,9 @@ vi.mock('../../components/scm-v2/PrintPreviewModal', () => ({
     return { open: false, openPreview: vi.fn(), close: vi.fn(), handlers: {} };
   },
 }));
+vi.mock('./DocumentHistoryDrawer', () => ({
+  DocumentHistoryDrawer: (p: { doc: string; id: string; label: string }) => <div data-testid="history">{`${p.doc}|${p.id}|${p.label}`}</div>,
+}));
 vi.mock('../../vendor/scm/lib/purchase-order-pdf', () => ({
   generatePurchaseOrderPdf: h.genMock,
 }));
@@ -98,5 +101,17 @@ describe('PurchaseConsignmentOrderDetail — Print PDF', () => {
     );
     expect(await screen.findByText('Deliver before noon')).toBeTruthy();
     expect(screen.queryByText(/Cancel reason/i)).toBeNull();
+  });
+
+  it('opens the History trail for this PC Order', async () => {
+    render(
+      <MemoryRouter initialEntries={['/scm/pc-orders/P1']}>
+        <Routes>
+          <Route path="/scm/pc-orders/:id" element={<PurchaseConsignmentOrderDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText('History'));
+    expect(screen.getByTestId('history').textContent).toBe('PC_ORDER|P1|2990-PCR-2610-001');
   });
 });

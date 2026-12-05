@@ -36,6 +36,11 @@ The consignment chain has no invoice document — there is no fact an `INVOICED`
 - Some list tabs (CR's `REFUNDED`, PCR's `CLOSED`, PCT's `COMPLETED`) have no button anywhere that can produce that status — an empty tab does not prove nothing belongs there, it may mean nothing can reach it yet.
 - Before adding Hold or new status automation to any of the six documents, confirm scope with the owner — Delivery Order and Delivery Return themselves have no Hold status either (only the mig-0324 flag columns), so "aligning" consignment alone can create a new mismatch rather than close one.
 
+## History and navigation
+
+- Every successful write on the six documents is recorded in `entity_audit_log` (entity types `CONSIGNMENT_ORDER` keyed by doc_no, `CONSIGNMENT_NOTE`, `CONSIGNMENT_RETURN`, `PC_ORDER`, `PC_RECEIVE`, `PC_RETURN` keyed by id) by one router middleware, `lib/consignment-audit.ts`. It refuses a write up front (409 `audit_trail_unavailable`) when the trail cannot be written. A new handler on these routers is covered automatically.
+- Consignment orders take no deposit (owner 2026-12-05). Do not add a payments section.
+
 ## Where the code is
 
 - `backend/src/scm/routes/consignment-orders.ts`, `consignment-notes.ts`, `consignment-returns.ts` — CO/CN/CR write paths.
