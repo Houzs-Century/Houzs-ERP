@@ -123,6 +123,14 @@ async function readHole(tx, mvtId) {
          AND im.item_code = ${o.item_code} AND im.warehouse_id = ${o.warehouse_id}
        GROUP BY 1, 2`;
     // A GRN can receive several POs; the receipt IN's batch is its PO line's PO, so this line's own PO picks it (owner 2026-12-05).
+    // A posted GRN on the line's own PO that wrote no IN at all: the GR says the goods arrived (owner 2026-12-05), so post the missing receipt at the PO cost.
+    if (ins.every((i) => !(i.q > 0))) {
+      const cost = real.find((g) => g.unit_cost_sen != null)?.unit_cost_sen;
+      if (cost == null) { h.status = "SKIP"; h.reasons.push("posted GRN wrote no IN and the PO line has no unit cost"); return h; }
+      const blank = await bucket(tx, o.warehouse_id, o.item_code, "");
+      h.source = { kind: "unrecorded receipt", cost: n(cost), blankShelf: blank.shelf };
+      h.status = "RECEIVE"; return h;
+    }
     const anyOther = ins.filter((i) => i.vk !== o.vk && i.q > 0);
     const ownPo = anyOther.filter((i) => h.pos.includes(i.batch_no));
     const other = ownPo.length > 0 ? ownPo : anyOther;
@@ -185,7 +193,7 @@ async function applyHole(sql, planned) {
     const srcBefore = h.source.kind === "unrecorded receipt" ? null : await bucket(tx, h.whId, h.item, h.source.vk);
     const docNo = await nextDocNo(tx);
     const why = h.status === "RECEIVE"
-      ? `AutoCount-mirror receipt ${h.grns.join(",")} of ${h.pos.join(",")} never posted stock; DO shipped it`
+      ? `receipt ${h.grns.join(",")} of ${h.pos.join(",")} never posted stock; DO shipped it`
       : `${h.source.kind} ${JSON.stringify(h.source.vk)} held the units ${h.doNo} shipped`;
     const notes = `${NOTE_PREFIX} ${h.doNo} ${h.item} ${N} unit(s): ${why} (repair-dropship-holes.mjs)`;
     const [hdr] = await tx`
