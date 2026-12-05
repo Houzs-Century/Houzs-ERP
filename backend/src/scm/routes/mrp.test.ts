@@ -211,6 +211,15 @@ describe('computeMrp — supply must match demand on the FULL variant key', () =
     expect(row.shortage).toBe(0);
   });
 
+  test('a non-sofa line carries its SO line remark (the customised spec) to MRP', async () => {
+    const chair: Row = { ...demandRed(2), id: 'si-chair', item_code: 'DINING CHAIR', item_group: 'dining', variants: {}, remark: ' 7011 dc-ls ' };
+    const plain: Row = { ...chair, id: 'si-plain', remark: null };
+    const res = await computeMrp(asSb(fakeSb({ ...BASE_TABLES, mfg_sales_order_items: [chair, plain] })), opts);
+    const lines = res.skus.flatMap((s) => s.lines);
+    expect(lines.find((l) => l.soItemId === 'si-chair')?.remark).toBe('7011 dc-ls');
+    expect(lines.find((l) => l.soItemId === 'si-plain')?.remark).toBeNull();
+  });
+
   test('a NULL item_group line keys to "" on BOTH sides, so it matches its own kind and nothing else', async () => {
     const nullGroup: Row = {
       ...demandRed(2), id: 'si-null', doc_no: 'SO-NULL',

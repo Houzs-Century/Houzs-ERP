@@ -195,6 +195,7 @@ const variantKeyOf = (itemGroup: string | null | undefined, variants: unknown): 
 export type MrpLine = {
   soItemId: string;
   soDocNo: string;
+  remark: string | null;
   debtorName: string | null;
   customerState: string | null;
   soDate: string | null;
@@ -1150,6 +1151,7 @@ export async function computeMrp(
         stockQty: fromStock,
         poSupplierId: source === 'po' ? poSupplierId : null,
         poSupplierName: source === 'po' && poSupplierId ? (supplierNameById.get(poSupplierId) ?? null) : null,
+        remark: r.remark?.trim() || null,
         ruleSupplierId: ruleSupplierIdOf(r),
       });
     }
