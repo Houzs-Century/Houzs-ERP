@@ -1,11 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { PurchaseConsignmentOrderDetail } from './PurchaseConsignmentOrderDetail';
 
 const h = vi.hoisted(() => ({
   deliver: null as null | ((a: string) => unknown),
   genMock: vi.fn(),
+  pdfB64: vi.fn(async () => 'UERG'),
+  fetchMock: vi.fn(async () => ({ sent: true, to: 'buy@acme.test', result: null })),
+  notify: vi.fn(),
 }));
 
 const PCO = {
@@ -14,7 +17,7 @@ const PCO = {
   status: 'SUBMITTED',
   has_children: false,
   supplier_id: 'S1',
-  supplier: { id: 'S1', name: 'ACME Supplies', code: 'ACM' },
+  supplier: { id: 'S1', name: 'ACME Supplies', code: 'ACM', email: 'buy@acme.test', email2: 'ops@acme.test' },
   purchase_location_id: 'W1',
   po_date: '2026-10-07',
   expected_at: null,
@@ -55,7 +58,7 @@ vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({
   usePrompt: () => async () => 'test reason',
 }));
 vi.mock('../../vendor/scm/components/NotifyDialog', () => ({
-  useNotify: () => vi.fn(),
+  useNotify: () => h.notify,
 }));
 vi.mock('../../components/scm-v2/ConsignmentRelationshipMap', () => ({
   ConsignmentRelationshipMapButton: () => null,
@@ -72,6 +75,10 @@ vi.mock('./DocumentHistoryDrawer', () => ({
 }));
 vi.mock('../../vendor/scm/lib/purchase-order-pdf', () => ({
   generatePurchaseOrderPdf: h.genMock,
+  purchaseOrderPdfBase64: h.pdfB64,
+}));
+vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
+  authedFetch: h.fetchMock,
 }));
 
 describe('PurchaseConsignmentOrderDetail — Print PDF', () => {
@@ -113,5 +120,39 @@ describe('PurchaseConsignmentOrderDetail — Print PDF', () => {
     );
     fireEvent.click(await screen.findByText('History'));
     expect(screen.getByTestId('history').textContent).toBe('PC_ORDER|P1|2990-PCR-2610-001');
+  });
+
+  it('emails the PC Order to the supplier with the PDF attached', async () => {
+    render(
+      <MemoryRouter initialEntries={['/scm/pc-orders/P1']}>
+        <Routes>
+          <Route path="/scm/pc-orders/:id" element={<PurchaseConsignmentOrderDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText('Send to supplier'));
+    await waitFor(() => expect(h.fetchMock).toHaveBeenCalledTimes(1));
+    const [header, , opts] = h.pdfB64.mock.calls[0]! as unknown as [{ po_number: string }, unknown, { docTitle: string }];
+    expect(header.po_number).toBe('2990-PCR-2610-001');
+    expect(opts.docTitle).toBe('PURCHASE CONSIGNMENT ORDER');
+    const [path, init] = h.fetchMock.mock.calls[0]! as unknown as [string, { method: string; body: string }];
+    expect(path).toBe('/purchase-consignment-orders/P1/send-to-supplier');
+    expect(JSON.parse(init.body)).toEqual({ pdfBase64: 'UERG' });
+    await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sent to supplier' })));
+  });
+
+  it('shows the failure when the send is refused', async () => {
+    h.fetchMock.mockRejectedValueOnce(new Error('This PC Order was just emailed to the supplier.'));
+    render(
+      <MemoryRouter initialEntries={['/scm/pc-orders/P1']}>
+        <Routes>
+          <Route path="/scm/pc-orders/:id" element={<PurchaseConsignmentOrderDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText('Send to supplier'));
+    await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Send failed', body: 'This PC Order was just emailed to the supplier.', tone: 'error',
+    })));
   });
 });

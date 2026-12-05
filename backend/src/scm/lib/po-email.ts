@@ -91,6 +91,17 @@ export function buildPurchaseOrderEmail(
   companyName: string,
   note?: string | null,
 ): { to: string; cc: string[]; subject: string; html: string } | null {
+  return buildSupplierDocumentEmail(row, companyName, note ?? null, { docTypeLabel: 'Purchase Order', noLabel: 'PO No.' });
+}
+
+/** The same supplier email for any purchase document (PO, PC Order): one
+ *  recipient rule, one layout, the document's own label. */
+export function buildSupplierDocumentEmail(
+  row: PoEmailRow,
+  companyName: string,
+  note: string | null,
+  label: { docTypeLabel: string; noLabel: string },
+): { to: string; cc: string[]; subject: string; html: string } | null {
   /* To = Email, Cc = Email 2 / Email 3 (owner 2026-11-09) — the rule is
      shared/supplier-emails.ts, which the PO page's confirm also reads. */
   const recipients = resolvePoRecipients(row.supplier);
@@ -104,13 +115,13 @@ export function buildPurchaseOrderEmail(
   return {
     to,
     cc,
-    subject: `${companyName} — Purchase Order ${docNo}`,
+    subject: `${companyName} — ${label.docTypeLabel} ${docNo}`,
     html: documentEmailHtml({
-      docTypeLabel: 'Purchase Order',
+      docTypeLabel: label.docTypeLabel,
       docNo,
       recipientName: row.supplier?.name ?? 'Supplier',
       rows: [
-        { label: 'PO No.', value: docNo },
+        { label: label.noLabel, value: docNo },
         { label: 'Date', value: fmtDate(row.po_date) },
         { label: 'Total', value: `${currency} ${total}` },
       ],

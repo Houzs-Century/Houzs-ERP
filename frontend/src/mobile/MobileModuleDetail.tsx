@@ -626,16 +626,7 @@ const DOC_MODULES: Record<string, DocMap> = {
       ["Ref No.", firstOf(h.ref, h.po_doc_no)],
       ["Salesperson", firstOf(h.agent)],
     ],
-    stats: (h) => {
-      const totalSen = Number(h.local_total_sen ?? 0);
-      const paidSen = Number(h.paid_sen ?? 0);
-      const bal = Math.max(0, (Number.isFinite(totalSen) ? totalSen : 0) - (Number.isFinite(paidSen) ? paidSen : 0));
-      return [
-        ["Total", money(h.local_total_sen), "var(--ink)"],
-        ["Paid", money(h.paid_sen), "#2f8a5b"],
-        ["Balance", money(bal), bal > 0 ? "#a16a2e" : "var(--ink)"],
-      ];
-    },
+    stats: (h) => [["Total", money(h.local_total_sen), "var(--ink)"]],
     line: (it) => {
       const { primary } = lineIdentity({
         code: it.item_code,
