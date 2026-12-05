@@ -2,6 +2,7 @@
 import { documentEmailHtml } from '../../services/email';
 import { fmtDate } from '../shared/format';
 import { isValidEmailAddress, resolvePoRecipients } from '../shared/supplier-emails';
+import { SENDABLE_PO_STATUSES } from '../../../../shared/src/vendor/scm/lib/po-status';
 
 export const PO_ATTACHMENT_CAP_BYTES = 5 * 1024 * 1024;
 
@@ -131,11 +132,7 @@ export function buildSupplierDocumentEmail(
   };
 }
 
-const SENDABLE_PO_STATUSES: ReadonlySet<string> = new Set([
-  'SUBMITTED',
-  'PARTIALLY_RECEIVED',
-  'RECEIVED',
-]);
+
 
 export function poSendRefusalForStatus(status: string | null | undefined): string | null {
   const s = String(status ?? '').toUpperCase();

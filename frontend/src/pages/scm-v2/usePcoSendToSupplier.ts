@@ -4,7 +4,7 @@ import { resolvePoRecipients, type SupplierEmails } from '../../vendor/shared/su
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 
-export const PCO_SENDABLE_STATUSES: ReadonlySet<string> = new Set(['SUBMITTED', 'PARTIALLY_RECEIVED', 'RECEIVED']);
+export { SENDABLE_PO_STATUSES as PCO_SENDABLE_STATUSES } from '../../../../shared/src/vendor/scm/lib/po-status';
 
 type PdfFn = typeof import('../../vendor/scm/lib/purchase-order-pdf').purchaseOrderPdfBase64;
 type PdfHeader = Parameters<PdfFn>[0];
