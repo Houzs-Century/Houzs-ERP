@@ -118,26 +118,23 @@ mfgSalesOrders.get('/mine', async (c) => {
   }
 
   const paidLedgerByDoc = new Map<string, number>();
-  const depositInLedger = new Set<string>();
   if (docNos.length > 0) {
-    const { data: payRows } = await chunkIn<{ so_doc_no: string; amount_sen: number; is_deposit?: boolean | null }>(docNos, (batch, from, to) => sb
+    const { data: payRows } = await chunkIn<{ so_doc_no: string; amount_sen: number }>(docNos, (batch, from, to) => sb
       .from('mfg_sales_order_payments')
-      .select('so_doc_no, amount_sen, is_deposit')
+      .select('so_doc_no, amount_sen')
       .in('so_doc_no', batch).order('so_doc_no').range(from, to));
     for (const p of payRows) {
       paidLedgerByDoc.set(p.so_doc_no, (paidLedgerByDoc.get(p.so_doc_no) ?? 0) + (p.amount_sen ?? 0));
-      if (p.is_deposit) depositInLedger.add(p.so_doc_no);
     }
   }
 
   const salesOrders = rows.map((r) => {
     const docNo = r.doc_no ?? '';
-    const deposit = typeof r.deposit_sen === 'number' ? r.deposit_sen : 0;
     const ledger = paidLedgerByDoc.get(docNo) ?? 0;
     const soItems = itemsByDoc.get(docNo) ?? [];
     return {
       ...r,
-      paid_sen_total: (depositInLedger.has(docNo) ? 0 : deposit) + ledger,
+      paid_sen_total: ledger,
       items: soItems,
     };
   });

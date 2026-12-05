@@ -135,7 +135,7 @@ AutoCount and integrations
 - The customer reference goes to AutoCount `Ref` (`ref`, else `customer_so_no`), never to `UDF_ToPONo`.
 - The Processing Date goes out as UDF `PDate` (`SO_PROCESSING_DATE_AC_UDF`). Never rename it.
 - A payment sends only `UDF.BALANCE` / `UDF.PAYEMENT` (`enqueueSoPaymentEdit`, `lib/ac-so-payment-edit.ts`). AutoCount is push-only.
-- Balance = `soBalanceSen` (`shared/so-outstanding.ts`): `total_revenue_sen` if > 0, else `local_total_sen`, minus paid; it can be negative. The write-back clamps it at 0.
+- Balance = `soBalanceSen` (`shared/so-outstanding.ts`): `total_revenue_sen` if > 0, else `local_total_sen`, minus paid; it can be negative. The write-back clamps it at 0. Paid = the payment rows only: the header `deposit_sen` is the deposit the order was written with ("Expected deposit" on the PDF), never money received.
 - Create returns `acNotSent` problems when the AutoCount write-back refuses the order (dialog: `vendor/scm/lib/ac-not-sent.tsx`). Mobile, POS and DRAFT -> live don't show it yet.
 - `enqueueSoCreate` turns a `MissingLocationError` into a `skipped` outbox row.
 - The 2990 receiver `POST /api/sync/so-mirror` (`routes/so-mirror.ts`, shared secret) imports each order once. An existing doc returns 200 `skipped_existing`; a delete of an existing doc returns 200 `refused_delete`. Every refusal is a 200. Declines are recorded in `scm.so_mirror_skips`.

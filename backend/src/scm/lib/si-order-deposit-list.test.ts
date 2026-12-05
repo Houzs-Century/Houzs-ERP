@@ -183,13 +183,13 @@ describe('stampOrderDeposit', () => {
     expect(rows[1]!.so_deposit_applied_sen).toBe(140_000);
   });
 
-  test('the LEGACY header deposit reaches the list too', async () => {
+  test('a header deposit_sen with no payment row is not collected money', async () => {
     const store = twoInvoiceOrder();
     store.payments = [];
     store.orders[0]!.deposit_sen = 200_000;
     const rows = [{ id: 'si-1', so_doc_no: 'HC-SO-2608-006' }] as Array<Record<string, unknown>>;
     await stampOrderDeposit(fakeSb(store), rows, 1);
-    expect(rows[0]!.so_deposit_applied_sen).toBe(200_000);
+    expect(rows[0]!.so_deposit_applied_sen ?? 0).toBe(0);
   });
 
   test('an empty page reads nothing', async () => {

@@ -106,20 +106,11 @@ export async function readSoOutstandingSen(
   if (!(total > 0)) return null;
   const rows = await readOrThrow('mfg_sales_order_payments',
     sb.from('mfg_sales_order_payments')
-      .select('amount_sen, is_deposit')
+      .select('amount_sen')
       .eq('so_doc_no', String(h.doc_no ?? '')));
   let ledgerPaidSen = 0;
-  let depositInLedger = false;
-  for (const p of (rows ?? []) as Array<{ amount_sen?: number | null; is_deposit?: boolean | null }>) {
-    ledgerPaidSen += Number(p.amount_sen ?? 0);
-    if (p.is_deposit) depositInLedger = true;
-  }
-  return soOutstandingSen({
-    totalRevenueSen: total,
-    headerDepositSen: Number(h.deposit_sen ?? 0),
-    ledgerPaidSen,
-    depositInLedger,
-  });
+  for (const p of (rows ?? []) as Array<{ amount_sen?: number | null }>) ledgerPaidSen += Number(p.amount_sen ?? 0);
+  return soOutstandingSen({ totalRevenueSen: total, ledgerPaidSen });
 }
 
 /**
