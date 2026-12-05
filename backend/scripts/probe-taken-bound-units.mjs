@@ -54,7 +54,7 @@ try {
       const batches = [...new Set(lots.map((l) => l.batch_no).filter(Boolean))];
       for (const bn of batches) {
         const pl = await tx`
-          SELECT pi.line_no, pi.qty::int AS qty, coalesce(pi.received_qty, 0)::int AS rcv, pi.variant_key AS pvk,
+          SELECT pi.line_no, pi.qty::int AS qty, coalesce(pi.received_qty, 0)::int AS rcv,
                  s.doc_no, s.line_no AS sl, s.qty::int AS sq, s.stock_status, s.stock_qty_ready::int AS ready, s.allocated_batch_no,
                  coalesce(s.cancelled, false) AS cx, so.status AS so_status, s.item_group,
                  (SELECT string_agg(d.do_number || ' ' || coalesce(d.status::text, '-') || ' x' || di.qty::int, '; ')
@@ -66,7 +66,7 @@ try {
             LEFT JOIN scm.mfg_sales_order_items s ON s.id = pi.so_item_id
             LEFT JOIN scm.mfg_sales_orders so ON so.doc_no = s.doc_no AND so.company_id = ${C}
            WHERE po.po_number = ${bn} AND po.company_id = ${C} AND pi.item_code = ${b.item}`;
-        for (const p of pl) console.log(`  PO ${bn} L${p.line_no} qty ${p.qty} rcv ${p.rcv} pvk ${p.pvk ?? "-"} -> SO ${p.doc_no ?? "(stock)"} L${p.sl ?? "-"} qty ${p.sq ?? "-"} ${p.so_status ?? "-"} cx ${p.cx} grp ${p.item_group ?? "-"} status ${p.stock_status ?? "-"}/${p.ready ?? "-"}/${p.allocated_batch_no ?? "-"} DOs: ${p.dos ?? "none"}${p.allocs ? ` allocs ${p.allocs}` : ""}`);
+        for (const p of pl) console.log(`  PO ${bn} L${p.line_no} qty ${p.qty} rcv ${p.rcv} -> SO ${p.doc_no ?? "(stock)"} L${p.sl ?? "-"} qty ${p.sq ?? "-"} ${p.so_status ?? "-"} cx ${p.cx} grp ${p.item_group ?? "-"} status ${p.stock_status ?? "-"}/${p.ready ?? "-"}/${p.allocated_batch_no ?? "-"} DOs: ${p.dos ?? "none"}${p.allocs ? ` allocs ${p.allocs}` : ""}`);
       }
       const bal = await tx`SELECT coalesce(variant_key, '') AS vk, sum(qty)::int AS q FROM scm.inventory_balances
                             WHERE company_id = ${C} AND warehouse_id = ${wh.id} AND item_code = ${b.item}
@@ -105,7 +105,7 @@ try {
              (SELECT string_agg(d.do_number || ' ' || coalesce(d.status::text, '-') || ' x' || di.qty::int, '; ')
                 FROM scm.delivery_order_items di JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
                WHERE di.so_item_id = s.id) AS dos,
-             (SELECT string_agg(po.po_number || ' L' || pi.line_no || ' qty ' || pi.qty::int || ' rcv ' || coalesce(pi.received_qty, 0)::int || ' pvk ' || coalesce(pi.variant_key, '-'), '; ')
+             (SELECT string_agg(po.po_number || ' L' || pi.line_no || ' qty ' || pi.qty::int || ' rcv ' || coalesce(pi.received_qty, 0)::int, '; ')
                 FROM scm.purchase_order_items pi JOIN scm.purchase_orders po ON po.id = pi.purchase_order_id
                WHERE pi.so_item_id = s.id) AS own_po
         FROM scm.mfg_sales_order_items s
