@@ -792,6 +792,11 @@ export type SendDeliveryMessagesResult = {
   /* Sent orders whose Delivery Message Status the server could not move to its
      "Done X" (HC-0164) - e.g. 'lease' while someone has the SO open in the editor. */
   statusNotMoved?: Array<{ docNo: string; reason: string }>;
+  /* Co-delivered siblings the server folded in that the board had NOT shown the
+     operator (the safeguard's backstop, owner 2026-12-03) — surfaced so a send
+     that quietly grew is never a surprise. Empty / absent in the normal case
+     where the board already listed every sibling. */
+  autoIncluded?: Array<{ docNo: string; phone: string }>;
 };
 export type SendMessageKind =
   | 'delivery' | 'amend'
@@ -802,8 +807,37 @@ export type SendMessageKind =
 export type SendDeliveryMessagesBody = {
   docNos: string[];
   kind?: SendMessageKind;
+  /* Co-delivered siblings the operator unticked in the Send Now preview. A
+     delivery send folds in same-date siblings as a backstop; a doc listed here
+     is left out, so the opt-out wins (owner 2026-12-03). */
+  excludeDocNos?: string[];
   driverInfo?: { driverName: string; driverContact: string; driverIc: string; carPlate: string; deliveryTime: string };
 };
+
+/* One co-delivered order of a ticked customer — same phone + company, same
+   effective delivery date, not yet sent its own delivery opener — that the
+   operator did NOT tick. The Send Now preview lists these default-included
+   (owner 2026-12-03). */
+export type CoDeliverySibling = {
+  so_doc_no: string;
+  phone: string;
+  debtor_name: string;
+  branding: string;
+  ref: string;
+  company_id: number | null;
+  effective_date: string;
+  delivery_message_status: string | null;
+};
+export function useCoDeliverySiblings(docNos: string[], enabled: boolean) {
+  const key = [...docNos].sort().join(',');
+  return useQuery({
+    queryKey: ['delivery-messages', 'cosiblings', key],
+    enabled: enabled && docNos.length > 0,
+    queryFn: () => authedFetch<{ siblings: CoDeliverySibling[] }>(`/delivery-messages/cosiblings`, {
+      method: 'POST', body: JSON.stringify({ docNos }),
+    }),
+  });
+}
 const ASSR_ROW_KEY_RE = /#(customer_pickup|inspection|delivery)$/;
 export function useSendDeliveryMessages() {
   const qc = useQueryClient();
