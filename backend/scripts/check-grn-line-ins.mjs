@@ -24,9 +24,9 @@ try {
     if (!g) { console.log(`${no}: not found`); continue; }
     console.log(`\n${g.grn_number} status=${g.status} company=${g.company_id} wh=${g.wh} mirror=${g.mirror}`);
     const lines = await sql`
-      SELECT gi.id, gi.item_code, gi.qty_received, gi.po_item_id, p.po_number
+      SELECT gi.id, gi.item_code, gi.qty_received, gi.purchase_order_item_id, p.po_number
         FROM scm.grn_items gi
-        LEFT JOIN scm.purchase_order_items pi ON pi.id = gi.po_item_id
+        LEFT JOIN scm.purchase_order_items pi ON pi.id = gi.purchase_order_item_id
         LEFT JOIN scm.purchase_orders p ON p.id = pi.purchase_order_id
        WHERE gi.grn_id = ${g.id} ORDER BY gi.item_code`;
     for (const l of lines) console.log(`  line ${l.item_code} qty ${l.qty_received} po ${l.po_number ?? "-"}`);
