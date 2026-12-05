@@ -19,10 +19,13 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { scmListReturnTo } from '../../lib/scmListReturn';
+import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
+import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import {
-  ArrowLeft, Pencil, Printer, Trash2, Save, Ban, ChevronDown,
+  ArrowLeft, Pencil, Printer, Trash2, Save, Ban, ChevronDown, History,
 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { buildVariantSummary, fmtDateOrDash, fmtSen } from '@2990s/shared';
@@ -182,13 +185,19 @@ export const PurchaseConsignmentReturnDetail = () => {
   };
   const print = usePrintPreview(deliverPrintPdf);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useSetBreadcrumbs([
+    { label: 'PC Returns', to: scmListReturnTo('/scm/purchase-consignment-returns') },
+    { label: pr?.return_number || id || '' },
+  ]);
+
   if (detail.isPending) {
     return <SkeletonDetailPage />;
   }
   if (detail.isError || !pr) {
     return (
       <div className="space-y-4">
-        <Link to="/scm/purchase-consignment-returns" className={styles.backBtn}>
+        <Link to={scmListReturnTo('/scm/purchase-consignment-returns')} className={styles.backBtn}>
           <ArrowLeft {...ICON} />
           <span>Back</span>
         </Link>
@@ -268,7 +277,7 @@ export const PurchaseConsignmentReturnDetail = () => {
 
   return (
     <div className="space-y-4">
-      <PageHeader back
+      <PageHeader back={scmListReturnTo('/scm/purchase-consignment-returns')}
         eyebrow="Procurement"
         title={`${pr.return_number} — ${pr.supplier?.name ?? pr.supplier?.code ?? '—'}`}
         actions={
@@ -279,6 +288,13 @@ export const PurchaseConsignmentReturnDetail = () => {
             </div>
             <StatusPill docType="pr" status={pr.status} />
             <RelationshipMapButton type="pcrn" id={pr.id} />
+            <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
+              <History {...ICON} /><span>History</span>
+            </Button>
+            {historyOpen && (
+              <DocumentHistoryDrawer doc="PC_RETURN" id={String(pr.id)}
+                label={pr.return_number} onClose={() => setHistoryOpen(false)} />
+            )}
             <Button variant="ghost" size="md" onClick={print.openPreview}>
               <Printer {...ICON} /><span>Print PDF</span>
             </Button>

@@ -122,3 +122,46 @@ export const STOCK_ADJUSTMENT_AUDIT_LABELS: AuditLabelDictionary = {
   fields: { ...STOCK_ADJUSTMENT_FIELDS, unitCostSen: 'Unit cost' },
   moneyFields: new Set(['unitCostSen']),
 };
+
+
+const consignmentActions = (noun: string): Record<string, string> => ({
+  CREATE: `Created ${noun}`,
+  UPDATE: 'Updated details',
+  POST:   'Posted',
+  CANCEL: `Cancelled ${noun}`,
+});
+
+const CONSIGNMENT_FIELDS: Record<string, string> = {
+  status: 'Status', notes: 'Remark', note: 'Remark', remark: 'Remark',
+  supplier_id: 'Supplier', purchase_location_id: 'Purchase location', warehouse_id: 'Warehouse',
+  expected_at: 'Expected delivery', po_date: 'Order date', so_date: 'Order date', do_date: 'Note date',
+  return_date: 'Return date', received_at: 'Received date', cancel_reason: 'Cancel reason',
+  debtor_code: 'Customer code', debtor_name: 'Customer', customer_delivery_date: 'Delivery date',
+};
+
+const CONSIGNMENT_MONEY = new Set([
+  'subtotal_sen', 'tax_sen', 'total_sen', 'local_total_sen', 'balance_sen', 'paid_sen',
+  'refund_sen', 'unit_price_sen', 'discount_sen', 'line_total_sen', 'line_refund_sen',
+]);
+
+const consignmentFieldLabel = (field: string): string | undefined => {
+  const at = field.indexOf(' · ');
+  if (at < 0) return undefined;
+  const col = field.slice(at + 3);
+  const nice = CONSIGNMENT_FIELDS[col] ?? col.replace(/_sen$/, '').replace(/_/g, ' ');
+  return `${field.slice(0, at)} · ${nice}`;
+};
+
+const consignmentLabels = (noun: string): AuditLabelDictionary => ({
+  actions: consignmentActions(noun),
+  fields: CONSIGNMENT_FIELDS,
+  moneyFields: CONSIGNMENT_MONEY,
+  fallbackFieldLabel: consignmentFieldLabel,
+});
+
+export const CONSIGNMENT_ORDER_AUDIT_LABELS = consignmentLabels('consignment order');
+export const CONSIGNMENT_NOTE_AUDIT_LABELS = consignmentLabels('consignment note');
+export const CONSIGNMENT_RETURN_AUDIT_LABELS = consignmentLabels('consignment return');
+export const PC_ORDER_AUDIT_LABELS = consignmentLabels('PC order');
+export const PC_RECEIVE_AUDIT_LABELS = consignmentLabels('PC receive');
+export const PC_RETURN_AUDIT_LABELS = consignmentLabels('PC return');

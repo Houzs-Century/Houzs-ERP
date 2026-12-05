@@ -27,8 +27,11 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { scmListReturnTo } from '../../lib/scmListReturn';
+import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
+import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import {
-  ArrowLeft, Copy, Pencil, Plus, Printer, Save, Ban, ChevronDown,
+  ArrowLeft, Copy, Pencil, Plus, Printer, Save, Ban, ChevronDown, History,
 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { formatPhone } from '@2990s/shared/phone';
@@ -256,13 +259,19 @@ export const PurchaseConsignmentOrderDetail = () => {
   };
   const print = usePrintPreview(deliverPrintPdf);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useSetBreadcrumbs([
+    { label: 'PC Orders', to: scmListReturnTo('/scm/purchase-consignment-orders') },
+    { label: pcNo || id || '' },
+  ]);
+
   if (detail.isPending) {
     return <SkeletonDetailPage />;
   }
   if (detail.isError || !po) {
     return (
       <div className="space-y-4">
-        <Link to="/scm/purchase-consignment-orders" className={styles.backBtn}>
+        <Link to={scmListReturnTo('/scm/purchase-consignment-orders')} className={styles.backBtn}>
           <ArrowLeft {...ICON} />
           <span>Back</span>
         </Link>
@@ -447,7 +456,7 @@ export const PurchaseConsignmentOrderDetail = () => {
 
   return (
     <div className="space-y-4">
-      <PageHeader back
+      <PageHeader back={scmListReturnTo('/scm/purchase-consignment-orders')}
         eyebrow="Procurement"
         title={`${pcNo} — ${po.supplier?.name ?? po.supplier?.code ?? '—'}`}
         actions={
@@ -458,6 +467,13 @@ export const PurchaseConsignmentOrderDetail = () => {
             </div>
             <StatusPill docType="po" status={po.status} />
             <RelationshipMapButton type="pco" id={po.id} />
+            <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
+              <History {...ICON} /><span>History</span>
+            </Button>
+            {historyOpen && (
+              <DocumentHistoryDrawer doc="PC_ORDER" id={String(po.id)}
+                label={pcNo} onClose={() => setHistoryOpen(false)} />
+            )}
             <Button variant="ghost" size="md"
               onClick={() => navigate(`/scm/purchase-consignment-orders/new?copyFrom=${po.id}`)}>
               <Copy {...ICON} /><span>Copy as new</span>
