@@ -34,8 +34,9 @@ import { scmListReturnTo } from '../../lib/scmListReturn';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import {
-  ArrowLeft, Copy, Pencil, Plus, Printer, Save, Ban, ChevronDown, History,
+  ArrowLeft, Copy, Pencil, Plus, Printer, Save, Ban, ChevronDown, History, Mail,
 } from 'lucide-react';
+import { usePcoSendToSupplier, PCO_SENDABLE_STATUSES } from './usePcoSendToSupplier';
 import { Button } from '@2990s/design-system';
 import { formatPhone } from '@2990s/shared/phone';
 import { buildVariantSummary, fmtDateOrDash, fmtMoneySen } from '@2990s/shared';
@@ -261,6 +262,10 @@ export const PurchaseConsignmentOrderDetail = () => {
       .catch((e) => notify({ title: 'PDF generation failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' }));
   };
   const print = usePrintPreview(deliverPrintPdf);
+  const emailSupplier = usePcoSendToSupplier(
+    po, pcNo, items,
+    warehousesForLines.find((w) => w.id === po?.purchase_location_id)?.code ?? null,
+  );
 
   const [historyOpen, setHistoryOpen] = useState(false);
   useSetBreadcrumbs([
@@ -497,6 +502,11 @@ export const PurchaseConsignmentOrderDetail = () => {
               ]}
               {...print.handlers}
             />
+            {PCO_SENDABLE_STATUSES.has(po.status) && (
+              <Button variant="ghost" size="md" onClick={() => void emailSupplier.send()} disabled={emailSupplier.sending}>
+                <Mail {...ICON} /><span>{emailSupplier.sending ? 'Sending...' : 'Send to supplier'}</span>
+              </Button>
+            )}
             {(po.status === 'SUBMITTED' || po.status === 'PARTIALLY_RECEIVED') && (
               <Button variant="ghost" size="md"
                 onClick={async () => {

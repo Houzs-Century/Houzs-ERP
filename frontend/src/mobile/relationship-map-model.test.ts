@@ -27,11 +27,17 @@ describe("identity wording (one-product rule — lockstep with the desktop maps)
 });
 
 describe("flowAnchorForModule (which mobile details offer a map)", () => {
-  it("maps the four document modules and nothing else", () => {
+  it("maps the document and consignment modules and nothing else", () => {
     expect(flowAnchorForModule("mfg-purchase-orders")).toBe("po");
     expect(flowAnchorForModule("grns")).toBe("grn");
     expect(flowAnchorForModule("purchase-invoices")).toBe("pi");
     expect(flowAnchorForModule("delivery-orders-mfg")).toBe("do");
+    expect(flowAnchorForModule("consignment-orders")).toBe("cso");
+    expect(flowAnchorForModule("consignment-notes")).toBe("cdo");
+    expect(flowAnchorForModule("consignment-returns")).toBe("cdr");
+    expect(flowAnchorForModule("purchase-consignment-orders")).toBe("pco");
+    expect(flowAnchorForModule("purchase-consignment-receives")).toBe("pcr");
+    expect(flowAnchorForModule("purchase-consignment-returns")).toBe("pcrn");
     expect(flowAnchorForModule("sales-invoices")).toBeNull();
     expect(flowAnchorForModule("inventory")).toBeNull();
   });

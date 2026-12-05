@@ -61,6 +61,11 @@ import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
 import { loadRequestForPco, markRequestPcoIssued } from '../lib/product-request-link';
 import { poInactivePickRefusal } from './po-gates';
 import { pcoHasDownstream, liveReceivesForPcos, LIVE } from '../lib/pco-downstream';
+import { buildSupplierDocumentEmail, poEmailDocNo, poReplyTo, validatePoAttachment, poSendRefusalForStatus, PO_RESEND_WINDOW_MS, type PoEmailRow } from '../lib/po-email';
+import { resolvePoRecipients } from '../shared/supplier-emails';
+import { sendEmail, isChannelEnabled } from '../../services/email';
+import { getBrandingForCompany } from '../../services/branding';
+import { recordEntityAudit, compactChanges, fieldChange } from '../lib/entity-audit';
 import type { Env, Variables } from '../env';
 
 export const purchaseConsignmentOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -632,6 +637,108 @@ export const cancelPurchaseConsignmentOrderHandler = async (c: any) => {
   return c.json({ purchaseConsignmentOrder: after ?? { id, status: 'CANCELLED' } });
 };
 purchaseConsignmentOrders.patch('/:id/cancel', cancelPurchaseConsignmentOrderHandler);
+
+/* Email the PC Order to the supplier (owner 2026-12-05: consignment behaves like
+   PO). Same recipients, PDF check and channel as the PO send; the PDF is
+   rendered in the browser. There is no sent-at column on this table, so the
+   resend guard reads the last SEND row of the History trail. */
+purchaseConsignmentOrders.post('/:id/send-to-supplier', async (c) => {
+  const id = c.req.param('id');
+  const sb = c.get('supabase');
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+
+  let body: { pdfBase64?: unknown; message?: unknown } = {};
+  try { body = (await c.req.json()) as typeof body; } catch { body = {}; }
+
+  if (!(await isChannelEnabled(c.env, 'purchase_order'))) {
+    return c.json({ error: 'channel_off', message: 'The purchase-order email channel is off. Turn it on in email settings to send.' }, 409);
+  }
+
+  const { data: pco, error } = await scopeToCompanyId(sb
+    .from('purchase_consignment_orders')
+    .select('id, pc_number, status, total_sen, currency, po_date, company_id, supplier:suppliers(name, email, email2, email3)')
+    .eq('id', id), co.companyId)
+    .maybeSingle();
+  if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
+  if (!pco) return c.json(NOT_THIS_COMPANY, 404);
+  const head = pco as unknown as Omit<PoEmailRow, 'po_number' | 'revision'> & { pc_number: string | null; company_id: number | null };
+  const row: PoEmailRow = { ...head, po_number: head.pc_number, revision: null };
+
+  if (String(row.status ?? '').toUpperCase() === 'CANCELLED') {
+    return c.json({ error: 'not_sendable', message: 'This PC Order is cancelled, so it cannot be emailed to the supplier.' }, 409);
+  }
+  if (poSendRefusalForStatus(row.status)) {
+    return c.json({ error: 'not_sendable', message: `A PC Order in ${row.status ?? 'this'} status cannot be emailed to a supplier.` }, 409);
+  }
+
+  const recipients = resolvePoRecipients(row.supplier);
+  if (!recipients.ok && recipients.error === 'no_supplier_email') {
+    return c.json({ error: 'no_supplier_email', message: 'This supplier has no email address on file.' }, 400);
+  }
+  if (!recipients.ok) {
+    return c.json({ error: 'bad_supplier_email',
+      message: `The supplier's email address (${recipients.address}) is not a valid address. Fix it on the supplier record, then send again.` }, 400);
+  }
+  const supplierEmail = [recipients.to, ...recipients.cc].join(', ');
+
+  const docNo = poEmailDocNo(row);
+  const attachmentCheck = validatePoAttachment(body.pdfBase64, docNo);
+  if (!attachmentCheck.ok) return c.json({ error: 'bad_attachment', message: attachmentCheck.message }, 400);
+
+  const since = new Date(Date.now() - PO_RESEND_WINDOW_MS).toISOString();
+  const { data: recent, error: recentErr } = await scopeToCompanyId(sb
+    .from('entity_audit_log')
+    .select('id')
+    .eq('entity_type', 'PC_ORDER')
+    .eq('entity_id', id)
+    .eq('action', 'SEND')
+    .gte('created_at', since), co.companyId)
+    .limit(1);
+  if (recentErr) return c.json({ error: 'load_failed', reason: recentErr.message }, 500);
+  if ((recent ?? []).length > 0) {
+    return c.json({ error: 'already_sending', message: 'This PC Order was just emailed to the supplier. Wait a moment before sending it again.' }, 409);
+  }
+
+  const branding = await getBrandingForCompany(c.env, head.company_id ?? null);
+  const note = typeof body.message === 'string' ? body.message : null;
+  const msg = buildSupplierDocumentEmail(row, branding.companyName, note, { docTypeLabel: 'Purchase Consignment Order', noLabel: 'PC Order No.' });
+  if (!msg) return c.json({ error: 'no_supplier_email', message: 'This supplier has no usable email address on file.' }, 400);
+
+  const res = await sendEmail(c.env, {
+    to: msg.to,
+    cc: msg.cc.length ? msg.cc : null,
+    subject: msg.subject,
+    html: msg.html,
+    replyTo: poReplyTo(c.get('houzsUser')),
+    purpose: 'purchase_order',
+    refType: 'purchase_consignment_order',
+    companyCode: head.company_id != null ? String(head.company_id) : null,
+    attachments: attachmentCheck.attachment ? [attachmentCheck.attachment] : undefined,
+    outboxRetry: attachmentCheck.attachment == null,
+  });
+
+  await recordEntityAudit(sb, {
+    entityType: 'PC_ORDER',
+    entityId: id,
+    entityDocNo: row.po_number ?? null,
+    action: 'SEND',
+    actor: c.get('houzsUser'),
+    companyId: co.companyId,
+    statusSnapshot: row.status ?? null,
+    fieldChanges: compactChanges([
+      fieldChange('emailedTo', null, supplierEmail),
+      fieldChange('emailStatus', null, res.status),
+      fieldChange('emailAttachment', null, attachmentCheck.attachment ? 'PDF' : 'summary only'),
+      ...(res.status === 'sent' ? [] : [fieldChange('emailError', null, res.reason ?? null)]),
+    ]),
+    note: res.status === 'sent'
+      ? `PC Order emailed to ${supplierEmail}`
+      : `PC Order email to ${supplierEmail} did not go out`,
+  });
+
+  return c.json({ sent: res.status === 'sent', result: res, to: supplierEmail });
+});
 
 /* ── Delete: REMOVED (owner rule, 2026-08-11) ──────────────────────────────
    There was a DELETE /:id here that hard-purged a CANCELLED PC Order — the
