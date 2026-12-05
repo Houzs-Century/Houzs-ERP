@@ -1121,19 +1121,15 @@ mfgSalesOrders.get('/:docNo', async (c) => {
   const debtorCode = (h.data as { debtor_code?: string | null }).debtor_code ?? null;
   const customerCreditSen = debtorCode ? await getCustomerCreditBalance(sb, debtorCode, activeCompanyId(c) ?? null) : 0;
   let paidLedgerSen = 0;
-  let depositInLedger = false;
   {
     const { data: payRows, error: payErr } = await sb
       .from('mfg_sales_order_payments')
-      .select('amount_sen, is_deposit')
+      .select('amount_sen')
       .eq('so_doc_no', docNo);
     if (payErr) return c.json(readFailure('so_payments', payErr), 500);
-    for (const p of payRows as Array<{ amount_sen: number; is_deposit?: boolean | null }>) {
-      paidLedgerSen += p.amount_sen ?? 0;
-      if (p.is_deposit) depositInLedger = true;
-    }
+    for (const p of payRows as Array<{ amount_sen: number }>) paidLedgerSen += p.amount_sen ?? 0;
   }
-  const paidInputs = soPaidInputsOf(h.data as Record<string, unknown>, paidLedgerSen, depositInLedger);
+  const paidInputs = soPaidInputsOf(h.data as Record<string, unknown>, paidLedgerSen);
   const paidSenTotal = soPaidSen(paidInputs);
   const amendDateLocked = soProcessingLocked(
     h.data as { processing_date?: string | null; status: string | null },

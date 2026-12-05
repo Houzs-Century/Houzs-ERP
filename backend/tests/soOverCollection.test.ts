@@ -33,9 +33,7 @@ import { soPaidSen, soBalanceSen, soOutstandingSen } from '../src/scm/shared/so-
 const order = {
   totalRevenueSen: 400_000,
   localTotalSen: 400_000,
-  headerDepositSen: 0,
   ledgerPaidSen: 0,
-  depositInLedger: false,
 };
 
 describe('the signed balance a human is shown', () => {
@@ -56,18 +54,13 @@ describe('the signed balance a human is shown', () => {
     expect(soBalanceSen({ ...order, ledgerPaidSen: 400_001 })).toBe(-1);
   });
 
-  /* A legacy header deposit is still money received, so it still drives the
-     balance negative — the deposit rule and the sign rule compose. */
-  test('a legacy header deposit over-collects too', () => {
-    const legacyDeposit = { ...order, headerDepositSen: 425_000, depositInLedger: false };
-    expect(soPaidSen(legacyDeposit)).toBe(425_000);
-    expect(soBalanceSen(legacyDeposit)).toBe(-25_000);
-  });
-
-  test('a deposit already in the ledger is not counted twice into a false credit', () => {
-    expect(soBalanceSen({
-      ...order, headerDepositSen: 400_000, ledgerPaidSen: 400_000, depositInLedger: true,
-    })).toBe(0);
+  /* Over-collection comes from payment rows only: the header deposit_sen is
+     the deposit the order was written with, and adding it once its deposit row
+     was gone painted a false credit (2990-SO-2612-016: Balance -63 on a
+     half-paid order). */
+  test('the paid figure is the payment rows, so only real money over-collects', () => {
+    expect(soPaidSen({ ...order, ledgerPaidSen: 425_000 })).toBe(425_000);
+    expect(soBalanceSen({ ...order, ledgerPaidSen: 425_000 })).toBe(-25_000);
   });
 
   /* THE GUARD THAT KEEPS AN ORDER WITH NO TOTAL OUT OF THE RED. Zero total
@@ -94,7 +87,7 @@ describe('the signed balance a human is shown', () => {
   test('a MIGRATED order answers off local_total_sen, not 0', () => {
     const migrated = {
       ...order, totalRevenueSen: 0, localTotalSen: 320_000,
-      ledgerPaidSen: 160_000, depositInLedger: true,
+      ledgerPaidSen: 160_000,
     };
     expect(soBalanceSen(migrated)).toBe(160_000);
     expect(soBalanceSen({ ...migrated, ledgerPaidSen: 400_000 })).toBe(-80_000);

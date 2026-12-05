@@ -85,13 +85,13 @@ describe('readSoOutstandingSen — when the ERP may speak for a licensed ledger'
     })).toBe(0);
   });
 
-  test('the legacy header deposit still counts once', async () => {
+  test('the header deposit_sen is not money: a header with no payment row owes the whole total', async () => {
     expect(await readSoOutstandingSen(sbWith([]), {
       doc_no: 'HC-SO-1', total_revenue_sen: 500_00, deposit_sen: 100_00,
-    })).toBe(400_00);
+    })).toBe(500_00);
   });
 
-  test('and does NOT double count when the ledger already carries it', async () => {
+  test('and the deposit row is counted once', async () => {
     expect(await readSoOutstandingSen(sbWith([
       { so_doc_no: 'HC-SO-1', amount_sen: 100_00, is_deposit: true },
     ]), {

@@ -524,17 +524,17 @@ describe('balance is ledger-derived, not the stale header column', () => {
     expect(row.deposit_sen).toBe(15000);
   });
 
-  test('a LEGACY deposit that never reached the ledger is still counted', async () => {
+  test('a header deposit whose deposit row is gone is NOT counted as paid', async () => {
     state.houzsUser = OWNER;
     const data = ledgerData();
-    // Strip the is_deposit ledger row: this is the pre-drawer shape where the
-    // deposit lives only on the header.
+    // Delete the is_deposit row (2990-SO-2612-016): the header still says
+    // 15000, but no money backs it any more.
     data.mfg_sales_order_payments = data.mfg_sales_order_payments.filter((p) => !p.is_deposit);
     const { app, env } = appWith(data);
     const body = (await (await req(app, '/fair-report?stage=so', env)).json()) as any;
     const row = body.rows.find((r: any) => r.so_no === 'SO-BAL');
-    expect(row.paid_total_sen).toBe(40000);        // 15000 header deposit + 25000 ledger
-    expect(row.balance_sen).toBe(60000);
+    expect(row.paid_total_sen).toBe(25000);        // the remaining ledger row only
+    expect(row.balance_sen).toBe(75000);
   });
 
   test('below_deposit is decided on the ledger balance, not the header one', async () => {
