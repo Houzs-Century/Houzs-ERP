@@ -48,6 +48,7 @@
 // the DOs to pass to restamp-do-actual-cost.mjs (DOS=...). The SO allocation
 // recompute is requested through its queue row, the production path.
 //
+// SCOPE=census (default named): every negative full-spec bucket with blank lots, see censusTargets.
 // Scope: the SAFE buckets of run 47314607316 (cases 6-11, 13, 16, 18-21), and
 // (owner 2026-12-05: follow SO -> PO -> GR; an order whose own PO has a GR
 // gets back the goods that PO received) the MANUAL cases of run 47482128362:
@@ -100,7 +101,7 @@ const n = (v) => Number(v ?? 0);
 
 // The SAFE buckets of run 47314607316: warehouse code, item, full variant key,
 // and the old DOs whose retro-cost swallowed the PO unit (the evidence).
-const TARGETS = [
+const NAMED_TARGETS = [
   { cases: "6", wh: "PG WAREHOUSE", item: "CODY-(Q)", vk: 'fabriccode=pc151-01|gap=10"|divanheight=8"|legheight=4"|totalheight=22"', dos: ["HC-DO-2609-150"] },
   { cases: "7", wh: "PG WAREHOUSE", item: "JAGER-(Q)", vk: 'fabriccode=pc151-01|gap=12"|divanheight=8"|legheight=0"|totalheight=20"', dos: ["HC-DO-2609-167"] },
   { cases: "8", wh: "KL WAREHOUSE", item: "CODY-(Q)", vk: 'fabriccode=pc151-02|gap=14"|divanheight=8"|legheight=0"|totalheight=22"', dos: ["HC-DO-2609-089"] },
@@ -115,6 +116,32 @@ const TARGETS = [
   { cases: "12", wh: "KL WAREHOUSE", item: "SQUARE PILLOW", vk: "fabriccode=ch141-05", dos: ["HC-DO-2610-231"] },
   { cases: "14/15", wh: "KL WAREHOUSE", item: "JAGER-(Q)", vk: 'fabriccode=pc151-01|gap=12"|divanheight=8"|legheight=4"|totalheight=24"', dos: ["HC-DO-2610-396", "HC-DO-2610-401"] },
 ];
+
+/* SCOPE=census (owner 2026-12-05, "全部根据目前的规则调整"): every company-1 full-spec
+   bucket whose ledger is negative while the blank bucket of the same item +
+   warehouse holds open lots (check-stock-settlement.mjs class FULLSPEC_FROM_BLANK).
+   Such a bucket has no evidence DO, so the evidence gate is replaced by the
+   mirror gate the planner already applies: N may not exceed what the bucket's
+   DOs shipped for order lines whose own receipt is an AutoCount mirror GRN. */
+const SCOPE = (process.env.SCOPE ?? "named").toLowerCase();
+if (!["named", "census"].includes(SCOPE)) { console.error(`REFUSED: SCOPE must be named or census (got ${SCOPE}).`); process.exit(2); }
+let TARGETS = NAMED_TARGETS;
+async function censusTargets(sql) {
+  const rows = await sql`
+    WITH b AS (
+      SELECT warehouse_id, item_code, coalesce(variant_key, '') AS vk, sum(qty)::float8 AS bal
+        FROM scm.inventory_balances WHERE company_id = ${COMPANY} GROUP BY 1, 2, 3),
+    bl AS (
+      SELECT warehouse_id, item_code, sum(qty_remaining)::float8 AS q FROM scm.inventory_lots
+       WHERE company_id = ${COMPANY} AND variant_key = '' AND qty_remaining > 0 GROUP BY 1, 2)
+    SELECT w.code AS wh, b.item_code AS item, b.vk
+      FROM b JOIN bl USING (warehouse_id, item_code) JOIN scm.warehouses w ON w.id = b.warehouse_id
+     WHERE b.vk <> '' AND b.bal < 0 AND bl.q > 0
+     ORDER BY w.code, b.item_code, b.vk`;
+  const named = new Set(NAMED_TARGETS.map((t) => `${t.wh}|${t.item}|${t.vk}`));
+  return rows.map((r, i) => ({ cases: `census-${i + 1}`, wh: r.wh, item: r.item, vk: r.vk, dos: [], census: true }))
+    .filter((t) => !named.has(`${t.wh}|${t.item}|${t.vk}`));
+}
 
 /** Everything the planner needs about one bucket, company 1 only. `lock` takes
  *  row locks on the bucket's lots (apply, inside the bucket's transaction). */
@@ -256,7 +283,7 @@ async function readBucket(tx, t, lock) {
        AND coalesce(m.variant_key, '') = '' AND (m.movement_type = 'OUT' OR m.qty < 0)`;
   return {
     ...t, warehouseId: whId, itemCode: t.item,
-    stolen, evidenceFound: stolen.some((s) => t.dos.includes(s.do_no)),
+    stolen, evidenceFound: t.census === true || stolen.some((s) => t.dos.includes(s.do_no)),
     foreignLots: n(foreign.c) > 0,
     stolenOpen: open.reduce((s, r) => s + r.qty, 0),
     fullBal: await bal(t.vk), fullLots: n(fullLots.q), uncosted: n(unc.q),
@@ -275,7 +302,7 @@ function printBucket(i, b) {
   const p = b.plan;
   console.log(`\n=== BUCKET ${i + 1}/${TARGETS.length} (case ${b.cases}): ${p ? p.status : "SKIP"} — ${b.item} @ ${b.wh} — ${b.vk}`);
   if (b.missingWarehouse) return;
-  console.log(`  evidence DOs: ${b.dos.join(", ")} — ${b.evidenceFound ? "found" : "NOT FOUND"}`);
+  console.log(b.census ? "  census bucket: no evidence DO; the mirror gate bounds N" : `  evidence DOs: ${b.dos.join(", ")} — ${b.evidenceFound ? "found" : "NOT FOUND"}`);
   for (const s of b.stolen) {
     const lines = s.lines.length
       ? s.lines.map((l) => `${l.doc_no} line ${l.line_no} qty ${l.qty} delivered ${l.delivered} ${l.status ?? "-"}/${l.ready ?? "-"}`).join("; ")
@@ -383,7 +410,8 @@ async function applyBucket(sql, planned) {
 const sql = postgres(url, { ssl: "require", prepare: false, max: 1 });
 let failed = false;
 try {
-  notice(`REKEY BLANK STOCK — company ${COMPANY} — ${APPLY ? "APPLY (writes will be COMMITTED)" : "PLAN (nothing is written)"}`);
+  notice(`REKEY BLANK STOCK — company ${COMPANY} — scope ${SCOPE} — ${APPLY ? "APPLY (writes will be COMMITTED)" : "PLAN (nothing is written)"}`);
+  if (SCOPE === "census") TARGETS = await sql.begin("READ ONLY", (tx) => censusTargets(tx));
   const buckets = await planAll(sql);
   buckets.forEach((b, i) => printBucket(i, b));
   const todo = buckets.filter((b) => b.plan.status === "REKEY");
