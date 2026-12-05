@@ -246,12 +246,12 @@ describe('the invoice sees what the order collected', () => {
     expect(dep!.transactions[0]!.method).toBe('cash');
   });
 
-  test('the LEGACY header deposit counts too — an AutoCount order with no ledger row', async () => {
+  test('a header deposit_sen with no payment row is not collected money', async () => {
     const store = reportedChain();
     store.orderPayments = [];
     store.so = { doc_no: 'HC-SO-2608-006', company_id: 1, total_revenue_sen: 440_000, deposit_sen: 200_000 };
     const r = await readOrderDepositForInvoice(fakeSb(store), { id: 'si-1', so_doc_no: 'HC-SO-2608-006', company_id: 1 });
-    expect((r as { ok: true; deposit: { applied_sen: number } | null }).deposit!.applied_sen).toBe(200_000);
+    expect((r as { ok: true; deposit: { applied_sen: number } | null }).deposit?.applied_sen ?? 0).toBe(0);
   });
 
   test('a failed order read is NOT an order with no deposit', async () => {

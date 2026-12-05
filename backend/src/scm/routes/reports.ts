@@ -858,8 +858,7 @@ export const fairReportHandler = async (c: FairCtx) => {
       const money = fairSoMoney(h);
       const payments = payByDoc.get(h.doc_no) ?? [];
       const paidTotal = soPaidSen(soPaidInputsOf(h as unknown as Record<string, unknown>,
-        payments.reduce((s, p) => s + Number(p.amount_sen ?? 0), 0),
-        payments.some((p) => p.is_deposit === true)));
+        payments.reduce((s, p) => s + Number(p.amount_sen ?? 0), 0)));
       const balanceSen = fairBalanceSen(money.amount_sen, paidTotal);
       const tender = depositByTender(payments);
       const below = belowDeposit({ balanceSen, depositSen: h.deposit_sen, paidSen: paidTotal });
@@ -1251,8 +1250,7 @@ export const fairReportDetailHandler = async (c: FairCtx) => {
   if (pErr) return c.json({ error: 'load_failed', reason: pErr.message }, 500);
   const payments = (payData ?? []) as Array<{ method: string | null; amount_sen: number | null; merchant_provider: string | null; installment_months: number | null; approval_code: string | null; paid_at: string | null; is_deposit: boolean | null }>;
   const paidTotal = soPaidSen(soPaidInputsOf(h as unknown as Record<string, unknown>,
-    payments.reduce((s, p) => s + Number(p.amount_sen ?? 0), 0),
-    payments.some((p) => p.is_deposit === true)));
+    payments.reduce((s, p) => s + Number(p.amount_sen ?? 0), 0)));
   const money = fairSoMoney(h);
   const balanceSen = fairBalanceSen(money.amount_sen, paidTotal);
 
