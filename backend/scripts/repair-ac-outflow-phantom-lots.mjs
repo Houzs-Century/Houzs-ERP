@@ -172,7 +172,7 @@ async function main() {
             INSERT INTO scm.inventory_lot_consumptions (lot_id, warehouse_id, item_code, variant_key, qty_consumed, unit_cost_sen, total_cost_sen,
                                                         source_doc_type, source_doc_id, source_doc_no, movement_id, created_by, company_id, consumed_at)
             SELECT l.id, m.warehouse_id, m.item_code, '', ${s.qty}, l.unit_cost_sen, ${s.qty} * l.unit_cost_sen,
-                   m.source_doc_type::text, m.source_doc_id, m.source_doc_no, m.id, NULL, m.company_id, m.created_at
+                   m.source_doc_type, m.source_doc_id, m.source_doc_no, m.id, NULL, m.company_id, m.created_at
               FROM scm.inventory_lots l, scm.inventory_movements m
              WHERE l.id = ${s.lotId}::uuid AND m.id = ${s.movementId}::uuid AND l.company_id = ${CO} AND m.company_id = ${CO}
             RETURNING id`;
