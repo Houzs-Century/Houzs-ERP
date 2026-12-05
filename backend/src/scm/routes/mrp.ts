@@ -62,7 +62,7 @@
 // ----------------------------------------------------------------------------
 
 import { Hono } from 'hono';
-import { canonicalVariantKey, computeVariantKey, buildVariantSummary, isServiceLine, splitSofaCode, effectiveDelivery, effectiveSoDelivery, type VariantAttrs } from '../shared';
+import { canonicalVariantKey, computeVariantKey, buildVariantSummary, isServiceLine, splitSofaCode, effectiveDelivery, effectiveSoDelivery, houzsSoLineDelivery, type VariantAttrs } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { activeCompanyId } from '../lib/companyScope';
@@ -289,12 +289,13 @@ type SofaSet = {
    queue that decides who gets scarce stock and what is ordered first. See
    shared/effective-delivery.ts for the precedence and why the override flag
    is load-bearing. */
-const deliveryOf = (r: DemandRow): string | null => effectiveSoDelivery({
-  line_delivery_date: r.line_delivery_date,
-  line_delivery_date_overridden: r.line_delivery_date_overridden,
-  amended_delivery_date: r.so?.amended_delivery_date,
-  customer_delivery_date: r.so?.customer_delivery_date,
-});
+const deliveryOfFor = (companyId: number | null) => (r: DemandRow): string | null =>
+  (companyId === HARD_BOUND_COMPANY_ID ? houzsSoLineDelivery : effectiveSoDelivery)({
+    line_delivery_date: r.line_delivery_date,
+    line_delivery_date_overridden: r.line_delivery_date_overridden,
+    amended_delivery_date: r.so?.amended_delivery_date,
+    customer_delivery_date: r.so?.customer_delivery_date,
+  });
 
 type LinkedSoLine = { id: string; cancelled: boolean | null; so: { status: string | null } | Array<{ status: string | null }> | null };
 
@@ -418,6 +419,7 @@ export async function computeMrp(
   },
 ): Promise<MrpResult> {
   const { catFilter, whFilter, includeUndated, companyId, leadBuffers } = opts;
+  const deliveryOf = deliveryOfFor(companyId ?? null);
 
   const scoped = <Q>(q: Q): Q =>
     companyId != null ? (q as unknown as { eq(c: string, v: unknown): Q }).eq('company_id', companyId) : q;

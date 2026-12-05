@@ -106,3 +106,12 @@ export function effectiveSoDelivery(row: SoDeliveryDateRow): string | null {
       ?? dayOf(row.customer_delivery_date ?? row.customerDeliveryDate)
       ?? lineDate;
 }
+
+/** Houzs (company 1) stock ranking: the order's Delivery Date wins; only without one does a
+ *  hand-set line date, then the Sales Exemption date, decide (owner 2026-12-05). Line dates
+ *  are never rewritten, so the earlier date stays on record. */
+export function houzsSoLineDelivery(row: SoDeliveryDateRow): string | null {
+  const amended = dayOf(row.amended_delivery_date ?? row.amendedDeliveryDate);
+  if (amended !== null) return amended;
+  return effectiveSoDelivery(row);
+}

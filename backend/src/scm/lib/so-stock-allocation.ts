@@ -52,7 +52,7 @@
 
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { HARD_BOUND_COMPANY_ID, variantTrackedCompany } from './binding-mode';
-import { canonicalVariantKey, computeVariantKey, isServiceLine, effectiveSoDelivery, type VariantAttrs } from '../shared';
+import { canonicalVariantKey, computeVariantKey, isServiceLine, effectiveSoDelivery, houzsSoLineDelivery, type VariantAttrs } from '../shared';
 import { summariseReadiness } from './so-readiness';
 import { loadSofaBatchStock, findCoveringBatch, claimSofaBatch, type SofaBatchStock } from './sofa-set-coverage';
 import { bindHouzsSofaSets, type SofaSetBind } from './houzs-sofa-set-binding';
@@ -531,7 +531,7 @@ async function runSoStockAllocation(
       if (!o) return '';
       const l = lineById.get(id);
       if (companyByDoc.get(docNo) !== HARD_BOUND_COMPANY_ID || !l) return effDate(o);
-      return effectiveSoDelivery({
+      return houzsSoLineDelivery({
         line_delivery_date: l.line_delivery_date ?? null,
         line_delivery_date_overridden: l.line_delivery_date_overridden ?? null,
         amended_delivery_date: o.amended_delivery_date,
