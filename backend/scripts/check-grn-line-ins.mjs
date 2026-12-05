@@ -11,8 +11,33 @@ import postgres from "postgres";
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error("DATABASE_URL missing"); process.exit(2); }
 const GRNS = String(process.env.GRNS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-if (GRNS.length === 0) { console.error("GRNS=<grn numbers> required"); process.exit(2); }
+const COMPANY = Number(process.env.COMPANY ?? 1);
 const sql = postgres(DSN, { ssl: "require", max: 1, idle_timeout: 20, connect_timeout: 60 });
+
+if (GRNS.length === 0) {
+  try {
+    const gaps = await sql`
+      WITH rcv AS (
+        SELECT g.id, g.grn_number, g.received_at::date AS d, w.code AS wh, gi.item_code, sum(gi.qty_received)::numeric AS q
+          FROM scm.grns g JOIN scm.grn_items gi ON gi.grn_id = g.id LEFT JOIN scm.warehouses w ON w.id = g.warehouse_id
+         WHERE g.company_id = ${COMPANY} AND g.status::text = 'POSTED' AND coalesce(g.migrated_no_stock, false) = false
+         GROUP BY 1, 2, 3, 4, 5),
+      ins AS (
+        SELECT m.source_doc_id AS id, m.item_code, sum(m.qty)::numeric AS q
+          FROM scm.inventory_movements m
+         WHERE m.company_id = ${COMPANY} AND m.qty > 0 AND m.source_doc_id IN (SELECT id FROM rcv)
+         GROUP BY 1, 2)
+      SELECT r.grn_number, r.d, r.wh, r.item_code, r.q AS received, coalesce(i.q, 0) AS in_qty
+        FROM rcv r LEFT JOIN ins i ON i.id = r.id AND i.item_code = r.item_code
+       WHERE coalesce(i.q, 0) < r.q AND r.q > 0
+       ORDER BY r.d, r.grn_number, r.item_code`;
+    console.log(`GRN lines received with less stock IN than received (company ${COMPANY}, non-mirror POSTED): ${gaps.length}`);
+    for (const g of gaps) console.log(`  GAP ${g.grn_number} ${String(g.d).slice(0, 10)} @${g.wh} ${g.item_code}: received ${g.received}, IN ${g.in_qty}`);
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+  process.exit(0);
+}
 
 try {
   for (const no of GRNS) {
