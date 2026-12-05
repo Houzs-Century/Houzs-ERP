@@ -125,8 +125,14 @@ async function readHole(tx, mvtId) {
     // A GRN can receive several POs; the receipt IN's batch is its PO line's PO, so this line's own PO picks it (owner 2026-12-05).
     // A posted GRN on the line's own PO that wrote no IN at all: the GR says the goods arrived (owner 2026-12-05), so post the missing receipt at the PO cost.
     if (ins.every((i) => !(i.q > 0))) {
-      const cost = real.find((g) => g.unit_cost_sen != null)?.unit_cost_sen;
-      if (cost == null) { h.status = "SKIP"; h.reasons.push("posted GRN wrote no IN and the PO line has no unit cost"); return h; }
+      const poCost = real.find((g) => n(g.unit_cost_sen) > 0)?.unit_cost_sen ?? null;
+      const [pi] = poCost != null ? [null] : await tx`
+        SELECT max(pii.unit_price_sen)::int AS price FROM scm.purchase_invoice_items pii
+          JOIN scm.purchase_invoices p ON p.id = pii.purchase_invoice_id AND p.company_id = ${COMPANY} AND upper(p.status::text) <> 'CANCELLED'
+          JOIN scm.grn_items gi ON gi.id = pii.grn_item_id
+         WHERE gi.grn_id = ANY(${real.map((g) => g.grn_id)}) AND gi.item_code = ${o.item_code} AND pii.company_id = ${COMPANY}`;
+      const cost = poCost ?? (n(pi?.price) > 0 ? pi.price : null);
+      if (cost == null) { h.status = "SKIP"; h.reasons.push("posted GRN wrote no IN and neither the PO line nor its purchase invoice has a price"); return h; }
       const blank = await bucket(tx, o.warehouse_id, o.item_code, "");
       h.source = { kind: "unrecorded receipt", cost: n(cost), blankShelf: blank.shelf };
       h.status = "RECEIVE"; return h;
