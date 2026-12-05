@@ -110,6 +110,7 @@ import { composeAddress, geocodeAddressCached } from '../lib/geocode';
 import { loadJobStops, locateStops, soCandidates, type GeoCandidate } from '../lib/stop-geo';
 import { loadLorryDepots } from '../lib/lorry-depots';
 import { dateOrNull } from '../lib/date-coerce';
+import { followHeaderReschedule, headerEffectiveDate } from '../lib/so-line-date-follow';
 import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
 import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, staleRunOfSo, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
 import { pgrestIn } from '../lib/pgrest-in-list';
@@ -1355,7 +1356,7 @@ deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
     if (type === 'so') {
       try {
         const { data: b } = await sb.from('mfg_sales_orders')
-          .select('amended_delivery_date, delivery_state, status').eq('doc_no', id).maybeSingle();
+          .select('amended_delivery_date, customer_delivery_date, delivery_state, status').eq('doc_no', id).maybeSingle();
         scheduleBefore = (b ?? {}) as Record<string, unknown>;
       } catch { }
     }
@@ -1374,6 +1375,16 @@ deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
       return c.json({ error: 'update_failed', reason: res.error.message }, 500);
     }
     data = res.data as unknown as Record<string, unknown> | null;
+    if (type === 'so' && 'amended_delivery_date' in updates) {
+      const before = scheduleBefore as { amended_delivery_date?: string | null; customer_delivery_date?: string | null };
+      const oldDate = headerEffectiveDate(before.amended_delivery_date ?? null, before.customer_delivery_date ?? null);
+      const newDate = headerEffectiveDate((updates.amended_delivery_date as string | null) ?? null, (data?.customer_delivery_date as string | null) ?? null);
+      const followCo = await soCompanyWithinGrants(c, id);
+      if (followCo != null) {
+        // eslint-disable-next-line no-console -- best-effort: the header already committed
+        await followHeaderReschedule(sb, id, followCo, oldDate, newDate).catch((e: Error) => console.error('[delivery-planning] line date follow failed (non-fatal):', e.message));
+      }
+    }
     if (type === 'so') {
       const fieldChanges: FieldChange[] = [];
       for (const [camel, snake] of [
