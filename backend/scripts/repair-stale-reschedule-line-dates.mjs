@@ -10,7 +10,7 @@
  *
  * TARGET: company 1, open order, `amended_delivery_date` set and different from
  * `customer_delivery_date`, line overridden with a date EQUAL to the customer date.
- * Pinned to the four orders measured on 2026-12-05 (8 lines); refuses otherwise.
+ * Pinned to the four orders measured on 2026-12-05 (16 lines; HC-SO-006437 carries 10); refuses otherwise.
  * A line dated deliberately differently is not selected and not touched.
  *
  * SAFETY: MODE=plan (default) writes nothing; MODE=apply needs CONFIRM. The
@@ -31,7 +31,7 @@ const MODE = (process.env.MODE ?? 'plan').toLowerCase();
 const APPLY = MODE === 'apply';
 const CONFIRM_PHRASE = 'move stale line dates to the rescheduled date';
 const DOCS = ['HC-SO-006437', 'HC-SO-008559', 'HC-SO-010593', 'HC-SO-2610-414'];
-const EXPECTED_ROWS = 8;
+const EXPECTED_ROWS = 16;
 
 if (!process.env.DATABASE_URL) { console.error('DATABASE_URL is required.'); process.exit(2); }
 if (APPLY && process.env.CONFIRM !== CONFIRM_PHRASE) {
