@@ -129,7 +129,8 @@ async function readHole(tx, mvtId) {
     if (other.length !== 1) { h.status = "SKIP"; h.reasons.push(`receipt IN in the same warehouse: ${ins.length ? ins.map((i) => `${JSON.stringify(i.vk)}/${i.batch_no ?? "-"}/${i.q}`).join(", ") : "none"} (want exactly one other bucket)`); return h; }
     const src = other[0];
     const fabric = (k) => (/(?:^|\|)fabriccode=([^|]*)/.exec(k)?.[1] ?? "").trim().toLowerCase();
-    if (fabric(src.vk) !== fabric(o.vk)) { h.status = "SKIP"; h.reasons.push(`the receipt is fabric ${fabric(src.vk) || "-"}, the DO shipped ${fabric(o.vk) || "-"}: different goods, owner to check`); return h; }
+    // SO -> PO -> GR decides: a receipt on the line's own PO is its goods even if the spec label moved (owner 2026-12-05).
+    if (ownPo.length === 0 && fabric(src.vk) !== fabric(o.vk)) { h.status = "SKIP"; h.reasons.push(`the receipt is fabric ${fabric(src.vk) || "-"}, the DO shipped ${fabric(o.vk) || "-"}: different goods, owner to check`); return h; }
     const [lot] = await tx`
       SELECT coalesce(sum(qty_remaining),0)::int AS q, max(unit_cost_sen)::int AS cost FROM scm.inventory_lots
        WHERE company_id = ${COMPANY} AND warehouse_id = ${o.warehouse_id} AND item_code = ${o.item_code}
