@@ -57,8 +57,8 @@ vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({
 vi.mock('../../vendor/scm/components/NotifyDialog', () => ({
   useNotify: () => vi.fn(),
 }));
-vi.mock('../../vendor/scm/components/RelationshipMapButton', () => ({
-  RelationshipMapButton: () => null,
+vi.mock('../../components/scm-v2/ConsignmentRelationshipMap', () => ({
+  ConsignmentRelationshipMapButton: () => null,
 }));
 vi.mock('../../components/scm-v2/PrintPreviewModal', () => ({
   PrintPreviewModal: () => null,

@@ -40,6 +40,7 @@ The consignment chain has no invoice document — there is no fact an `INVOICED`
 
 - Every successful write on the six documents is recorded in `entity_audit_log` (entity types `CONSIGNMENT_ORDER` keyed by doc_no, `CONSIGNMENT_NOTE`, `CONSIGNMENT_RETURN`, `PC_ORDER`, `PC_RECEIVE`, `PC_RETURN` keyed by id) by one router middleware, `lib/consignment-audit.ts`. It refuses a write up front (409 `audit_trail_unavailable`) when the trail cannot be written. A new handler on these routers is covered automatically.
 - Consignment orders take no deposit (owner 2026-12-05). Do not add a payments section.
+- Relationship Map is the shared `DocumentRelationshipMapModal` (one row per side: Order -> Note -> Return, PC Order -> PC Receive -> PC Return; `pages/scm-v2/consignment-relationship-map.ts`). View-mode line tables are the shared `DataTable` (`consignment-line-columns.tsx`); edit mode keeps the line cards.
 
 ## Where the code is
 
