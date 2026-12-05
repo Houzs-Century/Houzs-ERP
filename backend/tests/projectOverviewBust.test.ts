@@ -25,14 +25,14 @@ function app(kv: ReturnType<typeof fakeKv>) {
   return { a, env: { SESSION_CACHE: kv } };
 }
 
-const KEYS = ['swr:projov:v1:1:2026-11-19', 'swr:projov:v1:2:2026-11-19', 'swr:procov:v1:1:x'];
+const KEYS = ['swr:projov:v1:1:2026-11-19', 'swr:projov:v1:2:2026-11-19', 'swr:procov:v2:1:x'];
 
 describe('Project Overview cache after a project write', () => {
   it('a successful write drops this company overview copy only', async () => {
     const kv = fakeKv(KEYS);
     const { a, env } = app(kv);
     expect((await a.request('/api/projects/7', { method: 'PATCH' }, env)).status).toBe(200);
-    expect([...kv.store]).toEqual(['swr:projov:v1:2:2026-11-19', 'swr:procov:v1:1:x']);
+    expect([...kv.store]).toEqual(['swr:projov:v1:2:2026-11-19', 'swr:procov:v2:1:x']);
   });
 
   it('a read or a refused write keeps it', async () => {

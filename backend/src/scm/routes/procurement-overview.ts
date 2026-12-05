@@ -27,6 +27,7 @@ import { SO_TERMINAL_STATES, SO_TERMINAL_STATES_PGREST } from '../shared/so-term
 import { procurementCategory, promisedDate, PROCUREMENT_CATEGORIES, type ProcurementCategory } from '../lib/procurement-overview';
 import { procurementPeriod, deadStock, turnoverAndSellers, STOCK_SCOPES, stockScopeKeeps, locationKindOf, type PLine, type StockScope, type LocationKind } from '../lib/procurement-period';
 import { loadOpenDemand } from '../lib/open-demand';
+import { HARD_BOUND_COMPANY_ID } from '../lib/binding-mode';
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import { attributeStockPos, type StockReceipt, type StockOut } from '../lib/stock-po-attribution';
 
@@ -69,12 +70,12 @@ export const PROCOV_CHANGE_GATE_KEY = 'cron-gate:procurement-overview:v1';
 export const procurementMovesCacheKey = (companyId: number) => `cron-cache:procurement-overview:moves:v1:${companyId}`;
 const sharedReadKey = (key: string, to: string) => `${key}|${to}`;
 export function procurementOverviewKey(companyId: number, p: ProcurementOverviewParams): string {
-  return `swr:procov:v1:${companyId}:${p.today}:${p.from}:${p.to}:${p.dueTo}:${p.basis}:${p.scope}`;
+  return `swr:procov:v2:${companyId}:${p.today}:${p.from}:${p.to}:${p.dueTo}:${p.basis}:${p.scope}`;
 }
 
 /** Every cached view of one company's report: the lead-time settings are baked into it, so a settings write drops them all. */
 export const bustProcurementOverview = (kv: KVNamespace | undefined, companyId: number) =>
-  bustSwrPrefix(kv, `swr:procov:v1:${companyId}:`);
+  bustSwrPrefix(kv, `swr:procov:v2:${companyId}:`);
 
 /** The page shows the 50 largest dead and buffer rows; the full lists stay in
  *  the cached report and are served by GET /stock-health (owner 2026-10-31). */
@@ -352,7 +353,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const inScope = (warehouseId: unknown) => stockScopeKeeps(scope, kindOf.get(String(warehouseId)) ?? 'others');
   const outOfScope = (r: Row) => !inScope(r.warehouse_id);
   const heldCodes = new Set((stock.data ?? []).map((r) => String(r.item_code)));
-  const od = await once('openDemand', () => loadOpenDemand(sb, (q) => scopeToCompany(q, ctx), (code) => heldCodes.has(code)));
+  const od = await once('openDemand', () => loadOpenDemand(sb, activeCompanyId(ctx) ?? null, (q) => scopeToCompany(q, ctx), (code) => heldCodes.has(code)));
   if (!od.ok) return fail(od.what, od.error);
   const openDemand = od.demand;
   /* When each item / variant last came in, so the buffer and dead lists say
@@ -381,7 +382,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const deadRaw = deadStock((stock.data ?? []).map((r) => ({
     warehouse: String(r.warehouse_code ?? '—'), kind: (kindOf.get(String(r.warehouse_id)) ?? 'others'), category: catOf(r), itemCode: String(r.item_code), variantKey: String(r.variant_key ?? ''), name: str(r.product_name),
     qty: num(r.qty_on_hand), valueSen: num(r.value_sen), lastOut: lastOut.get(keyOf(r)) ?? null, firstMove: firstMove.get(keyOf(r)) ?? null,
-  })), today, openDemand, (r) => stockScopeKeeps(scope, r.kind));
+  })), today, openDemand, (r) => stockScopeKeeps(scope, r.kind), activeCompanyId(ctx) === HARD_BOUND_COMPANY_ID);
   const dead = {
     ...deadRaw,
     top: deadRaw.top.map((x) => ({ ...x, batches: batchesOf(x), lastIn: lastIn.get(`${x.itemCode}|${x.variantKey}`) ?? null, heldDays: heldDays(`${x.itemCode}|${x.variantKey}`) })),
