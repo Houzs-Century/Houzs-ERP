@@ -28,6 +28,7 @@ export type MrpLine = {
      stored before the field existed. */
   ruleSupplierId?: string | null;
   batchNo?: string | null;
+  remark?: string | null;
 };
 
 export type MrpSku = {

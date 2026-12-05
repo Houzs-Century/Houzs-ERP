@@ -307,10 +307,10 @@ export function computeTabModels(
     const hay: string[] = [g.itemCode, g.description ?? ''];
     for (const v of g.variants) {
       hay.push(v.variantLabel ?? '', v.itemCode);
-      for (const l of v.lines) hay.push(l.soDocNo, l.debtorName ?? '');
+      for (const l of v.lines) hay.push(l.soDocNo, l.debtorName ?? '', l.remark ?? '');
     }
     for (const { sku, line } of accessoryBySoDoc.get(g.itemCode) ?? []) {
-      hay.push(sku.itemCode, sku.description ?? '', line.debtorName ?? '');
+      hay.push(sku.itemCode, sku.description ?? '', line.debtorName ?? '', line.remark ?? '');
     }
     return hay.some((h) => h.toLowerCase().includes(searchQ));
   };

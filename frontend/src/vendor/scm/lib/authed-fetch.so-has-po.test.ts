@@ -42,8 +42,8 @@ describe("so_has_po", () => {
     });
 
     expect(res.created[0]?.poNumber).toBe("2990-PO-2611-050");
-    expect(asked[0]?.title).toBe("PO already generated for this Sales Order");
-    expect(asked[0]?.body).toMatch(/already raised on PO\(s\): 2990-PO-2611-036/);
+    expect(asked[0]?.title).toBe("This order already has a PO");
+    expect(asked[0]?.body).toMatch(/already ordered goods for this Sales Order on 2990-PO-2611-036/);
     expect(asked[0]?.body).toMatch(/XAMMAR-1A\(LHF\) \(2990-SO-2608-042\)/);
     const replay = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as Record<string, unknown>;
     expect(replay).toMatchObject({ fromMrp: true, confirmDuplicatePo: true });
@@ -69,19 +69,19 @@ describe("the prompt says where MRP is sending each PO now (owner 2026-11-19)", 
       { itemCode: "AKEMI ULTIMATE MATT (SK)", soDocNo: "HC-SO-003726", poNumber: "HC-PO-2611-143", assignedTo: ["HC-SO-012294"], coversThisSo: false },
       { itemCode: "AKEMI ULTIMATE MATT (SK)", soDocNo: "HC-SO-003726", poNumber: "HC-PO-2611-256", assignedTo: ["HC-SO-2611-174"], coversThisSo: false },
     ]));
-    expect(msg).toContain("raised on HC-PO-2611-143 - MRP has given it to HC-SO-012294");
-    expect(msg).toContain("raised on HC-PO-2611-256 - MRP has given it to HC-SO-2611-174");
-    expect(msg).toContain("this order is short again");
+    expect(msg).toContain("Ordered on HC-PO-2611-143, but those goods now go to HC-SO-012294 (that order is ahead in the queue)");
+    expect(msg).toContain("Ordered on HC-PO-2611-256, but those goods now go to HC-SO-2611-174");
+    expect(msg).toContain("nothing is coming for this order any more. It needs a new PO.");
   });
   test("a PO still covering this order warns of a double order", () => {
     const msg = soHasPoMessage(body([
       { itemCode: "XAMMAR-1A(LHF)", soDocNo: "2990-SO-2608-042", poNumber: "2990-PO-2611-036", assignedTo: ["2990-SO-2608-042"], coversThisSo: true },
     ]));
-    expect(msg).toContain("still covering this order");
-    expect(msg).toContain("order the same goods twice");
+    expect(msg).toContain("still coming for this order");
+    expect(msg).toContain("would order the same goods twice");
   });
   test("an unread assignment keeps the prompt and says so", () => {
     const msg = soHasPoMessage(body([{ itemCode: "X", soDocNo: "S", poNumber: "P", assignedTo: null, coversThisSo: null }], { assignmentError: "mrp_load_failed" }));
-    expect(msg).toContain("Could not read where MRP is sending these POs (mrp_load_failed)");
+    expect(msg).toContain("We could not check where these goods are going (mrp_load_failed)");
   });
 });

@@ -203,29 +203,29 @@ export function soHasPoMessage(raw: string): string {
     const where = l.assignedTo == null
       ? ''
       : l.coversThisSo
-        ? ' - still covering this order'
+        ? ' - still coming for this order'
         : l.assignedTo.length > 0
-          ? ` - MRP has given it to ${l.assignedTo.join(', ')}`
-          : ' - MRP has not assigned it to any order';
+          ? `, but those goods now go to ${l.assignedTo.join(', ')} (that order is ahead in the queue)`
+          : ' - not given to any order yet';
     byLine.set(k, [...(byLine.get(k) ?? []), `${l.poNumber}${where}`]);
   }
-  const lines = [...byLine.entries()].map(([k, pos]) => `• ${k}\n${pos.map((p) => `   raised on ${p}`).join('\n')}`).join('\n\n');
+  const lines = [...byLine.entries()].map(([k, pos]) => `• ${k}\n${pos.map((p) => `   Ordered on ${p}`).join('\n')}`).join('\n\n');
   const all = body.lines ?? [];
   const known = all.length > 0 && all.every((l) => l.assignedTo != null);
   const stillHere = all.some((l) => l.coversThisSo === true);
   const foot = !known
-    ? (body.assignmentError ? `\n\nCould not read where MRP is sending these POs (${body.assignmentError}).` : '')
+    ? (body.assignmentError ? `\n\nWe could not check where these goods are going (${body.assignmentError}).` : '')
     : stillHere
-      ? '\n\nA PO above is still covering this order - another PO may order the same goods twice.'
-      : '\n\nEvery PO above has been given to another order by MRP, so this order is short again.';
-  return `This Sales Order was already raised on PO(s): ${(body.poNumbers ?? []).join(', ')}.\n\n${lines}${foot}\n\nContinue to generate another PO for these lines?`;
+      ? '\n\nSome of these goods are still coming for this order. A new PO would order the same goods twice.'
+      : '\n\nAll of these goods now go to other orders, so nothing is coming for this order any more. It needs a new PO.';
+  return `We already ordered goods for this Sales Order on ${(body.poNumbers ?? []).join(', ')}.\n\n${lines}${foot}\n\nCreate a new PO for these lines?`;
 }
 async function confirmSoHasPo(raw: string): Promise<boolean> {
   try {
     return await serviceConfirm({
-      title: 'PO already generated for this Sales Order',
+      title: 'This order already has a PO',
       body: soHasPoMessage(raw),
-      confirmLabel: 'Continue',
+      confirmLabel: 'Create new PO',
       danger: true,
     });
   } catch {
