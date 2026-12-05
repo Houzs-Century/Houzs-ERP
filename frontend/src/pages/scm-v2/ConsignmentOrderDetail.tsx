@@ -4,6 +4,10 @@ import {
   type CSSProperties,
 } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { DataTable } from '../../components/DataTable';
+import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
+import { SoLinePhotoStrip } from '../../components/scm-v2/SoLinePhotoStrip';
+import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn } from './consignment-line-columns';
 import { scmListReturnTo } from '../../lib/scmListReturn';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
@@ -11,7 +15,7 @@ import {
   ArrowLeft, Copy, FileText, Pencil, Plus, Printer, Save, X, ChevronDown, History,
 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
-import { buildVariantSummary, fmtDateOrDash, fmtMoneySen, orderLineIdentity } from '@2990s/shared';
+import { fmtDateOrDash, fmtMoneySen } from '@2990s/shared';
 import { sofaMixIntroduced, SOFA_MIX_MESSAGE } from '@2990s/shared/so-variant-rule';
 import { PhoneInput } from '../../vendor/scm/components/PhoneInput';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
@@ -26,7 +30,7 @@ import {
   type DebtorSuggestion,
 } from '../../vendor/scm/lib/consignment-order-queries';
 import { SoLineCard, emptySoLine, missingRequiredVariants, type SoLineDraft } from '../../vendor/scm/components/SoLineCard';
-import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
+import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import {
@@ -128,6 +132,7 @@ type ConsignmentItem = {
   cancelled: boolean;
   line_delivery_date: string | null;
   line_delivery_date_overridden: boolean;
+  photo_urls?: string[] | null;
 };
 
 const fmtRm = (centi: number, currency = 'MYR'): string => fmtMoneySen(centi, currency);
@@ -482,7 +487,7 @@ export const ConsignmentOrderDetail = () => {
               {fmtRm(header.local_total_sen, header.currency)}
             </span>
           </div>
-          <RelationshipMapButton type="cso" id={header.doc_no} />
+          <ConsignmentRelationshipMapButton type="cso" id={header.doc_no} docLabel={header.doc_no} />
           <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
             <History {...ICON} /><span>History</span>
           </Button>
@@ -617,65 +622,36 @@ export const ConsignmentOrderDetail = () => {
             )}
           </div>
         ) : (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>Description 2</th>
-                <th className={styles.tableRight}>Qty</th>
-                <th className={styles.tableRight}>Unit</th>
-                <th className={styles.tableRight}>Disc</th>
-                <th className={styles.tableRight}>Delivery</th>
-                <th className={styles.tableRight}>Total</th>
-                <th>Delivered</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((it) => {
-                const displayDate = it.line_delivery_date
-                  ?? (!it.line_delivery_date_overridden ? header.customer_delivery_date : null);
+          <DataTable<ConsignmentItem>
+            tableId={`co-lines-${header.doc_no}`}
+            layoutFamily={DATA_TABLE_LAYOUT_FAMILIES.consignmentOrderLines} persistSort={false} persistFilters={false}
+            rows={items}
+            loading={false}
+            getRowKey={(it) => it.id}
+            emptyLabel="No line items"
+            columns={[
+              itemColumn<ConsignmentItem>((it) => ({ code: it.item_code, description: it.description, group: it.item_group, variants: it.variants, description2: it.description2, remark: it.remark })),
+              remarkColumn<ConsignmentItem>((it) => it.remark),
+              customColumn<ConsignmentItem>('photos', 'Photos', (it) => (
+                <SoLinePhotoStrip source="cso" docId={header.doc_no} itemId={it.id} photoKeys={it.photo_urls ?? []} />
+              ), { width: '110px', value: (it) => (it.photo_urls ?? []).length }),
+              qtyColumn<ConsignmentItem>('qty', 'Qty', (it) => it.qty),
+              moneyColumn<ConsignmentItem>('unit', 'Unit', (it) => it.unit_price_sen, (sen) => fmtRm(sen, header.currency)),
+              moneyColumn<ConsignmentItem>('disc', 'Disc', (it) => it.discount_sen, (sen) => fmtRm(sen, header.currency), { dashWhenZero: true }),
+              customColumn<ConsignmentItem>('delivery', 'Delivery', (it) => {
+                const displayDate = it.line_delivery_date ?? (!it.line_delivery_date_overridden ? header.customer_delivery_date : null);
                 const isAuto = !it.line_delivery_date_overridden;
-                return (
-                  <tr key={it.id}>
-                    <td>
-                      {/* Item CODE (owner 2026-07-24, orderLineIdentity) — the
-                          shared order-line rule (vendor/shared/line-identity.ts),
-                          same shape as SO/DO/DR/SI detail. Description dropped;
-                          the variant rides its OWN "Description 2" column
-                          below. */}
-                      <div className={styles.codeCell}>
-                        {orderLineIdentity({ code: it.item_code, description: it.description }).primary || '—'}
-                      </div>
-                    </td>
-                    <td>
-                      {(() => {
-                        const desc2 = buildVariantSummary(it.item_group, it.variants)
-                          || (it.description2 && it.description2.trim()) || '';
-                        return desc2
-                          ? <span>{desc2}</span>
-                          : <span className={styles.muted}>—</span>;
-                      })()}
-                    </td>
-                    <td className={styles.tableRight}>{it.qty}</td>
-                    <td className={styles.tableRight}>{fmtRm(it.unit_price_sen, header.currency)}</td>
-                    <td className={styles.tableRight}>{it.discount_sen > 0 ? fmtRm(it.discount_sen, header.currency) : '—'}</td>
-                    <td className={styles.tableRight}>
-                      {displayDate ? (
-                        <span style={isAuto ? { color: 'var(--fg-muted)' } : undefined}>
-                          {fmtDateOrDash(displayDate)}
-                          {isAuto && (
-                            <span style={{ marginLeft: 4, color: 'var(--c-orange)', fontSize: 'var(--fs-11)' }}>· auto</span>
-                          )}
-                        </span>
-                      ) : '—'}
-                    </td>
-                    <td className={styles.priceCell}>{fmtRm(it.total_sen, header.currency)}</td>
-                    <td>{renderDelivered(it)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                return displayDate ? (
+                  <span style={isAuto ? { color: 'var(--fg-muted)' } : undefined}>
+                    {fmtDateOrDash(displayDate)}
+                    {isAuto && <span style={{ marginLeft: 4, color: 'var(--c-orange)', fontSize: 'var(--fs-11)' }}>· auto</span>}
+                  </span>
+                ) : '—';
+              }, { width: '120px', align: 'right', value: (it) => it.line_delivery_date ?? '' }),
+              moneyColumn<ConsignmentItem>('total', 'Total', (it) => it.total_sen, (sen) => fmtRm(sen, header.currency), { strong: true }),
+              customColumn<ConsignmentItem>('delivered', 'Delivered', (it) => renderDelivered(it)),
+            ]}
+          />
         )}
       </section>
 

@@ -824,6 +824,28 @@ export async function fetchPoItemPhotoSignedUrl(
   );
 }
 
+export async function fetchConsignmentItemPhotoSignedUrlPayload(
+  docNo: string,
+  itemId: string,
+  photoKey: string,
+): Promise<PhotoUrlPayload> {
+  return authedFetch<PhotoUrlPayload>(
+    `/consignment-orders/${encodeURIComponent(docNo)}/items/${encodeURIComponent(itemId)}`
+      + `/photos/${encodeURIComponent(photoKey)}/signed`,
+  );
+}
+
+export async function fetchConsignmentItemPhotoBlob(
+  docNo: string,
+  itemId: string,
+  photoKey: string,
+): Promise<Blob> {
+  return fetchItemPhotoBlobAt(
+    `/consignment-orders/${encodeURIComponent(docNo)}/items/${encodeURIComponent(itemId)}`,
+    photoKey,
+  );
+}
+
 export async function fetchPoItemPhotoBlob(
   poId: string,
   itemId: string,

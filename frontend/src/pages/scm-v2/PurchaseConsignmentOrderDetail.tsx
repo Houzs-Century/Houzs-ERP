@@ -27,6 +27,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { DataTable } from '../../components/DataTable';
+import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
+import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn, textColumn } from './consignment-line-columns';
 import { scmListReturnTo } from '../../lib/scmListReturn';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
@@ -64,7 +67,7 @@ import { PcLineCard, emptyPcLine, type PcLineDraft } from '../../vendor/scm/comp
 import { useConfirm, usePrompt } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
-import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
+import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import styles from './SalesOrderDetail.module.css';
@@ -466,7 +469,7 @@ export const PurchaseConsignmentOrderDetail = () => {
               <span className={styles.totalRailValue}>{fmtRm(grandTotal, po.currency)}</span>
             </div>
             <StatusPill docType="po" status={po.status} />
-            <RelationshipMapButton type="pco" id={po.id} />
+            <ConsignmentRelationshipMapButton type="pco" id={po.id} docLabel={pcNo} />
             <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
               <History {...ICON} /><span>History</span>
             </Button>
@@ -602,53 +605,29 @@ export const PurchaseConsignmentOrderDetail = () => {
         ) : visibleItems.length === 0 ? (
           <p className={styles.emptyRow}>No items yet.</p>
         ) : (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>Group</th>
-                <th className={styles.tableRight}>Qty</th>
-                <th className={styles.tableRight}>Unit</th>
-                <th className={styles.tableRight}>Disc</th>
-                <th className={styles.tableRight}>Total</th>
-                <th className={styles.tableRight}>Delivery</th>
-                <th>Received</th>
-                <th className={styles.tableRight}>Balance</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleItems.map((it) => {
-                const receivedRow = it as unknown as { received_qty?: number };
-                const balance = Math.max(0, (it.qty ?? 0) - (receivedRow.received_qty ?? 0));
-                return (
-                  <tr key={it.id}>
-                    <td>
-                      <div className={styles.codeCell}>{it.item_code}</div>
-                      {(() => {
-                        const summary = buildVariantSummary(it.item_group, it.variants as Record<string, unknown> | null)
-                          || it.description
-                          || it.material_name;
-                        return summary ? <div className={styles.muted} style={{ fontSize: 'var(--fs-11)' }}>{summary}</div> : null;
-                      })()}
-                      {(it.notes ?? '').trim() && (
-                        <div className={styles.muted} style={{ fontSize: 'var(--fs-11)' }}>Remark: {it.notes!.trim()}</div>
-                      )}
-                    </td>
-                    <td className={styles.muted}>{it.item_group ?? it.material_kind}</td>
-                    <td className={styles.tableRight}>{it.qty}</td>
-                    <td className={styles.tableRight}>{fmtRm(it.unit_price_sen, po.currency)}</td>
-                    <td className={styles.tableRight}>{(it.discount_sen ?? 0) > 0 ? fmtRm(it.discount_sen, po.currency) : '—'}</td>
-                    <td className={styles.priceCell}>{fmtRm(it.line_total_sen, po.currency)}</td>
-                    <td className={styles.tableRight}>{it.delivery_date ?? '—'}</td>
-                    <td>{renderReceived(it)}</td>
-                    <td className={styles.tableRight} style={{ fontWeight: balance > 0 ? 600 : 400, color: balance > 0 ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--fg-muted)' }}>
-                      {balance > 0 ? balance : '—'}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <DataTable<PoItemRow>
+            tableId={`pco-lines-${po.id}`}
+            layoutFamily={DATA_TABLE_LAYOUT_FAMILIES.pcOrderLines} persistSort={false} persistFilters={false}
+            rows={visibleItems}
+            loading={false}
+            getRowKey={(it) => it.id}
+            emptyLabel="No line items"
+            columns={[
+              itemColumn<PoItemRow>((it) => ({ code: it.item_code, description: it.description || it.material_name, group: it.item_group, variants: it.variants, remark: it.notes })),
+              textColumn<PoItemRow>('group', 'Group', (it) => it.item_group ?? it.material_kind, { width: '110px' }),
+              remarkColumn<PoItemRow>((it) => it.notes),
+              qtyColumn<PoItemRow>('qty', 'Qty', (it) => it.qty),
+              moneyColumn<PoItemRow>('unit', 'Unit', (it) => it.unit_price_sen, (sen) => fmtRm(sen, po.currency)),
+              moneyColumn<PoItemRow>('disc', 'Disc', (it) => it.discount_sen, (sen) => fmtRm(sen, po.currency), { dashWhenZero: true }),
+              moneyColumn<PoItemRow>('total', 'Total', (it) => it.line_total_sen, (sen) => fmtRm(sen, po.currency), { strong: true }),
+              textColumn<PoItemRow>('delivery', 'Delivery', (it) => it.delivery_date, { width: '110px' }),
+              customColumn<PoItemRow>('received', 'Received', (it) => renderReceived(it), { width: '150px' }),
+              customColumn<PoItemRow>('balance', 'Balance', (it) => {
+                const balance = Math.max(0, it.qty - ((it as unknown as { received_qty?: number }).received_qty ?? 0));
+                return <span style={{ fontWeight: balance > 0 ? 600 : 400, color: balance > 0 ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--fg-muted)' }}>{balance > 0 ? balance : '—'}</span>;
+              }, { width: '84px', align: 'right', value: (it) => Math.max(0, it.qty - ((it as unknown as { received_qty?: number }).received_qty ?? 0)) }),
+            ]}
+          />
         )}
       </section>
 

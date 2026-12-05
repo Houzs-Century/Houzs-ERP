@@ -5,10 +5,13 @@ import {
 } from 'react';
 import { canViewScmCosting } from "../../auth/salesAccess";
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { DataTable } from '../../components/DataTable';
+import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
+import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn, textColumn } from './consignment-line-columns';
 import { scmListReturnTo } from '../../lib/scmListReturn';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
-import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
+import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
@@ -26,7 +29,7 @@ import {
   useDeleteConsignmentReturnItem,
 } from '../../vendor/scm/lib/consignment-return-queries';
 import { SoLineCard, type SoLineDraft } from '../../vendor/scm/components/SoLineCard';
-import { buildVariantSummary, fmtDateOrDash, fmtMoneySen, orderLineIdentity } from '@2990s/shared';
+import { fmtDateOrDash, fmtMoneySen } from '@2990s/shared';
 import { useAuth } from '../../auth/AuthContext';
 import { useLocalities } from '../../vendor/scm/lib/localities-queries';
 import {
@@ -340,7 +343,7 @@ export const ConsignmentReturnDetail = () => {
             <span className={styles.totalRailValue}>{fmtRm(header.local_total_sen, header.currency)}</span>
           </div>
           <StatusPill docType="dr" status={header.status} />
-          <RelationshipMapButton type="cdr" id={id} />
+          <ConsignmentRelationshipMapButton type="cdr" id={id} docLabel={header.return_number} />
           <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
             <History {...ICON} /><span>History</span>
           </Button>
@@ -445,71 +448,32 @@ export const ConsignmentReturnDetail = () => {
             )}
           </div>
         ) : (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th className={styles.tableRight}>Qty</th>
-                <th className={styles.tableRight}>Unit</th>
-                <th className={styles.tableRight}>Disc</th>
-                <th className={styles.tableRight}>Total</th>
-                {canFinance && <th className={styles.tableRight}>Unit Cost</th>}
-                {canFinance && <th className={styles.tableRight}>Line Cost</th>}
-                {canFinance && <th className={styles.tableRight}>Margin</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((it) => (
-                <tr key={it.id}>
-                  <td>
-                    {/* Item CODE first, then the variant subtitle; description
-                        dropped (owner 2026-07-24) — the shared order-line rule
-                        (vendor/shared/line-identity.ts). Unlike its Note/Order
-                        siblings this table has no "Description 2" column, so the
-                        variant IS this cell's second line. */}
-                    {(() => {
-                      const { primary, secondary } = orderLineIdentity({
-                        code: it.item_code,
-                        description: it.description,
-                        variant: buildVariantSummary(it.item_group, it.variants),
-                      });
-                      return (
-                        <>
-                          <div className={styles.codeCell}>{primary || '—'}</div>
-                          {secondary && <div className={styles.muted}>{secondary}</div>}
-                        </>
-                      );
-                    })()}
-                    {it.condition && <div className={styles.muted}>Condition: {it.condition}</div>}
-                  </td>
-                  <td className={styles.tableRight}>{it.qty_returned}</td>
-                  <td className={styles.tableRight}>{fmtRm(it.unit_price_sen, header.currency)}</td>
-                  <td className={styles.tableRight}>{it.discount_sen > 0 ? fmtRm(it.discount_sen, header.currency) : '—'}</td>
-                  <td className={styles.priceCell}>{fmtRm(it.line_total_sen, header.currency)}</td>
-                  {canFinance && (
-                    <td className={styles.tableRight}>
-                      <span className={styles.muted}>{(it.unit_cost_sen ?? 0) > 0 ? fmtRm(it.unit_cost_sen ?? 0, header.currency) : '—'}</span>
-                    </td>
-                  )}
-                  {canFinance && (
-                    <td className={styles.tableRight}>
-                      <span className={styles.muted}>{(it.line_cost_sen ?? 0) > 0 ? fmtRm(it.line_cost_sen ?? 0, header.currency) : '—'}</span>
-                    </td>
-                  )}
-                  {canFinance && (
-                    <td className={styles.tableRight}>
-                      {it.line_total_sen > 0 ? (
-                        <span className={(it.line_margin_sen ?? 0) > 0 ? styles.marginGood : (it.line_margin_sen ?? 0) < 0 ? styles.marginBad : styles.muted}
-                          style={{ fontWeight: 600 }}>
-                          {fmtRm(it.line_margin_sen ?? 0, header.currency)}
-                        </span>
-                      ) : <span className={styles.muted}>—</span>}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable<CrnItem>
+            tableId={`cr-lines-${header.id}`}
+            layoutFamily={DATA_TABLE_LAYOUT_FAMILIES.consignmentReturnLines} persistSort={false} persistFilters={false}
+            rows={items}
+            loading={false}
+            getRowKey={(it) => it.id}
+            emptyLabel="No line items"
+            columns={[
+              itemColumn<CrnItem>((it) => ({ code: it.item_code, description: it.description, group: it.item_group, variants: it.variants, description2: it.description2, remark: it.notes })),
+              textColumn<CrnItem>('condition', 'Condition', (it) => it.condition, { width: '120px' }),
+              remarkColumn<CrnItem>((it) => it.notes),
+              qtyColumn<CrnItem>('qty', 'Qty', (it) => it.qty_returned),
+              moneyColumn<CrnItem>('unit', 'Unit', (it) => it.unit_price_sen, (sen) => fmtRm(sen, header.currency)),
+              moneyColumn<CrnItem>('disc', 'Disc', (it) => it.discount_sen, (sen) => fmtRm(sen, header.currency), { dashWhenZero: true }),
+              moneyColumn<CrnItem>('total', 'Total', (it) => it.line_total_sen, (sen) => fmtRm(sen, header.currency), { strong: true }),
+              ...(canFinance ? [
+                moneyColumn<CrnItem>('unitCost', 'Unit Cost', (it) => it.unit_cost_sen, (sen) => fmtRm(sen, header.currency), { dashWhenZero: true }),
+                moneyColumn<CrnItem>('lineCost', 'Line Cost', (it) => it.line_cost_sen, (sen) => fmtRm(sen, header.currency), { dashWhenZero: true }),
+                customColumn<CrnItem>('margin', 'Margin', (it) => (it.line_total_sen > 0 ? (
+                  <span className={(it.line_margin_sen ?? 0) > 0 ? styles.marginGood : (it.line_margin_sen ?? 0) < 0 ? styles.marginBad : styles.muted} style={{ fontWeight: 600 }}>
+                    {fmtRm(it.line_margin_sen ?? 0, header.currency)}
+                  </span>
+                ) : <span className={styles.muted}>—</span>), { width: '112px', align: 'right', value: (it) => (it.line_margin_sen ?? 0) / 100 }),
+              ] : []),
+            ]}
+          />
         )}
       </section>
 

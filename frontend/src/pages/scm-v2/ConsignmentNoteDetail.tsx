@@ -3,10 +3,13 @@ import {
   forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
 } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { DataTable } from '../../components/DataTable';
+import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
+import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn, textColumn } from './consignment-line-columns';
 import { scmListReturnTo } from '../../lib/scmListReturn';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
-import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
+import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
@@ -14,7 +17,7 @@ import {
   ArrowLeft, FileText, Pencil, Plus, Printer, Save, Ban, RotateCcw, ChevronDown, History,
 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
-import { buildVariantSummary, fmtDateOrDash, fmtMoneySen, orderLineIdentity } from '@2990s/shared';
+import { fmtDateOrDash, fmtMoneySen } from '@2990s/shared';
 import { PhoneInput } from '../../vendor/scm/components/PhoneInput';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import {
@@ -342,7 +345,7 @@ export const ConsignmentNoteDetail = () => {
             <span className={styles.totalRailValue}>{fmtRm(header.local_total_sen, header.currency)}</span>
           </div>
           <StatusPill docType="do" status={header.status} />
-          <RelationshipMapButton type="cdo" id={id} />
+          <ConsignmentRelationshipMapButton type="cdo" id={id} docLabel={header.do_number} />
           <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
             <History {...ICON} /><span>History</span>
           </Button>
@@ -472,44 +475,22 @@ export const ConsignmentNoteDetail = () => {
             )}
           </div>
         ) : (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>Description 2</th>
-                <th className={styles.tableRight}>Qty</th>
-                <th className={styles.tableRight}>Unit</th>
-                <th className={styles.tableRight}>Disc</th>
-                <th className={styles.tableRight}>Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((it) => (
-                <tr key={it.id}>
-                  <td>
-                    {/* Item CODE (owner 2026-07-24, orderLineIdentity) — the
-                        shared order-line rule (vendor/shared/line-identity.ts),
-                        same shape as SO/DO/DR/SI detail. Description dropped; the
-                        variant rides its OWN "Description 2" column below. */}
-                    <div className={styles.codeCell}>
-                      {orderLineIdentity({ code: it.item_code, description: it.description }).primary || '—'}
-                    </div>
-                  </td>
-                  <td>
-                    {(() => {
-                      const desc2 = buildVariantSummary(it.item_group, it.variants)
-                        || (it.description2 && it.description2.trim()) || '';
-                      return desc2 ? <span>{desc2}</span> : <span className={styles.muted}>—</span>;
-                    })()}
-                  </td>
-                  <td className={styles.tableRight}>{it.qty}</td>
-                  <td className={styles.tableRight}>{fmtRm(it.unit_price_sen, header.currency)}</td>
-                  <td className={styles.tableRight}>{it.discount_sen > 0 ? fmtRm(it.discount_sen, header.currency) : '—'}</td>
-                  <td className={styles.priceCell}>{fmtRm(it.line_total_sen, header.currency)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable<CnItem>
+            tableId={`cn-lines-${header.id}`}
+            layoutFamily={DATA_TABLE_LAYOUT_FAMILIES.consignmentNoteLines} persistSort={false} persistFilters={false}
+            rows={items}
+            loading={false}
+            getRowKey={(it) => it.id}
+            emptyLabel="No line items"
+            columns={[
+              itemColumn<CnItem>((it) => ({ code: it.item_code, description: it.description, group: it.item_group, variants: it.variants, description2: it.description2, remark: it.remark })),
+              remarkColumn<CnItem>((it) => it.remark),
+              qtyColumn<CnItem>('qty', 'Qty', (it) => it.qty),
+              moneyColumn<CnItem>('unit', 'Unit', (it) => it.unit_price_sen, (sen) => fmtRm(sen, header.currency)),
+              moneyColumn<CnItem>('disc', 'Disc', (it) => it.discount_sen, (sen) => fmtRm(sen, header.currency), { dashWhenZero: true }),
+              moneyColumn<CnItem>('total', 'Total', (it) => it.line_total_sen, (sen) => fmtRm(sen, header.currency), { strong: true }),
+            ]}
+          />
         )}
       </section>
 
