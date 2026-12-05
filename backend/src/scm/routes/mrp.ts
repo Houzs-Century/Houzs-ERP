@@ -131,6 +131,7 @@ type DemandRow = {
   doc_no: string;
   item_code: string;
   description: string | null;
+  remark: string | null;
   item_group: string | null;
   variants: Record<string, unknown> | null;
   qty: number;
@@ -263,6 +264,7 @@ type SofaSet = {
   itemCode: string;
   variantKey: string;
   description: string | null;
+  remark: string | null;
   variantLabel: string | null;
   modules: string[];
   colour: string | null;
@@ -494,7 +496,7 @@ export async function computeMrp(
   const readDemand = (embedDelivered: boolean) => paginateAll<DemandRow>((from, to) => scoped(sb
     .from('mfg_sales_order_items')
     .select(`
-      id, doc_no, item_code, description, item_group, variants, qty, warehouse_id, line_delivery_date, line_delivery_date_overridden, line_no, created_at, allocated_batch_no, stock_status, stock_qty_ready,
+      id, doc_no, item_code, description, remark, item_group, variants, qty, warehouse_id, line_delivery_date, line_delivery_date_overridden, line_no, created_at, allocated_batch_no, stock_status, stock_qty_ready,
       so:mfg_sales_orders!inner ( debtor_name, status, on_hold, so_date, customer_delivery_date, amended_delivery_date, delivery_message_status, processing_date, customer_state, sales_location )${embedDelivered ? `, ${MRP_DELIVERED_EMBED}` : ''}
     `)
     .eq('cancelled', false)
@@ -1323,6 +1325,7 @@ export async function computeMrp(
         orderByDate: orderByOf(setDelivery, prod?.category ?? null, whId, mainByCode.get(d.item_code)?.id ?? null, mainByCode.get(d.item_code)?.code ?? null),
         itemCode: d.item_code,
         description: prod?.name ?? d.description ?? null,
+        remark: d.remark?.trim() || null,
         variantLabel: buildVariantSummary(d.item_group, v) || null,
         modules,
         colour: colour || null,
