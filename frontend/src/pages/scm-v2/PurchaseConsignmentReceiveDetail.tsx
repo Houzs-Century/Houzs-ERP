@@ -22,7 +22,6 @@
 
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-<<<<<<< HEAD
 import { DataTable } from '../../components/DataTable';
 import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
 import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn, textColumn } from './consignment-line-columns';
@@ -30,12 +29,6 @@ import { scmListReturnTo } from '../../lib/scmListReturn';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
-=======
-import { scmListReturnTo } from '../../lib/scmListReturn';
-import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
-import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
-import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
->>>>>>> origin/main
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import {
   ArrowLeft, FileText, Pencil, Printer, Trash2, Save, Ban, ChevronDown, History,
@@ -209,10 +202,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
   const print = usePrintPreview(deliverPrintPdf);
 
   const [historyOpen, setHistoryOpen] = useState(false);
-<<<<<<< HEAD
   const lineMode: 'view' | 'edit' = isEditing ? 'edit' : 'view';
-=======
->>>>>>> origin/main
   useSetBreadcrumbs([
     { label: 'PC Receives', to: scmListReturnTo('/scm/purchase-consignment-receives') },
     { label: recvNo || id || '' },
@@ -338,11 +328,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
               <span className={styles.totalRailValue}>{fmtRm(grandTotal, grn.currency)}</span>
             </div>
             <StatusPill docType="grn" status={grn.status} />
-<<<<<<< HEAD
             <ConsignmentRelationshipMapButton type="pcr" id={grn.id} docLabel={recvNo} />
-=======
-            <RelationshipMapButton type="pcr" id={grn.id} />
->>>>>>> origin/main
             <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
               <History {...ICON} /><span>History</span>
             </Button>

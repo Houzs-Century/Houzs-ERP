@@ -27,12 +27,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-<<<<<<< HEAD
 import { DataTable } from '../../components/DataTable';
 import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
 import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn, textColumn } from './consignment-line-columns';
-=======
->>>>>>> origin/main
 import { scmListReturnTo } from '../../lib/scmListReturn';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
@@ -472,11 +469,7 @@ export const PurchaseConsignmentOrderDetail = () => {
               <span className={styles.totalRailValue}>{fmtRm(grandTotal, po.currency)}</span>
             </div>
             <StatusPill docType="po" status={po.status} />
-<<<<<<< HEAD
             <ConsignmentRelationshipMapButton type="pco" id={po.id} docLabel={pcNo} />
-=======
-            <RelationshipMapButton type="pco" id={po.id} />
->>>>>>> origin/main
             <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
               <History {...ICON} /><span>History</span>
             </Button>
