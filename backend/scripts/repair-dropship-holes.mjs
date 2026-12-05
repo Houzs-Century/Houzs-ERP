@@ -123,13 +123,28 @@ async function readHole(tx, mvtId) {
          AND im.item_code = ${o.item_code} AND im.warehouse_id = ${o.warehouse_id}
        GROUP BY 1, 2`;
     // A GRN can receive several POs; the receipt IN's batch is its PO line's PO, so this line's own PO picks it (owner 2026-12-05).
+    // A posted GRN on the line's own PO that wrote no IN at all: the GR says the goods arrived (owner 2026-12-05), so post the missing receipt at the PO cost.
+    if (ins.every((i) => !(i.q > 0))) {
+      const poCost = real.find((g) => n(g.unit_cost_sen) > 0)?.unit_cost_sen ?? null;
+      const [pi] = poCost != null ? [null] : await tx`
+        SELECT max(pii.unit_price_sen)::int AS price FROM scm.purchase_invoice_items pii
+          JOIN scm.purchase_invoices p ON p.id = pii.purchase_invoice_id AND p.company_id = ${COMPANY} AND upper(p.status::text) <> 'CANCELLED'
+          JOIN scm.grn_items gi ON gi.id = pii.grn_item_id
+         WHERE gi.grn_id = ANY(${real.map((g) => g.grn_id)}) AND gi.item_code = ${o.item_code} AND pii.company_id = ${COMPANY}`;
+      const cost = poCost ?? (n(pi?.price) > 0 ? pi.price : null);
+      if (cost == null) { h.status = "SKIP"; h.reasons.push("posted GRN wrote no IN and neither the PO line nor its purchase invoice has a price"); return h; }
+      const blank = await bucket(tx, o.warehouse_id, o.item_code, "");
+      h.source = { kind: "unrecorded receipt", cost: n(cost), blankShelf: blank.shelf };
+      h.status = "RECEIVE"; return h;
+    }
     const anyOther = ins.filter((i) => i.vk !== o.vk && i.q > 0);
     const ownPo = anyOther.filter((i) => h.pos.includes(i.batch_no));
     const other = ownPo.length > 0 ? ownPo : anyOther;
     if (other.length !== 1) { h.status = "SKIP"; h.reasons.push(`receipt IN in the same warehouse: ${ins.length ? ins.map((i) => `${JSON.stringify(i.vk)}/${i.batch_no ?? "-"}/${i.q}`).join(", ") : "none"} (want exactly one other bucket)`); return h; }
     const src = other[0];
     const fabric = (k) => (/(?:^|\|)fabriccode=([^|]*)/.exec(k)?.[1] ?? "").trim().toLowerCase();
-    if (fabric(src.vk) !== fabric(o.vk)) { h.status = "SKIP"; h.reasons.push(`the receipt is fabric ${fabric(src.vk) || "-"}, the DO shipped ${fabric(o.vk) || "-"}: different goods, owner to check`); return h; }
+    // SO -> PO -> GR decides: a receipt on the line's own PO is its goods even if the spec label moved (owner 2026-12-05).
+    if (ownPo.length === 0 && fabric(src.vk) !== fabric(o.vk)) { h.status = "SKIP"; h.reasons.push(`the receipt is fabric ${fabric(src.vk) || "-"}, the DO shipped ${fabric(o.vk) || "-"}: different goods, owner to check`); return h; }
     const [lot] = await tx`
       SELECT coalesce(sum(qty_remaining),0)::int AS q, max(unit_cost_sen)::int AS cost FROM scm.inventory_lots
        WHERE company_id = ${COMPANY} AND warehouse_id = ${o.warehouse_id} AND item_code = ${o.item_code}
@@ -184,7 +199,7 @@ async function applyHole(sql, planned) {
     const srcBefore = h.source.kind === "unrecorded receipt" ? null : await bucket(tx, h.whId, h.item, h.source.vk);
     const docNo = await nextDocNo(tx);
     const why = h.status === "RECEIVE"
-      ? `AutoCount-mirror receipt ${h.grns.join(",")} of ${h.pos.join(",")} never posted stock; DO shipped it`
+      ? `receipt ${h.grns.join(",")} of ${h.pos.join(",")} never posted stock; DO shipped it`
       : `${h.source.kind} ${JSON.stringify(h.source.vk)} held the units ${h.doNo} shipped`;
     const notes = `${NOTE_PREFIX} ${h.doNo} ${h.item} ${N} unit(s): ${why} (repair-dropship-holes.mjs)`;
     const [hdr] = await tx`
