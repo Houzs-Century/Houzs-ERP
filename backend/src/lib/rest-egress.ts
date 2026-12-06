@@ -8,6 +8,11 @@ export function withEgressCaller<T>(label: string, fn: () => Promise<T>): Promis
   return callerStore.run(outer ? `${outer}>${label}` : label, fn);
 }
 
+/** The caller label in effect now, "-" outside any request or job. */
+export function egressCaller(): string {
+  return callerStore.getStore() ?? "-";
+}
+
 /** An API path with its ids folded, so one route is one caller: /api/scm/so/SO-1234 -> /api/scm/so/:id. */
 export function callerPath(method: string, pathname: string): string {
   return `${method} ${pathname.replace(/\/[^/]*\d[^/]*/g, "/:id")}`;
@@ -38,7 +43,7 @@ export function isRestBytesLogDay(now: Date): boolean {
  */
 export function countRestBytes(res: Response, url: string, method: string, now: Date): Response {
   if (!res.body || !isRestBytesLogDay(now)) return res;
-  const caller = callerStore.getStore() ?? "-";
+  const caller = egressCaller();
   let bytes = 0;
   const counter = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, ctl) {
