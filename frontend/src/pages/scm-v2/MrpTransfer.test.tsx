@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, test, vi } from 'vitest';
 import type { SkuTransferSuggestion, SofaTransferSuggestion, TransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
 import {
-  NO_PICKS, approveBody, coverBySoItem, moveKey, routesOf, skuCell, sofaCell, suggestionForSku, transferSummary,
+  NO_PICKS, approveBody, coverBySoItem, moveKey, routesOf, skuCell, sofaCell, suggestionForSku, transferSummary, warehouseOnlyTransfers,
 } from './mrp-transfer';
 import { SkuTransferPanel, TransferCell } from './MrpTransferPanel';
 import { MrpTransferDialog } from './MrpTransferDialog';
@@ -163,5 +163,18 @@ describe('the approve dialog', () => {
     fireEvent.click(screen.getByText('Approve and create 2 transfers'));
     await waitFor(() => expect(screen.getByText(/1 stock transfer created, 1 not created/)).toBeTruthy());
     expect(screen.getByText(/PG WAREHOUSE to SRW WAREHOUSE was not created/)).toBeTruthy();
+  });
+});
+
+describe('warehouse only (default) vs all locations', () => {
+  test('display sources drop out; a SKU or sofa set that needs a display is not suggested', () => {
+    const shelfOnly: SkuTransferSuggestion = { ...bolster, id: 'sku|SRW|SHELF|', sources: [bolster.sources[1]!] };
+    const displaySofa: SofaTransferSuggestion = { ...sofa, id: 'sofa|d', modules: [{ ...sofa.modules[0]!, moves: [{ fromWarehouseId: 'KLD', fromWarehouseCode: 'KL DISPLAY', fromKind: 'display', qty: 1 }] }] };
+    const w = warehouseOnlyTransfers({ enabled: true, skus: [bolster, shelfOnly], sofaSets: [sofa, displaySofa] })!;
+    expect(w.skus.map((s) => [s.id, s.sources.map((x) => x.warehouseId)])).toEqual([[bolster.id, ['KL']]]);
+    expect(w.sofaSets.map((s) => s.id)).toEqual([sofa.id]);
+  });
+  test('a disabled answer passes through', () => {
+    expect(warehouseOnlyTransfers({ enabled: false, skus: [], sofaSets: [] })).toEqual({ enabled: false, skus: [], sofaSets: [] });
   });
 });
