@@ -113,6 +113,17 @@ describe('the approve dialog', () => {
     expect(JSON.parse(init.body)).toMatchObject({ moves: [{ fromWarehouseId: 'KL', qty: 9 }], sofaSets: [{ batchNo: 'HC-PO-1' }], notes: 'MRP shortage SRW WAREHOUSE' });
     expect(onDone).toHaveBeenCalled();
   });
+  test('route cards keep their height in the scrolling list (18 routes squashed them to slivers)', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <MrpTransferDialog data={data} picks={NO_PICKS} proceedBefore={13} proceedAfter={10} onClose={() => undefined} onDone={() => undefined} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const card = screen.getByText('KL WAREHOUSE', { selector: 'b' }).closest('div.rounded-md') as HTMLElement;
+    expect(card.className).toContain('shrink-0');
+  });
   test('a partial result names the route that was not created', async () => {
     authedFetch.mockResolvedValueOnce({
       created: [{ id: 't1', transferNo: 'HC-ST-2612-001', fromWarehouseId: 'KL', toWarehouseId: 'SRW', units: 9 }],
