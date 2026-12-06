@@ -125,7 +125,7 @@ const MRP_READ_CONCURRENCY = 6;
 const sqlNotInList = (statuses: Iterable<string>): string =>
   `(${[...statuses].map((s) => `"${s}"`).join(',')})`;
 const SO_DONE_SQL = sqlNotInList(SO_DONE);
-const PO_DEAD_SQL = sqlNotInList(PO_DEAD);
+const PO_DEAD_OR_FULLY_RECEIVED_SQL = sqlNotInList([...PO_DEAD, 'RECEIVED']);
 
 type DemandRow = {
   id: string;
@@ -471,7 +471,7 @@ export async function computeMrp(
       warehouse_id, so_item_id,
       po:purchase_orders!inner ( po_number, status, expected_at, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, purchase_location_id, supplier_id )
     `)
-    .not('po.status', 'in', PO_DEAD_SQL))
+    .not('po.status', 'in', PO_DEAD_OR_FULLY_RECEIVED_SQL))
     .order('id')
     .range(from, to));
     opts.poReads?.set(poKey, poRead);
