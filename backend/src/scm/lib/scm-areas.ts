@@ -64,6 +64,7 @@ export const SCM_AREA_MOUNTS: ReadonlyArray<readonly [string, string]> = [
   ["/mrp/*", "scm.procurement.mrp"],
   ["/mrp-lead-times/*", "scm.procurement.mrp"],
   ["/mrp-supplier-lead-times/*", "scm.procurement.mrp"],
+  ["/mrp-supplier-picks/*", "scm.procurement.po"],
   ["/procurement-overview/*", "scm.procurement.po"],
   ["/logistic-overview/*", "scm.transportation.drivers"],
   ["/outstanding/*", "scm.finance.outstanding"],

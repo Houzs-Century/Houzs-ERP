@@ -38,6 +38,8 @@ vi.mock('../../vendor/scm/lib/mrp-transfer-queries', () => ({
 }));
 vi.mock('../../vendor/scm/lib/mrp-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/mrp-queries')>()),
+  useMrpSupplierPicks: () => ({ data: {}, isSuccess: true, isError: false }),
+  useSaveMrpSupplierPick: () => ({ mutate: () => {} }),
   useMrp: (args: { category: string }) => {
     lastCategory = args.category;
     return { data: mrpData, isLoading: false, isError: false, error: null, refetch: () => {} };
