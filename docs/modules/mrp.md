@@ -158,6 +158,12 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   sit behind `scmAreaGuard("scm.procurement.mrp")`
   (`backend/src/scm/index.ts`). `POST /mrp/regenerate` and the lead-time
   writes require `edit` on that area; reading the plan requires only `view`.
+- A shortage line's supplier pick is saved per SO line in
+  `scm.mrp_line_supplier_picks` (`/mrp-supplier-picks`, behind
+  `scmAreaGuard("scm.procurement.po")`: writing needs PO `edit`, reading also
+  opens to MRP `view`). The page resolves saved pick, then NB rule supplier,
+  then the SKU main supplier, and refuses Proceed PO until the picks loaded. A
+  pick stays after the PO is raised.
 - Mobile MRP is a read-only card list (`MobileModuleList`) with no write
   surface and no export, by owner decision.
 

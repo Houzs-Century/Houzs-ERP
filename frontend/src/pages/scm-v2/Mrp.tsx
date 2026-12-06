@@ -16,8 +16,8 @@
 //       matched). A sofa is one PO per SO, so selecting any sofa variant selects
 //       the whole same-SO set together.
 //
-// Read-only, recomputed server-side on every load (no persistence — v1).
-// Backed by GET /mrp (apps/api/src/routes/mrp.ts).
+// Recomputed server-side (backed by GET /mrp, backend/src/scm/routes/mrp.ts).
+// The per-line supplier pick is saved on the server (GET/PUT /mrp-supplier-picks).
 // ----------------------------------------------------------------------------
 
 import { useRef, useState } from 'react';
@@ -25,8 +25,8 @@ import { useNavigate } from 'react-router';
 import { RefreshCw, ShoppingCart, CalendarRange, Clock, Download, ArrowLeftRight } from 'lucide-react';
 import { DataTable, type Column } from '../../components/DataTable';
 import {
-  useMrp, useRegenerateMrp, useCategoryLeadTimes, useUpdateCategoryLeadTime, GLOBAL_LEAD_KEY,
-  leadFallbackLabel, type MrpSku, type MrpLine, type MrpResponse, type MrpWarehouse,
+  useMrp, useRegenerateMrp, useCategoryLeadTimes, useMrpSupplierPicks, useSaveMrpSupplierPick, useUpdateCategoryLeadTime, GLOBAL_LEAD_KEY,
+  leadFallbackLabel, type MrpSku, type MrpSupplierPicks, type MrpLine, type MrpResponse, type MrpWarehouse,
 } from '../../vendor/scm/lib/mrp-queries';
 import { LeadTimesTable } from './LeadTimesTable';
 import { MrpHoldListDialog } from './MrpHoldListDialog';
@@ -68,6 +68,7 @@ const TOOLBAR_BTN =
 type View = string;
 
 const NO_HOLD_SOS: readonly string[] = [];
+const NO_SUPPLIER_PICKS: MrpSupplierPicks = {};
 
 function LeadTimesDialog({ onClose, warehouses }: { onClose: () => void; warehouses: MrpWarehouse[] }) {
   const q = useCategoryLeadTimes();
@@ -176,9 +177,11 @@ export const Mrp = () => {
      narrowing of the current tab — and a non-empty query force-expands the
      matches so the hit is visible without a manual drill. */
   const [search, setSearch] = useState<string>('');
-  const [lineSupplier, setLineSupplier] = useState<Partial<Record<string, string>>>({});
+  const supplierPicksQ = useMrpSupplierPicks();
+  const lineSupplier = supplierPicksQ.data ?? NO_SUPPLIER_PICKS;
+  const saveSupplierPick = useSaveMrpSupplierPick();
   const setLineSupplierId = (soItemId: string, supplierId: string) =>
-    setLineSupplier((prev) => ({ ...prev, [soItemId]: supplierId }));
+    saveSupplierPick.mutate({ soItemId, supplierId });
   const [dialog, setDialog] = useState<
     | { kind: 'info'; title: string; body: string }
     | { kind: 'created'; title: string; body: string }
@@ -523,6 +526,16 @@ export const Mrp = () => {
   };
 
   const onProceed = () => {
+    if (!supplierPicksQ.isSuccess) {
+      setDialog({
+        kind: 'info',
+        title: 'Supplier choices not loaded',
+        body: supplierPicksQ.isError
+          ? 'The suppliers chosen for each line could not be loaded, so the order could go to the wrong supplier. Reload the page and try again.'
+          : 'The suppliers chosen for each line are still loading. Try again in a moment.',
+      });
+      return;
+    }
     const onlySelected = selectedShortCount > 0;
     const { picks, orderedCodes, units, blocked, confirmSuppliers } = view === 'sofa'
       ? gatherSofa(shortageSkus, onlySelected)
