@@ -26,10 +26,14 @@ function counted<Q>(q: Q, table: string, caller: string): Q {
     return then.call(query, (result: unknown) => {
       if (!logged) {
         logged = true;
-        const rows = Array.isArray(result) ? result.length : 0;
-        // shortcut: bytes = JSON length of the result rows, close to the text wire size for ASCII; switch to a socket tap only if this misranks.
-        const bytes = JSON.stringify(result ?? null).length;
-        console.log({ msg: "pooler-bytes", table, caller, rows, bytes });
+        try {
+          const rows = Array.isArray(result) ? result.length : 0;
+          // shortcut: bytes = UTF-8 size of the rows as JSON, near the text wire size; switch to a socket tap only if this misranks.
+          const bytes = new TextEncoder().encode(JSON.stringify(result ?? null)).byteLength;
+          console.log({ msg: "pooler-bytes", table, caller, rows, bytes });
+        } catch (err) {
+          console.log({ msg: "pooler-bytes", table, caller, rows: -1, bytes: -1, error: String(err) });
+        }
       }
       return ok ? ok(result) : result;
     }, bad);

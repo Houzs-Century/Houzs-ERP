@@ -53,6 +53,15 @@ describe("pooler-egress", () => {
     ]);
   });
 
+  it("never fails a query because its result cannot be counted", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const raw = fakeSql();
+    const big = [{ n: BigInt(1) }];
+    const sql = countPoolerBytes(Object.assign(raw, { unsafe: () => query(big) }), LOG_DAY);
+    expect(await sql.unsafe("select * from t")).toBe(big);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ table: "t", rows: -1, bytes: -1 }));
+  });
+
   it("leaves helpers that are not queries alone", () => {
     const sql = countPoolerBytes(fakeSql(), LOG_DAY);
     expect(sql.json({ a: 1 })).toEqual({ json: { a: 1 } });
