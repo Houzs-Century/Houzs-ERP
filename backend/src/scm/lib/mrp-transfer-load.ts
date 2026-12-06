@@ -79,7 +79,10 @@ export function shortagesFromMrp(mrp: MrpResult, includeUndated: boolean): { sku
   return { skus, sofa, rowInfo };
 }
 
-type LotRow = { id: string; warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number | null; received_at: string | null };
+type LotRow = {
+  id: string; warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number | null; received_at: string | null;
+  source_doc_type?: string | null; source_doc_no?: string | null;
+};
 
 /** Everything the planner needs, for company 1. Throws on a failed read: a
  *  silent empty read would suggest nothing, or worse, suggest stock that is
@@ -108,7 +111,7 @@ export async function loadTransferContext(
 
   const { data: lotRows, error: lotErr } = await chunkIn<LotRow>(codes, (batch, from, to) => scoped(sb
     .from('v_inventory_lots_open')
-    .select('id, warehouse_id, item_code, variant_key, batch_no, qty_remaining, received_at')
+    .select('id, warehouse_id, item_code, variant_key, batch_no, qty_remaining, received_at, source_doc_type, source_doc_no')
     .gt('qty_remaining', 0))
     .filter('item_code', 'in', pgrestInList(batch))
     .order('id')
@@ -199,7 +202,7 @@ export function buildPlannerLots(input: {
     const f = fill.get(r) ?? { needed: 0, buffer: 0, dead: 0 };
     out.push({
       lotId: l.id, warehouseId: l.warehouse_id, kind, itemCode: l.item_code, variantKey: r.variantKey,
-      batchNo: l.batch_no || null, onHand: r.qty, neededThere, free,
+      batchNo: l.batch_no || null, sourceDocType: l.source_doc_type ?? null, sourceDocNo: l.source_doc_no ?? null, onHand: r.qty, neededThere, free,
       deadFree: Math.min(f.dead, free), bufferFree: Math.min(f.buffer, Math.max(0, free - Math.min(f.dead, free))),
       receivedAt: String(l.received_at ?? ''),
     });
