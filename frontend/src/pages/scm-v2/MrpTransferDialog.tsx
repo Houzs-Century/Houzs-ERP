@@ -70,7 +70,7 @@ export function MrpTransferDialog({ data, picks, proceedBefore, proceedAfter, on
         <p className={styles.dialogBody}>One transfer per route. Approve creates them in Stock Transfers, posted at once, the same documents you make by hand.</p>
         <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto">
           {routes.map((r) => (
-            <div key={`${r.fromWarehouseId}|${r.toWarehouseId}`} className="overflow-hidden rounded-md border border-border">
+            <div key={`${r.fromWarehouseId}|${r.toWarehouseId}`} className="shrink-0 overflow-hidden rounded-md border border-border">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-2 px-3 py-2 text-[13px]">
                 <span><b>{r.fromLabel}</b> <span className="text-ink-muted">to</span> <b>{r.toLabel}</b></span>
                 <span className="text-ink-muted">{r.lines.length} {r.lines.length === 1 ? 'line' : 'lines'} · {r.units} units</span>
