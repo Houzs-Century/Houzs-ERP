@@ -1,18 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { computeMrp, counter, sbFrom } = vi.hoisted(() => ({
+const { computeMrp, counter, sbFrom, counterQueries } = vi.hoisted(() => ({
   computeMrp: vi.fn(),
   counter: { value: '100' as string | null },
   sbFrom: vi.fn(),
+  counterQueries: [] as unknown[],
 }));
 vi.mock('../src/scm/routes/mrp', () => ({ computeMrp }));
 vi.mock('../src/services/agents/procurement-learning', () => ({
   loadLeadBuffers: async () => ({ supplierBufferDays: {}, seasonBufferDays: {} }),
 }));
 vi.mock('../src/db/supabase', () => ({ getSupabaseService: () => ({ from: sbFrom }) }));
-vi.mock('../src/db/client', () => ({ getDb: () => ({ get: async () => ({ changes: counter.value }) }) }));
+vi.mock('../src/db/client', () => ({ getDb: () => ({ get: async (q: unknown) => { counterQueries.push(q); return { changes: counter.value }; } }) }));
 
-import { CHANGE_GATE_MAX_SKIP_SECONDS, refreshUnlessUnchanged } from '../src/scm/lib/scm-change-gate';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
+import { CHANGE_GATE_IGNORED_TABLES, CHANGE_GATE_MAX_SKIP_SECONDS, refreshUnlessUnchanged } from '../src/scm/lib/scm-change-gate';
 import { refreshAllMrpSnapshots, MRP_CHANGE_GATE_KEY } from '../src/scm/lib/mrp-snapshot';
 import { refreshProcurementOverviewSnapshots, procurementOverviewParams, procurementOverviewKey, scoreWindowFrom, PROCOV_CHANGE_GATE_KEY } from '../src/scm/routes/procurement-overview';
 import { writeSwr } from '../src/scm/lib/kv-swr';
@@ -108,6 +111,18 @@ describe('refreshUnlessUnchanged', () => {
     expect(await run(env)).toBe(false);
     counter.value = '100';
     expect(await run({} as never)).toBe(false);
+  });
+
+  it('leaves GPS fixes, the WhatsApp log and other round-the-clock writes out of the counter, but not the planning inputs', async () => {
+    counterQueries.length = 0;
+    await run({} as never);
+    const { sql, params } = new PgDialect().sqlToQuery(counterQueries[0] as SQL);
+    expect(sql).toContain('NOT IN');
+    expect(params).toEqual([...CHANGE_GATE_IGNORED_TABLES]);
+    expect(params).toEqual(expect.arrayContaining(['lorry_positions', 'wa_message_log', 'mrp_snapshots']));
+    for (const input of ['mfg_sales_order_items', 'purchase_order_items', 'inventory_movements', 'inventory_balances', 'mfg_sales_orders']) {
+      expect(params).not.toContain(input);
+    }
   });
 });
 
