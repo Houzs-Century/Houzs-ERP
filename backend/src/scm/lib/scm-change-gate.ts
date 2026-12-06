@@ -14,6 +14,7 @@ export const CHANGE_GATE_MAX_SKIP_SECONDS = 60 * 60;
 export const CHANGE_GATE_IGNORED_TABLES = [
   'mrp_snapshots', 'mrp_list_snapshots', 'stock_allocation_recompute_queue',
   'lorry_positions', 'wa_message_log', 'geocode_cache', 'venture_portal_outbox', 'pending_slip_uploads',
+  'mrp_line_supplier_picks',
 ] as const;
 
 async function readScmChangeCounter(env: Env): Promise<string | null> {
