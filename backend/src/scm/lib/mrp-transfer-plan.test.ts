@@ -15,7 +15,7 @@ import { withApprovalLock, type ApprovalLock } from './mrp-transfer-lock';
 const fakeMrp = (partial: unknown): MrpResult => partial as MrpResult;
 
 const lot = (p: Partial<PlannerLot> & Pick<PlannerLot, 'lotId' | 'warehouseId'>): PlannerLot => ({
-  kind: 'warehouse', itemCode: 'PIL', variantKey: '', batchNo: null, onHand: 0, neededThere: 0,
+  kind: 'warehouse', itemCode: 'PIL', variantKey: '', batchNo: null, sourceDocType: null, sourceDocNo: null, onHand: 0, neededThere: 0,
   free: 0, deadFree: 0, bufferFree: 0, receivedAt: '2026-01-01', ...p,
 });
 const short = (p: Partial<SkuShortage> & { qty: number }): SkuShortage => ({
@@ -312,13 +312,13 @@ describe('transfer lines: one per route, item, variant and batch', () => {
 describe('suggestionsResponse', () => {
   it('names each source and leaves out sofa sets no other location holds any of', () => {
     const res = suggestionsResponse({
-      mrp: fakeMrp({}),
+      mrp: fakeMrp({ skus: [], sofaSets: [] }),
       warehouses: new Map([wh('KL', 'warehouse'), wh('SRW', 'warehouse')]),
       skuShortages: [short({ qty: 2 })],
       sofaSets: [set({}), set({ id: 'sofa|SRW|HC-SO-8|ZED', soDocNo: 'HC-SO-8', modules: [{ soItemId: 'z', itemCode: 'ZED-1A', variantKey: 'fabriccode=m-01', shortageQty: 1 }] })],
       rowInfo: new Map(),
       lots: [lot({ lotId: 'a', warehouseId: 'KL', free: 5, onHand: 5 }), sofaLot('s', 'KL', 'CODY-1A', 'HC-PO-1')],
-    });
+    }, null);
     expect(res.skus[0]).toMatchObject({ suggestedQty: 2, sources: [{ warehouseId: 'KL', warehouseCode: 'KL', suggestedQty: 2 }] });
     expect(res.sofaSets.map((x) => [x.soDocNo, x.ok])).toEqual([['HC-SO-9', false]]);
   });

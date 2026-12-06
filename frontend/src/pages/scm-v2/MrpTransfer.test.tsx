@@ -20,8 +20,12 @@ const bolster: SkuTransferSuggestion = {
     { soItemId: 'b', soDocNo: 'HC-SO-007857', deliveryDate: '2027-01-15', shortageQty: 8 },
   ],
   sources: [
-    { warehouseId: 'KL', warehouseCode: 'KL WAREHOUSE', warehouseName: 'BALAKONG WAREHOUSE', kind: 'warehouse', onHand: 31, neededThere: 18, free: 13, dead: 9, buffer: 4, suggestedQty: 9 },
-    { warehouseId: 'KLD', warehouseCode: 'KL DISPLAY', warehouseName: 'BALAKONG DISPLAY', kind: 'display', onHand: 5, neededThere: 0, free: 5, dead: 5, buffer: 0, suggestedQty: 0 },
+    { warehouseId: 'KL', warehouseCode: 'KL WAREHOUSE', warehouseName: 'BALAKONG WAREHOUSE', kind: 'warehouse', onHand: 31, neededThere: 18, free: 13, dead: 9, buffer: 4, suggestedQty: 9, heldFor: [],
+      stock: [
+        { label: 'HC-PO-2611-004', poNumber: 'HC-PO-2611-004', batchNo: 'HC-PO-2611-004', sourceDocType: 'GRN', sourceDocNo: 'HC-GRN-1', racks: ['A-03'], rackGuess: false, onHand: 20, free: 13, heldFor: ['HC-SO-000111'] },
+        { label: 'No PO (AutoCount opening)', poNumber: null, batchNo: null, sourceDocType: 'AC_CUTOVER', sourceDocNo: 'AC-BAL-1', racks: ['B-07'], rackGuess: true, onHand: 11, free: 0, heldFor: [] },
+      ] },
+    { warehouseId: 'KLD', warehouseCode: 'KL DISPLAY', warehouseName: 'BALAKONG DISPLAY', kind: 'display', onHand: 5, neededThere: 0, free: 5, dead: 5, buffer: 0, suggestedQty: 0, heldFor: [], stock: [] },
   ],
 };
 const sofa: SofaTransferSuggestion = {
@@ -86,6 +90,25 @@ describe('the Transfer column and the sources panel', () => {
     expect(screen.getByText(/check condition/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Move from KL WAREHOUSE'), { target: { value: '20' } });
     expect(onMove).toHaveBeenCalledWith(bolster.id, 'KL', 9);
+  });
+  test('each source says which stock it is: PO or no-PO source, rack, units, the order it is held for', () => {
+    render(<SkuTransferPanel s={bolster} picks={NO_PICKS} onMove={vi.fn()} />);
+    expect(screen.getByText('31 on hand, 18 needed there ·', { exact: false })).toBeTruthy();
+    const rows = screen.getAllByTestId('transfer-stock-row').map((r) => r.textContent);
+    expect(rows).toEqual([
+      'HC-PO-2611-004· rack A-03· 20 units (13 free)· held for HC-SO-000111',
+      'No PO (AutoCount opening)· rack B-07 (likely)· 11 units (0 free)',
+    ]);
+  });
+  test('a location with nothing free is not listed; with none free anywhere the panel says a PO is needed', () => {
+    const kl = { ...bolster.sources[0]!, onHand: 1, neededThere: 1, free: 0, dead: 0, buffer: 0, suggestedQty: 0, heldFor: ['HC-SO-009000'], stock: [] };
+    const none: SkuTransferSuggestion = { ...bolster, suggestedQty: 0, sources: [kl] };
+    render(<SkuTransferPanel s={none} picks={NO_PICKS} onMove={vi.fn()} />);
+    expect(screen.getByText('No free stock at other locations - this needs a PO.')).toBeTruthy();
+    expect(screen.getByText('KL WAREHOUSE has 1, held for HC-SO-009000.')).toBeTruthy();
+    expect(screen.queryByLabelText('Move from KL WAREHOUSE')).toBeNull();
+    expect(skuCell(none, NO_PICKS)).toEqual({ from: [], verdict: 'None free elsewhere', covers: 'none' });
+    expect(transferSummary({ enabled: true, skus: [none], sofaSets: [] }, NO_PICKS)).toMatchObject({ rows: 0, moved: 0, transfers: 0 });
   });
 });
 

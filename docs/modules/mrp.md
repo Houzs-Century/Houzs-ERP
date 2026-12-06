@@ -141,7 +141,11 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   creates one POSTED transfer per route through `createStockTransfer`; each line
   carries its batch, strict (hard-bound unbatched lines strict to unbatched lots).
   A failed route is named next to the created ones (207); it is not rolled back. Needs MRP edit and `scm.warehouse.transfers`. The moved units
-  are bound by the normal allocator rerun on post, not pinned to the SOs. Code:
+  are bound by the normal allocator rerun on post, not pinned to the SOs. The
+  panel lists only locations with something free (none: "this needs a PO"); each
+  names its stock per PO (no PO: the SA / STK / AutoCount-opening source), rack
+  (the DO rack rule; "likely" = suggested) and the SO a bound batch is held for
+  (`lib/mrp-transfer-stock.ts`). Code:
   `lib/mrp-transfer-plan.ts`, `lib/mrp-transfer-load.ts`, `routes/mrp-transfers.ts`.
 - **Proceed PO refuses a stale plan.** The page sends the plan's
   `computedAt` as `planAsOf`; `POST /from-sos` with `fromMrp` answers 409
