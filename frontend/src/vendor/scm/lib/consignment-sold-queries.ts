@@ -58,11 +58,16 @@ export type ConsignmentSourceLine = {
   status: ConsignmentSoldStatus;
 };
 
-export const CONSIGNMENT_SOLD_STATUS_LABEL: Record<ConsignmentSoldStatus, string> = {
-  TO_BILL: 'To bill',
-  INVOICED: 'Supplier invoiced',
-  RETURNED: 'Returned',
+/** How each sold-row status reads and is coloured: one definition for every screen. */
+export const CONSIGNMENT_SOLD_STATUS: Record<ConsignmentSoldStatus, { label: string; tone: 'pending' | 'success' | 'neutral' }> = {
+  TO_BILL: { label: 'To bill', tone: 'pending' },
+  INVOICED: { label: 'Supplier invoiced', tone: 'success' },
+  RETURNED: { label: 'Returned', tone: 'neutral' },
 };
+
+export const CONSIGNMENT_SOLD_STATUS_LABEL = Object.fromEntries(
+  Object.entries(CONSIGNMENT_SOLD_STATUS).map(([k, v]) => [k, v.label]),
+) as Record<ConsignmentSoldStatus, string>;
 
 /** Every sold row of the active company, for the per-receive Sold / To bill columns. */
 export const useConsignmentSoldRows = (enabled: boolean) => useQuery({
