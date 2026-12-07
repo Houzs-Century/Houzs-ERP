@@ -6,6 +6,7 @@ export type ColumnWidthSpec = {
   min: readonly number[];
   fit?: readonly boolean[];
   gap?: number;
+  pad?: number;
 };
 
 type Widths = Array<number | null>;
@@ -32,14 +33,26 @@ export function gridTemplate(defaults: readonly string[], widths: Widths | null)
 }
 
 /** The narrowest the grid may get before it scrolls sideways. */
-export function gridMinWidth(defaults: readonly string[], widths: Widths | null, gap: number): number {
+export function gridMinWidth(defaults: readonly string[], widths: Widths | null, gap: number, pad = ROW_PADDING): number {
   const px = defaults.map((d, i) => {
     const w = widths?.[i];
     if (w != null) return w;
     const m = /(\d+)px/.exec(d);
     return m ? Number(m[1]) : 60;
   });
-  return px.reduce((a, b) => a + b, 0) + (px.length - 1) * gap + ROW_PADDING;
+  return px.reduce((a, b) => a + b, 0) + (px.length - 1) * gap + pad;
+}
+
+/** A table column's <col> width: a set width, else a px default, else none (it takes the rest). */
+export function colWidth(defaults: readonly string[], widths: Widths | null, i: number): string | undefined {
+  const w = widths?.[i];
+  if (w != null) return `${w}px`;
+  return /^\d+px$/.test(defaults[i] ?? '') ? defaults[i] : undefined;
+}
+
+/** A table keeps 100% width while one column is flexible; once every column is set it is their sum. */
+export function tableWidth(defaults: readonly string[], widths: Widths | null, minWidth: number): string {
+  return defaults.some((_, i) => colWidth(defaults, widths, i) === undefined) ? '100%' : `${minWidth}px`;
 }
 
 function inputTextWidth(el: HTMLInputElement): number {
@@ -58,7 +71,7 @@ function contentWidth(root: HTMLElement, i: number, scale: number): number {
     let col = 0;
     for (const ch of Array.from(row.children) as HTMLElement[]) {
       const m = /span\s+(\d+)/.exec(ch.style.gridColumn);
-      const span = m ? Number(m[1]) : 1;
+      const span = ch instanceof HTMLTableCellElement ? ch.colSpan : m ? Number(m[1]) : 1;
       if (col === i && span === 1) {
         const target = ch.querySelector<HTMLElement>('[data-cw-lbl]') ?? ch;
         const box = target.querySelector<HTMLInputElement>('input[type="text"], input:not([type])');
@@ -83,6 +96,7 @@ function contentWidth(root: HTMLElement, i: number, scale: number): number {
 export function useColumnWidths(kind: string, spec: ColumnWidthSpec) {
   const n = spec.defaults.length;
   const gap = spec.gap ?? 8;
+  const pad = spec.pad ?? ROW_PADDING;
   const [widths, setWidths] = useState<Widths | null>(() => readWidths(kind, n));
 
   const save = useCallback((next: Widths | null) => {
@@ -115,9 +129,17 @@ export function useColumnWidths(kind: string, spec: ColumnWidthSpec) {
       const next = [...base];
       next[i] = w;
       last = next;
-      const tpl = gridTemplate(spec.defaults, next);
-      rows.forEach((r) => { r.style.gridTemplateColumns = tpl; });
-      root.style.minWidth = `${gridMinWidth(spec.defaults, next, gap)}px`;
+      const min = gridMinWidth(spec.defaults, next, gap, pad);
+      if (root instanceof HTMLTableElement) {
+        root.querySelectorAll<HTMLElement>('col[data-cw-col]').forEach((c) => {
+          c.style.width = colWidth(spec.defaults, next, Number(c.dataset.cwCol)) ?? '';
+        });
+        root.style.width = tableWidth(spec.defaults, next, min);
+      } else {
+        const tpl = gridTemplate(spec.defaults, next);
+        rows.forEach((r) => { r.style.gridTemplateColumns = tpl; });
+      }
+      root.style.minWidth = `${min}px`;
     };
     const up = () => {
       window.removeEventListener('mousemove', move);
@@ -143,9 +165,12 @@ export function useColumnWidths(kind: string, spec: ColumnWidthSpec) {
     save(next);
   };
 
+  const minWidth = gridMinWidth(spec.defaults, widths, gap, pad);
   return {
     template: gridTemplate(spec.defaults, widths),
-    minWidth: gridMinWidth(spec.defaults, widths, gap),
+    minWidth,
+    tableWidth: tableWidth(spec.defaults, widths, minWidth),
+    col: (i: number) => colWidth(spec.defaults, widths, i),
     custom: widths != null,
     reset: () => save(null),
     handle: (i: number) => ({

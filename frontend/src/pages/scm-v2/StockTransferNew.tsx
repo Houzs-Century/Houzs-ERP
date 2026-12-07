@@ -18,6 +18,8 @@ import {
   type StockTransferItemInput,
 } from '../../vendor/scm/lib/stock-queries';
 import styles from './SalesOrderDetail.module.css';
+import lineStyles from './StockTransferNew.module.css';
+import { useColumnWidths, type ColumnWidthSpec } from './finance/useColumnWidths';
 import { PageHeader } from '../../components/Layout';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { ActionResultDialog } from '../../vendor/scm/components/ActionResultDialog';
@@ -42,6 +44,25 @@ const blankLine = (): LineDraft => ({
 const humanizeVariantKey = (k: string): string => variantKeyLabel(k, '(unclassified)');
 
 const UNPICKED = '__UNPICKED__';
+
+const LINE_COLUMNS: ReadonlyArray<{ label: string; right?: boolean }> = [
+  { label: 'SKU *' },
+  { label: 'Variant bucket *' },
+  { label: 'Available', right: true },
+  { label: 'Qty *', right: true },
+  { label: 'Rack at destination' },
+  { label: 'Remarks' },
+  { label: '' },
+];
+
+/** Each person's drag is kept in this browser (fin-xfer-cw) until Reset (owner 2026-12-07). */
+const LINE_WIDTHS: ColumnWidthSpec = {
+  defaults: ['200px', 'minmax(180px,1fr)', '90px', '90px', '170px', '260px', '40px'],
+  min: [120, 160, 60, 60, 100, 120, 40],
+  fit: [true, false, false, false, false, true, false],
+  gap: 0,
+  pad: 0,
+};
 
 // One transfer line. Owns its OWN inventory-bucket query so each line offers only
 // its SKU's real variant buckets (with on-hand qty) at the From warehouse — the
@@ -76,7 +97,7 @@ function TransferLineRow({
   const ready = Boolean(line.itemCode && fromWarehouseId);
 
   return (
-    <tr>
+    <tr data-cw-row="">
       <td>
         <input
           type="text"
@@ -205,6 +226,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
 
   const warehouses = useWarehouses();
   const allSkus    = useMfgProducts();
+  const cw         = useColumnWidths('xfer', LINE_WIDTHS);
 
   const skuByCode = useMemo(
     () => new Map((allSkus.data ?? []).map((p) => [p.code, p])),
@@ -386,16 +408,31 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
           <AddLineButton variant="ghost" onClick={addLine} />
         </div>
         <div className={styles.cardBody}>
-          <table className={`${styles.table} ${styles.tableOwnWidths}`}>
+          <div className={lineStyles.scroll}>
+          <table
+            className={`${styles.table} ${styles.tableOwnWidths} ${lineStyles.lines}`}
+            data-cw-root="xfer"
+            aria-label="Transfer lines"
+            style={{ width: cw.tableWidth, minWidth: cw.minWidth }}
+          >
+            <colgroup>
+              {LINE_COLUMNS.map((c, i) => (
+                <col key={c.label || 'actions'} data-cw-col={i} style={{ width: cw.col(i) }} />
+              ))}
+            </colgroup>
             <thead>
-              <tr>
-                <th style={{ width: '22%' }}>SKU *</th>
-                <th>Variant bucket *</th>
-                <th style={{ width: 110, textAlign: 'right' }}>Available</th>
-                <th style={{ width: 110, textAlign: 'right' }}>Qty *</th>
-                <th style={{ width: 180 }}>Rack at destination</th>
-                <th style={{ width: 200 }}>Remarks</th>
-                <th style={{ width: 40 }} />
+              <tr data-cw-row="">
+                {LINE_COLUMNS.map((c, i) => (
+                  <th key={c.label || 'actions'} data-cw-cell={i} className={lineStyles.headCell}
+                      style={c.right ? { textAlign: 'right' } : undefined}>
+                    <span data-cw-lbl="">{c.label}</span>
+                    {i < LINE_COLUMNS.length - 1 && (
+                      <span className={lineStyles.resize} {...cw.handle(i)}>
+                        <span className={lineStyles.resizeLine} />
+                      </span>
+                    )}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -414,6 +451,12 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
               ))}
             </tbody>
           </table>
+          </div>
+          {cw.custom && (
+            <div className={lineStyles.resetRow}>
+              <button type="button" className={lineStyles.resetLink} onClick={cw.reset}>Reset column widths</button>
+            </div>
+          )}
 
           <div className={styles.addLineRow}>
             <AddLineButton variant="ghost" onClick={addLine} />
