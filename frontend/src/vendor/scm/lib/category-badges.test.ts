@@ -15,7 +15,8 @@ describe('category badges', () => {
   });
 
   it('still falls back to OTHERS for a group it does not know', () => {
-    expect(badgeFor('dining').label).toBe('OTHERS');
+    expect(badgeFor('diffuser').label).toBe('OTHERS');
+    expect(badgeFor('dining').label).toBe('DINING');
     expect(badgeFor(null).label).toBe('OTHERS');
   });
 });

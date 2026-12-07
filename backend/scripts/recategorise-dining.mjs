@@ -84,13 +84,13 @@ async function companyPlan(tx, co, label) {
            COALESCE((SELECT SUM(p.received_qty) FROM scm.purchase_order_items p
                       JOIN scm.purchase_orders po ON po.id = p.purchase_order_id AND po.company_id = ${co}
                      WHERE p.company_id = ${co} AND p.so_item_id = i.id
-                       AND upper(COALESCE(po.status, '')) <> 'CANCELLED'), 0)::numeric AS po_received,
+                       AND upper(COALESCE(po.status::text, '')) <> 'CANCELLED'), 0)::numeric AS po_received,
            (SELECT COUNT(*) FROM scm.purchase_order_items p
              WHERE p.company_id = ${co} AND p.so_item_id = i.id)::int AS po_lines
       FROM scm.mfg_sales_order_items i
       JOIN scm.mfg_sales_orders h ON h.doc_no = i.doc_no AND h.company_id = ${co}
      WHERE i.company_id = ${co} AND i.cancelled = false
-       AND upper(COALESCE(h.status, '')) <> ALL(${TERMINAL})`;
+       AND upper(COALESCE(h.status::text, '')) <> ALL(${TERMINAL})`;
   const openByCode = new Map();
   for (const l of lines) openByCode.set(l.item_code, (openByCode.get(l.item_code) ?? 0) + 1);
   const open = (code) => openByCode.get(up(code)) ?? 0;
