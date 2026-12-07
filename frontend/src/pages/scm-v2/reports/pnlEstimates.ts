@@ -1,12 +1,15 @@
 // A monthly cost nothing is recorded for yet, shown at last month's amount (owner
 // 2026-12-02: 「如果没有amount的话可以自动拿上个月的amount吗？像hookka这样」, then
-// 「要，11 月也补」). The server adds the estimates to the P&L's figures and lists
-// them (backend/src/acc/expense-estimates.ts); a screen only shades and explains.
+// 「要，11 月也补」; 2026-12-07 「要，照这样做」: payroll team by team, so an advance
+// no longer switches off the other teams' pay). The server adds the estimates to the
+// P&L's figures and lists them (backend/src/acc/expense-estimates.ts); a screen only
+// shades and explains.
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
 import { monthName, type StatementLine } from './statementColumns';
 
-/** One account's estimate for one month, as GET /accounting/reports/pnl lists it. */
-export type PnlEstimate = { code: string; name: string; ym: string; sen: number; fromYm: string };
+/** One account's estimate for one month, as GET /accounting/reports/pnl lists it. `partly`: the account
+    has amounts recorded that month too, the estimate being its payroll teams with nothing recorded yet. */
+export type PnlEstimate = { code: string; name: string; ym: string; sen: number; fromYm: string; partly: boolean };
 
 /** The hover text of an account's figure holding estimates, else null (a category, a total, a booked figure). */
 export function estimateText(estimates: readonly PnlEstimate[] | undefined, line: StatementLine): string | null {
@@ -14,6 +17,7 @@ export function estimateText(estimates: readonly PnlEstimate[] | undefined, line
   const mine = (estimates ?? []).filter((e) => e.code === line.code);
   if (mine.length === 0) return null;
   const parts = mine.map((e) => `${monthName(e.ym)}: ${fmtSenPlain(e.sen)}, ${monthName(e.fromYm)}'s amount`);
+  if (mine.some((e) => e.partly)) return `Includes an estimate, not posted: the payroll teams with nothing recorded yet show last month's amount (${parts.join('; ')}).`;
   return `Estimate, not posted. Nothing recorded yet, so last month's amount is shown (${parts.join('; ')}).`;
 }
 
@@ -49,4 +53,4 @@ export const estimateLineText = (ym: string): string =>
 export const ESTIMATE_META = { label: 'Estimates', value: 'Includes monthly costs not recorded yet, at last month\'s amount (not posted)' };
 
 /** The note under a statement that shows estimates. */
-export const ESTIMATE_NOTE = 'Shaded figures are estimates: a monthly cost with nothing recorded yet in last month or this month shows at the month before\'s amount (hover for which). Nothing is posted; anything recorded replaces it.';
+export const ESTIMATE_NOTE = 'Shaded figures are estimates: a monthly cost with nothing recorded yet in last month or this month shows at the month before\'s amount (hover for which). Nothing is posted; anything recorded replaces it. Payroll goes team by team: an advance or one team\'s pay leaves the other teams estimated.';

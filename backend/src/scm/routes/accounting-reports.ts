@@ -78,9 +78,10 @@ import { ACCOUNT_SECTIONS, defaultSectionFor } from '../lib/account-sections';
 import { layOutBlock, type LaidNode, type ReportKey } from '../../acc/report-layout';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import {
-  estimateMonths, lastDayOf, lookbackStart, monthSumsOf, monthsShownIn, recurringEstimates,
-  type Estimate, type MonthSums,
+  estimateMonths, estimatesByAccount, lastDayOf, lookbackStart, monthSumsOf, monthsShownIn, recurringEstimates, teamSumsOf,
+  type AccountEstimate, type Estimate, type MonthSums, type TeamOf, type TeamSums,
 } from '../../acc/expense-estimates';
+import { payrollAccounts, payTeamKey } from '../lib/department-rows';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
 import { resolveRoles, STOCK_BUCKET_ROLES, type AccountRole } from '../../acc/rules';
 import { stockValueByBucketAsOf } from '../../acc/stock-close';
@@ -132,23 +133,24 @@ export function sumGlRows(rows: Array<Record<string, unknown>>): SumRow[] {
   return [...at.values()].sort((a, b) => a.code.localeCompare(b.code));
 }
 
-/** The given accounts' GL lines inside [from, to], per month as the books count them —
-    the reads behind the P&L's estimates (acc/expense-estimates.ts). */
+/** The given accounts' GL lines inside [from, to], per month as the books count them, the payroll
+    accounts' by team too (`teamOf`) — the reads behind the P&L's estimates (acc/expense-estimates.ts). */
 export async function loadMonthSums(
   sb: Sb,
   companyId: number,
   from: string,
   to: string,
   codes: readonly string[],
-): Promise<{ ok: true; sums: MonthSums } | { ok: false; reason: string }> {
+  teamOf: TeamOf,
+): Promise<{ ok: true; sums: MonthSums; teams: TeamSums } | { ok: false; reason: string }> {
   const { data, error, truncated } = await chunkIn<Record<string, unknown>>(codes, (batch, f, t) => sb.from('v_gl_entries')
-    .select('line_id, account_code, entry_date, debit_sen, credit_sen, posted, reversed, reversed_by_je')
+    .select('line_id, account_code, entry_date, debit_sen, credit_sen, notes, posted, reversed, reversed_by_je')
     .eq('company_id', companyId).gte('entry_date', from).lte('entry_date', to)
     .filter('account_code', 'in', inList(batch))
     .order('line_id').range(f, t));
   if (error) return { ok: false, reason: error.message };
   if (truncated) return { ok: false, reason: 'too many ledger lines to read for the estimates' };
-  return { ok: true, sums: monthSumsOf(data) };
+  return { ok: true, sums: monthSumsOf(data), teams: teamSumsOf(data, teamOf) };
 }
 
 /** The chart of the active company, read once per report. */
@@ -189,7 +191,7 @@ type Sb = Parameters<typeof resolveRoles>[0];
 /** The reads a statement makes, behind one door. */
 export type ReportSources = {
   sums: (from: string | null, to: string | null) => Promise<{ ok: true; sums: SumRow[] } | Fail>;
-  monthSums: (from: string, to: string, codes: readonly string[]) => Promise<{ ok: true; sums: MonthSums } | Fail>;
+  monthSums: (from: string, to: string, codes: readonly string[], teamOf: TeamOf) => Promise<{ ok: true; sums: MonthSums; teams: TeamSums } | Fail>;
   accounts: () => Promise<{ ok: true; accounts: AccountRow[] } | Fail>;
   roles: () => Promise<Record<AccountRole, string>>;
   stockByBucket: (date: string) => Promise<{ ok: true; buckets: Record<StockBucket, number>; totalSen: number } | Fail>;
@@ -201,7 +203,7 @@ export type ReportSources = {
 /** The database, as the routes read it. */
 export const dbSources = (sb: Sb, companyId: number, layoutIds: number[]): ReportSources => ({
   sums: (from, to) => loadSums(sb, companyId, from, to),
-  monthSums: (from, to, codes) => loadMonthSums(sb, companyId, from, to, codes),
+  monthSums: (from, to, codes, teamOf) => loadMonthSums(sb, companyId, from, to, codes, teamOf),
   accounts: () => loadAccounts(sb, companyId),
   roles: () => resolveRoles(sb, companyId),
   stockByBucket: (date) => stockValueByBucketAsOf(sb, companyId, date),
@@ -303,23 +305,30 @@ export type PnlReport = {
   totals: PnlTotals;
   estimates: PnlEstimate[];
 };
-export type PnlEstimate = Estimate & { name: string };
+export type PnlEstimate = AccountEstimate & { name: string };
 
 const expenseCodesOf = (accounts: readonly AccountRow[]): string[] =>
   accounts.filter((a) => (a.section ?? defaultSectionFor(a.account_type, a.account_code)) === 'EXPENSES').map((a) => a.account_code);
+
+/** The payroll team a line's estimate goes by (owner 2026-12-07): on a payroll account the team its
+    words name ('' none), else null. The P&L's estimates and the Department P&L's copies of them use it. */
+export function estimateTeamOf(accounts: readonly AccountRow[]): TeamOf {
+  const payroll = payrollAccounts(accounts.map((a) => ({ account_code: a.account_code, account_name: a.account_name ?? null, account_type: a.account_type })));
+  return (code, notes) => (payroll.has(code) ? payTeamKey(notes) : null);
+}
 
 /** Every estimate on `today` (Malaysia), the month before's and the running month's
     (acc/expense-estimates.ts): the P&L's, and the Department P&L's, which splits each by its lines. */
 export async function estimatesOn(src: ReportSources, accounts: readonly AccountRow[], today: string): Promise<{ ok: true; estimates: Estimate[] } | Fail> {
   const codes = expenseCodesOf(accounts);
   if (codes.length === 0) return { ok: true, estimates: [] };
-  const [sums, books] = await Promise.all([src.monthSums(lookbackStart(today), lastDayOf(today.slice(0, 7)), codes), src.booksOpening()]);
+  const [sums, books] = await Promise.all([src.monthSums(lookbackStart(today), lastDayOf(today.slice(0, 7)), codes, estimateTeamOf(accounts)), src.booksOpening()]);
   if (!sums.ok) return { ok: false, reason: `estimates: ${sums.reason}` };
   if (!books.ok) return { ok: false, reason: `estimates: ${books.reason}` };
   return {
     ok: true,
     estimates: recurringEstimates({
-      sums: sums.sums, months: estimateMonths(today), expenseCodes: new Set(codes),
+      sums: sums.sums, teams: sums.teams, months: estimateMonths(today), expenseCodes: new Set(codes),
       booksStartYm: books.opening ? books.opening.booksStart.slice(0, 7) : null,
     }),
   };
@@ -409,7 +418,7 @@ export async function buildPnl(src: ReportSources, companyId: number, from: stri
         taxationSen: total(taxation),
         netProfitSen,
       },
-      estimates: est.estimates.map((e) => ({ ...e, name: names.get(e.code) ?? e.code })),
+      estimates: estimatesByAccount(est.estimates).map((e) => ({ ...e, name: names.get(e.code) ?? e.code })),
     },
   };
 }
