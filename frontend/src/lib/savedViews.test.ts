@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkView, diffView, layoutVisibleKeys, nextViewName, type BoardShape, type ViewOption, type ViewState } from "./savedViews";
+import { checkView, diffView, layoutVisibleKeys, nextViewName, reopenRememberedView, type BoardShape, type ViewOption, type ViewState } from "./savedViews";
 import { EMPTY_LAYOUT, type SavedViewFilters, type StoredLayout } from "./tableLayouts";
 
 const layout = (over: Partial<StoredLayout> = {}): StoredLayout => ({
@@ -141,5 +141,24 @@ describe("nextViewName", () => {
   it("keeps a free name and numbers a taken one, case-insensitively", () => {
     expect(nextViewName("Overdue", [])).toBe("Overdue");
     expect(nextViewName("Overdue", ["overdue", "Overdue 2"])).toBe("Overdue 3");
+  });
+});
+
+describe("reopenRememberedView", () => {
+  it("reopens when the page was not opened from a link", () => {
+    expect(reopenRememberedView({ filters: filters() }, null)).toBe(true);
+  });
+
+  it("reopens when the link carries the view's own filters", () => {
+    expect(reopenRememberedView({ filters: filters() }, { region: "KL" })).toBe(true);
+  });
+
+  it("keeps the link when its filters differ from the view's", () => {
+    expect(reopenRememberedView({ filters: filters() }, { region: "NORTHERN" })).toBe(false);
+    expect(reopenRememberedView({ filters: filters() }, { region: "KL", state: "OVERDUE" })).toBe(false);
+  });
+
+  it("reopens a columns-only layout, which keeps the link's filters anyway", () => {
+    expect(reopenRememberedView({ filters: null }, { region: "NORTHERN" })).toBe(true);
   });
 });

@@ -64,6 +64,15 @@ const ASSR_DIRECT_KINDS: ReadonlySet<SendMessageKind> = new Set<SendMessageKind>
 const assrCapableKind = (k: SendMessageKind): boolean =>
   k === 'assr_arrangement' || k === 'driver_info' || ASSR_DATE_KINDS.has(k) || ASSR_DIRECT_KINDS.has(k);
 
+const linkedPageFilters = (params: URLSearchParams): Record<string, string> | null => {
+  const values: Record<string, string> = {};
+  for (const key of ['state', 'region']) {
+    const v = (params.get(key) ?? '').toUpperCase();
+    if (v && v !== 'ALL') values[key] = v;
+  }
+  return Object.keys(values).length > 0 ? values : null;
+};
+
 export const DeliveryPlanning = () => {
   const navigate = useNavigate();
   const [jobPanel, setJobPanel] = useState<JobPanelTarget | null>(null);
@@ -83,6 +92,7 @@ export const DeliveryPlanning = () => {
   const [params, setParams] = useStickyFilters('delivery-planning', ['state', 'region']);
   const activeState = (params.get('state') ?? 'ALL').toUpperCase();
   const activeRegion = (params.get('region') ?? 'ALL').toUpperCase();
+  const [linkedFilters] = useState(() => linkedPageFilters(params));
 
   const [editing, setEditing] = useState<PlanningOrder | null>(null);
   /* Manual colour marks (owner 2026-09-26): a row's context menu opens the
@@ -275,8 +285,9 @@ export const DeliveryPlanning = () => {
         }
         setParams(merged, { replace: true });
       },
+      linked: linkedFilters,
     };
-  }, [activeState, activeRegion, regionsLoaded, regionTabs, params, setParams]);
+  }, [activeState, activeRegion, regionsLoaded, regionTabs, params, setParams, linkedFilters]);
 
   const fetchedOrders = bands.orders;
   const regionKeys = useMemo(() => new Set(regionTabs.map((r) => r.key)), [regionTabs]);

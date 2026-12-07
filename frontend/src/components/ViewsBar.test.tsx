@@ -40,13 +40,14 @@ function respond(over: Record<string, unknown>) {
   });
 }
 
-function Board() {
-  const [region, setRegion] = useState("");
+function Board({ linked }: { linked: Record<string, string> | null }) {
+  const [region, setRegion] = useState(linked?.region ?? "");
   const page: ViewsPageFilters = {
     values: region ? { region } : {},
     labels: { region: "Region" },
     options: { region: REGIONS },
     apply: (next) => setRegion("region" in next ? next.region : ""),
+    linked,
   };
   return (
     <>
@@ -88,7 +89,7 @@ describe("ViewsBar", () => {
       myLayouts: { board: [{ id: 4, name: "KL week", layout: L({ order: ["d", "a"], hidden: ["b"] }), filters: F("KL") }] },
     });
     await hydrateTableLayouts();
-    render(<Board />);
+    render(<Board linked={null} />);
     fireEvent.click(await screen.findByRole("button", { name: /KL week/ }));
     await waitFor(() => expect(headers()).toEqual(["Delta", "Alpha"]));
     expect(region()).toBe("KL");
@@ -101,7 +102,7 @@ describe("ViewsBar", () => {
   it("a layout saved before views existed changes columns and keeps the filters on screen", async () => {
     respond({ myLayouts: { board: [{ id: 5, name: "Old layout", layout: L({ order: ["d", "a"], hidden: ["b"] }) }] } });
     await hydrateTableLayouts();
-    render(<Board />);
+    render(<Board linked={null} />);
     fireEvent.click(screen.getByText("pick northern"));
     fireEvent.click(await screen.findByRole("button", { name: /Old layout/ }));
     await waitFor(() => expect(headers()).toEqual(["Delta", "Alpha"]));
@@ -111,7 +112,7 @@ describe("ViewsBar", () => {
   it("shows what changed after a filter click, and Revert puts the view back", async () => {
     respond({ myLayouts: { board: [{ id: 4, name: "KL week", layout: L({}), filters: F("KL") }] } });
     await hydrateTableLayouts();
-    render(<Board />);
+    render(<Board linked={null} />);
     fireEvent.click(await screen.findByRole("button", { name: /KL week/ }));
     await waitFor(() => expect(region()).toBe("KL"));
     expect(screen.queryByTestId("views-changed")).toBeNull();
@@ -128,7 +129,7 @@ describe("ViewsBar", () => {
   it("Update view saves the columns and filters on screen into the same view", async () => {
     respond({ myLayouts: { board: [{ id: 4, name: "KL week", layout: L({}), filters: F("KL") }] } });
     await hydrateTableLayouts();
-    render(<Board />);
+    render(<Board linked={null} />);
     fireEvent.click(await screen.findByRole("button", { name: /KL week/ }));
     fireEvent.click(screen.getByText("pick northern"));
     fireEvent.click(await screen.findByRole("button", { name: "Update view" }));
@@ -145,7 +146,7 @@ describe("ViewsBar", () => {
     respond({});
     mockApi.post.mockResolvedValue({ view: { id: 11, name: "North" } });
     await hydrateTableLayouts();
-    render(<Board />);
+    render(<Board linked={null} />);
     fireEvent.click(screen.getByText("pick northern"));
     fireEvent.click(await screen.findByRole("button", { name: /Save as view/ }));
     fireEvent.change(screen.getByLabelText("View name"), { target: { value: "North" } });
@@ -166,7 +167,7 @@ describe("ViewsBar", () => {
       },
     });
     await hydrateTableLayouts();
-    render(<Board />);
+    render(<Board linked={null} />);
     fireEvent.click(await screen.findByRole("button", { name: /East/ }));
     const panel = await screen.findByTestId("views-repair");
     expect(panel.textContent).toContain('Column "gone" is no longer on this board');
@@ -192,16 +193,28 @@ describe("ViewsBar", () => {
       activeViews: { board: "saved:4" },
     });
     await hydrateTableLayouts();
-    render(<Board />);
+    render(<Board linked={null} />);
     await waitFor(() => expect(region()).toBe("KL"));
     await waitFor(() => expect(headers()).toEqual(["Delta", "Alpha"]));
+  });
+
+  it("a link with its own filters wins over the remembered view", async () => {
+    respond({
+      myLayouts: { board: [{ id: 4, name: "KL week", layout: L({ order: ["d", "a"], hidden: ["b"] }), filters: F("KL") }] },
+      activeViews: { board: "saved:4" },
+    });
+    await hydrateTableLayouts();
+    render(<Board linked={{ region: "NORTHERN" }} />);
+    await screen.findByRole("button", { name: /KL week/ });
+    expect(region()).toBe("NORTHERN");
+    expect(headers()).not.toEqual(["Delta", "Alpha"]);
   });
 
   it("the Columns drawer keeps its layout picker for a layout manager only", async () => {
     const saved = { board: [{ id: 4, name: "KL week", layout: L({ hidden: ["b"] }), filters: F("KL") }] };
     respond({ myLayouts: saved, canManageLayouts: false });
     await hydrateTableLayouts();
-    const staff = render(<Board />);
+    const staff = render(<Board linked={null} />);
     fireEvent.click(screen.getByRole("button", { name: /Columns/ }));
     const staffDrawer = await screen.findByRole("dialog");
     expect(within(staffDrawer).queryByRole("button", { name: /Layout/ })).toBeNull();
@@ -210,7 +223,7 @@ describe("ViewsBar", () => {
     __resetTableLayoutsForTest();
     respond({ myLayouts: saved, canManageLayouts: true });
     await hydrateTableLayouts();
-    render(<Board />);
+    render(<Board linked={null} />);
     fireEvent.click(screen.getByRole("button", { name: /Columns/ }));
     const managerDrawer = await screen.findByRole("dialog");
     expect(within(managerDrawer).getByRole("button", { name: /Layout/ })).toBeTruthy();

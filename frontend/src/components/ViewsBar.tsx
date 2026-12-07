@@ -11,17 +11,20 @@ import {
   updateView,
   type SavedViewFilters,
 } from "../lib/tableLayouts";
-import { checkView, diffView, type BoardShape, type ViewOption, type ViewState } from "../lib/savedViews";
+import { checkView, diffView, reopenRememberedView, type BoardShape, type ViewOption, type ViewState } from "../lib/savedViews";
 import { serviceConfirm } from "../vendor/scm/lib/dialog-service";
 import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
 
 /** The page's own filters (tabs, chips) that a view saves beside the table's.
- *  `values` holds only filters that are set; `options` is null while loading. */
+ *  `values` holds only filters that are set; `options` is null while loading.
+ *  `linked` = the page filters the page was opened with from a link, null when
+ *  it was opened without any. */
 export interface ViewsPageFilters {
   values: Record<string, string>;
   labels: Record<string, string>;
   options: Record<string, ReadonlyMap<string, string> | null>;
   apply: (values: Record<string, string>) => void;
+  linked: Readonly<Record<string, string>> | null;
 }
 
 const openedThisLoad = new Set<string>();
@@ -201,7 +204,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
     openedThisLoad.add(tableKey);
     const ref = activeByTable.get(tableKey) ?? store.activeViews[tableKey] ?? null;
     const view = views.find((v) => v.ref === ref);
-    if (view) open(view, false);
+    if (view && reopenRememberedView(view, page.linked)) open(view, false);
   });
 
   if (!handle || !tableKey || !current) return null;

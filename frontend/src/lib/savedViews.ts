@@ -235,3 +235,17 @@ export function nextViewName(base: string, taken: readonly string[]): string {
   }
   return `${base} ${Date.now()}`;
 }
+
+/** Whether the board should reopen the remembered view on load. A link that
+ *  carries its own page filters wins over a remembered view whose saved filters
+ *  differ (owner 2026-12-02); a columns-only view keeps the link's filters, so
+ *  it still opens. `linked` null = the page was not opened from such a link. */
+export function reopenRememberedView(
+  view: Pick<ViewOption, "filters">,
+  linked: Readonly<Record<string, string>> | null,
+): boolean {
+  if (linked === null || view.filters === null) return true;
+  const saved = view.filters.page;
+  const keys = new Set([...Object.keys(saved), ...Object.keys(linked)]);
+  return [...keys].every((k) => (saved[k] ?? "") === (linked[k] ?? ""));
+}
