@@ -12,6 +12,7 @@ import type { OpenDemand } from './procurement-period';
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
 import { isHardBoundLine } from './so-stock-allocation';
 import { heldQtyOf } from './hard-bound-batch-binding';
+import { customerContacted } from './contacted-orders';
 import { loadBoundOrderedQty } from './bound-line-ordered';
 import { canonicalVariantKey } from '../shared';
 
@@ -49,7 +50,7 @@ export async function loadOpenDemand(
   keepCode: (itemCode: string) => boolean,
 ): Promise<OpenDemandResult> {
   const allDemand = await paginateAll<Row>((f, t) => scope(sb
-    .from('mfg_sales_order_items').select('id, item_code, item_group, variants, qty, line_delivery_date, stock_status, stock_qty_ready, so:mfg_sales_orders!inner(customer_delivery_date), dos:delivery_order_items(qty, do:delivery_orders(status))')
+    .from('mfg_sales_order_items').select('id, item_code, item_group, variants, qty, line_delivery_date, stock_status, stock_qty_ready, so:mfg_sales_orders!inner(customer_delivery_date, delivery_message_status), dos:delivery_order_items(qty, do:delivery_orders(status))')
     .eq('cancelled', false).not('so.status', 'in', SO_TERMINAL_STATES_PGREST)).order('id').range(f, t));
   if (allDemand.error) return { ok: false, what: 'open order lines', error: allDemand.error };
   const soOf = (r: Row) => (Array.isArray(r.so) ? r.so[0] : r.so) as Row | null;
@@ -74,7 +75,7 @@ export async function loadOpenDemand(
     const remaining = Math.max(0, num(r.qty) - (shipped.get(String(r.id)) ?? 0));
     const vk = computeVariantKey(str(r.item_group), (r.variants ?? null) as VariantAttrs | null);
     const left = boundIds.has(String(r.id))
-      ? boundLineDemand(remaining, heldQtyOf(str(r.stock_status), num(r.stock_qty_ready)), ordered.get(String(r.id)) ?? 0, vk)
+      ? boundLineDemand(remaining, heldQtyOf(str(r.stock_status), num(r.stock_qty_ready), customerContacted(companyId, str(soOf(r)?.delivery_message_status))), ordered.get(String(r.id)) ?? 0, vk)
       : remaining;
     if (left <= 0) continue;
     const k = `${String(r.item_code)}|${vk}`;
