@@ -46,15 +46,28 @@ type MovementInput = {
  *      substring — catches those top-up lots the type check alone would miss.
  *
  * A genuine inter-warehouse `STOCK_TRANSFER` mints its own non-PCR number, so it
- * is NOT matched. Pure classification — no costing/AP/FIFO path is touched.
+ * is NOT matched on its doc number. It IS matched on the third signal:
+ *   3. `batchNo` — a PC Receive stamps its PC Order number (else its own number)
+ *      as the batch, and a stock transfer or a delivery return carries the batch
+ *      onto the lot it opens, so consignment goods moved to a showroom (or
+ *      returned by a customer) stay consignment. Lot readers pass it; a reader
+ *      without the column omits it and keeps the two-signal answer.
+ * Pure classification — no costing/AP/FIFO path is touched.
  */
 export function isConsignmentLotSource(
   sourceDocType: string | null | undefined,
   sourceDocNo: string | null | undefined,
+  batchNo?: string | null,
 ): boolean {
   const t = (sourceDocType ?? '').toUpperCase();
   if (t === 'PC_RECEIVE' || t === 'PC_RETURN' || t === 'PURCHASE_CONSIGNMENT_NOTE') return true;
-  return /(?:^|-)PCR-/i.test(sourceDocNo ?? '');
+  if (/(?:^|-)PCR-/i.test(sourceDocNo ?? '')) return true;
+  return isConsignmentBatch(batchNo);
+}
+
+/** A batch minted by consignment purchasing: a PC Order number or a PC Receive number. */
+export function isConsignmentBatch(batchNo: string | null | undefined): boolean {
+  return /(?:^|-)PC[OR]-\d{4}-\d+$/i.test((batchNo ?? '').trim());
 }
 
 /**

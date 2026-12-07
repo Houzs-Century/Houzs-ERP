@@ -158,6 +158,7 @@ async function resyncReceiveInventory(sb: any, receiveId: string, performedBy: s
     if (!a.product_name) a.product_name = m.product_name;
   }
 
+  const lotBatch = batchNo ?? ((movs ?? []).length === 0 ? receiveNo : null);
   type MovOut = Parameters<typeof writeMovements>[1][number];
   const writes: MovOut[] = [];
   const pcReceiveEmitted = new Set<string>();
@@ -178,7 +179,7 @@ async function resyncReceiveInventory(sb: any, receiveId: string, performedBy: s
         qty: delta, unit_cost_sen: t?.unit_cost_sen ?? 0,
         source_doc_type: usePcReceive ? 'PC_RECEIVE' : 'STOCK_TRANSFER',
         source_doc_id: receiveId, source_doc_no: receiveNo,
-        ...(batchNo ? { batch_no: batchNo } : {}),
+        ...(lotBatch ? { batch_no: lotBatch } : {}),
         performed_by: performedBy,
         notes: usePcReceive ? 'Consignment stock received IN' : 'PC Receive resync: line qty increased / added.',
       });
@@ -188,7 +189,7 @@ async function resyncReceiveInventory(sb: any, receiveId: string, performedBy: s
         qty: -delta,
         source_doc_type: 'STOCK_TRANSFER',
         source_doc_id: receiveId, source_doc_no: cancelled ? `${receiveNo}-CANCEL` : receiveNo,
-        ...(batchNo ? { batch_no: batchNo } : {}),
+        ...(lotBatch ? { batch_no: lotBatch } : {}),
         performed_by: performedBy,
         notes: cancelled ? 'PC Receive cancelled — stock out again' : 'PC Receive resync: line qty reduced / deleted.',
       });
