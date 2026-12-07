@@ -5,14 +5,14 @@ const AXIS_LABEL: Record<string, string> = {
   totalheight: 'Total height', special: 'Special orders',
 };
 
-const CODE_AXES = new Set(['fabriccode', 'colourcode', 'colorcode', 'fabriccolor']);
+const isCodeAxis = (slug: string): boolean => AXIS_LABEL[slug] === 'Fabric' || AXIS_LABEL[slug] === 'Colour';
 const INCH_AXES = new Set(['seatheight', 'seatsize', 'depth', 'gap', 'divanheight', 'legheight', 'sofalegheight', 'totalheight']);
 
 const capitalise = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 const axisValue = (slug: string, raw: string): string => {
   const v = raw.trim();
-  if (CODE_AXES.has(slug)) return v.toUpperCase();
+  if (isCodeAxis(slug)) return v.toUpperCase();
   if (slug === 'special') return v.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean).join(', ');
   if (INCH_AXES.has(slug) && /^\d+(\.\d+)?$/.test(v)) return `${v}"`;
   return /^[a-z][a-z ]*$/.test(v) ? capitalise(v) : v;
