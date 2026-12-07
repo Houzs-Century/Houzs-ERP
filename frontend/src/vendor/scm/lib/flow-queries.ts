@@ -22,6 +22,10 @@ export type FlowNode = {
   isAnchor: boolean;
 };
 export type FlowEdge = { from: string; to: string; kind: FlowEdgeKind; linkage?: FlowEdgeLinkage };
+export type FlowStockStepType = 'po' | 'grn' | 'pco' | 'pcr' | 'sa' | 'st' | 'other' | 'none';
+export type FlowStockStep = { type: FlowStockStepType; id: string | null; label: string; status: string | null };
+/** How units on a DO reached it: the documents from where they first entered stock to the last stock transfer, origin first. */
+export type FlowStockPath = { doId: string; doLabel: string; itemCode: string; qty: number; steps: FlowStockStep[] };
 export type FlowAmendment = {
   id: string;
   soDocNo: string;
@@ -41,7 +45,7 @@ export type PoFlowAmendment = {
 export const useDocumentFlow = (type: FlowNodeType | null, id: string | null) =>
   useQuery({
     queryKey: ['document-flow', type, id],
-    queryFn: () => authedFetch<{ nodes: FlowNode[]; edges: FlowEdge[]; rootSos: string[]; amendments?: FlowAmendment[]; poAmendments?: PoFlowAmendment[] }>(
+    queryFn: () => authedFetch<{ nodes: FlowNode[]; edges: FlowEdge[]; rootSos: string[]; amendments?: FlowAmendment[]; poAmendments?: PoFlowAmendment[]; stockPaths?: FlowStockPath[] }>(
       `/document-flow/${type}/${encodeURIComponent(id!)}`,
     ),
     enabled: Boolean(type && id),

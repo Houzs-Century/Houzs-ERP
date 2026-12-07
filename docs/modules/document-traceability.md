@@ -65,6 +65,12 @@ permission (e.g. `scm.procurement.po`).
   `locked:true` payload with no `source` field (older/cached) must degrade to
   provenance, never anchored.
 - All resolvers are company-scoped; do not read across companies.
+- Relationship Map purchase side for pooled stock: the lots a DO drew, walked back
+  through stock transfers (`lib/doc-flow-stock-paths.ts`), add the origin PO / GRN /
+  PI and a `stockPaths` list (PO -> GRN -> ST -> DO, SA, PC Receive). An order's own
+  linked PO stays; a lot with no source reads "Opening stock / no source document".
+  From a PO / GRN the same walk runs forward and links the PO to those DOs. Only a
+  provenance edge draws the SO -> PO line as "bought for".
 - Do **not** touch DO status derivation or delivery-planning state from this
   module — it only reads `delivery_orders`/`delivery_order_items`/inventory
   ledgers, never writes, and status logic is owned elsewhere.
@@ -125,6 +131,7 @@ permission (e.g. `scm.procurement.po`).
 
 - `backend/src/scm/routes/po-so-coverage.ts` — precedence resolver (a/b/c).
 - `backend/src/scm/routes/document-flow.ts` — the stored relationship graph.
+- `backend/src/scm/lib/doc-flow-stock-paths.ts` — lot source chains on the map.
 - `backend/src/scm/lib/source-po-trace.ts` — the shared consumption→lot→batch
   trace (linkage C), forward and reverse.
 - `backend/src/scm/routes/mrp.ts` — `computeMrp` / `mrpReverseCoverage`

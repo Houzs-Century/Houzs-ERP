@@ -325,6 +325,7 @@ function GoodsReceivedDetailV2ReadOnly() {
     nodes: chainNodes,
     onNodeClick: onChainNodeClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
@@ -766,6 +767,7 @@ function GoodsReceivedDetailV2ReadOnly() {
         }}
         rowLabels={{ primary: "Receipt chain", secondary: "After goods receipt" }}
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

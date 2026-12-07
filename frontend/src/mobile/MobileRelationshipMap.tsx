@@ -38,6 +38,7 @@ import {
   type FlowNav,
   type MobileMapCard,
 } from "./relationship-map-model";
+import { stockPathRows, type StockPathRow } from "../vendor/scm/lib/stock-path-view";
 import "./mobile.css";
 
 /* Raw db statuses read as 白話文 — same routing as the desktop modal's
@@ -141,6 +142,43 @@ function ChainSection({ title, groups, nav, onClose }: {
   );
 }
 
+function StockPathList({ rows, nav, onClose }: { rows: StockPathRow[]; nav?: FlowNav; onClose: () => void }) {
+  if (rows.length === 0) return null;
+  return (
+    <div style={{ marginBottom: 16 }} data-testid="m-stock-path">
+      <div style={eyebrowStyle}>Stock path</div>
+      <div style={{ background: "var(--hz-c-surface)", border: "1px solid var(--hz-c-border-subtle)", borderRadius: 12, padding: "4px 12px" }}>
+        {rows.map((r) => (
+          <div key={r.key} style={{ padding: "8px 0", borderBottom: "1px solid #f0f2ee" }}>
+            <div style={{ fontSize: 10.5, color: "var(--hz-c-ink-soft)", marginBottom: 4, wordBreak: "break-word" }}>{r.itemCode} x {r.qty}</div>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+              {r.steps.map((st, i) => {
+                const target = st.mobileModule && st.id ? { kind: "module" as const, moduleKey: st.mobileModule, id: st.id } : null;
+                const open = target && nav && nav.can(target) ? () => { onClose(); nav.open(target); } : undefined;
+                return (
+                  <span key={`${st.type}-${st.label}-${i}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    {i > 0 && <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>}
+                    <span
+                      onClick={open}
+                      role={open ? "button" : undefined}
+                      title={st.title}
+                      style={{ ...(st.type === "none" ? floatingChip : chipBase), cursor: open ? "pointer" : "default" }}
+                    >
+                      {st.type === "none" ? st.label : `${st.title} ${st.label}`}
+                    </span>
+                  </span>
+                );
+              })}
+              <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>
+              <span style={goodsChip}>{r.doLabel}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
   type: FlowNodeType;
   id: string;
@@ -155,6 +193,7 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
     () => buildMobileMapModel(flowQ.data, covQ.data),
     [flowQ.data, covQ.data],
   );
+  const stockRows = useMemo(() => stockPathRows(flowQ.data?.stockPaths, type === "do" ? id : null), [flowQ.data, type, id]);
   const amendments = flowQ.data?.amendments ?? [];
   const poAmendments = flowQ.data?.poAmendments ?? [];
 
@@ -225,6 +264,8 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
             )}
 
             <ChainSection title="Procurement chain" groups={model.purchase} nav={nav} onClose={onClose} />
+
+            <StockPathList rows={stockRows} nav={nav} onClose={onClose} />
 
             {(amendments.length > 0 || poAmendments.length > 0) && (
               <div style={{ marginBottom: 16 }}>
