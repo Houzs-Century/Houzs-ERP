@@ -48,6 +48,9 @@ export type DeptBlock = 'tradingIncome' | 'costOfSales' | 'otherIncome' | 'expen
 /** Per figure (an account, a team, a row) and month, the part that is an estimate: a monthly cost
     nothing is recorded for yet, at last month's amount, never posted (owner 2026-12-02). */
 export type Estimated = Partial<Record<string, Record<string, number>>>;
+/** The commission estimated by its release instead (owner 2026-12-07): its account, and the months whose
+    orders count at their Event Commission amounts, no commission bill keyed for them yet. */
+export type ReleaseEstimate = { code: string; standIn: string[] };
 
 /** A charge between departments month by month (owner 2026-12-03): who pays it, who is paid, its
     rate of the month's sales excluding service (null: the in-house trips, priced trip by trip). */
@@ -77,6 +80,7 @@ export type DepartmentsAll = DepartmentPlan & {
   unassigned: { label: string; lines: Array<{ code: string; name: string; amountSen: number }> };
   logisticsProblem: string | null;
   stock: { closingProvisional: boolean };
+  releaseEstimate: ReleaseEstimate | null;
 };
 
 export type GaTeam = 'DIRECTOR OFFICE' | 'FINANCE' | 'HR' | 'IT' | 'MANAGEMENT' | 'OTHER';
@@ -138,6 +142,7 @@ export type DepartmentView = {
   /** Keyed by account code, or team:<TEAM> on G&A (owner 2026-12-02). */
   estimated: Estimated;
   logisticsProblem: string | null;
+  releaseEstimate: ReleaseEstimate | null;
 };
 
 /** A supplier rebate tier: from this month's base (in sen), this rate (in basis points). */
@@ -159,7 +164,7 @@ export type DeptEntry = {
   ref: string | null; text: string | null; dept: AllColumnKey | 'all'; team: GaTeam | null; sen: number;
   source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate';
 };
-export type DeptLines = { lines: DeptEntry[]; totalSen: number };
+export type DeptLines = { lines: DeptEntry[]; totalSen: number; releaseEstimate: ReleaseEstimate | null };
 /** Which figure: the view (a department's page, G&A's page with its HQ teams, or All), the column
     (`all`: All's Total, Actual only), the block, the months and the keys under the row (an
     account's code, team:<TEAM> on G&A, a rebate's figure). */

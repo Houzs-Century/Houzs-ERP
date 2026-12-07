@@ -112,6 +112,7 @@ import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
 import { sofaSetKey } from '../shared/sofa-set-identity';
 import { loadNonSellingWarehouses, warehouseCanPromise } from '../lib/non-selling-warehouse';
 import { variantTrackedCompany } from '../lib/binding-mode';
+import { pcoIncomingRows, readPcoIncoming } from '../lib/mrp-pco-incoming';
 import { myStateLabel } from '../lib/canonical-state';
 
 export const mrp = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -477,6 +478,9 @@ export async function computeMrp(
     opts.poReads?.set(poKey, poRead);
   }
   const poRawProm = eager(opts.poReads ? poRead.then((r) => structuredClone(r)) : poRead);
+  const pcoRawProm = eager(companyId === HARD_BOUND_COMPANY_ID
+    ? readPcoIncoming(sb, scoped)
+    : Promise.resolve({ data: [], error: null, truncated: false }));
 
   const leadBase = (await leadBaseProm)();
   const leadOverrides = (await leadOverridesProm)();
@@ -659,6 +663,8 @@ export async function computeMrp(
 
   const { data: poRaw, error: poErr } = (await poRawProm)();
   if (poErr) throw new Error(`mrp_load_failed: ${poErr.message}`);
+  const { data: pcoRaw, error: pcoErr } = (await pcoRawProm)();
+  if (pcoErr) throw new Error(`mrp_load_failed: ${pcoErr.message}`);
   type PoSupply = { poNumber: string; eta: string | null; qtyLeft: number; supplierId: string | null };
   const poByKey = new Map<string, PoSupply[]>();
   const poOutstandingByKey = new Map<string, number>();
@@ -742,7 +748,7 @@ export async function computeMrp(
     && (isHardBoundLine(r.item_group, r.item_code) || demandBoundById.has(String(r.so_item_id)))
     && !ownPoVariantMismatch(variantKeyOf(r.item_group, r.variants), demandVariantById.get(String(r.so_item_id)) ?? null);
   const poRaisedFor = new Map<string, Set<string>>();
-  for (const r of (poRaw ?? []) as unknown as PoLineRow[]) {
+  for (const r of [...(poRaw ?? []) as unknown as PoLineRow[], ...pcoIncomingRows(pcoRaw ?? [])]) {
     if (!r.po || PO_DEAD.has(r.po.status)) continue;
     if (r.so_item_id) {
       const ids = poRaisedFor.get(r.po.po_number) ?? new Set<string>();

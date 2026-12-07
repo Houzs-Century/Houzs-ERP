@@ -49,6 +49,8 @@ import type { LayoutItem } from '../../acc/report-layout';
 import { buildPnl, dbSources, estimatesOn, estimateTeamOf, pnlStockLines, type PnlReport } from './accounting-reports';
 import { copiedMonthOf, estimateLines, estimatesByAccount, isEstimateLine, lastDayOf, monthsShownIn, type Estimate } from '../../acc/expense-estimates';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
+import { releaseSourceOf } from './acc-commission-estimate';
+import type { ReleaseSource } from '../../acc/commission-estimate';
 import { PERFORMANCE_MONTHS_MAX, buildPerformanceMonths, perfDbSources, type PerformanceMonth } from './accounting-performance';
 import { loadLogisticsPnl, type LogisticsPnlLoad } from './acc-logistics-pnl';
 import { DEFAULT_DO_INCOME_BP, DEFAULT_FAIR_INCOME_BP, fail } from './acc-logistics';
@@ -203,23 +205,35 @@ const deptOfAccount = (a: DeptAccount | undefined, plan: DepartmentPlan): DeptKe
 };
 
 /** The Overall P&L's estimates over a Department P&L's months (owner 2026-12-02, PR #6196): `shown`, and
-    `lines`, each estimate's copies of the lines of the month it copies (acc/expense-estimates.ts). */
-type Est = { shown: Estimate[]; lines: Leg[] };
-const NO_ESTIMATES: Est = { shown: [], lines: [] };
+    `lines`, each estimate's copies of the lines of the month it copies (acc/expense-estimates.ts), the
+    commission release's as one line a month, dated as the release is (acc/commission-estimate.ts).
+    `release`: the commission account so estimated and the months its bills stand in for, else null. */
+type Est = { shown: Estimate[]; lines: Leg[]; release: ReleaseInfo | null };
+type ReleaseInfo = { code: string; standIn: string[] };
+const NO_ESTIMATES: Est = { shown: [], lines: [], release: null };
 
-async function estimatesOf(sb: any, companyId: number, ids: number[], setup: Setup, r: Range): Promise<{ ok: true; est: Est } | Failed> {
+async function estimatesOf(sb: any, companyId: number, ids: number[], setup: Setup, r: Range, release: ReleaseSource | null): Promise<{ ok: true; est: Est } | Failed> {
   const today = todayMyt();
   const months = monthsShownIn(r.from, r.to, today);
   if (months.length === 0) return { ok: true, est: NO_ESTIMATES };
   const accounts = setup.chart.map((a) => ({ account_code: a.account_code, account_name: a.account_name, account_type: String(a.account_type ?? ''), section: a.section ?? null }));
-  const all = await estimatesOn(dbSources(sb, companyId, ids), accounts, today);
+  const all = await estimatesOn(dbSources(sb, companyId, ids, release), accounts, today);
   if (!all.ok) return { ok: false, what: 'estimates', reason: all.reason };
   const shown = all.estimates.filter((e) => months.includes(e.ym));
-  const copied = [...new Set(shown.map((e) => copiedMonthOf(all.estimates, e)))].sort();
-  if (copied.length === 0) return { ok: true, est: { shown, lines: [] } };
-  const read = await readLegs(sb, companyId, [...new Set(shown.map((e) => e.code))], `${copied[0]}-01`, lastDayOf(copied[copied.length - 1]!));
+  const released = shown.filter((e) => e.release !== null);
+  const releaseLines: Leg[] = released.map((e) => ({
+    lineId: `est:${e.ym}:release`, accountCode: e.code, accountName: setup.chart.find((a) => a.account_code === e.code)?.account_name ?? null,
+    day: lastDayOf(e.ym), debitSen: Math.max(e.sen, 0), creditSen: Math.max(-e.sen, 0), notes: null, docNo: null, sourceType: RELEASE_SOURCE,
+  }));
+  const info: ReleaseInfo | null = released.length === 0 ? null
+    : { code: released[0]!.code, standIn: [...new Set(released.flatMap((e) => e.release?.standIn ?? []))].sort() };
+  const copying = shown.filter((e) => e.release === null);
+  const copied = [...new Set(copying.map((e) => copiedMonthOf(all.estimates, e)))].sort();
+  if (copied.length === 0) return { ok: true, est: { shown, lines: releaseLines, release: info } };
+  const read = await readLegs(sb, companyId, [...new Set(copying.map((e) => e.code))], `${copied[0]}-01`, lastDayOf(copied[copied.length - 1]!));
   if (!read.ok) return { ok: false, what: 'ledger', reason: read.reason };
-  return { ok: true, est: { shown, lines: estimateLines({ estimates: shown, all: all.estimates, copied: read.legs, teamOf: estimateTeamOf(accounts) }) } };
+  const copies = estimateLines({ estimates: copying, all: all.estimates, copied: read.legs, teamOf: estimateTeamOf(accounts) });
+  return { ok: true, est: { shown, lines: [...copies, ...releaseLines], release: info } };
 }
 const estimateLinesOn = (est: Est, codes: Iterable<string>): Leg[] => {
   const on = new Set(codes);
@@ -254,7 +268,7 @@ async function splitPeriod(sb: any, companyId: number, pnl: PnlReport, setup: { 
 }
 
 async function splitMonths(sb: any, companyId: number, ids: number[], setup: Setup, r: Range, est: Est): Promise<{ ok: true; split: DeptMonthSplit[]; legs: Leg[]; closingProvisional: boolean } | Failed> {
-  const src = dbSources(sb, companyId, ids);
+  const src = dbSources(sb, companyId, ids, null);
   const { mixed } = chartOf(setup.chart);
   const incomeCodes = setup.chart.filter((a) => ['OTHER INCOMES', 'EXTRA-ORDINARY INCOME'].includes(String(a.section ?? '').toUpperCase())).map((a) => a.account_code);
   const codes = [...new Set([...mixed, ...incomeCodes])];
@@ -397,7 +411,7 @@ type Ctx = {
 type Read = { ctx: Ctx; trips: Trips; closingProvisional: boolean };
 async function readColumns(c: any, companyId: number, ids: number[], setup: Setup, r: Range, basis: DeptBasis, want: { rebates: boolean; trips: boolean }): Promise<{ ok: true; read: Read } | { ok: false; res: Response }> {
   const sb = c.get('supabase');
-  const estR = await estimatesOf(sb, companyId, ids, setup, r);
+  const estR = await estimatesOf(sb, companyId, ids, setup, r, releaseSourceOf(c, companyId));
   if (!estR.ok) return { ok: false, res: fail(c, estR.what, estR.reason) };
   const est = estR.est;
   const [split, perf, reb, tr] = await Promise.all([
@@ -498,7 +512,7 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
   let stock: RangeStock | null = null;
   let closingProvisional = read.read.closingProvisional;
   if (basis === 'actual' && r.months.length > 1) {
-    const st = await pnlStockLines(dbSources(sb, companyId, ids), r.from, r.to);
+    const st = await pnlStockLines(dbSources(sb, companyId, ids, null), r.from, r.to);
     if (!st.ok) return fail(c, 'stock', st.reason);
     const { byCode, payroll, mixed } = chartOf(setup.chart);
     stock = {
@@ -523,6 +537,7 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
     unassigned: { label: NONE_LABEL, lines: unassignedOf(ctx.split) },
     logisticsProblem: trips.problem,
     stock: { closingProvisional },
+    releaseEstimate: ctx.est.release,
   });
 };
 
@@ -563,6 +578,7 @@ export const departmentViewHandler = async (c: any): Promise<Response> => {
     rebateRules: selling ? setup.supplierRebates : null,
     teams: ga ? ga.teams : null,
     logisticsProblem: trips.problem,
+    releaseEstimate: ctx.est.release,
   });
 };
 
@@ -580,7 +596,7 @@ export const departmentsOperationHandler = async (c: any): Promise<Response> => 
   if (!setup.plan.departments.includes('operation')) {
     return c.json({ error: 'bad_department', message: "This company has no Operation department — its operation costs count in another." }, 400);
   }
-  const est = await estimatesOf(sb, companyId, allowedIds(c), setup, r);
+  const est = await estimatesOf(sb, companyId, allowedIds(c), setup, r, null);
   if (!est.ok) return fail(c, est.what, est.reason);
   const lg = await loadLogisticsPnl(c, companyId, r.from, r.to, false);
   if (!lg.ok) return lg.res;
@@ -670,7 +686,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
   const companyId = co.companyId;
   const setup = await loadSetup(sb, companyId);
   if (!setup.ok) return fail(c, setup.what, setup.reason);
-  const estR = await estimatesOf(sb, companyId, allowedIds(c), setup, r);
+  const estR = await estimatesOf(sb, companyId, allowedIds(c), setup, r, releaseSourceOf(c, companyId));
   if (!estR.ok) return fail(c, estR.what, estR.reason);
   const est = estR.est;
   const { byCode, payroll, mixed } = chartOf(setup.chart);
@@ -692,10 +708,10 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
     if (codes.length === 0) return c.json({ error: 'bad_keys', message: "Name Setup & dismantle's fair transport accounts." }, 400);
     const legs = await readLegs(sb, companyId, codes, r.from, r.to);
     if (!legs.ok) return fail(c, 'ledger', legs.reason);
-    return c.json(linesBody([...legs.legs, ...estimateLinesOn(est, codes)].filter((l) => l.debitSen !== l.creditSen).map((l): DeptEntry => ({
+    return c.json({ ...linesBody([...legs.legs, ...estimateLinesOn(est, codes)].filter((l) => l.debitSen !== l.creditSen).map((l): DeptEntry => ({
       id: l.lineId, month: l.day.slice(0, 7), day: l.day, accountCode: l.accountCode, accountName: l.accountName ?? nameOf(l.accountCode),
       ref: l.docNo, text: l.notes, dept: 'setupDismantle', team: null, sen: l.debitSen - l.creditSen, source: entrySource(l.lineId),
-    }))));
+    }))), releaseEstimate: est.release });
   }
   const selling = dept === setup.plan.selling;
   const onOrders = selling && b.basis === 'performance';
@@ -763,7 +779,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
     : r.months.map((m) => ({ from: `${m}-01`, to: monthEnd(`${m}-01`) }));
   const stock: Array<Awaited<ReturnType<typeof pnlStockLines>> & { ok: true }> = [];
   if (block === 'costOfSales') {
-    const src = dbSources(sb, companyId, allowedIds(c));
+    const src = dbSources(sb, companyId, allowedIds(c), null);
     for (const p of periods) {
       const s = await pnlStockLines(src, p.from, p.to);
       if (!s.ok) return fail(c, 'stock', s.reason);
@@ -821,7 +837,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
       }
     }
   });
-  return c.json(linesBody(lines));
+  return c.json({ ...linesBody(lines), releaseEstimate: est.release });
 };
 
 export const saveDepartmentRateHandler = async (c: any): Promise<Response> => {

@@ -16,7 +16,7 @@ const months = (byMonth: Record<string, Record<string, number>>) =>
 const NO_TEAMS: TeamSums = new Map();
 const teamMonths = (byMonth: Record<string, Record<string, Record<string, number>>>): TeamSums =>
   new Map(Object.entries(byMonth).map(([ym, codes]) => [ym, new Map(Object.entries(codes).map(([code, teams]) => [code, new Map(Object.entries(teams))]))]));
-const whole = (code: string, ym: string, sen: number, fromYm: string): Estimate => ({ code, team: null, ym, sen, fromYm, partly: false });
+const whole = (code: string, ym: string, sen: number, fromYm: string): Estimate => ({ code, team: null, ym, sen, fromYm, partly: false, release: null });
 
 const SALARY = '900-S100';
 const RENT = '900-R044';
@@ -167,7 +167,7 @@ describe('payroll, team by team (owner 2026-12-07: 要，照这样做)', () => {
   const FIN = 'ga:FINANCE';
   const HR = 'ga:HR';
   const teamOf = (code: string, notes: string | null) => (code === SALARY ? payTeamKey(notes) : null);
-  const team = (t: string, ym: string, sen: number, fromYm: string, partly: boolean): Estimate => ({ code: SALARY, team: t, ym, sen, fromYm, partly });
+  const team = (t: string, ym: string, sen: number, fromYm: string, partly: boolean): Estimate => ({ code: SALARY, team: t, ym, sen, fromYm, partly, release: null });
   const SUMS = { '2026-09': { [SALARY]: 29_000 }, '2026-10': { [SALARY]: 30_500 } };
   const TEAMS = { '2026-09': { [SALARY]: { [WH]: 9_000, [FIN]: 20_000 } }, '2026-10': { [SALARY]: { [WH]: 9_500, [FIN]: 20_000, [HR]: 1_000 } } };
 
@@ -178,7 +178,7 @@ describe('payroll, team by team (owner 2026-12-07: 要，照这样做)', () => {
       months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: '2026-09',
     });
     expect(out).toEqual([team(WH, '2026-11', 9_500, '2026-10', true), team(FIN, '2026-11', 20_000, '2026-10', true)]);
-    expect(estimatesByAccount(out)).toEqual([{ code: SALARY, ym: '2026-11', sen: 29_500, fromYm: '2026-10', partly: true }]);
+    expect(estimatesByAccount(out)).toEqual([{ code: SALARY, ym: '2026-11', sen: 29_500, fromYm: '2026-10', partly: true, release: null }]);
   });
 
   test('the running month reads each team as shown: carried on where it was estimated, left alone where it is recorded', () => {
@@ -197,7 +197,7 @@ describe('payroll, team by team (owner 2026-12-07: 要，照这样做)', () => {
       sums: months(SUMS), teams: teamMonths(TEAMS), months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: '2026-09',
     });
     expect(out).toEqual([team(WH, '2026-11', 9_500, '2026-10', false), team(FIN, '2026-11', 20_000, '2026-10', false), team(HR, '2026-11', 1_000, '2026-10', false)]);
-    expect(estimatesByAccount(out)).toEqual([{ code: SALARY, ym: '2026-11', sen: 30_500, fromYm: '2026-10', partly: false }]);
+    expect(estimatesByAccount(out)).toEqual([{ code: SALARY, ym: '2026-11', sen: 30_500, fromYm: '2026-10', partly: false, release: null }]);
   });
 
   test('every team recorded: nothing is estimated', () => {
