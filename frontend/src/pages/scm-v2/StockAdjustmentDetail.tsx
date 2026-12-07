@@ -1,6 +1,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
 import { History, Pencil, X, ClipboardList } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { adjustmentReasonLabel, fmtDateTime, fmtQty } from '@2990s/shared';
@@ -64,6 +65,7 @@ export const StockAdjustmentDetail = () => {
             <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
               <History {...ICON} /> History
             </Button>
+            <RelationshipMapButton type="sa" id={doc.id} />
             {/* A stock-take mirror adjustment (owner 2026-11-20) is read-only —
                 its stock moved through the take, so there is no Edit; offer a
                 jump to the take instead. */}

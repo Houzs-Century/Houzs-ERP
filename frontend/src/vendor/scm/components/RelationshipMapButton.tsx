@@ -21,7 +21,7 @@ export function RelationshipMapButton({ type, id, style }: Props) {
       >
         Relationship Map
       </button>
-      <DocumentFlowModal type={type} id={id} open={open} onClose={() => setOpen(false)} />
+      {open && <DocumentFlowModal type={type} id={id} open={open} onClose={() => setOpen(false)} />}
     </>
   );
 }

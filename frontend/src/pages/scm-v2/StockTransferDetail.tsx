@@ -1,6 +1,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
 import { ArrowRight, History, X, Ban, Printer, Pencil, Save, Trash2 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { StockTransferPodSection } from './StockTransferPodSection';
@@ -387,6 +388,7 @@ export const StockTransferDetail = () => {
               <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
                 <History {...ICON} /> History
               </Button>
+              <RelationshipMapButton type="st" id={id ?? null} />
               <Button variant="ghost" size="md" onClick={print.openPreview}>
                 <Printer {...ICON} /> Print PDF
               </Button>

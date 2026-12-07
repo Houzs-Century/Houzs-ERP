@@ -71,6 +71,12 @@ permission (e.g. `scm.procurement.po`).
   linked PO stays; a lot with no source reads "Opening stock / no source document".
   From a PO / GRN the same walk runs forward and links the PO to those DOs. Only a
   provenance edge draws the SO -> PO line as "bought for".
+- Full map (one layered graph, desktop canvas and phone list from one layout,
+  `flow-graph-layout.ts`): every link points right; more than 6 documents of one
+  type in one column fold into a group, except the anchor and up to 12 documents on
+  its own path; ST and SA are nodes and anchors, each lot hop is a dashed 'lot'
+  link; every node shows status, date and total quantity. Opened by
+  `RelationshipMapButton` or "Open full map" in the 7-slot dialog.
 - Do **not** touch DO status derivation or delivery-planning state from this
   module — it only reads `delivery_orders`/`delivery_order_items`/inventory
   ledgers, never writes, and status logic is owned elsewhere.
@@ -132,6 +138,7 @@ permission (e.g. `scm.procurement.po`).
 - `backend/src/scm/routes/po-so-coverage.ts` — precedence resolver (a/b/c).
 - `backend/src/scm/routes/document-flow.ts` — the stored relationship graph.
 - `backend/src/scm/lib/doc-flow-stock-paths.ts` — lot source chains on the map.
+- `backend/src/scm/lib/doc-flow-node-facts.ts` — node date and quantity; `frontend/src/vendor/scm/lib/flow-graph-layout.ts` + `components/FlowGraph.tsx` — the full map.
 - `backend/src/scm/lib/source-po-trace.ts` — the shared consumption→lot→batch
   trace (linkage C), forward and reverse.
 - `backend/src/scm/routes/mrp.ts` — `computeMrp` / `mrpReverseCoverage`

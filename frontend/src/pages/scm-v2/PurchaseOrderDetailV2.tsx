@@ -1422,6 +1422,7 @@ function PurchaseOrderDetailV2ReadOnly() {
 
       <DocumentRelationshipMapModal
         open={relMapOpen}
+        fullMap={id ? { type: "po", id: id } : null}
         onClose={() => setRelMapOpen(false)}
         nodes={chainNodes}
         onNodeClick={(n) => {

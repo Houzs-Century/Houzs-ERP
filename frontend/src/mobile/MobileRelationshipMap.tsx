@@ -21,7 +21,7 @@
 // Chip dress mirrors ./source-chips.tsx (solidChip / mutedChip / floatingChip)
 // — keep the two in lockstep.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   useDocumentFlow,
   usePoSoCoverage,
@@ -37,7 +37,11 @@ import {
   PROVENANCE_TITLE,
   type FlowNav,
   type MobileMapCard,
+  flowDocNav,
 } from "./relationship-map-model";
+import { FLOW_GROUP_OVER, layoutFlowGraph } from "../vendor/scm/lib/flow-graph-layout";
+import { FlowGraphList } from "../vendor/scm/components/FlowGraph";
+import type { FlowNode } from "../vendor/scm/lib/flow-queries";
 import { stockPathRows, type StockPathRow } from "../vendor/scm/lib/stock-path-view";
 import "./mobile.css";
 
@@ -196,6 +200,29 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
   const stockRows = useMemo(() => stockPathRows(flowQ.data?.stockPaths, type === "do" ? id : null), [flowQ.data, type, id]);
   const amendments = flowQ.data?.amendments ?? [];
   const poAmendments = flowQ.data?.poAmendments ?? [];
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [tab, setTab] = useState<"chain" | "full" | null>(null);
+  const full = useMemo(
+    () => layoutFlowGraph({ nodes: flowQ.data?.nodes ?? [], edges: flowQ.data?.edges ?? [], expanded, groupOver: FLOW_GROUP_OVER }),
+    [flowQ.data, expanded],
+  );
+  const chainCovers = model.hasContent && !(flowQ.data?.nodes ?? []).some((n) => n.type === "st" || n.type === "sa" || n.type === "opening");
+  const view = tab ?? (chainCovers ? "chain" : "full");
+  const canOpenNode = (n: FlowNode) => {
+    const target = flowDocNav(n);
+    return !!target && !!nav && nav.can(target);
+  };
+  const openNode = (n: FlowNode) => {
+    const target = flowDocNav(n);
+    if (!target || !nav) return;
+    onClose();
+    nav.open(target);
+  };
+  const tabStyle = (on: boolean): React.CSSProperties => ({
+    flex: 1, border: "1px solid var(--hz-c-border-subtle)", background: on ? "var(--hz-c-surface)" : "transparent",
+    color: on ? "var(--hz-c-ink)" : "var(--hz-c-ink-soft)", fontFamily: "inherit", fontSize: 12, fontWeight: 700,
+    padding: "7px 0", borderRadius: 999, cursor: "pointer",
+  });
 
   return (
     <div className="hz-m" style={{ position: "fixed", inset: 0, zIndex: 80, display: "flex", flexDirection: "column", background: "var(--app-bg)" }}>
@@ -217,11 +244,29 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
             <button onClick={() => flowQ.refetch()} style={{ border: "none", background: "transparent", color: "var(--red, var(--hz-c-err))", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
           </div>
         )}
-        {!flowQ.isLoading && !flowQ.isError && !model.hasContent && (
+        {!flowQ.isLoading && !flowQ.isError && (
+          <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+            <button type="button" role="tab" aria-selected={view === "chain"} style={tabStyle(view === "chain")} onClick={() => setTab("chain")}>Chain</button>
+            <button type="button" role="tab" aria-selected={view === "full"} style={tabStyle(view === "full")} onClick={() => setTab("full")}>Full map</button>
+          </div>
+        )}
+        {!flowQ.isLoading && !flowQ.isError && view === "full" && full.items.length <= 1 && (
+          <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", textAlign: "center", padding: "26px 0" }}>No other document is linked to this one yet.</div>
+        )}
+        {!flowQ.isLoading && !flowQ.isError && view === "full" && full.items.length > 1 && (
+          <FlowGraphList
+            layout={full}
+            floatingKeys={new Set()}
+            canOpen={canOpenNode}
+            onOpen={openNode}
+            onToggleGroup={(k) => setExpanded((prev) => new Set([...prev, k]))}
+          />
+        )}
+        {!flowQ.isLoading && !flowQ.isError && view === "chain" && !model.hasContent && (
           <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", textAlign: "center", padding: "26px 0" }}>No linked documents.</div>
         )}
 
-        {!flowQ.isLoading && !flowQ.isError && model.hasContent && (
+        {!flowQ.isLoading && !flowQ.isError && view === "chain" && model.hasContent && (
           <>
             <ChainSection title="Sales chain" groups={model.sales} nav={nav} onClose={onClose} />
 

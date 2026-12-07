@@ -33,11 +33,15 @@ describe("foldStockPaths - the purchase side of a pooled-stock DO comes from the
     const nodes = new Map([node("so", "2990-SO-2612-045", "2990-SO-2612-045"), node("do", "d18", "2990-DO-2612-018", true)]);
     const edges: Edge[] = [];
     const paths = foldStockPaths(nodes, edges, read, null);
-    expect([...nodes.keys()].sort()).toEqual(["do:d18", "grn:g10", "pi:pi5", "po:p20", "so:2990-SO-2612-045"]);
+    expect([...nodes.keys()].sort()).toEqual(["do:d18", "grn:g10", "opening:d18", "pi:pi5", "po:p20", "so:2990-SO-2612-045", "st:st1"]);
     expect(edges).toEqual([
       { from: "po:p20", to: "grn:g10", kind: "full", linkage: "chain" },
+      { from: "grn:g10", to: "st:st1", kind: "full", linkage: "lot" },
+      { from: "st:st1", to: "do:d18", kind: "full", linkage: "lot" },
+      { from: "opening:d18", to: "do:d18", kind: "full", linkage: "lot" },
       { from: "grn:g10", to: "pi:pi5", kind: "full", linkage: "chain" },
     ]);
+    expect(nodes.get("opening:d18")?.label).toBe("Opening stock / no source document");
     expect(paths.map((p) => [p.doLabel, p.steps.map((s) => s.label)])).toEqual([
       ["2990-DO-2612-018", ["2990-PO-2611-020", "2990-GRN-2611-010", "2990-ST-2612-001"]],
       ["2990-DO-2612-018", ["Opening stock / no source document"]],
@@ -67,5 +71,39 @@ describe("foldStockPaths - the purchase side of a pooled-stock DO comes from the
     const edges: Edge[] = [];
     expect(foldStockPaths(nodes, edges, read, null)).toEqual([]);
     expect(nodes.size).toBe(1);
+  });
+
+  test("many DOs drawing one GRN through one transfer, and one DO drawing two GRNs, give each link once", () => {
+    const step = (type: "po" | "grn" | "st", id: string) => ({ type, id, label: id, status: null });
+    const many = {
+      paths: [
+        { doId: "d1", itemCode: "A", qty: 1, steps: [step("po", "p1"), step("grn", "g1"), step("st", "t1")] },
+        { doId: "d2", itemCode: "A", qty: 2, steps: [step("po", "p1"), step("grn", "g1"), step("st", "t1")] },
+        { doId: "d2", itemCode: "B", qty: 1, steps: [step("po", "p2"), step("grn", "g2")] },
+      ],
+      grns: [{ id: "g1", label: "g1", status: null, poNo: "p1" }, { id: "g2", label: "g2", status: null, poNo: "p2" }],
+      pos: [{ id: "p1", label: "p1", status: null }, { id: "p2", label: "p2", status: null }],
+      pis: [{ id: "pi1", label: "pi1", status: null, grnIds: ["g1", "g2"] }],
+      grnPoId: new Map([["g1", "p1"], ["g2", "p2"]]),
+    };
+    const nodes = new Map([node("do", "d1", "d1"), node("do", "d2", "d2", true)]);
+    const edges: Edge[] = [];
+    foldStockPaths(nodes, edges, many, null);
+    const pairs = edges.map((e) => `${e.from}>${e.to}`).sort();
+    expect(pairs).toEqual([
+      "grn:g1>pi:pi1", "grn:g1>st:t1", "grn:g2>do:d2", "grn:g2>pi:pi1",
+      "po:p1>grn:g1", "po:p2>grn:g2", "st:t1>do:d1", "st:t1>do:d2",
+    ]);
+    expect(new Set(pairs).size).toBe(pairs.length);
+  });
+
+  test("a stock transfer can be the end of a path, so its own source shows on its map", () => {
+    const nodes = new Map([node("st", "t9", "2990-ST-2612-009", true)]);
+    const edges: Edge[] = [];
+    const own = { ...read, paths: [{ doId: "t9", itemCode: "A", qty: 3, steps: [{ type: "grn" as const, id: "g10", label: "2990-GRN-2611-010", status: null }] }] };
+    const paths = foldStockPaths(nodes, edges, own, null, "st");
+    expect(edges.map((e) => `${e.from}>${e.to}:${e.linkage}`)).toEqual(["grn:g10>st:t9:lot", "po:p20>grn:g10:chain", "grn:g10>pi:pi5:chain"]);
+    expect(paths[0].doLabel).toBe("2990-ST-2612-009");
+    expect(nodes.get("st:t9")?.isAnchor).toBe(true);
   });
 });
