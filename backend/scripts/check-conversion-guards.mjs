@@ -163,6 +163,11 @@ const SOURCES = {
     source: ["grn_items"],
     core: { file: "backend/src/scm/lib/pi-from-grn-core.ts", fn: "createDraftPisFromGrnItemsCore" },
   },
+  "backend/src/scm/routes/purchase-invoices.ts::POST /from-consignment-sold": {
+    doc: "Sold supplier-consignment rows -> PI (owner 2026-12-07). The route is a door on the handler in consignment-sold.ts, which loads the sold trace and the PC Receive line prices scoped to the active company.",
+    source: ["purchase_consignment_receive_items"],
+    core: { file: "backend/src/scm/routes/consignment-sold.ts", fn: "createPiFromConsignmentSoldHandler" },
+  },
   "backend/src/scm/routes/purchase-invoices.ts::POST /from-grn": {
     doc: "GRN -> PI (whole GRN)",
     source: ["grns", "grn_items"],
