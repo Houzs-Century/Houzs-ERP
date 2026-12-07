@@ -298,6 +298,34 @@ describe("a department's own P&L", () => {
     await screen.findByRole('table', { name: 'Department P&L, Logistics' });
     expect(within(screen.getByRole('group', { name: 'Whole range or by month' })).getByRole('button', { name: 'By month' }).getAttribute('aria-pressed')).toBe('true');
   });
+
+  test('owner 2026-12-07 (「应该是income - 那些expense」): a department the others pay reads the charges first, as income, above its expenses; the selling department keeps them under its expenses', async () => {
+    const at = (table: HTMLElement, label: string) => within(table).getAllByRole('row').indexOf(rowOf(table, label));
+    const tileOrder = (name: string) => screen.getByRole('group', { name }).textContent;
+    for (const [dv, label] of [['operation', 'Operation'], ['logistics', 'Logistics'], ['ga', 'G&A'], ['setupDismantle', 'Setup & dismantle']] as const) {
+      const shown = draw(`&dbasis=performance&dv=${dv}`);
+      const table = await screen.findByRole('table', { name: `Department P&L, ${label}` });
+      expect(at(table, 'CHARGES BETWEEN DEPARTMENTS')).toBeLessThan(at(table, `${label.toUpperCase()} EXPENSES`));
+      expect(at(table, 'Total charges between departments')).toBeLessThan(at(table, `${label.toUpperCase()} EXPENSES`));
+      const tiles = tileOrder(`${label} totals`);
+      expect(tiles.indexOf('Charges between departments')).toBeLessThan(tiles.indexOf(`${label} expenses`));
+      shown.unmount();
+    }
+    draw('&dbasis=performance&dv=operation');
+    const operation = await screen.findByRole('table', { name: 'Department P&L, Operation' });
+    expect(at(operation, 'Total charges between departments')).toBeLessThan(at(operation, 'OTHER INCOME'));
+    expect(rowText(operation, 'OPERATION PROFIT / (LOSS)')).toContain('(6,970.00)');
+  });
+
+  test('the selling department pays the charges: they stay under its expenses', async () => {
+    const at = (table: HTMLElement, label: string) => within(table).getAllByRole('row').indexOf(rowOf(table, label));
+    draw('&dbasis=performance&dv=exhibition');
+    const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
+    expect(at(table, 'EXHIBITION EXPENSES')).toBeLessThan(at(table, 'CHARGES BETWEEN DEPARTMENTS'));
+    expect(rowText(table, 'EXHIBITION PROFIT / (LOSS)')).toContain('10,640.00');
+    const tiles = screen.getByRole('group', { name: 'Exhibition totals' }).textContent;
+    expect(tiles.indexOf('Gross profit')).toBeLessThan(tiles.indexOf('Charges between departments'));
+  });
 });
 
 describe("an older server's reply, while a deploy finishes", () => {
