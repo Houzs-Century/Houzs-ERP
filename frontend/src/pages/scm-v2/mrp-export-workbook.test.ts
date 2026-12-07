@@ -258,7 +258,7 @@ describe('buildMrpWorkbookBlob — the rendered workbook', () => {
     const blob = await buildMrpWorkbookBlob(sheets, { asOf: '2026-09-16T00:00:00Z', warehouseLabel: 'All', filters: NO_FILTERS });
     const wb = read(new Uint8Array(await blob.arrayBuffer()), { type: 'array' });
 
-    expect(wb.SheetNames).toEqual(['Sofa', 'Bedframe', 'Mattress', 'Accessories', 'Others']);
+    expect(wb.SheetNames).toEqual(['Sofa', 'Bedframe', 'Mattress', 'Accessories', 'Dining', 'Bedlines', 'Diffuser', 'Carpet', 'Others']);
 
     const cell = (addr: string) => wb.Sheets.Mattress![addr]?.v;
     expect(cell('A1')).toBe('MRP Stock Status  -  Mattress');
