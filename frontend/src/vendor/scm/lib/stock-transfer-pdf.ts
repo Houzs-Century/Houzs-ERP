@@ -32,6 +32,7 @@ type StLine = {
   qty: number;
   notes?: string | null;
   variant_key?: string | null;
+  rack_label?: string | null;
 };
 
 const whLabel = (w: StWarehouse | null | undefined, id: string | null | undefined): string =>
@@ -136,12 +137,13 @@ export async function renderStockTransferInto(
       l.item_code,
       desc || '—',
       String(l.qty),
+      l.rack_label ?? '',
       l.notes ?? '',
     ];
   });
   autoTable(doc, {
     startY: y,
-    head: [['#', 'Item', 'Description', 'Qty', 'Notes']],
+    head: [['#', 'Item', 'Description', 'Qty', 'Rack', 'Notes']],
     body: rows,
     theme: 'plain',
     rowPageBreak: 'avoid',
@@ -151,8 +153,9 @@ export async function renderStockTransferInto(
       0: { cellWidth: 8, halign: 'right' },
       1: { cellWidth: 30 },
       2: { cellWidth: 70 },
-      3: { cellWidth: 18, halign: 'right' },
-      4: { cellWidth: 56 },
+      3: { cellWidth: 14, halign: 'right' },
+      4: { cellWidth: 24 },
+      5: { cellWidth: 36 },
     },
     margin: { left: margin, right: margin },
   });

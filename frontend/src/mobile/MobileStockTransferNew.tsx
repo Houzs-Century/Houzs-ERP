@@ -13,6 +13,7 @@ import { useIdempotencyKey } from "../lib/idempotency";
 import { MobileSkuPicker, type PickedSku } from "./MobileSkuPicker";
 import { DateField } from "../vendor/scm/components/DateField";
 import { variantKeyLabel } from "../vendor/scm/lib/variant-key-label";
+import { transferBucketOptions } from "../vendor/scm/lib/transfer-bucket-options";
 import { MobileLineRackSelect } from "./MobileLineRackSelect";
 
 /* ------------------------------------------------------------------ *
@@ -45,12 +46,11 @@ function MobileTransferLine({
   removeLine: (key: string) => void;
 }) {
   const bucketsQ = useInventoryBuckets(line.itemCode || null, fromWarehouseId || null);
-  const variantBuckets = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const b of (bucketsQ.data ?? [])) m.set(b.variant_key ?? "", (m.get(b.variant_key ?? "") ?? 0) + b.qty);
-    return [...m.entries()].map(([variantKey, qty]) => ({ variantKey, qty })).sort((a, b) => b.qty - a.qty);
-  }, [bucketsQ.data]);
-  const avail = line.variantKey === undefined
+  const variantBuckets = useMemo(
+    () => transferBucketOptions(bucketsQ.data ?? [], null, line.variantKey),
+    [bucketsQ.data, line.variantKey],
+  );
+  const avail = line.variantKey === undefined || !bucketsQ.data
     ? undefined
     : variantBuckets.find((v) => v.variantKey === line.variantKey)?.qty;
   const over = avail != null && line.qty > avail;
@@ -219,7 +219,7 @@ function MobileStockTransferForm({
         <div className="st-whrow">
           <div className="st-fld">
             <span className="st-fl">From</span>
-            <select className="cal-sel" value={fromWarehouseId} onChange={(e) => setFromWarehouseId(e.target.value)}>
+            <select className="cal-sel" value={fromWarehouseId} onChange={(e) => { setFromWarehouseId(e.target.value); setLines((prev) => prev.map((l) => ({ ...l, variantKey: undefined }))); }}>
               <option value="">Select…</option>
               {whList.map((w) => <option key={w.id} value={w.id}>{w.code}</option>)}
             </select>

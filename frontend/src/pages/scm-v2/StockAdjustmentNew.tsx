@@ -77,6 +77,7 @@ import { SpecialOrders } from '../../vendor/scm/components/SpecialOrders';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { LineRackSelect } from '../../vendor/scm/components/LineRackSelect';
 import { computeTotalHeight, isTotalHeightCategory, isTotalHeightPart } from '../../vendor/shared/total-height';
+import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -586,7 +587,7 @@ function AdjustmentLineRow({
                       <option value={NO_BUCKET_PICKED}>— Pick which batch / variant —</option>
                       {sortByText(buckets).map((b) => (
                         <option key={bucketKey(b)} value={bucketKey(b)}>
-                          {(b.batch_no || 'No batch')} · {(b.variant_key || 'plain')} · {b.qty} PCS
+                          {(b.batch_no || 'No batch')} · {variantKeyLabel(b.variant_key, 'plain')} · {b.qty} PCS
                         </option>
                       ))}
                     </select>
