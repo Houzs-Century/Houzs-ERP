@@ -1168,7 +1168,7 @@ inventory.get('/reservations', async (c) => {
   })));
   const originOf = (l: { id: string; source_doc_type: string | null; source_doc_no: string | null }) => {
     const o = origins.get(l.id);
-    return { type: o?.docType ?? l.source_doc_type, no: o?.docNo ?? l.source_doc_no, via: o?.via ?? [] };
+    return { type: o?.docType ?? l.source_doc_type, no: o?.docNo ?? l.source_doc_no, via: o?.via ?? [], batchIsPo: o?.batchIsPo, docLineRef: o?.docLineRef };
   };
 
   const grnNos = [...new Set(
@@ -1403,7 +1403,7 @@ inventory.get('/reservations', async (c) => {
       received_at: l.received_at,
       source_doc_type: l.source_doc_type ?? null,
       source_doc_no: l.source_doc_no ?? null,
-      ...((shown) => ({ source_po_no: shown.poNo, origin_doc_type: shown.type, origin_doc_no: shown.no, origin_via: shown.via }))(
+      ...((shown) => ({ source_po_no: shown.poNo, origin_doc_type: shown.type, origin_doc_no: shown.no, origin_via: shown.via, origin_label: shown.label }))(
         presentLotOrigin(originOf(l), l.batch_no, grnToPoNo)),
       is_consignment: isConsignment,
       status: reservedBy.length > 0 || assignedQty > 0 ? 'RESERVED' : 'FREE',

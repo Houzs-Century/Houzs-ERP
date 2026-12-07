@@ -801,7 +801,7 @@ type DrillItem = {
   bound_source_pos?: string[];
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null; label?: string | null }>;
   source_chains?: SourceChain[];
   delivered_qty?: number | null;
   remaining_qty?: number | null;
@@ -858,7 +858,7 @@ function SoLinesExpansion({ docNo }: { docNo: string }) {
           <span className="text-right">Amount</span>
           <span>Stock</span>
           <span>Delivered</span>
-          <span>Incoming PO</span>
+          <span>Source</span>
         </div>
         {items.map((l, i) => {
           const amt = l.total_sen ?? (l.qty ?? 0) * (l.unit_price_sen ?? 0);

@@ -137,4 +137,19 @@ describe('stock line tables', () => {
     draw(<StockAdjustmentNew />);
     assertLayout();
   });
+
+  test('Stock Adjustment: Unit cost and Rack have their own resizable columns, controls aligned (owner 2026-12-08)', () => {
+    draw(<StockAdjustmentNew />);
+    const heads = Array.from(document.querySelectorAll('thead th')).map((t) => t.textContent);
+    expect(heads).toEqual(['SKU *', 'Product Name', 'Qty * (±)', 'Unit cost (RM)', 'Rack', 'Reason *', 'Note', '']);
+    const cols = Array.from(document.querySelectorAll<HTMLElement>('table col')).map((c) => c.style.width);
+    expect(cols).toEqual(['200px', '', '90px', '120px', '190px', '170px', '200px', '40px']);
+    const table = document.querySelector('table')!;
+    expect(table.classList.contains(lineStyles.aligned!)).toBe(true);
+    expect(screen.getAllByTitle('Drag to resize · double-click to fit')).toHaveLength(7);
+    const cells = Array.from(table.querySelectorAll('tbody tr:first-child > td'));
+    expect(cells).toHaveLength(8);
+    expect(cells[2]!.querySelector('[aria-label^="Rack"]')).toBeNull();
+    expect(cells[7]!.querySelector(`.${lineStyles.actionCell}`)).toBeTruthy();
+  });
 });

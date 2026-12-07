@@ -146,6 +146,22 @@ describe("projectReadyFifo", () => {
     );
     expect(chips(out, "a").map((c) => c.po)).toEqual(["PO-2", "PO-10", null]);
   });
+
+  test("stock adjustment lines stay apart by line ref and carry a typed batch label", () => {
+    const out = projectReadyFifo(
+      [{ soItemId: "a", stockQty: 3 }],
+      [
+        { qty: 1, po: null, adjustment: true, doc: "HC-SA-2612-269-001" },
+        { qty: 1, po: null, adjustment: true, doc: "HC-SA-2612-269-002" },
+        { qty: 1, po: null, adjustment: true, doc: "HC-SA-2612-269-003", label: "PO-SAD-001" },
+      ],
+    );
+    expect(chips(out, "a")).toEqual([
+      { po: null, qty: 1, kind: "adjustment", doc: "HC-SA-2612-269-001" },
+      { po: null, qty: 1, kind: "adjustment", doc: "HC-SA-2612-269-002" },
+      { po: null, qty: 1, kind: "adjustment", doc: "HC-SA-2612-269-003", label: "PO-SAD-001" },
+    ]);
+  });
 });
 
 // ── HEADER ≡ ∪(lines) — the 2990-DO-2607-017 phantom-chip invariant ─────────

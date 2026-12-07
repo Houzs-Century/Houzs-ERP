@@ -1305,10 +1305,10 @@ const ProductBreakdownDrawer = ({
             },
             {
               key: 'source_doc', label: 'Source', width: '150px',
-              getValue: (r) => r.origin_doc_no ?? r.source_doc_no ?? '',
+              getValue: (r) => r.origin_label ?? r.origin_doc_no ?? r.source_doc_no ?? '',
               render: (r) => (
                 <span className={styles.numCellZero}>
-                  {r.origin_doc_no ?? r.source_doc_no ?? '—'}
+                  {r.origin_label ?? r.origin_doc_no ?? r.source_doc_no ?? '—'}
                   {r.source_po_no && <span className={styles.sourcePo}>from {r.source_po_no}</span>}
                   {(r.origin_via ?? []).length > 0 && <span className={styles.sourcePo}>via {(r.origin_via ?? []).join(', ')}</span>}
                 </span>
