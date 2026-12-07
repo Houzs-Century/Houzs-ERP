@@ -28,7 +28,7 @@ export type PnlViewsPayload = {
   from: string; to: string;
   months: string[];
   actual: PnlViewSide;
-  estimates?: Array<{ code: string; name: string; ym: string; sen: number; fromYm: string; partly: boolean }>;
+  estimates?: Array<{ code: string; name: string; ym: string; sen: number; fromYm: string; partly: boolean; release: { standIn: string[] } | null }>;
   performance: PnlViewSide;
   forecast: PnlViewSide | null;
 };

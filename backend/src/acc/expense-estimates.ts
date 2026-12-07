@@ -30,6 +30,8 @@
 //   sheet and Cash Flow never carry it.
 // - The Department P&L reads an estimate as the lines of the month it copies,
 //   moved in (estimateLines), so its payroll lands on the same teams.
+// - Where the company releases commission from its prepayment, the commission
+//   account is estimated by the release instead (acc/commission-estimate.ts).
 // ----------------------------------------------------------------------------
 
 import { countsInTheBooks } from './reversal-pairs';
@@ -46,13 +48,17 @@ export type TeamSums = ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<strin
     else null (the account is estimated as one). */
 export type TeamOf = (code: string, notes: string | null) => string | null;
 
+/** A commission estimate's release (acc/commission-estimate.ts): the months whose bill the Event Commission stands in for. */
+export type ReleaseWhy = { standIn: string[] };
+
 /** One account's estimate for one month, and the month it was read from. `team`: the payroll team it
     stands for, else null (the whole account); `partly`: the account has amounts recorded that month,
-    so only its teams with nothing recorded are estimated. */
-export type Estimate = { code: string; team: string | null; ym: string; sen: number; fromYm: string; partly: boolean };
+    so only its teams with nothing recorded are estimated. `release`: the commission release not posted
+    yet, in place of last month's amount (`fromYm` its own month), else null. */
+export type Estimate = { code: string; team: string | null; ym: string; sen: number; fromYm: string; partly: boolean; release: ReleaseWhy | null };
 
 /** An account's estimates of one month, its teams added up: what a statement shows. */
-export type AccountEstimate = { code: string; ym: string; sen: number; fromYm: string; partly: boolean };
+export type AccountEstimate = { code: string; ym: string; sen: number; fromYm: string; partly: boolean; release: ReleaseWhy | null };
 
 const NONE: ReadonlyMap<string, number> = new Map();
 
@@ -179,6 +185,7 @@ export function estimateLines<L extends { lineId: string; accountCode: string; d
 }): L[] {
   const out: L[] = [];
   for (const e of input.estimates) {
+    if (e.release) continue;
     const ym = copiedMonthOf(input.all, e);
     for (const l of input.copied) {
       if (l.accountCode !== e.code || l.day.slice(0, 7) !== ym) continue;
@@ -225,7 +232,7 @@ export function recurringEstimates(input: {
           if (Math.round(ownTeams.get(team) ?? 0) !== 0) continue;
           if (!before.every((m) => Math.round(teamsOf(m, code).get(team) ?? 0) > 0)) continue;
           const est = Math.round(teamSen);
-          out.push({ code, team, ym, sen: est, fromYm: last, partly: true });
+          out.push({ code, team, ym, sen: est, fromYm: last, partly: true, release: null });
           showTeam(code, team, est);
           added += est;
         }
@@ -234,11 +241,11 @@ export function recurringEstimates(input: {
       }
       if (!before.every((m) => Math.round(shownOf(m).get(code) ?? 0) > 0)) continue;
       const est = Math.round(sen);
-      if (lastTeams.size === 0) out.push({ code, team: null, ym, sen: est, fromYm: last, partly: false });
+      if (lastTeams.size === 0) out.push({ code, team: null, ym, sen: est, fromYm: last, partly: false, release: null });
       for (const [team, teamSen] of lastTeams) {
         const part = Math.round(teamSen);
         if (part === 0) continue;
-        out.push({ code, team, ym, sen: part, fromYm: last, partly: false });
+        out.push({ code, team, ym, sen: part, fromYm: last, partly: false, release: null });
         showTeam(code, team, part);
       }
       asShown.set(code, est);
@@ -256,7 +263,7 @@ export function estimatesByAccount(estimates: readonly Estimate[]): AccountEstim
     const key = `${e.ym}|${e.code}`;
     const cur = out.get(key);
     if (cur) cur.sen += e.sen;
-    else out.set(key, { code: e.code, ym: e.ym, sen: e.sen, fromYm: e.fromYm, partly: e.partly });
+    else out.set(key, { code: e.code, ym: e.ym, sen: e.sen, fromYm: e.fromYm, partly: e.partly, release: e.release });
   }
   return [...out.values()];
 }

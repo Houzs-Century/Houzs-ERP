@@ -14,9 +14,9 @@ import { BookOpen, ChevronRight, X } from 'lucide-react';
 import { DataTable, type Column } from '../../components/DataTable';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { ledgerHref } from '../../vendor/scm/lib/report-layout';
-import { useDepartmentLines, type DeptEntry, type DeptLinesAsk } from '../../vendor/scm/lib/department-queries';
+import { useDepartmentLines, type DeptEntry, type DeptLinesAsk, type ReleaseEstimate } from '../../vendor/scm/lib/department-queries';
 import { fmtMoney } from './reports/FinanceGrid';
-import { estimateLineText } from './reports/pnlEstimates';
+import { estimateLineText, releaseLineText } from './reports/pnlEstimates';
 import { monthName } from './reports/statementColumns';
 import st from './reports/Statement.module.css';
 import s from './DepartmentPnlLines.module.css';
@@ -99,9 +99,11 @@ export function DrillPanel({ title, sub, rows, ledger, onClose }: { title: strin
   );
 }
 
-const entryRow = (e: DeptEntry): DrillRow => ({
+const estimateTextOf = (e: DeptEntry, release: ReleaseEstimate | null): string =>
+  (release && release.code === e.accountCode ? releaseLineText(e.month, release.standIn) : estimateLineText(e.month));
+const entryRow = (release: ReleaseEstimate | null) => (e: DeptEntry): DrillRow => ({
   id: e.id, day: e.day, month: e.month, row: null, region: null, ref: e.ref,
-  account: `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.source === 'estimate' ? estimateLineText(e.month) : e.text,
+  account: `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.source === 'estimate' ? estimateTextOf(e, release) : e.text,
   how: e.source === 'bill' ? `The commission bill for ${monthName(`${e.month}-01`)}, in place of the monthly release`
     : e.source === 'rate' ? `${monthName(`${e.month}-01`)}: at its rate, in place of what was booked` : null,
   sen: e.sen,
@@ -110,7 +112,7 @@ const entryRow = (e: DeptEntry): DrillRow => ({
 /** Lines read when opened: a figure of a department's own P&L or G&A. */
 export function DeptLinesPanel({ title, sub, ask, onClose }: { title: string; sub: string; ask: DeptLinesAsk; onClose: () => void }) {
   const q = useDepartmentLines(ask);
-  const rows = useMemo(() => (q.data?.lines ?? []).map(entryRow), [q.data]);
+  const rows = useMemo(() => (q.data?.lines ?? []).map(entryRow(q.data?.releaseEstimate ?? null)), [q.data]);
   const ledger = useMemo<DrillLedger>(() => {
     const codes = [...new Set((q.data?.lines ?? []).filter((l) => l.source === 'ledger').map((l) => l.accountCode))];
     return codes.length > 0 ? { codes, from: ask.from, to: ask.to } : null;
