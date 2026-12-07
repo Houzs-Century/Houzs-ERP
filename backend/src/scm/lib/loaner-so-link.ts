@@ -1,7 +1,12 @@
 import { scopeToCompanyId } from './companyScope';
+import { chunkIn } from './paginate-all';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM PostgREST client is untyped at every call site in this tree, rows are read loosely as in lot-reprice.ts.
 type Sb = any;
+
+function readIn<T>(sb: Sb, companyId: number, table: string, cols: string, col: string, values: readonly string[], orderCol: string) {
+  return chunkIn<T>(values, (batch, from, to) => scopeToCompanyId(sb.from(table).select(cols).in(col, batch), companyId).order(orderCol).range(from, to));
+}
 
 /** One CO or CN line linked to the SO line it serves (owner 2026-12-07, loaner). */
 export type LoanerLink = {
@@ -79,9 +84,9 @@ async function finish(
   const coDocs = [...new Set(co.map((l) => l.doc_no))];
   const soIds = [...new Set([...cn, ...co].map((l) => l.so_item_id).filter((x): x is string => !!x))];
   const [cnH, coH, so] = await Promise.all([
-    cnIds.length ? scopeToCompanyId(sb.from('consignment_delivery_orders').select('id, do_number, status').in('id', cnIds), companyId) : { data: [], error: null },
-    coDocs.length ? scopeToCompanyId(sb.from('consignment_sales_orders').select('doc_no, status').in('doc_no', coDocs), companyId) : { data: [], error: null },
-    soIds.length ? scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_code, description, qty').in('id', soIds), companyId) : { data: [], error: null },
+    readIn(sb, companyId, 'consignment_delivery_orders', 'id, do_number, status', 'id', cnIds, 'id'),
+    readIn(sb, companyId, 'consignment_sales_orders', 'doc_no, status', 'doc_no', coDocs, 'doc_no'),
+    readIn(sb, companyId, 'mfg_sales_order_items', 'id, doc_no, item_code, description, qty', 'id', soIds, 'id'),
   ]);
   const err = cnH.error ?? coH.error ?? so.error;
   if (err) return { ok: false, message: err.message };
@@ -99,13 +104,13 @@ async function finish(
 /** Loaner lines (CN and CO) serving any line of these Sales Orders. */
 export async function loanerLinksForSos(sb: Sb, companyId: number, soDocNos: readonly string[]): Promise<Res<LoanerLink[]>> {
   if (soDocNos.length === 0) return { ok: true, rows: [] };
-  const { data: soItems, error } = await scopeToCompanyId(sb.from('mfg_sales_order_items').select('id').in('doc_no', [...soDocNos]), companyId);
+  const { data: soItems, error } = await readIn<{ id: string }>(sb, companyId, 'mfg_sales_order_items', 'id', 'doc_no', soDocNos, 'id');
   if (error) return { ok: false, message: error.message };
   const ids = ((soItems ?? []) as Array<{ id: string }>).map((r) => r.id);
   if (ids.length === 0) return { ok: true, rows: [] };
   const [cn, co] = await Promise.all([
-    scopeToCompanyId(sb.from('consignment_delivery_order_items').select(CN_COLS).in('so_item_id', ids), companyId),
-    scopeToCompanyId(sb.from('consignment_sales_order_items').select(CO_COLS).in('so_item_id', ids), companyId),
+    readIn(sb, companyId, 'consignment_delivery_order_items', CN_COLS, 'so_item_id', ids, 'id'),
+    readIn(sb, companyId, 'consignment_sales_order_items', CO_COLS, 'so_item_id', ids, 'id'),
   ]);
   const e2 = cn.error ?? co.error;
   if (e2) return { ok: false, message: e2.message };
@@ -149,7 +154,7 @@ export async function soLineCandidates(sb: Sb, companyId: number, q: string, ite
 export async function soItemIdsOfOrderLines(sb: Sb, companyId: number | null, coLineIds: ReadonlyArray<string | null | undefined>): Promise<Map<string, string>> {
   const ids = [...new Set(coLineIds.filter((x): x is string => !!x))];
   if (companyId == null || ids.length === 0) return new Map();
-  const { data, error } = await scopeToCompanyId(sb.from('consignment_sales_order_items').select('id, so_item_id').in('id', ids), companyId);
+  const { data, error } = await readIn(sb, companyId, 'consignment_sales_order_items', 'id, so_item_id', 'id', ids, 'id');
   if (error) return new Map();
   return new Map(((data ?? []) as Array<{ id: string; so_item_id: string | null }>)
     .filter((r) => !!r.so_item_id).map((r) => [r.id, r.so_item_id!]));
@@ -179,9 +184,7 @@ export async function loanerDocLines(sb: Sb, companyId: number, kind: 'cn' | 'co
   if (res.error) return { ok: false, message: res.error.message };
   const rows = (res.data ?? []) as Array<{ id: string; item_code: string; description: string | null; qty: number | null; so_item_id: string | null }>;
   const soIds = [...new Set(rows.map((r) => r.so_item_id).filter((x): x is string => !!x))];
-  const so = soIds.length
-    ? await scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_code').in('id', soIds), companyId)
-    : { data: [], error: null };
+  const so = await readIn(sb, companyId, 'mfg_sales_order_items', 'id, doc_no, item_code', 'id', soIds, 'id');
   if (so.error) return { ok: false, message: so.error.message };
   const soById = new Map(((so.data ?? []) as Array<{ id: string; doc_no: string; item_code: string }>).map((r) => [r.id, r]));
   return {
