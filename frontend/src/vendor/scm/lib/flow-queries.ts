@@ -5,14 +5,15 @@ import { retryUnlessClientError } from '../../../lib/retryPolicy';
 
 export type FlowNodeType =
   | 'so' | 'do' | 'si' | 'payment' | 'po' | 'grn' | 'pi' | 'dr' | 'pr'
-  | 'cso' | 'cdo' | 'cdr' | 'pco' | 'pcr' | 'pcrn';
+  | 'cso' | 'cdo' | 'cdr' | 'pco' | 'pcr' | 'pcrn'
+  | 'st' | 'sa' | 'opening';
 export type FlowEdgeKind = 'full' | 'partial' | 'value' | 'payment';
 /* "Soft until DO, hard from DO" (owner 2026-08-06): every stored edge is either
    a vertical execution FK ('chain' — anchored history, solid) or the SO ▶ PO
    raise-link ('provenance' — why we bought, binds no execution; muted).
    'shipped' (PO ▶ DO) and 'reserved' (PO ▶ SO) say where the PO's goods
    actually went, traced by batch (owner 2026-12-01). Optional so a response from an older backend degrades to the kind colours. */
-export type FlowEdgeLinkage = 'chain' | 'provenance' | 'shipped' | 'reserved';
+export type FlowEdgeLinkage = 'chain' | 'provenance' | 'shipped' | 'reserved' | 'lot';
 export type FlowNode = {
   key: string;
   type: FlowNodeType;
@@ -20,6 +21,8 @@ export type FlowNode = {
   label: string;
   status: string | null;
   isAnchor: boolean;
+  date?: string | null;
+  qty?: number | null;
 };
 export type FlowEdge = { from: string; to: string; kind: FlowEdgeKind; linkage?: FlowEdgeLinkage };
 export type FlowStockStepType = 'po' | 'grn' | 'pco' | 'pcr' | 'sa' | 'st' | 'other' | 'none';

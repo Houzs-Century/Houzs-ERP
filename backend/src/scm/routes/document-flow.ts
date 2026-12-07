@@ -52,16 +52,18 @@ import { pgrestIn } from '../lib/pgrest-in-list';
 import { fmtSen } from '../shared/format';
 import { readFailure } from '../lib/read-failure';
 import { tracePoGoods, type PoGoodsWhere } from '../lib/po-goods-trace';
-import { loadDoIdsFromGrnLots, loadStockPaths, type StockPath, type StockPathRead } from '../lib/doc-flow-stock-paths';
+import { loadDoIdsFromGrnLots, loadDoIdsFromLots, loadStockPaths, type StockPath, type StockPathRead } from '../lib/doc-flow-stock-paths';
+import { loadNodeFacts } from '../lib/doc-flow-node-facts';
 
 export const documentFlow = new Hono<{ Bindings: Env; Variables: Variables }>();
 documentFlow.use('*', supabaseAuth);
 
 type NodeType =
   | 'so' | 'do' | 'si' | 'payment' | 'po' | 'grn' | 'pi' | 'dr' | 'pr'
-  | 'cso' | 'cdo' | 'cdr' | 'pco' | 'pcr' | 'pcrn';
+  | 'cso' | 'cdo' | 'cdr' | 'pco' | 'pcr' | 'pcrn'
+  | 'st' | 'sa' | 'opening';
 type EdgeKind = 'full' | 'partial' | 'value' | 'payment';
-type EdgeLinkage = 'chain' | 'provenance' | 'shipped' | 'reserved';
+type EdgeLinkage = 'chain' | 'provenance' | 'shipped' | 'reserved' | 'lot';
 
 const CONSIGNMENT_TYPES: NodeType[] = ['cso', 'cdo', 'cdr', 'pco', 'pcr', 'pcrn'];
 
@@ -72,6 +74,8 @@ type FlowNode = {
   label: string;
   status: string | null;
   isAnchor: boolean;
+  date?: string | null;
+  qty?: number | null;
 };
 type FlowEdge = { from: string; to: string; kind: EdgeKind; linkage: EdgeLinkage };
 
@@ -230,6 +234,11 @@ async function resolveRootSos(sb: any, c: Context<any>, type: NodeType, id: stri
 }
 
 const PURCHASE_ANCHORS: ReadonlySet<NodeType> = new Set<NodeType>(['po', 'grn', 'pi', 'pr']);
+const LOT_ANCHORS: ReadonlySet<NodeType> = new Set<NodeType>(['st', 'sa']);
+const LOT_HEADER: Readonly<Record<'st' | 'sa', { table: string; cols: string; no: string }>> = {
+  st: { table: 'stock_transfers', cols: 'id, transfer_no, status', no: 'transfer_no' },
+  sa: { table: 'stock_adjustments', cols: 'id, adjustment_no', no: 'adjustment_no' },
+};
 
 async function anchorPoOf(sb: any, c: Context<any>, type: NodeType, id: string): Promise<{ poId: string; poNumber: string } | null> {
   const one = async (table: string, cols: string, key: string): Promise<any> => {
@@ -525,54 +534,78 @@ documentFlow.get('/candidate-pos/:soDocNo', async (c) => {
 
 export type FlowStockPath = StockPath & { doLabel: string };
 
-/** PURE. Folds the lot source chains of the graph's DOs into the graph. A sales-side
- *  map gains each origin PO, GRN and Purchase Invoice it lacks (a PO already linked
- *  to the order stays as it is). A purchase-side map keeps only the paths that start
- *  on its own PO and links that PO to each DO they reached. */
+const STEP_NODE: Partial<Record<StockPath['steps'][number]['type'], NodeType>> = { po: 'po', grn: 'grn', pco: 'pco', pcr: 'pcr', sa: 'sa', st: 'st' };
+
+/**
+ * Adds the documents on each kept stock path to the graph and links them in order
+ * ending at the consumer (a DO, or the Stock Transfer being mapped): PO -> GRN and
+ * PC Order -> PC Receive are 'chain' links, every other hop a 'lot' link. A path
+ * with no source document ends at one "Opening stock / no source document" node per
+ * consumer. Purchase mode (`familyPoId`) keeps only that PO's paths and links the PO
+ * to each DO as 'shipped'.
+ */
 export function foldStockPaths(
   nodes: Map<string, FlowNode>,
   edges: FlowEdge[],
   read: Pick<StockPathRead, 'paths' | 'grns' | 'pos' | 'pis' | 'grnPoId'>,
   familyPoId: string | null,
+  consumer: 'do' | 'st' = 'do',
 ): FlowStockPath[] {
   const has = (from: string, to: string, linkage: EdgeLinkage) => edges.some((e) => e.from === from && e.to === to && e.linkage === linkage);
   const link = (from: string, to: string, kind: EdgeKind, linkage: EdgeLinkage) => {
-    if (nodes.has(from) && nodes.has(to) && !has(from, to, linkage)) edges.push({ from, to, kind, linkage });
+    if (from !== to && nodes.has(from) && nodes.has(to) && !has(from, to, linkage)) edges.push({ from, to, kind, linkage });
   };
   const put = (type: NodeType, id: string, label: string, status: string | null) => {
     const k = keyOf(type, id);
     if (!nodes.has(k)) nodes.set(k, { key: k, type, id, label, status, isAnchor: false });
+    return k;
   };
   const fromFamily = (p: StockPath) => familyPoId != null && p.steps.some((st) =>
     (st.type === 'po' && st.id === familyPoId) || (st.type === 'grn' && st.id != null && read.grnPoId.get(st.id) === familyPoId));
-  const kept = read.paths.filter((p) => nodes.has(keyOf('do', p.doId)) && (familyPoId == null || fromFamily(p)));
-  if (familyPoId == null) {
-    const usedGrn = new Set(kept.flatMap((p) => p.steps.filter((st) => st.type === 'grn' && st.id).map((st) => st.id as string)));
-    const usedPo = new Set(kept.flatMap((p) => p.steps.filter((st) => st.type === 'po' && st.id).map((st) => st.id as string)));
-    for (const po of read.pos) if (usedPo.has(po.id)) put('po', po.id, po.label, po.status);
-    for (const g of read.grns) {
-      if (!usedGrn.has(g.id)) continue;
-      put('grn', g.id, g.label, g.status);
-      const poId = read.grnPoId.get(g.id);
-      if (poId) { put('po', poId, read.pos.find((p) => p.id === poId)?.label ?? poId, read.pos.find((p) => p.id === poId)?.status ?? null); link(keyOf('po', poId), keyOf('grn', g.id), 'full', 'chain'); }
-    }
-    for (const pi of read.pis) {
-      const billed = pi.grnIds.filter((g) => usedGrn.has(g));
-      if (billed.length === 0) continue;
-      put('pi', pi.id, pi.label, pi.status);
-      for (const g of billed) link(keyOf('grn', g), keyOf('pi', pi.id), 'full', 'chain');
-    }
-  } else {
+  const kept = read.paths.filter((p) => nodes.has(keyOf(consumer, p.doId)) && (familyPoId == null || fromFamily(p)));
+  if (familyPoId != null) {
     for (const p of kept) link(keyOf('po', familyPoId), keyOf('do', p.doId), 'full', 'shipped');
+    return kept.map((p) => ({ ...p, doLabel: nodes.get(keyOf('do', p.doId))?.label ?? p.doId }));
   }
-  return kept.map((p) => ({ ...p, doLabel: nodes.get(keyOf('do', p.doId))?.label ?? p.doId }));
+  const usedGrn = new Set<string>();
+  for (const p of kept) {
+    const target = keyOf(consumer, p.doId);
+    let prev: { key: string; type: NodeType } | null = null;
+    for (const st of p.steps) {
+      const t = st.type === 'none' ? 'opening' : STEP_NODE[st.type];
+      if (!t) continue;
+      const k = t === 'opening' ? put('opening', p.doId, st.label, null) : st.id ? put(t, st.id, st.label, st.status) : null;
+      if (!k) continue;
+      if (t === 'grn' && st.id) usedGrn.add(st.id);
+      if (prev) {
+        const chain = (prev.type === 'po' && t === 'grn') || (prev.type === 'pco' && t === 'pcr');
+        link(prev.key, k, 'full', chain ? 'chain' : 'lot');
+      }
+      prev = { key: k, type: t };
+    }
+    if (prev) link(prev.key, target, 'full', 'lot');
+  }
+  for (const g of read.grns) {
+    const poId = read.grnPoId.get(g.id);
+    if (!usedGrn.has(g.id) || !poId) continue;
+    const po = read.pos.find((x) => x.id === poId);
+    put('po', poId, po?.label ?? poId, po?.status ?? null);
+    link(keyOf('po', poId), keyOf('grn', g.id), 'full', 'chain');
+  }
+  for (const pi of read.pis) {
+    const billed = pi.grnIds.filter((g) => usedGrn.has(g));
+    if (billed.length === 0) continue;
+    put('pi', pi.id, pi.label, pi.status);
+    for (const g of billed) link(keyOf('grn', g), keyOf('pi', pi.id), 'full', 'chain');
+  }
+  return kept.map((p) => ({ ...p, doLabel: nodes.get(keyOf(consumer, p.doId))?.label ?? p.doId }));
 }
 
 documentFlow.get('/:type/:id', async (c) => {
   const sb = c.get('supabase');
   const type = c.req.param('type') as NodeType;
   const id = c.req.param('id');
-  const ALL_TYPES: NodeType[] = ['so', 'do', 'si', 'payment', 'po', 'grn', 'pi', 'dr', 'pr', ...CONSIGNMENT_TYPES];
+  const ALL_TYPES: NodeType[] = ['so', 'do', 'si', 'payment', 'po', 'grn', 'pi', 'dr', 'pr', 'st', 'sa', ...CONSIGNMENT_TYPES];
   if (!ALL_TYPES.includes(type)) {
     return c.json({ error: 'bad_type' }, 400);
   }
@@ -589,8 +622,16 @@ documentFlow.get('/:type/:id', async (c) => {
   const readIn = async <T = any>(label: string, ids: readonly string[], make: (b: string[], from: number, to: number) => PromiseLike<any>): Promise<T[]> =>
     (await readRes<T>(label, ids, make)).data;
 
+  const withFacts = async (list: FlowNode[]): Promise<FlowNode[]> => {
+    if (cid == null || list.length === 0) return list;
+    const { facts, failed } = await loadNodeFacts(sb, cid, list);
+    if (failed.length > 0) degraded.push(`node facts (${failed.join(', ')})`);
+    return list.map((n) => ({ ...n, date: facts.get(n.key)?.date ?? null, qty: facts.get(n.key)?.qty ?? null }));
+  };
+
   if (CONSIGNMENT_TYPES.includes(type)) {
-    return c.json({ ...(await buildConsignmentFlow(sb, c, type, id, cid ?? null, readIn)), degraded });
+    const flow = await buildConsignmentFlow(sb, c, type, id, cid ?? null, readIn);
+    return c.json({ ...flow, nodes: await withFacts(flow.nodes as FlowNode[]), degraded });
   }
 
   let rootSos = await resolveRootSos(sb, c, type, id, readRes);
@@ -598,6 +639,28 @@ documentFlow.get('/:type/:id', async (c) => {
   /* Where a purchase document's goods went (owner 2026-12-01): the SOs its
      batch shipped on or is held for join the roots, so the map reaches
      SO-B ▶ DO-B even when the PO was bought for a cancelled SO-A. */
+  const sosOfDos = async (doIds: string[]): Promise<{ liveDoIds: string[]; sos: string[] }> => {
+    const lotDos = await readIn<{ id: string; so_doc_no: string | null; status: string | null }>('lot trace delivery_orders', doIds, (b, f, t) =>
+      scopeToCompany(sb.from('delivery_orders').select('id, so_doc_no, status').in('id', b), c).order('id').range(f, t));
+    const live = lotDos.filter((d) => (d.status ?? '').toUpperCase() !== 'CANCELLED');
+    const lotDoLines = await readIn<{ so_item_id: string | null }>('lot trace delivery_order_items', live.map((d) => d.id), (b, f, t) =>
+      scopeToCompany(sb.from('delivery_order_items').select('id, so_item_id').in('delivery_order_id', b), c).order('id').range(f, t));
+    const lineSos = await soDocNosFromSoItems(c, uniq(lotDoLines.map((l) => l.so_item_id)), sb, readRes);
+    return { liveDoIds: live.map((d) => d.id), sos: uniq([...live.map((d) => d.so_doc_no), ...lineSos]) };
+  };
+
+  let lotDoIds: string[] = [];
+  if (LOT_ANCHORS.has(type) && cid != null) {
+    try {
+      const lot = await sosOfDos(await loadDoIdsFromLots(sb, cid, type === 'st' ? 'STOCK_TRANSFER' : 'ADJUSTMENT', [id]));
+      lotDoIds = lot.liveDoIds;
+      rootSos = uniq([...rootSos, ...lot.sos]);
+    } catch (e) {
+      degraded.push('lot trace');
+      console.error('[document-flow] lot anchor trace failed:', e instanceof Error ? e.message : e);
+    }
+  }
+
   let goodsAnchor: { poId: string; poNumber: string } | null = null;
   let goodsWhere: PoGoodsWhere | null = null;
   if (PURCHASE_ANCHORS.has(type)) {
@@ -615,14 +678,8 @@ documentFlow.get('/:type/:id', async (c) => {
       try {
         const famGrns = await readIn<{ id: string }>('lot trace grns', [goodsAnchor.poId], (b, f, t) =>
           scopeToCompany(sb.from('grns').select('id').in('purchase_order_id', b), c).order('id').range(f, t));
-        const lotDoIds = await loadDoIdsFromGrnLots(sb, cid, famGrns.map((g) => g.id));
-        const lotDos = await readIn<{ id: string; so_doc_no: string | null; status: string | null }>('lot trace delivery_orders', lotDoIds, (b, f, t) =>
-          scopeToCompany(sb.from('delivery_orders').select('id, so_doc_no, status').in('id', b), c).order('id').range(f, t));
-        const liveDoIds = lotDos.filter((d) => (d.status ?? '').toUpperCase() !== 'CANCELLED').map((d) => d.id);
-        const lotDoLines = await readIn<{ so_item_id: string | null }>('lot trace delivery_order_items', liveDoIds, (b, f, t) =>
-          scopeToCompany(sb.from('delivery_order_items').select('id, so_item_id').in('delivery_order_id', b), c).order('id').range(f, t));
-        const lineSos = await soDocNosFromSoItems(c, uniq(lotDoLines.map((l) => l.so_item_id)), sb, readRes);
-        rootSos = uniq([...rootSos, ...lotDos.filter((d) => liveDoIds.includes(d.id)).map((d) => d.so_doc_no), ...lineSos]);
+        const lot = await sosOfDos(await loadDoIdsFromGrnLots(sb, cid, famGrns.map((g) => g.id)));
+        rootSos = uniq([...rootSos, ...lot.sos]);
       } catch (e) {
         degraded.push('lot trace');
         console.error('[document-flow] lot trace failed:', e instanceof Error ? e.message : e);
@@ -652,16 +709,41 @@ documentFlow.get('/:type/:id', async (c) => {
     if (read.failed) degraded.push('stock paths');
     return foldStockPaths(nodes, edges, read, familyPoId);
   };
+  const addLotAnchor = async (): Promise<{ error: unknown } | { found: boolean; paths: FlowStockPath[] }> => {
+    if (type !== 'st' && type !== 'sa') return { found: true, paths: [] };
+    const spec = LOT_HEADER[type];
+    const { data: hdrRow, error: hdrErr } = await scopeToCompany(sb.from(spec.table).select(spec.cols).eq('id', id), c).maybeSingle();
+    if (hdrErr) return { error: hdrErr };
+    const hdr = hdrRow as Record<string, string | null> | null;
+    if (!hdr) return { found: false, paths: [] };
+    nodes.set(anchorKey, { key: anchorKey, type, id, label: hdr[spec.no] ?? id, status: hdr.status ?? null, isAnchor: true });
+    const missing = lotDoIds.filter((d) => !nodes.has(keyOf('do', d)));
+    for (const d of await readIn<{ id: string; do_number: string | null; status: string | null }>('lot anchor delivery_orders', missing, (b, f, t) =>
+      scopeToCompany(sb.from('delivery_orders').select('id, do_number, status').in('id', b), c).order('id').range(f, t))) {
+      nodes.set(keyOf('do', d.id), { key: keyOf('do', d.id), type: 'do', id: d.id, label: d.do_number ?? d.id, status: d.status ?? null, isAnchor: false });
+    }
+    if (type !== 'st' || cid == null) return { found: true, paths: [] };
+    const own = await loadStockPaths(sb, cid, [id], 'STOCK_TRANSFER');
+    if (own.failed) degraded.push('stock paths');
+    return { found: true, paths: foldStockPaths(nodes, edges, own, null, 'st') };
+  };
 
   if (rootSos.length === 0) {
     nodes.set(anchorKey, { key: anchorKey, type, id, label: id, status: null, isAnchor: true });
+    if (LOT_ANCHORS.has(type)) {
+      const lot = await addLotAnchor();
+      if ('error' in lot) return c.json(readFailure('document_flow', lot.error), 500);
+      if (!lot.found) return c.json({ nodes: [], edges: [], rootSos, amendments: [], poAmendments: [], stockPaths: [], degraded });
+      const stockPaths = [...lot.paths, ...(await attachStockPaths(null))];
+      return c.json({ nodes: await withFacts([...nodes.values()]), edges, rootSos, amendments: [], poAmendments: [], stockPaths, degraded });
+    }
     if (type === 'do') {
       const { data: doHdr, error: doHdrErr } = await scopeToCompany(sb.from('delivery_orders').select('do_number, status').eq('id', id), c).maybeSingle();
       if (doHdrErr) return c.json(readFailure('document_flow', doHdrErr), 500);
       if (!doHdr) return c.json({ nodes: [...nodes.values()], edges, rootSos, amendments: [], poAmendments: [], stockPaths: [], degraded });
       nodes.set(anchorKey, { key: anchorKey, type, id, label: doHdr.do_number ?? id, status: doHdr.status ?? null, isAnchor: true });
       const stockPaths = await attachStockPaths(null);
-      return c.json({ nodes: [...nodes.values()], edges, rootSos, amendments: [], poAmendments: [], stockPaths, degraded });
+      return c.json({ nodes: await withFacts([...nodes.values()]), edges, rootSos, amendments: [], poAmendments: [], stockPaths, degraded });
     }
 
     /* …except the PURCHASE side (owner 2026-07-27): a stock buy / unlinked PO is
@@ -790,7 +872,7 @@ documentFlow.get('/:type/:id', async (c) => {
         }));
       }
     }
-    return c.json({ nodes: [...nodes.values()], edges, rootSos, amendments: [], poAmendments, stockPaths: [], degraded });
+    return c.json({ nodes: await withFacts([...nodes.values()]), edges, rootSos, amendments: [], poAmendments, stockPaths: [], degraded });
   }
 
   const { data: soHeaders, error: soHeadersErr } = await sb.from('mfg_sales_orders').select('doc_no, status').in('doc_no', rootSos);
@@ -1136,7 +1218,9 @@ documentFlow.get('/:type/:id', async (c) => {
     }
   }
 
-  const stockPaths = await attachStockPaths(PURCHASE_ANCHORS.has(type) ? goodsAnchor?.poId ?? null : null);
+  const lotAnchor = await addLotAnchor();
+  if ('error' in lotAnchor) return c.json(readFailure('document_flow', lotAnchor.error), 500);
+  const stockPaths = [...lotAnchor.paths, ...(await attachStockPaths(PURCHASE_ANCHORS.has(type) ? goodsAnchor?.poId ?? null : null))];
 
   const { data: amendRows } = await sb.from('so_amendments')
     .select('id, so_doc_no, amendment_no, status, created_at')
@@ -1167,7 +1251,7 @@ documentFlow.get('/:type/:id', async (c) => {
     }));
   }
 
-  return c.json({ nodes: [...nodes.values()], edges, rootSos, amendments, poAmendments, stockPaths, degraded });
+  return c.json({ nodes: await withFacts([...nodes.values()]), edges, rootSos, amendments, poAmendments, stockPaths, degraded });
 });
 
 export default documentFlow;
