@@ -418,7 +418,6 @@ export const NAV_TABS: NavTab[] = [
           { to: "/scm/product-requests", label: "Product Request", icon: Sofa, anyPerm: ["*", "scm.access", "scm.product_request.create", "scm.product_request.approve"], anyAccess: ["scm.consignment.po_orders", "scm.procurement.po", "scm.procurement.products"], hideForSales: true, badge: "product-request-approvals" },
           { to: "/scm/purchase-consignment-receives", label: "Purchase Consignment Receive", icon: PackageOpen, anyPerm: ["*", "scm.access"], anyAccess: ["scm.consignment.po_receives"] },
           { to: "/scm/purchase-consignment-returns", label: "Purchase Consignment Return", icon: Reply, anyPerm: ["*", "scm.access"], anyAccess: ["scm.consignment.po_returns"] },
-          { to: "/scm/consignment-sold", label: "Consignment Sold", icon: Receipt, anyPerm: ["*", "scm.access"], anyAccess: ["scm.consignment.po_receives"] },
         ],
       },
       {

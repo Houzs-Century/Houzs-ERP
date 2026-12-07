@@ -1,6 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
-import { writeFailedAs } from './mutation-error';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 
 export type ConsignmentSoldStatus = 'TO_BILL' | 'INVOICED' | 'RETURNED';
@@ -65,44 +64,14 @@ export const CONSIGNMENT_SOLD_STATUS_LABEL: Record<ConsignmentSoldStatus, string
   RETURNED: 'Returned',
 };
 
-export type ConsignmentSoldFilters = { status: string; supplierId: string; from: string; to: string };
-
-export const useConsignmentSold = (f: ConsignmentSoldFilters) => useQuery({
-  queryKey: ['consignment-sold', 'list', f],
-  queryFn: () => {
-    const p = new URLSearchParams();
-    if (f.status) p.set('status', f.status);
-    if (f.supplierId) p.set('supplierId', f.supplierId);
-    if (f.from) p.set('from', f.from);
-    if (f.to) p.set('to', f.to);
-    const qs = p.toString();
-    return authedFetch<{ rows: ConsignmentSoldRow[]; totals: { toBill: number; invoiced: number }; suppliers: Array<{ id: string; name: string }> }>(
-      `/consignment-sold${qs ? `?${qs}` : ''}`,
-    );
-  },
+/** Every sold row of the active company, for the per-receive Sold / To bill columns. */
+export const useConsignmentSoldRows = (enabled: boolean) => useQuery({
+  queryKey: ['consignment-sold', 'list'],
+  queryFn: () => authedFetch<{ rows: ConsignmentSoldRow[] }>('/consignment-sold?status=ALL'),
+  enabled,
   staleTime: 30_000,
   retry: retryUnlessClientError,
 });
-
-export const useMarkSupplierInvoiced = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { keys: string[]; supplierInvoiceNo: string }) =>
-      authedFetch<{ ok: true; count: number }>('/consignment-sold/invoice', { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['consignment-sold'] }),
-    onError: writeFailedAs('Supplier invoice not saved'),
-  });
-};
-
-export const useClearSupplierInvoiced = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { keys: string[] }) =>
-      authedFetch<{ ok: true; count: number }>('/consignment-sold/invoice/clear', { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['consignment-sold'] }),
-    onError: writeFailedAs('Supplier invoice not cleared'),
-  });
-};
 
 export const usePcDocSold = (kind: 'order' | 'receive', id: string | null) => useQuery({
   queryKey: ['consignment-sold', kind, id],

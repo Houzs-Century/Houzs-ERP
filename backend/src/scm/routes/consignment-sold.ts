@@ -4,9 +4,8 @@ import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
-import { assertAuditWritable, auditUnavailableBody, recordEntityAudit } from '../lib/entity-audit';
 import {
-  dosWithConsignmentUnits, loadConsignmentSold, summarizeReceiveLines, SUPPLIER_BILLING_TABLE,
+  dosWithConsignmentUnits, loadConsignmentSold, summarizeReceiveLines,
   type ConsignmentSoldRow,
 } from '../lib/consignment-sold-trace';
 
@@ -14,9 +13,6 @@ type App = { Bindings: Env; Variables: Variables };
 type Ctx = Context<App>;
 
 const uuid = z.string().uuid();
-const keysSchema = z.array(z.string().min(3).max(400)).min(1).max(500);
-const invoiceSchema = z.object({ keys: keysSchema, supplierInvoiceNo: z.string().trim().min(1).max(80) });
-const clearSchema = z.object({ keys: keysSchema });
 
 /** List filters, applied after the trace (the trace itself is one company-wide read). */
 export function filterSoldRows(
@@ -42,12 +38,6 @@ export function filterSoldRows(
 
 const dateParam = (v: string | undefined): string | null => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 
-async function readBody(c: Ctx): Promise<unknown> {
-  try { return await c.req.json(); } catch { return null; }
-}
-
-const actorOf = (c: Ctx) => c.get('houzsUser') ?? null;
-
 export const consignmentSold = new Hono<App>();
 
 consignmentSold.get('/', supabaseAuth, async (c) => {
@@ -69,70 +59,6 @@ consignmentSold.get('/', supabaseAuth, async (c) => {
   return c.json({ rows, totals: { toBill: count('TO_BILL'), invoiced: count('INVOICED') }, suppliers });
 });
 
-async function writeMarks(c: Ctx, mode: 'invoice' | 'clear') {
-  const co = requireActiveCompanyId(c);
-  if (!co.ok) return c.json(co.refusal, 409);
-  const parsed = (mode === 'invoice' ? invoiceSchema : clearSchema).safeParse(await readBody(c));
-  if (!parsed.success) {
-    return c.json({ error: 'invalid_body', message: mode === 'invoice' ? 'Pick at least one row and type the supplier invoice number.' : 'Pick at least one row.' }, 400);
-  }
-  const keys = [...new Set(parsed.data.keys)];
-  const sb = c.get('supabase');
-  const res = await loadConsignmentSold(sb, co.companyId);
-  if (!res.ok) return c.json({ error: 'load_failed', message: `Could not read ${res.reason}. Nothing was changed; please try again.` }, 500);
-  const byKey = new Map(res.rows.map((r) => [r.key, r]));
-  const want = mode === 'invoice' ? 'TO_BILL' : 'INVOICED';
-  const picked: ConsignmentSoldRow[] = [];
-  for (const k of keys) {
-    const r = byKey.get(k);
-    if (!r) return c.json({ ...NOT_THIS_COMPANY, message: 'A picked row is no longer a consignment sale in this company. Reload the list.' }, 404);
-    if (r.status !== want) {
-      return c.json({ error: 'status_changed', message: `${r.doNumber ?? 'A row'} / ${r.itemCode} is "${r.status === 'INVOICED' ? 'Supplier invoiced' : r.status === 'RETURNED' ? 'Returned' : 'To bill'}" now. Reload the list.` }, 409);
-    }
-    picked.push(r);
-  }
-
-  const pf = await assertAuditWritable(sb, { entityType: 'PC_RECEIVE', entityId: picked[0]!.receiveId ?? 'consignment-sold', action: 'UPDATE', companyId: co.companyId });
-  if (!pf.ok) return c.json(auditUnavailableBody(), 409);
-
-  if (mode === 'invoice') {
-    const user = c.get('user') as { id?: string } | undefined;
-    const by = user?.id && uuid.safeParse(user.id).success ? user.id : null;
-    const invoiceNo = (parsed.data as z.infer<typeof invoiceSchema>).supplierInvoiceNo;
-    const { error } = await sb.from(SUPPLIER_BILLING_TABLE).insert(picked.map((r) => ({
-      company_id: co.companyId, row_key: r.key, delivery_order_id: r.deliveryOrderId, item_code: r.itemCode,
-      variant_key: r.variantKey, pc_receive_id: r.receiveId, qty: r.qtySold, supplier_invoice_no: invoiceNo, invoiced_by: by,
-    })));
-    if (error) {
-      const dup = error.code === '23505';
-      return c.json({ error: dup ? 'status_changed' : 'save_failed', message: dup ? 'Someone marked one of these rows a moment ago. Reload the list.' : `Could not save: ${error.message}` }, dup ? 409 : 500);
-    }
-  } else {
-    const { error } = await scopeToCompanyId(sb.from(SUPPLIER_BILLING_TABLE).delete(), co.companyId).in('row_key', picked.map((r) => r.key));
-    if (error) return c.json({ error: 'save_failed', message: `Could not clear: ${error.message}` }, 500);
-  }
-
-  const invoiceNo = mode === 'invoice' ? (parsed.data as z.infer<typeof invoiceSchema>).supplierInvoiceNo : null;
-  const byReceive = new Map<string, ConsignmentSoldRow[]>();
-  for (const r of picked) {
-    const k = r.receiveId ?? '';
-    byReceive.set(k, [...(byReceive.get(k) ?? []), r]);
-  }
-  for (const [receiveId, list] of byReceive) {
-    if (!receiveId) continue;
-    const what = list.map((r) => `${r.doNumber ?? r.deliveryOrderId} ${r.itemCode} x${r.qtySold}`).join('; ');
-    await recordEntityAudit(sb, {
-      entityType: 'PC_RECEIVE', entityId: receiveId, entityDocNo: list[0]!.receiveNumber, action: 'UPDATE',
-      actor: actorOf(c), companyId: co.companyId, source: 'consignment-sold',
-      note: invoiceNo ? `Supplier invoice ${invoiceNo} recorded for sold units: ${what}` : `Supplier invoice cleared for sold units: ${what}`,
-      fieldChanges: [{ field: 'supplier_invoice_no', from: invoiceNo ? null : list[0]!.supplierInvoiceNo, to: invoiceNo }],
-    });
-  }
-  return c.json({ ok: true, count: picked.length });
-}
-
-consignmentSold.post('/invoice', supabaseAuth, (c) => writeMarks(c, 'invoice'));
-consignmentSold.post('/invoice/clear', supabaseAuth, (c) => writeMarks(c, 'clear'));
 
 /** GET /purchase-consignment-receives/:id/sold — per-line sold / returned / still here, and who it was sold to. */
 export const pcReceiveSold = new Hono<App>();

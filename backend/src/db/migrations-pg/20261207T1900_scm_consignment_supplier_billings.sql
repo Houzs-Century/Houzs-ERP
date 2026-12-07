@@ -1,15 +1,16 @@
--- 20261207T1400_scm_consignment_supplier_billings.sql
+-- 20261207T1900_scm_consignment_supplier_billings.sql
 --
 -- WHY. Supplier-owned consignment goods (PC Order -> PC Receive) are sold on a
 -- Sales Order and shipped on a Delivery Order. The business then asks the
 -- supplier to invoice those units (owner 2026-12-07). Which units were sold is
 -- derived from the stock ledger at read time (scm/lib/consignment-sold-trace.ts);
--- the one fact the ledger cannot hold is "the supplier has invoiced this, with
--- invoice number X". That is all this table stores.
+-- the one fact the ledger cannot hold is "the supplier has invoiced this": the
+-- Purchase Invoice those sold units were converted into (owner 2026-12-07,
+-- "convert to PI like GRN -> PI"). That is all this table stores.
 --
--- A ROW = one Consignment Sold row (delivery order + item + variant + PC Receive,
--- `row_key`) marked as invoiced by the supplier. Deleting the row puts it back to
--- "To bill". No backfill: every existing sale starts as "To bill".
+-- A ROW = one sold row (delivery order + item + variant + PC Receive, `row_key`)
+-- billed on a Purchase Invoice. Deleting the row (the PI is cancelled) puts it
+-- back to "To bill". No backfill: every existing sale starts as "To bill".
 --
 -- company_id is bigint because public.companies.id is bigint (mig 0083).
 -- RE-CHECK THE NUMBER AT MERGE.
@@ -31,11 +32,14 @@ CREATE TABLE IF NOT EXISTS scm.consignment_supplier_billings (
   supplier_invoice_no  TEXT NOT NULL CHECK (length(btrim(supplier_invoice_no)) > 0),
   invoiced_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
   invoiced_by          UUID NULL,
+  purchase_invoice_id  UUID NULL,
   CONSTRAINT consignment_supplier_billings_row_uniq UNIQUE (company_id, row_key)
 );
 
 CREATE INDEX IF NOT EXISTS idx_consignment_supplier_billings_do
   ON scm.consignment_supplier_billings (delivery_order_id);
+CREATE INDEX IF NOT EXISTS idx_consignment_supplier_billings_pi
+  ON scm.consignment_supplier_billings (purchase_invoice_id);
 CREATE INDEX IF NOT EXISTS idx_consignment_supplier_billings_receive
   ON scm.consignment_supplier_billings (pc_receive_id);
 
