@@ -13,6 +13,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import styles from './SalesOrderDetail.module.css';
+import lineStyles from './StockTransferNew.module.css';
 
 const LONG = 'fabriccode=pc151-01|gap=12"|divanheight=10"|special=hb fully covered instead of divan';
 
@@ -86,6 +87,18 @@ describe('stock line tables', () => {
     fireEvent.change(bucket, { target: { value: LONG } });
     expect(screen.getByText('fabriccode pc151-01 · gap 12" · divanheight 10" · special hb fully covered instead of divan'))
       .toBeTruthy();
+  });
+
+  test('Stock Transfer: header fields and line controls share one line (owner 2026-12-07)', () => {
+    draw(<StockTransferNew />);
+    const toLabel = screen.getByText('To Warehouse *');
+    expect(toLabel.querySelector('svg')!.classList.contains(lineStyles.inlineIcon!)).toBe(true);
+    expect(toLabel.closest(`.${lineStyles.headerGrid}`)).toBeTruthy();
+    const table = document.querySelector('table')!;
+    expect(table.classList.contains(lineStyles.aligned!)).toBe(true);
+    const cells = Array.from(table.querySelectorAll('tbody tr:first-child > td'));
+    expect(cells[2]!.classList.contains(lineStyles.textCell!)).toBe(true);
+    expect(cells[6]!.querySelector(`.${lineStyles.actionCell}`)).toBeTruthy();
   });
 
   test('Stock Transfer: default widths, kept widths applied, a drag is kept, Reset clears it', () => {

@@ -22,6 +22,7 @@ import {
   type StockTransferStatus,
 } from '../../vendor/scm/lib/stock-queries';
 import styles from './SalesOrderDetail.module.css';
+import lineStyles from './StockTransferNew.module.css';
 import { PageHeader } from '../../components/Layout';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { AddLineButton } from '../../vendor/scm/components/AddLineButton';
@@ -100,7 +101,7 @@ function EditableTransferLineRow({
           ))}
         </datalist>
       </td>
-      <td>{line.productName || <span className={styles.muted}>—</span>}</td>
+      <td className={lineStyles.textCell}>{line.productName || <span className={styles.muted}>—</span>}</td>
       <td>
         <select
           value={line.variantKey === undefined ? UNPICKED : line.variantKey}
@@ -132,7 +133,7 @@ function EditableTransferLineRow({
           <div className={styles.bucketPicked}>{humanizeVariantKey(line.variantKey)}</div>
         )}
       </td>
-      <td className={styles.tableRight}
+      <td className={`${styles.tableRight} ${lineStyles.textCell}`}
           style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-13)' }}>
         {!ready ? <span className={styles.muted}>—</span>
           : bucketsQ.isLoading ? <span className={styles.muted}>…</span>
@@ -165,7 +166,7 @@ function EditableTransferLineRow({
         />
       </td>
       <td>
-        <span className={styles.actionsCell}>
+        <span className={`${styles.actionsCell} ${lineStyles.actionCell}`}>
           <button
             type="button"
             onClick={() => removeLine(line._key)}
@@ -413,7 +414,7 @@ export const StockTransferDetail = () => {
           <h2 className={styles.cardTitle}>Transfer</h2>
         </div>
         <div className={styles.cardBody}>
-          <div className={styles.formGrid4}>
+          <div className={`${styles.formGrid4} ${lineStyles.headerGrid}`}>
             <label className={styles.field}>
               <span className={styles.fieldLabel}>From Warehouse</span>
               <select value={fromWarehouseId} className={styles.fieldSelect} disabled>
@@ -426,7 +427,7 @@ export const StockTransferDetail = () => {
 
             <label className={styles.field}>
               <span className={styles.fieldLabel}>
-                <ArrowRight size={11} strokeWidth={1.75} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                <ArrowRight size={11} strokeWidth={1.75} className={lineStyles.inlineIcon} />
                 To Warehouse
               </span>
               <select value={toWarehouseId} className={styles.fieldSelect} disabled>
@@ -467,7 +468,7 @@ export const StockTransferDetail = () => {
               This transfer is {status} — only Notes can be changed here. SKU/qty edits need a POSTED transfer.
             </p>
           )}
-          <table className={`${styles.table} ${styles.tableOwnWidths}`}>
+          <table className={`${styles.table} ${styles.tableOwnWidths} ${lineStyles.aligned}`}>
             <thead>
               <tr>
                 <th style={{ width: '18%' }}>SKU</th>
