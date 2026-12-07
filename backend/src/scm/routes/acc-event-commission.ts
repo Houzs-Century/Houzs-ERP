@@ -403,7 +403,12 @@ async function adjustmentsFor(c: any, companyId: number, basis: CommissionBasis,
 }
 
 const reasonOf = async (res: Response): Promise<string> => {
-  const body = await res.clone().json().catch(() => null) as { message?: string; reason?: string } | null;
+  let body: { message?: string; reason?: string } | null;
+  try {
+    body = await res.clone().json() as { message?: string; reason?: string } | null;
+  } catch (e) {
+    return `HTTP ${res.status}, its reply unreadable: ${e instanceof Error ? e.message : String(e)}`;
+  }
   return [body?.message, body?.reason].filter(Boolean).join(' ') || `HTTP ${res.status}`;
 };
 
