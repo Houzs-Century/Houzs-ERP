@@ -105,7 +105,7 @@ import { releaseSlicesOfDeadSoLines } from './release-so-po-allocations';
    model lives only in free text, so pooled stock of one model covered an order
    for another. Owner 2026-12-07: every dining line binds, migrated ones too;
    lines that still carry `others` from before the DINING category existed are
-   restamped by scripts/restamp-dining-line-group.mjs. */
+   restamped by scripts/recategorise-dining.mjs. */
 export const HARD_BOUND_GROUPS: ReadonlySet<string> = new Set(['bedframe', 'sofa', 'fabric_accessory', 'dining']);
 
 export function isHardBoundLine(

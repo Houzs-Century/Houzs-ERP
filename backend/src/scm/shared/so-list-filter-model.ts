@@ -79,6 +79,7 @@ const SO_CATEGORY_CHOICES: readonly SoFilterChoice[] = [
   { value: 'bedframe', label: 'Bedframe' },
   { value: 'mattress', label: 'Mattress' },
   { value: 'accessory', label: 'Accessory' },
+  { value: 'dining', label: 'Dining' },
 ];
 
 /** An Item category choice as the bucket the server's computed field holds. */
