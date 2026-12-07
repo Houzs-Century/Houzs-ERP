@@ -674,6 +674,7 @@ export function DeliveryOrderDetailV2() {
     nodes: chainNodes,
     onNodeClick: onChainNodeClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
@@ -1580,6 +1581,7 @@ export function DeliveryOrderDetailV2() {
           if (onChainNodeClick(n)) closeModal();
         }}
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

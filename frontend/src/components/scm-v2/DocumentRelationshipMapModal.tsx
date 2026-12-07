@@ -4,6 +4,8 @@ import { createPortal } from "react-dom";
 import { Share2, X as XIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useEscapeLayer } from "../../lib/escapeStack";
+import { StockPathSection } from "./StockPathSection";
+import type { StockPathRow } from "../../vendor/scm/lib/stock-path-view";
 
 export type ChainNodeState = "done" | "current" | "pending";
 
@@ -233,6 +235,7 @@ export function DocumentRelationshipMapModal({
   returns,
   onReturnClick,
   pairing,
+  stockPaths,
 }: {
   open: boolean;
   onClose: () => void;
@@ -245,6 +248,7 @@ export function DocumentRelationshipMapModal({
   returns?: AmendmentChip[];
   onReturnClick?: (r: AmendmentChip) => void;
   pairing?: { kind: PairingKind } | null;
+  stockPaths?: StockPathRow[];
 }) {
   // Canvas layout — fixed pixel positions so the graph reads at any modal
   // width. Two shapes:
@@ -505,6 +509,8 @@ export function DocumentRelationshipMapModal({
 
         {nodes.slice(0, positions.length).map((n, i) => nodeCard(n, positions[i]!))}
       </div>
+
+      {stockPaths && stockPaths.length > 0 && <StockPathSection rows={stockPaths} onNavigate={onClose} />}
 
       {amendments && amendments.length > 0 && (
         <ChipRow
