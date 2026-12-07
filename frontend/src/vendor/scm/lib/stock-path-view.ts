@@ -24,7 +24,7 @@ export function stockPathRows(paths: readonly FlowStockPath[] | undefined, doId:
       qty: p.qty,
       doLabel: p.doLabel,
       steps: p.steps.map((s) => {
-        const m = STEP_META[s.type] ?? STEP_META.other;
+        const m = STEP_META[s.type];
         return { ...s, title: m.title, route: s.id && m.route ? m.route(s.id) : null, page: s.id ? m.page : null, mobileModule: s.id ? m.mobileModule : null };
       }),
     }));

@@ -656,7 +656,8 @@ documentFlow.get('/:type/:id', async (c) => {
   if (rootSos.length === 0) {
     nodes.set(anchorKey, { key: anchorKey, type, id, label: id, status: null, isAnchor: true });
     if (type === 'do') {
-      const { data: doHdr } = await scopeToCompany(sb.from('delivery_orders').select('do_number, status').eq('id', id), c).maybeSingle();
+      const { data: doHdr, error: doHdrErr } = await scopeToCompany(sb.from('delivery_orders').select('do_number, status').eq('id', id), c).maybeSingle();
+      if (doHdrErr) return c.json(readFailure('document_flow', doHdrErr), 500);
       if (!doHdr) return c.json({ nodes: [...nodes.values()], edges, rootSos, amendments: [], poAmendments: [], stockPaths: [], degraded });
       nodes.set(anchorKey, { key: anchorKey, type, id, label: doHdr.do_number ?? id, status: doHdr.status ?? null, isAnchor: true });
       const stockPaths = await attachStockPaths(null);
