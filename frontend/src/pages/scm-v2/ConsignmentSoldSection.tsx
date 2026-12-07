@@ -4,7 +4,7 @@ import { DataTable } from '../../components/DataTable';
 import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
 import { TonedPill } from '../../vendor/scm/components/StatusPill';
 import {
-  CONSIGNMENT_SOLD_STATUS_LABEL, usePcDocSold, type ConsignmentSoldLine, type ConsignmentSoldRow,
+  CONSIGNMENT_SOLD_STATUS_LABEL, useConvertSoldToPi, usePcDocSold, type ConsignmentSoldLine, type ConsignmentSoldRow,
 } from '../../vendor/scm/lib/consignment-sold-queries';
 import { customColumn, qtyColumn, textColumn } from './consignment-line-columns';
 import styles from './SalesOrderDetail.module.css';
@@ -22,6 +22,11 @@ export function ConsignmentSoldSection({ kind, id }: { kind: 'order' | 'receive'
   const lines = q.data?.lines ?? [];
   const soldTo = q.data?.soldTo ?? [];
   const totalSold = lines.reduce((a, l) => a + l.sold, 0);
+  const toBill = soldTo.filter((r) => r.status === 'TO_BILL');
+  const convert = useConvertSoldToPi();
+  const onConvert = () => {
+    convert.mutate(toBill.map((r) => r.key), { onSuccess: (res) => navigate(`/scm/purchase-invoices/${res.id}`) });
+  };
 
   return (
     <section className={styles.card}>
@@ -49,6 +54,11 @@ export function ConsignmentSoldSection({ kind, id }: { kind: 'order' | 'receive'
           />
           <header className={styles.cardHeader} style={{ marginTop: 'var(--space-4)' }}>
             <h2 className={styles.cardTitle}>Sold To ({soldTo.length})</h2>
+            {toBill.length > 0 && (
+              <button type="button" className="btn-primary" disabled={convert.isPending} onClick={onConvert} data-testid="convert-sold-to-pi">
+                {convert.isPending ? 'Creating...' : `Convert to Purchase Invoice (${toBill.reduce((a, r) => a + r.qtySold, 0)} to bill)`}
+              </button>
+            )}
           </header>
           <DataTable<ConsignmentSoldRow>
             tableId={`consignment-sold-to-${kind}-${id}`}

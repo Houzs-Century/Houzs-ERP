@@ -1,4 +1,5 @@
 
+import { createPiFromConsignmentSoldHandler } from './consignment-sold';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { PI_STATUS_BUCKETS } from '../lib/pi-status-buckets';
@@ -977,6 +978,7 @@ export const createPurchaseInvoicesFromGrnItemsHandler = async (c: Context<{ Bin
   return c.json({ created, total: created.length }, 201);
 };
 purchaseInvoices.post('/from-grn-items', createPurchaseInvoicesFromGrnItemsHandler);
+purchaseInvoices.post('/from-consignment-sold', createPiFromConsignmentSoldHandler);
 
 export const createPurchaseInvoiceFromGrnHandler = async (c: any) => {
   const sb = c.get('supabase'); const user = c.get('user');

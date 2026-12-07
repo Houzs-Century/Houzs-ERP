@@ -1,5 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
+import { writeFailedAs } from './mutation-error';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 
 export type ConsignmentSoldStatus = 'TO_BILL' | 'INVOICED' | 'RETURNED';
@@ -92,3 +93,15 @@ export const useConsignmentSource = (kind: 'do' | 'so', id: string | null) => us
   staleTime: 60_000,
   retry: false,
 });
+
+/** Convert sold "To bill" rows of one supplier into a draft Purchase Invoice (like GRN -> PI). */
+export const useConvertSoldToPi = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (keys: string[]) => authedFetch<{ id: string; invoiceNumber: string; rows: number }>(
+      '/purchase-invoices/from-consignment-sold', { method: 'POST', body: JSON.stringify({ keys }) },
+    ),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['consignment-sold'] }),
+    onError: writeFailedAs('Purchase invoice not created'),
+  });
+};

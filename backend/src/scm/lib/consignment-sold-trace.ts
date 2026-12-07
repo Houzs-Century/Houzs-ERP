@@ -461,10 +461,19 @@ export async function loadConsignmentSold(sb: Sb, companyId: number): Promise<Tr
     returnedByDoItem.set(k, (returnedByDoItem.get(k) ?? 0) + Number(r.qty_returned ?? 0));
   }
 
-  const marksR = await paginateAll<TraceBillingMark>((from, to) =>
-    scopeToCompanyId(sb.from(SUPPLIER_BILLING_TABLE).select('row_key, supplier_invoice_no, invoiced_at, qty'), companyId)
+  const marksR = await paginateAll<TraceBillingMark & { purchase_invoice_id: string | null }>((from, to) =>
+    scopeToCompanyId(sb.from(SUPPLIER_BILLING_TABLE).select('row_key, supplier_invoice_no, invoiced_at, qty, purchase_invoice_id'), companyId)
       .order('row_key').range(from, to));
   if (marksR.error) return { ok: false, reason: `the supplier invoice marks: ${marksR.error.message}` };
+  const piIds = [...new Set((marksR.data ?? []).map((m) => m.purchase_invoice_id).filter((x): x is string => !!x))];
+  const cancelledPi = new Set<string>();
+  if (piIds.length > 0) {
+    const pis = await chunkIn<{ id: string; status: string | null }>(piIds, (batch, from, to) =>
+      scopeToCompanyId(sb.from('purchase_invoices').select('id, status'), companyId).in('id', batch).order('id').range(from, to));
+    if (pis.error) return { ok: false, reason: `the purchase invoices of sold units: ${pis.error.message}` };
+    for (const p of pis.data) if ((p.status ?? '').toUpperCase() === 'CANCELLED') cancelledPi.add(p.id);
+  }
+  const liveMarks = (marksR.data ?? []).filter((m) => !m.purchase_invoice_id || !cancelledPi.has(m.purchase_invoice_id));
 
   const rows = buildConsignmentSoldRows({
     lots,
@@ -473,7 +482,7 @@ export async function loadConsignmentSold(sb: Sb, companyId: number): Promise<Tr
     dos: dosR.data.map((d) => ({ id: d.id, do_number: d.do_number, so_doc_no: d.so_doc_no, customer_name: d.debtor_name, status: d.status })),
     suppliers: rcv.suppliers,
     returnedByDoItem,
-    marks: marksR.data ?? [],
+    marks: liveMarks,
   });
   return { ok: true, rows, receives: rcv.receives, returnedToSupplierByItem: back };
 }

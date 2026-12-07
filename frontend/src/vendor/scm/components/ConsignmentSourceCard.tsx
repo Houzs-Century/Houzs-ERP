@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CONSIGNMENT_SOLD_STATUS_LABEL, useConsignmentSource, usePcDocSold } from '../lib/consignment-sold-queries';
+import { CONSIGNMENT_SOLD_STATUS_LABEL, useConsignmentSource, useConvertSoldToPi, usePcDocSold } from '../lib/consignment-sold-queries';
 
 /** Lines of a Delivery Order (or every DO of a Sales Order) that shipped supplier consignment stock, with the PC Receive each came from. Renders nothing when there are none. */
 export function ConsignmentSourceCard({ kind, id }: { kind: 'do' | 'so'; id: string | null }) {
@@ -32,6 +33,8 @@ export function ConsignmentSourceCard({ kind, id }: { kind: 'do' | 'so'; id: str
 /** Phone view of a PC Order / PC Receive: per line received / sold / returned / still with us, and who each sold unit went to. */
 export function ConsignmentSoldList({ kind, id }: { kind: 'order' | 'receive'; id: string | null }) {
   const q = usePcDocSold(kind, id);
+  const convert = useConvertSoldToPi();
+  const [created, setCreated] = useState<string | null>(null);
   if (q.error) return <p className="px-4 py-2 text-[12px] text-err">Could not load sold units: {q.error instanceof Error ? q.error.message : 'Something went wrong.'}</p>;
   const lines = q.data?.lines ?? [];
   const soldTo = q.data?.soldTo ?? [];
@@ -58,6 +61,14 @@ export function ConsignmentSoldList({ kind, id }: { kind: 'order' | 'receive'; i
               </li>
             ))}
           </ul>
+          {soldTo.some((r) => r.status === 'TO_BILL') && (
+            <button type="button" className="btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={convert.isPending}
+              onClick={() => convert.mutate(soldTo.filter((r) => r.status === 'TO_BILL').map((r) => r.key), { onSuccess: (res) => setCreated(res.invoiceNumber) })}
+              data-testid="convert-sold-to-pi-mobile">
+              {convert.isPending ? 'Creating...' : 'Convert to Purchase Invoice'}
+            </button>
+          )}
+          {created && <p className="mt-2 text-[12px] text-ink-secondary">Draft {created} created. Check the prices and post it under Purchase Invoices.</p>}
         </>
       )}
     </div>
