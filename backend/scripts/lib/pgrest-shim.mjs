@@ -571,6 +571,8 @@ export function pgrestShim(sql, schema = "scm", opts = {}) {
          .like('je_no', 'HC-JE-%')). The pattern is a parameter, so a caller
          cannot inject through it; `%` and `_` keep their LIKE meaning. */
       like(col, pattern) { state.filters.push({ op: "cmp", cmp: "LIKE", col, v: pattern }); return proxied; },
+      /* adjustment-po-receipts.ts loadAdjustmentPoCredits: .ilike('batch_no', '%PO-%'). */
+      ilike(col, pattern) { state.filters.push({ op: "cmp", cmp: "ILIKE", col, v: pattern }); return proxied; },
       not(col, op, v) {
         if (op === "is" && v === null) { state.filters.push({ op: "not-is-null", col }); return proxied; }
         if (op === "in" && typeof v === "string" && v.startsWith("(") && v.endsWith(")")) {
