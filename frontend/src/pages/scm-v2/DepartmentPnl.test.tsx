@@ -276,12 +276,19 @@ describe("a department's own P&L", () => {
     expect(linesAsked().at(-1)).toEqual({ view: 'ga', dbasis: 'performance', ...MONTHS, block: 'expenses', keys: 'team:FINANCE' });
   });
 
-  test('by month: a Total, then one column per month', async () => {
+  test('by month: a Total, then one column per month, the newest leftmost', async () => {
     draw('&dbasis=performance&dv=ga&dm=months');
     const table = await screen.findByRole('table', { name: 'Department P&L, G&A' });
     const names = within(table).getAllByRole('columnheader').map((h) => h.textContent);
     expect(names[1]).toMatch(/^Total/);
-    expect(names.slice(2)).toEqual([expect.stringMatching(/^Sep 2026/), expect.stringMatching(/^Oct 2026/)]);
+    expect(names.slice(2)).toEqual([expect.stringMatching(/^Oct 2026/), expect.stringMatching(/^Sep 2026/)]);
+  });
+
+  test('a column order this browser saved before the months turned newest-first is not applied', async () => {
+    window.localStorage.setItem('fin-grid-v1:department-pnl-dept|months|1', JSON.stringify({ w: {}, order: ['2026-09', 'T', '2026-10'], hidden: [], freeze: 0 }));
+    draw('&dbasis=performance&dv=ga&dm=months');
+    const table = await screen.findByRole('table', { name: 'Department P&L, G&A' });
+    expect(heads(table).slice(1)).toEqual([expect.stringMatching(/^Total/), expect.stringMatching(/^Oct 2026/), expect.stringMatching(/^Sep 2026/)]);
   });
 
   test('the Show switch keeps its place in the URL from one department to another', async () => {
@@ -336,6 +343,12 @@ describe("Operation's sheet by DO and region", () => {
     expect(rowText(table, 'Net Profit / (Loss) After Logistics & Setup/Dismantle')).toContain('(8,000.00)');
     expect(screen.getByText(/The fairs could not be read/)).toBeTruthy();
     expect(screen.queryByRole('table', { name: 'Warehouse upkeep and insurance spread' })).toBeNull();
+  });
+
+  test('by month: a Total over the months, then each month, the newest leftmost', async () => {
+    draw('&dbasis=performance&dv=operation&dop=sheet&dm=months');
+    const table = await screen.findByRole('table', { name: 'Operation sheet, by DO and region' });
+    expect(heads(table).slice(1)).toEqual([expect.stringMatching(/^Total/), expect.stringMatching(/^Oct 2026/), expect.stringMatching(/^Sep 2026/)]);
   });
 
   test("a row's figure opens its lines in that column, totalled to the figure; the results open nothing", async () => {
