@@ -1,4 +1,5 @@
 
+import { resolveSoLineSourceChains } from '../lib/stock-source-chain';
 import { soLineBindingKinds, type BindingKindRow } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
 import { isSoLineOverDelivered } from '../lib/so-remaining-by-item';
@@ -72,6 +73,7 @@ import { AMEND_SOURCE, ledgerFieldChange } from '../../acc/payment-corrections';
 import { paymentReasonRule } from '../lib/so-payment-reason';
 import { paymentVersionGuard, soCasGrace, soCasGraceOpen } from '../lib/so-cas';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
+import { amendmentSpecChangedLineIds, linkedPoGate, linkedPoLinesOfSoLines } from '../lib/linked-doc-spec';
 import {
   isServiceLine, isDeliveryFeeServiceCode,
   SVC_DELIVERY_ADD,
@@ -108,6 +110,7 @@ import {
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY,
 } from '../lib/companyScope';
 import { releasePoAllocationsForSoLines } from '../lib/release-so-po-allocations';
+import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
 import { loadComboModulesById, loadMasterSofaComboCosts, loadSellingSofaCombos } from '../lib/pos-sofa-combos';
 import { comboCostAsOf, combosStandingOn, planComboCostSpread } from '../lib/sofa-combo-cost-spread';
 import { priceLineEdit } from '../lib/so-line-edit-cost';
@@ -131,7 +134,7 @@ import { SO_CUSTOMER_COLS, soCustomerRowsSql } from '../lib/so-customers-sql';
 /* "A PO is already out for this SO" — the second road to the same soft lock
    (owner 2026-08-12; every company since 2026-11-09). See lib/so-po-lock.ts. */
 import { soHasLivePo, soHasUnreceivedPo, soPoLocked } from '../lib/so-po-lock';
-import { deliveryBroughtForward, deliveryNeedsPurchaserOk, processingDateFrozenByPo, PROCESSING_DATE_PO_LOCKED, PROCESSING_DATE_PO_OVERRIDE_KEY } from '../shared/so-po-date-rule';
+import { deliveryBroughtForward, deliveryNeedsPurchaserOk, processingDateClearVerdict, processingDateFrozenByPo, PROCESSING_DATE_PO_LOCKED, PROCESSING_DATE_PO_OVERRIDE_KEY } from '../shared/so-po-date-rule';
 import { notifySoAmendmentPurchaserOkNeeded } from '../../services/amendmentNotify';
 import { monthBoundsMy, rangeBoundsMy, todayMyt, mytDateOf } from '../lib/my-time';
 import { hasHouzsPerm, canViewAllSales, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
@@ -1118,19 +1121,15 @@ mfgSalesOrders.get('/:docNo', async (c) => {
   const debtorCode = (h.data as { debtor_code?: string | null }).debtor_code ?? null;
   const customerCreditSen = debtorCode ? await getCustomerCreditBalance(sb, debtorCode, activeCompanyId(c) ?? null) : 0;
   let paidLedgerSen = 0;
-  let depositInLedger = false;
   {
     const { data: payRows, error: payErr } = await sb
       .from('mfg_sales_order_payments')
-      .select('amount_sen, is_deposit')
+      .select('amount_sen')
       .eq('so_doc_no', docNo);
     if (payErr) return c.json(readFailure('so_payments', payErr), 500);
-    for (const p of payRows as Array<{ amount_sen: number; is_deposit?: boolean | null }>) {
-      paidLedgerSen += p.amount_sen ?? 0;
-      if (p.is_deposit) depositInLedger = true;
-    }
+    for (const p of payRows as Array<{ amount_sen: number }>) paidLedgerSen += p.amount_sen ?? 0;
   }
-  const paidInputs = soPaidInputsOf(h.data as Record<string, unknown>, paidLedgerSen, depositInLedger);
+  const paidInputs = soPaidInputsOf(h.data as Record<string, unknown>, paidLedgerSen);
   const paidSenTotal = soPaidSen(paidInputs);
   const amendDateLocked = soProcessingLocked(
     h.data as { processing_date?: string | null; status: string | null },
@@ -1150,12 +1149,12 @@ mfgSalesOrders.get('/:docNo', async (c) => {
   const amendSoStatus = String((h.data as { status?: string | null }).status ?? '').toUpperCase();
   const amendTerminalStatus = ['SHIPPED', 'DELIVERED', 'INVOICED', 'CLOSED', 'CANCELLED'].includes(amendSoStatus);
   const amendmentEligible = amendProcessingLocked && !amendHardLocked && !amendTerminalStatus;
-  type OpenAmendment = { id: string; status: string; amendment_no: string; lane: string | null };
+  type OpenAmendment = { id: string; status: string; amendment_no: string; lane: string | null; pair_approved_at: string | null };
   let openAmendments: OpenAmendment[] = [];
   {
     const { data: amRows, error: amErr } = await scopeToCompany(sb
       .from('so_amendments')
-      .select('id, status, amendment_no, lane')
+      .select('id, status, amendment_no, lane, pair_approved_at')
       .eq('so_doc_no', docNo), c)
       .not('status', 'in', '("SENT","REJECTED")')
       .or('lane.is.null,status.eq.REQUESTED')
@@ -1168,6 +1167,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
         status: String(am.status ?? ''),
         amendment_no: String((am.amendment_no ?? (am as Record<string, unknown>).amendmentNo) ?? ''),
         lane: am.lane == null ? null : String(am.lane),
+        pair_approved_at: am.pair_approved_at == null ? null : String(am.pair_approved_at),
       }));
   }
   const openAmendment = openAmendments[0] ?? null;
@@ -1279,8 +1279,9 @@ mfgSalesOrders.get('/:docNo', async (c) => {
      stands as the verdict, and the client fetches the live coverage from
      `GET /:docNo/coverage` after the doc renders. The computation is UNCHANGED,
      just moved off the critical path — see that endpoint below. */
-  const [remainingMap, deliveriesMap, shippedTraceMap, nonSellingWh, boundPoMap, bindingMap] = await Promise.all([
-    soDeliveredCounts(sb, [docNo]),
+  const remainingRead = soDeliveredCounts(sb, [docNo]);
+  const [remainingMap, deliveriesMap, shippedTraceMap, nonSellingWh, boundPoMap, bindingMap, sourceChainMap] = await Promise.all([
+    remainingRead,
     soLineDeliveries(sb, itemRows.map((it) => it.id)),
     soLineShippedSources(sb, itemRows.map((it) => it.id)),
     // Owner ruling 2026-09-08: a 16-row read, alongside the three above so the
@@ -1293,6 +1294,11 @@ mfgSalesOrders.get('/:docNo', async (c) => {
     soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
     // Owner 2026-12-02: hard binding ('po') vs soft binding ('stock') per line.
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
+    // Owner 2026-12-02: the document chain behind each line's goods (PO, adjustment, stock take, transfer, return).
+    // The allocated chain counts only what is left to ship, so it waits for the remaining counts.
+    remainingRead.then((rm) => resolveSoLineSourceChains(sb, activeCompanyId(c) ?? null,
+      (itemRows as Array<{ id: string; allocated_batch_no?: string | null; qty?: number | null }>)
+        .map((it) => ({ ...it, remaining_qty: rm.get(it.id)?.remaining ?? null })))),
   ]);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
   const items = itemRows.map((it) => {
@@ -1322,6 +1328,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
       coverage_eta: null,
       shipped_source_pos: shippedPos,
       shipped_source_adj: (shippedTrace?.adjQty ?? 0) > 0,
+      source_chains: sourceChainMap.get(it.id) ?? [],
       ready_source_pos: [],
       bound_source_pos: boundPoMap.get(it.id)?.pos ?? [],
       bound_source_po_etas: boundPoMap.get(it.id)?.etas ?? {},
@@ -3180,7 +3187,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     }
   } else {
     const depositSen = typeof body.depositSen === 'number' ? body.depositSen : 0;
-    const VALID_METHODS = new Set(['cash', 'merchant', 'transfer', 'installment']);
+    const VALID_METHODS = new Set<string>(PAYMENT_METHOD_CODES);
     const rawMethod = typeof body.paymentMethod === 'string' ? body.paymentMethod.trim() : '';
     const depositMethod = VALID_METHODS.has(rawMethod) ? rawMethod : null;
     if (depositSen > 0 && depositMethod) {
@@ -3791,6 +3798,12 @@ export const patchMfgSalesOrderStatusHandler = async (c: any) => {
         .select('id'), co.companyId)
         .eq('doc_no', docNo);
       if (allErr) throw new Error(`so-cancel line read failed: ${allErr.message}`);
+      /* Owner 2026-12-02 (question 3, A): a PO bought for this order that has not
+         arrived moves to the next Houzs order that can use it, before the slices
+         are released. The cancel has landed, so a failure here is logged, not 500. */
+      try {
+        await relinkOpenPoOfCancelledLines(sbx, co.companyId, ((allLines ?? []) as Array<{ id: string }>).map((l) => l.id), c.get('houzsUser') ?? null);
+      } catch (e) { console.error('[so-cancel] PO relink failed; the goods become free stock on receipt:', docNo, e); } // eslint-disable-line no-console -- logged for ops; the cancel already landed
       poSlicesReleased = await releasePoAllocationsForSoLines(
         sbx, co.companyId, ((allLines ?? []) as Array<{ id: string }>).map((l) => l.id),
       );
@@ -4595,7 +4608,9 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
      the supplier"), so the REMOVE action is admin-level only. 2990 gates on
      super_admin; Houzs has no live staff_role (the SCM bridge pins every caller to
      one super_admin row), so gate on the flat `scm.so.remove_processing_date` key
-     (Owner + IT Admin pass via `*`). Setting it the first time, or moving it to
+     (Owner + IT Admin pass via `*`). Owner 2026-12-04: that key is needed only
+     after the lock; before it anyone clears, and a live PO always means an
+     amendment (processingDateClearVerdict). Setting it the first time, or moving it to
      another date, stays governed by the existing gates (payment ≥30%, variants
      complete, not-in-the-past, processing lock). */
   let superAdminClearsProc = false;
@@ -4606,7 +4621,15 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
       ((before as unknown as Record<string, unknown> | null)?.['processing_date'] as string | null)
       ?? null;
     if (proc !== undefined && norm(proc) === '' && origProc) {
-      if (!hasHouzsPerm(c, 'scm.so.remove_processing_date')) {
+      const verdict = processingDateClearVerdict({
+        dateLocked: soProcessingLocked(before as unknown as { processing_date?: string | null; status: string | null } | null),
+        hasLivePo: await soHasLivePo(sb, docNo),
+        canRemoveLocked: hasHouzsPerm(c, 'scm.so.remove_processing_date'),
+      });
+      if (verdict === 'needs_amendment') {
+        return c.json(hasHouzsPerm(c, PROCESSING_DATE_PO_OVERRIDE_KEY) ? SO_PO_LOCKED_RESPONSE : PROCESSING_DATE_PO_LOCKED, 409);
+      }
+      if (verdict === 'needs_permission') {
         return c.json({
           error: 'processing_date_remove_forbidden',
           reason: 'Only a Super Admin can remove the Processing Date.',
@@ -6107,6 +6130,8 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     /* #6182: the line is already saved cancelled, so a failed release must not answer
        500 for a change that landed. The allocation sweep this edit defers below
        re-runs the release (releaseSlicesOfDeadSoLines), so it is retried. */
+    try { await relinkOpenPoOfCancelledLines(sb, lineCompanyId, [itemId], c.get('houzsUser') ?? null); }
+    catch (e) { console.error('[so-line-cancel] PO relink failed; the goods become free stock on receipt:', itemId, e); } // eslint-disable-line no-console -- logged for ops; the line cancel already landed
     try { await releasePoAllocationsForSoLines(sb, lineCompanyId, [itemId]); }
     catch (e) { console.error('[so-line-cancel] PO slice release failed; the allocation sweep retries it:', itemId, e); } // eslint-disable-line no-console -- the failure is logged for ops; the response already reflects the saved line
   }
@@ -8042,7 +8067,7 @@ mfgSalesOrders.patch('/:docNo/payments/:id', async (c) => {
   const before = row as {
     so_doc_no: string; created_at: string; paid_at: string;
     version: number;
-    method: 'merchant' | 'transfer' | 'cash' | 'installment';
+    method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'voucher';
     merchant_provider: string | null; installment_months: number | null;
     online_type: string | null; approval_code: string | null;
     amount_sen: number; account_sheet: string | null; collected_by: string | null;
@@ -8554,7 +8579,33 @@ mfgSalesOrders.patch('/:docNo/items/:itemId/stock-status', async (c) => {
 });
 
 mfgSalesOrders.post('/:docNo/amendments', async (c) => {
-  const sb = c.get('supabase'); const docNo = c.req.param('docNo'); const user = c.get('user');
+  let body: SoAmendmentSubmitBody;
+  try { body = (await c.req.json()) as SoAmendmentSubmitBody; } catch { return c.json({ error: 'invalid_json' }, 400); }
+  return submitSoAmendment(c, c.req.param('docNo'), body);
+});
+
+export type SoAmendmentSubmitBody = {
+  reason?: string;
+  headerChanges?: Record<string, unknown> | null;
+  lines?: Array<{
+    salesOrderItemId?: string | null;
+    changeType?: string;
+    newItemCode?: string | null;
+    newVariants?: unknown;
+    newQty?: number | null;
+    newUnitPriceSen?: number | null;
+    oldSnapshot?: unknown;
+  }>;
+  linkedPoConfirmed?: boolean;
+};
+
+/** The amendment submit, also called by the PO line edit that asks its linked SO line to follow. */
+export async function submitSoAmendment(
+  c: Context<{ Bindings: Env; Variables: Variables }>,
+  docNo: string,
+  body: SoAmendmentSubmitBody,
+): Promise<Response> {
+  const sb = c.get('supabase'); const user = c.get('user');
   const lap = stepClock();
 
   const isLaneApprover =
@@ -8565,21 +8616,6 @@ mfgSalesOrders.post('/:docNo/amendments', async (c) => {
       message: 'You do not have permission to raise a Sales Order amendment.',
     }, 403);
   }
-
-  let body: {
-    reason?: string;
-    headerChanges?: Record<string, unknown> | null;
-    lines?: Array<{
-      salesOrderItemId?: string | null;
-      changeType?: string;
-      newItemCode?: string | null;
-      newVariants?: unknown;
-      newQty?: number | null;
-      newUnitPriceSen?: number | null;
-      oldSnapshot?: unknown;
-    }>;
-  };
-  try { body = (await c.req.json()) as typeof body; } catch { return c.json({ error: 'invalid_json' }, 400); }
 
   /* Guard 0 (owner 2026-09-15, 「SO amendment reason 换成一定 fill in」) — the
      reason is REQUIRED. The approver reads it before the lines, and the notice
@@ -8827,6 +8863,16 @@ mfgSalesOrders.post('/:docNo/amendments', async (c) => {
     }, 409);
   }
 
+  /* Owner 2026-12-03: a spec change names the linked PO lines first; a received one will not match (lib/linked-doc-spec.ts). */
+  {
+    const co = requireActiveCompanyId(c); if (!co.ok) return c.json(co.refusal, 409);
+    const changed = await amendmentSpecChangedLineIds(sb, co.companyId, docNo, submittedLines);
+    const linked = changed.ok ? await linkedPoLinesOfSoLines(sb, co.companyId, changed.ids) : changed;
+    if (!linked.ok) { markIdempotencyNoWrite(c); return c.json({ error: 'linked_po_read_failed', message: 'The linked purchase order lines could not be checked, so nothing was submitted. Try again.', reason: linked.reason }, 409); }
+    const gate = linkedPoGate(linked.lines, body.linkedPoConfirmed === true);
+    if (gate) { markIdempotencyNoWrite(c); return c.json(gate, 409); }
+  }
+
   lap('amd-checks');
   const requesterStaffId = (await resolveCallerStaffId(sb, c.get('houzsUser')?.id)) ?? user.id;
 
@@ -8941,4 +8987,4 @@ mfgSalesOrders.post('/:docNo/amendments', async (c) => {
     lanes: split.lanes,
     selfApprovable,
   }, 201);
-});
+}

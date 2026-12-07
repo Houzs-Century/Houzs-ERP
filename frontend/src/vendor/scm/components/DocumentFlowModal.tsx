@@ -91,6 +91,7 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
   if (!open) return null;
 
   const overlay = buildFloatingOverlay(data, cov.data);
+  const anchorLabel = data?.nodes.find((n) => n.isAnchor)?.label ?? (type === 'so' ? id : '');
   const nodes = [...(data?.nodes ?? []), ...overlay.nodes];
   const edges = data?.edges ?? [];
   const floatingNodeKeys = new Set(overlay.nodes.map((n) => n.key));
@@ -168,7 +169,7 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
               Relationship Map
             </div>
             <div style={{ fontSize: 18, fontWeight: 600, color: 'var(--c-ink)' }}>
-              {TYPE_META[type].title} {id}
+              {TYPE_META[type].title} {anchorLabel}
             </div>
           </div>
           <button onClick={onClose} style={{ background: 'transparent', border: 0, cursor: 'pointer', fontSize: 22, color: 'var(--fg-muted)', lineHeight: 1 }} aria-label="Close">×</button>

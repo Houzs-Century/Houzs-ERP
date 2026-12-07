@@ -46,7 +46,9 @@ import { AddLineButton } from '../../vendor/scm/components/AddLineButton';
 import { useAddLineHotkey } from '../../vendor/scm/lib/useAddLineHotkey';
 import { activeOptions, ADJUSTMENT_REASONS, adjustmentIncreaseErrors, maintPickerValues } from '@2990s/shared';
 import { useWarehouses } from '../../vendor/scm/lib/inventory-queries';
-import { bucketKey, NO_BUCKET_PICKED } from '../../vendor/scm/lib/stock-adjustment-buckets';
+import { bucketKey, NO_BUCKET_PICKED, poolDocBatches } from '../../vendor/scm/lib/stock-adjustment-buckets';
+import { HARD_BOUND_COMPANY_ID } from '../../vendor/scm/lib/binding-mode';
+import { getActiveCompanyId } from '../../lib/activeCompany';
 import {
   useStockAdjustment,
   useStockAdjustmentDoc,
@@ -156,7 +158,7 @@ export const lineInput = (it: LineDraft): StockAdjustmentLineInput => {
     batchNo: it.batchNo.trim() || undefined,
     variantKey: isDecrease ? (it.variantKey || undefined) : (it.storedKey ? it.variantKey : undefined),
     unitCostSen: !isDecrease && it.costRm != null && it.costRm > 0 ? Math.round(it.costRm * 100) : undefined,
-    rackId: isDecrease ? null : it.rackId,
+    rackId: it.rackId,
   };
 };
 
@@ -238,7 +240,8 @@ function AdjustmentLineRow({
   const bucketsQ = useInventoryBuckets(line.itemCode || null, warehouseId || null);
   const credit = line.origQty < 0 ? -line.origQty : 0;
   const buckets = useMemo(() => {
-    const open = (bucketsQ.data ?? []).map((b) => (
+    const pools = getActiveCompanyId() === HARD_BOUND_COMPANY_ID;
+    const open = poolDocBatches(bucketsQ.data ?? [], pools).map((b) => (
       credit && bucketKey(b) === line.origBucketKey ? { ...b, qty: b.qty + credit } : b
     ));
     if (credit && !open.some((b) => bucketKey(b) === line.origBucketKey)) {
@@ -379,13 +382,13 @@ function AdjustmentLineRow({
               style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', marginTop: 4 }}
             />
           )}
-          {line.qty > 0 && (
+          {line.qty !== 0 && (
             <div style={{ marginTop: 4, textAlign: 'left' }}>
               <LineRackSelect
                 warehouseId={warehouseId}
                 value={line.rackId}
                 onChange={(rackId) => setLine(line._key, { rackId })}
-                ariaLabel={`Rack for ${line.itemCode || 'line'}`}
+                ariaLabel={line.qty < 0 ? `Rack to take ${line.itemCode || 'line'} from` : `Rack for ${line.itemCode || 'line'}`}
                 className={styles.fieldInput}
               />
             </div>

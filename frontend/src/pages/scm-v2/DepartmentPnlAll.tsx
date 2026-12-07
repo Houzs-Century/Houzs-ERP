@@ -1,0 +1,134 @@
+// ----------------------------------------------------------------------------
+// DepartmentPnlAll — All departments on the orders (Performance; in Actual, All is
+// the company P&L page itself, Reports.tsx PnLTab): the company's P&L, the Total only
+// (owner 2026-12-04: 「all department 我只想看total，不要显示每个department的」) — the
+// P&L's own table, its rows and tree, the Codes switch, the levels, blank empty cells,
+// no repeated Total, the estimates shaded — the departments added up, so the charges
+// between them come out even and show nowhere. On orders the Total has no lines of
+// its own: a department's own page opens the lines behind its figures.
+// ----------------------------------------------------------------------------
+
+import { useMemo, type ReactNode } from 'react';
+import { X } from 'lucide-react';
+import { linesVisible } from '../../vendor/scm/lib/report-layout';
+import { statementColumnsTable, type ReportSheet } from '../../vendor/scm/lib/report-sheet';
+import type { DepartmentsAll } from '../../vendor/scm/lib/department-queries';
+import { useReportTree, type Level } from './ReportLayoutTree';
+import { DeptLinesPanel } from './DepartmentPnlLines';
+import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, type ReportTile } from './reports/reportParts';
+import { StatementTable } from './reports/StatementTable';
+import { ESTIMATE_NOTE, deptEstimateText } from './reports/pnlEstimates';
+import type { StatementColumn, StatementLine } from './reports/statementColumns';
+import { linesWithCodes } from './reports/statementTools';
+import { fmtMoney } from './reports/FinanceGrid';
+import { ALL_TOTAL, type AllLaidOut } from './departmentPnlAllLines';
+import { BASIS_WORDS, pctText, spanText, whole, withEstimateMeta } from './departmentPnlParts';
+import st from './reports/Statement.module.css';
+
+function Opened({ colSpan, children }: { colSpan: number; children: ReactNode }) {
+  return <tr className={st.linesRow}><td colSpan={colSpan}><div className={st.lines}>{children}</div></td></tr>;
+}
+
+function TotalOnOrders({ title, orders, onClose }: { title: string; orders: boolean; onClose: () => void }) {
+  return (
+    <div role="region" aria-label={`Lines of ${title}`} className={st.linesHead}>
+      <p className={st.linesState}>
+        {orders
+          ? 'These are the sales orders’ own figures, by product group: no ledger line stands behind them.'
+          : 'On orders the Total adds the departments up: pick a department above for the lines behind its figures.'}
+      </p>
+      <button type="button" className={st.linesClose} title="Close" aria-label="Close the lines" onClick={onClose}><X size={12} strokeWidth={2} aria-hidden /></button>
+    </div>
+  );
+}
+
+export function AllView({ p, laid, level, showPct, showCodes, period }: {
+  p: DepartmentsAll; laid: AllLaidOut; level: Level; showPct: boolean; showCodes: boolean; period: string;
+}) {
+  const tree = useReportTree(level);
+  const words = BASIS_WORDS[p.basis];
+  const columns = useMemo<StatementColumn[]>(() => [
+    { key: ALL_TOTAL, label: 'Total', sub: p.basis === 'actual' ? 'the books' : 'departments added up', kind: 'total', from: p.from, to: p.to, pct: true },
+  ], [p]);
+  const shown = linesVisible(laid.lines, level, tree.open);
+  const span = spanText(p.months);
+
+  const figureOpens = (l: StatementLine): boolean => p.basis === 'actual' && laid.of.has(l.id);
+  const renderLines = (l: StatementLine, column: StatementColumn | null, close: () => void, colSpan: number): ReactNode => {
+    const at = laid.of.get(l.id);
+    if (!at) return null;
+    if (p.basis !== 'actual') {
+      const orders = at.keys.length > 0 && at.keys.every((k) => k.startsWith('order:'));
+      return <Opened colSpan={colSpan}><TotalOnOrders title={l.label} orders={orders} onClose={close} /></Opened>;
+    }
+    return (
+      <Opened colSpan={colSpan}>
+        <DeptLinesPanel title={l.label} sub={`${column?.label ?? 'Total'} · ${span}`} onClose={close}
+          ask={{ view: 'all', basis: p.basis, d: 'all', block: at.block, from: p.from, to: p.to, keys: at.keys }} />
+      </Opened>
+    );
+  };
+  const estimateOf = (l: StatementLine): string | null => {
+    const at = laid.of.get(l.id);
+    if (l.kind !== 'row' || !at) return null;
+    const byMonth = p.estimated[ALL_TOTAL]?.[at.keys[0]!];
+    return byMonth ? deptEstimateText(p.months.map((ym) => ({ ym, sen: byMonth[ym] ?? 0 }))) : null;
+  };
+  const noteAfter = (l: StatementLine) => (l.id === 'tot:costOfSales' && p.basis === 'actual' && p.stock.closingProvisional ? (
+    <tr className={st.noteRow}><td colSpan={columns.length + 1}>Closing stock is what the shelves hold now — provisional until the month-end close books it.</td></tr>
+  ) : null);
+
+  const t = p.totals[ALL_TOTAL];
+  const sales = t?.tradingIncomeSen ?? 0;
+  const gross = t?.grossProfitSen ?? 0;
+  const net = t?.netProfitSen ?? 0;
+  const tiles: ReportTile[] = [
+    { key: 'sales', label: 'Sales', value: whole(sales), sub: words.sales },
+    { key: 'gross', label: 'Gross profit', value: whole(gross), sub: `${pctText(gross, sales)} of sales` },
+    { key: 'net', label: 'Net profit', value: whole(net), tone: net < 0 ? 'late' : 'good', sub: `${pctText(net, sales)} of sales` },
+  ];
+  const anyEstimate = Object.keys(p.estimated).length > 0;
+  const title = `Department P&L · all departments · ${words.name}`;
+  const sheet = (): ReportSheet => withEstimateMeta({
+    title,
+    subtitle: `${period} · RM${showPct ? ' · % of sales beside' : ''}`,
+    meta: [{ label: 'Months', value: period }],
+    tables: [statementColumnsTable(columns.map((c) => ({ key: c.key, label: c.label, pct: c.pct && showPct, edge: c.kind === 'total' })), linesWithCodes(shown, showCodes))],
+  }, anyEstimate);
+  const selling = p.columns.find((c) => c.key === p.selling)?.label ?? 'selling';
+  const note = p.basis === 'actual'
+    ? 'Actual: the books by journal date, nothing spread.'
+    : `Performance: the ${selling} department on its sales orders by SO date — sales and cost of sales by product group, its commission at the month's commission bills, merchandise at its rate in place of the terminal charges; every other figure as booked, nothing spread. The charges between departments come out even, so the Total — the departments added up — carries none.`;
+  return (
+    <>
+      <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-all-${p.basis}-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>
+      <ReportTiles tiles={tiles} label="All departments totals" />
+      {p.unassigned.lines.length > 0 && (
+        <ReportMessage tone="error">
+          {p.unassigned.label}: {p.unassigned.lines.map((l) => `${l.code} · ${l.name} (${fmtMoney(l.amountSen)})`).join('; ')} — give each a Department (or a Logistics row) on the Chart of Accounts; until then it is in the Total but in no department.
+        </ReportMessage>
+      )}
+      {p.logisticsProblem && <ReportMessage>The fairs could not be read — {p.logisticsProblem}. The in-house setup and dismantle trips count none.</ReportMessage>}
+      <StatementTable
+        widthsKey="department-pnl-all"
+        head="Account"
+        columns={columns}
+        lines={laid.lines}
+        shown={shown}
+        level={level}
+        tree={tree}
+        showPct={showPct}
+        showCodes={showCodes}
+        finalId="net:net"
+        drillRows="figures"
+        figureOpens={figureOpens}
+        renderLines={renderLines}
+        noteAfter={noteAfter}
+        estimateOf={estimateOf}
+        note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}${note} Each % is of the company's sales. Pick a department above for its own P&L month by month and the lines behind its figures.`}
+        drillKey={`${p.basis}|${p.from}|${p.to}`}
+        ariaLabel="Department P&L, all departments"
+      />
+    </>
+  );
+}

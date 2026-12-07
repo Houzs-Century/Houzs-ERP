@@ -27,9 +27,16 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { DataTable } from '../../components/DataTable';
+import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
+import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn, textColumn } from './consignment-line-columns';
+import { scmListReturnTo } from '../../lib/scmListReturn';
+import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
+import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import {
-  ArrowLeft, Copy, Pencil, Plus, Printer, Save, Ban, ChevronDown,
+  ArrowLeft, Copy, Pencil, Plus, Printer, Save, Ban, ChevronDown, History, Mail,
 } from 'lucide-react';
+import { usePcoSendToSupplier, PCO_SENDABLE_STATUSES } from './usePcoSendToSupplier';
 import { Button } from '@2990s/design-system';
 import { formatPhone } from '@2990s/shared/phone';
 import { buildVariantSummary, fmtDateOrDash, fmtMoneySen } from '@2990s/shared';
@@ -61,7 +68,7 @@ import { PcLineCard, emptyPcLine, type PcLineDraft } from '../../vendor/scm/comp
 import { useConfirm, usePrompt } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
-import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
+import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import styles from './SalesOrderDetail.module.css';
@@ -255,6 +262,16 @@ export const PurchaseConsignmentOrderDetail = () => {
       .catch((e) => notify({ title: 'PDF generation failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' }));
   };
   const print = usePrintPreview(deliverPrintPdf);
+  const emailSupplier = usePcoSendToSupplier(
+    po, pcNo, items,
+    warehousesForLines.find((w) => w.id === po?.purchase_location_id)?.code ?? null,
+  );
+
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useSetBreadcrumbs([
+    { label: 'PC Orders', to: scmListReturnTo('/scm/purchase-consignment-orders') },
+    { label: pcNo || id || '' },
+  ]);
 
   if (detail.isPending) {
     return <SkeletonDetailPage />;
@@ -262,7 +279,7 @@ export const PurchaseConsignmentOrderDetail = () => {
   if (detail.isError || !po) {
     return (
       <div className="space-y-4">
-        <Link to="/scm/purchase-consignment-orders" className={styles.backBtn}>
+        <Link to={scmListReturnTo('/scm/purchase-consignment-orders')} className={styles.backBtn}>
           <ArrowLeft {...ICON} />
           <span>Back</span>
         </Link>
@@ -447,7 +464,7 @@ export const PurchaseConsignmentOrderDetail = () => {
 
   return (
     <div className="space-y-4">
-      <PageHeader back
+      <PageHeader back={scmListReturnTo('/scm/purchase-consignment-orders')}
         eyebrow="Procurement"
         title={`${pcNo} — ${po.supplier?.name ?? po.supplier?.code ?? '—'}`}
         actions={
@@ -457,7 +474,14 @@ export const PurchaseConsignmentOrderDetail = () => {
               <span className={styles.totalRailValue}>{fmtRm(grandTotal, po.currency)}</span>
             </div>
             <StatusPill docType="po" status={po.status} />
-            <RelationshipMapButton type="pco" id={po.id} />
+            <ConsignmentRelationshipMapButton type="pco" id={po.id} docLabel={pcNo} />
+            <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
+              <History {...ICON} /><span>History</span>
+            </Button>
+            {historyOpen && (
+              <DocumentHistoryDrawer doc="PC_ORDER" id={String(po.id)}
+                label={pcNo} onClose={() => setHistoryOpen(false)} />
+            )}
             <Button variant="ghost" size="md"
               onClick={() => navigate(`/scm/purchase-consignment-orders/new?copyFrom=${po.id}`)}>
               <Copy {...ICON} /><span>Copy as new</span>
@@ -478,6 +502,11 @@ export const PurchaseConsignmentOrderDetail = () => {
               ]}
               {...print.handlers}
             />
+            {PCO_SENDABLE_STATUSES.has(po.status) && (
+              <Button variant="ghost" size="md" onClick={() => void emailSupplier.send()} disabled={emailSupplier.sending}>
+                <Mail {...ICON} /><span>{emailSupplier.sending ? 'Sending...' : 'Send to supplier'}</span>
+              </Button>
+            )}
             {(po.status === 'SUBMITTED' || po.status === 'PARTIALLY_RECEIVED') && (
               <Button variant="ghost" size="md"
                 onClick={async () => {
@@ -586,53 +615,29 @@ export const PurchaseConsignmentOrderDetail = () => {
         ) : visibleItems.length === 0 ? (
           <p className={styles.emptyRow}>No items yet.</p>
         ) : (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>Group</th>
-                <th className={styles.tableRight}>Qty</th>
-                <th className={styles.tableRight}>Unit</th>
-                <th className={styles.tableRight}>Disc</th>
-                <th className={styles.tableRight}>Total</th>
-                <th className={styles.tableRight}>Delivery</th>
-                <th>Received</th>
-                <th className={styles.tableRight}>Balance</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleItems.map((it) => {
-                const receivedRow = it as unknown as { received_qty?: number };
-                const balance = Math.max(0, (it.qty ?? 0) - (receivedRow.received_qty ?? 0));
-                return (
-                  <tr key={it.id}>
-                    <td>
-                      <div className={styles.codeCell}>{it.item_code}</div>
-                      {(() => {
-                        const summary = buildVariantSummary(it.item_group, it.variants as Record<string, unknown> | null)
-                          || it.description
-                          || it.material_name;
-                        return summary ? <div className={styles.muted} style={{ fontSize: 'var(--fs-11)' }}>{summary}</div> : null;
-                      })()}
-                      {(it.notes ?? '').trim() && (
-                        <div className={styles.muted} style={{ fontSize: 'var(--fs-11)' }}>Remark: {it.notes!.trim()}</div>
-                      )}
-                    </td>
-                    <td className={styles.muted}>{it.item_group ?? it.material_kind}</td>
-                    <td className={styles.tableRight}>{it.qty}</td>
-                    <td className={styles.tableRight}>{fmtRm(it.unit_price_sen, po.currency)}</td>
-                    <td className={styles.tableRight}>{(it.discount_sen ?? 0) > 0 ? fmtRm(it.discount_sen, po.currency) : '—'}</td>
-                    <td className={styles.priceCell}>{fmtRm(it.line_total_sen, po.currency)}</td>
-                    <td className={styles.tableRight}>{it.delivery_date ?? '—'}</td>
-                    <td>{renderReceived(it)}</td>
-                    <td className={styles.tableRight} style={{ fontWeight: balance > 0 ? 600 : 400, color: balance > 0 ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--fg-muted)' }}>
-                      {balance > 0 ? balance : '—'}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <DataTable<PoItemRow>
+            tableId={`pco-lines-${po.id}`}
+            layoutFamily={DATA_TABLE_LAYOUT_FAMILIES.pcOrderLines} persistSort={false} persistFilters={false}
+            rows={visibleItems}
+            loading={false}
+            getRowKey={(it) => it.id}
+            emptyLabel="No line items"
+            columns={[
+              itemColumn<PoItemRow>((it) => ({ code: it.item_code, description: it.description || it.material_name, group: it.item_group, variants: it.variants, remark: it.notes })),
+              textColumn<PoItemRow>('group', 'Group', (it) => it.item_group ?? it.material_kind, { width: '110px' }),
+              remarkColumn<PoItemRow>((it) => it.notes),
+              qtyColumn<PoItemRow>('qty', 'Qty', (it) => it.qty),
+              moneyColumn<PoItemRow>('unit', 'Unit', (it) => it.unit_price_sen, (sen) => fmtRm(sen, po.currency)),
+              moneyColumn<PoItemRow>('disc', 'Disc', (it) => it.discount_sen, (sen) => fmtRm(sen, po.currency), { dashWhenZero: true }),
+              moneyColumn<PoItemRow>('total', 'Total', (it) => it.line_total_sen, (sen) => fmtRm(sen, po.currency), { strong: true }),
+              textColumn<PoItemRow>('delivery', 'Delivery', (it) => it.delivery_date, { width: '110px' }),
+              customColumn<PoItemRow>('received', 'Received', (it) => renderReceived(it), { width: '150px' }),
+              customColumn<PoItemRow>('balance', 'Balance', (it) => {
+                const balance = Math.max(0, it.qty - ((it as unknown as { received_qty?: number }).received_qty ?? 0));
+                return <span style={{ fontWeight: balance > 0 ? 600 : 400, color: balance > 0 ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--fg-muted)' }}>{balance > 0 ? balance : '—'}</span>;
+              }, { width: '84px', align: 'right', value: (it) => Math.max(0, it.qty - ((it as unknown as { received_qty?: number }).received_qty ?? 0)) }),
+            ]}
+          />
         )}
       </section>
 

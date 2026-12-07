@@ -28,10 +28,13 @@ export const BASIS_WORDS: Record<DeptBasis, { name: string; sales: string }> = {
   actual: { name: 'Actual', sales: 'sales invoices, as booked' },
 };
 
-/** Whole range = a Total; By month = a Total, then one column per month. */
+/** The months as their columns stand: the newest leftmost, as the company P&L shows them (owner 2026-12-07). */
+export const newestFirst = (months: readonly string[]): string[] => [...months].sort((a, b) => b.localeCompare(a));
+
+/** Whole range = a Total; By month = a Total, then one column per month, the newest first. */
 export function monthColumns(months: readonly string[], mode: Mode, showPct: boolean): GridColumn[] {
   const total: GridColumn = { key: 'T', label: 'Total', sub: spanText(months), kind: 'money', width: showPct ? 172 : 130, total: true, edge: mode === 'months' };
-  return mode === 'single' ? [total] : [total, ...months.map((m) => ({ key: m, label: short(m), kind: 'money' as const, width: showPct ? 172 : 120 }))];
+  return mode === 'single' ? [total] : [total, ...newestFirst(months).map((m) => ({ key: m, label: short(m), kind: 'money' as const, width: showPct ? 172 : 120 }))];
 }
 /** A column's months: the Total's every month, a month's its own. */
 export const scopeOf = (months: readonly string[]) => (key: string): string[] => (key === 'T' ? [...months] : [key]);

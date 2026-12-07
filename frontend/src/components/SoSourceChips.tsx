@@ -27,11 +27,14 @@ import { BindingChip } from "./BindingChip";
 import { type CoverageState, coveragePlaceholder } from "./coverage-state";
 import { cn, formatDate } from "../lib/utils";
 import { PO_CELL_MAX, poCellChips, type SoPoChipRow } from "../lib/soPoChips";
+import { soLineChains, type SourceChain } from "../lib/sourceChain";
+import { SourceChainChips } from "./SourceChainChips";
 
 export type ReadySourceChip = {
   po: string | null;
   qty: number;
   kind: "po" | "adjustment";
+  doc?: string | null;
 };
 
 export type SoLineSourceFields = {
@@ -52,6 +55,8 @@ export type SoLineSourceFields = {
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
   ready_source_pos?: ReadySourceChip[];
+  /** Owner 2026-12-02: the document chain behind the goods (lib/sourceChain.ts). */
+  source_chains?: SourceChain[];
   delivered_qty?: number | null;
   remaining_qty?: number | null;
   /** WHY this line can never read READY, when the reason is WHERE it stands —
@@ -153,6 +158,8 @@ export function SoSourceChips({
      whose FIFO lot the goods physically came out of, which on shared stock can be
      ANOTHER order's PO — stays on the DO / SI surfaces, not here. */
   const boundPos = line.bound_source_pos ?? [];
+  const fullyShipped = (line.delivered_qty ?? 0) > 0 && (line.remaining_qty ?? null) === 0;
+  const noPoShipped = soLineChains(line.source_chains, { bound: true, fullyShipped, readyCount: 0 });
   if (boundPos.length > 0) {
     return (
       <span className="flex min-w-0 flex-wrap items-center gap-1">
@@ -166,28 +173,33 @@ export function SoSourceChips({
             {line.bound_source_po_etas?.[po] && <EtaLine eta={line.bound_source_po_etas[po]} />}
           </span>
         ))}
-        {line.shipped_source_adj && <StockAdjChip />}
+        {noPoShipped.length > 0 && <SourceChainChips pos={[]} chains={noPoShipped} />}
+        {line.shipped_source_adj && noPoShipped.length === 0 && <StockAdjChip />}
       </span>
     );
   }
 
   const shippedPos = line.shipped_source_pos ?? [];
   const shippedSet = new Set(shippedPos);
-  const fullyShipped = (line.delivered_qty ?? 0) > 0 && (line.remaining_qty ?? null) === 0;
   const readyChips = fullyShipped
     ? []
     : (line.ready_source_pos ?? []).filter((r) => !(r.po && shippedSet.has(r.po)));
   const readyPoChips = readyChips.filter((r) => r.kind === "po" && r.po);
-  const anyAdj = Boolean(line.shipped_source_adj) || readyChips.some((r) => r.kind === "adjustment");
+  const readyDocChips = readyChips.filter((r) => r.kind === "adjustment" && r.doc);
+  const chainList = soLineChains(line.source_chains, { bound: false, fullyShipped, readyCount: readyChips.length });
+  const anyAdj = (Boolean(line.shipped_source_adj) && noPoShipped.length === 0)
+    || readyChips.some((r) => r.kind === "adjustment" && !r.doc);
   const incomingPo = line.stock_state === "po" && line.coverage_po ? line.coverage_po : null;
   const showIncoming = incomingPo && !shippedSet.has(incomingPo) && !readyPoChips.some((r) => r.po === incomingPo);
 
-  if (shippedPos.length === 0 && readyPoChips.length === 0 && !anyAdj && !incomingPo) {
+  if (shippedPos.length === 0 && readyPoChips.length === 0 && readyDocChips.length === 0 && chainList.length === 0 && !anyAdj && !incomingPo) {
     return coveragePlaceholder(coverage) ?? <span className="text-[11px] text-ink-muted">—</span>;
   }
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-1">
-      {shippedPos.map((po) => (
+      {chainList.length > 0 ? (
+        <SourceChainChips pos={shippedPos} chains={chainList} />
+      ) : shippedPos.map((po) => (
         <span
           key={`s-${po}`}
           title={`${sourcePoTitle(po)} The delivered goods physically shipped from this PO's batch.`}
@@ -204,6 +216,18 @@ export function SoSourceChips({
         >
           {r.po}
           {showDeliveredQty(r.qty, readyPoChips.length + shippedPos.length) && (
+            <span className="text-ink-muted">{` x${r.qty}`}</span>
+          )}
+        </span>
+      ))}
+      {readyDocChips.map((r) => (
+        <span
+          key={`d-${r.doc}`}
+          title={`READY — stock that entered with no purchase order, on ${r.doc}. A live FIFO projection; the Delivery Order decides the actual batch.`}
+          className={floatingChipBase}
+        >
+          {r.doc}
+          {showDeliveredQty(r.qty, readyChips.length + shippedPos.length) && (
             <span className="text-ink-muted">{` x${r.qty}`}</span>
           )}
         </span>

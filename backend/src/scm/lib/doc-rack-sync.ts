@@ -55,17 +55,17 @@ export type RackPlacementRow = { id: string; rack_id: string; qty: number; varia
 
 /** PURE. Which rack rows goods of `variantKey` are taken from, oldest first.
  *  Rows holding the SAME variant (canonical compare) come first, then rows whose
- *  variant was never recorded (''). Only when no row holds the variant does any
- *  row of the item code qualify — the pre-variant behaviour. */
+ *  variant was never recorded (''). Never a row of ANOTHER variant: taking those
+ *  off leaves the real goods on the ledger and removes units that are still on
+ *  the shelf. A blank `variantKey` matches only blank rows. */
 export function pickRackPlacements<R extends RackPlacementRow>(
   rows: readonly R[], variantKey: string | null, qty: number,
 ): Array<{ row: R; take: number }> {
   const want = canonicalVariantKey(variantKey);
-  const byAge = [...rows].sort((a, b) => String(a.stocked_in_date ?? '').localeCompare(String(b.stocked_in_date ?? '')));
+  const byAge = [...rows].sort((a, b) => String(a.stocked_in_date ?? '').localeCompare(String(b.stocked_in_date ?? ''))
+    || String(a.id).localeCompare(String(b.id)));
   const same = byAge.filter((r) => canonicalVariantKey(r.variant_key) === want);
-  const candidates = same.length > 0
-    ? [...same, ...byAge.filter((r) => want !== '' && canonicalVariantKey(r.variant_key) === '')]
-    : byAge;
+  const candidates = want === '' ? same : [...same, ...byAge.filter((r) => canonicalVariantKey(r.variant_key) === '')];
   const out: Array<{ row: R; take: number }> = [];
   let remaining = qty;
   for (const r of candidates) {
@@ -95,6 +95,61 @@ async function readDocHistory(sb: any, companyId: number, docNo: string, reasons
   return (data ?? []) as RackMoveRow[];
 }
 
+/* Write order (review of #6222), so a failed write never makes the next sync double-place or
+   double-take. The sync plans from the document's own movements, so the movement
+   goes in FIRST and the rack rows follow; when a rack-row write fails, the
+   movement is cut back to what was actually applied (deleted when nothing was)
+   before the error is thrown. Only a second failure inside that correction can
+   leave the movement claiming more than happened, and that errs toward fewer
+   units on a rack, never phantom ones. */
+async function recordMovement(sb: any, row: Record<string, unknown>): Promise<string | null> {
+  const { data, error } = await sb.from('warehouse_rack_movements').insert(row).select('id').single();
+  if (error) throw new Error(`rack movement not recorded: ${(error as { message: string }).message}`);
+  return ((data ?? null) as { id?: string } | null)?.id ?? null;
+}
+
+async function cutMovementTo(sb: any, companyId: number, id: string | null, applied: number): Promise<string | null> {
+  if (!id) return 'movement id unknown';
+  const q = applied <= 0
+    ? sb.from('warehouse_rack_movements').delete().eq('id', id)
+    : sb.from('warehouse_rack_movements').update({ quantity: applied }).eq('id', id);
+  const { error } = await scopeToCompanyId(q, companyId);
+  return error ? (error as { message: string }).message : null;
+}
+
+async function failAfterMovement(sb: any, companyId: number, id: string | null, applied: number, what: string, cause: string): Promise<never> {
+  const undo = await cutMovementTo(sb, companyId, id, applied);
+  throw new Error(undo ? `${what}: ${cause}; the movement could not be corrected (${undo})` : `${what}: ${cause}`);
+}
+
+async function applyTakes(sb: any, companyId: number, takes: ReadonlyArray<{ row: RackPlacementRow; take: number }>): Promise<{ applied: number; error: string | null }> {
+  let applied = 0;
+  for (const { row, take } of takes) {
+    const q = take >= Number(row.qty)
+      ? sb.from('warehouse_rack_items').delete().eq('id', row.id)
+      : sb.from('warehouse_rack_items').update({ qty: Number(row.qty) - take }).eq('id', row.id);
+    const { error } = await scopeToCompanyId(q, companyId);
+    if (error) return { applied, error: (error as { message: string }).message };
+    applied += take;
+  }
+  return { applied, error: null };
+}
+
+async function placeOnRack(sb: any, companyId: number, move: Record<string, unknown>, item: Record<string, unknown>, label: string): Promise<void> {
+  const id = await recordMovement(sb, move);
+  const { error } = await sb.from('warehouse_rack_items').insert(item);
+  if (error) await failAfterMovement(sb, companyId, id, 0, `rack ${label}: goods not placed`, (error as { message: string }).message);
+}
+
+async function takeOffRack(sb: any, companyId: number, move: Record<string, unknown>, takes: ReadonlyArray<{ row: RackPlacementRow; take: number }>, label: string): Promise<number> {
+  const total = takes.reduce((n, t) => n + t.take, 0);
+  if (total <= 0) return 0;
+  const id = await recordMovement(sb, { ...move, quantity: total });
+  const res = await applyTakes(sb, companyId, takes);
+  if (res.error) await failAfterMovement(sb, companyId, id, res.applied, `rack ${label}: goods not taken off`, res.error);
+  return total;
+}
+
 export type DocRackSyncArgs = {
   companyId: number;
   docNo: string;
@@ -113,10 +168,12 @@ export type DocRackSyncResult = { placed: number; removed: number; skipped: numb
  *  and only the difference is written, so post, edit and cancel (nothing wanted)
  *  are one call and a retry writes nothing. Take-back removes only units this
  *  document still has on the rack (a DO may have picked some). A wanted line's
- *  rack outside its `warehouse_id` (when set) or company is ignored. Best-effort
- *  like grn-rack-sync.ts: never a reason to fail a post. */
+ *  rack outside its `warehouse_id` (when set) or company is ignored. Every write
+ *  is checked: the first failure stops the sync and comes back in `error` (the
+ *  document itself stays saved; saving it again retries only what is missing). */
 export async function syncDocRacks(sb: any, args: DocRackSyncArgs): Promise<DocRackSyncResult> {
   const { companyId, docNo, performedBy, placedReason, removedReason } = args;
+  const touched = new Set<string>();
   try {
     const history = await readDocHistory(sb, companyId, docNo, [placedReason, removedReason]);
     const racks = await readRacks(sb, companyId, [...new Set([
@@ -130,22 +187,21 @@ export async function syncDocRacks(sb: any, args: DocRackSyncArgs): Promise<DocR
     const plan = planDocRackDelta(valid, history, { placed: placedReason, removed: removedReason });
     const base = rackMoveStamp(companyId, docNo, performedBy, null);
     const today = todayMyt();
-    const touched = new Set<string>();
     let placed = 0;
     let removed = 0;
 
     for (const d of plan) {
       const r = racks.get(d.rack_id);
+      const label = r?.rack ?? d.rack_id;
+      const move = {
+        ...base, rack_id: d.rack_id, rack_label: r?.rack ?? null, warehouse_id: r?.warehouse_id ?? null,
+        item_code: d.item_code, variant_key: d.variant_key, product_name: d.product_name,
+      };
       if (d.delta > 0) {
-        const { error } = await sb.from('warehouse_rack_items').insert({
+        await placeOnRack(sb, companyId, { ...move, movement_type: 'STOCK_IN', quantity: d.delta, reason: placedReason }, {
           company_id: companyId, rack_id: d.rack_id, item_code: d.item_code, variant_key: d.variant_key,
           product_name: d.product_name, source_doc_no: docNo, qty: d.delta, stocked_in_date: today, notes: placedReason,
-        });
-        if (error) throw new Error(error.message);
-        await sb.from('warehouse_rack_movements').insert({
-          ...base, movement_type: 'STOCK_IN', rack_id: d.rack_id, rack_label: r?.rack ?? null, warehouse_id: r?.warehouse_id ?? null,
-          item_code: d.item_code, variant_key: d.variant_key, product_name: d.product_name, quantity: d.delta, reason: placedReason,
-        });
+        }, label);
         placed += d.delta;
         touched.add(d.rack_id);
         continue;
@@ -155,35 +211,34 @@ export async function syncDocRacks(sb: any, args: DocRackSyncArgs): Promise<DocR
         .eq('rack_id', d.rack_id).eq('item_code', d.item_code).eq('source_doc_no', docNo).eq('notes', placedReason), companyId);
       if (mErr) throw new Error(mErr.message);
       const own = ((mine ?? []) as RackPlacementRow[])
-        .filter((p) => canonicalVariantKey(p.variant_key) === canonicalVariantKey(d.variant_key));
+        .filter((p) => canonicalVariantKey(p.variant_key) === canonicalVariantKey(d.variant_key))
+        .sort((a, b) => String(b.stocked_in_date ?? '').localeCompare(String(a.stocked_in_date ?? '')));
+      const takes: Array<{ row: RackPlacementRow; take: number }> = [];
       let left = -d.delta;
-      let took = 0;
-      for (const p of own.sort((a, b) => String(b.stocked_in_date ?? '').localeCompare(String(a.stocked_in_date ?? '')))) {
+      for (const p of own) {
         if (left <= 0) break;
         const take = Math.min(Number(p.qty), left);
-        const q = take >= Number(p.qty)
-          ? sb.from('warehouse_rack_items').delete().eq('id', p.id)
-          : sb.from('warehouse_rack_items').update({ qty: Number(p.qty) - take }).eq('id', p.id);
-        const { error } = await scopeToCompanyId(q, companyId);
-        if (error) throw new Error((error as { message: string }).message);
+        if (take <= 0) continue;
+        takes.push({ row: p, take });
         left -= take;
-        took += take;
       }
+      const took = await takeOffRack(sb, companyId, { ...move, movement_type: 'STOCK_OUT', reason: removedReason }, takes, label);
       if (took > 0) {
-        await sb.from('warehouse_rack_movements').insert({
-          ...base, movement_type: 'STOCK_OUT', rack_id: d.rack_id, rack_label: r?.rack ?? null, warehouse_id: r?.warehouse_id ?? null,
-          item_code: d.item_code, variant_key: d.variant_key, product_name: d.product_name, quantity: took, reason: removedReason,
-        });
         removed += took;
         touched.add(d.rack_id);
       }
     }
-    for (const id of touched) await refreshRackStatus(sb, id);
     return { placed, removed, skipped: args.wanted.length - valid.length, error: null };
   } catch (e) {
     return { placed: 0, removed: 0, skipped: 0, error: e instanceof Error ? e.message : String(e) };
+  } finally {
+    for (const id of touched) await refreshRackStatus(sb, id);
   }
 }
+
+/** One line of a take-off. `rack_id`: the rack the line says the units come off,
+ *  or null for any rack of the warehouse. */
+export type TakeOffLine = { item_code: string; variant_key: string; product_name: string | null; qty: number; rack_id: string | null };
 
 export type DocRackTakeOffArgs = {
   companyId: number;
@@ -192,15 +247,29 @@ export type DocRackTakeOffArgs = {
   warehouseId: string;
   outReason: string;
   backReason: string;
-  wanted: ReadonlyArray<{ item_code: string; variant_key: string; product_name: string | null; qty: number }>;
+  wanted: readonly TakeOffLine[];
 };
 
-/** The SOURCE side of a transfer: take the goods off the racks they sit on in
- *  the sending warehouse (variant first, oldest first), or put back what an edit
- *  or cancel no longer moves. Goods that were never on a rack are simply not
- *  taken off anything. Best-effort, same sync rule as syncDocRacks. */
+/** PURE. The units a take-off removes: rows on the named racks first, then (only
+ *  when some line named no rack) the other racks of the warehouse; within each
+ *  group same variant first and oldest first, never another variant. */
+export function planTakeOff<R extends RackPlacementRow>(
+  rows: readonly R[], variantKey: string | null, qty: number, named: ReadonlySet<string>, anyRack: boolean,
+): Array<{ row: R; take: number }> {
+  const first = pickRackPlacements(rows.filter((r) => named.has(r.rack_id)), variantKey, qty);
+  const got = first.reduce((n, p) => n + p.take, 0);
+  if (!anyRack || got >= qty) return first;
+  return [...first, ...pickRackPlacements(rows.filter((r) => !named.has(r.rack_id)), variantKey, qty - got)];
+}
+
+/** Units taken off racks, never put on: the SOURCE side of a transfer, and a
+ *  stock adjustment that writes stock off. Takes the goods off the racks they sit
+ *  on in `warehouseId` (planTakeOff), or puts back what an edit or cancel no
+ *  longer takes. Goods that were never on a rack are simply not taken off
+ *  anything. Same write and error rules as syncDocRacks. */
 export async function syncDocRackTakeOff(sb: any, args: DocRackTakeOffArgs): Promise<DocRackSyncResult> {
   const { companyId, docNo, performedBy, warehouseId, outReason, backReason } = args;
+  const touched = new Set<string>();
   try {
     const history = await readDocHistory(sb, companyId, docNo, [outReason, backReason]);
     const itemKey = (code: string, vk: string | null) => JSON.stringify([code, canonicalVariantKey(vk)]);
@@ -215,12 +284,15 @@ export async function syncDocRackTakeOff(sb: any, args: DocRackTakeOffArgs): Pro
       cur.qty += sign * Number(m.quantity);
       takenBySpot.set(k, cur);
     }
-    const wantedByItem = new Map<string, { item_code: string; variant_key: string; product_name: string | null; qty: number }>();
+    const wantedByItem = new Map<string, { item_code: string; variant_key: string; product_name: string | null; qty: number; named: Set<string>; anyRack: boolean }>();
     for (const w of args.wanted) {
       if (w.qty <= 0) continue;
       const k = itemKey(w.item_code, w.variant_key);
-      const cur = wantedByItem.get(k) ?? { ...w, qty: 0 };
+      const cur = wantedByItem.get(k)
+        ?? { item_code: w.item_code, variant_key: w.variant_key, product_name: w.product_name, qty: 0, named: new Set<string>(), anyRack: false };
       cur.qty += w.qty;
+      if (w.rack_id) cur.named.add(w.rack_id);
+      else cur.anyRack = true;
       wantedByItem.set(k, cur);
     }
     const takenByItem = new Map<string, number>();
@@ -234,7 +306,6 @@ export async function syncDocRackTakeOff(sb: any, args: DocRackTakeOffArgs): Pro
     if (rErr) throw new Error(rErr.message);
     const racks = new Map(((whRacks ?? []) as RackRow[]).map((r) => [r.id, r]));
     const base = rackMoveStamp(companyId, docNo, performedBy, warehouseId);
-    const touched = new Set<string>();
     let placed = 0;
     let removed = 0;
 
@@ -246,21 +317,16 @@ export async function syncDocRackTakeOff(sb: any, args: DocRackTakeOffArgs): Pro
           .select('id, rack_id, qty, variant_key, stocked_in_date')
           .in('rack_id', [...racks.keys()]).eq('item_code', w.item_code), companyId);
         if (error) throw new Error(error.message);
-        const outByRack = new Map<string, number>();
-        for (const { row, take } of pickRackPlacements((rows ?? []) as RackPlacementRow[], w.variant_key, delta)) {
-          const q = take >= Number(row.qty)
-            ? sb.from('warehouse_rack_items').delete().eq('id', row.id)
-            : sb.from('warehouse_rack_items').update({ qty: Number(row.qty) - take }).eq('id', row.id);
-          const { error: wErr } = await scopeToCompanyId(q, companyId);
-          if (wErr) throw new Error((wErr as { message: string }).message);
-          outByRack.set(row.rack_id, (outByRack.get(row.rack_id) ?? 0) + take);
+        const byRack = new Map<string, Array<{ row: RackPlacementRow; take: number }>>();
+        for (const p of planTakeOff((rows ?? []) as RackPlacementRow[], w.variant_key, delta, w.named, w.anyRack)) {
+          (byRack.get(p.row.rack_id) ?? byRack.set(p.row.rack_id, []).get(p.row.rack_id)!).push(p);
         }
-        for (const [rackId, qty] of outByRack) {
-          await sb.from('warehouse_rack_movements').insert({
+        for (const [rackId, takes] of byRack) {
+          const took = await takeOffRack(sb, companyId, {
             ...base, movement_type: 'STOCK_OUT', rack_id: rackId, rack_label: racks.get(rackId)?.rack ?? null,
-            item_code: w.item_code, variant_key: w.variant_key, product_name: w.product_name, quantity: qty, reason: outReason,
-          });
-          removed += qty;
+            item_code: w.item_code, variant_key: w.variant_key, product_name: w.product_name, reason: outReason,
+          }, takes, racks.get(rackId)?.rack ?? rackId);
+          removed += took;
           touched.add(rackId);
         }
       } else if (delta < 0) {
@@ -269,25 +335,24 @@ export async function syncDocRackTakeOff(sb: any, args: DocRackTakeOffArgs): Pro
         for (const s of [...takenBySpot.values()].filter((t) => itemKey(t.item_code, t.variant_key) === k && t.qty > 0)) {
           if (left <= 0) break;
           const back = Math.min(s.qty, left);
-          const { error } = await sb.from('warehouse_rack_items').insert({
-            company_id: companyId, rack_id: s.rack_id, item_code: s.item_code, variant_key: s.variant_key,
-            product_name: s.product_name, source_doc_no: docNo, qty: back, stocked_in_date: today, notes: backReason,
-          });
-          if (error) throw new Error(error.message);
-          await sb.from('warehouse_rack_movements').insert({
+          await placeOnRack(sb, companyId, {
             ...base, movement_type: 'STOCK_IN', rack_id: s.rack_id, rack_label: racks.get(s.rack_id)?.rack ?? null,
             item_code: s.item_code, variant_key: s.variant_key, product_name: s.product_name, quantity: back, reason: backReason,
-          });
+          }, {
+            company_id: companyId, rack_id: s.rack_id, item_code: s.item_code, variant_key: s.variant_key,
+            product_name: s.product_name, source_doc_no: docNo, qty: back, stocked_in_date: today, notes: backReason,
+          }, racks.get(s.rack_id)?.rack ?? s.rack_id);
           placed += back;
           left -= back;
           touched.add(s.rack_id);
         }
       }
     }
-    for (const id of touched) await refreshRackStatus(sb, id);
     return { placed, removed, skipped: 0, error: null };
   } catch (e) {
     return { placed: 0, removed: 0, skipped: 0, error: e instanceof Error ? e.message : String(e) };
+  } finally {
+    for (const id of touched) await refreshRackStatus(sb, id);
   }
 }
 
@@ -304,6 +369,7 @@ export const RACK_REASONS = {
   adjustment: { placed: 'Stock adjustment', removed: 'Stock adjustment edited' },
   transferIn: { placed: 'Stock transfer in', removed: 'Stock transfer in reversed' },
   transferOut: { out: 'Stock transfer out', back: 'Stock transfer out reversed' },
+  adjustmentOut: { out: 'Stock adjustment write-off', back: 'Stock adjustment write-off reversed' },
   deliveryReturn: { placed: 'Delivery return', removed: 'Delivery return reversed' },
 } as const;
 

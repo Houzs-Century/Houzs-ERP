@@ -123,10 +123,7 @@ export type MfgProductRow = {
   model_name?: string | null;
   pwp_price_sen?: number | null;
   unit_m3_milli: number;
-  sku_code?: string | null;
   barcode?: string | null;
-  sub_assemblies?: unknown;
-  pieces?: unknown;
   default_variants?: unknown;
   updated_at?: string;
   one_shot?: boolean;

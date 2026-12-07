@@ -9,7 +9,7 @@ import { PhoneInput } from '../../vendor/scm/components/PhoneInput';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useIdempotencyKey } from '../../lib/idempotency';
 import {
-  useCreateConsignmentOrder, useConsignmentDebtorSearch, useAddConsignmentOrderPayment,
+  useCreateConsignmentOrder, useConsignmentDebtorSearch,
   useUploadConsignmentItemPhoto, useConsignmentOrderDetail,
   type DebtorSuggestion,
 } from '../../vendor/scm/lib/consignment-order-queries';
@@ -35,9 +35,6 @@ import { sortByText, sortByNumeric } from '../../vendor/scm/lib/sort-options';
 import { SearchableSelect } from '../../vendor/scm/components/SearchableSelect';
 import { DebtorSuggestList } from '../../vendor/scm/components/DebtorSuggestList';
 import { SoLineCard, emptySoLine, missingRequiredVariants, type SoLineDraft } from '../../vendor/scm/components/SoLineCard';
-import {
-  PaymentsTable, labelToApi, draftMethodFields, type PaymentDraft,
-} from '../../vendor/scm/components/PaymentsTable';
 import { hasSofaMixConflict, SOFA_MIX_MESSAGE } from '@2990s/shared/so-variant-rule';
 import {
   cascadeMasterVariants,
@@ -71,7 +68,6 @@ export const ConsignmentOrderNew = () => {
   const copySource = useConsignmentOrderDetail(copyFromDocNo);
   const idemKey    = useIdempotencyKey();
   const create     = useCreateConsignmentOrder();
-  const addPayment = useAddConsignmentOrderPayment();
   const uploadPhoto = useUploadConsignmentItemPhoto();
   const staffQ   = usePickableStaff({ onlySales: true });
   const venuesQ  = useVenues();
@@ -172,8 +168,6 @@ export const ConsignmentOrderNew = () => {
     setCopySeeded(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [copyFromDocNo, copySeeded, copySource.data]);
-
-  const [paymentDrafts, setPaymentDrafts] = useState<PaymentDraft[]>([]);
 
   const debtors = useConsignmentDebtorSearch(debtorName.trim().length >= 2 ? debtorName.trim() : '');
   const [showDebtorSuggest, setShowDebtorSuggest] = useState(false);
@@ -378,36 +372,6 @@ export const ConsignmentOrderNew = () => {
     return { failed, skipped };
   };
 
-  const flushPaymentDrafts = async (docNo: string): Promise<{ failed: number }> => {
-    if (paymentDrafts.length === 0) return { failed: 0 };
-    const tasks = paymentDrafts
-      .filter((d) => d.amountSen > 0)
-      .map(async (d) => {
-        const { method } = labelToApi(d.methodLabel);
-        const body: { docNo: string } & Record<string, unknown> = {
-          docNo,
-          paidAt:       d.paidAt,
-          method,
-          amountSen:  d.amountSen,
-          accountSheet: d.accountSheet || null,
-          approvalCode: d.approvalCode || null,
-          collectedBy:  d.collectedBy  || null,
-          idempotencyKey: d.idempotencyKey,
-        };
-        Object.assign(body, draftMethodFields(method, d));
-        try {
-          await addPayment.mutateAsync(body);
-          return true;
-        } catch (e) {
-          // eslint-disable-next-line no-console
-          console.error('[payment] post failed for new consignment order:', e);
-          return false;
-        }
-      });
-    const results = await Promise.all(tasks);
-    return { failed: results.filter((ok) => !ok).length };
-  };
-
   const onSave = () => {
     if (!debtorName.trim()) {
       notify({ title: 'Customer name is required.', tone: 'error' });
@@ -504,19 +468,8 @@ export const ConsignmentOrderNew = () => {
       },
       {
         onSuccess: async (res: { docNo: string }) => {
-          const { failed } = await flushPaymentDrafts(res.docNo);
           const { failed: photoFailed, skipped: photoSkipped } =
             await flushPendingPhotos(res.docNo, validLines);
-          if (failed > 0) {
-            await notify({
-              title: 'Some payments failed to save',
-              body:
-                `Consignment order ${res.docNo} was created, but ${failed} ` +
-                `payment row${failed === 1 ? '' : 's'} failed to save. ` +
-                `Please re-enter ${failed === 1 ? 'it' : 'them'} on the Detail page.`,
-              tone: 'error',
-            });
-          }
           if (photoFailed > 0 || photoSkipped > 0) {
             await notify({
               title: 'Some photos could not be uploaded',

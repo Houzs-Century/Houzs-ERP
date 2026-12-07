@@ -125,8 +125,8 @@ export type DashboardPayload = {
 };
 
 
-type GlRow = RpGlLine & { line_id?: string; account_type?: string | null };
-const GL_COLS = 'line_id, je_no, entry_date, source_type, source_doc_no, account_code, account_name, account_type, debit_sen, credit_sen, party_type, party_code, party_name, notes, posted, reversed, reversed_by_je';
+type GlRow = RpGlLine & { account_type?: string | null };
+export const GL_COLS = 'je_no, entry_date, source_type, source_doc_no, account_code, account_name, account_type, debit_sen, credit_sen, party_code, party_name, notes, posted, reversed, reversed_by_je';
 
 type Preload = {
   gl: GlRow[];

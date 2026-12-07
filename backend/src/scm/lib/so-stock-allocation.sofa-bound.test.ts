@@ -231,7 +231,7 @@ describe('sofa lines under hard binding', () => {
   });
 });
 
-describe('a returned sofa set is stock for the next matching order', () => {
+describe('a returned sofa set is owed again to its order (owner 2026-12-04: returns follow the Houzs rule; supersedes 2990-0011)', () => {
   const VK = { fabricCode: 'EZ-003', seatHeight: '28', legHeight: '6"' };
   const line = (id: string, docNo: string, extra: Row = {}): Row => ({
     id, doc_no: docNo, item_code: PIECE, item_group: 'sofa', variants: VK, qty: 1,
@@ -243,7 +243,7 @@ describe('a returned sofa set is stock for the next matching order', () => {
     customer_delivery_date: delivery, company_id: 2, processing_date: '2026-06-17', proceeded_at: null,
   });
 
-  test('the returned order does not claim it back; the next order does', async () => {
+  test('the returned order, delivering earlier, takes the set back; the next order waits', async () => {
     const sb = fakeSb({
       stock_allocation_recompute_lock: [{ lock_key: 'GLOBAL', locked_by: null, locked_until: null }],
       mfg_sales_orders: [order('2990-SO-2606-001', '2026-07-19'), order('2990-SO-2611-001', '2026-12-01')],
@@ -270,8 +270,8 @@ describe('a returned sofa set is stock for the next matching order', () => {
 
     expect(res.ok).toBe(true);
     const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((r: Row) => r.id === id);
-    expect(byId('returned').allocated_batch_no).toBe(null);
-    expect(byId('next').stock_status).toBe('READY');
-    expect(byId('next').allocated_batch_no).toBe('2990-PO-2606-010');
+    expect(byId('returned').stock_status).toBe('READY');
+    expect(byId('returned').allocated_batch_no).toBe('2990-PO-2606-010');
+    expect(byId('next').stock_status).toBe('PENDING');
   });
 });

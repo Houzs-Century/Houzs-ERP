@@ -24,7 +24,8 @@
 //      sales, salesperson, promoter → Sales; showroom → Showroom; anything else G&A;
 //   4. an Other Debtor recharge goes by its words: LOGISTICS / TRANSPORT CHARGES →
 //      Logistics (the Logistics P&L counts them), OPERATION / WAREHOUSE CHARGES →
-//      Operation;
+//      Operation, the warehouse billed back too (its rent, HELPER WAGES, STOREKEEPER
+//      MANAGEMENT);
 //   5. otherwise the account's Department column; an expense account with none is
 //      in no department yet (the report says so, line by line).
 // Then the COMPANY'S PLAN turns the nature into one of its departments
@@ -220,11 +221,14 @@ export function hireLineOf(notes: string | null | undefined): Nature {
 
 
 export type OpIncome = 'warehouse' | 'charges';
-/** "WAREHOUSE CHARGES - NOV'26" is Warehouse income, "OPERATION CHARGES - SEP'26"
+/** "WAREHOUSE CHARGES - NOV'26" is Warehouse income, and so is the warehouse billed back to the
+    companies sharing it — "WAREHOUSE (BALAKONG) RENTAL - NOV'2026", its HELPER WAGES and
+    STOREKEEPER MANAGEMENT (owner 2026-12-07: 「要放去operation」); "OPERATION CHARGES - SEP'26"
     the operation charges; anything else is neither. */
 export function opIncomeOf(text: string | null | undefined): OpIncome | null {
   const s = String(text ?? '');
-  if (/^\s*WAREHOUSE\s+(CHARGES?|FEES?|INCOME|RENTAL)\b/i.test(s)) return 'warehouse';
+  if (/^\s*WAREHOUSE\s*(?:\([^)]*\)\s*)?(CHARGES?|FEES?|INCOME|RENTAL)\b/i.test(s)) return 'warehouse';
+  if (/^\s*(HELPERS?\s+WAGES?|STORE\s*KEEPERS?\s+MANAGEMENT)\b/i.test(s)) return 'warehouse';
   if (/^\s*OPERATIONS?\s+(CHARGES?|FEES?|INCOME)\b/i.test(s)) return 'charges';
   return null;
 }

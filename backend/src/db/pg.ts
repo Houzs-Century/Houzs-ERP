@@ -1,4 +1,5 @@
 import postgres, { type Sql } from "postgres";
+import { countPoolerBytes } from "./pooler-egress";
 
 const bigintAsNumber = {
   to: 20,
@@ -28,7 +29,7 @@ export function getSql(databaseUrl: string): Sql {
 
   const isHyperdrive = isHyperdriveUrl(databaseUrl);
 
-  return isHyperdrive
+  return countPoolerBytes(isHyperdrive
     ? postgres(databaseUrl, {
         max: 1,
         prepare: false,
@@ -44,7 +45,7 @@ export function getSql(databaseUrl: string): Sql {
         connect_timeout: 10,
         fetch_types: false,
         types: { bigint: bigintAsNumber },
-      });
+      }), new Date());
 }
 
 /** Resolve the live connection string from the Worker env, prod or local.

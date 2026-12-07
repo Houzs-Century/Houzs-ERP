@@ -14,7 +14,7 @@ import type { PlanningOrder } from './delivery-planning-queries';
 import type { DeliveryGeoPoint, JobGeoPoint } from './delivery-geo-queries';
 import type { AnonymousRun } from './anonymous-runs';
 import { estWindowOf } from './anonymous-runs';
-import { FLEET_ROUTE_COLORS } from './fleet-colors';
+import { FLEET_ROUTE_COLORS, routeColorAt } from './fleet-colors';
 import { etaLabel } from './fleet-day-model';
 
 export type MapLatLng = { lat: number; lng: number };
@@ -164,7 +164,7 @@ export function routesFromRuns(
     stops.sort((a, b) => a.order - b.order);
     out.push({
       id: run.key,
-      color: FLEET_ROUTE_COLORS[(run.runNo - 1) % FLEET_ROUTE_COLORS.length],
+      color: routeColorAt(run.runNo - 1),
       title: `Trip ${run.runNo}`,
       crewLabel: null,
       depot,
@@ -218,7 +218,7 @@ export function stagedRoutesFromRows(
     }
     return {
       id: tripId,
-      color: FLEET_ROUTE_COLORS[i % FLEET_ROUTE_COLORS.length],
+      color: routeColorAt(i),
       title: `Trip ${i + 1}`,
       crewLabel: null,
       depot,

@@ -1,18 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { computeMrp, counter, sbFrom } = vi.hoisted(() => ({
+const { computeMrp, counter, sbFrom, counterQueries } = vi.hoisted(() => ({
   computeMrp: vi.fn(),
   counter: { value: '100' as string | null },
   sbFrom: vi.fn(),
+  counterQueries: [] as unknown[],
 }));
 vi.mock('../src/scm/routes/mrp', () => ({ computeMrp }));
 vi.mock('../src/services/agents/procurement-learning', () => ({
   loadLeadBuffers: async () => ({ supplierBufferDays: {}, seasonBufferDays: {} }),
 }));
 vi.mock('../src/db/supabase', () => ({ getSupabaseService: () => ({ from: sbFrom }) }));
-vi.mock('../src/db/client', () => ({ getDb: () => ({ get: async () => ({ changes: counter.value }) }) }));
+vi.mock('../src/db/client', () => ({ getDb: () => ({ get: async (q: unknown) => { counterQueries.push(q); return { changes: counter.value }; } }) }));
 
-import { CHANGE_GATE_MAX_SKIP_SECONDS, refreshUnlessUnchanged } from '../src/scm/lib/scm-change-gate';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
+import { CHANGE_GATE_IGNORED_TABLES, CHANGE_GATE_MAX_SKIP_SECONDS, refreshUnlessUnchanged } from '../src/scm/lib/scm-change-gate';
 import { refreshAllMrpSnapshots, MRP_CHANGE_GATE_KEY } from '../src/scm/lib/mrp-snapshot';
 import { refreshProcurementOverviewSnapshots, procurementOverviewParams, procurementOverviewKey, scoreWindowFrom, PROCOV_CHANGE_GATE_KEY } from '../src/scm/routes/procurement-overview';
 import { writeSwr } from '../src/scm/lib/kv-swr';
@@ -32,17 +35,46 @@ function fakeKv() {
   return { kv: kv as unknown as KVNamespace, store, ttl };
 }
 
-function mrpSb() {
+function mrpSb(rowComputedAt: Map<number, string> = new Map()) {
   const ops: string[] = [];
   sbFrom.mockReset().mockImplementation((table: string) => ({
-    upsert: async () => { ops.push(`upsert ${table}`); return { error: null }; },
-    update: () => ({
-      eq: (_c: string, id: number) => ({
-        select: async () => { ops.push(`touch ${table} ${id}`); return { data: [{ company_id: id }], error: null }; },
-      }),
+    upsert: async (row: { company_id: number; computed_at: string }) => {
+      ops.push(`upsert ${table}`);
+      if (table === 'mrp_list_snapshots') rowComputedAt.set(row.company_id, row.computed_at);
+      return { error: null };
+    },
+    update: (set: { computed_at: string }) => ({
+      eq: (_c: string, id: number) => {
+        let onlyIf: string | null = null;
+        const q = {
+          eq: (_c2: string, v: string) => { onlyIf = v; return q; },
+          select: async () => {
+            ops.push(onlyIf ? `touch ${table} ${id} if ${onlyIf}` : `touch ${table} ${id}`);
+            if (onlyIf && rowComputedAt.get(id) !== onlyIf) return { data: [], error: null };
+            if (table === 'mrp_list_snapshots') rowComputedAt.set(id, set.computed_at);
+            return { data: [{ company_id: id }], error: null };
+          },
+        };
+        return q;
+      },
     }),
   }));
   return ops;
+}
+
+function fakeR2() {
+  const objs = new Map<string, { body: string; computedAt: string }>();
+  const bucket = {
+    get: async (k: string) => {
+      const o = objs.get(k);
+      return o ? { customMetadata: { computedAt: o.computedAt }, arrayBuffer: async () => new TextEncoder().encode(o.body).buffer } : null;
+    },
+    put: async (k: string, v: string | ArrayBuffer, o: { customMetadata: { computedAt: string } }) => {
+      objs.set(k, { body: typeof v === 'string' ? v : new TextDecoder().decode(v), computedAt: o.customMetadata.computedAt });
+      return {};
+    },
+  };
+  return { bucket, objs };
 }
 
 describe('refreshUnlessUnchanged', () => {
@@ -80,6 +112,18 @@ describe('refreshUnlessUnchanged', () => {
     counter.value = '100';
     expect(await run({} as never)).toBe(false);
   });
+
+  it('leaves GPS fixes, the WhatsApp log and other round-the-clock writes out of the counter, but not the planning inputs', async () => {
+    counterQueries.length = 0;
+    await run({} as never);
+    const { sql, params } = new PgDialect().sqlToQuery(counterQueries[0] as SQL);
+    expect(sql).toContain('NOT IN');
+    expect(params).toEqual([...CHANGE_GATE_IGNORED_TABLES]);
+    expect(params).toEqual(expect.arrayContaining(['lorry_positions', 'wa_message_log', 'mrp_snapshots']));
+    for (const input of ['mfg_sales_order_items', 'purchase_order_items', 'inventory_movements', 'inventory_balances', 'mfg_sales_orders']) {
+      expect(params).not.toContain(input);
+    }
+  });
 });
 
 describe('refreshAllMrpSnapshots skips MRP reads when nothing changed', () => {
@@ -113,6 +157,29 @@ describe('refreshAllMrpSnapshots skips MRP reads when nothing changed', () => {
     computeMrp.mockClear(); mrpSb();
     await refreshAllMrpSnapshots(env, '2026-12-03T00:00:00Z', '2026-12-03');
     expect(computeMrp).toHaveBeenCalledTimes(4);
+  });
+
+  it('writes the list body to R2 and, when unchanged, moves its tag with the row; a row changed in between gets a full run', async () => {
+    const { kv } = fakeKv();
+    const { bucket, objs } = fakeR2();
+    const env = { SESSION_CACHE: kv, DB: {}, POD_BUCKET: bucket } as never;
+    const rows = new Map<number, string>();
+    mrpSb(rows);
+    await refreshAllMrpSnapshots(env, '2026-12-02T00:00:00Z', '2026-12-02');
+    expect(objs.get('mrp-list-snapshot/1.json')).toEqual({ body: '{"skus":[],"sofaSets":[]}', computedAt: '2026-12-02T00:00:00Z' });
+
+    rows.set(2, '2026-12-02T00:05:00Z');
+    computeMrp.mockClear();
+    const ops = mrpSb(rows);
+    await refreshAllMrpSnapshots(env, '2026-12-02T00:15:00Z', '2026-12-02');
+    expect(ops).toEqual([
+      'touch mrp_snapshots 1', 'touch mrp_list_snapshots 1 if 2026-12-02T00:00:00Z',
+      'touch mrp_snapshots 2', 'touch mrp_list_snapshots 2 if 2026-12-02T00:00:00Z', 'upsert mrp_list_snapshots',
+    ]);
+    expect(computeMrp).toHaveBeenCalledTimes(1);
+    expect(objs.get('mrp-list-snapshot/1.json')!.computedAt).toBe('2026-12-02T00:15:00Z');
+    expect(objs.get('mrp-list-snapshot/2.json')!.computedAt).toBe('2026-12-02T00:15:00Z');
+    expect(rows.get(2)).toBe('2026-12-02T00:15:00Z');
   });
 
   it('does not remember the inputs when a company failed, so the next run retries', async () => {

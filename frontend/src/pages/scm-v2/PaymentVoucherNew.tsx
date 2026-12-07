@@ -12,7 +12,7 @@ import { useIdempotencyKey } from '../../lib/idempotency';
 import { useAccounts, useAccountRoles, postableAccounts, type Account } from '../../vendor/scm/lib/accounting-queries';
 import { useSaveHotkey, SAVE_HOTKEY_HINT } from '../../vendor/scm/lib/use-save-hotkey';
 import { upperFill } from '../../vendor/scm/lib/ocr-fill';
-import { usePurchaseInvoices } from '../../vendor/scm/lib/purchase-invoice-queries';
+import { useSupplierOpenPurchaseInvoices } from '../../vendor/scm/lib/purchase-invoice-queries';
 import { useApInvoices } from '../../vendor/scm/lib/ap-invoice-queries';
 import { useSuppliers, useSupplierDetail } from '../../vendor/scm/lib/suppliers-queries';
 import { useActiveCurrencies, rateFor } from '../../vendor/scm/lib/currencies-queries';
@@ -458,7 +458,7 @@ export const PaymentVoucherNew = () => {
 
 
   const applyToPi = isAp && !!supplierId;
-  const piListQ = usePurchaseInvoices();
+  const piListQ = useSupplierOpenPurchaseInvoices(applyToPi ? supplierId : null);
   /* What other UNPOSTED vouchers already applied (docs/bugs/0653): an invoice
      with nothing left is not offered; a partly reserved one offers only what
      remains. paid_sen alone moves at Approve and would offer the same bill twice. */

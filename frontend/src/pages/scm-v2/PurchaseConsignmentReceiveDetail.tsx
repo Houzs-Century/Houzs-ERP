@@ -22,10 +22,16 @@
 
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
+import { DataTable } from '../../components/DataTable';
+import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
+import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn, textColumn } from './consignment-line-columns';
+import { scmListReturnTo } from '../../lib/scmListReturn';
+import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
+import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
+import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import {
-  ArrowLeft, FileText, Pencil, Printer, Trash2, Save, Ban, ChevronDown,
+  ArrowLeft, FileText, Pencil, Printer, Trash2, Save, Ban, ChevronDown, History,
 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { buildVariantSummary, fmtDateOrDash, fmtMoneySen } from '@2990s/shared';
@@ -195,13 +201,20 @@ export const PurchaseConsignmentReceiveDetail = () => {
   };
   const print = usePrintPreview(deliverPrintPdf);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const lineMode: 'view' | 'edit' = isEditing ? 'edit' : 'view';
+  useSetBreadcrumbs([
+    { label: 'PC Receives', to: scmListReturnTo('/scm/purchase-consignment-receives') },
+    { label: recvNo || id || '' },
+  ]);
+
   if (detail.isPending) {
     return <SkeletonDetailPage />;
   }
   if (detail.isError || !grn) {
     return (
       <div className="space-y-4">
-        <Link to="/scm/purchase-consignment-receives" className={styles.backBtn}>
+        <Link to={scmListReturnTo('/scm/purchase-consignment-receives')} className={styles.backBtn}>
           <ArrowLeft {...ICON} />
           <span>Back</span>
         </Link>
@@ -305,7 +318,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
 
   return (
     <div className="space-y-4">
-      <PageHeader back
+      <PageHeader back={scmListReturnTo('/scm/purchase-consignment-receives')}
         eyebrow="Procurement"
         title={`${recvNo} — ${grn.supplier?.name ?? grn.supplier?.code ?? '—'}`}
         actions={
@@ -315,7 +328,14 @@ export const PurchaseConsignmentReceiveDetail = () => {
               <span className={styles.totalRailValue}>{fmtRm(grandTotal, grn.currency)}</span>
             </div>
             <StatusPill docType="grn" status={grn.status} />
-            <RelationshipMapButton type="pcr" id={grn.id} />
+            <ConsignmentRelationshipMapButton type="pcr" id={grn.id} docLabel={recvNo} />
+            <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
+              <History {...ICON} /><span>History</span>
+            </Button>
+            {historyOpen && (
+              <DocumentHistoryDrawer doc="PC_RECEIVE" id={String(grn.id)}
+                label={recvNo} onClose={() => setHistoryOpen(false)} />
+            )}
             <Button variant="ghost" size="md" onClick={print.openPreview}>
               <Printer {...ICON} /><span>Print PDF</span>
             </Button>
@@ -395,6 +415,32 @@ export const PurchaseConsignmentReceiveDetail = () => {
 
         {visibleItems.length === 0 ? (
           <p className={styles.emptyRow}>No items on this receive.</p>
+        ) : lineMode === 'view' ? (
+          <DataTable<GrnItemRow>
+            tableId={`pcr-lines-${grn.id}`}
+            layoutFamily={DATA_TABLE_LAYOUT_FAMILIES.pcReceiveLines} persistSort={false} persistFilters={false}
+            rows={visibleItems}
+            loading={false}
+            getRowKey={(it) => it.id}
+            emptyLabel="No line items"
+            columns={[
+              itemColumn<GrnItemRow>((it) => ({ code: it.item_code, description: it.description || it.material_name, group: it.item_group, variants: it.variants, remark: it.notes as string | null | undefined })),
+              textColumn<GrnItemRow>('order', 'From order', (it) => it.source_po_number ?? '— (manual)', { width: '150px' }),
+              customColumn<GrnItemRow>('received_at', 'Receive date', (it) => fmtDateOrDash(it.received_at ?? grn.received_at ?? null), { width: '120px', value: (it) => it.received_at ?? '' }),
+              remarkColumn<GrnItemRow>((it) => it.notes as string | null | undefined),
+              qtyColumn<GrnItemRow>('qty', 'Received', (it) => it.qty_received),
+              moneyColumn<GrnItemRow>('unit', 'Unit', (it) => it.unit_price_sen, (sen) => fmtRm(sen, grn.currency)),
+              moneyColumn<GrnItemRow>('disc', 'Disc', (it) => it.discount_sen, (sen) => fmtRm(sen, grn.currency), { dashWhenZero: true }),
+              moneyColumn<GrnItemRow>('total', 'Total', (it) => lineTotalOf(it), (sen) => fmtRm(sen, grn.currency), { strong: true }),
+              customColumn<GrnItemRow>('transfer', 'Transfer to', (it) => ((it.downstream ?? []).length === 0 ? '—' : (
+                <span>{(it.downstream ?? []).map((dn, i) => (
+                  <strong key={i} style={{ color: 'var(--c-burnt)', marginRight: 8, whiteSpace: 'nowrap' }}>
+                    {dn.docNumber} <span style={{ color: 'var(--fg-muted)', fontWeight: 400 }}>×{dn.qty}</span>
+                  </strong>
+                ))}</span>
+              )), { width: '160px' }),
+            ]}
+          />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
             {visibleItems.map((it, idx) => {

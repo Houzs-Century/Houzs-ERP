@@ -97,8 +97,10 @@ import { stockTransfers } from "./routes/stock-transfers";
 import { stockTakes } from "./routes/stock-takes";
 import { accounting } from "./routes/accounting";
 import { mrp } from "./routes/mrp";
+import { mrpTransfers } from "./routes/mrp-transfers";
 import { mrpLeadTimes } from "./routes/mrp-lead-times";
 import { mrpSupplierLeadTimes } from "./routes/mrp-supplier-lead-times";
+import { mrpSupplierPicks } from "./routes/mrp-supplier-picks";
 import { outstanding } from "./routes/outstanding";
 import { procurementOverview } from "./routes/procurement-overview";
 import { logisticOverview } from "./routes/logistic-overview";
@@ -506,12 +508,16 @@ scm.route("/payment-requests", paymentRequests);
 // the caller, and a requester sees their own requests only.
 scm.route("/product-requests", productRequests);
 scm.route("/hr", hr);
+scm.use("/mrp/transfer-suggestions/*", scmAreaGuard("scm.procurement.mrp"));
 scm.use("/mrp/*", scmAreaGuard("scm.procurement.mrp"));
+scm.route("/mrp/transfer-suggestions", mrpTransfers);
 scm.route("/mrp", mrp);
 scm.use("/mrp-lead-times/*", scmAreaGuard("scm.procurement.mrp"));
 scm.route("/mrp-lead-times", mrpLeadTimes);
 scm.use("/mrp-supplier-lead-times/*", scmAreaGuard("scm.procurement.mrp"));
 scm.route("/mrp-supplier-lead-times", mrpSupplierLeadTimes);
+scm.use("/mrp-supplier-picks/*", scmAreaGuard("scm.procurement.po", { readInheritsFrom: "scm.procurement.mrp" }));
+scm.route("/mrp-supplier-picks", mrpSupplierPicks);
 // Ported 2026-06-20 — Outstanding dashboard (v_*_outstanding views), MY
 // State/City/Postcode reference (my_localities). /fabric-library already
 // mounted above — its GET list was added to the existing route, not remounted.

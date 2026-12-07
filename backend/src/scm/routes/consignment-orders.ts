@@ -9,6 +9,7 @@ import {
   buildVariantSummary, comboChargedPrices, type SofaComboRow, type SofaPriceTier,
 } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
+import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS } from '../lib/consignment-audit';
 import {
   CO_FINANCE_KEYS, CO_IDENTITY_LOCK_COLS, HEADER, ITEM, MAX_PHOTO_BYTES,
   extFromMime, gateCoFinance, norm,
@@ -65,6 +66,7 @@ import { cascadeCoHeaderDelivery } from '../lib/co-header-date-cascade';
 
 export const consignmentOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 consignmentOrders.use('*', supabaseAuth);
+consignmentOrders.use('*', consignmentAudit(CONSIGNMENT_AUDIT_SPECS.CONSIGNMENT_ORDER));
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -285,6 +287,7 @@ consignmentOrders.get('/', async (c) => {
         if (m === 'cash') label = 'Cash';
         else if (m === 'merchant') label = 'Card';
         else if (m === 'transfer') label = (p.online_type && p.online_type.trim()) ? p.online_type.trim() : 'Transfer';
+        else if (m === 'voucher') label = 'Voucher';
         else continue;
         let set = paymentMethods.get(p.so_doc_no);
         if (!set) { set = new Set(); paymentMethods.set(p.so_doc_no, set); }

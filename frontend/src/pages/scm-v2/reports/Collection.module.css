@@ -24,6 +24,10 @@
 }
 .order { background: var(--fin-row); font-size: 12.5px; }
 .orderName { padding-left: 24px; }
+.method { background: var(--fin-row); }
+.methodName { display: block; padding-left: 20px; }
+.methodName .toggle { font-weight: 500; }
+.deepOrderName { padding-left: 46px; }
 .sub { font-weight: 400; color: var(--fin-muted); }
 .under { color: var(--fin-late-fg); font-weight: 600; }
 .none { padding: 6px 15px 8px 39px; font-size: 12.5px; color: var(--fin-muted); background: var(--fin-row); border-bottom: 1px solid var(--fin-rule-soft); }

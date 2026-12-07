@@ -14,7 +14,7 @@ import { Button } from '@2990s/design-system';
 import { useApInvoices } from '../../vendor/scm/lib/ap-invoice-queries';
 import type { KnockOffRow } from '../../vendor/scm/lib/credit-note-queries';
 import { useApplyAdvance, useSupplierAdvances } from '../../vendor/scm/lib/payment-voucher-queries';
-import { usePurchaseInvoices } from '../../vendor/scm/lib/purchase-invoice-queries';
+import { useSupplierOpenPurchaseInvoices } from '../../vendor/scm/lib/purchase-invoice-queries';
 import { fmtSen } from '../../../../shared/src/vendor/shared/format';
 import { KnockOffTable, pickSen, type KnockOffPick } from './CreditNoteKnockOff';
 import styles from './SalesOrderDetail.module.css';
@@ -24,7 +24,7 @@ const soft: React.CSSProperties = { fontSize: 'var(--fs-13)', color: 'var(--fg-m
 export const AdvanceKnockOff = ({ pvId, supplierId }: { pvId: string; supplierId: string }) => {
   const advancesQ = useSupplierAdvances(supplierId);
   const applyM = useApplyAdvance();
-  const piListQ = usePurchaseInvoices();
+  const piListQ = useSupplierOpenPurchaseInvoices(supplierId);
   const apListQ = useApInvoices('API');
   const [pick, setPick] = useState<KnockOffPick>({});
   const [note, setNote] = useState<string | null>(null);

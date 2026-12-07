@@ -1,11 +1,10 @@
 
-import { addDays, daysInRange, monthEnd, monthStart } from '../../../lib/dateRangePresets';
+import { monthEnd, monthStart } from '../../../lib/dateRangePresets';
 import { fmtDate } from '../../../../../shared/src/vendor/shared/format';
 import type { FlatLine, MonthlyLine } from '../../../vendor/scm/lib/report-monthly';
 import { mergeColumns } from '../../../vendor/scm/lib/report-monthly';
 
-export type StatementView = 'single' | 'compare' | 'month';
-export type CompareWith = 'previous' | 'lastYear';
+export type StatementView = 'single' | 'month';
 
 export type StatementColumn = {
   key: string;
@@ -41,52 +40,11 @@ export function periodLabel(from: string, to: string): string {
 export const monthsSpanned = (from: string, to: string): number =>
   (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1;
 
-/** The same calendar day a year back (29 Feb falls to the 28th). */
-export function yearBack(iso: string): string {
-  const yr = Number(iso.slice(0, 4)) - 1;
-  const mo = Number(iso.slice(5, 7)) - 1;
-  const last = new Date(Date.UTC(yr, mo + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(yr, mo, Math.min(Number(iso.slice(8, 10)), last))).toISOString().slice(0, 10);
-}
-
-/**
- * The range a period is compared with — the design's rule (script shiftR):
- *   · same period last year: the same days a year back;
- *   · previous period: a range starting on the 1st steps back by the whole
- *     months it spans (October → September, Q3 → Q2); any other range steps
- *     back by its own length in days. A range running past today counts to
- *     today, so a month in progress is compared day for day.
- */
-export function compareRange(from: string, to: string, today: string, how: CompareWith): { from: string; to: string } {
-  const end = to > today ? today : to;
-  if (how === 'lastYear') return { from: yearBack(from), to: yearBack(end) };
-  if (from === monthStart(from)) {
-    const n = monthsSpanned(from, end);
-    return { from: monthStart(from, -n), to: addDays(from, -1) };
-  }
-  const len = daysInRange(from, end);
-  const cmpTo = addDays(from, -1);
-  return { from: addDays(cmpTo, -(len - 1)), to: cmpTo };
-}
-
-export const COMPARE_WITH: ReadonlyArray<{ value: CompareWith; label: string }> = [
-  { value: 'previous', label: 'Previous period' },
-  { value: 'lastYear', label: 'Same period last year' },
-];
-
 export const MONTH_COUNTS = [3, 6, 12] as const;
 
-/** A P&L's columns for the view. */
-export function pnlColumns(view: StatementView, from: string, to: string, today: string, opts: { compareWith: CompareWith; months: number }): StatementColumn[] {
-  if (view === 'compare') {
-    const cmp = compareRange(from, to, today, opts.compareWith);
-    return [
-      { key: 'cur', label: periodLabel(from, to), sub: 'This period', kind: 'period', from, to, pct: true },
-      { key: 'cmp', label: periodLabel(cmp.from, cmp.to), sub: opts.compareWith === 'lastYear' ? 'Same period last year' : 'Previous period', kind: 'period', from: cmp.from, to: cmp.to, pct: true },
-      { key: 'chg', label: 'Change', sub: 'This period less the other', kind: 'change', from, to, pct: false },
-    ];
-  }
-  if (view === 'month') return monthColumns(to, opts.months, today, true);
+/** A P&L's columns for the view: the range, or `months` months to its end with their Total. */
+export function pnlColumns(view: StatementView, from: string, to: string, today: string, months: number): StatementColumn[] {
+  if (view === 'month') return monthColumns(to, months, today, true);
   return [{ key: 'cur', label: periodLabel(from, to), kind: 'period', from, to, pct: true }];
 }
 
@@ -122,20 +80,10 @@ export function monthColumns(latest: string, count: number, today: string, withT
 }
 
 /** The columns' lines merged by id (the union, each line where its column
- *  first had it), the change column computed once, here: this period less
- *  the other, on every line both name. */
+ *  first had it). */
 export function statementLines(columns: StatementColumn[], linesByKey: Partial<Record<string, FlatLine[]>>): StatementLine[] {
   const read = columns.filter((c) => c.kind !== 'change' && linesByKey[c.key]);
-  const merged = mergeColumns(read.map((c) => ({ key: c.key, lines: linesByKey[c.key]! })));
-  const change = columns.find((c) => c.kind === 'change');
-  if (!change) return merged;
-  return merged.map((l) => {
-    if (l.kind === 'block') return l;
-    const cur = l.cells.cur?.amountSen;
-    const cmp = l.cells.cmp?.amountSen;
-    if (cur === undefined && cmp === undefined) return l;
-    return { ...l, cells: { ...l.cells, [change.key]: { amountSen: (cur ?? 0) - (cmp ?? 0), pct: null } } };
-  });
+  return mergeColumns(read.map((c) => ({ key: c.key, lines: linesByKey[c.key]! })));
 }
 
 /** The span every column with lines covers — what an account's name opens. */

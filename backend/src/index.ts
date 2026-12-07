@@ -122,6 +122,7 @@ import { autoReadBills } from "./scm/lib/threepl-bill-import";
 import { relinkHeldBackSweep } from "./scm/lib/autocount-relink-sweep";
 import { deliveryDateSweep } from "./scm/lib/autocount-delivery-date-sweep";
 import { refreshAllMrpSnapshots } from "./scm/lib/mrp-snapshot";
+import { planningRefreshDue } from "./scm/lib/cron-cadence";
 import { deliverDueShippedOrders } from "./scm/lib/deliver-due-shipped";
 import { refreshProcurementOverviewSnapshots } from "./scm/routes/procurement-overview";
 import { amendmentMirror } from "./scm/routes/amendment-mirror";
@@ -686,15 +687,17 @@ export default {
           .catch((e) => console.error("[cron so-allocation]", e))
       );
     } else if (event.cron === "*/15 * * * *") {
-      ctx.waitUntil(
-        track("mrp-snapshot", () => refreshAllMrpSnapshots(env, new Date().toISOString(), todayMyt()))
-          .catch((e) => console.error("[cron mrp-snapshot]", e))
-      );
-      // HC-0145: the Procurement Overview's default views, served from KV between runs.
-      ctx.waitUntil(
-        track("procurement-overview", () => refreshProcurementOverviewSnapshots(env, todayMyt()))
-          .catch((e) => console.error("[cron procurement-overview]", e))
-      );
+      if (planningRefreshDue(event.scheduledTime)) {
+        ctx.waitUntil(
+          track("mrp-snapshot", () => refreshAllMrpSnapshots(env, new Date().toISOString(), todayMyt()))
+            .catch((e) => console.error("[cron mrp-snapshot]", e))
+        );
+        // HC-0145: the Procurement Overview's default views, served from KV between runs.
+        ctx.waitUntil(
+          track("procurement-overview", () => refreshProcurementOverviewSnapshots(env, todayMyt()))
+            .catch((e) => console.error("[cron procurement-overview]", e))
+        );
+      }
       ctx.waitUntil(
         track("mcp-brief", () => runBriefs(env, ctx, event.scheduledTime))
           .then((r) => { if (r.due) console.log(`[cron mcp-brief] ${JSON.stringify(r)}`); })

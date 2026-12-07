@@ -36,7 +36,7 @@ const DDL = `
     id text PRIMARY KEY, company_id bigint NOT NULL, status text NOT NULL, pv_id text, ap_invoice_id text,
     refund_source_doc_no text, refund_approved_at timestamptz
   );
-  CREATE TABLE scm.so_amendments (id text PRIMARY KEY, company_id bigint NOT NULL, status text NOT NULL, lane text);
+  CREATE TABLE scm.so_amendments (id text PRIMARY KEY, company_id bigint NOT NULL, status text NOT NULL, lane text, pair_approved_at timestamptz);
   ${STATUS_TABLES.map((t) => `CREATE TABLE scm.${t} (id text PRIMARY KEY, company_id bigint NOT NULL, status text NOT NULL);`).join('\n  ')}
 `;
 
@@ -79,6 +79,7 @@ function world(): Record<string, Row[]> {
       { id: 'a1', company_id: 1, status: 'REQUESTED', lane: 'LINES' }, { id: 'a2', company_id: 1, status: 'REQUESTED', lane: 'PRICE' },
       { id: 'a3', company_id: 1, status: 'REQUESTED', lane: null }, { id: 'a4', company_id: 1, status: 'SENT', lane: 'LINES' },
       { id: 'a5', company_id: 1, status: 'REQUESTED', lane: 'DELIVERY' }, { id: 'a6', company_id: 2, status: 'REQUESTED', lane: 'LINES' },
+      { id: 'a7', company_id: 1, status: 'REQUESTED', lane: 'LINES', pair_approved_at: '2026-12-04T03:00:00Z' },
     ],
     po_amendments: status('po', 'REQUESTED'),
     product_requests: status('pr', 'REQUESTED'),

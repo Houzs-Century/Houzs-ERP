@@ -27,6 +27,14 @@ beforeEach(() => {
 });
 
 describe('DailyBankClose', () => {
+  test('a fair voucher is its own bucket, settled by the organiser, not a card', () => {
+    ROWS = [row('cash', 10_000), row('voucher', 20_000)];
+    render(<DailyBankClose date="2026-11-02" today="2026-11-02" />);
+    expect(screen.getByText('Voucher')).toBeTruthy();
+    expect(screen.getByText('The fair organiser pays it back · no posting here')).toBeTruthy();
+    expect(screen.queryByText('Card · voucher')).toBeNull();
+  });
+
   test('an open day: what each bucket settles by; the cash must be counted before closing', () => {
     render(<DailyBankClose date="2026-11-02" today="2026-11-02" />);
     expect(screen.getByText('Close 2026/11/02')).toBeTruthy();

@@ -29,6 +29,7 @@ import {
   type CancelRequestRow,
 } from './document-cancel-queries';
 import { AMENDMENT_APPROVER_LABEL, AMENDMENT_APPROVER_TONE, soAmendmentApprover } from './amendment-approver';
+import { isPairHeld, pairWaitingText } from './amendment-date-pair';
 import { customerRefOf } from '../../../../../shared/src/lib/customer-ref';
 import { amendmentBucketOf, compareAmendmentsForList, simplifiedAmendmentPill, type AmendmentBucket } from '../../../../../shared/src/vendor/scm/lib/status-pill';
 
@@ -106,7 +107,7 @@ export const amendmentQueueRowOf = (a: AmendmentRow, reference: string): Amendme
   reason: (a.reason ?? '').trim(),
   approvalRemarks: '',
   bucket: amendmentBucketOf(a.status),
-  statusLabel: simplifiedAmendmentPill(a.status).label,
+  statusLabel: isPairHeld(a) ? pairWaitingText(a.lane) : simplifiedAmendmentPill(a.status).label,
   createdAt: a.created_at ?? null,
   amendment: a,
   cancel: null,

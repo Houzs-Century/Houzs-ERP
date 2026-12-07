@@ -119,14 +119,25 @@ describe('bills spread over months', () => {
       { lineId: 'u2', kind: 'upkeep' as const, accountCode: '900-U008', accountName: 'UPKEEP OF LORI - VNB 9058', day: '2026-09-09', docNo: 'JE-2', notes: 'SERVICE', amountSen: 73_880 },
       { lineId: 'i1', kind: 'roadtax' as const, accountCode: '900-I002', accountName: 'INSURANCE & ROAD TAX', day: '2026-09-30', docNo: 'JE-3', notes: 'INSURANCE VNB', amountSen: 444_275 },
     ];
-    const oct = spreadBills(legs, new Map([['u1', 3]]), ['2026-10']);
+    const oct = spreadBills(legs, new Map([['u1', 3]]), ['2026-10'], true);
     expect(oct.sen).toEqual({ upkeep: 100_000, roadtax: 37_023 });
     expect(oct.rows.map((r) => [r.lineId, r.months, r.isDefault, r.inRangeSen, r.lastMonth])).toEqual([
       ['u1', 3, false, 100_000, '2026-11'],
       ['i1', 12, true, 37_023, '2027-08'],
     ]);
-    const sep = spreadBills(legs, new Map(), ['2026-09']);
+    const sep = spreadBills(legs, new Map(), ['2026-09'], true);
     expect(sep.sen.upkeep).toBe(373_880);
+  });
+
+  test('not spread (the Department P&L, owner 2026-12-03): every bill in its booked month, a set spread too', () => {
+    const legs = [
+      { lineId: 'u1', kind: 'upkeep' as const, accountCode: '900-U011', accountName: 'UPKEEP OF LORI - VQE 9058', day: '2026-09-01', docNo: 'JE-1', notes: 'REPAIR', amountSen: 300_000 },
+      { lineId: 'i1', kind: 'roadtax' as const, accountCode: '900-I002', accountName: 'INSURANCE & ROAD TAX', day: '2026-09-30', docNo: 'JE-3', notes: 'INSURANCE VNB', amountSen: 444_275 },
+    ];
+    const own = new Map([['u1', 3]]);
+    expect(spreadBills(legs, own, ['2026-09'], false).sen).toEqual({ upkeep: 300_000, roadtax: 444_275 });
+    expect(spreadBills(legs, own, ['2026-10'], false).sen).toEqual({ upkeep: 0, roadtax: 0 });
+    expect(spreadBills(legs, own, ['2026-10'], true).sen).toEqual({ upkeep: 100_000, roadtax: 37_023 });
   });
 });
 
@@ -182,7 +193,7 @@ describe('the P&L', () => {
         leg({ accountCode: '900-S100', debitSen: 1_978_363, notes: "OPERATION HELPER SALARY - SEPT'26" }),
         leg({ accountCode: '900-S100', debitSen: 5_000_000, notes: "FINANCE - SALARY - SEP'26" }),
       ],
-      accounts, spreadMonths: new Map(), ownTrips: 4,
+      accounts, spreadMonths: new Map(), spread: true, ownTrips: 4,
     });
     const row = (k: string) => p.rows.find((r) => r.key === k)!;
     expect(p.dos).toEqual({ PG: 1, KL: 2, EM: 0, SG: 1, total: 4 });

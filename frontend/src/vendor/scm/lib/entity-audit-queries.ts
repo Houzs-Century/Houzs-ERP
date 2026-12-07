@@ -45,6 +45,12 @@ export const AUDIT_ENTITY_TYPES = [
   'DAILY_BANK_START',
   'DAILY_BANK_RECEIPT',
   'DAILY_BANK_SKIP',
+  'CONSIGNMENT_ORDER',
+  'CONSIGNMENT_NOTE',
+  'CONSIGNMENT_RETURN',
+  'PC_ORDER',
+  'PC_RECEIVE',
+  'PC_RETURN',
 ] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];

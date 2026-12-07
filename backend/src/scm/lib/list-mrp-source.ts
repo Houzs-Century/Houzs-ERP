@@ -24,7 +24,7 @@
 import type { MrpResult } from '../routes/mrp';
 import { activeCompanyId } from './companyScope';
 import { sharedLiveMrp } from './live-mrp-memo';
-import { MRP_REFRESH_COMPANY_IDS, readListMrpSnapshot, storeListMrpSnapshot } from './mrp-snapshot';
+import { MRP_REFRESH_COMPANY_IDS, readListMrpComputedAt, readListMrpSnapshot, storeListMrpSnapshot } from './mrp-snapshot';
 
 export const LIST_MRP_MAX_AGE_MS = 30 * 60_000;
 export const LIST_MRP_REFRESH_MIN_MS = 60_000;
@@ -55,20 +55,15 @@ export function forgetListMrpSnapshotBodies(): void {
   bodyReadsInFlight.clear();
 }
 
-async function readListMrpSnapshotWithHeldBody(sb: any, companyId: number | null): Promise<ListMrpSnapshot | null> {
+async function readListMrpSnapshotWithHeldBody(sb: any, bucket: R2Bucket | null, companyId: number | null): Promise<ListMrpSnapshot | null> {
   if (companyId == null) return null;
+  const computedAt = await readListMrpComputedAt(sb, companyId);
+  if (computedAt == null) return null;
   const held = snapshotBodies.get(companyId);
-  if (held) {
-    const { data, error } = await sb.from('mrp_list_snapshots')
-      .select('computed_at')
-      .eq('company_id', companyId)
-      .maybeSingle();
-    if (error || !data) return null;
-    if (held.computedAt === data.computed_at) return held;
-  }
+  if (held && held.computedAt === computedAt) return held;
   let read = bodyReadsInFlight.get(companyId);
   if (!read) {
-    read = readListMrpSnapshot(sb, companyId).finally(() => bodyReadsInFlight.delete(companyId));
+    read = readListMrpSnapshot(sb, bucket, companyId, computedAt).finally(() => bodyReadsInFlight.delete(companyId));
     bodyReadsInFlight.set(companyId, read);
   }
   const snap = await read;
@@ -103,8 +98,9 @@ export async function resolveListMrp(
   now: () => number = Date.now,
 ): Promise<ListMrp> {
   const companyId: number | null = activeCompanyId(c) ?? null;
+  const bucket: R2Bucket | null = c.env.POD_BUCKET ?? null;
   let snap: ListMrpSnapshot | null = null;
-  try { snap = await (refresh ? readListMrpSnapshot(sb, companyId) : readListMrpSnapshotWithHeldBody(sb, companyId)); } catch { snap = null; }
+  try { snap = await (refresh ? readListMrpSnapshot(sb, bucket, companyId, null) : readListMrpSnapshotWithHeldBody(sb, bucket, companyId)); } catch { snap = null; }
 
   const decision = decideListMrp(snap?.computedAt ?? null, refresh, now());
   if (decision.use === 'snapshot' && snap) {
@@ -123,7 +119,7 @@ export async function resolveListMrp(
 
   if (companyId != null && MRP_REFRESH_COMPANY_IDS.includes(companyId)
       && (!snap || Date.parse(snap.computedAt) < run.startedAt)) {
-    const store = storeListMrpSnapshot(sb, companyId, result, asOf).then(() => {
+    const store = storeListMrpSnapshot(sb, bucket, companyId, result, asOf).then(() => {
       snapshotBodies.set(companyId, { result, computedAt: asOf });
     }).catch((e: unknown) => {
       // eslint-disable-next-line no-console -- a failed store must show in Worker logs; the list still answers from the live run

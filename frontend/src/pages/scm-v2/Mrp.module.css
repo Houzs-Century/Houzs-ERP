@@ -331,6 +331,12 @@
   width: min(440px, 95vw);
   padding: var(--space-5);
 }
+/* Approve-transfers lists many routes with SO numbers per line; 440px wrapped every cell. */
+.dialogWide {
+  width: min(1100px, 95vw);
+  max-height: 92vh;
+  overflow-y: auto;
+}
 .dialogTitle {
   font-family: var(--font-title);
   font-weight: 700;

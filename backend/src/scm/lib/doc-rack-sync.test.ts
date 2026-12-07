@@ -8,7 +8,7 @@ import { resolveDoLineRacks, racksForDoLine } from './do-line-racks';
 
 type Row = Record<string, unknown>;
 
-function fakeDb(seed: Record<string, Row[]>) {
+function fakeDb(seed: Record<string, Row[]>, fail: (table: string, op: string) => string | null = () => null) {
   const tables: Record<string, Row[]> = Object.fromEntries(Object.entries(seed).map(([k, v]) => [k, v.map((r) => ({ ...r }))]));
   let nextId = 1;
   const from = (table: string) => {
@@ -21,6 +21,8 @@ function fakeDb(seed: Record<string, Row[]>) {
     let range: [number, number] | null = null;
     const run = () => {
       const hit = rows.filter((r) => filters.every((f) => f(r)));
+      const bad = op === 'select' ? null : fail(table, op);
+      if (bad) return { data: null, error: { message: bad } };
       if (op === 'delete') { for (const r of hit) rows.splice(rows.indexOf(r), 1); return { data: null, error: null }; }
       if (op === 'update') { for (const r of hit) Object.assign(r, patch); return { data: null, error: null }; }
       if (head) return { data: null, error: null, count: hit.length };
@@ -36,6 +38,8 @@ function fakeDb(seed: Record<string, Row[]>) {
       update: (p: Row) => { op = 'update'; patch = p; return b; },
       delete: () => { op = 'delete'; return b; },
       insert: (r: Row | Row[]) => {
+        const bad = fail(table, 'insert');
+        if (bad) return { then: (res: (v: unknown) => void) => res({ data: null, error: { message: bad } }), select: () => ({ single: async () => ({ data: null, error: { message: bad } }) }) };
         for (const x of Array.isArray(r) ? r : [r]) rows.push({ id: `id-${nextId++}`, ...x });
         return { then: (res: (v: unknown) => void) => res({ data: null, error: null }), select: () => ({ single: async () => ({ data: rows[rows.length - 1], error: null }) }) };
       },
@@ -67,7 +71,7 @@ describe('stock adjustment: found stock goes on the rack its line names', () => 
       { itemCode: 'SOFA-2', qty: -1, reasonCode: 'DAMAGE', rackId: 'r1' },
     ]);
     if (!parsed.ok) throw new Error(parsed.message);
-    expect(parsed.lines.map((l) => l.rack_id)).toEqual(['r1', null]);
+    expect(parsed.lines.map((l) => l.rack_id)).toEqual(['r1', 'r1']);
     const wanted = parsed.lines.filter((l) => l.qty > 0 && l.rack_id).map((l) => ({
       rack_id: l.rack_id as string, item_code: l.item_code, variant_key: l.variant_key, product_name: null, qty: l.qty, warehouse_id: WH_A,
     }));
@@ -118,7 +122,7 @@ describe('stock transfer: off the source racks, onto the destination rack', () =
       warehouse_rack_movements: [],
     });
     const docNo = 'HC-ST-2612-001';
-    const lines = [{ item_code: 'SOFA-1', variant_key: SOFA_KEY, product_name: null, qty: 2 }];
+    const lines = [{ item_code: 'SOFA-1', variant_key: SOFA_KEY, product_name: null, qty: 2, rack_id: null as string | null }];
     await syncDocRackTakeOff(sb, { companyId: CO, docNo, performedBy: 'u', warehouseId: WH_A, outReason: RACK_REASONS.transferOut.out, backReason: RACK_REASONS.transferOut.back, wanted: lines });
     await syncDocRacks(sb, {
       companyId: CO, docNo, performedBy: 'u', placedReason: RACK_REASONS.transferIn.placed, removedReason: RACK_REASONS.transferIn.removed,
@@ -196,11 +200,129 @@ describe('pickRackPlacements: same variant first', () => {
   it('takes the same variant, then rows with no recorded variant, never another variant', () => {
     expect(pickRackPlacements(rows, SOFA_KEY, 4).map((p) => [p.row.id, p.take])).toEqual([['same', 2], ['unknown', 2]]);
   });
-  it('falls back to the item code alone, oldest first, when no row holds the variant', () => {
-    expect(pickRackPlacements(rows, 'fabriccode=ZZ-9', 6).map((p) => [p.row.id, p.take])).toEqual([['old-other', 5], ['unknown', 1]]);
+  it('never takes another variant: a variant no row holds takes only rows with no recorded variant', () => {
+    expect(pickRackPlacements(rows, 'fabriccode=ZZ-9', 6).map((p) => [p.row.id, p.take])).toEqual([['unknown', 5]]);
+  });
+  it('a blank variant takes only blank rows', () => {
+    expect(pickRackPlacements(rows, '', 9).map((p) => [p.row.id, p.take])).toEqual([['unknown', 5]]);
+    expect(pickRackPlacements(rows.filter((r) => r.id !== 'unknown'), null, 9)).toEqual([]);
   });
   it('plans nothing when history already matches', () => {
     const w = [{ rack_id: 'r1', item_code: 'A', variant_key: '', product_name: null, qty: 2, warehouse_id: null }];
     expect(planDocRackDelta(w, [{ movement_type: 'STOCK_IN', rack_id: 'r1', item_code: 'A', variant_key: '', quantity: 2, reason: 'p' }], { placed: 'p', removed: 'r' })).toEqual([]);
+  });
+});
+
+describe('transfer take-off never removes another variant (review of #6222)', () => {
+  it('a rack holding only another variant keeps its units', async () => {
+    const { sb, tables } = fakeDb({
+      warehouse_racks: racks(),
+      warehouse_rack_items: [{ id: 'p-other', rack_id: 'r2', item_code: 'SOFA-1', variant_key: 'fabriccode=OTHER', qty: 4, stocked_in_date: '2026-10-01', company_id: CO }],
+      warehouse_rack_movements: [],
+    });
+    const res = await syncDocRackTakeOff(sb, {
+      companyId: CO, docNo: 'HC-ST-2612-009', performedBy: 'u', warehouseId: WH_A, outReason: RACK_REASONS.transferOut.out, backReason: RACK_REASONS.transferOut.back,
+      wanted: [{ item_code: 'SOFA-1', variant_key: SOFA_KEY, product_name: null, qty: 2, rack_id: null }],
+    });
+    expect(res).toMatchObject({ removed: 0, error: null });
+    expect(tables.warehouse_rack_items).toMatchObject([{ id: 'p-other', qty: 4 }]);
+    expect(tables.warehouse_rack_movements).toHaveLength(0);
+  });
+});
+
+describe('a write-off adjustment takes the units off the racks (review of #6222)', () => {
+  const seed = (): Record<string, Row[]> => ({
+    warehouse_racks: racks(),
+    warehouse_rack_items: [
+      { id: 'old', rack_id: 'r2', item_code: 'SOFA-1', variant_key: SOFA_KEY, qty: 2, stocked_in_date: '2026-09-01', company_id: CO },
+      { id: 'new', rack_id: 'r1', item_code: 'SOFA-1', variant_key: SOFA_KEY, qty: 3, stocked_in_date: '2026-11-01', company_id: CO },
+      { id: 'other', rack_id: 'r2', item_code: 'SOFA-1', variant_key: 'fabriccode=OTHER', qty: 9, stocked_in_date: '2026-01-01', company_id: CO },
+    ],
+    warehouse_rack_movements: [],
+  });
+  const args = { companyId: CO, docNo: 'HC-SA-2612-010', performedBy: 'u', warehouseId: WH_A, outReason: RACK_REASONS.adjustmentOut.out, backReason: RACK_REASONS.adjustmentOut.back };
+  const qtyOf = (rows: Row[], id: string) => rows.find((r) => r.id === id)?.qty ?? 0;
+  const onRack = (rows: Row[], rack: string) => rows.filter((r) => r.rack_id === rack && r.variant_key === SOFA_KEY).reduce((n, r) => n + Number(r.qty), 0);
+
+  it('no rack picked: oldest placement of the same variant first, never another variant; edit and cancel put them back', async () => {
+    const { sb, tables } = fakeDb(seed());
+    const line = { item_code: 'SOFA-1', variant_key: SOFA_KEY, product_name: null, qty: 3, rack_id: null };
+    expect(await syncDocRackTakeOff(sb, { ...args, wanted: [line] })).toMatchObject({ removed: 3, error: null });
+    expect(qtyOf(tables.warehouse_rack_items, 'old')).toBe(0);
+    expect(qtyOf(tables.warehouse_rack_items, 'new')).toBe(2);
+    expect(qtyOf(tables.warehouse_rack_items, 'other')).toBe(9);
+
+    expect(await syncDocRackTakeOff(sb, { ...args, wanted: [line] })).toMatchObject({ removed: 0, placed: 0 });
+
+    await syncDocRackTakeOff(sb, { ...args, wanted: [{ ...line, qty: 1 }] });
+    expect(onRack(tables.warehouse_rack_items, 'r2') + onRack(tables.warehouse_rack_items, 'r1')).toBe(4);
+
+    await syncDocRackTakeOff(sb, { ...args, wanted: [] });
+    expect(onRack(tables.warehouse_rack_items, 'r2')).toBe(2);
+    expect(onRack(tables.warehouse_rack_items, 'r1')).toBe(3);
+  });
+
+  it('a picked rack: only that rack is touched', async () => {
+    const { sb, tables } = fakeDb(seed());
+    const res = await syncDocRackTakeOff(sb, { ...args, wanted: [{ item_code: 'SOFA-1', variant_key: SOFA_KEY, product_name: null, qty: 5, rack_id: 'r1' }] });
+    expect(res).toMatchObject({ removed: 3, error: null });
+    expect(qtyOf(tables.warehouse_rack_items, 'old')).toBe(2);
+    expect(qtyOf(tables.warehouse_rack_items, 'new')).toBe(0);
+  });
+
+  it('parseAdjustmentLines keeps the rack of a decrease line', () => {
+    const parsed = parseAdjustmentLines([{ itemCode: 'SOFA-1', qty: -2, reasonCode: 'DAMAGE', variantKey: SOFA_KEY, rackId: 'r1' }]);
+    if (!parsed.ok) throw new Error(parsed.message);
+    expect(parsed.lines[0]).toMatchObject({ qty: -2, rack_id: 'r1', variant_key: SOFA_KEY });
+  });
+});
+
+describe('a failed rack write never double-places on the next sync (review of #6222)', () => {
+  const wanted = [{ rack_id: 'r1', item_code: 'A', variant_key: '', product_name: null, qty: 2, warehouse_id: WH_A }];
+  const args = { companyId: CO, docNo: 'HC-SA-2612-020', performedBy: 'u', placedReason: RACK_REASONS.adjustment.placed, removedReason: RACK_REASONS.adjustment.removed };
+
+  it('rack row insert fails: the movement is withdrawn, the error comes back, and a retry places once', async () => {
+    let broken = true;
+    const { sb, tables } = fakeDb({ warehouse_racks: racks(), warehouse_rack_items: [], warehouse_rack_movements: [] },
+      (t, op) => (broken && t === 'warehouse_rack_items' && op === 'insert' ? 'disk full' : null));
+    const first = await syncDocRacks(sb, { ...args, wanted });
+    expect(first.error).toContain('disk full');
+    expect(tables.warehouse_rack_items).toHaveLength(0);
+    expect(tables.warehouse_rack_movements).toHaveLength(0);
+
+    broken = false;
+    expect((await syncDocRacks(sb, { ...args, wanted })).placed).toBe(2);
+    expect((await syncDocRacks(sb, { ...args, wanted })).placed).toBe(0);
+    expect(tables.warehouse_rack_items).toMatchObject([{ rack_id: 'r1', qty: 2 }]);
+  });
+
+  it('movement insert fails: nothing goes on the rack', async () => {
+    const { sb, tables } = fakeDb({ warehouse_racks: racks(), warehouse_rack_items: [], warehouse_rack_movements: [] },
+      (t, op) => (t === 'warehouse_rack_movements' && op === 'insert' ? 'timeout' : null));
+    const res = await syncDocRacks(sb, { ...args, wanted });
+    expect(res.error).toContain('timeout');
+    expect(tables.warehouse_rack_items).toHaveLength(0);
+  });
+
+  it('take-off: a rack row delete fails, the movement is withdrawn, and the retry takes the units once', async () => {
+    let broken = true;
+    const { sb, tables } = fakeDb({
+      warehouse_racks: racks(),
+      warehouse_rack_items: [{ id: 'p1', rack_id: 'r1', item_code: 'A', variant_key: '', qty: 2, stocked_in_date: '2026-10-01', company_id: CO }],
+      warehouse_rack_movements: [],
+    }, (t, op) => (broken && t === 'warehouse_rack_items' && op === 'delete' ? 'lock timeout' : null));
+    const take = {
+      companyId: CO, docNo: 'HC-ST-2612-021', performedBy: 'u', warehouseId: WH_A, outReason: RACK_REASONS.transferOut.out, backReason: RACK_REASONS.transferOut.back,
+      wanted: [{ item_code: 'A', variant_key: '', product_name: null, qty: 2, rack_id: null }],
+    };
+    expect((await syncDocRackTakeOff(sb, take)).error).toContain('lock timeout');
+    expect(tables.warehouse_rack_movements).toHaveLength(0);
+    expect(tables.warehouse_rack_items).toHaveLength(1);
+
+    broken = false;
+    expect((await syncDocRackTakeOff(sb, take)).removed).toBe(2);
+    expect((await syncDocRackTakeOff(sb, take)).removed).toBe(0);
+    expect(tables.warehouse_rack_items).toHaveLength(0);
+    expect(tables.warehouse_rack_movements).toMatchObject([{ movement_type: 'STOCK_OUT', quantity: 2 }]);
   });
 });

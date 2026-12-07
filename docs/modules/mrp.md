@@ -11,10 +11,19 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
 - **A converted bound line is hard-bound to its PO** (owner, company 1 only:
   bedframe, sofa, Sofa Accessory, Dining, (SP) mattress). Once the SO line is
   on a live PO (not DRAFT, not CANCELLED; `purchase_order_items.so_item_id`),
-  that PO is the line's supply from start to finish: only the un-ordered part
-  may come from pooled stock (`poQty` in `lib/hard-bound-batch-binding.ts`),
-  and a re-convert is capped by what live POs already hold
+  that PO is the line's supply from start to finish: what its PO has still to
+  deliver (ordered - received on an open PO; `poQty` in
+  `lib/hard-bound-batch-binding.ts`) and its own units on hand are never
+  pooled; the rest may come from pooled stock. Own goods received but gone
+  (showroom transfer, stock-take loss, write-off, another DO) do not keep it
+  waiting. A re-convert is capped by what live POs already hold
   (`lib/bound-line-ordered.ts`).
+- **A qty cut or variant change frees own-PO goods** (company 1). A live line
+  holds its PO's receipt only up to qty - delivered; the rest is free stock. A
+  PO line raised for a variant the line no longer wants (both keys non-blank,
+  canonically different) is not the line's: not its poQty, not its own batch,
+  not its dedicated MRP queue (it is pooled supply of its own variant), and
+  its receipt is free stock. The convert cap still counts it.
 - **Pooled lines float until DO.** Every other line (and all of 2990) is
   matched by the floating allocator, recomputed on every read and pooled by
   `(warehouse, item_code, variant_key)`; its `so_item_id` is provenance only.
@@ -47,8 +56,9 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   still covering) keep their batch first. Unbatched on-hand never covers a
   sofa set — the same rule the stored allocator applies. Company-1 sofa sets
   take their STOCK from `lib/houzs-sofa-set-binding.ts` (the allocator's own
-  function); a 2990 linked line's own PO batch on hand is a bucket reserve
-  (`lib/pooled-own-batch.ts`), as in the allocator. `SofaSet.batchNo`
+  function). 2990 keeps its pooled plan unchanged: lines draw from the
+  (warehouse, code, variant) bucket and sofa sets from the set walk above.
+  `SofaSet.batchNo`
   names the batch. One model on two suppliers is refused (Sofa tab, and
   `POST /from-sos` `409 sofa_set_supplier_split`); so is a set that already
   names a PO. Two models of one SO on two suppliers ask "Use more than one supplier?"
@@ -59,17 +69,25 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   dedicated PO line — never the pooled bucket, in either direction (a bound
   demand line never reads pooled stock; a bound PO line is dedicated and
   leaves the pool), unless its SO line is cancelled or its SO is terminal:
-  then it is pooled supply again. Their STOCK is the allocator's answer
+  then it is pooled supply again (also when the PO line's variant is no
+  longer the line's). Their STOCK is the allocator's answer
   (`lib/hard-bound-batch-binding.ts`): open lots of the own batch (hard
   binding), then for the remainder any lot no live hard binding holds - freed
   batch, stock PO, no-PO stock-in - matched on a NON-BLANK equal variant (soft
-  binding, sticky), own selling warehouse. Open stock-PO qty is not cover for a
+  binding, by delivery date), own selling warehouse. Open stock-PO qty is not cover for a
   bound line (shown only in the SKU's poOutstanding). Received but no longer on
   hand is not stock. Company 2 stays fully pooled/soft.
-- **A return is demand again** (owner 2026-12-01). A line's demand is
-  ordered - delivered + returned (a non-cancelled delivery return of a shipped
-  DO line, `lib/mrp-returned.ts`), the number `soDeliverableRemaining` gives,
-  so purchasing sees the re-delivery need.
+- **A return is demand again** (owner 2026-12-01, 2026-12-04, both companies).
+  A line's demand is ordered - delivered + returned (a non-cancelled delivery
+  return of a shipped DO line, `lib/mrp-returned.ts`) in MRP and in the stored
+  allocator alike.
+- **Pooled and soft-bound goods go strictly by delivery date** (owner
+  2026-12-03): no line keeps a unit from an older order; only hard binding is
+  exempt, and a Houzs order whose customer Delivery Planning already messaged
+  (Delivery Status past "To Send Delivery Date", `lib/contacted-orders.ts`)
+  keeps the READY units it holds (owner 2026-12-04). The date is the line's override when set, else the order's (MRP both
+  companies, stored allocator company 1; 2990's allocator ranks on the order
+  date).
 - **No Processing Date, no demand** (owner 2026-09-15, BUG-39). A line whose
   SO has no `processing_date` is not in the allocation at all: no stock
   claim, no PO coverage, no shortage, on every consumer. Unlike
@@ -86,6 +104,11 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   hidden (owner ruling: an undated line is not orderable yet); the
   always-visible **Show no-date** checkbox is the only toggle, and every
   shown undated row is tagged **No date**.
+- **Hide stock-check orders** (ticked by default, display-only): hides the lines
+  in `frontend/src/pages/scm-v2/mrp-stock-check-hold.ts` (SO + item) and every
+  line of an SO on the company's editable list (**Edit list**, SCM config-write;
+  `app_settings` key `mrp_hold_sos:company:<id>`, sent as `holdSoDocNos`). The
+  label carries the held count. Allocation and Proceed PO are unchanged.
 - The default MRP view (no category/warehouse filter, undated hidden) is
   served from a **stored snapshot** (`scm.mrp_snapshots`), refreshed by a
   `*/15` cron and by a manual **Regenerate** button. The cron skips the
@@ -99,6 +122,31 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   writes (`lib/list-mrp-source.ts`). Older than 30 min or missing = live, and
   the list says so; **Refresh** recomputes at most once a minute. Each list
   shows "MRP as of hh:mm". SO detail `/:docNo/coverage` stays live.
+- **Transfer instead of PO** (company 1 only; 2990 sees no column, no button,
+  no Proceed PO change; owner 2026-12-03). Each short row (and each short sofa
+  set) is offered the same item in other Houzs warehouse / showroom / display
+  locations (never service or others): same code, same variant (pooled rows the
+  exact key, hard-bound rows canonical and non-blank). A location spares on hand
+  less MRP's own stock claim for its orders; for hard-bound codes the claim sits
+  on the exact batch each local line is bound to (`stockBinds`), the rest oldest
+  first; a hard-bound PO batch only up to its free cap; an unbatched hard-bound
+  lot behind an older batched lot is not movable. Order: warehouse dead (oldest first), buffer, other free, then
+  display ("check condition"), dead / buffer by `fillStockAgainstDemand`. A sofa
+  set moves from ONE batch: a set standing on batch X (destination stock or its
+  PO) only from X, else the whole set from one batch; never part of a set, never
+  un-batched or SA / STK numbers. Picked units come out of Proceed PO, earliest
+  delivery first (`shared/mrp-transfer-cover.ts`). Approve re-checks everything
+  on a fresh read inside a per-company lock (a second approval gets 409
+  `approval_in_progress`; a changed plan 409 `plan_changed`, nothing written) and
+  creates one POSTED transfer per route through `createStockTransfer`; each line
+  carries its batch, strict (hard-bound unbatched lines strict to unbatched lots).
+  A failed route is named next to the created ones (207); it is not rolled back. Needs MRP edit and `scm.warehouse.transfers`. The moved units
+  are bound by the normal allocator rerun on post, not pinned to the SOs. The
+  panel lists only locations with something free (none: "this needs a PO"); each
+  names its stock per PO (no PO: the SA / STK / AutoCount-opening source), rack
+  (the DO rack rule; "likely" = suggested) and the SO a bound batch is held for
+  (`lib/mrp-transfer-stock.ts`). Code:
+  `lib/mrp-transfer-plan.ts`, `lib/mrp-transfer-load.ts`, `routes/mrp-transfers.ts`.
 - **Proceed PO refuses a stale plan.** The page sends the plan's
   `computedAt` as `planAsOf`; `POST /from-sos` with `fromMrp` answers 409
   `mrp_plan_stale` (no write, idempotency claim released) when a PO line on any
@@ -114,6 +162,12 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   sit behind `scmAreaGuard("scm.procurement.mrp")`
   (`backend/src/scm/index.ts`). `POST /mrp/regenerate` and the lead-time
   writes require `edit` on that area; reading the plan requires only `view`.
+- A shortage line's supplier pick is saved per SO line in
+  `scm.mrp_line_supplier_picks` (`/mrp-supplier-picks`, behind
+  `scmAreaGuard("scm.procurement.po")`: writing needs PO `edit`, reading also
+  opens to MRP `view`). The page resolves saved pick, then NB rule supplier,
+  then the SKU main supplier, and refuses Proceed PO until the picks loaded. A
+  pick stays after the PO is raised.
 - Mobile MRP is a read-only card list (`MobileModuleList`) with no write
   surface and no export, by owner decision.
 

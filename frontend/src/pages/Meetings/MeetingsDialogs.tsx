@@ -39,6 +39,9 @@ function popStyle(x: number, y: number, w = 440, h = 470): CSSProperties {
   return { left: l, top: Math.min(Math.max(12, y - 60), Math.max(12, H - h - 12)), width: w };
 }
 
+const POP_EDGE_GAP_PX = 12;
+const DETAIL_POP_RESERVED_HEIGHT_PX = 600;
+
 export function PersonSearch({ people, exclude, onPick, placeholder }: { people: Person[]; exclude: string[]; onPick: (key: string) => void; placeholder: string }) {
   const [t, setT] = useState("");
   const hits = t ? people.filter((p) => !exclude.includes(p.key) && `${p.name} ${p.company} ${p.department} ${p.email ?? ""}`.toLowerCase().includes(t.toLowerCase())).slice(0, 8) : [];
@@ -74,17 +77,19 @@ export function MeetingDetail(p: {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [p]);
+  const position = popStyle(p.x, p.y, undefined, DETAIL_POP_RESERVED_HEIGHT_PX);
+  const spaceBelowTopPx = typeof position.top === "number" ? window.innerHeight - position.top - POP_EDGE_GAP_PX : null;
   const row = (icon: ReactNode, body: ReactNode) => (<><span className="mt-0.5 text-ink-secondary">{icon}</span><div className="min-w-0">{body}</div></>);
   return (
     <>
       <div className="fixed inset-0 z-[39]" onPointerDown={p.onClose} />
-      <div role="dialog" aria-label="Meeting details" className="fixed z-40 max-h-[calc(100vh-24px)] overflow-auto rounded-[20px] bg-surface p-4 pt-3 shadow-2xl" style={popStyle(p.x, p.y)}>
-        <div className="flex justify-end gap-0.5">
+      <div role="dialog" aria-label="Meeting details" className="fixed z-40 flex max-h-[85vh] flex-col overflow-hidden rounded-[20px] bg-surface p-4 pt-3 shadow-2xl" style={{ ...position, maxHeight: spaceBelowTopPx === null ? undefined : `min(85vh, ${spaceBelowTopPx}px)` }}>
+        <div className="flex shrink-0 justify-end gap-0.5">
           {p.canChange && m.status !== "ended" && !m.guest && <button type="button" aria-label="Edit" className="rounded-full p-2 text-ink-secondary hover:bg-surface-2" onClick={p.onEdit}><Pencil size={17} /></button>}
           {p.canChange && m.status !== "ended" && <button type="button" aria-label="Cancel meeting" className="rounded-full p-2 text-ink-secondary hover:bg-surface-2" onClick={p.onCancel}><Trash2 size={17} /></button>}
           <button type="button" aria-label="Close" className="rounded-full p-2 text-ink-secondary hover:bg-surface-2" onClick={p.onClose}><X size={17} /></button>
         </div>
-        <div className="grid grid-cols-[22px_minmax(0,1fr)] gap-x-3.5 gap-y-3 text-[13.5px]">
+        <div className="grid shrink-0 grid-cols-[22px_minmax(0,1fr)] gap-x-3.5 gap-y-3 text-[13.5px]">
           <span className="mt-1.5 h-3.5 w-3.5 rounded" style={{ background: p.color }} />
           <div>
             <div className="text-[20px] leading-7 text-ink">{m.title || "(No title)"}</div>
@@ -104,9 +109,12 @@ export function MeetingDetail(p: {
             ? <>Guest booking through a link, confirmed automatically<br /><span className="text-ink-secondary">Host: {personLine(m.organizer, people)}</span></>
             : <>Booked by <b>{org?.name ?? m.organizer}</b>{m.bookedBy !== m.organizer ? ` (by ${personName(m.bookedBy, people)})` : ""}<br /><span className="text-ink-secondary">{[org?.company, org?.department].filter(Boolean).join(" · ")}</span></>)}
           {m.guest && row(<Users size={17} />, <><b>{m.guest.name}</b>{m.guest.company ? ` · ${m.guest.company}` : ""}<br /><span className="text-[13px] text-ink-secondary">{m.guest.phone} · {m.guest.email}</span></>)}
+        </div>
+        <div className="mt-3 flex-1 overflow-y-auto pr-2">
+          <div className="grid grid-cols-[22px_minmax(0,1fr)] gap-x-3.5 gap-y-3 text-[13.5px]">
           {row(<Users size={17} />, <>
             <b className="font-medium">{peopleOf(m).length} {peopleOf(m).length === 1 ? "person" : "people"}</b>
-            <div className="mt-1 flex flex-col gap-1 text-[13px]">
+            <div className="mt-1 space-y-1.5 text-[13px]">
               {peopleOf(m).map((k) => <div key={k}>{personName(k, people)}{k === m.organizer ? " (organiser)" : ""}{k === p.me ? " (you)" : ""} <span className="text-ink-muted">· {[people.get(k)?.company, people.get(k)?.department].filter(Boolean).join(" · ")}</span></div>)}
             </div>
           </>)}
@@ -126,9 +134,10 @@ export function MeetingDetail(p: {
               {p.history.map((h, i) => <div key={i} className="mt-1">{fmtDay(ms(h.at))} {fmtTime(ms(h.at))} · <b className="text-ink">{personName(h.who, people)}</b> {h.text}</div>)}
             </details>
           ))}
+          </div>
         </div>
         {m.status !== "ended" && (
-          <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <div className="mt-3.5 flex shrink-0 flex-wrap items-center gap-2 border-t border-border pt-3">
             {p.canChange && <>
               {m.status === "scheduled" && <button type="button" className={PRI} disabled={p.busy} onClick={p.onStart}>Start meeting</button>}
               <button type="button" className={BTN} disabled={p.busy} onClick={p.onEnd}>End meeting</button>

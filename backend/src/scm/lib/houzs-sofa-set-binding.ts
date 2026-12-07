@@ -7,21 +7,29 @@
 //   · one set comes from one batch (1 PO = 1 batch); a set is never split
 //     across free batches;
 //   · hard binding is the top rule: a set never takes a batch that is another
-//     live order's own PO batch, and a set with a live PO of its own waits for
-//     that PO instead of mixing in free stock;
+//     live order's own PO batch, and a set whose own PO still has units to
+//     deliver waits for that PO instead of mixing in free stock;
+//   · a set whose own PO goods arrived but are gone (showroom transfer,
+//     stock-take loss, write-off, another order's DO) and with nothing still to
+//     arrive does not wait: when its own batch on hand cannot cover it, it
+//     takes a free batch that covers the whole set, else keeps what it has;
 //   · a blank variant never matches free goods;
 //   · free batches (a cancelled / closed order's PO, a stock PO, a no-PO
 //     stock-in carrying a batch) with a matching non-blank variant may cover a
 //     whole set;
-//   · a set already READY on a free batch keeps it while that batch still
-//     covers it (sticky).
+//   · a set READY on a free batch whose customer was already contacted keeps
+//     it while that batch still covers it (owner 2026-12-04; heldQty is 0
+//     otherwise, so the set competes by date).
 //
 // Order of the walk, oldest set first (effective delivery date, doc no, key):
-//   1. HARD — a set any of whose lines has a live PO (poQty > 0) or an own
-//      received batch: each line takes the open lots of its own batches only
-//      (canonical variant), exactly as bindHardBoundBatches' first tier. Its other
-//      lines get nothing from free stock.
-//   2. STICKY — a set with no PO, READY on one free batch carried by every line,
+//   1. HARD — a set any of whose lines has own-PO units still to arrive
+//      (poQty > 0) or an own received batch: each line takes the open lots of
+//      its own batches only (canonical variant), exactly as
+//      bindHardBoundBatches' first tier, and gets nothing from free stock. A
+//      set with nothing still to arrive whose own lots do not cover every line
+//      gives them back and goes on to 2 and 3; if no free batch covers it, it
+//      takes its own lots again.
+//   2. CONTACTED — a set with no PO, held on one free batch carried by every line,
 //      keeps that batch if it still covers the whole set.
 //   3. FREE — every other set with no PO takes the FIFO-oldest free batch that
 //      covers every line, or nothing.
@@ -30,8 +38,9 @@
 // Un-batched lots never cover a set: they prove no dye lot.
 // ----------------------------------------------------------------------------
 
+import { docBatchKind } from './stock-source-doc';
 import { canonicalVariantKey } from '../shared';
-import { compareBindPriority, freeBatchKey, isBlankVariantKey, type BatchLot } from './hard-bound-batch-binding';
+import { compareBindPriority, freeBatchKey, freeCapLeft, isBlankVariantKey, spendFreeCap, type BatchLot } from './hard-bound-batch-binding';
 
 export type SofaSetBindLine = {
   id: string;
@@ -54,10 +63,14 @@ export type SofaSetBindSet = {
 
 export type SofaSetBind = { qtyReady: number; batchNo: string | null; via: 'own' | 'free' | null };
 
-/** A set waits for its own PO (hard binding) when any line has units a live PO
- *  holds or an own received batch. */
+/** A set is hard-bound when any line has own-PO units still to arrive or an
+ *  own received batch. */
 export const setIsHardBound = (set: Pick<SofaSetBindSet, 'lines'>): boolean =>
   set.lines.some((l) => l.poQty > 0 || l.ownBatches.length > 0);
+
+/** R8 (mrp.md): a set needs a batch that proves one dye lot. A stock adjustment's
+ *  or stock take's own number (stamped on no-PO stock, owner 2026-12-02) proves none. */
+export const provesNoDyeLot = (batch: string): boolean => docBatchKind(batch) != null;
 
 /** The pure decision. `lots` must be company 1's open lots in SELLING
  *  warehouses; `freeCap` and `poBatches` as for bindHardBoundBatches. Every
@@ -100,8 +113,10 @@ export function bindHouzsSofaSets(input: {
   const covers = (set: SofaSetBindSet, batch: string): boolean => {
     const wh = set.warehouseId;
     if (!wh || set.lines.length === 0) return false;
+    if (provesNoDyeLot(batch)) return false;
     const byPool = new Map<string, number>();
     const byCode = new Map<string, number>();
+    const capped = input.poBatches.has(batch);
     for (const l of set.lines) {
       if (isBlankVariantKey(l.variantKey)) return false;
       const pk = poolKey(wh, batch, l.itemCode, l.variantKey);
@@ -109,8 +124,11 @@ export function bindHouzsSofaSets(input: {
       byCode.set(l.itemCode, (byCode.get(l.itemCode) ?? 0) + l.need);
     }
     for (const [pk, need] of byPool) if (onHand(pk) < need) return false;
-    if (input.poBatches.has(batch)) {
+    if (capped) {
       for (const [code, need] of byCode) if ((cap.get(freeBatchKey(batch, code)) ?? 0) < need) return false;
+      for (const l of set.lines) {
+        if (freeCapLeft(cap, batch, l.itemCode, l.variantKey) < (byPool.get(poolKey(wh, batch, l.itemCode, l.variantKey)) ?? 0)) return false;
+      }
     }
     return true;
   };
@@ -126,17 +144,14 @@ export function bindHouzsSofaSets(input: {
         exact.set(k, have - t);
         left -= t;
       }
-      if (input.poBatches.has(batch)) {
-        const ck = freeBatchKey(batch, l.itemCode);
-        cap.set(ck, (cap.get(ck) ?? 0) - l.need);
-      }
+      if (input.poBatches.has(batch)) spendFreeCap(cap, batch, l.itemCode, l.variantKey, l.need);
       out.set(l.id, { qtyReady: l.need, batchNo: batch, via: 'free' });
     }
   };
 
-  const hard = new Set(ordered.filter(setIsHardBound).map((s) => s.key));
-  for (const set of ordered) {
-    if (!hard.has(set.key) || !set.warehouseId) continue;
+  const bindOwn = (set: SofaSetBindSet): Array<[string, number]> => {
+    const takes: Array<[string, number]> = [];
+    if (!set.warehouseId) return takes;
     for (const l of set.lines) {
       let got = 0;
       let first: string | null = null;
@@ -149,14 +164,28 @@ export function bindHouzsSofaSets(input: {
           const take = Math.min(have, l.need - got);
           if (take <= 0) continue;
           exact.set(k, have - take);
+          takes.push([k, take]);
           got += take;
           first ??= b;
         }
       }
       out.set(l.id, { qtyReady: got, batchNo: first, via: got > 0 ? 'own' : null });
     }
+    return takes;
+  };
+
+  const hard = new Set(ordered.filter(setIsHardBound).map((s) => s.key));
+  const reopened = new Set<string>();
+  for (const set of ordered) {
+    if (!hard.has(set.key) || !set.warehouseId) continue;
+    const takes = bindOwn(set);
+    if (set.lines.some((l) => l.poQty > 0)) continue;
+    if (set.lines.every((l) => (out.get(l.id)?.qtyReady ?? 0) >= l.need)) continue;
+    for (const [k, t] of takes) exact.set(k, (exact.get(k) ?? 0) + t);
+    for (const l of set.lines) out.set(l.id, { qtyReady: 0, batchNo: null, via: null });
+    reopened.add(set.key);
   }
-  const done = new Set<string>(hard);
+  const done = new Set<string>([...hard].filter((k) => !reopened.has(k)));
   for (const set of ordered) {
     if (done.has(set.key)) continue;
     const b = set.lines[0]?.currentBatch ?? null;
@@ -171,6 +200,7 @@ export function bindHouzsSofaSets(input: {
     if (done.has(set.key)) continue;
     const b = batches.find((x) => covers(set, x));
     if (b) claim(set, b);
+    else if (reopened.has(set.key)) bindOwn(set);
     done.add(set.key);
   }
   return out;

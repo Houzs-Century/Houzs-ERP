@@ -47,6 +47,7 @@
 //   DELETE /stock-takes/:id            — OPEN only
 // ----------------------------------------------------------------------------
 
+import { poOfBatch, stampsDocBatch } from '../lib/stock-source-doc';
 import { yymmFor } from '../../services/documentRefs';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { Hono } from 'hono';
@@ -329,8 +330,8 @@ const lineLotFacts = async (
     for (const lot of bucket) {
       const qty = Number(lot.qty_remaining ?? 0);
       if (qty <= 0) continue;
-      const po = lot.batch_no?.trim()
-        || ((lot.source_doc_type ?? '').toUpperCase() === 'GRN' && lot.source_doc_id ? poByGrn.get(lot.source_doc_id) : undefined);
+      const po = poOfBatch(lot.batch_no)
+        || (!lot.batch_no && (lot.source_doc_type ?? '').toUpperCase() === 'GRN' && lot.source_doc_id ? poByGrn.get(lot.source_doc_id) : undefined);
       if (po) qtyByPo.set(po, (qtyByPo.get(po) ?? 0) + qty);
     }
     posByKey.set(key, [...qtyByPo].map(([po, qty]) => ({ po, qty })).sort((a, b) => a.po.localeCompare(b.po)));
@@ -742,7 +743,7 @@ export const stockTakeBucketOptionsHandler = async (c: any) => {
   const { data: bal, error } = await paginateAll((pFrom, pTo) => scopeToCompany(
     sb.from('inventory_balances').select('warehouse_id, variant_key, qty').eq('item_code', itemCode),
     c,
-  ).range(pFrom, pTo));
+  ).order('warehouse_id').order('variant_key').order('company_id').range(pFrom, pTo));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const here = new Map<string, number>();
   const known = new Set<string>();
@@ -1301,6 +1302,7 @@ const computeStockTakePosting = async (
       variant_key:     p.variantKey,
       qty:             p.adjustment,
       unit_cost_sen:   unitCostSen,
+      batch_no:        p.adjustment > 0 && stampsDocBatch(activeCompanyId(c) ?? null) ? header.take_no : null,
       source_doc_type: 'STOCK_TAKE',
       source_doc_id:   header.id,
       source_doc_no:   header.take_no,
@@ -1355,6 +1357,7 @@ const createMirrorAdjustment = async (
       item_code:     r.item_code,
       product_name:  r.product_name ?? null,
       variant_key:   r.variant_key ?? '',
+      batch_no:      r.batch_no ?? null,
       qty:           r.qty,
       unit_cost_sen: r.unit_cost_sen ?? null,
       reason_code:   'COUNT',

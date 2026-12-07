@@ -14,6 +14,18 @@ const road = (lorryId: string, date: string) => ({
   refetchInterval: date === todayMY() ? POLL_MS : (false as const),
 });
 
+/** Load once, no polling: Last Mile fetches a track only for the run the user
+ *  selects (owner decision HC-0050, option 1: Supabase egress). */
+export const LOAD_ONCE = { refetchInterval: false as const, staleTime: Infinity, refetchOnWindowFocus: false };
+
+export function roadTrackOnceQuery(lorryId: string, date: string) {
+  return { ...road(lorryId, date), ...LOAD_ONCE, enabled: !!lorryId };
+}
+
+export function useLorryRoadTrackOnce(lorryId: string, date: string) {
+  return useQuery(roadTrackOnceQuery(lorryId, date));
+}
+
 export function useLorryRoadTrack(lorryId: string, date: string) {
   return useQuery({ ...road(lorryId, date), enabled: !!lorryId });
 }

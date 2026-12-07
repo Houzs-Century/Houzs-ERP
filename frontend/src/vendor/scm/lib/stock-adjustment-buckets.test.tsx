@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { describe, expect, test } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { bucketKey, NO_BUCKET_PICKED, type AdjustBucket } from './stock-adjustment-buckets';
+import { bucketKey, NO_BUCKET_PICKED, poolDocBatches, type AdjustBucket } from './stock-adjustment-buckets';
 
 /* The DECREASE picker used to identify the chosen bucket by "variant_key ||
  * batch_no". The no-variant, no-batch bucket has both empty, so picking it was
@@ -73,5 +73,24 @@ describe('the "Take from" select round-trips the no-batch bucket', () => {
     expect(picks.at(-1)).toBe(bucketKey(buckets[0]));
     expect(picks.at(-1)).not.toBe(NO_BUCKET_PICKED);
     expect(select.value).toBe(bucketKey(buckets[0]));
+  });
+});
+
+describe('poolDocBatches — company 1 writes off SA / STK stock as one pool', () => {
+  const b = (batch_no: string | null, qty: number, variant_key = '') => ({ variant_key, batch_no, qty });
+
+  test('+2 from one SA and +3 from another show as one No-batch bucket of 5; a PO batch stays apart', () => {
+    const out = poolDocBatches([b('HC-SA-2612-001', 2), b('HC-SA-2612-005', 3), b('HC-PO-2611-004', 10)], true);
+    expect(out).toEqual([b(null, 5), b('HC-PO-2611-004', 10)]);
+  });
+
+  test('un-batched and stock-take stock join the same pool, per variant', () => {
+    const out = poolDocBatches([b(null, 1, 'A'), b('HC-STK-2612-001', 4, 'A'), b('HC-STK-2612-001', 2, 'B')], true);
+    expect(out).toEqual([b(null, 5, 'A'), b(null, 2, 'B')]);
+  });
+
+  test('another company keeps every batch as its own bucket', () => {
+    const input = [b('2990-SA-2612-001', 2), b('2990-SA-2612-005', 3)];
+    expect(poolDocBatches(input, false)).toEqual(input);
   });
 });

@@ -103,8 +103,8 @@ vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({
 vi.mock('../../vendor/scm/components/NotifyDialog', () => ({
   useNotify: () => vi.fn(),
 }));
-vi.mock('../../vendor/scm/components/RelationshipMapButton', () => ({
-  RelationshipMapButton: () => null,
+vi.mock('../../components/scm-v2/ConsignmentRelationshipMap', () => ({
+  ConsignmentRelationshipMapButton: () => null,
 }));
 vi.mock('../../components/scm-v2/PrintPreviewModal', () => ({
   PrintPreviewModal: () => null,
@@ -152,7 +152,7 @@ describe('PC Order from a product request — line remarks', () => {
 describe('PC Order detail — line remarks', () => {
   it('shows the remark on the line', async () => {
     renderDetail();
-    expect(await screen.findByText('Remark: MT504R-4.5F TOP+')).toBeTruthy();
+    expect((await screen.findAllByText('MT504R-4.5F TOP+')).length).toBeGreaterThan(0);
   });
 
   it('saves a remark-only edit', async () => {

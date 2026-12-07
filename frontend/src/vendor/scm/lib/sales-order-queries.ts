@@ -272,7 +272,7 @@ export type SoPayment = {
   /* `converted` = money moved from another order (docs/bugs/0927/0931) — or,
      with a NEGATIVE amount, a MIRROR: money that left this order (owner
      2026-09-16), following the converted row it became or the refund voucher. */
-  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'converted';
+  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'voucher' | 'converted';
   converted_from_so_doc_no?: string | null;
   converted_to_so_doc_no?: string | null;
   mirror_of_payment_id?: string | null;
@@ -821,6 +821,28 @@ export async function fetchPoItemPhotoSignedUrl(
   return authedFetch<PhotoUrlPayload>(
     `/mfg-purchase-orders/${encodeURIComponent(poId)}/items/${encodeURIComponent(itemId)}`
       + `/photos/${encodeURIComponent(photoKey)}/signed`,
+  );
+}
+
+export async function fetchConsignmentItemPhotoSignedUrlPayload(
+  docNo: string,
+  itemId: string,
+  photoKey: string,
+): Promise<PhotoUrlPayload> {
+  return authedFetch<PhotoUrlPayload>(
+    `/consignment-orders/${encodeURIComponent(docNo)}/items/${encodeURIComponent(itemId)}`
+      + `/photos/${encodeURIComponent(photoKey)}/signed`,
+  );
+}
+
+export async function fetchConsignmentItemPhotoBlob(
+  docNo: string,
+  itemId: string,
+  photoKey: string,
+): Promise<Blob> {
+  return fetchItemPhotoBlobAt(
+    `/consignment-orders/${encodeURIComponent(docNo)}/items/${encodeURIComponent(itemId)}`,
+    photoKey,
   );
 }
 

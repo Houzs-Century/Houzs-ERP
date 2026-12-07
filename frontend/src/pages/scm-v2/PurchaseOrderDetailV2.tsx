@@ -61,6 +61,7 @@ import { useSetBreadcrumbs } from "../../hooks/useBreadcrumbs";
 import { useNotify } from "../../vendor/scm/components/NotifyDialog";
 import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
+import { writeFailedAs } from "../../vendor/scm/lib/mutation-error";
 import { useAuth as useHouzsAuth } from "../../auth/AuthContext";
 import { PoAmendmentCreateModal } from "../../components/scm-v2/PoAmendmentCreateModal";
 // Relationship map (owner 2026-07-27) — the purchase-side twin of the SO/DO/
@@ -607,7 +608,7 @@ function PurchaseOrderDetailV2ReadOnly() {
       title: `Reopen cancelled PO ${purchaseOrder.po_number}?`,
       confirmLabel: "Reopen",
     })) {
-      reopenPo.mutate(purchaseOrder.id);
+      reopenPo.mutate(purchaseOrder.id, { onError: writeFailedAs("Reopen failed") });
     }
   };
 

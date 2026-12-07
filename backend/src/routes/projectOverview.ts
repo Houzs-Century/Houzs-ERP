@@ -18,9 +18,9 @@ import { scopeToCompany, activeCompanySql, activeCompanyId } from "../scm/lib/co
 import { chunkIn, paginateAll } from "../scm/lib/paginate-all";
 import { pnlAndLinesForProjects, type PnlWithLines } from "../services/eventPnlBatch";
 import { readForecasts } from "../services/eventForecastLoad";
-import { lastEventsOf, lastEventValues, layerPnl, usesLastEvent, type ForecastLayers } from "../services/eventForecast";
+import { lastEventsOf, type ForecastLayers } from "../services/eventForecast";
+import { layerEvent } from "../services/eventLayers";
 import { soDisplayTotalSen, soPaidInputsOf, soPaidSen } from "../scm/shared/so-outstanding";
-import type { PnlColumn } from "../services/eventPnl";
 import { LEDGER_COST_CATEGORIES } from "../services/projects";
 import { collectReport, indexOrdersByToken, matchBill, type NoteRow, type OrderRow } from "./lib/sales-report-bills";
 import { financeHiddenForUser } from "../services/pmsAccess";
@@ -29,15 +29,7 @@ import { todayMyt } from "../scm/lib/my-time";
 
 export const projectOverview = new Hono<{ Bindings: Env; Variables: Variables }>();
 
-/** The day the ERP's own orders became the record of a fair's sales (owner 2026-11-05:
-    8 月的要 … all up to August). Before it the orders were opened in AutoCount and only
-    one or two reached the ERP, so an event that ended before this day and has the team's
-    typed figures reads them (By Total Sales), not its few ERP orders (By Sales Orders). */
-export const ORDERS_RECORD_FROM = "2026-09-01";
-export const readsTypedFirst = (p: { start_date: string | null; end_date: string | null; income: unknown }): boolean => {
-  const end = String(p.end_date ?? p.start_date ?? "").slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(end) && end < ORDERS_RECORD_FROM && Number(p.income) > 0;
-};
+export { ORDERS_RECORD_FROM, readsTypedFirst } from "../services/eventLayers";
 
 projectOverview.use("*", async (c, next) => {
   if (financeHiddenForUser(c.get("user") as unknown as AuthUser)) {
@@ -196,20 +188,14 @@ async function buildProjectOverview(c: Context<{ Bindings: Env; Variables: Varia
       .select("doc_no, project_id, local_total_sen, total_revenue_sen, deposit_sen").in("project_id", b)
       .neq("status", "CANCELLED"), c).order("doc_no").range(f, t));
   if (collOrders.error) return { ok: false, status: 500, body: { error: "load_failed", reason: `orders for collection: ${collOrders.error.message}` } };
-  const pays = await paginateAll<{ so_doc_no: string; amount_sen: number | null; is_deposit: boolean | null }>((f, t) =>
-    scopeToCompany(c.get("supabase").from("mfg_sales_order_payments").select("so_doc_no, amount_sen, is_deposit"), c).order("id").range(f, t));
+  const pays = await paginateAll<{ so_doc_no: string; amount_sen: number | null }>((f, t) =>
+    scopeToCompany(c.get("supabase").from("mfg_sales_order_payments").select("so_doc_no, amount_sen"), c).order("id").range(f, t));
   if (pays.error) return { ok: false, status: 500, body: { error: "load_failed", reason: `payments: ${pays.error.message}` } };
-  const ledger = new Map<string, { paid: number; deposit: boolean }>();
-  for (const p of pays.data ?? []) {
-    const cur = ledger.get(p.so_doc_no) ?? { paid: 0, deposit: false };
-    cur.paid += Number(p.amount_sen ?? 0);
-    if (p.is_deposit === true) cur.deposit = true;
-    ledger.set(p.so_doc_no, cur);
-  }
+  const ledger = new Map<string, number>();
+  for (const p of pays.data ?? []) ledger.set(p.so_doc_no, (ledger.get(p.so_doc_no) ?? 0) + Number(p.amount_sen ?? 0));
   const collection = new Map<number, { totalSen: number; paidSen: number }>();
   for (const o of collOrders.data) {
-    const led = ledger.get(o.doc_no);
-    const inputs = soPaidInputsOf(o, led?.paid ?? 0, led?.deposit ?? false);
+    const inputs = soPaidInputsOf(o, ledger.get(o.doc_no) ?? 0);
     const g = collection.get(Number(o.project_id)) ?? { totalSen: 0, paidSen: 0 };
     g.totalSen += soDisplayTotalSen(inputs); g.paidSen += soPaidSen(inputs);
     collection.set(Number(o.project_id), g);
@@ -233,32 +219,12 @@ async function buildProjectOverview(c: Context<{ Bindings: Env; Variables: Varia
   } catch (e) {
     return { ok: false, status: 500, body: { error: "load_failed", reason: `forecasts: ${e instanceof Error ? e.message : String(e)}` } };
   }
-  const rowsById = new Map(projects.map((p) => [p.id, p]));
   const lastOf = lastEventsOf(projects.map((p) => ({ ...p, id: Number(p.id), company_id: p.company_id == null ? null : Number(p.company_id) })));
-  const columnOf = (p: ProjectRow): { col: PnlColumn; fromOrders: boolean; booksRows: Set<string> } | null => {
-    const e = pnls.get(p.id);
-    if (!e) return null;
-    /* An event with an order opened reads By Sales Orders; one with none (most
-       events before August, whose orders were never linked to the fair) reads
-       its books - By Total Sales - so the history is not blank (owner
-       2026-10-20: "之前的数据全部都是空的吗？"). */
-    const col: PnlColumn = readsTypedFirst(p) ? e.pnl.by_sales : e.pnl.by_so ?? e.pnl.by_sales;
-    return { col, fromOrders: col === e.pnl.by_so, booksRows: new Set(e.booksRows) };
-  };
   const today = todayMyt();
   const compact = (p: ProjectRow) => {
-    const own = columnOf(p);
-    if (!own) return null;
-    const last = lastOf.get(Number(p.id));
-    const lastRow = last ? rowsById.get(last.id) : undefined;
-    const lastCol = lastRow ? columnOf(lastRow) : null;
-    const layers: ForecastLayers = layerPnl({
-      col: own.col,
-      booksRows: own.booksRows,
-      forecast: forecasts.get(p.id) ?? {},
-      lastEvent: lastCol ? lastEventValues(lastCol.col, lastCol.booksRows) : null,
-      useLastEvent: usesLastEvent(p, today),
-    });
+    const got = layerEvent(p, { pnls, forecasts, lastOf, today });
+    if (!got) return null;
+    const { own, layers, last } = got;
     const v = (k: keyof ForecastLayers["lines"]) => layers.lines[k].amount;
     return {
       fromOrders: own.fromOrders,

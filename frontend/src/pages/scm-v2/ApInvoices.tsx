@@ -563,6 +563,7 @@ export const ApInvoiceFilesCard = ({ invoiceId, canWrite, locked, closed }: { in
       emptyNote="No files yet. A bill scanned on the New form attaches its pages here by itself; use Attach file for anything else."
       removeBody="The stored file is deleted with its row. The bill itself and its posting stay as they are."
       attachAriaLabel="Attach bill files"
+      takesOffice={false}
       uploading={upload.isPending} removing={remove.isPending}
       onUpload={(file) => upload.mutateAsync({ invoiceId, file })}
       onRemove={(fileId) => remove.mutateAsync({ invoiceId, fileId })}

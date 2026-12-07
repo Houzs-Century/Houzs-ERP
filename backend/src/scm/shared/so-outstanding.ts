@@ -1,10 +1,8 @@
 
-/** The three reads the rule needs, in sen. */
+/** The two reads the rule needs, in sen. */
 export interface SoPaidInputs {
   totalRevenueSen: number;
-  headerDepositSen: number;
   ledgerPaidSen: number;
-  depositInLedger: boolean;
 }
 
 /**
@@ -54,20 +52,24 @@ export function signedBalanceSen(
 }
 
 /**
- * Everything received on this order, in sen.
+ * Everything received on this order, in sen: the payment rows, and nothing else.
  *
- * The header deposit is added ONLY when the ledger does not already carry it as
- * an `is_deposit` row. Since the SO create path writes the deposit as a ledger
- * row (and history was backfilled), adding the header column on top would
- * DOUBLE COUNT every modern order; leaving it out entirely would under-count
- * the legacy ones. The `is_deposit` marker is what tells the two worlds apart.
+ * `scm.mfg_sales_orders.deposit_sen` is NOT money received. It is the deposit
+ * the order was written with (the PDF prints it as "Expected deposit"); every
+ * deposit actually taken is its own `is_deposit` payment row — SO create, the
+ * scan job and the AutoCount cutover importer all write one. The header used to
+ * be added whenever no `is_deposit` row existed, for legacy orders whose deposit
+ * never reached the ledger. Production had none left; what it did produce was a
+ * double: delete the deposit row booked at create, re-key the real amount on the
+ * Payments tab, and the stale header came back on top (2990-SO-2612-016 printed
+ * Paid RM 3,178 on a RM 3,115 order that had received RM 1,558). docs/bugs/0785
+ * was the same double through the scan job.
  *
- * `scm.mfg_sales_orders.paid_sen` is deliberately not an input: it is
- * deprecated, no writer maintains it, and it is 0 on any order paid through the
- * payment drawer.
+ * `scm.mfg_sales_orders.paid_sen` is not an input either: it is deprecated, no
+ * writer maintains it, and it is 0 on any order paid through the payment drawer.
  */
 export function soPaidSen(a: SoPaidInputs): number {
-  return (a.depositInLedger ? 0 : a.headerDepositSen) + a.ledgerPaidSen;
+  return a.ledgerPaidSen;
 }
 
 /**
@@ -136,14 +138,11 @@ export function soBalanceSen(a: SoBalanceInputs): number {
 export function soPaidInputsOf(
   header: Record<string, unknown> | null | undefined,
   ledgerPaidSen: number,
-  depositInLedger: boolean,
 ): SoBalanceInputs {
   const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   return {
     totalRevenueSen: num(header?.total_revenue_sen),
     localTotalSen: num(header?.local_total_sen),
-    headerDepositSen: num(header?.deposit_sen),
     ledgerPaidSen,
-    depositInLedger,
   };
 }

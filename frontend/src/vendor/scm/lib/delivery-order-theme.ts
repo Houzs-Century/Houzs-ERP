@@ -49,6 +49,7 @@ export const DO_SIZE = {
   min: 9,
   title: 18,
   docNo: 13,
+  docNoDo: 16,
   company: 15,
   meta: 10,
   caption: 10,

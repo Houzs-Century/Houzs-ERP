@@ -1,7 +1,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../scm/lib/fake-postgrest';
-import { closeStockMonth, monthEdges, stockValueAsOf, stockValueByBucketAsOf, sweepMonths } from './stock-close';
+import { closeStockMonth, loadOwnedMovementsUpTo, monthEdges, stockValueAsOf, stockValueByBucketAsOf, sweepMonths } from './stock-close';
 import { postJournal } from './engine';
 
 const CO = 2;
@@ -75,6 +75,22 @@ describe('stockValueAsOf — the business-date replay', () => {
     });
     const r = await stockValueAsOf(sb, CO, '2026-08-31');
     expect(r).toEqual({ ok: true, valueSen: 75_000 });
+  });
+});
+
+describe('the movement reads page past the PostgREST row ceiling (docs/bugs/0447)', () => {
+  const dateless = (n: number) => Array.from({ length: n }, (_, i) => mv({ id: i + 1, movement_date: null, created_at: '2026-08-15T09:00:00Z', total_cost_sen: 100 }));
+  const ceiled = (rows: Row[]) => fakeSb({ warehouses: WAREHOUSES.map((r) => ({ ...r })), inventory_movements: rows }, {}, [], [], 1000);
+
+  test('1,072 dateless rows all count, not the first 1,000', async () => {
+    expect(await stockValueAsOf(ceiled(dateless(1072)), CO, '2026-08-31')).toEqual({ ok: true, valueSen: 107_200 });
+    const loaded = await loadOwnedMovementsUpTo(ceiled(dateless(1072)), CO, '2026-08-31');
+    expect(loaded.ok && loaded.rows.length).toBe(1072);
+  });
+
+  test('a read that hits the page cap is a failure, never a partial value', async () => {
+    const r = await stockValueAsOf(ceiled(dateless(50_000)), CO, '2026-08-31');
+    expect(r.ok).toBe(false);
   });
 });
 

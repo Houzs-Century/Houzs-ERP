@@ -1,4 +1,6 @@
 
+import { shownDeliveryDate } from "../../vendor/scm/lib/shown-delivery-date";
+import type { SourceChain } from "../../lib/sourceChain";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { shippedProgressColumn, ShippedProgressPill } from "./so-list-shipped-column";
 import { SO_STATUS_TABS, statusFor, type StatusTab } from "./so-list-status";
@@ -97,6 +99,7 @@ import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
 import { soStreetTail } from '../../../../shared/src/vendor/scm/lib/order-address';
 import { todayMyt } from "../../vendor/scm/lib/dates";
 import { soListBalanceSen, soListPaidSen } from "../../vendor/scm/lib/so-list-balance";
+import { myStateLabel } from "../../vendor/scm/lib/canonical-state";
 
 
 type SoRow = HoldFields & {
@@ -155,6 +158,7 @@ type SoRow = HoldFields & {
   source_po_adj?: boolean;
   processing_date: string | null;
   customer_delivery_date: string | null;
+  amended_delivery_date?: string | null;
   ac_sales_exemption_expiry?: string | null;
   mattress_sofa_sen?: number;
   bedframe_sen?: number;
@@ -495,7 +499,7 @@ function DetailDrawer({
                     true user date) and Delivery at a glance. Both already ride
                     the list payload (HEADER). */}
                 <MetaItem k="Processing" v={fmtDate(row.processing_date)} />
-                <MetaItem k="Delivery" v={fmtDate(row.customer_delivery_date)} />
+                <MetaItem k="Delivery" v={fmtDate(shownDeliveryDate(row))} />
                 <MetaItem
                   k="Payment"
                   v={row.payment_methods_summary || row.payment_method || "—"}
@@ -797,7 +801,8 @@ type DrillItem = {
   bound_source_pos?: string[];
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null }>;
+  source_chains?: SourceChain[];
   delivered_qty?: number | null;
   remaining_qty?: number | null;
 };
@@ -1504,9 +1509,9 @@ export function MfgSalesOrdersListV2() {
       width: "130px",
       defaultHidden: true,
       disableSort: true,
-      getValue: (r) => r.customer_state ?? "",
+      getValue: (r) => myStateLabel(r.customer_state),
       render: (r) => (
-        <span className="text-[12.5px] text-ink-secondary">{r.customer_state || "—"}</span>
+        <span className="text-[12.5px] text-ink-secondary">{myStateLabel(r.customer_state) || "—"}</span>
       ),
     },
     {
@@ -1612,13 +1617,13 @@ export function MfgSalesOrdersListV2() {
       defaultHidden: true,
       disableSort: true,
       exportFormat: "date",
-      getValue: (r) => r.customer_delivery_date ?? "",
+      getValue: (r) => shownDeliveryDate(r) ?? "",
       lineValue: (_r, l) => l.delivery_date,
       render: (r) => {
-        const late = isPastDue(r.customer_delivery_date, soAwaitingDelivery(r));
+        const late = isPastDue(shownDeliveryDate(r), soAwaitingDelivery(r));
         return (
           <span className={cn("text-[12.5px]", late ? OVERDUE_CLASS : "text-ink-secondary")} title={late ? "Delivery date passed, not delivered yet" : undefined}>
-            {fmtDate(r.customer_delivery_date)}
+            {fmtDate(shownDeliveryDate(r))}
           </span>
         );
       },
