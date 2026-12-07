@@ -1,4 +1,4 @@
--- 20261202T1200_table_layouts_saved_views.sql
+-- 20261207T1200_table_layouts_saved_views.sql
 -- REVERSAL:
 --   ALTER TABLE table_layouts DROP COLUMN IF EXISTS active_view;
 --   ALTER TABLE table_layouts DROP COLUMN IF EXISTS filters;
