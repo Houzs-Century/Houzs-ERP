@@ -34,7 +34,7 @@ export const PCO_INCOMING_STATUSES = ['SUBMITTED', 'PARTIALLY_RECEIVED'] as cons
 export function pcoIncomingRows(rows: readonly PcoIncomingRow[]): PcoIncomingRow[] {
   return rows
     .filter((r) => !!r.po && (PCO_INCOMING_STATUSES as readonly string[]).includes(String(r.po.status).toUpperCase()))
-    .filter((r) => Number(r.qty ?? 0) - Number(r.received_qty ?? 0) > 0)
+    .filter((r) => Number(r.qty) - Number(r.received_qty ?? 0) > 0)
     .map((r) => ({ ...r, so_item_id: null, warehouse_id: r.warehouse_id ?? r.po?.purchase_location_id ?? null }));
 }
 
