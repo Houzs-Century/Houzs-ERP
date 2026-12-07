@@ -49,6 +49,22 @@ const extractRequestAsync = vi.fn(async (_id: unknown) => ({ bills: [{
   supplierMatch: { id: 'sup-h', code: '405-H001', name: 'HOUZS VENTURE HOLDING SDN BHD', confidence: 'contains' },
   memory: { payeeName: 'HOUZS VENTURE HOLDING SDN BHD', debitAccountCode: '900-A001', purpose: 'SUPPLIER_PAYMENT', timesSeen: 1 },
 }] }));
+/* The accounts the supplier's past bills give each read line (owner 2026-12-07,
+   先改科目) — answered only when a test sets it; every other call is refused
+   as an unsigned-in session would be. */
+type LineAccountAsk = { supplierId: string | null; payeeName: string | null; descriptions: Array<string | null> };
+const lineAccountAsks: LineAccountAsk[] = [];
+let lineAccountAnswer: Array<string | null> | null = null;
+vi.mock('../../vendor/scm/lib/authed-fetch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../vendor/scm/lib/authed-fetch')>()),
+  authedFetch: async (path: string, init?: RequestInit) => {
+    if (path === '/payment-vouchers/line-accounts' && lineAccountAnswer) {
+      lineAccountAsks.push(JSON.parse(String(init?.body)) as LineAccountAsk);
+      return { accounts: lineAccountAnswer };
+    }
+    throw new Error('Your session has expired — please sign in again.');
+  },
+}));
 let detailStatus = 'DRAFT';
 let detailPaidSen = 0;
 let detailPayments: Array<Record<string, unknown>> = [];
@@ -342,7 +358,7 @@ describe('the scanned bill (OCR) and its files', () => {
     expect(extractAsync).toHaveBeenCalledWith([{ files: [{ name: 'rent.pdf', mime: 'application/pdf', dataBase64: 'b64:rent.pdf' }] }]);
     expect((within(d).getByLabelText('Supplier invoice ref') as HTMLInputElement).value).toBe('HVH-0912');
     await waitFor(() => expect((within(d).getByLabelText('line 1 amount') as HTMLInputElement).value).toBe('4,000.00'));
-    expect(within(d).getByText(/Account 900-A001 filled/)).toBeTruthy();
+    expect(within(d).getByText(/Accounts filled from your past HOUZS VENTURE HOLDING SDN BHD bills — check each line/)).toBeTruthy();
     expect(within(d).getByText(/1 scanned file\(s\) will be attached/)).toBeTruthy();
 
     fireEvent.click(within(d).getByText('Save as draft'));
@@ -411,6 +427,33 @@ describe('the bill pile hands one bill over as one AP invoice', () => {
       lines: [{ description: 'RENT OCT', debitAccountCode: '900-A001', amountSen: 150_000 }],
     });
     await waitFor(() => expect(uploadAsync).toHaveBeenCalledWith({ invoiceId: 'api-2', file: { name: 'rent.pdf', mime: 'application/pdf', dataBase64: 'b64:rent.pdf' } }));
+  });
+
+  test("each read line takes the account the supplier's past bills give it, and the save sends them (先改科目)", async () => {
+    createAsync.mockClear();
+    lineAccountAsks.length = 0;
+    lineAccountAnswer = ['900-A001', '900-A002'];
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/scm/ap-invoices', state: { apPrefill: {
+        extraction: {
+          vendorName: 'HOUZS VENTURE HOLDING SDN. BHD.', vendorRegNo: null, documentKind: 'invoice', invoiceNumber: 'HVH-0914',
+          invoiceDate: '2026-09-03', dueDate: null, currency: 'MYR', totalSen: 160_000, sstSen: null,
+          lines: [{ description: 'Rent Nov', amountSen: 150_000 }, { description: 'Service fee', amountSen: 10_000 }],
+        },
+        supplierMatch: { id: 'sup-h', code: '405-H001', name: 'HOUZS VENTURE HOLDING SDN BHD', confidence: 'contains' },
+        memory: { payeeName: 'HOUZS VENTURE HOLDING SDN BHD', debitAccountCode: '900-A001', purpose: 'SUPPLIER_PAYMENT', timesSeen: 2 },
+      } } }]}><ApInvoices /></MemoryRouter>,
+    );
+    const d = dialog();
+    await waitFor(() => expect(lineAccountAsks).toHaveLength(1));
+    expect(lineAccountAsks[0]).toEqual({ supplierId: 'sup-h', payeeName: null, descriptions: ['RENT NOV', 'SERVICE FEE'] });
+    await waitFor(() => expect(within(d).getByDisplayValue('900-A002 · SERVICE FEE')).toBeTruthy());
+    fireEvent.click(within(d).getByText('Save as draft'));
+    await waitFor(() => expect(createAsync).toHaveBeenCalled());
+    expect(createAsync.mock.calls[0]![0]).toMatchObject({
+      lines: [{ description: 'RENT NOV', debitAccountCode: '900-A001', amountSen: 150_000 }, { description: 'SERVICE FEE', debitAccountCode: '900-A002', amountSen: 10_000 }],
+    });
+    lineAccountAnswer = null;
   });
 
   test('the Files card on the bill page: a draft or posted-unpaid bill may lose a file (HC-0181); a paid one, or one the server says a checked voucher holds, keeps its files but still takes one', () => {
