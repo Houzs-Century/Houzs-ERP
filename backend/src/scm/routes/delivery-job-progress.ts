@@ -373,6 +373,7 @@ async function advanceServiceCase(c: Ctx, caseId: number, leg: string, me: numbe
   const sub = String(fresh?.sub_status ?? '');
   const by = me ?? 0;
   const day = todayMyt();
+  // company-scope: the case loadJob already admitted under the caller's company predicate
   await c.env.DB.prepare(assrLegDoneSql(leg as AssrBoardLeg['jobKind'])).bind(day, caseId).run();
   await logActivity(c.env, caseId, 'leg_delivered', null, day, `${leg} leg delivered by the crew (POD)`, me, 'service');
   if (leg === 'customer_pickup' && stage === 'pending_supplier_pickup' && sub === 'pending_customer_pickup') {
