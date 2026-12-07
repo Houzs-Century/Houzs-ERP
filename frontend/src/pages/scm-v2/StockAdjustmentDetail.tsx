@@ -13,6 +13,7 @@ import { PageHeader } from '../../components/Layout';
 import { EntityHistoryPanel } from './EntityHistoryPanel';
 import { STOCK_ADJUSTMENT_AUDIT_LABELS } from './entity-audit-labels';
 import styles from './SalesOrderDetail.module.css';
+import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -149,7 +150,7 @@ export const StockAdjustmentDetail = () => {
                     <Link to={`/scm/inventory/stock-card/${encodeURIComponent(l.item_code)}?warehouseId=${doc.warehouse_id}`}>{l.item_code}</Link>
                   </td>
                   <td>{l.product_name || '—'}</td>
-                  <td className={styles.muted}>{l.description2 || (l.variant_key ? l.variant_key : '—')}</td>
+                  <td className={styles.muted}>{l.description2 || (l.variant_key ? variantKeyLabel(l.variant_key, '') : '—')}</td>
                   <td>{l.batch_no || '—'}</td>
                   <td className={styles.tableRight} style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: qtyColor(l.qty) }}>
                     {l.qty > 0 ? '+' : ''}{fmtQty(l.qty)}

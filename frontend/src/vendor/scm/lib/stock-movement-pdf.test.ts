@@ -101,7 +101,7 @@ const TRANSFER_HEADER: TransferHeaderFixture = {
 };
 
 const TRANSFER_LINES: TransferLineFixture[] = [
-  { item_code: 'ST-A', product_name: 'Sofa module', qty: 3, notes: null, variant_key: 'fabriccode=bf-16|gap=16' },
+  { item_code: 'ST-A', product_name: 'Sofa module', qty: 3, notes: null, variant_key: 'fabriccode=bf-16|gap=16', rack_label: 'L5.1' },
   { item_code: 'ST-B', product_name: 'Bedframe', qty: 7, notes: 'Top shelf', variant_key: '' },
 ];
 
@@ -172,9 +172,17 @@ describe('Stock Transfer PDF', () => {
   test('the variant bucket that moved is printed, and a plain SKU adds no noise', async () => {
     const { draws } = await renderTransfer(TRANSFER_HEADER, TRANSFER_LINES);
     const text = draws.map((d) => d.text);
-    expect(text).toContain('fabriccode bf-16 · gap 16');
+    expect(text).toContain('Fabric BF-16 · Gap 16"');
+    expect(text).not.toContain('fabriccode bf-16 · gap 16');
     expect(text).not.toContain('fabriccode=bf-16|gap=16');
     expect(text).toContain('Bedframe');
+  });
+
+  test('each line prints the rack it went onto at the destination', async () => {
+    const { draws } = await renderTransfer(TRANSFER_HEADER, TRANSFER_LINES);
+    const text = draws.map((d) => d.text);
+    expect(text).toContain('Rack');
+    expect(text).toContain('L5.1');
   });
 
   test('an unresolved warehouse embed still identifies itself instead of printing nothing', async () => {

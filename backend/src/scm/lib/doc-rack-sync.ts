@@ -87,6 +87,17 @@ async function readRacks(sb: any, companyId: number, rackIds: string[]): Promise
   return new Map(((data ?? []) as RackRow[]).map((r) => [r.id, r]));
 }
 
+/** Rack id -> its label, for a document's lines; this company's racks only.
+ *  A failed read is returned, not thrown, so a caller can show the lines without it. */
+export async function rackLabelsById(sb: any, companyId: number, rackIds: ReadonlyArray<string | null | undefined>): Promise<Map<string, string> | Error> {
+  try {
+    const racks = await readRacks(sb, companyId, [...new Set(rackIds.filter((x): x is string => !!x))]);
+    return new Map([...racks.values()].filter((r) => !!r.rack).map((r) => [r.id, r.rack as string]));
+  } catch (e) {
+    return e instanceof Error ? e : new Error(String(e));
+  }
+}
+
 async function readDocHistory(sb: any, companyId: number, docNo: string, reasons: string[]): Promise<RackMoveRow[]> {
   const { data, error } = await scopeToCompanyId(sb.from('warehouse_rack_movements')
     .select('movement_type, rack_id, item_code, variant_key, product_name, quantity, reason')
