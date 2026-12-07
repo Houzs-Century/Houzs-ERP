@@ -31,6 +31,7 @@ const EMPTY = { data: [] };
 const WAREHOUSES = { data: [{ id: 'W1', code: '2990S MINI PUCHONG', is_active: true }] };
 const NO_MAINT = { data: undefined };
 
+vi.mock('./ConsignmentSoldSection', () => ({ ConsignmentSoldSection: () => null }));
 vi.mock('../../vendor/scm/lib/purchase-consignment-order-queries', () => ({
   usePurchaseConsignmentOrderDetail: () => DETAIL,
   useUpdatePurchaseConsignmentOrderHeader: () => ({ mutateAsync: vi.fn(), isPending: false }),

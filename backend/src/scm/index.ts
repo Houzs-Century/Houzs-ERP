@@ -88,6 +88,7 @@ import { consignmentNotes } from "./routes/consignment-notes";
 import { consignmentReturns } from "./routes/consignment-returns";
 import { purchaseConsignmentOrders } from "./routes/purchase-consignment-orders";
 import { purchaseConsignmentReceives } from "./routes/purchase-consignment-receives";
+import { consignmentSold, pcReceiveSold, pcOrderSold, doConsignmentSource, soConsignmentSource } from "./routes/consignment-sold";
 import { purchaseConsignmentReturns } from "./routes/purchase-consignment-returns";
 import { inventory } from "./routes/inventory";
 import { inventoryAdjustments } from "./routes/inventory-adjustments";
@@ -326,6 +327,7 @@ scm.use("/mfg-sales-orders/*", scmAreaGuard("scm.sales.orders", {
    doc number in its path and is never reached — 「只开新单」 in one line of
    control flow. Switch + runbook: docs/migrated-so-lock.md. */
 scm.use("/mfg-sales-orders/*", migratedSoReadonly());
+scm.route("/mfg-sales-orders", soConsignmentSource);
 scm.route("/mfg-sales-orders", mfgSalesOrdersListEnrichment);
 scm.route("/mfg-sales-orders", salesOrderExports);
 // Cancellation needs a reason + TWO approvals (owner 2026-09-08). Request routes
@@ -394,6 +396,7 @@ scm.use(
    and SO guards: no approver has to be admitted past it, so a caller is asked
    who they are before they are asked why. The DO router itself is not edited. */
 scm.use("/delivery-orders-mfg/:id/status", cancelApprovalGuard("DO"));
+scm.route("/delivery-orders-mfg", doConsignmentSource);
 scm.route("/delivery-orders-mfg", deliveryOrderScanToken);
 scm.route("/delivery-orders-mfg", deliveryOrderItemPhotos);
 scm.route("/delivery-orders-mfg", deliveryOrderExports);
@@ -419,9 +422,13 @@ scm.route("/consignment-notes", consignmentNotes);
 scm.use("/consignment-returns/*", scmAreaGuard("scm.consignment.returns"));
 scm.route("/consignment-returns", consignmentReturns);
 scm.use("/purchase-consignment-orders/*", scmAreaGuard("scm.consignment.po_orders"));
+scm.route("/purchase-consignment-orders", pcOrderSold);
 scm.route("/purchase-consignment-orders", purchaseConsignmentOrders);
 scm.use("/purchase-consignment-receives/*", scmAreaGuard("scm.consignment.po_receives"));
+scm.route("/purchase-consignment-receives", pcReceiveSold);
 scm.route("/purchase-consignment-receives", purchaseConsignmentReceives);
+scm.use("/consignment-sold/*", scmAreaGuard("scm.consignment.po_receives"));
+scm.route("/consignment-sold", consignmentSold);
 scm.use("/purchase-consignment-returns/*", scmAreaGuard("scm.consignment.po_returns"));
 scm.route("/purchase-consignment-returns", purchaseConsignmentReturns);
 scm.use("/inventory/adjustments/*", scmAreaGuard("scm.warehouse.adjustments"));

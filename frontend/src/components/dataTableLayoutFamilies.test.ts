@@ -3,9 +3,9 @@ import { describe, expect, test } from "vitest";
 import { DATA_TABLE_LAYOUT_FAMILIES } from "./dataTableLayoutFamilies";
 
 describe("DataTable document-family layout manifest", () => {
-  test("contains exactly fourteen unique, stable document family identities", () => {
+  test("contains exactly sixteen unique, stable document family identities", () => {
     const keys = Object.values(DATA_TABLE_LAYOUT_FAMILIES);
-    expect(keys).toHaveLength(14);
+    expect(keys).toHaveLength(16);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys.every((key) => !/\d/.test(key))).toBe(true);
   });

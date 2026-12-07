@@ -1,4 +1,5 @@
 import { approveResultNotice, isPairHeld, pairWaitingText } from "../vendor/scm/lib/amendment-date-pair";
+import { ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
 import { ViewOriginalScan } from "../vendor/scm/components/ViewOriginalScan";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { formatDate } from "../lib/utils";
@@ -996,6 +997,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               <OrderMoneyPanel docNo={docNo} onOpenNewOrder={(copyFrom, picks) => onConvert?.({ copyFrom, picks })} />
             </div>
             <MobileSoDeliveryIssues docNo={docNo} />
+            <div className="mx-3 my-3"><ConsignmentSourceCard kind="so" id={docNo} /></div>
 
             <HistoryCard docNo={docNo} />
 

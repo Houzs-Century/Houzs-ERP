@@ -60,6 +60,7 @@ import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import styles from './SalesOrderDetail.module.css';
+import { ConsignmentSoldSection } from './ConsignmentSoldSection';
 import { DetailLoadFailure } from './DetailLoadFailure';
 import { PageHeader } from '../../components/Layout';
 import { PrintPreviewModal, usePrintPreview } from '../../components/scm-v2/PrintPreviewModal';
@@ -678,6 +679,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
           </div>
         </div>
       </section>
+      <ConsignmentSoldSection kind="receive" id={grn.id} />
     </div>
   );
 };

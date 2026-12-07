@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { ConsignmentSoldList, ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
 import { siCreditNotesSen, siDepositAppliedSen, siOutstandingSen } from "../vendor/scm/lib/si-outstanding";
 import { offersRecordPayment, piPaymentHint } from "./doc-payment";
 import { visibleFields, canOperateDeliveryOrders, canOperateSalesInvoices, canPostGoodsReceipts } from "../auth/salesAccess";
@@ -1406,6 +1407,10 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav }:
         {!!id && filesKind && <div style={{ marginTop: 13 }}><FlowDocFilesCard kind={filesKind} docId={id} status={s(header?.status) || null} /></div>}
       </div>
       {moduleKey === "delivery-orders-mfg" && id && <MobileDoDeliveryIssues doId={id} />}
+      {moduleKey === "delivery-orders-mfg" && id && <div className="mx-3 my-3"><ConsignmentSourceCard kind="do" id={id} /></div>}
+      {(moduleKey === "purchase-consignment-receives" || moduleKey === "purchase-consignment-orders") && id && (
+        <ConsignmentSoldList kind={moduleKey === "purchase-consignment-orders" ? "order" : "receive"} id={id} />
+      )}
       {moduleKey === "delivery-orders-mfg" && id && (
         <DoEarlierPodAttempts doId={id} docNo={s(header?.do_number) || `DO ${id.slice(0, 8)}`} />
       )}

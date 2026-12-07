@@ -1,4 +1,4 @@
-
+import { useConsignmentSoldRows, type ConsignmentSoldRow } from '../../vendor/scm/lib/consignment-sold-queries';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Edit3, Undo2 } from 'lucide-react';
@@ -47,7 +47,21 @@ type GrnRow = Record<string, unknown> & {
   has_children?: boolean;
 };
 
-const buildColumns = (): GridColumn<GrnRow>[] => [
+type SoldCounts = ReadonlyMap<string, { sold: number; toBill: number }>;
+
+const soldCountsOf = (rows: readonly ConsignmentSoldRow[]): SoldCounts => {
+  const m = new Map<string, { sold: number; toBill: number }>();
+  for (const r of rows) {
+    if (!r.receiveId) continue;
+    const cur = m.get(r.receiveId) ?? { sold: 0, toBill: 0 };
+    cur.sold += r.qtySold;
+    if (r.status === 'TO_BILL') cur.toBill += r.qtySold;
+    m.set(r.receiveId, cur);
+  }
+  return m;
+};
+
+const buildColumns = (sold: SoldCounts): GridColumn<GrnRow>[] => [
   {
     key: 'receive_number', label: 'Receive No.', width: 150, sortable: true,
     accessor: (g) => <span style={{ fontWeight: 700, color: 'var(--hz-c-primary)', fontVariantNumeric: 'tabular-nums' }} className={cancelledDocNoClass(g.status)}>{g.receive_number}</span>,
@@ -112,6 +126,23 @@ const buildColumns = (): GridColumn<GrnRow>[] => [
     exportValue: (g) => statusLabel('grn', g.status),
     groupValue: (g) => statusLabel('grn', g.status),
     sortFn: (a, b) => a.status.localeCompare(b.status),
+  },
+  {
+    key: 'sold_qty', label: 'Sold', width: 90, sortable: true, align: 'right', groupable: false,
+    accessor: (g) => sold.get(g.id)?.sold ?? 0,
+    searchValue: (g) => String(sold.get(g.id)?.sold ?? 0),
+    exportValue: (g) => sold.get(g.id)?.sold ?? 0,
+    sortFn: (a, b) => (sold.get(a.id)?.sold ?? 0) - (sold.get(b.id)?.sold ?? 0),
+  },
+  {
+    key: 'to_bill_qty', label: 'To Bill', width: 90, sortable: true, align: 'right', groupable: false,
+    accessor: (g) => {
+      const n = sold.get(g.id)?.toBill ?? 0;
+      return n > 0 ? <span style={{ fontWeight: 700, color: 'var(--hz-c-warning-text, #b45309)' }}>{n}</span> : 0;
+    },
+    searchValue: (g) => String(sold.get(g.id)?.toBill ?? 0),
+    exportValue: (g) => sold.get(g.id)?.toBill ?? 0,
+    sortFn: (a, b) => (sold.get(a.id)?.toBill ?? 0) - (sold.get(b.id)?.toBill ?? 0),
   },
 ];
 
@@ -350,7 +381,9 @@ export const PurchaseConsignmentReceives = () => {
     () => (statusChip === 'all' ? allRows : allRows.filter((g) => g.status === statusChip)),
     [allRows, statusChip],
   );
-  const columns = useMemo(() => buildColumns(), []);
+  const soldQ = useConsignmentSoldRows(true);
+  const soldCounts = useMemo(() => soldCountsOf(soldQ.data?.rows ?? []), [soldQ.data]);
+  const columns = useMemo(() => buildColumns(soldCounts), [soldCounts]);
 
   const doCancel = async (g: GrnRow) => {
     if (!(await askConfirm({

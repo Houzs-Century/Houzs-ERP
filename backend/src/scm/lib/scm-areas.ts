@@ -41,6 +41,7 @@ export const SCM_AREA_MOUNTS: ReadonlyArray<readonly [string, string]> = [
   ["/consignment-returns/*", "scm.consignment.returns"],
   ["/purchase-consignment-orders/*", "scm.consignment.po_orders"],
   ["/purchase-consignment-receives/*", "scm.consignment.po_receives"],
+  ["/consignment-sold/*", "scm.consignment.po_receives"],
   ["/purchase-consignment-returns/*", "scm.consignment.po_returns"],
   ["/inventory/adjustments/*", "scm.warehouse.adjustments"],
   ["/inventory/*", "scm.warehouse.inventory"],
