@@ -91,8 +91,8 @@ const run = async (hide) => {
   });
   if (s.__gaps?.length) throw new Error(`shim gaps: ${s.__gaps.join(" | ")}`);
   const m = new Map();
-  for (const sku of mrp.skus) for (const l of sku.lines) m.set(l.soItemId, { stock: l.stockQty, short: l.shortageQty, source: l.source, po: l.poNumber });
-  for (const x of mrp.sofaSets) m.set(x.soItemId, { stock: x.stockQty, short: x.shortageQty, source: x.shortageQty > 0 ? "shortage" : "stock", po: x.poNumber });
+  for (const sku of mrp.skus) for (const l of sku.lines) m.set(l.soItemId, { stock: Number(l.stockQty ?? 0), short: Number(l.shortageQty ?? 0), source: l.source, po: l.poNumber });
+  for (const x of mrp.sofaSets) m.set(x.soItemId, { stock: Number(x.stockQty ?? 0), short: Number(x.shortageQty ?? 0), source: x.shortageQty > 0 ? "shortage" : "stock", po: x.poNumber });
   return m;
 };
 let before, after;
@@ -104,7 +104,7 @@ notice(`engine ran twice in ${Math.round((Date.now() - t0) / 1000)}s`);
 const changed = [];
 for (const [id, a] of after) {
   const b = before.get(id) ?? { stock: 0, short: 0, source: "none", po: null };
-  if (a.stock !== b.stock || a.short !== b.short) changed.push({ id, a, b });
+  if (a.stock !== b.stock || a.short !== b.short || a.po !== b.po) changed.push({ id, a, b });
 }
 for (const [id, b] of before) if (!after.has(id)) changed.push({ id, a: { stock: 0, short: 0, source: "none", po: null }, b });
 const meta = changed.length === 0 ? [] : await sql`
@@ -119,7 +119,7 @@ const fromReady = changed.filter((c) => c.b.short === 0 && c.a.short > 0);
 notice(`3. sales-order lines whose cover changes: ${changed.length} · more stock ${gain.length} · less stock ${lose.length} · short -> fully covered ${toReady.length} · fully covered -> short ${fromReady.length}`);
 for (const c of changed.slice(0, SHOW)) {
   const m = byId.get(c.id) ?? {};
-  say(`   ${pad(m.doc_no, 14)} ln ${pad(m.line_no, 3)} ${pad(m.item_code, 18)} qty ${pad(m.qty, 3)} stored ${pad(m.stored, 10)} stock ${c.b.stock}->${c.a.stock} short ${c.b.short}->${c.a.short} (${c.b.source}->${c.a.source})`);
+  say(`   ${pad(m.doc_no, 14)} ln ${pad(m.line_no, 3)} ${pad(m.item_code, 18)} qty ${pad(m.qty, 3)} stored ${pad(m.stored, 10)} stock ${c.b.stock}->${c.a.stock} short ${c.b.short}->${c.a.short} (${c.b.source}->${c.a.source}) po ${c.b.po ?? '-'}->${c.a.po ?? '-'}`);
 }
 
 notice("READ-ONLY — nothing was written.");
