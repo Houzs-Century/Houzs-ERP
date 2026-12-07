@@ -308,6 +308,9 @@ export interface KpiUnit {
   lineTotalSen: number;
   fabricAddonUnitSen: number;
   specialSurchargeUnitSen: number;
+  /** Per-ITEM price of each add-on (code -> sen). Set only for the POS My orders
+   *  tile, which applies 2990's rules (scm/lib/pos-kpi-split.ts). */
+  specialPriceUnitSen?: Record<string, number>;
 }
 
 const flagMatchesUnit = (
