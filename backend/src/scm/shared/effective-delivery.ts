@@ -116,15 +116,16 @@ export type StockClaimOrder = {
   processing_date?: string | Date | null;
 };
 
-/** Sort key for who claims stock first, both companies (owner 2026-12-05): an SO whose
- *  Delivery Date falls on or before `jumpUntil` (today + 7) goes first, by that date; every
- *  other SO queues by its Sales Exemption date; ties go to the earlier processing date.
- *  Neither date is ever rewritten. Null when the SO carries no date at all. */
+/** Sort key for who claims stock first, both companies (owner 2026-12-05, revised 2026-12-07):
+ *  an SO whose Delivery Date falls on or before `jumpUntil` (today + 7) goes first, by that
+ *  date; every other SO queues by its Delivery Date when it has one, else by its Sales
+ *  Exemption date; ties go to the earlier processing date. Neither date is ever rewritten.
+ *  Null when the SO carries no date at all. */
 export function stockClaimKey(o: StockClaimOrder, jumpUntil: string): string | null {
   const delivery = dayOf(o.amended_delivery_date);
   const exemption = dayOf(o.sales_exemption_expiry) ?? dayOf(o.customer_delivery_date);
   const processing = dayOf(o.processing_date) ?? '9999-12-31';
   if (delivery !== null && delivery <= jumpUntil) return `0|${delivery}|${processing}`;
-  const queueDate = exemption ?? delivery;
+  const queueDate = delivery ?? exemption;
   return queueDate === null ? null : `1|${queueDate}|${processing}`;
 }
