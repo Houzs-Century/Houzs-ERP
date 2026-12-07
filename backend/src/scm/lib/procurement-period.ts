@@ -13,6 +13,8 @@
      and how early the goods actually arrive before the customer needs them.
      The days we could order later come from that real slack, not from the
      MRP setting. */
+import { canonicalVariantKey } from '../shared';
+import { isHardBoundLine } from './so-stock-allocation';
 import { daysBetween, overdueBucket, percentile, OVERDUE_BUCKETS, type OverdueBucket, type ProcurementCategory } from './procurement-overview';
 
 export interface PLine {
@@ -240,7 +242,14 @@ export function fillStockAgainstDemand<R extends { itemCode: string; variantKey:
  *       warehouse and service already cover is dead, since it would never ship.
  *  No days of outflow come off. `shown`: the locations picked; they are shown
  *  after the matching, so the locations add up to All. */
-export function deadStock(allRows: StockRow[], today: string, demand: Map<string, OpenDemand>, shown: (r: StockRow) => boolean) {
+/** Blank variant on an item whose lines carry one (company 1's hard-bound
+ *  categories): no order can bind it until staff key the variant. */
+export function lacksVariant(category: string | null | undefined, itemCode: string, variantKey: string): boolean {
+  return canonicalVariantKey(variantKey) === '' && isHardBoundLine(String(category ?? '').toLowerCase(), itemCode);
+}
+
+/** `markNoVariant`: flag dead rows lacksVariant() names (company 1 only, owner 2026-12-02). */
+export function deadStock(allRows: StockRow[], today: string, demand: Map<string, OpenDemand>, shown: (r: StockRow) => boolean, markNoVariant: boolean) {
   const rows = allRows.filter(shown);
   const idleOf = (r: StockRow) => { const d = r.lastOut ?? r.firstMove; return d ? daysBetween(d, today) : null; };
   const keyOf = (r: StockRow) => `${r.itemCode}|${r.variantKey}`;
@@ -287,7 +296,7 @@ export function deadStock(allRows: StockRow[], today: string, demand: Map<string
     byCategory: by((r) => r.category), byWarehouse: by((r) => r.warehouse),
     top: deadRows.map((r) => {
       const info = itemInfo.get(keyOf(r))!;
-      return { ...r, qty: dead.get(r) ?? 0, onHand: r.qty, valueSen: deadSen(r), idleDays: idleOf(r),
+      return { ...r, qty: dead.get(r) ?? 0, onHand: r.qty, valueSen: deadSen(r), idleDays: idleOf(r), noVariant: markNoVariant && lacksVariant(r.category, r.itemCode, r.variantKey),
         poolOnHand: info.onHand, scheduled: info.scheduled, unscheduled: info.unscheduled, byKind: info.byKind };
     }).sort((a, b) => b.valueSen - a.valueSen),
     // Every row (owner 2026-10-31: list them all, sort, export); the page's route sends the first 50.
