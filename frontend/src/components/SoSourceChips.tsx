@@ -35,6 +35,8 @@ export type ReadySourceChip = {
   qty: number;
   kind: "po" | "adjustment";
   doc?: string | null;
+  /** A batch label typed on the stock adjustment (PO-SAD-001); `doc` is then the adjustment line. */
+  label?: string | null;
 };
 
 export type SoLineSourceFields = {
@@ -222,11 +224,12 @@ export function SoSourceChips({
       ))}
       {readyDocChips.map((r) => (
         <span
-          key={`d-${r.doc}`}
-          title={`READY — stock that entered with no purchase order, on ${r.doc}. A live FIFO projection; the Delivery Order decides the actual batch.`}
+          key={`d-${r.label ?? ""}-${r.doc}`}
+          title={`READY — stock that entered with no purchase order, on ${r.doc}${r.label ? ` (batch ${r.label})` : ""}. A live FIFO projection; the Delivery Order decides the actual batch.`}
           className={floatingChipBase}
         >
-          {r.doc}
+          {r.label ?? r.doc}
+          {r.label && <span className="font-normal text-ink-muted">{` · ${r.doc}`}</span>}
           {showDeliveredQty(r.qty, readyChips.length + shippedPos.length) && (
             <span className="text-ink-muted">{` x${r.qty}`}</span>
           )}

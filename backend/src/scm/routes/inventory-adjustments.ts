@@ -42,7 +42,7 @@ import { resolveForcedUnitCostSen, type LotCostRow } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
 import { recomputeAllocationAfterSave } from '../lib/stock-allocation-job';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
-import { activeCompanyId, requireActiveCompanyId, companyDocPrefix, NOT_THIS_COMPANY } from '../lib/companyScope';
+import { activeCompanyId, requireActiveCompanyId, companyDocPrefix, docPrefixForCode, BASE_COMPANY_CODE, MIRRORED_COMPANY_CODE, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { resolveIncreaseKeys } from '../lib/stock-bucket-key';
 import { assertWarehouseInCompany } from '../lib/ref-in-company';
 import { recordEntityAudit, compactChanges, fieldChange, assertAuditWritable, auditUnavailableBody } from '../lib/entity-audit';
@@ -55,6 +55,7 @@ import { linesUnreadableBody } from '../lib/failed-read-refusal';
 import {
   linesFromBody,
   parseAdjustmentLines,
+  foreignBatchError,
   bucketDeltas,
   bucketKeyOf,
   bucketLabel,
@@ -163,7 +164,9 @@ async function performerStaffId(c: Ctx & { get(k: 'houzsUser'): unknown; get(k: 
 
 type MovementRow = Record<string, unknown> & { movement_type: 'ADJUSTMENT'; warehouse_id: string; item_code: string; variant_key: string; qty: number };
 
-async function rackRefusal(c: Ctx, companyId: number, warehouseId: string, lines: readonly AdjustmentLine[]): Promise<{ error: string; message: string } | null> {
+async function lineRefusal(c: Ctx, companyId: number, warehouseId: string, lines: readonly AdjustmentLine[]): Promise<{ error: string; message: string } | null> {
+  const foreign = foreignBatchError(lines, companyDocPrefix(c), [BASE_COMPANY_CODE, MIRRORED_COMPANY_CODE].map(docPrefixForCode));
+  if (foreign) return { error: 'batch_other_company', message: foreign };
   const bad = await racksNotInWarehouse(c.get('supabase'), companyId, warehouseId, lines.map((l) => l.rack_id));
   if (bad instanceof Error) return { error: 'rack_check_failed', message: `Could not check the racks: ${bad.message}` };
   return bad.length > 0 ? { error: 'rack_not_in_warehouse', message: 'A line names a rack that is not in this warehouse. Pick the rack again.' } : null;
@@ -273,8 +276,8 @@ inventoryAdjustments.post('/', async (c) => {
   const whCheck = await assertWarehouseInCompany(c.get('supabase'), warehouseId, co.companyId);
   if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
   await resolveIncreaseKeys(c.get('supabase'), co.companyId, warehouseId, lines);
-  const rackBad = await rackRefusal(c, co.companyId, warehouseId, lines);
-  if (rackBad) return c.json(rackBad, 400);
+  const lineBad = await lineRefusal(c, co.companyId, warehouseId, lines);
+  if (lineBad) return c.json(lineBad, 400);
 
   const pooling: Pooling = stampsDocBatch(co.companyId) ? null : false;
   const deltas = bucketDeltas([], lines);
@@ -433,8 +436,8 @@ inventoryAdjustments.patch('/:id', async (c) => {
     const parsed = parseAdjustmentLines(raw);
     if (!parsed.ok) return c.json({ error: parsed.error, message: parsed.message }, 400);
     lines = parsed.lines;
-    const rackBad = await rackRefusal(c, co.companyId, header.warehouse_id, lines);
-    if (rackBad) return c.json(rackBad, 400);
+    const lineBad = await lineRefusal(c, co.companyId, header.warehouse_id, lines);
+    if (lineBad) return c.json(lineBad, 400);
 
     const { data: ol, error: olErr } = await db.from('stock_adjustment_lines', CENTRALISED(
       'the company-scoped header read above is the gate; these are that document\'s own lines',

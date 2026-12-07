@@ -91,6 +91,12 @@ const CHEVRON_STYLE: CSSProperties = {
   color: "var(--hz-c-ink-muted, #767b6e)",
 };
 
+/** The width of a list that fits its options: at least the field, at most what is left of the viewport. */
+export function fitMenuStyle(fieldWidth: number, left: number): CSSProperties {
+  const room = Math.max(fieldWidth, (typeof window === "undefined" ? 1024 : window.innerWidth) - left - 8);
+  return { width: "max-content", minWidth: fieldWidth, maxWidth: room, boxSizing: "border-box" };
+}
+
 /** The input's inline style: room for the chevron (and a full-width field, so the
  *  chevron sits on the input's edge, not the cell's), and the invalid border. */
 export function selectInputStyle(chevron: boolean, invalid: boolean): CSSProperties | undefined {
@@ -112,6 +118,7 @@ export function SearchableSelect({
   title,
   renderOption,
   chevron = false,
+  fitMenu = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -124,6 +131,8 @@ export function SearchableSelect({
   title?: string;
   renderOption?: (option: SearchableSelectOption, query: string) => ReactNode;
   chevron?: boolean;
+  /** The open list grows to its longest option (never narrower than the field), so a narrow cell does not cut the options. */
+  fitMenu?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -260,6 +269,7 @@ export function SearchableSelect({
             id={listId}
             style={{
               ...anchoredPanelStyle(menuPos),
+              ...(fitMenu ? fitMenuStyle(menuPos.width, menuPos.left) : {}),
               overflowY: "auto",
               margin: 0,
               padding: 4,

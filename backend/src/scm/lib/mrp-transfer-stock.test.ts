@@ -26,6 +26,22 @@ describe('stockLabel: which stock a lot is', () => {
     expect(stockLabel({ batchNo: 'HC-PO-2610-118', sourceDocType: 'STOCK_TRANSFER', sourceDocNo: 'HC-ST-2612-004',
       origin: { docType: 'GRN', docNo: 'HC-GRN-1', batchNo: 'HC-PO-2610-118', via: ['HC-ST-2612-004'] } })).toBe('HC-PO-2610-118');
   });
+
+  it('a stock adjustment batch reads as its PO when it is one, else as a label with the adjustment', () => {
+    const sa = { sourceDocType: 'ADJUSTMENT', sourceDocNo: 'HC-SA-2612-269' };
+    expect(stockLabel({ ...sa, batchNo: 'PO-SAD-001', origin: { docType: 'ADJUSTMENT', docNo: 'HC-SA-2612-269', batchNo: 'PO-SAD-001', via: [] } }))
+      .toBe('PO-SAD-001 · Stock Adjustment HC-SA-2612-269');
+    expect(stockLabel({ ...sa, batchNo: 'HC-PO-2610-118', origin: { docType: 'ADJUSTMENT', docNo: 'HC-SA-2612-269', batchNo: 'HC-PO-2610-118', via: [], batchIsPo: true } }))
+      .toBe('HC-PO-2610-118');
+    expect(stockLabel({ ...sa, batchNo: 'HC-PO-2699-999' })).toBe('HC-PO-2699-999 · Stock Adjustment HC-SA-2612-269');
+    expect(stockLabel({ ...sa, batchNo: 'HC-PCR-2611-003' })).toBe('HC-PCR-2611-003');
+    expect(stockLabel({ ...sa, batchNo: 'PO-SAD-001', origin: { docType: 'ADJUSTMENT', docNo: 'HC-SA-2612-269', batchNo: 'PO-SAD-001', via: [], docLineRef: 'HC-SA-2612-269-002' } }))
+      .toBe('PO-SAD-001 · Stock Adjustment HC-SA-2612-269-002');
+    expect(stockLabel({ ...sa, batchNo: 'HC-SA-2612-269', origin: { docType: 'ADJUSTMENT', docNo: 'HC-SA-2612-269', batchNo: 'HC-SA-2612-269', via: [], docLineRef: 'HC-SA-2612-269-001' } }))
+      .toBe('No PO (stock adjustment HC-SA-2612-269-001)');
+    expect(stockLabel({ batchNo: 'LOT 4', sourceDocType: 'STOCK_TRANSFER', sourceDocNo: 'HC-ST-1',
+      origin: { docType: 'ADJUSTMENT', docNo: 'HC-SA-2612-269', batchNo: 'LOT 4', via: ['HC-ST-1'] } })).toBe('LOT 4 · Stock Adjustment HC-SA-2612-269');
+  });
 });
 
 const racks: TransferRacks = {

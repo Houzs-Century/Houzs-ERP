@@ -16,6 +16,7 @@ import type { MrpResult, MrpStockBind } from '../routes/mrp';
 import { docBatchKind, poOfBatch } from './stock-source-doc';
 import { resolveDoLineRacks, suggestedRack, type DoLineRacks } from './do-line-racks';
 import type { PlannerLot } from './mrp-transfer-plan';
+import { adjustmentBatchLabel, adjustmentLabelOf } from './stock-lot-origin';
 
 export type TransferStockRow = {
   label: string;
@@ -50,17 +51,29 @@ const NO_PO_KIND: Record<string, string> = {
  *  (through any stock transfer, when its origin is known), else its own document. */
 export function stockLabel(lot: Pick<PlannerLot, 'batchNo' | 'sourceDocType' | 'sourceDocNo' | 'origin'>): string {
   if (lot.origin && lot.origin.via.length > 0) {
-    return stockLabel({ batchNo: lot.origin.batchNo, sourceDocType: lot.origin.docType, sourceDocNo: lot.origin.docNo, origin: null });
+    return stockLabel({
+      batchNo: lot.origin.batchNo, sourceDocType: lot.origin.docType, sourceDocNo: lot.origin.docNo,
+      origin: { ...lot.origin, via: [] },
+    });
   }
+  const type = (lot.sourceDocType ?? '').toUpperCase();
+  const docNo = (lot.sourceDocNo ?? '').trim();
+  const saRef = type === 'ADJUSTMENT' ? lot.origin?.docLineRef ?? null : null;
+  const typed = adjustmentLabelBatch(lot);
+  if (typed) return adjustmentBatchLabel(typed, saRef ?? (docNo || null));
   const po = poOfBatch(lot.batchNo);
   if (po) return po;
   const docKind = docBatchKind(lot.batchNo);
-  if (docKind) return `No PO (${NO_PO_KIND[docKind]} ${lot.batchNo!.trim()})`;
-  const type = (lot.sourceDocType ?? '').toUpperCase();
-  const docNo = (lot.sourceDocNo ?? '').trim();
+  if (docKind) return `No PO (${NO_PO_KIND[docKind]} ${saRef ?? lot.batchNo!.trim()})`;
   if (type === 'AC_CUTOVER' || docNo.startsWith('AC-BAL')) return 'No PO (AutoCount opening)';
   const kind = NO_PO_KIND[type] ?? (type ? type.toLowerCase().replace(/_/g, ' ') : 'unknown source');
-  return docNo ? `No PO (${kind} ${docNo})` : `No PO (${kind})`;
+  const shown = saRef ?? docNo;
+  return shown ? `No PO (${kind} ${shown})` : `No PO (${kind})`;
+}
+
+/** PURE. A lot's typed stock adjustment batch that is a label, not a document (adjustmentLabelOf). */
+export function adjustmentLabelBatch(lot: Pick<PlannerLot, 'batchNo' | 'sourceDocType' | 'sourceDocNo' | 'origin'>): string | null {
+  return adjustmentLabelOf({ docType: lot.sourceDocType, docNo: lot.sourceDocNo, batchNo: lot.batchNo, batchIsPo: lot.origin?.batchIsPo });
 }
 
 const bindKey = (wh: string | null, code: string, vk: string, batch: string): string =>
@@ -109,7 +122,7 @@ export function stockRowsOf(
     const k = `${label}|${r.racks.join(',')}|${r.guess}`;
     const held = l.batchNo ? heldFor.get(bindKey(l.warehouseId, l.itemCode, l.variantKey, l.batchNo)) ?? [] : [];
     const row = by.get(k) ?? {
-      label, poNumber: poOfBatch(l.batchNo), batchNo: l.batchNo, sourceDocType: l.sourceDocType, sourceDocNo: l.sourceDocNo,
+      label, poNumber: adjustmentLabelBatch(l) ? null : poOfBatch(l.batchNo), batchNo: l.batchNo, sourceDocType: l.sourceDocType, sourceDocNo: l.sourceDocNo,
       racks: r.racks, rackGuess: r.guess, onHand: 0, free: 0, heldFor: [], via: [],
     };
     row.via = [...new Set([...row.via, ...(l.origin?.via ?? [])])].sort();

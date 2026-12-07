@@ -166,7 +166,7 @@ export function SourcePosRowMobile({
   /** Owner 2026-12-02: the document chain behind the goods; replaces the bare PO chips and "STOCK ADJ". */
   chains?: SourceChain[];
   nav?: FlowNav;
-  ready?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null }>;
+  ready?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null; label?: string | null }>;
   raised?: string[];
   label?: string;
   incoming?: { po: string; eta: string | null } | null;
@@ -220,11 +220,12 @@ export function SourcePosRowMobile({
       ))}
       {readyDoc.map((r) => (
         <span
-          key={`d-${r.doc}`}
+          key={`d-${r.label ?? ""}-${r.doc}`}
           style={floatingChip}
-          title={`READY — stock that entered with no purchase order, on ${r.doc}. A live FIFO projection; the Delivery Order decides the actual batch.`}
+          title={`READY — stock that entered with no purchase order, on ${r.doc}${r.label ? ` (batch ${r.label})` : ""}. A live FIFO projection; the Delivery Order decides the actual batch.`}
         >
-          {r.doc}
+          {r.label ?? r.doc}
+          {r.label ? <span style={{ fontWeight: 400, opacity: 0.75 }}>{` · ${r.doc}`}</span> : null}
           {(chipCount > 1 || r.qty > 1) ? ` x${r.qty}` : ""}
         </span>
       ))}

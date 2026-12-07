@@ -102,3 +102,22 @@ describe('coverageStateOf maps a query to the three states', () => {
     expect(coverageStateOf({ isLoading: false })).toBe('ready');
   });
 });
+
+describe('a READY line on stock adjustment stock names the adjustment line (owner 2026-12-08)', () => {
+  test('the line ref alone, or the typed batch label first with the line ref after it', () => {
+    const { container } = render(
+      <SoSourceChips
+        line={{
+          stock_state: 'stock',
+          ready_source_pos: [
+            { po: null, qty: 1, kind: 'adjustment', doc: 'HC-SA-2612-269-001' },
+            { po: null, qty: 1, kind: 'adjustment', doc: 'HC-SA-2612-269-003', label: 'PO-SAD-001' },
+          ],
+        }}
+        coverage="ready"
+      />,
+    );
+    expect(screen.getByText('HC-SA-2612-269-001')).toBeTruthy();
+    expect(container.textContent).toContain('PO-SAD-001 · HC-SA-2612-269-003');
+  });
+});
