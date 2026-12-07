@@ -84,7 +84,7 @@ type TransferHeaderFixture = {
 };
 type TransferLineFixture = {
   item_code: string; product_name: string | null; qty: number;
-  notes: string | null; variant_key: string;
+  notes: string | null; variant_key: string; rack_label?: string | null;
 };
 
 const TRANSFER_HEADER: TransferHeaderFixture = {
