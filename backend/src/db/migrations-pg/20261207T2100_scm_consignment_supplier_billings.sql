@@ -1,4 +1,4 @@
--- 20261207T1900_scm_consignment_supplier_billings.sql
+-- 20261207T2100_scm_consignment_supplier_billings.sql
 --
 -- WHY. Supplier-owned consignment goods (PC Order -> PC Receive) are sold on a
 -- Sales Order and shipped on a Delivery Order. The business then asks the
