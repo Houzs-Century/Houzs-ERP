@@ -103,8 +103,9 @@ import { releaseSlicesOfDeadSoLines } from './release-so-po-allocations';
 /* HC-0150 (Sim, 2026-10-23): Dining binds too - 「normally this one in one out,
    seldom have keep stock」. One code (AN-DINING LEG) covers many models whose
    model lives only in free text, so pooled stock of one model covered an order
-   for another. Lines migrated from AutoCount before the DINING category existed
-   still carry `others` and keep pooling. */
+   for another. Owner 2026-12-07: every dining line binds, migrated ones too;
+   lines that still carry `others` from before the DINING category existed are
+   restamped by scripts/restamp-dining-line-group.mjs. */
 export const HARD_BOUND_GROUPS: ReadonlySet<string> = new Set(['bedframe', 'sofa', 'fabric_accessory', 'dining']);
 
 export function isHardBoundLine(
