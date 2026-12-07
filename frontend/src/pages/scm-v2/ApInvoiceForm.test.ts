@@ -3,7 +3,7 @@
    invoice — pre-ticked; the flag rides the submit only when ticked. */
 
 import { describe, expect, test } from 'vitest';
-import { dueFromTerms, emptyApForm, formFromExtraction, formFromRequest, isProvisional, toSubmit } from './ApInvoiceForm';
+import { dueFromTerms, emptyApForm, formFromExtraction, formFromRequest, isProvisional, scanNoteFor, toSubmit } from './ApInvoiceForm';
 import type { BillExtraction } from '../../vendor/scm/lib/payment-voucher-queries';
 
 const read = (documentKind: BillExtraction['documentKind']): BillExtraction => ({
@@ -40,6 +40,21 @@ test('a request answered with its bill read opens on read lines; without a bill,
   expect(formFromRequest(r, bill, null).readLines).toBe(true);
   expect(formFromRequest(r, undefined, null).readLines).toBe(false);
   expect(formFromRequest(r, { index: 0, ok: false, reason: 'unreadable' }, null).readLines).toBe(false);
+});
+
+/* 越学越会认 (owner 2026-12-07): the name read off the bill rides the save, so the server remembers the supplier picked for it. */
+test('the name read off the bill rides the submit, and only after a read; the note says why a supplier was named', () => {
+  const filled = { ...emptyApForm(), ...formFromExtraction({ ...read('invoice'), vendorName: ' MLE Events Sdn Bhd ' }, null, null), supplierId: 'sup-1' };
+  expect(filled.printedName).toBe('MLE Events Sdn Bhd');
+  expect(toSubmit(filled)).toMatchObject({ printedName: 'MLE Events Sdn Bhd' });
+  expect(toSubmit({ ...filled, printedName: null })).not.toHaveProperty('printedName');
+  expect(toSubmit(emptyApForm())).not.toHaveProperty('printedName');
+  expect(formFromExtraction({ ...read('invoice'), vendorName: null }, null, null).printedName).toBeNull();
+  const note = (confidence: 'learned' | 'reg_no' | 'exact') =>
+    scanNoteFor({ extraction: read('invoice'), supplierMatch: { name: 'MLE EVENTS', confidence }, memory: null });
+  expect(note('learned')).toContain('Looks like supplier MLE EVENTS — the supplier you picked for this printed name before.');
+  expect(note('reg_no')).toContain('Looks like supplier MLE EVENTS — its registration number matches.');
+  expect(note('exact')).toContain('Looks like supplier MLE EVENTS.');
 });
 
 describe('the due date from the terms', () => {
