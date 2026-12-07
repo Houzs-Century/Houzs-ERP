@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { parseSoListFilters, serializeSoListFilters, SO_FILTER_FIELDS } from './so-list-filter-model';
+import { parseSoListFilters, serializeSoListFilters, SO_FILTER_FIELDS, soCategoryBucket } from './so-list-filter-model';
 
 describe('the two copies of the SO list filter model are the same file', () => {
   test('backend/src/scm/shared/so-list-filter-model.ts is byte-identical to this one', () => {
@@ -15,5 +15,11 @@ describe('the two copies of the SO list filter model are the same file', () => {
     expect(SO_FILTER_FIELDS.length).toBeGreaterThan(10);
     const rows = parseSoListFilters(['createdBy:me', 'balance:gt:100']).filters;
     expect(serializeSoListFilters(rows)).toEqual(['createdBy:me', 'balance:gt:100']);
+  });
+});
+
+describe('Item category filter offers Dining (owner 2026-12-07)', () => {
+  test('maps the Dining choice to the DINING bucket scm.so_line_categories returns', () => {
+    expect(soCategoryBucket('dining')).toBe('DINING');
   });
 });
