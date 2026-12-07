@@ -197,7 +197,8 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   blank re-mark keeps the remark that is there.
 - Vendor memory (`scm.acc_vendor_memory`) only learns from what the operator
   actually **saved**, never from a model guess; AP payments teach nothing
-  (their one line is fixed by role).
+  (their one line is fixed by role). It is a read line's last fallback: the
+  vendor's own saved lines come first (accounting.md, OCR pre-fill).
 - Numbering: a new voucher mints on a per-company **Draft series**
   (`{co}Draft-YYMM-NNN`); the **formal** number
   (`{co}{bankLetter}PV-YYMM-NNN`, or fixed `{co}CPV-...` for cash) mints only
@@ -224,7 +225,7 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   `backend/src/scm/lib/fx.ts`, `backend/src/scm/lib/fx-guard.ts`,
   `backend/src/scm/lib/doc-no.ts`, `backend/src/scm/lib/pv-refund.ts` —
   settlement, costing cascade, FX helpers, numbering, refund rules.
-- `backend/src/acc/bill-extract.ts` — OCR extraction.
+- `backend/src/acc/bill-extract.ts` — OCR extraction; `acc/line-account-memory.ts` — a read line's account.
 - `frontend/src/pages/scm-v2/PaymentRequests.tsx` (申请付款; `?open=<id>` opens
   one) over `PaymentRequestForm.tsx` (the request form — also opened from a
   PMS CONTRACT row with the row's files as the bill).

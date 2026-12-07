@@ -69,6 +69,7 @@ import { pvCanEdit, pvCanPrepare, pvCanCheck, pvCanApprove, pvCanReject, pvCanWi
 import { finishPostedVoucher, finishCancelledVoucher } from './payment-vouchers-finish';
 import { normalizeVendor } from '../../acc/bill-extract';
 import { extractBillsHandler, splitPdfHandler, enqueueBillReadsHandler, pollBillReadsHandler } from './pv-extract';
+import { lineAccountsHandler } from './pv-line-accounts';
 import { HEADER, SUPPLIER_EMBED, journalNumbers, listPaymentVouchersHandler } from './payment-vouchers-list';
 import { describeVouchers, payToFields, payToUpdates, PAY_TO_AUDIT_FIELDS } from './payment-vouchers-describe';
 import { paymentListingHandler } from './payment-vouchers-listing';
@@ -1336,6 +1337,7 @@ paymentVouchers.post('/extract', extractBillsHandler);
 paymentVouchers.post('/extract/enqueue', enqueueBillReadsHandler);
 paymentVouchers.get('/extract/jobs', pollBillReadsHandler);
 paymentVouchers.post('/split-pdf', splitPdfHandler);
+paymentVouchers.post('/line-accounts', lineAccountsHandler);
 
 async function reversePvAccounting(
   sb: any,

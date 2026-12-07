@@ -12,6 +12,7 @@ import { useIdempotencyKey } from '../../lib/idempotency';
 import { useAccounts, useAccountRoles, postableAccounts, type Account } from '../../vendor/scm/lib/accounting-queries';
 import { useSaveHotkey, SAVE_HOTKEY_HINT } from '../../vendor/scm/lib/use-save-hotkey';
 import { upperFill } from '../../vendor/scm/lib/ocr-fill';
+import { useLineAccountSuggestions } from '../../vendor/scm/lib/line-account-suggest';
 import { useSupplierOpenPurchaseInvoices } from '../../vendor/scm/lib/purchase-invoice-queries';
 import { useApInvoices } from '../../vendor/scm/lib/ap-invoice-queries';
 import { useSuppliers, useSupplierDetail } from '../../vendor/scm/lib/suppliers-queries';
@@ -191,7 +192,7 @@ export const PaymentVoucherNew = () => {
          the bill number is in Bill no.; the operator types what it is for. */
       drafts.push({ ...newLine(), description: upperFill('As per bill') ?? '', amountSen: ex.totalSen, debitAccountCode: rememberedAccount });
     }
-    if (drafts.length > 0) setLines(drafts);
+    if (drafts.length > 0) { setLines(drafts); accountSuggest.filled(drafts.map((l) => l.rid)); }
   };
   useEffect(() => {
     const st = location.state as { billPrefill?: { extraction: BillExtraction; lines?: Array<{ description: string | null; amountSen: number | null }>; memory?: VendorMemory | null; eventSuggestions?: EventSuggestion[] } } | null;
@@ -222,7 +223,7 @@ export const PaymentVoucherNew = () => {
         'Read — check every figure before saving.',
         bill.supplierMatch ? `Looks like supplier ${bill.supplierMatch.name}.` : null,
         bill.memory?.debitAccountCode
-          ? `Account ${bill.memory.debitAccountCode} filled from your last ${bill.memory.payeeName ?? 'same-vendor'} voucher — check it.`
+          ? `Accounts filled from your past ${bill.memory.payeeName ?? 'same-vendor'} bills — check each line.`
           : null,
         bill.extraction.totalSen == null ? 'The TOTAL was not readable — enter it yourself.' : null,
         'Nothing is saved until you press Save.',
@@ -236,6 +237,12 @@ export const PaymentVoucherNew = () => {
   const [myrPaidSen, setMyrPaidSen]               = useState<number | null>(null);
   const [currencyOverride, setCurrencyOverride]   = useState<string | null>(null);
   const [lines, setLines]                         = useState<DraftLine[]>([newLine()]);
+  const accountSuggest = useLineAccountSuggestions<string>(
+    !isAp && !isRefund && !isTransfer && !searchParams.get('copyFrom') ? { supplierId: null, payeeName } : null,
+    lines,
+    (byRid) => setLines((prev) => prev.map((l) => { const a = byRid.get(l.rid); return a ? { ...l, debitAccountCode: a } : l; })),
+    [],
+  );
   const [defaultEvent, setDefaultEvent]           = useState<number | null>(null);
   const [dialog, setDialog] = useState<{ title: string; body: string; goTo?: string; goLabel?: string } | null>(null);
   const [refundType, setRefundType]         = useState<'SO' | 'SI'>('SO');
@@ -385,7 +392,7 @@ export const PaymentVoucherNew = () => {
       const read = ex.lines
         .filter((l) => l.amountSen != null && l.amountSen > 0)
         .map((l) => ({ ...newLine(), description: upperFill(l.description) ?? '', amountSen: l.amountSen!, debitAccountCode: account, projectId: r.project_id }));
-      if (read.length > 0) setLines(read);
+      if (read.length > 0) { setLines(read); accountSuggest.filled(read.map((l) => l.rid)); }
       else if (account) setLines((prev) => prev.map((l) => ({ ...l, debitAccountCode: l.debitAccountCode || account })));
       /* The bill's number and date go to their own fields, not the Remark (owner 2026-11-09). */
       takeBillPair(ex.invoiceNumber, ex.invoiceDate);
@@ -395,7 +402,7 @@ export const PaymentVoucherNew = () => {
         asked,
         'Its bill was read — check every figure before saving.',
         ex.totalSen != null && ex.totalSen !== r.amount_sen ? `The bill reads ${fmtSen(ex.totalSen)} but ${who} asked for ${fmtSen(r.amount_sen)} — check which is right.` : null,
-        account ? `Account ${account} filled from your last ${bill.memory?.payeeName ?? 'same-vendor'} voucher — check it.` : null,
+        account ? `Accounts filled from your past ${bill.memory?.payeeName ?? 'same-vendor'} bills — check each line.` : null,
         ex.totalSen == null ? 'The TOTAL was not readable — check the amount yourself.' : null,
       ].filter(Boolean).join(' '));
     })();
@@ -1046,7 +1053,7 @@ export const PaymentVoucherNew = () => {
                   <AccountSelect
                     accounts={accounts}
                     value={l.debitAccountCode}
-                    onChange={(v) => setLine(l.rid, { debitAccountCode: v })}
+                    onChange={(v) => { accountSuggest.picked(l.rid); setLine(l.rid, { debitAccountCode: v }); }}
                     className={styles.fieldInput}
                     placeholder={accountsQ.isLoading ? 'Loading accounts…' : '— Expense / charge account —'}
                   />

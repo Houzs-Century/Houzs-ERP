@@ -42,6 +42,22 @@ vi.mock('../../vendor/scm/lib/payment-voucher-queries', () => ({
     { id: 1, supplier_id: 'sup-1', pv_id: 'pv-old', pv_number: 'PV-2608-777', amount_sen: 80000, applied_sen: 30000, remaining_sen: 50000, created_at: '2026-08-20' },
   ], totalRemainingSen: 50000 }, isLoading: false }),
 }));
+/* The accounts the payee's past bills give each read line (owner 2026-12-07,
+   先改科目) — answered only when a test sets it; every other call is refused
+   as an unsigned-in session would be. */
+type LineAccountAsk = { supplierId: string | null; payeeName: string | null; descriptions: Array<string | null> };
+const lineAccountAsks: LineAccountAsk[] = [];
+let lineAccountAnswer: Array<string | null> | null = null;
+vi.mock('../../vendor/scm/lib/authed-fetch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../vendor/scm/lib/authed-fetch')>()),
+  authedFetch: async (path: string, init?: RequestInit) => {
+    if (path === '/payment-vouchers/line-accounts' && lineAccountAnswer) {
+      lineAccountAsks.push(JSON.parse(String(init?.body)) as LineAccountAsk);
+      return { accounts: lineAccountAnswer };
+    }
+    throw new Error('Your session has expired — please sign in again.');
+  },
+}));
 vi.mock('../../lib/idempotency', () => ({ useIdempotencyKey: () => 'idem-1' }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }));
 vi.mock('../../vendor/scm/lib/ap-invoice-queries', () => ({
@@ -408,6 +424,33 @@ describe('the plain Payment Voucher (/new)', () => {
     );
     expect((screen.getByLabelText(/Pay to/) as HTMLInputElement).value).toBe('TNB');
     expect((screen.getByLabelText('Account (debit) *') as HTMLInputElement).value).toBe('900-A002 · Advertisement');
+  });
+
+  test("a scanned bill's lines take accounts from the payee's past bills, line by line; a line with none stays blank (先改科目)", async () => {
+    lineAccountAsks.length = 0;
+    lineAccountAnswer = ['900-A002', null];
+    try {
+      render(
+        <MemoryRouter initialEntries={[{
+          pathname: '/scm/payment-vouchers/new',
+          state: { billPrefill: {
+            extraction: {
+              vendorName: 'TENAGA NASIONAL BERHAD', vendorRegNo: null, documentKind: 'bill' as const,
+              invoiceNumber: 'INV-78', invoiceDate: '2026-09-01', dueDate: null,
+              currency: 'MYR', totalSen: 15000, sstSen: null,
+              lines: [{ description: 'Banner printing', amountSen: 10000 }, { description: 'Misc', amountSen: 5000 }],
+            },
+            memory: { payeeName: 'TNB', debitAccountCode: null, purpose: 'OTHER', timesSeen: 1 },
+          } },
+        }]}><PaymentVoucherNew /></MemoryRouter>,
+      );
+      await waitFor(() => expect(lineAccountAsks).toHaveLength(1));
+      expect(lineAccountAsks[0]).toEqual({ supplierId: null, payeeName: 'TNB', descriptions: ['BANNER PRINTING', 'MISC'] });
+      await waitFor(() => expect(screen.getByDisplayValue('900-A002 · Advertisement')).toBeTruthy());
+      expect(screen.getAllByLabelText('Account (debit) *').map((el) => (el as HTMLInputElement).value)).toEqual(['900-A002 · Advertisement', '']);
+    } finally {
+      lineAccountAnswer = null;
+    }
   });
 
   /* 普通 payment scan bill 可以 default 放今天吗 → 做 (owner 2026-09-08): the

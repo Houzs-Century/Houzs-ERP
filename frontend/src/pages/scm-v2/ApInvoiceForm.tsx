@@ -27,6 +27,7 @@ import { EventSuggestions } from '../../vendor/scm/components/EventSuggestions';
 import type { EventSuggestion } from '../../vendor/scm/lib/event-queries';
 import { useSaveHotkey, SAVE_HOTKEY_HINT } from '../../vendor/scm/lib/use-save-hotkey';
 import { upperFill } from '../../vendor/scm/lib/ocr-fill';
+import { useLineAccountSuggestions } from '../../vendor/scm/lib/line-account-suggest';
 import { SearchCombo } from '../../vendor/scm/components/SearchCombo';
 import { DateField } from '../../vendor/scm/components/DateField';
 import { MoneyInput } from '../../vendor/scm/components/MoneyInput';
@@ -109,7 +110,7 @@ export const scanNoteFor = (bill: { extraction: BillExtraction; supplierMatch: {
   'Read — check every figure before saving.',
   bill.supplierMatch ? `Looks like supplier ${bill.supplierMatch.name}.` : 'No supplier matched the printed name — pick it yourself.',
   bill.memory?.debitAccountCode
-    ? `Account ${bill.memory.debitAccountCode} filled from your last ${bill.memory.payeeName ?? 'same-vendor'} bill — check it.`
+    ? `Accounts filled from your past ${bill.memory.payeeName ?? 'same-vendor'} bills — check each line.`
     : null,
   bill.extraction.totalSen == null ? 'The TOTAL was not readable — enter it yourself.' : null,
   bill.extraction.currency !== 'MYR' ? `The bill reads as ${bill.extraction.currency}; AP invoices are MYR — a foreign bill goes through a purchase invoice.` : null,
@@ -124,7 +125,7 @@ export const formFromRequest = (
   r: { request_no: string; requested_by_name: string | null; purpose: string; amount_sen: number; due_date: string | null; project_id: number | null; note?: string | null },
   bill: ExtractedBill | undefined,
   readError: string | null,
-): { initial: ApFormValues; note: string; eventSuggestions: EventSuggestion[] } => {
+): { initial: ApFormValues; note: string; eventSuggestions: EventSuggestion[]; readLines: boolean } => {
   const who = r.requested_by_name ?? 'the requester';
   const read = bill?.ok ? formFromExtraction(bill.extraction, bill.supplierMatch, bill.memory) : {};
   const lines = (read.lines ?? [{ rid: 1, description: r.purpose.slice(0, 200), debitAccountCode: '', amountSen: r.amount_sen, projectId: null }])
@@ -145,7 +146,7 @@ export const formFromRequest = (
           : 'It carries no bill to read — fill the bill in yourself.',
     total != null && total !== r.amount_sen ? `The bill reads ${fmtSen(total)} but ${who} asked for ${fmtSen(r.amount_sen)} — check which is right.` : null,
   ].filter(Boolean).join(' ');
-  return { initial, note, eventSuggestions: r.project_id == null && bill?.ok ? (bill.eventSuggestions ?? []) : [] };
+  return { initial, note, eventSuggestions: r.project_id == null && bill?.ok ? (bill.eventSuggestions ?? []) : [], readLines: read.lines !== undefined };
 };
 
 const soft: React.CSSProperties = { fontSize: 'var(--fs-12)', color: 'var(--fg-muted)' };
@@ -166,10 +167,11 @@ const LINE_WIDTHS: ColumnWidthSpec = {
 
 export const ApInvoiceForm = ({
   mode, initial, suppliers, suppliersLoading = false, lineAccounts, posted = false, paidSen = 0, saving, onSubmit, onCancel,
-  initialFiles, initialNote, initialEventSuggestions, selfId = null, requestId = null, canPost = false,
+  initialFiles, initialNote, initialEventSuggestions, selfId = null, requestId = null, canPost = false, openedOnRead,
 }: {
   mode: ApFormMode;
   initial: ApFormValues;
+  openedOnRead: boolean;
   /** The bill being edited, and the 申请付款 it answers — never their own
       "same bill" (owner 2026-10-05: 提醒也加 — a warning, never a block). */
   selfId?: string | null;
@@ -193,6 +195,12 @@ export const ApInvoiceForm = ({
   const patchLine = (rid: number, patch: Partial<ApFormLine>) =>
     setV((prev) => ({ ...prev, lines: prev.lines.map((l) => (l.rid === rid ? { ...l, ...patch } : l)) }));
   const nextRid = (lines: ApFormLine[]) => Math.max(0, ...lines.map((x) => x.rid)) + 1;
+  const accountSuggest = useLineAccountSuggestions<number>(
+    mode === 'new' ? { supplierId: v.supplierId || null, payeeName: null } : null,
+    v.lines,
+    (byRid) => setV((prev) => ({ ...prev, lines: prev.lines.map((l) => { const a = byRid.get(l.rid); return a ? { ...l, debitAccountCode: a } : l; }) })),
+    mode === 'new' && openedOnRead ? initial.lines.map((l) => l.rid) : [],
+  );
   const commonEvent = v.lines.length > 0 && v.lines.every((l) => l.projectId === v.lines[0]!.projectId) ? v.lines[0]!.projectId : null;
 
   /* Insert adds a line and LANDS on it (owner: 按 Ins 直接加然后直接跳到那一行);
@@ -249,7 +257,9 @@ export const ApInvoiceForm = ({
      a form that is not ready ignores it, as the button would. */
   useSaveHotkey(() => { if (ready) void onSubmit(toSubmit(v), pendingFiles); }, !saving);
   const applyExtraction = (ex: BillExtraction, match: { id: string } | null, memory: VendorMemory | null) => {
-    setV((prev) => ({ ...prev, ...formFromExtraction(ex, match, memory) }));
+    const read = formFromExtraction(ex, match, memory);
+    setV((prev) => ({ ...prev, ...read }));
+    if (read.lines) accountSuggest.filled(read.lines.map((l) => l.rid));
   };
   const onScanFiles = async (list: FileList | null) => {
     if (!list || list.length === 0) return;
@@ -376,7 +386,7 @@ export const ApInvoiceForm = ({
             <div key={l.rid} role="row" data-cw-row="" data-line={l.rid} className={grid.row} style={{ gridTemplateColumns: cw.template }}>
               <div role="cell">
                 <AccountSelect accounts={lineAccounts} value={l.debitAccountCode} className={styles.fieldInput}
-                  onChange={(code) => patchLine(l.rid, { debitAccountCode: code })} placeholder="— account this line charges —" />
+                  onChange={(code) => { accountSuggest.picked(l.rid); patchLine(l.rid, { debitAccountCode: code }); }} placeholder="— account this line charges —" />
               </div>
               <div role="cell">
                 <input data-upper className={styles.fieldInput} style={{ width: '100%' }} placeholder="Description" value={l.description} aria-label={`line ${l.rid} description`}

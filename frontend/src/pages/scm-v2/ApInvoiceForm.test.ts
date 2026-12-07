@@ -33,6 +33,15 @@ test('an AP invoice answering a request carries the requester\'s note', () => {
   expect(formFromRequest(r, undefined, null).initial.description).toBe('Payment request HC-PRQ-2610-002 — Booth F1 rental');
 });
 
+/* 先改科目 (owner 2026-12-07): only lines read off the bill take suggested accounts — the request's own line does not. */
+test('a request answered with its bill read opens on read lines; without a bill, on the request\'s own line', () => {
+  const r = { request_no: 'HC-PRQ-2610-002', requested_by_name: 'A Requester', purpose: 'Booth F1 rental', amount_sen: 850_000, due_date: null, project_id: null };
+  const bill = { index: 0, ok: true as const, extraction: read('invoice'), supplierMatch: null, memory: null, eventSuggestions: [] };
+  expect(formFromRequest(r, bill, null).readLines).toBe(true);
+  expect(formFromRequest(r, undefined, null).readLines).toBe(false);
+  expect(formFromRequest(r, { index: 0, ok: false, reason: 'unreadable' }, null).readLines).toBe(false);
+});
+
 describe('the due date from the terms', () => {
   test('N days or Net N count from the invoice date; C.O.D., blank or unreadable give none', () => {
     expect(dueFromTerms('30 Days', '2026-09-15')).toBe('2026-10-15');
