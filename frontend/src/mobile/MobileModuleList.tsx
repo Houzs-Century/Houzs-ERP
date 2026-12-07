@@ -1498,6 +1498,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       { key: "sofa", label: "Sofa", match: (r) => /sofa/i.test(String(pick(r, "category") ?? "")) },
       { key: "bedframe", label: "Bedframe", match: (r) => /bed\s*frame|bedframe/i.test(String(pick(r, "category") ?? "")) },
       { key: "mattress", label: "Mattress", match: (r) => /mattress/i.test(String(pick(r, "category") ?? "")) },
+      { key: "dining", label: "Dining", match: (r) => /dining/i.test(String(pick(r, "category") ?? "")) },
       { key: "parts", label: "Parts", match: (r) => /part|accessor/i.test(String(pick(r, "category") ?? "")) },
     ],
     sorts: [
