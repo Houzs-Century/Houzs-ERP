@@ -19,6 +19,13 @@ describe('stockLabel: which stock a lot is', () => {
     expect(stockLabel({ batchNo: null, sourceDocType: 'ADJUSTMENT', sourceDocNo: 'HC-SA-2511-009' })).toBe('No PO (stock adjustment HC-SA-2511-009)');
     expect(stockLabel({ batchNo: null, sourceDocType: null, sourceDocNo: null })).toBe('No PO (unknown source)');
   });
+
+  it('a transferred lot is named by the document it first came in on', () => {
+    expect(stockLabel({ batchNo: null, sourceDocType: 'STOCK_TRANSFER', sourceDocNo: 'HC-ST-2612-004',
+      origin: { docType: 'ADJUSTMENT', docNo: 'HC-SA-2611-001', batchNo: null, via: ['HC-ST-2612-004'] } })).toBe('No PO (stock adjustment HC-SA-2611-001)');
+    expect(stockLabel({ batchNo: 'HC-PO-2610-118', sourceDocType: 'STOCK_TRANSFER', sourceDocNo: 'HC-ST-2612-004',
+      origin: { docType: 'GRN', docNo: 'HC-GRN-1', batchNo: 'HC-PO-2610-118', via: ['HC-ST-2612-004'] } })).toBe('HC-PO-2610-118');
+  });
 });
 
 const racks: TransferRacks = {
@@ -53,6 +60,14 @@ describe('heldForByBatch + stockRowsOf', () => {
       expect.objectContaining({ label: 'No PO (stock adjustment HC-SA-2612-003)', poNumber: null, racks: ['B-07'], rackGuess: true, onHand: 3, free: 3, heldFor: [] }),
       expect.objectContaining({ label: 'HC-PO-1', poNumber: 'HC-PO-1', racks: ['A-03'], rackGuess: false, onHand: 1, free: 0, heldFor: ['HC-SO-KL'] }),
     ]);
+  });
+
+  it('lists the transfers a row came through', () => {
+    const rows = stockRowsOf([
+      lot({ lotId: 'a', warehouseId: 'KL', batchNo: 'HC-PO-1', onHand: 1, origin: { docType: 'GRN', docNo: 'G', batchNo: 'HC-PO-1', via: ['HC-ST-2'] } }),
+      lot({ lotId: 'b', warehouseId: 'KL', batchNo: 'HC-PO-1', onHand: 1, origin: { docType: 'GRN', docNo: 'G', batchNo: 'HC-PO-1', via: ['HC-ST-1'] } }),
+    ], racks, new Map(), (l) => l.free);
+    expect(rows).toEqual([expect.objectContaining({ label: 'HC-PO-1', onHand: 2, via: ['HC-ST-1', 'HC-ST-2'] })]);
   });
 });
 
