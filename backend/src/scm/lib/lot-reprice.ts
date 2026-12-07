@@ -58,8 +58,13 @@ export async function repriceLotsAndRestamp(
         total_cost_sen: Number(lot.qty_received ?? 0) * newCost,
       }).eq('id', lot.movement_id);
     }
-    const { data: cons } = await sb.from('inventory_lot_consumptions')
+    const { data: cons, error: consErr } = await sb.from('inventory_lot_consumptions')
       .select('id, qty_consumed, movement_id').eq('lot_id', lot.id);
+    if (consErr) {
+      // eslint-disable-next-line no-console -- server log: the cost rewrite stopped here
+      console.error(`[${tag}] consumption read failed — lot re-costed, its consumers NOT (next PI touch reconverges):`, lot.id, consErr.message);
+      continue;
+    }
     for (const ct of (cons ?? []) as ConsRow[]) consCandidates.push({ ...ct, newCost, oldCost, lot });
   }
 
@@ -67,8 +72,13 @@ export async function repriceLotsAndRestamp(
   const movById = new Map<string, MovRow>();
   const cancelledMovIds = new Set<string>();
   if (candidateMovIds.length > 0) {
-    const { data: movs } = await sb.from('inventory_movements')
+    const { data: movs, error: movErr } = await sb.from('inventory_movements')
       .select('id, source_doc_type, source_doc_id').in('id', candidateMovIds);
+    if (movErr) {
+      // eslint-disable-next-line no-console -- server log: the cost rewrite stopped here
+      console.error(`[${tag}] movement read failed — consumptions NOT re-stamped (lots already re-costed; next PI touch reconverges):`, movErr.message);
+      return;
+    }
     const movToDo = new Map<string, string>();
     for (const m of (movs ?? []) as MovRow[]) {
       movById.set(m.id, m);
