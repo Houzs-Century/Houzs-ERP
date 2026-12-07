@@ -1,8 +1,12 @@
 // ----------------------------------------------------------------------------
-// collection-money — the Collection & merchant report's Deposit and Balance
-// views (owner 2026-12-07: Collection balance = Cash flow settlement amount,
-// Collection Deposit = Cash flow deposit; 会根据 sales order 的 method 来分类，
-// 然后再分 detail，就分成多个 level). The order payments paid in the period, by
+// collection-money — the Collection & merchant report's By salesman, Deposit and
+// Balance views (owner 2026-12-07: Collection balance = Cash flow settlement
+// amount, Collection Deposit = Cash flow deposit; 会根据 sales order 的 method 来
+// 分类，然后再分 detail，就分成多个 level; then 在一个界面要可以 by sales man,
+// 点开 by 大类，然后再 by 小类, and 先看到 by salesman). By salesman opens a salesman
+// to the methods, a method to its detail (a card's bank, its plan named after
+// it; a transfer's type), the detail to the payments, Deposit and Balance side
+// by side; Deposit and Balance open at the method. The order payments paid in the period, by
 // the day paid, each Deposit or Balance by the Cash Flow's own rule
 // (acc/order-payment-kind), so each view's total is the Cash Flow's Deposit or
 // Settlement. A refund's row on the order is Deposit, as the Cash Flow counts
@@ -35,22 +39,25 @@ export type CollectionPaymentFact = {
   kind: PaymentKind;
   refundVoucher: string | null;
   movedTo: string | null; movedFrom: string | null;
-  salesperson: string; customer: string | null; orderCancelled: boolean;
+  salespersonId: string | null; salesperson: string; customer: string | null; orderCancelled: boolean;
   orderTotalSen: number; orderPaidSen: number;
 };
 
-/** A payment on the report. chargeSen: what the card money cost; null = card money not matched yet, 0 = money that
- *  costs nothing. orderPaidPct / under (Deposit view): the order's paid share at the period's end, and whether it is
- *  under the line. */
+/** A payment on the report. kind: the Cash Flow's Deposit or Balance. chargeSen: what the card money cost; null = card
+ *  money not matched yet, 0 = money that costs nothing. orderPaidPct / under (deposits): the order's paid share at the
+ *  period's end, and whether it is under the line. */
 export type CollectionLine = {
-  id: string; docNo: string; paidOn: string; salesperson: string; customer: string | null;
+  id: string; docNo: string; paidOn: string; salesperson: string; customer: string | null; kind: 'deposit' | 'balance';
   amountSen: number; chargeSen: number | null; chargePct: number | null; note: string;
   orderPaidPct: number | null; under: boolean;
 };
-/** A method, bank, plan or transfer type, added up. under: the orders under the line (Deposit view), each once. */
+/** A salesman, method, bank, plan or transfer type, added up; amountSen = depositSen + balanceSen. outside: listed in no
+ *  total (a voucher, a move between orders, AutoCount money), so the level above leaves it out. under: the orders under
+ *  the line, each once. */
 export type CollectionNode = {
-  key: string; label: string;
-  payments: number; amountSen: number; chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
+  key: string; label: string; outside: boolean;
+  payments: number; depositSen: number; balanceSen: number; amountSen: number;
+  chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
   under: number;
   children: CollectionNode[]; lines: CollectionLine[];
 };
@@ -58,7 +65,7 @@ export type CollectionView = { groups: CollectionNode[]; outside: CollectionNode
 export type CollectionMoneyReport = {
   from: string; to: string; thresholdPct: number;
   salespeople: Array<{ id: string; name: string }>;
-  deposit: CollectionView; balance: CollectionView;
+  bySalesman: CollectionView; deposit: CollectionView; balance: CollectionView;
 };
 
 export type MethodNames = { labelOf: (method: string) => string; rankOf: (method: string) => number };
@@ -176,60 +183,77 @@ function placeOf(
   return plain([top(p.method)], false);
 }
 
-type Building = { step: Step; children: Map<string, Building>; lines: CollectionLine[] };
-const building = (step: Step): Building => ({ step, children: new Map(), lines: [] });
+type Building = { step: Step; outside: boolean; children: Map<string, Building>; lines: CollectionLine[] };
+const building = (step: Step, outside: boolean): Building => ({ step, outside, children: new Map(), lines: [] });
 
 type Finished = { node: CollectionNode; underDocs: Set<string> };
 
+const emptyNode = (key: string, label: string, outside: boolean): CollectionNode => ({
+  key, label, outside, payments: 0, depositSen: 0, balanceSen: 0, amountSen: 0, chargeSen: 0, chargePct: 0, notMatched: 0, notMatchedSen: 0,
+  under: 0, children: [], lines: [],
+});
+
+const addUp = (into: CollectionNode, n: CollectionNode): void => {
+  into.payments += n.payments;
+  into.depositSen += n.depositSen;
+  into.balanceSen += n.balanceSen;
+  into.amountSen += n.amountSen;
+  into.chargeSen += n.chargeSen;
+  into.notMatched += n.notMatched;
+  into.notMatchedSen += n.notMatchedSen;
+};
+
 function finish(b: Building): Finished {
   const kids = [...b.children.values()]
-    .sort((x, y) => x.step.rank - y.step.rank || x.step.label.localeCompare(y.step.label))
+    .sort((x, y) => Number(x.outside) - Number(y.outside) || x.step.rank - y.step.rank || x.step.label.localeCompare(y.step.label))
     .map(finish);
   const lines = [...b.lines].sort((x, y) => x.paidOn.localeCompare(y.paidOn) || x.docNo.localeCompare(y.docNo) || x.id.localeCompare(y.id));
   const underDocs = new Set<string>(lines.filter((l) => l.under).map((l) => l.docNo));
-  for (const k of kids) k.underDocs.forEach((d) => underDocs.add(d));
-  const node: CollectionNode = {
-    key: b.step.key, label: b.step.label, payments: 0, amountSen: 0, chargeSen: 0, chargePct: 0, notMatched: 0, notMatchedSen: 0,
-    under: underDocs.size, children: kids.map((k) => k.node), lines,
-  };
+  const node = emptyNode(b.step.key, b.step.label, b.outside);
+  node.children = kids.map((k) => k.node);
+  node.lines = lines;
   for (const l of lines) {
     node.payments += 1;
+    if (l.kind === 'deposit') node.depositSen += l.amountSen; else node.balanceSen += l.amountSen;
     node.amountSen += l.amountSen;
     if (l.chargeSen == null) { node.notMatched += 1; node.notMatchedSen += l.amountSen; } else node.chargeSen += l.chargeSen;
   }
   for (const k of kids) {
-    node.payments += k.node.payments;
-    node.amountSen += k.node.amountSen;
-    node.chargeSen += k.node.chargeSen;
-    node.notMatched += k.node.notMatched;
-    node.notMatchedSen += k.node.notMatchedSen;
+    if (k.node.outside && !b.outside) continue;
+    addUp(node, k.node);
+    k.underDocs.forEach((d) => underDocs.add(d));
   }
+  node.under = underDocs.size;
   node.chargePct = pct2(node.chargeSen, node.amountSen);
   return { node, underDocs };
 }
 
-function viewOf(groups: Map<string, Building>, outside: Map<string, Building>): CollectionView {
-  const order = (m: Map<string, Building>): Finished[] =>
+function viewOf(groups: Map<string, Building>, outside: Map<string, Building>, order: 'list' | 'money'): CollectionView {
+  const byList = (m: Map<string, Building>): Finished[] =>
     [...m.values()].sort((x, y) => x.step.rank - y.step.rank || x.step.label.localeCompare(y.step.label)).map(finish);
-  const inTotal = order(groups);
+  const inTotal = order === 'list'
+    ? byList(groups)
+    : [...groups.values()].map(finish).sort((x, y) => y.node.amountSen - x.node.amountSen || x.node.label.localeCompare(y.node.label));
   const underDocs = new Set<string>();
-  const total: CollectionNode = {
-    key: 'total', label: 'Total', payments: 0, amountSen: 0, chargeSen: 0, chargePct: 0, notMatched: 0, notMatchedSen: 0, under: 0, children: [], lines: [],
-  };
+  const total = emptyNode('total', 'Total', false);
   for (const g of inTotal) {
-    total.payments += g.node.payments;
-    total.amountSen += g.node.amountSen;
-    total.chargeSen += g.node.chargeSen;
-    total.notMatched += g.node.notMatched;
-    total.notMatchedSen += g.node.notMatchedSen;
+    addUp(total, g.node);
     g.underDocs.forEach((d) => underDocs.add(d));
   }
   total.under = underDocs.size;
   total.chargePct = pct2(total.chargeSen, total.amountSen);
-  return { groups: inTotal.map((g) => g.node), outside: order(outside).map((g) => g.node), total };
+  return { groups: inTotal.map((g) => g.node), outside: byList(outside).map((g) => g.node), total };
 }
 
-/** Both views: the period's payments placed, with their charges, each group and total added up. */
+const detailOnce = (at: Place): Step[] => {
+  const [method, bank, plan] = at.path;
+  if (!at.card || at.path.length < 3) return at.path;
+  return [method, {
+    key: `${bank.key}|${plan.key}`, label: plan.key === 'plan:once' ? bank.label : `${bank.label} · ${plan.label}`, rank: bank.rank * 10_000 + plan.rank,
+  }];
+};
+
+/** The three views: the period's payments placed, with their charges, each group and total added up. */
 export function buildCollectionMoney(input: {
   from: string; to: string; thresholdPct: number;
   payments: readonly CollectionPaymentFact[];
@@ -245,31 +269,38 @@ export function buildCollectionMoney(input: {
     deposit: { groups: new Map<string, Building>(), outside: new Map<string, Building>() },
     balance: { groups: new Map<string, Building>(), outside: new Map<string, Building>() },
   };
+  const sellers = new Map<string, Building>();
+  const place = (level: Map<string, Building>, path: readonly Step[], outside: readonly boolean[], line: CollectionLine): void => {
+    let at = level;
+    let node: Building | null = null;
+    for (const [i, step] of path.entries()) {
+      node = at.get(step.key) ?? building(step, outside[i] === true);
+      at.set(step.key, node);
+      at = node.children;
+    }
+    node?.lines.push(line);
+  };
   for (const p of input.payments) {
     const charge = input.charges.get(p.id) ?? null;
     const at = placeOf(p, charge, names, bank, plan, type);
     const paidPct = at.view === 'deposit' && !at.refund && p.orderTotalSen > 0 ? pct1(p.orderPaidSen, p.orderTotalSen) : null;
     const line: CollectionLine = {
-      id: p.id, docNo: p.docNo, paidOn: p.paidOn, salesperson: p.salesperson, customer: p.customer, amountSen: p.amountSen,
+      id: p.id, docNo: p.docNo, paidOn: p.paidOn, salesperson: p.salesperson, customer: p.customer, kind: at.view, amountSen: p.amountSen,
       chargeSen: at.card ? (charge ? charge.chargeSen : null) : 0,
       chargePct: at.card && charge ? pct2(charge.chargeSen, p.amountSen) : null,
       note: [...at.notes, p.orderCancelled ? 'order cancelled' : ''].filter(Boolean).join(' · '),
       orderPaidPct: paidPct,
       under: paidPct != null && !at.outside && paidPct < input.thresholdPct,
     };
-    const book = at.outside ? books[at.view].outside : books[at.view].groups;
-    let level = book;
-    let node: Building | null = null;
-    for (const step of at.path) {
-      node = level.get(step.key) ?? building(step);
-      level.set(step.key, node);
-      level = node.children;
-    }
-    node?.lines.push(line);
+    place(at.outside ? books[at.view].outside : books[at.view].groups, at.path, at.path.map(() => at.outside), line);
+    const seller: Step = { key: `seller:${p.salespersonId ?? `name:${p.salesperson}`}`, label: p.salesperson, rank: 0 };
+    const detail = detailOnce(at);
+    place(sellers, [seller, ...detail], [false, ...detail.map(() => at.outside)], line);
   }
   return {
     from: input.from, to: input.to, thresholdPct: input.thresholdPct, salespeople: input.salespeople,
-    deposit: viewOf(books.deposit.groups, books.deposit.outside),
-    balance: viewOf(books.balance.groups, books.balance.outside),
+    bySalesman: viewOf(sellers, new Map(), 'money'),
+    deposit: viewOf(books.deposit.groups, books.deposit.outside, 'list'),
+    balance: viewOf(books.balance.groups, books.balance.outside, 'list'),
   };
 }

@@ -100,6 +100,11 @@ describe('the Transfer column and the sources panel', () => {
       'No PO (AutoCount opening)· rack B-07 (likely)· 11 units (0 free)',
     ]);
   });
+  test('stock that came through a transfer is named by its origin, with the transfer after it', () => {
+    const src = { ...bolster.sources[0]!, stock: [{ ...bolster.sources[0]!.stock[0]!, via: ['HC-ST-2612-004'] }] };
+    render(<SkuTransferPanel s={{ ...bolster, sources: [src] }} picks={NO_PICKS} onMove={vi.fn()} />);
+    expect(screen.getAllByTestId('transfer-stock-row')[0]?.textContent).toBe('HC-PO-2611-004(via HC-ST-2612-004)· rack A-03· 20 units (13 free)· held for HC-SO-000111');
+  });
   test('a location with nothing free is not listed; with none free anywhere the panel says a PO is needed', () => {
     const kl = { ...bolster.sources[0]!, onHand: 1, neededThere: 1, free: 0, dead: 0, buffer: 0, suggestedQty: 0, heldFor: ['HC-SO-009000'], stock: [] };
     const none: SkuTransferSuggestion = { ...bolster, suggestedQty: 0, sources: [kl] };

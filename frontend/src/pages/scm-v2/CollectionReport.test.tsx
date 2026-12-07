@@ -1,14 +1,17 @@
 /* The Collection & merchant tab (owner 2026-12-07: Collection balance = Cash flow
    settlement amount, Collection Deposit = Cash flow deposit; by the sales order's
-   method, then the detail, several levels; Merchant charges moved in). Pinned: the
-   Deposit and Balance views list the money by method — a method opening to its bank,
-   the bank to its plan, the plan to its payments; a transfer to its type; cash
-   straight to its payments — with charges, charge % and the card payments not
-   matched yet; the total is the Cash Flow's line and the tiles say so; vouchers and
-   moves between orders sit under the total, not in it; Deposit marks the orders
-   under the threshold and "only under" keeps them; the view is in the address, By
-   salesman and By bank are views of the same tab; the CSV and Excel carry the view.
-   The server half is backend/tests/collectionReport.test.ts. */
+   method, then the detail, several levels; Merchant charges moved in; then in one
+   view by salesman, then the method, then the detail, seen first). Pinned: the tab
+   opens on By salesman — a salesman opening to the methods, a method to its detail,
+   the detail to the payments, Deposit and Balance side by side, the money in no total
+   greyed under its salesman; the Deposit and Balance views list the money by method
+   — a method opening to its bank, the bank to its plan, the plan to its payments; a
+   transfer to its type; cash straight to its payments — with charges, charge % and
+   the card payments not matched yet; the totals are the Cash Flow's lines and the
+   tiles say so; By salesman and Deposit mark the orders under the threshold and
+   "only under" keeps them; the view is in the address, By bank is a view of the same
+   tab; the CSV and Excel carry the view. The server half is
+   backend/tests/collectionReport.test.ts. */
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -17,16 +20,67 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { CollectionLine, CollectionNode, CollectionReport } from '../../vendor/scm/lib/collection-report-queries';
 
 const line = (id: string, docNo: string, amountSen: number, over: Partial<CollectionLine> = {}): CollectionLine => ({
-  id, docNo, paidOn: '2026-07-02', salesperson: 'Seller One', customer: 'Customer A', amountSen,
+  id, docNo, paidOn: '2026-07-02', salesperson: 'Seller One', customer: 'Customer A', kind: 'deposit', amountSen,
   chargeSen: 0, chargePct: null, note: '', orderPaidPct: 60, under: false, ...over,
 });
 const node = (key: string, label: string, over: Partial<CollectionNode>): CollectionNode => ({
-  key, label, payments: 0, amountSen: 0, chargeSen: 0, chargePct: 0, notMatched: 0, notMatchedSen: 0, under: 0, children: [], lines: [], ...over,
+  key, label, outside: false, payments: 0, depositSen: 0, balanceSen: 0, amountSen: 0, chargeSen: 0, chargePct: 0, notMatched: 0, notMatchedSen: 0,
+  under: 0, children: [], lines: [], ...over,
 });
 
 const report: CollectionReport = {
   from: '2026-07-01', to: '2026-07-31', thresholdPct: 50,
   salespeople: [{ id: 'A', name: 'Seller One' }, { id: 'B', name: 'Seller Two' }],
+  bySalesman: {
+    groups: [
+      node('seller:A', 'Seller One', {
+        payments: 3, depositSen: 190_000, balanceSen: 150_000, amountSen: 340_000, chargeSen: 2_400, chargePct: 0.71,
+        children: [
+          node('merchant', 'Merchant', {
+            payments: 1, depositSen: 200_000, amountSen: 200_000, chargeSen: 2_400, chargePct: 1.2,
+            children: [node('bank:aeon|plan:12', 'AEON · 12 months', {
+              payments: 1, depositSen: 200_000, amountSen: 200_000, chargeSen: 2_400, chargePct: 1.2,
+              lines: [line('p1', 'SO-1', 200_000, { chargeSen: 2_400, chargePct: 1.2 })],
+            })],
+          }),
+          node('transfer', 'Bank transfer / DuitNow', {
+            payments: 1, balanceSen: 150_000, amountSen: 150_000,
+            children: [node('type:bank transfer', 'Bank Transfer', {
+              payments: 1, balanceSen: 150_000, amountSen: 150_000, lines: [line('p10', 'SO-10', 150_000, { kind: 'balance', orderPaidPct: null })],
+            })],
+          }),
+          node('refund', 'Refunds', {
+            payments: 1, depositSen: -10_000, amountSen: -10_000,
+            lines: [line('p6', 'SO-6', -10_000, { note: 'Refunded by HRF-2607-001', orderPaidPct: null })],
+          }),
+          node('voucher', 'Voucher', {
+            outside: true, payments: 1, depositSen: 40_000, amountSen: 40_000,
+            lines: [line('p7', 'SO-7', 40_000, { note: 'order cancelled', orderPaidPct: null })],
+          }),
+        ],
+      }),
+      node('seller:B', 'Seller Two', {
+        payments: 2, depositSen: 170_000, amountSen: 170_000, notMatched: 1, notMatchedSen: 150_000, under: 2,
+        children: [
+          node('merchant', 'Merchant', {
+            payments: 1, depositSen: 150_000, amountSen: 150_000, notMatched: 1, notMatchedSen: 150_000, under: 1,
+            children: [node('bank:public|plan:once', 'Public', {
+              payments: 1, depositSen: 150_000, amountSen: 150_000, notMatched: 1, notMatchedSen: 150_000, under: 1,
+              lines: [line('p3', 'SO-3', 150_000, { salesperson: 'Seller Two', chargeSen: null, note: 'keyed as PBB', orderPaidPct: 30, under: true })],
+            })],
+          }),
+          node('cash', 'Cash', {
+            payments: 1, depositSen: 20_000, amountSen: 20_000, under: 1,
+            lines: [line('p5', 'SO-5', 20_000, { salesperson: 'Seller Two', orderPaidPct: 20, under: true })],
+          }),
+        ],
+      }),
+    ],
+    total: node('total', 'Total', {
+      payments: 5, depositSen: 360_000, balanceSen: 150_000, amountSen: 510_000, chargeSen: 2_400, chargePct: 0.47, notMatched: 1, notMatchedSen: 150_000, under: 2,
+    }),
+    outside: [],
+  },
   deposit: {
     groups: [
       node('merchant', 'Merchant', {
@@ -66,9 +120,9 @@ const report: CollectionReport = {
     ],
     total: node('total', 'Total', { payments: 6, amountSen: 540_000, chargeSen: 3_300, chargePct: 0.61, notMatched: 1, notMatchedSen: 150_000, under: 2 }),
     outside: [
-      node('voucher', 'Voucher', { payments: 1, amountSen: 40_000, lines: [line('p7', 'SO-7', 40_000, { note: 'order cancelled', orderPaidPct: null })] }),
+      node('voucher', 'Voucher', { outside: true, payments: 1, amountSen: 40_000, lines: [line('p7', 'SO-7', 40_000, { note: 'order cancelled', orderPaidPct: null })] }),
       node('converted', 'Convert from another SO', {
-        payments: 2, amountSen: 0,
+        outside: true, payments: 2, amountSen: 0,
         lines: [
           line('p8', 'SO-8', -50_000, { note: 'Moved to SO-9', orderPaidPct: null }),
           line('p9', 'SO-9', 50_000, { note: 'From SO-8', orderPaidPct: null }),
@@ -79,7 +133,9 @@ const report: CollectionReport = {
   balance: {
     groups: [node('transfer', 'Bank transfer / DuitNow', {
       payments: 1, amountSen: 150_000,
-      children: [node('type:bank transfer', 'Bank Transfer', { payments: 1, amountSen: 150_000, lines: [line('p10', 'SO-10', 150_000, { orderPaidPct: null })] })],
+      children: [node('type:bank transfer', 'Bank Transfer', {
+        payments: 1, amountSen: 150_000, lines: [line('p10', 'SO-10', 150_000, { kind: 'balance', orderPaidPct: null })],
+      })],
     })],
     total: node('total', 'Total', { payments: 1, amountSen: 150_000 }),
     outside: [],
@@ -94,9 +150,6 @@ vi.mock('../../vendor/scm/lib/collection-report-queries', async (importOriginal)
     return { data: report, isLoading: false, isError: false };
   },
 }));
-vi.mock('./CollectionMethods', () => ({
-  CollectionMethods: ({ viewTool }: { viewTool: ReactNode }) => <div>{viewTool}<p>by salesman body</p></div>,
-}));
 vi.mock('./MerchantChargesReport', () => ({
   MerchantChargesTab: ({ viewTool }: { viewTool: ReactNode }) => <div>{viewTool}<p>by bank body</p></div>,
 }));
@@ -106,7 +159,9 @@ vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (
 const { CollectionTab, collectionCsv, collectionSheet, collectionTiles } = await import('./CollectionReport');
 
 const Where = () => <output aria-label="address">{useLocation().search}</output>;
-const draw = (search = '?tab=collection&from=2026-07-01&to=2026-07-31') => render(
+const JULY = '?tab=collection&from=2026-07-01&to=2026-07-31';
+const DEPOSIT = `${JULY}&cview=deposit`;
+const draw = (search = JULY) => render(
   <MemoryRouter initialEntries={[`/scm/accounting${search}`]}><CollectionTab /><Where /></MemoryRouter>,
 );
 const grid = () => within(screen.getByRole('table', { name: /^Collection & merchant · / }));
@@ -114,13 +169,109 @@ const nodes = () => [...document.querySelectorAll<HTMLElement>('[data-node]')].m
 const nodeRow = (path: string) => document.querySelector<HTMLElement>(`[data-node="${path}"]`)!;
 const paymentRow = (id: string) => document.querySelector<HTMLElement>(`[data-payment="${id}"]`)!;
 const cellOf = (row: HTMLElement, text: string) => within(row).getByText(text).closest('[role="cell"]')!;
+const cells = (row: HTMLElement) => [...row.querySelectorAll('[role="cell"]')].map((c) => c.textContent);
 const address = () => screen.getByLabelText('address').textContent;
+const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
 
 beforeEach(() => { xlsx.mockClear(); });
 
-describe('the Collection & merchant tab', () => {
-  test('opens on Deposit: a method a line with its money, charges, charge % and not matched; the total is the Cash Flow\'s Deposit; vouchers and moves sit under it, not in it', () => {
+describe('the Collection & merchant tab, By salesman', () => {
+  test('opens on By salesman: a salesman a line, Deposit and Balance side by side, the total the Cash Flow\'s Deposit and Settlement', () => {
     draw();
+    expect(pressed('By salesman')).toBe('true');
+    expect(address()).not.toContain('cview');
+    expect(lastPath.value).toBe('2026-07-01|2026-07-31|50|');
+    expect(screen.queryByLabelText('Salesman')).toBeNull();
+    expect(screen.getByRole('table', { name: 'Collection & merchant · By salesman' })).toBeTruthy();
+    expect(nodes()).toEqual(['salesman/seller:A', 'salesman/seller:B']);
+    expect(cells(nodeRow('salesman/seller:A'))).toEqual(['Seller One', '3', '1,900.00', '1,500.00', '3,400.00', '24.00', '0.71%', '', '0']);
+    expect(cells(nodeRow('salesman/seller:B'))).toEqual(['Seller Two', '2', '1,700.00', '', '1,700.00', '0.00', '0.00%', '1', '2']);
+    expect(nodeRow('salesman/seller:B').querySelectorAll('[role="cell"]')[8]!.className).toMatch(/under/);
+    const total = grid().getAllByRole('row').find((r) => /^Total/.test(r.textContent))!;
+    expect(cells(total)).toEqual(['Total', '5', '3,600.00', '1,500.00', '5,100.00', '24.00', '0.47%', '1', '2']);
+    expect(grid().queryByText('Not in the total')).toBeNull();
+    const tiles = screen.getByRole('group', { name: 'Collection figures' }).textContent;
+    expect(tiles).toContain('Deposit in3,600.006 payments · the Cash Flow\'s Deposit');
+    expect(tiles).toContain('Balance in1,500.001 payment · the Cash Flow\'s Settlement');
+    expect(tiles).toContain('Charges24.000.47% of the money in');
+    expect(tiles).toContain('Not matched1card payments · 1,500.00');
+    expect(tiles).toContain('Under 50%2orders paid under the line by the end');
+    expect(collectionTiles(report, 'salesman').map((t) => t.key)).toEqual(['deposit', 'balance', 'charges', 'unmatched', 'under']);
+  });
+
+  test('a salesman opens to the methods, a method to its detail, the detail to the payments; a payment in its own column; money in no total greyed under its salesman', () => {
+    draw();
+    fireEvent.click(screen.getByLabelText('Show Seller One'));
+    expect(nodes()).toEqual([
+      'salesman/seller:A', 'salesman/seller:A/merchant', 'salesman/seller:A/transfer', 'salesman/seller:A/refund', 'salesman/seller:A/voucher', 'salesman/seller:B',
+    ]);
+    const voucher = nodeRow('salesman/seller:A/voucher');
+    expect(voucher.className).toMatch(/outside/);
+    expect(cells(voucher)).toEqual(['Voucher · in no total', '1', '400.00', '', '', '', '', '', '']);
+    fireEvent.click(screen.getByLabelText('Show Seller One · Merchant'));
+    fireEvent.click(screen.getByLabelText('Show Seller One · Merchant · AEON · 12 months'));
+    const p1 = paymentRow('p1');
+    expect(within(p1).getByText('SO-1').getAttribute('href')).toBe('/scm/sales-orders/SO-1');
+    expect(p1.textContent).toContain('SO-1 · 2026/07/02 · order 60.0% paid');
+    expect(p1.textContent).not.toContain('Seller One');
+    expect(cells(p1).slice(1)).toEqual(['', '2,000.00', '', '', '24.00', '1.20%', '', '']);
+    fireEvent.click(screen.getByLabelText('Show Seller One · Bank transfer / DuitNow'));
+    fireEvent.click(screen.getByLabelText('Show Seller One · Bank transfer / DuitNow · Bank Transfer'));
+    expect(cells(paymentRow('p10')).slice(1)).toEqual(['', '', '1,500.00', '', '', '', '', '']);
+    fireEvent.click(screen.getByLabelText('Show Seller One · Voucher'));
+    expect(paymentRow('p7').className).toMatch(/outside/);
+    fireEvent.click(screen.getByLabelText('Hide Seller One'));
+    expect(paymentRow('p1')).toBeNull();
+    expect(nodes()).toEqual(['salesman/seller:A', 'salesman/seller:B']);
+  });
+
+  test('"only under" keeps the salesmen and orders under the line; the threshold travels, the salesman never does', () => {
+    draw();
+    fireEvent.click(screen.getByRole('button', { name: 'Only under 50%' }));
+    expect(nodes()).toEqual(['salesman/seller:B']);
+    fireEvent.click(screen.getByLabelText('Show Seller Two'));
+    expect(nodes()).toEqual(['salesman/seller:B', 'salesman/seller:B/merchant', 'salesman/seller:B/cash']);
+    fireEvent.change(screen.getByLabelText('Threshold'), { target: { value: '60' } });
+    expect(lastPath.value).toBe('2026-07-01|2026-07-31|60|');
+  });
+
+  test('the CSV writes every salesman at every level, Deposit and Balance apart, then every payment', () => {
+    const csv = collectionCsv(report, 'salesman', false);
+    const rows = csv.split('\n');
+    expect(rows[0]).toBe('"Salesman / method / detail","In total","Payments","Deposit","Balance","Total","Charges","Charge %","Not matched","Under 50%"');
+    expect(csv).toContain('"Seller One","yes","3","1,900.00","1,500.00","3,400.00","24.00","0.71%","0","0"');
+    expect(csv).toContain('"Seller One / Merchant / AEON · 12 months","yes","1","2,000.00","0.00","2,000.00","24.00","1.20%","0","0"');
+    expect(csv).toContain('"Seller One / Voucher","no","1","400.00","0.00","","0.00","0.00%","0",""');
+    expect(csv).toContain('"Total","yes","5","3,600.00","1,500.00","5,100.00","24.00","0.47%","1","2"');
+    expect(csv).toContain('"Salesman / method / detail","In total","SO","Paid on","Customer","Deposit","Balance","Charges","Charge %","Not matched","Order paid %","Under 50%","Note"');
+    expect(csv).toContain('"Seller One / Bank transfer / DuitNow / Bank Transfer","yes","SO-10","2026-07-02","Customer A","","1,500.00","","","","","",""');
+    expect(csv).toContain('"Seller Two / Merchant / Public","yes","SO-3","2026-07-02","Customer A","1,500.00","","","","not matched","30.0%","under","keyed as PBB"');
+    expect(csv).toContain('"Seller One / Voucher","no","SO-7"');
+    const under = collectionCsv(report, 'salesman', true);
+    expect(under).toContain('"SO-3"');
+    expect(under).not.toContain('"Seller One');
+  });
+
+  test('Excel draws By salesman as shown', async () => {
+    draw();
+    fireEvent.click(screen.getByLabelText('Show Seller One'));
+    fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+    await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(1));
+    const [sheet, file] = xlsx.mock.calls[0]! as [{ title: string; tables: Array<{ columns: Array<{ label: string }>; rows: Array<{ label: string; depth: number; kind: string }> }> }, string];
+    expect(file).toBe('collection-salesman-2026-07-01-2026-07-31.xlsx');
+    expect(sheet.title).toBe('Collection & merchant · By salesman');
+    expect(sheet.tables[0]!.columns.map((c) => c.label)).toEqual(['Payments', 'Deposit', 'Balance', 'Total', 'Charges', 'Charge %', 'Not matched', 'Under 50%']);
+    expect(sheet.tables[0]!.rows.map((r) => [r.label, r.depth, r.kind])).toEqual([
+      ['Seller One', 0, 'row'], ['Merchant', 1, 'row'], ['Bank transfer / DuitNow', 1, 'row'], ['Refunds', 1, 'row'], ['Voucher', 1, 'row'],
+      ['Seller Two', 0, 'row'], ['Total', 0, 'total'],
+    ]);
+  });
+});
+
+describe('the Collection & merchant tab, Deposit and Balance', () => {
+  test('Deposit: a method a line with its money, charges, charge % and not matched; the total is the Cash Flow\'s Deposit; vouchers and moves sit under it, not in it', () => {
+    draw(DEPOSIT);
+    expect(pressed('Deposit')).toBe('true');
     expect(lastPath.value).toBe('2026-07-01|2026-07-31|50|');
     expect(nodes()).toEqual(['deposit/merchant', 'deposit/transfer', 'deposit/cash', 'deposit/refund', 'deposit:out/voucher', 'deposit:out/converted']);
     expect(grid().getByText('Under 50%')).toBeTruthy();
@@ -143,7 +294,7 @@ describe('the Collection & merchant tab', () => {
   });
 
   test('a method opens to its bank, the bank to its plan, the plan to its payments — each opening its sales order; cash opens straight to its payments', () => {
-    draw();
+    draw(DEPOSIT);
     fireEvent.click(screen.getByLabelText('Show Merchant'));
     expect(nodes().slice(0, 3)).toEqual(['deposit/merchant', 'deposit/merchant/bank:aeon', 'deposit/merchant/bank:public']);
     fireEvent.click(screen.getByLabelText('Show Merchant · Public'));
@@ -170,7 +321,7 @@ describe('the Collection & merchant tab', () => {
   });
 
   test('"only under" keeps the orders under the line; the threshold — a choice or Other… — and the salesman travel to the server', () => {
-    draw();
+    draw(DEPOSIT);
     fireEvent.click(screen.getByRole('button', { name: 'Only under 50%' }));
     expect(nodes()).toEqual(['deposit/merchant', 'deposit/cash']);
     fireEvent.click(screen.getByLabelText('Show Merchant'));
@@ -185,8 +336,10 @@ describe('the Collection & merchant tab', () => {
     expect(lastPath.value).toMatch(/\|B$/);
   });
 
-  test('Balance is the Cash Flow\'s Settlement with no threshold; the view is in the address; By salesman and By bank are views of the same tab', () => {
+  test('Balance is the Cash Flow\'s Settlement with no threshold; the view is in the address; By bank is a view of the same tab', () => {
     draw();
+    fireEvent.click(screen.getByRole('button', { name: 'Deposit' }));
+    expect(address()).toContain('cview=deposit');
     fireEvent.click(screen.getByRole('button', { name: 'Balance' }));
     expect(address()).toContain('cview=balance');
     expect(screen.getByRole('table', { name: 'Collection & merchant · Balance' })).toBeTruthy();
@@ -199,15 +352,17 @@ describe('the Collection & merchant tab', () => {
     expect(address()).toContain('cview=bank');
     expect(screen.getByText('by bank body')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'By salesman' }));
-    expect(screen.getByText('by salesman body')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Deposit' }));
     expect(address()).not.toContain('cview');
+    expect(screen.getByRole('table', { name: 'Collection & merchant · By salesman' })).toBeTruthy();
   });
 
-  test('an old Merchant charges link, moved to ?cview=bank, opens on By bank', () => {
-    draw('?tab=collection&cview=bank&from=2026-07-01&to=2026-07-31');
+  test('an old Merchant charges link, moved to ?cview=bank, opens on By bank; an old By salesman link opens on By salesman', () => {
+    const first = draw(`${JULY}&cview=bank`);
     expect(screen.getByText('by bank body')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'By bank' }).getAttribute('aria-pressed')).toBe('true');
+    expect(pressed('By bank')).toBe('true');
+    first.unmount();
+    draw(`${JULY}&cview=salesman`);
+    expect(pressed('By salesman')).toBe('true');
   });
 
   test('the CSV writes every group at every level and every payment; "only under" as the screen', () => {
@@ -232,7 +387,7 @@ describe('the Collection & merchant tab', () => {
   });
 
   test('Excel draws the view as shown — the opened groups\' levels and payments included, the groups not in the total after it', async () => {
-    draw();
+    draw(DEPOSIT);
     fireEvent.click(screen.getByLabelText('Show Merchant'));
     fireEvent.click(screen.getByLabelText('Show Merchant · AEON'));
     fireEvent.click(screen.getByRole('button', { name: 'Excel' }));

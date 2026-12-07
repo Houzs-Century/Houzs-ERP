@@ -28,6 +28,7 @@ export type TransferStockRow = {
   onHand: number;
   free: number;
   heldFor: string[];
+  via: string[];
 };
 
 const NO_PO_KIND: Record<string, string> = {
@@ -45,8 +46,12 @@ const NO_PO_KIND: Record<string, string> = {
   PURCHASE_RETURN: 'purchase return',
 };
 
-/** PURE. What to call a lot's stock: its PO, else the document that brought it in. */
-export function stockLabel(lot: Pick<PlannerLot, 'batchNo' | 'sourceDocType' | 'sourceDocNo'>): string {
+/** PURE. What to call a lot's stock: its PO, else the document that first brought it in
+ *  (through any stock transfer, when its origin is known), else its own document. */
+export function stockLabel(lot: Pick<PlannerLot, 'batchNo' | 'sourceDocType' | 'sourceDocNo' | 'origin'>): string {
+  if (lot.origin && lot.origin.via.length > 0) {
+    return stockLabel({ batchNo: lot.origin.batchNo, sourceDocType: lot.origin.docType, sourceDocNo: lot.origin.docNo, origin: null });
+  }
   const po = poOfBatch(lot.batchNo);
   if (po) return po;
   const docKind = docBatchKind(lot.batchNo);
@@ -105,8 +110,9 @@ export function stockRowsOf(
     const held = l.batchNo ? heldFor.get(bindKey(l.warehouseId, l.itemCode, l.variantKey, l.batchNo)) ?? [] : [];
     const row = by.get(k) ?? {
       label, poNumber: poOfBatch(l.batchNo), batchNo: l.batchNo, sourceDocType: l.sourceDocType, sourceDocNo: l.sourceDocNo,
-      racks: r.racks, rackGuess: r.guess, onHand: 0, free: 0, heldFor: [],
+      racks: r.racks, rackGuess: r.guess, onHand: 0, free: 0, heldFor: [], via: [],
     };
+    row.via = [...new Set([...row.via, ...(l.origin?.via ?? [])])].sort();
     row.onHand += l.onHand;
     row.free += Math.max(0, freeOf(l));
     row.heldFor = [...new Set([...row.heldFor, ...held])].sort();

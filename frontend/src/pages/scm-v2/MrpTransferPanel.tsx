@@ -26,6 +26,7 @@ function StockRow({ r }: { r: TransferStockRow }) {
   return (
     <li className="flex flex-wrap gap-x-1.5 text-[12px] text-ink-secondary" data-testid="transfer-stock-row">
       <span className="font-semibold text-ink">{r.label}</span>
+      {(r.via ?? []).length > 0 && <span className="text-ink-muted">(via {(r.via ?? []).join(', ')})</span>}
       <span>· {rack}</span>
       <span>· {units(r.onHand)}{r.free < r.onHand ? ` (${r.free} free)` : ''}</span>
       {r.heldFor.length > 0 && <span className="text-warning-text">· held for {r.heldFor.join(', ')}</span>}
