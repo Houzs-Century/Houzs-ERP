@@ -42,7 +42,7 @@ vi.mock('./Reports', () => ({
 
 import { DepartmentPnlTab, departmentChoices } from './DepartmentPnl';
 import type { DepartmentPlan } from '../../vendor/scm/lib/department-queries';
-import { estimateCells } from './reports/pnlEstimates';
+import { estimateCells, releaseText } from './reports/pnlEstimates';
 
 type Entry = { id: string; month: string; day: string | null; accountCode: string; accountName: string; ref: string | null; text: string | null; dept: string; team: string | null; sen: number; source: string };
 const reply = (lines: Entry[]) => ({ lines, totalSen: lines.reduce((t, l) => t + l.sen, 0) });
@@ -416,6 +416,7 @@ describe("Operation's sheet by DO and region", () => {
 describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的话可以自动拿上个月的amount吗？像hookka这样)', () => {
   const base = fetchMock.getMockImplementation()!;
   const OCT = (sen: string) => `Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (Oct 2026: ${sen}, Sep 2026's amount).`;
+  const RELEASED_OCT = 'Includes an estimate, not posted: the monthly commission release still to post, worked out from sales so far, orders of Oct 2026 at their Event Commission amounts while no commission bill is keyed for them (Oct 2026: 4,500.00).';
   const BOOTH_OCT = { '900-B003': { '2026-10': 450_000 } };
   const BOOTH_LINES = reply([{
     id: 'est:2026-10:900-B003:', month: '2026-10', day: null, accountCode: '900-B003', accountName: 'BOOTH SET UP', ref: null, text: null,
@@ -482,11 +483,36 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
     expect(within(panel).getByText("Estimate, not posted: nothing recorded for Oct 2026 yet, so Sep 2026's figure stands")).toBeTruthy();
   });
 
+  test('owner 2026-12-07 (只显示估算): the account the commission release estimates says how, on hover and on its line', async () => {
+    const release = { code: '900-B003', standIn: ['2026-10'] };
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/acc-events/departments/lines?') && path.includes('keys=900-B003')) return { ...BOOTH_LINES, releaseEstimate: release };
+      if (path.startsWith('/acc-events/departments/dept?d=exhibition&')) return { ...fixture.exhibition, estimated: BOOTH_OCT, releaseEstimate: release };
+      return before(path, init);
+    });
+    draw('&dbasis=performance&dv=exhibition&dm=months');
+    const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
+    const booth = shaded(rowOf(table, 'BOOTH SET UP'));
+    expect(booth.map((td) => td.getAttribute('title'))).toEqual([RELEASED_OCT, RELEASED_OCT]);
+    fireEvent.click(within(booth[1]!).getByRole('button', { name: '4,500.00' }));
+    const panel = await screen.findByRole('region', { name: 'Lines of 900-B003 · BOOTH SET UP' });
+    expect(await within(panel).findByText("Estimate, not posted: Oct 2026's commission release still to post, worked out from sales, orders of Oct 2026 at their Event Commission amounts while no commission bill is keyed for them")).toBeTruthy();
+  });
+
   test('a Total over two estimated months names each', () => {
-    expect(estimateCells({ '2026-11': 2_000, '2026-12': 3_000 }, ['T', '2026-11', '2026-10'], (k) => (k === 'T' ? ['2026-10', '2026-11', '2026-12'] : [k]))).toEqual({
+    expect(estimateCells({ '2026-11': 2_000, '2026-12': 3_000 }, ['T', '2026-11', '2026-10'], (k) => (k === 'T' ? ['2026-10', '2026-11', '2026-12'] : [k]), null)).toEqual({
       T: "Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (Nov 2026: 20.00, Oct 2026's amount; Dec 2026: 30.00, Nov 2026's amount).",
       '2026-11': "Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (Nov 2026: 20.00, Oct 2026's amount).",
     });
-    expect(estimateCells(undefined, ['T'], () => ['2026-11'])).toBeUndefined();
+    expect(estimateCells(undefined, ['T'], () => ['2026-11'], null)).toBeUndefined();
+  });
+
+  test('owner 2026-12-07 (只显示估算): the commission release names the months standing in up to each column', () => {
+    expect(estimateCells({ '2026-11': 2_000, '2026-12': 3_000 }, ['T', '2026-11'], (k) => (k === 'T' ? ['2026-11', '2026-12'] : [k]), ['2026-11', '2026-12'])).toEqual({
+      T: 'Includes an estimate, not posted: the monthly commission release still to post, worked out from sales so far, orders of Nov 2026 and Dec 2026 at their Event Commission amounts while no commission bill is keyed for them (Nov 2026: 20.00; Dec 2026: 30.00).',
+      '2026-11': 'Includes an estimate, not posted: the monthly commission release still to post, worked out from sales so far, orders of Nov 2026 at their Event Commission amounts while no commission bill is keyed for them (Nov 2026: 20.00).',
+    });
+    expect(releaseText([{ ym: '2026-12', sen: 3_000 }], [])).toBe('Includes an estimate, not posted: the monthly commission release still to post, worked out from sales so far (Dec 2026: 30.00).');
   });
 });

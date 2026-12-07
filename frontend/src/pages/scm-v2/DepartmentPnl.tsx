@@ -223,7 +223,8 @@ function DeptView({ p, mode, showPct, showCodes, period }: { p: DepartmentView; 
         ask={{ view: p.dept === 'ga' ? 'ga' : 'dept', basis: p.basis, d: p.dept, block: b, ...datesOf(scope(colKey)), keys: accounts }} />
     );
     const opens = (b: DeptBlock) => !(fromOrders && (b === 'tradingIncome' || b === 'costOfSales'));
-    const estimateOf: EstimateOf = (key) => estimateCells(p.estimated[key], keys, scope);
+    const standInOf = (key: string): string[] | null => (p.releaseEstimate && p.releaseEstimate.code === key ? p.releaseEstimate.standIn : null);
+    const estimateOf: EstimateOf = (key) => estimateCells(p.estimated[key], keys, scope, standInOf(key));
     const group = (b: DeptBlock, label: string, totalLabel: string, cells: Record<string, number>): GridRow => ({
       id: b, label, totalLabel, kind: 'block', kids: withPct(nodeRows(p.tree[b], cellsOf, opens(b) ? detailIn(b) : null, showCodes, estimateOf), base), cells, pct: pctOf(cells, base),
       ...(opens(b) ? { detail: detailIn(b)(p.tree[b].flatMap(leafKeys), totalLabel) } : {}),

@@ -282,7 +282,7 @@ describe('hover text a line carries (owner 2026-12-03: the Cash Flow’s SI / SO
 });
 
 describe('a figure that is an estimate (owner 2026-12-02: 如果没有amount的话可以自动拿上个月的amount吗？像hookka这样)', () => {
-  const ADVERT_NOV = [{ code: '900-A001', name: 'ADVERT', ym: '2026-10', sen: 20_000, fromYm: '2026-09', partly: false }];
+  const ADVERT_NOV = [{ code: '900-A001', name: 'ADVERT', ym: '2026-10', sen: 20_000, fromYm: '2026-09', partly: false, release: null }];
 
   test('the hover text names the month, the amount and the month it came from, on an account row only', () => {
     const advert = LINES.find((l) => l.id === 'acc:900-A001')!;
@@ -296,6 +296,15 @@ describe('a figure that is an estimate (owner 2026-12-02: 如果没有amount的�
     const advert = LINES.find((l) => l.id === 'acc:900-A001')!;
     expect(estimateText([{ ...ADVERT_NOV[0]!, partly: true }], advert))
       .toBe("Includes an estimate, not posted: the payroll teams with nothing recorded yet show last month's amount (Oct 2026: 200.00, Sep 2026's amount).");
+  });
+
+  test('owner 2026-12-07 (只显示估算): commission estimated by its release says the months whose orders stand in at their Event Commission amounts', () => {
+    const advert = LINES.find((l) => l.id === 'acc:900-A001')!;
+    const released = [
+      { ...ADVERT_NOV[0]!, ym: '2026-09', sen: 5_000, fromYm: '2026-09', partly: true, release: { standIn: ['2026-09'] } },
+      { ...ADVERT_NOV[0]!, ym: '2026-10', sen: 7_000, fromYm: '2026-10', partly: false, release: { standIn: ['2026-09', '2026-10'] } },
+    ];
+    expect(estimateText(released, advert)).toBe('Includes an estimate, not posted: the monthly commission release still to post, worked out from sales so far, orders of Sep 2026 and Oct 2026 at their Event Commission amounts while no commission bill is keyed for them (Sep 2026: 50.00; Oct 2026: 70.00).');
   });
 
   test('the table shades that one figure and explains it on hover; the rest stay plain', () => {
