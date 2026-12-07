@@ -63,7 +63,7 @@ async function postedRelease(sb: any, companyId: number, code: string, from: str
 /** The commission estimate's reads (acc/commission-estimate.ts) for one request of a P&L route. The release
     worked out with a stand-in for each month since the books' start that no bill names (a closed month's from
     its close, an open one's from the Event Commission now, the latest three months only) is heavy, so it is
-    kept in SESSION_CACHE per company: younger than 15 minutes it is served as it is, older it is served while
+    kept in SESSION_CACHE per company and running month: younger than 15 minutes it is served as it is, older it is served while
     it is worked out again in the background. What the release has posted is read fresh every time, so a month
     the nightly release books again is never counted twice. */
 export function releaseSourceOf(c: any, companyId: number): ReleaseSource {
@@ -71,12 +71,13 @@ export function releaseSourceOf(c: any, companyId: number): ReleaseSource {
   return (today) => {
     const hit = memo.get(today);
     if (hit) return hit;
+    const [last, running] = estimateMonths(today);
     const p = (async () => {
       let waitUntil: ((x: Promise<unknown>) => void) | null = null;
       try { const ec = c.executionCtx; waitUntil = (x) => ec.waitUntil(x); } catch { waitUntil = null; }
       const { result } = await cachedSwr<Worked>({
         kv: c.env?.SESSION_CACHE,
-        key: `swr:commission-estimate:v1:${companyId}`,
+        key: `swr:commission-estimate:v1:${companyId}:${running}`,
         softSeconds: SOFT_SECONDS,
         hardSeconds: HARD_SECONDS,
         compute: () => workRelease(c, companyId, today).catch((e: unknown): Worked => ({ ok: false, reason: failed(e) })),
@@ -85,7 +86,6 @@ export function releaseSourceOf(c: any, companyId: number): ReleaseSource {
       });
       if (!result.ok) return result;
       if (!result.on) return { ok: true as const, read: null };
-      const [last, running] = estimateMonths(today);
       const posted = await postedRelease(c.get('supabase'), companyId, result.code, `${last}-01`, lastDayOf(running));
       if (!posted.ok) return posted;
       return { ok: true as const, read: { code: result.code, worked: new Map(result.worked), standIn: result.standIn, posted: posted.byMonth } };
