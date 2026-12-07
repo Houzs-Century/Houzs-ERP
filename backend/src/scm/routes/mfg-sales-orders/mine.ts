@@ -7,7 +7,7 @@ import { monthBoundsMy, rangeBoundsMy, todayMyt } from '../../lib/my-time';
 import { escapeForOr, phoneSearchOrParts } from '../../lib/postgrest-search';
 import { normalizePhone } from '../../shared/phone';
 import { applySalesPlace, readSalesPlace } from '../../lib/pos-sales-place';
-import { resolveCallerStaffId } from '../../lib/salesScope';
+import { pickReport, reportStaff, resolveCallerStaffId } from '../../lib/salesScope';
 import { resolveOwnerStaffId } from '../pwp-codes';
 
 export function registerMineRoutes(mfgSalesOrders: Hono<{ Bindings: Env; Variables: Variables }>): void {
@@ -54,6 +54,10 @@ mfgSalesOrders.get('/mine', async (c) => {
     if (canViewAllSales(c)) {
       viewingAll = wantSalesperson === 'all';
       targetSalespersonId = viewingAll ? null : wantSalesperson;
+    } else {
+      // A manager may pick someone who reports to them (2990-0073).
+      const report = pickReport(await reportStaff(c.env, c.get('houzsUser')?.id), wantSalesperson);
+      if (report) targetSalespersonId = report.id;
     }
   }
   if (!targetSalespersonId && !viewingAll) return c.json({ salesOrders: [] });
