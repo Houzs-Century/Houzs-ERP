@@ -14,6 +14,8 @@ import { sortByText } from '../../vendor/scm/lib/sort-options';
 import { useInventoryBuckets } from '../../vendor/scm/lib/stock-queries';
 import { useMfgProducts } from '../../vendor/scm/lib/mfg-products-queries';
 import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
+import { transferBucketOptions, type TransferBucketOption } from '../../vendor/scm/lib/transfer-bucket-options';
+import { LineRackSelect } from '../../vendor/scm/components/LineRackSelect';
 import {
   useStockTransferDetail,
   useCancelStockTransfer,
@@ -53,10 +55,12 @@ const UNPICKED = '__UNPICKED__';
 const humanizeVariantKey = (k: string): string => variantKeyLabel(k, '(unclassified)');
 
 function EditableTransferLineRow({
-  line, fromWarehouseId, skus, onPickCode, setLine, onAvail, removeLine, canRemove,
+  line, own, fromWarehouseId, toWarehouseId, skus, onPickCode, setLine, onAvail, removeLine, canRemove,
 }: {
   line: LineDraft;
+  own: TransferBucketOption | null;
   fromWarehouseId: string;
+  toWarehouseId: string;
   skus: Array<{ id: string | number; code: string; name: string }>;
   onPickCode: (key: string, code: string) => void;
   setLine: (key: string, patch: Partial<LineDraft>) => void;
@@ -65,17 +69,12 @@ function EditableTransferLineRow({
   canRemove: boolean;
 }) {
   const bucketsQ = useInventoryBuckets(line.itemCode || null, fromWarehouseId || null);
-  const variantBuckets = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const b of (bucketsQ.data ?? [])) {
-      m.set(b.variant_key, (m.get(b.variant_key) ?? 0) + b.qty);
-    }
-    return [...m.entries()]
-      .map(([variantKey, qty]) => ({ variantKey, qty }))
-      .sort((a, b) => b.qty - a.qty);
-  }, [bucketsQ.data]);
+  const variantBuckets = useMemo(
+    () => transferBucketOptions(bucketsQ.data ?? [], own, line.variantKey),
+    [bucketsQ.data, own, line.variantKey],
+  );
 
-  const avail = line.variantKey === undefined
+  const avail = line.variantKey === undefined || !bucketsQ.data
     ? undefined
     : variantBuckets.find((v) => v.variantKey === line.variantKey)?.qty;
   const isOverdrawn = avail != null && line.qty > avail;
@@ -166,6 +165,15 @@ function EditableTransferLineRow({
         />
       </td>
       <td>
+        <LineRackSelect
+          warehouseId={toWarehouseId || null}
+          value={line.rackId ?? null}
+          onChange={(rackId) => setLine(line._key, { rackId })}
+          ariaLabel={`Rack at the destination for ${line.itemCode || 'line'}`}
+          className={styles.fieldInput}
+        />
+      </td>
+      <td>
         <span className={`${styles.actionsCell} ${lineStyles.actionCell}`}>
           <button
             type="button"
@@ -216,7 +224,7 @@ export const StockTransferDetail = () => {
     setAvailByLine((m) => (m[key] === avail ? m : { ...m, [key]: avail }));
   }, []);
 
-  const [originalLines, setOriginalLines] = useState<Record<string, { itemCode: string; variantKey: string | undefined; qty: number }>>({});
+  const [originalLines, setOriginalLines] = useState<Record<string, { itemCode: string; variantKey: string | undefined; qty: number; rackId: string | null }>>({});
 
   const hydrateFromServer = useCallback(() => {
     if (!detail.data) return;
@@ -233,15 +241,25 @@ export const StockTransferDetail = () => {
       variantKey:  l.variant_key ?? '',
       qty:         l.qty,
       notes:       l.notes ?? '',
+      rackId:      l.rack_id ?? null,
     }));
     setLines(hydrated);
     setOriginalLines(Object.fromEntries(hydrated.map((l) => [l._key, {
-      itemCode: l.itemCode, variantKey: l.variantKey, qty: l.qty,
+      itemCode: l.itemCode, variantKey: l.variantKey, qty: l.qty, rackId: l.rackId,
     }])));
     setAvailByLine({});
   }, [detail.data]);
 
   useEffect(() => { hydrateFromServer(); }, [hydrateFromServer]);
+
+  const rackLabelByLine = useMemo(
+    () => new Map((detail.data?.lines ?? []).filter((l) => l.rack_label).map((l) => [l.id, l.rack_label as string])),
+    [detail.data],
+  );
+  const ownBucketOf = (ln: LineDraft): TransferBucketOption | null => {
+    const o = detail.data?.lines.find((sl) => sl.id === ln.id);
+    return o && ln.id && o.item_code === ln.itemCode ? { variantKey: o.variant_key ?? '', qty: Number(o.qty) } : null;
+  };
 
   const status: StockTransferStatus | undefined = detail.data?.transfer.status;
   const isPosted = status === 'POSTED';
@@ -275,6 +293,7 @@ export const StockTransferDetail = () => {
       const o = originalLines[l._key] as (typeof originalLines)[string] | undefined;
       if (!o) return true;
       return o.itemCode !== l.itemCode || o.variantKey !== l.variantKey || o.qty !== l.qty
+        || o.rackId !== (l.rackId ?? null)
         || (l.notes ?? '') !== (detail.data?.lines.find((sl) => sl.id === l.id)?.notes ?? '');
     })
   );
@@ -287,7 +306,7 @@ export const StockTransferDetail = () => {
       ...(linesChanged ? {
         items: lines.map((l) => ({
           itemCode: l.itemCode, productName: l.productName,
-          variantKey: l.variantKey, qty: l.qty, notes: l.notes,
+          variantKey: l.variantKey, qty: l.qty, notes: l.notes, rackId: l.rackId ?? null,
         })),
       } : {}),
     }, {
@@ -471,25 +490,28 @@ export const StockTransferDetail = () => {
           <table className={`${styles.table} ${styles.tableOwnWidths} ${lineStyles.aligned}`}>
             <thead>
               <tr>
-                <th style={{ width: '18%' }}>SKU</th>
+                <th style={{ width: '15%' }}>SKU</th>
                 <th>Description</th>
-                {itemsEditable && <th style={{ width: '20%' }}>Variant / bucket</th>}
+                <th style={{ width: '22%' }}>{itemsEditable ? 'Variant / bucket' : 'Variant'}</th>
                 {itemsEditable && <th style={{ width: 90, textAlign: 'right' }}>Available</th>}
-                <th style={{ width: 110, textAlign: 'right' }}>Qty</th>
+                <th style={{ width: 90, textAlign: 'right' }}>Qty</th>
                 <th>Description 2</th>
+                <th style={{ width: 140 }}>Rack at destination</th>
                 {itemsEditable && <th style={{ width: 40 }} />}
               </tr>
             </thead>
             <tbody>
               {lines.length === 0 && (
-                <tr><td colSpan={itemsEditable ? 7 : 4} className={styles.emptyRow}>No lines.</td></tr>
+                <tr><td colSpan={itemsEditable ? 8 : 6} className={styles.emptyRow}>No lines.</td></tr>
               )}
               {itemsEditable
                 ? lines.map((ln) => (
                     <EditableTransferLineRow
                       key={ln._key}
                       line={ln}
+                      own={ownBucketOf(ln)}
                       fromWarehouseId={fromWarehouseId}
+                      toWarehouseId={toWarehouseId}
                       skus={allSkus.data ?? []}
                       onPickCode={onPickCode}
                       setLine={setLine}
@@ -502,6 +524,7 @@ export const StockTransferDetail = () => {
                     <tr key={ln._key}>
                       <td><span className={styles.codeCell}>{ln.itemCode}</span></td>
                       <td>{ln.productName || <span className={styles.muted}>—</span>}</td>
+                      <td>{ln.variantKey ? variantKeyLabel(ln.variantKey, '') : <span className={styles.muted}>—</span>}</td>
                       <td className={styles.tableRight} style={{ fontFamily: 'var(--font-mono)' }}>
                         {fmtQty(ln.qty)}
                       </td>
@@ -510,10 +533,16 @@ export const StockTransferDetail = () => {
                           ? <span>{ln.notes}</span>
                           : <span className={styles.muted}>—</span>}
                       </td>
+                      <td>{rackLabelByLine.get(ln.id) ?? <span className={styles.muted}>No rack</span>}</td>
                     </tr>
                   ))}
             </tbody>
           </table>
+          {itemsEditable && (
+            <p className={styles.muted} style={{ marginTop: 8 }}>
+              Changing only a line&apos;s rack moves it on the rack board: this transfer&apos;s units come off the old rack (only the units still on it; any a DO already picked stay picked) and go onto the new rack. Stock quantities and cost do not change.
+            </p>
+          )}
           {itemsEditable && (
             <div className={styles.addLineRow}>
               <AddLineButton variant="ghost" onClick={addLine} />

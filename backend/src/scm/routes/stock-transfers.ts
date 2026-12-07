@@ -16,7 +16,8 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { unreadableMovementError } from '../lib/failed-read-refusal';
 import { recordEntityAudit, compactChanges, fieldChange, statusChange, assertAuditWritable, auditUnavailableBody } from '../lib/entity-audit';
-import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
+import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, rackLabelsById, RACK_REASONS } from '../lib/doc-rack-sync';
+import { transferRackChanges } from '../lib/transfer-rack-changes';
 
 export const stockTransfers = new Hono<{ Bindings: Env; Variables: Variables }>();
 stockTransfers.use('*', supabaseAuth);
@@ -158,7 +159,16 @@ stockTransfers.get('/:id', async (c) => {
     if (movsErr) return c.json({ error: 'load_failed', reason: movsErr.message }, 500);
     stockNotBack = transferStockNotBack(movs as unknown as TransferMovementRow[]);
   }
-  return c.json({ transfer: headerRes.data, lines: linesRes.data ?? [], stockNotBack });
+  const lines = (linesRes.data ?? []) as Array<Record<string, unknown> & { rack_id: string | null }>;
+  const companyId = activeCompanyId(c);
+  const labels = companyId == null ? new Map<string, string>() : await rackLabelsById(
+    db.unscoped('library hand-off: the rack read filters by the companyId passed beside it'), companyId, lines.map((l) => l.rack_id));
+  const rackLabels = labels instanceof Error ? new Map<string, string>() : labels;
+  return c.json({
+    transfer: headerRes.data,
+    lines: lines.map((l) => ({ ...l, rack_label: l.rack_id ? (rackLabels.get(l.rack_id) ?? null) : null })),
+    stockNotBack,
+  });
 });
 
 export const TRANSFER_REVERSAL_LEASE_MS = 60_000;
@@ -260,14 +270,14 @@ stockTransfers.patch('/:id', async (c) => {
   ), { entityType: 'STOCK_TRANSFER', entityId: id, action: 'UPDATE', companyId: before.company_id });
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
 
-  let oldLineRows: Array<{ id: string; item_code: string; variant_key: string | null; qty: number }> = [];
+  let oldLineRows: Array<{ id: string; item_code: string; variant_key: string | null; qty: number; rack_id: string | null }> = [];
   let sameBuckets = false;
   if (itemsInput) {
     const { data: oldLines, error: oldLinesErr } = await db
       .from('stock_transfer_lines', CENTRALISED(
         'the header read above already proved this transfer is this company\'s — its own lines are that document\'s by construction',
       ))
-      .select('id, item_code, variant_key, qty')
+      .select('id, item_code, variant_key, qty, rack_id')
       .eq('stock_transfer_id', id)
       .order('created_at');
     if (oldLinesErr) return c.json({ error: 'load_failed', reason: oldLinesErr.message }, 500);
@@ -360,6 +370,14 @@ stockTransfers.patch('/:id', async (c) => {
     );
   }
 
+  const rackNames = itemsInput ? await rackLabelsById(
+    db.unscoped('library hand-off: the rack read filters by the companyId passed beside it'),
+    co.companyId, [...oldLineRows.map((l) => l.rack_id), ...newLineRows.map((l) => l.rack_id)],
+  ) : new Map<string, string>();
+  const rackChanges = itemsInput
+    ? transferRackChanges(oldLineRows, newLineRows, (rid) => (rackNames instanceof Error ? rid : (rackNames.get(rid) ?? rid)))
+    : [];
+
   await recordEntityAudit(db.unscoped(
     'library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId',
   ), {
@@ -376,6 +394,7 @@ stockTransfers.patch('/:id', async (c) => {
         fieldChange('lineCount', oldLineRows.length, newLineRows.length),
         fieldChange('totalQty', oldLineRows.reduce((s, l) => s + Number(l.qty), 0), newLineRows.reduce((s, l) => s + l.qty, 0)),
       ] : []),
+      ...rackChanges,
     ]),
   });
 

@@ -12,6 +12,7 @@ import { useIdempotencyKey } from '../../lib/idempotency';
 import { useMfgProducts } from '../../vendor/scm/lib/mfg-products-queries';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
+import { transferBucketOptions } from '../../vendor/scm/lib/transfer-bucket-options';
 import { LineRackSelect } from '../../vendor/scm/components/LineRackSelect';
 import {
   useCreateStockTransfer,
@@ -80,17 +81,12 @@ function TransferLineRow({
   canRemove: boolean;
 }) {
   const bucketsQ = useInventoryBuckets(line.itemCode || null, fromWarehouseId || null);
-  const variantBuckets = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const b of (bucketsQ.data ?? [])) {
-      m.set(b.variant_key ?? '', (m.get(b.variant_key ?? '') ?? 0) + b.qty);
-    }
-    return [...m.entries()]
-      .map(([variantKey, qty]) => ({ variantKey, qty }))
-      .sort((a, b) => b.qty - a.qty);
-  }, [bucketsQ.data]);
+  const variantBuckets = useMemo(
+    () => transferBucketOptions(bucketsQ.data ?? [], null, line.variantKey),
+    [bucketsQ.data, line.variantKey],
+  );
 
-  const avail = line.variantKey === undefined
+  const avail = line.variantKey === undefined || !bucketsQ.data
     ? undefined
     : variantBuckets.find((v) => v.variantKey === line.variantKey)?.qty;
   const isOverdrawn = avail != null && line.qty > avail;
@@ -338,7 +334,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
               <span className={styles.fieldLabel}>From Warehouse *</span>
               <select
                 value={fromWarehouseId}
-                onChange={(e) => setFromWarehouseId(e.target.value)}
+                onChange={(e) => { setFromWarehouseId(e.target.value); setLines((ls) => ls.map((l) => ({ ...l, variantKey: undefined }))); }}
                 className={styles.fieldSelect}
               >
                 <option value="">— Pick source —</option>
