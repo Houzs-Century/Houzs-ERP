@@ -24,9 +24,10 @@ collects/returns/QCs the item):
 not-warranty), parallel to `completed`, never a pipeline step — it has no row
 in the ordered stage table but is a legal value everywhere else. Both
 `completed` and `voided` stamp `closed_at`; only `completed` stamps
-`completion_date` and feeds the CSAT survey.
+`completion_date` and feeds the CSAT survey. Moving a case from either back onto a working
+stage clears both stamps (`closeStampsCleared`).
 
-A crew POD on the delivery run (scm/routes/delivery-job-progress.ts) attaches its photos as `completion` and makes one move, only from the leg's own step: pickup -> Pending Supplier Pickup, inspection -> QC Issue Result, delivery (Delivery stage) -> completed with the survey (`services/assrCompletionSurvey.ts`, shared with the manual transition).
+A crew POD on the delivery run (scm/routes/delivery-job-progress.ts) attaches its photos as `completion`, stamps that leg's actual date (`assrLegDoneSql`: Delivered on the board, "Delivered <date>" on the case, `leg_delivered` on the timeline) and makes one move, only from the leg's own step: pickup -> Pending Supplier Pickup, inspection -> QC Issue Result, delivery (Delivery stage) -> completed with the survey (`services/assrCompletionSurvey.ts`, shared with the manual transition).
 
 Sub-statuses exist inside two stages only: Under Verification
 (`pending_inspection` / `qc_issue_result`); Pickup/Return has **three** legs —

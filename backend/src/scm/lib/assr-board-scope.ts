@@ -93,6 +93,17 @@ export function assrConfirmDateSql(jobKind: keyof typeof ASSR_CONFIRMED_COL): st
             WHERE id = ? AND archived_at IS NULL`;
 }
 
+/** The crew completed a leg on its trip (POD): stamp that leg's actual date, the
+ *  same column the board's Delivered mark writes, so Delivery Planning shows the
+ *  leg Delivered and the case shows the date (owner 2026-12-07). A date already
+ *  there is kept. The pickup leg also sets Pickup status to Completed. */
+export function assrLegDoneSql(jobKind: keyof typeof ASSR_ACTUAL_COL): string {
+  const col = ASSR_ACTUAL_COL[jobKind];
+  const pickupStatus = jobKind === 'customer_pickup' ? `, pickup_status = 'completed'` : '';
+  return `UPDATE assr_cases SET ${col} = COALESCE(${col}, ?), ${ASSR_CANCELLED_COL[jobKind]} = NULL${pickupStatus}, updated_at = datetime('now')
+            WHERE id = ? AND archived_at IS NULL`;
+}
+
 /** The Time Slot a Service Case keeps per leg (HC-0194), typed on the board. */
 export const ASSR_LEG_TIME_COL = {
   customer_pickup: 'pickup_time_range', inspection: 'inspection_time_range', delivery: 'delivery_time_range',
@@ -136,11 +147,14 @@ function legUpcoming(effectiveDate: string | null | undefined, actualAt: string 
   return !actualAt && today !== '' && effectiveDate != null && effectiveDate.slice(0, 10) >= today;
 }
 
-/** A case is done when it carries a closed / archived stamp, a terminal stage,
- *  or (cases from before the stamp existed) the status "Closed". Only the stamps
- *  were read until 2026-10-26, so 56 old Closed cases showed as pending jobs. */
+/** A case is done when it is archived, at a terminal stage, or (cases from before
+ *  the stamp existed) has the status "Closed". Only the stamps were read until
+ *  2026-10-26, so 56 old Closed cases showed as pending jobs. The closed_at stamp
+ *  alone counts only for a case with no stage: a case sent back from Completed to a
+ *  working stage kept its stamp and its live delivery leg showed Delivered
+ *  (ASSR/2611-057, owner 2026-12-07). */
 export function assrCaseClosed(a: { closed_at: string | null; archived_at: string | null; stage: string | null; status: string | null }): boolean {
-  return Boolean(a.closed_at) || Boolean(a.archived_at)
+  return (Boolean(a.closed_at) && !a.stage) || Boolean(a.archived_at)
     || (ASSR_TERMINAL_STAGES as readonly string[]).includes(a.stage ?? '')
     || String(a.status ?? '').trim().toLowerCase() === 'closed';
 }

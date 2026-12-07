@@ -934,7 +934,7 @@ function CaseDetail({ id, onBack, onRaiseExchangePo }: { id: number; onBack: () 
               onPick={(v) => patchLegOwner({ pickup_by: v }, "Couldn't save pickup-by")} />
             <EditRow label="Pickup status" type="select" options={pickupTrackingOptions(PICKUP_STATUS_OPTIONS)} value={get(c, "pickupStatus", "pickup_status")} busy={busy} disabled={dis} onSave={(v) => patchCase({ pickup_status: v }, "Couldn't save pickup status")} />
             <EditRow label="Scheduled pickup date (ETA)" type="date" value={get(c, "customerPickupAt", "customer_pickup_at")} busy={busy} disabled={dis} onSave={(v) => patchCase({ customer_pickup_at: v }, "Couldn't save pickup date")} />
-            {get(c, "pickupBy", "pickup_by") === "customer" && !get(c, "actualPickupAt", "actual_pickup_at") && <div style={{ fontSize: 11.5, color: MUTED, margin: "0 2px 10px" }}>{logisticsConfirmedText(get(c, "customerPickupAt", "customer_pickup_at"), get(c, "schedPickupDate", "sched_pickup_date"))}</div>}
+            {get(c, "pickupBy", "pickup_by") === "customer" && !get(c, "actualPickupAt", "actual_pickup_at") && <div style={{ fontSize: 11.5, color: MUTED, margin: "0 2px 10px" }}>{logisticsConfirmedText(get(c, "customerPickupAt", "customer_pickup_at"), get(c, "schedPickupDate", "sched_pickup_date"), null)}</div>}
             <EditRow label="Actual pickup date" type="date" value={get(c, "actualPickupAt", "actual_pickup_at")} busy={busy} disabled={dis} onSave={(v) => patchCase({ actual_pickup_at: v }, "Couldn't save actual pickup date")} />
             <EditRow label="Pickup PIC" type="text" value={get(c, "pickupPic", "pickup_pic")} busy={busy} disabled={dis} onSave={(v) => patchCase({ pickup_pic: v }, "Couldn't save pickup PIC")} />
             <MobileSectionHead title="2. Item Tracking" badge={null} /><EditRow label="Current item location" type="text" value={get(c, "itemLocation", "item_location") ? pickupTrackingLabel(String(get(c, "itemLocation", "item_location"))) : null} busy={busy} disabled={dis} onSave={(v) => patchCase({ item_location: v }, "Couldn't save item location")} />
@@ -965,7 +965,7 @@ function CaseDetail({ id, onBack, onRaiseExchangePo }: { id: number; onBack: () 
               options={[{ v: "own", label: "Own team" }, { v: "supplier", label: "Supplier" }]}
               onPick={(v) => patchLegOwner({ delivery_by: v }, "Couldn't save delivery-by")} />
             <EditRow label="DO date" type="date" value={get(c, "doDate", "do_date")} busy={busy} disabled={dis} onSave={(v) => patchCase({ do_date: v }, "Couldn't save DO date")} />
-            {get(c, "deliveryBy", "delivery_by") === "own" && <div style={{ fontSize: 11.5, color: MUTED, margin: "0 2px 10px" }}>{logisticsConfirmedText(get(c, "doDate", "do_date"), get(c, "schedDeliveryDate", "sched_delivery_date"))}</div>}
+            {get(c, "deliveryBy", "delivery_by") === "own" && <div style={{ fontSize: 11.5, color: MUTED, margin: "0 2px 10px" }}>{logisticsConfirmedText(get(c, "doDate", "do_date"), get(c, "schedDeliveryDate", "sched_delivery_date"), get(c, "actualDeliveryAt", "actual_delivery_at"))}</div>}
             <EditRow label="Ref No." value={get(c, "refNo", "ref_no")} mono busy={busy} disabled={dis} onSave={(v) => patchCase({ ref_no: v }, "Couldn't save Ref No")} />
           </>
         );
