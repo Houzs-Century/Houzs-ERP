@@ -10,7 +10,7 @@ import {
 } from '../lib/flow-queries';
 import { FLOW_NODE_META } from '../lib/flow-node-meta';
 import { FLOW_GROUP_OVER, layoutFlowGraph } from '../lib/flow-graph-layout';
-import { FlowGraphCanvas, FlowGraphList, FLOW_LEGEND } from './FlowGraph';
+import { FlowGraphCanvas, FlowGraphList, FLOW_LEGEND, useNarrowScreen } from './FlowGraph';
 import { simplifiedAmendmentPill, STATUS_TONES } from '../../../../../shared/src/vendor/scm/lib/status-pill';
 
 type Props = { type: FlowNodeType; id: string; open: boolean; onClose: () => void };
@@ -22,6 +22,7 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
   const covType = type === 'po' || type === 'grn' || type === 'pi' ? type : null;
   const cov = usePoSoCoverage(open ? covType : null, open && covType ? id : null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const narrow = useNarrowScreen();
 
   const overlay = useMemo(() => buildFloatingOverlay(data, cov.data), [data, cov.data]);
   const nodes = useMemo(() => [...(data?.nodes ?? []), ...overlay.nodes], [data, overlay]);
@@ -105,14 +106,9 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
             </div>
           )}
           {!isLoading && !isError && !empty && (
-            <>
-              <div className="hidden md:flex" style={{ flex: 1, minWidth: 0 }}>
-                <FlowGraphCanvas layout={layout} floatingKeys={floatingKeys} hasAnchor={hasAnchor} {...actions} />
-              </div>
-              <div className="md:hidden" style={{ flex: 1, minWidth: 0 }}>
-                <FlowGraphList layout={layout} floatingKeys={floatingKeys} {...actions} />
-              </div>
-            </>
+            narrow
+              ? <FlowGraphList layout={layout} floatingKeys={floatingKeys} {...actions} />
+              : <FlowGraphCanvas layout={layout} floatingKeys={floatingKeys} hasAnchor={hasAnchor} {...actions} />
           )}
         </div>
         {degraded.length > 0 && (
@@ -154,14 +150,28 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: '10px 18px', borderTop: '1px solid var(--c-line)', flexWrap: 'wrap' }}>
+        {narrow ? (
+          <details style={{ padding: '8px 18px', borderTop: '1px solid var(--c-line)', fontSize: 12 }}>
+            <summary style={{ cursor: 'pointer', color: 'var(--fg-muted)' }}>What the lines mean</summary>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
           {FLOW_LEGEND.map((l) => (
             <span key={l.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--c-ink)' }}>
               <span style={{ width: 22, height: 0, borderTop: `3px ${l.dashed ? 'dashed' : 'solid'} ${l.color}` }} />
               {l.label}
             </span>
           ))}
-        </div>
+            </div>
+          </details>
+        ) : (
+          <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: '10px 18px', borderTop: '1px solid var(--c-line)', flexWrap: 'wrap' }}>
+          {FLOW_LEGEND.map((l) => (
+            <span key={l.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--c-ink)' }}>
+              <span style={{ width: 22, height: 0, borderTop: `3px ${l.dashed ? 'dashed' : 'solid'} ${l.color}` }} />
+              {l.label}
+            </span>
+          ))}
+          </div>
+        )}
       </div>
     </div>
   );

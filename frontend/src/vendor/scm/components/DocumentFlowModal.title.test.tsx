@@ -36,6 +36,15 @@ describe("Relationship Map header", () => {
     const node = canvas.querySelector('[data-node="pcr:r-1"]');
     expect(node?.getAttribute("role")).toBe("button");
     expect(canvas.querySelector('[data-edge="pco:3b57103d-e88e-48ef-ada4-17d9047ab697>pcr:r-1"]')).not.toBeNull();
+    expect(screen.queryByTestId("flow-graph-list")).toBeNull();
+  });
+
+  it("reads as a list on a phone-width screen", () => {
+    const mm = vi.fn(() => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    vi.stubGlobal("matchMedia", mm);
+    render(<MemoryRouter><DocumentFlowModal type="pco" id={PCO_ID} open onClose={() => {}} /></MemoryRouter>);
+    expect(screen.queryByTestId("flow-graph-canvas")).toBeNull();
     expect(screen.getByTestId("flow-graph-list").querySelectorAll("[data-node]")).toHaveLength(2);
+    vi.unstubAllGlobals();
   });
 });

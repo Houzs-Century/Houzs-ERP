@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { fmtQty } from '@2990s/shared';
 import { FLOW_NODE_META } from '../lib/flow-node-meta';
 import { GRAPH_BOX, type GraphLayout, type LaidEdge, type LaidItem } from '../lib/flow-graph-layout';
@@ -49,6 +50,17 @@ const edgeStyle = (e: LaidEdge): { color: string; marker: string; dash: string |
 export const nodeFacts = (n: FlowNode): string =>
   [n.status ? flowStatusLabel(n) : null, n.date ?? null, n.qty != null ? `Qty ${fmtQty(n.qty)}` : null].filter(Boolean).join(' . ');
 
+const NARROW_QUERY = '(max-width: 767px)';
+const narrowQuery = (): MediaQueryList | null => (typeof window.matchMedia === 'function' ? window.matchMedia(NARROW_QUERY) : null);
+const subscribeNarrow = (cb: () => void) => {
+  const mq = narrowQuery();
+  mq?.addEventListener('change', cb);
+  return () => mq?.removeEventListener('change', cb);
+};
+/** True on a phone-width screen, where the map is read as a list rather than a canvas. */
+export const useNarrowScreen = (): boolean =>
+  useSyncExternalStore(subscribeNarrow, () => narrowQuery()?.matches ?? false, () => false);
+
 type Actions = {
   canOpen: (n: FlowNode) => boolean;
   onOpen: (n: FlowNode) => void;
@@ -62,8 +74,8 @@ function ItemBody({ it }: { it: LaidItem }) {
       <>
         <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase', color: meta.accent }}>{meta.title}</div>
         <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--c-ink)' }}>{it.label}</div>
-        <div style={{ fontSize: 11, color: 'var(--fg-muted)', overflowWrap: 'anywhere' }}>
-          {it.members.slice(0, 3).map((m) => m.label).join(', ')}{it.members.length > 3 ? ', ...' : ''}
+        <div title={it.members.map((m) => m.label).join(', ')} style={{ fontSize: 11, color: 'var(--fg-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {it.members.slice(0, 2).map((m) => m.label).join(', ')}{it.members.length > 2 ? ` +${it.members.length - 2} more` : ''}
         </div>
         <div style={{ fontSize: 11, fontWeight: 600, color: meta.accent }}>Show all</div>
       </>

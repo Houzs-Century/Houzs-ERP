@@ -206,7 +206,8 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
     () => layoutFlowGraph({ nodes: flowQ.data?.nodes ?? [], edges: flowQ.data?.edges ?? [], expanded, groupOver: FLOW_GROUP_OVER }),
     [flowQ.data, expanded],
   );
-  const view = tab ?? (model.hasContent ? "chain" : "full");
+  const chainCovers = model.hasContent && !(flowQ.data?.nodes ?? []).some((n) => n.type === "st" || n.type === "sa" || n.type === "opening");
+  const view = tab ?? (chainCovers ? "chain" : "full");
   const canOpenNode = (n: FlowNode) => {
     const target = flowDocNav(n);
     return !!target && !!nav && nav.can(target);

@@ -4,6 +4,8 @@ import { FLOW_NODE_META } from './flow-node-meta';
 export type GraphBox = { nodeW: number; nodeH: number; colGap: number; rowGap: number; pad: number };
 /** More documents of one type in one column than this fold into one group node. */
 export const FLOW_GROUP_OVER = 6;
+/** Up to this many documents of one type in one column that lie on the current document's own path stay open when the rest of the column folds. */
+export const FLOW_PATH_KEEP = 12;
 export const GRAPH_BOX: GraphBox = { nodeW: 216, nodeH: 104, colGap: 72, rowGap: 18, pad: 24 };
 
 export type LaidDoc = { kind: 'doc'; key: string; type: FlowNodeType; node: FlowNode };
@@ -110,7 +112,8 @@ export function anchorPath(anchor: string | null, edges: ReadonlyArray<{ from: s
 /**
  * PURE. Lays out any Relationship Map graph left to right. More than `groupOver`
  * documents of one type in one column fold into one group node ("12 Delivery
- * Orders") unless the group key is in `expanded`; the anchor never folds. Rows in
+ * Orders") unless the group key is in `expanded`; the anchor, and the documents on
+ * its own path (up to FLOW_PATH_KEEP), stay open. Rows in
  * a column follow the average row of the documents that link into them, so
  * many-to-many links cross as little as they can.
  */
@@ -137,12 +140,15 @@ export function layoutFlowGraph(input: LayoutInput): GraphLayout {
   for (const [b, list] of buckets) {
     const gKey = `group:${b}`;
     const foldable = list.filter((n) => !n.isAnchor);
-    if (foldable.length > input.groupOver && !input.expanded.has(gKey)) {
-      const members = [...foldable].sort((a, z) => a.label.localeCompare(z.label));
+    const onPathHere = foldable.filter((n) => onPath.has(n.key));
+    const keepOpen = new Set(onPathHere.length <= FLOW_PATH_KEEP ? onPathHere.map((n) => n.key) : []);
+    const rest = foldable.filter((n) => !keepOpen.has(n.key));
+    if (foldable.length > input.groupOver && rest.length >= 2 && !input.expanded.has(gKey)) {
+      const members = [...rest].sort((a, z) => a.label.localeCompare(z.label));
       const meta = FLOW_NODE_META[members[0].type];
       items.set(gKey, { kind: 'group', key: gKey, type: members[0].type, members, label: `${members.length} ${meta.plural}` });
       for (const m of members) itemOf.set(m.key, gKey);
-      for (const n of list) if (n.isAnchor) { items.set(n.key, { kind: 'doc', key: n.key, type: n.type, node: n }); itemOf.set(n.key, n.key); }
+      for (const n of list) if (n.isAnchor || keepOpen.has(n.key)) { items.set(n.key, { kind: 'doc', key: n.key, type: n.type, node: n }); itemOf.set(n.key, n.key); }
     } else {
       for (const n of list) { items.set(n.key, { kind: 'doc', key: n.key, type: n.type, node: n }); itemOf.set(n.key, n.key); }
     }
@@ -199,7 +205,7 @@ export function layoutFlowGraph(input: LayoutInput): GraphLayout {
   const fullH = colH(tallest);
   const laid = new Map<string, LaidItem>();
   columns.forEach((col, ci) => {
-    const top = box.pad + (fullH - colH(col.length)) / 2;
+    const top = box.pad;
     col.forEach((k, i) => {
       const it = items.get(k) as LaidDoc | LaidGroup;
       const members = it.kind === 'doc' ? [it.node] : it.members;

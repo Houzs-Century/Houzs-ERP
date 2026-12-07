@@ -57,11 +57,14 @@ describe('anchorPath', () => {
 });
 
 describe('layoutFlowGraph on a large many-to-many graph', () => {
-  it('folds the 13 delivery orders sharing a column into one expandable group and draws no node twice', () => {
+  it('keeps the anchor path open, folds the other 7 delivery orders of the column into one group, and draws no node twice', () => {
     const { nodes, edges } = bigGraph();
     const g = layoutFlowGraph({ nodes, edges, expanded: new Set(), groupOver: 6 });
     const groupLabels = g.items.flatMap((i) => (i.kind === 'group' ? [i.label] : []));
-    expect(groupLabels).toContain('13 Delivery Orders');
+    const openDos = g.items.filter((i) => i.kind === 'doc' && i.type === 'do' && i.rank === 1);
+    expect(openDos.map((i) => i.key).sort()).toEqual(['do:HC-DO-2612-003', 'do:HC-DO-2612-005', 'do:HC-DO-2612-006', 'do:HC-DO-2612-009', 'do:HC-DO-2612-010', 'do:HC-DO-2612-012']);
+    expect(openDos.every((i) => i.onPath)).toBe(true);
+    expect(groupLabels).toContain('7 Delivery Orders');
     const keys = g.items.map((i) => i.key);
     expect(new Set(keys).size).toBe(keys.length);
   });
