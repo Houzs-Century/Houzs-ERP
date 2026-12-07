@@ -1,3 +1,4 @@
+import { assrStageLabel } from "../scm/shared/assr-stage-labels";
 import { addDays, poDueDate } from "./mcp-brief";
 import { rm } from "./mcp-quick";
 import { daysBetween } from "./mcp-quick2";
@@ -229,7 +230,7 @@ export function slaAlerts(drill: unknown, nowMs: number, origin: string, t: Aler
       key: `sla:${str(c.id)}:${str(c.deadline_at).slice(0, 16)}`,
       kind: "sla" as const,
       label: str(c.assr_no) || `#${str(c.id)}`,
-      detail: `${str(c.customer_name)}, ${str(c.stage)}${str(c.priority) ? `, ${str(c.priority)}` : ""}, deadline ${fmtDateTime(str(c.deadline_at))}`,
+      detail: `${str(c.customer_name)}, ${assrStageLabel(str(c.stage))}${str(c.priority) ? `, ${str(c.priority)}` : ""}, deadline ${fmtDateTime(str(c.deadline_at))}`,
       url: `${origin}/assr?focus=${enc(str(c.id))}`,
     }));
 }
