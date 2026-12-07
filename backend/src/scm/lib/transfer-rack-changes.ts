@@ -14,11 +14,9 @@ export function transferRackChanges(
 ): FieldChange[] {
   const name = (id: string | null): string => (id ? label(id) : 'No rack');
   const out: FieldChange[] = [];
-  const n = Math.max(before.length, after.length);
-  for (let i = 0; i < n; i++) {
-    const o = before[i];
-    const a = after[i];
-    if (!o || !a || o.item_code !== a.item_code) continue;
+  for (const [i, o] of before.entries()) {
+    const a = after.at(i);
+    if (!a || o.item_code !== a.item_code) continue;
     if ((o.rack_id ?? null) === (a.rack_id ?? null)) continue;
     const ch = fieldChange('rack', `${o.item_code}: ${name(o.rack_id)}`, `${a.item_code}: ${name(a.rack_id)}`);
     if (ch) out.push(ch);
