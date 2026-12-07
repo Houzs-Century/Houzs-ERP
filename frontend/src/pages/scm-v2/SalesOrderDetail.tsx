@@ -1,5 +1,6 @@
 ﻿
 import { ConsignmentSourceCard } from "../../vendor/scm/components/ConsignmentSourceCard";
+import { LoanerOutCard } from "../../vendor/scm/components/LoanerCards";
 import type { SourceChain } from '../../lib/sourceChain';
 import {
   forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
@@ -2059,6 +2060,7 @@ export const SalesOrderDetail = () => {
       })()}
 
       <ConsignmentSourceCard kind="so" id={header.doc_no} />
+      <LoanerOutCard docNo={header.doc_no} />
 
       {/* ── Variant-completeness banner ─────────────────────────────
           PR #144 + #156 gating rule kept as a read-only warning. The

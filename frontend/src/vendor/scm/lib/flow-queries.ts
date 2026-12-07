@@ -12,7 +12,7 @@ export type FlowEdgeKind = 'full' | 'partial' | 'value' | 'payment';
    raise-link ('provenance' — why we bought, binds no execution; muted).
    'shipped' (PO ▶ DO) and 'reserved' (PO ▶ SO) say where the PO's goods
    actually went, traced by batch (owner 2026-12-01). Optional so a response from an older backend degrades to the kind colours. */
-export type FlowEdgeLinkage = 'chain' | 'provenance' | 'shipped' | 'reserved';
+export type FlowEdgeLinkage = 'chain' | 'provenance' | 'shipped' | 'reserved' | 'loaner';
 export type FlowNode = {
   key: string;
   type: FlowNodeType;
