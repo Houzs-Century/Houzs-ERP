@@ -4,12 +4,10 @@ import { DataTable } from '../../components/DataTable';
 import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
 import { TonedPill } from '../../vendor/scm/components/StatusPill';
 import {
-  CONSIGNMENT_SOLD_STATUS_LABEL, useConvertSoldToPi, usePcDocSold, type ConsignmentSoldLine, type ConsignmentSoldRow,
+  CONSIGNMENT_SOLD_STATUS, CONSIGNMENT_SOLD_STATUS_LABEL, useConvertSoldToPi, usePcDocSold, type ConsignmentSoldLine, type ConsignmentSoldRow,
 } from '../../vendor/scm/lib/consignment-sold-queries';
 import { customColumn, qtyColumn, textColumn } from './consignment-line-columns';
 import styles from './SalesOrderDetail.module.css';
-
-const TONE = { TO_BILL: 'pending', INVOICED: 'success', RETURNED: 'neutral' } as const;
 
 const linkCell = (text: string | null, go: (() => void) | null) => (text
   ? <span role={go ? 'link' : undefined} onClick={go ?? undefined} style={{ fontWeight: 700, color: 'var(--hz-c-primary)', cursor: go ? 'pointer' : undefined, whiteSpace: 'nowrap' }}>{text}</span>
@@ -75,7 +73,7 @@ export function ConsignmentSoldSection({ kind, id }: { kind: 'order' | 'receive'
               customColumn<ConsignmentSoldRow>('do', 'Delivery Order', (r) => linkCell(r.doNumber, () => navigate(`/scm/delivery-orders/${r.deliveryOrderId}`)), { width: '150px', value: (r) => r.doNumber ?? '' }),
               textColumn<ConsignmentSoldRow>('customer', 'Customer', (r) => r.customerName, { width: '200px' }),
               customColumn<ConsignmentSoldRow>('shipped', 'Shipped', (r) => fmtDateOrDash(r.shippedAt), { width: '110px', value: (r) => r.shippedAt ?? '' }),
-              customColumn<ConsignmentSoldRow>('status', 'Status', (r) => <TonedPill label={CONSIGNMENT_SOLD_STATUS_LABEL[r.status]} tone={TONE[r.status]} />, { width: '140px', value: (r) => r.status }),
+              customColumn<ConsignmentSoldRow>('status', 'Status', (r) => <TonedPill label={CONSIGNMENT_SOLD_STATUS_LABEL[r.status]} tone={CONSIGNMENT_SOLD_STATUS[r.status].tone} />, { width: '140px', value: (r) => r.status }),
               textColumn<ConsignmentSoldRow>('invoice', 'Supplier invoice', (r) => r.supplierInvoiceNo, { width: '140px' }),
             ]}
           />
