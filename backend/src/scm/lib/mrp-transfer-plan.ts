@@ -25,6 +25,7 @@
 // takes, so two rows never get the same units.
 // ----------------------------------------------------------------------------
 
+import type { LotOrigin } from './stock-lot-origin';
 import { canonicalVariantKey } from '../shared';
 import { isBlankVariantKey } from './hard-bound-batch-binding';
 import { provesNoDyeLot } from './houzs-sofa-set-binding';
@@ -43,6 +44,7 @@ export type PlannerLot = {
   batchNo: string | null;
   sourceDocType: string | null;
   sourceDocNo: string | null;
+  origin?: LotOrigin | null;
   onHand: number;
   neededThere: number;
   free: number;
