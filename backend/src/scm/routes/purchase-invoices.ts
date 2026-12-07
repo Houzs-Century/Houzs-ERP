@@ -1,4 +1,5 @@
 
+import { createPiFromConsignmentSoldHandler } from './consignment-sold';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { PI_STATUS_BUCKETS } from '../lib/pi-status-buckets';
@@ -1120,6 +1121,7 @@ export const createPurchaseInvoiceFromGrnHandler = async (c: any) => {
   return c.json({ id: h.id, invoiceNumber: h.invoice_number, ...(acNotSent.length ? { acNotSent } : {}) }, 201);
 };
 purchaseInvoices.post('/from-grn', createPurchaseInvoiceFromGrnHandler);
+purchaseInvoices.post('/from-consignment-sold', createPiFromConsignmentSoldHandler);
 
 
 purchaseInvoices.patch('/:id', async (c) => {
