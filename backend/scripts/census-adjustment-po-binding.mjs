@@ -83,6 +83,7 @@ notice(`2. PO lines that would be credited: ${poRows.length} · units credited $
 for (const r of poRows) say(`   ${pad(r.po_number, 16)} ln ${pad(r.line_no, 3)} ${pad(r.st, 12)} ${pad(r.item_code, 18)} qty ${pad(r.qty, 3)} recv ${pad(r.rcv, 3)} +credit ${pad(credits.byPoItem.get(r.id), 3)} SO ${r.so_doc ? `${r.so_doc} ln ${r.so_line}` : "none (stock PO)"}`);
 for (const e of credits.excess) say(`   excess ${pad(e.poNumber, 16)} ${pad(e.itemCode, 18)} ${pad(e.variantKey, 40)} ${e.qty}`);
 
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const run = async (hide) => {
   const s = pgrestShim(sql, "scm");
   const mrp = await computeMrp(readOnlyGuard(s, hide), {
@@ -91,8 +92,8 @@ const run = async (hide) => {
   });
   if (s.__gaps?.length) throw new Error(`shim gaps: ${s.__gaps.join(" | ")}`);
   const m = new Map();
-  for (const sku of mrp.skus) for (const l of sku.lines) m.set(l.soItemId, { stock: Number(l.stockQty ?? 0), short: Number(l.shortageQty ?? 0), source: l.source, po: l.poNumber });
-  for (const x of mrp.sofaSets) m.set(x.soItemId, { stock: Number(x.stockQty ?? 0), short: Number(x.shortageQty ?? 0), source: x.shortageQty > 0 ? "shortage" : "stock", po: x.poNumber });
+  for (const sku of mrp.skus) for (const l of sku.lines) m.set(l.soItemId, { stock: num(l.stockQty), short: num(l.shortageQty), raw: JSON.stringify([l.stockQty, l.shortageQty]), source: l.source, po: l.poNumber });
+  for (const x of mrp.sofaSets) m.set(x.soItemId, { stock: num(x.stockQty), short: num(x.shortageQty), raw: JSON.stringify([x.stockQty, x.shortageQty]), source: x.shortageQty > 0 ? "shortage" : "stock", po: x.poNumber });
   return m;
 };
 let before, after;
@@ -103,10 +104,10 @@ notice(`engine ran twice in ${Math.round((Date.now() - t0) / 1000)}s`);
 
 const changed = [];
 for (const [id, a] of after) {
-  const b = before.get(id) ?? { stock: 0, short: 0, source: "none", po: null };
-  if (a.stock !== b.stock || a.short !== b.short || a.po !== b.po) changed.push({ id, a, b });
+  const b = before.get(id) ?? { stock: 0, short: 0, source: "none", po: null, raw: "absent" };
+  if (a.raw !== b.raw || a.po !== b.po) changed.push({ id, a, b });
 }
-for (const [id, b] of before) if (!after.has(id)) changed.push({ id, a: { stock: 0, short: 0, source: "none", po: null }, b });
+for (const [id, b] of before) if (!after.has(id)) changed.push({ id, a: { stock: 0, short: 0, source: "none", po: null, raw: "absent" }, b });
 const meta = changed.length === 0 ? [] : await sql`
   SELECT i.id::text AS id, i.doc_no, i.line_no, i.item_code, i.qty, i.stock_status::text AS stored
     FROM scm.mfg_sales_order_items i JOIN scm.mfg_sales_orders h ON h.doc_no = i.doc_no
@@ -119,7 +120,7 @@ const fromReady = changed.filter((c) => c.b.short === 0 && c.a.short > 0);
 notice(`3. sales-order lines whose cover changes: ${changed.length} · more stock ${gain.length} · less stock ${lose.length} · short -> fully covered ${toReady.length} · fully covered -> short ${fromReady.length}`);
 for (const c of changed.slice(0, SHOW)) {
   const m = byId.get(c.id) ?? {};
-  say(`   ${pad(m.doc_no, 14)} ln ${pad(m.line_no, 3)} ${pad(m.item_code, 18)} qty ${pad(m.qty, 3)} stored ${pad(m.stored, 10)} stock ${c.b.stock}->${c.a.stock} short ${c.b.short}->${c.a.short} (${c.b.source}->${c.a.source}) po ${c.b.po ?? '-'}->${c.a.po ?? '-'}`);
+  say(`   ${pad(m.doc_no, 14)} ln ${pad(m.line_no, 3)} ${pad(m.item_code, 18)} qty ${pad(m.qty, 3)} stored ${pad(m.stored, 10)} stock ${c.b.stock}->${c.a.stock} short ${c.b.short}->${c.a.short} (${c.b.source}->${c.a.source}) po ${c.b.po ?? '-'}->${c.a.po ?? '-'} raw ${c.b.raw}->${c.a.raw}`);
 }
 
 notice("READ-ONLY — nothing was written.");
