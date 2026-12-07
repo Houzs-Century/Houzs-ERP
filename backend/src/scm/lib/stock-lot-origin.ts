@@ -26,9 +26,7 @@ export type LotOrigin = {
   docNo: string | null;
   batchNo: string | null;
   via: string[];
-  /** The batch is the number of a purchase order of the lot's company. */
   batchIsPo?: boolean;
-  /** A stock adjustment origin's line: `<adjustment no>-<line no, 3 digits>`. */
   docLineRef?: string;
 };
 
@@ -71,7 +69,6 @@ export function markAdjustmentLines(
   return origins;
 }
 
-/** The lines of the stock adjustments named by ADJUSTMENT origins, by adjustment no. A failed read answers none. */
 async function loadAdjustmentLines(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the PostgREST client every scm loader takes
   sb: any,
@@ -102,7 +99,6 @@ async function loadAdjustmentLines(
   return out;
 }
 
-/** Add what a lot list prints for an origin: the PO behind a typed batch and the adjustment line. */
 async function enrichOrigins(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the PostgREST client every scm loader takes
   sb: any,
@@ -154,7 +150,6 @@ export function markPoBatches(origins: Map<string, LotOrigin>, knownPos: Readonl
   return origins;
 }
 
-/** The typed adjustment batches among `origins` that are PO numbers of `companyId`. A failed read answers none. */
 async function knownPoNumbers(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the PostgREST client every scm loader takes
   sb: any,
@@ -280,7 +275,6 @@ export function adjustmentBatchLabel(batch: string, adjustmentNo: string | null)
   return adjustmentNo ? `${batch} · Stock Adjustment ${adjustmentNo}` : batch;
 }
 
-/** PURE. Whether a typed adjustment batch is shown as a document: a PO of the lot's company, or a PC Order / PC Receive / GRN number. */
 function batchIsDocument(batch: string, batchIsPo: boolean): boolean {
   if (batchIsPo) return true;
   const type = BATCH_DOC_TYPE.find(([re]) => re.test(batch))?.[1];

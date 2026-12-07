@@ -35,7 +35,6 @@ export type ReadySourceChip = {
   qty: number;
   kind: "po" | "adjustment";
   doc?: string | null;
-  /** A batch label typed on the stock adjustment (PO-SAD-001); `doc` is then the adjustment line. */
   label?: string | null;
 };
 

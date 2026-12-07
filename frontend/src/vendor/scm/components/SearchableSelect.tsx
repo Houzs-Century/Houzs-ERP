@@ -131,7 +131,6 @@ export function SearchableSelect({
   title?: string;
   renderOption?: (option: SearchableSelectOption, query: string) => ReactNode;
   chevron?: boolean;
-  /** The open list grows to its longest option (never narrower than the field), so a narrow cell does not cut the options. */
   fitMenu?: boolean;
 }) {
   const [open, setOpen] = useState(false);
