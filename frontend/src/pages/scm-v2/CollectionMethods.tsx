@@ -1,5 +1,6 @@
 // ----------------------------------------------------------------------------
-// CollectionMethods — the Collection tab's Methods & charges view (owner
+// CollectionMethods — the Collection & merchant tab's By salesman view, once
+// Methods & charges (owner
 // 2026-12-04: merchant charge 和 collection combine，我需要看到这个人收了多少钱、
 // 多少 percent，然后他的收款是用什么方式去收的; then 按收钱日期). Per salesman, the
 // money paid in the period by the day it was paid: online, card (instalments
@@ -128,7 +129,7 @@ export function methodsSheet(r: MethodReport, open: ReadonlySet<string>, subtitl
   }
   rows.push({ kind: 'total', depth: 0, label: totalLabel(r), cells: sellerCells(r.totals, false).map((c) => c.sheet) });
   return {
-    title: 'Collection · Methods & charges',
+    title: 'Collection & merchant · By salesman',
     subtitle,
     meta: [{ label: 'Paid', value: `${fmtDate(r.from)} – ${fmtDate(r.to)}` }],
     tables: [{ columns, rows }],
@@ -142,7 +143,7 @@ const EMPTY_ROW: MethodRow = {
 };
 const EMPTY: MethodReport = { from: '', to: '', rows: [], totals: EMPTY_ROW };
 
-/** The Methods & charges view; `viewTool` is the tab's View switch, drawn in this view's toolbar. */
+/** The By salesman view; `viewTool` is the tab's View switch, drawn in this view's toolbar. */
 export function CollectionMethods({ viewTool }: { viewTool: ReactNode }) {
   const r = useReportRange();
   const [salesperson, setSalesperson] = useState<string | null>(null);
@@ -193,7 +194,7 @@ export function CollectionMethods({ viewTool }: { viewTool: ReactNode }) {
       {d && (
         <>
           <div className={co.card}>
-            <div data-cw-root="com" className={co.grid} style={{ minWidth: cw.minWidth }} role="table" aria-label="Collection · Methods & charges">
+            <div data-cw-root="com" className={co.grid} style={{ minWidth: cw.minWidth }} role="table" aria-label="Collection & merchant · By salesman">
               <div data-cw-row="" className={`${co.row} ${co.head}`} style={{ gridTemplateColumns: cw.template }} role="row">
                 {HEADS.map((h, i) => (
                   <div key={h} data-cw-cell={i} role="columnheader" className={`${co.headCell} ${i > 0 ? co.num : ''}`}>

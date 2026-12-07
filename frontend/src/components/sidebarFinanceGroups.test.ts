@@ -67,13 +67,15 @@ describe('the Finance sidebar', () => {
       '/scm/supplier-notes',
       '/scm/daily-bank-cashbook',
     ]) expect(tos, `${to} is still reachable`).toContain(to);
-    for (const tab of ['je', 'gl', 'tb', 'close', 'check', 'bs', 'rp', 'ar', 'ap', 'corrections', 'collection', 'charges', 'groups', 'products', 'logistics', 'departments', 'changesum']) {
+    for (const tab of ['je', 'gl', 'tb', 'close', 'check', 'bs', 'rp', 'ar', 'ap', 'corrections', 'collection', 'groups', 'products', 'logistics', 'departments', 'changesum']) {
       expect(tos, `tab ${tab} is deep-linked`).toContain(`/scm/accounting?tab=${tab}`);
     }
     /* The Overall P&L is gone (owner 2026-12-04), its Performance view before it (2026-11-28); their old
        links land on the Department P&L's Actual. */
     expect(tos).not.toContain('/scm/accounting?tab=pnl');
     expect(tos).not.toContain('/scm/accounting?tab=performance');
+    /* Merchant charges is Collection & merchant's By bank view (owner 2026-12-07); its old link lands there. */
+    expect(tos).not.toContain('/scm/accounting?tab=charges');
     expect(new Set(tos).size, 'no destination twice').toBe(tos.length);
   });
 
