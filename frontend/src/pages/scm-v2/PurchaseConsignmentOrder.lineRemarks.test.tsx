@@ -67,6 +67,7 @@ const EMPTY = { data: [] };
 const WAREHOUSES = { data: [{ id: 'W1', code: 'PG DISPLAY', is_active: true }] };
 const NO_MAINT = { data: undefined };
 
+vi.mock('./ConsignmentSoldSection', () => ({ ConsignmentSoldSection: () => null }));
 vi.mock('../../vendor/scm/lib/product-request-queries', () => ({
   useProductRequest: () => REQUEST,
 }));

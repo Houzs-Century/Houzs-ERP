@@ -27,6 +27,7 @@ const SUPPLIER_DETAIL = { data: { supplier: null, bindings: [] } };
 const EMPTY = { data: [] };
 const NO_MAINT = { data: undefined };
 
+vi.mock('./ConsignmentSoldSection', () => ({ ConsignmentSoldSection: () => null }));
 vi.mock('../../vendor/scm/lib/purchase-consignment-receive-queries', () => ({
   usePurchaseConsignmentReceiveDetail: () => DETAIL,
   useUpdatePurchaseConsignmentReceiveHeader: () => ({ mutateAsync: vi.fn(), isPending: false }),
