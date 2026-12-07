@@ -16,7 +16,7 @@ export function DeliveryByCard({
   c,
   patch,
 }: {
-  c: { delivery_by?: string | null; do_date?: string | null; sched_delivery_date?: string | null };
+  c: { delivery_by?: string | null; do_date?: string | null; sched_delivery_date?: string | null; actual_delivery_at?: string | null };
   patch: (body: Record<string, unknown>) => Promise<void>;
 }) {
   return (
@@ -54,7 +54,7 @@ export function DeliveryByCard({
             value={c.do_date}
             onSave={(v) => patch({ do_date: v || null })}
           />
-          <LogisticsConfirmedNote requested={c.do_date} confirmed={c.sched_delivery_date} />
+          <LogisticsConfirmedNote requested={c.do_date} confirmed={c.sched_delivery_date} delivered={c.actual_delivery_at ?? null} />
         </>
       )}
       {c.delivery_by === "supplier" && (

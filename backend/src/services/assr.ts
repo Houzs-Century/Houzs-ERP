@@ -652,6 +652,15 @@ export async function getAssrDetail(env: Env, id: number) {
 }
 
 
+/** A case moved from Completed / Voided back onto a working stage loses its
+ *  closed stamps, like Reopen does. A kept closed_at made every reader (Delivery
+ *  Planning, the HC Delivery sheet, the leg write guard) treat the live case as
+ *  closed (ASSR/2611-057, owner 2026-12-07). */
+export function closeStampsCleared(fromStage: string | null, toStage: string): boolean {
+  const terminal = (s: string | null) => s === "completed" || s === "voided";
+  return terminal(fromStage) && !terminal(toStage);
+}
+
 export async function transitionStage(
   env: Env,
   id: number,
@@ -705,6 +714,9 @@ export async function transitionStage(
   if (newStage === "completed") {
     sets.push("completion_date = ?");
     binds.push(todayMyt());
+  }
+  if (closeStampsCleared(row.stage, newStage)) {
+    sets.push("closed_at = NULL", "completion_date = NULL");
   }
 
   binds.push(id);
