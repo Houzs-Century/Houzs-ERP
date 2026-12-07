@@ -208,6 +208,19 @@ export function payLineOf(notes: string | null | undefined): PayLine | null {
   return null;
 }
 
+/** The team a payroll line's words name, as one key, the region left out ("OPERATION STOREKEEPER PG"
+    and "OPERATION STOREKEEPER" are one team); '' when they name none. The estimates go team by team
+    on it (acc/expense-estimates.ts). */
+export function payTeamKey(notes: string | null | undefined): string {
+  const lg = LOGISTICS_PAY.exec(String(notes ?? ''));
+  if (lg) return `logistics:${lg[1]!.toUpperCase()}`;
+  const pay = payLineOf(notes);
+  if (!pay) return '';
+  if (pay.dept === 'operation') return `operation:${pay.row}`;
+  if (pay.dept === 'ga') return `ga:${pay.team}`;
+  return pay.dept;
+}
+
 /** A job ad's nature by the position its words name (owner 2026-11-19: Logistic admin
     and Warehouse assistant are Operation's). */
 export function hireLineOf(notes: string | null | undefined): Nature {

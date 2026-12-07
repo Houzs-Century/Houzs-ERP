@@ -46,8 +46,8 @@ import { commissionLabel } from '../../acc/performance-pnl';
 import { RELEASE_SOURCE, loadPrepaidLines, type PrepaidLedgerLine } from '../../acc/commission-bills';
 import { resolveRoles } from '../../acc/rules';
 import type { LayoutItem } from '../../acc/report-layout';
-import { buildPnl, dbSources, estimatesOn, pnlStockLines, type PnlReport } from './accounting-reports';
-import { copiedMonthOf, estimateLines, isEstimateLine, lastDayOf, monthsShownIn, type Estimate } from '../../acc/expense-estimates';
+import { buildPnl, dbSources, estimatesOn, estimateTeamOf, pnlStockLines, type PnlReport } from './accounting-reports';
+import { copiedMonthOf, estimateLines, estimatesByAccount, isEstimateLine, lastDayOf, monthsShownIn, type Estimate } from '../../acc/expense-estimates';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import { PERFORMANCE_MONTHS_MAX, buildPerformanceMonths, perfDbSources, type PerformanceMonth } from './accounting-performance';
 import { loadLogisticsPnl, type LogisticsPnlLoad } from './acc-logistics-pnl';
@@ -219,7 +219,7 @@ async function estimatesOf(sb: any, companyId: number, ids: number[], setup: Set
   if (copied.length === 0) return { ok: true, est: { shown, lines: [] } };
   const read = await readLegs(sb, companyId, [...new Set(shown.map((e) => e.code))], `${copied[0]}-01`, lastDayOf(copied[copied.length - 1]!));
   if (!read.ok) return { ok: false, what: 'ledger', reason: read.reason };
-  return { ok: true, est: { shown, lines: estimateLines({ estimates: shown, all: all.estimates, copied: read.legs }) } };
+  return { ok: true, est: { shown, lines: estimateLines({ estimates: shown, all: all.estimates, copied: read.legs, teamOf: estimateTeamOf(accounts) }) } };
 }
 const estimateLinesOn = (est: Est, codes: Iterable<string>): Leg[] => {
   const on = new Set(codes);
@@ -246,7 +246,7 @@ async function splitPeriod(sb: any, companyId: number, pnl: PnlReport, setup: { 
     lines: { tradingIncome: pnl.tradingIncome, costOfSales: pnl.costOfSales, otherIncome: pnl.otherIncome, expenses: pnl.expenses, taxation: pnl.taxation },
     chart: byCode, payroll, mixed, legsOf, plan: setup.plan,
   });
-  const est = splitEstimates({ estimates, chart: byCode, payroll, mixed, legsOf: copiesOf, plan: setup.plan });
+  const est = splitEstimates({ estimates: estimatesByAccount(estimates), chart: byCode, payroll, mixed, legsOf: copiesOf, plan: setup.plan });
   return {
     ok: true as const,
     blocks: { ...blocks, expenses: blocks.expenses.map((l) => (est.has(l.code) ? { ...l, est: est.get(l.code)! } : l)) },
