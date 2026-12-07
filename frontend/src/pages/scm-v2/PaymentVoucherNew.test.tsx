@@ -513,6 +513,33 @@ describe('the plain Payment Voucher (/new)', () => {
     await waitFor(() => expect(screen.queryByText(/did not attach/)).toBeNull());
   });
 
+  /* 越学越会认 (owner 2026-12-07): the name read off the bill rides the save, so the next bill printing it finds this payee. */
+  test('a voucher saved from a scanned bill sends the name read off it; a bill with no name read sends none', async () => {
+    const saveFrom = async (vendorName: string | null) => {
+      mutateAsync.mockClear();
+      const view = render(
+        <MemoryRouter initialEntries={[{
+          pathname: '/scm/payment-vouchers/new',
+          state: { billPrefill: {
+            extraction: {
+              vendorName, vendorRegNo: null, documentKind: 'bill' as const,
+              invoiceNumber: 'INV-79', invoiceDate: '2026-09-01', dueDate: null,
+              currency: 'MYR', totalSen: 15000, sstSen: null, lines: [],
+            },
+            memory: { payeeName: 'TNB', debitAccountCode: '900-A002', purpose: 'OTHER', timesSeen: 3 },
+          } },
+        }]}><PaymentVoucherNew /></MemoryRouter>,
+      );
+      fireEvent.click(screen.getByText('Save draft'));
+      await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+      const payload = mutateAsync.mock.calls[0]![0];
+      view.unmount();
+      return payload;
+    };
+    expect(await saveFrom(' Tenaga Nasional Berhad ')).toMatchObject({ payeeName: 'TNB', printedName: 'Tenaga Nasional Berhad' });
+    expect(await saveFrom(null)).not.toHaveProperty('printedName');
+  });
+
   test('Insert adds a line and lands on its account; Enter on an amount moves down, adding a line at the end (owner 2026-09-06)', () => {
     draw('/scm/payment-vouchers/new');
     expect(screen.queryByLabelText('line 2 amount')).toBeNull();

@@ -1,4 +1,5 @@
-/* The Merchant charges tab (owner 2026-09-12, docs/bugs/0826): a month is a
+/* The Collection & merchant tab's By bank view, once the Merchant charges tab
+   (owner 2026-09-12, docs/bugs/0826): a month is a
    block — its line across every merchant, then a line per merchant — with
    fee % against the gross and the bank's payout charge beside it; a merchant
    opens to its reports; the filters reach the server; Export writes the
@@ -62,7 +63,7 @@ vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (
 const { MerchantChargesTab, merchantChargesCsv, chargeTileFigures, chargeChartMonths } = await import('./MerchantChargesReport');
 
 const draw = () => render(
-  <MemoryRouter initialEntries={['/scm/accounting?tab=charges&from=2026-06-01&to=2026-07-31']}><MerchantChargesTab /></MemoryRouter>,
+  <MemoryRouter initialEntries={['/scm/accounting?tab=collection&cview=bank&from=2026-06-01&to=2026-07-31']}><MerchantChargesTab viewTool={null} /></MemoryRouter>,
 );
 const table = () => within(screen.getByRole('table', { name: 'Merchant charges' }));
 const rowOf = (re: RegExp) => table().getAllByRole('row').find((r) => re.test(r.textContent))!;

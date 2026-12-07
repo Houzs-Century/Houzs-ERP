@@ -1,3 +1,4 @@
+import { loadLotOrigins, type LotOrigin } from './stock-lot-origin';
 import { canonicalVariantKey } from '../shared';
 import { computeMrp, mrpStockAssignment, type MrpResult, type MrpStockBind } from '../routes/mrp';
 import { sofaSetKey } from '../shared/sofa-set-identity';
@@ -125,10 +126,14 @@ export async function loadTransferContext(
   const od = await loadOpenDemand(sb, companyId, scoped, (code) => codes.includes(code));
   if (!od.ok) throw new Error(`transfer open demand read failed (${od.what}): ${od.error.message}`);
   const hb = hardCodes.size > 0 ? await loadHardBoundBatchInputs(sb, [...hardCodes], () => true, new Map()) : null;
+  const origins = await loadLotOrigins(sb, companyId, lotRows.map((l) => ({
+    id: l.id, item_code: l.item_code, variant_key: l.variant_key, batch_no: l.batch_no,
+    source_doc_type: l.source_doc_type ?? null, source_doc_id: null, source_doc_no: l.source_doc_no ?? null,
+  })));
 
   return { mrp, warehouses, skuShortages: skus, sofaSets: sofa, rowInfo, lots: buildPlannerLots({
     mrp, lots: lotRows, warehouses, hardCodes, demand: od.demand, stockBinds: stockBindsByLine(mrp), freeCap: hb?.freeCap ?? new Map(), poBatches: hb?.poBatches ?? new Set(),
-    nowMs: Date.now(),
+    nowMs: Date.now(), origins,
   }) };
 }
 
@@ -145,6 +150,7 @@ export function buildPlannerLots(input: {
   poBatches: ReadonlySet<string>;
   stockBinds: ReadonlyMap<string, MrpStockBind>;
   nowMs: number;
+  origins?: ReadonlyMap<string, LotOrigin>;
 }): PlannerLot[] {
   const { hardCodes, warehouses } = input;
   const keyOf = (wh: string | null, code: string, vk: string): string =>
@@ -202,7 +208,7 @@ export function buildPlannerLots(input: {
     const f = fill.get(r) ?? { needed: 0, buffer: 0, dead: 0 };
     out.push({
       lotId: l.id, warehouseId: l.warehouse_id, kind, itemCode: l.item_code, variantKey: r.variantKey,
-      batchNo: l.batch_no || null, sourceDocType: l.source_doc_type ?? null, sourceDocNo: l.source_doc_no ?? null, onHand: r.qty, neededThere, free,
+      batchNo: l.batch_no || null, sourceDocType: l.source_doc_type ?? null, sourceDocNo: l.source_doc_no ?? null, origin: input.origins?.get(l.id) ?? null, onHand: r.qty, neededThere, free,
       deadFree: Math.min(f.dead, free), bufferFree: Math.min(f.buffer, Math.max(0, free - Math.min(f.dead, free))),
       receivedAt: String(l.received_at ?? ''),
     });

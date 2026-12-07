@@ -100,7 +100,7 @@ export function PickupTrackingFields({ c, patch }: PickupTrackingFieldsProps): R
           />
         </div>
         {pickupBy.shownValue === "customer" && !c.actual_pickup_at && (
-          <LogisticsConfirmedNote requested={c.customer_pickup_at} confirmed={c.sched_pickup_date} />
+          <LogisticsConfirmedNote requested={c.customer_pickup_at} confirmed={c.sched_pickup_date} delivered={null} />
         )}
       </CaseSection>
       <CaseSection title="2. Item Tracking" badge={null} icon={null} action={null} isCollapsible={false}>

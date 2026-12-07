@@ -1,7 +1,7 @@
-/* Collection in the report shell (the owner's Claude Design, batch 6 §5.7): a
-   grid of rows on one track list (finance/useColumnWidths, fin-cod-cw and
-   fin-cob-cw — a set per view) — the header with its resize edges, a line per
-   salesman that opens to the orders, the total. */
+/* Collection & merchant in the report shell (the owner's Claude Design, batch 6
+   §5.7): a grid of rows on one track list (finance/useColumnWidths, a set per
+   view) — the header with its resize edges, a line per group that opens to the
+   level under it and its payments, the total, and the groups not in the total. */
 
 .card { min-width: 0; overflow-x: auto; background: var(--fin-surface); border: 1px solid var(--fin-line); border-radius: 10px; }
 .grid { font-size: 13px; color: var(--fin-text); }
@@ -23,14 +23,18 @@
   font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left;
 }
 .order { background: var(--fin-row); font-size: 12.5px; }
-.orderName { padding-left: 24px; }
 .method { background: var(--fin-row); }
 .methodName { display: block; padding-left: 20px; }
 .methodName .toggle { font-weight: 500; }
-.deepOrderName { padding-left: 46px; }
+.nodeName { display: block; }
+.lineName { display: block; }
+.outside { color: var(--fin-muted); }
+.outsideHead {
+  padding: 10px 15px 6px; font-size: 11px; font-weight: 600; color: var(--fin-muted);
+  border-bottom: 1px solid var(--fin-rule-soft);
+}
 .sub { font-weight: 400; color: var(--fin-muted); }
 .under { color: var(--fin-late-fg); font-weight: 600; }
-.none { padding: 6px 15px 8px 39px; font-size: 12.5px; color: var(--fin-muted); background: var(--fin-row); border-bottom: 1px solid var(--fin-rule-soft); }
 .total { font-weight: 700; color: var(--fin-ink); border-top: 2px solid var(--fin-ink); border-bottom: 0; }
 .empty { margin: 0; padding: 14px 15px; font-size: 13px; color: var(--fin-muted); }
 .foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; }

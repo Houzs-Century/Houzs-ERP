@@ -145,7 +145,7 @@ function TransferLineRow({
           <div className={styles.bucketPicked}>{humanizeVariantKey(line.variantKey)}</div>
         )}
       </td>
-      <td className={styles.tableRight}
+      <td className={`${styles.tableRight} ${lineStyles.textCell}`}
           style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-13)' }}>
         {!ready ? <span className={styles.muted}>—</span>
           : bucketsQ.isLoading ? <span className={styles.muted}>…</span>
@@ -188,7 +188,7 @@ function TransferLineRow({
         />
       </td>
       <td>
-        <span className={styles.actionsCell}>
+        <span className={`${styles.actionsCell} ${lineStyles.actionCell}`}>
           <button
             type="button"
             onClick={() => removeLine(line._key)}
@@ -333,7 +333,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
           <h2 className={styles.cardTitle}>Transfer</h2>
         </div>
         <div className={styles.cardBody}>
-          <div className={styles.formGrid4}>
+          <div className={`${styles.formGrid4} ${lineStyles.headerGrid}`}>
             <label className={styles.field}>
               <span className={styles.fieldLabel}>From Warehouse *</span>
               <select
@@ -350,7 +350,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
 
             <label className={styles.field}>
               <span className={styles.fieldLabel}>
-                <ArrowRight size={11} strokeWidth={1.75} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                <ArrowRight size={11} strokeWidth={1.75} className={lineStyles.inlineIcon} />
                 To Warehouse *
               </span>
               <select
@@ -410,7 +410,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
         <div className={styles.cardBody}>
           <div className={lineStyles.scroll}>
           <table
-            className={`${styles.table} ${styles.tableOwnWidths} ${lineStyles.lines}`}
+            className={`${styles.table} ${styles.tableOwnWidths} ${lineStyles.lines} ${lineStyles.aligned}`}
             data-cw-root="xfer"
             aria-label="Transfer lines"
             style={{ width: cw.tableWidth, minWidth: cw.minWidth }}

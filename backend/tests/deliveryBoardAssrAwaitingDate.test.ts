@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { assrBoardLegs, assrBoardUnionSql, assrCaseClosed, type AssrBoardCase } from "../src/scm/lib/assr-board-scope";
+import { assrBoardLegs, assrBoardUnionSql, assrCaseClosed, assrLegDoneSql, assrLegOpen, type AssrBoardCase } from "../src/scm/lib/assr-board-scope";
+import { closeStampsCleared } from "../src/services/assr";
 
 /* Owner 2026-10-26: a Service Case's own-team leg is a REQUEST until Logistics
    confirms it. Service keys Own team + a date -> Pending Schedule; Logistics sets
@@ -53,6 +54,42 @@ describe("assrCaseClosed", () => {
     expect(assrCaseClosed({ ...open, status: "Closed" })).toBe(true);
     expect(assrCaseClosed({ ...open, stage: "completed" })).toBe(true);
     expect(assrCaseClosed({ ...open, stage: "voided" })).toBe(true);
-    expect(assrCaseClosed({ ...open, closed_at: "2026-03-01" })).toBe(true);
+    expect(assrCaseClosed({ ...open, stage: null, closed_at: "2026-03-01" })).toBe(true);
+  });
+
+  test("a stale closed stamp on a working stage does not close the case (ASSR/2611-057)", () => {
+    const sentBack = { ...open, status: "In Progress", closed_at: "2026-11-18T04:15:14.719Z" };
+    expect(assrCaseClosed(sentBack)).toBe(false);
+    const leg = { ...blank, stage: "pending_delivery_service", delivery_by: "own", do_date: "2026-11-27" };
+    expect(assrBoardLegs(leg, assrCaseClosed(sentBack))).toEqual([{ jobKind: "delivery", requested: "2026-11-27", confirmed: null, state: "PENDING_SCHEDULE" }]);
+    expect(assrLegOpen({ stage: "pending_delivery_service", actual_pickup_at: null, closed_at: sentBack.closed_at, status: "In Progress" }, "delivery")).toBe(true);
+  });
+});
+
+describe("a crew POD on a Service Case leg stamps the leg's actual date", () => {
+  test("each leg writes its own actual column, keeps an earlier date and clears the cancel stamp", () => {
+    const delivery = assrLegDoneSql("delivery");
+    expect(delivery).toContain("actual_delivery_at = COALESCE(actual_delivery_at, ?)");
+    expect(delivery).toContain("delivery_cancelled_at = NULL");
+    expect(delivery).not.toContain("pickup_status");
+    expect(assrLegDoneSql("inspection")).toContain("actual_inspection_at = COALESCE(actual_inspection_at, ?)");
+    expect(assrLegDoneSql("customer_pickup")).toContain("pickup_status = 'completed'");
+  });
+
+  test("a stamped leg shows Delivered on the board while the case stays at its stage", () => {
+    const inspected = { ...blank, stage: "under_verification", inspection_by: "own", sched_inspection_date: "2026-12-07", actual_inspection_at: "2026-12-07" };
+    expect(assrBoardLegs(inspected, false, "2026-12-07")[0].state).toBe("DELIVERED");
+    const pickedUp = { ...blank, stage: "pending_supplier_pickup", pickup_by: "customer", sched_pickup_date: "2026-12-07", actual_pickup_at: "2026-12-07" };
+    expect(assrBoardLegs(pickedUp, false, "2026-12-07")[0].state).toBe("DELIVERED");
+  });
+});
+
+describe("closeStampsCleared", () => {
+  test("leaving Completed / Voided for a working stage clears the closed stamps", () => {
+    expect(closeStampsCleared("completed", "pending_delivery_service")).toBe(true);
+    expect(closeStampsCleared("voided", "under_verification")).toBe(true);
+    expect(closeStampsCleared("completed", "voided")).toBe(false);
+    expect(closeStampsCleared("pending_solution", "completed")).toBe(false);
+    expect(closeStampsCleared("pending_review", "pending_solution")).toBe(false);
   });
 });

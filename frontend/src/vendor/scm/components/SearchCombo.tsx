@@ -136,14 +136,31 @@ export function SearchCombo({
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
   }, [highlight, open]);
 
+  /* Round 5 (owner 2026-12-07: 我选了account，我要改时我要delete 到完再选关键字):
+     the name was selected only when the box GAINED focus. A click on a box
+     that already had it (right after a pick, or a second click) left the
+     caret where it landed and the list shut, so a typed word went into the
+     middle of the old name and matched nothing. Now a press on a box that is
+     not mid-search selects the whole name and opens the list, and a pick or
+     Esc leaves the name selected: typing always starts a new search. It is
+     the PRESS, default prevented: a select() on click is undone, because the
+     browser puts the caret where a press inside a selection landed only
+     after the click event has run. */
+  const [reselect, setReselect] = useState(0);
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (reselect > 0 && el && document.activeElement === el) el.select();
+  }, [reselect]);
+
   const close = (restore: boolean) => {
     setOpen(false);
-    if (restore) setQuery(null);
+    if (restore) { setQuery(null); setReselect((n) => n + 1); }
   };
   const pick = (v: string) => {
     onChange(v);
     setQuery(null);
     setOpen(false);
+    setReselect((n) => n + 1);
   };
 
   const rows = useMemo(() => {
@@ -179,6 +196,13 @@ export function SearchCombo({
         disabled={disabled}
         value={shown}
         onFocus={(e) => { setOpen(true); e.target.select(); }}
+        onMouseDown={(e) => {
+          if (e.button !== 0 || query !== null) return;
+          e.preventDefault();
+          e.currentTarget.focus();
+          e.currentTarget.select();
+          setOpen(true);
+        }}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {

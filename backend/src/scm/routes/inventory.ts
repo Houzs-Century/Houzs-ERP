@@ -30,6 +30,7 @@ import { isStockBucket } from '../lib/stock-bucket';
 import { mytDayWindow } from '../lib/my-time';
 import { NETTING_EMBED, deliveredReturnedBySoItem, nettingFromEmbedded, type EmbeddedDemandLine } from '../lib/inventory-netting';
 import { masterPostcodeError } from '../shared/master-postcode-rule';
+import { loadLotOrigins, presentLotOrigin, type LotOrigin } from '../lib/stock-lot-origin';
 
 /* FINANCE GATE — owner decision 2026-08-13, asked directly: "加财务门,仓管看
    不到成本".
@@ -1160,11 +1161,22 @@ inventory.get('/reservations', async (c) => {
   });
   if (lotErr) return c.json({ error: 'load_failed', reason: lotErr.message }, 500);
   const lots = lotRows ?? [];
+  const originCo = activeCompanyId(c);
+  const origins = originCo == null ? new Map<string, LotOrigin>() : await loadLotOrigins(sb, originCo, lots.map((l) => ({
+    id: l.id, item_code: l.item_code, variant_key: l.variant_key, batch_no: l.batch_no,
+    source_doc_type: l.source_doc_type, source_doc_id: null, source_doc_no: l.source_doc_no,
+  })));
+  const originOf = (l: { id: string; source_doc_type: string | null; source_doc_no: string | null }) => {
+    const o = origins.get(l.id);
+    return { type: o?.docType ?? l.source_doc_type, no: o?.docNo ?? l.source_doc_no, via: o?.via ?? [] };
+  };
 
   const grnNos = [...new Set(
     lots
-      .filter((l) => (l.source_doc_type ?? '').toUpperCase() === 'GRN')
-      .map((l) => l.source_doc_no)
+      .flatMap((l) => {
+        const o = originOf(l);
+        return [(o.type ?? '').toUpperCase() === 'GRN' ? o.no : null, /(?:^|-)GRN-/i.test(l.batch_no ?? '') ? (l.batch_no ?? '').trim() : null];
+      })
       .filter((n): n is string => !!n),
   )];
   const grnToPoNo = new Map<string, string>();
@@ -1391,9 +1403,8 @@ inventory.get('/reservations', async (c) => {
       received_at: l.received_at,
       source_doc_type: l.source_doc_type ?? null,
       source_doc_no: l.source_doc_no ?? null,
-      source_po_no: (l.source_doc_type ?? '').toUpperCase() === 'GRN' && l.source_doc_no
-        ? (grnToPoNo.get(l.source_doc_no) ?? null)
-        : null,
+      ...((shown) => ({ source_po_no: shown.poNo, origin_doc_type: shown.type, origin_doc_no: shown.no, origin_via: shown.via }))(
+        presentLotOrigin(originOf(l), l.batch_no, grnToPoNo)),
       is_consignment: isConsignment,
       status: reservedBy.length > 0 || assignedQty > 0 ? 'RESERVED' : 'FREE',
       reserved_by: reservedBy.map((x) => ({

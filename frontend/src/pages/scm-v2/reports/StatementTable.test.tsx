@@ -282,7 +282,7 @@ describe('hover text a line carries (owner 2026-12-03: the Cash Flow’s SI / SO
 });
 
 describe('a figure that is an estimate (owner 2026-12-02: 如果没有amount的话可以自动拿上个月的amount吗？像hookka这样)', () => {
-  const ADVERT_NOV = [{ code: '900-A001', name: 'ADVERT', ym: '2026-10', sen: 20_000, fromYm: '2026-09' }];
+  const ADVERT_NOV = [{ code: '900-A001', name: 'ADVERT', ym: '2026-10', sen: 20_000, fromYm: '2026-09', partly: false }];
 
   test('the hover text names the month, the amount and the month it came from, on an account row only', () => {
     const advert = LINES.find((l) => l.id === 'acc:900-A001')!;
@@ -290,6 +290,12 @@ describe('a figure that is an estimate (owner 2026-12-02: 如果没有amount的�
     expect(estimateText(ADVERT_NOV, LINES.find((l) => l.id === 'cat:ops')!)).toBeNull();
     expect(estimateText(ADVERT_NOV, LINES.find((l) => l.id === 'acc:900-A014')!)).toBeNull();
     expect(estimateText(undefined, advert)).toBeNull();
+  });
+
+  test('owner 2026-12-07 (要，照这样做): an account with something recorded that month says the estimate is its payroll teams with nothing recorded', () => {
+    const advert = LINES.find((l) => l.id === 'acc:900-A001')!;
+    expect(estimateText([{ ...ADVERT_NOV[0]!, partly: true }], advert))
+      .toBe("Includes an estimate, not posted: the payroll teams with nothing recorded yet show last month's amount (Oct 2026: 200.00, Sep 2026's amount).");
   });
 
   test('the table shades that one figure and explains it on hover; the rest stay plain', () => {

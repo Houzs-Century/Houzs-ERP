@@ -50,7 +50,7 @@ import { HOLD_COLUMNS, isDocumentHeld } from '../lib/document-hold';
 import { billPayments } from './ap-invoice-payments';
 import { billPlans, putBillPlanHandler } from './ap-bill-plans';
 import { requireLeafAccount } from './accounting-chart';
-import { learnVendorMemory } from './payment-vouchers';
+import { learnVendorMemory, printedNameOf } from './payment-vouchers';
 import {
   uploadApInvoiceFileHandler, listApInvoiceFilesHandler, streamApInvoiceFileHandler, deleteApInvoiceFileHandler,
 } from './ap-invoice-files';
@@ -290,6 +290,7 @@ export const createApInvoiceHandler = async (c: any): Promise<Response> => {
   await learnVendorMemory(sb, c, {
     payeeName: sup.supplier.name, purpose: 'SUPPLIER_PAYMENT', source: 'AP_INVOICE',
     lines: built.lines.map((l, i) => ({ line_no: i + 1, debit_account_code: l.code })),
+    printedName: printedNameOf(body), supplierId: String(sup.supplier.id),
   });
   return c.json({ ok: true, invoice: inv, ...(prq.request ? { requestFilesCopied } : {}) }, 201);
 };

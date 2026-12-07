@@ -139,7 +139,10 @@ describe("round-3 quick answers", () => {
       "https://x",
     );
     expect(s.byAge.map((b) => b.cases)).toEqual([1, 0, 1, 1]);
-    expect(s.byStage[0]).toEqual({ name: "pending_review", cases: 2 });
+    expect(s.byStage[0]).toEqual({ name: "Pending Review", cases: 2 });
+    // Owner 2026-12-07: stages read as the ERP screens name them, not the raw code; an unknown code passes through.
+    expect(s.byStage.find((x: { name: string }) => x.name === "qc")).toBeTruthy();
+    expect(s.oldest.every((x: { stage: string }) => !x.stage.includes("_"))).toBe(true);
     expect(s.oldest[0]).toMatchObject({ case: "A3", breached: true, url: "https://x/assr?focus=3" });
   });
 

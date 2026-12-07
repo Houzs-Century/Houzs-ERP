@@ -16,7 +16,7 @@ import { Button } from '@2990s/design-system';
 import { AddLineButton } from '../../vendor/scm/components/AddLineButton';
 import type { Account } from '../../vendor/scm/lib/accounting-queries';
 import { aiReadStageNote } from '../../vendor/scm/lib/ai-read-job';
-import { useExtractBills, fileToBase64, PV_FILE_ACCEPT, type BillExtraction, type ExtractedBill, type VendorMemory, type PvFilePayload } from '../../vendor/scm/lib/payment-voucher-queries';
+import { useExtractBills, fileToBase64, PV_FILE_ACCEPT, type BillExtraction, type ExtractedBill, type ExtractedSupplierMatch, type VendorMemory, type PvFilePayload } from '../../vendor/scm/lib/payment-voucher-queries';
 import { docFileMime } from '../../vendor/scm/lib/doc-file-mime';
 import { AccountSelect } from '../../vendor/scm/components/AccountSelect';
 import { BillMatchesNote } from '../../vendor/scm/components/RequestBill';
@@ -40,7 +40,8 @@ import grid from './ApInvoiceForm.module.css';
 /** projectId: the event the line's money is for (owner 2026-09-30, 5a) — null = none. */
 export type ApFormLine = { rid: number; description: string; debitAccountCode: string; amountSen: number; projectId: number | null };
 /** officialDocOwed: booked on a proforma or quotation — the official invoice is still owed (欠正式单, item 3). */
-export type ApFormValues = { supplierId: string; supplierRef: string; invoiceDate: string; dueDate: string; description: string; lines: ApFormLine[]; officialDocOwed?: boolean; officialDocNote?: string };
+/** printedName: the vendor name the reader read off the bill this form was filled from; null when nothing was read. */
+export type ApFormValues = { supplierId: string; supplierRef: string; invoiceDate: string; dueDate: string; description: string; lines: ApFormLine[]; officialDocOwed?: boolean; officialDocNote?: string; printedName: string | null };
 export type ApFormMode = 'new' | 'edit' | 'copy';
 /** What the routes take — POST / for new and copy, PATCH /:id for edit. */
 export type ApFormSubmit = {
@@ -52,6 +53,8 @@ export type ApFormSubmit = {
   officialDocOwed?: boolean;
   /** Finance's remark on what to follow up (owner 2026-10-08) — with the tick only. */
   officialDocNote?: string;
+  /** The vendor name the bill reader read: the server remembers the supplier picked for it (owner 2026-12-07: 越学越会认). Sent only after a read. */
+  printedName?: string;
 };
 
 const myt = (): string => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
@@ -67,7 +70,7 @@ export const dueFromTerms = (terms: string | null | undefined, invoiceDate: stri
   return d.toISOString().slice(0, 10);
 };
 
-export const emptyApForm = (): ApFormValues => ({ supplierId: '', supplierRef: '', invoiceDate: myt(), dueDate: '', description: '', lines: [emptyLine(1)] });
+export const emptyApForm = (): ApFormValues => ({ supplierId: '', supplierRef: '', invoiceDate: myt(), dueDate: '', description: '', lines: [emptyLine(1)], printedName: null });
 
 export const toSubmit = (v: ApFormValues): ApFormSubmit => ({
   supplierId: v.supplierId,
@@ -76,6 +79,7 @@ export const toSubmit = (v: ApFormValues): ApFormSubmit => ({
   dueDate: v.dueDate || null,
   ...(v.description.trim() ? { notes: v.description.trim() } : {}),
   ...(v.officialDocOwed ? { officialDocOwed: true, ...(v.officialDocNote?.trim() ? { officialDocNote: v.officialDocNote.trim() } : {}) } : {}),
+  ...(v.printedName ? { printedName: v.printedName } : {}),
   lines: v.lines
     .filter((l) => l.debitAccountCode && l.amountSen > 0)
     .map((l) => ({
@@ -94,6 +98,7 @@ export const formFromExtraction = (ex: BillExtraction, match: { id: string } | n
     drafts.push({ rid: 1, description: upperFill(ex.invoiceNumber ? `Bill ${ex.invoiceNumber}` : 'As per bill') ?? '', debitAccountCode: account, amountSen: ex.totalSen, projectId: null });
   }
   return {
+    printedName: ex.vendorName?.trim() || null,
     ...(match ? { supplierId: match.id } : {}),
     ...(ex.invoiceNumber ? { supplierRef: upperFill(ex.invoiceNumber) ?? '' } : {}),
     ...(ex.invoiceDate ? { invoiceDate: ex.invoiceDate } : {}),
@@ -106,9 +111,16 @@ export const formFromExtraction = (ex: BillExtraction, match: { id: string } | n
 /** The reader read PROFORMA or QUOTATION on it (item 3). */
 export const isProvisional = (ex: Pick<BillExtraction, 'documentKind'>): boolean => ex.documentKind === 'proforma' || ex.documentKind === 'quotation';
 
-export const scanNoteFor = (bill: { extraction: BillExtraction; supplierMatch: { name: string } | null; memory: VendorMemory | null }): string => [
+const MATCH_REASON: Record<ExtractedSupplierMatch['confidence'], string> = {
+  learned: ' — the supplier you picked for this printed name before',
+  reg_no: ' — its registration number matches',
+  exact: '',
+  contains: '',
+};
+
+export const scanNoteFor = (bill: { extraction: BillExtraction; supplierMatch: Pick<ExtractedSupplierMatch, 'name' | 'confidence'> | null; memory: VendorMemory | null }): string => [
   'Read — check every figure before saving.',
-  bill.supplierMatch ? `Looks like supplier ${bill.supplierMatch.name}.` : 'No supplier matched the printed name — pick it yourself.',
+  bill.supplierMatch ? `Looks like supplier ${bill.supplierMatch.name}${MATCH_REASON[bill.supplierMatch.confidence]}.` : 'No supplier matched the printed name — pick it yourself.',
   bill.memory?.debitAccountCode
     ? `Accounts filled from your past ${bill.memory.payeeName ?? 'same-vendor'} bills — check each line.`
     : null,

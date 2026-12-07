@@ -139,6 +139,10 @@ describe("round-4 summaries", () => {
     expect(s.byOutlet[0]).toEqual({ name: "PJ", count: 1 });
     expect(s.recent[0].about?.length).toBe(160);
     expect(s.recent[0].ageDays).toBe(6);
+    // Owner 2026-12-07: the stage reads as the ERP screens name it.
+    const t = summariseServiceCases([{ id: 2, assr_no: "A2", stage: "pending_supplier_pickup", complained_date: "2026-11-20" }], 1, null, p, today, origin);
+    expect(t.byStage[0]).toEqual({ name: "Pickup / Return", count: 1 });
+    expect(t.recent[0].stage).toBe("Pickup / Return");
   });
 
   it("outlet_sales: per outlet vs the previous period and the same days last month", () => {

@@ -148,7 +148,7 @@ describe('stock allocation priority — the EFFECTIVE delivery date', () => {
     expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
   });
 
-  test('a Delivery Date more than 7 days out does not move the queue: the Sales Exemption date decides', async () => {
+  test('a Delivery Date more than 7 days out replaces the Sales Exemption date in the queue (owner 2026-12-07)', async () => {
     const sb = world(
       order('TEST-SO-A', { customer_delivery_date: '2026-11-01', amended_delivery_date: '2099-01-01' }),
       order('TEST-SO-B', { customer_delivery_date: '2026-12-01' }),
@@ -157,8 +157,21 @@ describe('stock allocation priority — the EFFECTIVE delivery date', () => {
     const res = await recomputeSoStockAllocation(sb);
 
     expect(res.ok).toBe(true);
-    expect(statusOf(sb, 'TEST-SO-A')).toBe('READY');
-    expect(statusOf(sb, 'TEST-SO-B')).toBe('PENDING');
+    expect(statusOf(sb, 'TEST-SO-B')).toBe('READY');
+    expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
+  });
+
+  test('two Delivery Dates more than 7 days out queue by Delivery Date, whatever their Sales Exemption dates', async () => {
+    const sb = world(
+      order('TEST-SO-A', { customer_delivery_date: '2026-11-01', sales_exemption_expiry: '2026-11-01', amended_delivery_date: '2099-03-01' }),
+      order('TEST-SO-B', { customer_delivery_date: '2026-12-20', sales_exemption_expiry: '2026-12-20', amended_delivery_date: '2099-02-01' }),
+    );
+
+    const res = await recomputeSoStockAllocation(sb);
+
+    expect(res.ok).toBe(true);
+    expect(statusOf(sb, 'TEST-SO-B')).toBe('READY');
+    expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
   });
 
   test('a Delivery Date within 7 days jumps ahead of an earlier Sales Exemption date', async () => {

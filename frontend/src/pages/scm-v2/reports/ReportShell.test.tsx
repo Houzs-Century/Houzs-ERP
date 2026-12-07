@@ -25,7 +25,7 @@ vi.mock('../../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx
 vi.mock('../../../vendor/scm/lib/report-sheet-pdf', () => ({ generateReportPdf: (...a: unknown[]) => pdf(...a) }));
 
 import { ACCOUNTING_TAB_TITLES } from '../accounting-tabs';
-import { PNL_CHOICES, PNL_SIDE_BY_SIDE, REPORT_CATALOG, REPORT_GROUPS, movedPnlSearch, pnlChoiceOf, pnlFamilyOf, pnlViewsOf, reportHref, reportOfAccountingTab } from '../reports-catalog';
+import { PNL_CHOICES, PNL_SIDE_BY_SIDE, REPORT_CATALOG, REPORT_GROUPS, movedChargesSearch, movedPnlSearch, pnlChoiceOf, pnlFamilyOf, pnlViewsOf, reportHref, reportOfAccountingTab } from '../reports-catalog';
 import { REPORT_RANGE_PRESETS, presetLabel } from '../../../lib/dateRangePresets';
 import { classifyBrowserStorageKey } from '../../../lib/browserStorageRegistry';
 import { ReportShell } from './ReportShell';
@@ -63,11 +63,11 @@ afterEach(() => { vi.useRealTimers(); });
 describe('the report catalog', () => {
   test('every report under the design’s groups, in the design’s order; a tab is named as its Accounting tab', () => {
     expect(REPORT_GROUPS.map((g) => g.label)).toEqual([
-      'Statements', 'Who owes whom', 'Sales & collection', 'Events & logistics', 'Card money', 'Plan', 'Books', 'Audit',
+      'Statements', 'Who owes whom', 'Sales & collection', 'Events & logistics', 'Plan', 'Books', 'Audit',
     ]);
     expect(REPORT_CATALOG.map((r) => r.id)).toEqual([
       'departments', 'forecast', 'pnlviews', 'bs', 'rp', 'tb', 'ar', 'ap', 'collection', 'fair', 'products', 'changes', 'changesum', 'sotodo',
-      'events', 'commission', 'logistics', 'charges', 'dashboard', 'je', 'gl', 'corrections',
+      'events', 'commission', 'logistics', 'dashboard', 'je', 'gl', 'corrections',
     ]);
     /* One P&L, the Department P&L, with its three views (owner 2026-12-04: the Overall P&L moved under it, its Forecast with it). */
     expect(PNL_CHOICES.map((c) => `${c.family}/${c.view}: ${c.report}${c.dbasis ? `?dbasis=${c.dbasis}` : ''}`)).toEqual([
@@ -305,6 +305,14 @@ describe('one P&L, the Department P&L, its views Actual | Performance | Forecast
     at('/scm/accounting?tab=pnlviews&views=actual,forecast&by=month&from=2026-09-01&to=2026-11-30', <ReportShell report="pnlviews"><p>body</p></ReportShell>);
     fireEvent.click(toggle('Forecast'));
     expect(address()).toBe('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-11-30');
+  });
+
+  test('an old Merchant charges link lands on Collection & merchant’s By bank view, the rest of the address kept', () => {
+    const moved = (search: string) => movedChargesSearch(new URLSearchParams(search))?.toString() ?? null;
+    expect(moved('tab=charges&from=2026-09-01&to=2026-09-30')).toBe('tab=collection&from=2026-09-01&to=2026-09-30&cview=bank');
+    expect(moved('tab=collection&from=2026-09-01')).toBeNull();
+    expect(ACCOUNTING_TAB_TITLES.collection).toBe('Collection & merchant');
+    expect(Object.keys(ACCOUNTING_TAB_TITLES)).not.toContain('charges');
   });
 
   test('an old link to the Overall P&L, or its Performance view, lands on the Department P&L’s Actual; an old side-by-side link keeps its other views', () => {
