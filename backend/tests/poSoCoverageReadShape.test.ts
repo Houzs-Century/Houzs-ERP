@@ -52,6 +52,8 @@ import { makeFakePostgrest, type FakeDb, type Relationship, type Row } from './f
 const RELATIONSHIPS: Relationship[] = [
   { child: 'mfg_sales_order_items', childCol: 'doc_no', parent: 'mfg_sales_orders', parentCol: 'doc_no' },
   { child: 'purchase_order_items', childCol: 'purchase_order_id', parent: 'purchase_orders', parentCol: 'id' },
+  /* MRP reads open PC Order lines as incoming supply (owner 2026-12-07, company 1). */
+  { child: 'purchase_consignment_order_items', childCol: 'purchase_consignment_order_id', parent: 'purchase_consignment_orders', parentCol: 'id' },
   { child: 'delivery_order_items', childCol: 'delivery_order_id', parent: 'delivery_orders', parentCol: 'id' },
   /* MRP's demand read embeds each SO line's DO lines (lib/mrp-delivered.ts). */
   { child: 'delivery_order_items', childCol: 'so_item_id', parent: 'mfg_sales_order_items', parentCol: 'id' },
@@ -85,6 +87,8 @@ const DD = '2026-12-01';
 function fixture(): Record<string, Row[]> {
   return {
     purchase_orders: [{ id: PO_ID, po_number: PO_NO, notes: null, company_id: CO, status: 'SUBMITTED' }],
+    purchase_consignment_orders: [],
+    purchase_consignment_order_items: [],
     purchase_order_items: [{
       id: 'poi-1', purchase_order_id: PO_ID, item_code: SKU, item_group: 'bedframe',
       /* so_item_id is the layer-(b) stored raise-link: this PO line was raised
@@ -318,9 +322,10 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
       delivery_order_items: 2,            // goods trace 1 + MRP's unlinked-line read 1 (the fake has no .is(), so it degrades to link-only)
       delivery_orders: 1,                 // MRP committed shipments
       delivery_return_items: 1,           // owner 2026-12-01: returned qty is demand again (lib/mrp-returned.ts)
+      purchase_consignment_order_items: 1, // open PC Order lines as MRP incoming (owner 2026-12-07, company 1), issued in the MRP read wave
       fabric_trackings: 1,                // HC-0128 NB-series fabric codes (NB FURNITURE routing), issued in the MRP read wave so it adds no wait
     });
-    expect(db.totalReads()).toBe(34); // +2 (2026-12-02): own-PO READY claims, issued beside the batch claims so they add no wait; +2 owner 2026-12-02: linked-PO count (PO lines + slices); +3 owner 2026-12-01: batch-binding lots + non-selling warehouses + returned qty; +1: READY batch claims (2026-12-01, the reserved layer); +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
+    expect(db.totalReads()).toBe(35); // +1 (2026-12-07): open PC Order lines as MRP incoming, in the read wave; +2 (2026-12-02): own-PO READY claims, issued beside the batch claims so they add no wait; +2 owner 2026-12-02: linked-PO count (PO lines + slices); +3 owner 2026-12-01: batch-binding lots + non-selling warehouses + returned qty; +1: READY batch claims (2026-12-01, the reserved layer); +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
   });
 
   it('has the delivered ledger and the MRP engine in flight before the stored-origin chain validates its SOs', async () => {
