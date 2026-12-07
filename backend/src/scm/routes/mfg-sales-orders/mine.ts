@@ -55,7 +55,6 @@ mfgSalesOrders.get('/mine', async (c) => {
       viewingAll = wantSalesperson === 'all';
       targetSalespersonId = viewingAll ? null : wantSalesperson;
     } else {
-      // A manager may pick someone who reports to them (2990-0073).
       const report = pickReport(await reportStaff(c.env, c.get('houzsUser')?.id), wantSalesperson);
       if (report) targetSalespersonId = report.id;
     }

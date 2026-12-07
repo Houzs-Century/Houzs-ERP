@@ -61,7 +61,7 @@ export async function reportStaff(
   const rows = await env.DB.prepare(
     `SELECT id, name FROM scm.staff WHERE user_id IN (${userIds.map(() => "?").join(",")}) ORDER BY name`,
   ).bind(...userIds).all<ReportStaff>();
-  return (rows.results ?? []).map((r) => ({ id: String(r.id), name: String(r.name) }));
+  return rows.results.map((r) => ({ id: String(r.id), name: String(r.name) }));
 }
 
 /** The report the caller asked for by staff id, or null. Never by name. */

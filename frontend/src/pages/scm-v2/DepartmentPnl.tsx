@@ -51,7 +51,7 @@ import { nameWithoutCode } from '../../vendor/scm/lib/report-layout';
 import { useReportRange } from './reports/useReportRange';
 import { gridSheet, pctOf } from './logisticsColumns';
 import { allLines, isAllLaidOut } from './departmentPnlAllLines';
-import { BASIS_WORDS, MODES, datesOf, monthColumns, pctText, rateText, scopeOf, short, spanText, whole, withEstimateMeta, type Mode } from './departmentPnlParts';
+import { BASIS_WORDS, MODES, datesOf, monthColumns, newestFirst, pctText, rateText, scopeOf, short, spanText, whole, withEstimateMeta, type Mode } from './departmentPnlParts';
 import s from './Logistics.module.css';
 
 type DeptChoice = { value: string; label: string; kind: 'all' | DeptViewKind };
@@ -277,7 +277,7 @@ function DeptView({ p, mode, showPct, showCodes, period }: { p: DepartmentView; 
       {p.logisticsProblem && (p.dept === 'logistics' || p.dept === 'setupDismantle') && (
         <ReportMessage>The fairs could not be read — {p.logisticsProblem}. The in-house setup and dismantle trips count none.</ReportMessage>
       )}
-      <FinanceGrid layoutKey={`department-pnl-dept|${mode}|${showPct ? 1 : 0}`} nameColumn={{ label: 'Account', width: 380 }} columns={columns} rows={rows} showPct={showPct}
+      <FinanceGrid layoutKey={`department-pnl-dept-newest-first|${mode}|${showPct ? 1 : 0}`} nameColumn={{ label: 'Account', width: 380 }} columns={columns} rows={rows} showPct={showPct}
         title={title} subtitle={`${period} · RM`} ariaLabel={`Department P&L, ${p.label}`} drillKey={`${p.dept}|${p.basis}|${p.from}|${p.to}|${mode}`}
         foot={<span>{footOf(p, hasSales)}{anyEstimate ? ` ${ESTIMATE_NOTE}` : ''}</span>} />
       {p.teams && <TeamsList teams={p.teams} />}
@@ -325,7 +325,7 @@ function opColumns(regions: readonly OpRegionCol[], months: readonly string[], m
     return { columns, scopes };
   }
   add({ key: 'T:all', label: 'Total', sub: `${all.length} month${all.length === 1 ? '' : 's'}`, kind: 'money', width, total: true, edge: true }, { months: all, regions: codes });
-  for (const m of all) {
+  for (const m of newestFirst(all)) {
     if (!split) { add({ key: m, label: short(m), kind: 'money', width }, { months: [m], regions: codes }); continue; }
     for (const r of regions) add({ key: `${m}:${r.code}`, label: r.name, group: short(m), kind: 'money', width }, { months: [m], regions: [r.code] });
     add({ key: `${m}:T`, label: 'Total', group: short(m), kind: 'money', width, total: true, edge: true }, { months: [m], regions: codes });
@@ -420,7 +420,7 @@ function OperationView({ p, mode, split, showPct, period }: { p: DepartmentsOper
         <span className={s.rate}>(-) Logistic Expense = the Logistics cost report&rsquo;s Transport Income ({rateText(p.logisticsIncomeBp)}% of DO), set under Logistics.</span>
       </div>
       {p.logisticsProblem && <ReportMessage>The fairs could not be read — {p.logisticsProblem}. Profit / (Loss) From Setup/Dismantle counts no fair.</ReportMessage>}
-      <FinanceGrid layoutKey={`department-pnl-operation|${mode}|${split ? 1 : 0}|${showPct ? 1 : 0}`} nameColumn={{ label: 'Category', width: 400 }} columns={columns} rows={rows} showPct={showPct}
+      <FinanceGrid layoutKey={`department-pnl-operation-newest-first|${mode}|${split ? 1 : 0}|${showPct ? 1 : 0}`} nameColumn={{ label: 'Category', width: 400 }} columns={columns} rows={rows} showPct={showPct}
         title="Operation sheet · by DO and region" subtitle={`${period} · RM`} ariaLabel="Operation sheet, by DO and region" drillKey={`${p.from}|${p.to}|${mode}|${split}`}
         foot={<span>
           Every % is of the Delivery Order value in its column; KL carries Singapore. Warehouse rows: the Chart of Accounts&rsquo; Department column (each

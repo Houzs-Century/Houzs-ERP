@@ -21,7 +21,8 @@
 //   OPERATION — the owner's "Operation PNL - Auto" sheet (Sept26 - Logistic &
 //     Operation Cost.xlsx), by region PG | KL (Singapore goes out of KL) | SBH & SWK:
 //       Delivery Order; 7% Income from Delivery Order (Finance's rate); Income:
-//       Warehouse income ("WAREHOUSE CHARGES - <month>" bills), 2990 income
+//       Warehouse income ("WAREHOUSE CHARGES - <month>" bills, the warehouse billed back:
+//       its rent, helpers and storekeeper), 2990 income
 //       ("OPERATION CHARGES - <month>" bills to 2990), each in the month it names;
 //       (-) Logistic Expense = the Logistics P&L's own Transport Income (3% of DO),
 //       so the two reports agree; Gross Profit; Warehouse expenses — manpower by
