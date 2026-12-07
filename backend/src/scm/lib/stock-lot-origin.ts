@@ -65,7 +65,7 @@ export function resolveLotOrigins(
         .map((c) => ({ c, p: lotById.get(c.lot_id) }))
         .filter((x): x is { c: OriginConsumption; p: OriginLot } => !!x.p && batchOf(x.p) === batchOf(l))
         .sort((a, b) => b.c.qty_consumed - a.c.qty_consumed || a.p.id.localeCompare(b.p.id));
-      const top = parents[0];
+      const top = parents.at(0);
       if (top) {
         const up = walk(top.p, new Set(seen).add(l.id), depth + 1);
         out = { ...up, via: [...up.via, ...(l.source_doc_no ? [l.source_doc_no] : [])] };
