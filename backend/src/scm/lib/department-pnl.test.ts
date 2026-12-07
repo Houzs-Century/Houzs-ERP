@@ -112,6 +112,23 @@ describe('the split: one P&L line across the company\'s departments', () => {
       .toEqual({ exhibition: 50_000, operation: 0, logistics: 0, ga: 0, none: 0 });
   });
 
+  test("the warehouse billed back is Operation's: its rent and its helpers' wages; the account's other lines stay G&A", () => {
+    const labour = acc('599-0001', 'SALARY / LABOUR INCOME', { account_type: 'INCOME' });
+    expect(splitLine({
+      amountSen: 100, sign: -1, account: labour, payroll: false, recharge: true, mixed: false, fallback: 'ga', plan: HOUZS,
+      legs: [
+        { accountCode: '599-0001', notes: "helper wages - sept'2026", debitSen: 0, creditSen: 1_300 },
+        { accountCode: '599-0001', notes: "STOREKEEPER MANAGEMENT - sept'2026", debitSen: 0, creditSen: 500 },
+        { accountCode: '599-0001', notes: 'ADVANCE & SALARY — HC-APV-2609-002', debitSen: 1_700, creditSen: 0 },
+      ],
+    })).toEqual({ exhibition: 0, operation: 1_800, logistics: 0, ga: -1_700, none: 0 });
+    const rent = acc('570-0030', 'RENTAL INCOME - WH (BALAKONG)', { account_type: 'INCOME' });
+    expect(splitLine({
+      amountSen: 3_000, sign: -1, account: rent, payroll: false, recharge: true, mixed: false, fallback: 'ga', plan: HOUZS,
+      legs: [{ accountCode: '570-0030', notes: "WAREHOUSE (BALAKONG) RENTAL - NOV'2026", debitSen: 0, creditSen: 3_000 }],
+    })).toEqual({ exhibition: 0, operation: 3_000, logistics: 0, ga: 0, none: 0 });
+  });
+
   test("an account goes whole to its department, the plan folding it; an expense account with none says so", () => {
     const one = (account: DeptAccount, plan = HOUZS) => splitLine({ amountSen: 777, sign: 1, account, payroll: false, recharge: false, mixed: false, fallback: 'none', plan, legs: undefined });
     expect(one(acc('900-R004', 'WAREHOUSE - (PENANG)', { department_row: 'op_rental_pg' })).operation).toBe(777);
@@ -184,6 +201,19 @@ describe("Operation: the owner's sheet by region", () => {
     expect(row('income_warehouse')).toEqual({ PG: 0, KL: 5_000, EM: 0 });
     expect(row('income_other')).toEqual({ PG: 0, KL: 0, EM: 0 });
     expect(p.income.map((l) => l.lineId)).toEqual(['b3', 'b1']);
+  });
+
+  test('the warehouse billed back to the companies sharing it is Warehouse income in the month it names, in KL; other lines on that bill are not', () => {
+    const back: BillLine[] = [
+      { lineId: 'w1', billNo: 'HC-ODB-2611-006', billDate: '2026-11-23', debtorName: 'A SHARING COMPANY', description: "WAREHOUSE (BALAKONG) RENTAL - OCT'2026", accountCode: '570-0030', accountName: null, amountSen: 100_000 },
+      { lineId: 'w2', billNo: 'HC-ODB-2611-006', billDate: '2026-11-23', debtorName: 'A SHARING COMPANY', description: "WAREHOUSE (BALAKONG) RENTAL (FIRST FLOOR) - OCT'2026", accountCode: '570-0030', accountName: null, amountSen: 10_000 },
+      { lineId: 'w3', billNo: 'HC-ODB-2611-006', billDate: '2026-11-23', debtorName: 'A SHARING COMPANY', description: "HELPER WAGES - OCT'2026", accountCode: '599-0001', accountName: null, amountSen: 50_000 },
+      { lineId: 'w4', billNo: 'HC-ODB-2611-007', billDate: '2026-11-23', debtorName: 'ANOTHER SHARING COMPANY', description: "STOREKEEPER MANAGEMENT - OCT'2026", accountCode: '599-0001', accountName: null, amountSen: 20_000 },
+      { lineId: 'w5', billNo: 'HC-ODB-2611-007', billDate: '2026-11-23', debtorName: 'ANOTHER SHARING COMPANY', description: "IT SALARY - OCT'2026", accountCode: '599-0001', accountName: null, amountSen: 30_000 },
+    ];
+    const q = buildOperationPnl({ months: ['2026-10'], incomeBp: 700, logistics: new Map(), bills: back, legs: [], chart, payroll });
+    expect(q.perMonth[0]!.rows.income_warehouse).toEqual({ PG: 0, KL: 180_000, EM: 0 });
+    expect(q.income.map((l) => l.lineId)).toEqual(['w1', 'w2', 'w3', 'w4']);
   });
 
   test("(-) Logistic Expense is the Logistics P&L's own Transport Income", () => {
