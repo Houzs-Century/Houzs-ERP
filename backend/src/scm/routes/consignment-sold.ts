@@ -39,8 +39,9 @@ export function filterSoldRows(
 const dateParam = (v: string | undefined): string | null => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 
 export const consignmentSold = new Hono<App>();
+consignmentSold.use('*', supabaseAuth);
 
-consignmentSold.get('/', supabaseAuth, async (c) => {
+consignmentSold.get('/', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const res = await loadConsignmentSold(c.get('supabase'), co.companyId);
@@ -62,7 +63,8 @@ consignmentSold.get('/', supabaseAuth, async (c) => {
 
 /** GET /purchase-consignment-receives/:id/sold — per-line sold / returned / still here, and who it was sold to. */
 export const pcReceiveSold = new Hono<App>();
-pcReceiveSold.get('/:id/sold', supabaseAuth, async (c) => {
+pcReceiveSold.use('*', supabaseAuth);
+pcReceiveSold.get('/:id/sold', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const id = c.req.param('id');
@@ -77,7 +79,8 @@ pcReceiveSold.get('/:id/sold', supabaseAuth, async (c) => {
 
 /** GET /purchase-consignment-orders/:id/sold — the same, rolled up to the PC Order lines. */
 export const pcOrderSold = new Hono<App>();
-pcOrderSold.get('/:id/sold', supabaseAuth, async (c) => {
+pcOrderSold.use('*', supabaseAuth);
+pcOrderSold.get('/:id/sold', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const id = c.req.param('id');
@@ -123,7 +126,8 @@ async function sourceForDos(c: Ctx, doIds: string[]) {
 
 /** GET /delivery-orders-mfg/:id/consignment-source — which lines of this DO shipped consignment stock. */
 export const doConsignmentSource = new Hono<App>();
-doConsignmentSource.get('/:id/consignment-source', supabaseAuth, async (c) => {
+doConsignmentSource.use('*', supabaseAuth);
+doConsignmentSource.get('/:id/consignment-source', async (c) => {
   const id = c.req.param('id');
   if (!uuid.safeParse(id).success) return c.json({ lines: [] });
   const out = await sourceForDos(c, [id]);
@@ -132,7 +136,8 @@ doConsignmentSource.get('/:id/consignment-source', supabaseAuth, async (c) => {
 
 /** GET /mfg-sales-orders/:docNo/consignment-source — the same for every DO of one Sales Order. */
 export const soConsignmentSource = new Hono<App>();
-soConsignmentSource.get('/:docNo/consignment-source', supabaseAuth, async (c) => {
+soConsignmentSource.use('*', supabaseAuth);
+soConsignmentSource.get('/:docNo/consignment-source', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const docNo = c.req.param('docNo');
