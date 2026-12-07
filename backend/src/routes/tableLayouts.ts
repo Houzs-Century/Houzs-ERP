@@ -148,6 +148,82 @@ function parseLayout(raw: unknown): StoredLayout | null {
   }
 }
 
+/** A saved view's filters (owner 2026-12-02). NULL on a row = a columns-only
+ *  layout saved before views existed. */
+interface SavedViewFilters {
+  page: Record<string, string>;
+  sort: { key: string; dir: "asc" | "desc" } | null;
+  funnels: Record<string, string[]>;
+  search: string;
+}
+
+const MAX_FILTER_KEYS = 40;
+const MAX_FILTER_VALUES = 200;
+const MAX_FILTER_TEXT = 200;
+
+const shortText = (v: unknown): string | null =>
+  typeof v === "string" && v.length <= MAX_FILTER_TEXT ? v : null;
+
+const plainObject = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+function sanitizeFilters(raw: unknown): SavedViewFilters {
+  const r = plainObject(raw) ?? {};
+  const page: Record<string, string> = {};
+  for (const [k, v] of Object.entries(plainObject(r.page) ?? {})) {
+    const text = shortText(v);
+    if (!isKey(k) || text === null) continue;
+    page[k] = text;
+    if (Object.keys(page).length >= MAX_FILTER_KEYS) break;
+  }
+  const rawSort = plainObject(r.sort);
+  const sort =
+    rawSort && isKey(rawSort.key) && (rawSort.dir === "asc" || rawSort.dir === "desc")
+      ? { key: rawSort.key, dir: rawSort.dir as "asc" | "desc" }
+      : null;
+  const funnels: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(plainObject(r.funnels) ?? {})) {
+    if (!isKey(k) || !Array.isArray(v)) continue;
+    const values = v
+      .map(shortText)
+      .filter((x): x is string => x !== null)
+      .slice(0, MAX_FILTER_VALUES);
+    if (values.length === 0) continue;
+    funnels[k] = values;
+    if (Object.keys(funnels).length >= MAX_FILTER_KEYS) break;
+  }
+  return { page, sort, funnels, search: shortText(r.search) ?? "" };
+}
+
+function parseFilters(raw: unknown): SavedViewFilters | null {
+  if (typeof raw !== "string" || raw.length === 0) return null;
+  try {
+    return sanitizeFilters(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+const VIEW_REF_RE = /^[a-z]+:[A-Za-z0-9 ._:/-]{1,80}$/;
+
+function parseActiveViews(raw: unknown): Record<string, string> {
+  if (typeof raw !== "string" || raw.length === 0) return {};
+  try {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(plainObject(JSON.parse(raw)) ?? {})) {
+      if (/^\d+$/.test(k) && typeof v === "string" && VIEW_REF_RE.test(v)) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function activeViewFor(raw: unknown, companyId: number | null): string | null {
+  if (companyId === null) return null;
+  return parseActiveViews(raw)[String(companyId)] ?? null;
+}
+
 type Ctx = Context<{ Bindings: Env }>;
 
 const userIdOf = (c: Ctx): number => {
@@ -173,7 +249,11 @@ app.get("/", async (c) => {
   const defaults: Record<string, Record<string, StoredLayout>> = {};
   const mine: Record<string, { layout: StoredLayout; updatedAt: string | null }> = {};
   const defaultNames: Record<string, Record<string, string>> = {};
-  const myLayouts: Record<string, Array<{ id: number; name: string; layout: StoredLayout }>> = {};
+  const myLayouts: Record<
+    string,
+    Array<{ id: number; name: string; layout: StoredLayout; filters: SavedViewFilters | null }>
+  > = {};
+  const activeViews: Record<string, string> = {};
   const sharedLayouts: Record<string, Array<{ id: number; name: string; layout: StoredLayout }>> = {};
 
   if (visible.length > 0) {
@@ -182,7 +262,8 @@ app.get("/", async (c) => {
     try {
       const placeholders = ids.map(() => "?").join(", ");
       const rows = await c.env.DB.prepare(
-        `SELECT id, company_id, user_id, name, is_shared, table_key, layout, updated_at
+        `SELECT id, company_id, user_id, name, is_shared, table_key, layout, updated_at,
+                filters, active_view
            FROM table_layouts
           WHERE (user_id IS NULL AND company_id IN (${placeholders}))
              OR (user_id = ? AND company_id IN (${placeholders}))`,
@@ -197,6 +278,8 @@ app.get("/", async (c) => {
           table_key: string;
           layout: string;
           updated_at: string | null;
+          filters: string | null;
+          active_view: string | null;
         }>();
       const mineAt = new Map<string, string>();
       const sharedAt = new Map<string, string>();
@@ -224,6 +307,8 @@ app.get("/", async (c) => {
             (defaultNames[String(row.company_id)] ??= {})[row.table_key] = row.name;
           }
         } else if (row.name == null) {
+          const ref = activeViewFor(row.active_view, activeCompanyId);
+          if (ref) activeViews[row.table_key] = ref;
           if (SHARED_TABLE_KEYS.has(row.table_key)) {
             const at = row.updated_at ?? "";
             const seen = mineAt.get(row.table_key);
@@ -239,6 +324,7 @@ app.get("/", async (c) => {
             id: Number(row.id),
             name: row.name,
             layout,
+            filters: parseFilters(row.filters),
           });
         }
       }
@@ -259,6 +345,7 @@ app.get("/", async (c) => {
     mine,
     myLayouts,
     sharedLayouts,
+    activeViews,
   });
 });
 
@@ -593,6 +680,149 @@ app.delete("/:tableKey/layouts/:id", requireLayoutManager, async (c) => {
     .run();
   if (Number(res.meta?.changes ?? 0) === 0) return c.json({ error: "Layout not found" }, 404);
   return c.json({ ok: true });
+});
+
+/**
+ * SAVED VIEWS (owner 2026-12-02) — a user's own named rows, with filters.
+ * Any signed-in user manages THEIR OWN views; every statement is scoped to the
+ * server-resolved company AND the caller's user id, so a view can never be read
+ * or written across companies or users. Company-shared layouts and the Columns
+ * drawer's layout management keep their own gates above.
+ */
+type ViewTarget = { tableKey: string; companyId: number; uid: number };
+
+function viewTarget(c: Ctx): { error: string; status: 400 | 401 } | ViewTarget {
+  const target = readTarget(c);
+  if ("error" in target) return { error: String(target.error), status: 400 };
+  const uid = userIdOf(c);
+  if (!uid) return { error: "Your session has expired. Please sign in again.", status: 401 };
+  return { ...target, uid };
+}
+
+const viewIdOf = (c: Ctx): number | null => {
+  const id = Number(c.req.param("id"));
+  return Number.isFinite(id) && id > 0 ? id : null;
+};
+
+async function viewNameTaken(env: Env, t: ViewTarget, name: string, exceptId: number | null): Promise<boolean> {
+  const clash = await env.DB.prepare(
+    `SELECT id FROM table_layouts
+      WHERE company_id = ? AND table_key = ? AND user_id = ? AND lower(name) = lower(?) AND id <> ?`,
+  )
+    .bind(t.companyId, t.tableKey, t.uid, name, exceptId ?? 0)
+    .first<{ id: number }>();
+  return Boolean(clash);
+}
+
+app.post("/:tableKey/views", async (c) => {
+  const t = viewTarget(c);
+  if ("error" in t) return c.json({ error: t.error }, t.status);
+  const body = (await c.req.json().catch(() => ({}))) as { name?: unknown; layout?: unknown; filters?: unknown };
+  const name = cleanName(body.name);
+  if (!name) return c.json({ error: "Give the view a name." }, 400);
+  if (await viewNameTaken(c.env, t, name, null)) {
+    return c.json({ error: `You already have a view called “${name}”.` }, 409);
+  }
+  const layout = sanitizeLayout(body.layout);
+  const filters = sanitizeFilters(body.filters);
+  const inserted = await c.env.DB.prepare(
+    `INSERT INTO table_layouts (company_id, user_id, name, table_key, layout, filters, updated_at, updated_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(t.companyId, t.uid, name, t.tableKey, JSON.stringify(layout), JSON.stringify(filters), nowIso(), t.uid)
+    .run();
+  return c.json({ view: { id: Number(inserted.meta.last_row_id), name, layout, filters } });
+});
+
+app.put("/:tableKey/views/:id", async (c) => {
+  const t = viewTarget(c);
+  if ("error" in t) return c.json({ error: t.error }, t.status);
+  const id = viewIdOf(c);
+  if (id === null) return c.json({ error: "Invalid view" }, 400);
+  const body = (await c.req.json().catch(() => ({}))) as { layout?: unknown; filters?: unknown };
+  const layout = sanitizeLayout(body.layout);
+  const filters = body.filters === null ? null : sanitizeFilters(body.filters);
+  const res = await c.env.DB.prepare(
+    `UPDATE table_layouts SET layout = ?, filters = ?, updated_at = ?, updated_by = ?
+      WHERE id = ? AND company_id = ? AND table_key = ? AND user_id = ? AND name IS NOT NULL`,
+  )
+    .bind(JSON.stringify(layout), filters ? JSON.stringify(filters) : null, nowIso(), t.uid, id, t.companyId, t.tableKey, t.uid)
+    .run();
+  if (Number(res.meta.changes) === 0) return c.json({ error: "View not found" }, 404);
+  return c.json({ ok: true, layout, filters });
+});
+
+app.patch("/:tableKey/views/:id", async (c) => {
+  const t = viewTarget(c);
+  if ("error" in t) return c.json({ error: t.error }, t.status);
+  const id = viewIdOf(c);
+  if (id === null) return c.json({ error: "Invalid view" }, 400);
+  const body = (await c.req.json().catch(() => ({}))) as { name?: unknown };
+  const name = cleanName(body.name);
+  if (!name) return c.json({ error: "Give the view a name." }, 400);
+  if (await viewNameTaken(c.env, t, name, id)) {
+    return c.json({ error: `You already have a view called “${name}”.` }, 409);
+  }
+  const res = await c.env.DB.prepare(
+    `UPDATE table_layouts SET name = ?, updated_at = ?, updated_by = ?
+      WHERE id = ? AND company_id = ? AND table_key = ? AND user_id = ? AND name IS NOT NULL`,
+  )
+    .bind(name, nowIso(), t.uid, id, t.companyId, t.tableKey, t.uid)
+    .run();
+  if (Number(res.meta.changes) === 0) return c.json({ error: "View not found" }, 404);
+  return c.json({ ok: true, name });
+});
+
+app.delete("/:tableKey/views/:id", async (c) => {
+  const t = viewTarget(c);
+  if ("error" in t) return c.json({ error: t.error }, t.status);
+  const id = viewIdOf(c);
+  if (id === null) return c.json({ error: "Invalid view" }, 400);
+  const res = await c.env.DB.prepare(
+    `DELETE FROM table_layouts
+      WHERE id = ? AND company_id = ? AND table_key = ? AND user_id = ? AND name IS NOT NULL`,
+  )
+    .bind(id, t.companyId, t.tableKey, t.uid)
+    .run();
+  if (Number(res.meta.changes) === 0) return c.json({ error: "View not found" }, 404);
+  return c.json({ ok: true });
+});
+
+app.put("/:tableKey/active-view", async (c) => {
+  const target = mineTarget(c);
+  if ("error" in target) return c.json({ error: target.error }, 400);
+  const uid = userIdOf(c);
+  if (!uid) return c.json({ error: "Your session has expired. Please sign in again." }, 401);
+  const company = c.get("companyId") as number | undefined;
+  if (!company) return c.json({ error: "No active company" }, 400);
+  const body = (await c.req.json().catch(() => ({}))) as { ref?: unknown; layout?: unknown };
+  const ref = typeof body.ref === "string" && VIEW_REF_RE.test(body.ref) ? body.ref : null;
+  const row = await c.env.DB.prepare(
+    `SELECT id, active_view FROM table_layouts
+      WHERE company_id = ? AND table_key = ? AND user_id = ? AND name IS NULL`,
+  )
+    .bind(target.companyId, target.tableKey, uid)
+    .first<{ id: number; active_view: string | null }>();
+  const map = parseActiveViews(row?.active_view ?? null);
+  if (ref) map[String(company)] = ref;
+  else delete map[String(company)];
+  const payload = JSON.stringify(map);
+  if (row) {
+    await c.env.DB.prepare(
+      `UPDATE table_layouts SET active_view = ?
+        WHERE id = ? AND company_id = ? AND table_key = ? AND user_id = ? AND name IS NULL`,
+    )
+      .bind(payload, row.id, target.companyId, target.tableKey, uid)
+      .run();
+  } else {
+    await c.env.DB.prepare(
+      `INSERT INTO table_layouts (company_id, user_id, table_key, layout, active_view, updated_at, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(target.companyId, uid, target.tableKey, JSON.stringify(sanitizeLayout(body.layout)), payload, nowIso(), uid)
+      .run();
+  }
+  return c.json({ ok: true, ref });
 });
 
 export default app;

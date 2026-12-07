@@ -1976,6 +1976,7 @@ POST,/api/sync/warehouse-mirror,HANDLER_CREDENTIAL_REVIEW,NO_GLOBAL_COMPANY_CONT
 GET,/api/table-layouts,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/tableLayouts.ts
 DELETE,/api/table-layouts/:tableKey,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
 PUT,/api/table-layouts/:tableKey,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
+PUT,/api/table-layouts/:tableKey/active-view,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
 DELETE,/api/table-layouts/:tableKey/default,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,requirePermission(MANAGE_DEFAULTS_PERM),,YES,DECLARED_GATE,backend/src/routes/tableLayouts.ts
 PATCH,/api/table-layouts/:tableKey/default,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,requireLayoutManager,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
 PUT,/api/table-layouts/:tableKey/default,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,requirePermission(MANAGE_DEFAULTS_PERM),,YES,DECLARED_GATE,backend/src/routes/tableLayouts.ts
@@ -1986,6 +1987,10 @@ PATCH,/api/table-layouts/:tableKey/layouts/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_
 PUT,/api/table-layouts/:tableKey/layouts/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,requireLayoutManager,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
 PUT,/api/table-layouts/:tableKey/shared,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,requireLayoutManager,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
 DELETE,/api/table-layouts/:tableKey/shared/:name,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,requireLayoutManager,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
+POST,/api/table-layouts/:tableKey/views,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
+DELETE,/api/table-layouts/:tableKey/views/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
+PATCH,/api/table-layouts/:tableKey/views/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
+PUT,/api/table-layouts/:tableKey/views/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
 POST,/api/totp/disable,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/totp.ts
 POST,/api/totp/enable,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/totp.ts
 POST,/api/totp/setup,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/totp.ts
