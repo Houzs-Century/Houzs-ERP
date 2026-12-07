@@ -54,7 +54,7 @@ import {
   useApInvoiceFiles, useUploadApInvoiceFile, useDeleteApInvoiceFile, fetchApInvoiceFileBlobUrl,
   type ApListRow, type ApInvoiceHeader, type ApInvoiceLine,
 } from '../../vendor/scm/lib/ap-invoice-queries';
-import { fileToBase64, PV_FILE_ACCEPT, useExtractRequestBill, type PvFilePayload, type BillExtraction, type ExtractedBill, type VendorMemory } from '../../vendor/scm/lib/payment-voucher-queries';
+import { fileToBase64, PV_FILE_ACCEPT, useExtractRequestBill, type PvFilePayload, type BillExtraction, type ExtractedBill, type ExtractedSupplierMatch, type VendorMemory } from '../../vendor/scm/lib/payment-voucher-queries';
 import { useCancelCreditNote, usePostCreditNote, useScanSupplierCreditNote, type ScnScan } from '../../vendor/scm/lib/credit-note-queries';
 import { aiReadStageNote, type AiReadStage } from '../../vendor/scm/lib/ai-read-job';
 import { docFileMime } from '../../vendor/scm/lib/doc-file-mime';
@@ -102,6 +102,7 @@ export const fromDetail = (d: Detail, copy: boolean): ApFormValues => ({
   dueDate: copy ? '' : (d.invoice.due_date ?? ''),
   description: d.invoice.notes ?? '',
   lines: d.lines.map((l, i) => ({ rid: i + 1, description: l.description ?? '', debitAccountCode: l.debit_account_code, amountSen: l.amount_sen, projectId: l.project_id ?? null })),
+  printedName: null,
 });
 
 type FormState = {
@@ -184,7 +185,7 @@ export const ApInvoices = ({ docKind }: { docKind?: 'DN' } = {}) => {
   const location = useLocation();
   const navigate = useNavigate();
   useEffect(() => {
-    const st = location.state as { apPrefill?: { extraction: BillExtraction; supplierMatch: { id: string; name: string } | null; memory: VendorMemory | null; eventSuggestions?: EventSuggestion[] } } | null;
+    const st = location.state as { apPrefill?: { extraction: BillExtraction; supplierMatch: ExtractedSupplierMatch | null; memory: VendorMemory | null; eventSuggestions?: EventSuggestion[] } } | null;
     if (!st?.apPrefill) return;
     const { extraction, supplierMatch, memory, eventSuggestions } = st.apPrefill;
     const read = formFromExtraction(extraction, supplierMatch, memory);

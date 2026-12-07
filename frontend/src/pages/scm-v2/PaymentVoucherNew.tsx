@@ -170,7 +170,9 @@ export const PaymentVoucherNew = () => {
      successful save, in scan order. */
   const [pendingFiles, setPendingFiles] = useState<PvFilePayload[]>([]);
   const uploadPvFile = useUploadPvFile();
+  const [printedName, setPrintedName] = useState<string | null>(null);
   const applyExtraction = (ex: BillExtraction, extras?: { lines?: Array<{ description: string | null; amountSen: number | null }>; memory?: VendorMemory | null }) => {
+    setPrintedName(ex.vendorName?.trim() || null);
     const payee = extras?.memory?.payeeName ?? ex.vendorName;
     if (payee) setPayeeName((prev) => prev.trim() ? prev : payee);
     /* The voucher stays dated TODAY — the bill's date no longer overwrites it
@@ -388,6 +390,7 @@ export const PaymentVoucherNew = () => {
       if (!bill) { setScanNote(`${asked} It carries no bill to read.`); return; }
       if (!bill.ok) { setScanNote(`${asked} Its bill could not be read (${bill.reason}).`); return; }
       const ex = bill.extraction;
+      setPrintedName(ex.vendorName?.trim() || null);
       const account = bill.memory?.debitAccountCode ?? '';
       const read = ex.lines
         .filter((l) => l.amountSen != null && l.amountSen > 0)
@@ -657,6 +660,7 @@ export const PaymentVoucherNew = () => {
         ...(fromRequest ? { paymentRequestId: fromRequest } : {}),
         ...(fromRequests.length > 0 ? { paymentRequestIds: fromRequests } : {}),
         ...(showBill ? { billRef: billRef.trim() || null, billDate: billDate || null } : {}),
+        ...(showBill && printedName ? { printedName } : {}),
         ...(showBill && officialOwed ? { officialDocOwed: true, ...(officialNote.trim() ? { officialDocNote: officialNote.trim() } : {}) } : {}),
       });
       let attached = 0;

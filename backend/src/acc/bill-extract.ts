@@ -321,3 +321,38 @@ export function matchSupplier(
   });
   return contains.length === 1 ? { supplier: contains[0]!, confidence: 'contains' } : null;
 }
+
+/** A registration number as printed or stored often carries the new and the
+    old number together ("202201031135 (1476832-W)"): each number on its own,
+    letters and digits only. A part needs 6+ characters and 4+ digits, so a
+    stray word is never taken for a number. */
+export function regNoParts(text: string | null): string[] {
+  return (text ?? '').toUpperCase().split(/[\s()/,;]+/)
+    .map((t) => t.replace(/[^A-Z0-9]/g, ''))
+    .filter((t) => t.length >= 6 && (t.match(/\d/g) ?? []).length >= 4);
+}
+
+export type ReadSupplierMatch = {
+  supplier: SupplierRow;
+  confidence: 'learned' | 'reg_no' | 'exact' | 'contains';
+};
+
+/** The supplier a read bill is from (owner 2026-12-07: 越学越会认), first that wins:
+    1. learned: the supplier Finance saved last time for this printed name
+       (the vendor memory row keyed by it) when still on the list;
+    2. reg_no: the only supplier holding the registration number the bill prints;
+    3. the printed name (matchSupplier). */
+export function pickSupplierForRead(
+  read: { vendorName: string | null; vendorRegNo: string | null },
+  suppliers: Array<SupplierRow & { regNos: string[] }>,
+  learnedSupplierId: string | null,
+): ReadSupplierMatch | null {
+  const learned = learnedSupplierId === null ? undefined : suppliers.find((s) => s.id === learnedSupplierId);
+  if (learned) return { supplier: learned, confidence: 'learned' };
+  const printed = new Set(regNoParts(read.vendorRegNo));
+  if (printed.size > 0) {
+    const holders = suppliers.filter((s) => s.regNos.some((r) => printed.has(r)));
+    if (holders.length === 1) return { supplier: holders[0]!, confidence: 'reg_no' };
+  }
+  return matchSupplier(read.vendorName, suppliers);
+}

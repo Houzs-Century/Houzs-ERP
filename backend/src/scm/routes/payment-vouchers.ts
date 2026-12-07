@@ -417,7 +417,20 @@ const requireMoneyAccount = async (c: any, code: string): Promise<Response | nul
    BEST-EFFORT ON PURPOSE: this rides a voucher save that already succeeded,
    and a habit cache must never turn a saved voucher into an error — both
    legs bind their failure and simply skip; the habit is relearned on the
-   next save. */
+   next save.
+
+   The PRINTED name teaches too (owner 2026-12-07: 越学越会认): a save that came
+   from a bill read also writes the row keyed by the name the reader read off
+   the paper, so the next bill printing that name finds the payee, the account
+   and, from an AP invoice, the supplier Finance picked (supplier_id, mig
+   acc_vendor_memory_supplier). A voucher names no supplier and keeps the one
+   an AP invoice taught. */
+/** The vendor name a save carries from the bill it was read from (`printedName`), trimmed and capped; null when absent. */
+export const printedNameOf = (body: Record<string, unknown>): string | null => {
+  const raw = body.printedName;
+  return typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 200) : null;
+};
+
 export async function learnVendorMemory(
   sb: any,
   c: any,
@@ -426,6 +439,8 @@ export async function learnVendorMemory(
     purpose: string | null;
     lines: Array<{ line_no: number; debit_account_code: string }>;
     source?: 'PV' | 'AP_INVOICE';
+    printedName: string | null;
+    supplierId: string | null;
   },
 ): Promise<void> {
   const coId = activeCompanyId(c);
@@ -437,26 +452,32 @@ export async function learnVendorMemory(
   if (!key) return;
   const first = [...input.lines].sort((a, b) => a.line_no - b.line_no)[0];
   if (!first?.debit_account_code) return;
+  const printedKey = normalizeVendor(input.printedName ?? '');
+  const keys = printedKey && printedKey !== key ? [key, printedKey] : [key];
 
   try {
-    const { data: existing, error: readErr } = await sb
-      .from('acc_vendor_memory')
-      .select('times_seen')
-      .eq('company_id', coId)
-      .eq('vendor_key', key)
-      .maybeSingle();
-    if (readErr) return;
+    for (const vendorKey of keys) {
+      const { data: existing, error: readErr } = await sb
+        .from('acc_vendor_memory')
+        .select('times_seen, supplier_id')
+        .eq('company_id', coId)
+        .eq('vendor_key', vendorKey)
+        .maybeSingle();
+      if (readErr) return;
+      const was = existing as { times_seen?: number; supplier_id?: string | null } | null;
 
-    const { error: writeErr } = await sb.from('acc_vendor_memory').upsert({
-      company_id: coId,
-      vendor_key: key,
-      payee_name: payee,
-      debit_account_code: first.debit_account_code,
-      purpose: normalizePurpose(input.purpose),
-      times_seen: ((existing as { times_seen?: number } | null)?.times_seen ?? 0) + 1,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'company_id,vendor_key' });
-    if (writeErr) return;
+      const { error: writeErr } = await sb.from('acc_vendor_memory').upsert({
+        company_id: coId,
+        vendor_key: vendorKey,
+        payee_name: payee,
+        debit_account_code: first.debit_account_code,
+        purpose: normalizePurpose(input.purpose),
+        supplier_id: input.supplierId ?? was?.supplier_id ?? null,
+        times_seen: (was?.times_seen ?? 0) + 1,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'company_id,vendor_key' });
+      if (writeErr) return;
+    }
   } catch {
   }
 }
@@ -648,7 +669,7 @@ export const createPaymentVoucherCore = async (c: any, body: Record<string, unkn
     ]),
   });
 
-  await learnVendorMemory(sb, c, { payeeName, purpose, lines: built.rows });
+  await learnVendorMemory(sb, c, { payeeName, purpose, lines: built.rows, printedName: printedNameOf(body), supplierId: null });
 
   return c.json({ id: h.id, pvNumber: h.pv_number }, 201);
 };
@@ -814,6 +835,8 @@ export const updatePaymentVoucherHandler = async (c: any) => {
       payeeName: (updates.payee_name as string | undefined) ?? ((before.payee_name as string | null) ?? null),
       purpose: (updates.purpose as string | undefined) ?? ((before.purpose as string | null) ?? null),
       lines: newLines,
+      printedName: null,
+      supplierId: null,
     });
   }
 

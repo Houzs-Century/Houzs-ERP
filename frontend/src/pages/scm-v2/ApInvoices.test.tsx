@@ -452,6 +452,7 @@ describe('the bill pile hands one bill over as one AP invoice', () => {
     await waitFor(() => expect(createAsync).toHaveBeenCalled());
     expect(createAsync.mock.calls[0]![0]).toMatchObject({
       lines: [{ description: 'RENT NOV', debitAccountCode: '900-A001', amountSen: 150_000 }, { description: 'SERVICE FEE', debitAccountCode: '900-A002', amountSen: 10_000 }],
+      printedName: 'HOUZS VENTURE HOLDING SDN. BHD.',
     });
     lineAccountAnswer = null;
   });
@@ -606,6 +607,7 @@ describe('a payment request answered by a bill (?fromRequest=, owner 2026-09-30 
         notes: 'Payment request HC-PRQ-2609-001 — Booth F1 rental',
         lines: [{ description: 'BOOTH F1 RENTAL 50%', debitAccountCode: '900-A001', amountSen: 800_000, projectId: 348 }],
         paymentRequestId: 'prq-1',
+        printedName: 'HOUZS VENTURE HOLDING SDN. BHD.',
         idempotencyKey: expect.any(String),
       });
     } finally {

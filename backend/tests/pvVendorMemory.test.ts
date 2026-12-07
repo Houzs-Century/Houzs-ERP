@@ -8,7 +8,10 @@
  *     role);
  *   • a DRAFT edit that replaces the lines re-teaches — the correction signal;
  *   • POST /payment-vouchers/extract hands the habit back: the printed name
- *     first, the matched supplier's name as fallback, null when unknown.
+ *     first, the matched supplier's name as fallback, null when unknown;
+ *   • a voucher saved from a read teaches its printed name too, and keeps the
+ *     supplier an AP invoice taught; the reader names that supplier (owner
+ *     2026-12-07: 越学越会认).
  *
  * Same bare-Hono + fake-PostgREST harness as tests/pvSupplierAdvance.test.ts;
  * the Anthropic call is a stubbed global fetch returning a canned reading.
@@ -187,6 +190,27 @@ describe('saving a plain voucher teaches the vendor habit', () => {
     expect(res.status).toBe(201);
   });
 
+  test('a voucher saved from a read teaches its printed name too, and keeps the supplier an AP invoice taught', async () => {
+    const tables: Record<string, Row[]> = {
+      accounts: [{ account_code: '330-0000', account_name: 'Bank', acc_money: true, is_active: true, company_id: CO }],
+      acc_vendor_memory: [
+        { company_id: CO, vendor_key: 'TNB', payee_name: 'TNB', debit_account_code: '900-U001', purpose: 'OTHER', supplier_id: 'sup-tnb', times_seen: 2 },
+      ],
+    };
+    const app = harness(tables);
+    const res = await app.request('/payment-vouchers', {
+      method: 'POST',
+      body: JSON.stringify(createBody({ payeeName: 'TNB', printedName: '  Tenaga Nasional Berhad ' })),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(res.status).toBe(201);
+    const byKey = new Map(tables.acc_vendor_memory!.map((r) => [r.vendor_key, r]));
+    expect(byKey.get('TNB')).toMatchObject({ payee_name: 'TNB', supplier_id: 'sup-tnb', times_seen: 3 });
+    expect(byKey.get('TENAGA NASIONAL BERHAD')).toMatchObject({
+      company_id: CO, payee_name: 'TNB', debit_account_code: '900-U001', purpose: 'OTHER', supplier_id: null, times_seen: 1,
+    });
+  });
+
   test('a DRAFT edit that replaces the lines re-teaches — the correction signal', async () => {
     const tables: Record<string, Row[]> = {
       payment_vouchers: [{
@@ -253,6 +277,42 @@ describe('POST /extract carries the memory', () => {
     expect(body.bills[0]!.memory).toMatchObject({ debitAccountCode: '900-U001', payeeName: 'Tenaga Nasional Berhad', timesSeen: 3 });
     expect(body.bills[1]!.supplierMatch).toMatchObject({ id: 'sup-1' });
     expect(body.bills[1]!.memory).toMatchObject({ debitAccountCode: '900-F002' });
+    expect(body.bills[2]!.supplierMatch).toBeNull();
+    expect(body.bills[2]!.memory).toBeNull();
+  });
+
+  test('names the supplier Finance picked for the printed name, else the one holding the printed registration number; never another company\'s', async () => {
+    const bills = [
+      readBill('Syarikat Perniagaan Perabot Hao Hua'),
+      { ...readBill('HC Furniture Group'), vendorRegNo: '202201031135 (1476832-W)' },
+      { ...readBill('Leaky Vendor'), vendorRegNo: '999999-X' },
+    ];
+    let call = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => anthropicAnswer(bills[call++]!)));
+
+    const tables: Record<string, Row[]> = {
+      suppliers: [
+        { id: 'sup-hao', code: '405-H004', name: 'HAO HUA SYARIKAT', status: 'ACTIVE', company_id: CO, business_reg_no: null, registration_no: null },
+        { id: 'sup-hc', code: '405-H002', name: 'HOUZS CENTURY SDN BHD', status: 'ACTIVE', company_id: CO, business_reg_no: '202201031135', registration_no: '1476832-W' },
+        { id: 'sup-leak', code: '405-L001', name: 'LEAKY VENDOR', status: 'ACTIVE', company_id: 2, business_reg_no: '999999-X', registration_no: null },
+      ],
+      acc_vendor_memory: [
+        { company_id: CO, vendor_key: 'SYARIKAT PERNIAGAAN PERABOT HAO HUA', payee_name: 'HAO HUA SYARIKAT', debit_account_code: '900-G001', purpose: 'SUPPLIER_PAYMENT', supplier_id: 'sup-hao', times_seen: 1 },
+        { company_id: 2, vendor_key: 'LEAKY VENDOR', payee_name: 'Leaky Vendor', debit_account_code: '999-X001', purpose: 'OTHER', supplier_id: 'sup-leak', times_seen: 9 },
+      ],
+    };
+    const app = harness(tables);
+    const res = await app.request('/payment-vouchers/extract', {
+      method: 'POST',
+      body: JSON.stringify({ bills: bills.map(() => ({ files: [{ name: 'a.jpg', mime: 'image/jpeg', dataBase64: 'aGk=' }] })) }),
+      headers: { 'content-type': 'application/json' },
+    }, { ANTHROPIC_API_KEY: 'k' } as never);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { bills: Array<Row> };
+
+    expect(body.bills[0]!.supplierMatch).toMatchObject({ id: 'sup-hao', confidence: 'learned' });
+    expect(body.bills[0]!.memory).toMatchObject({ payeeName: 'HAO HUA SYARIKAT', debitAccountCode: '900-G001' });
+    expect(body.bills[1]!.supplierMatch).toMatchObject({ id: 'sup-hc', confidence: 'reg_no' });
     expect(body.bills[2]!.supplierMatch).toBeNull();
     expect(body.bills[2]!.memory).toBeNull();
   });
