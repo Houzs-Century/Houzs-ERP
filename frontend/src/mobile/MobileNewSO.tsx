@@ -137,7 +137,7 @@ type ScanLineMetaSeed = { rawText: string; suggestedCode: string; confidence: nu
 
 /* fabric_accessory = "Sofa Accessory" (owner 2026-09-14): colour only, same fabric
    picker as a sofa. Must match desktop SoLineCard. tasks/PLAN-sofa-accessories-category.md */
-type LineCat = "" | "sofa" | "bedframe" | "mattress" | "fabric_accessory";
+type LineCat = "" | "sofa" | "bedframe" | "mattress" | "fabric_accessory" | "dining";
 
 type LineItem = {
   key: string;
@@ -255,6 +255,7 @@ const LINE_CATS: Array<{ value: LineCat; label: string }> = [
   { value: "bedframe", label: "Bedframe" },
   { value: "mattress", label: "Mattress" },
   { value: "fabric_accessory", label: "Sofa Accessory" },
+  { value: "dining", label: "Dining" },
 ];
 
 const specialsList = (val: unknown): string[] => {
@@ -282,7 +283,7 @@ function newLine(): LineItem {
 function catForGroup(group: string | null | undefined): LineCat {
   const g = (group ?? "").toLowerCase();
   return g === "sofa" ? "sofa" : g === "bedframe" ? "bedframe" : g === "mattress" ? "mattress"
-    : g === "fabric_accessory" ? "fabric_accessory" : "";
+    : g === "fabric_accessory" ? "fabric_accessory" : g === "dining" ? "dining" : "";
 }
 
 const isBlankVar = (v: unknown): boolean =>
@@ -2422,7 +2423,7 @@ function LineCard({
     if (!picked) return;
     const resolved = String(skuCategoryQ.data ?? "").toLowerCase();
     const patch: Partial<LineItem> = {};
-    if ((resolved === "sofa" || resolved === "bedframe" || resolved === "mattress" || resolved === "fabric_accessory")
+    if ((resolved === "sofa" || resolved === "bedframe" || resolved === "mattress" || resolved === "fabric_accessory" || resolved === "dining")
         && line.cat !== resolved) {
       patch.cat = resolved as LineCat;
       patch.itemGroup = resolved;

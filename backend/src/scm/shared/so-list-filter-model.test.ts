@@ -198,7 +198,7 @@ describe('line-level and branding fields (owner 2026-09-14 follow-up)', () => {
       'pendingAmendment:is:no',
     ];
     for (const raw of ok) expect(serializeSoListFilter(parseSoListFilter(raw)!)).toBe(raw);
-    for (const raw of ['warehouse:is:KL', 'warehouse:contains:e309c399-697c-4174-967f-ae2c888ad999', 'itemCategory:is:dining',
+    for (const raw of ['warehouse:is:KL', 'warehouse:contains:e309c399-697c-4174-967f-ae2c888ad999',
       'itemCategory:is:SOFA', 'pendingAmendment:is:maybe', 'branding:contains:']) {
       expect(parseSoListFilter(raw)).toBeNull();
     }
@@ -209,6 +209,6 @@ describe('line-level and branding fields (owner 2026-09-14 follow-up)', () => {
     expect(soCategoryBucket('bedframe')).toBe('BEDFRAME');
     expect(soCategoryBucket('mattress')).toBe('MATTRESS');
     expect(soCategoryBucket('accessory')).toBe('ACCESSORY');
-    expect(soCategoryBucket('dining')).toBeNull();
+    expect(soCategoryBucket('dining')).toBe('DINING');
   });
 });
