@@ -14,7 +14,8 @@ import {
 import { posPinWriteRefusal, readPosPinStatus, setPosPinForUser } from "../services/posPin";
 import { getSupabaseService } from "../db/supabase";
 import { loadKpiUnitsByDoc } from "../scm/lib/kpi-units";
-import { kpiSenForDocs, splitScopeRevenue } from "../scm/lib/pos-kpi-split";
+import { kpiSenForDocs, posKpiSenForDocs, posRuleFlags, splitScopeRevenue, type PosKpiRule } from "../scm/lib/pos-kpi-split";
+import { loadPos2990KpiRules } from "../scm/lib/pos-2990-kpi-rules";
 import { readSalesPlace, salesPlaceFacet, salesPlaceSql, type SalesPlaceEntry } from "../scm/lib/pos-sales-place";
 import { loadFairsByIds, type FairDb } from "../scm/lib/fair-binding";
 import type { FairProjectRow } from "../scm/lib/fair-options";
@@ -319,30 +320,47 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
   // binds, so this cannot read an order the aggregate did not count. Verified
   // 2026-08-26.
   const docSql = (extraWhere: string) =>
-    `SELECT doc_no FROM scm.mfg_sales_orders WHERE ${[...conds, extraWhere].join(" AND ")}`;
+    `SELECT doc_no, so_date::text AS so_date FROM scm.mfg_sales_orders WHERE ${[...conds, extraWhere].join(" AND ")}`;
   // company-scope: both reads use docSql, whose WHERE is the same `conds` the
   // aggregate uses — the company predicate is in there, assembled at :366.
   // Verified 2026-08-26.
   const showroomDocs = await DB.prepare(docSql(showroomWhere))
-    .bind(...binds, ...showroomBinds).all<{ doc_no: string }>();
+    .bind(...binds, ...showroomBinds).all<{ doc_no: string; so_date: string | null }>();
   const personalDocs = await DB.prepare(docSql("salesperson_id = ?"))
-    .bind(...binds, target?.id ?? me.id).all<{ doc_no: string }>();
+    .bind(...binds, target?.id ?? me.id).all<{ doc_no: string; so_date: string | null }>();
   const showroomDocNos = showroomDocs.results.map((r) => r.doc_no);
   const personalDocNos = personalDocs.results.map((r) => r.doc_no);
   // company-scope: same docSql, same `conds`.
-  const teamDocNos = teamWhere
-    ? (await DB.prepare(docSql(teamWhere)).bind(...binds, ...teamIds).all<{ doc_no: string }>())
-        .results.map((r) => r.doc_no)
+  const teamDocs = teamWhere
+    ? (await DB.prepare(docSql(teamWhere)).bind(...binds, ...teamIds).all<{ doc_no: string; so_date: string | null }>())
+        .results
     : [];
+  const teamDocNos = teamDocs.map((r) => r.doc_no);
+  const soDateByDoc = new Map(
+    [...showroomDocs.results, ...personalDocs.results, ...teamDocs].map((r) => [r.doc_no, r.so_date] as const),
+  );
 
   let kpiFlags: Awaited<ReturnType<typeof loadKpiUnitsByDoc>>["flags"] = [];
   let kpiUnitsByDoc: Awaited<ReturnType<typeof loadKpiUnitsByDoc>>["unitsByDoc"] = new Map();
-  if (companyId != null && (showroomDocNos.length > 0 || personalDocNos.length > 0 || teamDocNos.length > 0)) {
+  const uses2990Rules = Number(companyId) === 2;
+  let rules2990: PosKpiRule[] = [];
+  let kpiUnavailable = false;
+  const anyDocs = showroomDocNos.length > 0 || personalDocNos.length > 0 || teamDocNos.length > 0;
+  if (uses2990Rules && anyDocs) {
+    try {
+      rules2990 = await loadPos2990KpiRules(c.req.header("authorization"));
+    } catch (e) {
+      kpiUnavailable = true;
+      console.error("[pos/sales-stats] 2990 KPI rules unavailable", e instanceof Error ? e.message : String(e));
+    }
+  }
+  if (companyId != null && anyDocs && !(uses2990Rules && rules2990.length === 0)) {
     try {
       const kpi = await loadKpiUnitsByDoc(
         getSupabaseService(c.env),
         [...new Set([...showroomDocNos, ...personalDocNos, ...teamDocNos])],
         Number(companyId),
+        uses2990Rules ? posRuleFlags(rules2990) : undefined,
       );
       kpiFlags = kpi.flags;
       kpiUnitsByDoc = kpi.unitsByDoc;
@@ -357,7 +375,9 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
     ...splitScopeRevenue({
       totalSen: Number(r?.total_sen ?? 0),
       goodsSen: Number(r?.goods_sen ?? 0),
-      kpiSen: kpiSenForDocs(docNos, kpiUnitsByDoc, kpiFlags),
+      kpiSen: uses2990Rules
+        ? posKpiSenForDocs(docNos, kpiUnitsByDoc, rules2990, soDateByDoc)
+        : kpiSenForDocs(docNos, kpiUnitsByDoc, kpiFlags),
     }),
     count: Number(r?.cnt ?? 0),
   });
@@ -377,6 +397,7 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
       teamName: team.name, teamTotal: t.total, teamCount: t.count,
       teamProducts: t.products, teamService: t.service, teamKpi: t.kpi,
     } : {}),
+    ...(kpiUnavailable ? { kpiUnavailable: true } : {}),
     place, places,
   });
 });
