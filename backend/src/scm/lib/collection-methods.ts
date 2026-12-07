@@ -1,5 +1,5 @@
 // ----------------------------------------------------------------------------
-// collection-methods — the Collection report's Methods & charges view (owner
+// collection-methods — the Collection & merchant report's By salesman view, once Methods & charges (owner
 // 2026-12-04: 我需要看到这个人收了多少钱、多少 percent，然后他的收款是用什么方式去收的;
 // then 按收钱日期). Per salesman, the money that came in during the period by the
 // day it was paid, split into online, card and cash, and what the card money

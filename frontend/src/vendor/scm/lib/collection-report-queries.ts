@@ -1,58 +1,52 @@
-/* The Collection report (owner 2026-09-12): per salesman, deposit collected
-   against order value for the orders opened in a period, and the balance
-   collected on the delivered ones. Numbers come from
-   GET /accounting/reports/collection; see accounting.md (docs/bugs/0825). */
+/* The Collection & merchant report's Deposit and Balance views (owner 2026-12-07:
+   Collection balance = Cash flow settlement amount, Collection Deposit = Cash flow
+   deposit; by the sales order's method, then the detail, several levels). The order
+   payments paid in the period, by the day paid, split as the Cash Flow splits them.
+   Numbers come from GET /accounting/reports/collection; see accounting.md. */
 
 import { useQuery } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 
-export type CollectionOrder = {
-  docNo: string; soDate: string; status: string; customer: string | null;
-  totalSen: number; depositSen: number; balancePaidSen: number; collectedSen: number; outstandingSen: number;
-  depositPct: number; balanceDueSen: number; balancePct: number; delivered: boolean; belowThreshold: boolean;
-  invoiceNumber: string | null; billedSen: number;
+/** One payment. chargeSen: what the card money cost; null = card money not matched yet, 0 = money that costs nothing.
+ *  orderPaidPct and under (Deposit view): the order's paid share at the period's end (null = not read for this payment), and whether it is under the line. */
+export type CollectionLine = {
+  id: string; docNo: string; paidOn: string; salesperson: string; customer: string | null;
+  amountSen: number; chargeSen: number | null; chargePct: number | null; note: string;
+  orderPaidPct: number | null; under: boolean;
 };
-export type CollectionDelivered = {
-  orders: number; totalSen: number; billedSen: number; depositSen: number; balanceDueSen: number; balancePaidSen: number; balancePct: number; outstandingSen: number;
+/** A method, a bank, a plan or a transfer type: its payments added up, then the level under it and its own payments.
+ *  under: the orders under the line (Deposit view), each once. */
+export type CollectionNode = {
+  key: string; label: string;
+  payments: number; amountSen: number; chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
+  under: number;
+  children: CollectionNode[]; lines: CollectionLine[];
 };
-/** An order under one method: its part of the deposit paid that way, what that part cost (null = card money not matched yet), and the other methods the deposit came by. */
-export type DepositMethodOrder = {
-  docNo: string; depositSen: number; depositPct: number;
-  chargeSen: number | null; chargePct: number | null; notMatched: number; how: string; alsoBy: string[];
+/** A view: the groups in its total, the total, and the groups listed but not in it (vouchers, moves between orders, AutoCount money). */
+export type CollectionView = { groups: CollectionNode[]; outside: CollectionNode[]; total: CollectionNode };
+/** Both views of a period; salespeople is everyone with money in the period, whichever salesman is picked. */
+export type CollectionReport = {
+  from: string; to: string; thresholdPct: number;
+  salespeople: Array<{ id: string; name: string }>;
+  deposit: CollectionView; balance: CollectionView;
 };
-/** One method a salesman's deposits came in by, or his orders with no deposit yet (method `none`). */
-export type DepositMethodRow = {
-  method: string; label: string;
-  orders: number; totalSen: number; depositSen: number; depositPct: number; belowCount: number;
-  chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
-  sos: DepositMethodOrder[];
-};
-export type CollectionRow = {
-  salespersonId: string | null; salesperson: string;
-  orders: number; totalSen: number; depositSen: number; depositPct: number; belowCount: number;
-  delivered: CollectionDelivered;
-  chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
-  methods: DepositMethodRow[];
-  sos: CollectionOrder[];
-};
-export type CollectionReport = { from: string; to: string; thresholdPct: number; rows: CollectionRow[]; totals: CollectionRow };
 
 export const collectionReportPath = (from: string, to: string, thresholdPct: number, salespersonId: string | null): string =>
   `/accounting/reports/collection?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&threshold=${encodeURIComponent(String(thresholdPct))}`
   + (salespersonId ? `&salesperson=${encodeURIComponent(salespersonId)}` : '');
 
 export const useCollectionReport = (from: string, to: string, thresholdPct: number, salespersonId: string | null) => useQuery({
-  queryKey: ['report-collection', from, to, thresholdPct, salespersonId],
+  queryKey: ['report-collection-money', from, to, thresholdPct, salespersonId],
   queryFn: () => authedFetch<CollectionReport>(collectionReportPath(from, to, thresholdPct, salespersonId)),
   enabled: Boolean(from && to),
   staleTime: 30_000,
   retry: retryUnlessClientError,
 });
 
-/* The Methods & charges view (owner 2026-12-04: 按收钱日期): per salesman, the
-   money paid in the period by the day paid, by method, and what the card money
-   cost. GET /accounting/reports/collection-methods; see accounting.md. */
+/* The By salesman view (owner 2026-12-04: 按收钱日期; it was Methods & charges): per
+   salesman, the money paid in the period by the day paid, by method, and what the
+   card money cost. GET /accounting/reports/collection-methods; see accounting.md. */
 export type MethodChannel = 'online' | 'card' | 'cash';
 export type MethodPayment = {
   id: string; docNo: string; paidOn: string; channel: MethodChannel; how: string;

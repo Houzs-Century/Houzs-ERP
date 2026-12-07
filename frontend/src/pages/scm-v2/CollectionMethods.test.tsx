@@ -1,6 +1,6 @@
-/* The Collection tab's Methods & charges view (owner 2026-12-04: merchant charge 和
+/* The Collection & merchant tab's By salesman view, once Methods & charges (owner 2026-12-04: merchant charge 和
    collection combine — 这个人收了多少钱、多少 percent、用什么方式收; 按收钱日期).
-   Pinned: the third View reads the money in by the day paid; a salesman a line
+   Pinned: the By salesman view reads the money in by the day paid; a salesman a line
    with payments, money in, online, card, cash, charges, charge % and the card
    payments not matched yet; the total and the tiles; a salesman opens to the
    payments, each opening its sales order, a not-matched one and a cancelled
@@ -60,16 +60,16 @@ const { methodTiles, methodsCsv } = await import('./CollectionMethods');
 
 const draw = () => {
   render(<MemoryRouter initialEntries={['/scm/accounting?tab=collection&from=2026-11-01&to=2026-11-30']}><CollectionTab /></MemoryRouter>);
-  fireEvent.click(screen.getByRole('button', { name: 'Methods & charges' }));
+  fireEvent.click(screen.getByRole('button', { name: 'By salesman' }));
 };
-const grid = () => within(screen.getByRole('table', { name: 'Collection · Methods & charges' }));
+const grid = () => within(screen.getByRole('table', { name: 'Collection & merchant · By salesman' }));
 const rowOf = (re: RegExp) => grid().getAllByRole('row').find((r) => re.test(r.textContent))!;
 const paymentRow = (id: string) => document.querySelector<HTMLElement>(`[data-payment="${id}"]`)!;
 
 beforeEach(() => { xlsx.mockClear(); });
 
-describe('the Collection tab, Methods & charges', () => {
-  test('the third view reads the money in by the day paid: a salesman a line by method, charges and %, the total and the tiles', () => {
+describe('the Collection & merchant tab, By salesman', () => {
+  test('the By salesman view reads the money in by the day paid: a salesman a line by method, charges and %, the total and the tiles', () => {
     draw();
     expect(lastMethods.value).toBe('2026-11-01|2026-11-30|');
     const ann = rowOf(/^Ann Tan/);
@@ -123,7 +123,7 @@ describe('the Collection tab, Methods & charges', () => {
     await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(1));
     const [sheet, file] = xlsx.mock.calls[0]! as [{ title: string; tables: Array<{ columns: Array<{ label: string }>; rows: Array<{ label: string }> }> }, string];
     expect(file).toBe('collection-methods-2026-11-01-2026-11-30.xlsx');
-    expect(sheet.title).toBe('Collection · Methods & charges');
+    expect(sheet.title).toBe('Collection & merchant · By salesman');
     expect(sheet.tables[0]!.columns.map((c) => c.label)).toEqual(['Payments', 'Money in', 'Online', 'Card', 'Cash', 'Charges', 'Charge %', 'Not matched']);
     expect(sheet.tables[0]!.rows.map((r) => r.label)).toEqual([
       'Ann Tan', '2026/11/03 · SO-1 · Cash', '2026/11/05 · SO-1 · Online · DuitNow', '2026/11/07 · SO-1 · Card · MBB', 'Ben Lim', 'Walk-in desk', 'Total · 3 salesmen',

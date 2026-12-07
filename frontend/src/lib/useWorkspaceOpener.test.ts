@@ -7,7 +7,7 @@ import { openerLabel } from "./useWorkspaceOpener";
    <that page>" — the Accounting page by the tab it was on, not "Accounting". */
 describe("the name Back gives the page a document was opened from", () => {
   it("names an Accounting tab by its title, whatever else its address carries", () => {
-    expect(openerLabel("/scm/accounting?tab=collection&from=2026-10-01&to=2026-10-31")).toBe("Collection");
+    expect(openerLabel("/scm/accounting?tab=collection&from=2026-10-01&to=2026-10-31")).toBe("Collection & merchant");
     expect(openerLabel("/scm/accounting?tab=corrections")).toBe("Corrections");
     expect(openerLabel("/scm/accounting?tab=check")).toBe("Self-check");
     expect(openerLabel("/scm/accounting?tab=tb&in=reports")).toBe("Trial balance");

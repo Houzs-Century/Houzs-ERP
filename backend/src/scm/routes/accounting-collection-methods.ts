@@ -1,4 +1,4 @@
-/* The Collection report's Methods & charges view (owner 2026-12-04: merchant charge 和
+/* The Collection & merchant report's By salesman view, once Methods & charges (owner 2026-12-04: merchant charge 和
    collection combine; 按收钱日期): the order payments paid in the period, by the day
    paid, so the total is the Cash Flow's money in; each payment under its order's
    salesman; the card money's cost from Merchant Recon's matches. The figures are
