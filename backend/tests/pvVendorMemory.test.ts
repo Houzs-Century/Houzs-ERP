@@ -283,8 +283,8 @@ describe('POST /extract carries the memory', () => {
 
   test('names the supplier Finance picked for the printed name, else the one holding the printed registration number; never another company\'s', async () => {
     const bills = [
-      readBill('Syarikat Perniagaan Perabot Hao Hua'),
-      { ...readBill('HC Furniture Group'), vendorRegNo: '202201031135 (1476832-W)' },
+      readBill('Syarikat Perniagaan Perabot Contoh'),
+      { ...readBill('CG Furniture Group'), vendorRegNo: '201901000123 (1300123-A)' },
       { ...readBill('Leaky Vendor'), vendorRegNo: '999999-X' },
     ];
     let call = 0;
@@ -292,12 +292,12 @@ describe('POST /extract carries the memory', () => {
 
     const tables: Record<string, Row[]> = {
       suppliers: [
-        { id: 'sup-hao', code: '405-H004', name: 'HAO HUA SYARIKAT', status: 'ACTIVE', company_id: CO, business_reg_no: null, registration_no: null },
-        { id: 'sup-hc', code: '405-H002', name: 'HOUZS CENTURY SDN BHD', status: 'ACTIVE', company_id: CO, business_reg_no: '202201031135', registration_no: '1476832-W' },
+        { id: 'sup-perabot', code: '405-C004', name: 'CONTOH PERABOT SYARIKAT', status: 'ACTIVE', company_id: CO, business_reg_no: null, registration_no: null },
+        { id: 'sup-cg', code: '405-C002', name: 'CONTOH GROUP SDN BHD', status: 'ACTIVE', company_id: CO, business_reg_no: '201901000123', registration_no: '1300123-A' },
         { id: 'sup-leak', code: '405-L001', name: 'LEAKY VENDOR', status: 'ACTIVE', company_id: 2, business_reg_no: '999999-X', registration_no: null },
       ],
       acc_vendor_memory: [
-        { company_id: CO, vendor_key: 'SYARIKAT PERNIAGAAN PERABOT HAO HUA', payee_name: 'HAO HUA SYARIKAT', debit_account_code: '900-G001', purpose: 'SUPPLIER_PAYMENT', supplier_id: 'sup-hao', times_seen: 1 },
+        { company_id: CO, vendor_key: 'SYARIKAT PERNIAGAAN PERABOT CONTOH', payee_name: 'CONTOH PERABOT SYARIKAT', debit_account_code: '900-G001', purpose: 'SUPPLIER_PAYMENT', supplier_id: 'sup-perabot', times_seen: 1 },
         { company_id: 2, vendor_key: 'LEAKY VENDOR', payee_name: 'Leaky Vendor', debit_account_code: '999-X001', purpose: 'OTHER', supplier_id: 'sup-leak', times_seen: 9 },
       ],
     };
@@ -310,9 +310,9 @@ describe('POST /extract carries the memory', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { bills: Array<Row> };
 
-    expect(body.bills[0]!.supplierMatch).toMatchObject({ id: 'sup-hao', confidence: 'learned' });
-    expect(body.bills[0]!.memory).toMatchObject({ payeeName: 'HAO HUA SYARIKAT', debitAccountCode: '900-G001' });
-    expect(body.bills[1]!.supplierMatch).toMatchObject({ id: 'sup-hc', confidence: 'reg_no' });
+    expect(body.bills[0]!.supplierMatch).toMatchObject({ id: 'sup-perabot', confidence: 'learned' });
+    expect(body.bills[0]!.memory).toMatchObject({ payeeName: 'CONTOH PERABOT SYARIKAT', debitAccountCode: '900-G001' });
+    expect(body.bills[1]!.supplierMatch).toMatchObject({ id: 'sup-cg', confidence: 'reg_no' });
     expect(body.bills[2]!.supplierMatch).toBeNull();
     expect(body.bills[2]!.memory).toBeNull();
   });

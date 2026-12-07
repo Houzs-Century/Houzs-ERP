@@ -323,7 +323,7 @@ export function matchSupplier(
 }
 
 /** A registration number as printed or stored often carries the new and the
-    old number together ("202201031135 (1476832-W)"): each number on its own,
+    old number together ("201901000123 (1300123-A)"): each number on its own,
     letters and digits only. A part needs 6+ characters and 4+ digits, so a
     stray word is never taken for a number. */
 export function regNoParts(text: string | null): string[] {
