@@ -306,9 +306,14 @@ export type BillExtraction = {
    account (owner: 我想要你要有记忆…自动帮我填，选account 等等). */
 export type VendorMemory = { payeeName: string | null; debitAccountCode: string | null; purpose: string | null; timesSeen: number };
 
+/** Why the reader named the supplier: learned = Finance picked it for this
+    printed name before; reg_no = the only supplier with the printed registration
+    number; exact / contains = the printed name. */
+export type ExtractedSupplierMatch = { id: string; code: string | null; name: string; confidence: 'learned' | 'reg_no' | 'exact' | 'contains' };
+
 export type ExtractedBill =
   | {
-    index: number; ok: true; extraction: BillExtraction; supplierMatch: { id: string; code: string | null; name: string; confidence: 'exact' | 'contains' } | null; memory: VendorMemory | null;
+    index: number; ok: true; extraction: BillExtraction; supplierMatch: ExtractedSupplierMatch | null; memory: VendorMemory | null;
     eventSuggestions?: EventSuggestion[];
   }
   | { index: number; ok: false; reason: string };

@@ -198,7 +198,10 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
 - Vendor memory (`scm.acc_vendor_memory`) only learns from what the operator
   actually **saved**, never from a model guess; AP payments teach nothing
   (their one line is fixed by role). It is a read line's last fallback: the
-  vendor's own saved lines come first (accounting.md, OCR pre-fill).
+  vendor's own saved lines come first (accounting.md, OCR pre-fill). A save
+  from a bill read (`printedName`) also writes the row keyed by the printed
+  name; from an AP invoice that row keeps the supplier picked (`supplier_id`),
+  and a voucher keeps the supplier already there.
 - Numbering: a new voucher mints on a per-company **Draft series**
   (`{co}Draft-YYMM-NNN`); the **formal** number
   (`{co}{bankLetter}PV-YYMM-NNN`, or fixed `{co}CPV-...` for cash) mints only
