@@ -402,6 +402,49 @@ async function adjustmentsFor(c: any, companyId: number, basis: CommissionBasis,
   return { rows: monthAdjustmentsOf(paid, live) };
 }
 
+const reasonOf = async (res: Response): Promise<string> => {
+  let body: { message?: string; reason?: string } | null;
+  try {
+    body = await res.clone().json() as { message?: string; reason?: string } | null;
+  } catch (e) {
+    return `HTTP ${res.status}, its reply unreadable: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  return [body?.message, body?.reason].filter(Boolean).join(' ') || `HTTP ${res.status}`;
+};
+
+/** What the Event Commission pays each order, by SO date, in each of `months` not closed yet, as closing the
+ *  month would store it: its own commission and, in the first open month, the closed months' adjustments it
+ *  carries. The commission estimate's stand-in for a month not billed yet (acc/commission-estimate.ts); a
+ *  closed month is the close's own. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono's context, untyped as in the handlers around it
+export async function openMonthsPerOrder(c: any, companyId: number, months: readonly string[]): Promise<
+  { ok: true; months: Array<{ month: string; perOrder: Array<[string, number]> }> } | { ok: false; reason: string }
+> {
+  const sb = c.get('supabase');
+  const [read, markRead, lineRead] = await Promise.all([readCloses(sb, companyId), readMarks(sb, companyId), readLines(sb, companyId)]);
+  if ('error' in read) return { ok: false, reason: `closed months: ${read.error}` };
+  if ('error' in markRead) return { ok: false, reason: `marked orders: ${markRead.error}` };
+  if ('error' in lineRead) return { ok: false, reason: `lines added by Finance: ${lineRead.error}` };
+  const ctx: Ctx = { closes: read.closes, marks: markRead.marks, lines: lineRead.lines };
+  const { openFrom } = closesMeta(read.closes);
+  const open = months.filter((m) => !read.closes.some((k) => k.month === m));
+  const reads = await Promise.all(open.map((m) => Promise.all([
+    markedLive(c, companyId, `${m}-01`, monthEnd(`${m}-01`), 'so_date', ctx),
+    m === openFrom ? adjustmentsFor(c, companyId, 'so_date', ctx) : Promise.resolve(null),
+  ])));
+  const out: Array<{ month: string; perOrder: Array<[string, number]> }> = [];
+  for (let i = 0; i < open.length; i += 1) {
+    const [live, adj] = reads[i]!;
+    if ('response' in live) return { ok: false, reason: `Event Commission ${monthLabel(open[i]!)}: ${await reasonOf(live.response)}` };
+    if (adj && 'response' in adj) return { ok: false, reason: `Event Commission adjustments: ${await reasonOf(adj.response)}` };
+    const report = adj ? withMonthAdjustments(live.report, adj.rows) : live.report;
+    const per = new Map(Object.entries(paidByOrder(report)));
+    for (const a of report.monthAdjustments) per.set(a.docNo, (per.get(a.docNo) ?? 0) + a.adjustmentSen);
+    out.push({ month: open[i]!, perOrder: [...per.entries()].filter(([, sen]) => sen !== 0).sort((x, y) => x[0].localeCompare(y[0])) });
+  }
+  return { ok: true, months: out };
+}
+
 export const eventCommissionHandler = async (c: any): Promise<Response> => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);

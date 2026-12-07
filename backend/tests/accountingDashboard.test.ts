@@ -190,7 +190,7 @@ describe('a purchase line split by supplier', () => {
     const rows = FORECAST.map((r) => (r.month === '2026-11' ? { ...r, suppliers: { '601-0003': { 'sup-a': { amtSen: 70_000 }, other: { bp: 1000 } } } } : r));
     const { sb, app } = harness(undefined, { acc_forecast_pnl: rows });
     app.get('/accounting/forecast/figures', forecastFiguresHandler as never);
-    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 2, from: null, to: null }, TODAY);
+    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 2, from: null, to: null }, TODAY, null);
     if (!r.ok) throw new Error(r.reason);
     const nov = r.payload.periods[3]!;
     /* 700.00 + 10% of the 1,500.00 sofa sales = 850.00, not the account's own 60% (900.00). */
@@ -206,7 +206,7 @@ describe('a purchase line split by supplier', () => {
 describe('buildDashboard — months', () => {
   const build = async () => {
     const { sb, app } = harness();
-    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 2, from: null, to: null }, TODAY);
+    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 2, from: null, to: null }, TODAY, null);
     if (!r.ok) throw new Error(r.reason);
     return { payload: r.payload, app };
   };
@@ -223,12 +223,12 @@ describe('buildDashboard — months', () => {
 
   test('the default window starts no earlier than the first month with sales — the books\' empty months stay out (owner 2026-09-22); a named range is what was asked', async () => {
     const { sb } = harness();
-    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 12, from: null, to: null }, TODAY);
+    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 12, from: null, to: null }, TODAY, null);
     if (!r.ok) throw new Error(r.reason);
     /* The first sales credit is the SI of 2026-08-15; January's capital journal does not count. */
     expect(r.payload.periods.map((p) => p.key)).toEqual(['2026-08', '2026-09', '2026-10', '2026-11']);
     expect(r.payload.window).toEqual({ from: '2026-08-01', to: '2026-11-30' });
-    const ranged = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 12, from: '2026-05', to: '2026-06' }, TODAY);
+    const ranged = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 12, from: '2026-05', to: '2026-06' }, TODAY, null);
     if (!ranged.ok) throw new Error(ranged.reason);
     expect(ranged.payload.periods.map((p) => p.key)).toEqual(['2026-05', '2026-06']);
   });
@@ -331,7 +331,7 @@ describe('buildDashboard — months', () => {
 describe('buildDashboard — quarters', () => {
   test('a quarter adds its months and reads as the statement over the whole range', async () => {
     const { sb, app } = harness();
-    const r = await buildDashboard(sb, CO, [CO], { granularity: 'quarter', periods: 1, from: null, to: null }, TODAY);
+    const r = await buildDashboard(sb, CO, [CO], { granularity: 'quarter', periods: 1, from: null, to: null }, TODAY, null);
     if (!r.ok) throw new Error(r.reason);
     expect(r.payload.periods.map((p) => p.key)).toEqual(['2026-Q3', '2026-Q4']);
     const q3 = r.payload.periods[0]!;
@@ -384,7 +384,7 @@ describe('buildDashboard — reads', () => {
     const { sb } = harness();
     const reads: string[] = [];
     const counted = { ...sb, from: (name: string) => { reads.push(name); return sb.from(name); } };
-    const r = await buildDashboard(counted, CO, [CO], { granularity: 'month', periods, from: null, to: null }, TODAY);
+    const r = await buildDashboard(counted, CO, [CO], { granularity: 'month', periods, from: null, to: null }, TODAY, null);
     if (!r.ok) throw new Error(r.reason);
     return reads;
   };
@@ -409,7 +409,7 @@ describe('buildDashboard — reads', () => {
 
   test('the Forecast Balance Sheet and the forecast ratios: from the current month on, by the same formulas as the actual ones', async () => {
     const { sb } = harness();
-    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 6, from: null, to: null }, TODAY);
+    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 6, from: null, to: null }, TODAY, null);
     if (!r.ok) throw new Error(r.reason);
     const by = new Map(r.payload.periods.map((p) => [p.key, p]));
     const sep = by.get('2026-09')!;

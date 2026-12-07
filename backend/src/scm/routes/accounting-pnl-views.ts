@@ -21,6 +21,7 @@ import { monthFigures, sortedMonths } from '../shared/forecast-pnl';
 import { forecastOnPnl, performanceOnPnl, salesAccountOfGroup, type PnlViewSide } from '../../acc/pnl-views';
 import { allowedIds } from './accounting-report-layouts';
 import { buildPnl, dbSources, type PnlEstimate } from './accounting-reports';
+import { releaseSourceOf } from './acc-commission-estimate';
 import { buildPerformance, perfDbSources } from './accounting-performance';
 import { loadForecastAccounts, loadGrid } from './accounting-forecast';
 
@@ -69,7 +70,7 @@ export const pnlViewsReport = async (c: Ctx): Promise<Response> => {
   const companyId = co.companyId;
   const sb = c.get('supabase');
   const ids = allowedIds(c);
-  const reportSrc = dbSources(sb, companyId, ids);
+  const reportSrc = dbSources(sb, companyId, ids, releaseSourceOf(c, companyId));
 
   const [actual, perf, laid, accs, grid, bindings] = await Promise.all([
     buildPnl(reportSrc, companyId, from, to, todayMyt()),

@@ -87,6 +87,8 @@ import { resolveRoles, STOCK_BUCKET_ROLES, type AccountRole } from '../../acc/ru
 import { stockValueByBucketAsOf } from '../../acc/stock-close';
 import { balanceSheetStockFrom, loadBooksOpening, pnlStockFrom, type BooksOpening, type StockFrom } from '../../acc/books-opening';
 import { STOCK_BUCKETS, type StockBucket } from '../lib/stock-bucket';
+import { releaseEstimates, type ReleaseSource } from '../../acc/commission-estimate';
+import { releaseSourceOf } from './acc-commission-estimate';
 
 const requirePerm = (c: any): boolean => hasHouzsPerm(c, 'scm.payment_voucher.post');
 const NO_PERM = { error: "You don't have permission to read the financial statements." };
@@ -198,10 +200,14 @@ export type ReportSources = {
   closingBooked: (monthEnd: string) => Promise<{ ok: true; booked: boolean } | Fail>;
   layout: (report: ReportKey) => Promise<({ ok: true } & ResolvedLayout) | Fail>;
   booksOpening: () => Promise<{ ok: true; opening: BooksOpening | null } | Fail>;
+  release: ReleaseSource;
 };
 
-/** The database, as the routes read it. */
-export const dbSources = (sb: Sb, companyId: number, layoutIds: number[]): ReportSources => ({
+const NO_RELEASE: ReleaseSource = async () => ({ ok: true, read: null });
+
+/** The database, as the routes read it. `release`: the commission estimate's reads (routes/acc-commission-estimate.ts),
+    null for a statement that shows no estimates. */
+export const dbSources = (sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): ReportSources => ({
   sums: (from, to) => loadSums(sb, companyId, from, to),
   monthSums: (from, to, codes, teamOf) => loadMonthSums(sb, companyId, from, to, codes, teamOf),
   accounts: () => loadAccounts(sb, companyId),
@@ -216,6 +222,7 @@ export const dbSources = (sb: Sb, companyId: number, layoutIds: number[]): Repor
   },
   layout: (report) => resolveLayout(sb, layoutIds, report),
   booksOpening: () => loadBooksOpening(sb, companyId),
+  release: release ?? NO_RELEASE,
 });
 
 
@@ -318,20 +325,26 @@ export function estimateTeamOf(accounts: readonly AccountRow[]): TeamOf {
 }
 
 /** Every estimate on `today` (Malaysia), the month before's and the running month's
-    (acc/expense-estimates.ts): the P&L's, and the Department P&L's, which splits each by its lines. */
+    (acc/expense-estimates.ts): the P&L's, and the Department P&L's, which splits each by its lines. Where
+    the company releases commission, its account is estimated by the release (acc/commission-estimate.ts);
+    a release that cannot be read leaves it to last month's amount. */
 export async function estimatesOn(src: ReportSources, accounts: readonly AccountRow[], today: string): Promise<{ ok: true; estimates: Estimate[] } | Fail> {
   const codes = expenseCodesOf(accounts);
   if (codes.length === 0) return { ok: true, estimates: [] };
-  const [sums, books] = await Promise.all([src.monthSums(lookbackStart(today), lastDayOf(today.slice(0, 7)), codes, estimateTeamOf(accounts)), src.booksOpening()]);
+  const [sums, books, rel] = await Promise.all([
+    src.monthSums(lookbackStart(today), lastDayOf(today.slice(0, 7)), codes, estimateTeamOf(accounts)), src.booksOpening(), src.release(today),
+  ]);
   if (!sums.ok) return { ok: false, reason: `estimates: ${sums.reason}` };
   if (!books.ok) return { ok: false, reason: `estimates: ${books.reason}` };
-  return {
-    ok: true,
-    estimates: recurringEstimates({
-      sums: sums.sums, teams: sums.teams, months: estimateMonths(today), expenseCodes: new Set(codes),
-      booksStartYm: books.opening ? books.opening.booksStart.slice(0, 7) : null,
-    }),
-  };
+  if (!rel.ok) console.warn(`[estimates] commission release not read, last month's amount stands: ${rel.reason}`);
+  const release = rel.ok ? rel.read : null;
+  const months = estimateMonths(today);
+  const recurring = recurringEstimates({
+    sums: sums.sums, teams: sums.teams, months, expenseCodes: new Set(release ? codes.filter((c) => c !== release.code) : codes),
+    booksStartYm: books.opening ? books.opening.booksStart.slice(0, 7) : null,
+  });
+  if (!release) return { ok: true, estimates: recurring };
+  return { ok: true, estimates: [...recurring, ...releaseEstimates({ code: release.code, months, worked: release.worked, posted: release.posted, standIn: release.standIn })] };
 }
 
 async function windowEstimates(src: ReportSources, accounts: AccountRow[], from: string, to: string, today: string): Promise<{ ok: true; estimates: Estimate[] } | Fail> {
@@ -433,7 +446,7 @@ export const pnlReport = async (c: any): Promise<Response> => {
     return c.json({ error: 'bad_range', message: 'from and to must be YYYY-MM-DD.' }, 400);
   }
   const sb = c.get('supabase');
-  const r = await buildPnl(dbSources(sb, co.companyId, allowedIds(c)), co.companyId, from, to, todayMyt());
+  const r = await buildPnl(dbSources(sb, co.companyId, allowedIds(c), releaseSourceOf(c, co.companyId)), co.companyId, from, to, todayMyt());
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   return c.json(r.report);
 };
@@ -514,7 +527,7 @@ export const balanceSheetReport = async (c: any): Promise<Response> => {
     return c.json({ error: 'bad_date', message: 'asOf must be YYYY-MM-DD.' }, 400);
   }
   const sb = c.get('supabase');
-  const r = await buildBalanceSheet(dbSources(sb, co.companyId, allowedIds(c)), co.companyId, asOf);
+  const r = await buildBalanceSheet(dbSources(sb, co.companyId, allowedIds(c), null), co.companyId, asOf);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   return c.json(r.report);
 };

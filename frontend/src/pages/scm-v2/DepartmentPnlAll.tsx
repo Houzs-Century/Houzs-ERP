@@ -17,7 +17,7 @@ import { useReportTree, type Level } from './ReportLayoutTree';
 import { DeptLinesPanel } from './DepartmentPnlLines';
 import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, type ReportTile } from './reports/reportParts';
 import { StatementTable } from './reports/StatementTable';
-import { ESTIMATE_NOTE, deptEstimateText } from './reports/pnlEstimates';
+import { ESTIMATE_NOTE, deptEstimateText, releaseText } from './reports/pnlEstimates';
 import type { StatementColumn, StatementLine } from './reports/statementColumns';
 import { linesWithCodes } from './reports/statementTools';
 import { fmtMoney } from './reports/FinanceGrid';
@@ -72,7 +72,10 @@ export function AllView({ p, laid, level, showPct, showCodes, period }: {
     const at = laid.of.get(l.id);
     if (l.kind !== 'row' || !at) return null;
     const byMonth = p.estimated[ALL_TOTAL]?.[at.keys[0]!];
-    return byMonth ? deptEstimateText(p.months.map((ym) => ({ ym, sen: byMonth[ym] ?? 0 }))) : null;
+    if (!byMonth) return null;
+    const parts = p.months.map((ym) => ({ ym, sen: byMonth[ym] ?? 0 }));
+    const release = p.releaseEstimate;
+    return release && release.code === at.keys[0] ? releaseText(parts, release.standIn) : deptEstimateText(parts);
   };
   const noteAfter = (l: StatementLine) => (l.id === 'tot:costOfSales' && p.basis === 'actual' && p.stock.closingProvisional ? (
     <tr className={st.noteRow}><td colSpan={columns.length + 1}>Closing stock is what the shelves hold now — provisional until the month-end close books it.</td></tr>
