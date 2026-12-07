@@ -94,9 +94,9 @@ async function finish(
     ok: true,
     rows: toLoanerLinks(
       cn, co,
-      new Map(((cnH.data ?? []) as Array<{ id: string; do_number: string | null; status: string | null }>).map((h) => [h.id, h])),
-      new Map(((coH.data ?? []) as Array<{ doc_no: string; status: string | null }>).map((h) => [h.doc_no, h])),
-      new Map(((so.data ?? []) as SoLine[]).map((s) => [s.id, s])),
+      new Map((cnH.data as Array<{ id: string; do_number: string | null; status: string | null }>).map((h) => [h.id, h])),
+      new Map((coH.data as Array<{ doc_no: string; status: string | null }>).map((h) => [h.doc_no, h])),
+      new Map((so.data as SoLine[]).map((s) => [s.id, s])),
     ),
   };
 }
@@ -106,7 +106,7 @@ export async function loanerLinksForSos(sb: Sb, companyId: number, soDocNos: rea
   if (soDocNos.length === 0) return { ok: true, rows: [] };
   const { data: soItems, error } = await readIn<{ id: string }>(sb, companyId, 'mfg_sales_order_items', 'id', 'doc_no', soDocNos, 'id');
   if (error) return { ok: false, message: error.message };
-  const ids = ((soItems ?? []) as Array<{ id: string }>).map((r) => r.id);
+  const ids = (soItems as Array<{ id: string }>).map((r) => r.id);
   if (ids.length === 0) return { ok: true, rows: [] };
   const [cn, co] = await Promise.all([
     readIn(sb, companyId, 'consignment_delivery_order_items', CN_COLS, 'so_item_id', ids, 'id'),
@@ -114,7 +114,7 @@ export async function loanerLinksForSos(sb: Sb, companyId: number, soDocNos: rea
   ]);
   const e2 = cn.error ?? co.error;
   if (e2) return { ok: false, message: e2.message };
-  return finish(sb, companyId, (cn.data ?? []) as CnLine[], (co.data ?? []) as CoLine[]);
+  return finish(sb, companyId, cn.data as CnLine[], co.data as CoLine[]);
 }
 
 /** Loaner links of one Consignment Note's or Consignment Order's lines. */
@@ -156,7 +156,7 @@ export async function soItemIdsOfOrderLines(sb: Sb, companyId: number | null, co
   if (companyId == null || ids.length === 0) return new Map();
   const { data, error } = await readIn(sb, companyId, 'consignment_sales_order_items', 'id, so_item_id', 'id', ids, 'id');
   if (error) return new Map();
-  return new Map(((data ?? []) as Array<{ id: string; so_item_id: string | null }>)
+  return new Map((data as Array<{ id: string; so_item_id: string | null }>)
     .filter((r) => !!r.so_item_id).map((r) => [r.id, r.so_item_id!]));
 }
 
@@ -186,7 +186,7 @@ export async function loanerDocLines(sb: Sb, companyId: number, kind: 'cn' | 'co
   const soIds = [...new Set(rows.map((r) => r.so_item_id).filter((x): x is string => !!x))];
   const so = await readIn(sb, companyId, 'mfg_sales_order_items', 'id, doc_no, item_code', 'id', soIds, 'id');
   if (so.error) return { ok: false, message: so.error.message };
-  const soById = new Map(((so.data ?? []) as Array<{ id: string; doc_no: string; item_code: string }>).map((r) => [r.id, r]));
+  const soById = new Map((so.data as Array<{ id: string; doc_no: string; item_code: string }>).map((r) => [r.id, r]));
   return {
     ok: true,
     rows: rows.map((r) => {
