@@ -978,7 +978,6 @@ export const createPurchaseInvoicesFromGrnItemsHandler = async (c: Context<{ Bin
   return c.json({ created, total: created.length }, 201);
 };
 purchaseInvoices.post('/from-grn-items', createPurchaseInvoicesFromGrnItemsHandler);
-purchaseInvoices.post('/from-consignment-sold', createPiFromConsignmentSoldHandler);
 
 export const createPurchaseInvoiceFromGrnHandler = async (c: any) => {
   const sb = c.get('supabase'); const user = c.get('user');
@@ -1122,6 +1121,7 @@ export const createPurchaseInvoiceFromGrnHandler = async (c: any) => {
   return c.json({ id: h.id, invoiceNumber: h.invoice_number, ...(acNotSent.length ? { acNotSent } : {}) }, 201);
 };
 purchaseInvoices.post('/from-grn', createPurchaseInvoiceFromGrnHandler);
+purchaseInvoices.post('/from-consignment-sold', createPiFromConsignmentSoldHandler);
 
 
 purchaseInvoices.patch('/:id', async (c) => {
