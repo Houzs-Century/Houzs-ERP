@@ -255,6 +255,26 @@ test("a LEFT to-one embed is a LEFT JOIN with no parent narrowing, null when unm
   assert.equal(sb.__gaps.length, 0);
 });
 
+test("a key:column inside an embed renames the JSON key and reads the real column — MRP's consignment read", async () => {
+  const sql = fakeSqlWithCatalog([{ src_table: "purchase_consignment_order_items", tgt_table: "purchase_consignment_orders", src_col: "pc_order_id", tgt_col: "id" }], []);
+  const sb = pgrestShim(sql);
+  const { error } = await sb.from("purchase_consignment_order_items")
+    .select("id, po:purchase_consignment_orders!inner(po_number:pc_number, status)")
+    .not("po.status", "in", "(CANCELLED)");
+  assert.equal(error, null, `expected no error, got ${error && error.message}`);
+  const { text } = lastCall(sql);
+  assert.match(text, /json_build_object\('po_number', "po"."pc_number", 'status', "po"."status"\) AS "po"/);
+  assert.match(text, /"po"."status" NOT IN/);
+  assert.equal(sb.__gaps.length, 0);
+});
+
+test("a malformed column inside an embed is still a gap", async () => {
+  const sql = fakeSqlWithCatalog([], []);
+  const sb = pgrestShim(sql);
+  const { error } = await sb.from("purchase_consignment_order_items").select("id, po:purchase_consignment_orders!inner(a:b:c)");
+  assert.match(String(error?.message), /GAP/);
+});
+
 test("a LEFT to-many embed aggregates without the EXISTS that !inner adds", async () => {
   const sql = fakeSqlWithCatalog(SO_FKS, []);
   const sb = pgrestShim(sql);

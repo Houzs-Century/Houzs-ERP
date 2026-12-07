@@ -357,9 +357,14 @@ export function pgrestShim(sql, schema = "scm", opts = {}) {
                (below): on a LEFT embed PostgREST narrows the embedded value, not
                the parent set, and nobody here needs that yet. */
             const allCols = splitTopLevel(m[4]);
-            const embedCols = allCols.filter((c) => !c.includes("("));
-            if (embedCols.some((c) => c.includes(":"))) {
-              return gap(`embedded select ${JSON.stringify(t)} — an aliased column inside an embed is not implemented`);
+            /* `key:col` inside an embed (mrp.ts's consignment read,
+               `po:purchase_consignment_orders!inner(po_number:pc_number, ...)`)
+               renames the JSON key only; filters still name the real column. */
+            const embedCols = [];
+            for (const c of allCols.filter((x) => !x.includes("("))) {
+              const am = /^(?:([A-Za-z_][A-Za-z0-9_]*)\s*:\s*)?([A-Za-z_][A-Za-z0-9_]*)$/.exec(c);
+              if (!am) return gap(`embedded select ${JSON.stringify(t)} — column ${JSON.stringify(c)} is not a plain or key:column name`);
+              embedCols.push({ key: am[1] || am[2], col: am[2] });
             }
             const nested = [];
             for (const nt of allCols.filter((c) => c.includes("("))) {
@@ -443,7 +448,7 @@ export function pgrestShim(sql, schema = "scm", opts = {}) {
           for (const e of embeds.filter((x) => x.cols.length > 0 || x.nested.length > 0)) {
             if (e.toOne) {
               const fields = [
-                ...e.cols.map((c) => `'${c}', ${A(e)}.${q(c)}`),
+                ...e.cols.map((c) => `'${c.key}', ${A(e)}.${q(c.col)}`),
                 ...e.nested.map((n) => `'${n.alias}', ${nestedObj(e, n)}`),
               ];
               const obj = `json_build_object(${fields.join(", ")})`;
@@ -453,7 +458,7 @@ export function pgrestShim(sql, schema = "scm", opts = {}) {
               /* to-MANY: aggregate in a correlated subquery so the parent row
                  set is never multiplied. */
               const obj = `json_build_object(${[
-                ...e.cols.map((c) => `'${c}', ${C(e)}.${q(c)}`),
+                ...e.cols.map((c) => `'${c.key}', ${C(e)}.${q(c.col)}`),
                 ...e.nested.map((n) => `'${n.alias}', ${nestedObj(e, n)}`),
               ].join(", ")})`;
               selectList.push(`(SELECT COALESCE(json_agg(${obj}), '[]'::json) ${childFrom(e, embedWhere(e))}) AS ${A(e)}`);
