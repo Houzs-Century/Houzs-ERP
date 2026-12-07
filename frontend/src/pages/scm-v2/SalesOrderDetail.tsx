@@ -2057,7 +2057,7 @@ export const SalesOrderDetail = () => {
         );
       })()}
 
-      <ConsignmentSourceCard kind="so" id={header.doc_no ?? docNo ?? null} />
+      <ConsignmentSourceCard kind="so" id={header.doc_no} />
 
       {/* ── Variant-completeness banner ─────────────────────────────
           PR #144 + #156 gating rule kept as a read-only warning. The
