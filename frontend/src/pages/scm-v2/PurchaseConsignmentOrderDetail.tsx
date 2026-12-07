@@ -72,6 +72,7 @@ import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/Consig
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import styles from './SalesOrderDetail.module.css';
+import { ConsignmentSoldSection } from './ConsignmentSoldSection';
 import { DetailLoadFailure } from './DetailLoadFailure';
 import { PageHeader } from '../../components/Layout';
 import { PrintPreviewModal, usePrintPreview } from '../../components/scm-v2/PrintPreviewModal';
@@ -662,6 +663,7 @@ export const PurchaseConsignmentOrderDetail = () => {
           </div>
         </div>
       </section>
+      <ConsignmentSoldSection kind="order" id={po.id} />
     </div>
   );
 };

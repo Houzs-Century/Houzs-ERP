@@ -237,6 +237,7 @@ const ROUTE_TO_CONFIG: Record<string, string> = {
   "/scm/purchase-consignment-orders": "purchase-consignment-orders",
   "/scm/purchase-consignment-receives": "purchase-consignment-receives",
   "/scm/purchase-consignment-returns": "purchase-consignment-returns",
+  "/scm/consignment-sold": "consignment-sold",
   "/scm/accounting": "accounting",
 };
 
@@ -350,6 +351,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
     { to: "/scm/purchase-consignment-orders", label: "Purchase Consignment Orders" },
     { to: "/scm/purchase-consignment-receives", label: "Purchase Consignment Receives" },
     { to: "/scm/purchase-consignment-returns", label: "Purchase Consignment Returns" },
+    { to: "/scm/consignment-sold", label: "Consignment Sold" },
   ]},
   { group: "Logistics", items: [
     { to: "/scm/logistic-overview", label: "Logistic Overview" },
@@ -689,7 +691,9 @@ function MobileAppInner() {
         ? <ScanInvoiceLauncher onClick={() => setScreen({ t: "scan-pi" })} />
         : grnScanEntry;
     overlay = <MobileModuleList config={MODULE_CONFIGS[k]} onBack={back}
-      onOpen={(row) => setScreen({ t: "module-detail", key: k, row, title: screen.title })}
+      onOpen={(row) => (k === "consignment-sold"
+        ? setScreen({ t: "module-detail", key: "delivery-orders-mfg", row: { id: row.deliveryOrderId }, title: "Delivery Orders" })
+        : setScreen({ t: "module-detail", key: k, row, title: screen.title }))}
       onNew={onNew}
       aboveList={aboveList} />;
   }

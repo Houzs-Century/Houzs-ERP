@@ -30,6 +30,7 @@ const ROUTE_CHUNKS: Record<string, () => Promise<unknown>> = {
   "/scm/purchase-consignment-orders": () => import("../pages/scm-v2/PurchaseConsignmentOrders"),
   "/scm/product-requests": () => import("../pages/scm-v2/ProductRequests"),
   "/scm/purchase-consignment-receives": () => import("../pages/scm-v2/PurchaseConsignmentReceives"),
+  "/scm/consignment-sold": () => import("../pages/scm-v2/PurchaseConsignmentSold"),
   "/scm/purchase-consignment-returns": () => import("../pages/scm-v2/PurchaseConsignmentReturns"),
   "/scm/products": () => import("../pages/scm-v2/Products"),
   "/scm/suppliers": () => import("../pages/scm-v2/SuppliersV2Route"),

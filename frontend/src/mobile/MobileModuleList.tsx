@@ -26,6 +26,7 @@ import { warehouseLabel } from "../vendor/scm/lib/warehouse-label";
 import { mfgCategoryLabel } from "../vendor/scm/lib/product-categories-store";
 import { supplierEmailList } from "../vendor/shared/supplier-emails";
 import { byStr } from "./mobile-list-compare";
+import { CONSIGNMENT_SOLD_STATUS_LABEL, type ConsignmentSoldStatus } from "../vendor/scm/lib/consignment-sold-queries";
 import "./mobile.css";
 
 
@@ -1383,6 +1384,30 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     footR: (r) => pick(r, "totalSen", "total_sen"),
     footMoney: true,
     sorts: [{ key: "date", label: "Date", cmp: (a, b) => byDate(pick(a, "receivedAt", "received_at"), pick(b, "receivedAt", "received_at")) }],
+  },
+
+  "consignment-sold": {
+    title: "Consignment Sold",
+    eyebrow: "Consignment",
+    placeholder: "Search supplier · item · SO · DO · customer",
+    endpoint: "/consignment-sold?status=ALL",
+    listKey: "rows",
+    primary: (r) => join(r.itemCode, r.supplierName),
+    secondary: (r) => join(r.receiveNumber, r.doNumber, dm(r.shippedAt)),
+    right: (r) => `x${r.qtySold}`,
+    search: (r) => join(r.itemCode, r.supplierName, r.supplierCode, r.pcOrderNo, r.receiveNumber, r.soDocNo, r.doNumber, r.customerName, r.supplierInvoiceNo),
+    badgeText: (r) => CONSIGNMENT_SOLD_STATUS_LABEL[r.status as ConsignmentSoldStatus] ?? "",
+    variant: "doc",
+    subline: (r) => join(r.pcOrderNo ? `PC ${r.pcOrderNo}` : "", r.receiveNumber, r.soDocNo, r.doNumber),
+    note: (r) => join(r.customerName, r.supplierInvoiceNo ? `Supplier invoice ${r.supplierInvoiceNo}` : ""),
+    footR: (r) => `Qty ${r.qtySold}`,
+    chips: [
+      { key: "TO_BILL", label: "To bill", match: (r) => r.status === "TO_BILL" },
+      { key: "INVOICED", label: "Supplier invoiced", match: (r) => r.status === "INVOICED" },
+      { key: "RETURNED", label: "Returned", match: (r) => r.status === "RETURNED" },
+      { key: "all", label: "All", match: () => true },
+    ],
+    sorts: [{ key: "date", label: "Shipped", cmp: (a, b) => byDate(a.shippedAt, b.shippedAt) }],
   },
 
   "purchase-consignment-returns": {
