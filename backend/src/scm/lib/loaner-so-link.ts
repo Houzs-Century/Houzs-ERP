@@ -1,5 +1,8 @@
 import { scopeToCompanyId } from './companyScope';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM PostgREST client is untyped at every call site in this tree, rows are read loosely as in lot-reprice.ts.
+type Sb = any;
+
 /** One CO or CN line linked to the SO line it serves (owner 2026-12-07, loaner). */
 export type LoanerLink = {
   kind: 'cn' | 'co';
@@ -70,7 +73,7 @@ const CN_COLS = 'id, consignment_delivery_order_id, item_code, description, qty,
 const CO_COLS = 'id, doc_no, item_code, description, qty, so_item_id';
 
 async function finish(
-  sb: any, companyId: number, cn: CnLine[], co: CoLine[],
+  sb: Sb, companyId: number, cn: CnLine[], co: CoLine[],
 ): Promise<Res<LoanerLink[]>> {
   const cnIds = [...new Set(cn.map((l) => l.consignment_delivery_order_id))];
   const coDocs = [...new Set(co.map((l) => l.doc_no))];
@@ -94,7 +97,7 @@ async function finish(
 }
 
 /** Loaner lines (CN and CO) serving any line of these Sales Orders. */
-export async function loanerLinksForSos(sb: any, companyId: number, soDocNos: readonly string[]): Promise<Res<LoanerLink[]>> {
+export async function loanerLinksForSos(sb: Sb, companyId: number, soDocNos: readonly string[]): Promise<Res<LoanerLink[]>> {
   if (soDocNos.length === 0) return { ok: true, rows: [] };
   const { data: soItems, error } = await scopeToCompanyId(sb.from('mfg_sales_order_items').select('id').in('doc_no', [...soDocNos]), companyId);
   if (error) return { ok: false, message: error.message };
@@ -110,7 +113,7 @@ export async function loanerLinksForSos(sb: any, companyId: number, soDocNos: re
 }
 
 /** Loaner links of one Consignment Note's or Consignment Order's lines. */
-export async function loanerLinksForDoc(sb: any, companyId: number, kind: 'cn' | 'co', id: string): Promise<Res<LoanerLink[]>> {
+export async function loanerLinksForDoc(sb: Sb, companyId: number, kind: 'cn' | 'co', id: string): Promise<Res<LoanerLink[]>> {
   const res = kind === 'cn'
     ? await scopeToCompanyId(sb.from('consignment_delivery_order_items').select(CN_COLS).eq('consignment_delivery_order_id', id), companyId)
     : await scopeToCompanyId(sb.from('consignment_sales_order_items').select(CO_COLS).eq('doc_no', id), companyId);
@@ -120,7 +123,7 @@ export async function loanerLinksForDoc(sb: any, companyId: number, kind: 'cn' |
 }
 
 /** Sales Order lines (not cancelled) a loaner line could serve: by SO number / customer text, or by item code. */
-export async function soLineCandidates(sb: any, companyId: number, q: string, itemCode: string | null): Promise<Res<SoLineCandidate[]>> {
+export async function soLineCandidates(sb: Sb, companyId: number, q: string, itemCode: string | null): Promise<Res<SoLineCandidate[]>> {
   const text = q.trim().replace(/[,%()*]/g, ' ').trim();
   let heads = scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, debtor_name, status'), companyId)
     .neq('status', 'CANCELLED');
@@ -143,7 +146,7 @@ export async function soLineCandidates(sb: any, companyId: number, q: string, it
 }
 
 /** The SO line each Consignment Order line serves, so a CN made from it inherits the link. */
-export async function soItemIdsOfOrderLines(sb: any, companyId: number | null, coLineIds: ReadonlyArray<string | null | undefined>): Promise<Map<string, string>> {
+export async function soItemIdsOfOrderLines(sb: Sb, companyId: number | null, coLineIds: ReadonlyArray<string | null | undefined>): Promise<Map<string, string>> {
   const ids = [...new Set(coLineIds.filter((x): x is string => !!x))];
   if (companyId == null || ids.length === 0) return new Map();
   const { data, error } = await scopeToCompanyId(sb.from('consignment_sales_order_items').select('id, so_item_id').in('id', ids), companyId);
@@ -169,7 +172,7 @@ export type LoanerDocLine = {
 };
 
 /** Every line of one CN / CO with the SO line it serves (null = not linked), for the detail pages. */
-export async function loanerDocLines(sb: any, companyId: number, kind: 'cn' | 'co', id: string): Promise<Res<LoanerDocLine[]>> {
+export async function loanerDocLines(sb: Sb, companyId: number, kind: 'cn' | 'co', id: string): Promise<Res<LoanerDocLine[]>> {
   const res = kind === 'cn'
     ? await scopeToCompanyId(sb.from('consignment_delivery_order_items').select(CN_COLS).eq('consignment_delivery_order_id', id), companyId)
     : await scopeToCompanyId(sb.from('consignment_sales_order_items').select(CO_COLS).eq('doc_no', id), companyId);
