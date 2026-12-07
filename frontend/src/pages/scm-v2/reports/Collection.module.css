@@ -23,7 +23,6 @@
   font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left;
 }
 .order { background: var(--fin-row); font-size: 12.5px; }
-.orderName { padding-left: 24px; }
 .method { background: var(--fin-row); }
 .methodName { display: block; padding-left: 20px; }
 .methodName .toggle { font-weight: 500; }

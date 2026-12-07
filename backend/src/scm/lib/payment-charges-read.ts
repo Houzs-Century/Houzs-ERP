@@ -1,9 +1,35 @@
 import type { Variables } from '../env';
 import { paginateAll } from './paginate-all';
 import { chargeSharesOf } from '../../acc/settlement-sold-by';
-import { paymentCharges, type MethodLine, type MethodMatch } from './collection-methods';
 
 const CHUNK = 150;
+
+/** A merchant-report line, with the lead of the lines it was matched together with (null = its own lead). */
+export type ChargeLine = { id: number; leadId: number | null; acquirer: string | null; grossSen: number; feeSen: number; statementShareSen: number };
+export type ChargeMatch = { rowId: number; paymentId: string; amountSen: number };
+
+/** What each matched payment's card money cost, in sen, and the acquirer that carried it. */
+export function paymentCharges(lines: readonly ChargeLine[], matches: readonly ChargeMatch[]): Map<string, { chargeSen: number; acquirer: string | null }> {
+  const byId = new Map(lines.map((l) => [l.id, l]));
+  const leadOf = (id: number): number => byId.get(id)?.leadId ?? id;
+  const groups = new Map<number, { grossSen: number; costSen: number }>();
+  for (const l of lines) {
+    const g = groups.get(leadOf(l.id)) ?? { grossSen: 0, costSen: 0 };
+    g.grossSen += l.grossSen;
+    g.costSen += l.feeSen + l.statementShareSen;
+    groups.set(leadOf(l.id), g);
+  }
+  const exact = new Map<string, { sen: number; acquirer: string | null }>();
+  for (const m of matches) {
+    const lead = leadOf(m.rowId);
+    const g = groups.get(lead);
+    const part = g && g.grossSen > 0 ? (g.costSen * m.amountSen) / g.grossSen : 0;
+    const at = exact.get(m.paymentId) ?? { sen: 0, acquirer: byId.get(lead)?.acquirer ?? byId.get(m.rowId)?.acquirer ?? null };
+    at.sen += part;
+    exact.set(m.paymentId, at);
+  }
+  return new Map([...exact].map(([id, v]) => [id, { chargeSen: Math.round(v.sen), acquirer: v.acquirer }]));
+}
 
 type MatchRow = { settlement_row_id: number; payment_id: string; amount_sen: number | null };
 type LineRow = { id: number; batch_id: number | null; acquirer_code: string | null; gross_sen: number | null; fee_sen: number | null; matched_with_row_id: number | null };
@@ -29,7 +55,7 @@ export async function readPaymentCharges(
 ): Promise<PaymentChargesRead> {
   const fail = (what: string, error: unknown): PaymentChargesRead => ({ ok: false, what, error });
 
-  const matches: MethodMatch[] = [];
+  const matches: ChargeMatch[] = [];
   for (const ids of chunks(paymentIds)) {
     const res = await paginateAll<MatchRow>((f, t) =>
       sb.from('acc_settlement_matches').select('settlement_row_id, payment_id, amount_sen')
@@ -85,7 +111,7 @@ export async function readPaymentCharges(
     }
   }
 
-  const lines: MethodLine[] = [...lineRows.values()].map((r) => ({
+  const lines: ChargeLine[] = [...lineRows.values()].map((r) => ({
     id: Number(r.id), leadId: r.matched_with_row_id == null ? null : Number(r.matched_with_row_id), acquirer: r.acquirer_code,
     grossSen: Number(r.gross_sen ?? 0), feeSen: Number(r.fee_sen ?? 0), statementShareSen: shareOf.get(Number(r.id)) ?? 0,
   }));

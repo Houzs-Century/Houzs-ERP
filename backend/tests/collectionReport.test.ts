@@ -1,6 +1,7 @@
-/* The Collection & merchant report's Deposit and Balance views (owner 2026-12-07:
-   Collection balance = Cash flow settlement amount, Collection Deposit = Cash flow
-   deposit; by the sales order's method, then the detail, several levels). Pinned:
+/* The Collection & merchant report's By salesman, Deposit and Balance views (owner
+   2026-12-07: Collection balance = Cash flow settlement amount, Collection Deposit =
+   Cash flow deposit; by the sales order's method, then the detail, several levels;
+   then in one view by salesman, then the method, then the detail). Pinned:
      • the payments paid in the period, by the day paid, each Deposit or Balance by
        the Cash Flow's rule over every payment on its order (an earlier deposit
        makes the later pay-up Balance), so the views' totals are the Cash Flow's;
@@ -16,6 +17,10 @@
      • under the line: a deposit whose order is paid less than the threshold by the
        period's end, each order once; the threshold and the salesman are the
        caller's, the salesman list is the period's whole;
+     • By salesman: a salesman opens to the methods, a method to one detail level
+       (a card's bank, its plan in the name), the detail to the payments; Deposit
+       and Balance side by side, the money first; a salesman's money leaves out
+       what is in no total; its totals are the Deposit and Balance views';
      • another company's rows are never read; a bad range is refused; the
        permission gate answers at this end.
    Real handler, fake PostgREST (fakeSb). */
@@ -241,6 +246,37 @@ describe('the Collection & merchant report', () => {
     expect(body.balance.groups).toEqual([]);
     expect(body.deposit.outside.map((n: any) => n.label)).toEqual(['Voucher']);
     expect(body.salespeople).toEqual([{ id: A, name: 'Seller One' }, { id: B, name: 'Seller Two' }]);
+  });
+
+  test('By salesman: salesman, method, one detail level, payments; Deposit and Balance side by side, the totals the other views\'', async () => {
+    const { body } = await read(JULY);
+    const v = body.bySalesman;
+    const named = (n: any) => (n.outside ? `${n.label} (in no total)` : n.label);
+    const shape = (n: any): any => ({ [named(n)]: n.children.length > 0 ? n.children.map(shape) : n.lines.map((l: any) => l.id) });
+    expect(v.groups.map(shape)).toEqual([
+      { 'Seller Two': [{ Merchant: [{ Public: ['p7'] }, { HLB: ['p6'] }, { 'AEON · 12 months': ['p5'] }] }, { 'Voucher (in no total)': ['p13'] }] },
+      { 'Seller One': [
+        { Merchant: [{ MBB: ['p1'] }] }, { 'Bank transfer / DuitNow': [{ 'Bank Transfer': ['p4'] }] }, { Cash: ['p2'] }, { Refunds: ['p12'] },
+        { 'Voucher (in no total)': ['p14'] }, { 'Convert from another SO (in no total)': ['p9'] }, { 'From AutoCount (in no total)': ['p8'] },
+      ] },
+      { 'Walk-in Agent': [{ 'Convert from another SO (in no total)': ['p10'] }] },
+    ]);
+    const money = (n: any) => [n.label, n.payments, n.depositSen, n.balanceSen, n.amountSen, n.chargeSen, n.notMatched, n.notMatchedSen, n.under];
+    expect(v.groups.map(money)).toEqual([
+      ['Seller Two', 3, 360_000, 0, 360_000, 3_520, 1, 100_000, 1],
+      ['Seller One', 4, 150_000, 150_000, 300_000, 1_500, 0, 0, 1],
+      ['Walk-in Agent', 0, 0, 0, 0, 0, 0, 0, 0],
+    ]);
+    expect(money(v.total)).toEqual(['Total', 7, 510_000, 150_000, 660_000, 5_020, 1, 100_000, 2]);
+    expect([v.total.depositSen, v.total.balanceSen]).toEqual([body.deposit.total.amountSen, body.balance.total.amountSen]);
+    expect(v.outside).toEqual([]);
+    /* A transfer the order is paid up with is Balance; the charge and the under mark travel with the payment. */
+    const sellerOne = v.groups[1];
+    expect(sellerOne.children[1].children[0].lines[0]).toMatchObject({ id: 'p4', kind: 'balance', under: false });
+    expect(sellerOne.children[0].children[0].lines[0]).toMatchObject({ id: 'p1', kind: 'deposit', chargeSen: 1_500, under: true });
+    expect(sellerOne.children[4]).toMatchObject({ outside: true, payments: 1, depositSen: 10_000 });
+    /* One salesman asked for: only that salesman. */
+    expect((await read(`${JULY}&salesperson=${B}`)).body.bySalesman.groups.map((n: any) => n.label)).toEqual(['Seller Two']);
   });
 
   test('a bad range is refused, and the permission gate answers at this end', async () => {

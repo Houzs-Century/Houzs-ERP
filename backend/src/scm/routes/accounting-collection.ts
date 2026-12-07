@@ -1,6 +1,7 @@
-/* The Collection & merchant report's Deposit and Balance views (owner 2026-12-07:
-   Collection balance = Cash flow settlement amount, Collection Deposit = Cash flow
-   deposit; by the sales order's method, then the detail, several levels). The order
+/* The Collection & merchant report's By salesman, Deposit and Balance views (owner
+   2026-12-07: Collection balance = Cash flow settlement amount, Collection Deposit =
+   Cash flow deposit; by the sales order's method, then the detail, several levels;
+   in one view by salesman, then the method, then the detail, seen first). The order
    payments paid in the period, by the day paid; each one's kind is the Cash Flow's
    rule read over every payment on its order whatever the date
    (acc/order-payment-kind), so the views' totals are the Cash Flow's Deposit and
@@ -139,7 +140,7 @@ export const collectionReport = async (c: Ctx): Promise<Response> => {
       kind: kindOf.get(String(p.id)) ?? 'DEP',
       refundVoucher: p.refund_pv_id ? (voucherOf.get(String(p.refund_pv_id)) ?? '') : null,
       movedTo: p.converted_to_so_doc_no, movedFrom: p.converted_from_so_doc_no,
-      salesperson: sellerName(p.so_doc_no), customer: o?.debtor_name ?? null,
+      salespersonId: sellerOf(p.so_doc_no), salesperson: sellerName(p.so_doc_no), customer: o?.debtor_name ?? null,
       orderCancelled: String(o?.status ?? '').toUpperCase() === 'CANCELLED',
       orderTotalSen: Number(o?.local_total_sen ?? 0), orderPaidSen: paidByEnd.get(p.so_doc_no) ?? 0,
     };

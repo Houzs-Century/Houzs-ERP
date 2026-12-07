@@ -19,7 +19,7 @@ export const REPORT_LOOK: Readonly<Record<ReportId, { icon: LucideIcon; desc: st
   tb: { icon: ListChecks, desc: 'Debits and credits of every account; the difference must be 0.00' },
   ar: { icon: HandCoins, desc: 'What each debtor owes as at a day, by invoice month or days, with unapplied money' },
   ap: { icon: Wallet, desc: 'What is owed to each creditor as at a day, by invoice month or days, with unapplied money' },
-  collection: { icon: CreditCard, desc: 'Deposit and balance by method, bank and plan, as the Cash Flow counts them, with what the card money cost; by salesman and by bank too' },
+  collection: { icon: CreditCard, desc: 'Deposit and balance by salesman, method and bank, as the Cash Flow counts them, with what the card money cost; by method and by bank too' },
   fair: { icon: TrendingUp, desc: 'Sales orders, delivery orders and invoices anchored on the fair, and each fair’s P&L' },
   products: { icon: Package, desc: 'Every product the month sold, ranked by gross profit after its share of the gifts' },
   changes: { icon: Replace, desc: 'Every product change on an order in a month: selling and cost before and after, and whether the price covered the cost' },

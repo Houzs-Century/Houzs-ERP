@@ -851,7 +851,7 @@ describe("a monthly cost not recorded yet, at last month's amount (owner 2026-12
     ...release('2026-08', 100_000), ...release('2026-09', 120_000), ...release('2026-10', 130_000),
     gl('360-0050', 140_000, 0, { account_type: 'ASSET', notes: "REVENUE TEAM PAYROLL TO COLLECT BACK - NOV'26", entry_date: '2026-12-01', source_type: 'API', source_doc_no: 'HC-API-7' }),
   ];
-  const estimating = () => world({
+  const estimating = (extra: Row[] = []) => world({
     accounts: [
       ...ACCOUNTS.map((r) => ({ ...r })),
       account('900-P006', 'PETROL, TOL AND PARKING - LORI', 'EXPENSES', { logistics_row: 'petrol' }),
@@ -859,7 +859,7 @@ describe("a monthly cost not recorded yet, at last month's amount (owner 2026-12
       account('900-C003', 'COMMISSION ( EVENT )', 'EXPENSES', { department_row: 'sales' }),
       account('360-0050', 'PREPAYMENT COMMISSION', 'CURRENT ASSETS', { account_type: 'ASSET' }),
     ],
-    v_gl_entries: LEDGER_EST.map((r) => ({ ...r })),
+    v_gl_entries: [...LEDGER_EST, ...extra].map((r) => ({ ...r })),
     acc_department_settings: [{ company_id: CO, ga_share_bp: 800, operation_income_bp: 700, plan: HOUZS_PLAN, charges: { setupDismantle: ['900-T031'] } }],
   });
   const NOV_DEC = 'from=2026-11-01&to=2026-12-31';
@@ -887,6 +887,20 @@ describe("a monthly cost not recorded yet, at last month's amount (owner 2026-12
     expect(g.perMonth.map((m: any) => m.expensesSen)).toEqual([82_000 + 210_000 + 3_000, 82_000 + 210_000 + 3_000]);
     expect(g.estimated).toEqual({ 'team:FINANCE': each(82_000), '900-D100': each(210_000), '900-P001': { '2026-12': 3_000 } });
     expect(g.teams).toEqual([]);
+  });
+
+  test("an advance keyed in November (owner 2026-12-07: 要，照这样做): every other team keeps October's pay on its own department; the advance stands as booked", async () => {
+    const h = harness(estimating([gl('900-S100', 1_500, 0, { notes: 'STAFF ADVANCED PAYMENT', entry_date: '2026-11-06', source_type: 'PV' })]));
+    const op = (await h.get(`/departments/dept?d=operation&dbasis=actual&${NOV_DEC}`)).body;
+    expect(leaf(op.tree.expenses, '900-S100').cells).toEqual(each(93_000));
+    expect(op.estimated['900-S100']).toEqual(each(93_000));
+    const lg = (await h.get(`/departments/dept?d=logistics&dbasis=actual&${NOV_DEC}`)).body;
+    expect(leaf(lg.tree.expenses, '900-S100').cells).toEqual(each(51_000));
+    const g = (await h.get(`/departments/dept?d=ga&dbasis=actual&${NOV_DEC}`)).body;
+    expect(g.estimated['team:FINANCE']).toEqual(each(82_000));
+    const ex = (await h.get(`/departments/dept?d=exhibition&dbasis=actual&${NOV_DEC}`)).body;
+    expect(leaf(ex.tree.expenses, '900-S100').cells['2026-11']).toBe(1_500);
+    expect(ex.estimated['900-S100']?.['2026-11']).toBeUndefined();
   });
 
   test("Operation, Logistics and Setup & dismantle: the warehouse team and rent, the helpers' pay and the petrol, the fair transport", async () => {
