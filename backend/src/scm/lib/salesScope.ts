@@ -42,6 +42,33 @@ export async function resolveSalesScopeIds(
   return ids.length > 0 ? ids : [MATCH_NOTHING_STAFF_ID];
 }
 
+export interface ReportStaff { id: string; name: string }
+
+/**
+ * The salespeople under the caller in the manager_id tree (any depth), caller
+ * excluded, by name. The POS My-orders picker offers them, and /mine +
+ * /pos/sales-stats let the caller target them (2990-0073). The same tree
+ * already scopes the ERP's sales documents (resolveSalesScopeIds above).
+ */
+export async function reportStaff(
+  env: Pick<Env, "DB">,
+  houzsUserId: number | null | undefined,
+): Promise<ReportStaff[]> {
+  if (houzsUserId == null || !Number.isFinite(Number(houzsUserId))) return [];
+  const me = Number(houzsUserId);
+  const userIds = (await subtreeUserIds(env as Env, me)).filter((id) => id !== me);
+  if (userIds.length === 0) return [];
+  const rows = await env.DB.prepare(
+    `SELECT id, name FROM scm.staff WHERE user_id IN (${userIds.map(() => "?").join(",")}) ORDER BY name`,
+  ).bind(...userIds).all<ReportStaff>();
+  return rows.results.map((r) => ({ id: String(r.id), name: String(r.name) }));
+}
+
+/** The report the caller asked for by staff id, or null. Never by name. */
+export function pickReport(reports: readonly ReportStaff[], want: string | null | undefined): ReportStaff | null {
+  return reports.find((r) => r.id === want) ?? null;
+}
+
 /**
  * True when a single document's salesperson_id falls OUTSIDE the caller's
  * scope — used by detail/print reads to answer 404 (indistinguishable from a

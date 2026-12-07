@@ -20,6 +20,7 @@ import { readSalesPlace, salesPlaceFacet, salesPlaceSql, type SalesPlaceEntry } 
 import { loadFairsByIds, type FairDb } from "../scm/lib/fair-binding";
 import type { FairProjectRow } from "../scm/lib/fair-options";
 import { activeCompanySql } from "../scm/lib/companyScope";
+import { pickReport, reportStaff } from "../scm/lib/salesScope";
 
 type Vars = { user?: { id: number }; companyId?: number };
 const pos = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -203,12 +204,13 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
     wantSalesperson,
   );
   const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const reports = me ? await reportStaff(c.env, uid) : [];
   const target = mayTarget
     ? await DB.prepare(UUID_RX.test(wantSalesperson)
         ? `SELECT id, name FROM scm.staff WHERE id = ? LIMIT 1`
         : `SELECT id, name FROM scm.staff WHERE name = ? LIMIT 1`)
         .bind(wantSalesperson).first<{ id: string; name: string }>()
-    : null;
+    : pickReport(reports, wantSalesperson);
 
   const fromYmd = c.req.query("from") || null;
   const toYmd = c.req.query("to") || null;
@@ -226,6 +228,7 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
     showroomScope: me?.showroom_id ? "showroom" : "company",
     showroomTotal: 0, showroomCount: 0, showroomProducts: 0, showroomService: 0, showroomKpi: 0,
     personalTotal: 0, personalCount: 0, personalProducts: 0, personalService: 0, personalKpi: 0,
+    reports,
     place, places: [] as SalesPlaceEntry[],
   };
   if (!me) return c.json(empty);
@@ -398,6 +401,7 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
       teamProducts: t.products, teamService: t.service, teamKpi: t.kpi,
     } : {}),
     ...(kpiUnavailable ? { kpiUnavailable: true } : {}),
+    reports,
     place, places,
   });
 });
