@@ -1,0 +1,100 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+
+type SaveCall = { id: string; notes: string; items?: Array<{ itemCode: string; variantKey?: string; qty: number; rackId?: string | null }> };
+const saves: SaveCall[] = [];
+
+const KEY = 'fabriccode=brownie-01|seatheight=28|legheight=default';
+const DETAIL = {
+  transfer: {
+    id: 'st-1', transfer_no: '2990-ST-2612-001', status: 'POSTED',
+    from_warehouse_id: 'w-pj', to_warehouse_id: 'w-kl', transfer_date: '2026-12-01',
+    notes: null, posted_at: '2026-12-01T02:00:00Z', cancelled_at: null, created_at: '2026-12-01T02:00:00Z',
+    from_warehouse: { id: 'w-pj', code: 'PJ SHOWROOM', name: 'PJ' }, to_warehouse: { id: 'w-kl', code: 'KL WAREHOUSE', name: 'KL' },
+  },
+  lines: [
+    { id: 'l1', stock_transfer_id: 'st-1', item_code: 'XAMMAR-2A(RHF)', product_name: 'XAMMAR 2A RHF', variant_key: KEY, qty: 1, notes: null, rack_id: 'r-a', rack_label: 'A1.1', created_at: '2026-12-01T02:00:00Z' },
+    { id: 'l2', stock_transfer_id: 'st-1', item_code: 'XAMMAR-L(LHF)', product_name: 'XAMMAR L LHF', variant_key: KEY, qty: 1, notes: null, rack_id: null, rack_label: null, created_at: '2026-12-01T02:00:01Z' },
+  ],
+  stockNotBack: false,
+};
+
+vi.mock('../../vendor/scm/lib/stock-queries', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../vendor/scm/lib/stock-queries')>()),
+  useStockTransferDetail: () => ({ data: DETAIL, isPending: false, error: null, refetch: vi.fn() }),
+  useInventoryBuckets: () => ({ data: [], isLoading: false }),
+  useCancelStockTransfer: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateStockTransferNotes: () => ({ isPending: false, mutate: (vars: SaveCall) => { saves.push(vars); } }),
+}));
+vi.mock('../../vendor/scm/lib/inventory-queries', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../vendor/scm/lib/inventory-queries')>()),
+  useWarehouses: () => ({ data: [{ id: 'w-pj', code: 'PJ SHOWROOM' }, { id: 'w-kl', code: 'KL WAREHOUSE' }], isLoading: false }),
+}));
+vi.mock('../../vendor/scm/lib/mfg-products-queries', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../vendor/scm/lib/mfg-products-queries')>()),
+  useMfgProducts: () => ({ data: [], isLoading: false }),
+}));
+vi.mock('../../vendor/scm/components/LineRackSelect', () => ({
+  LineRackSelect: ({ value, onChange, ariaLabel }: { value: string | null; onChange: (v: string | null) => void; ariaLabel: string }) => (
+    <select aria-label={ariaLabel} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">No rack</option>
+      <option value="r-a">A1.1</option>
+      <option value="r-b">B2.1</option>
+    </select>
+  ),
+}));
+vi.mock('../../vendor/scm/components/NotifyDialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../vendor/scm/components/NotifyDialog')>()),
+  useNotify: () => vi.fn(),
+}));
+vi.mock('./StockTransferPodSection', () => ({ StockTransferPodSection: () => null }));
+
+import { ConfirmProvider } from '../../vendor/scm/components/ConfirmDialog';
+import { StockTransferDetail } from './StockTransferDetail';
+
+afterEach(() => { saves.length = 0; });
+
+const renderAt = (url: string) => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })}>
+  <ConfirmProvider>
+    <MemoryRouter initialEntries={[url]}>
+      <Routes><Route path="/scm/stock-transfers/:id" element={<StockTransferDetail />} /></Routes>
+    </MemoryRouter>
+  </ConfirmProvider>
+  </QueryClientProvider>,
+);
+
+const PLAIN = 'Fabric BROWNIE-01 · Seat height 28" · Leg height Default';
+
+describe('StockTransferDetail', () => {
+  test('a posted transfer shows each line\'s variant in plain words and its rack at the destination', () => {
+    renderAt('/scm/stock-transfers/st-1');
+    expect(screen.getAllByText(PLAIN)).toHaveLength(2);
+    expect(screen.getByText('A1.1')).toBeTruthy();
+    expect(screen.getByText('No rack')).toBeTruthy();
+    expect(screen.queryByText(/fabriccode/)).toBeNull();
+  });
+
+  test('in edit, the bucket select shows the saved bucket although the source now holds none of it', () => {
+    renderAt('/scm/stock-transfers/st-1?edit=1');
+    const bucketSelects = [...document.querySelectorAll('select')].filter((s) => [...s.options].some((o) => o.value === KEY));
+    expect(bucketSelects).toHaveLength(2);
+    for (const s of bucketSelects) {
+      expect(s.value).toBe(KEY);
+      expect(s.options[s.selectedIndex]!.textContent).toBe(`${PLAIN} — 1 avail`);
+    }
+  });
+
+  test('changing only a rack saves the same lines with the new rack', () => {
+    renderAt('/scm/stock-transfers/st-1?edit=1');
+    fireEvent.change(screen.getByLabelText('Rack at the destination for XAMMAR-L(LHF)'), { target: { value: 'r-b' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+    expect(saves).toHaveLength(1);
+    expect(saves[0]!.items).toEqual([
+      expect.objectContaining({ itemCode: 'XAMMAR-2A(RHF)', variantKey: KEY, qty: 1, rackId: 'r-a' }),
+      expect.objectContaining({ itemCode: 'XAMMAR-L(LHF)', variantKey: KEY, qty: 1, rackId: 'r-b' }),
+    ]);
+  });
+});

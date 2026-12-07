@@ -139,12 +139,12 @@ async function readIn<T>(sb: Sb, companyId: number, table: string, cols: string,
  * Adjustment and Stock Transfer documents on that path. Nothing is guessed: a
  * lot with no source document says so.
  */
-export async function loadStockPaths(sb: Sb, companyId: number, doIds: readonly string[]): Promise<StockPathRead> {
+export async function loadStockPaths(sb: Sb, companyId: number, doIds: readonly string[], consumerType: 'DO' | 'STOCK_TRANSFER' = 'DO'): Promise<StockPathRead> {
   const empty: StockPathRead = { paths: [], grns: [], pos: [], pis: [], grnPoId: new Map(), failed: false };
   if (doIds.length === 0) return empty;
   try {
     type ConsRow = { lot_id: string; source_doc_id: string | null; item_code: string | null; qty_consumed: number | null };
-    const consRows = await readIn<ConsRow>(sb, companyId, 'inventory_lot_consumptions', 'id, lot_id, source_doc_id, item_code, qty_consumed', 'source_doc_id', [...doIds], 'DO');
+    const consRows = await readIn<ConsRow>(sb, companyId, 'inventory_lot_consumptions', 'id, lot_id, source_doc_id, item_code, qty_consumed', 'source_doc_id', [...doIds], consumerType);
     const doSet = new Set(doIds);
     const cons: DoConsumption[] = consRows
       .filter((r) => r.source_doc_id && doSet.has(r.source_doc_id) && r.item_code)
@@ -243,11 +243,18 @@ const MAX_HOPS = 8;
  * transfer drew. Throws on a failed read.
  */
 export async function loadDoIdsFromGrnLots(sb: Sb, companyId: number, grnIds: readonly string[]): Promise<string[]> {
-  if (grnIds.length === 0) return [];
+  return loadDoIdsFromLots(sb, companyId, 'GRN', grnIds);
+}
+
+export type LotSourceDocType = 'GRN' | 'STOCK_TRANSFER' | 'ADJUSTMENT' | 'PC_RECEIVE';
+
+/** The DOs that drew units first put into stock by the given documents of one source type, through any number of later stock transfers. Throws on a failed read. */
+export async function loadDoIdsFromLots(sb: Sb, companyId: number, sourceDocType: LotSourceDocType, docIds: readonly string[]): Promise<string[]> {
+  if (docIds.length === 0) return [];
   type LotRow = { id: string; item_code: string; variant_key: string | null; batch_no: string | null; source_doc_id: string | null };
   const vk = (v: string | null | undefined) => (v ?? '').trim();
   const bt = (v: string | null | undefined) => (v ?? '').trim();
-  let frontier = await readIn<LotRow>(sb, companyId, 'inventory_lots', 'id, item_code, variant_key, batch_no, source_doc_id', 'source_doc_id', [...grnIds], 'GRN');
+  let frontier = await readIn<LotRow>(sb, companyId, 'inventory_lots', 'id, item_code, variant_key, batch_no, source_doc_id', 'source_doc_id', [...docIds], sourceDocType);
   const seen = new Set(frontier.map((l) => l.id));
   const doIds = new Set<string>();
   for (let hop = 0; hop < MAX_HOPS && frontier.length > 0; hop++) {

@@ -1,6 +1,7 @@
 
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { RelationshipMapButton } from "../../vendor/scm/components/RelationshipMapButton";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -476,6 +477,7 @@ export function PoAmendmentDetailV2() {
             <Button variant="secondary" icon={<ExternalLink size={14} />} onClick={openPo}>
               Open Purchase Order
             </Button>
+            <RelationshipMapButton type="po" id={poId || null} />
           </div>
         </div>
       </div>

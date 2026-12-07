@@ -15,6 +15,9 @@ import { MobileRelationshipMap } from "./MobileRelationshipMap";
 import { piPoNumbers } from "../vendor/scm/lib/pi-header-pos";
 import { MobileLineRemark } from "./MobileLineRemark";
 import { useGrnZeroCostRemedy } from "./MobileGrnZeroCost"; import { MobileGrnLineRack } from "./MobileGrnLineRack";
+import { MobileTransferLineRack } from "./MobileTransferLineRack";
+import { warehouseLabel } from "../vendor/scm/lib/warehouse-label";
+import { variantKeyLabel } from "../vendor/scm/lib/variant-key-label";
 import { flowAnchorForModule, type FlowNav } from "./relationship-map-model";
 import type { SourceChain } from "../lib/sourceChain";
 import { idempotentInit, useIdempotencyKey } from "../lib/idempotency";
@@ -296,6 +299,7 @@ type DocMap = {
   line: (it: any) => { name: string; sub?: string; remark?: string | null; qty: unknown; unitSen: unknown; amountSen: unknown };
   notice?: (h: any, items: any[]) => string | null;
   linesInHeader?: (h: { lines?: unknown }) => unknown[];
+  linesKey?: string;
 };
 
 const nested = (v: any) => (Array.isArray(v) ? v[0] : v) ?? null;
@@ -546,6 +550,27 @@ const DOC_MODULES: Record<string, DocMap> = {
     },
   },
 
+  "stock-transfers": {
+    path: "/stock-transfers",
+    headerKey: "transfer",
+    linesKey: "lines",
+    eyebrow: (h) => firstOf(h.transfer_no),
+    title: (h) => (warehouseLabel(h.from_warehouse) && warehouseLabel(h.to_warehouse) ? `${warehouseLabel(h.from_warehouse)} → ${warehouseLabel(h.to_warehouse)}` : firstOf(h.transfer_no)),
+    status: (h) => h.status, statusDoc: "stockTransfer",
+    meta: (h) => [
+      ["Transfer date", dmy(h.transfer_date)],
+      ["Notes", firstOf(h.notes)],
+    ],
+    stats: () => [],
+    line: (it) => ({
+      name: firstOf(it.product_name, it.item_code),
+      sub: join(it.item_code, variantKeyLabel(it.variant_key, "")),
+      remark: it.notes ?? null,
+      qty: it.qty,
+      unitSen: null,
+      amountSen: null,
+    }),
+  },
   "stock-adjustments": {
     path: "/inventory/adjustments",
     headerKey: "adjustment",
@@ -1253,7 +1278,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav }:
   const { nameOf: salespersonNameOf } = useStaffLookup();
 
   const header = (data?.[map.headerKey] as any) ?? row ?? {};
-  const items = ((map.linesInHeader ? map.linesInHeader(header) : data?.items) as any[] | undefined) ?? [];
+  const items = ((map.linesInHeader ? map.linesInHeader(header) : data?.[map.linesKey ?? "items"]) as any[] | undefined) ?? [];
   const meta = map.meta(header, items).filter(([, v]) => v && v !== "—");
   const stats = map.stats(header);
 
@@ -1399,7 +1424,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav }:
                   : null;
                 const delivered = coverageType ? (deliveredMap.get(code) ?? []) : undefined;
                 const provenance = coverageType ? (provByCode.get(code) ?? []) : undefined;
-                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcePos={sourcePos} sourceAdj={sourceAdj} sourceChains={isDo ? ((it?.source_chains as SourceChain[] | undefined) ?? []) : undefined} nav={flowNav} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} rackSuggested={isDo ? Boolean(it?.rack_suggested) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}</>} />;
+                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcePos={sourcePos} sourceAdj={sourceAdj} sourceChains={isDo ? ((it?.source_chains as SourceChain[] | undefined) ?? []) : undefined} nav={flowNav} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} rackSuggested={isDo ? Boolean(it?.rack_suggested) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}<MobileTransferLineRack moduleKey={moduleKey} header={header} line={it ?? {}} lines={items} onSaved={invalidate} /></>} />;
               }) : <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", padding: "9px 0" }}>No line items.</div>)}
             </div>
             {!isLoading && !error && id && <MobileAddLine moduleKey={moduleKey} docId={id} header={header} onAdded={invalidate} />}

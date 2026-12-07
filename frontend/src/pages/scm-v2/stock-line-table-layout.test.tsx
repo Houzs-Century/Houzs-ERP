@@ -85,7 +85,7 @@ describe('stock line tables', () => {
     fireEvent.change(screen.getByPlaceholderText('Type code…'), { target: { value: '1025-(SS)' } });
     const bucket = Array.from(document.querySelectorAll('tbody select'))[0] as HTMLSelectElement;
     fireEvent.change(bucket, { target: { value: LONG } });
-    expect(screen.getByText('fabriccode pc151-01 · gap 12" · divanheight 10" · special hb fully covered instead of divan'))
+    expect(screen.getByText('Fabric PC151-01 · Gap 12" · Divan height 10" · Special orders HB FULLY COVERED INSTEAD OF DIVAN'))
       .toBeTruthy();
   });
 
