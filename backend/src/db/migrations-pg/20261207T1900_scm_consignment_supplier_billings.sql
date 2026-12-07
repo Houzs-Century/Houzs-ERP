@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS scm.consignment_supplier_billings (
   CONSTRAINT consignment_supplier_billings_row_uniq UNIQUE (company_id, row_key)
 );
 
+-- A database that ran an earlier draft of this table has no purchase_invoice_id yet.
+ALTER TABLE scm.consignment_supplier_billings ADD COLUMN IF NOT EXISTS purchase_invoice_id UUID NULL;
+
 CREATE INDEX IF NOT EXISTS idx_consignment_supplier_billings_do
   ON scm.consignment_supplier_billings (delivery_order_id);
 CREATE INDEX IF NOT EXISTS idx_consignment_supplier_billings_pi
