@@ -33,6 +33,7 @@ export type TransferStockRow = {
   onHand: number;
   free: number;
   heldFor: string[];
+  via?: string[];
 };
 
 export type TransferShortLine = { soItemId: string; soDocNo: string; deliveryDate: string | null; shortageQty: number };

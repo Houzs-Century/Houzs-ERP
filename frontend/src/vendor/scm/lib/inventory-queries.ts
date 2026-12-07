@@ -355,6 +355,9 @@ export type InventoryReservation = {
   source_doc_type?: string | null;
   source_doc_no?: string | null;
   source_po_no?: string | null;
+  origin_doc_type?: string | null;
+  origin_doc_no?: string | null;
+  origin_via?: string[];
   is_consignment?: boolean;
   fabric_supplier_code?: string;
   status: 'RESERVED' | 'FREE';
