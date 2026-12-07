@@ -71,6 +71,9 @@ const PROGRESS_ACTIONS: readonly string[] = [
   "case_reopened",
   "survey_submitted",
   "supplier_return_opened",
+  "leg_delivered",
+  "leg_cancelled",
+  "leg_reopened",
 ];
 const VIDEO_EXTENSIONS: readonly string[] = ["mov", "mp4", "webm", "m4v", "avi"];
 const PHOTO_EXTENSIONS: readonly string[] = ["jpg", "jpeg", "png", "webp", "gif", "heic"];
@@ -176,6 +179,12 @@ function describeActivity(activity: TimelineActivity, role: TimelineRole, userNa
       return { status: { label: `Rated ${target}/5`, tone: "green" }, remarks: note };
     case "supplier_return_opened":
       return { status: { label: "Sent to Supplier", tone: "purple" }, remarks: note };
+    case "leg_delivered":
+      return { status: { label: "Delivered", tone: "green" }, remarks: note };
+    case "leg_cancelled":
+      return { status: { label: "Job Cancelled", tone: "red" }, remarks: note };
+    case "leg_reopened":
+      return { status: { label: "Job Reopened", tone: "amber" }, remarks: note };
     case "assignment":
       return { status: null, remarks: `Assigned to ${userName(userNames, target)}` };
     case "assignment_2":

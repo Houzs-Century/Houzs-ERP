@@ -9,7 +9,7 @@ import { ASSR_LEG_BY_STOP, podPhotoResponse } from './delivery-pod-context';
 import { resolveDeliveryScope, scopeMatchesAssignment, anyLorryPlateInScope, type CrewAssignment } from '../lib/deliveryScope';
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { flattenProjectCrew } from '../lib/delivery-planning-board-reads';
-import { ASSR_BOARD_LEGS } from '../lib/assr-board-scope';
+import { ASSR_BOARD_LEGS, assrLegDoneSql, type AssrBoardLeg } from '../lib/assr-board-scope';
 import { saveAttachment, logActivity, patchAssrCase, transitionStage } from '../../services/assr';
 import { setChecklistStatus, getUserPhasesOnProject } from '../../services/projects';
 import { sendCompletionSurvey } from '../../services/assrCompletionSurvey';
@@ -372,6 +372,9 @@ async function advanceServiceCase(c: Ctx, caseId: number, leg: string, me: numbe
   const stage = String(fresh?.stage ?? '');
   const sub = String(fresh?.sub_status ?? '');
   const by = me ?? 0;
+  const day = todayMyt();
+  await c.env.DB.prepare(assrLegDoneSql(leg as AssrBoardLeg['jobKind'])).bind(day, caseId).run();
+  await logActivity(c.env, caseId, 'leg_delivered', null, day, `${leg} leg delivered by the crew (POD)`, me, 'service');
   if (leg === 'customer_pickup' && stage === 'pending_supplier_pickup' && sub === 'pending_customer_pickup') {
     await patchAssrCase(c.env, caseId, { sub_status: 'pending_supplier_pickup' }, by);
   } else if (leg === 'inspection' && stage === 'under_verification' && sub === 'pending_inspection') {
