@@ -33,11 +33,13 @@ export function transferLotCost(qtyReceived: number, oldCost: number, repricedQt
  * to `depth` hops.
  */
 export async function repriceLotsAndRestamp(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client without generated types; project-wide pattern
   sb: any,
   lots: readonly RepriceLot[],
   costOf: (lot: RepriceLot) => number | null,
   tag: string,
   followTransfers: boolean,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client without generated types; project-wide pattern
   restampSi: (sb: any, doId: string) => Promise<void>,
   depth = 3,
 ): Promise<void> {
@@ -76,7 +78,7 @@ export async function repriceLotsAndRestamp(
     if (doIdSet.size > 0) {
       const { data: dos, error: dosErr } = await sb.from('delivery_orders').select('id, status').in('id', [...doIdSet]);
       if (dosErr) {
-        /* eslint-disable-next-line no-console */
+        // eslint-disable-next-line no-console -- server log: the cost rewrite stopped here
         console.error(`[${tag}] DO status read failed — consumptions NOT re-stamped (lots already re-costed; next PI touch reconverges):`, dosErr.message);
         return;
       }
@@ -103,7 +105,7 @@ export async function repriceLotsAndRestamp(
     const { data: mc, error: mcErr } = await sb.from('inventory_lot_consumptions')
       .select('qty_consumed, total_cost_sen').eq('movement_id', movId);
     if (mcErr) {
-      /* eslint-disable-next-line no-console */
+      // eslint-disable-next-line no-console -- server log: the cost rewrite stopped here
       console.error(`[${tag}] consumption read failed — OUT movement cost left unchanged:`, movId, mcErr.message);
       continue;
     }
@@ -142,7 +144,7 @@ export async function repriceLotsAndRestamp(
     .select('id, item_code, variant_key, batch_no, qty_received, movement_id, unit_cost_sen, source_doc_id')
     .eq('source_doc_type', 'STOCK_TRANSFER').in('source_doc_id', transferIds);
   if (inErr) {
-    /* eslint-disable-next-line no-console */
+    // eslint-disable-next-line no-console -- server log: the cost rewrite stopped here
     console.error(`[${tag}] transfer lot read failed — lots in the receiving warehouse left at the old cost:`, inErr.message);
     return;
   }
