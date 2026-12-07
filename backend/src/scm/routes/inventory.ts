@@ -1343,7 +1343,7 @@ inventory.get('/reservations', async (c) => {
       if (allErr) return c.json({ error: 'load_failed', reason: `dead-stock lots: ${allErr.message}` }, 500);
       fillLots = all;
     }
-    const od = await loadOpenDemand(sb, (q) => scopeToCompany(q, c), (code) => codes.has(code));
+    const od = await loadOpenDemand(sb, activeCompanyId(c) ?? null, (q) => scopeToCompany(q, c), (code) => codes.has(code));
     if (!od.ok) return c.json({ error: 'load_failed', reason: `${od.what}: ${od.error.message}` }, 500);
     const nowMs = Date.now();
     const rows = fillLots.map((l) => ({

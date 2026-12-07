@@ -76,6 +76,7 @@
 - 订单按 **品项 + 款式** 对货：沙发、床架要面料、尺寸都一样才算同一款。
 - 所有地点的货当成一个池子对订单，订单先用 Warehouse 的货，再用 Service（回来就能出），最后才用 Display（要先进 Service repack）。选单一地点时也照这个算，只是只显示那个地点的部分，所以各地点加起来 = 全部。
 - **Dead stock** = 没有任何未完成的订单需要的货（不再扣 14 天出货量）。例：订单要 10、仓库有 15 → 仓库多的 5 件和 Service、Display 的全部都算 Dead，因为出货一定先拿仓库的。图表按 "多久没出货" 分段：90 天内、91–180、181–365、超过一年。
+- 只限 Houzs（company 1）的 hard-bound 订单行（床架 / 沙发 / Sofa Accessory / Dining / (SP) 床褥，老板 2026-12-02）：自己的 PO（还有效的）会带来的数量不算需要库存；但已经分配给它的（READY / PARTIAL）永远算需要。款式空白的行，除了已分配的，不需要任何库存（空白款式永远配不到，bug 0572）。款式空白的这类货在 Dead 列表标 "No variant"。2990 照旧。
 - **Buffer stock（太早买的）** = 留给还没有交货日期的订单的货。例：库存 30、有日期的订单 5、没日期的 25 → buffer 25，金额 = 25 × 成本。
 - 顺序：每款货先给有日期的订单，再给没日期的订单（Buffer），剩下的是 Dead；同一件货只算一边。
 - 同一个规则只有一份：`fillStockAgainstDemand`（`lib/procurement-period.ts`），需求来自 `lib/open-demand.ts`。Inventory 页每批货的 dead 标记（`GET /inventory/reservations` 的 `is_dead_stock` / `dead_qty`）也用它；那里的 `free_qty` 是另一个问题：MRP 没有许给任何订单。

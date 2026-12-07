@@ -122,7 +122,7 @@ export async function loadTransferContext(
     ...skus.filter((s) => s.hardBound).map((s) => s.itemCode),
     ...sofa.flatMap((s) => s.modules.map((m) => m.itemCode)),
   ]);
-  const od = await loadOpenDemand(sb, scoped, (code) => codes.includes(code));
+  const od = await loadOpenDemand(sb, companyId, scoped, (code) => codes.includes(code));
   if (!od.ok) throw new Error(`transfer open demand read failed (${od.what}): ${od.error.message}`);
   const hb = hardCodes.size > 0 ? await loadHardBoundBatchInputs(sb, [...hardCodes], () => true, new Map()) : null;
 
