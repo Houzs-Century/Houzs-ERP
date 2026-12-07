@@ -7,11 +7,13 @@ import { listMfgProductsHandler } from '../src/scm/routes/mfg-products';
    changes on rename; the list now also returns the model's live name (read
    through the model_id join) as `model_name`. */
 
+const selects: string[] = [];
+
 class FakeQuery {
   private preds: Array<(r: Record<string, unknown>) => boolean> = [];
   private _range: [number, number] | null = null;
   constructor(private rows: Array<Record<string, unknown>>) {}
-  select() { return this; }
+  select(cols: string) { selects.push(cols); return this; }
   order() { return this; }
   or() { return this; }
   eq(col: string, val: unknown) { this.preds.push((r) => String(r[col]) === String(val)); return this; }
@@ -52,5 +54,12 @@ describe('GET /mfg-products returns the live model name', () => {
   test('a SKU with no model gets model_name null, not undefined', async () => {
     const p = (await list()).find((x) => x.code === 'ORPHAN-1')!;
     expect(p.model_name).toBeNull();
+  });
+
+  test('the list reads no column the screens never use', async () => {
+    await list();
+    const cols = selects.at(-1)!.split(',').map((c) => c.trim());
+    for (const gone of ['included_addons', 'sku_code', 'sub_assemblies', 'pieces']) expect(cols).not.toContain(gone);
+    expect(cols).toEqual(expect.arrayContaining(['code', 'barcode', 'seat_height_prices', 'default_variants']));
   });
 });

@@ -200,12 +200,12 @@ describe('sofa lines under hard binding', () => {
     expect(lineOf(sb).stock_qty_ready).toBe(0);
   });
 
-  test('a covering batch still wins and stamps allocated_batch_no', async () => {
-    const sb = world({ po_items: [] }, []);
-    sb.tables['v_inventory_lots_open'].push({
-      warehouse_id: WH, item_code: PIECE, variant_key: '', batch_no: 'PO-777',
+  test('a free covering batch of the same non-blank variant still wins and stamps allocated_batch_no', async () => {
+    const sb = world({ po_items: [], variants: { fabricCode: 'EZ-003' } }, []);
+    sb.tables['inventory_lots'] = [{
+      id: 'lot-777', company_id: 1, warehouse_id: WH, item_code: PIECE, variant_key: 'fabriccode=ez-003', batch_no: 'PO-777',
       qty_remaining: 1, received_at: '2026-08-10T00:00:00Z',
-    });
+    }];
 
     const res = await recomputeSoStockAllocation(sb);
 
@@ -215,9 +215,23 @@ describe('sofa lines under hard binding', () => {
     expect(lineOf(sb).stock_qty_ready).toBe(1);
     expect(lineOf(sb).allocated_batch_no).toBe('PO-777');
   });
+
+  test('a blank-variant sofa piece is never covered by a free batch (owner 2026-12-02)', async () => {
+    const sb = world({ po_items: [] }, []);
+    sb.tables['inventory_lots'] = [{
+      id: 'lot-777', company_id: 1, warehouse_id: WH, item_code: PIECE, variant_key: '', batch_no: 'PO-777',
+      qty_remaining: 1, received_at: '2026-08-10T00:00:00Z',
+    }];
+
+    const res = await recomputeSoStockAllocation(sb);
+
+    expect(res.ok).toBe(true);
+    expect(lineOf(sb).stock_status).toBe('PENDING');
+    expect(lineOf(sb).allocated_batch_no).toBeNull();
+  });
 });
 
-describe('a returned sofa set is stock for the next matching order', () => {
+describe('a returned sofa set is owed again to its order (owner 2026-12-04: returns follow the Houzs rule; supersedes 2990-0011)', () => {
   const VK = { fabricCode: 'EZ-003', seatHeight: '28', legHeight: '6"' };
   const line = (id: string, docNo: string, extra: Row = {}): Row => ({
     id, doc_no: docNo, item_code: PIECE, item_group: 'sofa', variants: VK, qty: 1,
@@ -229,7 +243,7 @@ describe('a returned sofa set is stock for the next matching order', () => {
     customer_delivery_date: delivery, company_id: 2, processing_date: '2026-06-17', proceeded_at: null,
   });
 
-  test('the returned order does not claim it back; the next order does', async () => {
+  test('the returned order, delivering earlier, takes the set back; the next order waits', async () => {
     const sb = fakeSb({
       stock_allocation_recompute_lock: [{ lock_key: 'GLOBAL', locked_by: null, locked_until: null }],
       mfg_sales_orders: [order('2990-SO-2606-001', '2026-07-19'), order('2990-SO-2611-001', '2026-12-01')],
@@ -256,8 +270,8 @@ describe('a returned sofa set is stock for the next matching order', () => {
 
     expect(res.ok).toBe(true);
     const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((r: Row) => r.id === id);
-    expect(byId('returned').allocated_batch_no).toBe(null);
-    expect(byId('next').stock_status).toBe('READY');
-    expect(byId('next').allocated_batch_no).toBe('2990-PO-2606-010');
+    expect(byId('returned').stock_status).toBe('READY');
+    expect(byId('returned').allocated_batch_no).toBe('2990-PO-2606-010');
+    expect(byId('next').stock_status).toBe('PENDING');
   });
 });

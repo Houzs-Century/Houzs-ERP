@@ -11,7 +11,7 @@
 
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
-import { scopeToCompany, type CompanyScopeCtx } from './companyScope';
+import { activeCompanyId, scopeToCompany, type CompanyScopeCtx } from './companyScope';
 import { lookupByIds, type ExportWindow } from './document-line-export';
 import { chunkIn } from './paginate-all';
 import { filterDoList, fromDoList, orderDoList, type DoListParams } from './do-list-read';
@@ -31,7 +31,7 @@ import type { DoBookHeader, DoListLine } from './do-line-export-columns';
    is read only for a finance viewer's Transport / Storage columns (HC-0151). */
 export const DO_LINE_READ_COLS =
   'id, delivery_order_id, line_no, created_at, item_code, description, description2, variants, notes, item_group, uom, ' +
-  'qty, m3_milli, line_delivery_date, so_item_id';
+  'qty, m3_milli, line_delivery_date, so_item_id, si:mfg_sales_order_items!so_item_id(doc_no, company_id)';
 
 type LineRow = {
   id: string;
@@ -49,6 +49,7 @@ type LineRow = {
   m3_milli: number | string | null;
   line_delivery_date: string | null;
   so_item_id: string | null;
+  si: { doc_no: string | null; company_id: number } | null;
   line_total_sen?: number | string | null;
 };
 
@@ -155,11 +156,9 @@ export async function attachDoLines(
     invoiceNos.set(l.do_item_id, (invoiceNos.get(l.do_item_id) ?? new Set()).add(si.invoice_number));
   }
 
-  const so = await lookupByIds<{ id: string; doc_no: string | null }>(
-    all.map((l) => l.so_item_id),
-    (batch, from, to) => scopeToCompany(sb.from('mfg_sales_order_items').select('id, doc_no'), c)
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
-  if (so.error) return { error: `sales order numbers: ${so.error}`, lineCount: 0 };
+  const companyId = activeCompanyId(c) ?? null;
+  const soDocOf = (l: LineRow): string | null =>
+    l.si && (companyId == null || Number(l.si.company_id) === Number(companyId)) ? text(l.si.doc_no) : null;
   type PoLine = { id: string; so_item_id: string | null; purchase_order_id: string | null };
   const soItemIds = [...new Set(all.map((l) => l.so_item_id).filter((x): x is string => !!x))];
   const poLines = await chunkIn<PoLine>(soItemIds, (batch, from, to) =>
@@ -233,7 +232,7 @@ export async function attachDoLines(
         invoiced_qty: p ? p.invoiced : null,
         returned_qty: p ? p.returned : null,
         uninvoiced_qty: p ? p.remaining : null,
-        so_doc_no: (l.so_item_id ? text(so.byId.get(l.so_item_id)?.doc_no) : null) ?? text(r.so_doc_no),
+        so_doc_no: soDocOf(l) ?? text(r.so_doc_no),
         invoice_nos: [...(invoiceNos.get(l.id) ?? [])].sort(),
         po_nos: l.so_item_id ? [...(poNosBySoItem.get(l.so_item_id) ?? [])].sort() : [],
         ...(opts.charges ? chargeAmounts(l) : {}),

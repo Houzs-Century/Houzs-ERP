@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { idempotentInit } from '../../../lib/idempotency';
-import { writeFailed, writeFailedAs, reportInBandFailure } from './mutation-error';
+import { writeFailed, writeFailedAs, reportInBandFailure, type InBandFailure } from './mutation-error';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 
 
@@ -116,6 +116,7 @@ export type StockAdjustmentLine = {
   qty: number;
   reason_code: string | null;
   notes: string | null;
+  rack_id?: string | null;
 };
 
 export type StockAdjustmentDoc = {
@@ -145,6 +146,7 @@ export type StockAdjustmentLineInput = {
   batchNo?: string | null;
   variantKey?: string | null;
   unitCostSen?: number;
+  rackId?: string | null;
 };
 
 export function useStockAdjustments(opts?: { warehouseId?: string; dateFrom?: string; dateTo?: string }) {
@@ -177,10 +179,11 @@ export function useStockAdjustment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { warehouseId: string; notes?: string; lines: StockAdjustmentLineInput[] }) =>
-      authedFetch<{ id: string; adjustmentNo: string }>(`/inventory/adjustments`, {
+      authedFetch<{ id: string; adjustmentNo: string } & InBandFailure>(`/inventory/adjustments`, {
         method: 'POST', body: JSON.stringify(body),
       }),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      reportInBandFailure('Adjustment saved, but the racks were not updated', data);
       void qc.invalidateQueries({ queryKey: ['inventory'] });
     },
   });
@@ -190,10 +193,11 @@ export function useUpdateStockAdjustment(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { notes?: string | null; lines?: StockAdjustmentLineInput[] }) =>
-      authedFetch<{ adjustment: Omit<StockAdjustmentDoc, 'lines'>; movedBuckets: number }>(`/inventory/adjustments/${id}`, {
+      authedFetch<{ adjustment: Omit<StockAdjustmentDoc, 'lines'>; movedBuckets: number } & InBandFailure>(`/inventory/adjustments/${id}`, {
         method: 'PATCH', body: JSON.stringify(body),
       }),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      reportInBandFailure('Adjustment saved, but the racks were not updated', data);
       void qc.invalidateQueries({ queryKey: ['inventory'] });
     },
   });
@@ -313,6 +317,7 @@ export type StockTransferItemInput = {
   variantKey?: string;
   qty: number;
   notes?: string;
+  rackId?: string | null;
 };
 
 export type CreateStockTransferInput = {
@@ -327,11 +332,12 @@ export function useCreateStockTransfer() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ idempotencyKey, ...body }: CreateStockTransferInput & { idempotencyKey?: string }) =>
-      authedFetch<{ id: string; transferNo: string }>(`/stock-transfers`,
+      authedFetch<{ id: string; transferNo: string } & InBandFailure>(`/stock-transfers`,
         idempotentInit(idempotencyKey, {
           method: 'POST', body: JSON.stringify(body),
         })),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      reportInBandFailure('Transfer saved, but the racks were not updated', data);
       qc.invalidateQueries({ queryKey: ['stock-transfers'] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
     },
@@ -348,10 +354,11 @@ export function useUpdateStockTransferNotes() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...body }: UpdateStockTransferNotesInput) =>
-      authedFetch<{ transfer: StockTransferRow }>(`/stock-transfers/${id}`, {
+      authedFetch<{ transfer: StockTransferRow } & InBandFailure>(`/stock-transfers/${id}`, {
         method: 'PATCH', body: JSON.stringify(body),
       }),
-    onSuccess: (_data, vars) => {
+    onSuccess: (data, vars) => {
+      reportInBandFailure('Transfer saved, but the racks were not updated', data);
       qc.invalidateQueries({ queryKey: ['stock-transfers'] });
       qc.invalidateQueries({ queryKey: ['stock-transfers', vars.id] });
     },
@@ -379,7 +386,7 @@ export function useCancelStockTransfer() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) =>
-      authedFetch<{ transfer: StockTransferRow; reversalErrors?: string[] }>(`/stock-transfers/${id}/cancel`, {
+      authedFetch<{ transfer: StockTransferRow } & InBandFailure>(`/stock-transfers/${id}/cancel`, {
         method: 'PATCH', body: '{}',
       }),
     onSuccess: (data, id) => {
@@ -481,7 +488,7 @@ export type StockTakeDetail = {
   take: StockTakeRow;
   lines: StockTakeLine[];
   adjustments?: StockTakeAdjustment[];
-  /* The formal Stock Adjustment document this take booked (owner 2026-11-20) —
+  /* The formal Stock Adjustment document this take booked (owner 2026-11-20) â€”
      the take links to it instead of a stock card. Null for a take posted before
      this feature (or until a backfill mints one). */
   adjustment?: { id: string; adjustment_no: string } | null;
@@ -576,7 +583,7 @@ export function useUpdateStockTakeLines() {
 
 /* Post result. A within-limit count (or any supervisor post) books immediately
    and carries `movementsWritten`. A non-supervisor's over-limit count instead
-   comes back with `pendingApproval: true` and the breached `itemCodes` — no
+   comes back with `pendingApproval: true` and the breached `itemCodes` â€” no
    stock moved; a supervisor must /approve it (owner 2026-11-20). */
 export type PostStockTakeResult = {
   take: StockTakeRow;
@@ -664,7 +671,7 @@ export function useCancelStockTake() {
   });
 }
 
-/* Reopen a CANCELLED take → OPEN, re-snapshotting its lines to current stock
+/* Reopen a CANCELLED take â†’ OPEN, re-snapshotting its lines to current stock
    (owner 2026-11-23). `lineCount` is how many lines the fresh snapshot holds. */
 export function useReopenStockTake() {
   const qc = useQueryClient();

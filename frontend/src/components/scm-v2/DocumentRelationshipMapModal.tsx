@@ -259,6 +259,7 @@ export function DocumentRelationshipMapModal({
   const x0 = 12;
   const xStep = 176;
   const twoChain = nodes.length >= 7;
+  const oneRow = nodes.length <= 3;
   const positions = twoChain
     ? [
         { left: x0 + xStep * 0, top: row1Top },
@@ -380,12 +381,14 @@ export function DocumentRelationshipMapModal({
         <span className="absolute left-3 top-2 font-mono text-[9px] font-semibold uppercase tracking-brand text-ink-muted">
           {rowLabels?.primary ?? (twoChain ? "Sales chain" : "Upstream")}
         </span>
-        <span
-          className="absolute font-mono text-[9px] font-semibold uppercase tracking-brand text-ink-muted"
-          style={twoChain ? { left: x0 + xStep, top: 168 } : { left: 360, top: 168 }}
-        >
-          {rowLabels?.secondary ?? (twoChain ? "Purchase chain" : "Generated after delivery")}
-        </span>
+        {!oneRow && (
+          <span
+            className="absolute font-mono text-[9px] font-semibold uppercase tracking-brand text-ink-muted"
+            style={twoChain ? { left: x0 + xStep, top: 168 } : { left: 360, top: 168 }}
+          >
+            {rowLabels?.secondary ?? (twoChain ? "Purchase chain" : "Generated after delivery")}
+          </span>
+        )}
 
         <svg
           width="100%"
@@ -427,7 +430,7 @@ export function DocumentRelationshipMapModal({
               markerEnd="url(#arrowP)"
             />
           )}
-          <line
+          {!oneRow && <line
             x1={x0 + xStep * (twoChain ? 1 : 2) + 74}
             y1={row1Top + 88}
             x2={x0 + xStep * (twoChain ? 1 : 2) + 74}
@@ -440,7 +443,7 @@ export function DocumentRelationshipMapModal({
             style={twoChain && pairingKind ? { pointerEvents: "stroke" } : undefined}
           >
             {twoChain && pairingKind && <title>{pairingTitle}</title>}
-          </line>
+          </line>}
           {twoChain && (
             <line
               x1={x0 + xStep + 148}
@@ -453,7 +456,7 @@ export function DocumentRelationshipMapModal({
               markerEnd="url(#arrowM)"
             />
           )}
-          <line
+          {!oneRow && <line
             x1={x0 + xStep * 2 + 148}
             y1={row2Top + 40}
             x2={x0 + xStep * 3}
@@ -462,7 +465,7 @@ export function DocumentRelationshipMapModal({
             strokeWidth="2"
             strokeDasharray={anchoredDash}
             markerEnd="url(#arrowM)"
-          />
+          />}
           <defs>
             <marker
               id="arrowP"

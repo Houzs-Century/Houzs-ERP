@@ -47,6 +47,7 @@
 //   DELETE /stock-takes/:id            — OPEN only
 // ----------------------------------------------------------------------------
 
+import { poOfBatch, stampsDocBatch } from '../lib/stock-source-doc';
 import { yymmFor } from '../../services/documentRefs';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { Hono } from 'hono';
@@ -56,6 +57,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry, docMonthTag } from '../lib/doc-
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
+import { badgeCountViaSql, countSql, statusCountSql } from '../lib/badge-counts-sql';
 import { assertWarehouseInCompany } from '../lib/ref-in-company';
 import { recordEntityAudit, compactChanges, fieldChange, statusChange, assertAuditWritable, auditUnavailableBody, type FieldChange } from '../lib/entity-audit';
 import { resolveForcedUnitCostSen, type LotCostRow } from '../shared';
@@ -328,8 +330,8 @@ const lineLotFacts = async (
     for (const lot of bucket) {
       const qty = Number(lot.qty_remaining ?? 0);
       if (qty <= 0) continue;
-      const po = lot.batch_no?.trim()
-        || ((lot.source_doc_type ?? '').toUpperCase() === 'GRN' && lot.source_doc_id ? poByGrn.get(lot.source_doc_id) : undefined);
+      const po = poOfBatch(lot.batch_no)
+        || (!lot.batch_no && (lot.source_doc_type ?? '').toUpperCase() === 'GRN' && lot.source_doc_id ? poByGrn.get(lot.source_doc_id) : undefined);
       if (po) qtyByPo.set(po, (qtyByPo.get(po) ?? 0) + qty);
     }
     posByKey.set(key, [...qtyByPo].map(([po, qty]) => ({ po, qty })).sort((a, b) => a.po.localeCompare(b.po)));
@@ -342,6 +344,8 @@ export const pendingApprovalCountHandler = async (c: any) => {
   if (!hasHouzsPerm(c, SUPERVISE_PERM)) return c.json({ count: 0 });
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json({ count: 0 });
+  const viaSql = await badgeCountViaSql(c, (sql, id) => countSql(sql, statusCountSql('stock_takes', 'PENDING_APPROVAL'), id));
+  if (viaSql != null) return c.json({ count: viaSql });
   const { count, error } = await scopeToCompany(
     c.get('supabase').from('stock_takes').select('id', { count: 'exact', head: true }).eq('status', 'PENDING_APPROVAL'),
     c,
@@ -739,7 +743,7 @@ export const stockTakeBucketOptionsHandler = async (c: any) => {
   const { data: bal, error } = await paginateAll((pFrom, pTo) => scopeToCompany(
     sb.from('inventory_balances').select('warehouse_id, variant_key, qty').eq('item_code', itemCode),
     c,
-  ).range(pFrom, pTo));
+  ).order('warehouse_id').order('variant_key').order('company_id').range(pFrom, pTo));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const here = new Map<string, number>();
   const known = new Set<string>();
@@ -1298,6 +1302,7 @@ const computeStockTakePosting = async (
       variant_key:     p.variantKey,
       qty:             p.adjustment,
       unit_cost_sen:   unitCostSen,
+      batch_no:        p.adjustment > 0 && stampsDocBatch(activeCompanyId(c) ?? null) ? header.take_no : null,
       source_doc_type: 'STOCK_TAKE',
       source_doc_id:   header.id,
       source_doc_no:   header.take_no,
@@ -1352,6 +1357,7 @@ const createMirrorAdjustment = async (
       item_code:     r.item_code,
       product_name:  r.product_name ?? null,
       variant_key:   r.variant_key ?? '',
+      batch_no:      r.batch_no ?? null,
       qty:           r.qty,
       unit_cost_sen: r.unit_cost_sen ?? null,
       reason_code:   'COUNT',

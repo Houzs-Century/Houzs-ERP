@@ -38,6 +38,8 @@ export interface SoDateGuardInput {
    * the server's 403 rather than wrongly blocking a holder.
    */
   canRemoveProcessingDate?: boolean;
+  /** A live PO holds the order: clearing the Processing Date is an amendment (owner 2026-12-04). */
+  processingDatePoLocked?: boolean;
 }
 
 const unchanged = (v: string, original: string | undefined): boolean =>
@@ -58,6 +60,12 @@ export function soDateGuardError(i: SoDateGuardInput): SoFormError | null {
   const d = i.deliveryDate.trim();
   const hasP = p !== "";
   const hasD = d !== "";
+  if (!hasP && (i.originalProcessingDate ?? "").trim() !== "" && i.processingDatePoLocked === true) {
+    return {
+      title: "This order already has a Purchase Order.",
+      body: "Removing the Processing Date needs an amendment the Purchaser approves.",
+    };
+  }
   if (
     !hasP &&
     (i.originalProcessingDate ?? "").trim() !== "" &&

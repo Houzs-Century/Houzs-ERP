@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { assignRouteColors, routeColorFor, FLEET_ROUTE_COLORS } from './fleet-colors';
+import { assignRouteColors, routeColorAt, routeColorFor, FLEET_ROUTE_COLORS } from './fleet-colors';
 
 describe('assignRouteColors', () => {
   test('assigns palette colours in order, one per trip', () => {
@@ -14,12 +14,18 @@ describe('assignRouteColors', () => {
     expect([...assignRouteColors(ids)]).toEqual([...assignRouteColors(ids)]);
   });
 
-  test('cycles the palette when there are more trips than colours', () => {
-    const ids = Array.from({ length: FLEET_ROUTE_COLORS.length + 2 }, (_, i) => `t${i}`);
-    const c = assignRouteColors(ids);
-    expect(c.get('t0')).toBe(FLEET_ROUTE_COLORS[0]);
-    expect(c.get(`t${FLEET_ROUTE_COLORS.length}`)).toBe(FLEET_ROUTE_COLORS[0]);
-    expect(c.get(`t${FLEET_ROUTE_COLORS.length + 1}`)).toBe(FLEET_ROUTE_COLORS[1]);
+  test('never reuses a colour, past the palette too', () => {
+    const ids = Array.from({ length: 5000 }, (_, i) => `t${i}`);
+    const colors = [...assignRouteColors(ids).values()];
+    expect(new Set(colors).size).toBe(ids.length);
+    expect(colors.every((c) => /^#[0-9a-f]{6}$/.test(c))).toBe(true);
+    expect(colors[FLEET_ROUTE_COLORS.length]).not.toBe(FLEET_ROUTE_COLORS[0]);
+  });
+
+  test('routeColorAt matches the palette first, then stays distinct', () => {
+    expect(routeColorAt(0)).toBe(FLEET_ROUTE_COLORS[0]);
+    const seen = new Set(Array.from({ length: 200 }, (_, i) => routeColorAt(i)));
+    expect(seen.size).toBe(200);
   });
 
   test('a duplicate id keeps its first colour and does not consume a slot', () => {

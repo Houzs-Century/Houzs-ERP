@@ -33,6 +33,7 @@
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanySql, scopeToCompany, activeCompanyId, requireActiveCompanyId } from '../lib/companyScope';
+import { badgeCountViaSql, countSql } from '../lib/badge-counts-sql';
 import { todayMyt } from '../lib/my-time';
 import {
   editFairKeyerId,
@@ -47,7 +48,7 @@ import {
 } from '../lib/fair-binding';
 import { allFairOptions, buildFairOptions, companyUsesKeyerFair, editFairPick, fairMissingMessage, isPickableFair } from '../lib/fair-options';
 import { deriveHeaderBrandingFromLines, loadHeaderBrandList } from '../lib/derive-line-branding';
-import { countFairPending, loadFairPending } from '../lib/fair-pending';
+import { countFairPending, FAIR_PENDING_COUNT_SQL, loadFairPending } from '../lib/fair-pending';
 import { loadFairPutAside, NOT_PUT_ASIDE, setFairPutAside } from '../lib/fair-put-aside';
 import { loadFairChecks } from '../lib/fair-checks';
 import { fairStateOf, recordFairChange } from '../lib/fair-audit';
@@ -269,6 +270,8 @@ mfgSoFairs.post('/:docNo/fair-put-aside', async (c) => {
  * an error, never 0: the badge then shows nothing rather than "all settled".
  */
 mfgSoFairs.get('/fair-pending/count', async (c) => {
+  const viaSql = await badgeCountViaSql(c, (sql, co) => countSql(sql, FAIR_PENDING_COUNT_SQL, co));
+  if (viaSql != null) return c.json({ count: viaSql });
   try {
     const res = await countFairPending(c.get('supabase'), (q) => scopeToCompany(q, c));
     if (!res.ok) return c.json({ error: 'fair_pending_count_failed' }, 500);

@@ -4,8 +4,16 @@
    (他 50% 以下的我也需要知道); BALANCE: of those orders already delivered, how
    much of the balance after deposit has come in. "Collected" is read from the
    payments recorded on the order — the SO's own balance columns are not
-   maintained — so a deposit topped up later, or paid in several pieces,
-   counts whenever it was paid. GET /accounting/reports/collection; see
+   maintained. Deposit or balance is the Cash Flow's rule (acc/order-payment-kind;
+   owner 2026-12-04, Collection follows the Cash Flow), read over every payment
+   on the order whatever its date: the payment that pays the order up on a later
+   day than its first payment is balance, every other one deposit. The deposit
+   mark on a payment is not read — only the payments keyed with the order carry
+   it, so money paid later counted as balance however little of the order it
+   covered. Each salesman's deposit is also split by the method it came in by,
+   with what the card money cost (owner 2026-12-04: 点开 sales person 看到他们用
+   什么方式收钱，然后点开那个方式才看到订单; 也要能看到 charges), built in
+   scm/lib/collection-deposit-methods. GET /accounting/reports/collection; see
    accounting.md (docs/bugs/0825). */
 
 import type { Context } from 'hono';
@@ -14,7 +22,13 @@ import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { paginateAll } from '../lib/paginate-all';
 import { absorbsOrderDeposit } from '../lib/si-order-deposit';
+import { paymentKinds } from '../../acc/order-payment-kind';
 import { SO_DELIVERED_OR_BEYOND, SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
+import { readPaymentCharges } from '../lib/payment-charges-read';
+import {
+  depositCharges, depositMethods, depositPieces, methodNames,
+  type DepositMethodRow, type DepositPaymentFact, type DepositPiece, type MethodOption,
+} from '../lib/collection-deposit-methods';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 const requirePerm = (c: Ctx): boolean => hasHouzsPerm(c, 'scm.payment_voucher.post');
@@ -37,7 +51,10 @@ type SoRow = {
   doc_no: string; so_date: string; status: string; debtor_name: string | null;
   local_total_sen: number | null; salesperson_id: string | null; agent: string | null;
 };
-type PayRow = { so_doc_no: string; amount_sen: number | null; is_deposit: boolean | null };
+type PayRow = {
+  id: string | number; so_doc_no: string; amount_sen: number | null; paid_at: string | null; created_at: string | null;
+  method: string | null; merchant_provider: string | null; installment_months: number | null; online_type: string | null;
+};
 
 export type CollectionOrder = {
   docNo: string; soDate: string; status: string; customer: string | null;
@@ -49,6 +66,8 @@ export type CollectionRow = {
   salespersonId: string | null; salesperson: string;
   orders: number; totalSen: number; depositSen: number; depositPct: number; belowCount: number;
   delivered: { orders: number; totalSen: number; billedSen: number; depositSen: number; balanceDueSen: number; balancePaidSen: number; balancePct: number; outstandingSen: number };
+  chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
+  methods: DepositMethodRow[];
   sos: CollectionOrder[];
 };
 
@@ -80,21 +99,46 @@ export const collectionReport = async (c: Ctx): Promise<Response> => {
     .filter((s) => !NOT_AN_ORDER.has(String(s.status)))
     .filter((s) => onlySalesperson == null || String(s.salesperson_id ?? '') === onlySalesperson);
 
-  const paid = new Map<string, { deposit: number; balance: number }>();
   const docs = orders.map((s) => s.doc_no);
+  const payRows: PayRow[] = [];
   for (let i = 0; i < docs.length; i += 150) {
     const chunk = docs.slice(i, i + 150);
     const pays = await paginateAll<PayRow>((f, t) =>
       sb.from('mfg_sales_order_payments')
-        .select('so_doc_no, amount_sen, is_deposit')
+        .select('id, so_doc_no, amount_sen, paid_at, created_at, method, merchant_provider, installment_months, online_type')
         .eq('company_id', companyId).in('so_doc_no', chunk)
         .order('id').range(f, t));
     if (pays.error) return c.json({ error: 'load_failed', reason: String((pays.error as { message?: string }).message ?? pays.error) }, 500);
-    for (const p of (pays.data ?? []) as PayRow[]) {
-      const at = paid.get(p.so_doc_no) ?? { deposit: 0, balance: 0 };
-      if (p.is_deposit === true) at.deposit += Number(p.amount_sen ?? 0); else at.balance += Number(p.amount_sen ?? 0);
-      paid.set(p.so_doc_no, at);
-    }
+    for (const p of (pays.data ?? []) as PayRow[]) payRows.push(p);
+  }
+  const kindOf = paymentKinds({
+    orders: orders.map((s) => ({ doc_no: s.doc_no, local_total_sen: s.local_total_sen })),
+    payments: payRows.map((p) => ({ id: String(p.id), so_doc_no: p.so_doc_no, amount_sen: Number(p.amount_sen ?? 0), paid_at: p.paid_at, created_at: p.created_at })),
+  });
+  const paid = new Map<string, { deposit: number; balance: number }>();
+  for (const p of payRows) {
+    const at = paid.get(p.so_doc_no) ?? { deposit: 0, balance: 0 };
+    if (kindOf.get(String(p.id)) === 'BAL') at.balance += Number(p.amount_sen ?? 0); else at.deposit += Number(p.amount_sen ?? 0);
+    paid.set(p.so_doc_no, at);
+  }
+
+  const depositFacts: DepositPaymentFact[] = payRows.filter((p) => kindOf.get(String(p.id)) !== 'BAL').map((p) => ({
+    id: String(p.id), docNo: p.so_doc_no, amountSen: Number(p.amount_sen ?? 0), method: String(p.method ?? ''),
+    provider: p.merchant_provider, months: p.installment_months, onlineType: p.online_type,
+  }));
+  const charged = await readPaymentCharges(sb, companyId, depositFacts.map((p) => p.id));
+  if (!charged.ok) {
+    return c.json({ error: 'load_failed', reason: `${charged.what}: ${String((charged.error as { message?: string } | null)?.message ?? charged.error)}` }, 500);
+  }
+  const { data: methodRows, error: methodErr } = await sb.from('so_dropdown_options')
+    .select('value, label, sort_order').eq('company_id', companyId).eq('category', 'payment_method');
+  if (methodErr) return c.json({ error: 'load_failed', reason: methodErr.message }, 500);
+  const names = methodNames((Array.isArray(methodRows) ? methodRows : []) as MethodOption[]);
+  const piecesOf = new Map<string, DepositPiece[]>();
+  for (const piece of depositPieces(depositFacts, charged.charges, names.labelOf)) {
+    const list = piecesOf.get(piece.docNo) ?? [];
+    list.push(piece);
+    piecesOf.set(piece.docNo, list);
   }
 
   const invoiceOf = new Map<string, { number: string; totalSen: number }>();
@@ -163,6 +207,8 @@ export const collectionReport = async (c: Ctx): Promise<Response> => {
         orders: dl.length, totalSen: sum(dl, (o) => o.totalSen), billedSen: sum(dl, (o) => o.billedSen), depositSen: sum(dl, (o) => o.depositSen),
         balanceDueSen: dlDue, balancePaidSen: dlPaid, balancePct: pct(dlPaid, dlDue), outstandingSen: sum(dl, (o) => o.outstandingSen),
       },
+      ...depositCharges(sos, piecesOf, depositSen),
+      methods: depositMethods(sos, piecesOf, names),
       sos,
     };
   };
@@ -170,5 +216,5 @@ export const collectionReport = async (c: Ctx): Promise<Response> => {
     .map((g) => rowOf(g.id, g.name, g.sos))
     .sort((a, b) => b.totalSen - a.totalSen || a.salesperson.localeCompare(b.salesperson));
   const totals = rowOf(null, 'Total', perOrder);
-  return c.json({ from, to, thresholdPct, rows, totals: { ...totals, sos: [] } });
+  return c.json({ from, to, thresholdPct, rows, totals: { ...totals, methods: [], sos: [] } });
 };

@@ -3,6 +3,7 @@ import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
+import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS } from '../lib/consignment-audit';
 import type { Env, Variables } from '../env';
 import { qtyCapRefusal } from '../lib/qty-cap';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
@@ -30,6 +31,7 @@ import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 
 export const purchaseConsignmentReceives = new Hono<{ Bindings: Env; Variables: Variables }>();
 purchaseConsignmentReceives.use('*', supabaseAuth);
+purchaseConsignmentReceives.use('*', consignmentAudit(CONSIGNMENT_AUDIT_SPECS.PC_RECEIVE));
 
 /* The IN cost for a consignment-receive line, in tiers (owner 2026-08-20). A
  * consignment receive is legitimately 0-priced (the supplier still owns the

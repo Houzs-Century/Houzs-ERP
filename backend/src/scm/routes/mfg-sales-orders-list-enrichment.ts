@@ -15,7 +15,7 @@ import { effectiveLineStockStatus, type LiveStockState } from '../lib/so-line-ef
 import { loadNonSellingWarehouses, nonSellingWarehouseNotice } from '../lib/non-selling-warehouse';
 import { isHardBoundLine } from '../lib/so-stock-allocation';
 import { isServiceLine } from '../shared/service-sku';
-import { soDeliverableRemaining } from './delivery-orders-mfg';
+import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { normCategory } from '../lib/so-readiness';
 import { chunkIn } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
@@ -112,7 +112,7 @@ mfgSalesOrdersListEnrichment.get('/list-mrp-enrichment', async (c) => {
     }
   }
 
-  const deliverableProm = eager(soDeliverableRemaining(sb, visibleDocNos));
+  const deliverableProm = eager(soDeliveredCounts(sb, visibleDocNos));
 
   const categoryByCode = new Map<string, string>();
   {

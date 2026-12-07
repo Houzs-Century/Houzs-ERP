@@ -1,4 +1,5 @@
 ﻿
+import type { SourceChain } from '../../lib/sourceChain';
 import {
   forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
   type CSSProperties,
@@ -352,7 +353,8 @@ type SoItem = {
   /* Shipped from a PO-less stock ADJUSTMENT lot (free gift / add-back) —
      rendered as "STOCK ADJ", never a blank (owner 2026-08-01). */
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment' }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment'; doc?: string | null }>;
+  source_chains?: SourceChain[];
   stock_state?: 'stock' | 'po' | 'shortage' | null;
 };
 
@@ -1878,6 +1880,7 @@ export const SalesOrderDetail = () => {
                          every surface). */
                       const hasTrace = (it.shipped_source_pos?.length ?? 0) > 0
                         || it.shipped_source_adj
+                        || (it.source_chains?.length ?? 0) > 0
                         || (it.ready_source_pos?.length ?? 0) > 0
                         || Boolean(it.coverage_po);
                       const coverage = hasTrace
@@ -2420,6 +2423,8 @@ const CustomerCardInner = forwardRef<CustomerCardHandle, CustomerCardProps>(({
     originalProcessing !== '' && originalProcessing < today && !amendmentMode &&
     !canRemoveProcessingDate;
   const processingPoLocked = originalProcessing !== '' && header.processing_date_po_locked === true && !canOverridePoProcessingDate;
+  /* Owner 2026-12-04: before the lock anyone clears the date pair directly; a live PO makes the clear an amendment for everyone. */
+  const canClearProcessingDate = header.processing_date_po_locked !== true && (canRemoveProcessingDate || originalProcessing === '' || originalProcessing >= today);
 
   /* Owner 2026-07-05 — the SO PROCESS lock fires only once the SO has a
      Processing Date (which IS what being proceeded means) AND that day has
@@ -2465,7 +2470,8 @@ const CustomerCardInner = forwardRef<CustomerCardHandle, CustomerCardProps>(({
       originalProcessingDate: originalProcessing,
       originalDeliveryDate: originalDelivery,
       // In amendment mode the removal is a REQUEST the Purchaser signs (owner 2026-09-30), not a direct write.
-      canRemoveProcessingDate: canRemoveProcessingDate || amendmentMode,
+      canRemoveProcessingDate: canClearProcessingDate || amendmentMode,
+      processingDatePoLocked: header.processing_date_po_locked === true && !amendmentMode,
     });
     return err ? soErrorText(err) : null;
   };
@@ -2709,7 +2715,7 @@ const CustomerCardInner = forwardRef<CustomerCardHandle, CustomerCardProps>(({
                 onChange={(iso) => set('processingDate', iso)}
                 style={datesXor && !form.processingDate ? { borderColor: 'var(--c-festive-b, #B8331F)' } : undefined}
               />
-              <RequestProcessingDateRemoval docNo={header.doc_no} surface="desktop" hint={originalProcessing !== '' && !inputsDisabled && !processingLocked && !canRemoveProcessingDate && !amendmentMode} show={originalProcessing !== '' && !locked && !processingLocked && !processingPoLocked && !canRemoveProcessingDate && !amendmentMode} />
+              <RequestProcessingDateRemoval docNo={header.doc_no} surface="desktop" hint={originalProcessing !== '' && !inputsDisabled && !processingLocked && !canClearProcessingDate && !amendmentMode} show={originalProcessing !== '' && !locked && !processingLocked && !processingPoLocked && !canClearProcessingDate && !amendmentMode} />
               {processingPoLocked && !scheduleDisabled && (
                 <span style={{ fontSize: 'var(--fs-11)', color: 'var(--fg-muted)', marginTop: 2 }}>Has a Purchase Order — only a Purchaser can change this date.</span>
               )}

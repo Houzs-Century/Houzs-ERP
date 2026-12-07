@@ -50,7 +50,7 @@ export type PackItemRow = {
   description2: string | null;
   so_item_id: string | null;
   committed_po_batch_no: string | null;
-  worked: { pos: string[]; racks: string[] } | null;
+  worked: { pos: string[]; racks: string[]; rack_suggested: boolean } | null;
 };
 
 /** The sales-order line a DO line was cut from: its position on the SO. */
@@ -144,14 +144,15 @@ export type AssembleInput = {
 
 /* Rack (owner 2026-11-28): the rack(s) locked at dispatch, else the operator's pick, else the
    rack(s) worked out the way the DO detail works them out (the rack this DO left, else the GRN
-   rack of the line's source PO). */
+   rack of the line's source PO, else one suggested rack marked "(suggested)"). */
 function packRack(it: PackItemRow, rackById: Map<string, string>): { rack: string | null; rack_locked: boolean } {
   const locked: string | null = stampRackLabel(it.shipped_from, it.item_code ?? null);
   if (locked) return { rack: locked, rack_locked: true };
   const picked = it.rack_id ? rackById.get(String(it.rack_id)) ?? null : null;
   if (picked) return { rack: picked, rack_locked: false };
   const worked = [...new Set(it.worked?.racks ?? [])];
-  return { rack: worked.length > 0 ? worked.join(', ') : null, rack_locked: false };
+  if (worked.length === 0) return { rack: null, rack_locked: false };
+  return { rack: it.worked?.rack_suggested ? `${worked.join(', ')} (suggested)` : worked.join(', '), rack_locked: false };
 }
 
 /* PO (owner 2026-11-27, 2026-11-28): the stamp's POs when the line was locked at dispatch (the

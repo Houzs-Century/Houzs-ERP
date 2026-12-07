@@ -32,8 +32,14 @@ const diningSku = (): MrpResponse['skus'] => [{
 let mrpData: MrpResponse;
 let lastCategory: string | null | undefined;
 
+vi.mock('../../vendor/scm/lib/mrp-transfer-queries', () => ({
+  useMrpTransferSuggestions: () => ({ data: { enabled: false, skus: [], sofaSets: [] } }),
+  useApproveMrpTransfers: () => ({ mutate: () => undefined, isPending: false }),
+}));
 vi.mock('../../vendor/scm/lib/mrp-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/mrp-queries')>()),
+  useMrpSupplierPicks: () => ({ data: {}, isSuccess: true, isError: false }),
+  useSaveMrpSupplierPick: () => ({ mutate: () => {} }),
   useMrp: (args: { category: string }) => {
     lastCategory = args.category;
     return { data: mrpData, isLoading: false, isError: false, error: null, refetch: () => {} };

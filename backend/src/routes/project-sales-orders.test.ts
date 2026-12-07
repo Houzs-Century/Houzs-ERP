@@ -62,6 +62,7 @@ const TABLES: Record<string, Row[]> = {
     { id: 'p1', company_id: 1, so_doc_no: 'HC-SO-000001', amount_sen: 200000, is_deposit: true },
     { id: 'p2', company_id: 1, so_doc_no: 'HC-SO-000001', amount_sen: 50000, is_deposit: false },
     { id: 'p3', company_id: 2, so_doc_no: 'HC-SO-000001', amount_sen: 999900, is_deposit: false },
+    { id: 'p4', company_id: 1, so_doc_no: 'HC-SO-000002', amount_sen: 100000, is_deposit: true },
   ],
   staff: [
     { id: 'staff-a', name: 'Anthony' },

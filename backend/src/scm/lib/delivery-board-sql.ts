@@ -17,9 +17,24 @@ import type { Env, Variables } from '../env';
 
 type BoardCtx = Context<{ Bindings: Env; Variables: Variables }>;
 
-const SO_COLS = 'doc_no, company_id, debtor_code, debtor_name, phone, branding, status, delivery_state, agent, salesperson_id, venue, customer_state, customer_country, customer_delivery_date, sales_exemption_expiry, amend_date_from_customer, amended_delivery_date, amend_reason, amend_reason_from_customer, processing_date, so_date, address1, address2, postcode, building_type, local_total_sen, balance_sen, possession_date, house_type, replacement_disposal, referral, ref, customer_so_no, delivery_message_status, disposal_request, dp_remark, linked_ac_docno';
-const DO_COLS = 'id, do_number, so_doc_no, status, driver_id, driver_name, vehicle, delivery_state, customer_delivery_date, do_date, delivered_at, pod_r2_key, pod_lat, time_range, time_confirmed, arrival_at, departure_at, shipout_date, customer_delivered_date, eta_arriving_port, delivery_substatus, arrives_em_warehouse_date, em_delivery_status, consignment_no, vessel_voyage, etd_port_klang, bs_delivery_date, esb_remarks, bs_remarks, ctn, em_delivered_date, created_at';
+export const SO_LIST = ['doc_no', 'company_id', 'debtor_code', 'debtor_name', 'phone', 'status', 'delivery_state', 'agent', 'salesperson_id', 'venue', 'customer_state', 'customer_country', 'customer_delivery_date', 'sales_exemption_expiry', 'amend_date_from_customer', 'amended_delivery_date', 'amend_reason', 'amend_reason_from_customer', 'processing_date', 'so_date', 'address1', 'address2', 'postcode', 'building_type', 'local_total_sen', 'balance_sen', 'possession_date', 'house_type', 'replacement_disposal', 'referral', 'ref', 'customer_so_no', 'delivery_message_status', 'disposal_request', 'dp_remark', 'linked_ac_docno'] as const;
+const DO_LIST = ['id', 'do_number', 'so_doc_no', 'status', 'driver_id', 'driver_name', 'vehicle', 'do_date', 'delivered_at', 'pod_r2_key', 'pod_lat', 'time_range', 'time_confirmed', 'arrival_at', 'departure_at', 'shipout_date', 'customer_delivered_date', 'eta_arriving_port', 'delivery_substatus', 'arrives_em_warehouse_date', 'em_delivery_status', 'consignment_no', 'vessel_voyage', 'etd_port_klang', 'bs_delivery_date', 'esb_remarks', 'bs_remarks', 'ctn', 'em_delivered_date'] as const;
+const ITEM_LIST = ['id', 'doc_no', 'item_group', 'item_code', 'stock_status', 'warehouse_id', 'branding', 'qty'] as const;
+const LINKED_LIST = ['id', 'so_item_id', 'qty', 'parent_status', 'has_parent'] as const;
+const PO_NOS_LIST = ['cid', 'doc_no', 'po_id', 'po_number', 'status'] as const;
+const CREW_LIST = ['do_id', 'driver_1_id', 'driver_2_id', 'helper_1_id', 'helper_2_id', 'driver_1_name', 'driver_1_ic', 'driver_1_contact', 'driver_2_name', 'helper_1_name', 'helper_2_name', 'lorry_plate'] as const;
+export const DELIVERED_KEEP = new Set(['doc_no', 'company_id', 'status', 'customer_state', 'customer_country', 'customer_delivery_date', 'processing_date']);
+
+const asArray = (cols: readonly string[], alias: string) => `json_build_array(${cols.map((c) => `${alias}.${c}`).join(', ')})`;
+/** Rebuilds the objects row_to_json would have sent from asArray's positional rows (key names were ~60% of the board's pooler egress, 3 Dec 2026). */
+export function fromArrays<T>(cols: readonly string[], rows: unknown[][]): T[] {
+  return rows.map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])) as T);
+}
+
+const SO_COLS = SO_LIST.join(', ');
+const DO_COLS = [...DO_LIST, 'created_at'].join(', ');
 const EFF = 'coalesce(amended_delivery_date, customer_delivery_date)';
+const DELIVERED_HEAD = `json_build_array(${SO_LIST.map((c) => (DELIVERED_KEEP.has(c) ? `so.${c}` : 'NULL')).join(', ')})`;
 export const BOARD_HEAD_SQL = `
 WITH so AS (
   SELECT ${SO_COLS}
@@ -34,7 +49,8 @@ SELECT
   (SELECT coalesce(json_agg(r ORDER BY r.sort_order, r.code), '[]'::json) FROM (SELECT id, code, name, sort_order, active FROM scm.delivery_planning_regions) r) AS regions,
   (SELECT coalesce(json_agg(m), '[]'::json) FROM (SELECT state_key, country, region_id FROM scm.state_delivery_regions) m) AS state_map,
   (SELECT coalesce(json_agg(w), '[]'::json) FROM (SELECT id, code, name FROM scm.warehouses) w) AS warehouses,
-  (SELECT coalesce(json_agg(so ORDER BY so.customer_delivery_date ASC NULLS LAST, so.doc_no), '[]'::json) FROM so) AS so`;
+  (SELECT coalesce(json_agg(CASE WHEN $6::boolean AND upper(so.status::text) = 'DELIVERED' THEN ${DELIVERED_HEAD} ELSE ${asArray(SO_LIST, 'so')} END
+     ORDER BY so.customer_delivery_date ASC NULLS LAST, so.doc_no), '[]'::json) FROM so) AS so`;
 
 export const BOARD_DATA_SQL = `
 WITH docs AS (SELECT DISTINCT d AS doc_no FROM jsonb_array_elements_text($1::text::jsonb) d),
@@ -84,24 +100,24 @@ po_nos AS (
    WHERE $2::boolean
 )
 SELECT
-  (SELECT coalesce(json_agg(t ORDER BY t.doc_no, t.line_no ASC NULLS LAST, t.created_at, t.id), '[]'::json) FROM items t) AS items,
+  (SELECT coalesce(json_agg(${asArray(ITEM_LIST, 't')} ORDER BY t.doc_no, t.line_no ASC NULLS LAST, t.created_at, t.id), '[]'::json) FROM items t) AS items,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (
      SELECT code, category, branding FROM scm.mfg_products
       WHERE code IN (SELECT item_code FROM items WHERE item_code IS NOT NULL)
         AND CASE $3::text WHEN 'company' THEN company_id = $4::bigint WHEN 'none' THEN false ELSE true END) t) AS products,
-  (SELECT coalesce(json_agg(t ORDER BY t.created_at, t.id), '[]'::json) FROM dos t) AS dos,
-  (SELECT coalesce(json_agg(t), '[]'::json) FROM linked t) AS linked,
+  (SELECT coalesce(json_agg(${asArray(DO_LIST, 't')} ORDER BY t.created_at, t.id), '[]'::json) FROM dos t) AS dos,
+  (SELECT coalesce(json_agg(${asArray(LINKED_LIST, 't')}), '[]'::json) FROM linked t) AS linked,
   (SELECT coalesce(json_agg(t ORDER BY t.id), '[]'::json) FROM unlinked t) AS unlinked,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM rets t) AS rets,
   (SELECT coalesce(json_agg(t ORDER BY t.do_id), '[]'::json) FROM stops t) AS stops,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (SELECT id, trip_no, trip_date, status FROM scm.trips WHERE id IN (SELECT trip_id FROM stops)) t) AS trips,
-  (SELECT coalesce(json_agg(t), '[]'::json) FROM (
-     SELECT do_id, driver_1_id, driver_2_id, helper_1_id, helper_2_id, driver_1_name, driver_1_ic, driver_1_contact, driver_2_name, helper_1_name, helper_2_name, lorry_plate
+  (SELECT coalesce(json_agg(${asArray(CREW_LIST, 't')}), '[]'::json) FROM (
+     SELECT ${CREW_LIST.join(', ')}
        FROM scm.delivery_order_crew WHERE do_id IN (SELECT id FROM live_dos)) t) AS crew,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (
      SELECT doc_no, balance_sen_live FROM scm.mfg_sales_orders_with_payment_totals WHERE $2::boolean AND doc_no IN (SELECT doc_no FROM docs)) t) AS balances,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM po_lock t) AS po_lock,
-  (SELECT coalesce(json_agg(t), '[]'::json) FROM po_nos t) AS po_nos,
+  (SELECT coalesce(json_agg(${asArray(PO_NOS_LIST, 't')}), '[]'::json) FROM po_nos t) AS po_nos,
   (SELECT coalesce(json_agg(t ORDER BY t.doc_no), '[]'::json) FROM (
      SELECT doc_no, expiry_date FROM public.sales_orders
       WHERE doc_no IN (SELECT jsonb_array_elements_text($6::text::jsonb))
@@ -115,11 +131,11 @@ export type BoardHead = {
 
 const jsonOrNull = (v: unknown): string | null => (v == null ? null : JSON.stringify(v));
 
-/** Round trip 1: region config, warehouses and the SO headers. */
+/** Round trip 1: region config, warehouses and the SO headers (countDeliveredOnly: DELIVERED rows narrow, see DELIVERED_HEAD). */
 export async function loadBoardHeadSql(
   sql: Sql,
   c: BoardCtx,
-  input: { onlyDocs: string[] | null; band: BandParams; today: string },
+  input: { onlyDocs: string[] | null; band: BandParams; today: string; countDeliveredOnly: boolean },
 ): Promise<BoardHead> {
   const band = input.band && input.band !== 'invalid' ? bandDateRanges(input.band.band, input.today) : null;
   const rows = await sql.unsafe(BOARD_HEAD_SQL, [
@@ -128,10 +144,11 @@ export async function loadBoardHeadSql(
     jsonOrNull(band?.inside ?? null),
     band?.outside?.[0] ?? null,
     band?.outside?.[1] ?? null,
-  ] as never[]) as unknown as Array<{ regions: RegionRow[]; state_map: StateRegionRow[]; warehouses: BoardHead['warehouses']; so: SoHeaderRow[] }>;
+    input.countDeliveredOnly,
+  ] as never[]) as unknown as Array<{ regions: RegionRow[]; state_map: StateRegionRow[]; warehouses: BoardHead['warehouses']; so: unknown[][] }>;
   const row = rows.at(0);
   if (!row) throw new Error('board head query returned no row');
-  return { regionCfg: regionConfigFromRows(row.regions, row.state_map), warehouses: row.warehouses, soRows: row.so };
+  return { regionCfg: regionConfigFromRows(row.regions, row.state_map), warehouses: row.warehouses, soRows: fromArrays<SoHeaderRow>(SO_LIST, row.so) };
 }
 
 type DataRow = {
@@ -149,6 +166,7 @@ type DataRow = {
   po_nos: Array<{ cid: number; doc_no: string; po_id: string; po_number: string | null; status: string | null }>;
   ac: Array<{ doc_no: string | null; expiry_date: string | null }>;
 };
+type ArrayKeys = 'items' | 'dos' | 'linked' | 'crew' | 'po_nos';
 
 export function chunkRank(values: readonly string[]): Map<string, number> {
   const size = chunkSizeForUrl(values);
@@ -258,9 +276,14 @@ export async function loadSoBoardMapsSql(
   const acDocsJson = JSON.stringify([...new Set(linkedAc.values())]);
   const rows = await sql.unsafe(BOARD_DATA_SQL, [
     docsJson, display, catalogScope, active ?? null, pairsJson, acDocsJson, jsonOrNull(allowed ?? null),
-  ] as never[]) as unknown as DataRow[];
-  const row = rows.at(0);
-  if (!row) throw new Error('board data query returned no row');
+  ] as never[]) as unknown as Array<Omit<DataRow, ArrayKeys> & Record<ArrayKeys, unknown[][]>>;
+  const wire = rows.at(0);
+  if (!wire) throw new Error('board data query returned no row');
+  const row: DataRow = {
+    ...wire,
+    items: fromArrays(ITEM_LIST, wire.items), dos: fromArrays(DO_LIST, wire.dos), linked: fromArrays(LINKED_LIST, wire.linked),
+    crew: fromArrays(CREW_LIST, wire.crew), po_nos: fromArrays(PO_NOS_LIST, wire.po_nos),
+  };
 
   const liveBalanceByDoc = new Map<string, number>();
   for (const b of row.balances) {

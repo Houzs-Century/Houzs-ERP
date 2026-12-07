@@ -14,4 +14,10 @@ export const DATA_TABLE_LAYOUT_FAMILIES = {
   purchaseReturnLines: "purchase-return-lines",
   salesInvoiceLines: "sales-invoice-lines",
   salesOrderLines: "sales-order-lines",
+  consignmentOrderLines: "consignment-order-lines",
+  consignmentNoteLines: "consignment-note-lines",
+  consignmentReturnLines: "consignment-return-lines",
+  pcOrderLines: "pc-order-lines",
+  pcReceiveLines: "pc-receive-lines",
+  pcReturnLines: "pc-return-lines",
 } as const;

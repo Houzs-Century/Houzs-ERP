@@ -182,7 +182,7 @@ function orderLineRow(sku: MrpSku, line: MrpLine, index: number, description: Re
           aria-label={`Select ${sku.variantLabel ?? sku.itemCode} on ${line.soDocNo} to order`}
         />
       ) : null,
-      description,
+      description: line.remark ? <span>{description}{description ? ' ' : null}<span className={styles.variantTag}>{line.remark}</span></span> : description,
       qtyNeeded: line.qty,
       processingDate: fmtDate(line.processingDate),
       deliveryDate: <DeliveryDate iso={line.deliveryDate} />,

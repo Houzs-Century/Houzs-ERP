@@ -228,6 +228,7 @@ const ROUTE_TO_CONFIG: Record<string, string> = {
   "/scm/inventory": "inventory",
   "/scm/stock-transfers": "stock-transfers",
   "/scm/stock-takes": "stock-takes",
+  "/scm/stock-adjustments": "stock-adjustments",
   "/scm/helpers": "helpers",
   "/scm/delivery-planning-regions": "delivery-planning-regions",
   "/scm/consignment-orders": "consignment-orders",
@@ -389,6 +390,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
     { to: "/scm/inventory", label: "Inventory" },
     { to: "/scm/stock-transfers", label: "Stock Transfers" },
     { to: "/scm/stock-takes", label: "Stock Take" },
+    { to: "/scm/stock-adjustments", label: "Adjustments" },
   ]},
   { group: "System", items: [
     { to: "/autocount-sync", label: "AutoCount Sync" },

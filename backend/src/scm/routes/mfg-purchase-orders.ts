@@ -34,11 +34,14 @@ import { description2InputsChanged } from '../lib/po-line-description2';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { todayMyt } from '../lib/my-time';
 import { enqueuePoCreate, enqueueCancel, enqueueEdit, retiredLineOf, type AcRetiredLine } from '../lib/autocount-outbox';
+import { linkedSoAmendmentRequests, linkedSoGate, linkedSoLinesDiffering, parseLinkedSoDecision, sameSpec, soDocLockReason } from '../lib/linked-doc-spec';
+import { raiseLinkedSoAmendments, withdrawRaisedSoAmendments, type RaisedSoAmendment } from './linked-so-amendments';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { readStatusCounts } from '../lib/status-counts';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { SO_LINK_DEAD_SQL, SO_LINK_DEAD_STATUSES } from '../lib/release-so-po-allocations';
+import { deferAllocationRecompute, deferQueuedAllocationDrain, enqueueStockAllocationRecompute } from '../lib/stock-allocation-job';
 import { chunkIn } from '../lib/paginate-all';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { loadSoWarehouseMasters, type SoWarehouseMasters, type SoWarehouseSource } from '../lib/so-warehouse';
@@ -93,6 +96,7 @@ import { firstSoLinkCategoryMismatch, soLinkCategoryMismatch, hardBoundUnlinkRef
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { withPoSearchIds } from '../lib/po-item-code-search';
 import { releaseRequestFromCancelledPo } from '../lib/product-request-link';
+import { findPoReopenConflict, poReopenConflictBody } from '../lib/po-reopen-conflict';
 import { deferMrpSnapshotRefresh } from '../lib/mrp-snapshot';
 import { grnLineNetReceived } from '../lib/po-net-received';
 import { yymmFor } from '../../services/documentRefs';
@@ -196,6 +200,26 @@ async function recordPoCreate(
 export const mfgPurchaseOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 mfgPurchaseOrders.use('*', supabaseAuth);
+
+/* A purchase order is a company-1 line's hard binding from the moment it is
+   raised (owner 2026-12-02), so creating, editing, confirming, cancelling or
+   re-linking one changes which stock a sales line may stand on. Every write
+   that succeeds re-queues the allocation sweep; the five-minute cron drains it
+   if the after-commit attempt does not. */
+mfgPurchaseOrders.use('*', async (c, next) => {
+  await next();
+  if (c.req.method === 'GET' || c.req.method === 'HEAD' || c.res.status >= 400) return;
+  const sb = c.get('supabase');
+  if (!sb) return;
+  try { await enqueueStockAllocationRecompute(sb, 'po-write'); }
+  catch (error) {
+    // eslint-disable-next-line no-console -- a failed enqueue must reach the Worker log; the sweep still runs below
+    console.error('[po] allocation enqueue failed:', error);
+    deferAllocationRecompute(c, sb, 'post-po-write');
+    return;
+  }
+  deferQueuedAllocationDrain(c as unknown as Parameters<typeof deferQueuedAllocationDrain>[0], sb, 'post-po-write');
+});
 
 
 async function queueAcPoEdit(c: any, poId: string, retire: AcRetiredLine[] = [], newLineIds: string[] = []): Promise<void> {
@@ -1679,7 +1703,6 @@ mfgPurchaseOrders.post('/from-sos', async (c) => {
     json: (b, status) => ({ status: status ?? 200, body: b as Record<string, unknown> }),
   });
   settleFromSosForMrp(c, activeCompanyId(c) ?? null, out);
-  if (out.body.error === 'so_has_po') markIdempotencyNoWrite(c);
   return c.json(out.body, out.status as 201);
 });
 
@@ -2298,7 +2321,25 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
     if (over) return c.json({ error: 'qty_exceeds_remaining', ...over }, 409);
   }
 
+  /* Owner 2026-12-03: a spec change asks about the linked SO line(s) first (lib/linked-doc-spec.ts). */
+  const linkedSoDecision = parseLinkedSoDecision(it.linkedSoDecision);
+  const nextPoSpec = { item_code: effCode, item_group: effGroup, variants: (it.variants !== undefined ? it.variants : prev.variants) as Record<string, unknown> | null };
+  let linkedSoAmendments: RaisedSoAmendment[] = [];
+  if (!sameSpec({ item_code: String(prev.item_code ?? ''), item_group: (prev.item_group ?? null) as string | null, variants: (prev.variants ?? null) as Record<string, unknown> | null }, nextPoSpec)) {
+    const read = await linkedSoLinesDiffering(sb, { companyId: co.companyId, poItemId: itemId, soItemId: nextSoItemId, nextPo: nextPoSpec, docLock: (d) => soDocLockReason(c, sb, co.companyId, d) });
+    if (!read.ok) return c.json({ error: 'linked_so_read_failed', message: 'The linked Sales Order lines could not be checked, so nothing was saved. Try again.', reason: read.reason }, 409);
+    const gate = linkedSoGate(read.lines, linkedSoDecision);
+    if (gate) return c.json(gate, 409);
+    if (linkedSoDecision === 'amend' && read.lines.length > 0) {
+      const meta = await loadPoAuditMeta(sb, poId);
+      const raised = await raiseLinkedSoAmendments(c, co.companyId, linkedSoAmendmentRequests(read.lines.map((line) => ({ line, poVariants: nextPoSpec.variants })), meta.docNo));
+      if (!raised.ok) return c.json(raised.failure, 409);
+      linkedSoAmendments = raised.raised;
+    }
+  }
+
   const { error } = await scopeToCompanyId(sb.from('purchase_order_items').update(coerceEmptyDates(updates)).eq('id', itemId).eq('purchase_order_id', poId), co.companyId);
+  if (error && linkedSoAmendments.length > 0) await withdrawRaisedSoAmendments(c, co.companyId, linkedSoAmendments);
   // HC-0004: the DB floor (mig 20261014T1430) refused a cut below what a GRN, posted after the lock read above, received.
   if (isPoLineOverReceived(error)) return c.json({ error: 'received_floor', message: 'A goods received note has just received this line. Its qty can no longer be cut below what was received. Refresh and check the order.', reason: error!.message }, 409);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
@@ -2334,6 +2375,8 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
   }
 
   await queueAcPoEdit(c, poId);
+
+  if (linkedSoAmendments.length > 0) return c.json({ ok: true, linkedSoAmendments });
 
   return c.json({ ok: true });
 });
@@ -3204,6 +3247,10 @@ mfgPurchaseOrders.patch('/:id/reopen', async (c) => {
   if (curStatus !== 'CANCELLED') {
     return c.json({ error: 'cannot_reopen', message: `Only a cancelled PO can be reopened (this is ${curStatus})` }, 409);
   }
+
+  let conflict;
+  try { conflict = await findPoReopenConflict(supabase, co.companyId, id); } catch (e) { return c.json(readFailure('po-reopen-conflict', e), 500); }
+  if (conflict) return c.json(poReopenConflictBody(conflict), 409);
 
   const gap = await poWarehouseGap(supabase, id);
   if (gap.missing) return c.json(PO_WAREHOUSE_REQUIRED(gap.codes), 409);

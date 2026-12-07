@@ -6,7 +6,9 @@ const DAY = 24 * 60;
 /** How often each job named in scheduled() (index.ts) is expected to start, in
  *  minutes. Jobs gated to one hour of a sub-daily slot (scan-so-warm,
  *  push-reminders, fair-reconcile) count as daily, or they would read as missed
- *  every night. AutoCount pulls only run while the sync kill switch is off. */
+ *  every night. mrp-snapshot and procurement-overview run every 15 min only in
+ *  office hours (scm/lib/cron-cadence.ts), so they count as hourly. AutoCount
+ *  pulls only run while the sync kill switch is off. */
 export const JOB_CADENCE_MIN: Record<string, number> = {
   keepwarm: 5,
   "email-outbox": 5,
@@ -21,8 +23,6 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "health-hub": 5,
   "ac-delivery-dates": 5,
   "so-allocation": 5,
-  "mrp-snapshot": 15,
-  "procurement-overview": 15,
   "mcp-brief": 15,
   "vp-reconcile": 30,
   "mcp-alerts": 30,
@@ -36,6 +36,8 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "threepl-bills": 30,
   "job-alerts": 60,
   "meetings-directory": 60,
+  "mrp-snapshot": 60,
+  "procurement-overview": 60,
   "scan-so-warm": DAY,
   "push-reminders": DAY,
   "fair-reconcile": DAY,

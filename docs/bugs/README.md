@@ -54,6 +54,7 @@ The pitfalls that recurred most, one line each.
 - Locks are per line: a partly delivered order keeps undelivered lines editable (`backend/src/scm/shared/so-line-freeze.ts`); the imported-order read-only lock must cover every router that writes the order (handover, header buttons, payments).
 - The allocation cron bumps the order version, so a version conflict must offer "see changes / save on top" instead of refusing forever.
 - Readiness lives in `backend/src/scm/lib/so-readiness.ts`; a gate over zero lines is vacuously true; a save must not run allocation or MRP line by line over serial round trips → `backend/tests/soAllocationReadShape.test.ts`.
+- Paid is the payment rows only; the header `deposit_sen` is the deposit the order was written with, and counting it when its `is_deposit` row was missing (scan drafts, a deleted and re-keyed deposit) doubled Paid → `backend/src/scm/shared/so-outstanding.test.ts`.
 
 ### Purchasing: PO, GRN, PI
 

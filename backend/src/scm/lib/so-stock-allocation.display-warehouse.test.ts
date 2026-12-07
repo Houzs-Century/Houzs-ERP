@@ -188,7 +188,7 @@ describe('display / showroom / service warehouses are never promised to a custom
 
   test('the same sofa set at a selling warehouse still claims its dye lot', async () => {
     const sb = world({
-      warehouse: SELLING, group: 'sofa', code: 'BOOQIT-1A(LHF)', category: 'SOFA',
+      warehouse: SELLING, group: 'sofa', code: 'BOOQIT-1A(LHF)', category: 'SOFA', company: 2,
       lots: [{
         warehouse_id: SELLING, item_code: 'BOOQIT-1A(LHF)', variant_key: '',
         batch_no: 'PO-2026-001', qty_remaining: 4, received_at: '2026-08-01T00:00:00Z',

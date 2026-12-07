@@ -8,6 +8,7 @@ import { scopeToCompany, activeCompanyId,
   scopeToAllowedCompanies, companyCodeMap } from '../lib/companyScope';
 import { mytDayWindow, todayMyt } from '../lib/my-time';
 import { buildSeedRackLabels } from '../shared/rack-labels';
+import { computeVariantKey, type VariantAttrs } from '../shared';
 import { siblingWarehouses, type WarehouseRef } from '../lib/rack-sibling-warehouses';
 
 export const warehouse = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -404,11 +405,17 @@ warehouse.post('/stock-in', async (c) => {
   const customerName = (body.customerName as string) ?? null;
   const sourceDocNo = (body.sourceDocNo as string) ?? null;
   const notes = (body.notes as string) ?? null;
+  /* The variant the goods are, so a DO for that variant finds this rack (owner 2026-12-02).
+     A ready key wins; else it is built from the picked variants; '' = a product without. */
+  const variantKey = typeof body.variantKey === 'string'
+    ? body.variantKey
+    : computeVariantKey((body.itemGroup as string | null | undefined) ?? null, (body.variants as VariantAttrs | null | undefined) ?? null);
 
   const { data: item, error: itemErr } = await sb.from('warehouse_rack_items').insert({
     company_id: activeCompanyId(c),
     rack_id: rackId,
     item_code: itemCode,
+    variant_key: variantKey,
     product_name: productName,
     size_label: sizeLabel,
     customer_name: customerName,
@@ -428,6 +435,7 @@ warehouse.post('/stock-in', async (c) => {
     rack_label: rack.rack,
     warehouse_id: rack.warehouse_id,
     item_code: itemCode,
+    variant_key: variantKey,
     product_name: productName,
     source_doc_no: sourceDocNo,
     quantity: qty,

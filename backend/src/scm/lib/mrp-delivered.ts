@@ -107,7 +107,7 @@ export async function readUnlinkedDoLines(
     res = { data: null, error: e };
   }
   if (res.error || !res.data) {
-    // eslint-disable-next-line no-console
+    // eslint-disable-next-line no-console -- a degraded read must be visible in the Worker log
     console.error('[mrp-delivered] unlinked DO line read failed; falling back to link-only coverage:', res.error);
     return [];
   }

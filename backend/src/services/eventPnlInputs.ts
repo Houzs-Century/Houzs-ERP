@@ -25,7 +25,7 @@ export async function loadFairSoTotalsMany(env: Env, projectIds: readonly number
     const id = n(r.project_id);
     const t = out.get(id) ?? { count: 0, salesRm: 0, serviceRm: 0, serviceCostRm: 0, costRm: { mattSofa: 0, bedframe: 0, accessories: 0, others: 0 } };
     t.count += 1;
-    t.salesRm += (soDisplayTotalSen(soPaidInputsOf({ local_total_sen: n(r.local_total_sen), total_revenue_sen: n(r.total_revenue_sen) }, 0, false)) - n(r.service_sen)) / 100;
+    t.salesRm += (soDisplayTotalSen(soPaidInputsOf({ local_total_sen: n(r.local_total_sen), total_revenue_sen: n(r.total_revenue_sen) }, 0)) - n(r.service_sen)) / 100;
     t.serviceRm += n(r.service_sen) / 100;
     t.serviceCostRm += n(r.service_cost_sen) / 100;
     t.costRm.mattSofa += n(r.mattress_sofa_cost_sen) / 100;

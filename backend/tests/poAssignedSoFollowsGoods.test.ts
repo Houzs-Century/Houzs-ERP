@@ -13,7 +13,7 @@ import { resolvePoSoCoveragePerSkuForPos } from '../src/scm/routes/po-so-coverag
 import { documentFlow } from '../src/scm/routes/document-flow';
 import { SCM_SYSTEM_STAFF_ID } from '../src/scm/middleware/auth';
 import { forgetLiveMrp } from '../src/scm/lib/live-mrp-memo';
-import { shelfStockOfPo, shippedHopsFromLedger } from '../src/scm/lib/po-goods-trace';
+import { mergeReadyClaims, ownPoReadyClaims, shelfStockOfPo, shippedHopsFromLedger, type OwnPoLine } from '../src/scm/lib/po-goods-trace';
 import { liveSoDocNos } from '../src/scm/routes/mfg-purchase-orders';
 import { makeFakePostgrest, type Relationship, type Row } from './fakePostgrest';
 
@@ -255,5 +255,109 @@ describe('2607-018: no slices, so_item_id on a cancelled SO, goods free in KL SE
     const db = makeFakePostgrest(f, RELATIONSHIPS);
     const live = await liveSoDocNos({ from: (t: string) => db.from(t) }, ctx(), ['2990-SO-2607-024', SO_B, SO_C]);
     expect([...live]).toEqual([SO_C]);
+  });
+});
+
+/* Coordinator 2026-12-02: a company-1 hard-bound line READY on its OWN received
+   PO keeps allocated_batch_no NULL (the allocator only writes the column for a
+   free-stock or foreign batch), so the SO line showed "PO" while the PO's
+   Assigned SO, reading only the batch pin, showed "Stock". */
+describe('company 1: a line READY on its own received PO is reserved on that PO', () => {
+  beforeEach(() => forgetLiveMrp());
+  const HC = 1;
+  const HPO = 'HC-PO-2611-001';
+  const HSO = 'HC-SO-2611-010';
+  const HSO2 = 'HC-SO-2611-020';
+  const OTHER_PO = 'HC-PO-2610-099';
+  function hc(line: Partial<Row>): Record<string, Row[]> {
+    const f = fixture();
+    const tag = (rows: Row[]) => rows.map((r) => ({ ...r, company_id: HC }));
+    f.purchase_orders = [{ id: PO_ID, po_number: HPO, notes: null, status: 'RECEIVED', company_id: HC }];
+    f.purchase_order_items = tag(f.purchase_order_items!).map((l) => ({ ...l, so_item_id: 'si-h' }));
+    f.mfg_sales_orders = [so(HSO, 'CONFIRMED', HC), so(HSO2, 'CONFIRMED', HC)];
+    f.mfg_sales_order_items = [
+      soLine('si-h', HSO, { stock_status: 'READY', stock_qty_ready: 1, allocated_batch_no: null, ...line }, HC),
+      soLine('si-h2', HSO2, {}, HC),
+    ];
+    f.inventory_lots = [{ id: 'lot-h', batch_no: HPO, company_id: HC }];
+    f.inventory_lot_consumptions = [];
+    f.delivery_orders = []; f.delivery_order_items = [];
+    f.warehouses = tag(f.warehouses!);
+    return f;
+  }
+  const hcCtx = (): Context<never> => ({
+    get: (k: string) => (k === 'companyId' ? HC : k === 'allowedCompanyIds' ? [HC] : undefined),
+    env: { DB: { prepare: () => { throw new Error('no D1 in this harness'); } } },
+  } as never);
+  async function hcAssigned(f: Record<string, Row[]>) {
+    const db = makeFakePostgrest(f, RELATIONSHIPS);
+    const out = await resolvePoSoCoveragePerSkuForPos({ from: (t: string) => db.from(t) }, hcCtx(), [PO_ID], null);
+    return out.get(PO_ID)?.find((o) => o.itemCode === SKU);
+  }
+
+  test('READY, batch NULL, fully received own PO -> the SO, reserved, hard binding (was Stock)', async () => {
+    const o = await hcAssigned(hc({}));
+    expect(o?.assignments).toEqual([
+      { soDocNo: HSO, deliveryDate: '2026-11-05', locked: true, source: 'reserved', qty: 1, bindingKind: 'po' },
+    ]);
+  });
+
+  test('PARTIAL on its own PO, batch pinned to this PO -> reserved with the ready qty', async () => {
+    const o = await hcAssigned(hc({ stock_status: 'PARTIAL', qty: 3, stock_qty_ready: 2, allocated_batch_no: HPO }));
+    expect(o?.assignments.map((a) => [a.soDocNo, a.source, a.qty])).toEqual([[HSO, 'reserved', 2]]);
+  });
+
+  test('soft-bound to ANOTHER batch -> not on this PO (Stock here)', async () => {
+    expect(await hcAssigned(hc({ allocated_batch_no: OTHER_PO }))).toBeUndefined();
+  });
+
+  test('a cancelled line, a dead order, or no stock status -> Stock', async () => {
+    expect(await hcAssigned(hc({ cancelled: true }))).toBeUndefined();
+    expect(await hcAssigned(hc({ stock_status: null, stock_qty_ready: 0 }))).toBeUndefined();
+    const f = hc({});
+    f.mfg_sales_orders = f.mfg_sales_orders!.map((h) => (h.doc_no === HSO ? { ...h, status: 'DELIVERED' } : h));
+    expect(await hcAssigned(f)).toBeUndefined();
+  });
+
+  test('truth order holds: shipped from the batch outranks the own-PO reservation', async () => {
+    const f = hc({});
+    f.inventory_lot_consumptions = [{ source_doc_type: 'DO', source_doc_id: 'do-h', lot_id: 'lot-h', item_code: SKU, variant_key: '', qty_consumed: 1, company_id: HC }];
+    f.delivery_orders = [{ id: 'do-h', do_number: 'HC-DO-2611-005', so_doc_no: HSO2, status: 'DELIVERED', do_date: '2026-11-20', created_at: '2026-11-20', company_id: HC }];
+    f.delivery_order_items = [{ id: 'doi-h', delivery_order_id: 'do-h', so_item_id: 'si-h2', item_code: SKU, item_group: 'sofa', variants: {}, qty: 1, company_id: HC }];
+    const o = await hcAssigned(f);
+    expect(o?.assignments.map((a) => [a.soDocNo, a.source])).toEqual([[HSO2, 'delivered'], [HSO, 'reserved']]);
+  });
+
+  test('a 2990 line linked to the PO with no batch pin is never claimed this way (pooled)', async () => {
+    const f = fixture();
+    f.inventory_lot_consumptions = [];
+    f.mfg_sales_orders = f.mfg_sales_orders!.map((h) => (h.doc_no === SO_A ? { ...h, status: 'CONFIRMED' } : h));
+    f.mfg_sales_order_items = f.mfg_sales_order_items!.map((l) =>
+      l.id === 'si-a' ? { ...l, stock_status: 'READY', stock_qty_ready: 1, allocated_batch_no: null } : l);
+    expect(await assigned(f)).toBeUndefined();
+  });
+});
+
+describe('ownPoReadyClaims / mergeReadyClaims', () => {
+  const line = (extra: Partial<OwnPoLine> = {}): OwnPoLine => ({
+    id: 'si-1', doc_no: 'HC-SO-1', item_code: 'BF', item_group: 'bedframe',
+    stock_status: 'READY', stock_qty_ready: 1, allocated_batch_no: null, ...extra,
+  });
+  const live = new Map([['HC-SO-1', '2026-12-10']]);
+  const links = [{ poNumber: 'HC-PO-1', soItemId: 'si-1' }];
+
+  test('NULL or own batch claims; another batch, a non-bound group, a dead order do not', () => {
+    expect(ownPoReadyClaims(links, [line()], live)).toEqual([
+      { soItemId: 'si-1', soDocNo: 'HC-SO-1', itemCode: 'BF', batchNo: 'HC-PO-1', qty: 1, deliveryDate: '2026-12-10' },
+    ]);
+    expect(ownPoReadyClaims(links, [line({ allocated_batch_no: 'HC-PO-1' })], live)).toHaveLength(1);
+    expect(ownPoReadyClaims(links, [line({ allocated_batch_no: 'HC-PO-2' })], live)).toEqual([]);
+    expect(ownPoReadyClaims(links, [line({ item_group: 'mattress', item_code: 'MT' })], live)).toEqual([]);
+    expect(ownPoReadyClaims(links, [line()], new Map())).toEqual([]);
+  });
+
+  test('a batch pin wins over the own-PO claim for the same (line, PO)', () => {
+    const pinned = [{ soItemId: 'si-1', soDocNo: 'HC-SO-1', itemCode: 'BF', batchNo: 'HC-PO-1', qty: 1, deliveryDate: null }];
+    expect(mergeReadyClaims(pinned, ownPoReadyClaims(links, [line()], live))).toEqual(pinned);
   });
 });

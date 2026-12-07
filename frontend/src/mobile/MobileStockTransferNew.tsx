@@ -13,6 +13,7 @@ import { useIdempotencyKey } from "../lib/idempotency";
 import { MobileSkuPicker, type PickedSku } from "./MobileSkuPicker";
 import { DateField } from "../vendor/scm/components/DateField";
 import { variantKeyLabel } from "../vendor/scm/lib/variant-key-label";
+import { MobileLineRackSelect } from "./MobileLineRackSelect";
 
 /* ------------------------------------------------------------------ *
  * Mobile New Stock Transfer — From -> To (must differ) + date + notes,
@@ -22,7 +23,7 @@ import { variantKeyLabel } from "../vendor/scm/lib/variant-key-label";
  * useCreateStockTransfer + useInventoryBuckets; no backend change.
  * ------------------------------------------------------------------ */
 
-type LineDraft = { _key: string; itemCode: string; productName: string; variantKey?: string; qty: number; notes?: string };
+type LineDraft = { _key: string; itemCode: string; productName: string; variantKey?: string; qty: number; notes?: string; rackId?: string | null };
 
 const humanizeVariantKey = (k: string): string => variantKeyLabel(k, "(unclassified)");
 
@@ -32,10 +33,12 @@ const UNPICKED = "__UNPICKED__";
 // its SKU's real variant buckets (with on-hand qty) at the From warehouse — the
 // operator moves the exact bucket, keeping stock + MRP accurate (owner 2026-07-20).
 function MobileTransferLine({
-  line, fromWarehouseId, setVariant, setQty, setNotes, removeLine,
+  line, fromWarehouseId, toWarehouseId, setVariant, setQty, setNotes, setRack, removeLine,
 }: {
   line: LineDraft;
   fromWarehouseId: string;
+  toWarehouseId: string;
+  setRack: (key: string, rackId: string | null) => void;
   setVariant: (key: string, variantKey: string | undefined) => void;
   setQty: (key: string, qty: number) => void;
   setNotes: (key: string, notes: string) => void;
@@ -99,6 +102,12 @@ function MobileTransferLine({
             : `avail ${avail}`}
         </span>
       </div>
+      <MobileLineRackSelect
+        warehouseId={toWarehouseId || null}
+        value={line.rackId ?? null}
+        onChange={(rackId) => setRack(line._key, rackId)}
+        ariaLabel={`Rack at the destination for ${line.itemCode}`}
+      />
       <input
         className="cal-sel"
         style={{ marginTop: 8, fontSize: 13 }}
@@ -159,6 +168,8 @@ function MobileStockTransferForm({
     setLines((prev) => prev.map((l) => (l._key === key ? { ...l, qty: Math.max(1, qty) } : l)));
   const setLineNotes = (key: string, notes: string) =>
     setLines((prev) => prev.map((l) => (l._key === key ? { ...l, notes } : l)));
+  const setLineRack = (key: string, rackId: string | null) =>
+    setLines((prev) => prev.map((l) => (l._key === key ? { ...l, rackId } : l)));
   const removeLine = (key: string) => setLines((prev) => prev.filter((l) => l._key !== key));
 
   const submit = () => {
@@ -170,7 +181,7 @@ function MobileStockTransferForm({
         toWarehouseId,
         transferDate,
         notes: notes.trim() || undefined,
-        items: validLines.map((l) => ({ itemCode: l.itemCode, productName: l.productName, variantKey: l.variantKey, qty: l.qty, notes: l.notes?.trim() || undefined })),
+        items: validLines.map((l) => ({ itemCode: l.itemCode, productName: l.productName, variantKey: l.variantKey, qty: l.qty, notes: l.notes?.trim() || undefined, rackId: l.rackId ?? null })),
       },
       {
         onSuccess: (r) => {
@@ -216,7 +227,7 @@ function MobileStockTransferForm({
           <div className="st-arrow">→</div>
           <div className="st-fld">
             <span className="st-fl">To</span>
-            <select className="cal-sel" value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)}>
+            <select className="cal-sel" value={toWarehouseId} onChange={(e) => { setToWarehouseId(e.target.value); setLines((prev) => prev.map((l) => ({ ...l, rackId: null }))); }}>
               <option value="">Select…</option>
               {whList.map((w) => <option key={w.id} value={w.id}>{w.code}</option>)}
             </select>
@@ -241,6 +252,8 @@ function MobileStockTransferForm({
             key={l._key}
             line={l}
             fromWarehouseId={fromWarehouseId}
+            toWarehouseId={toWarehouseId}
+            setRack={setLineRack}
             setVariant={setVariant}
             setQty={setQty}
             setNotes={setLineNotes}

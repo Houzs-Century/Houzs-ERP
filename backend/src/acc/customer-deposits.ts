@@ -44,7 +44,7 @@ type Pay = { source: CardPaymentRef['source']; id: string; docNo: string | null;
 const refuse = (httpStatus: CardRefusal['httpStatus'], status: string, message: string): CardRefusal => ({ ok: false, httpStatus, status, message });
 const failedRead = (what: string, reason: string): CardRefusal => refuse(500, 'load_failed', `${what} could not be read (${reason}), so nothing was changed. Try again.`);
 const none = { data: [] as Row[], error: null, truncated: false };
-const METHOD_WORDS: Record<string, string> = { cash: 'cash', merchant: 'card', installment: 'instalment', transfer: 'transfer' };
+const METHOD_WORDS: Record<string, string> = { cash: 'cash', merchant: 'card', installment: 'instalment', transfer: 'transfer', voucher: 'voucher' };
 const FORMAL_OK = new Set(['formalised', 'already_formal', 'no_receipt']);
 
 /** What the account holds in the books: its posted credits less its posted debits, a reversal netting its original. */

@@ -31,10 +31,12 @@ import { attributeUnlinkedDoLines, netDeliveredBySoItem, readUnlinkedDoLinesUnde
 import { chunkIn, chunkSizeForUrl, PAGE } from './paginate-all';
 
 const SO_LINE_SELECT =
-  'id, doc_no, debtor_code, debtor_name, item_code, item_group, description, description2, ' +
+  'id, doc_no, item_code, item_group, description, description2, ' +
   'uom, qty, unit_price_sen, unit_cost_sen, discount_sen, variants, ' +
   'gap_inches, divan_height_inches, divan_price_sen, leg_height_inches, leg_price_sen, ' +
   'custom_specials, line_suffix, special_order_price_sen';
+
+const SO_LINE_COUNT_SELECT = 'id, doc_no, item_code, item_group, qty, variants';
 
 /** Each SO line's DO lines with their DO's status — the linked half of Σ delivered. */
 export const SO_LINE_DO_LINES_EMBED = 'do_lines:delivery_order_items(id, qty, parent:delivery_orders(status))';
@@ -46,7 +48,7 @@ type ReturnLine = { do_item_id: string | null; qty_returned: number | null; pare
 const RETURN_SELECT = 'do_item_id, qty_returned, parent:delivery_returns(status)';
 
 function readFailed(what: string, error: { message: string }): void {
-  // eslint-disable-next-line no-console
+  // eslint-disable-next-line no-console -- a short answer must reach the Worker log
   console.error(`[so-deliverable-remaining] ${what} read failed; this answer may be short: ${error.message}`);
 }
 
@@ -131,6 +133,8 @@ export type DeliverableLine = {
   lineSeq: number;
 };
 
+export type DeliverableCount = Pick<DeliverableLine, 'soItemId' | 'docNo' | 'itemCode' | 'qty' | 'delivered' | 'returned' | 'remaining'>;
+
 const isEmbeddedDoLine = (d: unknown): boolean =>
   typeof d === 'object' && d !== null && typeof (d as { id?: unknown }).id === 'string' && 'parent' in d;
 
@@ -139,16 +143,13 @@ type SoLineRow = Record<string, unknown> & {
   do_lines?: Array<{ id: string; qty: number | null; parent: One<{ status: string | null }> }> | null;
 };
 
-export async function soDeliverableRemaining(
+async function readDeliverable(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client every engine passes around
   sb: any,
   soDocNos: string[],
-): Promise<Map<string, DeliverableLine>> {
-  const out = new Map<string, DeliverableLine>();
-  if (soDocNos.length === 0) return out;
+  lineSelect: string,
+): Promise<{ lines: SoLineRow[]; counts: Map<string, DeliverableCount> }> {
   const docs = [...new Set(soDocNos)];
-
-  const headsProm = eager(chunkIn<{ doc_no: string; debtor_code: string | null; debtor_name: string | null }>(docs, (batch, from, to) => sb.from('mfg_sales_orders').select('doc_no, debtor_code, debtor_name').in('doc_no', batch).order('doc_no').range(from, to)));
   const unlinkedProm = eager(readUnlinkedDoLinesUnder(sb, soDocNos));
 
   const readLines = (select: string) => chunkIn<SoLineRow>(docs, (batch, from, to) => sb.from('mfg_sales_order_items')
@@ -159,14 +160,12 @@ export async function soDeliverableRemaining(
     .order('created_at')
     .order('id')
     .range(from, to));
-  const embedded = await readLines(`${SO_LINE_SELECT}, ${SO_LINE_DO_LINES_EMBED}`);
+  const embedded = await readLines(`${lineSelect}, ${SO_LINE_DO_LINES_EMBED}`);
   const embeddedOk = !embedded.error && embedded.data.every((r) => Array.isArray(r.do_lines) && r.do_lines.every(isEmbeddedDoLine));
-  const plain = embeddedOk ? null : await readLines(SO_LINE_SELECT);
+  const plain = embeddedOk ? null : await readLines(lineSelect);
   if (plain?.error) readFailed('sales-order line', plain.error);
   const rawLines = plain ? plain.data : embedded.data;
-  if (rawLines.length === 0) return out;
-
-  const headerDebtor = new Map<string, { code: string | null; name: string | null }>();
+  if (rawLines.length === 0) return { lines: [], counts: new Map() };
 
   const orderByDoc = new Map<string, typeof rawLines>();
   for (const l of rawLines) {
@@ -206,12 +205,6 @@ export async function soDeliverableRemaining(
     ({ deliveredBySoItem, doLineToSoItem } = await netDeliveredBySoItem(sb, soDocNos, coverageLines));
   }
 
-  const heads = (await headsProm)();
-  if (heads.error) readFailed('order header', heads.error);
-  for (const h of heads.data) {
-    headerDebtor.set(h.doc_no, { code: h.debtor_code ?? null, name: h.debtor_name ?? null });
-  }
-
   const returnedBySoItem = new Map<string, number>();
   let drLines: ReturnLine[];
   if (returnsProm) {
@@ -229,24 +222,43 @@ export async function soDeliverableRemaining(
     returnedBySoItem.set(soItemId, (returnedBySoItem.get(soItemId) ?? 0) + Number(l.qty_returned ?? 0));
   }
 
-  const seqByDoc = new Map<string, number>();
+  const counts = new Map<string, DeliverableCount>();
   for (const l of lines) {
     const qty = Number(l.qty ?? 0);
     const delivered = deliveredBySoItem.get(l.id) ?? 0;
     const returned = returnedBySoItem.get(l.id) ?? 0;
+    counts.set(l.id, { soItemId: l.id, docNo: l.doc_no, itemCode: l.item_code, qty, delivered, returned, remaining: qty - delivered + returned });
+  }
+  return { lines, counts };
+}
+
+export async function soDeliverableRemaining(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client every engine passes around
+  sb: any,
+  soDocNos: string[],
+): Promise<Map<string, DeliverableLine>> {
+  const out = new Map<string, DeliverableLine>();
+  if (soDocNos.length === 0) return out;
+  const docs = [...new Set(soDocNos)];
+  const headsProm = eager(chunkIn<{ doc_no: string; debtor_code: string | null; debtor_name: string | null }>(docs, (batch, from, to) => sb.from('mfg_sales_orders').select('doc_no, debtor_code, debtor_name').in('doc_no', batch).order('doc_no').range(from, to)));
+  const { lines, counts } = await readDeliverable(sb, soDocNos, SO_LINE_SELECT);
+  const heads = (await headsProm)();
+  if (lines.length === 0) return out;
+  if (heads.error) readFailed('order header', heads.error);
+  const headerDebtor = new Map(heads.data.map((h) => [h.doc_no, { code: h.debtor_code ?? null, name: h.debtor_name ?? null }]));
+
+  const seqByDoc = new Map<string, number>();
+  for (const l of lines) {
     const lineSeq = seqByDoc.get(l.doc_no) ?? 0;
     seqByDoc.set(l.doc_no, lineSeq + 1);
     out.set(l.id, {
-      soItemId: l.id,
-      docNo: l.doc_no,
-      debtorCode: headerDebtor.get(l.doc_no)?.code ?? (l.debtor_code as string | null) ?? null,
-      debtorName: headerDebtor.get(l.doc_no)?.name ?? (l.debtor_name as string | null) ?? null,
-      itemCode: l.item_code as string,
+      ...counts.get(l.id)!,
+      debtorCode: headerDebtor.get(l.doc_no)?.code ?? null,
+      debtorName: headerDebtor.get(l.doc_no)?.name ?? null,
       itemGroup: (l.item_group as string | null) ?? null,
       description: (l.description as string | null) ?? null,
       description2: (l.description2 as string | null) ?? null,
       uom: (l.uom as string | null) ?? null,
-      qty,
       unitPriceSen: Number(l.unit_price_sen ?? 0),
       unitCostSen: Number(l.unit_cost_sen ?? 0),
       discountSen: Number(l.discount_sen ?? 0),
@@ -259,11 +271,19 @@ export async function soDeliverableRemaining(
       customSpecials: l.customSpecials ?? l.custom_specials ?? null,
       lineSuffix: (l.lineSuffix ?? l.line_suffix ?? null) as string | null,
       specialOrderPriceSen: Number(l.specialOrderPriceSen ?? l.special_order_price_sen ?? 0),
-      delivered,
-      returned,
-      remaining: qty - delivered + returned,
       lineSeq,
     });
   }
   return out;
+}
+
+/** Delivered / returned / remaining per open SO line: soDeliverableRemaining's
+ *  numbers from a narrow line read (no prices, descriptions or debtor). */
+export async function soDeliveredCounts(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client every engine passes around
+  sb: any,
+  soDocNos: string[],
+): Promise<Map<string, DeliverableCount>> {
+  if (soDocNos.length === 0) return new Map();
+  return (await readDeliverable(sb, soDocNos, SO_LINE_COUNT_SELECT)).counts;
 }

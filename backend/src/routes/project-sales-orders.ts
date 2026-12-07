@@ -160,22 +160,21 @@ export async function projectSalesOrdersHandler(c: Ctx): Promise<Response> {
   if (error) return c.json({ error: "load_failed", reason: error.message }, 500);
   const headers = data ?? [];
 
-  const ledger = new Map<string, { paidSen: number; depositInLedger: boolean }>();
+  const ledger = new Map<string, { paidSen: number }>();
   const docNos = headers.map((h) => h.doc_no);
   if (docNos.length > 0) {
-    const { data: pays, error: payErr } = await chunkIn<{ so_doc_no: string; amount_sen: number | null; is_deposit: boolean | null }>(
+    const { data: pays, error: payErr } = await chunkIn<{ so_doc_no: string; amount_sen: number | null }>(
       docNos,
       (batch, from, to) =>
         scopeToCompany(
-          sb.from("mfg_sales_order_payments").select("so_doc_no, amount_sen, is_deposit").in("so_doc_no", batch),
+          sb.from("mfg_sales_order_payments").select("so_doc_no, amount_sen").in("so_doc_no", batch),
           c,
         ).range(from, to),
     );
     if (payErr) return c.json({ error: "load_failed", reason: payErr.message }, 500);
     for (const p of pays) {
-      const cur = ledger.get(p.so_doc_no) ?? { paidSen: 0, depositInLedger: false };
+      const cur = ledger.get(p.so_doc_no) ?? { paidSen: 0 };
       cur.paidSen += Number(p.amount_sen ?? 0);
-      if (p.is_deposit === true) cur.depositInLedger = true;
       ledger.set(p.so_doc_no, cur);
     }
   }
@@ -221,7 +220,7 @@ export async function projectSalesOrdersHandler(c: Ctx): Promise<Response> {
 
   const rows: ProjectSalesOrderRow[] = headers.map((h) => {
     const led = ledger.get(h.doc_no);
-    const inputs = soPaidInputsOf(h as unknown as Record<string, unknown>, led?.paidSen ?? 0, led?.depositInLedger ?? false);
+    const inputs = soPaidInputsOf(h as unknown as Record<string, unknown>, led?.paidSen ?? 0);
     const amountSen = soDisplayTotalSen(inputs);
     const paidSen = soPaidSen(inputs);
     return {

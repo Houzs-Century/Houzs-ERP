@@ -35,6 +35,8 @@
 // holds is refused before anything is written.
 // ----------------------------------------------------------------------------
 
+import { stampDocBatch, stampsDocBatch } from '../lib/stock-source-doc';
+import { asPoolBuckets, poolOpenQty, splitPoolDraw, type PoolLot } from '../lib/stock-adjustment-pool';
 import { Hono, type Context } from 'hono';
 import { resolveForcedUnitCostSen, type LotCostRow } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
@@ -61,6 +63,7 @@ import {
   type Bucket,
   type BucketDelta,
 } from '../lib/stock-adjustment-doc';
+import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
 import type { Env, Variables } from '../env';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -71,7 +74,7 @@ inventoryAdjustments.use('*', supabaseAuth);
 const HEADER = 'id, adjustment_no, warehouse_id, notes, created_by, created_at, updated_at, source_stock_take_id';
 const LINE =
   'id, stock_adjustment_id, line_no, item_code, product_name, item_group, variants, description2, ' +
-  'variant_key, batch_no, qty, reason_code, notes';
+  'variant_key, batch_no, qty, reason_code, notes, rack_id';
 
 const AUDIT_CLIENT = 'library hand-off: the audit sink takes the raw client and is told the company explicitly as companyId';
 
@@ -80,7 +83,21 @@ const nextAdjustmentNo = (db: ScopedDb, c: Ctx): Promise<string> =>
     'library hand-off: mintMonthlyDocNo partitions by the per-company DOC-NUMBER PREFIX, not by a predicate — its .like() for HC-SA-2610-% never matches another company\'s numbers',
   ), 'stock_adjustments', 'adjustment_no', `${companyDocPrefix(c)}SA-${docMonthTag(null)}`);
 
-async function openQty(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket): Promise<number> {
+type PoolingOwnDocNoOrExactBuckets = string | null | false;
+type Pooling = PoolingOwnDocNoOrExactBuckets;
+
+async function poolLots(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket): Promise<PoolLot[]> {
+  const { data, error } = await db.from('v_inventory_lots_open', companyScope(c))
+    .select('id, batch_no, qty_remaining, received_at')
+    .eq('warehouse_id', warehouseId)
+    .eq('item_code', b.item_code)
+    .eq('variant_key', b.variant_key);
+  if (error) throw new Error(error.message);
+  return data as PoolLot[];
+}
+
+async function openQty(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket, pooling: Pooling): Promise<number> {
+  if (b.batch_no == null && pooling !== false) return poolOpenQty(await poolLots(db, c, warehouseId, b), pooling);
   let q = db.from('v_inventory_lots_open', companyScope(c))
     .select('qty_remaining')
     .eq('warehouse_id', warehouseId)
@@ -92,13 +109,25 @@ async function openQty(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket): Pr
   return (data as Array<{ qty_remaining: number | null }>).reduce((s, l) => s + Number(l.qty_remaining ?? 0), 0);
 }
 
-async function shortages(db: ScopedDb, c: Ctx, warehouseId: string, deltas: readonly BucketDelta[]): Promise<string[]> {
+async function shortages(db: ScopedDb, c: Ctx, warehouseId: string, deltas: readonly BucketDelta[], pooling: Pooling): Promise<string[]> {
   const out: string[] = [];
   for (const d of deltas) {
     if (d.delta >= 0) continue;
     // eslint-disable-next-line no-await-in-loop -- a handful of buckets per document; sequential keeps the subrequest count flat
-    const open = await openQty(db, c, warehouseId, d.bucket);
+    const open = await openQty(db, c, warehouseId, d.bucket, pooling);
     if (-d.delta > open) out.push(`${bucketLabel(d.bucket)}: only ${open} on hand, this takes out ${-d.delta}`);
+  }
+  return out;
+}
+
+async function splitPooled(db: ScopedDb, c: Ctx, warehouseId: string, rows: MovementRow[], pooling: Pooling): Promise<MovementRow[]> {
+  if (pooling === false) return rows;
+  const out: MovementRow[] = [];
+  for (const r of rows) {
+    if (r.qty >= 0 || r.batch_no != null) { out.push(r); continue; }
+    // eslint-disable-next-line no-await-in-loop -- one read per no-batch write-off line
+    const lots = await poolLots(db, c, warehouseId, { item_code: r.item_code, variant_key: r.variant_key, batch_no: null });
+    for (const d of splitPoolDraw(lots, -r.qty, pooling)) out.push({ ...r, batch_no: d.batch_no, qty: -d.qty });
   }
   return out;
 }
@@ -133,6 +162,37 @@ async function performerStaffId(c: Ctx & { get(k: 'houzsUser'): unknown; get(k: 
 }
 
 type MovementRow = Record<string, unknown> & { movement_type: 'ADJUSTMENT'; warehouse_id: string; item_code: string; variant_key: string; qty: number };
+
+async function rackRefusal(c: Ctx, companyId: number, warehouseId: string, lines: readonly AdjustmentLine[]): Promise<{ error: string; message: string } | null> {
+  const bad = await racksNotInWarehouse(c.get('supabase'), companyId, warehouseId, lines.map((l) => l.rack_id));
+  if (bad instanceof Error) return { error: 'rack_check_failed', message: `Could not check the racks: ${bad.message}` };
+  return bad.length > 0 ? { error: 'rack_not_in_warehouse', message: 'A line names a rack that is not in this warehouse. Pick the rack again.' } : null;
+}
+
+/** Review of #6222: increase lines go onto their rack; decrease lines (write-offs) come off the
+    racks holding that item+variant in the warehouse, the line's rack if it names
+    one. Answers the rack failures for the response's `rackErrors`. */
+async function syncAdjustmentRacks(c: Ctx, companyId: number, adjustmentNo: string, warehouseId: string, lines: readonly AdjustmentLine[], performedBy: string): Promise<string[]> {
+  const sb = c.get('supabase');
+  const placed = await syncDocRacks(sb, {
+    companyId, docNo: adjustmentNo, performedBy,
+    placedReason: RACK_REASONS.adjustment.placed, removedReason: RACK_REASONS.adjustment.removed,
+    wanted: lines.filter((l) => l.qty > 0 && l.rack_id).map((l) => ({
+      rack_id: l.rack_id as string, item_code: l.item_code, variant_key: l.variant_key, product_name: l.product_name, qty: l.qty, warehouse_id: warehouseId,
+    })),
+  });
+  const writtenOff = await syncDocRackTakeOff(sb, {
+    companyId, docNo: adjustmentNo, performedBy, warehouseId,
+    outReason: RACK_REASONS.adjustmentOut.out, backReason: RACK_REASONS.adjustmentOut.back,
+    wanted: lines.filter((l) => l.qty < 0).map((l) => ({
+      item_code: l.item_code, variant_key: l.variant_key, product_name: l.product_name, qty: -l.qty, rack_id: l.rack_id,
+    })),
+  });
+  const errors = [placed.error, writtenOff.error].filter((e): e is string => !!e).map((e) => `Racks of ${adjustmentNo} not updated: ${e}`);
+  /* eslint-disable-next-line no-console -- the response carries it too; the log keeps a trace */
+  if (errors.length) console.error(`[adj-rack] ${adjustmentNo}:`, errors.join('; '));
+  return errors;
+}
 
 const lineSummary = (lines: ReadonlyArray<{ item_code: string; qty: number; reason_code: string | null }>) =>
   lines.map((l) => `${l.item_code} ${l.qty > 0 ? '+' : ''}${l.qty}${l.reason_code ? ` ${l.reason_code}` : ''}`).join('; ');
@@ -213,10 +273,13 @@ inventoryAdjustments.post('/', async (c) => {
   const whCheck = await assertWarehouseInCompany(c.get('supabase'), warehouseId, co.companyId);
   if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
   await resolveIncreaseKeys(c.get('supabase'), co.companyId, warehouseId, lines);
+  const rackBad = await rackRefusal(c, co.companyId, warehouseId, lines);
+  if (rackBad) return c.json(rackBad, 400);
 
+  const pooling: Pooling = stampsDocBatch(co.companyId) ? null : false;
   const deltas = bucketDeltas([], lines);
   try {
-    const short = await shortages(db, c, warehouseId, deltas);
+    const short = await shortages(db, c, warehouseId, deltas, pooling);
     if (short.length) return c.json({ error: 'insufficient_bucket', message: `Not enough stock — ${short.join('; ')}.` }, 422);
   } catch (e) {
     return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
@@ -250,6 +313,7 @@ inventoryAdjustments.post('/', async (c) => {
     'rollback of the header this handler inserted moments ago — a handler-minted id, not caller-supplied',
   )).delete().eq('id', header.id);
 
+  stampDocBatch(lines, header.adjustment_no, [], co.companyId);
   const { error: lErr } = await db.from('stock_adjustment_lines', companyScope(c))
     .insert(lines.map((l) => lineRow(header.id, l, costs.get(l.line_no) ?? null)));
   if (lErr) {
@@ -257,7 +321,7 @@ inventoryAdjustments.post('/', async (c) => {
     return c.json({ error: 'lines_insert_failed', reason: lErr.message }, 500);
   }
 
-  const movements: MovementRow[] = [...lines]
+  const lineMovements: MovementRow[] = [...lines]
     .sort((a, b) => Number(b.qty > 0) - Number(a.qty > 0))
     .map((l) => ({
       movement_type: 'ADJUSTMENT',
@@ -277,6 +341,13 @@ inventoryAdjustments.post('/', async (c) => {
       notes: l.notes,
       performed_by: performedBy,
     }));
+  let movements: MovementRow[];
+  try {
+    movements = await splitPooled(db, c, warehouseId, lineMovements, pooling);
+  } catch (e) {
+    await dropHeader();
+    return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
+  }
   const { error: mErr } = await db.from('inventory_movements', companyScope(c)).insert(movements);
   if (mErr) {
     await dropHeader();
@@ -284,6 +355,7 @@ inventoryAdjustments.post('/', async (c) => {
   }
 
   await reconcileUncostedAfterIn(c.get('supabase'), movements, performedBy);
+  const rackErrors = await syncAdjustmentRacks(c, co.companyId, header.adjustment_no, warehouseId, lines, performedBy);
 
   await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
     entityType: 'INVENTORY_ADJUSTMENT',
@@ -302,7 +374,7 @@ inventoryAdjustments.post('/', async (c) => {
   });
 
   try { await recomputeAllocationAfterSave(c.get('supabase'), 'post-adjustment'); } catch { }
-  return c.json({ id: header.id, adjustmentNo: header.adjustment_no }, 201);
+  return c.json({ id: header.id, adjustmentNo: header.adjustment_no, rackErrors: rackErrors.length ? rackErrors : undefined }, 201);
 });
 
 function lineRow(docId: string, l: AdjustmentLine, costSen: number | null) {
@@ -320,6 +392,7 @@ function lineRow(docId: string, l: AdjustmentLine, costSen: number | null) {
     unit_cost_sen: costSen ?? l.unit_cost_sen,
     reason_code: l.reason_code,
     notes: l.notes,
+    rack_id: l.rack_id,
   };
 }
 
@@ -354,11 +427,14 @@ inventoryAdjustments.patch('/:id', async (c) => {
   let deltas: BucketDelta[] = [];
   let moved: Array<{ item_code: string; variant_key: string | null; batch_no: string | null; qty: number; unit_cost_sen: number | null }> = [];
   const costs = new Map<string, number>();
+  const pooling: Pooling = stampsDocBatch(co.companyId) ? header.adjustment_no : false;
 
   if (raw) {
     const parsed = parseAdjustmentLines(raw);
     if (!parsed.ok) return c.json({ error: parsed.error, message: parsed.message }, 400);
     lines = parsed.lines;
+    const rackBad = await rackRefusal(c, co.companyId, header.warehouse_id, lines);
+    if (rackBad) return c.json(rackBad, 400);
 
     const { data: ol, error: olErr } = await db.from('stock_adjustment_lines', CENTRALISED(
       'the company-scoped header read above is the gate; these are that document\'s own lines',
@@ -371,8 +447,9 @@ inventoryAdjustments.patch('/:id', async (c) => {
       .eq('source_doc_type', 'ADJUSTMENT')
       .eq('source_doc_id', id);
     if (mvErr) return c.json({ error: 'load_failed', reason: mvErr.message }, 500);
-    moved = mv as unknown as typeof moved;
+    moved = pooling === false ? mv as unknown as typeof moved : asPoolBuckets(mv as unknown as typeof moved, pooling);
 
+    stampDocBatch(lines, header.adjustment_no, moved, co.companyId);
     deltas = bucketDeltas(moved, lines);
     const changed = new Set(deltas.map((d) => bucketKeyOf(d.bucket)));
     const incomplete = lines.find((l) => l.increase_errors.length > 0 && changed.has(bucketKeyOf(l)));
@@ -380,7 +457,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
       return c.json({ error: 'adjustment_incomplete', message: `${incomplete.item_code}: ${incomplete.increase_errors.join(' ')}` }, 422);
     }
     try {
-      const short = await shortages(db, c, header.warehouse_id, deltas);
+      const short = await shortages(db, c, header.warehouse_id, deltas, pooling);
       if (short.length) return c.json({ error: 'insufficient_stock', message: `Not enough stock — ${short.join('; ')}.` }, 409);
     } catch (e) {
       return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
@@ -402,7 +479,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
 
   const performedBy = await performerStaffId(c);
-  const movements: MovementRow[] = deltas.map((d) => {
+  const deltaMovements: MovementRow[] = deltas.map((d) => {
     const k = bucketKeyOf(d.bucket);
     const src = lines.find((l) => bucketKeyOf(l) === k);
     return {
@@ -425,6 +502,12 @@ inventoryAdjustments.patch('/:id', async (c) => {
     };
   });
 
+  let movements: MovementRow[];
+  try {
+    movements = await splitPooled(db, c, header.warehouse_id, deltaMovements, pooling);
+  } catch (e) {
+    return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
+  }
   if (movements.length) {
     const { error: mErr } = await db.from('inventory_movements', companyScope(c)).insert(movements);
     if (mErr) return c.json({ error: 'update_failed', reason: mErr.message }, 500);
@@ -449,6 +532,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
   if (upErr) return c.json({ error: 'update_failed', reason: upErr.message }, 500);
 
   if (movements.length) await reconcileUncostedAfterIn(c.get('supabase'), movements, performedBy);
+  const rackErrors = raw ? await syncAdjustmentRacks(c, co.companyId, header.adjustment_no, header.warehouse_id, lines, performedBy) : [];
 
   await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
     entityType: 'INVENTORY_ADJUSTMENT',
@@ -475,5 +559,5 @@ inventoryAdjustments.patch('/:id', async (c) => {
   }
 
   const { data: after } = await db.from('stock_adjustments', companyScope(c)).select(HEADER).eq('id', id).maybeSingle();
-  return c.json({ adjustment: after, movedBuckets: movements.length });
+  return c.json({ adjustment: after, movedBuckets: movements.length, rackErrors: rackErrors.length ? rackErrors : undefined });
 });

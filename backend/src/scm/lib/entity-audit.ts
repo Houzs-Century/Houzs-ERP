@@ -42,6 +42,14 @@ export const ENTITY_TYPES = [
   /* An approved voucher ticked off the cash book as already in its bank's starting
      balance, and unticked (owner 2026-11-25: 要，加勾选), keyed by the voucher's id. */
   'DAILY_BANK_SKIP',
+  /* The six consignment documents (owner 2026-12-05: consignment behaves like
+     SO / PO / GRN / DO), written by lib/consignment-audit.ts. */
+  'CONSIGNMENT_ORDER',
+  'CONSIGNMENT_NOTE',
+  'CONSIGNMENT_RETURN',
+  'PC_ORDER',
+  'PC_RECEIVE',
+  'PC_RETURN',
 ] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
 

@@ -164,7 +164,7 @@ test("the allocator's DO-line load translates into one parent-grained statement"
   const sb = pgrestShim(sql);
   const { data, error } = await sb
     .from("mfg_sales_order_items")
-    .select("id, so:mfg_sales_orders!inner(status), do_items:delivery_order_items!inner(id, qty, delivery_order_id)")
+    .select("id, so:mfg_sales_orders!inner(), do_items:delivery_order_items!inner(id, qty, delivery_order_id)")
     .eq("cancelled", false)
     .not("so.status", "in", "(CANCELLED,CLOSED)")
     .order("id")
@@ -174,6 +174,7 @@ test("the allocator's DO-line load translates into one parent-grained statement"
   const { text, params } = lastCall(sql);
   // The header embed is an INNER JOIN on the REAL foreign key column.
   assert.match(text, /JOIN "scm"."mfg_sales_orders" "so" ON "so"."doc_no" = "p"."doc_no"/);
+  assert.match(text, /^SELECT "p"\."id", \(SELECT COALESCE/);
   // The DO lines are aggregated, not joined — otherwise .range() would page
   // over joined rows and both repeat and skip parents.
   assert.match(text, /json_agg\(json_build_object\('id', "c_do_items"."id", 'qty', "c_do_items"."qty", 'delivery_order_id', "c_do_items"."delivery_order_id"\)\)/);
@@ -193,7 +194,7 @@ test("a filter on a to-many embed narrows BOTH the aggregate and the EXISTS", as
   const sb = pgrestShim(sql);
   const { error } = await sb
     .from("mfg_sales_order_items")
-    .select("id, so:mfg_sales_orders!inner(status), po_items:purchase_order_items!inner(qty, received_qty)")
+    .select("id, so:mfg_sales_orders!inner(), po_items:purchase_order_items!inner(qty, received_qty)")
     .eq("cancelled", false)
     .not("so.status", "in", "(CANCELLED)")
     .gt("po_items.received_qty", 0)
@@ -207,6 +208,15 @@ test("a filter on a to-many embed narrows BOTH the aggregate and the EXISTS", as
   assert.match(text, /EXISTS \(SELECT 1 FROM "scm"."purchase_order_items" "c_po_items" WHERE "c_po_items"."so_item_id" = "p"."id" AND "c_po_items"."received_qty" > \$\d+\)/);
   assert.deepEqual(params, [0, false, "CANCELLED", 0]);
   assert.match(text, /^SELECT .*LIMIT 100 OFFSET 0$/);
+  assert.match(text, /JOIN "scm"."mfg_sales_orders" "so" ON/);
+  assert.doesNotMatch(text, /AS "so"/);
+});
+
+test("a plain embed with no columns is still a gap", async () => {
+  const sql = fakeSqlWithCatalog(SO_FKS, []);
+  const sb = pgrestShim(sql);
+  const { error } = await sb.from("mfg_sales_order_items").select("id, so:mfg_sales_orders()").range(0, 9);
+  assert.match(String(error && error.message), /names no columns/);
 });
 
 test("a filter naming an alias select() never declared is a loud gap", async () => {
@@ -276,12 +286,51 @@ test("an ambiguous relationship gaps with its count instead of picking a join co
   assert.match(String(error?.message), /2 single-column foreign key\(s\)/);
 });
 
-test("two levels of embedding are refused", async () => {
-  const sql = fakeSqlWithCatalog(SO_FKS, []);
+test("a LEFT to-one embed nested in a LEFT to-many embed joins inside the aggregate", async () => {
+  const sql = fakeSqlWithCatalog([
+    ...SO_FKS,
+    { src_table: "delivery_order_items", tgt_table: "delivery_orders", src_col: "delivery_order_id", tgt_col: "id" },
+  ], [{ id: "so-1", dos: [{ qty: 1, do: { status: "DELIVERED" } }] }]);
   const sb = pgrestShim(sql);
-  const { error } = await sb.from("mfg_sales_order_items")
-    .select("id, do_items:delivery_order_items!inner(id, do:delivery_orders!inner(status))");
-  assert.match(String(error?.message), /ONE level of embedding/);
+  const { data, error } = await sb.from("mfg_sales_order_items")
+    .select("id, dos:delivery_order_items(qty, do:delivery_orders(status))")
+    .order("id").range(0, 9);
+  assert.equal(error, null, `expected no error, got ${error && error.message}`);
+  assert.equal(data[0].dos[0].do.status, "DELIVERED");
+  const { text } = lastCall(sql);
+  assert.match(text, /FROM "scm"."delivery_order_items" "c_dos" LEFT JOIN "scm"."delivery_orders" "dos__do" ON "dos__do"."id" = "c_dos"."delivery_order_id" WHERE "c_dos"."so_item_id" = "p"."id"/);
+  assert.match(text, /'do', CASE WHEN "dos__do"."id" IS NULL THEN NULL ELSE json_build_object\('status', "dos__do"."status"\) END/);
+  assert.doesNotMatch(text, /EXISTS/);
+});
+
+const PO_FKS = [
+  { src_table: "purchase_order_item_allocations", tgt_table: "purchase_order_items", src_col: "purchase_order_item_id", tgt_col: "id" },
+  { src_table: "purchase_order_items", tgt_table: "purchase_orders", src_col: "purchase_order_id", tgt_col: "id" },
+];
+
+test("the allocator's PO-slice read: a to-one embed nested in a to-one embed joins twice", async () => {
+  const sql = fakeSqlWithCatalog(PO_FKS, [{ qty: 1, poi: { qty: 2, po: { status: "RECEIVED", po_number: "PO-1" } } }]);
+  const sb = pgrestShim(sql);
+  const { data, error } = await sb.from("purchase_order_item_allocations")
+    .select("qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number))")
+    .eq("company_id", 1)
+    .order("id").range(0, 999);
+  assert.equal(error, null, `expected no error, got ${error && error.message}`);
+  assert.equal(data[0].poi.po.po_number, "PO-1");
+  const { text, params } = lastCall(sql);
+  assert.match(text, /JOIN "scm"."purchase_order_items" "poi" ON "poi"."id" = "p"."purchase_order_item_id"/);
+  assert.match(text, /JOIN "scm"."purchase_orders" "poi__po" ON "poi__po"."id" = "poi"."purchase_order_id"/);
+  assert.match(text, /'po', json_build_object\('status', "poi__po"."status", 'po_number', "poi__po"."po_number"\)/);
+  assert.match(text, /WHERE "p"."company_id" = \$1 ORDER BY "p"."id" ASC LIMIT 1000 OFFSET 0/);
+  assert.deepEqual(params, [1]);
+});
+
+test("three levels of embedding are refused", async () => {
+  const sql = fakeSqlWithCatalog(PO_FKS, []);
+  const sb = pgrestShim(sql);
+  const { error } = await sb.from("purchase_order_item_allocations")
+    .select("qty, poi:purchase_order_items!inner(qty, po:purchase_orders!inner(status, s:suppliers!inner(code)))");
+  assert.match(String(error?.message), /beyond two levels/);
 });
 
 test("a select with no embed emits exactly the SQL it always did", async () => {

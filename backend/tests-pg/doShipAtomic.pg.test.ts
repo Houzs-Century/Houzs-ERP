@@ -76,14 +76,14 @@ describePg('a DO first ship is one transaction: flip, stock OUT, rack STOCK_OUT'
         id text PRIMARY KEY, delivery_order_id text, company_id bigint, so_item_id text, item_code text,
         description text, qty integer, item_group text, variants jsonb, rack_id text, committed_po_batch_no text
       )`;
-    await sql`CREATE TABLE scm.mfg_sales_order_items (id text PRIMARY KEY, warehouse_id text, allocated_batch_no text)`;
+    await sql`CREATE TABLE scm.mfg_sales_order_items (id text PRIMARY KEY, company_id bigint, warehouse_id text, allocated_batch_no text)`;
     await sql`CREATE TABLE scm.warehouses (id text PRIMARY KEY, code text, company_id bigint, is_default boolean)`;
     await sql`CREATE TABLE scm.warehouse_racks (id text PRIMARY KEY, rack text, warehouse_id text, company_id bigint, reserved boolean DEFAULT false, status text, updated_at timestamptz)`;
-    await sql`CREATE TABLE scm.warehouse_rack_items (id text PRIMARY KEY, rack_id text, item_code text, qty integer, stocked_in_date date, company_id bigint)`;
+    await sql`CREATE TABLE scm.warehouse_rack_items (id text PRIMARY KEY, rack_id text, item_code text, variant_key text DEFAULT '', qty integer, stocked_in_date date, company_id bigint)`;
     await sql`
       CREATE TABLE scm.warehouse_rack_movements (
         id bigserial PRIMARY KEY, company_id bigint, movement_type text, rack_id text, rack_label text, warehouse_id text,
-        item_code text, product_name text, source_doc_no text, quantity integer, reason text, performed_by text
+        item_code text, variant_key text, product_name text, source_doc_no text, quantity integer, reason text, performed_by text
       )`;
     await sql`
       CREATE TABLE scm.inventory_movements (
@@ -163,7 +163,7 @@ describePg('a DO first ship is one transaction: flip, stock OUT, rack STOCK_OUT'
   test('#5619 inside the transaction: a company-1 hard-bound line ships from its own PO lot', async () => {
     await sql`INSERT INTO scm.delivery_orders (id, do_number, company_id, status, warehouse_id) VALUES ('do-hb', 'HC-DO-2611-003', ${CO}, 'DRAFT', 'wh-1')`;
     await sql`INSERT INTO scm.delivery_order_items (id, delivery_order_id, company_id, so_item_id, item_code, description, qty, item_group) VALUES ('lhb', 'do-hb', ${CO}, 'soi-1', 'SOFA-1', 'Sofa', 1, 'sofa')`;
-    await sql`INSERT INTO scm.mfg_sales_order_items (id, warehouse_id) VALUES ('soi-1', 'wh-1')`;
+    await sql`INSERT INTO scm.mfg_sales_order_items (id, company_id, warehouse_id) VALUES ('soi-1', ${CO}, 'wh-1')`;
     await sql`INSERT INTO scm.purchase_order_items (id, so_item_id, item_code, purchase_order_id, received_qty) VALUES ('poi-1', 'soi-1', 'SOFA-1', 'po-1', 1)`;
     await sql`INSERT INTO scm.purchase_orders (id, po_number, status) VALUES ('po-1', 'HC-PO-2611-007', 'RECEIVED')`;
     await sql`INSERT INTO scm.inventory_lots (company_id, warehouse_id, item_code, variant_key, batch_no, qty_remaining) VALUES (${CO}, 'wh-1', 'SOFA-1', '', 'HC-PO-2611-007', 5)`;

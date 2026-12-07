@@ -83,6 +83,12 @@ export const flowAnchorForModule = (moduleKey: string): FlowNodeType | null => {
     case "grns": return "grn";
     case "purchase-invoices": return "pi";
     case "delivery-orders-mfg": return "do";
+    case "consignment-orders": return "cso";
+    case "consignment-notes": return "cdo";
+    case "consignment-returns": return "cdr";
+    case "purchase-consignment-orders": return "pco";
+    case "purchase-consignment-receives": return "pcr";
+    case "purchase-consignment-returns": return "pcrn";
     default: return null;
   }
 };

@@ -20,6 +20,7 @@ export type AdjustmentLine = {
   unit_cost_sen: number | null;
   reason_code: string;
   notes: string | null;
+  rack_id: string | null;
   increase_errors: string[];
 };
 
@@ -74,6 +75,7 @@ export function parseAdjustmentLines(raw: unknown[]): LinesParse {
       unit_cost_sen: Number.isFinite(cost) && cost > 0 ? Math.round(cost) : null,
       reason_code: reasonCode,
       notes: str(it.notes) || null,
+      rack_id: str(it.rackId) || null,
       increase_errors: qty > 0 ? adjustmentIncreaseErrors(itemGroup, variants, batchNo, itemCode) : [],
     });
   }

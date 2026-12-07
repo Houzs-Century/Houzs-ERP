@@ -20,6 +20,7 @@
 // The sidebar badge counts exactly this list (countFairPending), so the number
 // on the menu and the rows on the page cannot disagree.
 // ----------------------------------------------------------------------------
+import { FRESH_READ } from './pgrest-sql';
 
 /** What the page shows. Every value is already on the order — nothing is joined
  *  or computed, so the page cannot disagree with the order list. `ref` and
@@ -52,17 +53,19 @@ export type FairPendingRow = {
   customer_so_no?: string | null;
 };
 
-function withVerdicts(q: any): any {
-  return q.in('fair_match', [...LISTED_VERDICTS]).is('project_id', null).neq('status', 'CANCELLED').is('fair_put_aside_at', null);
-}
-function withoutVerdict(q: any): any {
-  return q.is('fair_match', null).is('project_id', null).neq('status', 'CANCELLED').gte('so_date', NO_VERDICT_LISTED_FROM).is('fair_put_aside_at', null);
+function eitherHalf(q: any): any {
+  return q
+    .or(`fair_match.in.(${LISTED_VERDICTS.join(',')}),and(fair_match.is.null,so_date.gte.${NO_VERDICT_LISTED_FROM})`)
+    .is('project_id', null).neq('status', 'CANCELLED').is('fair_put_aside_at', null);
 }
 
-function newestFirst(a: FairPendingRow, b: FairPendingRow): number {
-  const d = String(b.so_date ?? '').localeCompare(String(a.so_date ?? ''));
-  return d !== 0 ? d : String(b.doc_no).localeCompare(String(a.doc_no));
-}
+/** eitherHalf as SQL, for the badge count through Hyperdrive (lib/badge-counts-sql.ts); $1 is the company id or null. */
+export const FAIR_PENDING_COUNT_SQL = `
+SELECT count(*)::int AS n FROM scm.mfg_sales_orders
+ WHERE ${FRESH_READ} AND ($1::text IS NULL OR company_id = $1::text::bigint)
+   AND (fair_match IN (${LISTED_VERDICTS.map((v) => `'${v}'`).join(', ')})
+        OR (fair_match IS NULL AND so_date::text >= '${NO_VERDICT_LISTED_FROM}'))
+   AND project_id IS NULL AND status::text <> 'CANCELLED' AND fair_put_aside_at IS NULL`;
 
 /**
  * The page's rows, newest first, at most `limit` of them. A failed read is a
@@ -74,23 +77,20 @@ export async function loadFairPending(
   scope: FairPendingScope,
   limit: number,
 ): Promise<{ ok: true; rows: FairPendingRow[] } | { ok: false }> {
-  const read = (shape: (q: any) => any) =>
-    scope(shape(sb.from('mfg_sales_orders').select(FAIR_PENDING_COLUMNS)).order('so_date', { ascending: false }).limit(limit));
-  const [a, b] = await Promise.all([read(withVerdicts), read(withoutVerdict)]);
-  if (a.error || b.error) return { ok: false };
-  const rows = [...((a.data ?? []) as FairPendingRow[]), ...((b.data ?? []) as FairPendingRow[])];
-  rows.sort(newestFirst);
-  return { ok: true, rows: rows.slice(0, limit) };
+  const res = await scope(eitherHalf(sb.from('mfg_sales_orders').select(FAIR_PENDING_COLUMNS)))
+    .order('so_date', { ascending: false, nullsFirst: false })
+    .order('doc_no', { ascending: false })
+    .limit(limit);
+  if (res.error) return { ok: false };
+  return { ok: true, rows: (res.data ?? []) as FairPendingRow[] };
 }
 
-/** How many orders the page would list — the sidebar badge. Same filters. */
+/** How many orders the page would list — the sidebar badge. Same filter, one HEAD request: the badge polls every minute and each request is a billed Supabase log row. */
 export async function countFairPending(
   sb: any,
   scope: FairPendingScope,
 ): Promise<{ ok: true; count: number } | { ok: false }> {
-  const count = (shape: (q: any) => any) =>
-    scope(shape(sb.from('mfg_sales_orders').select('doc_no', { count: 'exact', head: true })));
-  const [a, b] = await Promise.all([count(withVerdicts), count(withoutVerdict)]);
-  if (a.error || b.error) return { ok: false };
-  return { ok: true, count: Number(a.count ?? 0) + Number(b.count ?? 0) };
+  const res = await scope(eitherHalf(sb.from('mfg_sales_orders').select('doc_no', { count: 'exact', head: true })));
+  if (res.error) return { ok: false };
+  return { ok: true, count: Number(res.count ?? 0) };
 }

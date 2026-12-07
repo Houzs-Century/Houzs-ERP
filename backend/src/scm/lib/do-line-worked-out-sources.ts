@@ -2,7 +2,7 @@
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import { traceDoShipmentSources } from './source-po-trace';
 import { resolveExpectedBatchBySoItem } from './dropship-batch';
-import { resolveDoLineRacks, racksForDoLine, loadShippedFromRacksByDo } from './do-line-racks';
+import { resolveDoLineRacks, doLineRackAnswer, loadShippedFromRacksByDo } from './do-line-racks';
 import { resolveDoLineWarehousesForDos } from './do-line-warehouses';
 
 export type WorkedOutDo = {
@@ -22,7 +22,7 @@ export type WorkedOutLineInput = {
   rack_id: string | null;
 };
 
-export type WorkedOutSource = { source_pos: string[]; source_adj: boolean; racks: string[] };
+export type WorkedOutSource = { source_pos: string[]; source_adj: boolean; racks: string[]; rack_suggested: boolean };
 
 export type WorkedOutSources = {
   lineWh: Map<string, string | null>;
@@ -46,7 +46,8 @@ export type WorkedOutSources = {
  *          adjustment — the PO bound to the line's SO line (latest live one).
  *   Rack = the operator's picked rack, else the rack this DO stocked the goods out
  *          of, else the racks the line's source PO(s) were received onto in its
- *          ship-from warehouse (do-line-racks.ts).
+ *          ship-from warehouse, else ONE suggested rack: the oldest non-GRN placement
+ *          of the same variant (rack_suggested = true; do-line-racks.ts).
  * A line's dispatch stamp (delivery_order_items.shipped_from) is NOT read here:
  * each reader lets a fitting stamp win and marks everything else worked out.
  *
@@ -95,13 +96,14 @@ export async function resolveWorkedOutSources(
       : null;
     const sourcePos = t.pos.length > 0 ? [...t.pos] : (boundPo ? [boundPo] : []);
     const doNo = doById.get(l.delivery_order_id)?.do_number ?? null;
-    const racks = racksForDoLine(doRacks, {
+    const rack = doLineRackAnswer(doRacks, {
       warehouseId: lineWh.get(l.id) ?? null,
       itemCode: l.item_code,
+      variantKey: computeVariantKey(l.item_group ?? null, l.variants ?? null),
       rackId: l.rack_id,
       sourcePos,
     }, shippedByDo && doNo ? (shippedByDo.get(doNo) ?? null) : null);
-    byLine.set(l.id, { source_pos: sourcePos, source_adj: t.adjQty > 0, racks });
+    byLine.set(l.id, { source_pos: sourcePos, source_adj: t.adjQty > 0, racks: rack.racks, rack_suggested: rack.suggested });
   }
   return { lineWh, byLine };
 }

@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { PI_STATUS_BUCKETS } from '../lib/pi-status-buckets';
 import { PI_HEADER_COLS, PI_LIST_SELECT, piListSelect, filterPiList, orderPiList, readPiListFilters } from '../lib/pi-list-read';
 import { attachPiLines } from '../lib/pi-export-rows';
+import { openPisForSupplier } from '../lib/pi-open-for-supplier';
 import { HELD_OR_TERM } from '../lib/document-hold'; import { grnNotBillableRefusal } from '../lib/source-document-gates'; import { mountHoldRoute } from './document-hold-routes';
 import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
@@ -236,6 +237,8 @@ purchaseInvoices.get('/', async (c) => {
   const paginate = pageRaw !== undefined && pageRaw !== '';
 
   if (!paginate) {
+    const openFor = c.req.query('openFor');
+    if (openFor !== undefined) return openPisForSupplier(c, openFor.trim());
     let q = sb.from('purchase_invoices')
       .select(SELECT)
       .order('invoice_date', { ascending: false })

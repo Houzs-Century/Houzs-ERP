@@ -15,6 +15,12 @@ import {
   PAYMENT_VOUCHER_AUDIT_LABELS,
   STOCK_TAKE_AUDIT_LABELS,
   STOCK_TRANSFER_AUDIT_LABELS,
+  CONSIGNMENT_ORDER_AUDIT_LABELS,
+  CONSIGNMENT_NOTE_AUDIT_LABELS,
+  CONSIGNMENT_RETURN_AUDIT_LABELS,
+  PC_ORDER_AUDIT_LABELS,
+  PC_RECEIVE_AUDIT_LABELS,
+  PC_RETURN_AUDIT_LABELS,
 } from './entity-audit-labels';
 
 type DocSpec = {
@@ -27,6 +33,8 @@ export type HistoryDocType = Extract<
   AuditEntityType,
   'PURCHASE_ORDER' | 'PURCHASE_INVOICE' | 'SALES_INVOICE' | 'DELIVERY_ORDER'
   | 'GRN' | 'PAYMENT_VOUCHER' | 'STOCK_TAKE' | 'STOCK_TRANSFER'
+  | 'CONSIGNMENT_ORDER' | 'CONSIGNMENT_NOTE' | 'CONSIGNMENT_RETURN'
+  | 'PC_ORDER' | 'PC_RECEIVE' | 'PC_RETURN'
 >;
 
 export const DOCS: Record<HistoryDocType, DocSpec> = {
@@ -38,6 +46,12 @@ export const DOCS: Record<HistoryDocType, DocSpec> = {
   PAYMENT_VOUCHER:  { entityName: 'Payment voucher',  labels: PAYMENT_VOUCHER_AUDIT_LABELS,  statusDocType: 'pv' },
   STOCK_TAKE:       { entityName: 'Stock take',       labels: STOCK_TAKE_AUDIT_LABELS,       statusDocType: 'stockTake' },
   STOCK_TRANSFER:   { entityName: 'Stock transfer',   labels: STOCK_TRANSFER_AUDIT_LABELS,   statusDocType: 'stockTransfer' },
+  CONSIGNMENT_ORDER:  { entityName: 'Consignment order',  labels: CONSIGNMENT_ORDER_AUDIT_LABELS,  statusDocType: 'so' },
+  CONSIGNMENT_NOTE:   { entityName: 'Consignment note',   labels: CONSIGNMENT_NOTE_AUDIT_LABELS,   statusDocType: 'do' },
+  CONSIGNMENT_RETURN: { entityName: 'Consignment return', labels: CONSIGNMENT_RETURN_AUDIT_LABELS, statusDocType: 'dr' },
+  PC_ORDER:           { entityName: 'PC order',           labels: PC_ORDER_AUDIT_LABELS,           statusDocType: 'po' },
+  PC_RECEIVE:         { entityName: 'PC receive',         labels: PC_RECEIVE_AUDIT_LABELS,         statusDocType: 'grn' },
+  PC_RETURN:          { entityName: 'PC return',          labels: PC_RETURN_AUDIT_LABELS,          statusDocType: 'pr' },
 };
 
 export type DocumentHistoryDrawerProps = {

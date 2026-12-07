@@ -101,11 +101,11 @@ describe('resolveWorkedOutSources', () => {
     const { sb } = countingSb(w.tables);
     const out = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never));
     const get = (k: number) => out.byLine.get(`do-0-l${k}`);
-    expect(get(1)).toEqual({ source_pos: ['HC-PO-2609-229'], source_adj: false, racks: [] });
-    expect(get(2)).toEqual({ source_pos: ['HC-PO-2610-050'], source_adj: false, racks: ['L3.2'] });
-    expect(get(3)).toEqual({ source_pos: [], source_adj: false, racks: ['L7.4'] });
-    expect(get(4)).toEqual({ source_pos: [], source_adj: false, racks: ['L9.1'] });
-    expect(get(5)).toEqual({ source_pos: [], source_adj: false, racks: [] });
+    expect(get(1)).toEqual({ source_pos: ['HC-PO-2609-229'], source_adj: false, racks: [], rack_suggested: false });
+    expect(get(2)).toEqual({ source_pos: ['HC-PO-2610-050'], source_adj: false, racks: ['L3.2'], rack_suggested: false });
+    expect(get(3)).toEqual({ source_pos: [], source_adj: false, racks: ['L7.4'], rack_suggested: false });
+    expect(get(4)).toEqual({ source_pos: [], source_adj: false, racks: ['L9.1'], rack_suggested: false });
+    expect(get(5)).toEqual({ source_pos: [], source_adj: false, racks: [], rack_suggested: false });
     expect(out.lineWh.get('do-0-l2')).toBe('wh-1');
   });
 
