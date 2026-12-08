@@ -107,7 +107,7 @@ export function effectiveSoDelivery(row: SoDeliveryDateRow): string | null {
       ?? lineDate;
 }
 
-export const DELIVERY_DATE_JUMP_DAYS = 7;
+export const DELIVERY_DATE_JUMP_DAYS = 5;
 
 export type StockClaimOrder = {
   sales_exemption_expiry?: string | Date | null;
@@ -117,7 +117,7 @@ export type StockClaimOrder = {
 };
 
 /** Sort key for who claims stock first, both companies (owner 2026-12-05, revised 2026-12-07):
- *  an SO whose Delivery Date falls on or before `jumpUntil` (today + 7) goes first, by that
+ *  an SO whose Delivery Date falls on or before `jumpUntil` (today + DELIVERY_DATE_JUMP_DAYS, owner 2026-12-08: 5) goes first, by that
  *  date; every other SO queues by its Delivery Date when it has one, else by its Sales
  *  Exemption date; ties go to the earlier processing date. Neither date is ever rewritten.
  *  Null when the SO carries no date at all. */
