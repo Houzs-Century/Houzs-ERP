@@ -203,6 +203,28 @@ describe('OrderMoneyPanel', () => {
     expect(screen.queryByLabelText('Take from 2990-SO-2609-001')).toBeNull();
   });
 
+  it('typing part of a number, a name or a phone drops down the orders with money to move; a click takes one in, ticked for what it may give (owner 2026-12-08)', async () => {
+    fetchMock.mockImplementation(async (path: string) => {
+      if (path === '/mfg-sales-orders/convert-search?q=test%20cu') {
+        return { sources: [{ docNo: '2990-SO-2609-060', customer: 'Test Customer', status: 'CONFIRMED', cancelledOn: null, remainingSen: 100_000, bookedSen: 100_000, movableSen: 25_000, keepSen: 75_000 }] };
+      }
+      throw new Error('unexpected ' + path);
+    });
+    render(wrap(<OrderMoneyPanel docNo={OLD} />));
+    fireEvent.click(screen.getByRole('button', { name: 'Convert' }));
+    const box = screen.getByLabelText('Another cancelled order') as HTMLInputElement;
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'test cu' } });
+    const hit = await screen.findByRole('option', { name: /2990-SO-2609-060/ });
+    expect(hit.textContent).toContain('RM 250.00 can move');
+    expect(hit.textContent).toContain('Test Customer · Confirmed');
+    fireEvent.click(hit);
+    expect((screen.getByLabelText('Take from 2990-SO-2609-060') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByTestId('convert-param').textContent).toBe(`${OLD}:70000,2990-SO-2609-060:25000`);
+    expect(box.value).toBe('');
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
   it('more than what is left on an order is refused before the page opens', () => {
     render(wrap(<OrderMoneyPanel docNo={OLD} />));
     fireEvent.click(screen.getByRole('button', { name: 'Convert' }));
