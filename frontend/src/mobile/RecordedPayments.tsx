@@ -474,7 +474,7 @@ export function AddPaymentSheet({
               </div>
             )}
             {method === CONVERT_LABEL && (
-              <ConvertSourceField sources={convertSources} value={convertFrom}
+              <ConvertSourceField sources={convertSources} into={docNo} value={convertFrom}
                 onChange={(d, left) => { setConvertFrom(d); if (toSen(amount) <= 0) setAmount(rmInput(left)); }} />
             )}
             {method === "Online" && (

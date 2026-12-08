@@ -48,9 +48,9 @@ const EDGE_GAP = 8;
    edge — the input anchors it, it no longer straitjackets it. */
 const PANEL_MIN_W = 320;
 
-type PanelPos = { up: boolean; maxH: number; left: number; width: number; top: number; bottom: number };
+export type PanelPos = { up: boolean; maxH: number; left: number; width: number; top: number; bottom: number };
 
-function measurePanel(input: HTMLElement): PanelPos {
+export function measurePanel(input: HTMLElement): PanelPos {
   const r = input.getBoundingClientRect();
   const below = window.innerHeight - r.bottom - EDGE_GAP;
   const above = r.top - EDGE_GAP;

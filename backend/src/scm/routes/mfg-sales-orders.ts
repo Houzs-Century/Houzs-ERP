@@ -242,7 +242,7 @@ import {
 } from '../lib/so-create-payment-slips';
 import { pickCrossCategoryMatch, type AutoMatchCandidate } from '../lib/cross-category-match';
 import { cancelledRemovalGuard, convertGuard, type ConvertPlan } from '../lib/so-money';
-import { cancelledWithMoneyHandler, ordersWithMoneyHandler, soConvertSourcesHandler, soMoneyHandler, soMoneyRefundHandler } from './so-money-routes';
+import { cancelledWithMoneyHandler, convertSearchHandler, ordersWithMoneyHandler, soConvertSourcesHandler, soMoneyHandler, soMoneyRefundHandler } from './so-money-routes';
 import { recomputeSoStockAllocation, isHardBoundLine } from '../lib/so-stock-allocation';
 import { snapshotSoLineLinks, planSoLineRelink, applySoLineRelink, soLineVariantSig } from '../lib/so-line-relink';
 import { advanceSoGeneration } from '../lib/so-generation';
@@ -1005,6 +1005,7 @@ registerCrossCategoryRoutes(mfgSalesOrders);
 /* The money on a cancelled order — refund or convert (docs/bugs/0927); handlers in so-money-routes.ts. */
 mfgSalesOrders.get('/cancelled-with-money', cancelledWithMoneyHandler);
 mfgSalesOrders.get('/with-money', ordersWithMoneyHandler);
+mfgSalesOrders.get('/convert-search', convertSearchHandler);
 const guarded = (h: (c: any) => Promise<Response>) => async (c: any) => ((await selfScopedSalesBlocked(c, c.req.param('docNo'))) ? c.json({ error: 'not_found' }, 404) : h(c));
 mfgSalesOrders.get('/:docNo/money', guarded(soMoneyHandler));
 mfgSalesOrders.post('/:docNo/money/refund', guarded(soMoneyRefundHandler));

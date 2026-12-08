@@ -104,7 +104,7 @@ export function PayCard({ pay, staff, convertSources, onChange, onRemove }: { pa
           <SpecSel label="Sub-type" required value={pay.online} opts={onlineOpts} onChange={(vv) => onChange({ online: vv })} />
         )}
         {pay.method === CONVERT_LABEL && (
-          <ConvertSourceField sources={convertSources} value={pay.convertedFromDocNo ?? ""}
+          <ConvertSourceField sources={convertSources} into={null} value={pay.convertedFromDocNo ?? ""}
             onChange={(d, left) => onChange({ convertedFromDocNo: d, ...(toSen(pay.amount) > 0 ? {} : { amount: rmInput(left) }) })} />
         )}
         <div style={{ display: "flex", gap: 9 }}>

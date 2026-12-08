@@ -40,6 +40,7 @@ import { OrderMoneyPanel } from './OrderMoneyPanel';
 import { BackdateRequestsPanel } from './BackdateRequestsPanel';
 import { BACKDATE_REASON_ASK, REQUEST_HINT, slipDateNeedsRequest, useRaiseBackdateRequest } from '../lib/payment-backdate-queries';
 import { CONVERT_LABEL, CONVERTED_METHOD, convertPicksFrom, useAddedConvertSources, useConvertSources, type ConvertSource } from '../lib/so-money-queries';
+import { ConvertOrderSearch } from './ConvertOrderSearch';
 import { useNotify } from './NotifyDialog';
 import { useConfirm } from './ConfirmDialog';
 import { todayMyt, mytDayOf } from '../lib/dates';
@@ -910,9 +911,12 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
       ?? value;
   };
 
+  const takeSourceInto = (uid: string, amountSen: number, src: ConvertSource): void => {
+    patchDraft(uid, { convertedFromDocNo: src.docNo, ...(amountSen <= 0 ? { amountSen: src.movableSen } : {}) });
+  };
   const addSourceTo = async (uid: string, amountSen: number): Promise<void> => {
     const src = await morePicker.add();
-    if (src) patchDraft(uid, { convertedFromDocNo: src.docNo, ...(amountSen <= 0 ? { amountSen: src.movableSen } : {}) });
+    if (src) takeSourceInto(uid, amountSen, src);
   };
 
   const totalRowCount = persistedPayments.length + drafts.length;
@@ -1354,9 +1358,10 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
                   )}
                   {d.methodLabel === CONVERT_LABEL && !locked && (
                     <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <input className={paymentsStyles.inlineSelect} style={{ fontSize: 'var(--fs-11)', minWidth: 170 }} value={morePicker.more}
-                        onChange={(e) => morePicker.setMore(e.target.value)} placeholder="Another order, e.g. 2990-SO-2607-024" aria-label="Another order"
-                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addSourceTo(d.uid, d.amountSen); } }} />
+                      <ConvertOrderSearch picker={morePicker} into={savedDocNo}
+                        onPick={(src) => { takeSourceInto(d.uid, d.amountSen, src); }} onEnter={() => void addSourceTo(d.uid, d.amountSen)}
+                        ariaLabel="Another order" placeholder="Another order: number, customer or phone"
+                        className={paymentsStyles.inlineSelect} style={{ fontSize: 'var(--fs-11)', minWidth: 200 }} />
                       <button type="button" disabled={morePicker.busy} onClick={() => void addSourceTo(d.uid, d.amountSen)}
                         style={{ fontSize: 'var(--fs-11)', padding: '2px 8px', border: '1px solid var(--c-line, rgba(34,31,32,0.2))', borderRadius: 6, background: 'transparent', cursor: 'pointer' }}>Add</button>
                       {morePicker.note && <span style={{ fontSize: 'var(--fs-11)', color: 'var(--c-danger, #a33)' }}>{morePicker.note}</span>}
