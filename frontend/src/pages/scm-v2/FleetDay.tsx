@@ -257,17 +257,17 @@ export function FleetDay() {
     const run = runByPlate.get(k);
     return run?.trip ? run.color : routeColorFor(lorryColors, k);
   }, [runByPlate, lorryColors]);
-  // Per-LORRY numbered routes (owner 2026-11-04): the office board shows each
-  // lorry's run as its own numbered, coloured route — not the per-trip dots — and
-  // surfaces every drop it could not locate instead of silently dropping it.
-  const lorryRoutes = useMemo(
-    () => buildLorryRoutes(runs, pointByRef, approxRefs, reasonByRef, depotLL, (k) => { const h = geo.data?.lorryDepots?.[k.replace(/[^A-Z0-9]/g, "")]; return h ? { lat: h.lat, lng: h.lng } : null; }, colorForPlate),
-    [runs, pointByRef, approxRefs, reasonByRef, depotLL, geo.data?.lorryDepots, colorForPlate],
-  );
   const homeOfPlate = useCallback((k: string): MapLatLng | null => {
     const h = geo.data?.lorryDepots?.[k.replace(/[^A-Z0-9]/g, '')];
     return h ? { lat: h.lat, lng: h.lng } : depotLL;
   }, [geo.data?.lorryDepots, depotLL]);
+  // Per-LORRY numbered routes (owner 2026-11-04): the office board shows each
+  // lorry's run as its own numbered, coloured route — not the per-trip dots — and
+  // surfaces every drop it could not locate instead of silently dropping it.
+  const lorryRoutes = useMemo(
+    () => buildLorryRoutes(runs, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, colorForPlate),
+    [runs, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, colorForPlate],
+  );
   const suggestions = useMemo(() => (mapOpen ? suggestionsByPlate(runs, pointByRef, homeOfPlate) : new Map<string, RouteSuggestion>()), [mapOpen, runs, pointByRef, homeOfPlate]);
   /* Each lorry's run by road, from its home and back (owner 2026-11-08), worked out on
      the server for the whole day; the board's region filter does not change it. */

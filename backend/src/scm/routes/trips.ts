@@ -1271,6 +1271,7 @@ export const putTripStopOrderHandler = async (c: any) => {
   if (t.error) return c.json({ error: 'load_failed', reason: t.error.message }, 500);
   if (!t.data) return c.json({ error: 'not_found' }, 404);
   if (String((t.data as { status?: string }).status ?? '').toUpperCase() === 'CANCELLED') return c.json({ error: 'trip_cancelled', reason: 'This run was cancelled.' }, 409);
+  if ((await resolveDeliveryScope(sb, c.get('houzsUser'))).mode !== 'all') return c.json({ error: 'forbidden', reason: 'Only the office can change a run order.' }, 403);
 
   const s = await scopeToAllowedCompanies(sb.from('trip_stops').select('id, do_id, stop_no').eq('trip_id', id).eq('stop_type', 'DELIVERY'), c);
   if (s.error) return c.json({ error: 'load_failed', reason: s.error.message }, 500);
@@ -1288,13 +1289,18 @@ export const putTripStopOrderHandler = async (c: any) => {
   );
   if (!plan.ok) return c.json({ error: 'stale', reason: plan.reason }, 409);
 
-  let updated = 0; let failed = 0;
+  const write = (stopId: string, stopNo: number | null) =>
+    scopeToAllowedCompanies(sb.from('trip_stops').update({ stop_no: stopNo }).eq('id', stopId).eq('trip_id', id), c);
+  const held = new Map(stopRows.map((r) => [String(r.id), r.stop_no == null ? null : Number(r.stop_no)]));
+  const done: typeof plan.updates = [];
   for (const u of plan.updates) {
-    const { error } = await scopeToAllowedCompanies(sb.from('trip_stops').update({ stop_no: u.stop_no }).eq('id', u.id).eq('trip_id', id), c);
-    if (error) failed += 1; else updated += 1;
+    const { error } = await write(u.id, u.stop_no);
+    if (!error) { done.push(u); continue; }
+    let undone = 0;
+    for (const d of done) if (!(await write(d.id, held.get(d.id) ?? null)).error) undone += 1;
+    return c.json({ error: 'write_failed', reason: `Renumbering failed (${error.message}); ${undone} of ${done.length} stops already changed were put back.` }, 500);
   }
-  if (failed) return c.json({ error: 'partial_write', reason: `${failed} of ${plan.updates.length} stops could not be renumbered.`, updated, failed }, 500);
-  return c.json({ ok: true, updated });
+  return c.json({ ok: true, updated: done.length });
 };
 trips.put('/:id/stop-order', putTripStopOrderHandler);
 
