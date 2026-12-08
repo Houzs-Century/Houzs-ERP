@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorPath, boxesOverlap, GRAPH_BOX, layoutFlowGraph, rankNodes } from './flow-graph-layout';
+import { anchorPath, boxesOverlap, edgePath, GRAPH_BOX, layoutFlowGraph, rankNodes, type LaidEdge } from './flow-graph-layout';
 import type { FlowEdge, FlowNode, FlowNodeType } from './flow-queries';
 
 const n = (type: FlowNodeType, id: string, extra: Partial<FlowNode> = {}): FlowNode =>
@@ -135,5 +135,56 @@ describe('layoutFlowGraph on a large many-to-many graph', () => {
     const g = layoutFlowGraph({ nodes: [], edges: [], expanded: new Set(), groupOver: 6 });
     expect(g.items).toEqual([]);
     expect(g.edges).toEqual([]);
+  });
+});
+
+describe('layoutFlowGraph on a simple Sales Order chain', () => {
+  const simple = () => ({
+    nodes: [
+      n('so', 'HC-SO-2612-010', { isAnchor: true }), n('po', 'HC-PO-2612-010'), n('grn', 'HC-GRN-2612-010'),
+      n('do', 'HC-DO-2612-010'), n('si', 'HC-SI-2612-010'),
+    ],
+    edges: [
+      e('so:HC-SO-2612-010', 'po:HC-PO-2612-010', 'provenance'),
+      e('po:HC-PO-2612-010', 'grn:HC-GRN-2612-010'),
+      e('grn:HC-GRN-2612-010', 'do:HC-DO-2612-010', 'lot'),
+      e('so:HC-SO-2612-010', 'do:HC-DO-2612-010'),
+      e('do:HC-DO-2612-010', 'si:HC-SI-2612-010'),
+    ],
+  });
+
+  it('fits the 1,328 px a 1440 px window gives the canvas, so the Sales Invoice is not cut off', () => {
+    const g = layoutFlowGraph({ ...simple(), expanded: new Set(), groupOver: 6 });
+    expect(g.ranks.length).toBe(5);
+    expect(g.width).toBeLessThanOrEqual(1328);
+  });
+
+  it('runs a link that skips columns in a lane above the row, clear of every box and of the links between neighbours', () => {
+    const g = layoutFlowGraph({ ...simple(), expanded: new Set(), groupOver: 6 });
+    const skip = g.edges.find((x) => x.from === 'so:HC-SO-2612-010' && x.to === 'do:HC-DO-2612-010');
+    expect(skip?.laneY).not.toBeNull();
+    const lane = skip?.laneY as number;
+    expect(lane).toBeGreaterThanOrEqual(0);
+    for (const it of g.items) {
+      const spans = it.x + GRAPH_BOX.nodeW > (skip?.x1 ?? 0) && it.x < (skip?.x2 ?? 0);
+      if (spans) expect(lane < it.y || lane > it.y + GRAPH_BOX.nodeH).toBe(true);
+    }
+    for (const ed of g.edges.filter((x) => x !== skip)) {
+      expect(ed.laneY).toBeNull();
+      expect(Math.min(ed.y1, ed.y2)).toBeGreaterThan(lane);
+    }
+    expect(edgePath(skip as LaidEdge)).toContain(` ${lane} `);
+  });
+
+  it('gives two skip links over the same row different lanes', () => {
+    const base = simple();
+    const g = layoutFlowGraph({
+      nodes: [...base.nodes, n('dr', 'HC-DR-2612-010')],
+      edges: [...base.edges, e('grn:HC-GRN-2612-010', 'dr:HC-DR-2612-010'), e('so:HC-SO-2612-010', 'dr:HC-DR-2612-010', 'provenance')],
+      expanded: new Set(), groupOver: 6,
+    });
+    const lanes = g.edges.filter((x) => x.laneY != null).map((x) => x.laneY);
+    expect(lanes.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(lanes).size).toBe(lanes.length);
   });
 });

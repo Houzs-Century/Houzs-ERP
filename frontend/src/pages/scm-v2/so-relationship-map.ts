@@ -198,8 +198,9 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
         ? [{
           type: 'Loaner out',
           doc: loanerNodes.length === 1 ? loanerNodes[0]!.label : `${loanerNodes.length} consignment notes`,
-          meta: !canOpenCn ? 'Consignment Note' : loanerNodes.length === 1 ? 'Tap to open' : 'Tap to list',
+          meta: !canOpenCn ? 'Consignment Note' : loanerNodes.length === 1 ? 'Open' : 'List',
           state: 'done' as const,
+          aside: true,
         }]
         : []),
       {

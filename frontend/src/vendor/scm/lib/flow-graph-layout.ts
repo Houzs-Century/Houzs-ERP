@@ -6,7 +6,7 @@ export type GraphBox = { nodeW: number; nodeH: number; colGap: number; rowGap: n
 export const FLOW_GROUP_OVER = 6;
 /** Up to this many documents of one type in one column that lie on the current document's own path stay open when the rest of the column folds. */
 export const FLOW_PATH_KEEP = 12;
-export const GRAPH_BOX: GraphBox = { nodeW: 216, nodeH: 104, colGap: 72, rowGap: 18, pad: 24 };
+export const GRAPH_BOX: GraphBox = { nodeW: 200, nodeH: 104, colGap: 56, rowGap: 22, pad: 28 };
 
 export type LaidDoc = { kind: 'doc'; key: string; type: FlowNodeType; node: FlowNode };
 export type LaidGroup = { kind: 'group'; key: string; type: FlowNodeType; members: FlowNode[]; label: string };
@@ -18,7 +18,8 @@ export type LaidItem = (LaidDoc | LaidGroup) & {
   cancelled: boolean;
   from: string[];
 };
-export type LaidEdge = FlowEdge & { key: string; onPath: boolean; floating: boolean; x1: number; y1: number; x2: number; y2: number };
+/** `laneY` is set on a link that skips a column: it runs along that height in the gap above its row instead of under the boxes it passes. */
+export type LaidEdge = FlowEdge & { key: string; onPath: boolean; floating: boolean; x1: number; y1: number; x2: number; y2: number; laneY: number | null };
 export type GraphLayout = {
   items: LaidItem[];
   edges: LaidEdge[];
@@ -174,7 +175,7 @@ export function layoutFlowGraph(input: LayoutInput): GraphLayout {
     const path = onPath.has(e.from) && onPath.has(e.to);
     const prev = edgeMap.get(k);
     if (prev) { prev.onPath = prev.onPath || path; continue; }
-    edgeMap.set(k, { from: a, to: b, kind: e.kind, linkage: e.linkage, key: k, onPath: path, floating: e.floating, x1: 0, y1: 0, x2: 0, y2: 0 });
+    edgeMap.set(k, { from: a, to: b, kind: e.kind, linkage: e.linkage, key: k, onPath: path, floating: e.floating, x1: 0, y1: 0, x2: 0, y2: 0, laneY: null });
     const set = fromLabels.get(b) ?? new Set<string>();
     set.add(labelOfItem(a));
     fromLabels.set(b, set);
@@ -221,10 +222,18 @@ export function layoutFlowGraph(input: LayoutInput): GraphLayout {
     });
   });
 
+  const lanesAbove = new Map<number, number>();
   const edges = [...edgeMap.values()].map((e) => {
     const a = laid.get(e.from) as LaidItem;
     const b = laid.get(e.to) as LaidItem;
-    return { ...e, x1: a.x + box.nodeW, y1: a.y + box.nodeH / 2, x2: b.x, y2: b.y + box.nodeH / 2 };
+    const base = { ...e, x1: a.x + box.nodeW, y1: a.y + box.nodeH / 2, x2: b.x, y2: b.y + box.nodeH / 2 };
+    if (b.rank - a.rank < 2) return base;
+    const top = Math.min(a.y, b.y);
+    const used = lanesAbove.get(top) ?? 0;
+    lanesAbove.set(top, used + 1);
+    const room = top === box.pad ? box.pad : box.rowGap;
+    const step = Math.max(2, Math.floor((room - 4) / 4));
+    return { ...base, laneY: top - 4 - (used % 4) * step };
   });
   const ranks = columns.map((col) => col.map((k) => laid.get(k) as LaidItem));
   return {
@@ -234,6 +243,16 @@ export function layoutFlowGraph(input: LayoutInput): GraphLayout {
     width: box.pad * 2 + (maxRank + 1) * box.nodeW + maxRank * box.colGap,
     height: box.pad * 2 + fullH,
   };
+}
+
+/** PURE. The SVG path of one laid link: a curve to the next column, or for a link that skips columns, out to its lane above the row, along it, and back down. */
+export function edgePath(e: Pick<LaidEdge, 'x1' | 'y1' | 'x2' | 'y2' | 'laneY'>): string {
+  if (e.laneY == null) {
+    const mx = (e.x1 + e.x2) / 2;
+    return `M ${e.x1} ${e.y1} C ${mx} ${e.y1}, ${mx} ${e.y2}, ${e.x2 - 2} ${e.y2}`;
+  }
+  const r = 16;
+  return `M ${e.x1} ${e.y1} C ${e.x1 + r} ${e.y1}, ${e.x1 + r} ${e.laneY}, ${e.x1 + 2 * r} ${e.laneY} L ${e.x2 - 2 * r} ${e.laneY} C ${e.x2 - r} ${e.laneY}, ${e.x2 - r} ${e.y2}, ${e.x2 - 2} ${e.y2}`;
 }
 
 /** PURE. True when two laid boxes overlap: the layout test's no-overlap check. */

@@ -88,7 +88,7 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
               <button
                 type="button"
                 onClick={() => setExpanded(groups.length > 0 ? new Set([...expanded, ...groups]) : new Set())}
-                style={{ border: '1px solid var(--c-line)', background: 'white', borderRadius: 999, padding: '4px 12px', fontSize: 12, cursor: 'pointer', font: 'inherit' }}
+                style={{ font: 'inherit', fontSize: 12, border: '1px solid var(--c-line)', background: 'white', borderRadius: 999, padding: '4px 12px', cursor: 'pointer' }}
               >
                 {groups.length > 0 ? 'Show all' : 'Group again'}
               </button>
