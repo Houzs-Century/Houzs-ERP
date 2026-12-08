@@ -118,7 +118,7 @@ export function MrpTransferDialog({ data, picks, proceedBefore, proceedAfter, on
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-[12.5px]">
-                    <thead><tr className="text-left text-ink-muted"><th className="w-8 px-3 py-1.5" aria-label="Create" /><th className="px-3 py-1.5 font-semibold">Item</th><th className="px-3 py-1.5 font-semibold">For orders</th><th className="px-3 py-1.5 font-semibold">Stock taken</th><th className="px-3 py-1.5 text-right font-semibold">Qty</th></tr></thead>
+                    <thead><tr className="text-left text-ink-muted"><th className="w-8 px-3 py-1.5" aria-label="Create" /><th className="px-3 py-1.5 font-semibold">Item</th><th className="hidden px-3 py-1.5 font-semibold sm:table-cell">For orders</th><th className="hidden px-3 py-1.5 font-semibold sm:table-cell">Stock taken</th><th className="px-3 py-1.5 text-right font-semibold">Qty</th></tr></thead>
                     <tbody>
                       {r.lines.map((l) => {
                         const ticked = isOn(l);
@@ -128,9 +128,9 @@ export function MrpTransferDialog({ data, picks, proceedBefore, proceedAfter, on
                             <td className="px-3 py-1.5">
                               <input type="checkbox" checked={ticked} onChange={(e) => setOn(l, e.target.checked)} aria-label={`Create ${what}`} />
                             </td>
-                            <td className="px-3 py-1.5 font-semibold">{l.itemCode}{l.label ? <span className="ml-1 font-normal text-ink-muted">{l.label}</span> : null}{l.pick.kind === 'sofa' ? <span className="ml-1 font-normal text-ink-muted">(whole set)</span> : null}</td>
-                            <td className="px-3 py-1.5">{l.soDocNos.join(', ')}</td>
-                            <td className="px-3 py-1.5">{l.taken}{l.checkCondition ? <span className="text-warning-text"> · display, check condition</span> : null}</td>
+                            <td className="px-3 py-1.5 font-semibold">{l.itemCode}{l.label ? <span className="ml-1 font-normal text-ink-muted">{l.label}</span> : null}{l.pick.kind === 'sofa' ? <span className="ml-1 font-normal text-ink-muted">(whole set)</span> : null}<div data-testid="line-facts-narrow" className="font-normal text-ink-muted sm:hidden">{l.soDocNos.join(', ')} · {l.taken}{l.checkCondition ? ' · display, check condition' : ''}</div></td>
+                            <td className="hidden px-3 py-1.5 sm:table-cell">{l.soDocNos.join(', ')}</td>
+                            <td className="hidden px-3 py-1.5 sm:table-cell">{l.taken}{l.checkCondition ? <span className="text-warning-text"> · display, check condition</span> : null}</td>
                             <td className="px-3 py-1.5 text-right font-bold">
                               {l.pick.kind === 'sku' ? (
                                 <input
