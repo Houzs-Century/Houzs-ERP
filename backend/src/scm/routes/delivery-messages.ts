@@ -39,6 +39,7 @@ import {
 } from '../lib/delivery-message-kinds';
 import { salesLocationRegion } from '../../lib/delivery-sheet-feed';
 import { markSentStatus } from '../lib/delivery-message-status';
+import { findDeliverySiblings, expandWithSiblings } from '../lib/co-delivery-siblings';
 import { parseAssrRowKey, sendAssrArrangement } from '../lib/assr-arrangement-message';
 import {
   isConnectConfigured,
@@ -73,6 +74,11 @@ function payloadDate(iso: string | null | undefined): string {
 const sendSchema = z.object({
   docNos: z.array(z.string().min(1)).min(1).max(200),
   kind: z.enum(MESSAGE_KINDS).default('delivery'),
+  // Co-delivered siblings the operator chose NOT to include (owner 2026-12-03):
+  // the board showed them default-ticked and they unticked these. A delivery
+  // send folds in same-date siblings as a backstop; a doc listed here is left
+  // out, so the operator's opt-out wins over the backstop.
+  excludeDocNos: z.array(z.string().min(1)).max(200).optional(),
   driverInfo: z.object({
     driverName: z.string().trim().min(1).max(80),
     driverContact: z.string().trim().min(1).max(40),
@@ -394,6 +400,25 @@ deliveryMessages.post('/sync', async (c) => {
   return c.json({ synced: result.synced, failed: result.failed, skipped: result.skipped });
 });
 
+// Co-delivered siblings of the ticked orders, for the Send Now preview: the
+// customer's other orders on the same effective delivery date, not yet sent a
+// delivery opener, that were NOT ticked. The board shows them default-included
+// so the operator can opt out before sending (owner 2026-12-03). Read-only, so
+// it needs no Connect credentials — unlike /send it never posts to Connect.
+const cosiblingsSchema = z.object({
+  docNos: z.array(z.string().min(1)).min(1).max(200),
+});
+deliveryMessages.post('/cosiblings', async (c) => {
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const parsed = cosiblingsSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
+  const docNos = [...new Set(parsed.data.docNos)];
+  const found = await findDeliverySiblings(c, docNos);
+  if (found.readError) return c.json({ error: found.readError.code, reason: found.readError.reason }, 500);
+  return c.json({ siblings: found.siblings });
+});
+
 deliveryMessages.post('/send', async (c) => {
   if (!isConnectConfigured(c.env)) {
     return c.json({
@@ -430,8 +455,25 @@ deliveryMessages.post('/send', async (c) => {
       return c.json({ error: 'load_failed', reason: String((e as Error).message).slice(0, 200) }, 500);
     }
   }
-  const soDocNos = assrKeys.length > 0 ? docNos.filter((k) => !assrKeys.includes(k)) : docNos;
+  let soDocNos = assrKeys.length > 0 ? docNos.filter((k) => !assrKeys.includes(k)) : docNos;
   if (soDocNos.length === 0) return c.json({ ...assrResult, statusNotMoved: [] });
+
+  // Co-delivery safeguard (owner 2026-12-03): fold the customer's OTHER orders
+  // on the same effective delivery date, not yet sent their own opener, into
+  // this follow-up so a co-delivered sibling is never silently left out (the
+  // Chew sofa / bedframe sighting). Only the plain "delivery" opener — amend /
+  // postpone carry per-order reasons the shared template cannot bundle. A
+  // sibling the operator unticked on the board returns in excludeDocNos and is
+  // left out, so their opt-out wins over the backstop.
+  let autoIncluded: Array<{ docNo: string; phone: string }> = [];
+  if (kind === 'delivery') {
+    const found = await findDeliverySiblings(c, soDocNos);
+    if (found.readError) return c.json({ error: found.readError.code, reason: found.readError.reason }, 500);
+    const expanded = expandWithSiblings(soDocNos, found.siblings, parsed.data.excludeDocNos ?? []);
+    soDocNos = expanded.docNos;
+    autoIncluded = expanded.autoIncluded;
+  }
+
   const result = await sendDeliveryMessageForDocs(c, soDocNos, kind, extras);
   if (result.readError) return c.json({ error: result.readError.code, reason: result.readError.reason }, 500);
   const statusNotMoved = movesDeliveryStatus(kind)
@@ -444,6 +486,7 @@ deliveryMessages.post('/send', async (c) => {
     failed: [...assrResult.failed, ...result.failed],
     skipped: [...assrResult.skipped, ...result.skipped],
     statusNotMoved,
+    ...(autoIncluded.length ? { autoIncluded } : {}),
     ...(result.notLogged.length ? { notLogged: result.notLogged } : {}),
   });
 });
