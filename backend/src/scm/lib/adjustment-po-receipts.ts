@@ -58,10 +58,10 @@ export async function loadAdjustmentPoCredits(
     .from('stock_adjustment_lines').select('item_code, variant_key, batch_no, qty')
     .eq('company_id', HARD_BOUND_COMPANY_ID)
     .gt('qty', 0)
-    .ilike('batch_no', '%PO-%')
+    .not('batch_no', 'is', null)
     .order('id').range(from, to));
   if (saErr) throw new Error(`adjustment PO receipt load failed: ${saErr.message}`);
-  const batches = [...new Set((saRows ?? []).map((r) => (r.batch_no ?? '').trim()).filter(Boolean))];
+  const batches = [...new Set((saRows ?? []).map((r) => (r.batch_no ?? '').trim()).filter((b) => /PO-/i.test(b)))];
   if (batches.length === 0) return none;
   const { data: pos, error: poErr } = await chunkIn<{ id: string; po_number: string; status: string | null }>(batches, (batch, from, to) => sb
     .from('purchase_orders').select('id, po_number, status')
