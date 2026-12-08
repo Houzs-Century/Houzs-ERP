@@ -95,6 +95,27 @@ try {
          ORDER BY created_at LIMIT 8`;
       notice(`${co.code}: drawn lot ${l.item_code} batch=${l.batch_no ?? "-"} src=${l.source_doc_type}/${l.source_doc_no ?? "-"} wh=${l.wh.slice(0, 8)} rec ${l.rec} rem ${l.rem}; OUTs there: ${outs.map((o) => `${o.t}:${o.no}:${o.qty}:${o.batch_no ?? "-"}`).join(", ") || "none"}`);
     }
+    const pcrLots = await pg`
+      SELECT l.id::text AS id, l.item_code, COALESCE(l.variant_key,'') AS vk, l.batch_no, l.source_doc_type, l.source_doc_no, l.warehouse_id::text AS wh, l.received_at::text AS at, l.qty_received::int AS rec, l.qty_remaining::int AS rem
+        FROM scm.inventory_lots l
+       WHERE l.company_id = ${co.id}
+         AND (l.source_doc_type IN ('PC_RECEIVE','PURCHASE_CONSIGNMENT_NOTE') OR l.source_doc_no ILIKE '%PCR-%' OR l.batch_no ILIKE '%PCO-%' OR l.batch_no ILIKE '%PCR-%'
+              OR l.source_doc_id IN (SELECT DISTINCT m.source_doc_id FROM scm.inventory_movements m JOIN scm.inventory_lots p ON p.company_id = m.company_id AND p.item_code = m.item_code AND p.warehouse_id = m.warehouse_id
+                                      WHERE m.company_id = ${co.id} AND m.source_doc_type = 'STOCK_TRANSFER' AND m.movement_type = 'OUT' AND p.source_doc_type = 'PC_RECEIVE'))`;
+    const whs = [...new Set(pcrLots.map((l) => l.wh))];
+    notice(`${co.code}: consignment-related lots ${pcrLots.length} in ${whs.length} warehouses: ${whs.map((w) => w.slice(0, 8)).join(", ")}`);
+    const doInWh = await pg`
+      SELECT m.source_doc_no, m.item_code, COALESCE(m.variant_key,'') AS vk, m.batch_no, m.warehouse_id::text AS wh, m.qty::int AS qty, m.created_at::text AS at
+        FROM scm.inventory_movements m
+       WHERE m.company_id = ${co.id} AND m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
+         AND m.warehouse_id::text = ANY(${whs}) AND m.item_code = ANY(${list})
+       ORDER BY m.created_at`;
+    notice(`${co.code}: DO OUT movements of consignment codes in a warehouse that holds consignment lots: ${doInWh.length}`);
+    for (const m of doInWh) {
+      const cand = pcrLots.filter((l) => l.wh === m.wh && l.item_code === m.item_code && l.at <= m.at);
+      notice(`${co.code}: ${m.source_doc_no} ${m.item_code} batch=${m.batch_no ?? "-"} wh=${m.wh.slice(0, 8)} qty ${m.qty} at ${m.at.slice(0, 10)}; consignment lots there before it: ${cand.map((l) => `${l.source_doc_no}/${l.batch_no ?? "-"}`).join(" ") || "none"}`);
+    }
+    for (const l of pcrLots.filter((x) => x.source_doc_type === "STOCK_TRANSFER")) notice(`${co.code}: transfer lot ${l.source_doc_no} ${l.item_code} batch=${l.batch_no ?? "-"} wh=${l.wh.slice(0, 8)} rec ${l.rec} rem ${l.rem}`);
     const rcvRows = await pg`
       SELECT r.receive_number, r.pc_order_no, r.status::text AS status,
              (SELECT COUNT(*) FROM scm.inventory_lots l WHERE l.company_id = ${co.id} AND l.source_doc_id = r.id)::int AS lots,
