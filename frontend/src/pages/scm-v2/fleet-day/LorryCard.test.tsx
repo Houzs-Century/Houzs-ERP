@@ -196,3 +196,16 @@ describe('the meta line', () => {
     expect(screen.getByText('3 POD photos')).toBeTruthy();
   });
 });
+
+describe('suggested route button', () => {
+  test('shows the saving and opens the suggestion; hidden when there is none', () => {
+    let opened = 0;
+    renderCard({ shorterKm: 4.24, onSuggest: () => { opened++; } });
+    fireEvent.click(screen.getByText('Shorter route: 4.2 km less'));
+    expect(opened).toBe(1);
+  });
+  test('no saving, no button', () => {
+    renderCard({ shorterKm: null });
+    expect(screen.queryByText(/Shorter route/)).toBeNull();
+  });
+});
