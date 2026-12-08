@@ -62,8 +62,6 @@ export type BucketTrace = { pos: string[]; adjQty: number };
 export type ReadySourceChip = {
   po: string | null;
   qty: number;
-  /** po / adjustment as before; consignment = a PC Receive's goods (`doc` is the PCR);
-   *  stock = goods with no PO or stock-in document, standing in `warehouse`. */
   kind: 'po' | 'adjustment' | 'consignment' | 'stock';
   doc?: string | null;
   label?: string | null;

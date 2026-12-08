@@ -163,7 +163,6 @@ export function SourcePosRowMobile({
   boughtNotUsed = false,
 }: {
   pos: string[];
-  /** The bound PO(s) in `pos` do not supply this READY line: they wear "Bought for, not used". */
   boughtNotUsed?: boolean;
   adj?: boolean;
   etas?: Record<string, string>;

@@ -36,8 +36,6 @@ function sku(itemCode: string, variantKey: string, lines: Array<{ soItemId: stri
 
 const lot = (r: Row): Row => ({ company_id: CO, received_at: '2026-12-01T00:00:00Z', ...r });
 
-/** 2990-SO-2612-005 as it stands: the bedframe sits in KL on a lot ST-2612-005 moved from
- *  PCR-2612-004's PJ lot (batch = the PC Order number); the mattress is plain KL stock. */
 function so2612005(extraRegalClaims: Array<{ soItemId: string; soDocNo: string; stockQty: number }> = []) {
   const db = fakeDb({
     inventory_lots: [

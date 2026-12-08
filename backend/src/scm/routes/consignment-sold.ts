@@ -108,8 +108,6 @@ export function assignmentsByReceiveLine(
   return out;
 }
 
-/** GET /purchase-consignment-receives/:id/assigned — the sales order lines this
- *  receive's goods would go to if their DOs posted now (the SO line Source rule). */
 pcReceiveSold.get('/:id/assigned', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
