@@ -18,6 +18,7 @@ vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({
   usePrompt: () => async () => 'test reason',
 }));vi.mock('../../vendor/scm/components/NotifyDialog', () => ({ useNotify: () => vi.fn() }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ can: () => true, pageAccess: () => 'edit' }) }));
+vi.mock('../../components/scm-v2/PrintChainProvider', () => ({ usePrintDocument: () => vi.fn() }));
 
 import { PurchaseConsignmentOrders } from './PurchaseConsignmentOrders';
 import { ToastProvider } from '../../hooks/useToast';

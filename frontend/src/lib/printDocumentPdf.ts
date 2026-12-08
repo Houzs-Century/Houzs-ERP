@@ -2,7 +2,7 @@
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
 import type { PdfAction } from "../vendor/scm/lib/pdf-common";
 import type { PrintTarget } from "./printChain";
-import { purchaseOrderPrintBundle, salesOrderPrintBundle } from "../../../shared/src/vendor/scm/lib/print-bundle";
+import { pcOrderPrintBundle, purchaseOrderPrintBundle, salesOrderPrintBundle } from "../../../shared/src/vendor/scm/lib/print-bundle";
 
 type Json = Record<string, unknown>;
 type Bundle = { header: Json; items: unknown[]; payments?: unknown[]; pwpCodes?: unknown[] };
@@ -109,6 +109,8 @@ export async function fetchPrintBundle(target: PrintTarget): Promise<Bundle> {
     }
     case "po":
       return purchaseOrderPrintBundle((path) => authedFetch(path), target.key);
+    case "pco":
+      return pcOrderPrintBundle((path) => authedFetch(path), target.key);
     case "grn": {
       const j = await authedFetch<{ grn: Json; items: unknown[] }>(`/grns/${k}`);
       return { header: j.grn, items: j.items };
@@ -171,6 +173,13 @@ export async function renderPrintBundle(target: PrintTarget, bundle: Bundle, act
       const { generatePurchaseOrderPdf } = await import("../vendor/scm/lib/purchase-order-pdf");
       type A = Parameters<typeof generatePurchaseOrderPdf>;
       return generatePurchaseOrderPdf(header as unknown as A[0], items as unknown as A[1], { action });
+    }
+    case "pco": {
+      const { generatePurchaseOrderPdf } = await import("../vendor/scm/lib/purchase-order-pdf");
+      type A = Parameters<typeof generatePurchaseOrderPdf>;
+      return generatePurchaseOrderPdf(header as unknown as A[0], items as unknown as A[1], {
+        docTitle: "PURCHASE CONSIGNMENT ORDER", purchaseLocation: (header.purchase_location_name as string | null) ?? null, action,
+      });
     }
     case "grn": {
       const { generateGrnPdf } = await import("../vendor/scm/lib/grn-pdf");
