@@ -69,6 +69,8 @@ export type MapRoute = {
   delivered?: number | null;
   total?: number | null;
   roadLabel?: string | null;
+  /** The run by road. null = this page draws runs by road but has none for this route,
+   *  so only its pins show (owner 2026-12-08: no straight lines); left out = join the pins. */
   roadPath?: MapLatLng[] | null;
 };
 

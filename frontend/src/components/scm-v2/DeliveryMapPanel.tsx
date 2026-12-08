@@ -66,7 +66,7 @@ import {
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { ACTUAL_STYLE, LORRY_SHAPE, PLAN_STYLE, ROUTE_LINE, cabColor, routeOfVehicle, splitPlanAtVisited, stopLabelText, stopLook, zoomBandOf } from '../../vendor/scm/lib/last-mile-map-model';
+import { ACTUAL_STYLE, LORRY_SHAPE, PLAN_STYLE, ROUTE_LINE, cabColor, planPathOf, routeOfVehicle, splitPlanAtVisited, stopLabelText, stopLook, zoomBandOf } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard } from './LastMileMapCards';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
@@ -351,7 +351,7 @@ function PanelOverlay({
           ? { weight: ROUTE_LINE.dimWidth, opacity: ROUTE_LINE.dimOpacity, dashed: st.dashed }
           : hovered ? { ...st, weight: st.weight * (ROUTE_LINE.hoverWidth / ROUTE_LINE.width) } : st;
         const actual = actualPathByRoute?.get(route.id) ?? null;
-        let plan = onRoads ? route.roadPath! : path;
+        let plan = planPathOf(route.roadPath, path);
         let planStyle: LineStyle = { weight: zoomBands ? ROUTE_LINE.width : 4, opacity: 0.9, dashed: false };
         const lines: Array<{ path: MapLatLng[]; style: LineStyle; z: number }> = [];
         if (actual && actual.length >= 2) {
@@ -509,6 +509,17 @@ function PanelOverlay({
   return null;
 }
 
+function TrafficOverlay() {
+  const map = useMap();
+  useEffect(() => {
+    if (!map) return;
+    const layer = new google.maps.TrafficLayer();
+    layer.setMap(map);
+    return () => layer.setMap(null);
+  }, [map]);
+  return null;
+}
+
 export type DeliveryMapPanelProps = {
   title: string;
   onClose: () => void;
@@ -545,6 +556,7 @@ export type DeliveryMapPanelProps = {
   etaLabelByRef?: ReadonlyMap<string, { text: string; late: boolean }> | null;
   belowMap?: ReactNode;
   className?: string;
+  trafficToggle: boolean;
 };
 
 const NO_VEHICLES: VehiclePosition[] = [];
@@ -585,6 +597,7 @@ export function DeliveryMapPanel({
   stopDurationByRef = null,
   etaLabelByRef = null,
   belowMap,
+  trafficToggle,
 }: DeliveryMapPanelProps) {
   const [colorBy, setColorBy] = useState<'status' | 'trip'>('status');
   const activeStatus = statusByRef && colorBy === 'status' ? statusByRef : null;
@@ -616,6 +629,8 @@ export function DeliveryMapPanel({
      Only shown while the ROADMAP layer is active — satellite keeps Google's
      own Labels checkbox untouched. */
   const [roadLabels, setRoadLabels] = useState(true);
+  const [traffic, setTraffic] = useState(false);
+  if (!trafficToggle && traffic) setTraffic(false);
   const [mapTypeId, setMapTypeId] = useState<string>('roadmap');
   const roadStyles = useMemo(
     () => roadmapDeclutterStyles(roadLabels) as google.maps.MapTypeStyle[],
@@ -781,6 +796,7 @@ export function DeliveryMapPanel({
                 actualPathByRoute={actualPathByRoute}
                 doneStatusByRef={statusByRef}
               />
+              {trafficToggle && traffic && <TrafficOverlay />}
             </GoogleMap>
           </APIProvider>
         )}
@@ -793,6 +809,16 @@ export function DeliveryMapPanel({
               onChange={(e) => setRoadLabels(e.target.checked)}
             />
             Labels
+          </label>
+        )}
+
+        {MAPS_KEY && !failed && trafficToggle && (
+          <label
+            className={`absolute right-14 ${mapTypeId === 'roadmap' ? 'top-10' : 'top-2'} flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface/95 px-2 py-1 text-[11px] text-ink-secondary shadow-sm`}
+            title="Google's live traffic on the roads: green flowing, orange slow, red heavy. Check it against each lorry's remaining route line."
+          >
+            <input type="checkbox" checked={traffic} onChange={(e) => setTraffic(e.target.checked)} />
+            Traffic
           </label>
         )}
 

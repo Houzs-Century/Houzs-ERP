@@ -14,7 +14,7 @@
 // or not yet out and its day has passed). The ETA-based clauses wait for a live
 // ETA + planned-departure column (phase 2/3); see fleet-day-cards.test.ts.
 // ----------------------------------------------------------------------------
-import type { StopStatus } from './delivery-stop-status';
+import { windowEndMinutes, type StopStatus } from './delivery-stop-status';
 
 export type SlotKind = 'AM' | 'PM' | 'CUSTOM';
 
@@ -88,6 +88,14 @@ export function slotSortKey(timeRange: string | null | undefined): number {
   }
   const kind = slotKindOf(timeRange);
   return kind === 'AM' ? 0 : kind === 'PM' ? PM_START : Number.MAX_SAFE_INTEGER;
+}
+
+/** A window that ends before it starts ("11.30PM TO 1.30PM", a typo for 11.30AM):
+ *  the card asks the office to check it, because the run sorts that stop last. PURE. */
+export function windowLooksWrong(timeRange: string | null | undefined): boolean {
+  const start = slotSortKey(timeRange);
+  const end = windowEndMinutes(timeRange);
+  return end != null && start !== Number.MAX_SAFE_INTEGER && start > end;
 }
 
 /** Condense a slot label for the day-map legend (owner 2026-11-04 — the per-stop
