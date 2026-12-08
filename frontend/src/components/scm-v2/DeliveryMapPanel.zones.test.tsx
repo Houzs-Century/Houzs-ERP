@@ -10,7 +10,7 @@ const zones = { entries: [{ key: 'KL', label: 'KL/SEL', count: 5 }, { key: 'NORT
 describe('DeliveryMapPanel region chips', () => {
   test('a chip fits the map to its region; All clears it', () => {
     const onZoneClick = vi.fn();
-    render(<DeliveryMapPanel title="Day map" onClose={() => {}} pins={[]} zoneSummary={zones} onZoneClick={onZoneClick} activeZoneKey="KL" />);
+    render(<DeliveryMapPanel title="Day map" trafficToggle={false} onClose={() => {}} pins={[]} zoneSummary={zones} onZoneClick={onZoneClick} activeZoneKey="KL" />);
     fireEvent.click(screen.getByRole('button', { name: /Northern/ }));
     expect(onZoneClick).toHaveBeenLastCalledWith('NORTHERN');
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
@@ -20,7 +20,7 @@ describe('DeliveryMapPanel region chips', () => {
   });
 
   test('without a handler the chips stay a plain count strip', () => {
-    render(<DeliveryMapPanel title="Day map" onClose={() => {}} pins={[]} zoneSummary={zones} />);
+    render(<DeliveryMapPanel title="Day map" trafficToggle={false} onClose={() => {}} pins={[]} zoneSummary={zones} />);
     expect(screen.queryByRole('button', { name: /Northern/ })).toBeNull();
     expect(screen.getByText('Northern')).toBeTruthy();
   });
