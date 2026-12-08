@@ -31,7 +31,7 @@ const group = (variants: MrpSku[]): ModelGroup => ({
 
 const options = (overrides: Partial<MrpTreeOptions>): MrpTreeOptions => ({
   selected: new Set(), onToggleLine: () => undefined, onSetLinesSelected: () => undefined,
-  lineSupplier: {}, onLineSupplierChange: () => undefined,
+  lineSupplier: {}, onLineSupplierChange: () => undefined, lineAdvice: () => null,
   shape: 'sofa', expandedVariants: new Set(), onToggleVariant: () => undefined,
   isEveryVariantOpen: false, accessoryRiders: [], poMode: 'combined',
   ...overrides,

@@ -1,10 +1,12 @@
+import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, test, vi } from 'vitest';
 import type { SkuTransferSuggestion, SofaTransferSuggestion, TransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
 import {
-  NO_PICKS, approveBody, coverBySoItem, moveKey, routesOf, skuCell, sofaCell, suggestionForSku, transferSummary, warehouseOnlyTransfers,
+  NO_PICKS, approveBody, coverBySoItem, hiddenDisplayAdvice, lineAdviceBySoItem, moveKey, routesOf, skuAdvice, skuCell, sofaAdvice, sofaCell, suggestionForSku, transferSummary, warehouseOnlyTransfers,
+  type TransferPicks,
 } from './mrp-transfer';
 import { SkuTransferPanel, TransferCell } from './MrpTransferPanel';
 import { MrpTransferDialog } from './MrpTransferDialog';
@@ -127,7 +129,7 @@ describe('the approve dialog', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
-          <MrpTransferDialog data={data} picks={NO_PICKS} proceedBefore={13} proceedAfter={10} onClose={() => undefined} onDone={onDone} />
+          <MrpTransferDialog data={data} picks={NO_PICKS} proceedBefore={13} proceedAfter={10} onMove={() => undefined} onSofaOn={() => undefined} onClose={() => undefined} onDone={onDone} />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -145,7 +147,7 @@ describe('the approve dialog', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
-          <MrpTransferDialog data={data} picks={NO_PICKS} proceedBefore={13} proceedAfter={10} onClose={() => undefined} onDone={() => undefined} />
+          <MrpTransferDialog data={data} picks={NO_PICKS} proceedBefore={13} proceedAfter={10} onMove={() => undefined} onSofaOn={() => undefined} onClose={() => undefined} onDone={() => undefined} />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -161,7 +163,7 @@ describe('the approve dialog', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
-          <MrpTransferDialog data={data} picks={NO_PICKS} proceedBefore={13} proceedAfter={10} onClose={() => undefined} onDone={() => undefined} />
+          <MrpTransferDialog data={data} picks={NO_PICKS} proceedBefore={13} proceedAfter={10} onMove={() => undefined} onSofaOn={() => undefined} onClose={() => undefined} onDone={() => undefined} />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -181,5 +183,147 @@ describe('warehouse only (default) vs all locations', () => {
   });
   test('a disabled answer passes through', () => {
     expect(warehouseOnlyTransfers({ enabled: false, skus: [], sofaSets: [] })).toEqual({ enabled: false, skus: [], sofaSets: [] });
+  });
+});
+
+const SHORT_LINES = [...bolster.lines.map((l) => [l.soItemId, l.shortageQty] as const), ...sofa.modules.map((m) => [m.soItemId, m.shortageQty] as const)];
+const proceedLines = (picks: TransferPicks): number => {
+  const cover = coverBySoItem(data, picks);
+  return SHORT_LINES.filter(([id, short]) => (cover.get(id) ?? 0) < short).length;
+};
+
+function Harness({ onApprove }: { onApprove: (body: unknown) => void }) {
+  const [picks, setPicks] = useState<TransferPicks>(NO_PICKS);
+  authedFetch.mockImplementation((_url: string, init: { body: string }) => { onApprove(JSON.parse(init.body)); return Promise.resolve({ created: [], failed: [] }); });
+  return (
+    <MrpTransferDialog
+      data={data}
+      picks={picks}
+      proceedBefore={SHORT_LINES.length}
+      proceedAfter={proceedLines(picks)}
+      onMove={(id, from, qty) => setPicks((p) => ({ ...p, qty: { ...p.qty, [moveKey(id, from)]: qty } }))}
+      onSofaOn={(id, on) => setPicks((p) => { const off = new Set(p.sofaOff); if (on) off.delete(id); else off.add(id); return { ...p, sofaOff: off }; })}
+      onClose={() => undefined}
+      onDone={() => undefined}
+    />
+  );
+}
+
+const renderHarness = () => {
+  const onApprove = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter><Harness onApprove={onApprove} /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return onApprove;
+};
+const approveBtn = () => screen.getByRole('button', { name: /^Approve and create|^Creating/ }) as HTMLButtonElement;
+
+describe('the approve dialog lets the user choose', () => {
+  test('every line and route starts ticked', () => {
+    renderHarness();
+    expect((screen.getByLabelText('Create AK-BOLSTER KL WAREHOUSE to SRW WAREHOUSE') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('Tick every line PG WAREHOUSE to SRW WAREHOUSE') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText('4 to 0 lines')).toBeTruthy();
+  });
+  test('unticking a line drops it from the approve body and raises Proceed PO lines', async () => {
+    const onApprove = renderHarness();
+    fireEvent.click(screen.getByLabelText('Create AK-BOLSTER KL WAREHOUSE to SRW WAREHOUSE'));
+    expect(screen.getByText('4 to 2 lines')).toBeTruthy();
+    expect(screen.getByText('2 of 11')).toBeTruthy();
+    expect(screen.getByText('Approve and create 1 transfer')).toBeTruthy();
+    fireEvent.click(approveBtn());
+    await waitFor(() => expect(onApprove).toHaveBeenCalled());
+    expect(onApprove.mock.calls[0]![0]).toMatchObject({ moves: [], sofaSets: [{ suggestionId: sofa.id }] });
+  });
+  test('ticking it again restores its qty', () => {
+    renderHarness();
+    const box = screen.getByLabelText('Create AK-BOLSTER KL WAREHOUSE to SRW WAREHOUSE');
+    fireEvent.click(box);
+    fireEvent.click(box);
+    expect((screen.getByLabelText('Qty AK-BOLSTER KL WAREHOUSE to SRW WAREHOUSE') as HTMLInputElement).value).toBe('9');
+    expect(screen.getByText('4 to 0 lines')).toBeTruthy();
+  });
+  test('editing a qty changes the approve body and the Proceed PO line count', async () => {
+    const onApprove = renderHarness();
+    const qty = screen.getByLabelText('Qty AK-BOLSTER KL WAREHOUSE to SRW WAREHOUSE');
+    fireEvent.change(qty, { target: { value: '1' } });
+    expect(screen.getByText('4 to 1 lines')).toBeTruthy();
+    fireEvent.click(approveBtn());
+    await waitFor(() => expect(onApprove).toHaveBeenCalled());
+    expect(onApprove.mock.calls[0]![0]).toMatchObject({ moves: [{ suggestionId: bolster.id, fromWarehouseId: 'KL', qty: 1 }] });
+  });
+  test('a qty stays within 1 and the suggested qty; only the tick removes a line', () => {
+    renderHarness();
+    const qty = () => screen.getByLabelText('Qty AK-BOLSTER KL WAREHOUSE to SRW WAREHOUSE') as HTMLInputElement;
+    const box = () => screen.getByLabelText('Create AK-BOLSTER KL WAREHOUSE to SRW WAREHOUSE') as HTMLInputElement;
+    fireEvent.change(qty(), { target: { value: '0' } });
+    expect(qty().value).toBe('1');
+    expect(box().checked).toBe(true);
+    fireEvent.change(qty(), { target: { value: '50' } });
+    expect(qty().value).toBe('9');
+    fireEvent.change(qty(), { target: { value: '' } });
+    expect(qty().value).toBe('');
+    expect(box().checked).toBe(true);
+    fireEvent.change(qty(), { target: { value: '4' } });
+    expect(qty().value).toBe('4');
+    fireEvent.click(box());
+    expect(qty().disabled).toBe(true);
+  });
+  test('unticking a route header drops all its lines', () => {
+    renderHarness();
+    fireEvent.click(screen.getByLabelText('Tick every line PG WAREHOUSE to SRW WAREHOUSE'));
+    expect((screen.getByLabelText('Create CODY-1A PG WAREHOUSE to SRW WAREHOUSE') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText('Create CODY-2S PG WAREHOUSE to SRW WAREHOUSE') as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText('4 to 2 lines')).toBeTruthy();
+    expect(screen.getByText('Approve and create 1 transfer')).toBeTruthy();
+  });
+  test('a sofa set toggles as one and has no qty box', () => {
+    renderHarness();
+    expect(screen.queryByLabelText('Qty CODY-1A PG WAREHOUSE to SRW WAREHOUSE')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Create CODY-1A PG WAREHOUSE to SRW WAREHOUSE'));
+    expect((screen.getByLabelText('Create CODY-2S PG WAREHOUSE to SRW WAREHOUSE') as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByLabelText('Create CODY-2S PG WAREHOUSE to SRW WAREHOUSE'));
+    expect((screen.getByLabelText('Create CODY-1A PG WAREHOUSE to SRW WAREHOUSE') as HTMLInputElement).checked).toBe(true);
+  });
+  test('clear disables Approve; select all ticks everything again', () => {
+    renderHarness();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(approveBtn().disabled).toBe(true);
+    expect(screen.getByText('4 to 4 lines')).toBeTruthy();
+    expect(screen.getByText('0 units')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(approveBtn().disabled).toBe(false);
+    expect(screen.getByText('4 to 0 lines')).toBeTruthy();
+  });
+});
+
+describe('advice chips in the table rows', () => {
+  test('a picked move says how many, from where and which stock', () => {
+    expect(skuAdvice(bolster, NO_PICKS)).toEqual({ suggestionId: bolster.id, picked: true, text: 'Transfer 9 from KL WAREHOUSE (Dead 9)' });
+  });
+  test('a move set to 0 still says a transfer is possible', () => {
+    const picks = { qty: { [moveKey(bolster.id, 'KL')]: 0 }, sofaOff: new Set<string>() };
+    expect(skuAdvice(bolster, picks)?.text).toBe('Transfer possible: 9 at KL WAREHOUSE, 5 at KL DISPLAY');
+  });
+  test('warehouse-only view: display stock it hides is named on the row', () => {
+    expect(hiddenDisplayAdvice(bolster)?.text).toBe('Display stock: 5 at KL DISPLAY (All locations)');
+    expect(hiddenDisplayAdvice({ ...bolster, sources: bolster.sources.filter((src) => src.kind === 'warehouse') })).toBeNull();
+  });
+  test('nothing free anywhere: no chip', () => {
+    const none: SkuTransferSuggestion = { ...bolster, sources: [{ ...bolster.sources[0]!, free: 0, dead: 0, buffer: 0, suggestedQty: 0 }] };
+    expect(skuAdvice(none, NO_PICKS)).toBeNull();
+  });
+  test('a sofa set names its source and batch; a set that cannot move has no chip', () => {
+    expect(sofaAdvice(sofa, NO_PICKS)?.text).toBe('Set from PG WAREHOUSE, Batch HC-PO-1');
+    expect(sofaAdvice({ ...sofa, ok: false, batchNo: null, reason: 'No single batch' }, NO_PICKS)).toBeNull();
+  });
+  test('each SO line the picks cover gets its own chip, earliest delivery first', () => {
+    const picks = { qty: { [moveKey(bolster.id, 'KL')]: 3 }, sofaOff: new Set([sofa.id]) };
+    const m = lineAdviceBySoItem(data, picks);
+    expect(m.get('a')?.text).toBe('Transfer 1 from KL WAREHOUSE');
+    expect(m.get('b')?.text).toBe('Transfer 2 from KL WAREHOUSE');
+    expect(m.has('m1')).toBe(false);
   });
 });
