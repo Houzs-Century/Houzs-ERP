@@ -146,3 +146,34 @@ export function useApproveStopOrder() {
     onError: writeFailedAs('The new route was not saved'),
   });
 }
+
+export type RouteDecisionIn = {
+  decision: 'APPROVED' | 'DECLINED'; beforeOrder: string[]; afterOrder: string[];
+  kmBefore: number; kmAfter: number; lateBefore: number; lateAfter: number;
+};
+export type RouteDecision = {
+  id: string; trip_id: string; plate: string | null; route_date: string; decision: 'APPROVED' | 'DECLINED';
+  before_order: string[]; after_order: string[]; km_before: number; km_after: number;
+  late_before: number; late_after: number; decided_by_name: string | null; decided_at: string;
+};
+
+/** Keep the dispatcher's decision on a suggested route. */
+export function useRecordRouteDecision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tripId, ...body }: RouteDecisionIn & { tripId: string }) =>
+      authedFetch<{ ok: true }>(`/trips/${tripId}/route-decision`, { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['route-decisions'] }); },
+    onError: writeFailedAs('The route decision was not recorded'),
+  });
+}
+
+/** A day's route decisions; read only while the Route decisions tab is open. */
+export function useRouteDecisions(date: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['route-decisions', date],
+    queryFn: () => authedFetch<{ decisions: RouteDecision[] }>(`/trips/route-decisions?date=${date}`).then((x) => x.decisions),
+    enabled,
+    staleTime: 60_000,
+  });
+}

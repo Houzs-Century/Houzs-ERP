@@ -6,7 +6,7 @@ import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import { mytClock } from '../../../vendor/scm/lib/delivery-stop-status';
 import { windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
 import { DEFAULT_DEPART_MIN, FUEL, fuelOf, suggestRun, type PlanStop, type RouteSuggestion, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
-import { useApproveStopOrder } from '../../../vendor/scm/lib/trips-queries';
+import { useApproveStopOrder, useRecordRouteDecision, type RouteDecisionIn } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { platekey, type LorryRunVM } from './vm';
 
@@ -71,14 +71,24 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
   run: LorryRunVM; suggestion: RouteSuggestion; date: string; onClose: () => void; onApplied: () => void;
 }) {
   const approve = useApproveStopOrder();
+  const record = useRecordRouteDecision();
+  const decision = (d: RouteDecisionIn['decision']): RouteDecisionIn => ({
+    decision: d, beforeOrder: suggestion.current.order, afterOrder: suggestion.suggested.order,
+    kmBefore: suggestion.current.km, kmAfter: suggestion.suggested.km, lateBefore: suggestion.current.late, lateAfter: suggestion.suggested.late,
+  });
+  const decline = () => {
+    if (!run.trip) { onClose(); return; }
+    record.mutate({ tripId: run.trip.id, ...decision('DECLINED') }, { onSuccess: onClose });
+  };
   const [done, setDone] = useState(false);
   const moved = new Set(suggestion.changes.map((c) => c.ref));
   const saved = suggestion.current.km - suggestion.suggested.km;
   const apply = () => {
-    if (!run.trip) return;
+    const tripId = run.trip?.id;
+    if (!tripId) return;
     approve.mutate(
-      { tripId: run.trip.id, stops: suggestion.changes.map((c) => ({ soDocNo: c.ref, stopNo: c.stopNo })) },
-      { onSuccess: () => { setDone(true); onApplied(); } },
+      { tripId, stops: suggestion.changes.map((c) => ({ soDocNo: c.ref, stopNo: c.stopNo })) },
+      { onSuccess: () => { setDone(true); onApplied(); record.mutate({ tripId, ...decision('APPROVED') }); } },
     );
   };
   return createPortal(
@@ -159,7 +169,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
             <Button variant="primary" onClick={onClose}>Done: run order saved</Button>
           ) : (
             <div className="flex shrink-0 gap-2">
-              <Button variant="secondary" onClick={onClose}>Not now</Button>
+              <Button variant="secondary" onClick={decline} disabled={record.isPending}>Decline</Button>
               <Button variant="primary" onClick={apply} disabled={approve.isPending || !run.trip}>{approve.isPending ? 'Saving…' : 'Approve new order'}</Button>
             </div>
           )}

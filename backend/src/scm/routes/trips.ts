@@ -824,6 +824,23 @@ trips.get('/history', async (c) => {
   return c.json({ rows });
 });
 
+/** Last Mile "Route decisions": every approved or turned-down suggested route on a day, newest first. */
+export const listRouteDecisionsHandler = async (c: any) => {
+  const date = c.req.query('date');
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return c.json({ error: 'invalid_date', reason: 'date (YYYY-MM-DD) is required' }, 400);
+  const sb = c.get('supabase');
+  const { data, error } = await scopeToAllowedCompanies(
+    sb.from('route_decisions')
+      .select('id, trip_id, lorry_id, route_date, decision, before_order, after_order, km_before, km_after, late_before, late_after, decided_by_name, decided_at')
+      .eq('route_date', date).order('decided_at', { ascending: false }).limit(200), c,
+  );
+  if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
+  const rows = (data ?? []) as Array<Record<string, unknown>>;
+  const plates = await lorryPlatesByIds(sb, rows.map((r) => r.lorry_id as string | null));
+  return c.json({ decisions: rows.map((r) => ({ ...r, plate: plates.get(String(r.lorry_id)) ?? null })) });
+};
+trips.get('/route-decisions', listRouteDecisionsHandler);
+
 trips.get('/:id', async (c) => {
   const sb = c.get('supabase');
   const id = c.req.param('id');
@@ -1296,6 +1313,42 @@ export const putTripStopOrderHandler = async (c: any) => {
   return c.json({ ok: true, updated });
 };
 trips.put('/:id/stop-order', putTripStopOrderHandler);
+
+const routeDecisionSchema = z.object({
+  decision: z.enum(['APPROVED', 'DECLINED']),
+  beforeOrder: z.array(z.string().min(1)).min(1).max(60),
+  afterOrder: z.array(z.string().min(1)).min(1).max(60),
+  kmBefore: z.number().min(0).max(5000),
+  kmAfter: z.number().min(0).max(5000),
+  lateBefore: z.number().int().min(0).max(60),
+  lateAfter: z.number().int().min(0).max(60),
+});
+
+/** Last Mile "Suggested route": keep the dispatcher's decision (approved or turned down) on the run. */
+export const postRouteDecisionHandler = async (c: any) => {
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const parsed = routeDecisionSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
+  const sb = c.get('supabase');
+  const id = c.req.param('id');
+  const t = await scopeToAllowedCompanies(sb.from('trips').select('id, company_id, lorry_id, trip_date').eq('id', id), c).maybeSingle();
+  if (t.error) return c.json({ error: 'load_failed', reason: t.error.message }, 500);
+  if (!t.data) return c.json({ error: 'not_found' }, 404);
+  const trip = t.data as { company_id: number; lorry_id: string | null; trip_date: string };
+  const p = parsed.data;
+  const { actorId, actorName } = actorOf(c);
+  const { error } = await sb.from('route_decisions').insert({
+    company_id: trip.company_id, trip_id: id, lorry_id: trip.lorry_id, route_date: String(trip.trip_date).slice(0, 10),
+    decision: p.decision, before_order: p.beforeOrder, after_order: p.afterOrder,
+    km_before: Math.round(p.kmBefore * 10) / 10, km_after: Math.round(p.kmAfter * 10) / 10,
+    late_before: p.lateBefore, late_after: p.lateAfter,
+    decided_by_id: actorId, decided_by_name: (c.get('houzsUser') as { name?: string } | undefined)?.name ?? actorName,
+  });
+  if (error) return c.json({ error: 'save_failed', reason: error.message }, 500);
+  return c.json({ ok: true });
+};
+trips.post('/:id/route-decision', postRouteDecisionHandler);
 
 const proposeScheduleSchema = z.object({
   soDocNos: z.array(z.string().min(1)).min(1).max(40),
