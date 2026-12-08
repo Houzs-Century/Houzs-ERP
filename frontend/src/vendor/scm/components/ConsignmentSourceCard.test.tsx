@@ -84,7 +84,7 @@ describe('Transfer to Purchase Invoice on a PC Receive (phone, same picker as de
     fireEvent.click(screen.getByTestId('pcr-transfer-to-pi-mobile'));
     expect(screen.getByTestId('probe').textContent).toBe(convertToLink('pcrToPi', ['r-1']));
   });
-  test('not offered once every sold unit is billed', () => {
+  test('no Transfer to PI button when every line reads To Bill 0', () => {
     sold.data = { lines: [{ itemCode: 'BF', received: 1, sold: 1, returnedToSupplier: 0, withUs: 0, billed: 1, toBill: 0, billable: 0, pcOrderItemId: 'x' }], soldTo: [] };
     wrap(<ConsignmentSoldList kind="receive" id="r-1" />);
     expect(screen.queryByTestId('pcr-transfer-to-pi-mobile')).toBeNull();

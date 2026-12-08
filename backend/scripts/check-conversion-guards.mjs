@@ -168,6 +168,11 @@ const SOURCES = {
     source: ["purchase_consignment_receive_items"],
     core: { file: "backend/src/scm/routes/consignment-sold.ts", fn: "createPiFromConsignmentSoldHandler" },
   },
+  "backend/src/scm/routes/purchase-invoices.ts::POST /from-pc-receive-items": {
+    doc: "PC Receive lines -> PI, sold units only (owner 2026-12-08). The route is a door on the handler in pc-receive-billing.ts, which loads the sold trace and the PC Receive lines scoped to the active company.",
+    source: ["purchase_consignment_receive_items"],
+    core: { file: "backend/src/scm/routes/pc-receive-billing.ts", fn: "createPiFromPcReceiveItemsHandler" },
+  },
   "backend/src/scm/routes/purchase-invoices.ts::POST /from-grn": {
     doc: "GRN -> PI (whole GRN)",
     source: ["grns", "grn_items"],

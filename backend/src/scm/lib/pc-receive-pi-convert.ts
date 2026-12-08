@@ -113,7 +113,7 @@ export function planPcReceivePi(
     if (seen.has(p.receiveItemId)) return { ok: false, status: 400, body: { error: 'duplicate_line', message: 'A receive line was picked twice.' } };
     seen.add(p.receiveItemId);
     const o = byId.get(p.receiveItemId);
-    if (!o) return { ok: false, status: 409, body: { error: 'nothing_to_bill', message: 'A picked receive line has nothing left to bill (already billed, returned or cancelled). Reload and pick again.' } };
+    if (!o) return { ok: false, status: 409, body: { error: 'nothing_to_bill', message: 'A picked receive line reads To Bill 0 on a fresh read of its sold, billed and returned units, or its receive is cancelled. Reload and pick again.' } };
     if (!Number.isInteger(p.qty) || p.qty <= 0) return { ok: false, status: 400, body: { error: 'bad_qty', message: `${o.receiveNumber} / ${o.itemCode}: the quantity must be a whole number above 0.` } };
     if (p.qty > o.toBill) {
       return { ok: false, status: 409, body: { error: 'over_to_bill', message: `${o.receiveNumber} / ${o.itemCode}: only ${o.toBill} can be billed (sold ${o.sold}, already billed ${o.billed}). Only sold units are billed.` } };
