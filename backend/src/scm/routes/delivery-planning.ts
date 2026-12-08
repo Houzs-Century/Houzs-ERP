@@ -58,8 +58,8 @@
 //   the SO-list view-backed HEADER select in mfg-sales-orders.ts (it 500s the
 //   Sales Orders list).
 //
-// DRAFT / CANCELLED SOs (and DRAFT / CANCELLED DOs) are excluded everywhere — an
-// uncommitted doc must never enter delivery planning.
+// DRAFT / CANCELLED SOs and CANCELLED DOs are excluded everywhere. A DRAFT DO is on the board
+// like any DO (owner 2026-12-08: it only has not moved stock yet), so its crew can be picked.
 //
 // Mounted at '/delivery-planning' in scm/index.ts.
 // ----------------------------------------------------------------------------
@@ -817,7 +817,7 @@ deliveryPlanning.get('/geo', async (c) => {
     const scopeDoIds: string[] = [];
     for (const d of doRows) {
       const st = (d.status ?? '').toUpperCase();
-      if (st === 'DRAFT' || st === 'CANCELLED') continue;
+      if (st === 'CANCELLED') continue;
       const dn = d.so_doc_no ?? '';
       if (!dn) continue;
       latestDoByDoc.set(dn, { id: d.id, driverId: d.driverId ?? d.driver_id ?? null });
@@ -1129,7 +1129,7 @@ deliveryPlanning.patch('/:type/:id/fields', async (c) => {
         .select('id, status').eq('so_doc_no', id), c);
       if (doRowsErr) return c.json({ error: 'lookup_failed', reason: doRowsErr.message }, 500);
       const live = ((doRows ?? []) as Array<{ id: string; status: string | null }>)
-        .filter((d) => { const s = (d.status ?? '').toUpperCase(); return s !== 'DRAFT' && s !== 'CANCELLED'; });
+        .filter((d) => { const s = (d.status ?? '').toUpperCase(); return s !== 'CANCELLED'; });
       doId = live.length > 0 ? live[live.length - 1]!.id : null;
     }
   } else {
@@ -1150,7 +1150,7 @@ deliveryPlanning.patch('/:type/:id/fields', async (c) => {
         const { data: doRows } = await sb.from('delivery_orders')
           .select('id, status').eq('so_doc_no', id);
         const live = ((doRows ?? []) as Array<{ id: string; status: string | null }>)
-          .filter((d) => { const s = (d.status ?? '').toUpperCase(); return s !== 'DRAFT' && s !== 'CANCELLED'; });
+          .filter((d) => { const s = (d.status ?? '').toUpperCase(); return s !== 'CANCELLED'; });
         ownDoId = live.length > 0 ? live[live.length - 1]!.id : null;
       }
       const assignment = ownDoId ? await fetchDoCrewAssignment(sb, ownDoId) : { driverIds: [], helperIds: [] };
