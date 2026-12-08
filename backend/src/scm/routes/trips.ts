@@ -825,6 +825,7 @@ trips.get('/history', async (c) => {
 });
 
 /** Last Mile "Route decisions": every approved or turned-down suggested route on a day, newest first. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono handler exported for tripsCompanyScope.test, same shape as optimizeTripRouteHandler
 export const listRouteDecisionsHandler = async (c: any) => {
   const date = c.req.query('date');
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return c.json({ error: 'invalid_date', reason: 'date (YYYY-MM-DD) is required' }, 400);
@@ -1326,6 +1327,7 @@ const routeDecisionSchema = z.object({
 });
 
 /** Last Mile "Suggested route": keep the dispatcher's decision (approved or turned down) on the run. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono handler exported for tripsCompanyScope.test, same shape as optimizeTripRouteHandler
 export const postRouteDecisionHandler = async (c: any) => {
   let body: unknown;
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
