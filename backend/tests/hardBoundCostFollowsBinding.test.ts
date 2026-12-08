@@ -195,7 +195,7 @@ describe('company 2 (2990) pools exactly as before', () => {
     expect(consumedLots(db)).toEqual(['lot-a']);
   });
 
-  test('the resolver reads nothing and adds nothing for company 2', async () => {
+  test('the resolver reads nothing and adds nothing for a 2990 non-dining line', async () => {
     const sb = { from: () => { throw new Error('company 2 must not read'); } };
     for (const mode of ['ship', 'resync', 'restamp'] as const) {
       const r = await resolveHardBoundCostBatches(sb, {
@@ -205,6 +205,27 @@ describe('company 2 (2990) pools exactly as before', () => {
       expect(r.batchBySoItem.size).toBe(0);
       expect(r.notes).toEqual([]);
     }
+  });
+});
+
+describe('2990 dining is costed from its own PO, like Houzs (owner decision 2026-12-08)', () => {
+  test('the OUT carries the line's own PO batch, so FIFO takes that PO's lot', async () => {
+    const { sb } = fixture(2);
+    const r = await resolveHardBoundCostBatches(sb, {
+      companyId: 2, deliveryOrderId: 'do-1', already: new Map(), mode: 'ship',
+      lines: [{ soItemId: 'soi-1', itemCode: 'CODY-(K)', itemGroup: 'dining', variantKey: VK, warehouseId: 'wh-1', qty: 1 }],
+    });
+    expect(r.batchBySoItem.get('soi-1')).toBe('PO-B');
+  });
+
+  test('pickHardBoundCostBatches binds a 2990 dining line and leaves a 2990 bedframe line pooled', () => {
+    const pick = (itemGroup: string) => pickHardBoundCostBatches({
+      companyId: 2, already: new Map(), stamped: null, allowDecide: true,
+      boundPos: new Map([['s1', [{ itemCode: 'X', poNumber: 'P1' }]]]), openQty: new Map([['w::X::v::P1', 2]]),
+      lines: [{ soItemId: 's1', itemCode: 'X', itemGroup, variantKey: 'v', warehouseId: 'w', qty: 2 }],
+    });
+    expect(pick('dining').batchBySoItem.get('s1')).toBe('P1');
+    expect(pick('bedframe').batchBySoItem.size).toBe(0);
   });
 });
 

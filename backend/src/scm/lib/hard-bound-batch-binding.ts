@@ -1,8 +1,9 @@
 // ----------------------------------------------------------------------------
-// company-scope-file: every read here is pinned to HARD_BOUND_COMPANY_ID
+// company-scope-file: every read here is pinned to the caller's bound company
 // (inventory_lots, purchase_orders, purchase_order_items, grn_items,
-// purchase_order_item_allocations, mfg_sales_order_items),
-// so the answer can only ever describe company 1's goods.
+// purchase_order_item_allocations, mfg_sales_order_items), so the answer only
+// ever describes that one company's goods. Company 1, and company 2 for its
+// dining lines (owner decision 2026-12-08, option A).
 //
 // hard-bound-batch-binding — which received batch a company-1 hard-bound line
 // stands on. ONE decision shared by the stored allocator (so-stock-allocation.ts)
@@ -431,6 +432,7 @@ export function classifyPoBatches(input: {
 export async function loadHardBoundBatchInputs(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
+  companyId: number,
   itemCodes: readonly string[],
   sellingOnly: (warehouseId: string) => boolean,
   lineVariantBySoItem: ReadonlyMap<string, string>,
@@ -439,16 +441,16 @@ export async function loadHardBoundBatchInputs(
     warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number; received_at: string | null;
   }>([...new Set(itemCodes.filter(Boolean))], (batch, from, to) => sb.from('inventory_lots')
     .select('warehouse_id, item_code, variant_key, batch_no, qty_remaining, received_at')
-    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .eq('company_id', companyId)
     .in('item_code', batch)
     .gt('qty_remaining', 0)
     .order('id')
     .range(from, to));
-  const [credits, lotsResult] = await Promise.all([loadAdjustmentPoCredits(sb), lotsRead]);
+  const [credits, lotsResult] = await Promise.all([loadAdjustmentPoCredits(sb, companyId), lotsRead]);
   const credit = (poItemId: string): number => credits.byPoItem.get(poItemId) ?? 0;
-  const linked = await loadLinkedPoRows(sb, [...lineVariantBySoItem.keys()], lineVariantBySoItem, credits.byPoItem);
+  const linked = await loadLinkedPoRows(sb, companyId, [...lineVariantBySoItem.keys()], lineVariantBySoItem, credits.byPoItem);
   const { qty: poQtyBySoItem, toArrive: poToArriveBySoItem, poNos: poNosBySoItem } = linked.supply;
-  const migratedBySoItem = await loadMigratedReceipts(sb, linked.receivedDirect, lineVariantBySoItem);
+  const migratedBySoItem = await loadMigratedReceipts(sb, companyId, linked.receivedDirect, lineVariantBySoItem);
   const { data: lotRows, error: lotErr } = lotsResult;
   if (lotErr) throw new Error(`hard-bound lot load failed: ${lotErr.message}`);
   const lots: BatchLot[] = [];
@@ -468,7 +470,7 @@ export async function loadHardBoundBatchInputs(
 
   const { data: poRows, error: poErr } = await chunkIn<{ id: string; po_number: string }>(batchNos, (batch, from, to) => sb
     .from('purchase_orders').select('id, po_number')
-    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .eq('company_id', companyId)
     .in('po_number', batch).order('id').range(from, to));
   if (poErr) throw new Error(`hard-bound PO load failed: ${poErr.message}`);
   const poNoById = new Map(poRows.map((p) => [String(p.id), String(p.po_number)]));
@@ -480,7 +482,7 @@ export async function loadHardBoundBatchInputs(
   }>(
     [...poNoById.keys()], (batch, from, to) => sb
       .from('purchase_order_items').select('id, purchase_order_id, item_code, item_group, variants, so_item_id, received_qty')
-      .eq('company_id', HARD_BOUND_COMPANY_ID)
+      .eq('company_id', companyId)
       .in('purchase_order_id', batch)
       .order('id').range(from, to));
   if (poLineErr) throw new Error(`hard-bound PO line load failed: ${poLineErr.message}`);
@@ -492,7 +494,7 @@ export async function loadHardBoundBatchInputs(
     const { data: sliceRows, error: sliceErr } = await chunkIn<{ purchase_order_item_id: string; so_item_id: string | null }>(
       stockLines.map((r) => String(r.id)), (batch, from, to) => sb
         .from('purchase_order_item_allocations').select('purchase_order_item_id, so_item_id')
-        .eq('company_id', HARD_BOUND_COMPANY_ID)
+        .eq('company_id', companyId)
         .in('purchase_order_item_id', batch)
         .not('so_item_id', 'is', null)
         .order('id').range(from, to));
@@ -507,7 +509,7 @@ export async function loadHardBoundBatchInputs(
   const soIds = [...new Set([...received.filter((r) => r.so_item_id).map((r) => String(r.so_item_id)), ...[...sliceSoByPoLine.values()].flat()])];
   const { data: soRows, error: soErr } = await chunkIn<LinkedLine>(soIds, (batch, from, to) => sb
     .from('mfg_sales_order_items').select('id, cancelled, qty, item_group, variants, so:mfg_sales_orders!inner(status), dos:delivery_order_items(qty, do:delivery_orders(status))')
-    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .eq('company_id', companyId)
     .in('id', batch).order('id').range(from, to));
   if (soErr) throw new Error(`hard-bound SO line load failed: ${soErr.message}`);
   const owners = new Map<string, BatchOwner>(soRows.map((l) => [String(l.id), {
@@ -553,6 +555,7 @@ export function migratedReceiptsOf(rows: readonly MigratedReceiptRow[], lineVari
 async function loadMigratedReceipts(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
+  companyId: number,
   receivedDirect: readonly ReceivedDirectPoLine[],
   lineVariant: ReadonlyMap<string, string>,
 ): Promise<Map<string, { qty: number; poNumber: string }>> {
@@ -562,7 +565,7 @@ async function loadMigratedReceipts(
     [...byPoItem.keys()], (batch, from, to) => sb
       .from('grn_items')
       .select('qty_accepted, purchase_order_item_id, grn:grns!inner(status, migrated_no_stock)')
-      .eq('company_id', HARD_BOUND_COMPANY_ID)
+      .eq('company_id', companyId)
       .in('purchase_order_item_id', batch)
       .order('id').range(from, to));
   if (error) throw new Error(`hard-bound migrated GRN load failed: ${error.message}`);
@@ -589,9 +592,10 @@ const PO_FINISHED = new Set(['RECEIVED', 'CLOSED']);
 export async function loadLinkedPoQty(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
+  companyId: number,
   soItemIds: readonly string[],
 ): Promise<Map<string, number>> {
-  return (await loadLinkedPoLinks(sb, soItemIds, null)).qty;
+  return (await loadLinkedPoLinks(sb, companyId, soItemIds, null)).qty;
 }
 
 export type LinkedPoRow = {
@@ -629,10 +633,11 @@ export function linkedPoSupply(rows: readonly LinkedPoRow[], lineVariant: Readon
 export async function loadLinkedPoLinks(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
+  companyId: number,
   soItemIds: readonly string[],
   lineVariant: ReadonlyMap<string, string> | null,
 ): Promise<LinkedPoSupply> {
-  return (await loadLinkedPoRows(sb, soItemIds, lineVariant, new Map())).supply;
+  return (await loadLinkedPoRows(sb, companyId, soItemIds, lineVariant, new Map())).supply;
 }
 
 type ReceivedDirectPoLine = { poItemId: string; soItemId: string; poNumber: string | null; poStatus: string | null; poVariantKey: string };
@@ -640,6 +645,7 @@ type ReceivedDirectPoLine = { poItemId: string; soItemId: string; poNumber: stri
 async function loadLinkedPoRows(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
+  companyId: number,
   soItemIds: readonly string[],
   lineVariant: ReadonlyMap<string, string> | null,
   adjustmentReceived: ReadonlyMap<string, number>,
@@ -649,14 +655,14 @@ async function loadLinkedPoRows(
   type PoRef = { qty: number | null; received_qty: number | null; item_group?: string | null; variants?: unknown; po: { status: string | null; po_number?: string | null } | null };
   const { data: direct, error } = await paginateAll<PoRef & { id: string; so_item_id: string }>((from, to) => sb
     .from('purchase_order_items').select('id, so_item_id, qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number)')
-    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .eq('company_id', companyId)
     .not('so_item_id', 'is', null)
     .order('id').range(from, to));
   if (error) throw new Error(`hard-bound linked PO load failed: ${error.message}`);
   const { data: slices, error: sliceErr } = await paginateAll<{ qty: number; so_item_id: string | null; purchase_order_item_id: string; poi: PoRef | null }>((from, to) => sb
     .from('purchase_order_item_allocations')
     .select('qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number))')
-    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .eq('company_id', companyId)
     .order('id').range(from, to));
   if (sliceErr) throw new Error(`hard-bound PO slice load failed: ${sliceErr.message}`);
   const sliced = new Set((slices ?? []).map((r) => String(r.purchase_order_item_id)));
@@ -705,7 +711,9 @@ export type BindingKind = { binding_kind: 'po' | 'stock' | null; binding_ref: st
  *  Derived from stored fields, the same way bindHardBoundBatches writes them:
  *  a company-1 hard-bound line carrying a batch that is not its own PO is
  *  soft-bound on that batch; with an own received PO it is hard-bound; with
- *  neither it stands on un-batched pooled goods. A 2990 line is always 'stock'.
+ *  neither it stands on un-batched pooled goods. `hardBound` is
+ *  isBoundLineForCompany: a 2990 dining line is read like a company-1 one
+ *  (owner decision 2026-12-08), any other 2990 line is always 'stock'.
  *  Company-1 lines outside the hard-bound groups carry no label. */
 export function bindingKindOf(line: {
   companyId: number | null;
@@ -715,10 +723,10 @@ export function bindingKindOf(line: {
 }, ownReceivedPos: readonly string[]): BindingKind {
   const none: BindingKind = { binding_kind: null, binding_ref: null };
   if (line.stockStatus !== 'READY' && line.stockStatus !== 'PARTIAL') return none;
-  if (line.companyId !== HARD_BOUND_COMPANY_ID) {
-    return line.companyId == null ? none : { binding_kind: 'stock', binding_ref: line.allocatedBatchNo };
+  if (line.companyId == null) return none;
+  if (!line.hardBound) {
+    return line.companyId === HARD_BOUND_COMPANY_ID ? none : { binding_kind: 'stock', binding_ref: line.allocatedBatchNo };
   }
-  if (!line.hardBound) return none;
   const batch = line.allocatedBatchNo;
   if (batch && !ownReceivedPos.includes(batch)) return { binding_kind: 'stock', binding_ref: batch };
   if (ownReceivedPos.length > 0) return { binding_kind: 'po', binding_ref: batch ?? ownReceivedPos[0]! };

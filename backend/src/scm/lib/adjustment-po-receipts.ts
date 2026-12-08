@@ -1,7 +1,6 @@
-// company-scope-file: the receipt reads are pinned to HARD_BOUND_COMPANY_ID; loadPoLinesByNumber takes the caller's company (stock_adjustment_lines, purchase_orders, purchase_order_items).
+// company-scope-file: the receipt reads are pinned to the caller's bound company (owner decision 2026-12-08: 2990 dining binds too); loadPoLinesByNumber takes the caller's company (stock_adjustment_lines, purchase_orders, purchase_order_items).
 // Owner decision 2026-12-08 (option A): an adjustment whose batch is a real company-1 PO number is received against that PO, like a GRN.
 
-import { HARD_BOUND_COMPANY_ID } from './binding-mode';
 import { canonicalVariantKey, computeVariantKey, type VariantAttrs } from '../shared';
 import { chunkIn, paginateAll } from './paginate-all';
 import { scopeToCompanyId } from './companyScope';
@@ -48,15 +47,16 @@ export function creditAdjustmentReceipts(sa: readonly AdjustmentPoLine[], poLine
   return { byPoItem, excess };
 }
 
-/** Company 1's adjustment receipts against its POs. Throws on a failed read, like every hard-binding input. */
+/** A bound company's adjustment receipts against its POs. Throws on a failed read, like every hard-binding input. */
 export async function loadAdjustmentPoCredits(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
+  companyId: number,
 ): Promise<AdjustmentPoCredits> {
   const none: AdjustmentPoCredits = { byPoItem: new Map(), excess: [] };
   const { data: saRows, error: saErr } = await paginateAll<{ item_code: string; variant_key: string | null; batch_no: string | null; qty: number }>((from, to) => sb
     .from('stock_adjustment_lines').select('item_code, variant_key, batch_no, qty')
-    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .eq('company_id', companyId)
     .gt('qty', 0)
     .not('batch_no', 'is', null)
     .order('id').range(from, to));
@@ -65,7 +65,7 @@ export async function loadAdjustmentPoCredits(
   if (batches.length === 0) return none;
   const { data: pos, error: poErr } = await chunkIn<{ id: string; po_number: string; status: string | null }>(batches, (batch, from, to) => sb
     .from('purchase_orders').select('id, po_number, status')
-    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .eq('company_id', companyId)
     .in('po_number', batch).order('id').range(from, to));
   if (poErr) throw new Error(`adjustment PO load failed: ${poErr.message}`);
   if (pos.length === 0) return none;
@@ -74,7 +74,7 @@ export async function loadAdjustmentPoCredits(
     id: string; purchase_order_id: string; item_code: string; item_group: string | null; variants: unknown; qty: number | null; received_qty: number | null;
   }>([...poById.keys()], (batch, from, to) => sb
     .from('purchase_order_items').select('id, purchase_order_id, item_code, item_group, variants, qty, received_qty')
-    .eq('company_id', HARD_BOUND_COMPANY_ID)
+    .eq('company_id', companyId)
     .in('purchase_order_id', batch).order('id').range(from, to));
   if (lineErr) throw new Error(`adjustment PO line load failed: ${lineErr.message}`);
   const known = new Set(pos.map((p) => String(p.po_number)));

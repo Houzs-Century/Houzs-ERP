@@ -26,10 +26,11 @@
 // ships exactly as before (no batch, plain FIFO) and the reason is written on the
 // OUT movement's notes, prefixed HARD_BOUND_COST_NOTE, for the backfill to find.
 //
-// Company 2 (2990) pools: for any company other than HARD_BOUND_COMPANY_ID this
-// module returns an empty answer without reading anything.
+// Company 2 (2990) binds its dining lines the same way (owner decision
+// 2026-12-08, option A); every other 2990 line pools, so for a line that
+// isBoundLineForCompany rejects this module returns an empty answer.
 
-import { HARD_BOUND_COMPANY_ID, isHardBoundLine } from './so-stock-allocation';
+import { isBoundLineForCompany } from './so-stock-allocation';
 import { receivedBoundPosBySoItem } from './source-po-trace';
 import { chunkIn } from './paginate-all';
 import { canonicalVariantKey } from '../shared/variant-key';
@@ -94,7 +95,6 @@ export function pickHardBoundCostBatches(input: {
 }): { batchBySoItem: Map<string, string>; notes: CostBatchNote[] } {
   const batchBySoItem = new Map<string, string>();
   const notes: CostBatchNote[] = [];
-  if (input.companyId !== HARD_BOUND_COMPANY_ID) return { batchBySoItem, notes };
 
   const decided = new Map<string, { po: string; line: CostBatchLine & { warehouseId: string } }>();
   const stampedC = input.stamped ? canonFirst(input.stamped) : null;
@@ -103,7 +103,7 @@ export function pickHardBoundCostBatches(input: {
     const sid = line.soItemId;
     const wh = line.warehouseId;
     if (!sid || !wh || !(line.qty > 0)) continue;
-    if (!isHardBoundLine(line.itemGroup, line.itemCode)) continue;
+    if (!isBoundLineForCompany(input.companyId, line.itemGroup, line.itemCode)) continue;
     if (input.already.has(sid) || batchBySoItem.has(sid) || decided.has(sid)) continue;
     const bk = bucketOf(wh, line.itemCode, line.variantKey);
     if (input.stamped && stampedC && (input.stamped.has(bk) || stampedC.has(canonKey(bk)))) {
@@ -216,9 +216,10 @@ export async function resolveHardBoundCostBatches(
   },
 ): Promise<{ batchBySoItem: Map<string, string>; notes: CostBatchNote[] }> {
   const empty = { batchBySoItem: new Map<string, string>(), notes: [] as CostBatchNote[] };
-  if (args.companyId !== HARD_BOUND_COMPANY_ID) return empty;
+  const companyId = args.companyId;
+  if (companyId == null) return empty;
   const eligible = args.lines.filter((l) => l.soItemId && l.warehouseId && l.qty > 0
-    && isHardBoundLine(l.itemGroup, l.itemCode) && !args.already.has(l.soItemId));
+    && isBoundLineForCompany(companyId, l.itemGroup, l.itemCode) && !args.already.has(l.soItemId));
   if (eligible.length === 0) return empty;
 
   let stamped: Map<string, string | null> | null = null;
@@ -251,7 +252,7 @@ export async function resolveHardBoundCostBatches(
         const { data, error } = await chunkIn<{ warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string; qty_remaining: number }>(
           poNos, (batch, from, to) => sb.from('inventory_lots')
             .select('warehouse_id, item_code, variant_key, batch_no, qty_remaining')
-            .eq('company_id', HARD_BOUND_COMPANY_ID)
+            .eq('company_id', companyId)
             .in('batch_no', batch)
             .gt('qty_remaining', 0)
             .order('id')

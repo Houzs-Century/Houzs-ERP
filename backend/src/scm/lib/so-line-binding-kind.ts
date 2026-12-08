@@ -1,8 +1,7 @@
 import { scopeToCompanyId, scopeToCompanyIdOrOpen } from './companyScope';
 import { chunkIn } from './paginate-all';
-import { HARD_BOUND_COMPANY_ID } from './binding-mode';
 import { bindingKindOf, type BindingKind } from './hard-bound-batch-binding';
-import { isHardBoundLine } from './so-stock-allocation';
+import { isBoundLineForCompany } from './so-stock-allocation';
 
 export type BindingKindRow = {
   id: string;
@@ -22,14 +21,14 @@ export type BindingKindRow = {
 export async function soLineBindingKinds(sb: any, companyId: number | null, rows: readonly BindingKindRow[]): Promise<Map<string, BindingKind>> {
   const out = new Map<string, BindingKind>();
   const companyOf = (r: BindingKindRow): number | null => (r.company_id ?? companyId ?? null);
-  const needOwn = rows.filter((r) => companyOf(r) === HARD_BOUND_COMPANY_ID
-    && (r.stock_status === 'READY' || r.stock_status === 'PARTIAL')
-    && isHardBoundLine(r.item_group ?? null, r.item_code ?? null));
+  const bound = (r: BindingKindRow): boolean => isBoundLineForCompany(companyOf(r), r.item_group ?? null, r.item_code ?? null);
+  const needOwn = rows.filter((r) => (r.stock_status === 'READY' || r.stock_status === 'PARTIAL') && bound(r));
   const ownBySo = new Map<string, string[]>();
-  if (needOwn.length > 0) {
+  for (const co of new Set(needOwn.map(companyOf))) {
+    if (co == null) continue;
     const { data, error } = await chunkIn<{ so_item_id: string; po: { po_number: string } | Array<{ po_number: string }> | null }>(
-      needOwn.map((r) => r.id), (batch, from, to) => scopeToCompanyId(sb
-        .from('purchase_order_items').select('so_item_id, po:purchase_orders!inner(po_number)'), HARD_BOUND_COMPANY_ID)
+      needOwn.filter((r) => companyOf(r) === co).map((r) => r.id), (batch, from, to) => scopeToCompanyId(sb
+        .from('purchase_order_items').select('so_item_id, po:purchase_orders!inner(po_number)'), co)
         .in('so_item_id', batch)
         .gt('received_qty', 0)
         .order('id').range(from, to));
@@ -45,7 +44,7 @@ export async function soLineBindingKinds(sb: any, companyId: number | null, rows
   for (const r of rows) {
     out.set(r.id, bindingKindOf({
       companyId: companyOf(r),
-      hardBound: isHardBoundLine(r.item_group ?? null, r.item_code ?? null),
+      hardBound: bound(r),
       stockStatus: r.stock_status ?? null,
       allocatedBatchNo: r.allocated_batch_no ?? null,
     }, ownBySo.get(r.id) ?? []));

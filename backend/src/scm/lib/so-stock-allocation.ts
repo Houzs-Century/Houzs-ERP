@@ -51,7 +51,7 @@
 // ----------------------------------------------------------------------------
 
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
-import { HARD_BOUND_COMPANY_ID, variantTrackedCompany } from './binding-mode';
+import { DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID, variantTrackedCompany } from './binding-mode';
 import { canonicalVariantKey, computeVariantKey, isServiceLine, stockClaimKey, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
 import { summariseReadiness } from './so-readiness';
 import { loadSofaBatchStock, findCoveringBatch, claimSofaBatch, type SofaBatchStock } from './sofa-set-coverage';
@@ -117,6 +117,21 @@ export function isHardBoundLine(
   return g === 'mattress' && /\(SP\)\s*$/i.test(itemCode ?? '');
 }
 
+/** THE binding gate (owner decision 2026-12-08, option A): does this company's
+ *  line stand on its OWN purchase order (hard binding) rather than the pool?
+ *  Company 1: every `isHardBoundLine` group. Company 2 (2990): DINING only.
+ *  Every engine that decides binding (allocator, MRP, batch binding, DO cost
+ *  batch and return, availability, ordered caps) asks this, so they agree. */
+export function isBoundLineForCompany(
+  companyId: number | null | undefined,
+  itemGroup: string | null | undefined,
+  itemCode: string | null | undefined,
+): boolean {
+  if (companyId === HARD_BOUND_COMPANY_ID) return isHardBoundLine(itemGroup, itemCode);
+  if (companyId === DINING_BOUND_COMPANY_ID) return (itemGroup ?? '').toLowerCase() === 'dining';
+  return false;
+}
+
 /* The company whose bound groups are EXCLUSIVELY PO-bound (owner, ruled three
    times — 2026-08-10, 2026-08-29, 2026-08-30 "他明明都没有 PO,怎么会 ready 呢
    …它一定是根据 PO…Company 1 跟 Company 2 机制是不一样的"): a company-1
@@ -125,7 +140,7 @@ export function isHardBoundLine(
    pools. When company-1 stock has grown variants and the migrated blanks have
    washed out, the owner's stated plan is to switch this company to the pooled
    model too — that switch is THIS constant. */
-export { HARD_BOUND_COMPANY_ID } from './binding-mode';
+export { HARD_BOUND_COMPANY_ID, DINING_BOUND_COMPANY_ID } from './binding-mode';
 
 export type AllocationResult = {
   ok: boolean;
@@ -576,11 +591,13 @@ async function runSoStockAllocation(
        and accessories are common stock: pooling them is correct and is what
        the floor already expects, so they must NOT be diverted. */
     const isC1 = (docNo: string): boolean => companyByDoc.get(docNo) === HARD_BOUND_COMPANY_ID;
+    const hardBound = (n: { doc_no: string; group: string | null; item_code: string }): boolean =>
+      isBoundLineForCompany(companyByDoc.get(n.doc_no) ?? null, n.group, n.item_code);
     const contactedDoc = (docNo: string): boolean =>
       customerContacted(companyByDoc.get(docNo) ?? null, orderByDoc.get(docNo)?.delivery_message_status ?? null);
     const boundNeeds = needs.filter((n) => isHardBoundLine(n.group, n.item_code));
     const c2BoundIds = new Set([
-      ...boundNeeds.filter((n) => !isC1(n.doc_no)).map((n) => n.id),
+      ...boundNeeds.filter((n) => !hardBound(n)).map((n) => n.id),
       ...sofaLineRecs.filter((s) => !isC1(s.doc_no)).map((s) => s.id),
     ]);
     const dedicatedReady = new Map<string, number>();
@@ -618,35 +635,45 @@ async function runSoStockAllocation(
        top rule. Below it, the 2990 rule applies"), same item + non-blank
        variant, in its own selling warehouse — lib/hard-bound-batch-binding.ts,
        shared with MRP. */
-    const c1Bound = boundNeeds.filter((n) => isC1(n.doc_no));
+    const c1Bound = boundNeeds.filter((n) => isC1(n.doc_no) && hardBound(n));
     const c1Sofa = sofaLineRecs.filter((s) => isC1(s.doc_no));
     let hbInputs: HardBoundBatchInputs | null = null;
     if (c1Bound.length > 0 || c1Sofa.length > 0) {
-      hbInputs = await loadHardBoundBatchInputs(sb, [...c1Bound, ...c1Sofa].map((n) => n.item_code), (wh) => warehouseCanPromise(wh, nonSellingIds),
+      hbInputs = await loadHardBoundBatchInputs(sb, HARD_BOUND_COMPANY_ID, [...c1Bound, ...c1Sofa].map((n) => n.item_code), (wh) => warehouseCanPromise(wh, nonSellingIds),
         new Map([...c1Bound.map((n): [string, string] => [n.id, n.vk]), ...c1Sofa.map((s): [string, string] => [s.id, s.variant_key])]));
     }
-    const ownBatchesOf = (id: string): string[] => hbInputs?.ownBatchesBySoItem.get(id) ?? [];
-    const poQtyOf = (id: string): number => hbInputs?.poToArriveBySoItem.get(id) ?? 0;
-    const bindByLine: Map<string, BatchBind> = hbInputs
+    /* 2990 DINING binds like Houzs (owner decision 2026-12-08, option A): the
+       same batch binding, over company 2's own lots and PO links. */
+    const c2Bound = boundNeeds.filter((n) => companyByDoc.get(n.doc_no) === DINING_BOUND_COMPANY_ID && hardBound(n));
+    const c2Inputs: HardBoundBatchInputs | null = c2Bound.length > 0
+      ? await loadHardBoundBatchInputs(sb, DINING_BOUND_COMPANY_ID, c2Bound.map((n) => n.item_code), (wh) => warehouseCanPromise(wh, nonSellingIds),
+        new Map(c2Bound.map((n): [string, string] => [n.id, n.vk])))
+      : null;
+    const c2BoundLineIds = new Set(c2Bound.map((n) => n.id));
+    const inputsOf = (id: string): HardBoundBatchInputs | null => (c2BoundLineIds.has(id) ? c2Inputs : hbInputs);
+    const ownBatchesOf = (id: string): string[] => inputsOf(id)?.ownBatchesBySoItem.get(id) ?? [];
+    const poQtyOf = (id: string): number => inputsOf(id)?.poToArriveBySoItem.get(id) ?? 0;
+    const bindWith = (inputs: HardBoundBatchInputs | null, lines: typeof c1Bound): Map<string, BatchBind> => (inputs
       ? bindHardBoundBatches({
-        lines: c1Bound
+        lines: lines
           .filter((n) => !allocGated.has(n.doc_no) && warehouseCanPromise(n.whId, nonSellingIds))
           .map((n) => {
             return {
               id: n.id, docNo: n.doc_no, deliveryDate: rankDate(n.doc_no) || null,
               itemCode: n.item_code, variantKey: n.vk, warehouseId: n.whId, need: n.need,
-              ownBatches: ownBatchesOf(n.id), currentBatch: n.curBatch,
+              ownBatches: inputs.ownBatchesBySoItem.get(n.id) ?? [], currentBatch: n.curBatch,
               heldQty: heldQtyOf(n.current, n.curReady, contactedDoc(n.doc_no)),
-              poQty: poQtyOf(n.id),
-              migratedQty: hbInputs?.migratedBySoItem.get(n.id)?.qty ?? 0,
-              migratedBatch: hbInputs?.migratedBySoItem.get(n.id)?.poNumber ?? null,
+              poQty: inputs.poToArriveBySoItem.get(n.id) ?? 0,
+              migratedQty: inputs.migratedBySoItem.get(n.id)?.qty ?? 0,
+              migratedBatch: inputs.migratedBySoItem.get(n.id)?.poNumber ?? null,
             };
           }),
-        lots: hbInputs.lots,
-        freeCap: hbInputs.freeCap,
-        poBatches: hbInputs.poBatches,
+        lots: inputs.lots,
+        freeCap: inputs.freeCap,
+        poBatches: inputs.poBatches,
       })
-      : new Map();
+      : new Map());
+    const bindByLine: Map<string, BatchBind> = new Map([...bindWith(hbInputs, c1Bound), ...bindWith(c2Inputs, c2Bound)]);
 
     type TargetState = { status: 'READY' | 'PENDING' | 'PARTIAL'; qtyReady: number };
     const targetById = new Map<string, TargetState>();
@@ -655,7 +682,7 @@ async function runSoStockAllocation(
     for (const n of boundNeeds) {
       if (allocGated.has(n.doc_no)) continue;
       if (!warehouseCanPromise(n.whId, nonSellingIds)) continue;
-      const got = isC1(n.doc_no) ? (bindByLine.get(n.id)?.qtyReady ?? 0) : (dedicatedReady.get(n.id) ?? 0);
+      const got = hardBound(n) ? (bindByLine.get(n.id)?.qtyReady ?? 0) : (dedicatedReady.get(n.id) ?? 0);
       if (got <= 0) continue;
       const fill = Math.min(got, n.need);
       targetById.set(n.id, fill >= n.need
@@ -675,7 +702,7 @@ async function runSoStockAllocation(
     const heldGot = new Map<string, number>();
     for (const n of needs) {
       if (targetById.has(n.id) || allocGated.has(n.doc_no) || !warehouseCanPromise(n.whId, nonSellingIds)) continue;
-      if (isC1(n.doc_no) && isHardBoundLine(n.group, n.item_code)) continue;
+      if (hardBound(n)) continue;
       const keep = Math.min(heldQtyOf(n.current, n.curReady, contactedDoc(n.doc_no)), n.need);
       const avail = remaining.get(n.bucket) ?? 0;
       const take = Math.min(keep, avail);
@@ -707,7 +734,7 @@ async function runSoStockAllocation(
          HC-SO-013253 JAGER-(Q) read READY with no PO against blank-variant
          migrated stock (census run 33287776781, owner report 2026-08-30).
          docs/bugs/0572. Company 2 (2990) keeps pooling past this guard. */
-      if (companyByDoc.get(n.doc_no) === HARD_BOUND_COMPANY_ID && isHardBoundLine(n.group, n.item_code)) {
+      if (hardBound(n)) {
         targetById.set(n.id, { status: 'PENDING', qtyReady: 0 });
         continue;
       }
@@ -819,7 +846,7 @@ async function runSoStockAllocation(
       if (scopeToDocNo && n.doc_no !== scopeToDocNo) continue;
       const t = targetById.get(n.id);
       if (!t) continue;
-      const batchNo = isC1(n.doc_no) && isHardBoundLine(n.group, n.item_code)
+      const batchNo = hardBound(n)
         ? batchColumnTarget(t.status === 'PENDING' ? undefined : bindByLine.get(n.id), { ownBatches: ownBatchesOf(n.id), currentBatch: n.curBatch })
         : undefined;
       const batchMoves = batchNo !== undefined && batchNo !== n.curBatch;

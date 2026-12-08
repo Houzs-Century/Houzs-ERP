@@ -256,7 +256,7 @@ export async function relinkOpenPoOfCancelledLines(
     const seen = new Set(candRows.map((l) => String(l.id)));
     candRows = [...candRows, ...liveOf(setRows ?? []).filter((l) => !seen.has(String(l.id)))];
   }
-  const poQty = await loadLinkedPoQty(sb, candRows.map((l) => String(l.id)));
+  const poQty = await loadLinkedPoQty(sb, RELINK_COMPANY_ID, candRows.map((l) => String(l.id)));
   const candidates: RelinkCandidate[] = candRows.map((l) => {
     const so = one(l.so);
     const wh = resolveLineWarehouseId(l.warehouse_id, so, masters);

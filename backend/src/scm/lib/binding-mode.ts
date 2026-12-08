@@ -13,6 +13,12 @@
    company 1 to the pooled model, this constant is the switch. */
 export const HARD_BOUND_COMPANY_ID = 1;
 
+/** Company 2 (2990) binds its DINING lines SO -> PO exactly like Houzs (owner
+ *  decision 2026-12-08, option A): a PO raised for a 2990 dining line serves
+ *  only that line. Its sofa / bedframe / Sofa Accessory lines stay pooled. The
+ *  predicate is `isBoundLineForCompany` (so-stock-allocation.ts). */
+export const DINING_BOUND_COMPANY_ID = 2;
+
 /** True for a company whose stock is tracked and matched by variant. An
  *  unresolved company (null) keeps the legacy behaviour. */
 export function variantTrackedCompany(companyId: number | null | undefined): boolean {

@@ -21,7 +21,7 @@
    shows the server's sentence only below that length.
    -------------------------------------------------------------------------- */
 
-import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from './so-stock-allocation';
+import { isHardBoundLine, isBoundLineForCompany } from './so-stock-allocation';
 import { skuCategoryResolver } from './sku-category';
 
 const group = (g: unknown): string => String(g ?? '').trim().toLowerCase();
@@ -78,7 +78,7 @@ export function firstSoLinkCategoryMismatch(
 }
 
 const bound = (companyId: number | null, line: { item_group: string | null; item_code: string | null }) =>
-  companyId === HARD_BOUND_COMPANY_ID && isHardBoundLine(line.item_group, line.item_code);
+  isBoundLineForCompany(companyId, line.item_group, line.item_code);
 
 /**
  * Refuse clearing the link on a company-1 bound purchase line. Re-pointing it at

@@ -34,8 +34,9 @@ describe('bindingKindOf', () => {
     expect(bindingKindOf({ ...base, allocatedBatchNo: 'HC-PO-9' }, ['HC-PO-1'])).toEqual({ binding_kind: 'stock', binding_ref: 'HC-PO-9' });
     expect(bindingKindOf(base, [])).toEqual({ binding_kind: 'stock', binding_ref: null });
   });
-  test('2990 is always stock; PENDING and company-1 unbound groups carry none', () => {
-    expect(bindingKindOf({ companyId: 2, hardBound: true, stockStatus: 'READY', allocatedBatchNo: null }, ['X'])).toEqual({ binding_kind: 'stock', binding_ref: null });
+  test('2990 pooled lines are stock, 2990 dining reads like company 1; PENDING and company-1 unbound groups carry none', () => {
+    expect(bindingKindOf({ companyId: 2, hardBound: false, stockStatus: 'READY', allocatedBatchNo: null }, ['X'])).toEqual({ binding_kind: 'stock', binding_ref: null });
+    expect(bindingKindOf({ companyId: 2, hardBound: true, stockStatus: 'READY', allocatedBatchNo: null }, ['2990-PO-1'])).toEqual({ binding_kind: 'po', binding_ref: '2990-PO-1' });
     expect(bindingKindOf({ companyId: 1, hardBound: true, stockStatus: 'PENDING', allocatedBatchNo: null }, ['X']).binding_kind).toBeNull();
     expect(bindingKindOf({ companyId: 1, hardBound: false, stockStatus: 'READY', allocatedBatchNo: null }, []).binding_kind).toBeNull();
   });
