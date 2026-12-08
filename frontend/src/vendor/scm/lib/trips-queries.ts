@@ -140,8 +140,8 @@ export function useApproveStopOrder() {
     mutationFn: ({ tripId, stops }: { tripId: string; stops: Array<{ soDocNo: string; stopNo: number }> }) =>
       authedFetch<{ ok: true; updated: number }>(`/trips/${tripId}/stop-order`, { method: 'PUT', body: JSON.stringify({ stops }) }),
     onSuccess: (_r, v) => {
-      qc.invalidateQueries({ queryKey: ['scm-trip', v.tripId] });
-      qc.invalidateQueries({ queryKey: ['lorry-route', 'day'] });
+      void qc.invalidateQueries({ queryKey: ['scm-trip', v.tripId] });
+      void qc.invalidateQueries({ queryKey: ['lorry-route', 'day'] });
     },
     onError: writeFailedAs('The new route was not saved'),
   });
