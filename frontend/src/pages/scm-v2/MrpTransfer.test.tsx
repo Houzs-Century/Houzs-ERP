@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, test, vi } from 'vitest';
 import type { SkuTransferSuggestion, SofaTransferSuggestion, TransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
@@ -270,6 +270,14 @@ describe('the approve dialog lets the user choose', () => {
     expect(qty().value).toBe('4');
     fireEvent.click(box());
     expect(qty().disabled).toBe(true);
+  });
+  test('on a phone the order and stock facts sit under the item, so the Qty column stays on screen', () => {
+    renderHarness();
+    const row = screen.getByLabelText('Qty AK-BOLSTER KL WAREHOUSE to SRW WAREHOUSE').closest('tr')!;
+    const narrow = within(row).getByTestId('line-facts-narrow');
+    expect(narrow.className).toContain('sm:hidden');
+    expect(narrow.textContent).toContain('Dead 9');
+    expect([...row.querySelectorAll('td')].filter((td) => td.className.includes('sm:table-cell'))).toHaveLength(2);
   });
   test('unticking a route header drops all its lines', () => {
     renderHarness();
