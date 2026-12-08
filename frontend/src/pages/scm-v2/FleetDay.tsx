@@ -454,6 +454,7 @@ export function FleetDay() {
         <DeliveryMapPanel
           className=""
           title="Day map"
+          trafficToggle={isLive}
           onClose={() => setMapOpen(false)}
           pins={mapPins}
           routes={panelRoutes}
