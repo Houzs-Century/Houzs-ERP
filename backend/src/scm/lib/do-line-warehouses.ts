@@ -31,20 +31,18 @@ export async function resolveDoLineWarehousesForDos<T extends { id: string; so_i
     .map((it) => it.so_item_id ?? null)
     .filter((x): x is string => !!x))];
   const soWh = new Map<string, string | null>();
-  const soItem = new Map<string, { item_code: string }>();
   for (let i = 0; i < soItemIds.length; i += UUID_CHUNK) {
     const { data: soRows, error } = await sb.from('mfg_sales_order_items')
-      .select('id, warehouse_id, item_code').in('id', soItemIds.slice(i, i + UUID_CHUNK));
+      .select('id, warehouse_id').in('id', soItemIds.slice(i, i + UUID_CHUNK));
     if (error) {
       // eslint-disable-next-line no-console
       console.error('[do-warehouse] SO-line warehouse read failed; every line falls back to the DO header:', error.message);
     }
-    for (const r of (soRows ?? []) as Array<{ id: string; warehouse_id: string | null; item_code: string | null }>) {
+    for (const r of (soRows ?? []) as Array<{ id: string; warehouse_id: string | null }>) {
       soWh.set(r.id, r.warehouse_id ?? null);
-      if (r.item_code) soItem.set(r.id, { item_code: r.item_code });
     }
   }
-  const loanExit = await loadLoanExits(sb, soItem, DO_SHIPPED_STATES);
+  const loanExit = await loadLoanExits(sb, soItemIds, DO_SHIPPED_STATES);
   const defaults = new Map<number | undefined, Promise<string | null>>();
   const defaultOf = (companyId: number | undefined): Promise<string | null> => {
     const hit = defaults.get(companyId);

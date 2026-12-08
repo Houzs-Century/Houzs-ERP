@@ -30,13 +30,6 @@ export async function loanWarehouseId(sb: Sb, companyId: number | null): Promise
   return { ok: true, id: row?.id ?? null };
 }
 
-/** Every ON LOAN warehouse id, all companies. Throws on a read failure. */
-export async function loadLoanWarehouseIds(sb: Sb): Promise<Set<string>> {
-  const { data, error } = await sb.from('warehouses').select('id').eq('type', LOAN_WAREHOUSE_TYPE);
-  if (error) throw new Error(`loan warehouse load failed: ${error.message ?? String(error)}`);
-  return new Set(((data ?? []) as Array<{ id: string }>).map((w) => String(w.id)));
-}
-
 export type LoanDocMove = {
   id: string;
   movement_type: string;
@@ -155,9 +148,7 @@ export type LoanLegArgs = {
   companyId: number | null;
   loanWh: string;
   performedBy: string | null;
-  /** The document's own movement types (['CS_DO','STOCK_TRANSFER'] or ['CS_DR','STOCK_TRANSFER']). */
   docTypes: readonly string[];
-  /** return mode: the Consignment Notes whose loan units this return takes back. */
   noteIds: readonly string[];
 };
 
@@ -320,10 +311,10 @@ export function pickLoanExits(
 /** Reads for pickLoanExits. Errors are logged and yield no exit: the line then
  *  ships from its own warehouse exactly as before this rule existed. */
 export async function loadLoanExits(
-  sb: Sb, soItems: ReadonlyMap<string, { item_code: string }>, shippedStates: readonly string[],
+  sb: Sb, soItemIds: readonly string[], shippedStates: readonly string[],
 ): Promise<Map<string, string>> {
   const none = new Map<string, string>();
-  const soIds = [...soItems.keys()];
+  const soIds = [...new Set(soItemIds)];
   if (soIds.length === 0) return none;
   const fail = (what: string, message: string) => {
     // eslint-disable-next-line no-console
@@ -334,6 +325,12 @@ export async function loadLoanExits(
     .select('id, so_item_id, item_code, qty, consignment_delivery_order_id').in('so_item_id', batch).order('id').range(from, to));
   if (cn.error) return fail('note line', cn.error.message);
   if (cn.data.length === 0) return none;
+  const linkedSo = [...new Set(cn.data.map((l) => l.so_item_id).filter((x): x is string => !!x))];
+  const soRows = await chunkIn<{ id: string; item_code: string | null }>(linkedSo, (batch, from, to) =>
+    sb.from('mfg_sales_order_items').select('id, item_code').in('id', batch).order('id').range(from, to));
+  if (soRows.error) return fail('sales order line', soRows.error.message);
+  const soItems = new Map<string, { item_code: string }>();
+  for (const r of soRows.data) if (r.item_code) soItems.set(r.id, { item_code: r.item_code });
   const noteIds = [...new Set(cn.data.map((l) => l.consignment_delivery_order_id))];
   const heads = await chunkIn<{ id: string; status: string | null; company_id: number | null }>(noteIds, (batch, from, to) =>
     sb.from('consignment_delivery_orders').select('id, status, company_id').in('id', batch).order('id').range(from, to));
