@@ -435,12 +435,7 @@ export async function loadHardBoundBatchInputs(
   sellingOnly: (warehouseId: string) => boolean,
   lineVariantBySoItem: ReadonlyMap<string, string>,
 ): Promise<HardBoundBatchInputs> {
-  const credits = await loadAdjustmentPoCredits(sb);
-  const credit = (poItemId: string): number => credits.byPoItem.get(poItemId) ?? 0;
-  const linked = await loadLinkedPoRows(sb, [...lineVariantBySoItem.keys()], lineVariantBySoItem, credits.byPoItem);
-  const { qty: poQtyBySoItem, toArrive: poToArriveBySoItem, poNos: poNosBySoItem } = linked.supply;
-  const migratedBySoItem = await loadMigratedReceipts(sb, linked.receivedDirect, lineVariantBySoItem);
-  const { data: lotRows, error: lotErr } = await chunkIn<{
+  const lotsRead = chunkIn<{
     warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number; received_at: string | null;
   }>([...new Set(itemCodes.filter(Boolean))], (batch, from, to) => sb.from('inventory_lots')
     .select('warehouse_id, item_code, variant_key, batch_no, qty_remaining, received_at')
@@ -449,6 +444,13 @@ export async function loadHardBoundBatchInputs(
     .gt('qty_remaining', 0)
     .order('id')
     .range(from, to));
+  lotsRead.catch(() => null);
+  const credits = await loadAdjustmentPoCredits(sb);
+  const credit = (poItemId: string): number => credits.byPoItem.get(poItemId) ?? 0;
+  const linked = await loadLinkedPoRows(sb, [...lineVariantBySoItem.keys()], lineVariantBySoItem, credits.byPoItem);
+  const { qty: poQtyBySoItem, toArrive: poToArriveBySoItem, poNos: poNosBySoItem } = linked.supply;
+  const migratedBySoItem = await loadMigratedReceipts(sb, linked.receivedDirect, lineVariantBySoItem);
+  const { data: lotRows, error: lotErr } = await lotsRead;
   if (lotErr) throw new Error(`hard-bound lot load failed: ${lotErr.message}`);
   const lots: BatchLot[] = [];
   for (const r of lotRows ?? []) {
