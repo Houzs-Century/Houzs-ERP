@@ -1563,7 +1563,7 @@ app.patch("/:id{[0-9]+}", requirePermission("service_cases.write"), async (c) =>
   ) {
     return c.json({ error: "Unknown sub-status" }, 400);
   }
-  const trackingError = pickupTrackingError(body) ?? verificationFieldsError(body) ?? qcInspectionFieldsError(body) ?? caseAddressError(body);
+  const trackingError = pickupTrackingError(body, todayMyt()) ?? verificationFieldsError(body) ?? qcInspectionFieldsError(body) ?? caseAddressError(body);
   if (trackingError) return c.json({ error: trackingError }, 400);
   // Snapshot the responsible fields BEFORE the patch so we notify only on an
   // ACTUAL change (owner 2026-07-15). A doc_no re-match inside patchAssrCase can

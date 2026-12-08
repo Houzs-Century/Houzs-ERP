@@ -14,7 +14,13 @@ describe('one pickup-tracking rule for the server and the screens', () => {
 
   test('every offered option (and the blank) passes the server check', () => {
     for (const o of pickupTrackingOptions(PICKUP_STATUS_OPTIONS)) {
-      expect(pickupTrackingError({ pickup_status: o.value === '' ? null : o.value })).toBeNull();
+      expect(pickupTrackingError({ pickup_status: o.value === '' ? null : o.value }, '2026-12-08')).toBeNull();
     }
+  });
+
+  test('an actual pickup date later than today is refused (ASSR/2611-056)', () => {
+    expect(pickupTrackingError({ actual_pickup_at: '2026-12-09' }, '2026-12-08')).toMatch(/later than today/);
+    expect(pickupTrackingError({ actual_pickup_at: '2026-12-08' }, '2026-12-08')).toBeNull();
+    expect(pickupTrackingError({ actual_pickup_at: null }, '2026-12-08')).toBeNull();
   });
 });
