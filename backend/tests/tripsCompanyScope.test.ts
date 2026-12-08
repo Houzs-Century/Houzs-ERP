@@ -312,4 +312,26 @@ describe('PUT /trips/:id/stop-order — approved suggested route', () => {
     expect(res.status).toBe(409);
     expect(t.trip_stops.filter((r) => r.trip_id === 't-a').map((r) => r.stop_no)).toEqual([1, 2]);
   });
+
+  test('a stop that fails to save puts the ones already renumbered back', async () => {
+    const t = tables();
+    let failed = false;
+    const errQ: any = new Proxy({}, { get: (_o, k) => (k === 'then' ? (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'boom' } }).then(res) : () => errQ) });
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('supabase' as never, { from: (tbl: string) => {
+        const q: any = new FakeQuery((t as Record<string, Row[]>)[tbl] ||= [], tbl, []);
+        if (tbl === 'trip_stops') { const update = q.update.bind(q); q.update = (p: Row) => (p.stop_no === 1 && !failed ? ((failed = true), errQ) : update(p)); }
+        return q;
+      } } as never);
+      c.set('allowedCompanyIds' as never, [CO_A] as never);
+      c.set('companyId' as never, CO_A as never);
+      c.set('houzsUser' as never, { id: 9, name: 'Tester', permissions_set: new Set(['*']) } as never);
+      await next();
+    });
+    app.put('/trips/:id/stop-order', putTripStopOrderHandler as never);
+    const res = await put(app, '/trips/t-a/stop-order', { stops: [{ soDocNo: 'SO-A1', stopNo: 2 }, { soDocNo: 'SO-A2', stopNo: 1 }] });
+    expect(res.status).toBe(500);
+    expect(t.trip_stops.filter((r) => r.trip_id === 't-a').map((r) => r.stop_no)).toEqual([1, 2]);
+  });
 });

@@ -45,6 +45,7 @@ const base: Props = {
   clock: { now: new Date('2026-11-01T06:00:00Z'), day: '2026-11-01', today: '2026-11-01' },
   hideDone: false, onToggleHideDone: () => {},
   onFocus: () => {}, onOpenDoc: () => {}, onCrew: () => {}, onRunSheet: () => {}, onQr: () => {},
+  shorterKm: null, onSuggest: () => {},
 };
 const renderCard = (over: Partial<Props> = {}) => render(<LorryCard {...base} {...over} />);
 const stopOrder = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('[data-stop]')].map((el) => el.dataset.stop);

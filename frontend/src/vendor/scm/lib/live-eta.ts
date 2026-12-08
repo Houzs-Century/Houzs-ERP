@@ -11,7 +11,8 @@ export type StopEta = { at: Date; lateMin: number | null };
 
 export type LiveCounts = { moving: number; onTime: number; atRisk: number };
 
-function km(a: MapLatLng, b: MapLatLng): number {
+/** Straight-line km between two points (haversine). PURE. */
+export function km(a: MapLatLng, b: MapLatLng): number {
   const r = Math.PI / 180;
   const h = Math.sin(((b.lat - a.lat) * r) / 2) ** 2
     + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2;
