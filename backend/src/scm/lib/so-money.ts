@@ -69,6 +69,8 @@ import { companyCodeById } from './doc-no';
 import { processingDateThresholdFor } from '../shared/order-rules';
 import { fmtSen } from '../shared/format';
 import { chunkIn, paginateAll } from './paginate-all';
+import { escapeForOr, phoneSearchOrParts } from './postgrest-search';
+import { normalizePhone } from '../shared/phone';
 
 /** A payment brought over from AutoCount: never booked by this ledger, the
     order's money all the same (owner 2026-10-05). */
@@ -434,6 +436,39 @@ export async function ordersWithMoney(sb: Db, companyId: number, p: { phone?: st
     salesperson: (r.salesperson_id ? staffName.get(String(r.salesperson_id)) ?? null : null) ?? (r.agent ? String(r.agent) : null),
   }));
   return { ok: true, rows };
+}
+
+/** How many matching orders one type-ahead reads before keeping those with money to move. */
+export const CONVERT_SEARCH_READ = 40;
+
+/**
+ * The Convert pickers' type-ahead (owner 2026-12-08: 打的时候调出来选): the
+ * company's orders whose number, customer or phone holds `text`, newest first
+ * (an order numbered exactly `text` before all), that still have money they
+ * may move — at most `limit`. `scope` narrows the read to the orders the
+ * caller may see, as the order list does; under two characters nothing is
+ * searched.
+ */
+export async function searchConvertSources(
+  sb: Db, companyId: number, p: { text: string; limit: number; scope: <Q>(q: Q) => Q },
+): Promise<{ ok: true; sources: ConvertSource[] } | { ok: false; reason: string }> {
+  const s = escapeForOr(p.text);
+  if (s.length < 2) return { ok: true, sources: [] };
+  const { data, error } = await p.scope(sb.from('mfg_sales_orders').select('doc_no, debtor_name, updated_at, status'))
+    .eq('company_id', companyId)
+    .or([`doc_no.ilike.%${s}%`, `debtor_name.ilike.%${s}%`, ...phoneSearchOrParts(s, p.text, normalizePhone)].join(','))
+    .order('doc_no', { ascending: false })
+    .limit(CONVERT_SEARCH_READ);
+  if (error) return { ok: false, reason: error.message };
+  const rows = (data ?? []) as Row[];
+  const money = await ordersMoney(sb, companyId, rows.map((r) => String(r.doc_no)));
+  if (!money.ok) return { ok: false, reason: money.reason };
+  const exact = p.text.trim().toUpperCase();
+  const sources = rows.flatMap((r) => {
+    const m = money.money.get(String(r.doc_no));
+    return m && m.movableSen > 0 ? [sourceOf(m, r)] : [];
+  }).sort((a, b) => Number(b.docNo.toUpperCase() === exact) - Number(a.docNo.toUpperCase() === exact));
+  return { ok: true, sources: sources.slice(0, p.limit) };
 }
 
 /**

@@ -85,6 +85,7 @@ import { deliveryReturnExports } from "./routes/delivery-return-exports";
 import { purchaseReturnExports } from "./routes/purchase-return-exports";
 import { consignmentOrders } from "./routes/consignment-orders";
 import { consignmentNotes } from "./routes/consignment-notes";
+import { cnLoanerLinks, coLoanerLinks, soLoaners } from "./routes/loaner-so-link";
 import { consignmentReturns } from "./routes/consignment-returns";
 import { purchaseConsignmentOrders } from "./routes/purchase-consignment-orders";
 import { purchaseConsignmentReceives } from "./routes/purchase-consignment-receives";
@@ -328,6 +329,7 @@ scm.use("/mfg-sales-orders/*", scmAreaGuard("scm.sales.orders", {
    control flow. Switch + runbook: docs/migrated-so-lock.md. */
 scm.use("/mfg-sales-orders/*", migratedSoReadonly());
 scm.route("/mfg-sales-orders", soConsignmentSource);
+scm.route("/mfg-sales-orders", soLoaners);
 scm.route("/mfg-sales-orders", mfgSalesOrdersListEnrichment);
 scm.route("/mfg-sales-orders", salesOrderExports);
 // Cancellation needs a reason + TWO approvals (owner 2026-09-08). Request routes
@@ -416,8 +418,10 @@ scm.route("/purchase-returns", purchaseReturnExports);
 scm.route("/purchase-returns", purchaseReturnFiles);
 scm.route("/purchase-returns", purchaseReturns);
 scm.use("/consignment-orders/*", scmAreaGuard("scm.consignment.orders"));
+scm.route("/consignment-orders", coLoanerLinks);
 scm.route("/consignment-orders", consignmentOrders);
 scm.use("/consignment-notes/*", scmAreaGuard("scm.consignment.notes"));
+scm.route("/consignment-notes", cnLoanerLinks);
 scm.route("/consignment-notes", consignmentNotes);
 scm.use("/consignment-returns/*", scmAreaGuard("scm.consignment.returns"));
 scm.route("/consignment-returns", consignmentReturns);
