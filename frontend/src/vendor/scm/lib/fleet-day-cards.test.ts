@@ -4,6 +4,7 @@ import {
   slotKindOf,
   slotLabelOf,
   slotSortKey,
+  windowLooksWrong,
   condenseWindow,
   runStatusOf,
   isLate,
@@ -212,5 +213,20 @@ describe('departureDeltaMin / isDepartLate', () => {
     expect(isDepartLate(16)).toBe(true);
     expect(isDepartLate(-30)).toBe(false);
     expect(isDepartLate(null)).toBe(false);
+  });
+});
+
+describe('windowLooksWrong', () => {
+  test.each([
+    ['11.30PM TO 1.30PM', true],
+    ['9pm to 11am', true],
+    ['11.30AM TO 1.30PM', false],
+    ['TIME AROUND 9AM TO 11AM', false],
+    ['12.30PM TO 2.30M', false],
+    ['PM', false],
+    ['', false],
+    [null, false],
+  ])('%s -> %s', (range, wrong) => {
+    expect(windowLooksWrong(range)).toBe(wrong);
   });
 });

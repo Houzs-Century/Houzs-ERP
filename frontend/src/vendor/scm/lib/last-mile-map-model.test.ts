@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bearing, cabColor, headingAt, routeOfVehicle, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf } from './last-mile-map-model';
+import { bearing, cabColor, headingAt, routeOfVehicle, planPathOf, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf } from './last-mile-map-model';
 import type { MapRoute } from './delivery-map-model';
 import type { VehiclePosition } from './vehicle-positions';
 
@@ -96,5 +96,19 @@ describe('cabColor', () => {
     expect(cabColor('#ffffff')).toBe('#737373');
     expect(cabColor('#1d4ed8')).toBe('#0d2361');
     expect(cabColor('blue')).toBe('#111827');
+  });
+});
+
+describe('planPathOf: no straight lines on Last Mile (owner 2026-12-08)', () => {
+  const road = [{ lat: 3.0, lng: 101.7 }, { lat: 3.1, lng: 101.6 }, { lat: 3.2, lng: 101.5 }];
+  const straight = [{ lat: 3.026, lng: 101.734 }, { lat: 3.188, lng: 101.571 }, { lat: 3.026, lng: 101.734 }];
+  it('a run by road is drawn by road', () => {
+    expect(planPathOf(road, straight)).toEqual(road);
+  });
+  it('Last Mile with no road for the lorry (VNB9058 on 8 Dec) draws no line, only pins', () => {
+    expect(planPathOf(null, straight)).toEqual([]);
+  });
+  it('a page that never draws by road still joins the pins', () => {
+    expect(planPathOf(undefined, straight)).toEqual(straight);
   });
 });

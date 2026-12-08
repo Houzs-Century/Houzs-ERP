@@ -51,7 +51,7 @@ import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
 import { dayStatsFrom } from '../../vendor/scm/lib/fleet-day-cards';
 import {
-  docRowVM, buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, fmtMinutes, platekey,
+  docRowVM, buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, fmtMinutes, noTripLorryColors, platekey,
   type FleetFilters, type DocRowVM, type LorryRunVM,
 } from './fleet-day/vm';
 import { FleetDayStats } from './fleet-day/Stats';
@@ -249,7 +249,7 @@ export function FleetDay() {
     () => (geo.data?.depot ? { lat: geo.data.depot.lat, lng: geo.data.depot.lng } : null),
     [geo.data?.depot],
   );
-  const lorryColors = useMemo(() => assignRouteColors(runs.map((r) => platekey(r.plate))), [runs]);
+  const lorryColors = useMemo(() => noTripLorryColors(runs, trips.length), [runs, trips.length]);
   const colorForPlate = useCallback((k: string): string => {
     const run = runByPlate.get(k);
     return run?.trip ? run.color : routeColorFor(lorryColors, k);

@@ -66,7 +66,7 @@ import {
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { ACTUAL_STYLE, LORRY_SHAPE, PLAN_STYLE, ROUTE_LINE, cabColor, routeOfVehicle, splitPlanAtVisited, stopLabelText, stopLook, zoomBandOf } from '../../vendor/scm/lib/last-mile-map-model';
+import { ACTUAL_STYLE, LORRY_SHAPE, PLAN_STYLE, ROUTE_LINE, cabColor, planPathOf, routeOfVehicle, splitPlanAtVisited, stopLabelText, stopLook, zoomBandOf } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard } from './LastMileMapCards';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
@@ -351,7 +351,7 @@ function PanelOverlay({
           ? { weight: ROUTE_LINE.dimWidth, opacity: ROUTE_LINE.dimOpacity, dashed: st.dashed }
           : hovered ? { ...st, weight: st.weight * (ROUTE_LINE.hoverWidth / ROUTE_LINE.width) } : st;
         const actual = actualPathByRoute?.get(route.id) ?? null;
-        let plan = onRoads ? route.roadPath! : path;
+        let plan = planPathOf(route.roadPath, path);
         let planStyle: LineStyle = { weight: zoomBands ? ROUTE_LINE.width : 4, opacity: 0.9, dashed: false };
         const lines: Array<{ path: MapLatLng[]; style: LineStyle; z: number }> = [];
         if (actual && actual.length >= 2) {
