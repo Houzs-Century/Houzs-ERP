@@ -31,6 +31,7 @@
 import { describe, expect, test } from 'vitest';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
 import { todayMyt } from './my-time';
+import { DELIVERY_DATE_JUMP_DAYS } from '../shared';
 
 type Row = Record<string, any>;
 
@@ -148,7 +149,7 @@ describe('stock allocation priority — the EFFECTIVE delivery date', () => {
     expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
   });
 
-  test('a Delivery Date more than 7 days out replaces the Sales Exemption date in the queue (owner 2026-12-07)', async () => {
+  test('a Delivery Date more than 5 days out replaces the Sales Exemption date in the queue (owner 2026-12-07)', async () => {
     const sb = world(
       order('TEST-SO-A', { customer_delivery_date: '2026-11-01', amended_delivery_date: '2099-01-01' }),
       order('TEST-SO-B', { customer_delivery_date: '2026-12-01' }),
@@ -161,7 +162,7 @@ describe('stock allocation priority — the EFFECTIVE delivery date', () => {
     expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
   });
 
-  test('two Delivery Dates more than 7 days out queue by Delivery Date, whatever their Sales Exemption dates', async () => {
+  test('two Delivery Dates more than 5 days out queue by Delivery Date, whatever their Sales Exemption dates', async () => {
     const sb = world(
       order('TEST-SO-A', { customer_delivery_date: '2026-11-01', sales_exemption_expiry: '2026-11-01', amended_delivery_date: '2099-03-01' }),
       order('TEST-SO-B', { customer_delivery_date: '2026-12-20', sales_exemption_expiry: '2026-12-20', amended_delivery_date: '2099-02-01' }),
@@ -174,7 +175,7 @@ describe('stock allocation priority — the EFFECTIVE delivery date', () => {
     expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
   });
 
-  test('a Delivery Date within 7 days jumps ahead of an earlier Sales Exemption date', async () => {
+  test('a Delivery Date within 5 days jumps ahead of an earlier Sales Exemption date', async () => {
     const sb = world(
       order('TEST-SO-A', { customer_delivery_date: '2026-11-01' }),
       order('TEST-SO-B', { customer_delivery_date: '2099-01-01', amended_delivery_date: todayMyt(3) }),
@@ -185,6 +186,25 @@ describe('stock allocation priority — the EFFECTIVE delivery date', () => {
     expect(res.ok).toBe(true);
     expect(statusOf(sb, 'TEST-SO-B')).toBe('READY');
     expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
+  });
+
+  test('the jump window is 5 days: today + 5 jumps, today + 6 does not (owner 2026-12-08)', async () => {
+    expect(DELIVERY_DATE_JUMP_DAYS).toBe(5);
+    const jumper = world(
+      order('TEST-SO-A', { customer_delivery_date: '2026-11-01' }),
+      order('TEST-SO-B', { customer_delivery_date: '2099-01-01', amended_delivery_date: todayMyt(5) }),
+    );
+    expect((await recomputeSoStockAllocation(jumper)).ok).toBe(true);
+    expect(statusOf(jumper, 'TEST-SO-B')).toBe('READY');
+    expect(statusOf(jumper, 'TEST-SO-A')).toBe('PENDING');
+
+    const waiter = world(
+      order('TEST-SO-A', { customer_delivery_date: '2026-11-01' }),
+      order('TEST-SO-B', { customer_delivery_date: '2099-01-01', amended_delivery_date: todayMyt(6) }),
+    );
+    expect((await recomputeSoStockAllocation(waiter)).ok).toBe(true);
+    expect(statusOf(waiter, 'TEST-SO-A')).toBe('READY');
+    expect(statusOf(waiter, 'TEST-SO-B')).toBe('PENDING');
   });
 
   test('the Sales Exemption date ranks before the original date, and a tie goes to the earlier processing date', async () => {
