@@ -7,7 +7,7 @@ import { Plus, Edit3, Undo2, Receipt, Printer, ArrowRightLeft, ClipboardList, Us
 import { PrintPreviewBatchModal, usePrintPreview } from '../../components/scm-v2/PrintPreviewModal';
 import { useChoice } from '../../vendor/scm/components/ChoiceDialog';
 import { todayMyt } from '../../vendor/scm/lib/dates';
-import { printPcReceives } from '../../lib/pcReceiveBatchPrint';
+import { pcReceiveBundles, PCR_PDF_TITLE, printPcReceivesSeparately } from '../../lib/pcReceiveBatchPrint';
 import type { PdfAction } from '../../vendor/scm/lib/pdf-common';
 import { Button } from '@2990s/design-system';
 import { Button as DrawerButton } from '../../components/Button';
@@ -444,17 +444,26 @@ export const PurchaseConsignmentReceives = () => {
   const deliverSelected = async (action: PdfAction) => {
     const chosen = rows.filter((g) => selectedIds.has(g.id));
     if (printingDocs || chosen.length === 0) return;
-    const how = chosen.length === 1 || action !== 'save' ? 'one' : await askChoice({
+    const how = chosen.length === 1 || action !== "save" ? "one" : await askChoice({
       title: `Print ${chosen.length} purchase consignment receives`,
       options: [
-        { value: 'one', label: 'One combined PDF' },
-        { value: 'many', label: 'Separate files', detail: 'One PDF per document' },
+        { value: "one", label: "One combined PDF" },
+        { value: "many", label: "Separate files", detail: "One PDF per document" },
       ],
     });
     if (how == null) return;
     setPrintingDocs(true);
     try {
-      await printPcReceives(chosen, action, how === 'many' ? 'many' : 'one', todayMyt());
+      if (chosen.length === 1 || how === "many") {
+        await printPcReceivesSeparately(chosen, action);
+      } else {
+        const { generateCombinedGrnPdf } = await import('../../vendor/scm/lib/grn-pdf');
+        type Docs = Parameters<typeof generateCombinedGrnPdf>[0];
+        const bundles = await pcReceiveBundles(chosen);
+        await generateCombinedGrnPdf(bundles as unknown as Docs, {
+          fileName: `consignment-receives-${todayMyt()}.pdf`, docTitle: PCR_PDF_TITLE, docNoLabel: 'Receive No', action,
+        });
+      }
       setSelectedIds(new Set());
     } catch (e) {
       void notify({ title: 'PDF generation failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });

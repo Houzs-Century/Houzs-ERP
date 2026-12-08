@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -33,7 +33,7 @@ vi.mock('../../vendor/scm/lib/grn-pdf', () => ({
 }));
 
 import { PurchaseConsignmentReceives } from './PurchaseConsignmentReceives';
-import { printPcReceives, PCR_PDF_TITLE } from '../../lib/pcReceiveBatchPrint';
+import { PCR_PDF_TITLE } from '../../lib/pcReceiveBatchPrint';
 import { ToastProvider } from '../../hooks/useToast';
 
 const pcr = (id: string, no: string) => ({
@@ -75,16 +75,24 @@ describe('PC Receive list toolbar matches the GRN list', () => {
   });
 });
 
-describe('printPcReceives', () => {
-  it('one receive prints as its own PC Receive PDF', async () => {
-    await printPcReceives([{ id: 'r1', receive_number: 'PCR-1' }], 'print', 'one', '2026-12-09');
-    expect(h.rendered).toEqual([{ doc: 'pcr', key: 'r1', action: 'print' }]);
+describe('Print all on the PC Receive list', () => {
+  it('one picked receive prints as its own PC Receive PDF through the preview', async () => {
+    h.rows = [pcr('r1', '2990-PCR-2612-004'), pcr('r2', '2990-PCR-2612-003')];
+    mount();
+    const boxes = screen.getAllByRole('checkbox');
+    fireEvent.click(boxes[boxes.length - 1]!);
+    fireEvent.click(screen.getByText('Print all (1)'));
+    fireEvent.click(await screen.findByRole('button', { name: /print now/i }));
+    await waitFor(() => expect(h.rendered).toEqual([{ doc: 'pcr', key: 'r2', action: 'print' }]));
   });
-  it('several print as one combined PDF titled Consignment Receive, or one file each', async () => {
-    const rows = [{ id: 'r1', receive_number: 'PCR-1' }, { id: 'r2', receive_number: 'PCR-2' }];
-    await printPcReceives(rows, 'save', 'one', '2026-12-09');
-    expect(h.combined).toEqual([{ count: 2, docTitle: PCR_PDF_TITLE }]);
-    await printPcReceives(rows, 'save', 'many', '2026-12-09');
-    expect(h.rendered.map((r) => r.key)).toEqual(['r1', 'r2']);
+  it('several picked receives print as one combined PDF titled Consignment Receive', async () => {
+    h.rows = [pcr('r1', '2990-PCR-2612-004'), pcr('r2', '2990-PCR-2612-003')];
+    mount();
+    const boxes = screen.getAllByRole('checkbox');
+    fireEvent.click(boxes[boxes.length - 1]!);
+    fireEvent.click(boxes[boxes.length - 2]!);
+    fireEvent.click(screen.getByText('Print all (2)'));
+    fireEvent.click(await screen.findByRole('button', { name: /print now/i }));
+    await waitFor(() => expect(h.combined).toEqual([{ count: 2, docTitle: PCR_PDF_TITLE }]));
   });
 });

@@ -3,27 +3,19 @@ import { fetchPrintBundle, renderPrintBundle } from './printDocumentPdf';
 
 export const PCR_PDF_TITLE = 'CONSIGNMENT RECEIVE';
 
-/**
- * Print several PC Receives the way the GRN list prints GRNs: one receive as its
- * own PDF, several as one combined PDF or one file each.
- */
-export async function printPcReceives(
-  rows: ReadonlyArray<{ id: string; receive_number: string }>,
-  action: PdfAction,
-  how: 'one' | 'many',
-  fileDate: string,
-): Promise<void> {
-  const targets = rows.map((r) => ({ doc: 'pcr' as const, docNo: r.receive_number, key: r.id }));
-  if (targets.length === 0) return;
-  if (targets.length === 1 || how === 'many') {
-    for (const t of targets) await renderPrintBundle(t, await fetchPrintBundle(t), action);
-    return;
+const targetOf = (r: { id: string; receive_number: string }) => ({ doc: 'pcr' as const, docNo: r.receive_number, key: r.id });
+
+/** Each PC Receive as its own PDF, the way its detail page prints it. */
+export async function printPcReceivesSeparately(rows: ReadonlyArray<{ id: string; receive_number: string }>, action: PdfAction): Promise<void> {
+  for (const r of rows) {
+    const t = targetOf(r);
+    await renderPrintBundle(t, await fetchPrintBundle(t), action);
   }
-  const bundles = [];
-  for (const t of targets) bundles.push(await fetchPrintBundle(t));
-  const { generateCombinedGrnPdf } = await import('../vendor/scm/lib/grn-pdf');
-  type Docs = Parameters<typeof generateCombinedGrnPdf>[0];
-  await generateCombinedGrnPdf(bundles as unknown as Docs, {
-    fileName: `consignment-receives-${fileDate}.pdf`, docTitle: PCR_PDF_TITLE, docNoLabel: 'Receive No', action,
-  });
+}
+
+/** The GRN-shaped bundles a combined Consignment Receive PDF is made from. */
+export async function pcReceiveBundles(rows: ReadonlyArray<{ id: string; receive_number: string }>) {
+  const out = [];
+  for (const r of rows) out.push(await fetchPrintBundle(targetOf(r)));
+  return out;
 }
