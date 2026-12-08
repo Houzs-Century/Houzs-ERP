@@ -11,6 +11,7 @@ import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { LoanerLinksSection } from '../../vendor/scm/components/LoanerCards';
+import { OnLoanCard } from '../../vendor/scm/components/OnLoanCard';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
@@ -422,6 +423,7 @@ export const ConsignmentNoteDetail = () => {
       />
 
       <LoanerLinksSection kind="cn" docId={id ?? null} editable={!isCancelled} />
+      <OnLoanCard noteId={id ?? null} />
 
       <section className={styles.card}>
         <header className={styles.cardHeader}>

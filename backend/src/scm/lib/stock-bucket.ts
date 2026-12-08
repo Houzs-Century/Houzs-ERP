@@ -31,6 +31,7 @@ export function stockBucketOf(w: { type?: string | null; stock_bucket?: string |
   if (type === 'display') return 'display';
   if (type === 'service') return 'service';
   if (type === 'others') return 'others';
+  if (type === 'loan') return 'others';
   return 'customer';
 }
 

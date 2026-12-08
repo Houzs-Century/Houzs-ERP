@@ -23,6 +23,10 @@ The consignment chain has no invoice document — there is no fact an `INVOICED`
 
 ## Rules that must not break
 
+- ON LOAN (owner 2026-12-08): each company has one hidden inactive warehouse of type `loan` (code `ON LOAN`). A shipped CN writes OUT of the source warehouse and the same units IN to ON LOAN at the OUT's value; a CR takes them back out of ON LOAN (naming the note's loan IN); cancel undoes each leg exactly. A note posted before ON LOAN existed has no loan leg, and its returns keep the old behaviour (`lib/loan-warehouse.ts`).
+- ON LOAN stock is never promised (`NON_SELLING_WAREHOUSE_TYPES`), never dead stock, MRP free stock or a transfer source (`locationKindOf` -> `loan`), and books to the `others` stock bucket.
+- Exit A: a DO line whose SO line is linked to a shipped, on-loan, not fully returned CN line of the same item ships from ON LOAN (`resolveDoLineWarehouses`). Cost of goods is the loan lot's cost. The link cannot change once that SO line has shipped (409 `so_line_already_delivered`).
+- A CN cancel or line cut, or a CR, that would take back units a DO already shipped from ON LOAN is refused (`goods_already_moved` / movement error naming the item).
 - Consignment order/note/return line `item_group` is resolved server-side from `mfg_products.category` by item code (`resolveItemGroups` / `lib/sku-category.ts`), company-scoped — never trust the client-supplied `itemGroup` for the stock-bucket key.
 - Header date-pair PATCHes (processing/delivery date) go through `effectiveDateAfterPatch` (`scm/lib/date-coerce.ts`) — `undefined` means "not mentioned", `null` or `""` both mean "clear". Do not treat `null` as "not mentioned".
 
@@ -50,4 +54,5 @@ The consignment chain has no invoice document — there is no fact an `INVOICED`
 - `backend/src/scm/routes/purchase-consignment-receives.ts` — PCR, `recomputePcoReceived`.
 - `backend/src/scm/lib/sku-category.ts` — `resolveItemGroups`, the shared category resolver.
 - `frontend/src/pages/scm-v2/ConsignmentOrders.tsx` — CO list, status labels, right-click menu.
+- `backend/src/scm/lib/loan-warehouse.ts` — ON LOAN legs, exit A, the On loan view (`GET /consignment-notes/on-loan`); `backend/scripts/rebook-cn-into-loan-warehouse.mjs` re-books notes shipped before ON LOAN.
 - `backend/scripts/check-consignment-status-census.mjs` — read-only census of live status values and row counts per document.

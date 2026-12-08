@@ -4,6 +4,8 @@
    point of that signature; see inventory-movements.ts defaultWarehouseId. */
 import { defaultWarehouseId } from './inventory-movements';
 import { UUID_CHUNK } from './paginate-all';
+import { loadLoanExits } from './loan-warehouse';
+import { DO_SHIPPED_STATES } from '../shared/do-shipped-states';
 
 export async function resolveDoLineWarehouses(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- unchanged from delivery-orders-mfg.ts: the PostgREST-shaped client has no honest type until schema.pg.ts covers the SCM tables.
@@ -40,6 +42,7 @@ export async function resolveDoLineWarehousesForDos<T extends { id: string; so_i
       soWh.set(r.id, r.warehouse_id ?? null);
     }
   }
+  const loanExit = await loadLoanExits(sb, soItemIds, DO_SHIPPED_STATES);
   const defaults = new Map<number | undefined, Promise<string | null>>();
   const defaultOf = (companyId: number | undefined): Promise<string | null> => {
     const hit = defaults.get(companyId);
@@ -51,8 +54,9 @@ export async function resolveDoLineWarehousesForDos<T extends { id: string; so_i
   for (const it of items) {
     const head = headerOf(it);
     const fallback = head.warehouseId ?? (await defaultOf(head.companyId));
+    const fromLoan = it.so_item_id ? (loanExit.get(it.so_item_id) ?? null) : null;
     const fromSo = it.so_item_id ? (soWh.get(it.so_item_id) ?? null) : null;
-    out.set(it.id, fromSo ?? fallback);
+    out.set(it.id, fromLoan ?? fromSo ?? fallback);
   }
   return out;
 }

@@ -84,7 +84,7 @@ import {
 import { payrollAccounts, payTeamKey } from '../lib/department-rows';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
 import { resolveRoles, STOCK_BUCKET_ROLES, type AccountRole } from '../../acc/rules';
-import { stockValueByBucketAsOf } from '../../acc/stock-close';
+import { bucketByWarehouse, foldStockByBucket, loadOwnedMovementsUpTo } from '../../acc/stock-close';
 import { balanceSheetStockFrom, loadBooksOpening, pnlStockFrom, type BooksOpening, type StockFrom } from '../../acc/books-opening';
 import { STOCK_BUCKETS, type StockBucket } from '../lib/stock-bucket';
 import { releaseEstimates, type ReleaseSource } from '../../acc/commission-estimate';
@@ -203,27 +203,40 @@ export type ReportSources = {
   release: ReleaseSource;
 };
 
+const LAST_DAY = '9999-12-31';
+
 const NO_RELEASE: ReleaseSource = async () => ({ ok: true, read: null });
 
 /** The database, as the routes read it. `release`: the commission estimate's reads (routes/acc-commission-estimate.ts),
-    null for a statement that shows no estimates. */
-export const dbSources = (sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): ReportSources => ({
-  sums: (from, to) => loadSums(sb, companyId, from, to),
-  monthSums: (from, to, codes, teamOf) => loadMonthSums(sb, companyId, from, to, codes, teamOf),
-  accounts: () => loadAccounts(sb, companyId),
-  roles: () => resolveRoles(sb, companyId),
-  stockByBucket: (date) => stockValueByBucketAsOf(sb, companyId, date),
-  closingBooked: async (monthEnd) => {
-    const { data, error } = await sb.from('journal_entries')
-      .select('id, reversed')
-      .eq('company_id', companyId).eq('source_type', 'STOCKADJ').eq('source_doc_no', `STOCKADJ-${companyId}-${monthEnd.slice(0, 7)}`);
-    if (error) return { ok: false, reason: `closing entry: ${error.message}` };
-    return { ok: true, booked: ((data ?? []) as Array<{ reversed: boolean | null }>).some((j) => !j.reversed) };
-  },
-  layout: (report) => resolveLayout(sb, layoutIds, report),
-  booksOpening: () => loadBooksOpening(sb, companyId),
-  release: release ?? NO_RELEASE,
-});
+    null for a statement that shows no estimates. Stock movements are read once per sources object and folded
+    per date: a Department P&L asks two stock dates per month, and each was a full replay (Supabase egress). */
+export const dbSources = (sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): ReportSources => {
+  let stockRead: Promise<[Awaited<ReturnType<typeof loadOwnedMovementsUpTo>>, Awaited<ReturnType<typeof bucketByWarehouse>>]> | null = null;
+  const stockByBucket: ReportSources['stockByBucket'] = async (date) => {
+    stockRead ??= Promise.all([loadOwnedMovementsUpTo(sb, companyId, LAST_DAY), bucketByWarehouse(sb, companyId)]);
+    const [moves, wh] = await stockRead;
+    if (!moves.ok) return moves;
+    if (!wh.ok) return wh;
+    return { ok: true, ...foldStockByBucket(moves.rows, wh.of, date) };
+  };
+  return {
+    sums: (from, to) => loadSums(sb, companyId, from, to),
+    monthSums: (from, to, codes, teamOf) => loadMonthSums(sb, companyId, from, to, codes, teamOf),
+    accounts: () => loadAccounts(sb, companyId),
+    roles: () => resolveRoles(sb, companyId),
+    stockByBucket,
+    closingBooked: async (monthEnd) => {
+      const { data, error } = await sb.from('journal_entries')
+        .select('id, reversed')
+        .eq('company_id', companyId).eq('source_type', 'STOCKADJ').eq('source_doc_no', `STOCKADJ-${companyId}-${monthEnd.slice(0, 7)}`);
+      if (error) return { ok: false, reason: `closing entry: ${error.message}` };
+      return { ok: true, booked: ((data ?? []) as Array<{ reversed: boolean | null }>).some((j) => !j.reversed) };
+    },
+    layout: (report) => resolveLayout(sb, layoutIds, report),
+    booksOpening: () => loadBooksOpening(sb, companyId),
+    release: release ?? NO_RELEASE,
+  };
+};
 
 
 const monthEndOf = (iso: string): string => {
