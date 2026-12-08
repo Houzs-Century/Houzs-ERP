@@ -421,10 +421,9 @@ export function DocumentRelationshipMapModal({
           className="pointer-events-none absolute left-0 top-0"
           style={{ minWidth: "100%" }}
         >
-          {hops.map((h) => {
+          {hops.filter((h) => h.b < slotNodes.length).map((h) => {
             const a = slotNodes[h.a];
             const b = slotNodes[h.b];
-            if (!a || !b) return null;
             const isPairing = h.pairing && !!pairingKind;
             const executed = a.state !== "pending" && b.state !== "pending";
             const stroke = isPairing ? pairingStroke : executed ? EDGE_COLOR.full : PENDING_LINE;

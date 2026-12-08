@@ -19,7 +19,7 @@ export function flowCardTone(type: FlowNodeType | null, state: FlowCardState): F
   return { background: type ? FLOW_NODE_META[type].bg : FLOW_PENDING_BG, border: FLOW_LINKED_BORDER, accent };
 }
 
-const CHAIN_TITLE_ALIAS: Readonly<Record<string, FlowNodeType>> = {
+const CHAIN_TITLE_ALIAS: Readonly<Partial<Record<string, FlowNodeType>>> = {
   GRN: 'grn',
   Payments: 'payment',
   'Loaner out': 'cdo',
