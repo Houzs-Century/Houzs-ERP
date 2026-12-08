@@ -1560,6 +1560,20 @@ export function DeliveryPlanningBoard({
         </div>
       )}
 
+      {/* Owner 2026-12-08: how many rows still have no delivery date — shown on
+          every tab, not only Pending Schedule, so a service case waiting for a
+          date is never out of sight. Clicking jumps to the Pending Schedule tab. */}
+      {stateTabs && activeState !== 'PENDING_SCHEDULE' && pendingSplit.PENDING_DATE > 0 && (
+        <button
+          type="button"
+          onClick={() => stateTabs.onStateChange('PENDING_SCHEDULE')}
+          className="text-[12px] text-ink-muted hover:text-ink"
+        >
+          <span className="font-semibold text-ink-secondary">{DATE_ARRANGEMENT_LABEL.PENDING_DATE}</span>
+          {' '}{pendingSplit.PENDING_DATE}
+        </button>
+      )}
+
       <div className={styles.regionChips}>
         {regionTabs.map((r) => (
           <button
