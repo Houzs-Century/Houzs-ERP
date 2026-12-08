@@ -70,13 +70,31 @@ try {
     const list = codes.map((c) => c.item_code);
     const [first] = await pg`SELECT MIN(received_at)::text AS d FROM scm.purchase_consignment_receives WHERE company_id = ${co.id}`;
     const doOuts = await pg`
-      SELECT m.source_doc_no, m.item_code, m.batch_no, m.qty::int AS qty, m.created_at::text AS at
+      SELECT m.source_doc_no, m.item_code, m.batch_no, m.qty::int AS qty, m.created_at::text AS at, m.warehouse_id::text AS wh
         FROM scm.inventory_movements m
        WHERE m.company_id = ${co.id} AND m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
          AND m.item_code = ANY(${list}) AND m.created_at >= ${first.d}::timestamptz
        ORDER BY m.created_at`;
     notice(`${co.code}: consignment item codes ${list.length}; DO OUT movements of those codes since the first PC Receive (${first.d}) ${doOuts.length}`);
-    for (const m of doOuts.slice(0, 40)) notice(`${co.code}: ${m.source_doc_no} ${m.item_code} batch=${m.batch_no ?? "-"} qty ${m.qty} at ${m.at}`);
+    const recent = doOuts.filter((m) => m.at >= "2026-10-01");
+    notice(`${co.code}: of those, since 2026-10-01: ${recent.length}`);
+    for (const m of recent.slice(0, 60)) notice(`${co.code}: ${m.source_doc_no} ${m.item_code} batch=${m.batch_no ?? "-"} wh=${m.wh} qty ${m.qty} at ${m.at}`);
+    const drawnLots = await pg`
+      SELECT l.item_code, l.batch_no, l.source_doc_type, l.source_doc_no, l.warehouse_id::text AS wh, l.qty_received::int AS rec, l.qty_remaining::int AS rem
+        FROM scm.inventory_lots l
+       WHERE l.company_id = ${co.id} AND l.qty_remaining < l.qty_received
+         AND (l.source_doc_type IN ('PC_RECEIVE','PC_RETURN','PURCHASE_CONSIGNMENT_NOTE')
+              OR l.source_doc_no ILIKE '%PCR-%' OR l.batch_no ILIKE '%PCO-%' OR l.batch_no ILIKE '%PCR-%')
+       ORDER BY l.item_code`;
+    for (const l of drawnLots) {
+      const outs = await pg`
+        SELECT source_doc_type AS t, source_doc_no AS no, qty::int AS qty, batch_no
+          FROM scm.inventory_movements
+         WHERE company_id = ${co.id} AND movement_type = 'OUT' AND item_code = ${l.item_code} AND warehouse_id::text = ${l.wh}
+           AND created_at >= (SELECT MIN(received_at) FROM scm.inventory_lots WHERE company_id = ${co.id} AND item_code = ${l.item_code} AND warehouse_id::text = ${l.wh} AND batch_no IS NOT DISTINCT FROM ${l.batch_no})
+         ORDER BY created_at LIMIT 8`;
+      notice(`${co.code}: drawn lot ${l.item_code} batch=${l.batch_no ?? "-"} src=${l.source_doc_type}/${l.source_doc_no ?? "-"} wh=${l.wh.slice(0, 8)} rec ${l.rec} rem ${l.rem}; OUTs there: ${outs.map((o) => `${o.t}:${o.no}:${o.qty}:${o.batch_no ?? "-"}`).join(", ") || "none"}`);
+    }
     const rcvRows = await pg`
       SELECT r.receive_number, r.pc_order_no, r.status::text AS status,
              (SELECT COUNT(*) FROM scm.inventory_lots l WHERE l.company_id = ${co.id} AND l.source_doc_id = r.id)::int AS lots,
