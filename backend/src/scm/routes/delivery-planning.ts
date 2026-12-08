@@ -89,7 +89,8 @@ import { activeCompanyId, scopeToCompany, scopeToAllowedCompanies, companyCodeMa
 /* Service-Case rows on this board are company-scoped (owner ruling 2026-08-21).
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
-import { assrBoardLocation, assrLegGuardSql, assrLegOpen, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
+import { assrBoardLocation, assrLegGuardSql, assrLegOpen, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrLegBoardState, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
+import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
@@ -97,7 +98,7 @@ import { advanceSoGeneration } from '../lib/so-generation';
 import { computeReleaseGate } from '../../services/agents/release-gate';
 import { mintDpNoForLorry } from '../lib/dp-no-mint';
 import { staleLegProgressReset } from '../lib/stale-leg-progress';
-import { scheduleDpDate, writeNonSoFields, writeAssrLegStatus } from '../lib/delivery-planning-nonso-edit';
+import { scheduleDpDate, writeNonSoFields, writeAssrLegStatus, writeAssrExtraLegStatus } from '../lib/delivery-planning-nonso-edit';
 import { resolveDeliveryScope, scopeMatchesAssignment, type DeliveryScope, type CrewAssignment } from '../lib/deliveryScope';
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { normalizePlate } from '../lib/plate-normalize';
@@ -311,7 +312,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   // A closed service case's done legs stay on the Delivered tab 30 days, then drop off; open
   // cases are never time-bound (owner 2026-11-06: 90 -> 30). Separate from the SO 90-day rule.
   const recentClosedSince = new Date(new Date(`${today}T00:00:00Z`).getTime() - 30 * 86400000).toISOString().slice(0, 10);
-  const { assrRowsP, dpResP, projRowsP } = kickOffSubBoardReads(c, sb, recentClosedSince, onlyDocs !== null || (band !== null && band.page > 0));
+  const { assrRowsP, assrExtraP, dpResP, projRowsP } = kickOffSubBoardReads(c, sb, recentClosedSince, onlyDocs !== null || (band !== null && band.page > 0));
 
   const mapsRes = await loadBoardMaps(c, sb, source, { docNos, soRows, display: !countsOnly, rest: restReads, lap });
   if ('err' in mapsRes) return c.json(readFailure(mapsRes.stage, mapsRes.err), 500);
@@ -323,15 +324,31 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
 
   type BoardRow = (typeof orders)[number];
   const assrOrders: BoardRow[] = [];
+  /* The extra-leg id behind each ASSR board row key, so the crew echo resolves each
+     occurrence's OWN trip_stop (keyed by assr_leg_id) rather than collapsing every
+     repeat onto trip 1. Kept off the row itself so the board JSON contract is
+     unchanged; trip 1 rows map to null (owner 2026-12-08). */
+  const assrLegIdByKey = new Map<string, number | null>();
   try {
     const assrR = await assrRowsP; lap('dp-assr');
     if ('err' in assrR) throw assrR.err;
     const assrRows = assrR.ok;
 
-    for (const a of (assrRows.results ?? [])) a.company_code = codeMap.get(Number(a.company_id)) ?? null;
-    await attachDeliveryOrders(c.env, (assrRows.results ?? []) as unknown as Record<string, unknown>[]);
+    const columnRows = assrRows.results ?? [];
+    for (const a of columnRows) a.company_code = codeMap.get(Number(a.company_id)) ?? null;
+    await attachDeliveryOrders(c.env, columnRows as unknown as Record<string, unknown>[]);
 
-    for (const a of (assrRows.results ?? [])) {
+    const extraR = await assrExtraP;
+    const extraRaw = 'ok' in extraR && extraR.ok ? (extraR.ok.results ?? []) : [];
+    const extraRows = extraRaw.map(synthExtraLegCase);
+    for (const a of extraRows) a.company_code = codeMap.get(Number(a.company_id)) ?? null;
+    if (extraRows.length) await attachDeliveryOrders(c.env, extraRows as unknown as Record<string, unknown>[]);
+
+    const legCases: Array<{ a: AssrBoardUnionRow; seq: number; legId: number | null }> = [
+      ...columnRows.map((a) => ({ a, seq: 1, legId: null })),
+      ...extraRows.map((a, i) => ({ a, seq: extraRaw[i].seq, legId: extraRaw[i].leg_id })),
+    ];
+    for (const { a, seq, legId } of legCases) {
       const assrNo = String(a.assr_no ?? '').trim();
       if (!assrNo) continue;
       const { state: realState, postcode: realPostcode } = assrBoardLocation(a.addr3, a.addr4, a.so_state, a.so_postcode,
@@ -353,7 +370,12 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
         // A CLOSED case's leg only shows when it is recent (owner 2026-10-21: last
         // 90 days); older done service work stays off the board.
         if (leg.state === 'DELIVERED' && (legDate ?? '').slice(0, 10) < recentClosedSince) continue;
-        const rowKey = `${assrNo}#${leg.jobKind}`;
+        // A leg whose scheduled date has passed and is not done turns OVERDUE (red),
+        // the same signal an SO gets (owner 2026-12-08) — see assrLegBoardState.
+        const legDaysLeft = daysBetween(today, legDate);
+        const legState = assrLegBoardState(leg, legDaysLeft);
+        const rowKey = seq > 1 ? `${assrNo}#${leg.jobKind}#${seq}` : `${assrNo}#${leg.jobKind}`;
+        assrLegIdByKey.set(rowKey, legId);
         assrOrders.push({
           row_type: 'assr',
           ref: assrNo, so_ref: soRefBackfill, related_do_nos: relatedDoNos,
@@ -369,8 +391,9 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
           branding: null,
           status: a.status ?? '',
           // Closed case's dated leg = done → Delivered; an open dated leg surfaces
-          // under Pending Delivery until it's scheduled out (owner 2026-10-21).
-          delivery_state: leg.state,
+          // under Pending Delivery until it's scheduled out (owner 2026-10-21), or
+          // Overdue once its date has passed (owner 2026-12-08).
+          delivery_state: legState,
           delivery_state_override: null,
           balance_sen: 0,
           balance_sen_live: null,
@@ -392,7 +415,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
           effective_delivery_date: legDate,
           processing_date: legDate,
           po_locked: false,
-          days_left: daysBetween(today, legDate),
+          days_left: legDaysLeft,
           address,
           postcode: realPostcode,
           building_type: null,
@@ -435,7 +458,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
           trip_date: null,
           trip_stop_no: null,
           trip_eta_offset_s: null,
-          arrangement_stage: leg.state === 'PENDING_SCHEDULE' ? 'PENDING_DATE' : null,
+          arrangement_stage: legState === 'PENDING_SCHEDULE' ? 'PENDING_DATE' : null,
         });
       }
     }
@@ -447,7 +470,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
      (owner 2026-10-29) — resolved from the leg's trip_stop. Best-effort. */
   const assrShown = bandRows(assrOrders, band, today);
   const assrEchoP = (async () => {
-    await echoAssrCrew(sb, assrShown).catch((e: Error) => console.warn(`[delivery-planning] ASSR crew echo skipped: ${e.message.slice(0, 120)}`)); lap('dp-assr-crew');
+    await echoAssrCrew(sb, assrShown, assrLegIdByKey).catch((e: Error) => console.warn(`[delivery-planning] ASSR crew echo skipped: ${e.message.slice(0, 120)}`)); lap('dp-assr-crew');
     await overlayAssrChatState(sb, assrShown); // HC-0171: the customer's WhatsApp answer on ASSR rows
   })();
   if (source !== 'sql') await assrEchoP;
@@ -1059,6 +1082,7 @@ deliveryPlanning.patch('/:type/:id/fields', async (c) => {
       remark: p.dpRemark as string | null | undefined,
       amendReason: p.amendReason as string | null | undefined,
       jobKind: p.jobKind as 'customer_pickup' | 'delivery' | 'inspection' | undefined,
+      seq: p.assrSeq as number | undefined,
     });
     return c.json(r.body, r.status);
   }
@@ -1229,6 +1253,7 @@ const scheduleSchema = z.object({
   scheduleDate: z.string().nullable().optional(),
   deliveryState: z.enum(['PENDING_DELIVERY', 'PENDING_SCHEDULE', 'OVERDUE', 'DELIVERED']).nullable().optional(),
   jobKind: z.enum(ASSR_BOARD_LEGS).nullable().optional(),
+  assrSeq: z.number().int().min(1).max(99).optional(),
   assrLegStatus: z.enum(['delivered', 'cancelled', 'pending']).optional(),
   tripId: z.string().uuid().nullable().optional(),
   lorryId: z.string().uuid().nullable().optional(),
@@ -1259,6 +1284,39 @@ async function nextTripNo(sb: any): Promise<string> {
   return mintMonthlyDocNo(sb, 'trips', 'trip_no', `TRIP-${yymm}`);
 }
 
+/* Add a repeated customer-facing trip to a service case from the board
+   (owner 2026-12-08: repeated pickup / inspection / delivery). Trip 1 stays in
+   the case columns; this inserts the next occurrence (seq 2..N) as a public.assr_case_legs
+   row that becomes its own numbered board row. No case-stage change — a repeat trip
+   schedules / PODs on its own, even on a closed case, and the board's recent-closed
+   window keeps it visible, so the date defaults to today so a new trip lands in Pending
+   ready to schedule. Same board authority + company guard as the /schedule ASSR branch. */
+deliveryPlanning.post('/assr/:id/legs', async (c) => {
+  const caseId = Number(c.req.param('id'));
+  if (!Number.isFinite(caseId)) return c.json({ error: 'bad_id', reason: 'assr id must be numeric' }, 400);
+  let body: { legType?: unknown; requestedDate?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const legType = String(body.legType ?? '');
+  if (!isExtraLegType(legType)) return c.json({ error: 'bad_leg_type', reason: `A trip is one of: ${EXTRA_LEG_TYPES.join(', ')}.` }, 400);
+  const requestedDate = typeof body.requestedDate === 'string' && body.requestedDate.trim()
+    ? body.requestedDate.trim().slice(0, 10) : todayMyt();
+  const legCase = await c.env.DB.prepare(assrLegGuardSql(c)).bind(caseId).first();
+  if (!legCase) return c.json({ error: 'not_found' }, 404);
+  const actor = c.get('user') as { name?: string; email?: string } | null;
+  const by = actor?.name ?? actor?.email ?? 'logistics';
+  try {
+    await c.env.DB.prepare(assrAddExtraLegSql()).bind(caseId, legType, caseId, legType, requestedDate, null).run();
+  } catch (e) {
+    return c.json({ error: 'add_failed', reason: String((e as Error).message).slice(0, 200) }, 500);
+  }
+  const created = (await c.env.DB.prepare(
+    `SELECT id, seq, requested_date FROM assr_case_legs WHERE assr_id = ? AND leg_type = ? ORDER BY seq DESC LIMIT 1`,
+  ).bind(caseId, legType).first()) as { id: number; seq: number; requested_date: string | null } | null;
+  await logActivity(c.env, caseId, 'leg_added', null, requestedDate,
+    `${legType} #${created?.seq ?? ''} trip added on the Delivery Planning board by ${by}`, null, 'service');
+  return c.json({ ok: true, leg: created }, 201);
+});
+
 deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
   const type = c.req.param('type').toLowerCase();
   const id = c.req.param('id');
@@ -1288,37 +1346,52 @@ deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
     const actor = c.get('user') as { name?: string; email?: string } | null;
     const by = actor?.name ?? actor?.email ?? 'logistics';
 
+    const seq = p.assrSeq ?? 1;
+    let legId: number | null = null;
+    if (seq > 1) {
+      const legRow = (await c.env.DB.prepare(
+        `SELECT id FROM assr_case_legs WHERE assr_id = ? AND leg_type = ? AND seq = ? AND archived_at IS NULL`,
+      ).bind(caseId, jobKind, seq).first()) as { id: number } | null;
+      if (!legRow) return c.json({ error: 'not_found' }, 404);
+      legId = Number(legRow.id);
+    }
+    const legLabel = seq > 1 ? `${jobKind} #${seq}` : jobKind;
+
     // Leg status dropdown (owner 2026-11-06): Delivered / Cancelled / pending — records
     // the step, never closes the case (logic in the board-writes module, size ceiling).
     if (p.assrLegStatus !== undefined && p.scheduleDate === undefined && !assrWantsTrip && !assrCrewOnly) {
-      const r = await writeAssrLegStatus(c, caseId, jobKind, p.assrLegStatus, by);
+      const r = legId != null
+        ? await writeAssrExtraLegStatus(c, caseId, legId, legLabel, p.assrLegStatus, by)
+        : await writeAssrLegStatus(c, caseId, jobKind, p.assrLegStatus, by);
       return c.json(r.body, r.status);
     }
 
-    if (!assrLegOpen(legCase, jobKind, todayMyt())) return c.json({ error: 'not_found' }, 404);
+    if (legId == null && !assrLegOpen(legCase, jobKind, todayMyt())) return c.json({ error: 'not_found' }, 404);
 
     if (p.scheduleDate !== undefined) {
       try {
-        const res = await c.env.DB.prepare(assrConfirmDateSql(jobKind)).bind(p.scheduleDate, caseId).run();
+        const res = legId != null
+          ? await c.env.DB.prepare(assrExtraConfirmDateSql()).bind(p.scheduleDate, legId, caseId).run()
+          : await c.env.DB.prepare(assrConfirmDateSql(jobKind)).bind(p.scheduleDate, caseId).run();
         if (!res.meta.changes) return c.json({ error: 'not_found' }, 404);
         await logActivity(c.env, caseId, 'leg_date_confirmed', null, p.scheduleDate,
-          `${jobKind} delivery date confirmed on the Delivery Planning board by ${by}`, null, 'service');
+          `${legLabel} delivery date confirmed on the Delivery Planning board by ${by}`, null, 'service');
       } catch (e) {
         return c.json({ error: 'update_failed', reason: String((e as Error).message).slice(0, 200) }, 500);
       }
     }
     const sb = c.get('supabase');
     if (assrCrewOnly) {
-      const legTrip = await setAssrLegCrew(sb, caseId, jobKind, p).catch((e: Error) => ({ error: e.message }));
+      const legTrip = await setAssrLegCrew(sb, caseId, jobKind, p, legId).catch((e: Error) => ({ error: e.message }));
       if (legTrip && typeof legTrip === 'object') return c.json({ error: 'crew_save_failed', reason: legTrip.error }, 500);
       if (!legTrip && p.scheduleDate === undefined) return c.json({ error: 'no_trip', reason: 'Pick a lorry for this job first; the driver rides with the lorry run.' }, 409);
     }
     const wiring: TripWiring = assrWantsTrip
-      ? await scheduleAssrOntoTrip(c, sb, caseId, jobKind, p)
+      ? await scheduleAssrOntoTrip(c, sb, caseId, jobKind, p, legId, seq)
       : { state: 'NOT_REQUESTED' };
     if (hasSeatPatch(p) || assrWantsTrip) {
       await logActivity(c.env, caseId, 'leg_crew_assigned', null, null,
-        `${jobKind} driver/lorry assigned on the Delivery Planning board by ${by}`, null, 'service')
+        `${legLabel} driver/lorry assigned on the Delivery Planning board by ${by}`, null, 'service')
         .catch((e: Error) => console.warn(`[delivery-planning] ASSR crew activity log skipped: ${e.message.slice(0, 120)}`));
     }
     return c.json({ ok: true, assr: { id: caseId, job_kind: jobKind, [col]: p.scheduleDate ?? null }, ...tripFieldsFor(wiring) });
@@ -1645,6 +1718,8 @@ async function scheduleAssrOntoTrip(
   caseId: number,
   jobKind: 'customer_pickup' | 'delivery' | 'inspection',
   p: z.infer<typeof scheduleSchema>,
+  legId: number | null,
+  seq: number,
 ): Promise<TripWiring> {
   try {
     const user = c.get('user') as { id?: string } | null;
@@ -1673,7 +1748,17 @@ async function scheduleAssrOntoTrip(
     const customerName = a?.customer_name ?? null;
     const address = a ? formatCaseAddress(a) : null;
 
-    const tripDate = dateOrNull(p.tripDate) ?? dateOrNull(p.scheduleDate) ?? dateOrNull(a?.leg_date) ?? todayMyt();
+    /* Occurrence #2+ carry their own date on public.assr_case_legs, not on the
+       case columns a?.leg_date reads. Use it so a crew-only edit (no scheduleDate)
+       still lands the extra trip on its own day. company-scope: id+assr_id both
+       bound, and the assr_id was already authorized by the branch's leg guard. */
+    const legDate = legId != null
+      ? ((await c.env.DB.prepare(
+          `SELECT COALESCE(sched_date, requested_date) AS leg_date FROM assr_case_legs WHERE id = ? AND assr_id = ?`,
+        ).bind(legId, caseId).first()) as { leg_date: string | null } | null)?.leg_date ?? null
+      : (a?.leg_date ?? null);
+
+    const tripDate = dateOrNull(p.tripDate) ?? dateOrNull(p.scheduleDate) ?? dateOrNull(legDate) ?? todayMyt();
     let tripId = p.tripId ?? null;
     if (!tripId && p.lorryId) {
       const { data: found } = await sb.from('trips').select('id, trip_no')
@@ -1711,8 +1796,10 @@ async function scheduleAssrOntoTrip(
     }
     const tripIdStr = tripId as string;
 
-    const { data: existing } = await sb.from('trip_stops').select('id')
-      .eq('trip_id', tripIdStr).eq('assr_case_id', caseId).eq('stop_type', stopType).limit(1);
+    let existingQ = sb.from('trip_stops').select('id')
+      .eq('trip_id', tripIdStr).eq('assr_case_id', caseId).eq('stop_type', stopType);
+    existingQ = legId == null ? existingQ.is('assr_leg_id', null) : existingQ.eq('assr_leg_id', legId);
+    const { data: existing } = await existingQ.limit(1);
     const already = ((existing ?? []) as Array<{ id: string }>)[0];
     if (!already) {
       const { data: cntRows } = await sb.from('trip_stops').select('stop_no').eq('trip_id', tripIdStr);
@@ -1733,6 +1820,7 @@ async function scheduleAssrOntoTrip(
         stop_no:       nextStopNo,
         stop_type:     stopType,
         assr_case_id:  caseId,
+        assr_leg_id:   legId,
         customer_name: customerName,
         address,
         revenue_sen: 0,
@@ -1740,8 +1828,10 @@ async function scheduleAssrOntoTrip(
       });
     }
 
-    const { error: staleErr } = await sb.from('trip_stops').delete()
+    let staleQ = sb.from('trip_stops').delete()
       .eq('assr_case_id', caseId).eq('stop_type', stopType).neq('trip_id', tripIdStr);
+    staleQ = legId == null ? staleQ.is('assr_leg_id', null) : staleQ.eq('assr_leg_id', legId);
+    const { error: staleErr } = await staleQ;
     if (staleErr) {
       return {
         state: 'FAILED',
@@ -1759,7 +1849,7 @@ async function scheduleAssrOntoTrip(
        already on the new trip, so a failed clear is a stale badge, not a
        capacity error, and must not fail the schedule. company-scope: source_id
        is this already-authorized case id (assrLegGuardSql 404'd out-of-scope). */
-    const progReset = staleLegProgressReset('assr', caseId, jobKind, tripIdStr);
+    const progReset = staleLegProgressReset('assr', caseId, formatLegKey(jobKind, seq), tripIdStr);
     const { error: progErr } = await sb.from('job_progress')
       .update({ ...progReset.set, updated_at: new Date().toISOString() })
       .eq('source_type', progReset.match.source_type)
