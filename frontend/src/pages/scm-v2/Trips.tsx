@@ -710,6 +710,7 @@ export function Trips() {
         <DeliveryMapPanel
           className="mt-4 lg:mt-0 lg:w-[40%] lg:flex-none"
           title="Delivery day map"
+          trafficToggle={false}
           onClose={() => { setMapOpen(false); setMapFocus(null); }}
           headerControls={
             <>
