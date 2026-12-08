@@ -7,7 +7,7 @@
 // ----------------------------------------------------------------------------
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 import { windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
-import { condenseWindow } from '../../../vendor/scm/lib/fleet-day-cards';
+import { condenseWindow, windowLooksWrong } from '../../../vendor/scm/lib/fleet-day-cards';
 import type { StopEta } from '../../../vendor/scm/lib/live-eta';
 import { clockMY, fmtMinutes, type DocRowVM } from './vm';
 
@@ -141,6 +141,7 @@ export function stopMetaExtras(
 ): MetaBit[] {
   const out: MetaBit[] = [];
   const state = rowStateOf(d);
+  if (state !== 'done' && windowLooksWrong(d.order.time_range)) out.push({ text: 'Check slot time', tone: 'err' });
   if ((state === 'active' || state === 'scheduled') && ctx.liveEta) {
     out.push({ text: `Live ETA ${clockMY(ctx.liveEta.at.toISOString())}`, tone: 'muted' });
     const late = ctx.liveEta.lateMin;
