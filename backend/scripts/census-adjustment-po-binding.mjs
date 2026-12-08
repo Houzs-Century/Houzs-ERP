@@ -69,7 +69,7 @@ const { loadAdjustmentPoCredits } = await import("../src/scm/lib/adjustment-po-r
 
 const shim = pgrestShim(sql, "scm");
 let credits;
-try { credits = await loadAdjustmentPoCredits(readOnlyGuard(shim, false)); }
+try { credits = await loadAdjustmentPoCredits(readOnlyGuard(shim, false), 1); }
 catch (e) { notice(`CREDIT LOAD FAILED — ${e.message}`); process.exit(1); }
 const creditIds = [...credits.byPoItem.keys()];
 const poRows = creditIds.length === 0 ? [] : await sql`

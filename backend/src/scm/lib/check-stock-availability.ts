@@ -15,7 +15,7 @@
 // ----------------------------------------------------------------------------
 
 import { isServiceLine } from '../shared';
-import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from './so-stock-allocation';
+import { isBoundLineForCompany } from './so-stock-allocation';
 import { pgrestIn } from './pgrest-in-list';
 
 export type StockLineRequest = {
@@ -269,11 +269,10 @@ export async function dedicatedlyCoveredSoItemIds(
   lines: Array<{ soItemId: string | null; itemCode: string; itemGroup?: string | null; qty: number }>,
   companyId: number | undefined,
 ): Promise<Set<string>> {
-  if (companyId !== HARD_BOUND_COMPANY_ID) return new Set();
   const needBySoItem = new Map<string, number>();
   for (const l of lines) {
     if (!l.soItemId) continue;
-    if (!isHardBoundLine(l.itemGroup ?? null, l.itemCode)) continue;
+    if (!isBoundLineForCompany(companyId, l.itemGroup ?? null, l.itemCode)) continue;
     needBySoItem.set(l.soItemId, (needBySoItem.get(l.soItemId) ?? 0) + Number(l.qty || 0));
   }
   if (needBySoItem.size === 0) return new Set();

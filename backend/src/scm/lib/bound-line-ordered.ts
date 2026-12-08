@@ -29,7 +29,7 @@
    free stock the line could never be supplied.
    -------------------------------------------------------------------------- */
 
-import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from './so-stock-allocation';
+import { isBoundLineForCompany } from './so-stock-allocation';
 import { loadLinkedPoQty } from './hard-bound-batch-binding';
 
 type BoundCandidate = { id: string; item_group: string | null; item_code: string | null };
@@ -51,14 +51,15 @@ export async function loadBoundOrderedQty(
   rows: readonly BoundCandidate[],
 ): Promise<Map<string, number>> {
   const ids = [...new Set(rows.filter((r) => isBoundForCompany(companyId, r)).map((r) => r.id))];
-  if (ids.length === 0) return new Map();
-  return loadLinkedPoQty(sb, ids);
+  if (ids.length === 0 || companyId == null) return new Map();
+  return loadLinkedPoQty(sb, companyId, ids);
 }
 
-/** Does every convert — MRP-origin included — cap this line? Company 1's bound
- *  lines only; everything else keeps the pooled model's caps unchanged. */
+/** Does every convert — MRP-origin included — cap this line? The company's
+ *  bound lines only (isBoundLineForCompany: company 1's bound groups, 2990's
+ *  dining); everything else keeps the pooled model's caps unchanged. */
 export function isBoundForCompany(companyId: number | null, row: Omit<BoundCandidate, 'id'>): boolean {
-  return companyId === HARD_BOUND_COMPANY_ID && isHardBoundLine(row.item_group, row.item_code);
+  return isBoundLineForCompany(companyId, row.item_group, row.item_code);
 }
 
 /** The pick count a cap should use: the recorded `po_qty_picked`, raised to

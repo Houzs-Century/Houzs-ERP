@@ -105,7 +105,7 @@ import { SO_TERMINAL_STATES } from '../shared/so-terminal-states';
 import { SO_PROCESSING_DATE_COLUMN } from '../shared/so-processing-date';
 import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mrp-snapshot';
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
-import { isHardBoundLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
+import { isBoundLineForCompany, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
 import { customerContacted } from '../lib/contacted-orders';
 import { bindHardBoundBatches, heldQtyOf, loadHardBoundBatchInputs, ownPoVariantMismatch, type BatchBind } from '../lib/hard-bound-batch-binding';
 import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
@@ -724,7 +724,11 @@ export async function computeMrp(
      So this is MRP catching up with the allocator, not a new rule — and it can
      take coverage away from no line the allocator currently lights. */
   const dedicatedOpenByLine = new Map<string, PoSupply[]>();
-  const boundCompany = companyId === HARD_BOUND_COMPANY_ID;
+  const houzsCompany = companyId === HARD_BOUND_COMPANY_ID;
+  /* Owner decision 2026-12-08 (option A): 2990 DINING binds SO -> PO like
+     Houzs, so the same dedicated supply and on-hand binding apply to it. */
+  const boundLine = (r: { item_group: string | null; item_code: string }): boolean =>
+    isBoundLineForCompany(companyId, r.item_group, r.item_code);
   /* EITHER SIDE BEING BOUND DEDICATES THE LINK (2026-09-15, owner 「我们明明已经开了
      PO，可是它又显示着 shortage」). This read the PO line's group alone, while the
      stored allocator binds by the SALES line's group and never looks at the PO's.
@@ -735,17 +739,17 @@ export async function computeMrp(
      a bound sales line sat in a pool the line never reads. Every linked line now
      reads its own dedicated queue first (section 7), whichever side is bound. */
   const demandBoundById = new Set(
-    demandActive.filter((d) => isHardBoundLine(d.item_group, d.item_code)).map((d) => d.id),
+    demandActive.filter((d) => boundLine(d)).map((d) => d.id),
   );
-  const deadLinkIds = boundCompany
+  const anyBound = demandBoundById.size > 0 || ((poRaw ?? []) as unknown as PoLineRow[]).some((r) => !!r.so_item_id && boundLine(r));
+  const deadLinkIds = anyBound
     ? await loadDeadSoLinks(sb, scoped, (poRaw ?? []) as unknown as PoLineRow[], (demandRaw ?? []) as unknown as DemandRow[])
     : new Set<string>();
   const demandVariantById = new Map(demandActive.map((d) => [String(d.id), variantKeyOf(d.item_group, d.variants)]));
   const isDedicated = (r: PoLineRow): boolean =>
-    boundCompany
-    && !!r.so_item_id
+    !!r.so_item_id
     && !deadLinkIds.has(String(r.so_item_id))
-    && (isHardBoundLine(r.item_group, r.item_code) || demandBoundById.has(String(r.so_item_id)))
+    && (boundLine(r) || demandBoundById.has(String(r.so_item_id)))
     && !ownPoVariantMismatch(variantKeyOf(r.item_group, r.variants), demandVariantById.get(String(r.so_item_id)) ?? null);
   const poRaisedFor = new Map<string, Set<string>>();
   for (const r of [...(poRaw ?? []) as unknown as PoLineRow[], ...pcoIncomingRows(pcoRaw ?? [])]) {
@@ -802,10 +806,10 @@ export async function computeMrp(
   const bindByLine = new Map<string, BatchBind>();
   const isSofaDemand = (d: DemandRow): boolean =>
     (prodByCode.get(d.item_code)?.category ?? (String(d.item_group ?? '').toUpperCase().includes('SOFA') ? 'SOFA' : null)) === 'SOFA';
-  if (boundCompany) {
+  const boundDemand = demand.filter((d) => boundLine(d) || (houzsCompany && isSofaDemand(d)));
+  if (boundDemand.length > 0 && companyId != null) {
     const nonSelling: ReadonlySet<string> = new Set((await loadNonSellingWarehouses(sb)).keys());
-    const boundDemand = demand.filter((d) => isHardBoundLine(d.item_group, d.item_code) || isSofaDemand(d));
-    const hb = await loadHardBoundBatchInputs(sb, boundDemand.map((d) => d.item_code), (wh) => warehouseCanPromise(wh, nonSelling),
+    const hb = await loadHardBoundBatchInputs(sb, companyId, boundDemand.map((d) => d.item_code), (wh) => warehouseCanPromise(wh, nonSelling),
       new Map(boundDemand.map((d): [string, string] => [String(d.id), variantKeyOf(d.item_group, d.variants)])));
     const poQtyOf = (d: DemandRow): number => hb.poToArriveBySoItem.get(String(d.id)) ?? 0;
     const deliveryDateOf = (d: DemandRow): string | null => claimKeyOf(d);
@@ -813,7 +817,7 @@ export async function computeMrp(
        the stored allocator runs (lib/houzs-sofa-set-binding.ts). */
     const sets = new Map<string, DemandRow[]>();
     for (const d of boundDemand) {
-      if (!isSofaDemand(d)) continue;
+      if (!houzsCompany || !isSofaDemand(d)) continue;
       const k = `${d.warehouse_id ?? WH_NONE}|${sofaSetKey(d.doc_no, d.item_code)}`;
       sets.set(k, [...(sets.get(k) ?? []), d]);
     }
@@ -834,7 +838,7 @@ export async function computeMrp(
     for (const [id, b] of setBinds) bindByLine.set(id, b);
     const binds = bindHardBoundBatches({
       lines: boundDemand
-        .filter((d) => !isSofaDemand(d))
+        .filter((d) => !(houzsCompany && isSofaDemand(d)))
         .map((d) => ({
           id: String(d.id), docNo: d.doc_no,
           deliveryDate: deliveryDateOf(d),
@@ -891,9 +895,9 @@ export async function computeMrp(
       ?? (d as unknown as Record<string, string | null>).allocatedBatchNo ?? null,
     remainingQty: effQtyOf(d),
   })));
-  if (companyId === HARD_BOUND_COMPANY_ID) {
+  if (houzsCompany) {
     for (const d of demand) {
-      if (isHardBoundLine(d.item_group, d.item_code) || batchClaims.qtyByLine.has(d.id)) continue;
+      if (boundLine(d) || batchClaims.qtyByLine.has(d.id)) continue;
       const held = Math.min(heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null, contactedLine(d)), effQtyOf(d));
       if (held <= 0) continue;
       const key = bucketOf(d.warehouse_id ?? null, d.item_code, variantKeyOf(d.item_group, d.variants));
@@ -1106,8 +1110,8 @@ export async function computeMrp(
          honest: `poOutstanding` on the SKU row still counts that purchase order.
          What changes is only that it may no longer be named as THIS line's
          cover, so the line reads as the shortage it is. Company 2 is untouched —
-         `boundCompany` gates the whole branch. */
-      const bound = boundCompany && isHardBoundLine(r.item_group, r.item_code);
+         `boundLine` (isBoundLineForCompany) gates the whole branch. */
+      const bound = boundLine(r);
       const fromStock = bound
         ? Math.min(need, onHandOf(r.id))
         : drawBucketStock(bucketStock, batchClaims.qtyByLine.get(r.id) ?? 0, need);
@@ -1247,7 +1251,7 @@ export async function computeMrp(
   const lockOf = (d: DemandRow): string | null =>
     d.allocated_batch_no ?? (d as unknown as Record<string, string | null>).allocatedBatchNo ?? null;
 
-  if (boundCompany) {
+  if (houzsCompany) {
     for (const bucket of sofaByKey.values()) {
       for (const d of bucket.rows) {
         let need = effQtyOf(d);

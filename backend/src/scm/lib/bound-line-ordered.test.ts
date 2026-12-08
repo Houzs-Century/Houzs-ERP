@@ -86,10 +86,16 @@ describe('loadBoundOrderedQty', () => {
     expect(sb.calls).toHaveLength(0);
   });
 
-  test('company 2 pools: nothing is bound there', async () => {
+  test('company 2 pools its Sofa Accessory: nothing is bound there', async () => {
     const sb = fakeSb({ purchase_order_items: [poLine('l-013503', 3, 'SUBMITTED', 2)] });
     const got = await loadBoundOrderedQty(sb, 2, [pillow]);
     expect(got.size).toBe(0);
+  });
+
+  test('company 2 dining is bound (owner decision 2026-12-08): its own live PO counts, read inside company 2 only', async () => {
+    const chair = { id: 'l-158', item_group: 'dining', item_code: 'DINING CHAIR' };
+    const sb = fakeSb({ purchase_order_items: [poLine('l-158', 4, 'SUBMITTED', 2), poLine('l-158', 9, 'SUBMITTED', 1)] });
+    expect((await loadBoundOrderedQty(sb, 2, [chair])).get('l-158')).toBe(4);
   });
 
   test('a null company binds nothing — the stricter reading belongs to the caller that knows its company', async () => {
