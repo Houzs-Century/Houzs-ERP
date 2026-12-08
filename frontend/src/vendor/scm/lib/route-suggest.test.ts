@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planRun, suggestRun, type PlanStop } from './route-suggest';
+import { fuelOf, planRun, suggestRun, type PlanStop } from './route-suggest';
 
 const home = { lat: 3.0, lng: 101.5 };
 const stop = (ref: string, lng: number, stopNo: number | null, over: Partial<PlanStop> = {}): PlanStop => ({
@@ -34,5 +34,13 @@ describe('suggestRun', () => {
   it('shows nothing when the saving is under 1 km', () => {
     const run = [stop('B', 101.602, 1), stop('A', 101.6, 2)];
     expect(suggestRun(home, run, 8 * 60)).toBeNull();
+  });
+});
+
+describe('fuelOf', () => {
+  it('100 km is 15 L and RM 50.25 at the set rates', () => {
+    const f = fuelOf(100);
+    expect(f.litres).toBeCloseTo(15);
+    expect(f.rm).toBeCloseTo(50.25);
   });
 });

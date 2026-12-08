@@ -4,7 +4,8 @@ import { X } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import { mytClock } from '../../../vendor/scm/lib/delivery-stop-status';
-import { DEFAULT_DEPART_MIN, suggestRun, type PlanStop, type RouteSuggestion } from '../../../vendor/scm/lib/route-suggest';
+import { windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
+import { DEFAULT_DEPART_MIN, FUEL, fuelOf, suggestRun, type PlanStop, type RouteSuggestion, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
 import { useApproveStopOrder } from '../../../vendor/scm/lib/trips-queries';
 import { platekey, type LorryRunVM } from './vm';
 
@@ -34,16 +35,27 @@ export function suggestionsByPlate(
 }
 
 const kmText = (km: number) => `${km.toFixed(1)} km`;
+const clock = (min: number) => { const h = Math.floor(min / 60) % 24; return `${h % 12 || 12}:${String(Math.round(min % 60)).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const hm = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min` : `${min} min`);
+
+/** The compare rows, now against suggested. PURE. */
+export function compareRows(now: RunPlan, next: RunPlan): Array<{ label: string; now: string; next: string; better: boolean | null }> {
+  const fNow = fuelOf(now.km); const fNext = fuelOf(next.km);
+  const row = (label: string, a: number, b: number, fmt: (v: number) => string) => ({ label, now: fmt(a), next: fmt(b), better: a === b ? null : b < a });
+  return [
+    row('Distance', now.km, next.km, kmText),
+    row('Driving', now.driveMin, next.driveMin, hm),
+    row('Back at warehouse', now.backMin, next.backMin, clock),
+    row('Stops after their slot', now.late, next.late, String),
+    row('Fuel', fNow.litres, fNext.litres, (l) => `${l.toFixed(1)} L · RM ${(l * FUEL.rmPerLitre).toFixed(2)}`),
+  ];
+}
 
 export function RouteSuggestModal({ run, suggestion, onClose, onApplied }: {
   run: LorryRunVM; suggestion: RouteSuggestion; onClose: () => void; onApplied: () => void;
 }) {
   const approve = useApproveStopOrder();
   const [done, setDone] = useState(false);
-  const label = (ref: string) => {
-    const d = run.docs.find((x) => x.soDocNo === ref);
-    return d ? `${d.customer || ref} · ${d.slotLabel || 'no slot'}` : ref;
-  };
   const moved = new Set(suggestion.changes.map((c) => c.ref));
   const saved = suggestion.current.km - suggestion.suggested.km;
   const apply = () => {
@@ -53,16 +65,6 @@ export function RouteSuggestModal({ run, suggestion, onClose, onApplied }: {
       { onSuccess: () => { setDone(true); onApplied(); } },
     );
   };
-  const list = (order: string[]) => (
-    <ol className="space-y-1">
-      {order.map((ref, i) => (
-        <li key={ref} className={`flex gap-2 text-[12.5px] ${moved.has(ref) ? 'font-semibold text-ink' : 'text-ink-secondary'}`}>
-          <span className="w-5 shrink-0 text-right font-mono text-ink-muted">{i + 1}</span>
-          <span className="truncate">{label(ref)}</span>
-        </li>
-      ))}
-    </ol>
-  );
   return createPortal(
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-ink/20 p-4" onClick={onClose}>
       <div role="dialog" aria-label={`Suggested route ${run.plate}`} className="flex max-h-[90vh] w-full max-w-[720px] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-slab" onClick={(e) => e.stopPropagation()}>
@@ -75,22 +77,57 @@ export function RouteSuggestModal({ run, suggestion, onClose, onApplied }: {
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 text-ink-muted hover:bg-surface-2 hover:text-ink"><X size={18} /></button>
         </div>
-        <div className="grid flex-1 grid-cols-2 gap-4 overflow-y-auto p-4">
-          <div>
-            <div className="mb-1 font-mono text-[10px] font-semibold uppercase tracking-brand text-ink-muted">Now · {kmText(suggestion.current.km)}</div>
-            {list(suggestion.current.order)}
-          </div>
-          <div>
-            <div className="mb-1 font-mono text-[10px] font-semibold uppercase tracking-brand text-ink-muted">Suggested · {kmText(suggestion.suggested.km)}</div>
-            {list(suggestion.suggested.order)}
-          </div>
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="font-mono text-[10px] uppercase tracking-brand text-ink-muted">
+                <th className="py-1 text-left font-semibold" />
+                <th className="py-1 text-right font-semibold">Now</th>
+                <th className="py-1 text-right font-semibold">Suggested</th>
+              </tr>
+            </thead>
+            <tbody>
+              {compareRows(suggestion.current, suggestion.suggested).map((r) => (
+                <tr key={r.label} className="border-t border-border-subtle">
+                  <td className="py-1.5 text-ink-secondary">{r.label}</td>
+                  <td className="py-1.5 text-right font-mono tabular-nums text-ink-secondary">{r.now}</td>
+                  <td className={`py-1.5 text-right font-mono font-semibold tabular-nums ${r.better === true ? 'text-synced' : r.better === false ? 'text-err' : 'text-ink'}`}>{r.next}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="font-mono text-[10px] uppercase tracking-brand text-ink-muted">
+                <th className="py-1 text-left font-semibold">Stop</th>
+                <th className="py-1 text-left font-semibold">Slot</th>
+                <th className="py-1 text-right font-semibold">Now: no · at stop</th>
+                <th className="py-1 text-right font-semibold">Suggested: no · at stop</th>
+              </tr>
+            </thead>
+            <tbody>
+              {suggestion.suggested.order.map((ref) => {
+                const d = run.docs.find((x) => x.soDocNo === ref);
+                const end = windowEndMinutes(d?.order.time_range);
+                const eta = (p: RunPlan) => { const m = p.etaMin.get(ref)!; return <span className={end != null && m > end ? 'text-err' : undefined}>{p.order.indexOf(ref) + 1} · {clock(m)}</span>; };
+                return (
+                  <tr key={ref} className={`border-t border-border-subtle ${moved.has(ref) ? 'font-semibold text-ink' : 'text-ink-secondary'}`}>
+                    <td className="max-w-[220px] truncate py-1.5">{d?.customer || ref}</td>
+                    <td className="py-1.5">{d?.slotLabel || 'no slot'}</td>
+                    <td className="py-1.5 text-right font-mono tabular-nums">{eta(suggestion.current)}</td>
+                    <td className="py-1.5 text-right font-mono tabular-nums">{eta(suggestion.suggested)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-border p-3">
-          <span className="text-[11px] text-ink-muted">Distances are straight-line x 1.3, no map charge.</span>
+          <span className="text-[11px] text-ink-muted">Estimates, no map charge: straight line x 1.3 at 35 km/h, 30 min a stop; fuel {FUEL.litresPerKm} L/km at RM {FUEL.rmPerLitre.toFixed(2)}/L.</span>
           {done ? (
             <Button variant="primary" onClick={onClose}>Done: run order saved</Button>
           ) : (
-            <div className="flex gap-2">
+            <div className="flex shrink-0 gap-2">
               <Button variant="secondary" onClick={onClose}>Not now</Button>
               <Button variant="primary" onClick={apply} disabled={approve.isPending || !run.trip}>{approve.isPending ? 'Saving…' : 'Approve new order'}</Button>
             </div>
