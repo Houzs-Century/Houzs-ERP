@@ -237,6 +237,21 @@ export function assrBoardLegs(a: AssrBoardCase, caseClosed: boolean, today = '')
   return legs;
 }
 
+/** The board state a Service-Case leg shows. A leg that is not yet done but whose
+ *  scheduled date has already passed is OVERDUE (red), the same signal a Sales
+ *  Order gets — ASSR legs never turned red before, so a delivery/pickup/inspection
+ *  whose confirmed (else requested) date came and went sat silently in Pending
+ *  Delivery and no one could tell it was late (owner 2026-12-08: 22 of 43 delivery
+ *  cases stuck this way, invisible against the 「安排了，没有了」 the board showed).
+ *  `daysLeft` is daysBetween(today, confirmed ?? requested) as the row builder
+ *  computes it: a negative value means the date has passed. A leg with no date
+ *  (daysLeft null) keeps its PENDING_SCHEDULE / Pending-Delivery state — that is a
+ *  "needs a date" leg, surfaced by the Pending Schedule count, not an overdue one. */
+export function assrLegBoardState(leg: AssrBoardLeg, daysLeft: number | null): AssrBoardLeg['state'] | 'OVERDUE' {
+  if (leg.state !== 'DELIVERED' && daysLeft != null && daysLeft < 0) return 'OVERDUE';
+  return leg.state;
+}
+
 export function assrBoardUnionSql(c: CompanyScopeCtx, recentClosedSince: string): string {
   return `SELECT assr_cases.id            AS id,
               assr_cases.assr_no       AS assr_no,
