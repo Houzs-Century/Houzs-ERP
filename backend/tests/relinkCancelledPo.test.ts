@@ -3,7 +3,10 @@
    delivery, same item + spec + warehouse, no PO of its own; a sofa only as a
    whole set). No match leaves it alone: free stock on receipt. 2990 untouched. */
 import { describe, expect, test } from 'vitest';
-import { planPoRelinks, relinkKey, relinkOpenPoOfCancelledLines, type RelinkCandidate, type RelinkSource } from '../src/scm/lib/relink-cancelled-po';
+import {
+  planPoRelinks, relinkAuditNote, relinkCandidateOf, relinkIsSofa, relinkKey, relinkOpenPoOfCancelledLines, relinkSourcesOf,
+  type RelinkCandidate, type RelinkPoRow, type RelinkSource,
+} from '../src/scm/lib/relink-cancelled-po';
 
 type Row = Record<string, any>;
 
@@ -73,6 +76,58 @@ describe('relinkKey', () => {
   test('a blank variant or no warehouse matches nothing', () => {
     expect(relinkKey('BF', 'BEDFRAME', {}, 'W1')).toBeNull();
     expect(relinkKey('BF', 'BEDFRAME', RED, null)).toBeNull();
+  });
+});
+
+/* The pure pieces the backfill script (backend/scripts/backfill-cancelled-po-relink.mjs)
+   shares with the cancel-time relink, so both apply one rule. */
+const poRow = (ref: string, over: Partial<RelinkPoRow> = {}): RelinkPoRow => ({
+  ref, kind: 'line', poItemId: ref, poId: 'po1', poNumber: 'HC-PO-1', qty: 1, fromSoItemId: `dead-${ref}`, fromDocNo: 'SO-DEAD',
+  poStatus: 'SUBMITTED', purchaseLocationId: null, receivedQty: 0, itemCode: 'BF', itemGroup: 'BEDFRAME', variants: RED, warehouseId: 'W1', ...over,
+});
+const sofaOf = (code: string | null, group: string | null) => relinkIsSofa(null, group);
+
+describe('relinkSourcesOf', () => {
+  test('an un-arrived line on an open PO moves; received, closed or blank ones say why not', () => {
+    const { sources, skipped } = relinkSourcesOf([
+      poRow('ok'), poRow('got', { receivedQty: 1 }), poRow('closed', { poStatus: 'RECEIVED' }), poRow('draft', { poStatus: 'DRAFT' }),
+      poRow('blank', { variants: {} }), poRow('nowh', { warehouseId: null }), poRow('pl', { warehouseId: null, purchaseLocationId: 'W1' }),
+    ], sofaOf);
+    expect(sources.map((s) => s.ref).sort()).toEqual(['ok', 'pl']);
+    expect(Object.fromEntries(skipped.map((k) => [k.row.ref, k.reason]))).toEqual({
+      got: 'partly-received', closed: 'po-not-open', draft: 'po-not-open', blank: 'blank-variant', nowh: 'blank-variant',
+    });
+  });
+
+  test('one held-back part of a cancelled sofa set holds back the whole set', () => {
+    const sofa = { itemGroup: 'SOFA', fromDocNo: 'SO-S' };
+    const { sources, skipped } = relinkSourcesOf([
+      poRow('a', { ...sofa, itemCode: 'ALBA-2A' }), poRow('b', { ...sofa, itemCode: 'ALBA-L', receivedQty: 1 }),
+      poRow('c', { ...sofa, itemCode: 'ALBA-1A', fromDocNo: 'SO-T' }),
+    ], sofaOf);
+    expect(sources.map((s) => s.ref)).toEqual(['c']);
+    expect(skipped.map((k) => `${k.row.ref}:${k.reason}`).sort()).toEqual(['a:sofa-set-incomplete', 'b:partly-received']);
+  });
+});
+
+describe('relinkCandidateOf / relinkIsSofa / relinkAuditNote', () => {
+  const masters = { warehouses: [{ id: 'W1', code: 'KL', name: 'Kuala Lumpur' }], stateMappings: [] } as never;
+  test('warehouse falls back to the order, need nets delivered DOs, delivery date is the amended one', () => {
+    const c = relinkCandidateOf({
+      id: 'l1', doc_no: 'SO-1', item_code: 'BF', item_group: 'BEDFRAME', variants: RED, qty: 3, warehouse_id: null,
+      so: { status: 'CONFIRMED', customer_delivery_date: '2026-12-20', amended_delivery_date: '2026-12-08', customer_state: null, sales_location: 'Kuala Lumpur' },
+      dos: [{ qty: 1, do: { status: 'DELIVERED' } }],
+    }, masters, false, false);
+    expect(c.key).toBe(relinkKey('BF', 'BEDFRAME', RED, 'W1'));
+    expect(c.need).toBe(2);
+    expect(c.deliveryDate).toBe('2026-12-08');
+    expect(c.setKey).toBe('');
+  });
+  test('sofa by master category or by group; the note names both orders', () => {
+    expect(relinkIsSofa('sofa', null)).toBe(true);
+    expect(relinkIsSofa(null, 'Sofa Set')).toBe(true);
+    expect(relinkIsSofa('BEDFRAME', 'BEDFRAME')).toBe(false);
+    expect(relinkAuditNote('SO-A', 2, 'SO-B')).toBe('Sales Order SO-A was cancelled; 2 unit(s) of this PO not yet received now serve Sales Order SO-B.');
   });
 });
 
