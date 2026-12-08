@@ -5,6 +5,7 @@
 // SELECTs only. Customer names, phones, emails and addresses are stripped.
 // Exits 0 for every real answer; only an unreachable database exits non-zero.
 // RE-RUN: safe any time, it writes nothing.
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 
@@ -126,7 +127,7 @@ try {
           notice(`${label} ${clean({ id: j.id, status: j.status, so_doc_no: j.so_doc_no, warehouse_id: j.warehouse_id, expected_date: j.expected_date ?? j.eta, created_at: j.created_at, received_at: j.received_at })}`);
           const items = await pg`SELECT to_jsonb(i.*) AS j FROM ${pg(`scm.${itemTable}`)} i WHERE ${pg(fk)} = ${j.id}`;
           for (const { j: it } of items) {
-            notice(`  ${label} line ${clean({ id: it.id, item_code: it.item_code, qty: it.qty ?? it.qty_received, received_qty: it.received_qty, so_item_id: it.so_item_id, variants: it.variants, variant_key: it.variant_key, unit_price_sen: it.unit_price_sen })}`);
+            notice(`  ${label} line ${clean({ id: it.id, item_code: it.item_code, qty: it.qty ?? it.qty_received, received_qty: it.received_qty, so_item_id: it.so_item_id, variants: it.variants, variant_key: it.variant_key })}`);
             if (table === "purchase_orders") {
               const al = await pg`SELECT so_item_id::text AS so, qty::int AS q FROM scm.purchase_order_item_allocations WHERE purchase_order_item_id = ${it.id}`.catch(() => []);
               if (al.length) notice(`    allocations: ${al.map((a) => `${a.so}:${a.q}`).join(", ")}`);
