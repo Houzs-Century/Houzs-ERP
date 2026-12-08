@@ -160,7 +160,7 @@ export { AFTER_DO_LINE_NOT_SETTLED };
 const SO_LINE_READ =
   'item_code, item_group, description, description2, uom, qty, unit_price_sen, discount_sen, unit_cost_sen, variants, ' +
   'remark, line_delivery_date, line_delivery_date_overridden, gap_inches, divan_height_inches, divan_price_sen, ' +
-  'leg_height_inches, leg_price_sen, custom_specials, line_suffix, special_order_price_sen, m3_milli';
+  'leg_height_inches, leg_price_sen, custom_specials, line_suffix, special_order_price_sen';
 
 export type SoLineShape = Record<string, unknown> & {
   item_code: string | null; item_group: string | null; description: string | null; description2: string | null;
