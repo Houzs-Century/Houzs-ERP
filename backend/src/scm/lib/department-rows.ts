@@ -23,7 +23,9 @@
 //      storekeeper, procurement → Operation (owner 2026-11-19: 这两个是operation吧);
 //      sales, salesperson, promoter → Sales; showroom → Showroom; anything else G&A;
 //   4. an Other Debtor recharge goes by its words: LOGISTICS / TRANSPORT CHARGES →
-//      Logistics (the Logistics P&L counts them), OPERATION / WAREHOUSE CHARGES →
+//      Logistics (the Logistics P&L counts them), a SETUP & DISMANTLE charge →
+//      Logistics, in its Setup & dismantle branch where the company has one (owner
+//      2026-12-08: 「放 Setup & dismantle」), OPERATION / WAREHOUSE CHARGES →
 //      Operation, the warehouse billed back too (its rent, HELPER WAGES, STOREKEEPER
 //      MANAGEMENT);
 //   5. otherwise the account's Department column; an expense account with none is
@@ -250,6 +252,13 @@ export function opIncomeOf(text: string | null | undefined): OpIncome | null {
 export const isTransportRecharge = (text: string | null | undefined): boolean =>
   /^\s*(LOGISTICS?|TRANSPORT(ATION)?)\s+(CHARGES?|FEES?|INCOME)\b/i.test(String(text ?? ''));
 
+/** A recharge for setting up and dismantling fairs — "FAIR SETUP & DISMANTLE NOV'2026": both
+    words, either order. */
+export const isSetupDismantleRecharge = (text: string | null | undefined): boolean => {
+  const s = String(text ?? '');
+  return /\bSET[\s-]*UP\b/i.test(s) && /\bDISMANTL(E|ES|ED|ING)\b/i.test(s);
+};
+
 
 export type DeptAccount = ChartAccount & { department_row?: string | null; section?: string | null };
 
@@ -308,7 +317,7 @@ export function lineHome(a: DeptAccount | undefined, notes: string | null | unde
     return n === 'ga' ? { dept: 'ga', team: null } : { dept: n };
   }
   if (kind.recharge) {
-    if (isTransportRecharge(notes)) return { dept: 'logistics' };
+    if (isTransportRecharge(notes) || isSetupDismantleRecharge(notes)) return { dept: 'logistics' };
     const income = opIncomeOf(notes);
     if (income) return { dept: 'operation', row: null, region: regionNamed(notes), income };
   }

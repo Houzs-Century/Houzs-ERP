@@ -252,18 +252,20 @@ describe('GET /departments/all — the Overall P&L\'s rows, a column per departm
 
 describe('Setup & dismantle and merchandise (owner 2026-11-25: 1% for the setup and dismantle transport, never the booth setup)', () => {
   /* Houzs keeps its charge accounts: merchandise 2% in place of the terminal charges, the fair transport for Setup & dismantle. */
-  const fairs = () => world({
+  const fairs = (more: { accounts: Row[]; ledger: Row[] } | null) => world({
     accounts: [
       ...ACCOUNTS.map((r) => ({ ...r })),
       account('503-0000', 'SERVICE INCOME', 'SALES'),
       account('900-T009', 'TERMINAL INTEREST CHARGES', 'EXPENSES', { department_row: 'exhibition' }),
       account('900-T031', 'TRANSPORT FAIR (KL, SLG, MLK, JHR, OTHERS)', 'EXPENSES', { department_row: 'exhibition' }),
+      ...(more?.accounts ?? []),
     ],
     v_gl_entries: [
       ...LEDGER.map((r) => ({ ...r })),
       gl('503-0000', 0, 200_000, { account_type: 'INCOME' }),
       gl('900-T009', 7_000, 0, { account_name: 'TERMINAL INTEREST CHARGES' }),
       gl('900-T031', 30_000, 0, { notes: 'LORRY TO KL FAIR - SETUP' }),
+      ...(more?.ledger ?? []),
     ],
     acc_department_settings: [{
       company_id: CO, ga_share_bp: 500, operation_income_bp: 700, plan: HOUZS_PLAN,
@@ -280,7 +282,7 @@ describe('Setup & dismantle and merchandise (owner 2026-11-25: 1% for the setup 
   });
 
   test('Performance: the rates of the sales excluding service; merchandise in place of the terminal charges; the fair transport Setup & dismantle\'s', async () => {
-    const h = harness(fairs());
+    const h = harness(fairs(null));
     expect((await h.get('/departments/plan')).body.branches).toEqual([{ key: 'setupDismantle', label: 'Setup & dismantle', under: 'logistics' }]);
     const d = (await h.get(`/departments/dept?d=exhibition${SEP_AND}`)).body;
     expect(d.perMonth[0]).toMatchObject({ salesSen: 2_600_000, baseSen: 2_500_000, betweenSen: -(125_000 + 175_000 + 25_000) });
@@ -311,7 +313,7 @@ describe('Setup & dismantle and merchandise (owner 2026-11-25: 1% for the setup 
   });
 
   test('Actual: the terminal charges as booked, the service income out of the base; the Total is the Overall P&L', async () => {
-    const h = harness(fairs());
+    const h = harness(fairs(null));
     const d = (await h.get(`/departments/dept?d=exhibition&dbasis=actual${SEP_AND}`)).body;
     expect(d.perMonth[0]).toMatchObject({ salesSen: 5_200_000, baseSen: 5_000_000, betweenSen: -(250_000 + 350_000 + 50_000), expensesSen: 400_000 + 20_000 + 7_000 });
     expect(leaf(d.tree.expenses, '900-T009').amountSen).toBe(7_000);
@@ -321,6 +323,21 @@ describe('Setup & dismantle and merchandise (owner 2026-11-25: 1% for the setup 
     expect(ga.perMonth[0]).toMatchObject({ baseSen: 5_000_000, betweenSen: 250_000 });
     expect(ga.betweenRows.map((r: any) => [r.id, r.payer, r.payee, r.bp])).toEqual([['charge:ga', 'exhibition', 'ga', 500]]);
     expectTotalIsOverall((await h.get(`/departments/all?dbasis=actual${SEP_AND}`)).body, (await h.get('/accounting/reports/pnl?from=2026-09-01&to=2026-09-30')).body);
+  });
+
+  test("a bill for setup and dismantle is Setup & dismantle's other income, its line opens there and nowhere else (owner 2026-12-08: 「放 Setup & dismantle」)", async () => {
+    const h = harness(fairs({
+      accounts: [account('590-0000', 'TRANSPORT INCOME', 'OTHER INCOMES')],
+      ledger: [gl('590-0000', 0, 15_000, { account_type: 'INCOME', notes: "FAIR SETUP & DISMANTLE SEP'26" })],
+    }));
+    const sd = (await h.get(`/departments/dept?d=setupDismantle&dbasis=actual${SEP_AND}`)).body;
+    expect(leaf(sd.tree.otherIncome, '590-0000').cells).toEqual({ '2026-09': 15_000 });
+    const opened = (d: string) => h.get(`/departments/lines?view=dept&d=${d}&block=otherIncome&dbasis=actual&keys=590-0000${SEP_AND}`);
+    expect((await opened('setupDismantle')).body.lines.map((l: any) => [l.text, l.dept, l.sen])).toEqual([["FAIR SETUP & DISMANTLE SEP'26", 'setupDismantle', 15_000]]);
+    for (const d of ['logistics', 'ga']) expect((await opened(d)).body.lines, d).toEqual([]);
+    const all = (await h.get(`/departments/all?dbasis=actual${SEP_AND}`)).body;
+    expect(leaf(all.blocks.otherIncome, '590-0000').cells).toEqual({ setupDismantle: 15_000, total: 15_000 });
+    expectTotalIsOverall(all, (await h.get('/accounting/reports/pnl?from=2026-09-01&to=2026-09-30')).body);
   });
 
   test('a company with no Setup & dismantle has no such page', async () => {

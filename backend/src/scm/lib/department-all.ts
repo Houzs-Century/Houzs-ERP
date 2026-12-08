@@ -84,7 +84,7 @@ export function buildAllView(input: {
     if (block === 'costOfSales' && input.stock) {
       for (const st of input.stock.lines) {
         const cur = lines.get(st.code) ?? { code: st.code, name: st.name, cells: {} };
-        for (const col of input.columns) put(cur.cells, col, columnPart(col, block, st.code, st.cells, input.moved));
+        for (const col of input.columns) put(cur.cells, col, columnPart(col, block, st, input.moved));
         lines.set(st.code, cur);
       }
     }
