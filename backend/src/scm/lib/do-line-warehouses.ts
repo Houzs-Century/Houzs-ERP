@@ -4,6 +4,8 @@
    point of that signature; see inventory-movements.ts defaultWarehouseId. */
 import { defaultWarehouseId } from './inventory-movements';
 import { UUID_CHUNK } from './paginate-all';
+import { loadLoanExits } from './loan-warehouse';
+import { DO_SHIPPED_STATES } from '../shared/do-shipped-states';
 
 export async function resolveDoLineWarehouses(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- unchanged from delivery-orders-mfg.ts: the PostgREST-shaped client has no honest type until schema.pg.ts covers the SCM tables.
@@ -29,17 +31,20 @@ export async function resolveDoLineWarehousesForDos<T extends { id: string; so_i
     .map((it) => it.so_item_id ?? null)
     .filter((x): x is string => !!x))];
   const soWh = new Map<string, string | null>();
+  const soItem = new Map<string, { item_code: string }>();
   for (let i = 0; i < soItemIds.length; i += UUID_CHUNK) {
     const { data: soRows, error } = await sb.from('mfg_sales_order_items')
-      .select('id, warehouse_id').in('id', soItemIds.slice(i, i + UUID_CHUNK));
+      .select('id, warehouse_id, item_code').in('id', soItemIds.slice(i, i + UUID_CHUNK));
     if (error) {
       // eslint-disable-next-line no-console
       console.error('[do-warehouse] SO-line warehouse read failed; every line falls back to the DO header:', error.message);
     }
-    for (const r of (soRows ?? []) as Array<{ id: string; warehouse_id: string | null }>) {
+    for (const r of (soRows ?? []) as Array<{ id: string; warehouse_id: string | null; item_code: string | null }>) {
       soWh.set(r.id, r.warehouse_id ?? null);
+      if (r.item_code) soItem.set(r.id, { item_code: r.item_code });
     }
   }
+  const loanExit = await loadLoanExits(sb, soItem, DO_SHIPPED_STATES);
   const defaults = new Map<number | undefined, Promise<string | null>>();
   const defaultOf = (companyId: number | undefined): Promise<string | null> => {
     const hit = defaults.get(companyId);
@@ -51,8 +56,9 @@ export async function resolveDoLineWarehousesForDos<T extends { id: string; so_i
   for (const it of items) {
     const head = headerOf(it);
     const fallback = head.warehouseId ?? (await defaultOf(head.companyId));
+    const fromLoan = it.so_item_id ? (loanExit.get(it.so_item_id) ?? null) : null;
     const fromSo = it.so_item_id ? (soWh.get(it.so_item_id) ?? null) : null;
-    out.set(it.id, fromSo ?? fallback);
+    out.set(it.id, fromLoan ?? fromSo ?? fallback);
   }
   return out;
 }

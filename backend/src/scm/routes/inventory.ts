@@ -290,7 +290,7 @@ export const listInventoryHandler = async (c: any) => {
 
   const { data: whs } = await scopeToCompany(sb.from('warehouses')
     .select('id, code, name, is_consignment')
-    .or('is_active.eq.true,is_consignment.eq.true'), c);
+    .or('is_active.eq.true,is_consignment.eq.true,type.eq.loan'), c);
   return c.json({ balances: data ?? [], warehouses: whs ?? [] });
 };
 
