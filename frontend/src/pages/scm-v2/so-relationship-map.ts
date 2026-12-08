@@ -108,6 +108,8 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
   // purchase_invoices); the chain just never showed them.
   const poNodes = useMemo(() => flowNodesOf(flow.data, 'po'), [flow.data]);
   const piNodes = useMemo(() => flowNodesOf(flow.data, 'pi'), [flow.data]);
+  const loanerNodes = useMemo(() => flowNodesOf(flow.data, 'cdo'), [flow.data]);
+  const canOpenCn = can('scm.access') || pageAccess('scm.consignment.notes') !== 'none';
   const returns: AmendmentChip[] = useMemo(
     () => flowNodesOf(flow.data, 'dr').map((n) => ({ id: n.id, label: n.label, status: n.status })),
     [flow.data],
@@ -192,6 +194,14 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
               : 'Tap to view all',
         state: doNodes.length > 0 ? 'done' : 'pending',
       },
+      ...(loanerNodes.length > 0
+        ? [{
+          type: 'Loaner out',
+          doc: loanerNodes.length === 1 ? loanerNodes[0]!.label : `${loanerNodes.length} consignment notes`,
+          meta: !canOpenCn ? 'Consignment Note' : loanerNodes.length === 1 ? 'Tap to open' : 'Tap to list',
+          state: 'done' as const,
+        }]
+        : []),
       {
         type: 'Sales Invoice',
         doc:
@@ -268,7 +278,7 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
         state: piNodes.length > 0 ? 'done' : 'pending',
       },
     ];
-  }, [salesOrder, poRef, doNodes, siNodes, grnNodes, poNodes, piNodes, candidatePos, canOpenGrn, canOpenPo, canOpenPi]);
+  }, [salesOrder, poRef, doNodes, siNodes, grnNodes, poNodes, piNodes, loanerNodes, candidatePos, canOpenGrn, canOpenPo, canOpenPi, canOpenCn]);
 
   const onNodeClick = useCallback(
     (n: ChainNode): boolean => {
@@ -281,6 +291,22 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
           title: 'Delivered on more than one DO',
           intro: 'This order shipped across several Delivery Orders. Pick one to open it.',
           docs: doNodes.map((d) => ({ id: d.id, label: d.label, sub: d.status, to: `/scm/delivery-orders/${d.id}` })),
+        });
+        return false;
+      }
+      if (n.type === 'Loaner out' && loanerNodes.length > 0) {
+        if (!canOpenCn) {
+          void notify({ title: 'Consignment Notes are not open to you', body: `Goods are on loan to this customer on ${loanerNodes.map((x) => x.label).join(', ')}. Ask an admin for access to open it.` });
+          return false;
+        }
+        if (loanerNodes.length === 1) {
+          openDoc(`/scm/consignment-notes/${loanerNodes[0]!.id}`);
+          return true;
+        }
+        openChoice({
+          title: 'On loan on more than one Consignment Note',
+          intro: 'Goods for this order are on loan across several Consignment Notes. Pick one to open it.',
+          docs: loanerNodes.map((d) => ({ id: d.id, label: d.label, sub: d.status, to: `/scm/consignment-notes/${d.id}` })),
         });
         return false;
       }
@@ -377,7 +403,7 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
       }
       return false;
     },
-    [openDoc, notify, openChoice, showCustomerPo, salesOrder?.doc_no, doNodes, siNodes, grnNodes, poNodes, piNodes, candidatePos, canOpenGrn, canOpenPo, canOpenPi],
+    [openDoc, notify, openChoice, showCustomerPo, salesOrder?.doc_no, doNodes, siNodes, grnNodes, poNodes, piNodes, loanerNodes, candidatePos, canOpenGrn, canOpenPo, canOpenPi, canOpenCn],
   );
 
   const pairing = useMemo<{ kind: PairingKind } | null>(

@@ -54,6 +54,7 @@ import { readFailure } from '../lib/read-failure';
 import { tracePoGoods, type PoGoodsWhere } from '../lib/po-goods-trace';
 import { loadDoIdsFromGrnLots, loadDoIdsFromLots, loadStockPaths, type StockPath, type StockPathRead } from '../lib/doc-flow-stock-paths';
 import { loadNodeFacts } from '../lib/doc-flow-node-facts';
+import { loanerLinksForDoc, loanerLinksForSos, type LoanerLink } from '../lib/loaner-so-link';
 
 export const documentFlow = new Hono<{ Bindings: Env; Variables: Variables }>();
 documentFlow.use('*', supabaseAuth);
@@ -63,7 +64,7 @@ type NodeType =
   | 'cso' | 'cdo' | 'cdr' | 'pco' | 'pcr' | 'pcrn'
   | 'st' | 'sa' | 'opening';
 type EdgeKind = 'full' | 'partial' | 'value' | 'payment';
-type EdgeLinkage = 'chain' | 'provenance' | 'shipped' | 'reserved' | 'lot';
+type EdgeLinkage = 'chain' | 'provenance' | 'shipped' | 'reserved' | 'lot' | 'loaner';
 
 const CONSIGNMENT_TYPES: NodeType[] = ['cso', 'cdo', 'cdr', 'pco', 'pcr', 'pcrn'];
 
@@ -532,6 +533,20 @@ documentFlow.get('/candidate-pos/:soDocNo', async (c) => {
   return c.json({ candidates });
 });
 
+/** PURE. Adds each loaner CN / CO line's document and the SO it serves to the
+ *  graph, joined SO -> CN (or CO) with linkage 'loaner' (owner 2026-12-07). */
+export function foldLoanerLinks(nodes: Map<string, FlowNode>, edges: FlowEdge[], links: readonly LoanerLink[]): void {
+  for (const l of links) {
+    if (!l.soDocNo) continue;
+    const soKey = keyOf('so', l.soDocNo);
+    if (!nodes.has(soKey)) nodes.set(soKey, { key: soKey, type: 'so', id: l.soDocNo, label: l.soDocNo, status: null, isAnchor: false });
+    const docType: NodeType = l.kind === 'cn' ? 'cdo' : 'cso';
+    const docKey = keyOf(docType, l.docId);
+    if (!nodes.has(docKey)) nodes.set(docKey, { key: docKey, type: docType, id: l.docId, label: l.docNo, status: l.docStatus, isAnchor: false });
+    if (!edges.some((e) => e.from === soKey && e.to === docKey && e.linkage === 'loaner')) edges.push({ from: soKey, to: docKey, kind: 'full', linkage: 'loaner' });
+  }
+}
+
 export type FlowStockPath = StockPath & { doLabel: string };
 
 const STEP_NODE: Partial<Record<StockPath['steps'][number]['type'], NodeType>> = { po: 'po', grn: 'grn', pco: 'pco', pcr: 'pcr', sa: 'sa', st: 'st' };
@@ -631,6 +646,16 @@ documentFlow.get('/:type/:id', async (c) => {
 
   if (CONSIGNMENT_TYPES.includes(type)) {
     const flow = await buildConsignmentFlow(sb, c, type, id, cid ?? null, readIn);
+    if (cid != null && (type === 'cso' || type === 'cdo' || type === 'cdr')) {
+      const graph = new Map(flow.nodes.map((n) => [n.key, n]));
+      const reads = await Promise.all([
+        ...flow.nodes.filter((n) => n.type === 'cdo').map((n) => loanerLinksForDoc(sb, cid, 'cn', n.id)),
+        ...flow.nodes.filter((n) => n.type === 'cso').map((n) => loanerLinksForDoc(sb, cid, 'co', n.id)),
+      ]);
+      if (reads.some((r) => !r.ok)) degraded.push('loaner links');
+      foldLoanerLinks(graph, flow.edges, reads.flatMap((r) => (r.ok ? r.rows : [])));
+      return c.json({ ...flow, nodes: await withFacts([...graph.values()]), degraded });
+    }
     return c.json({ ...flow, nodes: await withFacts(flow.nodes as FlowNode[]), degraded });
   }
 
@@ -1218,6 +1243,11 @@ documentFlow.get('/:type/:id', async (c) => {
     }
   }
 
+  if (cid != null) {
+    const loan = await loanerLinksForSos(sb, cid, rootSos);
+    if (loan.ok) foldLoanerLinks(nodes, edges, loan.rows);
+    else degraded.push('loaner links');
+  }
   const lotAnchor = await addLotAnchor();
   if ('error' in lotAnchor) return c.json(readFailure('document_flow', lotAnchor.error), 500);
   const stockPaths = [...lotAnchor.paths, ...(await attachStockPaths(PURCHASE_ANCHORS.has(type) ? goodsAnchor?.poId ?? null : null))];

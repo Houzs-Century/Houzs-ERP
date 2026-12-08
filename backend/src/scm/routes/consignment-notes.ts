@@ -1,4 +1,5 @@
 
+import { soItemIdsOfOrderLines, withServedSoLine } from '../lib/loaner-so-link';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -615,7 +616,9 @@ consignmentNotes.post('/', async (c) => {
       sb, 'consignment_sales_order_items',
       items.map((it: Record<string, unknown>) => (it.soItemId ?? it.consignmentSoItemId) as string | undefined),
     activeCompanyId(c) ?? null);
-    const rows = items.map((it) => buildItemRow(h.id, it, sourceCostByOrderItem));
+    const servesByOrderItem = await soItemIdsOfOrderLines(sb, activeCompanyId(c) ?? null,
+      items.map((it: Record<string, unknown>) => (it.soItemId ?? it.consignmentSoItemId) as string | undefined));
+    const rows = items.map((it) => withServedSoLine(buildItemRow(h.id, it, sourceCostByOrderItem), servesByOrderItem));
     const { error: iErr } = await sb.from('consignment_delivery_order_items').insert(stampCompany(rows, c));
     if (iErr) { await sb.from('consignment_delivery_orders').delete().eq('id', h.id); return c.json({ error: 'items_insert_failed', reason: iErr.message }, 500); }
     await recomputeTotals(sb, h.id);
