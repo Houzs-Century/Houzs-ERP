@@ -6,11 +6,13 @@ import { describe, expect, test, vi } from 'vitest';
 const source = vi.hoisted(() => ({ lines: [] as unknown[] }));
 const sold = vi.hoisted(() => ({ data: undefined as unknown }));
 const convertMutate = vi.hoisted(() => vi.fn());
+const assigned = vi.hoisted(() => ({ rows: [] as unknown[] }));
 vi.mock('../lib/consignment-sold-queries', async (orig) => ({
   ...(await orig<typeof import('../lib/consignment-sold-queries')>()),
   useConsignmentSource: () => ({ data: { lines: source.lines } }),
   usePcDocSold: () => ({ data: sold.data, error: null }),
   useConvertSoldToPi: () => ({ mutate: convertMutate, isPending: false }),
+  usePcReceiveAssigned: () => ({ data: { assigned: assigned.rows } }),
 }));
 
 import { ConsignmentSoldList, ConsignmentSourceCard } from './ConsignmentSourceCard';
@@ -47,6 +49,16 @@ describe('ConsignmentSoldList (phone)', () => {
     expect(box.textContent).toContain('received 5 · sold 2 · returned 1 · with us 2');
     expect(box.textContent).toContain('BF x2 · Supplier invoiced');
     expect(box.textContent).toContain('HC-SO-1 · HC-DO-1 · C · HC-PI-1');
+  });
+});
+
+describe('Assigned to (phone)', () => {
+  test('an unsold receive line names the sales order its goods are assigned to', () => {
+    sold.data = { lines: [{ itemCode: 'REGAL-(K)', received: 1, sold: 0, returnedToSupplier: 0, withUs: 1, receiveItemId: 'pcr4-l1', pcOrderItemId: 'x' }], soldTo: [] };
+    assigned.rows = [{ receiveItemId: 'pcr4-l1', soDocNo: '2990-SO-2612-005', soItemId: 's', qty: 1 }];
+    wrap(<ConsignmentSoldList kind="receive" id="r-1" />);
+    expect(screen.getByTestId('pcr-line-assigned').textContent).toBe('Assigned to 2990-SO-2612-005');
+    assigned.rows = [];
   });
 });
 

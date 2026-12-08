@@ -62,9 +62,12 @@ export type BucketTrace = { pos: string[]; adjQty: number };
 export type ReadySourceChip = {
   po: string | null;
   qty: number;
-  kind: 'po' | 'adjustment';
+  /** po / adjustment as before; consignment = a PC Receive's goods (`doc` is the PCR);
+   *  stock = goods with no PO or stock-in document, standing in `warehouse`. */
+  kind: 'po' | 'adjustment' | 'consignment' | 'stock';
   doc?: string | null;
   label?: string | null;
+  warehouse?: string | null;
 };
 
 const NO_PO_STOCK_IN = new Set(['ADJUSTMENT', 'STOCK_TAKE']);
@@ -654,47 +657,189 @@ export function unionSoLineChips(
   return out;
 }
 
-export function projectReadyFifo(
-  claims: Array<{ soItemId: string; stockQty: number }>,
-  lots: Array<{ qty: number; po: string | null; adjustment: boolean; doc?: string | null; label?: string | null }>,
-): Map<string, ReadySourceChip[]> {
-  const out = new Map<string, ReadySourceChip[]>();
+/** One open lot as the READY projection sees it. `consignment` = the lot traces
+ *  back to a PC Receive (`doc` is the PCR number): the supplier's goods, never a PO
+ *  even though the lot carries the PC Order number as its batch. A lot with no PO,
+ *  no stock-in document and no PC Receive is plain stock in `warehouse`. */
+export type ReadyLot = {
+  qty: number;
+  po: string | null;
+  adjustment: boolean;
+  doc?: string | null;
+  label?: string | null;
+  consignment?: boolean;
+  warehouse?: string | null;
+};
+
+/** PURE. Walk the claims in queue order over the lots in FIFO order: which claim
+ *  takes how much of which lot. The ONE rule both the SO line Source and the PC
+ *  Receive "Assigned to" read, so they can never disagree. */
+export function assignReadyLots(
+  claims: ReadonlyArray<{ stockQty: number }>,
+  lotQtys: readonly number[],
+): Array<{ claimIdx: number; lotIdx: number; qty: number }> {
+  const out: Array<{ claimIdx: number; lotIdx: number; qty: number }> = [];
   let lotIdx = 0;
   let lotUsed = 0;
-  for (const claim of claims) {
+  claims.forEach((claim, claimIdx) => {
     let need = Math.max(0, Math.floor(claim.stockQty));
-    const chips = new Map<string, ReadySourceChip>();
-    while (need > 0 && lotIdx < lots.length) {
-      const lot = lots[lotIdx];
-      if (!lot) break;
-      const avail = Math.max(0, Math.floor(lot.qty) - lotUsed);
+    while (need > 0 && lotIdx < lotQtys.length) {
+      const size = Math.floor(lotQtys[lotIdx] ?? 0);
+      const avail = Math.max(0, size - lotUsed);
       if (avail <= 0) { lotIdx += 1; lotUsed = 0; continue; }
       const take = Math.min(avail, need);
       need -= take;
       lotUsed += take;
-      if (lot.po || lot.adjustment) {
-        const key = lot.po ?? `::adj::${lot.label ?? ''}::${lot.doc ?? ''}`;
-        const cur = chips.get(key);
-        if (cur) cur.qty += take;
-        else if (lot.po) chips.set(key, { po: lot.po, qty: take, kind: 'po' });
-        else chips.set(key, { po: null, qty: take, kind: 'adjustment', ...(lot.doc ? { doc: lot.doc } : {}), ...(lot.label ? { label: lot.label } : {}) });
-      }
-      if (lotUsed >= Math.floor(lot.qty)) { lotIdx += 1; lotUsed = 0; }
+      out.push({ claimIdx, lotIdx, qty: take });
+      if (lotUsed >= size) { lotIdx += 1; lotUsed = 0; }
     }
-    if (chips.size > 0) {
-      const arr = [...chips.values()].sort((a, b) =>
-        (a.po ?? '￿').localeCompare(b.po ?? '￿', undefined, { numeric: true }));
-      const prev = out.get(claim.soItemId);
-      if (prev) {
-        for (const ch of arr) {
-          const hit = prev.find((p) => p.po === ch.po && p.kind === ch.kind && (p.doc ?? null) === (ch.doc ?? null) && (p.label ?? null) === (ch.label ?? null));
-          if (hit) hit.qty += ch.qty;
-          else prev.push(ch);
+  });
+  return out;
+}
+
+function readyChipOf(lot: ReadyLot): { key: string; chip: Omit<ReadySourceChip, 'qty'> } {
+  if (lot.consignment && lot.doc) return { key: `::pcr::${lot.doc}`, chip: { po: null, kind: 'consignment', doc: lot.doc } };
+  if (lot.po) return { key: lot.po, chip: { po: lot.po, kind: 'po' } };
+  if (lot.adjustment) {
+    return {
+      key: `::adj::${lot.label ?? ''}::${lot.doc ?? ''}`,
+      chip: { po: null, kind: 'adjustment', ...(lot.doc ? { doc: lot.doc } : {}), ...(lot.label ? { label: lot.label } : {}) },
+    };
+  }
+  return { key: `::stock::${lot.warehouse ?? ''}`, chip: { po: null, kind: 'stock', warehouse: lot.warehouse ?? null } };
+}
+
+export function projectReadyFifo(
+  claims: Array<{ soItemId: string; stockQty: number }>,
+  lots: ReadyLot[],
+): Map<string, ReadySourceChip[]> {
+  const perClaim = new Map<number, Map<string, ReadySourceChip>>();
+  for (const a of assignReadyLots(claims, lots.map((l) => l.qty))) {
+    const lot = lots[a.lotIdx];
+    if (!lot) continue;
+    const chips = perClaim.get(a.claimIdx) ?? perClaim.set(a.claimIdx, new Map()).get(a.claimIdx)!;
+    const { key, chip } = readyChipOf(lot);
+    const cur = chips.get(key);
+    if (cur) cur.qty += a.qty;
+    else chips.set(key, { ...chip, qty: a.qty });
+  }
+  const out = new Map<string, ReadySourceChip[]>();
+  claims.forEach((claim, claimIdx) => {
+    const chips = perClaim.get(claimIdx);
+    if (!chips || chips.size === 0) return;
+    const arr = [...chips.values()].sort((a, b) =>
+      (a.po ?? '￿').localeCompare(b.po ?? '￿', undefined, { numeric: true }));
+    const prev = out.get(claim.soItemId);
+    if (!prev) { out.set(claim.soItemId, arr); return; }
+    for (const ch of arr) {
+      const hit = prev.find((p) => p.po === ch.po && p.kind === ch.kind && (p.doc ?? null) === (ch.doc ?? null)
+        && (p.label ?? null) === (ch.label ?? null) && (p.warehouse ?? null) === (ch.warehouse ?? null));
+      if (hit) hit.qty += ch.qty;
+      else prev.push(ch);
+    }
+  });
+  return out;
+}
+
+type ReadyBucketLot = ReadyLot & { lotId: string; originDocType: string | null; originDocNo: string | null };
+type ReadyBucket = {
+  warehouseId: string;
+  itemCode: string;
+  variantKey: string;
+  claims: Array<{ soItemId: string; soDocNo: string; stockQty: number }>;
+  lots: ReadyBucketLot[];
+};
+
+async function loadReadyBuckets(
+  sb: any,
+  companyId: number | null,
+  mrp: MrpResult,
+  keep: (claims: ReadonlyArray<{ soItemId: string }>, itemCode: string) => boolean,
+): Promise<ReadyBucket[]> {
+  const picked: Array<Omit<ReadyBucket, 'lots'> & { warehouseName: string | null }> = [];
+  for (const sku of mrp.skus) {
+    if (!sku.warehouseId) continue;
+    const claims = sku.lines
+      .filter((l) => l.stockQty > 0)
+      .map((l) => ({ soItemId: l.soItemId, soDocNo: l.soDocNo, stockQty: l.stockQty }));
+    if (claims.length === 0 || !keep(claims, sku.itemCode)) continue;
+    picked.push({
+      warehouseId: sku.warehouseId, itemCode: sku.itemCode, variantKey: sku.variantKey, claims,
+      warehouseName: sku.warehouseCode ?? sku.warehouseName ?? null,
+    });
+  }
+  if (picked.length === 0) return [];
+
+  const codes = [...new Set(picked.map((b) => b.itemCode))];
+  const whIds = [...new Set(picked.map((b) => b.warehouseId))];
+  type LotRow = {
+    id: string; warehouse_id: string; item_code: string; variant_key: string | null;
+    qty_remaining: number | null; batch_no: string | null;
+    source_doc_type: string | null; source_doc_id: string | null; source_doc_no: string | null;
+    received_at: string | null;
+  };
+  const lots: LotRow[] = [];
+  for (let i = 0; i < codes.length; i += CHUNK) {
+    let q = pgrestIn(sb.from('inventory_lots')
+      .select('id, warehouse_id, item_code, variant_key, qty_remaining, batch_no, source_doc_type, source_doc_id, source_doc_no, received_at'), 'item_code', codes.slice(i, i + CHUNK))
+      .in('warehouse_id', whIds)
+      .gt('qty_remaining', 0)
+      .order('received_at', { ascending: true })
+      .order('id', { ascending: true });
+    if (companyId != null) q = q.eq('company_id', companyId);
+    const { data, error } = await q;
+    if (error) {
+      // eslint-disable-next-line no-console
+      console.error('[source-po-trace] inventory_lots read failed:', (error as { message?: unknown }).message ?? error);
+    }
+    for (const l of (data ?? []) as LotRow[]) lots.push(l);
+  }
+  if (lots.length === 0) return [];
+
+  const grnIds = lots
+    .filter((l) => !l.batch_no && (l.source_doc_type ?? '').toUpperCase() === 'GRN' && l.source_doc_id)
+    .map((l) => l.source_doc_id as string);
+  const poByGrn = await poNumbersByGrnId(sb, grnIds);
+  const origins: Map<string, LotOrigin> = companyId == null ? new Map() : await loadLotOrigins(sb, companyId, lots.map((l) => ({
+    id: l.id, item_code: l.item_code, variant_key: l.variant_key, batch_no: l.batch_no,
+    source_doc_type: l.source_doc_type, source_doc_id: l.source_doc_id, source_doc_no: l.source_doc_no,
+  })));
+
+  const lotsByBucket = new Map<string, LotRow[]>();
+  for (const l of lots) {
+    const k = `${l.warehouse_id}::${l.item_code}::${l.variant_key ?? ''}`;
+    const arr = lotsByBucket.get(k) ?? [];
+    arr.push(l);
+    lotsByBucket.set(k, arr);
+  }
+
+  const out: ReadyBucket[] = [];
+  for (const b of picked) {
+    const bucketLots = lotsByBucket.get(`${b.warehouseId}::${b.itemCode}::${b.variantKey}`) ?? [];
+    if (bucketLots.length === 0) continue;
+    out.push({
+      warehouseId: b.warehouseId, itemCode: b.itemCode, variantKey: b.variantKey, claims: b.claims,
+      lots: bucketLots.map((l): ReadyBucketLot => {
+        const o = origins.get(l.id);
+        const base = { lotId: l.id, qty: Number(l.qty_remaining ?? 0), warehouse: b.warehouseName, originDocType: o?.docType ?? null, originDocNo: o?.docNo ?? null };
+        if ((o?.docType ?? '').toUpperCase() === 'PC_RECEIVE' && o?.docNo) {
+          return { ...base, po: null, adjustment: false, consignment: true, doc: o.docNo };
         }
-      } else {
-        out.set(claim.soItemId, arr);
-      }
-    }
+        const label = o ? adjustmentLabelOf(o) : null;
+        if (o && label) return { ...base, po: null, adjustment: true, doc: o.docLineRef ?? o.docNo, label };
+        const srcType = (l.source_doc_type ?? '').toUpperCase();
+        const po = poOfBatch(l.batch_no)
+          ?? (!l.batch_no && srcType === 'GRN' && l.source_doc_id ? (poByGrn.get(l.source_doc_id) ?? null) : null);
+        const docBatch = docBatchKind(l.batch_no) ? l.batch_no : null;
+        const adjustment = !po && (NO_PO_STOCK_IN.has(srcType) || docBatch != null);
+        return {
+          ...base,
+          po,
+          adjustment,
+          doc: adjustment ? (o?.docLineRef ?? docBatch ?? (NO_PO_STOCK_IN.has(srcType) ? l.source_doc_no : null)) : null,
+        };
+      }),
+    });
   }
   return out;
 }
@@ -728,102 +873,49 @@ export async function soLineReadySourcePos(
   if (!mrp) return out;
 
   try {
-    type Bucket = {
-      warehouseId: string | null;
-      itemCode: string;
-      variantKey: string;
-      claims: Array<{ soItemId: string; stockQty: number }>;
-    };
-    const buckets: Bucket[] = [];
-    for (const sku of mrp.skus) {
-      let ours = false;
-      const claims: Array<{ soItemId: string; stockQty: number }> = [];
-      for (const l of sku.lines) {
-        if (!(l.stockQty > 0)) continue;
-        claims.push({ soItemId: l.soItemId, stockQty: l.stockQty });
-        if (wanted.has(l.soItemId)) ours = true;
-      }
-      if (ours && claims.length > 0) {
-        buckets.push({ warehouseId: sku.warehouseId, itemCode: sku.itemCode, variantKey: sku.variantKey, claims });
-      }
-    }
-    if (buckets.length === 0) return out;
-
-    const codes = [...new Set(buckets.map((b) => b.itemCode))];
-    const whIds = [...new Set(buckets.map((b) => b.warehouseId).filter((x): x is string => Boolean(x)))];
-    if (whIds.length === 0) return out;
-    type LotRow = {
-      id: string; warehouse_id: string; item_code: string; variant_key: string | null;
-      qty_remaining: number | null; batch_no: string | null;
-      source_doc_type: string | null; source_doc_id: string | null; source_doc_no: string | null;
-      received_at: string | null;
-    };
-    const lots: LotRow[] = [];
-    for (let i = 0; i < codes.length; i += CHUNK) {
-      let q = pgrestIn(sb.from('inventory_lots')
-        .select('id, warehouse_id, item_code, variant_key, qty_remaining, batch_no, source_doc_type, source_doc_id, source_doc_no, received_at'), 'item_code', codes.slice(i, i + CHUNK))
-        .in('warehouse_id', whIds)
-        .gt('qty_remaining', 0)
-        .order('received_at', { ascending: true })
-        .order('id', { ascending: true });
-      if (companyId != null) q = q.eq('company_id', companyId);
-      const { data, error } = await q;
-      if (error) {
-        // eslint-disable-next-line no-console
-        console.error('[source-po-trace] inventory_lots read failed:', (error as { message?: unknown }).message ?? error);
-      }
-      for (const l of (data ?? []) as LotRow[]) lots.push(l);
-    }
-    if (lots.length === 0) return out;
-
-    const nullBatch = lots.filter((l) => !l.batch_no);
-    const grnIds = nullBatch
-      .filter((l) => (l.source_doc_type ?? '').toUpperCase() === 'GRN' && l.source_doc_id)
-      .map((l) => l.source_doc_id as string);
-    const poByGrn = await poNumbersByGrnId(sb, grnIds);
-    const origins: Map<string, LotOrigin> = companyId == null ? new Map() : await loadLotOrigins(sb, companyId, lots.map((l) => ({
-      id: l.id, item_code: l.item_code, variant_key: l.variant_key, batch_no: l.batch_no,
-      source_doc_type: l.source_doc_type, source_doc_id: l.source_doc_id, source_doc_no: l.source_doc_no,
-    })));
-
-    const lotsByBucket = new Map<string, LotRow[]>();
-    for (const l of lots) {
-      const k = `${l.warehouse_id}::${l.item_code}::${l.variant_key ?? ''}`;
-      const arr = lotsByBucket.get(k) ?? [];
-      arr.push(l);
-      lotsByBucket.set(k, arr);
-    }
-
+    const buckets = await loadReadyBuckets(sb, companyId, mrp, (claims) => claims.some((c) => wanted.has(c.soItemId)));
     for (const b of buckets) {
-      if (!b.warehouseId) continue;
-      const bucketLots = lotsByBucket.get(`${b.warehouseId}::${b.itemCode}::${b.variantKey}`) ?? [];
-      if (bucketLots.length === 0) continue;
-      const projected = projectReadyFifo(
-        b.claims,
-        bucketLots.map((l) => {
-          const o = origins.get(l.id);
-          const label = o ? adjustmentLabelOf(o) : null;
-          if (o && label) return { qty: Number(l.qty_remaining ?? 0), po: null, adjustment: true, doc: o.docLineRef ?? o.docNo, label };
-          const srcType = (l.source_doc_type ?? '').toUpperCase();
-          const po = poOfBatch(l.batch_no)
-            ?? (!l.batch_no && srcType === 'GRN' && l.source_doc_id ? (poByGrn.get(l.source_doc_id) ?? null) : null);
-          const docBatch = docBatchKind(l.batch_no) ? l.batch_no : null;
-          const adjustment = !po && (NO_PO_STOCK_IN.has(srcType) || docBatch != null);
-          return {
-            qty: Number(l.qty_remaining ?? 0),
-            po,
-            adjustment,
-            doc: adjustment ? (o?.docLineRef ?? docBatch ?? (NO_PO_STOCK_IN.has(srcType) ? l.source_doc_no : null)) : null,
-          };
-        }),
-      );
-      for (const [soItemId, chips] of projected.entries()) {
+      for (const [soItemId, chips] of projectReadyFifo(b.claims, b.lots).entries()) {
         if (!wanted.has(soItemId)) continue;
         if (!out.has(soItemId)) out.set(soItemId, chips);
       }
     }
   } catch { }
   return out;
+}
+
+/** One sales order line a PC Receive's goods are assigned to before its DO posts. */
+export type PcReceiveAssignment = { itemCode: string; variantKey: string; soDocNo: string; soItemId: string; qty: number };
+
+/** Which sales order lines would take this PC Receive's goods if their DOs posted now:
+ *  the SAME projection as the SO line Source (assignReadyLots), read from the lot
+ *  side. Lots moved on by stock transfer still count (their origin is walked back). */
+export async function pcReceiveAssignedSos(
+  sb: any,
+  companyId: number | null,
+  mrp: MrpResult | null,
+  receive: { receiveNumber: string; itemCodes: readonly string[] },
+): Promise<PcReceiveAssignment[]> {
+  if (!mrp || companyId == null || receive.itemCodes.length === 0) return [];
+  const codes = new Set(receive.itemCodes);
+  try {
+    const buckets = await loadReadyBuckets(sb, companyId, mrp, (_claims, itemCode) => codes.has(itemCode));
+    const acc = new Map<string, PcReceiveAssignment>();
+    for (const b of buckets) {
+      for (const a of assignReadyLots(b.claims, b.lots.map((l) => l.qty))) {
+        const lot = b.lots[a.lotIdx];
+        const claim = b.claims[a.claimIdx];
+        if (!lot || !claim || !lot.consignment || lot.doc !== receive.receiveNumber) continue;
+        const k = `${claim.soItemId}::${b.variantKey}`;
+        const cur = acc.get(k);
+        if (cur) cur.qty += a.qty;
+        else acc.set(k, { itemCode: b.itemCode, variantKey: b.variantKey, soDocNo: claim.soDocNo, soItemId: claim.soItemId, qty: a.qty });
+      }
+    }
+    return [...acc.values()].sort((x, y) => x.soDocNo.localeCompare(y.soDocNo, undefined, { numeric: true }));
+  } catch {
+    return [];
+  }
 }
 
 export type PoDeliveredLedger = {

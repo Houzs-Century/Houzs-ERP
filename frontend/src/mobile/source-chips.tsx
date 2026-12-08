@@ -4,6 +4,7 @@ import { formatDate } from "../lib/utils";
 import { bindingChipOf, type BindingKindValue } from "../lib/bindingKind";
 import { chainText, chainsNameNoPoSource, displayChains, DOC_MOBILE_MODULE, type ChainPart, type DisplayChain, type SourceChain } from "../lib/sourceChain";
 import type { FlowNav } from "./relationship-map-model";
+import { BOUGHT_FOR_NOT_USED, isPlaceChip, placeChipText, placeChipTitle } from "../lib/soLineSource";
 
 const rowStyle: CSSProperties = {
   flexBasis: "100%", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 4,
@@ -159,14 +160,17 @@ export function SourcePosRowMobile({
   etas,
   chains,
   nav,
+  boughtNotUsed = false,
 }: {
   pos: string[];
+  /** The bound PO(s) in `pos` do not supply this READY line: they wear "Bought for, not used". */
+  boughtNotUsed?: boolean;
   adj?: boolean;
   etas?: Record<string, string>;
   /** Owner 2026-12-02: the document chain behind the goods; replaces the bare PO chips and "STOCK ADJ". */
   chains?: SourceChain[];
   nav?: FlowNav;
-  ready?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null; label?: string | null }>;
+  ready?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" | "consignment" | "stock"; warehouse?: string | null; doc?: string | null; label?: string | null }>;
   raised?: string[];
   label?: string;
   incoming?: { po: string; eta: string | null } | null;
@@ -175,11 +179,12 @@ export function SourcePosRowMobile({
   const readyPo = (ready ?? []).filter((r) => r.kind === "po" && r.po && !pos.includes(r.po));
   const raisedPo = (raised ?? []).filter((n) => n && !pos.includes(n) && !readyPo.some((r) => r.po === n));
   const readyDoc = (ready ?? []).filter((r) => r.kind === "adjustment" && r.doc);
+  const readyPlace = (ready ?? []).filter(isPlaceChip);
   const boundRowKeepsOwnPoChips = etas !== undefined;
   const chainRows = (chains?.length ?? 0) > 0 ? displayChains(boundRowKeepsOwnPoChips ? [] : pos, chains) : [];
   const posChips = boundRowKeepsOwnPoChips || chainRows.length === 0 ? pos : [];
   const anyAdj = (Boolean(adj) && !chainsNameNoPoSource(chains)) || (ready ?? []).some((r) => r.kind === "adjustment" && !r.doc);
-  if (pos.length === 0 && chainRows.length === 0 && readyPo.length === 0 && readyDoc.length === 0 && raisedPo.length === 0 && !anyAdj && !incoming) {
+  if (pos.length === 0 && chainRows.length === 0 && readyPo.length === 0 && readyDoc.length === 0 && readyPlace.length === 0 && raisedPo.length === 0 && !anyAdj && !incoming) {
     if (!showEmpty) return null;
     return (
       <div style={rowStyle}>
@@ -192,7 +197,18 @@ export function SourcePosRowMobile({
   return (
     <div style={rowStyle}>
       <span style={eyebrowStyle}>{label}</span>
-      {posChips.map((po) => (
+      {readyPlace.map((r) => (
+        <span key={`p-${r.kind}-${r.doc ?? r.warehouse ?? ""}`} data-testid="so-source-place" style={floatingChip} title={placeChipTitle(r)}>
+          {placeChipText(r)}
+          {r.qty > 1 ? ` x${r.qty}` : ""}
+        </span>
+      ))}
+      {posChips.map((po) => boughtNotUsed ? (
+        <span key={`s-${po}`} data-testid="so-source-bought-not-used" style={mutedChip} title="This order's purchase order for the line. The line is READY from other goods, so this PO does not supply it.">
+          {po}
+          <span style={{ fontWeight: 400 }}>{` · ${BOUGHT_FOR_NOT_USED}`}</span>
+        </span>
+      ) : (
         <span key={`s-${po}`} style={solidChip} title="The shipped goods physically came from this purchase order's batch.">
           {po}
           {etas?.[po] ? ` · ETA ${etas[po]}` : ""}
