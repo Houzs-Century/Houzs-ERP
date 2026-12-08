@@ -259,6 +259,15 @@ export function grnPrintChain(r: GrnChainRow): PrintChain {
 }
 
 /** A Purchase Consignment Receive prints itself; its rows carry no related-document ids. */
+export type PcoChainRow = {
+  id: string;
+  pc_number: string;
+};
+
+export function pcOrderPrintChain(r: PcoChainRow): PrintChain {
+  return merge(target("pco", r.pc_number, r.id), []);
+}
+
 export type PcrChainRow = {
   id: string;
   receive_number: string;
