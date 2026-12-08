@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { fmtDateOrDash } from '@2990s/shared';
 import { convertToLink, transferToLabel } from '../../../lib/convertScope';
-import { CONSIGNMENT_SOLD_STATUS_LABEL, useConsignmentSource, useConvertSoldToPi, usePcDocSold } from '../lib/consignment-sold-queries';
+import { CONSIGNMENT_SOLD_STATUS_LABEL, assignedText, useConsignmentSource, useConvertSoldToPi, usePcDocSold, usePcReceiveAssigned } from '../lib/consignment-sold-queries';
 
 /** Lines of a Delivery Order (or every DO of a Sales Order) that shipped supplier consignment stock, with the PC Receive each came from. Renders nothing when there are none. */
 export function ConsignmentSourceCard({ kind, id }: { kind: 'do' | 'so'; id: string | null }) {
@@ -35,6 +35,7 @@ export function ConsignmentSourceCard({ kind, id }: { kind: 'do' | 'so'; id: str
 /** Phone view of a PC Order / PC Receive: per line received / sold / returned / still with us, and who each sold unit went to. */
 export function ConsignmentSoldList({ kind, id }: { kind: 'order' | 'receive'; id: string | null }) {
   const q = usePcDocSold(kind, id);
+  const assignedQ = usePcReceiveAssigned(kind === 'receive' ? id : null);
   const convert = useConvertSoldToPi();
   const navigate = useNavigate();
   const [created, setCreated] = useState<string | null>(null);
@@ -50,6 +51,11 @@ export function ConsignmentSoldList({ kind, id }: { kind: 'order' | 'receive'; i
           <li key={l.receiveItemId ?? l.pcOrderItemId ?? l.itemCode}>
             <span className="font-semibold text-ink">{l.itemCode}</span>
             <span className="text-ink-secondary"> · received {l.received} · sold {l.sold} · returned {l.returnedToSupplier} · with us {l.withUs}</span>
+            {l.sold === 0 && l.receiveItemId && assignedText((assignedQ.data?.assigned ?? []).filter((a) => a.receiveItemId === l.receiveItemId)) && (
+              <span className="block text-ink-secondary" data-testid="pcr-line-assigned">
+                {assignedText((assignedQ.data?.assigned ?? []).filter((a) => a.receiveItemId === l.receiveItemId))}
+              </span>
+            )}
           </li>
         ))}
       </ul>
