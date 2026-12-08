@@ -317,7 +317,7 @@ export async function loadLoanExits(
   const soIds = [...new Set(soItemIds)];
   if (soIds.length === 0) return none;
   const fail = (what: string, message: string) => {
-    // eslint-disable-next-line no-console
+    // eslint-disable-next-line no-console -- a failed read must not block the ship; the log is the only trace
     console.error(`[loan-exit] ${what} read failed; the lines ship from their own warehouse:`, message);
     return none;
   };
