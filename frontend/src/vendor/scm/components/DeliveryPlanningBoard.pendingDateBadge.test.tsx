@@ -11,14 +11,10 @@ import { vi } from "vitest";
 import { DeliveryPlanningBoard, type DeliveryPlanningBoardProps } from "./DeliveryPlanningBoard";
 import type { PlanningOrder } from "../lib/delivery-planning-queries";
 
-// The grid lives below the badge and drags in 40 column renderers; it is not what
-// this test is about, so replace it with an inert stub.
 vi.mock("../../../components/DataGridCompat", () => ({
   DataGridCompat: () => <div data-testid="grid" />,
 }));
 
-// Inert shapes for the board's internal data/mutation hooks so it mounts with no
-// network. Factories inline their own stub (vi.mock is hoisted above top-level consts).
 vi.mock("./ConfirmDialog", () => ({ useConfirm: () => async () => true }));
 vi.mock("./NotifyDialog", () => ({ useNotify: () => async () => {} }));
 vi.mock("../../../hooks/useStaffLookup", () => ({ useStaffLookup: () => ({ nameOf: () => null }) }));
@@ -46,8 +42,6 @@ vi.mock("../lib/delivery-planning-queries", async (importOriginal) => ({
 
 const order = (o: Partial<PlanningOrder>): PlanningOrder => o as unknown as PlanningOrder;
 
-// A leg that still needs a date (PENDING_SCHEDULE + arrangement_stage PENDING_DATE)
-// is what the badge counts; an OVERDUE leg gives the Overdue tab something to be on.
 const NEEDS_DATE = order({ row_type: "assr", delivery_state: "PENDING_SCHEDULE", arrangement_stage: "PENDING_DATE" });
 const OVERDUE = order({ row_type: "assr", delivery_state: "OVERDUE", arrangement_stage: null });
 
@@ -88,7 +82,6 @@ describe("Pending-date badge on every tab (G3, owner 2026-12-08)", () => {
   test("clicking it jumps to Pending Schedule, where it is no longer the jump button", () => {
     render(<Harness initialState="OVERDUE" orders={[OVERDUE, NEEDS_DATE]} />);
     fireEvent.click(badge()!);
-    // On Pending Schedule the same count shows as a plain sub-line (a div), not a button.
     expect(badge()).toBeNull();
     expect(screen.getByText(/Date arranged/)).toBeTruthy();
   });
