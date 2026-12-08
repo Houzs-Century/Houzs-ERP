@@ -4,7 +4,7 @@ import { activeCompanySql, requireActiveCompanyId, scopeToCompany } from '../lib
 import { loadEventsBetween, type EventRow } from '../lib/event-tags';
 import { suggestEvents } from '../lib/event-match';
 import { todayMyt } from '../lib/my-time';
-import { extractOneBill, matchSupplier, normalizeVendor, BILL_IMAGE_MIMES, BILL_MODEL, MAX_BILLS_PER_CALL, MAX_FILES_PER_BILL, MAX_BILL_FILE_BYTES } from '../../acc/bill-extract';
+import { extractOneBill, normalizeVendor, pickSupplierForRead, regNoParts, BILL_IMAGE_MIMES, BILL_MODEL, MAX_BILLS_PER_CALL, MAX_FILES_PER_BILL, MAX_BILL_FILE_BYTES } from '../../acc/bill-extract';
 import { requestAiTag } from '../../services/aiUsage';
 import { toBase64 } from '../lib/scan-ocr';
 import { scanTimer } from '../lib/scan-timing';
@@ -63,16 +63,17 @@ export const extractBillsHandler = async (c: any) => {
   timer.mark('upload');
   const sb = c.get('supabase');
   const { data: supRaw, error: supErr } = await scopeToCompany(
-    sb.from('suppliers').select('id, code, name').eq('status', 'ACTIVE'), c,
+    sb.from('suppliers').select('id, code, name, business_reg_no, registration_no').eq('status', 'ACTIVE'), c,
   );
   if (supErr) return c.json({ error: 'load_failed', reason: supErr.message }, 500);
-  const suppliers = (supRaw ?? []) as Array<{ id: string; code: string | null; name: string }>;
+  const suppliers = ((supRaw ?? []) as Array<{ id: string; code: string | null; name: string; business_reg_no: string | null; registration_no: string | null }>)
+    .map((s) => ({ id: s.id, code: s.code, name: s.name, regNos: [...regNoParts(s.business_reg_no), ...regNoParts(s.registration_no)] }));
 
   const { data: memRaw, error: memErr } = await scopeToCompany(
-    sb.from('acc_vendor_memory').select('vendor_key, payee_name, debit_account_code, purpose, times_seen'), c,
+    sb.from('acc_vendor_memory').select('vendor_key, payee_name, debit_account_code, purpose, times_seen, supplier_id'), c,
   );
   if (memErr) return c.json({ error: 'load_failed', reason: memErr.message }, 500);
-  type MemRow = { vendor_key: string; payee_name: string | null; debit_account_code: string | null; purpose: string | null; times_seen: number };
+  type MemRow = { vendor_key: string; payee_name: string | null; debit_account_code: string | null; purpose: string | null; times_seen: number; supplier_id: string | null };
   const memByKey = new Map(((memRaw ?? []) as MemRow[]).map((m) => [m.vendor_key, m]));
   const memoryFor = (vendorName: string | null, matchedName: string | null): MemRow | null => {
     for (const raw of [vendorName, matchedName]) {
@@ -115,7 +116,8 @@ export const extractBillsHandler = async (c: any) => {
 
   const out = read.map((r, i) => {
     if (!r.ok) return { index: i, ok: false, reason: r.reason };
-    const match = matchSupplier(r.extraction.vendorName, suppliers);
+    const printedMem = memByKey.get(normalizeVendor(r.extraction.vendorName ?? ''));
+    const match = pickSupplierForRead(r.extraction, suppliers, printedMem?.supplier_id ?? null);
     const mem = memoryFor(r.extraction.vendorName, match?.supplier.name ?? null);
     return {
       index: i, ok: true, extraction: r.extraction,

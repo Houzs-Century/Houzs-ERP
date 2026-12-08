@@ -5,6 +5,7 @@ import {
   bucketDeltas,
   bucketKeyOf,
   writtenOffUnitCostSen,
+  foreignBatchError,
 } from './stock-adjustment-doc';
 
 const row = (item_code: string, qty: number, variant_key = '', batch_no: string | null = null) =>
@@ -93,5 +94,21 @@ describe('writtenOffUnitCostSen', () => {
     ];
     expect(writtenOffUnitCostSen(moved, bucketKeyOf(row('A', 0)))).toBe(1750);
     expect(writtenOffUnitCostSen(moved, bucketKeyOf(row('C', 0)))).toBe(0);
+  });
+});
+
+describe('foreignBatchError', () => {
+  const prefixes = ['HC-', '2990-'];
+  const line = (batch_no: string | null, qty = 1) => ({ item_code: 'CH-1', batch_no, qty });
+  it('refuses another company PO number on an increase line', () => {
+    expect(foreignBatchError([line('2990-PO-2611-005')], 'HC-', prefixes)).toMatch(/another company/);
+    expect(foreignBatchError([line('hc-po-2610-118')], '2990-', prefixes)).toMatch(/another company/);
+    expect(foreignBatchError([line('2990-GRN-2611-001')], 'HC-', prefixes)).toMatch(/another company/);
+  });
+  it('accepts this company PO number, a free label and a decrease line', () => {
+    expect(foreignBatchError([line('HC-PO-2610-118')], 'HC-', prefixes)).toBeNull();
+    expect(foreignBatchError([line('PO-SAD-001'), line('LOT 4'), line(null)], 'HC-', prefixes)).toBeNull();
+    expect(foreignBatchError([line('2990-PO-2611-005', -1)], 'HC-', prefixes)).toBeNull();
+    expect(foreignBatchError([line('2990-SA-2611-005')], 'HC-', prefixes)).toBeNull();
   });
 });

@@ -1,14 +1,22 @@
 /* A monthly cost nothing is recorded for yet, shown at last month's amount (owner
    2026-12-02: 「如果没有amount的话可以自动拿上个月的amount吗？像hookka这样」, then
-   「要，11 月也补」): the running month AND the month before it, made-up figures. */
+   「要，11 月也补」): the running month AND the month before it, made-up figures; payroll team by
+   team (owner 2026-12-07: 「要，照这样做」, after four advance vouchers had switched off a month's
+   salaries). */
 import { describe, expect, test } from 'vitest';
 import {
-  copiedLineOf, copiedMonthOf, estimateLines, estimateMonths, isEstimateLine, lastDayOf, lookbackStart, monthBefore, monthSumsOf, monthsShownIn,
-  recurringEstimates, withCopiesOf,
+  copiedLineOf, copiedMonthOf, estimateLines, estimateMonths, estimatesByAccount, isEstimateLine, lastDayOf, lookbackStart, monthBefore, monthSumsOf,
+  monthsShownIn, recurringEstimates, teamSumsOf, withCopiesOf, type Estimate, type TeamSums,
 } from '../src/acc/expense-estimates';
+import { payTeamKey } from '../src/scm/lib/department-rows';
 
 const months = (byMonth: Record<string, Record<string, number>>) =>
   new Map(Object.entries(byMonth).map(([ym, codes]) => [ym, new Map(Object.entries(codes))]));
+
+const NO_TEAMS: TeamSums = new Map();
+const teamMonths = (byMonth: Record<string, Record<string, Record<string, number>>>): TeamSums =>
+  new Map(Object.entries(byMonth).map(([ym, codes]) => [ym, new Map(Object.entries(codes).map(([code, teams]) => [code, new Map(Object.entries(teams))]))]));
+const whole = (code: string, ym: string, sen: number, fromYm: string): Estimate => ({ code, team: null, ym, sen, fromYm, partly: false, release: null });
 
 const SALARY = '900-S100';
 const RENT = '900-R044';
@@ -45,15 +53,15 @@ describe('recurringEstimates', () => {
   test('a cost in each of the three months before, nothing this month: last month\'s amount', () => {
     const out = recurringEstimates({
       sums: months({ '2026-08': { [SALARY]: 20_000 }, '2026-09': { [SALARY]: 25_000 }, '2026-10': { [SALARY]: 29_000 } }),
-      months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: null,
+      teams: NO_TEAMS, months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: null,
     });
-    expect(out).toEqual([{ code: SALARY, ym: '2026-11', sen: 29_000, fromYm: '2026-10' }]);
+    expect(out).toEqual([whole(SALARY, '2026-11', 29_000, '2026-10')]);
   });
 
-  test('anything recorded this month replaces the estimate, even part of it', () => {
+  test('on an account not paid by team, anything recorded this month replaces the estimate, even part of it', () => {
     const out = recurringEstimates({
       sums: months({ '2026-08': { [SALARY]: 20_000 }, '2026-09': { [SALARY]: 25_000 }, '2026-10': { [SALARY]: 29_000 }, '2026-11': { [SALARY]: 5_000 } }),
-      months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: null,
+      teams: NO_TEAMS, months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: null,
     });
     expect(out).toEqual([]);
   });
@@ -65,7 +73,7 @@ describe('recurringEstimates', () => {
         '2026-09': { [RENT]: 700, [SALES]: 1_000 },
         '2026-10': { [SALARY]: 29_000, [RENT]: 900, [SALES]: 1_000 },
       }),
-      months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: null,
+      teams: NO_TEAMS, months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: null,
     });
     expect(out).toEqual([]);
   });
@@ -73,28 +81,28 @@ describe('recurringEstimates', () => {
   test('the running month carries the month before as shown, its estimate included', () => {
     const out = recurringEstimates({
       sums: months({ '2026-08': { [SALARY]: 20_000 }, '2026-09': { [SALARY]: 25_000 }, '2026-10': { [SALARY]: 29_000 } }),
-      months: ['2026-11', '2026-12'], expenseCodes: EXPENSES, booksStartYm: null,
+      teams: NO_TEAMS, months: ['2026-11', '2026-12'], expenseCodes: EXPENSES, booksStartYm: null,
     });
     expect(out).toEqual([
-      { code: SALARY, ym: '2026-11', sen: 29_000, fromYm: '2026-10' },
-      { code: SALARY, ym: '2026-12', sen: 29_000, fromYm: '2026-11' },
+      whole(SALARY, '2026-11', 29_000, '2026-10'),
+      whole(SALARY, '2026-12', 29_000, '2026-11'),
     ]);
   });
 
   test('once the month before is keyed, the running month reads its real figure', () => {
     const out = recurringEstimates({
       sums: months({ '2026-09': { [RENT]: 700 }, '2026-10': { [RENT]: 900 }, '2026-11': { [RENT]: 1_100 }, '2026-08': { [RENT]: 600 } }),
-      months: ['2026-11', '2026-12'], expenseCodes: EXPENSES, booksStartYm: null,
+      teams: NO_TEAMS, months: ['2026-11', '2026-12'], expenseCodes: EXPENSES, booksStartYm: null,
     });
-    expect(out).toEqual([{ code: RENT, ym: '2026-12', sen: 1_100, fromYm: '2026-11' }]);
+    expect(out).toEqual([whole(RENT, '2026-12', 1_100, '2026-11')]);
   });
 
   test('books that started less than three months before count every month since the start', () => {
     const sums = months({ '2026-08': {}, '2026-09': { [SALARY]: 22_800 }, '2026-10': { [SALARY]: 24_000 } });
-    expect(recurringEstimates({ sums, months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: '2026-09' }))
-      .toEqual([{ code: SALARY, ym: '2026-11', sen: 24_000, fromYm: '2026-10' }]);
-    expect(recurringEstimates({ sums, months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: null })).toEqual([]);
-    expect(recurringEstimates({ sums, months: ['2026-09'], expenseCodes: EXPENSES, booksStartYm: '2026-09' })).toEqual([]);
+    expect(recurringEstimates({ sums, teams: NO_TEAMS, months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: '2026-09' }))
+      .toEqual([whole(SALARY, '2026-11', 24_000, '2026-10')]);
+    expect(recurringEstimates({ sums, teams: NO_TEAMS, months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: null })).toEqual([]);
+    expect(recurringEstimates({ sums, teams: NO_TEAMS, months: ['2026-09'], expenseCodes: EXPENSES, booksStartYm: '2026-09' })).toEqual([]);
   });
 });
 
@@ -113,9 +121,9 @@ describe('monthSumsOf', () => {
 });
 
 describe('an estimate read line by line (the Department P&L)', () => {
-  const nov = { code: SALARY, ym: '2026-11', sen: 29_000, fromYm: '2026-10' };
-  const decOfNov = { code: SALARY, ym: '2026-12', sen: 29_000, fromYm: '2026-11' };
-  const rentDec = { code: RENT, ym: '2026-12', sen: 1_100, fromYm: '2026-11' };
+  const nov = whole(SALARY, '2026-11', 29_000, '2026-10');
+  const decOfNov = whole(SALARY, '2026-12', 29_000, '2026-11');
+  const rentDec = whole(RENT, '2026-12', 1_100, '2026-11');
   const all = [nov, decOfNov, rentDec];
 
   test("the month it copies: the month it reads, or that month's own estimate's", () => {
@@ -133,7 +141,7 @@ describe('an estimate read line by line (the Department P&L)', () => {
       line('d', RENT, '2026-11-30', 1_100, 'RENT NOV'),
       line('e', SALES, '2026-10-31', 5_000, 'SALES'),
     ];
-    const out = estimateLines({ estimates: [nov, decOfNov, rentDec], all, copied });
+    const out = estimateLines({ estimates: [nov, decOfNov, rentDec], all, copied, teamOf: () => null });
     expect(out.map((l) => [l.lineId, l.day, l.debitSen, l.notes])).toEqual([
       ['est:2026-11:a', '2026-11-30', 20_000, 'FINANCE - SALARY - OCT2026'],
       ['est:2026-11:b', '2026-11-30', 9_000, 'WAREHOUSE OPERATIONS SALARY - OCT26'],
@@ -151,5 +159,97 @@ describe('an estimate read line by line (the Department P&L)', () => {
     expect(copiedLineOf('g42')).toBeNull();
     expect([...withCopiesOf(new Map([['g42', 6]]), [{ lineId: 'est:2026-11:g42' }, { lineId: 'est:2026-11:g43' }, { lineId: 'g44' }])])
       .toEqual([['g42', 6], ['est:2026-11:g42', 6]]);
+  });
+});
+
+describe('payroll, team by team (owner 2026-12-07: 要，照这样做)', () => {
+  const WH = 'operation:manpower_operation';
+  const FIN = 'ga:FINANCE';
+  const HR = 'ga:HR';
+  const teamOf = (code: string, notes: string | null) => (code === SALARY ? payTeamKey(notes) : null);
+  const team = (t: string, ym: string, sen: number, fromYm: string, partly: boolean): Estimate => ({ code: SALARY, team: t, ym, sen, fromYm, partly, release: null });
+  const SUMS = { '2026-09': { [SALARY]: 29_000 }, '2026-10': { [SALARY]: 30_500 } };
+  const TEAMS = { '2026-09': { [SALARY]: { [WH]: 9_000, [FIN]: 20_000 } }, '2026-10': { [SALARY]: { [WH]: 9_500, [FIN]: 20_000, [HR]: 1_000 } } };
+
+  test('an advance recorded this month leaves every other team at last month\'s amount; a one-off team and the advance itself are not estimated', () => {
+    const out = recurringEstimates({
+      sums: months({ ...SUMS, '2026-11': { [SALARY]: 1_200 } }),
+      teams: teamMonths({ ...TEAMS, '2026-11': { [SALARY]: { '': 1_200 } } }),
+      months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: '2026-09',
+    });
+    expect(out).toEqual([team(WH, '2026-11', 9_500, '2026-10', true), team(FIN, '2026-11', 20_000, '2026-10', true)]);
+    expect(estimatesByAccount(out)).toEqual([{ code: SALARY, ym: '2026-11', sen: 29_500, fromYm: '2026-10', partly: true, release: null }]);
+  });
+
+  test('the running month reads each team as shown: carried on where it was estimated, left alone where it is recorded', () => {
+    const out = recurringEstimates({
+      sums: months({ ...SUMS, '2026-11': { [SALARY]: 1_200 }, '2026-12': { [SALARY]: 21_000 } }),
+      teams: teamMonths({ ...TEAMS, '2026-11': { [SALARY]: { '': 1_200 } }, '2026-12': { [SALARY]: { [FIN]: 21_000 } } }),
+      months: ['2026-11', '2026-12'], expenseCodes: EXPENSES, booksStartYm: '2026-09',
+    });
+    const decWh = team(WH, '2026-12', 9_500, '2026-11', true);
+    expect(out).toEqual([team(WH, '2026-11', 9_500, '2026-10', true), team(FIN, '2026-11', 20_000, '2026-10', true), decWh]);
+    expect(copiedMonthOf(out, decWh)).toBe('2026-10');
+  });
+
+  test('nothing recorded: the whole account at last month\'s amount as before, one estimate per team adding up to it', () => {
+    const out = recurringEstimates({
+      sums: months(SUMS), teams: teamMonths(TEAMS), months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: '2026-09',
+    });
+    expect(out).toEqual([team(WH, '2026-11', 9_500, '2026-10', false), team(FIN, '2026-11', 20_000, '2026-10', false), team(HR, '2026-11', 1_000, '2026-10', false)]);
+    expect(estimatesByAccount(out)).toEqual([{ code: SALARY, ym: '2026-11', sen: 30_500, fromYm: '2026-10', partly: false, release: null }]);
+  });
+
+  test('every team recorded: nothing is estimated', () => {
+    const out = recurringEstimates({
+      sums: months({ ...SUMS, '2026-11': { [SALARY]: 30_000 } }),
+      teams: teamMonths({ ...TEAMS, '2026-11': { [SALARY]: { [WH]: 9_600, [FIN]: 20_400 } } }),
+      months: ['2026-11'], expenseCodes: EXPENSES, booksStartYm: '2026-09',
+    });
+    expect(out).toEqual([]);
+  });
+
+  test('the ledger folded by team: the payroll accounts only, as the books count them', () => {
+    const row = (code: string, date: string, dr: number, notes: string, over: Record<string, unknown> = {}) =>
+      ({ account_code: code, entry_date: date, debit_sen: dr, credit_sen: 0, notes, posted: true, reversed: false, reversed_by_je: null, ...over });
+    const teams = teamSumsOf([
+      row(SALARY, '2026-10-31', 9_500, "WAREHOUSE OPERATIONS SALARY - OCT'26"),
+      row(SALARY, '2026-10-31', 500, "WAREHOUSE OPERATION PG SALARY - OCT'26"),
+      row(SALARY, '2026-10-31', 20_000, 'FINANCE - SALARY - OCT2026'),
+      row(SALARY, '2026-10-20', 1_200, 'STAFF ADVANCED PAYMENT'),
+      row(SALARY, '2026-10-21', 7_000, 'FINANCE - SALARY - OCT2026', { posted: false }),
+      row(RENT, '2026-10-01', 900, 'FINANCE OFFICE RENT'),
+    ], teamOf);
+    expect([...(teams.get('2026-10')?.get(SALARY) ?? [])]).toEqual([[WH, 10_000], [FIN, 20_000], ['', 1_200]]);
+    expect(teams.get('2026-10')?.has(RENT)).toBe(false);
+  });
+
+  test("a team's estimate copies that team's lines of the month it copies, and no other's", () => {
+    const line = (lineId: string, day: string, debitSen: number, notes: string) => ({ lineId, accountCode: SALARY, day, debitSen, creditSen: 0, notes });
+    const all = [team(WH, '2026-11', 9_500, '2026-10', true), team(FIN, '2026-11', 20_000, '2026-10', true), team(WH, '2026-12', 9_500, '2026-11', true)];
+    const out = estimateLines({
+      estimates: all, all, teamOf,
+      copied: [
+        line('a', '2026-10-31', 20_000, 'FINANCE - SALARY - OCT2026'),
+        line('b', '2026-10-31', 9_500, "WAREHOUSE OPERATIONS SALARY - OCT'26"),
+        line('h', '2026-10-02', 1_000, "HR SALARY ADJUSTMENT - AUG'26"),
+        line('n', '2026-11-20', 1_200, 'STAFF ADVANCED PAYMENT'),
+      ],
+    });
+    expect(out.map((l) => [l.lineId, l.day, l.debitSen])).toEqual([
+      ['est:2026-11:b', '2026-11-30', 9_500],
+      ['est:2026-11:a', '2026-11-30', 20_000],
+      ['est:2026-12:b', '2026-12-31', 9_500],
+    ]);
+  });
+
+  test("a payroll line's team: the region left out, each of Logistics' two teams its own, '' when none is named", () => {
+    expect(payTeamKey("OPERATION STOREKEEPER PG SALARY - SEPT'26")).toBe(payTeamKey("OPERATION STOREKEEPER SALARY - OCT'26"));
+    expect(payTeamKey("OPERATION DELIVERY SALARY - OCT'26")).toBe('logistics:DELIVERY');
+    expect(payTeamKey("OPERATION HELPER EPF - OCT'26")).toBe('logistics:HELPER');
+    expect(payTeamKey("LOGISTIC (ADMIN) SALARY - OCT'26")).toBe('operation:manpower_logistic');
+    expect(payTeamKey("OTHERS EPF -  OCT'26")).toBe('ga:OTHER');
+    expect(payTeamKey('ADVANCE & SALARY NOV 2026')).toBe('');
+    expect(payTeamKey(null)).toBe('');
   });
 });

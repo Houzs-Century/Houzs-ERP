@@ -9,10 +9,11 @@
    - two buckets often differ only at the END of their label, which a closed
      select cuts off, so the picked bucket is also printed in full below it. */
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import styles from './SalesOrderDetail.module.css';
+import lineStyles from './StockTransferNew.module.css';
 
 const LONG = 'fabriccode=pc151-01|gap=12"|divanheight=10"|special=hb fully covered instead of divan';
 
@@ -73,6 +74,8 @@ const assertLayout = () => {
   expect(document.querySelectorAll(`td > .${styles.actionsCell}`).length).toBeGreaterThan(0);
 };
 
+afterEach(() => { window.localStorage.clear(); vi.restoreAllMocks(); });
+
 describe('stock line tables', () => {
   test('Stock Transfer: own widths, actions inside the cell, picked bucket shown in full', () => {
     draw(<StockTransferNew />);
@@ -82,12 +85,71 @@ describe('stock line tables', () => {
     fireEvent.change(screen.getByPlaceholderText('Type code…'), { target: { value: '1025-(SS)' } });
     const bucket = Array.from(document.querySelectorAll('tbody select'))[0] as HTMLSelectElement;
     fireEvent.change(bucket, { target: { value: LONG } });
-    expect(screen.getByText('fabriccode pc151-01 · gap 12" · divanheight 10" · special hb fully covered instead of divan'))
+    expect(screen.getByText('Fabric PC151-01 · Gap 12" · Divan height 10" · Special orders HB FULLY COVERED INSTEAD OF DIVAN'))
       .toBeTruthy();
+  });
+
+  test('Stock Transfer: header fields and line controls share one line (owner 2026-12-07)', () => {
+    draw(<StockTransferNew />);
+    const toLabel = screen.getByText('To Warehouse *');
+    expect(toLabel.querySelector('svg')!.classList.contains(lineStyles.inlineIcon!)).toBe(true);
+    expect(toLabel.closest(`.${lineStyles.headerGrid}`)).toBeTruthy();
+    const table = document.querySelector('table')!;
+    expect(table.classList.contains(lineStyles.aligned!)).toBe(true);
+    const cells = Array.from(table.querySelectorAll('tbody tr:first-child > td'));
+    expect(cells[2]!.classList.contains(lineStyles.textCell!)).toBe(true);
+    expect(cells[6]!.querySelector(`.${lineStyles.actionCell}`)).toBeTruthy();
+  });
+
+  test('Stock Transfer: default widths, kept widths applied, a drag is kept, Reset clears it', () => {
+    const colWidths = () => Array.from(document.querySelectorAll<HTMLElement>('table col')).map((c) => c.style.width);
+    draw(<StockTransferNew />);
+    expect(colWidths()).toEqual(['200px', '', '90px', '90px', '170px', '260px', '40px']);
+    expect(document.querySelector('table')!.style.width).toBe('100%');
+    expect(screen.queryByText('Reset column widths')).toBeNull();
+
+    const handles = screen.getAllByTitle('Drag to resize · double-click to fit');
+    expect(handles).toHaveLength(6);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const remarks = document.querySelector<HTMLElement>('th[data-cw-cell="5"]')!;
+    vi.spyOn(remarks, 'getBoundingClientRect').mockReturnValue({ width: 260 } as DOMRect);
+    fireEvent.mouseDown(handles[5]!, { button: 0, clientX: 500 });
+    act(() => { window.dispatchEvent(new MouseEvent('mousemove', { clientX: 580 })); });
+    expect(colWidths()[5]).toBe('340px');
+    act(() => { window.dispatchEvent(new MouseEvent('mouseup')); });
+    expect(JSON.parse(window.localStorage.getItem('fin-xfer-cw') ?? 'null')).toEqual([null, null, null, null, null, 340, null]);
+
+    fireEvent.click(screen.getByText('Reset column widths'));
+    expect(window.localStorage.getItem('fin-xfer-cw')).toBeNull();
+    expect(colWidths()[5]).toBe('260px');
+  });
+
+  test('Stock Transfer: widths kept from last time are applied; all columns set means the table is their sum', () => {
+    window.localStorage.setItem('fin-xfer-cw', JSON.stringify([150, 300, null, null, null, null, null]));
+    draw(<StockTransferNew />);
+    const cols = Array.from(document.querySelectorAll<HTMLElement>('table col')).map((c) => c.style.width);
+    expect(cols).toEqual(['150px', '300px', '90px', '90px', '170px', '260px', '40px']);
+    expect(document.querySelector('table')!.style.width).toBe(`${150 + 300 + 90 + 90 + 170 + 260 + 40}px`);
+    expect(screen.getByText('Reset column widths')).toBeTruthy();
   });
 
   test('Stock Adjustment: own widths, actions inside the cell', () => {
     draw(<StockAdjustmentNew />);
     assertLayout();
+  });
+
+  test('Stock Adjustment: Unit cost and Rack have their own resizable columns, controls aligned (owner 2026-12-08)', () => {
+    draw(<StockAdjustmentNew />);
+    const heads = Array.from(document.querySelectorAll('thead th')).map((t) => t.textContent);
+    expect(heads).toEqual(['SKU *', 'Product Name', 'Qty * (±)', 'Unit cost (RM)', 'Rack', 'Reason *', 'Note', '']);
+    const cols = Array.from(document.querySelectorAll<HTMLElement>('table col')).map((c) => c.style.width);
+    expect(cols).toEqual(['200px', '', '90px', '120px', '190px', '170px', '200px', '40px']);
+    const table = document.querySelector('table')!;
+    expect(table.classList.contains(lineStyles.aligned!)).toBe(true);
+    expect(screen.getAllByTitle('Drag to resize · double-click to fit')).toHaveLength(7);
+    const cells = Array.from(table.querySelectorAll('tbody tr:first-child > td'));
+    expect(cells).toHaveLength(8);
+    expect(cells[2]!.querySelector('[aria-label^="Rack"]')).toBeNull();
+    expect(cells[7]!.querySelector(`.${lineStyles.actionCell}`)).toBeTruthy();
   });
 });

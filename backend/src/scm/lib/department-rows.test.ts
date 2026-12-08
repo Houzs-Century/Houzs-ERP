@@ -69,6 +69,20 @@ describe('recharges billed on Other Debtor bills', () => {
     expect(isTransportRecharge("LOGISTICS CHARGES - SEP'26")).toBe(true);
     expect(isTransportRecharge("OPERATION CHARGES - SEP'26")).toBe(false);
   });
+
+  test('the warehouse billed back to the companies sharing it is Warehouse income: its rent, helpers and storekeeper', () => {
+    expect(opIncomeOf("WAREHOUSE (BALAKONG) RENTAL - NOV'2026")).toBe('warehouse');
+    expect(opIncomeOf("warehouse (balakong) rental (first floor) - sept'2026")).toBe('warehouse');
+    expect(opIncomeOf("HELPER WAGES - NOV'2026")).toBe('warehouse');
+    expect(opIncomeOf("STOREKEEPER MANAGEMENT - OCT'2026")).toBe('warehouse');
+    expect(opIncomeOf("WAREHOUSE (BALAKONG) ELECTRICITY - NOV'2026")).toBeNull();
+    expect(opIncomeOf("IT salary nov'26")).toBeNull();
+    expect(opIncomeOf('ADVANCE & SALARY — HC-APV-2609-002')).toBeNull();
+    expect(lineHome(undefined, "WAREHOUSE (BALAKONG) RENTAL - NOV'2026", { payroll: false, recharge: true }))
+      .toEqual({ dept: 'operation', row: null, region: 'KL', income: 'warehouse' });
+    expect(lineHome(undefined, "HELPER WAGES - NOV'2026", { payroll: false, recharge: true }))
+      .toEqual({ dept: 'operation', row: null, region: null, income: 'warehouse' });
+  });
 });
 
 describe("the Chart of Accounts' Department column", () => {

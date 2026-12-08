@@ -42,8 +42,20 @@ describe('text', () => {
   it('contains is a substring match on the column the list shows', () => {
     expect(run({ field: 'venue', op: 'contains', value: ' IOI ' })).toEqual([['ilike', 'venue', '%IOI%']]);
     expect(run({ field: 'name', op: 'contains', value: 'tan' })).toEqual([['ilike', 'debtor_name', '%tan%']]);
-    expect(run({ field: 'state', op: 'is', value: 'Johor' })).toEqual([['ilike', 'customer_state', 'Johor']]);
+    expect(run({ field: 'city', op: 'is', value: 'Johor Bahru' })).toEqual([['ilike', 'city', 'Johor Bahru']]);
     expect(run({ field: 'salesLocation', op: 'contains', value: 'PJ' })).toEqual([['ilike', 'sales_location', '%PJ%']]);
+  });
+  it('state matches every stored spelling of the picked state (Penang = Pulau Pinang)', () => {
+    const calls = run({ field: 'state', op: 'is', value: 'Penang' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe('or');
+    const terms = String(calls[0][1]).split(',');
+    for (const want of ['PULAU PINANG', 'PENANG', 'P.PINANG', 'P. PINANG']) expect(terms).toContain(`customer_state.ilike.${want}`);
+    expect(terms.some((t) => /JOHOR|SELANGOR/.test(t))).toBe(false);
+    const contains = String(run({ field: 'state', op: 'contains', value: 'pulau pinang' })[0][1]).split(',');
+    expect(contains).toContain('customer_state.ilike.PENANG');
+    expect(contains).toContain('customer_state.ilike.%pulau pinang%');
+    expect(run({ field: 'state', op: 'is', value: 'Guangdong' })).toEqual([['or', 'customer_state.ilike.Guangdong']]);
   });
   it('reference searches both columns the Reference cell can display', () => {
     expect(run({ field: 'reference', op: 'contains', value: 'PG10(213)' }))

@@ -12,12 +12,15 @@ import { useIdempotencyKey } from '../../lib/idempotency';
 import { useMfgProducts } from '../../vendor/scm/lib/mfg-products-queries';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
+import { transferBucketOptions } from '../../vendor/scm/lib/transfer-bucket-options';
 import { LineRackSelect } from '../../vendor/scm/components/LineRackSelect';
 import {
   useCreateStockTransfer,
   type StockTransferItemInput,
 } from '../../vendor/scm/lib/stock-queries';
 import styles from './SalesOrderDetail.module.css';
+import lineStyles from './StockTransferNew.module.css';
+import { useColumnWidths, type ColumnWidthSpec } from './finance/useColumnWidths';
 import { PageHeader } from '../../components/Layout';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { ActionResultDialog } from '../../vendor/scm/components/ActionResultDialog';
@@ -43,6 +46,25 @@ const humanizeVariantKey = (k: string): string => variantKeyLabel(k, '(unclassif
 
 const UNPICKED = '__UNPICKED__';
 
+const LINE_COLUMNS: ReadonlyArray<{ label: string; right?: boolean }> = [
+  { label: 'SKU *' },
+  { label: 'Variant bucket *' },
+  { label: 'Available', right: true },
+  { label: 'Qty *', right: true },
+  { label: 'Rack at destination' },
+  { label: 'Remarks' },
+  { label: '' },
+];
+
+/** Each person's drag is kept in this browser (fin-xfer-cw) until Reset (owner 2026-12-07). */
+const LINE_WIDTHS: ColumnWidthSpec = {
+  defaults: ['200px', 'minmax(180px,1fr)', '90px', '90px', '170px', '260px', '40px'],
+  min: [120, 160, 60, 60, 100, 120, 40],
+  fit: [true, false, false, false, false, true, false],
+  gap: 0,
+  pad: 0,
+};
+
 // One transfer line. Owns its OWN inventory-bucket query so each line offers only
 // its SKU's real variant buckets (with on-hand qty) at the From warehouse — the
 // operator moves the exact bucket, keeping stock + MRP accurate (owner 2026-07-20).
@@ -59,24 +81,19 @@ function TransferLineRow({
   canRemove: boolean;
 }) {
   const bucketsQ = useInventoryBuckets(line.itemCode || null, fromWarehouseId || null);
-  const variantBuckets = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const b of (bucketsQ.data ?? [])) {
-      m.set(b.variant_key ?? '', (m.get(b.variant_key ?? '') ?? 0) + b.qty);
-    }
-    return [...m.entries()]
-      .map(([variantKey, qty]) => ({ variantKey, qty }))
-      .sort((a, b) => b.qty - a.qty);
-  }, [bucketsQ.data]);
+  const variantBuckets = useMemo(
+    () => transferBucketOptions(bucketsQ.data ?? [], null, line.variantKey),
+    [bucketsQ.data, line.variantKey],
+  );
 
-  const avail = line.variantKey === undefined
+  const avail = line.variantKey === undefined || !bucketsQ.data
     ? undefined
     : variantBuckets.find((v) => v.variantKey === line.variantKey)?.qty;
   const isOverdrawn = avail != null && line.qty > avail;
   const ready = Boolean(line.itemCode && fromWarehouseId);
 
   return (
-    <tr>
+    <tr data-cw-row="">
       <td>
         <input
           type="text"
@@ -124,7 +141,7 @@ function TransferLineRow({
           <div className={styles.bucketPicked}>{humanizeVariantKey(line.variantKey)}</div>
         )}
       </td>
-      <td className={styles.tableRight}
+      <td className={`${styles.tableRight} ${lineStyles.textCell}`}
           style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-13)' }}>
         {!ready ? <span className={styles.muted}>—</span>
           : bucketsQ.isLoading ? <span className={styles.muted}>…</span>
@@ -167,7 +184,7 @@ function TransferLineRow({
         />
       </td>
       <td>
-        <span className={styles.actionsCell}>
+        <span className={`${styles.actionsCell} ${lineStyles.actionCell}`}>
           <button
             type="button"
             onClick={() => removeLine(line._key)}
@@ -205,6 +222,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
 
   const warehouses = useWarehouses();
   const allSkus    = useMfgProducts();
+  const cw         = useColumnWidths('xfer', LINE_WIDTHS);
 
   const skuByCode = useMemo(
     () => new Map((allSkus.data ?? []).map((p) => [p.code, p])),
@@ -311,12 +329,12 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
           <h2 className={styles.cardTitle}>Transfer</h2>
         </div>
         <div className={styles.cardBody}>
-          <div className={styles.formGrid4}>
+          <div className={`${styles.formGrid4} ${lineStyles.headerGrid}`}>
             <label className={styles.field}>
               <span className={styles.fieldLabel}>From Warehouse *</span>
               <select
                 value={fromWarehouseId}
-                onChange={(e) => setFromWarehouseId(e.target.value)}
+                onChange={(e) => { setFromWarehouseId(e.target.value); setLines((ls) => ls.map((l) => ({ ...l, variantKey: undefined }))); }}
                 className={styles.fieldSelect}
               >
                 <option value="">— Pick source —</option>
@@ -328,7 +346,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
 
             <label className={styles.field}>
               <span className={styles.fieldLabel}>
-                <ArrowRight size={11} strokeWidth={1.75} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                <ArrowRight size={11} strokeWidth={1.75} className={lineStyles.inlineIcon} />
                 To Warehouse *
               </span>
               <select
@@ -386,16 +404,31 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
           <AddLineButton variant="ghost" onClick={addLine} />
         </div>
         <div className={styles.cardBody}>
-          <table className={`${styles.table} ${styles.tableOwnWidths}`}>
+          <div className={lineStyles.scroll}>
+          <table
+            className={`${styles.table} ${styles.tableOwnWidths} ${lineStyles.lines} ${lineStyles.aligned}`}
+            data-cw-root="xfer"
+            aria-label="Transfer lines"
+            style={{ width: cw.tableWidth, minWidth: cw.minWidth }}
+          >
+            <colgroup>
+              {LINE_COLUMNS.map((c, i) => (
+                <col key={c.label || 'actions'} data-cw-col={i} style={{ width: cw.col(i) }} />
+              ))}
+            </colgroup>
             <thead>
-              <tr>
-                <th style={{ width: '22%' }}>SKU *</th>
-                <th>Variant bucket *</th>
-                <th style={{ width: 110, textAlign: 'right' }}>Available</th>
-                <th style={{ width: 110, textAlign: 'right' }}>Qty *</th>
-                <th style={{ width: 180 }}>Rack at destination</th>
-                <th style={{ width: 200 }}>Remarks</th>
-                <th style={{ width: 40 }} />
+              <tr data-cw-row="">
+                {LINE_COLUMNS.map((c, i) => (
+                  <th key={c.label || 'actions'} data-cw-cell={i} className={lineStyles.headCell}
+                      style={c.right ? { textAlign: 'right' } : undefined}>
+                    <span data-cw-lbl="">{c.label}</span>
+                    {i < LINE_COLUMNS.length - 1 && (
+                      <span className={lineStyles.resize} {...cw.handle(i)}>
+                        <span className={lineStyles.resizeLine} />
+                      </span>
+                    )}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -414,6 +447,12 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
               ))}
             </tbody>
           </table>
+          </div>
+          {cw.custom && (
+            <div className={lineStyles.resetRow}>
+              <button type="button" className={lineStyles.resetLink} onClick={cw.reset}>Reset column widths</button>
+            </div>
+          )}
 
           <div className={styles.addLineRow}>
             <AddLineButton variant="ghost" onClick={addLine} />

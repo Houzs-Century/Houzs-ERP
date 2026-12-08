@@ -31,22 +31,33 @@ import {
   type LotTake, type TransferLine,
 } from '../lib/mrp-transfer-plan';
 import { coverShortLines } from '../shared/mrp-transfer-cover';
+import { heldForByBatch, loadTransferRacks, stockRowsOf, type TransferRacks } from '../lib/mrp-transfer-stock';
 import type { Env, Variables } from '../env';
 
 export const mrpTransfers = new Hono<{ Bindings: Env; Variables: Variables }>();
 mrpTransfers.use('*', supabaseAuth);
 
-/** The response the page renders. Pure over a loaded context. */
-export function suggestionsResponse(ctx: TransferContext) {
+/** The response the page renders. Pure over a loaded context and the racks
+ *  (null = no rack info). Each source names WHICH stock it holds (PO / no-PO
+ *  document, rack, units, the orders a bound batch is held for); the stock
+ *  rows are filled only where something is free to move. */
+export function suggestionsResponse(ctx: TransferContext, racks: TransferRacks | null) {
   const lots = cloneLots(ctx.lots);
   const sku = planSkuTransfers(ctx.skuShortages, lots);
   const sofa = planSofaTransfers(ctx.sofaSets, lots);
-  const sourceOut = (s: ReturnType<typeof planSkuTransfers>[number]['sources'][number]) => ({
-    warehouseId: s.warehouseId,
-    warehouseCode: ctx.warehouses.get(s.warehouseId)?.code ?? null,
-    warehouseName: ctx.warehouses.get(s.warehouseId)?.name ?? null,
-    kind: s.kind, onHand: s.onHand, neededThere: s.neededThere, free: s.free, dead: s.dead, buffer: s.buffer, suggestedQty: s.suggestedQty,
-  });
+  const heldFor = heldForByBatch(ctx.mrp);
+  type Plan = ReturnType<typeof planSkuTransfers>[number];
+  const sourceOut = (p: Plan, s: Plan['sources'][number]) => {
+    const here = lotsForRow(ctx.lots, p.shortage).filter((l) => l.warehouseId === s.warehouseId);
+    return {
+      warehouseId: s.warehouseId,
+      warehouseCode: ctx.warehouses.get(s.warehouseId)?.code ?? null,
+      warehouseName: ctx.warehouses.get(s.warehouseId)?.name ?? null,
+      kind: s.kind, onHand: s.onHand, neededThere: s.neededThere, free: s.free, dead: s.dead, buffer: s.buffer, suggestedQty: s.suggestedQty,
+      heldFor: [...new Set(stockRowsOf(here, null, heldFor, () => 0).flatMap((r) => r.heldFor))].sort(),
+      stock: s.free > 0 ? stockRowsOf(here, racks, heldFor, (l) => p.freeBefore.get(l.lotId) ?? 0) : [],
+    };
+  };
   const skuOut = sku.map((p) => {
     const to = ctx.warehouses.get(p.shortage.warehouseId);
     const info = ctx.rowInfo.get(p.shortage.id);
@@ -57,7 +68,7 @@ export function suggestionsResponse(ctx: TransferContext) {
       description: info?.description ?? null, variantLabel: info?.variantLabel ?? null,
       shortage: p.shortageQty, suggestedQty: p.suggestedQty,
       lines: p.shortage.lines,
-      sources: p.sources.map(sourceOut).sort((a, b) => b.suggestedQty - a.suggestedQty || b.free - a.free),
+      sources: p.sources.map((src) => sourceOut(p, src)).sort((a, b) => b.suggestedQty - a.suggestedQty || b.free - a.free),
     };
   });
   const heldElsewhere = (set: (typeof sofa)[number]['set']): boolean => set.modules.some((m) =>
@@ -95,8 +106,10 @@ mrpTransfers.get('/', async (c) => {
   try { includeUndated = parseIncludeUndated(c.req.query('includeUndated')); }
   catch (e) { return c.json({ error: 'bad_request', reason: e instanceof Error ? e.message : String(e) }, 400); }
   try {
-    const ctx = await loadTransferContext(c.get('supabase'), companyId!, await loadLeadBuffers(c.env.DB), includeUndated);
-    return c.json({ ...suggestionsResponse(ctx), computedAt: ctx.mrp.asOf });
+    const sb = c.get('supabase');
+    const ctx = await loadTransferContext(sb, companyId!, await loadLeadBuffers(c.env.DB), includeUndated);
+    const racks = await loadTransferRacks(sb, ctx.lots.filter((l) => l.free > 0));
+    return c.json({ ...suggestionsResponse(ctx, racks), computedAt: ctx.mrp.asOf });
   } catch (e) {
     return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }

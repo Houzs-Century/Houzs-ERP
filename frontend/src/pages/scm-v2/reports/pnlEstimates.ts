@@ -1,19 +1,29 @@
 // A monthly cost nothing is recorded for yet, shown at last month's amount (owner
 // 2026-12-02: 「如果没有amount的话可以自动拿上个月的amount吗？像hookka这样」, then
-// 「要，11 月也补」). The server adds the estimates to the P&L's figures and lists
-// them (backend/src/acc/expense-estimates.ts); a screen only shades and explains.
+// 「要，11 月也补」; 2026-12-07 「要，照这样做」: payroll team by team, so an advance
+// no longer switches off the other teams' pay). Commission, where the company releases it
+// by sales, is the release still to post instead, a month with no commission bill yet at its
+// orders' Event Commission amounts (2026-12-07 「只显示估算」). The server adds the estimates
+// to the P&L's figures and lists them (backend/src/acc/expense-estimates.ts,
+// commission-estimate.ts); a screen only shades and explains.
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
 import { monthName, type StatementLine } from './statementColumns';
 
-/** One account's estimate for one month, as GET /accounting/reports/pnl lists it. */
-export type PnlEstimate = { code: string; name: string; ym: string; sen: number; fromYm: string };
+/** One account's estimate for one month, as GET /accounting/reports/pnl lists it. `partly`: the account
+    has amounts recorded that month too, the estimate being its payroll teams with nothing recorded yet.
+    `release`: the commission estimated by its release, with the months whose orders count at their
+    Event Commission amounts; null on an estimate at last month's amount. */
+export type PnlEstimate = { code: string; name: string; ym: string; sen: number; fromYm: string; partly: boolean; release: { standIn: string[] } | null };
 
 /** The hover text of an account's figure holding estimates, else null (a category, a total, a booked figure). */
 export function estimateText(estimates: readonly PnlEstimate[] | undefined, line: StatementLine): string | null {
   if (line.kind !== 'row' || !line.code) return null;
   const mine = (estimates ?? []).filter((e) => e.code === line.code);
   if (mine.length === 0) return null;
+  const released = mine.filter((e) => e.release !== null);
+  if (released.length > 0) return releaseText(released, released.flatMap((e) => e.release?.standIn ?? []));
   const parts = mine.map((e) => `${monthName(e.ym)}: ${fmtSenPlain(e.sen)}, ${monthName(e.fromYm)}'s amount`);
+  if (mine.some((e) => e.partly)) return `Includes an estimate, not posted: the payroll teams with nothing recorded yet show last month's amount (${parts.join('; ')}).`;
   return `Estimate, not posted. Nothing recorded yet, so last month's amount is shown (${parts.join('; ')}).`;
 }
 
@@ -30,12 +40,33 @@ export function deptEstimateText(parts: ReadonlyArray<{ ym: string; sen: number 
   return `Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (${words.join('; ')}).`;
 }
 
-/** A Department P&L figure's hover text per column: each column's own months (the Total's, every month). */
-export function estimateCells(byMonth: Readonly<Record<string, number>> | undefined, columns: readonly string[], monthsOf: (column: string) => readonly string[]): Record<string, string> | undefined {
+const listOf = (months: readonly string[]): string => {
+  const names = [...new Set(months)].sort().map(monthName);
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+};
+const standingIn = (standIn: readonly string[], through: string): string => {
+  const counted = standIn.filter((m) => m <= through);
+  return counted.length === 0 ? '' : `, orders of ${listOf(counted)} at their Event Commission amounts while no commission bill is keyed for them`;
+};
+
+/** The hover text of a commission figure estimated by its release, from its estimated part per month and
+    the months standing in at their Event Commission amounts, else null. */
+export function releaseText(parts: ReadonlyArray<{ ym: string; sen: number }>, standIn: readonly string[]): string | null {
+  const shown = parts.filter((x) => x.sen !== 0);
+  if (shown.length === 0) return null;
+  const through = shown.map((x) => x.ym).sort().at(-1)!;
+  const words = shown.map((x) => `${monthName(x.ym)}: ${fmtSenPlain(x.sen)}`);
+  return `Includes an estimate, not posted: the monthly commission release still to post, worked out from sales so far${standingIn(standIn, through)} (${words.join('; ')}).`;
+}
+
+/** A Department P&L figure's hover text per column: each column's own months (the Total's, every month).
+    `standIn`: on the commission estimated by its release, the months standing in, else null. */
+export function estimateCells(byMonth: Readonly<Record<string, number>> | undefined, columns: readonly string[], monthsOf: (column: string) => readonly string[], standIn: readonly string[] | null): Record<string, string> | undefined {
   if (!byMonth) return undefined;
   const out: Record<string, string> = {};
   for (const c of columns) {
-    const text = deptEstimateText(monthsOf(c).map((ym) => ({ ym, sen: byMonth[ym] ?? 0 })));
+    const parts = monthsOf(c).map((ym) => ({ ym, sen: byMonth[ym] ?? 0 }));
+    const text = standIn ? releaseText(parts, standIn) : deptEstimateText(parts);
     if (text) out[c] = text;
   }
   return Object.keys(out).length > 0 ? out : undefined;
@@ -45,8 +76,12 @@ export function estimateCells(byMonth: Readonly<Record<string, number>> | undefi
 export const estimateLineText = (ym: string): string =>
   `Estimate, not posted: nothing recorded for ${monthName(ym)} yet, so ${monthName(monthBefore(ym))}'s figure stands`;
 
+/** What the commission release's estimate line behind a figure says. */
+export const releaseLineText = (ym: string, standIn: readonly string[]): string =>
+  `Estimate, not posted: ${monthName(ym)}'s commission release still to post, worked out from sales${standingIn(standIn, ym)}`;
+
 /** The line an exported sheet carries when it shows estimates. */
-export const ESTIMATE_META = { label: 'Estimates', value: 'Includes monthly costs not recorded yet, at last month\'s amount (not posted)' };
+export const ESTIMATE_META = { label: 'Estimates', value: 'Includes monthly costs not recorded yet, at last month\'s amount, and commission still to be released, worked out from sales (not posted)' };
 
 /** The note under a statement that shows estimates. */
-export const ESTIMATE_NOTE = 'Shaded figures are estimates: a monthly cost with nothing recorded yet in last month or this month shows at the month before\'s amount (hover for which). Nothing is posted; anything recorded replaces it.';
+export const ESTIMATE_NOTE = 'Shaded figures are estimates: a monthly cost with nothing recorded yet in last month or this month shows at the month before\'s amount (hover for which); commission released by sales shows the release still to post, a month with no commission bill yet at its orders\' Event Commission amounts. Nothing is posted; anything recorded replaces it. Payroll goes team by team: an advance or one team\'s pay leaves the other teams estimated.';

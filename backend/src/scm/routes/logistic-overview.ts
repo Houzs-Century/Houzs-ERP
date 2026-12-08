@@ -26,6 +26,7 @@ const SO_NOT_LIVE = `(${['DRAFT', 'CANCELLED'].join(',')})`;
 import { unreleasedOrders } from '../lib/so-unreleased';
 import { SO_PROCESSING_DATE_COLUMN } from '../shared/so-processing-date';
 import { procurementCategory, PROCUREMENT_CATEGORY_LABEL } from '../lib/procurement-overview';
+import { myStateLabel } from '../lib/canonical-state';
 
 export const logisticOverview = new Hono<{ Bindings: Env; Variables: Variables }>();
 logisticOverview.use('*', supabaseAuth);
@@ -168,7 +169,7 @@ async function buildLogisticOverview(c: Context<{ Bindings: Env; Variables: Vari
   const fleetLorries = (fleet.data as Row[]).filter((l) => l.active !== false).map((l) => ({ plate: String(l.plate ?? '—'), internal: l.is_internal === true }));
   const pDos: PeriodDo[] = (periodDos.data ?? []).map((d) => ({
     id: String(d.id), doDate: String(d.do_date).slice(0, 10), status: String(d.status), amountSen: num(d.local_total_sen),
-    state: str(d.state) || str(d.customer_state), lorry: (() => { const l = lorryOfDo.get(String(d.id)); if (l) return plateOf.get(l) ?? l; const v = String(d.vehicle ?? '').replace(/\s+/g, '').toUpperCase(); return v ? fleetByNorm.get(v) ?? v : null; })(),
+    state: myStateLabel(str(d.state) || str(d.customer_state)) || null, lorry: (() => { const l = lorryOfDo.get(String(d.id)); if (l) return plateOf.get(l) ?? l; const v = String(d.vehicle ?? '').replace(/\s+/g, '').toUpperCase(); return v ? fleetByNorm.get(v) ?? v : null; })(),
   }));
   const doLines = await chunkIn<Row>(doIds, (b, f, t) => scopeToCompany(sb.from('delivery_order_items')
     .select('delivery_order_id, item_code, item_group, line_total_sen').in('delivery_order_id', b), c).order('id').range(f, t));

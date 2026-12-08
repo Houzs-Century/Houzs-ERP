@@ -1,0 +1,19 @@
+.scroll { overflow-x: auto; }
+.lines { table-layout: fixed; }
+.headCell { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resize {
+  position: absolute; top: 0; bottom: 0; right: 0; width: 10px; z-index: 2;
+  display: flex; justify-content: flex-end; cursor: col-resize;
+}
+.resize:hover { background: rgba(22, 105, 95, 0.12); }
+.resizeLine { width: 1px; margin: 4px 0; background: var(--border-weak, #e3e1da); }
+.resetRow { display: flex; justify-content: flex-end; margin-top: var(--space-2); }
+.resetLink {
+  padding: 0; border: 0; background: none; cursor: pointer; font-size: var(--fs-12); color: var(--fg-muted);
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.inlineIcon { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+.headerGrid > label > :nth-child(2) { height: 30px; box-sizing: border-box; }
+.aligned td :is(input, select) { height: 30px; box-sizing: border-box; }
+.aligned td.textCell { padding-top: 12px; line-height: 18px; }
+.aligned td .actionCell { height: 30px; align-items: center; }

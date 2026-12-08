@@ -1,9 +1,13 @@
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Share2, X as XIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useEscapeLayer } from "../../lib/escapeStack";
+import { StockPathSection } from "./StockPathSection";
+import type { StockPathRow } from "../../vendor/scm/lib/stock-path-view";
+import type { FlowNodeType } from "../../vendor/scm/lib/flow-queries";
+import { DocumentFlowModal } from "../../vendor/scm/components/DocumentFlowModal";
 
 export type ChainNodeState = "done" | "current" | "pending";
 
@@ -233,6 +237,8 @@ export function DocumentRelationshipMapModal({
   returns,
   onReturnClick,
   pairing,
+  stockPaths,
+  fullMap,
 }: {
   open: boolean;
   onClose: () => void;
@@ -245,7 +251,10 @@ export function DocumentRelationshipMapModal({
   returns?: AmendmentChip[];
   onReturnClick?: (r: AmendmentChip) => void;
   pairing?: { kind: PairingKind } | null;
+  stockPaths?: StockPathRow[];
+  fullMap?: { type: FlowNodeType; id: string } | null;
 }) {
+  const [fullOpen, setFullOpen] = useState(false);
   // Canvas layout — fixed pixel positions so the graph reads at any modal
   // width. Two shapes:
   //   5 nodes (DO / SI / DR pages, the original Nick 2026-07-08 chain):
@@ -259,6 +268,7 @@ export function DocumentRelationshipMapModal({
   const x0 = 12;
   const xStep = 176;
   const twoChain = nodes.length >= 7;
+  const oneRow = nodes.length <= 3;
   const positions = twoChain
     ? [
         { left: x0 + xStep * 0, top: row1Top },
@@ -357,6 +367,10 @@ export function DocumentRelationshipMapModal({
   };
 
   return (
+    <>
+    {fullMap && fullOpen && (
+      <DocumentFlowModal type={fullMap.type} id={fullMap.id} open onClose={() => setFullOpen(false)} />
+    )}
     <ModalOverlay
       open={open}
       onClose={onClose}
@@ -380,12 +394,14 @@ export function DocumentRelationshipMapModal({
         <span className="absolute left-3 top-2 font-mono text-[9px] font-semibold uppercase tracking-brand text-ink-muted">
           {rowLabels?.primary ?? (twoChain ? "Sales chain" : "Upstream")}
         </span>
-        <span
-          className="absolute font-mono text-[9px] font-semibold uppercase tracking-brand text-ink-muted"
-          style={twoChain ? { left: x0 + xStep, top: 168 } : { left: 360, top: 168 }}
-        >
-          {rowLabels?.secondary ?? (twoChain ? "Purchase chain" : "Generated after delivery")}
-        </span>
+        {!oneRow && (
+          <span
+            className="absolute font-mono text-[9px] font-semibold uppercase tracking-brand text-ink-muted"
+            style={twoChain ? { left: x0 + xStep, top: 168 } : { left: 360, top: 168 }}
+          >
+            {rowLabels?.secondary ?? (twoChain ? "Purchase chain" : "Generated after delivery")}
+          </span>
+        )}
 
         <svg
           width="100%"
@@ -427,7 +443,7 @@ export function DocumentRelationshipMapModal({
               markerEnd="url(#arrowP)"
             />
           )}
-          <line
+          {!oneRow && <line
             x1={x0 + xStep * (twoChain ? 1 : 2) + 74}
             y1={row1Top + 88}
             x2={x0 + xStep * (twoChain ? 1 : 2) + 74}
@@ -440,7 +456,7 @@ export function DocumentRelationshipMapModal({
             style={twoChain && pairingKind ? { pointerEvents: "stroke" } : undefined}
           >
             {twoChain && pairingKind && <title>{pairingTitle}</title>}
-          </line>
+          </line>}
           {twoChain && (
             <line
               x1={x0 + xStep + 148}
@@ -453,7 +469,7 @@ export function DocumentRelationshipMapModal({
               markerEnd="url(#arrowM)"
             />
           )}
-          <line
+          {!oneRow && <line
             x1={x0 + xStep * 2 + 148}
             y1={row2Top + 40}
             x2={x0 + xStep * 3}
@@ -462,7 +478,7 @@ export function DocumentRelationshipMapModal({
             strokeWidth="2"
             strokeDasharray={anchoredDash}
             markerEnd="url(#arrowM)"
-          />
+          />}
           <defs>
             <marker
               id="arrowP"
@@ -502,6 +518,22 @@ export function DocumentRelationshipMapModal({
 
         {nodes.slice(0, positions.length).map((n, i) => nodeCard(n, positions[i]!))}
       </div>
+
+      {stockPaths && stockPaths.length > 0 && <StockPathSection rows={stockPaths} onNavigate={onClose} />}
+
+      {fullMap && (
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-2 px-3 py-2.5">
+          <span className="text-[12px] text-ink-secondary">Every linked document: all orders, deliveries, receipts, invoices, returns and stock moves.</span>
+          <button
+            type="button"
+            data-testid="open-full-map"
+            onClick={() => { setFullOpen(true); onClose(); }}
+            className="shrink-0 rounded-full border border-border-strong bg-surface px-3 py-1 text-[12px] font-semibold text-ink hover:bg-surface-2"
+          >
+            Open full map
+          </button>
+        </div>
+      )}
 
       {amendments && amendments.length > 0 && (
         <ChipRow
@@ -547,5 +579,6 @@ export function DocumentRelationshipMapModal({
         )}
       </div>
     </ModalOverlay>
+    </>
   );
 }

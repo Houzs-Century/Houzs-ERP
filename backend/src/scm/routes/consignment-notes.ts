@@ -7,6 +7,7 @@ import { PAYMENT_METHOD_CODES } from '../shared/payment-methods';
 import { DO_SHIPPED_STATES, DO_STATUSES } from '../shared/do-shipped-states';
 import { buildVariantSummary } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
+import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS } from '../lib/consignment-audit';
 import type { Env, Variables } from '../env';
 import { defaultWarehouseId, writeMovements, resolveWarehouseLotBatches } from '../lib/inventory-movements';
 import { withReversalRefs } from '../lib/reversal-pairing';
@@ -34,6 +35,7 @@ import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-
 
 export const consignmentNotes = new Hono<{ Bindings: Env; Variables: Variables }>();
 consignmentNotes.use('*', supabaseAuth);
+consignmentNotes.use('*', consignmentAudit(CONSIGNMENT_AUDIT_SPECS.CONSIGNMENT_NOTE));
 
 const CN_IDENTITY_LOCK_COLS = CN_LOCK_COLS;
 const CN_IDENTITY_LABELS = CN_LOCK_LABELS;

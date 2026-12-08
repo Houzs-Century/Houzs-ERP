@@ -1,3 +1,4 @@
+import { assrStageLabel } from "../scm/shared/assr-stage-labels";
 import { DO_ARRIVED_STATES } from "../scm/shared/do-shipped-states";
 import { poDueDate } from "./mcp-brief";
 import { summariseAging, summariseUnbilled } from "./mcp-faq";
@@ -198,7 +199,7 @@ export function summariseCustomer(query: string, sos: readonly Obj[], cases: rea
       recent: live.slice(0, 8).map((o) => ({ so: str(o.doc_no), date: str(o.so_date).slice(0, 10), status: str(o.status), ...(has(o, "local_total_sen") ? { totalRm: rm(o.local_total_sen) } : {}), ...(has(o, "balance_sen_live") ? { balanceRm: rm(o.balance_sen_live) } : {}), url: `${origin}/scm/sales-orders/${enc(str(o.doc_no))}` })),
     },
     ...(balanceVisible ? { outstanding: { orders: owing.length, rm: rm(owing.reduce((n, o) => n + num(o.balance_sen_live), 0)) } } : {}),
-    openServiceCases: { count: openCases.length, cases: openCases.slice(0, 5).map((c) => ({ case: str(c.assr_no), stage: str(c.stage), about: trim(str(c.complaint_issue) || str(c.issue_category), 120), opened: str(c.complained_date || c.created_at).slice(0, 10), url: `${origin}/assr?focus=${enc(str(c.id))}` })) },
+    openServiceCases: { count: openCases.length, cases: openCases.slice(0, 5).map((c) => ({ case: str(c.assr_no), stage: assrStageLabel(str(c.stage)), about: trim(str(c.complaint_issue) || str(c.issue_category), 120), opened: str(c.complained_date || c.created_at).slice(0, 10), url: `${origin}/assr?focus=${enc(str(c.id))}` })) },
     lastDelivery: dos.length ? { do: str(dos[0].do_number), date: str(dos[0].do_date).slice(0, 10), status: str(dos[0].status), delivered: (DO_ARRIVED_STATES as readonly string[]).includes(str(dos[0].status).toUpperCase()) } : null,
     lastContact: touches[0] ?? null,
   };
@@ -211,7 +212,7 @@ export function summariseSla(summary: unknown, breached: unknown, stuck: unknown
   const st = arr(obj(stuck).cases);
   const late = b.map((c) => ({
     case: str(c.assr_no) || `#${str(c.id)}`,
-    stage: str(c.stage),
+    stage: assrStageLabel(str(c.stage)),
     priority: str(c.priority) || null,
     customer: str(c.customer_name),
     about: trim(str(c.complaint_issue) || str(c.issue_category), 100),
@@ -219,15 +220,15 @@ export function summariseSla(summary: unknown, breached: unknown, stuck: unknown
     daysPastDeadline: daysBetween(str(c.deadline_at), today) ?? 0,
     url: `${origin}/assr?focus=${enc(str(c.id))}`,
   })).sort((x, y) => y.daysPastDeadline - x.daysPastDeadline);
-  const byStage = arr(obj(summary).by_stage).filter((s) => num(s.breached) > 0).map((s) => ({ stage: str(s.stage), pastDeadline: num(s.breached), cases: num(s.total) })).sort((x, y) => y.pastDeadline - x.pastDeadline);
+  const byStage = arr(obj(summary).by_stage).filter((s) => num(s.breached) > 0).map((s) => ({ stage: assrStageLabel(str(s.stage)), pastDeadline: num(s.breached), cases: num(s.total) })).sort((x, y) => y.pastDeadline - x.pastDeadline);
   return {
     today,
     note: "Past deadline = an open case whose deadline (set from its priority's SLA hours) has passed. Stuck = an open case more than 3 days in its current stage. Only the cases you may see in the ERP.",
     pastDeadline: num(obj(summary).breach_count) || b.length,
-    pastDeadlineByStage: byStage.length ? byStage : tally(b, (c) => str(c.stage)).map((x) => ({ stage: x.name, pastDeadline: x.count })),
+    pastDeadlineByStage: byStage.length ? byStage : tally(b, (c) => assrStageLabel(str(c.stage))).map((x) => ({ stage: x.name, pastDeadline: x.count })),
     pastDeadlineByPriority: tally(b, (c) => str(c.priority)),
     mostOverdue: late.slice(0, 15),
-    stuckInStage: { cases: num(obj(summary).aging_count) || st.length, byStage: tally(st, (c) => str(c.stage)) },
+    stuckInStage: { cases: num(obj(summary).aging_count) || st.length, byStage: tally(st, (c) => assrStageLabel(str(c.stage))) },
     ...(obj(breached).limited ? { cut: "More than 500 cases past deadline; the lists cover 500." } : {}),
   };
 }
@@ -244,7 +245,7 @@ export function summariseServiceCases(rows: readonly Obj[], total: number, prevT
     stillOpen: open.length,
     byCategory: tally(rows, (c) => str(c.issue_category)),
     byOutlet: tally(rows, (c) => str(c.location)),
-    byStage: tally(rows, (c) => str(c.stage)),
+    byStage: tally(rows, (c) => assrStageLabel(str(c.stage))),
     recent: rows.slice(0, 15).map((c) => ({
       case: str(c.assr_no) || `#${str(c.id)}`,
       reported: str(c.complained_date || c.created_at).slice(0, 10),
@@ -252,7 +253,7 @@ export function summariseServiceCases(rows: readonly Obj[], total: number, prevT
       outlet: str(c.location) || null,
       category: str(c.issue_category) || null,
       about: trim(str(c.complaint_issue), 160) || null,
-      stage: str(c.stage),
+      stage: assrStageLabel(str(c.stage)),
       status: str(c.status) || null,
       ageDays: daysBetween(str(c.complained_date || c.created_at), today),
       url: `${origin}/assr?focus=${enc(str(c.id))}`,

@@ -1,12 +1,13 @@
 
-export type PaymentMethodCode = 'merchant' | 'transfer' | 'installment' | 'cash';
+export type PaymentMethodCode = 'merchant' | 'transfer' | 'installment' | 'cash' | 'voucher';
 
-export const PAYMENT_METHOD_CODES = ['merchant', 'transfer', 'installment', 'cash'] as const;
+export const PAYMENT_METHOD_CODES = ['merchant', 'transfer', 'installment', 'cash', 'voucher'] as const;
 
 export const PAYMENT_METHOD_VALUE_TO_CODE: Readonly<Record<string, PaymentMethodCode>> = {
   Merchant:    'merchant',
   Online:      'transfer',
   Cash:        'cash',
+  Voucher:     'voucher',
 };
 
 /** The four locked core rows — mirrors PAYMENT_METHOD_CORE_VALUES on the backend. */
@@ -19,6 +20,7 @@ export const PAYMENT_METHOD_CODE_TO_VALUE: Readonly<Record<PaymentMethodCode, st
   transfer:    'Online',
   installment: 'Installment',
   cash:        'Cash',
+  voucher:     'Voucher',
 };
 
 export const PAYMENT_METHOD_DEFAULT_LABELS: Readonly<Record<PaymentMethodCode, string>> = {
@@ -26,6 +28,7 @@ export const PAYMENT_METHOD_DEFAULT_LABELS: Readonly<Record<PaymentMethodCode, s
   transfer:    'Bank transfer / DuitNow',
   installment: 'Installment',
   cash:        'Cash',
+  voucher:     'Voucher',
 };
 
 export const paymentMethodCodeForValue = (value: string): PaymentMethodCode | null =>

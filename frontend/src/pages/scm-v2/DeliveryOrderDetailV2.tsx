@@ -53,6 +53,7 @@ import { useSetBreadcrumbs } from "../../hooks/useBreadcrumbs";
 import { DoProofOfDeliveryCard, doIsDelivered } from "./DoProofOfDeliveryCard";
 import { DoEarlierPodAttempts } from "../../components/scm-v2/DoEarlierPodAttempts";
 import { DoDeliveryIssuesCard } from "../../components/scm-v2/DeliveryIssuesCard";
+import { ConsignmentSourceCard } from "../../vendor/scm/components/ConsignmentSourceCard";
 import { useStaffLookup } from "../../hooks/useStaffLookup";
 import { useNotify } from "../../vendor/scm/components/NotifyDialog";
 import { usePrompt } from "../../vendor/scm/components/PromptDialog";
@@ -673,6 +674,7 @@ export function DeliveryOrderDetailV2() {
     nodes: chainNodes,
     onNodeClick: onChainNodeClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
@@ -1398,6 +1400,7 @@ export function DeliveryOrderDetailV2() {
                 />
               </AsideCard>
 
+              <ConsignmentSourceCard kind="do" id={deliveryOrder.id} />
               <DoDeliveryIssuesCard doId={deliveryOrder.id} />
               <DoProofOfDeliveryCard h={deliveryOrder} />
               <DoEarlierPodAttempts doId={deliveryOrder.id} docNo={deliveryOrder.do_number || `DO ${deliveryOrder.id.slice(0, 8)}`} />
@@ -1572,12 +1575,14 @@ export function DeliveryOrderDetailV2() {
       )}
       <DocumentRelationshipMapModal
         open={modal === "relmap"}
+        fullMap={id ? { type: "do", id: id } : null}
         onClose={closeModal}
         nodes={chainNodes}
         onNodeClick={(n) => {
           if (onChainNodeClick(n)) closeModal();
         }}
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

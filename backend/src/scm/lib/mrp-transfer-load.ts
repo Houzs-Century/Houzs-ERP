@@ -1,3 +1,4 @@
+import { loadLotOrigins, type LotOrigin } from './stock-lot-origin';
 import { canonicalVariantKey } from '../shared';
 import { computeMrp, mrpStockAssignment, type MrpResult, type MrpStockBind } from '../routes/mrp';
 import { sofaSetKey } from '../shared/sofa-set-identity';
@@ -79,7 +80,10 @@ export function shortagesFromMrp(mrp: MrpResult, includeUndated: boolean): { sku
   return { skus, sofa, rowInfo };
 }
 
-type LotRow = { id: string; warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number | null; received_at: string | null };
+type LotRow = {
+  id: string; warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number | null; received_at: string | null;
+  source_doc_type?: string | null; source_doc_no?: string | null;
+};
 
 /** Everything the planner needs, for company 1. Throws on a failed read: a
  *  silent empty read would suggest nothing, or worse, suggest stock that is
@@ -108,7 +112,7 @@ export async function loadTransferContext(
 
   const { data: lotRows, error: lotErr } = await chunkIn<LotRow>(codes, (batch, from, to) => scoped(sb
     .from('v_inventory_lots_open')
-    .select('id, warehouse_id, item_code, variant_key, batch_no, qty_remaining, received_at')
+    .select('id, warehouse_id, item_code, variant_key, batch_no, qty_remaining, received_at, source_doc_type, source_doc_no')
     .gt('qty_remaining', 0))
     .filter('item_code', 'in', pgrestInList(batch))
     .order('id')
@@ -119,13 +123,17 @@ export async function loadTransferContext(
     ...skus.filter((s) => s.hardBound).map((s) => s.itemCode),
     ...sofa.flatMap((s) => s.modules.map((m) => m.itemCode)),
   ]);
-  const od = await loadOpenDemand(sb, scoped, (code) => codes.includes(code));
+  const od = await loadOpenDemand(sb, companyId, scoped, (code) => codes.includes(code));
   if (!od.ok) throw new Error(`transfer open demand read failed (${od.what}): ${od.error.message}`);
   const hb = hardCodes.size > 0 ? await loadHardBoundBatchInputs(sb, [...hardCodes], () => true, new Map()) : null;
+  const origins = await loadLotOrigins(sb, companyId, lotRows.map((l) => ({
+    id: l.id, item_code: l.item_code, variant_key: l.variant_key, batch_no: l.batch_no,
+    source_doc_type: l.source_doc_type ?? null, source_doc_id: null, source_doc_no: l.source_doc_no ?? null,
+  })));
 
   return { mrp, warehouses, skuShortages: skus, sofaSets: sofa, rowInfo, lots: buildPlannerLots({
     mrp, lots: lotRows, warehouses, hardCodes, demand: od.demand, stockBinds: stockBindsByLine(mrp), freeCap: hb?.freeCap ?? new Map(), poBatches: hb?.poBatches ?? new Set(),
-    nowMs: Date.now(),
+    nowMs: Date.now(), origins,
   }) };
 }
 
@@ -142,6 +150,7 @@ export function buildPlannerLots(input: {
   poBatches: ReadonlySet<string>;
   stockBinds: ReadonlyMap<string, MrpStockBind>;
   nowMs: number;
+  origins?: ReadonlyMap<string, LotOrigin>;
 }): PlannerLot[] {
   const { hardCodes, warehouses } = input;
   const keyOf = (wh: string | null, code: string, vk: string): string =>
@@ -199,7 +208,7 @@ export function buildPlannerLots(input: {
     const f = fill.get(r) ?? { needed: 0, buffer: 0, dead: 0 };
     out.push({
       lotId: l.id, warehouseId: l.warehouse_id, kind, itemCode: l.item_code, variantKey: r.variantKey,
-      batchNo: l.batch_no || null, onHand: r.qty, neededThere, free,
+      batchNo: l.batch_no || null, sourceDocType: l.source_doc_type ?? null, sourceDocNo: l.source_doc_no ?? null, origin: input.origins?.get(l.id) ?? null, onHand: r.qty, neededThere, free,
       deadFree: Math.min(f.dead, free), bufferFree: Math.min(f.buffer, Math.max(0, free - Math.min(f.dead, free))),
       receivedAt: String(l.received_at ?? ''),
     });

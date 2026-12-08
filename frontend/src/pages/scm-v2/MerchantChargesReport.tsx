@@ -1,5 +1,6 @@
 // ----------------------------------------------------------------------------
-// MerchantChargesReport — the Merchant charges tab (owner 2026-09-12: 我需要知道
+// MerchantChargesReport — the Collection & merchant tab's By bank view (owner
+// 2026-12-07: the Merchant charges tab, moved in unchanged). Its ask (owner 2026-09-12: 我需要知道
 // merchant charge 多少%，就是 charge / received amount，每个月的然后每个 merchant
 // … 每个不同 merchant 都要能看到，我指的是 gross … 每个月全部 merchant 加起来的%).
 // A month is a block: its line across every merchant first, then a line per
@@ -20,7 +21,7 @@
 // ----------------------------------------------------------------------------
 
 import { guardFormula } from '../../lib/csv';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   CASH_CHANNEL, ONLINE_CHANNEL, channelLabel, channelOrder, paymentFigures, useMerchantChargesReport,
@@ -133,7 +134,7 @@ const swiped = (from: string | null, to: string | null): string =>
   `${fmtDateOrDash(from)}${to && to !== from ? ` – ${fmtDate(to)}` : ''}`;
 
 const NOTE_FEES = 'Fee % is the merchant’s fee against the gross they reported, a report’s own charge included (AEON’s subvention fee, shared over its lines by their gross). Bank charge is what the bank took on the payout day (booked on Payment advice); Charge % is fee and bank charge together against the gross. A merchant opens to its reports.';
-const NOTE_CASH = 'Cash and Online are the payments keyed on sales orders, by payment date, with no fee; they count in the month and the total, and open to the payments.';
+const NOTE_CASH = 'Cash and Online are the payments keyed on sales orders, by payment date, with no fee; one matched to a merchant report counts under that merchant, not again here. They count in the month and the total, and open to the payments. A fair voucher (the Voucher method) is not money received until the organiser pays, so it is not here.';
 
 const MERCHANT_COLORS = [REPORT_CHART_COLORS.petrol, REPORT_CHART_COLORS.gold, REPORT_CHART_COLORS.grey, '#0c3f39', '#a16a2e', '#5f6459'];
 
@@ -176,7 +177,8 @@ function ChargesChart({ win, acquirer, confirmedOnly }: { win: ChartWindow; acqu
 type Lines = 'all' | 'confirmed';
 const LINES: ReadonlyArray<{ value: Lines; label: string }> = [{ value: 'all', label: 'All lines' }, { value: 'confirmed', label: 'Confirmed only' }];
 
-export const MerchantChargesTab = () => {
+/** `viewTool` is the Collection & merchant tab's View switch, drawn in this view's toolbar. */
+export const MerchantChargesTab = ({ viewTool }: { viewTool: ReactNode }) => {
   const r = useReportRange();
   const from = r.usable ? r.from.slice(0, 7) : '';
   const to = r.usable ? r.to.slice(0, 7) : '';
@@ -220,6 +222,7 @@ export const MerchantChargesTab = () => {
       </ReportHeaderActions>
       <ReportToolbar>
         <FinanceDateRange />
+        {viewTool}
         <ReportTool label="Merchant">
           <select className={mc.select} value={acquirer ?? ''} onChange={(e) => setAcquirer(e.target.value || null)} aria-label="Merchant">
             <option value="">Every merchant</option>

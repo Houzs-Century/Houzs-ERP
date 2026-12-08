@@ -27,6 +27,7 @@ const SUPPLIER_DETAIL = { data: { supplier: null, bindings: [] } };
 const EMPTY = { data: [] };
 const NO_MAINT = { data: undefined };
 
+vi.mock('./ConsignmentSoldSection', () => ({ ConsignmentSoldSection: () => null }));
 vi.mock('../../vendor/scm/lib/purchase-consignment-receive-queries', () => ({
   usePurchaseConsignmentReceiveDetail: () => DETAIL,
   useUpdatePurchaseConsignmentReceiveHeader: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -53,8 +54,8 @@ vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({
 vi.mock('../../vendor/scm/components/NotifyDialog', () => ({
   useNotify: () => vi.fn(),
 }));
-vi.mock('../../vendor/scm/components/RelationshipMapButton', () => ({
-  RelationshipMapButton: () => null,
+vi.mock('../../components/scm-v2/ConsignmentRelationshipMap', () => ({
+  ConsignmentRelationshipMapButton: () => null,
 }));
 vi.mock('../../components/scm-v2/PrintPreviewModal', () => ({
   PrintPreviewModal: () => null,

@@ -259,6 +259,19 @@ describe('pickHardBoundCostBatches', () => {
     expect(r.notes).toEqual([]);
   });
 
+  test('one spec = one bucket: a line keyed legheight=default finds its PO lot under the GRN spelling', () => {
+    const lineVk = 'fabriccode=bo315-04|seatheight=30|legheight=default|special=nylon fabric';
+    const grnVk = 'fabriccode=bo315-04|seatheight=30|special=nylon fabric';
+    const l = { ...line, variantKey: lineVk };
+    const r = pickHardBoundCostBatches({ ...base, openQty: new Map([[`w::X::${grnVk}::P1`, 2]]), lines: [l] });
+    expect(r.batchBySoItem.get('s1')).toBe('P1');
+    expect(r.notes).toEqual([]);
+    // after the ship the OUT carries the stocked string; the line still reads its batch
+    expect(pickHardBoundCostBatches({ ...base, stamped: new Map([[`w::X::${grnVk}`, 'P1']]), lines: [l] }).batchBySoItem.get('s1')).toBe('P1');
+    // an exact stamped key wins over a canonically equal one
+    expect(pickHardBoundCostBatches({ ...base, stamped: new Map([[`w::X::${grnVk}`, 'P1'], [`w::X::${lineVk}`, 'P7']]), lines: [l] }).batchBySoItem.get('s1')).toBe('P7');
+  });
+
   test('restamp never decides', () => {
     const r = pickHardBoundCostBatches({ ...base, stamped: new Map(), allowDecide: false, lines: [line] });
     expect(r.batchBySoItem.size).toBe(0);

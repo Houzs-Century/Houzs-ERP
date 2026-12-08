@@ -128,8 +128,8 @@ describe('PUT /mrp-lead-times — only a listed category is stored', () => {
 describe('PUT /mrp-lead-times — busts the Procurement Overview cache', () => {
   it("deletes this company's swr:procov keys only", async () => {
     const store = new Map<string, string>([
-      ['swr:procov:v1:1:2026-10-29:a', '1'], ['swr:procov:v1:1:2026-10-29:b:refreshing', '1'],
-      ['swr:procov:v1:10:2026-10-29:a', '1'], ['swr:procov:v1:2:2026-10-29:a', '1'],
+      ['swr:procov:v2:1:2026-10-29:a', '1'], ['swr:procov:v2:1:2026-10-29:b:refreshing', '1'],
+      ['swr:procov:v2:10:2026-10-29:a', '1'], ['swr:procov:v2:2:2026-10-29:a', '1'],
     ]);
     const kv = {
       list: async ({ prefix }: { prefix: string }) => ({ keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }),
@@ -137,11 +137,11 @@ describe('PUT /mrp-lead-times — busts the Procurement Overview cache', () => {
     };
     const res = await put(CONFIG_WRITER, VALID, { SESSION_CACHE: kv } as unknown as Env);
     expect(res.status).toBe(200);
-    expect([...store.keys()].sort()).toEqual(['swr:procov:v1:10:2026-10-29:a', 'swr:procov:v1:2:2026-10-29:a']);
+    expect([...store.keys()].sort()).toEqual(['swr:procov:v2:10:2026-10-29:a', 'swr:procov:v2:2:2026-10-29:a']);
   });
 
   it('leaves the cache alone when the write is refused', async () => {
-    const store = new Map([['swr:procov:v1:1:x', '1']]);
+    const store = new Map([['swr:procov:v2:1:x', '1']]);
     const kv = { list: async () => ({ keys: [...store.keys()].map((name) => ({ name })), list_complete: true }), delete: async (k: string) => { store.delete(k); } };
     expect((await put(SALES, VALID, { SESSION_CACHE: kv } as unknown as Env)).status).toBe(403);
     expect(store.size).toBe(1);

@@ -119,6 +119,7 @@ describe('the areas the owner named resolve to the routers he means', () => {
   it('purchase orders also carries PO amendments', () => {
     expect(prefixesForArea('scm.procurement.po').sort()).toEqual([
       '/mfg-purchase-orders/*',
+      '/mrp-supplier-picks/*', // the MRP per-line supplier pick decides a PO's supplier
       '/po-amendments/*',
       '/procurement-overview/*', // read-only overview (2026-10-16); freezing writes leaves it untouched
     ]);

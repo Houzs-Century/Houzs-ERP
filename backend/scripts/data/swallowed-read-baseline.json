@@ -146,7 +146,7 @@
       "catches": 0
     },
     "backend/src/scm/lib/recost.ts": {
-      "reads": 12,
+      "reads": 9,
       "catches": 0
     },
     "backend/src/scm/lib/sales-doc-derive.ts": {
@@ -258,7 +258,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/document-flow.ts": {
-      "reads": 39,
+      "reads": 32,
       "catches": 0
     },
     "backend/src/scm/routes/dp-orders.ts": {
@@ -346,7 +346,7 @@
       "catches": 5
     },
     "backend/src/scm/routes/purchase-consignment-orders.ts": {
-      "reads": 7,
+      "reads": 6,
       "catches": 0
     },
     "backend/src/scm/routes/purchase-consignment-receives.ts": {

@@ -35,14 +35,13 @@ import type { LucideIcon } from 'lucide-react';
 import { BarChart3 } from 'lucide-react';
 import { ACCOUNTING_TAB_TITLES, type AccountingTab } from './accounting-tabs';
 
-export type ReportGroupId = 'statements' | 'owes' | 'sales' | 'events' | 'cards' | 'plan' | 'books' | 'audit';
+export type ReportGroupId = 'statements' | 'owes' | 'sales' | 'events' | 'plan' | 'books' | 'audit';
 
 export type ReportId =
   | 'departments' | 'forecast' | 'pnlviews' | 'bs' | 'rp' | 'tb'
   | 'ar' | 'ap'
   | 'collection' | 'fair' | 'products' | 'changes' | 'changesum' | 'sotodo'
   | 'events' | 'commission' | 'logistics'
-  | 'charges'
   | 'dashboard'
   | 'je' | 'gl'
   | 'corrections';
@@ -79,7 +78,6 @@ export const REPORT_GROUPS: ReadonlyArray<{ id: ReportGroupId; label: string }> 
   { id: 'owes', label: 'Who owes whom' },
   { id: 'sales', label: 'Sales & collection' },
   { id: 'events', label: 'Events & logistics' },
-  { id: 'cards', label: 'Card money' },
   { id: 'plan', label: 'Plan' },
   { id: 'books', label: 'Books' },
   { id: 'audit', label: 'Audit' },
@@ -112,7 +110,8 @@ export const REPORT_CATALOG: readonly ReportItem[] = [
   tabItem('tb', 'statements', true),
   tabItem('ar', 'owes'),
   tabItem('ap', 'owes'),
-  // Deposit and balance collected per salesman (owner 2026-09-12; docs/bugs/0825).
+  // The money in by method, as the Cash Flow's Deposit and Settlement, with what the card money cost; Merchant
+  // charges moved in as its By bank view (owner 2026-12-07: collection 改成 collection & merchant).
   tabItem('collection', 'sales'),
   {
     id: 'fair', label: 'Sales report · fairs', title: 'Sales report', group: 'sales',
@@ -133,8 +132,6 @@ export const REPORT_CATALOG: readonly ReportItem[] = [
   // What delivery cost by DO — by region, per trip (our lorries overall: the month's lorry cost ÷ its trips; 3PL
   // bill lines), setup & dismantle, repairs by lorry (owner 2026-10-29).
   tabItem('logistics', 'events'),
-  // What each acquirer charged against the gross, per month (owner 2026-09-12; docs/bugs/0826).
-  tabItem('charges', 'cards'),
   // The Dashboard (owner 2026-09-21: the Hookka Dashboard, trading edition — the statements' actuals beside the
   // Forecast P&L).
   { id: 'dashboard', label: 'Dashboard', group: 'plan', path: '/scm/finance-dashboard', navTo: '/scm/finance-dashboard', gate: FORECAST_GATE },
@@ -214,6 +211,19 @@ export function movedPnlSearch(params: URLSearchParams): URLSearchParams | null 
   q.delete('views');
   q.delete(PNL_BY_MONTH.param);
   return onActual();
+}
+
+/** The Collection & merchant report's view, as the URL names it (CollectionReport). */
+export const COLLECTION_VIEW_PARAM = 'cview';
+
+/** Where an old Merchant charges address lands now that it is the Collection & merchant report's
+ *  By bank view (owner 2026-12-07), the rest of the address kept. Null when the address needs no move. */
+export function movedChargesSearch(params: URLSearchParams): URLSearchParams | null {
+  if (params.get('tab') !== 'charges') return null;
+  const q = new URLSearchParams(params);
+  q.set('tab', 'collection');
+  q.set(COLLECTION_VIEW_PARAM, 'bank');
+  return q;
 }
 
 /** The view a page is: its report, and on the Department P&L its basis (none reads as Actual). */

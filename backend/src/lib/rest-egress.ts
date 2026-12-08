@@ -8,6 +8,11 @@ export function withEgressCaller<T>(label: string, fn: () => Promise<T>): Promis
   return callerStore.run(outer ? `${outer}>${label}` : label, fn);
 }
 
+/** The caller label in effect now, "-" outside any request or job. */
+export function egressCaller(): string {
+  return callerStore.getStore() ?? "-";
+}
+
 /** An API path with its ids folded, so one route is one caller: /api/scm/so/SO-1234 -> /api/scm/so/:id. */
 export function callerPath(method: string, pathname: string): string {
   return `${method} ${pathname.replace(/\/[^/]*\d[^/]*/g, "/:id")}`;
@@ -20,8 +25,8 @@ export function restTarget(url: string): string {
   return i < 0 ? path : path.slice(i + "/rest/v1/".length);
 }
 
-/** The one UTC day bytes are logged, approved by YH on 3 Dec 2026 as a one-day count; nothing is logged on any other day. */
-export const REST_BYTES_LOG_DAY = "2026-12-05";
+/** The one UTC day bytes are logged: a weekday, approved by YH on 6 Dec 2026 after the 5 Dec (Saturday) count; nothing is logged on any other day. */
+export const REST_BYTES_LOG_DAY = "2026-12-09";
 
 /** True only during REST_BYTES_LOG_DAY (UTC). */
 export function isRestBytesLogDay(now: Date): boolean {
@@ -38,7 +43,7 @@ export function isRestBytesLogDay(now: Date): boolean {
  */
 export function countRestBytes(res: Response, url: string, method: string, now: Date): Response {
   if (!res.body || !isRestBytesLogDay(now)) return res;
-  const caller = callerStore.getStore() ?? "-";
+  const caller = egressCaller();
   let bytes = 0;
   const counter = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, ctl) {

@@ -74,9 +74,9 @@ const MOVES: Row[] = [
   { company_id: CO, movement_type: 'IN', qty: 1, total_cost_sen: 10_000, movement_date: '2026-08-10', created_at: '2026-08-10T02:00:00Z', item_code: 'SOFA-1', warehouse_id: null },
 ];
 
-function harness(glRows: Row[], moves: Row[] = MOVES, warehouses: Row[] = [], settings: Row[] = []) {
+function harness(glRows: Row[], moves: Row[] = MOVES, warehouses: Row[] = [], settings: Row[] = [], accounts: Row[] = ACCOUNTS) {
   const sb = fakeSb({
-    v_gl_entries: glRows, accounts: ACCOUNTS.map((r) => ({ ...r })), acc_report_layouts: [],
+    v_gl_entries: glRows, accounts: accounts.map((r) => ({ ...r })), acc_report_layouts: [],
     inventory_movements: moves.map((r) => ({ ...r })), warehouses: warehouses.map((r) => ({ ...r })), acc_account_roles: [], journal_entries: [],
     acc_company_settings: settings.map((r) => ({ ...r })),
   });
@@ -356,9 +356,9 @@ describe('a company whose books start on a day (mig 20261028T2100: 1744164.68就
 describe('a monthly cost not recorded yet shows at last month\'s amount (owner 2026-12-02: 像hookka这样, then 要，11 月也补)', () => {
   const advert = (dr: number, date: string): Row[] => [gl('900-A001', 'EXPENSE', dr, 0, { entry_date: date }), gl('310-0010', 'ASSET', 0, dr, { entry_date: date })];
   const STEADY = [...advert(12_000, '2026-08-20'), ...advert(12_000, '2026-09-20'), ...advert(15_000, '2026-10-20')];
-  type Report = { expenses: Line[]; totals: { expensesSen: number }; estimates: Array<{ code: string; name: string; ym: string; sen: number; fromYm: string }> };
-  const pnl = async (rows: Row[], from: string, to: string): Promise<Report> =>
-    (await harness(rows).app.request(`/accounting/reports/pnl?from=${from}&to=${to}`)).json() as Promise<Report>;
+  type Report = { expenses: Line[]; totals: { expensesSen: number }; estimates: Array<{ code: string; name: string; ym: string; sen: number; fromYm: string; partly: boolean; release: { standIn: string[] } | null }> };
+  const pnl = async (rows: Row[], from: string, to: string, accounts: Row[] = ACCOUNTS): Promise<Report> =>
+    (await harness(rows, MOVES, [], [], accounts).app.request(`/accounting/reports/pnl?from=${from}&to=${to}`)).json() as Promise<Report>;
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-02T04:00:00Z'));
@@ -369,9 +369,9 @@ describe('a monthly cost not recorded yet shows at last month\'s amount (owner 2
     const nov = await pnl(STEADY, '2026-11-01', '2026-11-30');
     expect(nov.expenses.find((l) => l.code === '900-A001')?.amountSen).toBe(15_000);
     expect(nov.totals.expensesSen).toBe(15_000);
-    expect(nov.estimates).toEqual([{ code: '900-A001', name: 'ADVERT', ym: '2026-11', sen: 15_000, fromYm: '2026-10' }]);
+    expect(nov.estimates).toEqual([{ code: '900-A001', name: 'ADVERT', ym: '2026-11', sen: 15_000, fromYm: '2026-10', partly: false, release: null }]);
     const dec = await pnl(STEADY, '2026-12-01', '2026-12-31');
-    expect(dec.estimates).toEqual([{ code: '900-A001', name: 'ADVERT', ym: '2026-12', sen: 15_000, fromYm: '2026-11' }]);
+    expect(dec.estimates).toEqual([{ code: '900-A001', name: 'ADVERT', ym: '2026-12', sen: 15_000, fromYm: '2026-11', partly: false, release: null }]);
     expect((await pnl(STEADY, '2026-10-01', '2026-12-31')).totals.expensesSen).toBe(45_000);
   });
 
@@ -380,10 +380,25 @@ describe('a monthly cost not recorded yet shows at last month\'s amount (owner 2
     const nov = await pnl(keyed, '2026-11-01', '2026-11-30');
     expect(nov.estimates).toEqual([]);
     expect(nov.totals.expensesSen).toBe(3_000);
-    expect((await pnl(keyed, '2026-12-01', '2026-12-31')).estimates).toEqual([{ code: '900-A001', name: 'ADVERT', ym: '2026-12', sen: 3_000, fromYm: '2026-11' }]);
+    expect((await pnl(keyed, '2026-12-01', '2026-12-31')).estimates).toEqual([{ code: '900-A001', name: 'ADVERT', ym: '2026-12', sen: 3_000, fromYm: '2026-11', partly: false, release: null }]);
     expect((await pnl(STEADY, '2026-10-01', '2026-10-31')).estimates).toEqual([]);
     const half = await pnl(STEADY, '2026-11-01', '2026-11-15');
     expect(half.estimates).toEqual([]);
     expect(half.totals.expensesSen).toBe(0);
+  });
+
+  test('payroll goes team by team (owner 2026-12-07: 要，照这样做): an advance in November leaves the other teams at October\'s amount', async () => {
+    const SALARY = { company_id: CO, account_code: '900-S100', account_name: 'STAFF SALARIES & OVERTIME', account_type: 'EXPENSE', parent_code: '900-0000', section: 'EXPENSES' };
+    const pay = (dr: number, date: string, notes: string): Row[] => [gl('900-S100', 'EXPENSE', dr, 0, { entry_date: date, notes }), gl('310-0010', 'ASSET', 0, dr, { entry_date: date })];
+    const rows = [
+      ...['2026-08-31', '2026-09-30'].flatMap((d) => [...pay(9_000, d, 'WAREHOUSE OPERATIONS SALARY'), ...pay(20_000, d, 'FINANCE - SALARY')]),
+      ...pay(9_500, '2026-10-31', 'WAREHOUSE OPERATIONS SALARY'), ...pay(20_000, '2026-10-31', 'FINANCE - SALARY'), ...pay(1_000, '2026-10-02', 'HR SALARY ADJUSTMENT'),
+      ...pay(1_200, '2026-11-06', 'STAFF ADVANCED PAYMENT'),
+    ];
+    const nov = await pnl(rows, '2026-11-01', '2026-11-30', [...ACCOUNTS, SALARY]);
+    expect(nov.expenses.find((l) => l.code === '900-S100')?.amountSen).toBe(30_700);
+    expect(nov.estimates).toEqual([{ code: '900-S100', name: 'STAFF SALARIES & OVERTIME', ym: '2026-11', sen: 29_500, fromYm: '2026-10', partly: true, release: null }]);
+    const dec = await pnl(rows, '2026-12-01', '2026-12-31', [...ACCOUNTS, SALARY]);
+    expect(dec.estimates).toEqual([{ code: '900-S100', name: 'STAFF SALARIES & OVERTIME', ym: '2026-12', sen: 30_700, fromYm: '2026-11', partly: false, release: null }]);
   });
 });

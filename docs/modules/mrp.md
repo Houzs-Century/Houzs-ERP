@@ -141,7 +141,11 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   creates one POSTED transfer per route through `createStockTransfer`; each line
   carries its batch, strict (hard-bound unbatched lines strict to unbatched lots).
   A failed route is named next to the created ones (207); it is not rolled back. Needs MRP edit and `scm.warehouse.transfers`. The moved units
-  are bound by the normal allocator rerun on post, not pinned to the SOs. Code:
+  are bound by the normal allocator rerun on post, not pinned to the SOs. The
+  panel lists only locations with something free (none: "this needs a PO"); each
+  names its stock per PO (no PO: the SA / STK / AutoCount-opening source), rack
+  (the DO rack rule; "likely" = suggested) and the SO a bound batch is held for
+  (`lib/mrp-transfer-stock.ts`). Code:
   `lib/mrp-transfer-plan.ts`, `lib/mrp-transfer-load.ts`, `routes/mrp-transfers.ts`.
 - **Proceed PO refuses a stale plan.** The page sends the plan's
   `computedAt` as `planAsOf`; `POST /from-sos` with `fromMrp` answers 409
@@ -158,6 +162,12 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   sit behind `scmAreaGuard("scm.procurement.mrp")`
   (`backend/src/scm/index.ts`). `POST /mrp/regenerate` and the lead-time
   writes require `edit` on that area; reading the plan requires only `view`.
+- A shortage line's supplier pick is saved per SO line in
+  `scm.mrp_line_supplier_picks` (`/mrp-supplier-picks`, behind
+  `scmAreaGuard("scm.procurement.po")`: writing needs PO `edit`, reading also
+  opens to MRP `view`). The page resolves saved pick, then NB rule supplier,
+  then the SKU main supplier, and refuses Proceed PO until the picks loaded. A
+  pick stays after the PO is raised.
 - Mobile MRP is a read-only card list (`MobileModuleList`) with no write
   surface and no export, by owner decision.
 

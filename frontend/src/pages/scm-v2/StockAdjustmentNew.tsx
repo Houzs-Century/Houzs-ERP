@@ -63,6 +63,8 @@ import { useMfgProducts, useMaintenanceConfig, useSpecialAddons, mfgCategoryLabe
 import { sortByText, byText } from '../../vendor/scm/lib/sort-options';
 import { useFabricTrackingsLite, fabricOptionLabel, type FabricLite } from '../../vendor/scm/lib/fabric-queries';
 import styles from './SalesOrderDetail.module.css';
+import lineStyles from './StockTransferNew.module.css';
+import { useColumnWidths, type ColumnWidthSpec } from './finance/useColumnWidths';
 import { PageHeader } from '../../components/Layout';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
@@ -75,6 +77,7 @@ import { SpecialOrders } from '../../vendor/scm/components/SpecialOrders';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { LineRackSelect } from '../../vendor/scm/components/LineRackSelect';
 import { computeTotalHeight, isTotalHeightCategory, isTotalHeightPart } from '../../vendor/shared/total-height';
+import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -163,6 +166,26 @@ export const lineInput = (it: LineDraft): StockAdjustmentLineInput => {
 };
 
 type LineState = { willGoNegative: boolean; needsBucketPick: boolean };
+
+const LINE_COLUMNS: ReadonlyArray<{ label: string; right?: boolean }> = [
+  { label: 'SKU *' },
+  { label: 'Product Name' },
+  { label: 'Qty * (±)', right: true },
+  { label: 'Unit cost (RM)', right: true },
+  { label: 'Rack' },
+  { label: 'Reason *' },
+  { label: 'Note' },
+  { label: '' },
+];
+
+/** Same drag-to-resize table as New Stock Transfer (#6345); kept per browser in fin-adj-cw. */
+const LINE_WIDTHS: ColumnWidthSpec = {
+  defaults: ['200px', 'minmax(160px,1fr)', '90px', '120px', '190px', '170px', '200px', '40px'],
+  min: [120, 120, 70, 90, 120, 120, 100, 40],
+  fit: [true, true, false, false, true, false, true, false],
+  gap: 0,
+  pad: 0,
+};
 
 const VariantSelect = ({
   label, options, value, onChange,
@@ -321,7 +344,7 @@ function AdjustmentLineRow({
 
   return (
     <>
-      <tr>
+      <tr data-cw-row="">
         <td>
           <input
             type="text"
@@ -369,30 +392,34 @@ function AdjustmentLineRow({
               color: line.qty < 0 ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--c-ink)',
             }}
           />
-          {canEnterCost && line.qty > 0 && (
+        </td>
+
+        <td className={canEnterCost && line.qty > 0 ? styles.tableRight : `${styles.tableRight} ${lineStyles.textCell}`}>
+          {canEnterCost && line.qty > 0 ? (
             <NumberInput
               value={line.costRm}
               sign="unsigned"
               decimal
               onValueChange={(n) => setLine(line._key, { costRm: n })}
               className={styles.fieldInput}
-              placeholder="Unit cost (RM)"
+              placeholder="Current cost"
               aria-label={`Unit cost (RM) for ${line.itemCode || 'line'}`}
               title="Unit cost of the found stock, in RM. Blank = the cost this item already carries here."
-              style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', marginTop: 4 }}
+              style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}
             />
-          )}
-          {line.qty !== 0 && (
-            <div style={{ marginTop: 4, textAlign: 'left' }}>
-              <LineRackSelect
-                warehouseId={warehouseId}
-                value={line.rackId}
-                onChange={(rackId) => setLine(line._key, { rackId })}
-                ariaLabel={line.qty < 0 ? `Rack to take ${line.itemCode || 'line'} from` : `Rack for ${line.itemCode || 'line'}`}
-                className={styles.fieldInput}
-              />
-            </div>
-          )}
+          ) : <span className={styles.muted}>—</span>}
+        </td>
+
+        <td className={line.qty !== 0 ? undefined : lineStyles.textCell}>
+          {line.qty !== 0 ? (
+            <LineRackSelect
+              warehouseId={warehouseId}
+              value={line.rackId}
+              onChange={(rackId) => setLine(line._key, { rackId })}
+              ariaLabel={line.qty < 0 ? `Rack to take ${line.itemCode || 'line'} from` : `Rack for ${line.itemCode || 'line'}`}
+              className={styles.fieldInput}
+            />
+          ) : <span className={styles.muted}>—</span>}
         </td>
 
         <td>
@@ -420,7 +447,7 @@ function AdjustmentLineRow({
         </td>
 
         <td>
-          <span className={styles.actionsCell}>
+          <span className={`${styles.actionsCell} ${lineStyles.actionCell}`}>
             <button
               type="button"
               onClick={() => removeLine(line._key)}
@@ -436,7 +463,7 @@ function AdjustmentLineRow({
 
       {showDetail && (
         <tr>
-          <td colSpan={6} style={{ background: 'var(--c-paper)', paddingTop: 0 }}>
+          <td colSpan={LINE_COLUMNS.length} style={{ background: 'var(--c-paper)', paddingTop: 0 }}>
             <div style={{
               background: 'var(--c-cream)',
               border: '1px solid var(--line)',
@@ -560,7 +587,7 @@ function AdjustmentLineRow({
                       <option value={NO_BUCKET_PICKED}>— Pick which batch / variant —</option>
                       {sortByText(buckets).map((b) => (
                         <option key={bucketKey(b)} value={bucketKey(b)}>
-                          {(b.batch_no || 'No batch')} · {(b.variant_key || 'plain')} · {b.qty} PCS
+                          {(b.batch_no || 'No batch')} · {variantKeyLabel(b.variant_key, 'plain')} · {b.qty} PCS
                         </option>
                       ))}
                     </select>
@@ -631,6 +658,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
   const warehouses = useWarehouses();
   const allSkus    = useMfgProducts();
   const canEnterCost = canViewProductCost(useAuth().user);
+  const cw = useColumnWidths('adj', LINE_WIDTHS);
 
   const maintQ = useMaintenanceConfig('master');
   const maint  = maintQ.data?.data ?? null;
@@ -816,15 +844,31 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
             decreases it (write-off / damage / loss).
             {existing && ' Saving moves only the difference from what this adjustment already moved.'}
           </p>
-          <table className={`${styles.table} ${styles.tableOwnWidths}`}>
+          <div className={lineStyles.scroll}>
+          <table
+            className={`${styles.table} ${styles.tableOwnWidths} ${lineStyles.lines} ${lineStyles.aligned}`}
+            data-cw-root="adj"
+            aria-label="Adjustment lines"
+            style={{ width: cw.tableWidth, minWidth: cw.minWidth }}
+          >
+            <colgroup>
+              {LINE_COLUMNS.map((c, i) => (
+                <col key={c.label || 'actions'} data-cw-col={i} style={{ width: cw.col(i) }} />
+              ))}
+            </colgroup>
             <thead>
-              <tr>
-                <th style={{ width: '20%' }}>SKU *</th>
-                <th>Product Name</th>
-                <th style={{ width: 110, textAlign: 'right' }}>Qty * (±)</th>
-                <th style={{ width: 170 }}>Reason *</th>
-                <th style={{ width: 220 }}>Note</th>
-                <th style={{ width: 40 }} />
+              <tr data-cw-row="">
+                {LINE_COLUMNS.map((c, i) => (
+                  <th key={c.label || 'actions'} data-cw-cell={i} className={lineStyles.headCell}
+                      style={c.right ? { textAlign: 'right' } : undefined}>
+                    <span data-cw-lbl="">{c.label}</span>
+                    {i < LINE_COLUMNS.length - 1 && (
+                      <span className={lineStyles.resize} {...cw.handle(i)}>
+                        <span className={lineStyles.resizeLine} />
+                      </span>
+                    )}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -846,6 +890,12 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
               ))}
             </tbody>
           </table>
+          </div>
+          {cw.custom && (
+            <div className={lineStyles.resetRow}>
+              <button type="button" className={lineStyles.resetLink} onClick={cw.reset}>Reset column widths</button>
+            </div>
+          )}
 
           <div className={styles.addLineRow}>
             <AddLineButton variant="ghost" onClick={addLine} />

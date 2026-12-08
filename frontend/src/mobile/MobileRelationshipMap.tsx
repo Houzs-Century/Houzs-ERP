@@ -21,7 +21,7 @@
 // Chip dress mirrors ./source-chips.tsx (solidChip / mutedChip / floatingChip)
 // — keep the two in lockstep.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   useDocumentFlow,
   usePoSoCoverage,
@@ -37,7 +37,12 @@ import {
   PROVENANCE_TITLE,
   type FlowNav,
   type MobileMapCard,
+  flowDocNav,
 } from "./relationship-map-model";
+import { FLOW_GROUP_OVER, layoutFlowGraph } from "../vendor/scm/lib/flow-graph-layout";
+import { FlowGraphList } from "../vendor/scm/components/FlowGraph";
+import type { FlowNode } from "../vendor/scm/lib/flow-queries";
+import { stockPathRows, type StockPathRow } from "../vendor/scm/lib/stock-path-view";
 import "./mobile.css";
 
 /* Raw db statuses read as 白話文 — same routing as the desktop modal's
@@ -141,6 +146,43 @@ function ChainSection({ title, groups, nav, onClose }: {
   );
 }
 
+function StockPathList({ rows, nav, onClose }: { rows: StockPathRow[]; nav?: FlowNav; onClose: () => void }) {
+  if (rows.length === 0) return null;
+  return (
+    <div style={{ marginBottom: 16 }} data-testid="m-stock-path">
+      <div style={eyebrowStyle}>Stock path</div>
+      <div style={{ background: "var(--hz-c-surface)", border: "1px solid var(--hz-c-border-subtle)", borderRadius: 12, padding: "4px 12px" }}>
+        {rows.map((r) => (
+          <div key={r.key} style={{ padding: "8px 0", borderBottom: "1px solid #f0f2ee" }}>
+            <div style={{ fontSize: 10.5, color: "var(--hz-c-ink-soft)", marginBottom: 4, wordBreak: "break-word" }}>{r.itemCode} x {r.qty}</div>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+              {r.steps.map((st, i) => {
+                const target = st.mobileModule && st.id ? { kind: "module" as const, moduleKey: st.mobileModule, id: st.id } : null;
+                const open = target && nav && nav.can(target) ? () => { onClose(); nav.open(target); } : undefined;
+                return (
+                  <span key={`${st.type}-${st.label}-${i}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    {i > 0 && <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>}
+                    <span
+                      onClick={open}
+                      role={open ? "button" : undefined}
+                      title={st.title}
+                      style={{ ...(st.type === "none" ? floatingChip : chipBase), cursor: open ? "pointer" : "default" }}
+                    >
+                      {st.type === "none" ? st.label : `${st.title} ${st.label}`}
+                    </span>
+                  </span>
+                );
+              })}
+              <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>
+              <span style={goodsChip}>{r.doLabel}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
   type: FlowNodeType;
   id: string;
@@ -155,8 +197,32 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
     () => buildMobileMapModel(flowQ.data, covQ.data),
     [flowQ.data, covQ.data],
   );
+  const stockRows = useMemo(() => stockPathRows(flowQ.data?.stockPaths, type === "do" ? id : null), [flowQ.data, type, id]);
   const amendments = flowQ.data?.amendments ?? [];
   const poAmendments = flowQ.data?.poAmendments ?? [];
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [tab, setTab] = useState<"chain" | "full" | null>(null);
+  const full = useMemo(
+    () => layoutFlowGraph({ nodes: flowQ.data?.nodes ?? [], edges: flowQ.data?.edges ?? [], expanded, groupOver: FLOW_GROUP_OVER }),
+    [flowQ.data, expanded],
+  );
+  const chainCovers = model.hasContent && !(flowQ.data?.nodes ?? []).some((n) => n.type === "st" || n.type === "sa" || n.type === "opening");
+  const view = tab ?? (chainCovers ? "chain" : "full");
+  const canOpenNode = (n: FlowNode) => {
+    const target = flowDocNav(n);
+    return !!target && !!nav && nav.can(target);
+  };
+  const openNode = (n: FlowNode) => {
+    const target = flowDocNav(n);
+    if (!target || !nav) return;
+    onClose();
+    nav.open(target);
+  };
+  const tabStyle = (on: boolean): React.CSSProperties => ({
+    flex: 1, border: "1px solid var(--hz-c-border-subtle)", background: on ? "var(--hz-c-surface)" : "transparent",
+    color: on ? "var(--hz-c-ink)" : "var(--hz-c-ink-soft)", fontFamily: "inherit", fontSize: 12, fontWeight: 700,
+    padding: "7px 0", borderRadius: 999, cursor: "pointer",
+  });
 
   return (
     <div className="hz-m" style={{ position: "fixed", inset: 0, zIndex: 80, display: "flex", flexDirection: "column", background: "var(--app-bg)" }}>
@@ -178,11 +244,29 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
             <button onClick={() => flowQ.refetch()} style={{ border: "none", background: "transparent", color: "var(--red, var(--hz-c-err))", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
           </div>
         )}
-        {!flowQ.isLoading && !flowQ.isError && !model.hasContent && (
+        {!flowQ.isLoading && !flowQ.isError && (
+          <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+            <button type="button" role="tab" aria-selected={view === "chain"} style={tabStyle(view === "chain")} onClick={() => setTab("chain")}>Chain</button>
+            <button type="button" role="tab" aria-selected={view === "full"} style={tabStyle(view === "full")} onClick={() => setTab("full")}>Full map</button>
+          </div>
+        )}
+        {!flowQ.isLoading && !flowQ.isError && view === "full" && full.items.length <= 1 && (
+          <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", textAlign: "center", padding: "26px 0" }}>No other document is linked to this one yet.</div>
+        )}
+        {!flowQ.isLoading && !flowQ.isError && view === "full" && full.items.length > 1 && (
+          <FlowGraphList
+            layout={full}
+            floatingKeys={new Set()}
+            canOpen={canOpenNode}
+            onOpen={openNode}
+            onToggleGroup={(k) => setExpanded((prev) => new Set([...prev, k]))}
+          />
+        )}
+        {!flowQ.isLoading && !flowQ.isError && view === "chain" && !model.hasContent && (
           <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", textAlign: "center", padding: "26px 0" }}>No linked documents.</div>
         )}
 
-        {!flowQ.isLoading && !flowQ.isError && model.hasContent && (
+        {!flowQ.isLoading && !flowQ.isError && view === "chain" && model.hasContent && (
           <>
             <ChainSection title="Sales chain" groups={model.sales} nav={nav} onClose={onClose} />
 
@@ -225,6 +309,8 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
             )}
 
             <ChainSection title="Procurement chain" groups={model.purchase} nav={nav} onClose={onClose} />
+
+            <StockPathList rows={stockRows} nav={nav} onClose={onClose} />
 
             {(amendments.length > 0 || poAmendments.length > 0) && (
               <div style={{ marginBottom: 16 }}>

@@ -188,20 +188,14 @@ async function buildProjectOverview(c: Context<{ Bindings: Env; Variables: Varia
       .select("doc_no, project_id, local_total_sen, total_revenue_sen, deposit_sen").in("project_id", b)
       .neq("status", "CANCELLED"), c).order("doc_no").range(f, t));
   if (collOrders.error) return { ok: false, status: 500, body: { error: "load_failed", reason: `orders for collection: ${collOrders.error.message}` } };
-  const pays = await paginateAll<{ so_doc_no: string; amount_sen: number | null; is_deposit: boolean | null }>((f, t) =>
-    scopeToCompany(c.get("supabase").from("mfg_sales_order_payments").select("so_doc_no, amount_sen, is_deposit"), c).order("id").range(f, t));
+  const pays = await paginateAll<{ so_doc_no: string; amount_sen: number | null }>((f, t) =>
+    scopeToCompany(c.get("supabase").from("mfg_sales_order_payments").select("so_doc_no, amount_sen"), c).order("id").range(f, t));
   if (pays.error) return { ok: false, status: 500, body: { error: "load_failed", reason: `payments: ${pays.error.message}` } };
-  const ledger = new Map<string, { paid: number; deposit: boolean }>();
-  for (const p of pays.data ?? []) {
-    const cur = ledger.get(p.so_doc_no) ?? { paid: 0, deposit: false };
-    cur.paid += Number(p.amount_sen ?? 0);
-    if (p.is_deposit === true) cur.deposit = true;
-    ledger.set(p.so_doc_no, cur);
-  }
+  const ledger = new Map<string, number>();
+  for (const p of pays.data ?? []) ledger.set(p.so_doc_no, (ledger.get(p.so_doc_no) ?? 0) + Number(p.amount_sen ?? 0));
   const collection = new Map<number, { totalSen: number; paidSen: number }>();
   for (const o of collOrders.data) {
-    const led = ledger.get(o.doc_no);
-    const inputs = soPaidInputsOf(o, led?.paid ?? 0, led?.deposit ?? false);
+    const inputs = soPaidInputsOf(o, ledger.get(o.doc_no) ?? 0);
     const g = collection.get(Number(o.project_id)) ?? { totalSen: 0, paidSen: 0 };
     g.totalSen += soDisplayTotalSen(inputs); g.paidSen += soPaidSen(inputs);
     collection.set(Number(o.project_id), g);

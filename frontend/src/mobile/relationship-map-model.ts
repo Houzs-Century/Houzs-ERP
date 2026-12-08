@@ -83,6 +83,17 @@ export const flowAnchorForModule = (moduleKey: string): FlowNodeType | null => {
     case "grns": return "grn";
     case "purchase-invoices": return "pi";
     case "delivery-orders-mfg": return "do";
+    case "consignment-orders": return "cso";
+    case "consignment-notes": return "cdo";
+    case "consignment-returns": return "cdr";
+    case "purchase-consignment-orders": return "pco";
+    case "purchase-consignment-receives": return "pcr";
+    case "purchase-consignment-returns": return "pcrn";
+    case "stock-transfers": return "st";
+    case "stock-adjustments": return "sa";
+    case "sales-invoices": return "si";
+    case "delivery-returns": return "dr";
+    case "purchase-returns": return "pr";
     default: return null;
   }
 };
@@ -117,9 +128,14 @@ const TYPE_TITLE: Record<FlowNodeType, string> = {
   pco: "PC Order",
   pcr: "PC Receive",
   pcrn: "PC Return",
+  st: "Stock Transfer",
+  sa: "Stock Adjustment",
+  opening: "No source",
 };
 
 const NAV_MODULE: Partial<Record<FlowNodeType, string>> = {
+  st: "stock-transfers",
+  sa: "stock-adjustments",
   do: "delivery-orders-mfg",
   si: "sales-invoices",
   po: "mfg-purchase-orders",

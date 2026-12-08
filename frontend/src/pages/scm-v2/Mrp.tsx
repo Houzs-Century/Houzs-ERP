@@ -16,17 +16,18 @@
 //       matched). A sofa is one PO per SO, so selecting any sofa variant selects
 //       the whole same-SO set together.
 //
-// Read-only, recomputed server-side on every load (no persistence — v1).
-// Backed by GET /mrp (apps/api/src/routes/mrp.ts).
+// Recomputed server-side (backed by GET /mrp, backend/src/scm/routes/mrp.ts).
+// The per-line supplier pick is saved on the server (GET/PUT /mrp-supplier-picks).
 // ----------------------------------------------------------------------------
 
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useSearchParams } from 'react-router-dom';
 import { RefreshCw, ShoppingCart, CalendarRange, Clock, Download, ArrowLeftRight } from 'lucide-react';
 import { DataTable, type Column } from '../../components/DataTable';
 import {
-  useMrp, useRegenerateMrp, useCategoryLeadTimes, useUpdateCategoryLeadTime, GLOBAL_LEAD_KEY,
-  leadFallbackLabel, type MrpSku, type MrpLine, type MrpResponse, type MrpWarehouse,
+  useMrp, useRegenerateMrp, useCategoryLeadTimes, useMrpSupplierPicks, useSaveMrpSupplierPick, useUpdateCategoryLeadTime, GLOBAL_LEAD_KEY,
+  leadFallbackLabel, type MrpSku, type MrpSupplierPicks, type MrpLine, type MrpResponse, type MrpWarehouse,
 } from '../../vendor/scm/lib/mrp-queries';
 import { LeadTimesTable } from './LeadTimesTable';
 import { MrpHoldListDialog } from './MrpHoldListDialog';
@@ -53,10 +54,11 @@ import styles from './Mrp.module.css';
 import { useMrpTransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
 import { qtyLeftToOrder } from '../../vendor/shared/mrp-transfer-cover';
 import {
-  NO_PICKS, coverBySoItem, moveKey, sofaSuggestionsFor, suggestionForSku, transferSummary, type TransferPicks,
+  NO_PICKS, coverBySoItem, moveKey, sofaSuggestionsFor, suggestionForSku, transferSummary, warehouseOnlyTransfers, type TransferPicks,
 } from './mrp-transfer';
 import { SkuTransferPanel, SofaTransferPanel, TransferCell } from './MrpTransferPanel';
 import { MrpTransferDialog } from './MrpTransferDialog';
+import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 
@@ -67,6 +69,7 @@ const TOOLBAR_BTN =
 type View = string;
 
 const NO_HOLD_SOS: readonly string[] = [];
+const NO_SUPPLIER_PICKS: MrpSupplierPicks = {};
 
 function LeadTimesDialog({ onClose, warehouses }: { onClose: () => void; warehouses: MrpWarehouse[] }) {
   const q = useCategoryLeadTimes();
@@ -175,9 +178,11 @@ export const Mrp = () => {
      narrowing of the current tab — and a non-empty query force-expands the
      matches so the hit is visible without a manual drill. */
   const [search, setSearch] = useState<string>('');
-  const [lineSupplier, setLineSupplier] = useState<Partial<Record<string, string>>>({});
+  const supplierPicksQ = useMrpSupplierPicks();
+  const lineSupplier = supplierPicksQ.data ?? NO_SUPPLIER_PICKS;
+  const saveSupplierPick = useSaveMrpSupplierPick();
   const setLineSupplierId = (soItemId: string, supplierId: string) =>
-    setLineSupplier((prev) => ({ ...prev, [soItemId]: supplierId }));
+    saveSupplierPick.mutate({ soItemId, supplierId });
   const [dialog, setDialog] = useState<
     | { kind: 'info'; title: string; body: string }
     | { kind: 'created'; title: string; body: string }
@@ -219,13 +224,22 @@ export const Mrp = () => {
      enabled:false for 2990, which then sees no column, no button, no change to
      Proceed PO). Picked moves take their units out of Proceed PO (3A). */
   const transferQ = useMrpTransferSuggestions(showUndated);
-  const transfers = transferQ.data?.enabled ? transferQ.data : undefined;
+  const allTransfers = transferQ.data?.enabled ? transferQ.data : undefined;
+  /* Warehouse stock only unless the user asks for every location (owner 2026-12-07). */
+  const [params, setParams] = useSearchParams();
+  const transferFromAll = params.get('transferFrom') === 'all';
+  const setTransferFromAll = (all: boolean) => {
+    setParams((p: URLSearchParams) => { const n = new URLSearchParams(p); if (all) n.set('transferFrom', 'all'); else n.delete('transferFrom'); return n; }, { replace: true });
+    setTransferPicks(NO_PICKS);
+  };
+  const transfers = transferFromAll ? allTransfers : warehouseOnlyTransfers(allTransfers);
   const [transferPicks, setTransferPicks] = useState<TransferPicks>(NO_PICKS);
   const [showTransfer, setShowTransfer] = useState(false);
   const transferCover = coverBySoItem(transfers, transferPicks);
   const leftToOrder = (l: MrpLine): number => qtyLeftToOrder(l.shortageQty, transferCover.get(l.soItemId) ?? 0);
   const orderableLinesOf = (s: MrpSku) => shortageLinesOf(s).filter((l) => leftToOrder(l) > 0);
   const transferSum = transferSummary(transfers, transferPicks);
+  const transferSumAll = transferSummary(allTransfers, NO_PICKS);
   const setMove = (suggestionId: string, fromWarehouseId: string, qty: number) =>
     setTransferPicks((p) => ({ ...p, qty: { ...p.qty, [moveKey(suggestionId, fromWarehouseId)]: qty } }));
   const setSofaOn = (suggestionId: string, on: boolean) =>
@@ -522,6 +536,16 @@ export const Mrp = () => {
   };
 
   const onProceed = () => {
+    if (!supplierPicksQ.isSuccess) {
+      setDialog({
+        kind: 'info',
+        title: 'Supplier choices not loaded',
+        body: supplierPicksQ.isError
+          ? 'The suppliers chosen for each line could not be loaded, so the order could go to the wrong supplier. Reload the page and try again.'
+          : 'The suppliers chosen for each line are still loading. Try again in a moment.',
+      });
+      return;
+    }
     const onlySelected = selectedShortCount > 0;
     const { picks, orderedCodes, units, blocked, confirmSuppliers } = view === 'sofa'
       ? gatherSofa(shortageSkus, onlySelected)
@@ -707,8 +731,8 @@ export const Mrp = () => {
     },
     {
       key: 'state', label: 'State', group: 'Basic', width: '130px', align: 'center',
-      getValue: (g) => distinctLineValues(g, (l) => l.customerState).join(', '),
-      render: (g) => rollupLabel(distinctLineValues(g, (l) => l.customerState)),
+      getValue: (g) => distinctLineValues(g, (l) => myStateLabel(l.customerState)).join(', '),
+      render: (g) => rollupLabel(distinctLineValues(g, (l) => myStateLabel(l.customerState))),
     },
     {
       key: 'supplier', label: 'Supplier', group: 'Purchasing', width: '190px', align: 'center',
@@ -831,17 +855,23 @@ export const Mrp = () => {
         }
       />
 
-      {transfers && transferSum.moved > 0 && (
+      {transfers && (transferSum.moved > 0 || transferSumAll.moved > 0) && (
         <section aria-label="Transfer summary" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning-text/30 bg-warning-bg px-4 py-3">
           <div className="flex flex-col gap-1">
             <span className="text-[14px] font-bold text-warning-text">
-              {transferSum.moved} of {transferSum.short} short units can come from other Houzs locations ({transferSum.rows} {transferSum.rows === 1 ? 'row' : 'rows'}).
+              {transferSum.moved} of {transferSum.short} short units can come from other Houzs {transferFromAll ? 'locations' : 'warehouses'} ({transferSum.rows} {transferSum.rows === 1 ? 'row' : 'rows'}).
             </span>
             <span className="text-[13px] text-warning-text">
               Move them instead of ordering: {transferSum.transfers} stock {transferSum.transfers === 1 ? 'transfer' : 'transfers'}. Covered units are taken out of Proceed PO (this tab: {shortCountBeforeTransfer} to {shortCount} lines).
             </span>
           </div>
-          <Button type="button" variant="secondary" onClick={() => setShowTransfer(true)}>Review and approve</Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex gap-0.5 rounded-md border border-border bg-surface p-0.5" role="group" aria-label="Transfer from">
+              <button type="button" aria-pressed={!transferFromAll} onClick={() => setTransferFromAll(false)} className={transferFromAll ? 'whitespace-nowrap rounded px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary hover:bg-primary-soft hover:text-primary' : 'whitespace-nowrap rounded bg-primary px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white shadow-sm'}>Warehouse only</button>
+              <button type="button" aria-pressed={transferFromAll} onClick={() => setTransferFromAll(true)} className={transferFromAll ? 'whitespace-nowrap rounded bg-primary px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white shadow-sm' : 'whitespace-nowrap rounded px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary hover:bg-primary-soft hover:text-primary'}>All locations</button>
+            </div>
+            <Button type="button" variant="secondary" disabled={transferSum.moved <= 0} onClick={() => setShowTransfer(true)}>Review and approve</Button>
+          </div>
         </section>
       )}
 

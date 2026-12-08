@@ -210,7 +210,7 @@ type SoItem = {
   bound_source_pos?: string[];
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null; label?: string | null }>;
   source_chains?: SourceChain[];
   delivered_qty?: number | null;
   remaining_qty?: number | null;
@@ -771,6 +771,7 @@ function SalesOrderDetailV2ReadOnly() {
     returns: chainReturns,
     onReturnClick: onChainReturnClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
@@ -934,14 +935,14 @@ function SalesOrderDetailV2ReadOnly() {
     },
     {
       key: "source",
-      label: "Incoming PO",
+      label: "Source",
       width: "200px",
       getValue: (l) =>
         (l.bound_source_pos && l.bound_source_pos.length > 0
           ? l.bound_source_pos
           : [
               ...(l.shipped_source_pos ?? []),
-              ...(l.ready_source_pos ?? []).map((r) => r.po ?? r.doc ?? "STOCK ADJ"),
+              ...(l.ready_source_pos ?? []).map((r) => r.po ?? r.label ?? r.doc ?? "STOCK ADJ"),
               ...(l.coverage_po ? [l.coverage_po] : []),
             ]
         ).join(", "),
@@ -1629,6 +1630,7 @@ function SalesOrderDetailV2ReadOnly() {
 
       <DocumentRelationshipMapModal
         open={relMapOpen}
+        fullMap={docNo ? { type: "so", id: docNo } : null}
         onClose={() => setRelMapOpen(false)}
         nodes={chainNodes}
         onNodeClick={(n) => {
@@ -1643,6 +1645,7 @@ function SalesOrderDetailV2ReadOnly() {
           if (onChainReturnClick(r)) setRelMapOpen(false);
         }}
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

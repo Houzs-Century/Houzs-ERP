@@ -18,6 +18,22 @@ export type TransferSource = {
   dead: number;
   buffer: number;
   suggestedQty: number;
+  heldFor: string[];
+  stock: TransferStockRow[];
+};
+
+export type TransferStockRow = {
+  label: string;
+  poNumber: string | null;
+  batchNo: string | null;
+  sourceDocType: string | null;
+  sourceDocNo: string | null;
+  racks: string[];
+  rackGuess: boolean;
+  onHand: number;
+  free: number;
+  heldFor: string[];
+  via?: string[];
 };
 
 export type TransferShortLine = { soItemId: string; soDocNo: string; deliveryDate: string | null; shortageQty: number };

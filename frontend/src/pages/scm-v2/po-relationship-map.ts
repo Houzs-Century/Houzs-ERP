@@ -30,6 +30,7 @@ import { useDocumentFlow, usePoSoCoverage, floatingSoDocNos, goodsSoDocNos, type
 import { parseProvenanceNote } from '../../../../shared/src/vendor/shared/transfer-vocabulary';
 import type { ChainNode, AmendmentChip, PairingKind } from '../../components/scm-v2/DocumentRelationshipMapModal';
 import { useDocChoice, type DocChoiceApi } from './doc-choice';
+import { stockPathRows, type StockPathRow } from '../../vendor/scm/lib/stock-path-view';
 
 export type PoRelationshipHeader = {
   id: string;
@@ -144,6 +145,7 @@ export function usePoRelationshipMap(header: PoRelationshipHeader | null): {
   amendments: AmendmentChip[];
   onAmendmentClick: (a: AmendmentChip) => boolean;
   pairing: { kind: PairingKind } | null;
+  stockPaths: StockPathRow[];
 } & DocChoiceApi {
   const notify = useNotify();
   const openDoc = useOpenDocInTab();
@@ -152,6 +154,7 @@ export function usePoRelationshipMap(header: PoRelationshipHeader | null): {
 
   const poId = header?.id ?? null;
   const flow = useDocumentFlow('po', poId);
+  const stockPaths = useMemo(() => stockPathRows(flow.data?.stockPaths, null), [flow.data]);
 
   const cov = usePoSoCoverage('po', poId);
   const floatingSos = useMemo(() => floatingSoDocNos(cov.data), [cov.data]);
@@ -373,5 +376,5 @@ export function usePoRelationshipMap(header: PoRelationshipHeader | null): {
     [openDoc, notify, openChoice, soLabels, floatOnlySos, goodsSos, shippedDos, soNodes, noteSos, grnNodes, piNodes, prNodes, canOpenSo, canOpenGrn, canOpenPi, canOpenPr],
   );
 
-  return { nodes, onNodeClick, amendments, onAmendmentClick, pairing, choice, openChoice, closeChoice, pickChoice };
+  return { nodes, onNodeClick, amendments, onAmendmentClick, pairing, stockPaths, choice, openChoice, closeChoice, pickChoice };
 }

@@ -38,6 +38,8 @@ vi.mock('../../vendor/scm/lib/mrp-transfer-queries', () => ({
 }));
 vi.mock('../../vendor/scm/lib/mrp-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/mrp-queries')>()),
+  useMrpSupplierPicks: () => ({ data: {}, isSuccess: true, isError: false }),
+  useSaveMrpSupplierPick: () => ({ mutate: () => {} }),
   useMrp: (args: { category: string }) => {
     lastCategory = args.category;
     return { data: mrpData, isLoading: false, isError: false, error: null, refetch: () => {} };
@@ -68,16 +70,13 @@ describe('MRP — a tab for every category the catalogue holds', () => {
     lastCategory = undefined;
   });
 
-  test('a DINING order line is reachable — under Others, and its row renders', () => {
-    /* Owner 2026-09-10: 「应该要放others 一个category把」. The extra categories
-       share ONE tab, so the test that matters is that the LINE is reachable —
-       not that a tab carries its name. */
+  test('a DINING order line is on its own Dining tab (owner 2026-12-08), and its row renders', () => {
     renderPage();
 
-    const tab = screen.getByRole('tab', { name: 'Others' });
+    const tab = screen.getByRole('tab', { name: 'Dining' });
     fireEvent.click(tab);
 
-    expect(lastCategory).toBeNull();
+    expect(lastCategory).toBe('DINING');
     expect(screen.getByText('AN-TABLE TOP')).toBeTruthy();
   });
 
@@ -87,17 +86,17 @@ describe('MRP — a tab for every category the catalogue holds', () => {
     expect(names.slice(0, 4)).toEqual(['Sofa', 'Bedframe', 'Mattress', 'Accessories']);
   });
 
-  test('the extra categories share ONE Others tab, and SERVICE has none', () => {
+  test('every category has its own tab, Others last, and SERVICE has none', () => {
     renderPage();
     const names = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(names).toEqual(['Sofa', 'Bedframe', 'Mattress', 'Accessories', 'Others']);
+    expect(names).toEqual(['Sofa', 'Bedframe', 'Mattress', 'Accessories', 'Dining', 'Bedlines', 'Diffuser', 'Carpet', 'Others']);
     expect(names).not.toContain('Service');
-    for (const gone of ['Bedlines', 'Carpet', 'Diffuser', 'Dining']) {
+    for (const gone of ['Fabric Accessory']) {
       expect(names).not.toContain(gone);
     }
   });
 
-  test('a response that carries no category list still renders all five tabs', () => {
+  test('a response that carries no category list still renders every category tab', () => {
     /* A request in flight, or a backend predating `categories`, must not blank
        the tab bar. Since 2026-09-11 Others is a PERMANENT fifth tab (owner: it
        must not blink in a beat after the other four during loading), so it is
@@ -105,6 +104,6 @@ describe('MRP — a tab for every category the catalogue holds', () => {
     mrpData = { ...mrpData, categories: [] };
     renderPage();
     expect(screen.getAllByRole('tab').map((t) => t.textContent))
-      .toEqual(['Sofa', 'Bedframe', 'Mattress', 'Accessories', 'Others']);
+      .toEqual(['Sofa', 'Bedframe', 'Mattress', 'Accessories', 'Dining', 'Bedlines', 'Diffuser', 'Carpet', 'Others']);
   });
 });

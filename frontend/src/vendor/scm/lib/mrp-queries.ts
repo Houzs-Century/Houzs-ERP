@@ -28,6 +28,7 @@ export type MrpLine = {
      stored before the field existed. */
   ruleSupplierId?: string | null;
   batchNo?: string | null;
+  remark?: string | null;
 };
 
 export type MrpSku = {
@@ -199,5 +200,56 @@ export function useUpdateCategoryLeadTime() {
       qc.invalidateQueries({ queryKey: ['mrp'] });
     },
     onError: writeFailed,
+  });
+}
+
+/** The supplier chosen per SO line on MRP, saved on the server for every
+ *  purchaser (owner report 2026-12-06: a pick kept only in the page was lost on
+ *  reload). Keyed by soItemId. */
+export type MrpSupplierPicks = Partial<Record<string, string>>;
+const SUPPLIER_PICKS_KEY = ['mrp-supplier-picks'] as const;
+
+export function useMrpSupplierPicks() {
+  return useQuery({
+    queryKey: SUPPLIER_PICKS_KEY,
+    queryFn: async (): Promise<MrpSupplierPicks> =>
+      (await authedFetch<{ picks: Record<string, string> }>(`/mrp-supplier-picks`)).picks,
+    staleTime: 30_000,
+  });
+}
+
+/** Saves one line's pick. The dropdown moves at once; a failed save puts that
+ *  line back and tells the user. A save made before the picks have loaded is
+ *  not shown optimistically (a one-pick map would hide the other saved picks):
+ *  the in-flight first read, which may predate the save, is dropped and re-read. */
+export function useSaveMrpSupplierPick() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { soItemId: string; supplierId: string }) =>
+      authedFetch<{ ok: true; soItemId: string; supplierId: string }>(
+        `/mrp-supplier-picks/${encodeURIComponent(v.soItemId)}`,
+        { method: 'PUT', body: JSON.stringify({ supplierId: v.supplierId }) },
+      ),
+    onMutate: async (v) => {
+      const loaded = qc.getQueryData<MrpSupplierPicks>(SUPPLIER_PICKS_KEY);
+      if (loaded === undefined) return { optimistic: false, before: undefined };
+      await qc.cancelQueries({ queryKey: SUPPLIER_PICKS_KEY });
+      qc.setQueryData<MrpSupplierPicks>(SUPPLIER_PICKS_KEY, (prev) => ({ ...prev, [v.soItemId]: v.supplierId }));
+      return { optimistic: true, before: loaded[v.soItemId] };
+    },
+    onSuccess: async (_res, _v, ctx) => {
+      if (ctx.optimistic) return;
+      await qc.cancelQueries({ queryKey: SUPPLIER_PICKS_KEY });
+      await qc.invalidateQueries({ queryKey: SUPPLIER_PICKS_KEY });
+    },
+    onError: (err, v, ctx) => {
+      if (ctx?.optimistic) qc.setQueryData<MrpSupplierPicks>(SUPPLIER_PICKS_KEY, (prev) => {
+        const next = { ...prev };
+        if (ctx.before === undefined) delete next[v.soItemId];
+        else next[v.soItemId] = ctx.before;
+        return next;
+      });
+      writeFailedAs('The supplier for this line was not saved')(err);
+    },
   });
 }

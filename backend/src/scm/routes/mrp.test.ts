@@ -211,6 +211,15 @@ describe('computeMrp — supply must match demand on the FULL variant key', () =
     expect(row.shortage).toBe(0);
   });
 
+  test('a non-sofa line carries its SO line remark (the customised spec) to MRP', async () => {
+    const chair: Row = { ...demandRed(2), id: 'si-chair', item_code: 'DINING CHAIR', item_group: 'dining', variants: {}, remark: ' 7011 dc-ls ' };
+    const plain: Row = { ...chair, id: 'si-plain', remark: null };
+    const res = await computeMrp(asSb(fakeSb({ ...BASE_TABLES, mfg_sales_order_items: [chair, plain] })), opts);
+    const lines = res.skus.flatMap((s) => s.lines);
+    expect(lines.find((l) => l.soItemId === 'si-chair')?.remark).toBe('7011 dc-ls');
+    expect(lines.find((l) => l.soItemId === 'si-plain')?.remark).toBeNull();
+  });
+
   test('a NULL item_group line keys to "" on BOTH sides, so it matches its own kind and nothing else', async () => {
     const nullGroup: Row = {
       ...demandRed(2), id: 'si-null', doc_no: 'SO-NULL',
@@ -957,16 +966,16 @@ describe('computeMrp — allocation ranks on the EFFECTIVE delivery date', () =>
     expect(res.skus[0]!.lines.find((l) => l.soDocNo === 'SO-2')!.deliveryDate).toBe('2026-10-01');
   });
 
-  test('an order rescheduled LATER loses the stock to one whose original was later', async () => {
+  test('a Delivery Date more than 7 days out replaces the Sales Exemption date in the queue (owner 2026-12-07)', async () => {
     const sb = oneUnitWorld(
-      demandFor('SO-1', { customer_delivery_date: '2026-11-01', amended_delivery_date: '2027-01-01' }),
+      demandFor('SO-1', { customer_delivery_date: '2026-11-01', amended_delivery_date: '2099-01-01' }),
       demandFor('SO-2', { customer_delivery_date: '2026-12-01' }),
     );
 
     const res = await computeMrp(asSb(sb), opts);
 
     expect(res.skus[0]!.stock).toBe(1);
-    expect(sourceByDoc(res)).toEqual({ 'SO-2': 'stock', 'SO-1': 'shortage' });
+    expect(sourceByDoc(res)).toEqual({ 'SO-1': 'shortage', 'SO-2': 'stock' });
   });
 
   test('CONTROL — with no amendment the earlier original still wins', async () => {

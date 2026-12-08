@@ -24,8 +24,10 @@ export function LineRackSelect({ warehouseId, value, onChange, ariaLabel, classN
       onChange={(v) => onChange(v || null)}
       disabled={disabled || !warehouseId || racksQ.options.length === 0}
       ariaLabel={ariaLabel}
+      title={racksQ.options.find((o) => o.value === value)?.label}
       placeholder={placeholder}
       options={[{ value: "", label: "No rack" }, ...racksQ.options]}
+      fitMenu
     />
   );
 }

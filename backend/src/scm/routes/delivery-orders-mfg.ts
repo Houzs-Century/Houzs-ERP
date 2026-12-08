@@ -29,7 +29,7 @@ import { revertDeliveryOrderHandler } from './delivery-order-revert';
 import type { Env, Variables } from '../env';
 import { writeMovements, defaultWarehouseId } from '../lib/inventory-movements';
 import { dateOrNull, coerceEmptyDates, normalizeEventDay } from '../lib/date-coerce';
-import { allocateAcrossBuckets } from '../lib/bucket-cost-allocation';
+import { allocateAcrossBuckets, rescueUnmatchedLines } from '../lib/bucket-cost-allocation';
 import { doCancelDbRefusal, doHasDownstream } from '../lib/downstream-lock';
 import { claimedSoItemIdsOnDo, fillMissingSoItemIds } from '../lib/derive-do-so-item-id';
 import { DO_AUDIT_FIELDS, DO_AUDIT_SELECT, DO_LINE_AUDIT_FIELDS, DO_IDENTITY_LABELS } from '../lib/do-audit-fields';
@@ -89,7 +89,7 @@ import { validateItemCodes, unknownItemCodeResponse } from '../lib/validate-item
 import { resolveItemGroups } from '../lib/sku-category';
 import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-bucket-key';
 import { adoptSoLineSpecs } from '../lib/do-so-spec';
-import { variantTrackedCompany } from '../lib/binding-mode';
+import { canonicalBucketCompany, variantTrackedCompany } from '../lib/binding-mode';
 import { buildDoItemRow as buildItemRow, loadCarriedSoLinePhotos, carriedPhotoUrls } from '../lib/do-item-row';
 import { recomputeDoTotals as recomputeTotals } from '../lib/do-totals';
 import { isSoLineOverDelivered, soRemainingByItemId } from '../lib/so-remaining-by-item';
@@ -658,7 +658,7 @@ async function restampDoActualCostInner(sb: Parameters<typeof restampDoActualCos
     type Agg = { net_qty: number; net_cost: number };
     const aggByBucket = new Map<string, Agg>();
     const costVk = (vk: string | null): string =>
-      variantTrackedCompany((doHeader as { company_id?: number | null }).company_id ?? null) ? canonicalVariantKey(vk) : (vk ?? '');
+      canonicalBucketCompany((doHeader as { company_id?: number | null }).company_id ?? null) ? canonicalVariantKey(vk) : (vk ?? '');
     for (const m of (movs ?? []) as Array<{
       movement_type: string; warehouse_id: string; item_code: string;
       variant_key: string | null; batch_no?: string | null; qty: number; total_cost_sen: number | null;
@@ -672,8 +672,10 @@ async function restampDoActualCostInner(sb: Parameters<typeof restampDoActualCos
       else if (m.movement_type === 'IN') { agg.net_qty -= q; agg.net_cost -= cost; }
     }
 
+    const lineKey = (it: any): string => `${lineWh.get(it.id) ?? ''}::${it.item_code}::${costVk(computeVariantKey(it.item_group ?? null, it.variants ?? null))}::${it.so_item_id ? (batchBySoItem.get(it.so_item_id) ?? '') : ''}`;
+    const rescued = rescueUnmatchedLines(items as Array<{ id: string; qty: number }>, aggByBucket, lineKey);
     const allocByLine = allocateAcrossBuckets(items as Array<{ id: string; qty: number }>, aggByBucket,
-      (it: any) => `${lineWh.get(it.id) ?? ''}::${it.item_code}::${costVk(computeVariantKey(it.item_group ?? null, it.variants ?? null))}::${it.so_item_id ? (batchBySoItem.get(it.so_item_id) ?? '') : ''}`);
+      (it: any) => rescued.get(it.id) ?? lineKey(it));
     for (const it of items as Array<{
       id: string; so_item_id?: string | null; item_code: string; qty: number;
       item_group?: string | null; variants?: VariantAttrs | null; line_total_sen: number | null;

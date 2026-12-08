@@ -5,13 +5,25 @@ import type { Env } from '../../types';
 /** A scheduled refresh runs at least this often even when nothing changed. */
 export const CHANGE_GATE_MAX_SKIP_SECONDS = 60 * 60;
 
+/**
+ * scm tables whose writes never change an MRP or Procurement Overview result: the
+ * tables those jobs write themselves, plus logs, queues and caches written around
+ * the clock. GPS fixes and the WhatsApp log were written in every hour of 5 Dec 2026,
+ * so with them counted the gate never skipped a run (Supabase egress, 6 Dec 2026).
+ */
+export const CHANGE_GATE_IGNORED_TABLES = [
+  'mrp_snapshots', 'mrp_list_snapshots', 'stock_allocation_recompute_queue',
+  'lorry_positions', 'wa_message_log', 'geocode_cache', 'venture_portal_outbox', 'pending_slip_uploads',
+  'mrp_line_supplier_picks', 'consignment_supplier_billings',
+] as const;
+
 async function readScmChangeCounter(env: Env): Promise<string | null> {
   try {
     const row = await getDb(env).get<{ changes: string | null }>(sql`
       SELECT sum(n_tup_ins + n_tup_upd + n_tup_del)::text AS changes
       FROM pg_stat_user_tables
       WHERE schemaname = 'scm'
-        AND relname NOT IN ('mrp_snapshots', 'mrp_list_snapshots', 'stock_allocation_recompute_queue')`);
+        AND relname NOT IN (${sql.join(CHANGE_GATE_IGNORED_TABLES.map((t) => sql`${t}`), sql`, `)})`);
     return row.changes;
   } catch (e) {
     console.warn('[scm-change-gate] counter read failed; refreshing anyway:', e instanceof Error ? e.message : e);

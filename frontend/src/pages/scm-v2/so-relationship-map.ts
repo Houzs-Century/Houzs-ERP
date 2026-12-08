@@ -32,6 +32,7 @@ import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useDocumentFlow, useCandidatePos, type FlowNode } from '../../vendor/scm/lib/flow-queries';
 import type { ChainNode, AmendmentChip, PairingKind } from '../../components/scm-v2/DocumentRelationshipMapModal';
 import { useDocChoice, type DocChoiceApi } from './doc-choice';
+import { hasProvenancePo, stockPathRows, type StockPathRow } from '../../vendor/scm/lib/stock-path-view';
 
 /** The header columns the chain reads. Loose on purpose — the two SO detail
  *  pages carry their own (differently-typed) SoHeader. */
@@ -87,6 +88,7 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
   returns: AmendmentChip[];
   onReturnClick: (r: AmendmentChip) => boolean;
   pairing: { kind: PairingKind } | null;
+  stockPaths: StockPathRow[];
 } & DocChoiceApi {
   const notify = useNotify();
   const openDoc = useOpenDocInTab();
@@ -96,6 +98,7 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
 
   const docNo = salesOrder?.doc_no ?? null;
   const flow = useDocumentFlow('so', docNo);
+  const stockPaths = useMemo(() => stockPathRows(flow.data?.stockPaths, null), [flow.data]);
   const doNodes = useMemo(() => flowNodesOf(flow.data, 'do'), [flow.data]);
   const siNodes = useMemo(() => flowNodesOf(flow.data, 'si'), [flow.data]);
   const grnNodes = useMemo(() => flowNodesOf(flow.data, 'grn'), [flow.data]);
@@ -378,9 +381,9 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
   );
 
   const pairing = useMemo<{ kind: PairingKind } | null>(
-    () => (poNodes.length > 0 ? { kind: 'provenance' } : null),
-    [poNodes],
+    () => (hasProvenancePo(flow.data) ? { kind: 'provenance' } : null),
+    [flow.data],
   );
 
-  return { nodes, onNodeClick, amendments, onAmendmentClick, returns, onReturnClick, pairing, choice, openChoice, closeChoice, pickChoice };
+  return { nodes, onNodeClick, amendments, onAmendmentClick, returns, onReturnClick, pairing, stockPaths, choice, openChoice, closeChoice, pickChoice };
 }

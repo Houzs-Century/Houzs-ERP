@@ -21,6 +21,7 @@ export const CATEGORY_BADGE: Record<string, CategoryBadgeSpec> = {
   accessory: { bg: 'rgba(34, 31, 32, 0.10)',   fg: 'var(--fg-muted)',                label: 'ACC' },
   others:    OTHERS_BADGE,
   service:   { bg: 'rgba(90, 96, 102, 0.12)',  fg: 'var(--fg-muted)',                label: 'SERVICE' },
+  dining:    { bg: 'rgba(47, 93, 79, 0.08)',   fg: 'var(--c-secondary-a, #2F5D4F)',  label: 'DINING' },
 };
 
 /** Resolve a badge spec for any item_group string, case-insensitively.

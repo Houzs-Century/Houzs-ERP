@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { callerPath, countRestBytes, restTarget, withEgressCaller } from "./rest-egress";
 
-const LOG_DAY = new Date("2026-12-05T10:00:00Z");
-const OTHER_DAY = new Date("2026-12-06T00:00:01Z");
+const LOG_DAY = new Date("2026-12-09T10:00:00Z");
+const OTHER_DAY = new Date("2026-12-10T00:00:01Z");
 
 function captureLogs() {
   return vi.spyOn(console, "log").mockImplementation(() => undefined);

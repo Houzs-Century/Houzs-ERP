@@ -19,6 +19,19 @@ const activity = (action: string, created_at: string, extra: Partial<TimelineAct
 const keyUpdates: TimelineOptions = { filter: "all", shouldShowDetails: false, salesAgent: null, userNames: new Map() };
 
 describe("buildCaseTimeline", () => {
+  test("shows a delivered Delivery Planning leg as a key update (owner 2026-12-07)", () => {
+    const entries = [
+      activity("leg_delivered", "2026-12-07T05:00:00Z", { to_value: "2026-12-07", note: "delivery leg delivered by the crew (POD)", category: "service" }),
+      activity("leg_cancelled", "2026-12-06T05:00:00Z", { note: "pickup leg cancelled", category: "service" }),
+    ];
+
+    const { rows, hiddenCount } = buildCaseTimeline(entries, keyUpdates);
+
+    expect(hiddenCount).toBe(0);
+    expect(rows.map((row) => row.status?.label)).toEqual(["Delivered", "Job Cancelled"]);
+    expect(rows[0].remarks).toBe("delivery leg delivered by the crew (POD)");
+  });
+
   test("lists rows newest first even when the API sends oldest first (HC-0233)", () => {
     const oldestFirst = [
       activity("created", "2026-10-20T02:15:00Z", { note: "Backrest bracket obstructing the zipper" }),

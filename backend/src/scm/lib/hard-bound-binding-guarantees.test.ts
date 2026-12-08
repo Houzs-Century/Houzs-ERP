@@ -233,6 +233,28 @@ describe('4. the allocator and MRP give the same answer for the same data', () =
     expect(planned.stockQty).toBe(1);
     expect(planned.shortageQty).toBe(0);
   });
+
+  test('a hand-set line date does not rank: the order dates decide, in both engines', async () => {
+    const early = so('SO-EARLY', '2026-11-01', 1);
+    const moved = so('SO-MOVED', '2026-12-20', 1);
+    const movedLine = { ...soLine('line-moved', moved, { fabricCode: 'RED' }), line_delivery_date: '2026-10-15', line_delivery_date_overridden: true };
+    const sb = sharedWorld(1, {
+      orders: [early, moved],
+      lines: [soLine('line-early', early, { fabricCode: 'RED' }), movedLine],
+      lots: [{ id: 'lot-stk', company_id: 1, warehouse_id: 'WH', item_code: CODE, variant_key: vk({ fabricCode: 'RED' }), batch_no: 'HC-PO-STK', qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+      pos: [{ id: 'po-stk', po_number: 'HC-PO-STK', company_id: 1 }],
+      poItems: [{ id: 'poi-stk', purchase_order_id: 'po-stk', item_code: CODE, item_group: 'bedframe', variants: { fabricCode: 'RED' }, so_item_id: null, qty: 1, received_qty: 1, company_id: 1,
+        po: { po_number: 'HC-PO-STK', status: 'RECEIVED', expected_at: null, purchase_location_id: 'WH', supplier_id: null } }],
+    });
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    await recomputeSoStockAllocation(sb);
+    const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+    expect(byId('line-moved').stock_status).toBe('PENDING');
+    expect(byId('line-early').stock_status).toBe('READY');
+    const planned = (id: string) => mrp.skus.flatMap((x) => x.lines).find((l) => l.soItemId === id)!;
+    expect(planned('line-moved').stockQty).toBe(0);
+    expect(planned('line-early').stockQty).toBe(1);
+  });
 });
 
 describe('2b. by date in the pooled walk (2990 as before #6194)', () => {
@@ -303,7 +325,7 @@ describe('2c. MRP and the allocator rank pooled lines on the same date (HC-SO-00
     expect(byId('line-held').stock_status).toBe('PENDING');
   });
 
-  test("company 1: a line whose own delivery date was moved earlier ranks on it in both engines", async () => {
+  test("company 1: a hand-set line date does not rank; the order dates decide in both engines", async () => {
     const early = so('SO-EARLY', '2026-11-01', 1);
     const moved = so('SO-MOVED', '2026-12-20', 1);
     const movedLine = { ...soLine('line-moved', moved, {}), line_delivery_date: '2026-10-15', line_delivery_date_overridden: true };
@@ -311,11 +333,11 @@ describe('2c. MRP and the allocator rank pooled lines on the same date (HC-SO-00
     const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
     await recomputeSoStockAllocation(sb);
     const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
-    expect(byId('line-moved').stock_status).toBe('READY');
-    expect(byId('line-early').stock_status).toBe('PENDING');
+    expect(byId('line-moved').stock_status).toBe('PENDING');
+    expect(byId('line-early').stock_status).toBe('READY');
     const planned = (id: string) => mrp.skus.flatMap((x) => x.lines).find((l) => l.soItemId === id)!;
-    expect(planned('line-moved').stockQty).toBe(1);
-    expect(planned('line-early').stockQty).toBe(0);
+    expect(planned('line-moved').stockQty).toBe(0);
+    expect(planned('line-early').stockQty).toBe(1);
   });
 
   test('company 1: a returned unit is owed again in the stored allocator, as MRP plans it (owner 2026-12-03, 2A)', async () => {

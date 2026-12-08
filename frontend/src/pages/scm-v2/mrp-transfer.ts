@@ -181,3 +181,16 @@ export function transferSummary(data: TransferSuggestions | undefined, picks: Tr
   }
   return { rows, short, moved, transfers: routesOf(data, picks).length };
 }
+
+/** Only what a warehouse can give (owner 2026-12-07: "default warehouse only,
+ *  click to show all"). Display / showroom sources drop out; a SKU with no
+ *  warehouse source left, and a sofa set that needs any non-warehouse move,
+ *  are not suggested. */
+export function warehouseOnlyTransfers(data: TransferSuggestions | undefined): TransferSuggestions | undefined {
+  if (!data?.enabled) return data;
+  return {
+    ...data,
+    skus: data.skus.map((s) => ({ ...s, sources: s.sources.filter((src) => src.kind === 'warehouse') })).filter((s) => s.sources.length > 0),
+    sofaSets: data.sofaSets.filter((s) => s.modules.every((m) => m.moves.every((mv) => mv.fromKind === 'warehouse'))),
+  };
+}

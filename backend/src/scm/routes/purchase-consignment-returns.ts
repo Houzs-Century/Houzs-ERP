@@ -3,6 +3,7 @@ import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
+import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS } from '../lib/consignment-audit';
 import type { Env, Variables } from '../env';
 import { qtyCapRefusal } from '../lib/qty-cap';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
@@ -28,6 +29,7 @@ import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-
 
 export const purchaseConsignmentReturns = new Hono<{ Bindings: Env; Variables: Variables }>();
 purchaseConsignmentReturns.use('*', supabaseAuth);
+purchaseConsignmentReturns.use('*', consignmentAudit(CONSIGNMENT_AUDIT_SPECS.PC_RETURN));
 
 async function resyncPcReturnInventory(sb: any, returnId: string, performedBy: string | null): Promise<string[]> {
   const { data: header } = await sb.from('purchase_consignment_returns')

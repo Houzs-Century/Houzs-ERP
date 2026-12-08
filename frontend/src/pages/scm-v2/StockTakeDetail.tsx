@@ -30,6 +30,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
 import { History, Save, X, Trash2, Send, Ban, AlertTriangle, Search, Wand2, Undo2, RotateCcw, ChevronRight, ChevronDown, EyeOff, Rows3, List, Printer, Pencil, Plus, Camera, Download, Check, CornerUpLeft, ExternalLink } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
@@ -647,6 +648,7 @@ export const StockTakeDetail = () => {
               <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
                 <History {...ICON} /> History
               </Button>
+              <RelationshipMapButton type="sa" id={adjustment?.id ?? null} />
               <Button variant="ghost" size="md" onClick={print.openPreview}>
                 <Printer {...ICON} /> Print PDF
               </Button>

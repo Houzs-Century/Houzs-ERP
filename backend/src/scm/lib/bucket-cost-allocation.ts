@@ -103,3 +103,50 @@ export function allocateAcrossBuckets<T extends { id: string; qty?: unknown }>(
   }
   return out;
 }
+
+/**
+ * Find a bucket for lines whose own key matches no booked outflow, when the
+ * answer is unambiguous.
+ *
+ * A DO line's bucket key is rebuilt from the line's CURRENT spec. If the spec
+ * was edited after the ship, or the variant-key spelling changed since, the key
+ * no longer matches the OUT movement and the line keeps a stale (often zero)
+ * cost while the DO's movements carry the real one (HC-DO-2609-045, -056,
+ * -170). Keys are `warehouse::item::variant::batch`. Within one
+ * warehouse+item, when exactly one line is unmatched and exactly one bucket is
+ * unclaimed, with the same positive quantity, that bucket is the line's.
+ * Anything less certain is left unmatched, as before.
+ *
+ * Returns line id -> rescued bucket key, for the rescued lines only.
+ */
+export function rescueUnmatchedLines<T extends { id: string; qty?: unknown }>(
+  items: readonly T[],
+  buckets: ReadonlyMap<string, { net_qty: number; net_cost: number }>,
+  keyOf: (item: T) => string,
+): Map<string, string> {
+  const head = (key: string) => key.split('::').slice(0, 2).join('::');
+  const claimed = new Set<string>();
+  const unmatched = new Map<string, T[]>();
+  for (const it of items) {
+    const k = keyOf(it);
+    if (buckets.has(k)) { claimed.add(k); continue; }
+    const list = unmatched.get(head(k)) ?? [];
+    list.push(it);
+    unmatched.set(head(k), list);
+  }
+  const free = new Map<string, string[]>();
+  for (const [k, b] of buckets) {
+    if (claimed.has(k) || b.net_qty <= 0) continue;
+    const list = free.get(head(k)) ?? [];
+    list.push(k);
+    free.set(head(k), list);
+  }
+  const out = new Map<string, string>();
+  for (const [h, lines] of unmatched) {
+    const keys = free.get(h) ?? [];
+    if (lines.length !== 1 || keys.length !== 1) continue;
+    if (Number(lines[0]!.qty ?? 0) !== buckets.get(keys[0]!)!.net_qty) continue;
+    out.set(lines[0]!.id, keys[0]!);
+  }
+  return out;
+}

@@ -5,6 +5,7 @@ import { useUpdateTrip } from '../lib/trips-queries';
 import { buildVariantSummary, fmtSen, fmtDate, fmtDateOrDash, fmtDateTime } from '@2990s/shared';
 import { formatPhone } from '@2990s/shared/phone';
 import { DataGridCompat, type GridColumn, type GridContextMenuItem } from '../../../components/DataGridCompat';
+import type { DataTableViewHandle } from '../../../components/dataTableTypes';
 import { useConfirm } from './ConfirmDialog';
 import { useNotify } from './NotifyDialog';
 import { crewSaveFailed } from '../lib/crew-save-error';
@@ -48,6 +49,7 @@ import { useLocalities, postcodeIndex, postcodeLabel } from "../lib/localities-q
 import { crewComboOptions, crewComboValue, latestDoId, KEEP_CURRENT } from "../lib/dispatch-cell";
 import { useDeliveryRowMarks, rowMarkTint, useBulkSetRowMark, useBulkClearRowMark, ROW_MARK_PALETTE } from "../lib/delivery-row-mark";
 import { useAmendReasonOptions } from "../lib/delivery-amend-reasons-queries";
+import { myStateLabel } from '../lib/canonical-state';
 
 const SUBSTATUS_TONE: Record<string, string> = {
   'Pending Pickup': '#767b6e',
@@ -702,6 +704,8 @@ export type DeliveryPlanningBoardProps = {
   emptyMessage?: string;
   layoutPresets?: LayoutSeed[];
   onApplyLayoutPreset?: (presetId: string) => void;
+  viewBridge?: (handle: DataTableViewHandle) => void;
+  viewsBar?: ReactNode;
   initialRowLimit?: number;
   /* Drag-to-reorder the board rows (owner 2026-09-26): called with the new order
      of the displayed rows. Passed only by the main Delivery Planning page, whose
@@ -756,6 +760,8 @@ export function DeliveryPlanningBoard({
   defaultSort,
   layoutPresets,
   onApplyLayoutPreset,
+  viewBridge,
+  viewsBar,
   initialRowLimit,
   onRowReorder,
   resetFilters,
@@ -1086,11 +1092,11 @@ export function DeliveryPlanningBoard({
     },
     {
       key: 'region', label: 'State', width: 140, sortable: true, groupable: true,
-      accessor: (o) => detail(o.customer_state?.trim() || '—'),
-      searchValue: (o) => o.customer_state ?? '',
-      groupValue: (o) => o.customer_state?.trim() || '(none)',
-      exportValue: (o) => o.customer_state ?? '',
-      sortFn: (a, b) => (a.customer_state ?? '').localeCompare(b.customer_state ?? ''),
+      accessor: (o) => detail(myStateLabel(o.customer_state) || '—'),
+      searchValue: (o) => myStateLabel(o.customer_state),
+      groupValue: (o) => myStateLabel(o.customer_state) || '(none)',
+      exportValue: (o) => myStateLabel(o.customer_state),
+      sortFn: (a, b) => myStateLabel(a.customer_state).localeCompare(myStateLabel(b.customer_state)),
     },
     {
       key: 'warehouse', label: 'Warehouse', width: 150, sortable: true, groupable: true, defaultHidden: true,
@@ -1497,6 +1503,7 @@ export function DeliveryPlanningBoard({
 
   return (
     <div className="space-y-4">
+      {viewsBar}
       {stateTabs && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border pb-0.5">
           {([{ key: 'ALL' as const, label: 'All' },
@@ -1660,6 +1667,7 @@ export function DeliveryPlanningBoard({
         }}
         layoutPresets={layoutPresets}
         onApplyLayoutPreset={onApplyLayoutPreset}
+        viewBridge={viewBridge}
         initialRowLimit={initialRowLimit}
         onRowReorder={onRowReorder}
         /* Drag over the Total Amount / Balance cells to add them up, like Excel

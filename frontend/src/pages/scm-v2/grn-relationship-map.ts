@@ -6,6 +6,7 @@ import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useDocumentFlow, type FlowNode, type FlowEdge } from '../../vendor/scm/lib/flow-queries';
 import type { ChainNode, PairingKind } from '../../components/scm-v2/DocumentRelationshipMapModal';
 import { useDocChoice, type DocChoiceApi } from './doc-choice';
+import { stockPathRows, type StockPathRow } from '../../vendor/scm/lib/stock-path-view';
 
 export type GrnRelationshipHeader = {
   id: string;
@@ -94,6 +95,7 @@ export function useGrnRelationshipMap(header: GrnRelationshipHeader | null): {
   nodes: ChainNode[];
   onNodeClick: (n: ChainNode) => boolean;
   pairing: { kind: PairingKind } | null;
+  stockPaths: StockPathRow[];
 } & DocChoiceApi {
   const notify = useNotify();
   const openDoc = useOpenDocInTab();
@@ -102,6 +104,7 @@ export function useGrnRelationshipMap(header: GrnRelationshipHeader | null): {
 
   const grnId = header?.id ?? null;
   const flow = useDocumentFlow('grn', grnId);
+  const stockPaths = useMemo(() => stockPathRows(flow.data?.stockPaths, null), [flow.data]);
 
   const { soNodes, poNodes, piNodes, prNodes, shippedDos } = useMemo(() => {
     const nodes: FlowNode[] = flow.data?.nodes ?? [];
@@ -250,5 +253,5 @@ export function useGrnRelationshipMap(header: GrnRelationshipHeader | null): {
     [soLabels],
   );
 
-  return { nodes, onNodeClick, pairing, choice, openChoice, closeChoice, pickChoice };
+  return { nodes, onNodeClick, pairing, stockPaths, choice, openChoice, closeChoice, pickChoice };
 }

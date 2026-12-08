@@ -1,64 +1,49 @@
-/* The Collection report (owner 2026-09-12): per salesman, deposit collected
-   against order value for the orders opened in a period, and the balance
-   collected on the delivered ones. Numbers come from
-   GET /accounting/reports/collection; see accounting.md (docs/bugs/0825). */
+/* The Collection & merchant report's By salesman, Deposit and Balance views (owner 2026-12-07:
+   Collection balance = Cash flow settlement amount, Collection Deposit = Cash flow deposit;
+   by the sales order's method, then the detail, several levels; then in one view by
+   salesman, then the method, then the detail, seen first). The order payments paid in
+   the period, by the day paid, split as the Cash Flow splits them.
+   Numbers come from GET /accounting/reports/collection; see accounting.md. */
 
 import { useQuery } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 
-export type CollectionOrder = {
-  docNo: string; soDate: string; status: string; customer: string | null;
-  totalSen: number; depositSen: number; balancePaidSen: number; collectedSen: number; outstandingSen: number;
-  depositPct: number; balanceDueSen: number; balancePct: number; delivered: boolean; belowThreshold: boolean;
-  invoiceNumber: string | null; billedSen: number;
+/** One payment; kind: the Cash Flow's Deposit or Balance. chargeSen: what the card money cost; null = card money not
+ *  matched yet, 0 = money that costs nothing. orderPaidPct and under (deposits): the order's paid share at the period's
+ *  end (null = not read for this payment), and whether it is under the line. */
+export type CollectionLine = {
+  id: string; docNo: string; paidOn: string; salesperson: string; customer: string | null; kind: 'deposit' | 'balance';
+  amountSen: number; chargeSen: number | null; chargePct: number | null; note: string;
+  orderPaidPct: number | null; under: boolean;
 };
-export type CollectionDelivered = {
-  orders: number; totalSen: number; billedSen: number; depositSen: number; balanceDueSen: number; balancePaidSen: number; balancePct: number; outstandingSen: number;
+/** A salesman, a method, a bank, a plan or a transfer type: its payments added up, then the level under it and its own
+ *  payments. amountSen = depositSen + balanceSen. outside: listed in no total (a voucher, a move between orders,
+ *  AutoCount money), so the level above leaves it out. under: the orders under the line, each once. */
+export type CollectionNode = {
+  key: string; label: string; outside: boolean;
+  payments: number; depositSen: number; balanceSen: number; amountSen: number;
+  chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
+  under: number;
+  children: CollectionNode[]; lines: CollectionLine[];
 };
-export type CollectionRow = {
-  salespersonId: string | null; salesperson: string;
-  orders: number; totalSen: number; depositSen: number; depositPct: number; belowCount: number;
-  delivered: CollectionDelivered;
-  sos: CollectionOrder[];
+/** A view: the groups in its total, the total, and the groups listed but not in it (Deposit and Balance; By salesman
+ *  keeps those under their salesman). */
+export type CollectionView = { groups: CollectionNode[]; outside: CollectionNode[]; total: CollectionNode };
+/** The three views of a period; salespeople is everyone with money in the period, whichever salesman is picked. */
+export type CollectionReport = {
+  from: string; to: string; thresholdPct: number;
+  salespeople: Array<{ id: string; name: string }>;
+  bySalesman: CollectionView; deposit: CollectionView; balance: CollectionView;
 };
-export type CollectionReport = { from: string; to: string; thresholdPct: number; rows: CollectionRow[]; totals: CollectionRow };
 
 export const collectionReportPath = (from: string, to: string, thresholdPct: number, salespersonId: string | null): string =>
   `/accounting/reports/collection?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&threshold=${encodeURIComponent(String(thresholdPct))}`
   + (salespersonId ? `&salesperson=${encodeURIComponent(salespersonId)}` : '');
 
 export const useCollectionReport = (from: string, to: string, thresholdPct: number, salespersonId: string | null) => useQuery({
-  queryKey: ['report-collection', from, to, thresholdPct, salespersonId],
+  queryKey: ['report-collection-money', from, to, thresholdPct, salespersonId],
   queryFn: () => authedFetch<CollectionReport>(collectionReportPath(from, to, thresholdPct, salespersonId)),
-  enabled: Boolean(from && to),
-  staleTime: 30_000,
-  retry: retryUnlessClientError,
-});
-
-/* The Methods & charges view (owner 2026-12-04: 按收钱日期): per salesman, the
-   money paid in the period by the day paid, by method, and what the card money
-   cost. GET /accounting/reports/collection-methods; see accounting.md. */
-export type MethodChannel = 'online' | 'card' | 'cash';
-export type MethodPayment = {
-  id: string; docNo: string; paidOn: string; channel: MethodChannel; how: string;
-  amountSen: number; chargeSen: number | null; orderCancelled: boolean;
-};
-export type MethodRow = {
-  salespersonId: string | null; salesperson: string;
-  payments: number; collectedSen: number; onlineSen: number; cardSen: number; cashSen: number;
-  chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
-  list: MethodPayment[];
-};
-export type MethodReport = { from: string; to: string; rows: MethodRow[]; totals: MethodRow };
-
-export const collectionMethodsPath = (from: string, to: string, salespersonId: string | null): string =>
-  `/accounting/reports/collection-methods?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
-  + (salespersonId ? `&salesperson=${encodeURIComponent(salespersonId)}` : '');
-
-export const useCollectionMethods = (from: string, to: string, salespersonId: string | null) => useQuery({
-  queryKey: ['report-collection-methods', from, to, salespersonId],
-  queryFn: () => authedFetch<MethodReport>(collectionMethodsPath(from, to, salespersonId)),
   enabled: Boolean(from && to),
   staleTime: 30_000,
   retry: retryUnlessClientError,

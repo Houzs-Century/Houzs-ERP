@@ -16,7 +16,11 @@
 //     books (Performance: the selling department's sales and cost from its orders),
 //     the charges between departments (+ paid to it, - paid by it), its profit — the
 //     same profit as its column on All; G&A with its HQ teams, Operation with its
-//     sheet by DO and region beside. Nothing is spread.
+//     sheet by DO and region beside. Nothing is spread. Owner 2026-12-07 on Operation,
+//     Logistics and G&A (「这个可以帮我放上去吗？ 应该是income - 那些expense」): a
+//     department the others pay reads income first — the charges between departments
+//     at the top, then its other income, then its expenses — the selling department
+//     keeps them under its expenses, as charges it pays.
 // A figure opens the lines behind it under its line (owner 2026-11-20:「我希望这里
 // 点开也能看」; DepartmentPnlLines.tsx), adding up to it; a charge opens its months at
 // the rate. Server: backend/src/scm/routes/acc-departments.ts. The view lives in the URL.
@@ -51,7 +55,7 @@ import { nameWithoutCode } from '../../vendor/scm/lib/report-layout';
 import { useReportRange } from './reports/useReportRange';
 import { gridSheet, pctOf } from './logisticsColumns';
 import { allLines, isAllLaidOut } from './departmentPnlAllLines';
-import { BASIS_WORDS, MODES, datesOf, monthColumns, pctText, rateText, scopeOf, short, spanText, whole, withEstimateMeta, type Mode } from './departmentPnlParts';
+import { BASIS_WORDS, MODES, datesOf, monthColumns, newestFirst, pctText, rateText, scopeOf, short, spanText, whole, withEstimateMeta, type Mode } from './departmentPnlParts';
 import s from './Logistics.module.css';
 
 type DeptChoice = { value: string; label: string; kind: 'all' | DeptViewKind };
@@ -203,6 +207,7 @@ function DeptView({ p, mode, showPct, showCodes, period }: { p: DepartmentView; 
   const fromOrders = p.orders != null;
   const words = BASIS_WORDS[p.basis];
   const hasSales = p.tree.tradingIncome.length > 0 || p.tree.costOfSales.length > 0;
+  const paidByOthers = p.dept !== p.selling;
   const columns = useMemo(() => monthColumns(p.months, mode, showPct), [p.months, mode, showPct]);
   const rows = useMemo<GridRow[]>(() => {
     const scope = scopeOf(p.months);
@@ -218,7 +223,8 @@ function DeptView({ p, mode, showPct, showCodes, period }: { p: DepartmentView; 
         ask={{ view: p.dept === 'ga' ? 'ga' : 'dept', basis: p.basis, d: p.dept, block: b, ...datesOf(scope(colKey)), keys: accounts }} />
     );
     const opens = (b: DeptBlock) => !(fromOrders && (b === 'tradingIncome' || b === 'costOfSales'));
-    const estimateOf: EstimateOf = (key) => estimateCells(p.estimated[key], keys, scope);
+    const standInOf = (key: string): string[] | null => (p.releaseEstimate && p.releaseEstimate.code === key ? p.releaseEstimate.standIn : null);
+    const estimateOf: EstimateOf = (key) => estimateCells(p.estimated[key], keys, scope, standInOf(key));
     const group = (b: DeptBlock, label: string, totalLabel: string, cells: Record<string, number>): GridRow => ({
       id: b, label, totalLabel, kind: 'block', kids: withPct(nodeRows(p.tree[b], cellsOf, opens(b) ? detailIn(b) : null, showCodes, estimateOf), base), cells, pct: pctOf(cells, base),
       ...(opens(b) ? { detail: detailIn(b)(p.tree[b].flatMap(leafKeys), totalLabel) } : {}),
@@ -227,42 +233,48 @@ function DeptView({ p, mode, showPct, showCodes, period }: { p: DepartmentView; 
     const between = by((m) => m.betweenSen);
     const gross = by((m) => m.grossSen);
     const net = by((m) => m.netSen);
+    const charges: GridRow = {
+      id: 'between', label: 'CHARGES BETWEEN DEPARTMENTS', totalLabel: 'Total charges between departments', kind: 'block', cells: between, pct: pctOf(between, base),
+      kids: p.between.map((n): GridRow => {
+        const cells = cellsOf(n);
+        const bp = p.betweenRows.find((x) => x.id === n.id)?.bp ?? null;
+        return {
+          id: n.id, label: n.label, cells, pct: pctOf(cells, base),
+          detail: (colKey, close) => <RatePanel title={n.label} sub={sub(colKey)} bp={bp} months={scope(colKey)} base={baseByMonth} cells={n.cells ?? {}} onClose={close} />,
+        };
+      }),
+    };
     const out: GridRow[] = [
       group('tradingIncome', fromOrders ? 'SALES (SALES ORDERS BY SO DATE)' : 'SALES', 'Total sales', sales),
       group('costOfSales', fromOrders ? "COST OF SALES (THE ORDERS' OWN)" : 'COST OF SALES', 'Total cost of sales', by((m) => m.costOfSalesSen)),
       ...(hasSales ? [{ id: 'gross', label: 'GROSS PROFIT', kind: 'strong' as const, cells: gross, pct: pctOf(gross, base) }] : []),
+      ...(paidByOthers ? [charges] : []),
       group('otherIncome', 'OTHER INCOME', 'Total other income', by((m) => m.otherIncomeSen)),
       group('expenses', `${p.label.toUpperCase()} EXPENSES`, `Total ${p.label} expenses`, by((m) => m.expensesSen)),
-      {
-        id: 'between', label: 'CHARGES BETWEEN DEPARTMENTS', totalLabel: 'Total charges between departments', kind: 'block', cells: between, pct: pctOf(between, base),
-        kids: p.between.map((n): GridRow => {
-          const cells = cellsOf(n);
-          const bp = p.betweenRows.find((x) => x.id === n.id)?.bp ?? null;
-          return {
-            id: n.id, label: n.label, cells, pct: pctOf(cells, base),
-            detail: (colKey, close) => <RatePanel title={n.label} sub={sub(colKey)} bp={bp} months={scope(colKey)} base={baseByMonth} cells={n.cells ?? {}} onClose={close} />,
-          };
-        }),
-      },
+      ...(paidByOthers ? [] : [charges]),
       group('taxation', 'TAXATION', 'Total taxation', by((m) => m.taxationSen)),
       { id: 'net', label: `${p.label.toUpperCase()} PROFIT / (LOSS)`, kind: 'final', cells: net, pct: pctOf(net, base) },
     ];
     return out.filter((x) => !x.kids || x.kids.length > 0);
-  }, [p, columns, fromOrders, showCodes, hasSales]);
+  }, [p, columns, fromOrders, showCodes, hasSales, paidByOthers]);
   const tot = (f: (m: DepartmentView['perMonth'][number]) => number) => p.perMonth.reduce((x, m) => x + f(m), 0);
   const sales = tot((m) => m.salesSen); const base = tot((m) => m.baseSen ?? 0); const gross = tot((m) => m.grossSen);
   const expenses = tot((m) => m.expensesSen); const between = tot((m) => m.betweenSen); const net = tot((m) => m.netSen);
   const pctBase = hasSales ? sales : base;
   const counted = p.orders?.counted ?? 0;
+  const chargesTile: ReportTile = { key: 'between', label: 'Charges between departments', value: whole(between), sub: between < 0 ? 'paid to the other departments' : 'paid to it by the others' };
   const tiles: ReportTile[] = [
     ...(hasSales ? [
       { key: 'sales', label: 'Sales', value: whole(sales), sub: fromOrders ? `${counted.toLocaleString('en-US')} order${counted === 1 ? '' : 's'} by SO date` : words.sales },
       { key: 'gross', label: 'Gross profit', value: whole(gross), sub: `${pctText(gross, sales)} of sales` },
     ] : [
       { key: 'base', label: 'Sales excluding service', value: whole(base), sub: `${words.sales}, the charges' base` },
+    ]),
+    ...(paidByOthers ? [chargesTile] : []),
+    ...(hasSales ? [] : [
       { key: 'expenses', label: `${p.label} expenses`, value: whole(expenses), sub: `${pctText(expenses, base)} of sales excluding service` },
     ]),
-    { key: 'between', label: 'Charges between departments', value: whole(between), sub: between < 0 ? 'paid to the other departments' : 'paid to it by the others' },
+    ...(paidByOthers ? [] : [chargesTile]),
     { key: 'net', label: `${p.label} profit`, value: whole(net), tone: net < 0 ? 'late' : 'good', sub: `${pctText(net, pctBase)} of ${hasSales ? 'sales' : 'sales excluding service'}` },
   ];
   const title = `Department P&L · ${p.label} · ${words.name}`;
@@ -277,7 +289,7 @@ function DeptView({ p, mode, showPct, showCodes, period }: { p: DepartmentView; 
       {p.logisticsProblem && (p.dept === 'logistics' || p.dept === 'setupDismantle') && (
         <ReportMessage>The fairs could not be read — {p.logisticsProblem}. The in-house setup and dismantle trips count none.</ReportMessage>
       )}
-      <FinanceGrid layoutKey={`department-pnl-dept|${mode}|${showPct ? 1 : 0}`} nameColumn={{ label: 'Account', width: 380 }} columns={columns} rows={rows} showPct={showPct}
+      <FinanceGrid layoutKey={`department-pnl-dept-newest-first|${mode}|${showPct ? 1 : 0}`} nameColumn={{ label: 'Account', width: 380 }} columns={columns} rows={rows} showPct={showPct}
         title={title} subtitle={`${period} · RM`} ariaLabel={`Department P&L, ${p.label}`} drillKey={`${p.dept}|${p.basis}|${p.from}|${p.to}|${mode}`}
         foot={<span>{footOf(p, hasSales)}{anyEstimate ? ` ${ESTIMATE_NOTE}` : ''}</span>} />
       {p.teams && <TeamsList teams={p.teams} />}
@@ -325,7 +337,7 @@ function opColumns(regions: readonly OpRegionCol[], months: readonly string[], m
     return { columns, scopes };
   }
   add({ key: 'T:all', label: 'Total', sub: `${all.length} month${all.length === 1 ? '' : 's'}`, kind: 'money', width, total: true, edge: true }, { months: all, regions: codes });
-  for (const m of all) {
+  for (const m of newestFirst(all)) {
     if (!split) { add({ key: m, label: short(m), kind: 'money', width }, { months: [m], regions: codes }); continue; }
     for (const r of regions) add({ key: `${m}:${r.code}`, label: r.name, group: short(m), kind: 'money', width }, { months: [m], regions: [r.code] });
     add({ key: `${m}:T`, label: 'Total', group: short(m), kind: 'money', width, total: true, edge: true }, { months: [m], regions: codes });
@@ -420,7 +432,7 @@ function OperationView({ p, mode, split, showPct, period }: { p: DepartmentsOper
         <span className={s.rate}>(-) Logistic Expense = the Logistics cost report&rsquo;s Transport Income ({rateText(p.logisticsIncomeBp)}% of DO), set under Logistics.</span>
       </div>
       {p.logisticsProblem && <ReportMessage>The fairs could not be read — {p.logisticsProblem}. Profit / (Loss) From Setup/Dismantle counts no fair.</ReportMessage>}
-      <FinanceGrid layoutKey={`department-pnl-operation|${mode}|${split ? 1 : 0}|${showPct ? 1 : 0}`} nameColumn={{ label: 'Category', width: 400 }} columns={columns} rows={rows} showPct={showPct}
+      <FinanceGrid layoutKey={`department-pnl-operation-newest-first|${mode}|${split ? 1 : 0}|${showPct ? 1 : 0}`} nameColumn={{ label: 'Category', width: 400 }} columns={columns} rows={rows} showPct={showPct}
         title="Operation sheet · by DO and region" subtitle={`${period} · RM`} ariaLabel="Operation sheet, by DO and region" drillKey={`${p.from}|${p.to}|${mode}|${split}`}
         foot={<span>
           Every % is of the Delivery Order value in its column; KL carries Singapore. Warehouse rows: the Chart of Accounts&rsquo; Department column (each

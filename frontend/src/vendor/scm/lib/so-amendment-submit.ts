@@ -57,6 +57,7 @@ export function amendmentSubmittedNotice(
   const res = createdRes as {
     amendments?: Array<{ amendment_no?: string | null; lane?: string | null }>;
     autoApplied?: number;
+    heldForPair?: string[];
   } | null | undefined;
   const created = res?.amendments ?? [];
   /* Applied on the spot, no signature waiting (owner 2026-09-24): the Logistic
@@ -72,13 +73,23 @@ export function amendmentSubmittedNotice(
       body: 'Applied to the order straight away — the delivery desk signs its own changes, so no approval was needed.',
     };
   }
+  /* A both-dates pair the delivery desk raised and signed its own half of
+     (owner 2026-12-04): signed, but nothing applies until the Purchaser signs. */
+  const held = res?.heldForPair ?? [];
+  if (held.length > 0) {
+    return {
+      title: 'Amendment submitted',
+      body: `${held.join('; ')}. Nothing changes on the order until both are approved.`,
+    };
+  }
   const lane = (l?: string | null) =>
     (l === 'LINES' || l === 'DELIVERY' ? AMENDMENT_APPROVER_LABEL[soAmendmentApprover(l)] : '');
   if (created.length > 1) {
     return {
       title: 'Amendment split into two approvals',
       body: `${created.map((a) => `${a.amendment_no ?? ''} → ${lane(a.lane)}`).join('; ')}`
-        + '. Each applies as soon as its approver signs.',
+        + '. Each approver signs their own half. When both dates are set together and one cannot stand '
+        + 'without the other, they apply only once both have signed.',
     };
   }
   if (created[0]?.lane) {

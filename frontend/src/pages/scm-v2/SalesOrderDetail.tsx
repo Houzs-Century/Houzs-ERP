@@ -1,4 +1,5 @@
 ﻿
+import { ConsignmentSourceCard } from "../../vendor/scm/components/ConsignmentSourceCard";
 import type { SourceChain } from '../../lib/sourceChain';
 import {
   forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
@@ -353,7 +354,7 @@ type SoItem = {
   /* Shipped from a PO-less stock ADJUSTMENT lot (free gift / add-back) —
      rendered as "STOCK ADJ", never a blank (owner 2026-08-01). */
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment'; doc?: string | null }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment'; doc?: string | null; label?: string | null }>;
   source_chains?: SourceChain[];
   stock_state?: 'stock' | 'po' | 'shortage' | null;
 };
@@ -586,6 +587,7 @@ export const SalesOrderDetail = () => {
     onAmendmentClick: onChainAmendmentClick,
     returns: chainReturns, onReturnClick: onChainReturnClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
@@ -2056,6 +2058,8 @@ export const SalesOrderDetail = () => {
         );
       })()}
 
+      <ConsignmentSourceCard kind="so" id={header.doc_no} />
+
       {/* ── Variant-completeness banner ─────────────────────────────
           PR #144 + #156 gating rule kept as a read-only warning. The
           "Move to next stage" pill strip below it (commander 2026-05-27:
@@ -2104,6 +2108,7 @@ export const SalesOrderDetail = () => {
 
       <DocumentRelationshipMapModal
         open={relMapOpen}
+        fullMap={docNo ? { type: "so", id: docNo } : null}
         onClose={() => setRelMapOpen(false)}
         nodes={chainNodes}
         onNodeClick={(n) => {
@@ -2115,6 +2120,7 @@ export const SalesOrderDetail = () => {
         }}
         returns={chainReturns} onReturnClick={(r) => { if (onChainReturnClick(r)) setRelMapOpen(false); }}
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

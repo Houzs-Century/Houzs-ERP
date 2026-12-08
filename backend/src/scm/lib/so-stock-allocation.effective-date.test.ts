@@ -30,6 +30,7 @@
  */
 import { describe, expect, test } from 'vitest';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
+import { todayMyt } from './my-time';
 
 type Row = Record<string, any>;
 
@@ -147,16 +148,54 @@ describe('stock allocation priority — the EFFECTIVE delivery date', () => {
     expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
   });
 
-  test('an order rescheduled LATER falls behind one whose original date was later', async () => {
+  test('a Delivery Date more than 7 days out replaces the Sales Exemption date in the queue (owner 2026-12-07)', async () => {
     const sb = world(
-      order('TEST-SO-A', { customer_delivery_date: '2026-11-01', amended_delivery_date: '2027-01-01' }),
+      order('TEST-SO-A', { customer_delivery_date: '2026-11-01', amended_delivery_date: '2099-01-01' }),
       order('TEST-SO-B', { customer_delivery_date: '2026-12-01' }),
     );
 
     const res = await recomputeSoStockAllocation(sb);
 
     expect(res.ok).toBe(true);
-    expect(res.reason).toBeUndefined();
+    expect(statusOf(sb, 'TEST-SO-B')).toBe('READY');
+    expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
+  });
+
+  test('two Delivery Dates more than 7 days out queue by Delivery Date, whatever their Sales Exemption dates', async () => {
+    const sb = world(
+      order('TEST-SO-A', { customer_delivery_date: '2026-11-01', sales_exemption_expiry: '2026-11-01', amended_delivery_date: '2099-03-01' }),
+      order('TEST-SO-B', { customer_delivery_date: '2026-12-20', sales_exemption_expiry: '2026-12-20', amended_delivery_date: '2099-02-01' }),
+    );
+
+    const res = await recomputeSoStockAllocation(sb);
+
+    expect(res.ok).toBe(true);
+    expect(statusOf(sb, 'TEST-SO-B')).toBe('READY');
+    expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
+  });
+
+  test('a Delivery Date within 7 days jumps ahead of an earlier Sales Exemption date', async () => {
+    const sb = world(
+      order('TEST-SO-A', { customer_delivery_date: '2026-11-01' }),
+      order('TEST-SO-B', { customer_delivery_date: '2099-01-01', amended_delivery_date: todayMyt(3) }),
+    );
+
+    const res = await recomputeSoStockAllocation(sb);
+
+    expect(res.ok).toBe(true);
+    expect(statusOf(sb, 'TEST-SO-B')).toBe('READY');
+    expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
+  });
+
+  test('the Sales Exemption date ranks before the original date, and a tie goes to the earlier processing date', async () => {
+    const sb = world(
+      order('TEST-SO-A', { customer_delivery_date: '2026-11-01', sales_exemption_expiry: '2026-12-10', processing_date: '2026-11-01' }),
+      order('TEST-SO-B', { customer_delivery_date: '2026-12-20', sales_exemption_expiry: '2026-12-10', processing_date: '2026-10-01' }),
+    );
+
+    const res = await recomputeSoStockAllocation(sb);
+
+    expect(res.ok).toBe(true);
     expect(statusOf(sb, 'TEST-SO-B')).toBe('READY');
     expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
   });

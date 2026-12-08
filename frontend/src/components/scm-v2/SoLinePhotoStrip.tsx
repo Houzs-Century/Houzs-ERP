@@ -35,8 +35,7 @@ import { useRef, useState } from "react";
 import { MediaLightbox } from "../MediaLightbox";
 import {
   photoContentType,
-  poLinePhotoLightboxBase,
-  soLinePhotoLightboxBase,
+  linePhotoLightboxBase,
   useScmLinePhoto,
   type LinePhotoSource,
 } from "../../vendor/scm/lib/so-line-photo";
@@ -177,11 +176,7 @@ export function SoLinePhotoStrip({
           index={openAt}
           onChange={setOpenAt}
           onClose={() => setOpenAt(null)}
-          baseUrl={
-            source === "po"
-              ? poLinePhotoLightboxBase(docId, itemId)
-              : soLinePhotoLightboxBase(docId, itemId)
-          }
+          baseUrl={linePhotoLightboxBase(source, docId, itemId)}
           badge="Line photo"
         />
       )}

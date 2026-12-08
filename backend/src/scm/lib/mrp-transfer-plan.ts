@@ -25,6 +25,7 @@
 // takes, so two rows never get the same units.
 // ----------------------------------------------------------------------------
 
+import type { LotOrigin } from './stock-lot-origin';
 import { canonicalVariantKey } from '../shared';
 import { isBlankVariantKey } from './hard-bound-batch-binding';
 import { provesNoDyeLot } from './houzs-sofa-set-binding';
@@ -41,6 +42,9 @@ export type PlannerLot = {
   itemCode: string;
   variantKey: string;
   batchNo: string | null;
+  sourceDocType: string | null;
+  sourceDocNo: string | null;
+  origin?: LotOrigin | null;
   onHand: number;
   neededThere: number;
   free: number;
@@ -84,7 +88,9 @@ export type SourceSummary = {
   suggestedQty: number;
 };
 
-export type SkuPlan = { shortage: SkuShortage; shortageQty: number; sources: SourceSummary[]; takes: LotTake[]; suggestedQty: number };
+/** `freeBefore`: each candidate lot's free units when this row was planned
+ *  (earlier rows may have drawn some down). */
+export type SkuPlan = { shortage: SkuShortage; shortageQty: number; sources: SourceSummary[]; takes: LotTake[]; suggestedQty: number; freeBefore: Map<string, number> };
 
 export type SofaPlanResult =
   | { ok: true; set: SofaSetShortage; batchNo: string; takes: LotTake[]; takesByModule: Map<string, LotTake[]> }
@@ -198,9 +204,10 @@ export function planSkuTransfers(shortages: readonly SkuShortage[], lots: Planne
     const cand = lotsForRow(lots, row);
     if (cand.length === 0) continue;
     const spare = spareByWarehouse(cand);
+    const freeBefore = new Map(cand.map((l) => [l.lotId, l.free]));
     const takes = takeFromLots(cand, Math.min(need, freeOf(cand)));
     const sources = summarise(cand, takes).map((s) => ({ ...s, ...(spare.get(s.warehouseId) ?? { free: 0, dead: 0, buffer: 0 }) }));
-    out.push({ shortage: row, shortageQty: need, sources, takes, suggestedQty: takes.reduce((s, t) => s + t.qty, 0) });
+    out.push({ shortage: row, shortageQty: need, sources, takes, suggestedQty: takes.reduce((s, t) => s + t.qty, 0), freeBefore });
   }
   return out;
 }

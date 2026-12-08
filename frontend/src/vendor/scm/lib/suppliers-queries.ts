@@ -1,4 +1,5 @@
 
+import type { LinkedSoDecision, RaisedSoAmendment } from './linked-docs-change';
 import { useMemo } from 'react';
 import { useListMrpEnrichmentChunks } from './list-mrp-enrichment-chunks';
 import type { ListMrpStatus } from '../../../lib/listMrpStatus';
@@ -1060,11 +1061,17 @@ export function useAddPurchaseOrderItem() {
   });
 }
 
+/** `linkedSoAmendments` only when the edit raised SO amendments for its linked Sales Order line(s). */
+export type PoLineUpdateResult = {
+  ok: true;
+  linkedSoAmendments?: RaisedSoAmendment[];
+};
+
 export function useUpdatePurchaseOrderItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ poId, itemId, ...body }: Partial<NewPoItem> & { poId: string; itemId: string }) =>
-      authedFetch<{ ok: true }>(`/mfg-purchase-orders/${poId}/items/${itemId}`, {
+    mutationFn: ({ poId, itemId, ...body }: Partial<NewPoItem> & { poId: string; itemId: string; linkedSoDecision?: LinkedSoDecision }) =>
+      authedFetch<PoLineUpdateResult>(`/mfg-purchase-orders/${poId}/items/${itemId}`, {
         method: 'PATCH', body: JSON.stringify(body),
       }),
     onSuccess: (_, vars) => {

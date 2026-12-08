@@ -261,6 +261,8 @@ export type StockTransferLine = {
   variant_key: string | null;
   qty: number;
   notes: string | null;
+  rack_id?: string | null;
+  rack_label?: string | null;
   created_at: string;
 };
 

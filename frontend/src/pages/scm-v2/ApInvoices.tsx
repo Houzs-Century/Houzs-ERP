@@ -54,7 +54,7 @@ import {
   useApInvoiceFiles, useUploadApInvoiceFile, useDeleteApInvoiceFile, fetchApInvoiceFileBlobUrl,
   type ApListRow, type ApInvoiceHeader, type ApInvoiceLine,
 } from '../../vendor/scm/lib/ap-invoice-queries';
-import { fileToBase64, PV_FILE_ACCEPT, useExtractRequestBill, type PvFilePayload, type BillExtraction, type ExtractedBill, type VendorMemory } from '../../vendor/scm/lib/payment-voucher-queries';
+import { fileToBase64, PV_FILE_ACCEPT, useExtractRequestBill, type PvFilePayload, type BillExtraction, type ExtractedBill, type ExtractedSupplierMatch, type VendorMemory } from '../../vendor/scm/lib/payment-voucher-queries';
 import { useCancelCreditNote, usePostCreditNote, useScanSupplierCreditNote, type ScnScan } from '../../vendor/scm/lib/credit-note-queries';
 import { aiReadStageNote, type AiReadStage } from '../../vendor/scm/lib/ai-read-job';
 import { docFileMime } from '../../vendor/scm/lib/doc-file-mime';
@@ -102,12 +102,13 @@ export const fromDetail = (d: Detail, copy: boolean): ApFormValues => ({
   dueDate: copy ? '' : (d.invoice.due_date ?? ''),
   description: d.invoice.notes ?? '',
   lines: d.lines.map((l, i) => ({ rid: i + 1, description: l.description ?? '', debitAccountCode: l.debit_account_code, amountSen: l.amount_sen, projectId: l.project_id ?? null })),
+  printedName: null,
 });
 
 type FormState = {
   mode: ApFormMode; initial: ApFormValues; invoiceId?: string; invoiceNumber?: string; posted?: boolean; paidSen?: number;
   docKind?: 'DN';
-  scan?: { files: PvFilePayload[]; note: string; eventSuggestions?: EventSuggestion[] };
+  scan?: { files: PvFilePayload[]; note: string; eventSuggestions?: EventSuggestion[]; readLines: boolean };
   /** The 申请付款 this new bill answers (owner 2026-09-30, 6.1). */
   request?: { id: string; no: string };
 };
@@ -184,13 +185,14 @@ export const ApInvoices = ({ docKind }: { docKind?: 'DN' } = {}) => {
   const location = useLocation();
   const navigate = useNavigate();
   useEffect(() => {
-    const st = location.state as { apPrefill?: { extraction: BillExtraction; supplierMatch: { id: string; name: string } | null; memory: VendorMemory | null; eventSuggestions?: EventSuggestion[] } } | null;
+    const st = location.state as { apPrefill?: { extraction: BillExtraction; supplierMatch: ExtractedSupplierMatch | null; memory: VendorMemory | null; eventSuggestions?: EventSuggestion[] } } | null;
     if (!st?.apPrefill) return;
     const { extraction, supplierMatch, memory, eventSuggestions } = st.apPrefill;
+    const read = formFromExtraction(extraction, supplierMatch, memory);
     setForm({
       mode: 'new',
-      initial: { ...emptyApForm(), ...formFromExtraction(extraction, supplierMatch, memory) },
-      scan: { files: takePvFiles(), note: scanNoteFor({ extraction, supplierMatch, memory }), eventSuggestions: eventSuggestions ?? [] },
+      initial: { ...emptyApForm(), ...read },
+      scan: { files: takePvFiles(), note: scanNoteFor({ extraction, supplierMatch, memory }), eventSuggestions: eventSuggestions ?? [], readLines: read.lines !== undefined },
     });
     navigate(location.pathname, { replace: true, state: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -222,7 +224,7 @@ export const ApInvoices = ({ docKind }: { docKind?: 'DN' } = {}) => {
       }
       const built = formFromRequest(r, bill, readError);
       setReadingRequest(null);
-      setForm({ mode: 'new', initial: built.initial, request: { id: r.id, no: r.request_no }, scan: { files: [], note: built.note, eventSuggestions: built.eventSuggestions } });
+      setForm({ mode: 'new', initial: built.initial, request: { id: r.id, no: r.request_no }, scan: { files: [], note: built.note, eventSuggestions: built.eventSuggestions, readLines: built.readLines } });
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromRequest, requestQ.data]);
@@ -527,6 +529,7 @@ export const ApInvoices = ({ docKind }: { docKind?: 'DN' } = {}) => {
             initialFiles={form.scan?.files}
             initialNote={form.scan?.note}
             initialEventSuggestions={form.scan?.eventSuggestions}
+            openedOnRead={form.scan?.readLines ?? false}
             suppliers={suppliersQ.data ?? []}
             suppliersLoading={suppliersQ.isLoading}
             lineAccounts={lineAccounts}
