@@ -17,7 +17,9 @@ async function renderPanel(trafficToggle: boolean) {
   vi.stubGlobal('google', { maps: new Proxy({}, { get: (_t, k) => (k === 'TrafficLayer' ? class { setMap = trafficSetMap; } : anything()) }) });
   vi.resetModules();
   const { DeliveryMapPanel } = await import('./DeliveryMapPanel');
-  render(<DeliveryMapPanel title="Day map" onClose={() => {}} pins={[]} trafficToggle={trafficToggle} />);
+  const panel = (on: boolean) => <DeliveryMapPanel title="Day map" onClose={() => {}} pins={[]} trafficToggle={on} />;
+  const { rerender } = render(panel(trafficToggle));
+  return (on: boolean) => rerender(panel(on));
 }
 
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); trafficSetMap.mockClear(); });
@@ -32,6 +34,15 @@ describe('DeliveryMapPanel live traffic', () => {
     expect(trafficSetMap).toHaveBeenLastCalledWith(fakeMap);
     fireEvent.click(box);
     expect(trafficSetMap).toHaveBeenLastCalledWith(null);
+  });
+
+  test('leaving today takes the traffic off and comes back unticked', async () => {
+    const setLive = await renderPanel(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Traffic' }));
+    setLive(false);
+    expect(trafficSetMap).toHaveBeenLastCalledWith(null);
+    setLive(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Traffic' }).checked).toBe(false);
   });
 
   test('not offered on a map that is not live', async () => {

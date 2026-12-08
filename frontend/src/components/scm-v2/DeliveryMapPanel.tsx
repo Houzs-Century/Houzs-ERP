@@ -630,6 +630,7 @@ export function DeliveryMapPanel({
      own Labels checkbox untouched. */
   const [roadLabels, setRoadLabels] = useState(true);
   const [traffic, setTraffic] = useState(false);
+  if (!trafficToggle && traffic) setTraffic(false);
   const [mapTypeId, setMapTypeId] = useState<string>('roadmap');
   const roadStyles = useMemo(
     () => roadmapDeclutterStyles(roadLabels) as google.maps.MapTypeStyle[],
