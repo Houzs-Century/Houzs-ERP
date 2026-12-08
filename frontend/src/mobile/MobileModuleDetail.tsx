@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ConsignmentSoldList, ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
+import { LoanerLinksSection } from "../vendor/scm/components/LoanerCards";
 import { siCreditNotesSen, siDepositAppliedSen, siOutstandingSen } from "../vendor/scm/lib/si-outstanding";
 import { offersRecordPayment, piPaymentHint } from "./doc-payment";
 import { visibleFields, canOperateDeliveryOrders, canOperateSalesInvoices, canPostGoodsReceipts } from "../auth/salesAccess";
@@ -1433,6 +1434,9 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav }:
       </div>
       {moduleKey === "delivery-orders-mfg" && id && <MobileDoDeliveryIssues doId={id} />}
       {moduleKey === "delivery-orders-mfg" && id && <div className="mx-3 my-3"><ConsignmentSourceCard kind="do" id={id} /></div>}
+      {(moduleKey === "consignment-notes" || moduleKey === "consignment-orders") && id && (
+        <div className="mx-3 my-3"><LoanerLinksSection kind={moduleKey === "consignment-notes" ? "cn" : "co"} docId={id} editable={s(header?.status).toUpperCase() !== "CANCELLED"} /></div>
+      )}
       {(moduleKey === "purchase-consignment-receives" || moduleKey === "purchase-consignment-orders") && id && (
         <ConsignmentSoldList kind={moduleKey === "purchase-consignment-orders" ? "order" : "receive"} id={id} />
       )}

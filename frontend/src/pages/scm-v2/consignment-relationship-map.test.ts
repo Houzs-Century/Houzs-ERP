@@ -22,8 +22,15 @@ describe('consignment relationship map', () => {
     ]);
   });
 
-  test('the sales chain is Order, Note, Return', () => {
+  test('the sales chain is the Sales Order it is a loaner for, then Order, Note, Return', () => {
     const cards = buildConsignmentChainNodes('cdo', 'CN-1', [], () => true);
-    expect(cards.map((c) => c.type)).toEqual(['Consignment Order', 'Consignment Note', 'Consignment Return']);
+    expect(cards.map((c) => c.type)).toEqual(['Loaner for Sales Order', 'Consignment Order', 'Consignment Note', 'Consignment Return']);
+  });
+
+  test('a Consignment Note linked to an SO line shows that SO (loaner edge, owner 2026-12-07)', () => {
+    const graph = [n('so', 'HC-SO-1', 'HC-SO-1'), n('cdo', 'cn', 'HC-CN-1')];
+    const linked = chainOf('cdo:cn', graph, [{ from: 'so:HC-SO-1', to: 'cdo:cn', kind: 'full', linkage: 'loaner' }]);
+    const cards = buildConsignmentChainNodes('cdo', 'HC-CN-1', linked, () => true);
+    expect(cards[0]).toMatchObject({ type: 'Loaner for Sales Order', doc: 'HC-SO-1', state: 'done' });
   });
 });

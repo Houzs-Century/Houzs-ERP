@@ -26,6 +26,7 @@ const EDGE_TITLE: Record<string, string> = {
   shipped: "Goods shipped on - this Delivery Order took the purchase order's goods",
   reserved: "Stock held for - this Sales Order holds the purchase order's goods on the shelf",
   lot: 'Stock moved - the units travelled this way through stock',
+  loaner: 'Loaner out - this consignment lends goods to the customer of this Sales Order',
 };
 
 export const FLOW_LEGEND: Array<{ key: string; color: string; label: string; dashed?: boolean }> = [
@@ -35,12 +36,14 @@ export const FLOW_LEGEND: Array<{ key: string; color: string; label: string; das
   { key: 'provenance', color: PROVENANCE_COLOR, label: 'Bought for (provenance)' },
   { key: 'goods', color: GOODS_COLOR, label: 'Goods shipped on / stock held for' },
   { key: 'lot', color: LOT_COLOR, label: 'Stock moved (lot trace)', dashed: true },
+  { key: 'loaner', color: GOODS_COLOR, label: 'Loaner out (consignment for a Sales Order)', dashed: true },
   { key: 'floating', color: FLOATING_COLOR, label: 'Live MRP pairing (floating)', dashed: true },
 ];
 
 const edgeStyle = (e: LaidEdge): { color: string; marker: string; dash: string | undefined; title: string | null } => {
   if (e.floating) return { color: FLOATING_COLOR, marker: 'floating', dash: '7 5', title: EDGE_TITLE.floating };
   if (e.linkage === 'shipped' || e.linkage === 'reserved') return { color: GOODS_COLOR, marker: 'goods', dash: e.linkage === 'reserved' ? '3 4' : undefined, title: EDGE_TITLE[e.linkage] };
+  if (e.linkage === 'loaner') return { color: GOODS_COLOR, marker: 'goods', dash: '2 3', title: EDGE_TITLE.loaner };
   if (e.linkage === 'lot') return { color: LOT_COLOR, marker: 'lot', dash: '5 4', title: EDGE_TITLE.lot };
   if (e.linkage === 'provenance' || (e.linkage == null && e.kind === 'value')) return { color: PROVENANCE_COLOR, marker: 'provenance', dash: undefined, title: EDGE_TITLE.provenance };
   return { color: EDGE_COLOR[e.kind], marker: e.kind, dash: undefined, title: null };
