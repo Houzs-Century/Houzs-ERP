@@ -59,6 +59,8 @@ import { FleetDayFilterRow } from './fleet-day/FilterRow';
 import { LorryCard } from './fleet-day/LorryCard';
 import { OrderDrawer } from './fleet-day/OrderDrawer';
 import { CrewModal } from './fleet-day/CrewModal';
+import { RouteSuggestModal, suggestionsByPlate } from './fleet-day/RouteSuggest';
+import type { RouteSuggestion } from '../../vendor/scm/lib/route-suggest';
 import { ToArrangeTab } from './fleet-day/ToArrange';
 import { AllOrdersTab, type AllOrderRow } from './fleet-day/AllOrders';
 import { HistoryTab } from './fleet-day/History';
@@ -94,6 +96,7 @@ export function FleetDay() {
   const [filters, setFilters] = useState<FleetFilters>(EMPTY_FILTERS);
   const [selected, setSelected] = useState<DocRowVM | null>(null);
   const [crewRun, setCrewRun] = useState<LorryRunVM | null>(null);
+  const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRunVM; suggestion: RouteSuggestion } | null>(null);
   const [mapOpen, setMapOpen] = useMapPanelOpen('last-mile');
   const [hideDone, setHideDone] = useLocalStorage<boolean>('fleet-day.hide-done.v1', false, undefined, (v) => v === true);
   const [mapZone, setMapZone] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
@@ -261,6 +264,11 @@ export function FleetDay() {
     () => buildLorryRoutes(runs, pointByRef, approxRefs, reasonByRef, depotLL, (k) => { const h = geo.data?.lorryDepots?.[k.replace(/[^A-Z0-9]/g, "")]; return h ? { lat: h.lat, lng: h.lng } : null; }, colorForPlate),
     [runs, pointByRef, approxRefs, reasonByRef, depotLL, geo.data?.lorryDepots, colorForPlate],
   );
+  const homeOfPlate = useCallback((k: string): MapLatLng | null => {
+    const h = geo.data?.lorryDepots?.[k.replace(/[^A-Z0-9]/g, '')];
+    return h ? { lat: h.lat, lng: h.lng } : depotLL;
+  }, [geo.data?.lorryDepots, depotLL]);
+  const suggestions = useMemo(() => (mapOpen ? suggestionsByPlate(runs, pointByRef, homeOfPlate) : new Map<string, RouteSuggestion>()), [mapOpen, runs, pointByRef, homeOfPlate]);
   /* Each lorry's run by road, from its home and back (owner 2026-11-08), worked out on
      the server for the whole day; the board's region filter does not change it. */
   const roadDay = useRoadDay(date);
@@ -396,6 +404,8 @@ export function FleetDay() {
       onCrew={() => setCrewRun(r)}
       onRunSheet={() => { if (r.trip) goPrint(r.trip.id); }}
       onQr={() => { if (r.trip) goPrint(r.trip.id); }}
+      shorterKm={(() => { const s = suggestions.get(platekey(r.plate)); return s ? s.current.km - s.suggested.km : null; })()}
+      onSuggest={() => { const s = suggestions.get(platekey(r.plate)); if (s) setSuggestOpen({ run: r, suggestion: s }); }}
     />
   );
 
@@ -586,6 +596,14 @@ export function FleetDay() {
         onClose={() => setCrewRun(null)}
         onApplied={refetchAll}
       />
+      {suggestOpen && (
+        <RouteSuggestModal
+          run={suggestOpen.run}
+          suggestion={suggestOpen.suggestion}
+          onClose={() => setSuggestOpen(null)}
+          onApplied={refetchAll}
+        />
+      )}
     </div>
   );
 }

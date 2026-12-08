@@ -20,7 +20,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import {
   scopeToAllowedCompanies, scopeToGrantedCompanies, scopeToCompany, companyCodeMap, companyShortLabel, withCompanyCode, activeCompanyId, requireActiveCompanyId, type CompanyScopeCtx,
 } from '../lib/companyScope';
-import { planStopMove } from '../lib/move-stop';
+import { planStopMove, planStopReorder } from '../lib/move-stop';
 import { optimizeRoute, travelTimeMatrix, type LatLngPoint } from '../lib/maps';
 import { geocodeAddressCached, composeAddress } from '../lib/geocode';
 import { proposeRoute, timeToMinutes, minutesToTime, type ProposeStopInput } from '../lib/propose-route';
@@ -1250,6 +1250,52 @@ export const optimizeTripRouteHandler = async (c: any) => {
   return c.json({ ...result, applied });
 };
 trips.post('/:id/optimize-route', optimizeTripRouteHandler);
+
+const stopOrderSchema = z.object({
+  stops: z.array(z.object({ soDocNo: z.string().min(1), stopNo: z.number().int().min(1).max(999) })).min(1).max(50)
+    .refine((a) => new Set(a.map((s) => s.soDocNo)).size === a.length, 'an order is named twice'),
+});
+
+/** Last Mile "Suggested route" -> Approve: write the approved stop numbers onto this run's delivery stops. The
+ *  driver's run sheet and every Last Mile view read the run order from these numbers. */
+export const putTripStopOrderHandler = async (c: any) => {
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const parsed = stopOrderSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
+  const sb = c.get('supabase');
+  const id = c.req.param('id');
+
+  const t = await scopeToAllowedCompanies(sb.from('trips').select('id, status').eq('id', id), c).maybeSingle();
+  if (t.error) return c.json({ error: 'load_failed', reason: t.error.message }, 500);
+  if (!t.data) return c.json({ error: 'not_found' }, 404);
+  if (String((t.data as { status?: string }).status ?? '').toUpperCase() === 'CANCELLED') return c.json({ error: 'trip_cancelled', reason: 'This run was cancelled.' }, 409);
+
+  const s = await scopeToAllowedCompanies(sb.from('trip_stops').select('id, do_id, stop_no').eq('trip_id', id).eq('stop_type', 'DELIVERY'), c);
+  if (s.error) return c.json({ error: 'load_failed', reason: s.error.message }, 500);
+  const stopRows = (s.data ?? []) as Array<{ id: string; do_id: string | null; stop_no: number | null }>;
+  const doIds = [...new Set(stopRows.map((r) => r.do_id).filter((x): x is string => !!x))];
+  const d = doIds.length
+    ? await scopeToAllowedCompanies(sb.from('delivery_orders').select('id, so_doc_no').in('id', doIds), c)
+    : { data: [], error: null };
+  if (d.error) return c.json({ error: 'load_failed', reason: d.error.message }, 500);
+  const soByDo = new Map(((d.data ?? []) as Array<{ id: string; so_doc_no: string | null }>).map((r) => [String(r.id), r.so_doc_no]));
+
+  const plan = planStopReorder(
+    stopRows.map((r) => ({ id: String(r.id), soDocNo: r.do_id ? soByDo.get(r.do_id) ?? null : null, stop_no: r.stop_no == null ? null : Number(r.stop_no) })),
+    parsed.data.stops,
+  );
+  if (!plan.ok) return c.json({ error: 'stale', reason: plan.reason }, 409);
+
+  let updated = 0; let failed = 0;
+  for (const u of plan.updates) {
+    const { error } = await scopeToAllowedCompanies(sb.from('trip_stops').update({ stop_no: u.stop_no }).eq('id', u.id).eq('trip_id', id), c);
+    if (error) failed += 1; else updated += 1;
+  }
+  if (failed) return c.json({ error: 'partial_write', reason: `${failed} of ${plan.updates.length} stops could not be renumbered.`, updated, failed }, 500);
+  return c.json({ ok: true, updated });
+};
+trips.put('/:id/stop-order', putTripStopOrderHandler);
 
 const proposeScheduleSchema = z.object({
   soDocNos: z.array(z.string().min(1)).min(1).max(40),

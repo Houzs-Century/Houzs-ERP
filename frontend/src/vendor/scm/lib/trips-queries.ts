@@ -1,6 +1,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
+import { writeFailedAs } from './mutation-error';
 
 export type TripStatus = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 
@@ -129,5 +130,19 @@ export function useMoveStop() {
       void qc.invalidateQueries({ queryKey: ['delivery-planning'] });
       void qc.invalidateQueries({ queryKey: ['scm-trips'] });
     },
+  });
+}
+
+/** Last Mile "Shorter route" -> Approve: the run's delivery stops take the approved stop numbers. */
+export function useApproveStopOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tripId, stops }: { tripId: string; stops: Array<{ soDocNo: string; stopNo: number }> }) =>
+      authedFetch<{ ok: true; updated: number }>(`/trips/${tripId}/stop-order`, { method: 'PUT', body: JSON.stringify({ stops }) }),
+    onSuccess: (_r, v) => {
+      qc.invalidateQueries({ queryKey: ['scm-trip', v.tripId] });
+      qc.invalidateQueries({ queryKey: ['lorry-route', 'day'] });
+    },
+    onError: writeFailedAs('The new route was not saved'),
   });
 }
