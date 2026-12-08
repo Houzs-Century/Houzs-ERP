@@ -1286,7 +1286,6 @@ const stopOrderSchema = z.object({
   record: estimateSchema,
 });
 
-/** Keep one route decision on the run, under the run's company and date. Returns the database error, if any. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono context and scm client, untyped like every scm route
 async function keepRouteDecision(c: any, sb: any, trip: { id: string; company_id: number; lorry_id: string | null; trip_date: string }, decision: 'APPROVED' | 'DECLINED', e: z.infer<typeof estimateSchema>): Promise<string | null> {
   const { actorId, actorName } = actorOf(c);
