@@ -36,7 +36,7 @@ function sku(itemCode: string, variantKey: string, lines: Array<{ soItemId: stri
 
 const lot = (r: Row): Row => ({ company_id: CO, received_at: '2026-12-01T00:00:00Z', ...r });
 
-function so2612005(extraRegalClaims: Array<{ soItemId: string; soDocNo: string; stockQty: number }> = []) {
+function so2612005(extraRegalClaims: Array<{ soItemId: string; soDocNo: string; stockQty: number }> = [], withConsumption = true) {
   const db = fakeDb({
     inventory_lots: [
       lot({ id: 'lot-kl-regal', warehouse_id: KL, item_code: REGAL, variant_key: REGAL_VK, qty_remaining: 1, batch_no: '2990-PCO-2612-001',
@@ -46,8 +46,18 @@ function so2612005(extraRegalClaims: Array<{ soItemId: string; soDocNo: string; 
       lot({ id: 'lot-kl-matt', warehouse_id: KL, item_code: MATT, variant_key: null, qty_remaining: 1, batch_no: null,
         source_doc_type: null, source_doc_id: null, source_doc_no: null }),
     ],
-    inventory_lot_consumptions: [
+    inventory_lot_consumptions: withConsumption ? [
       { company_id: CO, id: 'c1', lot_id: 'lot-pj-regal', source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-005', item_code: REGAL, variant_key: REGAL_VK, qty_consumed: 1 },
+    ] : [],
+    purchase_consignment_receives: [
+      { company_id: CO, id: 'pcr-003', receive_number: '2990-PCR-2612-003', pc_order_no: '2990-PCO-2612-001', received_at: '2026-12-07T00:00:00Z', status: 'CANCELLED' },
+      { company_id: CO, id: 'pcr-004', receive_number: '2990-PCR-2612-004', pc_order_no: '2990-PCO-2612-001', received_at: '2026-12-08T00:00:00Z', status: 'POSTED' },
+      { company_id: 1, id: 'pcr-other-co', receive_number: 'HC-PCR-2612-001', pc_order_no: '2990-PCO-2612-001', received_at: '2026-12-01T00:00:00Z', status: 'POSTED' },
+    ],
+    purchase_consignment_receive_items: [
+      { pc_receive_id: 'pcr-003', item_code: REGAL },
+      { pc_receive_id: 'pcr-004', item_code: REGAL },
+      { pc_receive_id: 'pcr-other-co', item_code: REGAL },
     ],
   });
   const mrp = {
@@ -68,6 +78,14 @@ describe('SO line Source and PC Receive "Assigned to" read one projection', () =
     ]);
     expect(out.get('so5-regal')).toEqual([{ po: null, kind: 'consignment', doc: '2990-PCR-2612-004', qty: 1 }]);
     expect(out.get('so5-matt')).toEqual([{ po: null, kind: 'stock', warehouse: 'KL WAREHOUSE', qty: 1 }]);
+  });
+
+  test('production shape: the transfer drew no recorded lot, the PC Order batch still names PCR-2612-004', async () => {
+    const { db, mrp } = so2612005([], false);
+    const out = await soLineReadySourcePos(db, CO, mrp, [{ id: 'so5-regal', item_group: 'BEDFRAME', qty: 1, stock_status: 'READY' }]);
+    expect(out.get('so5-regal')).toEqual([{ po: null, kind: 'consignment', doc: '2990-PCR-2612-004', qty: 1 }]);
+    const assigned = await pcReceiveAssignedSos(db, CO, mrp, { receiveNumber: '2990-PCR-2612-004', itemCodes: [REGAL] });
+    expect(assigned.map((a) => a.soDocNo)).toEqual(['2990-SO-2612-005']);
   });
 
   test('PCR-2612-004 reads as assigned to SO-2612-005 before the DO posts', async () => {

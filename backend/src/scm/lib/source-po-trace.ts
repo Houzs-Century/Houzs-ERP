@@ -55,6 +55,7 @@ import type { MrpResult } from '../routes/mrp';
 import { pgrestIn } from './pgrest-in-list';
 import { docBatchKind, poOfBatch } from './stock-source-doc';
 import { adjustmentLabelOf, loadLotOrigins, type LotOrigin } from './stock-lot-origin';
+import { scopeToCompanyId } from './companyScope';
 import { HARD_BOUND_COMPANY_ID, isHardBoundLine } from './so-stock-allocation';
 
 export type BucketTrace = { pos: string[]; adjQty: number };
@@ -748,6 +749,61 @@ type ReadyBucket = {
   lots: ReadyBucketLot[];
 };
 
+const PC_BATCH = /(?:^|-)PC[OR]-/i;
+
+/**
+ * A consignment lot whose transfer chain did not reach its PC Receive: the batch
+ * names the PC Order (or the receive), so the earliest live receive of that order
+ * holding the item is its source. The same fallback as `attributeLots` in
+ * consignment-sold-trace.
+ */
+export async function pcReceiveByConsignmentBatch(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the PostgREST client every scm loader takes
+  sb: any,
+  companyId: number,
+  lots: ReadonlyArray<{ id: string; item_code: string; batch_no: string | null }>,
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const batches = [...new Set(lots.map((l) => (l.batch_no ?? '').trim()).filter(Boolean))];
+  if (batches.length === 0) return out;
+  type Rcv = { id: string; receive_number: string; pc_order_no: string | null; received_at: string | null; status: string | null };
+  const rcvs: Rcv[] = [];
+  for (const col of ['pc_order_no', 'receive_number'] as const) {
+    const { data, error } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
+      .select('id, receive_number, pc_order_no, received_at, status'), companyId).in(col, batches);
+    if (error) {
+      // eslint-disable-next-line no-console -- a failed read leaves the chip on its PO, logged for the worker trace
+      console.error('[source-po-trace] PC receive read failed:', (error as { message?: unknown }).message ?? error);
+      return out;
+    }
+    for (const r of (data ?? []) as Rcv[]) if (!rcvs.some((x) => x.id === r.id)) rcvs.push(r);
+  }
+  const live = rcvs.filter((r) => (r.status ?? '').toUpperCase() !== 'CANCELLED');
+  if (live.length === 0) return out;
+  const { data: items, error: itemsErr } = await sb.from('purchase_consignment_receive_items')
+    .select('pc_receive_id, item_code').in('pc_receive_id', live.map((r) => r.id));
+  if (itemsErr) {
+    // eslint-disable-next-line no-console -- a failed read leaves the chip on its PO, logged for the worker trace
+    console.error('[source-po-trace] PC receive lines read failed:', (itemsErr as { message?: unknown }).message ?? itemsErr);
+    return out;
+  }
+  const codesByRcv = new Map<string, Set<string>>();
+  for (const it of (items ?? []) as Array<{ pc_receive_id: string; item_code: string }>) {
+    const set = codesByRcv.get(it.pc_receive_id) ?? new Set<string>();
+    set.add(it.item_code);
+    codesByRcv.set(it.pc_receive_id, set);
+  }
+  for (const l of lots) {
+    const b = (l.batch_no ?? '').trim();
+    const hit = live
+      .filter((r) => (r.pc_order_no === b || r.receive_number === b) && codesByRcv.get(r.id)?.has(l.item_code))
+      .sort((a, z) => String(a.received_at ?? '').localeCompare(String(z.received_at ?? '')) || a.receive_number.localeCompare(z.receive_number))
+      .at(0);
+    if (hit) out.set(l.id, hit.receive_number);
+  }
+  return out;
+}
+
 async function loadReadyBuckets(
   sb: any,
   companyId: number | null,
@@ -803,6 +859,11 @@ async function loadReadyBuckets(
     source_doc_type: l.source_doc_type, source_doc_id: l.source_doc_id, source_doc_no: l.source_doc_no,
   })));
 
+  const pcrByLot = companyId == null ? new Map<string, string>() : await pcReceiveByConsignmentBatch(sb, companyId, lots.filter((l) => {
+    const o = origins.get(l.id);
+    return (o?.docType ?? '').toUpperCase() !== 'PC_RECEIVE' && PC_BATCH.test((l.batch_no ?? '').trim());
+  }));
+
   const lotsByBucket = new Map<string, LotRow[]>();
   for (const l of lots) {
     const k = `${l.warehouse_id}::${l.item_code}::${l.variant_key ?? ''}`;
@@ -823,6 +884,8 @@ async function loadReadyBuckets(
         if ((o?.docType ?? '').toUpperCase() === 'PC_RECEIVE' && o?.docNo) {
           return { ...base, po: null, adjustment: false, consignment: true, doc: o.docNo };
         }
+        const pcr = pcrByLot.get(l.id);
+        if (pcr) return { ...base, originDocType: 'PC_RECEIVE', originDocNo: pcr, po: null, adjustment: false, consignment: true, doc: pcr };
         const label = o ? adjustmentLabelOf(o) : null;
         if (o && label) return { ...base, po: null, adjustment: true, doc: o.docLineRef ?? o.docNo, label };
         const srcType = (l.source_doc_type ?? '').toUpperCase();
