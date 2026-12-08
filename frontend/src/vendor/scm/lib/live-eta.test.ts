@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { liveCounts, liveEtaByRef } from './live-eta';
+import type { MapRoute } from './delivery-map-model';
+import type { StopStatus } from './delivery-stop-status';
+import type { VehiclePosition } from './vehicle-positions';
+
+const now = new Date('2026-12-08T02:00:00Z');
+const lorry = (over: Partial<VehiclePosition> = {}): VehiclePosition => ({
+  key: 'l1', lorryId: 'l1', tripId: 't1', label: 'VQE 9058', lat: 3.0, lng: 101.6,
+  recordedAt: '2026-12-08T01:59:00Z', source: 'gps', speedKmh: 40, heading: null, ...over,
+});
+const route: MapRoute = {
+  id: 'VQE9058', color: '#000', title: 'VQE 9058', crewLabel: null, depot: null, allRefs: ['A', 'B', 'C'],
+  stops: [
+    { ref: 'A', lat: 2.9, lng: 101.6, order: 1, label: 'A', windowLabel: null },
+    { ref: 'C', lat: 3.2, lng: 101.6, order: 3, label: 'C', windowLabel: null },
+    { ref: 'B', lat: 3.1, lng: 101.6, order: 2, label: 'B', windowLabel: null },
+  ],
+};
+const status = new Map<string, StopStatus>([['A', 'done'], ['B', 'active'], ['C', 'scheduled']]);
+const windows = new Map([['A', '9-12'], ['B', '9-12'], ['C', '10-11']]);
+const legs = new Map([['C', 1800]]);
+
+describe('liveEtaByRef', () => {
+  const etas = liveEtaByRef([route], [lorry()], status, windows, legs, now);
+
+  it('skips a delivered stop and chains the rest from the lorry in run order', () => {
+    expect(etas.has('A')).toBe(false);
+    expect(etas.get('B')!.at.toISOString()).toBe('2026-12-08T02:24:46.835Z');
+    expect(etas.get('B')!.lateMin).toBe(-95);
+  });
+
+  it('adds the stay at the stop before it, then the Google leg, and flags past the window end', () => {
+    expect(etas.get('C')!.at.toISOString()).toBe('2026-12-08T03:24:46.835Z');
+    expect(etas.get('C')!.lateMin).toBe(25);
+  });
+
+  it('gives no ETA off a stale fix', () => {
+    expect(liveEtaByRef([route], [lorry({ recordedAt: '2026-12-08T01:00:00Z' })], status, windows, legs, now).size).toBe(0);
+  });
+});
+
+describe('liveCounts', () => {
+  it('counts fresh moving lorries and splits open stops by ETA against the window, leaving Late stops out', () => {
+    const etas = liveEtaByRef([route], [lorry()], status, windows, legs, now);
+    expect(liveCounts([lorry(), lorry({ key: 'l2', speedKmh: 0 })], etas, status, now)).toEqual({ moving: 1, onTime: 1, atRisk: 1 });
+    expect(liveCounts([], etas, new Map([...status, ['C', 'overdue']]), now)).toEqual({ moving: 0, onTime: 1, atRisk: 0 });
+  });
+});

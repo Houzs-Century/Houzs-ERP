@@ -542,6 +542,7 @@ export type DeliveryMapPanelProps = {
   actualPathByRoute?: ReadonlyMap<string, MapLatLng[]> | null;
   deliveredAtByRef?: ReadonlyMap<string, string> | null;
   stopDurationByRef?: ReadonlyMap<string, string> | null;
+  etaLabelByRef?: ReadonlyMap<string, { text: string; late: boolean }> | null;
   belowMap?: ReactNode;
   className?: string;
 };
@@ -582,6 +583,7 @@ export function DeliveryMapPanel({
   actualPathByRoute = null,
   deliveredAtByRef = null,
   stopDurationByRef = null,
+  etaLabelByRef = null,
   belowMap,
 }: DeliveryMapPanelProps) {
   const [colorBy, setColorBy] = useState<'status' | 'trip'>('status');
@@ -817,6 +819,11 @@ export function DeliveryMapPanel({
               <div className="text-[11.5px] text-ink-secondary">
                 {STOP_STATUS_LABEL[statusByRef.get(cardRef)!]}
                 {deliveredAtByRef?.get(cardRef) ? ` · ${fmtTime(deliveredAtByRef.get(cardRef)!)}` : ''}
+              </div>
+            )}
+            {cardRef && etaLabelByRef?.get(cardRef) && (
+              <div className={etaLabelByRef.get(cardRef)!.late ? 'text-[11.5px] font-semibold text-err' : 'text-[11.5px] text-ink-secondary'}>
+                {etaLabelByRef.get(cardRef)!.text}
               </div>
             )}
             {cardRef && stopDurationByRef?.get(cardRef) && (
