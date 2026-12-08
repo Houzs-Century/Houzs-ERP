@@ -120,8 +120,10 @@ const menuItem = "block w-full whitespace-nowrap px-3 py-1.5 text-left text-[12p
 /**
  * Saved views (owner 2026-12-02): a row of the user's own views above a board.
  * A view holds columns plus filters; the active one is solid, a changed one
- * shows what changed with Update / Save as new / Revert, and a view the board
- * can no longer show opens a repair panel instead of half-applying.
+ * shows what changed with Update / Save as new / Revert, and a user's own view
+ * the board can no longer show opens a repair panel instead of half-applying.
+ * A team or built-in view stores columns only, so it opens without a column the
+ * board lost: no red, nothing to click (owner 2026-12-08).
  */
 export function ViewsBar({ table: boardKey, page }: { table: string; page: ViewsPageFilters }) {
   const handle = useViewHandle(boardKey);
@@ -166,6 +168,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
   );
 
   const checks = useMemo(() => new Map(views.map((v) => [v.ref, checkView(v, shape)])), [views, shape]);
+  const needsRepair = (v: ViewOption) => v.ownId !== null && (checks.get(v.ref)?.problems.length ?? 0) > 0;
   const active = views.find((v) => v.ref === activeRef) ?? null;
   const repairing = views.find((v) => v.ref === repairRef) ?? null;
   const changes = active && current && !repairing ? diffView(active, current, shape) : [];
@@ -189,13 +192,17 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
     setMenuRef(null);
     setNaming(null);
     const check = checks.get(view.ref) ?? checkView(view, shape);
-    if (check.problems.length > 0) {
+    if (check.problems.length > 0 && view.ownId !== null) {
       setRepairRef(view.ref);
       setActive(view.ref, remember);
       return;
     }
     setRepairRef(null);
-    applyView(view, view.filters);
+    if (check.problems.length > 0) {
+      applyView(view, view.filters ? check.repaired.filters : null, check.repaired.layout);
+    } else {
+      applyView(view, view.filters);
+    }
     setActive(view.ref, remember);
   };
 
@@ -279,7 +286,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">My views</span>
         {views.map((v) => {
-          const broken = (checks.get(v.ref)?.problems.length ?? 0) > 0;
+          const broken = needsRepair(v);
           const isActive = v.ref === activeRef;
           const dirty = isActive && changes.length > 0;
           if (naming?.mode === "rename" && v.ownId === naming.id) {

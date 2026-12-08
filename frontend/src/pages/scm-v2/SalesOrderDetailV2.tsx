@@ -771,6 +771,7 @@ function SalesOrderDetailV2ReadOnly() {
     returns: chainReturns,
     onReturnClick: onChainReturnClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
@@ -1629,6 +1630,7 @@ function SalesOrderDetailV2ReadOnly() {
 
       <DocumentRelationshipMapModal
         open={relMapOpen}
+        fullMap={docNo ? { type: "so", id: docNo } : null}
         onClose={() => setRelMapOpen(false)}
         nodes={chainNodes}
         onNodeClick={(n) => {
@@ -1643,6 +1645,7 @@ function SalesOrderDetailV2ReadOnly() {
           if (onChainReturnClick(r)) setRelMapOpen(false);
         }}
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

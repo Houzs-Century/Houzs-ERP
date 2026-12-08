@@ -674,6 +674,7 @@ export function DeliveryOrderDetailV2() {
     nodes: chainNodes,
     onNodeClick: onChainNodeClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
@@ -1574,12 +1575,14 @@ export function DeliveryOrderDetailV2() {
       )}
       <DocumentRelationshipMapModal
         open={modal === "relmap"}
+        fullMap={id ? { type: "do", id: id } : null}
         onClose={closeModal}
         nodes={chainNodes}
         onNodeClick={(n) => {
           if (onChainNodeClick(n)) closeModal();
         }}
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

@@ -32,6 +32,7 @@ export function ConsignmentRelationshipMapButton({ type, id, docLabel }: Props) 
         nodes={map.nodes}
         onNodeClick={(n) => { if (map.onNodeClick(n)) setOpen(false); }}
         rowLabels={{ primary: ROW_LABEL[type], secondary: '' }}
+        fullMap={id ? { type, id } : null}
       />
       <DocumentChoiceDialog prompt={map.choice} onClose={map.closeChoice} onPick={map.pickChoice} />
     </>

@@ -444,6 +444,7 @@ function PurchaseOrderDetailV2ReadOnly() {
     amendments: chainAmendments,
     onAmendmentClick: onChainAmendmentClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
@@ -1421,6 +1422,7 @@ function PurchaseOrderDetailV2ReadOnly() {
 
       <DocumentRelationshipMapModal
         open={relMapOpen}
+        fullMap={id ? { type: "po", id: id } : null}
         onClose={() => setRelMapOpen(false)}
         nodes={chainNodes}
         onNodeClick={(n) => {
@@ -1433,6 +1435,7 @@ function PurchaseOrderDetailV2ReadOnly() {
         rowLabels={{ primary: "Purchase chain", secondary: "After goods receipt" }}
         amendmentsLabel="Related amendments (Sales Order & this PO)"
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

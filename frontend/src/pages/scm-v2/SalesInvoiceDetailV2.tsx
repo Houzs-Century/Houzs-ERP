@@ -1739,6 +1739,7 @@ export function SalesInvoiceDetailV2() {
 
       <DocumentRelationshipMapModal
         open={relMapOpen}
+        fullMap={id ? { type: "si", id: id } : null}
         onClose={() => setRelMapOpen(false)}
         nodes={chainNodes}
         onNodeClick={(n) => {

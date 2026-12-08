@@ -587,6 +587,7 @@ export const SalesOrderDetail = () => {
     onAmendmentClick: onChainAmendmentClick,
     returns: chainReturns, onReturnClick: onChainReturnClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
@@ -2107,6 +2108,7 @@ export const SalesOrderDetail = () => {
 
       <DocumentRelationshipMapModal
         open={relMapOpen}
+        fullMap={docNo ? { type: "so", id: docNo } : null}
         onClose={() => setRelMapOpen(false)}
         nodes={chainNodes}
         onNodeClick={(n) => {
@@ -2118,6 +2120,7 @@ export const SalesOrderDetail = () => {
         }}
         returns={chainReturns} onReturnClick={(r) => { if (onChainReturnClick(r)) setRelMapOpen(false); }}
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

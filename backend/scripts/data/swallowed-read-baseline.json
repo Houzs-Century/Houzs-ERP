@@ -146,7 +146,7 @@
       "catches": 0
     },
     "backend/src/scm/lib/recost.ts": {
-      "reads": 12,
+      "reads": 9,
       "catches": 0
     },
     "backend/src/scm/lib/sales-doc-derive.ts": {
