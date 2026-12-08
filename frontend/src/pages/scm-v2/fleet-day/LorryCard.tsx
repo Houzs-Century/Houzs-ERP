@@ -153,8 +153,8 @@ export function LorryCard({
   onCrew: () => void;
   onRunSheet: () => void;
   onQr: () => void;
-  shorterKm?: number | null;
-  onSuggest?: () => void;
+  shorterKm: number | null;
+  onSuggest: () => void;
 }) {
   const times = stopTimes(run.docs);
   const doneCount = visibleDocs.filter((d) => d.status === 'done').length;
@@ -253,7 +253,7 @@ export function LorryCard({
           <span className="flex-1" />
           {actionable && (
             <>
-              {shorterKm != null && onSuggest && <CardBtn icon={<Route size={13} strokeWidth={1.75} />} label={`Shorter route: ${shorterKm.toFixed(1)} km less`} onClick={onSuggest} />}
+              {shorterKm != null && <CardBtn icon={<Route size={13} strokeWidth={1.75} />} label={`Shorter route: ${shorterKm.toFixed(1)} km less`} onClick={onSuggest} />}
               <CardBtn icon={<Users size={13} strokeWidth={1.75} />} label="Crew" onClick={onCrew} />
               <CardBtn icon={<Printer size={13} strokeWidth={1.75} />} label="Run-sheet" onClick={onRunSheet} />
               <CardBtn icon={<QrCode size={13} strokeWidth={1.75} />} label="QR" onClick={onQr} />

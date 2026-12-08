@@ -32,10 +32,10 @@ describe('suggestionsByPlate', () => {
 
 describe('compareRows', () => {
   test('distance, driving, back time, late stops and fuel, suggested marked better or worse', () => {
-    const plan = (km: number, late: number) => ({ order: [], km, driveMin: Math.round((km / 35) * 60), late, etaMin: new Map(), backMin: 17 * 60 + km });
+    const plan = (km: number, late: number) => ({ order: [], km, driveMin: Math.round((km / 35) * 60), late, etaMin: new Map(), backMin: 17 * 60 + km, lateRefs: new Set<string>() });
     const rows = compareRows(plan(100, 1), plan(80, 1));
     expect(rows.map((r) => [r.label, r.now, r.next, r.better])).toEqual([
-      ['Distance', '100.0 km', '80.0 km', true],
+      ['Distance', '100 km', '80.0 km', true],
       ['Driving', '2 h 51 min', '2 h 17 min', true],
       ['Back at warehouse', '6:40 PM', '6:20 PM', true],
       ['Stops after their slot', '1', '1', null],

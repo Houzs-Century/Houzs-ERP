@@ -8,7 +8,7 @@ export function orderText(d: Pick<RouteDecision, 'before_order' | 'after_order'>
 
 /** Route decisions tab: every suggested route approved or declined on the day, newest first. */
 export function RouteDecisionsTab({ date }: { date: string }) {
-  const q = useRouteDecisions(date, true);
+  const q = useRouteDecisions(date);
   if (q.isLoading) return <p className="p-4 text-[13px] text-ink-muted">Loading route decisions…</p>;
   if (q.error) return <p className="rounded-md border border-err/40 bg-err-bg p-4 text-[13px] text-err">Could not load route decisions. {q.error instanceof Error ? q.error.message : ''}</p>;
   const rows = q.data ?? [];
