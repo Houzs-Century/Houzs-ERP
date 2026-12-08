@@ -136,7 +136,8 @@ describe("executable route contract", () => {
     // 197 since 2026-11-23: /scm/daily-bank-cashbook — the owner's cash book, a second Daily Bank.
     // 198 since 2026-11-24: /scm/stock-take-approvals — the stock-take approvals inbox (supervisors).
     // 199 since 2026-11-25: /ai-connector — the AI Connector (MCP) page.
-    expect(STAFF_ROUTE_PATTERNS).toHaveLength(199);
+    // 200 since 2026-12-08: /scm/purchase-invoices/from-pc-receive — bill a PC Receive's sold units (#6394).
+    expect(STAFF_ROUTE_PATTERNS).toHaveLength(200);
     expect(new Set(STAFF_ROUTE_PATTERNS).size).toBe(STAFF_ROUTE_PATTERNS.length);
     expect([...STAFF_ROUTE_PATTERNS].sort()).toEqual([...appPages].sort());
   });
@@ -157,7 +158,7 @@ describe("executable route contract", () => {
       .filter((path) => path !== "*");
     expect([...new Set(["/survey/:token", ...mountedPublic])].sort())
       .toEqual([...PUBLIC_ROUTE_PATTERNS].sort());
-    expect(ROUTE_CONTRACT).toHaveLength(210);
+    expect(ROUTE_CONTRACT).toHaveLength(211);
   });
 
   it("keeps every desktop nav destination on a live staff route", () => {

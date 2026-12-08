@@ -1,7 +1,9 @@
-import { useConsignmentSoldRows, type ConsignmentSoldRow } from '../../vendor/scm/lib/consignment-sold-queries';
+import { chipsText, useConsignmentSoldRows, soldSummaryBy, type ReceiveSoldSummary } from '../../vendor/scm/lib/consignment-sold-queries';
+import { pcReceiveRowMenu } from './row-menus';
+import { usePrintDocument } from '../../components/scm-v2/PrintChainProvider';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Edit3, Undo2 } from 'lucide-react';
+import { Plus, Edit3, Undo2, Receipt } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { Button as DrawerButton } from '../../components/Button';
 import {
@@ -22,7 +24,7 @@ import { fmtDateOrDash, buildVariantSummary, fmtMoneySen, fmtQty, fmtSen } from 
 import styles from './Suppliers.module.css';
 import { PageHeader } from '../../components/Layout';
 import { FilterPills } from '../../components/FilterPills';
-import { transferFromColumnLabel } from "../../lib/convertScope";
+import { convertToLink, transferFromColumnLabel, transferToLabel } from "../../lib/convertScope";
 import { cancelledDocNoClass, cancelledRowClass } from '../../lib/scm';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
@@ -47,19 +49,31 @@ type GrnRow = Record<string, unknown> & {
   has_children?: boolean;
 };
 
-type SoldCounts = ReadonlyMap<string, { sold: number; toBill: number }>;
+type SoldCounts = ReadonlyMap<string, ReceiveSoldSummary>;
 
-const soldCountsOf = (rows: readonly ConsignmentSoldRow[]): SoldCounts => {
-  const m = new Map<string, { sold: number; toBill: number }>();
-  for (const r of rows) {
-    if (!r.receiveId) continue;
-    const cur = m.get(r.receiveId) ?? { sold: 0, toBill: 0 };
-    cur.sold += r.qtySold;
-    if (r.status === 'TO_BILL') cur.toBill += r.qtySold;
-    m.set(r.receiveId, cur);
-  }
-  return m;
-};
+
+const soldToColumn = <T,>(sold: SoldCounts, keyOf: (r: T) => string): GridColumn<T>[] => [
+  {
+    key: 'sold_to', label: 'Sold To', width: 170, sortable: true,
+    accessor: (r) => {
+      const xs = sold.get(keyOf(r))?.soldTo ?? [];
+      return xs.length === 0 ? '—' : <span title={xs.join(', ')} style={{ fontWeight: 600, color: 'var(--hz-c-primary)' }}>{chipsText(xs)}</span>;
+    },
+    searchValue: (r) => (sold.get(keyOf(r))?.soldTo ?? []).join(' '),
+    exportValue: (r) => (sold.get(keyOf(r))?.soldTo ?? []).join(', '),
+    sortFn: (a, b) => (sold.get(keyOf(a))?.soldTo[0] ?? '').localeCompare(sold.get(keyOf(b))?.soldTo[0] ?? ''),
+  },
+  {
+    key: 'sold_date', label: 'Sold Date', width: 130, sortable: true,
+    accessor: (r) => {
+      const xs = sold.get(keyOf(r))?.soldDates ?? [];
+      return xs.length === 0 ? '—' : <span title={xs.map((d) => fmtDateOrDash(d)).join(', ')}>{chipsText(xs.map((d) => fmtDateOrDash(d)), 1)}</span>;
+    },
+    searchValue: (r) => (sold.get(keyOf(r))?.soldDates ?? []).join(' '),
+    exportValue: (r) => (sold.get(keyOf(r))?.soldDates ?? []).join(', '),
+    sortFn: (a, b) => (sold.get(keyOf(a))?.soldDates.at(-1) ?? '').localeCompare(sold.get(keyOf(b))?.soldDates.at(-1) ?? ''),
+  },
+];
 
 const buildColumns = (sold: SoldCounts): GridColumn<GrnRow>[] => [
   {
@@ -144,6 +158,7 @@ const buildColumns = (sold: SoldCounts): GridColumn<GrnRow>[] => [
     exportValue: (g) => sold.get(g.id)?.toBill ?? 0,
     sortFn: (a, b) => (sold.get(a.id)?.toBill ?? 0) - (sold.get(b.id)?.toBill ?? 0),
   },
+  ...soldToColumn<GrnRow>(sold, (g) => g.id),
 ];
 
 type GrnItem = Record<string, unknown> & {
@@ -161,7 +176,7 @@ type GrnItem = Record<string, unknown> & {
   received_at?: string | null;
 };
 
-const buildDrilldownColumns = (currency: string): GridColumn<GrnItem>[] => [
+const buildDrilldownColumns = (currency: string, sold: SoldCounts): GridColumn<GrnItem>[] => [
   {
     key: 'item_code', label: 'Item Code', width: 130,
     accessor: (it) => <span style={{ fontWeight: 700, color: 'var(--hz-c-primary)' }}>{it.item_code ?? '—'}</span>,
@@ -217,9 +232,20 @@ const buildDrilldownColumns = (currency: string): GridColumn<GrnItem>[] => [
     sortFn: (a, b) => String(a.received_at ?? '').localeCompare(String(b.received_at ?? '')),
     filterType: 'date', dateValue: (it) => it.received_at,
   },
+  {
+    key: 'sold', label: 'Sold', width: 80, align: 'right',
+    accessor: (it) => sold.get(it.id)?.sold ?? 0,
+    exportValue: (it) => sold.get(it.id)?.sold ?? 0,
+  },
+  {
+    key: 'to_bill', label: 'To Bill', width: 80, align: 'right',
+    accessor: (it) => sold.get(it.id)?.toBill ?? 0,
+    exportValue: (it) => sold.get(it.id)?.toBill ?? 0,
+  },
+  ...soldToColumn<GrnItem>(sold, (it) => it.id),
 ];
 
-const ExpandedLines = ({ grn }: { grn: GrnRow }) => {
+const ExpandedLines = ({ grn, soldByLine }: { grn: GrnRow; soldByLine: SoldCounts }) => {
   const detail = usePurchaseConsignmentReceiveDetail(grn.id);
   const currency = grn.currency ?? 'MYR';
 
@@ -240,7 +266,7 @@ const ExpandedLines = ({ grn }: { grn: GrnRow }) => {
   let subtotal = 0;
   for (const it of items) subtotal += Number(it.line_total_sen ?? 0);
 
-  const columns = buildDrilldownColumns(currency);
+  const columns = buildDrilldownColumns(currency, soldByLine);
 
   return (
     <div style={{ padding: 'var(--space-2) var(--space-3) var(--space-3) 40px', background: 'var(--c-cream)' }}>
@@ -272,7 +298,7 @@ const pcrTone = (s: string): DrawerTone =>
 const PCR_LINE_COLS = 'grid-cols-[minmax(0,1fr)_44px_96px]';
 
 export function PurchaseConsignmentReceiveDrawer({
-  row, onClose, onOpenFull, onEdit, onCreateReturn, onCancel,
+  row, onClose, onOpenFull, onEdit, onCreateReturn, onCancel, onConvertToPi,
 }: {
   row: GrnRow | null;
   onClose: () => void;
@@ -280,6 +306,7 @@ export function PurchaseConsignmentReceiveDrawer({
   onEdit: () => void;
   onCreateReturn: () => void;
   onCancel: () => void;
+  onConvertToPi: () => void;
 }) {
   const detailQ = usePurchaseConsignmentReceiveDetail(row?.id ?? null);
   const items = (detailQ.data?.items ?? []) as GrnItem[];
@@ -306,7 +333,10 @@ export function PurchaseConsignmentReceiveDrawer({
           {isPosted && !hasChildren && <DrawerButton variant="ghost" className="text-err" onClick={onCancel}>Cancel</DrawerButton>}
           <div className="flex-1" />
           {isPosted && (
-            <DrawerButton variant="primary" icon={<Undo2 size={14} />} onClick={onCreateReturn}>Create Return</DrawerButton>
+            <DrawerButton variant="secondary" icon={<Undo2 size={14} />} onClick={onCreateReturn}>{transferToLabel('pct')}</DrawerButton>
+          )}
+          {isPosted && (
+            <DrawerButton variant="primary" icon={<Receipt size={14} />} onClick={onConvertToPi}>{transferToLabel('pi')}</DrawerButton>
           )}
         </>
       )}
@@ -382,8 +412,27 @@ export const PurchaseConsignmentReceives = () => {
     [allRows, statusChip],
   );
   const soldQ = useConsignmentSoldRows(true);
-  const soldCounts = useMemo(() => soldCountsOf(soldQ.data?.rows ?? []), [soldQ.data]);
+  const soldCounts = useMemo(() => soldSummaryBy(soldQ.data?.rows ?? [], (r) => r.receiveId), [soldQ.data]);
+  const soldByLine = useMemo(() => soldSummaryBy(soldQ.data?.rows ?? [], (r) => r.receiveItemId), [soldQ.data]);
   const columns = useMemo(() => buildColumns(soldCounts), [soldCounts]);
+  const printDocument = usePrintDocument();
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const goConvertToPi = (ids: string[]) => navigate(convertToLink('pcrToPi', ids));
+  const goReturn = (g: GrnRow) => navigate(`/scm/purchase-consignment-returns/new?fromPcReceive=${g.id}`);
+  const rowMenu = pcReceiveRowMenu<GrnRow>({
+    open: (g) => navigate(`/scm/purchase-consignment-receives/${g.id}`),
+    edit: (g) => navigate(`/scm/purchase-consignment-receives/${g.id}?edit=1`),
+    print: printDocument,
+    transferToPi: (g) => goConvertToPi([g.id]),
+    transferToPr: goReturn,
+    post: () => undefined,
+    setHold: null,
+    cancel: (g) => void doCancel(g),
+    canBill: (g) => g.status === 'POSTED',
+    canPost: () => false,
+    canCancel: (g) => g.status === 'POSTED' && !g.has_children,
+  });
+  const pickedPosted = rows.filter((g) => selectedIds.has(g.id) && g.status === 'POSTED');
 
   const doCancel = async (g: GrnRow) => {
     if (!(await askConfirm({
@@ -424,6 +473,16 @@ export const PurchaseConsignmentReceives = () => {
         </div>
       )}
 
+      {selectedIds.size > 0 && (
+        <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }} data-testid="pcr-selection-bar">
+          <span style={{ fontSize: 'var(--fs-13)' }}>{selectedIds.size} selected</span>
+          <Button variant="primary" size="sm" disabled={pickedPosted.length === 0} onClick={() => goConvertToPi(pickedPosted.map((g) => g.id))}>
+            <Receipt {...ICON} /><span>{`${transferToLabel('pi')} (${pickedPosted.length})`}</span>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>Clear</Button>
+        </div>
+      )}
+
       {/* The SO strip's own FilterPills slab (owner 2026-07-26). */}
       <FilterPills
         options={STATUS_CHIPS.map((s) => ({ value: s as string, label: s === 'all' ? 'All' : statusLabel('grn', s) }))}
@@ -447,21 +506,15 @@ export const PurchaseConsignmentReceives = () => {
           ? { opacity: 0.55, filter: 'grayscale(0.6)' }
           : undefined}
         expandable={{
-          renderExpansion: (g) => <ExpandedLines grn={g} />,
+          renderExpansion: (g) => <ExpandedLines grn={g} soldByLine={soldByLine} />,
           rowExpansionKey: (g) => g.id,
         }}
-        contextMenu={(g) => {
-          const isPosted = g.status === 'POSTED';
-          const hasChildren = Boolean(g.has_children);
-          const menu: Array<{ label?: string; onClick?: () => void; danger?: boolean; divider?: true }> = [
-            { label: 'View', onClick: () => navigate(`/scm/purchase-consignment-receives/${g.id}`) },
-          ];
-          if (isPosted && !hasChildren) {
-            menu.push({ label: 'Edit', onClick: () => navigate(`/scm/purchase-consignment-receives/${g.id}?edit=1`) });
-            menu.push({ divider: true as const });
-            menu.push({ label: 'Cancel', danger: true, onClick: () => doCancel(g) });
-          }
-          return menu;
+        contextMenu={rowMenu}
+        selectable={{
+          selectedKeys: selectedIds,
+          onToggle: (id) => setSelectedIds((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }),
+          onToggleAll: (keys, allSelected) => setSelectedIds((prev) => { const next = new Set(prev); for (const k of keys) { if (allSelected) next.delete(k); else next.add(k); } return next; }),
+          checkboxOnly: true,
         }}
         isLoading={isLoading}
         emptyMessage='No receives yet — click "New Purchase Consignment Receive" to receive goods.'
@@ -472,7 +525,8 @@ export const PurchaseConsignmentReceives = () => {
         onClose={() => setSelected(null)}
         onOpenFull={() => selected && navigate(`/scm/purchase-consignment-receives/${selected.id}`)}
         onEdit={() => selected && navigate(`/scm/purchase-consignment-receives/${selected.id}?edit=1`)}
-        onCreateReturn={() => selected && navigate(`/scm/purchase-consignment-returns/new?fromPcReceive=${selected.id}`)}
+        onCreateReturn={() => selected && goReturn(selected)}
+        onConvertToPi={() => selected && goConvertToPi([selected.id])}
         onCancel={() => selected && void doCancel(selected)}
       />
     </div>
