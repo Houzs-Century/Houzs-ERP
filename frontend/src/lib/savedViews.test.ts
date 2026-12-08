@@ -46,6 +46,7 @@ const view = (over: Partial<ViewOption> = {}): ViewOption => ({
   tableKey: "board",
   canUpdate: true,
   sharedName: null,
+  builtIn: false,
   ...over,
 });
 

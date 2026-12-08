@@ -172,6 +172,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
   const needsRepair = (v: ViewOption) =>
     (checks.get(v.ref)?.problems.length ?? 0) > 0 && canRepairView(v, canManageLayouts);
   const canSaveRepair = (v: ViewOption) => v.canUpdate || (v.sharedName !== null && canManageLayouts);
+  const canDelete = (v: ViewOption) => v.ownId !== null || (v.sharedName !== null && canManageLayouts && !v.builtIn);
   const active = views.find((v) => v.ref === activeRef) ?? null;
   const repairing = views.find((v) => v.ref === repairRef) ?? null;
   const changes = active && current && !repairing ? diffView(active, current, shape) : [];
@@ -251,9 +252,9 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
 
   const remove = async (view: ViewOption) => {
     setMenuRef(null);
+    if (!canDelete(view)) return;
     const ownId = view.ownId;
-    const sharedName = canManageLayouts ? view.sharedName : null;
-    if (ownId === null && sharedName === null) return;
+    const sharedName = view.sharedName;
     const ok = await serviceConfirm({
       title: `Delete the view "${view.name}"?`,
       body:
@@ -426,7 +427,9 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
                 &quot;{repairing.name}&quot; can&apos;t open exactly as saved
               </div>
               <div className="text-[12px] text-ink-secondary">
-                The board changed since you saved this view. Check what is missing, then keep the rest or delete the view.
+                {repairing.builtIn
+                  ? "The board changed since this view was last saved for the team. Check what is missing, then keep the rest."
+                  : "The board changed since you saved this view. Check what is missing, then keep the rest or delete the view."}
               </div>
             </div>
             <button
@@ -486,7 +489,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
                   Keep the rest &amp; save
                 </button>
               )}
-              {canRepairView(repairing, canManageLayouts) && (
+              {canDelete(repairing) && (
                 <button
                   type="button"
                   className="h-[30px] rounded-md border border-err bg-surface px-3 text-[12px] font-semibold text-err"

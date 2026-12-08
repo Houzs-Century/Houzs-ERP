@@ -221,6 +221,36 @@ describe("ViewsBar", () => {
     expect(screen.queryByTestId("views-repair")).toBeNull();
   });
 
+  it("a built-in view whose team copy names a removed column can be saved without it, but not deleted", async () => {
+    respond({
+      canManageLayouts: true,
+      sharedLayouts: { board: [{ id: 9, name: "sg-order", layout: L({ order: ["d", "gone", "a"] }) }] },
+    });
+    await hydrateTableLayouts();
+    const page: ViewsPageFilters = { values: {}, labels: {}, options: {}, apply: () => undefined, linked: null };
+    render(
+      <>
+        <ViewsBar table="board" page={page} />
+        <DataTable
+          tableId="board" columns={columns} rows={rows} getRowKey={(r) => r.id} viewBridge={publishViewHandle}
+          layoutSeeds={[{ id: "sg-order", label: "SG Order", layout: L({ order: ["a", "d"] }) }]}
+        />
+      </>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /SG Order/ }));
+    const panel = await screen.findByTestId("views-repair");
+    expect(within(panel).queryByRole("button", { name: /Delete view/ })).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: /Keep the rest/ }));
+    await waitFor(() =>
+      expect(mockApi.put).toHaveBeenCalledWith(
+        "/api/table-layouts/board/shared",
+        expect.objectContaining({ name: "sg-order", layout: expect.objectContaining({ order: ["d", "a"] }) }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByTestId("views-repair")).toBeNull());
+    expect(screen.getByRole("button", { name: /SG Order/ }).className).not.toContain("text-err");
+  });
+
   it("reopens the view the user last used", async () => {
     respond({
       myLayouts: { board: [{ id: 4, name: "KL week", layout: L({ order: ["d", "a"], hidden: ["b"] }), filters: F("KL") }] },

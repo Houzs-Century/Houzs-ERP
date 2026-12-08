@@ -953,7 +953,8 @@ function DataTableInner<T, L>({
         ownId: p.savedId ?? null,
         tableKey: p.tableKey ?? baseIdKey,
         canUpdate: p.savedId != null && !p.tableKey,
-        sharedName: p.shared ? p.label : null,
+        sharedName: p.shared ? p.label : p.seed ? p.id.slice("seed:".length) : null,
+        builtIn: Boolean(p.seed),
       })),
     [resolvedPresets, presetLayout, baseIdKey],
   );
