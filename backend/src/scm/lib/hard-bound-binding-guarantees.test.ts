@@ -169,6 +169,11 @@ function fakeSb(tables: Record<string, Row[]>) {
         filters.push((r) => !set.has(String(at(r, c))));
         return builder;
       },
+      ilike: (c: string, pat: string) => {
+        const re = new RegExp(`^${pat.split('%').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'i');
+        filters.push((r) => re.test(String(at(r, c) ?? '')));
+        return builder;
+      },
       or: () => builder,
       order: () => builder,
       range: () => builder,
@@ -1008,5 +1013,83 @@ describe('13. a qty cut or a variant change frees own-PO goods (owner 2026-12-02
     });
     await recomputeSoStockAllocation(sb);
     expect(lineIn(sb, 'line-c2').stock_status).toBe('READY');
+  });
+});
+
+describe('14. a stock adjustment batched with a real PO is received against it (owner 2026-12-08, option A)', () => {
+  const saLine = (batch: string, variants: Row, qty: number): Row => ({
+    id: `sal-${batch}-${qty}`, company_id: 1, item_code: CODE, variant_key: vk(variants), batch_no: batch, qty,
+  });
+  const run = async (extra: { lines: Row[]; orders: Row[]; lots: Row[]; poItems: Row[]; sa: Row[] }) => {
+    const sb = bedWorld(extra);
+    sb.tables['stock_adjustment_lines'] = extra.sa;
+    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+    await recomputeSoStockAllocation(sb);
+    return { sb, mrp };
+  };
+
+  test('SA +1 with the PO number of a line whose PO is not received yet: the line is READY on its own PO, in both engines', async () => {
+    const order = so('SO-OWN', '2026-12-10', 1);
+    const { sb, mrp } = await run({
+      orders: [order], lines: [soLine('line-own', order, RED_V)],
+      lots: [bedLot('lot-sa', 'HC-PO-OWN', RED_V)],
+      poItems: [bedPoItem('HC-PO-OWN', 'line-own', RED_V, 1, 0, 'SUBMITTED')],
+      sa: [saLine('HC-PO-OWN', RED_V, 1)],
+    });
+    expect(lineIn(sb, 'line-own').stock_status).toBe('READY');
+    expect(plannedIn(mrp, 'line-own').stockQty).toBe(1);
+    expect(plannedIn(mrp, 'line-own').shortageQty).toBe(0);
+  });
+
+  test('without the adjustment receipt the same lot lights nothing (the rule before option A)', async () => {
+    const order = so('SO-OWN', '2026-12-10', 1);
+    const { sb } = await run({
+      orders: [order], lines: [soLine('line-own', order, RED_V)],
+      lots: [bedLot('lot-sa', 'HC-PO-OWN', RED_V)],
+      poItems: [bedPoItem('HC-PO-OWN', 'line-own', RED_V, 1, 0, 'SUBMITTED')],
+      sa: [],
+    });
+    expect(lineIn(sb, 'line-own').stock_status).toBe('PENDING');
+  });
+
+  test('the PO\'s own line is served before an older order', async () => {
+    const own = so('SO-OWN', '2026-12-20', 1);
+    const older = so('SO-OLDER', '2026-11-01', 1);
+    const { sb } = await run({
+      orders: [own, older], lines: [soLine('line-own', own, RED_V), soLine('line-older', older, RED_V)],
+      lots: [bedLot('lot-sa', 'HC-PO-OWN', RED_V)],
+      poItems: [bedPoItem('HC-PO-OWN', 'line-own', RED_V, 1, 0, 'SUBMITTED')],
+      sa: [saLine('HC-PO-OWN', RED_V, 1)],
+    });
+    expect(lineIn(sb, 'line-own').stock_status).toBe('READY');
+    expect(lineIn(sb, 'line-older').stock_status).toBe('PENDING');
+  });
+
+  test('a free label (PO-SAD-001) binds to no PO: it is pooled stock for any order', async () => {
+    const own = so('SO-OWN', '2026-12-20', 1);
+    const older = so('SO-OLDER', '2026-11-01', 1);
+    const { sb } = await run({
+      orders: [own, older], lines: [soLine('line-own', own, RED_V), soLine('line-older', older, RED_V)],
+      lots: [bedLot('lot-sa', 'PO-SAD-001', RED_V)],
+      poItems: [bedPoItem('HC-PO-OWN', 'line-own', RED_V, 1, 0, 'SUBMITTED')],
+      sa: [saLine('PO-SAD-001', RED_V, 1)],
+    });
+    expect(lineIn(sb, 'line-own').stock_status).toBe('PENDING');
+    expect(lineIn(sb, 'line-older').stock_status).toBe('READY');
+    expect(lineIn(sb, 'line-older').allocated_batch_no).toBe('PO-SAD-001');
+  });
+
+  test('over the cap: SA +2 on a PO line with 1 outstanding binds 1; the other unit is free stock under the PO batch', async () => {
+    const own = so('SO-OWN', '2026-12-20', 1);
+    const other = so('SO-OTHER', '2026-12-25', 1);
+    const { sb } = await run({
+      orders: [own, other], lines: [soLine('line-own', own, RED_V), soLine('line-other', other, RED_V)],
+      lots: [bedLot('lot-sa', 'HC-PO-OWN', RED_V, 2)],
+      poItems: [bedPoItem('HC-PO-OWN', 'line-own', RED_V, 1, 0, 'SUBMITTED')],
+      sa: [saLine('HC-PO-OWN', RED_V, 2)],
+    });
+    expect(lineIn(sb, 'line-own').stock_status).toBe('READY');
+    expect(lineIn(sb, 'line-other').stock_status).toBe('READY');
+    expect(lineIn(sb, 'line-other').allocated_batch_no).toBe('HC-PO-OWN');
   });
 });

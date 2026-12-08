@@ -323,9 +323,10 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
       delivery_orders: 1,                 // MRP committed shipments
       delivery_return_items: 1,           // owner 2026-12-01: returned qty is demand again (lib/mrp-returned.ts)
       purchase_consignment_order_items: 1, // open PC Order lines as MRP incoming (owner 2026-12-07, company 1), issued in the MRP read wave
+      stock_adjustment_lines: 1,          // adjustments batched with a real PO count as received (owner 2026-12-08, option A), issued beside the batch-binding lot read
       fabric_trackings: 1,                // HC-0128 NB-series fabric codes (NB FURNITURE routing), issued in the MRP read wave so it adds no wait
     });
-    expect(db.totalReads()).toBe(35); // +1 (2026-12-07): open PC Order lines as MRP incoming, in the read wave; +2 (2026-12-02): own-PO READY claims, issued beside the batch claims so they add no wait; +2 owner 2026-12-02: linked-PO count (PO lines + slices); +3 owner 2026-12-01: batch-binding lots + non-selling warehouses + returned qty; +1: READY batch claims (2026-12-01, the reserved layer); +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
+    expect(db.totalReads()).toBe(36); // +1 (2026-12-08): adjustment PO receipts, beside the lot read; +1 (2026-12-07): open PC Order lines as MRP incoming, in the read wave; +2 (2026-12-02): own-PO READY claims, issued beside the batch claims so they add no wait; +2 owner 2026-12-02: linked-PO count (PO lines + slices); +3 owner 2026-12-01: batch-binding lots + non-selling warehouses + returned qty; +1: READY batch claims (2026-12-01, the reserved layer); +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
   });
 
   it('has the delivered ledger and the MRP engine in flight before the stored-origin chain validates its SOs', async () => {

@@ -60,6 +60,7 @@ import { canonicalVariantKey, computeVariantKey, type VariantAttrs } from '../sh
 import { SO_LINK_DEAD_STATUSES } from './release-so-po-allocations';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { chunkIn, paginateAll } from './paginate-all';
+import { loadAdjustmentPoCredits } from './adjustment-po-receipts';
 
 export type BindLine = {
   id: string;
@@ -434,10 +435,7 @@ export async function loadHardBoundBatchInputs(
   sellingOnly: (warehouseId: string) => boolean,
   lineVariantBySoItem: ReadonlyMap<string, string>,
 ): Promise<HardBoundBatchInputs> {
-  const linked = await loadLinkedPoRows(sb, [...lineVariantBySoItem.keys()], lineVariantBySoItem);
-  const { qty: poQtyBySoItem, toArrive: poToArriveBySoItem, poNos: poNosBySoItem } = linked.supply;
-  const migratedBySoItem = await loadMigratedReceipts(sb, linked.receivedDirect, lineVariantBySoItem);
-  const { data: lotRows, error: lotErr } = await chunkIn<{
+  const lotsRead = chunkIn<{
     warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number; received_at: string | null;
   }>([...new Set(itemCodes.filter(Boolean))], (batch, from, to) => sb.from('inventory_lots')
     .select('warehouse_id, item_code, variant_key, batch_no, qty_remaining, received_at')
@@ -446,6 +444,12 @@ export async function loadHardBoundBatchInputs(
     .gt('qty_remaining', 0)
     .order('id')
     .range(from, to));
+  const [credits, lotsResult] = await Promise.all([loadAdjustmentPoCredits(sb), lotsRead]);
+  const credit = (poItemId: string): number => credits.byPoItem.get(poItemId) ?? 0;
+  const linked = await loadLinkedPoRows(sb, [...lineVariantBySoItem.keys()], lineVariantBySoItem, credits.byPoItem);
+  const { qty: poQtyBySoItem, toArrive: poToArriveBySoItem, poNos: poNosBySoItem } = linked.supply;
+  const migratedBySoItem = await loadMigratedReceipts(sb, linked.receivedDirect, lineVariantBySoItem);
+  const { data: lotRows, error: lotErr } = lotsResult;
   if (lotErr) throw new Error(`hard-bound lot load failed: ${lotErr.message}`);
   const lots: BatchLot[] = [];
   for (const r of lotRows ?? []) {
@@ -478,10 +482,9 @@ export async function loadHardBoundBatchInputs(
       .from('purchase_order_items').select('id, purchase_order_id, item_code, item_group, variants, so_item_id, received_qty')
       .eq('company_id', HARD_BOUND_COMPANY_ID)
       .in('purchase_order_id', batch)
-      .gt('received_qty', 0)
       .order('id').range(from, to));
   if (poLineErr) throw new Error(`hard-bound PO line load failed: ${poLineErr.message}`);
-  const received = poLineRows.filter((r) => poNoById.has(String(r.purchase_order_id)));
+  const received = poLineRows.filter((r) => poNoById.has(String(r.purchase_order_id)) && Number(r.received_qty ?? 0) + credit(String(r.id)) > 0);
   const stockLines = received.filter((r) => !r.so_item_id);
 
   const sliceSoByPoLine = new Map<string, string[]>();
@@ -513,9 +516,11 @@ export async function loadHardBoundBatchInputs(
   const { freeCap, ownBatchesBySoItem } = classifyPoBatches({
     received: received.map((r) => ({
       poItemId: String(r.id), poNumber: poNoById.get(String(r.purchase_order_id))!, itemCode: r.item_code,
-      soItemId: r.so_item_id ? String(r.so_item_id) : null, receivedQty: Number(r.received_qty ?? 0),
+      soItemId: r.so_item_id ? String(r.so_item_id) : null, receivedQty: Number(r.received_qty ?? 0) + credit(String(r.id)),
       poVariantKey: computeVariantKey(r.item_group ?? null, (r.variants ?? null) as VariantAttrs | null),
-    })),
+    })).concat(credits.excess.filter((e) => poBatches.has(e.poNumber)).map((e, i) => ({
+      poItemId: `adjustment-excess-${i}`, poNumber: e.poNumber, itemCode: e.itemCode, soItemId: null, receivedQty: e.qty, poVariantKey: e.variantKey,
+    }))),
     sliceOwners: sliceSoByPoLine,
     owners,
     lots,
@@ -627,7 +632,7 @@ export async function loadLinkedPoLinks(
   soItemIds: readonly string[],
   lineVariant: ReadonlyMap<string, string> | null,
 ): Promise<LinkedPoSupply> {
-  return (await loadLinkedPoRows(sb, soItemIds, lineVariant)).supply;
+  return (await loadLinkedPoRows(sb, soItemIds, lineVariant, new Map())).supply;
 }
 
 type ReceivedDirectPoLine = { poItemId: string; soItemId: string; poNumber: string | null; poStatus: string | null; poVariantKey: string };
@@ -637,6 +642,7 @@ async function loadLinkedPoRows(
   sb: any,
   soItemIds: readonly string[],
   lineVariant: ReadonlyMap<string, string> | null,
+  adjustmentReceived: ReadonlyMap<string, number>,
 ): Promise<{ supply: LinkedPoSupply; receivedDirect: ReceivedDirectPoLine[] }> {
   const want = new Set(soItemIds.filter(Boolean).map(String));
   if (want.size === 0) return { supply: { qty: new Map(), toArrive: new Map(), poNos: new Map() }, receivedDirect: [] };
@@ -659,7 +665,7 @@ async function loadLinkedPoRows(
   const receivedDirect: ReceivedDirectPoLine[] = [];
   for (const r of direct ?? []) {
     if (sliced.has(String(r.id)) || !want.has(String(r.so_item_id))) continue;
-    rows.push({ soItemId: String(r.so_item_id), poNumber: r.po?.po_number ?? null, status: r.po?.status ?? null, qty: r.qty, receivedQty: r.received_qty, poVariantKey: vkOf(r), sliceQty: null });
+    rows.push({ soItemId: String(r.so_item_id), poNumber: r.po?.po_number ?? null, status: r.po?.status ?? null, qty: r.qty, receivedQty: Number(r.received_qty ?? 0) + (adjustmentReceived.get(String(r.id)) ?? 0), poVariantKey: vkOf(r), sliceQty: null });
     if (Number(r.received_qty ?? 0) > 0) {
       receivedDirect.push({ poItemId: String(r.id), soItemId: String(r.so_item_id), poNumber: r.po?.po_number ?? null, poStatus: r.po?.status ?? null, poVariantKey: vkOf(r) });
     }
@@ -668,7 +674,7 @@ async function loadLinkedPoRows(
     if (!r.so_item_id || !want.has(String(r.so_item_id))) continue;
     rows.push({
       soItemId: String(r.so_item_id), poNumber: r.poi?.po?.po_number ?? null, status: r.poi?.po?.status ?? null,
-      qty: r.poi?.qty ?? null, receivedQty: r.poi?.received_qty ?? null, poVariantKey: vkOf(r.poi), sliceQty: Number(r.qty),
+      qty: r.poi?.qty ?? null, receivedQty: Number(r.poi?.received_qty ?? 0) + (adjustmentReceived.get(String(r.purchase_order_item_id)) ?? 0), poVariantKey: vkOf(r.poi), sliceQty: Number(r.qty),
     });
   }
   return { supply: linkedPoSupply(rows, lineVariant), receivedDirect };
