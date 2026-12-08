@@ -70,9 +70,9 @@ export function BillDocPicker<L>(p: Props<L>) {
   }
   return (
     <section className={styles.card} data-testid="bill-picker">
-      <div className={styles.cardHeader}>
+      <div className={styles.cardHeader} style={{ flexWrap: 'wrap', gap: 'var(--space-2)' }}>
         <h2 className={styles.cardTitle}>{p.cardTitle}</h2>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
           <Button variant="ghost" size="sm" onClick={p.onClear} disabled={p.clearDisabled}>
             <X {...ICON} /> Clear picks
           </Button>

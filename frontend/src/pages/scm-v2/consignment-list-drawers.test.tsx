@@ -99,7 +99,8 @@ describe('consignment list quick-view drawers', () => {
     expect(screen.getByText('HC-PCR-001')).toBeTruthy();
     expect(screen.getByText('HC-PCO-001')).toBeTruthy();
     expect(screen.getByText('SF-020')).toBeTruthy();
-    expect(screen.getByText('Transfer to Purchase Consignment Return')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Transfer to Purchase Consignment Return' }).textContent).toContain('Transfer to Return');
+    expect(screen.getByTestId('pcr-drawer-transfers').className).not.toContain('flex-wrap');
     fireEvent.click(screen.getByText('Transfer to Purchase Invoice'));
     expect(toPi).toHaveBeenCalledTimes(1);
   });
