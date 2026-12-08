@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { stopTagOf, statusPillOf, circleLookOf, stopRefLineOf, stopAddressOf, slotPillOf, stopTitleOf } from './stop-row';
+import { stopTagOf, statusPillOf, circleLookOf, stopRefLineOf, stopAddressOf, slotPillOf, stopTitleOf, stopMetaExtras } from './stop-row';
 import type { DocRowVM } from './vm';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 
@@ -70,5 +70,16 @@ describe('the reference, address and slot lines', () => {
   test('a transfer with an origin reads From → To', () => {
     expect(stopTitleOf(doc({ customer: 'Penang Hub' }, { row_type: 'dp', dp_job_type: 'TRANSFER', dp_from_name: 'KL Warehouse' }))).toBe('KL Warehouse → Penang Hub');
     expect(stopTitleOf(doc({ customer: 'Penang Hub' }, { row_type: 'dp', dp_job_type: 'TRANSFER' }))).toBe('Penang Hub');
+  });
+});
+
+describe('stopMetaExtras: a slot that ends before it starts', () => {
+  const ctx = { now: new Date('2026-12-08T02:00:00Z'), day: '2026-12-08', today: '2026-12-08', plannedDepartAt: null, siteMin: null, location: 'exact' as const, liveEta: null };
+  test('HC-SO-012768 on 8 Dec ("11.30PM TO 1.30PM") asks the office to check it', () => {
+    expect(stopMetaExtras(doc({}, { time_range: '11.30PM TO 1.30PM' }), ctx)).toContainEqual({ text: 'Check slot time', tone: 'err' });
+  });
+  test('a normal slot, and a delivered stop, carry no mark', () => {
+    expect(stopMetaExtras(doc({}, { time_range: '11.30AM TO 1.30PM' }), ctx).map((b) => b.text)).not.toContain('Check slot time');
+    expect(stopMetaExtras(doc({ status: 'done', deliveredAt: '2026-12-08T05:00:00Z' }, { time_range: '11.30PM TO 1.30PM' }), ctx).map((b) => b.text)).not.toContain('Check slot time');
   });
 });

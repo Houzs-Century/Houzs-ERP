@@ -113,3 +113,11 @@ export const LORRY_SHAPE = {
   cab: 'M -8 -19 L 8 -19 L 8 -7 L -8 -7 Z',
   scale: 0.95,
 } as const;
+
+/** The plan line to draw: the run by road; none when the page draws by road but has
+ *  no road for this route (roadPath null, owner 2026-12-08: no straight lines across
+ *  the city); the straight pin-to-pin path on pages that never draw by road. PURE. */
+export function planPathOf(roadPath: readonly MapLatLng[] | null | undefined, straight: readonly MapLatLng[]): MapLatLng[] {
+  if (roadPath && roadPath.length >= 2) return [...roadPath];
+  return roadPath === null ? [] : [...straight];
+}
