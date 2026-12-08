@@ -187,29 +187,9 @@ describe("ViewsBar", () => {
     await waitFor(() => expect(screen.queryByTestId("views-repair")).toBeNull());
   });
 
-  it("a layout manager can save a team view without the column the board lost", async () => {
+  it("a team view whose column the board lost opens without it, not red and with no panel, even for a layout manager", async () => {
     respond({
       canManageLayouts: true,
-      sharedLayouts: { board: [{ id: 9, name: "SG Order", layout: L({ order: ["a", "gone", "d"] }) }] },
-    });
-    await hydrateTableLayouts();
-    render(<Board linked={null} />);
-    fireEvent.click(await screen.findByRole("button", { name: /SG Order/ }));
-    await screen.findByTestId("views-repair");
-    fireEvent.click(screen.getByRole("button", { name: /Keep the rest/ }));
-    await waitFor(() =>
-      expect(mockApi.put).toHaveBeenCalledWith(
-        "/api/table-layouts/board/shared",
-        expect.objectContaining({ name: "SG Order", layout: expect.objectContaining({ order: ["a", "d"] }) }),
-      ),
-    );
-    await waitFor(() => expect(screen.queryByTestId("views-repair")).toBeNull());
-    expect(screen.getByRole("button", { name: /SG Order/ }).className).not.toContain("text-err");
-  });
-
-  it("a team view staff cannot fix opens without the lost column and is not red", async () => {
-    respond({
-      canManageLayouts: false,
       sharedLayouts: { board: [{ id: 9, name: "SG Order", layout: L({ order: ["d", "gone", "a"], hidden: ["b"] }) }] },
     });
     await hydrateTableLayouts();
@@ -219,12 +199,13 @@ describe("ViewsBar", () => {
     fireEvent.click(chip);
     await waitFor(() => expect(headers()).toEqual(["Delta", "Alpha"]));
     expect(screen.queryByTestId("views-repair")).toBeNull();
+    expect(mockApi.put).not.toHaveBeenCalledWith("/api/table-layouts/board/shared", expect.anything());
   });
 
-  it("a built-in view whose team copy names a removed column can be saved without it, but not deleted", async () => {
+  it("a built-in view whose team copy names a removed column opens without it and is not red", async () => {
     respond({
       canManageLayouts: true,
-      sharedLayouts: { board: [{ id: 9, name: "sg-order", layout: L({ order: ["d", "gone", "a"] }) }] },
+      sharedLayouts: { board: [{ id: 9, name: "sg-order", layout: L({ order: ["d", "gone", "a"], hidden: ["b"] }) }] },
     });
     await hydrateTableLayouts();
     const page: ViewsPageFilters = { values: {}, labels: {}, options: {}, apply: () => undefined, linked: null };
@@ -237,18 +218,11 @@ describe("ViewsBar", () => {
         />
       </>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /SG Order/ }));
-    const panel = await screen.findByTestId("views-repair");
-    expect(within(panel).queryByRole("button", { name: /Delete view/ })).toBeNull();
-    fireEvent.click(within(panel).getByRole("button", { name: /Keep the rest/ }));
-    await waitFor(() =>
-      expect(mockApi.put).toHaveBeenCalledWith(
-        "/api/table-layouts/board/shared",
-        expect.objectContaining({ name: "sg-order", layout: expect.objectContaining({ order: ["d", "a"] }) }),
-      ),
-    );
-    await waitFor(() => expect(screen.queryByTestId("views-repair")).toBeNull());
-    expect(screen.getByRole("button", { name: /SG Order/ }).className).not.toContain("text-err");
+    const chip = await screen.findByRole("button", { name: /SG Order/ });
+    expect(chip.className).not.toContain("text-err");
+    fireEvent.click(chip);
+    await waitFor(() => expect(headers()).toEqual(["Delta", "Alpha"]));
+    expect(screen.queryByTestId("views-repair")).toBeNull();
   });
 
   it("reopens the view the user last used", async () => {

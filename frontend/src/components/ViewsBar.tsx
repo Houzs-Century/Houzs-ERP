@@ -3,17 +3,15 @@ import { AlertTriangle, Check, MoreHorizontal, Plus, X } from "lucide-react";
 import { useViewHandle } from "./viewHandleStore";
 import {
   createView,
-  deleteSharedLayout,
   deleteView,
   getTableLayoutsSnapshot,
   rememberActiveView,
   renameView,
-  saveSharedLayout,
   subscribeTableLayouts,
   updateView,
   type SavedViewFilters,
 } from "../lib/tableLayouts";
-import { canRepairView, checkView, diffView, reopenRememberedView, type BoardShape, type ViewOption, type ViewState } from "../lib/savedViews";
+import { checkView, diffView, reopenRememberedView, type BoardShape, type ViewOption, type ViewState } from "../lib/savedViews";
 import { serviceConfirm } from "../vendor/scm/lib/dialog-service";
 import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
 
@@ -122,8 +120,10 @@ const menuItem = "block w-full whitespace-nowrap px-3 py-1.5 text-left text-[12p
 /**
  * Saved views (owner 2026-12-02): a row of the user's own views above a board.
  * A view holds columns plus filters; the active one is solid, a changed one
- * shows what changed with Update / Save as new / Revert, and a view the board
- * can no longer show opens a repair panel instead of half-applying.
+ * shows what changed with Update / Save as new / Revert, and a user's own view
+ * the board can no longer show opens a repair panel instead of half-applying.
+ * A team or built-in view stores columns only, so it opens without a column the
+ * board lost: no red, nothing to click (owner 2026-12-08).
  */
 export function ViewsBar({ table: boardKey, page }: { table: string; page: ViewsPageFilters }) {
   const handle = useViewHandle(boardKey);
@@ -168,11 +168,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
   );
 
   const checks = useMemo(() => new Map(views.map((v) => [v.ref, checkView(v, shape)])), [views, shape]);
-  const canManageLayouts = store.canManageLayouts;
-  const needsRepair = (v: ViewOption) =>
-    (checks.get(v.ref)?.problems.length ?? 0) > 0 && canRepairView(v, canManageLayouts);
-  const canSaveRepair = (v: ViewOption) => v.canUpdate || (v.sharedName !== null && canManageLayouts);
-  const canDelete = (v: ViewOption) => v.ownId !== null || (v.sharedName !== null && canManageLayouts && !v.builtIn);
+  const needsRepair = (v: ViewOption) => v.ownId !== null && (checks.get(v.ref)?.problems.length ?? 0) > 0;
   const active = views.find((v) => v.ref === activeRef) ?? null;
   const repairing = views.find((v) => v.ref === repairRef) ?? null;
   const changes = active && current && !repairing ? diffView(active, current, shape) : [];
@@ -196,7 +192,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
     setMenuRef(null);
     setNaming(null);
     const check = checks.get(view.ref) ?? checkView(view, shape);
-    if (check.problems.length > 0 && canRepairView(view, canManageLayouts)) {
+    if (check.problems.length > 0 && view.ownId !== null) {
       setRepairRef(view.ref);
       setActive(view.ref, remember);
       return;
@@ -252,22 +248,16 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
 
   const remove = async (view: ViewOption) => {
     setMenuRef(null);
-    if (!canDelete(view)) return;
-    const ownId = view.ownId;
-    const sharedName = view.sharedName;
+    if (view.ownId === null) return;
     const ok = await serviceConfirm({
       title: `Delete the view "${view.name}"?`,
-      body:
-        ownId === null
-          ? "This team view is removed for everyone in the company. The board and its orders are not changed."
-          : "Only this saved view is removed. The board and its orders are not changed.",
+      body: "Only this saved view is removed. The board and its orders are not changed.",
       confirmLabel: "Delete view",
       danger: true,
     });
     if (!ok) return;
     try {
-      if (ownId !== null) await deleteView(view.tableKey, ownId);
-      else if (sharedName !== null) await deleteSharedLayout(view.tableKey, sharedName);
+      await deleteView(view.tableKey, view.ownId);
       if (sameRef(activeRef, view.ref)) setActive(null, true);
       if (sameRef(repairRef, view.ref)) setRepairRef(null);
     } catch (err) {
@@ -276,15 +266,11 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
   };
 
   const keepTheRest = async (view: ViewOption) => {
-    if (!canSaveRepair(view)) return;
+    if (view.ownId === null || !view.canUpdate) return;
     const repaired = checkView(view, shape).repaired;
     const filters = view.filters ? repaired.filters : null;
     try {
-      if (view.ownId !== null && view.canUpdate) {
-        await updateView(view.tableKey, view.ownId, repaired.layout, filters);
-      } else if (view.sharedName !== null) {
-        await saveSharedLayout(view.tableKey, view.sharedName, repaired.layout);
-      }
+      await updateView(view.tableKey, view.ownId, repaired.layout, filters);
       setRepairRef(null);
       applyView(view, filters, repaired.layout);
     } catch (err) {
@@ -427,9 +413,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
                 &quot;{repairing.name}&quot; can&apos;t open exactly as saved
               </div>
               <div className="text-[12px] text-ink-secondary">
-                {repairing.builtIn
-                  ? "The board changed since this view was last saved for the team. Check what is missing, then keep the rest."
-                  : "The board changed since you saved this view. Check what is missing, then keep the rest or delete the view."}
+                The board changed since you saved this view. Check what is missing, then keep the rest or delete the view.
               </div>
             </div>
             <button
@@ -480,7 +464,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
               <span />
             )}
             <span className="inline-flex items-center gap-2">
-              {canSaveRepair(repairing) && (
+              {repairing.canUpdate && (
                 <button
                   type="button"
                   className="h-[30px] rounded-md bg-primary px-3 text-[12px] font-semibold text-white"
@@ -489,7 +473,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
                   Keep the rest &amp; save
                 </button>
               )}
-              {canDelete(repairing) && (
+              {repairing.ownId !== null && (
                 <button
                   type="button"
                   className="h-[30px] rounded-md border border-err bg-surface px-3 text-[12px] font-semibold text-err"

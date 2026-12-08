@@ -19,10 +19,7 @@ export interface MovableColumn {
  *  2026-12-02). `ownId` null = a company layout the user cannot edit.
  *  `tableKey` is the server key the row lives under. `canUpdate` is false for a
  *  row kept under an older grid key, whose stored shape differs: it can be
- *  opened, renamed and deleted but not overwritten. `sharedName` = the name a
- *  team-shared layout is published under (a built-in view's team copy is
- *  published under its seed id), null for every other row. `builtIn` = a view
- *  shipped in the code: it can be repaired but never deleted. */
+ *  opened, renamed and deleted but not overwritten. */
 export interface ViewOption {
   ref: string;
   name: string;
@@ -31,18 +28,6 @@ export interface ViewOption {
   ownId: number | null;
   tableKey: string;
   canUpdate: boolean;
-  sharedName: string | null;
-  builtIn: boolean;
-}
-
-/** Whether this user can save or delete the view, so a board change is worth
- *  flagging to them. A view nobody here can fix opens without what the board
- *  lost instead of staying red. */
-export function canRepairView(
-  view: Pick<ViewOption, "ownId" | "sharedName">,
-  canManageLayouts: boolean,
-): boolean {
-  return view.ownId !== null || (view.sharedName !== null && canManageLayouts);
 }
 
 /** A layout the table offers, before the Views bar adds its filters. */
