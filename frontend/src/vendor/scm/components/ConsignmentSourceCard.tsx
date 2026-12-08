@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { fmtDateOrDash } from '@2990s/shared';
+import { convertToLink, transferToLabel } from '../../../lib/convertScope';
 import { CONSIGNMENT_SOLD_STATUS_LABEL, useConsignmentSource, useConvertSoldToPi, usePcDocSold } from '../lib/consignment-sold-queries';
 
 /** Lines of a Delivery Order (or every DO of a Sales Order) that shipped supplier consignment stock, with the PC Receive each came from. Renders nothing when there are none. */
@@ -34,6 +36,7 @@ export function ConsignmentSourceCard({ kind, id }: { kind: 'do' | 'so'; id: str
 export function ConsignmentSoldList({ kind, id }: { kind: 'order' | 'receive'; id: string | null }) {
   const q = usePcDocSold(kind, id);
   const convert = useConvertSoldToPi();
+  const navigate = useNavigate();
   const [created, setCreated] = useState<string | null>(null);
   if (q.error) return <p className="px-4 py-2 text-[12px] text-err">Could not load sold units: {q.error instanceof Error ? q.error.message : 'Something went wrong.'}</p>;
   const lines = q.data?.lines ?? [];
@@ -57,11 +60,11 @@ export function ConsignmentSoldList({ kind, id }: { kind: 'order' | 'receive'; i
             {soldTo.map((r) => (
               <li key={r.key} className="flex flex-col">
                 <span className="font-semibold text-ink">{r.itemCode} x{r.qtySold} · {CONSIGNMENT_SOLD_STATUS_LABEL[r.status]}</span>
-                <span className="text-ink-secondary">{[r.soDocNo, r.doNumber, r.customerName, r.supplierInvoiceNo].filter(Boolean).join(' · ')}</span>
+                <span className="text-ink-secondary">{[r.soDocNo, r.doNumber, r.shippedAt ? `sold ${fmtDateOrDash(r.shippedAt)}` : null, r.customerName, r.supplierInvoiceNo].filter(Boolean).join(' · ')}</span>
               </li>
             ))}
           </ul>
-          {soldTo.some((r) => r.status === 'TO_BILL') && (
+          {kind === 'order' && soldTo.some((r) => r.status === 'TO_BILL') && (
             <button type="button" className="btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={convert.isPending}
               onClick={() => convert.mutate(soldTo.filter((r) => r.status === 'TO_BILL').map((r) => r.key), { onSuccess: (res) => setCreated(res.invoiceNumber) })}
               data-testid="convert-sold-to-pi-mobile">
@@ -70,6 +73,12 @@ export function ConsignmentSoldList({ kind, id }: { kind: 'order' | 'receive'; i
           )}
           {created && <p className="mt-2 text-[12px] text-ink-secondary">Draft {created} created. Check the prices and post it under Purchase Invoices.</p>}
         </>
+      )}
+      {kind === 'receive' && id && lines.some((l) => (l.toBill ?? 0) > 0) && (
+        <button type="button" className="btn-primary" style={{ width: '100%', marginTop: 10 }}
+          onClick={() => navigate(convertToLink('pcrToPi', id))} data-testid="pcr-transfer-to-pi-mobile">
+          {transferToLabel('pi')}
+        </button>
       )}
     </div>
   );

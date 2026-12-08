@@ -56,7 +56,19 @@ try {
       ...h,
       items: items.filter((i) => i.pc_receive_id === h.id).map((i) => ({ id: i.id, item_code: i.item_code, pc_order_item_id: i.pc_order_item_id, qty_accepted: Number(i.qty_accepted ?? 0), variant_label: null })),
     }));
-    const doIds = [...new Set(consumptions.filter((c) => c.source_doc_type === "DO").map((c) => c.source_doc_id))];
+    const movesAll = await pg`
+      SELECT source_doc_id::text AS source_doc_id, item_code, variant_key, batch_no, qty::int AS qty, created_at::text AS created_at
+        FROM scm.inventory_movements
+       WHERE company_id = ${co.id} AND movement_type = 'OUT' AND source_doc_type = 'DO'
+         AND (batch_no ILIKE '%PCO-%' OR batch_no ILIKE '%PCR-%')`;
+    const moveDoIds = [...new Set(movesAll.map((m) => m.source_doc_id))];
+    const moveCons = moveDoIds.length === 0 ? [] : await pg`
+      SELECT DISTINCT source_doc_id::text AS source_doc_id, item_code FROM scm.inventory_lot_consumptions
+       WHERE company_id = ${co.id} AND source_doc_type = 'DO' AND source_doc_id = ANY(${moveDoIds}::uuid[])`;
+    const consumedDoItem = new Set(moveCons.map((c) => `${c.source_doc_id}|${c.item_code}`));
+    const doOutMovements = movesAll.filter((m) => !consumedDoItem.has(`${m.source_doc_id}|${m.item_code}`));
+    notice(`${co.code}: DO stock-outs with a consignment batch and no lot-consumption row ${doOutMovements.length}`);
+    const doIds = [...new Set([...consumptions.filter((c) => c.source_doc_type === "DO").map((c) => c.source_doc_id), ...doOutMovements.map((m) => m.source_doc_id)])];
     const dos = doIds.length === 0 ? [] : await pg`
       SELECT id::text AS id, do_number, so_doc_no, status::text AS status FROM scm.delivery_orders
        WHERE company_id = ${co.id} AND id = ANY(${doIds}::uuid[])`;
@@ -70,7 +82,7 @@ try {
     const rows = buildConsignmentSoldRows({
       lots, consumptions: consumptions.map((c) => ({ ...c, qty_consumed: Number(c.qty_consumed) })), receives,
       dos: dos.map((d) => ({ ...d, customer_name: null })), suppliers: [],
-      returnedByDoItem: new Map(returned.map((r) => [`${r.do_id}|${r.item_code}`, Number(r.qty)])), marks: [],
+      returnedByDoItem: new Map(returned.map((r) => [`${r.do_id}|${r.item_code}`, Number(r.qty)])), marks: [], doOutMovements,
     });
     const lotById = new Map(lots.map((l) => [l.id, l]));
     const viaTransfer = rows.length === 0 ? 0 : consumptions
@@ -81,6 +93,7 @@ try {
       .reduce((a, c) => a + Number(c.qty_consumed), 0);
     const sum = (list, f) => list.reduce((a, r) => a + f(r), 0);
     notice(`${co.code}: consignment lots ${lots.length}; receives ${heads.length}`);
+    notice(`${co.code}: receives with sold units ${new Set(rows.filter((r) => r.receiveId && r.qtySold > 0).map((r) => r.receiveId)).size} / ${heads.length}`);
     notice(`${co.code}: sold rows ${rows.length}; units shipped ${sum(rows, (r) => r.qtyShipped)}; returned ${sum(rows, (r) => r.qtyReturned)}; net sold ${sum(rows, (r) => r.qtySold)}`);
     notice(`${co.code}: units shipped from a lot opened by a stock transfer ${viaTransfer}`);
     notice(`${co.code}: rows traced to a PC Receive ${rows.filter((r) => r.receiveId).length} / ${rows.length}; DOs ${new Set(rows.map((r) => r.deliveryOrderId)).size}`);

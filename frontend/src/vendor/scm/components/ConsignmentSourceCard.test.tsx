@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { convertToLink } from '../../../lib/convertScope';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, test, vi } from 'vitest';
 
 const source = vi.hoisted(() => ({ lines: [] as unknown[] }));
@@ -58,13 +59,39 @@ describe('Convert to Purchase Invoice (phone)', () => {
         { key: 'k2', itemCode: 'BF', qtySold: 1, status: 'INVOICED', soDocNo: 'S', doNumber: 'D2', customerName: 'C', supplierInvoiceNo: 'HC-PI-1' },
       ],
     };
-    wrap(<ConsignmentSoldList kind="receive" id="r-1" />);
+    wrap(<ConsignmentSoldList kind="order" id="o-1" />);
     fireEvent.click(screen.getByTestId('convert-sold-to-pi-mobile'));
     expect(convertMutate.mock.calls[0]?.[0]).toEqual(['k1']);
   });
   test('no button once everything is billed', () => {
     sold.data = { lines: [{ itemCode: 'BF', received: 1, sold: 1, returnedToSupplier: 0, withUs: 0, pcOrderItemId: 'x' }], soldTo: [{ key: 'k2', itemCode: 'BF', qtySold: 1, status: 'INVOICED', soDocNo: null, doNumber: 'D', customerName: null, supplierInvoiceNo: 'HC-PI-1' }] };
-    wrap(<ConsignmentSoldList kind="receive" id="r-1" />);
+    wrap(<ConsignmentSoldList kind="order" id="o-1" />);
     expect(screen.queryByTestId('convert-sold-to-pi-mobile')).toBeNull();
   });
 });
+
+describe('Transfer to Purchase Invoice on a PC Receive (phone, same picker as desktop)', () => {
+  test('offered while a line has sold units to bill; opens the picker scoped to this receive', () => {
+    sold.data = { lines: [{ itemCode: 'BF', received: 2, sold: 1, returnedToSupplier: 0, withUs: 1, billed: 0, toBill: 1, billable: 2, receiveItemId: 'ri-1', pcOrderItemId: 'x' }], soldTo: [] };
+    render(
+      <MemoryRouter initialEntries={['/r']}>
+        <Routes>
+          <Route path="/r" element={<ConsignmentSoldList kind="receive" id="r-1" />} />
+          <Route path="/scm/purchase-invoices/from-pc-receive" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('pcr-transfer-to-pi-mobile'));
+    expect(screen.getByTestId('probe').textContent).toBe(convertToLink('pcrToPi', ['r-1']));
+  });
+  test('not offered once every sold unit is billed', () => {
+    sold.data = { lines: [{ itemCode: 'BF', received: 1, sold: 1, returnedToSupplier: 0, withUs: 0, billed: 1, toBill: 0, billable: 0, pcOrderItemId: 'x' }], soldTo: [] };
+    wrap(<ConsignmentSoldList kind="receive" id="r-1" />);
+    expect(screen.queryByTestId('pcr-transfer-to-pi-mobile')).toBeNull();
+  });
+});
+
+function LocationProbe() {
+  const l = useLocation();
+  return <span data-testid="probe">{`${l.pathname}${l.search}`}</span>;
+}

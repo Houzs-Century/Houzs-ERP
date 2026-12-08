@@ -1,5 +1,6 @@
 
 import { createPiFromConsignmentSoldHandler } from './consignment-sold';
+import { createPiFromPcReceiveItemsHandler, outstandingPcReceiveItemsHandler, syncPcReceiveInvoicedForPi } from './pc-receive-billing';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { PI_STATUS_BUCKETS } from '../lib/pi-status-buckets';
@@ -289,6 +290,7 @@ purchaseInvoices.get('/', async (c) => {
   return c.json({ purchaseInvoices: withLines.rows, total, page, pageSize, statusCounts });
 });
 
+purchaseInvoices.get('/outstanding-pc-receive-items', outstandingPcReceiveItemsHandler);
 purchaseInvoices.get('/outstanding-grn-items', async (c) => {
   const sb = c.get('supabase');
   const loaded = await loadOutstandingGrnLines({ sb, scopeQuery: (q) => scopeToCompany(q, c) });
@@ -845,6 +847,7 @@ export const cancelPurchaseInvoiceHandler = async (c: any) => {
         note: 'Draft cancelled — nothing was posted to reverse',
         fieldChanges: statusChange('DRAFT', 'CANCELLED'),
       });
+      await syncPcReceiveInvoicedForPi(sb, co.companyId, id);
     }
 
     return c.json({ purchaseInvoice: d ?? { id, status: 'CANCELLED' } });
@@ -904,6 +907,7 @@ export const cancelPurchaseInvoiceHandler = async (c: any) => {
   const { data: lines } = await sb.from('purchase_invoice_items')
     .select('grn_item_id').eq('purchase_invoice_id', id);
   await recomputeGrnInvoiced(sb, (lines ?? []).map((l: { grn_item_id: string | null }) => l.grn_item_id));
+  await syncPcReceiveInvoicedForPi(sb, co.companyId, id);
   await recostForPi(sb, id);
 
   await enqueueCancel(sb, {
@@ -1122,6 +1126,7 @@ export const createPurchaseInvoiceFromGrnHandler = async (c: any) => {
 };
 purchaseInvoices.post('/from-grn', createPurchaseInvoiceFromGrnHandler);
 purchaseInvoices.post('/from-consignment-sold', createPiFromConsignmentSoldHandler);
+purchaseInvoices.post('/from-pc-receive-items', createPiFromPcReceiveItemsHandler);
 
 
 purchaseInvoices.patch('/:id', async (c) => {

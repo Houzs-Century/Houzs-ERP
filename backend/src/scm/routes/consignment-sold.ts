@@ -10,6 +10,7 @@ import { normalizeCurrency, normalizeExchangeRate, masterRateForCurrency } from 
 import { todayMyt } from '../lib/my-time';
 import { rollbackPi } from '../lib/pi-create-refusals';
 import { recordPiCreate } from '../lib/pi-audit-trail';
+import { syncPcReceiveInvoicedForPi, enqueueConsignmentPiToAutoCount } from './pc-receive-billing';
 import { yymmFor } from '../../services/documentRefs';
 import {
   dosWithConsignmentUnits, loadConsignmentSold, summarizeReceiveLines, SUPPLIER_BILLING_TABLE,
@@ -61,10 +62,11 @@ consignmentSold.get('/', async (c) => {
     to: dateParam(c.req.query('to')),
     q: c.req.query('q') ?? null,
   });
-  const count = (s: string) => all.filter((r) => r.status === s).reduce((a, r) => a + r.qtySold, 0);
+  const toBill = all.reduce((a, r) => a + (r.status === 'RETURNED' ? 0 : r.qtyToBill), 0);
+  const invoiced = all.reduce((a, r) => a + (r.status === 'RETURNED' ? 0 : r.qtyBilled), 0);
   const suppliers = [...new Map(all.filter((r) => r.supplierId).map((r) => [r.supplierId!, { id: r.supplierId!, name: r.supplierName ?? r.supplierCode ?? '' }])).values()]
     .sort((a, b) => a.name.localeCompare(b.name));
-  return c.json({ rows, totals: { toBill: count('TO_BILL'), invoiced: count('INVOICED') }, suppliers });
+  return c.json({ rows, totals: { toBill, invoiced }, suppliers });
 });
 
 
@@ -81,7 +83,7 @@ pcReceiveSold.get('/:id/sold', async (c) => {
   const rcv = res.receives.find((r) => r.id === id);
   if (!rcv) return c.json(NOT_THIS_COMPANY, 404);
   const rows = res.rows.filter((r) => r.receiveId === id);
-  return c.json({ lines: summarizeReceiveLines([rcv], rows, res.returnedToSupplierByItem), soldTo: rows });
+  return c.json({ lines: summarizeReceiveLines([rcv], rows, res.returnedToSupplierByItem, res.billedByReceiveItem), soldTo: rows });
 });
 
 /** GET /purchase-consignment-orders/:id/sold — the same, rolled up to the PC Order lines. */
@@ -102,12 +104,13 @@ pcOrderSold.get('/:id/sold', async (c) => {
   const receives = res.receives.filter((r) => r.pc_order_id === id || (pcNo && r.pc_order_no === pcNo));
   const rcvIds = new Set(receives.map((r) => r.id));
   const rows = res.rows.filter((r) => (r.receiveId && rcvIds.has(r.receiveId)) || (!r.receiveId && pcNo && r.pcOrderNo === pcNo));
-  const lines = summarizeReceiveLines(receives.filter((r) => (r.status ?? '').toUpperCase() !== 'CANCELLED'), rows, res.returnedToSupplierByItem);
-  const byOrderLine = new Map<string, { pcOrderItemId: string; itemCode: string; received: number; sold: number; returnedToSupplier: number; withUs: number }>();
+  const lines = summarizeReceiveLines(receives.filter((r) => (r.status ?? '').toUpperCase() !== 'CANCELLED'), rows, res.returnedToSupplierByItem, res.billedByReceiveItem);
+  const byOrderLine = new Map<string, { pcOrderItemId: string; itemCode: string; received: number; sold: number; returnedToSupplier: number; withUs: number; billed: number; toBill: number; billable: number }>();
   for (const l of lines) {
     const k = l.pcOrderItemId ?? `code:${l.itemCode}`;
-    const cur = byOrderLine.get(k) ?? { pcOrderItemId: k, itemCode: l.itemCode, received: 0, sold: 0, returnedToSupplier: 0, withUs: 0 };
+    const cur = byOrderLine.get(k) ?? { pcOrderItemId: k, itemCode: l.itemCode, received: 0, sold: 0, returnedToSupplier: 0, withUs: 0, billed: 0, toBill: 0, billable: 0 };
     cur.received += l.received; cur.sold += l.sold; cur.returnedToSupplier += l.returnedToSupplier; cur.withUs += l.withUs;
+    cur.billed += l.billed; cur.toBill += l.toBill; cur.billable += l.billable;
     byOrderLine.set(k, cur);
   }
   return c.json({ lines: [...byOrderLine.values()], soldTo: rows });
@@ -154,6 +157,27 @@ soConsignmentSource.get('/:docNo/consignment-source', async (c) => {
   return c.json(out.body, out.status);
 });
 
+/** Drop the billing marks of `rowKeys` whose Purchase Invoice was cancelled (or is gone), so the units can be billed again. Returns an error text or null. */
+export async function clearCancelledMarks(sb: Sb, companyId: number, rowKeys: string[]): Promise<string | null> {
+  if (rowKeys.length === 0) return null;
+  const { data, error } = await scopeToCompanyId(sb.from(SUPPLIER_BILLING_TABLE).select('id, purchase_invoice_id'), companyId).in('row_key', rowKeys);
+  if (error) return error.message;
+  const marks = (data ?? []) as Array<{ id: string; purchase_invoice_id: string | null }>;
+  const piIds = [...new Set(marks.map((m) => m.purchase_invoice_id).filter((x): x is string => !!x))];
+  const live = new Set<string>();
+  if (piIds.length > 0) {
+    const { data: pis, error: pErr } = await scopeToCompanyId(sb.from('purchase_invoices').select('id, status'), companyId).in('id', piIds);
+    if (pErr) return pErr.message;
+    for (const p of (pis ?? []) as Array<{ id: string; status: string | null }>) if ((p.status ?? '').toUpperCase() !== 'CANCELLED') live.add(p.id);
+  }
+  const dead = marks.filter((m) => !m.purchase_invoice_id || !live.has(m.purchase_invoice_id)).map((m) => m.id);
+  if (dead.length === 0) return null;
+  const { error: dErr } = await scopeToCompanyId(sb.from(SUPPLIER_BILLING_TABLE).delete(), companyId).in('id', dead);
+  return dErr ? dErr.message : null;
+}
+
+type Sb = any; // eslint-disable-line @typescript-eslint/no-explicit-any -- the PostgREST client every scm route takes
+
 const convertSchema = z.object({
   keys: z.array(z.string().min(3).max(400)).min(1).max(500),
   supplierInvoiceRef: z.string().trim().max(80).nullish(),
@@ -190,8 +214,8 @@ export async function createPiFromConsignmentSoldHandler(c: Ctx) {
   const plan = planConsignmentPi(res.rows, parsed.data.keys, priceByReceiveItem);
   if (!plan.ok) return c.json(plan.body, plan.status);
 
-  const { error: staleErr } = await scopeToCompanyId(sb.from(SUPPLIER_BILLING_TABLE).delete(), co.companyId).in('row_key', plan.rows.map((r) => r.key));
-  if (staleErr) return c.json({ error: 'write_failed', message: `Could not clear the cancelled invoice links: ${staleErr.message}` }, 500);
+  const stale = await clearCancelledMarks(sb, co.companyId, plan.rows.map((r) => r.key));
+  if (stale) return c.json({ error: 'write_failed', message: `Could not clear the cancelled invoice links: ${stale}` }, 500);
 
   const currency = normalizeCurrency(null);
   const rate = normalizeExchangeRate(await masterRateForCurrency(sb, currency), currency);
@@ -230,7 +254,7 @@ export async function createPiFromConsignmentSoldHandler(c: Ctx) {
   const by = c.get('houzsUser')?.id ?? null;
   const { error: mErr } = await sb.from(SUPPLIER_BILLING_TABLE).insert(plan.rows.map((r) => ({
     company_id: co.companyId, row_key: r.key, delivery_order_id: r.deliveryOrderId, item_code: r.itemCode,
-    variant_key: r.variantKey, pc_receive_id: r.receiveId, qty: r.qtySold, supplier_invoice_no: h.invoice_number,
+    variant_key: r.variantKey, pc_receive_id: r.receiveId, pc_receive_item_id: r.receiveItemId, qty: r.qtyToBill, supplier_invoice_no: h.invoice_number,
     invoiced_by: by, purchase_invoice_id: h.id,
   })));
   if (mErr) {
@@ -239,5 +263,7 @@ export async function createPiFromConsignmentSoldHandler(c: Ctx) {
     return c.json({ error: 'already_billed', message: 'Another purchase invoice was just created for some of these rows. Reload the list.' }, 409);
   }
   await recordPiCreate(sb, c.get('houzsUser'), co.companyId, h.id, items.length);
+  await enqueueConsignmentPiToAutoCount(sb, { companyId: co.companyId, docNo: h.invoice_number, docId: h.id, createdBy: by });
+  await syncPcReceiveInvoicedForPi(sb, co.companyId, h.id);
   return c.json({ id: h.id, invoiceNumber: h.invoice_number, rows: plan.rows.length }, 201);
 }

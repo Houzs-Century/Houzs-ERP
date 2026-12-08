@@ -79,6 +79,7 @@ export const TRANSFER_DOC = {
   cr:  'Consignment Return',
   pco: 'Purchase Consignment Order',
   pcr: 'Consignment Receive',
+  pct: 'Purchase Consignment Return',
 } as const;
 
 export type TransferDoc = keyof typeof TRANSFER_DOC;
@@ -125,6 +126,7 @@ export const TRANSFER_DOC_SHORT = {
   cr:  'CR',
   pco: 'Order',
   pcr: 'Receive',
+  pct: 'Return',
 } as const;
 
 /** Lineage column header, SOURCE side: "Transfer From (SO)". Title Case,

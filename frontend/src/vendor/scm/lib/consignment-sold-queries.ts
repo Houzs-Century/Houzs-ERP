@@ -19,6 +19,8 @@ export type ConsignmentSoldRow = {
   qtyShipped: number;
   qtyReturned: number;
   qtySold: number;
+  qtyBilled: number;
+  qtyToBill: number;
   receiveId: string | null;
   receiveNumber: string | null;
   receiveItemId: string | null;
@@ -39,6 +41,9 @@ export type ConsignmentSoldLine = {
   sold: number;
   returnedToSupplier: number;
   withUs: number;
+  billed?: number;
+  toBill?: number;
+  billable?: number;
   receiveItemId?: string;
   pcOrderItemId: string | null;
 };
@@ -110,3 +115,75 @@ export const useConvertSoldToPi = () => {
     onError: writeFailedAs('Purchase invoice not created'),
   });
 };
+
+/** One PC Receive line the "Bill a Consignment Receive" picker can bill. */
+export type OutstandingPcReceiveItem = {
+  receiveItemId: string;
+  receiveId: string;
+  receiveNumber: string;
+  pcOrderNo: string | null;
+  supplierId: string | null;
+  supplierCode: string | null;
+  supplierName: string | null;
+  receivedAt: string | null;
+  currency: string;
+  itemCode: string;
+  description: string | null;
+  itemGroup: string | null;
+  variants: Record<string, unknown> | null;
+  unitPriceSen: number;
+  received: number;
+  returnedToSupplier: number;
+  sold: number;
+  billed: number;
+  toBill: number;
+  billable: number;
+  soldTo: string[];
+  soldDates: string[];
+};
+
+export const useOutstandingPcReceiveItems = () => useQuery({
+  queryKey: ['consignment-sold', 'outstanding-pc-receive-items'],
+  queryFn: () => authedFetch<{ items: OutstandingPcReceiveItem[] }>('/purchase-invoices/outstanding-pc-receive-items'),
+  staleTime: 30_000,
+  retry: retryUnlessClientError,
+});
+
+/** Transfer picked PC Receive lines of one supplier into a draft Purchase Invoice (like GRN -> PI). */
+export const useCreatePiFromPcReceiveItems = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { picks: Array<{ receiveItemId: string; qty: number }>; supplierInvoiceRef: string | null }) =>
+      authedFetch<{ id: string; invoiceNumber: string; lines: number }>(
+        '/purchase-invoices/from-pc-receive-items', { method: 'POST', body: JSON.stringify(body) },
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['consignment-sold'] });
+      void qc.invalidateQueries({ queryKey: ['purchase-invoices'] });
+    },
+    onError: writeFailedAs('Purchase invoice not created'),
+  });
+};
+
+/** Per PC Receive: units sold, still to bill, the Sales Orders they were sold on and the delivery dates. */
+export type ReceiveSoldSummary = { sold: number; toBill: number; soldTo: string[]; soldDates: string[] };
+
+export function soldSummaryBy(rows: readonly ConsignmentSoldRow[], keyOf: (r: ConsignmentSoldRow) => string | null): Map<string, ReceiveSoldSummary> {
+  const m = new Map<string, ReceiveSoldSummary>();
+  for (const r of rows) {
+    const k = keyOf(r);
+    if (!k || r.qtySold <= 0) continue;
+    const cur = m.get(k) ?? { sold: 0, toBill: 0, soldTo: [], soldDates: [] };
+    cur.sold += r.qtySold;
+    cur.toBill += r.qtyToBill;
+    if (r.soDocNo && !cur.soldTo.includes(r.soDocNo)) cur.soldTo.push(r.soDocNo);
+    if (r.shippedAt && !cur.soldDates.includes(r.shippedAt)) cur.soldDates.push(r.shippedAt);
+    m.set(k, cur);
+  }
+  for (const v of m.values()) { v.soldTo.sort(); v.soldDates.sort(); }
+  return m;
+}
+
+/** "SO-1, SO-2 +3": every value, the first `shown` spelled out, like the other multi-value columns. */
+export const chipsText = (xs: readonly string[], shown = 2): string =>
+  xs.length === 0 ? '' : xs.length <= shown ? xs.join(', ') : `${xs.slice(0, shown).join(', ')} +${xs.length - shown}`;

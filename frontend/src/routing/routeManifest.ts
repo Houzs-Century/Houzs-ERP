@@ -74,6 +74,7 @@ export const STAFF_ROUTE_PATTERNS = [
   "/scm/purchase-invoices",
   "/scm/purchase-invoices/new",
   "/scm/purchase-invoices/from-grn",
+  "/scm/purchase-invoices/from-pc-receive",
   "/scm/purchase-invoices/:id",
   "/scm/payment-vouchers",
   "/scm/payment-vouchers/new",

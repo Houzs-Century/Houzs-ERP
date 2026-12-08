@@ -31,7 +31,7 @@ import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import {
-  ArrowLeft, FileText, Pencil, Printer, Trash2, Save, Ban, ChevronDown, History,
+  ArrowLeft, FileText, Receipt, Pencil, Printer, Trash2, Save, Ban, ChevronDown, History,
 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { buildVariantSummary, fmtDateOrDash, fmtMoneySen } from '@2990s/shared';
@@ -61,6 +61,8 @@ import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import styles from './SalesOrderDetail.module.css';
 import { ConsignmentSoldSection } from './ConsignmentSoldSection';
+import { chipsText, soldSummaryBy, usePcDocSold } from '../../vendor/scm/lib/consignment-sold-queries';
+import { convertToLink, transferToLabel } from '../../lib/convertScope';
 import { DetailLoadFailure } from './DetailLoadFailure';
 import { PageHeader } from '../../components/Layout';
 import { PrintPreviewModal, usePrintPreview } from '../../components/scm-v2/PrintPreviewModal';
@@ -135,6 +137,8 @@ const lineSnapshot = (it: GrnItemRow): LineDraft => ({
 
 export const PurchaseConsignmentReceiveDetail = () => {
   const { id } = useParams<{ id: string }>();
+  const soldQ = usePcDocSold('receive', id ?? null);
+  const soldByLine = soldSummaryBy(soldQ.data?.soldTo ?? [], (r) => r.receiveItemId);
   const navigate = useNavigate();
   const detail = usePurchaseConsignmentReceiveDetail(id ?? null);
   const updateHeader = useUpdatePurchaseConsignmentReceiveHeader();
@@ -354,10 +358,17 @@ export const PurchaseConsignmentReceiveDetail = () => {
               {...print.handlers}
             />
             {grn.status === 'POSTED' && !isEditing && (
-              <Button variant="ghost" size="md"
+              <Button variant="secondary" size="md" data-testid="pcr-transfer-to-pi"
+                onClick={() => navigate(convertToLink('pcrToPi', grn.id))}>
+                <Receipt {...ICON} />
+                <span>{transferToLabel('pi')}</span>
+              </Button>
+            )}
+            {grn.status === 'POSTED' && !isEditing && (
+              <Button variant="secondary" size="md"
                 onClick={() => navigate(`/scm/purchase-consignment-returns/new?fromPcReceive=${grn.id}`)}>
                 <FileText {...ICON} />
-                <span>Raise Return</span>
+                <span>{transferToLabel('pct')}</span>
               </Button>
             )}
             {grn.status === 'POSTED' && !hasChildren && (
@@ -430,6 +441,10 @@ export const PurchaseConsignmentReceiveDetail = () => {
               customColumn<GrnItemRow>('received_at', 'Receive date', (it) => fmtDateOrDash(it.received_at ?? grn.received_at ?? null), { width: '120px', value: (it) => it.received_at ?? '' }),
               remarkColumn<GrnItemRow>((it) => it.notes as string | null | undefined),
               qtyColumn<GrnItemRow>('qty', 'Received', (it) => it.qty_received),
+              qtyColumn<GrnItemRow>('sold', 'Sold', (it) => soldByLine.get(it.id)?.sold ?? 0),
+              qtyColumn<GrnItemRow>('to_bill', 'To Bill', (it) => soldByLine.get(it.id)?.toBill ?? 0),
+              textColumn<GrnItemRow>('sold_to', 'Sold To', (it) => chipsText(soldByLine.get(it.id)?.soldTo ?? []) || '—', { width: '160px' }),
+              textColumn<GrnItemRow>('sold_date', 'Sold Date', (it) => chipsText((soldByLine.get(it.id)?.soldDates ?? []).map((d) => fmtDateOrDash(d)), 1) || '—', { width: '120px' }),
               moneyColumn<GrnItemRow>('unit', 'Unit', (it) => it.unit_price_sen, (sen) => fmtRm(sen, grn.currency)),
               moneyColumn<GrnItemRow>('disc', 'Disc', (it) => it.discount_sen, (sen) => fmtRm(sen, grn.currency), { dashWhenZero: true }),
               moneyColumn<GrnItemRow>('total', 'Total', (it) => lineTotalOf(it), (sen) => fmtRm(sen, grn.currency), { strong: true }),
