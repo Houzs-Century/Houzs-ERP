@@ -35,13 +35,13 @@ notice("=== 2990 dining SO -> PO binding census — READ-ONLY ===");
 const c2Dining = await sql`
   SELECT i.id::text AS id, i.doc_no, i.item_code, i.qty, i.stock_status::text AS stored, i.item_group
     FROM scm.mfg_sales_order_items i JOIN scm.mfg_sales_orders h ON h.doc_no = i.doc_no
-   WHERE h.company_id = 2 AND lower(coalesce(i.item_group, '')) = 'dining' AND i.cancelled = false
+   WHERE h.company_id = 2 AND lower(coalesce(i.item_group::text, '')) = 'dining' AND i.cancelled = false
      AND NOT (h.status::text = ANY(${SO_TERMINAL_STATES}))`;
 const groups = await sql`
-  SELECT coalesce(i.item_group, '(none)') AS g, count(*)::int AS n
+  SELECT coalesce(i.item_group::text, '(none)') AS g, count(*)::int AS n
     FROM scm.mfg_sales_order_items i JOIN scm.mfg_sales_orders h ON h.doc_no = i.doc_no
     JOIN scm.mfg_products p ON p.code = i.item_code AND p.company_id = 2
-   WHERE h.company_id = 2 AND upper(coalesce(p.category, '')) = 'DINING' AND i.cancelled = false
+   WHERE h.company_id = 2 AND upper(coalesce(p.category::text, '')) = 'DINING' AND i.cancelled = false
      AND NOT (h.status::text = ANY(${SO_TERMINAL_STATES}))
    GROUP BY 1 ORDER BY 2 DESC`;
 notice(`1. open 2990 lines with item_group 'dining': ${c2Dining.length}; open lines on a DINING SKU by item_group: ${groups.map((g) => `${g.g}=${g.n}`).join(", ") || "none"}`);
@@ -150,7 +150,7 @@ try {
 notice(`engines ran (allocator x2, 2990 MRP x2) in ${Math.round((Date.now() - t0) / 1000)}s`);
 
 const lines = await sql`
-  SELECT i.id::text AS id, i.doc_no, i.item_code, i.qty, lower(coalesce(i.item_group, '')) AS g,
+  SELECT i.id::text AS id, i.doc_no, i.item_code, i.qty, lower(coalesce(i.item_group::text, '')) AS g,
          i.stock_status::text AS stored, h.company_id
     FROM scm.mfg_sales_order_items i JOIN scm.mfg_sales_orders h ON h.doc_no = i.doc_no
    WHERE i.cancelled = false AND NOT (h.status::text = ANY(${SO_TERMINAL_STATES}))`;
