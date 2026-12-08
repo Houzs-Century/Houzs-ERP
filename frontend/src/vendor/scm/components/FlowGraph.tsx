@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { fmtQty } from '@2990s/shared';
 import { FLOW_NODE_META } from '../lib/flow-node-meta';
-import { GRAPH_BOX, type GraphLayout, type LaidEdge, type LaidItem } from '../lib/flow-graph-layout';
+import { GRAPH_BOX, edgePath, type GraphLayout, type LaidEdge, type LaidItem } from '../lib/flow-graph-layout';
 import type { FlowEdgeKind, FlowNode, FlowNodeType } from '../lib/flow-queries';
 import { statusLabel, humaniseStatusKey, type StatusDocType } from '../../../../../shared/src/vendor/scm/lib/status-pill';
 
@@ -126,13 +126,12 @@ export function FlowGraphCanvas({ layout, floatingKeys, hasAnchor, ...a }: Actio
         </defs>
         {layout.edges.map((e) => {
           const st = edgeStyle(e);
-          const mx = (e.x1 + e.x2) / 2;
           const faded = hasAnchor && !e.onPath;
           return (
             <path
               key={e.key}
               data-edge={`${e.from}>${e.to}`}
-              d={`M ${e.x1} ${e.y1} C ${mx} ${e.y1}, ${mx} ${e.y2}, ${e.x2 - 2} ${e.y2}`}
+              d={edgePath(e)}
               fill="none" stroke={st.color} strokeWidth={e.onPath ? 2.5 : 1.5} strokeOpacity={faded ? 0.45 : 1}
               strokeDasharray={st.dash}
               markerEnd={`url(#flow-arrow-${st.marker})`}

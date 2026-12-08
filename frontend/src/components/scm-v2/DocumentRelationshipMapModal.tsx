@@ -19,6 +19,7 @@ export type ChainNode = {
   href?: string;
   actionable?: boolean;
   float?: boolean;
+  aside?: boolean;
 };
 
 // How the SO↔PO hop on this chain is paired (the horizontal pairing the
@@ -267,8 +268,10 @@ export function DocumentRelationshipMapModal({
   const row2Top = 190;
   const x0 = 12;
   const xStep = 176;
-  const twoChain = nodes.length >= 7;
-  const oneRow = nodes.length <= 3;
+  const slotNodes = nodes.filter((n) => !n.aside);
+  const asideNodes = nodes.filter((n) => n.aside);
+  const twoChain = slotNodes.length >= 7;
+  const oneRow = slotNodes.length <= 3;
   const positions = twoChain
     ? [
         { left: x0 + xStep * 0, top: row1Top },
@@ -516,8 +519,25 @@ export function DocumentRelationshipMapModal({
           </defs>
         </svg>
 
-        {nodes.slice(0, positions.length).map((n, i) => nodeCard(n, positions[i]!))}
+        {slotNodes.slice(0, positions.length).map((n, i) => nodeCard(n, positions[i]!))}
       </div>
+
+      {asideNodes.map((n) => (
+        <div key={`${n.type}-${n.doc}`} data-testid="chain-aside" className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-2 px-3 py-2.5">
+          <span className="min-w-0 text-[12px] text-ink-secondary">
+            <span className="font-mono text-[9px] font-semibold uppercase tracking-brand text-ink-muted">{n.type}</span>{" "}
+            <b className="font-semibold text-ink [overflow-wrap:anywhere]">{n.doc}</b>
+          </span>
+          <button
+            type="button"
+            onClick={() => onNodeClick?.(n)}
+            disabled={!onNodeClick}
+            className="shrink-0 rounded-full border border-border-strong bg-surface px-3 py-1 text-[12px] font-semibold text-ink hover:bg-surface-2"
+          >
+            {n.meta}
+          </button>
+        </div>
+      ))}
 
       {stockPaths && stockPaths.length > 0 && <StockPathSection rows={stockPaths} onNavigate={onClose} />}
 

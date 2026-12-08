@@ -76,7 +76,10 @@ permission (e.g. `scm.procurement.po`).
   type in one column fold into a group, except the anchor and up to 12 documents on
   its own path; ST and SA are nodes and anchors, each lot hop is a dashed 'lot'
   link; every node shows status, date and total quantity. Opened by
-  `RelationshipMapButton` or "Open full map" in the 7-slot dialog.
+  `RelationshipMapButton` or "Open full map" in the 7-slot dialog. A link that
+  skips a column runs in a lane above its row (`edgePath`); a 5-column chain fits
+  the 1440 px window. A document beside the chain (loaner CN) is `aside` in the
+  7-slot dialog and never takes a slot.
 - Do **not** touch DO status derivation or delivery-planning state from this
   module — it only reads `delivery_orders`/`delivery_order_items`/inventory
   ledgers, never writes, and status logic is owned elsewhere.
