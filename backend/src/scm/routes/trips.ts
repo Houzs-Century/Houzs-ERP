@@ -1275,6 +1275,7 @@ const stopOrderSchema = z.object({
 
 /** Last Mile "Suggested route" -> Approve: write the approved stop numbers onto this run's delivery stops. The
  *  driver's run sheet and every Last Mile view read the run order from these numbers. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono handler exported for tripsCompanyScope.test, same shape as optimizeTripRouteHandler
 export const putTripStopOrderHandler = async (c: any) => {
   let body: unknown;
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
