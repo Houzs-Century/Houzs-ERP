@@ -811,3 +811,40 @@ describe("the estimates: a monthly cost not recorded yet at last month's amount 
     expect(opEstimated(p)).toEqual({ rental: { '2026-11': 27_000 }, insurance: { '2026-11': 1_200 }, manpower_operation: { '2026-11': 6_000 } });
   });
 });
+
+describe('income billed for setup and dismantle (owner 2026-12-08: 「放 Setup & dismantle」)', () => {
+  const chart = new Map([['590-0000', acc('590-0000', 'TRANSPORT INCOME', { account_type: 'INCOME' })]]);
+  const legsOf = new Map([['590-0000', [leg('590-0000', '2026-11-30', 0, "fair setup & dismantle nov'2026", 12_000), leg('590-0000', '2026-11-20', 0, 'SUNDRY INCOME', 500)]]]);
+  const splitOf = (plan: DepartmentPlan): DeptMonthSplit[] => [{
+    month: '2026-11',
+    blocks: splitPnlLines({
+      lines: { tradingIncome: [], costOfSales: [], otherIncome: [{ code: '590-0000', name: 'TRANSPORT INCOME', amountSen: 12_500 }], expenses: [], taxation: [] },
+      chart, payroll: new Set(), mixed: new Set(), legsOf, plan,
+    }),
+  }];
+  const input = (dept: DeptColumn, moved: ReadonlySet<string>): DeptLinesInput =>
+    ({ dept, months: ['2026-11'], split: splitOf(HOUZS), moved, orders: null, merchandise: null, between: [], rebates: null, teams: null });
+  const allOf = (branch: boolean): AllView => {
+    const moved = new Set(branch ? ['900-T031'] : []);
+    const columns: DeptColumn[] = [...planColumns(HOUZS.departments, branch), 'none'];
+    return buildAllView({ columns, lines: new Map(columns.map((k) => [k, deptLines(input(k, moved))] as const)), between: [], stock: null, moved, layout: {}, companyId: 1 });
+  };
+  const incomeCells = (v: AllView) => flat(v.blocks.otherIncome).find((n) => n.kind === 'account' && n.code === '590-0000')!.cells;
+
+  test('the split keeps the charge in Logistics and names it; a line naming neither stays where other income goes (G&A)', () => {
+    const line = splitOf(HOUZS)[0]!.blocks.otherIncome[0]!;
+    expect(line.cells).toMatchObject({ logistics: 12_000, ga: 500 });
+    expect(line.setup).toEqual({ logistics: 12_000 });
+    expect(splitOf(SHOP)[0]!.blocks.otherIncome[0]!.cells).toMatchObject({ showroom: 12_000, ga: 500 });
+  });
+
+  test("with the branch it is Setup & dismantle's other income, not Logistics' or G&A's; the Total is unchanged", () => {
+    expect(incomeCells(allOf(true))).toEqual({ setupDismantle: 12_000, ga: 500, [ALL_TOTAL]: 12_500 });
+    const sd = deptLines(input('setupDismantle', new Set(['900-T031'])));
+    expect(sd.blocks.otherIncome.lines.map((l) => [l.code, l.cells])).toEqual([['590-0000', { '2026-11': 12_000 }]]);
+  });
+
+  test('without the branch it stays in Logistics', () => {
+    expect(incomeCells(allOf(false))).toEqual({ logistics: 12_000, ga: 500, [ALL_TOTAL]: 12_500 });
+  });
+});
