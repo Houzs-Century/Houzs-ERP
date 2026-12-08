@@ -6,6 +6,7 @@ import type { StopStatus } from '../../../vendor/scm/lib/delivery-stop-status';
 import { windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
 import { jobRefOf, LEG_LABEL } from '../../../vendor/scm/lib/delivery-job';
 import { addressOnce } from '../../../vendor/scm/lib/address-once';
+import { routeColorAt } from '../../../vendor/scm/lib/fleet-colors';
 import { mergeSameSpotStops, type MapRoute, type MapRouteStop, type MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import {
   slotKindOf, slotLabelOf, slotSortKey, condenseWindow, runStatusOf, rollupRun, isLate, lateReason,
@@ -332,6 +333,13 @@ export function buildLorryCards(
   });
   cards.sort((a, b) => (a.isInternal === b.isInternal ? a.plate.localeCompare(b.plate) : a.isInternal ? -1 : 1));
   return cards;
+}
+
+/** Map colours for the lorries with no trip that day. They start after the day's
+ *  trip colours, so a trip-less lorry never wears a trip's colour (HC-0050, owner
+ *  2026-12-08: VNB9058 and VRH9058 were both purple). PURE. */
+export function noTripLorryColors(runs: readonly Pick<LorryRunVM, 'plate' | 'trip'>[], tripCount: number): Map<string, string> {
+  return new Map(runs.filter((r) => !r.trip).map((r, i) => [platekey(r.plate), routeColorAt(tripCount + i)]));
 }
 
 /** A drop the board could not put on the map: its code line + why, so the panel

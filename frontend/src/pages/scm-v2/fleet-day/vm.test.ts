@@ -2,7 +2,7 @@ import { describe, expect, it, test } from 'vitest';
 import {
   stopTimes, fmtMinutes,
   docRowVM, buildRuns, buildLorryCards, buildLorryRoutes, applyFilters, searchMatch, latestLiveDoId,
-  EMPTY_FILTERS, filtersActive, isoToMytTime, mytTimeToIso, type DocRowVM, type DayClock,
+  EMPTY_FILTERS, filtersActive, noTripLorryColors, isoToMytTime, mytTimeToIso, type DocRowVM, type DayClock,
 } from './vm';
 import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
@@ -346,5 +346,21 @@ describe('time on the road and on site', () => {
   it('reads minutes past an hour plainly', () => {
     expect(fmtMinutes(65)).toBe('1 h 05 min');
     expect(fmtMinutes(25)).toBe('25 min');
+  });
+});
+
+describe('noTripLorryColors: a lorry with no trip never wears a trip colour', () => {
+  test('8 Dec: VRH9058 (no trip) no longer shares purple with VNB9058 (its 2nd trip is trip 4 of 5)', async () => {
+    const { assignRouteColors } = await import('../../../vendor/scm/lib/fleet-colors');
+    const tripColors = assignRouteColors(['T028-VNB', 'T029-VRM', 'T030-VQE', 'T031-VNB', 'T032-VPC']);
+    const trip = {} as FleetDayTrip;
+    const runs = [
+      { plate: 'VNB9058', trip }, { plate: 'VPC9058', trip }, { plate: 'VQE9058', trip },
+      { plate: 'VRH9058', trip: null }, { plate: 'VRM9058', trip },
+    ];
+    const vrh = noTripLorryColors(runs, 5).get('VRH9058');
+    expect(vrh).toBeDefined();
+    expect([...tripColors.values()]).not.toContain(vrh);
+    expect(noTripLorryColors(runs, 5).size).toBe(1);
   });
 });
