@@ -7,14 +7,17 @@
 // Pinned (figures invented): the rules, a transfer's receipt moving onto the
 // link account and back, a card payment's SETTLEAT from the other company's
 // report, the transfer back booked on the bank by itself and its Undo, the
-// payment leaving the lists that take money in, and the doors.
+// payment leaving the lists that take money in, and the doors. Owner
+// 2026-12-08 (「这里有办法自动update吗？」, 「要，做」): one voucher line paying the
+// payments its remark names, short by money sent earlier for no payment, ticks
+// them whether the bank line booked itself or a Record journal took it in.
 
 import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import {
-  bookCompanyTransfers, cardAtChargeLines, cardAtLines, companyInLines, companyTransferOf, findMoneyAtCharges, listMoneyAt, markMoneyAt,
-  matchReturns, pickSwipe, undoMoneyAt, type SwipeLine,
+  NAMED_FIT_MAX, bookCompanyTransfers, cardAtChargeLines, cardAtLines, companyInLines, companyTransferOf, findMoneyAtCharges, listMoneyAt,
+  markMoneyAt, matchReturns, namedFit, namesDocument, pickSwipe, undoMoneyAt, type SwipeLine,
 } from '../src/acc/money-at-company';
 import { moneyAtCharges, moneyAtList, moneyAtMark, moneyAtUndo } from '../src/scm/routes/accounting-money-at-company';
 import { bankLineUndo } from '../src/scm/routes/accounting-bank';
@@ -54,7 +57,7 @@ describe('the rules', () => {
       { key: 'd', docNo: 'B-SO-0004', owedSen: 164000 },
       { key: 'e', docNo: 'B-SO-0005', owedSen: 164000 },
     ];
-    const line = (lineNo: number, amountSen: number, description: string | null) => ({ pvNumber: 'HC-HPV-2611-900', lineNo, description, amountSen, on: '2026-11-13' });
+    const line = (lineNo: number, amountSen: number, description: string | null) => ({ pvNumber: 'HC-HPV-2611-900', lineNo, description, amountSen, on: '2026-11-13', remark: null });
     const got = matchReturns(claims, [
       line(1, 210000, 'REFUND (B-SO-0001)'), line(2, 165700, 'REFUND (B-SO-0002'), line(3, 349000, 'REFUND (B-SO-0002'),
       line(4, 331898, 'REFUND (TNN0227)'), line(5, 164000, 'REFUND'),
@@ -62,6 +65,43 @@ describe('the rules', () => {
     expect([...got.paidBack.keys()].sort()).toEqual(['a', 'b', 'c']);
     expect(got.paidBack.get('a')).toEqual({ pvNumber: 'HC-HPV-2611-900', on: '2026-11-13' });
     expect(got.unmatched.map((l) => [l.lineNo, l.amountSen])).toEqual([[3, 349000], [5, 164000]]);
+  });
+
+  test("what a voucher's lines leave pays the payments its remark names when one combination fits, netting what was sent earlier for no payment", () => {
+    const claims = [
+      { key: 'a', docNo: 'B-SO-0001', owedSen: 120000 },
+      { key: 'b', docNo: 'B-SO-0002', owedSen: 230000 },
+      { key: 'c', docNo: 'B-SO-0003', owedSen: 95000 },
+      { key: 'd', docNo: 'B-SO-0004', owedSen: 70000 },
+      { key: 'e', docNo: 'B-SO-0005', owedSen: 20000 },
+    ];
+    const earlier = { pvNumber: 'HC-HPV-2611-900', lineNo: 1, description: 'REFUND (B-SO-0099)', amountSen: 50000, on: '2026-11-13', remark: null };
+    const later = {
+      pvNumber: 'HC-HPV-2612-910', lineNo: 1, description: 'REFUND TO 2990', amountSen: 370000, on: '2026-12-04',
+      remark: 'REFUND TO 2990 (B-SO-0001, B-SO-0002 , B-SO-0003, B-SO-0004)',
+    };
+    const paid = { pvNumber: 'HC-HPV-2612-910', on: '2026-12-04' };
+    const got = matchReturns(claims, [later, earlier]);
+    expect([...got.paidBack.entries()].sort()).toEqual([['a', paid], ['b', paid], ['d', paid]]);
+    expect(got.unmatched).toEqual([]);
+    expect(matchReturns(claims, [later])).toEqual({ paidBack: new Map(), unmatched: [later] });
+  });
+
+  test('two combinations that both fit, or more named payments than are tried, tick none', () => {
+    const claims = [{ key: 'x', docNo: 'B-SO-0011', owedSen: 100000 }, { key: 'y', docNo: 'B-SO-0012', owedSen: 100000 }];
+    const l = { pvNumber: 'HC-HPV-2612-911', lineNo: 1, description: 'REFUND', amountSen: 100000, on: '2026-12-04', remark: 'B-SO-0011 B-SO-0012' };
+    expect(matchReturns(claims, [l])).toEqual({ paidBack: new Map(), unmatched: [l] });
+    const many = Array.from({ length: NAMED_FIT_MAX + 1 }, (_, i) => ({ key: `m${i}`, docNo: `B-SO-${100 + i}`, owedSen: 1000 * (i + 1) }));
+    const all = many.map((c) => c.docNo).join(' ');
+    expect(namedFit(many, all, 1000, 0)).toBeNull();
+    expect(namedFit(many.slice(0, NAMED_FIT_MAX), all, 1000, 0)).toMatchObject({ claims: [{ key: 'm0' }], usesCredit: false });
+  });
+
+  test('a remark names a document only as a whole number', () => {
+    expect(namesDocument('REFUND (B-SO-0001, B-SO-00012)', 'b-so-0001')).toBe(true);
+    expect(namesDocument('REFUND (B-SO-00012)', 'B-SO-0001')).toBe(false);
+    expect(namesDocument('REFUND (XB-SO-0001)', 'B-SO-0001')).toBe(false);
+    expect(namesDocument('REFUND', '')).toBe(false);
   });
 
   test('COMPANYIN: the bank in, the link account out', () => {
@@ -81,18 +121,23 @@ describe('the rules', () => {
     expect(pickSwipe([swipe({ id: 1 }), swipe({ id: 2 })], null, OWNER)).toEqual({ ok: false, why: 'several' });
   });
 
-  const pv = { companyId: HOLDER, pvNumber: 'HC-HPV-2611-900', status: 'POSTED', totalSen: 490400, debitAccounts: ['350-0070', '350-0070'] };
+  const pv = { companyId: HOLDER, pvNumber: 'HC-HPV-2611-900', status: 'POSTED', totalSen: 490400, debitAccounts: ['350-0070', '350-0070'], words: '' };
   const theirs = new Map([[HOLDER, '350-0070']]);
   const words = 'Fund Transfer HOUZS CENTURY SDN. BHD. REFUND TO 2990 HC-HPV-2611-900';
+  const never = (): boolean => false;
 
   test("the transfer back: names the linked company's posted voucher, for its total, every line on the account kept for this company", () => {
-    expect(companyTransferOf({ amountSen: 490400, words }, [pv], theirs)).toMatchObject({ ok: true, voucher: { pvNumber: 'HC-HPV-2611-900' } });
-    expect(companyTransferOf({ amountSen: -490400, words }, [pv], theirs)).toMatchObject({ ok: false });
-    expect(companyTransferOf({ amountSen: 490400, words: 'Fund Transfer' }, [pv], theirs)).toMatchObject({ ok: false });
-    expect(companyTransferOf({ amountSen: 490401, words }, [pv], theirs)).toMatchObject({ ok: false });
-    expect(companyTransferOf({ amountSen: 490400, words }, [{ ...pv, status: 'APPROVED' }], theirs)).toMatchObject({ ok: false });
-    expect(companyTransferOf({ amountSen: 490400, words }, [{ ...pv, debitAccounts: ['350-0070', '946-0000'] }], theirs)).toMatchObject({ ok: false });
-    expect(companyTransferOf({ amountSen: 490400, words }, [pv], new Map())).toMatchObject({ ok: false });
+    expect(companyTransferOf({ amountSen: 490400, words }, [pv], theirs, never)).toMatchObject({ ok: true, voucher: { pvNumber: 'HC-HPV-2611-900' } });
+    expect(companyTransferOf({ amountSen: -490400, words }, [pv], theirs, never)).toMatchObject({ ok: false });
+    expect(companyTransferOf({ amountSen: 490400, words: 'Fund Transfer' }, [pv], theirs, never)).toMatchObject({ ok: false });
+    expect(companyTransferOf({ amountSen: 490401, words }, [pv], theirs, never)).toMatchObject({ ok: false });
+    expect(companyTransferOf({ amountSen: 490400, words }, [{ ...pv, status: 'APPROVED' }], theirs, never)).toMatchObject({ ok: false });
+    expect(companyTransferOf({ amountSen: 490400, words }, [{ ...pv, debitAccounts: ['350-0070', '946-0000'] }], theirs, never)).toMatchObject({ ok: false });
+    expect(companyTransferOf({ amountSen: 490400, words }, [pv], new Map(), never)).toMatchObject({ ok: false });
+    const elsewhere = { ...pv, debitAccounts: ['946-0000'] };
+    expect(companyTransferOf({ amountSen: 490400, words }, [elsewhere], theirs, () => true)).toMatchObject({ ok: true, voucher: { pvNumber: 'HC-HPV-2611-900' } });
+    expect(companyTransferOf({ amountSen: 490400, words }, [elsewhere], theirs, never)).toMatchObject({ ok: false });
+    expect(companyTransferOf({ amountSen: 490400, words }, [{ ...elsewhere, status: 'DRAFT' }], theirs, () => true)).toMatchObject({ ok: false });
   });
 });
 
@@ -373,6 +418,73 @@ describe("Houzs's transfer back, on 2990's bank", () => {
     expect(standing(db, 'COMPANYIN', 'COMPANYIN-701')).toBeNull();
     expect(db.acc_bank_statement_lines!.find((l) => l.id === 701)).toMatchObject({ state: 'OPEN', posted_je_no: null });
     expect(balance(db, '350-0110')).toBe(0);
+  });
+
+  const backLater = (db: Record<string, Row[]>) => {
+    db.acc_bank_statements!.push({ id: 51, company_id: OWNER, account_code: '310-0020', period_from: '2026-11-16', period_to: '2026-12-31' });
+    db.payment_vouchers!.push(
+      { id: 'pv905', company_id: HOLDER, pv_number: 'HC-HPV-2611-905', status: 'POSTED', total_sen: 30000, notes: 'REFUND TO 2990 (B-SO-0099)' },
+      { id: 'pv906', company_id: HOLDER, pv_number: 'HC-HPV-2612-906', status: 'POSTED', total_sen: 460400, notes: 'REFUND TO 2990 (B-SO-t1, B-SO-c1, B-SO-c2)' },
+    );
+    db.payment_voucher_lines!.push(
+      { pv_id: 'pv905', company_id: HOLDER, line_no: 1, debit_account_code: '350-0070', amount_sen: 30000, description: 'REFUND TO 2990 (B-SO-0099)' },
+      { pv_id: 'pv906', company_id: HOLDER, line_no: 1, debit_account_code: '946-0000', amount_sen: 460400, description: 'REFUND TO 2990' },
+    );
+    db.acc_bank_statement_lines!.push(
+      { id: 705, statement_id: 51, company_id: OWNER, booked_on: '2026-11-20', amount_sen: 30000, state: 'OPEN', kind: 'OTHER', reference: 'HOUZS CENTURY SDN. BHD. HC-HPV-2611-905 REFUND TO 2990', description: 'Fund Transfer', posted_je_no: null },
+      { id: 706, statement_id: 51, company_id: OWNER, booked_on: '2026-12-04', amount_sen: 460400, state: 'OPEN', kind: 'OTHER', reference: 'HOUZS CENTURY SDN. BHD. HC-HPV-2612-906 REFUND TO 2990', description: 'Fund Transfer', posted_je_no: null },
+    );
+  };
+  const paidBackOf = (rows: Array<{ id: string; paidBack: unknown }>) => rows.map((r) => [r.id, r.paidBack]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  const by906 = { pvNumber: 'HC-HPV-2612-906', on: '2026-12-04' };
+
+  test('one voucher line on another account, paying the payments its remark names less money sent earlier for no payment, books itself and ticks them', async () => {
+    const { sb, db } = harness();
+    backLater(db);
+    await mark(sb, ['t1', 'c1', 'c2']);
+    const got = await bookCompanyTransfers(sb, OWNER, { statementIds: [51] });
+    if (!got.ok) throw new Error(got.reason);
+    expect(got.matched).toBe(2);
+    expect(standing(db, 'COMPANYIN', 'COMPANYIN-706')).toEqual([['310-0020', 460400, 0], ['350-0110', 0, 460400]]);
+    const list = await listMoneyAt(sb, OWNER);
+    if (!list.ok) throw new Error(list.reason);
+    expect(paidBackOf(list.rows)).toEqual([['c1', by906], ['c2', null], ['t1', by906]]);
+    expect(list.holders.map((h) => [h.openSen, h.unmatchedReturns])).toEqual([[777700, []]]);
+    expect(balance(db, '350-0110')).toBe(777700);
+  });
+
+  test('a Record journal naming the voucher counts as the transfer back; reversed, it does not', async () => {
+    const { sb, db } = harness();
+    backLater(db);
+    await mark(sb, ['t1', 'c1', 'c2']);
+    db.acc_bank_statement_lines!.find((l) => l.id === 706)!.state = 'POSTED';
+    expect(await bookCompanyTransfers(sb, OWNER, { statementIds: [51] })).toMatchObject({ ok: true, matched: 1 });
+    db.journal_entries!.push({
+      id: 'je-rj', company_id: OWNER, je_no: '2990-JE-2612-9100', entry_date: '2026-12-04', source_type: 'MANUAL', source_doc_no: null, posted: true, reversed: false,
+      narration: 'HOUZS CENTURY SDN. BHD. HC-HPV-2612-906 REFUND TO 2990 · FUND TRANSFER', total_debit_sen: 460400, total_credit_sen: 460400,
+    });
+    db.journal_entry_lines!.push(
+      { journal_entry_id: 'je-rj', company_id: OWNER, line_no: 1, account_code: '310-0020', debit_sen: 460400, credit_sen: 0 },
+      { journal_entry_id: 'je-rj', company_id: OWNER, line_no: 2, account_code: '350-0110', debit_sen: 0, credit_sen: 460400 },
+    );
+    const ticked = await listMoneyAt(sb, OWNER);
+    if (!ticked.ok) throw new Error(ticked.reason);
+    expect(paidBackOf(ticked.rows)).toEqual([['c1', by906], ['c2', null], ['t1', by906]]);
+    expect(ticked.holders.map((h) => [h.openSen, h.unmatchedReturns])).toEqual([[777700, []]]);
+
+    Object.assign(db.journal_entries!.find((e) => e.id === 'je-rj')!, { reversed: true, reversed_by_je: 'je-rj-rev' });
+    db.journal_entries!.push({
+      id: 'je-rj-rev', company_id: OWNER, je_no: '2990-JE-2612-9101', entry_date: '2026-12-04', source_type: 'MANUAL_REVERSAL', source_doc_no: null, posted: true, reversed: false,
+      reversed_by_je: 'je-rj', narration: 'Reversal of 2990-JE-2612-9100', total_debit_sen: 460400, total_credit_sen: 460400,
+    });
+    db.journal_entry_lines!.push(
+      { journal_entry_id: 'je-rj-rev', company_id: OWNER, line_no: 1, account_code: '310-0020', debit_sen: 0, credit_sen: 460400 },
+      { journal_entry_id: 'je-rj-rev', company_id: OWNER, line_no: 2, account_code: '350-0110', debit_sen: 460400, credit_sen: 0 },
+    );
+    const undone = await listMoneyAt(sb, OWNER);
+    if (!undone.ok) throw new Error(undone.reason);
+    expect(paidBackOf(undone.rows)).toEqual([['c1', null], ['c2', null], ['t1', null]]);
+    expect(undone.holders.map((h) => h.unmatchedReturns.map((l) => [l.pvNumber, l.amountSen]))).toEqual([[['HC-HPV-2611-905', 30000]]]);
   });
 });
 
