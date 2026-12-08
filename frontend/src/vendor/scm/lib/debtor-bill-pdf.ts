@@ -53,8 +53,8 @@ export async function renderDebtorBillInto(doc: JsPdf, autoTable: AutoTable, d: 
 
   let y = drawHeader(doc, {
     docTitle: dn ? 'DEBIT NOTE' : 'INVOICE',
+    docNo: { label: noLabel, value: d.bill.bill_number },
     rightMeta: [
-      { label: noLabel, value: d.bill.bill_number },
       { label: 'Date', value: fmtDocDate(d.bill.bill_date) },
     ],
   });

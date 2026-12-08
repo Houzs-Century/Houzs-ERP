@@ -52,8 +52,8 @@ export async function renderPurchaseInvoiceInto(
 
   let y = drawHeader(doc, {
     docTitle: 'PURCHASE INVOICE',
+    docNo: { label: 'Our PI No', value: header.invoice_number },
     rightMeta: [
-      { label: 'Our PI No', value: header.invoice_number },
       { label: 'Date',      value: fmtDocDate(header.invoice_date) },
     ],
   });

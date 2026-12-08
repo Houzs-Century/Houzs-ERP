@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  DEFAULT_PLAN, DEPARTMENT_ROWS, accountHome, departmentRowLabel, hireLineOf, isDepartmentRow, isTransportRecharge, lineHome, opIncomeOf, opRowOf,
+  DEFAULT_PLAN, DEPARTMENT_ROWS, accountHome, departmentRowLabel, hireLineOf, isDepartmentRow, isSetupDismantleRecharge, isTransportRecharge, lineHome, opIncomeOf, opRowOf,
   parsePlan, payLineOf, payrollAccounts, regionNamed, resolveDept, type DeptAccount,
 } from './department-rows';
 import { salaryAccounts } from './logistics-pnl';
@@ -68,6 +68,17 @@ describe('recharges billed on Other Debtor bills', () => {
     expect(opIncomeOf('RENTAL FOR KELANA JAYA')).toBeNull();
     expect(isTransportRecharge("LOGISTICS CHARGES - SEP'26")).toBe(true);
     expect(isTransportRecharge("OPERATION CHARGES - SEP'26")).toBe(false);
+  });
+
+  test("a fair setup and dismantle charge is Logistics' (owner 2026-12-08: 「放 Setup & dismantle」): both words, either order", () => {
+    for (const s of ["FAIR SETUP & DISMANTLE NOV'2026", "fair setup & dismantle nov'2026", "SET UP AND DISMANTLING - DEC'26", 'DISMANTLE / SET-UP FAIR']) {
+      expect(isSetupDismantleRecharge(s), s).toBe(true);
+      expect(lineHome(undefined, s, { payroll: false, recharge: true }), s).toEqual({ dept: 'logistics' });
+    }
+    for (const s of ["IT SETUP NOV'2026", 'BOOTH SET UP', "DISMANTLE ONLY - NOV'26", null]) {
+      expect(isSetupDismantleRecharge(s), String(s)).toBe(false);
+    }
+    expect(lineHome(undefined, "FAIR SETUP & DISMANTLE NOV'2026", { payroll: false, recharge: false })).toEqual({ dept: 'none' });
   });
 
   test('the warehouse billed back to the companies sharing it is Warehouse income: its rent, helpers and storekeeper', () => {

@@ -49,8 +49,8 @@ export async function renderDeliveryReturnInto(
 
   let y = drawHeader(doc, {
     docTitle: opts?.docTitle ?? 'DELIVERY RETURN',
+    docNo: { label: opts?.docNoLabel ?? 'DR No', value: header.return_number },
     rightMeta: [
-      { label: opts?.docNoLabel ?? 'DR No', value: header.return_number },
       { label: 'Date', value: fmtDocDate(header.return_date) },
     ],
   });

@@ -1,0 +1,78 @@
+import type { MapLatLng } from './delivery-map-model';
+import { windowEndMinutes } from './delivery-stop-status';
+import { slotSortKey } from './fleet-day-cards';
+import { km, LIVE_ETA } from './live-eta';
+
+/** One stop of a lorry's run, in today's run order. `movable`: an open SO stop on the trip with its own stop number. */
+export type PlanStop = MapLatLng & { ref: string; timeRange: string | null; stopNo: number | null; movable: boolean };
+
+/** A run worked out with no map call: straight line x road factor at the live-ETA town speed, a flat stay per stop,
+ *  the lorry waits for a window to open. `late` = stops reached after their window's end. */
+export type RunPlan = { order: string[]; km: number; driveMin: number; late: number; lateRefs: Set<string>; etaMin: Map<string, number>; backMin: number };
+
+/** The run order a suggestion would write: each moved stop's new stop number. */
+export type StopNoChange = { ref: string; stopNo: number };
+
+export type RouteSuggestion = { current: RunPlan; suggested: RunPlan; changes: StopNoChange[] };
+
+/** A suggestion has to save at least this much to be shown: below it the straight-line guess is noise. */
+export const MIN_SAVING_KM = 1;
+
+/** Planned departure when the trip has none: 08:30. */
+export const DEFAULT_DEPART_MIN = 8 * 60 + 30;
+
+const roadKm = (a: MapLatLng, b: MapLatLng): number => km(a, b) * LIVE_ETA.roadFactor;
+const slotOf = (t: string | null): string => `${slotSortKey(t)}|${windowEndMinutes(t) ?? ''}`;
+
+const openAt = (t: string | null): number | null => { const k = slotSortKey(t); return k === Number.MAX_SAFE_INTEGER ? null : k; };
+
+/** Home -> stops in this order -> home. PURE. */
+export function planRun(home: MapLatLng, stops: readonly PlanStop[], departMin: number): RunPlan {
+  let clock = departMin;
+  let from: MapLatLng = home;
+  let dist = 0;
+  const lateRefs = new Set<string>();
+  const etaMin = new Map<string, number>();
+  for (const s of stops) {
+    const leg = roadKm(from, s);
+    dist += leg;
+    const arrive = clock + (leg / LIVE_ETA.avgKmh) * 60;
+    etaMin.set(s.ref, Math.round(arrive));
+    const end = windowEndMinutes(s.timeRange);
+    if (end != null && arrive > end) lateRefs.add(s.ref);
+    clock = Math.max(arrive, openAt(s.timeRange) ?? arrive) + LIVE_ETA.siteMin;
+    from = s;
+  }
+  const back = roadKm(from, home);
+  dist += back;
+  clock += (back / LIVE_ETA.avgKmh) * 60;
+  return { order: stops.map((s) => s.ref), km: dist, driveMin: Math.round((dist / LIVE_ETA.avgKmh) * 60), late: lateRefs.size, lateRefs, etaMin, backMin: Math.round(clock) };
+}
+
+/** A shorter order for the run, or null. Only movable stops move, and only among each other's places inside the same
+ *  delivery slot (same start and end), so the slot order (the office's promise to the customer) and every fixed stop stay where they are.
+ *  A swap is kept only when it cuts distance and makes no stop late that was on time. Each moved stop takes the stop number
+ *  of the place it moves into. PURE. */
+export function suggestRun(home: MapLatLng, stops: readonly PlanStop[], departMin: number): RouteSuggestion | null {
+  const nos = stops.map((s) => s.stopNo);
+  const dup = new Set(nos.filter((n, i) => n != null && nos.indexOf(n) !== i));
+  const can = stops.map((s) => s.movable && s.stopNo != null && !dup.has(s.stopNo));
+  const order = [...stops];
+  const current = planRun(home, stops, departMin);
+  let best = current;
+  for (let improved = true; improved;) {
+    improved = false;
+    for (let i = 0; i < order.length && !improved; i++) {
+      for (let j = i + 1; j < order.length && !improved; j++) {
+        if (!can[i] || !can[j] || slotOf(order[i]!.timeRange) !== slotOf(order[j]!.timeRange)) continue;
+        [order[i], order[j]] = [order[j]!, order[i]!];
+        const next = planRun(home, order, departMin);
+        if (next.km < best.km - 0.01 && [...next.lateRefs].every((r) => current.lateRefs.has(r))) { best = next; improved = true; }
+        else [order[i], order[j]] = [order[j]!, order[i]!];
+      }
+    }
+  }
+  if (current.km - best.km < MIN_SAVING_KM) return null;
+  const changes = order.flatMap((s, i) => (s.ref !== stops[i]!.ref ? [{ ref: s.ref, stopNo: stops[i]!.stopNo! }] : []));
+  return { current, suggested: best, changes };
+}
