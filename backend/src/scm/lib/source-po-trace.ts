@@ -772,7 +772,7 @@ export async function pcReceiveByConsignmentBatch(
     const { data, error } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
       .select('id, receive_number, pc_order_no, received_at, status'), companyId).in(col, batches);
     if (error) {
-      // eslint-disable-next-line no-console
+      // eslint-disable-next-line no-console -- a failed read leaves the chip on its PO, logged for the worker trace
       console.error('[source-po-trace] PC receive read failed:', (error as { message?: unknown }).message ?? error);
       return out;
     }
@@ -783,7 +783,7 @@ export async function pcReceiveByConsignmentBatch(
   const { data: items, error: itemsErr } = await sb.from('purchase_consignment_receive_items')
     .select('pc_receive_id, item_code').in('pc_receive_id', live.map((r) => r.id));
   if (itemsErr) {
-    // eslint-disable-next-line no-console
+    // eslint-disable-next-line no-console -- a failed read leaves the chip on its PO, logged for the worker trace
     console.error('[source-po-trace] PC receive lines read failed:', (itemsErr as { message?: unknown }).message ?? itemsErr);
     return out;
   }
