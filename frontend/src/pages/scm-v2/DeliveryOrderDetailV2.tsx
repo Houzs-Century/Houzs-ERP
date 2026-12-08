@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
+import { DoCrewAssign, type DoCrewSnapshot } from "./DoCrewAssign";
 import { NextStepNote } from "../../components/NextStepNote";
 import {
   doAdvanceBlockReason,
@@ -560,11 +561,19 @@ function DeliveryStatusCard({
 }
 
 
-function DriverSubCard({ header }: { header: DoHeader }) {
+function DriverSubCard({ header }: { header: DoHeader & { id: string; crew?: (DoCrewSnapshot & { helper_1_name?: string | null; helper_2_name?: string | null; lorry_plate?: string | null }) | null } }) {
+  const [editing, setEditing] = useState(false);
+  const canAssign = header.status.toUpperCase() !== "CANCELLED";
+  const helpersText = [header.crew?.helper_1_name, header.crew?.helper_2_name].filter(Boolean).join(", ");
   return (
     <div className="mt-4 rounded-lg border border-border-subtle bg-surface-2 px-4 py-4">
-      <div className="mb-3 font-mono text-[9.5px] font-semibold uppercase tracking-brand text-ink-secondary">
-        Driver
+      <div className="mb-3 flex items-center justify-between font-mono text-[9.5px] font-semibold uppercase tracking-brand text-ink-secondary">
+        <span>Driver</span>
+        {canAssign && !editing && (
+          <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
+            {header.driver_name || header.crew?.lorry_plate ? "Change crew" : "Assign crew"}
+          </Button>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">
         <Field label="Driver name" value={header.driver_name || "Unassigned"} muted={!header.driver_name} />
@@ -575,8 +584,10 @@ function DriverSubCard({ header }: { header: DoHeader }) {
           mono={!!header.driver_phone}
           muted={!header.driver_phone}
         />
-        <Field label="Vehicle" value={header.vehicle || "—"} mono={!!header.vehicle} muted={!header.vehicle} />
+        <Field label="Vehicle" value={header.crew?.lorry_plate || header.vehicle || "—"} mono={!!(header.crew?.lorry_plate || header.vehicle)} muted={!(header.crew?.lorry_plate || header.vehicle)} />
+        <Field label="Helpers" value={helpersText || "—"} muted={!helpersText} />
       </div>
+      {editing && <DoCrewAssign doId={header.id} driverId={header.driver_id} crew={header.crew ?? null} onClose={() => setEditing(false)} />}
     </div>
   );
 }
