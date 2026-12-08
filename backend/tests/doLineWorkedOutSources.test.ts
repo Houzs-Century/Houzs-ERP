@@ -136,9 +136,9 @@ describe('resolveWorkedOutSources', () => {
     };
     const one = await count(1);
     const forty = await count(40);
-    // Measured 2026-11-28: 13 statements for 1 DO and 13 for 40 DOs / 200 lines.
+    // Measured 2026-12-08 (PR #6374 adds one consignment-link read): 14 statements for 1 DO and 14 for 40 DOs / 200 lines.
     expect(forty).toBe(one);
-    expect(forty).toBe(13);
+    expect(forty).toBe(14);
   });
 });
 
@@ -190,9 +190,9 @@ describe('loadPackingDay — PO and Rack of lines with no dispatch stamp', () =>
     const forty = await load(40);
     expect(forty.day.dayDos).toHaveLength(40);
     expect(forty.day.dayDos.flatMap((d) => d.items)).toHaveLength(200);
-    // Measured 2026-11-28: 24 statements for the whole 40-DO / 200-line day (13 of them the resolver), the same as for 5 DOs.
+    // Measured 2026-12-08 (PR #6374): 25 statements for the whole 40-DO / 200-line day (14 of them the resolver), the same as for 5 DOs.
     expect(forty.calls.length).toBe(five.calls.length);
-    expect(forty.calls.length).toBe(24);
+    expect(forty.calls.length).toBe(25);
   });
 });
 
