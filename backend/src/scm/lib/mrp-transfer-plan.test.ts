@@ -262,6 +262,15 @@ describe('approve: re-checked server-side', () => {
     expect(r3.ok).toBe(false);
   });
 
+  it('an operator-lowered qty moves exactly that many; a raised one is checked against the fresh free stock', () => {
+    const lots = () => [lot({ lotId: 'a', warehouseId: 'KL', free: 3 })];
+    const low = planApproval(ctx(lots()), { ...base, moves: [{ suggestionId: 'row', fromWarehouseId: 'KL', qty: 1 }] });
+    expect(low.ok && low.routes.map((x) => x.lines.map((l) => l.qty))).toEqual([[1]]);
+    const twice = planApproval(ctx(lots()), { ...base, moves: [{ suggestionId: 'row', fromWarehouseId: 'KL', qty: 2 }, { suggestionId: 'row', fromWarehouseId: 'KL', qty: 2 }] });
+    expect(!twice.ok && twice.problems[0]).toMatch(/KL has 1 free to move now, not 2/);
+    expect(typeof parseApprove({ moves: [{ suggestionId: 'row', fromWarehouseId: 'KL', qty: -3 }] })).toBe('string');
+  });
+
   it('refuses a source that is not a selling location', () => {
     const r = planApproval(ctx([lot({ lotId: 'a', warehouseId: 'SVC', free: 9 })]), { ...base, moves: [{ suggestionId: 'row', fromWarehouseId: 'SVC', qty: 1 }] });
     expect(r.ok).toBe(false);

@@ -20,7 +20,7 @@
 // The per-line supplier pick is saved on the server (GET/PUT /mrp-supplier-picks).
 // ----------------------------------------------------------------------------
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useSearchParams } from 'react-router-dom';
 import { RefreshCw, ShoppingCart, CalendarRange, Clock, Download, ArrowLeftRight } from 'lucide-react';
@@ -54,9 +54,9 @@ import styles from './Mrp.module.css';
 import { useMrpTransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
 import { qtyLeftToOrder } from '../../vendor/shared/mrp-transfer-cover';
 import {
-  NO_PICKS, coverBySoItem, moveKey, sofaSuggestionsFor, suggestionForSku, transferSummary, warehouseOnlyTransfers, type TransferPicks,
+  NO_PICKS, coverBySoItem, hiddenDisplayAdvice, lineAdviceBySoItem, moveKey, skuAdvice, sofaAdvice, sofaSuggestionsFor, suggestionForSku, transferSummary, warehouseOnlyTransfers, type TransferPicks,
 } from './mrp-transfer';
-import { SkuTransferPanel, SofaTransferPanel, TransferCell } from './MrpTransferPanel';
+import { SkuTransferPanel, SofaTransferPanel, TransferAdviceChips, TransferCell } from './MrpTransferPanel';
 import { MrpTransferDialog } from './MrpTransferDialog';
 import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
@@ -147,6 +147,12 @@ export const Mrp = () => {
   const [view, setView] = useState<View>('sofa');
   const [warehouseId, setWarehouseId] = useState<string>('all');
   const [expandedModels, setExpandedModels] = useState<Set<string>>(new Set());
+  const [scrollToPanel, setScrollToPanel] = useState<string | null>(null);
+  useEffect(() => {
+    if (!scrollToPanel) return;
+    document.querySelector(`[data-testid="transfer-panel-${CSS.escape(scrollToPanel)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setScrollToPanel(null);
+  }, [scrollToPanel]);
   const [expandedVariants, setExpandedVariants] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [poMode, setPoMode] = useState<'combined' | 'per-so'>('combined');
@@ -214,6 +220,7 @@ export const Mrp = () => {
   const holdSoDocNos = data?.holdSoDocNos ?? NO_HOLD_SOS;
   const views = mrpViews(data?.categories);
   const regenerate = useRegenerateMrp();
+  const refreshing = regenerate.isPending || q.isFetching;
   const recalculatePlan = () => {
     if (data?.stored) regenerate.mutate(undefined, { onSettled: () => { void q.refetch(); } });
     else void q.refetch();
@@ -584,12 +591,37 @@ export const Mrp = () => {
      the leading `select` column keeps the parent indeterminate state and the
      select-all; the per-line checkboxes sit in the same column on the lines. */
   const isSofa = view === 'sofa';
+  /* Advice chips in the row itself (owner 2026-12-08): the Transfer column sits
+     right of Shortage, off screen on a normal width, so nobody saw it. */
+  const shownAdvice = (g: ModelGroup) => (!transfers ? []
+    : isSofa
+      ? sofaSuggestionsFor(transfers, g.warehouseId, g.itemCode).flatMap((s) => sofaAdvice(s, transferPicks) ?? [])
+      : g.variants.flatMap((v) => suggestionForSku(transfers, v) ?? []).flatMap((s) => skuAdvice(s, transferPicks) ?? []));
+  const hiddenAdvice = (g: ModelGroup) => (transferFromAll || isSofa ? []
+    : g.variants.flatMap((v) => suggestionForSku(allTransfers, v) ?? []).flatMap((s) => hiddenDisplayAdvice(s) ?? []));
+  const rowAdvice = (g: ModelGroup) => { const a = shownAdvice(g); return a.length > 0 ? a : hiddenAdvice(g); };
+  const openRowAdvice = (g: ModelGroup, suggestionId: string) => {
+    if (shownAdvice(g).length === 0) setTransferFromAll(true);
+    openTransferPanel(g.groupKey, suggestionId);
+  };
+  const lineAdvice = lineAdviceBySoItem(transfers, transferPicks);
+  const adviceGroup = new Map<string, string>();
+  for (const g of displayModels) for (const a of rowAdvice(g)) adviceGroup.set(a.suggestionId, g.groupKey);
+  const openTransferPanel = (groupKey: string, suggestionId: string) => {
+    setExpandedModels((prev) => new Set(prev).add(groupKey));
+    setScrollToPanel(suggestionId);
+  };
   const lineControls: MrpLineControls = {
     selected,
     onToggleLine: toggleSelectLine,
     onSetLinesSelected: setLinesSelected,
     lineSupplier,
     onLineSupplierChange: setLineSupplierId,
+    lineAdvice: (soItemId) => {
+      const a = lineAdvice.get(soItemId);
+      const g = a ? adviceGroup.get(a.suggestionId) : undefined;
+      return a && g ? <TransferAdviceChips advice={[a]} onOpen={(id) => openTransferPanel(g, id)} /> : null;
+    },
   };
   const columns: Column<ModelGroup>[] = [
     {
@@ -675,6 +707,7 @@ export const Mrp = () => {
             {view === 'bedframe'
               ? (g.variants[0]?.variantLabel ? <span className={styles.variantTag}>{g.variants[0]!.variantLabel}</span> : null)
               : (named ? <span className={styles.countTag}>{count} variant{count === 1 ? '' : 's'}</span> : null)}
+            <TransferAdviceChips advice={rowAdvice(g)} onOpen={(id) => openRowAdvice(g, id)} />
           </span>
         );
       },
@@ -798,12 +831,9 @@ export const Mrp = () => {
             <div className="inline-flex items-center gap-1.5" role="group" aria-label="Table utilities">
               <button type="button" className={TOOLBAR_BTN} onClick={collapseAll}>Collapse</button>
               <button type="button" className={TOOLBAR_BTN} onClick={expandAll}>Expand</button>
-              <button type="button" className={TOOLBAR_BTN} onClick={() => void q.refetch()} disabled={q.isFetching}>
-                <RefreshCw {...ICON} className={q.isFetching ? 'animate-spin' : undefined} /> Refresh
-              </button>
-              <button type="button" className={TOOLBAR_BTN} onClick={() => regenerate.mutate()} disabled={regenerate.isPending}
-                title="Recompute the MRP plan from current stock, orders and deliveries, and save it">
-                <RefreshCw {...ICON} className={regenerate.isPending ? 'animate-spin' : undefined} /> {regenerate.isPending ? 'Regenerating…' : 'Regenerate'}
+              <button type="button" className={TOOLBAR_BTN} onClick={recalculatePlan} disabled={refreshing}
+                title="Recompute the MRP plan from current stock, orders and deliveries, then reload it">
+                <RefreshCw {...ICON} className={refreshing ? 'animate-spin' : undefined} /> {refreshing ? 'Refreshing…' : 'Refresh'}
               </button>
               {data?.stored && data.computedAt && (
                 <span className="inline-flex items-center gap-1 text-xs opacity-70" title="When this plan was last calculated">
@@ -1095,6 +1125,8 @@ export const Mrp = () => {
           picks={transferPicks}
           proceedBefore={shortCountBeforeTransfer}
           proceedAfter={shortCount}
+          onMove={setMove}
+          onSofaOn={setSofaOn}
           onClose={() => setShowTransfer(false)}
           onDone={() => { setTransferPicks(NO_PICKS); recalculatePlan(); void transferQ.refetch(); }}
         />
