@@ -587,7 +587,6 @@ export async function renderDeliveryOrderInto(
   if (photoImages.size > 0) {
     const photoRes = drawItemPhotosBlock(doc, photoGroups, photoImages, {
       margin: M,
-    top: M,
       contentW: CONTENT_W,
       startY: finalY + 6,
       pageBottom: DO_PHOTOS_PAGE_BOTTOM,
