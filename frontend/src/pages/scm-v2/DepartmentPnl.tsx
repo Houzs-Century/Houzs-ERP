@@ -32,12 +32,12 @@ import { monthEnd, monthStart } from '../../lib/dateRangePresets';
 import { fmtDateOrDash } from '../../../../shared/src/vendor/shared/format';
 import { monthlyDepth } from '../../vendor/scm/lib/report-monthly';
 import {
-  useDepartmentPlan, useDepartmentView, useDepartmentsAll, useDepartmentsOperation, useSaveDepartmentRate,
+  useDepartmentPlan, useDepartmentView, useDepartmentsAll, useDepartmentsAllFor, useDepartmentsOperation, useSaveDepartmentRate,
   type DepartmentPlan, type DepartmentView, type DepartmentsOperation, type DeptBasis, type DeptBlock, type DeptNode, type DeptViewKind,
   type GaTeams, type OpLine, type OpRegion, type RateKey,
 } from '../../vendor/scm/lib/department-queries';
 import type { Level } from './ReportLayoutTree';
-import { AllView } from './DepartmentPnlAll';
+import { AllView, type AllMonth } from './DepartmentPnlAll';
 import { PnLTab } from './Reports';
 import { DeptLinesPanel, DrillPanel } from './DepartmentPnlLines';
 import { RatePanel, opDrillRow, opLedger, regionNameOf } from './DepartmentPnlUnits';
@@ -48,13 +48,13 @@ import {
   ReportExports, ReportHeaderActions, ReportMessage, ReportSwitch, ReportTiles, ReportTool, ReportToolbar, Segmented, useReportSubtitle,
   type ReportTile,
 } from './reports/reportParts';
-import { monthName } from './reports/statementColumns';
+import { monthColumns as statementMonths, monthName, monthsSpanned } from './reports/statementColumns';
 import { ESTIMATE_NOTE, deptEstimateText, estimateCells, standInCells } from './reports/pnlEstimates';
 import { CodesSwitch, LevelTool, useShowCodes } from './reports/statementTools';
 import { nameWithoutCode } from '../../vendor/scm/lib/report-layout';
 import { useReportRange } from './reports/useReportRange';
 import { gridSheet, pctOf } from './logisticsColumns';
-import { allLines, isAllLaidOut } from './departmentPnlAllLines';
+import { ALL_TOTAL, allLines, allLinesBy, isAllLaidOut } from './departmentPnlAllLines';
 import { BASIS_WORDS, MODES, datesOf, monthColumns, newestFirst, pctText, rateText, scopeOf, short, spanText, whole, withEstimateMeta, type Mode } from './departmentPnlParts';
 import s from './Logistics.module.css';
 
@@ -123,10 +123,21 @@ function DepartmentPages({ plan, current, basis, picker }: {
   useReportSubtitle(`${period}${partMonths ? ' · whole months' : ''} · ${BASIS_WORDS[basis].name}${current ? ` · ${current.label}` : ''} · RM`);
 
   const all = useDepartmentsAll(basis, from, to, kind === 'all');
+  const allMonths = useMemo(() => (kind === 'all' && mode === 'months' ? statementMonths(to, monthsSpanned(from, to), r.today, false) : []), [kind, mode, from, to, r.today]);
+  const eachMonth = useDepartmentsAllFor(basis, allMonths.length > 1 ? allMonths : [], allMonths.length > 1);
+  const months = useMemo((): AllMonth[] | null => {
+    const reads = allMonths.length === 1 ? [all.data] : eachMonth.complete ? eachMonth.data : null;
+    if (allMonths.length === 0 || !reads || !reads.every((d) => d != null && isAllLaidOut(d))) return null;
+    return allMonths.map((column, i) => ({ column, p: reads[i]! }));
+  }, [allMonths, all.data, eachMonth.complete, eachMonth.data]);
   const dept = useDepartmentView(current?.value ?? '', basis, from, to, page);
   const op = useDepartmentsOperation(from, to, sheetView);
   const q = kind === 'all' ? all : sheetView ? op : page ? dept : plan;
-  const laid = useMemo(() => (all.data && isAllLaidOut(all.data) ? allLines(all.data) : null), [all.data]);
+  const laid = useMemo(() => {
+    if (!all.data || !isAllLaidOut(all.data)) return null;
+    return months ? allLinesBy([{ key: ALL_TOTAL, p: all.data }, ...months.map((m) => ({ key: m.column.key, p: m.p }))]) : allLines(all.data);
+  }, [all.data, months]);
+  const monthsPending = allMonths.length > 1 && !eachMonth.complete && eachMonth.error == null;
   const deptReady = dept.data != null && Array.isArray(dept.data.between);
 
   return (
@@ -136,7 +147,7 @@ function DepartmentPages({ plan, current, basis, picker }: {
         {picker}
         {kind === 'operation' && <ReportTool label="View"><Segmented options={OP_VIEWS} value={sheetView ? 'sheet' : 'pnl'} onChange={(v) => setParam('dop', v === 'pnl' ? null : v)} label="Operation P&L or its sheet" /></ReportTool>}
         {kind === 'all' && laid && <LevelTool depth={monthlyDepth(laid.lines)} level={level} onLevel={setLevel} />}
-        {kind != null && kind !== 'all' && <ReportTool label="Show"><Segmented options={MODES} value={mode} onChange={(v) => setParam('dm', v === 'single' ? null : v)} label="Whole range or by month" /></ReportTool>}
+        {kind != null && <ReportTool label="Show"><Segmented options={MODES} value={mode} onChange={(v) => setParam('dm', v === 'single' ? null : v)} label="Whole range or by month" /></ReportTool>}
         {kind != null && <ReportSwitch on={showPct} onChange={(v) => setParam('dpct', v ? null : '0')}>{sheetView ? '% of DO' : kind === 'all' ? '% beside' : '% of sales'}</ReportSwitch>}
         {sheetView && mode === 'months' && <ReportSwitch on={split} onChange={(v) => setParam('dsplit', v ? '1' : null)}>Split each month by region</ReportSwitch>}
         {(kind === 'all' || page) && <CodesSwitch on={showCodes} onChange={setShowCodes} />}
@@ -146,7 +157,9 @@ function DepartmentPages({ plan, current, basis, picker }: {
       {q.isError && <ReportMessage tone="error">The report could not be read — {q.error instanceof Error ? q.error.message : String(q.error)}</ReportMessage>}
       {q.isLoading && <ReportTiles tiles={['Income', 'Expenses', 'Result'].map((label) => ({ key: label, label, value: '' }))} label="Department totals" pending />}
       {((kind === 'all' && all.data && !laid) || (page && dept.data && !deptReady)) && <ReportMessage>{UPDATING}</ReportMessage>}
-      {kind === 'all' && all.data && laid && <AllView p={all.data} laid={laid} level={level} showPct={showPct} showCodes={showCodes} period={period} />}
+      {kind === 'all' && laid && monthsPending && <ReportMessage>Reading the months one by one — their columns come in once every month is read.</ReportMessage>}
+      {kind === 'all' && eachMonth.error != null && <ReportMessage tone="error">A month could not be read — {eachMonth.error instanceof Error ? eachMonth.error.message : String(eachMonth.error)}</ReportMessage>}
+      {kind === 'all' && all.data && laid && <AllView p={all.data} months={months} laid={laid} level={level} showPct={showPct} showCodes={showCodes} period={period} />}
       {page && deptReady && <DeptView p={dept.data!} mode={mode} showPct={showPct} showCodes={showCodes} period={period} />}
       {sheetView && op.data && <OperationView p={op.data} mode={mode} split={split} showPct={showPct} period={period} />}
     </>

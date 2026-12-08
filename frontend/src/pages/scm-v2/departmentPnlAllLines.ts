@@ -75,3 +75,31 @@ export function allLines(p: DepartmentsAll): AllLaidOut {
   fixed('net:net', 'NET PROFIT', 'net', totalOf('netProfitSen'));
   return { lines, of };
 }
+
+/** All by month (owner 2026-12-08: 「为什么all department 没有by month?」): each read's Total in a
+    column of its own — the range's, then each month's — every line any read has, in the place the
+    first read to have it gives it (an account that nets to nothing over the range still shows in
+    its months); each % is of its own column's sales. */
+export function allLinesBy(reads: ReadonlyArray<{ key: string; p: DepartmentsAll }>): AllLaidOut {
+  const lines: MonthlyLine[] = [];
+  const at = new Map<string, MonthlyLine>();
+  const of = new Map<string, AllLineOf>();
+  for (const { key, p } of reads) {
+    const laid = allLines(p);
+    let prev: string | null = null;
+    for (const l of laid.lines) {
+      let line = at.get(l.id);
+      if (!line) {
+        line = { ...l, cells: {} };
+        at.set(l.id, line);
+        const after = prev === null ? -1 : lines.findIndex((x) => x.id === prev);
+        lines.splice(after + 1, 0, line);
+      }
+      const cell = l.cells[ALL_TOTAL];
+      if (cell) line.cells[key] = cell;
+      prev = l.id;
+    }
+    for (const [id, o] of laid.of) if (!of.has(id)) of.set(id, o);
+  }
+  return { lines, of };
+}

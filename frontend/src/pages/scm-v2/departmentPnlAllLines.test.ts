@@ -5,12 +5,14 @@
      • the same product group under sales and under cost of sales are two lines, not one;
      • the Total's figure alone in each line, no department's; the charges between departments come
        out even in the Total, so they are no line of it;
-     • PROFIT BEFORE TAX and Taxation only when something is taxed. */
+     • PROFIT BEFORE TAX and Taxation only when something is taxed;
+     • by month (owner 2026-12-08: 「为什么all department 没有by month?」): each read's Total in a column of
+       its own, each % of its own column's sales, a line only some months hold placed where they put it. */
 
 import { describe, expect, test } from 'vitest';
 import type { DepartmentsAll, DeptNode } from '../../vendor/scm/lib/department-queries';
 import fixture from './DepartmentPnl.fixture.json';
-import { allLines, isAllLaidOut } from './departmentPnlAllLines';
+import { allLines, allLinesBy, isAllLaidOut } from './departmentPnlAllLines';
 
 const actual = fixture.allActual as unknown as DepartmentsAll;
 const performance = fixture.all as unknown as DepartmentsAll;
@@ -59,5 +61,42 @@ describe('allLines', () => {
   test("an older server's reply is not All's shape", () => {
     expect(isAllLaidOut(actual)).toBe(true);
     expect(isAllLaidOut({ departments: [] } as unknown as DepartmentsAll)).toBe(false);
+  });
+});
+
+describe('allLinesBy', () => {
+  const account = (id: string, label: string, sen: number): DeptNode => ({ kind: 'account', id, key: id, label, amountSen: sen, pct: null, cells: { exhibition: sen, total: sen }, children: [] });
+  const read = (salesSen: number, expenses: DeptNode[]): DepartmentsAll => {
+    const expensesSen = expenses.reduce((t, n) => t + n.amountSen, 0);
+    return {
+      ...performance,
+      blocks: { tradingIncome: [account('order:bedframe', 'Bedframe', salesSen)], costOfSales: [], otherIncome: [], expenses, taxation: [] },
+      totals: { total: { tradingIncomeSen: salesSen, costOfSalesSen: 0, grossProfitSen: salesSen, otherIncomeSen: 0, expensesSen, betweenSen: 0, profitBeforeTaxSen: salesSen - expensesSen, taxationSen: 0, netProfitSen: salesSen - expensesSen } },
+    };
+  };
+  const booth = (sen: number) => account('acc:900-B003', '900-B003 · BOOTH SET UP', sen);
+  const fix = (sen: number) => account('acc:900-Z001', '900-Z001 · ADJUSTMENT', sen);
+  const range = read(3_000_000, [booth(900_000)]);
+  const oct = read(2_000_000, [booth(900_000), fix(-10_000)]);
+  const sep = read(1_000_000, [fix(10_000)]);
+  const laid = allLinesBy([{ key: 'total', p: range }, { key: '2026-10', p: oct }, { key: '2026-09', p: sep }]);
+  const cellsOf = (id: string) => laid.lines.find((l) => l.id === id)!.cells;
+
+  test("each read's Total in a column of its own; each % is of its own column's sales", () => {
+    expect(cellsOf('tradingIncome|order:bedframe')).toEqual({
+      total: { amountSen: 3_000_000, pct: 100 }, '2026-10': { amountSen: 2_000_000, pct: 100 }, '2026-09': { amountSen: 1_000_000, pct: 100 },
+    });
+    expect(cellsOf('expenses|acc:900-B003')).toEqual({ total: { amountSen: 900_000, pct: 30 }, '2026-10': { amountSen: 900_000, pct: 45 } });
+    expect(cellsOf('net:net')).toEqual({
+      total: { amountSen: 2_100_000, pct: 70 }, '2026-10': { amountSen: 1_110_000, pct: 55.5 }, '2026-09': { amountSen: 990_000, pct: 99 },
+    });
+  });
+
+  test('a line that nets to nothing over the range still shows in its months, where its first month puts it', () => {
+    expect(cellsOf('expenses|acc:900-Z001')).toEqual({ '2026-10': { amountSen: -10_000, pct: -0.5 }, '2026-09': { amountSen: 10_000, pct: 1 } });
+    const ids = laid.lines.map((l) => l.id);
+    expect(ids.slice(ids.indexOf('blk:expenses'), ids.indexOf('tot:expenses') + 1)).toEqual(['blk:expenses', 'expenses|acc:900-B003', 'expenses|acc:900-Z001', 'tot:expenses']);
+    expect(ids.filter((id) => id === 'expenses|acc:900-Z001')).toHaveLength(1);
+    expect(laid.of.get('expenses|acc:900-Z001')).toEqual({ block: 'expenses', keys: ['acc:900-Z001'] });
   });
 });

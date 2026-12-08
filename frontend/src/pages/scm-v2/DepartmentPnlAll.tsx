@@ -1,11 +1,12 @@
 // ----------------------------------------------------------------------------
 // DepartmentPnlAll — All departments on the orders (Performance; in Actual, All is
 // the company P&L page itself, Reports.tsx PnLTab): the company's P&L, the Total only
-// (owner 2026-12-04: 「all department 我只想看total，不要显示每个department的」) — the
-// P&L's own table, its rows and tree, the Codes switch, the levels, blank empty cells,
-// no repeated Total, the estimates shaded — the departments added up, so the charges
-// between them come out even and show nowhere. On orders the Total has no lines of
-// its own: a department's own page opens the lines behind its figures.
+// (owner 2026-12-04: 「all department 我只想看total，不要显示每个department的」) — by
+// month, the Total then each month's own (owner 2026-12-08: 「为什么all department 没有by
+// month?」) — the P&L's own table, its rows and tree, the Codes switch, the levels, blank
+// empty cells, no repeated Total, the estimates shaded — the departments added up, so the
+// charges between them come out even and show nowhere. On orders the Total has no lines
+// of its own: a department's own page opens the lines behind its figures.
 // ----------------------------------------------------------------------------
 
 import { useMemo, type ReactNode } from 'react';
@@ -42,14 +43,19 @@ function TotalOnOrders({ title, orders, onClose }: { title: string; orders: bool
   );
 }
 
-export function AllView({ p, laid, level, showPct, showCodes, period }: {
-  p: DepartmentsAll; laid: AllLaidOut; level: Level; showPct: boolean; showCodes: boolean; period: string;
+/** A month's column and the read its figures come from (By month). */
+export type AllMonth = { column: StatementColumn; p: DepartmentsAll };
+
+export function AllView({ p, months, laid, level, showPct, showCodes, period }: {
+  p: DepartmentsAll; months: readonly AllMonth[] | null; laid: AllLaidOut; level: Level; showPct: boolean; showCodes: boolean; period: string;
 }) {
   const tree = useReportTree(level);
   const words = BASIS_WORDS[p.basis];
   const columns = useMemo<StatementColumn[]>(() => [
     { key: ALL_TOTAL, label: 'Total', sub: p.basis === 'actual' ? 'the books' : 'departments added up', kind: 'total', from: p.from, to: p.to, pct: true },
-  ], [p]);
+    ...(months ?? []).map((m) => m.column),
+  ], [p, months]);
+  const readOf = (column: StatementColumn): DepartmentsAll | null => (column.key === ALL_TOTAL ? p : months?.find((m) => m.column.key === column.key)?.p ?? null);
   const shown = linesVisible(laid.lines, level, tree.open);
   const span = spanText(p.months);
 
@@ -63,19 +69,20 @@ export function AllView({ p, laid, level, showPct, showCodes, period }: {
     }
     return (
       <Opened colSpan={colSpan}>
-        <DeptLinesPanel title={l.label} sub={`${column?.label ?? 'Total'} · ${span}`} onClose={close}
-          ask={{ view: 'all', basis: p.basis, d: 'all', block: at.block, from: p.from, to: p.to, keys: at.keys }} />
+        <DeptLinesPanel title={l.label} sub={column && column.key !== ALL_TOTAL ? column.label : `Total · ${span}`} onClose={close}
+          ask={{ view: 'all', basis: p.basis, d: 'all', block: at.block, from: column?.from ?? p.from, to: column?.to ?? p.to, keys: at.keys }} />
       </Opened>
     );
   };
-  const estimateOf = (l: StatementLine): string | null => {
+  const estimateOf = (l: StatementLine, column: StatementColumn): string | null => {
     const at = laid.of.get(l.id);
-    if (l.kind !== 'row' || !at) return null;
-    const byMonth = p.estimated[ALL_TOTAL]?.[at.keys[0]!];
+    const read = readOf(column);
+    if (l.kind !== 'row' || !at || !read) return null;
+    const byMonth = read.estimated[ALL_TOTAL]?.[at.keys[0]!];
     if (!byMonth) return null;
-    const parts = p.months.map((ym) => ({ ym, sen: byMonth[ym] ?? 0 }));
-    if (p.commissionStandIn?.code === at.keys[0]) return standInText(parts);
-    const release = p.releaseEstimate;
+    const parts = read.months.map((ym) => ({ ym, sen: byMonth[ym] ?? 0 }));
+    if (read.commissionStandIn?.code === at.keys[0]) return standInText(parts);
+    const release = read.releaseEstimate;
     return release && release.code === at.keys[0] ? releaseText(parts, release.standIn) : deptEstimateText(parts);
   };
   const noteAfter = (l: StatementLine) => (l.id === 'tot:costOfSales' && p.basis === 'actual' && p.stock.closingProvisional ? (
@@ -91,7 +98,7 @@ export function AllView({ p, laid, level, showPct, showCodes, period }: {
     { key: 'gross', label: 'Gross profit', value: whole(gross), sub: `${pctText(gross, sales)} of sales` },
     { key: 'net', label: 'Net profit', value: whole(net), tone: net < 0 ? 'late' : 'good', sub: `${pctText(net, sales)} of sales` },
   ];
-  const anyEstimate = Object.keys(p.estimated).length > 0;
+  const anyEstimate = [p, ...(months ?? []).map((m) => m.p)].some((r) => Object.keys(r.estimated).length > 0);
   const title = `Department P&L · all departments · ${words.name}`;
   const sheet = (): ReportSheet => withEstimateMeta({
     title,
@@ -129,8 +136,8 @@ export function AllView({ p, laid, level, showPct, showCodes, period }: {
         renderLines={renderLines}
         noteAfter={noteAfter}
         estimateOf={estimateOf}
-        note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}${note} Each % is of the company's sales. Pick a department above for its own P&L month by month and the lines behind its figures.`}
-        drillKey={`${p.basis}|${p.from}|${p.to}`}
+        note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}${note} Each % is of the company's sales in its column. Pick a department above for the lines behind its figures.`}
+        drillKey={`${p.basis}|${p.from}|${p.to}|${months ? 'months' : 'single'}`}
         ariaLabel="Department P&L, all departments"
       />
     </>

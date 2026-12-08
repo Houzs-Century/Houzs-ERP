@@ -11,7 +11,8 @@
      • Performance: All departments the company's accounts on its tree, the Total only —
        the departments added up, no department's column, no charges between them; the
        levels and the Codes switch; the % of the company's sales beside; its figures open
-       no lines (a department's own page does);
+       no lines (a department's own page does); by month (owner 2026-12-08: 「为什么all
+       department 没有by month?」) the Total, then each month's own read, the newest leftmost;
      • a figure opens the lines behind it under its line (owner 2026-11-20: 「我希望这里点开
        也能看」); a charge its months at the rate; on orders the selling department's
        sales and cost open no lines;
@@ -152,6 +153,41 @@ describe('All departments', () => {
     fireEvent.click(within(table).getAllByRole('button', { name: 'Lines of Bedframe' })[0]!);
     expect(await screen.findByText(/These are the sales orders’ own figures, by product group/)).toBeTruthy();
     expect(linesAsked()).toEqual([]);
+  });
+
+  test('by month: the Total, then each month from its own read, the newest leftmost; each estimate in its own month', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    const OCT_BOOTH = { '900-B003': { '2026-10': 450_000 } };
+    const monthOf = (ym: string, f: number, estimated: Record<string, unknown>) => {
+      const scale = (n: { amountSen: number; cells: Record<string, number>; children: unknown[] }): unknown => ({
+        ...n, amountSen: Math.round(n.amountSen * f), cells: Object.fromEntries(Object.entries(n.cells).map(([k, v]) => [k, Math.round(v * f)])),
+        children: n.children.map((c) => scale(c as typeof n)),
+      });
+      const blocks = Object.fromEntries(Object.entries(fixture.all.blocks).map(([k, nodes]) => [k, (nodes as Parameters<typeof scale>[0][]).map(scale)]));
+      const totals = Object.fromEntries(Object.entries(fixture.all.totals).map(([k, t]) => [k, Object.fromEntries(Object.entries(t).map(([f2, v]) => [f2, Math.round(v * f)]))]));
+      return { ...fixture.all, from: `${ym}-01`, to: ym === '2026-09' ? '2026-09-30' : '2026-10-31', months: [ym], blocks, totals, estimated };
+    };
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/acc-events/departments/all?dbasis=performance&from=2026-10-01&to=2026-10-31') return monthOf('2026-10', 0.6, { exhibition: OCT_BOOTH, total: OCT_BOOTH });
+      if (path === '/acc-events/departments/all?dbasis=performance&from=2026-09-01&to=2026-09-30') return monthOf('2026-09', 0.4, {});
+      if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return { ...fixture.all, estimated: { exhibition: OCT_BOOTH, total: OCT_BOOTH } };
+      return base(path, init);
+    });
+    try {
+      draw('&dbasis=performance&dpct=0&dm=months');
+      const table = await screen.findByRole('table', { name: ALL });
+      await waitFor(() => expect(heads(table)).toEqual(['Account', 'Totaldepartments added up', 'Oct 2026', 'Sep 2026']));
+      expect(figures(table, 'BOOTH SET UP')).toEqual(['8,500.00', '5,100.00', '3,400.00']);
+      expect(figures(table, 'NET PROFIT')).toEqual(['(3,375.00)', '(2,025.00)', '(1,350.00)']);
+      const shadedAt = within(rowOf(table, 'BOOTH SET UP')).getAllByRole('cell').flatMap((td, i) => (td.hasAttribute('data-estimate') ? [i] : []));
+      expect(shadedAt).toEqual([0, 1]);
+      expect(within(screen.getByRole('group', { name: 'Whole range or by month' })).getByRole('button', { name: 'By month' }).getAttribute('aria-pressed')).toBe('true');
+      expect(read('/acc-events/departments/all?dbasis=performance&from=2026-09-01&to=2026-10-31')).toBe(true);
+      fireEvent.click(within(screen.getByRole('group', { name: 'Whole range or by month' })).getByRole('button', { name: 'Whole range' }));
+      await waitFor(() => expect(heads(table)).toEqual(['Account', 'Totaldepartments added up']));
+    } finally {
+      fetchMock.mockImplementation(base);
+    }
   });
 
   test("the levels fold the categories; Codes puts each account's code before its name", async () => {
