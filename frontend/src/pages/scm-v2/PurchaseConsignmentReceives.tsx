@@ -3,7 +3,12 @@ import { pcReceiveRowMenu } from './row-menus';
 import { usePrintDocument } from '../../components/scm-v2/PrintChainProvider';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Edit3, Undo2, Receipt } from 'lucide-react';
+import { Plus, Edit3, Undo2, Receipt, Printer, ArrowRightLeft, ClipboardList, Users } from 'lucide-react';
+import { PrintPreviewBatchModal, usePrintPreview } from '../../components/scm-v2/PrintPreviewModal';
+import { useChoice } from '../../vendor/scm/components/ChoiceDialog';
+import { todayMyt } from '../../vendor/scm/lib/dates';
+import { printPcReceives } from '../../lib/pcReceiveBatchPrint';
+import type { PdfAction } from '../../vendor/scm/lib/pdf-common';
 import { Button } from '@2990s/design-system';
 import { Button as DrawerButton } from '../../components/Button';
 import {
@@ -24,7 +29,7 @@ import { fmtDateOrDash, buildVariantSummary, fmtMoneySen, fmtQty, fmtSen } from 
 import styles from './Suppliers.module.css';
 import { PageHeader } from '../../components/Layout';
 import { FilterPills } from '../../components/FilterPills';
-import { convertToLink, transferFromColumnLabel, transferToLabel } from "../../lib/convertScope";
+import { convertToLink, transferFromColumnLabel, transferFromLabel, transferToLabel } from "../../lib/convertScope";
 import { cancelledDocNoClass, cancelledRowClass } from '../../lib/scm';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
@@ -434,6 +439,30 @@ export const PurchaseConsignmentReceives = () => {
     canCancel: (g) => g.status === 'POSTED' && !g.has_children,
   });
   const pickedPosted = rows.filter((g) => selectedIds.has(g.id) && g.status === 'POSTED');
+  const askChoice = useChoice();
+  const [printingDocs, setPrintingDocs] = useState(false);
+  const deliverSelected = async (action: PdfAction) => {
+    const chosen = rows.filter((g) => selectedIds.has(g.id));
+    if (printingDocs || chosen.length === 0) return;
+    const how = chosen.length === 1 || action !== 'save' ? 'one' : await askChoice({
+      title: `Print ${chosen.length} purchase consignment receives`,
+      options: [
+        { value: 'one', label: 'One combined PDF' },
+        { value: 'many', label: 'Separate files', detail: 'One PDF per document' },
+      ],
+    });
+    if (how == null) return;
+    setPrintingDocs(true);
+    try {
+      await printPcReceives(chosen, action, how === 'many' ? 'many' : 'one', todayMyt());
+      setSelectedIds(new Set());
+    } catch (e) {
+      void notify({ title: 'PDF generation failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
+    } finally {
+      setPrintingDocs(false);
+    }
+  };
+  const batchPrint = usePrintPreview(deliverSelected);
 
   const doCancel = async (g: GrnRow) => {
     if (!(await askConfirm({
@@ -453,14 +482,22 @@ export const PurchaseConsignmentReceives = () => {
       <PageHeader
         eyebrow="Procurement"
         title="Purchase Consignment Receives"
-        actions={
+        primaryAction={
           <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+            <Button variant="secondary" size="sm" onClick={() => navigate('/scm/purchase-consignment-receives/from-pc-order')}>
+              <ArrowRightLeft {...ICON} />
+              <span>{transferFromLabel('pco')}</span>
+            </Button>
             <Button variant="primary" size="sm" onClick={() => navigate('/scm/purchase-consignment-receives/new')}>
               <Plus {...ICON} />
               <span>New Purchase Consignment Receive</span>
             </Button>
           </div>
         }
+        secondaryActions={[
+          { label: 'Purchase Consignment Orders', icon: ClipboardList, onClick: () => navigate('/scm/purchase-consignment-orders') },
+          { label: 'Suppliers', icon: Users, onClick: () => navigate('/scm/suppliers') },
+        ]}
       />
 
       <p className={styles.eyebrow}>
@@ -480,6 +517,16 @@ export const PurchaseConsignmentReceives = () => {
           <Button variant="primary" size="sm" disabled={pickedPosted.length === 0} onClick={() => goConvertToPi(pickedPosted.map((g) => g.id))}>
             <Receipt {...ICON} /><span>{`${transferToLabel('pi')} (${pickedPosted.length})`}</span>
           </Button>
+          <Button variant="secondary" size="sm" disabled={printingDocs} onClick={batchPrint.openPreview}>
+            <Printer {...ICON} /><span>{printingDocs ? 'Printing…' : `Print all (${selectedIds.size})`}</span>
+          </Button>
+          <PrintPreviewBatchModal
+            open={batchPrint.open}
+            onClose={batchPrint.close}
+            docTitle="Purchase Consignment Receives"
+            docNos={rows.filter((g) => selectedIds.has(g.id)).map((g) => g.receive_number)}
+            {...batchPrint.handlers}
+          />
           <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>Clear</Button>
         </div>
       )}
