@@ -40,7 +40,7 @@ const run: LorryRunVM = {
 type Props = ComponentProps<typeof LorryCard>;
 const base: Props = {
   run, visibleDocs: run.docs, filtersActive: false, searchActive: false, actionable: true, focused: false,
-  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), mapNoByRef: new Map(),
+  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), etaByRef: new Map(), mapNoByRef: new Map(),
   approxRefs: new Set(), unlocatedRefs: new Set(),
   clock: { now: new Date('2026-11-01T06:00:00Z'), day: '2026-11-01', today: '2026-11-01' },
   hideDone: false, onToggleHideDone: () => {},
@@ -180,6 +180,13 @@ describe('the meta line', () => {
     expect(screen.getByText('Google 12.0 km · 18 min')).toBeTruthy();
     expect(screen.getByText('Slot ended 12:30 PM').className).toContain('text-err');
     expect(screen.getByText('10:30–12:30')).toBeTruthy();
+  });
+
+  test('an open stop with a live ETA past its slot shows the ETA and how far past (red)', () => {
+    const r = { ...run, docs: [doc({ soDocNo: 'C', status: 'scheduled' })] };
+    renderCard({ run: r, visibleDocs: r.docs, etaByRef: new Map([['C', { at: new Date('2026-11-01T05:25:00Z'), lateMin: 25 }]]) });
+    expect(screen.getByText('Live ETA 1:25 PM')).toBeTruthy();
+    expect(screen.getByText('25 min after slot').className).toContain('text-err');
   });
 
   test('a finished job shows its time on site and POD photo count', () => {
