@@ -6,10 +6,13 @@ import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import { mytClock } from '../../../vendor/scm/lib/delivery-stop-status';
 import { DEFAULT_DEPART_MIN, suggestRun, type PlanStop, type RouteSuggestion } from '../../../vendor/scm/lib/route-suggest';
 import { useApproveStopOrder } from '../../../vendor/scm/lib/trips-queries';
+import { fmtKm } from '../../../vendor/scm/lib/lorry-routes-queries';
+import { useEscapeLayer } from '../../../lib/escapeStack';
 import { platekey, type LorryRunVM } from './vm';
 
 /** Each lorry run with a trip that has a shorter order, by plate key. Uses only the map's points (no extra read).
- *  A stop moves only when it is an open SO stop on this trip with its own stop number. PURE. */
+ *  A stop moves only when it is an open SO stop on this trip with its own stop number. A run with a stop the map
+ *  could not place gets no suggestion: its times would leave that stop out. PURE. */
 export function suggestionsByPlate(
   runs: readonly LorryRunVM[],
   pointByRef: ReadonlyMap<string, MapLatLng>,
@@ -19,7 +22,7 @@ export function suggestionsByPlate(
   for (const r of runs) {
     const trip = r.trip;
     const home = homeOf(platekey(r.plate));
-    if (!trip || !home) continue;
+    if (!trip || !home || r.docs.some((d) => !pointByRef.has(d.soDocNo))) continue;
     const stops: PlanStop[] = r.docs.flatMap((d) => {
       const p = pointByRef.get(d.soDocNo);
       if (!p) return [];
@@ -33,13 +36,15 @@ export function suggestionsByPlate(
   return out;
 }
 
-const kmText = (km: number) => `${km.toFixed(1)} km`;
+const kmText = (km: number) => fmtKm(km * 1000);
 
 export function RouteSuggestModal({ run, suggestion, onClose, onApplied }: {
   run: LorryRunVM; suggestion: RouteSuggestion; onClose: () => void; onApplied: () => void;
 }) {
   const approve = useApproveStopOrder();
   const [done, setDone] = useState(false);
+  const close = () => { if (!approve.isPending) onClose(); };
+  useEscapeLayer(close, true);
   const label = (ref: string) => {
     const d = run.docs.find((x) => x.soDocNo === ref);
     return d ? `${d.customer || ref} · ${d.slotLabel || 'no slot'}` : ref;
@@ -64,8 +69,8 @@ export function RouteSuggestModal({ run, suggestion, onClose, onApplied }: {
     </ol>
   );
   return createPortal(
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-ink/20 p-4" onClick={onClose}>
-      <div role="dialog" aria-label={`Suggested route ${run.plate}`} className="flex max-h-[90vh] w-full max-w-[720px] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-slab" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-ink/20 p-4" onClick={() => { if (!done) close(); }}>
+      <div role="dialog" aria-modal="true" aria-label={`Suggested route ${run.plate}`} className="flex max-h-[90vh] w-full max-w-[720px] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-slab" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between border-b border-border p-4">
           <div>
             <div className="text-[15px] font-bold text-ink">Suggested route · {run.plate}</div>
@@ -73,7 +78,7 @@ export function RouteSuggestModal({ run, suggestion, onClose, onApplied }: {
               About {kmText(saved)} shorter. Stops only change places inside the same delivery slot; delivered and started stops stay put.
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 text-ink-muted hover:bg-surface-2 hover:text-ink"><X size={18} /></button>
+          <button type="button" onClick={close} disabled={approve.isPending} aria-label="Close" className="rounded-md p-1 text-ink-muted hover:bg-surface-2 hover:text-ink"><X size={18} /></button>
         </div>
         <div className="grid flex-1 grid-cols-2 gap-4 overflow-y-auto p-4">
           <div>
@@ -91,7 +96,7 @@ export function RouteSuggestModal({ run, suggestion, onClose, onApplied }: {
             <Button variant="primary" onClick={onClose}>Done: run order saved</Button>
           ) : (
             <div className="flex gap-2">
-              <Button variant="secondary" onClick={onClose}>Not now</Button>
+              <Button variant="secondary" onClick={close} disabled={approve.isPending}>Not now</Button>
               <Button variant="primary" onClick={apply} disabled={approve.isPending || !run.trip}>{approve.isPending ? 'Saving…' : 'Approve new order'}</Button>
             </div>
           )}
