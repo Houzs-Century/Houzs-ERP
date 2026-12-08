@@ -10,6 +10,7 @@ import { resolveDeliveryScope, scopeMatchesAssignment, anyLorryPlateInScope, typ
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { flattenProjectCrew } from '../lib/delivery-planning-board-reads';
 import { ASSR_BOARD_LEGS, assrLegDoneSql, type AssrBoardLeg } from '../lib/assr-board-scope';
+import { parseLegKey, assrExtraLegDoneSql } from '../lib/assr-extra-legs';
 import { saveAttachment, logActivity, patchAssrCase, transitionStage } from '../../services/assr';
 import { setChecklistStatus, getUserPhasesOnProject } from '../../services/projects';
 import { sendCompletionSurvey } from '../../services/assrCompletionSurvey';
@@ -36,7 +37,11 @@ export function parseJobParts(rawType: string, sourceId: string, leg: string): {
   if (!(JOB_SOURCE_TYPES as readonly string[]).includes(sourceType)) return { error: 'Unknown job type.' };
   if (!sourceId) return { error: 'Missing job id.' };
   if (sourceType === 'project' && !(PROJECT_LEGS as readonly string[]).includes(leg)) return { error: 'A project job is SETUP or DISMANTLE.' };
-  if (sourceType === 'assr' && !(ASSR_BOARD_LEGS as readonly string[]).includes(leg)) return { error: 'A service case job is customer_pickup, inspection or delivery.' };
+  if (sourceType === 'assr') {
+    const { jobKind, seq } = parseLegKey(leg);
+    if (!(ASSR_BOARD_LEGS as readonly string[]).includes(jobKind)) return { error: 'A service case job is customer_pickup, inspection or delivery.' };
+    if (!Number.isInteger(seq) || seq < 1 || seq > 99) return { error: 'Invalid service case trip number.' };
+  }
   if (sourceType !== 'dp' && !/^\d+$/.test(sourceId)) return { error: 'Invalid job id.' };
   return { sourceType, sourceId, leg };
 }
@@ -59,7 +64,7 @@ const tripCrew = (t: Record<string, unknown> | null | undefined, lorryPlate: str
 });
 
 export async function loadJob(c: Ctx, sourceType: SourceType, sourceId: string, leg: string): Promise<
-  { ok: true; row: Record<string, unknown>; tripId: string | null; companyId: number | null }
+  { ok: true; row: Record<string, unknown>; tripId: string | null; companyId: number | null; legId: number | null }
   | { ok: false; status: 403 | 404 | 500; error: string; reason: string }
 > {
   const sb = c.get('supabase');
@@ -81,7 +86,7 @@ export async function loadJob(c: Ctx, sourceType: SourceType, sourceId: string, 
         : null;
       if (!scopeMatchesAssignment(scope, tripCrew(trip as Record<string, unknown> | null, trPlate))) return notYours;
     }
-    return { ok: true, row, tripId, companyId: (row.company_id as number | null) ?? null };
+    return { ok: true, row, tripId, companyId: (row.company_id as number | null) ?? null, legId: null };
   }
 
   if (sourceType === 'project') {
@@ -115,9 +120,10 @@ export async function loadJob(c: Ctx, sourceType: SourceType, sourceId: string, 
       const byPlate = anyLorryPlateInScope(scope, [legPlate, ...flattenProjectCrew(crewJson).plates]);
       if (!byName && !byPlate) return notYours;
     }
-    return { ok: true, row, tripId: null, companyId: (row.company_id as number | null) ?? null };
+    return { ok: true, row, tripId: null, companyId: (row.company_id as number | null) ?? null, legId: null };
   }
 
+  const { jobKind, seq } = parseLegKey(leg);
   const row = await c.env.DB.prepare(
     `SELECT id, assr_no, customer_name, phone, addr1, addr2, addr3, addr4, location, item_code,
             complaint_issue, issue_category, doc_no, stage, sub_status, company_id,
@@ -126,10 +132,25 @@ export async function loadJob(c: Ctx, sourceType: SourceType, sourceId: string, 
       WHERE assr_cases.id = ?${allowedCompaniesSql(c)}`,
   ).bind(Number(sourceId)).first<Record<string, unknown>>();
   if (!row) return { ok: false, status: 404, error: 'not_found', reason: 'This service case could not be found.' };
-  const { data: stops, error: sErr } = await sb.from('trip_stops').select('trip_id, stop_type').eq('assr_case_id', Number(sourceId));
+
+  /* A repeated trip (seq >= 2) is a public.assr_case_legs row; trip 1 stays in the
+     case columns (legId null). Resolve its id and point contextFor's date at the
+     leg's own date so the crew sees THIS trip's day, not trip 1's (owner 2026-12-08). */
+  let legId: number | null = null;
+  if (seq > 1) {
+    const legRow = await c.env.DB.prepare(
+      `SELECT id, sched_date, requested_date FROM assr_case_legs WHERE assr_id = ? AND leg_type = ? AND seq = ? AND archived_at IS NULL`,
+    ).bind(Number(sourceId), jobKind, seq).first<{ id: number; sched_date: string | null; requested_date: string | null }>();
+    if (!legRow) return { ok: false, status: 404, error: 'not_found', reason: 'This service case trip could not be found.' };
+    legId = Number(legRow.id);
+    const dateCol = jobKind === 'customer_pickup' ? 'customer_pickup_at' : jobKind === 'inspection' ? 'inspection_visit_at' : 'do_date';
+    row[dateCol] = legRow.sched_date ?? legRow.requested_date ?? null;
+  }
+
+  const { data: stops, error: sErr } = await sb.from('trip_stops').select('trip_id, stop_type, assr_leg_id').eq('assr_case_id', Number(sourceId));
   if (sErr) return { ok: false, status: 500, error: 'load_failed', reason: sErr.message };
-  const tripIds = [...new Set(((stops ?? []) as Array<{ trip_id: string | null; stop_type: string }>)
-    .filter((s) => ASSR_LEG_BY_STOP[s.stop_type] === leg).map((s) => s.trip_id).filter(Boolean))] as string[];
+  const tripIds = [...new Set(((stops ?? []) as Array<{ trip_id: string | null; stop_type: string; assr_leg_id: number | null }>)
+    .filter((s) => ASSR_LEG_BY_STOP[s.stop_type] === jobKind && (s.assr_leg_id ?? null) === legId).map((s) => s.trip_id).filter(Boolean))] as string[];
   if (scope.mode !== 'all') {
     if (!tripIds.length) return notYours;
     const { data: trips, error: tErr } = await sb.from('trips').select('driver_id, helper_1_id, helper_2_id, lorry_id').in('id', tripIds);
@@ -138,7 +159,7 @@ export async function loadJob(c: Ctx, sourceType: SourceType, sourceId: string, 
     if (!((trips ?? []) as Array<Record<string, unknown>>).some((t) => scopeMatchesAssignment(scope,
       tripCrew(t, t.lorry_id ? platesByTrip.get(String(t.lorry_id)) ?? null : null)))) return notYours;
   }
-  return { ok: true, row, tripId: tripIds[0] ?? null, companyId: (row.company_id as number | null) ?? null };
+  return { ok: true, row, tripId: tripIds[0] ?? null, companyId: (row.company_id as number | null) ?? null, legId };
 }
 
 async function contextFor(c: Ctx, sourceType: SourceType, leg: string, row: Record<string, unknown>) {
@@ -156,16 +177,17 @@ async function contextFor(c: Ctx, sourceType: SourceType, leg: string, row: Reco
     };
   }
   if (sourceType === 'assr') {
+    const { jobKind, seq } = parseLegKey(leg);
     const complaintPhotos = await c.env.DB.prepare(
       `SELECT r2_key, content_type FROM assr_attachments WHERE assr_id = ? AND category = 'complaint' ORDER BY id`,
     ).bind(Number(row.id)).all<{ r2_key: string; content_type: string | null }>();
     return {
-      kind: leg, title: row.customer_name, ref: row.assr_no,
+      kind: jobKind, seq, title: row.customer_name, ref: row.assr_no,
       contact_name: row.customer_name, contact_phone: row.phone,
       address: formatCaseAddress(row as unknown as CaseAddressParts) ?? '', state: row.state ?? row.location,
       product: row.item_code, issue: row.complaint_issue, issue_category: row.issue_category, so_doc_no: row.doc_no,
       stage: row.stage, sub_status: row.sub_status,
-      date: leg === 'customer_pickup' ? row.customer_pickup_at : leg === 'inspection' ? row.inspection_visit_at : row.do_date,
+      date: jobKind === 'customer_pickup' ? row.customer_pickup_at : jobKind === 'inspection' ? row.inspection_visit_at : row.do_date,
       complaint_photos: complaintPhotos.results ?? [],
     };
   }
@@ -346,7 +368,7 @@ deliveryJobProgress.post('/:sourceType/:sourceId/:leg/complete', async (c) => {
       if (job.sourceType === 'project') {
         await tickProjectImageRow(c, Number(job.sourceId), job.leg, me);
       } else if (job.sourceType === 'assr') {
-        await advanceServiceCase(c, Number(job.sourceId), job.leg, me);
+        await advanceServiceCase(c, Number(job.sourceId), job.leg, me, loaded.legId);
       } else {
         const { error: dpErr } = await scopeToAllowedCompanies(
           sb.from('dp_orders').update({ status: 'COMPLETED', updated_at: now }).eq('id', job.sourceId), c,
@@ -364,7 +386,21 @@ deliveryJobProgress.post('/:sourceType/:sourceId/:leg/complete', async (c) => {
   }
 });
 
-async function advanceServiceCase(c: Ctx, caseId: number, leg: string, me: number | null) {
+async function advanceServiceCase(c: Ctx, caseId: number, leg: string, me: number | null, legId: number | null) {
+  const { jobKind, seq } = parseLegKey(leg);
+  const day = todayMyt();
+
+  /* A repeated trip (seq >= 2) only records ITS own completion on the leg row; it
+     never moves the case stage/sub_status. Trip 1 drove those transitions already,
+     and a 2nd pickup/inspection/delivery must not re-flip a case that has moved on
+     (owner 2026-12-08). company-scope: (id, assr_id) both bound; the case was
+     admitted by loadJob's company predicate. */
+  if (seq > 1 && legId != null) {
+    await c.env.DB.prepare(assrExtraLegDoneSql()).bind(day, legId, caseId).run();
+    await logActivity(c.env, caseId, 'leg_delivered', null, day, `${jobKind} #${seq} leg delivered by the crew (POD)`, me, 'service');
+    return;
+  }
+
   // Read NOW, not the row loadJob read before the photos were filed.
   // company-scope: the case loadJob already admitted under the caller's company predicate
   const fresh = await c.env.DB.prepare(`SELECT stage, sub_status FROM assr_cases WHERE id = ?`).bind(caseId)
@@ -372,15 +408,14 @@ async function advanceServiceCase(c: Ctx, caseId: number, leg: string, me: numbe
   const stage = String(fresh?.stage ?? '');
   const sub = String(fresh?.sub_status ?? '');
   const by = me ?? 0;
-  const day = todayMyt();
   // company-scope: the case loadJob already admitted under the caller's company predicate
-  await c.env.DB.prepare(assrLegDoneSql(leg as AssrBoardLeg['jobKind'])).bind(day, caseId).run();
-  await logActivity(c.env, caseId, 'leg_delivered', null, day, `${leg} leg delivered by the crew (POD)`, me, 'service');
-  if (leg === 'customer_pickup' && stage === 'pending_supplier_pickup' && sub === 'pending_customer_pickup') {
+  await c.env.DB.prepare(assrLegDoneSql(jobKind as AssrBoardLeg['jobKind'])).bind(day, caseId).run();
+  await logActivity(c.env, caseId, 'leg_delivered', null, day, `${jobKind} leg delivered by the crew (POD)`, me, 'service');
+  if (jobKind === 'customer_pickup' && stage === 'pending_supplier_pickup' && sub === 'pending_customer_pickup') {
     await patchAssrCase(c.env, caseId, { sub_status: 'pending_supplier_pickup' }, by);
-  } else if (leg === 'inspection' && stage === 'under_verification' && sub === 'pending_inspection') {
+  } else if (jobKind === 'inspection' && stage === 'under_verification' && sub === 'pending_inspection') {
     await patchAssrCase(c.env, caseId, { sub_status: 'qc_issue_result' }, by);
-  } else if (leg === 'delivery' && stage === 'pending_delivery_service') {
+  } else if (jobKind === 'delivery' && stage === 'pending_delivery_service') {
     await transitionStage(c.env, caseId, 'completed', by, 'Delivered by the crew (POD)');
     await sendCompletionSurvey(c.env, caseId);
   }
@@ -400,7 +435,8 @@ async function fileJobPhotos(c: Ctx, job: { sourceType: SourceType; sourceId: st
   if (job.sourceType === 'project') {
     await fileProjectPhotos(c, Number(job.sourceId), job.leg === 'SETUP' ? 'setup' : 'dismantle', photoKeys, me);
   } else if (job.sourceType === 'assr') {
-    const legWord = job.leg === 'customer_pickup' ? 'Pickup' : job.leg === 'inspection' ? 'Inspection' : 'Delivery / service';
+    const { jobKind } = parseLegKey(job.leg);
+    const legWord = jobKind === 'customer_pickup' ? 'Pickup' : jobKind === 'inspection' ? 'Inspection' : 'Delivery / service';
     await fileAssrPhotos(c, Number(job.sourceId), photoKeys, me, `${legWord} POD`, `${legWord} ${what}`);
   } else {
     if (job.leg === 'LORRY_SERVICE' && row.work_order_id) {
