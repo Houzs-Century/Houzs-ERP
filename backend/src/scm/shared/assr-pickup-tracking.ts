@@ -22,13 +22,18 @@ export const pickupTrackingLabel = (v: string): string => LABELS[v] ?? v;
 export const pickupTrackingOptions = (list: readonly string[]): { value: string; label: string }[] =>
   [{ value: "", label: "—" }, ...list.map((v) => ({ value: v, label: pickupTrackingLabel(v) }))];
 
-/** Why a PATCH body's tracking fields are refused, or null when they are fine. Absent and null pass. */
-export function pickupTrackingError(body: Record<string, unknown>): string | null {
+/** Why a PATCH body's tracking fields are refused, or null when they are fine. Absent and null pass.
+ *  `today` is the MYT YYYY-MM-DD: an actual pickup cannot be later than today, since a
+ *  planned date typed there showed the pickup Delivered on Delivery Planning before the trip
+ *  (ASSR/2611-056). An empty `today` skips that check. */
+export function pickupTrackingError(body: Record<string, unknown>, today: string): string | null {
   const has = (k: string) => body[k] !== undefined && body[k] !== null;
   if (has("pickup_status") && !(PICKUP_STATUS_OPTIONS as readonly unknown[]).includes(body.pickup_status))
     return `pickup_status must be one of ${PICKUP_STATUS_OPTIONS.join(", ")}`;
   if (has("actual_pickup_at") && !(typeof body.actual_pickup_at === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.actual_pickup_at)))
     return "actual_pickup_at must be a YYYY-MM-DD date";
+  if (has("actual_pickup_at") && today !== "" && String(body.actual_pickup_at) > today)
+    return "Actual pickup date cannot be later than today. Put the planned date in Scheduled Pickup.";
   for (const field of ["pickup_pic", "item_location"]) {
     const value = body[field];
     if (has(field) && !(typeof value === "string" && value.length <= PICKUP_TEXT_MAX))
