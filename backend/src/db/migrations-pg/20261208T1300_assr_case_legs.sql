@@ -1,4 +1,4 @@
--- 20261208T1100_assr_case_legs.sql
+-- 20261208T1300_assr_case_legs.sql
 -- REVERSAL:
 --   ALTER TABLE scm.trip_stops DROP COLUMN IF EXISTS assr_leg_id;
 --   DROP TABLE IF EXISTS public.assr_case_legs;
