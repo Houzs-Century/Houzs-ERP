@@ -51,6 +51,22 @@ export function deliveryReturnPdfBundle(data: {
 /** A few identifying lines for the print preview card, so the operator can see
  *  they picked the right document BEFORE a printer runs. Deliberately shallow —
  *  the card is a summary, not a rendered PDF (owner's pick, 2026-08-06). */
+/** A PC Receive as the GRN PDF reads it: the same mapping its detail page prints with. */
+export function pcReceivePdfBundle(j: { grn: Json; items: Json[] }): Bundle {
+  const g = j.grn;
+  return {
+    header: {
+      grn_number: g.receive_number, status: String(g.status ?? ''), received_at: g.received_at ?? '',
+      delivery_note_ref: g.delivery_note_ref ?? null, notes: g.notes ?? null, posted_at: g.posted_at ?? null,
+      supplier: g.supplier ?? undefined,
+    },
+    items: j.items.map((it) => ({
+      item_code: it.item_code, material_name: it.material_name, qty_received: it.qty_received,
+      qty_accepted: it.qty_received, qty_rejected: 0, rejection_reason: null, unit_price_sen: it.unit_price_sen,
+    })),
+  };
+}
+
 export function printPreviewRows(target: PrintTarget, header: Json): Array<{ label?: string; value: string }> {
   const s = (k: string): string | null => {
     const v = header[k];
@@ -96,6 +112,10 @@ export async function fetchPrintBundle(target: PrintTarget): Promise<Bundle> {
     case "grn": {
       const j = await authedFetch<{ grn: Json; items: unknown[] }>(`/grns/${k}`);
       return { header: j.grn, items: j.items };
+    }
+    case "pcr": {
+      const j = await authedFetch<{ grn: Json; items: Json[] }>(`/purchase-consignment-receives/${k}`);
+      return pcReceivePdfBundle(j);
     }
     case "pi": {
       const j = await authedFetch<{ purchaseInvoice: Json; items: unknown[] }>(`/purchase-invoices/${k}`);
@@ -156,6 +176,11 @@ export async function renderPrintBundle(target: PrintTarget, bundle: Bundle, act
       const { generateGrnPdf } = await import("../vendor/scm/lib/grn-pdf");
       type A = Parameters<typeof generateGrnPdf>;
       return generateGrnPdf(header as unknown as A[0], items as unknown as A[1], { action });
+    }
+    case "pcr": {
+      const { generateGrnPdf } = await import("../vendor/scm/lib/grn-pdf");
+      type A = Parameters<typeof generateGrnPdf>;
+      return generateGrnPdf(header as unknown as A[0], items as unknown as A[1], { docTitle: "CONSIGNMENT RECEIVE", docNoLabel: "Receive No", action });
     }
     case "pi": {
       const { generatePurchaseInvoicePdf } = await import("../vendor/scm/lib/purchase-invoice-pdf");

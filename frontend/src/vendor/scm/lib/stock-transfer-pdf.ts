@@ -58,8 +58,8 @@ export async function renderStockTransferInto(
 
   let y = drawHeader(doc, {
     docTitle: 'STOCK TRANSFER',
+    docNo: { label: 'ST No', value: header.transfer_no },
     rightMeta: [
-      { label: 'ST No', value: header.transfer_no },
       { label: 'Date', value: fmtDocDate(header.transfer_date) },
     ],
   });

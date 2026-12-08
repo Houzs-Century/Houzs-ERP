@@ -42,8 +42,9 @@ import {
   type PrintChain, type PrintTarget,
   type SoChainRow, type DoChainRow, type SiChainRow, type DrChainRow,
   type PoChainRow, type GrnChainRow, type PiChainRow, type PrChainRow,
+  pcReceivePrintChain, type PcrChainRow,
 } from "../../lib/printChain";
-import { transferToLabel } from "../../lib/convertScope";
+import { transferToLabel, type TransferDoc } from "../../lib/convertScope";
 import { soOffersTransferToDo, CONVERT_TO_DO_DRAFT_LABEL } from "../../lib/so-transfer-to-do";
 export { CONVERT_TO_DO_DRAFT_LABEL };
 import { DO_STOCK_OUT_STATES, doHasArrived } from "../../vendor/shared/do-shipped-states";
@@ -429,35 +430,52 @@ export function purchaseOrderRowMenu<R extends StatusRow & PoChainRow>(h: {
   );
 }
 
-export function grnRowMenu<R extends StatusRow & GrnChainRow>(h: {
+type ReceiptMenuHandlers<R> = {
   open: (r: R) => void;
   edit: (r: R) => void;
   print: (t: PrintTarget) => void;
   transferToPi: (r: R) => void;
   transferToPr: (r: R) => void;
   post: (r: R) => void;
-  setHold: (r: R, onHold: boolean) => void;
+  setHold: ((r: R, onHold: boolean) => void) | null;
   cancel: (r: R) => void;
   canBill: (r: R) => boolean;
   canPost: (r: R) => boolean;
   canCancel: (r: R) => boolean;
-}): (r: R) => RowMenuItem[] {
+};
+
+/* One receipt menu, two documents (owner 2026-12-08: "GR = PCR", every button
+   and menu identical). The Goods Received Note and the Purchase Consignment
+   Receive differ only in what they print, what their return is called and the
+   cancel wording; the entries, their order and their predicates are this one body. */
+function receiptRowMenu<R extends StatusRow>(
+  doc: { chain: (r: R) => PrintChain; returnDoc: TransferDoc; cancelLabel: string },
+  h: ReceiptMenuHandlers<R>,
+): (r: R) => RowMenuItem[] {
   return (r) => buildRowMenu(
     [
       { label: "Open", onClick: () => h.open(r) },
       { label: "Edit", onClick: () => h.edit(r) },
-      ...printEntries(grnPrintChain(r), { print: h.print, open: () => h.open(r) }),
+      ...printEntries(doc.chain(r), { print: h.print, open: () => h.open(r) }),
     ],
     [
       h.canBill(r) && { label: transferToLabel("pi"), onClick: () => h.transferToPi(r) },
-      h.canBill(r) && { label: transferToLabel("pr"), onClick: () => h.transferToPr(r) },
+      h.canBill(r) && { label: transferToLabel(doc.returnDoc), onClick: () => h.transferToPr(r) },
     ],
     [
       h.canPost(r) && { label: "Confirm", onClick: () => h.post(r) },
-      ...holdEntries(r, h.setHold),
+      ...(h.setHold ? holdEntries(r, h.setHold) : []),
     ],
-    [h.canCancel(r) && dangerItem("Cancel Goods Received Note", () => h.cancel(r))],
+    [h.canCancel(r) && dangerItem(doc.cancelLabel, () => h.cancel(r))],
   );
+}
+
+export function grnRowMenu<R extends StatusRow & GrnChainRow>(h: ReceiptMenuHandlers<R>): (r: R) => RowMenuItem[] {
+  return receiptRowMenu<R>({ chain: grnPrintChain, returnDoc: "pr", cancelLabel: "Cancel Goods Received Note" }, h);
+}
+
+export function pcReceiveRowMenu<R extends StatusRow & PcrChainRow>(h: ReceiptMenuHandlers<R>): (r: R) => RowMenuItem[] {
+  return receiptRowMenu<R>({ chain: pcReceivePrintChain, returnDoc: "pct", cancelLabel: "Cancel Purchase Consignment Receive" }, h);
 }
 
 export function salesInvoiceRowMenu<R extends StatusRow & SiChainRow>(h: {

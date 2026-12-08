@@ -966,7 +966,7 @@ describe('computeMrp — allocation ranks on the EFFECTIVE delivery date', () =>
     expect(res.skus[0]!.lines.find((l) => l.soDocNo === 'SO-2')!.deliveryDate).toBe('2026-10-01');
   });
 
-  test('a Delivery Date more than 7 days out replaces the Sales Exemption date in the queue (owner 2026-12-07)', async () => {
+  test('a Delivery Date more than 5 days out replaces the Sales Exemption date in the queue (owner 2026-12-07)', async () => {
     const sb = oneUnitWorld(
       demandFor('SO-1', { customer_delivery_date: '2026-11-01', amended_delivery_date: '2099-01-01' }),
       demandFor('SO-2', { customer_delivery_date: '2026-12-01' }),

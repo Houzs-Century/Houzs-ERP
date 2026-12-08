@@ -7,6 +7,7 @@ import {
   canLaneTransition, LANE_APPROVE_KEY, LANE_LABEL, type AmendmentLane,
 } from '../shared';
 import { applySoAmendment, reviseBoundPo, ReceivedFloorError } from '../lib/so-revision';
+import { AmendmentChargeDoRefusal } from '../lib/so-amendment-charge-do';
 import { soAmendmentRefusedForCancelledSo, SO_CANCELLED_AMENDMENT_REFUSAL } from '../lib/so-amendment-cancelled';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { raisePoFollowUps } from '../lib/amendment-po-followup';
@@ -869,6 +870,7 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
       console.error('[so-amendment] approve-so apply failed:', e);
       /* HC-0004: the DB floor (mig 20261014T1420) refused a qty cut below what
          live delivery orders already ship — one raced in after the freeze read. */
+      if (e instanceof AmendmentChargeDoRefusal) return c.json(e.body, 409);
       if (e instanceof Error && e.message.includes('so_line_over_delivered')) {
         return c.json({
           error: 'qty_below_delivered',

@@ -34,6 +34,7 @@ import {
   deleteTripHandler,
   deleteTripStopHandler,
   optimizeTripRouteHandler,
+  putTripStopOrderHandler,
 } from '../src/scm/routes/trips';
 
 const CO_A = 1; // HOUZS
@@ -119,6 +120,7 @@ function harness(tables: Record<string, Row[]>, allowed: number[] | undefined, a
   app.delete('/trips/:id/stops/:stopId', deleteTripStopHandler as never);
   app.delete('/trips/:id', deleteTripHandler as never);
   app.post('/trips/:id/optimize-route', optimizeTripRouteHandler as never);
+  app.put('/trips/:id/stop-order', putTripStopOrderHandler as never);
   return { app, log };
 }
 
@@ -267,5 +269,69 @@ describe('POST /trips/:id/optimize-route', () => {
     const res = await harness(t, [CO_A]).app.request('/trips/t-a/optimize-route', { method: 'POST' }, {} as never);
     expect(res.status).toBe(200);
     expect((await res.json() as Row).configured).toBe(false);
+  });
+});
+
+describe('PUT /trips/:id/stop-order — approved suggested route', () => {
+  const tables = () => ({
+    trips: trips(),
+    trip_stops: [
+      { id: 's-a1', trip_id: 't-a', company_id: CO_A, stop_type: 'DELIVERY', do_id: 'd-a1', stop_no: 1 },
+      { id: 's-a2', trip_id: 't-a', company_id: CO_A, stop_type: 'DELIVERY', do_id: 'd-a2', stop_no: 2 },
+      { id: 's-b1', trip_id: 't-b', company_id: CO_B, stop_type: 'DELIVERY', do_id: 'd-b1', stop_no: 1 },
+      { id: 's-b2', trip_id: 't-b', company_id: CO_B, stop_type: 'DELIVERY', do_id: 'd-b2', stop_no: 2 },
+    ],
+    delivery_orders: [
+      { id: 'd-a1', company_id: CO_A, so_doc_no: 'SO-A1' }, { id: 'd-a2', company_id: CO_A, so_doc_no: 'SO-A2' },
+      { id: 'd-b1', company_id: CO_B, so_doc_no: 'SO-B1' }, { id: 'd-b2', company_id: CO_B, so_doc_no: 'SO-B2' },
+    ],
+  });
+  const put = (app: Hono, url: string, body: Row) =>
+    app.request(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, {} as never);
+
+  test("A cannot reorder B's run, and B's stops keep their numbers", async () => {
+    const t = tables();
+    const h = harness(t, [CO_A]);
+    const res = await put(h.app, '/trips/t-b/stop-order', { stops: [{ soDocNo: 'SO-B1', stopNo: 2 }, { soDocNo: 'SO-B2', stopNo: 1 }] });
+    expect(res.status).toBe(404);
+    expect(t.trip_stops.filter((r) => r.trip_id === 't-b').map((r) => r.stop_no)).toEqual([1, 2]);
+  });
+
+  test('A reorders its own run', async () => {
+    const t = tables();
+    const h = harness(t, [CO_A]);
+    const res = await put(h.app, '/trips/t-a/stop-order', { stops: [{ soDocNo: 'SO-A1', stopNo: 2 }, { soDocNo: 'SO-A2', stopNo: 1 }] });
+    expect(res.status).toBe(200);
+    expect(t.trip_stops.filter((r) => r.trip_id === 't-a').map((r) => [r.id, r.stop_no])).toEqual([['s-a1', 2], ['s-a2', 1]]);
+  });
+
+  test('a suggestion worked out on numbers the run no longer holds writes nothing', async () => {
+    const t = tables();
+    const h = harness(t, [CO_A]);
+    const res = await put(h.app, '/trips/t-a/stop-order', { stops: [{ soDocNo: 'SO-A1', stopNo: 3 }, { soDocNo: 'SO-A2', stopNo: 1 }] });
+    expect(res.status).toBe(409);
+    expect(t.trip_stops.filter((r) => r.trip_id === 't-a').map((r) => r.stop_no)).toEqual([1, 2]);
+  });
+
+  test('a stop that fails to save puts the ones already renumbered back', async () => {
+    const t = tables();
+    let failed = false;
+    const errQ: any = new Proxy({}, { get: (_o, k) => (k === 'then' ? (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'boom' } }).then(res) : () => errQ) });
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('supabase' as never, { from: (tbl: string) => {
+        const q: any = new FakeQuery((t as Record<string, Row[]>)[tbl] ||= [], tbl, []);
+        if (tbl === 'trip_stops') { const update = q.update.bind(q); q.update = (p: Row) => (p.stop_no === 1 && !failed ? ((failed = true), errQ) : update(p)); }
+        return q;
+      } } as never);
+      c.set('allowedCompanyIds' as never, [CO_A] as never);
+      c.set('companyId' as never, CO_A as never);
+      c.set('houzsUser' as never, { id: 9, name: 'Tester', permissions_set: new Set(['*']) } as never);
+      await next();
+    });
+    app.put('/trips/:id/stop-order', putTripStopOrderHandler as never);
+    const res = await put(app, '/trips/t-a/stop-order', { stops: [{ soDocNo: 'SO-A1', stopNo: 2 }, { soDocNo: 'SO-A2', stopNo: 1 }] });
+    expect(res.status).toBe(500);
+    expect(t.trip_stops.filter((r) => r.trip_id === 't-a').map((r) => r.stop_no)).toEqual([1, 2]);
   });
 });

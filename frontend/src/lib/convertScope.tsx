@@ -2,6 +2,7 @@
 export const CONVERT_LINKS = {
   poToGrn:  { path: '/scm/grns/from-po',               param: 'poId'    },
   grnToPi:  { path: '/scm/purchase-invoices/from-grn', param: 'grnId'   },
+  pcrToPi:  { path: '/scm/purchase-invoices/from-pc-receive', param: 'pcReceiveId' },
   grnToPr:  { path: '/scm/purchase-returns/new',       param: 'grnId'   },
   poToPr:   { path: '/scm/purchase-returns/new',       param: 'poId'    },
   piToPr:   { path: '/scm/purchase-returns/new',       param: 'piId'    },
@@ -62,6 +63,7 @@ export const TRANSFER_FLOWS: readonly { from: TransferDoc; to: TransferDoc }[] =
   { from: 'co',  to: 'cn'  },
   { from: 'cn',  to: 'cr'  },
   { from: 'pco', to: 'pcr' },
+  { from: 'pcr', to: 'pi'  },
 ] as const;
 
 export function convertToLink(pair: ConvertPair, keys: string | readonly string[]): string {

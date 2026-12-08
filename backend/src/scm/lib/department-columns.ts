@@ -2,7 +2,8 @@
 // department-columns — what each column of the Department P&L takes (owner 2026-12-03,
 // All = the Overall P&L's accounts per department): a department's part
 // of every P&L line as the split gives it, the fair transport whole to Setup &
-// dismantle, and the charges between departments (department-charges.ts) as rows of
+// dismantle and so the income billed for setup and dismantle (owner 2026-12-08), and
+// the charges between departments (department-charges.ts) as rows of
 // their own, + in the department paid, - in the one paying, so they come out even in
 // the Total. Pure.
 // ----------------------------------------------------------------------------
@@ -26,12 +27,26 @@ export function planColumns(departments: readonly Department[], setupDismantle: 
   return out;
 }
 
+const sumCells = (cells: DeptCells): number => Object.values(cells).reduce((a: number, b) => a + b, 0);
+
+const hasBranch = (moved: ReadonlySet<string>): boolean => moved.size > 0;
+
+/** The column one part of a split line counts in: a setup and dismantle charge is Setup &
+    dismantle's where the company has the branch, any other part its department's. A company
+    has the branch exactly where it carries fair transport accounts (`moved`, the route's
+    hasSetupDismantle). */
+export const partColumn = (part: { dept: DeptKey; setup: boolean }, moved: ReadonlySet<string>): DeptColumn =>
+  (part.setup && hasBranch(moved) ? 'setupDismantle' : part.dept);
+
 /** What one column takes of one split line: the fair transport accounts (`moved`) go whole to
-    Setup & dismantle, whichever department booked them; any other line is the column's own part. */
-export function columnPart(column: DeptColumn, block: PnlBlock, code: string, cells: DeptCells, moved: ReadonlySet<string>): number {
-  if (block === 'expenses' && moved.has(code)) return column === 'setupDismantle' ? Object.values(cells).reduce((a: number, b) => a + b, 0) : 0;
-  if (column === 'setupDismantle') return 0;
-  return cells[column] ?? 0;
+    Setup & dismantle, whichever department booked them, and so does the line's part worded as a
+    setup and dismantle charge (`setup`) where the company has the branch; any other part is the
+    column's own. */
+export function columnPart(column: DeptColumn, block: PnlBlock, line: { code: string; cells: DeptCells; setup?: DeptCells }, moved: ReadonlySet<string>): number {
+  if (block === 'expenses' && moved.has(line.code)) return column === 'setupDismantle' ? sumCells(line.cells) : 0;
+  const setup = hasBranch(moved) ? line.setup ?? {} : {};
+  if (column === 'setupDismantle') return sumCells(setup);
+  return (line.cells[column] ?? 0) - (setup[column] ?? 0);
 }
 
 /** A charge between departments, month by month: who pays it, who is paid, and its rate of the

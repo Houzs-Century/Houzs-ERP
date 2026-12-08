@@ -66,7 +66,7 @@ import {
   type DeptCells, type DeptLines, type DeptLinesInput, type DeptMerchandise, type DeptMonthSplit, type DeptOrders, type GaTeams, type LogisticsMonthIn,
   type OperationPnl, type SplitLeg,
 } from '../lib/department-pnl';
-import { betweenRows, planColumns, type BetweenRow, type DeptColumn } from '../lib/department-columns';
+import { betweenRows, partColumn, planColumns, type BetweenRow, type DeptColumn } from '../lib/department-columns';
 import { buildAllView, type RangeStock } from '../lib/department-all';
 import {
   chargesOf, isDeptBasis, parseChargeAccounts, serviceAccountsOf,
@@ -719,9 +719,9 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
     return c.json({ error: 'bad_department', message: "On orders the Total adds the departments up: open a department's own figure." }, 400);
   }
   const moved = movedOf(setup);
-  if (dept === 'setupDismantle') {
+  if (dept === 'setupDismantle' && block !== 'otherIncome') {
     const codes = block === 'expenses' ? keys.filter((k) => moved.has(k)) : [];
-    if (codes.length === 0) return c.json({ error: 'bad_keys', message: "Name Setup & dismantle's fair transport accounts." }, 400);
+    if (codes.length === 0) return c.json({ error: 'bad_keys', message: "Name Setup & dismantle's fair transport accounts, or its other income." }, 400);
     const legs = await readLegs(sb, companyId, codes, r.from, r.to);
     if (!legs.ok) return fail(c, 'ledger', legs.reason);
     return c.json({ ...linesBody([...legs.legs, ...estimateLinesOn(est, codes)].filter((l) => l.debitSen !== l.creditSen).map((l): DeptEntry => ({
@@ -819,13 +819,14 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
       const amountSen = engine ? engine.reduce((x, l) => x + l.amountSen, 0) : legs!.reduce((x, l) => x + blockDef.sign * (l.debitSen - l.creditSen), 0);
       const parts = amountSen === 0 ? [] : splitPnlLineParts({ block, code, amountSen, chart: byCode, payroll, mixed, legs, plan: setup.plan, itemize: true });
       for (const part of parts) {
-        if (dept !== 'all' && part.dept !== dept) continue;
+        const column = partColumn(part, moved);
+        if (dept !== 'all' && column !== dept) continue;
         const team = teamsApart && part.leg && payroll.has(code) ? gaTeamOf(byCode.get(code), part.leg.notes, setup.plan) : null;
         if (teamsApart && (team ? !teamKeys.has(`team:${team}`) : !accountKeys.includes(code))) continue;
         if (part.leg) {
           lines.push({
             id: part.leg.lineId, month: part.leg.day.slice(0, 7), day: part.leg.day, accountCode: code, accountName: part.leg.accountName ?? nameOf(code),
-            ref: part.leg.docNo, text: part.leg.notes, dept: part.dept, team, sen: part.sen, source: entrySource(part.leg.lineId),
+            ref: part.leg.docNo, text: part.leg.notes, dept: column, team, sen: part.sen, source: entrySource(part.leg.lineId),
           });
         } else if (engine) {
           for (const e of engine) {
@@ -834,13 +835,13 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
               id: `stock:${p.from}:${code}:${e.stock}`, month: (opening ? p.from : p.to).slice(0, 7), day: opening ? p.from : p.to,
               accountCode: code, accountName: e.name, ref: null,
               text: opening ? 'Opening stock (the stock engine)' : `Closing stock (the stock engine)${stock[i]!.closingProvisional ? ' — provisional until the month is closed' : ''}`,
-              dept: part.dept, team: null, sen: e.amountSen, source: opening ? 'stock_opening' : 'stock_closing',
+              dept: column, team: null, sen: e.amountSen, source: opening ? 'stock_opening' : 'stock_closing',
             });
           }
         } else {
           lines.push({
             id: `rest:${p.from}:${code}`, month: p.to.slice(0, 7), day: null, accountCode: code, accountName: nameOf(code), ref: null,
-            text: 'Not on a ledger line', dept: part.dept, team: null, sen: part.sen, source: 'rest',
+            text: 'Not on a ledger line', dept: column, team: null, sen: part.sen, source: 'rest',
           });
         }
       }
