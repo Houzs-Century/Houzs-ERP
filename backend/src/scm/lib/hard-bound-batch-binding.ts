@@ -444,13 +444,12 @@ export async function loadHardBoundBatchInputs(
     .gt('qty_remaining', 0)
     .order('id')
     .range(from, to));
-  lotsRead.catch(() => null);
-  const credits = await loadAdjustmentPoCredits(sb);
+  const [credits, lotsResult] = await Promise.all([loadAdjustmentPoCredits(sb), lotsRead]);
   const credit = (poItemId: string): number => credits.byPoItem.get(poItemId) ?? 0;
   const linked = await loadLinkedPoRows(sb, [...lineVariantBySoItem.keys()], lineVariantBySoItem, credits.byPoItem);
   const { qty: poQtyBySoItem, toArrive: poToArriveBySoItem, poNos: poNosBySoItem } = linked.supply;
   const migratedBySoItem = await loadMigratedReceipts(sb, linked.receivedDirect, lineVariantBySoItem);
-  const { data: lotRows, error: lotErr } = await lotsRead;
+  const { data: lotRows, error: lotErr } = lotsResult;
   if (lotErr) throw new Error(`hard-bound lot load failed: ${lotErr.message}`);
   const lots: BatchLot[] = [];
   for (const r of lotRows ?? []) {
