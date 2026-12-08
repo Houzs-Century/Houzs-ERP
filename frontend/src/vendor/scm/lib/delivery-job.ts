@@ -18,9 +18,20 @@ export function jobRefOf(o: JobRow): JobRef | null {
     const [id, leg] = o.so_doc_no.slice(4).split("#");
     if (id && leg) return { sourceType: "project", sourceId: id, leg };
   }
-  if (o.row_type === "assr" && o.assr_id != null && o.job_kind)
-    return { sourceType: "assr", sourceId: String(o.assr_id), leg: o.job_kind };
+  if (o.row_type === "assr" && o.assr_id != null && o.job_kind) {
+    const seg = o.so_doc_no.split("#");
+    const seq = seg.length >= 3 ? Number(seg[2]) : 1;
+    const leg = Number.isFinite(seq) && seq > 1 ? `${o.job_kind}#${seq}` : o.job_kind;
+    return { sourceType: "assr", sourceId: String(o.assr_id), leg };
+  }
   return null;
+}
+
+/** The occurrence number encoded in a service-case board row key, or 1 for trip 1. */
+export function assrSeqOf(soDocNo: string | null | undefined): number {
+  const seg = (soDocNo ?? "").split("#");
+  const seq = seg.length >= 3 ? Number(seg[2]) : 1;
+  return Number.isFinite(seq) && seq > 1 ? seq : 1;
 }
 
 export const jobKey = (r: JobRef) => `${r.sourceType}:${r.sourceId}:${r.leg}`;
@@ -30,7 +41,9 @@ export function jobLabelOf(o: JobRow & { ref?: string | null; dp_no?: string | n
   const r = jobRefOf(o);
   if (!r) return null;
   const doc = r.sourceType === "dp" ? o.dp_no : o.ref;
-  return [LEG_LABEL[r.leg] ?? r.leg, doc].filter(Boolean).join(" · ");
+  const [base, seq] = r.leg.split("#");
+  const label = (LEG_LABEL[base] ?? base) + (seq ? ` #${seq}` : "");
+  return [label, doc].filter(Boolean).join(" · ");
 }
 
 export type JobProgress = {
@@ -83,7 +96,8 @@ export function detailRows(c: JobCtx): Array<[string, string | null]> {
         ["Organizer / brand", [str(c.organizer), str(c.brand)].filter(Boolean).join(" · ") || null],
         ["Contractor", str(c.contractor)], ["Remark", str(c.remark)]];
     case "customer_pickup": case "inspection": case "delivery":
-      return [["Address", str(c.address)], ["Location", str(c.state)],
+      return [...(Number(c.seq) > 1 ? [["Trip", `#${c.seq}`] as [string, string | null]] : []),
+        ["Address", str(c.address)], ["Location", str(c.state)],
         ["Contact", [str(c.contact_name), str(c.contact_phone)].filter(Boolean).join(" · ") || null], ["Date", str(c.date)], ["Product", str(c.product)], ["Issue", str(c.issue)],
         ["Category", str(c.issue_category)], ["Sales order", str(c.so_doc_no)]];
     case "TRANSFER":

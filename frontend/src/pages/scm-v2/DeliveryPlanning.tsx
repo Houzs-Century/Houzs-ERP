@@ -45,6 +45,8 @@ import {
   useConvertSosToDo,
   useCancelDpOrder,
   useScheduleDelivery,
+  useAddAssrLeg,
+  assrJobKindLabel,
   useDeliveryMessageStatuses,
   useSendDeliveryMessages,
   useSyncDeliveryContacts,
@@ -182,8 +184,27 @@ export const DeliveryPlanning = () => {
   const [scheduling, setScheduling] = useState(false);
 
   const sched = useScheduleDelivery();
+  const addAssrLeg = useAddAssrLeg();
   const { data: drivers = [] } = useDrivers();
   const { data: lorries = [] } = useLorries();
+
+  const addTripLikeRow = (row: PlanningOrder) => {
+    if (!isAssr(row) || !row.job_kind) return;
+    addAssrLeg.mutate(
+      { assrId: String(row.assr_id ?? ''), legType: row.job_kind },
+      {
+        onSuccess: (res) => void notify({
+          title: 'Trip added',
+          body: `${row.ref ?? 'This case'} — ${assrJobKindLabel(row.job_kind)} #${res.leg?.seq ?? ''} added. Set its date, lorry and crew on the board.`,
+        }),
+        onError: (err) => notify({
+          title: 'Could not add the trip',
+          body: err instanceof Error ? err.message : 'Something went wrong.',
+          tone: 'error',
+        }),
+      },
+    );
+  };
 
   const runConvert = async (docNos: string[]) => {
     const wanted = [...new Set(docNos.filter(Boolean))];
@@ -684,6 +705,7 @@ export const DeliveryPlanning = () => {
             : isAssr(row)
             ? [
                 { label: 'Set job date…', onClick: () => setDatingAssr(row) },
+                { label: `Add another ${assrJobKindLabel(row.job_kind)} trip`, onClick: () => addTripLikeRow(row) },
                 { label: 'Send WhatsApp…', onClick: () => { setSendKind('assr_arrangement'); setSendingRows([row]); } },
                 { divider: true },
                 { label: 'Open Service Case', onClick: () => openRow(row) },
