@@ -336,8 +336,8 @@ export async function drawSalesOrderInto(
 
   let y = drawHeader(doc, {
     docTitle: opts?.docTitle ?? 'SALES ORDER',
+    docNo: { label: opts?.docNoLabel ?? 'Doc No', value: header.doc_no },
     rightMeta: [
-      { label: opts?.docNoLabel ?? 'Doc No', value: header.doc_no },
       { label: 'Date', value: fmtDocDate(header.so_date) },
     ],
     logo: brandLogo,
