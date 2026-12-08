@@ -32,6 +32,7 @@ import {
   EMPTY_BANK, convertParamOf, newOrderWithMoneyHref, refundAskGaps, useAddedConvertSources, useOrderMoney, useRequestRefund, useRequestRefunds,
   type ConvertPick, type ConvertSource, type MoneyRefundRequest, type OrderMoney, type RefundAskBank,
 } from '../lib/so-money-queries';
+import { ConvertOrderSearch } from './ConvertOrderSearch';
 
 const fmtRm = (sen: number): string =>
   `RM ${(sen / 100).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -146,11 +147,13 @@ export function ConvertPicker({ rows: given, copyFrom, ticked: tickedAtFirst, on
   const rows = picker.sources as ConvertRow[];
   const [ticked, setTicked] = useState<Set<string>>(() => new Set(tickedAtFirst));
   const [amounts, setAmounts] = useState<Record<string, number>>(() => Object.fromEntries(given.map((r) => [r.docNo, r.movableSen])));
-  const addAnother = async () => {
-    const src = await picker.add();
-    if (!src) return;
+  const takeFrom = (src: ConvertSource) => {
     setAmounts((a) => ({ ...a, [src.docNo]: src.movableSen }));
     setTicked((t) => new Set([...t, src.docNo]));
+  };
+  const addAnother = async () => {
+    const src = await picker.add();
+    if (src) takeFrom(src);
   };
   const picks: ConvertPick[] = rows.filter((r) => ticked.has(r.docNo)).map((r) => ({ docNo: r.docNo, amountSen: amounts[r.docNo] ?? 0 }));
   const bad = rows.find((r) => ticked.has(r.docNo) && ((amounts[r.docNo] ?? 0) <= 0 || (amounts[r.docNo] ?? 0) > r.movableSen));
@@ -178,8 +181,8 @@ export function ConvertPicker({ rows: given, copyFrom, ticked: tickedAtFirst, on
         <span style={muted}>The new order opens with {copyFrom}'s customer and lines; one payment row per ticked order, dated the day the money was first paid.</span>
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <input value={picker.more} onChange={(e) => picker.setMore(e.target.value)} placeholder="Another order, e.g. 2990-SO-2607-024" aria-label="Another cancelled order"
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addAnother(); } }}
+        <ConvertOrderSearch picker={picker} into={null} onPick={takeFrom} onEnter={() => void addAnother()}
+          ariaLabel="Another cancelled order" placeholder="Another order: number, customer or phone"
           style={{ minWidth: 260, padding: '4px 8px', border: '1px solid var(--c-line, rgba(34,31,32,0.2))', borderRadius: 6 }} />
         <button type="button" style={btn} disabled={picker.busy} onClick={() => void addAnother()}>Add</button>
         {picker.note && <span style={{ color: 'var(--c-danger, #a33)' }}>{picker.note}</span>}

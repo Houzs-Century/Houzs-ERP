@@ -17,6 +17,7 @@ import {
   type ConvertPick, type ConvertSource,
 } from "../vendor/scm/lib/so-money-queries";
 import { fmtSen } from "../../../shared/src/vendor/shared/format";
+import { ConvertOrderSearch } from "../vendor/scm/components/ConvertOrderSearch";
 
 /** What Convert on a cancelled order's panel hands the New SO screen: the
     order whose customer and lines are copied, and one converted row per pick. */
@@ -24,10 +25,10 @@ export type MobileConvertPrefill = { copyFrom: string; picks: ConvertPick[] };
 
 type Opt = { value: string; label: string };
 
-/** The method picker's extra option — offered only while the customer has a
-    cancelled order with money (or the row already carries it), never a
-    maintenance row: the catalog lists ways money arrives, this is money that
-    was already here. */
+/** The method picker's extra option — offered on every new payment, as on
+    the desktop (owner 2026-12-08: the phone had no Convert): the source may be
+    any customer's order, found by typing in its field. Never a maintenance
+    row: the catalog lists ways money arrives, this is money that was already here. */
 export const withConvertOption = (opts: readonly Opt[], offer: boolean): Opt[] =>
   offer && !opts.some((o) => o.value === CONVERT_LABEL) ? [...opts, { value: CONVERT_LABEL, label: CONVERT_LABEL }] : [...opts];
 
@@ -53,8 +54,9 @@ export function useMobileConvertSources(p: { docNo?: string | null; phone?: stri
     from. Picking one hands back what it may give so an empty amount can be
     filled (desktop parity). A stored value the list no longer offers stays
     selectable, the same courtesy the Bank picker extends. */
-export function ConvertSourceField({ sources: listed, value, onChange }: {
+export function ConvertSourceField({ sources: listed, into, value, onChange }: {
   sources: ConvertSource[];
+  into: string | null;
   value: string;
   onChange: (docNo: string, remainingSen: number) => void;
 }) {
@@ -71,8 +73,8 @@ export function ConvertSourceField({ sources: listed, value, onChange }: {
         {opts.map((s) => <option key={s.docNo} value={s.docNo}>{s.docNo} · {fmtSen(s.movableSen)} {s.keepSen > 0 ? 'can move' : 'left'}</option>)}
       </select>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4 }}>
-        <input className="fld-i" value={picker.more} onChange={(e) => picker.setMore(e.target.value)} placeholder="Another order, e.g. 2990-SO-2607-024" aria-label="Another order"
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addAnother(); } }} />
+        <ConvertOrderSearch picker={picker} into={into} onPick={(src) => { onChange(src.docNo, src.movableSen); }} onEnter={() => void addAnother()}
+          ariaLabel="Another order" placeholder="Another order: number, customer or phone" className="fld-i" />
         <button type="button" className="btn" disabled={picker.busy} onClick={() => void addAnother()}>Add</button>
       </div>
       {picker.note && <div style={{ fontSize: 10.5, color: 'var(--c-danger, #a33)', marginTop: 3 }}>{picker.note}</div>}
