@@ -25,10 +25,10 @@ export type MobileConvertPrefill = { copyFrom: string; picks: ConvertPick[] };
 
 type Opt = { value: string; label: string };
 
-/** The method picker's extra option — offered only while the customer has a
-    cancelled order with money (or the row already carries it), never a
-    maintenance row: the catalog lists ways money arrives, this is money that
-    was already here. */
+/** The method picker's extra option — offered on every new payment, as on
+    the desktop (owner 2026-12-08: the phone had no Convert): the source may be
+    any customer's order, found by typing in its field. Never a maintenance
+    row: the catalog lists ways money arrives, this is money that was already here. */
 export const withConvertOption = (opts: readonly Opt[], offer: boolean): Opt[] =>
   offer && !opts.some((o) => o.value === CONVERT_LABEL) ? [...opts, { value: CONVERT_LABEL, label: CONVERT_LABEL }] : [...opts];
 
