@@ -6,11 +6,12 @@
    its own numbered board row. Every write keys a single extra row by (id, assr_id)
    so a sibling trip is never touched. Pure SQL + helpers, assertable without a DB. */
 import { assrCompanySql } from '../../routes/assr';
-import type { AssrBoardUnionRow } from './assr-board-scope';
+import { ASSR_BOARD_LEGS, type AssrBoardUnionRow } from './assr-board-scope';
 import type { CompanyScopeCtx } from './companyScope';
 
-/** The leg types that can repeat — the board's three customer-facing legs. */
-export const EXTRA_LEG_TYPES = ['customer_pickup', 'inspection', 'delivery'] as const;
+/** The leg types that can repeat ARE the board's legs (one home: ASSR_BOARD_LEGS)
+ *  — an extra occurrence is only meaningful for a customer-facing board leg. */
+export const EXTRA_LEG_TYPES = ASSR_BOARD_LEGS;
 export type ExtraLegType = (typeof EXTRA_LEG_TYPES)[number];
 
 export function isExtraLegType(v: string): v is ExtraLegType {
