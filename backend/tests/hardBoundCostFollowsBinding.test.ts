@@ -209,7 +209,7 @@ describe('company 2 (2990) pools exactly as before', () => {
 });
 
 describe('2990 dining is costed from its own PO, like Houzs (owner decision 2026-12-08)', () => {
-  test('the OUT carries the line's own PO batch, so FIFO takes that PO's lot', async () => {
+  test('the OUT carries the own PO batch of the line, so FIFO takes the lot of that PO', async () => {
     const { sb } = fixture(2);
     const r = await resolveHardBoundCostBatches(sb, {
       companyId: 2, deliveryOrderId: 'do-1', already: new Map(), mode: 'ship',
