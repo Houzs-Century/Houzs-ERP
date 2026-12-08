@@ -21,7 +21,8 @@
        sheet by DO and region beside, nothing spread;
      • the department switch lives in the URL;
      • a figure holding an estimate (owner 2026-12-02: 像hookka这样) is shaded and says so on
-       hover, on every view, and its lines say what the estimate is. */
+       hover, on every view, and its lines say what the estimate is; on orders a month with no
+       commission bill keyed yet stands in at its orders' Event Commission (2026-12-08). */
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -42,7 +43,7 @@ vi.mock('./Reports', () => ({
 
 import { DepartmentPnlTab, departmentChoices } from './DepartmentPnl';
 import type { DepartmentPlan } from '../../vendor/scm/lib/department-queries';
-import { estimateCells, releaseText } from './reports/pnlEstimates';
+import { estimateCells, releaseText, standInCells } from './reports/pnlEstimates';
 
 type Entry = { id: string; month: string; day: string | null; accountCode: string; accountName: string; ref: string | null; text: string | null; dept: string; team: string | null; sen: number; source: string };
 const reply = (lines: Entry[]) => ({ lines, totalSen: lines.reduce((t, l) => t + l.sen, 0) });
@@ -498,6 +499,45 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
     fireEvent.click(within(booth[1]!).getByRole('button', { name: '4,500.00' }));
     const panel = await screen.findByRole('region', { name: 'Lines of 900-B003 · BOOTH SET UP' });
     expect(await within(panel).findByText("Estimate, not posted: Oct 2026's commission release still to post, worked out from sales, orders of Oct 2026 at their Event Commission amounts while no commission bill is keyed for them")).toBeTruthy();
+  });
+
+  test("owner 2026-12-08 (commission还是空的): on orders, a month with no commission bill keyed yet at its orders' Event Commission — on hover, on All, on its line", async () => {
+    const standIn = { code: '900-B003', months: ['2026-10'] };
+    const STOOD_IN = "Includes an estimate, not posted: no commission bill is keyed for Oct 2026 yet, so the orders' Event Commission amounts stand in (Oct 2026: 4,500.00).";
+    const LINE = "Estimate, not posted: no commission bill is keyed for Oct 2026 yet, so its orders' Event Commission amounts stand in";
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/acc-events/departments/lines?') && path.includes('keys=900-B003')) {
+        return { ...reply([{ id: 'standin:2026-10', month: '2026-10', day: null, accountCode: '900-B003', accountName: 'BOOTH SET UP', ref: null, text: LINE, dept: 'exhibition', team: null, sen: 450_000, source: 'stand_in' }]), releaseEstimate: null };
+      }
+      if (path.startsWith('/acc-events/departments/dept?d=exhibition&')) return { ...fixture.exhibition, estimated: BOOTH_OCT, commissionStandIn: standIn };
+      if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return { ...fixture.all, estimated: { exhibition: BOOTH_OCT, total: BOOTH_OCT }, commissionStandIn: standIn };
+      return before(path, init);
+    });
+    try {
+      const shown = draw('&dbasis=performance&dv=exhibition&dm=months');
+      const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
+      const booth = shaded(rowOf(table, 'BOOTH SET UP'));
+      expect(booth.map((td) => td.getAttribute('title'))).toEqual([STOOD_IN, STOOD_IN]);
+      fireEvent.click(within(booth[1]!).getByRole('button', { name: '4,500.00' }));
+      const panel = await screen.findByRole('region', { name: 'Lines of 900-B003 · BOOTH SET UP' });
+      expect(await within(panel).findByText(LINE)).toBeTruthy();
+      expect(within(panel).getByText("Oct 2026's orders at their Event Commission amounts, in place of the commission bill not keyed yet")).toBeTruthy();
+      shown.unmount();
+      draw('&dbasis=performance');
+      const all = await screen.findByRole('table', { name: ALL });
+      expect(shaded(rowOf(all, 'BOOTH SET UP')).map((td) => td.getAttribute('title'))).toEqual([STOOD_IN]);
+    } finally {
+      fetchMock.mockImplementation(before);
+    }
+  });
+
+  test('owner 2026-12-08: a Total over two months standing in names both', () => {
+    expect(standInCells({ '2026-11': 2_000, '2026-12': 3_000 }, ['T', '2026-12'], (k) => (k === 'T' ? ['2026-11', '2026-12'] : [k]))).toEqual({
+      T: "Includes an estimate, not posted: no commission bill is keyed for Nov 2026 and Dec 2026 yet, so the orders' Event Commission amounts stand in (Nov 2026: 20.00; Dec 2026: 30.00).",
+      '2026-12': "Includes an estimate, not posted: no commission bill is keyed for Dec 2026 yet, so the orders' Event Commission amounts stand in (Dec 2026: 30.00).",
+    });
+    expect(standInCells(undefined, ['T'], () => ['2026-11'])).toBeUndefined();
   });
 
   test('a Total over two estimated months names each', () => {

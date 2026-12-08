@@ -51,6 +51,9 @@ export type Estimated = Partial<Record<string, Record<string, number>>>;
 /** The commission estimated by its release instead (owner 2026-12-07): its account, and the months whose
     orders count at their Event Commission amounts, no commission bill keyed for them yet. */
 export type ReleaseEstimate = { code: string; standIn: string[] };
+/** On orders (owner 2026-12-08: 「commission还是空的」): the commission account and the months no commission bill
+    is keyed for yet, their orders' Event Commission amounts standing in for the bill, an estimate. */
+export type CommissionStandIn = { code: string; months: string[] };
 
 /** A charge between departments month by month (owner 2026-12-03): who pays it, who is paid, its
     rate of the month's sales excluding service (null: the in-house trips, priced trip by trip). */
@@ -81,6 +84,7 @@ export type DepartmentsAll = DepartmentPlan & {
   logisticsProblem: string | null;
   stock: { closingProvisional: boolean };
   releaseEstimate: ReleaseEstimate | null;
+  commissionStandIn: CommissionStandIn | null;
 };
 
 export type GaTeam = 'DIRECTOR OFFICE' | 'FINANCE' | 'HR' | 'IT' | 'MANAGEMENT' | 'OTHER';
@@ -143,6 +147,7 @@ export type DepartmentView = {
   estimated: Estimated;
   logisticsProblem: string | null;
   releaseEstimate: ReleaseEstimate | null;
+  commissionStandIn: CommissionStandIn | null;
 };
 
 /** A supplier rebate tier: from this month's base (in sen), this rate (in basis points). */
@@ -162,7 +167,7 @@ export type SupplierRebateRule = {
 export type DeptEntry = {
   id: string; month: string; day: string | null; accountCode: string; accountName: string | null;
   ref: string | null; text: string | null; dept: AllColumnKey | 'all'; team: GaTeam | null; sen: number;
-  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate';
+  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in';
 };
 export type DeptLines = { lines: DeptEntry[]; totalSen: number; releaseEstimate: ReleaseEstimate | null };
 /** Which figure: the view (a department's page, G&A's page with its HQ teams, or All), the column

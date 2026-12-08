@@ -4,7 +4,7 @@ import { paginateAll } from '../lib/paginate-all';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { RELEASE_SOURCE } from '../../acc/commission-bills';
 import { loadReleaseData, loadReleaseSettings } from '../../acc/commission-release';
-import { monthsWithoutBill, releaseWorked, type ReleaseSource, type StandIn } from '../../acc/commission-estimate';
+import { monthsWithoutBill, releaseWorked, standInBill, type ReleaseSource, type StandIn } from '../../acc/commission-estimate';
 import { estimateMonths, lastDayOf, monthBefore } from '../../acc/expense-estimates';
 import { openMonthsPerOrder } from './acc-event-commission';
 
@@ -13,7 +13,7 @@ const HARD_SECONDS = 7 * 86_400;
 
 type Worked =
   | { ok: true; on: false }
-  | { ok: true; on: true; code: string; worked: Array<[string, number]>; standIn: string[] }
+  | { ok: true; on: true; code: string; worked: Array<[string, number]>; standIn: string[]; standInSen: Array<[string, number]> }
   | { ok: false; reason: string };
 
 const failed = (e: unknown): string => String((e as { message?: string } | null)?.message ?? e);
@@ -41,6 +41,7 @@ async function workRelease(c: any, companyId: number, today: string): Promise<Wo
     ok: true, on: true, code: data.data.roles.COMMISSION_EXPENSE,
     worked: [...releaseWorked(input, standIns)].filter(([m]) => m >= monthBefore(last)),
     standIn: standIns.map((s) => s.month),
+    standInSen: standIns.map((s) => [s.month, standInBill(s)]),
   };
 }
 
@@ -77,7 +78,7 @@ export function releaseSourceOf(c: any, companyId: number): ReleaseSource {
       try { const ec = c.executionCtx; waitUntil = (x) => ec.waitUntil(x); } catch { waitUntil = null; }
       const { result } = await cachedSwr<Worked>({
         kv: c.env?.SESSION_CACHE,
-        key: `swr:commission-estimate:v1:${companyId}:${running}`,
+        key: `swr:commission-estimate:v2:${companyId}:${running}`,
         softSeconds: SOFT_SECONDS,
         hardSeconds: HARD_SECONDS,
         compute: () => workRelease(c, companyId, today).catch((e: unknown): Worked => ({ ok: false, reason: failed(e) })),
@@ -88,7 +89,7 @@ export function releaseSourceOf(c: any, companyId: number): ReleaseSource {
       if (!result.on) return { ok: true as const, read: null };
       const posted = await postedRelease(c.get('supabase'), companyId, result.code, `${last}-01`, lastDayOf(running));
       if (!posted.ok) return posted;
-      return { ok: true as const, read: { code: result.code, worked: new Map(result.worked), standIn: result.standIn, posted: posted.byMonth } };
+      return { ok: true as const, read: { code: result.code, worked: new Map(result.worked), standIn: result.standIn, standInSen: new Map(result.standInSen), posted: posted.byMonth } };
     })();
     memo.set(today, p);
     return p;

@@ -42,7 +42,7 @@ import { todayMyt } from '../lib/my-time';
 import { dateOrNull } from '../lib/date-coerce';
 import { fmtMoneySen } from '../shared/format';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
-import { commissionLabel } from '../../acc/performance-pnl';
+import { commissionLabel, monthWord } from '../../acc/performance-pnl';
 import { RELEASE_SOURCE, loadPrepaidLines, type PrepaidLedgerLine } from '../../acc/commission-bills';
 import { resolveRoles } from '../../acc/rules';
 import type { LayoutItem } from '../../acc/report-layout';
@@ -207,15 +207,20 @@ const deptOfAccount = (a: DeptAccount | undefined, plan: DepartmentPlan): DeptKe
 /** The Overall P&L's estimates over a Department P&L's months (owner 2026-12-02, PR #6196): `shown`, and
     `lines`, each estimate's copies of the lines of the month it copies (acc/expense-estimates.ts), the
     commission release's as one line a month, dated as the release is (acc/commission-estimate.ts).
-    `release`: the commission account so estimated and the months its bills stand in for, else null. */
-type Est = { shown: Estimate[]; lines: Leg[]; release: ReleaseInfo | null };
+    `release`: the commission account so estimated and the months its bills stand in for, else null.
+    `standInBills`: the commission account and, for each month no bill is keyed for yet, the bill its orders'
+    Event Commission stands in with (on orders, owner 2026-12-08), else null. */
+type Est = { shown: Estimate[]; lines: Leg[]; release: ReleaseInfo | null; standInBills: StandInBills | null };
 type ReleaseInfo = { code: string; standIn: string[] };
-const NO_ESTIMATES: Est = { shown: [], lines: [], release: null };
+type StandInBills = { code: string; byMonth: ReadonlyMap<string, number> };
+const NO_ESTIMATES: Est = { shown: [], lines: [], release: null, standInBills: null };
 
 async function estimatesOf(sb: any, companyId: number, ids: number[], setup: Setup, r: Range, release: ReleaseSource | null): Promise<{ ok: true; est: Est } | Failed> {
   const today = todayMyt();
+  const rel = release ? await release(today) : null;
+  const standInBills: StandInBills | null = rel?.ok && rel.read && rel.read.standInSen.size > 0 ? { code: rel.read.code, byMonth: rel.read.standInSen } : null;
   const months = monthsShownIn(r.from, r.to, today);
-  if (months.length === 0) return { ok: true, est: NO_ESTIMATES };
+  if (months.length === 0) return { ok: true, est: { ...NO_ESTIMATES, standInBills } };
   const accounts = setup.chart.map((a) => ({ account_code: a.account_code, account_name: a.account_name, account_type: String(a.account_type ?? ''), section: a.section ?? null }));
   const all = await estimatesOn(dbSources(sb, companyId, ids, release), accounts, today);
   if (!all.ok) return { ok: false, what: 'estimates', reason: all.reason };
@@ -229,11 +234,11 @@ async function estimatesOf(sb: any, companyId: number, ids: number[], setup: Set
     : { code: released[0]!.code, standIn: [...new Set(released.flatMap((e) => e.release?.standIn ?? []))].sort() };
   const copying = shown.filter((e) => e.release === null);
   const copied = [...new Set(copying.map((e) => copiedMonthOf(all.estimates, e)))].sort();
-  if (copied.length === 0) return { ok: true, est: { shown, lines: releaseLines, release: info } };
+  if (copied.length === 0) return { ok: true, est: { shown, lines: releaseLines, release: info, standInBills } };
   const read = await readLegs(sb, companyId, [...new Set(copying.map((e) => e.code))], `${copied[0]}-01`, lastDayOf(copied[copied.length - 1]!));
   if (!read.ok) return { ok: false, what: 'ledger', reason: read.reason };
   const copies = estimateLines({ estimates: copying, all: all.estimates, copied: read.legs, teamOf: estimateTeamOf(accounts) });
-  return { ok: true, est: { shown, lines: [...copies, ...releaseLines], release: info } };
+  return { ok: true, est: { shown, lines: [...copies, ...releaseLines], release: info, standInBills } };
 }
 const estimateLinesOn = (est: Est, codes: Iterable<string>): Leg[] => {
   const on = new Set(codes);
@@ -308,19 +313,22 @@ function estimatedReleases(est: Est): Map<string, Map<string, number>> {
   return out;
 }
 
+const standInOf = (est: Est, code: string | null, m: PerformanceMonth): number =>
+  (code !== null && est.standInBills?.code === code && Math.round(m.commission?.billSen ?? 0) === 0 ? est.standInBills.byMonth.get(m.month) ?? 0 : 0);
+
 function deptOrders(dept: DeptKey, months: readonly PerformanceMonth[], setup: Setup, est: Est): DeptOrders {
   const bills = months.flatMap((m) => (m.commission ? [m.commission] : []));
   const first = bills.at(0);
   const released = estimatedReleases(est);
-  const code = first?.code ?? [...released.keys()].sort().at(0) ?? null;
+  const code = first?.code ?? [...released.keys()].sort().at(0) ?? est.standInBills?.code ?? null;
   const account = code === null ? undefined : setup.chart.find((a) => a.account_code === code);
   const here = code !== null && deptOfAccount(account, setup.plan) === dept;
   const estimateOf = (m: string): number => (code === null ? 0 : released.get(code)?.get(m) ?? 0);
   return {
     months: months.map((m) => ({
       month: m.month, groups: m.groups, orders: { counted: m.orders.counted, notDelivered: m.orders.notDelivered },
-      commission: here && (m.commission || estimateOf(m.month) !== 0)
-        ? { billSen: m.commission?.billSen ?? 0, releaseSen: m.commission?.releaseSen ?? 0, estimateSen: estimateOf(m.month) }
+      commission: here && (m.commission || estimateOf(m.month) !== 0 || standInOf(est, code, m) !== 0)
+        ? { billSen: m.commission?.billSen ?? 0, releaseSen: m.commission?.releaseSen ?? 0, estimateSen: estimateOf(m.month), standInSen: standInOf(est, code, m) }
         : null,
     })),
     commission: here ? {
@@ -450,6 +458,12 @@ function linesInput(ctx: Ctx, dept: DeptColumn, teams: GaTeams | null): DeptLine
   };
 }
 const hasLines = (dl: DeptLines): boolean => Object.values(dl.blocks).some((b) => b.lines.length > 0 || b.figures.length > 0);
+function commissionStandIn(ctx: Ctx): { code: string; months: string[] } | null {
+  if (ctx.basis !== 'performance' || !ctx.perf) return null;
+  const o = deptOrders(ctx.setup.plan.selling, ctx.perf, ctx.setup, ctx.est);
+  const months = o.months.filter((m) => (m.commission?.standInSen ?? 0) !== 0).map((m) => m.month);
+  return o.commission && months.length > 0 ? { code: o.commission.code, months } : null;
+}
 const cellsOfParts = (parts: ReadonlyArray<{ dept: DeptKey; sen: number }>): DeptCells => {
   const out: DeptCells = {};
   for (const p of parts) out[p.dept] = (out[p.dept] ?? 0) + p.sen;
@@ -538,6 +552,7 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
     logisticsProblem: trips.problem,
     stock: { closingProvisional },
     releaseEstimate: ctx.est.release,
+    commissionStandIn: commissionStandIn(ctx),
   });
 };
 
@@ -579,6 +594,7 @@ export const departmentViewHandler = async (c: any): Promise<Response> => {
     teams: ga ? ga.teams : null,
     logisticsProblem: trips.problem,
     releaseEstimate: ctx.est.release,
+    commissionStandIn: selling ? commissionStandIn(ctx) : null,
   });
 };
 
@@ -628,7 +644,7 @@ export type DeptEntry = {
   ref: string | null; text: string | null;
   dept: DeptColumn; team: GaTeam | null;
   sen: number;
-  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate';
+  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in';
 };
 const foldEstimates = (lines: DeptEntry[]): DeptEntry[] => {
   const out: DeptEntry[] = [];
@@ -646,7 +662,7 @@ const foldEstimates = (lines: DeptEntry[]): DeptEntry[] => {
 };
 const linesBody = (raw: DeptEntry[]) => {
   const lines = foldEstimates(raw);
-  const at = (l: DeptEntry): string => l.day ?? (l.source === 'estimate' ? `${l.month}-32` : '');
+  const at = (l: DeptEntry): string => l.day ?? (l.source === 'estimate' || l.source === 'stand_in' ? `${l.month}-32` : '');
   lines.sort((a, b) => at(a).localeCompare(at(b)) || a.accountCode.localeCompare(b.accountCode) || a.id.localeCompare(b.id));
   return { lines, totalSen: lines.reduce((x, l) => x + l.sen, 0) };
 };
@@ -830,10 +846,19 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
       }
       if (billed) {
         const month = p.from.slice(0, 7);
-        commission!.bills.filter((b) => b.month === month).forEach((b, k) => lines.push({
+        const bills = commission!.bills.filter((b) => b.month === month);
+        bills.forEach((b, k) => lines.push({
           id: `bill:${month}:${b.jeNo}:${k}`, month, day: b.entryDate, accountCode: commission!.prepaid, accountName: nameOf(commission!.prepaid),
           ref: b.docNo || b.jeNo, text: b.notes, dept: setup.plan.selling, team: null, sen: b.amountSen, source: 'bill',
         }));
+        const standIn = est.standInBills?.code === code && Math.round(bills.reduce((t, b) => t + b.amountSen, 0)) === 0 ? est.standInBills.byMonth.get(month) ?? 0 : 0;
+        if (standIn !== 0) {
+          lines.push({
+            id: `standin:${month}`, month, day: null, accountCode: code, accountName: nameOf(code), ref: null,
+            text: `Estimate, not posted: no commission bill is keyed for ${monthWord(month)} yet, so its orders' Event Commission amounts stand in`,
+            dept: setup.plan.selling, team: null, sen: standIn, source: 'stand_in',
+          });
+        }
       }
     }
   });

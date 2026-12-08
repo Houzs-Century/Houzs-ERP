@@ -91,7 +91,7 @@ describe('the P&L\'s estimates: the commission account by the release, the rest 
   });
   const READ: ReleaseSource = async () => ({
     ok: true,
-    read: { code: '900-C003', worked: new Map([['2026-11', 75_000], ['2026-12', 45_000]]), standIn: ['2026-11', '2026-12'], posted: new Map([['2026-11', 50_000]]) },
+    read: { code: '900-C003', worked: new Map([['2026-11', 75_000], ['2026-12', 45_000]]), standIn: ['2026-11', '2026-12'], standInSen: new Map([['2026-11', 60_000], ['2026-12', 45_000]]), posted: new Map([['2026-11', 50_000]]) },
   });
   const brief = (r: Awaited<ReturnType<typeof estimatesOn>>) =>
     (r.ok ? r.estimates : []).map((e) => [e.code, e.ym, e.sen, e.release ? 'release' : 'last month'])
