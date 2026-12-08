@@ -39,7 +39,7 @@ const noop: unknown = new Proxy({}, {
 });
 
 const TABLES = ['delivery_orders', 'delivery_order_items', 'mfg_sales_order_items', 'warehouses', 'warehouse_racks', 'warehouse_rack_items', 'warehouse_rack_movements', 'inventory_movements', 'test_fifo_lots',
-  'mfg_products', 'inventory_balances', 'purchase_order_items', 'purchase_orders', 'inventory_lots'];
+  'mfg_products', 'inventory_balances', 'purchase_order_items', 'purchase_orders', 'inventory_lots', 'consignment_delivery_order_items'];
 
 const flip = (companyId: number, id: string): DoShipFlip => async (t: StockTxClient) => {
   const { data } = await t.from('delivery_orders').update({ status: 'LOADED', updated_at: new Date().toISOString() })
@@ -78,6 +78,7 @@ describePg('a DO first ship is one transaction: flip, stock OUT, rack STOCK_OUT'
       )`;
     await sql`CREATE TABLE scm.mfg_sales_order_items (id text PRIMARY KEY, company_id bigint, warehouse_id text, allocated_batch_no text)`;
     await sql`CREATE TABLE scm.warehouses (id text PRIMARY KEY, code text, company_id bigint, is_default boolean)`;
+    await sql`CREATE TABLE scm.consignment_delivery_order_items (id text PRIMARY KEY, so_item_id text, item_code text, qty integer, consignment_delivery_order_id text)`;
     await sql`CREATE TABLE scm.warehouse_racks (id text PRIMARY KEY, rack text, warehouse_id text, company_id bigint, reserved boolean DEFAULT false, status text, updated_at timestamptz)`;
     await sql`CREATE TABLE scm.warehouse_rack_items (id text PRIMARY KEY, rack_id text, item_code text, variant_key text DEFAULT '', qty integer, stocked_in_date date, company_id bigint)`;
     await sql`

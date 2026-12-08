@@ -1,4 +1,5 @@
 import { lazy, useEffect, useState, type ReactNode } from "react";
+import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
@@ -685,6 +686,8 @@ function MobileAppInner() {
       ? <MobileInvitations />
       : k === "delivery-orders-mfg"
         ? <MobilePackingLists />
+      : k === "consignment-notes"
+        ? <div className="mb-3"><OnLoanCard noteId={null} /></div>
       : canScanPi
         ? <ScanInvoiceLauncher onClick={() => setScreen({ t: "scan-pi" })} />
         : grnScanEntry;

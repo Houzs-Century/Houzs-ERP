@@ -34,13 +34,16 @@
 // NetSuite all model it. The refusal is not a wall; it is a route.
 // ----------------------------------------------------------------------------
 
-/** The three `scm.warehouses.type` values whose stock may not be promised. The
+/** The `scm.warehouses.type` values whose stock may not be promised. The
  *  ONE definition — routes/inventory.ts's sellable-surplus exclusion reads it too, so
- *  the two can never drift into disagreeing about what a showroom is. */
+ *  the two can never drift into disagreeing about what a showroom is. `loan` is
+ *  the hidden ON LOAN warehouse: goods with a customer on a Consignment Note
+ *  (owner 2026-12-08, never allocatable). */
 export const NON_SELLING_WAREHOUSE_TYPES: ReadonlySet<string> = new Set([
   'showroom',
   'display',
   'service',
+  'loan',
 ]);
 
 export function isNonSellingWarehouseType(type: string | null | undefined): boolean {
@@ -116,9 +119,12 @@ export function nonSellingWarehouseNotice(w: {
   type: string | null;
 }): string {
   const where = w.code ?? w.name ?? 'This warehouse';
-  const kind = (w.type ?? '').toLowerCase() === 'service'
+  const t = (w.type ?? '').toLowerCase();
+  const kind = t === 'service'
     ? 'a service warehouse (goods are away at the supplier)'
-    : `a ${(w.type ?? 'display').toLowerCase()} warehouse`;
+    : t === 'loan'
+      ? 'the ON LOAN warehouse (goods are with a customer on a Consignment Note)'
+      : `a ${(w.type ?? 'display').toLowerCase()} warehouse`;
   return `${where} is ${kind}, so its stock is never promised to a customer. `
     + 'To sell this piece, raise a stock transfer into a selling warehouse first.';
 }

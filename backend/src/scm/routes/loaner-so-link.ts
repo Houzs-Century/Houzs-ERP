@@ -5,6 +5,8 @@ import { supabaseAuth } from '../middleware/auth';
 import { requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { loanerDocLines, loanerLinksForSos, soLineCandidates } from '../lib/loaner-so-link';
 import type { Env, Variables } from '../env';
+import { soLinesAlreadyShipped } from '../lib/loan-warehouse';
+import { DO_STOCK_OUT_STATES } from '../shared/do-shipped-states';
 
 type App = { Bindings: Env; Variables: Variables };
 
@@ -20,10 +22,19 @@ async function setLink(c: Context<App>, kind: 'cn' | 'co', docId: string, itemId
   const sb = c.get('supabase');
   const table = kind === 'cn' ? 'consignment_delivery_order_items' : 'consignment_sales_order_items';
   const parentCol = kind === 'cn' ? 'consignment_delivery_order_id' : 'doc_no';
-  const { data: line, error: lErr } = await scopeToCompanyId(sb.from(table).select('id').eq('id', itemId).eq(parentCol, docId), co.companyId).maybeSingle();
+  const { data: line, error: lErr } = await scopeToCompanyId(sb.from(table).select('id, so_item_id').eq('id', itemId).eq(parentCol, docId), co.companyId).maybeSingle();
   if (lErr) return c.json({ error: 'load_failed', message: lErr.message }, 500);
   if (!line) return c.json(NOT_THIS_COMPANY, 404);
   const soItemId = parsed.data.soItemId;
+  const prevSoItemId = (line as { so_item_id?: string | null }).so_item_id ?? null;
+  if (kind === 'cn' && prevSoItemId !== soItemId) {
+    const touched = [prevSoItemId, soItemId].filter((x): x is string => !!x);
+    const shipped = await soLinesAlreadyShipped(sb, co.companyId, touched, DO_STOCK_OUT_STATES);
+    if (!shipped.ok) return c.json({ error: 'load_failed', message: shipped.reason }, 500);
+    if (shipped.shipped) {
+      return c.json({ error: 'so_line_already_delivered', message: 'That Sales Order line has already shipped on a Delivery Order, so its loaner link can no longer change. Cancel the Delivery Order first.' }, 409);
+    }
+  }
   if (soItemId) {
     const { data: so, error: sErr } = await scopeToCompanyId(sb.from('mfg_sales_order_items').select('id').eq('id', soItemId), co.companyId).maybeSingle();
     if (sErr) return c.json({ error: 'load_failed', message: sErr.message }, 500);

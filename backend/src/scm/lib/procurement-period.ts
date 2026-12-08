@@ -189,20 +189,22 @@ const ageOf = (idle: number | null): Age => (idle == null || idle <= 90 ? 'd0to9
  *  (display + showroom) and service, or one kind alone. */
 export const STOCK_SCOPES = ['all', 'no_display', 'no_display_service', 'warehouse', 'display', 'service', 'others'] as const;
 export type StockScope = (typeof STOCK_SCOPES)[number];
-export type LocationKind = 'warehouse' | 'display' | 'service' | 'others';
+export type LocationKind = 'warehouse' | 'display' | 'service' | 'others' | 'loan';
 export function stockScopeKeeps(scope: StockScope, kind: string): boolean {
+  if (kind === 'loan') return false;
   if (scope === 'all') return true;
   if (scope === 'no_display') return kind !== 'display';
   if (scope === 'no_display_service') return kind !== 'display' && kind !== 'service';
   return kind === scope;
 }
 
-const FILL_ORDER: Record<LocationKind, number> = { warehouse: 0, others: 1, service: 2, display: 3 };
+const FILL_ORDER: Record<LocationKind, number> = { warehouse: 0, others: 1, service: 2, display: 3, loan: 4 };
 
 /** A warehouse's `type` as a location kind: display (display + showroom),
- *  service, warehouse, or others. */
+ *  service, warehouse, loan (the ON LOAN warehouse), or others. */
 export function locationKindOf(type: string | null | undefined): LocationKind {
   const t = String(type ?? '').toLowerCase();
+  if (t === 'loan') return 'loan';
   return t === 'showroom' || t === 'display' ? 'display' : t === 'service' ? 'service' : t === 'warehouse' ? 'warehouse' : 'others';
 }
 
@@ -225,6 +227,7 @@ export function fillStockAgainstDemand<R extends { itemCode: string; variantKey:
     const dm = demand.get(k) ?? { scheduled: 0, unscheduled: 0 };
     let dated = dm.scheduled; let undated = dm.unscheduled;
     for (const r of [...rs].sort((x, y) => FILL_ORDER[x.kind] - FILL_ORDER[y.kind] || (idleOf(x) ?? Infinity) - (idleOf(y) ?? Infinity))) {
+      if (r.kind === 'loan') { out.set(r, { needed: 0, buffer: 0, dead: 0 }); continue; }
       const needed = Math.min(dated, r.qty); dated -= needed;
       const buffer = Math.min(undated, r.qty - needed); undated -= buffer;
       out.set(r, { needed, buffer, dead: Math.max(0, r.qty - needed - buffer) });
@@ -261,7 +264,7 @@ export function deadStock(allRows: StockRow[], today: string, demand: Map<string
   for (const [k, rs] of items) {
     const dm = demand.get(k) ?? { scheduled: 0, unscheduled: 0 };
     /* What each kind of location holds, so each listed row can say why (owner 2026-10-19). */
-    const byKind: Record<LocationKind, number> = { warehouse: 0, others: 0, service: 0, display: 0 };
+    const byKind: Record<LocationKind, number> = { warehouse: 0, others: 0, service: 0, display: 0, loan: 0 };
     for (const r of rs) byKind[r.kind] += r.qty;
     itemInfo.set(k, { onHand: rs.reduce((a, r) => a + r.qty, 0), scheduled: dm.scheduled, unscheduled: dm.unscheduled, byKind });
   }
