@@ -17,6 +17,7 @@ import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
 import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
 import { SendDeliveryMessageModal, SKIP_LABEL, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
 import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
+import { planBulkMessageStatus, TO_SEND_DRIVER_INFO } from '../../vendor/scm/lib/bulk-message-status';
 import {
   DeliveryPlanningBoard,
   regionTabsFrom,
@@ -47,6 +48,7 @@ import {
   useDeliveryMessageStatuses,
   useSendDeliveryMessages,
   useSyncDeliveryContacts,
+  useUpdateDeliveryFields,
   filterOrdersByRegion,
   planningCountsFrom,
   type PlanningOrder,
@@ -157,6 +159,25 @@ export const DeliveryPlanning = () => {
     setScheduling(false);
   };
   const convertSos = useConvertSosToDo();
+
+  const updateFields = useUpdateDeliveryFields();
+  const [settingStatus, setSettingStatus] = useState(false);
+  const setTickedStatus = async (status: string) => {
+    const plan = planBulkMessageStatus(allOrders.filter((o) => sel.has(rowIdOf(o))), status);
+    setSettingStatus(true);
+    const results = await Promise.allSettled(plan.targets.map(({ target }) => updateFields.mutateAsync({ ...target, deliveryMessageStatus: status })));
+    setSettingStatus(false);
+    const failed = plan.targets.filter((_, i) => results[i]!.status === 'rejected');
+    const parts = [`Set ${plan.targets.length - failed.length} row${plan.targets.length - failed.length === 1 ? '' : 's'} to "${status}".`];
+    if (plan.alreadySet) parts.push(`${plan.alreadySet} already on it.`);
+    if (plan.notApplicable) parts.push(`${plan.notApplicable} project row${plan.notApplicable === 1 ? '' : 's'} skipped (no message status).`);
+    if (failed.length) parts.push(`Failed ${failed.length}: ${failed.map(({ order }) => order.ref || order.so_doc_no).join(', ')}.`);
+    void notify({
+      title: failed.length ? 'Status change finished with failures' : 'Status changed',
+      body: parts.join(' '),
+      tone: failed.length ? 'error' : 'info',
+    });
+  };
 
   const [scheduling, setScheduling] = useState(false);
 
@@ -589,11 +610,11 @@ export const DeliveryPlanning = () => {
           <div style={{ position: 'relative' }}>
             <Button
               variant="secondary"
-              disabled={selectedSoDocNos().length === 0}
+              disabled={sel.size === 0}
               onClick={() => setBulkMenuOpen((v) => !v)}
-              title={selectedSoDocNos().length === 0 ? 'Select one or more sales orders first' : 'Scheduling and delivery-order actions'}
+              title={sel.size === 0 ? 'Select one or more rows first' : 'Status, scheduling and delivery-order actions'}
             >
-              Actions ({selectedSoDocNos().length})
+              Actions ({sel.size})
               <ChevronDown size={14} strokeWidth={1.75} />
             </Button>
             {bulkMenuOpen && (
@@ -613,8 +634,21 @@ export const DeliveryPlanning = () => {
                   <button
                     type="button"
                     role="menuitem"
+                    disabled={settingStatus}
+                    onClick={() => { setBulkMenuOpen(false); void setTickedStatus(TO_SEND_DRIVER_INFO); }}
+                    title="Set the Delivery Message Status of every ticked row. No message is sent."
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 10px', background: 'transparent', border: 'none', borderRadius: 8, cursor: settingStatus ? 'default' : 'pointer', textAlign: 'left', fontSize: 'var(--fs-13, 13px)', fontWeight: 600, color: 'var(--ink, #221f20)', opacity: settingStatus ? 0.6 : 1 }}
+                    onMouseEnter={(e) => { if (!settingStatus) e.currentTarget.style.background = 'var(--bg, #f4f2ec)'; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                  >
+                    <MessageSquare size={14} strokeWidth={1.75} /> {settingStatus ? 'Setting status…' : `Set status: ${TO_SEND_DRIVER_INFO} (${sel.size})`}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={selectedSoDocNos().length === 0}
                     onClick={() => { setBulkMenuOpen(false); setScheduling(true); }}
-                    style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 10px', background: 'transparent', border: 'none', borderRadius: 8, cursor: 'pointer', textAlign: 'left', fontSize: 'var(--fs-13, 13px)', fontWeight: 600, color: 'var(--ink, #221f20)' }}
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 10px', background: 'transparent', border: 'none', borderRadius: 8, cursor: selectedSoDocNos().length === 0 ? 'default' : 'pointer', textAlign: 'left', fontSize: 'var(--fs-13, 13px)', fontWeight: 600, color: 'var(--ink, #221f20)', opacity: selectedSoDocNos().length === 0 ? 0.5 : 1 }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg, #f4f2ec)'; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                   >

@@ -9,8 +9,7 @@ import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { SO_TERMINAL_STATES_PGREST } from '../shared/so-terminal-states';
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import type { OpenDemand } from './procurement-period';
-import { HARD_BOUND_COMPANY_ID } from './binding-mode';
-import { isHardBoundLine } from './so-stock-allocation';
+import { isBoundLineForCompany } from './so-stock-allocation';
 import { heldQtyOf } from './hard-bound-batch-binding';
 import { customerContacted } from './contacted-orders';
 import { loadBoundOrderedQty } from './bound-line-ordered';
@@ -62,7 +61,7 @@ export async function loadOpenDemand(
       if (d && doCountsAsDelivered(str(d.status))) shipped.set(String(r.id), (shipped.get(String(r.id)) ?? 0) + num(l.qty));
     }
   }
-  const bound = companyId === HARD_BOUND_COMPANY_ID ? openLines.filter((r) => isHardBoundLine(str(r.item_group), str(r.item_code))) : [];
+  const bound = openLines.filter((r) => isBoundLineForCompany(companyId, str(r.item_group), str(r.item_code)));
   let ordered = new Map<string, number>();
   try {
     ordered = await loadBoundOrderedQty(sb, companyId, bound.map((r) => ({ id: String(r.id), item_group: str(r.item_group), item_code: str(r.item_code) })));

@@ -50,6 +50,7 @@ import { crewComboOptions, crewComboValue, latestDoId, KEEP_CURRENT } from "../l
 import { useDeliveryRowMarks, rowMarkTint, useBulkSetRowMark, useBulkClearRowMark, ROW_MARK_PALETTE } from "../lib/delivery-row-mark";
 import { useAmendReasonOptions } from "../lib/delivery-amend-reasons-queries";
 import { myStateLabel } from '../lib/canonical-state';
+import { messageStatusTargetOf } from '../lib/bulk-message-status';
 
 const SUBSTATUS_TONE: Record<string, string> = {
   'Pending Pickup': '#767b6e',
@@ -234,9 +235,8 @@ function MessageStatusEditCell({ order, onUpdateFields }: { order: PlanningOrder
      assr_cases.delivery_message_status (owner 2026-10-29 — the non-SO job types
      adjust it too, so the ASSR row is an editable select, not a read-only chip).
      A service case's row shows the newest of send / customer tap / this pick. */
-  const target = isDp(order) ? { type: 'dp' as const, id: dpIdOf(order) }
-    : isAssr(order) ? { type: 'assr' as const, id: String(order.assr_id ?? ''), jobKind: order.job_kind ?? undefined }
-    : { type: 'so' as const, id: order.so_doc_no };
+  const target = messageStatusTargetOf(order);
+  if (!target) return <NotApplicable />;
   const chip = messageStatusChip(order.delivery_message_status);
   const chipStyle = chip ? { backgroundColor: chip.bg, color: chip.fg } : undefined;
   return (

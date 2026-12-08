@@ -29,6 +29,8 @@ import styles from './MfgSalesOrdersList.module.css';
 import soDetailStyles from './SalesOrderDetail.module.css';
 import { cancelledDocNoClass, cancelledRowClass } from '../../lib/scm';
 import { PageHeader } from '../../components/Layout';
+import { OnLoanCard } from '../../vendor/scm/components/OnLoanCard';
+import { onLoanByNote, useOnLoan } from '../../vendor/scm/lib/on-loan-queries';
 import { StatCard } from '../../components/StatCard';
 import { FilterPills } from '../../components/FilterPills';
 import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
@@ -580,7 +582,9 @@ export const ConsignmentNotes = () => {
     for (const s of (staffQ.data ?? [])) if (s.id) m.set(s.id, s.name ?? s.staffCode ?? s.id);
     return m;
   }, [staffQ.data]);
-  const COLUMNS = useMemo(() => buildColumns(staffById, canFinance), [staffById, canFinance]);
+  const onLoanQ = useOnLoan(null);
+  const onLoan = useMemo(() => onLoanByNote(onLoanQ.data?.rows ?? []), [onLoanQ.data]);
+  const COLUMNS = useMemo(() => buildColumns(staffById, canFinance, onLoan), [staffById, canFinance, onLoan]);
 
   const updateStatus = useUpdateConsignmentNoteStatus();
 
@@ -640,6 +644,8 @@ export const ConsignmentNotes = () => {
           {error instanceof Error ? error.message : 'Something went wrong.'}
         </div>
       )}
+
+      <OnLoanCard noteId={null} />
 
       {/* SO StatCard family (owner 2026-07-26). Cost / Margin cards stay CUT
           for a non-finance viewer (off, not hidden — no card, no RM 0.00);
@@ -761,7 +767,7 @@ export const ConsignmentNotes = () => {
   );
 };
 
-const buildColumns = (staffById: Map<string, string>, canFinance: boolean): GridColumn<CnRow>[] => [
+const buildColumns = (staffById: Map<string, string>, canFinance: boolean, onLoan: ReadonlyMap<string, number>): GridColumn<CnRow>[] => [
   {
     key: 'do_number', label: 'Note No.', width: 150, sortable: true,
     accessor: (r) => (
@@ -858,6 +864,13 @@ const buildColumns = (staffById: Map<string, string>, canFinance: boolean): Grid
     exportValue: (r) => STATUS_LABEL[r.status] ?? r.status.replace(/_/g, ' '),
     groupValue: (r) => r.status,
     sortFn: (a, b) => (a.status ?? '').localeCompare(b.status ?? ''),
+  },
+  {
+    key: 'on_loan_qty', label: 'On loan', width: 90, sortable: true, align: 'right', groupable: false,
+    accessor: (r) => onLoan.get(r.id) ?? 0,
+    searchValue: (r) => String(onLoan.get(r.id) ?? 0),
+    exportValue: (r) => onLoan.get(r.id) ?? 0,
+    sortFn: (a, b) => (onLoan.get(a.id) ?? 0) - (onLoan.get(b.id) ?? 0),
   },
   {
     key: 'debtor_code', label: 'Customer Code', width: 120, sortable: true, defaultHidden: true,

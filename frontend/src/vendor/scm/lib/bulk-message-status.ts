@@ -1,0 +1,34 @@
+import type { AssrJobKind, PlanningOrder } from './delivery-planning-queries';
+
+export const TO_SEND_DRIVER_INFO = 'To Send Driver Info';
+
+export type MessageStatusTarget =
+  | { type: 'so'; id: string }
+  | { type: 'dp'; id: string }
+  | { type: 'assr'; id: string; jobKind: AssrJobKind | undefined };
+
+/** Where a row's Delivery Message Status is saved; null for a project row, which has none. */
+export function messageStatusTargetOf(o: PlanningOrder): MessageStatusTarget | null {
+  if (o.row_type === 'project') return null;
+  if (o.row_type === 'dp') return { type: 'dp', id: o.so_doc_no.replace(/^DP:/, '') };
+  if (o.row_type === 'assr') return { type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind ?? undefined };
+  return { type: 'so', id: o.so_doc_no };
+}
+
+export type BulkStatusPlan = {
+  targets: Array<{ order: PlanningOrder; target: MessageStatusTarget }>;
+  alreadySet: number;
+  notApplicable: number;
+};
+
+/** The ticked rows a bulk status change writes: rows already on the status and project rows are left alone. */
+export function planBulkMessageStatus(ticked: PlanningOrder[], status: string): BulkStatusPlan {
+  const plan: BulkStatusPlan = { targets: [], alreadySet: 0, notApplicable: 0 };
+  for (const order of ticked) {
+    const target = messageStatusTargetOf(order);
+    if (!target) plan.notApplicable += 1;
+    else if (order.delivery_message_status === status) plan.alreadySet += 1;
+    else plan.targets.push({ order, target });
+  }
+  return plan;
+}

@@ -44,6 +44,7 @@ import { recomputeAllocationAfterSave } from '../lib/stock-allocation-job';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { activeCompanyId, requireActiveCompanyId, companyDocPrefix, docPrefixForCode, BASE_COMPANY_CODE, MIRRORED_COMPANY_CODE, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { resolveIncreaseKeys } from '../lib/stock-bucket-key';
+import { adjustmentPoBatchError, loadPoLinesByNumber } from '../lib/adjustment-po-receipts';
 import { assertWarehouseInCompany } from '../lib/ref-in-company';
 import { recordEntityAudit, compactChanges, fieldChange, assertAuditWritable, auditUnavailableBody } from '../lib/entity-audit';
 import { resolveCallerStaffId } from '../lib/salesScope';
@@ -167,6 +168,11 @@ type MovementRow = Record<string, unknown> & { movement_type: 'ADJUSTMENT'; ware
 async function lineRefusal(c: Ctx, companyId: number, warehouseId: string, lines: readonly AdjustmentLine[]): Promise<{ error: string; message: string } | null> {
   const foreign = foreignBatchError(lines, companyDocPrefix(c), [BASE_COMPANY_CODE, MIRRORED_COMPANY_CODE].map(docPrefixForCode));
   if (foreign) return { error: 'batch_other_company', message: foreign };
+  const increaseBatches = lines.filter((l) => l.qty > 0 && l.batch_no).map((l) => l.batch_no as string);
+  const poLines = await loadPoLinesByNumber(c.get('supabase'), companyId, increaseBatches);
+  if (poLines instanceof Error) return { error: 'batch_check_failed', message: `Could not check the batch numbers: ${poLines.message}` };
+  const poBad = adjustmentPoBatchError(lines, companyDocPrefix(c), poLines);
+  if (poBad) return { error: 'batch_po_mismatch', message: poBad };
   const bad = await racksNotInWarehouse(c.get('supabase'), companyId, warehouseId, lines.map((l) => l.rack_id));
   if (bad instanceof Error) return { error: 'rack_check_failed', message: `Could not check the racks: ${bad.message}` };
   return bad.length > 0 ? { error: 'rack_not_in_warehouse', message: 'A line names a rack that is not in this warehouse. Pick the rack again.' } : null;

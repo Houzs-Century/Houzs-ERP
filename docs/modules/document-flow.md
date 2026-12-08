@@ -51,7 +51,7 @@ Delivery Return, what posting it does:
 | Purchase Return (credit) | n/a | COMPLETED; returned goods already moved on (#6185, `routes/purchase-returns.ts:1016`) | One transaction: flip, stock back IN at the exact batch and cost, then recount of the GRN's returned_qty and the PO's received_qty (`lib/purchase-return-stock.ts:370`). | **Yes.** The GRN is returnable again. |
 | Purchase Return (REPAIR) | n/a | as credit | Also drains the repair-warehouse IN. REPAIR lines are locked (`purchase-returns.ts:1130`). | REPAIR is outside returned_qty. Caps subtract repair-held units instead (`lib/purchase-return-repair-held.ts`). |
 
-Houzs: sofa, bedframe and (SP) lines are hard-bound to their PO, so their stock batch = PO number. 2990 pools stock by variant (`lib/binding-mode.ts`). The cancel code is the same for both companies.
+Houzs: sofa, bedframe and (SP) lines are hard-bound to their PO, so their stock batch = PO number. 2990 pools stock by variant (`lib/binding-mode.ts`), except dining, which binds to its PO like Houzs (owner 2026-12-08). The cancel code is the same for both companies.
 
 ### Stock and consignment chain
 

@@ -56,7 +56,9 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   still covering) keep their batch first. Unbatched on-hand never covers a
   sofa set — the same rule the stored allocator applies. Company-1 sofa sets
   take their STOCK from `lib/houzs-sofa-set-binding.ts` (the allocator's own
-  function). 2990 keeps its pooled plan unchanged: lines draw from the
+  function). 2990 DINING plans like a Houzs bound line (owner 2026-12-08):
+  a PO line linked to it is dedicated to it and it reads no pooled supply.
+  Every other 2990 line keeps the pooled plan: lines draw from the
   (warehouse, code, variant) bucket and sofa sets from the set walk above.
   `SofaSet.batchNo`
   names the batch. One model on two suppliers is refused (Sofa tab, and

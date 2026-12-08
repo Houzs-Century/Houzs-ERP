@@ -125,7 +125,7 @@ export async function loadTransferContext(
   ]);
   const od = await loadOpenDemand(sb, companyId, scoped, (code) => codes.includes(code));
   if (!od.ok) throw new Error(`transfer open demand read failed (${od.what}): ${od.error.message}`);
-  const hb = hardCodes.size > 0 ? await loadHardBoundBatchInputs(sb, [...hardCodes], () => true, new Map()) : null;
+  const hb = hardCodes.size > 0 ? await loadHardBoundBatchInputs(sb, HARD_BOUND_COMPANY_ID, [...hardCodes], () => true, new Map()) : null;
   const origins = await loadLotOrigins(sb, companyId, lotRows.map((l) => ({
     id: l.id, item_code: l.item_code, variant_key: l.variant_key, batch_no: l.batch_no,
     source_doc_type: l.source_doc_type ?? null, source_doc_id: null, source_doc_no: l.source_doc_no ?? null,

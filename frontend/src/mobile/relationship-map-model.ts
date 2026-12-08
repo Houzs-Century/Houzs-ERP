@@ -28,6 +28,7 @@ import {
   type PoFlowAmendment,
   type PoSoCoverageResp,
 } from "../vendor/scm/lib/flow-queries";
+import { FLOW_NODE_META } from "../vendor/scm/lib/flow-node-meta";
 
 export const PROVENANCE_TITLE = "Bought for — procurement provenance";
 export const FLOATING_TITLE = "Live MRP pairing — recomputed on every view; may change";
@@ -53,6 +54,8 @@ export type MobileMapCard = {
   title: string;
   label: string;
   status: string | null;
+  date: string | null;
+  qty: number | null;
   isAnchor: boolean;
   cancelled: boolean;
   floating: boolean;
@@ -111,27 +114,6 @@ const PURCHASE_STAGE: Partial<Record<FlowNodeType, number>> = {
 };
 const SALES_STAGES = 4;
 const PURCHASE_STAGES = 3;
-
-const TYPE_TITLE: Record<FlowNodeType, string> = {
-  so: "Sales Order",
-  do: "Delivery Order",
-  si: "Invoice",
-  payment: "AR Payment",
-  po: "Purchase Order",
-  grn: "Goods Receive",
-  pi: "Purchase Invoice",
-  dr: "Delivery Return",
-  pr: "Purchase Return",
-  cso: "Consignment Order",
-  cdo: "Consignment Note",
-  cdr: "Consignment Return",
-  pco: "PC Order",
-  pcr: "PC Receive",
-  pcrn: "PC Return",
-  st: "Stock Transfer",
-  sa: "Stock Adjustment",
-  opening: "No source",
-};
 
 const NAV_MODULE: Partial<Record<FlowNodeType, string>> = {
   st: "stock-transfers",
@@ -217,9 +199,11 @@ export function buildMobileMapModel(
     const card: MobileMapCard = {
       key: n.key,
       type: n.type,
-      title: TYPE_TITLE[n.type],
+      title: FLOW_NODE_META[n.type].title,
       label: n.label,
       status: n.status,
+      date: n.date ?? null,
+      qty: n.qty ?? null,
       isAnchor: n.isAnchor,
       cancelled: (n.status ?? "").toUpperCase() === "CANCELLED",
       floating: floatingKeys.has(n.key),

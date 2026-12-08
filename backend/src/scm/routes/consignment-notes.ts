@@ -33,6 +33,8 @@ import { SO_ITEM_FINANCE_KEYS } from '../lib/finance-keys';
 import { sourceUnitCostByItemId } from '../lib/source-cost';
 import { assertSourceLinesInCompany } from '../lib/ref-in-company';
 import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-bucket-key';
+import { loanWarehouseId, loanUnitsShort, syncLoanLeg } from '../lib/loan-warehouse';
+import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 
 export const consignmentNotes = new Hono<{ Bindings: Env; Variables: Variables }>();
 consignmentNotes.use('*', supabaseAuth);
@@ -208,6 +210,10 @@ async function resyncNoteInventory(sb: any, noteId: string, performedBy: string 
   const noteNo = (header as { do_number: string }).do_number ?? noteId;
   const cancelled = status === 'CANCELLED';
   if (!cancelled && !SHIPPED_STATES.includes(status)) return [];
+  const noteCompanyId = (header as { company_id?: number | null }).company_id ?? null;
+  const loan = await loanWarehouseId(sb, noteCompanyId);
+  if (!loan.ok) return [loan.reason];
+  const loanWh = loan.id;
 
   type Bucket = { warehouse_id: string; item_code: string; variant_key: string; product_name: string | null; qty: number; batch_no: string | null };
   const targetByBucket = new Map<string, Bucket>();
@@ -230,7 +236,7 @@ async function resyncNoteInventory(sb: any, noteId: string, performedBy: string 
       const qty = Number(it.qty ?? 0);
       if (qty <= 0) continue;
       const wh = lineWh.get(it.id) ?? null;
-      if (!wh) continue;
+      if (!wh || wh === loanWh) continue;
       const vk = keyOf({ item_code: it.item_code, item_group: it.item_group ?? null, variants: it.variants ?? null, warehouse_id: lineWh.get(it.id) ?? null });
       const batch = batchByWh.get(wh)?.get(`${it.item_code}::${vk}`) ?? null;
       const k = `${wh}::${it.item_code}::${vk}::${batch ?? ''}`;
@@ -246,7 +252,13 @@ async function resyncNoteInventory(sb: any, noteId: string, performedBy: string 
     .in('source_doc_type', ['CS_DO', 'STOCK_TRANSFER']);
   type Agg = { out_qty: number; in_qty: number; out_total_cost: number; product_name: string | null };
   const aggByBucket = new Map<string, Agg>();
+  const loanNow = new Map<string, number>();
   for (const m of (movs ?? []) as Array<{ movement_type: string; warehouse_id: string; item_code: string; variant_key: string | null; batch_no?: string | null; qty: number; total_cost_sen: number | null; product_name: string | null }>) {
+    if (loanWh && m.warehouse_id === loanWh) {
+      const lk = `${m.item_code}::${m.variant_key ?? ''}`;
+      loanNow.set(lk, (loanNow.get(lk) ?? 0) + (m.movement_type === 'IN' ? 1 : m.movement_type === 'OUT' ? -1 : 0) * Number(m.qty ?? 0));
+      continue;
+    }
     const k = `${m.warehouse_id}::${m.item_code}::${m.variant_key ?? ''}::${m.batch_no ?? ''}`;
     let a = aggByBucket.get(k);
     if (!a) { a = { out_qty: 0, in_qty: 0, out_total_cost: 0, product_name: m.product_name }; aggByBucket.set(k, a); }
@@ -294,17 +306,35 @@ async function resyncNoteInventory(sb: any, noteId: string, performedBy: string 
     }
   }
 
-  if (writes.length === 0) return [];
-  const resyncCompanyId = (header as { company_id?: number | null }).company_id ?? null;
-  const paired = await withReversalRefs(sb, writes, { sourceDocTypes: ['CS_DO', 'STOCK_TRANSFER'], docId: noteId, companyId: resyncCompanyId });
-  if (!paired.ok) return [paired.reason];
-  const res = await writeMovements(sb, paired.rows, resyncCompanyId);
-  if (res.ok) await reconcileUncostedAfterIn(sb, paired.rows, performedBy);
+  if (loanWh) {
+    const loanTarget = new Map<string, number>();
+    for (const t of targetByBucket.values()) {
+      const lk = `${t.item_code}::${t.variant_key}`;
+      loanTarget.set(lk, (loanTarget.get(lk) ?? 0) + t.qty);
+    }
+    const need = new Map<string, number>();
+    for (const [lk, n] of loanNow) if (n - (loanTarget.get(lk) ?? 0) > 0) need.set(lk, n - (loanTarget.get(lk) ?? 0));
+    const short = await loanUnitsShort(sb, { loanWh, noteIds: [noteId], companyId: noteCompanyId, need });
+    if (short) return [short];
+  }
+  const resyncCompanyId = noteCompanyId;
+  let res: { ok: boolean; reason?: string } = { ok: true };
+  if (writes.length > 0) {
+    const paired = await withReversalRefs(sb, writes, { sourceDocTypes: ['CS_DO', 'STOCK_TRANSFER'], docId: noteId, companyId: resyncCompanyId });
+    if (!paired.ok) return [paired.reason];
+    res = await writeMovements(sb, paired.rows, resyncCompanyId);
+    if (res.ok) await reconcileUncostedAfterIn(sb, paired.rows, performedBy);
+  }
+  const loanLeg = res.ok && loanWh
+    ? await syncLoanLeg(sb, { mode: 'note', docId: noteId, docNo: noteNo, cancelled, companyId: noteCompanyId, loanWh, performedBy, docTypes: ['CS_DO', 'STOCK_TRANSFER'], noteIds: [] })
+    : { errors: [], wrote: 0 };
+  const loanErrs = loanLeg.errors;
+  if (writes.length === 0 && loanLeg.wrote === 0) return loanErrs;
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
     await recomputeAllocationAfterSave(sb, 'consignment-note');
   } catch { }
-  return res.ok ? [] : [res.reason ?? 'consignment note inventory resync failed'];
+  return res.ok ? loanErrs : [res.reason ?? 'consignment note inventory resync failed'];
 }
 
 function buildItemRow(
@@ -920,7 +950,7 @@ export const patchConsignmentNoteStatusHandler = async (c: any) => {
     return c.json({ error: 'invalid_status', message: `"${String(body.status)}" is not a consignment note status. Use one of: ${DO_STATUSES.join(', ')}.` }, 400);
   }
 
-  const { data: cur } = await scopeToCompanyId(sb.from('consignment_delivery_orders').select('status').eq('id', id), co.companyId).maybeSingle();
+  const { data: cur } = await scopeToCompanyId(sb.from('consignment_delivery_orders').select('status, do_number').eq('id', id), co.companyId).maybeSingle();
   if (!cur) return c.json(NOT_THIS_COMPANY, 404);
   const prevStatus = (cur as { status: string }).status;
   if (toStatus === 'CANCELLED' && prevStatus === 'CANCELLED') {
@@ -934,6 +964,8 @@ export const patchConsignmentNoteStatusHandler = async (c: any) => {
   if (toStatus === 'CANCELLED') {
     const childLock = await noteHasDownstream(sb, id);
     if (childLock) return c.json(childLock, 409);
+    const sold = await reverseWouldGoNegative(sb, { sourceDocTypes: ['CS_DO', 'STOCK_TRANSFER'], docId: id, docNo: (cur as { do_number?: string | null }).do_number ?? id, companyId: co.companyId });
+    if (sold) return c.json(sold.body, sold.status);
   }
 
   const now = new Date().toISOString();

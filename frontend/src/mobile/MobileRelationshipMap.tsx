@@ -27,7 +27,8 @@ import {
   usePoSoCoverage,
   type FlowNodeType,
 } from "../vendor/scm/lib/flow-queries";
-import { statusLabel, humaniseStatusKey, type StatusDocType } from "../../../shared/src/vendor/scm/lib/status-pill";
+import { humaniseStatusKey } from "../../../shared/src/vendor/scm/lib/status-pill";
+import { flowCardTone } from "../vendor/scm/lib/flow-card-tone";
 import {
   buildMobileMapModel,
   CHAIN_LEGEND,
@@ -40,21 +41,10 @@ import {
   flowDocNav,
 } from "./relationship-map-model";
 import { FLOW_GROUP_OVER, layoutFlowGraph } from "../vendor/scm/lib/flow-graph-layout";
-import { FlowGraphList } from "../vendor/scm/components/FlowGraph";
+import { EDGE_COLOR, FLOATING_COLOR, FlowGraphList, nodeFacts } from "../vendor/scm/components/FlowGraph";
 import type { FlowNode } from "../vendor/scm/lib/flow-queries";
 import { stockPathRows, type StockPathRow } from "../vendor/scm/lib/stock-path-view";
 import "./mobile.css";
-
-/* Raw db statuses read as 白話文 — same routing as the desktop modal's
-   flowStatusLabel (statusLabel for the 8 canonical types, humanised fallback
-   for payment/consignment). */
-const STATUS_DOC_TYPE: Partial<Record<FlowNodeType, StatusDocType>> = {
-  so: "so", do: "do", si: "si", po: "po", grn: "grn", pi: "pi", dr: "dr", pr: "pr",
-};
-const cardStatus = (c: MobileMapCard): string => {
-  const docType = STATUS_DOC_TYPE[c.type];
-  return docType ? statusLabel(docType, c.status) : humaniseStatusKey(c.status);
-};
 
 const chipBase: React.CSSProperties = {
   fontFamily: "monospace", fontSize: 11, fontWeight: 700, color: "var(--hz-c-primary-ink)",
@@ -78,26 +68,23 @@ const eyebrowStyle: React.CSSProperties = {
 function MapCard({ card, nav, onClose }: { card: MobileMapCard; nav?: FlowNav; onClose: () => void }) {
   const target = card.nav && nav && nav.can(card.nav) ? card.nav : null;
   const open = target ? () => { onClose(); nav!.open(target); } : undefined;
+  const tone = flowCardTone(card.type, card.isAnchor ? "anchor" : "linked");
+  const facts = nodeFacts(card);
   return (
     <div
       onClick={open}
       role={open ? "button" : undefined}
       title={card.floating ? FLOATING_TITLE : open ? "Open document" : undefined}
       style={{
-        background: card.isAnchor ? "var(--hz-dk-warning-bg, #fff7d6)" : "var(--hz-c-surface)",
-        border: card.isAnchor ? "2px solid #d4a017" : card.floating ? "1.5px dashed #b6c6c0" : "1px solid var(--hz-c-border-subtle)",
+        background: tone.background,
+        border: card.floating && !card.isAnchor ? `1.5px dashed ${FLOATING_COLOR}` : tone.border,
         borderRadius: 12, padding: "9px 12px",
         opacity: card.cancelled ? 0.55 : 1,
         cursor: open ? "pointer" : "default",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: ".3px", textTransform: "uppercase", color: "var(--hz-c-ink-soft)" }}>
-          {card.title}{card.isAnchor ? " · this document" : ""}
-        </span>
-        {card.status && (
-          <span style={{ fontSize: 10, fontWeight: 700, color: "#5c6357", flex: "none" }}>{cardStatus(card)}</span>
-        )}
+      <div data-testid="map-card-title" style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: tone.accent }}>
+        {card.title}{card.isAnchor ? " - this document" : ""}
       </div>
       <div
         className="money"
@@ -109,6 +96,7 @@ function MapCard({ card, nav, onClose }: { card: MobileMapCard; nav?: FlowNav; o
         {card.label}{card.floating ? " ~" : ""}
         {open && <span style={{ color: "var(--hz-c-primary)", fontWeight: 600, marginLeft: 6 }}>{"›"}</span>}
       </div>
+      {facts && <div data-testid="map-card-facts" style={{ fontSize: 11, color: "var(--hz-c-ink-soft)", marginTop: 2 }}>{facts}</div>}
       {card.fromLabels.length > 0 && (
         <div className="money" style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginTop: 2 }}>
           From {card.fromLabels.join(", ")}{card.partial ? " · partial" : ""}
@@ -121,8 +109,8 @@ function MapCard({ card, nav, onClose }: { card: MobileMapCard; nav?: FlowNav; o
 function ChainConnector() {
   return (
     <div aria-hidden title={CHAIN_LEGEND} style={{ display: "flex", flexDirection: "column", alignItems: "center", width: 24, marginLeft: 14 }}>
-      <div style={{ width: 2, height: 12, background: "#b3b8ac" }} />
-      <div style={{ color: "#b3b8ac", fontSize: 9, lineHeight: 1, marginTop: -1 }}>{"▼"}</div>
+      <div style={{ width: 2, height: 12, background: EDGE_COLOR.full }} />
+      <div style={{ color: EDGE_COLOR.full, fontSize: 9, lineHeight: 1, marginTop: -1 }}>{"▼"}</div>
     </div>
   );
 }
