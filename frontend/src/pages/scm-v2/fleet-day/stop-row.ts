@@ -8,6 +8,7 @@
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 import { windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
 import { condenseWindow } from '../../../vendor/scm/lib/fleet-day-cards';
+import type { StopEta } from '../../../vendor/scm/lib/live-eta';
 import { clockMY, fmtMinutes, type DocRowVM } from './vm';
 
 export type StopFamily = 'delivery' | 'service' | 'setup' | 'supplier' | 'transfer' | 'lorry';
@@ -136,11 +137,15 @@ const clockOfMinutes = (m: number): string => {
 /** Line 4's state-specific bits after the slot and the Google leg. */
 export function stopMetaExtras(
   d: DocRowVM,
-  ctx: { now: Date; day: string; today: string; plannedDepartAt: string | null; siteMin: number | null; location: StopLocation },
+  ctx: { now: Date; day: string; today: string; plannedDepartAt: string | null; siteMin: number | null; location: StopLocation; liveEta: StopEta | null },
 ): MetaBit[] {
   const out: MetaBit[] = [];
   const state = rowStateOf(d);
-  if (state === 'active') {
+  if ((state === 'active' || state === 'scheduled') && ctx.liveEta) {
+    out.push({ text: `Live ETA ${clockMY(ctx.liveEta.at.toISOString())}`, tone: 'muted' });
+    const late = ctx.liveEta.lateMin;
+    if (late != null && late > 0) out.push({ text: `${fmtMinutes(late)} after slot`, tone: 'err' });
+  } else if (state === 'active') {
     const offset = d.order.trip_eta_offset_s;
     const planned = ctx.plannedDepartAt ? Date.parse(ctx.plannedDepartAt) : NaN;
     const eta = offset != null && !Number.isNaN(planned) ? clockMY(new Date(planned + offset * 1000).toISOString()) : null;

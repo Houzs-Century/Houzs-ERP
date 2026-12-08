@@ -231,6 +231,8 @@ describe('SO stock-allocation sweep — read shape', () => {
        all-company-1 book; it runs only when a company-2 linked line exists. */
     /* 23 since 2026-12-03 (甲): one grn_items read for the received linked PO
        lines, to find receipts made by a migrated (AutoCount mirror) GRN. */
-    expect(db.totalReads()).toBe(23);
+    /* 24 since 2026-12-08 (owner option A): one company-wide stock_adjustment_lines
+       read for adjustments batched with a real PO, issued beside the lot read. */
+    expect(db.totalReads()).toBe(24);
   });
 });

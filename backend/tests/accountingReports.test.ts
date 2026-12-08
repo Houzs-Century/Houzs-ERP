@@ -32,7 +32,8 @@
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
-import { pnlReport, balanceSheetReport } from '../src/scm/routes/accounting-reports';
+import { pnlReport, balanceSheetReport, dbSources } from '../src/scm/routes/accounting-reports';
+import { stockValueByBucketAsOf } from '../src/acc/stock-close';
 
 const CO = 2;
 
@@ -248,6 +249,24 @@ describe('the stock lines read the engine as of the date (owner 2026-09-21: æŠ¥è
     sb.tables.journal_entries.push({ id: 'je-adj', company_id: CO, source_type: 'STOCKADJ', source_doc_no: `STOCKADJ-${CO}-2026-08`, reversed: false, je_no: '2990-JE-2608-0099', total_debit_sen: 10_000 });
     const aug = await (await app.request('/accounting/reports/pnl?from=2026-08-01&to=2026-08-31')).json() as { stock: { closingProvisional: boolean; asOf: string } };
     expect(aug.stock).toEqual({ closingProvisional: false, asOf: '2026-08-31' });
+  });
+  test('one sources object reads the movements once for every stock date, with the same figures as a replay per date (Supabase egress)', async () => {
+    const { sb } = harness(WORLD, [
+      ...MOVES,
+      { company_id: CO, movement_type: 'IN', qty: 1, total_cost_sen: 3_000, movement_date: '2026-08-20', created_at: '2026-08-20T02:00:00Z', item_code: 'MAT-1', warehouse_id: 'wh-show' },
+      { company_id: CO, movement_type: 'OUT', qty: 1, total_cost_sen: 2_500, movement_date: '2026-09-05', created_at: '2026-09-05T02:00:00Z', item_code: 'SOFA-1', warehouse_id: null },
+      { company_id: CO, movement_type: 'IN', qty: 1, total_cost_sen: 700, movement_date: null, created_at: '2026-09-10T02:00:00Z', item_code: 'MAT-2', warehouse_id: null },
+    ], [{ id: 'wh-show', company_id: CO, type: 'showroom', stock_bucket: null }]);
+    const from = sb.from.bind(sb);
+    let movementReads = 0;
+    sb.from = ((t: string) => { if (t === 'inventory_movements') movementReads += 1; return from(t); }) as typeof sb.from;
+    const src = dbSources(sb as never, CO, [], null);
+    const dates = ['2026-07-31', '2026-08-31', '2026-09-09', '2026-09-10', '2026-09-30'];
+    const folded = [];
+    for (const d of dates) folded.push(await src.stockByBucket(d));
+    expect(movementReads).toBe(2);
+    for (const [i, d] of dates.entries()) expect(folded[i]).toEqual(await stockValueByBucketAsOf(sb as never, CO, d));
+    expect(folded.map((r) => r.ok && r.totalSen)).toEqual([0, 13_000, 10_500, 11_200, 11_200]);
   });
 });
 

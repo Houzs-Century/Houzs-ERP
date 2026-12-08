@@ -138,6 +138,14 @@ describe("pgrest-shim — the loud-failure contract", () => {
     expect(calls[0].params).toEqual(["HC-JE-%"]);
   });
 
+  test("ilike() emits ILIKE with the pattern as a parameter — the adjustment PO receipt read", async () => {
+    const { sql, calls } = fakeSql([]);
+    const sb = pgrestShim(sql as never);
+    await sb.from("stock_adjustment_lines").select("batch_no").eq("company_id", 1).ilike("batch_no", "%PO-%");
+    expect(calls[0].text).toContain('"batch_no" ILIKE $2');
+    expect(calls[0].params).toEqual([1, "%PO-%"]);
+  });
+
   test("insert().select('*').single() returns the minted row — postJournal reads its own entry back", async () => {
     const { sql, calls } = fakeSql([{ id: "je-1", je_no: "HC-JE-2610-001" }]);
     const sb = pgrestShim(sql as never);
