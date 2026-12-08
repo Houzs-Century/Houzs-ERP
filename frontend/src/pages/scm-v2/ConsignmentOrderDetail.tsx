@@ -31,6 +31,8 @@ import {
 } from '../../vendor/scm/lib/consignment-order-queries';
 import { SoLineCard, emptySoLine, missingRequiredVariants, type SoLineDraft } from '../../vendor/scm/components/SoLineCard';
 import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
+import { ConsignmentSoAction } from '../../vendor/scm/components/ConsignmentSoAction';
+import { linkedSoPath, soFromConsignmentPath } from '../../lib/consignmentToSo';
 import { LoanerLinksSection } from '../../vendor/scm/components/LoanerCards';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
@@ -518,6 +520,9 @@ export const ConsignmentOrderDetail = () => {
           />
           {!isEditing ? (
             <>
+              <ConsignmentSoAction kind="co" docKey={header.doc_no} status={header.status}
+                onTransfer={() => navigate(soFromConsignmentPath('co', header.doc_no))}
+                onOpenSo={(no) => navigate(linkedSoPath(no))} />
               <Button variant="ghost" size="md"
                 onClick={() => navigate(`/scm/consignment-notes/new?fromConsignmentOrder=${encodeURIComponent(header.doc_no)}`)}>
                 <FileText {...ICON} />

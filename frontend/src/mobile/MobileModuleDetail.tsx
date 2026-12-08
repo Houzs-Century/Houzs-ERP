@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { ConsignmentSoldList, ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
 import { LoanerLinksSection } from "../vendor/scm/components/LoanerCards";
+import { ConsignmentSoAction } from "../vendor/scm/components/ConsignmentSoAction";
+import type { LoanerSourceKind } from "../lib/consignmentToSo";
 import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { siCreditNotesSen, siDepositAppliedSen, siOutstandingSen } from "../vendor/scm/lib/si-outstanding";
 import { offersRecordPayment, piPaymentHint } from "./doc-payment";
@@ -1257,7 +1259,7 @@ const COVERAGE_TYPE: Record<string, "po" | "grn" | "pi"> = {
   "purchase-invoices": "pi",
 };
 
-function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav }: { map: DocMap; row: any; moduleKey: string; onBack: () => void; onEdit?: () => void; onPOD?: () => void; flowNav?: FlowNav }) {
+function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, onToSo }: { map: DocMap; row: any; moduleKey: string; onBack: () => void; onEdit?: () => void; onPOD?: () => void; flowNav?: FlowNav; onToSo?: (source: { kind: LoanerSourceKind; key: string }) => void }) {
   const id = docId(row);
   const qc = useQueryClient();
   const detailNotify = useNotify();
@@ -1436,7 +1438,12 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav }:
       {moduleKey === "delivery-orders-mfg" && id && <MobileDoDeliveryIssues doId={id} />}
       {moduleKey === "delivery-orders-mfg" && id && <div className="mx-3 my-3"><ConsignmentSourceCard kind="do" id={id} /></div>}
       {(moduleKey === "consignment-notes" || moduleKey === "consignment-orders") && id && (
-        <div className="mx-3 my-3"><LoanerLinksSection kind={moduleKey === "consignment-notes" ? "cn" : "co"} docId={id} editable={s(header?.status).toUpperCase() !== "CANCELLED"} /></div>
+        <div className="mx-3 my-3 flex flex-col gap-3">
+          <ConsignmentSoAction kind={moduleKey === "consignment-notes" ? "cn" : "co"} docKey={id} status={s(header?.status) || null}
+            onTransfer={() => onToSo?.({ kind: moduleKey === "consignment-notes" ? "cn" : "co", key: id })}
+            onOpenSo={(no) => flowNav?.open({ kind: "so", docNo: no })} />
+          <LoanerLinksSection kind={moduleKey === "consignment-notes" ? "cn" : "co"} docId={id} editable={s(header?.status).toUpperCase() !== "CANCELLED"} />
+        </div>
       )}
       {moduleKey === "consignment-notes" && id && <div className="mx-3 my-3"><OnLoanCard noteId={id} /></div>}
       {(moduleKey === "purchase-consignment-receives" || moduleKey === "purchase-consignment-orders") && id && (
@@ -1656,16 +1663,17 @@ function SimpleDetail({ moduleKey, row, title, onBack, onEdit }: { moduleKey: st
 }
 
 
-export function MobileModuleDetail({ moduleKey, row, title, onBack, onPOD, onEdit, flowNav }: {
+export function MobileModuleDetail({ moduleKey, row, title, onBack, onPOD, onEdit, flowNav, onToSo }: {
   moduleKey: string; row: any; title: string; onBack: () => void; onPOD?: () => void;
   onEdit?: (fresh?: Record<string, unknown>) => void;
   flowNav?: FlowNav;
+  onToSo?: (source: { kind: LoanerSourceKind; key: string }) => void;
 }) {
   const editable = !!MODULE_CONFIGS[moduleKey]?.form?.updatePath || moduleKey === "delivery-orders-mfg";
   const editHandler = editable ? onEdit : undefined;
   const doc = DOC_MODULES[moduleKey];
   if (doc) {
-    return <DocumentDetail map={doc} row={row} moduleKey={moduleKey} onBack={onBack} onEdit={editHandler} onPOD={onPOD} flowNav={flowNav} />;
+    return <DocumentDetail map={doc} row={row} moduleKey={moduleKey} onBack={onBack} onEdit={editHandler} onPOD={onPOD} flowNav={flowNav} onToSo={onToSo} />;
   }
   return <SimpleDetail moduleKey={moduleKey} row={row} title={title} onBack={onBack} onEdit={editHandler} />;
 }
