@@ -11,6 +11,8 @@ import { Button } from '@2990s/design-system';
 import { Button as DrawerButton } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { ResizableDetailDrawer } from '../../components/ResizableDetailDrawer';
+import { ConsignmentSoAction } from '../../vendor/scm/components/ConsignmentSoAction';
+import { consignmentSoMenuItems, soFromConsignmentPath } from '../../lib/consignmentToSo';
 import { statusFor } from './so-list-status';
 import { canCreateConsignmentNote } from './co-note-gate';
 import { cn } from '../../lib/utils';
@@ -73,6 +75,7 @@ const useSoPaymentsForDrilldown = (docNo: string | null) => useQuery({
    populated for trading SOs. */
 type SoRow = {
   doc_no: string;
+  linked_so_doc_nos?: string[] | null;
   so_date: string;
   branding: string | null;
   debtor_code: string | null;
@@ -541,6 +544,8 @@ function ConsignmentOrderDrawer({
   onPrint,
   onCreateNote,
   onReopen,
+  onTransferToSo,
+  onOpenSo,
 }: {
   row: SoRow | null;
   canFinance: boolean;
@@ -551,6 +556,8 @@ function ConsignmentOrderDrawer({
   onPrint: () => void;
   onCreateNote: () => void;
   onReopen: () => void;
+  onTransferToSo: () => void;
+  onOpenSo: (soDocNo: string) => void;
 }) {
   const detailQ = useConsignmentOrderDetail(row?.doc_no ?? null);
   const items = ((detailQ.data?.items ?? []) as SoItem[]).filter((it) => !it.cancelled);
@@ -709,6 +716,9 @@ function ConsignmentOrderDrawer({
             </div>
           </div>
 
+          <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-5 py-2">
+            <ConsignmentSoAction kind="co" docKey={row.doc_no} status={row.status} onTransfer={onTransferToSo} onOpenSo={onOpenSo} />
+          </div>
           <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-5 py-3">
             {!hasChildren && (
               <DrawerButton variant="ghost" icon={<Edit3 size={14} />} onClick={onEdit}>Edit</DrawerButton>
@@ -897,6 +907,7 @@ export const ConsignmentOrders = () => {
     );
   };
 
+  const openSo = (no: string) => navigate(`/scm/sales-orders/${encodeURIComponent(no)}`);
   const convertToDo = (row: SoRow) => {
     if (!canCreateConsignmentNote(row)) {
       notify({
@@ -1086,6 +1097,7 @@ export const ConsignmentOrders = () => {
           items.push({ label: 'Print',   onClick: () => void renderPdf(row, 'print') });
           items.push({ divider: true as const });
           items.push({ label: 'Create Consignment Note', onClick: () => convertToDo(row) });
+          items.push(...consignmentSoMenuItems(row, () => navigate(soFromConsignmentPath('co', row.doc_no)), openSo));
           items.push({ label: 'Copy to new Consignment Order', onClick: () => copyToNewSo(row) });
           items.push({ divider: true as const });
           if (!['CANCELLED', 'CLOSED'].includes(status) && !hasChildren) {
@@ -1132,6 +1144,8 @@ export const ConsignmentOrders = () => {
         onPrint={() => selected && void renderPdf(selected, 'print')}
         onCreateNote={() => selected && convertToDo(selected)}
         onReopen={() => selected && void doReopen(selected)}
+        onTransferToSo={() => selected && navigate(soFromConsignmentPath('co', selected.doc_no))}
+        onOpenSo={openSo}
       />
     </div>
   );

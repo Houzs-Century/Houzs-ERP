@@ -8,6 +8,8 @@ import { Button } from '@2990s/design-system';
 import { Button as DrawerButton } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { ResizableDetailDrawer } from '../../components/ResizableDetailDrawer';
+import { ConsignmentSoAction } from '../../vendor/scm/components/ConsignmentSoAction';
+import { consignmentSoMenuItems, soFromConsignmentPath } from '../../lib/consignmentToSo';
 import { statusFor as doStatusFor } from './do-list-status';
 import { cn } from '../../lib/utils';
 import { DataGridCompat, type GridColumn } from '../../components/DataGridCompat';
@@ -39,6 +41,7 @@ type CnRow = {
   id: string;
   do_number: string;
   consignment_so_doc_no?: string | null;
+  linked_so_doc_nos?: string[] | null;
   do_date: string;
   expected_delivery_at: string | null;
   customer_delivery_date: string | null;
@@ -301,6 +304,8 @@ function ConsignmentNoteDrawer({
   onCreateReturn,
   onCancel,
   onReopen,
+  onTransferToSo,
+  onOpenSo,
 }: {
   row: CnRow | null;
   canFinance: boolean;
@@ -311,6 +316,8 @@ function ConsignmentNoteDrawer({
   onCreateReturn: () => void;
   onCancel: () => void;
   onReopen: () => void;
+  onTransferToSo: () => void;
+  onOpenSo: (soDocNo: string) => void;
 }) {
   const detailQ = useConsignmentNoteDetail(row?.id ?? null);
   const items = (detailQ.data?.items as CnItem[] | undefined) ?? [];
@@ -450,6 +457,9 @@ function ConsignmentNoteDrawer({
             </div>
           </div>
 
+          <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-5 py-2">
+            <ConsignmentSoAction kind="cn" docKey={row.id} status={row.status} onTransfer={onTransferToSo} onOpenSo={onOpenSo} />
+          </div>
           <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-5 py-3">
             <DrawerButton variant="ghost" icon={<Edit3 size={14} />} onClick={onEdit}>Edit</DrawerButton>
             {!isCancelled && (
@@ -618,6 +628,7 @@ export const ConsignmentNotes = () => {
       });
   };
 
+  const openSo = (no: string) => navigate(`/scm/sales-orders/${encodeURIComponent(no)}`);
   const createReturn = (row: CnRow) =>
     navigate(`/scm/consignment-returns/new?fromConsignmentNote=${encodeURIComponent(row.id)}`);
 
@@ -731,6 +742,7 @@ export const ConsignmentNotes = () => {
           const items: Array<{ label?: string; onClick?: () => void; danger?: boolean; divider?: true }> = [
             { label: 'Edit', onClick: () => openDetail(row, true) },
             { label: 'View', onClick: () => openDetail(row) },
+            ...consignmentSoMenuItems(row, () => navigate(soFromConsignmentPath('cn', row.id)), openSo),
             { divider: true as const },
           ];
           if (status !== 'CANCELLED') {
@@ -762,6 +774,8 @@ export const ConsignmentNotes = () => {
         onCreateReturn={() => selected && createReturn(selected)}
         onCancel={() => selected && void doCancel(selected)}
         onReopen={() => selected && void doReopen(selected)}
+        onTransferToSo={() => selected && navigate(soFromConsignmentPath('cn', selected.id))}
+        onOpenSo={openSo}
       />
     </div>
   );
