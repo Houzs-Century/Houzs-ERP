@@ -12,6 +12,9 @@ import { rollbackPi } from '../lib/pi-create-refusals';
 import { recordPiCreate } from '../lib/pi-audit-trail';
 import { syncPcReceiveInvoicedForPi, enqueueConsignmentPiToAutoCount } from './pc-receive-billing';
 import { yymmFor } from '../../services/documentRefs';
+import { sharedLiveMrp } from '../lib/live-mrp-memo';
+import { pcReceiveAssignedSos, type PcReceiveAssignment } from '../lib/source-po-trace';
+import { canonicalVariantKey, computeVariantKey, type VariantAttrs } from '../shared';
 import {
   dosWithConsignmentUnits, loadConsignmentSold, summarizeReceiveLines, SUPPLIER_BILLING_TABLE,
   type ConsignmentSoldRow,
@@ -84,6 +87,50 @@ pcReceiveSold.get('/:id/sold', async (c) => {
   if (!rcv) return c.json(NOT_THIS_COMPANY, 404);
   const rows = res.rows.filter((r) => r.receiveId === id);
   return c.json({ lines: summarizeReceiveLines([rcv], rows, res.returnedToSupplierByItem, res.billedByReceiveItem), soldTo: rows });
+});
+
+type ReceiveLineKey = { id: string; item_code: string; item_group: string | null; variants: VariantAttrs | null };
+
+/** PURE. Put each assignment on the receive line of the same item and variant; a
+ *  receive with one line of that item takes it whatever the variant spelling. */
+export function assignmentsByReceiveLine(
+  lines: readonly ReceiveLineKey[],
+  assigned: readonly PcReceiveAssignment[],
+): Array<{ receiveItemId: string; soDocNo: string; soItemId: string; qty: number }> {
+  const out: Array<{ receiveItemId: string; soDocNo: string; soItemId: string; qty: number }> = [];
+  for (const a of assigned) {
+    const sameItem = lines.filter((l) => l.item_code === a.itemCode);
+    const want = canonicalVariantKey(a.variantKey);
+    const hit = sameItem.find((l) => canonicalVariantKey(computeVariantKey(l.item_group, l.variants)) === want)
+      ?? (sameItem.length === 1 ? sameItem[0] : undefined);
+    if (hit) out.push({ receiveItemId: hit.id, soDocNo: a.soDocNo, soItemId: a.soItemId, qty: a.qty });
+  }
+  return out;
+}
+
+pcReceiveSold.get('/:id/assigned', async (c) => {
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const id = c.req.param('id');
+  if (!uuid.safeParse(id).success) return c.json({ error: 'invalid_id' }, 400);
+  const sb = c.get('supabase');
+  const { data: rcv, error } = await scopeToCompanyId(sb.from('purchase_consignment_receives').select('id, receive_number').eq('id', id), co.companyId).maybeSingle();
+  if (error) return c.json({ error: 'load_failed', message: error.message }, 500);
+  if (!rcv) return c.json(NOT_THIS_COMPANY, 404);
+  const { data: items, error: itemsError } = await scopeToCompanyId(
+    sb.from('purchase_consignment_receive_items').select('id, item_code, item_group, variants').eq('pc_receive_id', id), co.companyId);
+  if (itemsError) return c.json({ error: 'load_failed', message: itemsError.message }, 500);
+  const lines = (items ?? []) as ReceiveLineKey[];
+  const receiveNumber = (rcv as { receive_number: string | null }).receive_number;
+  if (!receiveNumber || lines.length === 0) return c.json({ assigned: [] });
+  let mrp: Awaited<ReturnType<typeof sharedLiveMrp>['result']>;
+  try {
+    mrp = await sharedLiveMrp(sb, c.env.DB, co.companyId).result;
+  } catch (e) {
+    return c.json({ error: 'load_failed', message: `Could not work out stock assignment: ${e instanceof Error ? e.message : String(e)}` }, 500);
+  }
+  const assigned = await pcReceiveAssignedSos(sb, co.companyId, mrp, { receiveNumber, itemCodes: [...new Set(lines.map((l) => l.item_code))] });
+  return c.json({ assigned: assignmentsByReceiveLine(lines, assigned) });
 });
 
 /** GET /purchase-consignment-orders/:id/sold — the same, rolled up to the PC Order lines. */

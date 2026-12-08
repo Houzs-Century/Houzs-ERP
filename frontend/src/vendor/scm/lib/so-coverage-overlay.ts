@@ -26,7 +26,7 @@ export type CoverageOverlayFields = {
   stock_state?: 'stock' | 'po' | 'shortage' | null;
   coverage_po?: string | null;
   coverage_eta?: string | null;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment' }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment' | 'consignment' | 'stock'; warehouse?: string | null }>;
   stock_status?: string | null;
   stock_status_effective?: string | null;
   /** The non-selling-warehouse refusal note (owner ruling 2026-09-08). Carried
