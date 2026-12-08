@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planStopMove, type StopUpdate } from './move-stop';
+import { planStopMove, planStopReorder, type StopUpdate } from './move-stop';
 
 const byId = (u: StopUpdate[]) => Object.fromEntries(u.map((x) => [x.id, x]));
 
@@ -41,5 +41,21 @@ describe('planStopMove — cross-trip move', () => {
 describe('planStopMove — guards', () => {
   it('returns [] when the stop is not on its claimed source trip', () => {
     expect(planStopMove({ stopId: 'zzz', sourceTripId: 'T1', targetTripId: 'T2', position: 1, sourceStops: [{ id: 'a', stop_no: 1 }], targetStops: [] })).toEqual([]);
+  });
+});
+
+describe('planStopReorder', () => {
+  const stops = [
+    { id: 's1', soDocNo: 'SO-1', stop_no: 1 },
+    { id: 's2', soDocNo: 'SO-2', stop_no: 2 },
+    { id: 's3', soDocNo: 'SO-3', stop_no: 3 },
+  ];
+  it('gives each named stop its new number when they only swap numbers among themselves', () => {
+    expect(planStopReorder(stops, [{ soDocNo: 'SO-3', stopNo: 1 }, { soDocNo: 'SO-1', stopNo: 3 }]))
+      .toEqual({ ok: true, updates: [{ id: 's3', stop_no: 1 }, { id: 's1', stop_no: 3 }] });
+  });
+  it('refuses a number the named stops do not hold, or an order no longer on the run', () => {
+    expect(planStopReorder(stops, [{ soDocNo: 'SO-3', stopNo: 1 }, { soDocNo: 'SO-1', stopNo: 4 }]).ok).toBe(false);
+    expect(planStopReorder(stops, [{ soDocNo: 'SO-9', stopNo: 1 }]).ok).toBe(false);
   });
 });

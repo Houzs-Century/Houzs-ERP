@@ -1,4 +1,4 @@
-import { Printer, Users, QrCode, Phone } from 'lucide-react';
+import { Printer, Users, QrCode, Phone, Route } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import { RUN_STATUS_LABEL, progressPct, departureDeltaMin, isDepartLate } from '../../../vendor/scm/lib/fleet-day-cards';
@@ -129,7 +129,7 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
 export function LorryCard({
   run, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, etaByRef, mapNoByRef,
   approxRefs, unlocatedRefs, clock, hideDone, onToggleHideDone,
-  onFocus, onOpenDoc, onCrew, onRunSheet, onQr,
+  onFocus, onOpenDoc, onCrew, onRunSheet, onQr, shorterKm, onSuggest,
 }: {
   run: LorryRunVM;
   road: string | null;
@@ -153,6 +153,8 @@ export function LorryCard({
   onCrew: () => void;
   onRunSheet: () => void;
   onQr: () => void;
+  shorterKm: number | null;
+  onSuggest: () => void;
 }) {
   const times = stopTimes(run.docs);
   const doneCount = visibleDocs.filter((d) => d.status === 'done').length;
@@ -251,6 +253,7 @@ export function LorryCard({
           <span className="flex-1" />
           {actionable && (
             <>
+              {shorterKm != null && <CardBtn icon={<Route size={13} strokeWidth={1.75} />} label={`Shorter route: ${shorterKm.toFixed(1)} km less`} onClick={onSuggest} />}
               <CardBtn icon={<Users size={13} strokeWidth={1.75} />} label="Crew" onClick={onCrew} />
               <CardBtn icon={<Printer size={13} strokeWidth={1.75} />} label="Run-sheet" onClick={onRunSheet} />
               <CardBtn icon={<QrCode size={13} strokeWidth={1.75} />} label="QR" onClick={onQr} />
