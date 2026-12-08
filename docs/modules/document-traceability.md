@@ -80,6 +80,10 @@ permission (e.g. `scm.procurement.po`).
   skips a column runs in a lane above its row (`edgePath`); a 5-column chain fits
   the 1440 px window. A document beside the chain (loaner CN) is `aside` in the
   7-slot dialog and never takes a slot.
+- One look per document type: the 7-slot dialog, the full map and the phone map
+  take card colours from `flowCardTone` (`lib/flow-card-tone.ts`) and the status /
+  date / qty line from `nodeFacts`; a chain hop between two existing documents is
+  Full Transfer blue, a hop to a slot not created yet is grey dashed.
 - Do **not** touch DO status derivation or delivery-planning state from this
   module — it only reads `delivery_orders`/`delivery_order_items`/inventory
   ledgers, never writes, and status logic is owned elsewhere.

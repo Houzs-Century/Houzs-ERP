@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { fmtQty } from '@2990s/shared';
 import { FLOW_NODE_META } from '../lib/flow-node-meta';
+import { flowCardTone } from '../lib/flow-card-tone';
 import { GRAPH_BOX, edgePath, type GraphLayout, type LaidEdge, type LaidItem } from '../lib/flow-graph-layout';
 import type { FlowEdgeKind, FlowNode, FlowNodeType } from '../lib/flow-queries';
 import { statusLabel, humaniseStatusKey, type StatusDocType } from '../../../../../shared/src/vendor/scm/lib/status-pill';
@@ -50,7 +51,7 @@ const edgeStyle = (e: LaidEdge): { color: string; marker: string; dash: string |
 };
 
 /** One line of facts under a document: status, date and total quantity, whichever are known. */
-export const nodeFacts = (n: FlowNode): string =>
+export const nodeFacts = (n: Pick<FlowNode, 'type' | 'status' | 'date' | 'qty'>): string =>
   [n.status ? flowStatusLabel(n) : null, n.date ?? null, n.qty != null ? `Qty ${fmtQty(n.qty)}` : null].filter(Boolean).join(' . ');
 
 const NARROW_QUERY = '(max-width: 767px)';
@@ -97,13 +98,14 @@ function ItemBody({ it }: { it: LaidItem }) {
   );
 }
 
-const itemBg = (it: LaidItem) => (it.kind === 'doc' && it.node.isAnchor ? 'var(--hz-dk-warning-bg, #fff7d6)' : FLOW_NODE_META[it.type].bg);
+const itemTone = (it: LaidItem) => flowCardTone(it.type, it.kind === 'doc' && it.node.isAnchor ? 'anchor' : 'linked');
+const itemBg = (it: LaidItem) => itemTone(it).background;
 const itemBorder = (it: LaidItem, floatingKeys: ReadonlySet<string>) => {
-  if (it.kind === 'doc' && it.node.isAnchor) return '2px solid #d4a017';
+  if (it.kind === 'doc' && it.node.isAnchor) return itemTone(it).border;
   if (it.kind === 'group') return `1.5px dashed ${FLOW_NODE_META[it.type].accent}`;
   if (floatingKeys.has(it.key)) return `1.5px dashed ${FLOATING_COLOR}`;
   if (it.onPath) return '1.5px solid #d4a017';
-  return '1px solid var(--c-line)';
+  return itemTone(it).border;
 };
 const clickOf = (it: LaidItem, a: Actions) => {
   if (it.kind === 'group') return () => a.onToggleGroup(it.key);

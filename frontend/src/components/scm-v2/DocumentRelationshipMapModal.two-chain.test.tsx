@@ -1,7 +1,11 @@
 
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render as rtlRender, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
 import { DocumentRelationshipMapModal, type ChainNode } from './DocumentRelationshipMapModal';
+
+const render = (ui: ReactElement) => rtlRender(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 
 const sevenNodes: ChainNode[] = [
   { type: 'Customer PO', doc: 'HC10995', meta: "Customer's own doc", state: 'done' },
