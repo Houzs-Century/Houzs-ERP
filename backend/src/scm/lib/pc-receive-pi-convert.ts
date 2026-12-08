@@ -38,9 +38,10 @@ export type ReceiveItemDetail = {
 export type ReceiveHeadExtra = { currency: string | null };
 
 /**
- * PURE. Every live PC Receive line with SOLD units not billed yet (owner
- * 2026-12-08: only sold units are billed, never twice). `toBill` is that
- * quantity, the picker's default and its ceiling.
+ * PURE. Every live PC Receive line still held (received less returned to the
+ * supplier above 0). `toBill` is its SOLD units not billed yet (owner
+ * 2026-12-08: only sold units are billed, never twice), the picker's default and
+ * its ceiling; a line with toBill 0 is listed so the picker can show it greyed.
  */
 export function outstandingPcReceiveItems(
   receives: readonly TraceReceive[],
@@ -61,7 +62,7 @@ export function outstandingPcReceiveItems(
   const out: OutstandingPcReceiveItem[] = [];
   for (const l of lines) {
     const rcv = rcvById.get(l.receiveId);
-    if (!rcv || (rcv.status ?? '').toUpperCase() === 'CANCELLED' || Math.min(l.toBill, l.billable) <= 0) continue;
+    if (!rcv || (rcv.status ?? '').toUpperCase() === 'CANCELLED' || l.received - l.returnedToSupplier <= 0) continue;
     const d = details.get(l.receiveItemId);
     const sup = rcv.supplier_id ? suppliers.get(rcv.supplier_id) : undefined;
     const sold = soldByLine.get(l.receiveItemId) ?? [];
@@ -73,7 +74,7 @@ export function outstandingPcReceiveItems(
       itemGroup: d?.item_group ?? null, variants: d?.variants ?? null,
       unitPriceSen: Math.max(0, Number(d?.unit_price_sen ?? 0)),
       received: l.received, returnedToSupplier: l.returnedToSupplier, sold: l.sold,
-      billed: l.billed, toBill: Math.min(l.toBill, l.billable), billable: l.billable,
+      billed: l.billed, toBill: Math.max(0, Math.min(l.toBill, l.billable)), billable: l.billable,
       soldTo: [...new Set(sold.map((r) => r.soDocNo).filter((x): x is string => !!x))],
       soldDates: [...new Set(sold.map((r) => r.shippedAt).filter((x): x is string => !!x))].sort(),
     });
@@ -113,7 +114,7 @@ export function planPcReceivePi(
     if (seen.has(p.receiveItemId)) return { ok: false, status: 400, body: { error: 'duplicate_line', message: 'A receive line was picked twice.' } };
     seen.add(p.receiveItemId);
     const o = byId.get(p.receiveItemId);
-    if (!o) return { ok: false, status: 409, body: { error: 'nothing_to_bill', message: 'A picked receive line reads To Bill 0 on a fresh read of its sold, billed and returned units, or its receive is cancelled. Reload and pick again.' } };
+    if (!o || o.toBill <= 0) return { ok: false, status: 409, body: { error: 'nothing_to_bill', message: 'A picked receive line reads To Bill 0 on a fresh read of its sold, billed and returned units, or its receive is cancelled. Reload and pick again.' } };
     if (!Number.isInteger(p.qty) || p.qty <= 0) return { ok: false, status: 400, body: { error: 'bad_qty', message: `${o.receiveNumber} / ${o.itemCode}: the quantity must be a whole number above 0.` } };
     if (p.qty > o.toBill) {
       return { ok: false, status: 409, body: { error: 'over_to_bill', message: `${o.receiveNumber} / ${o.itemCode}: only ${o.toBill} can be billed (sold ${o.sold}, already billed ${o.billed}). Only sold units are billed.` } };
