@@ -70,8 +70,8 @@ export async function renderStockTakeInto(
 
   let y = drawHeader(doc, {
     docTitle: 'STOCK TAKE',
+    docNo: { label: 'STK No', value: header.take_no },
     rightMeta: [
-      { label: 'STK No', value: header.take_no },
       { label: 'Date', value: fmtDocDate(header.take_date) },
     ],
   });

@@ -40,14 +40,14 @@ import {
 } from './pdf-common';
 import {
   getBrandingCompanyCode,
-  getBrandingLogoCache,
   HOUZS_COMPANY_CODE,
   type BrandingLogo,
 } from '../../../lib/branding';
-import { DO_SIZE as S, DO_THEME as T, SANS, charSpace, pt, type Rgb } from './delivery-order-theme';
+import { DO_SIZE as S, DO_THEME as T, SANS, pt, type Rgb } from './delivery-order-theme';
 import { docVariantLine, loadCustomerFabricMaps } from './supplier-doc-data';
 import { stripBookText } from '../../../../../shared/src/vendor/scm/lib/book-text';
 import { drawQrIntoPdf } from './pdf-qr';
+import { drawDocLetterhead, letterheadLine } from '../../../../../shared/src/vendor/scm/lib/doc-letterhead';
 import {
   appendPhotoMarker,
   buildPhotoGroups,
@@ -179,216 +179,23 @@ export const font = (doc: Doc, sizePt: number, style: 'normal' | 'bold' = 'norma
   doc.setFontSize(sizePt);
 };
 
-/** What the DO letterhead prints on its right: the title (one entry per printed
- *  line), the number line, an optional line under it, and the scan QR. The
- *  packing list draws the same letterhead with its own values (owner
- *  2026-11-27: same frame as the Delivery Order). */
-export type LetterheadSpec = {
-  titleLines: string[];
-  docNoText: string;
-  subLine: string | null;
-  qr: { url: string; caption: string } | null;
-  logo: BrandingLogo | null;
-  docNoPt: number;
-  writeInBoxLabel: string | null;
-};
-
 function drawDoHeader(
   doc: Doc,
   header: DoHeader,
   opts: { docTitle: string; logo?: BrandingLogo | null },
 ): number {
-  return drawLetterhead(doc, {
-    titleLines: [opts.docTitle.trim()],
+  return drawDocLetterhead(doc, {
+    title: opts.docTitle.trim(),
     // Owner 2026-09-21: label the number "No. :" so it reads as the document
     // number, not a bare code.
-    docNoText: `No. : ${header.do_number}`,
-    subLine: null,
-    qr: null,
-    logo: opts.logo ?? null,
+    docNoText: letterheadLine('No.', header.do_number),
     docNoPt: S.docNoDo,
+    subLines: [],
     writeInBoxLabel: 'TRIP',
-  });
-}
-
-export function drawLetterhead(doc: Doc, spec: LetterheadSpec): number {
-  const rightEdge = PAGE_W - M;
-  const titleWords = spec.titleLines;
-  const titleTracking = charSpace(S.title, 0.06);
-
-  font(doc, S.title, 'bold');
-  let rightW = 0;
-  for (const word of titleWords) {
-    rightW = Math.max(rightW, doc.getTextWidth(word) + titleTracking * Math.max(0, word.length - 1));
-  }
-
-  let ty = baselineOf(M, S.title);
-  setInk(doc, T.ink);
-  for (const word of titleWords) {
-    doc.text(word.toUpperCase(), rightEdge, ty, { align: 'right', charSpace: titleTracking });
-    ty += pt(S.title * 1.1);
-  }
-
-  const docNoBaseline = ty - pt(S.title * 1.1) + pt(spec.docNoPt) + 2.5;
-  font(doc, spec.docNoPt, 'bold');
-  const docNoText = spec.docNoText;
-  doc.text(docNoText, rightEdge, docNoBaseline, { align: 'right' });
-  rightW = Math.max(rightW, doc.getTextWidth(docNoText));
-
-  /* Owner 2026-11-27: the issue date (the day the DO was opened) is kept on
-     the record but never printed; the customer only sees the Delivery Date. */
-  let rightBottom = docNoBaseline + 1.2;
-  if (spec.subLine) {
-    font(doc, S.meta);
-    const subBaseline = docNoBaseline + pt(S.meta) + 2;
-    doc.text(spec.subLine, rightEdge, subBaseline, { align: 'right' });
-    rightW = Math.max(rightW, doc.getTextWidth(spec.subLine));
-    rightBottom = subBaseline + 1.2;
-  }
-  if (spec.writeInBoxLabel) {
-    const BOX_W = 38;
-    const BOX_H = 9;
-    const boxTop = rightBottom + 2;
-    setStroke(doc, T.line);
-    doc.setLineWidth(RULE_THIN);
-    doc.rect(rightEdge - BOX_W, boxTop, BOX_W, BOX_H, 'S');
-    font(doc, S.min);
-    setInk(doc, T.ink);
-    doc.text(spec.writeInBoxLabel, rightEdge - BOX_W + 1.5, baselineOf(boxTop + 1, S.min));
-    rightW = Math.max(rightW, BOX_W);
-    rightBottom = boxTop + BOX_H;
-  }
-
-  /* THE SCAN QR. It points at the PUBLIC page now (2026-08-26): the driver has
-     no account, so the link must open without one — the owner's call,
-     「就跟hookka一样」 — and the 64-hex token in it is the only credential. It
-     used to encode /scm/do-load?id=<uuid>, which only signed-in office staff
-     could open.
-
-     THE CAPTION CHANGED WITH IT, and had to. "SCAN · MARK LOADED" was written
-     when the code did exactly one thing (DRAFT -> LOADED). Since the three-scan
-     ladder it does four — confirm loading, confirm loaded onto the lorry,
-     confirm departure, confirm delivered — so a caption naming one of them is
-     wrong on three of the four papers a storekeeper picks up, and the one it
-     names is the rung most papers never see. "SCAN AT EACH STEP" is what is
-     true of every rung, and it tells the person holding the paper the thing the
-     old caption did not: that this code is scanned more than once.
-
-     It sits BESIDE the title column, not under it (2026-09-08). Stacked under
-     the date it added ~18mm to the letterhead, and on the Letter sheet that
-     alone pushed a three-line DO's signature onto a second form. Beside the
-     title it costs the left column some measure and the letterhead no height.
-     The header rule still clears whichever column ran longer. */
-  if (spec.qr) {
-    /* 14mm, DOWN FROM 16 (owner, 2026-08-27: 「我不要 16mm，只想要 10mm，太大了可能
-       会有影响」). 10mm was measured and refused back to him: the smallest QR that
-       exists is 21 modules square, so 10mm cannot carry a URL at a readable module
-       size no matter how short the link — it lands at 0.303mm, WORSE than the 16mm
-       it replaced. 14mm with the shortened token is 0.424mm, which is both smaller
-       on the sheet than today AND better to scan than today.
-
-       This number is a FLOOR, not a promise: drawQrIntoPdf grows the code when the
-       payload needs more room, so a delivery order still carrying a legacy 64-char
-       token prints readable instead of silently unscannable. The code is drawn
-       from its LEFT edge inside a 20mm reserve, so growing never runs it into
-       the title column. */
-    const QR = 14;
-    const QR_BOX = 20;
-    const QR_GAP = 6;
-    const qrRight = rightEdge - rightW - QR_GAP;
-    const drawn = drawQrIntoPdf(doc, spec.qr.url, qrRight - QR_BOX, M, QR);
-    font(doc, S.footer, 'bold');
-    setInk(doc, T.ink);
-    const caption = spec.qr.caption;
-    const labelBaseline = baselineOf(M + Math.max(drawn, QR_BOX) + 1, S.footer);
-    doc.text(caption, qrRight, labelBaseline, { align: 'right' });
-    rightW += QR_GAP + Math.max(QR_BOX, drawn, doc.getTextWidth(caption));
-    rightBottom = Math.max(rightBottom, labelBaseline + 0.8);
-  }
-
-  const GUTTER = 7;
-  let textX = M;
-  let logoBottom = 0;
-  const logo = spec.logo ?? getBrandingLogoCache();
-  if (logo) {
-    /* The box is 28.8 x 20mm: wide enough for 2990's WIDE mark (≈2.25:1) to
-       fill edge to edge, tall enough that Houzs's stacked, near-square lockup
-       covers about the same area (20² ≈ 28.8 x 12.8) so the two companies'
-       documents carry equal weight (owner 2026-08-07).
-       A logo is never distorted to fill the box: it is scaled to fit and
-       CENTRED in it, because the text column starts after the box's full
-       width either way, and a narrow mark pinned left reads as though it had
-       drifted away from the wordmark. */
-    const BOX_W = 28.8;
-    const BOX_H = 20;
-    const scale = Math.min(BOX_W / logo.width, BOX_H / logo.height);
-    const w = logo.width * scale;
-    const h = logo.height * scale;
-    try {
-      doc.addImage(logo.dataUrl, logo.format, M + (BOX_W - w) / 2, M + 1, w, h);
-      textX = M + BOX_W + 4;
-      logoBottom = M + 1 + h;
-    } catch { }
-  }
-
-  const leftMaxW = Math.max(40, rightEdge - rightW - GUTTER - textX);
-
-  font(doc, S.company, 'bold');
-  const nameLines = doc.splitTextToSize(COMPANY.name, leftMaxW) as string[];
-  let y = baselineOf(M, S.company);
-  setInk(doc, T.ink);
-  nameLines.forEach((line, i) => {
-    if (i) y += pt(S.company * 1.15);
-    doc.text(line, textX, y);
-  });
-
-  font(doc, S.meta);
-  if (COMPANY.reg) {
-    y += 2 + pt(S.meta);
-    doc.text(COMPANY.reg, textX, y);
-  }
-
-  const addressLines = doc.splitTextToSize(
-    COMPANY.addressLines.map((l) => l.trim()).filter(Boolean).join(' '), leftMaxW,
-  ) as string[];
-  let first = true;
-  for (const line of addressLines) {
-    y += first ? 2 + pt(S.meta) : pt(S.meta * LINE);
-    first = false;
-    doc.text(line, textX, y);
-  }
-
-  /* Customer-service contact (owner 2026-08-07). A delivery note is the one
-     document a customer holds while something is wrong with the delivery, so
-     the desk to call belongs on it.
-     The dedicated Branding fields are an OVERRIDE, not a requirement: a company
-     that has not set them falls back to its own headline phone / email, which
-     is what the letterhead would print anyway and is the number a customer
-     would find regardless. Houzs's headline number IS its service desk.
-     The fallback reads THIS company's row, so a 2990 sheet still cannot print a
-     Houzs contact — the invariant survives. Both blank ⇒ the line is omitted. */
-  const cs = [COMPANY.csPhone || COMPANY.phone, COMPANY.csEmail || COMPANY.email]
-    .map((v) => (v || '').trim())
-    .filter(Boolean);
-  if (cs.length > 0) {
-    font(doc, S.meta);
-    const label = 'Customer Service';
-    const labelW = doc.getTextWidth(label) + 2;
-    const valueW = Math.max(30, leftMaxW - labelW);
-    const oneLine = cs.join('  ·  ');
-    const csRows: Array<[number, string]> = doc.getTextWidth(oneLine) <= valueW
-      ? [[textX + labelW, oneLine]]
-      : cs.map((v, i) => [i > 0 && doc.getTextWidth(v) > valueW ? textX : textX + labelW, v]);
-    csRows.forEach(([x, text], i) => {
-      y += i === 0 ? 2 + pt(S.meta) : pt(S.meta * LINE);
-      if (i === 0) doc.text(label, textX, y);
-      doc.text(text, x, y);
-    });
-  }
-
-  const ruleY = Math.max(y + 1.2, rightBottom, logoBottom) + 5;
-  rule(doc, M, ruleY, PAGE_W - M, RULE_HEAVY);
-  return ruleY;
+    logo: opts.logo ?? null,
+    margin: M,
+    top: M,
+  }).ruleY;
 }
 
 function drawCaption(doc: Doc, text: string, x: number, top: number): number {
@@ -780,6 +587,7 @@ export async function renderDeliveryOrderInto(
   if (photoImages.size > 0) {
     const photoRes = drawItemPhotosBlock(doc, photoGroups, photoImages, {
       margin: M,
+    top: M,
       contentW: CONTENT_W,
       startY: finalY + 6,
       pageBottom: DO_PHOTOS_PAGE_BOTTOM,
