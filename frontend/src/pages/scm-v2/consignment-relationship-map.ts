@@ -9,6 +9,7 @@ import { useDocChoice, type DocChoiceApi } from './doc-choice';
 type Slot = { type: FlowNodeType; title: string; plural: string; empty: string; route: (id: string) => string; page: string };
 
 const SALES: Slot[] = [
+  { type: 'so', title: 'Loaner for Sales Order', plural: 'sales orders', empty: 'Not linked', route: (id) => `/scm/sales-orders/${encodeURIComponent(id)}`, page: 'scm.sales.orders' },
   { type: 'cso', title: 'Consignment Order', plural: 'consignment orders', empty: 'Not linked', route: (id) => `/scm/consignment-orders/${encodeURIComponent(id)}`, page: 'scm.consignment.orders' },
   { type: 'cdo', title: 'Consignment Note', plural: 'consignment notes', empty: 'Not created', route: (id) => `/scm/consignment-notes/${id}`, page: 'scm.consignment.notes' },
   { type: 'cdr', title: 'Consignment Return', plural: 'consignment returns', empty: 'None', route: (id) => `/scm/consignment-returns/${id}`, page: 'scm.consignment.returns' },

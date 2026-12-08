@@ -31,6 +31,7 @@ import {
 } from '../../vendor/scm/lib/consignment-order-queries';
 import { SoLineCard, emptySoLine, missingRequiredVariants, type SoLineDraft } from '../../vendor/scm/components/SoLineCard';
 import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
+import { LoanerLinksSection } from '../../vendor/scm/components/LoanerCards';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import {
@@ -560,6 +561,8 @@ export const ConsignmentOrderDetail = () => {
         isEditing={isEditing}
         onDeliveryDateChange={cascadeDeliveryDateToLines}
       />
+
+      <LoanerLinksSection kind="co" docId={header.doc_no} editable={header.status !== 'CANCELLED'} />
 
       <section className={styles.card}>
         <header className={styles.cardHeader}>
