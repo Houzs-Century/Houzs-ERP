@@ -80,6 +80,7 @@ import { soStatusAfterProcessingDateChange } from './so-proceed-status-change';
 import { syncSoDeliveredFromDo } from './so-delivery-sync';
 import { restampHeaderBranding } from './derive-line-branding';
 import { readSoLineFreeze, soLineWriteRefusal } from './downstream-lock';
+import { AmendmentChargeDoRefusal, placeAmendmentChargeLines, planAmendmentChargeAdds, type AmendmentChargePlan } from './so-amendment-charge-do';
 import { isPoLineOverReceived } from './qty-cap';
 import { SO_IDENTITY_LOCK_COLS } from '../shared/so-identity-lock';
 
@@ -291,6 +292,16 @@ export async function applySoAmendment(
   if (soHdrCoErr) throw new Error(`applySoAmendment: SO company load failed: ${soHdrCoErr.message}`);
   const soCompanyId = (soHdrCo as { company_id?: number | null } | null)?.company_id ?? null;
   const soAsOf = (soHdrCo as { so_date?: string | null } | null)?.so_date ?? null;
+  /* (1c) CHARGES AFTER THE DO (owner 2026-12-08, lib/so-amendment-charge-do.ts). A
+     charge line this request ADDS to an order a live Delivery Order carries goes
+     onto that DO once the lines are written (below). Re-judged here because a DO or
+     an invoice can appear between submit and approve; a refusal is a 409 the
+     approve route's transaction rolls back, snapshot included. */
+  const chargePlan: AmendmentChargePlan | null = soCompanyId == null ? null : await planAmendmentChargeAdds(
+    sb, docNo, soCompanyId,
+    amendmentLines.filter((l) => String(l.change_type).toUpperCase() === 'ADD').map((l) => String(l.new_item_code ?? '')),
+  );
+  if (chargePlan && !chargePlan.ok) throw new AmendmentChargeDoRefusal(chargePlan.body);
   /* Rule 2 (owner 2026-11-23): approved after the order's opening day, a PRODUCT
      change is costed on the day it is approved (the change day), unchanged lines
      keep the order-date cost, and the change goes on Finance's record. On the
@@ -887,6 +898,9 @@ export async function applySoAmendment(
     ].filter(Boolean).join('; ') || 'no diffs'}`,
   });
 
+  if (chargePlan?.ok && chargePlan.target && soCompanyId != null) {
+    await placeAmendmentChargeLines(sb, { companyId: soCompanyId, actor: c?.get('houzsUser') ?? null, soDocNo: docNo }, addedLineIds, chargePlan.target);
+  }
   if (addedLineIds.length > 0) await syncSoDeliveredFromDo(sb, [docNo], userId);
 
   if (changeWindow && changeWindowId) {

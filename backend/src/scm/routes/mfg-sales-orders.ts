@@ -219,6 +219,7 @@ import {
 import { ATTRIBUTE_OTHER_REFUSAL, SO_IDENTITY_LOCK_COLS, changedIdentityLockCols, salespersonReattributed } from '../shared/so-identity-lock';
 import { SO_EDIT_AFTER_DO_PERMISSION, SO_EDIT_PRICE_AFTER_DO_PERMISSION, SO_EDIT_LINES_AFTER_DO_PERMISSION, SO_AFTER_DO_CUSTOMER_COLS, AFTER_DO_INVOICED, AFTER_DO_PRICE_FORBIDDEN, AFTER_DO_PRICE_NOT_DELIVERED, AFTER_DO_LINES_FORBIDDEN, afterDoPriceReturnedRefusal, AFTER_DO_SERVICE_ONLY, afterDoBlockedCols, afterDoFieldsRefusal, afterDoHeaderRefusal, afterDoTargetLockedRefusal, pickAfterDoTarget, type AfterDoTarget } from '../shared/so-after-do-edit';
 import { openAfterDo, readAfterDoTargets, catalogSaysService, copyCustomerDetailsToDos, addChargeLineToDo, readDoLinesOfSoLine, copyChargeLineToDo, copyLinePriceToDos, copyLinePriceToInvoices, type DoLineOfSoLine } from '../lib/so-after-do';
+import { planAmendmentChargeAdds } from '../lib/so-amendment-charge-do';
 import { openProductLineAfterDo, openProductLineRemove, afterDoQtyChangeAllowed, propagateLineEditAfterDo, propagateLineRemoveAfterDo, AFTER_DO_LINE_NOT_SETTLED, type AfterDoLineDeps, type OpenProductLineOk } from '../lib/so-after-do-lines';
 import { canonicalizeVariants } from '../shared/so-variant-rule';
 import { validateSofaAccessoryOrder, applySofaAccessoryInclusions, isStoredIncludedSofaAccessory, sameSofaComboVariants } from '../lib/sofa-accessory-order';
@@ -8675,6 +8676,19 @@ export async function submitSoAmendment(
       .filter((l) => String(l.changeType ?? '').toUpperCase() !== 'ADD' && typeof l.salesOrderItemId === 'string')
       .map((l) => String(l.salesOrderItemId)));
     if (lineLock) return c.json(lineLock, 409);
+  }
+  /* Guard 3b (owner 2026-12-08) — a charge this request adds to an order a live
+     Delivery Order carries goes onto that DO when approved (lib/so-amendment-charge-do.ts).
+     Refuse now what the approval could not place, so the requester hears it first. */
+  {
+    const added = (Array.isArray(body.lines) ? body.lines : [])
+      .filter((l) => String(l.changeType ?? '').toUpperCase() === 'ADD')
+      .map((l) => String(l.newItemCode ?? ''));
+    if (added.length > 0) {
+      const co = requireActiveCompanyId(c); if (!co.ok) return c.json(co.refusal, 409);
+      const plan = await planAmendmentChargeAdds(sb, docNo, co.companyId, added);
+      if (!plan.ok) return c.json(plan.body, 409);
+    }
   }
 
   const { data: priorRows } = await scopeToCompany(sb.from('so_amendments')

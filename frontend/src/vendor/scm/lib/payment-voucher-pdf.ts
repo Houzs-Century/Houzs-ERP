@@ -117,8 +117,8 @@ export async function renderPaymentVoucherInto(
   let y = drawHeader(doc, {
     docTitle: header.purpose === 'CUSTOMER_REFUND' ? 'CUSTOMER REFUND'
       : /^internal transfer to /i.test(String(header.payee_name)) ? 'TRANSFER VOUCHER' : 'PAYMENT VOUCHER',
+    docNo: { label: 'PV No', value: header.pv_number },
     rightMeta: [
-      { label: 'PV No', value: header.pv_number },
       { label: 'Date',  value: fmtDocDate(header.voucher_date) },
     ],
   });

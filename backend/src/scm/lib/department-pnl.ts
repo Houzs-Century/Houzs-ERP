@@ -50,7 +50,7 @@ import { fmtMoneySen } from '../shared/format';
 import type { RebateFigure } from './supplier-rebates';
 import { isEstimateLine } from '../../acc/expense-estimates';
 import {
-  GA_TEAMS, GA_TEAM_LABEL, MANPOWER_ROWS, OP_REGION_CODES, OP_ROWS, accountHome, lineHome, resolveDept,
+  GA_TEAMS, GA_TEAM_LABEL, MANPOWER_ROWS, OP_REGION_CODES, OP_ROWS, accountHome, isSetupDismantleRecharge, lineHome, resolveDept,
   type DepartmentPlan, type DeptAccount, type DeptKey, type GaTeam, type LineHome, type ManpowerRow, type Nature, type OpRegion, type OpRow,
 } from './department-rows';
 
@@ -95,8 +95,10 @@ export const PNL_BLOCKS: ReadonlyArray<{ block: PnlBlock; sign: 1 | -1; recharge
 ];
 
 /** One part of a P&L line: the department it counts in and the leg it is — null for
-    what the legs do not explain (a stock line, a line read whole). */
-export type SplitPart<L extends SplitLeg = SplitLeg> = { dept: DeptKey; sen: number; leg: L | null };
+    what the legs do not explain (a stock line, a line read whole). `setup`: a leg of an
+    income line worded as a setup and dismantle charge, which Setup & dismantle carries
+    where the company has the branch (department-columns.ts partColumn). */
+export type SplitPart<L extends SplitLeg = SplitLeg> = { dept: DeptKey; sen: number; leg: L | null; setup: boolean };
 
 /**
  * What each department took of one P&L line, part by part. `sign` +1 reads a line
@@ -128,11 +130,11 @@ export function splitLineParts<L extends SplitLeg>(input: {
         const lh = lineHome(input.account, l.notes, { payroll: input.payroll, recharge: input.recharge }).dept;
         dept = resolveDept(lh === 'none' ? input.fallback : lh, input.plan);
       }
-      parts.push({ dept, sen, leg: l });
+      parts.push({ dept, sen, leg: l, setup: input.recharge && isSetupDismantleRecharge(l.notes) });
       placed += sen;
     }
   }
-  if (input.amountSen !== placed) parts.push({ dept: own, sen: input.amountSen - placed, leg: null });
+  if (input.amountSen !== placed) parts.push({ dept: own, sen: input.amountSen - placed, leg: null, setup: false });
   return parts;
 }
 
@@ -177,22 +179,27 @@ export function splitEstimates(input: {
   return out;
 }
 
-/** Each P&L line of each block, split: the lines the P&L printed, their account, legs. */
+/** Each P&L line of each block, split: the lines the P&L printed, their account, legs. A line's
+    `setup` is the part of its cells worded as a setup and dismantle charge, absent when none is. */
 export function splitPnlLines(input: {
   lines: Record<PnlBlock, ReadonlyArray<{ code: string; name: string; amountSen: number }>>;
   chart: ReadonlyMap<string, DeptAccount>; payroll: ReadonlySet<string>; mixed: ReadonlySet<string>;
   legsOf: ReadonlyMap<string, readonly SplitLeg[]>; plan: DepartmentPlan;
-}): Record<PnlBlock, Array<{ code: string; name: string; amountSen: number; cells: DeptCells }>> {
-  const out = {} as Record<PnlBlock, Array<{ code: string; name: string; amountSen: number; cells: DeptCells }>>;
+}): Record<PnlBlock, Array<{ code: string; name: string; amountSen: number; cells: DeptCells; setup?: DeptCells }>> {
+  const out = {} as Record<PnlBlock, Array<{ code: string; name: string; amountSen: number; cells: DeptCells; setup?: DeptCells }>>;
   for (const { block } of PNL_BLOCKS) {
     out[block] = input.lines[block].map((l) => {
       const cells = zeroDeptCells(input.plan);
+      const setup: DeptCells = {};
       const parts = splitPnlLineParts({
         block, code: l.code, amountSen: l.amountSen, chart: input.chart, payroll: input.payroll, mixed: input.mixed,
         legs: input.legsOf.get(l.code), plan: input.plan, itemize: false,
       });
-      for (const p of parts) cells[p.dept] = (cells[p.dept] ?? 0) + p.sen;
-      return { code: l.code, name: l.name, amountSen: l.amountSen, cells };
+      for (const p of parts) {
+        cells[p.dept] = (cells[p.dept] ?? 0) + p.sen;
+        if (p.setup) setup[p.dept] = (setup[p.dept] ?? 0) + p.sen;
+      }
+      return { code: l.code, name: l.name, amountSen: l.amountSen, cells, ...(Object.keys(setup).length > 0 ? { setup } : {}) };
     });
   }
   return out;
@@ -507,8 +514,9 @@ export function gaTeams(input: {
 
 
 /** A month of the books split by department; a line's `est` is the part of its cells that is an
-    estimate (owner 2026-12-02), absent when it holds none. */
-export type DeptMonthSplit = { month: string; blocks: Record<PnlBlock, ReadonlyArray<{ code: string; name: string; cells: DeptCells; est?: DeptCells }>> };
+    estimate (owner 2026-12-02), its `setup` the part worded as a setup and dismantle charge
+    (owner 2026-12-08), each absent when it holds none. */
+export type DeptMonthSplit = { month: string; blocks: Record<PnlBlock, ReadonlyArray<{ code: string; name: string; cells: DeptCells; est?: DeptCells; setup?: DeptCells }>> };
 export type DeptViewMonth = {
   month: string; salesSen: number; costOfSalesSen: number; grossSen: number; otherIncomeSen: number;
   expensesSen: number; taxationSen: number;
@@ -616,9 +624,9 @@ export function deptLines(input: DeptLinesInput): DeptLines {
     const replaced: Array<{ code: string; name: string; sen: number }> = [];
     for (const m of input.split) {
       for (const l of m.blocks[block]) {
-        const v = columnPart(input.dept, block, l.code, l.cells, input.moved);
+        const v = columnPart(input.dept, block, l, input.moved);
         if (v === 0) continue;
-        const e = l.est ? columnPart(input.dept, block, l.code, l.est, input.moved) : 0;
+        const e = l.est ? columnPart(input.dept, block, { code: l.code, cells: l.est }, input.moved) : 0;
         if (merch?.codes.has(l.code)) { replaced.push({ code: l.code, name: l.name, sen: v - e }); continue; }
         add(l.code, l.name, m.month, v);
         addEstimate(estimated, l.code, m.month, e);

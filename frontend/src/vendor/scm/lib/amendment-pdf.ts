@@ -86,8 +86,8 @@ export async function generateAmendmentPdf(
 
   let y = drawHeader(doc, {
     docTitle: titleFor(input.kind).toUpperCase(),
+    docNo: { label: 'Amendment No', value: input.amendmentNo || '—' },
     rightMeta: [
-      { label: 'Amendment No', value: input.amendmentNo || '—' },
       { label: 'Issue Date', value: fmtDocDate(input.issueDate) },
       { label: 'Status', value: input.status || '—' },
     ],
