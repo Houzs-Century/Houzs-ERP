@@ -151,7 +151,7 @@ notice(`engines ran (allocator x2, 2990 MRP x2) in ${Math.round((Date.now() - t0
 
 const lines = await sql`
   SELECT i.id::text AS id, i.doc_no, i.item_code, i.qty, lower(coalesce(i.item_group::text, '')) AS g,
-         i.stock_status::text AS stored, h.company_id
+         i.stock_status::text AS stored, h.company_id::int AS company_id
     FROM scm.mfg_sales_order_items i JOIN scm.mfg_sales_orders h ON h.doc_no = i.doc_no
    WHERE i.cancelled = false AND NOT (h.status::text = ANY(${SO_TERMINAL_STATES}))`;
 const ownPo = await sql`
@@ -164,8 +164,8 @@ const finalOf = (m, l) => m.get(l.id)?.status ?? l.stored;
 const isReady = (s) => s === "READY";
 
 const sections = [
-  ["Houzs (company 1), after vs stored", lines.filter((l) => l.company_id === 1), (l) => l.stored, (l) => finalOf(allocAfter, l)],
-  ["2990 non-dining, before vs after", lines.filter((l) => l.company_id === 2 && !diningIds.has(l.id)), (l) => finalOf(allocBefore, l), (l) => finalOf(allocAfter, l)],
+  ["Houzs (company 1), after vs stored", lines.filter((l) => Number(l.company_id) === 1), (l) => l.stored, (l) => finalOf(allocAfter, l)],
+  ["2990 non-dining, before vs after", lines.filter((l) => Number(l.company_id) === 2 && !diningIds.has(l.id)), (l) => finalOf(allocBefore, l), (l) => finalOf(allocAfter, l)],
   ["2990 dining, before vs after", lines.filter((l) => diningIds.has(l.id)), (l) => finalOf(allocBefore, l), (l) => finalOf(allocAfter, l)],
 ];
 let n = 2;
@@ -177,7 +177,7 @@ for (const [title, set, b, a] of sections) {
   for (const l of changed.slice(0, SHOW)) say(`   ${pad(l.doc_no, 18)} ${pad(l.item_code, 26)} qty ${pad(l.qty, 3)} ${pad(b(l), 8)} -> ${pad(a(l), 8)} own PO ${poOf.get(l.id) ?? "-"}`);
 }
 
-const c2Lines = lines.filter((l) => l.company_id === 2);
+const c2Lines = lines.filter((l) => Number(l.company_id) === 2);
 for (const [title, set] of [["2990 non-dining", c2Lines.filter((l) => !diningIds.has(l.id))], ["2990 dining", c2Lines.filter((l) => diningIds.has(l.id))]]) {
   const rows = set.filter((l) => mrpBefore.has(l.id) || mrpAfter.has(l.id));
   const changed = rows.filter((l) => {
