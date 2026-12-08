@@ -516,6 +516,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     actions: [
       act("New Purchase Invoice", "button", "Opens a blank purchase invoice form.", PI_EDIT),
       act("New from GRN", "menu", "Opens Bill a Goods-Received Note.", PI_EDIT),
+      act("New from Consignment Receive", "menu", "Opens Bill a Consignment Receive: PC Receive lines whose units are sold and not yet billed.", PI_EDIT),
       act("Duplicate last invoice", "menu", "Starts a new invoice copied from the last one.", PI_EDIT),
       act("Record payment", "button", "Opens a new AP payment for this invoice.", "Finance money-out access (payment voucher create)"),
       act("Cancel invoice", "button", "Cancels the PI.", PI_EDIT, "Posted AP reversed by a contra journal."),

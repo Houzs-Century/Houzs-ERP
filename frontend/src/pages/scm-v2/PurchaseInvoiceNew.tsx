@@ -1,5 +1,5 @@
 
-import { transferFromLabel } from '../../lib/convertScope';
+import { transferFromLabel, CONVERT_LINKS } from '../../lib/convertScope';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -511,6 +511,11 @@ export const PurchaseInvoiceNew = () => {
             {isManual && (
               <Button variant="ghost" size="md" onClick={() => navigate('/scm/purchase-invoices/from-grn')}>
                 <ArrowRightLeft {...ICON} /> {transferFromLabel('grn')}
+              </Button>
+            )}
+            {isManual && (
+              <Button variant="ghost" size="md" onClick={() => navigate(CONVERT_LINKS.pcrToPi.path)} data-testid="pi-new-from-pcr">
+                <ArrowRightLeft {...ICON} /> {transferFromLabel('pcr')}
               </Button>
             )}
             <Button variant="ghost" size="md" onClick={() => navigate(isManual ? '/scm/purchase-invoices' : (grn ? `/scm/grns/${grn.id}` : '/scm/grns'))}>
