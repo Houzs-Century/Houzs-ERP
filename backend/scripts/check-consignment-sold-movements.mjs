@@ -1,0 +1,92 @@
+// Read-only census: does every company's delivery order stock-out of supplier
+// consignment goods leave a trace the Sold detection can follow? Per company:
+// consignment lots received vs still remaining, DO OUT movements whose batch
+// names a PC Order / PC Receive, lot-consumption rows for those DOs, and DO OUT
+// movements of consignment item codes with no batch at all.
+// SELECTs only. Prints counts and document numbers, never money or customer names.
+// Exits 0 for every real answer; only an unreachable database exits non-zero.
+// RE-RUN: safe any time, it writes nothing.
+import { readFileSync } from "node:fs";
+import postgres from "postgres";
+
+function resolveUrl() {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  try {
+    return readFileSync(".dev.vars", "utf8").match(/DATABASE_URL="([^"]+)"/)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+const url = resolveUrl();
+if (!url) {
+  console.error("DATABASE_URL not set (env var or .dev.vars). Aborting.");
+  process.exit(1);
+}
+const notice = (msg) => console.log(process.env.GITHUB_ACTIONS ? `::notice::${msg}` : msg);
+const pg = postgres(url, { ssl: "require", prepare: false, max: 1 });
+
+try {
+  const companies = await pg`SELECT id, code FROM public.companies ORDER BY id`;
+  for (const co of companies) {
+    const [lots] = await pg`
+      SELECT COUNT(*)::int AS n, COALESCE(SUM(qty_received),0)::int AS rec, COALESCE(SUM(qty_remaining),0)::int AS rem
+        FROM scm.inventory_lots
+       WHERE company_id = ${co.id}
+         AND (source_doc_type IN ('PC_RECEIVE','PC_RETURN','PURCHASE_CONSIGNMENT_NOTE')
+              OR source_doc_no ILIKE '%PCR-%' OR batch_no ILIKE '%PCO-%' OR batch_no ILIKE '%PCR-%')`;
+    notice(`${co.code}: consignment lots ${lots.n}; received ${lots.rec}; remaining ${lots.rem}`);
+    const consBy = await pg`
+      SELECT c.source_doc_type AS t, COUNT(*)::int AS n, SUM(c.qty_consumed)::int AS q
+        FROM scm.inventory_lot_consumptions c
+        JOIN scm.inventory_lots l ON l.id = c.lot_id
+       WHERE c.company_id = ${co.id}
+         AND (l.source_doc_type IN ('PC_RECEIVE','PC_RETURN','PURCHASE_CONSIGNMENT_NOTE')
+              OR l.source_doc_no ILIKE '%PCR-%' OR l.batch_no ILIKE '%PCO-%' OR l.batch_no ILIKE '%PCR-%')
+       GROUP BY 1 ORDER BY 1`;
+    for (const r of consBy) notice(`${co.code}: consumption of consignment lots by ${r.t}: rows ${r.n}, qty ${r.q}`);
+    const outBy = await pg`
+      SELECT source_doc_type AS t, COUNT(*)::int AS n, SUM(qty)::int AS q
+        FROM scm.inventory_movements
+       WHERE company_id = ${co.id} AND movement_type = 'OUT'
+         AND (batch_no ILIKE '%PCO-%' OR batch_no ILIKE '%PCR-%')
+       GROUP BY 1 ORDER BY 1`;
+    for (const r of outBy) notice(`${co.code}: OUT movements with a consignment batch by ${r.t}: rows ${r.n}, qty ${r.q}`);
+    const [doTotal] = await pg`
+      SELECT COUNT(*)::int AS n,
+             COUNT(*) FILTER (WHERE batch_no IS NULL OR btrim(batch_no) = '')::int AS unbatched
+        FROM scm.inventory_movements
+       WHERE company_id = ${co.id} AND movement_type = 'OUT' AND source_doc_type = 'DO'`;
+    notice(`${co.code}: DO OUT movements ${doTotal.n}; with no batch ${doTotal.unbatched}`);
+    const [doCons] = await pg`
+      SELECT COUNT(DISTINCT source_doc_id)::int AS dos, COUNT(*)::int AS n
+        FROM scm.inventory_lot_consumptions WHERE company_id = ${co.id} AND source_doc_type = 'DO'`;
+    notice(`${co.code}: DO lot-consumption rows ${doCons.n} over ${doCons.dos} DOs`);
+    const codes = await pg`
+      SELECT DISTINCT i.item_code FROM scm.purchase_consignment_receive_items i
+        JOIN scm.purchase_consignment_receives r ON r.id = i.pc_receive_id
+       WHERE r.company_id = ${co.id} AND r.status::text <> 'CANCELLED'`;
+    if (codes.length === 0) continue;
+    const list = codes.map((c) => c.item_code);
+    const [first] = await pg`SELECT MIN(received_at)::text AS d FROM scm.purchase_consignment_receives WHERE company_id = ${co.id}`;
+    const doOuts = await pg`
+      SELECT m.source_doc_no, m.item_code, m.batch_no, m.qty::int AS qty, m.created_at::text AS at
+        FROM scm.inventory_movements m
+       WHERE m.company_id = ${co.id} AND m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
+         AND m.item_code = ANY(${list}) AND m.created_at >= ${first.d}::timestamptz
+       ORDER BY m.created_at`;
+    notice(`${co.code}: consignment item codes ${list.length}; DO OUT movements of those codes since the first PC Receive (${first.d}) ${doOuts.length}`);
+    for (const m of doOuts.slice(0, 40)) notice(`${co.code}: ${m.source_doc_no} ${m.item_code} batch=${m.batch_no ?? "-"} qty ${m.qty} at ${m.at}`);
+    const rcvRows = await pg`
+      SELECT r.receive_number, r.pc_order_no, r.status::text AS status,
+             (SELECT COUNT(*) FROM scm.inventory_lots l WHERE l.company_id = ${co.id} AND l.source_doc_id = r.id)::int AS lots,
+             (SELECT COALESCE(SUM(l.qty_received - l.qty_remaining),0) FROM scm.inventory_lots l WHERE l.company_id = ${co.id} AND l.source_doc_id = r.id)::int AS drawn
+        FROM scm.purchase_consignment_receives r WHERE r.company_id = ${co.id} ORDER BY r.receive_number LIMIT 40`;
+    for (const r of rcvRows) notice(`${co.code}: ${r.receive_number} (${r.pc_order_no ?? "-"}) ${r.status} lots ${r.lots} drawn ${r.drawn}`);
+  }
+} catch (e) {
+  console.error(`query failed: ${e instanceof Error ? e.message : String(e)}`);
+  process.exitCode = 1;
+} finally {
+  await pg.end();
+}
