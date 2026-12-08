@@ -953,6 +953,7 @@ function DataTableInner<T, L>({
         ownId: p.savedId ?? null,
         tableKey: p.tableKey ?? baseIdKey,
         canUpdate: p.savedId != null && !p.tableKey,
+        sharedName: p.shared ? p.label : null,
       })),
     [resolvedPresets, presetLayout, baseIdKey],
   );

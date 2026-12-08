@@ -3,15 +3,17 @@ import { AlertTriangle, Check, MoreHorizontal, Plus, X } from "lucide-react";
 import { useViewHandle } from "./viewHandleStore";
 import {
   createView,
+  deleteSharedLayout,
   deleteView,
   getTableLayoutsSnapshot,
   rememberActiveView,
   renameView,
+  saveSharedLayout,
   subscribeTableLayouts,
   updateView,
   type SavedViewFilters,
 } from "../lib/tableLayouts";
-import { checkView, diffView, reopenRememberedView, type BoardShape, type ViewOption, type ViewState } from "../lib/savedViews";
+import { canRepairView, checkView, diffView, reopenRememberedView, type BoardShape, type ViewOption, type ViewState } from "../lib/savedViews";
 import { serviceConfirm } from "../vendor/scm/lib/dialog-service";
 import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
 
@@ -166,6 +168,10 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
   );
 
   const checks = useMemo(() => new Map(views.map((v) => [v.ref, checkView(v, shape)])), [views, shape]);
+  const canManageLayouts = store.canManageLayouts;
+  const needsRepair = (v: ViewOption) =>
+    (checks.get(v.ref)?.problems.length ?? 0) > 0 && canRepairView(v, canManageLayouts);
+  const canSaveRepair = (v: ViewOption) => v.canUpdate || (v.sharedName !== null && canManageLayouts);
   const active = views.find((v) => v.ref === activeRef) ?? null;
   const repairing = views.find((v) => v.ref === repairRef) ?? null;
   const changes = active && current && !repairing ? diffView(active, current, shape) : [];
@@ -189,13 +195,17 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
     setMenuRef(null);
     setNaming(null);
     const check = checks.get(view.ref) ?? checkView(view, shape);
-    if (check.problems.length > 0) {
+    if (check.problems.length > 0 && canRepairView(view, canManageLayouts)) {
       setRepairRef(view.ref);
       setActive(view.ref, remember);
       return;
     }
     setRepairRef(null);
-    applyView(view, view.filters);
+    if (check.problems.length > 0) {
+      applyView(view, view.filters ? check.repaired.filters : null, check.repaired.layout);
+    } else {
+      applyView(view, view.filters);
+    }
     setActive(view.ref, remember);
   };
 
@@ -241,16 +251,22 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
 
   const remove = async (view: ViewOption) => {
     setMenuRef(null);
-    if (view.ownId === null) return;
+    const ownId = view.ownId;
+    const sharedName = canManageLayouts ? view.sharedName : null;
+    if (ownId === null && sharedName === null) return;
     const ok = await serviceConfirm({
       title: `Delete the view "${view.name}"?`,
-      body: "Only this saved view is removed. The board and its orders are not changed.",
+      body:
+        ownId === null
+          ? "This team view is removed for everyone in the company. The board and its orders are not changed."
+          : "Only this saved view is removed. The board and its orders are not changed.",
       confirmLabel: "Delete view",
       danger: true,
     });
     if (!ok) return;
     try {
-      await deleteView(view.tableKey, view.ownId);
+      if (ownId !== null) await deleteView(view.tableKey, ownId);
+      else if (sharedName !== null) await deleteSharedLayout(view.tableKey, sharedName);
       if (sameRef(activeRef, view.ref)) setActive(null, true);
       if (sameRef(repairRef, view.ref)) setRepairRef(null);
     } catch (err) {
@@ -259,11 +275,15 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
   };
 
   const keepTheRest = async (view: ViewOption) => {
-    if (view.ownId === null || !view.canUpdate) return;
+    if (!canSaveRepair(view)) return;
     const repaired = checkView(view, shape).repaired;
     const filters = view.filters ? repaired.filters : null;
     try {
-      await updateView(view.tableKey, view.ownId, repaired.layout, filters);
+      if (view.ownId !== null && view.canUpdate) {
+        await updateView(view.tableKey, view.ownId, repaired.layout, filters);
+      } else if (view.sharedName !== null) {
+        await saveSharedLayout(view.tableKey, view.sharedName, repaired.layout);
+      }
       setRepairRef(null);
       applyView(view, filters, repaired.layout);
     } catch (err) {
@@ -279,7 +299,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">My views</span>
         {views.map((v) => {
-          const broken = (checks.get(v.ref)?.problems.length ?? 0) > 0;
+          const broken = needsRepair(v);
           const isActive = v.ref === activeRef;
           const dirty = isActive && changes.length > 0;
           if (naming?.mode === "rename" && v.ownId === naming.id) {
@@ -457,7 +477,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
               <span />
             )}
             <span className="inline-flex items-center gap-2">
-              {repairing.canUpdate && (
+              {canSaveRepair(repairing) && (
                 <button
                   type="button"
                   className="h-[30px] rounded-md bg-primary px-3 text-[12px] font-semibold text-white"
@@ -466,7 +486,7 @@ export function ViewsBar({ table: boardKey, page }: { table: string; page: Views
                   Keep the rest &amp; save
                 </button>
               )}
-              {repairing.ownId !== null && (
+              {canRepairView(repairing, canManageLayouts) && (
                 <button
                   type="button"
                   className="h-[30px] rounded-md border border-err bg-surface px-3 text-[12px] font-semibold text-err"
