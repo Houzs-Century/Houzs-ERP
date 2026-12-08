@@ -21,7 +21,8 @@
      • the Overall P&L's estimates (owner 2026-12-02: 像hookka这样, then 要，11 月也补): a
        monthly cost not recorded yet at last month's amount in every view, the payroll split
        by the teams of the month it copies, the commission release replaced by the bills on
-       orders. */
+       orders, a month no bill is keyed for yet at its orders' Event Commission (owner
+       2026-12-08: 「commission还是空的」). */
 
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -32,6 +33,14 @@ import {
 } from '../src/scm/routes/acc-departments';
 import { logisticsPnlHandler } from '../src/scm/routes/acc-logistics-pnl';
 import { pnlReport } from '../src/scm/routes/accounting-reports';
+import type { ReleaseRead } from '../src/acc/commission-estimate';
+
+/* The commission release's read, made up where a test sets it (the real one works out the Event Commission). */
+const { releaseRead } = vi.hoisted(() => ({ releaseRead: { now: null as ReleaseRead | null } }));
+vi.mock('../src/scm/routes/acc-commission-estimate', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/scm/routes/acc-commission-estimate')>();
+  return { ...real, releaseSourceOf: (c: unknown, co: number) => (releaseRead.now ? async () => ({ ok: true as const, read: releaseRead.now }) : real.releaseSourceOf(c, co)) };
+});
 
 const CO = 1;
 const account = (account_code: string, account_name: string, section: string, extra: Row = {}): Row => ({
@@ -968,6 +977,32 @@ describe("a monthly cost not recorded yet, at last month's amount (owner 2026-12
     const all = (await h.get(`/departments/all?${NOV_DEC}`)).body;
     expect(all.totals.exhibition.expensesSen).toBe(611_000 + 471_000);
     expect(estSum(all.estimated.exhibition)).toBe((21_000 + 450_000) * 2);
+  });
+
+  test("on orders a month no commission bill is keyed for yet (owner 2026-12-08: 「commission还是空的」): its orders' Event Commission stands in, an estimate; a keyed bill wins", async () => {
+    releaseRead.now = {
+      code: '900-C003', worked: new Map([['2026-11', 130_000], ['2026-12', 90_000]]), standIn: ['2026-11', '2026-12'],
+      standInSen: new Map([['2026-11', 150_000], ['2026-12', 90_000]]), posted: new Map(),
+    };
+    try {
+      const h = harness(estimating());
+      const d = (await h.get(`/departments/dept?d=exhibition&dbasis=performance&${NOV_DEC}`)).body;
+      expect(leaf(d.tree.expenses, '900-C003').cells).toEqual({ '2026-11': 140_000, '2026-12': 90_000 });
+      expect(d.estimated['900-C003']).toEqual({ '2026-12': 90_000 });
+      expect(d.commissionStandIn).toEqual({ code: '900-C003', months: ['2026-12'] });
+      const lines = (await h.get(`/departments/lines?view=dept&d=exhibition&block=expenses&keys=900-C003&${NOV_DEC}`)).body;
+      expect(lines.lines.map((l: any) => [l.source, l.month, l.accountCode, l.sen])).toEqual([['bill', '2026-11', '360-0050', 140_000], ['stand_in', '2026-12', '900-C003', 90_000]]);
+      expect(lines.lines[1].text).toBe("Estimate, not posted: no commission bill is keyed for Dec 2026 yet, so its orders' Event Commission amounts stand in");
+      expect(lines.totalSen).toBe(230_000);
+      const all = (await h.get(`/departments/all?${NOV_DEC}`)).body;
+      expect(all.totals.exhibition.expensesSen).toBe(611_000 + 471_000 + 90_000);
+      expect(all.estimated.total['900-C003']).toEqual({ '2026-12': 90_000 });
+      expect(all.commissionStandIn).toEqual({ code: '900-C003', months: ['2026-12'] });
+      expect((await h.get(`/departments/dept?d=exhibition&dbasis=actual&${NOV_DEC}`)).body.commissionStandIn).toBeNull();
+      expect((await h.get(`/departments/dept?d=ga&dbasis=performance&${NOV_DEC}`)).body.commissionStandIn).toBeNull();
+    } finally {
+      releaseRead.now = null;
+    }
   });
 
   test('an older month, or a range without the last two months, shows the books alone', async () => {

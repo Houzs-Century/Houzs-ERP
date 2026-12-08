@@ -3,7 +3,9 @@
 // 「要，11 月也补」; 2026-12-07 「要，照这样做」: payroll team by team, so an advance
 // no longer switches off the other teams' pay). Commission, where the company releases it
 // by sales, is the release still to post instead, a month with no commission bill yet at its
-// orders' Event Commission amounts (2026-12-07 「只显示估算」). The server adds the estimates
+// orders' Event Commission amounts (2026-12-07 「只显示估算」); on orders, where the month's bills show in
+// place of the release, such a month's bill is its orders' Event Commission amounts (2026-12-08
+// 「commission还是空的」). The server adds the estimates
 // to the P&L's figures and lists them (backend/src/acc/expense-estimates.ts,
 // commission-estimate.ts); a screen only shades and explains.
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
@@ -59,17 +61,35 @@ export function releaseText(parts: ReadonlyArray<{ ym: string; sen: number }>, s
   return `Includes an estimate, not posted: the monthly commission release still to post, worked out from sales so far${standingIn(standIn, through)} (${words.join('; ')}).`;
 }
 
-/** A Department P&L figure's hover text per column: each column's own months (the Total's, every month).
-    `standIn`: on the commission estimated by its release, the months standing in, else null. */
-export function estimateCells(byMonth: Readonly<Record<string, number>> | undefined, columns: readonly string[], monthsOf: (column: string) => readonly string[], standIn: readonly string[] | null): Record<string, string> | undefined {
+/** The hover text of a commission figure on orders holding a month no commission bill is keyed for yet, its
+    orders' Event Commission amounts standing in for the bill, else null. */
+export function standInText(parts: ReadonlyArray<{ ym: string; sen: number }>): string | null {
+  const shown = parts.filter((x) => x.sen !== 0);
+  if (shown.length === 0) return null;
+  const words = shown.map((x) => `${monthName(x.ym)}: ${fmtSenPlain(x.sen)}`);
+  return `Includes an estimate, not posted: no commission bill is keyed for ${listOf(shown.map((x) => x.ym))} yet, so the orders' Event Commission amounts stand in (${words.join('; ')}).`;
+}
+
+type PartsText = (parts: ReadonlyArray<{ ym: string; sen: number }>) => string | null;
+function cellsBy(byMonth: Readonly<Record<string, number>> | undefined, columns: readonly string[], monthsOf: (column: string) => readonly string[], textOf: PartsText): Record<string, string> | undefined {
   if (!byMonth) return undefined;
   const out: Record<string, string> = {};
   for (const c of columns) {
-    const parts = monthsOf(c).map((ym) => ({ ym, sen: byMonth[ym] ?? 0 }));
-    const text = standIn ? releaseText(parts, standIn) : deptEstimateText(parts);
+    const text = textOf(monthsOf(c).map((ym) => ({ ym, sen: byMonth[ym] ?? 0 })));
     if (text) out[c] = text;
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** A Department P&L figure's hover text per column: each column's own months (the Total's, every month).
+    `standIn`: on the commission estimated by its release, the months standing in, else null. */
+export function estimateCells(byMonth: Readonly<Record<string, number>> | undefined, columns: readonly string[], monthsOf: (column: string) => readonly string[], standIn: readonly string[] | null): Record<string, string> | undefined {
+  return cellsBy(byMonth, columns, monthsOf, (parts) => (standIn ? releaseText(parts, standIn) : deptEstimateText(parts)));
+}
+
+/** The commission figure on orders' hover text per column, its stand-in bills (standInText). */
+export function standInCells(byMonth: Readonly<Record<string, number>> | undefined, columns: readonly string[], monthsOf: (column: string) => readonly string[]): Record<string, string> | undefined {
+  return cellsBy(byMonth, columns, monthsOf, standInText);
 }
 
 /** What an estimate's line behind a figure says. */

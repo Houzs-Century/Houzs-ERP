@@ -49,7 +49,7 @@ import {
   type ReportTile,
 } from './reports/reportParts';
 import { monthColumns as statementMonths, monthName, monthsSpanned } from './reports/statementColumns';
-import { ESTIMATE_NOTE, deptEstimateText, estimateCells } from './reports/pnlEstimates';
+import { ESTIMATE_NOTE, deptEstimateText, estimateCells, standInCells } from './reports/pnlEstimates';
 import { CodesSwitch, LevelTool, useShowCodes } from './reports/statementTools';
 import { nameWithoutCode } from '../../vendor/scm/lib/report-layout';
 import { useReportRange } from './reports/useReportRange';
@@ -202,7 +202,7 @@ function footOf(p: DepartmentView, hasSales: boolean): string {
   const words: string[] = [];
   if (fromOrders) {
     words.push(`Sales and cost of sales are the Performance P&L's own: the sales orders dated in each month (not draft or cancelled), delivered or not, each line's own cost${p.orders ? ` — ${p.orders.counted.toLocaleString('en-US')} orders, ${p.orders.notDelivered.toLocaleString('en-US')} not yet delivered` : ''}.`);
-    words.push(`Expenses: what the ${p.label} department booked, by journal date, its commission at the month's commission bills and merchandise at its rate in place of the terminal charges.`);
+    words.push(`Expenses: what the ${p.label} department booked, by journal date, its commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate) and merchandise at its rate in place of the terminal charges.`);
     if (p.tree.otherIncome.some((n) => n.id.startsWith('rebate:'))) {
       words.push("Other income adds each supplier rebate estimated from the month's bills from that supplier, and the display discount on the month's POs from it; the supplier's own credit notes are booked in Actual, not here.");
     }
@@ -237,7 +237,7 @@ function DeptView({ p, mode, showPct, showCodes, period }: { p: DepartmentView; 
     );
     const opens = (b: DeptBlock) => !(fromOrders && (b === 'tradingIncome' || b === 'costOfSales'));
     const standInOf = (key: string): string[] | null => (p.releaseEstimate && p.releaseEstimate.code === key ? p.releaseEstimate.standIn : null);
-    const estimateOf: EstimateOf = (key) => estimateCells(p.estimated[key], keys, scope, standInOf(key));
+    const estimateOf: EstimateOf = (key) => (p.commissionStandIn?.code === key ? standInCells(p.estimated[key], keys, scope) : estimateCells(p.estimated[key], keys, scope, standInOf(key)));
     const group = (b: DeptBlock, label: string, totalLabel: string, cells: Record<string, number>): GridRow => ({
       id: b, label, totalLabel, kind: 'block', kids: withPct(nodeRows(p.tree[b], cellsOf, opens(b) ? detailIn(b) : null, showCodes, estimateOf), base), cells, pct: pctOf(cells, base),
       ...(opens(b) ? { detail: detailIn(b)(p.tree[b].flatMap(leafKeys), totalLabel) } : {}),

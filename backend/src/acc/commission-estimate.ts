@@ -14,7 +14,9 @@
 // yet, mostly the stand-in's.
 //
 // Display only, never posted. A bill once keyed replaces its stand-in, and the
-// nightly release books the month again with the real bill.
+// nightly release books the month again with the real bill. On orders (the
+// Performance P&L, which shows each month's bills in place of the release) the
+// stand-in is the month's bill itself (owner 2026-12-08: 「commission还是空的」).
 // ----------------------------------------------------------------------------
 
 import { billsByMonth } from './commission-bills';
@@ -23,10 +25,12 @@ import type { Estimate } from './expense-estimates';
 
 /** A month's orders and what the Event Commission pays each: the bill a month not billed yet stands in for. */
 export type StandIn = { month: Ym; perOrder: ReadonlyArray<readonly [string, number]> };
+/** The bill a stand-in makes: what the Event Commission pays the month's orders. */
+export const standInBill = (s: StandIn): number => s.perOrder.reduce((t, [, sen]) => t + sen, 0);
 
 /** What the estimate needs, read for a day: the commission account, the release worked out per month, the
-    months standing in, and the release posted per month. */
-export type ReleaseRead = { code: string; worked: ReadonlyMap<Ym, number>; standIn: readonly Ym[]; posted: ReadonlyMap<Ym, number> };
+    months standing in and the bill each stands in with, and the release posted per month. */
+export type ReleaseRead = { code: string; worked: ReadonlyMap<Ym, number>; standIn: readonly Ym[]; standInSen: ReadonlyMap<Ym, number>; posted: ReadonlyMap<Ym, number> };
 /** The read for `today` (Malaysia); `read` null where the company releases no commission. */
 export type ReleaseSource = (today: string) => Promise<{ ok: true; read: ReleaseRead | null } | { ok: false; reason: string }>;
 
@@ -44,7 +48,7 @@ export function releaseWorked(input: PlanInput, standIns: readonly StandIn[]): M
     ...input,
     prepaid: [
       ...input.prepaid,
-      ...standIns.map((s) => ({ month: s.month, amountSen: s.perOrder.reduce((t, [, sen]) => t + sen, 0), docNo: `event-commission:${s.month}` })),
+      ...standIns.map((s) => ({ month: s.month, amountSen: standInBill(s), docNo: `event-commission:${s.month}` })),
     ],
     closes: [...input.closes.filter((k) => !mine.has(k.month)), ...standIns.map((s) => ({ month: s.month, perOrder: s.perOrder }))],
   });

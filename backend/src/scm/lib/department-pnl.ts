@@ -530,8 +530,10 @@ export type OrdersMonthIn = {
   month: string;
   groups: ReadonlyArray<{ key: string; label: string; salesSen: number; cogsSen: number }>;
   orders: { counted: number; notDelivered: number };
-  /** `estimateSen`: the release an estimate stands for in the month (owner 2026-12-02), replaced with the real one. */
-  commission: { billSen: number; releaseSen: number; estimateSen: number } | null;
+  /** `estimateSen`: the release an estimate stands for in the month (owner 2026-12-02), replaced with the real one.
+      `standInSen`: a month no commission bill is keyed for yet, the bill its orders' Event Commission stands in
+      with (owner 2026-12-08: 「commission还是空的」), an estimate; 0 once a bill is keyed. */
+  commission: { billSen: number; releaseSen: number; estimateSen: number; standInSen: number } | null;
 };
 export type DeptOrders = {
   months: readonly OrdersMonthIn[];
@@ -637,9 +639,9 @@ export function deptLines(input: DeptLinesInput): DeptLines {
     const c = block === 'expenses' ? orders?.commission ?? null : null;
     if (c) {
       for (const m of orders!.months) {
-        const v = m.commission ? m.commission.billSen - m.commission.releaseSen - m.commission.estimateSen : 0;
+        const v = m.commission ? m.commission.billSen + m.commission.standInSen - m.commission.releaseSen - m.commission.estimateSen : 0;
         if (v !== 0) add(c.code, c.name, m.month, v);
-        if (m.commission) addEstimate(estimated, c.code, m.month, -m.commission.estimateSen);
+        if (m.commission) addEstimate(estimated, c.code, m.month, m.commission.standInSen - m.commission.estimateSen);
       }
       const cur = byCode.get(c.code);
       if (cur) cur.label = c.label;

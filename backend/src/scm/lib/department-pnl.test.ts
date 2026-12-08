@@ -427,7 +427,7 @@ describe('the Exhibition on its orders (owner 2026-11-25): the Performance P&L\'
     ],
   } as unknown as Record<string, LayoutItem[]>;
   const label = '900-C003 COMMISSION ( EVENT ) — the commission bills for Sep 2026, Oct 2026, in place of the monthly release';
-  const months = [month('2026-09', 1, { billSen: 15_000, releaseSen: 0, estimateSen: 0 }), month('2026-10', 2, { billSen: 18_000, releaseSen: 9_000, estimateSen: 0 })];
+  const months = [month('2026-09', 1, { billSen: 15_000, releaseSen: 0, estimateSen: 0, standInSen: 0 }), month('2026-10', 2, { billSen: 18_000, releaseSen: 9_000, estimateSen: 0, standInSen: 0 })];
   const v = buildDeptView({
     dept: 'exhibition', basis: 'performance', months: ['2026-09', '2026-10'], split: [split('2026-09', 1, 0), split('2026-10', 2, 9_000)], layout, companyId: 1,
     ...BOOKED, orders: { months, commission: { code: '900-C003', name: 'COMMISSION ( EVENT )', label } },
@@ -746,7 +746,7 @@ describe("the estimates: a monthly cost not recorded yet at last month's amount 
   test("on orders: merchandise names only what was booked, and the estimated release goes with the release, the month's bill in its place", () => {
     const rates = { gaBp: 500, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp: 200 };
     const charges = chargesOf({ months: ['2026-11'], base: new Map([['2026-11', 100_000]]), rates, payees: { ga: true, operation: false, logistics: false, setupDismantle: true }, basis: 'performance' });
-    const month: OrdersMonthIn = { month: '2026-11', groups: [], orders: { counted: 0, notDelivered: 0 }, commission: { billSen: 7_000, releaseSen: 0, estimateSen: 6_000 } };
+    const month: OrdersMonthIn = { month: '2026-11', groups: [], orders: { counted: 0, notDelivered: 0 }, commission: { billSen: 7_000, releaseSen: 0, estimateSen: 6_000, standInSen: 0 } };
     const v = buildDeptView({
       dept: 'exhibition', basis: 'performance', months: ['2026-11'], split: novSplit, layout: {}, companyId: 1, ...BOOKED,
       moved: new Set(['900-T031']), merchandise: { codes: new Set(['900-T009']), bp: 200, months: charges },
@@ -757,6 +757,16 @@ describe("the estimates: a monthly cost not recorded yet at last month's amount 
     expect(node('900-C003')!.cells).toEqual({ '2026-11': 7_000 });
     expect(node('900-T009')!.label).toBe('Merchandise — 2% of sales excluding service, in place of 900-T009 TERMINAL INTEREST CHARGES (RM 2.00 booked)');
     expect(v.estimated).toEqual({ '900-B003': { '2026-11': 9_000 }, '900-S100': { '2026-11': 500 } });
+  });
+
+  test("on orders, a month no commission bill is keyed for yet (owner 2026-12-08: 「commission还是空的」): its orders' Event Commission stands in for the bill, an estimate", () => {
+    const month: OrdersMonthIn = { month: '2026-11', groups: [], orders: { counted: 0, notDelivered: 0 }, commission: { billSen: 0, releaseSen: 0, estimateSen: 6_000, standInSen: 9_500 } };
+    const v = buildDeptView({
+      dept: 'exhibition', basis: 'performance', months: ['2026-11'], split: novSplit, layout: {}, companyId: 1, ...BOOKED,
+      orders: { months: [month], commission: { code: '900-C003', name: 'COMMISSION ( EVENT )', label: 'the bills' } },
+    });
+    expect(flat(v.tree.expenses).find((n) => n.kind === 'account' && n.code === '900-C003')!.cells).toEqual({ '2026-11': 9_500 });
+    expect(v.estimated['900-C003']).toEqual({ '2026-11': 9_500 });
   });
 
   test("G&A counts the copies on its teams and accounts and names them; the team lines it lists are the ledger's only", () => {

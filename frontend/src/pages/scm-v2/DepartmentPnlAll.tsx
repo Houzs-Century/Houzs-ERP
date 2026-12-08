@@ -18,7 +18,7 @@ import { useReportTree, type Level } from './ReportLayoutTree';
 import { DeptLinesPanel } from './DepartmentPnlLines';
 import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, type ReportTile } from './reports/reportParts';
 import { StatementTable } from './reports/StatementTable';
-import { ESTIMATE_NOTE, deptEstimateText, releaseText } from './reports/pnlEstimates';
+import { ESTIMATE_NOTE, deptEstimateText, releaseText, standInText } from './reports/pnlEstimates';
 import type { StatementColumn, StatementLine } from './reports/statementColumns';
 import { linesWithCodes } from './reports/statementTools';
 import { fmtMoney } from './reports/FinanceGrid';
@@ -81,6 +81,7 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period }: 
     const byMonth = read.estimated[ALL_TOTAL]?.[at.keys[0]!];
     if (!byMonth) return null;
     const parts = read.months.map((ym) => ({ ym, sen: byMonth[ym] ?? 0 }));
+    if (read.commissionStandIn?.code === at.keys[0]) return standInText(parts);
     const release = read.releaseEstimate;
     return release && release.code === at.keys[0] ? releaseText(parts, release.standIn) : deptEstimateText(parts);
   };
@@ -108,7 +109,7 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period }: 
   const selling = p.columns.find((c) => c.key === p.selling)?.label ?? 'selling';
   const note = p.basis === 'actual'
     ? 'Actual: the books by journal date, nothing spread.'
-    : `Performance: the ${selling} department on its sales orders by SO date — sales and cost of sales by product group, its commission at the month's commission bills, merchandise at its rate in place of the terminal charges; every other figure as booked, nothing spread. The charges between departments come out even, so the Total — the departments added up — carries none.`;
+    : `Performance: the ${selling} department on its sales orders by SO date — sales and cost of sales by product group, its commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate), merchandise at its rate in place of the terminal charges; every other figure as booked, nothing spread. The charges between departments come out even, so the Total — the departments added up — carries none.`;
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-all-${p.basis}-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>
