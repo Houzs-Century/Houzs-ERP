@@ -600,6 +600,7 @@ export function FleetDay() {
         <RouteSuggestModal
           run={suggestOpen.run}
           suggestion={suggestOpen.suggestion}
+          date={date}
           onClose={() => setSuggestOpen(null)}
           onApplied={refetchAll}
         />

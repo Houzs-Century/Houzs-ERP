@@ -7,6 +7,7 @@ import { mytClock } from '../../../vendor/scm/lib/delivery-stop-status';
 import { windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
 import { DEFAULT_DEPART_MIN, FUEL, fuelOf, suggestRun, type PlanStop, type RouteSuggestion, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
 import { useApproveStopOrder } from '../../../vendor/scm/lib/trips-queries';
+import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { platekey, type LorryRunVM } from './vm';
 
 /** Each lorry run with a trip that has a shorter order, by plate key. Uses only the map's points (no extra read).
@@ -51,8 +52,23 @@ export function compareRows(now: RunPlan, next: RunPlan): Array<{ label: string;
   ];
 }
 
-export function RouteSuggestModal({ run, suggestion, onClose, onApplied }: {
-  run: LorryRunVM; suggestion: RouteSuggestion; onClose: () => void; onApplied: () => void;
+/** A message for each customer whose stop moved, for the office to send by hand: nothing here sends it. PURE. */
+export function customerDrafts(run: LorryRunVM, suggestion: RouteSuggestion, date: string): Array<{ ref: string; customer: string; phone: string | null; text: string }> {
+  return suggestion.changes.flatMap((c) => {
+    const d = run.docs.find((x) => x.soDocNo === c.ref);
+    const at = suggestion.suggested.etaMin.get(c.ref);
+    if (!d || at == null) return [];
+    const name = d.customer || 'there';
+    const slot = d.slotLabel ? ` (your slot ${d.slotLabel})` : '';
+    return [{
+      ref: c.ref, customer: d.customer || c.ref, phone: d.phone,
+      text: `Hi ${name}, this is Houzs delivery. Your order ${c.ref} on ${date} is now planned for about ${clock(at)}${slot}. Please reply if that time does not suit you.`,
+    }];
+  });
+}
+
+export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }: {
+  run: LorryRunVM; suggestion: RouteSuggestion; date: string; onClose: () => void; onApplied: () => void;
 }) {
   const approve = useApproveStopOrder();
   const [done, setDone] = useState(false);
@@ -122,6 +138,21 @@ export function RouteSuggestModal({ run, suggestion, onClose, onApplied }: {
             </tbody>
           </table>
         </div>
+        {done && (
+          <div className="space-y-2 border-t border-border bg-surface-2 p-4">
+            <div className="text-[12.5px] text-ink"><span className="font-semibold">Driver:</span> {run.driverName ?? 'the driver'}'s run sheet now shows the new order ({suggestion.changes.length} stops renumbered) the next time the phone refreshes.</div>
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-brand text-ink-muted">Customer messages: drafted, not sent</div>
+            {customerDrafts(run, suggestion, date).map((m) => (
+              <div key={m.ref} className="rounded-md border border-border bg-surface p-2">
+                <div className="flex items-center justify-between gap-2 text-[12px]">
+                  <span className="font-semibold text-ink">{m.customer}{m.phone ? ` · ${m.phone}` : ' · no phone'}</span>
+                  <button type="button" className="text-[12px] font-semibold text-primary" onClick={() => { void navigator.clipboard.writeText(m.text).catch(writeFailedAs('The message was not copied')); }}>Copy</button>
+                </div>
+                <p className="mt-1 select-all text-[12px] text-ink-secondary">{m.text}</p>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2 border-t border-border p-3">
           <span className="text-[11px] text-ink-muted">Estimates, no map charge: straight line x 1.3 at 35 km/h, 30 min a stop; fuel {FUEL.litresPerKm} L/km at RM {FUEL.rmPerLitre.toFixed(2)}/L.</span>
           {done ? (

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { compareRows, suggestionsByPlate } from './RouteSuggest';
+import { compareRows, customerDrafts, suggestionsByPlate } from './RouteSuggest';
 import type { DocRowVM, LorryRunVM } from './vm';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 
@@ -41,5 +41,17 @@ describe('compareRows', () => {
       ['Stops after their slot', '1', '1', null],
       ['Fuel', '15.0 L · RM 50.25', '12.0 L · RM 40.20', true],
     ]);
+  });
+});
+
+describe('customerDrafts', () => {
+  test('one unsent message per moved stop, with its new time at the stop and slot', () => {
+    const r = run([doc('FAR', 1, { phone: '012-1' }), doc('NEAR', 2, { phone: null }), doc('MID', 3)]);
+    const s = suggestionsByPlate([r], points, home).get('VQE9058')!;
+    const drafts = customerDrafts(r, s, '2026-12-08');
+    expect(drafts.map((d) => d.ref).sort()).toEqual(s.changes.map((c) => c.ref).sort());
+    const near = drafts.find((d) => d.ref === 'NEAR')!;
+    expect(near.phone).toBeNull();
+    expect(near.text).toMatch(/^Hi NEAR, this is Houzs delivery\. Your order NEAR on 2026-12-08 is now planned for about 9:00 AM \(your slot 9am-6pm\)\./);
   });
 });
