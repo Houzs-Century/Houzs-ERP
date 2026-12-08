@@ -159,6 +159,32 @@ export function assrCaseClosed(a: { closed_at: string | null; archived_at: strin
     || String(a.status ?? '').trim().toLowerCase() === 'closed';
 }
 
+/** One row of the board's Service-Case column union (assrBoardUnionSql). Shared so
+ *  the extra-trips path can synthesize the same shape and reuse the one row builder
+ *  in delivery-planning.ts. `company_code` / `do_numbers` are filled by the row
+ *  builder (codeMap + attachDeliveryOrders), not the SQL. */
+export type AssrBoardUnionRow = {
+  id: number | null; assr_no: string | null; company_id: number | null; doc_no: string | null; status: string | null; stage: string | null;
+  customer_name: string | null; phone: string | null; location: string | null;
+  customer_pickup_at: string | null; inspection_visit_at: string | null;
+  inspection_by: string | null; do_date: string | null;
+  delivery_by: string | null; pickup_by: string | null; pickup_pic: string | null; actual_pickup_at: string | null;
+  actual_inspection_at: string | null; actual_delivery_at: string | null;
+  pickup_cancelled_at: string | null; inspection_cancelled_at: string | null; delivery_cancelled_at: string | null;
+  sched_pickup_date: string | null; sched_inspection_date: string | null; sched_delivery_date: string | null;
+  pickup_time_range: string | null; inspection_time_range: string | null; delivery_time_range: string | null;
+  pickup_remark: string | null; inspection_remark: string | null; delivery_remark: string | null;
+  pickup_amend_reason: string | null; inspection_amend_reason: string | null; delivery_amend_reason: string | null;
+  closed_at: string | null; archived_at: string | null;
+  delivery_message_status: string | null; pickup_message_status: string | null; inspection_message_status: string | null;
+  addr1: string | null; addr2: string | null; addr3: string | null; addr4: string | null;
+  case_postcode: string | null; case_city: string | null; case_state: string | null;
+  so_state: string | null; so_postcode: string | null; so_country: string | null;
+  so_ref_src: string | null; so_custso_src: string | null;
+  ref_no: string | null; delivery_order: string | null;
+  company_code?: string | null; do_numbers?: string | null;
+};
+
 export type AssrBoardCase = {
   stage: string | null;
   pickup_by: string | null; pickup_pic: string | null; customer_pickup_at: string | null; actual_pickup_at: string | null; sched_pickup_date: string | null; pickup_cancelled_at: string | null;
