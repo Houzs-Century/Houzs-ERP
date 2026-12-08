@@ -11,7 +11,7 @@ import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { ConsignmentSoAction } from '../../vendor/scm/components/ConsignmentSoAction';
-import { soFromConsignmentPath } from '../../lib/consignmentToSo';
+import { linkedSoPath, soFromConsignmentPath } from '../../lib/consignmentToSo';
 import { LoanerLinksSection } from '../../vendor/scm/components/LoanerCards';
 import { OnLoanCard } from '../../vendor/scm/components/OnLoanCard';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
@@ -376,7 +376,7 @@ export const ConsignmentNoteDetail = () => {
           {!isEditing && (
             <ConsignmentSoAction kind="cn" docKey={id ?? null} status={header.status}
               onTransfer={() => navigate(soFromConsignmentPath('cn', id ?? ''))}
-              onOpenSo={(no) => navigate(`/scm/sales-orders/${encodeURIComponent(no)}`)} />
+              onOpenSo={(no) => navigate(linkedSoPath(no))} />
           )}
           {!isCancelled && !isEditing && (
             <Button variant="ghost" size="md"

@@ -9,7 +9,7 @@ import { Button as DrawerButton } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { ResizableDetailDrawer } from '../../components/ResizableDetailDrawer';
 import { ConsignmentSoAction } from '../../vendor/scm/components/ConsignmentSoAction';
-import { consignmentSoMenuItems, soFromConsignmentPath } from '../../lib/consignmentToSo';
+import { consignmentSoMenuItems, linkedSoPath, soFromConsignmentPath } from '../../lib/consignmentToSo';
 import { statusFor as doStatusFor } from './do-list-status';
 import { cn } from '../../lib/utils';
 import { DataGridCompat, type GridColumn } from '../../components/DataGridCompat';
@@ -628,7 +628,7 @@ export const ConsignmentNotes = () => {
       });
   };
 
-  const openSo = (no: string) => navigate(`/scm/sales-orders/${encodeURIComponent(no)}`);
+  const openSo = (no: string) => navigate(linkedSoPath(no));
   const createReturn = (row: CnRow) =>
     navigate(`/scm/consignment-returns/new?fromConsignmentNote=${encodeURIComponent(row.id)}`);
 

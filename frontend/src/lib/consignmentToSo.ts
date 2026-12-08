@@ -131,3 +131,6 @@ export function consignmentSoMenuItems(
   if (linked.length > 0) return linked.map((no) => ({ label: `Open Sales Order ${no}`, onClick: () => onOpenSo(no) }));
   return canTransferToSo(row.status) ? [{ label: TRANSFER_TO_SO_LABEL, onClick: onTransfer }] : [];
 }
+
+/** The Sales Order a loaner serves, opened from its document. */
+export const linkedSoPath = (soDocNo: string): string => `/scm/sales-orders/${encodeURIComponent(soDocNo)}`;

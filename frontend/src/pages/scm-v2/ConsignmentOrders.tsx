@@ -12,7 +12,7 @@ import { Button as DrawerButton } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { ResizableDetailDrawer } from '../../components/ResizableDetailDrawer';
 import { ConsignmentSoAction } from '../../vendor/scm/components/ConsignmentSoAction';
-import { consignmentSoMenuItems, soFromConsignmentPath } from '../../lib/consignmentToSo';
+import { consignmentSoMenuItems, linkedSoPath, soFromConsignmentPath } from '../../lib/consignmentToSo';
 import { statusFor } from './so-list-status';
 import { canCreateConsignmentNote } from './co-note-gate';
 import { cn } from '../../lib/utils';
@@ -907,7 +907,7 @@ export const ConsignmentOrders = () => {
     );
   };
 
-  const openSo = (no: string) => navigate(`/scm/sales-orders/${encodeURIComponent(no)}`);
+  const openSo = (no: string) => navigate(linkedSoPath(no));
   const convertToDo = (row: SoRow) => {
     if (!canCreateConsignmentNote(row)) {
       notify({
