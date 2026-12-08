@@ -333,8 +333,9 @@ export function PurchaseConsignmentReceiveDrawer({
           {isPosted && !hasChildren && <DrawerButton variant="ghost" className="text-err" onClick={onCancel}>Cancel</DrawerButton>}
           <div className="flex-1" />
           {isPosted && (
-            <div className="order-first flex w-full flex-wrap gap-2" data-testid="pcr-drawer-transfers">
-              <DrawerButton variant="secondary" icon={<Undo2 size={14} />} onClick={onCreateReturn} className="flex-1 justify-center whitespace-nowrap">{transferToLabel('pct')}</DrawerButton>
+            <div className="order-first flex w-full gap-2" data-testid="pcr-drawer-transfers">
+              <DrawerButton variant="secondary" icon={<Undo2 size={14} />} onClick={onCreateReturn} className="flex-1 justify-center whitespace-nowrap"
+                title={transferToLabel('pct')} aria-label={transferToLabel('pct')}>Transfer to Return</DrawerButton>
               <DrawerButton variant="primary" icon={<Receipt size={14} />} onClick={onConvertToPi} className="flex-1 justify-center whitespace-nowrap">{transferToLabel('pi')}</DrawerButton>
             </div>
           )}

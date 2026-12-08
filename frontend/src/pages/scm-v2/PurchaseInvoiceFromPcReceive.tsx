@@ -166,8 +166,8 @@ export const PurchaseInvoiceFromPcReceive = () => {
             One purchase invoice covers one supplier — tick the sold lines the supplier&rsquo;s invoice bills. Only sold units are billed,
             never twice; a receive with nothing sold shows greyed. Create makes a draft Purchase Invoice to check and post; cancelling it
             frees these units again.
-            <span style={{ display: 'inline-flex', gap: 'var(--space-2)', alignItems: 'center', marginLeft: 'var(--space-2)' }}>
-              <label htmlFor="pcr-supplier-ref">Supplier invoice no.</label>
+            <span style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center', marginTop: 'var(--space-2)' }}>
+              <label htmlFor="pcr-supplier-ref" style={{ whiteSpace: 'nowrap' }}>Supplier invoice no.</label>
               <input id="pcr-supplier-ref" className={styles.fieldInput} value={supplierRef} maxLength={80}
                 onChange={(e) => setSupplierRef(e.target.value)} style={{ maxWidth: 200 }} />
               {pickedList.length > 0 && <strong data-testid="pcr-bill-total">Total {fmtMoneySen(total, activeCurrency ?? 'MYR')}</strong>}
