@@ -30,6 +30,7 @@ import { ASSR_CONFIRMED_COL, ASSR_LEG_AMEND_REASON_COL, ASSR_STATUS_PICK_SOURCE 
 import { chunkIn, inList } from './paginate-all';
 import { KIND_AFTER_STATUS, KIND_AUTOMATION, OPENER_KINDS, kindAttributes, templateDate, type DriverInfoInput, type MessageKind } from './delivery-message-kinds';
 import { buildDeliveryFollowUp, chatCallbackUrl, postConnectContact } from '../../services/connect';
+import { extraLegSendDate, formatLegKey } from './assr-extra-legs';
 
 export type AssrLeg = keyof typeof ASSR_CONFIRMED_COL;
 
@@ -57,12 +58,25 @@ const ASSR_LEG_STAFF_LABEL: Record<AssrLeg, string> = {
   delivery: 'Service',
 };
 
-const ROW_KEY_RE = /^(.+)#(customer_pickup|inspection|delivery)$/;
+/** The leg label carrying its round. Trip 1 reads the bare label unchanged; a
+ *  repeated pickup / inspection / delivery (seq 2..N) names its round so the
+ *  customer and the case timeline can tell the rounds apart (owner 2026-12-08). */
+export function assrLegCustomerLabel(leg: AssrLeg, seq: number): string {
+  return seq > 1 ? `${ASSR_LEG_CUSTOMER_LABEL[leg]} (round ${seq})` : ASSR_LEG_CUSTOMER_LABEL[leg];
+}
 
-/** `ASSR/2610-038#inspection` -> its case number and leg; null for an SO doc. */
-export function parseAssrRowKey(key: string): { assrNo: string; leg: AssrLeg } | null {
+export function assrLegStaffLabel(leg: AssrLeg, seq: number): string {
+  return seq > 1 ? `${ASSR_LEG_STAFF_LABEL[leg]} #${seq}` : ASSR_LEG_STAFF_LABEL[leg];
+}
+
+const ROW_KEY_RE = /^(.+)#(customer_pickup|inspection|delivery)(?:#(\d+))?$/;
+
+/** `ASSR/2610-038#inspection` -> case number, leg, round 1; an extra trip's
+ *  `ASSR/2610-038#inspection#2` -> round 2. null for an SO doc or unknown leg. */
+export function parseAssrRowKey(key: string): { assrNo: string; leg: AssrLeg; seq: number } | null {
   const m = ROW_KEY_RE.exec(key);
-  return m ? { assrNo: m[1]!, leg: m[2] as AssrLeg } : null;
+  if (!m) return null;
+  return { assrNo: m[1]!, leg: m[2] as AssrLeg, seq: m[3] ? Number(m[3]) : 1 };
 }
 
 export function isAssrLeg(v: unknown): v is AssrLeg {
@@ -90,14 +104,14 @@ export function assrLegDate(row: Partial<Record<string, unknown>>, leg: AssrLeg)
 
 const dmy = (iso: string | null): string => (iso ? fmtDate(iso) : 'no date');
 
-function assrSendSentence(
+export function assrSendSentence(
   kind: MessageKind,
   phone: string,
   leg: AssrLeg,
   date: string,
-  opts: { driverInfo?: DriverInfoInput; reason?: string },
+  opts: { driverInfo?: DriverInfoInput; reason?: string; seq: number },
 ): string {
-  const label = ASSR_LEG_STAFF_LABEL[leg];
+  const label = assrLegStaffLabel(leg, opts.seq);
   if (kind === 'driver_info' && opts.driverInfo) {
     const d = opts.driverInfo;
     return `WhatsApp sent to ${phone}: ${label} driver information for ${dmy(date)} (${d.deliveryTime}, driver ${d.driverName}${d.carPlate ? `, lorry ${d.carPlate}` : ''}).`;
@@ -115,6 +129,33 @@ export interface AssrSendResult {
   sent: Array<{ phone: string; docNos: string[]; httpCode: number }>;
   failed: Array<{ phone: string; docNos: string[]; error: string }>;
   skipped: Array<{ docNo: string; reason: string }>;
+}
+
+type ExtraLegRow = {
+  assr_id: number; leg_type: string; seq: number;
+  requested_date: string | null; sched_date: string | null; amend_reason: string | null;
+};
+
+/** The assr_case_legs rows behind this send's occurrence #2+ legs, keyed
+ *  `${assr_id}|${leg_type}|${seq}`. Trip-1 legs keep their date in assr_cases, so
+ *  an all-trip-1 send reads nothing here. Only cases the caller can see reach
+ *  this — the assr_ids come from `byNo`, already scoped by assrCompanySql. */
+async function loadExtraLegRows(
+  c: Context<{ Bindings: Env; Variables: Variables }>,
+  legs: Array<{ assrNo: string; seq: number }>,
+  byNo: Map<string, CaseRow>,
+): Promise<Map<string, ExtraLegRow>> {
+  const assrIds = [...new Set(
+    legs.filter((l) => l.seq > 1).map((l) => byNo.get(l.assrNo)?.id).filter((id): id is number => id != null),
+  )];
+  const out = new Map<string, ExtraLegRow>();
+  if (assrIds.length === 0) return out;
+  const { results } = await c.env.DB.prepare(
+    `SELECT assr_id, leg_type, seq, requested_date, sched_date, amend_reason
+       FROM assr_case_legs WHERE assr_id IN (${assrIds.map(() => '?').join(', ')}) AND archived_at IS NULL`,
+  ).bind(...assrIds).all<ExtraLegRow>();
+  for (const r of results ?? []) out.set(`${r.assr_id}|${r.leg_type}|${r.seq}`, r);
+  return out;
 }
 
 /** Send one of the ASSR-capable message kinds for each Service Case leg row key,
@@ -140,7 +181,7 @@ export async function sendAssrArrangement(
   const failed: AssrSendResult['failed'] = [];
   const skipped: AssrSendResult['skipped'] = [];
 
-  const legs: Array<{ key: string; assrNo: string; leg: AssrLeg }> = [];
+  const legs: Array<{ key: string; assrNo: string; leg: AssrLeg; seq: number }> = [];
   for (const key of rowKeys) {
     const p = parseAssrRowKey(key);
     if (!p) { skipped.push({ docNo: key, reason: 'not_assr' }); continue; }
@@ -154,28 +195,35 @@ export async function sendAssrArrangement(
   ).bind(...nos).all<CaseRow>();
   const byNo = new Map((results ?? []).map((r) => [String(r.assr_no), r]));
 
+  // Occurrence #2+ legs keep their date / amend reason on their own
+  // assr_case_legs row (PR #6400), not the assr_cases columns. Load them keyed
+  // by (assr_id, leg_type, seq) so each round reads its own date, not trip 1's.
+  const extraByKey = await loadExtraLegRows(c, legs, byNo);
+
   const sb = c.get('supabase');
   const userId = c.get('houzsUser')?.id ?? null;
   // Who pressed Send (HC-0232): Connect alerts this person if WhatsApp does not deliver.
   const sentByEmail = c.get('houzsUser')?.email;
   const callbackUrl = chatCallbackUrl(c.env);
 
-  for (const { key, assrNo, leg } of legs) {
+  for (const { key, assrNo, leg, seq } of legs) {
     const row = byNo.get(assrNo);
     if (!row) { skipped.push({ docNo: key, reason: 'not_found' }); continue; }
     if (row.closed_at || row.archived_at) { skipped.push({ docNo: key, reason: 'case_closed' }); continue; }
     const phone = normalizePhone(row.phone);
     if (!phone) { skipped.push({ docNo: key, reason: 'no_phone' }); continue; }
-    const date = assrLegDate(row, leg);
+    const extraLeg = seq > 1 ? extraByKey.get(`${row.id}|${leg}|${seq}`) : undefined;
+    if (seq > 1 && !extraLeg) { skipped.push({ docNo: key, reason: 'leg_not_found' }); continue; }
+    const date = extraLeg ? extraLegSendDate(extraLeg) : assrLegDate(row, leg);
     if (!date) { skipped.push({ docNo: key, reason: 'no_job_date' }); continue; }
 
-    const extra: Record<string, string> = { service_job: ASSR_LEG_CUSTOMER_LABEL[leg], assr_leg: leg, ref_2: String(row.doc_no ?? ''), assr_no: assrNo };
+    const extra: Record<string, string> = { service_job: assrLegCustomerLabel(leg, seq), assr_leg: formatLegKey(leg, seq), ref_2: String(row.doc_no ?? ''), assr_no: assrNo };
     if (kind === 'driver_info' || kind === 'postpone') {
       const pseudoRow = kind === 'postpone'
         ? {
-            amend_reason: row[ASSR_LEG_AMEND_REASON_COL[leg]],
-            amended_delivery_date: row[ASSR_CONFIRMED_COL[leg]],
-            customer_delivery_date: row[REQUESTED_COL[leg]],
+            amend_reason: extraLeg ? extraLeg.amend_reason : row[ASSR_LEG_AMEND_REASON_COL[leg]],
+            amended_delivery_date: extraLeg ? extraLeg.sched_date : row[ASSR_CONFIRMED_COL[leg]],
+            customer_delivery_date: extraLeg ? extraLeg.requested_date : row[REQUESTED_COL[leg]],
           }
         : {};
       const perKind = kindAttributes(kind, pseudoRow, date, 0, kind === 'driver_info' ? { driverInfo } : undefined);
@@ -216,7 +264,7 @@ export async function sendAssrArrangement(
     if (result.ok) {
       try {
         await logActivity(c.env, row.id, 'whatsapp_sent', null, date,
-          assrSendSentence(kind, phone, leg, date, { driverInfo, reason: extra.amend_date_reason_2 }),
+          assrSendSentence(kind, phone, leg, date, { driverInfo, reason: extra.amend_date_reason_2, seq }),
           userId, { category: 'service', source_channel: 'whatsapp' });
       } catch (e) {
         console.warn(`[assr-arrangement] activity insert failed: ${String((e as Error).message).slice(0, 120)}`);
@@ -236,6 +284,7 @@ export interface AssrTapInput {
   companyId: number | null;
   assrNo: string;
   leg: AssrLeg;
+  seq: number;
   callbackId: string | null;
   event: 'confirm' | 'amend';
   phone: string | null;
@@ -258,12 +307,12 @@ export async function recordAssrChatTap(
   sb: AnySchemaClient,
   input: AssrTapInput,
 ): Promise<{ docNo: string; id: string | null; duplicate: boolean } | null> {
-  const { companyId, assrNo, leg, callbackId, event, phone, requestedDate, reason, note } = input;
+  const { companyId, assrNo, leg, seq, callbackId, event, phone, requestedDate, reason, note } = input;
   const row = await env.DB.prepare(
     `SELECT ${CASE_COLS} FROM assr_cases WHERE assr_no = ?${companyId != null ? ' AND company_id = ?' : ''} LIMIT 1`,
   ).bind(...(companyId != null ? [assrNo, companyId] : [assrNo])).first<CaseRow>();
   if (!row) return null;
-  const docNo = `${assrNo}#${leg}`;
+  const docNo = `${assrNo}#${formatLegKey(leg, seq)}`;
 
   if (callbackId) {
     let dupeQuery = sb.from('wa_message_log').select('id')
@@ -275,10 +324,17 @@ export async function recordAssrChatTap(
     if (dupe && dupe.length > 0) return { docNo, id: (dupe[0] as { id: string }).id, duplicate: true };
   }
 
-  const label = ASSR_LEG_STAFF_LABEL[leg];
+  const label = assrLegStaffLabel(leg, seq);
   const iso = normDate(requestedDate);
+  let confirmedDate = assrLegDate(row, leg);
+  if (event === 'confirm' && seq > 1) {
+    const er = await env.DB.prepare(
+      `SELECT requested_date, sched_date FROM assr_case_legs WHERE assr_id = ? AND leg_type = ? AND seq = ? AND archived_at IS NULL LIMIT 1`,
+    ).bind(row.id, leg, seq).first<{ requested_date: string | null; sched_date: string | null }>();
+    confirmedDate = er ? extraLegSendDate(er) : null;
+  }
   const sentence = event === 'confirm'
-    ? `Customer confirmed the ${label} date (${dmy(assrLegDate(row, leg))}) in WhatsApp.`
+    ? `Customer confirmed the ${label} date (${dmy(confirmedDate)}) in WhatsApp.`
     : `Customer asked to move the ${label} to ${iso ? dmy(iso) : (requestedDate ?? 'another date')}${reason ? ` (${reason})` : ''} in WhatsApp.`;
   try {
     await logActivity(env, row.id, event === 'confirm' ? 'whatsapp_confirm' : 'whatsapp_amend',
@@ -293,7 +349,7 @@ export async function recordAssrChatTap(
     company_id: row.company_id ?? companyId,
     doc_no: docNo,
     phone: phone ?? '',
-    payload: JSON.stringify({ callback_id: callbackId, event, ref: assrNo, leg, phone, requested_delivery_date: requestedDate, reason, note }),
+    payload: JSON.stringify({ callback_id: callbackId, event, ref: assrNo, leg: formatLegKey(leg, seq), phone, requested_delivery_date: requestedDate, reason, note }),
     http_code: null,
     success: true,
     error: null,
