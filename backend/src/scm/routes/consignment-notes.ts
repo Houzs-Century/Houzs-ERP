@@ -35,6 +35,7 @@ import { assertSourceLinesInCompany } from '../lib/ref-in-company';
 import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-bucket-key';
 import { loanWarehouseId, loanUnitsShort, syncLoanLeg } from '../lib/loan-warehouse';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
+import { cnBoundStockCheck } from '../lib/cn-hard-bound-guard';
 
 export const consignmentNotes = new Hono<{ Bindings: Env; Variables: Variables }>();
 consignmentNotes.use('*', supabaseAuth);
@@ -202,17 +203,37 @@ async function warehouseCodeMap(
   return out;
 }
 
+type BoundRefusal = { error: string; message: string };
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- same untyped supabase client as resyncNoteInventory in this route
+async function noteOwnSoDocNos(sb: any, noteId: string, companyId: number | null): Promise<{ ok: true; docNos: string[] } | { ok: false; reason: string }> {
+  const { data: lines, error: linesErr } = await sb.from('consignment_delivery_order_items').select('so_item_id').eq('consignment_delivery_order_id', noteId);
+  if (linesErr) return { ok: false, reason: String(linesErr.message) };
+  const ids = [...new Set(((lines ?? []) as Array<{ so_item_id?: string | null }>).map((l) => l.so_item_id).filter((x): x is string => !!x))];
+  if (ids.length === 0 || companyId == null) return { ok: true, docNos: [] };
+  const { data: so, error: soErr } = await sb.from('mfg_sales_order_items').select('doc_no').eq('company_id', companyId).in('id', ids);
+  if (soErr) return { ok: false, reason: String(soErr.message) };
+  return { ok: true, docNos: [...new Set(((so ?? []) as Array<{ doc_no: string | null }>).map((r) => r.doc_no).filter((x): x is string => !!x))] };
+}
+
 async function resyncNoteInventory(sb: any, noteId: string, performedBy: string | null): Promise<string[]> {
+  const r = await resyncNoteInventoryChecked(sb, noteId, performedBy);
+  return r.refusal ? [r.refusal.message] : r.errors;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- same untyped supabase client as resyncNoteInventory in this route
+async function resyncNoteInventoryChecked(sb: any, noteId: string, performedBy: string | null): Promise<{ errors: string[]; refusal: BoundRefusal | null }> {
+  const errs = (errors: string[]) => ({ errors, refusal: null });
   const { data: header } = await sb.from('consignment_delivery_orders')
     .select('do_number, status, warehouse_id, company_id').eq('id', noteId).maybeSingle();
-  if (!header) return [];
+  if (!header) return errs([]);
   const status = ((header as { status: string | null }).status ?? '').toUpperCase();
   const noteNo = (header as { do_number: string }).do_number ?? noteId;
   const cancelled = status === 'CANCELLED';
-  if (!cancelled && !SHIPPED_STATES.includes(status)) return [];
+  if (!cancelled && !SHIPPED_STATES.includes(status)) return errs([]);
   const noteCompanyId = (header as { company_id?: number | null }).company_id ?? null;
   const loan = await loanWarehouseId(sb, noteCompanyId);
-  if (!loan.ok) return [loan.reason];
+  if (!loan.ok) return errs([loan.reason]);
   const loanWh = loan.id;
 
   type Bucket = { warehouse_id: string; item_code: string; variant_key: string; product_name: string | null; qty: number; batch_no: string | null };
@@ -306,6 +327,20 @@ async function resyncNoteInventory(sb: any, noteId: string, performedBy: string 
     }
   }
 
+  if (!cancelled) {
+    const outs = writes.filter((w) => w.movement_type === 'OUT').map((w) => ({
+      warehouseId: w.warehouse_id, itemCode: w.item_code, variantKey: w.variant_key ?? '', batchNo: w.batch_no ?? null, qty: w.qty,
+    }));
+    if (outs.length > 0) {
+      const own = await noteOwnSoDocNos(sb, noteId, noteCompanyId);
+      if (!own.ok) {
+        return { errors: [], refusal: { error: 'cn_bound_check_failed', message: `Could not check whether this stock is reserved for another sales order, so the Consignment Note did not take it. Try again. (${own.reason})` } };
+      }
+      const bound = await cnBoundStockCheck(sb, { companyId: noteCompanyId, outs, ownSoDocNos: own.docNos });
+      if (!bound.ok) return { errors: [], refusal: { error: bound.error, message: bound.message } };
+    }
+  }
+
   if (loanWh) {
     const loanTarget = new Map<string, number>();
     for (const t of targetByBucket.values()) {
@@ -315,13 +350,13 @@ async function resyncNoteInventory(sb: any, noteId: string, performedBy: string 
     const need = new Map<string, number>();
     for (const [lk, n] of loanNow) if (n - (loanTarget.get(lk) ?? 0) > 0) need.set(lk, n - (loanTarget.get(lk) ?? 0));
     const short = await loanUnitsShort(sb, { loanWh, noteIds: [noteId], companyId: noteCompanyId, need });
-    if (short) return [short];
+    if (short) return errs([short]);
   }
   const resyncCompanyId = noteCompanyId;
   let res: { ok: boolean; reason?: string } = { ok: true };
   if (writes.length > 0) {
     const paired = await withReversalRefs(sb, writes, { sourceDocTypes: ['CS_DO', 'STOCK_TRANSFER'], docId: noteId, companyId: resyncCompanyId });
-    if (!paired.ok) return [paired.reason];
+    if (!paired.ok) return errs([paired.reason]);
     res = await writeMovements(sb, paired.rows, resyncCompanyId);
     if (res.ok) await reconcileUncostedAfterIn(sb, paired.rows, performedBy);
   }
@@ -329,12 +364,12 @@ async function resyncNoteInventory(sb: any, noteId: string, performedBy: string 
     ? await syncLoanLeg(sb, { mode: 'note', docId: noteId, docNo: noteNo, cancelled, companyId: noteCompanyId, loanWh, performedBy, docTypes: ['CS_DO', 'STOCK_TRANSFER'], noteIds: [] })
     : { errors: [], wrote: 0 };
   const loanErrs = loanLeg.errors;
-  if (writes.length === 0 && loanLeg.wrote === 0) return loanErrs;
+  if (writes.length === 0 && loanLeg.wrote === 0) return errs(loanErrs);
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
     await recomputeAllocationAfterSave(sb, 'consignment-note');
   } catch { }
-  return res.ok ? loanErrs : [res.reason ?? 'consignment note inventory resync failed'];
+  return errs(res.ok ? loanErrs : [res.reason ?? 'consignment note inventory resync failed']);
 }
 
 function buildItemRow(
@@ -657,7 +692,13 @@ consignmentNotes.post('/', async (c) => {
     await recomputeTotals(sb, h.id);
   }
 
-  const movementErrors = await resyncNoteInventory(sb, h.id, user.id);
+  const synced = await resyncNoteInventoryChecked(sb, h.id, user.id);
+  if (synced.refusal) {
+    await sb.from('consignment_delivery_order_items').delete().eq('consignment_delivery_order_id', h.id);
+    await sb.from('consignment_delivery_orders').delete().eq('id', h.id);
+    return c.json(synced.refusal, 409);
+  }
+  const movementErrors = synced.errors;
 
   return c.json({ id: h.id, doNumber: h.do_number, movementErrors: movementErrors.length ? movementErrors : undefined }, 201);
 });
@@ -762,7 +803,15 @@ consignmentNotes.post('/:id/items', async (c) => {
   gateCnFinance(c, null, data);
   await recomputeTotals(sb, id);
   let resyncErrs: string[] = [];
-  try { resyncErrs = await resyncNoteInventory(sb, id, user?.id ?? null); }
+  try {
+    const synced = await resyncNoteInventoryChecked(sb, id, user?.id ?? null);
+    if (synced.refusal) {
+      await sb.from('consignment_delivery_order_items').delete().eq('id', (data as unknown as { id: string }).id);
+      await recomputeTotals(sb, id);
+      return c.json(synced.refusal, 409);
+    }
+    resyncErrs = synced.errors;
+  }
   catch (e) { resyncErrs = [String((e as Error)?.message ?? 'resync threw')]; }
   return c.json({ item: data, ...(resyncErrs.length ? { movementErrors: resyncErrs } : {}) }, 201);
 });
@@ -783,7 +832,7 @@ consignmentNotes.patch('/:id/items/:itemId', async (c) => {
   if (childLock) return c.json(childLock, 409);
 
   const { data: prev } = await scopeToCompanyId(sb.from('consignment_delivery_order_items')
-    .select('qty, unit_price_sen, discount_sen, unit_cost_sen, item_code, item_group, description, uom, variants, notes, consignment_so_item_id')
+    .select('qty, unit_price_sen, discount_sen, unit_cost_sen, line_total_sen, line_cost_sen, line_margin_sen, item_code, item_group, description, description2, uom, variants, notes, line_delivery_date, line_delivery_date_overridden, consignment_so_item_id')
     .eq('id', itemId), co.companyId).maybeSingle();
   if (!prev) return c.json(NOT_THIS_COMPANY, 404);
 
@@ -836,7 +885,17 @@ consignmentNotes.patch('/:id/items/:itemId', async (c) => {
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   await recomputeTotals(sb, id);
   let resyncErrs: string[] = [];
-  try { resyncErrs = await resyncNoteInventory(sb, id, c.get('user')?.id ?? null); }
+  try {
+    const synced = await resyncNoteInventoryChecked(sb, id, c.get('user')?.id ?? null);
+    if (synced.refusal) {
+      const restore: Record<string, unknown> = {};
+      for (const k of Object.keys(updates)) restore[k] = (prev as Record<string, unknown>)[k] ?? null;
+      await scopeToCompanyId(sb.from('consignment_delivery_order_items').update(restore).eq('id', itemId), co.companyId);
+      await recomputeTotals(sb, id);
+      return c.json(synced.refusal, 409);
+    }
+    resyncErrs = synced.errors;
+  }
   catch (e) { resyncErrs = [String((e as Error)?.message ?? 'resync threw')]; }
   return c.json({ ok: true, ...(resyncErrs.length ? { movementErrors: resyncErrs } : {}) });
 });
@@ -997,8 +1056,16 @@ export const patchConsignmentNoteStatusHandler = async (c: any) => {
 
   let resyncErrs: string[] = [];
   if (SHIPPED_STATES.includes(toStatus) || toStatus === 'CANCELLED') {
-    resyncErrs = [];
-    try { resyncErrs = await resyncNoteInventory(sb, id, user.id); }
+    try {
+      const synced = await resyncNoteInventoryChecked(sb, id, user.id);
+      if (synced.refusal) {
+        await scopeToCompanyId(sb.from('consignment_delivery_orders')
+          .update({ status: prevStatus, updated_at: new Date().toISOString() }).eq('id', id), co.companyId)
+          .eq('status', toStatus);
+        return c.json(synced.refusal, 409);
+      }
+      resyncErrs = synced.errors;
+    }
     catch (e) { resyncErrs = [String((e as Error)?.message ?? 'resync threw')]; }
   }
 
