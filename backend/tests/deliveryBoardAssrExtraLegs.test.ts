@@ -4,6 +4,7 @@ import {
   isExtraLegType,
   formatLegKey,
   parseLegKey,
+  extraLegSendDate,
   synthExtraLegCase,
   assrExtraLegsSql,
   assrAddExtraLegSql,
@@ -81,6 +82,13 @@ describe("extra-leg key is reversible and trip 1 keeps the bare kind", () => {
     for (const t of EXTRA_LEG_TYPES) expect(isExtraLegType(t)).toBe(true);
     expect(isExtraLegType("supplier_pickup")).toBe(false);
     expect(isExtraLegType("")).toBe(false);
+  });
+
+  test("extraLegSendDate prefers the confirmed date, falls back to requested, then null", () => {
+    expect(extraLegSendDate({ sched_date: "2026-12-11", requested_date: "2026-12-10" })).toBe("2026-12-11");
+    expect(extraLegSendDate({ sched_date: null, requested_date: "2026-12-10" })).toBe("2026-12-10");
+    expect(extraLegSendDate({ sched_date: "2026-12-11T00:00:00Z", requested_date: null })).toBe("2026-12-11");
+    expect(extraLegSendDate({ sched_date: null, requested_date: null })).toBeNull();
   });
 });
 
