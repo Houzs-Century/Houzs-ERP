@@ -1,0 +1,241 @@
+{
+  "_readme": "Byte copies of 2990's POS commission code (owner 2026-12-09, his pick B: one copy of the settings, in the POS; the ERP and the POS run the same maths and screens). Do not edit a listed file here: change it in Houzs-IT/2990s, then re-copy with `node scripts/pos2990-vendor.mjs --sync <2990s checkout>`. sha256 is of the POS file; `replace` is the only difference a copy may carry. frontend/src/vendor/pos2990/manifest.test.ts checks the copies; .github/workflows/pos2990-vendor-drift.yml checks 2990's main.",
+  "repo": "Houzs-IT/2990s",
+  "branch": "main",
+  "files": [
+    {
+      "path": "shared/src/vendor/shared/fabric-tier-addon.ts",
+      "source": "packages/shared/src/fabric-tier-addon.ts",
+      "sha256": "42595f11d01e04de9250eb79247d2df07e787bdc955989cc31a6df9256443011"
+    },
+    {
+      "path": "shared/src/vendor/shared/fabric-tier-override-resolve.ts",
+      "source": "packages/shared/src/fabric-tier-override-resolve.ts",
+      "sha256": "f202850942f60950fef433c1785e1ac8ee88a31e8b661041007383621a51b011"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/shared/hr-commission.ts",
+      "source": "packages/shared/src/hr-commission.ts",
+      "sha256": "dc412396e29a8f4c9fb6c32bef32017188fbde1a8ed17b3e64ab2eecc66356fd"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/shared/hr-commission-carry.ts",
+      "source": "packages/shared/src/hr-commission-carry.ts",
+      "sha256": "fb4cf87f087a422416028dcf1b20138750b8265b2ac66e96e2854cd96f14a033"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/shared/hr-commission.test.ts",
+      "source": "packages/shared/src/hr-commission.test.ts",
+      "sha256": "500e68124bb765243316eadedaef3851435f34650824b9d7dd9741a9f6e1e415"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/shared/hr-commission.v3.test.ts",
+      "source": "packages/shared/src/hr-commission.v3.test.ts",
+      "sha256": "afdd2546fee08971718c09727a29a13e549cc14695ffbf58212324f0dc8c3fbd"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/shared/hr-commission.v4.test.ts",
+      "source": "packages/shared/src/hr-commission.v4.test.ts",
+      "sha256": "4702adbab73882a8110cda462b2fd022baa7751a71c22a6415eb97b14210b933"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/shared/hr-commission.v5.test.ts",
+      "source": "packages/shared/src/hr-commission.v5.test.ts",
+      "sha256": "e6c40ab53fbff4d25fe85a7e8c2f1dc906face0610a86d49a9e9e46d29dcbe2e"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-api.ts",
+      "source": "apps/pos/src/lib/commission-api.ts",
+      "sha256": "669e5ac97602691df88a67da7fc77fb02ad45d5b0b6d3e8a12f318d2834af29a",
+      "replace": [
+        {
+          "pos": "import { bearerToken } from './apiClient';",
+          "erp": "import { bearerToken } from './apiClient';\nimport { COMMISSION_API_URL, correlatedFetch } from './commission-api-url';"
+        },
+        {
+          "pos": "const API_URL = import.meta.env.VITE_API_URL as string | undefined;",
+          "erp": "const API_URL: string | undefined = COMMISSION_API_URL;"
+        },
+        {
+          "pos": "  const res = await fetch(`${API_URL}/commission${path}`, {",
+          "erp": "  const res = await correlatedFetch(`${API_URL}/commission${path}`, {"
+        }
+      ]
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-engine.ts",
+      "source": "apps/pos/src/lib/commission-engine.ts",
+      "sha256": "b375aa618b5c2a987d26c050e1b233bb34a93c4c7295990db747775fc7998808"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-engine.test.ts",
+      "source": "apps/pos/src/lib/commission-engine.test.ts",
+      "sha256": "7b856093086ee221e8836648399581710aecdb0a7142c223e2b5c6b37fd98904"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-format.ts",
+      "source": "apps/pos/src/lib/commission-format.ts",
+      "sha256": "9ad1b61384fd9f5ef27c537cddc32b46805c0f9b439481d7b9af0f0f71fba1f2"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-format.test.ts",
+      "source": "apps/pos/src/lib/commission-format.test.ts",
+      "sha256": "c60f579f065e561944063d0773ce7073032e39676a232654632627000017d427"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-kpi-period.test.ts",
+      "source": "apps/pos/src/lib/commission-kpi-period.test.ts",
+      "sha256": "f2a842d56092afb5ae5dcadc0367f4cf95b727d48b81b517cc785bf9cff9a9a8"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-kpi-units.ts",
+      "source": "apps/pos/src/lib/commission-kpi-units.ts",
+      "sha256": "06bba804edaf43914952d7ae105d6050e881ff0f78ce8be986274e2ab3a6e87d"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-kpi-units.test.ts",
+      "source": "apps/pos/src/lib/commission-kpi-units.test.ts",
+      "sha256": "493115198561fdddc6ddd07b9b8eff3fbdf715bfe26eb1870f5e320550c14a01"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-revenue-queries.ts",
+      "source": "apps/pos/src/lib/commission-revenue-queries.ts",
+      "sha256": "91a97184616321d3ac1bbbb6e5f129f1bb3235dc0771e19eb1d355a3a7cc3c65"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-revenue.ts",
+      "source": "apps/pos/src/lib/commission-revenue.ts",
+      "sha256": "1c3c29302e2a2b3777e4faca847c6e310d663fa8eba20e7d9a56dead176cddfe"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-revenue.test.ts",
+      "source": "apps/pos/src/lib/commission-revenue.test.ts",
+      "sha256": "9bc50f3810e128965e7fbdfe989acdce98c18e55e53aaf5f81b3429c6361858a"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-snapshot.ts",
+      "source": "apps/pos/src/lib/commission-snapshot.ts",
+      "sha256": "e62fe07b7b0ee2e461c1b04e02fe259561baf327b1c58d7eaf7bcef9b68189b1"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-snapshot.test.ts",
+      "source": "apps/pos/src/lib/commission-snapshot.test.ts",
+      "sha256": "099f59eed01159610a1228f3a2f21bf5b4fc28c8720cc0fb7c6cdbd907f747b2"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/fabric-series-groups.ts",
+      "source": "apps/pos/src/lib/fabric-series-groups.ts",
+      "sha256": "524a553c2c3d324e7041b9ab827c63e83fa4c51cee85fa7e16e2b46524e039ed"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/fabric-series-groups.test.ts",
+      "source": "apps/pos/src/lib/fabric-series-groups.test.ts",
+      "sha256": "ec33831e4257fae3e60b992164a18e2afa17eb751605709ed0f46e57806adeea"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/fabric-series-queries.ts",
+      "source": "apps/pos/src/lib/fabric-series-queries.ts",
+      "sha256": "e989d83143ceede04b09aa89a4088305613889d94b6e246c75d7f7d647cd43e9"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/houzs-money-keys.ts",
+      "source": "apps/pos/src/lib/houzs-money-keys.ts",
+      "sha256": "24f403db8a2eb5df85fd83e082d52424bc2362841191c16ea7f5b35e5d91bebe"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/hr-wire.ts",
+      "source": "apps/pos/src/lib/hr-wire.ts",
+      "sha256": "6446e93bddbfd38b41b2ca2678e24464c80153f962249563a6fd2b7ef6d3f592"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/hr-wire.test.ts",
+      "source": "apps/pos/src/lib/hr-wire.test.ts",
+      "sha256": "8dc41a76853f2e793b2c6e2add41781af3f98f8537fcf442441f3c617a2c86f2"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/kpi-rule-targets-queries.ts",
+      "source": "apps/pos/src/lib/kpi-rule-targets-queries.ts",
+      "sha256": "078876761cfdb72370677fe3c91af98197587b206d89a14218c554597facbd39"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/kpi-rule-targets.ts",
+      "source": "apps/pos/src/lib/kpi-rule-targets.ts",
+      "sha256": "d8eb0f3f9cc491829b161697726f40c00eb346bc1c0271866b543d532dd38f11"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/kpi-rule-targets.test.ts",
+      "source": "apps/pos/src/lib/kpi-rule-targets.test.ts",
+      "sha256": "f1507d507810eabc85fa61707ad38b8cb20bdcc9d46c9c0e3f6f04d39ef43ec8"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/CommissionTab.tsx",
+      "source": "apps/pos/src/components/opex/CommissionTab.tsx",
+      "sha256": "69f5bbe7d57670d3d2fad75e75531aea82a55f20e277553cae9ad2c320f7e9fa"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/CommissionTab.test.tsx",
+      "source": "apps/pos/src/components/opex/CommissionTab.test.tsx",
+      "sha256": "b0cd936f1c09fc53de77f43e75de264fe854b54f0a5d62828ada84e003739860"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/KpiItems.module.css",
+      "source": "apps/pos/src/components/opex/KpiItems.module.css",
+      "sha256": "1c7fd0f2b9b95800b65f7f369d73ba3dee6ce95a6ac4681e832475b510ef8ebc"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/KpiRuleDrawer.tsx",
+      "source": "apps/pos/src/components/opex/KpiRuleDrawer.tsx",
+      "sha256": "7c09c6b44e97d35c4f5b6d6c521b590c91b05988780acaf394965f656cdd63be"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/Opex.module.css",
+      "source": "apps/pos/src/components/opex/Opex.module.css",
+      "sha256": "05fa15f72c65c7af494d25cdd208ccb4006d7153db5a6b3cc7a3cc4c2728c60c"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/SetupKpiItems.tsx",
+      "source": "apps/pos/src/components/opex/SetupKpiItems.tsx",
+      "sha256": "22a3c3afaac0942363a8a430f1a9edafd8106ad937c5b934ddea519e61ed34ed"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/SetupKpiItems.test.tsx",
+      "source": "apps/pos/src/components/opex/SetupKpiItems.test.tsx",
+      "sha256": "45d5d46e476774b0db1d373bf1777abc67df32eb915d55598451120b00f37f61"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/SetupRates.tsx",
+      "source": "apps/pos/src/components/opex/SetupRates.tsx",
+      "sha256": "cebe8dc8227a29bebb4947c23ecfbe07a413e50e33b1c60cf348e2de571bb276"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/SetupSalespeople.tsx",
+      "source": "apps/pos/src/components/opex/SetupSalespeople.tsx",
+      "sha256": "4e0f80e8a96d8d5077c77275d777793a8c77e1793cd306759531a76d995ed55a"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/SetupShowroomTargets.tsx",
+      "source": "apps/pos/src/components/opex/SetupShowroomTargets.tsx",
+      "sha256": "0c838d3cdb944a0f63b7cbaaaecb48ce6f9b375fe8a1ea0b4698b16b1b0acf15"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/SummaryCard.tsx",
+      "source": "apps/pos/src/components/opex/SummaryCard.tsx",
+      "sha256": "350d41dbba2a939eae7ecfa3b81e5ae9bbcfd920b20bf9cf2ef3ab698af8cb1b"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/SummaryCard.test.tsx",
+      "source": "apps/pos/src/components/opex/SummaryCard.test.tsx",
+      "sha256": "de1f31e8de236c6f6f988c25d8173cc9ab1e579b04ef587417f766e278043c9e"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/kpi-rule-form.ts",
+      "source": "apps/pos/src/components/opex/kpi-rule-form.ts",
+      "sha256": "6262e161348316f07c32f57d2d7ededccdca01b150ca328c60813d5a0562dda7"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/components/opex/kpi-rule-form.test.ts",
+      "source": "apps/pos/src/components/opex/kpi-rule-form.test.ts",
+      "sha256": "745e5aa8cfc8eb1678d0ed5b1ea891f5e8da0b4e7ed74a6d252942e12730868f"
+    }
+  ]
+}

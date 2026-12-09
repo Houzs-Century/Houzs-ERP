@@ -25,6 +25,9 @@
       "@2990s/shared/payment-methods": ["./src/vendor/scm/lib/payment-methods.ts"],
       "@2990s/shared/so-variant-rule": ["../shared/src/vendor/shared/so-variant-rule.ts"],
       "@2990s/shared/so-line-display": ["../shared/src/vendor/shared/so-line-display.ts"],
+      "@2990s/shared/fabric-tier-addon": ["../shared/src/vendor/shared/fabric-tier-addon.ts"],
+      "@2990s/shared/hr-commission": ["./src/vendor/pos2990/shared/hr-commission.ts"],
+      "@2990s/shared/hr-commission-carry": ["./src/vendor/pos2990/shared/hr-commission-carry.ts"],
       "@2990s/shared": ["../shared/src/vendor/shared/index.ts"],
       "jspdf": ["./node_modules/jspdf"],
       "jspdf-autotable": ["./node_modules/jspdf-autotable"]

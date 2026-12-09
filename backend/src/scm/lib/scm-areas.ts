@@ -136,6 +136,9 @@ export const SCM_UNGUARDED_PREFIXES: readonly string[] = [
   "/payment-requests",
   "/product-requests",
   "/hr",
+  /* owner 2026-12-09: 2990's commission scheme. Its writes land in 2990's POS
+     database, not this one, and the route gates on scm.hr.read / scm.hr.manage. */
+  "/hr/pos-2990",
   "/localities",
   "/sg-postcode",
   "/staff",
