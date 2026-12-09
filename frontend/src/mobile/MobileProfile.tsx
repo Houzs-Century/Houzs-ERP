@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   HOUZS_COMPANY_CODE,
   getBrandingCache,
@@ -14,6 +14,13 @@ function appFooterLabel(): string {
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { formatPhone } from "../../../shared/src/vendor/shared/phone";
 import { api } from "../api/client";
+import {
+  getActiveCompanySnapshot,
+  subscribeActiveCompany,
+  setActiveCompanyId,
+} from "../lib/activeCompany";
+import { clearAllScmHandoffs } from "../lib/scmHandoffStorage";
+import { allowNextUnload } from "../lib/leaveGuard";
 import { useAuth } from "../auth/AuthContext";
 import { useThemePreference, type ThemePreference } from "../lib/theme";
 import { useAnnouncementUnread } from "./useAnnouncementUnread";
@@ -112,7 +119,14 @@ import "./mobile.css";
  *      Orders/Sales MTD + Open cases until those sources exist.
  * ------------------------------------------------------------------ */
 
-type Screen = "home" | "personal" | "notif" | "language" | "appearance" | "help" | "team" | "security";
+type Screen = "home" | "personal" | "notif" | "language" | "appearance" | "help" | "team" | "security" | "company";
+
+type Company = { id: number; code: string; name: string };
+type CompaniesResponse = {
+  companies: Company[];
+  activeCompanyId: number | null;
+  activeCompanyCode: string | null;
+};
 
 const staffCodeOf = (r: (MemberRow & Record<string, unknown>) | null | undefined): string | null => {
   if (!r) return null;
@@ -223,6 +237,25 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
     [roster, user?.id],
   );
 
+  const companiesQ = useQuery({
+    queryKey: ["mobile-profile-companies"],
+    queryFn: () => api.get<CompaniesResponse>("/api/companies"),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const storedCompanyId = useSyncExternalStore(
+    subscribeActiveCompany,
+    getActiveCompanySnapshot,
+    getActiveCompanySnapshot,
+  );
+  const companies = companiesQ.data?.companies ?? [];
+  const resolvedCompanyId = companiesQ.data?.activeCompanyId ?? null;
+  const activeCompanyId =
+    (storedCompanyId !== null && companies.some((c) => c.id === storedCompanyId) ? storedCompanyId : null) ??
+    (resolvedCompanyId !== null && companies.some((c) => c.id === resolvedCompanyId) ? resolvedCompanyId : null);
+  const activeCompany = activeCompanyId == null ? undefined : companies.find((c) => c.id === activeCompanyId);
+  const showCompanySwitch = companies.length > 1;
+
   if (screen === "personal") {
     return <PersonalScreen onBack={() => setScreen("home")} myRow={myRow} />;
   }
@@ -257,6 +290,15 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
   }
   if (screen === "security") {
     return <SecurityScreen onBack={() => setScreen("home")} />;
+  }
+  if (screen === "company") {
+    return (
+      <CompanyScreen
+        onBack={() => setScreen("home")}
+        companies={companies}
+        activeId={activeCompanyId}
+      />
+    );
   }
 
   const name = user?.name || myRow?.name || "—";
@@ -321,6 +363,21 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
           <StatTile value={mtdSales} label="Sales MTD" color="#a16a2e" />
           <StatTile value={openCases.toLocaleString("en-US")} label="Open cases" />
         </div>
+
+        {showCompanySwitch && (
+          <>
+            <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "18px 2px 9px" }}>Company</div>
+            <div className="card" style={{ overflow: "hidden" }}>
+              <Item
+                icon="building"
+                label="Company"
+                right={activeCompany?.name ?? "Select company"}
+                onClick={() => setScreen("company")}
+                first
+              />
+            </div>
+          </>
+        )}
 
         <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "18px 2px 9px" }}>Account</div>
         <div className="card" style={{ overflow: "hidden" }}>
@@ -801,6 +858,71 @@ function AppearanceScreen({ onBack }: { onBack: () => void }) {
             </button>
           );
         })}
+      </div>
+    </SubScreen>
+  );
+}
+
+function CompanyScreen({ onBack, companies, activeId }: {
+  onBack: () => void;
+  companies: Company[];
+  activeId: number | null;
+}) {
+  const confirm = useConfirm();
+  const [switching, setSwitching] = useState(false);
+
+  const pick = async (id: number) => {
+    if (id === activeId || switching) return;
+    const ok = await confirm({
+      title: "Switch company?",
+      body: "Switching company reloads the app — any unsaved changes will be lost. Continue?",
+      confirmLabel: "Switch company",
+    });
+    if (!ok) return;
+    setSwitching(true);
+    clearAllScmHandoffs();
+    setActiveCompanyId(id);
+    allowNextUnload();
+    window.location.reload();
+  };
+
+  return (
+    <SubScreen title="Company" sub="Switch the company you're working in" onBack={onBack}>
+      <div style={{ background: "var(--hz-c-surface)", border: "1px solid var(--line)", borderRadius: 14, overflow: "hidden" }}>
+        {companies.map((co, i) => {
+          const selected = co.id === activeId;
+          return (
+            <button
+              key={co.id}
+              type="button"
+              onClick={() => void pick(co.id)}
+              aria-pressed={selected}
+              disabled={switching}
+              style={{
+                display: "flex", alignItems: "center", gap: 12, width: "100%",
+                padding: "14px 14px", background: "none", border: "none",
+                borderTop: i === 0 ? "none" : "1px solid var(--line)",
+                fontFamily: "inherit", textAlign: "left", cursor: switching ? "default" : "pointer",
+                opacity: switching && !selected ? 0.6 : 1,
+              }}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--ink)" }}>{co.name}</div>
+                <div className="money" style={{ fontSize: 11, color: "var(--muted)", letterSpacing: ".04em" }}>{co.code}</div>
+              </div>
+              {selected ? (
+                <span style={{ width: 22, height: 22, borderRadius: "50%", background: "var(--teal)", display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                </span>
+              ) : (
+                <span style={{ width: 22, height: 22, borderRadius: "50%", border: "2px solid var(--line)", flex: "none" }} />
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <div style={{ fontSize: 11, color: "var(--hz-c-ink-soft)", marginTop: 11, textAlign: "center", lineHeight: 1.6 }}>
+        Switching reloads the app so everything shows the chosen company. Your pick is remembered on this device.
       </div>
     </SubScreen>
   );
