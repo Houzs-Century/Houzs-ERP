@@ -57,6 +57,19 @@ export function deliveryIssueSummary(i: Pick<DeliveryIssue, 'kinds' | 'labels'>)
 export const issueAwaitsOperation = (i: Pick<DeliveryIssue, 'holds_invoice' | 'resolution'>): boolean =>
   i.holds_invoice === true && (i.resolution ?? null) === null;
 
+/** The heading over a delivery's reports: a Problem the driver pressed is not a delivery with an issue. */
+export const deliveryIssuesHeading = (issues: readonly Pick<DeliveryIssue, 'holds_invoice'>[]): string =>
+  (issues.some((i) => i.holds_invoice === true) ? 'Problem reported' : 'Delivered with issue');
+
+/** Where a pressed Problem stands; null for a report made after delivery. */
+export function issueDecisionText(i: Pick<DeliveryIssue, 'holds_invoice' | 'resolution'>): string | null {
+  if (i.holds_invoice !== true) return null;
+  if (i.resolution === 'counted') return 'Operation counted it as delivered';
+  if (i.resolution === 'case_closed') return 'Service case completed: counted as delivered';
+  if (i.resolution === 'rescheduled') return 'Operation rescheduled it: the delivery order was cancelled';
+  return 'Not delivered yet: waiting for Operation to decide';
+}
+
 /** The Service Cases page, opened on the case. */
 export function serviceCaseHref(i: Pick<DeliveryIssue, 'assr_case_id'>): string | null {
   return i.assr_case_id != null ? `/assr/${i.assr_case_id}` : null;

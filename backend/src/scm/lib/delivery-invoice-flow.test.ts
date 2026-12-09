@@ -133,7 +133,7 @@ describe('the plan for one order', () => {
     expect(plan).toEqual({ invoice: true, doIds: ['do-2'], invoiceDate: '2026-12-20' });
   });
 
-  it('has nothing new to bill when every counted delivery is already invoiced', () => {
+  it('has nothing new to bill when the counted deliveries are on an invoice already', () => {
     const plan = planOrderInvoice({
       settings: ON, dos: [doRow({ invoiced: true })], soLines: [line('a', 100)],
       doLines: [{ doId: 'do-1', soItemId: 'a', qty: 1 }], returnLines: [],

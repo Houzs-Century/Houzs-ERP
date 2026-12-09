@@ -50,8 +50,8 @@ function FlowCard({ config }: { config: DeliveryProblemConfig }) {
       <div className="space-y-3 text-[13px] text-ink">
         <p data-testid="flow-state">{flowStateText(flow, today)}</p>
         <ul className="list-disc space-y-1 pl-5 text-ink-secondary">
-          <li>The driver presses Delivered with at least 1 photo: that is the sale. The order gets one sales invoice once every priced line is delivered, dated the delivery day. RM 0 gift lines do not hold it.</li>
-          <li>The driver presses Problem: the delivery is not counted and the order is not invoiced until Operation decides on the Driver problems page: count as delivered, open a service case (the invoice follows when the case is completed), or reschedule.</li>
+          <li>The driver presses Delivered with at least 1 photo: that is the sale. The order gets one sales invoice when its last priced line is delivered, dated that day. RM 0 gift lines do not hold it.</li>
+          <li>The driver presses Problem: the delivery is not counted and the order is not invoiced until Operation decides on the Driver Problems page: count as delivered, open a service case (the invoice follows when the case is completed), or reschedule.</li>
           <li>A delivery return of goods already invoiced raises and posts a credit note at the invoice price and knocks it off that invoice.</li>
           <li>Orders delivered before the start day are left as they are. Deposit invoices are not affected.</li>
         </ul>

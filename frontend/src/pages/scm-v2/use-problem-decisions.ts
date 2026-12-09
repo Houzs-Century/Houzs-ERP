@@ -13,7 +13,7 @@ import { useDoCancelAction } from './use-do-cancel-action';
 /** The words of the Count as delivered confirm. */
 export function countDeliveredPrompt(p: Pick<DeliveryProblem, 'holdsInvoice' | 'reportedAt'>, doLabel: string) {
   return p.holdsInvoice
-    ? { title: `Count ${doLabel} as delivered?`, body: `It is marked delivered on ${fmtDate(p.reportedAt)}, the day the driver was there, and the order's sales invoice follows once every priced line is delivered.`, confirmLabel: 'Count as delivered' }
+    ? { title: `Count ${doLabel} as delivered?`, body: `It is marked delivered on ${fmtDate(p.reportedAt)}, the day the driver was there, and the order's sales invoice follows when its last priced line is delivered.`, confirmLabel: 'Count as delivered' }
     : { title: 'Mark this report handled?', body: 'The delivery stays as it is. Nothing is invoiced by this.', confirmLabel: 'Mark handled' };
 }
 
@@ -44,7 +44,7 @@ export function useProblemDecisions(p: DeliveryProblem, canSettle: boolean) {
         if (!p.holdsInvoice) return;
         void serviceNotify(r.invoiceNumber
           ? { title: `${doLabel} counted as delivered`, body: `Sales invoice ${r.invoiceNumber} is raised.` }
-          : { title: `${doLabel} counted as delivered`, body: 'The order is invoiced once every priced line is delivered.' });
+          : { title: `${doLabel} counted as delivered`, body: 'The order is invoiced when its last priced line is delivered.' });
       },
     });
   };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryIssueDraftError, deliveryIssueSummary, issueAwaitsOperation, issuesForRow, runKeysOf, serviceCaseHref, type DeliveryIssue } from './delivery-issue-queries';
+import { deliveryIssueDraftError, deliveryIssuesHeading, deliveryIssueSummary, issueAwaitsOperation, issueDecisionText, issuesForRow, runKeysOf, serviceCaseHref, type DeliveryIssue } from './delivery-issue-queries';
 import { DEFAULT_PROBLEM_REASONS } from './delivery-problem-queries';
 
 const issue = (p: Partial<DeliveryIssue>): DeliveryIssue => ({
@@ -24,6 +24,15 @@ describe('delivery issue logic', () => {
     expect(issueAwaitsOperation({ holds_invoice: true, resolution: 'counted' })).toBe(false);
     expect(issueAwaitsOperation({ holds_invoice: false, resolution: null })).toBe(false);
     expect(issueAwaitsOperation({})).toBe(false);
+  });
+  it('a pressed Problem is headed as a Problem and says where it stands', () => {
+    expect(deliveryIssuesHeading([{ holds_invoice: false }, { holds_invoice: true }])).toBe('Problem reported');
+    expect(deliveryIssuesHeading([{ holds_invoice: false }, {}])).toBe('Delivered with issue');
+    expect(issueDecisionText({ holds_invoice: true, resolution: null })).toBe('Not delivered yet: waiting for Operation to decide');
+    expect(issueDecisionText({ holds_invoice: true, resolution: 'counted' })).toBe('Operation counted it as delivered');
+    expect(issueDecisionText({ holds_invoice: true, resolution: 'case_closed' })).toBe('Service case completed: counted as delivered');
+    expect(issueDecisionText({ holds_invoice: true, resolution: 'rescheduled' })).toBe('Operation rescheduled it: the delivery order was cancelled');
+    expect(issueDecisionText({ holds_invoice: false, resolution: 'counted' })).toBeNull();
   });
   it('names the problems in words and links the case', () => {
     expect(deliveryIssueSummary({ kinds: ['damaged', 'lorry_broke'], labels: ['Damaged', 'Lorry broke down'] })).toBe('Damaged, Lorry broke down');

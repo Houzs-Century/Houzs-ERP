@@ -134,7 +134,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
   const officeFlowQ = useDoProblemFlow(isCrew ? null : doId);
   const problemFlow = isCrew ? crewQ.data?.problemFlow ?? null : officeFlowQ.data ?? null;
   const flowOn = problemFlow?.activeToday === true;
-  const formReasons = flowOn && problemFlow ? problemFlow.reasons : null;
+  const formReasons = flowOn ? problemFlow.reasons : null;
   const awaitingOperation = (reportedIssues ?? []).some(issueAwaitsOperation);
 
   const delivered = h ? isDelivered(h.status) : false;

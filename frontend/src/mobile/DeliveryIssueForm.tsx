@@ -4,7 +4,7 @@ import { ALLOWED_SLIP_MIMES } from "../vendor/scm/lib/slip";
 import { DELIVERY_ISSUE_KINDS, DELIVERY_ISSUE_MAX_PHOTOS, DELIVERY_ISSUE_NOTE_MAX } from "../vendor/scm/lib/delivery-issue-kinds";
 import { activeProblemReasons, type ProblemReasonView } from "../vendor/scm/lib/delivery-problem-queries";
 import {
-  createServiceCaseForIssue, deliveryIssueSummary, invalidateDeliveryIssues, issueAwaitsOperation, SERVICE_CASE_CREATE_PERMS,
+  createServiceCaseForIssue, deliveryIssuesHeading, deliveryIssueSummary, invalidateDeliveryIssues, issueAwaitsOperation, issueDecisionText, SERVICE_CASE_CREATE_PERMS,
   useDoDeliveryIssues, useSoDeliveryIssues, type DeliveryIssue, type DeliveryIssueDraft,
 } from "../vendor/scm/lib/delivery-issue-queries";
 import { writeFailed } from "../vendor/scm/lib/mutation-error";
@@ -104,12 +104,12 @@ export function MobileDeliveryIssues({ issues, canCreateCase }: {
   return (
     <div data-testid="delivery-issues" className="card" style={{ padding: 12, marginBottom: 12, borderLeft: "3px solid var(--red)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-        <span className="badge b-red">{issues.some((i) => i.holds_invoice === true) ? "Problem reported" : "Delivered with issue"}</span>
+        <span className="badge b-red">{deliveryIssuesHeading(issues)}</span>
       </div>
       {issues.map((i) => (
         <div key={i.id} style={{ fontSize: 12.5, padding: "4px 0", borderTop: "1px solid var(--line-card)" }}>
           <div style={{ fontWeight: 700, color: "var(--ink)" }}>{deliveryIssueSummary(i)}</div>
-          {issueAwaitsOperation(i) && <div style={{ fontSize: 11, fontWeight: 700, color: "var(--red)" }}>Not delivered yet: waiting for Operation to decide</div>}
+          {issueDecisionText(i) && <div style={{ fontSize: 11, fontWeight: 700, color: issueAwaitsOperation(i) ? "var(--red)" : "var(--mut)" }}>{issueDecisionText(i)}</div>}
           {i.note && <div style={{ color: "var(--ink)", whiteSpace: "pre-wrap" }}>{i.note}</div>}
           <div style={{ fontSize: 11, color: "var(--mut)" }} className="tnum">
             {fmtDateTime(i.reported_at)}

@@ -8,7 +8,7 @@ const createSalesInvoiceFromDoLines = vi.fn();
 vi.mock('./si-from-do', () => ({ createSalesInvoiceFromDoLines: (...a: unknown[]) => createSalesInvoiceFromDoLines(...a) }));
 vi.mock('./doc-no', () => ({ companyCodeById: async () => '2990' }));
 
-import { holdStateOf, runDeliveryInvoiceForOrder, sweepDeliveryInvoices } from './delivery-invoice-run';
+import { holdStateOf, runDeliveryInvoiceForDo, runDeliveryInvoiceForOrder, sweepDeliveryInvoices } from './delivery-invoice-run';
 import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
 
 type Q = { table: string; filters: Array<[string, string, unknown]> };
@@ -24,7 +24,7 @@ function fakeSb(rows: Record<string, unknown>) {
       const keep = (name: string) => (...args: unknown[]) => { if (['eq', 'neq', 'in', 'gte'].includes(name)) q.filters.push([name, String(args[0]), args[1]]); return b; };
       for (const m of ['select', 'eq', 'neq', 'in', 'gte', 'order', 'limit']) b[m] = keep(m);
       const answer = () => ({ data: rows[table] ?? null, error: null });
-      b.maybeSingle = async () => answer();
+      b.maybeSingle = async () => { const a = answer(); return { ...a, data: Array.isArray(a.data) ? a.data[0] ?? null : a.data }; };
       b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(answer()).then(res, rej);
       return b;
     },
@@ -76,7 +76,7 @@ describe('runDeliveryInvoiceForOrder', () => {
     expect(sb.queries).toHaveLength(0);
   });
 
-  it('invoices the order once every priced line is delivered with a photo; the RM 0 gift does not hold it', async () => {
+  it('invoices the order when its last priced line is delivered with a photo; the RM 0 gift does not hold it', async () => {
     const sb = fakeSb(order());
     const r = await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null });
     expect(r).toEqual({ ok: true, status: 'invoiced', invoiceNumber: '2990-SI-2612-010', invoiceDate: '2026-12-18', doIds: ['do-1'], lines: 1, revenue: 'posted' });
@@ -138,6 +138,30 @@ describe('runDeliveryInvoiceForOrder', () => {
     createSalesInvoiceFromDoLines.mockResolvedValue({ ok: false, status: 409, body: { error: 'month_locked' } });
     const sb = fakeSb(order());
     expect(await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toEqual({ ok: false, status: 'refused', reason: 'month_locked' });
+  });
+});
+
+describe('runDeliveryInvoiceForDo', () => {
+  it('runs the order the delivery belongs to, in the delivery\'s own company', async () => {
+    const base = order();
+    const sb = fakeSb({ ...base, delivery_orders: (base.delivery_orders as Array<Record<string, unknown>>).map((d) => ({ ...d, so_doc_no: '2990-SO-2612-001', company_id: 2 })) });
+    const r = await runDeliveryInvoiceForDo(sb, 'do-1', null);
+    expect(r).toMatchObject({ ok: true, status: 'invoiced' });
+    expect(sb.queries.filter((q) => q.table !== 'delivery_orders' || !q.filters.some(([op, col]) => op === 'eq' && col === 'id'))
+      .every((q) => q.filters.some(([op, col, v]) => op === 'eq' && col === 'company_id' && v === 2))).toBe(true);
+  });
+
+  it('a delivery that cannot be read raises nothing and is logged', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const b: Record<string, unknown> = {};
+    b.select = () => b;
+    b.eq = () => b;
+    b.maybeSingle = async () => ({ data: null, error: { message: 'timeout' } });
+    const sb = { from: () => b };
+    expect(await runDeliveryInvoiceForDo(sb as unknown as Parameters<typeof runDeliveryInvoiceForDo>[0], 'do-1', null)).toBeNull();
+    expect(createSalesInvoiceFromDoLines).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
   });
 });
 

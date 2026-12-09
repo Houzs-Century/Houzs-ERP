@@ -35,7 +35,8 @@ export async function markDoDeliveredAsOffice(
   if (status === 'CANCELLED') {
     return { ok: false, status: 409, error: 'do_cancelled', reason: 'This delivery order was cancelled. Mark the report rescheduled instead.' };
   }
-  if (!doHasArrived(status)) {
+  const arrivedAlready = doHasArrived(status);
+  if (!arrivedAlready) {
     const { patchDeliveryOrderStatusHandler } = await import('../routes/delivery-orders-mfg');
     const vars = new Map<string, unknown>([
       ['supabase', sb],
@@ -69,6 +70,8 @@ export async function markDoDeliveredAsOffice(
       };
     }
   }
+  const keptDay = String((cur as { customer_delivered_date?: string | null }).customer_delivered_date ?? '');
+  if (arrivedAlready && keptDay) return { ok: true };
   const { error: dayErr } = await sb.from('delivery_orders')
     .update({ customer_delivered_date: p.deliveredDay })
     .eq('id', p.doId).eq('company_id', p.companyId);

@@ -21,6 +21,7 @@ import { companyCodeById } from './doc-no';
 import { docPrefixForCode } from './companyScope';
 import { mytDateOf } from './my-time';
 import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
+import { DO_ARRIVED_STATES } from '../shared/do-shipped-states';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the SCM libs */
 type Db = any;
@@ -210,7 +211,8 @@ export async function runDeliveryInvoiceForDo(sb: Db, doId: string, actorId: str
   try {
     // company-scope: the DO id is the caller's own, already-authorised delivery;
     // its company comes from the row itself and scopes every read after.
-    const { data } = await sb.from('delivery_orders').select('so_doc_no, company_id').eq('id', doId).maybeSingle();
+    const { data, error } = await sb.from('delivery_orders').select('so_doc_no, company_id').eq('id', doId).maybeSingle();
+    if (error) throw new Error(error.message);
     const row = data as { so_doc_no?: string | null; company_id?: number | null } | null;
     return await runDeliveryInvoiceBestEffort(sb, { docNo: row?.so_doc_no ?? null, companyId: row?.company_id ?? null, actorId });
   } catch (e) {
@@ -241,7 +243,7 @@ export async function sweepDeliveryInvoices(sb: Db, today: string):
     out.companies += 1;
     const { data: dos, error: doErr } = await sb.from('delivery_orders')
       .select('so_doc_no')
-      .eq('company_id', co.company_id).in('status', ['SIGNED', 'DELIVERED', 'INVOICED'])
+      .eq('company_id', co.company_id).in('status', [...DO_ARRIVED_STATES])
       .gte('delivered_at', `${from}T00:00:00+08:00`)
       .order('delivered_at', { ascending: false }).limit(SWEEP_ORDERS_PER_COMPANY * 3);
     if (doErr) { out.failed += 1; continue; }

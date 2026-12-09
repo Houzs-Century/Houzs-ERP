@@ -155,7 +155,6 @@ export function useSaveDeliveryInvoiceFlow() {
   });
 }
 
-/** What a report says happened, for the list and the history. */
 export type ProblemTone = 'green' | 'blue' | 'orange' | 'amber';
 
 /** The chip a report wears in the list, desktop and phone. */
@@ -176,6 +175,7 @@ export function problemActions(p: Pick<DeliveryProblem, 'state' | 'holdsInvoice'
   };
 }
 
+/** What a report says happened, for the list and the history. */
 export function problemOutcome(p: Pick<DeliveryProblem, 'resolution' | 'state' | 'caseNo' | 'invoiceNumbers'>): string {
   if (p.resolution === 'counted') return p.invoiceNumbers.length ? `Counted as delivered, invoiced on ${p.invoiceNumbers.join(', ')}` : 'Counted as delivered';
   if (p.resolution === 'case_closed') return p.invoiceNumbers.length ? `Service case completed, invoiced on ${p.invoiceNumbers.join(', ')}` : 'Service case completed';

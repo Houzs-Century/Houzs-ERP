@@ -21,9 +21,9 @@ export const DriverProblems = () => {
   const data = list.data;
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Transportation" title="Driver problems"
+      <PageHeader eyebrow="Transportation" title="Driver Problems"
         description="Deliveries a driver could not complete, and complaints reported after delivery. A delivery with a Problem is not invoiced until it is decided here." />
-      <div role="tablist" aria-label="Driver problems" className="flex gap-1 border-b border-border">
+      <div role="tablist" aria-label="Driver Problems" className="flex gap-1 border-b border-border">
         {(['open', 'done'] as const).map((v) => (
           <button key={v} type="button" role="tab" aria-selected={v === view}
             onClick={() => setParams((p) => { p.set('view', v); return p; }, { replace: true })}
