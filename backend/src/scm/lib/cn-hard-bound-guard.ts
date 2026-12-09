@@ -67,6 +67,7 @@ export function boundStockTaken(
   return out;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- supabase query builder is chained loosely here; rows are typed at read()
 type Sb = { from: (t: string) => any };
 type Read<T> = { ok: true; rows: T[] } | { ok: false; reason: string };
 

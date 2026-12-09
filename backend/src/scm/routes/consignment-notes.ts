@@ -205,6 +205,7 @@ async function warehouseCodeMap(
 
 type BoundRefusal = { error: string; message: string };
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- same untyped supabase client as resyncNoteInventory in this route
 async function noteOwnSoDocNos(sb: any, noteId: string, companyId: number | null): Promise<string[]> {
   const { data: lines } = await sb.from('consignment_delivery_order_items').select('so_item_id').eq('consignment_delivery_order_id', noteId);
   const ids = [...new Set(((lines ?? []) as Array<{ so_item_id?: string | null }>).map((l) => l.so_item_id).filter((x): x is string => !!x))];
@@ -218,6 +219,7 @@ async function resyncNoteInventory(sb: any, noteId: string, performedBy: string 
   return r.refusal ? [r.refusal.message] : r.errors;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- same untyped supabase client as resyncNoteInventory in this route
 async function resyncNoteInventoryChecked(sb: any, noteId: string, performedBy: string | null): Promise<{ errors: string[]; refusal: BoundRefusal | null }> {
   const errs = (errors: string[]) => ({ errors, refusal: null });
   const { data: header } = await sb.from('consignment_delivery_orders')
@@ -325,7 +327,7 @@ async function resyncNoteInventoryChecked(sb: any, noteId: string, performedBy: 
 
   if (!cancelled) {
     const outs = writes.filter((w) => w.movement_type === 'OUT').map((w) => ({
-      warehouseId: w.warehouse_id, itemCode: w.item_code, variantKey: w.variant_key ?? '', batchNo: w.batch_no ?? null, qty: Number(w.qty ?? 0),
+      warehouseId: w.warehouse_id, itemCode: w.item_code, variantKey: w.variant_key ?? '', batchNo: w.batch_no ?? null, qty: w.qty,
     }));
     if (outs.length > 0) {
       const bound = await cnBoundStockCheck(sb, { companyId: noteCompanyId, outs, ownSoDocNos: await noteOwnSoDocNos(sb, noteId, noteCompanyId) });
