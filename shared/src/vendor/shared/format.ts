@@ -10,6 +10,17 @@ export const fmtRM = (n: number): string => `RM ${fmtMoney(n)}`;
  *  {@link fmtRM} for cost/GL/document totals. Null-safe AND non-finite-safe
  *  ("—"). NOTE: assumes MYR — for documents that carry their own `currency`
  *  field, use {@link fmtMoneySen} instead of hardcoding the RM prefix. */
+/** 2990's name for {@link fmtSen}, kept so the vendored 2990 commission screens
+ *  (frontend/src/vendor/pos2990) stay byte copies of the POS. Verbatim from
+ *  2990's packages/shared/src/format.ts. */
+export const fmtCenti = (centi: number | null | undefined): string => {
+  if (centi == null) return '—';
+  return `RM ${(centi / 100).toLocaleString('en-MY', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+};
+
 export const fmtSen = (centi: number | null | undefined): string => {
   const n = Number(centi);
   if (centi == null || !Number.isFinite(n)) return '—';

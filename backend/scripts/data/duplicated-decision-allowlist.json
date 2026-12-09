@@ -2014,6 +2014,26 @@
       "check": "D2",
       "key": "KIRA STOK,STOCK COUNT,STOCK TAKE,盘点 ~ KIRA STOK,STOCK TAKE,盘点",
       "why": "Search keywords for 'stock take' in the AI Connector glossary and screen map: words staff might type (English, Chinese, Malay). Matching vocabulary, not a rule."
+    },
+    {
+      "check": "D1",
+      "key": "CANCELLED,DRAFT,ON_HOLD|backend/src/scm/shared/hr-commission.ts frontend/src/vendor/pos2990/lib/commission-revenue.ts frontend/src/vendor/pos2990/shared/hr-commission.ts",
+      "why": "TWO SCHEMES by the owner's pick B (2026-12-09): Houzs's own commission engine (backend/src/scm/shared/hr-commission.ts) and 2990's, which is a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. The two 2990 homes are the POS's own pair. Which order statuses earn commission is decided per company; a divergence is a business choice, not a rule missed at one place."
+    },
+    {
+      "check": "D1",
+      "key": "ACCESSORIES,BEDFRAME,MATTRESS_SOFA,OTHERS|frontend/src/vendor/pos2990/lib/commission-revenue-queries.ts frontend/src/vendor/pos2990/lib/commission-revenue.ts",
+      "why": "The revenue split 2990's POS report shows; both homes are a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here."
+    },
+    {
+      "check": "D1",
+      "key": "CATEGORY,FABRIC,PRODUCT,SPECIAL|backend/src/scm/routes/hr.ts frontend/src/vendor/pos2990/components/opex/KpiRuleDrawer.tsx",
+      "why": "The KPI rule kinds of two schemes (owner pick B, 2026-12-09): Houzs's HR route (backend/src/scm/routes/hr.ts) and 2990's rule drawer, a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. 2990's rules are saved by 2990's API, never by hr.ts, so the lists answer for different companies."
+    },
+    {
+      "check": "D2",
+      "key": "ACCESSORY,BEDFRAME,FABRIC_ACCESSORY,MATTRESS,SOFA ~ ACCESSORY,BEDFRAME,MATTRESS,SOFA",
+      "why": "TWO DIFFERENT QUESTIONS: MRP_CATEGORY is what Procurement Overview plans stock for; CATEGORY_LABEL is how 2990's KPI rule picker names a category, in a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. A Sofa Accessory is a category the POS can pay a KPI on. Divergence costs a label, never a figure."
     }
   ]
 }
