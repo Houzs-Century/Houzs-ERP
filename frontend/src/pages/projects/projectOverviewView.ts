@@ -13,6 +13,7 @@
 // a two-line project name, amounts without "RM" and a dash for nothing.
 
 import { fmtDayMonthRange } from "../../../../shared/src/vendor/shared/format";
+import { monthLabel } from "../../vendor/scm/lib/report-monthly";
 import type { Drill, OvProject } from "./projectOverviewModel";
 
 export type SortKey = "start" | "sales" | "np" | "npPct";
@@ -181,11 +182,12 @@ export function takeScroll(href: string): OverviewScroll | null {
 
 
 /** "[AKEMI] MYHOME" over "SUNWAY PYRAMID CONVENTION CENTRE · Selangor ·
- *  10/16 - 10/18". A project missing its brand or organizer reads as its name. */
-export function projectLines(p: Pick<OvProject, "name" | "brand" | "organizer" | "venue" | "state" | "startDate" | "endDate">): { title: string; detail: string } {
+ *  10/16 - 10/18". A project missing its brand or organizer reads as its name;
+ *  a showroom's month row as its name and the month (MM/YYYY). */
+export function projectLines(p: Pick<OvProject, "name" | "brand" | "organizer" | "venue" | "state" | "startDate" | "endDate" | "month">): { title: string; detail: string } {
   const brand = (p.brand ?? "").trim();
   const organizer = (p.organizer ?? "").trim();
-  const title = brand && organizer ? `[${brand}] ${organizer}` : p.name;
+  const title = p.month ? `${p.name} · ${monthLabel(p.month)}` : brand && organizer ? `[${brand}] ${organizer}` : p.name;
   const dates = p.startDate ? fmtDayMonthRange(p.startDate, p.endDate) : "";
   return { title, detail: [p.venue?.trim(), p.state?.trim(), dates].filter(Boolean).join(" · ") };
 }

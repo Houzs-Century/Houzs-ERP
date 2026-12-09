@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { figuresOf, totalsOf, trendOf, groupBy, drillOf, heldVsComing, isHeld, forecastShareOf, estimatedColumnsOf, forecastKindOf, type OvProject } from "./projectOverviewModel";
+import { figuresOf, totalsOf, trendOf, groupBy, drillOf, heldVsComing, isHeld, forecastShareOf, estimatedColumnsOf, forecastKindOf, projectCount, type OvProject } from "./projectOverviewModel";
 
 const NO_SPLIT = { mattSofa: 0, bedframe: 0, accessories: 0 };
 
@@ -8,6 +8,23 @@ const p = (o: Partial<OvProject>): OvProject => ({
   startDate: "2026-10-02", endDate: "2026-10-04", eventType: "Exhibition", sizeSqm: null,
   keyed: { income: 0, cogs: 0, rental: 0, commission: 0, setup: 0, transport: 0, merchandise: 0, other: 0, cogsMattSofa: 0, cogsBedframe: 0, cogsAccessories: 0, transportFee: 0, transportSetup: 0 },
   salesOrders: { sen: 0, costSen: 0, count: 0, costSplit: NO_SPLIT }, chatReport: null, pnl: null, collection: { totalSen: 0, paidSen: 0 }, ...o,
+});
+
+describe("a Showroom project's month rows (owner 2026-12-09)", () => {
+  it("count as one project, while every fair row counts as one", () => {
+    const months = ["2026-06", "2026-07", "2026-08"].map((month) =>
+      p({ id: 9, month, salesOrders: { sen: 1000_00, costSen: 0, count: 1, costSplit: NO_SPLIT } }));
+    expect(projectCount([...months, p({ id: 1 }), p({ id: 2, month: null })])).toBe(3);
+    expect(totalsOf([...months, p({ id: 1 })])).toMatchObject({ projects: 2, sales: 3000 });
+    expect(projectCount([p({}), p({})])).toBe(2);
+  });
+
+  it("a showroom reads from its orders if any month does; it has no sales only if no month has any", () => {
+    const sold = p({ id: 9, month: "2026-07", salesOrders: { sen: 500_00, costSen: 0, count: 1, costSplit: NO_SPLIT } });
+    const quiet = p({ id: 9, month: "2026-08" });
+    expect(totalsOf([sold, quiet])).toMatchObject({ projects: 1, fromSalesOrders: 1, noSales: 0 });
+    expect(totalsOf([quiet, p({ id: 9, month: "2026-09" })])).toMatchObject({ projects: 1, fromSalesOrders: 0, noSales: 1 });
+  });
 });
 
 describe("Project Overview figures", () => {

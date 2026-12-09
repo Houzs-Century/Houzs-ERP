@@ -26,6 +26,7 @@ import {
   type LinkedFair,
 } from './fair-options';
 import type { SaveProblem } from '../shared/so-save-problems';
+import { notShowroomSql } from './showroom-project';
 import {
   loadVenueBindingInputs,
   resolveVenueBinding,
@@ -92,6 +93,13 @@ const LIVE_FAIR = `p.venue IS NOT NULL AND trim(p.venue) <> ''
      AND p.archived_at IS NULL
      AND lower(coalesce(p.status, '')) <> 'cancelled'`;
 
+/* A SHOWROOM IS NOT A FAIR (owner 2026-12-09). An ongoing Showroom project is
+   never offered as a fair, never detected as one and never a keyer's booth: its
+   orders count by venue (showroom-project.ts), so an order is not linked to it.
+   Reading an existing link by id (loadLiveFairsByIds) still sees it. */
+const PICKABLE_FAIR = `${LIVE_FAIR}
+     AND ${notShowroomSql('p')}`;
+
 
 /**
  * Every fair that could appear in the picker for one order date: anything that
@@ -125,7 +133,7 @@ export async function loadFairsInWindow(
     .prepare(
       `SELECT ${FAIR_COLUMNS}
          FROM projects p
-        WHERE ${LIVE_FAIR}
+        WHERE ${PICKABLE_FAIR}
           AND p.start_date <= ?
           AND coalesce(p.end_date, p.start_date) >= ?${companySql}`,
     )
@@ -144,7 +152,7 @@ export async function loadFairsInWindow(
  */
 export async function loadAllFairs(db: FairDb, companySql: string): Promise<FairProjectRow[]> {
   const rows = await db
-    .prepare(`SELECT ${FAIR_COLUMNS} FROM projects p WHERE ${LIVE_FAIR}${companySql}`)
+    .prepare(`SELECT ${FAIR_COLUMNS} FROM projects p WHERE ${PICKABLE_FAIR}${companySql}`)
     .bind()
     .all<Record<string, unknown>>();
   return ((rows.results ?? []) as Array<Record<string, unknown>>)
@@ -179,7 +187,7 @@ export async function loadFairsAtVenue(
     .prepare(
       `SELECT ${FAIR_COLUMNS}
          FROM projects p
-        WHERE ${LIVE_FAIR}
+        WHERE ${PICKABLE_FAIR}
           AND lower(trim(p.venue)) = lower(trim(?))
           AND p.start_date <= ?
           AND coalesce(p.end_date, p.start_date) >= ?${companySql}`,
@@ -224,7 +232,7 @@ export async function loadFairsForEvent(
     .prepare(
       `SELECT ${FAIR_COLUMNS}
          FROM projects p
-        WHERE ${LIVE_FAIR}
+        WHERE ${PICKABLE_FAIR}
           AND lower(trim(p.venue)) = lower(trim(?))
           AND lower(trim(coalesce(p.organizer, ''))) = lower(trim(?))
           AND p.start_date = ?
@@ -393,7 +401,7 @@ export async function loadKeyerFairs(
     .prepare(
       `SELECT ${FAIR_COLUMNS}
          FROM projects p
-        WHERE ${LIVE_FAIR}
+        WHERE ${PICKABLE_FAIR}
           AND p.start_date <= ?
           AND ${KEYER_ON_PROJECT}${companySql}`,
     )

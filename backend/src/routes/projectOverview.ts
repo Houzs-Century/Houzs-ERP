@@ -18,8 +18,10 @@ import { scopeToCompany, activeCompanySql, activeCompanyId } from "../scm/lib/co
 import { chunkIn, paginateAll } from "../scm/lib/paginate-all";
 import { pnlAndLinesForProjects, type PnlWithLines } from "../services/eventPnlBatch";
 import { readForecasts } from "../services/eventForecastLoad";
-import { lastEventsOf, type ForecastLayers } from "../services/eventForecast";
-import { layerEvent } from "../services/eventLayers";
+import { lastEventsOf, layerPnl, type ForecastLayers } from "../services/eventForecast";
+import { layerEvent, type EventColumn } from "../services/eventLayers";
+import { showroomMonthRows } from "../services/showroomMonths";
+import { SHOWROOM_SLUG, loadShowrooms } from "../scm/lib/showroom-project";
 import { soDisplayTotalSen, soPaidInputsOf, soPaidSen } from "../scm/shared/so-outstanding";
 import { LEDGER_COST_CATEGORIES } from "../services/projects";
 import { collectReport, indexOrdersByToken, matchBill, type NoteRow, type OrderRow } from "./lib/sales-report-bills";
@@ -41,7 +43,7 @@ projectOverview.use("*", supabaseAuth);
 
 type ProjectRow = {
   id: number; company_id: number | null; code: string; name: string; brand: string | null; organizer: string | null; venue: string | null;
-  state: string | null; stage: string | null; start_date: string | null; end_date: string | null; event_type: string | null;
+  state: string | null; stage: string | null; start_date: string | null; end_date: string | null; event_type: string | null; event_type_slug: string | null;
   size_sqm: number | null;
   income: number; cogs: number; rental: number; commission: number; setup: number; transport: number; merchandise: number; other_cost: number;
   cogs_matt_sofa: number; cogs_bedframe: number; cogs_accessories: number; transport_fee: number; transport_setup: number;
@@ -62,7 +64,7 @@ async function buildProjectOverview(c: Context<{ Bindings: Env; Variables: Varia
   // company-scope: finance lines are read per project of the active company (activeCompanySql on p.company_id at the end of this statement).
   const rows = await c.env.DB.prepare(
     `SELECT p.id, p.company_id, p.code, p.name, p.brand, p.organizer, p.venue, p.state, p.stage, p.start_date, p.end_date, p.size_sqm,
-            et.name AS event_type,
+            et.name AS event_type, et.slug AS event_type_slug,
             (SELECT f.total_sales FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS total_sales,
             ${sum("l.kind = 'income'")} AS income,
             ${sum(`l.kind = 'cost' AND l.category IN ${COGS}`)} AS cogs,
@@ -81,7 +83,10 @@ async function buildProjectOverview(c: Context<{ Bindings: Env; Variables: Varia
        LEFT JOIN project_event_types et ON et.id = p.event_type_id
       WHERE p.archived_at IS NULL AND COALESCE(p.status, '') <> 'cancelled'${activeCompanySql(c, "p.company_id")}`,
   ).all<ProjectRow>();
-  const projects = rows.results;
+  /* A Showroom project (owner 2026-12-09) is read month by month further down
+     (services/showroomMonths.ts); everything from here to there is the fairs'. */
+  const showroomIds = new Set(rows.results.filter((p) => p.event_type_slug === SHOWROOM_SLUG).map((p) => Number(p.id)));
+  const projects = rows.results.filter((p) => !showroomIds.has(Number(p.id)));
 
   const sos = await chunkIn<{ doc_no: string; project_id: number; local_total_sen: number | null; total_cost_sen: number | null }>(projects.map((p) => String(p.id)), (b, f, t) =>
     scopeToCompany(c.get("supabase").from("mfg_sales_orders")
@@ -221,10 +226,7 @@ async function buildProjectOverview(c: Context<{ Bindings: Env; Variables: Varia
   }
   const lastOf = lastEventsOf(projects.map((p) => ({ ...p, id: Number(p.id), company_id: p.company_id == null ? null : Number(p.company_id) })));
   const today = todayMyt();
-  const compact = (p: ProjectRow) => {
-    const got = layerEvent(p, { pnls, forecasts, lastOf, today });
-    if (!got) return null;
-    const { own, layers, last } = got;
+  const shape = (own: EventColumn, layers: ForecastLayers, lastEvent: { id: number; code: string } | null) => {
     const v = (k: keyof ForecastLayers["lines"]) => layers.lines[k].amount;
     return {
       fromOrders: own.fromOrders,
@@ -237,17 +239,53 @@ async function buildProjectOverview(c: Context<{ Bindings: Env; Variables: Varia
         estimated: layers.estimated,
         split: layers.split,
         sources: Object.fromEntries(Object.entries(layers.lines).map(([k, l]) => [k, l.source])),
-        lastEvent: last && layers.uses_last_event ? { id: last.id, code: last.code } : null,
+        lastEvent,
       },
     };
   };
+  const compact = (p: ProjectRow) => {
+    const got = layerEvent(p, { pnls, forecasts, lastOf, today });
+    if (!got) return null;
+    return shape(got.own, got.layers, got.last && got.layers.uses_last_event ? { id: got.last.id, code: got.last.code } : null);
+  };
+  const head = (p: ProjectRow) => ({
+    id: p.id, code: p.code, name: p.name, brand: p.brand, organizer: p.organizer, venue: p.venue, state: p.state, stage: p.stage,
+    startDate: p.start_date ? String(p.start_date).slice(0, 10) : null, endDate: p.end_date ? String(p.end_date).slice(0, 10) : null,
+    sizeSqm: p.size_sqm == null ? null : Number(p.size_sqm),
+    eventType: p.event_type,
+    month: null as string | null,
+  });
+
+  /* Each Showroom project, one row per month (owner 2026-12-09): that month's
+     orders by order date and its costs by entry date, through the same engine;
+     no rate card, no forecast, no last event (services/showroomMonths.ts). */
+  const showroomOf = new Map(rows.results.filter((p) => showroomIds.has(Number(p.id))).map((p) => [Number(p.id), p] as const));
+  let showroomRows: Array<Record<string, unknown>> = [];
+  if (showroomOf.size > 0) {
+    let monthRead: Awaited<ReturnType<typeof showroomMonthRows>>;
+    try {
+      const showrooms = await loadShowrooms(c.env.DB, [...showroomOf.keys()], activeCompanyId(c) ?? null);
+      monthRead = await showroomMonthRows(c.env as unknown as Parameters<typeof showroomMonthRows>[0], [...showrooms.values()], activeCompanyId(c) ?? null,
+        LEDGER_COST_CATEGORIES, (docNo) => ledger.get(docNo) ?? 0, today);
+    } catch (e) {
+      monthRead = { ok: false, reason: e instanceof Error ? e.message : String(e) };
+    }
+    if (!monthRead.ok) return { ok: false, status: 500, body: { error: "load_failed", reason: `showroom months: ${monthRead.reason}` } };
+    showroomRows = monthRead.rows.map((m) => {
+      const e = m.pnl.pnl;
+      const col = e.by_so ?? e.by_sales;
+      const own: EventColumn = { col, fromOrders: col === e.by_so, booksRows: new Set(m.pnl.booksRows) };
+      const layers = layerPnl({ col, booksRows: own.booksRows, forecast: {}, lastEvent: null, useLastEvent: false });
+      return {
+        ...head(showroomOf.get(m.id)!), month: m.month, startDate: m.startDate, endDate: m.endDate,
+        keyed: m.keyed, salesOrders: m.salesOrders, chatReport: null, pnl: shape(own, layers, null), collection: m.collection,
+      };
+    });
+  }
 
   return { ok: true, body: {
-    projects: projects.map((p) => ({
-      id: p.id, code: p.code, name: p.name, brand: p.brand, organizer: p.organizer, venue: p.venue, state: p.state, stage: p.stage,
-      startDate: p.start_date ? String(p.start_date).slice(0, 10) : null, endDate: p.end_date ? String(p.end_date).slice(0, 10) : null,
-      sizeSqm: p.size_sqm == null ? null : Number(p.size_sqm),
-      eventType: p.event_type,
+    projects: [...projects.map((p) => ({
+      ...head(p),
       keyed: {
         income: Number(p.income), cogs: Number(p.cogs), rental: Number(p.rental), commission: Number(p.commission),
         setup: Number(p.setup), transport: Number(p.transport), merchandise: Number(p.merchandise), other: Number(p.other_cost),
@@ -258,7 +296,7 @@ async function buildProjectOverview(c: Context<{ Bindings: Env; Variables: Varia
       chatReport: report.get(p.id) ?? null,
       pnl: compact(p),
       collection: collection.get(p.id) ?? { totalSen: 0, paidSen: 0 },
-    })),
+    })), ...showroomRows],
   } };
 }
 
