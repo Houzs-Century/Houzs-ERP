@@ -1,9 +1,3 @@
-// ----------------------------------------------------------------------------
-// delivery-problem-actions — what Operation's three choices DO, and what a
-// completed service case does to the Problem it was opened for. Rules and
-// words: delivery-problems.ts. The invoice itself: delivery-invoice-run.ts.
-// ----------------------------------------------------------------------------
-
 import type { Env } from '../env';
 import { getSupabaseService } from '../../db/supabase';
 import { doHasArrived } from '../shared/do-shipped-states';

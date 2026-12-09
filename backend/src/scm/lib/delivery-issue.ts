@@ -85,6 +85,8 @@ export type DeliveryIssueTarget = {
   job: { sourceType: 'dp' | 'project' | 'assr'; sourceId: string; leg: string } | null;
 };
 
+/** A delivery issue as stored; `labels` are its ticked reasons in the
+ *  company's own words, added by listDeliveryIssues. */
 export type DeliveryIssueRow = {
   id: string;
   company_id: number | null;
@@ -104,7 +106,6 @@ export type DeliveryIssueRow = {
   holds_invoice?: boolean | null;
   resolution?: string | null;
   resolved_at?: string | null;
-  /** The ticked reasons in the company's own words (listDeliveryIssues). */
   labels?: string[];
 };
 

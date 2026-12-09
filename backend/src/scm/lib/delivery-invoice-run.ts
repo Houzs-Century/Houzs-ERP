@@ -1,14 +1,3 @@
-// ----------------------------------------------------------------------------
-// delivery-invoice-run — reads one order and raises its sales invoice when the
-// delivery-to-invoice flow says so (rules: delivery-invoice-flow.ts).
-//
-// Called after every event that can complete an order: the driver's Delivered,
-// photos added later, Operation's Count as delivered, a service case closed,
-// the order turning DELIVERED, and the daily catch-up. Idempotent: a delivery
-// already on an invoice is never billed twice, so any caller may run it again.
-// Best-effort at every hook: a delivery is never blocked by its invoice.
-// ----------------------------------------------------------------------------
-
 import { loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
 import {
   flowSwitchedOn, planOrderInvoice,
@@ -45,8 +34,6 @@ const photoCountOf = (d: DoRow): number => {
   return d.pod_r2_key ? 1 : 0;
 };
 
-/** The day the goods reached the customer: the recorded day, else the MYT day
- *  of the delivered stamp. */
 const deliveredDayOf = (d: DoRow): string | null => {
   const day = (d.customer_delivered_date ?? '').slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
@@ -67,10 +54,14 @@ export function holdStateOf(issues: readonly IssueRow[]): { openHold: boolean; s
 }
 
 /**
- * Raise the order's invoice if the flow says it is due. Reads the order's
- * live deliveries, their lines, returns and Problem reports; the invoice
- * carries only the deliveries that count and are not yet billed, dated the
- * latest of their days.
+ * Raise the order's invoice if the flow says it is due (rules:
+ * delivery-invoice-flow.ts). Reads the order's live deliveries, their lines,
+ * returns and Problem reports; the invoice carries only the deliveries that
+ * count and are not yet billed, dated the latest of their days. Run after
+ * every event that can complete an order (Delivered, photos added later,
+ * Count as delivered, a service case completed, the order turning DELIVERED,
+ * the daily catch-up). Idempotent: a delivery already on an invoice is never
+ * billed twice, so any caller may run it again.
  */
 export async function runDeliveryInvoiceForOrder(
   sb: Db,
@@ -151,8 +142,6 @@ export async function runDeliveryInvoiceForOrder(
   const picks = plan.doIds.flatMap((id) => remainingByDo.get(id) ?? []);
   if (picks.length === 0) return { ok: true, status: 'nothing_new' };
 
-  // A late free delivery (a gift sent after the order's invoice) is not worth
-  // a second, RM 0 invoice; it stays off.
   const priced = new Set(soLines.filter((l) => !l.cancelled && l.totalSen > 0).map((l) => l.id));
   const anyPriced = picks.some((k) => priced.has(soItemOfDoItem.get(k.doItemId) ?? ''));
   if (!anyPriced) {

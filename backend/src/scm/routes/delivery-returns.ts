@@ -188,7 +188,6 @@ async function warehouseCodeMap(
 }
 
 
-/** Who saved the return, for the credit note it raises (delivery to invoice flow). */
 const actorName = (c: any): string | null => String(c.get('houzsUser')?.name ?? '').trim() || null;
 
 async function reopenSoFromReturn(

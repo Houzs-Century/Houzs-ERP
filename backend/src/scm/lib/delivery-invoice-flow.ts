@@ -37,22 +37,21 @@ export function flowSwitchedOn(settings: DeliveryInvoiceFlowSettings | null): bo
 /** How Operation closed a held delivery. */
 export type HoldResolution = 'counted' | 'rescheduled' | 'case_closed';
 
-/** One delivery order of the order, as the invoice rule reads it. */
+/** One delivery order of the order, as the invoice rule reads it.
+ *  `photoCount`: proof-of-delivery photos. `deliveredDay`: the day the goods
+ *  reached the customer (customer_delivered_date, else the MYT day of
+ *  delivered_at). `openHold`: an unresolved Problem holds it. `settledBy` /
+ *  `settledDay`: Operation's latest settling of a Problem on it and that day
+ *  (the service case's close day for case_closed). `invoiced`: already on a
+ *  live sales invoice. */
 export type DoForInvoice = {
   id: string;
   status: string | null;
-  /** Proof-of-delivery photos on the DO. */
   photoCount: number;
-  /** The day the goods reached the customer (customer_delivered_date, else the
-   *  MYT day of delivered_at). */
   deliveredDay: string | null;
-  /** An unresolved Problem holds this delivery. */
   openHold: boolean;
-  /** Operation's latest settling of a Problem on this DO, if any. */
   settledBy: HoldResolution | null;
-  /** The day of that settling (the service case's close day for case_closed). */
   settledDay: string | null;
-  /** Already on a live sales invoice. */
   invoiced: boolean;
 };
 

@@ -98,9 +98,6 @@ export async function autoCreditReturn(
     const si = sis.value.get(g.invoiceId);
     if (!si) continue;
     const party = { code: si.customer.code, name: si.customer.name };
-    /* The knock-off: as much as the invoice still owes; the rest stays with
-       the customer. A plan the check refuses is left out — the note still
-       stands, as credit the customer holds. */
     const takeSen = absorbsOrderDeposit(si.status) ? Math.min(g.totalSen, si.owedSen) : 0;
     let plan: CreditTarget[] = takeSen > 0 ? [{ kind: 'SI', id: g.invoiceId, amountSen: takeSen }] : [];
     if (plan.length > 0) {
@@ -122,7 +119,6 @@ export async function autoCreditReturn(
       createdBy: p.actor,
     });
     if (!raised.ok) {
-      /* Another note took these units first (the database's over-credit guard). */
       if (/over_return_credit/.test(raised.reason)) continue;
       return { ok: false, reason: `credit note for ${si.number}: ${raised.reason}` };
     }
