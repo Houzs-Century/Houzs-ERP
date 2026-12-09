@@ -124,7 +124,7 @@ export const TRANSFER_DOC_SHORT = {
   co:  'CO',
   cn:  'CN',
   cr:  'CR',
-  pco: 'Order',
+  pco: 'PCO',
   pcr: 'Receive',
   pct: 'Return',
 } as const;

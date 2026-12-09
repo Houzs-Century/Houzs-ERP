@@ -6,6 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { resolveWorkedOutSources, type WorkedOutDo, type WorkedOutLineInput } from '../src/scm/lib/do-line-worked-out-sources';
 import { computeVariantKey } from '../src/scm/shared';
+import type { SourceChain } from '../src/scm/lib/stock-source-chain';
 import { loadPackingDay } from '../src/scm/routes/trips';
 
 type Row = Record<string, unknown>;
@@ -95,11 +96,14 @@ function dayWorld(n: number) {
 const scoped = (sb: { from: (t: string) => { select: (c: string) => { eq: (c: string, v: unknown) => unknown } } }) =>
   () => sb.from('warehouse_rack_movements').select('source_doc_no, item_code, rack_label').eq('company_id', 1);
 
+const poChain = (po: string): SourceChain => ({ origin: { kind: 'PO', docNo: po, docId: null, label: null }, grn: null, via: [], qty: 1, state: 'allocated' });
+const chainsOf = (n: number) => new Map(Array.from({ length: n }, (_, i) => [`do-${i}-l2`, [poChain('HC-PO-2610-050')]] as const));
+
 describe('resolveWorkedOutSources', () => {
-  test('ledger trace, bound PO, picked rack, rack left from, GRN rack, and nothing -> empty', async () => {
+  test('ledger trace, chain PO, picked rack, rack left from, GRN rack, and nothing -> empty', async () => {
     const w = dayWorld(1);
     const { sb } = countingSb(w.tables);
-    const out = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never));
+    const out = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never), chainsOf(w.dos.length));
     const get = (k: number) => out.byLine.get(`do-0-l${k}`);
     expect(get(1)).toEqual({ source_pos: ['HC-PO-2609-229'], source_adj: false, racks: [], rack_suggested: false });
     expect(get(2)).toEqual({ source_pos: ['HC-PO-2610-050'], source_adj: false, racks: ['L3.2'], rack_suggested: false });
@@ -109,19 +113,34 @@ describe('resolveWorkedOutSources', () => {
     expect(out.lineWh.get('do-0-l2')).toBe('wh-1');
   });
 
-  test('the ledger trace wins over the bound PO', async () => {
+  test('the ledger trace wins over the chain PO', async () => {
     const w = dayWorld(1);
     w.tables.inventory_movements!.push({ source_doc_type: 'DO', movement_type: 'OUT', source_doc_id: 'do-0', item_code: 'PIL-1', variant_key: vk('ACCESSORY'), batch_no: 'HC-PO-LEDGER' });
     const { sb } = countingSb(w.tables);
-    const out = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never));
+    const out = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never), chainsOf(w.dos.length));
     expect(out.byLine.get('do-0-l2')!.source_pos).toEqual(['HC-PO-LEDGER']);
+  });
+
+  test('a PC Order batch on the stock-out is consignment, never a Source PO (2990-DO-2612-023)', async () => {
+    const w = dayWorld(1);
+    w.tables.inventory_movements!.push({ source_doc_type: 'DO', movement_type: 'OUT', source_doc_id: 'do-0', item_code: 'PIL-1', variant_key: vk('ACCESSORY'), batch_no: '2990-PCO-2612-001' });
+    const { sb } = countingSb(w.tables);
+    const out = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never), new Map());
+    expect(out.byLine.get('do-0-l2')!.source_pos).toEqual([]);
+  });
+
+  test('a line with no source chain names no PO, even though its SO line was bought on one', async () => {
+    const w = dayWorld(1);
+    const { sb } = countingSb(w.tables);
+    const out = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never), new Map());
+    expect(out.byLine.get('do-0-l2')!.source_pos).toEqual([]);
   });
 
   test("the rack-left read goes through the caller's company predicate", async () => {
     const w = dayWorld(1);
     w.tables.warehouse_rack_movements!.push({ id: 'wrm-x', source_doc_no: 'HC-DO-2611-000', movement_type: 'STOCK_OUT', item_code: 'NONE-1', rack_label: 'OTHER-CO', company_id: 2 });
     const { sb } = countingSb(w.tables);
-    const out = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never));
+    const out = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never), chainsOf(w.dos.length));
     expect(out.byLine.get('do-0-l5')!.racks).toEqual([]);
   });
 
@@ -129,16 +148,16 @@ describe('resolveWorkedOutSources', () => {
     const count = async (n: number) => {
       const w = dayWorld(n);
       const { sb, calls } = countingSb(w.tables);
-      const out = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never));
+      const out = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never), chainsOf(w.dos.length));
       expect(out.byLine.size).toBe(n * 5);
       expect(out.byLine.get(`do-${n - 1}-l2`)!.source_pos).toEqual(['HC-PO-2610-050']);
       return calls.length;
     };
     const one = await count(1);
     const forty = await count(40);
-    // Measured 2026-12-08 (PR #6374 adds one consignment-link read): 14 statements for 1 DO and 14 for 40 DOs / 200 lines.
+    // Measured 2026-12-09 (the bound-PO read is gone; chains come from the caller): 12 statements for 1 DO and 12 for 40 DOs / 200 lines.
     expect(forty).toBe(one);
-    expect(forty).toBe(14);
+    expect(forty).toBe(12);
   });
 });
 
@@ -161,6 +180,7 @@ describe('loadPackingDay — PO and Rack of lines with no dispatch stamp', () =>
         ? { v: 1, item_code: 'NONE-1', pos: [{ po: 'HC-PO-2609-229', qty: 1 }], racks: [{ rack_id: 'r-s', label: 'L16.1', qty: 1 }] }
         : null,
     }));
+    t.mfg_sales_order_items = t.mfg_sales_order_items!.map((r) => ({ ...r, company_id: 1, allocated_batch_no: 'HC-PO-2610-050', qty: 1 }));
     t.trips = []; t.trip_stops = []; t.mfg_sales_orders = [];
     t.lorries = []; t.drivers = []; t.helpers = [];
     return t;
@@ -190,9 +210,9 @@ describe('loadPackingDay — PO and Rack of lines with no dispatch stamp', () =>
     const forty = await load(40);
     expect(forty.day.dayDos).toHaveLength(40);
     expect(forty.day.dayDos.flatMap((d) => d.items)).toHaveLength(200);
-    // Measured 2026-12-08 (PR #6374): 25 statements for the whole 40-DO / 200-line day (14 of them the resolver), the same as for 5 DOs.
+    // Measured 2026-12-09: 28 statements for the whole 40-DO / 200-line day (12 of them the worked-out resolver, the rest the source chains and the day), the same as for 5 DOs.
     expect(forty.calls.length).toBe(five.calls.length);
-    expect(forty.calls.length).toBe(25);
+    expect(forty.calls.length).toBe(28);
   });
 });
 

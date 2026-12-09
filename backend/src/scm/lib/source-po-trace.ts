@@ -49,7 +49,7 @@
 
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import { isServiceLine } from '../shared/service-sku';
-import { DEAD_PO_STATUSES, resolveExpectedBatchBySoItem } from './dropship-batch';
+import { DEAD_PO_STATUSES } from './dropship-batch';
 import { chunkIn, UUID_CHUNK } from './paginate-all';
 import type { MrpResult } from '../routes/mrp';
 import { pgrestIn } from './pgrest-in-list';
@@ -497,7 +497,6 @@ export type HeaderUnionLine = {
   itemCode: string | null;
   itemGroup: string | null;
   variants: VariantAttrs | null;
-  fallbackPo?: string | null;
 };
 
 export function unionLineTraces(
@@ -516,8 +515,6 @@ export function unionLineTraces(
     if (trace && (trace.pos.length > 0 || trace.adjQty > 0)) {
       for (const po of trace.pos) cur.pos.add(po);
       if (trace.adjQty > 0) cur.adjBuckets.set(bKey, trace.adjQty);
-    } else if (l.fallbackPo) {
-      cur.pos.add(l.fallbackPo);
     }
   }
   const out = new Map<string, BucketTrace>();
@@ -551,26 +548,12 @@ export async function resolveDoHeaderSources(
       for (const r of (data ?? []) as DoLine[]) doLines.push(r);
     }
     const { byBucket } = await traceDoShipmentSources(sb, ids);
-    const unresolvedSoIds = doLines
-      .filter((l) => {
-        if (!l.item_code || !l.so_item_id) return false;
-        if (isServiceLine({ itemGroup: l.item_group ?? null, itemCode: l.item_code ?? null })) return false;
-        const vk = computeVariantKey(l.item_group ?? null, l.variants ?? null);
-        const t = byBucket.get(bucketKey(l.delivery_order_id, l.item_code, vk));
-        return !t || (t.pos.length === 0 && t.adjQty <= 0);
-      })
-      .map((l) => l.so_item_id as string);
-    let boundPoBySoItem = new Map<string, { poNumber: string | null }>();
-    if (unresolvedSoIds.length > 0) {
-      try { boundPoBySoItem = await resolveExpectedBatchBySoItem(sb, unresolvedSoIds, { onMultiPo: 'latest' }); } catch { }
-    }
     return unionLineTraces(byBucket, doLines.map((l) => ({
       docKey: l.delivery_order_id,
       bucketDoId: l.delivery_order_id,
       itemCode: l.item_code,
       itemGroup: l.item_group,
       variants: l.variants,
-      fallbackPo: l.so_item_id ? (boundPoBySoItem.get(l.so_item_id)?.poNumber ?? null) : null,
     })));
   } catch {
     return new Map();

@@ -163,6 +163,48 @@ pcOrderSold.get('/:id/sold', async (c) => {
   return c.json({ lines: [...byOrderLine.values()], soldTo: rows });
 });
 
+/** GET /purchase-consignment-orders/:id/assigned — the sales order lines each PC Order line's received goods
+ *  would go to before their DOs post: the receive "Assigned to" read over every live receive of the order. */
+pcOrderSold.get('/:id/assigned', async (c) => {
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const id = c.req.param('id');
+  if (!uuid.safeParse(id).success) return c.json({ error: 'invalid_id' }, 400);
+  const sb = c.get('supabase');
+  const { data: pco, error } = await scopeToCompanyId(sb.from('purchase_consignment_orders').select('id').eq('id', id), co.companyId).maybeSingle();
+  if (error) return c.json({ error: 'load_failed', message: error.message }, 500);
+  if (!pco) return c.json(NOT_THIS_COMPANY, 404);
+  const { data: rcvs, error: rcvError } = await scopeToCompanyId(
+    sb.from('purchase_consignment_receives').select('id, receive_number, status').eq('purchase_consignment_order_id', id), co.companyId);
+  if (rcvError) return c.json({ error: 'load_failed', message: rcvError.message }, 500);
+  const live = ((rcvs ?? []) as Array<{ id: string; receive_number: string | null; status: string | null }>)
+    .filter((r) => r.receive_number && (r.status ?? '').toUpperCase() !== 'CANCELLED');
+  if (live.length === 0) return c.json({ assigned: [] });
+  const { data: items, error: itemsError } = await scopeToCompanyId(
+    sb.from('purchase_consignment_receive_items').select('id, pc_receive_id, pc_order_item_id, item_code, item_group, variants')
+      .in('pc_receive_id', live.map((r) => r.id)), co.companyId);
+  if (itemsError) return c.json({ error: 'load_failed', message: itemsError.message }, 500);
+  const allLines = (items ?? []) as Array<ReceiveLineKey & { pc_receive_id: string; pc_order_item_id: string | null }>;
+  let mrp: Awaited<ReturnType<typeof sharedLiveMrp>['result']>;
+  try {
+    mrp = await sharedLiveMrp(sb, c.env.DB, co.companyId).result;
+  } catch (e) {
+    return c.json({ error: 'load_failed', message: `Could not work out stock assignment: ${e instanceof Error ? e.message : String(e)}` }, 500);
+  }
+  const orderLineOf = new Map(allLines.map((l) => [l.id, l.pc_order_item_id]));
+  const out: Array<{ pcOrderItemId: string; soDocNo: string; soItemId: string; qty: number }> = [];
+  for (const r of live) {
+    const lines = allLines.filter((l) => l.pc_receive_id === r.id);
+    if (lines.length === 0) continue;
+    const assigned = await pcReceiveAssignedSos(sb, co.companyId, mrp, { receiveNumber: r.receive_number as string, itemCodes: [...new Set(lines.map((l) => l.item_code))] });
+    for (const a of assignmentsByReceiveLine(lines, assigned)) {
+      const pcOrderItemId = orderLineOf.get(a.receiveItemId);
+      if (pcOrderItemId) out.push({ pcOrderItemId, soDocNo: a.soDocNo, soItemId: a.soItemId, qty: a.qty });
+    }
+  }
+  return c.json({ assigned: out });
+});
+
 async function sourceForDos(c: Ctx, doIds: string[]) {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return { status: 409 as const, body: co.refusal };
