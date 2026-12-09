@@ -46,7 +46,7 @@ export const SCM_SEGMENT_LABELS: Record<string, SegmentLabel> = {
   "sales-invoices": ["Sales Invoices", "Sales Invoice"],
   "delivery-returns": ["Delivery Returns", "Delivery Return"],
   "do-load": "Scan Delivery Order",
-  "driver-problems": "Driver Problems",
+  "driver-problems": "Delivery Problems",
   "delivery-to-invoice": "Delivery to Invoice",
   // Owner 2026-07-27 — the two amendment queues carry SHORT tab names so the
   // workspace strip stays scannable ("SO Amdt." / "PO Amdt."), and the two

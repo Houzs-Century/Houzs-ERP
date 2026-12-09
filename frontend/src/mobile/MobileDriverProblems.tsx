@@ -71,13 +71,13 @@ function ProblemCard({ p, canSettle, onOpenSo }: { p: DeliveryProblem; canSettle
         </div>
       )}
       {!canSettle && p.state !== "handled" && (
-        <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--mut)" }}>Deciding needs the Driver problems permission for your position.</div>
+        <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--mut)" }}>Deciding needs the Delivery problems permission for your position.</div>
       )}
     </div>
   );
 }
 
-/** Driver problems on a phone (owner 2026-12-08): the twin of
+/** Delivery problems on a phone (owner 2026-12-08): the twin of
  *  pages/scm-v2/DriverProblems.tsx, with the same list, words and decisions
  *  (use-problem-decisions.ts) as cards. Photos for a delivery marked without
  *  one are added on the desktop. */
@@ -94,7 +94,7 @@ export function MobileDriverProblems({ onBack, onOpenSo }: { onBack: () => void;
               <span className="chev">‹</span> Back
             </button>
             <div className="eyebrow">Logistics</div>
-            <div className="scr-title">Driver Problems</div>
+            <div className="scr-title">Delivery Problems</div>
           </div>
         </div>
         <div className="chips" style={{ marginTop: 11 }}>
@@ -120,7 +120,7 @@ export function MobileDriverProblems({ onBack, onOpenSo }: { onBack: () => void;
         {data?.problems.map((p) => <ProblemCard key={p.id} p={p} canSettle={data.canSettle} onOpenSo={onOpenSo} />)}
         {data && view === "open" && data.noPhoto.length > 0 && (
           <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 11, fontSize: 12, marginTop: 6, background: "var(--card)" }}>
-            {data.noPhoto.length} deliver{data.noPhoto.length === 1 ? "y is" : "ies are"} marked delivered without a photo, so not invoiced. Add the photos on the desktop Driver Problems page.
+            {data.noPhoto.length} deliver{data.noPhoto.length === 1 ? "y is" : "ies are"} marked delivered without a photo, so not invoiced. Add the photos on the desktop Delivery Problems page.
           </div>
         )}
       </div>
