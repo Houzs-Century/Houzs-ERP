@@ -352,6 +352,10 @@
     "kind": "scm",
     "area": "scm.transportation.drivers"
   },
+  "/scm/driver-problems": {
+    "kind": "scm",
+    "area": "scm.sales.delivery"
+  },
   "/scm/fabric-tracking": {
     "kind": "scm",
     "area": "scm.procurement.products"

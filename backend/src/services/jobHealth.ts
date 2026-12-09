@@ -64,6 +64,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "self-check": DAY,
   "supplier-price-apply": DAY,
   "deliver-due": DAY,
+  "delivery-invoice": DAY,
   "ai-usage-hub": DAY,
   "print-preview-sweep": DAY,
   "scan-so-distill": 7 * DAY,

@@ -21,7 +21,7 @@ import { companyCodeById } from './doc-no';
 import { docPrefixForCode } from './companyScope';
 import { mytDateOf } from './my-time';
 import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
-import { DO_ARRIVED_STATES } from '../shared/do-shipped-states';
+import { DO_ARRIVED_STATES, doCountsAsInvoiceable } from '../shared/do-shipped-states';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the SCM libs */
 type Db = any;
@@ -95,10 +95,7 @@ export async function runDeliveryInvoiceForOrder(
     .select('id, status, delivered_at, customer_delivered_date, pod_r2_key, pod_photo_keys')
     .eq('so_doc_no', p.docNo).eq('company_id', p.companyId);
   if (doErr) return { ok: false, status: 'read_failed', reason: `deliveries: ${doErr.message}` };
-  const dos = ((doRows ?? []) as DoRow[]).filter((d) => {
-    const s = String(d.status ?? '').toUpperCase();
-    return s !== 'CANCELLED' && s !== 'DRAFT';
-  });
+  const dos = ((doRows ?? []) as DoRow[]).filter((d) => doCountsAsInvoiceable(d.status));
   if (dos.length === 0) return { ok: true, status: 'nothing_new' };
   const doIds = dos.map((d) => d.id);
 
