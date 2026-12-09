@@ -124,6 +124,7 @@ import { deliveryDateSweep } from "./scm/lib/autocount-delivery-date-sweep";
 import { refreshAllMrpSnapshots } from "./scm/lib/mrp-snapshot";
 import { planningRefreshDue } from "./scm/lib/cron-cadence";
 import { deliverDueShippedOrders } from "./scm/lib/deliver-due-shipped";
+import { sweepDeliveryInvoices } from "./scm/lib/delivery-invoice-run";
 import { refreshProcurementOverviewSnapshots } from "./scm/routes/procurement-overview";
 import { amendmentMirror } from "./scm/routes/amendment-mirror";
 import { customerMirror } from "./scm/routes/customer-mirror";
@@ -889,6 +890,13 @@ export default {
         track("deliver-due", () => deliverDueShippedOrders(getSupabaseService(env), todayMyt(), null))
           .then((r) => console.log(`[cron deliver-due] scanned=${r.scanned} delivered=${r.delivered} skipped=${r.skipped}`))
           .catch((e) => console.error("[cron deliver-due]", e))
+      );
+      // Delivery-to-invoice catch-up (owner 2026-12-08): only companies whose
+      // flow runs; a no-op for every other.
+      ctx.waitUntil(
+        track("delivery-invoice", () => sweepDeliveryInvoices(getSupabaseService(env), todayMyt()))
+          .then((r) => console.log(`[cron delivery-invoice] companies=${r.companies} orders=${r.orders} invoiced=${r.invoiced.length} failed=${r.failed}`))
+          .catch((e) => console.error("[cron delivery-invoice]", e))
       );
       if (!isAutoCountSyncDisabled(env)) {
         ctx.waitUntil(

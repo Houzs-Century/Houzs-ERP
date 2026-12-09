@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryIssueDraftError, deliveryIssueSummary, issuesForRow, runKeysOf, serviceCaseHref, type DeliveryIssue } from './delivery-issue-queries';
+import { deliveryIssueDraftError, deliveryIssueSummary, issueAwaitsOperation, issuesForRow, runKeysOf, serviceCaseHref, type DeliveryIssue } from './delivery-issue-queries';
+import { DEFAULT_PROBLEM_REASONS } from './delivery-problem-queries';
 
 const issue = (p: Partial<DeliveryIssue>): DeliveryIssue => ({
   id: 'i', delivery_order_id: null, do_number: null, so_doc_no: null, source_type: null, source_id: null, leg: null,
@@ -8,11 +9,24 @@ const issue = (p: Partial<DeliveryIssue>): DeliveryIssue => ({
 
 describe('delivery issue logic', () => {
   it('a draft needs a problem, and Other needs a note', () => {
-    expect(deliveryIssueDraftError({ kinds: [], note: '', photos: [] })).toBe('Tick at least one problem.');
-    expect(deliveryIssueDraftError({ kinds: ['other'], note: ' ', photos: [] })).toMatch(/Other/);
-    expect(deliveryIssueDraftError({ kinds: ['damaged'], note: '', photos: [] })).toBeNull();
+    expect(deliveryIssueDraftError({ kinds: [], note: '', photos: [] }, null)).toBe('Tick at least one problem.');
+    expect(deliveryIssueDraftError({ kinds: ['other'], note: ' ', photos: [] }, null)).toMatch(/Other/);
+    expect(deliveryIssueDraftError({ kinds: ['damaged'], note: '', photos: [] }, null)).toBeNull();
+  });
+  it('a ticked reason from the company list that needs a note needs one', () => {
+    const reasons = [...DEFAULT_PROBLEM_REASONS, { code: 'lorry_broke', label: 'Lorry broke down', needsNote: true, active: true, sortOrder: 70 }];
+    expect(deliveryIssueDraftError({ kinds: ['not_delivered'], note: '', photos: [] }, reasons)).toBeNull();
+    expect(deliveryIssueDraftError({ kinds: ['lorry_broke'], note: ' ', photos: [] }, reasons)).toBe('Describe the problem when you tick "Lorry broke down".');
+    expect(deliveryIssueDraftError({ kinds: ['lorry_broke'], note: 'Jalan Ipoh', photos: [] }, reasons)).toBeNull();
+  });
+  it('waits for Operation only while a pressed Problem is undecided', () => {
+    expect(issueAwaitsOperation({ holds_invoice: true, resolution: null })).toBe(true);
+    expect(issueAwaitsOperation({ holds_invoice: true, resolution: 'counted' })).toBe(false);
+    expect(issueAwaitsOperation({ holds_invoice: false, resolution: null })).toBe(false);
+    expect(issueAwaitsOperation({})).toBe(false);
   });
   it('names the problems in words and links the case', () => {
+    expect(deliveryIssueSummary({ kinds: ['damaged', 'lorry_broke'], labels: ['Damaged', 'Lorry broke down'] })).toBe('Damaged, Lorry broke down');
     expect(deliveryIssueSummary({ kinds: ['damaged', 'customer_refused'] })).toBe('Damaged, Customer refused part');
     expect(serviceCaseHref({ assr_case_id: 77 })).toBe('/assr/77');
     expect(serviceCaseHref({ assr_case_id: null })).toBeNull();

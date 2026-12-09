@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ALLOWED_SLIP_MIMES } from "../vendor/scm/lib/slip";
-import { DELIVERY_ISSUE_KINDS, DELIVERY_ISSUE_MAX_PHOTOS, DELIVERY_ISSUE_NOTE_MAX, type DeliveryIssueKind } from "../vendor/scm/lib/delivery-issue-kinds";
+import { DELIVERY_ISSUE_KINDS, DELIVERY_ISSUE_MAX_PHOTOS, DELIVERY_ISSUE_NOTE_MAX } from "../vendor/scm/lib/delivery-issue-kinds";
+import { activeProblemReasons, type ProblemReasonView } from "../vendor/scm/lib/delivery-problem-queries";
 import {
-  createServiceCaseForIssue, deliveryIssueSummary, invalidateDeliveryIssues, SERVICE_CASE_CREATE_PERMS,
+  createServiceCaseForIssue, deliveryIssueSummary, invalidateDeliveryIssues, issueAwaitsOperation, SERVICE_CASE_CREATE_PERMS,
   useDoDeliveryIssues, useSoDeliveryIssues, type DeliveryIssue, type DeliveryIssueDraft,
 } from "../vendor/scm/lib/delivery-issue-queries";
 import { writeFailed } from "../vendor/scm/lib/mutation-error";
@@ -12,17 +13,25 @@ import { fmtDateTime } from "@2990s/shared";
 
 export const EMPTY_ISSUE_DRAFT: DeliveryIssueDraft = { kinds: [], note: "", photos: [] };
 
-export function DeliveryIssueForm({ value, onChange, disabled }: {
+/** The crew's problem form. `reasons`: the company's Problem list while the
+    delivery to invoice flow runs (its switched-on reasons are the choices);
+    null = the fixed "Delivered with issue" list. */
+export function DeliveryIssueForm({ value, onChange, disabled, reasons }: {
   value: DeliveryIssueDraft; onChange: (d: DeliveryIssueDraft) => void; disabled: boolean;
+  reasons: readonly ProblemReasonView[] | null;
 }) {
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const toggle = (k: DeliveryIssueKind) => onChange({
+  const toggle = (k: string) => onChange({
     ...value, kinds: value.kinds.includes(k) ? value.kinds.filter((x) => x !== k) : [...value.kinds, k],
   });
+  const choices = reasons
+    ? activeProblemReasons(reasons).map((r) => ({ value: r.code, label: r.label, needsNote: r.needsNote }))
+    : DELIVERY_ISSUE_KINDS.map((k) => ({ value: k.value as string, label: k.label as string, needsNote: k.value === "other" }));
+  const noteFor = choices.find((k) => k.needsNote && value.kinds.includes(k.value));
   return (
     <div data-testid="delivery-issue-form" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div className="fld-l">What is wrong? (tick all that apply)</div>
-      {DELIVERY_ISSUE_KINDS.map((k) => {
+      {choices.map((k) => {
         const on = value.kinds.includes(k.value);
         return (
           <label key={k.value} className="card" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", cursor: "pointer", border: on ? "1.5px solid var(--red)" : "1px solid var(--line-card)" }}>
@@ -36,10 +45,11 @@ export function DeliveryIssueForm({ value, onChange, disabled }: {
         disabled={disabled}
         maxLength={DELIVERY_ISSUE_NOTE_MAX}
         onChange={(e) => onChange({ ...value, note: e.target.value })}
-        placeholder={value.kinds.includes("other") ? "Describe the problem (required for Other)" : "Note for the office (optional)"}
+        placeholder={noteFor ? `Describe the problem (required for ${noteFor.label})` : "Note for the office (optional)"}
         rows={2}
         style={{ width: "100%", fontFamily: "inherit", fontSize: 12.5, borderRadius: 8, padding: 8, border: "1px solid var(--line)" }}
       />
+      {reasons && <div className="fld-l">Photos (optional)</div>}
       <label className="btn-ghost" style={{ display: "block", textAlign: "center", cursor: disabled ? "default" : "pointer" }}>
         {value.photos.length ? "Add another problem photo" : "Take problem photo"}
         <input
@@ -94,11 +104,12 @@ export function MobileDeliveryIssues({ issues, canCreateCase }: {
   return (
     <div data-testid="delivery-issues" className="card" style={{ padding: 12, marginBottom: 12, borderLeft: "3px solid var(--red)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-        <span className="badge b-red">Delivered with issue</span>
+        <span className="badge b-red">{issues.some((i) => i.holds_invoice === true) ? "Problem reported" : "Delivered with issue"}</span>
       </div>
       {issues.map((i) => (
         <div key={i.id} style={{ fontSize: 12.5, padding: "4px 0", borderTop: "1px solid var(--line-card)" }}>
           <div style={{ fontWeight: 700, color: "var(--ink)" }}>{deliveryIssueSummary(i)}</div>
+          {issueAwaitsOperation(i) && <div style={{ fontSize: 11, fontWeight: 700, color: "var(--red)" }}>Not delivered yet: waiting for Operation to decide</div>}
           {i.note && <div style={{ color: "var(--ink)", whiteSpace: "pre-wrap" }}>{i.note}</div>}
           <div style={{ fontSize: 11, color: "var(--mut)" }} className="tnum">
             {fmtDateTime(i.reported_at)}

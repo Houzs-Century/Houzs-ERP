@@ -22,14 +22,14 @@ import { notifyServiceCaseResponsible } from '../../services/assrNotify';
 import { JOB_SOURCE_TYPES } from '../routes/delivery-job-progress';
 import {
   DELIVERY_ISSUE_KINDS, DELIVERY_ISSUE_MAX_PHOTOS, DELIVERY_ISSUE_NOTE_MAX,
-  deliveryIssueKindLabel, type DeliveryIssueKind,
 } from '../shared/delivery-issue-kinds';
+import { loadProblemReasons, problemReasonLabel, type ProblemReason } from './delivery-problem-reasons';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
 export const DELIVERY_ISSUE_CATEGORY = 'Delivery issue';
 
-export type ParsedDeliveryIssue = { kinds: DeliveryIssueKind[]; note: string | null; photoKeys: unknown[] };
+export type ParsedDeliveryIssue = { kinds: string[]; note: string | null; photoKeys: unknown[] };
 
 /** Validates the crew's report. At least one kind; "Other" needs a note. */
 export function parseDeliveryIssueBody(body: unknown):
@@ -50,14 +50,30 @@ export function parseDeliveryIssueBody(body: unknown):
   return { ok: true, value: { kinds, note, photoKeys } };
 }
 
-/** The Service Case's complaint text. */
-export function deliveryIssueComplaint(where: string, kinds: readonly string[], note: string | null, reporter: string | null): string {
+/** The photo list of a report: the same cap whichever list the kinds come from. */
+export function parseIssuePhotoKeys(body: unknown): { ok: true; photoKeys: unknown[] } | { ok: false; error: string; reason: string } {
+  const b = (body && typeof body === 'object' ? body : {}) as { photoKeys?: unknown };
+  const photoKeys = Array.isArray(b.photoKeys) ? b.photoKeys : [];
+  if (photoKeys.length > DELIVERY_ISSUE_MAX_PHOTOS)
+    return { ok: false, error: 'too_many_photos', reason: `At most ${DELIVERY_ISSUE_MAX_PHOTOS} photos per report.` };
+  return { ok: true, photoKeys };
+}
+
+/** The Service Case's complaint text. `reasons` names the kinds (the
+ *  company's Problem list); `held` says the driver pressed Problem, so the
+ *  delivery is not counted as delivered yet. */
+export function deliveryIssueComplaint(
+  where: string, kinds: readonly string[], note: string | null, reporter: string | null,
+  reasons: readonly ProblemReason[], held: boolean,
+): string {
   const lines = [
     `Reported by the delivery crew${reporter ? ` (${reporter})` : ''} at proof of delivery, ${where}.`,
-    `Problem: ${kinds.map(deliveryIssueKindLabel).join(', ')}.`,
+    `Problem: ${kinds.map((k) => problemReasonLabel(k, reasons)).join(', ')}.`,
   ];
   if (note) lines.push(`Crew note: ${note}`);
-  lines.push('The delivery was recorded as delivered with this issue.');
+  lines.push(held
+    ? 'The driver pressed Problem: the delivery is not counted as delivered and the order is not invoiced until this case is completed or Operation counts it delivered.'
+    : 'The delivery was recorded as delivered with this issue.');
   return lines.join('\n');
 }
 
@@ -85,12 +101,20 @@ export type DeliveryIssueRow = {
   assr_no: string | null;
   reported_by: number | null;
   reported_at: string;
+  holds_invoice?: boolean | null;
+  resolution?: string | null;
+  resolved_at?: string | null;
+  /** The ticked reasons in the company's own words (listDeliveryIssues). */
+  labels?: string[];
 };
 
 
 type Res<T> = { data: T | null; error: { message: string } | null };
 
-export async function reportDeliveryIssue(c: Ctx, target: DeliveryIssueTarget, issue: ParsedDeliveryIssue):
+/** Save the report. `holdsInvoice`: the driver pressed Problem on a delivery
+ *  that has not arrived, with the delivery-to-invoice flow on, so the order's
+ *  invoice waits for Operation (delivery-problems.ts). */
+export async function reportDeliveryIssue(c: Ctx, target: DeliveryIssueTarget, issue: ParsedDeliveryIssue, holdsInvoice: boolean):
   Promise<{ ok: true; issue: DeliveryIssueRow } | { ok: false; status: 400 | 500; error: string; reason: string }> {
   const sb = c.get('supabase');
   const me = Number(c.get('houzsUser')?.id) || null;
@@ -113,6 +137,7 @@ export async function reportDeliveryIssue(c: Ctx, target: DeliveryIssueTarget, i
     note: issue.note,
     photo_keys: photoKeys,
     reported_by: me,
+    ...(holdsInvoice ? { holds_invoice: true } : {}),
   }).select('*').single()) as Res<DeliveryIssueRow>;
   if (insErr || !insertedRow) return { ok: false, status: 500, error: 'save_failed', reason: insErr ? insErr.message : 'The issue was not saved.' };
   return { ok: true, issue: insertedRow };
@@ -159,12 +184,18 @@ export async function createCaseForDeliveryIssue(
     } catch { }
   }
 
+  let reasons: readonly ProblemReason[] = [];
+  if (row.company_id != null) {
+    const loaded = await loadProblemReasons(sb, row.company_id);
+    if (loaded.ok) reasons = loaded.reasons;
+  }
+
   let assr: { id: number; assr_no: string };
   try {
     assr = await createAssrCase(c.env, {
       doc_no: caseDocNo,
       items: [],
-      complaint_issue: deliveryIssueComplaint(where, row.kinds, row.note, reporterName),
+      complaint_issue: deliveryIssueComplaint(where, row.kinds, row.note, reporterName, reasons, row.holds_invoice === true && row.resolution == null),
       issue_category: DELIVERY_ISSUE_CATEGORY,
       delivery_order: row.do_number,
       created_by: actorUserId ?? undefined,
@@ -259,5 +290,19 @@ export async function listDeliveryIssues(c: Ctx, f: DeliveryIssueFilter): Promis
     c,
   ).order('reported_at', { ascending: false }).limit(500)) as { data: DeliveryIssueRow[] | null; error: { message: string } | null };
   if (error) throw new Error(error.message);
-  return data ?? [];
+  return withReasonLabels(c.get('supabase'), data ?? []);
+}
+
+/** Each report's ticked codes in its company's words; a list that cannot be
+    read falls back to the built-in words, never fails the read. */
+export async function withReasonLabels(sb: Ctx['var']['supabase'], rows: DeliveryIssueRow[]): Promise<DeliveryIssueRow[]> {
+  const lists = new Map<number, readonly ProblemReason[]>();
+  for (const co of new Set(rows.map((r) => r.company_id).filter((x): x is number => x != null))) {
+    const read = await loadProblemReasons(sb, co);
+    lists.set(co, read.ok ? read.reasons : []);
+  }
+  return rows.map((r) => {
+    const reasons = r.company_id != null ? lists.get(r.company_id) ?? [] : [];
+    return { ...r, labels: (Array.isArray(r.kinds) ? r.kinds : []).map((k) => problemReasonLabel(k, reasons)) };
+  });
 }

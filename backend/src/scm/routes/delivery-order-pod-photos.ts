@@ -6,6 +6,7 @@ import { claimPodPhotos, doStopContext } from '../lib/pod-photo-claim';
 import { houzsUserIdOf } from '../lib/crew-stop-complete';
 import { appendDoPodPhotos } from '../lib/do-pod-photos';
 import { doHasArrived } from '../shared/do-shipped-states';
+import { runDeliveryInvoiceForDo } from '../lib/delivery-invoice-run';
 
 export const deliveryOrderPodPhotos = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryOrderPodPhotos.use('*', supabaseAuth);
@@ -33,6 +34,9 @@ deliveryOrderPodPhotos.post('/:id/pod-photos', async (c) => {
     const r = await appendDoPodPhotos(sb, c, id, co.companyId, claim.keys);
     if (!r.ok) return c.json({ error: 'too_many_photos', reason: r.reason }, 400);
     if (!r.found) return c.json(NOT_THIS_COMPANY, 404);
+    // A delivery that arrived without a photo counts once one is added
+    // (delivery-to-invoice flow, owner 2026-12-08). A no-op while it is off.
+    await runDeliveryInvoiceForDo(sb, id, null);
     return c.json({ deliveryOrder: { id, pod_photo_keys: r.keys }, added: r.added });
   } catch (e) {
     return c.json({ error: 'update_failed', reason: (e as Error).message }, 500);

@@ -754,6 +754,12 @@ export async function transitionStage(
     stage_target_days: row.stage_target_days,
     source_channel: sourceChannel,
   });
+  if (newStage === "completed" && row.stage !== "completed") {
+    // A driver's Problem waiting on this case now counts as delivered and its
+    // order's invoice follows (owner 2026-12-08). Never throws.
+    const { onServiceCaseCompleted } = await import("../scm/lib/delivery-problem-actions");
+    await onServiceCaseCompleted(env, id);
+  }
   return true;
 }
 

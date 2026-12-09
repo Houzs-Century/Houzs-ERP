@@ -54,6 +54,7 @@ import { pickRackPlacements, type RackPlacementRow } from '../lib/doc-rack-sync'
 import { loadIncomingLines, subtractOutstanding, allocateExpectedBatches } from '../lib/do-live-allocator';
 import { loadCommittedShipments } from '../lib/committed-shipments';
 import { syncSoDeliveredFromDo } from '../lib/so-delivery-sync';
+import { runDeliveryInvoiceBestEffort } from '../lib/delivery-invoice-run';
 import { findOverDeliveredSoItems, findOverDeliveredUnlinkedItems } from '../lib/do-over-delivery';
 import { findUnlinkedSoLines, unlinkedSoLinesResponse, itemCodeKey } from '../lib/do-unlinked-so-lines';
 import { findNotReadySoLines, itemsNotReadyResponse } from '../lib/do-not-ready-lines';
@@ -3666,6 +3667,8 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
     const { data: doRow } = await sb.from('delivery_orders').select('so_doc_no').eq('id', id).maybeSingle();
     await syncSoDeliveredFromDo(sb, [(doRow as { so_doc_no?: string } | null)?.so_doc_no], user.id);
     await maybeSendPodDeliveredWhatsApp(c, id);
+    // The order's invoice under the delivery-to-invoice flow; a no-op while off.
+    await runDeliveryInvoiceBestEffort(sb, { docNo: (doRow as { so_doc_no?: string } | null)?.so_doc_no, companyId: scopeCompanyId, actorId: null });
   }
 
   if (toStatus === 'CANCELLED') {

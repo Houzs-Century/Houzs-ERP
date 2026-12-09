@@ -1,0 +1,159 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const loadDeliveryInvoiceFlow = vi.fn();
+vi.mock('./delivery-invoice-settings', () => ({ loadDeliveryInvoiceFlow: (...a: unknown[]) => loadDeliveryInvoiceFlow(...a) }));
+const doLineRemaining = vi.fn();
+vi.mock('./do-line-remaining', () => ({ doLineRemaining: (...a: unknown[]) => doLineRemaining(...a) }));
+const createSalesInvoiceFromDoLines = vi.fn();
+vi.mock('./si-from-do', () => ({ createSalesInvoiceFromDoLines: (...a: unknown[]) => createSalesInvoiceFromDoLines(...a) }));
+vi.mock('./doc-no', () => ({ companyCodeById: async () => '2990' }));
+
+import { holdStateOf, runDeliveryInvoiceForOrder, sweepDeliveryInvoices } from './delivery-invoice-run';
+import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
+
+type Q = { table: string; filters: Array<[string, string, unknown]> };
+
+function fakeSb(rows: Record<string, unknown>) {
+  const queries: Q[] = [];
+  return {
+    queries,
+    from(table: string) {
+      const q: Q = { table, filters: [] };
+      queries.push(q);
+      const b: Record<string, unknown> = {};
+      const keep = (name: string) => (...args: unknown[]) => { if (['eq', 'neq', 'in', 'gte'].includes(name)) q.filters.push([name, String(args[0]), args[1]]); return b; };
+      for (const m of ['select', 'eq', 'neq', 'in', 'gte', 'order', 'limit']) b[m] = keep(m);
+      const answer = () => ({ data: rows[table] ?? null, error: null });
+      b.maybeSingle = async () => answer();
+      b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(answer()).then(res, rej);
+      return b;
+    },
+  };
+}
+
+const ON = { ok: true, settings: { enabled: true, fromDate: '2026-12-15' } };
+const order = (over: Record<string, unknown> = {}) => ({
+  mfg_sales_orders: { doc_no: '2990-SO-2612-001' },
+  mfg_sales_order_items: [
+    { id: 'so-a', qty: 1, total_sen: 100000, cancelled: false },
+    { id: 'so-gift', qty: 1, total_sen: 0, cancelled: false },
+  ],
+  delivery_orders: [
+    { id: 'do-1', status: 'DELIVERED', delivered_at: '2026-12-18T03:00:00Z', customer_delivered_date: '2026-12-18', pod_r2_key: 'p/1.jpg', pod_photo_keys: ['p/1.jpg'] },
+  ],
+  delivery_order_items: [{ id: 'di-a', delivery_order_id: 'do-1', so_item_id: 'so-a', qty: 1 }],
+  delivery_return_items: [],
+  delivery_issues: [],
+  sales_invoices: [],
+  ...over,
+});
+const remaining = (lines: Array<{ doItemId: string; deliveryOrderId: string; remaining: number }>) => ({ ok: true, lines: new Map(lines.map((l) => [l.doItemId, l])) });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  loadDeliveryInvoiceFlow.mockResolvedValue(ON);
+  doLineRemaining.mockResolvedValue(remaining([{ doItemId: 'di-a', deliveryOrderId: 'do-1', remaining: 1 }]));
+  createSalesInvoiceFromDoLines.mockResolvedValue({ ok: true, status: 201, body: { id: 'si-1', invoiceNumber: '2990-SI-2612-010', revenue: { posted: true, status: 'posted' } } });
+});
+
+describe('holdStateOf', () => {
+  it('holds while any Problem is unsettled, and reads the latest settling', () => {
+    expect(holdStateOf([{ delivery_order_id: 'd', holds_invoice: true, resolution: null, resolved_at: null }]))
+      .toEqual({ openHold: true, settledBy: null, settledDay: null });
+    expect(holdStateOf([
+      { delivery_order_id: 'd', holds_invoice: true, resolution: 'counted', resolved_at: '2026-12-18T01:00:00Z' },
+      { delivery_order_id: 'd', holds_invoice: true, resolution: 'case_closed', resolved_at: '2026-12-21T17:00:00Z' },
+      { delivery_order_id: 'd', holds_invoice: false, resolution: null, resolved_at: null },
+    ])).toEqual({ openHold: false, settledBy: 'case_closed', settledDay: '2026-12-22' });
+  });
+});
+
+describe('runDeliveryInvoiceForOrder', () => {
+  it('does nothing while the switch is off', async () => {
+    loadDeliveryInvoiceFlow.mockResolvedValue({ ok: true, settings: { enabled: false, fromDate: null } });
+    const sb = fakeSb(order());
+    expect(await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toEqual({ ok: true, status: 'flow_off' });
+    expect(sb.queries).toHaveLength(0);
+  });
+
+  it('invoices the order once every priced line is delivered with a photo; the RM 0 gift does not hold it', async () => {
+    const sb = fakeSb(order());
+    const r = await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null });
+    expect(r).toEqual({ ok: true, status: 'invoiced', invoiceNumber: '2990-SI-2612-010', invoiceDate: '2026-12-18', doIds: ['do-1'], lines: 1, revenue: 'posted' });
+    expect(createSalesInvoiceFromDoLines).toHaveBeenCalledWith(sb, expect.objectContaining({
+      companyId: 2, picks: [{ doItemId: 'di-a', qty: 1 }], asDraft: false, createdBy: SCM_SYSTEM_STAFF_ID, invoiceDate: '2026-12-18',
+    }));
+    for (const q of sb.queries) expect(q.filters).toContainEqual(['eq', 'company_id', 2]);
+  });
+
+  it('waits while a delivery has no photo', async () => {
+    const sb = fakeSb(order({ delivery_orders: [{ id: 'do-1', status: 'DELIVERED', delivered_at: '2026-12-18T03:00:00Z', customer_delivered_date: '2026-12-18', pod_r2_key: null, pod_photo_keys: [] }] }));
+    expect(await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toEqual({ ok: true, status: 'nothing_new' });
+    expect(createSalesInvoiceFromDoLines).not.toHaveBeenCalled();
+  });
+
+  it('holds an order whose driver pressed Problem until Operation settles it', async () => {
+    const sb = fakeSb(order({ delivery_issues: [{ delivery_order_id: 'do-1', holds_invoice: true, resolution: null, resolved_at: null }] }));
+    expect(await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toEqual({ ok: true, status: 'held' });
+    expect(createSalesInvoiceFromDoLines).not.toHaveBeenCalled();
+  });
+
+  it('dates a delivery settled by its service case on the day the case was completed', async () => {
+    const sb = fakeSb(order({
+      delivery_orders: [{ id: 'do-1', status: 'DELIVERED', delivered_at: '2026-12-18T03:00:00Z', customer_delivered_date: '2026-12-18', pod_r2_key: null, pod_photo_keys: null }],
+      delivery_issues: [{ delivery_order_id: 'do-1', holds_invoice: true, resolution: 'case_closed', resolved_at: '2026-12-23T02:00:00Z' }],
+    }));
+    const r = await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null });
+    expect(r).toMatchObject({ ok: true, status: 'invoiced', invoiceDate: '2026-12-23' });
+  });
+
+  it('leaves an order delivered before the start day alone', async () => {
+    const sb = fakeSb(order({ delivery_orders: [{ id: 'do-1', status: 'DELIVERED', delivered_at: '2026-12-10T03:00:00Z', customer_delivered_date: '2026-12-10', pod_r2_key: 'p/1.jpg', pod_photo_keys: ['p/1.jpg'] }] }));
+    expect(await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toEqual({ ok: true, status: 'flow_off' });
+  });
+
+  it('waits for the rest of the order', async () => {
+    const sb = fakeSb(order({ mfg_sales_order_items: [{ id: 'so-a', qty: 1, total_sen: 100000, cancelled: false }, { id: 'so-b', qty: 2, total_sen: 50000, cancelled: false }] }));
+    expect(await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toEqual({ ok: true, status: 'not_all_delivered' });
+  });
+
+  it('does not raise a second, RM 0 invoice for a gift sent after the order was invoiced', async () => {
+    const sb = fakeSb(order({
+      delivery_orders: [
+        { id: 'do-1', status: 'DELIVERED', delivered_at: '2026-12-18T03:00:00Z', customer_delivered_date: '2026-12-18', pod_r2_key: 'p/1.jpg', pod_photo_keys: ['p/1.jpg'] },
+        { id: 'do-2', status: 'DELIVERED', delivered_at: '2026-12-19T03:00:00Z', customer_delivered_date: '2026-12-19', pod_r2_key: 'p/2.jpg', pod_photo_keys: ['p/2.jpg'] },
+      ],
+      delivery_order_items: [
+        { id: 'di-a', delivery_order_id: 'do-1', so_item_id: 'so-a', qty: 1 },
+        { id: 'di-g', delivery_order_id: 'do-2', so_item_id: 'so-gift', qty: 1 },
+      ],
+      sales_invoices: [{ status: 'POSTED' }],
+    }));
+    doLineRemaining.mockResolvedValue(remaining([{ doItemId: 'di-g', deliveryOrderId: 'do-2', remaining: 1 }]));
+    expect(await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toEqual({ ok: true, status: 'free_only' });
+    expect(createSalesInvoiceFromDoLines).not.toHaveBeenCalled();
+  });
+
+  it('says why when the invoice is refused', async () => {
+    createSalesInvoiceFromDoLines.mockResolvedValue({ ok: false, status: 409, body: { error: 'month_locked' } });
+    const sb = fakeSb(order());
+    expect(await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toEqual({ ok: false, status: 'refused', reason: 'month_locked' });
+  });
+});
+
+describe('sweepDeliveryInvoices', () => {
+  it('runs only companies whose start day has come, once per order', async () => {
+    const sb = fakeSb({
+      ...order(),
+      acc_company_settings: [
+        { company_id: 2, delivery_invoice_flow_enabled: true, delivery_invoice_flow_from: '2026-12-15' },
+        { company_id: 3, delivery_invoice_flow_enabled: true, delivery_invoice_flow_from: '2027-01-01' },
+      ],
+      delivery_orders: [
+        { id: 'do-1', so_doc_no: '2990-SO-2612-001', status: 'DELIVERED', delivered_at: '2026-12-18T03:00:00Z', customer_delivered_date: '2026-12-18', pod_r2_key: 'p/1.jpg', pod_photo_keys: ['p/1.jpg'] },
+      ],
+    });
+    const out = await sweepDeliveryInvoices(sb, '2026-12-20');
+    expect(out).toEqual({ companies: 1, orders: 1, invoiced: ['2990-SI-2612-010'], failed: 0 });
+  });
+});

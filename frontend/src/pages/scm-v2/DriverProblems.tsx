@@ -1,0 +1,118 @@
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { fmtDate, fmtDateTime } from '@2990s/shared';
+import { PageHeader } from '../../components/Layout';
+import { DoPodUpload } from '../../components/scm-v2/DoPodUpload';
+import {
+  problemChip, problemOutcome, useDeliveryProblems, type DeliveryProblem, type NoPhotoDelivery,
+} from '../../vendor/scm/lib/delivery-problem-queries';
+import { useProblemDecisions } from './use-problem-decisions';
+import { cn } from '../../lib/utils';
+import { Chip, primaryBtn, secondaryBtn } from './fleet/ui';
+
+type View = 'open' | 'done';
+
+/** Operation's list of the drivers' Problem reports (owner 2026-12-08): each
+    is decided here: count as delivered, open a service case, or reschedule. */
+export const DriverProblems = () => {
+  const [params, setParams] = useSearchParams();
+  const view: View = params.get('view') === 'done' ? 'done' : 'open';
+  const list = useDeliveryProblems(view);
+  const data = list.data;
+  return (
+    <div className="space-y-4">
+      <PageHeader eyebrow="Transportation" title="Driver problems"
+        description="Deliveries a driver could not complete, and complaints reported after delivery. A delivery with a Problem is not invoiced until it is decided here." />
+      <div role="tablist" aria-label="Driver problems" className="flex gap-1 border-b border-border">
+        {(['open', 'done'] as const).map((v) => (
+          <button key={v} type="button" role="tab" aria-selected={v === view}
+            onClick={() => setParams((p) => { p.set('view', v); return p; }, { replace: true })}
+            className={cn('-mb-px border-b-2 px-4 py-2.5 text-[13px] font-semibold', v === view ? 'border-primary text-primary' : 'border-transparent text-ink-muted hover:text-ink')}>
+            {v === 'open' ? 'To decide' : 'Decided'}
+          </button>
+        ))}
+      </div>
+      {data && !data.flow.enabled && (
+        <p className="rounded-lg bg-surface-2 px-3 py-2 text-[12.5px] text-ink-secondary">
+          The delivery to invoice flow is off, so nothing here raises a sales invoice. Finance switches it on in Coverage &amp; Fleet, Problem reasons.
+        </p>
+      )}
+      {list.isError && <p className="text-[13px] text-[color:var(--hz-dk-err,#8a2c2c)]">The reports could not be loaded.</p>}
+      {list.isLoading && <p className="text-[13px] text-ink-muted">Loading reports...</p>}
+      {data && data.problems.length === 0 && (
+        <p className="text-[13px] text-ink-muted">{view === 'open' ? 'Nothing to decide.' : 'No decided reports yet.'}</p>
+      )}
+      {data && (
+        <div className="space-y-2">
+          {data.problems.map((p) => <ProblemRow key={p.id} p={p} canSettle={data.canSettle} />)}
+        </div>
+      )}
+      {data && view === 'open' && data.noPhoto.length > 0 && <NoPhotoList rows={data.noPhoto} />}
+    </div>
+  );
+};
+
+function ProblemRow({ p, canSettle }: { p: DeliveryProblem; canSettle: boolean }) {
+  const { can, busy, openingCase, doLabel, countDelivered, openCase, reschedule } = useProblemDecisions(p, canSettle);
+  const chip = problemChip(p);
+
+  return (
+    <div data-testid="driver-problem" className="rounded-xl border border-border bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 text-[13px]">
+        {p.doId ? <Link to={`/scm/delivery-orders/${p.doId}`} className="font-semibold text-primary">{doLabel}</Link> : <span className="font-semibold">{doLabel}</span>}
+        <Chip tone={chip.tone}>{chip.text}</Chip>
+        {p.soDocNo && <Link to={`/scm/sales-orders/${encodeURIComponent(p.soDocNo)}`} className="text-ink-secondary underline">{p.soDocNo}</Link>}
+        {p.customer && <span className="text-ink-secondary">{p.customer}</span>}
+      </div>
+      <div className="mt-1 text-[13.5px] font-semibold text-ink">{p.labels.join(', ')}</div>
+      {p.note && <div className="whitespace-pre-wrap text-[13px] text-ink">{p.note}</div>}
+      <div className="mt-1 text-[12px] text-ink-muted">
+        {fmtDateTime(p.reportedAt)}
+        {p.reportedBy ? ` by ${p.reportedBy}` : ''}
+        {p.photoCount ? ` · ${p.photoCount} photo${p.photoCount === 1 ? '' : 's'}` : ''}
+        {p.caseId !== null && <> · <Link to={`/assr/${p.caseId}`} className="underline">Service case {p.caseNo ?? p.caseId}</Link>{p.caseStage ? ` (${p.caseStage})` : ''}</>}
+      </div>
+      <div className="mt-1 text-[12.5px] text-ink-secondary">
+        {problemOutcome(p)}
+        {p.resolvedAt ? ` · ${fmtDateTime(p.resolvedAt)}` : ''}
+        {p.resolvedBy ? ` by ${p.resolvedBy}` : ''}
+      </div>
+      {(can.count || can.openCase || can.reschedule) && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {can.count && <button type="button" className={primaryBtn} disabled={busy} onClick={() => { void countDelivered(); }}>{p.holdsInvoice ? 'Count as delivered' : 'Mark handled'}</button>}
+          {can.openCase && <button type="button" className={secondaryBtn} disabled={busy} onClick={openCase}>{openingCase ? 'Opening...' : 'Open service case'}</button>}
+          {can.reschedule && <button type="button" className={secondaryBtn} disabled={busy} onClick={() => { void reschedule(); }}>Reschedule</button>}
+        </div>
+      )}
+      {!canSettle && p.state !== 'handled' && (
+        <p className="mt-2 text-[12px] text-ink-muted">Deciding needs the Driver problems permission for your position.</p>
+      )}
+    </div>
+  );
+}
+
+function NoPhotoList({ rows }: { rows: NoPhotoDelivery[] }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  return (
+    <section className="space-y-2">
+      <h2 className="text-[14px] font-semibold text-ink">Delivered without a photo</h2>
+      <p className="text-[12.5px] text-ink-muted">These are marked delivered but have no photo, so their orders are not invoiced. Add a photo and the invoice follows.</p>
+      {rows.map((d) => (
+        <div key={d.doId} data-testid="no-photo-delivery" className="rounded-xl border border-border bg-surface px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            <Link to={`/scm/delivery-orders/${d.doId}`} className="font-semibold text-primary">{d.doNumber ?? 'Delivery order'}</Link>
+            {d.soDocNo && <span className="text-ink-secondary">{d.soDocNo}</span>}
+            {d.customer && <span className="text-ink-secondary">{d.customer}</span>}
+            {d.deliveredDay && <span className="text-ink-muted">delivered {fmtDate(d.deliveredDay)}</span>}
+            <button type="button" className={cn(secondaryBtn, 'ml-auto')} onClick={() => setOpenId(openId === d.doId ? null : d.doId)}>
+              {openId === d.doId ? 'Close' : 'Add photos'}
+            </button>
+          </div>
+          {openId === d.doId && <DoPodUpload h={{ id: d.doId, do_number: d.doNumber, status: 'DELIVERED', delivered_at: d.deliveredDay, pod_r2_key: null, pod_photo_keys: [] }} />}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+export default DriverProblems;

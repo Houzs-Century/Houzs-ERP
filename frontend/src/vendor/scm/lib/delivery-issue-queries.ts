@@ -1,7 +1,8 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { uploadSlipFull } from './slip';
-import { deliveryIssueKindLabel, type DeliveryIssueKind } from './delivery-issue-kinds';
+import { deliveryIssueKindLabel } from './delivery-issue-kinds';
+import type { ProblemReasonView } from './delivery-problem-queries';
 import type { JobRef } from './delivery-job';
 import { api } from '../../../api/client';
 
@@ -20,9 +21,12 @@ export type DeliveryIssue = {
   assr_no: string | null;
   reported_by: number | null;
   reported_at: string;
+  holds_invoice?: boolean | null;
+  resolution?: string | null;
+  labels?: string[];
 };
 
-export type DeliveryIssueDraft = { kinds: DeliveryIssueKind[]; note: string; photos: File[] };
+export type DeliveryIssueDraft = { kinds: string[]; note: string; photos: File[] };
 
 export const DELIVERY_ISSUES_KEY = ['delivery-issues'] as const;
 
@@ -31,16 +35,27 @@ export function invalidateDeliveryIssues(qc: QueryClient) {
   return qc.invalidateQueries({ queryKey: DELIVERY_ISSUES_KEY });
 }
 
-/** What is wrong with the draft, in the crew's words; null when it can be sent. */
-export function deliveryIssueDraftError(d: DeliveryIssueDraft): string | null {
+/** What is wrong with the draft, in the crew's words; null when it can be sent.
+    `reasons`: the company's Problem list while the delivery to invoice flow
+    runs (a ticked reason that needs a note needs one); null = the fixed list. */
+export function deliveryIssueDraftError(d: DeliveryIssueDraft, reasons: readonly ProblemReasonView[] | null): string | null {
   if (!d.kinds.length) return 'Tick at least one problem.';
+  if (reasons) {
+    const needing = reasons.find((r) => r.needsNote && d.kinds.includes(r.code));
+    return needing && !d.note.trim() ? `Describe the problem when you tick "${needing.label}".` : null;
+  }
   if (d.kinds.includes('other') && !d.note.trim()) return 'Describe the problem when you tick "Other".';
   return null;
 }
 
-export function deliveryIssueSummary(i: Pick<DeliveryIssue, 'kinds'>): string {
-  return i.kinds.map(deliveryIssueKindLabel).join(', ');
+/** The ticked reasons in words: the server's labels (the company's own list), else the fixed list. */
+export function deliveryIssueSummary(i: Pick<DeliveryIssue, 'kinds' | 'labels'>): string {
+  return i.labels?.length ? i.labels.join(', ') : i.kinds.map(deliveryIssueKindLabel).join(', ');
 }
+
+/** A Problem the driver pressed that Operation has not decided yet. */
+export const issueAwaitsOperation = (i: Pick<DeliveryIssue, 'holds_invoice' | 'resolution'>): boolean =>
+  i.holds_invoice === true && (i.resolution ?? null) === null;
 
 /** The Service Cases page, opened on the case. */
 export function serviceCaseHref(i: Pick<DeliveryIssue, 'assr_case_id'>): string | null {
@@ -61,8 +76,8 @@ export function createServiceCaseForIssue(issueId: string): Promise<{ id: number
   return api.post<{ id: number; assr_no: string }>('/api/assr', { delivery_issue_id: issueId });
 }
 
-async function send(path: string, d: DeliveryIssueDraft): Promise<DeliveryIssue> {
-  const err = deliveryIssueDraftError(d);
+async function send(path: string, d: DeliveryIssueDraft, reasons: readonly ProblemReasonView[] | null): Promise<DeliveryIssue> {
+  const err = deliveryIssueDraftError(d, reasons);
   if (err) throw new Error(err);
   const photoKeys: string[] = [];
   for (const f of d.photos) photoKeys.push((await uploadSlipFull({ file: f })).r2Key);
@@ -73,13 +88,13 @@ async function send(path: string, d: DeliveryIssueDraft): Promise<DeliveryIssue>
   return r.issue;
 }
 
-/** Report on a delivery order (its number or id). */
-export const reportDoDeliveryIssue = (doRef: string, d: DeliveryIssueDraft) =>
-  send(`/delivery-orders-mfg/${encodeURIComponent(doRef)}/delivery-issue`, d);
+/** Report on a delivery order (its number or id). `reasons` as deliveryIssueDraftError. */
+export const reportDoDeliveryIssue = (doRef: string, d: DeliveryIssueDraft, reasons: readonly ProblemReasonView[] | null) =>
+  send(`/delivery-orders-mfg/${encodeURIComponent(doRef)}/delivery-issue`, d, reasons);
 
 /** Report on a non-DO run-sheet job (setup / dismantle / service leg / DP job). */
 export const reportJobDeliveryIssue = (job: JobRef, d: DeliveryIssueDraft) =>
-  send(`/delivery-jobs/${job.sourceType}/${encodeURIComponent(job.sourceId)}/${encodeURIComponent(job.leg)}/issue`, d);
+  send(`/delivery-jobs/${job.sourceType}/${encodeURIComponent(job.sourceId)}/${encodeURIComponent(job.leg)}/issue`, d, null);
 
 export function useDoDeliveryIssues(doId: string | null | undefined) {
   return useQuery({
