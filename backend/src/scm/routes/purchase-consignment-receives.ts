@@ -3,7 +3,8 @@ import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
-import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS } from '../lib/consignment-audit';
+import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS, CONSIGNMENT_AUDIT_NOTE } from '../lib/consignment-audit';
+import { pcReceiveCancelBlocker, pcReceiveCancelReason } from '../lib/pc-receive-cancel-guard';
 import type { Env, Variables } from '../env';
 import { qtyCapRefusal } from '../lib/qty-cap';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
@@ -886,11 +887,42 @@ purchaseConsignmentReceives.patch('/:id/post', async (c) => {
   return c.json({ receive: data, ...(res.recountError ? { recountError: res.recountError } : {}), ...(res.movementErrors?.length ? { movementErrors: res.movementErrors } : {}) });
 });
 
+async function pcReceiveCancelRefusal(
+  sb: Parameters<typeof pcReceiveHasDownstream>[0], id: string, receiveNo: string, companyId: number,
+): Promise<{ body: { error: string; message: string }; status: 409 | 503 } | null> {
+  const childLock = await pcReceiveHasDownstream(sb, id);
+  if (childLock) return { body: childLock, status: 409 };
+  const billedOrSold = await pcReceiveCancelBlocker(sb, id, companyId);
+  if (billedOrSold) return { body: billedOrSold, status: 409 };
+  const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['PC_RECEIVE', 'STOCK_TRANSFER'], docId: id, docNo: receiveNo, companyId });
+  if (moved) return moved;
+  return null;
+}
+
+export const pcReceiveCancelCheckHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
+  const id = c.req.param('id') ?? '';
+  const sb = c.get('supabase');
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const { data: cur, error: readErr } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
+    .select('id, status, receive_number').eq('id', id), co.companyId).maybeSingle();
+  if (readErr) return c.json({ error: 'load_failed', reason: readErr.message }, 500);
+  if (!cur) return c.json(NOT_THIS_COMPANY, 404);
+  const head = cur as { status: string; receive_number: string };
+  if (head.status === 'CANCELLED') return c.json({ ok: false, error: 'already_cancelled', message: 'This PC Receive is already cancelled.' });
+  const blocked = await pcReceiveCancelRefusal(sb, id, head.receive_number, co.companyId);
+  if (blocked) return c.json({ ok: false, ...blocked.body });
+  return c.json({ ok: true });
+};
+purchaseConsignmentReceives.get('/:id/cancel-check', pcReceiveCancelCheckHandler);
+
 export const cancelPurchaseConsignmentReceiveHandler = async (c: any) => {
   const id = c.req.param('id');
   const sb = c.get('supabase');
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
+  let body: { cancel_reason?: unknown; reason?: unknown } | null = null;
+  try { body = (await c.req.json()) as typeof body; } catch { body = null; }
 
   const { data: cur, error: readErr } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
     .select('id, status, receive_number')
@@ -902,16 +934,18 @@ export const cancelPurchaseConsignmentReceiveHandler = async (c: any) => {
     const { data } = await scopeToCompanyId(sb.from('purchase_consignment_receives').select(HEADER).eq('id', id), co.companyId).maybeSingle();
     return c.json({ receive: data ?? { id, status: 'CANCELLED' } });
   }
+  const reason = pcReceiveCancelReason(body);
+  if (!reason) return c.json({ error: 'reason_required', message: 'Specify why this PC Receive is cancelled.' }, 400);
 
-  const childLock = await pcReceiveHasDownstream(sb, id);
-  if (childLock) return c.json(childLock, 409);
-  const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['PC_RECEIVE', 'STOCK_TRANSFER'], docId: id, docNo: head.receive_number, companyId: co.companyId });
-  if (moved) return c.json(moved.body, moved.status);
+  const blocked = await pcReceiveCancelRefusal(sb, id, head.receive_number, co.companyId);
+  if (blocked) return c.json(blocked.body, blocked.status);
 
-  const { data: lines } = await sb.from('purchase_consignment_receive_items')
+  const { data: lines, error: linesErr } = await sb.from('purchase_consignment_receive_items')
     .select('pc_order_item_id')
     .eq('pc_receive_id', id);
+  if (linesErr) return c.json({ error: 'load_failed', reason: linesErr.message }, 500);
   const lineList = (lines ?? []) as Array<{ pc_order_item_id: string | null }>;
+  const statusBefore = head.status;
 
   const { data: updRow, error: updErr } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
     .update({ status: 'CANCELLED', updated_at: new Date().toISOString() })
@@ -922,16 +956,28 @@ export const cancelPurchaseConsignmentReceiveHandler = async (c: any) => {
     return c.json({ receive: data ?? { id, status: 'CANCELLED' } });
   }
 
-  try {
-    await recomputePcoReceived(sb, lineList.map((it) => it.pc_order_item_id));
-  } catch { }
+  const performedBy = c.get('user')?.id ?? null;
+  let reversalErrors: string[];
+  try { reversalErrors = await resyncReceiveInventory(sb, id, performedBy); }
+  catch (e) { reversalErrors = [e instanceof Error ? e.message : 'stock reversal threw']; }
+  if (reversalErrors.length > 0) {
+    await scopeToCompanyId(sb.from('purchase_consignment_receives')
+      .update({ status: statusBefore, updated_at: new Date().toISOString() }).eq('id', id), co.companyId);
+    let restoreErrors: string[];
+    try { restoreErrors = await resyncReceiveInventory(sb, id, performedBy); }
+    catch (e) { restoreErrors = [e instanceof Error ? e.message : 'stock restore threw']; }
+    return c.json({
+      error: 'cancel_reversal_failed',
+      message: `The stock of this PC Receive could not be reversed, so it was NOT cancelled: ${reversalErrors.join('; ')}`,
+      ...(restoreErrors.length ? { restoreErrors } : {}),
+    }, 500);
+  }
 
-  try {
-    await resyncReceiveInventory(sb, id, c.get('user')?.id ?? null);
-  } catch (e) { /* eslint-disable-next-line no-console */ console.error('[pc-receive] cancel reversal failed:', e); }
+  c.set(CONSIGNMENT_AUDIT_NOTE, `Cancelled: ${reason}`);
+  const recount = await recomputePcoReceived(sb, lineList.map((it) => it.pc_order_item_id));
 
   const { data } = await scopeToCompanyId(sb.from('purchase_consignment_receives').select(HEADER).eq('id', id), co.companyId).maybeSingle();
-  return c.json({ receive: data ?? { id, status: 'CANCELLED' } });
+  return c.json({ receive: data ?? { id, status: 'CANCELLED' }, ...(recount.ok ? {} : { recountError: recount.reason }) });
 };
 purchaseConsignmentReceives.patch('/:id/cancel', cancelPurchaseConsignmentReceiveHandler);
 

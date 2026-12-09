@@ -299,7 +299,7 @@ describe('PC Receive cancel', () => {
 
   test('A CAN still cancel its own PC Receive', async () => {
     const t = { purchase_consignment_receives: rows() };
-    const res = await jsonPatch(harness(t, CO_A).app, '/pc-receives/pcv-a/cancel');
+    const res = await jsonPatch(harness(t, CO_A).app, '/pc-receives/pcv-a/cancel', { cancel_reason: 'duplicate receipt' });
     expect(res.status).toBe(200);
     expect(t.purchase_consignment_receives.find((r) => r.id === 'pcv-a')!.status).toBe('CANCELLED');
   });

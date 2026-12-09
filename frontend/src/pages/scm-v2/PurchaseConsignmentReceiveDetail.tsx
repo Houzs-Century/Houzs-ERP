@@ -42,6 +42,8 @@ import {
   useUpdatePurchaseConsignmentReceiveItem,
   useDeletePurchaseConsignmentReceiveItem,
   useCancelPurchaseConsignmentReceive,
+  checkPcReceiveCancel,
+  type PcReceiveCancelCheck,
 } from '../../vendor/scm/lib/purchase-consignment-receive-queries';
 import {
   useSuppliers, useSupplierDetail,
@@ -55,7 +57,7 @@ import { PcVariantEditor } from '../../vendor/scm/components/PcVariantEditor';
 import { MoneyInput } from '../../vendor/scm/components/MoneyInput';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { DiscountInput } from '../../vendor/scm/components/DiscountInput';
-import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
+import { useConfirm, usePrompt } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
@@ -147,6 +149,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
   const updateItem = useUpdatePurchaseConsignmentReceiveItem();
   const deleteItem = useDeletePurchaseConsignmentReceiveItem();
   const askConfirm = useConfirm();
+  const askPrompt = usePrompt();
   const notify = useNotify();
   const cancel = useCancelPurchaseConsignmentReceive();
 
@@ -376,13 +379,19 @@ export const PurchaseConsignmentReceiveDetail = () => {
             {grn.status === 'POSTED' && !hasChildren && (
               <Button variant="ghost" size="md"
                 onClick={async () => {
-                  if (!(await askConfirm({
+                  let check: PcReceiveCancelCheck;
+                  try { check = await checkPcReceiveCancel(grn.id); }
+                  catch (e) { void notify({ title: 'Cancel failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' }); return; }
+                  if (!check.ok) { void notify({ title: `${recvNo} cannot be cancelled`, body: check.message, tone: 'error' }); return; }
+                  const reason = await askPrompt({
                     title: `Cancel ${recvNo}?`,
                     body: 'This reverses the receipt. Line items stay for audit.',
                     confirmLabel: 'Cancel Receive',
                     danger: true,
-                  }))) return;
-                  cancel.mutate(grn.id, {
+                    input: { label: 'Why it is cancelled', required: true },
+                  });
+                  if (reason === null) return;
+                  cancel.mutate({ id: grn.id, reason }, {
                     onError: (err) => notify({ title: 'Cancel failed', body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' }),
                   });
                 }}
