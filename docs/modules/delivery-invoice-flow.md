@@ -6,7 +6,7 @@ The whole flow is behind a per-company switch with a start day, off until the ow
 ## The switch
 
 - `scm.acc_company_settings.delivery_invoice_flow_enabled` + `delivery_invoice_flow_from` (DATE). On needs a start day; a switch with no day is off (`flowActiveOn`).
-- Set on Delivery Maintenance → Problem reasons (`/scm/delivery-maintenance`), card "Delivery to invoice": `PUT /delivery-problems/flow`, Finance only (`scm.payment_voucher.post`), active company only. A start day in the past is refused; a start day already reached cannot be moved, only switched off.
+- Set on Coverage & Fleet → Problem reasons (`/scm/delivery-maintenance`), card "Delivery to invoice": `PUT /delivery-problems/flow`, Finance only (`scm.payment_voucher.post`), active company only. A start day in the past is refused; a start day already reached cannot be moved, only switched off.
 - Nothing delivered before the start day is invoiced by the flow, and from the start day the old final-invoice trigger (`auto-final-invoice.ts`) hands over to the flow (`delivery_flow_waiting`): older uninvoiced orders stay with Finance (owner: 以前还没开 sales invoice 的，先不理).
 - Deposit invoices are not changed: the invoice the flow raises closes them like any final invoice.
 
