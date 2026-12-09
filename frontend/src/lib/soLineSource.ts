@@ -1,3 +1,4 @@
+import type { SourceChain } from "./sourceChain";
 /** A READY line's projected source, as GET /mfg-sales-orders/:docNo/coverage returns it
  *  (backend source-po-trace.ts ReadySourceChip). consignment = a PC Receive's goods
  *  (`doc` is the PCR); stock = goods with no PO or stock-in document, in `warehouse`. */
@@ -55,4 +56,21 @@ export function boundPoNotUsed(l: LineFields): boolean {
   if (!ready) return false;
   const chips = l.ready_source_pos ?? [];
   return chips.length > 0 && !chips.some((r) => r.po != null && bound.includes(r.po));
+}
+
+/** What a fully delivered line shows (owner 2026-12-09): the goods its Delivery
+ *  Orders actually took, as shipped chains, and each bound PO none of them came
+ *  from as "Bought for, not used". Null while the line is not fully shipped or no
+ *  shipped chain is known, so the bound / READY rules above stand. Desktop
+ *  SoSourceChips and the phone SO row both read this. */
+export function deliveredSource(l: LineFields & { source_chains?: readonly SourceChain[] | null }): {
+  chains: SourceChain[];
+  notUsedPos: string[];
+} | null {
+  const fullyShipped = (l.delivered_qty ?? 0) > 0 && (l.remaining_qty ?? null) === 0;
+  if (!fullyShipped) return null;
+  const chains = (l.source_chains ?? []).filter((c) => c.state === "shipped");
+  if (chains.length === 0) return null;
+  const shippedPos = new Set(chains.filter((c) => c.origin.kind === "PO" && c.origin.docNo).map((c) => c.origin.docNo as string));
+  return { chains, notUsedPos: (l.bound_source_pos ?? []).filter((po) => !shippedPos.has(po)) };
 }

@@ -3,7 +3,8 @@ import { describe, expect, test } from 'vitest';
 import { SoSourceChips } from '../components/SoSourceChips';
 import type { CoverageState } from '../components/coverage-state';
 import { SourcePosRowMobile } from '../mobile/source-chips';
-import { boundPoNotUsed, placeChipText, readyChipText, type ReadySourceChip } from './soLineSource';
+import { boundPoNotUsed, deliveredSource, placeChipText, readyChipText, type ReadySourceChip } from './soLineSource';
+import type { SourceChain } from './sourceChain';
 
 const bedframe = {
   item_group: 'BEDFRAME',
@@ -69,5 +70,47 @@ describe('SO line Source: where the goods are, and a PO that no longer supplies 
     );
     expect(screen.getByTestId('so-source-place').textContent).toBe('2990-PCR-2612-004 · Consignment');
     expect(screen.getByTestId('so-source-bought-not-used').textContent).toBe('2990-PO-2612-022 · Bought for, not used');
+  });
+});
+
+describe('SO line Source after delivery: what 2990-DO-2612-023 actually took', () => {
+  const consignment: SourceChain = {
+    origin: { kind: 'CONSIGNMENT', docNo: '2990-PCR-2612-004', docId: 'pcr-4', label: null },
+    grn: null, via: [{ kind: 'STOCK_TRANSFER', docNo: '2990-ST-2612-005', docId: 'st-5' }], qty: 1, state: 'shipped',
+  };
+  const klStock: SourceChain = {
+    origin: { kind: 'STOCK', docNo: null, docId: null, label: 'KL WAREHOUSE' },
+    grn: { docNo: '2990-GRN-2612-021', docId: 'grn-21' }, via: [{ kind: 'STOCK_TRANSFER', docNo: '2990-ST-2612-004', docId: 'st-4' }], qty: 1, state: 'shipped',
+  };
+  const deliveredBed = { ...bedframe, stock_status: 'PENDING', stock_state: null, ready_source_pos: [], delivered_qty: 1, remaining_qty: 0, source_chains: [consignment] };
+  const deliveredMatt = { ...mattress, stock_status: 'PENDING', stock_state: null, ready_source_pos: [], delivered_qty: 1, remaining_qty: 0, source_chains: [klStock] };
+
+  test('the rule: shipped chains, and each bound PO none of them came from', () => {
+    expect(deliveredSource(deliveredBed)).toEqual({ chains: [consignment], notUsedPos: ['2990-PO-2612-022'] });
+    expect(deliveredSource({ ...deliveredBed, remaining_qty: 1 })).toBeNull();
+    expect(deliveredSource({ ...deliveredBed, source_chains: [] })).toBeNull();
+    const fromOwnPo: SourceChain = { ...consignment, origin: { kind: 'PO', docNo: '2990-PO-2612-022', docId: 'po-22', label: null } };
+    expect(deliveredSource({ ...deliveredBed, source_chains: [fromOwnPo] })?.notUsedPos).toEqual([]);
+  });
+
+  test('desktop: no ETA, the PC Receive and KL stock, each PO "Bought for, not used"', () => {
+    const { container, unmount } = render(<SoSourceChips line={deliveredBed} coverage={LOADED} />);
+    expect(container.textContent).toContain('2990-PCR-2612-004 · Consignment');
+    expect(container.textContent).toContain('2990-ST-2612-005');
+    expect(screen.getByTestId('so-source-bought-not-used').textContent).toBe('2990-PO-2612-022Bought for, not used');
+    expect(container.textContent).not.toContain('ETA');
+    unmount();
+    const m = render(<SoSourceChips line={deliveredMatt} coverage={LOADED} />);
+    expect(m.container.textContent).toContain('Stock · KL WAREHOUSE');
+    expect(m.container.textContent).toContain('2990-GRN-2612-021');
+    expect(screen.getByTestId('so-source-bought-not-used').textContent).toContain('2990-PO-2612-034');
+  });
+
+  test('phone: the same words from the same rule', () => {
+    const d = deliveredSource(deliveredBed)!;
+    const { container } = render(<SourcePosRowMobile pos={d.notUsedPos} etas={{}} boughtNotUsed chains={d.chains} label="Source" />);
+    expect(container.textContent).toContain('2990-PCR-2612-004 · Consignment');
+    expect(screen.getByTestId('so-source-bought-not-used').textContent).toBe('2990-PO-2612-022 · Bought for, not used');
+    expect(container.textContent).not.toContain('ETA');
   });
 });

@@ -250,3 +250,66 @@ describe('no active company', () => {
     expect(reads).toBe(0);
   });
 });
+
+describe('2990-SO-2612-005: the goods 2990-DO-2612-023 actually took', () => {
+  const C2 = 2;
+  const setup = () => {
+    const t = base();
+    t.warehouses = [
+      { id: 'wh-kl', code: 'KL WAREHOUSE', name: 'KL Warehouse', company_id: C2 },
+      { id: 'wh-pcr', code: 'BALAKONG', name: 'Balakong', company_id: C2 },
+    ];
+    t.purchase_consignment_receives = [
+      { id: 'pcr-4', receive_number: '2990-PCR-2612-004', pc_order_no: '2990-PCO-2612-001', received_at: '2026-12-08', status: 'POSTED', company_id: C2 },
+    ];
+    t.purchase_consignment_receive_items = [{ pc_receive_id: 'pcr-4', item_code: 'REGAL-(K)' }];
+    t.inventory_lots.push(
+      lot('RCV', { company_id: C2, item_code: 'REGAL-(K)', warehouse_id: 'wh-pcr', batch_no: '2990-PCO-2612-001', source_doc_type: 'PC_RECEIVE', source_doc_id: 'pcr-4', source_doc_no: '2990-PCR-2612-004' }),
+      lot('KLB', { company_id: C2, item_code: 'REGAL-(K)', warehouse_id: 'wh-kl', batch_no: '2990-PCO-2612-001', source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-5', source_doc_no: '2990-ST-2612-005' }),
+      lot('GRNM', { company_id: C2, item_code: 'MATT-K', warehouse_id: 'wh-pcr', source_doc_type: 'GRN', source_doc_id: 'grn-21', source_doc_no: '2990-GRN-2612-021' }),
+      lot('KLM', { company_id: C2, item_code: 'MATT-K', warehouse_id: 'wh-kl', source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-4', source_doc_no: '2990-ST-2612-004' }),
+    );
+    const houzsDefault = { company_id: 1 };
+    t.inventory_lot_consumptions.push(
+      cons('c1', 'RCV', 'STOCK_TRANSFER', 'st-5', 1, { item_code: 'REGAL-(K)', ...houzsDefault }),
+      cons('c2', 'KLB', 'DO', 'do-23', 1, { item_code: 'REGAL-(K)', ...houzsDefault }),
+      cons('c3', 'GRNM', 'STOCK_TRANSFER', 'st-4', 1, { item_code: 'MATT-K', ...houzsDefault }),
+      cons('c4', 'KLM', 'DO', 'do-23', 1, { item_code: 'MATT-K', ...houzsDefault }),
+    );
+    t.delivery_order_items.push(
+      { id: 'dl-bed', delivery_order_id: 'do-23', item_code: 'REGAL-(K)', item_group: null, variants: null, so_item_id: 'so-bed', company_id: C2 },
+      { id: 'dl-mat', delivery_order_id: 'do-23', item_code: 'MATT-K', item_group: null, variants: null, so_item_id: 'so-mat', company_id: C2 },
+    );
+    return t;
+  };
+
+  test('un-batched draws stamped with the HOUZS company default still count for the lot owner', async () => {
+    const out = await resolveSoLineSourceChains(fakeSb(setup()), C2, [
+      { id: 'so-bed', allocated_batch_no: null, qty: 1, remaining_qty: 0 },
+      { id: 'so-mat', allocated_batch_no: null, qty: 1, remaining_qty: 0 },
+    ]);
+    expect(out.get('so-bed')).toEqual([{
+      origin: { kind: 'CONSIGNMENT', docNo: '2990-PCR-2612-004', docId: 'pcr-4', label: null },
+      grn: null, via: [{ kind: 'STOCK_TRANSFER', docNo: '2990-ST-2612-005', docId: 'st-5' }], qty: 1, state: 'shipped',
+    }]);
+    expect(out.get('so-mat')).toEqual([{
+      origin: { kind: 'STOCK', docNo: null, docId: null, label: 'KL WAREHOUSE' },
+      grn: { docNo: '2990-GRN-2612-021', docId: 'grn-21' },
+      via: [{ kind: 'STOCK_TRANSFER', docNo: '2990-ST-2612-004', docId: 'st-4' }], qty: 1, state: 'shipped',
+    }]);
+  });
+
+  test('a transfer draw with no readable row still names the PC Receive by the PC Order batch, never a PO', async () => {
+    const t = setup();
+    t.inventory_lot_consumptions = t.inventory_lot_consumptions.filter((c) => c.id !== 'c1');
+    const out = await resolveSoLineSourceChains(fakeSb(t), C2, [{ id: 'so-bed', allocated_batch_no: null, qty: 1, remaining_qty: 0 }]);
+    expect(out.get('so-bed')?.[0]?.origin).toEqual({ kind: 'CONSIGNMENT', docNo: '2990-PCR-2612-004', docId: 'pcr-4', label: null });
+  });
+
+  test('a draw from another company lot is not read', async () => {
+    const t = setup();
+    for (const l of t.inventory_lots) l.company_id = 1;
+    const out = await resolveSoLineSourceChains(fakeSb(t), C2, [{ id: 'so-bed', allocated_batch_no: null, qty: 1, remaining_qty: 0 }]);
+    expect(out.get('so-bed') ?? []).toEqual([]);
+  });
+});
