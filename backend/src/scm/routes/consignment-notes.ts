@@ -1048,8 +1048,16 @@ export const patchConsignmentNoteStatusHandler = async (c: any) => {
 
   let resyncErrs: string[] = [];
   if (SHIPPED_STATES.includes(toStatus) || toStatus === 'CANCELLED') {
-    resyncErrs = [];
-    try { resyncErrs = await resyncNoteInventory(sb, id, user.id); }
+    try {
+      const synced = await resyncNoteInventoryChecked(sb, id, user.id);
+      if (synced.refusal) {
+        await scopeToCompanyId(sb.from('consignment_delivery_orders')
+          .update({ status: prevStatus, updated_at: new Date().toISOString() }).eq('id', id), co.companyId)
+          .eq('status', toStatus);
+        return c.json(synced.refusal, 409);
+      }
+      resyncErrs = synced.errors;
+    }
     catch (e) { resyncErrs = [String((e as Error)?.message ?? 'resync threw')]; }
   }
 
