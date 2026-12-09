@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { assrBoardUnionSql, assrLegGuardSql, assrBoardLegs, assrLegOpen, assrPickupCrewBackfill, assrConfirmDateSql } from "../src/scm/lib/assr-board-scope";
+import { assrBoardUnionSql, assrLegGuardSql, assrBoardLegs, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, assrConfirmDateSql } from "../src/scm/lib/assr-board-scope";
 import { assrCompanySql } from "../src/routes/assr";
 
 /* THE DELIVERY PLANNING BOARD MUST NOT SHOW ANOTHER COMPANY'S SERVICE CASE.
@@ -255,5 +255,20 @@ describe("Delivery Planning board — a new date on a cancelled leg books it aga
     expect(before.find((l) => l.jobKind === "customer_pickup")).toBeUndefined();
     const after = assrBoardLegs(legCase(shape), false);
     expect(after.find((l) => l.jobKind === "customer_pickup")?.state).toBe("PENDING_DELIVERY");
+  });
+});
+
+/* Owner 2026-12-09 (option A): a run the backfill opens for a done pickup is born
+   completed on the actual pickup day; every other new run still starts PLANNED. */
+describe("Delivery Planning board — a run opened by a pickup backfill is born completed", () => {
+  test("a bare actual pickup date closes the run at Malaysia midnight that day", () => {
+    expect(newAssrRunStatus("2026-12-07")).toEqual({ status: "COMPLETED", clock_out_at: "2026-12-07T00:00:00+08:00" });
+  });
+  test("a timestamp actual pickup is kept as the clock-out", () => {
+    expect(newAssrRunStatus("2026-12-07T10:15:00+08:00")).toEqual({ status: "COMPLETED", clock_out_at: "2026-12-07T10:15:00+08:00" });
+  });
+  test("not a backfill: the new run starts PLANNED with no clock-out", () => {
+    expect(newAssrRunStatus(null)).toEqual({ status: "PLANNED", clock_out_at: null });
+    expect(newAssrRunStatus("  ")).toEqual({ status: "PLANNED", clock_out_at: null });
   });
 });
