@@ -47,7 +47,8 @@ import { PageHeader } from '../../components/Layout';
 import { api } from '../../api/client';
 import type { Department, TeamMember } from '../../types';
 import { PhoneInput } from '../../vendor/scm/components/PhoneInput';
-import { useNotify } from '../../vendor/scm/components/NotifyDialog'; import { copySeedLines, soCopyHeaderSeed } from '../../lib/soCopyLines';
+import { useNotify } from '../../vendor/scm/components/NotifyDialog'; import { copySeedLines, soCopyHeaderSeed, type SoCopyHeaderSeed } from '../../lib/soCopyLines';
+import { backLinkLoanerLines, useConsignmentSoSeed } from '../../lib/useConsignmentSoSeed';
 import { useConfirm, usePrompt } from '../../vendor/scm/components/ConfirmDialog';
 import { passesSoffioReminder } from '../../vendor/scm/lib/soffio-reminder';
 import { askNewSoBackdateReason, draftRequestBody, isBackdateRequestRow, sendNewSoBackdateRequests } from '../../vendor/scm/lib/new-so-backdate';
@@ -124,7 +125,7 @@ import { useFormTouched, useLeaveGuard } from '../../hooks/useLeaveGuard';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
-type DraftLine = SoLineDraft & { rid: string };
+type DraftLine = SoLineDraft & { rid: string; loanerLineId?: string };
 
 const newLine = (deliveryDate: string | null = null): DraftLine => ({
   ...emptySoLine(),
@@ -249,18 +250,37 @@ export const SalesOrderNew = () => {
   const [scanCity, setScanCity] = useState('');
   const [scanPostcode, setScanPostcode] = useState('');
 
+  const applyHeaderSeed = (seed: SoCopyHeaderSeed) => {
+    setDebtorCode(seed.debtorCode); setDebtorName(seed.debtorName); setPhone(seed.phone); setEmail(seed.email);
+    setSalespersonId(seed.salespersonId); setCustomerType(seed.customerType); setBuildingType(seed.buildingType); setNote(seed.note);
+    setAddress1(seed.address1); setAddress2(seed.address2); setAddress3(seed.address3); setAddress4(seed.address4);
+    setState(seed.state); setCity(seed.city); setPostcode(seed.postcode);
+    setEmergencyName(seed.emergencyName); setEmergencyRel(seed.emergencyRel); setEmergencyPhone(seed.emergencyPhone);
+  };
+
+  const loaner = useConsignmentSoSeed(searchParams);
+  const [loanerSeeded, setLoanerSeeded] = useState(false);
+  useEffect(() => {
+    if (loanerSeeded || !loaner.seed) return;
+    const seed = loaner.seed;
+    applyHeaderSeed(seed.header);
+    if (seed.lines.length > 0) setLines(seed.lines.map((l) => ({ ...newLine(), ...l })));
+    else void notify({ title: `${seed.docNo} is already on ${seed.alreadyOn.join(', ') || 'a Sales Order'}`, body: 'Every line of it already serves a Sales Order, so no line was copied.', tone: 'error' });
+    setLoanerSeeded(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seeds once, when the loaner document has loaded
+  }, [loaner.seed, loanerSeeded]);
+  useEffect(() => {
+    if (loaner.error) void notify({ title: 'Could not load the consignment document', body: loaner.error instanceof Error ? loaner.error.message : 'Something went wrong.', tone: 'error' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports each load failure once
+  }, [loaner.error]);
+
   const [copySeeded, setCopySeeded] = useState(false);
   useEffect(() => {
     if (!copyFromDocNo || copySeeded) return;
     const h = copySource.data?.salesOrder;
     const srcItems = copySource.data?.items;
     if (!h) return;
-    const seed = soCopyHeaderSeed(h);
-    setDebtorCode(seed.debtorCode); setDebtorName(seed.debtorName); setPhone(seed.phone); setEmail(seed.email);
-    setSalespersonId(seed.salespersonId); setCustomerType(seed.customerType); setBuildingType(seed.buildingType); setNote(seed.note);
-    setAddress1(seed.address1); setAddress2(seed.address2); setAddress3(seed.address3); setAddress4(seed.address4);
-    setState(seed.state); setCity(seed.city); setPostcode(seed.postcode);
-    setEmergencyName(seed.emergencyName); setEmergencyRel(seed.emergencyRel); setEmergencyPhone(seed.emergencyPhone);
+    applyHeaderSeed(soCopyHeaderSeed(h));
     const copyKept = copySeedLines(srcItems, h.status, (n) => void notify(n));
     if (copyKept.length > 0) {
       setLines(copyKept.map((it: any) => ({
@@ -299,9 +319,10 @@ export const SalesOrderNew = () => {
      customer type. */
   useEffect(() => {
     if (copyFromDocNo && !copySeeded) return;
+    if (loaner.source && !loanerSeeded) return;
     const preferred = preferredCustomerTypeValue(customerTypeOpts);
     if (preferred) setCustomerType((prev) => prev || preferred);
-  }, [copyFromDocNo, copySeeded, customerTypeOpts]);
+  }, [copyFromDocNo, copySeeded, loaner.source, loanerSeeded, customerTypeOpts]);
 
   const fromScan = searchParams.get('fromScan') === '1';
   const [scanSeeded, setScanSeeded] = useState(false);
@@ -1250,6 +1271,14 @@ export const SalesOrderNew = () => {
           const failed = failedDrafts.length;
           await sendNewSoBackdateRequests(res.docNo, backdateRows().map(draftRequestBody), backdateReason, notify);
           const photoFailures = await flushPendingPhotos(res.docNo, validLines);
+          const linkFailures = loaner.source ? await backLinkLoanerLines(loaner.source, res.docNo, validLines) : [];
+          if (linkFailures.length > 0) {
+            await notify({
+              title: `Sales order ${res.docNo} was created, but ${linkFailures.length} line(s) were not linked to ${loaner.seed?.docNo ?? 'the consignment document'}.`,
+              body: `Link them from the consignment document's "Loaner for Sales Order" card: ${linkFailures.join(', ')}.`,
+              tone: 'error',
+            });
+          }
           if (failed > 0) {
             await notify({
               title: `Sales order ${res.docNo} was created, but ${failed} ` +

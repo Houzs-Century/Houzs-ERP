@@ -28,6 +28,11 @@ const EMPTY = { data: [] };
 const NO_MAINT = { data: undefined };
 
 vi.mock('./ConsignmentSoldSection', () => ({ ConsignmentSoldSection: () => null }));
+vi.mock('../../vendor/scm/lib/consignment-sold-queries', async (orig) => ({
+  ...(await orig<typeof import('../../vendor/scm/lib/consignment-sold-queries')>()),
+  usePcDocSold: () => ({ data: undefined, isLoading: false }),
+  usePcReceiveAssigned: () => ({ data: undefined, isLoading: false }),
+}));
 vi.mock('../../vendor/scm/lib/purchase-consignment-receive-queries', () => ({
   usePurchaseConsignmentReceiveDetail: () => DETAIL,
   useUpdatePurchaseConsignmentReceiveHeader: () => ({ mutateAsync: vi.fn(), isPending: false }),

@@ -15,7 +15,7 @@ import { lineWriteFailure, lineWriteSaveMessage, type LineWriteFailure } from ".
 import { amendmentVariants, amendmentVariantsKey, amendmentRequestedUnitPriceSen, amendmentPriceFields, storedLineRemark } from "../vendor/scm/lib/so-amendment-line-diff";
 import { photoLabel, photoUploadFailure, photoUploadFailureMessage, unmatchedLinePhotos, type PhotoUploadFailure } from "../vendor/scm/lib/photo-upload-failures";
 import { runSoVersionedMutation } from "../vendor/scm/lib/so-versioned-mutation";
-import { copySeedLines, soCopyHeaderSeed } from "../lib/soCopyLines"; import { notifySaveProblems, SaveProblemsList, saveProblemsTitle } from "../vendor/scm/components/SaveProblemsList";
+import { copySeedLines, soCopyHeaderSeed } from "../lib/soCopyLines"; import { consignmentHeaderSource, consignmentSeedLines, linkedSoDocNos, type LoanerSourceKind } from "../lib/consignmentToSo"; import { backLinkLoanerLines } from "../lib/useConsignmentSoSeed"; import { notifySaveProblems, SaveProblemsList, saveProblemsTitle } from "../vendor/scm/components/SaveProblemsList";
 import { SaveBlockedIndicator } from "../vendor/scm/components/SaveBlockedIndicator";
 import { useSoValidate } from "../vendor/scm/lib/use-so-validate";
 import { uploadSlipFull } from "../vendor/scm/lib/slip";
@@ -141,6 +141,7 @@ type LineCat = "" | "sofa" | "bedframe" | "mattress" | "fabric_accessory" | "din
 
 type LineItem = {
   key: string;
+  loanerLineId?: string;
   addIdempotencyKey: string;
   itemCode: string;
   itemGroup: string;
@@ -470,6 +471,7 @@ export function MobileNewSO({
   docNo,
   scanPrefill,
   convertFrom,
+  loaner,
   onBack,
   onSaved,
   openAddLine,
@@ -478,6 +480,7 @@ export function MobileNewSO({
   docNo?: string;
   scanPrefill?: MobileScanPrefill;
   convertFrom?: MobileConvertPrefill;
+  loaner?: { kind: LoanerSourceKind; key: string };
   onBack: () => void;
   onSaved?: (docNo: string) => void;
   openAddLine: boolean;
@@ -844,6 +847,36 @@ export function MobileNewSO({
       .finally(() => { if (!gone) setLoading(false); });
     return () => { gone = true; };
   }, [isEdit, convertFrom?.copyFrom]);
+
+  useEffect(() => {
+    if (isEdit || !loaner) return;
+    let gone = false;
+    setLoading(true);
+    const base = loaner.kind === "cn" ? "/consignment-notes" : "/consignment-orders";
+    const key = encodeURIComponent(loaner.key);
+    Promise.all([
+      authedFetch<{ deliveryOrder?: Record<string, never>; salesOrder?: Record<string, never>; items: Array<{ id: string }> }>(`${base}/${key}`),
+      authedFetch<{ lines: Array<{ lineId: string; soDocNo: string | null }> }>(`${base}/${key}/so-links`),
+    ]).then(([d, links]) => {
+      if (gone) return;
+      const c = soCopyHeaderSeed(consignmentHeaderSource(loaner.kind, (loaner.kind === "cn" ? d.deliveryOrder : d.salesOrder) ?? {}));
+      setName(c.debtorName); setPhone(toE164(c.phone)); setEmail(c.email); setCustType((prev) => c.customerType || prev); setBuildingType(c.buildingType); setNote(c.note);
+      setAddr1(c.address1); setAddr2(c.address2); setAddr3(c.address3); setAddr4(c.address4); setState(c.state); setCity(c.city); setPostcode(c.postcode);
+      setSalespersonId(c.salespersonId); setEcName(c.emergencyName); setEcRel(c.emergencyRel); setEcPhone(toE164(c.emergencyPhone));
+      const seeded = consignmentSeedLines(d.items, new Set(links.lines.filter((l) => l.soDocNo).map((l) => l.lineId)));
+      if (seeded.length) {
+        setLines(seeded.map((l) => ({
+          ...lineFromItem({ id: "", description: l.description, item_code: l.itemCode, item_group: l.itemGroup, qty: l.qty, unit_price_sen: l.unitPriceSen, discount_sen: l.discountSen, line_delivery_date: null, remark: l.remark, variants: l.variants, cancelled: false }),
+          itemId: "", photoKeys: [], ddate: "", priceAuthored: l.priceAuthored, loanerLineId: l.loanerLineId,
+        })));
+      } else {
+        void notify({ title: `Already on ${linkedSoDocNos(links.lines).join(", ") || "a Sales Order"}`, body: "Every line of this consignment document already serves a Sales Order, so no line was copied.", tone: "error" });
+      }
+    }).catch((e: unknown) => { if (!gone) setError(e instanceof Error ? e.message : "Couldn't load the consignment document."); })
+      .finally(() => { if (!gone) setLoading(false); });
+    return () => { gone = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seeds once per source document
+  }, [isEdit, loaner?.kind, loaner?.key]);
 
   useEffect(() => {
     const files = scanSlipFilesRef.current;
@@ -1733,6 +1766,10 @@ export function MobileNewSO({
       if (res?.docNo) {
         await uploadStagedPhotos(res.docNo);
         await recordNewPayments(res.docNo);
+        const linkFailures = loaner ? await backLinkLoanerLines(loaner, res.docNo, namedLines) : [];
+        if (linkFailures.length > 0) {
+          await notify({ title: `Sales order ${res.docNo} was created, but ${linkFailures.length} line(s) were not linked to the consignment document.`, body: `Link them from its "Loaner for Sales Order" card: ${linkFailures.join(", ")}.`, tone: "error" });
+        }
       }
       maybeLearnFromScan();
       invalidateSoShared(qc);

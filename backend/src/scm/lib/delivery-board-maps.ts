@@ -119,7 +119,7 @@ export function foldDos(doRowsRaw: DeliveryOrderExecRow[]) {
   const typedCrewByDo = typedHeaderCrewByDo(doRowsRaw);
   for (const d of doRowsRaw) {
     const st = (d.status ?? '').toUpperCase();
-    if (st === 'DRAFT' || st === 'CANCELLED') continue;
+    if (st === 'CANCELLED') continue;
     const dn = d.so_doc_no ?? '';
     if (!dn) continue;
     const arr = doByDoc.get(dn) ?? [];

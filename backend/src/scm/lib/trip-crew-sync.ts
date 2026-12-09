@@ -198,10 +198,11 @@ const stopTypesOfLeg = (leg: string): string[] =>
 
 /** Driver / helper edit of a Service Case leg: the crew of the run carrying that
  *  leg changes. null when the leg is on no run yet (a lorry has to be picked first). */
-export async function setAssrLegCrew(sb: Sb, caseId: number, jobKind: string, p: SeatPatch): Promise<string | null> {
-  const { data, error } = await sb.from('trip_stops').select('trip_id')
-    .eq('assr_case_id', caseId).in('stop_type', stopTypesOfLeg(jobKind))
-    .order('created_at', { ascending: false }).limit(1);
+export async function setAssrLegCrew(sb: Sb, caseId: number, jobKind: string, p: SeatPatch, legId: number | null = null): Promise<string | null> {
+  let q = sb.from('trip_stops').select('trip_id')
+    .eq('assr_case_id', caseId).in('stop_type', stopTypesOfLeg(jobKind));
+  q = legId == null ? q.is('assr_leg_id', null) : q.eq('assr_leg_id', legId);
+  const { data, error } = await q.order('created_at', { ascending: false }).limit(1);
   if (error) throw new Error(error.message);
   const tripId = ((data ?? []) as Array<{ trip_id: string | null }>)[0]?.trip_id ?? null;
   if (!tripId) return null;

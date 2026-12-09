@@ -2,12 +2,14 @@
    the Overall P&L's accounts, a column per department). Figures are made up.
      • the columns: the company's departments, Setup & dismantle right after Logistics;
      • the fair transport goes whole to Setup & dismantle, whichever department booked it;
+     • so does the income billed for setup and dismantle, where the company has the branch
+       (owner 2026-12-08: 「放 Setup & dismantle」), else it stays in Logistics;
      • each charge is a row of its own: - in the department paying, + in the one paid,
        so every charge comes out even across the columns (the Total). */
 
 import { describe, expect, test } from 'vitest';
 import { chargesOf } from './department-charges';
-import { betweenCells, betweenRows, columnPart, planColumns, type DeptColumn } from './department-columns';
+import { betweenCells, betweenRows, columnPart, partColumn, planColumns, type DeptColumn } from './department-columns';
 
 describe('the columns', () => {
   test("Houzs: Setup & dismantle sits after Logistics; without the branch, or for 2990, it is not there", () => {
@@ -19,12 +21,27 @@ describe('the columns', () => {
   test('a fair transport expense goes whole to Setup & dismantle; any other line is each column\'s own part', () => {
     const moved = new Set(['900-T031']);
     const cells = { exhibition: 1_500, ga: 200 };
-    expect(columnPart('setupDismantle', 'expenses', '900-T031', cells, moved)).toBe(1_700);
-    expect(columnPart('exhibition', 'expenses', '900-T031', cells, moved)).toBe(0);
-    expect(columnPart('ga', 'expenses', '900-T031', cells, moved)).toBe(0);
-    expect(columnPart('exhibition', 'expenses', '900-B003', cells, moved)).toBe(1_500);
-    expect(columnPart('setupDismantle', 'expenses', '900-B003', cells, moved)).toBe(0);
-    expect(columnPart('exhibition', 'otherIncome', '900-T031', cells, moved)).toBe(1_500);
+    expect(columnPart('setupDismantle', 'expenses', { code: '900-T031', cells }, moved)).toBe(1_700);
+    expect(columnPart('exhibition', 'expenses', { code: '900-T031', cells }, moved)).toBe(0);
+    expect(columnPart('ga', 'expenses', { code: '900-T031', cells }, moved)).toBe(0);
+    expect(columnPart('exhibition', 'expenses', { code: '900-B003', cells }, moved)).toBe(1_500);
+    expect(columnPart('setupDismantle', 'expenses', { code: '900-B003', cells }, moved)).toBe(0);
+    expect(columnPart('exhibition', 'otherIncome', { code: '900-T031', cells }, moved)).toBe(1_500);
+  });
+
+  test("an income line's setup and dismantle part is Setup & dismantle's where the company has the branch, else Logistics'", () => {
+    const line = { code: '590-0000', cells: { logistics: 12_000, ga: 500 }, setup: { logistics: 12_000 } };
+    const branch = new Set(['900-T031']);
+    expect(columnPart('setupDismantle', 'otherIncome', line, branch)).toBe(12_000);
+    expect(columnPart('logistics', 'otherIncome', line, branch)).toBe(0);
+    expect(columnPart('ga', 'otherIncome', line, branch)).toBe(500);
+    expect(partColumn({ dept: 'logistics', setup: true }, branch)).toBe('setupDismantle');
+    expect(partColumn({ dept: 'ga', setup: false }, branch)).toBe('ga');
+
+    const none = new Set<string>();
+    expect(columnPart('logistics', 'otherIncome', line, none)).toBe(12_000);
+    expect(columnPart('setupDismantle', 'otherIncome', line, none)).toBe(0);
+    expect(partColumn({ dept: 'logistics', setup: true }, none)).toBe('logistics');
   });
 });
 

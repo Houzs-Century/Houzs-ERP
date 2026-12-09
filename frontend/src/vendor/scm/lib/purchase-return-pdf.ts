@@ -47,8 +47,8 @@ export async function renderPurchaseReturnInto(
 
   let y = drawHeader(doc, {
     docTitle: opts?.docTitle ?? 'PURCHASE RETURN',
+    docNo: { label: opts?.docNoLabel ?? 'PR No', value: header.return_number },
     rightMeta: [
-      { label: opts?.docNoLabel ?? 'PR No', value: header.return_number },
       { label: 'Date', value: fmtDocDate(header.return_date) },
     ],
   });
