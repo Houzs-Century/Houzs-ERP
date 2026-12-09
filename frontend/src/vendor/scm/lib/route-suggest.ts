@@ -7,7 +7,8 @@ import { km, LIVE_ETA } from './live-eta';
 export type PlanStop = MapLatLng & { ref: string; timeRange: string | null; stopNo: number | null; movable: boolean };
 
 /** A run worked out with no map call: straight line x road factor at the live-ETA town speed, a flat stay per stop,
- *  the lorry waits for a window to open. `late` = stops reached after their window's end. */
+ *  the lorry waits for a window to open. `etaMin` = when the crew can start at the stop (arrival, or the slot's start if
+ *  earlier); `late` = stops started after their window's end. */
 export type RunPlan = { order: string[]; km: number; driveMin: number; late: number; lateRefs: Set<string>; etaMin: Map<string, number>; backMin: number };
 
 /** The run order a suggestion would write: each moved stop's new stop number. */
@@ -37,10 +38,11 @@ export function planRun(home: MapLatLng, stops: readonly PlanStop[], departMin: 
     const leg = roadKm(from, s);
     dist += leg;
     const arrive = clock + (leg / LIVE_ETA.avgKmh) * 60;
-    etaMin.set(s.ref, Math.round(arrive));
+    const start = Math.max(arrive, openAt(s.timeRange) ?? arrive);
+    etaMin.set(s.ref, Math.round(start));
     const end = windowEndMinutes(s.timeRange);
-    if (end != null && arrive > end) lateRefs.add(s.ref);
-    clock = Math.max(arrive, openAt(s.timeRange) ?? arrive) + LIVE_ETA.siteMin;
+    if (end != null && start > end) lateRefs.add(s.ref);
+    clock = start + LIVE_ETA.siteMin;
     from = s;
   }
   const back = roadKm(from, home);
@@ -75,4 +77,38 @@ export function suggestRun(home: MapLatLng, stops: readonly PlanStop[], departMi
   if (current.km - best.km < MIN_SAVING_KM) return null;
   const changes = order.flatMap((s, i) => (s.ref !== stops[i]!.ref ? [{ ref: s.ref, stopNo: stops[i]!.stopNo! }] : []));
   return { current, suggested: best, changes };
+}
+
+/** Fuel for a compare, not a bill: a 3-tonne lorry's diesel use and price per litre. */
+export const FUEL = { litresPerKm: 0.15, rmPerLitre: 3.35 } as const;
+
+/** Litres and ringgit for a distance. PURE. */
+export const fuelOf = (km: number): { litres: number; rm: number } => {
+  const litres = km * FUEL.litresPerKm;
+  return { litres, rm: litres * FUEL.rmPerLitre };
+};
+
+/** What the lorry really did so far: the stops it reached, in the order it reached them, the time it got to each
+ *  (Malaysia minutes after midnight), stops reached after their slot's end, and the same straight-line km estimate as
+ *  the other columns over that real order (home -> each reached stop; no drive home yet). */
+export type DrivenRun = { order: string[]; km: number; atMin: Map<string, number>; lateRefs: Set<string> };
+
+/** The driven run from each stop's arrival time (`at`, ISO; null = not reached yet). Null when no stop is reached. PURE. */
+export function drivenRun(home: MapLatLng, stops: ReadonlyArray<MapLatLng & { ref: string; timeRange: string | null; at: string | null }>): DrivenRun | null {
+  const reached = stops.filter((s) => s.at && !Number.isNaN(Date.parse(s.at))).sort((a, b) => Date.parse(a.at!) - Date.parse(b.at!));
+  if (reached.length === 0) return null;
+  const atMin = new Map<string, number>();
+  const lateRefs = new Set<string>();
+  let from: MapLatLng = home;
+  let dist = 0;
+  for (const s of reached) {
+    dist += roadKm(from, s);
+    const t = new Date(Date.parse(s.at!) + 8 * 3_600_000);
+    const min = t.getUTCHours() * 60 + t.getUTCMinutes();
+    atMin.set(s.ref, min);
+    const end = windowEndMinutes(s.timeRange);
+    if (end != null && min > end) lateRefs.add(s.ref);
+    from = s;
+  }
+  return { order: reached.map((s) => s.ref), km: dist, atMin, lateRefs };
 }
