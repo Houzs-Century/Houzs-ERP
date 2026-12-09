@@ -2,6 +2,7 @@
 // @ts-expect-error - plain .mjs, the one stamp rule shared with the DO detail and scripts/stamp-do-shipped-from.mjs
 import { stampRackLabel, stampFitsLine } from '../../../scripts/lib/do-shipped-from.mjs';
 import { isServiceLine } from '../shared/service-sku';
+import { stampSourcePos } from './do-shipped-from-stamp';
 
 export type PackTripRow = {
   id: string;
@@ -162,9 +163,7 @@ function packRack(it: PackItemRow, rackById: Map<string, string>): { rack: strin
 function packPo(it: PackItemRow): { po: string | null; po_locked: boolean } {
   const stamp = it.shipped_from as { pos?: Array<{ po?: unknown }> } | null;
   if (stampFitsLine(stamp, it.item_code ?? null)) {
-    const pos = [...new Set((stamp?.pos ?? [])
-      .map((p) => (typeof p.po === 'string' ? p.po.trim() : ''))
-      .filter(Boolean))];
+    const pos = stampSourcePos(stamp);
     if (pos.length > 0) return { po: pos.join(', '), po_locked: true };
   }
   const committed = (it.committed_po_batch_no ?? '').trim();
