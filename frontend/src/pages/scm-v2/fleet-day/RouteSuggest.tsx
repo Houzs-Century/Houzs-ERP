@@ -7,6 +7,7 @@ import { mytClock, windowEndMinutes } from '../../../vendor/scm/lib/delivery-sto
 import { DEFAULT_DEPART_MIN, FUEL, fuelOf, suggestRun, type PlanStop, type RouteSuggestion, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
 import { useApproveStopOrder } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
+import { formatCurrency } from '../../../lib/utils';
 import { fmtKm } from '../../../vendor/scm/lib/lorry-routes-queries';
 import { useEscapeLayer } from '../../../lib/escapeStack';
 import { fmtMinutes, platekey, type LorryRunVM } from './vm';
@@ -48,7 +49,7 @@ export function compareRows(now: RunPlan, next: RunPlan): Array<{ label: string;
     row('Driving', now.driveMin, next.driveMin, fmtMinutes),
     row('Back at warehouse', now.backMin, next.backMin, clock),
     row('Stops after their slot', now.late, next.late, String),
-    row('Fuel', now.km, next.km, (k) => { const f = fuelOf(k); return `${f.litres.toFixed(1)} L · RM ${f.rm.toFixed(2)}`; }),
+    row('Fuel', now.km, next.km, (k) => { const f = fuelOf(k); return `${f.litres.toFixed(1)} L · ${formatCurrency(f.rm)}`; }),
   ];
 }
 
@@ -157,7 +158,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
           </div>
         )}
         <div className="flex items-center justify-between gap-2 border-t border-border p-3">
-          <span className="text-[11px] text-ink-muted">Estimates, no map charge: straight line x 1.3 at 35 km/h, 30 min a stop; fuel {FUEL.litresPerKm} L/km at RM {FUEL.rmPerLitre.toFixed(2)}/L.</span>
+          <span className="text-[11px] text-ink-muted">Estimates, no map charge: straight line x 1.3 at 35 km/h, 30 min a stop; fuel {FUEL.litresPerKm} L/km at {formatCurrency(FUEL.rmPerLitre)}/L.</span>
           {done ? (
             <Button variant="primary" onClick={onClose}>Done: run order saved</Button>
           ) : (
