@@ -66,10 +66,10 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-describe('Driver Problems', () => {
+describe('Delivery Problems', () => {
   it('lists a report with its reasons, note, delivery, order and who reported it', () => {
     renderPage();
-    expect(screen.getByRole('heading', { name: 'Driver Problems' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Delivery Problems' })).toBeTruthy();
     expect(screen.getByText('Gate shut')).toBeTruthy();
     expect(screen.getByText('Nobody home')).toBeTruthy();
     expect(screen.getByText('Not delivered: decide')).toBeTruthy();
@@ -157,7 +157,7 @@ describe('Driver Problems', () => {
     h.canAny.mockReturnValue(false);
     renderPage();
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('Deciding needs the Driver problems permission for your position.')).toBeTruthy();
+    expect(screen.getByText('Deciding needs the Delivery problems permission for your position.')).toBeTruthy();
   });
 
   it('says when the flow is off and where Finance switches it on, and when there is nothing to decide', () => {

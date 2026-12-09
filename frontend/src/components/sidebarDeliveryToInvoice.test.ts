@@ -7,7 +7,7 @@ import type { AccessLevel, AuthUser } from "../types";
  * DELIVERY TO INVOICE IS FINANCE SETUP (owner 2026-12-09: setup 放在 finance
  * 的 setup 吧). Finance, who flips its switch, finds it in Finance > Setup and
  * no longer gets a Transportation menu for it. Operation, who keep its Problem
- * reasons, open it from the Problem reasons button on Driver Problems, so it
+ * reasons, open it from the Problem reasons button on Delivery Problems, so it
  * is not in their menu.
  */
 
@@ -47,10 +47,10 @@ describe("Delivery to Invoice in the sidebar", () => {
     expect(seen(person([]), ["scm.finance", "scm.finance.setup"]).parents).toEqual([]);
   });
 
-  it("Operation keeps Driver Problems in Transportation and has no menu entry for it", () => {
+  it("Operation keeps Delivery Problems in Transportation and has no menu entry for it", () => {
     const r = seen(person(["scm.access"]), ["scm.transportation", "scm.transportation.coverage", "scm.transportation.drivers", "scm.sales", "scm.sales.delivery"]);
     expect(r.parents).toEqual([]);
-    expect(r.transport).toContain("Driver Problems");
+    expect(r.transport).toContain("Delivery Problems");
     expect(r.transport).not.toContain("Delivery to Invoice");
   });
 

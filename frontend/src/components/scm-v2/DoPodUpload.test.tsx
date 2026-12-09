@@ -122,7 +122,7 @@ describe("DoPodUpload", () => {
     state.issues = [{ holds_invoice: true, resolution: null }];
     renderIt("DISPATCHED");
     expect(screen.getByTestId("do-pod-awaiting-operation")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Driver Problems" }).getAttribute("href")).toBe("/scm/driver-problems");
+    expect(screen.getByRole("link", { name: "Delivery Problems" }).getAttribute("href")).toBe("/scm/driver-problems");
     expect(screen.queryByRole("button", { name: "Mark delivered with these photos" })).toBeNull();
   });
 

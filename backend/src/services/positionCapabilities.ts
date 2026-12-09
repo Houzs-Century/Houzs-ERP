@@ -52,7 +52,7 @@ export const POSITION_CAPABILITY_DEFS: readonly PositionCapabilityDef[] = [
   },
   {
     key: "scm.do.problems",
-    label: "Driver problems",
+    label: "Delivery problems",
     group: "Delivery",
     description:
       "Gets the notice when a driver presses Problem, and settles it: count as delivered, open a service case, or reschedule. Only works once the delivery to invoice flow is on.",

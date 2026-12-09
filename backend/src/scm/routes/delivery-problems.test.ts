@@ -1,4 +1,4 @@
-/* Driver Problems (owner 2026-12-08), route-level over the in-memory PostgREST
+/* Delivery Problems (owner 2026-12-08), route-level over the in-memory PostgREST
  * fake with supabaseAuth stubbed to a passthrough: who may decide or switch,
  * that every read and write stays in the active company, and what the list
  * shows Operation. The decisions themselves are tested in
@@ -205,7 +205,7 @@ describe('GET / — the list Operation decides from', () => {
 });
 
 describe('POST decisions', () => {
-  it('count-delivered needs the Driver problems capability', async () => {
+  it('count-delivered needs the Delivery problems capability', async () => {
     const res = await send(FINANCE, 'POST', '/held/count-delivered', {});
     expect(res.status).toBe(403);
     expect(countProblemDelivered).not.toHaveBeenCalled();
