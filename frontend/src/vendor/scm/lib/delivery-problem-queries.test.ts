@@ -28,7 +28,7 @@ describe('the Problem list', () => {
   });
 });
 
-describe('a report on Driver Problems', () => {
+describe('a report on Delivery Problems', () => {
   it('wears a chip for where it stands', () => {
     expect(problemChip({ state: 'decide', holdsInvoice: true, resolution: null })).toEqual({ tone: 'orange', text: 'Not delivered: decide' });
     expect(problemChip({ state: 'decide', holdsInvoice: false, resolution: null })).toEqual({ tone: 'amber', text: 'Reported after delivery' });

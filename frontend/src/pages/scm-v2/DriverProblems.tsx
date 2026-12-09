@@ -21,10 +21,10 @@ export const DriverProblems = () => {
   const data = list.data;
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Transportation" title="Driver Problems"
+      <PageHeader eyebrow="Transportation" title="Delivery Problems"
         description="Deliveries a driver could not complete, and complaints reported after delivery. A delivery with a Problem is not invoiced until it is decided here."
         actions={<Link to="/scm/delivery-to-invoice" className={cn(secondaryBtn, 'inline-flex items-center')}>Problem reasons</Link>} />
-      <div role="tablist" aria-label="Driver Problems" className="flex gap-1 border-b border-border">
+      <div role="tablist" aria-label="Delivery Problems" className="flex gap-1 border-b border-border">
         {(['open', 'done'] as const).map((v) => (
           <button key={v} type="button" role="tab" aria-selected={v === view}
             onClick={() => setParams((p) => { p.set('view', v); return p; }, { replace: true })}
@@ -86,7 +86,7 @@ function ProblemRow({ p, canSettle }: { p: DeliveryProblem; canSettle: boolean }
         </div>
       )}
       {!canSettle && p.state !== 'handled' && (
-        <p className="mt-2 text-[12px] text-ink-muted">Deciding needs the Driver problems permission for your position.</p>
+        <p className="mt-2 text-[12px] text-ink-muted">Deciding needs the Delivery problems permission for your position.</p>
       )}
     </div>
   );

@@ -78,7 +78,7 @@ export function DoPodUpload({ h }: { h: DoPodFields }) {
     return (
       <div className="mt-3 rounded-lg border border-border p-4 text-[12.5px] text-ink" data-testid="do-pod-awaiting-operation">
         A Problem is reported for this delivery, so it is not delivered yet. Operation decides what happens next on{" "}
-        <Link to="/scm/driver-problems" className="font-semibold text-accent underline">Driver Problems</Link>.
+        <Link to="/scm/driver-problems" className="font-semibold text-accent underline">Delivery Problems</Link>.
       </div>
     );
   }

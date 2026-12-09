@@ -106,7 +106,7 @@ describe('reportDayOf', () => {
 describe('problemNotice', () => {
   it('tells Operation what to decide, in English', () => {
     const n = problemNotice({ doNumber: 'DO-1', soDocNo: 'SO-1', customer: 'ALI', labels: ['Wrong item', 'Damaged'], note: 'Leg broken', reporter: 'Ah Seng', holds: true });
-    expect(n.title).toBe('Driver problem: DO-1');
+    expect(n.title).toBe('Delivery problem: DO-1');
     expect(n.body).toContain('Ah Seng pressed Problem at ALI (SO SO-1): Wrong item, Damaged.');
     expect(n.body).toContain('Note: Leg broken');
     expect(n.body).toContain('count as delivered, open a service case, or reschedule');
@@ -114,7 +114,7 @@ describe('problemNotice', () => {
   });
   it('words a report made after delivery as one that holds nothing', () => {
     const n = problemNotice({ doNumber: null, soDocNo: null, customer: null, labels: ['Other'], note: null, reporter: null, holds: false });
-    expect(n.title).toBe('Driver problem: a delivery');
+    expect(n.title).toBe('Delivery problem: a delivery');
     expect(n.body).toContain('The driver reported a problem: Other.');
     expect(n.body).toContain('The delivery stays delivered.');
   });
