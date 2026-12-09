@@ -151,8 +151,8 @@ export const groupGoodsCenti = (
 ): number => members.reduce((s, m) => s + (m.countsTowardGroup ? m.personalGoodsCenti : 0), 0);
 
 /** Does a member switched out of group sales still earn the group bonus when
- *  the group reaches its target? The owner's call (asked 2026-12-09); until he
- *  answers, they do not. Both programs read it from here. */
+ *  the group reaches its target? No, the owner's call 2026-12-09: their sales
+ *  are not in the group total. Both programs read it from here. */
 export const EXCLUDED_EARN_GROUP_BONUS = false;
 
 /** A showroom member with the v5 switch. */

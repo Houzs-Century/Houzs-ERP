@@ -16,7 +16,7 @@
     {
       "path": "frontend/src/vendor/pos2990/shared/hr-commission.ts",
       "source": "packages/shared/src/hr-commission.ts",
-      "sha256": "dc412396e29a8f4c9fb6c32bef32017188fbde1a8ed17b3e64ab2eecc66356fd"
+      "sha256": "b1fdbd9f341e84925b7bbdd9a5e6b775e623d9412998471e681954fdf5803b46"
     },
     {
       "path": "frontend/src/vendor/pos2990/shared/hr-commission-carry.ts",
@@ -41,7 +41,7 @@
     {
       "path": "frontend/src/vendor/pos2990/shared/hr-commission.v5.test.ts",
       "source": "packages/shared/src/hr-commission.v5.test.ts",
-      "sha256": "e6c40ab53fbff4d25fe85a7e8c2f1dc906face0610a86d49a9e9e46d29dcbe2e"
+      "sha256": "54985176e43100be0897d0a62fce5ee4ad8701f4696cad631b83a35fb81156a4"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-api.ts",

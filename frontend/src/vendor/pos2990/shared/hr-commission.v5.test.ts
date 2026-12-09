@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   COMMISSION_ENGINE_VERSION,
+  EXCLUDED_EARN_GROUP_BONUS,
   computeShowroomCommission,
   computeShowroomGroup,
   groupGoodsCenti,
@@ -100,6 +101,10 @@ describe('one showroom under v5', () => {
   it('and does earn it when the choice says so', () => {
     const r = computeShowroomGroup(room, [member('a', 20_000_000, true), member('b', 12_000_000, true), member('c', 11_000_000, false)], true);
     expect(r.rows.map((x) => x.personalRateBps)).toEqual([200, 200, 200]);
+  });
+
+  it('the choice the engine uses: a member switched off earns no group bonus (owner, 2026-12-09)', () => {
+    expect(EXCLUDED_EARN_GROUP_BONUS).toBe(false);
   });
 
   it('a group under its target pays no group bonus to anyone', () => {
