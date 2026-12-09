@@ -258,7 +258,7 @@
 .amount { text-align: right; font-variant-numeric: tabular-nums; }
 .formGrid { border: 1px solid var(--fin-rule); border-radius: 8px; container-type: inline-size; }
 .formHead, .formRow, .formFoot {
-  display: grid; grid-template-columns: minmax(150px, 1.6fr) 108px 108px minmax(90px, 1fr) 30px; column-gap: 8px; align-items: center; padding: 6px 10px;
+  display: grid; grid-template-columns: minmax(150px, 1.6fr) 108px 108px minmax(90px, 1fr) 56px; column-gap: 8px; align-items: center; padding: 6px 10px;
 }
 .formHead { padding-top: 8px; padding-bottom: 8px; background: var(--fin-paper); border-radius: 8px 8px 0 0; font-size: 12px; font-weight: 600; color: var(--fin-text); }
 .formRow { border-top: 1px solid var(--fin-rule-soft); }
@@ -276,7 +276,7 @@
 .addLine:hover { background: var(--fin-paper); }
 /* A narrow drawer: the account takes its own line above the figures. */
 @container (max-width: 520px) {
-  .formHead, .formRow, .formFoot { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 30px; row-gap: 6px; }
+  .formHead, .formRow, .formFoot { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 56px; row-gap: 6px; }
   .formHead > :nth-child(1), .formRow > :nth-child(1), .formFoot > :nth-child(1) { grid-column: 1 / -1; }
   .formHead > :nth-child(4), .formRow > :nth-child(4), .formFoot > :nth-child(4) { grid-column: 1 / 3; }
 }
