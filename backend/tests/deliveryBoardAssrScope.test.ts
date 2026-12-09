@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { assrBoardUnionSql, assrLegGuardSql, assrBoardLegs, assrLegOpen, assrConfirmDateSql } from "../src/scm/lib/assr-board-scope";
+import { assrBoardUnionSql, assrLegGuardSql, assrBoardLegs, assrLegOpen, assrPickupCrewBackfill, assrConfirmDateSql } from "../src/scm/lib/assr-board-scope";
 import { assrCompanySql } from "../src/routes/assr";
 
 /* THE DELIVERY PLANNING BOARD MUST NOT SHOW ANOTHER COMPANY'S SERVICE CASE.
@@ -211,6 +211,27 @@ describe("Delivery Planning board — an upcoming inspection past the inspection
     expect(assrLegOpen({ ...base, sched_inspection_date: "2026-11-11", actual_inspection_at: "2026-11-09" }, "inspection", TODAY)).toBe(false);
     // No board date (legacy caller) → stage-only lock.
     expect(assrLegOpen({ ...base, sched_inspection_date: "2026-11-11", actual_inspection_at: null }, "inspection")).toBe(false);
+  });
+});
+
+/* Owner 2026-12-09 (option A): a pickup with an Actual Pickup Date typed on the case
+   locked its board row with no driver ever recorded. The board may still fill in the
+   crew while the leg has no driver; dates stay locked, and a driver locks it again. */
+describe("Delivery Planning board — a done pickup with no driver can still take its crew", () => {
+  const done = { actual_pickup_at: "2026-12-07" };
+  test("done pickup, crew-only write, no driver yet: allowed", () => {
+    expect(assrPickupCrewBackfill(done, "customer_pickup", true, false)).toBe(true);
+  });
+  test("once the run has a driver the leg locks again", () => {
+    expect(assrPickupCrewBackfill(done, "customer_pickup", true, true)).toBe(false);
+  });
+  test("a date change on a done pickup stays refused", () => {
+    expect(assrPickupCrewBackfill(done, "customer_pickup", false, false)).toBe(false);
+  });
+  test("other legs and open pickups are not widened", () => {
+    expect(assrPickupCrewBackfill(done, "delivery", true, false)).toBe(false);
+    expect(assrPickupCrewBackfill(done, "inspection", true, false)).toBe(false);
+    expect(assrPickupCrewBackfill({ actual_pickup_at: null }, "customer_pickup", true, false)).toBe(false);
   });
 });
 
