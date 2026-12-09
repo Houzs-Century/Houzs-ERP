@@ -163,8 +163,6 @@ pcOrderSold.get('/:id/sold', async (c) => {
   return c.json({ lines: [...byOrderLine.values()], soldTo: rows });
 });
 
-/** GET /purchase-consignment-orders/:id/assigned — the sales order lines each PC Order line's received goods
- *  would go to before their DOs post: the receive "Assigned to" read over every live receive of the order. */
 pcOrderSold.get('/:id/assigned', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
