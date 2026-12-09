@@ -16,9 +16,13 @@ export type HeldPlacement = { id: string; rack: string; variantKey: string; byDo
 
 export type DoLineRacks = {
   byPo: Map<string, string[]>;
+  byPlacement: Map<string, string[]>;
   labelById: Map<string, string>;
   holding: Map<string, HeldPlacement[]>;
 };
+
+const placementKey = (warehouseId: string, itemCode: string, doc: { docNo: string | null; docId: string | null }): string =>
+  doc.docId ? `${warehouseId}::${itemCode}::id:${doc.docId}` : `${warehouseId}::${itemCode}::no:${doc.docNo ?? ''}`;
 
 async function readIn<T>(
   sb: any, table: string, cols: string, column: string, values: string[],
@@ -36,6 +40,7 @@ export async function resolveDoLineRacks(
   lineWh: Map<string, string | null>,
 ): Promise<DoLineRacks> {
   const byPo = new Map<string, string[]>();
+  const byPlacement = new Map<string, string[]>();
   const labelById = new Map<string, string>();
   const holding = new Map<string, HeldPlacement[]>();
   try {
@@ -48,7 +53,7 @@ export async function resolveDoLineRacks(
       whIds.add(wid);
       codes.add(code);
     }
-    if (whIds.size === 0) return { byPo, labelById, holding };
+    if (whIds.size === 0) return { byPo, byPlacement, labelById, holding };
 
     const racks = await readIn<{ id: string; rack: string | null; warehouse_id: string | null }>(
       sb, 'warehouse_racks', 'id, rack, warehouse_id', 'warehouse_id', [...whIds]);
@@ -58,11 +63,18 @@ export async function resolveDoLineRacks(
       labelById.set(r.id, r.rack);
       whByRack.set(r.id, r.warehouse_id);
     }
-    if (labelById.size === 0 || codes.size === 0) return { byPo, labelById, holding };
+    if (labelById.size === 0 || codes.size === 0) return { byPo, byPlacement, labelById, holding };
 
-    const onRacks = (await readIn<{ id: string | null; rack_id: string; item_code: string; variant_key: string | null; source_grn_id: string | null; notes: string | null; stocked_in_date: string | null }>(
-      sb, 'warehouse_rack_items', 'id, rack_id, item_code, variant_key, source_grn_id, notes, stocked_in_date', 'item_code', [...codes],
+    const onRacks = (await readIn<{ id: string | null; rack_id: string; item_code: string; variant_key: string | null; source_grn_id: string | null; source_doc_no: string | null; notes: string | null; stocked_in_date: string | null }>(
+      sb, 'warehouse_rack_items', 'id, rack_id, item_code, variant_key, source_grn_id, source_doc_no, notes, stocked_in_date', 'item_code', [...codes],
     )).filter((p) => whByRack.has(p.rack_id));
+    const placedSets = new Map<string, Set<string>>();
+    for (const p of onRacks) {
+      const keys = [p.source_doc_no ? placementKey(whByRack.get(p.rack_id) as string, p.item_code, { docNo: p.source_doc_no, docId: null }) : null,
+        p.source_grn_id ? placementKey(whByRack.get(p.rack_id) as string, p.item_code, { docNo: null, docId: p.source_grn_id }) : null];
+      for (const k of keys) if (k) (placedSets.get(k) ?? placedSets.set(k, new Set()).get(k)!).add(labelById.get(p.rack_id) as string);
+    }
+    for (const [k, set] of placedSets) byPlacement.set(k, [...set].sort());
     for (const p of onRacks.filter((x) => !x.source_grn_id)) {
       const k = `${whByRack.get(p.rack_id)}::${p.item_code}`;
       (holding.get(k) ?? holding.set(k, []).get(k)!).push({
@@ -71,7 +83,7 @@ export async function resolveDoLineRacks(
       });
     }
     const placements = onRacks.filter((p) => p.source_grn_id);
-    if (placements.length === 0) return { byPo, labelById, holding };
+    if (placements.length === 0) return { byPo, byPlacement, labelById, holding };
 
     const grnIds = [...new Set(placements.map((p) => p.source_grn_id as string))];
     const [grnLines, grnHeads] = await Promise.all([
@@ -118,7 +130,7 @@ export async function resolveDoLineRacks(
     }
     for (const [k, set] of sets) byPo.set(k, [...set].sort());
   } catch { }
-  return { byPo, labelById, holding };
+  return { byPo, byPlacement, labelById, holding };
 }
 
 /** Item code -> the rack labels THIS DO took the goods off when it stocked them out
@@ -175,10 +187,12 @@ export type DoLineRackInput = {
   variantKey?: string | null;
   rackId: string | null;
   sourcePos: readonly string[];
+  placements: ReadonlyArray<{ docNo: string | null; docId: string | null }> | null;
 };
 
 /** A DO line's rack(s), and whether they were only inferred (`suggested`): the
- *  operator's pick, else the rack this DO took the goods off, else the racks the
+ *  operator's pick, else the rack this DO took the goods off, else (not stocked out
+ *  yet) the racks holding the goods it would take, placed by `placements`, or none, else the racks the
  *  line's source PO(s) were received onto in its ship-from warehouse, else one
  *  suggested rack (suggestedRack). PURE. */
 export function doLineRackAnswer(
@@ -195,6 +209,19 @@ export function doLineRackAnswer(
   const left = line.itemCode ? shippedFrom?.get(line.itemCode) : undefined;
   if (left && left.length > 0) return { racks: [...left], suggested: false };
   if (!line.warehouseId || !line.itemCode) return { racks: [], suggested: false };
+  if (line.placements) {
+    const placed = new Set<string>();
+    for (const doc of line.placements) {
+      for (const k of [doc.docId ? placementKey(line.warehouseId, line.itemCode, { docNo: null, docId: doc.docId }) : null,
+        doc.docNo ? placementKey(line.warehouseId, line.itemCode, { docNo: doc.docNo, docId: null }) : null]) {
+        for (const rack of (k ? r.byPlacement.get(k) : undefined) ?? []) placed.add(rack);
+      }
+    }
+    for (const po of line.sourcePos) {
+      for (const rack of r.byPo.get(`${line.warehouseId}::${line.itemCode}::${po}`) ?? []) placed.add(rack);
+    }
+    return { racks: [...placed].sort(), suggested: false };
+  }
   const out = new Set<string>();
   for (const po of line.sourcePos) {
     for (const rack of r.byPo.get(`${line.warehouseId}::${line.itemCode}::${po}`) ?? []) out.add(rack);

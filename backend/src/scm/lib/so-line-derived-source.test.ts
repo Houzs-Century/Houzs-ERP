@@ -76,14 +76,15 @@ describe('SO line Source and PC Receive "Assigned to" read one projection', () =
       { id: 'so5-regal', item_group: 'BEDFRAME', qty: 1, stock_status: 'READY' },
       { id: 'so5-matt', item_group: 'MATTRESS', qty: 1, stock_status: 'READY' },
     ]);
-    expect(out.get('so5-regal')).toEqual([{ po: null, kind: 'consignment', doc: '2990-PCR-2612-004', qty: 1 }]);
-    expect(out.get('so5-matt')).toEqual([{ po: null, kind: 'stock', warehouse: 'KL WAREHOUSE', qty: 1 }]);
+    expect(out.get('so5-regal')).toMatchObject([{ po: null, kind: 'consignment', doc: '2990-PCR-2612-004', qty: 1 }]);
+    expect(out.get('so5-regal')?.[0]?.placed?.map((p) => p.docNo)).toEqual(['2990-ST-2612-005']);
+    expect(out.get('so5-matt')).toMatchObject([{ po: null, kind: 'stock', warehouse: 'KL WAREHOUSE', qty: 1 }]);
   });
 
   test('production shape: the transfer drew no recorded lot, the PC Order batch still names PCR-2612-004', async () => {
     const { db, mrp } = so2612005([], false);
     const out = await soLineReadySourcePos(db, CO, mrp, [{ id: 'so5-regal', item_group: 'BEDFRAME', qty: 1, stock_status: 'READY' }]);
-    expect(out.get('so5-regal')).toEqual([{ po: null, kind: 'consignment', doc: '2990-PCR-2612-004', qty: 1 }]);
+    expect(out.get('so5-regal')).toMatchObject([{ po: null, kind: 'consignment', doc: '2990-PCR-2612-004', qty: 1 }]);
     const assigned = await pcReceiveAssignedSos(db, CO, mrp, { receiveNumber: '2990-PCR-2612-004', itemCodes: [REGAL] });
     expect(assigned.map((a) => a.soDocNo)).toEqual(['2990-SO-2612-005']);
   });

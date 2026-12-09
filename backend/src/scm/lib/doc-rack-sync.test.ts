@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { syncDocRacks, syncDocRackTakeOff, pickRackPlacements, planDocRackDelta, RACK_REASONS } from './doc-rack-sync';
 import { parseAdjustmentLines } from './stock-adjustment-doc';
-import { resolveDoLineRacks, racksForDoLine } from './do-line-racks';
+import { doLineRackAnswer, resolveDoLineRacks, racksForDoLine } from './do-line-racks';
 
 type Row = Record<string, unknown>;
 
@@ -173,9 +173,24 @@ describe('the DO finds a rack for goods that entered without a PO', () => {
     });
     const lineWh = new Map([['l1', WH_A]]);
     const r = await resolveDoLineRacks(sb, [{ id: 'l1', item_code: 'SOFA-1' }], lineWh);
-    const line = { warehouseId: WH_A, itemCode: 'SOFA-1', rackId: null, sourcePos: [] as string[] };
+    const line = { warehouseId: WH_A, itemCode: 'SOFA-1', rackId: null, sourcePos: [] as string[], placements: null };
     expect(racksForDoLine(r, { ...line, variantKey: 'fabriccode=pc 151|seatheight=28"' }, null)).toEqual(['L1.1']);
     expect(racksForDoLine(r, { ...line, variantKey: 'fabriccode=NOT-ON-ANY-RACK' }, null)).toEqual([]);
+  });
+
+  it('an unshipped line drawing plain stock shows the rack its would-take lot was placed on, else nothing (never a guess)', async () => {
+    const { sb } = fakeDb({
+      warehouse_racks: racks(),
+      warehouse_rack_items: [
+        { id: 'a', rack_id: 'r2', item_code: 'MATT-K', variant_key: '', source_grn_id: null, source_doc_no: '2990-ST-2612-009', notes: RACK_REASONS.transferIn.placed, qty: 1 },
+        { id: 'b', rack_id: 'r1', item_code: 'MATT-K', variant_key: '', source_grn_id: 'grn-7', source_doc_no: null, notes: null, qty: 1 },
+      ],
+    });
+    const r = await resolveDoLineRacks(sb, [{ id: 'l1', item_code: 'MATT-K' }], new Map([['l1', WH_A]]));
+    const line = { warehouseId: WH_A, itemCode: 'MATT-K', rackId: null, sourcePos: [] as string[], variantKey: null };
+    expect(doLineRackAnswer(r, { ...line, placements: [{ docNo: '2990-ST-2612-009', docId: 'st-9' }] }, null)).toEqual({ racks: ['L1.2'], suggested: false });
+    expect(doLineRackAnswer(r, { ...line, placements: [{ docNo: '2990-GRN-2612-007', docId: 'grn-7' }] }, null)).toEqual({ racks: ['L1.1'], suggested: false });
+    expect(doLineRackAnswer(r, { ...line, placements: [{ docNo: '2990-ST-2612-099', docId: 'st-99' }] }, null)).toEqual({ racks: [], suggested: false });
   });
 
   it('goods with no variant: only a rack a stock-in document placed them on, never every rack holding the code', async () => {
@@ -187,7 +202,7 @@ describe('the DO finds a rack for goods that entered without a PO', () => {
       ],
     });
     const r = await resolveDoLineRacks(sb, [{ id: 'l1', item_code: 'BF-9' }], new Map([['l1', WH_A]]));
-    expect(racksForDoLine(r, { warehouseId: WH_A, itemCode: 'BF-9', rackId: null, sourcePos: [], variantKey: null }, null)).toEqual(['L1.1']);
+    expect(racksForDoLine(r, { warehouseId: WH_A, itemCode: 'BF-9', rackId: null, sourcePos: [], variantKey: null, placements: null }, null)).toEqual(['L1.1']);
   });
 });
 

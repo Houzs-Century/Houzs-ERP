@@ -369,7 +369,7 @@ export function orTerms(expr: string): Array<(r: Row) => boolean> {
       return (r: Row) => Array.isArray(r[col!]) && vals.every((v) => (r[col!] as unknown[]).map(String).includes(v));
     }
     if (op === 'ilike') {
-      const rx = new RegExp(`^${val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*')}$`, 'i');
+      const rx = new RegExp(`^${val.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/[%*]/g, '.*')}$`, 'i');
       return (r: Row) => rx.test(String(r[col!] ?? ''));
     }
     if (op === 'eq') return (r: Row) => String(r[col!]) === val;

@@ -65,6 +65,10 @@ const ICON = { size: 14, strokeWidth: 1.75 } as const;
 const TOOLBAR_BTN =
   'inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary transition-colors hover:border-primary/40 hover:bg-primary-soft hover:text-primary disabled:cursor-default disabled:opacity-50';
 
+/** Transfer button while there are suggestions: red so the operator does not miss them (owner 2026-12-09). */
+export const TOOLBAR_BTN_ALERT =
+  'inline-flex h-8 items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 text-[11px] font-semibold uppercase tracking-wider text-red-700 transition-colors hover:border-red-600 hover:bg-red-50 hover:text-red-900';
+
 
 type View = string;
 
@@ -847,7 +851,8 @@ export const Mrp = () => {
                 </button>
               )}
               {transfers && (
-                <button type="button" className={TOOLBAR_BTN} onClick={() => setShowTransfer(true)} disabled={transferSum.transfers === 0}
+                <button type="button" className={transferSum.transfers > 0 ? TOOLBAR_BTN_ALERT : TOOLBAR_BTN} onClick={() => setShowTransfer(true)} disabled={transferSum.transfers === 0}
+                  data-alert={transferSum.transfers > 0}
                   title="Move stock from other Houzs locations instead of ordering">
                   <ArrowLeftRight {...ICON} /> Transfer ({transferSum.transfers})
                 </button>

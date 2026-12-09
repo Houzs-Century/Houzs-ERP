@@ -1,5 +1,5 @@
 import { approveResultNotice, isPairHeld, pairWaitingText } from "../vendor/scm/lib/amendment-date-pair";
-import { boundPoNotUsed } from "../lib/soLineSource";
+import { boundPoNotUsed, deliveredSource } from "../lib/soLineSource";
 import { ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
 import { LoanerOutCard } from "../vendor/scm/components/LoanerCards";
 import { ViewOriginalScan } from "../vendor/scm/components/ViewOriginalScan";
@@ -898,6 +898,16 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                     <NonSellingWarehouseNoteMobile note={it.non_selling_warehouse} />
                     {!it.non_selling_warehouse && <NoProcessingDateNoteMobile show={it.awaiting_processing_date} />}
                     {/* Bound PO wins over the shipped batch (owner 2026-09-22), like desktop SoSourceChips. */}
+                    {deliveredSource(it) ? (
+                      <SourcePosRowMobile
+                        pos={deliveredSource(it)?.notUsedPos ?? []}
+                        etas={{}}
+                        boughtNotUsed
+                        chains={deliveredSource(it)?.chains ?? []}
+                        nav={flowNav}
+                        label="Source"
+                      />
+                    ) : (
                     <SourcePosRowMobile
                       pos={(it.bound_source_pos && it.bound_source_pos.length > 0) ? it.bound_source_pos : (it.shipped_source_pos ?? [])}
                       adj={it.shipped_source_adj}
@@ -913,6 +923,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                       nav={flowNav}
                       label="Source"
                     />
+                    )}
                   </div>
                   <div style={{ textAlign: "right", whiteSpace: "nowrap", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
                     <div className="money" style={{ fontSize: 13, fontWeight: 700, color: "var(--hz-c-primary-ink)" }}>RM {rm(lineTotalSen(it))}</div>

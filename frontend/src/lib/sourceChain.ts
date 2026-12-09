@@ -12,7 +12,7 @@
 
 export type SourceDocRef = { docNo: string | null; docId: string | null };
 export type SourceChain = {
-  origin: SourceDocRef & { kind: "PO" | "ADJUSTMENT" | "STOCK_TAKE" | "OTHER"; label: string | null };
+  origin: SourceDocRef & { kind: "PO" | "ADJUSTMENT" | "STOCK_TAKE" | "CONSIGNMENT" | "STOCK" | "OTHER"; label: string | null };
   grn: SourceDocRef | null;
   via: Array<SourceDocRef & { kind: "STOCK_TRANSFER" | "DELIVERY_RETURN" }>;
   qty: number;
@@ -37,6 +37,7 @@ export const DOC_ROUTE: Partial<Record<ChainDocKind, (id: string) => string>> = 
   GRN: (id) => `/scm/grns/${encodeURIComponent(id)}`,
   ADJUSTMENT: (id) => `/scm/stock-adjustments/${encodeURIComponent(id)}`,
   STOCK_TAKE: (id) => `/scm/stock-takes/${encodeURIComponent(id)}`,
+  CONSIGNMENT: (id) => `/scm/purchase-consignment-receives/${encodeURIComponent(id)}`,
   STOCK_TRANSFER: (id) => `/scm/stock-transfers/${encodeURIComponent(id)}`,
   DELIVERY_RETURN: (id) => `/scm/delivery-returns/${encodeURIComponent(id)}`,
 };
@@ -47,6 +48,7 @@ export const DOC_MOBILE_MODULE: Partial<Record<ChainDocKind, string>> = {
   GRN: "grns",
   ADJUSTMENT: "stock-adjustments",
   STOCK_TAKE: "stock-takes",
+  CONSIGNMENT: "purchase-consignment-receives",
   STOCK_TRANSFER: "stock-transfers",
   DELIVERY_RETURN: "delivery-returns",
 };
@@ -57,8 +59,16 @@ const ORIGIN_TITLE: Record<SourceChain["origin"]["kind"], string> = {
   PO: "Source purchase order — the goods were bought on this PO.",
   ADJUSTMENT: "Source stock adjustment — the goods entered stock on this adjustment, with no purchase order.",
   STOCK_TAKE: "Source stock take — the goods were found in this stock count, with no purchase order.",
+  CONSIGNMENT: "The supplier's consignment goods, received on this PC Receive.",
+  STOCK: "Stock in this warehouse that came in with no purchase order.",
   OTHER: "Older stock — the source document this stock lot records.",
 };
+
+function originText(origin: SourceChain["origin"]): string {
+  if (origin.kind === "CONSIGNMENT") return `${origin.docNo ?? "PC Receive"} · Consignment`;
+  if (origin.kind === "STOCK") return `Stock · ${origin.label ?? "warehouse"}`;
+  return origin.docNo ?? origin.label ?? "Source not recorded";
+}
 
 const VIA_TITLE: Record<SourceChain["via"][number]["kind"], string> = {
   STOCK_TRANSFER: "Moved by this stock transfer — the goods keep their original batch.",
@@ -69,7 +79,7 @@ function partsOf(origin: SourceChain["origin"], grn: SourceDocRef | null, via: S
   const parts: ChainPart[] = [{
     role: "origin",
     kind: origin.kind,
-    text: origin.docNo ?? origin.label ?? "Source not recorded",
+    text: originText(origin),
     docId: origin.docId,
     title: ORIGIN_TITLE[origin.kind],
   }];

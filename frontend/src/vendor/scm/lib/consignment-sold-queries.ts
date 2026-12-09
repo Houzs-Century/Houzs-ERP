@@ -105,6 +105,24 @@ export const usePcReceiveAssigned = (id: string | null) => useQuery({
   retry: retryUnlessClientError,
 });
 
+export type PcOrderAssignment = { pcOrderItemId: string; soDocNo: string; soItemId: string; qty: number };
+
+/** The same assignment for every live receive of one PC Order, per PC Order line. */
+export const usePcOrderAssigned = (id: string | null) => useQuery({
+  queryKey: ['consignment-sold', 'assigned-order', id],
+  queryFn: () => authedFetch<{ assigned: PcOrderAssignment[] }>(`/purchase-consignment-orders/${id}/assigned`),
+  enabled: Boolean(id),
+  staleTime: 60_000,
+  retry: retryUnlessClientError,
+});
+
+/** The Sold To cell of one line, every PC screen: the sales orders a DO shipped it to,
+ *  then each sales order it is assigned to but not yet shipped, as "SO (assigned)". */
+export function soldToWithAssigned(soldTo: readonly string[], assigned: ReadonlyArray<{ soDocNo: string }>): string[] {
+  const pending = [...new Set(assigned.map((a) => a.soDocNo))].filter((so) => !soldTo.includes(so)).sort();
+  return [...soldTo, ...pending.map((so) => `${so} (assigned)`)];
+}
+
 /** "Assigned to SO-2612-005": what the Sold To cell says before the DO posts. */
 export function assignedText(rows: readonly PcReceiveAssignment[]): string {
   const docs = [...new Set(rows.map((r) => r.soDocNo))].sort();

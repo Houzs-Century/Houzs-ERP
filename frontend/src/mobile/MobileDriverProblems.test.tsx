@@ -1,0 +1,100 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DeliveryProblem, DeliveryProblemList } from "../vendor/scm/lib/delivery-problem-queries";
+
+const h = vi.hoisted(() => ({
+  list: null as DeliveryProblemList | null,
+  views: [] as string[],
+  count: vi.fn(),
+  rescheduled: vi.fn(),
+  cancelDo: vi.fn(async () => true),
+  confirm: vi.fn(async () => true),
+  canAny: vi.fn(() => true),
+}));
+
+vi.mock("../vendor/scm/lib/delivery-problem-queries", async (orig) => ({
+  ...(await orig<typeof import("../vendor/scm/lib/delivery-problem-queries")>()),
+  useDeliveryProblems: (view: string) => { h.views.push(view); return { data: h.list, isError: false, isLoading: false }; },
+  useCountProblemDelivered: () => ({ mutate: h.count, isPending: false }),
+  useMarkProblemRescheduled: () => ({ mutate: h.rescheduled, isPending: false }),
+}));
+vi.mock("../pages/scm-v2/use-do-cancel-action", () => ({ useDoCancelAction: () => ({ cancelDo: h.cancelDo, isPending: false }) }));
+vi.mock("../vendor/scm/components/ConfirmDialog", () => ({ useConfirm: () => h.confirm }));
+vi.mock("../vendor/scm/lib/dialog-service", () => ({ serviceNotify: vi.fn() }));
+vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ canAny: h.canAny }) }));
+
+import { MobileDriverProblems } from "./MobileDriverProblems";
+
+const problem = (over: Partial<DeliveryProblem> = {}): DeliveryProblem => ({
+  id: "p1", state: "decide", holdsInvoice: true, doId: "do-1", doNumber: "HC-DO-001", doStatus: "DISPATCHED",
+  soDocNo: "HC-SO-001", customer: "Wong", kinds: ["gate_shut"], labels: ["Gate shut"], note: "Nobody home",
+  photoCount: 1, reportedAt: "2026-12-20T03:00:00Z", reportedBy: "Driver Ali", caseId: null, caseNo: null, caseStage: null,
+  resolution: null, resolvedAt: null, resolvedBy: null, resolutionNote: null, invoiceNumbers: [],
+  ...over,
+});
+const listOf = (problems: DeliveryProblem[], over: Partial<DeliveryProblemList> = {}): DeliveryProblemList => ({
+  problems, noPhoto: [], flow: { enabled: true, fromDate: "2026-12-15", activeToday: true }, canSettle: true, ...over,
+});
+
+const onBack = vi.fn();
+const onOpenSo = vi.fn();
+const renderIt = () => render(
+  <QueryClientProvider client={new QueryClient()}>
+    <MobileDriverProblems onBack={onBack} onOpenSo={onOpenSo} />
+  </QueryClientProvider>,
+);
+
+beforeEach(() => { h.list = listOf([problem()]); h.views = []; h.canAny.mockReturnValue(true); h.confirm.mockResolvedValue(true); h.cancelDo.mockResolvedValue(true); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe("MobileDriverProblems", () => {
+  it("shows the report as a card, and the order opens on the phone", () => {
+    renderIt();
+    expect(screen.getByText("Delivery Problems")).toBeTruthy();
+    expect(screen.getByText("HC-DO-001")).toBeTruthy();
+    expect(screen.getByText("Not delivered: decide")).toBeTruthy();
+    expect(screen.getByText("Gate shut")).toBeTruthy();
+    expect(screen.getByText(/by Driver Ali · 1 photo$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "HC-SO-001" }));
+    expect(onOpenSo).toHaveBeenCalledWith("HC-SO-001");
+    fireEvent.click(screen.getByRole("button", { name: /Back/ }));
+    expect(onBack).toHaveBeenCalled();
+  });
+
+  it("decides with the same three buttons as the desktop", async () => {
+    renderIt();
+    expect(screen.getByRole("button", { name: "Open service case" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Count as delivered" }));
+    await waitFor(() => expect(h.count).toHaveBeenCalledWith({ id: "p1", note: null }, expect.anything()));
+    fireEvent.click(screen.getByRole("button", { name: "Reschedule" }));
+    await waitFor(() => expect(h.rescheduled).toHaveBeenCalled());
+    expect(h.cancelDo).toHaveBeenCalledWith("do-1", "HC-DO-001");
+  });
+
+  it("the Decided chip reads the decided list", () => {
+    renderIt();
+    fireEvent.click(screen.getByRole("button", { name: "Decided" }));
+    expect(h.views.at(-1)).toBe("done");
+  });
+
+  it("without the permission nothing can be decided", () => {
+    h.list = listOf([problem()], { canSettle: false });
+    h.canAny.mockReturnValue(false);
+    renderIt();
+    expect(screen.queryByRole("button", { name: "Count as delivered" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open service case" })).toBeNull();
+    expect(screen.getByText("Deciding needs the Delivery problems permission for your position.")).toBeTruthy();
+  });
+
+  it("says when the flow is off, when nothing waits, and how many deliveries lack a photo", () => {
+    h.list = listOf([], {
+      flow: { enabled: false, fromDate: null, activeToday: false },
+      noPhoto: [{ doId: "d3", doNumber: "HC-DO-003", soDocNo: null, customer: null, deliveredDay: null }],
+    });
+    renderIt();
+    expect(screen.getByText(/The delivery to invoice flow is off/)).toBeTruthy();
+    expect(screen.getByText("Nothing to decide.")).toBeTruthy();
+    expect(screen.getByText(/1 delivery is marked delivered without a photo/)).toBeTruthy();
+  });
+});

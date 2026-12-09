@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from './fake-postgrest';
 import { resolveDoLineSourceChains, resolveSoLineSourceChains } from './stock-source-chain';
+import { readyChipToChains, resolveDoSourceChains } from './do-line-source';
 import { docBatchKind, poOfBatch, stampDocBatch, stampsDocBatch } from './stock-source-doc';
 
 const CO = 1;
@@ -248,5 +249,102 @@ describe('no active company', () => {
     expect((await resolveDoLineSourceChains(counted, null, [doLine('dl1', 'do-1')])).size).toBe(0);
     expect((await resolveSoLineSourceChains(counted, null, [{ id: 'so-1' }])).size).toBe(0);
     expect(reads).toBe(0);
+  });
+});
+
+describe('2990-SO-2612-005: the goods 2990-DO-2612-023 actually took', () => {
+  const C2 = 2;
+  const setup = () => {
+    const t = base();
+    t.warehouses = [
+      { id: 'wh-kl', code: 'KL WAREHOUSE', name: 'KL Warehouse', company_id: C2 },
+      { id: 'wh-pcr', code: 'BALAKONG', name: 'Balakong', company_id: C2 },
+    ];
+    t.purchase_consignment_receives = [
+      { id: 'pcr-4', receive_number: '2990-PCR-2612-004', pc_order_no: '2990-PCO-2612-001', received_at: '2026-12-08', status: 'POSTED', company_id: C2 },
+    ];
+    t.purchase_consignment_receive_items = [{ pc_receive_id: 'pcr-4', item_code: 'REGAL-(K)' }];
+    t.inventory_lots.push(
+      lot('RCV', { company_id: C2, item_code: 'REGAL-(K)', warehouse_id: 'wh-pcr', batch_no: '2990-PCO-2612-001', source_doc_type: 'PC_RECEIVE', source_doc_id: 'pcr-4', source_doc_no: '2990-PCR-2612-004' }),
+      lot('KLB', { company_id: C2, item_code: 'REGAL-(K)', warehouse_id: 'wh-kl', batch_no: '2990-PCO-2612-001', source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-5', source_doc_no: '2990-ST-2612-005' }),
+      lot('GRNM', { company_id: C2, item_code: 'MATT-K', warehouse_id: 'wh-pcr', source_doc_type: 'GRN', source_doc_id: 'grn-21', source_doc_no: '2990-GRN-2612-021' }),
+      lot('KLM', { company_id: C2, item_code: 'MATT-K', warehouse_id: 'wh-kl', source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'st-4', source_doc_no: '2990-ST-2612-004' }),
+    );
+    const houzsDefault = { company_id: 1 };
+    t.inventory_lot_consumptions.push(
+      cons('c1', 'RCV', 'STOCK_TRANSFER', 'st-5', 1, { item_code: 'REGAL-(K)', ...houzsDefault }),
+      cons('c2', 'KLB', 'DO', 'do-23', 1, { item_code: 'REGAL-(K)', ...houzsDefault }),
+      cons('c3', 'GRNM', 'STOCK_TRANSFER', 'st-4', 1, { item_code: 'MATT-K', ...houzsDefault }),
+      cons('c4', 'KLM', 'DO', 'do-23', 1, { item_code: 'MATT-K', ...houzsDefault }),
+    );
+    t.delivery_order_items.push(
+      { id: 'dl-bed', delivery_order_id: 'do-23', item_code: 'REGAL-(K)', item_group: null, variants: null, so_item_id: 'so-bed', company_id: C2 },
+      { id: 'dl-mat', delivery_order_id: 'do-23', item_code: 'MATT-K', item_group: null, variants: null, so_item_id: 'so-mat', company_id: C2 },
+    );
+    return t;
+  };
+
+  test('un-batched draws stamped with the HOUZS company default still count for the lot owner', async () => {
+    const out = await resolveSoLineSourceChains(fakeSb(setup()), C2, [
+      { id: 'so-bed', allocated_batch_no: null, qty: 1, remaining_qty: 0 },
+      { id: 'so-mat', allocated_batch_no: null, qty: 1, remaining_qty: 0 },
+    ]);
+    expect(out.get('so-bed')).toEqual([{
+      origin: { kind: 'CONSIGNMENT', docNo: '2990-PCR-2612-004', docId: 'pcr-4', label: null },
+      grn: null, via: [{ kind: 'STOCK_TRANSFER', docNo: '2990-ST-2612-005', docId: 'st-5' }], qty: 1, state: 'shipped',
+    }]);
+    expect(out.get('so-mat')).toEqual([{
+      origin: { kind: 'STOCK', docNo: null, docId: null, label: 'KL WAREHOUSE' },
+      grn: { docNo: '2990-GRN-2612-021', docId: 'grn-21' },
+      via: [{ kind: 'STOCK_TRANSFER', docNo: '2990-ST-2612-004', docId: 'st-4' }], qty: 1, state: 'shipped',
+    }]);
+  });
+
+  test('a transfer draw with no readable row still names the PC Receive by the PC Order batch, never a PO', async () => {
+    const t = setup();
+    t.inventory_lot_consumptions = t.inventory_lot_consumptions.filter((c) => c.id !== 'c1');
+    const out = await resolveSoLineSourceChains(fakeSb(t), C2, [{ id: 'so-bed', allocated_batch_no: null, qty: 1, remaining_qty: 0 }]);
+    expect(out.get('so-bed')?.[0]?.origin).toEqual({ kind: 'CONSIGNMENT', docNo: '2990-PCR-2612-004', docId: 'pcr-4', label: null });
+  });
+
+  test('draft 2990-DO-2612-021 shows what it would take: the goods of its SO lines, never the PO they were bought on', async () => {
+    const t = setup();
+    t.mfg_sales_order_items = [
+      { id: 'so-bed', allocated_batch_no: null, qty: 1, item_group: null, stock_status: 'DELIVERED', company_id: C2 },
+      { id: 'so-mat', allocated_batch_no: null, qty: 1, item_group: null, stock_status: 'DELIVERED', company_id: C2 },
+    ];
+    t.purchase_order_items = [
+      { id: 'poi-22', so_item_id: 'so-bed', purchase_order_id: 'po-22', item_code: 'REGAL-(K)' },
+      { id: 'poi-34', so_item_id: 'so-mat', purchase_order_id: 'po-34', item_code: 'MATT-K' },
+    ];
+    t.delivery_order_items.push(
+      { id: 'd21-bed', delivery_order_id: 'do-21', item_code: 'REGAL-(K)', item_group: null, variants: null, so_item_id: 'so-bed', company_id: C2 },
+      { id: 'd21-mat', delivery_order_id: 'do-21', item_code: 'MATT-K', item_group: null, variants: null, so_item_id: 'so-mat', company_id: C2 },
+    );
+    const lines = t.delivery_order_items.filter((l) => l.delivery_order_id === 'do-21') as never[];
+    const out = await resolveDoSourceChains(fakeSb(t), C2, lines, null);
+    expect(out.get('d21-bed')?.map((c) => [c.origin.kind, c.origin.docNo, c.state])).toEqual([['CONSIGNMENT', '2990-PCR-2612-004', 'allocated']]);
+    expect(out.get('d21-mat')?.map((c) => [c.origin.kind, c.origin.label, c.state])).toEqual([['STOCK', 'KL WAREHOUSE', 'allocated']]);
+    const posted = await resolveDoSourceChains(fakeSb(t), C2, t.delivery_order_items.filter((l) => l.delivery_order_id === 'do-23') as never[], null);
+    expect(posted.get('dl-bed')?.map((c) => c.state)).toEqual(['shipped']);
+  });
+
+  test('a READY projection chip becomes the same chain the screens draw, one per document that placed the lot', () => {
+    expect(readyChipToChains({ po: null, qty: 1, kind: 'consignment', doc: '2990-PCR-2612-004' })[0]?.origin)
+      .toEqual({ kind: 'CONSIGNMENT', docNo: '2990-PCR-2612-004', docId: null, label: null });
+    expect(readyChipToChains({ po: null, qty: 2, kind: 'stock', warehouse: 'KL WAREHOUSE', placed: [
+      { type: 'STOCK_TRANSFER', docNo: '2990-ST-2612-009', docId: 'st-9', qty: 1 },
+      { type: 'GRN', docNo: '2990-GRN-2612-007', docId: 'grn-7', qty: 1 },
+    ] })).toEqual([
+      { origin: { kind: 'STOCK', docNo: null, docId: null, label: 'KL WAREHOUSE' }, grn: null, via: [{ kind: 'STOCK_TRANSFER', docNo: '2990-ST-2612-009', docId: 'st-9' }], qty: 1, state: 'allocated' },
+      { origin: { kind: 'STOCK', docNo: null, docId: null, label: 'KL WAREHOUSE' }, grn: { docNo: '2990-GRN-2612-007', docId: 'grn-7' }, via: [], qty: 1, state: 'allocated' },
+    ]);
+  });
+
+  test('a draw from another company lot is not read', async () => {
+    const t = setup();
+    for (const l of t.inventory_lots) l.company_id = 1;
+    const out = await resolveSoLineSourceChains(fakeSb(t), C2, [{ id: 'so-bed', allocated_batch_no: null, qty: 1, remaining_qty: 0 }]);
+    expect(out.get('so-bed') ?? []).toEqual([]);
   });
 });

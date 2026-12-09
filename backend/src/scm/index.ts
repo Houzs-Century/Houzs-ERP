@@ -138,6 +138,7 @@ import { deliveryRemarks } from "./routes/delivery-remarks";
 import { deliveryPlanningRowOrder } from "./routes/delivery-planning-row-order";
 import { deliveryResidenceRules } from "./routes/delivery-residence-rules";
 import { deliveryAmendReasons } from "./routes/delivery-amend-reasons";
+import { deliveryProblems } from "./routes/delivery-problems";
 import { threeplCompanies } from "./routes/threepl-companies";
 import { savedLocations } from "./routes/saved-locations";
 import { deliveryZones } from "./routes/delivery-zones";
@@ -585,6 +586,19 @@ scm.use("/delivery-residence-rules/*", scmAreaGuard("scm.transportation.drivers"
 scm.route("/delivery-residence-rules", deliveryResidenceRules);
 scm.use("/delivery-amend-reasons/*", scmAreaGuard("scm.transportation.drivers", { openRead: true }));
 scm.route("/delivery-amend-reasons", deliveryAmendReasons);
+/* Delivery problems (owner 2026-12-08). Only /config is open to read: the
+   driver's phone reads the Problem list from it. The report list carries
+   customers, so it needs Delivery Order view or the Delivery problems
+   capability. Every write carries its own gate (the capability,
+   scm.config.write, the Finance switch permission), so the area level is not
+   asked again: Senior Operation Executive settles problems without Delivery
+   Order edit. routes/delivery-problems.ts. */
+scm.use("/delivery-problems/*", scmAreaGuard("scm.sales.delivery", {
+  openReadPaths: ["/delivery-problems/config"],
+  readBypass: (u) => hasPositionCapability(u as unknown as Parameters<typeof hasPositionCapability>[0], "scm.do.problems"),
+  writeBypass: (c) => /\/delivery-problems\/(reasons|flow|[^/]+\/(count-delivered|rescheduled))$/.test(c.req.path),
+}));
+scm.route("/delivery-problems", deliveryProblems);
 scm.use("/threepl-companies/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/threepl-companies", threeplCompanies);
 
