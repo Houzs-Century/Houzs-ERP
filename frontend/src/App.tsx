@@ -198,6 +198,7 @@ const ScmDeliveryOrderFromSoV2 = lazyPage(() => import("./pages/scm-v2/DeliveryO
 const ScmDeliveryOrderDetailV2 = lazyPage(() => import("./pages/scm-v2/DeliveryOrderDetailV2").then((m) => ({ default: m.DeliveryOrderDetailV2 })));
 const ScmDoLoadScan = lazyPage(() => import("./pages/scm-v2/DoLoadScan").then((m) => ({ default: m.DoLoadScan })));
 const ScmDriverProblems = lazyPage(() => import("./pages/scm-v2/DriverProblems").then((m) => ({ default: m.DriverProblems })));
+const ScmDeliveryToInvoice = lazyPage(() => import("./pages/scm-v2/DeliveryProblemSettings").then((m) => ({ default: m.DeliveryProblemSettings })));
 const ScmLoadingList = lazyPage(() => import("./pages/scm-v2/LoadingList").then((m) => ({ default: m.LoadingList })));
 const ScmSalesInvoicesV2 = lazyPage(() => import("./pages/scm-v2/SalesInvoicesListV2").then((m) => ({ default: m.SalesInvoicesListV2 })));
 const ScmSalesInvoiceNewV2 = lazyPage(() => import("./pages/scm-v2/SalesInvoiceNew").then((m) => ({ default: m.SalesInvoiceNew })));
@@ -822,6 +823,7 @@ const APP_ROUTES = (
         <Route path="/scm/delivery-orders/:id" element={<ScmGuard area="scm.sales.delivery" allowSales><Scm2990Shell><ScmDeliveryOrderDetailV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/do-load" element={<ScmGuard area="scm.sales.delivery" allowSales allowCapability="scm.do.load"><Scm2990Shell><ScmDoLoadScan /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/driver-problems" element={<ScmGuard area="scm.sales.delivery" allowCapability="scm.do.problems"><Scm2990Shell><ScmDriverProblems /></Scm2990Shell></ScmGuard>} />
+        <Route path="/scm/delivery-to-invoice" element={<Guard anyPerm={["scm.access", "scm.payment_voucher.post"]} anyAccess={["scm.transportation.coverage", "scm.transportation.drivers"]}><Scm2990Shell><ScmDeliveryToInvoice /></Scm2990Shell></Guard>} />
         <Route path="/scm/sales-invoices" element={<ScmGuard area="scm.sales.invoices" allowSales><Scm2990Shell><ScmSalesInvoicesV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/sales-invoices/new" element={<ScmGuard area="scm.sales.invoices"><Scm2990Shell><ScmSalesInvoiceNewV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/sales-invoices/from-do" element={<ScmGuard area="scm.sales.invoices"><Scm2990Shell><ScmSalesInvoiceFromDoV2 /></Scm2990Shell></ScmGuard>} />
