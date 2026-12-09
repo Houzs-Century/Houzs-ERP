@@ -144,7 +144,7 @@ export async function planDoShippedFrom(
   const rackless = lines.filter((l) => first.get(l.id)?.racks.length === 0 && first.get(l.id)!.pos.length > 0);
   if (rackless.length === 0) return gate(first);
   try {
-    const lineWh = await resolveDoLineWarehouses(sb, lines, headerWh, companyId ?? undefined);
+    const lineWh = await resolveDoLineWarehouses(sb, lines, headerWh, companyId ?? undefined, deliveryOrderId);
     const grnRacks = await loadGrnRacksForPos(sb,
       [...new Set(rackless.flatMap((l) => first.get(l.id)!.pos.map((p) => p.po)))],
       [...new Set(rackless.map((l) => l.item_code as string))],

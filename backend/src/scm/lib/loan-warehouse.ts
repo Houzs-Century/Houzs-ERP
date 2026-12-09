@@ -276,12 +276,14 @@ export async function returnNoteIds(
 
 export type LoanExitCnLine = { id: string; so_item_id: string | null; item_code: string; qty: number | null; consignment_delivery_order_id: string };
 
+export type LoanExit = { warehouseId: string; lentQty: number };
+
 /**
  * PURE. Exit A (owner 2026-12-08): the SO lines whose goods are already with the
- * customer on loan. A line qualifies when a Consignment Note line names it, the
- * note is shipped and not cancelled, the loaned item is the item sold, the note
- * really put goods into ON LOAN, and the note line is not fully returned.
- * Returns SO line id -> the ON LOAN warehouse its DO ships from.
+ * customer on loan. A note line counts when it names the SO line, the note is
+ * shipped and not cancelled, the loaned item is the item sold, the note really
+ * put goods into ON LOAN, and the line is not fully returned. Returns SO line id
+ * -> the ON LOAN warehouse and how many units its notes still have out on loan.
  */
 export function pickLoanExits(
   soItems: ReadonlyMap<string, { item_code: string }>,
@@ -291,52 +293,56 @@ export function pickLoanExits(
   notesOnLoan: ReadonlySet<string>,
   returnedByCnLine: ReadonlyMap<string, number>,
   shippedStates: readonly string[],
-): Map<string, string> {
-  const out = new Map<string, string>();
+): Map<string, LoanExit> {
+  const out = new Map<string, LoanExit>();
   for (const l of cnLines) {
-    if (!l.so_item_id || out.has(l.so_item_id)) continue;
+    if (!l.so_item_id) continue;
     const so = soItems.get(l.so_item_id);
     const head = cnHeads.get(l.consignment_delivery_order_id);
     if (!so || !head || head.company_id === null) continue;
     if (!shippedStates.includes(String(head.status ?? '').toUpperCase())) continue;
     if (so.item_code !== l.item_code) continue;
     if (!notesOnLoan.has(l.consignment_delivery_order_id)) continue;
-    if ((returnedByCnLine.get(l.id) ?? 0) >= Number(l.qty ?? 0)) continue;
+    const out1 = Number(l.qty ?? 0) - (returnedByCnLine.get(l.id) ?? 0);
+    if (out1 <= 0) continue;
     const wh = loanWhByCompany.get(head.company_id);
-    if (wh) out.set(l.so_item_id, wh);
+    if (!wh) continue;
+    const cur = out.get(l.so_item_id);
+    if (cur) cur.lentQty += out1;
+    else out.set(l.so_item_id, { warehouseId: wh, lentQty: out1 });
   }
   return out;
 }
 
-/** Reads for pickLoanExits. Errors are logged and yield no exit: the line then
- *  ships from its own warehouse exactly as before this rule existed. */
+export type LoanExitRead = { ok: true; exits: Map<string, LoanExit> } | { ok: false; reason: string };
+
+/** Reads for pickLoanExits. A failed read is returned, never read as "no loan":
+ *  shipping the line from its own warehouse would deduct the lent units twice. */
 export async function loadLoanExits(
   sb: Sb, soItemIds: readonly string[], shippedStates: readonly string[],
-): Promise<Map<string, string>> {
-  const none = new Map<string, string>();
+): Promise<LoanExitRead> {
+  const none: LoanExitRead = { ok: true, exits: new Map() };
   const soIds = [...new Set(soItemIds)];
   if (soIds.length === 0) return none;
-  const fail = (what: string, message: string) => {
-    // eslint-disable-next-line no-console -- a failed read must not block the ship; the log is the only trace
-    console.error(`[loan-exit] ${what} read failed; the lines ship from their own warehouse:`, message);
-    return none;
-  };
+  const fail = (what: string, message: string): LoanExitRead => ({
+    ok: false, reason: `Could not read which units are on loan to the customer (${what}: ${message}), so no stock was moved. Try again.`,
+  });
   const cn = await chunkIn<LoanExitCnLine>(soIds, (batch, from, to) => sb.from('consignment_delivery_order_items')
     .select('id, so_item_id, item_code, qty, consignment_delivery_order_id').in('so_item_id', batch).order('id').range(from, to));
-  if (cn.error) return fail('note line', cn.error.message);
+  if (cn.error) return fail('Consignment Note lines', cn.error.message);
   if (cn.data.length === 0) return none;
   const linkedSo = [...new Set(cn.data.map((l) => l.so_item_id).filter((x): x is string => !!x))];
   const soRows = await chunkIn<{ id: string; item_code: string | null }>(linkedSo, (batch, from, to) =>
     sb.from('mfg_sales_order_items').select('id, item_code').in('id', batch).order('id').range(from, to));
-  if (soRows.error) return fail('sales order line', soRows.error.message);
+  if (soRows.error) return fail('sales order lines', soRows.error.message);
   const soItems = new Map<string, { item_code: string }>();
   for (const r of soRows.data) if (r.item_code) soItems.set(r.id, { item_code: r.item_code });
   const noteIds = [...new Set(cn.data.map((l) => l.consignment_delivery_order_id))];
   const heads = await chunkIn<{ id: string; status: string | null; company_id: number | null }>(noteIds, (batch, from, to) =>
     sb.from('consignment_delivery_orders').select('id, status, company_id').in('id', batch).order('id').range(from, to));
-  if (heads.error) return fail('note', heads.error.message);
+  if (heads.error) return fail('Consignment Notes', heads.error.message);
   const { data: whs, error: whErr } = await sb.from('warehouses').select('id, company_id, code').eq('type', LOAN_WAREHOUSE_TYPE).order('code');
-  if (whErr) return fail('loan warehouse', whErr.message);
+  if (whErr) return fail('ON LOAN warehouse', String(whErr.message));
   const loanWhByCompany = new Map<number, string>();
   for (const w of (whs ?? []) as Array<{ id: string; company_id: number | null }>) {
     if (w.company_id !== null && !loanWhByCompany.has(w.company_id)) loanWhByCompany.set(w.company_id, w.id);
@@ -345,26 +351,115 @@ export async function loadLoanExits(
   const onLoan = await chunkIn<{ source_doc_id: string }>(noteIds, (batch, from, to) => sb.from('inventory_movements')
     .select('source_doc_id').in('source_doc_id', batch).in('warehouse_id', [...loanWhByCompany.values()])
     .eq('movement_type', 'IN').order('id').range(from, to));
-  if (onLoan.error) return fail('loan movement', onLoan.error.message);
+  if (onLoan.error) return fail('loan movements', onLoan.error.message);
   const cnLineIds = cn.data.map((l) => l.id);
   const ret = await chunkIn<{ consignment_do_item_id: string; qty_returned: number | null; consignment_delivery_return_id: string }>(cnLineIds, (batch, from, to) =>
     sb.from('consignment_delivery_return_items').select('consignment_do_item_id, qty_returned, consignment_delivery_return_id')
       .in('consignment_do_item_id', batch).order('id').range(from, to));
-  if (ret.error) return fail('return line', ret.error.message);
+  if (ret.error) return fail('Consignment Return lines', ret.error.message);
   const returnIds = [...new Set(ret.data.map((r) => r.consignment_delivery_return_id))];
   const retHeads = await chunkIn<{ id: string; status: string | null }>(returnIds, (batch, from, to) =>
     sb.from('consignment_delivery_returns').select('id, status').in('id', batch).order('id').range(from, to));
-  if (retHeads.error) return fail('return', retHeads.error.message);
+  if (retHeads.error) return fail('Consignment Returns', retHeads.error.message);
   const liveReturns = new Set(retHeads.data.filter((r) => String(r.status ?? '').toUpperCase() !== 'CANCELLED').map((r) => r.id));
   const returned = new Map<string, number>();
   for (const r of ret.data) {
     if (!liveReturns.has(r.consignment_delivery_return_id)) continue;
     returned.set(r.consignment_do_item_id, (returned.get(r.consignment_do_item_id) ?? 0) + Number(r.qty_returned ?? 0));
   }
-  return pickLoanExits(
-    soItems, cn.data, new Map(heads.data.map((h) => [h.id, h])), loanWhByCompany,
-    new Set(onLoan.data.map((m) => m.source_doc_id)), returned, shippedStates,
-  );
+  return {
+    ok: true,
+    exits: pickLoanExits(
+      soItems, cn.data, new Map(heads.data.map((h) => [h.id, h])), loanWhByCompany,
+      new Set(onLoan.data.map((m) => m.source_doc_id)), returned, shippedStates,
+    ),
+  };
+}
+
+export type OtherDoLoanLine = { deliveryOrderId: string; soItemId: string; itemCode: string; qty: number };
+export type OtherDoLoanMove = { deliveryOrderId: string; itemCode: string; movementType: string; qty: number };
+
+/**
+ * PURE. Units of each SO line that OTHER delivery orders already took out of
+ * ON LOAN: per DO and item, the net OUT of the loan warehouse, shared over that
+ * DO's lines of the item in line order, each capped by its own qty.
+ */
+export function loanTakenByOtherDos(lines: readonly OtherDoLoanLine[], moves: readonly OtherDoLoanMove[]): Map<string, number> {
+  const net = new Map<string, number>();
+  for (const m of moves) {
+    const k = `${m.deliveryOrderId}::${m.itemCode}`;
+    const t = m.movementType.toUpperCase();
+    const q = Math.abs(Number(m.qty));
+    net.set(k, (net.get(k) ?? 0) + (t === 'OUT' ? q : t === 'IN' ? -q : 0));
+  }
+  const out = new Map<string, number>();
+  for (const l of lines) {
+    const k = `${l.deliveryOrderId}::${l.itemCode}`;
+    const left = Math.max(0, net.get(k) ?? 0);
+    const take = Math.min(left, Math.max(0, l.qty));
+    if (take <= 0) continue;
+    net.set(k, left - take);
+    out.set(l.soItemId, (out.get(l.soItemId) ?? 0) + take);
+  }
+  return out;
+}
+
+export type LoanTakenRead = { ok: true; taken: Map<string, number> } | { ok: false; reason: string };
+
+/** Reads for loanTakenByOtherDos. `excludeDoId` is the delivery order being shipped. */
+export async function loadLoanTakenByOtherDos(
+  sb: Sb, soItemIds: readonly string[], loanWarehouseIds: readonly string[], excludeDoId: string | null,
+): Promise<LoanTakenRead> {
+  if (soItemIds.length === 0 || loanWarehouseIds.length === 0) return { ok: true, taken: new Map() };
+  const fail = (what: string, message: string): LoanTakenRead => ({
+    ok: false, reason: `Could not read which units are on loan to the customer (${what}: ${message}), so no stock was moved. Try again.`,
+  });
+  const lines = await chunkIn<{ id: string; delivery_order_id: string; so_item_id: string; item_code: string; qty: number | null }>(
+    [...new Set(soItemIds)], (batch, from, to) => sb.from('delivery_order_items')
+      .select('id, delivery_order_id, so_item_id, item_code, qty').in('so_item_id', batch).order('id').range(from, to));
+  if (lines.error) return fail('other delivery order lines', lines.error.message);
+  const others = lines.data.filter((l) => l.delivery_order_id !== excludeDoId);
+  const doIds = [...new Set(others.map((l) => l.delivery_order_id))];
+  if (doIds.length === 0) return { ok: true, taken: new Map() };
+  const moves = await chunkIn<{ source_doc_id: string; item_code: string; movement_type: string; qty: number }>(doIds, (batch, from, to) =>
+    sb.from('inventory_movements').select('source_doc_id, item_code, movement_type, qty')
+      .eq('source_doc_type', 'DO').in('source_doc_id', batch).in('warehouse_id', [...loanWarehouseIds]).order('id').range(from, to));
+  if (moves.error) return fail('loan movements of other delivery orders', moves.error.message);
+  return {
+    ok: true,
+    taken: loanTakenByOtherDos(
+      others.map((l) => ({ deliveryOrderId: l.delivery_order_id, soItemId: l.so_item_id, itemCode: l.item_code, qty: Number(l.qty ?? 0) })),
+      moves.data.map((m) => ({ deliveryOrderId: m.source_doc_id, itemCode: m.item_code, movementType: m.movement_type, qty: Number(m.qty) })),
+    ),
+  };
+}
+
+export type DoLineLeg = { warehouseId: string; qty: number; fromLoan: boolean };
+
+/**
+ * PURE. Owner 2026-12-08 (partly lent SO line): the units still on loan leave
+ * from ON LOAN, the rest from the line's own warehouse. Lines of this DO share
+ * what is left on loan in line order. A line with no loan, or no qty, has one leg.
+ */
+export function splitDoLineLegs(
+  lines: ReadonlyArray<{ id: string; soItemId: string | null; qty: number; ownWarehouseId: string | null }>,
+  exits: ReadonlyMap<string, LoanExit>,
+  takenByOtherDos: ReadonlyMap<string, number>,
+): Map<string, DoLineLeg[]> {
+  const left = new Map<string, number>();
+  for (const [so, e] of exits) left.set(so, Math.max(0, e.lentQty - (takenByOtherDos.get(so) ?? 0)));
+  const out = new Map<string, DoLineLeg[]>();
+  for (const l of lines) {
+    const exit = l.soItemId ? exits.get(l.soItemId) : undefined;
+    const qty = Math.max(0, l.qty);
+    const fromLoan = exit && l.soItemId ? Math.min(qty, left.get(l.soItemId) ?? 0) : 0;
+    if (exit && l.soItemId) left.set(l.soItemId, (left.get(l.soItemId) ?? 0) - fromLoan);
+    const legs: DoLineLeg[] = [];
+    if (exit && fromLoan > 0) legs.push({ warehouseId: exit.warehouseId, qty: fromLoan, fromLoan: true });
+    if (qty - fromLoan > 0 && l.ownWarehouseId) legs.push({ warehouseId: l.ownWarehouseId, qty: qty - fromLoan, fromLoan: false });
+    out.set(l.id, legs);
+  }
+  return out;
 }
 
 /** Has any of these SO lines already shipped on a Delivery Order? A loaner
