@@ -206,12 +206,14 @@ async function warehouseCodeMap(
 type BoundRefusal = { error: string; message: string };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same untyped supabase client as resyncNoteInventory in this route
-async function noteOwnSoDocNos(sb: any, noteId: string, companyId: number | null): Promise<string[]> {
-  const { data: lines } = await sb.from('consignment_delivery_order_items').select('so_item_id').eq('consignment_delivery_order_id', noteId);
+async function noteOwnSoDocNos(sb: any, noteId: string, companyId: number | null): Promise<{ ok: true; docNos: string[] } | { ok: false; reason: string }> {
+  const { data: lines, error: linesErr } = await sb.from('consignment_delivery_order_items').select('so_item_id').eq('consignment_delivery_order_id', noteId);
+  if (linesErr) return { ok: false, reason: String(linesErr.message) };
   const ids = [...new Set(((lines ?? []) as Array<{ so_item_id?: string | null }>).map((l) => l.so_item_id).filter((x): x is string => !!x))];
-  if (ids.length === 0 || companyId == null) return [];
-  const { data: so } = await sb.from('mfg_sales_order_items').select('doc_no').eq('company_id', companyId).in('id', ids);
-  return [...new Set(((so ?? []) as Array<{ doc_no: string | null }>).map((r) => r.doc_no).filter((x): x is string => !!x))];
+  if (ids.length === 0 || companyId == null) return { ok: true, docNos: [] };
+  const { data: so, error: soErr } = await sb.from('mfg_sales_order_items').select('doc_no').eq('company_id', companyId).in('id', ids);
+  if (soErr) return { ok: false, reason: String(soErr.message) };
+  return { ok: true, docNos: [...new Set(((so ?? []) as Array<{ doc_no: string | null }>).map((r) => r.doc_no).filter((x): x is string => !!x))] };
 }
 
 async function resyncNoteInventory(sb: any, noteId: string, performedBy: string | null): Promise<string[]> {
@@ -330,7 +332,11 @@ async function resyncNoteInventoryChecked(sb: any, noteId: string, performedBy: 
       warehouseId: w.warehouse_id, itemCode: w.item_code, variantKey: w.variant_key ?? '', batchNo: w.batch_no ?? null, qty: w.qty,
     }));
     if (outs.length > 0) {
-      const bound = await cnBoundStockCheck(sb, { companyId: noteCompanyId, outs, ownSoDocNos: await noteOwnSoDocNos(sb, noteId, noteCompanyId) });
+      const own = await noteOwnSoDocNos(sb, noteId, noteCompanyId);
+      if (!own.ok) {
+        return { errors: [], refusal: { error: 'cn_bound_check_failed', message: `Could not check whether this stock is reserved for another sales order, so the Consignment Note did not take it. Try again. (${own.reason})` } };
+      }
+      const bound = await cnBoundStockCheck(sb, { companyId: noteCompanyId, outs, ownSoDocNos: own.docNos });
       if (!bound.ok) return { errors: [], refusal: { error: bound.error, message: bound.message } };
     }
   }
