@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fuelOf, planRun, suggestRun, type PlanStop } from './route-suggest';
+import { drivenRun, fuelOf, planRun, suggestRun, type PlanStop } from './route-suggest';
 
 const home = { lat: 3.0, lng: 101.5 };
 const stop = (ref: string, lng: number, stopNo: number | null, over: Partial<PlanStop> = {}): PlanStop => ({
@@ -58,5 +58,21 @@ describe('fuelOf', () => {
     const f = fuelOf(100);
     expect(f.litres).toBeCloseTo(15);
     expect(f.rm).toBeCloseTo(50.25);
+  });
+});
+
+describe('drivenRun', () => {
+  it('orders reached stops by when the lorry got there, flags one reached after its slot, skips the rest', () => {
+    const run = [
+      { ...stop('A', 101.8, 1), at: '2026-12-09T03:30:00Z' },
+      { ...stop('B', 101.6, 2, { timeRange: '9am-10am' }), at: '2026-12-09T02:15:00Z' },
+      { ...stop('C', 101.7, 3), at: null },
+    ];
+    const d = drivenRun(home, run)!;
+    expect(d.order).toEqual(['B', 'A']);
+    expect(d.atMin.get('B')).toBe(10 * 60 + 15);
+    expect([...d.lateRefs]).toEqual(['B']);
+    expect(d.km).toBeCloseTo(planRun(home, [run[1]!, run[0]!], 0).km - (101.8 - 101.5) * 111.2 * 1.3, 0);
+    expect(drivenRun(home, [{ ...run[2]! }])).toBeNull();
   });
 });

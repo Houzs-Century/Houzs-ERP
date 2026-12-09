@@ -87,3 +87,28 @@ export const fuelOf = (km: number): { litres: number; rm: number } => {
   const litres = km * FUEL.litresPerKm;
   return { litres, rm: litres * FUEL.rmPerLitre };
 };
+
+/** What the lorry really did so far: the stops it reached, in the order it reached them, the time it got to each
+ *  (Malaysia minutes after midnight), stops reached after their slot's end, and the same straight-line km estimate as
+ *  the other columns over that real order (home -> each reached stop; no drive home yet). */
+export type DrivenRun = { order: string[]; km: number; atMin: Map<string, number>; lateRefs: Set<string> };
+
+/** The driven run from each stop's arrival time (`at`, ISO; null = not reached yet). Null when no stop is reached. PURE. */
+export function drivenRun(home: MapLatLng, stops: ReadonlyArray<MapLatLng & { ref: string; timeRange: string | null; at: string | null }>): DrivenRun | null {
+  const reached = stops.filter((s) => s.at && !Number.isNaN(Date.parse(s.at))).sort((a, b) => Date.parse(a.at!) - Date.parse(b.at!));
+  if (reached.length === 0) return null;
+  const atMin = new Map<string, number>();
+  const lateRefs = new Set<string>();
+  let from: MapLatLng = home;
+  let dist = 0;
+  for (const s of reached) {
+    dist += roadKm(from, s);
+    const t = new Date(Date.parse(s.at!) + 8 * 3_600_000);
+    const min = t.getUTCHours() * 60 + t.getUTCMinutes();
+    atMin.set(s.ref, min);
+    const end = windowEndMinutes(s.timeRange);
+    if (end != null && min > end) lateRefs.add(s.ref);
+    from = s;
+  }
+  return { order: reached.map((s) => s.ref), km: dist, atMin, lateRefs };
+}

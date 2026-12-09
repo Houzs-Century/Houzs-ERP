@@ -4,13 +4,16 @@ import { X } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import { mytClock, windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
-import { DEFAULT_DEPART_MIN, FUEL, fuelOf, suggestRun, type PlanStop, type RouteSuggestion, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
+import { DEFAULT_DEPART_MIN, FUEL, drivenRun, fuelOf, suggestRun, type DrivenRun, type PlanStop, type RouteSuggestion, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
 import { useApproveStopOrder } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { formatCurrency } from '../../../lib/utils';
 import { fmtKm } from '../../../vendor/scm/lib/lorry-routes-queries';
 import { useEscapeLayer } from '../../../lib/escapeStack';
 import { fmtMinutes, platekey, type LorryRunVM } from './vm';
+
+/** A suggestion plus what the lorry has really done so far (null: no stop reached yet). */
+export type PlateSuggestion = RouteSuggestion & { driven: DrivenRun | null };
 
 /** Each lorry run with a trip that has a shorter order, by plate key. Uses only the map's points (no extra read).
  *  A stop moves only when it is an open SO stop on this trip with its own stop number. A run with a stop the map
@@ -19,8 +22,8 @@ export function suggestionsByPlate(
   runs: readonly LorryRunVM[],
   pointByRef: ReadonlyMap<string, MapLatLng>,
   homeOf: (plateKey: string) => MapLatLng | null,
-): Map<string, RouteSuggestion> {
-  const out = new Map<string, RouteSuggestion>();
+): Map<string, PlateSuggestion> {
+  const out = new Map<string, PlateSuggestion>();
   for (const r of runs) {
     const trip = r.trip;
     const home = homeOf(platekey(r.plate));
@@ -33,7 +36,12 @@ export function suggestionsByPlate(
     });
     const depart = trip.planned_depart_at ? mytClock(new Date(trip.planned_depart_at)).nowMinutes : DEFAULT_DEPART_MIN;
     const s = suggestRun(home, stops, depart);
-    if (s) out.set(platekey(r.plate), s);
+    if (!s) continue;
+    const reached = r.docs.flatMap((d) => {
+      const p = pointByRef.get(d.soDocNo);
+      return p ? [{ ref: d.soDocNo, lat: p.lat, lng: p.lng, timeRange: d.order.time_range ?? null, at: d.arrivedAt ?? d.deliveredAt }] : [];
+    });
+    out.set(platekey(r.plate), { ...s, driven: drivenRun(home, reached) });
   }
   return out;
 }
@@ -41,15 +49,18 @@ export function suggestionsByPlate(
 const kmText = (km: number) => fmtKm(km * 1000);
 const clock = (min: number) => { const h = Math.floor(min / 60) % 24; return `${h % 12 || 12}:${String(Math.round(min % 60)).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
-/** The compare rows, now against suggested. PURE. */
-export function compareRows(now: RunPlan, next: RunPlan): Array<{ label: string; now: string; next: string; better: boolean | null }> {
-  const row = (label: string, a: number, b: number, fmt: (v: number) => string) => ({ label, now: fmt(a), next: fmt(b), better: a === b ? null : b < a });
+const fuelText = (k: number) => { const f = fuelOf(k); return `${f.litres.toFixed(1)} L · ${formatCurrency(f.rm)}`; };
+
+/** The compare rows: now (the office's order), suggested, and driven so far (the real order; '–' where the lorry has
+ *  nothing to show yet, and for driving time and the trip home, which only the full run has). PURE. */
+export function compareRows(now: RunPlan, next: RunPlan, driven: DrivenRun | null): Array<{ label: string; now: string; next: string; driven: string; better: boolean | null }> {
+  const row = (label: string, a: number, b: number, fmt: (v: number) => string, d: string) => ({ label, now: fmt(a), next: fmt(b), driven: d, better: a === b ? null : b < a });
   return [
-    row('Distance', now.km, next.km, kmText),
-    row('Driving', now.driveMin, next.driveMin, fmtMinutes),
-    row('Back at warehouse', now.backMin, next.backMin, clock),
-    row('Stops after their slot', now.late, next.late, String),
-    row('Fuel', now.km, next.km, (k) => { const f = fuelOf(k); return `${f.litres.toFixed(1)} L · ${formatCurrency(f.rm)}`; }),
+    row('Distance', now.km, next.km, kmText, driven ? kmText(driven.km) : '–'),
+    row('Driving', now.driveMin, next.driveMin, fmtMinutes, '–'),
+    row('Back at warehouse', now.backMin, next.backMin, clock, '–'),
+    row('Stops after their slot', now.late, next.late, String, driven ? String(driven.lateRefs.size) : '–'),
+    row('Fuel', now.km, next.km, fuelText, driven ? fuelText(driven.km) : '–'),
   ];
 }
 
@@ -69,7 +80,7 @@ export function customerDrafts(run: LorryRunVM, suggestion: RouteSuggestion, dat
 }
 
 export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }: {
-  run: LorryRunVM; suggestion: RouteSuggestion; date: string; onClose: () => void; onApplied: () => void;
+  run: LorryRunVM; suggestion: PlateSuggestion; date: string; onClose: () => void; onApplied: () => void;
 }) {
   const approve = useApproveStopOrder();
   const [done, setDone] = useState(false);
@@ -87,7 +98,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
   };
   return createPortal(
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-ink/20 p-4" onClick={() => { if (!done) close(); }}>
-      <div role="dialog" aria-modal="true" aria-label={`Suggested route ${run.plate}`} className="flex max-h-[90vh] w-full max-w-[720px] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-slab" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label={`Suggested route ${run.plate}`} className="flex max-h-[90vh] w-full max-w-[860px] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-slab" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between border-b border-border p-4">
           <div>
             <div className="text-[15px] font-bold text-ink">Suggested route · {run.plate}</div>
@@ -104,14 +115,16 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
                 <th className="py-1 text-left font-semibold" />
                 <th className="py-1 text-right font-semibold">Now</th>
                 <th className="py-1 text-right font-semibold">Suggested</th>
+                <th className="py-1 text-right font-semibold">Driven so far</th>
               </tr>
             </thead>
             <tbody>
-              {compareRows(suggestion.current, suggestion.suggested).map((r) => (
+              {compareRows(suggestion.current, suggestion.suggested, suggestion.driven).map((r) => (
                 <tr key={r.label} className="border-t border-border-subtle">
                   <td className="py-1.5 text-ink-secondary">{r.label}</td>
                   <td className="py-1.5 text-right font-mono tabular-nums text-ink-secondary">{r.now}</td>
                   <td className={`py-1.5 text-right font-mono font-semibold tabular-nums ${r.better === true ? 'text-synced' : r.better === false ? 'text-err' : 'text-ink'}`}>{r.next}</td>
+                  <td className="py-1.5 text-right font-mono tabular-nums text-ink-secondary">{r.driven}</td>
                 </tr>
               ))}
             </tbody>
@@ -123,12 +136,17 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
                 <th className="py-1 text-left font-semibold">Slot</th>
                 <th className="py-1 text-right font-semibold">Now: no · at stop</th>
                 <th className="py-1 text-right font-semibold">Suggested: no · at stop</th>
+                <th className="py-1 text-right font-semibold">Driven: no · arrived</th>
               </tr>
             </thead>
             <tbody>
               {suggestion.suggested.order.map((ref) => {
                 const d = run.docs.find((x) => x.soDocNo === ref);
                 const end = windowEndMinutes(d?.order.time_range);
+                const drivenCell = (r: string) => {
+                  const m = suggestion.driven?.atMin.get(r);
+                  return m == null ? '–' : <span className={suggestion.driven!.lateRefs.has(r) ? 'text-err' : undefined}>{suggestion.driven!.order.indexOf(r) + 1} · {clock(m)}</span>;
+                };
                 const eta = (p: RunPlan) => { const m = p.etaMin.get(ref)!; return <span className={end != null && m > end ? 'text-err' : undefined}>{p.order.indexOf(ref) + 1} · {clock(m)}</span>; };
                 return (
                   <tr key={ref} className={`border-t border-border-subtle ${moved.has(ref) ? 'font-semibold text-ink' : 'text-ink-secondary'}`}>
@@ -136,6 +154,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
                     <td className="py-1.5">{d?.slotLabel || 'no slot'}</td>
                     <td className="py-1.5 text-right font-mono tabular-nums">{eta(suggestion.current)}</td>
                     <td className="py-1.5 text-right font-mono tabular-nums">{eta(suggestion.suggested)}</td>
+                    <td className="py-1.5 text-right font-mono tabular-nums">{drivenCell(ref)}</td>
                   </tr>
                 );
               })}
@@ -158,7 +177,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
           </div>
         )}
         <div className="flex items-center justify-between gap-2 border-t border-border p-3">
-          <span className="text-[11px] text-ink-muted">Estimates, no map charge: straight line x 1.3 at 35 km/h, 30 min a stop; fuel {FUEL.litresPerKm} L/km at {formatCurrency(FUEL.rmPerLitre)}/L.</span>
+          <span className="text-[11px] text-ink-muted">Estimates, no map charge: straight line x 1.3 at 35 km/h, 30 min a stop; fuel {FUEL.litresPerKm} L/km at {formatCurrency(FUEL.rmPerLitre)}/L. Driven: the real order and arrival times; km is the same estimate over that order.</span>
           {done ? (
             <Button variant="primary" onClick={onClose}>Done: run order saved</Button>
           ) : (
