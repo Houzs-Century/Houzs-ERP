@@ -105,7 +105,10 @@ export function diffLines(before: Row[], after: Row[], skipFk: string): { change
   return { changes, note: parts.length ? parts.join('. ') : null };
 }
 
-type Ctx = CompanyScopeCtx & { get(key: 'supabase'): SupabaseClient; get(key: 'houzsUser'): unknown };
+/** Context key a handler sets to put its own words (a cancel reason) on the History row. */
+export const CONSIGNMENT_AUDIT_NOTE = 'consignmentAuditNote';
+
+type Ctx = CompanyScopeCtx & { get(key: 'supabase'): SupabaseClient; get(key: 'houzsUser'): unknown; get(key: typeof CONSIGNMENT_AUDIT_NOTE): unknown };
 
 async function readHeader(sb: SupabaseClient, c: Ctx, spec: ConsignmentAuditSpec, key: string): Promise<{ row: Record<string, unknown> | null; failed: boolean }> {
   const { data, error } = await scopeToCompany(sb.from(spec.table).select('*').eq(spec.keyCol, key), c).maybeSingle();
@@ -174,6 +177,8 @@ export function consignmentAudit(spec: ConsignmentAuditSpec): MiddlewareHandler 
       const to = String(after.status ?? '').toUpperCase();
       if (write.action === 'STATUS' && to === 'CANCELLED') finalAction = 'CANCEL';
       if (fieldChanges.length === 0) return;
+      const handlerNote = ctx.get(CONSIGNMENT_AUDIT_NOTE);
+      if (typeof handlerNote === 'string' && handlerNote) note = handlerNote;
     } else if (write.kind === 'lines') {
       const linesAfter = linesBefore ? await readLines(sb, ctx, spec, after[spec.itemsFkFromHeader]) : null;
       const d = linesBefore && linesAfter ? diffLines(linesBefore, linesAfter, spec.itemsFk) : { changes: [], note: null };
