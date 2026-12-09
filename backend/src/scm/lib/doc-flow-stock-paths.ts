@@ -1,4 +1,5 @@
 import { chunkIn } from './paginate-all';
+import { readCompanyLotConsumptions } from './company-lot-consumptions';
 import { scopeToCompanyId } from './companyScope';
 import { batchNamesPurchaseDoc, loadLotOrigins, type LotOrigin, type OriginLot } from './stock-lot-origin';
 
@@ -144,7 +145,7 @@ export async function loadStockPaths(sb: Sb, companyId: number, doIds: readonly 
   if (doIds.length === 0) return empty;
   try {
     type ConsRow = { lot_id: string; source_doc_id: string | null; item_code: string | null; qty_consumed: number | null };
-    const consRows = await readIn<ConsRow>(sb, companyId, 'inventory_lot_consumptions', 'id, lot_id, source_doc_id, item_code, qty_consumed', 'source_doc_id', [...doIds], consumerType);
+    const consRows = await readCompanyLotConsumptions<ConsRow>(sb, companyId, 'id, lot_id, source_doc_id, item_code, qty_consumed', 'source_doc_id', [...doIds], (q) => q.eq('source_doc_type', consumerType));
     const doSet = new Set(doIds);
     const cons: DoConsumption[] = consRows
       .filter((r) => r.source_doc_id && doSet.has(r.source_doc_id) && r.item_code)
@@ -260,7 +261,7 @@ export async function loadDoIdsFromLots(sb: Sb, companyId: number, sourceDocType
   for (let hop = 0; hop < MAX_HOPS && frontier.length > 0; hop++) {
     const byId = new Map(frontier.map((l) => [l.id, l]));
     type ConsRow = { lot_id: string; source_doc_type: string | null; source_doc_id: string | null };
-    const cons = await readIn<ConsRow>(sb, companyId, 'inventory_lot_consumptions', 'id, lot_id, source_doc_type, source_doc_id', 'lot_id', [...byId.keys()]);
+    const cons = await readCompanyLotConsumptions<ConsRow>(sb, companyId, 'id, lot_id, source_doc_type, source_doc_id', 'lot_id', [...byId.keys()], null);
     const wanted = new Map<string, Set<string>>();
     for (const c of cons) {
       const t = (c.source_doc_type ?? '').toUpperCase();

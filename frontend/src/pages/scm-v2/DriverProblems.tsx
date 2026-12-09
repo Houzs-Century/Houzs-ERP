@@ -34,7 +34,7 @@ export const DriverProblems = () => {
       </div>
       {data && !data.flow.enabled && (
         <p className="rounded-lg bg-surface-2 px-3 py-2 text-[12.5px] text-ink-secondary">
-          The delivery to invoice flow is off, so nothing here raises a sales invoice. Finance switches it on in Coverage &amp; Fleet, Problem reasons.
+          The delivery to invoice flow is off, so nothing here raises a sales invoice. Finance switches it on in Transportation, <Link to="/scm/delivery-to-invoice" className="font-semibold text-accent underline">Delivery to Invoice</Link>.
         </p>
       )}
       {list.isError && <p className="text-[13px] text-[color:var(--hz-dk-err,#8a2c2c)]">The reports could not be loaded.</p>}

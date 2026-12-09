@@ -1,8 +1,8 @@
-import { chipsText, useConsignmentSoldRows, soldSummaryBy, type ReceiveSoldSummary } from '../../vendor/scm/lib/consignment-sold-queries';
+import { chipsText, useConsignmentSoldRows, soldSummaryBy, soldToWithAssigned, usePcReceiveAssigned, type ReceiveSoldSummary } from '../../vendor/scm/lib/consignment-sold-queries';
 import { pcReceiveRowMenu } from './row-menus';
 import { usePrintDocument } from '../../components/scm-v2/PrintChainProvider';
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Edit3, Undo2, Receipt, Printer, ArrowRightLeft, ClipboardList, Users } from 'lucide-react';
 import { PrintPreviewBatchModal, usePrintPreview } from '../../components/scm-v2/PrintPreviewModal';
 import { useChoice } from '../../vendor/scm/components/ChoiceDialog';
@@ -57,16 +57,22 @@ type GrnRow = Record<string, unknown> & {
 type SoldCounts = ReadonlyMap<string, ReceiveSoldSummary>;
 
 
-const soldToColumn = <T,>(sold: SoldCounts, keyOf: (r: T) => string): GridColumn<T>[] => [
+const soldToColumn = <T,>(
+  sold: SoldCounts,
+  keyOf: (r: T) => string,
+  assignedOf: ((r: T) => ReadonlyArray<{ soDocNo: string }>) | null,
+): GridColumn<T>[] => {
+  const soldTo = (r: T): string[] => soldToWithAssigned(sold.get(keyOf(r))?.soldTo ?? [], assignedOf ? assignedOf(r) : []);
+  return [
   {
     key: 'sold_to', label: 'Sold To', width: 170, sortable: true,
     accessor: (r) => {
-      const xs = sold.get(keyOf(r))?.soldTo ?? [];
+      const xs = soldTo(r);
       return xs.length === 0 ? '—' : <span title={xs.join(', ')} style={{ fontWeight: 600, color: 'var(--hz-c-primary)' }}>{chipsText(xs)}</span>;
     },
-    searchValue: (r) => (sold.get(keyOf(r))?.soldTo ?? []).join(' '),
-    exportValue: (r) => (sold.get(keyOf(r))?.soldTo ?? []).join(', '),
-    sortFn: (a, b) => (sold.get(keyOf(a))?.soldTo[0] ?? '').localeCompare(sold.get(keyOf(b))?.soldTo[0] ?? ''),
+    searchValue: (r) => soldTo(r).join(' '),
+    exportValue: (r) => soldTo(r).join(', '),
+    sortFn: (a, b) => (soldTo(a)[0] ?? '').localeCompare(soldTo(b)[0] ?? ''),
   },
   {
     key: 'sold_date', label: 'Sold Date', width: 130, sortable: true,
@@ -78,7 +84,8 @@ const soldToColumn = <T,>(sold: SoldCounts, keyOf: (r: T) => string): GridColumn
     exportValue: (r) => (sold.get(keyOf(r))?.soldDates ?? []).join(', '),
     sortFn: (a, b) => (sold.get(keyOf(a))?.soldDates.at(-1) ?? '').localeCompare(sold.get(keyOf(b))?.soldDates.at(-1) ?? ''),
   },
-];
+  ];
+};
 
 const buildColumns = (sold: SoldCounts): GridColumn<GrnRow>[] => [
   {
@@ -163,7 +170,7 @@ const buildColumns = (sold: SoldCounts): GridColumn<GrnRow>[] => [
     exportValue: (g) => sold.get(g.id)?.toBill ?? 0,
     sortFn: (a, b) => (sold.get(a.id)?.toBill ?? 0) - (sold.get(b.id)?.toBill ?? 0),
   },
-  ...soldToColumn<GrnRow>(sold, (g) => g.id),
+  ...soldToColumn<GrnRow>(sold, (g) => g.id, null),
 ];
 
 type GrnItem = Record<string, unknown> & {
@@ -177,11 +184,15 @@ type GrnItem = Record<string, unknown> & {
   qty_received?: number | null;
   unit_price_sen?: number | null;
   line_total_sen?: number | null;
-  source_po_number?: string | null;
   received_at?: string | null;
 };
 
-const buildDrilldownColumns = (currency: string, sold: SoldCounts): GridColumn<GrnItem>[] => [
+const buildDrilldownColumns = (
+  currency: string,
+  sold: SoldCounts,
+  pco: { id: string; pc_number: string } | null,
+  assignedOf: (it: GrnItem) => ReadonlyArray<{ soDocNo: string }>,
+): GridColumn<GrnItem>[] => [
   {
     key: 'item_code', label: 'Item Code', width: 130,
     accessor: (it) => <span style={{ fontWeight: 700, color: 'var(--hz-c-primary)' }}>{it.item_code ?? '—'}</span>,
@@ -189,10 +200,12 @@ const buildDrilldownColumns = (currency: string, sold: SoldCounts): GridColumn<G
     sortFn: (a, b) => (a.item_code ?? '').localeCompare(b.item_code ?? ''),
   },
   {
-    key: 'source_po', label: transferFromColumnLabel('po'), width: 160,
-    accessor: (it) => <span style={{ fontWeight: 700, color: 'var(--hz-c-primary)', fontVariantNumeric: 'tabular-nums' }}>{it.source_po_number ?? '—'}</span>,
-    searchValue: (it) => it.source_po_number ?? '',
-    sortFn: (a, b) => (a.source_po_number ?? '').localeCompare(b.source_po_number ?? ''),
+    key: 'source_pco', label: transferFromColumnLabel('pco'), width: 160,
+    accessor: () => pco
+      ? <Link to={`/scm/purchase-consignment-orders/${pco.id}`} onClick={(e) => e.stopPropagation()} style={{ fontWeight: 700, color: 'var(--hz-c-primary)', fontVariantNumeric: 'tabular-nums' }}>{pco.pc_number}</Link>
+      : '—',
+    searchValue: () => pco?.pc_number ?? '',
+    exportValue: () => pco?.pc_number ?? '',
   },
   {
     key: 'description', label: 'Description', width: 260, minWidth: 180,
@@ -247,11 +260,12 @@ const buildDrilldownColumns = (currency: string, sold: SoldCounts): GridColumn<G
     accessor: (it) => sold.get(it.id)?.toBill ?? 0,
     exportValue: (it) => sold.get(it.id)?.toBill ?? 0,
   },
-  ...soldToColumn<GrnItem>(sold, (it) => it.id),
+  ...soldToColumn<GrnItem>(sold, (it) => it.id, assignedOf),
 ];
 
 const ExpandedLines = ({ grn, soldByLine }: { grn: GrnRow; soldByLine: SoldCounts }) => {
   const detail = usePurchaseConsignmentReceiveDetail(grn.id);
+  const assignedQ = usePcReceiveAssigned(grn.id);
   const currency = grn.currency ?? 'MYR';
 
   if (detail.isLoading) {
@@ -271,7 +285,8 @@ const ExpandedLines = ({ grn, soldByLine }: { grn: GrnRow; soldByLine: SoldCount
   let subtotal = 0;
   for (const it of items) subtotal += Number(it.line_total_sen ?? 0);
 
-  const columns = buildDrilldownColumns(currency, soldByLine);
+  const assigned = assignedQ.data?.assigned ?? [];
+  const columns = buildDrilldownColumns(currency, soldByLine, grn.purchase_consignment_order ?? null, (it) => assigned.filter((a) => a.receiveItemId === it.id));
 
   return (
     <div style={{ padding: 'var(--space-2) var(--space-3) var(--space-3) 40px', background: 'var(--c-cream)' }}>

@@ -160,10 +160,11 @@ describe('Driver Problems', () => {
     expect(screen.getByText('Deciding needs the Driver problems permission for your position.')).toBeTruthy();
   });
 
-  it('says when the flow is off, and when there is nothing to decide', () => {
+  it('says when the flow is off and where Finance switches it on, and when there is nothing to decide', () => {
     h.list = listOf([], { flow: { enabled: false, fromDate: null, activeToday: false } });
     renderPage();
     expect(screen.getByText(/The delivery to invoice flow is off/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Delivery to Invoice' }).getAttribute('href')).toBe('/scm/delivery-to-invoice');
     expect(screen.getByText('Nothing to decide.')).toBeTruthy();
   });
 
