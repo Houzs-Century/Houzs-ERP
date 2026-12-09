@@ -24,6 +24,21 @@ export async function loadDeliveryInvoiceFlow(sb: Db, companyId: number):
   return { ok: true, settings: { enabled: row?.delivery_invoice_flow_enabled === true, fromDate: dayOf(row?.delivery_invoice_flow_from) } };
 }
 
+/** The companies whose switch is on and whose start day has come by `today`,
+ *  for the daily runs. */
+export async function companiesWithFlowOn(sb: Db, today: string): Promise<Array<{ companyId: number; fromDate: string }>> {
+  const { data, error } = await sb.from('acc_company_settings')
+    .select('company_id, delivery_invoice_flow_enabled, delivery_invoice_flow_from')
+    .eq('delivery_invoice_flow_enabled', true);
+  if (error) throw new Error(error.message);
+  const out: Array<{ companyId: number; fromDate: string }> = [];
+  for (const row of (data ?? []) as Array<{ company_id: number; delivery_invoice_flow_from?: string | null }>) {
+    const from = dayOf(row.delivery_invoice_flow_from);
+    if (from !== null && from <= today) out.push({ companyId: Number(row.company_id), fromDate: from });
+  }
+  return out;
+}
+
 /** Check a requested change. Switching on needs a start day that is today or
  *  later; a start day already reached cannot be moved (deliveries since then
  *  already follow it). Switching off is always allowed and keeps the day. */

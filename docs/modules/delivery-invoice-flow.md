@@ -43,8 +43,9 @@ The whole flow is behind a per-company switch with a start day, off until the ow
 
 ## Returns raise their credit note (`scm/lib/return-auto-credit.ts`)
 
-- With the flow on and the return dated on or after the start day: after a return is saved or its stock re-written, the goods it brings back that an issued invoice billed get a credit note at what that invoice charged (`cn-from-return.ts` pricing), posted and knocked off that invoice. What the invoice no longer owes stays with the customer for the order's next invoice.
-- Only units no live note credits yet: a second run or a hand-made note never stacks. Before the start day, Finance raises the note by hand as before.
+- Not at save (owner: 「等3天再开」): the daily run (10:00 MYT, `sweepReturnCredits`, after the invoice catch-up) takes each live return saved 3 or more days ago (`RETURN_CREDIT_WAIT_DAYS`, by its saved day in MYT, 60 days back at most) in a company with the flow on. Within those 3 days the return is corrected or cancelled freely: there is no note yet.
+- For a return dated on or after the start day, the goods it brings back that an issued invoice billed get a credit note at what that invoice charged (`cn-from-return.ts` pricing), dated the return day, posted and knocked off that invoice. What the invoice no longer owes stays with the customer for the order's next invoice.
+- Only units no live note credits yet: Finance may raise the note by hand earlier, and the run then has nothing left; a second run never stacks. Before the start day, or past the 60-day look-back, Finance raises it by hand as before ("Awaiting credit note" on the return).
 - The note then holds the return (`dr_credit_noted`): to cancel the return or cut a credited line, cancel the credit note first.
 
 ## Gotchas

@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const loadDeliveryInvoiceFlow = vi.fn();
-vi.mock('./delivery-invoice-settings', () => ({ loadDeliveryInvoiceFlow: (...a: unknown[]) => loadDeliveryInvoiceFlow(...a) }));
+const companiesWithFlowOn = vi.fn();
+vi.mock('./delivery-invoice-settings', () => ({
+  loadDeliveryInvoiceFlow: (...a: unknown[]) => loadDeliveryInvoiceFlow(...a),
+  companiesWithFlowOn: (...a: unknown[]) => companiesWithFlowOn(...a),
+}));
 const loadReturnCredit = vi.fn();
 vi.mock('./cn-from-return', async (orig) => ({ ...(await orig<Record<string, unknown>>()), loadReturnCredit: (...a: unknown[]) => loadReturnCredit(...a) }));
 vi.mock('./doc-no', () => ({ companyCodeById: async () => '2990' }));
@@ -25,8 +29,12 @@ const sisOwing = vi.fn();
 vi.mock('../../acc/credit-note-si', () => ({ sisOwing: (...a: unknown[]) => sisOwing(...a) }));
 vi.mock('../../acc/rules', () => ({ resolveRoles: async () => ({ SALES_RETURNS: '510-0000' }) }));
 
-import { autoCreditReturn, autoCreditReturnBestEffort, planReturnCredits, returnNoteDate } from './return-auto-credit';
+import {
+  RETURN_CREDIT_WAIT_DAYS, autoCreditReturn, autoCreditReturnBestEffort, dueReturnsForCredit, planReturnCredits, returnCreditWindow,
+  returnNoteDate, sweepReturnCredits,
+} from './return-auto-credit';
 import type { PricedReturnLine } from './cn-from-return';
+import { fakeSb } from './fake-postgrest';
 
 const line = (over: Partial<PricedReturnLine>): PricedReturnLine => ({
   returnItemId: 'ri-1', itemCode: 'SOFA-1', description: 'Sofa', qtyReturned: 1, creditedQty: 0, remainingQty: 1,
@@ -170,5 +178,59 @@ describe('autoCreditReturnBestEffort', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(await autoCreditReturnBestEffort(sbWithReturnDate('2026-12-18'), { companyId: 2, returnId: 'dr-1', actor: null })).toBeNull();
     err.mockRestore();
+  });
+});
+
+const savedReturns = () => fakeSb({
+  delivery_returns: [
+    { id: 'dr-old', company_id: 2, status: 'RECEIVED', return_date: '2026-12-01', created_at: '2026-12-01T10:00:00+08:00' },
+    { id: 'dr-due', company_id: 2, status: 'RECEIVED', return_date: '2026-12-17', created_at: '2026-12-17T21:30:00+08:00' },
+    { id: 'dr-young', company_id: 2, status: 'RECEIVED', return_date: '2026-12-18', created_at: '2026-12-18T09:00:00+08:00' },
+    { id: 'dr-cancelled', company_id: 2, status: 'CANCELLED', return_date: '2026-12-16', created_at: '2026-12-16T09:00:00+08:00' },
+    { id: 'dr-other-company', company_id: 1, status: 'RECEIVED', return_date: '2026-12-16', created_at: '2026-12-16T09:00:00+08:00' },
+    { id: 'dr-past-look-back', company_id: 2, status: 'RECEIVED', return_date: '2026-10-17', created_at: '2026-10-17T10:00:00+08:00' },
+  ],
+});
+
+describe('returnCreditWindow', () => {
+  it('makes a return due on the third day after it is saved, looking back 60 days past that', () => {
+    expect(RETURN_CREDIT_WAIT_DAYS).toBe(3);
+    expect(returnCreditWindow('2026-12-20')).toEqual({ fromDay: '2026-10-18', throughDay: '2026-12-17' });
+  });
+});
+
+describe('dueReturnsForCredit', () => {
+  it('picks the live returns of a company with the flow on saved 3 or more days ago, oldest first', async () => {
+    companiesWithFlowOn.mockResolvedValue([{ companyId: 2, fromDate: '2026-12-15' }]);
+    expect(await dueReturnsForCredit(savedReturns(), '2026-12-20')).toEqual({
+      companies: 1, due: [{ companyId: 2, returnId: 'dr-old' }, { companyId: 2, returnId: 'dr-due' }], failed: 0,
+    });
+  });
+
+  it('picks nothing while no company has the flow on', async () => {
+    companiesWithFlowOn.mockResolvedValue([]);
+    expect(await dueReturnsForCredit(savedReturns(), '2026-12-20')).toEqual({ companies: 0, due: [], failed: 0 });
+  });
+});
+
+describe('sweepReturnCredits', () => {
+  it('credits a due return and leaves one dated before the start day to Finance', async () => {
+    companiesWithFlowOn.mockResolvedValue([{ companyId: 2, fromDate: '2026-12-15' }]);
+    loadReturnCredit.mockResolvedValue(credit([line({})]));
+    sisOwing.mockResolvedValue(owing(30000));
+    expect(await sweepReturnCredits(savedReturns(), '2026-12-20')).toEqual({ companies: 1, returns: 2, credited: ['2990-CN-2612-001'], failed: 0 });
+    expect(loadReturnCredit).toHaveBeenCalledTimes(1);
+    expect(loadReturnCredit.mock.calls[0]?.[2]).toBe('dr-due');
+  });
+
+  it('counts a return whose note could not be raised and goes on to the next', async () => {
+    loadDeliveryInvoiceFlow.mockResolvedValue({ ok: true, settings: { enabled: true, fromDate: '2026-11-01' } });
+    companiesWithFlowOn.mockResolvedValue([{ companyId: 2, fromDate: '2026-11-01' }]);
+    loadReturnCredit.mockResolvedValueOnce({ ok: false, reason: 'db down' }).mockResolvedValueOnce(credit([line({})]));
+    sisOwing.mockResolvedValue(owing(30000));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const out = await sweepReturnCredits(savedReturns(), '2026-12-20');
+    err.mockRestore();
+    expect(out).toEqual({ companies: 1, returns: 2, credited: ['2990-CN-2612-001'], failed: 1 });
   });
 });

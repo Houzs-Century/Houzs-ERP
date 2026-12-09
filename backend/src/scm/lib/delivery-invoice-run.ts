@@ -1,4 +1,4 @@
-import { loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
+import { companiesWithFlowOn, loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
 import {
   flowSwitchedOn, planOrderInvoice,
   type DoForInvoice, type DoLineForInvoice, type HoldResolution, type ReturnLineForInvoice, type SoLineForInvoice,
@@ -219,25 +219,19 @@ const SWEEP_ORDERS_PER_COMPANY = 300;
 export async function sweepDeliveryInvoices(sb: Db, today: string):
   Promise<{ companies: number; orders: number; invoiced: string[]; failed: number }> {
   const out = { companies: 0, orders: 0, invoiced: [] as string[], failed: 0 };
-  const { data: cos, error } = await sb.from('acc_company_settings')
-    .select('company_id, delivery_invoice_flow_enabled, delivery_invoice_flow_from')
-    .eq('delivery_invoice_flow_enabled', true);
-  if (error) throw new Error(error.message);
-  for (const co of (cos ?? []) as Array<{ company_id: number; delivery_invoice_flow_from: string | null }>) {
-    const from = (co.delivery_invoice_flow_from ?? '').slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || from > today) continue;
+  for (const co of await companiesWithFlowOn(sb, today)) {
     out.companies += 1;
     const { data: dos, error: doErr } = await sb.from('delivery_orders')
       .select('so_doc_no')
-      .eq('company_id', co.company_id).in('status', [...DO_ARRIVED_STATES])
-      .gte('delivered_at', `${from}T00:00:00+08:00`)
+      .eq('company_id', co.companyId).in('status', [...DO_ARRIVED_STATES])
+      .gte('delivered_at', `${co.fromDate}T00:00:00+08:00`)
       .order('delivered_at', { ascending: false }).limit(SWEEP_ORDERS_PER_COMPANY * 3);
     if (doErr) { out.failed += 1; continue; }
     const docNos = [...new Set(((dos ?? []) as Array<{ so_doc_no: string | null }>).map((d) => d.so_doc_no).filter((x): x is string => !!x))]
       .slice(0, SWEEP_ORDERS_PER_COMPANY);
     for (const docNo of docNos) {
       out.orders += 1;
-      const r = await runDeliveryInvoiceBestEffort(sb, { docNo, companyId: co.company_id, actorId: null });
+      const r = await runDeliveryInvoiceBestEffort(sb, { docNo, companyId: co.companyId, actorId: null });
       if (!r || !r.ok) out.failed += 1;
       else if (r.status === 'invoiced') out.invoiced.push(r.invoiceNumber);
     }

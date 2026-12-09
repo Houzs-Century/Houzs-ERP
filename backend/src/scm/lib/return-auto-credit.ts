@@ -1,9 +1,15 @@
 // ----------------------------------------------------------------------------
 // The delivery to invoice flow's money back (owner 2026-12-08, 「系统自动开」):
 // a delivery return that brings back goods already on an issued sales invoice
-// raises a credit note by itself, at what that invoice charged for them, posts
-// it, and knocks it off that invoice. What the invoice no longer owes stays
-// with the customer and is taken by the order's next invoice.
+// gets a credit note by itself, at what that invoice charged for them, posted
+// and knocked off that invoice. What the invoice no longer owes stays with the
+// customer and is taken by the order's next invoice.
+//
+// Not at save (owner 2026-12-09, 「等3天再开」): the daily run raises it once
+// the return is RETURN_CREDIT_WAIT_DAYS days old, so a return keyed wrong is
+// fixed or cancelled on its own in that time, with no note to cancel first.
+// Finance may still raise the note by hand earlier; the run then has nothing
+// left to credit.
 //
 // Only while the company's flow is on (acc_company_settings), and only for a
 // return dated on or after its start day: before it, Finance raises the note
@@ -13,13 +19,14 @@
 // ----------------------------------------------------------------------------
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout scm/lib */
-import { loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
+import { companiesWithFlowOn, loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
 import { flowActiveOn } from './delivery-invoice-flow';
 import { lineCapSen, loadReturnCredit, type PricedReturnLine } from './cn-from-return';
 import { absorbsOrderDeposit } from './si-order-deposit';
 import { companyCodeById } from './doc-no';
 import { docPrefixForCode } from './companyScope';
 import { todayMyt } from './my-time';
+import { shiftIsoDay } from '../shared/payment-slip-date';
 import { insertCreditNote, postCreditNote } from '../../acc/credit-notes';
 import { carryOutPlan, checkKnockOff, customerParty, writePlan, type CreditTarget } from '../../acc/credit-note-allocations';
 import { sisOwing } from '../../acc/credit-note-si';
@@ -148,7 +155,7 @@ export async function autoCreditReturn(
   return notes.length === 0 ? { ok: true, status: 'nothing_to_credit' } : { ok: true, status: 'credited', notes };
 }
 
-/** The hook a return's save calls: never throws, never refuses the return. */
+/** One return's step of the daily run: never throws. */
 export async function autoCreditReturnBestEffort(
   sb: Db,
   p: { companyId: number | null; returnId: string; actor: string | null },
@@ -168,4 +175,54 @@ export async function autoCreditReturnBestEffort(
     console.error(`[return-auto-credit] ${p.returnId} threw:`, e);
     return null;
   }
+}
+
+/** Days a saved return waits before the daily run raises its credit note. */
+export const RETURN_CREDIT_WAIT_DAYS = 3;
+
+/** How far back past the wait the daily run looks. A return older than that
+ *  with no note yet shows "Awaiting credit note" on its page, for Finance. */
+export const RETURN_CREDIT_LOOKBACK_DAYS = 60;
+
+const SWEEP_RETURNS_PER_COMPANY = 100;
+
+/** The saved days (MYT) whose returns the run on `today` credits: a return
+ *  saved on day D is due from D + RETURN_CREDIT_WAIT_DAYS. */
+export function returnCreditWindow(today: string): { fromDay: string; throughDay: string } {
+  const throughDay = shiftIsoDay(today, -RETURN_CREDIT_WAIT_DAYS);
+  return { fromDay: shiftIsoDay(throughDay, -RETURN_CREDIT_LOOKBACK_DAYS), throughDay };
+}
+
+/** The live returns due on `today` in each company whose flow is on, oldest
+ *  first, at most SWEEP_RETURNS_PER_COMPANY a company (the rest wait a day). */
+export async function dueReturnsForCredit(sb: Db, today: string):
+  Promise<{ companies: number; due: Array<{ companyId: number; returnId: string }>; failed: number }> {
+  const { fromDay, throughDay } = returnCreditWindow(today);
+  const out = { companies: 0, due: [] as Array<{ companyId: number; returnId: string }>, failed: 0 };
+  for (const co of await companiesWithFlowOn(sb, today)) {
+    out.companies += 1;
+    const { data, error } = await sb.from('delivery_returns').select('id')
+      .eq('company_id', co.companyId).neq('status', 'CANCELLED')
+      .gte('created_at', `${fromDay}T00:00:00+08:00`)
+      .lt('created_at', `${shiftIsoDay(throughDay, 1)}T00:00:00+08:00`)
+      .order('created_at', { ascending: true }).limit(SWEEP_RETURNS_PER_COMPANY);
+    if (error) { out.failed += 1; continue; }
+    for (const r of (data ?? []) as Array<{ id: string }>) out.due.push({ companyId: co.companyId, returnId: String(r.id) });
+  }
+  return out;
+}
+
+/** The daily run (10:00 MYT, after the invoice run): each due return gets the
+ *  credit note for the invoiced units no live note credits yet. */
+export async function sweepReturnCredits(sb: Db, today: string):
+  Promise<{ companies: number; returns: number; credited: string[]; failed: number }> {
+  const found = await dueReturnsForCredit(sb, today);
+  const out = { companies: found.companies, returns: 0, credited: [] as string[], failed: found.failed };
+  for (const d of found.due) {
+    out.returns += 1;
+    const r = await autoCreditReturnBestEffort(sb, { companyId: d.companyId, returnId: d.returnId, actor: null });
+    if (!r || !r.ok) out.failed += 1;
+    else if (r.status === 'credited') out.credited.push(...r.notes.map((n) => n.noteNumber));
+  }
+  return out;
 }

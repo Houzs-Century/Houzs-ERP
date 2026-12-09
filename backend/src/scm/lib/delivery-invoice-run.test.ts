@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const loadDeliveryInvoiceFlow = vi.fn();
-vi.mock('./delivery-invoice-settings', () => ({ loadDeliveryInvoiceFlow: (...a: unknown[]) => loadDeliveryInvoiceFlow(...a) }));
+vi.mock('./delivery-invoice-settings', async (orig) => ({ ...(await orig<Record<string, unknown>>()), loadDeliveryInvoiceFlow: (...a: unknown[]) => loadDeliveryInvoiceFlow(...a) }));
 const doLineRemaining = vi.fn();
 vi.mock('./do-line-remaining', () => ({ doLineRemaining: (...a: unknown[]) => doLineRemaining(...a) }));
 const createSalesInvoiceFromDoLines = vi.fn();

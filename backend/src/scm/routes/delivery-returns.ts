@@ -33,7 +33,6 @@ import { resolveSalesScopeIds, salesDocOutOfScope, resolveCallerStaffId } from '
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { isSoLineOverDelivered } from '../lib/so-remaining-by-item';
 import { creditNoteHold, loadReturnCredit } from '../lib/cn-from-return';
-import { autoCreditReturnBestEffort } from '../lib/return-auto-credit';
 import { soDocNosTouchedByReturn } from '../lib/delivery-return-sos';
 import { syncReturnRacks, drRackRefusal } from '../lib/delivery-return-racks';
 import {
@@ -168,7 +167,6 @@ async function afterDrResync(sb: any, deliveryReturnId: string, written: DrStock
     } catch (e) { /* eslint-disable-next-line no-console */ console.error('[so-allocation] post-dr-resync failed:', e); }
   }
   await reopenSoFromReturn(sb, deliveryReturnId, performedBy);
-  await autoCreditReturnBestEffort(sb, { companyId, returnId: deliveryReturnId, actor: null });
   return rackErrors;
 }
 
@@ -187,8 +185,6 @@ async function warehouseCodeMap(
   return out;
 }
 
-
-const actorName = (c: any): string | null => String(c.get('houzsUser')?.name ?? '').trim() || null;
 
 async function reopenSoFromReturn(
   sb: any,
@@ -651,7 +647,6 @@ export const createDeliveryReturnHandler = async (c: Context<{ Bindings: Env; Va
   } catch (e) { /* eslint-disable-next-line no-console */ console.error('[so-allocation] post-dr failed:', e); }
 
   await reopenSoFromReturn(sb, h.id, user.id);
-  await autoCreditReturnBestEffort(sb, { companyId: activeCompanyId(c) ?? null, returnId: h.id, actor: actorName(c) });
 
   return c.json({ id: h.id, returnNumber: h.return_number, movementErrors: movementErrors.length ? movementErrors : undefined, rackErrors: rackErrors.length ? rackErrors : undefined }, 201);
 };
@@ -854,7 +849,6 @@ export const convertDoLinesToReturn = async (c: any) => {
   const { movementErrors, rackErrors } = booked;
 
   await reopenSoFromReturn(sb, h.id, user.id);
-  await autoCreditReturnBestEffort(sb, { companyId: activeCompanyId(c) ?? null, returnId: h.id, actor: actorName(c) });
 
   return c.json({ id: h.id, returnNumber: h.return_number, lineCount: rows.length, movementErrors: movementErrors.length ? movementErrors : undefined, rackErrors: rackErrors.length ? rackErrors : undefined }, 201);
 };
