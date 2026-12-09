@@ -129,6 +129,17 @@ describe('resolveWorkedOutSources', () => {
     expect(out.byLine.get('do-0-l2')!.source_pos).toEqual([]);
   });
 
+  test('an unshipped line drawing plain stock shows the rack of the lot it would take; no placement = no rack, never a guess', async () => {
+    const w = dayWorld(1);
+    w.tables.warehouse_rack_items!.push({ id: 'wri-st', rack_id: 'r-pick', item_code: 'NONE-1', variant_key: '', source_grn_id: null, source_doc_no: 'HC-ST-2612-001' });
+    const stock = (st: string): SourceChain => ({ origin: { kind: 'STOCK', docNo: null, docId: null, label: 'MAIN' }, grn: null, via: [{ kind: 'STOCK_TRANSFER', docNo: st, docId: null }], qty: 1, state: 'allocated' });
+    const { sb } = countingSb(w.tables);
+    const hit = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never), new Map([['do-0-l5', [stock('HC-ST-2612-001')]]]));
+    expect(hit.byLine.get('do-0-l5')).toEqual({ source_pos: [], source_adj: false, racks: ['L7.4'], rack_suggested: false });
+    const miss = await resolveWorkedOutSources(sb, w.dos, w.lines, scoped(sb as never), new Map([['do-0-l5', [stock('HC-ST-2612-404')]]]));
+    expect(miss.byLine.get('do-0-l5')).toEqual({ source_pos: [], source_adj: false, racks: [], rack_suggested: false });
+  });
+
   test('a line with no source chain names no PO, even though its SO line was bought on one', async () => {
     const w = dayWorld(1);
     const { sb } = countingSb(w.tables);

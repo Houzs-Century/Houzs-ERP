@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from './fake-postgrest';
 import { resolveDoLineSourceChains, resolveSoLineSourceChains } from './stock-source-chain';
-import { readyChipToChain, resolveDoSourceChains } from './do-line-source';
+import { readyChipToChains, resolveDoSourceChains } from './do-line-source';
 import { docBatchKind, poOfBatch, stampDocBatch, stampsDocBatch } from './stock-source-doc';
 
 const CO = 1;
@@ -329,11 +329,16 @@ describe('2990-SO-2612-005: the goods 2990-DO-2612-023 actually took', () => {
     expect(posted.get('dl-bed')?.map((c) => c.state)).toEqual(['shipped']);
   });
 
-  test('a READY projection chip becomes the same chain the screens draw', () => {
-    expect(readyChipToChain({ po: null, qty: 1, kind: 'consignment', doc: '2990-PCR-2612-004' }).origin)
+  test('a READY projection chip becomes the same chain the screens draw, one per document that placed the lot', () => {
+    expect(readyChipToChains({ po: null, qty: 1, kind: 'consignment', doc: '2990-PCR-2612-004' })[0]?.origin)
       .toEqual({ kind: 'CONSIGNMENT', docNo: '2990-PCR-2612-004', docId: null, label: null });
-    expect(readyChipToChain({ po: null, qty: 2, kind: 'stock', warehouse: 'KL WAREHOUSE' }))
-      .toEqual({ origin: { kind: 'STOCK', docNo: null, docId: null, label: 'KL WAREHOUSE' }, grn: null, via: [], qty: 2, state: 'allocated' });
+    expect(readyChipToChains({ po: null, qty: 2, kind: 'stock', warehouse: 'KL WAREHOUSE', placed: [
+      { type: 'STOCK_TRANSFER', docNo: '2990-ST-2612-009', docId: 'st-9', qty: 1 },
+      { type: 'GRN', docNo: '2990-GRN-2612-007', docId: 'grn-7', qty: 1 },
+    ] })).toEqual([
+      { origin: { kind: 'STOCK', docNo: null, docId: null, label: 'KL WAREHOUSE' }, grn: null, via: [{ kind: 'STOCK_TRANSFER', docNo: '2990-ST-2612-009', docId: 'st-9' }], qty: 1, state: 'allocated' },
+      { origin: { kind: 'STOCK', docNo: null, docId: null, label: 'KL WAREHOUSE' }, grn: { docNo: '2990-GRN-2612-007', docId: 'grn-7' }, via: [], qty: 1, state: 'allocated' },
+    ]);
   });
 
   test('a draw from another company lot is not read', async () => {

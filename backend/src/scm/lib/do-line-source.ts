@@ -5,14 +5,40 @@ import { soLineReadySourcePos, type ReadySourceChip } from './source-po-trace';
 import { scopeToCompanyId } from './companyScope';
 import { chunkIn } from './paginate-all';
 
-/** PURE. A READY projection chip as a source chain the screens already draw. */
-export function readyChipToChain(chip: ReadySourceChip): SourceChain {
+/** PURE. A READY projection chip as the source chains the screens already draw:
+ *  one per document that put the lot it would take into the warehouse (a transfer
+ *  is the chain's `via`, a GRN its `grn`). */
+export function readyChipToChains(chip: ReadySourceChip): SourceChain[] {
   const origin: SourceChain['origin'] =
     chip.kind === 'po' && chip.po ? { kind: 'PO', docNo: chip.po, docId: null, label: null }
       : chip.kind === 'consignment' ? { kind: 'CONSIGNMENT', docNo: chip.doc ?? null, docId: null, label: null }
         : chip.kind === 'adjustment' ? { kind: 'ADJUSTMENT', docNo: chip.doc ?? null, docId: null, label: chip.label ?? null }
           : { kind: 'STOCK', docNo: null, docId: null, label: chip.warehouse ?? null };
-  return { origin, grn: null, via: [], qty: chip.qty, state: 'allocated' };
+  const placed = chip.placed ?? [];
+  if (placed.length === 0) return [{ origin, grn: null, via: [], qty: chip.qty, state: 'allocated' }];
+  return placed.map((p) => {
+    const type = (p.type ?? '').toUpperCase();
+    const ref = { docNo: p.docNo, docId: p.docId };
+    return {
+      origin: { ...origin },
+      grn: type === 'GRN' ? ref : null,
+      via: type === 'STOCK_TRANSFER' ? [{ kind: 'STOCK_TRANSFER' as const, ...ref }] : type === 'DELIVERY_RETURN' ? [{ kind: 'DELIVERY_RETURN' as const, ...ref }] : [],
+      qty: p.qty,
+      state: 'allocated' as const,
+    };
+  });
+}
+
+/** PURE. The document that put the goods of a chain into the warehouse they are
+ *  taken from: the last transfer or return, else the GRN, else the stock-in
+ *  document itself (PC Receive, adjustment, stock take). Its rack placement is
+ *  the line's rack. */
+export function chainPlacement(c: SourceChain): { docNo: string | null; docId: string | null } | null {
+  const last = c.via.at(-1);
+  if (last) return { docNo: last.docNo, docId: last.docId };
+  if (c.grn) return { docNo: c.grn.docNo, docId: c.grn.docId };
+  if (c.origin.docNo || c.origin.docId) return { docNo: c.origin.docNo, docId: c.origin.docId };
+  return null;
 }
 
 const asAllocated = (list: readonly SourceChain[]): SourceChain[] =>
@@ -70,7 +96,7 @@ export async function resolveDoSourceChains(
     for (const l of pending) {
       const so = l.so_item_id as string;
       const fromSo = soChains.get(so) ?? [];
-      const list = fromSo.length > 0 ? asAllocated(fromSo) : (ready.get(so) ?? []).map(readyChipToChain);
+      const list = fromSo.length > 0 ? asAllocated(fromSo) : (ready.get(so) ?? []).flatMap(readyChipToChains);
       if (list.length > 0) out.set(l.id, list);
     }
   } catch (e) {

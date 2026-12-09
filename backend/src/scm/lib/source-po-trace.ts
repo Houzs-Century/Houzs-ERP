@@ -60,6 +60,9 @@ import { HARD_BOUND_COMPANY_ID, isHardBoundLine } from './so-stock-allocation';
 
 export type BucketTrace = { pos: string[]; adjQty: number };
 
+/** The document that put a lot into its warehouse (the lot's own source document). */
+export type LotPlacement = { type: string | null; docNo: string | null; docId: string | null };
+
 export type ReadySourceChip = {
   po: string | null;
   qty: number;
@@ -67,6 +70,7 @@ export type ReadySourceChip = {
   doc?: string | null;
   label?: string | null;
   warehouse?: string | null;
+  placed?: Array<LotPlacement & { qty: number }>;
 };
 
 const NO_PO_STOCK_IN = new Set(['ADJUSTMENT', 'STOCK_TAKE']);
@@ -651,6 +655,15 @@ export type ReadyLot = {
   label?: string | null;
   consignment?: boolean;
   warehouse?: string | null;
+  placedBy?: LotPlacement;
+};
+
+const addPlaced = (chip: ReadySourceChip, p: LotPlacement | undefined, qty: number): void => {
+  if (!p || (!p.docNo && !p.docId)) return;
+  const list = chip.placed ?? (chip.placed = []);
+  const hit = list.find((x) => x.type === p.type && x.docNo === p.docNo && x.docId === p.docId);
+  if (hit) hit.qty += qty;
+  else list.push({ ...p, qty });
 };
 
 /** PURE. Walk the claims in queue order over the lots in FIFO order: which claim
@@ -701,9 +714,9 @@ export function projectReadyFifo(
     if (!lot) continue;
     const chips = perClaim.get(a.claimIdx) ?? perClaim.set(a.claimIdx, new Map()).get(a.claimIdx)!;
     const { key, chip } = readyChipOf(lot);
-    const cur = chips.get(key);
-    if (cur) cur.qty += a.qty;
-    else chips.set(key, { ...chip, qty: a.qty });
+    const cur = chips.get(key) ?? chips.set(key, { ...chip, qty: 0 }).get(key)!;
+    cur.qty += a.qty;
+    addPlaced(cur, lot.placedBy, a.qty);
   }
   const out = new Map<string, ReadySourceChip[]>();
   claims.forEach((claim, claimIdx) => {
@@ -716,8 +729,10 @@ export function projectReadyFifo(
     for (const ch of arr) {
       const hit = prev.find((p) => p.po === ch.po && p.kind === ch.kind && (p.doc ?? null) === (ch.doc ?? null)
         && (p.label ?? null) === (ch.label ?? null) && (p.warehouse ?? null) === (ch.warehouse ?? null));
-      if (hit) hit.qty += ch.qty;
-      else prev.push(ch);
+      if (hit) {
+        hit.qty += ch.qty;
+        for (const p of ch.placed ?? []) addPlaced(hit, p, p.qty);
+      } else prev.push(ch);
     }
   });
   return out;
@@ -863,7 +878,10 @@ async function loadReadyBuckets(
       warehouseId: b.warehouseId, itemCode: b.itemCode, variantKey: b.variantKey, claims: b.claims,
       lots: bucketLots.map((l): ReadyBucketLot => {
         const o = origins.get(l.id);
-        const base = { lotId: l.id, qty: Number(l.qty_remaining ?? 0), warehouse: b.warehouseName, originDocType: o?.docType ?? null, originDocNo: o?.docNo ?? null };
+        const base = {
+          lotId: l.id, qty: Number(l.qty_remaining ?? 0), warehouse: b.warehouseName, originDocType: o?.docType ?? null, originDocNo: o?.docNo ?? null,
+          placedBy: { type: l.source_doc_type, docNo: l.source_doc_no, docId: l.source_doc_id },
+        };
         if ((o?.docType ?? '').toUpperCase() === 'PC_RECEIVE' && o?.docNo) {
           return { ...base, po: null, adjustment: false, consignment: true, doc: o.docNo };
         }

@@ -2,11 +2,17 @@
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import { traceDoShipmentSources } from './source-po-trace';
 import type { SourceChain } from './stock-source-chain';
-import { chainPos } from './do-line-source';
+import { chainPlacement, chainPos } from './do-line-source';
 import { resolveDoLineRacks, doLineRackAnswer, loadShippedFromRacksByDo } from './do-line-racks';
 import { resolveDoLineWarehousesForDos } from './do-line-warehouses';
 
 const PC_BATCH = /(?:^|-)PC[OR]-/i;
+
+const wouldTakePlacements = (chains: readonly SourceChain[] | undefined): Array<{ docNo: string | null; docId: string | null }> | null => {
+  const allocated = (chains ?? []).filter((c) => c.state === 'allocated');
+  if (allocated.length === 0) return null;
+  return allocated.map(chainPlacement).filter((p): p is { docNo: string | null; docId: string | null } => p !== null);
+};
 
 export type WorkedOutDo = {
   id: string;
@@ -94,6 +100,7 @@ export async function resolveWorkedOutSources(
       variantKey: computeVariantKey(l.item_group ?? null, l.variants ?? null),
       rackId: l.rack_id,
       sourcePos,
+      placements: wouldTakePlacements(chainsByLine.get(l.id)),
     }, shippedByDo && doNo ? (shippedByDo.get(doNo) ?? null) : null);
     byLine.set(l.id, { source_pos: sourcePos, source_adj: t.adjQty > 0, racks: rack.racks, rack_suggested: rack.suggested });
   }
