@@ -447,7 +447,8 @@ export const NAV_TABS: NavTab[] = [
         icon: Truck,
         groupId: "scm-transportation",
         to: "/scm/transportation",
-        anyPerm: ["*", "scm.access"],
+        // scm.payment_voucher.post: Finance reaches Delivery to Invoice, its switch, here (owner 2026-12-09 「放在under transportation」).
+        anyPerm: ["*", "scm.access", "scm.payment_voucher.post"],
         anyAccess: ["scm.transportation", "scm.transportation.drivers", "scm.transportation.overview", "scm.transportation.planning", "scm.transportation.dp_orders", "scm.transportation.last_mile", "scm.transportation.lorry_map", "scm.transportation.lorry_capacity", "scm.transportation.crew_leave", "scm.transportation.coverage"],
         children: [
           { to: "/scm/logistic-overview", label: "Logistic Overview", icon: LayoutDashboard, anyPerm: ["*", "scm.access"], anyAccess: ["scm.transportation.overview"], hideForSalesRep: true },
@@ -460,6 +461,7 @@ export const NAV_TABS: NavTab[] = [
           // /scm/trips routes still resolve by direct URL (auto-propose optimiser).
           { to: "/scm/fleet-day", label: "Last Mile Delivery", icon: MapPinned, anyPerm: ["*", "scm.access"], anyAccess: ["scm.transportation.last_mile"], hideForSalesRep: true },
           { to: "/scm/driver-problems", label: "Driver Problems", icon: AlertTriangle, anyPerm: ["*", "scm.access"], anyAccess: ["scm.sales.delivery"], hideForSalesRep: true },
+          { to: "/scm/delivery-to-invoice", label: "Delivery to Invoice", icon: ReceiptText, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.transportation.coverage", "scm.transportation.drivers"], hideForSalesRep: true },
           { to: "/scm/driver-leave", label: "Crew Leave", icon: CalendarOff, anyPerm: ["*", "scm.access"], anyAccess: ["scm.transportation.crew_leave"], hideForSalesRep: true },
           /* SIX rows become THREE, and each one goes to a real page. Owner
              2026-08-01: "我们需要把 Sidebar 以及它的整个模块——包括 3PL Company 和

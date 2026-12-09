@@ -17,16 +17,14 @@ export function flowStateText(flow: DeliveryInvoiceFlowView, today: string): str
   return `On since ${fmtDate(flow.fromDate)}.`;
 }
 
-/** The delivery to invoice switch and the driver's Problem list, as one
-    settings screen: standalone and as the "Problem reasons" tab of Coverage & Fleet. */
-export const DeliveryProblemSettings = ({ embedded }: { embedded: boolean }) => {
+/** The delivery to invoice switch and the driver's Problem list: its own page
+    under Transportation (owner 2026-12-09: not in Problem reasons, under Transportation). */
+export const DeliveryProblemSettings = () => {
   const config = useDeliveryProblemConfig(true);
   return (
     <div className="space-y-4">
-      {!embedded && (
-        <PageHeader eyebrow="Delivery" title="Problem reasons"
-          description="The reasons a driver ticks on pressing Problem, and the switch that turns a delivery into a sales invoice." />
-      )}
+      <PageHeader eyebrow="Transportation" title="Delivery to Invoice"
+        description="The switch that turns a delivered order into its sales invoice, and the reasons a driver ticks on pressing Problem." />
       {config.isError && <p className="text-[13px] text-[color:var(--hz-dk-err,#8a2c2c)]">The settings could not be loaded.</p>}
       {config.isLoading && <p className="text-[13px] text-ink-muted">Loading settings...</p>}
       {config.data && <FlowCard key={`${String(config.data.flow.enabled)}-${config.data.flow.fromDate ?? ''}`} config={config.data} />}

@@ -177,6 +177,7 @@ export const STAFF_ROUTE_PATTERNS = [
   "/scm/delivery-orders/:id",
   "/scm/do-load",
   "/scm/driver-problems",
+  "/scm/delivery-to-invoice",
   "/scm/sales-invoices",
   "/scm/sales-invoices/new",
   "/scm/sales-invoices/from-do",

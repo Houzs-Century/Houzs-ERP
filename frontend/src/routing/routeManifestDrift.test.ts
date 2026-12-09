@@ -138,7 +138,8 @@ describe("executable route contract", () => {
     // 199 since 2026-11-25: /ai-connector — the AI Connector (MCP) page.
     // 200 since 2026-12-08: /scm/purchase-invoices/from-pc-receive — bill a PC Receive's sold units (#6394).
     // 201 since 2026-12-08: /scm/driver-problems — Operation decides the drivers' Problem reports.
-    expect(STAFF_ROUTE_PATTERNS).toHaveLength(201);
+    // 202 since 2026-12-09: /scm/delivery-to-invoice — the switch and Problem reasons, under Transportation.
+    expect(STAFF_ROUTE_PATTERNS).toHaveLength(202);
     expect(new Set(STAFF_ROUTE_PATTERNS).size).toBe(STAFF_ROUTE_PATTERNS.length);
     expect([...STAFF_ROUTE_PATTERNS].sort()).toEqual([...appPages].sort());
   });
@@ -159,7 +160,7 @@ describe("executable route contract", () => {
       .filter((path) => path !== "*");
     expect([...new Set(["/survey/:token", ...mountedPublic])].sort())
       .toEqual([...PUBLIC_ROUTE_PATTERNS].sort());
-    expect(ROUTE_CONTRACT).toHaveLength(212);
+    expect(ROUTE_CONTRACT).toHaveLength(213);
   });
 
   it("keeps every desktop nav destination on a live staff route", () => {
