@@ -29,9 +29,7 @@ export function notShowroomSql(alias: string): string {
 export type ShowroomProject = {
   id: number;
   companyId: number;
-  /** Null: only the orders linked to it count. */
   venue: string | null;
-  /** YYYY-MM-DD */
   startDate: string;
   endDate: string | null;
 };
@@ -56,7 +54,7 @@ export async function loadShowrooms(db: D1Database, ids: readonly number[], comp
        FROM projects p
       WHERE p.id IN (${unique.map(() => '?').join(', ')}) AND ${isShowroomSql('p')}${companyId != null ? ' AND p.company_id = ?' : ''}`,
   ).bind(...unique, ...(companyId != null ? [companyId] : [])).all<Record<string, unknown>>();
-  for (const r of res.results ?? []) {
+  for (const r of res.results) {
     const id = Number(r.id);
     const company = Number(r.companyid);
     const startDate = ymd(r.startdate);
@@ -76,6 +74,13 @@ export function unlinkedAtShowroomSql(s: ShowroomProject): { sql: string; binds:
   };
 }
 
+/** Whether an order was sold at a showroom's venue: case and outer spaces
+ *  ignored, as `unlinkedAtShowroomSql` compares them. */
+export function atShowroomVenue(orderVenue: unknown, showroomVenue: string): boolean {
+  const v = text(orderVenue);
+  return v != null && v.toLowerCase() === showroomVenue.trim().toLowerCase();
+}
+
 /** The project an order counts under: its own link, else the showroom at its
  *  venue whose period holds its date (the later-started one, should two). */
 export function projectOfOrder(
@@ -86,13 +91,12 @@ export function projectOfOrder(
     const id = Number(o.project_id);
     return Number.isInteger(id) ? id : null;
   }
-  const venue = text(o.venue)?.toLowerCase();
   const day = ymd(o.so_date);
   const company = Number(o.company_id);
-  if (!venue || !day) return null;
+  if (text(o.venue) == null || !day) return null;
   let best: ShowroomProject | null = null;
   for (const s of showrooms) {
-    if (s.companyId !== company || s.venue?.toLowerCase() !== venue) continue;
+    if (s.companyId !== company || s.venue == null || !atShowroomVenue(o.venue, s.venue)) continue;
     if (day < s.startDate || (s.endDate != null && day > s.endDate)) continue;
     if (!best || s.startDate > best.startDate || (s.startDate === best.startDate && s.id < best.id)) best = s;
   }

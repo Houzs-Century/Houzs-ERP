@@ -40,7 +40,7 @@ import type { Context } from "hono";
 import type { Env, Variables } from "../scm/env";
 import { supabaseAuth } from "../scm/middleware/auth";
 import { activeCompanyId, activeCompanySql, scopeToCompany } from "../scm/lib/companyScope";
-import { loadShowrooms, type ShowroomProject } from "../scm/lib/showroom-project";
+import { atShowroomVenue, loadShowrooms, type ShowroomProject } from "../scm/lib/showroom-project";
 import { escapeLikeLiteral } from "../scm/lib/fulfillment-costing";
 import { loadFairsByIds, type FairDb } from "../scm/lib/fair-binding";
 import { sameVenue } from "../scm/lib/fair-options";
@@ -160,11 +160,12 @@ export async function projectSalesOrdersHandler(c: Ctx): Promise<Response> {
     return q.range(from, to) as unknown as PromiseLike<PageResult<SoRow>>;
   });
   if (error) return c.json({ error: "load_failed", reason: error.message }, 500);
-  /* A Showroom project also lists the orders linked to no project sold at its
-     venue since it opened (scm/lib/showroom-project.ts) — the orders its P&L counts. */
+  /* A Showroom project (owner 2026-12-09) also lists the orders linked to no
+     project sold at its venue since it opened (scm/lib/showroom-project.ts):
+     the orders its P&L counts. */
   let showroom: ShowroomProject | undefined;
   try {
-    showroom = c.env?.DB ? (await loadShowrooms(c.env.DB, [projectId], activeCompanyId(c) ?? null)).get(projectId) : undefined;
+    showroom = (await loadShowrooms(c.env.DB, [projectId], activeCompanyId(c) ?? null)).get(projectId);
   } catch (e) {
     return c.json({ error: "load_failed", reason: `showroom: ${e instanceof Error ? e.message : String(e)}` }, 500);
   }
@@ -187,9 +188,7 @@ export async function projectSalesOrdersHandler(c: Ctx): Promise<Response> {
       return q.range(from, to) as unknown as PromiseLike<PageResult<SoRow>>;
     });
     if (more.error) return c.json({ error: "load_failed", reason: more.error.message }, 500);
-    /* The venue the P&L counts by: case and outer spaces ignored, nothing more. */
-    const want = venue.trim().toLowerCase();
-    atVenue = (more.data ?? []).filter((h) => (h.venue ?? "").trim().toLowerCase() === want);
+    atVenue = (more.data ?? []).filter((h) => atShowroomVenue(h.venue, venue));
   }
   const headers = atVenue.length === 0 ? data ?? [] : [...(data ?? []), ...atVenue]
     .sort((a, b) => String(b.so_date ?? "").localeCompare(String(a.so_date ?? "")) || b.doc_no.localeCompare(a.doc_no));

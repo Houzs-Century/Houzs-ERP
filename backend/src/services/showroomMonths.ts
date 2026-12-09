@@ -47,9 +47,6 @@ const monthOf = (v: unknown): string | null => {
   return /^\d{4}-\d{2}$/.test(s) ? s : null;
 };
 
-/** The keyed columns a cost line adds to, by its category — what the Overview's
- *  project read sums in SQL (routes/projectOverview.ts). A line with no category
- *  adds to none, as NULL matches no IN / NOT IN there. */
 function columnsOf(category: string | null | undefined): Array<keyof KeyedSums> {
   if (category == null) return [];
   switch (category) {
@@ -123,16 +120,16 @@ export async function showroomMonthRows(
       if (!b) { b = { orders: [], lines: [], sales: [], legs: [] }; buckets.set(k, b); }
       return b;
     };
-    for (const r of orders.results ?? []) {
+    for (const r of orders.results) {
       const id = projectOfOrder(r as Parameters<typeof projectOfOrder>[0], showrooms);
       const month = monthOf(r.so_date);
       if (id != null && month) bucket(id, month).orders.push(r);
     }
-    for (const l of ledger.results ?? []) {
+    for (const l of ledger.results) {
       const month = monthOf(l.occurred_at) ?? monthOf(l.created_at);
       if (month) bucket(Number(l.project_id), month).lines.push(l);
     }
-    for (const s of sales.results ?? []) {
+    for (const s of sales.results) {
       const month = monthOf(s.occurred_at);
       if (month) bucket(Number(s.project_id), month).sales.push({ kind: "income", category: "sales", amount: n(s.amount), source: "sales_entry" });
     }

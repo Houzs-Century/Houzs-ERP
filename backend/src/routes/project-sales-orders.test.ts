@@ -31,8 +31,9 @@ function harness(tables: Record<string, Row[]>, caller: Caller) {
   return app;
 }
 
+const NO_SHOWROOM_DB = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) };
 const get = (app: Hono<{ Bindings: Env; Variables: Variables }>, id: string) =>
-  app.request(`/project-sales-orders/${id}`);
+  app.request(`/project-sales-orders/${id}`, undefined, { DB: NO_SHOWROOM_DB } as unknown as Env);
 
 const DIRECTOR: Caller = { accessLevel: 'full', position: 'Sales Director', perms: [] };
 const REP: Caller = { accessLevel: 'partial', position: 'Sales Executive', perms: [] };
@@ -227,10 +228,8 @@ describe('GET /project-sales-orders/:projectId', () => {
     expect(body.data.map((r) => r.doc_no)).toEqual(['HC-SO-000011', 'HC-SO-000010']);
     expect(body.totals.count).toBe(2);
 
-    /* A fair (no Showroom row for its id) lists its linked orders only, as before. */
-    const fairDb = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) };
-    const fair = await (await harness(tables, DIRECTOR).request('/project-sales-orders/10', undefined, { DB: fairDb } as unknown as Env)).json() as Body;
-    expect(fair.data.map((r) => r.doc_no)).toEqual(['HC-SO-000010']);
+    const fair = await (await harness(tables, DIRECTOR).request('/project-sales-orders/10', undefined, { DB: NO_SHOWROOM_DB } as unknown as Env)).json() as Body;
+    expect(fair.data.map((r) => r.doc_no), 'a fair lists its linked orders only').toEqual(['HC-SO-000010']);
   });
 });
 

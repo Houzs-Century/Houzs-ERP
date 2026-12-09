@@ -253,13 +253,12 @@ async function buildProjectOverview(c: Context<{ Bindings: Env; Variables: Varia
     startDate: p.start_date ? String(p.start_date).slice(0, 10) : null, endDate: p.end_date ? String(p.end_date).slice(0, 10) : null,
     sizeSqm: p.size_sqm == null ? null : Number(p.size_sqm),
     eventType: p.event_type,
-    /** The month of a Showroom project's row; null on a fair. */
     month: null as string | null,
   });
 
-  /* Each Showroom project, one row per month: that month's orders by order date
-     and its costs by entry date, through the same engine; no rate card, no
-     forecast, no last event (services/showroomMonths.ts). */
+  /* Each Showroom project, one row per month (owner 2026-12-09): that month's
+     orders by order date and its costs by entry date, through the same engine;
+     no rate card, no forecast, no last event (services/showroomMonths.ts). */
   const showroomOf = new Map(rows.results.filter((p) => showroomIds.has(Number(p.id))).map((p) => [Number(p.id), p] as const));
   let showroomRows: Array<Record<string, unknown>> = [];
   if (showroomOf.size > 0) {

@@ -22,8 +22,9 @@
    CONFIRM="CREATE THE SHOWROOM PROJECT", inserts the project, its
    project_finance row and its "created" activity row in one transaction, then
    re-reads on a fresh connection: the project's type, company, venue and dates,
-   its one finance row, and that the Venture Portal's Sales Attending body
-   leaves it out.
+   its one finance row, and that the deployed Venture Portal Sales Attending
+   push leaves Showroom projects out (read from its definition: only postgres
+   and service_role may execute it).
 
    Refuses when the Showroom project type is missing (its migration has not
    reached the database), or when the company already has a live Showroom
@@ -121,20 +122,17 @@ async function main() {
 
   note(`\n=== ORDERS IT WILL COUNT (linked to no project, at this venue, from ${START}) ===`);
   const months = await sql`
-    SELECT to_char(so_date, 'YYYY-MM') AS month,
-           count(*) FILTER (WHERE status <> 'DRAFT')::int AS orders,
-           coalesce(sum(local_total_sen) FILTER (WHERE status <> 'DRAFT'), 0)::bigint AS sen,
-           count(*) FILTER (WHERE status = 'DRAFT')::int AS drafts
+    SELECT to_char(so_date, 'YYYY-MM') AS month, count(*)::int AS orders, coalesce(sum(local_total_sen), 0)::bigint AS sen
       FROM scm.mfg_sales_orders
      WHERE company_id = ${COMPANY_ID} AND project_id IS NULL AND status <> 'CANCELLED'
        AND lower(btrim(venue)) = lower(${VENUE}) AND so_date >= ${START}::date
      GROUP BY 1 ORDER BY 1`;
-  let orders = 0, sen = 0, drafts = 0;
+  let orders = 0, sen = 0;
   for (const m of months) {
-    note(`  ${m.month}: ${m.orders} orders, RM ${rm(m.sen)}${m.drafts ? ` (+${m.drafts} draft)` : ''}`);
-    orders += m.orders; sen += Number(m.sen); drafts += m.drafts;
+    note(`  ${m.month}: ${m.orders} orders, RM ${rm(m.sen)}`);
+    orders += m.orders; sen += Number(m.sen);
   }
-  note(`  total: ${orders} orders, RM ${rm(sen)}${drafts ? ` (+${drafts} draft)` : ''}`);
+  note(`  total: ${orders} orders, RM ${rm(sen)}`);
 
   note(`\n=== ORDERS AT THIS VENUE THAT STAY WHERE THEY ARE ===`);
   const linked = await sql`
@@ -142,7 +140,7 @@ async function main() {
            coalesce(sum(o.local_total_sen), 0)::bigint AS sen, min(o.so_date)::text AS first_day, max(o.so_date)::text AS last_day
       FROM scm.mfg_sales_orders o
       LEFT JOIN public.projects p ON p.id = o.project_id
-     WHERE o.company_id = ${COMPANY_ID} AND o.project_id IS NOT NULL AND o.status NOT IN ('CANCELLED', 'DRAFT')
+     WHERE o.company_id = ${COMPANY_ID} AND o.project_id IS NOT NULL AND o.status <> 'CANCELLED'
        AND lower(btrim(o.venue)) = lower(${VENUE}) AND o.so_date >= ${START}::date
      GROUP BY 1, 2, 3 ORDER BY 1`;
   if (!linked.length) note('  none linked to another project');
@@ -186,9 +184,7 @@ async function main() {
         LEFT JOIN public.project_event_types et ON et.id = p.event_type_id
        WHERE p.id = ${created.id}`;
     const [push] = await check`
-      SELECT EXISTS (
-        SELECT 1 FROM jsonb_array_elements(scm.vp_build_attendance(${COMPANY_ID}) -> 'booths') b
-         WHERE (b ->> 'projectId')::bigint = ${created.id}) AS sent`;
+      SELECT strpos(pg_get_functiondef('scm.vp_build_attendance(bigint)'::regprocedure), '<> ''showroom''') > 0 AS leaves_out`;
     const problems = [
       !row ? 'the project is not there' : null,
       row && row.slug !== SHOWROOM_SLUG ? `its type is "${row.slug}", not Showroom` : null,
@@ -200,11 +196,11 @@ async function main() {
       row && row.archived_at !== null ? 'it is archived' : null,
       row && row.finance_rows !== 1 ? `${row.finance_rows} project_finance rows, not 1` : null,
       row && row.created_rows !== 1 ? `${row.created_rows} "created" activity rows, not 1` : null,
-      push?.sent ? 'the Venture Portal Sales Attending body lists it as a booth' : null,
+      push?.leaves_out ? null : 'the Venture Portal Sales Attending push does not leave Showroom projects out here',
     ].filter(Boolean);
     for (const p of problems) bad(`  ${p}`);
     if (problems.length) { process.exitCode = 1; return; }
-    note(`  #${row.id}: Showroom, company ${row.company_id}, venue "${row.venue}", ${row.start_date} with no end date, status ${row.status}, 1 finance row, 1 activity row; not in the Venture Portal Sales Attending body`);
+    note(`  #${row.id}: Showroom, company ${row.company_id}, venue "${row.venue}", ${row.start_date} with no end date, status ${row.status}, 1 finance row, 1 activity row; the Venture Portal Sales Attending push leaves Showroom projects out`);
   } finally {
     await check.end({ timeout: 5 });
   }

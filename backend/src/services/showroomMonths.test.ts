@@ -4,8 +4,8 @@ import type { ShowroomProject } from '../scm/lib/showroom-project';
 import { keyedOf, showroomMonthRows } from './showroomMonths';
 import { loadFairSoTotalsMany } from './eventPnlInputs';
 
-/* Project Overview shows a Showroom project one row per month (owner
- * 2026-12-09: a showroom opened in June shows its July orders in July, not all
+/* Project Overview shows a Showroom project one row per month
+ * (owner 2026-12-09: a showroom opened in June shows its July orders in July, not all
  * of them in June). Each month gets that month's orders by order date and that
  * month's costs by entry date; the orders are the ones linked to it plus the
  * unlinked ones sold at its venue since it opened. */
@@ -77,26 +77,22 @@ describe('showroomMonthRows', () => {
     ]);
     const [jun, jul, aug, sep] = got.rows;
 
-    // June: SO-5 was sold the day before it opened, so June has nothing.
-    expect(jun!.salesOrders).toEqual({ sen: 0, costSen: 0, count: 0, costSplit: { mattSofa: 0, bedframe: 0, accessories: 0 } });
+    expect(jun!.salesOrders, 'June: SO-5 was sold the day before it opened').toEqual({ sen: 0, costSen: 0, count: 0, costSplit: { mattSofa: 0, bedframe: 0, accessories: 0 } });
 
-    // July: the linked order and the unlinked one at its venue (case and spaces ignored).
-    expect(jul!.salesOrders).toEqual({ sen: 500000, costSen: 200000, count: 2, costSplit: { mattSofa: 120000, bedframe: 80000, accessories: 0 } });
+    expect(jul!.salesOrders, 'July: the linked order and the unlinked one at its venue, case and spaces ignored').toEqual({ sen: 500000, costSen: 200000, count: 2, costSplit: { mattSofa: 120000, bedframe: 80000, accessories: 0 } });
     expect(jul!.collection).toEqual({ totalSen: 500000, paidSen: 100000 });
     expect(jul!.pnl.pnl.so_count).toBe(2);
     expect(jul!.pnl.pnl.by_so?.sales).toBe(5000);
     expect(jul!.pnl.pnl.by_so?.cogs.total).toBe(2000);
 
-    // August: the draft counts in the P&L, not in the order count; another venue and another project's order do not count.
-    expect(aug!.salesOrders.count).toBe(0);
-    expect(aug!.pnl.pnl.so_count).toBe(1);
+    expect(aug!.salesOrders.count, 'August: a draft is not in the order count').toBe(0);
+    expect(aug!.pnl.pnl.so_count, "August: the draft counts in the P&L; another venue and another project's order do not").toBe(1);
     expect(aug!.pnl.pnl.by_so?.sales).toBe(500);
     expect(aug!.keyed.rental).toBe(5000);
 
-    // September: the line with no date by when it was keyed, the tagged leg by its entry date.
-    expect(sep!.keyed.merchandise).toBe(300);
+    expect(sep!.keyed.merchandise, 'September: a line with no date counts by when it was keyed').toBe(300);
     expect(sep!.keyed.rental).toBe(0);
-    expect(sep!.pnl.booksRows).toContain('rental');
+    expect(sep!.pnl.booksRows, 'September: a tagged leg counts by its entry date').toContain('rental');
     expect(jul!.pnl.booksRows).toEqual([]);
 
     const soRead = calls.find((c) => /FROM scm\.mfg_sales_orders/.test(c.sql))!;

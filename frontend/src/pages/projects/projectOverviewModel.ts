@@ -17,8 +17,8 @@ export interface OvProject {
   chatReport: { bills: number; billsSen: number; opened: number; openedSen: number; otherEvent: number } | null;
   pnl: OvPnl | null;
   collection: { totalSen: number; paidSen: number };
-  /** A Showroom project comes as one row per month it runs ("YYYY-MM"; owner
-   *  2026-12-09), each with that month's orders and costs; null on a fair. */
+  /** A Showroom project (owner 2026-12-09) comes as one row per month it runs
+   *  ("YYYY-MM"), each with that month's orders and costs; null on a fair. */
   month?: string | null;
 }
 
@@ -104,11 +104,10 @@ export interface Totals {
   estimated: number;
 }
 
-/** The project a row belongs to: each fair row is its own; a showroom's month
- *  rows share one, however many of its months are shown. */
 const projectKey = (p: Pick<OvProject, "id" | "month">, row: number): string => (p.month ? `s${p.id}` : `r${row}`);
 
-/** How many projects some rows are. */
+/** How many projects some rows are: each fair row is one, and a showroom's
+ *  month rows are one, however many of its months are shown. */
 export function projectCount(ps: readonly Pick<OvProject, "id" | "month">[]): number {
   return new Set(ps.map(projectKey)).size;
 }
@@ -130,8 +129,6 @@ export function totalsOf(ps: OvProject[]): Totals {
     addSplit(t.split.sales, f.split.sales); addSplit(t.split.cost, f.split.cost); addSplit(t.split.net, f.split.net);
     if (f.estimated) t.estimated += 1;
   });
-  /* A showroom reads from its orders if any of its months does, and has no
-     sales only if none of its months has any. */
   t.fromSalesOrders = fromOrders.size;
   t.noSales = t.projects - withSales.size;
   return t;
