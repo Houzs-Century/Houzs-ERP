@@ -23,6 +23,7 @@ import {
   type BaselineCandidate, type ForecastLayers, type ForecastLine,
 } from './eventForecast';
 import { todayMyt } from '../scm/lib/my-time';
+import { notShowroomSql } from '../scm/lib/showroom-project';
 
 type Db = Env['DB'];
 export type ForecastMap = Map<number, Partial<Record<ForecastLine, number>>>;
@@ -57,7 +58,7 @@ export async function findLastEvent(db: Db, current: BaselineCandidate): Promise
     `SELECT p.id, p.company_id, p.organizer, p.venue, p.start_date, p.code, p.name, p.brand,
             (SELECT f.total_sales FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS total_sales
        FROM projects p
-      WHERE p.company_id = ? AND p.id <> ? AND p.archived_at IS NULL AND COALESCE(p.status, '') <> 'cancelled'
+      WHERE p.company_id = ? AND p.id <> ? AND p.archived_at IS NULL AND COALESCE(p.status, '') <> 'cancelled' AND ${notShowroomSql('p')}
         AND lower(trim(p.organizer)) = lower(trim(?)) AND lower(trim(p.venue)) = lower(trim(?)) AND lower(trim(p.brand)) = lower(trim(?))
         AND substr(p.start_date, 1, 10) < substr(?, 1, 10)
       ORDER BY p.start_date DESC, p.id DESC LIMIT 5`,

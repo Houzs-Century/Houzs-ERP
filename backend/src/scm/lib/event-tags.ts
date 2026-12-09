@@ -13,6 +13,7 @@
 // ----------------------------------------------------------------------------
 
 import { activeCompanySql } from './companyScope';
+import { isShowroomSql } from './showroom-project';
 
 /** The `DB` binding surface these reads need (structural, so tests can fake it). */
 export type EventDb = {
@@ -191,13 +192,15 @@ export async function listEventOptions(
       .all<Record<string, unknown>>();
     return ((res.results ?? []) as Array<Record<string, unknown>>).map(toEventRow).filter((e) => Number.isFinite(e.id));
   }
+  /* A Showroom project with no end date runs on (owner 2026-12-09: its costs are
+     tagged to it month after month), so it is offered for as long as it is open. */
   const res = await db
     .prepare(
       `SELECT ${EVENT_COLUMNS} FROM projects p
         WHERE p.archived_at IS NULL
           AND p.start_date IS NOT NULL
           AND p.start_date <= ?
-          AND coalesce(p.end_date, p.start_date) >= ?${companySql}
+          AND coalesce(p.end_date, CASE WHEN ${isShowroomSql('p')} THEN '9999-12-31' END, p.start_date) >= ?${companySql}
         ORDER BY p.start_date, p.id
         LIMIT 400`,
     )
