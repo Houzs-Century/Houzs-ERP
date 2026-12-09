@@ -22,7 +22,8 @@ export const DriverProblems = () => {
   return (
     <div className="space-y-4">
       <PageHeader eyebrow="Transportation" title="Driver Problems"
-        description="Deliveries a driver could not complete, and complaints reported after delivery. A delivery with a Problem is not invoiced until it is decided here." />
+        description="Deliveries a driver could not complete, and complaints reported after delivery. A delivery with a Problem is not invoiced until it is decided here."
+        actions={<Link to="/scm/delivery-to-invoice" className={cn(secondaryBtn, 'inline-flex items-center')}>Problem reasons</Link>} />
       <div role="tablist" aria-label="Driver Problems" className="flex gap-1 border-b border-border">
         {(['open', 'done'] as const).map((v) => (
           <button key={v} type="button" role="tab" aria-selected={v === view}
@@ -34,7 +35,7 @@ export const DriverProblems = () => {
       </div>
       {data && !data.flow.enabled && (
         <p className="rounded-lg bg-surface-2 px-3 py-2 text-[12.5px] text-ink-secondary">
-          The delivery to invoice flow is off, so nothing here raises a sales invoice. Finance switches it on in Coverage &amp; Fleet, Problem reasons.
+          The delivery to invoice flow is off, so nothing here raises a sales invoice. Finance switches it on in Finance, Setup, <Link to="/scm/delivery-to-invoice" className="font-semibold text-accent underline">Delivery to Invoice</Link>.
         </p>
       )}
       {list.isError && <p className="text-[13px] text-[color:var(--hz-dk-err,#8a2c2c)]">The reports could not be loaded.</p>}

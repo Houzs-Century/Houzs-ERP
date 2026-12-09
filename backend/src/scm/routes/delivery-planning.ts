@@ -89,7 +89,7 @@ import { activeCompanyId, scopeToCompany, scopeToAllowedCompanies, companyCodeMa
 /* Service-Case rows on this board are company-scoped (owner ruling 2026-08-21).
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
-import { assrBoardLocation, assrLegGuardSql, assrLegOpen, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrLegBoardState, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
+import { assrBoardLocation, assrLegGuardSql, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrLegBoardState, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
 import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
@@ -112,7 +112,7 @@ import { loadJobStops, locateStops, soCandidates, type GeoCandidate } from '../l
 import { loadLorryDepots } from '../lib/lorry-depots';
 import { dateOrNull } from '../lib/date-coerce';
 import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
-import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, staleRunOfSo, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
+import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, assrLegHasDriver, staleRunOfSo, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { stepClock } from '../../lib/step-timing';
 import { loadRegionConfig, stateToRegionsFromConfig, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from '../lib/delivery-board-regions';
@@ -1366,7 +1366,14 @@ deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
       return c.json(r.body, r.status);
     }
 
-    if (legId == null && !assrLegOpen(legCase, jobKind, todayMyt())) return c.json({ error: 'not_found' }, 404);
+    let backfillDoneAt: string | null = null;
+    if (legId == null && !assrLegOpen(legCase, jobKind, todayMyt())) {
+      const crewOrLorryOnly = p.scheduleDate === undefined && p.tripId == null && (assrWantsTrip || assrCrewOnly);
+      const hasDriver = crewOrLorryOnly && jobKind === 'customer_pickup'
+        ? await assrLegHasDriver(c.get('supabase'), caseId, jobKind, null) : true;
+      if (!assrPickupCrewBackfill(legCase, jobKind, crewOrLorryOnly, hasDriver)) return c.json({ error: 'not_found' }, 404);
+      backfillDoneAt = legCase.actual_pickup_at;
+    }
 
     if (p.scheduleDate !== undefined) {
       try {
@@ -1387,7 +1394,7 @@ deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
       if (!legTrip && p.scheduleDate === undefined) return c.json({ error: 'no_trip', reason: 'Pick a lorry for this job first; the driver rides with the lorry run.' }, 409);
     }
     const wiring: TripWiring = assrWantsTrip
-      ? await scheduleAssrOntoTrip(c, sb, caseId, jobKind, p, legId, seq)
+      ? await scheduleAssrOntoTrip(c, sb, caseId, jobKind, p, legId, seq, backfillDoneAt)
       : { state: 'NOT_REQUESTED' };
     if (hasSeatPatch(p) || assrWantsTrip) {
       await logActivity(c.env, caseId, 'leg_crew_assigned', null, null,
@@ -1720,6 +1727,7 @@ async function scheduleAssrOntoTrip(
   p: z.infer<typeof scheduleSchema>,
   legId: number | null,
   seq: number,
+  backfillDoneAt: string | null,
 ): Promise<TripWiring> {
   try {
     const user = c.get('user') as { id?: string } | null;
@@ -1727,7 +1735,9 @@ async function scheduleAssrOntoTrip(
     const requestedCol = jobKind === 'customer_pickup' ? 'customer_pickup_at'
       : jobKind === 'inspection' ? 'inspection_visit_at'
       : 'do_date';
-    const dateCol = `COALESCE(${ASSR_CONFIRMED_COL[jobKind]}, ${requestedCol})`;
+    const dateCol = jobKind === 'customer_pickup'
+      ? `COALESCE(SUBSTR(actual_pickup_at, 1, 10), ${ASSR_CONFIRMED_COL[jobKind]}, ${requestedCol})`
+      : `COALESCE(${ASSR_CONFIRMED_COL[jobKind]}, ${requestedCol})`;
 
     /* Case snapshot (customer / address) + the leg's own date, from public.assr_cases
        via c.env.DB (same path the ASSR board union uses). The leg date is the trip's
@@ -1779,7 +1789,7 @@ async function scheduleAssrOntoTrip(
           driver_id:     p.driverId ?? null,
           warehouse_id:  p.warehouseId ?? null,
           trip_type:     'DELIVERY',
-          status:        'PLANNED',
+          ...newAssrRunStatus(backfillDoneAt),
           is_outsourced: isOutsourced,
           created_by:    user?.id ?? null,
         }).select('id, trip_no').single(),

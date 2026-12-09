@@ -1,5 +1,6 @@
 
-import type { SourceChain } from "../../lib/sourceChain";
+import { chainText, displayChains, type SourceChain } from "../../lib/sourceChain";
+import { SourceChainChips } from "../../components/SourceChainChips";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { conditionDateRange } from "../../components/dataTableConditionFilters";
 import { statusFor, doCancellableStatus, doRevenueSen, type StatusTab } from "./do-list-status";
@@ -114,6 +115,7 @@ type DoRow = HoldFields & {
   /** Shipped (at least partly) from a PO-less stock ADJUSTMENT lot — renders a
    *  "STOCK ADJ" chip so the cell is explained, never blank (owner 2026-08-01). */
   source_adj?: boolean;
+  source_chains?: SourceChain[];
   ref: string | null;
   signature_data?: string | null; pod_r2_key?: string | null;
   branding: string | null;
@@ -1125,11 +1127,21 @@ export function MfgDeliveryOrdersListV2() {
       // into an in-place "+N" toggle (owner 2026-08-01 scale ruling).
       key: "source_pos",
       label: "Source PO",
-      width: "168px",
+      width: "220px",
       disableSort: true,
-      getValue: (r) => (r.source_pos ?? []).join(", "),
+      getValue: (r) => (r.source_chains?.length
+        ? displayChains(r.source_pos ?? [], r.source_chains).map(chainText).join(", ")
+        : (r.source_pos ?? []).join(", ")),
       render: (r) => {
         const pos = r.source_pos ?? [];
+        if ((r.source_chains?.length ?? 0) > 0) {
+          return (
+            <span className="flex flex-col items-start gap-1" data-testid="do-list-source">
+              <SourceChainChips pos={pos} chains={r.source_chains} />
+              {r.source_adj && <StockAdjChip />}
+            </span>
+          );
+        }
         if (pos.length === 0 && !r.source_adj) return <span className="text-[12px] text-ink-muted">—</span>;
         const chips = [
           ...pos.map((po) => (

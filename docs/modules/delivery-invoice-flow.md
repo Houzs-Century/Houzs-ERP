@@ -6,7 +6,7 @@ The whole flow is behind a per-company switch with a start day, off until the ow
 ## The switch
 
 - `scm.acc_company_settings.delivery_invoice_flow_enabled` + `delivery_invoice_flow_from` (DATE). On needs a start day; a switch with no day is off (`flowActiveOn`).
-- Set on Coverage & Fleet → Problem reasons (`/scm/delivery-maintenance`), card "Delivery to invoice": `PUT /delivery-problems/flow`, Finance only (`scm.payment_voucher.post`), active company only. A start day in the past is refused; a start day already reached cannot be moved, only switched off.
+- Set on Finance → Setup → Delivery to Invoice (`/scm/delivery-to-invoice`; the menu entry and the page open for Finance by `scm.payment_voucher.post`; the page also opens for whoever can open Driver Problems (delivery page access or the `scm.do.problems` capability), from its Problem reasons button; Operation has no menu entry), card "Delivery to invoice": `PUT /delivery-problems/flow`, Finance only (`scm.payment_voucher.post`), active company only. A start day in the past is refused; a start day already reached cannot be moved, only switched off.
 - Nothing delivered before the start day is invoiced by the flow, and from the start day the old final-invoice trigger (`auto-final-invoice.ts`) hands over to the flow (`delivery_flow_waiting`): older uninvoiced orders stay with Finance (owner: 以前还没开 sales invoice 的，先不理).
 - Deposit invoices are not changed: the invoice the flow raises closes them like any final invoice.
 
@@ -22,7 +22,7 @@ The whole flow is behind a per-company switch with a start day, off until the ow
 ## Problem reasons
 
 - `scm.delivery_problem_reasons`, one list per company; no rows = the built-in list (`backend/src/scm/lib/delivery-problem-reasons.ts`, frontend mirror `DEFAULT_PROBLEM_REASONS`).
-- Edited on the same Settings tab by `scm.config.write` holders (Operation and Purchasing): rename, reorder, add, switch off, needs-a-note. A saved reason is never deleted, only switched off, so old reports keep their words; at least one stays on; no word twice; at most 80 characters.
+- Edited on the same page by `scm.config.write` holders (Operation and Purchasing): rename, reorder, add, switch off, needs-a-note. A saved reason is never deleted, only switched off, so old reports keep their words; at least one stays on; no word twice; at most 80 characters.
 - Reports show the company's current words (`withReasonLabels`).
 
 ## Driver Problems (`/scm/driver-problems`, phone: Logistics → Driver Problems)

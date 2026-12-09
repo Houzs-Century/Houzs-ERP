@@ -58,7 +58,7 @@ describe('flowStateText / reasonListProblem', () => {
 
 describe('the switch', () => {
   it('Finance switches it on from a start day, never a past one', () => {
-    render(<DeliveryProblemSettings embedded />);
+    render(<DeliveryProblemSettings />);
     expect(screen.getByTestId('flow-state').textContent).toBe('Off. Sales invoices are raised as before.');
     fireEvent.click(screen.getByRole('switch', { name: 'Delivery to invoice on' }));
     const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
@@ -73,7 +73,7 @@ describe('the switch', () => {
 
   it('a start day already reached cannot be moved; switching off keeps working', () => {
     h.config = config({ flow: { enabled: true, fromDate: '2026-12-15', activeToday: true } });
-    render(<DeliveryProblemSettings embedded />);
+    render(<DeliveryProblemSettings />);
     expect((screen.getByLabelText('Delivery to invoice starts on') as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText(/cannot be moved once reached/)).toBeTruthy();
     fireEvent.click(screen.getByRole('switch', { name: 'Delivery to invoice on' }));
@@ -83,8 +83,8 @@ describe('the switch', () => {
 
   it('only Finance sees the switch', () => {
     h.config = config({ canSwitch: false });
-    render(<DeliveryProblemSettings embedded={false} />);
-    expect(screen.getByRole('heading', { name: 'Problem reasons' })).toBeTruthy();
+    render(<DeliveryProblemSettings />);
+    expect(screen.getByRole('heading', { name: 'Delivery to Invoice' })).toBeTruthy();
     expect(screen.queryByRole('switch', { name: 'Delivery to invoice on' })).toBeNull();
     expect(screen.getByText('Only Finance can switch this.')).toBeTruthy();
   });
@@ -92,7 +92,7 @@ describe('the switch', () => {
 
 describe('the Problem list', () => {
   it('renames, adds, orders and switches off reasons, then saves the whole list', () => {
-    render(<DeliveryProblemSettings embedded />);
+    render(<DeliveryProblemSettings />);
     fireEvent.change(screen.getByLabelText('Reason 1'), { target: { value: 'Gate locked' } });
     fireEvent.click(screen.getByRole('switch', { name: 'Other switched on' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add reason' }));
@@ -107,7 +107,7 @@ describe('the Problem list', () => {
   });
 
   it('a new reason can be removed before saving; a saved one only switched off', () => {
-    render(<DeliveryProblemSettings embedded />);
+    render(<DeliveryProblemSettings />);
     expect(screen.queryByRole('button', { name: /Remove new reason/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add reason' }));
     expect(screen.getByText('Reason 3 has no words.')).toBeTruthy();
@@ -118,7 +118,7 @@ describe('the Problem list', () => {
 
   it('a caller outside Operation and Purchasing reads the list only', () => {
     h.config = config({ canEditReasons: false, customReasons: false });
-    render(<DeliveryProblemSettings embedded />);
+    render(<DeliveryProblemSettings />);
     expect(screen.getByText('Built-in list')).toBeTruthy();
     expect((screen.getByLabelText('Reason 1') as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Save list' })).toBeNull();

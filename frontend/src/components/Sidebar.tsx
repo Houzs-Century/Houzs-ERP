@@ -667,6 +667,9 @@ export const NAV_TABS: NavTab[] = [
           // Deposit invoices page (Claude Design, batch 5 step 5) — gated as that row was.
           { to: "/scm/finance/deposit-invoices", label: "Deposit invoices", icon: Receipt, anyPerm: ["*", "scm.access", "scm.payment_voucher.post", "scm.sales_order.write"], anyAccess: ["scm.finance.money_in"] },
           { to: "/scm/finance/rules", label: "To do rules", icon: ListChecks, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
+          // The delivery to invoice switch and the driver's Problem reasons (owner 2026-12-09: 「setup 放在finance 的setup吧」).
+          // Shown to the voucher key, which alone flips the switch; Operation, who keep the reasons, open it from Driver Problems.
+          { to: "/scm/delivery-to-invoice", label: "Delivery to Invoice", icon: ReceiptText, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"] },
         ],
       },
     ],

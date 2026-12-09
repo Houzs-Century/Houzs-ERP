@@ -61,7 +61,7 @@ import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import styles from './SalesOrderDetail.module.css';
 import { ConsignmentSoldSection } from './ConsignmentSoldSection';
-import { assignedText, chipsText, soldSummaryBy, usePcDocSold, usePcReceiveAssigned } from '../../vendor/scm/lib/consignment-sold-queries';
+import { chipsText, soldSummaryBy, soldToWithAssigned, usePcDocSold, usePcReceiveAssigned } from '../../vendor/scm/lib/consignment-sold-queries';
 import { convertToLink, transferToLabel } from '../../lib/convertScope';
 import { DetailLoadFailure } from './DetailLoadFailure';
 import { PageHeader } from '../../components/Layout';
@@ -445,7 +445,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
               qtyColumn<GrnItemRow>('qty', 'Received', (it) => it.qty_received),
               qtyColumn<GrnItemRow>('sold', 'Sold', (it) => soldByLine.get(it.id)?.sold ?? 0),
               qtyColumn<GrnItemRow>('to_bill', 'To Bill', (it) => soldByLine.get(it.id)?.toBill ?? 0),
-              textColumn<GrnItemRow>('sold_to', 'Sold To', (it) => chipsText(soldByLine.get(it.id)?.soldTo ?? []) || assignedText(assignedByLine(it.id)) || '—', { width: '180px' }),
+              textColumn<GrnItemRow>('sold_to', 'Sold To', (it) => chipsText(soldToWithAssigned(soldByLine.get(it.id)?.soldTo ?? [], assignedByLine(it.id))) || '—', { width: '180px' }),
               textColumn<GrnItemRow>('sold_date', 'Sold Date', (it) => chipsText((soldByLine.get(it.id)?.soldDates ?? []).map((d) => fmtDateOrDash(d)), 1) || '—', { width: '120px' }),
               moneyColumn<GrnItemRow>('unit', 'Unit', (it) => it.unit_price_sen, (sen) => fmtRm(sen, grn.currency)),
               moneyColumn<GrnItemRow>('disc', 'Disc', (it) => it.discount_sen, (sen) => fmtRm(sen, grn.currency), { dashWhenZero: true }),

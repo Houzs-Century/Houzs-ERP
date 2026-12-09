@@ -49,7 +49,7 @@
 
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import { isServiceLine } from '../shared/service-sku';
-import { DEAD_PO_STATUSES, resolveExpectedBatchBySoItem } from './dropship-batch';
+import { DEAD_PO_STATUSES } from './dropship-batch';
 import { chunkIn, UUID_CHUNK } from './paginate-all';
 import type { MrpResult } from '../routes/mrp';
 import { pgrestIn } from './pgrest-in-list';
@@ -60,6 +60,9 @@ import { HARD_BOUND_COMPANY_ID, isHardBoundLine } from './so-stock-allocation';
 
 export type BucketTrace = { pos: string[]; adjQty: number };
 
+/** The document that put a lot into its warehouse (the lot's own source document). */
+export type LotPlacement = { type: string | null; docNo: string | null; docId: string | null };
+
 export type ReadySourceChip = {
   po: string | null;
   qty: number;
@@ -67,6 +70,7 @@ export type ReadySourceChip = {
   doc?: string | null;
   label?: string | null;
   warehouse?: string | null;
+  placed?: Array<LotPlacement & { qty: number }>;
 };
 
 const NO_PO_STOCK_IN = new Set(['ADJUSTMENT', 'STOCK_TAKE']);
@@ -497,7 +501,6 @@ export type HeaderUnionLine = {
   itemCode: string | null;
   itemGroup: string | null;
   variants: VariantAttrs | null;
-  fallbackPo?: string | null;
 };
 
 export function unionLineTraces(
@@ -516,8 +519,6 @@ export function unionLineTraces(
     if (trace && (trace.pos.length > 0 || trace.adjQty > 0)) {
       for (const po of trace.pos) cur.pos.add(po);
       if (trace.adjQty > 0) cur.adjBuckets.set(bKey, trace.adjQty);
-    } else if (l.fallbackPo) {
-      cur.pos.add(l.fallbackPo);
     }
   }
   const out = new Map<string, BucketTrace>();
@@ -551,26 +552,12 @@ export async function resolveDoHeaderSources(
       for (const r of (data ?? []) as DoLine[]) doLines.push(r);
     }
     const { byBucket } = await traceDoShipmentSources(sb, ids);
-    const unresolvedSoIds = doLines
-      .filter((l) => {
-        if (!l.item_code || !l.so_item_id) return false;
-        if (isServiceLine({ itemGroup: l.item_group ?? null, itemCode: l.item_code ?? null })) return false;
-        const vk = computeVariantKey(l.item_group ?? null, l.variants ?? null);
-        const t = byBucket.get(bucketKey(l.delivery_order_id, l.item_code, vk));
-        return !t || (t.pos.length === 0 && t.adjQty <= 0);
-      })
-      .map((l) => l.so_item_id as string);
-    let boundPoBySoItem = new Map<string, { poNumber: string | null }>();
-    if (unresolvedSoIds.length > 0) {
-      try { boundPoBySoItem = await resolveExpectedBatchBySoItem(sb, unresolvedSoIds, { onMultiPo: 'latest' }); } catch { }
-    }
     return unionLineTraces(byBucket, doLines.map((l) => ({
       docKey: l.delivery_order_id,
       bucketDoId: l.delivery_order_id,
       itemCode: l.item_code,
       itemGroup: l.item_group,
       variants: l.variants,
-      fallbackPo: l.so_item_id ? (boundPoBySoItem.get(l.so_item_id)?.poNumber ?? null) : null,
     })));
   } catch {
     return new Map();
@@ -668,6 +655,15 @@ export type ReadyLot = {
   label?: string | null;
   consignment?: boolean;
   warehouse?: string | null;
+  placedBy?: LotPlacement;
+};
+
+const addPlaced = (chip: ReadySourceChip, p: LotPlacement | undefined, qty: number): void => {
+  if (!p || (!p.docNo && !p.docId)) return;
+  const list = chip.placed ?? (chip.placed = []);
+  const hit = list.find((x) => x.type === p.type && x.docNo === p.docNo && x.docId === p.docId);
+  if (hit) hit.qty += qty;
+  else list.push({ ...p, qty });
 };
 
 /** PURE. Walk the claims in queue order over the lots in FIFO order: which claim
@@ -718,9 +714,9 @@ export function projectReadyFifo(
     if (!lot) continue;
     const chips = perClaim.get(a.claimIdx) ?? perClaim.set(a.claimIdx, new Map()).get(a.claimIdx)!;
     const { key, chip } = readyChipOf(lot);
-    const cur = chips.get(key);
-    if (cur) cur.qty += a.qty;
-    else chips.set(key, { ...chip, qty: a.qty });
+    const cur = chips.get(key) ?? chips.set(key, { ...chip, qty: 0 }).get(key)!;
+    cur.qty += a.qty;
+    addPlaced(cur, lot.placedBy, a.qty);
   }
   const out = new Map<string, ReadySourceChip[]>();
   claims.forEach((claim, claimIdx) => {
@@ -733,8 +729,10 @@ export function projectReadyFifo(
     for (const ch of arr) {
       const hit = prev.find((p) => p.po === ch.po && p.kind === ch.kind && (p.doc ?? null) === (ch.doc ?? null)
         && (p.label ?? null) === (ch.label ?? null) && (p.warehouse ?? null) === (ch.warehouse ?? null));
-      if (hit) hit.qty += ch.qty;
-      else prev.push(ch);
+      if (hit) {
+        hit.qty += ch.qty;
+        for (const p of ch.placed ?? []) addPlaced(hit, p, p.qty);
+      } else prev.push(ch);
     }
   });
   return out;
@@ -880,7 +878,10 @@ async function loadReadyBuckets(
       warehouseId: b.warehouseId, itemCode: b.itemCode, variantKey: b.variantKey, claims: b.claims,
       lots: bucketLots.map((l): ReadyBucketLot => {
         const o = origins.get(l.id);
-        const base = { lotId: l.id, qty: Number(l.qty_remaining ?? 0), warehouse: b.warehouseName, originDocType: o?.docType ?? null, originDocNo: o?.docNo ?? null };
+        const base = {
+          lotId: l.id, qty: Number(l.qty_remaining ?? 0), warehouse: b.warehouseName, originDocType: o?.docType ?? null, originDocNo: o?.docNo ?? null,
+          placedBy: { type: l.source_doc_type, docNo: l.source_doc_no, docId: l.source_doc_id },
+        };
         if ((o?.docType ?? '').toUpperCase() === 'PC_RECEIVE' && o?.docNo) {
           return { ...base, po: null, adjustment: false, consignment: true, doc: o.docNo };
         }

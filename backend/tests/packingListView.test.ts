@@ -316,6 +316,13 @@ describe('assemblePackingLists', () => {
     expect(a).toEqual(b);
   });
 
+  test('PO: a stamped PC Order batch is consignment, not a PO, and the sheet prints no PO for it', () => {
+    const input = base();
+    input.items[0].shipped_from = { v: 1, item_code: 'B', pos: [{ po: '2990-PCO-2612-001', qty: 1 }], racks: [] };
+    const [list] = assemblePackingLists(input);
+    expect(list.stops[0].items[1]).toMatchObject({ po: null, po_locked: false });
+  });
+
   test('PO: the stamped PO(s) first, else the committed PO batch, else null (never a guess)', () => {
     const input = base();
     input.items[0].shipped_from = { v: 1, item_code: 'B', pos: [{ po: 'PO-9', qty: 1 }, { po: 'PO-9', qty: 1 }, { po: 'PO-7', qty: 1 }], racks: [] };

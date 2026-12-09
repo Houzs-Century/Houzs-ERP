@@ -335,6 +335,16 @@
   "/scm/delivery-returns/new": {
     "kind": "deliveryReturns"
   },
+  "/scm/delivery-to-invoice": {
+    "kind": "perm",
+    "any": [
+      "scm.access",
+      "scm.payment_voucher.post"
+    ],
+    "anyAccess": [
+      "scm.sales.delivery"
+    ]
+  },
   "/scm/delivery-zones": {
     "kind": "scm",
     "area": "scm.transportation.drivers"

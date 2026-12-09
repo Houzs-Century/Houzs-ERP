@@ -38,6 +38,8 @@ import { dateOrNull } from '../lib/date-coerce';
 import { fillDpRowsPostcode, fillPostcodeFields, localitiesForPostcodes, postcodesToLookUp } from '../lib/postcode-from-address';
 import { DO_ARRIVED_STATES } from '../shared/do-shipped-states';
 import { resolveWorkedOutSources, type WorkedOutDo } from '../lib/do-line-worked-out-sources';
+import { resolveDoSourceChains } from '../lib/do-line-source';
+import type { SourceChain } from '../lib/stock-source-chain';
 import type { VariantAttrs } from '../shared';
 
 export const trips = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -419,7 +421,7 @@ async function loadPackLines(sb: any, c: CompanyScopeCtx, dos: readonly WorkedOu
   /* PO and Rack of a line with no dispatch stamp yet: worked out by the DO detail's own rule,
      batched over the whole day (owner 2026-11-28, VPC9058: every mattress and accessory line
      printed a dash while the DO showed its PO). */
-  const worked = await resolveWorkedOutSources(sb, dos, rows.map((it) => ({
+  const workedLines = rows.map((it) => ({
     id: String(dual<string>(it, 'id')),
     delivery_order_id: String(dual<string>(it, 'delivery_order_id')),
     item_code: dual<string | null>(it, 'item_code'),
@@ -427,7 +429,15 @@ async function loadPackLines(sb: any, c: CompanyScopeCtx, dos: readonly WorkedOu
     variants: (dual<VariantAttrs | null>(it, 'variants') ?? null),
     so_item_id: dual<string | null>(it, 'so_item_id'),
     rack_id: dual<string | null>(it, 'rack_id'),
-  })), () => scopeToAllowedCompanies(sb.from('warehouse_rack_movements').select('source_doc_no, item_code, rack_label'), c));
+  }));
+  const companyOfDo = new Map(dos.map((d) => [d.id, d.company_id ?? null]));
+  const chainsByLine = new Map<string, SourceChain[]>();
+  for (const co of new Set(dos.map((d) => d.company_id ?? null))) {
+    const part = await resolveDoSourceChains(sb, co, workedLines.filter((l) => companyOfDo.get(l.delivery_order_id) === co), null);
+    for (const [k, v] of part) chainsByLine.set(k, v);
+  }
+  const worked = await resolveWorkedOutSources(sb, dos, workedLines,
+    () => scopeToAllowedCompanies(sb.from('warehouse_rack_movements').select('source_doc_no, item_code, rack_label'), c), chainsByLine);
   const items: PackItemRow[] = rows.map((it) => ({
     delivery_order_id: String(dual<string>(it, 'delivery_order_id')),
     line_no: toNumericOrNull(dual(it, 'line_no')),

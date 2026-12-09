@@ -158,7 +158,7 @@ describe('the Finance sidebar', () => {
     ]);
     for (const t of entries('Books')) expect(t, t.label).toMatchObject({ anyPerm: ['*', 'scm.access'], anyAccess: ['scm.finance.books'] });
     expect(entries('Setup').map((t) => t.label)).toEqual([
-      'Chart of accounts', 'Opening balance', 'Item groups', 'Recon setup', 'Currencies', 'Deposit invoices', 'To do rules',
+      'Chart of accounts', 'Opening balance', 'Item groups', 'Recon setup', 'Currencies', 'Deposit invoices', 'To do rules', 'Delivery to Invoice',
     ]);
   });
 });

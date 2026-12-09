@@ -206,15 +206,15 @@ describe("unionLineTraces — header equals the union of the lines", () => {
     ]);
   });
 
-  test("bound-PO fallback fills ONLY lines whose ledger trace is empty (the drill's rule)", () => {
+  test("a line with an empty ledger trace adds no PO to the header (owner 2026-12-09: a bound PO is never a source)", () => {
     const byBucket = new Map<string, BucketTrace>([
       ["do-1::A::", bt(["PO-1"])],
     ]);
     const out = unionLineTraces(byBucket, [
-      { docKey: "do-1", bucketDoId: "do-1", itemCode: "A", itemGroup: "mattress", variants: null, fallbackPo: "PO-IGNORED" },
-      { docKey: "do-1", bucketDoId: "do-1", itemCode: "B", itemGroup: "mattress", variants: null, fallbackPo: "PO-9" },
+      { docKey: "do-1", bucketDoId: "do-1", itemCode: "A", itemGroup: "mattress", variants: null },
+      { docKey: "do-1", bucketDoId: "do-1", itemCode: "B", itemGroup: "mattress", variants: null },
     ]);
-    expect(out.get("do-1")!.pos).toEqual(["PO-1", "PO-9"]);
+    expect(out.get("do-1")!.pos).toEqual(["PO-1"]);
   });
 
   test("a bucket shared by two lines counts its adjustment once", () => {
