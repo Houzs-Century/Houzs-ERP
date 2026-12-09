@@ -7,7 +7,8 @@ import { km, LIVE_ETA } from './live-eta';
 export type PlanStop = MapLatLng & { ref: string; timeRange: string | null; stopNo: number | null; movable: boolean };
 
 /** A run worked out with no map call: straight line x road factor at the live-ETA town speed, a flat stay per stop,
- *  the lorry waits for a window to open. `late` = stops reached after their window's end. */
+ *  the lorry waits for a window to open. `etaMin` = when the crew can start at the stop (arrival, or the slot's start if
+ *  earlier); `late` = stops started after their window's end. */
 export type RunPlan = { order: string[]; km: number; driveMin: number; late: number; lateRefs: Set<string>; etaMin: Map<string, number>; backMin: number };
 
 /** The run order a suggestion would write: each moved stop's new stop number. */
@@ -37,10 +38,11 @@ export function planRun(home: MapLatLng, stops: readonly PlanStop[], departMin: 
     const leg = roadKm(from, s);
     dist += leg;
     const arrive = clock + (leg / LIVE_ETA.avgKmh) * 60;
-    etaMin.set(s.ref, Math.round(arrive));
+    const start = Math.max(arrive, openAt(s.timeRange) ?? arrive);
+    etaMin.set(s.ref, Math.round(start));
     const end = windowEndMinutes(s.timeRange);
-    if (end != null && arrive > end) lateRefs.add(s.ref);
-    clock = Math.max(arrive, openAt(s.timeRange) ?? arrive) + LIVE_ETA.siteMin;
+    if (end != null && start > end) lateRefs.add(s.ref);
+    clock = start + LIVE_ETA.siteMin;
     from = s;
   }
   const back = roadKm(from, home);
@@ -76,3 +78,12 @@ export function suggestRun(home: MapLatLng, stops: readonly PlanStop[], departMi
   const changes = order.flatMap((s, i) => (s.ref !== stops[i]!.ref ? [{ ref: s.ref, stopNo: stops[i]!.stopNo! }] : []));
   return { current, suggested: best, changes };
 }
+
+/** Fuel for a compare, not a bill: a 3-tonne lorry's diesel use and price per litre. */
+export const FUEL = { litresPerKm: 0.15, rmPerLitre: 3.35 } as const;
+
+/** Litres and ringgit for a distance. PURE. */
+export const fuelOf = (km: number): { litres: number; rm: number } => {
+  const litres = km * FUEL.litresPerKm;
+  return { litres, rm: litres * FUEL.rmPerLitre };
+};
