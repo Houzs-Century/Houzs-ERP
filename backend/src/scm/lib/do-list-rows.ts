@@ -87,9 +87,10 @@ export async function buildDoListRows(
     : new Map<string, { pos: string[]; adjQty: number }>();
   const chainsByDo = new Map<string, SourceChain[]>();
   if (rows.length > 0) {
-    const { data: lineRows } = await sb.from('delivery_order_items')
+    const { data: lineRows, error: lineErr } = await sb.from('delivery_order_items')
       .select('id, delivery_order_id, item_code, item_group, variants, so_item_id')
       .in('delivery_order_id', rows.map((r) => r.id));
+    if (lineErr) throw new Error(`delivery_order_items: ${lineErr.message}`);
     const lines = (lineRows ?? []) as unknown as ChainDoLine[];
     const companyId = activeCompanyId(c) ?? null;
     const byLine = await resolveDoSourceChains(sb, companyId, lines, () => sharedLiveMrp(sb, c.env.DB, companyId).result);
