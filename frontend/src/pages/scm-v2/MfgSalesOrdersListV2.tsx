@@ -801,7 +801,7 @@ type DrillItem = {
   bound_source_pos?: string[];
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null; label?: string | null }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" | "consignment" | "stock"; warehouse?: string | null; doc?: string | null; label?: string | null }>;
   source_chains?: SourceChain[];
   delivered_qty?: number | null;
   remaining_qty?: number | null;

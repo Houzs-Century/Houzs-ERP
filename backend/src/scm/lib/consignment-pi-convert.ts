@@ -38,7 +38,7 @@ export function planConsignmentPi(
   if (rows.length === 0 || rows.length !== want.size) {
     return { ok: false, status: 409, body: { error: 'rows_changed', message: 'Some picked rows are no longer in the sold list. Reload and pick again.' } };
   }
-  const notToBill = rows.find((r) => r.status !== 'TO_BILL' || r.qtySold <= 0);
+  const notToBill = rows.find((r) => r.status !== 'TO_BILL' || r.qtyToBill <= 0);
   if (notToBill) {
     return { ok: false, status: 409, body: { error: 'not_to_bill', message: `${notToBill.doNumber ?? 'A row'} / ${notToBill.itemCode} is not "To bill" any more. Reload the list.` } };
   }
@@ -53,11 +53,11 @@ export function planConsignmentPi(
     const cur = byLine.get(k);
     const ref = [r.receiveNumber, r.doNumber].filter(Boolean).join(' / ');
     if (cur) {
-      cur.qty += r.qtySold;
+      cur.qty += r.qtyToBill;
       if (!cur.notes.includes(ref)) cur.notes = `${cur.notes}, ${ref}`;
     } else {
       byLine.set(k, {
-        itemCode: price.item_code, materialName: price.material_name, qty: r.qtySold,
+        itemCode: price.item_code, materialName: price.material_name, qty: r.qtyToBill,
         unitPriceSen: Math.max(0, Number(price.unit_price_sen ?? 0)), itemGroup: price.item_group, variants: price.variants,
         notes: `Consignment sold: ${ref}`,
       });

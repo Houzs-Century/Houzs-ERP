@@ -604,6 +604,10 @@
     "kind": "scm",
     "area": "scm.procurement.pi"
   },
+  "/scm/purchase-invoices/from-pc-receive": {
+    "kind": "scm",
+    "area": "scm.procurement.pi"
+  },
   "/scm/purchase-invoices/new": {
     "kind": "scm",
     "area": "scm.procurement.pi"

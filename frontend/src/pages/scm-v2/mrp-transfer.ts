@@ -62,7 +62,14 @@ export function coverBySoItem(data: TransferSuggestions | undefined, picks: Tran
   return out;
 }
 
+/** What a dialog line edits: a SKU move (qty through `moveKey`) or a whole sofa set. */
+export type RoutePick =
+  | { kind: 'sku'; suggestionId: string; fromWarehouseId: string; max: number; suggested: number }
+  | { kind: 'sofa'; suggestionId: string };
+
 export type RouteLine = {
+  pickKey: string;
+  pick: RoutePick;
   itemCode: string;
   label: string | null;
   qty: number;
@@ -112,7 +119,7 @@ export function routesOf(data: TransferSuggestions | undefined, picks: TransferP
       if (qty <= 0) continue;
       left -= qty;
       const r = route(src.warehouseId, label(src.warehouseCode, src.warehouseName), s.toWarehouseId, label(s.toWarehouseCode, s.toWarehouseName));
-      r.lines.push({ itemCode: s.itemCode, label: s.variantLabel, qty, soDocNos: docs, taken: takenLabel(src, qty), batchNo: null, checkCondition: src.kind === 'display' });
+      r.lines.push({ pickKey: moveKey(s.id, src.warehouseId), pick: { kind: 'sku', suggestionId: s.id, fromWarehouseId: src.warehouseId, max: maxMove(s, src), suggested: src.suggestedQty }, itemCode: s.itemCode, label: s.variantLabel, qty, soDocNos: docs, taken: takenLabel(src, qty), batchNo: null, checkCondition: src.kind === 'display' });
       r.units += qty;
     }
   }
@@ -121,7 +128,7 @@ export function routesOf(data: TransferSuggestions | undefined, picks: TransferP
     for (const m of s.modules) {
       for (const mv of m.moves) {
         const r = route(mv.fromWarehouseId, label(mv.fromWarehouseCode, null), s.toWarehouseId, label(s.toWarehouseCode, s.toWarehouseName));
-        r.lines.push({ itemCode: m.itemCode, label: s.variantLabel, qty: mv.qty, soDocNos: [s.soDocNo], taken: `Batch ${s.batchNo ?? ''}`, batchNo: s.batchNo, checkCondition: mv.fromKind === 'display' });
+        r.lines.push({ pickKey: `sofa||${s.id}`, pick: { kind: 'sofa', suggestionId: s.id }, itemCode: m.itemCode, label: s.variantLabel, qty: mv.qty, soDocNos: [s.soDocNo], taken: `Batch ${s.batchNo ?? ''}`, batchNo: s.batchNo, checkCondition: mv.fromKind === 'display' });
         r.units += mv.qty;
       }
     }
@@ -193,4 +200,82 @@ export function warehouseOnlyTransfers(data: TransferSuggestions | undefined): T
     skus: data.skus.map((s) => ({ ...s, sources: s.sources.filter((src) => src.kind === 'warehouse') })).filter((s) => s.sources.length > 0),
     sofaSets: data.sofaSets.filter((s) => s.modules.every((m) => m.moves.every((mv) => mv.fromKind === 'warehouse'))),
   };
+}
+
+/** The most a dialog line may move: what was suggested (or picked when the
+ *  dialog opened), never more than the source spares. */
+export const qtyCap = (l: RouteLine): number =>
+  l.pick.kind === 'sku' ? Math.max(1, Math.min(l.pick.max, Math.max(l.pick.suggested, l.qty))) : l.qty;
+
+/** A typed Qty kept within 1..cap. */
+export const clampQty = (typed: string, cap: number): number =>
+  Math.max(1, Math.min(cap, Math.floor(Number(typed) || 1)));
+
+/** pickKey -> units the picks move on that line now (a sofa set: every module). */
+export function pickedQtyByKey(routes: readonly TransferRoute[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of routes) for (const l of r.lines) out.set(l.pickKey, (out.get(l.pickKey) ?? 0) + l.qty);
+  return out;
+}
+
+/** The advice chip of a table row: what the picks move, or what could move. */
+export type TransferAdvice = { suggestionId: string; text: string; picked: boolean };
+
+const sourceNote = (src: TransferSource, qty: number): string =>
+  `${takenLabel(src, qty)}${src.kind === 'display' ? ', display' : ''}`;
+
+export function skuAdvice(s: SkuTransferSuggestion, picks: TransferPicks): TransferAdvice | null {
+  const picked = s.sources.map((src) => ({ src, qty: moveQtyOf(picks, s, src) })).filter((x) => x.qty > 0);
+  if (picked.length > 0) {
+    return {
+      suggestionId: s.id,
+      picked: true,
+      text: picked.map((x) => `Transfer ${x.qty} from ${label(x.src.warehouseCode, x.src.warehouseName)} (${sourceNote(x.src, x.qty)})`).join('; '),
+    };
+  }
+  const free = s.sources.filter((src) => maxMove(s, src) > 0);
+  if (free.length === 0) return null;
+  return {
+    suggestionId: s.id,
+    picked: false,
+    text: `Transfer possible: ${free.map((src) => `${maxMove(s, src)} at ${label(src.warehouseCode, src.warehouseName)}`).join(', ')}`,
+  };
+}
+
+/** Warehouse-only view (the default) hides display stock; say it is there. */
+export function hiddenDisplayAdvice(s: SkuTransferSuggestion): TransferAdvice | null {
+  const shown = s.sources.filter((src) => src.kind === 'display' && maxMove(s, src) > 0);
+  if (shown.length === 0) return null;
+  return {
+    suggestionId: s.id,
+    picked: false,
+    text: `Display stock: ${shown.map((src) => `${maxMove(s, src)} at ${label(src.warehouseCode, src.warehouseName)}`).join(', ')} (All locations)`,
+  };
+}
+
+const sofaFrom = (s: SofaTransferSuggestion): string =>
+  [...new Set(s.modules.flatMap((m) => m.moves.map((mv) => mv.fromWarehouseCode ?? '—')))].join(', ');
+
+export function sofaAdvice(s: SofaTransferSuggestion, picks: TransferPicks): TransferAdvice | null {
+  if (!s.ok || s.batchNo === null) return null;
+  const on = sofaAccepted(picks, s);
+  return { suggestionId: s.id, picked: on, text: `${on ? '' : 'Transfer possible: '}Set from ${sofaFrom(s)}, Batch ${s.batchNo}` };
+}
+
+/** soItemId -> the chip of an SO line the picked moves cover. */
+export function lineAdviceBySoItem(data: TransferSuggestions | undefined, picks: TransferPicks): Map<string, TransferAdvice> {
+  const out = new Map<string, TransferAdvice>();
+  if (!data?.enabled) return out;
+  for (const s of data.skus) {
+    const from = s.sources.filter((src) => moveQtyOf(picks, s, src) > 0).map((src) => label(src.warehouseCode, src.warehouseName));
+    for (const [id, n] of coverShortLines(s.lines, movedOf(picks, s))) {
+      if (n > 0) out.set(id, { suggestionId: s.id, picked: true, text: `Transfer ${n} from ${from.join(', ')}` });
+    }
+  }
+  for (const s of data.sofaSets) {
+    const a = sofaAdvice(s, picks);
+    if (!a?.picked) continue;
+    for (const m of s.modules) out.set(m.soItemId, a);
+  }
+  return out;
 }

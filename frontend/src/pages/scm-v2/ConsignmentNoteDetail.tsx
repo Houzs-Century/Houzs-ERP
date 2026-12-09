@@ -10,6 +10,8 @@ import { scmListReturnTo } from '../../lib/scmListReturn';
 import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
+import { ConsignmentSoAction } from '../../vendor/scm/components/ConsignmentSoAction';
+import { linkedSoPath, soFromConsignmentPath } from '../../lib/consignmentToSo';
 import { LoanerLinksSection } from '../../vendor/scm/components/LoanerCards';
 import { OnLoanCard } from '../../vendor/scm/components/OnLoanCard';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
@@ -371,6 +373,11 @@ export const ConsignmentNoteDetail = () => {
             ]}
             {...print.handlers}
           />
+          {!isEditing && (
+            <ConsignmentSoAction kind="cn" docKey={id ?? null} status={header.status}
+              onTransfer={() => navigate(soFromConsignmentPath('cn', id ?? ''))}
+              onOpenSo={(no) => navigate(linkedSoPath(no))} />
+          )}
           {!isCancelled && !isEditing && (
             <Button variant="ghost" size="md"
               onClick={() => navigate(`/scm/consignment-returns/new?fromConsignmentNote=${id}`)}>

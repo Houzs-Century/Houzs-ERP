@@ -1,7 +1,10 @@
 
 import { useMemo, useState } from 'react';
+import { pcOrderRowMenu } from './row-menus';
+import { usePrintDocument } from '../../components/scm-v2/PrintChainProvider';
+import { pcOrderPrintChain } from '../../lib/printChain';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Edit3, PackageCheck } from 'lucide-react';
+import { Plus, Edit3, PackageCheck, Printer } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { Button as DrawerButton } from '../../components/Button';
 import {
@@ -166,13 +169,20 @@ const pcoTone = (s: string): DrawerTone =>
   s === 'RECEIVED' ? 'success' : s === 'CANCELLED' ? 'error' : s === 'DRAFT' ? 'neutral' : 'warning';
 const PCO_LINE_COLS = 'grid-cols-[minmax(0,1fr)_44px_96px]';
 
+/** A PC Order takes a receive while it is submitted or part received: one rule for the row menu and the drawer. */
+export const pcOrderCanReceive = (po: { status?: string | null }): boolean => po.status === 'SUBMITTED' || po.status === 'PARTIALLY_RECEIVED';
+/** A PC Order cancels until it is received, cancelled, or has a live receive: one rule for the row menu and the drawer. */
+export const pcOrderCanCancel = (po: { status?: string | null; has_children?: boolean | null }): boolean =>
+  po.status !== 'CANCELLED' && po.status !== 'RECEIVED' && !po.has_children;
+
 export function PurchaseConsignmentOrderDrawer({
-  row, onClose, onOpenFull, onEdit, onReceive, onCancel,
+  row, onClose, onOpenFull, onEdit, onPrint, onReceive, onCancel,
 }: {
   row: PoHeaderRow | null;
   onClose: () => void;
   onOpenFull: () => void;
   onEdit: () => void;
+  onPrint: () => void;
   onReceive: () => void;
   onCancel: () => void;
 }) {
@@ -180,8 +190,8 @@ export function PurchaseConsignmentOrderDrawer({
   const items = detailQ.data?.items ?? [];
   const status = row?.status ?? '';
   const hasChildren = Boolean(row?.has_children);
-  const canReceive = status === 'SUBMITTED' || status === 'PARTIALLY_RECEIVED';
-  const canCancel = status !== 'CANCELLED' && status !== 'RECEIVED' && !hasChildren;
+  const canReceive = row ? pcOrderCanReceive(row) : false;
+  const canCancel = row ? pcOrderCanCancel(row) : false;
   const currency: Currency = row?.currency ?? 'MYR';
   const lineSum = items.reduce((sum, it) => sum + it.line_total_sen, 0);
   const subtotalSen = items.length > 0 ? lineSum : row?.subtotal_sen ?? 0;
@@ -199,6 +209,7 @@ export function PurchaseConsignmentOrderDrawer({
       footer={row && (
         <>
           {!hasChildren && <DrawerButton variant="ghost" icon={<Edit3 size={14} />} onClick={onEdit}>Edit</DrawerButton>}
+          <DrawerButton variant="ghost" icon={<Printer size={14} />} onClick={onPrint}>Print</DrawerButton>
           {canCancel && <DrawerButton variant="ghost" className="text-err" onClick={onCancel}>Cancel</DrawerButton>}
           <div className="flex-1" />
           {canReceive && (
@@ -284,6 +295,19 @@ export const PurchaseConsignmentOrders = () => {
 
   const columns = useMemo(() => buildColumns(), []);
 
+  const printDocument = usePrintDocument();
+  const rowMenu = pcOrderRowMenu<PoHeaderRow & { pc_number: string }>({
+    open: (po) => navigate(`/scm/purchase-consignment-orders/${po.id}`),
+    edit: (po) => navigate(`/scm/purchase-consignment-orders/${po.id}?edit=1`),
+    copyAsNew: (po) => navigate(`/scm/purchase-consignment-orders/new?copyFrom=${po.id}`),
+    print: printDocument,
+    transferToReceipt: (po) => navigate(`/scm/purchase-consignment-receives/new?fromPcOrder=${po.id}`),
+    setHold: null,
+    cancel: (po) => void doCancelPo(po),
+    canReceive: pcOrderCanReceive,
+    canCancel: pcOrderCanCancel,
+    isDraft: (po) => po.status === 'DRAFT',
+  });
   const doCancelPo = async (po: PoHeaderRow) => {
     const reason = await askPrompt({
       title: `Cancel ${pcNo(po)}?`, 
@@ -352,21 +376,7 @@ export const PurchaseConsignmentOrders = () => {
         rowStyle={(po) => po.status === 'CANCELLED'
           ? { opacity: 0.55, filter: 'grayscale(0.6)' }
           : undefined}
-        contextMenu={(po) => {
-          const hasChildren = Boolean(po.has_children);
-          const menu: Array<{ label?: string; onClick?: () => void; danger?: boolean; divider?: true }> = [
-            { label: 'View', onClick: () => navigate(`/scm/purchase-consignment-orders/${po.id}`) },
-          ];
-          if (!hasChildren) {
-            menu.push({ label: 'Edit', onClick: () => navigate(`/scm/purchase-consignment-orders/${po.id}?edit=1`) });
-          }
-          menu.push({ label: 'Copy as new', onClick: () => navigate(`/scm/purchase-consignment-orders/new?copyFrom=${po.id}`) });
-          if (po.status !== 'CANCELLED' && po.status !== 'RECEIVED' && !hasChildren) {
-            menu.push({ divider: true as const });
-            menu.push({ label: 'Cancel', danger: true, onClick: () => doCancelPo(po) });
-          }
-          return menu;
-        }}
+        contextMenu={(po) => rowMenu({ ...po, pc_number: pcNo(po) })}
         isLoading={isLoading}
         emptyMessage='No orders yet — click "New Purchase Consignment Order" to start.'
       />
@@ -377,6 +387,7 @@ export const PurchaseConsignmentOrders = () => {
         onOpenFull={() => selected && navigate(`/scm/purchase-consignment-orders/${selected.id}`)}
         onEdit={() => selected && navigate(`/scm/purchase-consignment-orders/${selected.id}?edit=1`)}
         onReceive={() => selected && navigate(`/scm/purchase-consignment-receives/new?fromPcOrder=${selected.id}`)}
+        onPrint={() => selected && printDocument(pcOrderPrintChain({ id: selected.id, pc_number: pcNo(selected) }).own)}
         onCancel={() => selected && void doCancelPo(selected)}
       />
     </div>
