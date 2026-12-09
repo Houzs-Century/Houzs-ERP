@@ -63,10 +63,11 @@ import { RouteSuggestModal, suggestionsByPlate, type PlateSuggestion } from './f
 import { ToArrangeTab } from './fleet-day/ToArrange';
 import { AllOrdersTab, type AllOrderRow } from './fleet-day/AllOrders';
 import { HistoryTab } from './fleet-day/History';
+import { RouteDecisionsTab } from './fleet-day/RouteDecisions';
 import { useRemarkFlags } from '../../vendor/scm/lib/delivery-remarks-queries';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 
-type Tab = 'lorries' | 'arrange' | 'all' | 'history';
+type Tab = 'lorries' | 'arrange' | 'all' | 'history' | 'decisions';
 
 const EMPTY_REFS: ReadonlySet<string> = new Set();
 
@@ -538,10 +539,11 @@ export function FleetDay() {
           { value: 'arrange', label: 'To arrange', count: toArrangeOrders.length },
           { value: 'all', label: 'All orders', count: dayDocs.length },
           { value: 'history', label: 'History' },
+          { value: 'decisions', label: 'Route decisions' },
         ]}
       />
 
-      {tab !== 'history' && (
+      {tab !== 'history' && tab !== 'decisions' && (
         <FleetDayFilterRow
           filters={filters}
           onChange={setFilters}
@@ -572,6 +574,7 @@ export function FleetDay() {
       )}
       {tab === 'all' && <AllOrdersTab rows={allOrderRows} onOpen={(d) => setSelected(d)} />}
       {tab === 'history' && <HistoryTab />}
+      {tab === 'decisions' && <RouteDecisionsTab date={date} />}
 
       <p className="flex items-center gap-1.5 text-[11px] text-ink-muted">
         <Truck size={12} strokeWidth={1.75} />

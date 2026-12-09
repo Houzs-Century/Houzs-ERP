@@ -5,7 +5,7 @@ import { Button } from '../../../components/Button';
 import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import { mytClock, windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
 import { DEFAULT_DEPART_MIN, FUEL, drivenRun, fuelOf, suggestRun, type DrivenRun, type PlanStop, type RouteSuggestion, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
-import { useApproveStopOrder } from '../../../vendor/scm/lib/trips-queries';
+import { useApproveStopOrder, useRecordRouteDecision, type RouteEstimate } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { formatCurrency } from '../../../lib/utils';
 import { fmtKm } from '../../../vendor/scm/lib/lorry-routes-queries';
@@ -83,16 +83,27 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
   run: LorryRunVM; suggestion: PlateSuggestion; date: string; onClose: () => void; onApplied: () => void;
 }) {
   const approve = useApproveStopOrder();
+  const record = useRecordRouteDecision();
+  const busy = approve.isPending || record.isPending;
+  const estimate: RouteEstimate = {
+    beforeOrder: suggestion.current.order, afterOrder: suggestion.suggested.order,
+    kmBefore: suggestion.current.km, kmAfter: suggestion.suggested.km, lateBefore: suggestion.current.late, lateAfter: suggestion.suggested.late,
+  };
+  const decline = () => {
+    if (!run.trip) { onClose(); return; }
+    record.mutate({ tripId: run.trip.id, ...estimate }, { onSuccess: onClose });
+  };
   const [done, setDone] = useState(false);
   const [copied, setCopied] = useState<Set<string>>(new Set());
-  const close = () => { if (!approve.isPending) onClose(); };
+  const close = () => { if (!busy) onClose(); };
   useEscapeLayer(close, true);
   const moved = new Set(suggestion.changes.map((c) => c.ref));
   const saved = suggestion.current.km - suggestion.suggested.km;
   const apply = () => {
-    if (!run.trip) return;
+    const tripId = run.trip?.id;
+    if (!tripId) return;
     approve.mutate(
-      { tripId: run.trip.id, stops: suggestion.changes.map((c) => ({ soDocNo: c.ref, stopNo: c.stopNo })) },
+      { tripId, stops: suggestion.changes.map((c) => ({ soDocNo: c.ref, stopNo: c.stopNo })), record: estimate },
       { onSuccess: () => { setDone(true); onApplied(); } },
     );
   };
@@ -106,7 +117,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
               About {kmText(saved)} shorter. Stops only change places inside the same delivery slot; delivered and started stops stay put.
             </div>
           </div>
-          <button type="button" onClick={close} disabled={approve.isPending} aria-label="Close" className="rounded-md p-1 text-ink-muted hover:bg-surface-2 hover:text-ink"><X size={18} /></button>
+          <button type="button" onClick={close} disabled={busy} aria-label="Close" className="rounded-md p-1 text-ink-muted hover:bg-surface-2 hover:text-ink"><X size={18} /></button>
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           <table className="w-full text-[12.5px]">
@@ -182,8 +193,8 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
             <Button variant="primary" onClick={onClose}>Done: run order saved</Button>
           ) : (
             <div className="flex shrink-0 gap-2">
-              <Button variant="secondary" onClick={close} disabled={approve.isPending}>Not now</Button>
-              <Button variant="primary" onClick={apply} disabled={approve.isPending || !run.trip}>{approve.isPending ? 'Saving…' : 'Approve new order'}</Button>
+              <Button variant="secondary" onClick={decline} disabled={busy}>Decline</Button>
+              <Button variant="primary" onClick={apply} disabled={busy || !run.trip}>{approve.isPending ? 'Saving…' : 'Approve new order'}</Button>
             </div>
           )}
         </div>
