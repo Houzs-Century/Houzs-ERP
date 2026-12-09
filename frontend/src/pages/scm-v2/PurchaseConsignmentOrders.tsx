@@ -1,5 +1,6 @@
 
 import { useMemo, useState } from 'react';
+import { chipsText, soldSummaryBy, soldToWithAssigned, useConsignmentSoldRows, usePcOrderAssigned, type ReceiveSoldSummary } from '../../vendor/scm/lib/consignment-sold-queries';
 import { pcOrderRowMenu } from './row-menus';
 import { usePrintDocument } from '../../components/scm-v2/PrintChainProvider';
 import { pcOrderPrintChain } from '../../lib/printChain';
@@ -64,7 +65,36 @@ const locationOf = (po: PoHeaderRow): string => warehouseLabel(po.purchase_locat
 
 const PC_ORDER_LIST_STORAGE_KEY = 'pc-order-list.layout.v1';
 
-const buildColumns = (): GridColumn<PoHeaderRow>[] => [
+type SoldCounts = ReadonlyMap<string, ReceiveSoldSummary>;
+
+const soldColumns = <T,>(
+  sold: SoldCounts,
+  keyOf: (r: T) => string,
+  assignedOf: ((r: T) => ReadonlyArray<{ soDocNo: string }>) | null,
+): GridColumn<T>[] => {
+  const soldTo = (r: T): string[] => soldToWithAssigned(sold.get(keyOf(r))?.soldTo ?? [], assignedOf ? assignedOf(r) : []);
+  return [
+    {
+      key: 'sold_qty', label: 'Sold', width: 80, sortable: true, align: 'right', groupable: false,
+      accessor: (r) => sold.get(keyOf(r))?.sold ?? 0,
+      searchValue: (r) => String(sold.get(keyOf(r))?.sold ?? 0),
+      exportValue: (r) => sold.get(keyOf(r))?.sold ?? 0,
+      sortFn: (a, b) => (sold.get(keyOf(a))?.sold ?? 0) - (sold.get(keyOf(b))?.sold ?? 0),
+    },
+    {
+      key: 'sold_to', label: 'Sold To', width: 170, sortable: true,
+      accessor: (r) => {
+        const xs = soldTo(r);
+        return xs.length === 0 ? '—' : <span title={xs.join(', ')} style={{ fontWeight: 600, color: 'var(--hz-c-primary)' }}>{chipsText(xs)}</span>;
+      },
+      searchValue: (r) => soldTo(r).join(' '),
+      exportValue: (r) => soldTo(r).join(', '),
+      sortFn: (a, b) => (soldTo(a)[0] ?? '').localeCompare(soldTo(b)[0] ?? ''),
+    },
+  ];
+};
+
+const buildColumns = (sold: SoldCounts): GridColumn<PoHeaderRow>[] => [
   {
     key: 'pc_number', label: 'P/CO No.', width: 150, sortable: true,
     accessor: (po) => <span style={{ fontWeight: 700, color: 'var(--hz-c-primary)', fontVariantNumeric: 'tabular-nums' }} className={cancelledDocNoClass(po.status)}>{pcNo(po)}</span>,
@@ -163,6 +193,7 @@ const buildColumns = (): GridColumn<PoHeaderRow>[] => [
     groupValue: (po) => poStatusLabel(po.status),
     sortFn: (a, b) => poStatusLabel(a.status).localeCompare(poStatusLabel(b.status)),
   },
+  ...soldColumns<PoHeaderRow>(sold, (po) => po.id, null),
 ];
 
 const pcoTone = (s: string): DrawerTone =>
@@ -293,7 +324,9 @@ export const PurchaseConsignmentOrders = () => {
     return all.filter((r) => r.status === 'SUBMITTED' || r.status === 'PARTIALLY_RECEIVED');
   }, [data, status]);
 
-  const columns = useMemo(() => buildColumns(), []);
+  const soldQ = useConsignmentSoldRows(true);
+  const soldByOrder = useMemo(() => soldSummaryBy(soldQ.data?.rows ?? [], (r) => r.pcOrderId), [soldQ.data]);
+  const columns = useMemo(() => buildColumns(soldByOrder), [soldByOrder]);
 
   const printDocument = usePrintDocument();
   const rowMenu = pcOrderRowMenu<PoHeaderRow & { pc_number: string }>({
@@ -397,6 +430,8 @@ export const PurchaseConsignmentOrders = () => {
 const buildDrilldownColumns = (
   currency: Currency,
   headerExpectedAt: string | null,
+  sold: SoldCounts,
+  assignedOf: (it: PoItemRow) => ReadonlyArray<{ soDocNo: string }>,
 ): GridColumn<PoItemRow>[] => [
   {
     key: 'group', label: 'Group', width: 90, groupable: true,
@@ -469,10 +504,13 @@ const buildDrilldownColumns = (
     searchValue: (it) => String(it.line_total_sen ?? 0),
     sortFn: (a, b) => Number(a.line_total_sen ?? 0) - Number(b.line_total_sen ?? 0),
   },
+  ...soldColumns<PoItemRow>(sold, (it) => it.id, assignedOf),
 ];
 
 const ExpandedLines = ({ po }: { po: PoHeaderRow }) => {
   const detail = usePurchaseConsignmentOrderDetail(po.id);
+  const soldQ = useConsignmentSoldRows(true);
+  const assignedQ = usePcOrderAssigned(po.id);
 
   if (detail.isLoading) {
     return (
@@ -503,7 +541,9 @@ const ExpandedLines = ({ po }: { po: PoHeaderRow }) => {
   let subtotal = 0;
   for (const it of items) subtotal += Number(it.line_total_sen ?? 0);
 
-  const columns = buildDrilldownColumns(po.currency, po.expected_at ?? null);
+  const soldByLine = soldSummaryBy(soldQ.data?.rows ?? [], (r) => r.pcOrderItemId);
+  const assigned = assignedQ.data?.assigned ?? [];
+  const columns = buildDrilldownColumns(po.currency, po.expected_at ?? null, soldByLine, (it) => assigned.filter((a) => a.pcOrderItemId === it.id));
 
   return (
     <div style={{ padding: 'var(--space-2) var(--space-3) var(--space-3) 40px', background: 'var(--c-cream)' }}>

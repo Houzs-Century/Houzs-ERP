@@ -103,7 +103,7 @@ export function racksOfLot(racks: TransferRacks | null, lot: Pick<PlannerLot, 'w
   const po = poOfBatch(lot.batchNo);
   const byPo = po ? racks.byPo.get(`${lot.warehouseId}::${lot.itemCode}::${po}`) ?? [] : [];
   if (byPo.length > 0) return { racks: [...byPo], guess: false };
-  const one = suggestedRack({ ...racks, labelById: new Map() }, lot.warehouseId, lot.itemCode, lot.variantKey);
+  const one = suggestedRack({ ...racks, byPlacement: new Map(), labelById: new Map() }, lot.warehouseId, lot.itemCode, lot.variantKey);
   return one ? { racks: [one], guess: true } : { racks: [], guess: false };
 }
 

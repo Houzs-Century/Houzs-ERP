@@ -246,8 +246,8 @@ describe("the lineage COLUMN header has a short form, and it is generated", () =
     expect(transferToColumnLabel("do")).toBe("Transfer To (DO)");
   });
 
-  test("the consignment pair keeps the words those screens already used", () => {
-    expect(transferFromColumnLabel("pco")).toBe("Transfer From (Order)");
+  test("the consignment pair: the PC Order is named PCO (owner 2026-12-09), the receive keeps its word", () => {
+    expect(transferFromColumnLabel("pco")).toBe("Transfer From (PCO)");
     expect(transferFromColumnLabel("pcr")).toBe("Transfer From (Receive)");
   });
 
