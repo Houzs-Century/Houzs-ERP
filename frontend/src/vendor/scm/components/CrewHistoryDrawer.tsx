@@ -59,7 +59,7 @@ export function CrewHistoryDrawer({ order, onClose }: { order: PlanningOrder; on
                 {entries.map((e) => (
                   <tr key={e.id} style={{ borderTop: '1px solid var(--hz-c-border, #e5e7eb)' }}>
                     <td style={{ padding: '4px 6px', whiteSpace: 'nowrap' }}>{when(e.at)}</td>
-                    <td style={{ padding: '4px 6px' }}>{CREW_SEAT_LABEL[e.seat] ?? e.seat}</td>
+                    <td style={{ padding: '4px 6px' }}>{CREW_SEAT_LABEL[e.seat]}</td>
                     <td style={{ padding: '4px 6px', color: e.from ? undefined : MUTED }}>{e.from ?? '—'}</td>
                     <td style={{ padding: '4px 6px', color: e.to ? undefined : MUTED }}>{e.to ?? '—'}</td>
                     <td style={{ padding: '4px 6px', color: e.by ? undefined : MUTED }}>{e.by ?? 'System'}</td>

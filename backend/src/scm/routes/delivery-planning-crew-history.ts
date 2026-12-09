@@ -11,7 +11,6 @@ type Sb = any;
 
 type Resolved = { logFilter: (q: Sb) => Sb; tripIds: string[] };
 
-/** The row's log filter and its live runs, or null when the caller cannot see the row (404). */
 async function resolveRow(c: Ctx, sb: Sb, ref: BoardRowRef): Promise<Resolved | null> {
   if (ref.type === 'so') {
     const { data, error } = await scopeToAllowedCompanies(
@@ -78,7 +77,7 @@ export async function crewHistoryHandler(c: Ctx) {
     // company-scope: run ids come from the company-checked row's own stops.
     const { data, error } = await sb.from('trips').select('status, trip_date').in('id', [...new Set(row.tripIds)]);
     if (error) return c.json({ error: 'read_failed', reason: error.message }, 500);
-    trips = (data ?? []) as typeof trips;
+    trips = data as typeof trips;
   }
 
   const rows = (logRows ?? []) as CrewLogRow[];
@@ -87,7 +86,7 @@ export async function crewHistoryHandler(c: Ctx) {
   if (actorIds.length) {
     const res = await c.env.DB.prepare(`SELECT id, name FROM users WHERE id IN (${actorIds.map(() => '?').join(', ')})`)
       .bind(...actorIds).all();
-    for (const u of (res.results ?? []) as Array<{ id: number; name: string | null }>) if (u.name) names.set(Number(u.id), u.name);
+    for (const u of res.results as Array<{ id: number; name: string | null }>) if (u.name) names.set(Number(u.id), u.name);
   }
   let settledPeriod: string | null = null;
   const tripIds = [...new Set(row.tripIds)];
@@ -97,7 +96,7 @@ export async function crewHistoryHandler(c: Ctx) {
       `SELECT scm.fn_trip_pay_settled(t.company_id, t.trip_date) AS per FROM scm.trips t
         WHERE t.id::text IN (${tripIds.map(() => '?').join(', ')}) AND t.status::text <> 'CANCELLED'`,
     ).bind(...tripIds).all();
-    settledPeriod = firstSettled((res.results ?? []) as Array<{ per: string | null }>);
+    settledPeriod = firstSettled(res.results as Array<{ per: string | null }>);
   }
   return c.json({ entries: shapeCrewHistory(rows, names), onTheRoad: onTheRoad(trips, todayMyt()), settledPeriod });
 }

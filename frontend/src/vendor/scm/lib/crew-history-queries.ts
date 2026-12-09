@@ -31,7 +31,7 @@ export const CREW_SEAT_LABEL: Record<CrewSeat, string> = {
 export function crewHistoryPath(row: Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind'>): string | null {
   const q = new URLSearchParams();
   if (row.row_type === 'so') { q.set('type', 'so'); q.set('id', row.so_doc_no); }
-  else if (row.row_type === 'dp') { q.set('type', 'dp'); q.set('id', String(row.so_doc_no ?? '').replace(/^DP:/, '')); }
+  else if (row.row_type === 'dp') { q.set('type', 'dp'); q.set('id', row.so_doc_no.replace(/^DP:/, '')); }
   else if (row.row_type === 'assr' && row.assr_id != null && row.job_kind) {
     q.set('type', 'assr'); q.set('id', String(row.assr_id)); q.set('jobKind', row.job_kind);
     q.set('seq', String(assrSeqOf(row.so_doc_no)));
