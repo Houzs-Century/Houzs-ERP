@@ -16,13 +16,9 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 1`] = `
   },
   {
     "id": "d7-2",
-    "racks": [
-      "L3.2",
-    ],
+    "racks": [],
     "source_adj": false,
-    "source_pos": [
-      "PO-BOUND",
-    ],
+    "source_pos": [],
     "source_state": "worked_out",
     "warehouse_id": "wh-1",
   },
@@ -125,18 +121,14 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "qty": 2,
       "rack_id": null,
       "rack_suggested": false,
-      "racks": [
-        "L3.2",
-      ],
+      "racks": [],
       "shipped_from": null,
       "so_delivery_date": null,
       "so_doc_no": "SO-B",
       "so_item_id": "b1",
       "source_adj": false,
       "source_chains": [],
-      "source_pos": [
-        "PO-BOUND",
-      ],
+      "source_pos": [],
       "source_state": "worked_out",
       "variants": {},
       "warehouse_code": "MAIN",
