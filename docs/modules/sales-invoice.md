@@ -13,6 +13,7 @@ accounting staff. Money is integer sen.
   CANCELLED`. `SI_LEGAL_TRANSITIONS` is the single transition authority —
   nothing moves back to DRAFT; a CANCELLED invoice may only reopen to SENT.
   An unrecognised persisted status fails **open** (never bricked).
+- With a company's delivery-to-invoice switch on, from its start day the order's one invoice is raised by itself when its last priced line is delivered with a photo or counted by Operation, dated that day; see `docs/modules/delivery-invoice-flow.md`.
 - `DRAFT`: manual (create with the draft flag). Commits no AR/GL, no
   customer credit.
 - `SENT`: manual on confirm or create-not-draft; also written **back**

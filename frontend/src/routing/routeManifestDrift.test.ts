@@ -137,7 +137,8 @@ describe("executable route contract", () => {
     // 198 since 2026-11-24: /scm/stock-take-approvals — the stock-take approvals inbox (supervisors).
     // 199 since 2026-11-25: /ai-connector — the AI Connector (MCP) page.
     // 200 since 2026-12-08: /scm/purchase-invoices/from-pc-receive — bill a PC Receive's sold units (#6394).
-    expect(STAFF_ROUTE_PATTERNS).toHaveLength(200);
+    // 201 since 2026-12-08: /scm/driver-problems — Operation decides the drivers' Problem reports.
+    expect(STAFF_ROUTE_PATTERNS).toHaveLength(201);
     expect(new Set(STAFF_ROUTE_PATTERNS).size).toBe(STAFF_ROUTE_PATTERNS.length);
     expect([...STAFF_ROUTE_PATTERNS].sort()).toEqual([...appPages].sort());
   });
@@ -158,7 +159,7 @@ describe("executable route contract", () => {
       .filter((path) => path !== "*");
     expect([...new Set(["/survey/:token", ...mountedPublic])].sort())
       .toEqual([...PUBLIC_ROUTE_PATTERNS].sort());
-    expect(ROUTE_CONTRACT).toHaveLength(211);
+    expect(ROUTE_CONTRACT).toHaveLength(212);
   });
 
   it("keeps every desktop nav destination on a live staff route", () => {
@@ -209,11 +210,13 @@ describe("mobile route drift gate", () => {
     // group's one row: the employee's own clock.
     // 46 since 2026-12-02: /scm/stock-adjustments, last in Warehouse, so an
     // adjustment source chip on a DO / SO line opens its document on the phone.
-    expect(MOBILE_MENU_GROUPS.flatMap((group) => group.items)).toHaveLength(46);
+    // 47 since 2026-12-08: /scm/driver-problems in Logistics, so Operation
+    // decides a driver's Problem away from a desk too.
+    expect(MOBILE_MENU_GROUPS.flatMap((group) => group.items)).toHaveLength(47);
     expect(PROFILE_ORG_ITEMS).toHaveLength(9);
-    expect(allMobile).toHaveLength(55);
-    expect(new Set(allMobile.map((item) => item.to)).size).toBe(55);
-    expect(new Set(allMobile.map((item) => item.to.split("?")[0])).size).toBe(53);
+    expect(allMobile).toHaveLength(56);
+    expect(new Set(allMobile.map((item) => item.to)).size).toBe(56);
+    expect(new Set(allMobile.map((item) => item.to.split("?")[0])).size).toBe(54);
   });
 
   it("maps every declared mobile row to a real screen, never a placeholder stub", () => {

@@ -5,6 +5,8 @@ import { resolveDeliveryScope, scopeMatchesAssignment, type CrewAssignment } fro
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { ASSR_LEG_BY_STOP } from '../lib/assr-board-scope';
 import { getUserPhasesOnProject } from '../../services/projects';
+import { doProblemFlow } from '../lib/delivery-problems';
+import { todayMyt } from '../lib/my-time';
 
 const NOT_YOUR_JOB = "You can only update a delivery job assigned to you.";
 
@@ -41,7 +43,7 @@ export const doPodContextHandler = async (c: Context<{ Bindings: Env; Variables:
   const byId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(doRef);
   const { data: header, error } = await scopeToAllowedCompanies(
     sb.from('delivery_orders')
-      .select('id, do_number, so_doc_no, debtor_name, status, phone, city, state, customer_state, arrival_at, departure_at, pod_r2_key')
+      .select('id, do_number, so_doc_no, debtor_name, status, phone, city, state, customer_state, arrival_at, departure_at, pod_r2_key, company_id')
       .eq(byId ? 'id' : 'do_number', doRef),
     c,
   ).maybeSingle();
@@ -65,9 +67,11 @@ export const doPodContextHandler = async (c: Context<{ Bindings: Env; Variables:
     if (soErr) return c.json({ error: 'load_failed', reason: soErr.message }, 500);
     for (const s of soItems ?? []) cancelledSoItems.add((s as { id: string }).id);
   }
+  const flow = await doProblemFlow(sb, (header as { company_id: number | null }).company_id, todayMyt());
   return c.json({
     deliveryOrder: header,
     items: (items ?? []).map((i: { so_item_id: string | null }) => ({ ...i, cancelled: !!i.so_item_id && cancelledSoItems.has(i.so_item_id) })),
+    problemFlow: flow.ok ? flow.value : null,
   });
 };
 
