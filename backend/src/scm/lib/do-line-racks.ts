@@ -187,8 +187,6 @@ export type DoLineRackInput = {
   variantKey?: string | null;
   rackId: string | null;
   sourcePos: readonly string[];
-  /** The documents that put the goods the line WOULD take into its warehouse
-   *  (do-line-source.ts chainPlacement); null when the line has no would-take source. */
   placements: ReadonlyArray<{ docNo: string | null; docId: string | null }> | null;
 };
 
