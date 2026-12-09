@@ -102,6 +102,25 @@ export const useAddPurchaseConsignmentReceiveItem = () => {
   });
 };
 
+export type PcoAppendPick = { pcOrderItemId: string; qty: number };
+
+/** Append picked PC Order lines to a posted receive in one server transaction (lines, PC Order recount, stock IN). */
+export const useAppendPcoLinesToReceive = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ receiveId, lines }: { receiveId: string; lines: PcoAppendPick[] }) =>
+      authedFetch<{ added: number }>(`/purchase-consignment-receives/${receiveId}/items/from-pco`, {
+        method: 'POST', body: JSON.stringify({ lines }),
+      }),
+    onSuccess: (_, vars) => {
+      qc.invalidateQueries({ queryKey: ['pc-receive-detail', vars.receiveId] });
+      qc.invalidateQueries({ queryKey: ['pc-receive'] });
+      qc.invalidateQueries({ queryKey: ['pc-order'] });
+      qc.invalidateQueries({ queryKey: ['pc-order-detail'] });
+    },
+  });
+};
+
 export const useUpdatePurchaseConsignmentReceiveItem = () => {
   const qc = useQueryClient();
   return useMutation({

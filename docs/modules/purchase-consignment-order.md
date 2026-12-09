@@ -15,6 +15,8 @@ An order to a supplier for goods held on consignment — the supplier's stock pa
 | PATCH | `/:id/submit` | Legacy no-op |
 | PATCH | `/:id/cancel` | -> `CANCELLED`, terminal. Body `{ cancel_reason }` required (400 `reason_required` if blank) |
 
+PC Receive edit mode has **From Purchase Consignment Order** (GRN "From Purchase Order" twin): `POST /purchase-consignment-receives/:id/items/from-pco` `{ lines: [{ pcOrderItemId, qty }] }`, POSTED receive with no PC Return only; same supplier and company, qty <= live remaining (net of returns, cancelled receives ignored); line data comes from the PC Order line; lines, PC Order recount and stock IN commit in one transaction.
+
 **ORDER-ONLY — a PC Order writes NO inventory movements.** It is a paper commitment; only its children touch the ledger: PC Receive books stock IN, PC Return books stock OUT.
 
 The lock in front of edits is a downstream lock, not a status lock (a receive counts when its header OR any of its lines names this order — `lib/pco-downstream.ts`; the list/detail "has receipts" flag reads the same helper): once ANY non-CANCELLED PC Receive exists against a PC Order, the whole order becomes read-only (no header edit, no line edit, no cancel — 409 `pco_has_downstream`). Before that, `PATCH /:id` still freezes `supplier_id`/`currency`/`purchase_location_id` once a live PC Receive exists (409 `pco_identity_locked`); dates and notes stay editable.
