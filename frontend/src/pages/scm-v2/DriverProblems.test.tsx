@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
   canAny: vi.fn(() => true),
 }));
 
-vi.mock('../../components/Layout', () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
+vi.mock('../../components/Layout', () => ({ PageHeader: ({ title, actions }: { title: string; actions?: import('react').ReactNode }) => <><h1>{title}</h1>{actions}</> }));
 vi.mock('../../components/scm-v2/DoPodUpload', () => ({
   DoPodUpload: ({ h: d }: { h: { id: string; status: string } }) => <div data-testid="pod-upload">{`${d.id} ${d.status}`}</div>,
 }));
@@ -163,9 +163,15 @@ describe('Driver Problems', () => {
   it('says when the flow is off and where Finance switches it on, and when there is nothing to decide', () => {
     h.list = listOf([], { flow: { enabled: false, fromDate: null, activeToday: false } });
     renderPage();
-    expect(screen.getByText(/The delivery to invoice flow is off/)).toBeTruthy();
+    expect(screen.getByText(/The delivery to invoice flow is off/).textContent).toContain('Finance switches it on in Finance, Setup, Delivery to Invoice');
     expect(screen.getByRole('link', { name: 'Delivery to Invoice' }).getAttribute('href')).toBe('/scm/delivery-to-invoice');
     expect(screen.getByText('Nothing to decide.')).toBeTruthy();
+  });
+
+  it('links to the Problem reasons, kept on Delivery to Invoice in Finance > Setup', () => {
+    h.list = listOf([]);
+    renderPage();
+    expect(screen.getByRole('link', { name: 'Problem reasons' }).getAttribute('href')).toBe('/scm/delivery-to-invoice');
   });
 
   it('a delivery marked without a photo takes its photos here', () => {
