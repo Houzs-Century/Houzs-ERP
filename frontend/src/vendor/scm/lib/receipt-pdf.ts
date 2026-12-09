@@ -68,8 +68,8 @@ function renderReceiptInto(doc: JsPdf, autoTable: AutoTable, r: ReceiptPdfData):
 
   let y = drawHeader(doc, {
     docTitle: 'OFFICIAL RECEIPT',
+    docNo: { label: 'OR No', value: r.or_number },
     rightMeta: [
-      { label: 'OR No', value: r.or_number },
       { label: 'Date', value: fmtDocDate(r.paid_at) },
     ],
   });

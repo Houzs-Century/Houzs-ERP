@@ -274,9 +274,9 @@ async function soDocNosFromDoItems(c: Context<any>, doItemIds: string[], sb: any
   return soDocNosFromSoItems(c, uniq(data.map((r) => r.so_item_id)), sb, rd);
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function buildConsignmentFlow(sb: any, c: Context<any>, type: NodeType, id: string, cid: number | null, readIn: ReadIn) {
-  const anchorKey = keyOf(type, id);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the route passes an untyped service-role client
+async function buildConsignmentFlow(sb: any, c: Context<any>, type: NodeType, id: string, cid: number | null, readIn: ReadIn, piAnchor: string | null = null) {
+  const anchorKey = piAnchor ? keyOf('pi', piAnchor) : keyOf(type, id);
   const nodes = new Map<string, FlowNode>();
   const edges: FlowEdge[] = [];
   const addEdge = (from: string, to: string, kind: EdgeKind) => {
@@ -489,7 +489,35 @@ async function buildConsignmentFlow(sb: any, c: Context<any>, type: NodeType, id
       if (pco) addEdge(keyOf('pco', pco), k, 'full');
     }
   }
+
+  /* PC Receive -> Purchase Invoice (owner 2026-12-08, like GRN -> PI): the billing
+     marks name the invoice each receive's units were billed on. A cancelled
+     invoice still shows, with its status, like any cancelled document. */
+  const marks = await readIn<{ pc_receive_id: string | null; purchase_invoice_id: string | null }>('consignment_supplier_billings', recIds, (b, f, t) =>
+    scopeToCompany(sb.from('consignment_supplier_billings').select('id, pc_receive_id, purchase_invoice_id').in('pc_receive_id', b), c).order('id').range(f, t));
+  const piIds = uniq(marks.map((m) => m.purchase_invoice_id));
+  const pis = await readIn<{ id: string; invoice_number: string | null; status: string | null }>('purchase_invoices', piIds, (b, f, t) =>
+    scopeToCompany(sb.from('purchase_invoices').select('id, invoice_number, status').in('id', b), c).order('id').range(f, t));
+  for (const p of pis) {
+    const k = keyOf('pi', p.id);
+    nodes.set(k, { key: k, type: 'pi', id: p.id, label: p.invoice_number ?? p.id, status: p.status ?? null, isAnchor: k === anchorKey });
+  }
+  const seenEdge = new Set<string>();
+  for (const m of marks) {
+    if (!m.pc_receive_id || !m.purchase_invoice_id) continue;
+    const kk = `${m.pc_receive_id}|${m.purchase_invoice_id}`;
+    if (seenEdge.has(kk)) continue;
+    seenEdge.add(kk);
+    addEdge(keyOf('pcr', m.pc_receive_id), keyOf('pi', m.purchase_invoice_id), 'full');
+  }
   return orphan(ownedPcos);
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the route passes an untyped service-role client, like buildConsignmentFlow
+async function receivesBilledOnPi(sb: any, c: Context<any>, piId: string): Promise<string[]> {
+  const { data, error } = await scopeToCompany(sb.from('consignment_supplier_billings').select('pc_receive_id').eq('purchase_invoice_id', piId), c);
+  if (error) throw new Error(`consignment_supplier_billings read failed: ${error.message}`);
+  return uniq(((data ?? []) as Array<{ pc_receive_id: string | null }>).map((r) => r.pc_receive_id));
 }
 
 documentFlow.get('/candidate-pos/:soDocNo', async (c) => {
@@ -644,6 +672,17 @@ documentFlow.get('/:type/:id', async (c) => {
     return list.map((n) => ({ ...n, date: facts.get(n.key)?.date ?? null, qty: facts.get(n.key)?.qty ?? null }));
   };
 
+  if (type === 'pi') {
+    const billed = await receivesBilledOnPi(sb, c, id).catch((e: unknown) => {
+      degraded.push('consignment billing');
+      console.error('[document-flow] consignment billing read failed:', e instanceof Error ? e.message : e);
+      return [] as string[];
+    });
+    if (billed.length > 0) {
+      const flow = await buildConsignmentFlow(sb, c, 'pcr', billed[0]!, cid ?? null, readIn, id);
+      return c.json({ ...flow, nodes: await withFacts(flow.nodes as FlowNode[]), degraded });
+    }
+  }
   if (CONSIGNMENT_TYPES.includes(type)) {
     const flow = await buildConsignmentFlow(sb, c, type, id, cid ?? null, readIn);
     if (cid != null && (type === 'cso' || type === 'cdo' || type === 'cdr')) {

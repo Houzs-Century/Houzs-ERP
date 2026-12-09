@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  buildConsignmentSoldRows, soldRowKey, splitByWeight, summarizeReceiveLines,
+  billedByReceiveLine, buildConsignmentSoldRows, soldRowKey, splitByWeight, summarizeReceiveLines,
   type TraceConsumption, type TraceInput, type TraceLot, type TraceReceive,
 } from './consignment-sold-trace';
 import { isConsignmentLotSource, isConsignmentBatch } from './inventory-movements';
@@ -124,11 +124,56 @@ describe('buildConsignmentSoldRows', () => {
   });
 });
 
+describe('a DO that wrote no lot-consumption row (2990, docs: owner 2026-12-08 PCR Sold = 0)', () => {
+  const mv = (over: Partial<{ source_doc_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty: number; created_at: string | null }> = {}) => ({
+    source_doc_id: 'do-1', item_code: 'JAGER-(Q)', variant_key: '', batch_no: 'HC-PCO-2610-002', qty: 1, created_at: '2026-12-03T02:00:00Z', ...over,
+  });
+  it('its stock-out movement batch (PC Order number) traces the sold unit to the PC Receive, dated by the DO date', () => {
+    const rows = buildConsignmentSoldRows(base({
+      dos: [{ id: 'do-1', do_number: '2990-DO-2612-001', so_doc_no: '2990-SO-000009', customer_name: 'C', status: 'DELIVERED', do_date: '2026-12-02' }],
+      doOutMovements: [mv()],
+    }));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ receiveNumber: 'HC-PCR-2610-003', receiveItemId: 'rcvi-1', soDocNo: '2990-SO-000009', shippedAt: '2026-12-02', qtySold: 1, status: 'TO_BILL' });
+  });
+  it('a PC Receive number as the batch traces too; an owned PO batch or no batch never does', () => {
+    expect(buildConsignmentSoldRows(base({ doOutMovements: [mv({ batch_no: 'HC-PCR-2610-003' })] }))[0]!.receiveId).toBe('rcv-1');
+    expect(buildConsignmentSoldRows(base({ doOutMovements: [mv({ batch_no: '2990-PO-2610-001' }), mv({ batch_no: null })] }))).toHaveLength(0);
+  });
+  it('a DO that did write a lot-consumption row is not counted twice, and a cancelled DO is not a sale', () => {
+    const both = buildConsignmentSoldRows(base({ lots: [lot({ id: 'L1' })], consumptions: [con({ lot_id: 'L1' })], doOutMovements: [mv()] }));
+    expect(both.reduce((a, r) => a + r.qtySold, 0)).toBe(1);
+    const cancelled = buildConsignmentSoldRows(base({
+      dos: [{ id: 'do-1', do_number: 'X', so_doc_no: null, customer_name: null, status: 'CANCELLED' }], doOutMovements: [mv()],
+    }));
+    expect(cancelled).toHaveLength(0);
+  });
+});
+
+describe('billing a PC Receive line (Transfer to Purchase Invoice from the receive)', () => {
+  const lineMark = (qty: number) => ({ row_key: 'rcvitem|rcvi-1|pi-1', supplier_invoice_no: 'HC-PI-2612-001', invoiced_at: null, qty, pc_receive_item_id: 'rcvi-1' });
+  const sold2 = () => ({ lots: [lot({ id: 'L1' })], consumptions: [con({ lot_id: 'L1', qty_consumed: 2 })] });
+  it('covers that line\'s sold units first; a partial billing leaves the rest To bill', () => {
+    const part = buildConsignmentSoldRows(base({ ...sold2(), marks: [lineMark(1)] }));
+    expect(part[0]).toMatchObject({ qtySold: 2, qtyBilled: 1, qtyToBill: 1, status: 'TO_BILL', supplierInvoiceNo: 'HC-PI-2612-001' });
+    const full = buildConsignmentSoldRows(base({ ...sold2(), marks: [lineMark(2)] }));
+    expect(full[0]).toMatchObject({ qtyBilled: 2, qtyToBill: 0, status: 'INVOICED' });
+  });
+  it('billed per line adds sold-row marks and receive-line marks; the line can bill only what is left of the received qty', () => {
+    const rows = buildConsignmentSoldRows(base(sold2()));
+    const key = soldRowKey('do-1', 'JAGER-(Q)', '', 'rcv-1');
+    const billed = billedByReceiveLine(rows, [{ row_key: key, supplier_invoice_no: 'A', invoiced_at: null, qty: 1 }, lineMark(1)]);
+    expect(billed.get('rcvi-1')).toBe(2);
+    const big = { ...RCV, items: [{ ...RCV.items[0]!, qty_accepted: 5 }] };
+    expect(summarizeReceiveLines([big], rows, new Map([['rcvi-1', 1]]), billed)[0]).toMatchObject({ received: 5, sold: 2, billed: 2, toBill: 0, billable: 2 });
+  });
+});
+
 describe('summarizeReceiveLines', () => {
   it('received minus sold minus sent back to the supplier is still with us', () => {
     const rows = buildConsignmentSoldRows(base({ lots: [lot({ id: 'L1' })], consumptions: [con({ lot_id: 'L1' })] }));
     expect(summarizeReceiveLines([RCV], rows, new Map())).toEqual([
-      { receiveItemId: 'rcvi-1', receiveId: 'rcv-1', pcOrderItemId: 'pcoi-1', itemCode: 'JAGER-(Q)', received: 2, sold: 1, returnedToSupplier: 0, withUs: 1 },
+      { receiveItemId: 'rcvi-1', receiveId: 'rcv-1', pcOrderItemId: 'pcoi-1', itemCode: 'JAGER-(Q)', received: 2, sold: 1, returnedToSupplier: 0, withUs: 1, billed: 0, toBill: 1, billable: 2 },
     ]);
     expect(summarizeReceiveLines([RCV], rows, new Map([['rcvi-1', 1]]))[0]).toMatchObject({ sold: 1, returnedToSupplier: 1, withUs: 0 });
   });

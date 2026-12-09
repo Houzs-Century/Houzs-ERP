@@ -81,6 +81,7 @@ import {
 } from '../vendor/scm/lib/fair-options-queries';
 import { fmtDayMonth } from '../../../shared/src/vendor/shared/format';
 import { fairDaysOf, soleFairDay } from './fairPick';
+import { SearchableSelect } from '../vendor/scm/components/SearchableSelect';
 
 /** What the SO form stores. `organizer` is null whenever the form holds a place
  *  but no fair row: a pick through Others, an order with no fair link, or an
@@ -207,23 +208,21 @@ export function FairPicker(props: FairPickerProps) {
       </select>
 
       {showPlaceList && (
-        <select
-          id={id ? `${id}-venue` : undefined}
-          className={selectClassName}
-          value={place}
-          disabled={disabled}
-          onChange={(e) =>
-            onChange({ venue: e.target.value || null, organizer: null, startDate: null, endDate: null, day: null })
-          }
-          aria-label="Place"
-          style={{ marginTop: '6px' }}
-        >
-          <option value="">— pick a place —</option>
-          {strayVenue && <option value={strayVenue}>{strayVenue}</option>}
-          {venues.map((v) => (
-            <option key={v.id} value={v.name}>{v.name}</option>
-          ))}
-        </select>
+        <div style={{ marginTop: '6px' }}>
+          <SearchableSelect
+            className={selectClassName}
+            value={place}
+            disabled={disabled}
+            onChange={(v) => onChange({ venue: v || null, organizer: null, startDate: null, endDate: null, day: null })}
+            ariaLabel="Place"
+            placeholder="Type to search a place"
+            chevron
+            options={[
+              ...(strayVenue ? [{ value: strayVenue, label: strayVenue }] : []),
+              ...venues.map((v) => ({ value: v.name, label: v.name })),
+            ]}
+          />
+        </div>
       )}
 
       {askBooth && (

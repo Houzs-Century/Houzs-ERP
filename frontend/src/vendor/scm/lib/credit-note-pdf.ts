@@ -96,8 +96,8 @@ export function renderCreditNoteInto(
 
   const y = drawHeader(doc, {
     docTitle: KIND_TITLE[h.kind],
+    docNo: { label: 'Note No', value: h.note_number },
     rightMeta: [
-      { label: 'Note No', value: h.note_number },
       { label: 'Date', value: fmtDocDate(h.note_date) },
     ],
   });

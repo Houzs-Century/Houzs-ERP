@@ -76,8 +76,8 @@ export async function renderDepositInvoiceInto(doc: JsPdf, autoTable: AutoTable,
 
   let y = drawHeader(doc, {
     docTitle: 'DEPOSIT INVOICE',
+    docNo: { label: 'DI No', value: d.di_number },
     rightMeta: [
-      { label: 'DI No', value: d.di_number },
       { label: 'Date', value: fmtDocDate(d.invoice_date) },
     ],
   });

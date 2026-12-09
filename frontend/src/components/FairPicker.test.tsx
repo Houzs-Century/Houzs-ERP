@@ -20,7 +20,7 @@
  * "Others — pick a place instead" sentinel with the place pushed into a second
  * box, on every order that carries a venue — see docs/bugs/0936-*.
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FairBoothRequest, FairBoothResponse, FairOptionsResponse } from '../vendor/scm/lib/fair-options-queries';
 
@@ -89,6 +89,13 @@ function renderPicker(value: FairPickValue, soDate = '2026-09-13') {
 }
 
 const fairSelect = () => screen.getByLabelText('Fair') as HTMLSelectElement;
+const placeBox = () => screen.getByLabelText('Place') as HTMLInputElement;
+const openPlaces = () => { fireEvent.focus(placeBox()); };
+const pickPlace = (name: string) => {
+  openPlaces();
+  fireEvent.change(placeBox(), { target: { value: name } });
+  fireEvent.mouseDown(within(screen.getByRole('listbox')).getAllByRole('option').find((o) => o.textContent === name)!);
+};
 const shownText = (s: HTMLSelectElement) => s.selectedOptions.item(0)?.textContent ?? '';
 const fairOptionLabels = () => [...fairSelect().options].map((o) => o.textContent);
 
@@ -166,8 +173,8 @@ describe('FairPicker — Others is a PICK, never a text box', () => {
     expect(screen.queryByLabelText('Place')).toBeNull();
     fireEvent.change(fairSelect(), { target: { value: '__others__' } });
     expect(onChange).toHaveBeenCalledWith({ venue: 'SUNWAY PYRAMID CONVENTION CENTRE', organizer: null, startDate: null, endDate: null, day: null });
-    const place = screen.getByLabelText('Place') as HTMLSelectElement;
-    expect(place.value).toBe('SUNWAY PYRAMID CONVENTION CENTRE');
+    expect(placeBox().value).toBe('SUNWAY PYRAMID CONVENTION CENTRE');
+    openPlaces();
     expect(screen.getByText('AUSTIN INTERNATIONAL CONVENTION CENTRE')).toBeTruthy();
     expect(shownText(fairSelect())).toBe('SUNWAY PYRAMID CONVENTION CENTRE');
   });
@@ -182,16 +189,13 @@ describe('FairPicker — Others is a PICK, never a text box', () => {
     renderPicker({ venue: 'A VENUE NOBODY MASTERS', organizer: null, startDate: null, endDate: null, day: null });
     expect(shownText(fairSelect())).toBe('A VENUE NOBODY MASTERS');
     fireEvent.change(fairSelect(), { target: { value: '__others__' } });
-    const place = screen.getByLabelText('Place') as HTMLSelectElement;
-    expect(place.value).toBe('A VENUE NOBODY MASTERS');
+    expect(placeBox().value).toBe('A VENUE NOBODY MASTERS');
   });
 
   it('picking a place sends it with NO organizer', () => {
     const { onChange } = renderPicker({ venue: 'SUNWAY PYRAMID CONVENTION CENTRE', organizer: null, startDate: null, endDate: null, day: null });
     fireEvent.change(fairSelect(), { target: { value: '__others__' } });
-    fireEvent.change(screen.getByLabelText('Place'), {
-      target: { value: 'AUSTIN INTERNATIONAL CONVENTION CENTRE' },
-    });
+    pickPlace('AUSTIN INTERNATIONAL CONVENTION CENTRE');
     expect(onChange).toHaveBeenLastCalledWith({
       venue: 'AUSTIN INTERNATIONAL CONVENTION CENTRE',
       organizer: null,
@@ -211,9 +215,17 @@ describe('FairPicker — Others is a PICK, never a text box', () => {
     fireEvent.change(fairSelect(), { target: { value: '__others__' } });
     expect(onChange).toHaveBeenCalledWith({ venue: null, organizer: null, startDate: null, endDate: null, day: null });
     expect(fairSelect().value).toBe('__others__');
-    const place = screen.getByLabelText('Place') as HTMLSelectElement;
-    expect(place.value).toBe('');
+    expect(placeBox().value).toBe('');
+    openPlaces();
     expect(screen.getByText('AUSTIN INTERNATIONAL CONVENTION CENTRE')).toBeTruthy();
+  });
+
+  it('the place list filters as the operator types (owner 2026-12-08)', () => {
+    renderPicker({ venue: null, organizer: null, startDate: null, endDate: null, day: null });
+    fireEvent.change(fairSelect(), { target: { value: '__others__' } });
+    openPlaces();
+    fireEvent.change(placeBox(), { target: { value: 'austin' } });
+    expect(within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual(['AUSTIN INTERNATIONAL CONVENTION CENTRE']);
   });
 
   it('picking a fair closes the place list again', () => {

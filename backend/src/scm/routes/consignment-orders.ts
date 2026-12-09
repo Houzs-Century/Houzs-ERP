@@ -56,6 +56,7 @@ import { validateItemCodes, unknownItemCodeResponse } from '../lib/validate-item
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { moneySkipsCancelled, NOT_CANCELLED_OR } from '../lib/list-money-cancelled';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
+import { linkedSoDocNosByDoc } from '../lib/loaner-so-link';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { SO_ITEM_FINANCE_KEYS, stripAuditFinance } from '../lib/finance-keys';
@@ -318,6 +319,11 @@ consignmentOrders.get('/', async (c) => {
       (r as Record<string, unknown>).payment_methods_summary = pm ? [...pm].sort().join(' + ') : '';
     }
   }
+
+  const listCo = activeCompanyId(c);
+  const linkedSos = listCo == null ? null : await linkedSoDocNosByDoc(sb, listCo, 'co', rows.map((r) => String(r.doc_no ?? '')).filter(Boolean));
+  if (linkedSos && !linkedSos.ok) return c.json({ error: 'load_failed', message: linkedSos.message }, 500);
+  for (const r of rows) (r as Record<string, unknown>).linked_so_doc_nos = linkedSos?.rows.get(String(r.doc_no ?? '')) ?? [];
 
   gateCoFinance(c, rows, null);
 

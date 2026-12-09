@@ -355,7 +355,7 @@ type SoItem = {
   /* Shipped from a PO-less stock ADJUSTMENT lot (free gift / add-back) —
      rendered as "STOCK ADJ", never a blank (owner 2026-08-01). */
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment'; doc?: string | null; label?: string | null }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment' | 'consignment' | 'stock'; warehouse?: string | null; doc?: string | null; label?: string | null }>;
   source_chains?: SourceChain[];
   stock_state?: 'stock' | 'po' | 'shortage' | null;
 };

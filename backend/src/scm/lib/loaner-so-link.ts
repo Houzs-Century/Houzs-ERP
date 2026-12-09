@@ -195,3 +195,36 @@ export async function loanerDocLines(sb: Sb, companyId: number, kind: 'cn' | 'co
     }),
   };
 }
+
+/** PURE. Each document's distinct Sales Order numbers, in first-seen order, from its lines' links. */
+export function groupLinkedSoDocNos(
+  lines: ReadonlyArray<{ doc: string; so_item_id: string | null }>,
+  soDocByItem: ReadonlyMap<string, string>,
+): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const l of lines) {
+    const so = l.so_item_id ? soDocByItem.get(l.so_item_id) : undefined;
+    if (!so) continue;
+    const list = out.get(l.doc) ?? [];
+    if (!list.includes(so)) list.push(so);
+    out.set(l.doc, list);
+  }
+  return out;
+}
+
+/** The Sales Orders each listed CN (by id) or CO (by doc no) already serves, for the list menus. */
+export async function linkedSoDocNosByDoc(sb: Sb, companyId: number, kind: 'cn' | 'co', docKeys: readonly string[]): Promise<Res<Map<string, string[]>>> {
+  if (docKeys.length === 0) return { ok: true, rows: new Map() };
+  const parentCol = kind === 'cn' ? 'consignment_delivery_order_id' : 'doc_no';
+  const table = kind === 'cn' ? 'consignment_delivery_order_items' : 'consignment_sales_order_items';
+  const lines = await readIn<Record<string, string | null>>(sb, companyId, table, `id, ${parentCol}, so_item_id`, parentCol, docKeys, 'id');
+  if (lines.error) return { ok: false, message: lines.error.message };
+  const rows = (lines.data as Array<Record<string, string | null>>)
+    .map((r) => ({ doc: String(r[parentCol] ?? ''), so_item_id: r.so_item_id ?? null }))
+    .filter((r) => r.so_item_id);
+  const soIds = [...new Set(rows.map((r) => r.so_item_id as string))];
+  const so = await readIn<{ id: string; doc_no: string }>(sb, companyId, 'mfg_sales_order_items', 'id, doc_no', 'id', soIds, 'id');
+  if (so.error) return { ok: false, message: so.error.message };
+  const soDocByItem = new Map((so.data as Array<{ id: string; doc_no: string }>).map((r) => [r.id, r.doc_no]));
+  return { ok: true, rows: groupLinkedSoDocNos(rows, soDocByItem) };
+}

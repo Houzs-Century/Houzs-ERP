@@ -141,8 +141,8 @@ describe('Stock Transfer PDF', () => {
   test('the document number, date and status all print', async () => {
     const { draws } = await renderTransfer(TRANSFER_HEADER, TRANSFER_LINES);
     const text = draws.map((d) => d.text);
-    expect(text).toContain('ST No: HC-ST-2608-001');
-    expect(text).toContain('Date: 2026/08/20');
+    expect(text).toContain('ST No : HC-ST-2608-001');
+    expect(text).toContain('Date : 2026/08/20');
     expect(text).toContain(': Confirmed');
     const footers = draws.filter((d) => d.text === 'HC-ST-2608-001' && d.y === 290);
     expect(footers.length).toBe(1);
@@ -322,8 +322,8 @@ describe('Stock Take PDF', () => {
   test('the count identifies itself — number, date, warehouse, scope, assignee', async () => {
     const { draws } = await renderTake(TAKE_HEADER, TAKE_LINES);
     const text = draws.map((d) => d.text);
-    expect(text).toContain('STK No: HC-STK-2608-004');
-    expect(text).toContain('Date: 2026/08/21');
+    expect(text).toContain('STK No : HC-STK-2608-004');
+    expect(text).toContain('Date : 2026/08/21');
     expect(text).toContain('WH-BLK · Balakong Warehouse');
     expect(text).toContain('All SKUs');
     expect(text).toContain('Lim Wei Sheng');

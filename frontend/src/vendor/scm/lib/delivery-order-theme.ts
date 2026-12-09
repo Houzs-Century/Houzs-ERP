@@ -1,3 +1,5 @@
+import { LETTERHEAD_PT } from '../../../../../shared/src/vendor/scm/lib/doc-letterhead';
+
 // ----------------------------------------------------------------------------
 // Delivery Order print theme — BLACK ON WHITE, ONE FACE, for a dot-matrix printer.
 //
@@ -46,12 +48,12 @@ export const DO_THEME = {
  * than printing as a smudge on the second ply.
  */
 export const DO_SIZE = {
-  min: 9,
-  title: 18,
-  docNo: 13,
+  min: LETTERHEAD_PT.min,
+  title: LETTERHEAD_PT.title,
+  docNo: LETTERHEAD_PT.docNo,
   docNoDo: 16,
-  company: 15,
-  meta: 10,
+  company: LETTERHEAD_PT.company,
+  meta: LETTERHEAD_PT.meta,
   caption: 10,
   customer: 13,
   body: 10.5,
