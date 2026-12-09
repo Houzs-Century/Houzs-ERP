@@ -4,10 +4,11 @@ import { makeNavFilter, type NavFilterCtx } from "./navFilter";
 import type { AccessLevel, AuthUser } from "../types";
 
 /**
- * DELIVERY TO INVOICE UNDER TRANSPORTATION (owner 2026-12-09: 别放在 problem
- * reason，放在 under transportation). Finance, who flips its switch, and
- * Operation, who keep its Problem reasons, both find it there, right after
- * Driver Problems.
+ * DELIVERY TO INVOICE IS FINANCE SETUP (owner 2026-12-09: setup 放在 finance
+ * 的 setup 吧). Finance, who flips its switch, finds it in Finance > Setup and
+ * no longer gets a Transportation menu for it. Operation, who keep its Problem
+ * reasons, open it from the Problem reasons button on Driver Problems, so it
+ * is not in their menu.
  */
 
 const person = (permissions: string[]): AuthUser =>
@@ -38,21 +39,26 @@ function seen(user: AuthUser, pages: string[]): { parents: string[]; transport: 
 }
 
 describe("Delivery to Invoice in the sidebar", () => {
-  it("Finance, with only the voucher key, finds it under Transportation and nothing else there", () => {
-    expect(seen(person(["scm.payment_voucher.post"]), ["scm.finance", "scm.finance.accounting"])).toEqual({ parents: ["Transportation"], transport: ["Delivery to Invoice"] });
+  it("Finance, with only the voucher key, finds it under Finance > Setup and gets no Transportation menu", () => {
+    expect(seen(person(["scm.payment_voucher.post"]), ["scm.finance", "scm.finance.accounting"])).toEqual({ parents: ["Setup"], transport: [] });
   });
 
-  it("Operation finds it under Transportation, right after Driver Problems", () => {
+  it("Finance setup access without the voucher key does not show it: only that key flips the switch", () => {
+    expect(seen(person([]), ["scm.finance", "scm.finance.setup"]).parents).toEqual([]);
+  });
+
+  it("Operation keeps Driver Problems in Transportation and has no menu entry for it", () => {
     const r = seen(person(["scm.access"]), ["scm.transportation", "scm.transportation.coverage", "scm.transportation.drivers", "scm.sales", "scm.sales.delivery"]);
-    expect(r.parents).toEqual(["Transportation"]);
-    expect(r.transport.indexOf("Delivery to Invoice")).toBe(r.transport.indexOf("Driver Problems") + 1);
+    expect(r.parents).toEqual([]);
+    expect(r.transport).toContain("Driver Problems");
+    expect(r.transport).not.toContain("Delivery to Invoice");
   });
 
-  it("the owner (*) finds it once, under Transportation", () => {
-    expect(seen(person(["*"]), []).parents).toEqual(["Transportation"]);
+  it("the owner (*) finds it once, under Finance > Setup", () => {
+    expect(seen(person(["*"]), []).parents).toEqual(["Setup"]);
   });
 
-  it("someone with neither the voucher key nor transport access does not see it", () => {
+  it("someone without the voucher key or transport access does not see it", () => {
     expect(seen(person(["scm.access"]), ["scm.warehouse", "scm.warehouse.inventory"]).parents).toEqual([]);
   });
 });

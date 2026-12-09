@@ -23,7 +23,7 @@ export const DeliveryProblemSettings = () => {
   const config = useDeliveryProblemConfig(true);
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Transportation" title="Delivery to Invoice"
+      <PageHeader eyebrow="Finance · Setup" title="Delivery to Invoice"
         description="The switch that turns a delivered order into its sales invoice, and the reasons a driver ticks on pressing Problem." />
       {config.isError && <p className="text-[13px] text-[color:var(--hz-dk-err,#8a2c2c)]">The settings could not be loaded.</p>}
       {config.isLoading && <p className="text-[13px] text-ink-muted">Loading settings...</p>}

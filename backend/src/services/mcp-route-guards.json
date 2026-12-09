@@ -342,8 +342,7 @@
       "scm.payment_voucher.post"
     ],
     "anyAccess": [
-      "scm.transportation.coverage",
-      "scm.transportation.drivers"
+      "scm.sales.delivery"
     ]
   },
   "/scm/delivery-zones": {

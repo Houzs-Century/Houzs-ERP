@@ -267,6 +267,7 @@ function Guard({
   anyAccess,
   allowSalesDirector = false,
   allowSales = false,
+  allowCapability,
   children,
 }: {
   perm?: string;
@@ -278,10 +279,12 @@ function Guard({
    *  /scm/payment-requests (owner 2026-10-14): a salesperson reads the refund
    *  they asked for there; the server shows them their own requests only. */
   allowSales?: boolean;
+  allowCapability?: string;
   children: React.ReactNode;
 }) {
   const { can, pageAccess, user } = useAuth();
   if (allowSales && isSalesStaff(user)) return <>{children}</>;
+  if (allowCapability && (user?.position_capabilities ?? []).includes(allowCapability)) return <>{children}</>;
   const permOk = perm ? can(perm) : false;
   const anyPermOk = anyPerm ? anyPerm.some((p) => can(p)) : false;
   const anyAccessOk = anyAccess
@@ -823,7 +826,7 @@ const APP_ROUTES = (
         <Route path="/scm/delivery-orders/:id" element={<ScmGuard area="scm.sales.delivery" allowSales><Scm2990Shell><ScmDeliveryOrderDetailV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/do-load" element={<ScmGuard area="scm.sales.delivery" allowSales allowCapability="scm.do.load"><Scm2990Shell><ScmDoLoadScan /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/driver-problems" element={<ScmGuard area="scm.sales.delivery" allowCapability="scm.do.problems"><Scm2990Shell><ScmDriverProblems /></Scm2990Shell></ScmGuard>} />
-        <Route path="/scm/delivery-to-invoice" element={<Guard anyPerm={["scm.access", "scm.payment_voucher.post"]} anyAccess={["scm.transportation.coverage", "scm.transportation.drivers"]}><Scm2990Shell><ScmDeliveryToInvoice /></Scm2990Shell></Guard>} />
+        <Route path="/scm/delivery-to-invoice" element={<Guard anyPerm={["scm.access", "scm.payment_voucher.post"]} anyAccess={["scm.sales.delivery"]} allowCapability="scm.do.problems"><Scm2990Shell><ScmDeliveryToInvoice /></Scm2990Shell></Guard>} />
         <Route path="/scm/sales-invoices" element={<ScmGuard area="scm.sales.invoices" allowSales><Scm2990Shell><ScmSalesInvoicesV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/sales-invoices/new" element={<ScmGuard area="scm.sales.invoices"><Scm2990Shell><ScmSalesInvoiceNewV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/sales-invoices/from-do" element={<ScmGuard area="scm.sales.invoices"><Scm2990Shell><ScmSalesInvoiceFromDoV2 /></Scm2990Shell></ScmGuard>} />
