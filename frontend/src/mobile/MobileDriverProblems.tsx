@@ -1,0 +1,131 @@
+import { useState } from "react";
+import { fmtDateTime } from "@2990s/shared";
+
+import {
+  problemChip,
+  problemOutcome,
+  useDeliveryProblems,
+  type DeliveryProblem,
+  type ProblemTone,
+} from "../vendor/scm/lib/delivery-problem-queries";
+import { useProblemDecisions } from "../pages/scm-v2/use-problem-decisions";
+import "./mobile.css";
+
+const TONE: Record<ProblemTone, { bg: string; ink: string }> = {
+  green: { bg: "rgba(22,105,95,.08)", ink: "#11564e" },
+  blue: { bg: "rgba(37,99,235,.08)", ink: "#1d4ed8" },
+  orange: { bg: "rgba(194,65,12,.09)", ink: "#9a3412" },
+  amber: { bg: "rgba(161,106,46,.1)", ink: "#7a4f1f" },
+};
+
+function ProblemCard({ p, canSettle, onOpenSo }: { p: DeliveryProblem; canSettle: boolean; onOpenSo: (docNo: string) => void }) {
+  const { can, busy, openingCase, doLabel, countDelivered, openCase, reschedule } = useProblemDecisions(p, canSettle);
+  const chip = problemChip(p);
+  return (
+    <div data-testid="m-driver-problem" style={{ border: "1px solid var(--line)", borderRadius: 12, background: "var(--card)", padding: "11px 12px", marginBottom: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ fontFamily: "ui-monospace, monospace", fontWeight: 700, fontSize: 13 }}>{doLabel}</span>
+        <span style={{ fontSize: 11, fontWeight: 700, borderRadius: 999, padding: "2px 8px", background: TONE[chip.tone].bg, color: TONE[chip.tone].ink }}>{chip.text}</span>
+      </div>
+      {(p.soDocNo ?? p.customer) && (
+        <div style={{ marginTop: 3, fontSize: 12, color: "var(--mut)" }}>
+          {p.soDocNo && (
+            <button type="button" onClick={() => onOpenSo(p.soDocNo ?? "")} style={{ background: "none", border: 0, padding: 0, color: "var(--teal)", fontWeight: 600, fontSize: 12, fontFamily: "inherit" }}>
+              {p.soDocNo}
+            </button>
+          )}
+          {p.soDocNo && p.customer ? " · " : ""}
+          {p.customer}
+        </div>
+      )}
+      <div style={{ marginTop: 6, fontSize: 14, fontWeight: 700 }}>{p.labels.join(", ")}</div>
+      {p.note && <div style={{ marginTop: 2, fontSize: 13, whiteSpace: "pre-wrap" }}>{p.note}</div>}
+      <div style={{ marginTop: 4, fontSize: 11.5, color: "var(--mut)" }}>
+        {fmtDateTime(p.reportedAt)}
+        {p.reportedBy ? ` by ${p.reportedBy}` : ""}
+        {p.photoCount ? ` · ${p.photoCount} photo${p.photoCount === 1 ? "" : "s"}` : ""}
+        {p.caseNo ? ` · Service case ${p.caseNo}${p.caseStage ? ` (${p.caseStage})` : ""}` : ""}
+      </div>
+      <div style={{ marginTop: 3, fontSize: 12, color: "var(--hz-c-ink-secondary, #4b5563)" }}>
+        {problemOutcome(p)}
+        {p.resolvedAt ? ` · ${fmtDateTime(p.resolvedAt)}` : ""}
+        {p.resolvedBy ? ` by ${p.resolvedBy}` : ""}
+      </div>
+      {(can.count || can.openCase || can.reschedule) && (
+        <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+          {can.count && (
+            <button type="button" className="btn" disabled={busy} onClick={() => { void countDelivered(); }}>
+              {p.holdsInvoice ? "Count as delivered" : "Mark handled"}
+            </button>
+          )}
+          {can.openCase && (
+            <button type="button" className="btn-ghost" disabled={busy} onClick={openCase}>
+              {openingCase ? "Opening..." : "Open service case"}
+            </button>
+          )}
+          {can.reschedule && (
+            <button type="button" className="btn-danger" disabled={busy} onClick={() => { void reschedule(); }}>
+              Reschedule
+            </button>
+          )}
+        </div>
+      )}
+      {!canSettle && p.state !== "handled" && (
+        <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--mut)" }}>Deciding needs the Driver problems permission for your position.</div>
+      )}
+    </div>
+  );
+}
+
+/** Driver problems on a phone (owner 2026-12-08): the twin of
+ *  pages/scm-v2/DriverProblems.tsx, with the same list, words and decisions
+ *  (use-problem-decisions.ts) as cards. Photos for a delivery marked without
+ *  one are added on the desktop. */
+export function MobileDriverProblems({ onBack, onOpenSo }: { onBack: () => void; onOpenSo: (docNo: string) => void }) {
+  const [view, setView] = useState<"open" | "done">("open");
+  const list = useDeliveryProblems(view);
+  const data = list.data;
+  return (
+    <div className="hz-m" style={{ position: "relative", display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
+      <header className="hdr">
+        <div className="hdr-row">
+          <div>
+            <button onClick={onBack} className="back" style={{ marginBottom: 4 }}>
+              <span className="chev">‹</span> Back
+            </button>
+            <div className="eyebrow">Logistics</div>
+            <div className="scr-title">Driver Problems</div>
+          </div>
+        </div>
+        <div className="chips" style={{ marginTop: 11 }}>
+          {(["open", "done"] as const).map((v) => (
+            <button key={v} onClick={() => setView(v)} className={view === v ? "chip on" : "chip"} aria-pressed={view === v}>
+              {v === "open" ? "To decide" : "Decided"}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <div className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 40 }}>
+        {data && !data.flow.enabled && (
+          <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 11, fontSize: 12, marginBottom: 12, background: "var(--card)" }}>
+            The delivery to invoice flow is off, so nothing here raises a sales invoice.
+          </div>
+        )}
+        {list.isError && <div style={{ fontSize: 12, color: "var(--red, #b91c1c)", marginBottom: 12 }}>The reports could not be loaded.</div>}
+        {list.isLoading && <div style={{ fontSize: 12, color: "var(--mut)" }}>Loading reports...</div>}
+        {data && data.problems.length === 0 && (
+          <div style={{ fontSize: 12, color: "var(--mut)" }}>{view === "open" ? "Nothing to decide." : "No decided reports yet."}</div>
+        )}
+        {data?.problems.map((p) => <ProblemCard key={p.id} p={p} canSettle={data.canSettle} onOpenSo={onOpenSo} />)}
+        {data && view === "open" && data.noPhoto.length > 0 && (
+          <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 11, fontSize: 12, marginTop: 6, background: "var(--card)" }}>
+            {data.noPhoto.length} deliver{data.noPhoto.length === 1 ? "y is" : "ies are"} marked delivered without a photo, so not invoiced. Add the photos on the desktop Driver Problems page.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default MobileDriverProblems;

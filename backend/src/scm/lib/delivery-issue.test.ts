@@ -15,8 +15,9 @@ vi.mock('./pod-photo-claim', async (orig) => ({ ...(await orig<Record<string, un
 
 import {
   parseDeliveryIssueBody, deliveryIssueComplaint, reportDeliveryIssue, createCaseForDeliveryIssue, listDeliveryIssues,
-  DELIVERY_ISSUE_CATEGORY, type DeliveryIssueTarget,
+  parseIssuePhotoKeys, withReasonLabels, DELIVERY_ISSUE_CATEGORY, type DeliveryIssueRow, type DeliveryIssueTarget,
 } from './delivery-issue';
+import { DEFAULT_PROBLEM_REASONS } from './delivery-problem-reasons';
 
 type Call = { table: string; op: string; args: unknown[] };
 
@@ -91,11 +92,28 @@ describe('parseDeliveryIssueBody', () => {
 
 describe('deliveryIssueComplaint', () => {
   it('names the delivery, the problems in words and the note', () => {
-    const t = deliveryIssueComplaint('HC-DO-1 (SO HC-SO-2)', ['damaged', 'missing_part'], 'Back panel cracked', 'Aimir');
+    const t = deliveryIssueComplaint('HC-DO-1 (SO HC-SO-2)', ['damaged', 'missing_part'], 'Back panel cracked', 'Aimir', DEFAULT_PROBLEM_REASONS, false);
     expect(t).toContain('(Aimir)');
     expect(t).toContain('HC-DO-1 (SO HC-SO-2)');
     expect(t).toContain('Problem: Damaged, Missing part.');
     expect(t).toContain('Crew note: Back panel cracked');
+    expect(t).toContain('recorded as delivered');
+  });
+
+  it('a held Problem says the delivery is not counted, and names a company reason', () => {
+    const reasons = [...DEFAULT_PROBLEM_REASONS, { code: 'lift_broken', label: 'Lift broken', needsNote: false, active: true, sortOrder: 70 }];
+    const t = deliveryIssueComplaint('HC-DO-1', ['not_delivered', 'lift_broken'], null, null, reasons, true);
+    expect(t).toContain('Problem: Not delivered, goods back on lorry, Lift broken.');
+    expect(t).toContain('not counted as delivered');
+    expect(t).not.toContain('recorded as delivered');
+  });
+});
+
+describe('parseIssuePhotoKeys', () => {
+  it('caps the photos whichever list the kinds come from', () => {
+    expect(parseIssuePhotoKeys({ photoKeys: ['slips/a'] })).toEqual({ ok: true, photoKeys: ['slips/a'] });
+    expect(parseIssuePhotoKeys({})).toEqual({ ok: true, photoKeys: [] });
+    expect(parseIssuePhotoKeys({ photoKeys: Array(11).fill('slips/x') })).toMatchObject({ ok: false, error: 'too_many_photos' });
   });
 });
 
@@ -108,12 +126,13 @@ describe('reportDeliveryIssue', () => {
 
   it('records the report with its photos on the POD, and opens NO service case', async () => {
     const { sb, calls } = fakeSb({ insert: ISSUE_ROW });
-    const r = await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['damaged'], note: null, photoKeys: ['slips/p1', 'slips/p2'] });
+    const r = await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['damaged'], note: null, photoKeys: ['slips/p1', 'slips/p2'] }, false);
     expect(r).toMatchObject({ ok: true, issue: { id: 'iss-1', assr_case_id: null } });
 
     expect(calls).toHaveLength(1);
     const insert = calls[0]!.find((x) => x.op === 'insert')!.args[0] as Record<string, unknown>;
     expect(insert).toMatchObject({ company_id: 1, delivery_order_id: DO_TARGET.deliveryOrderId, kinds: ['damaged'], photo_keys: ['slips/p1', 'slips/p2'] });
+    expect(insert).not.toHaveProperty('holds_invoice');
     expect(createAssrCase).not.toHaveBeenCalled();
     expect(saveAttachment).not.toHaveBeenCalled();
     expect(notifyServiceCaseResponsible).not.toHaveBeenCalled();
@@ -123,7 +142,7 @@ describe('reportDeliveryIssue', () => {
   it('refuses photos that are not the caller\'s uploads before saving anything', async () => {
     claimPodPhotos.mockResolvedValue({ ok: false, reason: 'not yours' });
     const { sb, calls } = fakeSb();
-    const r = await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['damaged'], note: null, photoKeys: ['slips/zz'] });
+    const r = await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['damaged'], note: null, photoKeys: ['slips/zz'] }, false);
     expect(r).toMatchObject({ ok: false, status: 400, error: 'photo_not_accepted' });
     expect(calls).toHaveLength(0);
     expect(createAssrCase).not.toHaveBeenCalled();
@@ -134,11 +153,17 @@ describe('reportDeliveryIssue', () => {
     await reportDeliveryIssue(ctx(sb, { allowed: [2], active: 2 }), {
       ...DO_TARGET, companyId: null, deliveryOrderId: null, doNumber: null, soDocNo: null,
       job: { sourceType: 'project', sourceId: '9', leg: 'SETUP' },
-    }, { kinds: ['missing_part'], note: null, photoKeys: [] });
+    }, { kinds: ['missing_part'], note: null, photoKeys: [] }, false);
     expect((calls[0]!.find((x) => x.op === 'insert')!.args[0] as Record<string, unknown>)).toMatchObject({
       company_id: 2, source_type: 'project', source_id: '9', leg: 'SETUP',
     });
     expect(createAssrCase).not.toHaveBeenCalled();
+  });
+
+  it('a Problem pressed before delivery holds the invoice', async () => {
+    const { sb, calls } = fakeSb({ insert: { ...ISSUE_ROW, holds_invoice: true } });
+    await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['not_delivered'], note: null, photoKeys: [] }, true);
+    expect(calls[0]!.find((x) => x.op === 'insert')!.args[0]).toMatchObject({ kinds: ['not_delivered'], holds_invoice: true });
   });
 });
 
@@ -165,7 +190,8 @@ describe('createCaseForDeliveryIssue', () => {
       [77, 'slips/p1', 'complaint', 99], [77, 'slips/p2', 'complaint', 99],
     ]);
     expect(calls[0]!.find((x) => x.op === 'in')!.args).toEqual(['company_id', [1]]);
-    const link = calls[1]!;
+    expect(calls[1]![0]!.table).toBe('delivery_problem_reasons');
+    const link = calls.find((stmt) => stmt.some((x) => x.op === 'update'))!;
     expect(link.find((x) => x.op === 'update')!.args[0]).toEqual({ assr_case_id: 77, assr_no: 'ASSR/2611-001' });
     expect(link.find((x) => x.op === 'in')!.args).toEqual(['company_id', [1]]);
     expect(calls.flat().some((x) => x.table === 'delivery_orders')).toBe(false);
@@ -193,7 +219,7 @@ describe('listDeliveryIssues', () => {
   it('reads only the caller\'s companies, matching any of the keys', async () => {
     const { sb, calls } = fakeSb({ select: [{ id: 'a' }] });
     const rows = await listDeliveryIssues(ctx(sb, { allowed: [1, 2] }), { soDocNos: ['HC-SO-1'], jobKeys: ['assr:12:delivery', 'bogus'] });
-    expect(rows).toEqual([{ id: 'a' }]);
+    expect(rows).toEqual([{ id: 'a', labels: [] }]);
     const stmt = calls[0]!;
     expect(stmt.find((x) => x.op === 'in')!.args).toEqual(['company_id', [1, 2]]);
     expect(stmt.find((x) => x.op === 'or')!.args[0]).toBe('so_doc_no.in.("HC-SO-1"),and(source_type.eq.assr,source_id.eq."12",leg.eq."delivery")');
@@ -207,5 +233,39 @@ describe('listDeliveryIssues', () => {
     const { sb, calls } = fakeSb();
     expect(await listDeliveryIssues(ctx(sb), {})).toEqual([]);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('withReasonLabels', () => {
+  const reasonsSb = (byCompany: Record<number, { data?: unknown[]; error?: { message: string } }>) => {
+    const reads: number[] = [];
+    const sb = {
+      from: () => {
+        let co = 0;
+        const b: Record<string, unknown> = {};
+        b.select = () => b;
+        b.eq = (_col: string, v: number) => { co = v; reads.push(v); return b; };
+        b.order = () => b;
+        b.then = (res: (v: unknown) => unknown) => res({ data: byCompany[co]?.data ?? [], error: byCompany[co]?.error ?? null });
+        return b;
+      },
+    };
+    return { sb: sb as unknown as Parameters<typeof withReasonLabels>[0], reads };
+  };
+  const row = (id: string, companyId: number | null, kinds: string[]) => ({ id, company_id: companyId, kinds }) as unknown as DeliveryIssueRow;
+
+  it('names each report in its own company\'s words, reading each list once', async () => {
+    const { sb, reads } = reasonsSb({
+      1: { data: [{ code: 'gate_shut', label: 'Gate shut', needs_note: false, active: false, sort_order: 1 }] },
+    });
+    const out = await withReasonLabels(sb, [row('a', 1, ['gate_shut', 'not_delivered']), row('b', 1, ['gate_shut']), row('c', 2, ['other'])]);
+    expect(out.map((r) => r.labels)).toEqual([['Gate shut', 'Not delivered, goods back on lorry'], ['Gate shut'], ['Other']]);
+    expect(reads).toEqual([1, 2]);
+  });
+
+  it('a list that cannot be read falls back to the built-in words, never fails the read', async () => {
+    const { sb } = reasonsSb({ 1: { error: { message: 'boom' } } });
+    const out = await withReasonLabels(sb, [row('a', 1, ['not_delivered', 'made_up']), row('b', null, ['other'])]);
+    expect(out.map((r) => r.labels)).toEqual([['Not delivered, goods back on lorry', 'made_up'], ['Other']]);
   });
 });

@@ -5,7 +5,13 @@ import { scopeToAllowedCompanies } from '../lib/companyScope';
 import { resolveDeliveryScope, scopeMatchesAssignment } from '../lib/deliveryScope';
 import { fetchDoCrewAssignment } from './delivery-pod-context';
 import { parseJob, loadJob } from './delivery-job-progress';
-import { parseDeliveryIssueBody, reportDeliveryIssue, listDeliveryIssues } from '../lib/delivery-issue';
+import {
+  parseDeliveryIssueBody, parseIssuePhotoKeys, reportDeliveryIssue, listDeliveryIssues, type ParsedDeliveryIssue,
+} from '../lib/delivery-issue';
+import { parseProblemReport } from '../lib/delivery-problem-reasons';
+import { doProblemFlow, loadProblemFlow, notifyDeliveryProblem } from '../lib/delivery-problems';
+import { doHasArrived } from '../shared/do-shipped-states';
+import { todayMyt } from '../lib/my-time';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
@@ -19,24 +25,46 @@ async function readBody(c: Ctx): Promise<unknown> {
 export const doDeliveryIssues = new Hono<{ Bindings: Env; Variables: Variables }>();
 doDeliveryIssues.use('*', supabaseAuth);
 
+/* With the delivery-to-invoice flow on (owner 2026-12-08), the kinds come from
+   the company's Problem list, and a report on a delivery that has not arrived
+   is the driver's Problem: it holds the order's invoice and Operation is told.
+   Off, this is the original "Delivered with issue" report, unchanged. */
 doDeliveryIssues.post('/:id/delivery-issue', async (c) => {
-  const parsed = parseDeliveryIssueBody(await readBody(c));
-  if (!parsed.ok) return c.json({ error: parsed.error, reason: parsed.reason }, 400);
+  const body = await readBody(c);
   const sb = c.get('supabase');
   const ref = c.req.param('id');
   const byId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref);
   const { data: header, error } = await scopeToAllowedCompanies(
-    sb.from('delivery_orders').select('id, do_number, so_doc_no, status, company_id').eq(byId ? 'id' : 'do_number', ref),
+    sb.from('delivery_orders').select('id, do_number, so_doc_no, status, company_id, debtor_name').eq(byId ? 'id' : 'do_number', ref),
     c,
   ).maybeSingle();
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   if (!header) return c.json({ error: 'not_found', reason: 'This delivery order could not be found.' }, 404);
-  const h = header as { id: string; do_number: string | null; so_doc_no: string | null; status: string | null; company_id: number | null };
+  const h = header as {
+    id: string; do_number: string | null; so_doc_no: string | null; status: string | null; company_id: number | null; debtor_name: string | null;
+  };
   if (String(h.status ?? '').toUpperCase() === 'CANCELLED')
     return c.json({ error: 'do_cancelled', reason: 'This delivery order was cancelled.' }, 409);
   const scope = await resolveDeliveryScope(sb, c.get('houzsUser'));
   if (scope.mode !== 'all' && !scopeMatchesAssignment(scope, await fetchDoCrewAssignment(sb, h.id)))
     return c.json({ error: 'not_your_job', reason: NOT_YOUR_JOB }, 403);
+
+  const loaded = h.company_id != null ? await loadProblemFlow(sb, h.company_id, todayMyt()) : null;
+  if (loaded && !loaded.ok) return c.json({ error: 'load_failed', reason: loaded.reason }, 500);
+  const flow = loaded?.ok && loaded.flow.active ? loaded.flow : null;
+  let parsed: ParsedDeliveryIssue;
+  if (flow) {
+    const kinds = parseProblemReport(body, flow.reasons);
+    if (!kinds.ok) return c.json({ error: kinds.error, reason: kinds.reason }, 400);
+    const photos = parseIssuePhotoKeys(body);
+    if (!photos.ok) return c.json({ error: photos.error, reason: photos.reason }, 400);
+    parsed = { kinds: kinds.value.kinds, note: kinds.value.note, photoKeys: photos.photoKeys };
+  } else {
+    const old = parseDeliveryIssueBody(body);
+    if (!old.ok) return c.json({ error: old.error, reason: old.reason }, 400);
+    parsed = old.value;
+  }
+  const holds = flow !== null && !doHasArrived(h.status);
   try {
     const r = await reportDeliveryIssue(c, {
       companyId: h.company_id,
@@ -44,12 +72,34 @@ doDeliveryIssues.post('/:id/delivery-issue', async (c) => {
       doNumber: h.do_number,
       soDocNo: h.so_doc_no,
       job: null,
-    }, parsed.value);
+    }, parsed, holds);
     if (!r.ok) return c.json({ error: r.error, reason: r.reason }, r.status);
+    if (flow) {
+      await notifyDeliveryProblem(c.env, {
+        companyId: h.company_id, doNumber: h.do_number, soDocNo: h.so_doc_no, customer: h.debtor_name,
+        kinds: parsed.kinds, reasons: flow.reasons, note: parsed.note,
+        reporterId: Number(c.get('houzsUser')?.id) || null, holds,
+      });
+    }
     return c.json({ issue: r.issue }, 201);
   } catch (e) {
     return c.json({ error: 'save_failed', reason: (e as Error).message }, 500);
   }
+});
+
+doDeliveryIssues.get('/:id/problem-flow', async (c) => {
+  const ref = c.req.param('id');
+  const byId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref);
+  const sb = c.get('supabase');
+  const { data, error } = await scopeToAllowedCompanies(
+    sb.from('delivery_orders').select('id, company_id').eq(byId ? 'id' : 'do_number', ref),
+    c,
+  ).maybeSingle();
+  if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
+  if (!data) return c.json({ error: 'not_found', reason: 'This delivery order could not be found.' }, 404);
+  const flow = await doProblemFlow(sb, (data as { company_id: number | null }).company_id, todayMyt());
+  if (!flow.ok) return c.json({ error: 'load_failed', reason: flow.reason }, 500);
+  return c.json(flow.value);
 });
 
 doDeliveryIssues.get('/:id/delivery-issues', async (c) => {
@@ -90,7 +140,7 @@ jobDeliveryIssues.post('/:sourceType/:sourceId/:leg/issue', async (c) => {
       doNumber: null,
       soDocNo,
       job,
-    }, parsed.value);
+    }, parsed.value, false);
     if (!r.ok) return c.json({ error: r.error, reason: r.reason }, r.status);
     return c.json({ issue: r.issue }, 201);
   } catch (e) {

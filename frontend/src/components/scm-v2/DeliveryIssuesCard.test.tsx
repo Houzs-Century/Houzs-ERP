@@ -54,6 +54,17 @@ describe('DeliveryIssuesCard — the office sees what the crew reported', () => 
     expect(screen.getByText('Service case not linked')).toBeTruthy();
   });
 
+  it('a Problem the driver pressed is headed as a Problem and points to Driver Problems until decided', () => {
+    renderCard([{ ...base, holds_invoice: true, resolution: null }], false);
+    expect(screen.getByText('Problem reported')).toBeTruthy();
+    expect(screen.getByText(/Not delivered yet: waiting for Operation to decide/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Driver Problems' }).getAttribute('href')).toBe('/scm/driver-problems');
+    cleanup();
+    renderCard([{ ...base, holds_invoice: true, resolution: 'counted' }], false);
+    expect(screen.getByText('Operation counted it as delivered')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Driver Problems' })).toBeNull();
+  });
+
   it('renders nothing when there is no issue', () => {
     const { container } = renderCard([], true);
     expect(container.innerHTML).toBe('');
