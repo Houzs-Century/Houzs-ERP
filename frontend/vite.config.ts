@@ -105,6 +105,27 @@ export default defineConfig(({ mode }) => {
             new URL("../shared/src/vendor/shared/so-line-display.ts", import.meta.url)
           ),
         },
+        // 2990's commission scheme (owner 2026-12-09, his pick B): the POS
+        // screens and engine are vendored under src/vendor/pos2990 and import
+        // these subpaths, matching 2990's source.
+        {
+          find: /^@2990s\/shared\/fabric-tier-addon$/,
+          replacement: fileURLToPath(
+            new URL("../shared/src/vendor/shared/fabric-tier-addon.ts", import.meta.url)
+          ),
+        },
+        {
+          find: /^@2990s\/shared\/hr-commission$/,
+          replacement: fileURLToPath(
+            new URL("./src/vendor/pos2990/shared/hr-commission.ts", import.meta.url)
+          ),
+        },
+        {
+          find: /^@2990s\/shared\/hr-commission-carry$/,
+          replacement: fileURLToPath(
+            new URL("./src/vendor/pos2990/shared/hr-commission-carry.ts", import.meta.url)
+          ),
+        },
         {
           find: /^@2990s\/shared$/,
           replacement: fileURLToPath(

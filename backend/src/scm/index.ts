@@ -160,6 +160,7 @@ import { soSettings } from "./routes/so-settings";
 import { freeItemCampaigns } from "./routes/free-item-campaigns";
 import { quotes } from "./routes/quotes";
 import { hr } from "./routes/hr";
+import { hrPos2990 } from "./routes/hr-pos2990";
 
 import { scmAreaGuard } from "./middleware/area-guard";
 import { hasPositionCapability } from "../services/positionCapabilities";
@@ -521,6 +522,9 @@ scm.route("/payment-requests", paymentRequests);
 // two flat scm.product_request.* keys for this prefix alone; each handler checks
 // the caller, and a requester sees their own requests only.
 scm.route("/product-requests", productRequests);
+// 2990's commission scheme lives in the POS (owner 2026-12-09); mounted before
+// /hr so its own auth runs and /hr never sees these paths.
+scm.route("/hr/pos-2990", hrPos2990);
 scm.route("/hr", hr);
 scm.use("/mrp/transfer-suggestions/*", scmAreaGuard("scm.procurement.mrp"));
 scm.use("/mrp/*", scmAreaGuard("scm.procurement.mrp"));

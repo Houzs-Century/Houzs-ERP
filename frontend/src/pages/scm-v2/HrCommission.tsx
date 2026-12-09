@@ -18,7 +18,7 @@
 // card slab — owner 2026-07-18.
 // ----------------------------------------------------------------------------
 
-import { useMemo, useState } from 'react';
+import { lazy, useMemo, useState } from 'react';
 import { Download, Lock, LockOpen } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
@@ -39,6 +39,10 @@ import { DateField } from "../../vendor/scm/components/DateField";
 import { writeLineExportXlsx } from "../../vendor/scm/lib/line-export-file";
 import { todayMyt } from "../../vendor/scm/lib/dates";
 import { soDatePresetRange } from "../../vendor/shared/so-list-filter-model";
+import { TableLoadError } from '../../components/TableLoadError';
+import { ListSkeleton } from '../../components/Skeleton';
+import { LazySlot } from '../../components/LazySlot';
+import { useHrScheme } from './hrCompany';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -51,7 +55,24 @@ const fmtPct = (bps: number) => `${(bps / 100).toFixed(1)}%`;
  *  the browser's own month (owner 2026-11-09). */
 const monthRange = () => soDatePresetRange('this_month', todayMyt());
 
+const Pos2990Commission = lazy(() => import('./Pos2990Commission').then((m) => ({ default: m.Pos2990Commission })));
+
+/** owner 2026-12-09: 2990's commission is the POS scheme; Houzs keeps this page. */
 export const HrCommission = () => {
+  const { scheme, error } = useHrScheme();
+  if (error !== null) return <TableLoadError error={error} />;
+  if (scheme === null) return <ListSkeleton />;
+  if (scheme === 'pos2990') {
+    return (
+      <LazySlot resetKey="hr-commission-pos" fallback={<ListSkeleton />}>
+        <Pos2990Commission />
+      </LazySlot>
+    );
+  }
+  return <HouzsCommission />;
+};
+
+const HouzsCommission = () => {
   const initial = useMemo(monthRange, []);
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);

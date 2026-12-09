@@ -19,10 +19,14 @@
 // card slab — owner 2026-07-18.
 // ----------------------------------------------------------------------------
 
-import { useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/Layout';
+import { TableLoadError } from '../../components/TableLoadError';
+import { ListSkeleton } from '../../components/Skeleton';
+import { LazySlot } from '../../components/LazySlot';
+import { useHrScheme } from './hrCompany';
 import { fmtSen } from '@2990s/shared';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
@@ -148,7 +152,24 @@ type ProfileDraft = { tier?: HrTier; showroomId?: string; active?: boolean };
 type ItemKpiDraft = { label?: string; bonusSen?: number; active?: boolean };
 type LevelDraft = { rateBps?: number; label?: string; active?: boolean };
 
+const Pos2990Settings = lazy(() => import('./Pos2990Commission').then((m) => ({ default: m.Pos2990Settings })));
+
+/** owner 2026-12-09: 2990's settings live in 2990's POS; Houzs keeps this page. */
 export const HrSettings = () => {
+  const { scheme, error } = useHrScheme();
+  if (error !== null) return <TableLoadError error={error} />;
+  if (scheme === null) return <ListSkeleton />;
+  if (scheme === 'pos2990') {
+    return (
+      <LazySlot resetKey="hr-settings-pos" fallback={<ListSkeleton />}>
+        <Pos2990Settings />
+      </LazySlot>
+    );
+  }
+  return <HouzsSettings />;
+};
+
+const HouzsSettings = () => {
   const profiles = useHrProfiles();
   const pickers = useHrPickers();
   const createProfile = useCreateHrProfile();

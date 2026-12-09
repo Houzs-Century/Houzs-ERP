@@ -1269,6 +1269,11 @@ POST,/api/scm/hr/payout/close,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + re
 GET,/api/scm/hr/payout/periods,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/hr.ts
 POST,/api/scm/hr/payout/reopen,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/hr.ts
 GET,/api/scm/hr/pickers,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/hr.ts
+DELETE,/api/scm/hr/pos-2990/commission/*,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/hr-pos2990.ts
+GET,/api/scm/hr/pos-2990/commission/*,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/hr-pos2990.ts
+PATCH,/api/scm/hr/pos-2990/commission/*,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/hr-pos2990.ts
+POST,/api/scm/hr/pos-2990/commission/*,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/hr-pos2990.ts
+PUT,/api/scm/hr/pos-2990/commission/*,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/hr-pos2990.ts
 GET,/api/scm/hr/profiles,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/hr.ts
 POST,/api/scm/hr/profiles,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/hr.ts
 DELETE,/api/scm/hr/profiles/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/hr.ts
