@@ -19,10 +19,8 @@ export type BindingKindRow = {
  *  read, like every caller's other line reads. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
 export async function soLineBindingKinds(sb: any, companyId: number | null, rows: readonly BindingKindRow[]): Promise<Map<string, BindingKind>> {
-  const out = new Map<string, BindingKind>();
   const companyOf = (r: BindingKindRow): number | null => (r.company_id ?? companyId ?? null);
-  const bound = (r: BindingKindRow): boolean => isBoundLineForCompany(companyOf(r), r.item_group ?? null, r.item_code ?? null);
-  const needOwn = rows.filter((r) => (r.stock_status === 'READY' || r.stock_status === 'PARTIAL') && bound(r));
+  const needOwn = rows.filter((r) => needsOwnPo(r, companyId));
   const ownBySo = new Map<string, string[]>();
   for (const co of new Set(needOwn.map(companyOf))) {
     if (co == null) continue;
@@ -41,6 +39,27 @@ export async function soLineBindingKinds(sb: any, companyId: number | null, rows
       ownBySo.set(String(r.so_item_id), list);
     }
   }
+  return bindingKindsFrom(rows, companyId, ownBySo);
+}
+
+const companyOfRow = (r: BindingKindRow, companyId: number | null): number | null => (r.company_id ?? companyId ?? null);
+const boundRow = (r: BindingKindRow, companyId: number | null): boolean =>
+  isBoundLineForCompany(companyOfRow(r, companyId), r.item_group ?? null, r.item_code ?? null);
+
+/** PURE. Whether a line's binding depends on its own received PO lines (READY/PARTIAL and bound for its company). */
+export function needsOwnPo(r: BindingKindRow, companyId: number | null): boolean {
+  return (r.stock_status === 'READY' || r.stock_status === 'PARTIAL') && boundRow(r, companyId);
+}
+
+/** PURE. soLineBindingKinds' answer from the lines and each line's own received PO numbers. */
+export function bindingKindsFrom(
+  rows: readonly BindingKindRow[],
+  companyId: number | null,
+  ownBySo: ReadonlyMap<string, string[]>,
+): Map<string, BindingKind> {
+  const out = new Map<string, BindingKind>();
+  const companyOf = (r: BindingKindRow) => companyOfRow(r, companyId);
+  const bound = (r: BindingKindRow) => boundRow(r, companyId);
   for (const r of rows) {
     out.set(r.id, bindingKindOf({
       companyId: companyOf(r),
