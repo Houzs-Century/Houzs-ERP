@@ -113,10 +113,10 @@ export const useAppendPcoLinesToReceive = () => {
         method: 'POST', body: JSON.stringify({ lines }),
       }),
     onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ['pc-receive-detail', vars.receiveId] });
-      qc.invalidateQueries({ queryKey: ['pc-receive'] });
-      qc.invalidateQueries({ queryKey: ['pc-order'] });
-      qc.invalidateQueries({ queryKey: ['pc-order-detail'] });
+      void qc.invalidateQueries({ queryKey: ['pc-receive-detail', vars.receiveId] });
+      void qc.invalidateQueries({ queryKey: ['pc-receive'] });
+      void qc.invalidateQueries({ queryKey: ['pc-order'] });
+      void qc.invalidateQueries({ queryKey: ['pc-order-detail'] });
     },
   });
 };

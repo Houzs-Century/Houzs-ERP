@@ -1145,7 +1145,7 @@ export function parsePcoAppendLines(body: unknown):
   }
   const seen = new Set<string>();
   const lines: PcoAppendLine[] = [];
-  for (const r of raw as Array<Record<string, unknown>>) {
+  for (const r of raw as Array<Record<string, unknown> | null>) {
     const id = typeof r?.pcOrderItemId === 'string' ? r.pcOrderItemId.trim() : '';
     const qty = Number(r?.qty);
     if (!id) return { ok: false, error: 'pc_order_item_required', message: 'Every line must name its PC Order line.' };
@@ -1160,6 +1160,7 @@ export function parsePcoAppendLines(body: unknown):
 }
 
 async function livePcoNetReceived(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- receives either the service client or the runScmPgCommand PostgREST-shaped shim; same reason as grns.ts's pg command handlers
   sb: any,
   pcoItemIds: string[],
 ): Promise<{ ok: true; byId: Map<string, number> } | { ok: false; reason: string }> {
@@ -1196,6 +1197,7 @@ type PcoAppendSource = {
  * Append PC Order lines to a posted PC Receive (the GRN "From Purchase Order" twin).
  * One transaction: lines, PC Order received qty and the stock IN commit together or not at all.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the pg command client is a PostgREST-shaped shim, not a SupabaseClient; same reason as grns.ts's pg command handlers
 export async function appendPcoLinesCommand(c: Context<{ Bindings: Env; Variables: Variables }>, sb: any): Promise<Response> {
   const receiveId = c.req.param('id') ?? '';
   let body: unknown;
@@ -1317,7 +1319,7 @@ export async function appendPcoLinesCommand(c: Context<{ Bindings: Env; Variable
   if (!recount.ok) {
     return c.json({ error: 'pco_recount_failed', reason: recount.reason, message: 'The PC Order received quantity could not be recounted, so nothing was added. Please try again.' }, 500);
   }
-  const movementErrors = await resyncReceiveInventory(sb, receiveId, c.get('user')?.id ?? null, c);
+  const movementErrors = await resyncReceiveInventory(sb, receiveId, c.get('user').id, c);
   if (movementErrors.length > 0) {
     return c.json({ error: 'stock_in_failed', movementErrors, message: 'The stock could not be booked in, so nothing was added. Please try again.' }, 500);
   }

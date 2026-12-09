@@ -89,7 +89,7 @@ const { purchaseConsignmentReceives, parsePcoAppendLines } = await import('./pur
 function post(path: string, body: unknown) {
   const app = new Hono<{ Bindings: Env; Variables: Variables }>();
   app.use('*', async (c, next) => { c.set('user', CALLER); c.set('companyId', 2); await next(); });
-  app.route('/', purchaseConsignmentReceives as never);
+  app.route('/', purchaseConsignmentReceives);
   return app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 }
 
