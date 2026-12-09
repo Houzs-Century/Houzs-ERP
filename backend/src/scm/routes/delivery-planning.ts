@@ -322,7 +322,9 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   const rowCtx = { today, codeMap, deliveryStates: DELIVERY_STATES, deriveState: derivePlanningState, daysLeft: daysBetween };
   const orders = assembleSoOrders(soRows, maps, { ...rowCtx, regionCfg, whCode, whName });
 
-  type BoardRow = (typeof orders)[number];
+  // method_unset is carried only by ASSR delivery legs (owner 2026-12-09); optional
+  // so SO / DP / project rows keep their exact shape and golden fixtures stay stable.
+  type BoardRow = (typeof orders)[number] & { method_unset?: boolean };
   const assrOrders: BoardRow[] = [];
   /* The extra-leg id behind each ASSR board row key, so the crew echo resolves each
      occurrence's OWN trip_stop (keyed by assr_leg_id) rather than collapsing every
@@ -442,6 +444,9 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
           do_date: leg.jobKind === 'delivery' ? legDate : null,
           delivered_at: null, pod_r2_key: null, pod_lat: null, has_pod: false,
           ...NO_STOCK_ROW,
+          // A delivery leg still waiting on its method (delivery_by null) carries the
+          // "Method not set" board marker, so staff pick own vs supplier (owner 2026-12-09).
+          method_unset: leg.jobKind === 'delivery' && a.delivery_by == null && legState !== 'DELIVERED',
           company_code: a.company_id != null ? (codeMap.get(Number(a.company_id)) ?? null) : null,
           region: primaryRegion,
           regions: [...regionSet],
