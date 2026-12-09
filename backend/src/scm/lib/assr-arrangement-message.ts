@@ -136,10 +136,11 @@ type ExtraLegRow = {
   requested_date: string | null; sched_date: string | null; amend_reason: string | null;
 };
 
-/** The assr_case_legs rows behind this send's occurrence #2+ legs, keyed
- *  `${assr_id}|${leg_type}|${seq}`. Trip-1 legs keep their date in assr_cases, so
- *  an all-trip-1 send reads nothing here. Only cases the caller can see reach
- *  this — the assr_ids come from `byNo`, already scoped by assrCompanySql. */
+/** The assr_case_legs rows (PR #6400) behind this send's occurrence #2+ legs,
+ *  keyed `${assr_id}|${leg_type}|${seq}`. Trip-1 legs keep their date in
+ *  assr_cases, so an all-trip-1 send reads nothing here. Only cases the caller
+ *  can see reach this — the assr_ids come from `byNo`, already scoped by
+ *  assrCompanySql. */
 async function loadExtraLegRows(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   legs: Array<{ assrNo: string; seq: number }>,
