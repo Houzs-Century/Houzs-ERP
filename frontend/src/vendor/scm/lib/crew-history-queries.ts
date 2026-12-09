@@ -27,17 +27,44 @@ export const CREW_SEAT_LABEL: Record<CrewSeat, string> = {
   driver_1: 'Driver', driver_2: 'Driver 2', helper_1: 'Helper 1', helper_2: 'Helper 2', lorry: 'Lorry',
 };
 
+type RowKey = Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind'>;
+
+/** The server's name for a board row (type, id, jobKind, seq), or null for a row that has no crew (a project). */
+export function crewRowRef(row: RowKey): Record<string, string> | null {
+  if (row.row_type === 'so') return row.so_doc_no ? { type: 'so', id: row.so_doc_no } : null;
+  if (row.row_type === 'dp') { const id = row.so_doc_no.replace(/^DP:/, ''); return id ? { type: 'dp', id } : null; }
+  if (row.row_type === 'assr' && row.assr_id != null && row.job_kind) {
+    return { type: 'assr', id: String(row.assr_id), jobKind: row.job_kind, seq: String(assrSeqOf(row.so_doc_no)) };
+  }
+  return null;
+}
+
 /** The crew-history query string of a board row, or null for a row that has no crew (a project). */
-export function crewHistoryPath(row: Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind'>): string | null {
-  const q = new URLSearchParams();
-  if (row.row_type === 'so') { q.set('type', 'so'); q.set('id', row.so_doc_no); }
-  else if (row.row_type === 'dp') { q.set('type', 'dp'); q.set('id', row.so_doc_no.replace(/^DP:/, '')); }
-  else if (row.row_type === 'assr' && row.assr_id != null && row.job_kind) {
-    q.set('type', 'assr'); q.set('id', String(row.assr_id)); q.set('jobKind', row.job_kind);
-    q.set('seq', String(assrSeqOf(row.so_doc_no)));
-  } else return null;
-  if (!q.get('id')) return null;
-  return `/delivery-planning/crew-history?${q.toString()}`;
+export function crewHistoryPath(row: RowKey): string | null {
+  const ref = crewRowRef(row);
+  return ref ? `/delivery-planning/crew-history?${new URLSearchParams(ref).toString()}` : null;
+}
+
+/** The row is on a run (a live trip the board shows: trip id, or the run number echoed onto a service-case leg).
+ *  A row on no run cannot have set off or be in a paid month, so the board does not ask the server. */
+export function rowHasRun(row: Pick<PlanningOrder, 'trip_id' | 'trip_no'>): boolean {
+  return !!(row.trip_id || row.trip_no);
+}
+
+type CrewState = { onTheRoad: boolean; settledPeriod: string | null };
+
+async function fetchCrewStates(rows: RowKey[]): Promise<Array<CrewState | null>> {
+  const refs = rows.map(crewRowRef);
+  const asked = refs.flatMap((r, i) => (r ? [{ r, i }] : []));
+  const out: Array<CrewState | null> = rows.map(() => null);
+  for (let k = 0; k < asked.length; k += 200) {
+    const part = asked.slice(k, k + 200);
+    const res = await authedFetch<{ results: Array<CrewState | null> }>('/delivery-planning/crew-check', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows: part.map((p) => p.r) }),
+    });
+    part.forEach((p, j) => { out[p.i] = res.results[j] ?? null; });
+  }
+  return out;
 }
 
 export function fetchCrewHistory(path: string): Promise<CrewHistory> {
@@ -58,14 +85,14 @@ export function useCrewHistory(row: PlanningOrder | null) {
  *  ask when its driver has already set off today. True = go ahead. A failed check
  *  never blocks the change (the database still refuses a settled month). */
 export async function confirmCrewChangeOnRoad(
-  row: Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind' | 'ref'>,
+  row: Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind' | 'ref' | 'trip_id' | 'trip_no'>,
   ask: (o: { title: string; body: string; confirmLabel: string; danger: boolean }) => Promise<boolean>,
   tell: (o: { title: string; body: string; tone: 'error' }) => unknown,
 ): Promise<boolean> {
-  const path = crewHistoryPath(row);
-  if (!path) return true;
-  let state: CrewHistory;
-  try { state = await fetchCrewHistory(path); } catch { return true; }
+  if (!rowHasRun(row) || !crewRowRef(row)) return true;
+  let state: CrewState | null;
+  try { [state] = await fetchCrewStates([row]); } catch { return true; }
+  if (!state) return true;
   if (state.settledPeriod) {
     void tell({ title: 'Crew is locked', body: `${row.ref ?? row.so_doc_no}: ${settledLockMessage(state.settledPeriod)}`, tone: 'error' });
     return false;
@@ -81,14 +108,13 @@ export async function confirmCrewChangeOnRoad(
 
 /** Split rows for a bulk crew paste: those whose trip-pay month is approved (skipped)
  *  and those whose driver has already set off today. A failed check counts as neither. */
-export async function crewPasteChecks<T extends Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind'>>(rows: T[]): Promise<{ settled: T[]; onRoad: T[] }> {
-  const states = await Promise.all(rows.map(async (r) => {
-    const path = crewHistoryPath(r);
-    if (!path) return null;
-    try { return await fetchCrewHistory(path); } catch { return null; }
-  }));
+export async function crewPasteChecks<T extends RowKey & Pick<PlanningOrder, 'trip_id' | 'trip_no'>>(rows: T[]): Promise<{ settled: T[]; onRoad: T[] }> {
+  const onRun = rows.filter(rowHasRun);
+  if (!onRun.length) return { settled: [], onRoad: [] };
+  let states: Array<CrewState | null>;
+  try { states = await fetchCrewStates(onRun); } catch { return { settled: [], onRoad: [] }; }
   return {
-    settled: rows.filter((_, i) => !!states[i]?.settledPeriod),
-    onRoad: rows.filter((_, i) => !states[i]?.settledPeriod && !!states[i]?.onTheRoad),
+    settled: onRun.filter((_, i) => !!states[i]?.settledPeriod),
+    onRoad: onRun.filter((_, i) => !states[i]?.settledPeriod && !!states[i]?.onTheRoad),
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstSettled, onTheRoad, parseBoardRowRef, shapeCrewHistory, stopTypesForJob } from '../src/scm/lib/crew-history';
+import { CREW_CHECK_MAX, firstSettled, onTheRoad, parseBoardRowRef, parseCrewCheckRows, shapeCrewHistory, stopTypesForJob } from '../src/scm/lib/crew-history';
 
 describe('crew history: which board row is asked for', () => {
   it('reads an SO, a DP job and a service-case leg', () => {
@@ -51,5 +51,24 @@ describe('crew history: settled pay month', () => {
     expect(firstSettled([{ per: null }])).toBeNull();
     expect(firstSettled([])).toBeNull();
     expect(firstSettled([{ per: 'bad' }])).toBeNull();
+  });
+});
+
+describe('parseCrewCheckRows', () => {
+  it('parses each row like the history query and keeps the order', () => {
+    expect(parseCrewCheckRows([
+      { type: 'so', id: 'HC-SO-1' },
+      { type: 'assr', id: 7, jobKind: 'delivery', seq: 2 },
+      { type: 'bogus', id: 'x' },
+    ])).toEqual([
+      { type: 'so', docNo: 'HC-SO-1' },
+      { type: 'assr', caseId: 7, jobKind: 'delivery', seq: 2 },
+      null,
+    ]);
+  });
+  it('refuses a body that is not 1..max rows', () => {
+    expect(parseCrewCheckRows(undefined)).toBeNull();
+    expect(parseCrewCheckRows([])).toBeNull();
+    expect(parseCrewCheckRows(Array.from({ length: CREW_CHECK_MAX + 1 }, () => ({ type: 'so', id: 'A' })))).toBeNull();
   });
 });

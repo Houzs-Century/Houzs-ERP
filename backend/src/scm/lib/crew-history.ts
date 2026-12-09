@@ -32,6 +32,20 @@ export function parseBoardRowRef(q: Record<string, string | undefined>): BoardRo
   return null;
 }
 
+export const CREW_CHECK_MAX = 200;
+
+/** The rows of POST /delivery-planning/crew-check: each parsed like the history query
+ *  (null for one that names no row), or null for a body that is not 1..CREW_CHECK_MAX rows. */
+export function parseCrewCheckRows(rows: unknown): Array<BoardRowRef | null> | null {
+  if (!Array.isArray(rows) || rows.length === 0 || rows.length > CREW_CHECK_MAX) return null;
+  return rows.map((r) => {
+    if (!r || typeof r !== 'object') return null;
+    const q: Record<string, string | undefined> = {};
+    for (const [k, v] of Object.entries(r as Record<string, unknown>)) if (typeof v === 'string' || typeof v === 'number') q[k] = String(v);
+    return parseBoardRowRef(q);
+  });
+}
+
 /** The trip-stop types that carry a service-case job of this kind. */
 export function stopTypesForJob(jobKind: string): string[] {
   return Object.entries(ASSR_LEG_BY_STOP).filter(([, leg]) => leg === jobKind).map(([t]) => t);

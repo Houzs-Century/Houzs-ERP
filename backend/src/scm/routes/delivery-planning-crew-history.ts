@@ -3,7 +3,7 @@ import type { Env, Variables } from '../env';
 import { scopeToAllowedCompanies } from '../lib/companyScope';
 import { assrLegGuardSql } from '../lib/assr-board-scope';
 import { todayMyt } from '../lib/my-time';
-import { firstSettled, onTheRoad, parseBoardRowRef, shapeCrewHistory, stopTypesForJob, type BoardRowRef, type CrewLogRow } from '../lib/crew-history';
+import { CREW_CHECK_MAX, firstSettled, onTheRoad, parseBoardRowRef, parseCrewCheckRows, shapeCrewHistory, stopTypesForJob, type BoardRowRef, type CrewLogRow } from '../lib/crew-history';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every other route helper
@@ -53,6 +53,47 @@ async function resolveRow(c: Ctx, sb: Sb, ref: BoardRowRef): Promise<Resolved | 
   return { logFilter: (q) => q.eq('dp_order_id', ref.dpId), tripIds: tripId ? [String(tripId)] : [] };
 }
 
+type CrewState = { onTheRoad: boolean; settledPeriod: string | null };
+
+async function crewStateOf(c: Ctx, sb: Sb, runIds: string[]): Promise<CrewState> {
+  const tripIds = [...new Set(runIds)];
+  if (!tripIds.length) return { onTheRoad: false, settledPeriod: null };
+  // company-scope: run ids come from the company-checked row's own stops.
+  const { data, error } = await sb.from('trips').select('status, trip_date').in('id', tripIds);
+  if (error) throw new Error(error.message);
+  // company-scope: same run ids; the function only reads hr_payslips.
+  const res = await c.env.DB.prepare(
+    `SELECT scm.fn_trip_pay_settled(t.company_id, t.trip_date) AS per FROM scm.trips t
+      WHERE t.id::text IN (${tripIds.map(() => '?').join(', ')}) AND t.status::text <> 'CANCELLED'`,
+  ).bind(...tripIds).all();
+  return {
+    onTheRoad: onTheRoad(data as Array<{ status: string | null; trip_date: string | null }>, todayMyt()),
+    settledPeriod: firstSettled(res.results as Array<{ per: string | null }>),
+  };
+}
+
+/** POST /delivery-planning/crew-check { rows: [{ type, id, jobKind?, seq? }] } (at most
+ *  CREW_CHECK_MAX) — per row, in order: whether its driver set off today and its
+ *  approved trip-pay month, or null when the row is unknown or unreadable. The board
+ *  asks this before a crew change; it reads no history. */
+export async function crewCheckHandler(c: Ctx) {
+  const body = (await c.req.json().catch(() => null)) as { rows?: unknown } | null;
+  const refs = parseCrewCheckRows(body?.rows);
+  if (!refs) return c.json({ error: 'bad_rows', reason: `rows: 1 to ${CREW_CHECK_MAX} board rows` }, 400);
+  const sb = c.get('supabase');
+  const results: Array<CrewState | null> = [];
+  for (let i = 0; i < refs.length; i += 10) {
+    results.push(...await Promise.all(refs.slice(i, i + 10).map(async (ref) => {
+      if (!ref) return null;
+      try {
+        const row = await resolveRow(c, sb, ref);
+        return row ? await crewStateOf(c, sb, row.tripIds) : null;
+      } catch { return null; }
+    })));
+  }
+  return c.json({ results });
+}
+
 /** GET /delivery-planning/crew-history?type=so|assr|dp&id=…[&jobKind=&seq=] — who
  *  changed this board row's driver / helper / lorry and when (scm.crew_change_log),
  *  plus whether its driver has already set off today (the board warns before a change). */
@@ -72,13 +113,6 @@ export async function crewHistoryHandler(c: Ctx) {
   ).order('id', { ascending: false }).limit(200);
   if (logErr) return c.json({ error: 'read_failed', reason: logErr.message }, 500);
 
-  let trips: Array<{ status: string | null; trip_date: string | null }> = [];
-  if (row.tripIds.length) {
-    // company-scope: run ids come from the company-checked row's own stops.
-    const { data, error } = await sb.from('trips').select('status, trip_date').in('id', [...new Set(row.tripIds)]);
-    if (error) return c.json({ error: 'read_failed', reason: error.message }, 500);
-    trips = data as typeof trips;
-  }
 
   const rows = (logRows ?? []) as CrewLogRow[];
   const actorIds = [...new Set(rows.map((r) => r.actor_user_id).filter((x): x is number => x != null).map(Number))];
@@ -88,15 +122,9 @@ export async function crewHistoryHandler(c: Ctx) {
       .bind(...actorIds).all();
     for (const u of res.results as Array<{ id: number; name: string | null }>) if (u.name) names.set(Number(u.id), u.name);
   }
-  let settledPeriod: string | null = null;
-  const tripIds = [...new Set(row.tripIds)];
-  if (tripIds.length) {
-    // company-scope: run ids come from the company-checked row's own stops; the function only reads hr_payslips.
-    const res = await c.env.DB.prepare(
-      `SELECT scm.fn_trip_pay_settled(t.company_id, t.trip_date) AS per FROM scm.trips t
-        WHERE t.id::text IN (${tripIds.map(() => '?').join(', ')}) AND t.status::text <> 'CANCELLED'`,
-    ).bind(...tripIds).all();
-    settledPeriod = firstSettled(res.results as Array<{ per: string | null }>);
+  let state: CrewState;
+  try { state = await crewStateOf(c, sb, row.tripIds); } catch (e) {
+    return c.json({ error: 'read_failed', reason: String((e as Error).message).slice(0, 200) }, 500);
   }
-  return c.json({ entries: shapeCrewHistory(rows, names), onTheRoad: onTheRoad(trips, todayMyt()), settledPeriod });
+  return c.json({ entries: shapeCrewHistory(rows, names), ...state });
 }
