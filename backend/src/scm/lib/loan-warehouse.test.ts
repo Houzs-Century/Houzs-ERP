@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import {
-  buildOnLoanRows, isLoanWarehouseType, pickLoanExits, planLoanLeg, syncLoanLeg, type LoanDocMove,
+  buildOnLoanRows, isLoanWarehouseType, loanTakenByOtherDos, pickLoanExits, planLoanLeg, splitDoLineLegs, syncLoanLeg, type LoanDocMove,
 } from './loan-warehouse';
 import { isNonSellingWarehouseType, warehouseCanPromise } from './non-selling-warehouse';
 import { fillStockAgainstDemand, locationKindOf, stockScopeKeeps } from './procurement-period';
 import { stockBucketOf } from './stock-bucket';
-import { resolveDoLineWarehouses } from './do-line-warehouses';
+import { ownWarehouseLegs, resolveDoLineStock, resolveDoLineWarehouses } from './do-line-warehouses';
 import { DO_SHIPPED_STATES } from '../shared/do-shipped-states';
 
 const LOAN = 'wh-loan';
@@ -138,7 +138,7 @@ describe('exit A: the DO for a loaned-and-sold SO line ships from ON LOAN', () =
 
   test('a linked, shipped, on-loan note line of the same item sends the line to ON LOAN', () => {
     const cn = [{ id: 'l1', so_item_id: 'so1', item_code: 'MATT-A', qty: 1, consignment_delivery_order_id: 'cn1' }];
-    expect(pickLoanExits(so, cn, heads, loanByCo, new Set(['cn1']), new Map(), DO_SHIPPED_STATES)).toEqual(new Map([['so1', LOAN]]));
+    expect(pickLoanExits(so, cn, heads, loanByCo, new Set(['cn1']), new Map(), DO_SHIPPED_STATES)).toEqual(new Map([['so1', { warehouseId: LOAN, lentQty: 1 }]]));
   });
 
   test('no exit for a different item, a cancelled note, a note never on loan, a fully returned line, or no ON LOAN warehouse', () => {
@@ -160,9 +160,97 @@ describe('exit A: the DO for a loaned-and-sold SO line ships from ON LOAN', () =
       consignment_delivery_return_items: [],
       consignment_delivery_returns: [],
     }, []);
-    const out = await resolveDoLineWarehouses(sb, [{ id: 'd1', so_item_id: 'so1' }, { id: 'd2', so_item_id: 'so2' }], null, 1);
+    const out = await resolveDoLineWarehouses(sb, [{ id: 'd1', so_item_id: 'so1', qty: 1 }, { id: 'd2', so_item_id: 'so2', qty: 1 }], null, 1, 'do1');
     expect(out.get('d1')).toBe(LOAN);
     expect(out.get('d2')).toBe(KL);
+  });
+});
+
+describe('partial loan exit: a partly lent SO line splits (owner 2026-12-08)', () => {
+  const world = (extra: Record<string, Row[]> = {}): Record<string, Row[]> => ({
+    mfg_sales_order_items: [{ id: 'so1', warehouse_id: KL, item_code: 'MATT-A' }],
+    consignment_delivery_order_items: [{ id: 'l1', so_item_id: 'so1', item_code: 'MATT-A', qty: 1, consignment_delivery_order_id: 'cn1' }],
+    consignment_delivery_orders: [{ id: 'cn1', status: 'DISPATCHED', company_id: 1 }],
+    warehouses: [{ id: LOAN, company_id: 1, code: 'ON LOAN', type: 'loan' }, { id: KL, company_id: 1, code: 'KL WAREHOUSE', type: 'warehouse' }],
+    inventory_movements: [{ id: 'li', source_doc_id: 'cn1', warehouse_id: LOAN, movement_type: 'IN' }],
+    consignment_delivery_return_items: [],
+    consignment_delivery_returns: [],
+    delivery_order_items: [{ id: 'd1', delivery_order_id: 'do1', so_item_id: 'so1', item_code: 'MATT-A', qty: 3 }],
+    ...extra,
+  });
+  const failing = (tables: Record<string, Row[]>, table: string) => {
+    const sb = fakeSb(tables, []);
+    return { ...sb, from: (t: string) => (t === table
+      ? new Proxy({}, { get: (_x, p) => (p === 'then'
+        ? (f: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'boom' } }).then(f)
+        : () => failing(tables, table).from(t)) })
+      : sb.from(t)) };
+  };
+
+  test('a 3-unit DO line whose CN lent 1: 1 from ON LOAN, 2 from the SO warehouse', async () => {
+    const r = await resolveDoLineStock(fakeSb(world(), []), [{ id: 'd1', so_item_id: 'so1', qty: 3 }], null, 1, 'do1');
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.legs.get('d1')).toEqual([{ warehouseId: LOAN, qty: 1, fromLoan: true }, { warehouseId: KL, qty: 2, fromLoan: false }]);
+    expect(r.primary.get('d1')).toBe(KL);
+    const rack = ownWarehouseLegs(r.legs, [{ id: 'd1', qty: 3 }]);
+    expect(rack.items).toEqual([{ id: 'd1', qty: 2 }]);
+    expect(rack.lineWh.get('d1')).toBe(KL);
+  });
+
+  test('a fully lent line still ships all from ON LOAN', async () => {
+    const r = await resolveDoLineStock(fakeSb(world(), []), [{ id: 'd1', so_item_id: 'so1', qty: 1 }], null, 1, 'do1');
+    expect(r.ok && r.legs.get('d1')).toEqual([{ warehouseId: LOAN, qty: 1, fromLoan: true }]);
+    expect(r.ok && r.primary.get('d1')).toBe(LOAN);
+  });
+
+  test('the lent unit already left ON LOAN on an earlier DO: this DO ships all from its warehouse', async () => {
+    const tables = world({
+      delivery_order_items: [
+        { id: 'd0', delivery_order_id: 'do0', so_item_id: 'so1', item_code: 'MATT-A', qty: 1 },
+        { id: 'd1', delivery_order_id: 'do1', so_item_id: 'so1', item_code: 'MATT-A', qty: 2 },
+      ],
+      inventory_movements: [
+        { id: 'li', source_doc_id: 'cn1', warehouse_id: LOAN, movement_type: 'IN' },
+        { id: 'o0', source_doc_type: 'DO', source_doc_id: 'do0', warehouse_id: LOAN, movement_type: 'OUT', item_code: 'MATT-A', qty: 1 },
+      ],
+    });
+    const r = await resolveDoLineStock(fakeSb(tables, []), [{ id: 'd1', so_item_id: 'so1', qty: 2 }], null, 1, 'do1');
+    expect(r.ok && r.legs.get('d1')).toEqual([{ warehouseId: KL, qty: 2, fromLoan: false }]);
+  });
+
+  test('a loan read that fails fails the post: never a silent fall back to the SO warehouse', async () => {
+    for (const table of ['consignment_delivery_order_items', 'consignment_delivery_orders', 'consignment_delivery_return_items', 'delivery_order_items']) {
+      const sb = failing(world(), table);
+      const r = await resolveDoLineStock(sb, [{ id: 'd1', so_item_id: 'so1', qty: 3 }], null, 1, 'do1');
+      expect(r.ok, table).toBe(false);
+      if (!r.ok) expect(r.reason, table).toMatch(/on loan.*no stock was moved/);
+      await expect(resolveDoLineWarehouses(sb, [{ id: 'd1', so_item_id: 'so1', qty: 3 }], null, 1, 'do1'), table).rejects.toThrow(/on loan/);
+    }
+  });
+
+  test('splitDoLineLegs: two lines of one DO share what is left on loan in line order', () => {
+    const exits = new Map([['so1', { warehouseId: LOAN, lentQty: 2 }]]);
+    const legs = splitDoLineLegs([
+      { id: 'a', soItemId: 'so1', qty: 1, ownWarehouseId: KL },
+      { id: 'b', soItemId: 'so1', qty: 3, ownWarehouseId: KL },
+      { id: 'c', soItemId: null, qty: 2, ownWarehouseId: KL },
+    ], exits, new Map());
+    expect(legs.get('a')).toEqual([{ warehouseId: LOAN, qty: 1, fromLoan: true }]);
+    expect(legs.get('b')).toEqual([{ warehouseId: LOAN, qty: 1, fromLoan: true }, { warehouseId: KL, qty: 2, fromLoan: false }]);
+    expect(legs.get('c')).toEqual([{ warehouseId: KL, qty: 2, fromLoan: false }]);
+  });
+
+  test('loanTakenByOtherDos: net OUT of ON LOAN per DO, capped by each line, a reversed ship counts nothing', () => {
+    const taken = loanTakenByOtherDos(
+      [{ deliveryOrderId: 'x', soItemId: 'so1', itemCode: 'A', qty: 1 }, { deliveryOrderId: 'y', soItemId: 'so1', itemCode: 'A', qty: 2 }],
+      [
+        { deliveryOrderId: 'x', itemCode: 'A', movementType: 'OUT', qty: 1 },
+        { deliveryOrderId: 'y', itemCode: 'A', movementType: 'OUT', qty: 2 },
+        { deliveryOrderId: 'y', itemCode: 'A', movementType: 'IN', qty: 2 },
+      ],
+    );
+    expect(taken.get('so1')).toBe(1);
   });
 });
 
