@@ -1,17 +1,3 @@
-/* THE PHONE COULD NOT SWITCH COMPANY.
- *
- * The desktop top bar has had the CompanySwitcher since Phase 0c
- * (components/TopNavbar.tsx): an account granted more than one company picks
- * which one it is working in, and the pick persists + reloads so every request
- * carries the new X-Company-Id. The mobile app shipped WITHOUT it — an owner on
- * their phone was stuck in whichever company the backend defaulted to, with no
- * way to reach 2990 from HOUZS or back.
- *
- * MobileProfile now carries the same switcher, gated by the SAME rule as
- * desktop: hidden entirely until GET /api/companies returns more than one
- * company, and a switch confirms, persists via setActiveCompanyId, then hard-
- * reloads. All asserted here.
- */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,7 +54,6 @@ beforeEach(() => {
   reload.mockReset();
   storedId.current = null;
 
-  // Backend resolves HOUZS (id 1) for this request; the pick store is empty.
   apiGet.mockImplementation(async (path: string) => {
     if (path.startsWith("/api/companies"))
       return {
@@ -102,7 +87,7 @@ const wrap = () => {
   );
 };
 
-describe("MobileProfile — company switch", () => {
+describe("MobileProfile company switch", () => {
   it("hides the switcher when the account has only one company", async () => {
     apiGet.mockImplementation(async (path: string) => {
       if (path.startsWith("/api/companies"))
@@ -113,9 +98,7 @@ describe("MobileProfile — company switch", () => {
       return {};
     });
     wrap();
-    // Profile home has rendered …
     await screen.findByText("Personal details");
-    // … but with a single company there is no Company section to switch with.
     expect(screen.queryByText("Company")).toBeNull();
   });
 
@@ -123,16 +106,11 @@ describe("MobileProfile — company switch", () => {
     const user = userEvent.setup();
     wrap();
 
-    // The home row shows the backend-resolved active company (HOUZS).
     const row = await screen.findByText("Houzs Century");
-
-    // Into the sub-screen; both granted companies are listed.
     await user.click(row);
     const target = await screen.findByText("2990's Home");
-
     await user.click(target);
 
-    // Same switch contract as desktop: persist the new company, then reload.
     await waitFor(() => expect(setActive).toHaveBeenCalledWith(2));
     expect(clearHandoffs).toHaveBeenCalled();
     expect(allowUnload).toHaveBeenCalled();

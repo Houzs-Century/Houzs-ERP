@@ -121,8 +121,6 @@ import "./mobile.css";
 
 type Screen = "home" | "personal" | "notif" | "language" | "appearance" | "help" | "team" | "security" | "company";
 
-// Multi-company master (GET /api/companies) — same shape the desktop
-// TopNavbar CompanySwitcher consumes.
 type Company = { id: number; code: string; name: string };
 type CompaniesResponse = {
   companies: Company[];
@@ -239,11 +237,6 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
     [roster, user?.id],
   );
 
-  // Multi-company switcher — mirrors the desktop TopNavbar CompanySwitcher.
-  // GET /api/companies returns MORE THAN ONE company only when this account is
-  // granted several; single-company staff get one row and the switcher stays
-  // hidden (showCompanySwitch === false), exactly as on desktop. Hooks run
-  // unconditionally (before the sub-screen early returns) so hook order is stable.
   const companiesQ = useQuery({
     queryKey: ["mobile-profile-companies"],
     queryFn: () => api.get<CompaniesResponse>("/api/companies"),
@@ -256,9 +249,6 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
     getActiveCompanySnapshot,
   );
   const companies = companiesQ.data?.companies ?? [];
-  // Active = the stored pick when it's still a valid company, else the company
-  // the BACKEND resolved for this request. No positional companies[0] fallback:
-  // a wrong label is a silent misattribution (see desktop CompanySwitcher).
   const resolvedCompanyId = companiesQ.data?.activeCompanyId ?? null;
   const activeCompanyId =
     (storedCompanyId !== null && companies.some((c) => c.id === storedCompanyId) ? storedCompanyId : null) ??
@@ -374,9 +364,6 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
           <StatTile value={openCases.toLocaleString("en-US")} label="Open cases" />
         </div>
 
-        {/* Company switch — only when this account is granted more than one
-            company (owner: HOUZS + 2990). Hidden for single-company staff, same
-            rule as the desktop top-bar switcher. */}
         {showCompanySwitch && (
           <>
             <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "18px 2px 9px" }}>Company</div>
@@ -876,15 +863,6 @@ function AppearanceScreen({ onBack }: { onBack: () => void }) {
   );
 }
 
-// ── Company (multi-company switch) ──
-// The mobile counterpart of the desktop TopNavbar CompanySwitcher. Pick a
-// company you're granted; a switch is a tenant-context change, so we CONFIRM
-// (it reloads the app and drops unsaved edits), persist the pick, then hard-
-// reload — identical contract to desktop: clear transient SCM handoffs, write
-// the active company (this tab + the durable per-user default) BEFORE the
-// reload so the app re-boots under the new company and every request carries
-// the new X-Company-Id, then allow the one unload. Reached only when there is
-// more than one company (gated upstream by showCompanySwitch).
 function CompanyScreen({ onBack, companies, activeId }: {
   onBack: () => void;
   companies: Company[];
