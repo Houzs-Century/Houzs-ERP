@@ -378,3 +378,25 @@ export function assrLegOpen(
   }
   return !assrCaseClosed({ closed_at: a.closed_at, archived_at: null, stage, status: a.status });
 }
+
+/** A done pickup leg (actual pickup date set, e.g. typed on the case) that never
+ *  got a driver still takes a lorry / driver / helper from the board, so the crew
+ *  can be recorded after the fact. Dates stay locked; once a driver is on the
+ *  leg's run the leg locks again (owner 2026-12-09, option A). */
+export function assrPickupCrewBackfill(
+  a: { actual_pickup_at: string | null },
+  jobKind: AssrBoardLeg['jobKind'],
+  crewOrLorryOnly: boolean,
+  legHasDriver: boolean,
+): boolean {
+  return jobKind === 'customer_pickup' && Boolean(a.actual_pickup_at) && crewOrLorryOnly && !legHasDriver;
+}
+
+/** Status and clock-out of a run a backfill opens for a done pickup: completed on
+ *  the actual pickup day (a bare date reads as Malaysia midnight). Any other new
+ *  run starts PLANNED. An existing run's status is never touched (owner 2026-12-09). */
+export function newAssrRunStatus(backfillDoneAt: string | null): { status: 'PLANNED' | 'COMPLETED'; clock_out_at: string | null } {
+  const at = (backfillDoneAt ?? '').trim();
+  if (!at) return { status: 'PLANNED', clock_out_at: null };
+  return { status: 'COMPLETED', clock_out_at: /^\d{4}-\d{2}-\d{2}$/.test(at) ? `${at}T00:00:00+08:00` : at };
+}
