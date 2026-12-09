@@ -55,6 +55,21 @@ export function getSupabaseService(env: Env) {
   });
 }
 
+/** The service client for one signed-in request: every call carries the Houzs
+ *  user id as `x-houzs-user-id`, so database triggers can record who made a
+ *  change (scm.fn_crew_actor reads it via PostgREST's request.headers). */
+export function getSupabaseServiceAs(env: Env, actorUserId: number | null) {
+  const { url, serviceKey } = requireConfig(env);
+  return createClient(url, serviceKey, {
+    global: {
+      fetch: retryingFetch,
+      headers: actorUserId != null && Number.isFinite(actorUserId) ? { "x-houzs-user-id": String(actorUserId) } : {},
+    },
+    db: { schema: "scm" },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
 /** True when the Supabase REST keys are present (used to gate the SCM routes). */
 export function isSupabaseConfigured(env: Env): boolean {
   return Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);
