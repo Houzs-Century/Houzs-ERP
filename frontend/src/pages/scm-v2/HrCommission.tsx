@@ -64,7 +64,7 @@ export const HrCommission = () => {
   if (scheme === null) return <ListSkeleton />;
   if (scheme === 'pos2990') {
     return (
-      <LazySlot resetKey="hr-commission-2990" fallback={<ListSkeleton />}>
+      <LazySlot resetKey="hr-commission-pos" fallback={<ListSkeleton />}>
         <Pos2990Commission />
       </LazySlot>
     );

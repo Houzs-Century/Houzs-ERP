@@ -161,7 +161,7 @@ export const HrSettings = () => {
   if (scheme === null) return <ListSkeleton />;
   if (scheme === 'pos2990') {
     return (
-      <LazySlot resetKey="hr-settings-2990" fallback={<ListSkeleton />}>
+      <LazySlot resetKey="hr-settings-pos" fallback={<ListSkeleton />}>
         <Pos2990Settings />
       </LazySlot>
     );
