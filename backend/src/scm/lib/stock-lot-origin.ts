@@ -1,5 +1,6 @@
 import { chunkIn } from './paginate-all';
 import { scopeToCompanyId } from './companyScope';
+import { readCompanyLotConsumptions } from './company-lot-consumptions';
 import { docBatchKind } from './stock-source-doc';
 
 export type OriginLot = {
@@ -237,10 +238,8 @@ export async function loadLotOrigins(
       const transferIds = [...new Set(frontier.map((l) => l.source_doc_id as string))].filter((id) => !askedTransfers.has(id));
       if (transferIds.length === 0) break;
       transferIds.forEach((id) => askedTransfers.add(id));
-      const cons = await chunkIn<OriginConsumption>(transferIds, (batch, from, to) =>
-        scopeToCompanyId(sb.from('inventory_lot_consumptions').select('lot_id, qty_consumed, source_doc_id, item_code, variant_key'), companyId)
-          .eq('source_doc_type', 'STOCK_TRANSFER').in('source_doc_id', batch).order('id').range(from, to));
-      if (cons.error) break;
+      const cons = { data: await readCompanyLotConsumptions<OriginConsumption>(sb, companyId, 'lot_id, qty_consumed, source_doc_id, item_code, variant_key',
+        'source_doc_id', transferIds, (q) => q.eq('source_doc_type', 'STOCK_TRANSFER')) };
       for (const c of cons.data) {
         if (!c.source_doc_id) continue;
         const list = consumptionsByTransfer.get(c.source_doc_id) ?? [];

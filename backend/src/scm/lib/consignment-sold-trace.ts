@@ -1,6 +1,7 @@
 import { isConsignmentBatch, isConsignmentLotSource } from './inventory-movements';
 import { chunkIn, paginateAll } from './paginate-all';
 import { scopeToCompanyId } from './companyScope';
+import { readCompanyLotConsumptions } from './company-lot-consumptions';
 import { buildVariantSummary, type VariantAttrs } from '../shared';
 
 export type TraceLot = {
@@ -494,10 +495,13 @@ async function loadReturnsToSupplier(sb: Sb, companyId: number): Promise<Map<str
 export async function dosWithConsignmentUnits(sb: Sb, companyId: number, doIds: string[]): Promise<Set<string> | string> {
   const out = new Set<string>();
   if (doIds.length === 0) return out;
-  const cons = await chunkIn<{ lot_id: string; source_doc_id: string }>(doIds, (batch, from, to) =>
-    scopeToCompanyId(sb.from('inventory_lot_consumptions').select('lot_id, source_doc_id'), companyId)
-      .eq('source_doc_type', 'DO').in('source_doc_id', batch).order('id').range(from, to));
-  if (cons.error) return `the stock-out records: ${cons.error.message}`;
+  let consRows: Array<{ lot_id: string; source_doc_id: string }>;
+  try {
+    consRows = await readCompanyLotConsumptions(sb, companyId, 'lot_id, source_doc_id', 'source_doc_id', doIds, (q) => q.eq('source_doc_type', 'DO'));
+  } catch (e) {
+    return `the stock-out records: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  const cons = { data: consRows };
   const lotIds = [...new Set(cons.data.map((c) => c.lot_id))];
   const lots = await chunkIn<{ id: string; source_doc_type: string | null; source_doc_no: string | null; batch_no: string | null }>(lotIds, (batch, from, to) =>
     scopeToCompanyId(sb.from('inventory_lots').select('id, source_doc_type, source_doc_no, batch_no'), companyId)
@@ -522,11 +526,15 @@ export async function loadConsignmentSold(sb: Sb, companyId: number): Promise<Tr
   if (lotsR.truncated) return { ok: false, reason: 'the stock lot read hit the page cap' };
   const lots = (lotsR.data ?? []).filter((l) => isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no));
 
-  const consR = await chunkIn<TraceConsumption>(lots.map((l) => l.id), (batch, from, to) =>
-    scopeToCompanyId(sb.from('inventory_lot_consumptions')
-      .select('lot_id, qty_consumed, source_doc_type, source_doc_id, item_code, variant_key, consumed_at'), companyId)
-      .in('source_doc_type', ['DO', 'STOCK_TRANSFER']).in('lot_id', batch).order('id').range(from, to));
-  if (consR.error) return { ok: false, reason: `the stock-out records: ${consR.error.message}` };
+  let consData: TraceConsumption[];
+  try {
+    consData = await readCompanyLotConsumptions<TraceConsumption>(sb, companyId,
+      'lot_id, qty_consumed, source_doc_type, source_doc_id, item_code, variant_key, consumed_at', 'lot_id', lots.map((l) => l.id),
+      (q) => q.in('source_doc_type', ['DO', 'STOCK_TRANSFER']));
+  } catch (e) {
+    return { ok: false, reason: `the stock-out records: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  const consR = { data: consData };
 
   const rcv = await loadReceives(sb, companyId);
   if (typeof rcv === 'string') return { ok: false, reason: rcv };
@@ -540,11 +548,13 @@ export async function loadConsignmentSold(sb: Sb, companyId: number): Promise<Tr
   if (movesR.error) return { ok: false, reason: `the delivery order stock-outs: ${movesR.error.message}` };
   if (movesR.truncated) return { ok: false, reason: 'the delivery order stock-out read hit the page cap' };
   const moveDoIds = [...new Set((movesR.data ?? []).map((m) => m.source_doc_id).filter(Boolean))];
-  const moveConsR = await chunkIn<{ source_doc_id: string; item_code: string }>(moveDoIds, (batch, from, to) =>
-    scopeToCompanyId(sb.from('inventory_lot_consumptions').select('source_doc_id, item_code'), companyId)
-      .eq('source_doc_type', 'DO').in('source_doc_id', batch).order('id').range(from, to));
-  if (moveConsR.error) return { ok: false, reason: `the stock-out records of those delivery orders: ${moveConsR.error.message}` };
-  const consumedDoItem = new Set(moveConsR.data.map((c) => `${c.source_doc_id}|${c.item_code}`));
+  let moveCons: Array<{ lot_id: string; source_doc_id: string; item_code: string }>;
+  try {
+    moveCons = await readCompanyLotConsumptions(sb, companyId, 'lot_id, source_doc_id, item_code', 'source_doc_id', moveDoIds, (q) => q.eq('source_doc_type', 'DO'));
+  } catch (e) {
+    return { ok: false, reason: `the stock-out records of those delivery orders: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  const consumedDoItem = new Set(moveCons.map((c) => `${c.source_doc_id}|${c.item_code}`));
   const doOutMovements = (movesR.data ?? []).filter((m) => !consumedDoItem.has(`${m.source_doc_id}|${m.item_code}`));
 
   const doIds = [...new Set([

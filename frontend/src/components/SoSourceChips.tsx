@@ -29,7 +29,7 @@ import { cn, formatDate } from "../lib/utils";
 import { PO_CELL_MAX, poCellChips, type SoPoChipRow } from "../lib/soPoChips";
 import { soLineChains, type SourceChain } from "../lib/sourceChain";
 import { SourceChainChips } from "./SourceChainChips";
-import { BOUGHT_FOR_NOT_USED, boundPoNotUsed, isPlaceChip, placeChipText, placeChipTitle, type ReadySourceChip } from "../lib/soLineSource";
+import { BOUGHT_FOR_NOT_USED, boundPoNotUsed, deliveredSource, isPlaceChip, placeChipText, placeChipTitle, type ReadySourceChip } from "../lib/soLineSource";
 
 export type { ReadySourceChip } from "../lib/soLineSource";
 
@@ -197,6 +197,25 @@ export function SoSourceChips({
      PO is what THIS order raised for the line. The shipped-batch trace — the PO
      whose FIFO lot the goods physically came out of, which on shared stock can be
      ANOTHER order's PO — stays on the DO / SI surfaces, not here. */
+  const delivered = deliveredSource(line);
+  if (delivered) {
+    return (
+      <span className="flex min-w-0 flex-wrap items-center gap-1" data-testid="so-source-delivered">
+        <SourceChainChips pos={[]} chains={delivered.chains} />
+        {delivered.notUsedPos.map((po) => (
+          <span
+            key={`b-${po}`}
+            data-testid="so-source-bought-not-used"
+            title={`${sourcePoTitle(po)} This order's purchase order for this line. The Delivery Order took other goods, so this PO did not supply it.`}
+            className={cn(boughtNotUsedBase, "inline-flex flex-col")}
+          >
+            {po}
+            <span className="text-[10px] font-normal">{BOUGHT_FOR_NOT_USED}</span>
+          </span>
+        ))}
+      </span>
+    );
+  }
   const boundPos = line.bound_source_pos ?? [];
   const fullyShipped = (line.delivered_qty ?? 0) > 0 && (line.remaining_qty ?? null) === 0;
   const noPoShipped = soLineChains(line.source_chains, { bound: true, fullyShipped, readyCount: 0 });
