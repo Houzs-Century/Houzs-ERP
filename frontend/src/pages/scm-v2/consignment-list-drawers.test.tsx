@@ -74,13 +74,14 @@ describe('consignment list quick-view drawers', () => {
           created_at: '', created_by: '', updated_at: '',
           supplier: { id: 's1', code: 'SUP01', name: 'ACME BEDDING' },
         } as PoHeaderRow}
-        onClose={noop} onOpenFull={noop} onEdit={noop} onReceive={noop} onCancel={noop}
+        onClose={noop} onOpenFull={noop} onEdit={noop} onPrint={noop} onReceive={noop} onCancel={noop}
       />,
     );
     expect(screen.getByText('HC-PCO-001')).toBeTruthy();
     expect(screen.getAllByText('ACME BEDDING').length).toBeGreaterThan(0);
     expect(screen.getByText('BF-010')).toBeTruthy();
     expect(screen.getByText('Receive Goods')).toBeTruthy();
+    expect(screen.getByText('Print')).toBeTruthy();
   });
 
   it('Purchase Consignment Receive: header, source order, line, Transfer to PI and to Return when posted', () => {
@@ -99,7 +100,8 @@ describe('consignment list quick-view drawers', () => {
     expect(screen.getByText('HC-PCR-001')).toBeTruthy();
     expect(screen.getByText('HC-PCO-001')).toBeTruthy();
     expect(screen.getByText('SF-020')).toBeTruthy();
-    expect(screen.getByText('Transfer to Purchase Consignment Return')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Transfer to Purchase Consignment Return' }).textContent).toContain('Transfer to Return');
+    expect(screen.getByTestId('pcr-drawer-transfers').className).not.toContain('flex-wrap');
     fireEvent.click(screen.getByText('Transfer to Purchase Invoice'));
     expect(toPi).toHaveBeenCalledTimes(1);
   });

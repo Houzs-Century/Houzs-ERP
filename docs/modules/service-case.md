@@ -123,6 +123,26 @@ follows the new SLA at once.
   sync. `GET /api/delivery-sheet/assr-legs` is the own-team-gated feed
   (`delivery-sheet-assr-feed.ts`); the Delivery Planning board is deliberately
   NOT gated (it shows every dated leg), so board and sheet differ on purpose.
+- **Repeated board trips (多次 pickup / inspection / delivery, owner
+  2026-12-08)**: each of the three customer-facing legs may run more than once
+  and shows as its own numbered board row. Trip 1 stays in the `assr_cases`
+  columns (sheet / WhatsApp / case form / POD unchanged, no backfill); trips
+  2..N are rows in `public.assr_case_legs` (`seq` minted MAX(seq)+1 per
+  `assr_id`+`leg_type`), reshaped onto the board row shape by `synthExtraLegCase`
+  so the ONE existing leg builder renders them. All SQL + helpers live in
+  `scm/lib/assr-extra-legs.ts`. Leg key: trip 1 is the bare `jobKind`, an extra
+  trip is `jobKind#seq` (`formatLegKey` / `parseLegKey`) — so every existing crew
+  job / POD / sheet row is untouched; the board row key (`so_doc_no`) and
+  `rowIdOf` append the same `#seq`, and crew identity uses `assrSeqOf` / `jobRefOf`
+  (`vendor/scm/lib/delivery-job.ts`, shared desktop + mobile). Reads are
+  company-scoped once (`assrCompanySql`, never re-derived); every write keys a
+  SINGLE row by `(id, assr_id)` so a sibling trip is never touched. Add a trip
+  via `POST /api/scm/delivery-planning/assr/:id/legs` on the BOARD router (not
+  `/api/assr`): the board has already proved company scope, same reason as the
+  crew "Delivered with issue" case. An extra trip's POD / board-mark stamps only
+  its `assr_case_legs.actual_date` and NEVER moves the case stage or closes it —
+  trip 1 alone drives the 7-stage pipeline. Only these three legs repeat;
+  supplier trips keep their own Supplier Returns rounds.
 - **Customer address** is in the SO's shape (owner 2026-11-17): lines `addr1..addr4` on `assr_cases` + Postcode / City / State in `assr_case_address` (1:1, same 100-column reason as the QC notes; `services/assrCaseAddress.ts`). Create and every SO No. change fill the whole block from the SO (`services/assrSoContext.ts`: ERP order = street lines + its postcode / city / state; AutoCount mirror = its four lines, postcode / state lifted out of them) unless the PATCH sent any part of it. Edited with the SO form's cascade (`components/assr/CaseAddressFields.tsx`, desktop and phone): two lines only, line 2 showing what `addr3` / `addr4` still hold (`shared/address-two-lines.ts`); `scripts/fold-address-lines.mjs` folds them into postcode / city / state / line 2. Every reader prints through `scm/shared/assr-case-address.ts` (frontend twin byte-identical), which never names a postcode / city / state the lines already hold. Delivery Planning / HR trips / the delivery sheet prefer the case's own postcode / state, then its lines, then the linked SO. `location` (the branch) is NOT derived from State.
 - **Pickup tracking** on Pickup / Return (HC-0129): `pickup_status` (pending / scheduled / completed), `actual_pickup_at`, `pickup_pic` and `item_location` (both typed text, max 120; old location codes customer / warehouse / supplier still display as labels). The Scheduled Pickup Date (ETA) is `customer_pickup_at`, not a new column. Rules live in `scm/shared/assr-pickup-tracking.ts` (frontend copy byte-identical). The step shows numbered sections: 1 Pickup Details, 2 Item Tracking (`components/assr/PickupTrackingFields.tsx`), 3 Supplier Service / Return (one tab per trip, current open; `expected_return_at` is the supplier's ETA, not mirrored to the case), 4 Handover Documents. Mobile mirrors it in `MobileServiceCase.tsx` + `MobileFactoryTrips.tsx`.
 - **Pending Item Ready** shows 4 sections (`components/assr/ItemReadyFields.tsx`, phone `mobile/MobileItemReady.tsx`): 1 supplier DOs (`assr_return_dos`, several per case, `/api/assr/:id/return-dos`; a DO's received date fills the current trip's `returned_at` only while it is empty), 2 QC inspection (`qc_inspected_at`, `qc_by` typed text, `qc_findings`, stored 1:1 in `assr_case_qc_notes` via `services/assrQcNotes.ts`, not on `assr_cases`, same 100-column reason as the verification notes; QC Result is the current trip's `qc_result`; Action Required is `inspection_result`), 3 current trip read-only, 4 QC report attachments.

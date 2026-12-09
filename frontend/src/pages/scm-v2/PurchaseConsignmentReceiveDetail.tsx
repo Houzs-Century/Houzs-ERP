@@ -61,7 +61,7 @@ import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import styles from './SalesOrderDetail.module.css';
 import { ConsignmentSoldSection } from './ConsignmentSoldSection';
-import { chipsText, soldSummaryBy, usePcDocSold } from '../../vendor/scm/lib/consignment-sold-queries';
+import { assignedText, chipsText, soldSummaryBy, usePcDocSold, usePcReceiveAssigned } from '../../vendor/scm/lib/consignment-sold-queries';
 import { convertToLink, transferToLabel } from '../../lib/convertScope';
 import { DetailLoadFailure } from './DetailLoadFailure';
 import { PageHeader } from '../../components/Layout';
@@ -139,6 +139,8 @@ export const PurchaseConsignmentReceiveDetail = () => {
   const { id } = useParams<{ id: string }>();
   const soldQ = usePcDocSold('receive', id ?? null);
   const soldByLine = soldSummaryBy(soldQ.data?.soldTo ?? [], (r) => r.receiveItemId);
+  const assignedQ = usePcReceiveAssigned(id ?? null);
+  const assignedByLine = (lineId: string) => (assignedQ.data?.assigned ?? []).filter((a) => a.receiveItemId === lineId);
   const navigate = useNavigate();
   const detail = usePurchaseConsignmentReceiveDetail(id ?? null);
   const updateHeader = useUpdatePurchaseConsignmentReceiveHeader();
@@ -443,7 +445,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
               qtyColumn<GrnItemRow>('qty', 'Received', (it) => it.qty_received),
               qtyColumn<GrnItemRow>('sold', 'Sold', (it) => soldByLine.get(it.id)?.sold ?? 0),
               qtyColumn<GrnItemRow>('to_bill', 'To Bill', (it) => soldByLine.get(it.id)?.toBill ?? 0),
-              textColumn<GrnItemRow>('sold_to', 'Sold To', (it) => chipsText(soldByLine.get(it.id)?.soldTo ?? []) || '—', { width: '160px' }),
+              textColumn<GrnItemRow>('sold_to', 'Sold To', (it) => chipsText(soldByLine.get(it.id)?.soldTo ?? []) || assignedText(assignedByLine(it.id)) || '—', { width: '180px' }),
               textColumn<GrnItemRow>('sold_date', 'Sold Date', (it) => chipsText((soldByLine.get(it.id)?.soldDates ?? []).map((d) => fmtDateOrDash(d)), 1) || '—', { width: '120px' }),
               moneyColumn<GrnItemRow>('unit', 'Unit', (it) => it.unit_price_sen, (sen) => fmtRm(sen, grn.currency)),
               moneyColumn<GrnItemRow>('disc', 'Disc', (it) => it.discount_sen, (sen) => fmtRm(sen, grn.currency), { dashWhenZero: true }),

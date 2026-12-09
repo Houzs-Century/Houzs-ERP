@@ -43,6 +43,7 @@ import {
   type SoChainRow, type DoChainRow, type SiChainRow, type DrChainRow,
   type PoChainRow, type GrnChainRow, type PiChainRow, type PrChainRow,
   pcReceivePrintChain, type PcrChainRow,
+  pcOrderPrintChain, type PcoChainRow,
 } from "../../lib/printChain";
 import { transferToLabel, type TransferDoc } from "../../lib/convertScope";
 import { soOffersTransferToDo, CONVERT_TO_DO_DRAFT_LABEL } from "../../lib/so-transfer-to-do";
@@ -403,31 +404,49 @@ export function deliveryOrderRowMenu<R extends StatusRow & DoChainRow>(h: {
   };
 }
 
-export function purchaseOrderRowMenu<R extends StatusRow & PoChainRow>(h: {
+type OrderMenuHandlers<R> = {
   open: (r: R) => void;
   edit: (r: R) => void;
-  /* HC-0149: a new PO seeded from this one; any status. */
+  /* HC-0149: a new order seeded from this one; any status. */
   copyAsNew: (r: R) => void;
   print: (t: PrintTarget) => void;
-  transferToGrn: (r: R) => void;
-  setHold: (r: R, onHold: boolean) => void;
+  transferToReceipt: (r: R) => void;
+  setHold: ((r: R, onHold: boolean) => void) | null;
   cancel: (r: R) => void;
   canReceive: (r: R) => boolean;
   canCancel: (r: R) => boolean;
   /** A DRAFT still cancels directly; a live PO is cancelled by REQUEST (owner 2026-09-08). */
   isDraft: (r: R) => boolean;
-}): (r: R) => RowMenuItem[] {
+};
+
+function orderRowMenu<R extends StatusRow>(
+  doc: { chain: (r: R) => PrintChain; receiptDoc: TransferDoc; cancelLabel: (draft: boolean) => string },
+  h: OrderMenuHandlers<R>,
+): (r: R) => RowMenuItem[] {
   return (r) => buildRowMenu(
     [
       { label: "Open", onClick: () => h.open(r) },
       { label: "Edit", onClick: () => h.edit(r) },
       { label: "Copy as new", onClick: () => h.copyAsNew(r) },
-      ...printEntries(purchaseOrderPrintChain(r), { print: h.print, open: () => h.open(r) }),
+      ...printEntries(doc.chain(r), { print: h.print, open: () => h.open(r) }),
     ],
-    [h.canReceive(r) && { label: transferToLabel("grn"), onClick: () => h.transferToGrn(r) }],
-    holdEntries(r, h.setHold),
-    [h.canCancel(r) && dangerItem(h.isDraft(r) ? "Cancel Purchase Order" : "Request cancellation", () => h.cancel(r))],
+    [h.canReceive(r) && { label: transferToLabel(doc.receiptDoc), onClick: () => h.transferToReceipt(r) }],
+    h.setHold ? holdEntries(r, h.setHold) : [],
+    [h.canCancel(r) && dangerItem(doc.cancelLabel(h.isDraft(r)), () => h.cancel(r))],
   );
+}
+
+export function purchaseOrderRowMenu<R extends StatusRow & PoChainRow>(
+  h: Omit<OrderMenuHandlers<R>, "transferToReceipt" | "setHold"> & { transferToGrn: (r: R) => void; setHold: (r: R, onHold: boolean) => void },
+): (r: R) => RowMenuItem[] {
+  return orderRowMenu<R>(
+    { chain: purchaseOrderPrintChain, receiptDoc: "grn", cancelLabel: (draft) => (draft ? "Cancel Purchase Order" : "Request cancellation") },
+    { ...h, transferToReceipt: h.transferToGrn },
+  );
+}
+
+export function pcOrderRowMenu<R extends StatusRow & PcoChainRow>(h: OrderMenuHandlers<R>): (r: R) => RowMenuItem[] {
+  return orderRowMenu<R>({ chain: pcOrderPrintChain, receiptDoc: "pcr", cancelLabel: () => "Cancel Purchase Consignment Order" }, h);
 }
 
 type ReceiptMenuHandlers<R> = {

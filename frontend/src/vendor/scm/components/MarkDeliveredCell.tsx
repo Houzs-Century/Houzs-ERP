@@ -8,6 +8,7 @@
    Its own module (not inline in DeliveryPlanningBoard.tsx) to keep that file under
    its size ceiling. */
 import type { PlanningOrder, useScheduleDelivery } from '../lib/delivery-planning-queries';
+import { assrSeqOf } from '../lib/delivery-job';
 
 export type MarkDeliveredSchedule = ReturnType<typeof useScheduleDelivery>['mutate'];
 
@@ -21,7 +22,7 @@ export function MarkDeliveredCell({ order, onSchedule }: { order: PlanningOrder;
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onChange={(e) => onSchedule({
-        type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind,
+        type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, assrSeq: assrSeqOf(order.so_doc_no),
         assrLegStatus: e.target.value as 'delivered' | 'cancelled' | 'pending',
       })}
       style={{ width: '100%', fontSize: 12, padding: '3px 6px', border: '1px solid var(--line, #d1d5db)', borderRadius: 6, background: 'var(--c-paper, var(--hz-c-surface))', color: 'var(--c-ink, #30332b)' }}

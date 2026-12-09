@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { MrpResponse, MrpSku } from '../../vendor/scm/lib/mrp-queries';
+import type { TransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
 
 const SUPPLIER = { supplierId: 'sup-1', code: '400-M001', name: 'MATTRESS CO', isMain: true };
 
@@ -18,12 +19,13 @@ const sku: MrpSku = {
 };
 
 let mrpData: MrpResponse;
+let transferData: TransferSuggestions = { enabled: false, skus: [], sofaSets: [] };
 const createMutate = vi.fn();
 const regenerateMutate = vi.fn();
 const refetch = vi.fn();
 
 vi.mock('../../vendor/scm/lib/mrp-transfer-queries', () => ({
-  useMrpTransferSuggestions: () => ({ data: { enabled: false, skus: [], sofaSets: [] } }),
+  useMrpTransferSuggestions: () => ({ data: transferData, refetch: () => undefined }),
   useApproveMrpTransfers: () => ({ mutate: () => undefined, isPending: false }),
 }));
 vi.mock('../../vendor/scm/lib/mrp-queries', async (importOriginal) => ({
@@ -70,7 +72,7 @@ const staleError = () => Object.assign(new Error('Some of these lines changed.')
   body: JSON.stringify({ error: 'mrp_plan_stale', soItemIds: ['si-1'] }),
 });
 
-beforeEach(() => { createMutate.mockReset(); regenerateMutate.mockReset(); refetch.mockReset(); });
+beforeEach(() => { createMutate.mockReset(); regenerateMutate.mockReset(); refetch.mockReset(); transferData = { enabled: false, skus: [], sofaSets: [] }; });
 
 describe('MRP Proceed PO and a stale plan', () => {
   test('sends the computedAt of the plan on screen', () => {
@@ -101,5 +103,65 @@ describe('MRP Proceed PO and a stale plan', () => {
     act(() => handlers.onError(staleError()));
     expect(regenerateMutate).not.toHaveBeenCalled();
     expect(refetch).toHaveBeenCalled();
+  });
+});
+
+const openMattress = () => {
+  render(<MemoryRouter><Mrp /></MemoryRouter>);
+  const tab = screen.queryByRole('tab', { name: /Mattress/i }) ?? screen.queryByRole('button', { name: /^Mattress/i });
+  if (tab) fireEvent.click(tab);
+};
+
+describe('one Refresh button', () => {
+  test('a stored plan: Refresh recomputes it, then reloads it; there is no separate Regenerate', () => {
+    mrpData = base(true);
+    openMattress();
+    expect(screen.queryByRole('button', { name: /Regenerate/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh$/ }));
+    expect(regenerateMutate).toHaveBeenCalledTimes(1);
+    const [, opts] = regenerateMutate.mock.calls[0]! as [unknown, { onSettled: () => void }];
+    opts.onSettled();
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/as of/)).toBeTruthy();
+  });
+  test('a live plan: Refresh only reloads', () => {
+    mrpData = base(false);
+    openMattress();
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh$/ }));
+    expect(regenerateMutate).not.toHaveBeenCalled();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('transfer advice in the row itself', () => {
+  const other: MrpSku = { ...sku, itemCode: 'MAT-K', description: 'King mattress', lines: [{ ...sku.lines[0]!, soItemId: 'si-2', soDocNo: 'SO-T-002' }] };
+  test('a row with a suggestion shows the chip; a row without shows none', () => {
+    mrpData = { ...base(true), skus: [sku, other] };
+    transferData = {
+      enabled: true, sofaSets: [],
+      skus: [{
+        id: 'sku|W1|MAT-Q|', kind: 'sku', toWarehouseId: 'W1', toWarehouseCode: 'KL', toWarehouseName: 'KL WAREHOUSE',
+        itemCode: 'MAT-Q', variantKey: '', description: 'Queen mattress', variantLabel: null, shortage: 2, suggestedQty: 2,
+        lines: [{ soItemId: 'si-1', soDocNo: 'SO-T-001', deliveryDate: '2026-12-01', shortageQty: 2 }],
+        sources: [{ warehouseId: 'PG', warehouseCode: 'PG WAREHOUSE', warehouseName: 'PENANG', kind: 'warehouse', onHand: 2, neededThere: 0, free: 2, dead: 2, buffer: 0, suggestedQty: 2, heldFor: [], stock: [] }],
+      }],
+    };
+    openMattress();
+    const chips = screen.getAllByTestId('transfer-advice').map((c) => c.textContent);
+    expect(chips).toEqual(['Transfer 2 from PG WAREHOUSE (Dead 2)']);
+  });
+  test('display-only stock, hidden by Warehouse only, still shows a chip on the row', () => {
+    mrpData = { ...base(true), skus: [sku] };
+    transferData = {
+      enabled: true, sofaSets: [],
+      skus: [{
+        id: 'sku|W1|MAT-Q|', kind: 'sku', toWarehouseId: 'W1', toWarehouseCode: 'KL', toWarehouseName: 'KL WAREHOUSE',
+        itemCode: 'MAT-Q', variantKey: '', description: 'Queen mattress', variantLabel: null, shortage: 2, suggestedQty: 2,
+        lines: [{ soItemId: 'si-1', soDocNo: 'SO-T-001', deliveryDate: '2026-12-01', shortageQty: 2 }],
+        sources: [{ warehouseId: 'PGD', warehouseCode: 'PG DISPLAY', warehouseName: 'PENANG DISPLAY', kind: 'display', onHand: 2, neededThere: 0, free: 2, dead: 0, buffer: 0, suggestedQty: 2, heldFor: [], stock: [] }],
+      }],
+    };
+    openMattress();
+    expect(screen.getAllByTestId('transfer-advice').map((c) => c.textContent)).toEqual(['Display stock: 2 at PG DISPLAY (All locations)']);
   });
 });

@@ -94,6 +94,23 @@ export const usePcDocSold = (kind: 'order' | 'receive', id: string | null) => us
   retry: retryUnlessClientError,
 });
 
+export type PcReceiveAssignment = { receiveItemId: string; soDocNo: string; soItemId: string; qty: number };
+
+/** The sales orders a receive's goods would go to if their DOs posted now (the SO line Source rule). */
+export const usePcReceiveAssigned = (id: string | null) => useQuery({
+  queryKey: ['consignment-sold', 'assigned', id],
+  queryFn: () => authedFetch<{ assigned: PcReceiveAssignment[] }>(`/purchase-consignment-receives/${id}/assigned`),
+  enabled: Boolean(id),
+  staleTime: 60_000,
+  retry: retryUnlessClientError,
+});
+
+/** "Assigned to SO-2612-005": what the Sold To cell says before the DO posts. */
+export function assignedText(rows: readonly PcReceiveAssignment[]): string {
+  const docs = [...new Set(rows.map((r) => r.soDocNo))].sort();
+  return docs.length > 0 ? `Assigned to ${docs.join(', ')}` : '';
+}
+
 export const useConsignmentSource = (kind: 'do' | 'so', id: string | null) => useQuery({
   queryKey: ['consignment-sold', 'source', kind, id],
   queryFn: () => authedFetch<{ lines: ConsignmentSourceLine[] }>(

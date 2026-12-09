@@ -22,10 +22,16 @@ describe('outstandingPcReceiveItems', () => {
   it('lists a line with sold units not billed yet; To Bill is that quantity', () => {
     expect(out([line()])[0]).toMatchObject({ receiveNumber: '2990-PCR-2611-001', supplierName: 'Supplier One', unitPriceSen: 120000, toBill: 1, billable: 3 });
   });
-  it('drops an unsold line, a fully billed line and a cancelled receive', () => {
-    expect(out([line({ sold: 0, toBill: 0 })])).toHaveLength(0);
-    expect(out([line({ billed: 1, billable: 2, toBill: 0 })])).toHaveLength(0);
+  it('lists an unsold line and a fully billed line with To Bill 0, for the picker to grey', () => {
+    expect(out([line({ sold: 0, toBill: 0 })])[0]).toMatchObject({ sold: 0, toBill: 0 });
+    expect(out([line({ billed: 1, billable: 2, toBill: 0 })])[0]).toMatchObject({ billed: 1, toBill: 0 });
+  });
+  it('drops a cancelled receive and a line returned to the supplier in full', () => {
     expect(out([line()], [{ ...RCV, status: 'CANCELLED' }])).toHaveLength(0);
+    expect(out([line({ returnedToSupplier: 3, withUs: 0, toBill: 0, billable: 0 })])).toHaveLength(0);
+  });
+  it('an unsold line listed for display can still not be billed', () => {
+    expect(planPcReceivePi(out([line({ sold: 0, toBill: 0 })]), [{ receiveItemId: 'ri-1', qty: 1 }])).toMatchObject({ ok: false, body: { error: 'nothing_to_bill' } });
   });
 });
 

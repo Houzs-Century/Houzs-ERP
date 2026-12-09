@@ -179,7 +179,7 @@ export type SoLineCoverage = {
   stock_state: 'stock' | 'po' | 'shortage' | null;
   coverage_po: string | null;
   coverage_eta: string | null;
-  ready_source_pos: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment' }>;
+  ready_source_pos: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment' | 'consignment' | 'stock'; warehouse?: string | null }>;
   stock_status_effective: string | null;
   non_selling_warehouse?: NonSellingWarehouseNote | null;
   awaiting_processing_date?: boolean;

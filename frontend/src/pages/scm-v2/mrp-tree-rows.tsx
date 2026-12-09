@@ -17,6 +17,7 @@ export interface MrpLineControls {
   onSetLinesSelected: (ids: string[], on: boolean) => void;
   lineSupplier: Partial<Record<string, string>>;
   onLineSupplierChange: (soItemId: string, supplierId: string) => void;
+  lineAdvice: (soItemId: string) => ReactNode;
 }
 
 export interface MrpTreeOptions extends MrpLineControls {
@@ -170,6 +171,8 @@ function headerFactCells(line: MrpLine, facts: VaryingHeaderFacts): Cells {
 
 function orderLineRow(sku: MrpSku, line: MrpLine, index: number, description: ReactNode, facts: VaryingHeaderFacts, controls: MrpLineControls): DataTableChildRow {
   const isShort = isShortageLine(line);
+  const advice = line.soItemId ? controls.lineAdvice(line.soItemId) : null;
+  const base = line.remark ? <span>{description}{description ? ' ' : null}<span className={styles.variantTag}>{line.remark}</span></span> : description;
   return {
     key: `${rowKey(sku)}|${line.soItemId || line.soDocNo}|${index}`,
     className: isShort ? styles.childShort : undefined,
@@ -182,7 +185,7 @@ function orderLineRow(sku: MrpSku, line: MrpLine, index: number, description: Re
           aria-label={`Select ${sku.variantLabel ?? sku.itemCode} on ${line.soDocNo} to order`}
         />
       ) : null,
-      description: line.remark ? <span>{description}{description ? ' ' : null}<span className={styles.variantTag}>{line.remark}</span></span> : description,
+      description: advice ? <span className="flex flex-col items-center">{base}{advice}</span> : base,
       qtyNeeded: line.qty,
       processingDate: fmtDate(line.processingDate),
       deliveryDate: <DeliveryDate iso={line.deliveryDate} />,
