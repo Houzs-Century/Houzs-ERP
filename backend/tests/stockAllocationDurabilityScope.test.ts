@@ -129,7 +129,7 @@ const LEDGER: Array<{
      stock. It also writes a queue row first, but outside any transaction, so it
      is a REPAIR REQUEST for the cron and is counted as deferred, not durable. */
   { module: 'routes/mfg-sales-orders.ts', source: mfgSalesOrders, inline: 1, durable: 3, deferred: 6, afterSave: 2 },
-  { module: 'routes/purchase-consignment-receives.ts', source: purchaseConsignmentReceives, inline: 0, durable: 0, deferred: 0, afterSave: 1 },
+  { module: 'routes/purchase-consignment-receives.ts', source: purchaseConsignmentReceives, inline: 0, durable: 1, deferred: 0, afterSave: 1 },
   { module: 'routes/purchase-consignment-returns.ts', source: purchaseConsignmentReturns, inline: 0, durable: 0, deferred: 0, afterSave: 1 },
   { module: 'routes/purchase-returns.ts', source: purchaseReturns, inline: 0, durable: 0, deferred: 0, afterSave: 3 },
   /* 2026-11-22 (port of Conts D16): every best-effort trigger answers the save
@@ -156,12 +156,12 @@ describe('durable allocation coverage is stated honestly', () => {
     });
   }
 
-  test('the totals match the documented scope: 6 durable of 41 triggers', () => {
+  test('the totals match the documented scope: 7 durable of 42 triggers', () => {
     const durable = LEDGER.reduce((sum, entry) => sum + entry.durable, 0);
     const inline = LEDGER.reduce((sum, entry) => sum + entry.inline, 0);
     const deferred = LEDGER.reduce((sum, entry) => sum + entry.deferred, 0);
     const afterSave = LEDGER.reduce((sum, entry) => sum + entry.afterSave, 0);
-    expect(durable).toBe(6);
+    expect(durable).toBe(7);
     expect(inline).toBe(1);
     expect(deferred).toBe(6);
     expect(afterSave).toBe(28);
@@ -171,9 +171,10 @@ describe('durable allocation coverage is stated honestly', () => {
        (2026-10-07) added one inline trigger: 33 best-effort, 39 in all. The SO
        hold / release (2026-11-10) added one deferred trigger: 34 and 40.
        2026-11-22: 27 inline moved to after-save, and the DO revert (always a
-       trigger, never listed) joined: 1 inline + 6 deferred + 28 after save. */
+       trigger, never listed) joined: 1 inline + 6 deferred + 28 after save.
+       2026-12-09: the PC Receive from-PCO append (PR #6435) added one durable trigger. */
     expect(inline + deferred + afterSave).toBe(35);
-    expect(durable + inline + deferred + afterSave).toBe(41);
+    expect(durable + inline + deferred + afterSave).toBe(42);
   });
 
   test('the code says out loud that the other triggers are still best-effort', () => {
