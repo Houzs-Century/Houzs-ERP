@@ -22,7 +22,13 @@ export type SearchHitType =
   | "credit_note"
   | "receipt"
   | "delivery_return"
-  | "payment_voucher";
+  | "payment_voucher"
+  | "pc_order"
+  | "pc_receive"
+  | "pc_return"
+  | "consignment_order"
+  | "consignment_note"
+  | "consignment_return";
 
 export interface SearchHit {
   type: SearchHitType;
@@ -113,6 +119,12 @@ const DEGRADED_LABEL: Record<SearchHitType, string> = {
   receipt: "Receipts",
   delivery_return: "Delivery Returns",
   payment_voucher: "Payment Vouchers",
+  pc_order: "PC Orders",
+  pc_receive: "PC Receives",
+  pc_return: "PC Returns",
+  consignment_order: "Consignment Orders",
+  consignment_note: "Consignment Notes",
+  consignment_return: "Consignment Returns",
 };
 
 /**

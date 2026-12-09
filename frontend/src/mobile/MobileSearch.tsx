@@ -66,6 +66,12 @@ const TYPE_LABEL: Record<SearchHitType, string> = {
   receipt: "Receipts",
   payment_voucher: "Payment Vouchers",
   delivery_return: "Delivery Returns",
+  pc_order: "PC Orders",
+  pc_receive: "PC Receives",
+  pc_return: "PC Returns",
+  consignment_order: "Consignment Orders",
+  consignment_note: "Consignment Notes",
+  consignment_return: "Consignment Returns",
   supplier: "Suppliers",
   customer: "Customers",
 };
@@ -81,6 +87,12 @@ const TYPE_COLOR: Record<SearchHitType, string> = {
   receipt: "#2f5d4f",
   payment_voucher: "#b76b00",
   delivery_return: "#16695f",
+  pc_order: "#b76b00",
+  pc_receive: "#2f5d4f",
+  pc_return: "#b76b00",
+  consignment_order: "#16695f",
+  consignment_note: "#16695f",
+  consignment_return: "#16695f",
   supplier: "#b76b00",
   customer: "#16695f",
   project: "#2f8a5b",
@@ -110,6 +122,12 @@ function navFor(hit: SearchHit): SearchNav | null {
     case "receipt":
     case "payment_voucher":
     case "delivery_return":
+    case "pc_order":
+    case "pc_receive":
+    case "pc_return":
+    case "consignment_order":
+    case "consignment_note":
+    case "consignment_return":
     case "supplier":
     case "customer":
       return null;

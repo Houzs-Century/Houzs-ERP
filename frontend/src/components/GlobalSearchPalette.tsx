@@ -382,6 +382,12 @@ function groupHits(hits: SearchHit[]): Array<{
     "receipt",
     "payment_voucher",
     "delivery_return",
+    "pc_order",
+    "pc_receive",
+    "pc_return",
+    "consignment_order",
+    "consignment_note",
+    "consignment_return",
     "supplier",
     "customer",
     "project",
@@ -495,6 +501,36 @@ const TYPE_META: Record<
     label: "Payment Vouchers",
     icon: <ReceiptText size={13} />,
     tile: "bg-[#B76B00]/[.14] text-[#B76B00]",
+  },
+  pc_order: {
+    label: "PC Orders",
+    icon: <ShoppingCart size={13} />,
+    tile: "bg-[#B76B00]/[.14] text-[#B76B00]",
+  },
+  pc_receive: {
+    label: "PC Receives",
+    icon: <Package size={13} />,
+    tile: "bg-[color:var(--hz-dk-secondary-a,#2F5D4F)]/[.14] text-[color:var(--hz-dk-secondary-a,#2F5D4F)]",
+  },
+  pc_return: {
+    label: "PC Returns",
+    icon: <Truck size={13} />,
+    tile: "bg-[#B76B00]/[.14] text-[#B76B00]",
+  },
+  consignment_order: {
+    label: "Consignment Orders",
+    icon: <FileText size={13} />,
+    tile: "bg-primary/[.12] text-primary",
+  },
+  consignment_note: {
+    label: "Consignment Notes",
+    icon: <Truck size={13} />,
+    tile: "bg-primary/[.12] text-primary",
+  },
+  consignment_return: {
+    label: "Consignment Returns",
+    icon: <Truck size={13} />,
+    tile: "bg-primary/[.12] text-primary",
   },
 };
 
