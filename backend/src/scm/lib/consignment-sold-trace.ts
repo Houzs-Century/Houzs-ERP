@@ -1,6 +1,7 @@
-import { isConsignmentLotSource } from './inventory-movements';
+import { isConsignmentBatch, isConsignmentLotSource } from './inventory-movements';
 import { chunkIn, paginateAll } from './paginate-all';
 import { scopeToCompanyId } from './companyScope';
+import { readCompanyLotConsumptions } from './company-lot-consumptions';
 import { buildVariantSummary, type VariantAttrs } from '../shared';
 
 export type TraceLot = {
@@ -49,6 +50,17 @@ export type TraceDo = {
   so_doc_no: string | null;
   customer_name: string | null;
   status: string | null;
+  do_date?: string | null;
+};
+
+/** A DO stock-out movement; read where the DO wrote no lot-consumption row (2990 DOs mostly do not). */
+export type TraceDoOutMovement = {
+  source_doc_id: string;
+  item_code: string;
+  variant_key: string | null;
+  batch_no: string | null;
+  qty: number;
+  created_at: string | null;
 };
 
 export type TraceSupplier = { id: string; code: string | null; name: string | null };
@@ -58,7 +70,11 @@ export type TraceBillingMark = {
   supplier_invoice_no: string;
   invoiced_at: string | null;
   qty: number;
+  pc_receive_item_id?: string | null;
 };
+
+/** A billing of a PC Receive line itself (Transfer to Purchase Invoice from the receive), not of one sold row. */
+export const isReceiveLineMark = (m: TraceBillingMark): boolean => !!m.pc_receive_item_id && m.row_key.startsWith('rcvitem|');
 
 export type ConsignmentSoldStatus = 'TO_BILL' | 'INVOICED' | 'RETURNED';
 
@@ -76,6 +92,8 @@ export type ConsignmentSoldRow = {
   qtyShipped: number;
   qtyReturned: number;
   qtySold: number;
+  qtyBilled: number;
+  qtyToBill: number;
   receiveId: string | null;
   receiveNumber: string | null;
   receiveItemId: string | null;
@@ -98,6 +116,7 @@ export type TraceInput = {
   suppliers: TraceSupplier[];
   returnedByDoItem: Map<string, number>;
   marks: TraceBillingMark[];
+  doOutMovements?: TraceDoOutMovement[];
 };
 
 type Share = { receiveId: string | null; batch: string | null; weight: number };
@@ -204,17 +223,19 @@ const ymd = (iso: string | null): string | null => {
 
 /** Every consignment unit a delivery order shipped, one row per (DO, item, variant, PC Receive). */
 export function buildConsignmentSoldRows(input: TraceInput): ConsignmentSoldRow[] {
-  const consignLots = input.lots.filter((l) => isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no));
+  const fromMoves = movementConsumptions(input);
+  const consignLots = [...input.lots, ...fromMoves.lots].filter((l) => isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no));
   const lotIds = new Set(consignLots.map((l) => l.id));
-  const shares = attributeLots(consignLots, input.consumptions.filter((c) => lotIds.has(c.lot_id)), input.receives);
+  const allCons = [...input.consumptions, ...fromMoves.consumptions];
+  const shares = attributeLots(consignLots, allCons.filter((c) => lotIds.has(c.lot_id)), input.receives);
   const receiveById = new Map(input.receives.map((r) => [r.id, r]));
   const doById = new Map(input.dos.map((d) => [d.id, d]));
   const supplierById = new Map(input.suppliers.map((s) => [s.id, s]));
-  const markByKey = new Map(input.marks.map((m) => [m.row_key, m]));
+  const markByKey = new Map(input.marks.filter((m) => !isReceiveLineMark(m)).map((m) => [m.row_key, m]));
 
   type Acc = { doId: string; itemCode: string; vk: string; receiveId: string | null; batch: string | null; qty: number; shippedAt: string | null };
   const acc = new Map<string, Acc>();
-  for (const c of input.consumptions) {
+  for (const c of allCons) {
     if ((c.source_doc_type ?? '').toUpperCase() !== 'DO' || !c.source_doc_id || !lotIds.has(c.lot_id)) continue;
     const parts = shares.get(c.lot_id) ?? [];
     const split = splitByWeight(Number(c.qty_consumed), parts.map((p) => p.weight));
@@ -248,7 +269,7 @@ export function buildConsignmentSoldRows(input: TraceInput): ConsignmentSoldRow[
     const sup = rcv?.supplier_id ? supplierById.get(rcv.supplier_id) ?? null : null;
     const d = doById.get(a.doId) ?? null;
     const mark = markByKey.get(key) ?? null;
-    const status: ConsignmentSoldStatus = sold <= 0 ? 'RETURNED' : mark ? 'INVOICED' : 'TO_BILL';
+    const billed = sold <= 0 || !mark ? 0 : Math.min(sold, Number(mark.qty) > 0 ? Number(mark.qty) : sold);
     rows.push({
       key,
       deliveryOrderId: a.doId,
@@ -256,13 +277,15 @@ export function buildConsignmentSoldRows(input: TraceInput): ConsignmentSoldRow[
       doStatus: d?.status ?? null,
       soDocNo: d?.so_doc_no ?? null,
       customerName: d?.customer_name ?? null,
-      shippedAt: ymd(a.shippedAt),
+      shippedAt: d?.do_date ? String(d.do_date).slice(0, 10) : ymd(a.shippedAt),
       itemCode: a.itemCode,
       variantKey: a.vk,
       variantLabel: rItem?.variant_label ?? null,
       qtyShipped: a.qty,
       qtyReturned: returned,
       qtySold: sold,
+      qtyBilled: billed,
+      qtyToBill: Math.max(0, sold - billed),
       receiveId: rcv?.id ?? null,
       receiveNumber: rcv?.receive_number ?? null,
       receiveItemId: rItem?.id ?? null,
@@ -272,12 +295,77 @@ export function buildConsignmentSoldRows(input: TraceInput): ConsignmentSoldRow[
       supplierId: sup?.id ?? rcv?.supplier_id ?? null,
       supplierCode: sup?.code ?? null,
       supplierName: sup?.name ?? null,
-      status,
+      status: 'TO_BILL',
       supplierInvoiceNo: mark?.supplier_invoice_no ?? null,
       invoicedAt: mark?.invoiced_at ?? null,
     });
   }
+  applyReceiveLineMarks(rows, input.marks.filter(isReceiveLineMark));
+  for (const r of rows) r.status = r.qtySold <= 0 ? 'RETURNED' : r.qtyToBill <= 0 ? 'INVOICED' : 'TO_BILL';
   return rows.sort((a, b) => String(b.shippedAt ?? '').localeCompare(String(a.shippedAt ?? '')) || a.key.localeCompare(b.key));
+}
+
+/**
+ * A DO stock-out that wrote no lot-consumption row for that item still shipped
+ * the units its movement names. Where the movement's batch is a PC Order or PC
+ * Receive number, it becomes a consumption of a stand-in lot carrying that
+ * batch, so the units trace to the receive by batch like any other lot.
+ */
+export function movementConsumptions(input: TraceInput): { lots: TraceLot[]; consumptions: TraceConsumption[] } {
+  const moves = input.doOutMovements ?? [];
+  if (moves.length === 0) return { lots: [], consumptions: [] };
+  const consumed = new Set(input.consumptions
+    .filter((c) => (c.source_doc_type ?? '').toUpperCase() === 'DO' && c.source_doc_id)
+    .map((c) => `${c.source_doc_id}|${c.item_code}`));
+  const cancelled = new Set(input.dos.filter((d) => (d.status ?? '').toUpperCase() === 'CANCELLED').map((d) => d.id));
+  const lots = new Map<string, TraceLot>();
+  const consumptions: TraceConsumption[] = [];
+  for (const m of moves) {
+    const batch = (m.batch_no ?? '').trim();
+    if (!isConsignmentBatch(batch) || Number(m.qty) <= 0) continue;
+    if (cancelled.has(m.source_doc_id) || consumed.has(`${m.source_doc_id}|${m.item_code}`)) continue;
+    const id = `mv|${batch}|${m.item_code}|${vkOf(m.variant_key)}`;
+    if (!lots.has(id)) {
+      lots.set(id, { id, item_code: m.item_code, variant_key: vkOf(m.variant_key), batch_no: batch, source_doc_type: 'DO_MOVEMENT', source_doc_id: null, source_doc_no: null, received_at: null });
+    }
+    consumptions.push({ lot_id: id, qty_consumed: Number(m.qty), source_doc_type: 'DO', source_doc_id: m.source_doc_id, item_code: m.item_code, variant_key: m.variant_key, consumed_at: m.created_at });
+  }
+  return { lots: [...lots.values()], consumptions };
+}
+
+/** A receive-line billing covers that line's sold rows oldest first; what is left over was billed ahead of the sale. */
+export function applyReceiveLineMarks(rows: ConsignmentSoldRow[], lineMarks: TraceBillingMark[]): void {
+  const byLine = new Map<string, TraceBillingMark[]>();
+  for (const m of lineMarks) {
+    const list = byLine.get(m.pc_receive_item_id!) ?? [];
+    list.push(m);
+    byLine.set(m.pc_receive_item_id!, list);
+  }
+  for (const [lineId, marks] of byLine) {
+    let left = marks.reduce((a, m) => a + Math.max(0, Number(m.qty)), 0);
+    const mine = rows.filter((r) => r.receiveItemId === lineId && r.qtyToBill > 0)
+      .sort((a, b) => String(a.shippedAt ?? '').localeCompare(String(b.shippedAt ?? '')) || a.key.localeCompare(b.key));
+    for (const r of mine) {
+      if (left <= 0) break;
+      const take = Math.min(left, r.qtyToBill);
+      r.qtyBilled += take;
+      r.qtyToBill -= take;
+      left -= take;
+      if (!r.supplierInvoiceNo) { r.supplierInvoiceNo = marks[0]!.supplier_invoice_no; r.invoicedAt = marks[0]!.invoiced_at; }
+    }
+  }
+}
+
+/** Units already billed per PC Receive line: its sold-row marks plus its receive-line marks. */
+export function billedByReceiveLine(rows: readonly ConsignmentSoldRow[], marks: readonly TraceBillingMark[]): Map<string, number> {
+  const rowByKey = new Map(rows.map((r) => [r.key, r]));
+  const out = new Map<string, number>();
+  const add = (k: string | null | undefined, q: number) => { if (k && q > 0) out.set(k, (out.get(k) ?? 0) + q); };
+  for (const m of marks) {
+    if (isReceiveLineMark(m)) add(m.pc_receive_item_id, Number(m.qty));
+    else add(m.pc_receive_item_id ?? rowByKey.get(m.row_key)?.receiveItemId, Number(m.qty));
+  }
+  return out;
 }
 
 export type ReceiveLineSummary = {
@@ -289,6 +377,9 @@ export type ReceiveLineSummary = {
   sold: number;
   returnedToSupplier: number;
   withUs: number;
+  billed: number;
+  toBill: number;
+  billable: number;
 };
 
 /** Per PC Receive line: received, sold (net of customer returns), sent back to the supplier, still here. */
@@ -296,6 +387,7 @@ export function summarizeReceiveLines(
   receives: TraceReceive[],
   rows: ConsignmentSoldRow[],
   returnedToSupplierByItem: Map<string, number>,
+  billedByItem: ReadonlyMap<string, number> = new Map(),
 ): ReceiveLineSummary[] {
   const soldByRcvCode = new Map<string, number>();
   for (const r of rows) {
@@ -318,6 +410,7 @@ export function summarizeReceiveLines(
         const room = Math.max(0, it.qty_accepted - back);
         const sold = i === items.length - 1 ? left : Math.min(left, room);
         left -= sold;
+        const billed = billedByItem.get(it.id) ?? 0;
         out.push({
           receiveItemId: it.id,
           receiveId: rcv.id,
@@ -327,6 +420,9 @@ export function summarizeReceiveLines(
           sold,
           returnedToSupplier: back,
           withUs: Math.max(0, it.qty_accepted - back - sold),
+          billed,
+          toBill: Math.max(0, sold - billed),
+          billable: Math.max(0, it.qty_accepted - back - billed),
         });
       });
     }
@@ -342,7 +438,7 @@ const LOT_COLS = 'id, item_code, variant_key, batch_no, source_doc_type, source_
 const CONSIGNMENT_LOT_FILTER = 'source_doc_type.in.(PC_RECEIVE,PC_RETURN,PURCHASE_CONSIGNMENT_NOTE),source_doc_no.ilike.*PCR-*,batch_no.ilike.*PCO-*,batch_no.ilike.*PCR-*';
 
 export type TraceLoad =
-  | { ok: true; rows: ConsignmentSoldRow[]; receives: TraceReceive[]; returnedToSupplierByItem: Map<string, number> }
+  | { ok: true; rows: ConsignmentSoldRow[]; receives: TraceReceive[]; returnedToSupplierByItem: Map<string, number>; billedByReceiveItem: Map<string, number>; suppliers: TraceSupplier[] }
   | { ok: false; reason: string };
 
 async function loadReceives(sb: Sb, companyId: number): Promise<{ receives: TraceReceive[]; suppliers: TraceSupplier[] } | string> {
@@ -399,10 +495,13 @@ async function loadReturnsToSupplier(sb: Sb, companyId: number): Promise<Map<str
 export async function dosWithConsignmentUnits(sb: Sb, companyId: number, doIds: string[]): Promise<Set<string> | string> {
   const out = new Set<string>();
   if (doIds.length === 0) return out;
-  const cons = await chunkIn<{ lot_id: string; source_doc_id: string }>(doIds, (batch, from, to) =>
-    scopeToCompanyId(sb.from('inventory_lot_consumptions').select('lot_id, source_doc_id'), companyId)
-      .eq('source_doc_type', 'DO').in('source_doc_id', batch).order('id').range(from, to));
-  if (cons.error) return `the stock-out records: ${cons.error.message}`;
+  let consRows: Array<{ lot_id: string; source_doc_id: string }>;
+  try {
+    consRows = await readCompanyLotConsumptions(sb, companyId, 'lot_id, source_doc_id', 'source_doc_id', doIds, (q) => q.eq('source_doc_type', 'DO'));
+  } catch (e) {
+    return `the stock-out records: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  const cons = { data: consRows };
   const lotIds = [...new Set(cons.data.map((c) => c.lot_id))];
   const lots = await chunkIn<{ id: string; source_doc_type: string | null; source_doc_no: string | null; batch_no: string | null }>(lotIds, (batch, from, to) =>
     scopeToCompanyId(sb.from('inventory_lots').select('id, source_doc_type, source_doc_no, batch_no'), companyId)
@@ -410,6 +509,11 @@ export async function dosWithConsignmentUnits(sb: Sb, companyId: number, doIds: 
   if (lots.error) return `the stock lots: ${lots.error.message}`;
   const consign = new Set(lots.data.filter((l) => isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no)).map((l) => l.id));
   for (const c of cons.data) if (consign.has(c.lot_id)) out.add(c.source_doc_id);
+  const moves = await chunkIn<{ source_doc_id: string; batch_no: string | null }>(doIds, (batch, from, to) =>
+    scopeToCompanyId(sb.from('inventory_movements').select('source_doc_id, batch_no'), companyId)
+      .eq('movement_type', 'OUT').eq('source_doc_type', 'DO').in('source_doc_id', batch).order('id').range(from, to));
+  if (moves.error) return `the delivery order stock-outs: ${moves.error.message}`;
+  for (const m of moves.data) if (isConsignmentBatch(m.batch_no)) out.add(m.source_doc_id);
   return out;
 }
 
@@ -422,22 +526,43 @@ export async function loadConsignmentSold(sb: Sb, companyId: number): Promise<Tr
   if (lotsR.truncated) return { ok: false, reason: 'the stock lot read hit the page cap' };
   const lots = (lotsR.data ?? []).filter((l) => isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no));
 
-  const consR = await chunkIn<TraceConsumption>(lots.map((l) => l.id), (batch, from, to) =>
-    scopeToCompanyId(sb.from('inventory_lot_consumptions')
-      .select('lot_id, qty_consumed, source_doc_type, source_doc_id, item_code, variant_key, consumed_at'), companyId)
-      .in('source_doc_type', ['DO', 'STOCK_TRANSFER']).in('lot_id', batch).order('id').range(from, to));
-  if (consR.error) return { ok: false, reason: `the stock-out records: ${consR.error.message}` };
+  let consData: TraceConsumption[];
+  try {
+    consData = await readCompanyLotConsumptions<TraceConsumption>(sb, companyId,
+      'lot_id, qty_consumed, source_doc_type, source_doc_id, item_code, variant_key, consumed_at', 'lot_id', lots.map((l) => l.id),
+      (q) => q.in('source_doc_type', ['DO', 'STOCK_TRANSFER']));
+  } catch (e) {
+    return { ok: false, reason: `the stock-out records: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  const consR = { data: consData };
 
   const rcv = await loadReceives(sb, companyId);
   if (typeof rcv === 'string') return { ok: false, reason: rcv };
   const back = await loadReturnsToSupplier(sb, companyId);
   if (typeof back === 'string') return { ok: false, reason: back };
 
-  const doIds = [...new Set(consR.data
-    .filter((c) => (c.source_doc_type ?? '').toUpperCase() === 'DO' && c.source_doc_id)
-    .map((c) => c.source_doc_id as string))];
-  const dosR = await chunkIn<{ id: string; do_number: string; so_doc_no: string | null; debtor_name: string | null; status: string | null }>(doIds, (batch, from, to) =>
-    scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, debtor_name, status'), companyId)
+  const movesR = await paginateAll<TraceDoOutMovement>((from, to) =>
+    scopeToCompanyId(sb.from('inventory_movements').select('source_doc_id, item_code, variant_key, batch_no, qty, created_at'), companyId)
+      .eq('movement_type', 'OUT').eq('source_doc_type', 'DO').or('batch_no.ilike.*PCO-*,batch_no.ilike.*PCR-*')
+      .order('id').range(from, to));
+  if (movesR.error) return { ok: false, reason: `the delivery order stock-outs: ${movesR.error.message}` };
+  if (movesR.truncated) return { ok: false, reason: 'the delivery order stock-out read hit the page cap' };
+  const moveDoIds = [...new Set((movesR.data ?? []).map((m) => m.source_doc_id).filter(Boolean))];
+  let moveCons: Array<{ lot_id: string; source_doc_id: string; item_code: string }>;
+  try {
+    moveCons = await readCompanyLotConsumptions(sb, companyId, 'lot_id, source_doc_id, item_code', 'source_doc_id', moveDoIds, (q) => q.eq('source_doc_type', 'DO'));
+  } catch (e) {
+    return { ok: false, reason: `the stock-out records of those delivery orders: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  const consumedDoItem = new Set(moveCons.map((c) => `${c.source_doc_id}|${c.item_code}`));
+  const doOutMovements = (movesR.data ?? []).filter((m) => !consumedDoItem.has(`${m.source_doc_id}|${m.item_code}`));
+
+  const doIds = [...new Set([
+    ...consR.data.filter((c) => (c.source_doc_type ?? '').toUpperCase() === 'DO' && c.source_doc_id).map((c) => c.source_doc_id as string),
+    ...doOutMovements.map((m) => m.source_doc_id),
+  ])];
+  const dosR = await chunkIn<{ id: string; do_number: string; so_doc_no: string | null; debtor_name: string | null; status: string | null; do_date: string | null }>(doIds, (batch, from, to) =>
+    scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, debtor_name, status, do_date'), companyId)
       .in('id', batch).order('id').range(from, to));
   if (dosR.error) return { ok: false, reason: `the delivery orders: ${dosR.error.message}` };
   const doItemsR = await chunkIn<{ id: string; delivery_order_id: string; item_code: string }>(doIds, (batch, from, to) =>
@@ -462,7 +587,7 @@ export async function loadConsignmentSold(sb: Sb, companyId: number): Promise<Tr
   }
 
   const marksR = await paginateAll<TraceBillingMark & { purchase_invoice_id: string | null }>((from, to) =>
-    scopeToCompanyId(sb.from(SUPPLIER_BILLING_TABLE).select('row_key, supplier_invoice_no, invoiced_at, qty, purchase_invoice_id'), companyId)
+    scopeToCompanyId(sb.from(SUPPLIER_BILLING_TABLE).select('row_key, supplier_invoice_no, invoiced_at, qty, purchase_invoice_id, pc_receive_item_id'), companyId)
       .order('row_key').range(from, to));
   if (marksR.error) return { ok: false, reason: `the supplier invoice marks: ${marksR.error.message}` };
   const piIds = [...new Set((marksR.data ?? []).map((m) => m.purchase_invoice_id).filter((x): x is string => !!x))];
@@ -479,10 +604,11 @@ export async function loadConsignmentSold(sb: Sb, companyId: number): Promise<Tr
     lots,
     consumptions: consR.data,
     receives: rcv.receives,
-    dos: dosR.data.map((d) => ({ id: d.id, do_number: d.do_number, so_doc_no: d.so_doc_no, customer_name: d.debtor_name, status: d.status })),
+    dos: dosR.data.map((d) => ({ id: d.id, do_number: d.do_number, so_doc_no: d.so_doc_no, customer_name: d.debtor_name, status: d.status, do_date: d.do_date })),
     suppliers: rcv.suppliers,
     returnedByDoItem,
     marks: liveMarks,
+    doOutMovements,
   });
-  return { ok: true, rows, receives: rcv.receives, returnedToSupplierByItem: back };
+  return { ok: true, rows, receives: rcv.receives, returnedToSupplierByItem: back, billedByReceiveItem: billedByReceiveLine(rows, liveMarks), suppliers: rcv.suppliers };
 }

@@ -218,6 +218,18 @@ export async function markDoShippedFromReturned(sb: any, deliveryOrderId: string
   }
 }
 
+const PC_BATCH = /(?:^|-)PC[OR]-/i;
+
+/** The Source PO(s) of a dispatch stamp. The stamp records the batch each consumed
+ *  lot carried, and a consignment lot carries its PC Order number: that is the
+ *  supplier's goods, never a PO (2990-DO-2612-023), so it is not shown as one. PURE. */
+export function stampSourcePos(stamp: { pos?: ReadonlyArray<{ po?: unknown }> } | null | undefined): string[] {
+  const pos = (stamp?.pos ?? [])
+    .map((p) => (typeof p.po === 'string' ? p.po.trim() : ''))
+    .filter((po) => po !== '' && !PC_BATCH.test(po));
+  return [...new Set(pos)];
+}
+
 export type SourceState = 'locked' | 'worked_out' | null;
 
 /** Readers: a stamped line shows its stamp; any other goods line keeps the
@@ -231,7 +243,7 @@ export function withShippedFromStamp<T extends Record<string, unknown>>(items: T
     const stamp = s as ShippedFromStamp;
     return {
       ...it,
-      source_pos: stamp.pos.map((p) => p.po),
+      source_pos: stampSourcePos(stamp),
       source_adj: Number(stamp.adj_qty) > 0,
       racks: [...new Set(stamp.racks.map((r) => r.label).filter((x): x is string => !!x))],
       rack_suggested: false,

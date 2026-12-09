@@ -31,10 +31,11 @@ import { computeVariantKey, type VariantAttrs } from '../shared';
 import { scopeToCompanyId } from './companyScope';
 import { chunkIn } from './paginate-all';
 import { pgrestIn } from './pgrest-in-list';
-import { poNumbersByGrnId } from './source-po-trace';
+import { pcReceiveByConsignmentBatch, poNumbersByGrnId } from './source-po-trace';
+import { readCompanyLotConsumptions } from './company-lot-consumptions';
 import { docBatchKind } from './stock-source-doc';
 
-export type SourceOriginKind = 'PO' | 'ADJUSTMENT' | 'STOCK_TAKE' | 'OTHER';
+export type SourceOriginKind = 'PO' | 'ADJUSTMENT' | 'STOCK_TAKE' | 'CONSIGNMENT' | 'STOCK' | 'OTHER';
 export type SourceDocRef = { docNo: string | null; docId: string | null };
 export type SourceVia = SourceDocRef & { kind: 'STOCK_TRANSFER' | 'DELIVERY_RETURN' };
 export type SourceChain = {
@@ -46,14 +47,15 @@ export type SourceChain = {
 };
 
 type LotRow = {
-  id: string; item_code: string | null; variant_key: string | null; batch_no: string | null;
+  id: string; item_code: string | null; variant_key: string | null; batch_no: string | null; warehouse_id?: string | null;
   source_doc_type: string | null; source_doc_id: string | null; source_doc_no: string | null;
 };
 type ConsRow = { id: string; lot_id: string; source_doc_id: string | null; item_code: string | null; variant_key: string | null; qty_consumed: number | null };
 
 const MAX_DEPTH = 4;
 const DR_NO = /(?:^|-)DR-\d{4}-\d+$/i;
-const LOT_COLS = 'id, item_code, variant_key, batch_no, source_doc_type, source_doc_id, source_doc_no';
+const LOT_COLS = 'id, item_code, variant_key, batch_no, warehouse_id, source_doc_type, source_doc_id, source_doc_no';
+const PC_BATCH = /(?:^|-)PC[OR]-/i;
 const CONS_COLS = 'id, lot_id, source_doc_id, item_code, variant_key, qty_consumed';
 
 const up = (s: string | null | undefined): string => (s ?? '').toUpperCase();
@@ -98,11 +100,11 @@ export async function resolveLotChains(sb: any, companyId: number | null, lotIds
     const transferIds = moved.filter((l) => viaKindOf(l) === 'STOCK_TRANSFER').map((l) => l.source_doc_id as string);
     const returnIds = moved.filter((l) => viaKindOf(l) === 'DELIVERY_RETURN').map((l) => l.source_doc_id as string);
     const [transferCons, returns] = await Promise.all([
-      readIn<ConsRow>(sb, companyId, 'inventory_lot_consumptions', CONS_COLS, 'source_doc_id', transferIds, (q) => q.eq('source_doc_type', 'STOCK_TRANSFER')),
+      readCompanyLotConsumptions<ConsRow>(sb, companyId, CONS_COLS, 'source_doc_id', transferIds, (q) => q.eq('source_doc_type', 'STOCK_TRANSFER')),
       readIn<{ id: string; delivery_order_id: string | null }>(sb, companyId, 'delivery_returns', 'id, delivery_order_id', 'id', returnIds),
     ]);
     const doByReturn = new Map(returns.map((r) => [r.id, r.delivery_order_id]));
-    const returnedDoCons = await readIn<ConsRow>(sb, companyId, 'inventory_lot_consumptions', CONS_COLS, 'source_doc_id',
+    const returnedDoCons = await readCompanyLotConsumptions<ConsRow>(sb, companyId, CONS_COLS, 'source_doc_id',
       returns.map((r) => r.delivery_order_id).filter((x): x is string => !!x), (q) => q.eq('source_doc_type', 'DO'));
     const unseen = [...transferCons, ...returnedDoCons].map((c) => c.lot_id).filter((id) => !lotById.has(id));
     for (const l of await readIn<LotRow>(sb, companyId, 'inventory_lots', LOT_COLS, 'id', unseen)) lotById.set(l.id, l);
@@ -144,6 +146,13 @@ export async function resolveLotChains(sb: any, companyId: number | null, lotIds
     .filter((t) => up(t.source_doc_type) === 'GRN' && t.source_doc_id && !t.batch_no)
     .map((t) => t.source_doc_id as string));
 
+  const pcrByLot = await pcReceiveByConsignmentBatch(sb, companyId, [...walks.entries()]
+    .filter(([, w]) => !w.some(isPcReceiveLot))
+    .map(([id, w]) => ({ id, item_code: w[0]?.item_code ?? '', batch: w.find((l) => l.batch_no)?.batch_no ?? null }))
+    .filter((x) => x.item_code && PC_BATCH.test((x.batch ?? '').trim()))
+    .map((x) => ({ id: x.id, item_code: x.item_code, batch_no: x.batch })));
+  const whLabel = await warehouseLabels(sb, companyId, [...walks.values()].map((w) => w[0]?.warehouse_id ?? null));
+
   const out = new Map<string, LotOrigin>();
   for (const [id, walk] of walks) {
     const terminal = walk[walk.length - 1] as LotRow;
@@ -154,12 +163,35 @@ export async function resolveLotChains(sb: any, companyId: number | null, lotIds
       .reverse();
     const grnLot = walk.find((l) => up(l.source_doc_type) === 'GRN');
     out.set(id, {
-      origin: originOf(walk.find((l) => l.batch_no)?.batch_no ?? null, terminal, poByGrn),
+      origin: placeOrigin(walk, originOf(walk.find((l) => l.batch_no)?.batch_no ?? null, terminal, poByGrn),
+        pcrByLot.get(id) ?? null, whLabel.get(walk[0]?.warehouse_id ?? '') ?? null),
       grn: grnLot ? { docNo: grnLot.source_doc_no, docId: grnLot.source_doc_id } : null,
       via,
     });
   }
   return out;
+}
+
+const isPcReceiveLot = (l: Pick<LotRow, 'source_doc_type'>): boolean => up(l.source_doc_type) === 'PC_RECEIVE';
+
+async function warehouseLabels(sb: any, companyId: number, ids: Array<string | null>): Promise<Map<string, string>> {
+  const rows = await readIn<{ id: string; code: string | null; name: string | null }>(sb, companyId, 'warehouses', 'id, code, name', 'id', ids.filter((x): x is string => !!x));
+  return new Map(rows.map((w) => [w.id, w.code ?? w.name ?? '']).filter(([, v]) => v) as Array<[string, string]>);
+}
+
+/** A consignment lot names its PC Receive (the receive lot the walk reached, else the
+ *  receive of its PC Order batch, the rule the sold trace and the READY chip use), never
+ *  the PC Order as a PO. A no-PO goods receipt is plain stock in the warehouse it
+ *  shipped from. Anything else keeps `base`. PURE. */
+export function placeOrigin(walk: readonly LotRow[], base: LotOrigin['origin'], pcrByBatch: string | null, warehouse: string | null): LotOrigin['origin'] {
+  const pcr = walk.find(isPcReceiveLot);
+  if (pcr?.source_doc_no) return { kind: 'CONSIGNMENT', docNo: pcr.source_doc_no, docId: pcr.source_doc_id, label: null };
+  if (pcrByBatch) return { kind: 'CONSIGNMENT', docNo: pcrByBatch, docId: null, label: null };
+  const terminal = walk.at(-1);
+  if (base.kind === 'OTHER' && terminal && up(terminal.source_doc_type) === 'GRN' && !walk.some((l) => l.batch_no)) {
+    return { kind: 'STOCK', docNo: null, docId: null, label: warehouse };
+  }
+  return base;
 }
 
 /** The origin from the batch the goods carry, else from the oldest lot reached. An
@@ -200,16 +232,18 @@ function addChain(into: Map<string, SourceChain>, c: LotOrigin, qty: number, sta
 
 async function fillDocIds(sb: any, companyId: number, chains: SourceChain[]): Promise<void> {
   const want = (kind: SourceOriginKind) => chains.filter((c) => c.origin.kind === kind && c.origin.docNo && !c.origin.docId).map((c) => c.origin.docNo as string);
-  const [pos, adjs, takes] = await Promise.all([
+  const [pos, adjs, takes, pcrs] = await Promise.all([
     readIn<{ id: string; po_number: string | null }>(sb, companyId, 'purchase_orders', 'id, po_number', 'po_number', want('PO')),
     readIn<{ id: string; adjustment_no: string | null }>(sb, companyId, 'stock_adjustments', 'id, adjustment_no', 'adjustment_no', want('ADJUSTMENT')),
     readIn<{ id: string; take_no: string | null }>(sb, companyId, 'stock_takes', 'id, take_no', 'take_no', want('STOCK_TAKE')),
+    readIn<{ id: string; receive_number: string | null }>(sb, companyId, 'purchase_consignment_receives', 'id, receive_number', 'receive_number', want('CONSIGNMENT')),
   ]);
   const poIds = new Map(pos.map((r) => [r.po_number ?? '', r.id]));
   const adjIds = new Map(adjs.map((r) => [r.adjustment_no ?? '', r.id]));
   const takeIds = new Map(takes.map((r) => [r.take_no ?? '', r.id]));
+  const pcrIds = new Map(pcrs.map((r) => [r.receive_number ?? '', r.id]));
   const idsOf = (kind: SourceOriginKind): Map<string, string> | null =>
-    kind === 'PO' ? poIds : kind === 'ADJUSTMENT' ? adjIds : kind === 'STOCK_TAKE' ? takeIds : null;
+    kind === 'PO' ? poIds : kind === 'ADJUSTMENT' ? adjIds : kind === 'STOCK_TAKE' ? takeIds : kind === 'CONSIGNMENT' ? pcrIds : null;
   for (const c of chains) {
     if (c.origin.docId || !c.origin.docNo) continue;
     c.origin.docId = idsOf(c.origin.kind)?.get(c.origin.docNo) ?? null;
@@ -235,7 +269,7 @@ export async function resolveDoLineSourceChains(sb: any, companyId: number | nul
   if (lines.length === 0 || companyId == null) return out;
   try {
     const doIds = [...new Set(lines.map((l) => l.delivery_order_id))];
-    const cons = (await readIn<ConsRow>(sb, companyId, 'inventory_lot_consumptions', CONS_COLS, 'source_doc_id', doIds, (q) => q.eq('source_doc_type', 'DO')))
+    const cons = (await readCompanyLotConsumptions<ConsRow>(sb, companyId, CONS_COLS, 'source_doc_id', doIds, (q) => q.eq('source_doc_type', 'DO')))
       .filter((c) => Math.abs(Number(c.qty_consumed ?? 0)) > 0);
     const lotChains = await resolveLotChains(sb, companyId, cons.map((c) => c.lot_id));
     const byBucket = new Map<string, Map<string, SourceChain>>();

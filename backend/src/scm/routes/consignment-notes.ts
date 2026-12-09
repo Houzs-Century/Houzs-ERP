@@ -1,5 +1,5 @@
 
-import { soItemIdsOfOrderLines, withServedSoLine } from '../lib/loaner-so-link';
+import { linkedSoDocNosByDoc, soItemIdsOfOrderLines, withServedSoLine } from '../lib/loaner-so-link';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -467,7 +467,10 @@ consignmentNotes.get('/', async (c) => {
       if (r.consignment_do_id) childIds.add(r.consignment_do_id);
     }
   }
-  const consignmentNotesOut = rows.map((r) => ({ ...r, has_children: childIds.has(r.id) }));
+  const listCo = activeCompanyId(c);
+  const linkedSos = listCo == null ? null : await linkedSoDocNosByDoc(sb, listCo, 'cn', rows.map((r) => r.id));
+  if (linkedSos && !linkedSos.ok) return c.json({ error: 'load_failed', message: linkedSos.message }, 500);
+  const consignmentNotesOut = rows.map((r) => ({ ...r, has_children: childIds.has(r.id), linked_so_doc_nos: linkedSos?.rows.get(r.id) ?? [] }));
   gateCnFinance(c, consignmentNotesOut, null);
   const aggregatesOut = canViewScmFinance(c)
     ? aggregates

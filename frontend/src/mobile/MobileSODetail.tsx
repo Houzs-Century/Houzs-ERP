@@ -1,4 +1,5 @@
 import { approveResultNotice, isPairHeld, pairWaitingText } from "../vendor/scm/lib/amendment-date-pair";
+import { boundPoNotUsed, deliveredSource } from "../lib/soLineSource";
 import { ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
 import { LoanerOutCard } from "../vendor/scm/components/LoanerCards";
 import { ViewOriginalScan } from "../vendor/scm/components/ViewOriginalScan";
@@ -173,7 +174,7 @@ type SoItem = {
   bound_source_po_etas?: Record<string, string>;
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment"; doc?: string | null; label?: string | null }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" | "consignment" | "stock"; warehouse?: string | null; doc?: string | null; label?: string | null }>;
   source_chains?: SourceChain[];
   delivered_qty?: number | null; remaining_qty?: number | null;
   non_selling_warehouse?: { code: string | null; name: string | null; type: string | null; notice: string } | null; awaiting_processing_date?: boolean;
@@ -897,11 +898,22 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                     <NonSellingWarehouseNoteMobile note={it.non_selling_warehouse} />
                     {!it.non_selling_warehouse && <NoProcessingDateNoteMobile show={it.awaiting_processing_date} />}
                     {/* Bound PO wins over the shipped batch (owner 2026-09-22), like desktop SoSourceChips. */}
+                    {deliveredSource(it) ? (
+                      <SourcePosRowMobile
+                        pos={deliveredSource(it)?.notUsedPos ?? []}
+                        etas={{}}
+                        boughtNotUsed
+                        chains={deliveredSource(it)?.chains ?? []}
+                        nav={flowNav}
+                        label="Source"
+                      />
+                    ) : (
                     <SourcePosRowMobile
                       pos={(it.bound_source_pos && it.bound_source_pos.length > 0) ? it.bound_source_pos : (it.shipped_source_pos ?? [])}
                       adj={it.shipped_source_adj}
                       etas={it.bound_source_pos && it.bound_source_pos.length > 0 ? Object.fromEntries(Object.entries(it.bound_source_po_etas ?? {}).map(([po, d]) => [po, dl(d)])) : undefined}
-                      ready={(it.bound_source_pos && it.bound_source_pos.length > 0) ? [] : ((it.delivered_qty ?? 0) > 0 && (it.remaining_qty ?? null) === 0 ? [] : (it.ready_source_pos ?? []))}
+                      ready={boundPoNotUsed(it) ? (it.ready_source_pos ?? []) : (it.bound_source_pos && it.bound_source_pos.length > 0) ? [] : ((it.delivered_qty ?? 0) > 0 && (it.remaining_qty ?? null) === 0 ? [] : (it.ready_source_pos ?? []))}
+                      boughtNotUsed={boundPoNotUsed(it)}
                       incoming={(it.bound_source_pos && it.bound_source_pos.length > 0) ? null : (it.stock_state === "po" && it.coverage_po ? { po: it.coverage_po, eta: it.coverage_eta ? dl(it.coverage_eta) : null } : null)}
                       chains={soLineChains(it.source_chains, {
                         bound: (it.bound_source_pos?.length ?? 0) > 0,
@@ -911,6 +923,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                       nav={flowNav}
                       label="Source"
                     />
+                    )}
                   </div>
                   <div style={{ textAlign: "right", whiteSpace: "nowrap", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
                     <div className="money" style={{ fontSize: 13, fontWeight: 700, color: "var(--hz-c-primary-ink)" }}>RM {rm(lineTotalSen(it))}</div>

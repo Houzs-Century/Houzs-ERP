@@ -34,6 +34,7 @@ import {
   type PlanningOrder,
 } from '../lib/delivery-planning-queries';
 import { compareByDeliverySlot, deliveryMonthKey, deliveryMonthLabel } from '../lib/delivery-date-group';
+import { assrSeqOf } from '../lib/delivery-job';
 import type { LayoutSeed } from '../../../lib/tableLayouts';
 import { type DriverRow } from '../lib/drivers-queries';
 import { type LorryRow } from '../lib/lorries-queries';
@@ -122,7 +123,7 @@ export const rowIdOf = (o: PlanningOrder): string =>
   isDp(o)
     ? `dp:${o.so_doc_no}`
     : isAssr(o)
-      ? `assr:${o.assr_id ?? o.ref ?? ''}:${o.job_kind ?? ''}`
+      ? `assr:${o.assr_id ?? o.ref ?? ''}:${o.job_kind ?? ''}${assrSeqOf(o.so_doc_no) > 1 ? `:${assrSeqOf(o.so_doc_no)}` : ''}`
       : `so:${o.so_doc_no}`;
 
 function TypeChip({ order }: { order: PlanningOrder }) {
@@ -138,7 +139,8 @@ function TypeChip({ order }: { order: PlanningOrder }) {
     tone = '#1f5e73';
     bg = 'rgba(31, 94, 115, 0.12)';
   } else if (isAssr(order)) {
-    label = assrJobKindLabel(order.job_kind);
+    const seq = assrSeqOf(order.so_doc_no);
+    label = assrJobKindLabel(order.job_kind) + (seq > 1 ? ` #${seq}` : '');
     if (order.job_kind === 'customer_pickup') {
       tone = '#0c3f39';
       bg = 'rgba(232, 107, 58, 0.12)';
@@ -286,7 +288,7 @@ function DeliveryDateEditCell({ order, onSchedule }: { order: PlanningOrder; onS
      A DP (manual job) row writes scm.dp_orders.requested_date (and moves its
      trip's date when it rides one) — owner 2026-10-29. */
   const commit = (value: string | null) => (isAssr(order)
-    ? onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), scheduleDate: value, jobKind: order.job_kind })
+    ? onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), scheduleDate: value, jobKind: order.job_kind, assrSeq: assrSeqOf(order.so_doc_no) })
     : isDp(order)
       ? onSchedule({ type: 'dp', id: dpIdOf(order), scheduleDate: value })
       : onSchedule({ type: 'so', id: order.so_doc_no, scheduleDate: value }));
@@ -323,7 +325,7 @@ function AmendReasonEditCell({ order, onUpdateFields, options }: { order: Planni
   const { fields } = useContext(BoardPendingContext);
   if (isDp(order) || isProject(order)) return <NotApplicable />;
   const target = isAssr(order)
-    ? { type: 'assr' as const, id: String(order.assr_id ?? ''), jobKind: order.job_kind ?? undefined }
+    ? { type: 'assr' as const, id: String(order.assr_id ?? ''), jobKind: order.job_kind ?? undefined, assrSeq: assrSeqOf(order.so_doc_no) }
     : { type: 'so' as const, id: order.so_doc_no };
   const current = order.amend_reason ?? '';
   return (
@@ -430,7 +432,7 @@ function DriverPickCell({ order, drivers, onSchedule, writeSeat }: {
           if (assrLeg) {
             setVal(picked);
             const driverNameOptimistic = driverId ? (drivers.find((d) => d.id === driverId)?.name ?? null) : null;
-            onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, driverId, driverNameOptimistic });
+            onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, assrSeq: assrSeqOf(order.so_doc_no), driverId, driverNameOptimistic });
             return;
           }
           setVal(writeSeat(order, { driver1Id: driverId }, () => setVal(chosen), null) ? picked : chosen);
@@ -469,7 +471,7 @@ function LorryPickCell({ order, lorries, onSchedule, writeSeat }: {
           if (assrLeg) {
             setVal(picked);
             const lorryPlateOptimistic = lorryId ? (lorries.find((l) => l.id === lorryId)?.plate ?? null) : null;
-            onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, lorryId, lorryPlateOptimistic });
+            onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, assrSeq: assrSeqOf(order.so_doc_no), lorryId, lorryPlateOptimistic });
             return;
           }
           setVal(writeSeat(order, { lorryId }, () => setVal(chosen), null) ? picked : chosen);
@@ -513,7 +515,7 @@ function HelperPickCell({ order, helpers, onSchedule, writeSeat, slot }: {
           if (assrLeg) {
             setVal(picked);
             onSchedule({
-              type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind,
+              type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, assrSeq: assrSeqOf(order.so_doc_no),
               ...(slot === 1 ? { helper1Id: helperId } : { helper2Id: helperId }),
             });
             return;
@@ -848,7 +850,7 @@ export function DeliveryPlanningBoard({
       const saved = () => onRowsSaved?.('pasteCrew', [rowIdOf(o)]);
       if (isAssr(o)) {
         scheduleMutate({
-          type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind,
+          type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind, assrSeq: assrSeqOf(o.so_doc_no),
           ...(seats.driver1Id ? { driverId: seats.driver1Id } : {}), ...(seats.lorryId ? { lorryId: seats.lorryId } : {}),
           ...(seats.helper1Id ? { helper1Id: seats.helper1Id } : {}), ...(seats.helper2Id ? { helper2Id: seats.helper2Id } : {}),
         }, { onSuccess: saved });
@@ -1198,7 +1200,7 @@ export function DeliveryPlanningBoard({
         <TextEditCell order={o} value={o.dp_remark} placeholder="Remarks…" allowNonSo allowProject={!o.remark_locked}
           onCommit={(v) => updateFieldsMutate(
             isDp(o) ? { type: 'dp', id: dpIdOf(o), dpRemark: v }
-              : isAssr(o) ? { type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind ?? undefined, dpRemark: v }
+              : isAssr(o) ? { type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind ?? undefined, assrSeq: assrSeqOf(o.so_doc_no), dpRemark: v }
               : isProject(o) ? { type: 'project', id: projectIdOf(o), dpRemark: v }
               : { type: 'so', id: o.so_doc_no, dpRemark: v },
             { onError: fieldNotSaved },
@@ -1275,7 +1277,7 @@ export function DeliveryPlanningBoard({
         <TextEditCell order={o} value={o.time_range} placeholder="e.g. 2-4pm" allowNonSo
           onCommit={(v) => updateFieldsMutate(
             isDp(o) ? { type: 'dp', id: dpIdOf(o), timeRange: v }
-              : isAssr(o) ? { type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind ?? undefined, timeRange: v }
+              : isAssr(o) ? { type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind ?? undefined, assrSeq: assrSeqOf(o.so_doc_no), timeRange: v }
               : { type: 'so', id: o.so_doc_no, timeRange: v },
             { onSuccess: (res) => { if (res.no_do_hint) void notifyRef.current({ title: 'Saved (partly)', body: res.no_do_hint }); }, onError: fieldNotSaved },
           )} />
@@ -1558,6 +1560,20 @@ export function DeliveryPlanningBoard({
             {' '}&middot; {ARRANGEMENT_STAGE_LABEL.TIME_ARRANGED} {pendingSplit.TIME_ARRANGED})
           </span>
         </div>
+      )}
+
+      {/* Owner 2026-12-08: how many rows still have no delivery date — shown on
+          every tab, not only Pending Schedule, so a service case waiting for a
+          date is never out of sight. Clicking jumps to the Pending Schedule tab. */}
+      {stateTabs && activeState !== 'PENDING_SCHEDULE' && pendingSplit.PENDING_DATE > 0 && (
+        <button
+          type="button"
+          onClick={() => stateTabs.onStateChange('PENDING_SCHEDULE')}
+          className="text-[12px] text-ink-muted hover:text-ink"
+        >
+          <span className="font-semibold text-ink-secondary">{DATE_ARRANGEMENT_LABEL.PENDING_DATE}</span>
+          {' '}{pendingSplit.PENDING_DATE}
+        </button>
       )}
 
       <div className={styles.regionChips}>

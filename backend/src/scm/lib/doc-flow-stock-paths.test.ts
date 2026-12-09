@@ -125,12 +125,12 @@ describe('loadDoIdsFromGrnLots', () => {
       ],
       inventory_lot_consumptions: [
         { id: 'c1', company_id: 2, lot_id: 'g', source_doc_type: 'STOCK_TRANSFER', source_doc_id: 'ST1' },
-        { id: 'c2', company_id: 2, lot_id: 't', source_doc_type: 'DO', source_doc_id: 'DO-B' },
+        { id: 'c2', company_id: 1, lot_id: 't', source_doc_type: 'DO', source_doc_id: 'DO-B' },
         { id: 'c3', company_id: 2, lot_id: 't-other', source_doc_type: 'DO', source_doc_id: 'DO-WRONG' },
         { id: 'c4', company_id: 1, lot_id: 'foreign', source_doc_type: 'DO', source_doc_id: 'DO-FOREIGN' },
       ],
     });
     expect(await loadDoIdsFromGrnLots(sb, 2, ['GRN1'])).toEqual(['DO-B']);
-    expect(calls.every((c) => c.company === 2)).toBe(true);
+    expect(calls.filter((c) => c.table !== 'inventory_lot_consumptions').every((c) => c.company === 2)).toBe(true);
   });
 });

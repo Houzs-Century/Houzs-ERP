@@ -257,6 +257,28 @@ describe('a manual journal drafted', () => {
     expect(postMutateAsync).toHaveBeenCalledWith('je-new');
   });
 
+  test('a line inserted below line 1 lands between lines 1 and 2, takes the cursor, and saves in that order; Add line still appends', async () => {
+    createMutateAsync.mockReset(); postMutateAsync.mockReset();
+    createMutateAsync.mockResolvedValue({ journalEntry: { ...JE, id: 'je-new', je_no: '2990-JE-2611-0001', posted: false }, lineCount: 3 });
+    const onSaved = vi.fn();
+    render(wrap(<NewJournalForm onCancel={() => {}} onSaved={onSaved} initial={seedFromEntry(JE, LINES)} />));
+    fireEvent.click(screen.getByLabelText('Insert a line below line 1'));
+    const added = screen.getByLabelText('Line 2 account') as HTMLInputElement;
+    expect(added.value).toBe('');
+    expect(document.activeElement).toBe(added);
+    expect((screen.getByLabelText('Line 3 account') as HTMLInputElement).value).toBe('410-0010 — SALARY PAYABLE');
+    fireEvent.change(added, { target: { value: 'allow' } });
+    fireEvent.mouseDown(screen.getByText('900-S500 — STAFF ALLOWANCE'));
+    fireEvent.change(screen.getByLabelText('Line 2 debit'), { target: { value: '10.00' } });
+    fireEvent.change(screen.getByLabelText('Line 3 credit'), { target: { value: '19216.98' } });
+    fireEvent.click(screen.getByText('Add line'));
+    expect((screen.getByLabelText('Line 4 account') as HTMLInputElement).value).toBe('');
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('je-new'));
+    const body = createMutateAsync.mock.calls[0]![0] as { lines: Array<{ accountCode: string }> };
+    expect(body.lines.map((l) => l.accountCode)).toEqual(['900-S100', '900-S500', '410-0010']);
+  });
+
   test('the totals say when debits and credits disagree', () => {
     render(wrap(<NewJournalForm onCancel={() => {}} onSaved={() => {}} />));
     fireEvent.change(screen.getByLabelText('Line 1 debit'), { target: { value: '100' } });

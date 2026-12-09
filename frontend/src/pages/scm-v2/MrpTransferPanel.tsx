@@ -4,7 +4,7 @@
 import type { ReactNode } from 'react';
 import type { SkuTransferSuggestion, SofaTransferSuggestion, TransferSource, TransferStockRow } from '../../vendor/scm/lib/mrp-transfer-queries';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
-import { maxMove, moveQtyOf, skuCell, sofaAccepted, sofaCell, type TransferPicks } from './mrp-transfer';
+import { maxMove, moveQtyOf, skuCell, sofaAccepted, sofaCell, type TransferAdvice, type TransferPicks } from './mrp-transfer';
 
 const PILL = 'inline-flex items-center rounded-full border px-2 py-px text-[11px] font-semibold';
 
@@ -54,6 +54,28 @@ export function TransferCell({ skus, sofa, picks }: { skus: SkuTransferSuggestio
     <span className="flex flex-col items-start gap-0.5 text-left" data-testid="transfer-cell">
       {from.map((f) => <span key={f} className="font-semibold text-warning-text">{f}</span>)}
       <span className={`text-[12px] font-semibold ${covers === 'all' ? 'text-synced' : covers === 'partial' ? 'text-warning-text' : 'text-ink-muted'}`}>{verdict}</span>
+    </span>
+  );
+}
+
+/** The advice chips inside a row (owner 2026-12-08: the Transfer column sat
+ *  off screen); a click opens the row's transfer panel. */
+export function TransferAdviceChips({ advice, onOpen }: { advice: readonly TransferAdvice[]; onOpen: (suggestionId: string) => void }): ReactNode {
+  if (advice.length === 0) return null;
+  return (
+    <span className="mt-1 flex flex-wrap justify-center gap-1">
+      {advice.map((a) => (
+        <button
+          key={`${a.suggestionId}|${a.text}`}
+          type="button"
+          data-testid="transfer-advice"
+          onClick={(e) => { e.stopPropagation(); onOpen(a.suggestionId); }}
+          title="Show where it can come from"
+          className={`${PILL} whitespace-normal text-left ${a.picked ? 'border-warning-text/40 bg-warning-bg text-warning-text' : 'border-dashed border-border bg-surface text-ink-secondary'} hover:border-primary hover:text-primary`}
+        >
+          {a.text}
+        </button>
+      ))}
     </span>
   );
 }

@@ -11,6 +11,7 @@ import { drawSofaLayout, layoutDepth } from './sofa-layout-pdf';
 import { COMPANY, amountInWordsMyr, docPageLabel, drawInfoColumns, ensurePdfCjkFont, fmtDocDate, fmtDocStamp } from './pdf-core';
 import { supplierBlock } from './pdf-party-blocks';
 import { poDisplayNumber } from './po-status';
+import { drawDocLetterhead, letterheadLine, LETTERHEAD_PT } from './doc-letterhead';
 import {
   supplierCodeFor,
   docVariantLine,
@@ -289,26 +290,18 @@ export async function drawPurchaseOrderInto(
     header, items, fullSupplier, skuMap, fabricMap,
   ]);
 
-  let y = margin;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
-  doc.text(COMPANY.name, pageW / 2, y, { align: 'center' });
-  y += 5;
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-  doc.text(COMPANY.reg, pageW / 2, y, { align: 'center' });
-  y += 4;
-  for (const line of COMPANY.addressLines) {
-    doc.text(line, pageW / 2, y, { align: 'center' });
-    y += 4;
-  }
-  y += 2;
-
+  let y = drawDocLetterhead(doc, {
+    title: docTitle,
+    docNoText: letterheadLine('PO No', poDisplayNumber(header.po_number, header.revision)),
+    docNoPt: LETTERHEAD_PT.docNo,
+    subLines: [letterheadLine('Date', fmtDocDate(header.po_date))],
+    writeInBoxLabel: null,
+    logo: null,
+    margin,
+    top: 14,
+  }).ruleY + 6;
   doc.setDrawColor(0); doc.setLineWidth(0.4);
-  doc.line(margin, y, pageW - margin, y);
-  y += 6;
-
   doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
-  doc.text(docTitle, pageW / 2, y, { align: 'center' });
-  y += 8;
 
   const s: Partial<SupplierRecord> = { ...(fullSupplier ?? {}), ...(header.supplier ?? {}) };
   const sFull = fullSupplier ?? {};

@@ -31,6 +31,7 @@ export async function renderPayslipInto(doc: JsPdf, autoTable: AutoTable, s: Pay
   const margin = 14;
   let y = drawHeader(doc, {
     docTitle: "PAYSLIP",
+    docNo: null,
     rightMeta: [
       { label: "Period", value: monthLabel(s.period) },
       { label: "Status", value: s.status === "DRAFT" || s.id == null ? "Estimate" : s.status === "PAID" ? "Paid" : "Approved" },

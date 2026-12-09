@@ -54,7 +54,7 @@ export function ConsignmentSoldSection({ kind, id }: { kind: 'order' | 'receive'
             <h2 className={styles.cardTitle}>Sold To ({soldTo.length})</h2>
             {toBill.length > 0 && (
               <button type="button" className="btn-primary" disabled={convert.isPending} onClick={onConvert} data-testid="convert-sold-to-pi">
-                {convert.isPending ? 'Creating...' : `Convert to Purchase Invoice (${toBill.reduce((a, r) => a + r.qtySold, 0)} to bill)`}
+                {convert.isPending ? 'Creating...' : `Convert to Purchase Invoice (${toBill.reduce((a, r) => a + r.qtyToBill, 0)} to bill)`}
               </button>
             )}
           </header>

@@ -1,0 +1,186 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeliveryProblem, DeliveryProblemList } from '../../vendor/scm/lib/delivery-problem-queries';
+
+const h = vi.hoisted(() => ({
+  list: null as DeliveryProblemList | null,
+  views: [] as string[],
+  count: vi.fn(),
+  rescheduled: vi.fn(),
+  cancelDo: vi.fn(async () => true),
+  confirm: vi.fn(async () => true),
+  notify: vi.fn(),
+  createCase: vi.fn(async (_issueId: string) => ({ id: 31, assr_no: 'ASSR/2612-001' })),
+  canAny: vi.fn(() => true),
+}));
+
+vi.mock('../../components/Layout', () => ({ PageHeader: ({ title, actions }: { title: string; actions?: import('react').ReactNode }) => <><h1>{title}</h1>{actions}</> }));
+vi.mock('../../components/scm-v2/DoPodUpload', () => ({
+  DoPodUpload: ({ h: d }: { h: { id: string; status: string } }) => <div data-testid="pod-upload">{`${d.id} ${d.status}`}</div>,
+}));
+vi.mock('../../vendor/scm/lib/delivery-problem-queries', async (orig) => ({
+  ...(await orig<typeof import('../../vendor/scm/lib/delivery-problem-queries')>()),
+  useDeliveryProblems: (view: string) => { h.views.push(view); return { data: h.list, isError: false, isLoading: false }; },
+  useCountProblemDelivered: () => ({ mutate: h.count, isPending: false }),
+  useMarkProblemRescheduled: () => ({ mutate: h.rescheduled, isPending: false }),
+}));
+vi.mock('../../vendor/scm/lib/delivery-issue-queries', async (orig) => ({
+  ...(await orig<typeof import('../../vendor/scm/lib/delivery-issue-queries')>()),
+  createServiceCaseForIssue: (id: string) => h.createCase(id),
+}));
+vi.mock('./use-do-cancel-action', () => ({ useDoCancelAction: () => ({ cancelDo: h.cancelDo, isPending: false }) }));
+vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({ useConfirm: () => h.confirm }));
+vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: (n: unknown) => h.notify(n) }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ canAny: h.canAny }) }));
+
+import { DriverProblems } from './DriverProblems';
+
+const problem = (over: Partial<DeliveryProblem> = {}): DeliveryProblem => ({
+  id: 'p1', state: 'decide', holdsInvoice: true, doId: 'do-1', doNumber: 'HC-DO-001', doStatus: 'DISPATCHED',
+  soDocNo: 'HC-SO-001', customer: 'Wong', kinds: ['gate_shut'], labels: ['Gate shut'], note: 'Nobody home',
+  photoCount: 2, reportedAt: '2026-12-20T03:00:00Z', reportedBy: 'Driver Ali', caseId: null, caseNo: null, caseStage: null,
+  resolution: null, resolvedAt: null, resolvedBy: null, resolutionNote: null, invoiceNumbers: [],
+  ...over,
+});
+
+const listOf = (problems: DeliveryProblem[], over: Partial<DeliveryProblemList> = {}): DeliveryProblemList => ({
+  problems, noPhoto: [], flow: { enabled: true, fromDate: '2026-12-15', activeToday: true }, canSettle: true, ...over,
+});
+
+function renderPage(url = '/scm/driver-problems') {
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
+      <MemoryRouter initialEntries={[url]}><DriverProblems /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  h.list = listOf([problem()]);
+  h.views = [];
+  h.cancelDo.mockResolvedValue(true);
+  h.confirm.mockResolvedValue(true);
+  h.canAny.mockReturnValue(true);
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe('Delivery Problems', () => {
+  it('lists a report with its reasons, note, delivery, order and who reported it', () => {
+    renderPage();
+    expect(screen.getByRole('heading', { name: 'Delivery Problems' })).toBeTruthy();
+    expect(screen.getByText('Gate shut')).toBeTruthy();
+    expect(screen.getByText('Nobody home')).toBeTruthy();
+    expect(screen.getByText('Not delivered: decide')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'HC-DO-001' }).getAttribute('href')).toBe('/scm/delivery-orders/do-1');
+    expect(screen.getByRole('link', { name: 'HC-SO-001' }).getAttribute('href')).toBe('/scm/sales-orders/HC-SO-001');
+    expect(screen.getByText(/by Driver Ali · 2 photos/)).toBeTruthy();
+    expect(screen.getByText('Waiting for Operation')).toBeTruthy();
+    expect(h.views).toContain('open');
+  });
+
+  it('the Decided tab reads the decided list', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'Decided' }));
+    expect(h.views.at(-1)).toBe('done');
+  });
+
+  it('Count as delivered asks first, then decides and names the invoice raised', async () => {
+    h.count.mockImplementation((_v: unknown, o: { onSuccess: (r: unknown) => void }) => o.onSuccess({ ok: true, invoiceNumber: 'HC-SI-010', invoiceStatus: 'invoiced' }));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Count as delivered' }));
+    await waitFor(() => expect(h.count).toHaveBeenCalledWith({ id: 'p1', note: null }, expect.anything()));
+    expect(h.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Count HC-DO-001 as delivered?' }));
+    expect(h.notify).toHaveBeenCalledWith({ title: 'HC-DO-001 counted as delivered', body: 'Sales invoice HC-SI-010 is raised.' });
+  });
+
+  it('a "no" at the question decides nothing', async () => {
+    h.confirm.mockResolvedValue(false);
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Count as delivered' }));
+    await waitFor(() => expect(h.confirm).toHaveBeenCalled());
+    expect(h.count).not.toHaveBeenCalled();
+  });
+
+  it('a report made after delivery is only marked handled, and cannot be rescheduled', async () => {
+    h.list = listOf([problem({ holdsInvoice: false, doStatus: 'DELIVERED' })]);
+    renderPage();
+    expect(screen.getByText('Reported after delivery')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark handled' }));
+    await waitFor(() => expect(h.count).toHaveBeenCalled());
+  });
+
+  it('Reschedule cancels the delivery order first, then records the decision', async () => {
+    h.rescheduled.mockImplementation((_v: unknown, o: { onSuccess: () => void }) => o.onSuccess());
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Reschedule' }));
+    await waitFor(() => expect(h.rescheduled).toHaveBeenCalledWith({ id: 'p1', note: null }, expect.anything()));
+    expect(h.cancelDo).toHaveBeenCalledWith('do-1', 'HC-DO-001');
+    expect(h.notify).toHaveBeenCalledWith({ title: 'HC-DO-001 rescheduled', body: 'Open HC-SO-001 to make the new delivery order.' });
+  });
+
+  it('a delivery order that stays (the cancel was not confirmed) is not rescheduled', async () => {
+    h.cancelDo.mockResolvedValue(false);
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Reschedule' }));
+    await waitFor(() => expect(h.cancelDo).toHaveBeenCalled());
+    expect(h.rescheduled).not.toHaveBeenCalled();
+  });
+
+  it('a delivery order already cancelled is rescheduled without cancelling again', async () => {
+    h.list = listOf([problem({ doStatus: 'CANCELLED' })]);
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Reschedule' }));
+    await waitFor(() => expect(h.rescheduled).toHaveBeenCalled());
+    expect(h.cancelDo).not.toHaveBeenCalled();
+  });
+
+  it('Open service case opens one for the report and says what follows', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Open service case' }));
+    await waitFor(() => expect(h.createCase).toHaveBeenCalledWith('p1'));
+    await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Service case ASSR/2612-001 opened' })));
+  });
+
+  it('a report waiting for its case shows the case and offers no second one', () => {
+    h.list = listOf([problem({ state: 'waiting_case', caseId: 31, caseNo: 'ASSR/2612-001', caseStage: 'In progress' })]);
+    renderPage();
+    expect(screen.getByRole('link', { name: 'Service case ASSR/2612-001' }).getAttribute('href')).toBe('/assr/31');
+    expect(screen.queryByRole('button', { name: 'Open service case' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Count as delivered' })).toBeTruthy();
+  });
+
+  it('without the permission the report shows, but nothing can be decided', () => {
+    h.list = listOf([problem()], { canSettle: false });
+    h.canAny.mockReturnValue(false);
+    renderPage();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText('Deciding needs the Delivery problems permission for your position.')).toBeTruthy();
+  });
+
+  it('says when the flow is off and where Finance switches it on, and when there is nothing to decide', () => {
+    h.list = listOf([], { flow: { enabled: false, fromDate: null, activeToday: false } });
+    renderPage();
+    expect(screen.getByText(/The delivery to invoice flow is off/).textContent).toContain('Finance switches it on in Finance, Setup, Delivery to Invoice');
+    expect(screen.getByRole('link', { name: 'Delivery to Invoice' }).getAttribute('href')).toBe('/scm/delivery-to-invoice');
+    expect(screen.getByText('Nothing to decide.')).toBeTruthy();
+  });
+
+  it('links to the Problem reasons, kept on Delivery to Invoice in Finance > Setup', () => {
+    h.list = listOf([]);
+    renderPage();
+    expect(screen.getByRole('link', { name: 'Problem reasons' }).getAttribute('href')).toBe('/scm/delivery-to-invoice');
+  });
+
+  it('a delivery marked without a photo takes its photos here', () => {
+    h.list = listOf([], { noPhoto: [{ doId: 'do-3', doNumber: 'HC-DO-003', soDocNo: 'HC-SO-003', customer: 'Lim', deliveredDay: '2026-12-16' }] });
+    renderPage();
+    expect(screen.getByText('Delivered without a photo')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add photos' }));
+    expect(screen.getByTestId('pod-upload').textContent).toBe('do-3 DELIVERED');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('pod-upload')).toBeNull();
+  });
+});

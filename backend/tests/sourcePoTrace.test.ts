@@ -89,12 +89,20 @@ describe("projectReadyFifo", () => {
     expect(chips(out, "a")).toEqual([{ po: null, qty: 2, kind: "adjustment" }]);
   });
 
-  test("an unbatchable lot (no po, not adjustment) yields NO chip — honest, never a guess", () => {
+  test("a lot with no po, no document and no PC Receive is plain stock in its warehouse", () => {
     const out = projectReadyFifo(
       [{ soItemId: "a", stockQty: 2 }],
-      [{ qty: 2, po: null, adjustment: false }],
+      [{ qty: 2, po: null, adjustment: false, warehouse: "KL WAREHOUSE" }],
     );
-    expect(out.has("a")).toBe(false);
+    expect(chips(out, "a")).toEqual([{ po: null, kind: "stock", warehouse: "KL WAREHOUSE", qty: 2 }]);
+  });
+
+  test("a PC Receive lot is consignment, never the PC Order number its batch carries", () => {
+    const out = projectReadyFifo(
+      [{ soItemId: "a", stockQty: 1 }],
+      [{ qty: 1, po: "2990-PCO-2612-001", adjustment: false, consignment: true, doc: "2990-PCR-2612-004" }],
+    );
+    expect(chips(out, "a")).toEqual([{ po: null, kind: "consignment", doc: "2990-PCR-2612-004", qty: 1 }]);
   });
 
   test("mixed lots merge per PO and keep adjustment separate", () => {
@@ -198,15 +206,15 @@ describe("unionLineTraces — header equals the union of the lines", () => {
     ]);
   });
 
-  test("bound-PO fallback fills ONLY lines whose ledger trace is empty (the drill's rule)", () => {
+  test("a line with an empty ledger trace adds no PO to the header (owner 2026-12-09: a bound PO is never a source)", () => {
     const byBucket = new Map<string, BucketTrace>([
       ["do-1::A::", bt(["PO-1"])],
     ]);
     const out = unionLineTraces(byBucket, [
-      { docKey: "do-1", bucketDoId: "do-1", itemCode: "A", itemGroup: "mattress", variants: null, fallbackPo: "PO-IGNORED" },
-      { docKey: "do-1", bucketDoId: "do-1", itemCode: "B", itemGroup: "mattress", variants: null, fallbackPo: "PO-9" },
+      { docKey: "do-1", bucketDoId: "do-1", itemCode: "A", itemGroup: "mattress", variants: null },
+      { docKey: "do-1", bucketDoId: "do-1", itemCode: "B", itemGroup: "mattress", variants: null },
     ]);
-    expect(out.get("do-1")!.pos).toEqual(["PO-1", "PO-9"]);
+    expect(out.get("do-1")!.pos).toEqual(["PO-1"]);
   });
 
   test("a bucket shared by two lines counts its adjustment once", () => {

@@ -46,6 +46,7 @@ export async function generateLedgerPdf(r: LedgerReport, opts?: { action?: PdfAc
   await ensurePdfCjkFont(doc, r.blocks.flatMap((b) => [b, ...b.lines]));
   const y = drawHeader(doc, {
     docTitle: 'GENERAL LEDGER',
+    docNo: null,
     rightMeta: [
       { label: 'Period', value: `${fmtDocDate(r.from)} – ${fmtDocDate(r.to)}` },
       { label: 'Accounts', value: scopeLabel(r) },

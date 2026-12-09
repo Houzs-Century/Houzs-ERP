@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { toLoanerLinks, withServedSoLine } from './loaner-so-link';
+import { groupLinkedSoDocNos, linkedSoDocNosByDoc, toLoanerLinks, withServedSoLine } from './loaner-so-link';
 import { foldLoanerLinks } from '../routes/document-flow';
 
 const so = new Map([['s1', { id: 's1', doc_no: 'HC-SO-1', item_code: 'BED-A', description: null, qty: 1 }]]);
@@ -53,5 +53,60 @@ describe('loaner CN / CO lines linked to the SO line they serve (owner 2026-12-0
     foldLoanerLinks(nodes, edges, [{ kind: 'cn', docId: 'cn1', docNo: 'HC-CN-1', docStatus: 'DISPATCHED', lineId: 'n1', itemCode: 'A', description: null, qty: 1, soItemId: 's1', soDocNo: 'HC-SO-1', soItemCode: 'BED-A' }]);
     expect(nodes.get('so:HC-SO-1')?.type).toBe('so');
     expect(edges[0]?.linkage).toBe('loaner');
+  });
+});
+
+type Row = Record<string, unknown>;
+function fakeDb(tables: Record<string, Row[]>) {
+  return {
+    from: (table: string) => {
+      let rows = [...(tables[table] ?? [])];
+      const q: Record<string, unknown> = {};
+      Object.assign(q, {
+        select: () => q,
+        eq: (col: string, v: unknown) => { rows = rows.filter((r) => r[col] === v); return q; },
+        in: (col: string, vs: unknown[]) => { rows = rows.filter((r) => vs.includes(r[col])); return q; },
+        order: () => q,
+        range: (a: number, b: number) => { rows = rows.slice(a, b + 1); return q; },
+        then: (ok: (v: { data: Row[]; error: null }) => unknown) => Promise.resolve(ok({ data: rows, error: null })),
+      });
+      return q;
+    },
+  };
+}
+
+describe('the list menus know which Sales Order a CN / CO already serves', () => {
+  test('each document keeps its distinct SO numbers in line order; an unlinked line adds none', () => {
+    const out = groupLinkedSoDocNos(
+      [{ doc: 'cn1', so_item_id: 's1' }, { doc: 'cn1', so_item_id: 's2' }, { doc: 'cn1', so_item_id: 's3' }, { doc: 'cn2', so_item_id: null }],
+      new Map([['s1', 'SO-1'], ['s2', 'SO-1'], ['s3', 'SO-2']]),
+    );
+    expect(out.get('cn1')).toEqual(['SO-1', 'SO-2']);
+    expect(out.has('cn2')).toBe(false);
+  });
+
+  test('reads stay inside the company: a line or SO line of another company is never reported', async () => {
+    const db = fakeDb({
+      consignment_delivery_order_items: [
+        { company_id: 2, id: 'n1', consignment_delivery_order_id: 'cn1', so_item_id: 's1' },
+        { company_id: 1, id: 'n2', consignment_delivery_order_id: 'cn1', so_item_id: 's9' },
+        { company_id: 2, id: 'n3', consignment_delivery_order_id: 'cn2', so_item_id: 's9' },
+      ],
+      mfg_sales_order_items: [
+        { company_id: 2, id: 's1', doc_no: '2990-SO-2612-010' },
+        { company_id: 1, id: 's9', doc_no: 'HC-SO-2612-001' },
+      ],
+    });
+    const res = await linkedSoDocNosByDoc(db, 2, 'cn', ['cn1', 'cn2']);
+    expect(res.ok && Object.fromEntries(res.rows)).toEqual({ cn1: ['2990-SO-2612-010'] });
+  });
+
+  test('a Consignment Order is keyed by its doc no', async () => {
+    const db = fakeDb({
+      consignment_sales_order_items: [{ company_id: 2, id: 'o1', doc_no: '2990-CO-2612-001', so_item_id: 's1' }],
+      mfg_sales_order_items: [{ company_id: 2, id: 's1', doc_no: '2990-SO-2612-010' }],
+    });
+    const res = await linkedSoDocNosByDoc(db, 2, 'co', ['2990-CO-2612-001']);
+    expect(res.ok && res.rows.get('2990-CO-2612-001')).toEqual(['2990-SO-2612-010']);
   });
 });

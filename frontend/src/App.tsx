@@ -98,6 +98,7 @@ const ScmGoodsReceivedDetailV2 = lazyPage(() => import("./pages/scm-v2/GoodsRece
 const ScmPurchaseInvoicesV2 = lazyPage(() => import("./pages/scm-v2/PurchaseInvoicesListV2").then((m) => ({ default: m.PurchaseInvoicesListV2 })));
 const ScmPurchaseInvoiceNewV2 = lazyPage(() => import("./pages/scm-v2/PurchaseInvoiceNew").then((m) => ({ default: m.PurchaseInvoiceNew })));
 const ScmPurchaseInvoiceFromGrnV2 = lazyPage(() => import("./pages/scm-v2/PurchaseInvoiceFromGrn").then((m) => ({ default: m.PurchaseInvoiceFromGrn })));
+const ScmPurchaseInvoiceFromPcReceive = lazyPage(() => import("./pages/scm-v2/PurchaseInvoiceFromPcReceive").then((m) => ({ default: m.PurchaseInvoiceFromPcReceive })));
 const ScmPurchaseInvoiceDetailV2 = lazyPage(() => import("./pages/scm-v2/PurchaseInvoiceDetailV2").then((m) => ({ default: m.PurchaseInvoiceDetailV2 })));
 const ScmPaymentVouchersV2 = lazyPage(() => import("./pages/scm-v2/PaymentVouchers").then((m) => ({ default: m.PaymentVouchers })));
 const ScmPaymentVoucherNewV2 = lazyPage(() => import("./pages/scm-v2/PaymentVoucherNew").then((m) => ({ default: m.PaymentVoucherNew })));
@@ -196,6 +197,8 @@ const ScmDeliveryOrderNewV2 = lazyPage(() => import("./pages/scm-v2/DeliveryOrde
 const ScmDeliveryOrderFromSoV2 = lazyPage(() => import("./pages/scm-v2/DeliveryOrderFromSo").then((m) => ({ default: m.DeliveryOrderFromSo })));
 const ScmDeliveryOrderDetailV2 = lazyPage(() => import("./pages/scm-v2/DeliveryOrderDetailV2").then((m) => ({ default: m.DeliveryOrderDetailV2 })));
 const ScmDoLoadScan = lazyPage(() => import("./pages/scm-v2/DoLoadScan").then((m) => ({ default: m.DoLoadScan })));
+const ScmDriverProblems = lazyPage(() => import("./pages/scm-v2/DriverProblems").then((m) => ({ default: m.DriverProblems })));
+const ScmDeliveryToInvoice = lazyPage(() => import("./pages/scm-v2/DeliveryProblemSettings").then((m) => ({ default: m.DeliveryProblemSettings })));
 const ScmLoadingList = lazyPage(() => import("./pages/scm-v2/LoadingList").then((m) => ({ default: m.LoadingList })));
 const ScmSalesInvoicesV2 = lazyPage(() => import("./pages/scm-v2/SalesInvoicesListV2").then((m) => ({ default: m.SalesInvoicesListV2 })));
 const ScmSalesInvoiceNewV2 = lazyPage(() => import("./pages/scm-v2/SalesInvoiceNew").then((m) => ({ default: m.SalesInvoiceNew })));
@@ -264,6 +267,7 @@ function Guard({
   anyAccess,
   allowSalesDirector = false,
   allowSales = false,
+  allowCapability,
   children,
 }: {
   perm?: string;
@@ -275,10 +279,12 @@ function Guard({
    *  /scm/payment-requests (owner 2026-10-14): a salesperson reads the refund
    *  they asked for there; the server shows them their own requests only. */
   allowSales?: boolean;
+  allowCapability?: string;
   children: React.ReactNode;
 }) {
   const { can, pageAccess, user } = useAuth();
   if (allowSales && isSalesStaff(user)) return <>{children}</>;
+  if (allowCapability && (user?.position_capabilities ?? []).includes(allowCapability)) return <>{children}</>;
   const permOk = perm ? can(perm) : false;
   const anyPermOk = anyPerm ? anyPerm.some((p) => can(p)) : false;
   const anyAccessOk = anyAccess
@@ -693,6 +699,7 @@ const APP_ROUTES = (
         <Route path="/scm/purchase-invoices" element={<ScmGuard area="scm.procurement.pi"><Scm2990Shell><ScmPurchaseInvoicesV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-invoices/new" element={<ScmGuard area="scm.procurement.pi"><Scm2990Shell><ScmPurchaseInvoiceNewV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-invoices/from-grn" element={<ScmGuard area="scm.procurement.pi"><Scm2990Shell><ScmPurchaseInvoiceFromGrnV2 /></Scm2990Shell></ScmGuard>} />
+        <Route path="/scm/purchase-invoices/from-pc-receive" element={<ScmGuard area="scm.procurement.pi"><Scm2990Shell><ScmPurchaseInvoiceFromPcReceive /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-invoices/:id" element={<ScmGuard area="scm.procurement.pi"><Scm2990Shell><ScmPurchaseInvoiceDetailV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/payment-vouchers" element={<ScmGuard area="scm.finance.accounting"><Scm2990Shell><ScmPaymentVouchersV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/payment-vouchers/new" element={<ScmGuard area="scm.finance.accounting"><Scm2990Shell><ScmPaymentVoucherNewV2 /></Scm2990Shell></ScmGuard>} />
@@ -818,6 +825,8 @@ const APP_ROUTES = (
         <Route path="/scm/delivery-orders/from-so" element={<ScmGuard area="scm.sales.delivery"><Scm2990Shell><ScmDeliveryOrderFromSoV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/delivery-orders/:id" element={<ScmGuard area="scm.sales.delivery" allowSales><Scm2990Shell><ScmDeliveryOrderDetailV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/do-load" element={<ScmGuard area="scm.sales.delivery" allowSales allowCapability="scm.do.load"><Scm2990Shell><ScmDoLoadScan /></Scm2990Shell></ScmGuard>} />
+        <Route path="/scm/driver-problems" element={<ScmGuard area="scm.sales.delivery" allowCapability="scm.do.problems"><Scm2990Shell><ScmDriverProblems /></Scm2990Shell></ScmGuard>} />
+        <Route path="/scm/delivery-to-invoice" element={<Guard anyPerm={["scm.access", "scm.payment_voucher.post"]} anyAccess={["scm.sales.delivery"]} allowCapability="scm.do.problems"><Scm2990Shell><ScmDeliveryToInvoice /></Scm2990Shell></Guard>} />
         <Route path="/scm/sales-invoices" element={<ScmGuard area="scm.sales.invoices" allowSales><Scm2990Shell><ScmSalesInvoicesV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/sales-invoices/new" element={<ScmGuard area="scm.sales.invoices"><Scm2990Shell><ScmSalesInvoiceNewV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/sales-invoices/from-do" element={<ScmGuard area="scm.sales.invoices"><Scm2990Shell><ScmSalesInvoiceFromDoV2 /></Scm2990Shell></ScmGuard>} />

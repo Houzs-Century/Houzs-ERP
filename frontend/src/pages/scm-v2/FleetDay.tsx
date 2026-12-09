@@ -59,13 +59,15 @@ import { FleetDayFilterRow } from './fleet-day/FilterRow';
 import { LorryCard } from './fleet-day/LorryCard';
 import { OrderDrawer } from './fleet-day/OrderDrawer';
 import { CrewModal } from './fleet-day/CrewModal';
+import { RouteSuggestModal, suggestionsByPlate, type PlateSuggestion } from './fleet-day/RouteSuggest';
 import { ToArrangeTab } from './fleet-day/ToArrange';
 import { AllOrdersTab, type AllOrderRow } from './fleet-day/AllOrders';
 import { HistoryTab } from './fleet-day/History';
+import { RouteDecisionsTab } from './fleet-day/RouteDecisions';
 import { useRemarkFlags } from '../../vendor/scm/lib/delivery-remarks-queries';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 
-type Tab = 'lorries' | 'arrange' | 'all' | 'history';
+type Tab = 'lorries' | 'arrange' | 'all' | 'history' | 'decisions';
 
 const EMPTY_REFS: ReadonlySet<string> = new Set();
 
@@ -94,6 +96,7 @@ export function FleetDay() {
   const [filters, setFilters] = useState<FleetFilters>(EMPTY_FILTERS);
   const [selected, setSelected] = useState<DocRowVM | null>(null);
   const [crewRun, setCrewRun] = useState<LorryRunVM | null>(null);
+  const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRunVM; suggestion: PlateSuggestion } | null>(null);
   const [mapOpen, setMapOpen] = useMapPanelOpen('last-mile');
   const [hideDone, setHideDone] = useLocalStorage<boolean>('fleet-day.hide-done.v1', false, undefined, (v) => v === true);
   const [mapZone, setMapZone] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
@@ -254,13 +257,18 @@ export function FleetDay() {
     const run = runByPlate.get(k);
     return run?.trip ? run.color : routeColorFor(lorryColors, k);
   }, [runByPlate, lorryColors]);
+  const homeOfPlate = useCallback((k: string): MapLatLng | null => {
+    const h = geo.data?.lorryDepots?.[k.replace(/[^A-Z0-9]/g, '')];
+    return h ? { lat: h.lat, lng: h.lng } : depotLL;
+  }, [geo.data?.lorryDepots, depotLL]);
   // Per-LORRY numbered routes (owner 2026-11-04): the office board shows each
   // lorry's run as its own numbered, coloured route — not the per-trip dots — and
   // surfaces every drop it could not locate instead of silently dropping it.
   const lorryRoutes = useMemo(
-    () => buildLorryRoutes(runs, pointByRef, approxRefs, reasonByRef, depotLL, (k) => { const h = geo.data?.lorryDepots?.[k.replace(/[^A-Z0-9]/g, "")]; return h ? { lat: h.lat, lng: h.lng } : null; }, colorForPlate),
-    [runs, pointByRef, approxRefs, reasonByRef, depotLL, geo.data?.lorryDepots, colorForPlate],
+    () => buildLorryRoutes(runs, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, colorForPlate),
+    [runs, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, colorForPlate],
   );
+  const suggestions = useMemo(() => (mapOpen ? suggestionsByPlate(runs, pointByRef, homeOfPlate) : new Map<string, PlateSuggestion>()), [mapOpen, runs, pointByRef, homeOfPlate]);
   /* Each lorry's run by road, from its home and back (owner 2026-11-08), worked out on
      the server for the whole day; the board's region filter does not change it. */
   const roadDay = useRoadDay(date);
@@ -396,6 +404,8 @@ export function FleetDay() {
       onCrew={() => setCrewRun(r)}
       onRunSheet={() => { if (r.trip) goPrint(r.trip.id); }}
       onQr={() => { if (r.trip) goPrint(r.trip.id); }}
+      shorterKm={(() => { const s = suggestions.get(platekey(r.plate)); return s ? s.current.km - s.suggested.km : null; })()}
+      onSuggest={() => { const s = suggestions.get(platekey(r.plate)); if (s) setSuggestOpen({ run: r, suggestion: s }); }}
     />
   );
 
@@ -444,6 +454,7 @@ export function FleetDay() {
         <DeliveryMapPanel
           className=""
           title="Day map"
+          trafficToggle={isLive}
           onClose={() => setMapOpen(false)}
           pins={mapPins}
           routes={panelRoutes}
@@ -528,10 +539,11 @@ export function FleetDay() {
           { value: 'arrange', label: 'To arrange', count: toArrangeOrders.length },
           { value: 'all', label: 'All orders', count: dayDocs.length },
           { value: 'history', label: 'History' },
+          { value: 'decisions', label: 'Route decisions' },
         ]}
       />
 
-      {tab !== 'history' && (
+      {tab !== 'history' && tab !== 'decisions' && (
         <FleetDayFilterRow
           filters={filters}
           onChange={setFilters}
@@ -562,6 +574,7 @@ export function FleetDay() {
       )}
       {tab === 'all' && <AllOrdersTab rows={allOrderRows} onOpen={(d) => setSelected(d)} />}
       {tab === 'history' && <HistoryTab />}
+      {tab === 'decisions' && <RouteDecisionsTab date={date} />}
 
       <p className="flex items-center gap-1.5 text-[11px] text-ink-muted">
         <Truck size={12} strokeWidth={1.75} />
@@ -586,6 +599,15 @@ export function FleetDay() {
         onClose={() => setCrewRun(null)}
         onApplied={refetchAll}
       />
+      {suggestOpen && (
+        <RouteSuggestModal
+          run={suggestOpen.run}
+          suggestion={suggestOpen.suggestion}
+          date={date}
+          onClose={() => setSuggestOpen(null)}
+          onApplied={refetchAll}
+        />
+      )}
     </div>
   );
 }

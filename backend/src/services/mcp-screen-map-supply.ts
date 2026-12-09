@@ -54,6 +54,7 @@ const SB = "Supply Chain";
 const SB_PROC = `${SB} > Procurement`;
 const SB_WH = `${SB} > Warehouse`;
 const SB_TR = `${SB} > Transportation`;
+const PROBLEMS = "The Delivery problems position capability (scm.do.problems)";
 
 export const SUPPLY_SCREENS: ScreenPage[] = [
   {
@@ -516,6 +517,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     actions: [
       act("New Purchase Invoice", "button", "Opens a blank purchase invoice form.", PI_EDIT),
       act("New from GRN", "menu", "Opens Bill a Goods-Received Note.", PI_EDIT),
+      act("New from Consignment Receive", "menu", "Opens Bill a Consignment Receive: PC Receive lines whose units are sold and not yet billed.", PI_EDIT),
       act("Duplicate last invoice", "menu", "Starts a new invoice copied from the last one.", PI_EDIT),
       act("Record payment", "button", "Opens a new AP payment for this invoice.", "Finance money-out access (payment voucher create)"),
       act("Cancel invoice", "button", "Cancels the PI.", PI_EDIT, "Posted AP reversed by a contra journal."),
@@ -552,6 +554,25 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
       act("Bill Qty", "field", "Quantity billed on the line.", PI_EDIT),
       act("Clear picks", "button", "Unticks every line.", PI_EDIT),
       act("Show all outstanding notes", "button", "Leaves the single-GRN view.", PI_VIEW),
+      act("Cancel", "button", "Returns to Purchase Invoices.", PI_VIEW),
+    ],
+    detail: "basic",
+  },
+  {
+    path: "/scm/purchase-invoices/from-pc-receive",
+    title: "Bill a Consignment Receive",
+    purpose: "Same layout as Bill a Goods-Received Note: PC Receives with their lines; a receive or line with nothing sold shows greyed (Nothing sold yet). Tick the lines one supplier invoice covers (one supplier, one currency), set Bill Qty up to To Bill and create a draft Purchase Invoice. Only sold units can be billed, never twice; cancelling the invoice frees them.",
+    sidebar: null,
+    gate: scm(PI),
+    keywords: ["bill consignment", "PI from PC Receive", "consignment to invoice", "寄售开票", "bil konsainan"],
+    sections: ["Outstanding Consignment Receive Lines"],
+    tabs: [],
+    actions: [
+      act("Bill Qty", "field", "Quantity billed on the line, at most its To Bill.", PI_EDIT),
+      act("Supplier invoice no.", "field", "The supplier's own invoice number, kept on the draft.", PI_EDIT),
+      act("Clear picks", "button", "Unticks every line.", PI_EDIT),
+      act("Show all receives", "button", "Leaves the single-receive view.", PI_VIEW),
+      act("Create draft Purchase Invoice", "button", "Creates a draft invoice for the ticked lines and opens it.", PI_EDIT, "Units marked billed; the PC Receive shows them invoiced."),
       act("Cancel", "button", "Returns to Purchase Invoices.", PI_VIEW),
     ],
     detail: "basic",
@@ -1170,6 +1191,41 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
       act("Today", "button", "Jumps to today.", DRV_VIEW),
       act("Print all run-sheets", "button", "Opens the run-sheets of the day for printing.", PRINT),
       act("Show map", "button", "Shows the day map.", DRV_VIEW),
+    ],
+    detail: "basic",
+  },
+  {
+    path: "/scm/driver-problems",
+    title: "Delivery Problems",
+    purpose: "Deliveries a driver pressed Problem on, and complaints reported after delivery. With the delivery to invoice switch on, a Problem holds the order's sales invoice until Operation decides here.",
+    sidebar: `${SB_TR} > Delivery Problems`,
+    gate: { kind: "scm", area: "scm.sales.delivery" },
+    keywords: ["driver problem", "delivery problem", "not delivered", "count as delivered", "reschedule", "司机问题", "送货问题", "masalah penghantaran"],
+    sections: ["Delivered without a photo"],
+    tabs: ["To decide", "Decided"],
+    actions: [
+      act("Problem reasons", "link", "Opens Delivery to Invoice, where Operation keeps the reasons a driver ticks on pressing Problem.", "Operation and Purchasing edit the reasons (scm.config.write); others see them read-only"),
+      act("Count as delivered", "button", "Marks the delivery delivered on the day the driver reported; the order's sales invoice follows.", PROBLEMS, "marks the delivery order delivered and may raise the order's sales invoice"),
+      act("Open service case", "button", "Opens a service case for the report; completing the case counts the delivery delivered.", "Service case create or write permission", "creates a service case"),
+      act("Reschedule", "button", "Cancels the delivery order (reason asked) and marks the report rescheduled; make the new delivery order from the sales order.", PROBLEMS, "cancels the delivery order and returns its stock"),
+      act("Mark handled", "button", "Closes a report made after delivery without a service case.", PROBLEMS),
+      act("Add photos", "button", "Adds photos to a delivery marked delivered without one, so its order can be invoiced.", "Delivery Orders edit access (scm.sales.delivery)", "uploads photos to the delivery order"),
+    ],
+    detail: "basic",
+  },
+  {
+    path: "/scm/delivery-to-invoice",
+    title: "Delivery to Invoice",
+    purpose: "The delivery to invoice switch and its start day, and the list of reasons a driver ticks on pressing Problem. Finance opens it from Finance > Setup; Operation, who keep the reasons, from the Problem reasons button on Delivery Problems.",
+    sidebar: "Finance > Setup > Delivery to Invoice",
+    gate: { kind: "perm", any: ["scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.sales.delivery"] },
+    keywords: ["delivery to invoice", "auto sales invoice", "problem reasons", "DO to SI", "送货开发票", "invois penghantaran"],
+    sections: ["Delivery to invoice", "Delivery problem reasons"],
+    tabs: [],
+    actions: [
+      act("Save", "button", "Saves the switch and its start day; a start day in the past is refused, and one already reached cannot be moved, only switched off.", "Finance (scm.payment_voucher.post)", "turns the delivery to invoice flow on or off for the active company"),
+      act("Add reason", "button", "Adds a reason to the list; Save list keeps it.", "Operation and Purchasing (scm.config.write)"),
+      act("Save list", "button", "Saves the reasons, their order, notes needed and which are switched off.", "Operation and Purchasing (scm.config.write)", "changes the reasons drivers pick from"),
     ],
     detail: "basic",
   },

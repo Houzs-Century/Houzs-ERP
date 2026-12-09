@@ -8,6 +8,7 @@ import { invalidateSoLists } from './sales-order-queries';
 import { serviceNotify } from './dialog-service';
 import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
 import { soExemptionExpiryOf } from '../../../lib/so-exemption-expiry';
+import { assrSeqOf } from './delivery-job';
 
 export const DELIVERY_STATES = [
   'PENDING_DELIVERY', 'PENDING_SCHEDULE', 'OVERDUE', 'DELIVERED',
@@ -387,6 +388,7 @@ export type HcFieldsPatch = {
   amendReason?: string | null;
   timeRange?: string | null;
   jobKind?: AssrJobKind;
+  assrSeq?: number;
   timeConfirmed?: boolean | null;
   arrivalAt?: string | null;
   departureAt?: string | null;
@@ -460,7 +462,8 @@ export function useUpdateDeliveryFields() {
       if (vars.type !== 'so' && vars.type !== 'assr') return { snapshots: [] };
       const isTarget = (o: PlanningOrder) => (vars.type === 'so'
         ? o.row_type === 'so' && o.so_doc_no === vars.id
-        : o.row_type === 'assr' && String(o.assr_id) === vars.id && o.job_kind === vars.jobKind);
+        : o.row_type === 'assr' && String(o.assr_id) === vars.id && o.job_kind === vars.jobKind
+          && assrSeqOf(o.so_doc_no) === (vars.assrSeq ?? 1));
       const patch: Partial<PlanningOrder> = {};
       for (const [from, to] of SO_FIELD_COLUMNS) {
         if (vars[from] !== undefined) (patch as Record<string, unknown>)[to] = vars[from] || null;
@@ -917,6 +920,7 @@ export type ScheduleDeliveryVars = {
   helper1Id?: string | null;
   helper2Id?: string | null;
   jobKind?: AssrJobKind | null;
+  assrSeq?: number | null;
   assrLegStatus?: 'delivered' | 'cancelled' | 'pending';
   warehouseId?: string | null;
   tripId?: string | null;
@@ -939,7 +943,7 @@ export type ScheduleDeliveryResult = {
 export function useScheduleDelivery() {
   const qc = useQueryClient();
   return useMutation<ScheduleDeliveryResult, Error, ScheduleDeliveryVars, { snapshots: Array<[readonly unknown[], PlanningResponse]> }>({
-    mutationFn: ({ type, id, scheduleDate, deliveryState, assrLegStatus, driverId, lorryId, helper1Id, helper2Id, jobKind, warehouseId, tripId, tripDate, stopNo, etaOffsetS, legDistanceM, legDurationS, threePlCostSen }) => {
+    mutationFn: ({ type, id, scheduleDate, deliveryState, assrLegStatus, driverId, lorryId, helper1Id, helper2Id, jobKind, assrSeq, warehouseId, tripId, tripDate, stopNo, etaOffsetS, legDistanceM, legDurationS, threePlCostSen }) => {
       const body: Record<string, unknown> = {};
       if (scheduleDate !== undefined) body.scheduleDate = scheduleDate;
       if (deliveryState !== undefined) body.deliveryState = deliveryState;
@@ -949,6 +953,7 @@ export function useScheduleDelivery() {
       if (helper1Id !== undefined) body.helper1Id = helper1Id;
       if (helper2Id !== undefined) body.helper2Id = helper2Id;
       if (jobKind !== undefined) body.jobKind = jobKind;
+      if (assrSeq != null && assrSeq > 1) body.assrSeq = assrSeq;
       if (warehouseId !== undefined) body.warehouseId = warehouseId;
       if (tripId !== undefined) body.tripId = tripId;
       if (tripDate !== undefined) body.tripDate = tripDate;
@@ -973,6 +978,7 @@ export function useScheduleDelivery() {
           orders: prev.orders.map((o) => {
             const matches = vars.type === 'assr'
               ? o.row_type === 'assr' && String(o.assr_id ?? '') === vars.id && (vars.jobKind == null || o.job_kind === vars.jobKind)
+                && assrSeqOf(o.so_doc_no) === (vars.assrSeq ?? 1)
               : vars.type === 'dp'
                 ? o.row_type === 'dp' && o.so_doc_no === `DP:${vars.id}`
                 : o.so_doc_no === vars.id;
@@ -1010,6 +1016,23 @@ export function useScheduleDelivery() {
       }
       scheduleBoardRefresh(qc, [['delivery-planning'], ['fleet-day'], ['scm-trips']]);
     },
+  });
+}
+
+/* Add a repeated customer-facing trip to a service case (owner 2026-12-08).
+   The new occurrence (seq 2..N) comes back from the board's own scm route and appears
+   as its own numbered board row on the next refresh. */
+export type AddAssrLegVars = { assrId: string; legType: AssrJobKind; requestedDate?: string | null };
+export type AddAssrLegResult = { ok: true; leg: { id: number; seq: number; requested_date: string | null } | null };
+export function useAddAssrLeg() {
+  const qc = useQueryClient();
+  return useMutation<AddAssrLegResult, Error, AddAssrLegVars>({
+    mutationFn: ({ assrId, legType, requestedDate }) =>
+      authedFetch<AddAssrLegResult>(`/delivery-planning/assr/${encodeURIComponent(assrId)}/legs`, {
+        method: 'POST',
+        body: JSON.stringify({ legType, ...(requestedDate !== undefined ? { requestedDate } : {}) }),
+      }),
+    onSettled: () => { scheduleBoardRefresh(qc, [['delivery-planning']]); },
   });
 }
 

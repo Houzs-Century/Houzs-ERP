@@ -159,6 +159,32 @@ export function assrCaseClosed(a: { closed_at: string | null; archived_at: strin
     || String(a.status ?? '').trim().toLowerCase() === 'closed';
 }
 
+/** One row of the board's Service-Case column union (assrBoardUnionSql). Shared so
+ *  the extra-trips path can synthesize the same shape and reuse the one row builder
+ *  in delivery-planning.ts. `company_code` / `do_numbers` are filled by the row
+ *  builder (codeMap + attachDeliveryOrders), not the SQL. */
+export type AssrBoardUnionRow = {
+  id: number | null; assr_no: string | null; company_id: number | null; doc_no: string | null; status: string | null; stage: string | null;
+  customer_name: string | null; phone: string | null; location: string | null;
+  customer_pickup_at: string | null; inspection_visit_at: string | null;
+  inspection_by: string | null; do_date: string | null;
+  delivery_by: string | null; pickup_by: string | null; pickup_pic: string | null; actual_pickup_at: string | null;
+  actual_inspection_at: string | null; actual_delivery_at: string | null;
+  pickup_cancelled_at: string | null; inspection_cancelled_at: string | null; delivery_cancelled_at: string | null;
+  sched_pickup_date: string | null; sched_inspection_date: string | null; sched_delivery_date: string | null;
+  pickup_time_range: string | null; inspection_time_range: string | null; delivery_time_range: string | null;
+  pickup_remark: string | null; inspection_remark: string | null; delivery_remark: string | null;
+  pickup_amend_reason: string | null; inspection_amend_reason: string | null; delivery_amend_reason: string | null;
+  closed_at: string | null; archived_at: string | null;
+  delivery_message_status: string | null; pickup_message_status: string | null; inspection_message_status: string | null;
+  addr1: string | null; addr2: string | null; addr3: string | null; addr4: string | null;
+  case_postcode: string | null; case_city: string | null; case_state: string | null;
+  so_state: string | null; so_postcode: string | null; so_country: string | null;
+  so_ref_src: string | null; so_custso_src: string | null;
+  ref_no: string | null; delivery_order: string | null;
+  company_code?: string | null; do_numbers?: string | null;
+};
+
 export type AssrBoardCase = {
   stage: string | null;
   pickup_by: string | null; pickup_pic: string | null; customer_pickup_at: string | null; actual_pickup_at: string | null; sched_pickup_date: string | null; pickup_cancelled_at: string | null;
@@ -209,6 +235,21 @@ export function assrBoardLegs(a: AssrBoardCase, caseClosed: boolean, today = '')
     add('delivery', a.do_date, a.sched_delivery_date, caseClosed || Boolean(a.actual_delivery_at), Boolean(a.delivery_cancelled_at));
   }
   return legs;
+}
+
+/** The board state a Service-Case leg shows. A leg that is not yet done but whose
+ *  scheduled date has already passed is OVERDUE (red), the same signal a Sales
+ *  Order gets — ASSR legs never turned red before, so a delivery/pickup/inspection
+ *  whose confirmed (else requested) date came and went sat silently in Pending
+ *  Delivery and no one could tell it was late (owner 2026-12-08: 22 of 43 delivery
+ *  cases stuck this way, invisible against the 「安排了，没有了」 the board showed).
+ *  `daysLeft` is daysBetween(today, confirmed ?? requested) as the row builder
+ *  computes it: a negative value means the date has passed. A leg with no date
+ *  (daysLeft null) keeps its PENDING_SCHEDULE / Pending-Delivery state — that is a
+ *  "needs a date" leg, surfaced by the Pending Schedule count, not an overdue one. */
+export function assrLegBoardState(leg: AssrBoardLeg, daysLeft: number | null): AssrBoardLeg['state'] | 'OVERDUE' {
+  if (leg.state !== 'DELIVERED' && daysLeft != null && daysLeft < 0) return 'OVERDUE';
+  return leg.state;
 }
 
 export function assrBoardUnionSql(c: CompanyScopeCtx, recentClosedSince: string): string {
@@ -336,4 +377,26 @@ export function assrLegOpen(
     return !(PAST_INSPECTION.has(stage) && !(ASSR_TERMINAL_STAGES as readonly string[]).includes(stage));
   }
   return !assrCaseClosed({ closed_at: a.closed_at, archived_at: null, stage, status: a.status });
+}
+
+/** A done pickup leg (actual pickup date set, e.g. typed on the case) that never
+ *  got a driver still takes a lorry / driver / helper from the board, so the crew
+ *  can be recorded after the fact. Dates stay locked; once a driver is on the
+ *  leg's run the leg locks again (owner 2026-12-09, option A). */
+export function assrPickupCrewBackfill(
+  a: { actual_pickup_at: string | null },
+  jobKind: AssrBoardLeg['jobKind'],
+  crewOrLorryOnly: boolean,
+  legHasDriver: boolean,
+): boolean {
+  return jobKind === 'customer_pickup' && Boolean(a.actual_pickup_at) && crewOrLorryOnly && !legHasDriver;
+}
+
+/** Status and clock-out of a run a backfill opens for a done pickup: completed on
+ *  the actual pickup day (a bare date reads as Malaysia midnight). Any other new
+ *  run starts PLANNED. An existing run's status is never touched (owner 2026-12-09). */
+export function newAssrRunStatus(backfillDoneAt: string | null): { status: 'PLANNED' | 'COMPLETED'; clock_out_at: string | null } {
+  const at = (backfillDoneAt ?? '').trim();
+  if (!at) return { status: 'PLANNED', clock_out_at: null };
+  return { status: 'COMPLETED', clock_out_at: /^\d{4}-\d{2}-\d{2}$/.test(at) ? `${at}T00:00:00+08:00` : at };
 }

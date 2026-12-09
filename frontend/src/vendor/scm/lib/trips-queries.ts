@@ -1,6 +1,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
+import { writeFailedAs } from './mutation-error';
 
 export type TripStatus = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 
@@ -129,5 +130,52 @@ export function useMoveStop() {
       void qc.invalidateQueries({ queryKey: ['delivery-planning'] });
       void qc.invalidateQueries({ queryKey: ['scm-trips'] });
     },
+  });
+}
+
+/** The dialog's estimate of both orders, kept with the decision. */
+export type RouteEstimate = {
+  beforeOrder: string[]; afterOrder: string[]; kmBefore: number; kmAfter: number; lateBefore: number; lateAfter: number;
+};
+
+/** Last Mile "Shorter route" -> Approve: the run's delivery stops take the approved stop numbers, and the server keeps
+ *  the APPROVED decision in the same request. */
+export function useApproveStopOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tripId, stops, record }: { tripId: string; stops: Array<{ soDocNo: string; stopNo: number }>; record: RouteEstimate }) =>
+      authedFetch<{ ok: true; updated: number; recordError: string | null }>(`/trips/${tripId}/stop-order`, { method: 'PUT', body: JSON.stringify({ stops, record }) }),
+    onSuccess: (r, v) => {
+      void qc.invalidateQueries({ queryKey: ['scm-trip', v.tripId] });
+      void qc.invalidateQueries({ queryKey: ['lorry-route', 'day'] });
+      void qc.invalidateQueries({ queryKey: ['route-decisions'] });
+      if (r.recordError) writeFailedAs('The new order is saved, but the decision was not recorded')(new Error(r.recordError));
+    },
+    onError: writeFailedAs('The new route was not saved'),
+  });
+}
+export type RouteDecision = {
+  id: string; trip_id: string; plate: string | null; route_date: string; decision: 'APPROVED' | 'DECLINED';
+  before_order: string[]; after_order: string[]; km_before: number; km_after: number;
+  late_before: number; late_after: number; decided_by_name: string | null; decided_at: string;
+};
+
+/** Keep a declined suggested route. */
+export function useRecordRouteDecision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tripId, ...body }: RouteEstimate & { tripId: string }) =>
+      authedFetch<{ ok: true }>(`/trips/${tripId}/route-decision`, { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['route-decisions'] }); },
+    onError: writeFailedAs('The route decision was not recorded'),
+  });
+}
+
+/** A day's route decisions; read only while the Route decisions tab is open. */
+export function useRouteDecisions(date: string) {
+  return useQuery({
+    queryKey: ['route-decisions', date],
+    queryFn: () => authedFetch<{ decisions: RouteDecision[] }>(`/trips/route-decisions?date=${date}`).then((x) => x.decisions),
+    staleTime: 60_000,
   });
 }

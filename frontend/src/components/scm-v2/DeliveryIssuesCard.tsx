@@ -3,8 +3,8 @@ import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { fmtDateTime } from "@2990s/shared";
 import {
-  createServiceCaseForIssue, deliveryIssueSummary, invalidateDeliveryIssues, serviceCaseHref,
-  useDoDeliveryIssues, useSoDeliveryIssues, SERVICE_CASE_CREATE_PERMS, type DeliveryIssue,
+  createServiceCaseForIssue, deliveryIssuesHeading, deliveryIssueSummary, invalidateDeliveryIssues, issueAwaitsOperation,
+  issueDecisionText, serviceCaseHref, useDoDeliveryIssues, useSoDeliveryIssues, SERVICE_CASE_CREATE_PERMS, type DeliveryIssue,
 } from "../../vendor/scm/lib/delivery-issue-queries";
 import { writeFailed } from "../../vendor/scm/lib/mutation-error";
 import { useAuth } from "../../auth/AuthContext";
@@ -32,7 +32,7 @@ export function DeliveryIssuesCard({ issues, canCreateCase, showDo = false }: {
   return (
     <div data-testid="delivery-issues-card" className="rounded-lg border border-border border-l-[3px] border-l-err bg-surface p-4 shadow-stone">
       <div className="mb-2 flex items-center gap-2">
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-brand text-err">Delivered with issue</span>
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-brand text-err">{deliveryIssuesHeading(issues)}</span>
         <span className="rounded-full bg-err-bg px-2 py-0.5 text-[10.5px] font-bold text-err">{issues.length}</span>
       </div>
       {issues.map((i) => {
@@ -40,6 +40,12 @@ export function DeliveryIssuesCard({ issues, canCreateCase, showDo = false }: {
         return (
           <div key={i.id} className="border-t border-border-subtle py-2 first:border-t-0">
             <div className="text-[13px] font-semibold text-ink">{deliveryIssueSummary(i)}</div>
+            {issueDecisionText(i) && (
+              <div className={issueAwaitsOperation(i) ? "text-[12px] font-semibold text-err" : "text-[12px] text-ink-muted"}>
+                {issueDecisionText(i)}
+                {issueAwaitsOperation(i) && <> · <Link to="/scm/driver-problems" className="underline">Delivery Problems</Link></>}
+              </div>
+            )}
             {i.note && <div className="whitespace-pre-wrap text-[12.5px] text-ink">{i.note}</div>}
             <div className="mt-0.5 flex flex-wrap items-center gap-x-1 text-[11.5px] text-ink-muted">
               <span>{fmtDateTime(i.reported_at)}</span>

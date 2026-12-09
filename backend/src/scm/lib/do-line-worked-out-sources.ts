@@ -1,9 +1,18 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the scm service client and its untyped rows, as in delivery-orders-mfg.ts */
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import { traceDoShipmentSources } from './source-po-trace';
-import { resolveExpectedBatchBySoItem } from './dropship-batch';
+import type { SourceChain } from './stock-source-chain';
+import { chainPlacement, chainPos } from './do-line-source';
 import { resolveDoLineRacks, doLineRackAnswer, loadShippedFromRacksByDo } from './do-line-racks';
 import { resolveDoLineWarehousesForDos } from './do-line-warehouses';
+
+const PC_BATCH = /(?:^|-)PC[OR]-/i;
+
+const wouldTakePlacements = (chains: readonly SourceChain[] | undefined): Array<{ docNo: string | null; docId: string | null }> | null => {
+  const allocated = (chains ?? []).filter((c) => c.state === 'allocated');
+  if (allocated.length === 0) return null;
+  return allocated.map(chainPlacement).filter((p): p is { docNo: string | null; docId: string | null } => p !== null);
+};
 
 export type WorkedOutDo = {
   id: string;
@@ -42,8 +51,9 @@ export type WorkedOutSources = {
  *
  * Per line, in order:
  *   PO   = the stock-ledger trace of this DO's OUT for the line's bucket
- *          (source-po-trace.ts), else — when the trace found neither a PO nor an
- *          adjustment — the PO bound to the line's SO line (latest live one).
+ *          (source-po-trace.ts), else the POs among the line's source chains
+ *          (`chainsByLine`, from resolveDoSourceChains in do-line-source.ts).
+ *          The PO the SO line was bought for is never used on its own.
  *   Rack = the operator's picked rack, else the rack this DO stocked the goods out
  *          of, else the racks the line's source PO(s) were received onto in its
  *          ship-from warehouse, else ONE suggested rack: the oldest non-GRN placement
@@ -59,6 +69,7 @@ export async function resolveWorkedOutSources(
   dos: readonly WorkedOutDo[],
   lines: readonly WorkedOutLineInput[],
   scopedRackMoves: () => any,
+  chainsByLine: ReadonlyMap<string, readonly SourceChain[]>,
 ): Promise<WorkedOutSources> {
   const doById = new Map(dos.map((d) => [d.id, d]));
   const [lineWh, trace] = await Promise.all([
@@ -77,24 +88,11 @@ export async function resolveWorkedOutSources(
   const bucketOf = (l: WorkedOutLineInput): string =>
     `${l.delivery_order_id}::${l.item_code ?? ''}::${computeVariantKey(l.item_group ?? null, l.variants ?? null)}`;
   const traceOf = (l: WorkedOutLineInput) => trace.byBucket.get(bucketOf(l));
-  const unresolvedSoIds = lines
-    .filter((l) => {
-      const t = traceOf(l);
-      return !t || (t.pos.length === 0 && t.adjQty <= 0);
-    })
-    .map((l) => l.so_item_id)
-    .filter((x): x is string => Boolean(x));
-  const boundPoBySoItem = unresolvedSoIds.length > 0
-    ? await resolveExpectedBatchBySoItem(sb, unresolvedSoIds, { onMultiPo: 'latest' })
-    : new Map<string, { poNumber: string }>();
-
   const byLine = new Map<string, WorkedOutSource>();
   for (const l of lines) {
     const t = traceOf(l) ?? { pos: [], adjQty: 0 };
-    const boundPo = t.pos.length === 0 && t.adjQty <= 0 && l.so_item_id
-      ? (boundPoBySoItem.get(l.so_item_id)?.poNumber ?? null)
-      : null;
-    const sourcePos = t.pos.length > 0 ? [...t.pos] : (boundPo ? [boundPo] : []);
+    const tracedPos = t.pos.filter((po) => !PC_BATCH.test(po));
+    const sourcePos = tracedPos.length > 0 ? tracedPos : (t.adjQty > 0 ? [] : chainPos(chainsByLine.get(l.id)));
     const doNo = doById.get(l.delivery_order_id)?.do_number ?? null;
     const rack = doLineRackAnswer(doRacks, {
       warehouseId: lineWh.get(l.id) ?? null,
@@ -102,6 +100,7 @@ export async function resolveWorkedOutSources(
       variantKey: computeVariantKey(l.item_group ?? null, l.variants ?? null),
       rackId: l.rack_id,
       sourcePos,
+      placements: wouldTakePlacements(chainsByLine.get(l.id)),
     }, shippedByDo && doNo ? (shippedByDo.get(doNo) ?? null) : null);
     byLine.set(l.id, { source_pos: sourcePos, source_adj: t.adjQty > 0, racks: rack.racks, rack_suggested: rack.suggested });
   }
