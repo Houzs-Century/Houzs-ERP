@@ -222,7 +222,8 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
   (`project_venue_former_names`); orders and fairs keep theirs (`scm/lib/venue-rename.ts`, owner
   2026-12-10). Project Overview shows it one row per month (`services/showroomMonths.ts`:
   orders by order date, costs by entry date, no rate card / forecast / last event). It is not a fair:
-  the fair pickers and detection, last event, setup / dismantle lists and the Venture Sales Attending
+  the fair pickers and detection, last event, setup / dismantle lists, the in-house setup / dismantle
+  trips and the Logistics fair income (`scm/lib/fair-trips.ts`) and the Venture Sales Attending
   push leave it out. Create one with `backend/scripts/create-showroom-project.mjs` (plan / apply).
 - The evening sales report (one bill per line: booklet no, amount, salesperson;
   a "+ N(T)" transport or "(D)" disposal tail is kept apart) is DERIVED from the
