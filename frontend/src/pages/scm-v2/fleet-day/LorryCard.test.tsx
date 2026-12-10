@@ -40,7 +40,7 @@ const run: LorryRunVM = {
 type Props = ComponentProps<typeof LorryCard>;
 const base: Props = {
   run, visibleDocs: run.docs, filtersActive: false, searchActive: false, actionable: true, focused: false,
-  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), etaByRef: new Map(), mapNoByRef: new Map(),
+  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), etaByRef: new Map(), atRisk: new Map(), mapNoByRef: new Map(),
   approxRefs: new Set(), unlocatedRefs: new Set(),
   clock: { now: new Date('2026-11-01T06:00:00Z'), day: '2026-11-01', today: '2026-11-01' },
   hideDone: false, onToggleHideDone: () => {},
@@ -188,6 +188,20 @@ describe('the meta line', () => {
     renderCard({ run: r, visibleDocs: r.docs, etaByRef: new Map([['C', { at: new Date('2026-11-01T05:25:00Z'), lateMin: 25 }]]) });
     expect(screen.getByText('Live ETA 1:25 PM')).toBeTruthy();
     expect(screen.getByText('25 min after slot').className).toContain('text-err');
+  });
+
+  test('at-risk stops get a red AT RISK tag with the reason, and the card header counts them', () => {
+    renderCard({ atRisk: new Map([['C', 'next-slot']]) });
+    expect(screen.getByTestId('card-at-risk').textContent).toBe('1 at risk');
+    const tag = screen.getByTestId('stop-at-risk');
+    expect(tag.closest('[data-stop]')?.getAttribute('data-stop')).toBe('C');
+    expect(tag.getAttribute('title')).toBe('Still open and the next slot has started');
+  });
+
+  test('no at-risk stop, no pill and no tag', () => {
+    renderCard();
+    expect(screen.queryByTestId('card-at-risk')).toBeNull();
+    expect(screen.queryByTestId('stop-at-risk')).toBeNull();
   });
 
   test('a finished job shows its time on site and POD photo count', () => {

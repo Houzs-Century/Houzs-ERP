@@ -34,7 +34,7 @@ const ZERO_STATS: DayStats = { lorries: 0, drops: 0, delivered: 0, onTheWay: 0, 
 
 describe('Last Mile board — render smoke', () => {
   test('stat strip mounts', () => {
-    const { getByText } = wrap(<FleetDayStats stats={ZERO_STATS} live={null} />);
+    const { getByText } = wrap(<FleetDayStats stats={ZERO_STATS} live={null} atRisk={null} />);
     expect(getByText('Lorries')).toBeTruthy();
   });
 
