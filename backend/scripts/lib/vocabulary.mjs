@@ -265,7 +265,9 @@ export const VOCABULARY = [
       "0%-filled DEAD columns still SELECTed by the backend router and projected by a " +
       "view. Dropping the dead columns is a STAGED migration (the 0189 view-grant " +
       "hazard: the recreate must restore the view's grants), so none of these spellings " +
-      "is retired in the guard yet — the retirement waits for that drop.",
+      "is retired in the guard yet — the retirement waits for that drop. A Sales Order " +
+      "reads the other way round (owner 2026-12-10): its Ref No. box writes `customer_so_no` " +
+      "and `ref` keeps the AutoCount original, so `salesOrderRefOf` = customer_so_no || ref.",
   },
 ];
 

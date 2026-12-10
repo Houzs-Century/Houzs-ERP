@@ -105,7 +105,7 @@ follows the new SLA at once.
   `components/assr/CaseDocChips.tsx`, mobile `MobileCaseDocChips.tsx` +
   `MobileMyCaseDetail.tsx`, one reader `assr/order-delivery.ts`). It is NOT
   the case's `do_date`, which is the SERVICE delivery leg's date.
-- `service_trips` (read-only, detail route only, `services/assrServiceTrips.ts`) = every arranged inspection / pickup / delivery trip (trip 1 from the case columns, trips 2..N from `assr_case_legs`, cancelled ones included) with the driver, helpers and lorry of the fleet trip it rides (`echoAssrCrew`, the board's own resolver; no IC or phone). Shown as "Delivery Information" (desktop `components/assr/CaseDeliveryInfo.tsx`, mobile `MobileCaseDeliveryInfo.tsx`, one reader `assr/service-trips.ts`).
+- `service_trips` (read-only, detail route only, `services/assrServiceTrips.ts`) = every arranged inspection / pickup / delivery trip (trip 1 from the case columns, trips 2..N from `assr_case_legs`, cancelled ones included) with the driver, helper 1 / 2 (name + phone, never the IC) and lorry of the fleet trip it rides (`echoAssrCrew`, the board's own resolver) and that trip's POD from `scm.job_progress` (on the way / arrived / completed, notes, and only the photos filed live on the case, so each opens through `/api/assr/attachments/:key`). Shown as "Delivery Information" (desktop `components/assr/CaseDeliveryInfo.tsx`, mobile `MobileCaseDeliveryInfo.tsx`, one reader `assr/service-trips.ts`).
 - The list / export search finds a case by DO number from the same sources as
   the DO No column (`findOrdersByDoNumber`): the case's own `delivery_order`,
   the SO's AutoCount `transfer_to`, a mirror DO on the case's Ref (placeholder

@@ -22,7 +22,7 @@
 //   - salesperson    the book's agent spelling (AGENT_MAP), the raw agent text,
 //                    or the salesperson's / agent uuid's staff name.
 //   - venue          the book's venue spelling (VENUE_MAP) or the raw venue.
-//   - reference      ref, else customer_so_no.
+//   - reference      customer_so_no, else ref.
 //   - sales_location the primary line's warehouse label, else sales_location:
 //                    any line at a warehouse with that label, or the text.
 //
@@ -48,6 +48,7 @@ import { soFunnelRowsSql, type SqlEnv } from './so-funnel-values-sql';
 import { stateOrTerms } from './state-filter';
 import { myStateLabel } from './canonical-state';
 import { dateRangeOr, docFindRegex, docRangeTerms, isConditionToken, parseSoCondition, textContainsOr, type SoCondition } from './so-list-column-conditions';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 /** The blank-cell key the grid uses (dataTableRows.filterKeyOf). */
 export const BLANK = '—';
@@ -299,7 +300,7 @@ function cellOf(key: string, r: ValueRow, ctx: { acDocNo: string | null; staffNa
       const agent = trimmedOrNull(r.agent);
       return str(book().ac_agent ?? (agent && UUID_RE.test(agent) ? ctx.staffName(agent) : agent));
     }
-    case 'reference': return trimmedOrNull(r.ref) ?? trimmedOrNull(r.customer_so_no) ?? '';
+    case 'reference': return salesOrderRefOf({ ref: r.ref, customer_so_no: r.customer_so_no });
     case 'sales_location': return str(trimmedOrNull(r.sales_location));
   }
 }

@@ -122,8 +122,8 @@ describe('poIdsForSoDocNos', () => {
 
 
 describe('Delivery Planning board', () => {
-  it("the board's Reference (its search field) falls back to customer_so_no like customer-ref.ts", () => {
-    expect(soRowsRaw).toMatch(/so_ref: \(\(r\.ref as string \| null\) \|\| \(r\.customer_so_no as string \| null\)\) \?\? null/);
+  it("the board's Reference (its search field) shows the Ref No. last typed, by salesOrderRefOf", () => {
+    expect(soRowsRaw).toMatch(/so_ref: salesOrderRefOf\(r\) \|\| null/);
     expect(boardSourceRaw).toMatch(/referral, ref, customer_so_no, delivery_message_status/);
     expect(boardSqlRaw).toMatch(/'referral', 'ref', 'customer_so_no', 'delivery_message_status'/);
   });

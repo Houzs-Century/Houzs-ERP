@@ -113,7 +113,7 @@ import { loadJobStops, locateStops, soCandidates, type GeoCandidate } from '../l
 import { loadLorryDepots } from '../lib/lorry-depots';
 import { dateOrNull } from '../lib/date-coerce';
 import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
-import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, assrLegHasDriver, staleRunOfSo, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
+import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, takeAssrLegOffRun, assrLegHasDriver, staleRunOfSo, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { stepClock } from '../../lib/step-timing';
 import { loadRegionConfig, stateToRegionsFromConfig, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from '../lib/delivery-board-regions';
@@ -122,6 +122,7 @@ import { formatCaseAddress } from '../shared/assr-case-address';
 import { fillDpRowsPostcode } from '../lib/postcode-from-address';
 import { boardSourceOf, loadBoardHead, kickOffRestBoardReads, loadBoardMaps, scheduleBoardShadow } from '../lib/delivery-board-source';
 import { projectBoardAddress } from '../lib/project-venue-join';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 export const deliveryPlanning = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryPlanning.use('*', supabaseAuth);
@@ -364,7 +365,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
 
       const caseRef = String(a.ref_no ?? '').trim();
       const soRefBackfill = (/[A-Za-z0-9]/.test(caseRef) ? caseRef : '')
-        || String(a.so_ref_src ?? '').trim() || String(a.so_custso_src ?? '').trim() || null;
+        || salesOrderRefOf({ ref: a.so_ref_src, customer_so_no: a.so_custso_src }) || null;
       const doNos = orderDoNumbers(a);
       const relatedDoNos = doNos.length ? doNos : null;
 
@@ -1339,9 +1340,10 @@ deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
 
   if (type === 'assr') {
     const assrWantsTrip = p.tripId != null || p.lorryId != null;
-    const assrCrewOnly = !assrWantsTrip && hasSeatPatch(p);
+    const assrOffRun = p.lorryId === null && p.tripId == null;
+    const assrCrewOnly = !assrWantsTrip && !assrOffRun && hasSeatPatch(p);
     const wantsStatus = p.assrLegStatus !== undefined;
-    if (p.scheduleDate === undefined && !assrWantsTrip && !assrCrewOnly && !wantsStatus) return c.json({ error: 'no_changes' }, 400);
+    if (p.scheduleDate === undefined && !assrWantsTrip && !assrOffRun && !assrCrewOnly && !wantsStatus) return c.json({ error: 'no_changes' }, 400);
     const caseId = Number(id);
     if (!Number.isFinite(caseId)) return c.json({ error: 'bad_id', reason: 'assr id must be numeric' }, 400);
     const jobKind: 'customer_pickup' | 'delivery' | 'inspection' =
@@ -1367,7 +1369,7 @@ deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
 
     // Leg status dropdown (owner 2026-11-06): Delivered / Cancelled / pending — records
     // the step, never closes the case (logic in the board-writes module, size ceiling).
-    if (p.assrLegStatus !== undefined && p.scheduleDate === undefined && !assrWantsTrip && !assrCrewOnly) {
+    if (p.assrLegStatus !== undefined && p.scheduleDate === undefined && !assrWantsTrip && !assrOffRun && !assrCrewOnly) {
       const r = legId != null
         ? await writeAssrExtraLegStatus(c, caseId, legId, legLabel, p.assrLegStatus, by)
         : await writeAssrLegStatus(c, caseId, jobKind, p.assrLegStatus, by);
@@ -1396,6 +1398,19 @@ deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
       }
     }
     const sb = c.get('supabase');
+    if (assrOffRun) {
+      const off = await takeAssrLegOffRun(sb, c, caseId, jobKind, legId, formatLegKey(jobKind, seq))
+        .catch((e: Error) => ({ state: 'failed' as const, reason: e.message }));
+      if (off.state === 'failed') return c.json({ error: 'off_run_failed', reason: off.reason.slice(0, 160) }, 500);
+      if (off.state === 'run_finished') return c.json({ error: 'run_finished', reason: `${off.tripNo || 'This run'} is finished, so the job cannot leave it.` }, 409);
+      if (off.state === 'job_done') return c.json({ error: 'job_done', reason: 'The driver already sent the POD for this job, so it cannot leave its run.' }, 409);
+      if (off.state === 'removed') {
+        await logActivity(c.env, caseId, 'leg_crew_assigned', null, null,
+          `${legLabel} taken off run ${off.tripNos.join(', ')} on the Delivery Planning board by ${by}`, null, 'service')
+          .catch((e: Error) => console.warn(`[delivery-planning] ASSR off-run activity log skipped: ${e.message.slice(0, 120)}`));
+      }
+      return c.json({ ok: true, assr: { id: caseId, job_kind: jobKind, [col]: p.scheduleDate ?? null }, trip: null });
+    }
     if (assrCrewOnly) {
       const legTrip = await setAssrLegCrew(sb, caseId, jobKind, p, legId).catch((e: Error) => ({ error: e.message }));
       if (legTrip && typeof legTrip === 'object') return c.json({ error: 'crew_save_failed', reason: legTrip.error }, 500);

@@ -1771,25 +1771,68 @@ describe('a Maybank statement PDF', () => {
     expect((await notPdf.json() as any).message).toMatch(/Nothing of the PDF/);
   });
 
-  /* ONE SOURCE PER MONTH: the fingerprint cannot tell a PDF's words from a
-     CSV's, so the two are never mixed on the same days. */
-  test('a PDF is refused where a CSV export already covers its days, and a CSV where a PDF does', async () => {
-    const first = harness();
-    expect((await upload(first.app)).status).toBe(200);
-    const pdfAfterCsv = await uploadPdf(first.app);
-    expect(pdfAfterCsv.status).toBe(409);
-    const refusedPdf = await pdfAfterCsv.json() as any;
-    expect(refusedPdf).toMatchObject({ error: 'mixed_sources' });
-    expect(refusedPdf.message).toMatch(/aug\.csv already covers these days from a CSV export/);
+  /* A PDF AND A CSV OF THE SAME DAYS (owner 2026-12-10): their words differ,
+     so the second file is paired with the first by day and amount, answered
+     with what it would add, and adds only that once confirmed. This PDF is
+     the export's month plus a last-day payout the export never showed; it
+     prints the 9 Aug payout as the credit and its charge, which the export
+     joined into one movement net of the charge. */
+  const MONTH_END_PDF = MBB_PDF({
+    ending: '15,840.54',
+    rows: [
+      PDF_LINE(548, [43, '03/08'], [126, 'CR/CARD SALES MN 32410011 D'], [358, '7,284.48+'], [440, '8,284.48']),
+      PDF_LINE(536, [43, '03/08'], [126, 'LAU LEE YEN *'], [358, '1,710.00+'], [440, '9,994.48']),
+      PDF_LINE(524, [43, '09/08'], [126, 'CR/CARD SALES MN 2259020 D'], [361, '875.00+'], [440, '10,869.48']),
+      PDF_LINE(512, [43, '09/08'], [126, 'DR/CARD SALES M/N 2259020 D 1'], [364, '3.94-'], [440, '10,865.54']),
+      PDF_LINE(500, [43, '12/08'], [126, 'SERVICE CHARGE'], [361, '25.00-'], [440, '10,840.54']),
+      PDF_LINE(488, [43, '31/08'], [126, 'CR/CARD SALES MN 32410011 D'], [358, '5,000.00+'], [440, '15,840.54']),
+    ],
+  });
 
-    const second = harness();
-    expect((await uploadPdf(second.app)).status).toBe(200);
-    const csvAfterPdf = await upload(second.app);
-    expect(csvAfterPdf.status).toBe(409);
-    expect((await csvAfterPdf.json() as any).message).toMatch(/from a statement PDF/);
-    /* A different month is not the same days: July's PDF loads beside August's CSV. */
+  test('a statement PDF over days a CSV export covers adds only what the export lacked, once confirmed', async () => {
+    const { app, sb } = harness({ acc_bank_recognition_rules: structuredClone(PRISTINE.rules) });
+    expect((await upload(app)).status).toBe(200);
+    const asked = await uploadPdf(app, { content: MONTH_END_PDF });
+    expect(asked.status).toBe(409);
+    const offer = await asked.json() as any;
+    expect(offer).toMatchObject({ error: 'mixed_sources', fill: { kind: 'PDF', files: ['aug.csv'], movements: 6, alreadyIn: 5, onlyOnOther: [] } });
+    expect(offer.fill.add.map((x: any) => [x.bookedOn, x.amountSen])).toEqual([['2026-08-31', 500000]]);
+    expect(offer.message).toMatch(/aug\.csv already covers these days from a CSV export\. 5 of this file's 6 movements are in already; one is not/);
+    /* Asking writes nothing. */
+    expect(sb.tables.acc_bank_statements).toHaveLength(1);
+
+    const filled = await uploadPdf(app, { content: MONTH_END_PDF, fill: true });
+    expect(filled.status).toBe(200);
+    expect(await filled.json()).toMatchObject({ lines: 6, alreadyRecorded: 5 });
+    const pdfId = sb.tables.acc_bank_statements[1].id;
+    const pdfLines = sb.tables.acc_bank_statement_lines.filter((l: any) => l.statement_id === pdfId);
+    expect(pdfLines.filter((l: any) => l.state !== 'IGNORED').map((l: any) => [l.booked_on, l.amount_sen])).toEqual([['2026-08-31', 500000]]);
+    expect(pdfLines.filter((l: any) => l.state === 'IGNORED' && l.kind === 'DUPLICATE')).toHaveLength(5);
+    /* The month takes the PDF's printed balances and adds up: the export's movements once, the last day once. */
+    const months = (await (await app.request('/bank/months')).json() as any).months as any[];
+    expect(months.find((x) => x.accountCode === '330-0000' && x.month === '2026-08'))
+      .toMatchObject({ complete: true, openingBalanceSen: 100000, closingBalanceSen: 1584054, gapCount: 0 });
+
+    const again = await uploadPdf(app, { content: MONTH_END_PDF });
+    expect(again.status).toBe(409);
+    expect((await again.json() as any).error).toBe('already_uploaded');
+  });
+
+  test('a CSV export over days a statement PDF covers adds only what the PDF lacked; another month is no overlap', async () => {
+    const { app } = harness({ acc_bank_recognition_rules: structuredClone(PRISTINE.rules) });
+    expect((await uploadPdf(app)).status).toBe(200);
+    const asked = await upload(app);
+    expect(asked.status).toBe(409);
+    const offer = await asked.json() as any;
+    expect(offer.fill).toMatchObject({ kind: 'CSV', files: ['MBBcurrent_564418610346_2026-08-31.pdf'], movements: 4, alreadyIn: 2 });
+    expect(offer.fill.add.map((x: any) => [x.bookedOn, x.amountSen])).toEqual([['2026-08-03', 171000], ['2026-08-09', 87106]]);
+    expect(offer.message).toMatch(/from a statement PDF/);
+    const filled = await upload(app, { fill: true });
+    expect(filled.status).toBe(200);
+    expect(await filled.json()).toMatchObject({ alreadyRecorded: 2 });
+    /* A different month is not the same days: July's PDF loads beside August's CSV with nothing to confirm. */
     const july = MBB_PDF().replace('31/08/26', '31/07/26').replace('03/08', '03/07').replace('12/08', '12/07');
-    expect((await uploadPdf(first.app, { fileName: 'MBBcurrent_564418610346_2026-07-31.pdf', content: july })).status).toBe(200);
+    expect((await uploadPdf(app, { fileName: 'MBBcurrent_564418610346_2026-07-31.pdf', content: july })).status).toBe(200);
   });
 });
 
