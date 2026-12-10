@@ -66,6 +66,9 @@ export type SofaSetPoSupply = { poNumber: string; eta: string | null; qtyLeft: n
 /** PO number → the SO line ids its lines were raised from (purchase_order_items.so_item_id). */
 export type SofaPoRaisedFor = ReadonlyMap<string, ReadonlySet<string>>;
 
+/** SO line id → units received on the PO lines raised for it and the first such PO: the 2990 allocator's `dedicatedReady` fallback. */
+export type SofaReceivedFor = ReadonlyMap<string, { qty: number; poNumber: string }>;
+
 /** What one module line is planned from. */
 export type SofaPlan = {
   fromStock: number;
@@ -74,6 +77,7 @@ export type SofaPlan = {
   poEta: string | null;
   poSupplierId: string | null;
   batchNo: string | null;
+  stockVariantKey: string | null;
 };
 
 const byDateAsc = (a: string | null, b: string | null): number => {
@@ -97,6 +101,7 @@ export function planSofaSets(
   lots: SofaBatchStock,
   poByBucket: Map<string, SofaSetPoSupply[]>,
   poRaisedFor: SofaPoRaisedFor,
+  receivedFor: SofaReceivedFor,
 ): Map<string, SofaPlan> {
   const planByLine = new Map<string, SofaPlan>();
   const setsByKey = new Map<string, SofaSetLine[]>();
@@ -182,7 +187,7 @@ export function planSofaSets(
   const planSet = (set: SofaSetLine[], fit: Fit | null): void => {
     for (const l of set) {
       if (!fit) {
-        planByLine.set(l.soItemId, { fromStock: 0, need: l.need, poNumber: null, poEta: null, poSupplierId: null, batchNo: null });
+        planByLine.set(l.soItemId, { fromStock: 0, need: l.need, poNumber: null, poEta: null, poSupplierId: null, batchNo: null, stockVariantKey: null });
         continue;
       }
       let need = l.need;
@@ -204,8 +209,25 @@ export function planSofaSets(
         poEta: fit.stockOnly ? null : fit.eta,
         poSupplierId: fit.stockOnly ? null : fit.supplierId,
         batchNo: fit.batch,
+        stockVariantKey: null,
       });
     }
+  };
+  const drawReceivedLots = (whId: string, batch: string, code: string, vkey: string, qty: number): string | null => {
+    const prefix = sofaStockKey(whId, batch, code, '');
+    const keys = [...lots.remaining.keys()].filter((k) => k.startsWith(prefix) && (lots.remaining.get(k) ?? 0) > 0)
+      .sort((a, b) => Number(b === prefix + vkey) - Number(a === prefix + vkey) || a.localeCompare(b));
+    let left = qty;
+    let first: string | null = null;
+    for (const k of keys) {
+      if (left <= 0) break;
+      const have = lots.remaining.get(k) ?? 0;
+      const take = Math.min(have, left);
+      lots.remaining.set(k, have - take);
+      left -= take;
+      first ??= k.slice(prefix.length);
+    }
+    return first === vkey ? null : first;
   };
   const setDelivery = (set: SofaSetLine[]): string | null =>
     set.reduce<string | null>((min, l) => (byDateAsc(l.delivery, min) < 0 ? l.delivery : min), null);
@@ -225,7 +247,32 @@ export function planSofaSets(
   }
   for (const [key, set] of orderedSets) {
     if (planned.has(key)) continue;
-    planSet(set, chooseBatch(set));
+    const fit = chooseBatch(set);
+    const fillOf = (l: SofaSetLine): number => Math.min(receivedFor.get(l.soItemId)?.qty ?? 0, l.need);
+    if (fit?.stockOnly || !set.some((l) => fillOf(l) > 0)) {
+      planSet(set, fit);
+      continue;
+    }
+    const drawnVkey = new Map<string, string | null>();
+    for (const l of set) {
+      const fill = fillOf(l);
+      const po = receivedFor.get(l.soItemId)?.poNumber;
+      if (fill <= 0 || !po || !l.whId) continue;
+      drawnVkey.set(l.soItemId, drawReceivedLots(l.whId, po, l.code, l.vkey, fill));
+    }
+    const rest = set.map((l) => ({ ...l, need: l.need - fillOf(l) })).filter((l) => l.need > 0);
+    if (rest.length > 0) planSet(rest, chooseBatch(rest));
+    for (const l of set) {
+      const fill = fillOf(l);
+      if (fill <= 0) continue;
+      const restPlan = planByLine.get(l.soItemId);
+      planByLine.set(l.soItemId, restPlan
+        ? { ...restPlan, fromStock: restPlan.fromStock + fill }
+        : {
+          fromStock: fill, need: 0, poNumber: null, poEta: null, poSupplierId: null,
+          batchNo: receivedFor.get(l.soItemId)?.poNumber ?? null, stockVariantKey: drawnVkey.get(l.soItemId) ?? null,
+        });
+    }
   }
   return planByLine;
 }

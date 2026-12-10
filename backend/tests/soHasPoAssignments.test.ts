@@ -3,7 +3,7 @@
    were raised for HC-SO-003726; MRP gave them to HC-SO-012294 / HC-SO-2611-174. */
 import { describe, expect, it } from 'vitest';
 import { mergeAssignments } from '../src/scm/routes/po-so-coverage';
-import { assignmentOf } from '../src/scm/lib/so-has-po-assignments';
+import { assignmentOf, receiptOf } from '../src/scm/lib/so-has-po-assignments';
 
 const SKU = 'AK-ULTIMATE MATT (SK)';
 const none = { shipped: new Map(), reserved: new Map() };
@@ -38,5 +38,20 @@ describe('the prompt line: where the PO is going', () => {
   });
   it('no origin for the SKU: assigned to nobody', () => {
     expect(assignmentOf([], hit)).toEqual({ assignedTo: [], coversThisSo: false });
+  });
+});
+
+describe('the prompt line: what the PO has received (2990-PO-2611-131)', () => {
+  const rows = [
+    { so_item_id: 'si-hr1', purchase_order_id: 'po-131', qty: 1, received_qty: 1 },
+    { so_item_id: 'si-hr2', purchase_order_id: 'po-131', qty: 1, received_qty: 1 },
+    { so_item_id: 'si-hr1', purchase_order_id: 'po-other', qty: 2, received_qty: 0 },
+  ];
+  it('sums only this line on this PO', () => {
+    expect(receiptOf(rows, 'po-131', 'si-hr1')).toEqual({ orderedQty: 1, receivedQty: 1 });
+  });
+  it('no PO line found: unknown, not zero', () => {
+    expect(receiptOf(rows, 'po-131', 'si-x')).toEqual({ orderedQty: null, receivedQty: null });
+    expect(receiptOf(rows, undefined, 'si-hr1')).toEqual({ orderedQty: null, receivedQty: null });
   });
 });
