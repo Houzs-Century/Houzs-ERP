@@ -69,8 +69,8 @@ export function groupWarehouses(warehouses: readonly MrpWarehouse[], query: stri
     .filter((g) => g.items.length > 0);
 }
 
-/** The single warehouse the server is asked for: one picked = that one, else every warehouse. */
-export const serverWarehouseId = (ids: readonly string[]): string => (ids.length === 1 ? ids[0]! : 'all');
+/** The server is always asked for every warehouse; picks narrow on screen, so a tick never reloads the plan. */
+export const serverWarehouseId = (_ids: readonly string[]): string => 'all';
 
 export function warehouseButtonLabel(ids: readonly string[], warehouses: readonly MrpWarehouse[]): string {
   if (ids.length === 0) return 'All';

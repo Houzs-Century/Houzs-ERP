@@ -40,9 +40,9 @@ describe('MRP warehouse multi-select', () => {
     expect(groupWarehouses(whs, 'pg').map((g) => g.items.map((w) => w.code))).toEqual([['PG WAREHOUSE']]);
   });
 
-  test('one pick asks the server for that warehouse, several ask for all and narrow on screen', () => {
+  test('picks never change the server request, so ticking a box does not reload the plan', () => {
     expect(serverWarehouseId([])).toBe('all');
-    expect(serverWarehouseId(['1'])).toBe('1');
+    expect(serverWarehouseId(['1'])).toBe('all');
     expect(serverWarehouseId(['1', '5'])).toBe('all');
   });
 
