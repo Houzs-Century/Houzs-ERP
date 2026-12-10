@@ -24,7 +24,7 @@ import { showroomMonthRows } from "../services/showroomMonths";
 import { SHOWROOM_SLUG, loadShowrooms } from "../scm/lib/showroom-project";
 import { soDisplayTotalSen, soPaidInputsOf, soPaidSen } from "../scm/shared/so-outstanding";
 import { LEDGER_COST_CATEGORIES } from "../services/projects";
-import { collectReport, indexOrdersByToken, matchBill, type NoteRow, type OrderRow } from "./lib/sales-report-bills";
+import { collectReport, eventPeopleEmailsSql, indexOrdersByToken, matchBill, type NoteRow, type OrderRow } from "./lib/sales-report-bills";
 import { financeHiddenForUser } from "../services/pmsAccess";
 import { serveSwr, type SwrBuild } from "../scm/lib/kv-swr";
 import { todayMyt } from "../scm/lib/my-time";
@@ -140,14 +140,8 @@ async function buildProjectOverview(c: Context<{ Bindings: Env; Variables: Varia
   const notesOf = new Map<number, NoteRow[]>();
   for (const n of noteRows.results) notesOf.set(Number(n.project_id), [...(notesOf.get(Number(n.project_id)) ?? []), { ...n, id: Number(n.id) }]);
   const attendeeRows = await c.env.DB.prepare(
-    `SELECT psa.project_id, LOWER(TRIM(u.email)) AS email
-       FROM project_sales_attendees psa
-       JOIN projects p ON p.id = psa.project_id
-       JOIN sales_reps sr ON sr.id = psa.sales_rep_id
-       JOIN users u ON u.id = sr.user_id
-      WHERE u.email IS NOT NULL AND u.email <> ''
-        AND substr(COALESCE(p.start_date, p.end_date), 1, 10) >= ?${activeCompanySql(c, "p.company_id")}`,
-  ).bind(recent).all<{ project_id: number; email: string }>();
+    eventPeopleEmailsSql(`substr(COALESCE(p.start_date, p.end_date), 1, 10) >= ?${activeCompanySql(c, "p.company_id")}`),
+  ).bind(recent, recent).all<{ project_id: number; email: string }>();
   const attendeesOf = new Map<number, Set<string>>();
   for (const a of attendeeRows.results) {
     const pid = Number(a.project_id);
