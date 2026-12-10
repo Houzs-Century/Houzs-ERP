@@ -227,7 +227,6 @@ export function canSaveSalesReport(
   if (position === "sales director" || role === "sales director") return true;
   // Finance Manager (owner 2026-11-26) — finance posts/voids the chat report.
   if (position === "finance manager") return true;
-  // Everyone else, a Sales Person included: only on an event they stand at.
   if (attendeeEmails && email && attendeeEmails.has(email)) return true;
   return false;
 }
@@ -264,14 +263,6 @@ export function eventPeopleEmailsSql(where: string): string {
          JOIN users u ON u.id = p.pic_id
         WHERE u.email IS NOT NULL AND u.email <> '' AND ${where}`;
 }
-
-/* ── bill ↔ order ──────────────────────────────────────────────────────────
-   The key is the booklet number. A new order carries it in Ref No.
-   (customer_so_no, typed by the rep); an order migrated from AutoCount in
-   `ref`, sometimes two to a field ("HC13503 + ZNT6191"). Both are read as
-   tokens, so "HC13263 share with yuny" still matches HC13263 and HC1326 never
-   does. Cancelled orders are not offered to this index — the route filters
-   them out — because a cancelled order is not an opened bill. */
 
 export function indexOrdersByToken(orders: readonly OrderRow[]): Map<string, OrderRow[]> {
   const index = new Map<string, OrderRow[]>();

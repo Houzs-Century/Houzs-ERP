@@ -44,15 +44,12 @@ describe("canSaveSalesReport", () => {
     expect(canSaveSalesReport(null, null)).toBe(false);
   });
   test("every Sales Director (position OR role) passes on every event; a Sales Person only where they stand", () => {
-    // Sales Director by position
     expect(canSaveSalesReport({ position_name: "Sales Director", role_name: "Sales Director", email: "yzhe212@gmail.com" }, null)).toBe(true); // Peter
     expect(canSaveSalesReport({ position_name: "Sales Director", role_name: null, email: "anothersd@houzs.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Sales Manager", role_name: "Sales Director", email: "sm@houzs.com" }, null)).toBe(true);
-    // A Sales Person is no longer in on every event: only as Sales Attending or PIC of the event asked about.
     expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Person", email: "jason@houzs.com" }, null)).toBe(false);
     expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Person", email: "jason@houzs.com" }, new Set(["other@houzs.com"]))).toBe(false);
     expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Person", email: "Jason@houzs.com" }, new Set(["jason@houzs.com"]))).toBe(true);
-    // Vivian by her named account, on every event, like Ummu — not by Super Admin.
     expect(canSaveSalesReport({ position_name: "Super Admin", role_name: "Super Admin", email: "VianWaiMan@gmail.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Position Preview", email: "newjoiner@houzs.com" }, null)).toBe(false);
   });
@@ -129,7 +126,6 @@ describe("collectReport", () => {
       /* Peter — Sales Director (position) — counts via the open Sales tier (owner 2026-11-09). */
       note(1, "1. HC2001 RM100 CH", { author_email: "yzhe212@gmail.com", author_position: "Sales Director", author_role: "Sales Director" }),
       note(2, "1. HC2002 RM200 Anthony", { author_email: "anthony@houzs.com", author_position: "Sales Executive", author_role: "Sales Person" }),
-      /* A Sales Person who is NOT this event's attendee or PIC — no longer counts. */
       note(3, "1. HC2003 RM300 Random", { author_email: "random@houzs.com", author_position: "Sales Executive", author_role: "Sales Person" }),
       note(4, "1. HC2004 RM400 Driver", { author_email: "driver@houzs.com", author_position: "Driver", author_role: "Driver" }),
     ], "2026-10-09", new Set(["anthony@houzs.com"]));

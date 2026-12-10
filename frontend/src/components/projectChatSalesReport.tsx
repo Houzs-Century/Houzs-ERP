@@ -48,9 +48,6 @@ export function useChatSalesReport({
 }): ChatSalesReport {
   const { user: me, can } = useAuth();
   const dialog = useDialog();
-  /* Every-event people are known here; the Sales Attending and PIC of THIS
-     event only by the server's can_save, so the report is read for anyone who
-     may see the Sales section and the answer decides. */
   const everyEvent = canSaveSalesReport(me);
   const { canViewSales } = useCanViewProjectSales();
   const billsQ = useProjectSalesBills(projectId, everyEvent || canViewSales);

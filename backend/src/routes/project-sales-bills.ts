@@ -103,10 +103,6 @@ async function loadAttendees(db: Db, projectId: number): Promise<AttendeeRow[]> 
   }));
 }
 
-/** Emails of the people who stand at this project — its Sales Attendees and
- *  its PIC: the per-event side of the save gate. sales_reps.user_id links the
- *  master row to the login; a rep with no login contributes nothing (they
- *  can't post). */
 async function loadAttendeeEmails(db: Db, projectId: number): Promise<Set<string>> {
   const [attending, pic] = await Promise.all([
     db
