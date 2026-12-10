@@ -48,7 +48,13 @@ type HitType =
   | "credit_note"
   | "receipt"
   | "delivery_return"
-  | "payment_voucher";
+  | "payment_voucher"
+  | "pc_order"
+  | "pc_receive"
+  | "pc_return"
+  | "consignment_order"
+  | "consignment_note"
+  | "consignment_return";
 
 const AREA_OF = {
   supplier: "scm.procurement.suppliers",
@@ -57,6 +63,12 @@ const AREA_OF = {
   receipt: "scm.finance.accounting",
   delivery_return: "scm.sales.returns",
   payment_voucher: "scm.finance.accounting",
+  pc_order: "scm.consignment.po_orders",
+  pc_receive: "scm.consignment.po_receives",
+  pc_return: "scm.consignment.po_returns",
+  consignment_order: "scm.consignment.orders",
+  consignment_note: "scm.consignment.notes",
+  consignment_return: "scm.consignment.returns",
 } as const satisfies Partial<Record<HitType, string>>;
 
 /**
@@ -311,6 +323,7 @@ async function appendScmHits(
     );
 
   const newer = appendNewerScmHits(c, sb, wildcard, hits, degraded);
+  const consignment = appendConsignmentHits(c, sb, wildcard, hits, degraded);
   const [soRes, prodRes, poRes, grnRes, doRes, siRes, piRes] = await Promise.allSettled([
     scopeToCompany(soQuery, c)
       .order("so_date", { ascending: false })
@@ -450,6 +463,7 @@ async function appendScmHits(
     });
   }
   await newer;
+  await consignment;
 }
 
 /** Which of the six newer sources this caller could open. A caller with no user
@@ -606,6 +620,64 @@ async function appendNewerScmHits(
   }
 }
 
+type ConsignmentSource = {
+  type: keyof typeof AREA_OF;
+  table: string;
+  cols: string;
+  docNo: string;
+  date: string;
+  party: (r: Record<string, unknown>) => string | null;
+  link: (r: Record<string, unknown>) => string | null;
+};
+
+const byId = (base: string) => (r: Record<string, unknown>) => {
+  const id = str(r.id);
+  return id ? `${base}/${encodeURIComponent(id)}` : null;
+};
+const supplierName = (r: Record<string, unknown>) => embedField(r.supplier, "name");
+const debtorName = (r: Record<string, unknown>) => str(r.debtor_name);
+
+/** The six consignment documents, found by their document number. */
+export const CONSIGNMENT_SOURCES: readonly ConsignmentSource[] = [
+  { type: "pc_order", table: "purchase_consignment_orders", cols: "id, pc_number, po_date, status, supplier:suppliers(name)", docNo: "pc_number", date: "po_date", party: supplierName, link: byId("/scm/purchase-consignment-orders") },
+  { type: "pc_receive", table: "purchase_consignment_receives", cols: "id, receive_number, received_at, status, supplier:suppliers(name)", docNo: "receive_number", date: "received_at", party: supplierName, link: byId("/scm/purchase-consignment-receives") },
+  { type: "pc_return", table: "purchase_consignment_returns", cols: "id, return_number, return_date, status, supplier:suppliers(name)", docNo: "return_number", date: "return_date", party: supplierName, link: byId("/scm/purchase-consignment-returns") },
+  { type: "consignment_order", table: "consignment_sales_orders", cols: "doc_no, so_date, status, debtor_name", docNo: "doc_no", date: "so_date", party: debtorName, link: (r) => { const no = str(r.doc_no); return no ? `/scm/consignment-orders/${encodeURIComponent(no)}` : null; } },
+  { type: "consignment_note", table: "consignment_delivery_orders", cols: "id, do_number, do_date, status, debtor_name", docNo: "do_number", date: "do_date", party: debtorName, link: byId("/scm/consignment-notes") },
+  { type: "consignment_return", table: "consignment_delivery_returns", cols: "id, return_number, return_date, status, debtor_name", docNo: "return_number", date: "return_date", party: debtorName, link: byId("/scm/consignment-returns") },
+];
+
+async function appendConsignmentHits(
+  c: CompanyScopeCtx,
+  sb: ReturnType<typeof getSupabaseService>,
+  w: string,
+  hits: Hit[],
+  degraded: HitType[],
+): Promise<void> {
+  const can = openableNewerTypes((c.get("user") as AuthUser | undefined) ?? null);
+  const sources = CONSIGNMENT_SOURCES.filter((s) => can.has(s.type));
+  if (sources.length === 0) return;
+  const results = await Promise.allSettled(sources.map((s) => scopeToCompany(
+    sb.from(s.table).select(s.cols).ilike(s.docNo, w), c,
+  ).order(s.date, { ascending: false }).limit(PER_SOURCE_LIMIT)));
+  sources.forEach((s, i) => {
+    for (const r of sourceRows(results[i]!, s.type, degraded)) {
+      const no = str(r[s.docNo]);
+      const link = s.link(r);
+      if (!no || !link) continue;
+      hits.push({
+        type: s.type,
+        id: str(r.id) ?? no,
+        title: no,
+        subtitle: s.party(r),
+        date: str(r[s.date]),
+        status: str(r.status),
+        link,
+      });
+    }
+  });
+}
+
 const SCM_SOURCE_TYPES = [
   "sales_order",
   "product",
@@ -620,6 +692,12 @@ const SCM_SOURCE_TYPES = [
   "receipt",
   "delivery_return",
   "payment_voucher",
+  "pc_order",
+  "pc_receive",
+  "pc_return",
+  "consignment_order",
+  "consignment_note",
+  "consignment_return",
 ] as const satisfies readonly HitType[];
 
 function sourceRows(

@@ -12,6 +12,7 @@ import { loadDetailLayers } from "./eventForecastLoad";
 import { pnlForProjects, withPnlColumns } from "./eventPnlBatch";
 import { earliestLorryDate } from "./earliest-lorry-date";
 import { applyProjectFleetDates } from "./project-fleet-dates";
+import { notShowroomSql } from "../scm/lib/showroom-project";
 
 /** LIKE patterns for a word typed as a name's initials: SCCC reads Setia City
  *  Convention Centre. Letters only, 3 to 6 of them. */
@@ -1135,12 +1136,12 @@ export async function listProjects(env: Env, f: ListProjectsFilters) {
   // lanes use (substr(...,1,10) vs a YYYY-MM-DD MYT string).
   if (f.phase === "setup") {
     where.push(
-      "substr(COALESCE(p.end_date, p.start_date), 1, 10) >= ? AND COALESCE(p.status,'') <> 'cancelled'"
+      `substr(COALESCE(p.end_date, p.start_date), 1, 10) >= ? AND COALESCE(p.status,'') <> 'cancelled' AND ${notShowroomSql("p")}`
     );
     binds.push(todayMyt());
   } else if (f.phase === "dismantle") {
     where.push(
-      "substr(COALESCE(p.end_date, p.start_date), 1, 10) < ? AND COALESCE(p.stage,'') <> 'completed' AND COALESCE(p.status,'') <> 'cancelled'"
+      `substr(COALESCE(p.end_date, p.start_date), 1, 10) < ? AND COALESCE(p.stage,'') <> 'completed' AND COALESCE(p.status,'') <> 'cancelled' AND ${notShowroomSql("p")}`
     );
     binds.push(todayMyt());
   }

@@ -167,6 +167,10 @@ export const VOCABULARY = [
          the 2026-08-19 outbox breakage in BUG-HISTORY is what happens without
          it). The one place the old name is load-bearing. */
       "src/scm/lib/mirror-map.ts",
+      /* A byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json,
+         owner 2026-12-09): it reads the money keys of both backends, 2990's
+         `_centi` among them, and may not be edited here. */
+      "frontend/src/vendor/pos2990/lib/houzs-money-keys.ts",
     ],
     note:
       "Money is stored as an INTEGER count of sen (the Malaysian subunit AutoCount " +

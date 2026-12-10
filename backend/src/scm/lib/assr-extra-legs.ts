@@ -140,6 +140,15 @@ export function parseLegKey(leg: string): { jobKind: string; seq: number } {
   return { jobKind: leg.slice(0, hash), seq: Number.isFinite(seq) && seq >= 1 ? seq : 1 };
 }
 
+/** An extra trip's date for a WhatsApp send: the date Logistics confirmed
+ *  (sched_date), else the one Service requested. Trip 1's date lives in the
+ *  assr_cases columns (assrLegDate); an extra trip's is on its own row here.
+ *  ISO yyyy-mm-dd, or null. */
+export function extraLegSendDate(row: { sched_date: string | null; requested_date: string | null }): string | null {
+  const s = String(row.sched_date ?? row.requested_date ?? '').slice(0, 10);
+  return s || null;
+}
+
 /** Logistics confirms an extra trip's date (board "Set job date"); clears its
  *  cancel stamp so a re-booked trip comes back. Scoped by (id, assr_id): the route
  *  has already company-checked the case via assrLegGuardSql. */

@@ -35,6 +35,8 @@ import {
   deleteTripStopHandler,
   optimizeTripRouteHandler,
   putTripStopOrderHandler,
+  postRouteDecisionHandler,
+  listRouteDecisionsHandler,
 } from '../src/scm/routes/trips';
 
 const CO_A = 1; // HOUZS
@@ -121,6 +123,8 @@ function harness(tables: Record<string, Row[]>, allowed: number[] | undefined, a
   app.delete('/trips/:id', deleteTripHandler as never);
   app.post('/trips/:id/optimize-route', optimizeTripRouteHandler as never);
   app.put('/trips/:id/stop-order', putTripStopOrderHandler as never);
+  app.post('/trips/:id/route-decision', postRouteDecisionHandler as never);
+  app.get('/trips/route-decisions', listRouteDecisionsHandler as never);
   return { app, log };
 }
 
@@ -292,23 +296,24 @@ describe('PUT /trips/:id/stop-order — approved suggested route', () => {
   test("A cannot reorder B's run, and B's stops keep their numbers", async () => {
     const t = tables();
     const h = harness(t, [CO_A]);
-    const res = await put(h.app, '/trips/t-b/stop-order', { stops: [{ soDocNo: 'SO-B1', stopNo: 2 }, { soDocNo: 'SO-B2', stopNo: 1 }] });
+    const res = await put(h.app, '/trips/t-b/stop-order', { stops: [{ soDocNo: 'SO-B1', stopNo: 2 }, { soDocNo: 'SO-B2', stopNo: 1 }], record: { beforeOrder: ['SO-B1', 'SO-B2'], afterOrder: ['SO-B2', 'SO-B1'], kmBefore: 10, kmAfter: 8, lateBefore: 0, lateAfter: 0 } });
     expect(res.status).toBe(404);
     expect(t.trip_stops.filter((r) => r.trip_id === 't-b').map((r) => r.stop_no)).toEqual([1, 2]);
   });
 
-  test('A reorders its own run', async () => {
-    const t = tables();
+  test('A reorders its own run, and the APPROVED decision is kept by the same request', async () => {
+    const t = tables() as ReturnType<typeof tables> & { route_decisions?: Row[] };
     const h = harness(t, [CO_A]);
-    const res = await put(h.app, '/trips/t-a/stop-order', { stops: [{ soDocNo: 'SO-A1', stopNo: 2 }, { soDocNo: 'SO-A2', stopNo: 1 }] });
+    const res = await put(h.app, '/trips/t-a/stop-order', { stops: [{ soDocNo: 'SO-A1', stopNo: 2 }, { soDocNo: 'SO-A2', stopNo: 1 }], record: { beforeOrder: ['SO-A1', 'SO-A2'], afterOrder: ['SO-A2', 'SO-A1'], kmBefore: 10, kmAfter: 8, lateBefore: 0, lateAfter: 0 } });
     expect(res.status).toBe(200);
     expect(t.trip_stops.filter((r) => r.trip_id === 't-a').map((r) => [r.id, r.stop_no])).toEqual([['s-a1', 2], ['s-a2', 1]]);
+    expect(t.route_decisions).toEqual([expect.objectContaining({ decision: 'APPROVED', company_id: CO_A, trip_id: 't-a', km_before: 10, km_after: 8 })]);
   });
 
   test('a suggestion worked out on numbers the run no longer holds writes nothing', async () => {
     const t = tables();
     const h = harness(t, [CO_A]);
-    const res = await put(h.app, '/trips/t-a/stop-order', { stops: [{ soDocNo: 'SO-A1', stopNo: 3 }, { soDocNo: 'SO-A2', stopNo: 1 }] });
+    const res = await put(h.app, '/trips/t-a/stop-order', { stops: [{ soDocNo: 'SO-A1', stopNo: 3 }, { soDocNo: 'SO-A2', stopNo: 1 }], record: { beforeOrder: ['SO-A1', 'SO-A2'], afterOrder: ['SO-A2', 'SO-A1'], kmBefore: 10, kmAfter: 8, lateBefore: 0, lateAfter: 0 } });
     expect(res.status).toBe(409);
     expect(t.trip_stops.filter((r) => r.trip_id === 't-a').map((r) => r.stop_no)).toEqual([1, 2]);
   });
@@ -330,8 +335,39 @@ describe('PUT /trips/:id/stop-order — approved suggested route', () => {
       await next();
     });
     app.put('/trips/:id/stop-order', putTripStopOrderHandler as never);
-    const res = await put(app, '/trips/t-a/stop-order', { stops: [{ soDocNo: 'SO-A1', stopNo: 2 }, { soDocNo: 'SO-A2', stopNo: 1 }] });
+    const res = await put(app, '/trips/t-a/stop-order', { stops: [{ soDocNo: 'SO-A1', stopNo: 2 }, { soDocNo: 'SO-A2', stopNo: 1 }], record: { beforeOrder: ['SO-A1', 'SO-A2'], afterOrder: ['SO-A2', 'SO-A1'], kmBefore: 10, kmAfter: 8, lateBefore: 0, lateAfter: 0 } });
     expect(res.status).toBe(500);
     expect(t.trip_stops.filter((r) => r.trip_id === 't-a').map((r) => r.stop_no)).toEqual([1, 2]);
+  });
+});
+
+describe('route decisions — record and list', () => {
+  const body = { beforeOrder: ['SO-1', 'SO-2'], afterOrder: ['SO-2', 'SO-1'], kmBefore: 103.04, kmAfter: 75.51, lateBefore: 0, lateAfter: 0 };
+  const post = (app: Hono, url: string, b: Row) =>
+    app.request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }, {} as never);
+  const tables = () => ({ trips: trips().map((t) => ({ ...t, lorry_id: t.id === 't-a' ? 'l-a' : 'l-b' })), route_decisions: [] as Row[], lorries: [{ id: 'l-a', plate: 'DEMO 1111' }] });
+
+  test("A cannot record a decision on B's run", async () => {
+    const t = tables();
+    const res = await post(harness(t, [CO_A]).app, '/trips/t-b/route-decision', body);
+    expect(res.status).toBe(404);
+    expect(t.route_decisions).toHaveLength(0);
+  });
+
+  test("A records on its own run under the run's company and date, and lists only its own day's rows", async () => {
+    const t = tables();
+    t.route_decisions.push({ id: 'x', company_id: CO_B, route_date: '2026-08-13', decision: 'DECLINED', lorry_id: 'l-b' });
+    const h = harness(t, [CO_A]);
+    expect((await post(h.app, '/trips/t-a/route-decision', body)).status).toBe(200);
+    expect(t.route_decisions[1]).toMatchObject({ decision: 'DECLINED', company_id: CO_A, trip_id: 't-a', lorry_id: 'l-a', route_date: '2026-08-13', km_before: 103, km_after: 75.5, decided_by_name: 'Tester' });
+    const list = await (await h.app.request('/trips/route-decisions?date=2026-08-13', {}, {} as never)).json() as Row;
+    expect(list.decisions.map((d: Row) => [d.decision, d.plate])).toEqual([['DECLINED', 'DEMO 1111']]);
+  });
+
+  test('a bad decision or date is refused', async () => {
+    const h = harness(tables(), [CO_A]);
+    expect((await post(h.app, '/trips/t-a/route-decision', { ...body, afterOrder: ['SO-1', 'SO-9'] })).status).toBe(400);
+    expect((await post(h.app, '/trips/t-a/route-decision', { ...body, beforeOrder: ['X'.repeat(41), 'SO-2'] })).status).toBe(400);
+    expect((await h.app.request('/trips/route-decisions?date=today', {}, {} as never)).status).toBe(400);
   });
 });

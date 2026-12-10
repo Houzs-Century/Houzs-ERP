@@ -54,7 +54,7 @@ const SB = "Supply Chain";
 const SB_PROC = `${SB} > Procurement`;
 const SB_WH = `${SB} > Warehouse`;
 const SB_TR = `${SB} > Transportation`;
-const PROBLEMS = "The Driver problems position capability (scm.do.problems)";
+const PROBLEMS = "The Delivery problems position capability (scm.do.problems)";
 
 export const SUPPLY_SCREENS: ScreenPage[] = [
   {
@@ -1196,14 +1196,15 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
   },
   {
     path: "/scm/driver-problems",
-    title: "Driver Problems",
+    title: "Delivery Problems",
     purpose: "Deliveries a driver pressed Problem on, and complaints reported after delivery. With the delivery to invoice switch on, a Problem holds the order's sales invoice until Operation decides here.",
-    sidebar: `${SB_TR} > Driver Problems`,
+    sidebar: `${SB_TR} > Delivery Problems`,
     gate: { kind: "scm", area: "scm.sales.delivery" },
-    keywords: ["driver problem", "delivery problem", "not delivered", "count as delivered", "reschedule", "司机问题", "masalah penghantaran"],
+    keywords: ["driver problem", "delivery problem", "not delivered", "count as delivered", "reschedule", "司机问题", "送货问题", "masalah penghantaran"],
     sections: ["Delivered without a photo"],
     tabs: ["To decide", "Decided"],
     actions: [
+      act("Problem reasons", "link", "Opens Delivery to Invoice, where Operation keeps the reasons a driver ticks on pressing Problem.", "Operation and Purchasing edit the reasons (scm.config.write); others see them read-only"),
       act("Count as delivered", "button", "Marks the delivery delivered on the day the driver reported; the order's sales invoice follows.", PROBLEMS, "marks the delivery order delivered and may raise the order's sales invoice"),
       act("Open service case", "button", "Opens a service case for the report; completing the case counts the delivery delivered.", "Service case create or write permission", "creates a service case"),
       act("Reschedule", "button", "Cancels the delivery order (reason asked) and marks the report rescheduled; make the new delivery order from the sales order.", PROBLEMS, "cancels the delivery order and returns its stock"),
@@ -1215,9 +1216,9 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
   {
     path: "/scm/delivery-to-invoice",
     title: "Delivery to Invoice",
-    purpose: "The delivery to invoice switch and its start day, and the list of reasons a driver ticks on pressing Problem. Opens for Finance and for Operation.",
-    sidebar: `${SB_TR} > Delivery to Invoice`,
-    gate: { kind: "perm", any: ["scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.transportation.coverage", "scm.transportation.drivers"] },
+    purpose: "The delivery to invoice switch and its start day, and the list of reasons a driver ticks on pressing Problem. Finance opens it from Finance > Setup; Operation, who keep the reasons, from the Problem reasons button on Delivery Problems.",
+    sidebar: "Finance > Setup > Delivery to Invoice",
+    gate: { kind: "perm", any: ["scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.sales.delivery"] },
     keywords: ["delivery to invoice", "auto sales invoice", "problem reasons", "DO to SI", "送货开发票", "invois penghantaran"],
     sections: ["Delivery to invoice", "Delivery problem reasons"],
     tabs: [],

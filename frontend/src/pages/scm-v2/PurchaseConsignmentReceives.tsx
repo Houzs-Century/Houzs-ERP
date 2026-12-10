@@ -19,9 +19,11 @@ import {
   usePurchaseConsignmentReceives,
   useCancelPurchaseConsignmentReceive,
   usePurchaseConsignmentReceiveDetail,
+  checkPcReceiveCancel,
+  type PcReceiveCancelCheck,
 } from '../../vendor/scm/lib/purchase-consignment-receive-queries';
 import { DataGridCompat, type GridColumn } from '../../components/DataGridCompat';
-import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
+import { usePrompt } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { statusLabel } from '../../../../shared/src/vendor/scm/lib/status-pill';
@@ -424,7 +426,7 @@ export const PurchaseConsignmentReceives = () => {
 
   const { data, isLoading, error } = usePurchaseConsignmentReceives();
   const cancelReceive = useCancelPurchaseConsignmentReceive();
-  const askConfirm = useConfirm();
+  const askPrompt = usePrompt();
   const notify = useNotify();
 
   const allRows = useMemo<GrnRow[]>(() => (data?.grns ?? []) as GrnRow[], [data]);
@@ -489,13 +491,19 @@ export const PurchaseConsignmentReceives = () => {
   const batchPrint = usePrintPreview(deliverSelected);
 
   const doCancel = async (g: GrnRow) => {
-    if (!(await askConfirm({
+    let check: PcReceiveCancelCheck;
+    try { check = await checkPcReceiveCancel(g.id); }
+    catch (e) { void notify({ title: 'Cancel failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' }); return; }
+    if (!check.ok) { void notify({ title: `${g.receive_number} cannot be cancelled`, body: check.message, tone: 'error' }); return; }
+    const reason = await askPrompt({
       title: `Cancel ${g.receive_number}?`,
       body: 'This reverses the receipt. Line items stay for audit.',
       confirmLabel: 'Cancel receipt',
       danger: true,
-    }))) return;
-    cancelReceive.mutate(g.id, {
+      input: { label: 'Why it is cancelled', required: true },
+    });
+    if (reason === null) return;
+    cancelReceive.mutate({ id: g.id, reason }, {
       onSuccess: () => setSelected(null),
       onError: (e) => notify({ title: 'Cancel failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' }),
     });

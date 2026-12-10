@@ -150,6 +150,11 @@ const SOURCES = {
     doc: "PC Order -> PC Receive",
     source: ["purchase_consignment_orders", "purchase_consignment_order_items"],
   },
+  "backend/src/scm/routes/purchase-consignment-receives.ts::POST /:id/items/from-pco": {
+    doc: "PC Order lines appended to an existing PC Receive (GRN 'From Purchase Order' twin, owner 2026-12-09). The route is a door on appendPcoLinesCommand, which reads the PC Order lines and their orders scoped to the active company.",
+    source: ["purchase_consignment_order_items", "purchase_consignment_orders"],
+    core: { file: "backend/src/scm/routes/purchase-consignment-receives.ts", fn: "appendPcoLinesCommand" },
+  },
   "backend/src/scm/routes/purchase-consignment-returns.ts::POST /from-pc-receives": {
     doc: "PC Receive -> PC Return (batch)",
     source: ["purchase_consignment_receives", "purchase_consignment_receive_items"],

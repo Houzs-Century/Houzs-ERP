@@ -207,6 +207,13 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
   event = no layer, never another venue. Totals add the shown lines and flag estimates. Project
   Overview layers its column the same way and splits totals Actual / Forecast / Last event; that
   event's Expo Map files show read-only in this event's EXPO MAP section until its own Filled Floorplan has a file.
+- A Showroom project (type slug `showroom`, owner 2026-12-09) is one ongoing project per showroom, no
+  end date. Its orders = the orders linked to it + the company's orders linked to NO project sold at its
+  venue (trimmed, case-insensitive) from its start date, read that way and never re-linked
+  (`scm/lib/showroom-project.ts`). Project Overview shows it one row per month (`services/showroomMonths.ts`:
+  orders by order date, costs by entry date, no rate card / forecast / last event). It is not a fair:
+  the fair pickers and detection, last event, setup / dismantle lists and the Venture Sales Attending
+  push leave it out. Create one with `backend/scripts/create-showroom-project.mjs` (plan / apply).
 - The evening sales report (one bill per line: booklet no, amount, salesperson;
   a "+ N(T)" transport or "(D)" disposal tail is kept apart) is DERIVED from the
   project chat on every read — notes by the Owner position, Ummu or weisiang

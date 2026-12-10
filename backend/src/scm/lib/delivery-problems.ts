@@ -118,9 +118,9 @@ export function problemNotice(p: {
   ];
   if (p.note) lines.push(`Note: ${p.note}`);
   lines.push(p.holds
-    ? 'The order is not invoiced until you decide. Open Driver Problems: count as delivered, open a service case, or reschedule.'
-    : 'The delivery stays delivered. Open Driver Problems to open a service case or mark it handled.');
-  return { title: `Driver problem: ${p.doNumber ?? 'a delivery'}`, body: lines.join('\n') };
+    ? 'The order is not invoiced until you decide. Open Delivery Problems: count as delivered, open a service case, or reschedule.'
+    : 'The delivery stays delivered. Open Delivery Problems to open a service case or mark it handled.');
+  return { title: `Delivery problem: ${p.doNumber ?? 'a delivery'}`, body: lines.join('\n') };
 }
 
 /** Tell the Operation desks. Never throws: a report is saved whether or not

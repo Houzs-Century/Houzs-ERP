@@ -160,6 +160,7 @@ import { soSettings } from "./routes/so-settings";
 import { freeItemCampaigns } from "./routes/free-item-campaigns";
 import { quotes } from "./routes/quotes";
 import { hr } from "./routes/hr";
+import { hrPos2990 } from "./routes/hr-pos2990";
 
 import { scmAreaGuard } from "./middleware/area-guard";
 import { hasPositionCapability } from "../services/positionCapabilities";
@@ -521,6 +522,9 @@ scm.route("/payment-requests", paymentRequests);
 // two flat scm.product_request.* keys for this prefix alone; each handler checks
 // the caller, and a requester sees their own requests only.
 scm.route("/product-requests", productRequests);
+// 2990's commission scheme lives in the POS (owner 2026-12-09); mounted before
+// /hr so its own auth runs and /hr never sees these paths.
+scm.route("/hr/pos-2990", hrPos2990);
 scm.route("/hr", hr);
 scm.use("/mrp/transfer-suggestions/*", scmAreaGuard("scm.procurement.mrp"));
 scm.use("/mrp/*", scmAreaGuard("scm.procurement.mrp"));
@@ -586,9 +590,9 @@ scm.use("/delivery-residence-rules/*", scmAreaGuard("scm.transportation.drivers"
 scm.route("/delivery-residence-rules", deliveryResidenceRules);
 scm.use("/delivery-amend-reasons/*", scmAreaGuard("scm.transportation.drivers", { openRead: true }));
 scm.route("/delivery-amend-reasons", deliveryAmendReasons);
-/* Driver problems (owner 2026-12-08). Only /config is open to read: the
+/* Delivery problems (owner 2026-12-08). Only /config is open to read: the
    driver's phone reads the Problem list from it. The report list carries
-   customers, so it needs Delivery Order view or the Driver problems
+   customers, so it needs Delivery Order view or the Delivery problems
    capability. Every write carries its own gate (the capability,
    scm.config.write, the Finance switch permission), so the area level is not
    asked again: Senior Operation Executive settles problems without Delivery

@@ -6,7 +6,7 @@ The whole flow is behind a per-company switch with a start day, off until the ow
 ## The switch
 
 - `scm.acc_company_settings.delivery_invoice_flow_enabled` + `delivery_invoice_flow_from` (DATE). On needs a start day; a switch with no day is off (`flowActiveOn`).
-- Set on Transportation → Delivery to Invoice (`/scm/delivery-to-invoice`; the page opens for Finance by `scm.payment_voucher.post` and for Operation by transport page access, and the Transportation group shows for Finance with that one entry), card "Delivery to invoice": `PUT /delivery-problems/flow`, Finance only (`scm.payment_voucher.post`), active company only. A start day in the past is refused; a start day already reached cannot be moved, only switched off.
+- Set on Finance → Setup → Delivery to Invoice (`/scm/delivery-to-invoice`; the menu entry and the page open for Finance by `scm.payment_voucher.post`; the page also opens for whoever can open Delivery Problems (delivery page access or the `scm.do.problems` capability), from its Problem reasons button; Operation has no menu entry), card "Delivery to invoice": `PUT /delivery-problems/flow`, Finance only (`scm.payment_voucher.post`), active company only. A start day in the past is refused; a start day already reached cannot be moved, only switched off.
 - Nothing delivered before the start day is invoiced by the flow, and from the start day the old final-invoice trigger (`auto-final-invoice.ts`) hands over to the flow (`delivery_flow_waiting`): older uninvoiced orders stay with Finance (owner: 以前还没开 sales invoice 的，先不理).
 - Deposit invoices are not changed: the invoice the flow raises closes them like any final invoice.
 
@@ -25,9 +25,9 @@ The whole flow is behind a per-company switch with a start day, off until the ow
 - Edited on the same page by `scm.config.write` holders (Operation and Purchasing): rename, reorder, add, switch off, needs-a-note. A saved reason is never deleted, only switched off, so old reports keep their words; at least one stays on; no word twice; at most 80 characters.
 - Reports show the company's current words (`withReasonLabels`).
 
-## Driver Problems (`/scm/driver-problems`, phone: Logistics → Driver Problems)
+## Delivery Problems (`/scm/driver-problems`, phone: Logistics → Delivery Problems)
 
-- Read: Delivery Order view (`scm.sales.delivery`) or the position capability `scm.do.problems` ("Driver problems", seeded to Senior Operation Executive, Operation Executive, Logistic Admin and the Operation Manager seat; a tick in Roles & Permissions). Deciding needs the capability.
+- Read: Delivery Order view (`scm.sales.delivery`) or the position capability `scm.do.problems` ("Delivery problems", seeded to Senior Operation Executive, Operation Executive, Logistic Admin and the Operation Manager seat; a tick in Roles & Permissions). Deciding needs the capability.
 - To decide: held Problems not settled (case open or not) and after-delivery reports with no case. Decided: the rest (`?view=done`). Also listed: deliveries marked delivered without a photo since the start day, which the invoice does not count until a photo is added (desktop "Add photos") or Operation counts them.
 - One decision per report; a second answers 409 `already_settled`. `resolution` is `counted`, `rescheduled` or `case_closed`, always with `resolved_at` (CHECK).
 - Count as delivered: the DO is marked DELIVERED through the one status writer (stock, SO sync, its refusals) and dated the day the driver reported (MYT); a DO the office already marked delivered keeps its status and its own day. Then the order's invoice runs. A cancelled DO is refused (use Reschedule). On an after-delivery report it only marks it handled.
@@ -51,7 +51,7 @@ The whole flow is behind a per-company switch with a start day, off until the ow
 ## Gotchas
 
 - Hono routes are strict: the list is `GET /delivery-problems?state=`, not `/delivery-problems/?state=`.
-- The phone app reads the URL only at start, so Driver Problems has its own phone screen (`MobileDriverProblems.tsx`) sharing `use-problem-decisions.ts` with the desktop page.
+- The phone app reads the URL only at start, so Delivery Problems has its own phone screen (`MobileDriverProblems.tsx`) sharing `use-problem-decisions.ts` with the desktop page.
 - The list carries customer names: keep its read behind Delivery Order view or the capability, never `openRead`.
 
 ## Where the code is

@@ -3,7 +3,8 @@ import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
-import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS } from '../lib/consignment-audit';
+import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS, CONSIGNMENT_AUDIT_NOTE } from '../lib/consignment-audit';
+import { pcReceiveCancelBlocker, pcReceiveCancelReason } from '../lib/pc-receive-cancel-guard';
 import type { Env, Variables } from '../env';
 import { qtyCapRefusal } from '../lib/qty-cap';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
@@ -28,6 +29,9 @@ import { PCR_LOCK_COLS, PCR_LOCK_LABELS } from '../shared/document-policy';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { stockBucketKeyResolver } from '../lib/stock-bucket-key';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
+import { deferScmAfterCommit, runScmPgCommand } from '../lib/pg-supabase-transaction';
+import { scheduleStockAllocationAfterCommand } from '../lib/stock-allocation-job';
+import { refuseWithoutWriting } from '../lib/no-write-refusal';
 
 export const purchaseConsignmentReceives = new Hono<{ Bindings: Env; Variables: Variables }>();
 purchaseConsignmentReceives.use('*', supabaseAuth);
@@ -73,7 +77,7 @@ async function postPcReceiveAndRollup(sb: any, receiveId: string): Promise<{ ok:
   if (!data) return { ok: false, reason: 'cannot_post', status: 409 };
 
   let movementErrors: string[] = [];
-  try { movementErrors = await resyncReceiveInventory(sb, receiveId, null); }
+  try { movementErrors = await resyncReceiveInventory(sb, receiveId, null, null); }
   catch (e) { movementErrors = [`resync failed: ${e instanceof Error ? e.message : 'unknown'}`]; }
 
   return {
@@ -83,7 +87,7 @@ async function postPcReceiveAndRollup(sb: any, receiveId: string): Promise<{ ok:
   };
 }
 
-async function resyncReceiveInventory(sb: any, receiveId: string, performedBy: string | null): Promise<string[]> {
+async function resyncReceiveInventory(sb: any, receiveId: string, performedBy: string | null, atomic: Context | null): Promise<string[]> {
   const { data: header } = await sb.from('purchase_consignment_receives')
     .select('receive_number, status, warehouse_id, pc_order_no, company_id').eq('id', receiveId).maybeSingle();
   if (!header) return [];
@@ -201,6 +205,13 @@ async function resyncReceiveInventory(sb: any, receiveId: string, performedBy: s
   const paired = await withReversalRefs(sb, writes, { sourceDocTypes: ['PC_RECEIVE', 'STOCK_TRANSFER'], docId: receiveId, companyId: resyncCompanyId });
   if (!paired.ok) return [paired.reason];
   const res = await writeMovements(sb, paired.rows, resyncCompanyId);
+  if (atomic) {
+    if (!res.ok) return [res.reason ?? 'PC receive inventory resync failed'];
+    const posted = paired.rows;
+    deferScmAfterCommit(atomic, async () => { await reconcileUncostedAfterIn(atomic.get('supabase'), posted, performedBy); });
+    await scheduleStockAllocationAfterCommand(atomic, sb, `pc-receive-append:${receiveId}`);
+    return [];
+  }
   if (res.ok) await reconcileUncostedAfterIn(sb, paired.rows, performedBy);
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
@@ -886,11 +897,42 @@ purchaseConsignmentReceives.patch('/:id/post', async (c) => {
   return c.json({ receive: data, ...(res.recountError ? { recountError: res.recountError } : {}), ...(res.movementErrors?.length ? { movementErrors: res.movementErrors } : {}) });
 });
 
+async function pcReceiveCancelRefusal(
+  sb: Parameters<typeof pcReceiveHasDownstream>[0], id: string, receiveNo: string, companyId: number,
+): Promise<{ body: { error: string; message: string }; status: 409 | 503 } | null> {
+  const childLock = await pcReceiveHasDownstream(sb, id);
+  if (childLock) return { body: childLock, status: 409 };
+  const billedOrSold = await pcReceiveCancelBlocker(sb, id, companyId);
+  if (billedOrSold) return { body: billedOrSold, status: 409 };
+  const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['PC_RECEIVE', 'STOCK_TRANSFER'], docId: id, docNo: receiveNo, companyId });
+  if (moved) return moved;
+  return null;
+}
+
+export const pcReceiveCancelCheckHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
+  const id = c.req.param('id') ?? '';
+  const sb = c.get('supabase');
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const { data: cur, error: readErr } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
+    .select('id, status, receive_number').eq('id', id), co.companyId).maybeSingle();
+  if (readErr) return c.json({ error: 'load_failed', reason: readErr.message }, 500);
+  if (!cur) return c.json(NOT_THIS_COMPANY, 404);
+  const head = cur as { status: string; receive_number: string };
+  if (head.status === 'CANCELLED') return c.json({ ok: false, error: 'already_cancelled', message: 'This PC Receive is already cancelled.' });
+  const blocked = await pcReceiveCancelRefusal(sb, id, head.receive_number, co.companyId);
+  if (blocked) return c.json({ ok: false, ...blocked.body });
+  return c.json({ ok: true });
+};
+purchaseConsignmentReceives.get('/:id/cancel-check', pcReceiveCancelCheckHandler);
+
 export const cancelPurchaseConsignmentReceiveHandler = async (c: any) => {
   const id = c.req.param('id');
   const sb = c.get('supabase');
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
+  let body: { cancel_reason?: unknown; reason?: unknown } | null = null;
+  try { body = (await c.req.json()) as typeof body; } catch { body = null; }
 
   const { data: cur, error: readErr } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
     .select('id, status, receive_number')
@@ -902,16 +944,18 @@ export const cancelPurchaseConsignmentReceiveHandler = async (c: any) => {
     const { data } = await scopeToCompanyId(sb.from('purchase_consignment_receives').select(HEADER).eq('id', id), co.companyId).maybeSingle();
     return c.json({ receive: data ?? { id, status: 'CANCELLED' } });
   }
+  const reason = pcReceiveCancelReason(body);
+  if (!reason) return c.json({ error: 'reason_required', message: 'Specify why this PC Receive is cancelled.' }, 400);
 
-  const childLock = await pcReceiveHasDownstream(sb, id);
-  if (childLock) return c.json(childLock, 409);
-  const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['PC_RECEIVE', 'STOCK_TRANSFER'], docId: id, docNo: head.receive_number, companyId: co.companyId });
-  if (moved) return c.json(moved.body, moved.status);
+  const blocked = await pcReceiveCancelRefusal(sb, id, head.receive_number, co.companyId);
+  if (blocked) return c.json(blocked.body, blocked.status);
 
-  const { data: lines } = await sb.from('purchase_consignment_receive_items')
+  const { data: lines, error: linesErr } = await sb.from('purchase_consignment_receive_items')
     .select('pc_order_item_id')
     .eq('pc_receive_id', id);
+  if (linesErr) return c.json({ error: 'load_failed', reason: linesErr.message }, 500);
   const lineList = (lines ?? []) as Array<{ pc_order_item_id: string | null }>;
+  const statusBefore = head.status;
 
   const { data: updRow, error: updErr } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
     .update({ status: 'CANCELLED', updated_at: new Date().toISOString() })
@@ -922,16 +966,28 @@ export const cancelPurchaseConsignmentReceiveHandler = async (c: any) => {
     return c.json({ receive: data ?? { id, status: 'CANCELLED' } });
   }
 
-  try {
-    await recomputePcoReceived(sb, lineList.map((it) => it.pc_order_item_id));
-  } catch { }
+  const performedBy = c.get('user')?.id ?? null;
+  let reversalErrors: string[];
+  try { reversalErrors = await resyncReceiveInventory(sb, id, performedBy, null); }
+  catch (e) { reversalErrors = [e instanceof Error ? e.message : 'stock reversal threw']; }
+  if (reversalErrors.length > 0) {
+    await scopeToCompanyId(sb.from('purchase_consignment_receives')
+      .update({ status: statusBefore, updated_at: new Date().toISOString() }).eq('id', id), co.companyId);
+    let restoreErrors: string[];
+    try { restoreErrors = await resyncReceiveInventory(sb, id, performedBy, null); }
+    catch (e) { restoreErrors = [e instanceof Error ? e.message : 'stock restore threw']; }
+    return c.json({
+      error: 'cancel_reversal_failed',
+      message: `The stock of this PC Receive could not be reversed, so it was NOT cancelled: ${reversalErrors.join('; ')}`,
+      ...(restoreErrors.length ? { restoreErrors } : {}),
+    }, 500);
+  }
 
-  try {
-    await resyncReceiveInventory(sb, id, c.get('user')?.id ?? null);
-  } catch (e) { /* eslint-disable-next-line no-console */ console.error('[pc-receive] cancel reversal failed:', e); }
+  c.set(CONSIGNMENT_AUDIT_NOTE, `Cancelled: ${reason}`);
+  const recount = await recomputePcoReceived(sb, lineList.map((it) => it.pc_order_item_id));
 
   const { data } = await scopeToCompanyId(sb.from('purchase_consignment_receives').select(HEADER).eq('id', id), co.companyId).maybeSingle();
-  return c.json({ receive: data ?? { id, status: 'CANCELLED' } });
+  return c.json({ receive: data ?? { id, status: 'CANCELLED' }, ...(recount.ok ? {} : { recountError: recount.reason }) });
 };
 purchaseConsignmentReceives.patch('/:id/cancel', cancelPurchaseConsignmentReceiveHandler);
 
@@ -1069,10 +1125,208 @@ purchaseConsignmentReceives.post('/:id/items', async (c) => {
   await recomputePcReceiveTotals(sb, receiveId);
   try { await recomputePcoReceived(sb, [addLinePcoItemId]); } catch { }
   let movementErrors: string[] = [];
-  try { movementErrors = await resyncReceiveInventory(sb, receiveId, c.get('user')?.id ?? null); }
+  try { movementErrors = await resyncReceiveInventory(sb, receiveId, c.get('user')?.id ?? null, null); }
   catch (e) { movementErrors = [`resync failed: ${e instanceof Error ? e.message : 'unknown'}`]; }
   return c.json({ item: data, ...(movementErrors.length ? { movementErrors } : {}) }, 201);
 });
+
+export type PcoAppendLine = { pcOrderItemId: string; qty: number };
+
+/** Parse the body of `POST /:id/items/from-pco`: the client names PC Order lines and a qty, nothing else. */
+export function parsePcoAppendLines(body: unknown):
+  | { ok: true; lines: PcoAppendLine[] }
+  | { ok: false; error: string; message: string } {
+  const raw = (body as { lines?: unknown } | null)?.lines;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return { ok: false, error: 'lines_required', message: 'Tick at least one PC Order line to add.' };
+  }
+  if (raw.length > 200) {
+    return { ok: false, error: 'too_many_lines', message: 'Add at most 200 lines at a time.' };
+  }
+  const seen = new Set<string>();
+  const lines: PcoAppendLine[] = [];
+  for (const r of raw as Array<Record<string, unknown> | null>) {
+    const id = typeof r?.pcOrderItemId === 'string' ? r.pcOrderItemId.trim() : '';
+    const qty = Number(r?.qty);
+    if (!id) return { ok: false, error: 'pc_order_item_required', message: 'Every line must name its PC Order line.' };
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return { ok: false, error: 'invalid_qty', message: 'Every line needs a quantity above 0.' };
+    }
+    if (seen.has(id)) return { ok: false, error: 'duplicate_line', message: 'The same PC Order line was sent twice.' };
+    seen.add(id);
+    lines.push({ pcOrderItemId: id, qty });
+  }
+  return { ok: true, lines };
+}
+
+async function livePcoNetReceived(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- receives either the service client or the runScmPgCommand PostgREST-shaped shim; same reason as grns.ts's pg command handlers
+  sb: any,
+  pcoItemIds: string[],
+): Promise<{ ok: true; byId: Map<string, number> } | { ok: false; reason: string }> {
+  const { data: rlines, error } = await sb.from('purchase_consignment_receive_items')
+    .select('pc_order_item_id, qty_accepted, returned_qty, pc_receive_id')
+    .in('pc_order_item_id', pcoItemIds);
+  if (error) return { ok: false, reason: error.message };
+  const rows = (rlines ?? []) as Array<{ pc_order_item_id: string; qty_accepted: number | null; returned_qty: number | null; pc_receive_id: string }>;
+  const receiveIds = [...new Set(rows.map((r) => r.pc_receive_id).filter(Boolean))];
+  const cancelled = new Set<string>();
+  if (receiveIds.length > 0) {
+    const { data: heads, error: hErr } = await sb.from('purchase_consignment_receives').select('id, status').in('id', receiveIds);
+    if (hErr) return { ok: false, reason: hErr.message };
+    for (const h of (heads ?? []) as Array<{ id: string; status: string | null }>) {
+      if ((h.status ?? '').toUpperCase() === 'CANCELLED') cancelled.add(h.id);
+    }
+  }
+  const byId = new Map<string, number>(pcoItemIds.map((id) => [id, 0]));
+  for (const r of rows) {
+    if (cancelled.has(r.pc_receive_id)) continue;
+    const net = Math.max(0, Number(r.qty_accepted ?? 0) - Number(r.returned_qty ?? 0));
+    byId.set(r.pc_order_item_id, (byId.get(r.pc_order_item_id) ?? 0) + net);
+  }
+  return { ok: true, byId };
+}
+
+type PcoAppendSource = {
+  id: string; purchase_consignment_order_id: string; material_kind: string | null; item_code: string;
+  material_name: string | null; supplier_sku: string | null; item_group: string | null; description: string | null;
+  uom: string | null; qty: number | null; received_qty: number | null; unit_price_sen: number | null; variants: unknown;
+};
+
+/**
+ * Append PC Order lines to a posted PC Receive (the GRN "From Purchase Order" twin).
+ * One transaction: lines, PC Order received qty and the stock IN commit together or not at all.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the pg command client is a PostgREST-shaped shim, not a SupabaseClient; same reason as grns.ts's pg command handlers
+export async function appendPcoLinesCommand(c: Context<{ Bindings: Env; Variables: Variables }>, sb: any): Promise<Response> {
+  const receiveId = c.req.param('id') ?? '';
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return refuseWithoutWriting(c, { error: 'invalid_json' }, 400); }
+  const parsed = parsePcoAppendLines(body);
+  if (!parsed.ok) return refuseWithoutWriting(c, { error: parsed.error, message: parsed.message }, 400);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return refuseWithoutWriting(c, co.refusal, 409);
+
+  const { data: head, error: headErr } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
+    .select('id, status, supplier_id, received_at').eq('id', receiveId), co.companyId).maybeSingle();
+  if (headErr) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: headErr.message }, 500);
+  if (!head) return refuseWithoutWriting(c, NOT_THIS_COMPANY, 404);
+  const receive = head as { id: string; status: string | null; supplier_id: string | null; received_at: string | null };
+  const status = (receive.status ?? '').toUpperCase();
+  if (status !== 'POSTED') {
+    return refuseWithoutWriting(c, { error: 'pc_receive_locked', message: `This receive is ${status || 'not posted'}, so lines can no longer be added.` }, 409);
+  }
+  const childLock = await pcReceiveHasDownstream(sb, receiveId);
+  if (childLock) return refuseWithoutWriting(c, childLock, 409);
+
+  const ids = parsed.lines.map((l) => l.pcOrderItemId);
+  const xl = await assertSourceLinesInCompany(sb, c, 'purchase_consignment_order_items', ids);
+  if (!xl.ok) return refuseWithoutWriting(c, xl.body, xl.status);
+
+  const { data: srcRows, error: srcErr } = await scopeToCompanyId(sb.from('purchase_consignment_order_items')
+    .select('id, purchase_consignment_order_id, material_kind, item_code, material_name, supplier_sku, item_group, description, uom, qty, received_qty, unit_price_sen, variants')
+    .in('id', ids), co.companyId);
+  if (srcErr) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: srcErr.message }, 500);
+  const srcById = new Map(((srcRows ?? []) as PcoAppendSource[]).map((r) => [r.id, r]));
+  const missing = ids.find((id) => !srcById.has(id));
+  if (missing) {
+    return refuseWithoutWriting(c, { error: 'pc_order_line_not_found', pcoItemId: missing, message: 'A picked PC Order line no longer exists in this company. Refresh the list and pick again.' }, 404);
+  }
+
+  const pcoIds = [...new Set([...srcById.values()].map((r) => r.purchase_consignment_order_id))];
+  const { data: pcoRows, error: pcoErr } = await scopeToCompanyId(sb.from('purchase_consignment_orders')
+    .select('id, pc_number, supplier_id, status').in('id', pcoIds), co.companyId);
+  if (pcoErr) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: pcoErr.message }, 500);
+  const pcoById = new Map(((pcoRows ?? []) as Array<{ id: string; pc_number: string | null; supplier_id: string | null; status: string | null }>).map((p) => [p.id, p]));
+  for (const id of ids) {
+    const pco = pcoById.get(srcById.get(id)!.purchase_consignment_order_id);
+    if (!pco) {
+      return refuseWithoutWriting(c, { error: 'pc_order_line_not_found', pcoItemId: id, message: 'The PC Order of a picked line could not be read in this company.' }, 404);
+    }
+    if ((pco.status ?? '').toUpperCase() === 'CANCELLED') {
+      return refuseWithoutWriting(c, { error: 'pc_order_cancelled', pcoItemId: id, pcNumber: pco.pc_number, message: `PC Order ${pco.pc_number ?? ''} is cancelled, so its lines cannot be received.` }, 409);
+    }
+    if (!receive.supplier_id || String(pco.supplier_id ?? '') !== String(receive.supplier_id)) {
+      return refuseWithoutWriting(c, {
+        error: 'pco_supplier_mismatch', pcoItemId: id, pcNumber: pco.pc_number,
+        message: `PC Order ${pco.pc_number ?? ''} is from a different supplier. One receive takes goods from one supplier.`,
+      }, 409);
+    }
+  }
+
+  for (const src of srcById.values()) {
+    const { error: lockErr } = await scopeToCompanyId(sb.from('purchase_consignment_order_items')
+      .update({ received_qty: Number(src.received_qty ?? 0) }).eq('id', src.id), co.companyId);
+    if (lockErr) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: lockErr.message }, 500);
+  }
+  const live = await livePcoNetReceived(sb, ids);
+  if (!live.ok) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: live.reason }, 500);
+  for (const l of parsed.lines) {
+    const src = srcById.get(l.pcOrderItemId)!;
+    const remaining = Number(src.qty ?? 0) - (live.byId.get(l.pcOrderItemId) ?? 0);
+    if (l.qty > remaining) {
+      return refuseWithoutWriting(c, {
+        error: 'qty_exceeds_remaining', pcoItemId: l.pcOrderItemId, itemCode: src.item_code,
+        pcNumber: pcoById.get(src.purchase_consignment_order_id)?.pc_number ?? null,
+        requested: l.qty, remaining: Math.max(0, remaining),
+        message: `${src.item_code}: only ${Math.max(0, remaining)} left to receive on this PC Order line, ${l.qty} asked.`,
+      }, 409);
+    }
+  }
+
+  const inserted: unknown[] = [];
+  for (const l of parsed.lines) {
+    const src = srcById.get(l.pcOrderItemId)!;
+    const unitPriceSen = Number(src.unit_price_sen ?? 0);
+    const row = {
+      company_id: co.companyId,
+      pc_receive_id: receiveId,
+      pc_order_item_id: src.id,
+      material_kind: src.material_kind ?? 'mfg_product',
+      item_code: src.item_code,
+      material_name: src.material_name || src.item_code,
+      supplier_sku: src.supplier_sku ?? null,
+      qty_received: l.qty,
+      qty_accepted: l.qty,
+      qty_rejected: 0,
+      unit_price_sen: unitPriceSen,
+      discount_sen: 0,
+      line_total_sen: l.qty * unitPriceSen,
+      unit_cost_sen: 0,
+      item_group: src.item_group ?? null,
+      description: src.description ?? null,
+      description2: buildVariantSummary(String(src.item_group ?? ''), (src.variants as Record<string, unknown> | null) ?? null) || null,
+      uom: src.uom ?? 'UNIT',
+      variants: src.variants ?? null,
+      delivery_date: dateOrNull(receive.received_at),
+    };
+    const { data, error } = await sb.from('purchase_consignment_receive_items').insert(row).select(ITEM).single();
+    if (error) return c.json({ error: 'insert_failed', reason: error.message }, 500);
+    inserted.push(data);
+  }
+
+  const after = await livePcoNetReceived(sb, ids);
+  if (!after.ok) return c.json({ error: 'lookup_failed', reason: after.reason }, 500);
+  for (const id of ids) {
+    const cap = Number(srcById.get(id)!.qty ?? 0);
+    if ((after.byId.get(id) ?? 0) > cap) {
+      return c.json({ error: 'qty_exceeds_remaining', pcoItemId: id, message: 'Another receive took this PC Order line at the same time. Nothing was added; refresh and pick again.' }, 409);
+    }
+  }
+
+  await recomputePcReceiveTotals(sb, receiveId);
+  const recount = await recomputePcoReceived(sb, ids);
+  if (!recount.ok) {
+    return c.json({ error: 'pco_recount_failed', reason: recount.reason, message: 'The PC Order received quantity could not be recounted, so nothing was added. Please try again.' }, 500);
+  }
+  const movementErrors = await resyncReceiveInventory(sb, receiveId, c.get('user').id, c);
+  if (movementErrors.length > 0) {
+    return c.json({ error: 'stock_in_failed', movementErrors, message: 'The stock could not be booked in, so nothing was added. Please try again.' }, 500);
+  }
+  return c.json({ added: inserted.length, items: inserted }, 201);
+}
+
+purchaseConsignmentReceives.post('/:id/items/from-pco', async (c) => runScmPgCommand(c, async (sb) => appendPcoLinesCommand(c, sb)));
 
 purchaseConsignmentReceives.patch('/:id/items/:itemId', async (c) => {
   const receiveId = c.req.param('id'); const itemId = c.req.param('itemId');
@@ -1142,7 +1396,7 @@ purchaseConsignmentReceives.patch('/:id/items/:itemId', async (c) => {
   await recomputePcReceiveTotals(sb, receiveId);
   try { await recomputePcoReceived(sb, [(prev as { pc_order_item_id: string | null }).pc_order_item_id]); } catch { }
   let movementErrors: string[] = [];
-  try { movementErrors = await resyncReceiveInventory(sb, receiveId, c.get('user')?.id ?? null); }
+  try { movementErrors = await resyncReceiveInventory(sb, receiveId, c.get('user')?.id ?? null, null); }
   catch (e) { movementErrors = [`resync failed: ${e instanceof Error ? e.message : 'unknown'}`]; }
   return c.json({ ok: true, ...(movementErrors.length ? { movementErrors } : {}) });
 });
@@ -1164,6 +1418,6 @@ purchaseConsignmentReceives.delete('/:id/items/:itemId', async (c) => {
   try { await recomputePcoReceived(sb, [l.pc_order_item_id]); } catch { }
 
   await recomputePcReceiveTotals(sb, receiveId);
-  try { await resyncReceiveInventory(sb, receiveId, c.get('user')?.id ?? null); } catch { }
+  try { await resyncReceiveInventory(sb, receiveId, c.get('user')?.id ?? null, null); } catch { }
   return c.body(null, 204);
 });

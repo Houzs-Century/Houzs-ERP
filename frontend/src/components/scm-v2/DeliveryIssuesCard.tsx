@@ -43,7 +43,7 @@ export function DeliveryIssuesCard({ issues, canCreateCase, showDo = false }: {
             {issueDecisionText(i) && (
               <div className={issueAwaitsOperation(i) ? "text-[12px] font-semibold text-err" : "text-[12px] text-ink-muted"}>
                 {issueDecisionText(i)}
-                {issueAwaitsOperation(i) && <> · <Link to="/scm/driver-problems" className="underline">Driver Problems</Link></>}
+                {issueAwaitsOperation(i) && <> · <Link to="/scm/driver-problems" className="underline">Delivery Problems</Link></>}
               </div>
             )}
             {i.note && <div className="whitespace-pre-wrap text-[12.5px] text-ink">{i.note}</div>}

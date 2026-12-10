@@ -1,0 +1,325 @@
+/* OPEX Commission — shared styles for the shell and both tabs.
+   Tokens only (packages/design-system/src/tokens.css). Orange is ACCENT ONLY:
+   active tab, primary button, threshold-hit chip. Never a large fill. */
+
+/* ── page frame ─────────────────────────────────────────────────────────── */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6) var(--space-7);
+  background: var(--c-cream);
+  min-height: 100%;
+}
+.headerRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+.titleBlock { display: flex; align-items: center; gap: var(--space-3); }
+.backBtn {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--c-ink); text-decoration: none; font-size: var(--fs-14);
+  min-height: 44px;
+}
+.title { font-family: var(--font-title); font-size: var(--fs-20); font-weight: var(--w-bold); margin: 0; color: var(--c-ink); }
+.subtitle { font-size: var(--fs-12); color: var(--fg-muted); margin: 2px 0 0; }
+
+.tabs { display: flex; gap: var(--space-2); border-bottom: 1px solid var(--line); }
+.tab {
+  font: inherit; font-family: var(--font-button); font-size: var(--fs-14); color: var(--fg-muted);
+  background: none; border: none; min-height: 44px; padding: 10px 14px; cursor: pointer;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.tabActive { color: var(--c-ink); border-bottom-color: var(--c-orange); font-weight: var(--w-semibold); }
+
+/* ── cards ──────────────────────────────────────────────────────────────── */
+.card {
+  background: var(--c-paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.cardHead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.cardTitle {
+  font-size: var(--fs-14); font-weight: var(--w-semibold); color: var(--c-ink); margin: 0;
+  display: inline-flex; align-items: center; gap: 8px;
+}
+.cardHint { font-size: var(--fs-12); color: var(--fg-muted); margin: 0; max-width: 68ch; line-height: 1.5; }
+.stack { display: flex; flex-direction: column; gap: var(--space-4); }
+
+/* ── forms ──────────────────────────────────────────────────────────────── */
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+.field { display: flex; flex-direction: column; gap: 4px; }
+.label { font-size: var(--fs-12); color: var(--fg-muted); }
+.field input, .field select {
+  font: inherit; font-size: var(--fs-13); min-height: 44px;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: #fff; color: var(--c-ink);
+}
+.field input:disabled, .field select:disabled { background: var(--c-cream); color: var(--fg-muted); }
+.suffixField { display: flex; align-items: center; gap: 6px; }
+.suffixField input { flex: 1; min-width: 0; }
+.suffix { font-size: var(--fs-12); color: var(--fg-muted); }
+
+.actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.btn {
+  font: inherit; font-family: var(--font-button); font-size: var(--fs-13);
+  min-height: 44px; padding: 10px 16px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong); background: #fff; color: var(--c-ink);
+  cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+}
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btnPrimary { background: var(--c-orange); border-color: var(--c-orange); color: #fff; }
+.btnDanger { color: var(--c-error); border-color: var(--c-error); }
+.iconBtn {
+  font: inherit; background: none; border: none; cursor: pointer; color: var(--fg-muted);
+  min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center;
+}
+.iconBtn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ── messages ───────────────────────────────────────────────────────────── */
+.muted { color: var(--fg-muted); font-size: var(--fs-13); margin: 0; }
+.error {
+  font-size: var(--fs-13); color: var(--c-error); margin: 0;
+  background: var(--c-error-bg); border: 1px solid var(--c-error); border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+.ok { font-size: var(--fs-13); color: var(--c-success); margin: 0; }
+.notice {
+  font-size: var(--fs-12); color: var(--fg-muted); line-height: 1.55; margin: 0;
+  background: var(--c-cream); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+.noticeTitle { display: inline-flex; align-items: center; gap: 6px; color: var(--c-ink); font-weight: var(--w-semibold); }
+
+/* ── tables ─────────────────────────────────────────────────────────────── */
+/* Wide tables scroll in their own box — the page body never scrolls sideways. */
+.tableWrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--fs-13); }
+.table th {
+  font-size: var(--fs-12); text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--fg-muted); font-weight: var(--w-semibold);
+  text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.table td { padding: 10px; border-bottom: 1px solid var(--line); color: var(--c-ink); vertical-align: middle; }
+.table tbody tr:last-child td { border-bottom: none; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.code { font-family: var(--font-mono); font-size: var(--fs-12); }
+.rowMuted td { color: var(--fg-muted); }
+.totalRow td { border-top: 2px solid var(--line-strong); font-weight: var(--w-semibold); }
+
+/* ── chips ──────────────────────────────────────────────────────────────── */
+.chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: var(--fs-12); padding: 3px 8px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--fg-muted); background: #fff; white-space: nowrap;
+}
+.chipHit { border-color: var(--c-orange); color: var(--c-burnt); }
+.chipLocked { border-color: var(--line-strong); color: var(--fg-soft); background: var(--bg-alt); }
+.chipOff { color: var(--fg-muted); background: var(--c-cream); }
+
+/* ── KPI totals strip ───────────────────────────────────────────────────── */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-3);
+}
+.tile {
+  background: var(--c-paper); border: 1px solid var(--line); border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: 2px;
+}
+.tileLabel { font-size: var(--fs-12); text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-muted); }
+.tileValue { font-family: var(--font-title); font-size: var(--fs-18); font-weight: var(--w-bold); color: var(--c-ink); font-variant-numeric: tabular-nums; }
+.tileHint { font-size: var(--fs-12); color: var(--fg-muted); }
+.tileStrong { border-color: var(--c-orange); }
+
+/* ── showroom block ─────────────────────────────────────────────────────── */
+.showroomHead {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: var(--space-3); flex-wrap: wrap;
+}
+.showroomName { font-size: var(--fs-14); font-weight: var(--w-semibold); color: var(--c-ink); margin: 0; }
+.showroomMeta { font-size: var(--fs-12); color: var(--fg-muted); display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* KPI detail, revealed under a row. Indented and quiet — it explains the number
+   above it, it is not a second table of record. */
+.detailCell { background: var(--c-cream); padding: 0 10px 10px 28px; }
+.detailList { list-style: none; margin: 0; padding: 8px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.detailItem { display: flex; gap: var(--space-3); font-size: var(--fs-12); color: var(--fg-muted); }
+.detailItem strong { color: var(--c-ink); font-weight: var(--w-medium); }
+.detailAmount { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* Strip label above a row of tiles — separates "what was sold" from "what it
+   pays", which are different questions about the same period. */
+.stripHead {
+  font-size: var(--fs-12); text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--fg-muted); font-weight: var(--w-semibold);
+  margin: var(--space-2) 0 calc(-1 * var(--space-1));
+}
+
+/* Grouped table header. Quiet rule + centred label so the two column families
+   read as families, not as eleven equal columns. */
+.groupHead {
+  text-align: center;
+  border-bottom: 1px solid var(--line);
+  color: var(--fg-muted);
+  font-size: var(--fs-12);
+  letter-spacing: 0.06em;
+}
+
+/* Inline checkbox + its state word, used in a table cell. The word carries the
+   meaning ("Earns both" / "Instead of %"), because a bare tick in a payroll
+   table says nothing about which way it points. */
+.toggleCell {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: var(--fs-13); color: var(--c-ink);
+  min-height: 44px; cursor: pointer;
+}
+.toggleCell input { width: 18px; height: 18px; accent-color: var(--c-orange); }
+
+/* ── period summary ──────────────────────────────────────────────────────── */
+/* Replaces eight equally-weighted tiles (Loo 2026-08-31: "太千篇一律，没有层次
+   感了"). Each card is one headline + the parts it is made of, so the
+   part-to-whole relationship is the layout rather than arithmetic the reader
+   has to do. */
+.summaryRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: var(--space-4);
+}
+.summary {
+  background: var(--c-paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+/* The card carrying the number that actually gets paid. A left rule rather than
+   a fill — the brand is flat, and orange stays an accent. */
+.summaryLead { border-left: 3px solid var(--c-orange); }
+
+.summaryEyebrow {
+  font-size: var(--fs-12); text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--fg-muted); font-weight: var(--w-semibold);
+}
+.summaryHead { display: flex; flex-direction: column; gap: 1px; }
+.summaryHeadLabel { font-size: var(--fs-13); color: var(--fg-muted); }
+.summaryHeadValue {
+  font-family: var(--font-title); font-size: var(--fs-32); font-weight: var(--w-bold);
+  color: var(--c-ink); font-variant-numeric: tabular-nums; line-height: 1.1;
+}
+.summaryHeadHint { font-size: var(--fs-12); color: var(--fg-muted); }
+
+/* Proportion bar. A thin rule, never a block — see the card header. */
+.bar {
+  display: flex; gap: 2px; height: 6px;
+  border-radius: var(--radius-pill); overflow: hidden;
+}
+.barSeg { display: block; min-width: 2px; border-radius: var(--radius-pill); }
+
+/* Three tones, warm and in-brand. `c` is the accent and is deliberately on the
+   SMALLEST slice — the KPI amounts, the ones most often worth a second look. */
+.toneA { background: var(--c-burnt); }
+.toneB { background: var(--c-beige); }
+.toneC { background: var(--c-orange); }
+
+.partList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.part {
+  display: grid;
+  grid-template-columns: 10px 1fr auto auto;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.part:last-child { border-bottom: none; }
+.partDot { width: 8px; height: 8px; border-radius: 50%; align-self: center; }
+.partLabel {
+  font-size: var(--fs-13); color: var(--c-ink);
+  display: flex; flex-direction: column; gap: 1px; min-width: 0;
+}
+.partHint { font-size: var(--fs-12); color: var(--fg-muted); }
+.partShare {
+  font-size: var(--fs-12); color: var(--fg-muted);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.partValue {
+  font-size: var(--fs-14); color: var(--c-ink); font-weight: var(--w-medium);
+  font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 7.5rem; text-align: right;
+}
+
+/* The two column families answer different questions and "KPI" appears in both,
+   so a quiet rule separates them. On the header it also anchors the group
+   label over its own columns. */
+.groupStart { border-left: 1px solid var(--line); }
+
+/* The one figure that actually gets paid. */
+.payCell { font-weight: var(--w-semibold); color: var(--c-ink); }
+
+/* Row hover — 11 columns is a long way for an eye to travel. Pointer-only, so
+   it never sticks on a tablet after a tap. */
+@media (hover: hover) and (pointer: fine) {
+  .table tbody tr:hover td { background: var(--c-cream); }
+}
+
+/* The orders behind one KPI line. Indented and quieter than the rule above
+   them — they explain that figure, they are not a second set of figures. */
+.detailOrders {
+  list-style: none;
+  margin: 2px 0 6px;
+  padding: 0 0 0 var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-left: 1px solid var(--line);
+}
+.detailOrders .detailItem { font-size: var(--fs-12); }
+
+/* ── table header band ───────────────────────────────────────────────────── */
+/* Loo 2026-08-31: "再穿插多一个颜色，这样它才看起来比较像 table 一点… 比较
+   立体". A tan band off --c-beige (the brand's "packaging, blocks" colour — a
+   header IS a block), derived with color-mix rather than a new hex, and a
+   stronger rule under it so the head reads as a layer above the rows. */
+.table thead tr:last-child th {
+  background: color-mix(in oklab, var(--c-beige) 45%, transparent);
+  color: var(--c-ink);
+  border-bottom: 1px solid var(--line-strong);
+}
+/* The group row sits ABOVE the column names, so it takes a lighter tint —
+   otherwise the two bands read as one thick slab.
+   `:not(:last-child)` is load-bearing: in a table with ONE header row that row
+   is BOTH first and last, so without it this lighter rule won the cascade and
+   every single-header table (Salespeople, KPI items, override levels) got the
+   washed-out 20% tint instead of the band. Reported by Loo as "i want like
+   this", pointing at the Salespeople table. */
+.table thead tr:first-child:not(:last-child) th {
+  background: color-mix(in oklab, var(--c-beige) 20%, transparent);
+}
+.table thead tr:first-child:not(:last-child) th:empty { background: transparent; }
+
+/* ── header alignment ────────────────────────────────────────────────────── */
+/* `.table th` sets `text-align: left` and OUTRANKS a bare `.num` / `.groupHead`
+   (0,1,1 against 0,1,0), so a numeric header sat at the left of a column whose
+   figures hug the right — "PRODUCTS" and the RM under it never lined up (Loo
+   2026-08-31: "我要它对齐准准的"). The group labels lost their centring the
+   same way. Same specificity, so these win on source order. */
+.table th.num { text-align: right; }
+.table th.groupHead { text-align: center; }
+
+/* A checkbox with its label on one line, inside a table cell. */
+.inlineCheck { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-13); }
+
+/* A table cell that keeps an order number or a short label on one line. */
+.nowrapCell { white-space: nowrap; }

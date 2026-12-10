@@ -51,7 +51,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe("MobileDriverProblems", () => {
   it("shows the report as a card, and the order opens on the phone", () => {
     renderIt();
-    expect(screen.getByText("Driver Problems")).toBeTruthy();
+    expect(screen.getByText("Delivery Problems")).toBeTruthy();
     expect(screen.getByText("HC-DO-001")).toBeTruthy();
     expect(screen.getByText("Not delivered: decide")).toBeTruthy();
     expect(screen.getByText("Gate shut")).toBeTruthy();
@@ -84,7 +84,7 @@ describe("MobileDriverProblems", () => {
     renderIt();
     expect(screen.queryByRole("button", { name: "Count as delivered" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open service case" })).toBeNull();
-    expect(screen.getByText("Deciding needs the Driver problems permission for your position.")).toBeTruthy();
+    expect(screen.getByText("Deciding needs the Delivery problems permission for your position.")).toBeTruthy();
   });
 
   it("says when the flow is off, when nothing waits, and how many deliveries lack a photo", () => {

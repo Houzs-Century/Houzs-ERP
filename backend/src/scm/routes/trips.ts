@@ -834,6 +834,25 @@ trips.get('/history', async (c) => {
   return c.json({ rows });
 });
 
+/** Last Mile "Route decisions": every approved or turned-down suggested route on a day, newest first. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono handler exported for tripsCompanyScope.test, same shape as optimizeTripRouteHandler
+export const listRouteDecisionsHandler = async (c: any) => {
+  const date = c.req.query('date');
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return c.json({ error: 'invalid_date', reason: 'date (YYYY-MM-DD) is required' }, 400);
+  const sb = c.get('supabase');
+  if ((await resolveDeliveryScope(sb, c.get('houzsUser'))).mode !== 'all') return c.json({ decisions: [] });
+  const { data, error } = await scopeToAllowedCompanies(
+    sb.from('route_decisions')
+      .select('id, trip_id, lorry_id, route_date, decision, before_order, after_order, km_before, km_after, late_before, late_after, decided_by_name, decided_at')
+      .eq('route_date', date).order('decided_at', { ascending: false }).limit(200), c,
+  );
+  if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
+  const rows = (data ?? []) as Array<Record<string, unknown>>;
+  const plates = await lorryPlatesByIds(sb, rows.map((r) => r.lorry_id as string | null));
+  return c.json({ decisions: rows.map((r) => ({ ...r, plate: plates.get(String(r.lorry_id)) ?? null })) });
+};
+trips.get('/route-decisions', listRouteDecisionsHandler);
+
 trips.get('/:id', async (c) => {
   const sb = c.get('supabase');
   const id = c.req.param('id');
@@ -1261,10 +1280,34 @@ export const optimizeTripRouteHandler = async (c: any) => {
 };
 trips.post('/:id/optimize-route', optimizeTripRouteHandler);
 
+const docNo = z.string().min(1).max(40);
+const estimateSchema = z.object({
+  beforeOrder: z.array(docNo).min(1).max(60),
+  afterOrder: z.array(docNo).min(1).max(60),
+  kmBefore: z.number().min(0).max(5000),
+  kmAfter: z.number().min(0).max(5000),
+  lateBefore: z.number().int().min(0).max(60),
+  lateAfter: z.number().int().min(0).max(60),
+}).refine((e) => e.beforeOrder.length === e.afterOrder.length && [...e.beforeOrder].sort().join() === [...e.afterOrder].sort().join(), 'before and after must hold the same orders');
+
 const stopOrderSchema = z.object({
-  stops: z.array(z.object({ soDocNo: z.string().min(1), stopNo: z.number().int().min(1).max(999) })).min(1).max(50)
+  stops: z.array(z.object({ soDocNo: docNo, stopNo: z.number().int().min(1).max(999) })).min(1).max(50)
     .refine((a) => new Set(a.map((s) => s.soDocNo)).size === a.length, 'an order is named twice'),
+  record: estimateSchema,
 });
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono context and scm client, untyped like every scm route
+async function keepRouteDecision(c: any, sb: any, trip: { id: string; company_id: number; lorry_id: string | null; trip_date: string }, decision: 'APPROVED' | 'DECLINED', e: z.infer<typeof estimateSchema>): Promise<string | null> {
+  const { actorId, actorName } = actorOf(c);
+  const { error } = await sb.from('route_decisions').insert({
+    company_id: trip.company_id, trip_id: trip.id, lorry_id: trip.lorry_id, route_date: String(trip.trip_date).slice(0, 10),
+    decision, before_order: e.beforeOrder, after_order: e.afterOrder,
+    km_before: Math.round(e.kmBefore * 10) / 10, km_after: Math.round(e.kmAfter * 10) / 10,
+    late_before: e.lateBefore, late_after: e.lateAfter,
+    decided_by_id: actorId, decided_by_name: (c.get('houzsUser') as { name?: string } | undefined)?.name ?? actorName,
+  });
+  return error ? String(error.message) : null;
+}
 
 /** Last Mile "Suggested route" -> Approve: write the approved stop numbers onto this run's delivery stops. The
  *  driver's run sheet and every Last Mile view read the run order from these numbers. */
@@ -1277,7 +1320,7 @@ export const putTripStopOrderHandler = async (c: any) => {
   const sb = c.get('supabase');
   const id = c.req.param('id');
 
-  const t = await scopeToAllowedCompanies(sb.from('trips').select('id, status').eq('id', id), c).maybeSingle();
+  const t = await scopeToAllowedCompanies(sb.from('trips').select('id, status, company_id, lorry_id, trip_date').eq('id', id), c).maybeSingle();
   if (t.error) return c.json({ error: 'load_failed', reason: t.error.message }, 500);
   if (!t.data) return c.json({ error: 'not_found' }, 404);
   if (String((t.data as { status?: string }).status ?? '').toUpperCase() === 'CANCELLED') return c.json({ error: 'trip_cancelled', reason: 'This run was cancelled.' }, 409);
@@ -1310,9 +1353,28 @@ export const putTripStopOrderHandler = async (c: any) => {
     for (const d of done) if (!(await write(d.id, held.get(d.id) ?? null)).error) undone += 1;
     return c.json({ error: 'write_failed', reason: `Renumbering failed (${error.message}); ${undone} of ${done.length} stops already changed were put back.` }, 500);
   }
-  return c.json({ ok: true, updated: done.length });
+  const recordError = await keepRouteDecision(c, sb, t.data, 'APPROVED', parsed.data.record);
+  return c.json({ ok: true, updated: done.length, recordError });
 };
 trips.put('/:id/stop-order', putTripStopOrderHandler);
+
+/** Last Mile "Suggested route" -> Decline: keep the turned-down suggestion on the run. Approve is kept by PUT /:id/stop-order. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono handler exported for tripsCompanyScope.test, same shape as optimizeTripRouteHandler
+export const postRouteDecisionHandler = async (c: any) => {
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const parsed = estimateSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
+  const sb = c.get('supabase');
+  const t = await scopeToAllowedCompanies(sb.from('trips').select('id, company_id, lorry_id, trip_date').eq('id', c.req.param('id')), c).maybeSingle();
+  if (t.error) return c.json({ error: 'load_failed', reason: t.error.message }, 500);
+  if (!t.data) return c.json({ error: 'not_found' }, 404);
+  if ((await resolveDeliveryScope(sb, c.get('houzsUser'))).mode !== 'all') return c.json({ error: 'forbidden', reason: 'Only the office decides on a run order.' }, 403);
+  const error = await keepRouteDecision(c, sb, t.data, 'DECLINED', parsed.data);
+  if (error) return c.json({ error: 'save_failed', reason: error }, 500);
+  return c.json({ ok: true });
+};
+trips.post('/:id/route-decision', postRouteDecisionHandler);
 
 const proposeScheduleSchema = z.object({
   soDocNos: z.array(z.string().min(1)).min(1).max(40),

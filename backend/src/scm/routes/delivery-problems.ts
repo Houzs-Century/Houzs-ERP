@@ -212,7 +212,7 @@ deliveryProblems.get('/', async (c) => {
   });
 });
 
-const NO_SETTLE = { error: 'forbidden', reason: 'Settling a driver problem needs the Driver problems permission for your position.' };
+const NO_SETTLE = { error: 'forbidden', reason: 'Settling a delivery problem needs the Delivery problems permission for your position.' };
 
 deliveryProblems.post('/:id/count-delivered', async (c) => {
   const co = requireActiveCompanyId(c);

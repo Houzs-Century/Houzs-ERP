@@ -23,7 +23,7 @@
 // saves a draft or saves and posts — the create, then today's post call.
 // ----------------------------------------------------------------------------
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Info, Plus, X } from 'lucide-react';
 import {
@@ -380,6 +380,17 @@ export const NewJournalForm = ({ initial, editing, copiedFrom, onCancel, onSaved
 
   const setLine = (i: number, patch: Partial<DraftLine>) =>
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const grid = useRef<HTMLDivElement>(null);
+  const focusLine = useRef<number | null>(null);
+  const insertBelow = (i: number) => {
+    focusLine.current = i + 1;
+    setLines((ls) => [...ls.slice(0, i + 1), { ...EMPTY_LINE }, ...ls.slice(i + 1)]);
+  };
+  useEffect(() => {
+    if (focusLine.current == null) return;
+    grid.current?.querySelector<HTMLInputElement>(`[aria-label="Line ${focusLine.current + 1} account"]`)?.focus();
+    focusLine.current = null;
+  }, [lines]);
 
   const pending = createM.isPending || editM.isPending || postM.isPending || step != null;
   const body = () => ({
@@ -505,7 +516,7 @@ export const NewJournalForm = ({ initial, editing, copiedFrom, onCancel, onSaved
           </label>
         </div>
 
-        <div className={s.formGrid}>
+        <div ref={grid} className={s.formGrid}>
           <div className={s.formHead}>
             <span>Account</span><span className={s.right}>Debit (RM)</span><span className={s.right}>Credit (RM)</span><span>Line note</span><span />
           </div>
@@ -535,10 +546,16 @@ export const NewJournalForm = ({ initial, editing, copiedFrom, onCancel, onSaved
                   value={l.credit} onChange={(e) => setLine(i, { credit: e.target.value, debit: e.target.value ? '' : l.debit })} />
                 <input data-upper className={s.input} placeholder="Optional" aria-label={`Line ${i + 1} note`}
                   value={l.notes} onChange={(e) => setLine(i, { notes: e.target.value })} />
-                <button type="button" className={s.remove} title="Remove line" aria-label={`Remove line ${i + 1}`} disabled={lines.length <= (record ? 1 : 2)}
-                  onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
-                  <X size={13} />
-                </button>
+                <span style={{ display: 'flex' }}>
+                  <button type="button" className={s.remove} title="Insert a line below" aria-label={`Insert a line below line ${i + 1}`}
+                    onClick={() => insertBelow(i)}>
+                    <Plus size={13} />
+                  </button>
+                  <button type="button" className={s.remove} title="Remove line" aria-label={`Remove line ${i + 1}`} disabled={lines.length <= (record ? 1 : 2)}
+                    onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
+                    <X size={13} />
+                  </button>
+                </span>
               </div>
             );
           })}
