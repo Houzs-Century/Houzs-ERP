@@ -53,10 +53,12 @@ import { DateField } from '../../vendor/scm/components/DateField';
 import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/Layout';
 import styles from './Mrp.module.css';
+import { MrpStockSourceTip } from './MrpStockSourceTip';
 import { useMrpTransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
 import { qtyLeftToOrder } from '../../vendor/shared/mrp-transfer-cover';
+import { todayMY } from '../../vendor/shared/format';
 import {
-  NO_PICKS, coverBySoItem, hiddenDisplayAdvice, lineAdviceBySoItem, moveKey, skuAdvice, sofaAdvice, sofaSuggestionsFor, suggestionForSku, transferSummary, warehouseOnlyTransfers, type TransferPicks,
+  NO_PICKS, coverBySoItem, hiddenDisplayAdvice, lineAdviceBySoItem, moveKey, skuAdvice, sofaAdvice, sofaSuggestionsFor, suggestionForSku, transferSummary, warehouseOnlyTransfers, withoutRowPicks, type TransferPicks,
 } from './mrp-transfer';
 import { SkuTransferPanel, SofaTransferPanel, TransferAdviceChips, TransferCell } from './MrpTransferPanel';
 import { MrpTransferDialog } from './MrpTransferDialog';
@@ -722,7 +724,19 @@ export const Mrp = () => {
       },
     },
     { key: 'qtyNeeded', label: 'Qty Needed', width: '120px', align: 'center', className: styles.num, getValue: (g) => g.qtyNeeded, render: (g) => fmtQty(g.qtyNeeded) },
-    { key: 'stock', label: 'Stock', width: '110px', align: 'center', className: styles.num, getValue: (g) => g.stock, render: (g) => fmtQty(g.stock) },
+    { key: 'stock', label: 'Stock', width: '110px', align: 'center', className: styles.num, getValue: (g) => g.stock, render: (g) => (g.stock > 0
+      ? (
+        <MrpStockSourceTip
+          itemCodes={[...new Set(g.variants.map((v) => v.itemCode))]}
+          warehouseId={g.warehouseId}
+          soDocNos={new Set(g.variants.flatMap((v) => v.lines.map((l) => l.soDocNo)))}
+          soDocNo={null}
+          label={`Orders the ${g.itemCode} stock goes to`}
+        >
+          {fmtQty(g.stock)}
+        </MrpStockSourceTip>
+      )
+      : fmtQty(g.stock)) },
     { key: 'poOutstanding', label: 'PO Outstanding', width: '150px', align: 'center', className: styles.num, getValue: (g) => g.poOutstanding, render: (g) => g.poOutstanding || '—' },
     {
       key: 'shortage', label: 'Shortage', width: '120px', align: 'center', className: styles.num,
@@ -795,7 +809,7 @@ export const Mrp = () => {
     }
     return g.variants.flatMap((v) => suggestionForSku(transfers, v) ?? [])
       .filter((s) => s.sources.length > 0)
-      .map((s) => ({ key: `transfer|${s.id}`, cells: {}, caption: <SkuTransferPanel s={s} picks={transferPicks} onMove={setMove} /> }));
+      .map((s) => ({ key: `transfer|${s.id}`, cells: {}, caption: <SkuTransferPanel s={s} picks={transferPicks} today={todayMY()} onMove={setMove} onKeep={() => setShowTransfer(true)} onOrderPo={(row) => setTransferPicks((p) => withoutRowPicks(p, row))} /> }));
   };
 
   const modelExpandedIds = forceOpen
