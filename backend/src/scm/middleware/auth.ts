@@ -51,7 +51,7 @@ export const supabaseAuth = createMiddleware<{ Bindings: Env; Variables: Variabl
       aud: "authenticated",
       created_at: "",
     } as unknown as User);
-    c.set("supabase", getSupabaseService(c.env));
+    c.set("supabase", getSupabaseService(c.env, hu && hu.id != null ? Number(hu.id) : null));
     await next();
   },
 );
