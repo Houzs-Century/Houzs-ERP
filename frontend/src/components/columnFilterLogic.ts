@@ -27,20 +27,54 @@ export function looksLikeDocNoColumn(values: readonly string[]): boolean {
   return cells.filter((v) => DOC_NO.test(v)).length * 5 >= cells.length * 4;
 }
 
-/** The commonest document shape in a column, the base short input fills in. */
-export function docTemplate(values: readonly string[]): DocParts {
-  const counts = new Map<string, { parts: DocParts; n: number }>();
+/** What short input fills in: the dated shape's prefix and month, and the prefix for serial numbers. */
+export type DocBase = DocParts & { serialPre: string };
+
+const segments = (pre: string): number => pre.split("-").filter(Boolean).length;
+
+/**
+ * The base short input fills in. A dated shape (HC-SO-2612-005) always wins over
+ * serial ones, so a page of old AutoCount numbers (SO-000013) never turns
+ * "2612-001" into SO-2612-001. Without a dated sample the most qualified serial
+ * prefix (HC-SO- over SO-) stands in.
+ */
+export function docTemplate(values: readonly string[]): DocBase {
+  const dated = new Map<string, { parts: DocParts; n: number }>();
+  const serial = new Map<string, number>();
   for (const v of values) {
     if (!DOC_NO.test(v.trim())) continue;
     const parts = docParts(v.trim().toUpperCase());
-    const key = `${parts.pre}|${parts.yymm ? "m" : "s"}`;
-    const hit = counts.get(key);
-    if (hit) hit.n += 1;
-    else counts.set(key, { parts, n: 1 });
+    if (parts.yymm) {
+      const hit = dated.get(parts.pre);
+      if (hit) {
+        hit.n += 1;
+        if (parts.yymm > hit.parts.yymm) hit.parts = parts;
+      } else dated.set(parts.pre, { parts, n: 1 });
+    } else serial.set(parts.pre, (serial.get(parts.pre) ?? 0) + 1);
   }
   let best: { parts: DocParts; n: number } | null = null;
-  for (const c of counts.values()) if (!best || c.n > best.n) best = c;
-  return best?.parts ?? { pre: "", yymm: "", seq: "" };
+  for (const c of dated.values()) if (!best || c.n > best.n) best = c;
+  let serialPre = "";
+  let serialN = 0;
+  for (const [pre, n] of serial) {
+    if (!serialPre || segments(pre) > segments(serialPre) || (segments(pre) === segments(serialPre) && n > serialN)) {
+      serialPre = pre;
+      serialN = n;
+    }
+  }
+  if (best) return { ...best.parts, serialPre: serialPre || best.parts.pre };
+  return { pre: serialPre, yymm: "", seq: "", serialPre };
+}
+
+/** The raw strings stored under a column's key, so a column showing the AutoCount
+ *  number (SO-000013) still teaches its own number shape (HC-SO-000013). */
+export function rawCellStrings(rows: readonly unknown[], key: string): string[] {
+  const out: string[] = [];
+  for (const r of rows) {
+    const v = r && typeof r === "object" ? (r as Record<string, unknown>)[key] : undefined;
+    if (typeof v === "string") out.push(v);
+  }
+  return out;
 }
 
 /**
@@ -49,14 +83,15 @@ export function docTemplate(values: readonly string[]): DocParts {
  * that month, "13255" -> HC-SO-013255. Letters typed first replace the document
  * kind: "DO 2612-001" -> HC-DO-2612-001, "2990-SO-2612-001" stays as typed.
  */
-export function resolveDoc(input: string, base: DocParts, end: boolean): string {
+export function resolveDoc(input: string, base: DocBase, end: boolean): string {
   const raw = input.trim();
   const lastLetter = raw.search(/[A-Za-z][^A-Za-z]*$/);
   const head = lastLetter < 0 ? "" : raw.slice(0, lastLetter + 1);
   const digits = raw.slice(lastLetter + 1).match(/\d+/g) ?? [];
   if (digits.length === 0) return "";
   const lead = head.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const pre = lead ? prefixFor(lead, base) : base.pre;
+  const datedPre = lead ? prefixFor(lead, base.pre) : base.pre;
+  const serialPre = lead ? prefixFor(lead, base.serialPre) : base.serialPre;
   let yymm = base.yymm;
   let seq: string;
   if (digits.length >= 2) {
@@ -74,20 +109,20 @@ export function resolveDoc(input: string, base: DocParts, end: boolean): string 
       seq = d.padStart(6, "0");
     }
   }
-  return yymm ? `${pre}${yymm}-${seq}` : `${pre}${seq}`;
+  return yymm ? `${datedPre}${yymm}-${seq}` : `${serialPre}${seq}`;
 }
 
-function prefixFor(lead: string, base: DocParts): string {
+function prefixFor(lead: string, basePre: string): string {
   if (lead.includes("-")) return `${lead}-`;
-  const parts = base.pre.split("-").filter(Boolean);
+  const parts = basePre.split("-").filter(Boolean);
   if (parts.length <= 1) return `${lead}-`;
   return `${parts.slice(0, -1).join("-")}-${lead}-`;
 }
 
 /** Both ends of a Range entry, the To end read against the From end. */
-export function docRange(from: string, to: string, base: DocParts): [string, string] {
+export function docRange(from: string, to: string, base: DocBase): [string, string] {
   const a = resolveDoc(from, base, false);
-  const b = resolveDoc(to, a ? docParts(a) : base, true);
+  const b = resolveDoc(to, a ? { ...docParts(a), serialPre: base.serialPre } : base, true);
   return [a, b];
 }
 

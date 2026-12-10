@@ -84,7 +84,7 @@ import {
 } from "./dataTableLineExport";
 import { SearchScopeHint } from "./SearchScopeHint";
 import { DataTableFilterPopover, filterPopoverSize } from "./DataTableFilterPopover";
-import { docTemplate, looksLikeDocNoColumn } from "./columnFilterLogic";
+import { docTemplate, looksLikeDocNoColumn, rawCellStrings } from "./columnFilterLogic";
 import { DataTableGroupBanner } from "./DataTableGroupBanner";
 import { gridLayoutToTableLayout, readLegacyGridLayout } from "./dataTableLegacyGridLayout";
 import { buildSearchBlob, looksLikeDateColumn } from "./dataTableConditionFilters";
@@ -2732,7 +2732,7 @@ function DataTableInner<T, L>({
               tokens={colFilters[col.key] ?? []}
               values={values}
               filterLabel={col.filterLabel ?? null}
-              docBase={docTemplate(plainValues)}
+              docBase={docTemplate(filterKind === "doc" ? [...plainValues, ...rawCellStrings(rows ?? [], col.key)] : plainValues)}
               newestFirst={Boolean(col.newestFirst)}
               canSort={canSortColumn(col)}
               sortActive={sort?.key === col.key ? sort.dir : null}
