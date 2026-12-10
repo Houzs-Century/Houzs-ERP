@@ -1106,7 +1106,7 @@ exports[`POST /from-sos — pinned > draft success over two lines of one order 1
           "is_dropship": false,
           "phone": null,
           "postcode": null,
-          "ref": "REF-A",
+          "ref": "CSO-A",
           "sales_location": null,
           "salesperson_id": null,
           "so_doc_no": "SO-A",

@@ -145,13 +145,13 @@ describe('buildAmendmentQueueRows', () => {
   });
 
   /* Owner 2026-09-24: 「为什么 ref 不会出现?每个 SO 都会有的」 — the column was
-     blank on every cancellation row. It now resolves through customerRefOf, the
+     blank on every cancellation row. It now resolves through salesOrderRefOf, the
      SAME rule the amendment rows and the Sales Order list use, so one order
      cannot show two references. */
   it("shows the Sales Order's reference, by the Sales Order list's own rule", () => {
-    const [withRef] = build([], [cancel({ doc_ref: 'MR TAN / SUNWAY', doc_customer_so_no: 'IGNORED' })]);
+    const [withRef] = build([], [cancel({ doc_ref: 'IGNORED', doc_customer_so_no: 'MR TAN / SUNWAY' })]);
     expect(withRef!.reference).toBe('MR TAN / SUNWAY');
-    const [fallback] = build([], [cancel({ doc_ref: null, doc_customer_so_no: 'CUST-PO-7' })]);
+    const [fallback] = build([], [cancel({ doc_ref: 'CUST-PO-7', doc_customer_so_no: null })]);
     expect(fallback!.reference).toBe('CUST-PO-7');
     const [neither] = build([], [cancel({ doc_ref: null, doc_customer_so_no: null })]);
     expect(neither!.reference).toBe('');
