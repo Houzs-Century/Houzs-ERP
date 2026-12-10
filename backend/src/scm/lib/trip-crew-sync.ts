@@ -222,3 +222,53 @@ export async function setAssrLegCrew(sb: Sb, caseId: number, jobKind: string, p:
   await setTripCrew(sb, tripId, p);
   return tripId;
 }
+
+export type AssrLegOffRun =
+  | { state: 'removed'; tripNos: string[] }
+  | { state: 'not_on_run' }
+  | { state: 'run_finished'; tripNo: string }
+  | { state: 'job_done' };
+
+/** Lorry "— none —" on a Service Case leg (owner 2026-12-10): the leg leaves the
+ *  run it rides. A finished (COMPLETED) run is refused and nothing changes. The
+ *  run, its crew and its other stops stay; the leg's On the way / Arrived taps on
+ *  that run are cleared, as when the leg moves to another run. A leg whose POD
+ *  is in on that run is refused, so a POD is never wiped. */
+export async function takeAssrLegOffRun(
+  sb: Sb, scope: CompanyScopeCtx, caseId: number, jobKind: string, legId: number | null, legKey: string,
+): Promise<AssrLegOffRun> {
+  let q = scopeToAllowedCompanies(sb.from('trip_stops').select('id, trip_id')
+    .eq('assr_case_id', caseId).in('stop_type', stopTypesOfLeg(jobKind)), scope);
+  q = legId == null ? q.is('assr_leg_id', null) : q.eq('assr_leg_id', legId);
+  const { data: stops, error } = await q;
+  if (error) throw new Error(error.message);
+  const rows = (stops ?? []) as Array<{ id: string; trip_id: string | null }>;
+  if (!rows.length) return { state: 'not_on_run' };
+  const tripIds = [...new Set(rows.map((r) => r.trip_id).filter((t): t is string => Boolean(t)))];
+  const { data: trips, error: tErr } = tripIds.length
+    ? await scopeToAllowedCompanies(sb.from('trips').select('id, trip_no, status').in('id', tripIds), scope)
+    : { data: [], error: null };
+  if (tErr) throw new Error(tErr.message);
+  const runs = (trips ?? []) as Array<{ id: string; trip_no: string | null; status: string | null }>;
+  const finished = runs.find((t) => String(t.status ?? '').toUpperCase() === 'COMPLETED');
+  if (finished) return { state: 'run_finished', tripNo: finished.trip_no ?? '' };
+  if (tripIds.length) {
+    const { data: done, error: jErr } = await scopeToAllowedCompanies(sb.from('job_progress').select('id')
+      .eq('source_type', 'assr').eq('source_id', String(caseId)).eq('leg', legKey).in('trip_id', tripIds)
+      .not('completed_at', 'is', null), scope);
+    if (jErr) throw new Error(jErr.message);
+    if (((done ?? []) as unknown[]).length) return { state: 'job_done' };
+  }
+  const { error: dErr } = await scopeToAllowedCompanies(
+    sb.from('trip_stops').delete().in('id', rows.map((r) => r.id)), scope);
+  if (dErr) throw new Error(dErr.message);
+  if (tripIds.length) {
+    // company-scope: scopeToAllowedCompanies wraps this write; the case id was already authorized by the board's leg guard.
+    const { error: pErr } = await scopeToAllowedCompanies(sb.from('job_progress').update({
+      departed_at: null, departed_by: null, arrived_at: null, arrived_by: null,
+      updated_at: new Date().toISOString(),
+    }).eq('source_type', 'assr').eq('source_id', String(caseId)).eq('leg', legKey).in('trip_id', tripIds), scope);
+    if (pErr) console.warn(`[trip-crew-sync] leg progress clear skipped: ${String(pErr.message).slice(0, 120)}`);
+  }
+  return { state: 'removed', tripNos: runs.map((t) => t.trip_no ?? '').filter(Boolean) };
+}
