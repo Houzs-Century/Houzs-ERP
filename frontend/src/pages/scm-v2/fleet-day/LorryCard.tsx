@@ -155,7 +155,6 @@ export function LorryCard({
   onQr: () => void;
   shorterKm: number | null;
   onSuggest: () => void;
-  /** Open SO stops late by the live ETA (0 off the live map). */
   atRiskCount: number;
   onReplan: () => void;
 }) {

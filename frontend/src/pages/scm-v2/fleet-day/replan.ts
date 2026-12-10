@@ -5,9 +5,7 @@ import { DEFAULT_DEPART_MIN, planFrom, type PlanStop, type RunPlan } from '../..
 import type { VehiclePosition } from '../../../vendor/scm/lib/vehicle-positions';
 import { platekey, type DocRowVM, type LorryRunVM } from './vm';
 
-/** Usual order value a run may carry when the lorry has none set (Fleet: "Usual (RM 30,000)"). */
 const DEFAULT_MAX_REVENUE_SEN = 3_000_000;
-/** A fix older than this does not say where the lorry is now (same as the live ETA). */
 const FRESH_FIX_MS = 15 * 60_000;
 
 /** The open SO stops of a run that are late by the live ETA: the stops a Re-plan can move. PURE. */
@@ -20,15 +18,11 @@ export type LorryCapacity = { max_revenue_sen?: number | null; capacity_layer?: 
 /** Another own lorry the stop could ride: the best place in its remaining run and what that costs. */
 export type MoveOption = {
   run: LorryRunVM;
-  /** 1-based place among ALL the target trip's stops, as POST /trips/move-stop takes it. */
-  position: number;
-  /** The moved stop's estimated start (Malaysia minutes), and whether it is inside its slot. */
+  positionAmongAllTripStops: number;
   etaMin: number | null;
   onTime: boolean;
-  /** Stops of that run on time before and late after the move. */
   newlyLate: number;
   addedKm: number;
-  /** Order value on the run after the move, its ceiling, and whether the ceiling applies (layer REVENUE or BOTH). */
   revenueSen: number;
   maxRevenueSen: number;
   revenueChecked: boolean;
@@ -86,7 +80,7 @@ export function moveOptions(source: LorryRunVM, doc: DocRowVM, runs: readonly Lo
     const layer = (cap?.capacity_layer ?? 'SETS').toUpperCase();
     out.push({
       run: r,
-      position: serverPosition(trip.stops.map((s) => Number(s.stop_no) || 0), stops[index]?.stopNo ?? null),
+      positionAmongAllTripStops: serverPosition(trip.stops.map((s) => Number(s.stop_no) || 0), stops[index]?.stopNo ?? null),
       etaMin: plan.etaMin.get(moved.ref) ?? null,
       onTime: !plan.lateRefs.has(moved.ref),
       newlyLate: [...plan.lateRefs].filter((x) => x !== moved.ref && !base.lateRefs.has(x)).length,

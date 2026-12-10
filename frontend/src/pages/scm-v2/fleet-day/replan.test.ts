@@ -24,7 +24,6 @@ describe('bestInsertion', () => {
     expect(r.plan.order).toEqual(['A', 'B', 'C']);
   });
   test('the moved stop on time beats fewer km', () => {
-    // B's slot closes 9:10; only going there first (from 8:00) makes it.
     const r = bestInsertion(home, home, [stop('A', 101.55)], stop('B', 101.7, '9am-9:10am'), 8 * 60);
     expect(r.plan.lateRefs.has('B')).toBe(false);
     expect(r.index).toBe(0);
@@ -51,7 +50,7 @@ describe('moveOptions', () => {
   test('lists other open own runs, the one that adds least first, with the place the server takes', () => {
     const o = moveOptions(source, doc('X'), [source, far, near], ctx());
     expect(o.map((x) => x.run.plate)).toEqual(['NEAR 1', 'FAR 1']);
-    expect(o[0]!.position).toBe(2);
+    expect(o[0]!.positionAmongAllTripStops).toBe(2);
     expect(o[0]!.revenueChecked).toBe(false);
   });
 

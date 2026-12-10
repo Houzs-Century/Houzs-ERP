@@ -28,10 +28,10 @@ export function ReplanModal({ run, atRisk, etaByRef, runs, ctx, lorries, date, h
   run: LorryRunVM; atRisk: DocRowVM[]; etaByRef: ReadonlyMap<string, StopEta>; runs: readonly LorryRunVM[]; ctx: Ctx;
   lorries: readonly LorryRow[]; date: string; hasShorter: boolean; onShorter: () => void; onClose: () => void; onApplied: () => void;
 }) {
-  const [ref, setRef] = useState(atRisk[0]?.soDocNo ?? '');
+  const [ref, setRef] = useState(atRisk.at(0)?.soDocNo ?? '');
   const [done, setDone] = useState<string | null>(null);
   const [threePlId, setThreePlId] = useState('');
-  const doc = atRisk.find((d) => d.soDocNo === ref) ?? atRisk[0] ?? null;
+  const doc = atRisk.find((d) => d.soDocNo === ref) ?? atRisk.at(0) ?? null;
   const move = useMoveStop();
   const schedule = useScheduleDelivery();
   const record = useRecordMove();
@@ -50,7 +50,7 @@ export function ReplanModal({ run, atRisk, etaByRef, runs, ctx, lorries, date, h
   };
   const toLorry = (o: MoveOption) => {
     if (!doc?.latestLiveDoId || !o.run.trip || !o.run.lorryId) return;
-    move.mutate({ doId: doc.latestLiveDoId, targetTripId: o.run.trip.id, position: o.position }, {
+    move.mutate({ doId: doc.latestLiveDoId, targetTripId: o.run.trip.id, position: o.positionAmongAllTripStops }, {
       onSuccess: (r) => {
         if (!r.ok) writeFailedAs('Moved with problems')(new Error(r.crewSyncError ? `The new lorry's crew was not copied onto the order: ${r.crewSyncError}` : `${r.failed ?? 0} stop update(s) failed.`));
         keep(o.run.lorryId!, o.run.plate);

@@ -1029,8 +1029,8 @@ const moveStopSchema = z.object({
   position: z.number().int().min(1).max(999),
 });
 
-/** A DO in one of these can no longer change lorry: delivered, dead, or the crew is already on the way to it. */
-const DO_UNMOVABLE = new Set(['DELIVERED', 'SIGNED', 'INVOICED', 'CANCELLED', 'IN_TRANSIT']);
+// eslint-disable-next-line no-restricted-syntax -- a different partition: arrived, dead, or on the road; none of these may change lorry
+const DO_STAYS_ON_ITS_LORRY = new Set<string>([...DO_ARRIVED_STATES, 'CANCELLED', 'IN_TRANSIT']);
 
 /** Last Mile "Change lorry" and Re-plan "Move to another lorry": the order's delivery stop leaves its run for
  *  another run of the same day, both runs renumbered, and the DO takes the new run's crew (the driver's phone
@@ -1049,7 +1049,7 @@ export const moveTripStopHandler = async (c: any) => {
   if (dErr) return c.json({ error: 'load_failed', reason: dErr.message }, 500);
   if (!doRow) return c.json({ error: 'do_not_found', reason: 'That delivery order is not in a company you can plan for.' }, 404);
   const doStatus = String((doRow as { status?: string | null }).status ?? '').toUpperCase();
-  if (DO_UNMOVABLE.has(doStatus)) return c.json({ error: 'do_not_movable', reason: `This delivery order is ${doStatus.toLowerCase().replace('_', ' ')}, so it stays on its lorry.` }, 409);
+  if (DO_STAYS_ON_ITS_LORRY.has(doStatus)) return c.json({ error: 'do_not_movable', reason: `This delivery order is ${doStatus.toLowerCase().replace('_', ' ')}, so it stays on its lorry.` }, 409);
 
   const { data: movedRows, error: mErr } = await sb.from('trip_stops')
     .select('id, trip_id, company_id').eq('do_id', p.doId).eq('stop_type', 'DELIVERY');
@@ -1318,7 +1318,6 @@ const stopOrderSchema = z.object({
   record: estimateSchema,
 });
 
-/** Re-plan moved one order off this run: the run's order before and after (the same minus that order), and where it went. */
 const moveRecordSchema = z.object({
   beforeOrder: z.array(docNo).min(1).max(60),
   afterOrder: z.array(docNo).max(60),
