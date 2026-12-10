@@ -138,6 +138,7 @@ import type {
 } from "../types";
 import { fmtDate } from "../../../shared/src/vendor/shared/format";
 import { CaseDocChips } from "../components/assr/CaseDocChips";
+import { CaseDeliveryInfo } from "../components/assr/CaseDeliveryInfo";
 import { DateField } from "../vendor/scm/components/DateField";
 import {
   ASSR_PRODUCT_CATEGORIES_ENDPOINT,
@@ -4212,6 +4213,8 @@ function DetailContent({
             </>
             )}
           </PanelSection>
+
+          <CaseDeliveryInfo c={c} />
 
           <PanelSection title="Assigned to" icon={<UserPlus size={13} />}>
             <UserMultiSelect
