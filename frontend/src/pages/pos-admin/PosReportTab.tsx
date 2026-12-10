@@ -1,13 +1,14 @@
 import { Fragment, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Download, Printer } from "lucide-react";
 import { useToast } from "../../hooks/useToast";
+import { POS_RECEIPT_STATUS_PILL } from "../../lib/projectPosSales";
 import { cn, formatDateTime } from "../../lib/utils";
 import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { reportHtml, reportRows, rmCell, type ReportTotals } from "../../vendor/shared/pos-report";
 import { POS_PAYMENT_METHODS, posMethodLabel } from "../../vendor/shared/pos-vocabulary";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { useAdminEvents, useSalesReport, type ReportBill, type ReportFilter, type ReportResponse } from "./posAdminApi";
-import { Empty, Field, Pill, Table, errText, ghostBtn, inputCls, td, th } from "./posAdminUi";
+import { Empty, Field, Table, errText, ghostBtn, inputCls, td, th } from "./posAdminUi";
 
 const EMPTY: ReportFilter = { project_id: null, from: "", to: "", terminal: "", salesman: "", status: "" };
 
@@ -37,8 +38,6 @@ function Kpi({ label, value, sub }: { label: string; value: string; sub?: string
   );
 }
 
-const BILL_TONE: Record<ReportBill["status"], "ok" | "bad" | "info"> = { PAID: "ok", VOID: "bad", RETURN: "info" };
-
 function Bills({ bills }: { bills: ReportBill[] }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
@@ -56,7 +55,7 @@ function Bills({ bills }: { bills: ReportBill[] }) {
             <td className={td}>{b.cashier_name ?? "--"}</td>
             <td className={td}>{b.salesman_name ?? "Booth"}</td>
             <td className={cn(td, "text-[10.5px]")}>{b.payments.length ? b.payments.map((p) => `${posMethodLabel(p.method)} ${fmtSen(Math.abs(p.amount_sen))}`).join(", ") : "--"}</td>
-            <td className={td}><Pill tone={BILL_TONE[b.status]}>{b.status}</Pill></td>
+            <td className={td}><span className={cn("inline-flex rounded-full px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider", POS_RECEIPT_STATUS_PILL[b.status])}>{b.status}</span></td>
             <td className={cn(td, "text-right font-mono font-semibold", b.status === "VOID" && "line-through opacity-60")}>{fmtSen(b.total_sen)}</td>
           </tr>
           {open === b.uuid && b.lines.map((l, i) => (

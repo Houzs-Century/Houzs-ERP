@@ -14,12 +14,12 @@ import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import {
   EMPTY_POS_FILTER,
   POS_EXPORT_HEADERS,
+  POS_RECEIPT_STATUS_PILL,
   buildPosSalesExportRows,
   posMethodLabel,
   posNetRm,
   posReceiptStatusLabel,
   type PosReceipt,
-  type PosReceiptStatus,
   type PosSalesFilter,
   type ProjectPosSalesResponse,
 } from "../../lib/projectPosSales";
@@ -32,12 +32,6 @@ function Tile({ label, value, accent }: { label: string; value: string; accent?:
     </div>
   );
 }
-
-const STATUS_PILL: Record<PosReceiptStatus, string> = {
-  PAID: "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300",
-  VOID: "bg-rose-100 dark:bg-rose-900/40 text-rose-800 dark:text-rose-300",
-  RETURN: "bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300",
-};
 
 async function exportPosSalesXlsx(res: ProjectPosSalesResponse): Promise<void> {
   const writeXlsxFile = (await import("write-excel-file")).default;
@@ -124,7 +118,7 @@ function ReceiptRow({ r, open, onToggle }: { r: PosReceipt; open: boolean; onTog
         <td className="px-2 py-1.5 text-[10.5px]">{r.customer_name || "—"}</td>
         <td className="px-2 py-1.5 text-[10.5px] text-ink-muted">{paidBy || "—"}</td>
         <td className="px-2 py-1.5">
-          <span className={cn("inline-flex rounded-full px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider", STATUS_PILL[status])}>
+          <span className={cn("inline-flex rounded-full px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider", POS_RECEIPT_STATUS_PILL[status])}>
             {status}
           </span>
         </td>
