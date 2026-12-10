@@ -131,31 +131,22 @@ describe('the SQL a showroom reads by', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('loadShowrooms adds the names the store had before a rename, by company and venue, once each', async () => {
+  it('loadShowrooms adds the names the store had before a rename, by company, once each', async () => {
     const { db, calls } = fakeDb([
       { id: 10, companyid: 2, venue: 'Showroom One', startdate: '2026-06-01', enddate: null },
       { id: 11, companyid: 1, venue: 'Showroom One', startdate: '2026-06-01', enddate: null },
       { id: 13, companyid: 2, venue: null, startdate: '2026-06-01', enddate: null },
     ], [
-      { companyid: 2, venue: 'SHOWROOM ONE', former: 'Old Name' },
-      { companyid: 2, venue: 'Showroom One', former: ' older name ' },
-      { companyid: 2, venue: 'Showroom One', former: 'showroom one' },
-      { companyid: 2, venue: 'Showroom Two', former: 'Elsewhere' },
+      { companyid: 2, former: 'Old Name', current: 'SHOWROOM ONE' },
+      { companyid: 2, former: ' older name ', current: 'Showroom One' },
+      { companyid: 2, former: 'showroom one', current: 'Showroom One' },
+      { companyid: 2, former: 'Elsewhere', current: 'Showroom Two' },
     ]);
     const got = await loadShowrooms(db, [10, 11, 13], null);
-    expect(got.get(10)?.venueNames).toEqual(['Showroom One', 'Old Name', 'older name']);
+    expect(got.get(10)?.venueNames).toEqual(['Showroom One', 'old name', 'older name']);
     expect(got.get(11)?.venueNames).toEqual(['Showroom One']);
     expect(got.get(13)?.venueNames).toEqual([]);
-    const formerRead = calls.find((c) => c.sql.includes('project_venue_former_names'))!;
-    expect(formerRead.binds).toEqual([2, 1, 'showroom one']);
-    expect(formerRead.sql).toContain('f.company_id = v.company_id');
-  });
-
-  it('loadShowrooms leaves out a former name that another active store of the company carries now', async () => {
-    const { db, calls } = fakeDb([{ id: 10, companyid: 2, venue: 'Showroom One', startdate: '2026-06-01', enddate: null }], []);
-    await loadShowrooms(db, [10], 2);
-    const formerRead = calls.find((c) => c.sql.includes('project_venue_former_names'))!;
-    expect(formerRead.sql).toMatch(/NOT EXISTS \(SELECT 1 FROM project_venues o\s+WHERE o\.company_id = v\.company_id AND o\.active = 1 AND o\.id <> v\.id/);
+    expect(calls.find((c) => c.sql.includes('project_venue_former_names'))?.binds).toEqual([2, 1]);
   });
 
   it('loadShowrooms reads no former names when no showroom has a venue', async () => {

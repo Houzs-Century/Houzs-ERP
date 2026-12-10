@@ -216,7 +216,7 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
 - A Showroom project (type slug `showroom`, owner 2026-12-09) is one ongoing project per showroom, no
   end date. Its orders = the orders linked to it + the company's orders linked to NO project sold at its
   venue (trimmed, case-insensitive) from its start date, read that way and never re-linked
-  (`scm/lib/showroom-project.ts`); its venue also matches every former name of its store. Renaming a
+  (`scm/lib/showroom-project.ts`); its venue also matches every former name of its store (`scm/lib/venue-renames.ts`). Renaming a
   store in Project Maintenance > Venues renames, in that company and one transaction, its Showroom
   projects and the Venue name of its showroom warehouses, and records the old name
   (`project_venue_former_names`); orders and fairs keep theirs (`scm/lib/venue-rename.ts`, owner

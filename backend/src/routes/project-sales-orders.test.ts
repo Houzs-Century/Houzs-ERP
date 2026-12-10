@@ -252,7 +252,7 @@ describe('GET /project-sales-orders/:projectId', () => {
       prepare: (sql: string) => ({
         bind: (..._vals: unknown[]) => ({
           all: async () => (/project_venue_former_names/.test(sql)
-            ? { results: [{ companyid: 1, venue: 'Showroom One', former: 'Showroom' }] }
+            ? { results: [{ companyid: 1, former: 'Showroom', current: 'Showroom One' }] }
             : /project_event_types st/.test(sql)
               ? { results: [{ id: 10, companyid: 1, venue: 'Showroom One', startdate: '2026-09-01', enddate: null }] }
               : { results: [] }),
