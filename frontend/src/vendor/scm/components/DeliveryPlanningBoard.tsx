@@ -864,7 +864,7 @@ export function DeliveryPlanningBoard({
     const { settled, onRoad } = await crewPasteChecks(ticked);
     const targets = ticked.filter((o) => !settled.includes(o));
     if (settled.length) {
-      void notify({ title: 'Some rows are locked', body: `Payroll for their month is approved, so their crew stays as it is: ${settled.map((o) => o.ref ?? o.so_doc_no).join(', ')}.`, tone: 'error' });
+      void notify({ title: 'Some rows are locked', body: `Payroll for their month is approved, so their crew stays as it is: ${settled.map((o) => o.ref ?? o.so_doc_no).join(', ')}. If any needs to change, please contact the Finance team.`, tone: 'error' });
     }
     if (targets.length === 0) return;
     const ok = await askConfirm({

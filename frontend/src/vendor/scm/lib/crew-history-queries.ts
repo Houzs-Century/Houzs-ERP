@@ -2,6 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { assrSeqOf } from './delivery-job';
 import type { PlanningOrder } from './delivery-planning-queries';
+import { settledLockMessage } from './crew-lock-message';
+
+export { periodLabel, settledLockMessage } from './crew-lock-message';
 
 export type CrewSeat = 'driver_1' | 'driver_2' | 'helper_1' | 'helper_2' | 'lorry';
 
@@ -10,18 +13,6 @@ export type CrewHistoryEntry = {
 };
 
 export type CrewHistory = { entries: CrewHistoryEntry[]; onTheRoad: boolean; settledPeriod: string | null };
-
-/** "2026-11" -> "November 2026". */
-export function periodLabel(period: string): string {
-  const [y, m] = period.split('-').map(Number);
-  const d = new Date(Date.UTC(y, (m || 1) - 1, 1));
-  return Number.isNaN(d.getTime()) ? period : d.toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-}
-
-/** Why this row's crew is locked: its trip-pay month is approved (owner 2026-12-09). */
-export function settledLockMessage(period: string): string {
-  return `Payroll for ${periodLabel(period)} is approved, so this job's driver, helper and lorry can no longer change. To change it, set that month back to Draft in HR > Payroll first.`;
-}
 
 export const CREW_SEAT_LABEL: Record<CrewSeat, string> = {
   driver_1: 'Driver', driver_2: 'Driver 2', helper_1: 'Helper 1', helper_2: 'Helper 2', lorry: 'Lorry',
