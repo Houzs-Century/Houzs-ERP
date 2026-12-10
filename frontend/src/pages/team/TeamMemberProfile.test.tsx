@@ -10,18 +10,20 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { Role, TeamMember } from "../../types";
 
-const { get, patch, post, success, error, confirm } = vi.hoisted(() => ({
+const { get, patch, post, success, error, confirm, me } = vi.hoisted(() => ({
   get: vi.fn(),
   patch: vi.fn(),
   post: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
   confirm: vi.fn(),
+  me: { value: { id: 7, permissions: ["*"], can_create_projects: false } as Record<string, unknown> },
 }));
 
 vi.mock("../../api/client", () => ({ api: { get, patch, post } }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success, error }) }));
 vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ confirm, prompt: vi.fn() }) }));
+vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ user: me.value }) }));
 
 import { TeamMemberProfile } from "./TeamMemberProfile";
 import { roleOptions } from "./teamShared";
@@ -97,6 +99,7 @@ function pickRole(label: string) {
 }
 
 beforeEach(() => {
+  me.value = { id: 7, permissions: ["*"], can_create_projects: false };
   get.mockReset();
   patch.mockReset().mockResolvedValue({ ok: true });
   post.mockReset().mockResolvedValue({ email_sent: true });
@@ -237,5 +240,46 @@ describe("roleOptions", () => {
 
   test("with no current role, only the list", () => {
     expect(roleOptions([], null)).toEqual([]);
+  });
+});
+
+/* Owner 2026-12-10: who may open a project is a tick per member, and only
+   someone ticked who manages members may change it, never on their own
+   account (the server refuses the same, routes/users.ts PATCH /:id). */
+describe("TeamMemberProfile — Can open projects", () => {
+  const tick = () => screen.getByRole("checkbox", { name: "Can open projects" }) as HTMLInputElement;
+
+  test("someone ticked who manages members may tick another member, and it saves alone", async () => {
+    me.value = { id: 7, permissions: ["*"], can_create_projects: true };
+    mount();
+    expect(tick().checked).toBe(false);
+    expect(tick().disabled).toBe(false);
+    fireEvent.click(tick());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(patch).toHaveBeenCalledWith("/api/users/151", { can_create_projects: true });
+  });
+
+  test("a full admin without the tick sees it locked, and an edit never sends it", async () => {
+    mount();
+    expect(tick().disabled).toBe(true);
+    expect(screen.getByText("Only someone who can open projects may change this.")).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("e.g. Driver Fleet"), { target: { value: "Penang" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(patch).toHaveBeenCalledWith("/api/users/151", { division: "Penang" });
+  });
+
+  test("locked on your own account, even when ticked", () => {
+    me.value = { id: 151, permissions: ["*"], can_create_projects: true };
+    mount();
+    expect(tick().disabled).toBe(true);
+    expect(screen.getByText("Nobody can change this on their own account.")).toBeTruthy();
+  });
+
+  test("locked for a ticked viewer who cannot manage members", () => {
+    me.value = { id: 7, permissions: [], can_create_projects: true };
+    mount({ canManage: false });
+    expect(tick().disabled).toBe(true);
   });
 });

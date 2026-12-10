@@ -80,6 +80,12 @@ Access is layered on **four independent axes** — do not conflate them:
    regex, to stop a rename silently granting director access). The frontend
    mirror is `frontend/src/auth/salesAccess.ts` and must stay in lockstep
    (test-pinned).
+5. **Who may open a project** (New Project, and the fair re-assign beside
+   Finance) is the member's **Can open projects** tick, `users.can_create_projects`
+   (owner 2026-12-10), not a Role, Title or email; the `*` wildcard does not pass
+   it. `canCreateEvent` in `services/pmsAccess.ts` is the authority, mirrored in
+   `auth/salesAccess.ts`. Only someone ticked who holds `users.manage` may change
+   a tick (`projectCreatorTickRefusal`), never on their own account.
 
 Crew scoping is a separate, additional filter on top of all of this:
 `CREW_SCOPED_POSITIONS` = `{Helper, Storekeeper}` forces `assigned_to_me` on
@@ -163,7 +169,7 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
   `Projects.tsx` `ProjectSalesEntriesSection`) labels its Project field through
   `pages/projects/soloOrganizerMask.ts`: a **solo** event's organizer (the mall
   management) reads `SOLO` and the code is dropped, for everyone except
-  `salesAccess.canSeeSoloOrganizer` (BD role, Owner position, weisiang). An
+  `salesAccess.canSeeSoloOrganizer` (the Can open projects tick, below). An
   exhibition's organizer shows to everybody. Display-only — the stored name,
   the list, the calendar and the API still carry the organizer.
 - The same Sales section also lists the Sales Orders hard-linked to the event
