@@ -21,8 +21,19 @@ export function km(a: MapLatLng, b: MapLatLng): number {
 
 const driveMs = (a: MapLatLng, b: MapLatLng) => ((km(a, b) * LIVE_ETA.roadFactor) / LIVE_ETA.avgKmh) * 3_600_000;
 
+/** Fewest finished stops an on-site average needs, and the longest stay that counts (longer = a forgotten Completed tap). */
+const SITE_AVG = { minStops: 3, maxMin: 240 } as const;
+
+/** Average minutes on site (crew "arrived" to "completed") over the day's finished stops; the flat stay until
+ *  enough stops have both taps. A 0-minute stay (both taps at once) tells nothing and is left out. PURE. */
+export function avgSiteMin(siteMins: ReadonlyArray<number | null>): number {
+  const ok = siteMins.filter((m): m is number => m != null && m > 0 && m <= SITE_AVG.maxMin);
+  return ok.length >= SITE_AVG.minStops ? Math.round(ok.reduce((a, m) => a + m, 0) / ok.length) : LIVE_ETA.siteMin;
+}
+
 /** Each open stop's arrival time, chained from the lorry's fresh fix through its remaining stops in run order.
  *  Leg after the first: Google's planned drive time when the day's road figures have it, else the straight-line guess.
+ *  siteMin = the stay at each stop before the next leg (`avgSiteMin`).
  *  lateMin = minutes past the promised window's end (0 or less = on time); null when the window has no readable end. */
 export function liveEtaByRef(
   routes: readonly MapRoute[],
@@ -30,6 +41,7 @@ export function liveEtaByRef(
   statusByRef: ReadonlyMap<string, StopStatus>,
   timeRangeByRef: ReadonlyMap<string, string | null>,
   legSecondsByRef: ReadonlyMap<string, number>,
+  siteMin: number,
   now: Date,
 ): Map<string, StopEta> {
   const out = new Map<string, StopEta>();
@@ -46,7 +58,7 @@ export function liveEtaByRef(
       t += leg != null ? leg * 1000 : driveMs(from, s);
       const end = windowEndMinutes(timeRangeByRef.get(s.ref));
       out.set(s.ref, { at: new Date(t), lateMin: end == null ? null : Math.round((t - dayStartMs) / 60_000 - end) });
-      t += LIVE_ETA.siteMin * 60_000;
+      t += siteMin * 60_000;
       from = s;
     });
   }
