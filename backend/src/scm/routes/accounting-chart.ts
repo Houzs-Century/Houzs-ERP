@@ -29,7 +29,7 @@ import { hasHouzsPerm } from '../lib/houzs-perms';
 import { ACCOUNT_SECTIONS, defaultSectionFor, isAccountSection, sectionType } from '../lib/account-sections';
 import { PMS_ROWS, PMS_ROW_LABELS, isPmsRow } from '../lib/event-accounts';
 import { LOGISTICS_ROWS, isLogisticsRow, logisticsRowLabel, logisticsRowType } from '../lib/logistics-rows';
-import { DEPARTMENT_ROWS, departmentRowLabel, isDepartmentRow } from '../lib/department-rows';
+import { DEPARTMENT_ROWS, departmentRowLabel, isDepartmentRow, isIncomeDepartmentRow } from '../lib/department-rows';
 import {
   assertAuditWritable, auditUnavailableBody, compactChanges, fieldChange, recordEntityAudit,
   type AuditAction, type FieldChange,
@@ -219,7 +219,7 @@ export const chartUnionHandler = async (c: any): Promise<Response> => {
     sections: ACCOUNT_SECTIONS,
     pmsRows: PMS_ROWS.map((row) => ({ row, label: PMS_ROW_LABELS[row] })),
     logisticsRows: LOGISTICS_ROWS.map((row) => ({ row, label: logisticsRowLabel(row), type: logisticsRowType(row) })),
-    departmentRows: DEPARTMENT_ROWS.map((row) => ({ row, label: departmentRowLabel(row) })),
+    departmentRows: DEPARTMENT_ROWS.map((row) => ({ row, label: departmentRowLabel(row), income: isIncomeDepartmentRow(row) })),
     accounts: [...byCode.values()].map(({ definedBy: _d, ...row }) => row),
   });
 };
@@ -714,7 +714,8 @@ export const chartUpdateHandler = async (c: any): Promise<Response> => {
     patch.logistics_row = isLogisticsRow(body.logisticsRow) ? body.logisticsRow : null;
   }
   /* The Department P&L's department (owner 2026-11-19): one per account, on an
-     expense account no Logistics row claims — checked below, once the account is read. */
+     expense account no Logistics row claims, or a plain department on an income account
+     (owner 2026-12-10) — checked below, once the account is read. */
   if (body.departmentRow !== undefined) {
     if (body.departmentRow !== null && body.departmentRow !== '' && !isDepartmentRow(body.departmentRow)) {
       return c.json({ error: 'bad_department_row', message: 'departmentRow must be ga, exhibition, showroom, logistics, operation, sales, hire, an Operation row (op_<row>_<pg|kl|em>), or empty.' }, 400);
@@ -821,8 +822,11 @@ export const chartUpdateHandler = async (c: any): Promise<Response> => {
   }
   if (isDepartmentRow(patch.department_row)) {
     const type = String((patch.account_type as string | undefined) ?? was?.account_type ?? '').toUpperCase();
-    if (type !== 'EXPENSE') {
-      return c.json({ error: 'bad_department_row', message: `${code} is ${type || 'not an expense account'} — a department reads expense accounts.` }, 400);
+    if (type === 'INCOME' && !isIncomeDepartmentRow(patch.department_row)) {
+      return c.json({ error: 'bad_department_row', message: `${code} is an income account — give it a department (G&A, Exhibition, Showroom, Logistics, Operation or Sales), not ${departmentRowLabel(patch.department_row)}.` }, 400);
+    }
+    if (type !== 'EXPENSE' && type !== 'INCOME') {
+      return c.json({ error: 'bad_department_row', message: `${code} is ${type || 'neither an expense nor an income account'} — a department reads expense and income accounts.` }, 400);
     }
   }
 
