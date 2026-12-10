@@ -30,6 +30,7 @@ import {
   dateArrangementOf,
   DATE_ARRANGEMENT_LABEL,
   ARRANGEMENT_STAGE_LABEL,
+  methodNotSet,
   type DeliveryState,
   type PlanningOrder,
 } from '../lib/delivery-planning-queries';
@@ -134,7 +135,7 @@ export const rowIdOf = (o: PlanningOrder): string =>
       ? `assr:${o.assr_id ?? o.ref ?? ''}:${o.job_kind ?? ''}${assrSeqOf(o.so_doc_no) > 1 ? `:${assrSeqOf(o.so_doc_no)}` : ''}`
       : `so:${o.so_doc_no}`;
 
-function TypeChip({ order }: { order: PlanningOrder }) {
+export function TypeChip({ order }: { order: PlanningOrder }) {
   let label = 'SO delivery';
   let tone = '#767b6e';
   let bg = 'rgba(34, 31, 32, 0.06)';
@@ -160,7 +161,7 @@ function TypeChip({ order }: { order: PlanningOrder }) {
       bg = 'rgba(47, 93, 79, 0.12)';
     }
   }
-  return (
+  const chip = (
     <span style={{
       display: 'inline-flex', alignItems: 'center',
       padding: '1px 8px', borderRadius: 999,
@@ -170,6 +171,24 @@ function TypeChip({ order }: { order: PlanningOrder }) {
       textTransform: 'uppercase', lineHeight: 1.4, whiteSpace: 'nowrap',
     }}>
       {label}
+    </span>
+  );
+  if (!methodNotSet(order)) return chip;
+  // A delivery leg whose method is still unchosen gets a warning marker, so staff
+  // pick own vs supplier before it is scheduled (owner 2026-12-09).
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      {chip}
+      <span style={{
+        display: 'inline-flex', alignItems: 'center',
+        padding: '1px 8px', borderRadius: 999,
+        background: 'rgba(180, 120, 20, 0.14)', color: '#8a5a00',
+        fontFamily: 'var(--font-button)', fontSize: 'var(--fs-10)',
+        fontWeight: 700, letterSpacing: '0.06em',
+        textTransform: 'uppercase', lineHeight: 1.4, whiteSpace: 'nowrap',
+      }}>
+        Method not set
+      </span>
     </span>
   );
 }
@@ -971,7 +990,7 @@ export function DeliveryPlanningBoard({
       key: 'row_type', label: 'Job Type', width: 130, groupable: true,
       accessor: (o) => <TypeChip order={o} />,
       searchValue: (o) => (isDp(o) || isProject(o) ? dpLabel(o)
-        : isAssr(o) ? `${assrJobKindLabel(o.job_kind)} ${o.job_kind === 'customer_pickup' ? 'cust. pickup customer pickup' : o.job_kind === 'delivery' ? 'delivery' : ''}`.trim()
+        : isAssr(o) ? `${assrJobKindLabel(o.job_kind)} ${o.job_kind === 'customer_pickup' ? 'cust. pickup customer pickup' : o.job_kind === 'delivery' ? 'delivery' : ''} ${methodNotSet(o) ? 'method not set' : ''}`.trim()
         : 'SO delivery'),
       groupValue: (o) => (isDp(o) || isProject(o) ? dpLabel(o) : isAssr(o) ? assrJobKindLabel(o.job_kind) : 'SO delivery'),
       exportValue: (o) => (isDp(o) || isProject(o) ? dpLabel(o) : isAssr(o) ? assrJobKindLabel(o.job_kind) : 'SO delivery'),
