@@ -67,7 +67,6 @@ export type DataGridCompatProps<T> = {
   cellRangeSum?: boolean;
   fitToWidth?: boolean;
   onFilteredRowsChange?: (rows: T[]) => void;
-  /** Every column filter, as DataTable reports it: a server-paged list sends its conditions to the server. */
   onColFiltersChange?: (colFilters: Record<string, string[]>) => void;
   toolbar?: ReactNode;
   focusSearchNonce?: number;
