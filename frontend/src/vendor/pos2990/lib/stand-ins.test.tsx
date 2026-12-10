@@ -17,6 +17,7 @@ vi.mock('../../../lib/authToken', () => ({ readAuthToken: () => erp.token }));
 
 import { authedFetch, bearerToken, POS_2990_COMPANY_ID } from './apiClient';
 import { COMMISSION_API_URL } from './commission-api-url';
+import { commissionOrderHref } from './commission-order-link';
 import { useFabricLibrary, useMfgCatalog } from './queries';
 import { useAllStaff } from './staff';
 import { useVenues } from './so-maintenance/venues-queries';
@@ -40,6 +41,10 @@ describe('the ERP stand-ins for 2990 POS modules', () => {
       headers: { accept: 'application/json', 'X-Company-Id': POS_2990_COMPANY_ID },
     });
     expect(POS_2990_COMPANY_ID).toBe('2');
+  });
+
+  it('open an order from the report on the ERP order page', () => {
+    expect(commissionOrderHref('2990-SO-2612-008')).toBe('/scm/sales-orders/2990-SO-2612-008');
   });
 
   it('send the scheme through the ERP route that forwards to 2990', () => {
