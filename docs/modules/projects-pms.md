@@ -151,7 +151,7 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
 - Whoever may attach a file to a task may also remove it — file-delete
   permission must mirror attach permission on every surface (desktop
   `TaskAttachmentRow`/`ChecklistRow`, and all three mobile gates).
-- Public contractor/brand share links must re-derive their scope from the
+- Public contractor/brand/region (`/t/`, by state) share links re-derive scope from the
   **token row** on every query (never trust a client-supplied flag), return
   only whitelisted columns, and respect the `revoked_at` kill switch; which
   floorplan task and whether money is exposed is decided by the route, not
@@ -335,12 +335,12 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
   `GET /api/projects/outstanding-tasks`, gated `projects.reminders`; its own
   file, mounted before the projects router so `/:id` cannot swallow it),
   `projects_print.ts`, `finance.ts`, `notifications.ts`,
-  `publicContractorCalendar.ts`, `publicBrandCalendar.ts`, `brandShare.ts`,
+  `publicContractorCalendar.ts`, `publicBrandCalendar.ts`, `publicRegionCalendar.ts`, `brandShare.ts`, `regionShare.ts`,
   `backend/src/scm/routes/reports.ts` (Fair/Sales Report).
 - Backend services: `backend/src/services/projects.ts`, `outstandingTasks.ts`
   (Reminder view query), `auth.ts`,
   `positionPolicy.ts`, `pmsAccess.ts`, `projectGates.ts`, `contractorShare.ts`,
-  `brandShare.ts`, `shareCalendar.ts`, `permissions.ts`,
+  `brandShare.ts`, `regionShare.ts` (region keys and states), `shareCalendar.ts`, `permissions.ts`,
   `agents/fair-report-parse.ts`, `agents/schedule-reconcile.ts`.
 - Backend libs: `backend/src/scm/lib/venue-binding.ts`, `canonical-venue.ts`,
   `canonical-state.ts`, `fair-report.ts`,

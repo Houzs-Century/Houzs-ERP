@@ -32,7 +32,6 @@ export interface MrpTreeOptions extends MrpLineControls {
 
 interface VaryingHeaderFacts {
   hasManySalesOrders: boolean;
-  hasManySoDates: boolean;
   hasManyCustomers: boolean;
   hasManyStates: boolean;
 }
@@ -168,7 +167,7 @@ function coverageCells(sku: MrpSku, line: MrpLine): Cells {
 function headerFactCells(line: MrpLine, facts: VaryingHeaderFacts): Cells {
   return {
     soNo: facts.hasManySalesOrders ? <span className={styles.codeCell}>{line.soDocNo}</span> : null,
-    soDate: facts.hasManySoDates ? fmtDate(line.soDate) : null,
+    soDate: line.soDate ? fmtDate(line.soDate) : null,
     customer: facts.hasManyCustomers ? (line.debtorName ?? '—') : null,
     state: facts.hasManyStates ? (line.customerState ?? '—') : null,
   };
@@ -295,7 +294,6 @@ const varies = (group: ModelGroup, pick: (line: MrpLine) => string | null): bool
 function varyingHeaderFacts(group: ModelGroup): VaryingHeaderFacts {
   return {
     hasManySalesOrders: varies(group, (line) => line.soDocNo),
-    hasManySoDates: varies(group, (line) => line.soDate),
     hasManyCustomers: varies(group, (line) => line.debtorName),
     hasManyStates: varies(group, (line) => line.customerState),
   };

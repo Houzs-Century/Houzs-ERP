@@ -1,6 +1,22 @@
 import type { Env } from "../types";
 
-export type ShareScope = { column: "contractor" | "brand"; value: string };
+/** Whose schedule a link reads. A contractor or brand link is one party's
+ *  events; a `state` link (the transporter's regional calendar) is every event
+ *  held in the named states, whoever the contractor is. States are matched
+ *  case-insensitively (`projects.state` holds both "Sabah" and "SABAH"), and
+ *  an empty state list matches nothing rather than everything. */
+export type ShareScope =
+  | { column: "contractor" | "brand"; value: string }
+  | { column: "state"; values: string[] };
+
+function scopeWhere(scope: ShareScope, alias: "p." | ""): { sql: string; binds: string[] } {
+  if (scope.column !== "state") return { sql: `${alias}${scope.column} = ?`, binds: [scope.value] };
+  if (!scope.values.length) return { sql: "1 = 0", binds: [] };
+  return {
+    sql: `lower(trim(${alias}state)) IN (${scope.values.map(() => "?").join(", ")})`,
+    binds: scope.values.map((v) => v.trim().toLowerCase()),
+  };
+}
 
 export const TOKEN_RE = /^[A-Za-z0-9_-]{24,64}$/;
 
@@ -51,12 +67,14 @@ type FileRow = {
 type KeyRow = { r2_key: string; file_name: string | null; content_type: string | null };
 
 /** Which checklist task's files a link may see. `blank` = the UNFILLED
- *  floorplan (contractor); `display` = the Display Floor Plan (brand). */
-export type PlanKind = "blank" | "display";
+ *  floorplan (contractor); `display` = the Display Floor Plan (brand, region);
+ *  `stockout` = the Stock Out Transfer Record (region only). */
+export type PlanKind = "blank" | "display" | "stockout";
 
 const PLAN_TITLE_LIKE: Record<PlanKind, string> = {
   blank: "blankfloorplan%",
   display: "displayfloorplan%",
+  stockout: "stockouttransferrecord%",
 };
 
 const LIVE = `lower(status) = 'confirmed' AND archived_at IS NULL`;
@@ -82,15 +100,16 @@ export async function listShareEvents(env: Env, scope: ShareScope): Promise<Shar
   // company-scope: intentionally cross-company — a pre-auth public route has no
   // session and no companyContext; the tenant boundary is the token's party
   // (`scope`), and only confirmed, non-archived, whitelisted columns leave.
+  const who = scopeWhere(scope, "p.");
   const rows = await env.DB.prepare(
     `SELECT p.id, p.brand, p.organizer, p.state, p.venue, p.booth_no, p.start_date, p.end_date, p.name, et.name AS event_type
        FROM projects p
        LEFT JOIN project_event_types et ON et.id = p.event_type_id
-      WHERE p.${scope.column} = ?
+      WHERE ${who.sql}
         AND lower(p.status) = 'confirmed' AND p.archived_at IS NULL
       ORDER BY p.start_date`
   )
-    .bind(scope.value)
+    .bind(...who.binds)
     .all<EventRow>();
   return rows.results.map((r) => ({
     eventId: r.id,
@@ -110,14 +129,15 @@ export async function listShareEvents(env: Env, scope: ShareScope): Promise<Shar
 export async function resolveShareEvent(env: Env, scope: ShareScope, rawId: string): Promise<number | null> {
   if (!EVENT_ID_RE.test(rawId)) return null;
   // company-scope: intentionally cross-company — see listShareEvents.
+  const who = scopeWhere(scope, "");
   const row = await env.DB.prepare(
     `SELECT id
        FROM projects
       WHERE id = ?
-        AND ${scope.column} = ?
+        AND ${who.sql}
         AND ${LIVE}`
   )
-    .bind(Number(rawId), scope.value)
+    .bind(Number(rawId), ...who.binds)
     .first<{ id: number }>();
   return row?.id ?? null;
 }
@@ -129,14 +149,15 @@ export async function resolveShareEvent(env: Env, scope: ShareScope, rawId: stri
  *  projects alone; project_finance is never touched on the contractor side. */
 export async function readShareEventSize(env: Env, scope: ShareScope, projectId: number): Promise<{ sizeSqm: number | null } | null> {
   // company-scope: intentionally cross-company — see listShareEvents.
+  const who = scopeWhere(scope, "");
   const row = await env.DB.prepare(
     `SELECT size_sqm
        FROM projects
       WHERE id = ?
-        AND ${scope.column} = ?
+        AND ${who.sql}
         AND ${LIVE}`
   )
-    .bind(projectId, scope.value)
+    .bind(projectId, ...who.binds)
     .first<{ size_sqm: number | null }>();
   return row ? { sizeSqm: row.size_sqm } : null;
 }
@@ -147,15 +168,16 @@ export async function readShareEventFigures(
   projectId: number,
 ): Promise<{ sizeSqm: number | null; totalSales: number | null } | null> {
   // company-scope: intentionally cross-company — see listShareEvents.
+  const who = scopeWhere(scope, "p.");
   const row = await env.DB.prepare(
     `SELECT p.size_sqm, pf.total_sales
        FROM projects p
        LEFT JOIN project_finance pf ON pf.project_id = p.id
       WHERE p.id = ?
-        AND p.${scope.column} = ?
+        AND ${who.sql}
         AND lower(p.status) = 'confirmed' AND p.archived_at IS NULL`
   )
-    .bind(projectId, scope.value)
+    .bind(projectId, ...who.binds)
     .first<{ size_sqm: number | null; total_sales: number | null }>();
   if (!row) return null;
   return { sizeSqm: row.size_sqm, totalSales: row.total_sales };
@@ -358,6 +380,7 @@ export async function readContractorExportScope(env: Env, contractor: string): P
  *  the project's own type picker) ride along. */
 export async function listShareExportRows(env: Env, scope: ShareScope, withSales: boolean, win: ExportWindow | null): Promise<ShareExportRow[]> {
   // company-scope: intentionally cross-company — see listShareEvents.
+  const who = scopeWhere(scope, "p.");
   const cols = `p.start_date, p.end_date, p.venue, p.state, p.organizer, p.brand, et.name AS event_type, p.booth_no, p.size_sqm`;
   const inMonth = win
     ? `substr(p.start_date, 1, 10) <= ? AND substr(COALESCE(p.end_date, p.start_date), 1, 10) >= ?`
@@ -368,18 +391,18 @@ export async function listShareExportRows(env: Env, scope: ShareScope, withSales
          FROM projects p
          LEFT JOIN project_event_types et ON et.id = p.event_type_id
          LEFT JOIN project_finance pf ON pf.project_id = p.id
-        WHERE p.${scope.column} = ?
+        WHERE ${who.sql}
           AND lower(p.status) = 'confirmed' AND p.archived_at IS NULL
           AND ${inMonth}
         ORDER BY p.start_date`
     : `SELECT ${cols}
          FROM projects p
          LEFT JOIN project_event_types et ON et.id = p.event_type_id
-        WHERE p.${scope.column} = ?
+        WHERE ${who.sql}
           AND lower(p.status) = 'confirmed' AND p.archived_at IS NULL
           AND ${inMonth}
         ORDER BY p.start_date`;
-  const rows = await env.DB.prepare(sql).bind(scope.value, ...window).all<ExportRowDb>();
+  const rows = await env.DB.prepare(sql).bind(...who.binds, ...window).all<ExportRowDb>();
   return rows.results.map((r) => {
     const out: ShareExportRow = {
       startDate: r.start_date,
@@ -433,20 +456,21 @@ export async function listDisplayPlanManifest(env: Env, scope: ShareScope, win: 
     ? `substr(p.start_date, 1, 10) <= ? AND substr(COALESCE(p.end_date, p.start_date), 1, 10) >= ?`
     : `1 = 1`;
   const window = win ? [win.last, win.first] : [];
+  const who = scopeWhere(scope, "p.");
   const rows = await env.DB.prepare(
     `SELECT p.id, p.name, p.venue, p.booth_no, p.start_date, p.end_date,
             a.id AS file_id, a.file_name, a.content_type, a.size_bytes
        FROM projects p
        JOIN project_checklist pc ON pc.project_id = p.id
        JOIN project_checklist_attachments a ON a.item_id = pc.id
-      WHERE p.${scope.column} = ?
+      WHERE ${who.sql}
         AND lower(p.status) = 'confirmed' AND p.archived_at IS NULL
         AND lower(replace(pc.title, ' ', '')) LIKE ?
         AND a.archived_at IS NULL
         AND ${inMonth}
       ORDER BY p.start_date, p.id, a.uploaded_at DESC, a.id DESC`
   )
-    .bind(scope.value, PLAN_TITLE_LIKE.display, ...window)
+    .bind(...who.binds, PLAN_TITLE_LIKE.display, ...window)
     .all<PlanManifestRow>();
   const out: SharePlanEvent[] = [];
   for (const r of rows.results) {

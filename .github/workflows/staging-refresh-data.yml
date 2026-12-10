@@ -383,6 +383,7 @@ jobs:
               'public.share_export_log',        -- log keyed by share token
               'public.contractor_share_tokens', -- public calendar links
               'public.brand_share_tokens',      -- public calendar links
+              'public.region_share_tokens',     -- public calendar links
               'public.email_outbox'             -- real customer mail, queued or sent
             ] loop
               if to_regclass(t) is null then raise notice 'absent %', t; continue; end if;
@@ -506,7 +507,7 @@ jobs:
             -- Token tables: a row is fine only if staging minted it after the scrub.
             foreach t in array array['public.sessions','public.password_resets','public.invitations',
                                      'public.push_devices','public.share_export_log',
-                                     'public.contractor_share_tokens','public.brand_share_tokens',
+                                     'public.contractor_share_tokens','public.brand_share_tokens','public.region_share_tokens',
                                      'public.email_outbox'] loop
               continue when to_regclass(t) is null;
               select exists (select 1 from information_schema.columns

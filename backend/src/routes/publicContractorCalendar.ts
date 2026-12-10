@@ -35,7 +35,7 @@ function unknownEvent(c: Ctx) {
   return c.json({ error: "unknown_event", message: "This event is not on your schedule." }, 404);
 }
 
-async function gate(c: Ctx): Promise<{ token: string; scope: ShareScope } | Response> {
+async function gate(c: Ctx): Promise<{ token: string; party: string; scope: ShareScope } | Response> {
   const token = (c.req.param("token") ?? "").trim();
   if (!TOKEN_RE.test(token)) return unknownLink(c);
 
@@ -44,7 +44,7 @@ async function gate(c: Ctx): Promise<{ token: string; scope: ShareScope } | Resp
 
   const contractor = await resolveShareToken(c.env, token);
   if (!contractor) return unknownLink(c);
-  return { token, scope: { column: "contractor", value: contractor } };
+  return { token, party: contractor, scope: { column: "contractor", value: contractor } };
 }
 
 async function gateEvent(c: Ctx): Promise<{ scope: ShareScope; projectId: number } | Response> {
@@ -61,8 +61,8 @@ async function gateEvent(c: Ctx): Promise<{ scope: ShareScope; projectId: number
 publicContractorCalendar.get("/:token", async (c) => {
   const g = await gate(c);
   if (g instanceof Response) return g;
-  const [events, exportScope] = await Promise.all([listShareEvents(c.env, g.scope), readContractorExportScope(c.env, g.scope.value)]);
-  return c.json({ contractor: g.scope.value, exportScope, events });
+  const [events, exportScope] = await Promise.all([listShareEvents(c.env, g.scope), readContractorExportScope(c.env, g.party)]);
+  return c.json({ contractor: g.party, exportScope, events });
 });
 
 publicContractorCalendar.get("/:token/events/:eventId", async (c) => {
@@ -98,6 +98,6 @@ publicContractorCalendar.get("/:token/export", async (c) => {
   const w = exportWindowFromQuery(c.req.query("month"), c.req.query("year"));
   if ("error" in w) return c.json({ error: "bad_window", message: w.error }, 400);
   const rows = await listShareExportRows(c.env, g.scope, false, w.window);
-  await logShareExport(c.env, "contractor", g.scope.value, g.token, clientIp(c), rows.length);
-  return c.json({ contractor: g.scope.value, generatedAt: new Date().toISOString(), rows });
+  await logShareExport(c.env, "contractor", g.party, g.token, clientIp(c), rows.length);
+  return c.json({ contractor: g.party, generatedAt: new Date().toISOString(), rows });
 });
