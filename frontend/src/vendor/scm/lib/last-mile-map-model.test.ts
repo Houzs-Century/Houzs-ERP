@@ -83,7 +83,7 @@ describe('routeLines', () => {
     expect(routeLines(plan, stops(true, false), gps)[0]).toEqual({ kind: 'driven', path: gps });
   });
 
-  it('leaves only the way back once every stop is done', () => {
+  it('keeps only the way back after the last stop', () => {
     expect(kinds(routeLines(plan, stops(true, true), null))).toEqual([['driven', 4], ['back', 4]]);
   });
 });
