@@ -69,6 +69,18 @@ const IN_ACTIVE = '($2::text IS NULL OR company_id = $2::text::bigint)';
  * Every row the picker needs for the orders in $1, in one round trip. $2 is the
  * active company (NULL = open), $3 the allowed companies (NULL = open). Each part
  * keeps the company predicate of the PostgREST read it replaces.
+ *
+ * It only fetches; every business rule runs in foldDeliverableSoLines. The parts:
+ * 1. docs       - the order numbers asked for.
+ * 2. items      - their non-cancelled lines, plus in_active (line is in the active company).
+ * 3. linked     - DO lines tied to one of those lines, with their DO's status (delivered qty).
+ * 4. dos        - every DO of those orders (feeds 5).
+ * 5. unlinked   - DO lines tied to no SO line (old data), attributed by item code in JS.
+ * 6. rets       - return lines of the DO lines in 3 and 5, with their return's status (returned qty).
+ * 7. heads      - order headers: debtor, ref, customer SO no., processing date, in_active, in_allowed.
+ * 8. own_po     - received PO lines of active-company READY/PARTIAL lines (binding "PO-xxx").
+ * 9. warehouses - every warehouse (finds the non-selling ones for "not ready").
+ * The final SELECT packs each part into one JSON array, so all nine come back in one row.
  */
 export const DELIVERABLE_SO_LINES_SQL = `
 WITH docs AS (SELECT DISTINCT d AS doc_no FROM jsonb_array_elements_text($1::text::jsonb) d),
