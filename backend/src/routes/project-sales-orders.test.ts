@@ -31,8 +31,9 @@ function harness(tables: Record<string, Row[]>, caller: Caller) {
   return app;
 }
 
+const NO_SHOWROOM_DB = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) };
 const get = (app: Hono<{ Bindings: Env; Variables: Variables }>, id: string) =>
-  app.request(`/project-sales-orders/${id}`);
+  app.request(`/project-sales-orders/${id}`, undefined, { DB: NO_SHOWROOM_DB } as unknown as Env);
 
 const DIRECTOR: Caller = { accessLevel: 'full', position: 'Sales Director', perms: [] };
 const REP: Caller = { accessLevel: 'partial', position: 'Sales Executive', perms: [] };
@@ -139,6 +140,7 @@ describe('GET /project-sales-orders/:projectId', () => {
           all: async () => {
             if (/FROM project_activity/.test(sql)) return { results: [] };
             if (/project_sales_attendees/.test(sql)) return { results: [] };
+            if (/project_event_types st/.test(sql)) return { results: [] };
             calls.push(vals);
             return { results: [{ id: 77, venue: 'MID VALLEY', organizer: 'REX', brand: 'AKEMI', startdate: '2026-09-18', enddate: '2026-09-20', status: 'confirmed' }] };
           },
@@ -191,6 +193,43 @@ describe('GET /project-sales-orders/:projectId', () => {
 
     const director = await (await harness(tables, DIRECTOR).request('/project-sales-orders/77', undefined, { DB } as unknown as Env)).json() as { can_transfer: boolean };
     expect(director.can_transfer).toBe(false);
+  });
+
+  it('a Showroom project also lists the orders linked to no project sold at its venue since it opened (owner 2026-12-09)', async () => {
+    const so = (doc: string, o: Row): Row => ({
+      doc_no: doc, company_id: 1, project_id: null, status: 'CONFIRMED', ref: null, customer_so_no: null, debtor_name: 'C', phone: null,
+      salesperson_id: 'staff-a', local_total_sen: 100000, total_revenue_sen: 100000, deposit_sen: 0, fair_match: null, linked_ac_docno: null,
+      created_at: '2026-09-01T00:00:00Z', venue: 'Showroom One', ...o,
+    });
+    const tables = {
+      ...TABLES,
+      mfg_sales_orders: [
+        ...TABLES.mfg_sales_orders!,
+        so('HC-SO-000010', { project_id: 10, so_date: '2026-09-20' }),
+        so('HC-SO-000011', { so_date: '2026-09-25', venue: ' showroom one ' }),
+        so('HC-SO-000012', { so_date: '2026-08-31' }),
+        so('HC-SO-000013', { so_date: '2026-09-26', venue: 'Showroom One Annex' }),
+        so('HC-SO-000014', { so_date: '2026-09-27', company_id: 2 }),
+        so('HC-SO-000015', { so_date: '2026-09-28', status: 'CANCELLED' }),
+      ],
+    };
+    const DB = {
+      prepare: (sql: string) => ({
+        bind: (..._vals: unknown[]) => ({
+          all: async () => (/project_event_types st/.test(sql)
+            ? { results: [{ id: 10, companyid: 1, venue: 'Showroom One', startdate: '2026-09-01', enddate: null }] }
+            : { results: [] }),
+        }),
+      }),
+    };
+    const res = await harness(tables, DIRECTOR).request('/project-sales-orders/10', undefined, { DB } as unknown as Env);
+    expect(res.status).toBe(200);
+    const body = await res.json() as Body;
+    expect(body.data.map((r) => r.doc_no)).toEqual(['HC-SO-000011', 'HC-SO-000010']);
+    expect(body.totals.count).toBe(2);
+
+    const fair = await (await harness(tables, DIRECTOR).request('/project-sales-orders/10', undefined, { DB: NO_SHOWROOM_DB } as unknown as Env)).json() as Body;
+    expect(fair.data.map((r) => r.doc_no), 'a fair lists its linked orders only').toEqual(['HC-SO-000010']);
   });
 });
 

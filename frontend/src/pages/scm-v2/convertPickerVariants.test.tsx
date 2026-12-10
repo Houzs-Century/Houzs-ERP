@@ -25,6 +25,8 @@ const { pcOrderLines, pcReceiveLines } = vi.hoisted(() => ({
 
 vi.mock("../../vendor/scm/lib/purchase-consignment-receive-queries", () => ({
   useOutstandingPcOrderLines: pcOrderLines,
+  usePurchaseConsignmentReceiveDetail: () => ({ data: undefined, isLoading: false, isError: false }),
+  useAppendPcoLinesToReceive: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("../../vendor/scm/lib/purchase-consignment-return-queries", () => ({
   useReturnablePcReceiveLines: pcReceiveLines,

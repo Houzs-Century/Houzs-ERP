@@ -1,10 +1,15 @@
 
 import { useMemo, useState, type CSSProperties } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { writeScmHandoff } from '../../lib/scmHandoffStorage';
-import { ArrowRight, X, CheckSquare, Square } from 'lucide-react';
+import { ArrowRight, Save, X, CheckSquare, Square } from 'lucide-react';
 import { Button } from '@2990s/design-system';
-import { useOutstandingPcOrderLines, type OutstandingPcOrderLine } from '../../vendor/scm/lib/purchase-consignment-receive-queries';
+import {
+  useAppendPcoLinesToReceive,
+  useOutstandingPcOrderLines,
+  usePurchaseConsignmentReceiveDetail,
+  type OutstandingPcOrderLine,
+} from '../../vendor/scm/lib/purchase-consignment-receive-queries';
 import { DataGridCompat, type GridColumn } from '../../components/DataGridCompat';
 import { ActionResultDialog } from '../../vendor/scm/components/ActionResultDialog';
 import { ItemGroupPill } from '../../vendor/scm/lib/category-badges';
@@ -35,11 +40,25 @@ type Pick = { picked: boolean; qty: number };
 export const PurchaseConsignmentReceiveFromOrder = () => {
   const navigate = useNavigate();
   const linesQ = useOutstandingPcOrderLines();
+  const [searchParams] = useSearchParams();
+  const appendToPcr = searchParams.get('appendToPcr');
+  const receiveQ = usePurchaseConsignmentReceiveDetail(appendToPcr);
+  const appendReceive = receiveQ.data?.grn as
+    | { id: string; receive_number?: string | null; supplier_id: string | null; supplier?: { name?: string | null } | null }
+    | undefined;
+  const appendNo = appendReceive?.receive_number ?? 'this receive';
+  const backTo = appendToPcr ? `/scm/purchase-consignment-receives/${appendToPcr}?edit=1` : '/scm/purchase-consignment-receives';
+  const appendLines = useAppendPcoLinesToReceive();
 
   const [picks, setPicks] = useState<Record<string, Pick>>({});
   const [dialog, setDialog] = useState<{ title: string; body: string } | null>(null);
 
-  const rows = useMemo<OutstandingPcOrderLine[]>(() => linesQ.data ?? [], [linesQ.data]);
+  const rows = useMemo<OutstandingPcOrderLine[]>(() => {
+    const all = linesQ.data ?? [];
+    if (!appendToPcr) return all;
+    if (!appendReceive) return [];
+    return all.filter((l) => Boolean(appendReceive.supplier_id) && l.supplierId === appendReceive.supplier_id);
+  }, [linesQ.data, appendToPcr, appendReceive]);
 
   const rowById = useMemo(() => {
     const m = new Map<string, OutstandingPcOrderLine>();
@@ -204,7 +223,28 @@ export const PurchaseConsignmentReceiveFromOrder = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- column accessors derive from the pick/qty state already in deps; listing the helpers would only rebuild the columns for no behavioural change
   ], [picks, lockedSupplier]);
 
+  const onAppend = async () => {
+    if (!appendToPcr) return;
+    if (pickedCount === 0) {
+      setDialog({ title: 'Nothing picked', body: 'Tick at least one PC Order line to add first.' });
+      return;
+    }
+    try {
+      await appendLines.mutateAsync({
+        receiveId: appendToPcr,
+        lines: picked.map(([pcOrderItemId, v]) => ({ pcOrderItemId, qty: v.qty })),
+      });
+      navigate(backTo);
+    } catch (e) {
+      setDialog({
+        title: 'Add failed',
+        body: `${e instanceof Error ? e.message : "Couldn't add the picked lines."} Nothing was added to ${appendNo}.`,
+      });
+    }
+  };
+
   const onContinue = () => {
+    if (appendToPcr) { void onAppend(); return; }
     if (pickedCount === 0) {
       setDialog({ title: 'Nothing picked', body: 'Tick at least one PC Order line to receive first.' });
       return;
@@ -259,34 +299,62 @@ export const PurchaseConsignmentReceiveFromOrder = () => {
 
   return (
     <div className="space-y-4">
-      <PageHeader back
+      <PageHeader back={appendToPcr ? backTo : true}
         eyebrow="Procurement"
-        title="Pick PC Order lines to receive"
+        title={appendToPcr ? `Add PC Order lines to ${appendNo}` : 'Pick PC Order lines to receive'}
         actions={
           <div className={styles.actions}>
-            <Button variant="ghost" size="md" onClick={() => navigate('/scm/purchase-consignment-receives')}>
+            <Button variant="ghost" size="md" onClick={() => navigate(backTo)}>
               <X {...ICON} /> Cancel
             </Button>
-            <Button
-              variant="primary" size="md"
-              onClick={onContinue}
-              disabled={pickedCount === 0}
-              title="Open the New Purchase Consignment Receive form prefilled with the picked PC Order lines"
-            >
-              <ArrowRight {...ICON} />
-              {pickedCount === 0
-                ? 'Pick at least 1 line'
-                : `Continue with ${pickedCount} line${pickedCount === 1 ? '' : 's'}`}
-            </Button>
+            {appendToPcr ? (
+              <Button
+                variant="primary" size="md"
+                onClick={() => void onAppend()}
+                disabled={pickedCount === 0 || appendLines.isPending}
+                title="Append the picked PC Order lines into this receive"
+              >
+                <Save {...ICON} />
+                {appendLines.isPending
+                  ? 'Adding…'
+                  : pickedCount === 0
+                    ? 'Pick at least 1 line'
+                    : `Add ${pickedCount} line${pickedCount === 1 ? '' : 's'} to Receive`}
+              </Button>
+            ) : (
+              <Button
+                variant="primary" size="md"
+                onClick={onContinue}
+                disabled={pickedCount === 0}
+                title="Open the New Purchase Consignment Receive form prefilled with the picked PC Order lines"
+              >
+                <ArrowRight {...ICON} />
+                {pickedCount === 0
+                  ? 'Pick at least 1 line'
+                  : `Continue with ${pickedCount} line${pickedCount === 1 ? '' : 's'}`}
+              </Button>
+            )}
           </div>
         }
       />
-      <p style={{ margin: '0 0 var(--space-2)', fontSize: 'var(--fs-12)', color: 'var(--fg-muted)' }}>
-        Pick the Purchase Consignment Order lines being received and set the quantity for each. A line can be
-        received in parts across several receives — only the outstanding (not-yet-received) quantity is shown.
-        Continuing opens the normal New Purchase Consignment Receive form, prefilled for review.
-      </p>
-      {lockedSupplierName && (
+      {appendToPcr ? (
+        <p style={{
+          margin: '0 0 var(--space-2)', padding: 'var(--space-1) var(--space-3)',
+          width: 'fit-content', borderRadius: 'var(--radius-pill)',
+          background: 'rgba(232, 107, 58, 0.10)', border: '1px solid var(--c-burnt)',
+          color: 'var(--c-burnt)', fontSize: 'var(--fs-12)', fontWeight: 600,
+        }}>
+          Appending to <code>{appendNo}</code> — only {appendReceive?.supplier?.name ?? 'this supplier'}&apos;s
+          outstanding PC Order lines are shown. Tick lines, adjust qty, then Save to add them.
+        </p>
+      ) : (
+        <p style={{ margin: '0 0 var(--space-2)', fontSize: 'var(--fs-12)', color: 'var(--fg-muted)' }}>
+          Pick the Purchase Consignment Order lines being received and set the quantity for each. A line can be
+          received in parts across several receives — only the outstanding (not-yet-received) quantity is shown.
+          Continuing opens the normal New Purchase Consignment Receive form, prefilled for review.
+        </p>
+      )}
+      {!appendToPcr && lockedSupplierName && (
         <p style={{ margin: '0 0 var(--space-2)', fontSize: 'var(--fs-12)', color: 'var(--fg-muted)' }}>
           One supplier per Receive — locked to <strong>{lockedSupplierName}</strong>. Other suppliers' lines
           are greyed out; clear picks to switch.
@@ -305,7 +373,7 @@ export const PurchaseConsignmentReceiveFromOrder = () => {
           : undefined}
         toolbar={toolbar}
         groupBanner={false}
-        isLoading={linesQ.isLoading}
+        isLoading={linesQ.isLoading || (Boolean(appendToPcr) && receiveQ.isLoading)}
         /* A failed read must NEVER render as the sentence below. "We couldn't
            load the lines" and "there are no lines left to do" are opposite
            facts, and the operator acts on the second one by walking away from
@@ -322,7 +390,7 @@ export const PurchaseConsignmentReceiveFromOrder = () => {
            removed from the from-PO picker in #2367 and reintroduced five
            commits later, which is why backend/scripts/check-empty-state-claims.mjs
            now gates it instead of a comment asking nicely. */
-        emptyMessage={linesQ.isError
+        emptyMessage={linesQ.isError || receiveQ.isError
           ? "We couldn't load the outstanding lines, so this list is incomplete. That is not the same as there being none left — please refresh and try again."
           : "This search came back with no outstanding PC Order lines. That is not the same as everything having been received — the list only covers the company you are working in, and lines it cannot see look identical to lines that are done. Open the consignment order and check its balance before treating this as nothing left to receive."}
       />

@@ -366,6 +366,16 @@
       "file": "frontend/src/lib/meetings.ts",
       "text": "return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, \"0\")}-${String(d.getDate()).padStart(2, \"0\")}`;",
       "why": "isoDay: the ISO YYYY-MM-DD key for a calendar day (URL ?date=, DateField values, the guest slots query) - storage/API form, never shown to a person."
+    },
+    {
+      "file": "frontend/src/vendor/pos2990/components/opex/CommissionTab.tsx",
+      "text": "type=\"date\"",
+      "why": "The period picker of 2990's commission report, a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here: the ERP shows the POS's own screen so both read the same figures. It holds the ISO dates the API takes."
+    },
+    {
+      "file": "frontend/src/vendor/pos2990/components/opex/KpiRuleDrawer.tsx",
+      "text": "type=\"date\"",
+      "why": "The effective-from date of a 2990 KPI rule, a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. It holds the ISO date 2990's API stores."
     }
   ]
 }

@@ -31,7 +31,7 @@ import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import {
-  ArrowLeft, FileText, Receipt, Pencil, Printer, Trash2, Save, Ban, ChevronDown, History,
+  ArrowLeft, ArrowRightLeft, FileText, Receipt, Pencil, Printer, Trash2, Save, Ban, ChevronDown, History,
 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { buildVariantSummary, fmtDateOrDash, fmtMoneySen } from '@2990s/shared';
@@ -42,6 +42,8 @@ import {
   useUpdatePurchaseConsignmentReceiveItem,
   useDeletePurchaseConsignmentReceiveItem,
   useCancelPurchaseConsignmentReceive,
+  checkPcReceiveCancel,
+  type PcReceiveCancelCheck,
 } from '../../vendor/scm/lib/purchase-consignment-receive-queries';
 import {
   useSuppliers, useSupplierDetail,
@@ -55,7 +57,7 @@ import { PcVariantEditor } from '../../vendor/scm/components/PcVariantEditor';
 import { MoneyInput } from '../../vendor/scm/components/MoneyInput';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { DiscountInput } from '../../vendor/scm/components/DiscountInput';
-import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
+import { useConfirm, usePrompt } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
@@ -147,6 +149,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
   const updateItem = useUpdatePurchaseConsignmentReceiveItem();
   const deleteItem = useDeletePurchaseConsignmentReceiveItem();
   const askConfirm = useConfirm();
+  const askPrompt = usePrompt();
   const notify = useNotify();
   const cancel = useCancelPurchaseConsignmentReceive();
 
@@ -276,8 +279,8 @@ export const PurchaseConsignmentReceiveDetail = () => {
     setIsEditing(true);
   };
 
-  const handleSave = async () => {
-    if (savingDraft) return;
+  const handleSave = async (): Promise<boolean> => {
+    if (savingDraft) return false;
     setSavingDraft(true);
     try {
       if (headerDraft) {
@@ -316,8 +319,10 @@ export const PurchaseConsignmentReceiveDetail = () => {
       setIsEditing(false);
       setHeaderDraft(null);
       setLineDrafts({});
+      return true;
     } catch (e) {
       notify({ title: 'Save failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
+      return false;
     } finally {
       setSavingDraft(false);
     }
@@ -336,6 +341,16 @@ export const PurchaseConsignmentReceiveDetail = () => {
             </div>
             <StatusPill docType="grn" status={grn.status} />
             <ConsignmentRelationshipMapButton type="pcr" id={grn.id} docLabel={recvNo} />
+            {isEditing && !isLocked && (
+              <Button
+                variant="ghost" size="md" data-testid="pcr-from-pco"
+                onClick={async () => { if (await handleSave()) navigate(`/scm/purchase-consignment-receives/from-pc-order?appendToPcr=${grn.id}`); }}
+                title="Add the supplier's outstanding PC Order lines into this receive"
+              >
+                <ArrowRightLeft {...ICON} />
+                <span>From Purchase Consignment Order</span>
+              </Button>
+            )}
             <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
               <History {...ICON} /><span>History</span>
             </Button>
@@ -376,13 +391,19 @@ export const PurchaseConsignmentReceiveDetail = () => {
             {grn.status === 'POSTED' && !hasChildren && (
               <Button variant="ghost" size="md"
                 onClick={async () => {
-                  if (!(await askConfirm({
+                  let check: PcReceiveCancelCheck;
+                  try { check = await checkPcReceiveCancel(grn.id); }
+                  catch (e) { void notify({ title: 'Cancel failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' }); return; }
+                  if (!check.ok) { void notify({ title: `${recvNo} cannot be cancelled`, body: check.message, tone: 'error' }); return; }
+                  const reason = await askPrompt({
                     title: `Cancel ${recvNo}?`,
                     body: 'This reverses the receipt. Line items stay for audit.',
                     confirmLabel: 'Cancel Receive',
                     danger: true,
-                  }))) return;
-                  cancel.mutate(grn.id, {
+                    input: { label: 'Why it is cancelled', required: true },
+                  });
+                  if (reason === null) return;
+                  cancel.mutate({ id: grn.id, reason }, {
                     onError: (err) => notify({ title: 'Cancel failed', body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' }),
                   });
                 }}
@@ -397,7 +418,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
                 <span>Edit</span>
               </Button>
             ) : (
-              <Button variant="primary" size="md" onClick={handleSave} disabled={savingDraft}>
+              <Button variant="primary" size="md" onClick={() => void handleSave()} disabled={savingDraft}>
                 <Save {...ICON} />
                 <span>{savingDraft ? 'Saving…' : 'Save'}</span>
               </Button>

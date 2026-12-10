@@ -1,0 +1,30 @@
+name: 2990 POS commission copy drift (read-only)
+
+# owner 2026-12-09 (his pick B): the ERP shows 2990's commission with byte
+# copies of 2990's POS code, listed in frontend/src/vendor/pos2990/manifest.json.
+# This compares the list with 2990's main branch every morning and fails when
+# the POS changed one of the files, so the copy is refreshed
+# (`node scripts/pos2990-vendor.mjs --sync <2990s checkout>`) before the ERP and
+# the POS show different figures. It reads public files only and prints paths
+# and hashes, never contents.
+
+on:
+  schedule:
+    # 00:30 UTC = 08:30 in Kuala Lumpur.
+    - cron: '30 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Compare the copies with 2990's main branch
+        run: node scripts/pos2990-vendor.mjs --check-upstream

@@ -335,6 +335,11 @@
       "file": "backend/src/scm/lib/linked-doc-spec.ts",
       "text": "? 'A changed line is already received on a purchase order, or is allocated from one that will not change. '",
       "why": "A warning before a save, stating a fact the gate just read from the linked PO line (received or allocated); it reports no completed work and no empty result."
+    },
+    {
+      "file": "frontend/src/vendor/pos2990/shared/hr-commission.v5.test.ts",
+      "text": "expect(carriedChanges(baselinesOf([p1, p2]), new Map()), 'P3 has nothing left to take').toEqual([]);",
+      "why": "A test assertion message in a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. It names what the carry maths must return for an order already taken back; no screen shows it."
     }
   ]
 }
