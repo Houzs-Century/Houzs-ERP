@@ -31,7 +31,7 @@ import { type PlanningOrder } from '../../vendor/scm/lib/delivery-planning-queri
 import { useBandedBoard, bandOfDay } from '../../vendor/scm/lib/delivery-board-bands';
 import { useBoardRefresh } from '../../vendor/scm/lib/board-change-poll';
 import { BoardLoadStatus } from '../../vendor/scm/components/BoardLoadStatus';
-import { lastMileSideOf, lastMileListSideOf, isAssignedNoTripRow, isLastMileJobRow, isEastMalaysiaOrSingaporeStop } from '../../vendor/scm/lib/last-mile';
+import { lastMileSideOf, lastMileListSideOf, isAssignedNoTripRow, isLastMileJobRow, isJobToArrangeRow, isEastMalaysiaOrSingaporeStop } from '../../vendor/scm/lib/last-mile';
 import { regionTabsFrom } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { useDrivers } from '../../vendor/scm/lib/drivers-queries';
 import { useHelpers } from '../../vendor/scm/lib/helpers-queries';
@@ -135,7 +135,11 @@ export function FleetDay() {
   // setup / dismantle / supplier-pickup / transfer / service work the same run
   // carries (owner 2026-11-02). They ride the shared feed with the lorry already
   // on them; buildLorryCards groups them under their lorry just like an SO drop.
-  const jobRows = useMemo(() => boardOrders.filter((o) => isLastMileJobRow(o, date)), [boardOrders, date]);
+  // A job no lorry carries yet goes to the To-arrange list (owner 2026-12-10).
+  const jobRows = useMemo(
+    () => boardOrders.filter((o) => isLastMileJobRow(o, date) && !isJobToArrangeRow(o, date)),
+    [boardOrders, date],
+  );
   const lorryRows = useMemo(() => [...dayRows, ...assignedRows, ...jobRows], [dayRows, assignedRows, jobRows]);
   const statusByRef = useMemo(() => stopStatusByRef(
     lorryRows,
@@ -168,7 +172,9 @@ export function FleetDay() {
     return p ? runByPlate.get(platekey(p)) ?? null : null;
   }, [runByTripId, runByPlate]);
   const toArrangeOrders = useMemo(
-    () => boardOrders.filter((o) => lastMileListSideOf(o, date) === 'TO_ARRANGE' && !isAssignedNoTripRow(o, date)),
+    () => boardOrders.filter((o) => (
+      (lastMileListSideOf(o, date) === 'TO_ARRANGE' && !isAssignedNoTripRow(o, date)) || isJobToArrangeRow(o, date)
+    )),
     [boardOrders, date],
   );
 
