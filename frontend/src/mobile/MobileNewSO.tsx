@@ -1472,7 +1472,7 @@ export function MobileNewSO({
 
   const chargePriceLines = (): CreateAmendmentLine[] => lines.flatMap((l) => {
     const snap = l.itemId ? origItems.find((s) => s.id === l.itemId) : undefined;
-    if (!snap || lineChanged({ ...l, price: fromSen(snap.unit_price_sen) }, snap)) return [];
+    if (!snap || l.name.trim() !== (snap.description ?? "").trim() || amendmentLineChanged({ ...l, price: fromSen(snap.unit_price_sen) }, snap)) return [];
     const disc = snap.discount_sen ?? 0;
     const line = afterDoChargePriceLine(afterDo, snap,
       { itemCode: snap.item_code ?? "", qty: snap.qty ?? 1, unitPriceSen: snap.unit_price_sen ?? 0, discountSen: disc },
