@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bearing, cabColor, headingAt, routeOfVehicle, planPathOf, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf } from './last-mile-map-model';
+import { ACTUAL_STYLE, PLAN_STYLE, bearing, cabColor, dashOf, headingAt, lineOnHover, routeOfVehicle, planPathOf, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf } from './last-mile-map-model';
 import type { MapRoute } from './delivery-map-model';
 import type { VehiclePosition } from './vehicle-positions';
 
@@ -110,5 +110,48 @@ describe('planPathOf: no straight lines on Last Mile (owner 2026-12-08)', () => 
   });
   it('a page that never draws by road still joins the pins', () => {
     expect(planPathOf(undefined, straight)).toEqual(straight);
+  });
+});
+
+describe('lineOnHover', () => {
+  const base = { weight: 5, opacity: 0.9, dashed: true };
+  const dim = { weight: 2, opacity: 0.2, dashed: true };
+  const line = (routeId: string, drawn = base) => ({ routeId, base, style: drawn, arrows: true, z: 100 });
+
+  it('nothing selected: the hovered route grows, the others fade without arrows', () => {
+    expect(lineOnHover(line('A'), 'A', null)).toEqual({ style: { ...base, weight: 9 }, arrows: true, z: 150 });
+    expect(lineOnHover(line('B'), 'A', null)).toEqual({ style: { weight: 2, opacity: 0.2, dashed: true }, arrows: false, z: 100 });
+  });
+
+  it('one route selected: hovering another shows it at half strength, under the selected one', () => {
+    const got = lineOnHover({ ...line('B', dim), z: 1 }, 'B', 'A');
+    expect(got).toEqual({ style: { weight: 5, opacity: 0.45, dashed: true }, arrows: false, z: 60 });
+    expect(got.z).toBeLessThan(100);
+  });
+
+  it('one route selected: the selected and the other faded routes keep their drawn look', () => {
+    expect(lineOnHover(line('A'), 'B', 'A')).toEqual({ style: base, arrows: true, z: 100 });
+    expect(lineOnHover({ ...line('C', dim), z: 1 }, 'B', 'A')).toEqual({ style: dim, arrows: true, z: 1 });
+    expect(lineOnHover(line('A'), 'A', 'A')).toEqual({ style: base, arrows: true, z: 100 });
+  });
+
+  it('no hover: every line keeps its drawn look', () => {
+    expect(lineOnHover(line('A'), null, null)).toEqual({ style: base, arrows: true, z: 100 });
+  });
+});
+
+describe('dashOf', () => {
+  it('a dash and the gap after it are each long enough to see at a thin weight', () => {
+    for (const w of [2, 3, 4]) {
+      const d = dashOf(w);
+      expect(d.dashPx).toBeGreaterThanOrEqual(10);
+      expect(d.repeatPx - d.dashPx).toBeGreaterThanOrEqual(8);
+    }
+  });
+
+  it('the driven line is clearly thicker than the line still to drive', () => {
+    expect(ACTUAL_STYLE.weight).toBeGreaterThanOrEqual(PLAN_STYLE.weight * 2);
+    expect(PLAN_STYLE.dashed).toBe(true);
+    expect(ACTUAL_STYLE.dashed).toBe(false);
   });
 });

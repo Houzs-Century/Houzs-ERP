@@ -10,6 +10,36 @@ export const PLAN_STYLE = { weight: 3, opacity: 0.9, dashed: true } as const;
 /** The part already driven (the lorry's GPS track). */
 export const ACTUAL_STYLE = { weight: 6, opacity: 1, dashed: false } as const;
 
+export type LineStyle = { weight: number; opacity: number; dashed: boolean };
+
+/** The dash of a still-to-drive line: long dashes with clear gaps, so it never reads as solid at a thin weight. */
+export function dashOf(weight: number): { path: string; scale: number; dashPx: number; repeatPx: number } {
+  const dashPx = Math.max(10, weight * 4);
+  const half = dashPx / (2 * weight);
+  return { path: `M 0,-${half} 0,${half}`, scale: weight, dashPx, repeatPx: dashPx + Math.max(8, weight * 3) };
+}
+
+const HOVER_UNDER_SELECTED_Z = 60;
+
+/** How a drawn route line looks while the mouse is over a route. Nothing selected: the hovered route grows and the rest fade.
+ *  A route selected (owner 2026-12-09): a hovered other route comes back at half strength, the selected one is untouched. */
+export function lineOnHover(
+  line: { routeId: string; base: LineStyle; style: LineStyle; arrows: boolean; z: number },
+  hoverRouteId: string | null,
+  selectedRouteId: string | null,
+): { style: LineStyle; arrows: boolean; z: number } {
+  const drawn = { style: line.style, arrows: line.arrows, z: line.z };
+  if (hoverRouteId == null) return drawn;
+  const hovered = line.routeId === hoverRouteId;
+  if (selectedRouteId == null) {
+    return hovered
+      ? { style: { ...line.style, weight: line.style.weight * (ROUTE_LINE.hoverWidth / ROUTE_LINE.width) }, arrows: line.arrows, z: line.z + 50 }
+      : { style: { weight: ROUTE_LINE.dimWidth, opacity: ROUTE_LINE.dimOpacity, dashed: line.style.dashed }, arrows: false, z: line.z };
+  }
+  if (!hovered || line.routeId === selectedRouteId) return drawn;
+  return { style: { ...line.base, opacity: line.base.opacity * 0.5 }, arrows: false, z: HOVER_UNDER_SELECTED_Z };
+}
+
 const NEAR_STOP_DEG_50M = 0.00045;
 
 const dist2 = (a: MapLatLng, b: MapLatLng) => (a.lat - b.lat) ** 2 + (a.lng - b.lng) ** 2;
