@@ -8,6 +8,8 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
 
 ## Statuses and flow
 
+- **Queue order** (`stockClaimKey`, the stored allocator and MRP alike): a line on a DRAFT delivery order first (owner 2026-12-10: the draft has not deducted stock, but its goods are held for it; `lib/draft-do-lines.ts`), then a Delivery Date within 5 days, then Delivery Date else Sales Exemption, ties by processing date.
+
 - **A converted bound line is hard-bound to its PO** (owner, company 1 only:
   bedframe, sofa, Sofa Accessory, Dining, (SP) mattress). Once the SO line is
   on a live PO (not DRAFT, not CANCELLED; `purchase_order_items.so_item_id`),
