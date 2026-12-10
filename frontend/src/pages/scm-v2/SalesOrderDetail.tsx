@@ -719,8 +719,8 @@ export const SalesOrderDetail = () => {
     });
     const chargePrice = new Map(changedEntries.flatMap(([id, d]) => {
       const it = items.find((x) => x.id === id), orig = originalDraftsRef.current[id];
-      if (!orig || lineCommitSig({ ...d, unitPriceSen: orig.unitPriceSen, discountSen: orig.discountSen, priceAuthored: orig.priceAuthored }) !== lineCommitSig(orig)) return [];
-      const line = it ? afterDoChargePriceLine(afterDoRef.current?.mode ?? null, it, originalDraftsRef.current[id], d) : null;
+      if (!(id in originalDraftsRef.current) || lineCommitSig({ ...d, unitPriceSen: orig.unitPriceSen, discountSen: orig.discountSen, priceAuthored: orig.priceAuthored }) !== lineCommitSig(orig)) return [];
+      const line = it ? afterDoChargePriceLine(afterDoRef.current?.mode ?? null, it, orig, d) : null;
       return line ? [[id, line] as const] : [];
     }));
     const lineEntries = changedEntries.filter(([id]) => !chargePrice.has(id));
