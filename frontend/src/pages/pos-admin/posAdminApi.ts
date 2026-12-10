@@ -220,6 +220,15 @@ export type ReportResponse = {
   stock_left: Partial<Record<string, number>>;
   stock_location: string | null;
   count: number;
+  bills: ReportBill[];
+};
+
+/** One receipt behind the report's totals (backend routes/lib/pos-report.ts reportBills). */
+export type ReportBill = {
+  uuid: string; receipt_no: string; sold_at: string; terminal_code: string; cashier_name: string | null; salesman_name: string | null;
+  status: "PAID" | "VOID" | "RETURN"; total_sen: number;
+  payments: { method: string; amount_sen: number }[];
+  lines: { item_code: string; description: string; qty: number; is_foc: boolean; amount_sen: number }[];
 };
 
 export const useSalesReport = (f: ReportFilter): QueryState<ReportResponse> =>

@@ -31,6 +31,7 @@ import { parseIncomingSale, type BatchResult, type IncomingSale } from "./lib/po
 import { generalSettings, loadTerminalFacts } from "../services/posAlerts";
 import { loadReportSales } from "./lib/pos-report-load";
 import { aggregateSales } from "../scm/shared/pos-report";
+import { reportBills } from "./lib/pos-report";
 import { posReceiptStatusLabel } from "../scm/shared/pos-vocabulary";
 import { decryptBackupPayload, isPosBackupFile, type PosBackupFile } from "../scm/shared/pos-backup-crypto";
 import { PAIRING_MINUTES, formatPairingCode, mintPairingCode, pairingCodeHash } from "../scm/shared/pos-pairing";
@@ -873,6 +874,7 @@ posAdmin.get("/report", async (c) => {
     stock_left: Object.fromEntries(stockBy),
     stock_location: warehouseId,
     count: sales.length,
+    bills: reportBills(sales),
   });
 });
 
