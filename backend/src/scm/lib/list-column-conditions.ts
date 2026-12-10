@@ -89,11 +89,8 @@ export type ConditionTarget =
 
 export type ListConditions = ReadonlyArray<{ target: ConditionTarget; cond: ListCondition }>;
 
-const TAKES: Record<ConditionTarget['kind'], ReadonlyArray<ListCondition['kind']>> = {
-  doc: ['docFind', 'docRange', 'textContains'],
-  date: ['dateRange'],
-  text: ['textContains'],
-};
+const takes = (target: ConditionTarget['kind'], kind: ListCondition['kind']): boolean =>
+  target === 'date' ? kind === 'dateRange' : target === 'text' ? kind === 'textContains' : kind !== 'dateRange';
 
 /** The conditions in a `cols` param that a list's columns take; anything else is dropped. */
 export function readListConditions(raw: string | undefined, targets: Readonly<Record<string, ConditionTarget>>): ListConditions {
@@ -107,7 +104,7 @@ export function readListConditions(raw: string | undefined, targets: Readonly<Re
     if (!target || !Array.isArray(vals)) continue;
     for (const v of vals) {
       const cond = typeof v === 'string' ? parseListCondition(v) : null;
-      if (cond && TAKES[target.kind].includes(cond.kind)) out.push({ target, cond });
+      if (cond && takes(target.kind, cond.kind)) out.push({ target, cond });
     }
   }
   return out;
