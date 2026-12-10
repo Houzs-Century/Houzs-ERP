@@ -492,6 +492,8 @@ export function FleetDay() {
               <span className="text-[11.5px] font-semibold text-ink-secondary">Replay {replayPlate}</span>
               <PlaybackBar p={playback} count={replayFixes.length} />
             </div>
+          ) : focusedLorryId && replayTrack.isSuccess ? (
+            <p className="text-[11.5px] text-ink-muted">No GPS for {replayPlate} on {date}, so there is no replay.</p>
           ) : null}
         />
         {roadTotal && <p className="mt-2 text-right text-[12.5px] font-semibold text-ink-secondary">{roadTotal}</p>}

@@ -9,6 +9,8 @@ export const PLAN_STYLE = { weight: 3, opacity: 0.9, dashed: true } as const;
 
 /** The part already driven: the lorry's GPS trail, or the planned road up to the last done stop when there is no GPS. Thick and solid. */
 export const ACTUAL_STYLE = { weight: 6, opacity: 1, dashed: false } as const;
+/** The way back from the last stop to the warehouse: dashed like the plan but faded and without arrows, so it does not read as a second route on the same road. */
+export const BACK_STYLE = { weight: 3, opacity: 0.4, dashed: true } as const;
 
 export type LineStyle = { weight: number; opacity: number; dashed: boolean };
 
@@ -153,4 +155,30 @@ export const LORRY_SHAPE = {
 export function planPathOf(roadPath: readonly MapLatLng[] | null | undefined, straight: readonly MapLatLng[]): MapLatLng[] {
   if (roadPath && roadPath.length >= 2) return [...roadPath];
   return roadPath === null ? [] : [...straight];
+}
+
+/** Fit the map again only for a new day, region or stop set (base), or when a lorry is picked. Going back from one lorry to all keeps the user's view (owner 2026-12-10). */
+export function needsRefit(prev: { base: string; focus: string | null } | null, next: { base: string; focus: string | null }): boolean {
+  if (prev == null || prev.base !== next.base) return true;
+  return next.focus != null && next.focus !== prev.focus;
+}
+
+export type RouteLineKind = 'driven' | 'toGo' | 'back';
+
+/** One route as lines: driven (GPS trail, else the plan up to the last done stop), toGo (the plan to the last stop) and back (last stop to the warehouse).
+ *  The way back is its own line so a road used both ways does not read as two routes (owner 2026-12-10). */
+export function routeLines(
+  plan: readonly MapLatLng[],
+  stops: ReadonlyArray<MapLatLng & { order: number; done: boolean }>,
+  gps: MapLatLng[] | null,
+): Array<{ kind: RouteLineKind; path: MapLatLng[] }> {
+  const ends = stops.length > 0 ? splitPlanAtVisited(plan, stops.map((s) => ({ ...s, done: true }))) : null;
+  const out = ends ? ends.visitedPlan : [...plan];
+  const split = splitPlanAtVisited(out, stops);
+  const driven = gps != null && gps.length >= 2 ? gps : split.visitedPlan;
+  return ([
+    { kind: 'driven', path: driven },
+    { kind: 'toGo', path: split.remainingPlan },
+    { kind: 'back', path: ends ? ends.remainingPlan : [] },
+  ] as const).filter((l) => l.path.length >= 2).map((l) => ({ kind: l.kind, path: l.path }));
 }
