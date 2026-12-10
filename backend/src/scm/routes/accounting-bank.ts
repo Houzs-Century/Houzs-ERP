@@ -23,6 +23,7 @@ import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { parseBankStatement } from '../../acc/bank-parse';
 import { REPEAT_KIND, pairRepeats, repeatNote, repeatsAmong } from '../../acc/bank-repeats';
+import { fillOffer, pairAcrossFiles } from '../../acc/bank-fill';
 import { readPdfContent, pdfDigits, parsePdfStatement } from '../../acc/bank-parse-pdf';
 import { monthWindow } from '../../acc/bank-month';
 import {
@@ -230,31 +231,23 @@ export const bankUpload = guard(async (c) => {
     periodTo = window.to;
   }
 
-  /* ONE SOURCE PER MONTH. A statement PDF and a CSV export of the same days
-     print the same movements in different words, so the fingerprint that
-     keeps two CSV exports from doubling a movement (below) cannot tell them
-     apart — and a month read from both would count everything twice. A PDF
-     is refused where the account already holds CSV movements on its days, and
-     a CSV where it holds PDF ones (docs/bugs/0869). Two CSV exports overlap as
-     they always did. */
-  {
-    const { data: others, error: oErr } = await sb.from('acc_bank_statements')
-      .select('file_name, period_from, period_to, line_count')
-      .eq('company_id', co.companyId).eq('account_code', accountCode);
-    if (oErr) return c.json({ error: 'load_failed', reason: oErr.message }, 500);
-    const clash = ((others ?? []) as Array<{ file_name: string; period_from: string | null; period_to: string | null; line_count: number | null }>)
-      .find((s) => Number(s.line_count ?? 0) > 0
-        && String(s.period_from ?? '').slice(0, 10) <= periodTo && String(s.period_to ?? '').slice(0, 10) >= periodFrom
-        && /\.pdf$/i.test(String(s.file_name ?? '')) !== Boolean(pdf));
-    if (clash) {
-      return c.json({
-        error: 'mixed_sources',
-        message: pdf
-          ? `${clash.file_name} already covers these days from a CSV export; a statement PDF for the same days would record them twice. One source per month.`
-          : `${clash.file_name} already covers these days from a statement PDF; a CSV export for the same days would record them twice. One source per month.`,
-      }, 409);
-    }
-  }
+  /* A PDF AND A CSV OF THE SAME DAYS. They print the same movements in
+     different words, so the fingerprint that keeps two CSV exports from
+     doubling a movement (below) cannot pair them, and a month read from both
+     would count everything twice (docs/bugs/0869). Such a file is paired with
+     the other kind by day and amount instead (acc/bank-fill.ts) and answered
+     with the movements it would add; sent again with `fill`, it is loaded
+     adding only those (owner 2026-12-10). Two CSV exports overlap as they
+     always did. */
+  const { data: others, error: oErr } = await sb.from('acc_bank_statements')
+    .select('id, file_name, file_hash, period_from, period_to, line_count')
+    .eq('company_id', co.companyId).eq('account_code', accountCode);
+  if (oErr) return c.json({ error: 'load_failed', reason: oErr.message }, 500);
+  const statements = (others ?? []) as Array<{ id: number; file_name: string | null; file_hash: string | null; period_from: string | null; period_to: string | null; line_count: number | null }>;
+  const otherKind = statements.filter((s) => /\.pdf$/i.test(String(s.file_name ?? '')) !== Boolean(pdf));
+  const crossing = otherKind.filter((s) => Number(s.line_count ?? 0) > 0
+    && String(s.period_from ?? '').slice(0, 10) <= periodTo && String(s.period_to ?? '').slice(0, 10) >= periodFrom);
+  const crossIds = new Set(crossing.length > 0 ? otherKind.map((s) => Number(s.id)) : []);
 
   for (const edge of new Set([periodFrom, periodTo])) {
     const shut = await refuseIfLocked(
@@ -303,9 +296,26 @@ export const bankUpload = guard(async (c) => {
      is a copy and is never an earlier print. */
   const earlier = await loadLinesForRepeats(sb, co.companyId, accountCode);
   if (!earlier.ok) return c.json({ error: 'load_failed', reason: earlier.reason }, 500);
-  const alreadyRecorded = pairRepeats(earlier.lines.filter((l) => l.kind !== REPEAT_KIND), decisions.map((d) => d.movement));
+  const prints = earlier.lines.filter((l) => l.kind !== REPEAT_KIND);
+  const incoming = decisions.map((d) => d.movement);
+  const alreadyRecorded = pairRepeats(prints.filter((l) => !crossIds.has(l.statementId)), incoming);
 
   const fileHash = await sha256Hex(content);
+  if (crossing.length > 0) {
+    const theirs = prints.filter((l) => crossIds.has(l.statementId));
+    const left = incoming.flatMap((_, i) => (alreadyRecorded[i] == null ? [i] : []));
+    const paired = pairAcrossFiles(theirs, left.map((i) => incoming[i]!));
+    left.forEach((i, k) => { alreadyRecorded[i] = paired.where[k] ?? null; });
+    if (body.fill !== true) {
+      if (statements.some((s) => s.file_hash === fileHash)) {
+        return c.json({ error: 'already_uploaded', message: 'This exact file has already been uploaded. Open the existing statement instead of loading it twice.' }, 409);
+      }
+      return c.json(fillOffer({
+        kind: pdf ? 'PDF' : 'CSV', files: crossing.map((s) => String(s.file_name ?? `statement ${s.id}`)),
+        incoming, recorded: alreadyRecorded, theirs, unused: paired.unused, periodFrom, periodTo,
+      }), 409);
+    }
+  }
   const { data: stmtRow, error: stmtErr } = await sb.from('acc_bank_statements').insert({
     company_id: co.companyId,
     account_code: accountCode,
