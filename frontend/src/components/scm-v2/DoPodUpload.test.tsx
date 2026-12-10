@@ -86,9 +86,23 @@ describe("DoPodUpload", () => {
     expect(await screen.findByText("At most 40 photos.")).toBeTruthy();
   });
 
-  it("with the flow off there is no Problem button", () => {
-    renderIt("DISPATCHED");
+  it("with the flow off the office records a failed stop as not delivered, with a reason and a re-attempt date (TMS feature 5)", async () => {
+    renderIt("DISPATCHED", { do_number: "DO-1" });
     expect(screen.queryByRole("button", { name: "Problem" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Not delivered" }));
+    expect(screen.getByText("The delivery order stays open for the next attempt.")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Customer not home"));
+    fireEvent.change(screen.getByTestId("office-reattempt-date"), { target: { value: "2099-01-05" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record not delivered" }));
+    await waitFor(() => expect(report).toHaveBeenCalledWith(
+      "DO-1", { kinds: ["customer_not_home"], note: "", photos: [], reattemptDate: "2099-01-05" }, expect.any(Array),
+    ));
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("a delivered DO offers no Not delivered button", () => {
+    renderIt("DELIVERED");
+    expect(screen.queryByRole("button", { name: "Not delivered" })).toBeNull();
   });
 
   it("with the flow on, the office may send a Problem instead, from the switched-on reasons", async () => {
@@ -102,7 +116,7 @@ describe("DoPodUpload", () => {
     expect((send as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByLabelText("Customer not at home"));
     fireEvent.click(send);
-    await waitFor(() => expect(report).toHaveBeenCalledWith("DO-1", { kinds: ["not_home"], note: "", photos: [] }, REASONS));
+    await waitFor(() => expect(report).toHaveBeenCalledWith("DO-1", { kinds: ["not_home"], note: "", photos: [], reattemptDate: "" }, REASONS));
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 

@@ -7,6 +7,7 @@ export interface OnTimeOrder {
   soDocNo: string; customer: string | null; promised: string; delivered: string | null;
   daysLate: number; result: OnTimeResult;
   region: string; lorryId: string | null; lorry: string | null; driver: string | null;
+  failedAttempts?: number;
 }
 
 export interface OnTimeGroup {
@@ -19,6 +20,7 @@ export interface OnTimeData {
   today: string; from: string; to: string;
   delivered: number; onTime: number; early: number; late: number; lateOpen: number;
   ratePct: number | null;
+  failedStops?: number;
   byLorry: OnTimeGroup[]; byDriver: OnTimeGroup[]; byRegion: OnTimeGroup[];
   excluded: { offPeninsula: number; noPromise: number; noDeliveryTime: number };
   orders: OnTimeOrder[];

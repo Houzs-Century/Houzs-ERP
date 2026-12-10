@@ -10,15 +10,17 @@ import {
 import { writeFailed } from "../vendor/scm/lib/mutation-error";
 import { useAuth } from "../auth/AuthContext";
 import { fmtDateTime } from "@2990s/shared";
+import { todayMyt } from "../vendor/scm/lib/dates";
 
-export const EMPTY_ISSUE_DRAFT: DeliveryIssueDraft = { kinds: [], note: "", photos: [] };
+export const EMPTY_ISSUE_DRAFT: DeliveryIssueDraft = { kinds: [], note: "", photos: [], reattemptDate: "" };
 
-/** The crew's problem form. `reasons`: the company's Problem list while the
-    delivery to invoice flow runs (its switched-on reasons are the choices);
-    null = the fixed "Delivered with issue" list. */
-export function DeliveryIssueForm({ value, onChange, disabled, reasons }: {
+/** The crew's problem form. `reasons`: the company's Problem list (its
+    switched-on reasons are the choices); null = the fixed "Delivered with
+    issue" list. `reattempt`: the stop did not go through, so it asks for the
+    re-attempt date. */
+export function DeliveryIssueForm({ value, onChange, disabled, reasons, reattempt }: {
   value: DeliveryIssueDraft; onChange: (d: DeliveryIssueDraft) => void; disabled: boolean;
-  reasons: readonly ProblemReasonView[] | null;
+  reasons: readonly ProblemReasonView[] | null; reattempt: boolean;
 }) {
   const [photoError, setPhotoError] = useState<string | null>(null);
   const toggle = (k: string) => onChange({
@@ -49,6 +51,14 @@ export function DeliveryIssueForm({ value, onChange, disabled, reasons }: {
         rows={2}
         style={{ width: "100%", fontFamily: "inherit", fontSize: 12.5, borderRadius: 8, padding: 8, border: "1px solid var(--line)" }}
       />
+      {reattempt && (
+        <label className="fld-l" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          Re-attempt date (optional)
+          <input type="date" data-testid="issue-reattempt-date" value={value.reattemptDate} min={todayMyt()} disabled={disabled}
+            onChange={(e) => onChange({ ...value, reattemptDate: e.target.value })}
+            style={{ fontFamily: "inherit", fontSize: 13, borderRadius: 8, padding: 8, border: "1px solid var(--line)" }} />
+        </label>
+      )}
       {reasons && <div className="fld-l">Photos (optional)</div>}
       <label className="btn-ghost" style={{ display: "block", textAlign: "center", cursor: disabled ? "default" : "pointer" }}>
         {value.photos.length ? "Add another problem photo" : "Take problem photo"}

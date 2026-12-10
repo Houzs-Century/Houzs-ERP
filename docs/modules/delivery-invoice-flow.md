@@ -21,7 +21,7 @@ The whole flow is behind a per-company switch with a start day, off until the ow
 
 ## Problem reasons
 
-- `scm.delivery_problem_reasons`, one list per company; no rows = the built-in list (`backend/src/scm/lib/delivery-problem-reasons.ts`, frontend mirror `DEFAULT_PROBLEM_REASONS`).
+- `scm.delivery_problem_reasons`, one list per company; no rows = the built-in list (`backend/src/scm/lib/delivery-problem-reasons.ts`, frontend mirror `DEFAULT_PROBLEM_REASONS`); a company with a saved list does not get new built-in reasons. The same list is used for a "Not delivered" stop when the flow is off (`delivery-tms.md`).
 - Edited on the same page by `scm.config.write` holders (Operation and Purchasing): rename, reorder, add, switch off, needs-a-note. A saved reason is never deleted, only switched off, so old reports keep their words; at least one stays on; no word twice; at most 80 characters.
 - Reports show the company's current words (`withReasonLabels`).
 

@@ -14,15 +14,32 @@ type Db = any;
 
 export type ProblemReason = { code: string; label: string; needsNote: boolean; active: boolean; sortOrder: number };
 
-/** The built-in list: the five "Delivered with issue" kinds plus the one the
- *  Problem button adds for a delivery that did not happen. */
+/** The built-in list: the five "Delivered with issue" kinds plus the ones a
+ *  stop that did not go through (Problem / Not delivered) needs. */
 export const DEFAULT_PROBLEM_REASONS: readonly ProblemReason[] = [
   ...DELIVERY_ISSUE_KINDS.filter((k) => k.value !== 'other').map((k, i) => ({
     code: k.value, label: k.label, needsNote: false, active: true, sortOrder: (i + 1) * 10,
   })),
   { code: 'not_delivered', label: 'Not delivered, goods back on lorry', needsNote: false, active: true, sortOrder: 50 },
-  { code: 'other', label: 'Other', needsNote: true, active: true, sortOrder: 60 },
+  { code: 'customer_not_home', label: 'Customer not home', needsNote: false, active: true, sortOrder: 60 },
+  { code: 'refused_delivery', label: 'Customer refused the delivery', needsNote: false, active: true, sortOrder: 70 },
+  { code: 'no_access', label: 'Cannot reach the site (road, lift or parking)', needsNote: false, active: true, sortOrder: 80 },
+  { code: 'other', label: 'Other', needsNote: true, active: true, sortOrder: 90 },
 ];
+
+/** The re-attempt date a not-delivered report may carry: absent = null; a
+ *  date before today (MYT) is refused. */
+export function parseReattemptDate(body: unknown, today: string):
+  | { ok: true; value: string | null }
+  | { ok: false; error: string; reason: string } {
+  const v = (body && typeof body === 'object' ? body : {}) as { reattemptDate?: unknown };
+  if (v.reattemptDate == null || v.reattemptDate === '') return { ok: true, value: null };
+  const d = typeof v.reattemptDate === 'string' ? v.reattemptDate : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(`${d}T00:00:00Z`)))
+    return { ok: false, error: 'invalid_reattempt_date', reason: 'The re-attempt date is not a date.' };
+  if (d < today) return { ok: false, error: 'reattempt_date_past', reason: 'The re-attempt date cannot be before today.' };
+  return { ok: true, value: d };
+}
 
 export const PROBLEM_REASON_LABEL_MAX = 80;
 const CODE_RE = /^[a-z0-9_]{1,40}$/;

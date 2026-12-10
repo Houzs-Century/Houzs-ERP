@@ -185,6 +185,8 @@ deliveryProblems.get('/', async (c) => {
         id: r.id,
         state: problemState(r),
         holdsInvoice: r.holds_invoice === true,
+        notDelivered: r.not_delivered === true,
+        reattemptDate: r.reattempt_date ?? null,
         doId: r.delivery_order_id,
         doNumber: r.do_number,
         doStatus: d?.status ?? null,

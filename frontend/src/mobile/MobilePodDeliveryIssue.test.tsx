@@ -63,6 +63,7 @@ beforeEach(() => {
       return { issue: { id: "iss-1", assr_case_id: null, assr_no: null } };
     }
     if (url.endsWith("/delivery-issues")) return { issues: [] };
+    if (url.endsWith("/problem-flow")) return { activeToday: false, reasons: [] };
     if (init?.method === "PATCH") return { deliveryOrder: { id: "do-uuid-1", status: "DELIVERED" } };
     return {};
   });
@@ -81,6 +82,23 @@ const attachPodPhoto = async (c: HTMLElement) => {
   fireEvent.change(c.querySelector('input[type="file"]')!, { target: { files: [jpeg("pod.jpg")] } });
   await screen.findByText("Uploaded");
 };
+
+describe("MobilePOD — not delivered (TMS feature 5)", () => {
+  it("with the flow off the driver records a failed stop with a reason and a re-attempt date, and the DO stays open", async () => {
+    const { onDone } = wrap();
+    fireEvent.click(await screen.findByRole("button", { name: "Not delivered" }));
+    const form = screen.getByTestId("delivery-issue-form");
+    fireEvent.click(within(form).getByLabelText("Customer not home"));
+    fireEvent.change(screen.getByTestId("issue-reattempt-date"), { target: { value: "2099-01-05" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record not delivered" }));
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(posted("/status")).toBeUndefined();
+    const [url, init] = posted("/delivery-issue")!;
+    expect(url).toBe("/delivery-orders-mfg/DO-2611-001/delivery-issue");
+    expect(JSON.parse(init!.body!)).toEqual({ kinds: ["customer_not_home"], note: null, photoKeys: [], reattemptDate: "2099-01-05" });
+  });
+});
 
 describe("MobilePOD — delivered with issue", () => {
   it("refuses to confirm with the issue form open and nothing ticked, before saving anything", async () => {
@@ -153,6 +171,7 @@ describe("MobilePOD — delivered with issue", () => {
           photo_keys: ["slips/a"], assr_case_id: null, assr_no: null, reported_by: 1, reported_at: "2026-11-16T02:00:00Z",
         }] };
       }
+      if (url.endsWith("/problem-flow")) return { activeToday: false, reasons: [] };
       return {};
     });
     wrap();

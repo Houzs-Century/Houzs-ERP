@@ -8,7 +8,7 @@ import { parseJob, loadJob } from './delivery-job-progress';
 import {
   parseDeliveryIssueBody, parseIssuePhotoKeys, reportDeliveryIssue, listDeliveryIssues, type ParsedDeliveryIssue,
 } from '../lib/delivery-issue';
-import { parseProblemReport } from '../lib/delivery-problem-reasons';
+import { DEFAULT_PROBLEM_REASONS, parseProblemReport, parseReattemptDate } from '../lib/delivery-problem-reasons';
 import { doProblemFlow, loadProblemFlow, notifyDeliveryProblem } from '../lib/delivery-problems';
 import { doHasArrived } from '../shared/do-shipped-states';
 import { todayMyt } from '../lib/my-time';
@@ -25,10 +25,12 @@ async function readBody(c: Ctx): Promise<unknown> {
 export const doDeliveryIssues = new Hono<{ Bindings: Env; Variables: Variables }>();
 doDeliveryIssues.use('*', supabaseAuth);
 
-/* With the delivery-to-invoice flow on (owner 2026-12-08), the kinds come from
-   the company's Problem list, and a report on a delivery that has not arrived
-   is the driver's Problem: it holds the order's invoice and Operation is told.
-   Off, this is the original "Delivered with issue" report, unchanged. */
+/* A report on a delivery that has not arrived is a stop that did not go
+   through (TMS feature 5): its kinds come from the company's Problem list and
+   it may carry a re-attempt date. With the delivery-to-invoice flow on (owner
+   2026-12-08) it is the driver's Problem: it holds the order's invoice and
+   Operation is told. A report after arrival is "Delivered with issue": the
+   fixed kinds with the flow off, the company's list with it on. */
 doDeliveryIssues.post('/:id/delivery-issue', async (c) => {
   const body = await readBody(c);
   const sb = c.get('supabase');
@@ -52,19 +54,23 @@ doDeliveryIssues.post('/:id/delivery-issue', async (c) => {
   const loaded = h.company_id != null ? await loadProblemFlow(sb, h.company_id, todayMyt()) : null;
   if (loaded && !loaded.ok) return c.json({ error: 'load_failed', reason: loaded.reason }, 500);
   const flow = loaded?.ok && loaded.flow.active ? loaded.flow : null;
+  const notDelivered = !doHasArrived(h.status);
   let parsed: ParsedDeliveryIssue;
-  if (flow) {
-    const kinds = parseProblemReport(body, flow.reasons);
+  if (flow || notDelivered) {
+    const reasons = loaded?.ok ? loaded.flow.reasons : DEFAULT_PROBLEM_REASONS;
+    const kinds = parseProblemReport(body, reasons);
     if (!kinds.ok) return c.json({ error: kinds.error, reason: kinds.reason }, 400);
     const photos = parseIssuePhotoKeys(body);
     if (!photos.ok) return c.json({ error: photos.error, reason: photos.reason }, 400);
-    parsed = { kinds: kinds.value.kinds, note: kinds.value.note, photoKeys: photos.photoKeys };
+    const again = notDelivered ? parseReattemptDate(body, todayMyt()) : { ok: true as const, value: null };
+    if (!again.ok) return c.json({ error: again.error, reason: again.reason }, 400);
+    parsed = { kinds: kinds.value.kinds, note: kinds.value.note, photoKeys: photos.photoKeys, reattemptDate: again.value };
   } else {
     const old = parseDeliveryIssueBody(body);
     if (!old.ok) return c.json({ error: old.error, reason: old.reason }, 400);
     parsed = old.value;
   }
-  const holds = flow !== null && !doHasArrived(h.status);
+  const holds = flow !== null && notDelivered;
   try {
     const r = await reportDeliveryIssue(c, {
       companyId: h.company_id,
@@ -72,7 +78,7 @@ doDeliveryIssues.post('/:id/delivery-issue', async (c) => {
       doNumber: h.do_number,
       soDocNo: h.so_doc_no,
       job: null,
-    }, parsed, holds);
+    }, parsed, holds ? 'held' : notDelivered ? 'not_delivered' : 'delivered');
     if (!r.ok) return c.json({ error: r.error, reason: r.reason }, r.status);
     if (flow) {
       await notifyDeliveryProblem(c.env, {
@@ -140,7 +146,7 @@ jobDeliveryIssues.post('/:sourceType/:sourceId/:leg/issue', async (c) => {
       doNumber: null,
       soDocNo,
       job,
-    }, parsed.value, false);
+    }, parsed.value, 'delivered');
     if (!r.ok) return c.json({ error: r.error, reason: r.reason }, r.status);
     return c.json({ issue: r.issue }, 201);
   } catch (e) {
