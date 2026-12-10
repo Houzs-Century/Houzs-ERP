@@ -2205,7 +2205,7 @@ app.get("/:id", requirePageAccess("projects.list"), async (c) => {
 app.post("/", requirePermission("projects.write"), async (c) => {
   const user = c.get("user");
   if (!canCreateEvent(user)) {
-    return c.json({ error: "Only BD, the owner, and weisiang can create events." }, 403);
+    return c.json({ error: "Only members ticked \"Can open projects\" can open a project." }, 403);
   }
   const body = await c.req.json<{
     name?: string;
@@ -2222,8 +2222,8 @@ app.post("/", requirePermission("projects.write"), async (c) => {
   if (!body.name || !body.name.trim()) {
     return c.json({ error: "name is required" }, 400);
   }
-  // Project creation is gated by projects.write + canCreateEvent (BD / owner)
-  // above. The PIC/brand row-level ACL was removed (owner decision 2026-08-19),
+  // Project creation is gated by projects.write + canCreateEvent (the member's
+  // "Can open projects" tick) above. The PIC/brand row-level ACL was removed (owner decision 2026-08-19),
   // so any submitted pic_id is honoured and there is no per-brand PIC gate — the
   // picker offers whoever it offers.
   const picId = body.pic_id ?? null;

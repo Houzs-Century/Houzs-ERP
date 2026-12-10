@@ -66,26 +66,40 @@ export function isSalesStaff(user: AuthUser | null | undefined): boolean {
 }
 
 /**
- * May this user CREATE an event (New Project)? Owner 2026-07-24: restricted to
- * BD staff, the Owner account, and Lim (weisiang329@gmail.com) — NOT other
- * Super Admins (Nico/Loo) nor anyone else. Mirrored server-side in
- * backend/src/routes/projects.ts on the New Project POST (this is UX/nav gating;
- * the backend stays the authority).
+ * May this user CREATE an event (New Project)? Owner 2026-12-10: the member
+ * page's "Can open projects" tick, set per person and sent on the signed-in
+ * user. It replaced the 2026-07-24 rule (a BD Role, the Owner Title, one named
+ * account), whose holders were ticked. The '*' wildcard does not pass it, so
+ * other Super Admins stay out unless ticked. Mirrored server-side in backend
+ * services/pmsAccess.ts canCreateEvent (the New Project POST and the fair
+ * re-assign); this is UX/nav gating, the backend stays the authority.
  */
 export function canCreateEvent(user: AuthUser | null | undefined): boolean {
-  if (!user) return false;
-  const role = (user.role_name ?? "").toLowerCase();
-  const position = (user.position_name ?? "").toLowerCase();
-  const email = (user.email ?? "").toLowerCase();
-  return /\bbd\b/.test(role) || position === "owner" || email === "weisiang329@gmail.com";
+  return user?.can_create_projects === true;
+}
+
+/**
+ * May `actor` change a member's "Can open projects" tick? Owner 2026-12-10:
+ * someone who can open projects AND manages members (`manageMembers` is the
+ * caller's users.manage), never on their own account (the PATCH refuses that).
+ * Desktop profile and phone edit both ask here; backend
+ * services/pmsAccess.projectCreatorTickRefusal is the authority.
+ */
+export function canChangeProjectCreators(
+  actor: AuthUser | null | undefined,
+  manageMembers: boolean,
+  targetUserId: number | null,
+): boolean {
+  return !!actor && manageMembers && canCreateEvent(actor) && targetUserId !== actor.id;
 }
 
 /**
  * May this user read a SOLO roadshow's organizer — the mall management? Owner
  * 2026-09-18: "give permission to BD, owner, weisiang only can see, others only
- * show solo". The SAME three as canCreateEvent, named separately because it is a
- * different decision that happens to share a tier today; it calls through rather
- * than copy the matcher, so the tier has one definition. Exhibitions are not
+ * show solo". The SAME people as canCreateEvent (since 2026-12-10 the "Can open
+ * projects" tick), named separately because it is a different decision that
+ * happens to share a tier today; it calls through rather than copy the rule,
+ * so the tier has one definition. Exhibitions are not
  * affected — their organizer is for everybody. Display-only
  * (pages/projects/soloOrganizerMask.ts): nothing server-side redacts the name.
  */
