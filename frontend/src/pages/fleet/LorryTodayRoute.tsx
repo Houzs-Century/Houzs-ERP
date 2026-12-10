@@ -13,7 +13,8 @@
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMemo } from "react";
 import { PlaybackBar, useDayPlayback } from "./DayPlayback";
-import { FAR_FROM_ADDRESS_M, metresFromAddress, minutesOnSite, stopsFromFixes } from "./drop-facts";
+import { FAR_FROM_ADDRESS_M, metresFromAddress, minutesOnSite } from "./drop-facts";
+import { stopsFromFixes } from "../../../../shared/src/vendor/scm/lib/gps-stops";
 import { useFleetDay } from "../../vendor/scm/lib/fleet-day-queries";
 import { useActiveTripLocations } from "../../vendor/scm/lib/trip-locations-queries";
 import { useLorries, useLorryPositions, useLorryTrack, useLorryKmCost } from "../../vendor/scm/lib/lorries-queries";

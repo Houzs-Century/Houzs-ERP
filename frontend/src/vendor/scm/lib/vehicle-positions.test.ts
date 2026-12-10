@@ -6,7 +6,7 @@ const fix = (tripId: string, recordedAt: string, lat = 3.1) =>
   ({ tripId, driverId: null, lat, lng: 101.6, accuracyM: 10, recordedAt, receivedAt: recordedAt });
 
 const NOW = Date.parse("2026-10-08T02:10:00Z");
-const tracker = (recorded_at: string) => ({ lorry_id: "l1", plate: "VAA1234", lat: 4, lng: 102, speed_kmh: null, heading: null, ignition: null, street: null, recorded_at, received_at: recorded_at });
+const tracker = (recorded_at: string) => ({ lorry_id: "l1", plate: "VAA1234", lat: 4, lng: 102, speed_kmh: null, heading: null, ignition: null, street: null, recorded_at, received_at: recorded_at, stops: [] });
 
 describe("vehiclePositionsFrom", () => {
   const runs = [{ id: "t1", status: "IN_PROGRESS", lorry: { id: "l1", plate: "VAA1234" } }];

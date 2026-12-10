@@ -9,6 +9,7 @@ import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-qu
 import { windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
 import { condenseWindow, windowLooksWrong } from '../../../vendor/scm/lib/fleet-day-cards';
 import type { StopEta } from '../../../vendor/scm/lib/live-eta';
+import type { GpsArrival } from '../../../vendor/scm/lib/arrival-hint';
 import { clockMY, fmtMinutes, type DocRowVM } from './vm';
 
 export type StopFamily = 'delivery' | 'service' | 'setup' | 'supplier' | 'transfer' | 'lorry';
@@ -137,7 +138,7 @@ const clockOfMinutes = (m: number): string => {
 /** Line 4's state-specific bits after the slot and the Google leg. */
 export function stopMetaExtras(
   d: DocRowVM,
-  ctx: { now: Date; day: string; today: string; plannedDepartAt: string | null; siteMin: number | null; location: StopLocation; liveEta: StopEta | null },
+  ctx: { now: Date; day: string; today: string; plannedDepartAt: string | null; siteMin: number | null; location: StopLocation; liveEta: StopEta | null; gpsArrival: GpsArrival | null },
 ): MetaBit[] {
   const out: MetaBit[] = [];
   const state = rowStateOf(d);
@@ -165,6 +166,7 @@ export function stopMetaExtras(
     if (ctx.day === ctx.today && end != null) out.push({ text: `Slot ended ${clockOfMinutes(end)}`, tone: 'err' });
     else if (d.lateReason) out.push({ text: d.lateReason, tone: 'err' });
   }
+  if (ctx.gpsArrival) out.push({ text: `No Arrived tap · GPS at stop ${clockMY(ctx.gpsArrival.from)}, ${fmtMinutes(ctx.gpsArrival.minutes)}`, tone: state === 'done' ? 'muted' : 'err' });
   if (state !== 'done') {
     if (ctx.location === 'approx') out.push({ text: 'approx. location', tone: 'muted' });
     else if (ctx.location === 'none') out.push({ text: 'cannot be located', tone: 'err' });

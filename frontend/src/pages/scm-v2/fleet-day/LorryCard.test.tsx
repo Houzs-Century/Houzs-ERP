@@ -40,7 +40,7 @@ const run: LorryRunVM = {
 type Props = ComponentProps<typeof LorryCard>;
 const base: Props = {
   run, visibleDocs: run.docs, filtersActive: false, searchActive: false, actionable: true, focused: false,
-  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), etaByRef: new Map(), mapNoByRef: new Map(),
+  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), etaByRef: new Map(), gpsArrivalByRef: new Map(), mapNoByRef: new Map(),
   approxRefs: new Set(), unlocatedRefs: new Set(),
   clock: { now: new Date('2026-11-01T06:00:00Z'), day: '2026-11-01', today: '2026-11-01' },
   hideDone: false, onToggleHideDone: () => {},
@@ -188,6 +188,12 @@ describe('the meta line', () => {
     renderCard({ run: r, visibleDocs: r.docs, etaByRef: new Map([['C', { at: new Date('2026-11-01T05:25:00Z'), lateMin: 25 }]]) });
     expect(screen.getByText('Live ETA 1:25 PM')).toBeTruthy();
     expect(screen.getByText('25 min after slot').className).toContain('text-err');
+  });
+
+  test('GPS had the lorry at an open stop nobody tapped Arrived on: the row flags it in red', () => {
+    const r = { ...run, docs: [doc({ soDocNo: 'C', status: 'scheduled' })] };
+    renderCard({ run: r, visibleDocs: r.docs, gpsArrivalByRef: new Map([['C', { from: '2026-11-01T04:40:00Z', to: '2026-11-01T05:05:00Z', minutes: 25 }]]) });
+    expect(screen.getByText('No Arrived tap · GPS at stop 12:40 PM, 25 min').className).toContain('text-err');
   });
 
   test('a finished job shows its time on site and POD photo count', () => {

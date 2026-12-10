@@ -35,7 +35,7 @@ import { lastMileSideOf, lastMileListSideOf, isAssignedNoTripRow, isLastMileJobR
 import { regionTabsFrom } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { useDrivers } from '../../vendor/scm/lib/drivers-queries';
 import { useHelpers } from '../../vendor/scm/lib/helpers-queries';
-import { useLorries } from '../../vendor/scm/lib/lorries-queries';
+import { useLorries, useLorryPositions } from '../../vendor/scm/lib/lorries-queries';
 import { useDriverLeave } from '../../vendor/scm/lib/delivery-zones-queries';
 import { useStaffLookup } from '../../hooks/useStaffLookup';
 import { stopStatusByRef } from '../../vendor/scm/lib/delivery-stop-status';
@@ -47,6 +47,7 @@ import { useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
 import { drivenPath, useLorryRoadTrackOnce } from '../../vendor/scm/lib/lorry-road-track';
 import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-map-model';
 import { liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
+import { gpsArrivalByRef, type GpsArrival } from '../../vendor/scm/lib/arrival-hint';
 import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
 import { dayStatsFrom } from '../../vendor/scm/lib/fleet-day-cards';
@@ -322,6 +323,11 @@ export function FleetDay() {
     const late = e.lateMin != null && e.lateMin > 0;
     return [ref, { text: `Live ETA ${clockMY(e.at.toISOString())}${late ? ` · ${fmtMinutes(e.lateMin!)} after slot` : ''}`, late }];
   })), [etaByRef]);
+  const trackers = useLorryPositions(isLive);
+  const gpsArrivals = useMemo(
+    () => (isLive ? gpsArrivalByRef(lorryRoutes.routes, trackers.data ?? [], new Map(dayDocs.map((d) => [d.soDocNo, d] as const))) : new Map<string, GpsArrival>()),
+    [isLive, lorryRoutes.routes, trackers.data, dayDocs],
+  );
   const live = useMemo(() => (isLive ? liveCounts(liveVehicles, etaByRef, statusByRef, new Date()) : null), [isLive, liveVehicles, etaByRef, statusByRef]);
   const driven = mapOpen && date <= todayMY();
   const deliveredAtByRef = useMemo(
@@ -393,6 +399,7 @@ export function FleetDay() {
       road={roadLabelOf(r.plate)}
       legByRef={legByRef}
       etaByRef={etaByRef}
+      gpsArrivalByRef={gpsArrivals}
       mapNoByRef={mapNoByRef}
       approxRefs={rowApproxRefs}
       unlocatedRefs={unlocatedRefs}
@@ -585,6 +592,7 @@ export function FleetDay() {
         doc={selected}
         run={selectedRun}
         runs={runs}
+        gpsArrival={selected ? gpsArrivals.get(selected.soDocNo) ?? null : null}
         salespersonName={selected ? staff.nameOf(selected.agent, selected.salespersonId) : '—'}
         onClose={() => setSelected(null)}
       />

@@ -13,7 +13,8 @@ import { DoPodUpload } from '../../../components/scm-v2/DoPodUpload';
 import { JobBody } from '../../../components/scm-v2/JobDetailPanel';
 import { jobKey, jobRefOf } from '../../../vendor/scm/lib/delivery-job';
 import { stopContactName, useDeliveryJob } from '../../../vendor/scm/lib/delivery-job-queries';
-import type { LorryRunVM, DocRowVM } from './vm';
+import { clockMY, fmtMinutes, type LorryRunVM, type DocRowVM } from './vm';
+import type { GpsArrival } from '../../../vendor/scm/lib/arrival-hint';
 import { issueKeysOf } from './AllOrders';
 import { DeliveryIssuesCard } from '../../../components/scm-v2/DeliveryIssuesCard';
 import { issuesForRow, runKeysOf, SERVICE_CASE_CREATE_PERMS, useRunDeliveryIssues } from '../../../vendor/scm/lib/delivery-issue-queries';
@@ -169,11 +170,12 @@ function ChangeLorrySection({ doc, runs, onMoved }: { doc: DocRowVM; runs: Lorry
  *  Change-lorry + Remarks. `run` is the lorry the drop sits on (null for a
  *  still-to-arrange drop). */
 export function OrderDrawer({
-  doc, run, runs, salespersonName, onClose,
+  doc, run, runs, gpsArrival, salespersonName, onClose,
 }: {
   doc: DocRowVM | null;
   run: LorryRunVM | null;
   runs: LorryRunVM[];
+  gpsArrival: GpsArrival | null;
   salespersonName: string;
   onClose: () => void;
 }) {
@@ -241,6 +243,17 @@ export function OrderDrawer({
                 )}
               </div>
             </div>
+
+            {gpsArrival && (
+              <div className="rounded-lg border border-border bg-warning-bg p-3 text-[12.5px] text-ink" data-testid="gps-arrival-hint">
+                <div className="font-mono text-[10px] font-semibold uppercase tracking-brand text-warning-text">GPS hint, not saved</div>
+                <div className="mt-1">
+                  Arrived was not tapped. The lorry's GPS was within 150 m of this stop from {clockMY(gpsArrival.from)} to {clockMY(gpsArrival.to)} ({fmtMinutes(gpsArrival.minutes)}).
+                </div>
+                <div className="mt-1 font-semibold">Suggested Arrived time: about {clockMY(gpsArrival.from)}</div>
+                <div className="mt-1 text-[11.5px] text-ink-muted">GPS fixes come every 5 minutes, so this is a guess. Only the crew's tap is the record.</div>
+              </div>
+            )}
 
             <DeliveryIssuesCard issues={issues} showDo canCreateCase={canAny(SERVICE_CASE_CREATE_PERMS)} />
 
