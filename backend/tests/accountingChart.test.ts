@@ -340,6 +340,43 @@ describe('POST /chart/account — one door, definition lands per tick', () => {
     expect(orphan.status).toBe(400);
     expect((await orphan.json() as { error: string }).error).toBe('parent_unknown');
   });
+
+  const create = (app: ReturnType<typeof harness>, body: Row) => app.request('/chart/account', {
+    method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' },
+  });
+
+  /* 2026-12-03: a sub-account opened under a bank account that had postings
+     turned it into a header, and the posting gate refused every payment from it. */
+  test('a sub-account under an account in use refuses, and nothing lands in any company', async () => {
+    const tables: Record<string, Row[]> = {
+      accounts: [acct(1, '310-0000'), acct(1, '310-0100', { parent_code: '310-0000', special_type: 'SBK' })],
+      journal_entry_lines: [{ company_id: 1, account_code: '310-0100' }],
+      payment_vouchers: [{ company_id: 1, credit_account_code: '310-0100' }],
+    };
+    const app = harness(tables);
+    const res = await create(app, { code: '310-0061', name: 'X', accountType: 'ASSET', parentCode: '310-0100', companyIds: [1, 2] });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'parent_has_postings', used: ['GL journal lines', 'payment vouchers (credit side)'] });
+    expect(tables.accounts.map((r) => `${r.company_id}:${r.account_code}`)).toEqual(['1:310-0000', '1:310-0100']);
+  });
+
+  test('judged per company: in use in one company refuses there only; a header already passes', async () => {
+    const tables: Record<string, Row[]> = {
+      accounts: [
+        acct(1, '310-0100'), acct(2, '310-0100'),
+        acct(1, '305-0000'), acct(1, '305-0010', { parent_code: '305-0000' }),
+      ],
+      journal_entry_lines: [{ company_id: 1, account_code: '310-0100' }, { company_id: 1, account_code: '305-0000' }],
+    };
+    const app = harness(tables);
+    const elsewhere = await create(app, { code: '310-0101', name: 'X', accountType: 'ASSET', parentCode: '310-0100', companyIds: [2] });
+    expect(elsewhere.status, 'no postings on it in company 2').toBe(200);
+    const here = await create(app, { code: '310-0102', name: 'Y', accountType: 'ASSET', parentCode: '310-0100', companyIds: [1] });
+    expect(here.status, "company 2's new sub-account does not make it a header in company 1").toBe(409);
+    expect(tables.accounts.some((r) => r.account_code === '310-0102')).toBe(false);
+    const header = await create(app, { code: '305-0020', name: 'Z', accountType: 'ASSET', parentCode: '305-0000', companyIds: [1] });
+    expect(header.status, 'an active sub-account already makes it a header').toBe(200);
+  });
 });
 
 describe('PUT /chart/rename — 改码全账跟 through one RPC', () => {

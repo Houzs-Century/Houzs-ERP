@@ -76,7 +76,7 @@ Engine and chart
 - Header accounts never post (父户不记账): engine, `requireLeafAccount` and AccountSelect all refuse; an account with any sub-account, retired ones included, is a header.
 - Control accounts are never hand-picked: roles AR, AR_OTHER, AP, AP_OTHER (`CONTROL_ROLES`; manual journals refuse) and special types SDC/SCC/SBS (`requireLeafAccount` refuses).
 - One definition per code across companies: rename via `scm.acc_rename_account` (one transaction, collision refuses), updates hit every company, delete only a never-used code, tick OFF cascades to children, tick ON brings the parent chain.
-- `section` decides the account type (`scm/lib/account-sections.ts`); moving a header moves its subtree, a child refuses (`section_child`); a reparent onto an account with postings refuses (`parent_has_postings`); parent shares the type; no cycles.
+- `section` decides the account type (`scm/lib/account-sections.ts`); moving a header moves its subtree, a child refuses (`section_child`); a reparent onto, or a new sub-account under, an account with postings refuses (`parent_has_postings`; a new one is judged in each company it lands in); parent shares the type; no cycles.
 - 405-x suppliers book to AP_OTHER (405-0000), all others to AP (400-0000) — `apControlRole` only; an AP payment on the other control refuses `wrong_ap_control`.
 - Lines post per item group (`acc/item-group-split.ts`): ungrouped (`line_ungrouped`) or unbound (`group_unbound`) refuses by name, never a default account. Groups are born only via `scm.acc_register_item_group`; discounts stay company-level.
 - PI posts periodic: documents never touch 330-0000; stock value reaches the GL only through STOCKADJ, replayed on `inventory_movements.movement_date`.
