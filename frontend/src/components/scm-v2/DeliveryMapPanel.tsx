@@ -50,7 +50,7 @@
 // ----------------------------------------------------------------------------
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { APIProvider, ControlPosition, Map as GoogleMap, MapControl, useMap } from '@vis.gl/react-google-maps';
+import { APIProvider, Map as GoogleMap, useMap } from '@vis.gl/react-google-maps';
 import { X, MapPin as MapPinIcon, ChevronDown } from 'lucide-react';
 import { fmtSen, fmtTime } from '../../../../shared/src/vendor/shared/format';
 import {
@@ -66,8 +66,8 @@ import {
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { ACTUAL_STYLE, LORRY_SHAPE, PLAN_STYLE, ROUTE_LINE, cabColor, dashOf, lineOnHover, planPathOf, routeOfVehicle, splitPlanAtVisited, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
-import { LorryMapCard } from './LastMileMapCards';
+import { ACTUAL_STYLE, ARROW_MIN_ZOOM, BACK_STYLE, LORRY_SHAPE, PLAN_STYLE, ROUTE_LINE, cabColor, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
+import { LorryMapCard, NearPoint } from './LastMileMapCards';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
 
@@ -134,13 +134,35 @@ type OverlayProps = {
 function lineOptions(color: string, style: LineStyle, arrows: boolean): google.maps.PolylineOptions {
   const d = dashOf(style.weight);
   const dash = { icon: { path: d.path, strokeColor: color, strokeOpacity: style.opacity, scale: d.scale }, offset: '0', repeat: `${d.repeatPx}px` };
-  const arrow = { icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 2.4, fillColor: color, fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 1 }, offset: '30px', repeat: '90px' };
+  const arrow = { icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 2.4, fillColor: style.dashed ? color : '#ffffff', fillOpacity: 1, strokeColor: style.dashed ? '#ffffff' : color, strokeWeight: 1 }, offset: '30px', repeat: '90px' };
   return {
     strokeColor: color,
     strokeOpacity: style.dashed ? 0 : style.opacity,
     strokeWeight: style.weight,
     icons: [...(style.dashed ? [dash] : []), ...(arrows ? [arrow] : [])],
   };
+}
+
+/** The key to the route lines, shown whenever lines are drawn (owner 2026-12-10). Driven only exists where done stops or GPS do. */
+function LineKey({ driven }: { driven: boolean }) {
+  return (
+    <>
+      {driven && (
+        <span className="inline-flex items-center gap-1">
+          <svg width="24" height="8" aria-hidden="true"><line x1="1" y1="4" x2="23" y2="4" stroke="currentColor" strokeWidth="4" strokeLinecap="round" /></svg>
+          Driven
+        </span>
+      )}
+      <span className="inline-flex items-center gap-1">
+        <svg width="24" height="8" aria-hidden="true"><line x1="1" y1="4" x2="23" y2="4" stroke="currentColor" strokeWidth="2" strokeDasharray="6 4" /></svg>
+        Still to drive (next stops)
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <svg width="24" height="8" aria-hidden="true"><line x1="1" y1="4" x2="23" y2="4" stroke="currentColor" strokeOpacity="0.4" strokeWidth="2" strokeDasharray="6 4" /></svg>
+        Back to warehouse
+      </span>
+    </>
+  );
 }
 
 function PanelOverlay({
@@ -156,7 +178,7 @@ function PanelOverlay({
   const [zoomBucket, setZoomBucket] = useState<number>(11);
   useEffect(() => {
     if (!map) return;
-    const l = map.addListener('zoom_changed', () => {
+    const l = map.addListener('idle', () => {
       const z = Math.floor(map.getZoom() ?? 11);
       setZoomBucket((cur) => (cur === z ? cur : z));
     });
@@ -172,18 +194,19 @@ function PanelOverlay({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one listener per map; the caller passes a new callback every render
   }, [map]);
 
-  const fitSig = useMemo(
+  const fitBase = useMemo(
     () => JSON.stringify([
       viewKey,
       pins.map((p) => p.ref),
       routes.map((r) => [r.id, r.stops.length]),
       depot ? [depot.lat, depot.lng] : null,
-      focus?.routeId ?? null,
       fitRefs,
     ]),
-    [viewKey, pins, routes, depot, focus, fitRefs],
+    [viewKey, pins, routes, depot, fitRefs],
   );
-  const appliedFitSigRef = useRef<string | null>(null);
+  const fitFocus = focus?.routeId ?? null;
+  const fitSig = `${fitBase}|${fitFocus ?? ''}`;
+  const appliedFitRef = useRef<{ base: string; focus: string | null } | null>(null);
   const roadSig = routes.map((r) => `${r.roadPath?.length ?? 0}:${actualPathByRoute?.get(r.id)?.length ?? 0}`).join(',');
 
   const routesRef = useRef(routes);
@@ -350,27 +373,20 @@ function PanelOverlay({
           ? { weight: ROUTE_LINE.dimWidth, opacity: ROUTE_LINE.dimOpacity, dashed: st.dashed }
           : hovered ? { ...st, weight: st.weight * (ROUTE_LINE.hoverWidth / ROUTE_LINE.width) } : st;
         const actual = actualPathByRoute?.get(route.id) ?? null;
-        let plan = planPathOf(route.roadPath, path);
-        let planStyle: LineStyle = { weight: zoomBands ? ROUTE_LINE.width : 4, opacity: 0.9, dashed: false };
-        const lines: Array<{ path: MapLatLng[]; style: LineStyle; z: number }> = [];
-        const hasActual = actual != null && actual.length >= 2;
-        if (zoomBands || hasActual) {
-          const done = route.stops.map((st) => ({ lat: st.lat, lng: st.lng, order: st.order, done: (st.spotRefs ?? [st.ref]).every((r) => doneStatusByRef?.get(r) === 'done') }));
-          plan = splitPlanAtVisited(plan, done).remainingPlan;
-          planStyle = PLAN_STYLE;
-        }
-        if (hasActual) lines.push({ path: actual, style: ACTUAL_STYLE, z: 110 });
-        if (plan.length >= 2) lines.push({ path: plan, style: planStyle, z: 100 });
+        const done = route.stops.map((st) => ({ lat: st.lat, lng: st.lng, order: st.order, done: (st.spotRefs ?? [st.ref]).every((r) => doneStatusByRef?.get(r) === 'done') }));
+        const styleOf = { driven: { style: ACTUAL_STYLE, z: 110 }, toGo: { style: PLAN_STYLE, z: 100 }, back: { style: BACK_STYLE, z: 90 } } as const;
+        const lines = routeLines(planPathOf(route.roadPath, path), done, actual).map((l) => ({ path: l.path, ...styleOf[l.kind] }));
+        const arrowsOn = (st: LineStyle) => !dimmed && st !== BACK_STYLE && zoomBucket >= ARROW_MIN_ZOOM;
         for (const ln of lines) {
           const line = new google.maps.Polyline({
-            ...lineOptions(route.color, sized(ln.style), !dimmed && ln.style === planStyle),
+            ...lineOptions(route.color, sized(ln.style), arrowsOn(ln.style)),
             path: ln.path,
             map,
             geodesic: !onRoads,
             zIndex: dimmed ? 1 : hovered ? ln.z + 50 : ln.z,
           });
           objectsRef.current.push(line);
-          linesRef.current.push({ routeId: route.id, line, color: route.color, base: ln.style, style: sized(ln.style), arrows: !dimmed && ln.style === planStyle, z: dimmed ? 1 : hovered ? ln.z + 50 : ln.z });
+          linesRef.current.push({ routeId: route.id, line, color: route.color, base: ln.style, style: sized(ln.style), arrows: arrowsOn(ln.style), z: dimmed ? 1 : hovered ? ln.z + 50 : ln.z });
           if (onRouteClick) listenersRef.current.push(line.addListener('click', () => onRouteClick(route.id)));
           listenersRef.current.push(line.addListener('mouseover', () => onHoverRoute(route.id)));
           listenersRef.current.push(line.addListener('mouseout', () => onHoverRoute(null)));
@@ -452,8 +468,10 @@ function PanelOverlay({
       }));
     }
 
-    if (appliedFitSigRef.current !== fitSig) {
-      appliedFitSigRef.current = fitSig;
+    const fitNow = { base: fitBase, focus: fitFocus };
+    const refit = needsRefit(appliedFitRef.current, fitNow);
+    appliedFitRef.current = fitNow;
+    if (refit) {
       let pointsToFit = fitPoints;
       if (fitRefs) {
         const want = new Set(fitRefs);
@@ -650,6 +668,14 @@ export function DeliveryMapPanel({
     return null;
   }, [routes, cardRef]);
 
+  const cardAt = useMemo(() => {
+    if (!cardRef) return null;
+    const pin = pins.find((p) => p.ref === cardRef);
+    if (pin) return { lat: pin.lat, lng: pin.lng };
+    const st = routes.flatMap((r) => r.stops).find((x) => x.ref === cardRef || (x.spotRefs ?? []).includes(cardRef));
+    return st ? { lat: st.lat, lng: st.lng } : null;
+  }, [pins, routes, cardRef]);
+
   const legend = useMemo(() => legendFromRoutes(routes), [routes]);
 
   const center = pins[0]
@@ -796,9 +822,9 @@ export function DeliveryMapPanel({
                 doneStatusByRef={statusByRef}
               />
               {trafficToggle && traffic && <TrafficOverlay />}
-              <MapControl position={ControlPosition.LEFT_BOTTOM}>
-                {card && (
-                  <div className="pointer-events-none m-2 max-w-[360px] rounded-md border border-border bg-surface/95 px-3 py-2 shadow-sm">
+              {card && cardAt && (
+                <NearPoint lat={cardAt.lat} lng={cardAt.lng}>
+                  <div className="pointer-events-none w-max max-w-[300px] rounded-md border border-border bg-surface/95 px-3 py-2 shadow-sm">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-[12px] font-semibold text-ink">{card.soDocNo}</span>
                       {card.zone && <span className="text-[10.5px] font-semibold uppercase text-ink-secondary">{card.zone}</span>}
@@ -839,8 +865,8 @@ export function DeliveryMapPanel({
                       <div className="text-[11px] font-semibold text-warning-text">Approximate location — postcode area, not the address</div>
                     )}
                   </div>
-                )}
-              </MapControl>
+                </NearPoint>
+              )}
             </GoogleMap>
           </APIProvider>
         )}
@@ -903,14 +929,7 @@ export function DeliveryMapPanel({
               <span className="inline-block h-2.5 w-3.5 rounded-sm bg-ink-secondary" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
             </span>
           )}
-          <span className="inline-flex items-center gap-1">
-            <svg width="22" height="8" aria-hidden="true"><line x1="1" y1="4" x2="21" y2="4" stroke="currentColor" strokeWidth="4" strokeLinecap="round" /></svg>
-            Driven
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <svg width="22" height="8" aria-hidden="true"><line x1="1" y1="4" x2="21" y2="4" stroke="currentColor" strokeWidth="2" strokeDasharray="5 4" /></svg>
-            Still to drive
-          </span>
+          <LineKey driven />
         </div>
       )}
       {activeStatus && !ringStops && (
@@ -926,6 +945,12 @@ export function DeliveryMapPanel({
               <span className="inline-block h-2.5 w-3.5 rounded-sm bg-ink-secondary" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
             </span>
           )}
+          <LineKey driven={routeStopRings} />
+        </div>
+      )}
+      {!activeStatus && routes.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5 text-[11.5px] text-ink-secondary">
+          <LineKey driven={routeStopRings} />
         </div>
       )}
       {/* Per-lorry picker (owner 2026-11-04: "车辆那里 — button"). Last Mile draws
