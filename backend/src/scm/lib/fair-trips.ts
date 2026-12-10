@@ -5,14 +5,18 @@
 //   • the Logistics P&L (scm/routes/acc-logistics-pnl.ts) — the trips of a range;
 //   • the fair's own books (scm/lib/event-books.ts) — the trips of some fairs,
 //     each fair's share of its trips' charge on its Transport Setup & Dismantle row.
-// Both read the same fairs (not archived, not cancelled), the same outsourced
-// lines, Finance's ticks and rates, and price them with setupTrips — so the
-// P&L's Set/Dismantle Income always equals the fairs' charges.
+// Both read the same fairs (not archived, not cancelled, not a Showroom), the
+// same outsourced lines, Finance's ticks and rates, and price them with
+// setupTrips — so the P&L's Set/Dismantle Income always equals the fairs' charges.
+// A Showroom project is no fair here (owner 2026-12-10 「修」): no setup trip on
+// its first day, and its sales are no fair sales for the P&L's 1% transport
+// income, which takes its fairs from this read too.
 // Through env.DB (the Postgres connection the event page already uses).
 // ----------------------------------------------------------------------------
 
 import { share } from './logistics-cost';
 import { coveredKinds, setupTrips, type Fair, type SetupTrip, type TripKind } from './logistics-pnl';
+import { notShowroomSql } from './showroom-project';
 
 type Db = { prepare: (sql: string) => { bind: (...v: unknown[]) => { all: <T = Record<string, unknown>>() => Promise<{ results?: T[] }> } } };
 type Row = Record<string, unknown>;
@@ -22,7 +26,7 @@ const marks = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 const FAIR_COLS = `p.id AS id, p.code AS code, p.name AS name, p.state AS state, p.venue AS venue,
                 p.start_date AS startdate, p.end_date AS enddate, p.brand AS brand,
                 (SELECT f.total_sales FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS totalsales`;
-const LIVE_FAIR = `p.archived_at IS NULL AND lower(coalesce(p.status, '')) <> 'cancelled'`;
+const LIVE_FAIR = `p.archived_at IS NULL AND lower(coalesce(p.status, '')) <> 'cancelled' AND ${notShowroomSql('p')}`;
 
 export type FairRow = Fair & { brand: string | null; totalSales: number | null };
 const toFair = (r: Row): FairRow => ({
