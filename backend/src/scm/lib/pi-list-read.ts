@@ -38,7 +38,6 @@ export type PiListFilters = {
   creditorNames: string[] | null;
   creditorCodes: string[] | null;
   currencies: string[] | null;
-  /** Column conditions the grid sends in `cols` (list-column-conditions.ts). */
   conditions: ListConditions;
 };
 

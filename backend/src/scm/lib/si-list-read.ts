@@ -43,7 +43,6 @@ export type SiListFilters = {
      client-side on the loaded page. */
   debtorNames: string[] | null;
   currencies: string[] | null;
-  /** Column conditions the grid sends in `cols` (list-column-conditions.ts). */
   conditions: ListConditions;
   soRefDocNos: string[];
 };
