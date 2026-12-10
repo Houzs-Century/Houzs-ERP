@@ -10,7 +10,12 @@
 //   Actions -> "Run a backend script on production": check-do-out-unconsumed-lot.mjs,
 //   mode plan, env COMPANY_ID=1 (optional; all companies when absent)
 //
-// SELECTs only. Exits 0 for every real answer.
+// ALARM=1 (the nightly run, .github/workflows/check-do-out-unconsumed-lot.yml)
+// exits 1 on a finding: any PHANTOM row, or any uncovered OUT created in the
+// last RECENT_DAYS days (default 2), so a new gap mails the same morning while
+// the old, already-reviewed oversells stay quiet.
+//
+// SELECTs only. Without ALARM it exits 0 for every real answer.
 import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
@@ -30,6 +35,9 @@ if (!url) {
   process.exit(1);
 }
 const CO = process.env.COMPANY_ID ? Number(process.env.COMPANY_ID) : null;
+const ALARM = process.env.ALARM === "1";
+const RECENT_DAYS = Number(process.env.RECENT_DAYS || 2);
+const recentSince = Date.now() - RECENT_DAYS * 86400000;
 const pg = postgres(url, { ssl: "require", prepare: false, max: 1 });
 
 try {
@@ -74,10 +82,12 @@ try {
   let phantomUnits = 0;
   let noLotRows = 0;
   let unstampedRows = 0;
+  let recentRows = 0;
   const used = new Map();
   console.log(`== DO OUTs with units no lot covers: ${outs.length}`);
   for (const o of outs) {
     const missing = o.qty - o.consumed;
+    if (new Date(o.created_at).getTime() >= recentSince) recentRows += 1;
     const pos = posOf(o.do_id, o.item_code);
     let verdict;
     if (pos.length === 0) {
@@ -112,6 +122,11 @@ try {
   console.log(`PHANTOM (an open lot of the stamped PO is still on hand): ${phantomRows} movement(s), ${phantomUnits} unit(s)`);
   console.log(`stamped PO but no open lot left: ${noLotRows}`);
   console.log(`no shipped_from PO stamp: ${unstampedRows}`);
+  console.log(`uncovered OUTs created in the last ${RECENT_DAYS} day(s): ${recentRows}`);
+  if (ALARM && (phantomRows > 0 || recentRows > 0)) {
+    console.log(`::error::DO stock-out gap: ${phantomRows} phantom lot(s), ${recentRows} new uncovered OUT(s). Repair: backend/scripts/repair-do-out-phantom-lot.mjs (plan first).`);
+    process.exitCode = 1;
+  }
 } catch (e) {
   console.error(e instanceof Error ? e.message : String(e));
   process.exitCode = 1;
