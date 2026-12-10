@@ -233,7 +233,6 @@ async function acDocNos(sb: Sb, c: CompanyScopeCtx, filters: ReadonlyArray<reado
   return ((data ?? []) as Array<{ doc_no: string }>).map((r) => r.doc_no);
 }
 
-/** One `or=` expression for a condition on a column, null when the column does not take it. */
 async function conditionOr(sb: Sb, c: CompanyScopeCtx, spec: Spec, cond: SoCondition): Promise<string | null | ColumnFunnelRead> {
   const docCol = spec.kind === 'doc_no' ? 'doc_no' : spec.kind === 'text' ? spec.col : null;
   if ((cond.kind === 'docFind' || cond.kind === 'docRange') && docCol) {
