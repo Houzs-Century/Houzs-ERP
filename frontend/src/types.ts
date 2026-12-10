@@ -477,6 +477,9 @@ export interface AuthUser {
   department_id?: number | null;
   department_name?: string | null;
   position_capabilities?: string[];
+  /** The member page's "Can open projects" tick (owner 2026-12-10). Absent
+   *  reads as no: auth/salesAccess canCreateEvent. */
+  can_create_projects?: boolean;
 }
 
 export interface TeamMember {
@@ -509,6 +512,8 @@ export interface TeamMember {
   profile_pic_r2_key: string | null;
   phone: string | null;
   email_alias?: string | null;
+  /** "Can open projects" (owner 2026-12-10); absent reads as no. */
+  can_create_projects?: boolean;
 }
 
 export interface Department {
