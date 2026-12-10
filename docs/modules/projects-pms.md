@@ -216,7 +216,11 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
 - A Showroom project (type slug `showroom`, owner 2026-12-09) is one ongoing project per showroom, no
   end date. Its orders = the orders linked to it + the company's orders linked to NO project sold at its
   venue (trimmed, case-insensitive) from its start date, read that way and never re-linked
-  (`scm/lib/showroom-project.ts`). Project Overview shows it one row per month (`services/showroomMonths.ts`:
+  (`scm/lib/showroom-project.ts`); its venue also matches every former name of its store (`scm/lib/venue-renames.ts`). Renaming a
+  store in Project Maintenance > Venues renames, in that company and one transaction, its Showroom
+  projects and the Venue name of its showroom warehouses, and records the old name
+  (`project_venue_former_names`); orders and fairs keep theirs (`scm/lib/venue-rename.ts`, owner
+  2026-12-10). Project Overview shows it one row per month (`services/showroomMonths.ts`:
   orders by order date, costs by entry date, no rate card / forecast / last event). It is not a fair:
   the fair pickers and detection, last event, setup / dismantle lists and the Venture Sales Attending
   push leave it out. Create one with `backend/scripts/create-showroom-project.mjs` (plan / apply).
