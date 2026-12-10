@@ -179,10 +179,10 @@ describe('the Sales Order list predicate set', () => {
     expect(await docNos(rows, params({ cols: { sales_location: ['BALAKONG'] }, sort: s }), 1, more)).toEqual(['A', 'C']);
   });
 
-  it('reads the cols param, dropping unknown keys, condition tokens and finance columns for a non-finance caller', () => {
-    const raw = JSON.stringify({ city: ['KL', 'KL'], nonsense: ['x'], so_date: ['\u0001dateRange:2026-01-01..'], total_cost_sen: ['100'] });
-    expect(readSoListParams((k) => (k === 'cols' ? raw : undefined), () => undefined, false).cols).toEqual({ city: ['KL'] });
-    expect(readSoListParams((k) => (k === 'cols' ? raw : undefined), () => undefined, true).cols).toEqual({ city: ['KL'], total_cost_sen: ['100'] });
+  it('reads the cols param, dropping unknown keys, conditions the server does not take and finance columns for a non-finance caller', () => {
+    const raw = JSON.stringify({ city: ['KL', 'KL'], nonsense: ['x'], so_date: ['\u0001dateRange:2026-01-01..'], amount: ['\u0001numRange:1..2'], total_cost_sen: ['100'] });
+    expect(readSoListParams((k) => (k === 'cols' ? raw : undefined), () => undefined, false).cols).toEqual({ city: ['KL'], so_date: ['\u0001dateRange:2026-01-01..'] });
+    expect(readSoListParams((k) => (k === 'cols' ? raw : undefined), () => undefined, true).cols).toEqual({ city: ['KL'], so_date: ['\u0001dateRange:2026-01-01..'], total_cost_sen: ['100'] });
     expect(readSoListParams((k) => (k === 'cols' ? '[1]' : undefined), () => undefined, true).cols).toBeNull();
   });
 

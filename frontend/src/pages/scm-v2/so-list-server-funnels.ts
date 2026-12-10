@@ -12,13 +12,13 @@
 //
 // Still page-local: the columns read from other tables per page (PO / DO
 // numbers, stock status, shipped progress, payment method, approval codes,
-// sales exemption expiry), every line column and custom fields, and a
-// date-range / number-range condition on any column.
+// sales exemption expiry), every line column and custom fields, and any
+// condition SO_SERVER_CONDITIONS does not list (a number range, for one).
 // ----------------------------------------------------------------------------
 
 export type SoColFilters = Record<string, string[] | undefined>;
 
-import { conditionDateRange } from "../../components/dataTableConditionFilters";
+import { conditionDateRange, conditionToken, parseCondition, presetRange } from "../../components/dataTableConditionFilters";
 
 export type SoServerFunnels = {
   debtorNames: string[] | undefined;
@@ -51,6 +51,32 @@ export const SO_COLUMN_FUNNEL_KEYS: readonly string[] = [
 
 const isCondition = (v: string): boolean => v.startsWith("\u0001");
 
+const TEXT_KEYS = ["status", "phone", "email", "address1", "address2", "city", "postcode", "note", "customer_type", "building_type", "customer_country"];
+const DATES = ["preset", "dateRange"];
+
+/** Column key -> the condition kinds the server answers for it (backend
+ *  lib/so-list-column-conditions.ts). Any other condition stays page-local. */
+export const SO_SERVER_CONDITIONS: Readonly<Record<string, readonly string[]>> = {
+  doc_no: ["docFind", "docRange"],
+  erp_doc_no: ["docFind", "docRange", "textContains"],
+  so_date: DATES,
+  processing_date: DATES,
+  customer_delivery_date: DATES,
+  ...Object.fromEntries(TEXT_KEYS.map((k) => [k, ["textContains"]])),
+};
+
+const serverTakes = (key: string, token: string): boolean => {
+  const c = parseCondition(token);
+  return c !== null && (SO_SERVER_CONDITIONS[key] ?? []).includes(c.kind);
+};
+
+function serverToken(token: string): string {
+  const c = parseCondition(token);
+  if (c?.kind !== "preset") return token;
+  const r = presetRange(c.preset);
+  return conditionToken({ kind: "dateRange", from: r.from ?? null, to: r.to ?? null });
+}
+
 const ticked = (cf: SoColFilters, key: string): string[] | undefined => {
   const v = (cf[key] ?? []).filter((x) => !isCondition(x));
   return v.length > 0 ? v : undefined;
@@ -59,8 +85,9 @@ const ticked = (cf: SoColFilters, key: string): string[] | undefined => {
 export function soServerFunnels(cf: SoColFilters): SoServerFunnels {
   const cols: Record<string, string[]> = {};
   for (const key of SO_COLUMN_FUNNEL_KEYS) {
-    const v = ticked(cf, key);
-    if (v) cols[key] = v;
+    const conds = key === "so_date" ? [] : (cf[key] ?? []).filter((x) => isCondition(x) && serverTakes(key, x)).map(serverToken);
+    const v = [...conds, ...(ticked(cf, key) ?? [])];
+    if (v.length > 0) cols[key] = v;
   }
   return {
     debtorNames: ticked(cf, "debtor_name"),
@@ -80,7 +107,7 @@ const SERVER_KEYS = new Set<string>([...Object.keys(SO_SERVER_FUNNEL_COLUMNS), .
 export function soPageOnlyFunnelKeys(cf: SoColFilters): string[] {
   return Object.keys(cf).filter((k) => {
     const v = cf[k] ?? [];
-    return v.length > 0 && !(k === "so_date" && Object.keys(conditionDateRange(v)).length > 0) && (!SERVER_KEYS.has(k) || v.some(isCondition));
+    return v.length > 0 && (!SERVER_KEYS.has(k) || v.some((x) => isCondition(x) && !serverTakes(k, x)));
   });
 }
 
