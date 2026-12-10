@@ -77,7 +77,8 @@ async function crewStateOf(c: Ctx, sb: Sb, runIds: string[]): Promise<CrewState>
  *  approved trip-pay month, or null when the row is unknown or unreadable. The board
  *  asks this before a crew change; it reads no history. */
 export async function crewCheckHandler(c: Ctx) {
-  const body = (await c.req.json().catch(() => null)) as { rows?: unknown } | null;
+  let body: { rows?: unknown } | null;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const refs = parseCrewCheckRows(body?.rows);
   if (!refs) return c.json({ error: 'bad_rows', reason: `rows: 1 to ${CREW_CHECK_MAX} board rows` }, 400);
   const sb = c.get('supabase');

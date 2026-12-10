@@ -72,3 +72,16 @@ describe('parseCrewCheckRows', () => {
     expect(parseCrewCheckRows(Array.from({ length: CREW_CHECK_MAX + 1 }, () => ({ type: 'so', id: 'A' })))).toBeNull();
   });
 });
+
+describe('crew-check route', () => {
+  it('answers 400 to a body that is not JSON instead of treating it as no rows', async () => {
+    const { crewCheckHandler } = await import('../src/scm/routes/delivery-planning-crew-history');
+    const c = {
+      req: { json: () => Promise.reject(new SyntaxError('Unexpected token')) },
+      json: (body: unknown, status?: number) => ({ body, status: status ?? 200 }),
+      get: () => { throw new Error('must not reach the database'); },
+    };
+    const res = await crewCheckHandler(c as unknown as Parameters<typeof crewCheckHandler>[0]) as unknown as { body: unknown; status: number };
+    expect(res).toEqual({ body: { error: 'invalid_json' }, status: 400 });
+  });
+});
