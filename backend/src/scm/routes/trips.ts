@@ -843,13 +843,13 @@ export const listRouteDecisionsHandler = async (c: any) => {
   if ((await resolveDeliveryScope(sb, c.get('houzsUser'))).mode !== 'all') return c.json({ decisions: [] });
   const { data, error } = await scopeToAllowedCompanies(
     sb.from('route_decisions')
-      .select('id, trip_id, lorry_id, route_date, decision, before_order, after_order, km_before, km_after, late_before, late_after, decided_by_name, decided_at')
+      .select('id, trip_id, lorry_id, route_date, decision, before_order, after_order, km_before, km_after, late_before, late_after, to_lorry_id, decided_by_name, decided_at')
       .eq('route_date', date).order('decided_at', { ascending: false }).limit(200), c,
   );
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const rows = (data ?? []) as Array<Record<string, unknown>>;
-  const plates = await lorryPlatesByIds(sb, rows.map((r) => r.lorry_id as string | null));
-  return c.json({ decisions: rows.map((r) => ({ ...r, plate: plates.get(String(r.lorry_id)) ?? null })) });
+  const plates = await lorryPlatesByIds(sb, rows.flatMap((r) => [r.lorry_id as string | null, r.to_lorry_id as string | null]));
+  return c.json({ decisions: rows.map((r) => ({ ...r, plate: plates.get(String(r.lorry_id)) ?? null, to_plate: r.to_lorry_id ? plates.get(String(r.to_lorry_id)) ?? null : null })) });
 };
 trips.get('/route-decisions', listRouteDecisionsHandler);
 
@@ -1029,13 +1029,27 @@ const moveStopSchema = z.object({
   position: z.number().int().min(1).max(999),
 });
 
-trips.post('/move-stop', async (c) => {
+/** A DO in one of these can no longer change lorry: delivered, dead, or the crew is already on the way to it. */
+const DO_UNMOVABLE = new Set(['DELIVERED', 'SIGNED', 'INVOICED', 'CANCELLED', 'IN_TRANSIT']);
+
+/** Last Mile "Change lorry" and Re-plan "Move to another lorry": the order's delivery stop leaves its run for
+ *  another run of the same day, both runs renumbered, and the DO takes the new run's crew (the driver's phone
+ *  and the packing list follow the DO crew). Office only. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono handler exported for tripsCompanyScope.test, same shape as optimizeTripRouteHandler
+export const moveTripStopHandler = async (c: any) => {
   let body: unknown;
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const parsed = moveStopSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
   const p = parsed.data;
   const sb = c.get('supabase');
+  if ((await resolveDeliveryScope(sb, c.get('houzsUser'))).mode !== 'all') return c.json({ error: 'forbidden', reason: 'Only the office can move a stop to another lorry.' }, 403);
+
+  const { data: doRow, error: dErr } = await scopeToAllowedCompanies(sb.from('delivery_orders').select('id, status').eq('id', p.doId), c).maybeSingle();
+  if (dErr) return c.json({ error: 'load_failed', reason: dErr.message }, 500);
+  if (!doRow) return c.json({ error: 'do_not_found', reason: 'That delivery order is not in a company you can plan for.' }, 404);
+  const doStatus = String((doRow as { status?: string | null }).status ?? '').toUpperCase();
+  if (DO_UNMOVABLE.has(doStatus)) return c.json({ error: 'do_not_movable', reason: `This delivery order is ${doStatus.toLowerCase().replace('_', ' ')}, so it stays on its lorry.` }, 409);
 
   const { data: movedRows, error: mErr } = await sb.from('trip_stops')
     .select('id, trip_id, company_id').eq('do_id', p.doId).eq('stop_type', 'DELIVERY');
@@ -1046,15 +1060,19 @@ trips.post('/move-stop', async (c) => {
   const companyId = moved.company_id;
 
   const { data: tripRows, error: tErr } = await scopeToAllowedCompanies(
-    sb.from('trips').select('id, trip_date, company_id').in('id', [sourceTripId, p.targetTripId]), c,
+    sb.from('trips').select('id, trip_date, company_id, status').in('id', [sourceTripId, p.targetTripId]), c,
   );
   if (tErr) return c.json({ error: 'load_failed', reason: tErr.message }, 500);
-  const found = (tripRows ?? []) as Array<{ id: string; trip_date: string | null }>;
+  const found = (tripRows ?? []) as Array<{ id: string; trip_date: string | null; status: string | null }>;
   const srcTrip = found.find((t) => String(t.id) === sourceTripId);
   const tgtTrip = found.find((t) => String(t.id) === p.targetTripId);
   if (!srcTrip || !tgtTrip) return c.json({ error: 'trip_not_found', reason: 'A lorry run was not found for your company.' }, 404);
   if (String(srcTrip.trip_date).slice(0, 10) !== String(tgtTrip.trip_date).slice(0, 10)) {
     return c.json({ error: 'cross_day', reason: 'A stop can only move between runs on the same day.' }, 400);
+  }
+  const tgtStatus = String(tgtTrip.status ?? '').toUpperCase();
+  if (tgtStatus === 'CANCELLED' || tgtStatus === 'COMPLETED') {
+    return c.json({ error: 'target_closed', reason: `That lorry run is ${tgtStatus.toLowerCase()}, so it takes no new stop.` }, 409);
   }
 
   const [{ data: srcStops }, { data: tgtStops }] = await Promise.all([
@@ -1077,8 +1095,12 @@ trips.post('/move-stop', async (c) => {
     const { error } = await sb.from('trip_stops').update(patch).eq('id', u.id).eq('company_id', companyId);
     if (error) failed += 1; else applied += 1;
   }
-  return c.json({ ok: failed === 0, moved: applied, failed });
-});
+  // shortcut: syncTripCrewToDos writes only DOs of the run's own company, so a stop moved onto another company's run keeps its old crew; upgrade when mixed-company runs need it.
+  const crewSyncError = sourceTripId === p.targetTripId ? null
+    : await syncTripCrewToDos(sb, p.targetTripId, null, actorOf(c).actorId).then(() => null, (e: Error) => String(e.message).slice(0, 160));
+  return c.json({ ok: failed === 0 && !crewSyncError, moved: applied, failed, crewSyncError });
+};
+trips.post('/move-stop', moveTripStopHandler);
 
 const stopCreateSchema = z.object({
   stopNo: z.number().int().positive().optional(),
@@ -1296,12 +1318,26 @@ const stopOrderSchema = z.object({
   record: estimateSchema,
 });
 
+/** Re-plan moved one order off this run: the run's order before and after (the same minus that order), and where it went. */
+const moveRecordSchema = z.object({
+  beforeOrder: z.array(docNo).min(1).max(60),
+  afterOrder: z.array(docNo).max(60),
+  kmBefore: z.number().min(0).max(5000),
+  kmAfter: z.number().min(0).max(5000),
+  lateBefore: z.number().int().min(0).max(60),
+  lateAfter: z.number().int().min(0).max(60),
+  movedSoDocNo: docNo,
+  toLorryId: z.string().uuid(),
+}).refine((e) => e.beforeOrder.includes(e.movedSoDocNo) && e.beforeOrder.filter((x) => x !== e.movedSoDocNo).join() === e.afterOrder.join(), 'after must be before without the moved order');
+
+type RouteRecord = z.infer<typeof estimateSchema> & { toLorryId?: string };
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono context and scm client, untyped like every scm route
-async function keepRouteDecision(c: any, sb: any, trip: { id: string; company_id: number; lorry_id: string | null; trip_date: string }, decision: 'APPROVED' | 'DECLINED', e: z.infer<typeof estimateSchema>): Promise<string | null> {
+async function keepRouteDecision(c: any, sb: any, trip: { id: string; company_id: number; lorry_id: string | null; trip_date: string }, decision: 'APPROVED' | 'DECLINED' | 'MOVED', e: RouteRecord): Promise<string | null> {
   const { actorId, actorName } = actorOf(c);
   const { error } = await sb.from('route_decisions').insert({
     company_id: trip.company_id, trip_id: trip.id, lorry_id: trip.lorry_id, route_date: String(trip.trip_date).slice(0, 10),
-    decision, before_order: e.beforeOrder, after_order: e.afterOrder,
+    decision, before_order: e.beforeOrder, after_order: e.afterOrder, to_lorry_id: e.toLorryId ?? null,
     km_before: Math.round(e.kmBefore * 10) / 10, km_after: Math.round(e.kmAfter * 10) / 10,
     late_before: e.lateBefore, late_after: e.lateAfter,
     decided_by_id: actorId, decided_by_name: (c.get('houzsUser') as { name?: string } | undefined)?.name ?? actorName,
@@ -1358,19 +1394,21 @@ export const putTripStopOrderHandler = async (c: any) => {
 };
 trips.put('/:id/stop-order', putTripStopOrderHandler);
 
-/** Last Mile "Suggested route" -> Decline: keep the turned-down suggestion on the run. Approve is kept by PUT /:id/stop-order. */
+/** Last Mile "Suggested route" -> Decline: keep the turned-down suggestion on the run. Approve is kept by PUT /:id/stop-order.
+ *  A body naming `movedSoDocNo` keeps a Re-plan move off this run instead (MOVED). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono handler exported for tripsCompanyScope.test, same shape as optimizeTripRouteHandler
 export const postRouteDecisionHandler = async (c: any) => {
   let body: unknown;
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
-  const parsed = estimateSchema.safeParse(body);
+  const moved = typeof body === 'object' && body !== null && 'movedSoDocNo' in body;
+  const parsed = moved ? moveRecordSchema.safeParse(body) : estimateSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
   const sb = c.get('supabase');
   const t = await scopeToAllowedCompanies(sb.from('trips').select('id, company_id, lorry_id, trip_date').eq('id', c.req.param('id')), c).maybeSingle();
   if (t.error) return c.json({ error: 'load_failed', reason: t.error.message }, 500);
   if (!t.data) return c.json({ error: 'not_found' }, 404);
   if ((await resolveDeliveryScope(sb, c.get('houzsUser'))).mode !== 'all') return c.json({ error: 'forbidden', reason: 'Only the office decides on a run order.' }, 403);
-  const error = await keepRouteDecision(c, sb, t.data, 'DECLINED', parsed.data);
+  const error = await keepRouteDecision(c, sb, t.data, moved ? 'MOVED' : 'DECLINED', parsed.data);
   if (error) return c.json({ error: 'save_failed', reason: error }, 500);
   return c.json({ ok: true });
 };

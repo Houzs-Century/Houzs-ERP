@@ -60,6 +60,8 @@ import { LorryCard } from './fleet-day/LorryCard';
 import { OrderDrawer } from './fleet-day/OrderDrawer';
 import { CrewModal } from './fleet-day/CrewModal';
 import { RouteSuggestModal, suggestionsByPlate, type PlateSuggestion } from './fleet-day/RouteSuggest';
+import { ReplanModal } from './fleet-day/ReplanModal';
+import { atRiskDocs } from './fleet-day/replan';
 import { ToArrangeTab } from './fleet-day/ToArrange';
 import { AllOrdersTab, type AllOrderRow } from './fleet-day/AllOrders';
 import { HistoryTab } from './fleet-day/History';
@@ -97,6 +99,7 @@ export function FleetDay() {
   const [selected, setSelected] = useState<DocRowVM | null>(null);
   const [crewRun, setCrewRun] = useState<LorryRunVM | null>(null);
   const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRunVM; suggestion: PlateSuggestion } | null>(null);
+  const [replanRun, setReplanRun] = useState<LorryRunVM | null>(null);
   const [mapOpen, setMapOpen] = useMapPanelOpen('last-mile');
   const [hideDone, setHideDone] = useLocalStorage<boolean>('fleet-day.hide-done.v1', false, undefined, (v) => v === true);
   const [mapZone, setMapZone] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
@@ -319,6 +322,10 @@ export function FleetDay() {
     const siteMin = avgSiteMin(runs.flatMap((r) => [...stopTimes(r.docs).values()].map((t) => t.siteMin)));
     return liveEtaByRef(lorryRoutes.routes, liveVehicles, statusByRef, windows, legS, siteMin, new Date());
   }, [isLive, roadDay.data, dayDocs, runs, lorryRoutes.routes, liveVehicles, statusByRef]);
+  const replanCtx = useMemo(() => ({
+    pointByRef, homeOf: homeOfPlate, vehicles: liveVehicles, now: new Date(),
+    capacityOf: (id: string | null) => lorries.find((l) => l.id === id) ?? null,
+  }), [pointByRef, homeOfPlate, liveVehicles, lorries]);
   const etaLabelByRef = useMemo(() => new Map([...etaByRef].map(([ref, e]) => {
     const late = e.lateMin != null && e.lateMin > 0;
     return [ref, { text: `Live ETA ${clockMY(e.at.toISOString())}${late ? ` · ${fmtMinutes(e.lateMin!)} after slot` : ''}`, late }];
@@ -407,6 +414,8 @@ export function FleetDay() {
       onQr={() => { if (r.trip) goPrint(r.trip.id); }}
       shorterKm={(() => { const s = suggestions.get(platekey(r.plate)); return s ? s.current.km - s.suggested.km : null; })()}
       onSuggest={() => { const s = suggestions.get(platekey(r.plate)); if (s) setSuggestOpen({ run: r, suggestion: s }); }}
+      atRiskCount={atRiskDocs(r, etaByRef).length}
+      onReplan={() => setReplanRun(r)}
     />
   );
 
@@ -600,6 +609,21 @@ export function FleetDay() {
         onClose={() => setCrewRun(null)}
         onApplied={refetchAll}
       />
+      {replanRun && (
+        <ReplanModal
+          run={replanRun}
+          atRisk={atRiskDocs(replanRun, etaByRef)}
+          etaByRef={etaByRef}
+          runs={runs}
+          ctx={replanCtx}
+          lorries={lorries}
+          date={date}
+          hasShorter={suggestions.has(platekey(replanRun.plate))}
+          onShorter={() => { const s = suggestions.get(platekey(replanRun.plate)); setReplanRun(null); if (s) setSuggestOpen({ run: replanRun, suggestion: s }); }}
+          onClose={() => setReplanRun(null)}
+          onApplied={refetchAll}
+        />
+      )}
       {suggestOpen && (
         <RouteSuggestModal
           run={suggestOpen.run}
