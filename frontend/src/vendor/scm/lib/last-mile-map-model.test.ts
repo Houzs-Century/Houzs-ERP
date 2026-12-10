@@ -15,15 +15,21 @@ describe('splitPlanAtVisited', () => {
   });
 
   it('keeps the whole plan when nothing is delivered', () => {
-    expect(splitPlanAtVisited(plan, [stop(1, 2, false), stop(2, 4, false)])).toEqual({ visitedUpTo: -1, remainingPlan: plan });
+    expect(splitPlanAtVisited(plan, [stop(1, 2, false), stop(2, 4, false)])).toEqual({ visitedUpTo: -1, visitedPlan: [], remainingPlan: plan });
   });
 
   it('cuts at the vertex nearest the last delivered stop', () => {
-    expect(splitPlanAtVisited(plan, [stop(1, 2.1, true), stop(2, 4, false)])).toEqual({ visitedUpTo: 1, remainingPlan: [p(2), p(3), p(4), p(5)] });
+    expect(splitPlanAtVisited(plan, [stop(1, 2.1, true), stop(2, 4, false)])).toEqual({ visitedUpTo: 1, visitedPlan: [p(0), p(1), p(2)], remainingPlan: [p(2), p(3), p(4), p(5)] });
   });
 
   it('uses the highest-order delivered stop when stops are done out of order', () => {
     expect(splitPlanAtVisited(plan, [stop(1, 2, false), stop(2, 4, true)]).remainingPlan).toEqual([p(4), p(5)]);
+  });
+
+  it('gives the driven part up to the cut, sharing the cut vertex, so a lorry without GPS still shows what it drove', () => {
+    const { visitedPlan, remainingPlan } = splitPlanAtVisited(plan, [stop(1, 2, false), stop(2, 4, true)]);
+    expect(visitedPlan).toEqual([p(0), p(1), p(2), p(3), p(4)]);
+    expect(visitedPlan.at(-1)).toEqual(remainingPlan[0]);
   });
 
   it('cuts at the later pass when the route goes through the same spot twice', () => {

@@ -4,10 +4,10 @@ import type { VehiclePosition } from './vehicle-positions';
 /** Route line widths on the Last Mile map: normal, hovered, and the opacity of the routes that fade while another is hovered. */
 export const ROUTE_LINE = { width: 5, hoverWidth: 9, dimWidth: 2, dimOpacity: 0.2 } as const;
 
-/** The part of a run still to drive (planned). */
+/** The part of a run still to drive (planned): thin and dashed on every map (owner 2026-12-10). */
 export const PLAN_STYLE = { weight: 3, opacity: 0.9, dashed: true } as const;
 
-/** The part already driven (the lorry's GPS track). */
+/** The part already driven: the lorry's GPS trail, or the planned road up to the last done stop when there is no GPS. Thick and solid. */
 export const ACTUAL_STYLE = { weight: 6, opacity: 1, dashed: false } as const;
 
 export type LineStyle = { weight: number; opacity: number; dashed: boolean };
@@ -46,14 +46,14 @@ const dist2 = (a: MapLatLng, b: MapLatLng) => (a.lat - b.lat) ** 2 + (a.lng - b.
 
 /** Cuts a planned path at the last delivered stop. Stops are matched to path vertices in order, each at or after the previous
  *  match, at the FIRST pass near the stop, so an out-and-back route that passes one area twice cuts at the right pass. Done out of order: the highest-order done stop wins.
- *  visitedUpTo is that stop's order, -1 when none is done. */
+ *  visitedUpTo is that stop's order, -1 when none is done. visitedPlan is the path up to the cut (it shares the cut vertex), the driven part when there is no GPS trail. */
 export function splitPlanAtVisited(
   plan: readonly MapLatLng[],
   stops: ReadonlyArray<MapLatLng & { order: number; done: boolean }>,
-): { visitedUpTo: number; remainingPlan: MapLatLng[] } {
+): { visitedUpTo: number; visitedPlan: MapLatLng[]; remainingPlan: MapLatLng[] } {
   const ordered = [...stops].sort((a, b) => a.order - b.order);
   const lastDone = ordered.reduce((hi, s) => (s.done ? Math.max(hi, s.order) : hi), -1);
-  if (lastDone < 0 || plan.length === 0) return { visitedUpTo: lastDone, remainingPlan: [...plan] };
+  if (lastDone < 0 || plan.length === 0) return { visitedUpTo: lastDone, visitedPlan: [], remainingPlan: [...plan] };
   let cursor = 0;
   for (const s of ordered) {
     if (s.order > lastDone) break;
@@ -64,7 +64,7 @@ export function splitPlanAtVisited(
     while (first < plan.length - 1 && dist2(plan[first]!, s) > near) first++;
     cursor = first;
   }
-  return { visitedUpTo: lastDone, remainingPlan: plan.slice(cursor) };
+  return { visitedUpTo: lastDone, visitedPlan: plan.slice(0, cursor + 1), remainingPlan: plan.slice(cursor) };
 }
 
 /** The route a lorry marker belongs to: route ids are plates with spaces removed, upper-cased. */
@@ -92,6 +92,9 @@ export function vehiclesWithPlayhead(
 
 /** Stop pins change at two zoom levels (owner 2026-12-04): far = dots, middle = numbered pins, close = pins with a text label. */
 export const STOP_ZOOM = { farMax: 11, nearMin: 15 } as const;
+
+/** Below this zoom (state or country view) a route line drops its arrows: they pile up on short city runs and hide the dashes. */
+export const ARROW_MIN_ZOOM = 10;
 
 export type ZoomBand = 'far' | 'mid' | 'near';
 

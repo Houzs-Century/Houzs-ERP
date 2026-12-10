@@ -66,7 +66,7 @@ import {
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { ACTUAL_STYLE, LORRY_SHAPE, PLAN_STYLE, ROUTE_LINE, cabColor, dashOf, lineOnHover, planPathOf, routeOfVehicle, splitPlanAtVisited, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
+import { ACTUAL_STYLE, ARROW_MIN_ZOOM, LORRY_SHAPE, PLAN_STYLE, ROUTE_LINE, cabColor, dashOf, lineOnHover, planPathOf, routeOfVehicle, splitPlanAtVisited, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard } from './LastMileMapCards';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
@@ -143,6 +143,24 @@ function lineOptions(color: string, style: LineStyle, arrows: boolean): google.m
   };
 }
 
+/** The key to the route lines, shown whenever lines are drawn (owner 2026-12-10). Driven only exists where done stops or GPS do. */
+function LineKey({ driven }: { driven: boolean }) {
+  return (
+    <>
+      {driven && (
+        <span className="inline-flex items-center gap-1">
+          <svg width="24" height="8" aria-hidden="true"><line x1="1" y1="4" x2="23" y2="4" stroke="currentColor" strokeWidth="4" strokeLinecap="round" /></svg>
+          Driven
+        </span>
+      )}
+      <span className="inline-flex items-center gap-1">
+        <svg width="24" height="8" aria-hidden="true"><line x1="1" y1="4" x2="23" y2="4" stroke="currentColor" strokeWidth="2" strokeDasharray="6 4" /></svg>
+        Still to drive
+      </span>
+    </>
+  );
+}
+
 function PanelOverlay({
   pins, routes, depot, focus, selectedRef, emphasisRouteId, regionKey, viewKey, fitRefs,
   onPinClick, onRouteClick, onHoverRef, onMapTypeChange, statusByRef, ringStops, zoomBands, vehicles, onVehicleClick,
@@ -156,7 +174,7 @@ function PanelOverlay({
   const [zoomBucket, setZoomBucket] = useState<number>(11);
   useEffect(() => {
     if (!map) return;
-    const l = map.addListener('zoom_changed', () => {
+    const l = map.addListener('idle', () => {
       const z = Math.floor(map.getZoom() ?? 11);
       setZoomBucket((cur) => (cur === z ? cur : z));
     });
@@ -351,26 +369,28 @@ function PanelOverlay({
           : hovered ? { ...st, weight: st.weight * (ROUTE_LINE.hoverWidth / ROUTE_LINE.width) } : st;
         const actual = actualPathByRoute?.get(route.id) ?? null;
         let plan = planPathOf(route.roadPath, path);
-        let planStyle: LineStyle = { weight: zoomBands ? ROUTE_LINE.width : 4, opacity: 0.9, dashed: false };
+        let driven: MapLatLng[] = [];
         const lines: Array<{ path: MapLatLng[]; style: LineStyle; z: number }> = [];
         const hasActual = actual != null && actual.length >= 2;
         if (zoomBands || hasActual) {
           const done = route.stops.map((st) => ({ lat: st.lat, lng: st.lng, order: st.order, done: (st.spotRefs ?? [st.ref]).every((r) => doneStatusByRef?.get(r) === 'done') }));
-          plan = splitPlanAtVisited(plan, done).remainingPlan;
-          planStyle = PLAN_STYLE;
+          const split = splitPlanAtVisited(plan, done);
+          plan = split.remainingPlan;
+          driven = hasActual ? actual : split.visitedPlan;
         }
-        if (hasActual) lines.push({ path: actual, style: ACTUAL_STYLE, z: 110 });
-        if (plan.length >= 2) lines.push({ path: plan, style: planStyle, z: 100 });
+        if (driven.length >= 2) lines.push({ path: driven, style: ACTUAL_STYLE, z: 110 });
+        if (plan.length >= 2) lines.push({ path: plan, style: PLAN_STYLE, z: 100 });
+        const arrowsOn = (st: LineStyle) => !dimmed && st === PLAN_STYLE && zoomBucket >= ARROW_MIN_ZOOM;
         for (const ln of lines) {
           const line = new google.maps.Polyline({
-            ...lineOptions(route.color, sized(ln.style), !dimmed && ln.style === planStyle),
+            ...lineOptions(route.color, sized(ln.style), arrowsOn(ln.style)),
             path: ln.path,
             map,
             geodesic: !onRoads,
             zIndex: dimmed ? 1 : hovered ? ln.z + 50 : ln.z,
           });
           objectsRef.current.push(line);
-          linesRef.current.push({ routeId: route.id, line, color: route.color, base: ln.style, style: sized(ln.style), arrows: !dimmed && ln.style === planStyle, z: dimmed ? 1 : hovered ? ln.z + 50 : ln.z });
+          linesRef.current.push({ routeId: route.id, line, color: route.color, base: ln.style, style: sized(ln.style), arrows: arrowsOn(ln.style), z: dimmed ? 1 : hovered ? ln.z + 50 : ln.z });
           if (onRouteClick) listenersRef.current.push(line.addListener('click', () => onRouteClick(route.id)));
           listenersRef.current.push(line.addListener('mouseover', () => onHoverRoute(route.id)));
           listenersRef.current.push(line.addListener('mouseout', () => onHoverRoute(null)));
@@ -903,14 +923,7 @@ export function DeliveryMapPanel({
               <span className="inline-block h-2.5 w-3.5 rounded-sm bg-ink-secondary" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
             </span>
           )}
-          <span className="inline-flex items-center gap-1">
-            <svg width="22" height="8" aria-hidden="true"><line x1="1" y1="4" x2="21" y2="4" stroke="currentColor" strokeWidth="4" strokeLinecap="round" /></svg>
-            Driven
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <svg width="22" height="8" aria-hidden="true"><line x1="1" y1="4" x2="21" y2="4" stroke="currentColor" strokeWidth="2" strokeDasharray="5 4" /></svg>
-            Still to drive
-          </span>
+          <LineKey driven />
         </div>
       )}
       {activeStatus && !ringStops && (
@@ -926,6 +939,12 @@ export function DeliveryMapPanel({
               <span className="inline-block h-2.5 w-3.5 rounded-sm bg-ink-secondary" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
             </span>
           )}
+          <LineKey driven={routeStopRings} />
+        </div>
+      )}
+      {!activeStatus && routes.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5 text-[11.5px] text-ink-secondary">
+          <LineKey driven={routeStopRings} />
         </div>
       )}
       {/* Per-lorry picker (owner 2026-11-04: "车辆那里 — button"). Last Mile draws
