@@ -65,6 +65,7 @@ const AcceptInviteScreen = lazy(() => import("./auth/AuthScreens").then((m) => (
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy").then((m) => ({ default: m.PrivacyPolicy })));
 const ContractorCalendar = lazy(() => import("./pages/ContractorCalendar").then((m) => ({ default: m.ContractorCalendar })));
 const BrandCalendar = lazy(() => import("./pages/ContractorCalendar").then((m) => ({ default: m.BrandCalendar })));
+const RegionCalendar = lazy(() => import("./pages/ContractorCalendar").then((m) => ({ default: m.RegionCalendar })));
 
 function PublicFallback() {
   return <div className="flex min-h-screen items-center justify-center text-sm text-ink-muted">Loading</div>;
@@ -166,6 +167,13 @@ function RootApp() {
     return (
       <LazySlot resetKey={`public:${surface}`} fallback={<PublicFallback />}>
         <BrandCalendar />
+      </LazySlot>
+    );
+  }
+  if (surface === "region") {
+    return (
+      <LazySlot resetKey={`public:${surface}`} fallback={<PublicFallback />}>
+        <RegionCalendar />
       </LazySlot>
     );
   }

@@ -13,6 +13,7 @@ import { api } from "../api/client";
 import { cn } from "../lib/utils";
 import { clearBrandLogoCache } from "../lib/branding";
 import { shareLinkMenuItems } from "./project-maintenance/shareLinks";
+import { RegionShareLinks } from "./project-maintenance/RegionShareLinks";
 import { VenueManagerRow, venueSavedMessage, type VenuePatchResult } from "./project-maintenance/VenueManagerRow";
 import { OrganizerManagerRow } from "./project-maintenance/OrganizerManagerRow";
 import { AddressTripleFields } from "../vendor/scm/components/AddressTripleFields";
@@ -394,6 +395,7 @@ function ContractorManager() {
         expanded={expanded}
         onToggle={() => setExpanded((v) => !v)}
       />
+      <RegionShareLinks />
     </CollapsibleSection>
   );
 }
