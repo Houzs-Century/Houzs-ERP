@@ -2,8 +2,8 @@
 // Find documents by their Sales Order's reference number (owner 2026-09-25:
 // "整个系统的search button都能搜到SO的ref number").
 //
-// The SO's reference lives on the SO (`ref`, with `customer_so_no` as the
-// fallback — frontend/src/lib/customer-ref.ts). DOs and SIs carry a COPY of
+// The SO's reference lives on the SO (`customer_so_no`, with `ref` as the
+// fallback — salesOrderRefOf in shared/src/lib/customer-ref.ts). DOs and SIs carry a COPY of
 // `ref`, but the copy is unreliable: on 2026-09-25, 205 / 474 DOs and 79 / 205
 // SIs had an empty copy while their SO had a ref, and a merged document's copy
 // reads "Merged from ...". POs carry no ref at all (the link is per line). So a

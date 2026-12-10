@@ -483,7 +483,7 @@ export const listCancelRequestsHandler = async (c: AnyCtx) => {
 
      Sent RAW (`ref`, `customer_so_no`) exactly as GET /so-amendments sends it,
      so the frontend resolves both kinds of row through the one display rule
-     (customerRefOf) and two rows for the same order can never disagree. SO rows,
+     (salesOrderRefOf) and two rows for the same order can never disagree. SO rows,
      and a DO's source order below; a PO has no single order. A failed read FAILS the
      list, like the main read: a blank column would claim the order has no
      reference, which a failed read does not know. */
