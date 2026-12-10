@@ -68,6 +68,7 @@ import { attendeeRepId, staffNotOnRoster } from "../services/salesAttending";
 import { issueShareToken, revokeShareTokens } from "../services/contractorShare";
 import { todayMyt } from "../scm/lib/my-time";
 import { canonicalizeVenue } from "../scm/lib/canonical-venue";
+import { changedRows, followerStatements, storeRename, type StoreRename } from "../scm/lib/venue-rename";
 import { getDb } from "../db/client";
 import {
   project_brands,
@@ -1452,11 +1453,13 @@ app.patch("/venues/:id", requirePermission("projects.manage"), async (c) => {
   const body = await c.req.json<VenueBody>();
   const sets: string[] = [];
   const binds: any[] = [];
+  let nextName: string | null = null;
   if ("name" in body) {
     const next = (body.name || "").trim();
     if (!next) return c.json({ error: "name cannot be empty" }, 400);
     sets.push("name = ?");
     binds.push(next);
+    nextName = next;
   }
   if ("state" in body) {
     sets.push("state = ?");
@@ -1481,15 +1484,39 @@ app.patch("/venues/:id", requirePermission("projects.manage"), async (c) => {
     binds.push(body.notes ?? null);
   }
   if (sets.length === 0) return c.json({ ok: true });
+  /* A new name also renames the store's Showroom projects and showroom
+     warehouses (their Venue name), and keeps the old name for the orders written
+     under it, in one transaction with the rename (owner 2026-12-10,
+     scm/lib/venue-rename.ts). The follow-ups run in the store's own company. */
+  let rename: StoreRename | null = null;
+  if (nextName != null) {
+    const store = await c.env.DB.prepare(
+      `SELECT id, name, company_id AS companyid FROM project_venues WHERE id = ?${activeCompanySql(c)}`
+    )
+      .bind(id)
+      .first<Record<string, unknown>>();
+    if (!store) return c.json({ error: "Not found" }, 404);
+    rename = storeRename(
+      { companyId: Number(store.companyid), venueId: id, name: String(store.name ?? "") },
+      nextName,
+      c.get("user")?.id ?? null,
+    );
+  }
   /* company-scope: `venueCoSql` (activeCompanySql) is in the WHERE and
      `!r.meta.changes` makes a cross-company miss a 404. Flagged only because the
      checker's SQL window starts at .prepare( and cannot see a predicate
      composed above it. */
-  const r = await c.env.DB.prepare(
+  const update = c.env.DB.prepare(
     `UPDATE project_venues SET ${sets.join(", ")} WHERE id = ?${venueCoSql}`
-  )
-    .bind(...binds, id)
-    .run();
+  ).bind(...binds, id);
+  if (rename) {
+    const [, projects, warehouses] = await c.env.DB.batch([update, ...followerStatements(c.env.DB, rename)]);
+    return c.json({
+      ok: true,
+      followed: { showroomProjects: changedRows(projects), showroomWarehouses: changedRows(warehouses) },
+    });
+  }
+  const r = await update.run();
   if (!r.meta.changes) return c.json({ error: "Not found" }, 404);
   return c.json({ ok: true });
 });

@@ -5,7 +5,11 @@
 // ITS ORDERS are the ones linked to it (project_id) plus every order linked to
 // NO project that was sold at its venue (case and outer spaces ignored), in its
 // company, on or after its start date (and on or before its end date, when one
-// is set). They are read that way, never re-linked: project_id keeps meaning
+// is set). "Its venue" is also every name its store had before a rename in
+// Project Maintenance > Venues (owner 2026-12-10: the rename carries the
+// project with it, venue-rename.ts, and orders keep the name they were sold
+// under), unless another active store of the same company carries that name
+// now: then the orders under it are that store's. They are read that way, never re-linked: project_id keeps meaning
 // "the fair it was written at" to the POS board, the Venture feed, Fair Links
 // and Event Commission, and a sale written before the project existed counts
 // the day the project is added.
@@ -30,6 +34,8 @@ export type ShowroomProject = {
   id: number;
   companyId: number;
   venue: string | null;
+  /** Names its orders match: the venue, then its store's former names (owner 2026-12-10). */
+  venueNames: string[];
   startDate: string;
   endDate: string | null;
 };
@@ -42,6 +48,7 @@ const text = (v: unknown): string | null => {
   const s = typeof v === 'string' ? v.trim() : '';
   return s === '' ? null : s;
 };
+const nameKey = (name: string): string => name.trim().toLowerCase();
 
 /** The Showroom projects among `ids`, by id. One with no start date is left
  *  out: it has no first month. Throws on a failed read. */
@@ -54,12 +61,49 @@ export async function loadShowrooms(db: D1Database, ids: readonly number[], comp
        FROM projects p
       WHERE p.id IN (${unique.map(() => '?').join(', ')}) AND ${isShowroomSql('p')}${companyId != null ? ' AND p.company_id = ?' : ''}`,
   ).bind(...unique, ...(companyId != null ? [companyId] : [])).all<Record<string, unknown>>();
+  const showrooms: ShowroomProject[] = [];
   for (const r of res.results) {
     const id = Number(r.id);
     const company = Number(r.companyid);
     const startDate = ymd(r.startdate);
     if (!Number.isInteger(id) || !Number.isInteger(company) || !startDate) continue;
-    out.set(id, { id, companyId: company, venue: text(r.venue), startDate, endDate: ymd(r.enddate) });
+    const venue = text(r.venue);
+    showrooms.push({ id, companyId: company, venue, venueNames: venue ? [venue] : [], startDate, endDate: ymd(r.enddate) });
+  }
+  const former = await formerNamesOf(db, showrooms);
+  for (const s of showrooms) {
+    for (const name of s.venue ? former.get(`${s.companyId}|${nameKey(s.venue)}`) ?? [] : []) {
+      if (!s.venueNames.some((n) => nameKey(n) === nameKey(name))) s.venueNames.push(name);
+    }
+    out.set(s.id, s);
+  }
+  return out;
+}
+
+async function formerNamesOf(db: D1Database, showrooms: readonly ShowroomProject[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const withVenue = showrooms.filter((s): s is ShowroomProject & { venue: string } => s.venue != null);
+  if (withVenue.length === 0) return out;
+  const companies = [...new Set(withVenue.map((s) => s.companyId))];
+  const keys = [...new Set(withVenue.map((s) => nameKey(s.venue)))];
+  const res = await db.prepare(
+    `SELECT v.company_id AS companyid, v.name AS venue, f.name AS former
+       FROM project_venues v
+       JOIN project_venue_former_names f ON f.venue_id = v.id AND f.company_id = v.company_id
+      WHERE v.company_id IN (${companies.map(() => '?').join(', ')})
+        AND lower(trim(v.name)) IN (${keys.map(() => '?').join(', ')})
+        AND NOT EXISTS (SELECT 1 FROM project_venues o
+                         WHERE o.company_id = v.company_id AND o.active = 1 AND o.id <> v.id
+                           AND lower(trim(o.name)) = lower(trim(f.name)))
+      ORDER BY f.renamed_at DESC, f.id DESC`,
+  ).bind(...companies, ...keys).all<Record<string, unknown>>();
+  for (const r of res.results) {
+    const company = Number(r.companyid);
+    const venue = text(r.venue);
+    const name = text(r.former);
+    if (!Number.isInteger(company) || !venue || !name) continue;
+    const k = `${company}|${nameKey(venue)}`;
+    out.set(k, [...(out.get(k) ?? []), name]);
   }
   return out;
 }
@@ -67,18 +111,18 @@ export async function loadShowrooms(db: D1Database, ids: readonly number[], comp
 /** SQL over scm.mfg_sales_orders (no alias): the orders linked to no project
  *  that a showroom counts. Null for a showroom with no venue. */
 export function unlinkedAtShowroomSql(s: ShowroomProject): { sql: string; binds: Array<string | number> } | null {
-  if (!s.venue) return null;
+  if (s.venueNames.length === 0) return null;
   return {
-    sql: `(project_id IS NULL AND company_id = ? AND lower(btrim(venue)) = lower(?) AND so_date >= ?${s.endDate ? ' AND so_date <= ?' : ''})`,
-    binds: [s.companyId, s.venue, s.startDate, ...(s.endDate ? [s.endDate] : [])],
+    sql: `(project_id IS NULL AND company_id = ? AND lower(btrim(venue)) IN (${s.venueNames.map(() => 'lower(?)').join(', ')}) AND so_date >= ?${s.endDate ? ' AND so_date <= ?' : ''})`,
+    binds: [s.companyId, ...s.venueNames, s.startDate, ...(s.endDate ? [s.endDate] : [])],
   };
 }
 
-/** Whether an order was sold at a showroom's venue: case and outer spaces
- *  ignored, as `unlinkedAtShowroomSql` compares them. */
-export function atShowroomVenue(orderVenue: unknown, showroomVenue: string): boolean {
+/** Whether an order was sold under one of a showroom's names: case and outer
+ *  spaces ignored, as `unlinkedAtShowroomSql` compares them. */
+export function atShowroomVenue(orderVenue: unknown, venueNames: readonly string[]): boolean {
   const v = text(orderVenue);
-  return v != null && v.toLowerCase() === showroomVenue.trim().toLowerCase();
+  return v != null && venueNames.some((n) => nameKey(n) === v.toLowerCase());
 }
 
 /** The project an order counts under: its own link, else the showroom at its
@@ -96,7 +140,7 @@ export function projectOfOrder(
   if (text(o.venue) == null || !day) return null;
   let best: ShowroomProject | null = null;
   for (const s of showrooms) {
-    if (s.companyId !== company || s.venue == null || !atShowroomVenue(o.venue, s.venue)) continue;
+    if (s.companyId !== company || !atShowroomVenue(o.venue, s.venueNames)) continue;
     if (day < s.startDate || (s.endDate != null && day > s.endDate)) continue;
     if (!best || s.startDate > best.startDate || (s.startDate === best.startDate && s.id < best.id)) best = s;
   }

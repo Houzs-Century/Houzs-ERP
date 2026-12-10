@@ -13,7 +13,7 @@ import { api } from "../api/client";
 import { cn } from "../lib/utils";
 import { clearBrandLogoCache } from "../lib/branding";
 import { shareLinkMenuItems } from "./project-maintenance/shareLinks";
-import { VenueManagerRow } from "./project-maintenance/VenueManagerRow";
+import { VenueManagerRow, venueSavedMessage, type VenuePatchResult } from "./project-maintenance/VenueManagerRow";
 import { OrganizerManagerRow } from "./project-maintenance/OrganizerManagerRow";
 import { AddressTripleFields } from "../vendor/scm/components/AddressTripleFields";
 import { VENUE_TRIPLE_CLASSES } from "./project-maintenance/VenueManagerRow";
@@ -448,8 +448,7 @@ function VenueManager() {
 
   async function patch(id: number, body: Record<string, any>) {
     try {
-      await api.patch(`/api/projects/venues/${id}`, body);
-      toast.success("Venue saved");
+      toast.success(venueSavedMessage(await api.patch<VenuePatchResult>(`/api/projects/venues/${id}`, body)));
       q.reload();
     } catch (e: any) {
       toast.error(e?.message || "Something went wrong. Please try again.");

@@ -231,6 +231,38 @@ describe('GET /project-sales-orders/:projectId', () => {
     const fair = await (await harness(tables, DIRECTOR).request('/project-sales-orders/10', undefined, { DB: NO_SHOWROOM_DB } as unknown as Env)).json() as Body;
     expect(fair.data.map((r) => r.doc_no), 'a fair lists its linked orders only').toEqual(['HC-SO-000010']);
   });
+
+  it('and the ones written under a name its store had before a rename, each once (owner 2026-12-10)', async () => {
+    const so = (doc: string, o: Row): Row => ({
+      doc_no: doc, company_id: 1, project_id: null, status: 'CONFIRMED', ref: null, customer_so_no: null, debtor_name: 'C', phone: null,
+      salesperson_id: 'staff-a', local_total_sen: 100000, total_revenue_sen: 100000, deposit_sen: 0, fair_match: null, linked_ac_docno: null,
+      created_at: '2026-09-01T00:00:00Z', ...o,
+    });
+    const tables = {
+      ...TABLES,
+      mfg_sales_orders: [
+        ...TABLES.mfg_sales_orders!,
+        so('HC-SO-000021', { so_date: '2026-09-21', venue: 'Showroom One' }),
+        so('HC-SO-000022', { so_date: '2026-09-22', venue: 'showroom' }),
+        so('HC-SO-000023', { so_date: '2026-09-23', venue: 'Showroom One Annex' }),
+        so('HC-SO-000024', { so_date: '2026-09-24', venue: 'Showroom', company_id: 2 }),
+      ],
+    };
+    const DB = {
+      prepare: (sql: string) => ({
+        bind: (..._vals: unknown[]) => ({
+          all: async () => (/project_venue_former_names/.test(sql)
+            ? { results: [{ companyid: 1, venue: 'Showroom One', former: 'Showroom' }] }
+            : /project_event_types st/.test(sql)
+              ? { results: [{ id: 10, companyid: 1, venue: 'Showroom One', startdate: '2026-09-01', enddate: null }] }
+              : { results: [] }),
+        }),
+      }),
+    };
+    const body = await (await harness(tables, DIRECTOR).request('/project-sales-orders/10', undefined, { DB } as unknown as Env)).json() as Body;
+    expect(body.data.map((r) => r.doc_no)).toEqual(['HC-SO-000022', 'HC-SO-000021']);
+    expect(body.totals.count).toBe(2);
+  });
 });
 
 describe('projectSalesOrderTotals', () => {
