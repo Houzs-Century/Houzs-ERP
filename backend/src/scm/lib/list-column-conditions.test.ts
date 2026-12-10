@@ -59,8 +59,8 @@ describe('column conditions on every server-paged list', () => {
   });
   it('every consignment list takes its own number and date', () => {
     for (const [targets, doc, date] of [[CN_CONDITION_TARGETS, 'do_number', 'do_date'], [CO_CONDITION_TARGETS, 'doc_no', 'so_date'], [CR_CONDITION_TARGETS, 'return_number', 'return_date']] as const) {
-      expect(targets[doc]?.kind).toBe('doc');
-      expect(targets[date]?.kind).toBe('date');
+      expect(targets[doc].kind).toBe('doc');
+      expect(targets[date].kind).toBe('date');
     }
   });
 });

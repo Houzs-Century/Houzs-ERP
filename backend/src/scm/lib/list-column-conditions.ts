@@ -1,13 +1,3 @@
-/**
- * Column CONDITIONS run on the server for every server-paged list (owner
- * 2026-12-10, column filter redesign): a document number found from part of it
- * or taken from a range, a date range, and "contains" on a text column. They
- * ride the `cols` param as the grid's condition tokens (frontend
- * components/dataTableConditionFilters.ts). A condition a list does not take is
- * dropped here and stays page-local in the grid. Each condition is ANDed onto a
- * query the caller has already scoped to its company.
- */
-
 import { quote } from './so-list-branding-funnel';
 
 const MARK = '\u0001';
