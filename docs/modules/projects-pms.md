@@ -222,8 +222,11 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
   push leave it out. Create one with `backend/scripts/create-showroom-project.mjs` (plan / apply).
 - The evening sales report (one bill per line: booklet no, amount, salesperson;
   a "+ N(T)" transport or "(D)" disposal tail is kept apart) is DERIVED from the
-  project chat on every read — notes by the Owner position, Ummu or weisiang
-  (`canSaveSalesReport`, both sides), newest message winning per booklet number
+  project chat on every read — notes by the every-event tier (the Owner
+  position, Ummu, Vivian, Wei Siang, Loo Wen Wei, a Sales Director, the Finance
+  Manager) or by that event's Sales Attending and PIC; a Sales Person posts only
+  where they stand (`canSaveSalesReport`; the per-event half reaches the chat as
+  `can_save`), newest message winning per booklet number
   (`GET /api/project-sales-bills/:id`, `routes/project-sales-bills.ts`; parser
   `scm/shared/sales-report-parse.ts` mirrored to the frontend; rules in
   `routes/lib/sales-report-bills.ts`). Void = archive the note (`POST

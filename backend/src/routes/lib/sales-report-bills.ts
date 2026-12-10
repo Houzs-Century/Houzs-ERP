@@ -191,15 +191,19 @@ export type BillTotals = {
    Owner 2026-11-26: add Loo Wen Wei (wenwei4046@gmail.com) by name and open to
    the Finance Manager (position) — so finance can post/void and Mr Loo is in
    without widening the gate to every Super Admin.
-   The admin tier stays named (Owner position + three emails) and the per-event
-   attendee path still works. Mirrored in frontend/src/auth/salesAccess.ts
-   canSaveSalesReport, which only decides whether the chat shows the Save
-   button; this is the authority. Reading the saved report needs only the Sales
-   section's own gate — every attending rep sees their red number. */
+   2026-12-10: a Sales Person no longer posts on every event — only on the
+   events they stand at, as Sales Attending or as the event's PIC. Vivian
+   (vianwaiman@gmail.com) joins the named tier, for every event, like Ummu.
+   The admin tier stays named (Owner position + four emails). Mirrored in
+   frontend/src/auth/salesAccess.ts canSaveSalesReport for the named tier; the
+   per-event half reaches the chat as `can_save`. This is the authority.
+   Reading the saved report needs only the Sales section's own gate — every
+   attending rep sees their red number. */
 const SAVE_EMAILS = new Set([
   "weisiang329@gmail.com",
   "ummuaimanlm@gmail.com",
   "wenwei4046@gmail.com",
+  "vianwaiman@gmail.com",
 ]);
 
 export function canSaveSalesReport(
@@ -217,14 +221,13 @@ export function canSaveSalesReport(
   // Named admin tier: the Owner position + Weisiang + Ummu (owner 2026-10-14).
   if (position === "owner") return true;
   if (SAVE_EMAILS.has(email)) return true;
-  // Open Sales tiers (owner 2026-11-09): any Sales Director (position) and any
-  // Sales Person (role) may post. Position AND role are both checked because the
-  // ERP writes a Sales Director either way — role on some seats, position on
-  // others — and "Sales Person" is the role name every sales-floor seat holds.
+  // Any Sales Director (owner 2026-11-09). Position AND role are both checked
+  // because the ERP writes a Sales Director either way — role on some seats,
+  // position on others.
   if (position === "sales director" || role === "sales director") return true;
-  if (role === "sales person") return true;
   // Finance Manager (owner 2026-11-26) — finance posts/voids the chat report.
   if (position === "finance manager") return true;
+  // Everyone else, a Sales Person included: only on an event they stand at.
   if (attendeeEmails && email && attendeeEmails.has(email)) return true;
   return false;
 }
@@ -243,6 +246,32 @@ export function isSalesReportNote(note: string | null | undefined): boolean {
   const parsed = parseSalesReport(note ?? null);
   return parsed.bills.length > 0 || summaryTotalOf(parsed) != null;
 }
+
+/** The people who stand at each event — its Sales Attending and its PIC — one
+ *  row per (project_id, email), emails lowercased: the per-event set
+ *  canSaveSalesReport takes. `where` is the caller's predicate on `p`, written
+ *  TWICE into the statement, so its binds are passed twice. */
+export function eventPeopleEmailsSql(where: string): string {
+  return `SELECT psa.project_id AS project_id, LOWER(TRIM(u.email)) AS email
+         FROM project_sales_attendees psa
+         JOIN projects p ON p.id = psa.project_id
+         JOIN sales_reps sr ON sr.id = psa.sales_rep_id
+         JOIN users u ON u.id = sr.user_id
+        WHERE u.email IS NOT NULL AND u.email <> '' AND ${where}
+       UNION
+       SELECT p.id AS project_id, LOWER(TRIM(u.email)) AS email
+         FROM projects p
+         JOIN users u ON u.id = p.pic_id
+        WHERE u.email IS NOT NULL AND u.email <> '' AND ${where}`;
+}
+
+/* ── bill ↔ order ──────────────────────────────────────────────────────────
+   The key is the booklet number. A new order carries it in Ref No.
+   (customer_so_no, typed by the rep); an order migrated from AutoCount in
+   `ref`, sometimes two to a field ("HC13503 + ZNT6191"). Both are read as
+   tokens, so "HC13263 share with yuny" still matches HC13263 and HC1326 never
+   does. Cancelled orders are not offered to this index — the route filters
+   them out — because a cancelled order is not an opened bill. */
 
 export function indexOrdersByToken(orders: readonly OrderRow[]): Map<string, OrderRow[]> {
   const index = new Map<string, OrderRow[]>();
