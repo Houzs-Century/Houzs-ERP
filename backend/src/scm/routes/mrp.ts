@@ -90,7 +90,7 @@ import {
 } from '../lib/ship-commitment';
 import { collectBatchClaims, openBucketStock, drawBucketStock } from '../lib/batch-claimed-stock';
 import { loadSofaBatchStock } from '../lib/sofa-set-coverage';
-import { planSofaSets, type SofaPlan, type SofaSetLine, type SofaSetPoSupply } from '../lib/sofa-set-plan';
+import { planSofaSets, type SofaPlan, type SofaReceivedFor, type SofaSetLine, type SofaSetPoSupply } from '../lib/sofa-set-plan';
 import { WH_NONE, composite, loadCommittedShipments } from '../lib/committed-shipments';
 import { paginateAll, chunkIn, type PagedResult } from '../lib/paginate-all';
 import { isDocumentHeld } from '../lib/document-hold';
@@ -283,6 +283,7 @@ type SofaSet = {
   poSupplierId: string | null;
   poSupplierName: string | null;
   batchNo: string | null;
+  stockVariantKey: string | null;
   suppliers: Array<{ supplierId: string; code: string; name: string; isMain: boolean }>;
 };
 
@@ -338,6 +339,35 @@ async function loadDeadSoLinks(
     for (const l of data) known.set(String(l.id), l);
   }
   return new Set([...linked].filter((id) => isDeadSoLine(known.get(id))));
+}
+
+async function loadSofaReceivedFor(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client computeMrp takes
+  sb: any,
+  scoped: <Q>(q: Q) => Q,
+  soItemIds: string[],
+): Promise<SofaReceivedFor> {
+  const out = new Map<string, { qty: number; poNumber: string }>();
+  if (soItemIds.length === 0) return out;
+  const { data, error } = await chunkIn<{ so_item_id: string; received_qty: number | null; po: { po_number: string } | null }>(
+    [...new Set(soItemIds)],
+    (batch, from, to) => scoped(sb
+      .from('purchase_order_items')
+      .select('so_item_id, received_qty, po:purchase_orders!inner ( po_number )')
+      .in('so_item_id', batch))
+      .gt('received_qty', 0)
+      .order('id')
+      .range(from, to),
+  );
+  if (error) throw new Error(`mrp_load_failed: ${error.message}`);
+  for (const r of data) {
+    const got = Number(r.received_qty ?? 0);
+    if (got <= 0) continue;
+    const id = String(r.so_item_id);
+    const cur = out.get(id);
+    out.set(id, { qty: (cur?.qty ?? 0) + got, poNumber: cur?.poNumber ?? r.po?.po_number ?? '' });
+  }
+  return out;
 }
 
 function byDateAsc(a: string | null, b: string | null): number {
@@ -1271,7 +1301,7 @@ export async function computeMrp(
           if (front.qtyLeft <= 0) queue.shift();
         }
         const bound = bindByLine.get(d.id);
-        sofaPlanByLine.set(d.id, { fromStock, need, poNumber, poEta, poSupplierId, batchNo: bound && bound.qtyReady > 0 ? bound.batchNo : poNumber });
+        sofaPlanByLine.set(d.id, { fromStock, need, poNumber, poEta, poSupplierId, batchNo: bound && bound.qtyReady > 0 ? bound.batchNo : poNumber, stockVariantKey: null });
       }
     }
   } else if (sofaByKey.size > 0) {
@@ -1297,7 +1327,8 @@ export async function computeMrp(
       const own = poByKey.get(k);
       if (own && own.length > 0) poByBucket.set(k, own.map((p) => ({ ...p })));
     }
-    for (const [id, plan] of planSofaSets(setLines, lots, poByBucket, poRaisedFor)) sofaPlanByLine.set(id, plan);
+    const receivedFor = await loadSofaReceivedFor(sb, scoped, setLines.map((l) => l.soItemId));
+    for (const [id, plan] of planSofaSets(setLines, lots, poByBucket, poRaisedFor, receivedFor)) sofaPlanByLine.set(id, plan);
   }
 
   for (const [, bucket] of sofaByKey.entries()) {
@@ -1314,7 +1345,7 @@ export async function computeMrp(
       const prod = prodByCode.get(d.item_code);
       const setDelivery = deliveryOf(d);
       const plan = sofaPlanByLine.get(d.id)
-        ?? { fromStock: 0, need: eff, poNumber: null, poEta: null, poSupplierId: null, batchNo: null };
+        ?? { fromStock: 0, need: eff, poNumber: null, poEta: null, poSupplierId: null, batchNo: null, stockVariantKey: null };
       const need = plan.need;
       const ordered = eff - need;
 
@@ -1354,6 +1385,7 @@ export async function computeMrp(
         poSupplierId: plan.poSupplierId,
         poSupplierName: plan.poSupplierId ? (supplierNameById.get(plan.poSupplierId) ?? null) : null,
         batchNo: plan.batchNo,
+        stockVariantKey: plan.stockVariantKey,
         suppliers: suppliersByCode.get(d.item_code) ?? [],
       });
     }
@@ -1467,7 +1499,7 @@ export function mrpStockAssignment(result: MrpResult): Map<string, MrpStockAssig
     }
   }
   for (const s of result.sofaSets) {
-    add(s.warehouseId, s.itemCode, s.variantKey, s.stockQty, s.soDocNo, s.deliveryDate);
+    add(s.warehouseId, s.itemCode, s.stockVariantKey ?? s.variantKey, s.stockQty, s.soDocNo, s.deliveryDate);
   }
   for (const bucket of map.values()) {
     bucket.claims.sort((a, b) => {

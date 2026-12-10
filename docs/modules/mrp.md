@@ -52,6 +52,11 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   (BUG-65: 2990-PO-2607-018, raised for the cancelled 2990-SO-2607-024,
   blocked Proceed PO on 2990-SO-2610-005);
   else every module is `shortage` and the whole set is ordered on one PO.
+  Before the PO arms, a set no received batch covers whole stands line by
+  line on what the PO raised for that line has received (the 2990
+  allocator's `dedicatedReady` fallback, any lot variant): the line is
+  `stock` and draws that PO's lots, so `/inventory` reservations show them
+  held for it (2990-SO-2609-030, amended to a new colour after receipt).
   Sets the allocator locked (`allocated_batch_no` on every line, batch
   still covering) keep their batch first. Unbatched on-hand never covers a
   sofa set — the same rule the stored allocator applies. Company-1 sofa sets

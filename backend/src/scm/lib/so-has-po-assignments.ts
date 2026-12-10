@@ -20,7 +20,19 @@ import { resolvePoSoCoveragePerSkuForPos, type SkuOrigin } from '../routes/po-so
 import type { soHasPoRefusal, SoLinePoHit } from './so-line-po-duplicate';
 
 type Refusal = NonNullable<ReturnType<typeof soHasPoRefusal>>;
-export type AssignedHit = SoLinePoHit & { assignedTo: string[] | null; coversThisSo: boolean | null };
+export type AssignedHit = SoLinePoHit & { assignedTo: string[] | null; coversThisSo: boolean | null; orderedQty: number | null; receivedQty: number | null };
+
+type ReceiptRow = { so_item_id: string; purchase_order_id: string; qty: number | null; received_qty: number | null };
+
+/** Pure: what the line's PO lines on one PO ordered and received, summed. */
+export function receiptOf(rows: readonly ReceiptRow[], poId: string | undefined, soItemId: string): { orderedQty: number | null; receivedQty: number | null } {
+  const mine = rows.filter((r) => r.purchase_order_id === poId && r.so_item_id === soItemId);
+  if (!poId || mine.length === 0) return { orderedQty: null, receivedQty: null };
+  return {
+    orderedQty: mine.reduce((s, r) => s + Number(r.qty ?? 0), 0),
+    receivedQty: mine.reduce((s, r) => s + Number(r.received_qty ?? 0), 0),
+  };
+}
 
 /** Pure: the SOs a PO's SKU is assigned to, and whether one of them is the line's own SO. */
 export function assignmentOf(origins: readonly SkuOrigin[] | undefined, hit: SoLinePoHit): { assignedTo: string[]; coversThisSo: boolean } {
@@ -39,7 +51,7 @@ export async function withMrpAssignments(
 ): Promise<Refusal & { lines: AssignedHit[]; assignmentError: string | null }> {
   const unread = (why: string) => ({
     ...refusal,
-    lines: refusal.lines.map((l) => ({ ...l, assignedTo: null, coversThisSo: null })),
+    lines: refusal.lines.map((l) => ({ ...l, assignedTo: null, coversThisSo: null, orderedQty: null, receivedQty: null })),
     assignmentError: why,
   });
   try {
@@ -49,12 +61,18 @@ export async function withMrpAssignments(
       .eq('company_id', companyId).in('po_number', refusal.poNumbers);
     if (error) return unread(error.message);
     const idByNo = new Map(((data ?? []) as Array<{ id: string; po_number: string }>).map((r) => [r.po_number, r.id]));
+    const { data: receiptRows, error: receiptError } = await sb.from('purchase_order_items')
+      .select('so_item_id, purchase_order_id, qty, received_qty')
+      .eq('company_id', companyId)
+      .in('purchase_order_id', [...idByNo.values()])
+      .in('so_item_id', [...new Set(refusal.lines.map((l) => l.soItemId))]);
+    if (receiptError) return unread(receiptError.message);
     const perSku = await resolvePoSoCoveragePerSkuForPos(sb, c, [...idByNo.values()], null);
     return {
       ...refusal,
       lines: refusal.lines.map((l) => {
         const id = idByNo.get(l.poNumber);
-        return { ...l, ...assignmentOf(id ? perSku.get(id) : undefined, l) };
+        return { ...l, ...assignmentOf(id ? perSku.get(id) : undefined, l), ...receiptOf((receiptRows ?? []) as ReceiptRow[], id, l.soItemId) };
       }),
       assignmentError: null,
     };
