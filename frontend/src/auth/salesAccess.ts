@@ -113,16 +113,19 @@ export function canSeeSoloOrganizer(user: AuthUser | null | undefined): boolean 
  * Peter + per-event Sales Attendees. Owner 2026-11-09: open to every Sales
  * Director (position) and every Sales Person (role), so the sales floor can
  * post without being named one by one. Owner 2026-11-26: add Loo Wen Wei
- * (wenwei4046@gmail.com) by name and the Finance Manager (position). The
- * frontend check sees the global tier only — a per-event attendee's UI gate
- * comes from the backend's `can_save` flag on the project-sales-bills payload,
- * which already resolves the per-event context. Backend
+ * (wenwei4046@gmail.com) by name and the Finance Manager (position).
+ * 2026-12-10: a Sales Person posts only on the events they stand at (Sales
+ * Attending or PIC), and Vivian joins the named tier. The
+ * frontend check sees the every-event tier only — the per-event half (Sales
+ * Attending, PIC) comes from the backend's `can_save` flag on the
+ * project-sales-bills payload, which the chat reads. Backend
  * (routes/lib/sales-report-bills.ts canSaveSalesReport) is the authority.
  */
 const SAVE_EMAILS = new Set([
   "weisiang329@gmail.com",
   "ummuaimanlm@gmail.com",
   "wenwei4046@gmail.com",
+  "vianwaiman@gmail.com",
 ]);
 
 export function canSaveSalesReport(user: AuthUser | null | undefined): boolean {
@@ -135,7 +138,6 @@ export function canSaveSalesReport(user: AuthUser | null | undefined): boolean {
   if (position === "owner") return true;
   if (SAVE_EMAILS.has(email)) return true;
   if (position === "sales director" || role === "sales director") return true;
-  if (role === "sales person") return true;
   // Finance Manager (owner 2026-11-26) — finance posts/voids the chat report.
   if (position === "finance manager") return true;
   return false;

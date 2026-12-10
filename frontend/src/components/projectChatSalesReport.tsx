@@ -1,7 +1,7 @@
 /* The sales report a project's chat carries, as the chat shows and drives it
- * (owner 2026-10-14; owner 2026-11-09 widened the gate). For every poster
- * canSaveSalesReport admits — the Owner, Ummu, Wei Siang, any Sales Director,
- * any Sales Person, and anyone attending this event (auth/salesAccess.ts):
+ * (owner 2026-10-14). For the people who report — the every-event tier
+ * (auth/salesAccess.ts canSaveSalesReport) and this event's Sales Attending
+ * and PIC (the server's can_save):
  *
  *   · a message that reads as a bill list counts at once — the server derives
  *     the event's bills from the chat (routes/project-sales-bills.ts), so the
@@ -22,7 +22,7 @@ import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { canSaveSalesReport, canWriteProjectFinance } from "../auth/salesAccess";
 import { useDialog } from "../hooks/useDialog";
-import { useInvalidateProjectSalesBills, useProjectSalesBills } from "../hooks/useProjectSalesBills";
+import { useCanViewProjectSales, useInvalidateProjectSalesBills, useProjectSalesBills } from "../hooks/useProjectSalesBills";
 import type { useToast } from "../hooks/useToast";
 import { fmtRmSen, normalizeProjectSalesBills } from "../lib/projectSalesBills";
 import { cn } from "../lib/utils";
@@ -48,9 +48,11 @@ export function useChatSalesReport({
 }): ChatSalesReport {
   const { user: me, can } = useAuth();
   const dialog = useDialog();
-  const canReport = canSaveSalesReport(me);
+  const everyEvent = canSaveSalesReport(me);
+  const { canViewSales } = useCanViewProjectSales();
+  const billsQ = useProjectSalesBills(projectId, everyEvent || canViewSales);
+  const canReport = everyEvent || billsQ.data?.can_save === true;
   const canSetTotal = canReport && canWriteProjectFinance(me, can);
-  const billsQ = useProjectSalesBills(projectId, canReport);
   const invalidate = useInvalidateProjectSalesBills();
   const counted = useMemo(() => new Set(billsQ.data?.report_activity_ids ?? []), [billsQ.data]);
   const [busyId, setBusyId] = useState<number | null>(null);
