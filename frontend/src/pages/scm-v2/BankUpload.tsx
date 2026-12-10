@@ -5,13 +5,15 @@
 // the browser with pdf.js (docs/bugs/0869); the Year and month for a file whose
 // dates carry no year or a quiet month's statement; the setup warnings; and the
 // result said as the design's piles. Every rule is the server's; this reads the
-// file and repeats what the server said, refusals verbatim (§2.14).
+// file and repeats what the server said, refusals verbatim (§2.14). A file
+// whose days the other kind of file already covers comes back as a list of
+// what it would add (owner 2026-12-10); only a second press adds them.
 // ----------------------------------------------------------------------------
 
 import { useState } from 'react';
 import { AlertTriangle, Check, FileText, Info, Upload, X } from 'lucide-react';
 import { ResizableDetailDrawer } from '../../components/ResizableDetailDrawer';
-import { useBankSetup, useUploadBankStatement } from './bank-queries';
+import { useBankSetup, useUploadBankStatement, type BankFillOffer } from './bank-queries';
 import { fmt, refusalText } from './settlement-ui';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import drawer from './finance/FinanceTasks.module.css';
@@ -29,6 +31,15 @@ const readAs = (f: File, as: 'bytes' | 'text'): Promise<ArrayBuffer | string> =>
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+const fillOfferOf = (err: unknown): BankFillOffer | null => {
+  const e = err as { status?: unknown; body?: unknown } | null;
+  if (e?.status !== 409 || typeof e.body !== 'string') return null;
+  try {
+    const b = JSON.parse(e.body) as { error?: unknown; fill?: BankFillOffer };
+    return b.error === 'mixed_sources' && b.fill && Array.isArray(b.fill.add) ? b.fill : null;
+  } catch { return null; }
+};
+
 type Read = {
   name: string; text: string; notes: string[];
   piles: { matched: number; decide: number; already: number; reversed: number };
@@ -45,11 +56,13 @@ export function BankUploadDrawer({ account, onClose }: { account: string | null;
   const [statementMonth, setStatementMonth] = useState('');
   const [read, setRead] = useState<Read | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  const [offer, setOffer] = useState<BankFillOffer | null>(null);
   const [done, setDone] = useState<BankUploaded | null>(null);
   const [dragging, setDragging] = useState(false);
 
   const take = (f: File | undefined) => {
     setRefused(null);
+    setOffer(null);
     if (!f) { setFile(null); return; }
     if (/\.pdf$/i.test(f.name)) {
       void readAs(f, 'bytes')
@@ -66,11 +79,12 @@ export function BankUploadDrawer({ account, onClose }: { account: string | null;
       .catch((err: unknown) => { setFile(null); setRefused(refusalText(err, 'The file could not be read.')); });
   };
 
-  const send = () => {
+  const send = (fill: boolean) => {
     if (!accountCode || !file) return;
     setRefused(null);
-    upload.mutate({ accountCode, fileName: file.name, content: file.content, format: file.format, statementMonth: statementMonth || null }, {
+    upload.mutate({ accountCode, fileName: file.name, content: file.content, format: file.format, statementMonth: statementMonth || null, ...(fill ? { fill: true } : {}) }, {
       onSuccess: (r) => {
+        setOffer(null);
         const notes = [
           ...(r.joinedPairs > 0 ? [`${plural(r.joinedPairs, 'credit')} had their charge taken back separately and were joined`] : []),
           ...(r.skippedLines > 0 ? [`${plural(r.skippedLines, 'row')} carried no transaction`] : []),
@@ -88,7 +102,11 @@ export function BankUploadDrawer({ account, onClose }: { account: string | null;
         setDone({ accountCode, statementId: r.statementId, month: r.periodFrom.slice(0, 7) });
         setFile(null);
       },
-      onError: (err) => setRefused(refusalText(err, 'The statement could not be read.')),
+      onError: (err) => {
+        const listed = fill ? null : fillOfferOf(err);
+        setOffer(listed);
+        if (!listed) setRefused(refusalText(err, 'The statement could not be read.'));
+      },
     });
   };
 
@@ -112,7 +130,7 @@ export function BankUploadDrawer({ account, onClose }: { account: string | null;
           <div className={drawer.field}>
             <span className={drawer.fieldLabel}>Bank account</span>
             {account && chosen ? <span className={styles.fixed}>{bank} · {chosen.account_code}{chosen.account_no ? ` · ${chosen.account_no}` : ''}</span> : (
-              <select className={drawer.input} value={accountCode} aria-label="Bank account" onChange={(e) => { setAccountCode(e.target.value); setRefused(null); }}>
+              <select className={drawer.input} value={accountCode} aria-label="Bank account" onChange={(e) => { setAccountCode(e.target.value); setRefused(null); setOffer(null); }}>
                 <option value="">Which bank account?</option>
                 {accounts.filter((a) => a.is_active).map((a) => (
                   <option key={a.account_code} value={a.account_code}>{a.bank_code} · {a.account_code}{a.account_no ? ` · ${a.account_no}` : ''}</option>
@@ -133,7 +151,8 @@ export function BankUploadDrawer({ account, onClose }: { account: string | null;
             <span className={styles.hint}>
               For a file whose dates carry no year, or one with no transactions at all (a quiet month&apos;s statement is filed
               under the month chosen here). For a file that prints full dates, naming the month says it covers that whole
-              month; each movement still belongs to the month of its own date. One source per month: the PDF or the CSV, never both.
+              month; each movement still belongs to the month of its own date. The bank&apos;s month-end PDF can follow its CSV export
+              (or the other way round): what is in already stays, and you see the list of what is missing before it is added.
             </span>
           </label>
 
@@ -155,6 +174,7 @@ export function BankUploadDrawer({ account, onClose }: { account: string | null;
           {refused && (
             <div className={styles.refused}><AlertTriangle size={14} /><div>{refused}</div></div>
           )}
+          {offer && <FillList offer={offer} />}
           {read && (
             <>
               <div className={styles.read}>
@@ -182,8 +202,11 @@ export function BankUploadDrawer({ account, onClose }: { account: string | null;
             ) : (
               <>
                 <button type="button" className={drawer.btnSecondary} onClick={close}>Cancel</button>
-                <button type="button" className={styles.solid} disabled={!accountCode || !file || upload.isPending} onClick={send}>
-                  <Upload size={14} /> {upload.isPending ? 'Reading…' : 'Upload & match'}
+                <button type="button" className={styles.solid} disabled={!accountCode || !file || upload.isPending} onClick={() => send(offer != null)}>
+                  <Upload size={14} /> {upload.isPending
+                    ? 'Reading…'
+                    : offer == null ? 'Upload & match'
+                      : offer.add.length === 0 ? 'File it, nothing to add' : `Add ${plural(offer.add.length, 'movement')}`}
                 </button>
               </>
             )}
@@ -191,6 +214,34 @@ export function BankUploadDrawer({ account, onClose }: { account: string | null;
         </div>
       </div>
     </ResizableDetailDrawer>
+  );
+}
+
+function FillList({ offer }: { offer: BankFillOffer }) {
+  const many = offer.files.length > 1;
+  const other = offer.kind === 'PDF' ? (many ? 'CSV exports' : 'a CSV export') : (many ? 'statement PDFs' : 'a statement PDF');
+  const n = offer.add.length;
+  return (
+    <div className={styles.offer} role="region" aria-label="Already covered by another file">
+      <div><b>{offer.files.join(', ')}</b> already {offer.files.length === 1 ? 'covers' : 'cover'} these days from {other}.</div>
+      <div>
+        {offer.alreadyIn} of this file&apos;s {plural(offer.movements, 'movement')} {offer.alreadyIn === 1 ? 'is' : 'are'} in already and stay as they are.{' '}
+        {n === 0 ? 'Nothing is missing.' : `${n === 1 ? 'This one is' : `These ${n} are`} not, and only ${n === 1 ? 'it is' : 'they are'} added:`}
+      </div>
+      {n > 0 && (
+        <ul className={styles.offerList}>
+          {offer.add.map((m, i) => <li key={`${m.bookedOn}-${i}`}>{fmtDate(m.bookedOn)} · {fmt(m.amountSen)} · {m.description}</li>)}
+        </ul>
+      )}
+      {offer.onlyOnOther.length > 0 && (
+        <>
+          <div className={styles.hint}>On {offer.files.length === 1 ? 'that file' : 'those files'} but not on this one. Check {offer.onlyOnOther.length === 1 ? 'it' : 'them'} against the bank:</div>
+          <ul className={styles.offerList}>
+            {offer.onlyOnOther.map((m, i) => <li key={`${m.bookedOn}-${i}`}>{fmtDate(m.bookedOn)} · {fmt(m.amountSen)} · {m.description}</li>)}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
 
