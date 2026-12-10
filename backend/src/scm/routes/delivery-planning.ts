@@ -122,6 +122,7 @@ import { formatCaseAddress } from '../shared/assr-case-address';
 import { fillDpRowsPostcode } from '../lib/postcode-from-address';
 import { boardSourceOf, loadBoardHead, kickOffRestBoardReads, loadBoardMaps, scheduleBoardShadow } from '../lib/delivery-board-source';
 import { projectBoardAddress } from '../lib/project-venue-join';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 export const deliveryPlanning = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryPlanning.use('*', supabaseAuth);
@@ -364,7 +365,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
 
       const caseRef = String(a.ref_no ?? '').trim();
       const soRefBackfill = (/[A-Za-z0-9]/.test(caseRef) ? caseRef : '')
-        || String(a.so_ref_src ?? '').trim() || String(a.so_custso_src ?? '').trim() || null;
+        || salesOrderRefOf({ ref: a.so_ref_src, customer_so_no: a.so_custso_src }) || null;
       const doNos = orderDoNumbers(a);
       const relatedDoNos = doNos.length ? doNos : null;
 

@@ -16,7 +16,7 @@ import {
 } from '../../vendor/scm/lib/reports-queries';
 import { useAuth } from '../../auth/AuthContext';
 import styles from './SalesOrderDetailListing.module.css';
-import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { soExemptionExpiryOf } from '../../lib/so-exemption-expiry';
 import { soListStatusWord } from '../../vendor/scm/lib/so-line-export-columns';
 import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
@@ -96,8 +96,8 @@ const buildColumns = (canFinance: boolean): GridColumn<SoDetailListingRow>[] => 
     },
  {
       key: 'reference', label: 'Ref No.', width: 150, sortable: true,
-      accessor: (r) => customerRefOf(r) || '—',
-      searchValue: (r) => customerRefOf(r),
+      accessor: (r) => salesOrderRefOf(r) || '—',
+      searchValue: (r) => salesOrderRefOf(r),
     },
  {
       key: 'so_date', label: 'Date', width: 110, sortable: true,

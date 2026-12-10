@@ -18,6 +18,7 @@ import { soStreetTail, soTownLines } from "../services/autocount-address-fit";
 import { summariseReadiness } from "../scm/lib/so-readiness";
 import { SO_DELIVERED_OR_BEYOND } from "../scm/shared/so-deliverable-states";
 import { canonicalizeMyState, isCanonicalMyState } from "../scm/lib/canonical-state";
+import { salesOrderRefOf } from "../../../shared/src/lib/customer-ref";
 
 /** One head row, as the feed SQL below returns it. Every date is `::text`
  *  because postgres.js leaves `date` columns as strings but turns
@@ -596,7 +597,7 @@ export function toSheetRecord(row: FeedHeadRow, lines: ReadonlyArray<FeedLineRow
     ErpDocNo: row.doc_no,
     TransferTo: blankToNull(row.do_numbers),
     DocDate: row.so_date,
-    Ref: blankToNull(row.ref) ?? blankToNull(row.customer_so_no),
+    Ref: salesOrderRefOf(row) || null,
     SOUDF_BRANDING: blankToNull(row.branding),
     DebtorName: blankToNull(row.debtor_name),
     Phone1: blankToNull(row.phone),
