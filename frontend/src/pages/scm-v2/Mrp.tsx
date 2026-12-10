@@ -51,6 +51,7 @@ import { sortByText } from '../../vendor/scm/lib/sort-options';
 import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/Layout';
 import styles from './Mrp.module.css';
+import { MrpStockSourceTip } from './MrpStockSourceTip';
 import { useMrpTransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
 import { qtyLeftToOrder } from '../../vendor/shared/mrp-transfer-cover';
 import {
@@ -717,7 +718,19 @@ export const Mrp = () => {
       },
     },
     { key: 'qtyNeeded', label: 'Qty Needed', width: '120px', align: 'center', className: styles.num, getValue: (g) => g.qtyNeeded, render: (g) => fmtQty(g.qtyNeeded) },
-    { key: 'stock', label: 'Stock', width: '110px', align: 'center', className: styles.num, getValue: (g) => g.stock, render: (g) => fmtQty(g.stock) },
+    { key: 'stock', label: 'Stock', width: '110px', align: 'center', className: styles.num, getValue: (g) => g.stock, render: (g) => (g.stock > 0
+      ? (
+        <MrpStockSourceTip
+          itemCodes={[...new Set(g.variants.map((v) => v.itemCode))]}
+          warehouseId={g.warehouseId}
+          soDocNos={new Set(g.variants.flatMap((v) => v.lines.map((l) => l.soDocNo)))}
+          soDocNo={null}
+          label={`Orders the ${g.itemCode} stock goes to`}
+        >
+          {fmtQty(g.stock)}
+        </MrpStockSourceTip>
+      )
+      : fmtQty(g.stock)) },
     { key: 'poOutstanding', label: 'PO Outstanding', width: '150px', align: 'center', className: styles.num, getValue: (g) => g.poOutstanding, render: (g) => g.poOutstanding || '—' },
     {
       key: 'shortage', label: 'Shortage', width: '120px', align: 'center', className: styles.num,
