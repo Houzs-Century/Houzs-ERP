@@ -102,21 +102,44 @@ async function need<T>(what: string, p: Promise<{ data: T[] | null; error: { mes
 
 const myDate = (iso: string): string => new Date(Date.parse(iso) + 8 * 3_600_000).toISOString().slice(0, 10);
 
+export type StopTaps = Stamps & { timeRange: string | null };
+
+async function loadStopTaps(sb: SupabaseClient, refs: readonly string[], withWindow: boolean): Promise<Map<string, StopTaps>> {
+  type Row = { id: string; so_doc_no: string; status: string | null; time_range?: string | null; departure_at: string | null; arrival_at: string | null; delivered_at: string | null };
+  const cols = `id, so_doc_no, status, departure_at, arrival_at, delivered_at${withWindow ? ', time_range' : ''}`;
+  const dos = await need('dos', chunkIn<Row>([...refs], (b, lo, hi) =>
+    sb.from('delivery_orders').select<string, Row>(cols).in('so_doc_no', b).order('id').range(lo, hi)));
+  const taps = new Map<string, StopTaps>();
+  for (const d of dos) {
+    const st = (d.status ?? '').toUpperCase();
+    if (st === 'DRAFT' || st === 'CANCELLED') continue;
+    if (!d.departure_at && !d.arrival_at && !d.delivered_at && taps.has(d.so_doc_no)) continue;
+    taps.set(d.so_doc_no, { departedAt: d.departure_at, arrivedAt: d.arrival_at, deliveredAt: d.delivered_at, timeRange: d.time_range ?? null });
+  }
+  return taps;
+}
+
+export type DayStop = StopTaps & { ref: string; googleS: number };
+
+/** One lorry-day's stops in run order with Google's leg into each and the crew's taps, for the
+ *  Plan vs actual card. Read only when the card opens. */
+export async function loadDayStops(sb: SupabaseClient, lorryId: string, date: string): Promise<DayStop[]> {
+  const { data: run, error } = await sb.from('lorry_day_routes').select('legs').eq('lorry_id', lorryId).eq('route_date', date)
+    .order('computed_at', { ascending: false }).limit(1).maybeSingle<{ legs: Leg[] | null }>();
+  if (error) throw new Error(`run: ${error.message}`);
+  const legs = (run?.legs ?? []).filter((l): l is Leg & { ref: string } => !!l.ref);
+  const taps = await loadStopTaps(sb, legs.map((l) => l.ref), true);
+  const none: StopTaps = { departedAt: null, arrivedAt: null, deliveredAt: null, timeRange: null };
+  return legs.map((l) => ({ ref: l.ref, googleS: l.durationS, ...(taps.get(l.ref) ?? none) }));
+}
+
 export async function loadDayStats(sb: SupabaseClient, from: string, to: string): Promise<{ days: DayStat[]; onSite: OnSiteRow[] }> {
   const runs = await need('runs', paginateAll<{ lorry_id: string; route_date: string; distance_m: number; duration_s: number; legs: Leg[] | null }>((lo, hi) =>
     sb.from('lorry_day_routes').select('lorry_id, route_date, distance_m, duration_s, legs')
       .gte('route_date', from).lte('route_date', to).order('route_date').order('lorry_id').range(lo, hi)));
   const refs = [...new Set(runs.flatMap((r) => (r.legs ?? []).map((l) => l.ref).filter((x): x is string => !!x)))];
 
-  const dos = await need('dos', chunkIn<{ id: string; so_doc_no: string; status: string | null; departure_at: string | null; arrival_at: string | null; delivered_at: string | null }>(refs, (b, lo, hi) =>
-    sb.from('delivery_orders').select('id, so_doc_no, status, departure_at, arrival_at, delivered_at').in('so_doc_no', b).order('id').range(lo, hi)));
-  const stamps = new Map<string, Stamps>();
-  for (const d of dos) {
-    const st = (d.status ?? '').toUpperCase();
-    if (st === 'DRAFT' || st === 'CANCELLED') continue;
-    if (!d.departure_at && !d.arrival_at && !d.delivered_at && stamps.has(d.so_doc_no)) continue;
-    stamps.set(d.so_doc_no, { departedAt: d.departure_at, arrivedAt: d.arrival_at, deliveredAt: d.delivered_at });
-  }
+  const stamps = await loadStopTaps(sb, refs, false);
   const sos = await need('sos', chunkIn<{ doc_no: string; building_type: string | null }>(refs, (b, lo, hi) =>
     sb.from('mfg_sales_orders').select('doc_no, building_type').in('doc_no', b).order('doc_no').range(lo, hi)));
   const buildingOf = new Map<string, string | null>();
