@@ -55,8 +55,9 @@ import { PageHeader } from '../../components/Layout';
 import styles from './Mrp.module.css';
 import { useMrpTransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
 import { qtyLeftToOrder } from '../../vendor/shared/mrp-transfer-cover';
+import { todayMY } from '../../vendor/shared/format';
 import {
-  NO_PICKS, coverBySoItem, hiddenDisplayAdvice, lineAdviceBySoItem, moveKey, skuAdvice, sofaAdvice, sofaSuggestionsFor, suggestionForSku, transferSummary, warehouseOnlyTransfers, type TransferPicks,
+  NO_PICKS, coverBySoItem, hiddenDisplayAdvice, lineAdviceBySoItem, moveKey, skuAdvice, sofaAdvice, sofaSuggestionsFor, suggestionForSku, transferSummary, warehouseOnlyTransfers, withoutRowPicks, type TransferPicks,
 } from './mrp-transfer';
 import { SkuTransferPanel, SofaTransferPanel, TransferAdviceChips, TransferCell } from './MrpTransferPanel';
 import { MrpTransferDialog } from './MrpTransferDialog';
@@ -795,7 +796,7 @@ export const Mrp = () => {
     }
     return g.variants.flatMap((v) => suggestionForSku(transfers, v) ?? [])
       .filter((s) => s.sources.length > 0)
-      .map((s) => ({ key: `transfer|${s.id}`, cells: {}, caption: <SkuTransferPanel s={s} picks={transferPicks} onMove={setMove} /> }));
+      .map((s) => ({ key: `transfer|${s.id}`, cells: {}, caption: <SkuTransferPanel s={s} picks={transferPicks} today={todayMY()} onMove={setMove} onKeep={() => setShowTransfer(true)} onOrderPo={(row) => setTransferPicks((p) => withoutRowPicks(p, row))} /> }));
   };
 
   const modelExpandedIds = forceOpen
