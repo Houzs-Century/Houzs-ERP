@@ -32,8 +32,7 @@ describe('MRP stock sources', () => {
   it('the stock chip names warehouse, origin, rack, qty and the draft DO holding it', () => {
     const lots = [lot({ origin_doc_type: 'GRN', origin_doc_no: 'HC-GRN-1', source_po_no: 'HC-PO-1', racks: ['A1'],
       mrp_assigned_to: [{ doc_no: 'SO-1', delivery_date: null, qty: 1, draft_do_nos: ['HC-DO-7'] }] })];
-    const [s] = lineStockSources(lots, 'SO-1');
-    expect(s && lineStockSourceText(s)).toBe('1 · KL WAREHOUSE · HC-GRN-1 · HC-PO-1 · rack A1 · held by draft HC-DO-7');
+    expect(lineStockSources(lots, 'SO-1').map(lineStockSourceText)).toEqual(['1 · KL WAREHOUSE · HC-GRN-1 · HC-PO-1 · rack A1 · held by draft HC-DO-7']);
     expect(lineStockSources(lots, 'SO-2')).toEqual([]);
   });
 });
