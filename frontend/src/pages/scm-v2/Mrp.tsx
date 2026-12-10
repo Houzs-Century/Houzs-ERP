@@ -23,7 +23,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useSearchParams } from 'react-router-dom';
-import { RefreshCw, ShoppingCart, CalendarRange, Clock, Download, ArrowLeftRight } from 'lucide-react';
+import { RefreshCw, ShoppingCart, Clock, ArrowLeftRight } from 'lucide-react';
 import { DataTable, type Column } from '../../components/DataTable';
 import {
   useMrp, useRegenerateMrp, useCategoryLeadTimes, useMrpSupplierPicks, useSaveMrpSupplierPick, useUpdateCategoryLeadTime, GLOBAL_LEAD_KEY,
@@ -40,6 +40,9 @@ import {
   type ModelGroup, type MrpFilters, rowKey, computeTabModels, lineInWindow, groupEarliestDate,
 } from './mrp-model-pipeline';
 import { exportMrpWorkbook } from './mrp-export-workbook';
+import { DateFilter, ExportMenu, MoreFilters, MoreMenu, SegmentedToggle, WarehouseFilter } from './MrpToolbar';
+import { parseWarehouseParam, serverWarehouseId } from './mrp-toolbar-logic';
+import { todayMyt } from '../../vendor/scm/lib/dates';
 import {
   buildMrpChildRows, distinctLineValues, rollupLabel, shortageLineIdsOf, supplierRollup, type MrpLineControls,
 } from './mrp-tree-rows';
@@ -47,7 +50,6 @@ import { isSofaAccessory } from './mrp-sofa-accessory';
 import { checkSofaSetsBeforePo } from './mrp-sofa-set-gate';
 import { fmtDate, fmtDateTime, fmtQty } from '../../../../shared/src/vendor/shared/format';
 import { DateField } from '../../vendor/scm/components/DateField';
-import { sortByText } from '../../vendor/scm/lib/sort-options';
 import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/Layout';
 import styles from './Mrp.module.css';
@@ -149,7 +151,12 @@ export const Mrp = () => {
   const [backfilling, setBackfilling] = useState(false);
   const [showLeadTimes, setShowLeadTimes] = useState(false);
   const [view, setView] = useState<View>('sofa');
-  const [warehouseId, setWarehouseId] = useState<string>('all');
+  const [params, setParams] = useSearchParams();
+  const warehouseIds = parseWarehouseParam(params.get('wh'));
+  const warehouseId = serverWarehouseId(warehouseIds);
+  const setWarehouseIds = (ids: string[]) =>
+    setParams((p: URLSearchParams) => { const n = new URLSearchParams(p); if (ids.length) n.set('wh', ids.join(',')); else n.delete('wh'); return n; }, { replace: true });
+  const [exportMenu, setExportMenu] = useState(false);
   const [expandedModels, setExpandedModels] = useState<Set<string>>(new Set());
   const [scrollToPanel, setScrollToPanel] = useState<string | null>(null);
   useEffect(() => {
@@ -237,7 +244,6 @@ export const Mrp = () => {
   const transferQ = useMrpTransferSuggestions(showUndated);
   const allTransfers = transferQ.data?.enabled ? transferQ.data : undefined;
   /* Warehouse stock only unless the user asks for every location (owner 2026-12-07). */
-  const [params, setParams] = useSearchParams();
   const transferFromAll = params.get('transferFrom') === 'all';
   const setTransferFromAll = (all: boolean) => {
     setParams((p: URLSearchParams) => { const n = new URLSearchParams(p); if (all) n.set('transferFrom', 'all'); else n.delete('transferFrom'); return n; }, { replace: true });
@@ -250,7 +256,6 @@ export const Mrp = () => {
   const leftToOrder = (l: MrpLine): number => qtyLeftToOrder(l.shortageQty, transferCover.get(l.soItemId) ?? 0);
   const orderableLinesOf = (s: MrpSku) => shortageLinesOf(s).filter((l) => leftToOrder(l) > 0);
   const transferSum = transferSummary(transfers, transferPicks);
-  const transferSumAll = transferSummary(allTransfers, NO_PICKS);
   const setMove = (suggestionId: string, fromWarehouseId: string, qty: number) =>
     setTransferPicks((p) => ({ ...p, qty: { ...p.qty, [moveKey(suggestionId, fromWarehouseId)]: qty } }));
   const setSofaOn = (suggestionId: string, on: boolean) =>
@@ -263,7 +268,7 @@ export const Mrp = () => {
   const runKeyRef = useRef<string | null>(null);
 
   const activeView = views.find((v) => v.value === view) ?? views[0]!;
-  const filters: MrpFilters = { dateFrom, dateTo, dateBasis, onlyShort, search, hideStockCheck, holdSoDocNos };
+  const filters: MrpFilters = { dateFrom, dateTo, dateBasis, onlyShort, search, hideStockCheck, holdSoDocNos, warehouseIds };
   const hasWindow = Boolean(dateFrom || dateTo);
   /* Tab category funnel -> date window -> grouper -> only-shortages -> search,
      as ONE shared function so the screen and the workbook export can never
@@ -279,9 +284,9 @@ export const Mrp = () => {
   const runExportWorkbook = (scope: 'all' | 'tab') => {
     if (exporting) return;
     setExporting(true);
-    const warehouseLabel = warehouseId === 'all'
+    const warehouseLabel = warehouseIds.length === 0
       ? 'All'
-      : (data?.warehouses.find((w) => w.id === warehouseId)?.code ?? warehouseId);
+      : warehouseIds.map((id) => data?.warehouses.find((w) => w.id === id)?.code ?? id).join(', ');
     const activeView = views.find((v) => v.value === view) ?? views[0];
     void exportMrpWorkbook({
       views: scope === 'tab' ? [activeView] : views,
@@ -803,68 +808,21 @@ export const Mrp = () => {
         eyebrow="Planning"
         title="MRP · Stock Status Report"
         actions={
-          <>
-            <div
-              className="inline-flex items-center gap-0.5 rounded-md border border-border bg-surface p-1 shadow-stone"
-              role="group"
-              aria-label="PO generation mode"
-            >
-              {([
-                { mode: 'combined' as const, label: 'Combined', title: 'One PO per supplier' },
-                { mode: 'per-so' as const, label: 'Per SO', title: 'One PO per SO (sofa / bedframe)' },
-              ]).map(({ mode, label, title }) => (
-                <button
-                  key={mode}
-                  type="button"
-                  data-active={poMode === mode}
-                  onClick={() => setPoMode(mode)}
-                  title={title}
-                  className={
-                    poMode === mode
-                      ? 'whitespace-nowrap rounded bg-primary px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white shadow-sm transition-all duration-150'
-                      : 'whitespace-nowrap rounded px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary transition-all duration-150 hover:bg-primary-soft hover:text-primary'
-                  }
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <span className="hidden h-5 w-px self-center bg-border sm:block" aria-hidden="true" />
-
-            <div className="inline-flex items-center gap-1.5" role="group" aria-label="Table utilities">
-              <button type="button" className={TOOLBAR_BTN} onClick={collapseAll}>Collapse</button>
-              <button type="button" className={TOOLBAR_BTN} onClick={expandAll}>Expand</button>
-              <button type="button" className={TOOLBAR_BTN} onClick={recalculatePlan} disabled={refreshing}
-                title="Recompute the MRP plan from current stock, orders and deliveries, then reload it">
-                <RefreshCw {...ICON} className={refreshing ? 'animate-spin' : undefined} /> {refreshing ? 'Refreshing…' : 'Refresh'}
+          <div className="inline-flex items-center gap-2">
+            {transfers && (
+              <button type="button" className={transferSum.transfers > 0 ? TOOLBAR_BTN_ALERT : TOOLBAR_BTN} onClick={() => setShowTransfer(true)} disabled={transferSum.transfers === 0}
+                data-alert={transferSum.transfers > 0}
+                title="Move stock from other Houzs locations instead of ordering">
+                <ArrowLeftRight {...ICON} /> Review {transferSum.transfers} {transferSum.transfers === 1 ? 'transfer' : 'transfers'}
               </button>
-              {data?.stored && data.computedAt && (
-                <span className="inline-flex items-center gap-1 text-xs opacity-70" title="When this plan was last calculated">
-                  <Clock {...ICON} /> as of {fmtDateTime(data.computedAt)}
-                </span>
-              )}
-              {isAdmin && (
-                <button type="button" className={TOOLBAR_BTN} onClick={onBackfillWarehouses} disabled={backfilling}
-                  title="Bind a warehouse to older SOs that have none, derived from each SO's State">
-                  {backfilling ? 'Re-binding…' : 'Re-bind WH'}
-                </button>
-              )}
-              {transfers && (
-                <button type="button" className={transferSum.transfers > 0 ? TOOLBAR_BTN_ALERT : TOOLBAR_BTN} onClick={() => setShowTransfer(true)} disabled={transferSum.transfers === 0}
-                  data-alert={transferSum.transfers > 0}
-                  title="Move stock from other Houzs locations instead of ordering">
-                  <ArrowLeftRight {...ICON} /> Transfer ({transferSum.transfers})
-                </button>
-              )}
-              {canWriteScmConfig && (
-                <button type="button" className={TOOLBAR_BTN} onClick={() => setShowLeadTimes(true)}
-                  title="Set how many days early each category's PO is ordered (applied when you Proceed PO)">
-                  <Clock {...ICON} /> Lead Times
-                </button>
-              )}
-            </div>
-          </>
+            )}
+            <MoreMenu items={[
+              { label: 'Expand all', onSelect: expandAll, disabled: false },
+              { label: 'Collapse all', onSelect: collapseAll, disabled: false },
+              ...(canWriteScmConfig ? [{ label: 'Lead times', onSelect: () => setShowLeadTimes(true), disabled: false }] : []),
+              ...(isAdmin ? [{ label: backfilling ? 'Re-binding...' : 'Re-bind warehouses', onSelect: onBackfillWarehouses, disabled: backfilling }] : []),
+            ]} />
+          </div>
         }
         primaryAction={
           <Button
@@ -890,25 +848,18 @@ export const Mrp = () => {
         }
       />
 
-      {transfers && (transferSum.moved > 0 || transferSumAll.moved > 0) && (
-        <section aria-label="Transfer summary" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning-text/30 bg-warning-bg px-4 py-3">
-          <div className="flex flex-col gap-1">
-            <span className="text-[14px] font-bold text-warning-text">
-              {transferSum.moved} of {transferSum.short} short units can come from other Houzs {transferFromAll ? 'locations' : 'warehouses'} ({transferSum.rows} {transferSum.rows === 1 ? 'row' : 'rows'}).
-            </span>
-            <span className="text-[13px] text-warning-text">
-              Move them instead of ordering: {transferSum.transfers} stock {transferSum.transfers === 1 ? 'transfer' : 'transfers'}. Covered units are taken out of Proceed PO (this tab: {shortCountBeforeTransfer} to {shortCount} lines).
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex gap-0.5 rounded-md border border-border bg-surface p-0.5" role="group" aria-label="Transfer from">
-              <button type="button" aria-pressed={!transferFromAll} onClick={() => setTransferFromAll(false)} className={transferFromAll ? 'whitespace-nowrap rounded px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary hover:bg-primary-soft hover:text-primary' : 'whitespace-nowrap rounded bg-primary px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white shadow-sm'}>Warehouse only</button>
-              <button type="button" aria-pressed={transferFromAll} onClick={() => setTransferFromAll(true)} className={transferFromAll ? 'whitespace-nowrap rounded bg-primary px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white shadow-sm' : 'whitespace-nowrap rounded px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary hover:bg-primary-soft hover:text-primary'}>All locations</button>
-            </div>
-            <Button type="button" variant="secondary" disabled={transferSum.moved <= 0} onClick={() => setShowTransfer(true)}>Review and approve</Button>
-          </div>
-        </section>
-      )}
+      <div className="-mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-secondary" data-testid="mrp-status-line">
+        {data?.computedAt && <span title="When this plan was last calculated"><Clock {...ICON} className="mr-1 inline" />Calculated {fmtDateTime(data.computedAt)}</span>}
+        <button type="button" className="inline-flex items-center gap-1 font-medium text-primary hover:underline disabled:opacity-50" onClick={recalculatePlan} disabled={refreshing}
+          title="Recompute the MRP plan from current stock, orders and deliveries, then reload it">
+          <RefreshCw {...ICON} className={refreshing ? 'animate-spin' : undefined} /> {refreshing ? 'Refreshing...' : 'Refresh'}
+        </button>
+        {transfers && transferSum.moved > 0 && (
+          <span data-testid="mrp-transfer-summary">
+            · {transferSum.moved} of {transferSum.short} short units can move from other Houzs {transferFromAll ? 'locations' : 'warehouses'} ({transferSum.transfers} {transferSum.transfers === 1 ? 'transfer' : 'transfers'}; Proceed PO on this tab: {shortCountBeforeTransfer} to {shortCount} lines)
+          </span>
+        )}
+      </div>
 
       <div className="no-scrollbar -mx-4 flex items-center gap-1 overflow-x-auto border-b border-border px-4 sm:mx-0 sm:px-0 [&>*]:shrink-0" role="tablist">
         {views.map((t) => (
@@ -924,75 +875,17 @@ export const Mrp = () => {
         ))}
       </div>
 
-      {/* Summary pills removed (Commander 2026-06-15 — "那个不需要,删掉"); the
-          active date-window chip stays since it reflects the live filter. */}
-      {data && hasWindow && (
-        <div className="flex flex-wrap gap-3">
-          <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-2 text-[13px] font-semibold text-ink shadow-stone">
-            <CalendarRange {...ICON} /> Window {windowLabel}
-          </span>
-        </div>
-      )}
-
-      <div className={styles.filterRow}>
-        {/* Search (owner 2026-09-11) moved into the DataTable toolbar (its
-            `search` slot) so it sits with the column funnels / Reset, like every
-            other list. Still client-side narrowing of the current tab — the
-            matching still runs through matchModel over code / description /
-            module label / each SO line's doc no + customer, and a hit force-opens
-            the row (modelExpandedIds). */}
-        <label className={styles.filterField}>
-          <span className={styles.filterLabel}>Date</span>
-          <select className={styles.filterSelect} value={dateBasis}
-            onChange={(e) => setDateBasis(e.target.value as typeof dateBasis)}
-            title="Which date the From–To window filters on">
-            <option value="delivery">Delivery date</option>
-            <option value="orderBy">Order-by date</option>
-            <option value="processing">Processing date</option>
-            <option value="soDate">SO date</option>
-          </select>
-        </label>
-        <label className={styles.filterField}>
-          <span className={styles.filterLabel}>from</span>
-          <DateField value={dateFrom} onChange={setDateFrom} aria-label="From date" />
-        </label>
-        <label className={styles.filterField}>
-          <span className={styles.filterLabel}>to</span>
-          <DateField value={dateTo} onChange={setDateTo} aria-label="To date" />
-        </label>
-        {hasWindow && (
-          <button type="button" className={TOOLBAR_BTN}
-            onClick={() => { setDateFrom(''); setDateTo(''); }}>Clear window</button>
-        )}
-        <label className={styles.filterField} title="Show SO lines that have no delivery date (not ready to order)">
-          <input type="checkbox" checked={showUndated} onChange={(e) => setShowUndated(e.target.checked)} />
-          <span className={styles.filterLabel}>Show no-date</span>
-        </label>
-        <label className={styles.filterField} title="Hide fully-covered rows — show only what still needs ordering">
-          <input type="checkbox" checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} />
-          <span className={styles.filterLabel}>Only shortages</span>
-        </label>
-        <label className={styles.filterField} title="Hide the orders under stock check (PO already received, goods being verified). Untick to see them.">
-          <input type="checkbox" checked={hideStockCheck} onChange={(e) => setHideStockCheck(e.target.checked)} />
-          <span className={styles.filterLabel}>Hide stock-check orders ({stockCheckLines})</span>
-        </label>
-        {canWriteScmConfig && (
-          <button type="button" className={TOOLBAR_BTN} onClick={() => setShowHoldList(true)}
-            title="Add or remove sales orders held off this list">Edit list</button>
-        )}
-        {/* Commander 2026-05-29 — "排版整理一下": Warehouse + Category used to sit
-            in a right-aligned vertical stack (pushed by a spacer), which read as
-            mis-indented. Flattened into the same left-aligned wrapping row as the
-            date/checkbox filters so everything lines up on one consistent grid. */}
-        <label className={styles.filterField}>
-          <span className={styles.filterLabel}>Warehouse</span>
-          <select className={styles.filterSelect} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
-            <option value="all">All warehouses</option>
-            {sortByText(data?.warehouses ?? []).map((w) => (
-              <option key={w.id} value={w.id}>{w.code}</option>
-            ))}
-          </select>
-        </label>
+      <div className="flex flex-wrap items-center gap-2" data-testid="mrp-filter-bar">
+        <DateFilter basis={dateBasis} from={dateFrom} to={dateTo} today={todayMyt()}
+          onBasis={setDateBasis} onRange={(f, t) => { setDateFrom(f); setDateTo(t); }} />
+        <WarehouseFilter warehouses={data?.warehouses ?? []} selected={warehouseIds} onChange={setWarehouseIds} />
+        <SegmentedToggle label="Rows" value={onlyShort ? 'short' : 'all'}
+          options={[{ value: 'all', label: 'All' }, { value: 'short', label: 'Only shortages' }]}
+          onChange={(v) => setOnlyShort(v === 'short')} />
+        <MoreFilters showUndated={showUndated} onShowUndated={setShowUndated}
+          hideStockCheck={hideStockCheck} onHideStockCheck={setHideStockCheck} stockCheckLines={stockCheckLines}
+          onEditList={canWriteScmConfig ? () => setShowHoldList(true) : null}
+          transferFromAll={transfers || allTransfers ? transferFromAll : null} onTransferFromAll={setTransferFromAll} />
       </div>
 
       <DataTable<ModelGroup>
@@ -1008,13 +901,16 @@ export const Mrp = () => {
         getRowKey={(g) => g.groupKey}
         getRowClassName={(g) => (g.shortage > 0 ? styles.rowShort : undefined)}
         exportName={`mrp-${view}`}
-        exportLabel="Export all"
-        onExport={onExportWorkbook}
+        exportLabel={exporting ? 'Exporting...' : 'Export'}
+        onExport={() => setExportMenu((o) => !o)}
         toolbarExtra={
-          <button type="button" className={TOOLBAR_BTN} onClick={onExportCurrentTab} disabled={exporting}
-            title={`Download only the ${views.find((v) => v.value === view)?.label ?? view} tab as a workbook`}>
-            <Download {...ICON} /> Export current tab ({displayModels.length})
-          </button>
+          <div className="relative inline-flex items-center gap-2">
+            <ExportMenu open={exportMenu} onClose={() => setExportMenu(false)} tabLabel={activeView.label}
+              rows={displayModels.length} onTab={onExportCurrentTab} onAll={onExportWorkbook} />
+            <SegmentedToggle label="PO generation mode" value={poMode}
+              options={[{ value: 'combined', label: 'Combined' }, { value: 'per-so', label: 'Per SO' }]}
+              onChange={setPoMode} />
+          </div>
         }
         search={{
           value: search,
