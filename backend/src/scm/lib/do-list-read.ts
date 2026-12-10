@@ -3,6 +3,7 @@ import { DO_STATUS_BUCKETS } from './do-status-buckets';
 import { escapeForOr, phoneSearchOrParts } from './postgrest-search';
 import { normalizePhone } from '../shared/phone';
 import { scopeToCompany, type CompanyScopeCtx } from './companyScope';
+import { applyListConditions, readListConditions, type ConditionTarget, type ListConditions } from './list-column-conditions';
 import { inArm } from './so-ref-search';
 
 const BUCKETS: Readonly<Record<string, string[] | undefined>> = DO_STATUS_BUCKETS;
@@ -22,7 +23,29 @@ export type DoListParams = {
      MRP funnels stay client-side on the loaded page. */
   debtorNames: string[] | null;
   currencies: string[] | null;
+  /** Column conditions the grid sends in `cols` (list-column-conditions.ts). */
+  conditions: ListConditions;
   soRefDocNos: string[];
+};
+
+/** Grid column key -> where its conditions run on the server; any other column's condition stays page-local. */
+export const DO_CONDITION_TARGETS: Readonly<Record<string, ConditionTarget>> = {
+  do_number: { kind: 'doc', cols: ['do_number'] },
+  erp_doc_no: { kind: 'doc', cols: ['do_number'] },
+  so_doc_no: { kind: 'doc', cols: ['so_doc_no'] },
+  do_date: { kind: 'date', col: 'do_date' },
+  delivery_date: { kind: 'date', col: 'customer_delivery_date' },
+  driver: { kind: 'text', col: 'driver_name' },
+  debtor_name: { kind: 'text', col: 'debtor_name' },
+  sales_location: { kind: 'text', col: 'sales_location' },
+  phone: { kind: 'text', col: 'phone' },
+  email: { kind: 'text', col: 'email' },
+  address1: { kind: 'text', col: 'address1' },
+  address2: { kind: 'text', col: 'address2' },
+  city: { kind: 'text', col: 'city' },
+  postcode: { kind: 'text', col: 'postcode' },
+  venue: { kind: 'text', col: 'venue' },
+  note: { kind: 'text', col: 'note' },
 };
 
 const param = (v: string | undefined): string | null => (v === undefined || v === '' ? null : v);
@@ -49,6 +72,7 @@ export function readDoListParams(query: (key: string) => string | undefined): Do
     dateBy: query('dateBy') === 'delivery' ? 'customer_delivery_date' : 'do_date',
     debtorNames: jsonArrayParam(query('debtorNames')),
     currencies: jsonArrayParam(query('currencies')),
+    conditions: readListConditions(query('cols'), DO_CONDITION_TARGETS),
     soRefDocNos: [],
   };
 }
@@ -125,5 +149,6 @@ export function filterDoList<Q>(q: Q, p: DoListParams, c: CompanyScopeCtx, scope
      Currency pushed down so the pager runs over the filtered set. */
   if (p.debtorNames && p.debtorNames.length > 0) out = out.in('debtor_name', p.debtorNames);
   if (p.currencies && p.currencies.length > 0) out = out.in('currency', p.currencies);
+  out = applyListConditions(out, p.conditions);
   return out as unknown as Q;
 }

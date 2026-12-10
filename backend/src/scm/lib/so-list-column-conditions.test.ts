@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSb, orTerms } from './fake-postgrest';
 import { readSoColumnFunnels, resolveSoColumnFunnels } from './so-list-column-funnels';
-import { docFindRegex, parseSoCondition } from './so-list-column-conditions';
+import { docFindRegex, parseListCondition } from './list-column-conditions';
 
 const c = { get: (k: string) => (k === 'companyId' ? 1 : undefined) };
 const M = '\u0001';
@@ -45,7 +45,7 @@ describe('Sales Order column conditions on the server', () => {
   });
   it('a condition the server does not take is dropped, never read as no rows', async () => {
     expect(readSoColumnFunnels(JSON.stringify({ amount: [`${M}numRange:1..2`] }), false)).toBeNull();
-    expect(parseSoCondition(`${M}docRange:HC-SO-1;DROP..`)).toBeNull();
+    expect(parseListCondition(`${M}docRange:HC-SO-1;DROP..`)).toBeNull();
     expect(docFindRegex('so 2612')).toBe('S[^a-zA-Z0-9]*O[^a-zA-Z0-9]*2[^a-zA-Z0-9]*6[^a-zA-Z0-9]*1[^a-zA-Z0-9]*2');
   });
 });
