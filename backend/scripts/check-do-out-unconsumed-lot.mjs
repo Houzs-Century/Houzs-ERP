@@ -40,7 +40,7 @@ try {
     )
     SELECT m.id, m.company_id, m.warehouse_id, w.code AS wh, m.item_code, m.variant_key,
            m.qty::int AS qty, COALESCE(c.consumed, 0) AS consumed, m.created_at,
-           d.id AS do_id, d.do_no, d.status
+           d.id AS do_id, m.source_doc_no AS do_no, d.status::text AS status
       FROM scm.inventory_movements m
       JOIN scm.delivery_orders d ON d.id::text = m.source_doc_id::text
       LEFT JOIN c ON c.movement_id = m.id
