@@ -66,18 +66,26 @@ describe('/delivery-remarks/flags', () => {
 });
 
 describe('/lorries/positions/latest', () => {
-  test('a lorry parked since the morning stays on the map behind 1,200 newer fixes', async () => {
+  test('the 60 s poll asks the database for one fix per lorry and never pages through the day of fixes', async () => {
     const now = Date.UTC(2026, 10, 10, 12);
-    const fixes: Row[] = [];
-    for (let i = 0; i < 1200; i++) {
-      fixes.push({ id: `f${pad(i)}`, lorry_id: ['A', 'B', 'C', 'D'][i % 4], lat: 3, lng: 101, speed_kmh: 40, heading: 0, ignition: true, street: null, recorded_at: new Date(now - i * 60_000).toISOString(), received_at: null });
-    }
-    fixes.push({ id: 'parked', lorry_id: 'E', lat: 3.1, lng: 101.1, speed_kmh: 0, heading: 0, ignition: false, street: 'Depot', recorded_at: new Date(now - 23 * 3600_000).toISOString(), received_at: null });
-    const r = await latestFixPerLorry(capped({ lorry_positions: fixes }), new Date(now - 24 * 3600_000).toISOString());
-    expect(r.error).toBeNull();
-    expect(r.truncated).toBe(false);
-    expect(r.data.map((f) => f.lorry_id).sort()).toEqual(['A', 'B', 'C', 'D', 'E']);
-    expect(r.data.find((f) => f.lorry_id === 'A')!.recorded_at).toBe(new Date(now).toISOString());
+    const since = new Date(now - 24 * 3600_000).toISOString();
+    const fixes: Row[] = Array.from({ length: 1200 }, (_, i) => ({ id: `f${pad(i)}`, lorry_id: 'A', recorded_at: new Date(now - i * 60_000).toISOString() }));
+    const sb = capped({ lorry_positions: fixes });
+    const parked = { lorry_id: 'E', lat: 3.1, lng: 101.1, speed_kmh: 0, heading: 0, ignition: false, street: 'Depot', recorded_at: new Date(now - 23 * 3600_000).toISOString(), received_at: null };
+    sb.rpcHandlers.lorry_latest_fixes = () => [parked];
+    const tablesRead: string[] = [];
+    const from = sb.from;
+    sb.from = (t: string) => { tablesRead.push(t); return from(t); };
+    const r = await latestFixPerLorry(sb, since);
+    expect(r).toEqual({ data: [parked], error: null });
+    expect(sb.rpcCalls).toEqual([{ fn: 'lorry_latest_fixes', args: { p_since: since } }]);
+    expect(tablesRead).toEqual([]);
+  });
+
+  test('a failed read says so instead of showing an empty map', async () => {
+    const r = await latestFixPerLorry(capped({}), new Date().toISOString());
+    expect(r.data).toEqual([]);
+    expect(r.error).toMatch(/lorry_latest_fixes/);
   });
 });
 

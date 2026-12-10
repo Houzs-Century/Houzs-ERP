@@ -316,24 +316,17 @@ export async function latestFixPerLorry(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- scm-scoped supabase-js client
   sb: any,
   since: string,
-): Promise<{ data: LatestFix[]; error: string | null; truncated: boolean }> {
-  const { data, error, truncated } = await paginateAll<LatestFix>((f, t) => sb.from('lorry_positions')
-    .select('lorry_id, lat, lng, speed_kmh, heading, ignition, street, recorded_at, received_at')
-    .gte('recorded_at', since)
-    .order('recorded_at', { ascending: false }).order('id')
-    .range(f, t));
-  if (error) return { data: [], error: error.message, truncated: false };
-  const latest = new Map<string, LatestFix>();
-  for (const r of data ?? []) if (!latest.has(r.lorry_id)) latest.set(r.lorry_id, r);
-  return { data: [...latest.values()], error: null, truncated };
+): Promise<{ data: LatestFix[]; error: string | null }> {
+  const { data, error } = await sb.rpc('lorry_latest_fixes', { p_since: since });
+  if (error) return { data: [], error: error.message };
+  return { data: (data ?? []) as LatestFix[], error: null };
 }
 
 lorries.get('/positions/latest', async (c) => {
   const sb = c.get('supabase');
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const { data: fixes, error, truncated } = await latestFixPerLorry(sb, since);
+  const { data: fixes, error } = await latestFixPerLorry(sb, since);
   if (error) return c.json({ error: 'load_failed', reason: error }, 500);
-  if (truncated) return c.json({ error: 'too_many_fixes', reason: 'More GPS fixes in 24 hours than one read can take; the map would miss lorries.' }, 500);
   const latest = new Map(fixes.map((r) => [r.lorry_id, r]));
   if (!latest.size) return c.json({ positions: [] });
   const { data: plates, error: pErr } = await sb.from('lorries').select('id, plate').in('id', [...latest.keys()]);
