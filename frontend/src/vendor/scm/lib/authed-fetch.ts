@@ -232,7 +232,7 @@ export function soHasPoMessage(raw: string): string {
     : stillHere
       ? `This order already has a PO (${pos}), and some of its goods are still coming for this order.`
       : all.some(isReceived)
-        ? `This order had a PO before (${pos}). Some of those goods are already received into stock; the rest were given to other orders that are ahead in the queue.`
+        ? `This order had a PO before (${pos}). Part of it was received into stock (lines below); the rest went to other orders that are ahead in the queue.`
         : `This order had a PO before (${pos}), but those goods were given to other orders that are ahead in the queue. Nothing is coming for this order now, so it needs a new PO.`;
   const warn = known && !stillHere
     ? 'Check the lines below so nothing is ordered twice.'
