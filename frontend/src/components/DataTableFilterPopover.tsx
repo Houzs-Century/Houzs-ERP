@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from
 import { cn } from "../lib/utils";
 import { DateField } from "../vendor/scm/components/DateField";
 import { DATE_PRESETS, conditionToken, isConditionToken, parseCondition, type Condition } from "./dataTableConditionFilters";
-import { docRange, parseBound, type DocParts } from "./columnFilterLogic";
+import { docRange, parseBound, type DocBase } from "./columnFilterLogic";
 
 export type FilterKind = "date" | "number" | "doc" | "text";
 
@@ -41,7 +41,7 @@ export function DataTableFilterPopover({
   tokens: readonly string[];
   values: ReadonlyArray<readonly [string, number]>;
   filterLabel: ((value: string) => string) | null;
-  docBase: DocParts;
+  docBase: DocBase;
   newestFirst: boolean;
   canSort: boolean;
   sortActive: "asc" | "desc" | null;

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   datePresetRange, docInRange, docMatchesFind, docRange, docRangeLabel, docTemplate, looksLikeDocNoColumn,
-  numberInRange, parseBound, resolveDoc,
+  numberInRange, parseBound, rawCellStrings, resolveDoc,
 } from "./columnFilterLogic";
 
-const SO = { pre: "HC-SO-", yymm: "2612", seq: "010" };
+const SO = { pre: "HC-SO-", yymm: "2612", seq: "010", serialPre: "HC-SO-" };
 
 describe("document number find", () => {
   it("matches the normalised text anywhere in the number", () => {
@@ -61,6 +61,14 @@ describe("document number columns", () => {
   });
   it("take the commonest shape as the template", () => {
     expect(docTemplate(["HC-SO-2612-005", "HC-SO-2612-004", "HC-SO-013255"])).toMatchObject({ pre: "HC-SO-", yymm: "2612" });
+  });
+
+  it("never takes the AutoCount serial prefix for a dated number (Sales Orders sorted A to Z, 2026-12-10)", () => {
+    const page = ["SO-000013", "SO-000015", "SO-000021", "SO-000035", "HC-SO-2612-005"];
+    expect(docRange("2612-001", "030", docTemplate(page))).toEqual(["HC-SO-2612-001", "HC-SO-2612-030"]);
+    const oldOnly = docTemplate(["SO-000013", "SO-000015", ...rawCellStrings([{ doc_no: "HC-SO-000013" }, { doc_no: "HC-SO-000015" }, { doc_no: null }], "doc_no")]);
+    expect(docRange("2612-001", "030", oldOnly)).toEqual(["HC-SO-2612-001", "HC-SO-2612-030"]);
+    expect(resolveDoc("13", oldOnly, false)).toBe("HC-SO-013");
   });
 });
 
