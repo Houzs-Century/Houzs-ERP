@@ -14,7 +14,7 @@ function recorder() {
 }
 
 const ctx = { get: (k: string) => (k === 'companyId' ? 1 : undefined) } as { get(key: string): unknown };
-const base: PiListFilters = { status: null, q: null, from: null, to: null, sort: null, creditorNames: null, creditorCodes: null, currencies: null };
+const base: PiListFilters = { status: null, q: null, from: null, to: null, sort: null, creditorNames: null, creditorCodes: null, currencies: null, conditions: [] };
 
 describe('readPiListFilters — server-filterable funnel params', () => {
   it('parses creditor names/codes/currencies as JSON arrays, commas in names survive', () => {

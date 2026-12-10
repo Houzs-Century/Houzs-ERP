@@ -18,7 +18,7 @@
 
 export type SoColFilters = Record<string, string[] | undefined>;
 
-import { conditionDateRange, conditionToken, parseCondition, presetRange } from "../../components/dataTableConditionFilters";
+import { conditionDateRange, parseCondition, serverConditionToken } from "../../components/dataTableConditionFilters";
 
 export type SoServerFunnels = {
   debtorNames: string[] | undefined;
@@ -70,13 +70,6 @@ const serverTakes = (key: string, token: string): boolean => {
   return c !== null && (SO_SERVER_CONDITIONS[key] ?? []).includes(c.kind);
 };
 
-function serverToken(token: string): string {
-  const c = parseCondition(token);
-  if (c?.kind !== "preset") return token;
-  const r = presetRange(c.preset);
-  return conditionToken({ kind: "dateRange", from: r.from ?? null, to: r.to ?? null });
-}
-
 const ticked = (cf: SoColFilters, key: string): string[] | undefined => {
   const v = (cf[key] ?? []).filter((x) => !isCondition(x));
   return v.length > 0 ? v : undefined;
@@ -85,7 +78,7 @@ const ticked = (cf: SoColFilters, key: string): string[] | undefined => {
 export function soServerFunnels(cf: SoColFilters): SoServerFunnels {
   const cols: Record<string, string[]> = {};
   for (const key of SO_COLUMN_FUNNEL_KEYS) {
-    const conds = key === "so_date" ? [] : (cf[key] ?? []).filter((x) => isCondition(x) && serverTakes(key, x)).map(serverToken);
+    const conds = key === "so_date" ? [] : (cf[key] ?? []).filter((x) => isCondition(x) && serverTakes(key, x)).map((t) => serverConditionToken(t));
     const v = [...conds, ...(ticked(cf, key) ?? [])];
     if (v.length > 0) cols[key] = v;
   }

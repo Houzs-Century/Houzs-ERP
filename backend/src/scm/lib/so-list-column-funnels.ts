@@ -47,7 +47,7 @@ import { AGENT_MAP, VENUE_MAP } from '../../services/autocount-master-maps';
 import { soFunnelRowsSql, type SqlEnv } from './so-funnel-values-sql';
 import { stateOrTerms } from './state-filter';
 import { myStateLabel } from './canonical-state';
-import { dateRangeOr, docFindRegex, docRangeTerms, isConditionToken, parseSoCondition, textContainsOr, type SoCondition } from './so-list-column-conditions';
+import { dateRangeOr, docFilters, isConditionToken, parseListCondition, textContainsOr, type ListCondition } from './list-column-conditions';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 /** The blank-cell key the grid uses (dataTableRows.filterKeyOf). */
@@ -98,7 +98,7 @@ const FINANCE = new Set<string>(SO_FINANCE_KEYS);
 export type SoColumnFunnels = Record<string, string[]>;
 
 /** The `cols` param. Unknown keys, a finance column for a non-finance caller,
- *  and a grid condition token the server does not take (so-list-column-conditions.ts;
+ *  and a grid condition token the server does not take (list-column-conditions.ts;
  *  it stays page-local in the grid) are dropped. Malformed reads as no filter. */
 export function readSoColumnFunnels(raw: string | undefined, canFinance: boolean): SoColumnFunnels | null {
   if (raw === undefined || raw === '') return null;
@@ -109,7 +109,7 @@ export function readSoColumnFunnels(raw: string | undefined, canFinance: boolean
   for (const [key, vals] of Object.entries(parsed as Record<string, unknown>)) {
     if (!(key in SO_COLUMN_FUNNELS) || (FINANCE.has(key) && !canFinance) || !Array.isArray(vals)) continue;
     const kept = [...new Set(vals
-      .filter((v): v is string => typeof v === 'string' && (!isConditionToken(v) || parseSoCondition(v) !== null))
+      .filter((v): v is string => typeof v === 'string' && (!isConditionToken(v) || parseListCondition(v) !== null))
       .map((v) => (v === '' ? BLANK : v)))];
     if (kept.length > 0) out[key] = kept;
   }
@@ -141,7 +141,7 @@ export async function resolveSoColumnFunnels(sb: Sb, c: CompanyScopeCtx, funnels
   for (const [key, vals] of Object.entries(funnels)) {
     const spec = SO_COLUMN_FUNNELS[key] as Spec | undefined;
     if (!spec) continue;
-    for (const cond of vals.map(parseSoCondition).filter((x): x is SoCondition => x !== null)) {
+    for (const cond of vals.map(parseListCondition).filter((x): x is ListCondition => x !== null)) {
       const or = await conditionOr(sb, c, spec, cond);
       if (or !== null && typeof or !== 'string') return or;
       if (or) ors.push(or);
@@ -233,7 +233,7 @@ async function acDocNos(sb: Sb, c: CompanyScopeCtx, filters: ReadonlyArray<reado
   return ((data ?? []) as Array<{ doc_no: string }>).map((r) => r.doc_no);
 }
 
-async function conditionOr(sb: Sb, c: CompanyScopeCtx, spec: Spec, cond: SoCondition): Promise<string | null | ColumnFunnelRead> {
+async function conditionOr(sb: Sb, c: CompanyScopeCtx, spec: Spec, cond: ListCondition): Promise<string | null | ColumnFunnelRead> {
   const docCol = spec.kind === 'doc_no' ? 'doc_no' : spec.kind === 'text' ? spec.col : null;
   if ((cond.kind === 'docFind' || cond.kind === 'docRange') && docCol) {
     const view = docFilters(cond);
@@ -249,14 +249,6 @@ async function conditionOr(sb: Sb, c: CompanyScopeCtx, spec: Spec, cond: SoCondi
   if (cond.kind === 'dateRange' && spec.kind === 'date') return dateRangeOr(spec.col, cond.from, cond.to);
   if (cond.kind === 'textContains' && spec.kind === 'text') return textContainsOr(spec.col, cond.q);
   return null;
-}
-
-function docFilters(cond: Extract<SoCondition, { kind: 'docFind' | 'docRange' }>): Array<[string, string]> | null {
-  if (cond.kind === 'docFind') {
-    const re = docFindRegex(cond.q);
-    return re ? [['imatch', re]] : null;
-  }
-  return docRangeTerms(cond.from, cond.to);
 }
 
 function fail(reason: string): ColumnFunnelRead {

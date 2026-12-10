@@ -91,6 +91,27 @@ export function conditionDateRange(values: readonly string[] | undefined, now = 
   return {};
 }
 
+/** The token a server-paged list sends: a quick date range becomes the concrete days it means today. */
+export function serverConditionToken(token: string, now = Date.now()): string {
+  const c = parseCondition(token);
+  if (c?.kind !== "preset") return token;
+  const r = presetRange(c.preset, now);
+  return conditionToken({ kind: "dateRange", from: r.from ?? null, to: r.to ?? null });
+}
+
+/** Every column condition a server-paged list sends in its `cols` param (backend
+ *  lib/list-column-conditions.ts takes what each column answers), except the
+ *  columns in `skip`, which the list sends another way. */
+export function serverConditionCols(colFilters: Readonly<Record<string, readonly string[] | undefined>>, skip: readonly string[], now = Date.now()): Record<string, string[]> | undefined {
+  const out: Record<string, string[]> = {};
+  for (const [key, vals] of Object.entries(colFilters)) {
+    if (skip.includes(key)) continue;
+    const conds = (vals ?? []).filter(isConditionToken).map((t) => serverConditionToken(t, now));
+    if (conds.length > 0) out[key] = conds;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 const DATE_CELL = /^\d{4}[-/]\d{2}[-/]\d{2}/;
 
 /** A column whose cells are all dates gets the date filter without saying so,
