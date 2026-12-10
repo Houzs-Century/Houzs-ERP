@@ -7,6 +7,7 @@ const TODAY = '2026-12-10';
 
 describe('MRP date filter', () => {
   test('presets map to From/To windows', () => {
+    expect(presetRange('last7', TODAY)).toEqual({ from: '2026-12-04', to: '2026-12-10' });
     expect(presetRange('next7', TODAY)).toEqual({ from: '2026-12-10', to: '2026-12-16' });
     expect(presetRange('next30', TODAY)).toEqual({ from: '2026-12-10', to: '2027-01-08' });
     expect(presetRange('thisMonth', TODAY)).toEqual({ from: '2026-12-01', to: '2026-12-31' });

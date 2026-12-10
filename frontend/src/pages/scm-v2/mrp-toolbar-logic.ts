@@ -2,10 +2,11 @@ import { addDays, monthEnd, monthStart } from '../../lib/dateRangePresets';
 import type { DateBasis } from './mrp-model-pipeline';
 import type { MrpWarehouse } from '../../vendor/scm/lib/mrp-queries';
 
-export type DatePresetKey = 'any' | 'next7' | 'next30' | 'thisMonth' | 'overdue';
+export type DatePresetKey = 'any' | 'last7' | 'next7' | 'next30' | 'thisMonth' | 'overdue';
 
 export const DATE_PRESETS: ReadonlyArray<{ key: DatePresetKey; label: string }> = [
   { key: 'any', label: 'Any' },
+  { key: 'last7', label: 'Last 7 days' },
   { key: 'next7', label: 'Next 7 days' },
   { key: 'next30', label: 'Next 30 days' },
   { key: 'thisMonth', label: 'This month' },
@@ -22,6 +23,7 @@ export const DATE_BASES: ReadonlyArray<{ value: DateBasis; label: string }> = [
 /** The From/To window a quick preset stands for, counted from `today` (YYYY-MM-DD). */
 export function presetRange(key: DatePresetKey, today: string): { from: string; to: string } {
   switch (key) {
+    case 'last7': return { from: addDays(today, -6), to: today };
     case 'next7': return { from: today, to: addDays(today, 6) };
     case 'next30': return { from: today, to: addDays(today, 29) };
     case 'thisMonth': return { from: monthStart(today), to: monthEnd(today) };

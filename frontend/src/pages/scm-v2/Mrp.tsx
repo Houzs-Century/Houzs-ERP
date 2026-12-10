@@ -40,7 +40,7 @@ import {
   type ModelGroup, type MrpFilters, rowKey, computeTabModels, lineInWindow, groupEarliestDate,
 } from './mrp-model-pipeline';
 import { exportMrpWorkbook } from './mrp-export-workbook';
-import { DateFilter, ExportMenu, MoreFilters, MoreMenu, SegmentedToggle, WarehouseFilter } from './MrpToolbar';
+import { DateFilter, ExportMenu, MoreFilters, MoreMenu, SearchBox, SegmentedToggle, WarehouseFilter } from './MrpToolbar';
 import { parseWarehouseParam, serverWarehouseId } from './mrp-toolbar-logic';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import {
@@ -66,12 +66,12 @@ import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 
-const TOOLBAR_BTN =
-  'inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary transition-colors hover:border-primary/40 hover:bg-primary-soft hover:text-primary disabled:cursor-default disabled:opacity-50';
-
 /** Transfer button while there are suggestions: red so the operator does not miss them (owner 2026-12-09). */
 export const TOOLBAR_BTN_ALERT =
-  'inline-flex h-8 items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 text-[11px] font-semibold uppercase tracking-wider text-red-700 transition-colors hover:border-red-600 hover:bg-red-50 hover:text-red-900';
+  'inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md border border-red-300 bg-red-50 px-3 text-[13px] font-semibold text-red-700 transition-colors hover:border-red-600 hover:text-red-900';
+
+const HEADER_BTN =
+  'inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-surface px-3 text-[13px] font-medium text-ink transition-colors hover:border-primary/40 hover:bg-primary-soft disabled:cursor-default disabled:opacity-50';
 
 
 type View = string;
@@ -824,7 +824,7 @@ export const Mrp = () => {
         actions={
           <div className="inline-flex items-center gap-2">
             {transfers && (
-              <button type="button" className={transferSum.transfers > 0 ? TOOLBAR_BTN_ALERT : TOOLBAR_BTN} onClick={() => setShowTransfer(true)} disabled={transferSum.transfers === 0}
+              <button type="button" className={transferSum.transfers > 0 ? TOOLBAR_BTN_ALERT : HEADER_BTN} onClick={() => setShowTransfer(true)} disabled={transferSum.transfers === 0}
                 data-alert={transferSum.transfers > 0}
                 title="Move stock from other Houzs locations instead of ordering">
                 <ArrowLeftRight {...ICON} /> Review {transferSum.transfers} {transferSum.transfers === 1 ? 'transfer' : 'transfers'}
@@ -890,6 +890,8 @@ export const Mrp = () => {
       </div>
 
       <div className="flex flex-wrap items-center gap-2" data-testid="mrp-filter-bar">
+        <SearchBox value={search} onChange={setSearch}
+          placeholder={isSofa ? 'SO no, customer, model...' : 'Code, description, SO no, customer...'} />
         <DateFilter basis={dateBasis} from={dateFrom} to={dateTo} today={todayMyt()}
           onBasis={setDateBasis} onRange={(f, t) => { setDateFrom(f); setDateTo(t); }} />
         <WarehouseFilter warehouses={data?.warehouses ?? []} selected={warehouseIds} onChange={setWarehouseIds} />
@@ -926,13 +928,6 @@ export const Mrp = () => {
               onChange={setPoMode} />
           </div>
         }
-        search={{
-          value: search,
-          onChange: setSearch,
-          placeholder: isSofa ? 'SO no, customer, model…' : 'Code, description, SO no, customer…',
-          debounceMs: 0,
-          scope: 'loaded',
-        }}
         expandable={{
           rowKey: (g) => g.groupKey,
           expandedIds: modelExpandedIds,
