@@ -46,7 +46,7 @@ import { soSaveEndFields, soVersionAfter } from "../vendor/scm/lib/so-save-lease
 import { planAmendmentSubmit, amendmentSubmittedNotice, AMENDMENT_MODE_BANNER, AMENDMENT_NOTHING_TO_SUBMIT, AMENDMENT_REASON_REQUIRED } from "../vendor/scm/lib/so-amendment-submit";
 import { useAmendmentSubmitDialog, RequestProcessingDateRemoval } from "../vendor/scm/components/AmendmentSubmitDialog";
 import { isLocked as isSoLocked, procLockActive, migratedReadonly as soMigratedReadonly, soDownstreamHardLocked, soItemFrozen, type SoDetailGateHeader } from "../vendor/scm/lib/so-detail-gates";
-import { soAfterDoMode, soLinesAfterDoOn, afterDoEditableLine, afterDoProductLineEditable, afterDoFeeLineEditable, afterDoHeaderFields, afterDoEditFields, afterDoAddFields, afterDoCopyProblem, type AfterDoHeader, type AfterDoSave } from "../vendor/scm/lib/so-after-do-client"; import { MobileSoLockBanner } from "./MobileSoLockBanner";
+import { soAfterDoMode, soLinesAfterDoOn, afterDoEditableLine, afterDoProductLineEditable, afterDoFeeLineEditable, afterDoHeaderFields, afterDoEditFields, afterDoAddFields, afterDoCopyProblem, afterDoChargePriceLine, type AfterDoHeader, type AfterDoSave } from "../vendor/scm/lib/so-after-do-client"; import { MobileSoLockBanner } from "./MobileSoLockBanner";
 import { FROZEN_LINE_LABEL, FROZEN_LINE_LABEL_STYLE, FROZEN_LINE_STYLE } from "../vendor/scm/lib/so-frozen-line-style";
 import { MigratedReadonlyBanner } from "../vendor/scm/components/MigratedReadonlyBanner";
 import {
@@ -1470,7 +1470,17 @@ export function MobileNewSO({
     return false;
   };
 
-  async function applyLineDiff(soDocNo: string, leaseToken: string): Promise<LineWriteFailure[]> {
+  const chargePriceLines = (): CreateAmendmentLine[] => lines.flatMap((l) => {
+    const snap = l.itemId ? origItems.find((s) => s.id === l.itemId) : undefined;
+    if (!snap || lineChanged({ ...l, price: fromSen(snap.unit_price_sen) }, snap)) return [];
+    const disc = snap.discount_sen ?? 0;
+    const line = afterDoChargePriceLine(afterDo, snap,
+      { itemCode: snap.item_code ?? "", qty: snap.qty ?? 1, unitPriceSen: snap.unit_price_sen ?? 0, discountSen: disc },
+      { itemCode: l.itemCode, qty: num(l.qty) || 1, unitPriceSen: toSen(l.price), discountSen: disc, priceAuthored: l.priceAuthored });
+    return line ? [line] : [];
+  });
+
+  async function applyLineDiff(soDocNo: string, leaseToken: string, skipIds: ReadonlySet<string>): Promise<LineWriteFailure[]> {
     const base = `/mfg-sales-orders/${encodeURIComponent(soDocNo)}/items`;
     const leaseHeaders = { "X-SO-Edit-Lease": leaseToken };
     const failures: LineWriteFailure[] = [];
@@ -1495,7 +1505,7 @@ export function MobileNewSO({
         continue;
       }
       const snap = snapById.get(l.itemId);
-      if (snap && lineChanged(l, snap)) {
+      if (snap && !skipIds.has(l.itemId) && lineChanged(l, snap)) {
         try { doCopyNotice(await authedFetch(`${base}/${encodeURIComponent(l.itemId)}`, { method: "PATCH", headers: leaseHeaders, body: JSON.stringify({ ...itemPatchBody(l), ...afterDoEditFields(afterDoSave, l.itemId) }) })); }
         catch (e) { failures.push(lineWriteFailure(l.itemCode.trim() || (snap.item_code ?? "A line"), e)); }
       }
@@ -1692,9 +1702,13 @@ export function MobileNewSO({
         const liveIds = new Set(lines.map((l) => l.itemId).filter(Boolean));
         const snapById = new Map(origItems.map((s) => [s.id, s]));
         const hasStagedPhotos = lines.some((line) => line.photoFiles.length > 0);
+        const chargeLines = chargePriceLines();
+        const chargeIds = new Set(chargeLines.map((l) => String(l.salesOrderItemId)));
+        const chargeAnswer = chargeLines.length > 0 ? await submitDialog.ask({ docNo, lines: chargeLines, headerChanges: {} }) : null;
+        if (chargeLines.length > 0 && chargeAnswer == null) { setSubmitting(false); return; }
         const hasDirectLineChanges = (!lineEditingBlocked || chargeAdds || linesAfterDo) && (
           origItems.some((snap) => !liveIds.has(snap.id))
-          || lines.some((l) => !l.itemId || (snapById.get(l.itemId) ? lineChanged(l, snapById.get(l.itemId)!) : true))
+          || lines.some((l) => !l.itemId || (chargeIds.has(l.itemId) ? false : snapById.get(l.itemId) ? lineChanged(l, snapById.get(l.itemId)!) : true))
           || hasStagedPhotos
         );
         let leaseToken: string | null = null;
@@ -1713,7 +1727,7 @@ export function MobileNewSO({
 
         if (!lineEditingBlocked || chargeAdds || linesAfterDo) {
           if (leaseToken) {
-            const failures = await applyLineDiff(docNo, leaseToken);
+            const failures = await applyLineDiff(docNo, leaseToken, chargeIds);
             if (failures.length > 0) {
               const err = new Error(lineWriteSaveMessage(failures)) as Error & { lineWriteFailures?: LineWriteFailure[] };
               err.lineWriteFailures = failures;
@@ -1731,6 +1745,10 @@ export function MobileNewSO({
           });
           loadedVersionRef.current = soVersionAfter(headerResult, loadedVersionRef.current);
           activeLineLeaseRef.current = null; doCopyNotice(headerResult);
+        }
+        if (chargeAnswer) {
+          const res = await createAmendment.mutateAsync({ docNo, reason: chargeAnswer.reason, lines: chargeLines, headerChanges: {}, idempotencyKey: amendIdemKey });
+          void notify(amendmentSubmittedNotice("AMENDMENT", res));
         }
         await recordNewPayments(docNo);
 

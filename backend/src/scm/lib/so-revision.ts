@@ -81,6 +81,7 @@ import { syncSoDeliveredFromDo } from './so-delivery-sync';
 import { restampHeaderBranding } from './derive-line-branding';
 import { readSoLineFreeze, soLineWriteRefusal } from './downstream-lock';
 import { AmendmentChargeDoRefusal, placeAmendmentChargeLines, planAmendmentChargeAdds, type AmendmentChargePlan } from './so-amendment-charge-do';
+import { chargePriceRequestLine, copyChargePricesToDos, planChargePriceAmendment, type ChargePricePlan } from './so-amendment-charge-price';
 import { isPoLineOverReceived } from './qty-cap';
 import { SO_IDENTITY_LOCK_COLS } from '../shared/so-identity-lock';
 
@@ -268,9 +269,21 @@ export async function applySoAmendment(
      so the verdict is re-read here, before anything is written. The same read
      keeps the header cascades below off the frozen lines. */
   const freezeRead = await readSoLineFreeze(sb, docNo);
+  const { data: soHdrCo, error: soHdrCoErr } = await sb.from('mfg_sales_orders')
+    .select('company_id, linked_ac_docno, so_date, created_at, status, processing_date, customer_delivery_date, sales_exemption_expiry').eq('doc_no', docNo).maybeSingle();
+  if (soHdrCoErr) throw new Error(`applySoAmendment: SO company load failed: ${soHdrCoErr.message}`);
+  const soCompanyId = (soHdrCo as { company_id?: number | null } | null)?.company_id ?? null;
+  /* A charge's price cut after the DO (owner 2026-12-10, lib/so-amendment-charge-price.ts) passes
+     the freeze; re-judged here because an invoice can appear between submit and approve. */
+  const chargePrice: ChargePricePlan | null = freezeRead.ok && !freezeRead.freeze.unlinked && soCompanyId != null
+    ? await planChargePriceAmendment(sb, docNo, soCompanyId, amendmentLines.map(chargePriceRequestLine), freezeRead.freeze.frozenLineIds)
+    : null;
+  if (chargePrice && !chargePrice.ok) throw new AmendmentChargeDoRefusal(chargePrice.body);
+  const chargePriceIds = chargePrice?.ok ? chargePrice.ids : new Set<string>();
   const frozenRefusal = soLineWriteRefusal(freezeRead, amendmentLines
     .filter((l) => String(l.change_type).toUpperCase() !== 'ADD' && l.sales_order_item_id)
-    .map((l) => String(l.sales_order_item_id)));
+    .map((l) => String(l.sales_order_item_id))
+    .filter((id) => !chargePriceIds.has(id)));
   if (frozenRefusal) throw new Error(frozenRefusal.message);
   if (freezeRead.ok && freezeRead.freeze.hasLiveDownstream) {
     const lockedCols = Object.keys(canonicaliseSoHeaderChanges(amendment.header_changes ?? null) ?? {})
@@ -287,10 +300,6 @@ export async function applySoAmendment(
 
   const nextRevision = await snapshotSo(sb, docNo, amendmentId, userId, c);
 
-  const { data: soHdrCo, error: soHdrCoErr } = await sb.from('mfg_sales_orders')
-    .select('company_id, linked_ac_docno, so_date, created_at, status, processing_date, customer_delivery_date, sales_exemption_expiry').eq('doc_no', docNo).maybeSingle();
-  if (soHdrCoErr) throw new Error(`applySoAmendment: SO company load failed: ${soHdrCoErr.message}`);
-  const soCompanyId = (soHdrCo as { company_id?: number | null } | null)?.company_id ?? null;
   const soAsOf = (soHdrCo as { so_date?: string | null } | null)?.so_date ?? null;
   /* (1c) CHARGES AFTER THE DO (owner 2026-12-08, lib/so-amendment-charge-do.ts). A
      charge line this request ADDS to an order a live Delivery Order carries goes
@@ -900,6 +909,9 @@ export async function applySoAmendment(
 
   if (chargePlan?.ok && chargePlan.target && soCompanyId != null) {
     await placeAmendmentChargeLines(sb, { companyId: soCompanyId, actor: c?.get('houzsUser') ?? null, soDocNo: docNo }, addedLineIds, chargePlan.target);
+  }
+  if (chargePrice?.ok && chargePrice.lines.length > 0 && soCompanyId != null) {
+    await copyChargePricesToDos(sb, { companyId: soCompanyId, actor: c?.get('houzsUser') ?? null, soDocNo: docNo }, chargePrice);
   }
   if (addedLineIds.length > 0) await syncSoDeliveredFromDo(sb, [docNo], userId);
 

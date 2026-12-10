@@ -80,7 +80,7 @@ import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { passesSoffioReminder } from '../../vendor/scm/lib/soffio-reminder';
 import { SoLockBanner } from './SoLockBanner';
 import { SaveFailedBanner } from './SaveFailedBanner';
-import { soAfterDoMode, soPriceAfterDoOn, soLinesAfterDoOn, afterDoEditableLine, afterDoProductLineEditable, afterDoFeeLineEditable, afterDoHeaderFields, afterDoEditFields, afterDoAddFields, afterDoCopyProblem, type AfterDoSave } from '../../vendor/scm/lib/so-after-do-client';
+import { soAfterDoMode, soPriceAfterDoOn, soLinesAfterDoOn, afterDoEditableLine, afterDoProductLineEditable, afterDoFeeLineEditable, afterDoHeaderFields, afterDoEditFields, afterDoAddFields, afterDoCopyProblem, afterDoChargePriceLine, type AfterDoSave } from '../../vendor/scm/lib/so-after-do-client';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { AMENDMENT_APPROVER_LABEL, soAmendmentApprover } from '../../vendor/scm/lib/amendment-approver';
@@ -707,8 +707,7 @@ export const SalesOrderDetail = () => {
       return;
     }
 
-    setSavingOrder(true);
-    const lineEntries = Object.entries(editingDrafts).filter(([id, d]) => {
+    const changedEntries = Object.entries(editingDrafts).filter(([id, d]) => {
       const orig = originalDraftsRef.current[id];
       if (!orig) return true;
       if (lineCommitSig(d) === lineCommitSig(orig)) return false;
@@ -718,6 +717,24 @@ export const SalesOrderDetail = () => {
       }
       return true;
     });
+    const chargePrice = new Map(changedEntries.flatMap(([id, d]) => {
+      const it = items.find((x) => x.id === id), orig = originalDraftsRef.current[id];
+      if (!orig || lineCommitSig({ ...d, unitPriceSen: orig.unitPriceSen, discountSen: orig.discountSen, priceAuthored: orig.priceAuthored }) !== lineCommitSig(orig)) return [];
+      const line = it ? afterDoChargePriceLine(afterDoRef.current?.mode ?? null, it, originalDraftsRef.current[id], d) : null;
+      return line ? [[id, line] as const] : [];
+    }));
+    const lineEntries = changedEntries.filter(([id]) => !chargePrice.has(id));
+    const chargeAnswer = chargePrice.size > 0
+      ? await submitDialog.ask({ docNo: header.doc_no, lines: [...chargePrice.values()], headerChanges: {} })
+      : null;
+    if (chargePrice.size > 0 && chargeAnswer == null) return;
+    const submitChargePrice = async () => {
+      if (!chargeAnswer) return;
+      amendKeyRef.current ??= newIdempotencyKey();
+      const res = await createAmendment.mutateAsync({ docNo: header.doc_no, reason: chargeAnswer.reason, lines: [...chargePrice.values()], headerChanges: {}, idempotencyKey: amendKeyRef.current });
+      void notify(amendmentSubmittedNotice('AMENDMENT', res));
+    };
+    setSavingOrder(true);
     const deleteEntries = items.filter((it) => !(it.id in editingDrafts));
     const pendingAdds = addingDrafts;
     const addLabel = (row: StagedAddLine, i: number) =>
@@ -769,6 +786,7 @@ export const SalesOrderDetail = () => {
         },
       }))
       .then(saveHeader)
+      .then(submitChargePrice)
       .then(async () => commitPaymentsRef.current?.() ?? { committed: 0, failed: 0, blocked: [] })
       .then((pay: PaymentCommitResult) => {
         setSavingOrder(false);

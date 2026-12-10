@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   afterDoAddFields, afterDoCopyProblem, afterDoEditFields, afterDoEditableLine, afterDoProductLineEditable, afterDoFeeLineEditable,
-  afterDoHeaderFields, soAfterDoMode, soEditOpensOnOverride,
+  afterDoHeaderFields, soAfterDoMode, soEditOpensOnOverride, afterDoChargePriceLine,
   type AfterDoSave,
 } from './so-after-do-client';
 
@@ -99,5 +99,24 @@ describe('the phone detail Edit button on a locked order (soEditOpensOnOverride)
     expect(soEditOpensOnOverride(allInvoiced, { can: noLines, migrated: false })).toBe(false);
     // Owner 2026-11-21 — a super admin still opens it to change a delivered line (the invoice follows).
     expect(soEditOpensOnOverride(allInvoiced, { can: canAll, migrated: false })).toBe(true);
+  });
+});
+
+describe('a charge price cut after the DO goes to an SO Amendment (owner 2026-12-10, HC-SO-011733)', () => {
+  const mode = soAfterDoMode({ status: 'DELIVERED', after_do_targets: [DO] }, { can: canAll, override: true, migrated: false });
+  const storage = { id: 'L2', downstream_frozen: true, item_code: 'STORAGE', item_group: 'service', variants: null, qty: 4, unit_price_sen: 15000 };
+  const was = { itemCode: 'STORAGE', qty: 4, unitPriceSen: 15000, discountSen: 0 };
+
+  test('RM 150 -> RM 75 on the storage line becomes one amendment line asking for the new price', () => {
+    expect(afterDoChargePriceLine(mode, storage, was, { ...was, unitPriceSen: 7500 })).toMatchObject({
+      salesOrderItemId: 'L2', changeType: 'SPEC', newItemCode: 'STORAGE', newQty: 4, newUnitPriceSen: 7500,
+    });
+  });
+
+  test('a qty change, a product line, or no Edit-after-DO mode keeps the old direct save', () => {
+    expect(afterDoChargePriceLine(mode, storage, was, { ...was, qty: 2, unitPriceSen: 7500 })).toBeNull();
+    expect(afterDoChargePriceLine(mode, { ...storage, item_code: 'MATT-Q', item_group: 'mattress' }, was, { ...was, unitPriceSen: 7500 })).toBeNull();
+    expect(afterDoChargePriceLine(null, storage, was, { ...was, unitPriceSen: 7500 })).toBeNull();
+    expect(afterDoChargePriceLine(mode, storage, was, was)).toBeNull();
   });
 });
