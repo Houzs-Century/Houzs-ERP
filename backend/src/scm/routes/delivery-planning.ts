@@ -76,6 +76,7 @@ import { docsEnteringPendingSchedule, stampPendingScheduleAfterResponse } from '
 import { boardSlice, addSkippedDelivered, parseOnlyDocs, onlyDocsFilter } from '../lib/delivery-board-slice';
 import { parseBand, planBoardSoRows, bandFilter, bandRows, countsByRegion, countsDeliveredOnly } from '../lib/delivery-board-window';
 import { boardChangesHandler } from './delivery-planning-changes';
+import { crewCheckHandler, crewHistoryHandler } from './delivery-planning-crew-history';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { summariseReadiness, normCategory } from '../lib/so-readiness';
@@ -728,6 +729,8 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
 };
 deliveryPlanning.get('/', deliveryPlanningBoardHandler);
 deliveryPlanning.get('/changes', boardChangesHandler);
+deliveryPlanning.get('/crew-history', crewHistoryHandler);
+deliveryPlanning.post('/crew-check', crewCheckHandler);
 
 /* ──────────────────────────────────────────────────────────────────────────
    GET /delivery-planning/geo?date=YYYY-MM-DD&region=<ALL|code>

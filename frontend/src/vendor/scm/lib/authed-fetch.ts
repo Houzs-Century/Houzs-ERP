@@ -1,6 +1,7 @@
 
 import { serviceConfirm } from './dialog-service';
 import { describeRefusal } from './refusal-detail';
+import { crewLockedText } from './crew-lock-message';
 import { linkedPoConfirmText, parseLinkedPoRefusal } from './linked-docs-change';
 import {
   ZERO_COST_RECEIPT_ERROR,
@@ -598,6 +599,8 @@ const SERVER_SENTENCE_WINS: ReadonlySet<string> = new Set(['so_migrated_readonly
 const isErrorCode = (s: string) => /^[a-z][a-z0-9_]*$/.test(s.trim());
 
 export function humanApiError(status: number, body: string): string {
+  const crewLocked = crewLockedText(body);
+  if (crewLocked) return crewLocked;
   try {
     const problems = parseSaveProblems(body);
     if (problems && problems.length > 0) {

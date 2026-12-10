@@ -50,7 +50,7 @@ export function QuickActionsFAB() {
   if (location.pathname.startsWith("/driver")) return null;
 
   const { canNewSo, canNewCase } = quickActionAccess(user, can, pageAccess);
-  // New Project — restricted to BD / owner / weisiang (owner 2026-07-24).
+  // New Project — the member's "Can open projects" tick (owner 2026-12-10).
   const canNewProject = canCreateEvent(user);
 
   const actions: Array<{
