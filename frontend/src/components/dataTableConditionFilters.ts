@@ -10,24 +10,21 @@
  */
 import type { ReactNode } from "react";
 import { mytDayOfValue } from "../vendor/scm/lib/dates";
+import { DATE_PRESET_LIST, datePresetRange, docInRange, docMatchesFind, type DatePresetKey } from "./columnFilterLogic";
 
 const MARK = "\u0001";
 
-export type DatePreset = "today" | "tomorrow" | "thisWeek" | "thisMonth" | "lastMonth" | "overdue";
+export type DatePreset = DatePresetKey;
 
-export const DATE_PRESETS: { key: DatePreset; label: string }[] = [
-  { key: "today", label: "Today" },
-  { key: "tomorrow", label: "Tomorrow" },
-  { key: "thisWeek", label: "This Week" },
-  { key: "thisMonth", label: "This Month" },
-  { key: "lastMonth", label: "Last Month" },
-  { key: "overdue", label: "Overdue" },
-];
+export const DATE_PRESETS: { key: DatePreset; label: string }[] = DATE_PRESET_LIST;
 
 export type Condition =
   | { kind: "preset"; preset: DatePreset }
   | { kind: "dateRange"; from: string | null; to: string | null }
-  | { kind: "numRange"; min: number | null; max: number | null };
+  | { kind: "numRange"; min: number | null; max: number | null }
+  | { kind: "docFind"; q: string }
+  | { kind: "docRange"; from: string; to: string }
+  | { kind: "textContains"; q: string };
 
 export const isConditionToken = (v: string): boolean => v.startsWith(MARK);
 
@@ -39,6 +36,12 @@ export function conditionToken(c: Condition): string {
       return `${MARK}dateRange:${c.from ?? ""}..${c.to ?? ""}`;
     case "numRange":
       return `${MARK}numRange:${c.min ?? ""}..${c.max ?? ""}`;
+    case "docFind":
+      return `${MARK}docFind:${c.q}`;
+    case "docRange":
+      return `${MARK}docRange:${c.from}..${c.to}`;
+    case "textContains":
+      return `${MARK}textContains:${c.q}`;
   }
 }
 
@@ -48,7 +51,10 @@ export function parseCondition(token: string): Condition | null {
   if (kind === "preset") {
     return DATE_PRESETS.some((p) => p.key === arg) ? { kind: "preset", preset: arg as DatePreset } : null;
   }
+  if (kind === "docFind") return arg ? { kind: "docFind", q: arg } : null;
+  if (kind === "textContains") return arg ? { kind: "textContains", q: arg } : null;
   const [a = "", b = ""] = arg.split("..");
+  if (kind === "docRange") return a || b ? { kind: "docRange", from: a, to: b } : null;
   if (kind === "dateRange") return { kind: "dateRange", from: a || null, to: b || null };
   if (kind === "numRange") {
     const num = (s: string) => (s === "" || !Number.isFinite(Number(s)) ? null : Number(s));
@@ -60,40 +66,7 @@ export function parseCondition(token: string): Condition | null {
 export type DateRange = { from?: string; to?: string };
 
 export function presetRange(preset: DatePreset, now = Date.now()): DateRange {
-  const nowMyt = new Date(now + 8 * 3600 * 1000);
-  const shifted = (days: number): string => {
-    const t = new Date(nowMyt);
-    t.setUTCDate(t.getUTCDate() + days);
-    return t.toISOString().slice(0, 10);
-  };
-  const monthEnd = (first: Date): string => {
-    const e = new Date(first);
-    e.setUTCMonth(e.getUTCMonth() + 1, 0);
-    return e.toISOString().slice(0, 10);
-  };
-  switch (preset) {
-    case "today":
-      return { from: shifted(0), to: shifted(0) };
-    case "overdue":
-      return { to: shifted(-1) };
-    case "tomorrow":
-      return { from: shifted(1), to: shifted(1) };
-    case "thisWeek": {
-      const dow = (nowMyt.getUTCDay() + 6) % 7;
-      return { from: shifted(-dow), to: shifted(6 - dow) };
-    }
-    case "thisMonth": {
-      const first = new Date(nowMyt);
-      first.setUTCDate(1);
-      return { from: first.toISOString().slice(0, 10), to: monthEnd(first) };
-    }
-    case "lastMonth": {
-      const first = new Date(nowMyt);
-      first.setUTCDate(1);
-      first.setUTCMonth(first.getUTCMonth() - 1);
-      return { from: first.toISOString().slice(0, 10), to: monthEnd(first) };
-    }
-  }
+  return datePresetRange(preset, new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10));
 }
 
 /* A row is judged by the Malaysian day its value falls on: a timestamp's first
@@ -136,6 +109,13 @@ export interface ConditionColumn<T> {
 }
 
 export function rowMatchesCondition<T>(row: T, c: Condition, col: ConditionColumn<T>): boolean {
+  if (c.kind === "docFind" || c.kind === "docRange" || c.kind === "textContains") {
+    const v = col.getValue?.(row);
+    const text = v == null || typeof v === "boolean" ? "" : String(v);
+    if (c.kind === "docFind") return docMatchesFind(text, c.q);
+    if (c.kind === "docRange") return docInRange(text, c.from, c.to);
+    return text.toLowerCase().includes(c.q.trim().toLowerCase());
+  }
   if (c.kind === "numRange") {
     const raw = col.numberValue ? col.numberValue(row) : col.getValue?.(row);
     if (raw == null || raw === "") return false;
