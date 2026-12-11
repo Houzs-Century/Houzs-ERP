@@ -5,6 +5,7 @@ import {
   type SupplierBindingCost,
 } from './derive-product-cost-from-suppliers';
 import { readMfgProductBindings } from './supplier-bindings';
+import { hasFixedCost } from './so-line-cost-pct';
 import { todayMyt } from './my-time';
 
 /** app_config key holding the on/off switch. Row absent / any non-on value =
@@ -222,6 +223,7 @@ export function makeSupabaseDerivedCostIO(sb: Sb): DerivedCostIO {
       const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
       if ('base_price_sen' in patch) update.base_price_sen = patch.base_price_sen ?? null;
       if ('price1_sen' in patch) update.price1_sen = patch.price1_sen ?? null;
+      if (hasFixedCost({ base_price_sen: patch.base_price_sen ?? null, price1_sen: patch.price1_sen ?? null, cost_price_sen: null })) update.cost_pct_bp = null;
       if (patch.seat_height_prices !== undefined) {
         const { data: stored, error } = await sb
           .from('mfg_products')

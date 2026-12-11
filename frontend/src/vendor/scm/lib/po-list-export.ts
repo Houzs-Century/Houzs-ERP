@@ -1,3 +1,4 @@
+import { setColsParam } from './paged-list-key';
 /* The Purchase Order list's ONE export — every order the list's CURRENT tab,
    search and sort match, across all pages, one row per line with the grid's
    visible columns (owner 2026-09-15).
@@ -27,6 +28,7 @@ export type PoListFilterParams = { from?: string; to?: string;
   creditorCodes?: string[];
   currencies?: string[];
   docDates?: string[];
+  cols?: Record<string, string[]>;
 };
 
 /** The list's filter as query parameters — no paging. */
@@ -42,6 +44,7 @@ export function poListParams(f: PoListFilterParams): URLSearchParams {
   if (f.creditorCodes && f.creditorCodes.length) usp.set('creditorCodes', JSON.stringify(f.creditorCodes));
   if (f.currencies && f.currencies.length) usp.set('currencies', JSON.stringify(f.currencies));
   if (f.docDates && f.docDates.length) usp.set('docDates', JSON.stringify(f.docDates));
+  setColsParam(usp, f.cols);
   return usp;
 }
 

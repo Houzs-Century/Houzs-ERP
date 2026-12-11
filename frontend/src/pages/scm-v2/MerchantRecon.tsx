@@ -42,7 +42,7 @@ import { SoldByButtons, SoldByTag, soldByNoteOf } from './SoldByOtherCompany';
 import { DataTable, type Column } from '../../components/DataTable';
 import { HeaderExportMenu } from '../../components/DataTableExportItems';
 import { writeLineExportFile, type TablePdfView } from '../../components/dataTableLineExport';
-import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { todayMY } from '../../../../shared/src/vendor/shared/format';
 import { LINE_STATUS_WORDS, QR_REF_WORDS, isOpenLine, isQrLine, lineStatus, openReportsOf, ordersOf, reportLinesMatrix, statusWordsOf } from './merchantReconExport';
 import {
@@ -375,7 +375,7 @@ const WAITING_COLUMNS: Column<WaitingCard>[] = [
   { key: 'merchant', label: 'Merchant', render: (p) => <span className={styles.codeChip}>{p.acquirerCode ?? 'Untagged'}</span>, getValue: (p) => p.acquirerCode ?? 'Untagged' },
   { key: 'document', label: 'Document', render: (p) => <DocLink source={p.source} docNo={p.docNo} />, getValue: (p) => p.docNo },
   /* The order's Ref No. (owner 2026-11-06: 我要有那个 reference HC, ZNT 等等). */
-  { key: 'refNo', label: 'Ref No.', render: (p) => customerRefOf(p) || '—', getValue: (p) => customerRefOf(p) },
+  { key: 'refNo', label: 'Ref No.', render: (p) => salesOrderRefOf(p) || '—', getValue: (p) => salesOrderRefOf(p) },
   { key: 'salesperson', label: 'Salesperson', render: (p) => p.salespersonName ?? '—', getValue: (p) => p.salespersonName ?? '' },
   { key: 'paidOn', label: 'Customer paid on', render: (p) => fmtDate(p.paidOn), getValue: (p) => p.paidOn, exportFormat: 'date' },
   {

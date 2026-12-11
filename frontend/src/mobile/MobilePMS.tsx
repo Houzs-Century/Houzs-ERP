@@ -468,7 +468,7 @@ function ProjectListView({
             </div>
           </div>
           {/* New event (owner 2026-07-31) — same gate as the desktop button:
-              BD / Owner position / weisiang, which the backend re-checks. */}
+              the "Can open projects" tick, which the backend re-checks. */}
           {canCreateEvent(user) && (
             <button
               className="tinybtn"
@@ -787,7 +787,7 @@ function ProjectDetailView({
     }
   };
 
-  const p = data?.project; const soloMasked = isSoloMasked(p ?? { name: "" }, useCanSeeSoloOrganizer()); // solo organizer: BD/Owner/weisiang only (owner 2026-09-18)
+  const p = data?.project; const soloMasked = isSoloMasked(p ?? { name: "" }, useCanSeeSoloOrganizer()); // solo organizer: the Can open projects tick only (owner 2026-09-18)
   const archived = !!p?.archived_at;
   const financeVisible = access.canFinancial && !!data?.finance;
   // ── Mobile role-based checklist visibility (owner 2026-07-16) ──────────────

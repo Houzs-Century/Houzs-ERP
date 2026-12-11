@@ -129,7 +129,7 @@ vi.mock('./settlement-queries', () => { const m = {
     isLoading: false, isError: false, error: null,
   }),
   useSettlementWatchlist: () => ({ data: { from: '2026-05-18', to: '2026-08-16', clean: false, arrivedNotRecorded: [], recordedNotArrived: [
-    { source: 'SOPAY', id: 'w1', acquirerCode: 'MBB', docNo: 'SO-2607-088', paidOn: '2026-07-18', amountSen: 35000, approvalCode: 'A0900', ageDays: 29, salespersonName: 'Kah Wai', ref: 'HC13025', customer_so_no: 'HC99999', accountSheet: 'R49241' },
+    { source: 'SOPAY', id: 'w1', acquirerCode: 'MBB', docNo: 'SO-2607-088', paidOn: '2026-07-18', amountSen: 35000, approvalCode: 'A0900', ageDays: 29, salespersonName: 'Kah Wai', ref: 'HC99999', customer_so_no: 'HC13025', accountSheet: 'R49241' },
     /* Keyed in without a bank — the server lists it once, under no acquirer (docs/bugs/0688). */
     { source: 'SOPAY', id: 'w2', acquirerCode: null, docNo: 'SO-2606-013', paidOn: '2026-06-14', amountSen: 336500, approvalCode: '009577', ageDays: 63, ref: null, customer_so_no: 'ZNT6656', accountSheet: '393020' },
   ] }, isLoading: false }),
@@ -906,7 +906,7 @@ describe('exporting the two lists', () => {
   const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   const clear = () => [writeSheet, reportLinesPdf, waitingCardsPdf, readBatches].forEach((f) => f.mockReset());
 
-  test('the card payments list shows the order\'s Ref No., ref first, and the Account sheet', () => {
+  test('the card payments list shows the order\'s Ref No., the edited one first, and the Account sheet', () => {
     draw();
     expect(screen.getByRole('columnheader', { name: /Ref No\./ })).toBeTruthy();
     expect(screen.getAllByRole('columnheader', { name: /account sheet/i })).toHaveLength(2);

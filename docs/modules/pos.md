@@ -288,6 +288,8 @@ page, and the POS Admin menu. This guide carries only what is built.
   `scm/lib/pos-sales-place.ts`: `?project=` = a roadshow event's linked orders, `?venue=` = a venue's orders
   linked to no event (`__none__` = none recorded). The stats also answer `places` (the period's events and
   unlinked venues), which fills the tablet's picker. A search on `/mine` ignores the pick, like the period.
+  A store's former names (renamed in Project Maintenance > Venues) are listed and picked as its name now,
+  one entry (`scm/lib/venue-renames.ts`, owner 2026-12-10).
 - A new company-2 SKU in a single-SKU category (not sofa / bedframe /
   mattress) is created `pos_active false` (`scm/lib/new-sku-pos-active.ts`):
   off the 2990 tablet until its Modular "Show in POS" switch sends `posActive`.

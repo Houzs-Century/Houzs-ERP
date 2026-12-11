@@ -41,6 +41,8 @@ import { useCommissionRevenue } from '../../lib/commission-revenue-queries';
 import { splitForRow, type RevenueSplit, type SalespersonRevenue } from '../../lib/commission-revenue';
 import { hrErrorMessage } from '../../lib/hr-wire';
 import { fmtBps, fmtSen } from '../../lib/commission-format';
+import type { CommissionOrderRow } from '../../lib/commission-order-rows';
+import { commissionOrderHref } from '../../lib/commission-order-link';
 import { SummaryCard } from './SummaryCard';
 import styles from './Opex.module.css';
 
@@ -80,6 +82,8 @@ interface Totals {
   people: number;
   mismatches: number;
 }
+
+const NO_SALES: SalespersonRevenue = { totalCenti: 0, goodsCenti: 0, goodsKnown: true, orders: 0 };
 
 const sumReport = (
   report: CommissionReport,
@@ -147,7 +151,12 @@ export const CommissionTab = ({ canManage }: { canManage: boolean }) => {
     const by: Map<string, SalespersonRevenue> | undefined = revenue.data?.byStaff;
     for (const s of data.showrooms) {
       for (const r of s.rows) {
-        m.set(r.staffId, closed ? storedSplit(r, ownProductsCenti(r)) : splitForRow(ownProductsCenti(r), by?.get(r.staffId)));
+        const products = ownProductsCenti(r);
+        /* Absent from a read fold and paid on nothing: they sold nothing, so
+           RM 0, not unknown. As unknown, one listed person with no orders
+           blanked the Total revenue card for everyone. */
+        const fold = by?.get(r.staffId) ?? (by && products === 0 ? NO_SALES : undefined);
+        m.set(r.staffId, closed ? storedSplit(r, products) : splitForRow(products, fold));
       }
     }
     return m;
@@ -518,7 +527,7 @@ const PersonRows = ({
   expanded: boolean;
   onToggle: () => void;
 }) => {
-  const hasDetail = row.kpiDetail.length > 0 || (row.overrideDetail?.length ?? 0) > 0;
+  const hasDetail = row.orders.length > 0 || row.kpiDetail.length > 0 || (row.overrideDetail?.length ?? 0) > 0;
   /* "…" while the fold is in flight, "—" when it genuinely cannot be derived.
      A payroll screen must not show the two as the same thing. */
   const money = (v: number | null | undefined) =>
@@ -581,7 +590,9 @@ const PersonRows = ({
         <td className={`${styles.num} ${styles.payCell}`}>{fmtSen(row.totalCenti)}</td>
       </tr>
 
-      {expanded && hasDetail && (
+      {expanded && row.orders.length > 0 && <OrderRows orders={row.orders} />}
+
+      {expanded && (row.kpiDetail.length > 0 || (row.overrideDetail?.length ?? 0) > 0) && (
         <tr>
           <td className={styles.detailCell} colSpan={11}>
             {row.kpiDetail.length > 0 && (
@@ -633,6 +644,70 @@ const PersonRows = ({
           </td>
         </tr>
       )}
+    </>
+  );
+};
+
+/** The orders behind one person's line, one row each in the same columns, and
+ *  their total — which equals the line above (owner 2026-12-10: see which
+ *  orders the goods come from, as Event Commission does). */
+const OrderRows = ({ orders }: { orders: CommissionOrderRow[] }) => {
+  const sum = (pick: (o: CommissionOrderRow) => number | null): number | null =>
+    orders.some((o) => pick(o) === null) ? null : orders.reduce((s, o) => s + (pick(o) ?? 0), 0);
+  const cell = (v: number | null) => (v === null ? '—' : fmtSen(v));
+  const totals = {
+    products: sum((o) => o.productsCenti),
+    service: sum((o) => o.serviceCenti),
+    kpiItem: sum((o) => o.kpiItemCenti),
+    total: sum((o) => o.totalCenti),
+    commission: sum((o) => o.commissionCenti) ?? 0,
+    kpiEarned: sum((o) => o.kpiEarnedCenti) ?? 0,
+    units: sum((o) => o.kpiUnits) ?? 0,
+  };
+  return (
+    <>
+      {orders.map((o) => (
+        <tr key={`${o.docNo}:${o.carried ?? 'own'}`} className={styles.orderRow}>
+          <td>
+            <a className={styles.code} href={commissionOrderHref(o.docNo)} target="_blank" rel="noreferrer">
+              {o.docNo}
+            </a>
+            {o.carried && (
+              <> <span className={`${styles.chip} ${styles.chipOff}`} title="A change to an order of a closed period, paid in this one">
+                {KIND_LABEL[o.carried]} after a close
+              </span></>
+            )}
+          </td>
+          <td>{o.soDate ? fmtDate(o.soDate) : '—'}</td>
+          <td className={styles.num}>{fmtSen(o.productsCenti)}</td>
+          <td className={styles.num}>{cell(o.serviceCenti)}</td>
+          <td className={styles.num}>{fmtSen(o.kpiItemCenti)}</td>
+          <td className={styles.num}>{cell(o.totalCenti)}</td>
+          <td className={styles.groupStart} />
+          <td className={styles.num}>{fmtSen(o.commissionCenti)}</td>
+          <td />
+          <td className={styles.num}>
+            {o.kpiEarnedCenti === 0 ? '—' : fmtSen(o.kpiEarnedCenti)}
+            {o.kpiUnits > 0 && <span className={styles.tileHint}> · {o.kpiUnits} {o.kpiUnits === 1 ? 'unit' : 'units'}</span>}
+          </td>
+          <td className={styles.num}>{fmtSen(o.commissionCenti + o.kpiEarnedCenti)}</td>
+        </tr>
+      ))}
+      <tr className={`${styles.orderRow} ${styles.orderTotal}`}>
+        <td colSpan={2}>Total of {orders.length} {orders.length === 1 ? 'order' : 'orders'}</td>
+        <td className={styles.num}>{cell(totals.products)}</td>
+        <td className={styles.num}>{cell(totals.service)}</td>
+        <td className={styles.num}>{cell(totals.kpiItem)}</td>
+        <td className={styles.num}>{cell(totals.total)}</td>
+        <td className={styles.groupStart} />
+        <td className={styles.num}>{fmtSen(totals.commission)}</td>
+        <td />
+        <td className={styles.num}>
+          {totals.kpiEarned === 0 ? '—' : fmtSen(totals.kpiEarned)}
+          {totals.units > 0 && <span className={styles.tileHint}> · {totals.units} {totals.units === 1 ? 'unit' : 'units'}</span>}
+        </td>
+        <td className={styles.num}>{fmtSen(totals.commission + totals.kpiEarned)}</td>
+      </tr>
     </>
   );
 };

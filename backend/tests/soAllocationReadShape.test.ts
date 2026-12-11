@@ -233,6 +233,7 @@ describe('SO stock-allocation sweep — read shape', () => {
        lines, to find receipts made by a migrated (AutoCount mirror) GRN. */
     /* 24 since 2026-12-08 (owner option A): one company-wide stock_adjustment_lines
        read for adjustments batched with a real PO, issued beside the lot read. */
-    expect(db.totalReads()).toBe(24);
+    /* 25 since 2026-12-10 (owner option A): one delivery_orders read for the DRAFT DOs whose lines claim stock first (lib/draft-do-lines.ts); their lines are read only when a draft exists. */
+    expect(db.totalReads()).toBe(25);
   });
 });

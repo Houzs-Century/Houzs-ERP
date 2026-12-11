@@ -107,6 +107,42 @@ function serve(url: string): Promise<Response> {
 }
 
 describe("ShareCalendar", () => {
+  it("region: the panel shows booth, display floorplan and stock out record, each viewable and downloadable, never size or money", async () => {
+    window.history.pushState({}, "", `/t/${TOKEN}`);
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/events/7/floorplan")) return json({ files: [{ fileId: "t701", fileName: "display.jpg", contentType: "image/jpeg", sizeBytes: 2048 }] });
+      if (url.endsWith("/events/7/stockout")) return json({ files: [{ fileId: "t801", fileName: "stock out.jpg", contentType: "image/jpeg", sizeBytes: 4096 }] });
+      if (/\/export\?month=\d{4}-\d{2}$/.test(url)) {
+        return json({ region: "Sabah & Sarawak", generatedAt: "2026-12-10T10:00:00Z", rows: [{ startDate: "2026-12-11", endDate: "2026-12-13", venue: "SICC", state: "Sabah", organizer: "MEGAHOME", brand: "AKEMI", eventType: "Exhibition", boothNo: "A12", sizeSqm: 72 }] });
+      }
+      return json({ region: "Sabah & Sarawak", events: [{ ...event, state: "Sabah", venue: "SICC" }] });
+    });
+    render(<ShareCalendar mode="region" />);
+    expect(await screen.findByText("Sabah & Sarawak")).toBeTruthy();
+    expect(screen.getByText(/All confirmed events in this region/)).toBeTruthy();
+    fireEvent.click(await screen.findByText(/Booth 3053-3055/));
+    expect(await screen.findByText("display.jpg")).toBeTruthy();
+    expect(screen.getByText("stock out.jpg")).toBeTruthy();
+    expect(screen.getByText("Display floorplan")).toBeTruthy();
+    expect(screen.getByText("Stock out transfer record")).toBeTruthy();
+    expect(screen.getByText("3053-3055")).toBeTruthy();
+    expect(screen.queryByText("Size")).toBeNull();
+    expect(screen.queryByText("Total sales")).toBeNull();
+    const hrefs = screen.getAllByText("Download").map((a) => a.closest("a")?.getAttribute("href") ?? "");
+    expect(hrefs[0]).toMatch(/\/region-calendar\/[^/]+\/events\/7\/floorplan\/t701\?download=1$/);
+    expect(hrefs[1]).toMatch(/\/region-calendar\/[^/]+\/events\/7\/stockout\/t801\?download=1$/);
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls.every((u) => u.includes("/region-calendar/"))).toBe(true);
+    expect(urls.some((u) => u.endsWith("/events/7"))).toBe(false);
+
+    fireEvent.click(screen.getByLabelText("Close"));
+    fireEvent.click(screen.getByText("Export to Excel"));
+    await waitFor(() => expect(written.length).toBe(1));
+    expect(written[0]).toMatch(/^Sabah & Sarawak schedule /);
+    expect(sheets[0][0]).toEqual(["Start", "End", "Venue", "State", "Organizer", "Brand", "Type", "Booth", "Size (sqm)"]);
+  });
+
   it("contractor: tapping an event opens its unfilled floorplan and its size, never money", async () => {
     window.history.pushState({}, "", `/c/${TOKEN}`);
     fetchMock.mockImplementation((input: RequestInfo | URL) => serve(String(input)));

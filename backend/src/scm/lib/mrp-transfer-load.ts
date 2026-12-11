@@ -1,4 +1,5 @@
 import { loadLotOrigins, type LotOrigin } from './stock-lot-origin';
+import { loadShippedButOpenUnits, withoutShippedUnits } from './shipped-open-lots';
 import { canonicalVariantKey } from '../shared';
 import { computeMrp, mrpStockAssignment, type MrpResult, type MrpStockBind } from '../routes/mrp';
 import { sofaSetKey } from '../shared/sofa-set-identity';
@@ -110,7 +111,7 @@ export async function loadTransferContext(
   const codes = [...new Set([...skus.map((s) => s.itemCode), ...sofa.flatMap((s) => s.modules.map((m) => m.itemCode))])];
   if (codes.length === 0) return { mrp, warehouses, skuShortages: skus, sofaSets: sofa, rowInfo, lots: [] };
 
-  const { data: lotRows, error: lotErr } = await chunkIn<LotRow>(codes, (batch, from, to) => scoped(sb
+  const { data: openLotRows, error: lotErr } = await chunkIn<LotRow>(codes, (batch, from, to) => scoped(sb
     .from('v_inventory_lots_open')
     .select('id, warehouse_id, item_code, variant_key, batch_no, qty_remaining, received_at, source_doc_type, source_doc_no')
     .gt('qty_remaining', 0))
@@ -118,6 +119,10 @@ export async function loadTransferContext(
     .order('id')
     .range(from, to));
   if (lotErr) throw new Error(`transfer lots read failed: ${lotErr.message}`);
+  const gone = await loadShippedButOpenUnits(sb, scoped, companyId, openLotRows.map((l) => ({
+    id: l.id, warehouse_id: l.warehouse_id, item_code: l.item_code, batch_no: l.batch_no, qty_remaining: Number(l.qty_remaining ?? 0), received_at: l.received_at,
+  })));
+  const lotRows = withoutShippedUnits(openLotRows, gone);
 
   const hardCodes = new Set<string>([
     ...skus.filter((s) => s.hardBound).map((s) => s.itemCode),
