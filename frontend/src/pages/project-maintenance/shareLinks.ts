@@ -4,23 +4,26 @@ import type { MenuItem } from "../../components/RowActionsMenu";
 import type { useDialog } from "../../hooks/useDialog";
 import type { useToast } from "../../hooks/useToast";
 
-export type ShareKind = "contractor" | "brand";
+export type ShareKind = "contractor" | "brand" | "region";
 export type ExportScope = "month" | "year";
-type Row = { id: number; name: string };
+type Row = { id: number | string; name: string };
 type ContractorRow = Row & { share_export_scope: ExportScope };
 type Toast = ReturnType<typeof useToast>;
 type Dialog = ReturnType<typeof useDialog>;
 
-const ADMIN_PATH: Record<ShareKind, (id: number) => string> = {
+const ADMIN_PATH: Record<ShareKind, (id: number | string) => string> = {
   contractor: (id) => `/api/projects/contractors/${id}/share-link`,
   brand: (id) => `/api/brand-share/${id}/share-link`,
+  region: (id) => `/api/region-share/${id}/share-link`,
 };
-const PUBLIC_PREFIX: Record<ShareKind, string> = { contractor: "c", brand: "b" };
+const PUBLIC_PREFIX: Record<ShareKind, string> = { contractor: "c", brand: "b", region: "t" };
 
 /** Generate (or reuse) the link and put it on the clipboard, ready to paste
  *  into WhatsApp. A contractor's link shows their confirmed events + booth
  *  numbers + blank floorplans; a brand's shows its own events + display
- *  floorplan + size + total sales (pages/ShareCalendar.tsx). */
+ *  floorplan + size + total sales; a region link (the transporter's) shows
+ *  every confirmed event in its states + booth + display floorplan + stock out
+ *  transfer record (pages/ShareCalendar.tsx). */
 export async function copyShareLink(kind: ShareKind, row: Row, toast: Toast): Promise<void> {
   try {
     const res = await api.post<{ token: string }>(ADMIN_PATH[kind](row.id));
@@ -70,7 +73,7 @@ export async function revokeShareLink(kind: ShareKind, row: Row, toast: Toast, d
  *  the saved value; a brand row has no such setting, so the shape makes the
  *  kind decide rather than an optional argument. */
 export function shareLinkMenuItems(
-  target: { kind: "contractor"; row: ContractorRow; reload: () => void } | { kind: "brand"; row: Row },
+  target: { kind: "contractor"; row: ContractorRow; reload: () => void } | { kind: "brand" | "region"; row: Row },
   toast: Toast,
   dialog: Dialog,
 ): MenuItem[] {

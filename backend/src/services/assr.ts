@@ -19,6 +19,7 @@ import { getSupabaseService, isSupabaseConfigured } from "../db/supabase";
 import { assrVisibilityPredicateSql } from "./assrVisibility";
 import { attachOrderPosAndFill, attachExchangePosEnv, caseCompanySql, pickedSupplierName, showErpSupplierNames } from "./assrCreditorFill";
 import { attachOrderDeliveryDates, findOrdersByDoNumber } from "./assrOrderDos";
+import { attachServiceTrips } from "./assrServiceTrips";
 import { caseAddressFromSo, fetchScmSoContext, soAddressForDoc } from "./assrSoContext";
 import { saveCaseAddress } from "./assrCaseAddress";
 import { CASE_ADDRESS_KEYS } from "../scm/shared/assr-case-address";
@@ -569,7 +570,7 @@ export async function getAssrDetail(env: Env, id: number) {
     .first<any>();
   if (!caseRow) return null;
 
-  await Promise.all([attachDeliveryOrders(env, [caseRow]).then(() => attachOrderDeliveryDates(env, [caseRow])), attachOrderPos(env, [caseRow]), attachExchangePosEnv(env, [caseRow])]);
+  await Promise.all([attachDeliveryOrders(env, [caseRow]).then(() => attachOrderDeliveryDates(env, [caseRow])), attachOrderPos(env, [caseRow]), attachExchangePosEnv(env, [caseRow]), attachServiceTrips(env, caseRow)]);
 
   const items = await env.DB.prepare(
     `SELECT * FROM assr_items WHERE assr_id = ? ORDER BY id`

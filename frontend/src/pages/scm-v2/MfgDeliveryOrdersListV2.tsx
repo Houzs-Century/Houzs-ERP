@@ -2,7 +2,8 @@
 import { chainText, displayChains, type SourceChain } from "../../lib/sourceChain";
 import { SourceChainChips } from "../../components/SourceChainChips";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { conditionDateRange } from "../../components/dataTableConditionFilters";
+import { serverConditionCols } from "../../components/dataTableConditionFilters";
+import { funnelTicked } from "../../hooks/useServerColumnFunnels";
 import { statusFor, doCancellableStatus, doRevenueSen, type StatusTab } from "./do-list-status";
 import { deliveryOrderRowMenu } from "./row-menus";
 import { doCountsAsInvoiceable, doCountsAsDelivered } from "../../vendor/shared/do-shipped-states";
@@ -795,7 +796,7 @@ export function MfgDeliveryOrdersListV2() {
      pagination runs over the filtered set: Customer (debtor) Name + Currency.
      Debtor CODE (grid value prefers ac_debtor_code) and line-level / MRP funnels
      stay client-side on the loaded page. */
-  const [serverFunnels, setServerFunnels] = useState<{ debtorNames?: string[]; currencies?: string[]; from?: string; to?: string }>({});
+  const [serverFunnels, setServerFunnels] = useState<{ debtorNames?: string[]; currencies?: string[]; cols?: Record<string, string[]> }>({});
   const customersQ = useMfgCustomers();
   const customerNames = useMemo(
     () => [...new Set((customersQ.data?.customers ?? []).map((cst) => cst.name).filter((n): n is string => !!n))],
@@ -904,11 +905,7 @@ export function MfgDeliveryOrdersListV2() {
   const funnelSyncedRef = useRef(false);
   const serverFunnelSigRef = useRef("");
   const onColFiltersChange = (colFilters: Record<string, string[] | undefined>) => {
-    const pick = (key: string): string[] | undefined => {
-      const v = colFilters[key];
-      return v && v.length > 0 ? v : undefined;
-    };
-    const next = { debtorNames: pick("debtor_name"), currencies: pick("currency"), ...conditionDateRange(colFilters.do_date) };
+    const next = { debtorNames: funnelTicked(colFilters, "debtor_name"), currencies: funnelTicked(colFilters, "currency"), cols: serverConditionCols(colFilters, []) };
     const sig = JSON.stringify(next);
     if (sig === serverFunnelSigRef.current) return;
     serverFunnelSigRef.current = sig;
@@ -1716,7 +1713,7 @@ export function MfgDeliveryOrdersListV2() {
                  search and sort match, not the page; one row per line; the
                  visible columns, funnels and sort. */
               exportLines={{
-                fetchRows: () => fetchDoExportRows<DoRow>({ status: apiStatus, q: debouncedSearch, sort, from: dateFrom || undefined, to: dateTo || undefined, dateBy }),
+                fetchRows: () => fetchDoExportRows<DoRow>({ status: apiStatus, q: debouncedSearch, sort, from: dateFrom || undefined, to: dateTo || undefined, dateBy, ...serverFunnels }),
                 linesOf: (r) => r.lines ?? [],
                 sheetName: "Delivery Orders",
                 onError: (e) => void notify({ title: "Export failed", body: e.message || "The export could not be completed.", tone: "error" }),

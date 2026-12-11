@@ -197,6 +197,7 @@ export type MrpFilters = {
   search: string;
   hideStockCheck: boolean;
   holdSoDocNos: readonly string[];
+  warehouseIds: readonly string[];
 };
 
 export const lineDateOf = (l: MrpLine, dateBasis: DateBasis): string | null =>
@@ -255,9 +256,11 @@ export function computeTabModels(
   stockCheckLines: number;
 } {
   const isSofa = view.value === 'sofa';
-  const tabSkus = isSofa
+  const tabSkusAll = isSofa
     ? [...sofaSetsToSkus(data?.sofaSets ?? []), ...sofaAccessoryRowsPerSo(data?.skus ?? [])]
     : (data?.skus ?? []).filter((s) => rowBelongsToView(view, s.category));
+  const whSet = filters.warehouseIds.length > 0 ? new Set(filters.warehouseIds) : null;
+  const tabSkus = whSet ? tabSkusAll.filter((s) => s.warehouseId !== null && whSet.has(s.warehouseId)) : tabSkusAll;
 
   const hasWindow = Boolean(filters.dateFrom || filters.dateTo);
   const inWindow = (l: MrpLine): boolean => !hasWindow || lineInWindow(l, filters);

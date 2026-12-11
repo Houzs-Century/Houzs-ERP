@@ -75,8 +75,13 @@ export async function loadNonSellingWarehouses(
 ): Promise<Map<string, NonSellingWarehouse>> {
   const { data, error } = await sb.from('warehouses').select('id, code, name, type');
   if (error) throw new Error(`non-selling warehouse load failed: ${error.message}`);
+  return nonSellingFromRows((data ?? []) as Array<Record<string, unknown>>);
+}
+
+/** PURE. loadNonSellingWarehouses' answer from already-read `id, code, name, type` rows. */
+export function nonSellingFromRows(rows: Array<Record<string, unknown>>): Map<string, NonSellingWarehouse> {
   const out = new Map<string, NonSellingWarehouse>();
-  for (const w of (data ?? []) as Array<Record<string, unknown>>) {
+  for (const w of rows) {
     const type = (w.type ?? null) as string | null;
     if (!isNonSellingWarehouseType(type)) continue;
     const id = String(w.id ?? '');

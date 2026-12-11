@@ -147,6 +147,8 @@ import { printPreviewUpload, publicPrintPreview, sweepExpiredPrintPreviews } fro
 import { publicContractorCalendar } from "./routes/publicContractorCalendar";
 import { publicBrandCalendar } from "./routes/publicBrandCalendar";
 import { brandShare } from "./routes/brandShare";
+import { publicRegionCalendar } from "./routes/publicRegionCalendar";
+import { regionShare } from "./routes/regionShare";
 import { projectForecast } from "./routes/projectForecast";
 import { drainEmailOutbox } from "./services/email";
 import { sendAllMeetingMail } from "./services/meetingMail";
@@ -326,6 +328,7 @@ app.route("/api/public/do-scan", publicDoScan);
 
 app.route("/api/public/contractor-calendar", publicContractorCalendar);
 app.route("/api/public/brand-calendar", publicBrandCalendar);
+app.route("/api/public/region-calendar", publicRegionCalendar);
 app.route("/api/public/meetings", publicMeetings);
 app.route("/api/public/print-preview", publicPrintPreview);
 
@@ -399,6 +402,7 @@ app.use("/api/projects/overview/*", requirePageAccessOrDirector);
 app.route("/api/projects/overview", projectOverview);
 app.route("/api/projects", projects);
 app.route("/api/brand-share", brandShare);
+app.route("/api/region-share", regionShare);
 app.route("/api/project-forecast", projectForecast);
 app.use("/api/project-sales-orders/*", requirePageAccessOrSalesView("sales"));
 app.route("/api/project-sales-orders", projectSalesOrders);

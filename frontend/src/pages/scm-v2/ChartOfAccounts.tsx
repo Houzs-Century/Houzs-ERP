@@ -834,13 +834,13 @@ export const ChartOfAccounts = () => {
                                 )}
                               </td>
                               <td>
-                                {!isParent && a.type === 'EXPENSE' && departmentRows.length > 0 && (
+                                {!isParent && (a.type === 'EXPENSE' || a.type === 'INCOME') && departmentRows.length > 0 && (
                                   <select value={a.departmentRow ?? ''} disabled={!canManage || doUpdate.isPending || (!!a.logisticsRow && !a.departmentRow)} aria-label={`${a.code} Department`}
                                     title={a.logisticsRow ? 'Logistics, by its Logistics row' : undefined}
                                     className={`${sp.select} ${sp.compact} ${css.pick}`}
                                     onChange={(e) => { void setEventFields(a.code, { departmentRow: e.target.value || null }); }}>
                                     <option value="">{a.logisticsRow ? 'Logistics' : '—'}</option>
-                                    {departmentRows.map((r) => <option key={r.row} value={r.row}>{r.label}</option>)}
+                                    {departmentRows.filter((r) => a.type === 'EXPENSE' || r.income === true).map((r) => <option key={r.row} value={r.row}>{r.label}</option>)}
                                   </select>
                                 )}
                               </td>

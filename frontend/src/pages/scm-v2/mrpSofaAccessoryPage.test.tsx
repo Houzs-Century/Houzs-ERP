@@ -74,7 +74,8 @@ describe('MRP sofa tab — Sofa Accessory under its own SO', () => {
     });
     render(<MemoryRouter><Mrp /></MemoryRouter>);
     expect(screen.getAllByText('SO-P-1').length).toBe(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+    fireEvent.click(screen.getByTestId('mrp-more-menu'));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
     expect(screen.getAllByText(/SQUARE PILLOW · COVE-03/).length).toBeGreaterThan(0);
   });
 
