@@ -20,7 +20,7 @@ import type { AuthUser } from "../services/auth";
 import { supabaseAuth } from "../scm/middleware/auth";
 import { scopeToCompany, activeCompanySql } from "../scm/lib/companyScope";
 import { chunkIn, paginateAll } from "../scm/lib/paginate-all";
-import { collectReport, indexOrdersByToken, matchBill, type NoteRow, type OrderRow, isBinding, sameFair } from "./lib/sales-report-bills";
+import { collectReport, eventPeopleEmailsSql, indexOrdersByToken, matchBill, type NoteRow, type OrderRow, isBinding, sameFair } from "./lib/sales-report-bills";
 import { pnlForProjects } from "../services/eventPnlBatch";
 import { LEDGER_COST_CATEGORIES } from "../services/projects";
 import { activeCompanyId } from "../scm/lib/companyScope";
@@ -127,14 +127,8 @@ projectDataGaps.get("/", async (c) => {
   const notesOf = new Map<number, NoteRow[]>();
   for (const n of noteRows.results) notesOf.set(Number(n.project_id), [...(notesOf.get(Number(n.project_id)) ?? []), { ...n, id: Number(n.id) }]);
   const attendeeRows = await c.env.DB.prepare(
-    `SELECT psa.project_id, LOWER(TRIM(u.email)) AS email
-       FROM project_sales_attendees psa
-       JOIN projects p ON p.id = psa.project_id
-       JOIN sales_reps sr ON sr.id = psa.sales_rep_id
-       JOIN users u ON u.id = sr.user_id
-      WHERE u.email IS NOT NULL AND u.email <> ''
-        AND (substr(COALESCE(p.start_date, p.end_date), 1, 10) >= ? OR (substr(p.end_date, 1, 10) >= ? AND substr(p.end_date, 1, 10) <= ?))${activeCompanySql(c, "p.company_id")}`,
-  ).bind(recent, from, to).all<{ project_id: number; email: string }>();
+    eventPeopleEmailsSql(`(substr(COALESCE(p.start_date, p.end_date), 1, 10) >= ? OR (substr(p.end_date, 1, 10) >= ? AND substr(p.end_date, 1, 10) <= ?))${activeCompanySql(c, "p.company_id")}`),
+  ).bind(recent, from, to, recent, from, to).all<{ project_id: number; email: string }>();
   const attendeesOf = new Map<number, Set<string>>();
   for (const a of attendeeRows.results) {
     const pid = Number(a.project_id);

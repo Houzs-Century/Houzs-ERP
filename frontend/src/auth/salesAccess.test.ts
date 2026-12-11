@@ -5,6 +5,8 @@ import {
   canOperateDeliveryOrders,
   canOperateSalesInvoices,
   canSeeSoloOrganizer,
+  canCreateEvent,
+  canChangeProjectCreators,
 } from "./salesAccess";
 import type { AuthUser } from "../types";
 
@@ -116,21 +118,50 @@ describe("canOperateDeliveryOrders / canOperateSalesInvoices", () => {
 });
 
 /**
- * Owner 2026-09-18: a SOLO roadshow's organizer (the mall management) is for
- * "BD, owner, weisiang only ... others only show solo". These are the three live
- * accounts that pass on that day, and the cohorts the owner named as NOT passing.
+ * Owner 2026-12-10: who may open a project is the member page's "Can open
+ * projects" tick, not a rule on Role, Title or email. The solo organizer (owner
+ * 2026-09-18, "BD, owner, weisiang only") follows the same people, now the tick.
  */
-describe("canSeeSoloOrganizer", () => {
-  it("passes BD staff, the Owner position and weisiang", () => {
-    expect(canSeeSoloOrganizer(u({ role_name: "BD Exec", position_name: "Operation Executive" }))).toBe(true);
-    expect(canSeeSoloOrganizer(u({ role_name: "Owner", position_name: "Owner", permissions: ["*"] }))).toBe(true);
-    expect(canSeeSoloOrganizer(u({ email: "WeiSiang329@gmail.com", role_name: "Super Admin", position_name: "Managing Director" }))).toBe(true);
+describe("canCreateEvent / canSeeSoloOrganizer follow the tick", () => {
+  it("passes a member ticked Can open projects, whatever their Role or Title", () => {
+    const ticked = u({ role_name: "Sales Person", position_name: "Sales Executive", can_create_projects: true });
+    expect(canCreateEvent(ticked)).toBe(true);
+    expect(canSeeSoloOrganizer(ticked)).toBe(true);
   });
 
-  it("refuses salesmen, sales directors and the OTHER super admins - a wildcard is not the tier", () => {
-    expect(canSeeSoloOrganizer(u({ role_name: "Sales Person", position_name: "Sales Executive", department_name: "Sales Department" }))).toBe(false);
-    expect(canSeeSoloOrganizer(u({ role_name: "Sales Director", position_name: "Sales Director" }))).toBe(false);
-    expect(canSeeSoloOrganizer(u({ role_name: "Super Admin", position_name: "Super Admin", permissions: ["*"] }))).toBe(false);
+  it("the old rule no longer opens it: a BD role, the Owner title or the named email without the tick", () => {
+    for (const user of [
+      u({ role_name: "BD Exec", position_name: "Operation Executive" }),
+      u({ role_name: "Owner", position_name: "Owner", permissions: ["*"] }),
+      u({ email: "WeiSiang329@gmail.com", role_name: "Super Admin", position_name: "Managing Director" }),
+    ]) {
+      expect(canCreateEvent(user)).toBe(false);
+      expect(canSeeSoloOrganizer(user)).toBe(false);
+    }
+  });
+
+  it("a wildcard is not the tick, and an unticked or missing user is refused", () => {
+    expect(canCreateEvent(u({ role_name: "Super Admin", position_name: "Super Admin", permissions: ["*"] }))).toBe(false);
+    expect(canCreateEvent(u({ can_create_projects: false }))).toBe(false);
+    expect(canCreateEvent(null)).toBe(false);
     expect(canSeeSoloOrganizer(null)).toBe(false);
+  });
+});
+
+describe("canChangeProjectCreators", () => {
+  const ticked = u({ id: 7, permissions: ["*"], can_create_projects: true });
+
+  it("someone ticked who manages members may change another member", () => {
+    expect(canChangeProjectCreators(ticked, true, 8)).toBe(true);
+  });
+
+  it("never on their own account", () => {
+    expect(canChangeProjectCreators(ticked, true, 7)).toBe(false);
+  });
+
+  it("not without managing members, and not without the tick even with full access", () => {
+    expect(canChangeProjectCreators(ticked, false, 8)).toBe(false);
+    expect(canChangeProjectCreators(u({ id: 9, permissions: ["*"] }), true, 8)).toBe(false);
+    expect(canChangeProjectCreators(null, true, 8)).toBe(false);
   });
 });

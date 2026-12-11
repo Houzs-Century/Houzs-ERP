@@ -1,5 +1,6 @@
 import { combosStandingOn, planComboCostSpread } from '../../src/scm/lib/sofa-combo-cost-spread.ts';
 import { isOnePieceSetCombo } from '../../src/scm/shared/sofa-combo-pricing.ts';
+import { isCostPctBp, lineCostAtPctSen, productCostPctBp } from '../../src/scm/lib/so-line-cost-pct.ts';
 import { isoDay } from './sofa-combo-set-cost.mjs';
 
 const heightOf = (variants) => variants?.depth ?? variants?.seatHeight ?? variants?.seat_height ?? null;
@@ -63,6 +64,31 @@ export function unitCostSen(p, variants, usual) {
     if (hit) return Number(hit.priceSen);
   }
   return Number(p.base_price_sen) || Number(p.cost_price_sen) || 0;
+}
+
+/** The % a line carries (src/scm/lib/so-line-cost-pct.ts), or null: a fixed-cost line. */
+export function linePctBp(line) {
+  const v = line?.cost_pct_bp == null ? null : Number(line.cost_pct_bp);
+  return isCostPctBp(v) ? v : null;
+}
+
+/** A line without a cost whose product costs a % of what it sells for (owner
+ *  2026-12-10), costed as a save costs it: its selling amount after discount x
+ *  the product's % today (no % history: a product that had no cost on the order
+ *  date takes the cost it has now, as the fixed lane does). Null when the line
+ *  already carries a % or the product has none. */
+export function pctLineFill(line, p) {
+  if (linePctBp(line) != null || !p) return null;
+  const pct = productCostPctBp({
+    category: p.category ?? null,
+    cost_pct_bp: p.cost_pct_bp == null ? null : Number(p.cost_pct_bp),
+    base_price_sen: p.base_price_sen == null ? null : Number(p.base_price_sen),
+    price1_sen: p.price1_sen == null ? null : Number(p.price1_sen),
+    cost_price_sen: p.cost_price_sen == null ? null : Number(p.cost_price_sen),
+  });
+  if (pct == null) return null;
+  const lc = lineCostAtPctSen(Number(line.total_sen) || 0, pct);
+  return { pct, lc, uc: Math.round(lc / Math.max(1, Math.round(Number(line.qty) || 0))) };
 }
 
 /**

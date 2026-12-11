@@ -11,6 +11,11 @@
 //
 //   contractor  tap an event → its UNFILLED floorplan, view + download;
 //               export = Start, End, Venue, State, Organizer, Brand, Type, Booth, Size
+//   region      /t/<token> — the transporter's link: every confirmed event in
+//               the region's states (Sabah & Sarawak), whoever the contractor
+//               is; tap an event → booth, its DISPLAY floorplan and its Stock
+//               Out Transfer Record, view + download; export = the contractor
+//               columns for the month on screen (owner 2026-12-10)
 //   brand       tap an event → its DISPLAY floorplan, Size and Total Sales;
 //               Export is a menu: "Event List" = the same columns + Total
 //               Sales, with a Confidential footer naming the brand and the
@@ -35,7 +40,7 @@ import { formatCurrency } from "../lib/utils";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { PDF_COMPRESS } from "../../../shared/src/vendor/scm/lib/pdf-options";
 
-export type ShareMode = "contractor" | "brand";
+export type ShareMode = "contractor" | "brand" | "region";
 
 type ShareEvent = {
   eventId: number;
@@ -48,8 +53,10 @@ type ShareEvent = {
   endDate: string | null;
   name: string | null;
 };
-type ShareData = { contractor?: string; brand?: string; exportScope?: "month" | "year"; events: ShareEvent[] };
+type ShareData = { contractor?: string; brand?: string; region?: string; exportScope?: "month" | "year"; events: ShareEvent[] };
 type ShareFile = { fileId: string; fileName: string; contentType: string | null; sizeBytes: number | null };
+type DocSection = { segment: string; label: string };
+type LoadedSection = DocSection & { files: ShareFile[] };
 /** A brand gets both; a contractor's route answers size only (owner 2026-09-09). */
 type ShareFigures = { sizeSqm: number | null; totalSales?: number | null };
 type ExportRow = {
@@ -64,7 +71,7 @@ type ExportRow = {
   sizeSqm: number | null;
   totalSales?: number | null;
 };
-type ExportBody = { contractor?: string; brand?: string; generatedAt: string; rows: ExportRow[] };
+type ExportBody = { contractor?: string; brand?: string; region?: string; generatedAt: string; rows: ExportRow[] };
 type PlanEvent = {
   eventId: number;
   name: string | null;
@@ -86,10 +93,25 @@ const apiBase = (): string =>
 const API_SEGMENT: Record<ShareMode, string> = {
   contractor: "contractor-calendar",
   brand: "brand-calendar",
+  region: "region-calendar",
 };
-const PLAN_LABEL: Record<ShareMode, string> = {
+const PANEL_SECTIONS: Record<ShareMode, DocSection[]> = {
+  contractor: [{ segment: "floorplan", label: "Unfilled floorplan" }],
+  brand: [{ segment: "floorplan", label: "Display floorplan" }],
+  region: [
+    { segment: "floorplan", label: "Display floorplan" },
+    { segment: "stockout", label: "Stock out transfer record" },
+  ],
+};
+const PANEL_TITLE: Record<ShareMode, string> = {
   contractor: "Unfilled floorplan",
   brand: "Display floorplan",
+  region: "Event documents",
+};
+const SUBTITLE: Record<ShareMode, string> = {
+  contractor: "Confirmed events you are in charge of",
+  brand: "Confirmed events for your brand",
+  region: "All confirmed events in this region",
 };
 const POLL_MS = 60_000;
 const DAY = 86400000;
@@ -233,7 +255,7 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
   const today = useMemo(() => parseDay(todayMyt()) ?? new Date(), []);
   const [cursor, setCursor] = useState<{ y: number; m: number }>({ y: today.getFullYear(), m: today.getMonth() });
   const [open, setOpen] = useState<ShareEvent | null>(null);
-  const [files, setFiles] = useState<ShareFile[] | null>(null);
+  const [sections, setSections] = useState<LoadedSection[] | null>(null);
   const [figures, setFigures] = useState<ShareFigures | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -292,21 +314,25 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
   useEffect(() => {
     if (!open) return;
     const live = { current: true };
-    setFiles(null);
+    setSections(null);
     setFigures(null);
     setPanelError(null);
     void (async () => {
       try {
         const eventUrl = `${base}/events/${open.eventId}`;
-        const [filesRes, figuresRes] = await Promise.all([correlatedFetch(`${eventUrl}/floorplan`), correlatedFetch(eventUrl)]);
-        const filesBody = filesRes.ok ? ((await filesRes.json()) as { files: ShareFile[] }) : null;
-        const figuresBody = figuresRes.ok ? ((await figuresRes.json()) as ShareFigures) : null;
+        const wanted = PANEL_SECTIONS[mode];
+        const [figuresRes, ...fileRes] = await Promise.all([
+          mode === "region" ? Promise.resolve(null) : correlatedFetch(eventUrl),
+          ...wanted.map((s) => correlatedFetch(`${eventUrl}/${s.segment}`)),
+        ]);
+        const bodies = await Promise.all(fileRes.map(async (r) => (r.ok ? ((await r.json()) as { files: ShareFile[] }) : null)));
+        const figuresBody = figuresRes?.ok ? ((await figuresRes.json()) as ShareFigures) : null;
         if (!live.current) return;
-        if (!filesBody) {
+        if (bodies.some((b) => !b)) {
           setPanelError("Could not load this event just now. Please try again in a moment.");
           return;
         }
-        setFiles(filesBody.files);
+        setSections(wanted.map((s, i) => ({ ...s, files: bodies[i]?.files ?? [] })));
         setFigures(figuresBody);
       } catch {
         if (live.current) setPanelError("Could not load this event just now. Please try again in a moment.");
@@ -399,7 +425,7 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
         if (mode === "brand") row.push(r.totalSales ?? "");
         aoa.push(row);
       }
-      const party = body.brand ?? body.contractor ?? "";
+      const party = body.brand ?? body.contractor ?? body.region ?? "";
       if (mode === "brand") {
         aoa.push([], [`Brand: ${party}`], [`Generated: ${fmtDateTime(body.generatedAt)}`], ["Confidential"]);
       }
@@ -472,7 +498,7 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
     );
   }
 
-  const party = data ? (data.contractor ?? data.brand ?? "") : "";
+  const party = data ? (data.contractor ?? data.brand ?? data.region ?? "") : "";
   const eventCount = data ? data.events.length : 0;
   const navBtn = "h-9 rounded-md border border-gray-200 dark:border-white/10 bg-surface text-gray-600 dark:text-gray-400 hover:border-[#0F766E]";
   // Owner 2026-09-09: "export button color change to white" — same family as
@@ -487,7 +513,7 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
           <div className="text-[11px] font-semibold uppercase tracking-wide text-[#0F766E]">Houzs Event Schedule</div>
           <h1 className="text-xl font-bold text-gray-900 dark:text-gray-200 sm:text-2xl">{party}</h1>
           <p className="mt-0.5 text-[12px] text-gray-500 dark:text-gray-400">
-            {mode === "brand" ? "Confirmed events for your brand" : "Confirmed events you are in charge of"} · {eventCount} total · view-only
+            {SUBTITLE[mode]} · {eventCount} total · view-only
           </p>
         </div>
 
@@ -602,10 +628,10 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
         <EventPanel
           mode={mode}
           event={open}
-          files={files}
+          sections={sections}
           figures={figures}
           error={panelError}
-          fileUrl={(f) => `${base}/events/${open.eventId}/floorplan/${encodeURIComponent(f.fileId)}`}
+          fileUrl={(s, f) => `${base}/events/${open.eventId}/${s.segment}/${encodeURIComponent(f.fileId)}`}
           onClose={() => setOpen(null)}
         />
       ) : null}
@@ -616,7 +642,7 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
 function EventPanel({
   mode,
   event,
-  files,
+  sections,
   figures,
   error,
   fileUrl,
@@ -624,10 +650,10 @@ function EventPanel({
 }: {
   mode: ShareMode;
   event: ShareEvent;
-  files: ShareFile[] | null;
+  sections: LoadedSection[] | null;
   figures: ShareFigures | null;
   error: string | null;
-  fileUrl: (f: ShareFile) => string;
+  fileUrl: (s: DocSection, f: ShareFile) => string;
   onClose: () => void;
 }) {
   const booth = (event.boothNo ?? "").trim();
@@ -642,7 +668,7 @@ function EventPanel({
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-white/10 px-4 py-3">
           <div className="min-w-0">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-accent">{PLAN_LABEL[mode]}</div>
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-accent">{PANEL_TITLE[mode]}</div>
             <h2 id="share-event-title" className="truncate text-[15px] font-bold text-gray-900 dark:text-gray-200">
               {event.brand ? `[${event.brand}] ` : ""}
               {event.venue ?? event.name ?? "Event"}
@@ -660,10 +686,12 @@ function EventPanel({
             number and floorplan"); money for the brand only, and the
             contractor's route never sends it. */}
         <dl className="flex flex-wrap gap-x-8 gap-y-2 border-b border-slate-200 dark:border-white/10 px-4 py-3 text-[13px]">
-          <div>
-            <dt className="text-[11px] uppercase tracking-wide text-gray-500 dark:text-gray-400">Size</dt>
-            <dd className="font-semibold text-gray-900 dark:text-gray-200">{figures?.sizeSqm != null ? `${figures.sizeSqm} sqm` : "—"}</dd>
-          </div>
+          {mode === "region" ? null : (
+            <div>
+              <dt className="text-[11px] uppercase tracking-wide text-gray-500 dark:text-gray-400">Size</dt>
+              <dd className="font-semibold text-gray-900 dark:text-gray-200">{figures?.sizeSqm != null ? `${figures.sizeSqm} sqm` : "—"}</dd>
+            </div>
+          )}
           <div>
             <dt className="text-[11px] uppercase tracking-wide text-gray-500 dark:text-gray-400">Booth</dt>
             <dd className="font-semibold text-gray-900 dark:text-gray-200">{booth || "—"}</dd>
@@ -679,38 +707,49 @@ function EventPanel({
         <div className="px-4 py-3">
           {error ? (
             <p className="text-[13px] text-red-700 dark:text-red-300">{error}</p>
-          ) : files === null ? (
-            <p className="text-[13px] text-gray-500 dark:text-gray-400">Loading floorplan…</p>
-          ) : files.length === 0 ? (
-            <p className="text-[13px] text-gray-500 dark:text-gray-400">
-              No {PLAN_LABEL[mode].toLowerCase()} has been uploaded for this event yet. Please check back later or ask Houzs.
-            </p>
+          ) : sections === null ? (
+            <p className="text-[13px] text-gray-500 dark:text-gray-400">{mode === "region" ? "Loading documents…" : "Loading floorplan…"}</p>
           ) : (
-            <ul className="space-y-4">
-              {files.map((f) => {
-                const url = fileUrl(f);
-                const kind = fileKind(f);
-                return (
-                  <li key={f.fileId} className="rounded-lg border border-slate-200 dark:border-white/10 p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-200" title={f.fileName}>{f.fileName}</div>
-                        <div className="text-[11px] text-gray-500 dark:text-gray-400">{fmtSize(f.sizeBytes)}</div>
-                      </div>
-                      <div className="flex gap-2">
-                        <a href={url} target="_blank" rel="noopener noreferrer" className="rounded-md border border-gray-200 dark:border-white/10 bg-surface px-3 py-1.5 text-[12px] font-semibold text-gray-700 dark:text-gray-200 hover:border-accent">View</a>
-                        <a href={`${url}?download=1`} className="rounded-md bg-[#0F766E] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#0c5f59]">Download</a>
-                      </div>
-                    </div>
-                    {kind === "image" ? (
-                      <img src={url} alt={f.fileName} className="mt-3 max-h-[60vh] w-full rounded-md object-contain" />
-                    ) : kind === "pdf" ? (
-                      <iframe src={url} title={f.fileName} className="mt-3 h-[60vh] w-full rounded-md border border-slate-200 dark:border-white/10" />
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="space-y-5">
+              {sections.map((s) => (
+                <section key={s.segment}>
+                  {sections.length > 1 ? (
+                    <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{s.label}</h3>
+                  ) : null}
+                  {s.files.length === 0 ? (
+                    <p className="text-[13px] text-gray-500 dark:text-gray-400">
+                      No {s.label.toLowerCase()} has been uploaded for this event yet. Please check back later or ask Houzs.
+                    </p>
+                  ) : (
+                    <ul className="space-y-4">
+                      {s.files.map((f) => {
+                        const url = fileUrl(s, f);
+                        const kind = fileKind(f);
+                        return (
+                          <li key={f.fileId} className="rounded-lg border border-slate-200 dark:border-white/10 p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-200" title={f.fileName}>{f.fileName}</div>
+                                <div className="text-[11px] text-gray-500 dark:text-gray-400">{fmtSize(f.sizeBytes)}</div>
+                              </div>
+                              <div className="flex gap-2">
+                                <a href={url} target="_blank" rel="noopener noreferrer" className="rounded-md border border-gray-200 dark:border-white/10 bg-surface px-3 py-1.5 text-[12px] font-semibold text-gray-700 dark:text-gray-200 hover:border-accent">View</a>
+                                <a href={`${url}?download=1`} className="rounded-md bg-[#0F766E] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#0c5f59]">Download</a>
+                              </div>
+                            </div>
+                            {kind === "image" ? (
+                              <img src={url} alt={f.fileName} className="mt-3 max-h-[60vh] w-full rounded-md object-contain" />
+                            ) : kind === "pdf" ? (
+                              <iframe src={url} title={f.fileName} className="mt-3 h-[60vh] w-full rounded-md border border-slate-200 dark:border-white/10" />
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+              ))}
+            </div>
           )}
         </div>
       </div>

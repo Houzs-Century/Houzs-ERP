@@ -20,6 +20,8 @@ import {
 import { SearchProgress } from '../../components/SearchProgress';
 import { ListPager } from '../../components/ListPager';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { serverConditionCols } from '../../components/dataTableConditionFilters';
+import { useServerColumnFunnels } from '../../hooks/useServerColumnFunnels';
 import { useDebouncedSearchTerm, useSearchResultTransition } from '../../hooks/useServerSearch';
 import { useStaff } from '../../vendor/scm/lib/admin-queries';
 import { useAuth } from '../../auth/AuthContext';
@@ -519,8 +521,10 @@ export const ConsignmentReturns = () => {
   const { requestTerm: debouncedSearch } = useDebouncedSearchTerm(search);
 
   useEffect(() => { setPage(0); }, [statusChip, debouncedSearch]);
+  const { serverFunnels, onColFiltersChange } = useServerColumnFunnels((cf) => ({ cols: serverConditionCols(cf, []) }), () => setPage(0));
 
   const { data, isLoading, isFetching, isPlaceholderData, error } = useConsignmentReturnsPaged({
+    cols: serverFunnels.cols,
     page,
     pageSize: pageSize,
     status: statusChip === 'all' ? undefined : statusChip,
@@ -540,6 +544,7 @@ export const ConsignmentReturns = () => {
     fetchRows: () => fetchConsignmentReturnsExportRows<CrnRow>({
       status: statusChip === 'all' ? undefined : statusChip,
       q: debouncedSearch.trim() || undefined,
+      cols: serverFunnels.cols,
     }),
     linesOf: () => [],
     sheetName: 'Consignment Returns',
@@ -692,6 +697,7 @@ export const ConsignmentReturns = () => {
         storageKey={STORAGE_KEY}
         exportName="Consignment Returns"
         exportLines={exportLines}
+        onColFiltersChange={onColFiltersChange}
         searchPlaceholder="Search return no, customer, reference…"
         rowKey={(r) => r.id}
         getRowClassName={(r) => cancelledRowClass(r.status)}

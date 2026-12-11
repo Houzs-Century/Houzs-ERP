@@ -16,6 +16,7 @@ import { GRN_STATUS_BUCKETS } from './grn-status-buckets';
 import { HELD_OR_TERM, HOLD_COLUMNS } from './document-hold';
 import { escapeForOr } from './postgrest-search';
 import { scopeToCompany, type CompanyScopeCtx } from './companyScope';
+import { applyListConditions, readListConditions, type ConditionTarget, type ListConditions } from './list-column-conditions';
 
 export const GRN_HEADER_COLS =
   'id, grn_number, purchase_order_id, supplier_id, warehouse_id, received_at, delivery_note_ref, status, notes, ' +
@@ -45,6 +46,14 @@ export type GrnListFilters = {
   creditorNames: string[] | null;
   creditorCodes: string[] | null;
   currencies: string[] | null;
+  conditions: ListConditions;
+};
+
+/** Grid column key -> where its conditions run on the server; any other column's condition stays page-local. */
+export const GRN_CONDITION_TARGETS: Readonly<Record<string, ConditionTarget>> = {
+  grn_number: { kind: 'doc', cols: ['grn_number', 'linked_ac_docno', 'linked_ac_gr_docno'] },
+  erp_doc_no: { kind: 'doc', cols: ['grn_number'] },
+  dn: { kind: 'text', col: 'delivery_note_ref' },
 };
 
 const param = (v: string | undefined): string | null => (v === undefined || v === '' ? null : v);
@@ -72,6 +81,7 @@ export function readGrnListFilters(query: (key: string) => string | undefined): 
     creditorNames: jsonArrayParam(query('creditorNames')),
     creditorCodes: jsonArrayParam(query('creditorCodes')),
     currencies: jsonArrayParam(query('currencies')),
+    conditions: readListConditions(query('cols'), GRN_CONDITION_TARGETS),
   };
 }
 
@@ -138,5 +148,6 @@ export function filterGrnList<Q>(q: Q, f: GrnListFilters, c: CompanyScopeCtx): Q
   if (f.creditorNames && f.creditorNames.length > 0) out = out.in('supplier.name', f.creditorNames);
   if (f.creditorCodes && f.creditorCodes.length > 0) out = out.in('supplier.code', f.creditorCodes);
   if (f.currencies && f.currencies.length > 0) out = out.in('currency', f.currencies);
+  out = applyListConditions(out, f.conditions);
   return out as unknown as Q;
 }

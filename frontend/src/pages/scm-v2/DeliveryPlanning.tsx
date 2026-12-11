@@ -10,6 +10,7 @@ import { AnchoredMenu } from '../../components/AnchoredMenu';
 import { DeliveryFieldsDrawer } from '../../vendor/scm/components/DeliveryFieldsDrawer';
 import { NewDpOrderDrawer } from '../../vendor/scm/components/NewDpOrderDrawer';
 import { SetJobDateDrawer } from '../../vendor/scm/components/SetJobDateDrawer';
+import { CrewHistoryDrawer } from '../../vendor/scm/components/CrewHistoryDrawer';
 import { ScheduleDpOrderDrawer } from '../../vendor/scm/components/ScheduleDpOrderDrawer';
 import { useBoardRefresh } from '../../vendor/scm/lib/board-change-poll';
 import { ScheduleTripDrawer } from '../../vendor/scm/components/ScheduleTripDrawer';
@@ -125,6 +126,7 @@ export const DeliveryPlanning = () => {
      SO's date, driver and lorry are set in their own cells, so its row menu no
      longer opens the trip drawer (owner 2026-10-26); the bulk bar still does. */
   const [datingAssr, setDatingAssr] = useState<PlanningOrder | null>(null);
+  const [crewHistoryRow, setCrewHistoryRow] = useState<PlanningOrder | null>(null);
   const cancelDp = useCancelDpOrder();
 
   const cancelDpRow = async (o: PlanningOrder) => {
@@ -697,6 +699,7 @@ export const DeliveryPlanning = () => {
         contextMenu={(row) => {
           if (isProject(row)) return [];
           const mark = { label: 'Mark colour…', onClick: () => setColoringRow(row) };
+          const crewHistory = { label: 'Crew history…', onClick: () => setCrewHistoryRow(row) };
           const rest = isDp(row)
             ? [
                 ...(!row.dp_no ? [{ label: 'Schedule…', onClick: () => setSchedulingDp(row) }] : []),
@@ -727,7 +730,7 @@ export const DeliveryPlanning = () => {
                 { divider: true },
                 { label: 'Open Sales Order', onClick: () => openRow(row) },
               ];
-          return [mark, { divider: true }, ...rest];
+          return [mark, crewHistory, { divider: true }, ...rest];
         }}
       />
 
@@ -744,6 +747,10 @@ export const DeliveryPlanning = () => {
           onOpenTrips={() => navigate('/scm/trips')}
           onApplied={(saved) => { scheduledKeysRef.current = [...scheduledKeysRef.current, ...saved.map(rowIdOf)]; }}
         />
+      )}
+
+      {crewHistoryRow && (
+        <CrewHistoryDrawer order={crewHistoryRow} onClose={() => setCrewHistoryRow(null)} />
       )}
 
       {datingAssr && (

@@ -119,31 +119,41 @@ export function isAssignedNoTripRow(
   return d != null && String(d).slice(0, 10) === date;
 }
 
-/** A NON-SO job a lorry runs on the picked day (owner 2026-11-02). A lorry's day
- *  is not only its SO deliveries: the same run also does ASSR service legs and the
- *  DP / PMS jobs the fleet schedules — SETUP, DISMANTLE, SUPPLIER_PICKUP, TRANSFER,
- *  SERVICE. Those rows already ride the shared feed with the lorry on them (a DP
- *  row on a trip carries the trip's date + crew via echoTripCrew; an ASSR leg
- *  carries the crew via echoAssrCrew; a PMS project window carries the crew from
- *  its phase JSON) — they were simply never pulled onto the Last Mile board, which
- *  was SO-delivery-only. This is their inclusion, a path SEPARATE from the SO ones
+/** A NON-SO driver job of the picked day (owner 2026-11-02, widened 2026-12-10:
+ *  "show every driver job"). A lorry's day is not only its SO deliveries: the
+ *  fleet also runs ASSR service legs and the DP / PMS jobs — SETUP, DISMANTLE,
+ *  SUPPLIER_PICKUP, TRANSFER, SERVICE. Those rows ride the shared feed (a DP row
+ *  on a trip carries the trip's date + crew via echoTripCrew; an ASSR leg carries
+ *  the crew via echoAssrCrew; a PMS project window carries the crew from its
+ *  phase JSON). This is their inclusion, a path SEPARATE from the SO ones
  *  (lastMileSideOf / isAssignedNoTripRow stay SO-only so map focus, crew proposal
  *  and stop-status still see SO trip rows only).
  *
- *  A non-SO job belongs to the day when it either sits on a live trip that day
- *  (its trip_date, which the DP crew echo stamps) or is due that day with a lorry
- *  already assigned (crew.lorry_plate). A DELIVERED job with no trip is historical
- *  — kept off, exactly as isToArrangeRow drops a delivered SO. EM / SG is excluded
- *  upstream (FleetDay filters boardOrders), same as the SO rows. */
+ *  A non-SO job belongs to the day when it sits on a live trip that day (its
+ *  trip_date) or is due that day — WITH OR WITHOUT a lorry. It used to need a
+ *  lorry, which hid every setup / dismantle / service job nobody had crewed yet;
+ *  those now land on the To-arrange list (isJobToArrangeRow). A finished job with
+ *  no trip stays only when a lorry is on it (it sits done under that lorry's
+ *  card); with no lorry it has nowhere to sit and nothing left to arrange. EM / SG
+ *  is excluded upstream (FleetDay filters boardOrders), same as the SO rows. */
 export function isLastMileJobRow(
   o: ToArrangeRow & Pick<PlanningOrder, 'crew'>,
   date: string,
 ): boolean {
   if (o.row_type === 'so') return false;
   if (o.trip_date != null && String(o.trip_date).slice(0, 10) === date) return true;
-  if (o.delivery_state === 'DELIVERED') return false;
   const d = toArrangeDateOf(o);
-  return d != null && String(d).slice(0, 10) === date && !!o.crew?.lorry_plate;
+  if (d == null || String(d).slice(0, 10) !== date) return false;
+  return o.delivery_state !== 'DELIVERED' || !!o.crew?.lorry_plate;
+}
+
+/** A non-SO job of the picked day that no lorry carries yet — the To-arrange
+ *  list's job rows. With a lorry it sits under that lorry's card instead. */
+export function isJobToArrangeRow(
+  o: ToArrangeRow & Pick<PlanningOrder, 'crew'>,
+  date: string,
+): boolean {
+  return isLastMileJobRow(o, date) && !o.crew?.lorry_plate && o.delivery_state !== 'DELIVERED';
 }
 
 export function isEastMalaysiaOrSingaporeStop(loc: {

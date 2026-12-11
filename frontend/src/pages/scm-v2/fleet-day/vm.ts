@@ -205,6 +205,32 @@ export function stopTimes(docs: readonly DocRowVM[]): Map<string, { roadMin: num
 /** "1 h 05 min" / "25 min". */
 export const fmtMinutes = (m: number): string => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`);
 
+export type StopArrival = { estimate: string | null; actual: string | null; late: boolean };
+
+/** Estimated vs actual arrival per stop for the map's hover card. Open stop: its live ETA. Reached stop: when it got there
+ *  (arrival, else delivery) against the end of its promised slot. A delivered stop's old estimate is not kept. PURE. */
+export function stopArrivals(
+  etas: ReadonlyMap<string, { at: Date; lateMin: number | null }>,
+  docs: ReadonlyArray<Pick<DocRowVM, 'soDocNo' | 'arrivedAt' | 'deliveredAt'>>,
+  windows: ReadonlyMap<string, string | null>,
+): Map<string, StopArrival> {
+  const out = new Map<string, StopArrival>();
+  for (const [ref, e] of etas) {
+    const late = e.lateMin != null && e.lateMin > 0;
+    out.set(ref, { estimate: `${clockMY(e.at.toISOString())}${late ? ` · ${fmtMinutes(e.lateMin!)} after slot` : ''}`, actual: null, late });
+  }
+  for (const d of docs) {
+    const at = d.arrivedAt ?? d.deliveredAt;
+    if (!at) continue;
+    const end = windowEndMinutes(windows.get(d.soDocNo));
+    const myt = new Date(Date.parse(at) + 8 * 3600_000);
+    const lateMin = end == null ? null : myt.getUTCHours() * 60 + myt.getUTCMinutes() - end;
+    const verdict = lateMin == null ? '' : lateMin > 0 ? ` · ${fmtMinutes(lateMin)} after slot` : ' · on time';
+    out.set(d.soDocNo, { estimate: null, actual: `${d.arrivedAt ? 'Arrived' : 'Delivered'} ${clockMY(at)}${verdict}`, late: lateMin != null && lateMin > 0 });
+  }
+  return out;
+}
+
 const NO_TRIP_COLOR = '#b4b9ad';
 
 function makeRunVM(args: {

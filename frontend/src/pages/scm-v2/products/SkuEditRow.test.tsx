@@ -130,3 +130,76 @@ describe('stageRowEdit — the Save count means real changes', () => {
     expect(stageRowEdit(prev, baseRow, 'mfg-1', { name: 'BOLSTER 810' })).toEqual({ other: { name: 'X' }, 'mfg-1': { name: 'BOLSTER 810' } });
   });
 });
+
+/* Cost % (owner 2026-12-10): a product costs a fixed amount or a % of what it
+   sells for, never both. The page stages through stageRowEdit, so this harness
+   does too. */
+function PctHarness({ row }: { row: MfgProductRow }) {
+  const [pending, setPending] = useState<Record<string, ProductEditPatch>>({});
+  const onStage = useCallback((id: string, patch: ProductEditPatch) => {
+    setPending((prev) => stageRowEdit(prev, row, id, patch));
+  }, [row]);
+  return (
+    <table>
+      <tbody>
+        <ProductRow
+          row={row}
+          editMode
+          isSofaView={false}
+          isMattressView={false}
+          sofaSizes={[]}
+          tier="PRICE_2"
+          selected={false}
+          onToggleSelected={() => {}}
+          patch={pending[row.id]}
+          onStage={onStage}
+          brandingPool={[]}
+        />
+      </tbody>
+    </table>
+  );
+}
+
+describe('Cost % on the edit row', () => {
+  const fixedRow: MfgProductRow = { ...baseRow, id: 'dt-1', code: 'DT-TOP', category: 'ACCESSORY', base_price_sen: 30800, price1_sen: 20000, cost_pct_bp: null, seat_height_prices: null };
+  const pctRow: MfgProductRow = { ...fixedRow, id: 'dt-2', base_price_sen: null, price1_sen: null, cost_pct_bp: 5000 };
+
+  it('a typed % clears Price 2 and Price 1 on screen before Save', () => {
+    render(<PctHarness row={fixedRow} />);
+    const box = screen.getByLabelText('Cost % for DT-TOP');
+    fireEvent.change(box, { target: { value: '50' } });
+    fireEvent.blur(box);
+    expect(screen.getByLabelText('Cost % for DT-TOP')).toHaveValue('50');
+    expect(screen.queryByDisplayValue('308.00')).toBeNull();
+    expect(screen.queryByDisplayValue('200.00')).toBeNull();
+  });
+
+  it('a typed price clears the % on screen', () => {
+    render(<PctHarness row={pctRow} />);
+    expect(screen.getByLabelText('Cost % for DT-TOP')).toHaveValue('50');
+    const price = screen.getAllByRole('spinbutton')[0]!;
+    fireEvent.change(price, { target: { value: '250' } });
+    fireEvent.blur(price);
+    expect(screen.getByLabelText('Cost % for DT-TOP')).toHaveValue('');
+  });
+
+  it('a value that is not a % goes back to what was there', () => {
+    render(<PctHarness row={pctRow} />);
+    const box = screen.getByLabelText('Cost % for DT-TOP');
+    fireEvent.change(box, { target: { value: '150' } });
+    fireEvent.blur(box);
+    expect(screen.getByLabelText('Cost % for DT-TOP')).toHaveValue('50');
+  });
+
+  it('a sofa row shows no Cost % box', () => {
+    render(<PctHarness row={{ ...pctRow, category: 'SOFA', cost_pct_bp: null }} />);
+    expect(screen.queryByLabelText('Cost % for DT-TOP')).toBeNull();
+  });
+
+  it('stages a % with the fixed cost cleared, and a price with the % cleared', () => {
+    expect(stageRowEdit({}, fixedRow, 'dt-1', { costPctBp: 5000 })).toEqual({ 'dt-1': { costPctBp: 5000, basePriceSen: null, price1Sen: null } });
+    expect(stageRowEdit({}, pctRow, 'dt-2', { basePriceSen: 25000 })).toEqual({ 'dt-2': { basePriceSen: 25000, costPctBp: null } });
+    expect(stageRowEdit({}, pctRow, 'dt-2', { costPctBp: 5000 })).toEqual({});
+    expect(stageRowEdit({}, pctRow, 'dt-2', { costPctBp: null })).toEqual({ 'dt-2': { costPctBp: null } });
+  });
+});

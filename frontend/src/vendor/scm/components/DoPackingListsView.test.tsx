@@ -105,10 +105,10 @@ describe('Delivery Orders — Packing Lists tab', () => {
 });
 
 describe('Packing Lists tab — By region', () => {
-  it('the toggle writes view=region into the URL and the region query only runs then', () => {
+  it('the toggle writes view=region into the URL; the region query also runs on the lorry view so a region scan fills its lorries', () => {
     state.data = { date: '2026-11-28', lists: [row({})] };
     render(<MemoryRouter initialEntries={['/x?tab=packing&date=2026-11-28']}><DoPackingListsView /><Where /></MemoryRouter>);
-    expect(regionState.lastEnabled).toBe(false);
+    expect(regionState.lastEnabled).toBe(true);
     expect(screen.queryByLabelText('Only DOs not on a lorry yet')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /By region/ }));
     expect(screen.getByTestId('where').textContent).toMatch(/view=region/);
