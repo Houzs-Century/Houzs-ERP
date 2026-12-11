@@ -142,6 +142,7 @@ import { SESSION_ORIGIN_POS } from '../../services/auth';
 import { sharedLiveMrp } from '../lib/live-mrp-memo';
 import { SO_FINANCE_KEYS, SO_ITEM_FINANCE_KEYS, stripAuditFinance } from '../lib/finance-keys';
 import { resolveSalesScopeIds, applySoScope, soDocOutOfScope, resolveCallerStaffId } from '../lib/salesScope';
+import { parseDocNos, readSoLinesBatch } from '../lib/so-lines-batch';
 import { recordAmendmentRequested, notifyAmendmentsRaised } from '../lib/amendment-raised-effects';
 import {
   venueNameForHalfWrittenPair,
@@ -1007,6 +1008,16 @@ registerCrossCategoryRoutes(mfgSalesOrders);
 mfgSalesOrders.get('/cancelled-with-money', cancelledWithMoneyHandler);
 mfgSalesOrders.get('/with-money', ordersWithMoneyHandler);
 mfgSalesOrders.get('/convert-search', convertSearchHandler);
+mfgSalesOrders.get('/lines-batch', async (c) => {
+  const sb = c.get('supabase');
+  const r = await readSoLinesBatch({
+    sb,
+    inCompany: (q) => scopeToCompany(q, c),
+    scopeIds: () => resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c)),
+    gate: (items) => gateSoFinance(c, null, items),
+  }, parseDocNos(c.req.query('docNos')), ITEM);
+  return r.ok ? c.json({ lines: r.lines }) : c.json(r.body, r.status);
+});
 const guarded = (h: (c: any) => Promise<Response>) => async (c: any) => ((await selfScopedSalesBlocked(c, c.req.param('docNo'))) ? c.json({ error: 'not_found' }, 404) : h(c));
 mfgSalesOrders.get('/:docNo/money', guarded(soMoneyHandler));
 mfgSalesOrders.post('/:docNo/money/refund', guarded(soMoneyRefundHandler));

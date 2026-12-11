@@ -7,7 +7,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { authedFetch } from './apiClient';
 import { earnsCommission, foldSoRevenue, type SalespersonRevenue } from './commission-revenue';
-import { readMoney } from './houzs-money-keys';
+import { readMoneyOrNull } from './houzs-money-keys';
 
 /** One SO header row, as either backend spells it. */
 type SoHeader = Record<string, unknown>;
@@ -30,6 +30,10 @@ export interface CommissionOrder {
   /** Goods before the item-KPI exclusion. 0 when the per-category columns were
    *  finance-gated for this reader — read `goodsKnown` on the fold, not this. */
   goodsCenti: number;
+  /** False when those goods columns were hidden from this reader. */
+  goodsKnown: boolean;
+  /** The order's total revenue (goods, delivery and service); null if unread. */
+  totalCenti: number | null;
   /** YYYY-MM-DD — decides which item-KPI rules were in force (effectiveFrom). */
   soDate: string | null;
 }
@@ -82,11 +86,14 @@ export function useCommissionRevenue(from: string, to: string) {
         const sp = typeof r.salesperson_id === 'string' ? r.salesperson_id : null;
         const docNo = typeof r.doc_no === 'string' ? r.doc_no : null;
         if (!sp || !docNo) continue;
+        const goods = ['mattress_sofa', 'bedframe', 'accessories', 'others']
+          .map((base) => readMoneyOrNull(r, base));
         orders.push({
           docNo,
           salespersonId: sp,
-          goodsCenti: ['mattress_sofa', 'bedframe', 'accessories', 'others']
-            .reduce((s2, base) => s2 + readMoney(r, base), 0),
+          goodsCenti: goods.reduce<number>((s2, g) => s2 + (g ?? 0), 0),
+          goodsKnown: goods.some((g) => g !== null),
+          totalCenti: readMoneyOrNull(r, 'total_revenue'),
           soDate: typeof r.so_date === 'string' ? r.so_date.slice(0, 10) : null,
         });
       }

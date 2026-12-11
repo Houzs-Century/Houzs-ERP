@@ -21,13 +21,12 @@ export function km(a: MapLatLng, b: MapLatLng): number {
 
 const driveMs = (a: MapLatLng, b: MapLatLng) => ((km(a, b) * LIVE_ETA.roadFactor) / LIVE_ETA.avgKmh) * 3_600_000;
 
-/** Fewest finished stops an on-site average needs, and the longest stay that counts (longer = a forgotten Completed tap). */
-const SITE_AVG = { minStops: 3, maxMin: 240 } as const;
+const SITE_AVG = { minStops: 3, maxMinBeforeForgottenCompletedTap: 240 } as const;
 
 /** Average minutes on site (crew "arrived" to "completed") over the day's finished stops; the flat stay until
  *  enough stops have both taps. A 0-minute stay (both taps at once) tells nothing and is left out. PURE. */
 export function avgSiteMin(siteMins: ReadonlyArray<number | null>): number {
-  const ok = siteMins.filter((m): m is number => m != null && m > 0 && m <= SITE_AVG.maxMin);
+  const ok = siteMins.filter((m): m is number => m != null && m > 0 && m <= SITE_AVG.maxMinBeforeForgottenCompletedTap);
   return ok.length >= SITE_AVG.minStops ? Math.round(ok.reduce((a, m) => a + m, 0) / ok.length) : LIVE_ETA.siteMin;
 }
 

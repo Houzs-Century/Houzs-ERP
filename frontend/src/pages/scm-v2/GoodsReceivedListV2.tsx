@@ -50,8 +50,8 @@ import { ListErrorPanel, SearchPendingPanel, SearchProgress } from "../../compon
 import { SearchScopeHint } from "../../components/SearchScopeHint";
 import { useDebouncedSearchTerm, useSearchResultTransition } from "../../hooks/useServerSearch";
 import { useSuppliers } from "../../vendor/scm/lib/suppliers-queries";
-import { useServerColumnFunnels, funnelValues } from "../../hooks/useServerColumnFunnels";
-import { conditionDateRange } from "../../components/dataTableConditionFilters";
+import { useServerColumnFunnels, funnelTicked } from "../../hooks/useServerColumnFunnels";
+import { conditionDateRange, serverConditionCols } from "../../components/dataTableConditionFilters";
 import {
   useGrnsPaged,
   useEnrichedGrnListRows,
@@ -539,7 +539,7 @@ export function GoodsReceivedListV2() {
   const supplierNames = useMemo(() => [...new Set((suppliersQ.data ?? []).map((s) => s.name).filter((n): n is string => !!n))], [suppliersQ.data]);
   const supplierCodes = useMemo(() => [...new Set((suppliersQ.data ?? []).map((s) => s.code).filter((c): c is string => !!c))], [suppliersQ.data]);
   const { serverFunnels, onColFiltersChange } = useServerColumnFunnels(
-    (cf) => ({ ...conditionDateRange(cf["received_at"]), creditorNames: funnelValues(cf, "supplier"), creditorCodes: funnelValues(cf, "supplier_code"), currencies: funnelValues(cf, "currency") }),
+    (cf) => ({ ...conditionDateRange(cf["received_at"]), creditorNames: funnelTicked(cf, "supplier"), creditorCodes: funnelTicked(cf, "supplier_code"), currencies: funnelTicked(cf, "currency"), cols: serverConditionCols(cf, ["received_at"]) }),
     () => setPageParam(0),
   );
   const { requestTerm: debouncedSearch } = useDebouncedSearchTerm(search);

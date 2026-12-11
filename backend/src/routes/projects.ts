@@ -59,7 +59,7 @@ import {
 } from "../services/projects";
 import { autoTickChecklistOnUpload, autoTickPhasePhoto } from "../services/checklistAutoTick";
 import { canCreateEvent, getPmsAccess, financeHiddenForUser, isFinanceViewer, isSalesUser } from "../services/pmsAccess";
-import { canSaveSalesReport, isSalesReportNote } from "./lib/sales-report-bills";
+import { canSaveSalesReport, eventPeopleEmailsSql, isSalesReportNote } from "./lib/sales-report-bills";
 import { scopeSalesReportsForUser } from "../services/orgScope";
 import { audit } from "../services/audit";
 import { hasPermission, holdsChecklistApproval, EXPLICIT_APPROVAL_KEYS } from "../services/permissions";
@@ -68,6 +68,7 @@ import { attendeeRepId, staffNotOnRoster } from "../services/salesAttending";
 import { issueShareToken, revokeShareTokens } from "../services/contractorShare";
 import { todayMyt } from "../scm/lib/my-time";
 import { canonicalizeVenue } from "../scm/lib/canonical-venue";
+import { changedRows, followerStatements, storeRename, type StoreRename } from "../scm/lib/venue-rename";
 import { getDb } from "../db/client";
 import {
   project_brands,
@@ -1452,11 +1453,13 @@ app.patch("/venues/:id", requirePermission("projects.manage"), async (c) => {
   const body = await c.req.json<VenueBody>();
   const sets: string[] = [];
   const binds: any[] = [];
+  let nextName: string | null = null;
   if ("name" in body) {
     const next = (body.name || "").trim();
     if (!next) return c.json({ error: "name cannot be empty" }, 400);
     sets.push("name = ?");
     binds.push(next);
+    nextName = next;
   }
   if ("state" in body) {
     sets.push("state = ?");
@@ -1481,15 +1484,39 @@ app.patch("/venues/:id", requirePermission("projects.manage"), async (c) => {
     binds.push(body.notes ?? null);
   }
   if (sets.length === 0) return c.json({ ok: true });
+  /* A new name also renames the store's Showroom projects and showroom
+     warehouses (their Venue name), and keeps the old name for the orders written
+     under it, in one transaction with the rename (owner 2026-12-10,
+     scm/lib/venue-rename.ts). The follow-ups run in the store's own company. */
+  let rename: StoreRename | null = null;
+  if (nextName != null) {
+    const store = await c.env.DB.prepare(
+      `SELECT id, name, company_id AS companyid FROM project_venues WHERE id = ?${activeCompanySql(c)}`
+    )
+      .bind(id)
+      .first<Record<string, unknown>>();
+    if (!store) return c.json({ error: "Not found" }, 404);
+    rename = storeRename(
+      { companyId: Number(store.companyid), venueId: id, name: String(store.name ?? "") },
+      nextName,
+      c.get("user")?.id ?? null,
+    );
+  }
   /* company-scope: `venueCoSql` (activeCompanySql) is in the WHERE and
      `!r.meta.changes` makes a cross-company miss a 404. Flagged only because the
      checker's SQL window starts at .prepare( and cannot see a predicate
      composed above it. */
-  const r = await c.env.DB.prepare(
+  const update = c.env.DB.prepare(
     `UPDATE project_venues SET ${sets.join(", ")} WHERE id = ?${venueCoSql}`
-  )
-    .bind(...binds, id)
-    .run();
+  ).bind(...binds, id);
+  if (rename) {
+    const [, projects, warehouses] = await c.env.DB.batch([update, ...followerStatements(c.env.DB, rename)]);
+    return c.json({
+      ok: true,
+      followed: { showroomProjects: changedRows(projects), showroomWarehouses: changedRows(warehouses) },
+    });
+  }
+  const r = await update.run();
   if (!r.meta.changes) return c.json({ error: "Not found" }, 404);
   return c.json({ ok: true });
 });
@@ -2205,7 +2232,7 @@ app.get("/:id", requirePageAccess("projects.list"), async (c) => {
 app.post("/", requirePermission("projects.write"), async (c) => {
   const user = c.get("user");
   if (!canCreateEvent(user)) {
-    return c.json({ error: "Only BD, the owner, and weisiang can create events." }, 403);
+    return c.json({ error: "Only members ticked \"Can open projects\" can open a project." }, 403);
   }
   const body = await c.req.json<{
     name?: string;
@@ -2222,8 +2249,8 @@ app.post("/", requirePermission("projects.write"), async (c) => {
   if (!body.name || !body.name.trim()) {
     return c.json({ error: "name is required" }, 400);
   }
-  // Project creation is gated by projects.write + canCreateEvent (BD / owner)
-  // above. The PIC/brand row-level ACL was removed (owner decision 2026-08-19),
+  // Project creation is gated by projects.write + canCreateEvent (the member's
+  // "Can open projects" tick) above. The PIC/brand row-level ACL was removed (owner decision 2026-08-19),
   // so any submitted pic_id is honoured and there is no per-brand PIC gate — the
   // picker offers whoever it offers.
   const picId = body.pic_id ?? null;
@@ -2357,12 +2384,17 @@ app.get("/:id/activity", requirePageAccess("projects.list"), async (c) => {
   // Sales-report content strip (owner 2026-11-26): a chat note that IS the sales
   // report (a bill list or a summary total) is money and must not be read by
   // anyone outside the save cohort — same gate as the Save/Void controls
-  // (canSaveSalesReport). The global tier only (attendeeEmails = null): the named
-  // list is Owner/Weisiang/Ummu/Loo + Sales Director + Sales Person + Finance
-  // Manager. Plain chat is never a report, so it is never dropped. One endpoint,
-  // both phone and desktop.
+  // (canSaveSalesReport): the every-event tier, or this event's Sales Attending
+  // and PIC, who must still read the report they post. Plain chat is never a
+  // report, so it is never dropped. One endpoint, both phone and desktop.
   if (!canSaveSalesReport(user, null)) {
-    activity = activity.filter((r) => r.action !== "note" || !isSalesReportNote(r.note));
+    const people = await c.env.DB.prepare(eventPeopleEmailsSql("p.id = ?"))
+      .bind(id, id)
+      .all<{ email: string | null }>();
+    const eventPeople = new Set((people.results ?? []).map((r) => r.email ?? ""));
+    if (!canSaveSalesReport(user, eventPeople)) {
+      activity = activity.filter((r) => r.action !== "note" || !isSalesReportNote(r.note));
+    }
   }
   return c.json({ data: activity });
 });

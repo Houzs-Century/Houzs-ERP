@@ -17,6 +17,7 @@ export interface Variables {
     permissions?: string[];
     permissions_set?: Set<string>;
     position_capabilities?: string[];
+    can_create_projects?: boolean;
   } | undefined;
   scmWriteBypassed?: boolean;
   cancelExecutionAdmitted?: boolean;

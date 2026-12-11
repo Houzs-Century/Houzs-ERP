@@ -27,7 +27,7 @@
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { orderSofaModuleRowsWithinBuilds, sortSoLinesByGroupRank } from '../shared/so-line-display';
 import { eager } from './concurrency';
-import { attributeUnlinkedDoLines, netDeliveredBySoItem, readUnlinkedDoLinesUnder } from './do-unlinked-coverage';
+import { attributeUnlinkedDoLines, netDeliveredBySoItem, readUnlinkedDoLinesUnder, type UnlinkedDoLine } from './do-unlinked-coverage';
 import { chunkIn, chunkSizeForUrl, PAGE } from './paginate-all';
 
 const SO_LINE_SELECT =
@@ -44,7 +44,7 @@ export const SO_LINE_DO_LINES_EMBED = 'do_lines:delivery_order_items(id, qty, pa
 type One<T> = T | T[] | null | undefined;
 const one = <T>(v: One<T>): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
 
-type ReturnLine = { do_item_id: string | null; qty_returned: number | null; parent: One<{ status: string | null }> };
+export type ReturnLine = { do_item_id: string | null; qty_returned: number | null; parent: One<{ status: string | null }> };
 const RETURN_SELECT = 'do_item_id, qty_returned, parent:delivery_returns(status)';
 
 function readFailed(what: string, error: { message: string }): void {
@@ -138,10 +138,83 @@ export type DeliverableCount = Pick<DeliverableLine, 'soItemId' | 'docNo' | 'ite
 const isEmbeddedDoLine = (d: unknown): boolean =>
   typeof d === 'object' && d !== null && typeof (d as { id?: unknown }).id === 'string' && 'parent' in d;
 
-type SoLineRow = Record<string, unknown> & {
+export type SoLineRow = Record<string, unknown> & {
   id: string; doc_no: string; item_code: string; qty: number | null;
   do_lines?: Array<{ id: string; qty: number | null; parent: One<{ status: string | null }> }> | null;
 };
+
+/** PURE. The lines grouped per order in first-seen order, each order in display order. */
+export function orderSoLines(rawLines: SoLineRow[]): SoLineRow[] {
+  const orderByDoc = new Map<string, SoLineRow[]>();
+  for (const l of rawLines) {
+    const arr = orderByDoc.get(l.doc_no) ?? [];
+    arr.push(l);
+    orderByDoc.set(l.doc_no, arr);
+  }
+  return [...orderByDoc.values()].flatMap((docLines) =>
+    orderSofaModuleRowsWithinBuilds(
+      sortSoLinesByGroupRank(docLines, (r) => r.item_group as string | null | undefined),
+    ),
+  );
+}
+
+const coverageOf = (lines: SoLineRow[]) =>
+  lines.map((l) => ({ id: l.id, docNo: l.doc_no, itemCode: l.item_code, qty: Number(l.qty ?? 0) }));
+
+type DeliveredSums = { deliveredBySoItem: Map<string, number>; doLineToSoItem: Map<string, string> };
+
+/** PURE. Σ delivered per SO line from the DO lines embedded on each line (a DO line with no DO, or a DO that has not shipped, counts nothing). */
+export function linkedDeliveredFromEmbedded(lines: SoLineRow[]): DeliveredSums {
+  const deliveredBySoItem = new Map<string, number>();
+  const doLineToSoItem = new Map<string, string>();
+  for (const l of lines) {
+    for (const d of l.do_lines ?? []) {
+      const parent = one(d.parent);
+      if (!parent || !doCountsAsDelivered(parent.status)) continue;
+      doLineToSoItem.set(d.id, l.id);
+      deliveredBySoItem.set(l.id, (deliveredBySoItem.get(l.id) ?? 0) + Number(d.qty ?? 0));
+    }
+  }
+  return { deliveredBySoItem, doLineToSoItem };
+}
+
+/** PURE, mutates `sums`. Adds the unlinked DO lines (in read order) on top of the linked sums. */
+export function addUnlinkedDelivered(lines: SoLineRow[], sums: DeliveredSums, unlinked: UnlinkedDoLine[]): void {
+  for (const a of attributeUnlinkedDoLines(coverageOf(lines), sums.deliveredBySoItem, unlinked)) {
+    sums.doLineToSoItem.set(a.doLineId, a.soItemId);
+    sums.deliveredBySoItem.set(a.soItemId, (sums.deliveredBySoItem.get(a.soItemId) ?? 0) + a.qty);
+  }
+}
+
+/** PURE. Σ returned per SO line: return lines whose return is not CANCELLED, mapped through the DO line they return. */
+export function returnedBySoItemFrom(drLines: ReturnLine[], doLineToSoItem: Map<string, string>): Map<string, number> {
+  const returnedBySoItem = new Map<string, number>();
+  for (const l of drLines) {
+    const parent = one(l.parent);
+    if (!l.do_item_id || !parent) continue;
+    if ((parent.status ?? '').toUpperCase() === 'CANCELLED') continue;
+    const soItemId = doLineToSoItem.get(l.do_item_id);
+    if (!soItemId) continue;
+    returnedBySoItem.set(soItemId, (returnedBySoItem.get(soItemId) ?? 0) + Number(l.qty_returned ?? 0));
+  }
+  return returnedBySoItem;
+}
+
+/** PURE. qty, delivered, returned and remaining per SO line. */
+export function deliverableCounts(
+  lines: SoLineRow[],
+  deliveredBySoItem: Map<string, number>,
+  returnedBySoItem: Map<string, number>,
+): Map<string, DeliverableCount> {
+  const counts = new Map<string, DeliverableCount>();
+  for (const l of lines) {
+    const qty = Number(l.qty ?? 0);
+    const delivered = deliveredBySoItem.get(l.id) ?? 0;
+    const returned = returnedBySoItem.get(l.id) ?? 0;
+    counts.set(l.id, { soItemId: l.id, docNo: l.doc_no, itemCode: l.item_code, qty, delivered, returned, remaining: qty - delivered + returned });
+  }
+  return counts;
+}
 
 async function readDeliverable(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client every engine passes around
@@ -167,85 +240,40 @@ async function readDeliverable(
   const rawLines = plain ? plain.data : embedded.data;
   if (rawLines.length === 0) return { lines: [], counts: new Map() };
 
-  const orderByDoc = new Map<string, typeof rawLines>();
-  for (const l of rawLines) {
-    const arr = orderByDoc.get(l.doc_no) ?? [];
-    arr.push(l);
-    orderByDoc.set(l.doc_no, arr);
-  }
-  const lines = [...orderByDoc.values()].flatMap((docLines) =>
-    orderSofaModuleRowsWithinBuilds(
-      sortSoLinesByGroupRank(docLines, (r) => r.item_group as string | null | undefined),
-    ),
-  );
-  const coverageLines = lines.map((l) => ({ id: l.id, docNo: l.doc_no, itemCode: l.item_code, qty: Number(l.qty ?? 0) }));
+  const lines = orderSoLines(rawLines);
 
-  let deliveredBySoItem: Map<string, number>;
-  let doLineToSoItem: Map<string, string>;
+  let sums: DeliveredSums;
   let returnsProm: Promise<() => ReturnLine[]> | null = null;
   let linkedDoLineIds = new Set<string>();
   if (embeddedOk) {
-    deliveredBySoItem = new Map();
-    doLineToSoItem = new Map();
-    for (const l of lines) {
-      for (const d of l.do_lines ?? []) {
-        const parent = one(d.parent);
-        if (!parent || !doCountsAsDelivered(parent.status)) continue;
-        doLineToSoItem.set(d.id, l.id);
-        deliveredBySoItem.set(l.id, (deliveredBySoItem.get(l.id) ?? 0) + Number(d.qty ?? 0));
-      }
-    }
-    linkedDoLineIds = new Set(doLineToSoItem.keys());
+    sums = linkedDeliveredFromEmbedded(lines);
+    linkedDoLineIds = new Set(sums.doLineToSoItem.keys());
     returnsProm = eager(readReturnLines(sb, [...linkedDoLineIds]));
-    for (const a of attributeUnlinkedDoLines(coverageLines, deliveredBySoItem, (await unlinkedProm)())) {
-      doLineToSoItem.set(a.doLineId, a.soItemId);
-      deliveredBySoItem.set(a.soItemId, (deliveredBySoItem.get(a.soItemId) ?? 0) + a.qty);
-    }
+    addUnlinkedDelivered(lines, sums, (await unlinkedProm)());
   } else {
-    ({ deliveredBySoItem, doLineToSoItem } = await netDeliveredBySoItem(sb, soDocNos, coverageLines));
+    sums = await netDeliveredBySoItem(sb, soDocNos, coverageOf(lines));
   }
 
-  const returnedBySoItem = new Map<string, number>();
   let drLines: ReturnLine[];
   if (returnsProm) {
-    const restProm = eager(readReturnLines(sb, [...doLineToSoItem.keys()].filter((id) => !linkedDoLineIds.has(id))));
+    const restProm = eager(readReturnLines(sb, [...sums.doLineToSoItem.keys()].filter((id) => !linkedDoLineIds.has(id))));
     drLines = [...(await returnsProm)(), ...(await restProm)()];
   } else {
-    drLines = await readReturnLines(sb, [...doLineToSoItem.keys()]);
+    drLines = await readReturnLines(sb, [...sums.doLineToSoItem.keys()]);
   }
-  for (const l of drLines) {
-    const parent = one(l.parent);
-    if (!l.do_item_id || !parent) continue;
-    if ((parent.status ?? '').toUpperCase() === 'CANCELLED') continue;
-    const soItemId = doLineToSoItem.get(l.do_item_id);
-    if (!soItemId) continue;
-    returnedBySoItem.set(soItemId, (returnedBySoItem.get(soItemId) ?? 0) + Number(l.qty_returned ?? 0));
-  }
-
-  const counts = new Map<string, DeliverableCount>();
-  for (const l of lines) {
-    const qty = Number(l.qty ?? 0);
-    const delivered = deliveredBySoItem.get(l.id) ?? 0;
-    const returned = returnedBySoItem.get(l.id) ?? 0;
-    counts.set(l.id, { soItemId: l.id, docNo: l.doc_no, itemCode: l.item_code, qty, delivered, returned, remaining: qty - delivered + returned });
-  }
-  return { lines, counts };
+  return { lines, counts: deliverableCounts(lines, sums.deliveredBySoItem, returnedBySoItemFrom(drLines, sums.doLineToSoItem)) };
 }
 
-export async function soDeliverableRemaining(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client every engine passes around
-  sb: any,
-  soDocNos: string[],
-): Promise<Map<string, DeliverableLine>> {
+export type SoDebtorHead = { doc_no: string; debtor_code: string | null; debtor_name: string | null };
+
+/** PURE. The picker's line rows, in `lines` order, with the order's debtor and each line's place in its order. */
+export function deliverableLinesFrom(
+  lines: SoLineRow[],
+  counts: Map<string, DeliverableCount>,
+  heads: SoDebtorHead[],
+): Map<string, DeliverableLine> {
   const out = new Map<string, DeliverableLine>();
-  if (soDocNos.length === 0) return out;
-  const docs = [...new Set(soDocNos)];
-  const headsProm = eager(chunkIn<{ doc_no: string; debtor_code: string | null; debtor_name: string | null }>(docs, (batch, from, to) => sb.from('mfg_sales_orders').select('doc_no, debtor_code, debtor_name').in('doc_no', batch).order('doc_no').range(from, to)));
-  const { lines, counts } = await readDeliverable(sb, soDocNos, SO_LINE_SELECT);
-  const heads = (await headsProm)();
-  if (lines.length === 0) return out;
-  if (heads.error) readFailed('order header', heads.error);
-  const headerDebtor = new Map(heads.data.map((h) => [h.doc_no, { code: h.debtor_code ?? null, name: h.debtor_name ?? null }]));
+  const headerDebtor = new Map(heads.map((h) => [h.doc_no, { code: h.debtor_code ?? null, name: h.debtor_name ?? null }]));
 
   const seqByDoc = new Map<string, number>();
   for (const l of lines) {
@@ -275,6 +303,21 @@ export async function soDeliverableRemaining(
     });
   }
   return out;
+}
+
+export async function soDeliverableRemaining(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client every engine passes around
+  sb: any,
+  soDocNos: string[],
+): Promise<Map<string, DeliverableLine>> {
+  if (soDocNos.length === 0) return new Map();
+  const docs = [...new Set(soDocNos)];
+  const headsProm = eager(chunkIn<SoDebtorHead>(docs, (batch, from, to) => sb.from('mfg_sales_orders').select('doc_no, debtor_code, debtor_name').in('doc_no', batch).order('doc_no').range(from, to)));
+  const { lines, counts } = await readDeliverable(sb, soDocNos, SO_LINE_SELECT);
+  const heads = (await headsProm)();
+  if (lines.length === 0) return new Map();
+  if (heads.error) readFailed('order header', heads.error);
+  return deliverableLinesFrom(lines, counts, heads.data);
 }
 
 /** Delivered / returned / remaining per open SO line: soDeliverableRemaining's

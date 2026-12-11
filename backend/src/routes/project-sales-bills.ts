@@ -62,7 +62,7 @@ type Db = ReturnType<typeof getDb>;
 type ProjectRow = { id: number; name: string; start_date: string | null; end_date: string | null };
 
 const MISMATCH_SOURCE = "sales_report_fair_mismatch";
-const ONLY_THREE = "Only the Owner, Ummu, Wei Siang, Peter, or an attending rep of this event can do this.";
+const ONLY_THREE = "Only the Owner, Ummu, Vivian, Wei Siang, a Sales Director, Finance, or the Sales Attending and PIC of this event can do this.";
 
 function realUser(c: Ctx): { email?: string | null; position_name?: string | null; role_name?: string | null; id: number } | null {
   const hu = c.get("houzsUser");
@@ -103,18 +103,22 @@ async function loadAttendees(db: Db, projectId: number): Promise<AttendeeRow[]> 
   }));
 }
 
-/** Emails of this project's Sales Attendees — the per-event side of the
- *  save gate (owner 2026-10-30). sales_reps.user_id links the master row to
- *  the login; a rep with no login contributes nothing (they can't post). */
 async function loadAttendeeEmails(db: Db, projectId: number): Promise<Set<string>> {
-  const rows = await db
-    .select({ email: users.email })
-    .from(project_sales_attendees)
-    .innerJoin(sales_reps, eq(sales_reps.id, project_sales_attendees.sales_rep_id))
-    .innerJoin(users, eq(users.id, sales_reps.user_id))
-    .where(eq(project_sales_attendees.project_id, projectId));
+  const [attending, pic] = await Promise.all([
+    db
+      .select({ email: users.email })
+      .from(project_sales_attendees)
+      .innerJoin(sales_reps, eq(sales_reps.id, project_sales_attendees.sales_rep_id))
+      .innerJoin(users, eq(users.id, sales_reps.user_id))
+      .where(eq(project_sales_attendees.project_id, projectId)),
+    db
+      .select({ email: users.email })
+      .from(projects)
+      .innerJoin(users, eq(users.id, projects.pic_id))
+      .where(eq(projects.id, projectId)),
+  ]);
   const emails = new Set<string>();
-  for (const r of rows) {
+  for (const r of [...attending, ...pic]) {
     const e = (r.email ?? "").trim().toLowerCase();
     if (e) emails.add(e);
   }
@@ -341,7 +345,7 @@ projectSalesBills.post("/:projectId/books-gap", async (c) => {
   try { body = await c.req.json() as { gap?: unknown; waived?: unknown }; } catch { return c.json({ error: "invalid_json" }, 400); }
   const gap = body?.gap;
   if (!isBooksGap(gap) || typeof body?.waived !== "boolean") return c.json({ error: "invalid_gap" }, 400);
-  if (!me || !canSaveSalesReport(me, null)) return c.json({ error: "Only the Owner, Ummu, Wei Siang or Peter can do this." }, 403);
+  if (!me || !canSaveSalesReport(me, null)) return c.json({ error: "Only the Owner, Ummu, Vivian, Wei Siang, a Sales Director or Finance can do this." }, 403);
   const company = requireActiveCompanyId(c);
   if (!company.ok) return c.json(company.refusal, 409);
   const db = getDb(c.env);

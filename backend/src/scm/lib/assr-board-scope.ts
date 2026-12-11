@@ -199,8 +199,10 @@ export type AssrBoardLeg = {
 
 /** A Service Case's fleet legs on Delivery Planning (owner 2026-10-26):
  *  - only OWN-TEAM legs (Own team pickup / Own team delivery / own inspection);
- *    a supplier leg never reaches the board. A blank choice counts as own only
- *    when a date was already keyed (cases older than the choice).
+ *    a supplier leg never reaches the board. A blank (not-yet-chosen) method
+ *    counts as own when a date was keyed; delivery also counts a blank method as
+ *    own once the case is AT the delivery stage (owner 2026-12-09), so a
+ *    method-less, date-less case is never lost.
  *  - Service's date is a REQUEST -> Pending Schedule; Logistics confirms a date
  *    -> Pending Delivery, and that date shows back on the case.
  *  - a leg the case has moved past (picked up, inspected, case closed) is done:
@@ -228,7 +230,11 @@ export function assrBoardLegs(a: AssrBoardCase, caseClosed: boolean, today = '')
     add('inspection', a.inspection_visit_at, a.sched_inspection_date, caseClosed || Boolean(a.actual_inspection_at) || (PAST_INSPECTION.has(a.stage ?? '') && !inspUpcoming), Boolean(a.inspection_cancelled_at));
   }
   const deliveryDated = Boolean(a.do_date || a.sched_delivery_date);
-  const deliveryOwn = a.delivery_by === 'own' || (a.delivery_by == null && deliveryDated);
+  // A case AT the delivery stage with no method chosen yet (delivery_by null) is
+  // treated as own-or-unchosen so it still surfaces; a method-less, date-less case
+  // used to drop off the board entirely (owner 2026-12-09: ~6 of 43 delivery cases
+  // invisible). An explicit supplier choice still stays off.
+  const deliveryOwn = a.delivery_by === 'own' || (a.delivery_by == null && (deliveryDated || a.stage === 'pending_delivery_service'));
   if (deliveryOwn && (deliveryDated || a.stage === 'pending_delivery_service')) {
     // Delivered once the case closes OR Logistics marked it Delivered on the board
     // (actual_delivery_at); a board mark does NOT close the case (owner 2026-11-05).

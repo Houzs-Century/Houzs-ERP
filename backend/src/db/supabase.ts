@@ -45,11 +45,19 @@ async function retryingFetch(input: RequestInfo | URL, init?: RequestInit): Prom
  * Service-role client (full access, RLS bypassed) for the server-side SCM route
  * handlers. Built per request — a Worker request boundary can't share a client.
  */
-/** Service-role client scoped to the `scm` schema (see below). */
-export function getSupabaseService(env: Env) {
+/** Service-role client scoped to the `scm` schema (see below). With an actor, every
+ *  call carries the Houzs user id as `x-houzs-user-id`, so database triggers can
+ *  record who made a change (scm.fn_crew_actor reads it via PostgREST's
+ *  request.headers); without one (scripts, crons) the change shows no user. The
+ *  actor only labels the change, it decides nothing, so it defaults to none and
+ *  the 94 existing callers and 74 test mocks stay as they are. */
+export function getSupabaseService(env: Env, actorUserId: number | null = null) {
   const { url, serviceKey } = requireConfig(env);
   return createClient(url, serviceKey, {
-    global: { fetch: retryingFetch },
+    global: {
+      fetch: retryingFetch,
+      headers: actorUserId != null && Number.isFinite(actorUserId) ? { "x-houzs-user-id": String(actorUserId) } : {},
+    },
     db: { schema: "scm" },
     auth: { persistSession: false, autoRefreshToken: false },
   });

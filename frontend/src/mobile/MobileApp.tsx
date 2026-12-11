@@ -3,7 +3,7 @@ import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser } from "../auth/salesAccess";
+import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser, canChangeProjectCreators } from "../auth/salesAccess";
 import { memberEditFormFor, memberInviteFormFor } from "./member-invite-form";
 import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
@@ -763,8 +763,10 @@ function MobileAppInner() {
        Each form shows only what its save applies. */
     const baseForm = cfg?.form;
     const scopedSalesDirector = isSalesDirectorUser(user) && !can("users.manage");
+    const editedUserId = screen.row?.id != null ? Number(screen.row.id) : null;
     const schema = screen.mode === "edit" && screen.key === "members"
-      ? memberEditFormFor(FORM_MEMBERS_EDIT, scopedSalesDirector)
+      ? memberEditFormFor(FORM_MEMBERS_EDIT, scopedSalesDirector,
+          canChangeProjectCreators(user, can("users.manage"), editedUserId))
       : screen.key === "members" && baseForm
         ? memberInviteFormFor(baseForm, scopedSalesDirector)
         : screen.key === "suppliers" && baseForm

@@ -207,7 +207,7 @@ async function sectionB(sql, wh, buckets) {
       gated: !o.processing_date || isDocumentHeld(o),
       sells: whId === null || !nonSelling.has(whId),
       contacted: customerContacted(o.co, o.delivery_message_status ?? null),
-      rank: stockClaimKey(o, jumpUntil) || '9999-12-31',
+      rank: stockClaimKey(o, jumpUntil, false) || '9999-12-31',
       bucketVk: variantTrackedCompany(o.co) ? canonicalVariantKey(vk) : vk,
     });
   }

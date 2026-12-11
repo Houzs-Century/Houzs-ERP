@@ -4,8 +4,8 @@
 //
 //   Finance — Accounting access (`scm.finance.accounting`; the `*` wildcard
 //             holds it, so the owner and IT admin pass).
-//   PMS     — the people who may open a fair: a BD role, the Owner position,
-//             weisiang (services/pmsAccess.canCreateEvent, the one rule).
+//   PMS     — the people who may open a fair: the member's "Can open
+//             projects" tick (services/pmsAccess.canCreateEvent, the one rule).
 //
 // A salesperson still changes the fair on their OWN order through the order's
 // edit (「他们还可以更改去对的 project」); this gate is the settle screen, which

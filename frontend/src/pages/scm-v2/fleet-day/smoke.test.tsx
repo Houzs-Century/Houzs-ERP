@@ -8,7 +8,8 @@ import { FleetDayStats } from './Stats';
 import { FleetDayFilterRow } from './FilterRow';
 import { AllOrdersTab } from './AllOrders';
 import { HistoryTab } from './History';
-import { ToArrangeTab } from './ToArrange';
+import { ToArrangeTab, toArrangeJobLabel, toArrangeDocNo } from './ToArrange';
+import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 import { OrderDrawer } from './OrderDrawer';
 import { CrewModal } from './CrewModal';
 import { EMPTY_FILTERS } from './vm';
@@ -74,6 +75,35 @@ describe('Last Mile board — render smoke', () => {
       <ToArrangeTab orders={[]} date="2026-11-01" drivers={[]} helpers={[]} lorries={[]} salespersonOf={() => '—'} onAssigned={vi.fn()} />,
     );
     expect(getByText(/Every order due this day is on a lorry/)).toBeTruthy();
+  });
+
+  test('to-arrange lists a setup with no lorry, read-only, beside the sales orders', () => {
+    const base = {
+      debtor_name: 'Hall 3', phone: null, address: 'Hall 3, KLCC', region: 'KL', time_range: null,
+      agent: null, salesperson_id: null, local_total_sen: 0, delivered_qty: 0, remaining_qty: 0,
+      delivery_orders: [], crew: null, dp_job_type: null, dp_no: null, assr_id: null, job_kind: null,
+    };
+    const setup = { ...base, row_type: 'project', so_doc_no: 'PRJ:10#SETUP', ref: 'PRJ-1', dp_job_type: 'SETUP' } as unknown as PlanningOrder;
+    const so = { ...base, row_type: 'so', so_doc_no: 'SO-0001', ref: null, debtor_name: 'Customer A' } as unknown as PlanningOrder;
+    const { getByText, getByLabelText } = wrap(
+      <ToArrangeTab orders={[so, setup]} date="2026-11-01" drivers={[]} helpers={[]} lorries={[]} salespersonOf={() => 'Sales A'} onAssigned={vi.fn()} />,
+    );
+    expect(getByText('PRJ-1')).toBeTruthy();
+    expect(getByText('Setup')).toBeTruthy();
+    expect(getByText(/1 setup \/ dismantle \/ service job\(s\) have no lorry yet/)).toBeTruthy();
+    expect((getByLabelText('PRJ-1 cannot be assigned here') as HTMLInputElement).disabled).toBe(true);
+    expect((getByLabelText('Select SO-0001') as HTMLInputElement).disabled).toBe(false);
+  });
+
+  test('to-arrange names each job type and its own document', () => {
+    const j = (over: Record<string, unknown>) => ({ row_type: 'dp', so_doc_no: 'DP:7', dp_job_type: null, assr_id: null, job_kind: null, ref: null, dp_no: null, ...over }) as unknown as PlanningOrder;
+    expect(toArrangeJobLabel(j({ row_type: 'so', so_doc_no: 'SO-0001' }))).toBe('Delivery');
+    expect(toArrangeJobLabel(j({ row_type: 'project', so_doc_no: 'PRJ:10#DISMANTLE', dp_job_type: 'DISMANTLE' }))).toBe('Dismantle');
+    expect(toArrangeJobLabel(j({ row_type: 'assr', so_doc_no: 'ASSR-9#customer_pickup', assr_id: 9, job_kind: 'customer_pickup' }))).toBe('Service pickup');
+    expect(toArrangeJobLabel(j({ row_type: 'assr', so_doc_no: 'ASSR-9#customer_pickup#2', assr_id: 9, job_kind: 'customer_pickup' }))).toBe('Service pickup #2');
+    expect(toArrangeJobLabel(j({ dp_job_type: 'SUPPLIER_PICKUP' }))).toBe('Supplier pickup');
+    expect(toArrangeDocNo(j({ dp_no: 'DP-0007' }))).toBe('DP-0007');
+    expect(toArrangeDocNo(j({ row_type: 'so', so_doc_no: 'SO-0001' }))).toBe('SO-0001');
   });
 
   test('order drawer mounts closed (no doc)', () => {

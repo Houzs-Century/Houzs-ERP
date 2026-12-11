@@ -94,7 +94,7 @@ import {
 import { MigratedReadonlyBanner } from "../../vendor/scm/components/MigratedReadonlyBanner";
 import { soAfterDoMode, soPriceAfterDoOn, soLinesAfterDoOn } from "../../vendor/scm/lib/so-after-do-client";
 import type { AfterDoTarget } from "../../vendor/shared/so-after-do-edit";
-import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 import { isFocLine } from '../../vendor/scm/lib/foc-line';
 import { OrderSlipPhoto } from "../../vendor/scm/components/OrderSlipPhoto";
@@ -220,7 +220,7 @@ type SoItem = {
 
 const fmtMoney = fmtMoneySen;
 
-const refOf = (h: SoHeader): string => customerRefOf(h) || "—";
+const refOf = (h: SoHeader): string => salesOrderRefOf(h) || "—";
 
 /* HEADER FIRST, then the SAME shared rule the SO list falls back to — byte-for-
    byte the list's brandOf. Owner 2026-08-18: "我要表头啊", so a filled header
