@@ -32,8 +32,8 @@ async function seedAdmin(): Promise<string> {
     .run();
   const roleId = roleRes.meta.last_row_id as number;
   const userRes = await env.DB.prepare(
-    `INSERT INTO users (email, name, role_id, status, joined_at)
-     VALUES (?, 'admin', ?, 'active', datetime('now'))`,
+    `INSERT INTO users (email, name, role_id, status, joined_at, can_create_projects)
+     VALUES (?, 'admin', ?, 'active', datetime('now'), 1)`,
   )
     .bind(`st-admin-${roleId}@test.local`, roleId)
     .run();

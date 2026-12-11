@@ -1,3 +1,4 @@
+import { pagedListKey } from './paged-list-key';
 import { writeFailed, writeFailedAs } from './mutation-error';
 
 import { useMemo } from 'react';
@@ -25,13 +26,16 @@ export const useSupplierOpenPurchaseInvoices = (supplierId: string | null) =>
     retryDelay: 800,
   });
 
-export function usePurchaseInvoicesPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[] }) {
-  const { page, pageSize, status, q, sort, creditorNames, creditorCodes, currencies, from, to } = params;
-  const usp = piListParams({ status, q, sort, creditorNames, creditorCodes, currencies, from, to });
+/** The paged list's cache key: every parameter it sends. */
+export const piPagedQueryKey = (usp: URLSearchParams): string[] => pagedListKey(['purchase-invoices-paged'], usp);
+
+export function usePurchaseInvoicesPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; cols?: Record<string, string[]> }) {
+  const { page, pageSize, status, q, sort, creditorNames, creditorCodes, currencies, from, to, cols } = params;
+  const usp = piListParams({ status, q, sort, creditorNames, creditorCodes, currencies, from, to, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
   return useQuery({
-    queryKey: ['purchase-invoices-paged', page, pageSize, status ?? '', q ?? '', sort ?? '', JSON.stringify(creditorNames ?? []), JSON.stringify(creditorCodes ?? []), JSON.stringify(currencies ?? [])],
+    queryKey: piPagedQueryKey(usp),
     queryFn: ({ signal }) => authedFetch<{ purchaseInvoices: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; draft: number; posted: number; partial: number; paid: number; cancelled: number } & Partial<Record<'on_hold', number>> }>(`/purchase-invoices?${usp.toString()}`, { signal }),
     placeholderData: (prev: any) => prev,
     staleTime: 30_000,

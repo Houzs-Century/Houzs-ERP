@@ -1,0 +1,37 @@
+name: DO stock-out took no lot - nightly (read-only)
+
+# A delivery whose stock-out consumed no lot while the lot it shipped stays open
+# (HC-DO-2611-122, owner 2026-12-10 option A). ALARM=1 fails the run only on a
+# finding, so a healthy night sends nothing. 01:45 UTC = 09:45 Kuala Lumpur.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "45 1 * * *"
+
+concurrency:
+  group: check-do-out-unconsumed-lot
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: Production
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: node scripts/check-do-out-unconsumed-lot.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ALARM: "1"
+          NODE_OPTIONS: --dns-result-order=ipv4first

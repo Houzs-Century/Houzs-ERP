@@ -1,5 +1,6 @@
 
 import { soLineBindingKindsByIds } from '../lib/so-line-binding-kind';
+import { deliverableSoLines } from '../lib/deliverable-so-lines';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { propagateDoCrewToTrip } from '../lib/trip-crew-sync';
@@ -83,6 +84,7 @@ import { scopeToCompany, scopeToAllowedCompanies, activeCompanyId, stampCompany,
 import { stampSoRefsCamel } from '../lib/so-ref-lookup';
 import type { getSupabaseService } from '../../db/supabase';
 import { SO_CONVERT_HEADER, soHeaderToDoSource, missingSourceFields, soPlannedDeliveryDate } from '../lib/so-to-do-fields';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { canViewAllSales, canViewScmFinance } from '../lib/houzs-perms';
 import { SO_ITEM_FINANCE_KEYS } from '../lib/finance-keys';
 import { freezeShipCost } from '../lib/fulfillment-costing';
@@ -1731,20 +1733,7 @@ deliveryOrdersMfg.get('/deliverable-so-lines', async (c) => {
     docNos = open.docNos;
   }
   if (docNos.length === 0) return c.json({ lines: [] });
-
-  const remainingMap = await soDeliverableRemaining(sb, docNos);
-  const lines = [...remainingMap.values()].filter((l) => l.remaining > 0);
-  // The order's customer reference, for the picker's search (owner 2026-09-25).
-  // The not-ready read needs only the line ids, so it runs beside the reference stamp.
-  const notReadyProm = eager(findNotReadySoLines(sb, lines.map((l) => l.soItemId), activeCompanyId(c) ?? null));
-  const bindingProm = eager(soLineBindingKindsByIds(sb, activeCompanyId(c) ?? null, lines.map((l) => l.soItemId)));
-  await stampSoRefsCamel(sb, lines, (l) => l.docNo, (q) => scopeToAllowedCompanies(q, c), 'deliverable-so-lines');
-  const notReady = new Map((await notReadyProm)().map((n) => [n.soItemId, n]));
-  const binding = (await bindingProm)();
-  return c.json({ lines: lines.map((l) => ({
-    ...l, notReady: notReady.get(l.soItemId) ?? null,
-    bindingKind: binding.get(l.soItemId)?.binding_kind ?? null, bindingRef: binding.get(l.soItemId)?.binding_ref ?? null,
-  })) });
+  return c.json({ lines: await deliverableSoLines(sb, c, () => getSql(resolveDatabaseUrl(c.env)), docNos) });
 });
 
 async function loadSoHeaderForConversion(
@@ -2484,7 +2473,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
     venue_id: (head.venue_id as string | null) ?? null,
     ref: docNos.length > 1
       ? `Merged from ${[...docNos].sort().join(', ')}`
-      : ((head.ref as string | null) ?? null),
+      : (salesOrderRefOf(head) || null),
     sales_location: (head.sales_location as string | null) ?? null,
     emergency_contact_name: (head.emergency_contact_name as string | null) ?? null,
     emergency_contact_phone: emPhoneRaw ? (normalizePhone(emPhoneRaw) ?? emPhoneRaw) : null,

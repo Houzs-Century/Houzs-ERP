@@ -54,11 +54,11 @@ const soLine = (id: string, warehouseId: string | null): Row => ({
   debtor_code: 'C001', debtor_name: 'Customer One',
 });
 
-async function convertHeader(soLines: Row[], warehouses: Row[] = []): Promise<Row> {
+async function convertHeader(soLines: Row[], warehouses: Row[] = [], soHead: Row = {}): Promise<Row> {
   const captured: Row[] = [];
   const sb = fakeSb({
     mfg_sales_order_items: soLines,
-    mfg_sales_orders: [{ doc_no: SO_DOC, company_id: 1, status: 'CONFIRMED', on_hold: false, debtor_code: 'C001', debtor_name: 'Customer One' }],
+    mfg_sales_orders: [{ doc_no: SO_DOC, company_id: 1, status: 'CONFIRMED', on_hold: false, debtor_code: 'C001', debtor_name: 'Customer One', ...soHead }],
     delivery_orders: [], delivery_order_items: [], delivery_return_items: [], delivery_returns: [],
     warehouses, mfg_products: [], purchase_orders: [], purchase_order_items: [],
   }, captured);
@@ -91,6 +91,23 @@ describe('SO -> DO convert records the ship-from warehouse on the DO header', ()
   test('lines from two warehouses: the DO stays per line (null)', async () => {
     const h = await convertHeader([soLine('si-1', 'wh-kl'), soLine('si-2', 'wh-pg')]);
     expect(h.warehouse_id).toBeNull();
+  });
+});
+
+describe('SO -> DO convert carries the order\'s current Ref No. (owner 2026-12-10)', () => {
+  test('an edited Ref No. reaches the new DO, not the imported original', async () => {
+    const h = await convertHeader([soLine('si-1', 'wh-kl')], [], { ref: 'AC-ORIGINAL-1', customer_so_no: 'EDITED-1' });
+    expect(h.ref).toBe('EDITED-1');
+  });
+
+  test('an order typed in the ERP (no ref) still gives its DO the Ref No.', async () => {
+    const h = await convertHeader([soLine('si-1', 'wh-kl')], [], { ref: null, customer_so_no: 'TYPED-2' });
+    expect(h.ref).toBe('TYPED-2');
+  });
+
+  test('an order with only the imported ref keeps it', async () => {
+    const h = await convertHeader([soLine('si-1', 'wh-kl')], [], { ref: 'AC-ONLY-3', customer_so_no: null });
+    expect(h.ref).toBe('AC-ONLY-3');
   });
 });
 

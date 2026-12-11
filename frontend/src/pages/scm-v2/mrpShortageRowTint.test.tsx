@@ -93,7 +93,8 @@ describe('MRP shortage rows carry their colour on the shared DataTable', () => {
     render(<MemoryRouter><Mrp /></MemoryRouter>);
     const tab = screen.queryByRole('tab', { name: /mattress/i });
     if (tab) fireEvent.click(tab);
-    fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+    fireEvent.click(screen.getByTestId('mrp-more-menu'));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
     const detail = dataRowOf('MT-SHORT').nextElementSibling!;
     expect(detail.hasAttribute('data-vrow')).toBe(false);
     for (const td of (detail as HTMLTableRowElement).cells) expect(paint(td)).not.toMatch(/rgba\(22,\s*105,\s*95,\s*0\.08\)/);

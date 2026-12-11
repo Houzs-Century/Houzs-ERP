@@ -117,6 +117,11 @@ export type PlanningOrder = {
   assr_id: number | null;
   ref: string | null;
   job_kind: AssrJobKind | null;
+  /* ASSR delivery rows only: the method (own vs supplier) is not chosen yet
+     (delivery_by null), so the board shows a "Method not set" marker to prompt a
+     pick (owner 2026-12-09). Optional so a cached pre-upgrade payload still
+     typechecks; false / absent on every other row. */
+  method_unset?: boolean | null;
   so_doc_no: string;
   debtor_code: string | null;
   debtor_name: string | null;
@@ -285,6 +290,13 @@ export function arrangementStageLabel(o: Pick<PlanningOrder, 'arrangement_stage'
   const stage = o.arrangement_stage;
   if (stage == null) return '';
   return ARRANGEMENT_STAGE_LABEL[stage] ?? '';
+}
+
+/** A board row that is an own-team delivery leg still waiting on its method
+ *  choice (owner 2026-12-09) — the "Method not set" marker condition, shared by
+ *  the cell and its test so the rule has one home. */
+export function methodNotSet(o: Pick<PlanningOrder, 'row_type' | 'job_kind' | 'method_unset'>): boolean {
+  return o.row_type === 'assr' && o.job_kind === 'delivery' && Boolean(o.method_unset);
 }
 
 export type PlanningCounts = Record<'ALL' | DeliveryState, number>;

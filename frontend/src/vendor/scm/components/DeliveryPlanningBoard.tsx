@@ -30,6 +30,7 @@ import {
   dateArrangementOf,
   DATE_ARRANGEMENT_LABEL,
   ARRANGEMENT_STAGE_LABEL,
+  methodNotSet,
   type DeliveryState,
   type PlanningOrder,
 } from '../lib/delivery-planning-queries';
@@ -52,6 +53,14 @@ import { useDeliveryRowMarks, rowMarkTint, useBulkSetRowMark, useBulkClearRowMar
 import { useAmendReasonOptions } from "../lib/delivery-amend-reasons-queries";
 import { myStateLabel } from '../lib/canonical-state';
 import { messageStatusTargetOf } from '../lib/bulk-message-status';
+import { confirmCrewChangeOnRoad, crewPasteChecks } from '../lib/crew-history-queries';
+
+/** Before a crew cell saves: refuse in an approved pay month, ask when the driver has already set off today. */
+function useCrewOnRoadGuard(): (order: PlanningOrder) => Promise<boolean> {
+  const ask = useConfirm();
+  const tell = useNotify();
+  return useCallback((order: PlanningOrder) => confirmCrewChangeOnRoad(order, ask, tell), [ask, tell]);
+}
 
 const SUBSTATUS_TONE: Record<string, string> = {
   'Pending Pickup': '#767b6e',
@@ -126,7 +135,7 @@ export const rowIdOf = (o: PlanningOrder): string =>
       ? `assr:${o.assr_id ?? o.ref ?? ''}:${o.job_kind ?? ''}${assrSeqOf(o.so_doc_no) > 1 ? `:${assrSeqOf(o.so_doc_no)}` : ''}`
       : `so:${o.so_doc_no}`;
 
-function TypeChip({ order }: { order: PlanningOrder }) {
+export function TypeChip({ order }: { order: PlanningOrder }) {
   let label = 'SO delivery';
   let tone = '#767b6e';
   let bg = 'rgba(34, 31, 32, 0.06)';
@@ -152,7 +161,7 @@ function TypeChip({ order }: { order: PlanningOrder }) {
       bg = 'rgba(47, 93, 79, 0.12)';
     }
   }
-  return (
+  const chip = (
     <span style={{
       display: 'inline-flex', alignItems: 'center',
       padding: '1px 8px', borderRadius: 999,
@@ -162,6 +171,24 @@ function TypeChip({ order }: { order: PlanningOrder }) {
       textTransform: 'uppercase', lineHeight: 1.4, whiteSpace: 'nowrap',
     }}>
       {label}
+    </span>
+  );
+  if (!methodNotSet(order)) return chip;
+  // A delivery leg whose method is still unchosen gets a warning marker, so staff
+  // pick own vs supplier before it is scheduled (owner 2026-12-09).
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      {chip}
+      <span style={{
+        display: 'inline-flex', alignItems: 'center',
+        padding: '1px 8px', borderRadius: 999,
+        background: 'rgba(180, 120, 20, 0.14)', color: '#8a5a00',
+        fontFamily: 'var(--font-button)', fontSize: 'var(--fs-10)',
+        fontWeight: 700, letterSpacing: '0.06em',
+        textTransform: 'uppercase', lineHeight: 1.4, whiteSpace: 'nowrap',
+      }}>
+        Method not set
+      </span>
     </span>
   );
 }
@@ -410,6 +437,7 @@ function DriverPickCell({ order, drivers, onSchedule, writeSeat }: {
   const chosen = useMemo(() => crewComboValue(items, currentName), [items, currentName]);
   const [val, setVal] = useState(chosen);
   const { crew: pending } = useContext(BoardPendingContext);
+  const guard = useCrewOnRoadGuard();
   useEffect(() => { setVal(chosen); }, [chosen]);
   // A DP job writes its RUN's crew via useDpCrew (writeSeat below), which puts a
   // trip-less job on a run first — so the cell is editable with or without a trip
@@ -428,6 +456,9 @@ function DriverPickCell({ order, drivers, onSchedule, writeSeat }: {
         disabled={pending}
         onChange={(picked) => {
           if (picked === KEEP_CURRENT) return;
+          setVal(picked);
+          void guard(order).then((go) => {
+          if (!go) { setVal(chosen); return; }
           const driverId = picked || null;
           if (assrLeg) {
             setVal(picked);
@@ -436,6 +467,7 @@ function DriverPickCell({ order, drivers, onSchedule, writeSeat }: {
             return;
           }
           setVal(writeSeat(order, { driver1Id: driverId }, () => setVal(chosen), null) ? picked : chosen);
+          });
         }}
       />
     </span>
@@ -451,6 +483,7 @@ function LorryPickCell({ order, lorries, onSchedule, writeSeat }: {
   const chosen = useMemo(() => crewComboValue(items, currentPlate), [items, currentPlate]);
   const [val, setVal] = useState(chosen);
   const { crew: pending } = useContext(BoardPendingContext);
+  const guard = useCrewOnRoadGuard();
   useEffect(() => { setVal(chosen); }, [chosen]);
   // A DP job's lorry is set on its RUN via useDpCrew (writeSeat below): picking a
   // lorry puts a trip-less job on a run and mints its DP number, so the cell is
@@ -467,6 +500,9 @@ function LorryPickCell({ order, lorries, onSchedule, writeSeat }: {
         disabled={pending}
         onChange={(picked) => {
           if (picked === KEEP_CURRENT) return;
+          setVal(picked);
+          void guard(order).then((go) => {
+          if (!go) { setVal(chosen); return; }
           const lorryId = picked || null;
           if (assrLeg) {
             setVal(picked);
@@ -475,6 +511,7 @@ function LorryPickCell({ order, lorries, onSchedule, writeSeat }: {
             return;
           }
           setVal(writeSeat(order, { lorryId }, () => setVal(chosen), null) ? picked : chosen);
+          });
         }}
       />
     </span>
@@ -495,6 +532,7 @@ function HelperPickCell({ order, helpers, onSchedule, writeSeat, slot }: {
   const chosen = useMemo(() => crewComboValue(items, currentName), [items, currentName]);
   const [val, setVal] = useState(chosen);
   const { crew: pending } = useContext(BoardPendingContext);
+  const guard = useCrewOnRoadGuard();
   useEffect(() => { setVal(chosen); }, [chosen]);
   // Project rows are a read-only PMS mirror — show the helper the project crewed
   // (owner 2026-10-21), like the Driver / Lorry cells.
@@ -511,6 +549,9 @@ function HelperPickCell({ order, helpers, onSchedule, writeSeat, slot }: {
         disabled={pending}
         onChange={(picked) => {
           if (picked === KEEP_CURRENT) return;
+          setVal(picked);
+          void guard(order).then((go) => {
+          if (!go) { setVal(chosen); return; }
           const helperId = picked || null;
           if (assrLeg) {
             setVal(picked);
@@ -522,6 +563,7 @@ function HelperPickCell({ order, helpers, onSchedule, writeSeat, slot }: {
           }
           const seat = slot === 1 ? { helper1Id: helperId } : { helper2Id: helperId };
           setVal(writeSeat(order, seat, () => setVal(chosen), null) ? picked : chosen);
+          });
         }}
       />
     </span>
@@ -836,12 +878,20 @@ export function DeliveryPlanningBoard({
   };
   const pasteCrew = async () => {
     if (!copiedCrew) return;
-    const targets = orders.filter((o) => selectedKeys.has(rowIdOf(o)) && rowIdOf(o) !== copiedCrew.fromKey && !isProject(o));
+    const ticked = orders.filter((o) => selectedKeys.has(rowIdOf(o)) && rowIdOf(o) !== copiedCrew.fromKey && !isProject(o));
+    if (ticked.length === 0) return;
+    const { settled, onRoad } = await crewPasteChecks(ticked);
+    const targets = ticked.filter((o) => !settled.includes(o));
+    if (settled.length) {
+      void notify({ title: 'Some rows are locked', body: `Payroll for their month is approved, so their crew stays as it is: ${settled.map((o) => o.ref ?? o.so_doc_no).join(', ')}. If any needs to change, please contact the Finance team.`, tone: 'error' });
+    }
     if (targets.length === 0) return;
     const ok = await askConfirm({
       title: `Paste crew onto ${targets.length} row${targets.length === 1 ? '' : 's'}?`,
-      body: `${copiedCrew.label || 'The copied crew'} replaces the lorry, driver and helper on the ticked rows.`,
-      confirmLabel: 'Paste crew',
+      body: `${copiedCrew.label || 'The copied crew'} replaces the lorry, driver and helper on the ticked rows.`
+        + (onRoad.length ? ` The driver has already set off today on: ${onRoad.map((o) => o.ref ?? o.so_doc_no).join(', ')}.` : ''),
+      confirmLabel: onRoad.length ? 'Paste anyway' : 'Paste crew',
+      danger: onRoad.length > 0,
     });
     if (!ok) return;
     let noDo = 0;
@@ -940,7 +990,7 @@ export function DeliveryPlanningBoard({
       key: 'row_type', label: 'Job Type', width: 130, groupable: true,
       accessor: (o) => <TypeChip order={o} />,
       searchValue: (o) => (isDp(o) || isProject(o) ? dpLabel(o)
-        : isAssr(o) ? `${assrJobKindLabel(o.job_kind)} ${o.job_kind === 'customer_pickup' ? 'cust. pickup customer pickup' : o.job_kind === 'delivery' ? 'delivery' : ''}`.trim()
+        : isAssr(o) ? `${assrJobKindLabel(o.job_kind)} ${o.job_kind === 'customer_pickup' ? 'cust. pickup customer pickup' : o.job_kind === 'delivery' ? 'delivery' : ''} ${methodNotSet(o) ? 'method not set' : ''}`.trim()
         : 'SO delivery'),
       groupValue: (o) => (isDp(o) || isProject(o) ? dpLabel(o) : isAssr(o) ? assrJobKindLabel(o.job_kind) : 'SO delivery'),
       exportValue: (o) => (isDp(o) || isProject(o) ? dpLabel(o) : isAssr(o) ? assrJobKindLabel(o.job_kind) : 'SO delivery'),
