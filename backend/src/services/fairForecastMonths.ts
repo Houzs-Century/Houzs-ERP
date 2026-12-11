@@ -26,7 +26,9 @@ type ProjectRow = LayerProject & { code: string | null; total_sales: number | st
 const toSen = (rm: number): number => Math.round(rm * 100);
 
 /** One event's lines in sen, as Project Overview's figures read them (the layered
-    lines, the column's own service revenue and cost of other goods). */
+    lines, the column's own service revenue and cost of other goods). The transport
+    fee is no line (owner 2026-12-11: delivery is Operation's and Logistics' own cost,
+    shared/forecast-pnl.ts). */
 export function fairLinesOf(e: EventLayered<LayerProject>): Record<FairLineKey, number> {
   const v = (k: keyof EventLayered<LayerProject>['layers']['lines']): number => toSen(e.layers.lines[k].amount);
   return {
@@ -38,7 +40,6 @@ export function fairLinesOf(e: EventLayered<LayerProject>): Record<FairLineKey, 
     cogs_other: toSen(e.own.col.cogs.other),
     rental: v('rental'),
     setup: v('setup'),
-    transport_fee: v('transport_fee'),
     transport_setup_dismantle: v('transport_setup_dismantle'),
     commission: v('commission'),
     merchandise: v('merchandise'),
