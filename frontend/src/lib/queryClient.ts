@@ -16,6 +16,14 @@ export function isPagedListKey(key: readonly unknown[]): boolean {
   return typeof key[0] === "string" && key[0].endsWith("-paged");
 }
 
+/** A document detail screen (SO, PO, DO, GRN, invoice...): its key ends in
+ *  "-detail". Approvals happen on other people's devices, so a detail left open
+ *  in the background re-reads when the app comes back (HC-SO-2611-302/A2 still
+ *  read "pending" on a phone hours after it was approved, 2026-12-11). */
+export function isDocumentDetailKey(key: readonly unknown[]): boolean {
+  return typeof key[0] === "string" && key[0].endsWith("-detail");
+}
+
 export const queryClient = new QueryClient({
   mutationCache: new MutationCache({
     onSuccess: (_data, _vars, _ctx, mutation) => {
@@ -30,7 +38,7 @@ export const queryClient = new QueryClient({
     queries: {
       staleTime: 30_000,
       gcTime: 30 * 60_000,
-      refetchOnWindowFocus: false,
+      refetchOnWindowFocus: (q) => isDocumentDetailKey(q.queryKey),
       retry: retryUnlessClientError,
     },
   },
