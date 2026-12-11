@@ -2,14 +2,15 @@
 // usePerfVsForecast — the reads behind Performance beside the Forecast's Performance
 // (owner 2026-12-04, perfVsForecastLines.ts lays them out): the Forecast P&L (its grid,
 // accounts and rows; it says whether the company sells at fairs), then — only for a
-// company that does — the fairs over the periods' months and All departments on orders
-// for each period, side by side.
+// company that does — the fairs over the periods' months, the 3-month averages of the
+// lines not keyed (owner 2026-12-11) and All departments on orders for each period, side
+// by side.
 // ----------------------------------------------------------------------------
 
 import { useMemo } from 'react';
 import { getActiveCompanyId } from '../../lib/activeCompany';
 import { useDepartmentsAllFor } from '../../vendor/scm/lib/department-queries';
-import { useForecast, useForecastFairsOver } from '../../vendor/scm/lib/forecast-queries';
+import { useForecast, useForecastDepartments, useForecastFairsOver } from '../../vendor/scm/lib/forecast-queries';
 import type { MonthlyLine } from '../../vendor/scm/lib/report-monthly';
 import { standInCodes } from '../../vendor/shared/forecast-pnl';
 import { forecastBlocks } from './forecastRows';
@@ -31,24 +32,26 @@ export function usePerfVsForecast(periods: ReadonlyArray<{ key: string | null; f
   const from = periods.reduce((m, p) => (p.from < m ? p.from : m), periods[0]?.from ?? '');
   const to = periods.reduce((m, p) => (p.to > m ? p.to : m), periods[0]?.to ?? '');
   const fairs = useForecastFairsOver(from.slice(0, 7), to.slice(0, 7), on);
+  const depts = useForecastDepartments(on);
   const all = useDepartmentsAllFor('performance', periods, on);
   const companyId = getActiveCompanyId();
 
   const reads = useMemo<PerfForecastRead[] | null>(() => {
     const f = fc.data;
     const fair = fairs.data;
-    if (!on || !f || !fair || !all.complete) return null;
+    if (!on || !f || !fair || !all.complete || !depts.data) return null;
     const replaced = standInCodes(fair.standIns);
+    const averages = depts.data.departments;
     return periods.map((p, i) => ({
       period: p.key,
       perf: all.data[i]!,
-      forecast: forecastSideOf(monthsIn(p.from, p.to), f.months, f.suppliers ?? {}, f.accounts, fair.months, replaced),
+      forecast: forecastSideOf(monthsIn(p.from, p.to), f.months, f.suppliers ?? {}, f.accounts, fair.months, replaced, averages),
     }));
-  }, [on, fc.data, fairs.data, all.complete, all.data, periods]);
+  }, [on, fc.data, fairs.data, depts.data, all.complete, all.data, periods]);
   const lines = useMemo(() => {
     if (!reads || !fc.data || !fairs.data) return [];
     return perfVsForecastLines(reads, forecastBlocks(fc.data.accounts, fc.data.layout.blocks, companyId), fairs.data.standIns);
   }, [reads, fc.data, fairs.data, companyId]);
 
-  return { sellsAtFairs, reads, lines, error: fc.error ?? fairs.error ?? all.error ?? null };
+  return { sellsAtFairs, reads, lines, error: fc.error ?? fairs.error ?? depts.error ?? all.error ?? null };
 }

@@ -51,7 +51,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { APIProvider, Map as GoogleMap, useMap } from '@vis.gl/react-google-maps';
-import { X, MapPin as MapPinIcon, ChevronDown } from 'lucide-react';
+import { X, MapPin as MapPinIcon, ChevronDown, Maximize2, Minimize2 } from 'lucide-react';
 import { fmtSen, fmtTime } from '../../../../shared/src/vendor/shared/format';
 import {
   clusterPins,
@@ -66,10 +66,11 @@ import {
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { ACTUAL_STYLE, ARROW_MIN_ZOOM, BACK_STYLE, LORRY_SHAPE, PLAN_STYLE, ROUTE_LINE, cabColor, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
+import { ACTUAL_STYLE, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard, NearPoint } from './LastMileMapCards';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
+import { LORRY_ICON_PX, lorryStateOf, lorryTagText, lorryTopIconUrl } from '../../vendor/scm/lib/lorry-icon';
 
 const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
@@ -221,21 +222,22 @@ function PanelOverlay({
       const at = fmtTime(v.recordedAt);
       const color = routeOfVehicle(routesRef.current, v)?.color ?? '#334155';
       const position = { lat: v.lat, lng: v.lng };
-      const rotation = v.heading ?? 0;
-      const title = `${v.label} · ${v.source === 'gps' ? 'Tracker' : 'Phone'} fix ${at} (${Math.max(0, Math.round((Date.now() - Date.parse(v.recordedAt)) / 60_000))} min ago)`;
-      const part = (path: string, fillColor: string, zIndex: number) => new google.maps.Marker({
-        position, map, title, zIndex,
-        icon: { path, rotation, scale: LORRY_SHAPE.scale, fillColor, fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2.5 },
+      const state = lorryStateOf(v);
+      const title = `${v.label} · ${v.source === 'gps' ? 'Tracker' : 'Phone'} fix ${at} (${Math.max(0, Math.round((Date.now() - Date.parse(v.recordedAt)) / 60_000))} min ago)${state === 'off' ? ' · engine off' : ''}`;
+      const half = LORRY_ICON_PX / 2;
+      const showTag = !zoomBands || zoomBandOf(zoomBucket) !== 'far';
+      const marker = new google.maps.Marker({
+        position, map, title, zIndex: state === 'off' ? 3990 : 4000,
+        icon: {
+          url: lorryTopIconUrl(color, v.heading, state),
+          scaledSize: new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
+          anchor: new google.maps.Point(half, half),
+          labelOrigin: new google.maps.Point(half, LORRY_ICON_PX + 6),
+        },
+        label: showTag ? { text: lorryTagText(v.label, v.recordedAt, state, Date.now()), color: state === 'off' ? '#4b5563' : color, fontWeight: 'bold', fontSize: '11px', className: 'map-halo-label' } : undefined,
       });
-      const body = [part(LORRY_SHAPE.cargo, color, 4000), part(LORRY_SHAPE.cab, cabColor(color), 4001)];
-      drawn.push(...body);
-      if (!zoomBands || zoomBandOf(zoomBucket) !== 'far') {
-        drawn.push(new google.maps.Marker({
-          position, map, title, zIndex: 4002, clickable: false,
-          label: { text: v.label, color, fontWeight: 'bold', fontSize: '11px', className: 'map-halo-label' },
-          icon: { path: 'M 0 0', scale: 1, strokeOpacity: 0, labelOrigin: new google.maps.Point(0, 30) },
-        }));
-      }
+      const body = [marker];
+      drawn.push(marker);
       const routeId = routeOfVehicle(routesRef.current, v)?.id ?? null;
       for (const m of body) {
         if (onVehicleClick) heard.push(m.addListener('click', () => onVehicleClick(v)));
@@ -576,6 +578,7 @@ export type DeliveryMapPanelProps = {
 };
 
 const NO_VEHICLES: VehiclePosition[] = [];
+const LEGEND_LORRY = lorryTopIconUrl('#4b5563', 90, 'plain');
 
 export function DeliveryMapPanel({
   title,
@@ -634,6 +637,14 @@ export function DeliveryMapPanel({
      the windows are secondary — a compact span shows on the row, per-stop times
      open on demand). */
   const [expandedRoutes, setExpandedRoutes] = useState<Set<string>>(() => new Set());
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [full]);
+  const shownMapHeight: number | string = full ? 'max(440px, calc(100vh - 300px))' : mapHeight;
   const toggleRouteExpanded = (id: string) =>
     setExpandedRoutes((prev) => {
       const next = new Set(prev);
@@ -685,7 +696,12 @@ export function DeliveryMapPanel({
       : { lat: 3.139, lng: 101.6869 };
 
   return (
-    <aside className={['min-w-0 rounded-md border border-border bg-surface lg:sticky lg:top-4 lg:self-start lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto', className].filter(Boolean).join(' ')}>
+    <aside
+      data-full={full ? 'true' : undefined}
+      className={full
+        ? 'fixed inset-0 z-[60] overflow-y-auto bg-surface'
+        : ['min-w-0 rounded-md border border-border bg-surface lg:sticky lg:top-4 lg:self-start lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto', className].filter(Boolean).join(' ')}
+    >
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
         <MapPinIcon size={14} strokeWidth={1.75} className="text-ink-secondary" />
         <span className="text-[12.5px] font-semibold text-ink">{title}</span>
@@ -724,7 +740,17 @@ export function DeliveryMapPanel({
         )}
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => setFull((f) => !f)}
+          title={full ? 'Back to the side panel (Esc)' : 'Full screen, with the replay, legend and lorry list'}
+          aria-label={full ? 'Exit full screen' : 'Full screen'}
+          aria-pressed={full}
+          className="rounded p-1 text-ink-secondary hover:bg-surface-raised hover:text-ink"
+        >
+          {full ? <Minimize2 size={14} strokeWidth={1.75} /> : <Maximize2 size={14} strokeWidth={1.75} />}
+        </button>
+        <button
+          type="button"
+          onClick={() => { setFull(false); onClose(); }}
           title="Close the map — the board returns to full width"
           aria-label="Close map"
           className="rounded p-1 text-ink-secondary hover:bg-surface-raised hover:text-ink"
@@ -780,7 +806,7 @@ export function DeliveryMapPanel({
         {!MAPS_KEY || failed ? (
           <div
             className="flex items-center justify-center border-b border-border bg-surface-dim px-6 text-center text-[12.5px] text-ink-muted"
-            style={{ height: mapHeight }}
+            style={{ height: shownMapHeight }}
           >
             {failed
               ? 'The map could not load. Check that VITE_GOOGLE_MAPS_API_KEY is valid and its referrer restriction allows this site.'
@@ -793,8 +819,9 @@ export function DeliveryMapPanel({
               defaultZoom={11}
               gestureHandling="greedy"
               disableDefaultUI={false}
+              fullscreenControl={false}
               styles={roadStyles}
-              style={{ width: '100%', height: mapHeight }}
+              style={{ width: '100%', height: shownMapHeight }}
             >
               <PanelOverlay
                 pins={pins}
@@ -926,7 +953,7 @@ export function DeliveryMapPanel({
           </span>
           {vehicles.length > 0 && (
             <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-2.5 w-3.5 rounded-sm bg-ink-secondary" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
+              <img src={LEGEND_LORRY} alt="" className="inline-block h-5 w-5" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
             </span>
           )}
           <LineKey driven />
@@ -942,7 +969,7 @@ export function DeliveryMapPanel({
           ))}
           {vehicles.length > 0 && (
             <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-2.5 w-3.5 rounded-sm bg-ink-secondary" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
+              <img src={LEGEND_LORRY} alt="" className="inline-block h-5 w-5" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
             </span>
           )}
           <LineKey driven={routeStopRings} />

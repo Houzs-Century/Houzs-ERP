@@ -29,7 +29,7 @@ async function retryingFetch(input: RequestInfo | URL, init?: RequestInit): Prom
         await new Promise((r) => setTimeout(r, 300 + i * 500));
         continue;
       }
-      return countRestBytes(res, input instanceof Request ? input.url : String(input), method, new Date());
+      return countRestBytes(res, input instanceof Request ? input.url : String(input), method);
     } catch (e) {
       lastErr = e;
       if (i < REST_RETRIES) {

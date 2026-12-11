@@ -19,6 +19,9 @@ const MAX_PITCH = 80;
 
 const SCALE = 9;
 
+/** The rendered 3D lorry for cards (owner pick 2026-12-11, design round 4). */
+export const LORRY_3D_IMAGE = '/lorry/lorry-3d.webp';
+
 const CAB = { length: 5.4, width: 6.2, bottom: 1.3, top: 7.6 };
 const FLOOR = 2.6;
 const GAP = 0.6;
@@ -437,44 +440,10 @@ export function Lorry3D({ box, height }: { box: LorryBox | null; height: number 
 /** Small side view of the lorry, on the same per-foot scale for every lorry, for list cards. */
 export function LorrySide({ box }: { box: LorryBox | null }) {
   const b = box && box.length > 0 && box.width > 0 && box.height > 0 ? box : null;
-  const ok = b != null;
-  const L = Math.min(b ? b.length : 14, 40);
-  const H = Math.min(b ? b.height : 7, 11);
-  const s = 5, gy = 60, c = FLOOR, cabR = 254, cabL = CAB.length * s, cabLeft = cabR - cabL;
-  const y = (ft: number) => gy - ft * s;
-  const boxR = cabLeft - GAP * s, boxL = boxR - L * s, top = gy - (c + H) * s, bot = gy - c * s;
-  const ribs: number[] = [];
-  if (ok) {
-    const n = Math.max(3, Math.round(L / 1.4));
-    for (let k = 1; k < n; k++) ribs.push(boxL + ((boxR - boxL) * k) / n);
-  }
-  const r = WHEEL_R * s, wy = gy - r, xf = cabLeft + cabL * 0.45, xr = boxL + Math.max(r + 2, L * s * 0.3);
   const label = b ? `Lorry with container ${fmt(b.length)} by ${fmt(b.height)} ft` : 'Lorry, container size not entered';
-  const dx = (260 - (cabR - (boxL - 1))) / 2 - (boxL - 1);
   return (
-    <svg viewBox="0 0 260 64" width="100%" role="img" aria-label={label} style={{ display: 'block', background: 'var(--hz-dk-surface-2, #f6f8f7)', borderRadius: 8 }}>
-      <path d="M4 60.5 H256" style={{ fill: 'none', stroke: '#dfe5e2', strokeWidth: 1 }} />
-      <g transform={`translate(${dx} 0)`}>
-      <rect x={boxL - 1} y={bot} width={cabR - 2 - (boxL - 1)} height={2.5} style={{ fill: '#2f3433' }} />
-      <rect
-        x={boxL} y={top} width={boxR - boxL} height={bot - top}
-        style={ok ? { fill: '#e6f0ed', stroke: GREEN, strokeWidth: 1.3 } : { fill: '#f6f4ee', stroke: '#9aa29f', strokeWidth: 1.3, strokeDasharray: '4 3' }}
-      />
-      {ribs.map((x, i) => (
-        <line key={i} x1={x} y1={top + 2} x2={x} y2={bot - 2} style={{ stroke: GREEN, strokeOpacity: 0.35, strokeWidth: 0.8 }} />
-      ))}
-      <path
-        d={`M${cabLeft} ${y(CAB.bottom)} H${cabR} V${y(CAB.top - 0.35)} L${cabR - 1.8} ${y(CAB.top)} H${cabLeft} Z`}
-        style={{ fill: GREEN, stroke: GREEN_DARK, strokeWidth: 0.8, strokeLinejoin: 'round' }}
-      />
-      <rect x={cabR - 11.5} y={y(6.95)} width={9.7} height={y(4.9) - y(6.95)} style={{ fill: '#23403c' }} />
-      {[xf, xr].map((cx, i) => (
-        <g key={i}>
-          <circle cx={cx} cy={wy} r={r} style={{ fill: '#1b1f1e' }} />
-          <circle cx={cx} cy={wy} r={r * 0.45} style={{ fill: '#aeb5b2' }} />
-        </g>
-      ))}
-      </g>
-    </svg>
+    <div style={{ background: 'linear-gradient(#f7f8f5, #e9ece6)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', aspectRatio: '260 / 110' }}>
+      <img src={LORRY_3D_IMAGE} alt={label} role="img" loading="lazy" style={{ height: '92%', width: 'auto', maxWidth: '96%', objectFit: 'contain' }} />
+    </div>
   );
 }
