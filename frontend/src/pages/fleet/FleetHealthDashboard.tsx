@@ -9,6 +9,7 @@ import { fmtDate } from "../../../../shared/src/vendor/shared/format";
 import { FleetHealthCharts } from "../FleetHealthCharts";
 import { NewInHouseLorry } from "./NewInHouseLorry";
 import { LorrySide } from "../scm-v2/fleet/Lorry3D";
+import { useEngineOffIds } from "../../vendor/scm/lib/lorries-queries";
 import { LorryLiveMap } from "../scm-v2/LorryLiveMap";
 import { lorryBox } from "./fleetHealthModel";
 import { CARD, KpiTile, PlateBadge, Segmented, TONE_DOT } from "./FleetUi";
@@ -42,6 +43,7 @@ export function FleetHealth() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [allReminders, setAllReminders] = useState(false);
   const navigate = useNavigate();
+  const engineOff = useEngineOffIds();
 
   /* Sales Order's interaction, which the owner asked for by name: "单击：弹出一个
      shortcut，让我简单看一个简介; 双击：点进去看细节".
@@ -66,7 +68,7 @@ export function FleetHealth() {
       key: "lorry", label: "Lorry", getValue: (v) => v.plate,
       render: (v) => (
         <span className="flex min-w-0 items-center gap-2.5">
-          <span className="w-[72px] flex-none"><LorrySide box={lorryBox(v)} /></span>
+          <span className="w-[72px] flex-none"><LorrySide box={lorryBox(v)} engineOff={engineOff.has(v.id)} /></span>
           <span className="flex min-w-0 flex-col gap-0.5">
             {/* A REAL anchor, so Cmd/Ctrl-click and middle-click open the record in
                 a new tab (owner 2026-08-03). stopPropagation so the plate does not

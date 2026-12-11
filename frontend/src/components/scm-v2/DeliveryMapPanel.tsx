@@ -70,7 +70,7 @@ import { ACTUAL_STYLE, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashO
 import { LorryMapCard, NearPoint } from './LastMileMapCards';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
-import { pathKey, routeSegments, segmentPaths, type RouteSegments } from '../../vendor/scm/lib/route-segments';
+import { noLorryPinSvg, pathKey, routeSegments, runSequence, segmentPaths, type RouteSegments } from '../../vendor/scm/lib/route-segments';
 import { useRoadPaths } from '../../vendor/scm/lib/lorry-routes-queries';
 import { LORRY_ICON_PX, lorryStateOf, lorryTagText, lorryTopIconUrl } from '../../vendor/scm/lib/lorry-icon';
 
@@ -175,19 +175,26 @@ function PanelOverlay({
   onHoverRoute, onHoverVehicle, actualPathByRoute, doneStatusByRef, deliveredAtByRef, hoverRouteId,
 }: OverlayProps) {
   const map = useMap();
-  const segsByRoute = useMemo(() => {
-    const out = new Map<string, RouteSegments>();
+  const { segsByRoute, seqByRoute } = useMemo(() => {
+    const segs = new Map<string, RouteSegments>();
+    const seqs = new Map<string, Map<number, number>>();
     for (const r of routes) {
       if (r.roadPath === undefined) continue;
+      const doneAt = (x: string) => (doneStatusByRef?.get(x) === 'done' ? deliveredAtByRef?.get(x) ?? null : null);
       const stops = r.stops.map((st) => {
         const refs = st.spotRefs ?? [st.ref];
         const times = refs.flatMap((x) => { const t = deliveredAtByRef?.get(x); return t ? [t] : []; }).sort();
         return { lat: st.lat, lng: st.lng, order: st.order, done: refs.every((x) => doneStatusByRef?.get(x) === 'done'), doneAt: times.at(-1) ?? null };
       });
-      out.set(r.id, routeSegments(r.depot, stops, (actualPathByRoute?.get(r.id)?.length ?? 0) >= 2));
+      segs.set(r.id, routeSegments(r.depot, stops, false));
+      seqs.set(r.id, runSequence(r.stops.flatMap((st) => {
+        const orders = st.pinLabel ? st.pinLabel.split(',').map((n) => Number(n.trim())) : [st.order];
+        const refs = st.spotRefs ?? [st.ref];
+        return orders.map((order, i) => { const ref = refs[i] ?? st.ref; return { order, done: doneStatusByRef?.get(ref) === 'done', doneAt: doneAt(ref) }; });
+      })));
     }
-    return out;
-  }, [routes, doneStatusByRef, deliveredAtByRef, actualPathByRoute]);
+    return { segsByRoute: segs, seqByRoute: seqs };
+  }, [routes, doneStatusByRef, deliveredAtByRef]);
   const pathRequests = useMemo(() => {
     const byKey = new Map<string, { key: string; points: MapLatLng[] }>();
     for (const sg of segsByRoute.values()) for (const pts of [sg.driven, sg.toGo, sg.back]) if (pts) byKey.set(pathKey(pts), { key: pathKey(pts), points: pts });
@@ -346,7 +353,9 @@ function PanelOverlay({
         extend(p, countsForFit);
         if (s.covered) continue;
         const spotRefs = s.spotRefs ?? [s.ref];
-        const pinText = s.pinLabel ?? String(s.order);
+        const seq = seqByRoute.get(route.id);
+        const renum = (o: number) => String(seq?.get(o) ?? o);
+        const pinText = s.pinLabel ? s.pinLabel.split(',').map((n) => renum(Number(n.trim()))).join(', ') : renum(s.order);
         const isSel = selectedRef != null && spotRefs.includes(selectedRef);
         const st = statusOf(s.ref);
         let fillColor: string; let strokeColor: string; let strokeWeight: number; let labelColor: string;
@@ -367,7 +376,7 @@ function PanelOverlay({
         const marker = new google.maps.Marker({
           position: p,
           map,
-          title: `${route.title} · ${s.pinLabel ? `Stops ${s.pinLabel} (same address)` : `${s.order}.`} ${s.label}${s.windowLabel ? ` (${s.windowLabel})` : ''}${s.approximate ? ' · approximate location (postcode area)' : ''}`,
+          title: `${route.title} · ${s.pinLabel ? `Stops ${pinText} (same address)` : `${pinText}.`} ${s.label}${s.windowLabel ? ` (${s.windowLabel})` : ''}${s.approximate ? ' · approximate location (postcode area)' : ''}`,
           zIndex: isSel ? 3000 : dimmed ? 1 : 500,
           label: look.dot ? null : { text: pinText, color: labelColor, fontWeight: 'bold', fontSize: pinText.length > 3 ? '10px' : '12px' },
           icon: {
@@ -400,7 +409,7 @@ function PanelOverlay({
         const done = route.stops.map((st) => ({ lat: st.lat, lng: st.lng, order: st.order, done: (st.spotRefs ?? [st.ref]).every((r) => doneStatusByRef?.get(r) === 'done') }));
         const styleOf = { driven: { style: ACTUAL_STYLE, z: 110 }, toGo: { style: PLAN_STYLE, z: 100 }, back: { style: BACK_STYLE, z: 90 } } as const;
         const segs = segsByRoute.get(route.id);
-        const lines = (segs ? segmentPaths(segs, actual, roads) : routeLines(planPathOf(route.roadPath, path), done, actual)).map((l) => ({ path: l.path, ...styleOf[l.kind] }));
+        const lines = (segs ? segmentPaths(segs, null, roads) : routeLines(planPathOf(route.roadPath, path), done, actual)).map((l) => ({ path: l.path, ...styleOf[l.kind] }));
         const arrowsOn = (st: LineStyle) => !dimmed && st !== BACK_STYLE && zoomBucket >= ARROW_MIN_ZOOM;
         for (const ln of lines) {
           const line = new google.maps.Polyline({
@@ -426,6 +435,7 @@ function PanelOverlay({
       zoomBucket,
     );
     const pinByRef = new Map(plainPins.map((p) => [p.ref, p]));
+    const noLorryLook = segsByRoute.size > 0;
 
     const drawPlainPin = (pin: MapPin) => {
       const dimmed = emphasis != null && !emphasisRefs.has(pin.ref);
@@ -433,12 +443,20 @@ function PanelOverlay({
       const p = { lat: pin.lat, lng: pin.lng };
       extend(p, countsForFit);
       const isSel = selectedRef != null && pin.ref === selectedRef;
+      const dot = statusOf(pin.ref) ? STOP_STATUS_COLOR[statusOf(pin.ref) as StopStatus] : pin.color;
       const marker = new google.maps.Marker({
         position: p,
         map,
-        title: `${pin.card.soDocNo}${pin.card.customer ? ` — ${pin.card.customer}` : ''}`,
+        title: `${pin.card.soDocNo}${pin.card.customer ? ` — ${pin.card.customer}` : ''}${noLorryLook ? ' · on no lorry yet' : ''}`,
         zIndex: isSel ? 3000 : dimmed ? 1 : 400,
-        icon: {
+        opacity: dimmed ? 0.35 : 1,
+        label: noLorryLook && zoomBucket >= 12 ? { text: 'No lorry', color: '#4b5563', fontWeight: 'bold', fontSize: '10px', className: 'map-halo-label' } : undefined,
+        icon: noLorryLook ? {
+          url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(noLorryPinSvg(dot, isSel))}`,
+          scaledSize: new google.maps.Size(isSel ? 30 : 24, isSel ? 30 : 24),
+          anchor: new google.maps.Point(isSel ? 15 : 12, isSel ? 15 : 12),
+          labelOrigin: new google.maps.Point(isSel ? 15 : 12, isSel ? 40 : 34),
+        } : {
           path: google.maps.SymbolPath.CIRCLE,
           scale: isSel ? 12 : 8,
           fillColor: statusOf(pin.ref) ? STOP_STATUS_COLOR[statusOf(pin.ref) as StopStatus] : pin.color,
@@ -465,13 +483,13 @@ function PanelOverlay({
       const marker = new google.maps.Marker({
         position: p,
         map,
-        title: `${cluster.count} orders — click to zoom in`,
+        title: `${cluster.count} orders${noLorryLook ? ' on no lorry yet' : ''} — click to zoom in`,
         zIndex: dimmed ? 1 : 450,
         label: { text: String(cluster.count), color: '#ffffff', fontWeight: 'bold', fontSize: '12px' },
         icon: {
           path: google.maps.SymbolPath.CIRCLE,
           scale: cluster.count >= 10 ? 18 : 15,
-          fillColor: cluster.color,
+          fillColor: noLorryLook ? '#6b7280' : cluster.color,
           fillOpacity: dimmed ? 0.25 : 0.92,
           strokeColor: '#ffffff',
           strokeWeight: 2,
@@ -528,7 +546,7 @@ function PanelOverlay({
       objectsRef.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- routes and pins redraw through fitSig and roadSig; the arrays are new every render
-  }, [map, fitSig, roadSig, selectedRef, zoomBucket, zoomBands, emphasisRouteId, statusByRef, doneStatusByRef, segsByRoute, roads]);
+  }, [map, fitSig, roadSig, selectedRef, zoomBucket, zoomBands, emphasisRouteId, statusByRef, doneStatusByRef, segsByRoute, seqByRoute, roads]);
 
   useEffect(() => {
     if (typeof google === 'undefined') return;
