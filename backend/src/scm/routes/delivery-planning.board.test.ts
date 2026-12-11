@@ -400,6 +400,63 @@ describe('GET /delivery-planning — the ASSR / DP / project sub-boards union on
   });
 });
 
+/* G4 (owner 2026-12-08): a Service Case parked at the Item-Ready stage with no
+   factory-trip date on either side (supplier_pickup_at / items_ready_at both null)
+   hid from the board — it matched none of the date arms and is not a fleet leg. It
+   now surfaces as a display-only `item_ready` row in Pending Schedule, stamped
+   arrangement_stage PENDING_DATE so it counts in the per-tab needs-a-date figure
+   like a no-date delivery leg. A case with EITHER date (the round-trip is on the
+   ERP) still produces no such row. */
+describe('GET /delivery-planning — a parked Item-Ready case surfaces as needs-a-date (G4)', () => {
+  const assrRows = (rows: Record<string, unknown>[]) => ({
+    prepare: (sql: string) => ({
+      all: async () => ({ results: /\bprojects\b/i.test(sql) ? [] : rows }),
+    }),
+  });
+  const base = {
+    id: 1, company_id: 1, status: 'OPEN', customer_name: 'A Customer', phone: '011', location: 'KL',
+    customer_pickup_at: null, inspection_visit_at: null, inspection_by: null, do_date: null,
+    addr1: '1 Jln', addr2: null, addr3: null, addr4: null, so_state: 'Selangor', so_postcode: '40000', so_country: 'Malaysia',
+  };
+  const build = (fakeD1: unknown) => {
+    // An SO row keeps the handler past its "no docs" early return so the ASSR union
+    // runs; the assertions below read only the assr rows, never this SO.
+    const sb = fakeSb({ warehouses: [], mfg_sales_orders: [so('HC-SO-2608-001', 1)], mfg_sales_order_items: [soLine('HC-SO-2608-001', 'li-1')], delivery_order_items: [], delivery_orders: [] });
+    const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+    app.use('*', async (c, next) => {
+      c.set('supabase', sb as unknown as Variables['supabase']);
+      c.set('companyId', 1 as Variables['companyId']);
+      c.set('allowedCompanyIds', [1] as Variables['allowedCompanyIds']);
+      c.set('user', { id: 'u1' } as unknown as Variables['user']);
+      c.set('houzsUser', { id: 9, name: 'Tester', permissions_set: new Set(['*']) } as unknown as Variables['houzsUser']);
+      await next();
+    });
+    app.get('/delivery-planning', deliveryPlanningBoardHandler);
+    return app.request('/delivery-planning', undefined, { DB: fakeD1 } as never);
+  };
+  type AssrOut = { row_type: string; ref: string | null; job_kind: string | null; delivery_state: string | null; arrangement_stage: string | null };
+  const assrOrders = async (res: Response) => {
+    const body = (await res.json()) as { orders?: AssrOut[] };
+    return (body.orders ?? []).filter((o) => o.row_type === 'assr');
+  };
+
+  it('parked (both dates null) → one item_ready row, Pending Schedule + PENDING_DATE', async () => {
+    const res = await build(assrRows([{ ...base, assr_no: 'ASSR-IR-A', doc_no: null, stage: 'pending_item_ready', supplier_pickup_at: null, items_ready_at: null }]));
+    expect(res.status).toBe(200);
+    const rows = await assrOrders(res);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.job_kind).toBe('item_ready');
+    expect(rows[0]?.delivery_state).toBe('PENDING_SCHEDULE');
+    expect(rows[0]?.arrangement_stage).toBe('PENDING_DATE');
+  });
+
+  it('sent to supplier (a date on one side) → no item_ready row', async () => {
+    const res = await build(assrRows([{ ...base, assr_no: 'ASSR-IR-B', doc_no: null, stage: 'pending_item_ready', supplier_pickup_at: '2026-12-01', items_ready_at: null }]));
+    expect(res.status).toBe(200);
+    expect(await assrOrders(res)).toHaveLength(0);
+  });
+});
+
 /* Owner 2026-10-26: 7 of 2,331 SOs came back twice (and as many not at all). The
    header read paged on customer_delivery_date alone, which ties, so pages overlapped. */
 describe('GET /delivery-planning — the SO header read pages on a total order', () => {

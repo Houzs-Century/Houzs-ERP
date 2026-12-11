@@ -114,6 +114,7 @@ describe("Delivery Planning board — scheduling a Service Case is scoped too", 
    is a separate ASSR-module action and never fires from a board mark. */
 const legCase = (o: Partial<Parameters<typeof assrBoardLegs>[0]> = {}) => ({
   stage: null,
+  supplier_pickup_at: null, items_ready_at: null,
   pickup_by: null, pickup_pic: null, customer_pickup_at: null, actual_pickup_at: null, sched_pickup_date: null, pickup_cancelled_at: null,
   inspection_by: null, inspection_visit_at: null, sched_inspection_date: null, actual_inspection_at: null, inspection_cancelled_at: null,
   delivery_by: null, do_date: null, sched_delivery_date: null, actual_delivery_at: null, delivery_cancelled_at: null,

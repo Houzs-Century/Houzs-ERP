@@ -50,9 +50,25 @@ import { canonicalizeMyState, isCanonicalMyState } from './canonical-state';
  *  date comparison; `recentClosedSince` is a caller-computed YYYY-MM-DD, never
  *  user input. closed_at / archived_at are selected so the row builder can tell a
  *  done leg from a pending one. */
-/** The legs a Service Case runs on the delivery board — one row each, keyed
- *  `<assr_no>#<leg>` — and the leg a crew completes through /delivery-jobs. */
+/** The FLEET legs a Service Case runs on the delivery board — one row each, keyed
+ *  `<assr_no>#<leg>` — and the leg a crew completes through /delivery-jobs. These
+ *  are the legs the board SCHEDULES: the "Set job date" write enum is exactly this
+ *  list, so nothing added below becomes writable by accident. */
 export const ASSR_BOARD_LEGS = ['customer_pickup', 'delivery', 'inspection'] as const;
+export type AssrFleetLeg = (typeof ASSR_BOARD_LEGS)[number];
+
+/** Every board leg kind. The three fleet legs, plus the display-only `item_ready`
+ *  row (G4) — a case parked at the Item-Ready stage with no trip date, surfaced so
+ *  it stops hiding. It is NOT in ASSR_BOARD_LEGS, so it is never scheduled from the
+ *  board; see `assrBoardLegs`. */
+export type AssrBoardLegKind = AssrFleetLeg | 'item_ready';
+
+/** The Item-Ready stage: the item is out at the supplier / factory. Its two trip
+ *  dates live on assr_cases — `supplier_pickup_at` (sent) and `items_ready_at`
+ *  (back) — mirrored from the current `assr_supplier_returns` round. A case parked
+ *  here with NEITHER date is tracked off-system (Excel / by hand) and shows nothing
+ *  on the board (owner 2026-12-08: 24 of 31 Item-Ready cases hidden this way). */
+export const ASSR_ITEM_READY_STAGE = 'pending_item_ready';
 
 /** The trip stop type a Service Case leg rides -> that leg. */
 export const ASSR_LEG_BY_STOP: Record<string, string> = {
@@ -168,6 +184,7 @@ export type AssrBoardUnionRow = {
   customer_name: string | null; phone: string | null; location: string | null;
   customer_pickup_at: string | null; inspection_visit_at: string | null;
   inspection_by: string | null; do_date: string | null;
+  supplier_pickup_at: string | null; items_ready_at: string | null;
   delivery_by: string | null; pickup_by: string | null; pickup_pic: string | null; actual_pickup_at: string | null;
   actual_inspection_at: string | null; actual_delivery_at: string | null;
   pickup_cancelled_at: string | null; inspection_cancelled_at: string | null; delivery_cancelled_at: string | null;
@@ -187,12 +204,13 @@ export type AssrBoardUnionRow = {
 
 export type AssrBoardCase = {
   stage: string | null;
+  supplier_pickup_at: string | null; items_ready_at: string | null;
   pickup_by: string | null; pickup_pic: string | null; customer_pickup_at: string | null; actual_pickup_at: string | null; sched_pickup_date: string | null; pickup_cancelled_at: string | null;
   inspection_by: string | null; inspection_visit_at: string | null; sched_inspection_date: string | null; actual_inspection_at: string | null; inspection_cancelled_at: string | null;
   delivery_by: string | null; do_date: string | null; sched_delivery_date: string | null; actual_delivery_at: string | null; delivery_cancelled_at: string | null;
 };
 export type AssrBoardLeg = {
-  jobKind: 'customer_pickup' | 'delivery' | 'inspection';
+  jobKind: AssrBoardLegKind;
   requested: string | null; confirmed: string | null;
   state: 'PENDING_SCHEDULE' | 'PENDING_DELIVERY' | 'DELIVERED';
 };
@@ -240,6 +258,16 @@ export function assrBoardLegs(a: AssrBoardCase, caseClosed: boolean, today = '')
     // (actual_delivery_at); a board mark does NOT close the case (owner 2026-11-05).
     add('delivery', a.do_date, a.sched_delivery_date, caseClosed || Boolean(a.actual_delivery_at), Boolean(a.delivery_cancelled_at));
   }
+  // Item-Ready parked case (owner 2026-12-08, G4): a case AT the Item-Ready stage
+  // with NEITHER a sent-to-supplier date NOR an item-returned date is tracked
+  // off-system and shows nothing — surface it as a needs-a-date row, the same
+  // signal a delivery leg with no date gets (#6399), so it counts in the per-tab
+  // Pending-Date figure instead of hiding. A date on EITHER side means the factory
+  // round-trip is on the ERP, so no row. Display-only: `item_ready` is not in
+  // ASSR_BOARD_LEGS, so the board never schedules it — the dates are set on the case.
+  if (!caseClosed && a.stage === ASSR_ITEM_READY_STAGE && !a.supplier_pickup_at && !a.items_ready_at) {
+    legs.push({ jobKind: 'item_ready', requested: null, confirmed: null, state: 'PENDING_SCHEDULE' });
+  }
   return legs;
 }
 
@@ -272,6 +300,8 @@ export function assrBoardUnionSql(c: CompanyScopeCtx, recentClosedSince: string)
               assr_cases.inspection_visit_at AS inspection_visit_at,
               assr_cases.inspection_by AS inspection_by,
               assr_cases.do_date       AS do_date,
+              assr_cases.supplier_pickup_at AS supplier_pickup_at,
+              assr_cases.items_ready_at AS items_ready_at,
               assr_cases.delivery_by   AS delivery_by,
               assr_cases.pickup_by     AS pickup_by,
               assr_cases.pickup_pic    AS pickup_pic,
@@ -321,7 +351,10 @@ export function assrBoardUnionSql(c: CompanyScopeCtx, recentClosedSince: string)
         WHERE (assr_cases.customer_pickup_at IS NOT NULL OR assr_cases.do_date IS NOT NULL
                OR assr_cases.sched_pickup_date IS NOT NULL OR assr_cases.sched_delivery_date IS NOT NULL
                OR (assr_cases.inspection_visit_at IS NOT NULL AND assr_cases.inspection_by = 'own')
-               OR assr_cases.stage IN (${ASSR_AWAITING_DATE_STAGES.map((s) => `'${s}'`).join(', ')}))
+               OR assr_cases.stage IN (${ASSR_AWAITING_DATE_STAGES.map((s) => `'${s}'`).join(', ')})
+               -- A parked Item-Ready case (G4): at the stage with no factory-trip date
+               -- on either side, so it would otherwise match none of the arms above.
+               OR (assr_cases.stage = '${ASSR_ITEM_READY_STAGE}' AND assr_cases.supplier_pickup_at IS NULL AND assr_cases.items_ready_at IS NULL))
           AND ((assr_cases.closed_at IS NULL AND assr_cases.archived_at IS NULL)
                OR GREATEST(COALESCE(assr_cases.customer_pickup_at, ''), COALESCE(assr_cases.do_date, ''),
                            COALESCE(CASE WHEN assr_cases.inspection_by = 'own' THEN assr_cases.inspection_visit_at END, '')) >= '${recentClosedSince}')${assrCompanySql(c)}`;

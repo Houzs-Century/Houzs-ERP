@@ -46,6 +46,11 @@
       "why": "TWO DIFFERENT QUESTIONS OVER THE LATE ASSR STAGES. delivery-sheet-assr-feed.ts PAST_PICKUP_STAGES marks a pickup leg done for the HC sheet, so it leaves out pending_supplier_pickup on purpose (the pickup is not past yet); timeline.ts STAGE_TONES colours the stage rows on the case timeline and lists that stage because it has a colour. Cost of divergence is a stage chip colour, never a sheet row."
     },
     {
+      "check": "D2",
+      "key": "CUSTOMER_PICKUP,DELIVERY,INSPECTION ~ CUSTOMER_PICKUP,DELIVERY,INSPECTION,ITEM_READY",
+      "why": "TWO DIFFERENT QUESTIONS about the ASSR board's job kinds, differing by ITEM_READY on purpose. assr-board-scope.ts ASSR_BOARD_LEGS is the WRITABLE fleet-leg gate: the board's leg PATCH accepts only these three (z.enum(ASSR_BOARD_LEGS)). delivery-planning-queries.ts ASSR_JOB_KIND_LABEL is the display label map, naming every job kind a board row can show. item_ready lives in the label map because it renders the 'Item Ready' chip on the display-only needs-a-date row (owner 2026-12-08, G4), and is absent from ASSR_BOARD_LEGS because that row is never scheduled from the board (its factory-trip dates are set on the case). A label map is a presentation of the vocabulary, not a second answer to which legs are writable. Cost of divergence is a blank chip, never a wrong write: the write gate is the referee and refuses any kind not in ASSR_BOARD_LEGS."
+    },
+    {
       "check": "D1",
       "key": "KL / SELANGOR,NORTHERN,SOUTHERN|backend/src/scm/shared/logistic-region.ts frontend/src/vendor/shared/logistic-region.ts",
       "why": "The same shared file on both sides: the page recomputes a region's lorry figures in the browser. Pinned by tests/logisticPeriod.test.ts, the region rule."

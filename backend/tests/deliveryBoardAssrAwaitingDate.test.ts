@@ -8,7 +8,8 @@ import { closeStampsCleared } from "../src/services/assr";
    case. Supplier legs never reach the board, and a leg the case has moved past
    (already picked up) is done, not left in Pending Delivery. */
 const blank: AssrBoardCase = {
-  stage: null, pickup_by: null, pickup_pic: null, customer_pickup_at: null, actual_pickup_at: null, sched_pickup_date: null,
+  stage: null, supplier_pickup_at: null, items_ready_at: null,
+  pickup_by: null, pickup_pic: null, customer_pickup_at: null, actual_pickup_at: null, sched_pickup_date: null,
   inspection_by: null, inspection_visit_at: null, sched_inspection_date: null,
   delivery_by: null, do_date: null, sched_delivery_date: null,
 };
@@ -54,6 +55,46 @@ describe("Service Case legs on Delivery Planning", () => {
 
   test("a closed case's dated legs are Delivered", () => {
     expect(assrBoardLegs({ ...blank, stage: "completed", delivery_by: "own", do_date: "2026-10-01" }, true)[0].state).toBe("DELIVERED");
+  });
+});
+
+/* G4 (owner 2026-12-08): 24 of 31 Item-Ready cases parked invisibly because the
+   factory-trip dates (supplier_pickup_at = sent, items_ready_at = back) live
+   off-system. A case AT the Item-Ready stage with NEITHER date surfaces as a
+   display-only needs-a-date row — PENDING_SCHEDULE, so it counts in the per-tab
+   Pending-Date figure like a delivery leg with no date (#6399) — while one that
+   has EITHER date (the round-trip is on the ERP) does not. */
+describe("assrBoardLegs — a parked Item-Ready case surfaces as needs-a-date (G4)", () => {
+  const parked = { ...blank, stage: "pending_item_ready" };
+
+  test("no sent-to-supplier and no item-returned date → one item_ready Pending-Schedule leg", () => {
+    expect(assrBoardLegs(parked, false)).toEqual([
+      { jobKind: "item_ready", requested: null, confirmed: null, state: "PENDING_SCHEDULE" },
+    ]);
+  });
+
+  test("a sent-to-supplier date means the round-trip is tracked → no item_ready row", () => {
+    expect(assrBoardLegs({ ...parked, supplier_pickup_at: "2026-12-01" }, false)).toEqual([]);
+  });
+
+  test("an item-returned date likewise → no item_ready row", () => {
+    expect(assrBoardLegs({ ...parked, items_ready_at: "2026-12-05" }, false)).toEqual([]);
+  });
+
+  test("a closed Item-Ready case never gets the needs-a-date row", () => {
+    expect(assrBoardLegs(parked, true)).toEqual([]);
+  });
+
+  test("the needs-a-date leg has no date, so it stays Pending Schedule, never Overdue", () => {
+    const [leg] = assrBoardLegs(parked, false);
+    expect(assrLegBoardState(leg, null)).toBe("PENDING_SCHEDULE");
+  });
+
+  test("the board union reads a parked Item-Ready case even though it has no date", () => {
+    const sql = assrBoardUnionSql({ get: () => undefined } as never, "2026-07-28");
+    expect(sql).toContain("assr_cases.stage = 'pending_item_ready' AND assr_cases.supplier_pickup_at IS NULL AND assr_cases.items_ready_at IS NULL");
+    expect(sql).toContain("supplier_pickup_at AS supplier_pickup_at");
+    expect(sql).toContain("items_ready_at AS items_ready_at");
   });
 });
 
