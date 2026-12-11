@@ -112,7 +112,7 @@ function ChangeLorrySection({ doc, runs, onMoved }: { doc: DocRowVM; runs: Lorry
     setBusy(true);
     try {
       const r = await move.mutateAsync({ doId: doc.latestLiveDoId, targetTripId, position });
-      if (!r.ok) void notify({ title: 'Moved with problems', body: `${r.failed ?? 0} stop update(s) failed.`, tone: 'error' });
+      if (!r.ok) void notify({ title: 'Moved with problems', body: r.crewSyncError ? `The new lorry's crew was not copied onto the order: ${r.crewSyncError}` : `${r.failed ?? 0} stop update(s) failed.`, tone: 'error' });
       setOpen(false);
       onMoved();
     } catch (e) {
