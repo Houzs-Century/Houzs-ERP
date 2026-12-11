@@ -124,6 +124,11 @@ function CompanyBadge({ code }: { code: string | null }) {
 export const isAssr = (o: PlanningOrder): boolean => o.row_type === 'assr';
 export const isDp = (o: PlanningOrder): boolean => o.row_type === 'dp';
 export const isProject = (o: PlanningOrder): boolean => o.row_type === 'project';
+/** A parked Item-Ready row (owner 2026-12-08, G4) is surfaced only so it stops
+ *  hiding; the board has no date to schedule for it (the factory-trip dates are set
+ *  on the case), so its edit cells are read-only, like a project's PMS mirror. */
+export const isItemReadyLeg = (o: PlanningOrder): boolean => o.row_type === 'assr' && o.job_kind === 'item_ready';
+const isReadOnlyLeg = (o: PlanningOrder): boolean => isProject(o) || isItemReadyLeg(o);
 export const dpIdOf = (o: PlanningOrder): string => o.so_doc_no.replace(/^DP:/, '');
 export const projectIdOf = (o: PlanningOrder): string => o.so_doc_no.replace(/^PRJ:/, '').replace(/#.*$/, '');
 export const dpLabel = (o: PlanningOrder): string =>
@@ -258,7 +263,7 @@ const plainOption = { backgroundColor: 'var(--hz-c-surface)', color: 'var(--hz-c
    through useUpdateDeliveryFields; the blank option clears it. */
 function MessageStatusEditCell({ order, onUpdateFields }: { order: PlanningOrder; onUpdateFields: UpdateFieldsMutate }) {
   const { fields } = useContext(BoardPendingContext);
-  if (isProject(order)) return <NotApplicable />;
+  if (isReadOnlyLeg(order)) return <NotApplicable />;
   /* SO rows write their own column; DP (manual job) rows write
      scm.dp_orders.delivery_message_status; service-case rows write
      assr_cases.delivery_message_status (owner 2026-10-29 — the non-SO job types
@@ -307,7 +312,7 @@ function DeliveryDateEditCell({ order, onSchedule }: { order: PlanningOrder; onS
   const { sched: schedPending } = useContext(BoardPendingContext);
   const notify = useNotify();
   useEffect(() => { setVal(current); }, [current]);
-  if (isProject(order)) {
+  if (isReadOnlyLeg(order)) {
     return detail(fmtDateOrDash(order.amended_delivery_date));
   }
   /* A service case's Delivery Date is the date Logistics CONFIRMS (owner
@@ -350,7 +355,7 @@ function DeliveryDateEditCell({ order, onSchedule }: { order: PlanningOrder; onS
    own per-leg column (jobKind), both through useUpdateDeliveryFields. */
 function AmendReasonEditCell({ order, onUpdateFields, options }: { order: PlanningOrder; onUpdateFields: UpdateFieldsMutate; options: readonly string[] }) {
   const { fields } = useContext(BoardPendingContext);
-  if (isDp(order) || isProject(order)) return <NotApplicable />;
+  if (isDp(order) || isReadOnlyLeg(order)) return <NotApplicable />;
   const target = isAssr(order)
     ? { type: 'assr' as const, id: String(order.assr_id ?? ''), jobKind: order.job_kind ?? undefined, assrSeq: assrSeqOf(order.so_doc_no) }
     : { type: 'so' as const, id: order.so_doc_no };
@@ -387,7 +392,7 @@ function AmendReasonEditCell({ order, onUpdateFields, options }: { order: Planni
 function TextEditCell({ order, value, onCommit, placeholder, allowNonSo = false, allowProject = false }: {
   order: PlanningOrder; value: string | null; onCommit: (next: string | null) => void; placeholder?: string; allowNonSo?: boolean; allowProject?: boolean;
 }) {
-  if ((isProject(order) && !allowProject) || ((isAssr(order) || isDp(order)) && !allowNonSo)) return <NotApplicable />;
+  if (isItemReadyLeg(order) || (isProject(order) && !allowProject) || ((isAssr(order) || isDp(order)) && !allowNonSo)) return <NotApplicable />;
   return (
     <input
       key={value ?? ''}
@@ -442,7 +447,7 @@ function DriverPickCell({ order, drivers, onSchedule, writeSeat }: {
   // A DP job writes its RUN's crew via useDpCrew (writeSeat below), which puts a
   // trip-less job on a run first — so the cell is editable with or without a trip
   // (owner 2026-10-31), like an SO row.
-  if (isProject(order)) return <span style={{ color: 'var(--hz-c-ink-muted)' }}>{order.crew?.driver_1_name || '—'}</span>;
+  if (isReadOnlyLeg(order)) return <span style={{ color: 'var(--hz-c-ink-muted)' }}>{order.crew?.driver_1_name || '—'}</span>;
   const assrLeg = isAssr(order);
   const typed = !!order.crew?.driver_1_typed;
   return (
@@ -489,7 +494,7 @@ function LorryPickCell({ order, lorries, onSchedule, writeSeat }: {
   // lorry puts a trip-less job on a run and mints its DP number, so the cell is
   // editable with or without a trip (owner 2026-10-31), like an SO row.
   // Project rows are a read-only PMS mirror (edit in Projects).
-  if (isProject(order)) return <span style={{ color: 'var(--hz-c-ink-muted)' }}>{order.crew?.lorry_plate || '—'}</span>;
+  if (isReadOnlyLeg(order)) return <span style={{ color: 'var(--hz-c-ink-muted)' }}>{order.crew?.lorry_plate || '—'}</span>;
   const assrLeg = isAssr(order);
   return (
     <span {...stopRow} style={{ display: 'flex', width: '100%', minWidth: 0 }}>
@@ -536,7 +541,7 @@ function HelperPickCell({ order, helpers, onSchedule, writeSeat, slot }: {
   useEffect(() => { setVal(chosen); }, [chosen]);
   // Project rows are a read-only PMS mirror — show the helper the project crewed
   // (owner 2026-10-21), like the Driver / Lorry cells.
-  if (isProject(order)) return <span style={{ color: 'var(--hz-c-ink-muted)' }}>{currentName || '—'}</span>;
+  if (isReadOnlyLeg(order)) return <span style={{ color: 'var(--hz-c-ink-muted)' }}>{currentName || '—'}</span>;
   // A DP job's helper is set on its RUN via useDpCrew (writeSeat below), which puts
   // a trip-less job on a run first — editable with or without a trip (owner 2026-10-31).
   const assrLeg = isAssr(order);
@@ -865,7 +870,7 @@ export function DeliveryPlanningBoard({
   const [copiedCrew, setCopiedCrew] = useState<{ seats: CrewSeats; fromKey: string; label: string } | null>(null);
   const copyCrew = () => {
     const src = orders.find((o) => selectedKeys.has(rowIdOf(o)));
-    if (!src || selectedKeys.size !== 1 || isProject(src)) return;
+    if (!src || selectedKeys.size !== 1 || isReadOnlyLeg(src)) return;
     const { seats, unresolved } = crewToCopy(src, drivers, lorries, helpers);
     if (Object.keys(seats).length === 0) {
       void notify({ title: 'Nothing to copy', body: unresolved.length ? `${unresolved.join(', ')} could not be matched to the driver / lorry / helper lists.` : 'This row has no lorry, driver or helper yet.' });
@@ -878,7 +883,7 @@ export function DeliveryPlanningBoard({
   };
   const pasteCrew = async () => {
     if (!copiedCrew) return;
-    const ticked = orders.filter((o) => selectedKeys.has(rowIdOf(o)) && rowIdOf(o) !== copiedCrew.fromKey && !isProject(o));
+    const ticked = orders.filter((o) => selectedKeys.has(rowIdOf(o)) && rowIdOf(o) !== copiedCrew.fromKey && !isReadOnlyLeg(o));
     if (ticked.length === 0) return;
     const { settled, onRoad } = await crewPasteChecks(ticked);
     const targets = ticked.filter((o) => !settled.includes(o));

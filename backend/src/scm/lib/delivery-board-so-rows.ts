@@ -101,7 +101,7 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       ref: null as string | null,
       so_ref: salesOrderRefOf(r) || null,
       related_do_nos: null as string[] | null,
-      job_kind: null as 'customer_pickup' | 'delivery' | 'inspection' | null,
+      job_kind: null as 'customer_pickup' | 'delivery' | 'inspection' | 'item_ready' | null,
       dp_job_type: null as string | null,
       dp_from_name: null as string | null,
       dp_no: m.dpNoByDoc.get(docNo) ?? null,

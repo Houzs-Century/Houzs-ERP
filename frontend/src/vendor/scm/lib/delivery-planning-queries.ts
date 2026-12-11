@@ -112,7 +112,11 @@ export type RegionCode = string;
 export type RegionKey = 'ALL' | RegionCode;
 
 export type PlanningRowType = 'so' | 'assr' | 'dp' | 'project';
-export type AssrJobKind = 'customer_pickup' | 'delivery' | 'inspection';
+/** `item_ready` is a display-only row (owner 2026-12-08, G4): a case parked at the
+ *  Item-Ready stage with no factory-trip date, surfaced as needs-a-date. It is never
+ *  scheduled from the board (the backend has no writable leg for it), so the board
+ *  renders it read-only — see isItemReadyLeg in DeliveryPlanningBoard. */
+export type AssrJobKind = 'customer_pickup' | 'delivery' | 'inspection' | 'item_ready';
 
 export type PlanningOrder = {
   row_type: PlanningRowType;
@@ -586,6 +590,7 @@ export const ASSR_JOB_KIND_LABEL: Record<AssrJobKind, string> = {
   customer_pickup: 'Pickup',
   inspection: 'Inspection',
   delivery: 'Service',
+  item_ready: 'Item Ready',
 };
 export const assrJobKindLabel = (kind: AssrJobKind | null | undefined): string =>
   ASSR_JOB_KIND_LABEL[(kind ?? 'delivery') as AssrJobKind] ?? 'Service';
