@@ -73,7 +73,7 @@ import { periodLabel } from './reports/statementColumns';
 import { useReportRange } from './reports/useReportRange';
 import {
   BASIS_WORDS, HINT, LEFT_OUT_NOTE, NOT_COUNTED, RULE_NOTE, TITLE, amt, amtRm, belowDepositOf, brandsOf, cardsOf, changesEarlierOf, changesInRangeOf, changesTitle,
-  deferredInOf, isNoFair, earlierShownOf, eventCommissionCsv, fairPlace, fairSortKey, fmtRm, forBrand, manualOf, markWords, markedOf, monthAdjOf,
+  deferredInOf, isNoFair, earlierShownOf, eventCommissionCsv, fairPlace, fairSortKey, fmtRm, forBrand, manualOf, markWords, markedOf, monthAdjShownOf,
   markMonthOf, monthLabel, monthOf, myt, nextMonthOf, salespeopleOf, soListOf, sum, whatOf, wholeMonthOf, type BelowDepositRow, type SoListRow,
 } from './eventCommissionModel';
 import { ecFileBase, ecMeta, ecSections, ecSheets, ecSubtitle, type EcInput, type ShownTables } from './eventCommissionExport';
@@ -112,9 +112,11 @@ const OrderLink = ({ docNo }: { docNo: string }) => {
 
 type MarkCtl = {
   canMark: boolean;
+  canKeep: boolean;
   month: string | null;
   busy: boolean;
   mark: (docNo: string, kind: CommissionMarkKind) => void;
+  keep: (a: CommissionMonthAdjustment) => void;
   undo: (m: CommissionMarkInfo) => void;
 };
 
@@ -156,13 +158,37 @@ const ChangeMarkCell = ({ row, ctl }: { row: CommissionChangedOrder; ctl: MarkCt
         onClick={(e) => { e.stopPropagation(); ctl.undo(left); }}>Undo</button>
     );
   }
-  if (row.mark?.kind === 'exclude' || !ctl.canMark || !ctl.month) return <span className="text-ink-muted">–</span>;
+  if (row.mark?.kind === 'exclude' || row.mark?.kind === 'keep_paid' || !ctl.canMark || !ctl.month) return <span className="text-ink-muted">–</span>;
   return (
     <button type="button" className={ec.markBtn} disabled={ctl.busy}
       title={`Leave its upsales / drop sales of ${monthLabel(ctl.month)} out of the commission — the order's original amount still counts`}
       onClick={(e) => { e.stopPropagation(); ctl.mark(row.docNo, 'exclude_change'); }}>Don&apos;t count change</button>
   );
 };
+/** A closed month's adjustment (owner 2026-12-11 「我要可以不算」): Undo once it is not
+    counted (its Adjustment struck through), or the button that leaves it unpaid — the
+    order then stays at what its closed months paid. */
+const KeepCell = ({ row, ctl }: { row: CommissionMonthAdjustment; ctl: MarkCtl }) => {
+  const kept = row.mark;
+  if (kept) {
+    return (
+      <button type="button" className={ec.markBtn} disabled={ctl.busy} title={[markWords(kept), markNote(kept)].filter(Boolean).join(' · ')}
+        onClick={(e) => { e.stopPropagation(); ctl.undo(kept); }}>Undo</button>
+    );
+  }
+  if (!ctl.canKeep) return <span className="text-ink-muted">–</span>;
+  return (
+    <button type="button" className={ec.markBtn} disabled={ctl.busy}
+      title={row.adjustmentSen < 0 ? 'Do not take this back: the order keeps what its closed months paid' : 'Do not pay this: the order stays at what its closed months paid'}
+      onClick={(e) => { e.stopPropagation(); ctl.keep(row); }}>Don&apos;t count</button>
+  );
+};
+const keepColumn = (ctl: MarkCtl): Column<CommissionMonthAdjustment> => ({
+  key: 'actions', label: 'Actions', width: '110px',
+  description: "Don't count this adjustment: it is not paid (a minus one is not taken back), and the order stays at what its closed months paid (Finance).",
+  render: (a) => <KeepCell row={a} ctl={ctl} />,
+});
+
 const changeMarkColumn = (ctl: MarkCtl): Column<CommissionChangedOrder> => ({
   key: 'actions', label: 'Actions', exportLabel: 'Marked', width: '145px',
   description: "Leave this order's upsales / drop sales of the month out of the commission; its original amount still counts (Finance).",
@@ -321,7 +347,7 @@ const orderColumns = (ctl: MarkCtl, ratePct: number | null): Column<CommissionSo
   changesColumn<CommissionSoRow>(),
 ];
 
-const IDLE_CTL: MarkCtl = { canMark: false, month: null, busy: false, mark: () => undefined, undo: () => undefined };
+const IDLE_CTL: MarkCtl = { canMark: false, canKeep: false, month: null, busy: false, mark: () => undefined, keep: () => undefined, undo: () => undefined };
 const FAIR_ORDER_COLUMNS = orderColumns(IDLE_CTL, null);
 
 const FairOrders = ({ fair, ctl, onShownColumnsChange }: {
@@ -437,7 +463,7 @@ const changedColumns = (ctl: MarkCtl): Column<CommissionChangedOrder>[] => [
   changeMarkColumn(ctl),
 ];
 
-const MONTH_ADJ_COLUMNS: Column<CommissionMonthAdjustment>[] = [
+const monthAdjColumns = (ctl: MarkCtl): Column<CommissionMonthAdjustment>[] => [
   { key: 'month', label: 'Month', width: '85px', description: 'The closed month this belongs to.', render: (a) => <span className="whitespace-nowrap">{monthLabel(a.month)}</span>, getValue: (a) => a.month, exportValue: (a) => monthLabel(a.month) },
   { key: 'order', label: 'Order', width: '140px', render: (a) => <OrderLink docNo={a.docNo} />, getValue: (a) => a.docNo },
   /* Ref No. here too, as on every other order table (owner 2026-11-12: 「这个没有reference no. 吗？」). */
@@ -466,10 +492,14 @@ const MONTH_ADJ_COLUMNS: Column<CommissionMonthAdjustment>[] = [
     render: (a) => num(amt(a.nowSen)), getValue: (a) => a.nowSen, exportValue: (a) => a.nowSen / 100, exportFormat: 'money',
   },
   {
-    key: 'adjustment', label: 'Adjustment', align: 'right', width: '110px', description: 'Now − Paid: paid in this month.',
-    render: (a) => amendedCell(a.adjustmentSen), getValue: (a) => a.adjustmentSen, exportValue: (a) => a.adjustmentSen / 100, exportFormat: 'money',
-    total: (rows) => amendedCell(sum(rows, (a) => a.adjustmentSen)),
+    key: 'adjustment', label: 'Adjustment', align: 'right', width: '110px', description: 'Now − Paid: paid in this month. A row not counted (struck through) is not paid, and not in the total.',
+    render: (a) => (a.mark
+      ? <span className="tabular-nums text-ink-muted line-through" title={`${markWords(a.mark)}: not paid`}>{a.adjustmentSen > 0 ? '+' : '−'}{fmtRm(Math.abs(a.adjustmentSen))}</span>
+      : amendedCell(a.adjustmentSen)),
+    getValue: (a) => a.adjustmentSen, exportValue: (a) => a.adjustmentSen / 100, exportFormat: 'money',
+    total: (rows) => amendedCell(sum(rows.filter((a) => !a.mark), (a) => a.adjustmentSen)),
   },
+  keepColumn(ctl),
 ];
 
 const DEFERRED_COLUMNS: Column<CommissionDeferredIn>[] = [
@@ -746,9 +776,10 @@ export const EventCommissionTab = () => {
   const [addOpen, setAddOpen] = useState(false);
   const month = range.usable ? markMonthOf(range) : null;
   const canMark = month != null && full != null && !full.closed && !(full.closes?.months ?? []).includes(month);
+  const canKeep = full != null && !full.closed;
   const busy = marking || unmarking;
   const ctl = useMemo<MarkCtl>(() => ({
-    canMark, month, busy,
+    canMark, canKeep, month, busy,
     mark: (docNo, kind) => {
       if (!month) return;
       const next = monthLabel(nextMonthOf(month));
@@ -766,14 +797,28 @@ export const EventCommissionTab = () => {
         markMutate({ docNo, kind, ...(kind === 'exclude' ? {} : { month }), reason: reason.trim() || null });
       });
     },
+    keep: (a) => {
+      const owed = `${a.adjustmentSen < 0 ? '−' : '+'}${fmtRm(Math.abs(a.adjustmentSen))} for ${monthLabel(a.month)} is ${a.adjustmentSen < 0 ? 'not taken back' : 'not paid'}`;
+      void askReason({
+        title: `Don't count the adjustment of ${a.docNo}?`,
+        body: `${owed}, now or later. The order stays at what its closed months paid: its other adjustments and later changes move no commission either. Undo counts them again.`,
+        confirmLabel: "Don't count",
+        input: { label: 'Reason', placeholder: 'e.g. payment keyed late', required: true },
+      }).then((reason) => {
+        if (reason == null || !reason.trim()) return;
+        markMutate({ docNo: a.docNo, kind: 'keep_paid', reason: reason.trim() });
+      });
+    },
     undo: (m) => {
       void askConfirm({
         title: `Take away "${markWords(m)}"?`,
-        body: m.kind === 'exclude_change' ? 'The price change counts again, in the month it was made.' : 'The order counts again in the month it belongs to.',
+        body: m.kind === 'exclude_change' ? 'The price change counts again, in the month it was made.'
+          : m.kind === 'keep_paid' ? "Its closed months' adjustments are paid in the first open month again, and its later changes count."
+            : 'The order counts again in the month it belongs to.',
         confirmLabel: 'Take away',
       }).then((ok) => { if (ok) unmarkMutate(m.id); });
     },
-  }), [canMark, month, busy, askReason, askConfirm, markMutate, unmarkMutate]);
+  }), [canMark, canKeep, month, busy, askReason, askConfirm, markMutate, unmarkMutate]);
 
   const active = r ? r.fairs.filter((f) => f.sos.length > 0) : [];
   const idle = r ? r.fairs.filter((f) => f.sos.length === 0) : [];
@@ -782,6 +827,7 @@ export const EventCommissionTab = () => {
   const earlierCols = useMemo(() => earlierColumns(ctl), [ctl]);
   const changedCols = useMemo(() => changedColumns(ctl), [ctl]);
   const markedCols = useMemo(() => markedColumns(ctl), [ctl]);
+  const monthAdjCols = useMemo(() => monthAdjColumns(ctl), [ctl]);
   const lineCtl = useMemo<LineCtl>(() => ({
     canEdit: canMark, month, busy: adding || removing,
     remove: (m) => {
@@ -795,7 +841,7 @@ export const EventCommissionTab = () => {
   const manualCols = useMemo(() => manualColumns(lineCtl), [lineCtl]);
   const soList = useMemo<SoListRow[]>(() => (r ? soListOf(r) : []), [r]);
   const earlierRows = r ? earlierShownOf(r) : [];
-  const monthAdjRows = r ? monthAdjOf(r) : [];
+  const monthAdjRows = r ? monthAdjShownOf(r) : [];
   const deferredRows = r ? deferredInOf(r) : [];
   const markedRows = r ? markedOf(r) : [];
   const manualRows = r ? manualOf(r) : [];
@@ -825,7 +871,7 @@ export const EventCommissionTab = () => {
       },
       orders: tables.shown('orders', soListCols),
       earlier: tables.shown('earlier', earlierCols),
-      monthAdj: tables.shown('monthAdj', MONTH_ADJ_COLUMNS),
+      monthAdj: tables.shown('monthAdj', monthAdjCols),
       movedIn: tables.shown('movedIn', DEFERRED_COLUMNS),
       manual: tables.shown('manual', manualCols),
       changesEarlier: tables.shown('changesEarlier', changedCols),
@@ -925,10 +971,10 @@ export const EventCommissionTab = () => {
       )}
 
       {r && monthAdjRows.length > 0 && (
-        <Card title={TITLE.monthAdj} hint="what changed for a closed month's orders after it closed · paid in this month · amounts in RM">
+        <Card title={TITLE.monthAdj} hint={`what changed for a closed month's orders after it closed · paid in this month · amounts in RM${canKeep ? " · Finance: Don't count leaves a row unpaid (struck through)" : ''}`}>
           <DataTable<CommissionMonthAdjustment>
             tableId="event-commission-month-adjustments" {...tables.tell('monthAdj')} exportName={`event-commission-month-adjustments-${range.from}-${range.to}`} freezeHeight="screen"
-            columns={MONTH_ADJ_COLUMNS} rows={monthAdjRows} getRowKey={(a) => `${a.month}-${a.docNo}`}
+            columns={monthAdjCols} rows={monthAdjRows} getRowKey={(a) => `${a.month}-${a.docNo}`}
           />
         </Card>
       )}

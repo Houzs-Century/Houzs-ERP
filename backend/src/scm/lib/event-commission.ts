@@ -66,6 +66,16 @@
 //     and at a cancellation, so month after month nothing is paid or taken back
 //     for them. The changes stay listed: `withUncountedChanges` flags them
 //     before the report is built, `withMarks` tags the order's row for its Undo.
+//
+// 「不算」 ON A CLOSED MONTH'S ADJUSTMENT (owner 2026-12-11, 「我要可以不算」 →
+// 「做」): a fourth mark, `keep_paid`, on an order — no month, a reason required.
+// The order keeps what the closed months paid it: a change to a closed month
+// after it closed is not paid and a minus one is not taken back
+// (`monthAdjustmentsOf` tags its row, `withMonthAdjustments` keeps the row out of
+// the total and lists it with the marked orders), and from then on the order's
+// own lines in an open month earn nothing, as for `exclude` — so a later drop or
+// cancellation takes back nothing it was never paid. What a month carried left
+// out is settled while that mark stands; Undo owes it again.
 // ----------------------------------------------------------------------------
 
 /** Which date puts an order in the range: its fair's start, or its own SO date. */
@@ -134,8 +144,9 @@ export type ChangeView = {
 export type CommissionMark = {
   id: string;
   docNo: string;
-  /** 'exclude' — 「这张单不要算」; 'defer' — 「这个算下个月」; 'exclude_change' — 「这次改价不算」. */
-  kind: 'exclude' | 'defer' | 'exclude_change';
+  /** 'exclude' — 「这张单不要算」; 'defer' — 「这个算下个月」; 'exclude_change' — 「这次改价不算」;
+      'keep_paid' — 「不算」 on a closed month's adjustment: kept at what the closed months paid. */
+  kind: 'exclude' | 'defer' | 'exclude_change' | 'keep_paid';
   month: string | null;
   reason: string | null;
   markedBy: string | null;
@@ -144,6 +155,7 @@ export type CommissionMark = {
 
 /** The mark on a row, for its tag and its Undo. */
 export type MarkInfo = Pick<CommissionMark, 'id' | 'kind' | 'month' | 'reason' | 'markedBy' | 'markedAt'>;
+const infoOf = (m: CommissionMark): MarkInfo => ({ id: m.id, kind: m.kind, month: m.month, reason: m.reason, markedBy: m.markedBy, markedAt: m.markedAt });
 
 export type SoRow = {
   docNo: string;
@@ -245,6 +257,8 @@ export type EventCommissionReport = {
   changedOrders: ChangedOrderRow[];
   /** Closed months' commission that changed after they closed, paid here (「X 月调整」). */
   monthAdjustments: MonthAdjustmentRow[];
+  /** Those rows of orders kept at what they were paid (「不算」, `keep_paid`): listed, not paid. */
+  monthAdjustmentsLeftOut?: MonthAdjustmentRow[];
   /** 补开单: orders keyed in the range for a fair that had ended before it. */
   lateBills: string[];
   marked: MarkedOrderRow[];
@@ -328,14 +342,17 @@ export type MonthAdjustmentRow = {
       rate stays where its place has one. */
   goodsSen?: number;
   ratePct?: number | null;
+  /** The order's 「不算」 (`keep_paid`): this row is not paid. */
+  mark?: MarkInfo;
 };
 
 /** A closed month as the adjustments need it: what it paid each order, and the
- *  adjustments for earlier closed months it carried when it closed. */
+ *  adjustments for earlier closed months it carried when it closed — one a
+ *  `keep_paid` left out names that mark (`leftOutBy`): it was not paid. */
 export type ClosedMonthPaid = {
   month: string;
   paid: Record<string, number>;
-  carried: Array<{ month: string; docNo: string; sen: number }>;
+  carried: Array<{ month: string; docNo: string; sen: number; leftOutBy?: string }>;
 };
 
 /** What a month's report pays each order: its fair commission, its earlier
@@ -384,8 +401,15 @@ export function goodsAndRateOf(r: EventCommissionReport): Map<string, { goodsSen
 
 /** Each closed month's commission per order, recalculated today (`live`, by
  *  month), against what it paid — as closed plus what later months carried for
- *  it. Only the orders that moved, each with the goods and rate Now is worked on. */
-export function monthAdjustmentsOf(closed: readonly ClosedMonthPaid[], live: ReadonlyMap<string, EventCommissionReport>): MonthAdjustmentRow[] {
+ *  it. Only the orders that moved, each with the goods and rate Now is worked on.
+ *  An order kept at what it was paid (`keep_paid` among `marks`) has its rows
+ *  tagged with the mark; what a later month carried left out by that same mark
+ *  counts as settled, so it is not listed again until the mark is taken away. */
+export function monthAdjustmentsOf(
+  closed: readonly ClosedMonthPaid[], live: ReadonlyMap<string, EventCommissionReport>, marks: readonly CommissionMark[],
+): MonthAdjustmentRow[] {
+  const kept = new Map<string, CommissionMark>();
+  for (const m of marks) if (m.kind === 'keep_paid') kept.set(m.docNo, m);
   const rows: MonthAdjustmentRow[] = [];
   for (const k of closed) {
     const now = live.get(k.month);
@@ -393,7 +417,11 @@ export function monthAdjustmentsOf(closed: readonly ClosedMonthPaid[], live: Rea
     const was: Record<string, number> = { ...k.paid };
     for (const m of closed) {
       if (m.month <= k.month) continue;
-      for (const c of m.carried) if (c.month === k.month) was[c.docNo] = (was[c.docNo] ?? 0) + c.sen;
+      for (const c of m.carried) {
+        if (c.month !== k.month) continue;
+        if (c.leftOutBy != null && kept.get(c.docNo)?.id !== c.leftOutBy) continue;
+        was[c.docNo] = (was[c.docNo] ?? 0) + c.sen;
+      }
     }
     const nowPaid = paidByOrder(now);
     const worked = goodsAndRateOf(now);
@@ -410,19 +438,44 @@ export function monthAdjustmentsOf(closed: readonly ClosedMonthPaid[], live: Rea
       if (w === n) continue;
       const at = where.get(doc) ?? { fairId: null, fairName: '', brand: null, salesperson: null, customer: null, ref: null, soDate: null };
       const g = worked.get(doc);
+      const keep = kept.get(doc);
       rows.push({
         month: k.month, docNo: doc, ...at, wasSen: w, nowSen: n, adjustmentSen: n - w,
         ...(g ? { goodsSen: g.goodsSen, ratePct: g.ratePct ?? at.ratePct ?? null } : {}),
+        ...(keep ? { mark: infoOf(keep) } : {}),
       });
     }
   }
   return rows.sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : a.docNo < b.docNo ? -1 : 1));
 }
 
-/** The report with the closed months' adjustments added to it and its total. */
+/** The report with the closed months' adjustments added to it and its total. A
+ *  row of an order kept at what it was paid (「不算」) is left out of the total:
+ *  it is listed in `monthAdjustmentsLeftOut` and, with what it would have paid,
+ *  among the marked orders. */
 export function withMonthAdjustments(r: EventCommissionReport, rows: MonthAdjustmentRow[]): EventCommissionReport {
-  const monthAdjustmentsSen = rows.reduce((s, a) => s + a.adjustmentSen, 0);
-  return { ...r, monthAdjustments: rows, totals: totalsOf({ ...r.totals, monthAdjustmentsSen }) };
+  const counted = rows.filter((a) => !a.mark);
+  const leftOut = rows.filter((a) => a.mark);
+  const monthAdjustmentsSen = counted.reduce((s, a) => s + a.adjustmentSen, 0);
+  if (leftOut.length === 0) return { ...r, monthAdjustments: counted, totals: totalsOf({ ...r.totals, monthAdjustmentsSen }) };
+  const marked = [...r.marked];
+  for (const a of leftOut) {
+    const at = marked.findIndex((m) => m.docNo === a.docNo && m.mark.id === a.mark!.id);
+    if (at >= 0) {
+      marked[at] = { ...marked[at]!, commissionSen: marked[at]!.commissionSen + a.adjustmentSen };
+      continue;
+    }
+    marked.push({
+      docNo: a.docNo, fairId: a.fairId ?? 0, fairName: a.fairName, brand: a.brand, organizer: null, venue: null, state: null,
+      salesperson: a.salesperson, customer: a.customer, ratePct: a.ratePct ?? null, ref: a.ref ?? null, soDate: a.soDate ?? null, status: a.status ?? '',
+      mark: a.mark!, commissionSen: a.adjustmentSen,
+    });
+  }
+  marked.sort((x, y) => (x.docNo < y.docNo ? -1 : x.docNo > y.docNo ? 1 : 0));
+  return {
+    ...r, monthAdjustments: counted, monthAdjustmentsLeftOut: leftOut, marked,
+    totals: totalsOf({ ...r.totals, monthAdjustmentsSen }),
+  };
 }
 
 const cardKeyOf = (cards: ReadonlyMap<string, number | null>, brand: string | null | undefined): string | null => {
@@ -504,7 +557,6 @@ function placesOf(r: Pick<EventCommissionReport, 'fairs' | 'earlierOrders' | 'ch
   return out;
 }
 
-const infoOf = (m: CommissionMark): MarkInfo => ({ id: m.id, kind: m.kind, month: m.month, reason: m.reason, markedBy: m.markedBy, markedAt: m.markedAt });
 
 /**
  * Finance's marks applied to a report (owner 2026-11-12). An order marked
@@ -516,6 +568,11 @@ const infoOf = (m: CommissionMark): MarkInfo => ({ id: m.id, kind: m.kind, month
  * of it so far — monthOfRange).
  * Closed months' adjustments are left alone: a month recalculated with an
  * `exclude` drops the order there, and the adjustment takes it back.
+ * A `keep_paid` (「不算」 on a closed month's adjustment) acts here as `exclude`
+ * does, on an open month: the order earns nothing more. The closed months are
+ * recalculated without it (the route's `adjustmentsFor`), and their rows for the
+ * order are left out of the total by `withMonthAdjustments`. Where an order has
+ * more than one mark, `exclude` wins, then `keep_paid`, then `defer`.
  * An `exclude_change` is already IN the report (withUncountedChanges, before it
  * was built): here the changed order's row gets the mark for its Undo, and the
  * mark is listed with what it left out — the order itself still earns.
@@ -524,6 +581,7 @@ export function withMarks(r: EventCommissionReport, marks: readonly CommissionMa
   const month = monthOfRange(r.from, r.to);
   const markOf = new Map<string, CommissionMark>();
   for (const m of marks) if (m.kind === 'defer' && month != null && m.month === month) markOf.set(m.docNo, m);
+  for (const m of marks) if (m.kind === 'keep_paid') markOf.set(m.docNo, m);
   for (const m of marks) if (m.kind === 'exclude') markOf.set(m.docNo, m);
   const places = placesOf(r);
   const taken = new Map<string, number>();
