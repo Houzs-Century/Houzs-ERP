@@ -9,7 +9,7 @@ export const LIVE_ETA = { roadFactor: 1.3, avgKmh: 35, siteMin: 30, movingKmh: 5
 
 export type StopEta = { at: Date; lateMin: number | null };
 
-export type LiveCounts = { moving: number; onTime: number; atRisk: number };
+export type LiveCounts = { moving: number; onTime: number };
 
 /** Straight-line km between two points (haversine). PURE. */
 export function km(a: MapLatLng, b: MapLatLng): number {
@@ -64,21 +64,20 @@ export function liveEtaByRef(
   return out;
 }
 
-/** The map's top counts. Moving: fresh fix at walking pace or faster. On time / at risk: open stops with a live ETA,
- *  split on whether it lands after the promised window; a stop already past its window counts in Late, not here. */
+/** The map's top counts. Moving: fresh fix at walking pace or faster. On time: open stops whose live ETA is inside
+ *  the promised window and that are not at risk (`at-risk.ts` owns that count); a stop already Late is not counted. */
 export function liveCounts(
   vehicles: readonly VehiclePosition[],
   etas: ReadonlyMap<string, StopEta>,
   statusByRef: ReadonlyMap<string, StopStatus>,
+  atRisk: ReadonlyMap<string, unknown>,
   now: Date,
 ): LiveCounts {
   const moving = vehicles.filter((v) => now.getTime() - Date.parse(v.recordedAt) <= TRACKER_FRESH_MS && (v.speedKmh ?? 0) >= LIVE_ETA.movingKmh).length;
   let onTime = 0;
-  let atRisk = 0;
   for (const [ref, e] of etas) {
-    if (e.lateMin == null || statusByRef.get(ref) === 'overdue') continue;
-    if (e.lateMin > 0) atRisk++;
-    else onTime++;
+    if (e.lateMin == null || e.lateMin > 0 || statusByRef.get(ref) === 'overdue' || atRisk.has(ref)) continue;
+    onTime++;
   }
-  return { moving, onTime, atRisk };
+  return { moving, onTime };
 }

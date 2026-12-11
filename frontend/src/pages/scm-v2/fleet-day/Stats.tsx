@@ -5,14 +5,17 @@ import type { LiveCounts } from '../../../vendor/scm/lib/live-eta';
 
 type Tone = 'ok' | 'err' | 'default';
 
-/** The day KPI strip: the live Moving / On time / At risk counts (null = not live, shown as a dash), then
- *  Lorries / Drops / Delivered / On the way / Late / Total value / POD rate. Cells auto-fit and wrap on a narrow screen. */
-export function FleetDayStats({ stats, live }: { stats: DayStats; live: LiveCounts | null }) {
+/** The day KPI strip: the live Moving / On time counts (null = not live, shown as a dash), At risk (null = not today),
+ *  then Lorries / Drops / Delivered / On the way / Late / Total value / POD rate. Cells auto-fit and wrap on a narrow screen. */
+export function FleetDayStats({ stats, live, atRisk }: { stats: DayStats; live: LiveCounts | null; atRisk: number | null }) {
   const liveHint = live ? undefined : 'Live counts need today and the map open';
+  const atRiskHint = atRisk == null ? 'At risk is counted for today only'
+    : live ? 'Open drops whose live ETA is after the slot, or still open when the next slot on the lorry starts'
+      : 'Open drops still open when the next slot on the lorry starts. Open the map to add the live ETA check';
   const items: Array<{ label: string; value: string | number; tone?: Tone; hint?: string }> = [
     { label: 'Moving', value: live?.moving ?? '—', hint: liveHint ?? 'Lorries with a fresh GPS fix at 5 km/h or more' },
     { label: 'On time', value: live?.onTime ?? '—', tone: live ? 'ok' : 'default', hint: liveHint ?? 'Open drops whose live ETA is inside the promised slot' },
-    { label: 'At risk', value: live?.atRisk ?? '—', tone: live && live.atRisk > 0 ? 'err' : 'default', hint: liveHint ?? 'Open drops whose live ETA is after the promised slot' },
+    { label: 'At risk', value: atRisk ?? '—', tone: atRisk ? 'err' : 'default', hint: atRiskHint },
     { label: 'Lorries', value: stats.lorries },
     { label: 'Drops', value: stats.drops },
     { label: 'Delivered', value: stats.delivered, tone: 'ok' },

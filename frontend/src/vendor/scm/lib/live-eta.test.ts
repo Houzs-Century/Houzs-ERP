@@ -48,10 +48,11 @@ describe('liveEtaByRef', () => {
 });
 
 describe('liveCounts', () => {
-  it('counts fresh moving lorries and splits open stops by ETA against the window, leaving Late stops out', () => {
+  it('counts fresh moving lorries and open stops whose ETA is inside the window, leaving late, Late and at-risk stops out', () => {
     const etas = liveEtaByRef([route], [lorry()], status, windows, legs, LIVE_ETA.siteMin, now);
-    expect(liveCounts([lorry(), lorry({ key: 'l2', speedKmh: 0 })], etas, status, now)).toEqual({ moving: 1, onTime: 1, atRisk: 1 });
-    expect(liveCounts([], etas, new Map([...status, ['C', 'overdue']]), now)).toEqual({ moving: 0, onTime: 1, atRisk: 0 });
+    expect(liveCounts([lorry(), lorry({ key: 'l2', speedKmh: 0 })], etas, status, new Map(), now)).toEqual({ moving: 1, onTime: 1 });
+    expect(liveCounts([], etas, new Map([...status, ['B', 'overdue']]), new Map(), now)).toEqual({ moving: 0, onTime: 0 });
+    expect(liveCounts([], etas, status, new Map([['B', 'next-slot']]), now)).toEqual({ moving: 0, onTime: 0 });
   });
 });
 
