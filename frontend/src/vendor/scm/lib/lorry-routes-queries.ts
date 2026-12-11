@@ -1,7 +1,8 @@
 // Each lorry's day by road (owner 2026-11-08): home -> stops in order -> home, distance
 // and driving time from Google. The SERVER works the runs out (scm/lib/lorry-day-runs.ts,
 // nightly and when Last Mile opens a day); every page only reads its figures.
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { authedFetch } from './authed-fetch';
 
 /** One stop's drive from the stop before (the first from home); `ref` null is the drive home. */
@@ -108,4 +109,22 @@ export function dailyTotalsByLorry(days: readonly RoadDayStat[]): Map<string, { 
     out.set(d.lorryId, t);
   }
   return out;
+}
+
+/** Each path by road (owner 2026-12-11), by its pathKey; null = Google could not route it.
+ *  The server keeps every path in the edge cache, so an unchanged line costs nothing. */
+export function useRoadPaths(paths: ReadonlyArray<{ key: string; points: ReadonlyArray<{ lat: number; lng: number }> }>): ReadonlyMap<string, Array<{ lat: number; lng: number }> | null> {
+  const results = useQueries({
+    queries: paths.map((p) => ({
+      queryKey: ['lorry-route', 'path', p.key],
+      queryFn: () => authedFetch<{ polyline: string | null }>('/lorry-routes/path', { method: 'POST', body: JSON.stringify({ points: p.points.map(({ lat, lng }) => ({ lat, lng })) }) })
+        .then((x) => (x.polyline ? decodePolyline(x.polyline) : null)),
+      staleTime: Infinity,
+      gcTime: 60 * 60_000,
+      retry: 1,
+    })),
+  });
+  const sig = results.map((r) => (r.isSuccess ? 1 : 0)).join('');
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- results is a new array every render; sig changes when any path arrives
+  return useMemo(() => new Map(paths.flatMap((p, i) => (results[i]?.isSuccess ? [[p.key, results[i]!.data ?? null] as const] : []))), [paths, sig]);
 }
