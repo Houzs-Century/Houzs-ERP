@@ -7,6 +7,9 @@
                lorry record.
    GET  /daily each lorry-day, Google against GPS and the crew's taps, and On-site time
                per building type (scm/lib/lorry-day-stats.ts), for Lorry Capacity.
+   GET  /day-stops one lorry-day's stops in run order with Google's leg into each, the
+               delivery window and the crew's taps, read when Lorry Capacity's Plan vs
+               actual card opens.
    company-scope: the lorry fleet is one shared master across companies and a lorry's day
    is one physical run (see lorry-day-runs.ts), so the figures are the fleet's, read whole
    like GET /lorries. */
@@ -15,7 +18,7 @@ import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { computeDayRoutes } from '../lib/lorry-day-runs';
-import { loadDayStats } from '../lib/lorry-day-stats';
+import { loadDayStats, loadDayStops } from '../lib/lorry-day-stats';
 
 export const lorryRoutes = new Hono<{ Bindings: Env; Variables: Variables }>();
 lorryRoutes.use('*', supabaseAuth);
@@ -65,6 +68,16 @@ lorryRoutes.get('/daily', async (c) => { // company-scope: the shared fleet's ru
   if (Date.parse(to) - Date.parse(from) > 92 * 86_400_000) return c.json({ error: 'invalid_range', reason: 'at most 92 days at a time' }, 400);
   try {
     return c.json(await loadDayStats(c.get('supabase'), from, to));
+  } catch (e) {
+    return c.json({ error: 'load_failed', reason: String((e as Error).message) }, 500);
+  }
+});
+
+lorryRoutes.get('/day-stops', async (c) => { // company-scope: the shared fleet's runs, see the header
+  const parsed = z.object({ date: z.string().regex(ISO), lorryId: z.string().uuid() }).safeParse({ date: c.req.query('date'), lorryId: c.req.query('lorryId') });
+  if (!parsed.success) return c.json({ error: 'invalid_query', issues: parsed.error.issues }, 400);
+  try {
+    return c.json({ stops: await loadDayStops(c.get('supabase'), parsed.data.lorryId, parsed.data.date) });
   } catch (e) {
     return c.json({ error: 'load_failed', reason: String((e as Error).message) }, 500);
   }
