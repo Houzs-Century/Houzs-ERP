@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pathKey, routeSegments, type SegmentStop } from './route-segments';
+import { noLorryPinSvg, pathKey, routeSegments, runSequence, type SegmentStop } from './route-segments';
 
 const home = { lat: 3, lng: 101 };
 const stop = (order: number, done: boolean, doneAt: string | null = null): SegmentStop => ({ lat: 5 + order / 100, lng: 100 + order / 100, order, done, doneAt });
@@ -35,5 +35,27 @@ describe('routeSegments', () => {
   });
   it('path keys match the server rounding', () => {
     expect(pathKey([{ lat: 3.1234567, lng: 101.7654321 }, home])).toBe('3.12346,101.76543|3.00000,101.00000');
+  });
+});
+
+describe('runSequence', () => {
+  it('numbers the stops as they were really run (W1591T: 2,3,5,4 done, then 1 and 6)', () => {
+    const t = (h: number) => `2026-12-11T0${h}:00:00Z`;
+    const seq = runSequence([
+      { order: 1, done: false, doneAt: null }, { order: 2, done: true, doneAt: t(4) }, { order: 3, done: true, doneAt: t(5) },
+      { order: 4, done: true, doneAt: t(7) }, { order: 5, done: true, doneAt: t(6) }, { order: 6, done: false, doneAt: null },
+    ]);
+    expect([1, 2, 3, 4, 5, 6].map((o) => seq.get(o))).toEqual([5, 1, 2, 4, 3, 6]);
+  });
+  it('nothing done keeps the run order', () => {
+    const seq = runSequence([{ order: 2, done: false, doneAt: null }, { order: 1, done: false, doneAt: null }]);
+    expect([seq.get(1), seq.get(2)]).toEqual([1, 2]);
+  });
+});
+
+describe('noLorryPinSvg', () => {
+  it('a dashed grey ring with the status dot', () => {
+    expect(noLorryPinSvg('#dc2626', false)).toContain('stroke-dasharray="4 3"');
+    expect(noLorryPinSvg('#dc2626', false)).toContain('fill="#dc2626"');
   });
 });

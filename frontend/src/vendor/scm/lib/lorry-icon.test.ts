@@ -26,3 +26,11 @@ describe('lorry icon', () => {
     expect(lorryTagText('VNB9058', '2026-12-11T04:58:00Z', 'off', now)).toBe('VNB9058 · Engine off');
   });
 });
+
+describe('engine-off lorry cards', () => {
+  it('only a tracker reporting ignition off greys a card', async () => {
+    const { engineOffIds } = await import('./lorries-queries');
+    const off = engineOffIds([{ lorry_id: 'a', ignition: false }, { lorry_id: 'b', ignition: true }, { lorry_id: 'c', ignition: null }]);
+    expect([...off]).toEqual(['a']);
+  });
+});
