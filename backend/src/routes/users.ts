@@ -8,7 +8,7 @@ import {
   requirePermission,
   requirePermissionOrSalesDirector,
 } from "../middleware/auth";
-import { isSalesDirectorUser } from "../services/pmsAccess";
+import { isSalesDirectorUser, projectCreatorTickRefusal } from "../services/pmsAccess";
 import { hasPermission } from "../services/permissions";
 import { checkRateLimit } from "../middleware/rateLimit";
 import { normalizePhone } from "../scm/shared/phone";
@@ -190,6 +190,7 @@ app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
       profile_pic_r2_key: users.profile_pic_r2_key,
       phone: users.phone,
       email_alias: users.email_alias,
+      can_create_projects: users.can_create_projects,
       brands_concat: sql<string | null>`(
         SELECT string_agg(ub.brand, chr(31))
           FROM ${user_brands} ub
@@ -240,6 +241,7 @@ app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
       .sort((a, b) => a - b);
     return {
       ...r,
+      can_create_projects: Number(r.can_create_projects ?? 0) === 1,
       brands: r.brands_concat
         ? String(r.brands_concat).split("\x1f").filter(Boolean)
         : [],
@@ -951,6 +953,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     status_reason?: string | null;
     company_ids?: number[];
     password?: string;
+    can_create_projects?: boolean;
   }>();
 
   const db = getDb(c.env);
@@ -963,6 +966,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
       name: users.name,
       department_id: users.department_id,
       status: users.status,
+      can_create_projects: users.can_create_projects,
     })
     .from(users)
     .where(eq(users.id, id))
@@ -997,6 +1001,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     delete body.password;
     delete body.email;
     delete body.email_alias;
+    delete body.can_create_projects;
   }
 
   const set: Record<string, any> = {};
@@ -1124,6 +1129,21 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     set.email = em;
   }
 
+  // "Can open projects" (owner 2026-12-10). Sending the value it already has is
+  // no change, so a form that posts every field saves for anyone; changing it is
+  // refused unless the caller can open projects and manages members.
+  if (body.can_create_projects !== undefined) {
+    if (typeof body.can_create_projects !== "boolean") {
+      return c.json({ error: "Can open projects must be yes or no." }, 400);
+    }
+    const next = body.can_create_projects ? 1 : 0;
+    if (next !== Number(current[0].can_create_projects ?? 0)) {
+      const refusal = projectCreatorTickRefusal(me);
+      if (refusal) return c.json({ error: refusal }, 403);
+      set.can_create_projects = next;
+    }
+  }
+
   let finalDeptIds: number[] | null = null;
   if (Array.isArray(body.department_ids)) {
     const requested = [
@@ -1221,7 +1241,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
     await closePersonalMailOnDisable(c.env.DB, id);
-  } else if (set.role_id != null) {
+  } else if (set.role_id != null || "can_create_projects" in set) {
     await bustUserSessions(c.env, id);
   }
   if (body.status === "active" && current[0].status === "disabled") {

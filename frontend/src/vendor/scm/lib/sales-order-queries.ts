@@ -60,6 +60,12 @@ export function soListSearchParams(f: { from?: string; to?: string; status?: str
   return usp;
 }
 
+/** The paged list's cache key: every parameter the request carries, the date window
+ *  included, so a Date quick range refetches instead of reusing the unfiltered page. */
+export function soPagedQueryKey(usp: URLSearchParams, p: { page: number; pageSize: number; status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[]; brandings?: string[] }): unknown[] {
+  return ['mfg-sales-orders-paged', p.page, p.pageSize, p.status ?? '', p.q ?? '', p.sort ?? '', usp.getAll('f').join('|'), JSON.stringify(p.debtorNames ?? []), JSON.stringify(p.currencies ?? []), JSON.stringify(p.brandings ?? []), usp.get('cols') ?? '', usp.get('from') ?? '', usp.get('to') ?? ''];
+}
+
 export function useMfgSalesOrdersPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; enabled?: boolean; filters?: readonly SoListFilter[]; debtorNames?: string[]; currencies?: string[]; brandings?: string[]; cols?: Record<string, string[]> }) {
   const { page, pageSize, status, q, sort, enabled, filters = [], debtorNames, currencies, brandings, cols, from, to } = params;
   const usp = soListSearchParams({ status, q, sort, filters, debtorNames, currencies, brandings, cols, from, to });
@@ -67,7 +73,7 @@ export function useMfgSalesOrdersPaged(params: { from?: string; to?: string; pag
   usp.set('pageSize', String(pageSize));
   return useQuery({
     enabled: enabled ?? true,
-    queryKey: ['mfg-sales-orders-paged', page, pageSize, status ?? '', q ?? '', sort ?? '', usp.getAll('f').join('|'), JSON.stringify(debtorNames ?? []), JSON.stringify(currencies ?? []), JSON.stringify(brandings ?? []), usp.get('cols') ?? ''],
+    queryKey: soPagedQueryKey(usp, { page, pageSize, status, q, sort, debtorNames, currencies, brandings }),
     queryFn: ({ signal }) => authedFetch<{ salesOrders: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; draft: number; confirmed: number; cancelled: number } & Partial<Record<'in_production' | 'ready_to_ship' | 'shipped' | 'delivered' | 'invoiced' | 'closed' | 'on_hold' | 'other', number>>; aggregates?: { revenueSen: number; outstandingSen: number; paidSen: number } }>(`/mfg-sales-orders?${usp.toString()}`, { signal }),
     placeholderData: (prev: any) => prev,
     staleTime: 30_000,

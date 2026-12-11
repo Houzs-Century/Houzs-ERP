@@ -35,6 +35,7 @@ import {
   type ConnectCompanyProfile,
 } from '../../services/connect';
 import { todayMyt } from './my-time';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
 type ScmClient = SupabaseClient<any, any, any>;
@@ -43,7 +44,7 @@ type ScmClient = SupabaseClient<any, any, any>;
  *  the headline columns buildSyncHeadline maps. One home, imported by the route
  *  so the two readers never drift. */
 export const SYNC_SO_SELECT =
-  'doc_no, ref, debtor_name, phone, branding, company_id, customer_delivery_date, amended_delivery_date, venue, agent, customer_state, house_type, disposal_request, delivery_message_status';
+  'doc_no, ref, customer_so_no, debtor_name, phone, branding, company_id, customer_delivery_date, amended_delivery_date, venue, agent, customer_state, house_type, disposal_request, delivery_message_status';
 
 /** app_config key holding the scheduled sync's cursor (the last doc_no synced);
  *  '' / missing means start from the top. */
@@ -77,7 +78,7 @@ export function buildContactSyncEvent(args: {
   const first = groupRows[0] as Record<string, unknown>;
   const orders: ConnectOrder[] = groupRows.map((r) => ({
     ref: String(r.doc_no ?? ''),
-    orderRef: String(r.ref ?? ''),
+    orderRef: salesOrderRefOf(r),
     branding: String(r.branding ?? ''),
     deliveryDate: templateDate(effectiveSoDelivery(r as SoDeliveryDateRow)),
     balanceSen: balanceByDoc.get(String(r.doc_no)) ?? null,

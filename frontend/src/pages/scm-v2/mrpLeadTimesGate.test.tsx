@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { MrpResponse } from '../../vendor/scm/lib/mrp-queries';
@@ -36,7 +36,7 @@ const base = (): MrpResponse => ({
   totals: { skuCount: 0, shortageSkuCount: 0, shortageUnits: 0, sofaSetCount: 0, sofaSetShortageCount: 0 },
 });
 
-const leadTimesButton = () => screen.queryByRole('button', { name: /lead times/i });
+const leadTimesButton = () => { fireEvent.click(screen.getByTestId('mrp-more-menu')); return screen.queryByRole('button', { name: /lead times/i }); };
 
 afterEach(() => { canWriteScmConfig = false; });
 

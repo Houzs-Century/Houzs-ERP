@@ -58,6 +58,7 @@ import {
   type CommissionKpiItem, type CommissionProfile,
 } from './commission-api';
 import { useCommissionRevenue, type CommissionOrder } from './commission-revenue-queries';
+import { buildOrderRows, type CommissionOrderRow, type OrderRowInput } from './commission-order-rows';
 import {
   useCompartmentFabricTierOverrides, useFabricLibrary, useFabricTierAddonConfig,
   useMfgCatalog, useModelFabricTierOverrides, useSpecialAddons, type SpecialAddonRow,
@@ -67,24 +68,69 @@ import { useKpiTargets } from './kpi-rule-targets-queries';
 
 /* ── SO item lines ─────────────────────────────────────────────────────────── */
 
-/** Houzs has no bulk item endpoint — only `GET /:docNo/items` — so the lines are
- *  fetched per order. A payout period is a month (66 orders company-wide in
- *  August 2026), and each response is cached for the session, so this is a
- *  few dozen small reads on a screen opened a few times a month. */
-const useSoLines = (docNos: string[], enabled: boolean) =>
+/** Orders per read of GET /mfg-sales-orders/lines-batch (the route takes 200). */
+export const LINES_CHUNK = 100;
+
+/** Doc numbers in sorted chunks, so a chunk keeps its cache key whatever order
+ *  the same orders arrive in. */
+export const chunkDocNos = (docNos: string[], size: number): string[][] => {
+  const sorted = [...new Set(docNos)].sort();
+  const out: string[][] = [];
+  for (let i = 0; i < sorted.length; i += size) out.push(sorted.slice(i, i + size));
+  return out;
+};
+
+export interface OrderLines { docNo: string; lines: CommissionLine[] }
+
+/** An HTTP 404 from either client: the POS one throws "404 …", the ERP one
+ *  carries `status`. */
+const isNotFound = (e: unknown): boolean =>
+  (typeof e === 'object' && e !== null && (e as { status?: unknown }).status === 404)
+  || (e instanceof Error && /^404\b/.test(e.message));
+
+/** One GET /:docNo/items per order, six at a time: the way before the batch route. */
+const readOneByOne = async (docNos: string[]): Promise<OrderLines[]> => {
+  const out: OrderLines[] = [];
+  for (let i = 0; i < docNos.length; i += 6) {
+    out.push(...await Promise.all(docNos.slice(i, i + 6).map(async (docNo) => {
+      const body = await authedFetch<{ items?: Record<string, unknown>[] }>(
+        `/mfg-sales-orders/${encodeURIComponent(docNo)}/items`,
+      );
+      return { docNo, lines: (body.items ?? []).filter(notCancelled).map(toLine) };
+    })));
+  }
+  return out;
+};
+
+/** The lines of a chunk of orders in one read. One read per order took 25 s
+ *  for a 234-order period (owner 2026-12-10 「加载很慢」). A backend without the
+ *  batch route answers 404, and the chunk is then read one order at a time.
+ *  An order missing from the answer is a failed read, never an empty order. */
+export const readLinesChunk = async (docNos: string[]): Promise<OrderLines[]> => {
+  let body: { lines?: Record<string, Record<string, unknown>[] | undefined> };
+  try {
+    body = await authedFetch(`/mfg-sales-orders/lines-batch?docNos=${docNos.map(encodeURIComponent).join(',')}`);
+  } catch (e) {
+    if (isNotFound(e)) return readOneByOne(docNos);
+    throw e;
+  }
+  const byDoc = body.lines ?? {};
+  const missing = docNos.filter((d) => !Array.isArray(byDoc[d]));
+  if (missing.length > 0) {
+    throw new Error(`The lines of ${missing.length} order(s) could not be read: ${missing.slice(0, 5).join(', ')}`);
+  }
+  return docNos.map((docNo) => ({ docNo, lines: (byDoc[docNo] ?? []).filter(notCancelled).map(toLine) }));
+};
+
+const useSoLines = (chunks: string[][], enabled: boolean) =>
   useQueries({
-    queries: docNos.map((docNo) => ({
-      queryKey: ['commission', 'so-items', docNo],
+    queries: chunks.map((chunk) => ({
+      queryKey: ['commission', 'so-lines', chunk],
       enabled,
       // Lines of a past order do not change; a long stale time keeps re-opening
       // the report from re-reading the whole month.
       staleTime: 10 * 60_000,
-      queryFn: async (): Promise<{ docNo: string; lines: CommissionLine[] }> => {
-        const body = await authedFetch<{ items?: Record<string, unknown>[] }>(
-          `/mfg-sales-orders/${encodeURIComponent(docNo)}/items`,
-        );
-        return { docNo, lines: (body.items ?? []).filter(notCancelled).map(toLine) };
-      },
+      queryFn: () => readLinesChunk(chunk),
     })),
   });
 
@@ -141,6 +187,8 @@ export interface CommissionReportRow extends CommissionRow {
   countsTowardGroup: boolean;
   /** v5 — changes to locked periods' orders paid in this period; null = none. */
   carried: CarriedTotals | null;
+  /** The orders behind the figures, one row each; they add up to this line. */
+  orders: CommissionOrderRow[];
 }
 
 export interface CommissionReportShowroom {
@@ -252,7 +300,16 @@ export function useCommissionReport(from: string, to: string) {
   const needLines = activeFlags.length > 0 && docNos.length > 0;
   // A special rule takes off its add-on's price, read from the add-on list.
   const needSpecials = needLines && activeFlags.some((f) => f.flagType === 'special');
-  const lineQs = useSoLines(docNos, needLines);
+  /* This period's chunks first and on their own: the changed locked orders
+     arrive later and must not re-cut, and so re-read, the period's chunks. */
+  const lineChunks = useMemo(() => {
+    const ownDocs = new Set(orders.map((o) => o.docNo));
+    return [
+      ...chunkDocNos([...ownDocs], LINES_CHUNK),
+      ...chunkDocNos(changedLocked.map((o) => o.docNo).filter((d) => !ownDocs.has(d)), LINES_CHUNK),
+    ];
+  }, [orders, changedLocked]);
+  const lineQs = useSoLines(lineChunks, needLines);
   const linesLoading = needLines && lineQs.some((q) => q.isLoading || q.isFetching);
   const linesError = lineQs.find((q) => q.error)?.error ?? null;
 
@@ -302,7 +359,7 @@ export function useCommissionReport(from: string, to: string) {
     const unresolved = new Set<string>();
     const flagByKey = new Map(activeFlags.map((f) => [kpiFlagKey(f), f]));
     const linesOf = new Map<string, CommissionLine[]>();
-    for (const q of lineQs) if (q.data) linesOf.set(q.data.docNo, q.data.lines);
+    for (const q of lineQs) for (const o of q.data ?? []) linesOf.set(o.docNo, o.lines);
 
     /* What each rule is called today — its series, not the code it was saved
        under — falling back to the stored label while the sources load. */
@@ -387,6 +444,26 @@ export function useCommissionReport(from: string, to: string) {
 
     if (unresolved.size > 0) {
       warnings.push(`The fabric add-on could not be resolved for ${unresolved.size} item(s), so their KPI exclusion was not applied — those salespeople may be paid slightly more than the scheme intends. Check the fabric tier settings for: ${[...unresolved].slice(0, 5).join(', ')}.`);
+    }
+
+    /* ── each person's orders, for the rows under their line ───────────────── */
+    const orderInputs = new Map<string, OrderRowInput[]>();
+    const addInput = (staffId: string, input: OrderRowInput) => {
+      const list = orderInputs.get(staffId) ?? [];
+      list.push(input);
+      orderInputs.set(staffId, list);
+    };
+    orders.forEach((o, i) => addInput(o.salespersonId, {
+      docNo: o.docNo, soDate: o.soDate, goodsCenti: o.goodsCenti,
+      excludedCenti: own[i]?.excludedCenti ?? 0,
+      totalCenti: o.totalCenti, goodsKnown: o.goodsKnown, carried: null,
+    }));
+    const lockedSoDate = new Map(lockedOrders.map((o) => [o.docNo, o.soDate]));
+    for (const ch of carry?.changes ?? []) {
+      addInput(ch.staffId, {
+        docNo: ch.docNo, soDate: lockedSoDate.get(ch.docNo) ?? null, goodsCenti: ch.goodsCenti,
+        excludedCenti: ch.excludedCenti, totalCenti: null, goodsKnown: false, carried: ch.kind,
+      });
     }
 
     /* ── goods per salesperson, less the exclusion ────────────────────────── */
@@ -476,6 +553,9 @@ export function useCommissionReport(from: string, to: string) {
         kpiDetail: detailByStaff.get(r.staffId) ?? [],
         countsTowardGroup: profileOf.get(r.staffId)?.countsTowardGroup ?? true,
         carried: carriedOf.get(r.staffId) ?? null,
+        orders: buildOrderRows(
+          orderInputs.get(r.staffId) ?? [], detailByStaff.get(r.staffId) ?? [], r.personalCommissionCenti,
+        ),
       }));
       // managers first, then sales; stable within tier.
       rows.sort((a, b) => (a.tier === 'manager' ? 0 : 1) - (b.tier === 'manager' ? 0 : 1));

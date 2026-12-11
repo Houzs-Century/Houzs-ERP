@@ -1,3 +1,4 @@
+import { salesOrderRefOf } from '../../../shared/src/lib/customer-ref';
 
 /** The Connect automation the delivery follow-up triggers, matched BY NAME.
  *  Must equal the automation's name in chat.houzscentury.com exactly. */
@@ -258,6 +259,7 @@ export function buildServiceCaseStatus(
 export interface SyncHeadlineRow {
   doc_no?: unknown;
   ref?: unknown;
+  customer_so_no?: unknown;
   branding?: unknown;
   venue?: unknown;
   agent?: unknown;
@@ -283,7 +285,7 @@ export function buildSyncHeadline(
     const s = String(value ?? '').trim();
     if (s) out[key] = s;
   };
-  put('reference_no', String(first.ref ?? '').trim() || first.doc_no);
+  put('reference_no', salesOrderRefOf(first) || first.doc_no);
   put('brand', first.branding);
   put('purchase_venue', first.venue);
   put('sales_person', first.agent);

@@ -340,6 +340,43 @@ describe('POST /chart/account — one door, definition lands per tick', () => {
     expect(orphan.status).toBe(400);
     expect((await orphan.json() as { error: string }).error).toBe('parent_unknown');
   });
+
+  const create = (app: ReturnType<typeof harness>, body: Row) => app.request('/chart/account', {
+    method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' },
+  });
+
+  /* 2026-12-03: a sub-account opened under a bank account that had postings
+     turned it into a header, and the posting gate refused every payment from it. */
+  test('a sub-account under an account in use refuses, and nothing lands in any company', async () => {
+    const tables: Record<string, Row[]> = {
+      accounts: [acct(1, '310-0000'), acct(1, '310-0100', { parent_code: '310-0000', special_type: 'SBK' })],
+      journal_entry_lines: [{ company_id: 1, account_code: '310-0100' }],
+      payment_vouchers: [{ company_id: 1, credit_account_code: '310-0100' }],
+    };
+    const app = harness(tables);
+    const res = await create(app, { code: '310-0061', name: 'X', accountType: 'ASSET', parentCode: '310-0100', companyIds: [1, 2] });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'parent_has_postings', used: ['GL journal lines', 'payment vouchers (credit side)'] });
+    expect(tables.accounts.map((r) => `${r.company_id}:${r.account_code}`)).toEqual(['1:310-0000', '1:310-0100']);
+  });
+
+  test('judged per company: in use in one company refuses there only; a header already passes', async () => {
+    const tables: Record<string, Row[]> = {
+      accounts: [
+        acct(1, '310-0100'), acct(2, '310-0100'),
+        acct(1, '305-0000'), acct(1, '305-0010', { parent_code: '305-0000' }),
+      ],
+      journal_entry_lines: [{ company_id: 1, account_code: '310-0100' }, { company_id: 1, account_code: '305-0000' }],
+    };
+    const app = harness(tables);
+    const elsewhere = await create(app, { code: '310-0101', name: 'X', accountType: 'ASSET', parentCode: '310-0100', companyIds: [2] });
+    expect(elsewhere.status, 'no postings on it in company 2').toBe(200);
+    const here = await create(app, { code: '310-0102', name: 'Y', accountType: 'ASSET', parentCode: '310-0100', companyIds: [1] });
+    expect(here.status, "company 2's new sub-account does not make it a header in company 1").toBe(409);
+    expect(tables.accounts.some((r) => r.account_code === '310-0102')).toBe(false);
+    const header = await create(app, { code: '305-0020', name: 'Z', accountType: 'ASSET', parentCode: '305-0000', companyIds: [1] });
+    expect(header.status, 'an active sub-account already makes it a header').toBe(200);
+  });
 });
 
 describe('PUT /chart/rename — 改码全账跟 through one RPC', () => {
@@ -455,19 +492,23 @@ describe('PUT /chart/update — one definition, every company', () => {
   });
 
   /* The Department P&L's department (owner 2026-11-19): G&A, or an Operation row in a
-     region — on an expense account, never beside a Logistics expense row. */
-  test('the Department rides the union, changes in every company, only on an expense account no Logistics row claims', async () => {
+     region — on an expense account, never beside a Logistics expense row; a plain
+     department on an income account (owner 2026-12-10: SPONSORSHIP to the selling one). */
+  test('the Department rides the union, changes in every company, on an expense account no Logistics row claims or an income account', async () => {
     const tables = { accounts: [
       acct(1, '900-R004', { account_name: 'WAREHOUSE - (PENANG)', account_type: 'EXPENSE', department_row: 'op_rental_pg' }),
       acct(2, '900-R004', { account_name: 'WAREHOUSE - (PENANG)', account_type: 'EXPENSE', department_row: 'op_rental_pg' }),
       acct(1, '900-P001', { account_name: 'PRINTING & STATIONERY', account_type: 'EXPENSE' }),
       acct(1, '900-P015', { account_name: 'PETROL, TOL AND PARKING - LORI VRH 9058', account_type: 'EXPENSE', logistics_row: 'petrol' }),
       acct(1, '599-0000', { account_name: 'ADDITIONAL INCOME', account_type: 'INCOME' }),
+      acct(2, '599-0000', { account_name: 'ADDITIONAL INCOME', account_type: 'INCOME' }),
+      acct(1, '310-0010', { account_name: 'CASH AT BANK', account_type: 'ASSET' }),
     ] };
     const app = harness(tables);
-    const union = await (await app.request('/chart')).json() as { departmentRows: Array<{ row: string; label: string }>; accounts: Row[] };
-    expect(union.departmentRows[0]).toEqual({ row: 'ga', label: 'G&A' });
-    expect(union.departmentRows.find((r) => r.row === 'op_utilities_em')).toEqual({ row: 'op_utilities_em', label: 'Operation – SBH & SWK – Water & Electricity' });
+    const union = await (await app.request('/chart')).json() as { departmentRows: Array<{ row: string; label: string; income: boolean }>; accounts: Row[] };
+    expect(union.departmentRows[0]).toEqual({ row: 'ga', label: 'G&A', income: true });
+    expect(union.departmentRows.find((r) => r.row === 'op_utilities_em')).toEqual({ row: 'op_utilities_em', label: 'Operation – SBH & SWK – Water & Electricity', income: false });
+    expect(union.departmentRows.filter((r) => r.income).map((r) => r.row)).toEqual(['ga', 'exhibition', 'showroom', 'logistics', 'operation', 'sales']);
     expect(union.accounts.find((a) => a.code === '900-R004')).toMatchObject({ departmentRow: 'op_rental_pg' });
     expect(union.accounts.find((a) => a.code === '900-P001')).toMatchObject({ departmentRow: null });
     const put = (body: Row) => app.request('/chart/update', { method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
@@ -479,9 +520,20 @@ describe('PUT /chart/update — one definition, every company', () => {
     const bad = await put({ code: '900-P001', departmentRow: 'marketing' });
     expect(bad.status).toBe(400);
     expect(((await bad.json()) as Row).error).toBe('bad_department_row');
-    const income = await put({ code: '599-0000', departmentRow: 'ga' });
-    expect(income.status).toBe(400);
-    expect(((await income.json()) as Row).message).toBe('599-0000 is INCOME — a department reads expense accounts.');
+    expect((await put({ code: '599-0000', departmentRow: 'sales' })).status).toBe(200);
+    for (const co of [1, 2]) {
+      expect(tables.accounts.find((r) => r.company_id === co && r.account_code === '599-0000')!.department_row).toBe('sales');
+    }
+    const incomeRow = await put({ code: '599-0000', departmentRow: 'op_rental_pg' });
+    expect(incomeRow.status).toBe(400);
+    expect(((await incomeRow.json()) as Row).message).toBe(
+      '599-0000 is an income account — give it a department (G&A, Exhibition, Showroom, Logistics, Operation or Sales), not Operation – Penang – Rental Warehouse.',
+    );
+    expect((await put({ code: '599-0000', departmentRow: 'hire' })).status).toBe(400);
+    expect(tables.accounts.find((r) => r.company_id === 1 && r.account_code === '599-0000')!.department_row).toBe('sales');
+    const asset = await put({ code: '310-0010', departmentRow: 'ga' });
+    expect(asset.status).toBe(400);
+    expect(((await asset.json()) as Row).message).toBe('310-0010 is ASSET — a department reads expense and income accounts.');
     const lorry = await put({ code: '900-P015', departmentRow: 'ga' });
     expect(lorry.status).toBe(400);
     expect(((await lorry.json()) as Row).message).toBe('900-P015 feeds the Logistics P&L (Petrol) — clear its Logistics row before giving it a department.');

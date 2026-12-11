@@ -452,6 +452,28 @@ describe('GET /departments/plan and /departments/dept — the company\'s departm
 });
 
 describe('GET /departments/operation — the Operation sheet', () => {
+  test("an income account given to Operation, and a salary advance on one, are Operation's other income — no cost row on the sheet moves (owner 2026-12-10)", async () => {
+    const before = (await harness(world()).get(`/departments/operation${SEP}`)).body.perMonth[0].rows;
+    const h = harness(world({
+      accounts: [
+        ...ACCOUNTS, account('599-0001', 'SALARY / LABOUR INCOME', 'OTHER INCOMES'), account('598-0000', 'SCRAP SALES', 'OTHER INCOMES', { department_row: 'operation' }),
+      ].map((r) => ({ ...r })),
+      v_gl_entries: [
+        ...LEDGER,
+        gl('599-0001', 170_000, 0, { account_type: 'INCOME', notes: 'ADVANCE & SALARY - SEP' }),
+        gl('598-0000', 0, 25_000, { account_type: 'INCOME', notes: 'SCRAP CARTONS' }),
+      ].map((r) => ({ ...r })),
+    }));
+    expect((await h.get(`/departments/operation${SEP}`)).body.perMonth[0].rows).toEqual(before);
+    const op = await h.get(`/departments/dept?d=operation${SEP_AND}`);
+    expect(op.status).toBe(200);
+    expect(leaf(op.body.tree.otherIncome, '599-0001').cells).toEqual({ '2026-09': -170_000 });
+    expect(leaf(op.body.tree.otherIncome, '598-0000').cells).toEqual({ '2026-09': 25_000 });
+    const ga = await h.get(`/departments/dept?d=ga${SEP_AND}`);
+    expect(leaf(ga.body.tree.otherIncome, '599-0001')).toBeUndefined();
+    expect(leaf(ga.body.tree.otherIncome, '598-0000')).toBeUndefined();
+  });
+
   test('September by region from the books', async () => {
     const { status, body } = await harness(world()).get(`/departments/operation${SEP}`);
     expect(status).toBe(200);
@@ -836,6 +858,47 @@ describe('a supplier\'s rebates, estimated in the Exhibition\'s Performance P&L 
     expect(figure(read.body.tree, 'rebate:400-R001:sponsor').cells).toEqual({ '2026-09': SPONSOR });
     expect((await h.putAt('/departments/rebates', { rules: [] })).status).toBe(200);
     expect(sb.tables.acc_department_settings[0]!.supplier_rebates).toBeNull();
+  });
+
+  /* The supplier's own credit notes (owner 2026-12-10: 「可以，做吧」): SPONSORSHIP is the selling
+     department's in the books; on orders the estimate stands in for what the rule's supplier
+     credited, so its notes are not counted a second time. Another supplier's note stays. */
+  test("Performance leaves out the other income the rule's supplier's credit notes booked; Actual keeps it, in the selling department", async () => {
+    const sb = rebates([RULE]);
+    sb.tables.accounts.push(account('591-0000', 'SPONSORSHIP', 'OTHER INCOMES', { department_row: 'sales' }));
+    sb.tables.suppliers.push(
+      { id: 'sup-o', company_id: CO, code: '400-O001', name: 'OTHER CO' },
+      { id: 'sup-r2', company_id: 2, code: '400-R001', name: "ANOTHER COMPANY'S REBATE CO" },
+    );
+    sb.tables.acc_credit_notes.push(
+      { id: 'n4', company_id: CO, kind: 'SCN', status: 'POSTED', supplier_id: 'sup-r', note_number: 'SCN-n4', note_date: '2026-09-28', total_sen: 2_000_000, reason: 'BOOTH RENTAL SPONSOR - SEP', je_no: 'JE-N4' },
+      { id: 'n5', company_id: CO, kind: 'SCN', status: 'POSTED', supplier_id: 'sup-o', note_number: 'SCN-n5', note_date: '2026-09-28', total_sen: 300_000, reason: 'SPONSOR - SEP', je_no: 'JE-N5' },
+      // another company's note, under the same supplier code and journal number: not this company's
+      { id: 'n6', company_id: 2, kind: 'SCN', status: 'POSTED', supplier_id: 'sup-r2', note_number: 'SCN-n6', note_date: '2026-09-28', total_sen: 300_000, reason: 'SPONSOR - SEP', je_no: 'JE-N5' },
+    );
+    sb.tables.v_gl_entries.push(
+      gl('591-0000', 0, 2_000_000, { account_type: 'INCOME', je_no: 'JE-N4', source_type: 'SCN', entry_date: '2026-09-28', notes: 'BOOTH RENTAL SPONSOR - SEP' }),
+      gl('591-0000', 0, 300_000, { account_type: 'INCOME', je_no: 'JE-N5', source_type: 'SCN', entry_date: '2026-09-28', notes: 'SPONSOR - SEP' }),
+    );
+    const h = harness(sb);
+    const actual = await h.get(`/departments/dept?d=exhibition&dbasis=actual${SEP_AND}`);
+    expect(actual.status).toBe(200);
+    expect(leaf(actual.body.tree.otherIncome, '591-0000').cells).toEqual({ '2026-09': 2_300_000 });
+    const ga = await h.get(`/departments/dept?d=ga&dbasis=actual${SEP_AND}`);
+    expect(leaf(ga.body.tree.otherIncome, '591-0000')).toBeUndefined();
+
+    const perf = await h.get(`/departments/dept?d=exhibition&dbasis=performance${SEP_AND}`);
+    expect(perf.status).toBe(200);
+    expect(leaf(perf.body.tree.otherIncome, '591-0000').cells).toEqual({ '2026-09': 300_000 });
+    expect(figure(perf.body.tree, 'rebate:400-R001:sponsor').cells).toEqual({ '2026-09': SPONSOR });
+    const all = await h.get(`/departments/all?dbasis=performance${SEP_AND}`);
+    expect(leaf(all.body.blocks.otherIncome, '591-0000').cells).toEqual({ exhibition: 300_000, total: 300_000 });
+    const lines = await h.get(`/departments/lines?view=dept&dbasis=performance&block=otherIncome&d=exhibition${SEP_AND}&keys=591-0000`);
+    expect(lines.status).toBe(200);
+    expect(lines.body.totalSen).toBe(300_000);
+    expect(lines.body.lines.map((l: any) => l.ref)).toEqual(['JE-N5']);
+    const booked = await h.get(`/departments/lines?view=dept&dbasis=actual&block=otherIncome&d=exhibition${SEP_AND}&keys=591-0000`);
+    expect(booked.body.totalSen).toBe(2_300_000);
   });
 });
 

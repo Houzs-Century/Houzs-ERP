@@ -82,7 +82,7 @@ export function CrewModal({
   const apply = async () => {
     if (!draft.lorryId) { void notify({ title: 'Pick a lorry', body: 'Choose a lorry before applying the crew.', tone: 'error' }); return; }
     setSaving(true);
-    let doOk = 0; let doFailed = 0; let noDo = 0; let tripFailed: string | null = null;
+    let doOk = 0; let doFailed = 0; let noDo = 0; let tripFailed: string | null = null; let doError: string | null = null;
     try {
       await updateTrip.mutateAsync({ id: trip.id, lorryId: draft.lorryId, driverId: draft.driver1Id || null, helper1Id: draft.helper1Id || null, helper2Id: draft.helper2Id || null, plannedDepartAt: mytTimeToIso(date, draft.plannedDepart) });
     } catch (e) { tripFailed = e instanceof Error ? e.message : 'trip update failed'; }
@@ -98,7 +98,7 @@ export function CrewModal({
           lorryId: draft.lorryId,
         });
         doOk += 1;
-      } catch { doFailed += 1; }
+      } catch (e) { doFailed += 1; doError ??= e instanceof Error ? e.message : null; }
     }
 
     let driverSaved = false;
@@ -112,6 +112,7 @@ export function CrewModal({
       body: [
         tripFailed ? `Trip row failed: ${tripFailed}.` : 'Trip crew saved.',
         `${doOk} order(s) labelled${doFailed ? `, ${doFailed} failed` : ''}.`,
+        doError && doError !== tripFailed ? doError : '',
         noDo > 0 ? `${noDo} order(s) have no DO yet — crew saved on the trip only.` : '',
         driverSaved ? "Driver's profile updated." : '',
       ].filter(Boolean).join(' '),

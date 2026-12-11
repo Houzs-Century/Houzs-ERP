@@ -30,7 +30,7 @@ function fakeEnv(answers: Array<[RegExp, Row[]]>) {
   return { env, calls };
 }
 
-const SHOWROOM: ShowroomProject = { id: 10, companyId: 2, venue: 'Showroom One', startDate: '2026-06-15', endDate: null };
+const SHOWROOM: ShowroomProject = { id: 10, companyId: 2, venue: 'Showroom One', venueNames: ['Showroom One'], startDate: '2026-06-15', endDate: null };
 
 const order = (o: Row): Row => ({
   doc_no: 'SO-X', project_id: null, venue: 'Showroom One', company_id: 2, status: 'CONFIRMED',
@@ -97,7 +97,7 @@ describe('showroomMonthRows', () => {
 
     const soRead = calls.find((c) => /FROM scm\.mfg_sales_orders/.test(c.sql))!;
     expect(soRead.sql).toContain('project_id IN (?)');
-    expect(soRead.sql).toContain('OR (project_id IS NULL AND company_id = ? AND lower(btrim(venue)) = lower(?) AND so_date >= ?)');
+    expect(soRead.sql).toContain('OR (project_id IS NULL AND company_id = ? AND lower(btrim(venue)) IN (lower(?)) AND so_date >= ?)');
     expect(soRead.sql).toContain(" AND company_id = ?");
     expect(soRead.binds).toEqual([10, 2, 'Showroom One', '2026-06-15', 2]);
   });
