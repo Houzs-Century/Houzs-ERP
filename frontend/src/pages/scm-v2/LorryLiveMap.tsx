@@ -75,6 +75,8 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
     },
     label: p.plate,
     stale: isStale(p),
+    heading: p.heading,
+    ignition: p.ignition,
   })), [positions]);
 
   return (

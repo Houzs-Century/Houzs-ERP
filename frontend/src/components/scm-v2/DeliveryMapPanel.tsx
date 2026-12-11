@@ -66,12 +66,13 @@ import {
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { ACTUAL_STYLE, ARROW_MIN_ZOOM, BACK_STYLE, LORRY_SHAPE, PLAN_STYLE, ROUTE_LINE, cabColor, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
+import { ACTUAL_STYLE, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard, NearPoint } from './LastMileMapCards';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
 import { pathKey, routeSegments, segmentPaths, type RouteSegments } from '../../vendor/scm/lib/route-segments';
 import { useRoadPaths } from '../../vendor/scm/lib/lorry-routes-queries';
+import { LORRY_ICON_PX, lorryStateOf, lorryTagText, lorryTopIconUrl } from '../../vendor/scm/lib/lorry-icon';
 
 const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
@@ -243,21 +244,22 @@ function PanelOverlay({
       const at = fmtTime(v.recordedAt);
       const color = routeOfVehicle(routesRef.current, v)?.color ?? '#334155';
       const position = { lat: v.lat, lng: v.lng };
-      const rotation = v.heading ?? 0;
-      const title = `${v.label} · ${v.source === 'gps' ? 'Tracker' : 'Phone'} fix ${at} (${Math.max(0, Math.round((Date.now() - Date.parse(v.recordedAt)) / 60_000))} min ago)`;
-      const part = (path: string, fillColor: string, zIndex: number) => new google.maps.Marker({
-        position, map, title, zIndex,
-        icon: { path, rotation, scale: LORRY_SHAPE.scale, fillColor, fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2.5 },
+      const state = lorryStateOf(v);
+      const title = `${v.label} · ${v.source === 'gps' ? 'Tracker' : 'Phone'} fix ${at} (${Math.max(0, Math.round((Date.now() - Date.parse(v.recordedAt)) / 60_000))} min ago)${state === 'off' ? ' · engine off' : ''}`;
+      const half = LORRY_ICON_PX / 2;
+      const showTag = !zoomBands || zoomBandOf(zoomBucket) !== 'far';
+      const marker = new google.maps.Marker({
+        position, map, title, zIndex: state === 'off' ? 3990 : 4000,
+        icon: {
+          url: lorryTopIconUrl(color, v.heading, state),
+          scaledSize: new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
+          anchor: new google.maps.Point(half, half),
+          labelOrigin: new google.maps.Point(half, LORRY_ICON_PX + 6),
+        },
+        label: showTag ? { text: lorryTagText(v.label, v.recordedAt, state, Date.now()), color: state === 'off' ? '#4b5563' : color, fontWeight: 'bold', fontSize: '11px', className: 'map-halo-label' } : undefined,
       });
-      const body = [part(LORRY_SHAPE.cargo, color, 4000), part(LORRY_SHAPE.cab, cabColor(color), 4001)];
-      drawn.push(...body);
-      if (!zoomBands || zoomBandOf(zoomBucket) !== 'far') {
-        drawn.push(new google.maps.Marker({
-          position, map, title, zIndex: 4002, clickable: false,
-          label: { text: v.label, color, fontWeight: 'bold', fontSize: '11px', className: 'map-halo-label' },
-          icon: { path: 'M 0 0', scale: 1, strokeOpacity: 0, labelOrigin: new google.maps.Point(0, 30) },
-        }));
-      }
+      const body = [marker];
+      drawn.push(marker);
       const routeId = routeOfVehicle(routesRef.current, v)?.id ?? null;
       for (const m of body) {
         if (onVehicleClick) heard.push(m.addListener('click', () => onVehicleClick(v)));
@@ -599,6 +601,7 @@ export type DeliveryMapPanelProps = {
 };
 
 const NO_VEHICLES: VehiclePosition[] = [];
+const LEGEND_LORRY = lorryTopIconUrl('#4b5563', 90, 'plain');
 
 export function DeliveryMapPanel({
   title,
@@ -974,7 +977,7 @@ export function DeliveryMapPanel({
           </span>
           {vehicles.length > 0 && (
             <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-2.5 w-3.5 rounded-sm bg-ink-secondary" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
+              <img src={LEGEND_LORRY} alt="" className="inline-block h-5 w-5" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
             </span>
           )}
           <LineKey driven />
@@ -990,7 +993,7 @@ export function DeliveryMapPanel({
           ))}
           {vehicles.length > 0 && (
             <span className="inline-flex items-center gap-1">
-              <span className="inline-block h-2.5 w-3.5 rounded-sm bg-ink-secondary" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
+              <img src={LEGEND_LORRY} alt="" className="inline-block h-5 w-5" /> Lorry now <span className="font-semibold tabular-nums text-ink">{vehicles.length}</span>
             </span>
           )}
           <LineKey driven={routeStopRings} />
