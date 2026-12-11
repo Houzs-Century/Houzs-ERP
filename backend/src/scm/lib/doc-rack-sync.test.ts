@@ -23,8 +23,8 @@ function fakeDb(seed: Record<string, Row[]>, fail: (table: string, op: string) =
       const hit = rows.filter((r) => filters.every((f) => f(r)));
       const bad = op === 'select' ? null : fail(table, op);
       if (bad) return { data: null, error: { message: bad } };
-      if (op === 'delete') { for (const r of hit) rows.splice(rows.indexOf(r), 1); return { data: null, error: null }; }
-      if (op === 'update') { for (const r of hit) Object.assign(r, patch); return { data: null, error: null }; }
+      if (op === 'delete') { for (const r of hit) rows.splice(rows.indexOf(r), 1); return { data: hit, error: null }; }
+      if (op === 'update') { for (const r of hit) Object.assign(r, patch); return { data: hit, error: null }; }
       if (head) return { data: null, error: null, count: hit.length };
       return { data: range ? hit.slice(range[0], range[1] + 1) : hit, error: null };
     };

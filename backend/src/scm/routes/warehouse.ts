@@ -535,11 +535,10 @@ warehouse.post('/transfer', async (c) => {
   const moveQty = Math.min(Math.max(1, Number(body.qty ?? itemRow.qty) || itemRow.qty), itemRow.qty);
   const vk = itemRow.variant_key ?? '';
 
-  if (moveQty >= itemRow.qty) {
-    await scopeToCompanyId(sb.from('warehouse_rack_items').delete().eq('id', fromItemId), co.companyId);
-  } else {
-    await scopeToCompanyId(sb.from('warehouse_rack_items').update({ qty: itemRow.qty - moveQty }).eq('id', fromItemId), co.companyId);
-  }
+  const { data: taken } = moveQty >= itemRow.qty
+    ? await scopeToCompanyId(sb.from('warehouse_rack_items').delete().eq('id', fromItemId).eq('qty', itemRow.qty).select('id'), co.companyId)
+    : await scopeToCompanyId(sb.from('warehouse_rack_items').update({ qty: itemRow.qty - moveQty }).eq('id', fromItemId).eq('qty', itemRow.qty).select('id'), co.companyId);
+  if (!taken?.length) return c.json({ error: 'item_changed' }, 409);
 
   const { data: dstExisting } = await scopeToCompanyId(sb.from('warehouse_rack_items')
     .select('id, qty')
@@ -548,11 +547,13 @@ warehouse.post('/transfer', async (c) => {
     .eq('variant_key', vk), co.companyId)
     .limit(1)
     .maybeSingle();
-  if (dstExisting) {
-    await scopeToCompanyId(sb.from('warehouse_rack_items')
-      .update({ qty: (dstExisting as { qty: number }).qty + moveQty })
-      .eq('id', (dstExisting as { id: string }).id), co.companyId);
-  } else {
+  const dst = dstExisting as { id: string; qty: number } | null;
+  const { data: merged } = dst
+    ? await scopeToCompanyId(sb.from('warehouse_rack_items')
+      .update({ qty: dst.qty + moveQty })
+      .eq('id', dst.id).eq('qty', dst.qty).select('id'), co.companyId)
+    : { data: null };
+  if (!merged?.length) {
     await sb.from('warehouse_rack_items').insert({
       company_id: activeCompanyId(c),
       rack_id: toRackId,
