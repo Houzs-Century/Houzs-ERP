@@ -29,7 +29,12 @@ type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
 export const DELIVERY_ISSUE_CATEGORY = 'Delivery issue';
 
-export type ParsedDeliveryIssue = { kinds: string[]; note: string | null; photoKeys: unknown[] };
+export type ParsedDeliveryIssue = { kinds: string[]; note: string | null; photoKeys: unknown[]; reattemptDate: string | null };
+
+/** What the report says happened to the stop: delivered with an issue; not
+ *  delivered (the stop failed); or not delivered with the order's invoice held
+ *  for Operation (the delivery to invoice flow's Problem). */
+export type IssueOutcome = 'delivered' | 'not_delivered' | 'held';
 
 /** Validates the crew's report. At least one kind; "Other" needs a note. */
 export function parseDeliveryIssueBody(body: unknown):
@@ -47,7 +52,7 @@ export function parseDeliveryIssueBody(body: unknown):
   const photoKeys = Array.isArray(b.photoKeys) ? b.photoKeys : [];
   if (photoKeys.length > DELIVERY_ISSUE_MAX_PHOTOS)
     return { ok: false, error: 'too_many_photos', reason: `At most ${DELIVERY_ISSUE_MAX_PHOTOS} photos per report.` };
-  return { ok: true, value: { kinds, note, photoKeys } };
+  return { ok: true, value: { kinds, note, photoKeys, reattemptDate: null } };
 }
 
 /** The photo list of a report: the same cap whichever list the kinds come from. */
@@ -60,20 +65,21 @@ export function parseIssuePhotoKeys(body: unknown): { ok: true; photoKeys: unkno
 }
 
 /** The Service Case's complaint text. `reasons` names the kinds (the
- *  company's Problem list); `held` says the driver pressed Problem, so the
- *  delivery is not counted as delivered yet. */
+ *  company's Problem list); `outcome` says whether the delivery went through. */
 export function deliveryIssueComplaint(
   where: string, kinds: readonly string[], note: string | null, reporter: string | null,
-  reasons: readonly ProblemReason[], held: boolean,
+  reasons: readonly ProblemReason[], outcome: IssueOutcome,
 ): string {
   const lines = [
     `Reported by the delivery crew${reporter ? ` (${reporter})` : ''} at proof of delivery, ${where}.`,
     `Problem: ${kinds.map((k) => problemReasonLabel(k, reasons)).join(', ')}.`,
   ];
   if (note) lines.push(`Crew note: ${note}`);
-  lines.push(held
+  lines.push(outcome === 'held'
     ? 'The driver pressed Problem: the delivery is not counted as delivered and the order is not invoiced until this case is completed or Operation counts it delivered.'
-    : 'The delivery was recorded as delivered with this issue.');
+    : outcome === 'not_delivered'
+      ? 'The delivery did not go through: it is recorded as not delivered.'
+      : 'The delivery was recorded as delivered with this issue.');
   return lines.join('\n');
 }
 
@@ -104,6 +110,8 @@ export type DeliveryIssueRow = {
   reported_by: number | null;
   reported_at: string;
   holds_invoice?: boolean | null;
+  not_delivered?: boolean | null;
+  reattempt_date?: string | null;
   resolution?: string | null;
   resolved_at?: string | null;
   labels?: string[];
@@ -112,10 +120,10 @@ export type DeliveryIssueRow = {
 
 type Res<T> = { data: T | null; error: { message: string } | null };
 
-/** Save the report. `holdsInvoice`: the driver pressed Problem on a delivery
- *  that has not arrived, with the delivery-to-invoice flow on, so the order's
- *  invoice waits for Operation (delivery-problems.ts). */
-export async function reportDeliveryIssue(c: Ctx, target: DeliveryIssueTarget, issue: ParsedDeliveryIssue, holdsInvoice: boolean):
+/** Save the report. `outcome` 'held': the driver pressed Problem on a
+ *  delivery that has not arrived, with the delivery-to-invoice flow on, so the
+ *  order's invoice waits for Operation (delivery-problems.ts). */
+export async function reportDeliveryIssue(c: Ctx, target: DeliveryIssueTarget, issue: ParsedDeliveryIssue, outcome: IssueOutcome):
   Promise<{ ok: true; issue: DeliveryIssueRow } | { ok: false; status: 400 | 500; error: string; reason: string }> {
   const sb = c.get('supabase');
   const me = Number(c.get('houzsUser')?.id) || null;
@@ -138,7 +146,8 @@ export async function reportDeliveryIssue(c: Ctx, target: DeliveryIssueTarget, i
     note: issue.note,
     photo_keys: photoKeys,
     reported_by: me,
-    ...(holdsInvoice ? { holds_invoice: true } : {}),
+    ...(outcome === 'held' ? { holds_invoice: true } : {}),
+    ...(outcome !== 'delivered' ? { not_delivered: true, reattempt_date: issue.reattemptDate } : {}),
   }).select('*').single()) as Res<DeliveryIssueRow>;
   if (insErr || !insertedRow) return { ok: false, status: 500, error: 'save_failed', reason: insErr ? insErr.message : 'The issue was not saved.' };
   return { ok: true, issue: insertedRow };
@@ -196,7 +205,8 @@ export async function createCaseForDeliveryIssue(
     assr = await createAssrCase(c.env, {
       doc_no: caseDocNo,
       items: [],
-      complaint_issue: deliveryIssueComplaint(where, row.kinds, row.note, reporterName, reasons, row.holds_invoice === true && row.resolution == null),
+      complaint_issue: deliveryIssueComplaint(where, row.kinds, row.note, reporterName, reasons,
+        row.holds_invoice === true && row.resolution == null ? 'held' : row.not_delivered === true ? 'not_delivered' : 'delivered'),
       issue_category: DELIVERY_ISSUE_CATEGORY,
       delivery_order: row.do_number,
       created_by: actorUserId ?? undefined,

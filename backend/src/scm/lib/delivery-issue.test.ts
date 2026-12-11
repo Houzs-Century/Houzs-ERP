@@ -83,7 +83,7 @@ describe('parseDeliveryIssueBody', () => {
   });
   it('keeps the kinds in list order, de-duplicated', () => {
     const r = parseDeliveryIssueBody({ kinds: ['wrong_item', 'damaged', 'damaged'], photoKeys: ['slips/a'] });
-    expect(r).toEqual({ ok: true, value: { kinds: ['damaged', 'wrong_item'], note: null, photoKeys: ['slips/a'] } });
+    expect(r).toEqual({ ok: true, value: { kinds: ['damaged', 'wrong_item'], note: null, photoKeys: ['slips/a'], reattemptDate: null } });
   });
   it('caps the photos', () => {
     expect(parseDeliveryIssueBody({ kinds: ['damaged'], photoKeys: Array(11).fill('slips/x') })).toMatchObject({ ok: false, error: 'too_many_photos' });
@@ -92,7 +92,7 @@ describe('parseDeliveryIssueBody', () => {
 
 describe('deliveryIssueComplaint', () => {
   it('names the delivery, the problems in words and the note', () => {
-    const t = deliveryIssueComplaint('HC-DO-1 (SO HC-SO-2)', ['damaged', 'missing_part'], 'Back panel cracked', 'Aimir', DEFAULT_PROBLEM_REASONS, false);
+    const t = deliveryIssueComplaint('HC-DO-1 (SO HC-SO-2)', ['damaged', 'missing_part'], 'Back panel cracked', 'Aimir', DEFAULT_PROBLEM_REASONS, 'delivered');
     expect(t).toContain('(Aimir)');
     expect(t).toContain('HC-DO-1 (SO HC-SO-2)');
     expect(t).toContain('Problem: Damaged, Missing part.');
@@ -102,10 +102,16 @@ describe('deliveryIssueComplaint', () => {
 
   it('a held Problem says the delivery is not counted, and names a company reason', () => {
     const reasons = [...DEFAULT_PROBLEM_REASONS, { code: 'lift_broken', label: 'Lift broken', needsNote: false, active: true, sortOrder: 70 }];
-    const t = deliveryIssueComplaint('HC-DO-1', ['not_delivered', 'lift_broken'], null, null, reasons, true);
+    const t = deliveryIssueComplaint('HC-DO-1', ['not_delivered', 'lift_broken'], null, null, reasons, 'held');
     expect(t).toContain('Problem: Not delivered, goods back on lorry, Lift broken.');
     expect(t).toContain('not counted as delivered');
     expect(t).not.toContain('recorded as delivered');
+  });
+
+  it('a failed stop with the flow off says it did not go through', () => {
+    const t = deliveryIssueComplaint('HC-DO-1', ['customer_not_home'], null, null, DEFAULT_PROBLEM_REASONS, 'not_delivered');
+    expect(t).toContain('Problem: Customer not home.');
+    expect(t).toContain('recorded as not delivered');
   });
 });
 
@@ -126,7 +132,7 @@ describe('reportDeliveryIssue', () => {
 
   it('records the report with its photos on the POD, and opens NO service case', async () => {
     const { sb, calls } = fakeSb({ insert: ISSUE_ROW });
-    const r = await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['damaged'], note: null, photoKeys: ['slips/p1', 'slips/p2'] }, false);
+    const r = await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['damaged'], note: null, photoKeys: ['slips/p1', 'slips/p2'], reattemptDate: null }, 'delivered');
     expect(r).toMatchObject({ ok: true, issue: { id: 'iss-1', assr_case_id: null } });
 
     expect(calls).toHaveLength(1);
@@ -142,7 +148,7 @@ describe('reportDeliveryIssue', () => {
   it('refuses photos that are not the caller\'s uploads before saving anything', async () => {
     claimPodPhotos.mockResolvedValue({ ok: false, reason: 'not yours' });
     const { sb, calls } = fakeSb();
-    const r = await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['damaged'], note: null, photoKeys: ['slips/zz'] }, false);
+    const r = await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['damaged'], note: null, photoKeys: ['slips/zz'], reattemptDate: null }, 'delivered');
     expect(r).toMatchObject({ ok: false, status: 400, error: 'photo_not_accepted' });
     expect(calls).toHaveLength(0);
     expect(createAssrCase).not.toHaveBeenCalled();
@@ -153,7 +159,7 @@ describe('reportDeliveryIssue', () => {
     await reportDeliveryIssue(ctx(sb, { allowed: [2], active: 2 }), {
       ...DO_TARGET, companyId: null, deliveryOrderId: null, doNumber: null, soDocNo: null,
       job: { sourceType: 'project', sourceId: '9', leg: 'SETUP' },
-    }, { kinds: ['missing_part'], note: null, photoKeys: [] }, false);
+    }, { kinds: ['missing_part'], note: null, photoKeys: [], reattemptDate: null }, 'delivered');
     expect((calls[0]!.find((x) => x.op === 'insert')!.args[0] as Record<string, unknown>)).toMatchObject({
       company_id: 2, source_type: 'project', source_id: '9', leg: 'SETUP',
     });
@@ -162,8 +168,24 @@ describe('reportDeliveryIssue', () => {
 
   it('a Problem pressed before delivery holds the invoice', async () => {
     const { sb, calls } = fakeSb({ insert: { ...ISSUE_ROW, holds_invoice: true } });
-    await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['not_delivered'], note: null, photoKeys: [] }, true);
-    expect(calls[0]!.find((x) => x.op === 'insert')!.args[0]).toMatchObject({ kinds: ['not_delivered'], holds_invoice: true });
+    await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['not_delivered'], note: null, photoKeys: [], reattemptDate: null }, 'held');
+    expect(calls[0]!.find((x) => x.op === 'insert')!.args[0]).toMatchObject({ kinds: ['not_delivered'], holds_invoice: true, not_delivered: true });
+  });
+
+  it('a failed stop with the flow off is not delivered, keeps its re-attempt date and holds nothing', async () => {
+    const { sb, calls } = fakeSb({ insert: { ...ISSUE_ROW, not_delivered: true } });
+    await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['customer_not_home'], note: null, photoKeys: [], reattemptDate: '2026-12-12' }, 'not_delivered');
+    const insert = calls[0]!.find((x) => x.op === 'insert')!.args[0] as Record<string, unknown>;
+    expect(insert).toMatchObject({ kinds: ['customer_not_home'], not_delivered: true, reattempt_date: '2026-12-12' });
+    expect(insert).not.toHaveProperty('holds_invoice');
+  });
+
+  it('a delivered-with-issue report is not a failed stop', async () => {
+    const { sb, calls } = fakeSb({ insert: ISSUE_ROW });
+    await reportDeliveryIssue(ctx(sb), DO_TARGET, { kinds: ['damaged'], note: null, photoKeys: [], reattemptDate: null }, 'delivered');
+    const insert = calls[0]!.find((x) => x.op === 'insert')!.args[0] as Record<string, unknown>;
+    expect(insert).not.toHaveProperty('not_delivered');
+    expect(insert).not.toHaveProperty('reattempt_date');
   });
 });
 

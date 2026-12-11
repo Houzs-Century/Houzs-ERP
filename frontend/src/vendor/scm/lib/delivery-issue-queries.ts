@@ -1,4 +1,5 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { fmtDate } from '@2990s/shared';
 import { authedFetch } from './authed-fetch';
 import { uploadSlipFull } from './slip';
 import { deliveryIssueKindLabel } from './delivery-issue-kinds';
@@ -22,11 +23,14 @@ export type DeliveryIssue = {
   reported_by: number | null;
   reported_at: string;
   holds_invoice?: boolean | null;
+  not_delivered?: boolean | null;
+  reattempt_date?: string | null;
   resolution?: string | null;
   labels?: string[];
 };
 
-export type DeliveryIssueDraft = { kinds: string[]; note: string; photos: File[] };
+/** `reattemptDate` (YYYY-MM-DD or '') is sent only for a stop that did not go through. */
+export type DeliveryIssueDraft = { kinds: string[]; note: string; photos: File[]; reattemptDate: string };
 
 export const DELIVERY_ISSUES_KEY = ['delivery-issues'] as const;
 
@@ -57,13 +61,24 @@ export function deliveryIssueSummary(i: Pick<DeliveryIssue, 'kinds' | 'labels'>)
 export const issueAwaitsOperation = (i: Pick<DeliveryIssue, 'holds_invoice' | 'resolution'>): boolean =>
   i.holds_invoice === true && (i.resolution ?? null) === null;
 
-/** The heading over a delivery's reports: a Problem the driver pressed is not a delivery with an issue. */
-export const deliveryIssuesHeading = (issues: readonly Pick<DeliveryIssue, 'holds_invoice'>[]): string =>
-  (issues.some((i) => i.holds_invoice === true) ? 'Problem reported' : 'Delivered with issue');
+/** A report made before the delivery arrived: the stop did not go through. */
+export const isFailedStop = (i: Pick<DeliveryIssue, 'holds_invoice' | 'not_delivered'>): boolean =>
+  i.holds_invoice === true || i.not_delivered === true;
 
-/** Where a pressed Problem stands; null for a report made after delivery. */
-export function issueDecisionText(i: Pick<DeliveryIssue, 'holds_invoice' | 'resolution'>): string | null {
-  if (i.holds_invoice !== true) return null;
+/** The heading over a delivery's reports: a Problem the driver pressed is not a delivery with an issue. */
+export const deliveryIssuesHeading = (issues: readonly Pick<DeliveryIssue, 'holds_invoice' | 'not_delivered'>[]): string =>
+  (issues.some((i) => i.holds_invoice === true) ? 'Problem reported' : issues.some(isFailedStop) ? 'Not delivered' : 'Delivered with issue');
+
+/** The Last Mile chip of a row's reports; null when it has none. */
+export const issueChipText = (issues: readonly Pick<DeliveryIssue, 'holds_invoice' | 'not_delivered'>[]): string | null =>
+  (issues.length === 0 ? null : issues.some(isFailedStop) ? 'Not delivered' : 'With issue');
+
+/** Where a stop that did not go through stands; null for a report made after delivery. */
+export function issueDecisionText(i: Pick<DeliveryIssue, 'holds_invoice' | 'not_delivered' | 'reattempt_date' | 'resolution'>): string | null {
+  if (i.holds_invoice !== true) {
+    if (i.not_delivered !== true) return null;
+    return i.reattempt_date ? `Not delivered · re-attempt on ${fmtDate(i.reattempt_date)}` : 'Not delivered · no re-attempt date yet';
+  }
   if (i.resolution === 'counted') return 'Operation counted it as delivered';
   if (i.resolution === 'case_closed') return 'Service case completed: counted as delivered';
   if (i.resolution === 'rescheduled') return 'Operation rescheduled it: the delivery order was cancelled';
@@ -96,7 +111,7 @@ async function send(path: string, d: DeliveryIssueDraft, reasons: readonly Probl
   for (const f of d.photos) photoKeys.push((await uploadSlipFull({ file: f })).r2Key);
   const r = await authedFetch<{ issue: DeliveryIssue }>(path, {
     method: 'POST',
-    body: JSON.stringify({ kinds: d.kinds, note: d.note.trim() || null, photoKeys }),
+    body: JSON.stringify({ kinds: d.kinds, note: d.note.trim() || null, photoKeys, ...(d.reattemptDate ? { reattemptDate: d.reattemptDate } : {}) }),
   });
   return r.issue;
 }

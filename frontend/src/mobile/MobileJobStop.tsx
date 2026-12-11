@@ -209,7 +209,7 @@ export function MobileJobStop({ jobRef, seq, onBack, onDone }: {
                 </button>
               ) : (
                 <div className="card" style={{ padding: 12, marginTop: 12, border: "1px solid var(--red)" }}>
-                  <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} reasons={null} />
+                  <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} reasons={null} reattempt={false} />
                   <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                     <button type="button" className="btn-ghost" disabled={busy} onClick={() => { setIssueOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); }} style={{ flex: 1 }}>No problem</button>
                     {done && <button type="button" className="btn" disabled={busy} onClick={sendIssueOnly} style={{ flex: 1 }}>{busy ? "Sending…" : "Send report"}</button>}

@@ -11,8 +11,10 @@ import {
   deliveryIssueDraftError, invalidateDeliveryIssues, issueAwaitsOperation, reportDoDeliveryIssue, useDoDeliveryIssues,
 } from "../../vendor/scm/lib/delivery-issue-queries";
 import {
-  activeProblemReasons, invalidateDeliveryProblems, useDoProblemFlow, type ProblemReasonView,
+  activeProblemReasons, DEFAULT_PROBLEM_REASONS, invalidateDeliveryProblems, useDoProblemFlow, type ProblemReasonView,
 } from "../../vendor/scm/lib/delivery-problem-queries";
+import { todayMyt } from "../../vendor/scm/lib/dates";
+import { DateField } from "../../vendor/scm/components/DateField";
 import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
 import { writeFailed } from "../../vendor/scm/lib/mutation-error";
 import { FieldPhotos } from "../FieldPhotos";
@@ -41,6 +43,7 @@ export function DoPodUpload({ h }: { h: DoPodFields }) {
   const [problemOpen, setProblemOpen] = useState(false);
   const flowQ = useDoProblemFlow(onRoad ? h.id : null);
   const flow = onRoad && flowQ.data?.activeToday === true ? flowQ.data : null;
+  const failReasons = flowQ.data?.reasons.length ? flowQ.data.reasons : DEFAULT_PROBLEM_REASONS;
   const issuesQ = useDoDeliveryIssues(flow ? h.id : null);
   const awaitingOperation = flow !== null && (issuesQ.data ?? []).some(issueAwaitsOperation);
 
@@ -99,31 +102,34 @@ export function DoPodUpload({ h }: { h: DoPodFields }) {
         {busy ? "Saving…" : delivered ? `Add ${picked.photos.length || ""} photo${picked.photos.length === 1 ? "" : "s"}` : "Mark delivered with these photos"}
       </button>
       {error && <div className="mt-2 text-[12.5px] text-red-600 dark:text-red-300">{error}</div>}
-      {flow && !problemOpen && (
+      {onRoad && !problemOpen && (
         <button type="button" disabled={busy} onClick={() => setProblemOpen(true)}
           className="mt-2 w-full rounded-md border border-err py-2 text-[13px] font-semibold text-err disabled:opacity-50">
-          Problem
+          {flow ? "Problem" : "Not delivered"}
         </button>
       )}
-      {flow && problemOpen && (
-        <OfficeProblemForm doRef={h.do_number ?? h.id} reasons={flow.reasons} onClose={() => setProblemOpen(false)} />
+      {onRoad && problemOpen && (
+        <OfficeProblemForm doRef={h.do_number ?? h.id} reasons={failReasons} toOperation={flow !== null} onClose={() => setProblemOpen(false)} />
       )}
     </div>
   );
 }
 
-/** The office's Problem for a delivery it has no photo of (a 3PL's East
- *  Malaysia or Singapore drop): the driver's Problem form, without photos. */
-export function OfficeProblemForm({ doRef, reasons, onClose }: {
-  doRef: string; reasons: readonly ProblemReasonView[]; onClose: () => void;
+/** The office records a stop that did not go through (a 3PL's East Malaysia
+ *  or Singapore drop, a call from the crew): the driver's form, without
+ *  photos. `toOperation`: the delivery to invoice flow runs, so it is the
+ *  Problem Operation decides; else it is recorded as not delivered. */
+export function OfficeProblemForm({ doRef, reasons, toOperation, onClose }: {
+  doRef: string; reasons: readonly ProblemReasonView[]; toOperation: boolean; onClose: () => void;
 }) {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const [kinds, setKinds] = useState<string[]>([]);
   const [note, setNote] = useState("");
+  const [reattemptDate, setReattemptDate] = useState("");
   const choices = activeProblemReasons(reasons);
   const noteFor = choices.find((r) => r.needsNote && kinds.includes(r.code));
-  const draft = { kinds, note, photos: [] };
+  const draft = { kinds, note, photos: [], reattemptDate };
   const draftError = deliveryIssueDraftError(draft, reasons);
   const send = useMutation({
     mutationFn: () => reportDoDeliveryIssue(doRef, draft, reasons),
@@ -135,10 +141,14 @@ export function OfficeProblemForm({ doRef, reasons, onClose }: {
   });
   const submit = async () => {
     if (draftError) return;
-    const ok = await confirm({
+    const ok = await confirm(toOperation ? {
       title: `Send ${doRef} to Operation?`,
       body: "This delivery is not counted as delivered. Operation decides what happens next.",
       confirmLabel: "Send to Operation",
+    } : {
+      title: `Record ${doRef} as not delivered?`,
+      body: "The delivery order stays open for the next attempt.",
+      confirmLabel: "Record not delivered",
     });
     if (ok) send.mutate();
   };
@@ -154,16 +164,20 @@ export function OfficeProblemForm({ doRef, reasons, onClose }: {
       ))}
       <textarea value={note} rows={2} maxLength={DELIVERY_ISSUE_NOTE_MAX} disabled={send.isPending}
         onChange={(e) => setNote(e.target.value)}
-        placeholder={noteFor ? `Describe the problem (required for ${noteFor.label})` : "Note for Operation (optional)"}
+        placeholder={noteFor ? `Describe the problem (required for ${noteFor.label})` : "Note (optional)"}
         className="w-full rounded-md border border-border p-2 text-[12.5px]" />
-      <div className="text-[12px] text-ink-muted">Operation decides what happens next.</div>
+      <label className="flex items-center gap-2 text-[12.5px] text-ink">
+        Re-attempt date (optional)
+        <DateField aria-label="Re-attempt date" value={reattemptDate} min={todayMyt()} disabled={send.isPending} onChange={setReattemptDate} />
+      </label>
+      <div className="text-[12px] text-ink-muted">{toOperation ? "Operation decides what happens next." : "The delivery order stays open for the next attempt."}</div>
       {kinds.length > 0 && draftError && <div className="text-[12px] text-err">{draftError}</div>}
       <div className="flex gap-2">
         <button type="button" disabled={send.isPending} onClick={onClose}
           className="flex-1 rounded-md border border-border py-2 text-[13px] font-semibold text-ink">Back</button>
         <button type="button" disabled={send.isPending || draftError !== null} onClick={() => { void submit(); }}
           className="flex-1 rounded-md bg-err py-2 text-[13px] font-semibold text-white disabled:opacity-50">
-          {send.isPending ? "Sending..." : "Send to Operation"}
+          {send.isPending ? "Sending..." : toOperation ? "Send to Operation" : "Record not delivered"}
         </button>
       </div>
     </div>

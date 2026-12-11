@@ -16,7 +16,7 @@ import { stopContactName, useDeliveryJob } from '../../../vendor/scm/lib/deliver
 import type { LorryRunVM, DocRowVM } from './vm';
 import { issueKeysOf } from './AllOrders';
 import { DeliveryIssuesCard } from '../../../components/scm-v2/DeliveryIssuesCard';
-import { issuesForRow, runKeysOf, SERVICE_CASE_CREATE_PERMS, useRunDeliveryIssues } from '../../../vendor/scm/lib/delivery-issue-queries';
+import { issueChipText, issuesForRow, runKeysOf, SERVICE_CASE_CREATE_PERMS, useRunDeliveryIssues } from '../../../vendor/scm/lib/delivery-issue-queries';
 import { useAuth } from '../../../auth/AuthContext';
 
 function RemarksSection({ soDocNo }: { soDocNo: string }) {
@@ -183,6 +183,7 @@ export function OrderDrawer({
   const issueKeys = doc ? issueKeysOf(doc) : null;
   const issuesQ = useRunDeliveryIssues(runKeysOf(issueKeys ? [issueKeys] : []), !!doc);
   const issues = issueKeys ? issuesForRow(issuesQ.data, issueKeys) : [];
+  const issueChip = issueChipText(issues);
   const jobRef = doc && doc.rowType !== 'so' ? jobRefOf(doc.order) : null;
   const job = useDeliveryJob(jobRef);
   const contactName = doc ? stopContactName(job.data?.context, doc.customer) : null;
@@ -200,7 +201,7 @@ export function OrderDrawer({
               <div className="mt-1 truncate text-[19px] font-bold text-ink">{doc.customer || '—'}</div>
               <div className="mt-1 flex items-center gap-2">
                 {pill && <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${pill.cls}`}>{pill.label}</span>}
-                {issues.length > 0 && <span className="rounded-full bg-err-bg px-2 py-0.5 text-[10.5px] font-bold text-err">With issue</span>}
+                {issueChip && <span className="rounded-full bg-err-bg px-2 py-0.5 text-[10.5px] font-bold text-err">{issueChip}</span>}
                 {doc.late && doc.lateReason && <span className="text-[11.5px] text-err">{doc.lateReason}</span>}
               </div>
             </div>

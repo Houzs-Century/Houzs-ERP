@@ -19,7 +19,7 @@ import {
   deliveryIssueDraftError, invalidateDeliveryIssues, issueAwaitsOperation, reportDoDeliveryIssue, useDoDeliveryIssues, useRunDeliveryIssues,
   type DeliveryIssueDraft,
 } from "../vendor/scm/lib/delivery-issue-queries";
-import { useDoProblemFlow, type DoProblemFlowView } from "../vendor/scm/lib/delivery-problem-queries";
+import { DEFAULT_PROBLEM_REASONS, useDoProblemFlow, type DoProblemFlowView, type ProblemReasonView } from "../vendor/scm/lib/delivery-problem-queries";
 import { DeliveryIssueForm, MobileDeliveryIssues, EMPTY_ISSUE_DRAFT } from "./DeliveryIssueForm";
 import "./mobile.css";
 
@@ -127,6 +127,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [issueOn, setIssueOn] = useState(false);
+  const [failOn, setFailOn] = useState(false);
   const [issueDraft, setIssueDraft] = useState<DeliveryIssueDraft>(EMPTY_ISSUE_DRAFT);
   const crewIssuesQ = useRunDeliveryIssues({ do: [docNo] }, isCrew, CREW_STOP_POLL_MS);
   const officeIssuesQ = useDoDeliveryIssues(isCrew ? null : doId);
@@ -135,6 +136,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
   const problemFlow = isCrew ? crewQ.data?.problemFlow ?? null : officeFlowQ.data ?? null;
   const flowOn = problemFlow?.activeToday === true;
   const formReasons = flowOn ? problemFlow.reasons : null;
+  const failReasons = problemFlow?.reasons.length ? problemFlow.reasons : DEFAULT_PROBLEM_REASONS;
   const awaitingOperation = (reportedIssues ?? []).some(issueAwaitsOperation);
 
   const delivered = h ? isDelivered(h.status) : false;
@@ -193,7 +195,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
       setBusy(false);
       return;
     }
-    if (issueOn && !(await sendIssue("The delivery is saved, but the problem report did not send"))) {
+    if (issueOn && !(await sendIssue("The delivery is saved, but the problem report did not send", formReasons))) {
       setBusy(false);
       return;
     }
@@ -201,11 +203,12 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
     onDone?.();
   };
 
-  const sendIssue = async (failPrefix: string): Promise<boolean> => {
+  const sendIssue = async (failPrefix: string, reasons: readonly ProblemReasonView[] | null): Promise<boolean> => {
     try {
-      await reportDoDeliveryIssue(h?.do_number ?? doId ?? docNo, issueDraft, formReasons);
+      await reportDoDeliveryIssue(h?.do_number ?? doId ?? docNo, issueDraft, reasons);
       setIssueDraft(EMPTY_ISSUE_DRAFT);
       setIssueOn(false);
+      setFailOn(false);
       await invalidateDeliveryIssues(qc);
       return true;
     } catch (e) {
@@ -219,25 +222,30 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
     if (err) { setActionError(err); return; }
     setActionError(null);
     setBusy(true);
-    await sendIssue("The problem report did not send");
+    await sendIssue("The problem report did not send", formReasons);
     setBusy(false);
   };
   const sendProblem = async () => {
     if (busy) return;
-    const err = deliveryIssueDraftError(issueDraft, formReasons);
+    const err = deliveryIssueDraftError(issueDraft, failReasons);
     if (err) { setActionError(err); return; }
-    if (!(await confirm({
+    if (!(await confirm(flowOn ? {
       title: `Send ${h?.do_number ?? docNo} to Operation?`,
       body: "This delivery is not counted as delivered. Operation decides what happens next.",
       confirmLabel: "Send to Operation",
+    } : {
+      title: `Record ${h?.do_number ?? docNo} as not delivered?`,
+      body: "The delivery order stays open for the next attempt. The office sees the reason on Last Mile.",
+      confirmLabel: "Record not delivered",
     }))) return;
     setActionError(null);
     setBusy(true);
-    const sent = await sendIssue("The problem report did not send");
+    const sent = await sendIssue("The problem report did not send", failReasons);
     setBusy(false);
     if (sent) onDone?.();
   };
-  const problemOpen = flowOn && issueOn && !delivered && !cancelled && canComplete;
+  const problemOpen = failOn && !delivered && !cancelled && canComplete;
+  const openFail = () => { setFailOn(true); setIssueOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); setActionError(null); };
 
   const captureGps = () => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -294,8 +302,10 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
 
         {!loading && !notFound && !loadError && h && problemOpen && (
           <div data-testid="pod-problem-form" className="card" style={{ padding: 12, marginBottom: 14, border: "1px solid var(--red)" }}>
-            <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} reasons={formReasons} />
-            <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 8 }}>Operation decides what happens next.</div>
+            <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} reasons={failReasons} reattempt />
+            <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 8 }}>
+              {flowOn ? "Operation decides what happens next." : "The delivery order stays open for the next attempt."}
+            </div>
           </div>
         )}
         {!loading && !notFound && !loadError && h && (
@@ -383,14 +393,14 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
 
             <div className="fld-l" style={{ margin: "18px 0 8px" }}>Problem with this delivery?</div>
             <MobileDeliveryIssues issues={reportedIssues} canCreateCase={false} />
-            {!cancelled && canComplete && (!flowOn || delivered) && (
+            {!cancelled && canComplete && (!flowOn || delivered) && !problemOpen && (
               !issueOn ? (
                 <button type="button" className="btn-ghost" onClick={() => setIssueOn(true)} style={{ width: "100%", color: "var(--red)", borderColor: "var(--red)" }}>
                   {delivered ? "Report a problem" : "Delivered with issue"}
                 </button>
               ) : (
                 <div className="card" style={{ padding: 12, border: "1px solid var(--red)" }}>
-                  <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} reasons={formReasons} />
+                  <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} reasons={formReasons} reattempt={false} />
                   <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                     <button type="button" className="btn-ghost" disabled={busy} onClick={() => { setIssueOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); }} style={{ flex: 1 }}>No problem</button>
                     {delivered && <button type="button" className="btn" disabled={busy} onClick={sendIssueOnly} style={{ flex: 1 }}>{busy ? "Sending…" : "Send report"}</button>}
@@ -406,31 +416,26 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
       </div>
 
       <footer className="actbar">
-        {!loading && !notFound && !loadError && h && !delivered && !cancelled && canComplete && !flowOn && (
-          <button type="button" className="btn" disabled={busy} onClick={confirmDelivered} style={{ opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}>
-            {busy ? "Working…" : issueOn ? "Confirm delivered with issue →" : "Confirm delivered →"}
-          </button>
-        )}
         {!loading && !notFound && !loadError && h && !delivered && !cancelled && canComplete && flowOn && awaitingOperation && (
           <div data-testid="pod-awaiting-operation" style={{ textAlign: "center", fontSize: 11.5, color: "var(--red)", padding: 6, fontWeight: 700 }}>
             Problem sent to Operation. Operation decides what happens next.
           </div>
         )}
-        {!loading && !notFound && !loadError && h && !delivered && !cancelled && canComplete && flowOn && !awaitingOperation && (
+        {!loading && !notFound && !loadError && h && !delivered && !cancelled && canComplete && !(flowOn && awaitingOperation) && (
           problemOpen ? (
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="btn-ghost" disabled={busy} onClick={() => { setIssueOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); setActionError(null); }} style={{ flex: 1 }}>Back</button>
+              <button type="button" className="btn-ghost" disabled={busy} onClick={() => { setFailOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); setActionError(null); }} style={{ flex: 1 }}>Back</button>
               <button type="button" className="btn" disabled={busy} onClick={() => { void sendProblem(); }} style={{ flex: 1, background: "var(--red)", opacity: busy ? 0.6 : 1 }}>
-                {busy ? "Sending…" : "Send to Operation"}
+                {busy ? "Sending…" : flowOn ? "Send to Operation" : "Record not delivered"}
               </button>
             </div>
           ) : (
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="btn" disabled={busy} onClick={() => { void confirmDelivered(); }} style={{ flex: 1, opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}>
-                {busy ? "Working…" : "Delivered"}
+              <button type="button" className="btn" disabled={busy} onClick={() => { void confirmDelivered(); }} style={{ flex: 2, opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}>
+                {busy ? "Working…" : flowOn ? "Delivered" : issueOn ? "Confirm delivered with issue →" : "Confirm delivered →"}
               </button>
-              <button type="button" className="btn" disabled={busy} onClick={() => { setIssueOn(true); setActionError(null); }} style={{ flex: 1, background: "var(--red)", opacity: busy ? 0.6 : 1 }}>
-                Problem
+              <button type="button" className="btn" disabled={busy} onClick={openFail} style={{ flex: 1, background: "var(--red)", opacity: busy ? 0.6 : 1 }}>
+                {flowOn ? "Problem" : "Not delivered"}
               </button>
             </div>
           )

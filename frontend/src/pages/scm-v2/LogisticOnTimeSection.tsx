@@ -49,6 +49,7 @@ export function LogisticOnTimeSection({ data, loading, error }: { data: OnTimeDa
       col<OnTimeOrder>("Days", false, (o) => <span className={o.daysLate > 0 ? "text-err" : ""}>{daysText(o)}</span>, null, null, null),
       col<OnTimeOrder>("Lorry", true, (o) => o.lorry ?? "—", (o) => o.lorry ?? "", null, null),
       col<OnTimeOrder>("Driver", true, (o) => o.driver ?? "—", (o) => o.driver ?? "", null, null),
+      col<OnTimeOrder>("Failed stops", false, (o) => <span className={o.failedAttempts ? "text-err" : ""}>{o.failedAttempts ?? 0}</span>, null, null, null),
     ],
   });
   const byResult = (r: OnTimeResult) => (o: OnTimeOrder) => o.result === r;
@@ -59,13 +60,14 @@ export function LogisticOnTimeSection({ data, loading, error }: { data: OnTimeDa
   return (
     <Panel title="On-time delivery" hint="delivered on the promised date (amended date, else the customer's) · Malaysia date of the delivery · on-time rate = (on time + early) / delivered · click a figure for its orders">
       {error && <p className="text-[12.5px] text-err">Could not load: {error}</p>}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
         <Tile label="On-time rate" tone={data?.ratePct != null && data.ratePct < 80 ? "bad" : "good"} trend={null} onClick={() => open("Delivered in the period", (o) => o.result !== "LATE_OPEN")}
           value={loading ? "…" : ratePctText(data?.ratePct ?? null)} note={data ? `${data.onTime + data.early} of ${data.delivered} delivered` : ""} />
         <Tile label="On time" tone="good" trend={null} onClick={() => open("On time", byResult("ON_TIME"))} value={loading ? "…" : String(data?.onTime ?? 0)} note="on the promised date" />
         <Tile label="Early" tone="main" trend={null} onClick={() => open("Early", byResult("EARLY"))} value={loading ? "…" : String(data?.early ?? 0)} note="before the promised date" />
         <Tile label="Late" tone="bad" trend={null} onClick={() => open("Late", byResult("LATE"))} value={loading ? "…" : String(data?.late ?? 0)} note="after the promised date" />
         <Tile label="Late, not delivered" tone="warn" trend={null} onClick={() => open("Late, not delivered", byResult("LATE_OPEN"))} value={loading ? "…" : String(data?.lateOpen ?? 0)} note="past the promised date · not in the rate" />
+        <Tile label="Failed stops" tone="warn" trend={null} onClick={() => open("Orders with a failed stop", (o) => (o.failedAttempts ?? 0) > 0)} value={loading ? "…" : String(data?.failedStops ?? 0)} note="recorded not delivered · not in the rate" />
       </div>
       {data && (
         <div className="mt-4 grid gap-4 xl:grid-cols-3">

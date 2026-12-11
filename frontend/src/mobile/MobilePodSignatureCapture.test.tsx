@@ -81,7 +81,8 @@ beforeEach(() => {
   authedFetch.mockReset();
   listFieldPhotos.mockReset();
   listFieldPhotos.mockResolvedValue([]);
-  authedFetch.mockResolvedValue({ deliveryOrder: { id: "do-uuid-1", status: "DELIVERED" } });
+  authedFetch.mockImplementation(async (url: string) =>
+    (url.endsWith("/problem-flow") ? { activeToday: false, reasons: [] } : { deliveryOrder: { id: "do-uuid-1", status: "DELIVERED" } }));
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
     ctx2d as unknown as CanvasRenderingContext2D,
   );

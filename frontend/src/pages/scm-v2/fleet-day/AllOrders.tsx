@@ -4,7 +4,7 @@ import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import type { StopStatus } from '../../../vendor/scm/lib/delivery-stop-status';
 import { clockMY, type LorryRunVM, type DocRowVM } from './vm';
 import { jobRefOf, jobKey } from '../../../vendor/scm/lib/delivery-job';
-import { issuesForRow, runKeysOf, useRunDeliveryIssues } from '../../../vendor/scm/lib/delivery-issue-queries';
+import { issueChipText, issuesForRow, runKeysOf, useRunDeliveryIssues } from '../../../vendor/scm/lib/delivery-issue-queries';
 
 /** The keys a row's crew-reported delivery issues are found by. */
 export function issueKeysOf(doc: DocRowVM) {
@@ -41,6 +41,7 @@ export function AllOrdersTab({ rows, onOpen }: { rows: AllOrderRow[]; onOpen: (d
         <tbody>
           {rows.map(({ doc, run }) => {
             const st = STATUS_TEXT[doc.status];
+            const chip = issueChipText(issuesForRow(issues, issueKeysOf(doc)));
             return (
               <tr key={doc.key} className="cursor-pointer border-b border-border-subtle hover:bg-surface-2" onClick={() => onOpen(doc, run)}>
                 <td className={td}>
@@ -52,8 +53,8 @@ export function AllOrdersTab({ rows, onOpen }: { rows: AllOrderRow[]; onOpen: (d
                 <td className={cn(td, 'tabular-nums')}>{doc.stopNo ?? '—'}</td>
                 <td className={cn(td, 'font-semibold', st.cls)}>
                   {st.label}{doc.late && doc.status !== 'overdue' ? ' · LATE' : ''}
-                  {issuesForRow(issues, issueKeysOf(doc)).length > 0 && (
-                    <span className="ml-1.5 rounded bg-err-bg px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-brand text-err">With issue</span>
+                  {chip && (
+                    <span className="ml-1.5 rounded bg-err-bg px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-brand text-err">{chip}</span>
                   )}
                 </td>
                 <td className={cn(td, 'font-mono')}>{doc.rowType === 'so' ? doc.soDocNo : (doc.codeLine || doc.soDocNo)}</td>
