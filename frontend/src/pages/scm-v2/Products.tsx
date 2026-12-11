@@ -97,6 +97,7 @@ import styles from './Products.module.css';
 import { buildSkuImportRows, gridToSkuRecords, importFailureMessage, priceSheetRinggit, withSkuImportHeaders } from './products-import-headers';
 import { readImportGrid } from '../../lib/import-sheet';
 import { ProductRow, fmtRm, fmtUnit, priceForHeightTier, useSkuGridOrder, saveStagedEdits, stageRowEdit, type ProductEditPatch } from './products/SkuEditRow';
+import { fmtCostPct } from '../../vendor/scm/lib/cost-pct';
 import { renameCompartmentMeta } from './compartmentRename';
 import { guardFormula } from '../../lib/csv';
 import { downloadSkuImportTemplate, savedSummary } from './products/skuImportTemplate';
@@ -443,7 +444,7 @@ const SkuMasterTab = () => {
     ? 3 + sofaSizes.length + 1
     : isMattressView
       ? 6
-      : 7);
+      : 8);
 
   const canVirtualize = editMode && !isLoading && !error && shownRows.length > VIRTUAL_ROW_THRESHOLD;
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
@@ -649,6 +650,17 @@ const SkuMasterTab = () => {
             <span className={r.price1_sen ? styles.price : styles.priceEmpty}>
               {fmtRm(r.price1_sen)}
             </span>
+          ),
+        },
+        {
+          key: 'cost_pct',
+          label: 'Cost %',
+          width: '90px',
+          align: 'right',
+          getValue: (r) => r.cost_pct_bp ?? -1,
+          exportValue: (r) => (r.cost_pct_bp ? r.cost_pct_bp / 100 : ''),
+          render: (r) => (
+            <span className={r.cost_pct_bp ? styles.price : styles.priceEmpty}>{fmtCostPct(r.cost_pct_bp)}</span>
           ),
         },
       );
@@ -893,6 +905,7 @@ const SkuMasterTab = () => {
                   <th>Size</th>
                   <th style={{ textAlign: 'right' }}>Price 2</th>
                   <th style={{ textAlign: 'right' }}>Price 1</th>
+                  <th style={{ textAlign: 'right' }} title="Cost as a % of the selling amount, for a product with no fixed cost">Cost %</th>
                 </>
               )}
               <th style={{ textAlign: 'right' }}>Unit (m³)</th>
