@@ -86,7 +86,7 @@ import { kickOffSubBoardReads, flattenProjectCrew, SUB_BOARD_SKIPPED } from '../
 import { readFailure, noteDegradedRead } from '../lib/read-failure';
 import { soProcessingLocked } from './mfg-sales-orders';
 import { soPoLocked } from '../lib/so-po-lock';
-import { activeCompanyId, scopeToCompany, scopeToAllowedCompanies, companyCodeMap, allowedCompanyIds } from '../lib/companyScope';
+import { activeCompanyId, scopeToCompany, scopeToAllowedCompanies, companyCodeMap, allowedCompanyIds, allowedCompaniesSql } from '../lib/companyScope';
 /* Service-Case rows on this board are company-scoped (owner ruling 2026-08-21).
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
@@ -1258,24 +1258,6 @@ deliveryPlanning.patch('/:type/:id/fields', async (c) => {
   return c.json({ ok: true, written, do_id: doId, so_doc_no: soDocNo, no_do_hint: noDoHint });
 });
 
-const projectCrewPerson = z.object({ name: z.string().trim().min(1).max(120), phone: z.string().trim().max(40).nullable().default(null) });
-const projectCrewSchema = z.object({
-  phase: z.enum(['SETUP', 'DISMANTLE']),
-  plate: z.string().trim().min(1).max(20),
-  drivers: z.array(projectCrewPerson).min(1).max(2),
-  helpers: z.array(projectCrewPerson).max(4).default([]),
-});
-
-deliveryPlanning.post('/project/:id/crew', async (c) => {
-  let body: unknown;
-  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
-  const parsed = projectCrewSchema.safeParse(body);
-  if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message.slice(0, 160) }, 400);
-  const { phase, plate, drivers, helpers } = parsed.data;
-  const r = await assignProjectPhaseLorry(c, c.req.param('id'), phase, { plate, drivers, helpers });
-  return c.json(r.body, r.status);
-});
-
 const scheduleSchema = z.object({
   scheduleDate: z.string().nullable().optional(),
   deliveryState: z.enum(['PENDING_DELIVERY', 'PENDING_SCHEDULE', 'OVERDUE', 'DELIVERED']).nullable().optional(),
@@ -1318,6 +1300,24 @@ async function nextTripNo(sb: any): Promise<string> {
    schedules / PODs on its own, even on a closed case, and the board's recent-closed
    window keeps it visible, so the date defaults to today so a new trip lands in Pending
    ready to schedule. Same board authority + company guard as the /schedule ASSR branch. */
+const projectCrewPerson = z.object({ name: z.string().trim().min(1).max(120), phone: z.string().trim().max(40).nullable().default(null) });
+const projectCrewSchema = z.object({
+  phase: z.enum(['SETUP', 'DISMANTLE']),
+  plate: z.string().trim().min(1).max(20),
+  drivers: z.array(projectCrewPerson).min(1).max(2),
+  helpers: z.array(projectCrewPerson).max(4).default([]),
+});
+
+deliveryPlanning.post('/project/:id/crew', async (c) => {
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const parsed = projectCrewSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message.slice(0, 160) }, 400);
+  const { phase, plate, drivers, helpers } = parsed.data;
+  const r = await assignProjectPhaseLorry(c, c.req.param('id'), phase, { plate, drivers, helpers }, allowedCompaniesSql(c));
+  return c.json(r.body, r.status);
+});
+
 deliveryPlanning.post('/assr/:id/legs', async (c) => {
   const caseId = Number(c.req.param('id'));
   if (!Number.isFinite(caseId)) return c.json({ error: 'bad_id', reason: 'assr id must be numeric' }, 400);

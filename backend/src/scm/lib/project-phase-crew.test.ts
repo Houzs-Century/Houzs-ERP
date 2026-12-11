@@ -59,7 +59,8 @@ describe('addLorryToPhaseCrew', () => {
   });
 });
 
-function ctx(row: { crew: string | null; start_at: string | null } | null, changes = 1, allowed: number[] | undefined = [1, 2]) {
+const SCOPE = ' AND company_id IN (1,2)';
+function ctx(row: { crew: string | null; start_at: string | null } | null, changes = 1) {
   const calls: Array<{ sql: string; binds: unknown[] }> = [];
   const prepare = (sql: string) => ({
     bind: (...binds: unknown[]) => ({
@@ -67,7 +68,7 @@ function ctx(row: { crew: string | null; start_at: string | null } | null, chang
       run: async () => { calls.push({ sql, binds }); return { meta: { changes } }; },
     }),
   });
-  const c = { env: { DB: { prepare } }, get: (k: string) => (k === 'allowedCompanyIds' ? allowed : undefined) };
+  const c = { env: { DB: { prepare } } };
   return { c, calls };
 }
 const BODY = { plate: 'VRH 9058', drivers: [{ name: 'Driver A', phone: null }], helpers: [] };
@@ -75,7 +76,7 @@ const BODY = { plate: 'VRH 9058', drivers: [{ name: 'Driver A', phone: null }], 
 describe('assignProjectPhaseLorry', () => {
   it('writes the dismantle crew, timed at the phase start, guarded on the crew it read', async () => {
     const { c, calls } = ctx({ crew: null, start_at: '2026-12-11T18:00' });
-    const r = await assignProjectPhaseLorry(c, '10', 'DISMANTLE', BODY);
+    const r = await assignProjectPhaseLorry(c, '10', 'DISMANTLE', BODY, SCOPE);
     expect(r.status).toBe(200);
     expect(calls[0]!.sql).toContain('dismantle_crew AS crew');
     expect(calls[1]!.sql).toContain('UPDATE projects SET dismantle_crew = ?');
@@ -88,29 +89,29 @@ describe('assignProjectPhaseLorry', () => {
 
   it('a project outside the caller\'s companies, archived or unknown is not found and not written', async () => {
     const { c, calls } = ctx(null);
-    expect((await assignProjectPhaseLorry(c, '10', 'SETUP', BODY)).status).toBe(404);
+    expect((await assignProjectPhaseLorry(c, '10', 'SETUP', BODY, SCOPE)).status).toBe(404);
     expect(calls).toHaveLength(1);
   });
 
   it('a crew saved in between is refused, not overwritten', async () => {
     const { c } = ctx({ crew: '{}', start_at: '2026-12-11' }, 0);
-    const r = await assignProjectPhaseLorry(c, '10', 'SETUP', BODY);
+    const r = await assignProjectPhaseLorry(c, '10', 'SETUP', BODY, SCOPE);
     expect(r.status).toBe(409);
     expect(r.body.error).toBe('crew_changed');
   });
 
   it('refuses a plate already on the job and a phase with no date, with no write', async () => {
     const dup = ctx({ crew: JSON.stringify({ lorry_crew: [{ plate: 'VRH9058' }] }), start_at: '2026-12-11' });
-    expect((await assignProjectPhaseLorry(dup.c, '10', 'SETUP', BODY)).body.error).toBe('plate_exists');
+    expect((await assignProjectPhaseLorry(dup.c, '10', 'SETUP', BODY, SCOPE)).body.error).toBe('plate_exists');
     expect(dup.calls).toHaveLength(1);
     const noDate = ctx({ crew: null, start_at: null });
-    expect((await assignProjectPhaseLorry(noDate.c, '10', 'SETUP', BODY)).body.error).toBe('no_date');
+    expect((await assignProjectPhaseLorry(noDate.c, '10', 'SETUP', BODY, SCOPE)).body.error).toBe('no_date');
     expect(noDate.calls).toHaveLength(1);
   });
 
   it('a non-numeric id is refused before any read', async () => {
     const { c, calls } = ctx(null);
-    expect((await assignProjectPhaseLorry(c, '10#SETUP', 'SETUP', BODY)).status).toBe(400);
+    expect((await assignProjectPhaseLorry(c, '10#SETUP', 'SETUP', BODY, SCOPE)).status).toBe(400);
     expect(calls).toHaveLength(0);
   });
 });

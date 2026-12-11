@@ -7,7 +7,7 @@ import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-qu
 
 const calls = vi.hoisted(() => ({
   sched: vi.fn(async (_v: unknown) => ({ ok: true })),
-  dpCrew: vi.fn(async (_v: unknown) => ({ ok: true, trip_id: 't1', dp_no: 'DP-0007', tripStop: { id: 's1', failed: false } })),
+  dpCrew: vi.fn(async (_v: unknown): Promise<{ ok: true; trip_id: string | null; dp_no: string | null; tripStop: { id: string | null; failed: boolean; reason?: string } }> => ({ ok: true, trip_id: 't1', dp_no: 'DP-0007', tripStop: { id: 's1', failed: false } })),
   fields: vi.fn(async (_v: unknown) => ({})),
   projectCrew: vi.fn(async (_v: unknown) => ({ ok: true })),
 }));
@@ -99,7 +99,7 @@ describe('To arrange: assigning a service leg and a DP job to a lorry', () => {
   });
 
   test('a DP stop that did not attach to the run is reported as a failure', async () => {
-    calls.dpCrew.mockResolvedValueOnce({ ok: true, trip_id: 't1', dp_no: 'DP-0007', tripStop: { id: null, failed: true, reason: 'Stop not attached' } } as never);
+    calls.dpCrew.mockResolvedValueOnce({ ok: true, trip_id: 't1', dp_no: 'DP-0007', tripStop: { id: null, failed: true, reason: 'Stop not attached' } });
     const { getByLabelText, getByRole, findByText } = mount();
     fireEvent.click(getByLabelText('Select DP-0007'));
     fireEvent.change(getByLabelText('Lorry'), { target: { value: 'lorry-1' } });

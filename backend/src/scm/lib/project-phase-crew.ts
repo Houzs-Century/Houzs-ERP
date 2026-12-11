@@ -1,5 +1,3 @@
-import { allowedCompaniesSql } from './companyScope';
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono ctx, as in delivery-planning-nonso-edit
 type Ctx = any;
 
@@ -90,17 +88,19 @@ const COLS = {
 /** Last Mile "Assign to lorry" on a project setup / dismantle (owner
  *  2026-12-11, replacing the 2026-10-21 read-only rule for this one action).
  *  The new lorry takes the phase's own start as its time, so the phase date the
- *  board reads does not move. Company scope: the caller's allowed companies, as
- *  the board's project-remark write. The UPDATE is guarded on the crew it read,
- *  so a save from the Projects page in between is refused, not overwritten. */
+ *  board reads does not move. `companySql` is the caller's company predicate
+ *  (allowedCompaniesSql, as the board's project-remark write) and goes on the
+ *  read and on the UPDATE. The UPDATE is also guarded on the crew it read, so a
+ *  save from the Projects page in between is refused, not overwritten. */
 export async function assignProjectPhaseLorry(
   c: Ctx, id: string, phase: ProjectPhase,
   add: { plate: string; drivers: PhaseCrewPerson[]; helpers: PhaseCrewPerson[] },
+  companySql: string,
 ): Promise<PhaseCrewResult> {
   const projectId = Number(id);
   if (!Number.isInteger(projectId)) return { status: 400, body: { error: 'bad_id', reason: 'project id must be numeric' } };
   const col = COLS[phase];
-  const scope = allowedCompaniesSql(c);
+  const scope = companySql;
   try {
     const row = (await c.env.DB.prepare(
       `SELECT ${col.crew} AS crew, ${col.at} AS start_at FROM projects WHERE id = ? AND archived_at IS NULL${scope}`,
