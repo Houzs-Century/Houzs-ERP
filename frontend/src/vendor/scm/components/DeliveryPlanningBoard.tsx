@@ -44,6 +44,9 @@ import { type UntickAction } from '../lib/dp-untick-after';
 import { useStaffLookup } from '../../../hooks/useStaffLookup';
 import styles from './DeliveryPlanningBoard.module.css';
 import { DateField } from "./DateField";
+import { SuggestionReasonCell } from './SuggestionReasonCell';
+import { suggestDeliveryDates, suggestionReason } from '../lib/suggest-delivery-date';
+import { todayIso } from '../../../lib/tableHighlight';
 import { deliveryDateChange, invalidDeliveryDate } from "../lib/delivery-date-edit";
 import { SearchCombo } from "./SearchCombo";
 import { crewToCopy, seatsForTarget, type CrewSeats } from "../lib/crew-paste";
@@ -953,6 +956,9 @@ export function DeliveryPlanningBoard({
     return split;
   }, [orders]);
 
+  const suggestions = useMemo(() => suggestDeliveryDates(orders, todayIso()), [orders]);
+  const sugOf = (o: PlanningOrder) => (o.row_type === 'so' ? suggestions.get(o.so_doc_no) : undefined);
+
   const columns = useMemo<GridColumn<PlanningOrder>[]>(() => {
     /* The DEFAULT header order (owner 2026-07-22 header tidy): identity →
        status → dates → fleet → documents → money, with every default-hidden
@@ -970,7 +976,7 @@ export function DeliveryPlanningBoard({
       'row_type', 'company_code', 'so_doc_no', 'do', 'so_date', 'so_ref', 'branding',
       'debtor_name', 'phone', 'venue', 'salesperson',
       'total_amount', 'balance_sen', 'stock_remark',
-      'processing_date', 'customer_delivery_date', 'amended_delivery_date',
+      'processing_date', 'customer_delivery_date', 'amended_delivery_date', 'suggested_delivery_date', 'suggested_reason',
       'amend_date_from_customer', 'amend_reason_from_customer', 'amend_reason', 'time_confirmed',
       'house_type', 'replacement_disposal', 'disposal_request',
       'po_nos', 'address', 'postcode', 'region',
@@ -1204,6 +1210,21 @@ export function DeliveryPlanningBoard({
       groupValue: (o) => (o.amended_delivery_date ? fmtDate(o.amended_delivery_date) : 'No date'),
       sortFn: (a, b) => String(a.amended_delivery_date ?? '').localeCompare(String(b.amended_delivery_date ?? '')),
       filterType: 'date', dateValue: (o) => o.amended_delivery_date,
+    },
+    {
+      // DP item 6 (owner 2026-12-11): a hint for Pending Schedule rows; it never writes a date.
+      key: 'suggested_delivery_date', label: 'Suggested Delivery Date', width: 150, sortable: true,
+      accessor: (o) => detail(fmtDateOrDash(sugOf(o)?.date ?? null)),
+      searchValue: (o) => sugOf(o)?.date ?? '',
+      exportValue: (o) => { const d = sugOf(o)?.date; return d ? fmtDate(d) : ''; },
+      sortFn: (a, b) => String(sugOf(a)?.date ?? '').localeCompare(String(sugOf(b)?.date ?? '')),
+      filterType: 'date', dateValue: (o) => sugOf(o)?.date ?? null,
+    },
+    {
+      key: 'suggested_reason', label: 'Reason', width: 230,
+      accessor: (o) => { const s = sugOf(o); return s ? <span {...stopRow}><SuggestionReasonCell soDocNo={o.so_doc_no} suggestion={s} /></span> : null; },
+      searchValue: (o) => { const s = sugOf(o); return s ? suggestionReason(s) : ''; },
+      exportValue: (o) => { const s = sugOf(o); return s ? suggestionReason(s) : ''; },
     },
     {
       /* Derived month of the EFFECTIVE delivery date (amended ?? original). The
@@ -1545,7 +1566,7 @@ export function DeliveryPlanningBoard({
     },
     ];
     return cols.sort((a, b) => (pos.get(a.key) ?? 999) - (pos.get(b.key) ?? 999));
-  }, [isEmSg, drivers, lorries, helpers, amendReasonOptions, msgStatuses, salespersonNameOf, pcIndex]); // eslint-disable-line react-hooks/exhaustive-deps -- columns rebuild only on these inputs
+  }, [isEmSg, drivers, lorries, helpers, amendReasonOptions, msgStatuses, salespersonNameOf, pcIndex, suggestions]); // eslint-disable-line react-hooks/exhaustive-deps -- columns rebuild only on these inputs
 
   const overlayHidden = useMemo<string[] | undefined>(() => {
     if (!visibleColumnsOverride || visibleColumnsOverride.length === 0) return undefined;
