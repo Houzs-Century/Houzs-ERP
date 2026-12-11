@@ -45,7 +45,7 @@ export function getSql(databaseUrl: string): Sql {
         connect_timeout: 10,
         fetch_types: false,
         types: { bigint: bigintAsNumber },
-      }), new Date());
+      }));
 }
 
 /** Resolve the live connection string from the Worker env, prod or local.
