@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { fmtTime } from "../../../../shared/src/vendor/shared/format";
 import { BTN_SEC } from "./FleetUi";
-import { BASE_STEP_MS, PLAY_SPEEDS, playSteps, type PlaySpeed } from "./dayPlaybackModel";
+import { BASE_STEP_MS, PLAY_SPEEDS, fmtStopped, playPlan, type PlaySpeed } from "./dayPlaybackModel";
 
 type PlayFix = { lat: number; lng: number; recorded_at: string; speed_kmh: number | null };
 
 export function useDayPlayback<F extends PlayFix>(fixes: F[], resetKey: string) {
-  const steps = useMemo(() => playSteps(fixes), [fixes]);
+  const plan = useMemo(() => playPlan(fixes), [fixes]);
+  const steps = plan.steps;
   const [step, setStep] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<PlaySpeed>(1);
@@ -28,6 +29,7 @@ export function useDayPlayback<F extends PlayFix>(fixes: F[], resetKey: string) 
     playhead: fixIdx != null ? fixes[fixIdx]! : null,
     position: fixIdx ?? 0,
     step: at ?? 0,
+    stoppedMin: at != null ? plan.stoppedMin.get(at) ?? null : null,
     last: lastStep,
     playing,
     speed,
@@ -58,7 +60,7 @@ export function PlaybackBar({ p, count }: { p: ReturnType<typeof useDayPlayback>
       <input type="range" min={0} max={p.last} value={p.step} aria-label="Playback position"
         onChange={(e) => p.seek(Number(e.target.value))} className="min-w-[160px] flex-1" />
       <span className="text-[12.5px] tabular-nums text-ink-muted">
-        {p.playhead ? `${fmtTime(p.playhead.recorded_at)} MYT${p.playhead.speed_kmh != null ? ` · ${Math.round(p.playhead.speed_kmh)} km/h` : ""}` : `${count} fixes`}
+        {p.playhead ? `${fmtTime(p.playhead.recorded_at)} MYT${p.stoppedMin != null ? ` · Stopped ${fmtStopped(p.stoppedMin)}` : p.playhead.speed_kmh != null ? ` · ${Math.round(p.playhead.speed_kmh)} km/h` : ""}` : `${count} fixes`}
       </span>
     </div>
   );
