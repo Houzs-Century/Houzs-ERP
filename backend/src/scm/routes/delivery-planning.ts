@@ -100,6 +100,7 @@ import { computeReleaseGate } from '../../services/agents/release-gate';
 import { mintDpNoForLorry } from '../lib/dp-no-mint';
 import { staleLegProgressReset } from '../lib/stale-leg-progress';
 import { scheduleDpDate, writeNonSoFields, writeAssrLegStatus, writeAssrExtraLegStatus } from '../lib/delivery-planning-nonso-edit';
+import { assignProjectPhaseLorry } from '../lib/project-phase-crew';
 import { resolveDeliveryScope, scopeMatchesAssignment, type DeliveryScope, type CrewAssignment } from '../lib/deliveryScope';
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { normalizePlate } from '../lib/plate-normalize';
@@ -1255,6 +1256,24 @@ deliveryPlanning.patch('/:type/:id/fields', async (c) => {
   }
 
   return c.json({ ok: true, written, do_id: doId, so_doc_no: soDocNo, no_do_hint: noDoHint });
+});
+
+const projectCrewPerson = z.object({ name: z.string().trim().min(1).max(120), phone: z.string().trim().max(40).nullable().default(null) });
+const projectCrewSchema = z.object({
+  phase: z.enum(['SETUP', 'DISMANTLE']),
+  plate: z.string().trim().min(1).max(20),
+  drivers: z.array(projectCrewPerson).min(1).max(2),
+  helpers: z.array(projectCrewPerson).max(4).default([]),
+});
+
+deliveryPlanning.post('/project/:id/crew', async (c) => {
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const parsed = projectCrewSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message.slice(0, 160) }, 400);
+  const { phase, plate, drivers, helpers } = parsed.data;
+  const r = await assignProjectPhaseLorry(c, c.req.param('id'), phase, { plate, drivers, helpers });
+  return c.json(r.body, r.status);
 });
 
 const scheduleSchema = z.object({
