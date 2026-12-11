@@ -54,6 +54,7 @@ describe('one lorry-day for the Plan vs actual card', () => {
         const q = {
           select(cols: string) { asked[t] = cols; return q; },
           eq: () => q, in: () => q, order: () => q, limit: () => q, range: () => q, gte: () => q, lte: () => q, lt: () => q,
+          maybeSingle: () => Promise.resolve({ data: tables[t]?.[0] ?? null, error: null }),
           then(ok: (v: { data: unknown[]; error: null }) => unknown) { return Promise.resolve({ data: tables[t] ?? [], error: null }).then(ok); },
         };
         return q;
