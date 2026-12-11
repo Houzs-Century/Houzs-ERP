@@ -112,16 +112,17 @@ describe('the split: one P&L line across the company\'s departments', () => {
       .toEqual({ exhibition: 50_000, operation: 0, logistics: 0, ga: 0, none: 0 });
   });
 
-  test("the warehouse billed back is Operation's: its rent and its helpers' wages; the account's other lines stay G&A", () => {
+  test("the warehouse billed back is Operation's: its rent and its helpers' wages, and a salary advance (owner 2026-12-10); the account's other lines stay G&A", () => {
     const labour = acc('599-0001', 'SALARY / LABOUR INCOME', { account_type: 'INCOME' });
     expect(splitLine({
-      amountSen: 100, sign: -1, account: labour, payroll: false, recharge: true, mixed: false, fallback: 'ga', plan: HOUZS,
+      amountSen: 500, sign: -1, account: labour, payroll: false, recharge: true, mixed: false, fallback: 'ga', plan: HOUZS,
       legs: [
         { accountCode: '599-0001', notes: "helper wages - sept'2026", debitSen: 0, creditSen: 1_300 },
         { accountCode: '599-0001', notes: "STOREKEEPER MANAGEMENT - sept'2026", debitSen: 0, creditSen: 500 },
         { accountCode: '599-0001', notes: 'ADVANCE & SALARY — HC-APV-2609-002', debitSen: 1_700, creditSen: 0 },
+        { accountCode: '599-0001', notes: "IT salary nov'26", debitSen: 0, creditSen: 400 },
       ],
-    })).toEqual({ exhibition: 0, operation: 1_800, logistics: 0, ga: -1_700, none: 0 });
+    })).toEqual({ exhibition: 0, operation: 100, logistics: 0, ga: 400, none: 0 });
     const rent = acc('570-0030', 'RENTAL INCOME - WH (BALAKONG)', { account_type: 'INCOME' });
     expect(splitLine({
       amountSen: 3_000, sign: -1, account: rent, payroll: false, recharge: true, mixed: false, fallback: 'ga', plan: HOUZS,

@@ -77,7 +77,7 @@ const report = (over: Partial<CommissionReport> = {}): CommissionReport => ({
             ],
           }],
           totalCenti: 315_000,
-          countsTowardGroup: true, carried: null,
+          countsTowardGroup: true, carried: null, orders: [],
         },
         {
           staffId: 's2', staffName: 'Aiman', tier: 'manager',
@@ -87,7 +87,7 @@ const report = (over: Partial<CommissionReport> = {}): CommissionReport => ({
           overrideRateBps: 50, overrideCommissionCenti: 150_000,
           itemKpiCenti: 0, kpiDetail: [],
           totalCenti: 250_000,
-          countsTowardGroup: true, carried: null,
+          countsTowardGroup: true, carried: null, orders: [],
         },
       ],
     },
@@ -152,7 +152,7 @@ describe('CommissionTab', () => {
             personalGoodsCenti: 5_000_000, personalRateBps: 100,
             personalCommissionCenti: 50_000, overrideRateBps: 0, overrideCommissionCenti: 0,
             itemKpiCenti: 5_000, kpiDetail: [], totalCenti: 55_000,
-            countsTowardGroup: true, carried: null,
+            countsTowardGroup: true, carried: null, orders: [],
           }],
         },
       ],
@@ -255,6 +255,68 @@ describe('CommissionTab', () => {
 
     // The per-order amounts add back to the flag's own line (RM 150).
     expect(screen.getAllByText('RM 150.00').length).toBeGreaterThan(0);
+  });
+
+  it('lists the orders behind a person\'s line, adding up to it, each opening the order', () => {
+    /* Owner 2026-12-10: the KPI list named its orders, but not the orders the
+       Products came from. RM 3,000 commission over RM 200,000 = 1.5%. */
+    const base = report();
+    const seller = base.showrooms[0]!.rows[0]!;
+    mockReport({
+      ...base,
+      showrooms: [{
+        ...base.showrooms[0]!,
+        rows: [{
+          ...seller,
+          orders: [
+            {
+              docNo: '2990-SO-2608-071', soDate: '2026-08-30', productsCenti: 12_000_000, serviceCenti: 30_000,
+              kpiItemCenti: 0, totalCenti: 12_030_000, kpiUnits: 0, kpiEarnedCenti: 0, commissionCenti: 180_000, carried: null,
+            },
+            {
+              docNo: '2990-SO-2608-069', soDate: '2026-08-21', productsCenti: 8_000_000, serviceCenti: 20_000,
+              kpiItemCenti: 50_000, totalCenti: 8_070_000, kpiUnits: 3, kpiEarnedCenti: 15_000, commissionCenti: 120_000, carried: null,
+            },
+          ],
+        }, base.showrooms[0]!.rows[1]!],
+      }],
+    });
+    render(<CommissionTab canManage />);
+    expect(screen.queryByText('2990-SO-2608-071')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByText('Seller A').closest('tr')!).getByRole('button'));
+
+    const first = screen.getByText('2990-SO-2608-071').closest('tr')!;
+    expect(within(first).getByText('RM 120,000.00')).toBeInTheDocument();
+    // Revenue commission, and the same as its pay: it earned no KPI amount.
+    expect(within(first).getAllByText('RM 1,800.00')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: '2990-SO-2608-071' })).toHaveAttribute('href', expect.stringContaining('2990-SO-2608-071'));
+
+    const second = screen.getByText('2990-SO-2608-069').closest('tr')!;
+    expect(within(second).getByText('RM 500.00')).toBeInTheDocument();
+    expect(within(second).getByText(/3 units/)).toBeInTheDocument();
+    // Commission + KPI earned: RM 1,200 + RM 150.
+    expect(within(second).getByText('RM 1,350.00')).toBeInTheDocument();
+
+    const total = screen.getByText('Total of 2 orders').closest('tr')!;
+    expect(within(total).getByText('RM 200,000.00')).toBeInTheDocument();
+    expect(within(total).getByText('RM 3,000.00')).toBeInTheDocument();
+    expect(within(total).getByText('RM 3,150.00')).toBeInTheDocument();
+  });
+
+  it('keeps the revenue totals when a listed person sold nothing this period', () => {
+    /* A person on the scheme with no orders has no entry in the fold. Read as
+       unknown, they blanked Total revenue for everyone (seen 2026-12-10). */
+    const base = report();
+    const idle = {
+      ...base.showrooms[0]!.rows[0]!, staffId: 's3', staffName: 'Idle Seller', personalGoodsCenti: 0,
+      personalCommissionCenti: 0, itemKpiCenti: 0, kpiDetail: [], totalCenti: 0,
+    };
+    mockReport({ ...base, showrooms: [{ ...base.showrooms[0]!, rows: [...base.showrooms[0]!.rows, idle] }] });
+    render(<CommissionTab canManage />);
+    // RM 200,500 + RM 100,100: both sellers' orders, nothing from the idle one.
+    expect(screen.getAllByText('RM 300,600.00').length).toBeGreaterThan(0);
+    const idleRow = screen.getByText('Idle Seller').closest('tr')!;
+    expect(within(idleRow).queryByText('revenue n/a')).not.toBeInTheDocument();
   });
 
   it('says which quantity tier lifted a KPI amount, and the base it replaced', () => {

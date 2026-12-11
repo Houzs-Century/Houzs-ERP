@@ -25,10 +25,17 @@ vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: me, can: () => t
 vi.mock("../hooks/useDialog", () => ({ useDialog: () => ({ confirm: async () => true }) }));
 const invalidate = vi.fn();
 let totalSalesRm: number | null = null;
+let canSaveHere = false;
+const billsEnabled = vi.fn<(enabled: boolean) => void>();
 vi.mock("../hooks/useProjectSalesBills", () => ({
-  useProjectSalesBills: () => ({
-    data: { report_activity_ids: [11], total_sales_rm: totalSalesRm }, loading: false, fetching: false, placeholder: false, error: null, reload: () => {},
-  }),
+  useProjectSalesBills: (_id: number, enabled: boolean) => {
+    billsEnabled(enabled);
+    return {
+      data: enabled ? { report_activity_ids: [11], total_sales_rm: totalSalesRm, can_save: canSaveHere } : undefined,
+      loading: false, fetching: false, placeholder: false, error: null, reload: () => {},
+    };
+  },
+  useCanViewProjectSales: () => ({ canLogSale: false, canViewSales: me.position_name.startsWith("Sales ") }),
   useInvalidateProjectSalesBills: () => invalidate,
 }));
 
@@ -57,6 +64,8 @@ beforeEach(() => {
   post.mockClear(); patch.mockClear(); get.mockClear(); invalidate.mockClear(); toastError.mockClear(); toastSuccess.mockClear();
   me = { id: 7, email: "ummuaimanlm@gmail.com", position_name: "Operation Executive", position_id: null };
   totalSalesRm = null;
+  canSaveHere = false;
+  billsEnabled.mockClear();
 });
 
 describe("the footer under each message", () => {
@@ -120,6 +129,23 @@ describe("the footer under each message", () => {
     render(<Harness messages={[{ id: 11, action: "note", note: BILLS }, { id: 12, action: "note", note: SUMMARY_BAD }]} onVoided={() => {}} onTotalSet={() => {}} />);
     expect(screen.getByTestId("msg-11").textContent).toBe("");
     expect(screen.getByTestId("msg-12").textContent).toBe("");
+  });
+
+  test("a Sales Person reports only on an event the server says they stand at", () => {
+    me = { id: 8, email: "rep@houzs.com", position_name: "Sales Executive", position_id: 3 };
+    canSaveHere = true;
+    render(<Harness messages={[{ id: 11, action: "note", note: BILLS }, { id: 13, action: "note", note: "ok noted" }]} onVoided={() => {}} onTotalSet={() => {}} />);
+    expect(billsEnabled).toHaveBeenLastCalledWith(true);
+    expect(screen.getByTestId("msg-11").textContent).toContain("In sales report");
+    expect(screen.getByTestId("msg-13").textContent).toBe("Void");
+  });
+
+  test("someone outside Sales and outside the every-event tier does not read the report at all", () => {
+    me = { id: 9, email: "helper@houzs.com", position_name: "Helper", position_id: 5 };
+    canSaveHere = true;
+    render(<Harness messages={[{ id: 11, action: "note", note: BILLS }]} onVoided={() => {}} onTotalSet={() => {}} />);
+    expect(billsEnabled).toHaveBeenLastCalledWith(false);
+    expect(screen.getByTestId("msg-11").textContent).toBe("");
   });
 });
 

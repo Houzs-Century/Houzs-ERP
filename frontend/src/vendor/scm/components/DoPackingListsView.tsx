@@ -19,7 +19,7 @@ import { Button } from '../../../components/Button';
 import { Badge } from '../../../components/Badge';
 import { DataTable, type Column } from '../../../components/DataTable';
 import { DateField } from './DateField';
-import { packingScanTimesFor, usePackingLists, usePackingRegions, usePackingScanStatus, type PackingListRow } from '../lib/packing-list-queries';
+import { lorryScanTimesWithRegion, usePackingLists, usePackingRegions, usePackingScanStatus, type PackingListRow } from '../lib/packing-list-queries';
 import { fmtM3, fmtScanTime, rollupDeliveryStatus, rollupLabel, shiftIsoDate } from '../lib/packing-list-model';
 import { ScanTimeCell } from './PackingScanTimeCell';
 import { partCountFor } from '../lib/packing-list-split';
@@ -42,12 +42,12 @@ export function DoPackingListsView() {
   const byRegion = params.get('view') === 'region';
   const query = usePackingLists({ date, warehouseId: null, scope: 'company' });
   const lists = query.data?.lists ?? [];
-  const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: byRegion, scope: 'company' });
+  const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: true, scope: 'company' });
   const regions = regionQuery.data?.regions ?? [];
   const regionDos = regions.reduce((n, r) => n + r.do_count, 0);
   const print = usePackingPrint(date, 'company');
   const scanSheets = usePackingScanStatus(date).data?.sheets;
-  const lorryTimes = (l: PackingListRow) => packingScanTimesFor(scanSheets, 'lorry', l.lorry_plate);
+  const lorryTimes = (l: PackingListRow) => lorryScanTimesWithRegion(scanSheets, l.lorry_plate, regions);
 
   const setParam = (key: string, value: string | null) => {
     const next = new URLSearchParams(params);

@@ -829,6 +829,11 @@ export const FORM_MEMBERS_EDIT: FormSchema = {
     { key: "status", label: "Status", type: "select", options: [
       { value: "active", label: "Active" }, { value: "disabled", label: "Disabled" },
     ], placeholder: "No change" },
+    // Owner 2026-12-10; member-invite-form memberEditFormFor offers it only to
+    // whoever may change it.
+    { key: "can_create_projects", label: "Can open projects", type: "select", options: [
+      { value: "true", label: "Yes" }, { value: "false", label: "No" },
+    ] },
   ],
 };
 

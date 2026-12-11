@@ -296,7 +296,7 @@ export const useChartUnion = () => baseQuery<{
   companies: ChartCompany[]; sections: AccountSection[]; accounts: ChartRow[];
   pmsRows?: Array<{ row: string; label: string }>;
   logisticsRows?: Array<{ row: string; label: string; type: ChartRow['type'] }>;
-  departmentRows?: Array<{ row: string; label: string }>;
+  departmentRows?: Array<{ row: string; label: string; income?: boolean }>;
 }>(
   ['chart-union'], `/accounting/chart`,
 );

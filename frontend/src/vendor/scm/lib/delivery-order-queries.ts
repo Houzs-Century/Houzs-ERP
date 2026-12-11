@@ -1,3 +1,4 @@
+import { pagedListKey, setColsParam } from './paged-list-key';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
@@ -154,7 +155,7 @@ export const useMfgDeliveryOrders = (status?: string) => useQuery({
  *  request and the list's export (do-list-export.ts) send exactly these. */
 export type DoDateBy = 'delivery' | 'do';
 
-export function doListSearchParams(f: { status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[]; from?: string; to?: string; dateBy?: DoDateBy }): URLSearchParams {
+export function doListSearchParams(f: { status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[]; from?: string; to?: string; dateBy?: DoDateBy; cols?: Record<string, string[]> }): URLSearchParams {
   const usp = new URLSearchParams();
   if (f.status) usp.set('status', f.status);
   if (f.q && f.q.trim()) usp.set('q', f.q.trim());
@@ -167,17 +168,21 @@ export function doListSearchParams(f: { status?: string; q?: string; sort?: stri
   if (f.from) usp.set('from', f.from);
   if (f.to) usp.set('to', f.to);
   if ((f.from || f.to) && f.dateBy) usp.set('dateBy', f.dateBy);
+  setColsParam(usp, f.cols);
   return usp;
 }
 
-export function useMfgDeliveryOrdersPaged(params: { enabled: boolean; page: number; pageSize: number; status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[]; from?: string; to?: string; dateBy?: DoDateBy; companyCode?: string | null }) {
-  const { enabled, page, pageSize, status, q, sort, debtorNames, currencies, from, to, dateBy, companyCode } = params;
-  const usp = doListSearchParams({ status, q, sort, debtorNames, currencies, from, to, dateBy });
+/** The paged Delivery Order list's cache key: every parameter it sends, and the company it reads. */
+export const doPagedQueryKey = (usp: URLSearchParams, companyCode: string | null): string[] => pagedListKey(['mfg-delivery-orders-paged'], usp, companyCode ?? '');
+
+export function useMfgDeliveryOrdersPaged(params: { enabled: boolean; page: number; pageSize: number; status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[]; from?: string; to?: string; dateBy?: DoDateBy; cols?: Record<string, string[]>; companyCode?: string | null }) {
+  const { enabled, page, pageSize, status, q, sort, debtorNames, currencies, from, to, dateBy, cols, companyCode } = params;
+  const usp = doListSearchParams({ status, q, sort, debtorNames, currencies, from, to, dateBy, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
   return useQuery({
     enabled,
-    queryKey: ['mfg-delivery-orders-paged', page, pageSize, status ?? '', q ?? '', sort ?? '', JSON.stringify(debtorNames ?? []), JSON.stringify(currencies ?? []), from ?? '', to ?? '', dateBy ?? '', companyCode ?? ''],
+    queryKey: doPagedQueryKey(usp, companyCode ?? null),
     queryFn: ({ signal }) => authedFetch<{ deliveryOrders: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; open: number; in_transit: number; delivered: number; cancelled: number } }>(`/delivery-orders-mfg?${usp.toString()}`, { signal, headers: companyHeaderFor(companyCode) }),
     placeholderData: (prev: any) => prev,
     staleTime: 30_000,

@@ -55,6 +55,7 @@ import {
 import { buildContactSyncEvent, SYNC_SO_SELECT } from '../lib/connect-contact-sync';
 import { latestDeliveryMessageStatuses, type LatestDeliveryMessage } from '../lib/delivery-message-latest';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 export const deliveryMessages = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -118,7 +119,7 @@ export async function sendDeliveryMessageForDocs(
       // message's own template uses (owner 2026-11-02).
       // sales_location + customer_country let the East Malaysia kinds gate on
       // region (sheetRegion) so an EM template never goes to a West / SG order.
-      .select('doc_no, ref, debtor_name, phone, branding, company_id, customer_delivery_date, amended_delivery_date, amend_reason, venue, agent, house_type, disposal_request, delivery_message_status, delivery_address1, delivery_address2, delivery_address3, delivery_address4, address1, address2, address3, address4, postcode, city, customer_state, sales_location, customer_country')
+      .select('doc_no, ref, customer_so_no, debtor_name, phone, branding, company_id, customer_delivery_date, amended_delivery_date, amend_reason, venue, agent, house_type, disposal_request, delivery_message_status, delivery_address1, delivery_address2, delivery_address3, delivery_address4, address1, address2, address3, address4, postcode, city, customer_state, sales_location, customer_country')
       .in('doc_no', docNos),
     c,
   );
@@ -225,7 +226,7 @@ export async function sendDeliveryMessageForDocs(
       // resolves either, so an in-flight conversation opened under the old rule
       // is unaffected.
       ref: String(r.doc_no ?? ''),
-      orderRef: String(r.ref ?? ''),
+      orderRef: salesOrderRefOf(r),
       branding: String(r.branding ?? ''),
       deliveryDate: payloadDate(effectiveSoDelivery(r as SoDeliveryDateRow)),
       balanceSen: balanceByDoc.get(String(r.doc_no)) ?? null,

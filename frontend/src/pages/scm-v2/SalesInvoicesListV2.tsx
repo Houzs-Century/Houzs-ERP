@@ -61,8 +61,8 @@ import {
   useUpdateSalesInvoiceStatus,
 } from "../../vendor/scm/lib/sales-invoice-queries";
 import { useMfgCustomers } from "../../vendor/scm/lib/sales-order-queries";
-import { useServerColumnFunnels, funnelValues } from "../../hooks/useServerColumnFunnels";
-import { conditionDateRange } from "../../components/dataTableConditionFilters";
+import { useServerColumnFunnels, funnelTicked } from "../../hooks/useServerColumnFunnels";
+import { conditionDateRange, serverConditionCols } from "../../components/dataTableConditionFilters";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
 import { useNotify } from "../../vendor/scm/components/NotifyDialog";
 import { useChoice } from "../../vendor/scm/components/ChoiceDialog";
@@ -771,7 +771,7 @@ export function SalesInvoicesListV2() {
   const customersQ = useMfgCustomers();
   const customerNames = useMemo(() => [...new Set((customersQ.data?.customers ?? []).map((cst) => cst.name).filter((n): n is string => !!n))], [customersQ.data]);
   const { serverFunnels, onColFiltersChange } = useServerColumnFunnels(
-    (cf) => ({ ...conditionDateRange(cf["invoice_date"]), debtorNames: funnelValues(cf, "debtor_name"), currencies: funnelValues(cf, "currency") }),
+    (cf) => ({ ...conditionDateRange(cf["invoice_date"]), debtorNames: funnelTicked(cf, "debtor_name"), currencies: funnelTicked(cf, "currency"), cols: serverConditionCols(cf, ["invoice_date"]) }),
     () => setPageParam(0),
   );
   const { requestTerm: debouncedSearch } = useDebouncedSearchTerm(search);

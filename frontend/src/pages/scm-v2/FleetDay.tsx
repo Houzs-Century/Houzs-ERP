@@ -31,7 +31,7 @@ import { type PlanningOrder } from '../../vendor/scm/lib/delivery-planning-queri
 import { useBandedBoard, bandOfDay } from '../../vendor/scm/lib/delivery-board-bands';
 import { useBoardRefresh } from '../../vendor/scm/lib/board-change-poll';
 import { BoardLoadStatus } from '../../vendor/scm/components/BoardLoadStatus';
-import { lastMileSideOf, lastMileListSideOf, isAssignedNoTripRow, isLastMileJobRow, isEastMalaysiaOrSingaporeStop } from '../../vendor/scm/lib/last-mile';
+import { lastMileSideOf, lastMileListSideOf, isAssignedNoTripRow, isLastMileJobRow, isJobToArrangeRow, isEastMalaysiaOrSingaporeStop } from '../../vendor/scm/lib/last-mile';
 import { regionTabsFrom } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { useDrivers } from '../../vendor/scm/lib/drivers-queries';
 import { useHelpers } from '../../vendor/scm/lib/helpers-queries';
@@ -52,7 +52,7 @@ import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
 import { dayStatsFrom } from '../../vendor/scm/lib/fleet-day-cards';
 import {
-  docRowVM, buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, fmtMinutes, noTripLorryColors, platekey, stopTimes,
+  docRowVM, buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, noTripLorryColors, platekey, stopArrivals, stopTimes,
   type FleetFilters, type DocRowVM, type LorryRunVM,
 } from './fleet-day/vm';
 import { FleetDayStats } from './fleet-day/Stats';
@@ -136,7 +136,11 @@ export function FleetDay() {
   // setup / dismantle / supplier-pickup / transfer / service work the same run
   // carries (owner 2026-11-02). They ride the shared feed with the lorry already
   // on them; buildLorryCards groups them under their lorry just like an SO drop.
-  const jobRows = useMemo(() => boardOrders.filter((o) => isLastMileJobRow(o, date)), [boardOrders, date]);
+  // A job no lorry carries yet goes to the To-arrange list (owner 2026-12-10).
+  const jobRows = useMemo(
+    () => boardOrders.filter((o) => isLastMileJobRow(o, date) && !isJobToArrangeRow(o, date)),
+    [boardOrders, date],
+  );
   const lorryRows = useMemo(() => [...dayRows, ...assignedRows, ...jobRows], [dayRows, assignedRows, jobRows]);
   const statusByRef = useMemo(() => stopStatusByRef(
     lorryRows,
@@ -169,7 +173,9 @@ export function FleetDay() {
     return p ? runByPlate.get(platekey(p)) ?? null : null;
   }, [runByTripId, runByPlate]);
   const toArrangeOrders = useMemo(
-    () => boardOrders.filter((o) => lastMileListSideOf(o, date) === 'TO_ARRANGE' && !isAssignedNoTripRow(o, date)),
+    () => boardOrders.filter((o) => (
+      (lastMileListSideOf(o, date) === 'TO_ARRANGE' && !isAssignedNoTripRow(o, date)) || isJobToArrangeRow(o, date)
+    )),
     [boardOrders, date],
   );
 
@@ -321,10 +327,10 @@ export function FleetDay() {
     const siteMin = avgSiteMin(runs.flatMap((r) => [...stopTimes(r.docs).values()].map((t) => t.siteMin)));
     return liveEtaByRef(lorryRoutes.routes, liveVehicles, statusByRef, windows, legS, siteMin, new Date());
   }, [isLive, roadDay.data, dayDocs, runs, lorryRoutes.routes, liveVehicles, statusByRef]);
-  const etaLabelByRef = useMemo(() => new Map([...etaByRef].map(([ref, e]) => {
-    const late = e.lateMin != null && e.lateMin > 0;
-    return [ref, { text: `Live ETA ${clockMY(e.at.toISOString())}${late ? ` · ${fmtMinutes(e.lateMin!)} after slot` : ''}`, late }];
-  })), [etaByRef]);
+  const arrivalByRef = useMemo(
+    () => stopArrivals(etaByRef, runs.flatMap((r) => r.docs), new Map(dayDocs.map((d) => [d.soDocNo, d.order.time_range ?? null]))),
+    [etaByRef, runs, dayDocs],
+  );
   const atRisk = useMemo(() => {
     const out = new Map<string, AtRiskReason>();
     if (!isToday) return out;
@@ -494,12 +500,14 @@ export function FleetDay() {
           onVehicleClick={(v) => { if (v.lorryId) navigate(`/fleet-health/${v.lorryId}`); }}
           actualPathByRoute={actualPathByRoute}
           deliveredAtByRef={deliveredAtByRef}
-          etaLabelByRef={etaLabelByRef}
+          arrivalByRef={arrivalByRef}
           belowMap={replayLorryId && replayFixes.length > 0 ? (
             <div className="space-y-1">
               <span className="text-[11.5px] font-semibold text-ink-secondary">Replay {replayPlate}</span>
               <PlaybackBar p={playback} count={replayFixes.length} />
             </div>
+          ) : focusedLorryId && replayTrack.isSuccess ? (
+            <p className="text-[11.5px] text-ink-muted">No GPS for {replayPlate} on {date}, so there is no replay.</p>
           ) : null}
         />
         {roadTotal && <p className="mt-2 text-right text-[12.5px] font-semibold text-ink-secondary">{roadTotal}</p>}

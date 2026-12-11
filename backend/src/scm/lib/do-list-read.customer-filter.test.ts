@@ -14,7 +14,7 @@ function recorder() {
 }
 
 const ctx = { get: (k: string) => (k === 'companyId' ? 1 : undefined) } as { get(key: string): unknown };
-const base: DoListParams = { status: null, q: null, sort: null, from: null, to: null, dateBy: 'do_date', debtorNames: null, currencies: null, soRefDocNos: [] };
+const base: DoListParams = { status: null, q: null, sort: null, from: null, to: null, dateBy: 'do_date', debtorNames: null, currencies: null, conditions: [], soRefDocNos: [] };
 
 describe('readDoListParams — server-filterable funnel params', () => {
   it('parses debtorNames / currencies as JSON arrays, commas in names survive', () => {

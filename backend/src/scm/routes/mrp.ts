@@ -90,6 +90,7 @@ import {
 } from '../lib/ship-commitment';
 import { collectBatchClaims, openBucketStock, drawBucketStock } from '../lib/batch-claimed-stock';
 import { loadSofaBatchStock } from '../lib/sofa-set-coverage';
+import { loadDraftDoLineIds } from '../lib/draft-do-lines';
 import { planSofaSets, type SofaPlan, type SofaSetLine, type SofaSetPoSupply } from '../lib/sofa-set-plan';
 import { WH_NONE, composite, loadCommittedShipments } from '../lib/committed-shipments';
 import { paginateAll, chunkIn, type PagedResult } from '../lib/paginate-all';
@@ -425,7 +426,8 @@ export async function computeMrp(
 ): Promise<MrpResult> {
   const { catFilter, whFilter, includeUndated, companyId, leadBuffers } = opts;
   const jumpUntil = todayMyt(DELIVERY_DATE_JUMP_DAYS);
-  const claimKeyOf = (r: DemandRow): string | null => (r.so ? stockClaimKey(r.so, jumpUntil) : null);
+  const draftDoLines = await loadDraftDoLineIds(sb, companyId != null ? [companyId] : []);
+  const claimKeyOf = (r: DemandRow): string | null => (r.so ? stockClaimKey(r.so, jumpUntil, draftDoLines.has(String(r.id))) : null);
 
   const scoped = <Q>(q: Q): Q =>
     companyId != null ? (q as unknown as { eq(c: string, v: unknown): Q }).eq('company_id', companyId) : q;
@@ -1285,7 +1287,7 @@ export async function computeMrp(
       for (const d of bucket.rows) {
         setLines.push({
           soItemId: d.id, docNo: d.doc_no, bucketKey: k, whId: bucket.whId, code: bucket.code, vkey: bucket.vkey,
-          need: effQtyOf(d), lockedBatchNo: lockOf(d), delivery: deliveryOf(d),
+          need: effQtyOf(d), lockedBatchNo: lockOf(d), delivery: claimKeyOf(d),
         });
       }
     }

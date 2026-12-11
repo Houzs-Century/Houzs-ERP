@@ -10,6 +10,8 @@ vi.mock('@vis.gl/react-google-maps', () => ({
   APIProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   Map: ({ children }: { children: ReactNode }) => <>{children}</>,
   useMap: () => fakeMap,
+  MapControl: ({ children }: { children: ReactNode }) => <>{children}</>,
+  ControlPosition: { LEFT_BOTTOM: 6 },
 }));
 
 async function renderPanel(trafficToggle: boolean) {

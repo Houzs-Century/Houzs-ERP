@@ -13,7 +13,8 @@ import { api } from "../api/client";
 import { cn } from "../lib/utils";
 import { clearBrandLogoCache } from "../lib/branding";
 import { shareLinkMenuItems } from "./project-maintenance/shareLinks";
-import { VenueManagerRow } from "./project-maintenance/VenueManagerRow";
+import { RegionShareLinks, type ShareRegionRow } from "./project-maintenance/RegionShareLinks";
+import { VenueManagerRow, venueSavedMessage, type VenuePatchResult } from "./project-maintenance/VenueManagerRow";
 import { OrganizerManagerRow } from "./project-maintenance/OrganizerManagerRow";
 import { AddressTripleFields } from "../vendor/scm/components/AddressTripleFields";
 import { VENUE_TRIPLE_CLASSES } from "./project-maintenance/VenueManagerRow";
@@ -95,6 +96,7 @@ export function ProjectMaintenanceView() {
         <OrganizerManager />
         <ContractorManager />
         <VenueManager />
+        <TransporterManager />
       </div>
       {canProjectFinance && (
         <div className="mt-6">
@@ -399,6 +401,21 @@ function ContractorManager() {
 }
 
 
+function TransporterManager() {
+  const q = useQuery<{ data: ShareRegionRow[] }>("/api/region-share", () => api.get("/api/region-share"));
+  const rows = q.data?.data ?? [];
+  if (!rows.length) return null;
+  return (
+    <CollapsibleSection
+      title="Transporters"
+      count={rows.length}
+      description="Calendar share links for transporters, by region. A link shows every confirmed event in the region, whoever the contractor is, with booth number, display floor plan and stock out transfer record."
+    >
+      <RegionShareLinks rows={rows} />
+    </CollapsibleSection>
+  );
+}
+
 function VenueManager() {
   const toast = useToast();
   const dialog = useDialog();
@@ -448,8 +465,7 @@ function VenueManager() {
 
   async function patch(id: number, body: Record<string, any>) {
     try {
-      await api.patch(`/api/projects/venues/${id}`, body);
-      toast.success("Venue saved");
+      toast.success(venueSavedMessage(await api.patch<VenuePatchResult>(`/api/projects/venues/${id}`, body)));
       q.reload();
     } catch (e: any) {
       toast.error(e?.message || "Something went wrong. Please try again.");

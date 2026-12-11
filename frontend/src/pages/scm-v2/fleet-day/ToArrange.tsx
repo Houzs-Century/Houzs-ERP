@@ -11,14 +11,30 @@ import type { HelperRow } from '../../../vendor/scm/lib/helpers-queries';
 import { slotLabelOf } from '../../../vendor/scm/lib/fleet-day-cards';
 import { latestLiveDoId } from './vm';
 import { addressOnce } from '../../../vendor/scm/lib/address-once';
+import { jobRefOf, LEG_LABEL } from '../../../vendor/scm/lib/delivery-job';
 
 type Lorry = { id: string; plate: string };
 type Bulk = { lorryId: string; driverId: string; helper1Id: string; helper2Id: string; slotFrom: string; slotTo: string };
 const EMPTY_BULK: Bulk = { lorryId: '', driverId: '', helper1Id: '', helper2Id: '', slotFrom: '', slotTo: '' };
 
+/** "Setup" / "Service pickup" for a non-SO job row, "Delivery" for a sales order. */
+export function toArrangeJobLabel(o: Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'dp_job_type' | 'assr_id' | 'job_kind'>): string {
+  const ref = jobRefOf(o);
+  if (!ref) return 'Delivery';
+  const [base = ref.leg, seq] = ref.leg.split('#');
+  return (base in LEG_LABEL ? LEG_LABEL[base] : base) + (seq ? ` #${seq}` : '');
+}
+
+/** The document a To-arrange row is known by: the SO number, or a job's own
+ *  reference (project code, service-case number, DP number). */
+export function toArrangeDocNo(o: Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'ref' | 'dp_no'>): string {
+  return o.row_type === 'so' ? o.so_doc_no : (o.ref || o.dp_no || o.so_doc_no);
+}
+
 /** The To-arrange tab: a selectable table of the day's drops not on a lorry yet,
  *  with a bulk bar that assigns them onto a lorry (minting a run if needed) with
- *  crew and an optional custom slot. */
+ *  crew and an optional custom slot. Setup / dismantle / service jobs with no
+ *  lorry are listed too, read-only: their crew is set where the job lives. */
 export function ToArrangeTab({
   orders, date, drivers, helpers, lorries, salespersonOf, onAssigned,
 }: {
@@ -37,7 +53,8 @@ export function ToArrangeTab({
   const [bulk, setBulk] = useState<Bulk>(EMPTY_BULK);
   const [busy, setBusy] = useState(false);
 
-  const allKeys = orders.map((o) => o.so_doc_no);
+  const allKeys = orders.filter((o) => o.row_type === 'so').map((o) => o.so_doc_no);
+  const jobCount = orders.length - allKeys.length;
   const allSel = allKeys.length > 0 && allKeys.every((k) => sel.has(k));
   const toggle = (k: string) => setSel((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const toggleAll = () => setSel(allSel ? new Set() : new Set(allKeys));
@@ -114,6 +131,12 @@ export function ToArrangeTab({
         {sel.size > 0 && <Button variant="ghost" onClick={() => setSel(new Set())}>Clear</Button>}
       </div>
 
+      {jobCount > 0 && (
+        <p className="text-[12px] text-ink-muted">
+          {jobCount} setup / dismantle / service job(s) have no lorry yet. Set their lorry and crew on the Delivery Planning board, or on the project for a setup or dismantle.
+        </p>
+      )}
+
       {orders.length === 0 ? (
         <div className="rounded-md border border-border bg-surface p-4 text-center text-[12.5px] text-ink-muted">Every order due this day is on a lorry.</div>
       ) : (
@@ -122,26 +145,33 @@ export function ToArrangeTab({
             <thead className="border-b border-border bg-surface-2">
               <tr>
                 <th className={th}><input type="checkbox" checked={allSel} onChange={toggleAll} aria-label="Select all" /></th>
-                <th className={th}>SO No.</th><th className={th}>Customer</th><th className={th}>Phone</th>
-                <th className={th}>Address</th><th className={th}>Region</th><th className={th}>Slot</th>
+                <th className={th}>Doc No.</th><th className={th}>Job</th><th className={th}>Customer</th><th className={th}>Phone</th>
+                <th className={th}>Address</th><th className={th}>Region</th><th className={th}>Slot</th><th className={th}>Driver</th>
                 <th className={th}>Salesperson</th><th className={th}>Amount</th><th className={th}>Units</th>
               </tr>
             </thead>
             <tbody>
               {orders.map((o) => {
                 const checked = sel.has(o.so_doc_no);
+                const isJob = o.row_type !== 'so';
                 return (
                   <tr key={o.so_doc_no} className={cn('border-b border-border-subtle hover:bg-surface-2', checked && 'bg-primary-soft')}>
-                    <td className={td}><input type="checkbox" checked={checked} onChange={() => toggle(o.so_doc_no)} aria-label={`Select ${o.so_doc_no}`} /></td>
-                    <td className={cn(td, 'font-mono')}>{o.so_doc_no}</td>
+                    <td className={td}>
+                      {isJob
+                        ? <input type="checkbox" disabled title="Set this job's lorry and crew on the Delivery Planning board or the project" aria-label={`${toArrangeDocNo(o)} cannot be assigned here`} />
+                        : <input type="checkbox" checked={checked} onChange={() => toggle(o.so_doc_no)} aria-label={`Select ${o.so_doc_no}`} />}
+                    </td>
+                    <td className={cn(td, 'font-mono')}>{toArrangeDocNo(o)}</td>
+                    <td className={td}>{toArrangeJobLabel(o)}</td>
                     <td className={td}>{o.debtor_name || '—'}</td>
                     <td className={td}>{o.phone || '—'}</td>
                     <td className={cn(td, 'max-w-[220px] truncate')}>{addressOnce(o.address) || '—'}</td>
                     <td className={td}>{o.region}</td>
                     <td className={td}>{slotLabelOf(o.time_range) || '—'}</td>
-                    <td className={td}>{salespersonOf(o)}</td>
-                    <td className={cn(td, 'font-mono tabular-nums')}>{fmtSen(o.local_total_sen)}</td>
-                    <td className={cn(td, 'tabular-nums')}>{o.delivered_qty + o.remaining_qty}</td>
+                    <td className={td}>{o.crew?.driver || '—'}</td>
+                    <td className={td}>{isJob ? '—' : salespersonOf(o)}</td>
+                    <td className={cn(td, 'font-mono tabular-nums')}>{isJob ? '—' : fmtSen(o.local_total_sen)}</td>
+                    <td className={cn(td, 'tabular-nums')}>{isJob ? '—' : o.delivered_qty + o.remaining_qty}</td>
                   </tr>
                 );
               })}
