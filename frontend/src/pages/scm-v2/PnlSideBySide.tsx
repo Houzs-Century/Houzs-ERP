@@ -141,7 +141,7 @@ const NOTE = 'Actual is the books: sales as invoiced. Forecast is the targets pe
   + 'Each % is of that view’s own sales; the difference is Actual less Forecast.';
 const PERF_NOTE = 'Performance is All departments on the sales orders by SO date: sales and cost by product group, the commission bills, '
   + 'merchandise at its rate, every other figure as booked. Forecast Performance is the Forecast P&L’s Performance view: each fair’s '
-  + 'forecast in the month it starts, with Finance’s other lines. On the fairs’ lines Performance puts the product groups and the '
+  + 'forecast in the month it starts, with Finance’s other lines, else their 3-month average. On the fairs’ lines Performance puts the product groups and the '
   + 'accounts each line stands in for (hover a line). Each % is of that view’s own sales; the difference is Performance less Forecast Performance.';
 const MONTH_NOTE = ' By month: the Total over the months, then each month, newest first.';
 
