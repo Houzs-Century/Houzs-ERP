@@ -87,7 +87,7 @@ export function vehiclesWithPlayhead(
   if (!lorry || !playhead) return vehicles;
   const at: VehiclePosition = {
     key: lorry.id, lorryId: lorry.id, tripId: '', label: lorry.plate,
-    lat: playhead.lat, lng: playhead.lng, recordedAt: playhead.recorded_at, source: 'gps', speedKmh: playhead.speed_kmh, heading,
+    lat: playhead.lat, lng: playhead.lng, recordedAt: playhead.recorded_at, source: 'gps', speedKmh: playhead.speed_kmh, heading, ignition: null,
   };
   return [...vehicles.filter((v) => v.lorryId !== lorry.id), at];
 }
@@ -142,12 +142,6 @@ export function cabColor(hex: string): string {
   return `#${ch(16)}${ch(8)}${ch(0)}`;
 }
 
-/** Top-down lorry (owner pick 2026-12-04, option C): cargo box and cab as two symbol paths, nose pointing up (north). */
-export const LORRY_SHAPE = {
-  cargo: 'M -9 -5 L 9 -5 L 9 21 L -9 21 Z',
-  cab: 'M -8 -19 L 8 -19 L 8 -7 L -8 -7 Z',
-  scale: 0.95,
-} as const;
 
 /** The plan line to draw: the run by road; none when the page draws by road but has
  *  no road for this route (roadPath null, owner 2026-12-08: no straight lines across
