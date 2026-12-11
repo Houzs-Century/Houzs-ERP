@@ -14,6 +14,7 @@ import {
   activeProblemReasons, DEFAULT_PROBLEM_REASONS, invalidateDeliveryProblems, useDoProblemFlow, type ProblemReasonView,
 } from "../../vendor/scm/lib/delivery-problem-queries";
 import { todayMyt } from "../../vendor/scm/lib/dates";
+import { DateField } from "../../vendor/scm/components/DateField";
 import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
 import { writeFailed } from "../../vendor/scm/lib/mutation-error";
 import { FieldPhotos } from "../FieldPhotos";
@@ -167,8 +168,7 @@ export function OfficeProblemForm({ doRef, reasons, toOperation, onClose }: {
         className="w-full rounded-md border border-border p-2 text-[12.5px]" />
       <label className="flex items-center gap-2 text-[12.5px] text-ink">
         Re-attempt date (optional)
-        <input type="date" data-testid="office-reattempt-date" value={reattemptDate} min={todayMyt()} disabled={send.isPending}
-          onChange={(e) => setReattemptDate(e.target.value)} className="rounded-md border border-border px-2 py-1 text-[12.5px]" />
+        <DateField aria-label="Re-attempt date" value={reattemptDate} min={todayMyt()} disabled={send.isPending} onChange={setReattemptDate} />
       </label>
       <div className="text-[12px] text-ink-muted">{toOperation ? "Operation decides what happens next." : "The delivery order stays open for the next attempt."}</div>
       {kinds.length > 0 && draftError && <div className="text-[12px] text-err">{draftError}</div>}

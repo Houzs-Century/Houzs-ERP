@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DateField } from "../vendor/scm/components/DateField";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ALLOWED_SLIP_MIMES } from "../vendor/scm/lib/slip";
 import { DELIVERY_ISSUE_KINDS, DELIVERY_ISSUE_MAX_PHOTOS, DELIVERY_ISSUE_NOTE_MAX } from "../vendor/scm/lib/delivery-issue-kinds";
@@ -54,9 +55,8 @@ export function DeliveryIssueForm({ value, onChange, disabled, reasons, reattemp
       {reattempt && (
         <label className="fld-l" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           Re-attempt date (optional)
-          <input type="date" data-testid="issue-reattempt-date" value={value.reattemptDate} min={todayMyt()} disabled={disabled}
-            onChange={(e) => onChange({ ...value, reattemptDate: e.target.value })}
-            style={{ fontFamily: "inherit", fontSize: 13, borderRadius: 8, padding: 8, border: "1px solid var(--line)" }} />
+          <DateField aria-label="Re-attempt date" value={value.reattemptDate} min={todayMyt()} disabled={disabled}
+            onChange={(iso) => onChange({ ...value, reattemptDate: iso })} />
         </label>
       )}
       {reasons && <div className="fld-l">Photos (optional)</div>}

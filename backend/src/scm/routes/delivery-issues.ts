@@ -25,12 +25,7 @@ async function readBody(c: Ctx): Promise<unknown> {
 export const doDeliveryIssues = new Hono<{ Bindings: Env; Variables: Variables }>();
 doDeliveryIssues.use('*', supabaseAuth);
 
-/* A report on a delivery that has not arrived is a stop that did not go
-   through (TMS feature 5): its kinds come from the company's Problem list and
-   it may carry a re-attempt date. With the delivery-to-invoice flow on (owner
-   2026-12-08) it is the driver's Problem: it holds the order's invoice and
-   Operation is told. A report after arrival is "Delivered with issue": the
-   fixed kinds with the flow off, the company's list with it on. */
+// Owner 2026-12-08: delivery-to-invoice flow; TMS feature 5 (PR #6440).
 doDeliveryIssues.post('/:id/delivery-issue', async (c) => {
   const body = await readBody(c);
   const sb = c.get('supabase');

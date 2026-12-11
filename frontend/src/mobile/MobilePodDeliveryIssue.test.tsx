@@ -89,7 +89,7 @@ describe("MobilePOD — not delivered (TMS feature 5)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Not delivered" }));
     const form = screen.getByTestId("delivery-issue-form");
     fireEvent.click(within(form).getByLabelText("Customer not home"));
-    fireEvent.change(screen.getByTestId("issue-reattempt-date"), { target: { value: "2099-01-05" } });
+    fireEvent.change(screen.getByLabelText("Re-attempt date"), { target: { value: "2099/01/05" } });
     fireEvent.click(screen.getByRole("button", { name: "Record not delivered" }));
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());

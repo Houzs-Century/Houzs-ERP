@@ -92,7 +92,7 @@ describe("DoPodUpload", () => {
     fireEvent.click(screen.getByRole("button", { name: "Not delivered" }));
     expect(screen.getByText("The delivery order stays open for the next attempt.")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Customer not home"));
-    fireEvent.change(screen.getByTestId("office-reattempt-date"), { target: { value: "2099-01-05" } });
+    fireEvent.change(screen.getByLabelText("Re-attempt date"), { target: { value: "2099/01/05" } });
     fireEvent.click(screen.getByRole("button", { name: "Record not delivered" }));
     await waitFor(() => expect(report).toHaveBeenCalledWith(
       "DO-1", { kinds: ["customer_not_home"], note: "", photos: [], reattemptDate: "2099-01-05" }, expect.any(Array),
