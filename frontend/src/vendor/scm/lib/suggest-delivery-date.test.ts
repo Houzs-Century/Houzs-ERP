@@ -50,11 +50,7 @@ describe('suggestDeliveryDates: the anchor date', () => {
   });
 });
 
-describe('suggestDeliveryDates: region runs and capacity', () => {
-  const history = (region: string, perDay: number, days: number) =>
-    Array.from({ length: days }, (_, d) => Array.from({ length: perDay }, (_, i) =>
-      dated(`H-${region}-${d}-${i}`, `2026-11-${String(15 + d).padStart(2, '0')}`, region))).flat();
-
+describe('suggestDeliveryDates: region runs', () => {
   it('joins a same-region run within two days before the expiry', () => {
     const s = suggestDeliveryDates([
       pending('A', { region: 'NORTHERN', sales_exemption_expiry: '2026-12-20' }),
@@ -63,42 +59,41 @@ describe('suggestDeliveryDates: region runs and capacity', () => {
     expect(s.get('A')).toMatchObject({ date: '2026-12-19', kind: 'joins_run', regionLoad: 1 });
   });
 
-  it('moves past a full day: cap is the 30-day 75th percentile of the region', () => {
-    const full = Array.from({ length: 4 }, (_, i) => dated(`F${i}`, '2026-12-12'));
-    const s = suggestDeliveryDates([pending('A', { sales_exemption_expiry: '2026-11-01' }), ...history('KL', 4, 6), ...full], TODAY);
-    expect(s.get('A')).toMatchObject({ date: '2026-12-13', kind: 'day_full', regionCap: 4, fullDay: '2026-12-12' });
+  it('ignores a run in another region', () => {
+    const s = suggestDeliveryDates([
+      pending('A', { region: 'NORTHERN', sales_exemption_expiry: '2026-12-20' }),
+      dated('RUN', '2026-12-19', 'KL'),
+    ], TODAY);
+    expect(s.get('A')).toMatchObject({ date: '2026-12-20', kind: 'on_expiry' });
   });
 
   it('counts its own earlier suggestions, most overdue first', () => {
     const s = suggestDeliveryDates([
       pending('LATER', { sales_exemption_expiry: '2026-12-01' }),
       pending('FIRST', { sales_exemption_expiry: '2026-11-01' }),
-      ...history('KL', 1, 6),
     ], TODAY);
-    expect(s.get('FIRST')?.date).toBe('2026-12-12');
-    expect(s.get('LATER')?.date).toBe('2026-12-13');
+    expect(s.get('FIRST')).toMatchObject({ date: '2026-12-12', kind: 'expiry_passed' });
+    expect(s.get('LATER')).toMatchObject({ date: '2026-12-12', kind: 'joins_run', regionLoad: 1 });
   });
 
-  it('applies no cap with under five days of history', () => {
-    const s = suggestDeliveryDates([
-      pending('A'), pending('B'), ...history('KL', 1, 4),
-    ], TODAY);
-    expect(s.get('A')?.date).toBe('2026-12-12');
-    expect(s.get('B')?.date).toBe('2026-12-12');
-    expect(s.get('A')?.regionCap).toBeNull();
+  it('gives the same date whether or not delivered rows are loaded (state tabs fetch different rows)', () => {
+    const rows = [pending('A', { sales_exemption_expiry: '2026-12-20' }), dated('RUN', '2026-12-18')];
+    const delivered = Array.from({ length: 20 }, (_, i) =>
+      pending(`D${i}`, { amended_delivery_date: `2026-11-${String(11 + i).padStart(2, '0')}`, delivery_state: 'DELIVERED' }));
+    expect(suggestDeliveryDates([...rows, ...delivered], TODAY).get('A'))
+      .toEqual(suggestDeliveryDates(rows, TODAY).get('A'));
   });
 });
 
 describe('suggestionReason (the Reason column text)', () => {
-  const base = { date: '2026-12-12', expiry: null, daysLate: null, region: 'KL', regionLoad: 0, regionCap: null, capDays: 0, fullDay: null };
+  const base = { date: '2026-12-12', expiry: null, daysLate: null, region: 'KL', regionLoad: 0 };
   it('says why in a few words', () => {
     expect(suggestionReason({ ...base, date: null, kind: 'stock_not_ready' })).toBe('Stock not ready');
     expect(suggestionReason({ ...base, kind: 'on_expiry', expiry: '2026-12-12' })).toBe('On exemption expiry');
     expect(suggestionReason({ ...base, kind: 'expiry_passed', expiry: '2026-11-20', daysLate: 21 })).toBe('Expiry passed 21d ago: earliest day');
     expect(suggestionReason({ ...base, kind: 'expiry_passed', expiry: '2026-12-11', daysLate: 0 })).toBe('Expiry is today: earliest day');
     expect(suggestionReason({ ...base, kind: 'no_expiry' })).toBe('No expiry date: earliest day');
-    expect(suggestionReason({ ...base, kind: 'joins_run', regionLoad: 3, daysLate: 5 })).toBe('Joins 3 KL orders that day (expiry passed 5d ago)');
-    expect(suggestionReason({ ...base, kind: 'joins_run', regionLoad: 1 })).toBe('Joins 1 KL order that day');
-    expect(suggestionReason({ ...base, kind: 'day_full', fullDay: '2026-12-12', regionCap: 15 })).toBe('KL full on 2026/12/12: next free day');
+    expect(suggestionReason({ ...base, kind: 'joins_run', regionLoad: 3, daysLate: 5 })).toBe('Joins 3 KL jobs that day (expiry passed 5d ago)');
+    expect(suggestionReason({ ...base, kind: 'joins_run', regionLoad: 1 })).toBe('Joins 1 KL job that day');
   });
 });
