@@ -463,6 +463,80 @@ describe('closing a month — 关月 (owner 2026-10-26)', () => {
   });
 });
 
+/* Owner 2026-12-11, on Closed months — adjustments: 「这些是会算在这个月commission？」,
+   「我要可以不算」 → 「做」. */
+describe("「不算」 on a closed month's adjustment (owner 2026-12-11)", () => {
+  const ROW = {
+    month: '2026-09', docNo: 'HC-SO-2609-051', fairId: 2214, fairName: ZAN_PLACE.fairName, brand: 'ZANOTTI', salesperson: 'Wei Pin', customer: 'Lim',
+    ref: 'ZNT0480', soDate: '2026-09-05', status: 'CONFIRMED', wasSen: 0, nowSen: 130_00, adjustmentSen: 130_00, goodsSen: 1_000_00, ratePct: 13,
+  };
+  const MINUS = { ...ROW, docNo: 'HC-SO-2609-052', ref: 'ZNT0481', wasSen: 50_00, nowSen: 0, adjustmentSen: -50_00, goodsSen: 0 };
+  const KEPT = { id: '5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f', kind: 'keep_paid' as const, month: null, reason: 'keyed late', markedBy: 'Finance Chew', markedAt: '2026-12-11T03:00:00Z' };
+  const open = (o: Partial<EventCommission> = {}): EventCommission => ({
+    ...REPORT, monthAdjustments: [ROW, MINUS], closes: { months: ['2026-09'], openFrom: '2026-10' },
+    totals: { ...REPORT.totals, monthAdjustmentsSen: 80_00, totalSen: 233_00 }, ...o,
+  });
+  const adjRow = (doc: string) => within(screen.getByRole('region', { name: 'Closed months — adjustments' })).getByText(doc).closest('tr')!;
+
+  test("each row has Don't count: it asks for a reason, says what is not paid or not taken back, and marks the order", async () => {
+    current = open();
+    renderTab(<EventCommissionTab />);
+    fireEvent.click(within(adjRow('HC-SO-2609-051')).getByRole('button', { name: "Don't count" }));
+    await waitFor(() => expect(markOrder).toHaveBeenCalledWith({ docNo: 'HC-SO-2609-051', kind: 'keep_paid', reason: 'checking the price' }));
+    expect(promptAsk).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Don't count the adjustment of HC-SO-2609-051?", body: expect.stringContaining('+130.00 for 2026/09 is not paid'),
+      input: expect.objectContaining({ label: 'Reason', required: true }),
+    }));
+    fireEvent.click(within(adjRow('HC-SO-2609-052')).getByRole('button', { name: "Don't count" }));
+    await waitFor(() => expect(promptAsk).toHaveBeenLastCalledWith(expect.objectContaining({ body: expect.stringContaining('−50.00 for 2026/09 is not taken back') })));
+    markOrder.mockClear();
+    promptAsk.mockResolvedValueOnce('   ');
+    fireEvent.click(within(adjRow('HC-SO-2609-051')).getByRole('button', { name: "Don't count" }));
+    await waitFor(() => expect(promptAsk).toHaveBeenCalledTimes(3));
+    expect(markOrder).not.toHaveBeenCalled();
+  });
+
+  test('a row not counted: struck through, out of the total, listed apart; Undo asks first', async () => {
+    current = open({
+      monthAdjustments: [MINUS], monthAdjustmentsLeftOut: [{ ...ROW, mark: KEPT }],
+      marked: [{ ...ZAN_PLACE, docNo: 'HC-SO-2609-051', salesperson: 'Wei Pin', mark: KEPT, commissionSen: 130_00 }],
+      totals: { ...REPORT.totals, monthAdjustmentsSen: -50_00, totalSen: 103_00 },
+    });
+    renderTab(<EventCommissionTab />);
+    expect(tile('Total commission')).toContain('103.00');
+    const row = adjRow('HC-SO-2609-051');
+    expect(within(row).queryByRole('button', { name: "Don't count" })).toBeNull();
+    expect(within(row).getByRole('button', { name: 'Undo' }).getAttribute('title')).toBe('Adjustment not counted · keyed late · by Finance Chew');
+    const struck = row.querySelector('.line-through')!;
+    expect([struck.textContent, struck.getAttribute('title')]).toEqual(['+130.00', 'Adjustment not counted: not paid']);
+    expect(screen.getByRole('region', { name: 'Closed months — adjustments' }).querySelector('tfoot')!.textContent).toContain('−50.00');
+    const listed = screen.getByRole('region', { name: 'Marked — not paid here' });
+    expect(cellsOf(within(listed).getByText('HC-SO-2609-051').closest('tr')!)).toEqual(expect.arrayContaining(['Adjustment not counted', 'keyed late', 'Finance Chew', '130.00']));
+    fireEvent.click(within(row).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(unmarkOrder).toHaveBeenCalledWith(KEPT.id));
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Take away "Adjustment not counted"?', body: expect.stringContaining('paid in the first open month again'),
+    }));
+    expect(eventCommissionCsv(current)).toContain('"Closed months — adjustments","1 order · 2026/09","(50.00)"');
+  });
+
+  test('a brand or a salesperson keeps its own rows not counted', () => {
+    const r = open({ monthAdjustments: [MINUS], monthAdjustmentsLeftOut: [{ ...ROW, mark: KEPT }] });
+    expect(forBrand(r, 'ZANOTTI').monthAdjustmentsLeftOut).toHaveLength(1);
+    expect(forBrand(r, 'AKEMI').monthAdjustmentsLeftOut).toEqual([]);
+    expect(forBrand(r, 'ZANOTTI').totals.monthAdjustmentsSen).toBe(-50_00);
+  });
+
+  test('a closed month, as it was closed, has no button', () => {
+    current = open({
+      from: '2026-10-01', to: '2026-10-31', closed: { month: '2026-10', closedAt: '2026-11-02T09:00:00Z', closedBy: 'Finance' },
+      closes: { months: ['2026-09', '2026-10'], openFrom: '2026-11' },
+    });
+    renderTab(<EventCommissionTab />);
+    expect(within(adjRow('HC-SO-2609-051')).queryByRole('button', { name: "Don't count" })).toBeNull();
+  });
+});
+
 describe('round 3 (owner 2026-11-12)', () => {
   const october = () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-10-26T04:00:00Z')); };
 

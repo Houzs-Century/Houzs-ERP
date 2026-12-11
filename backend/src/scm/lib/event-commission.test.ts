@@ -580,7 +580,7 @@ describe('closing a month — 关月 (owner 2026-10-26)', () => {
 
   it('a payment keyed later but dated back into the closed month pays the order in the first open month', () => {
     const now = september([PAID_050, { docNo: 'HC-SO-2609-051', paidAt: '2026-09-28', amountSen: 400_00 }]);
-    const rows = monthAdjustmentsOf([closedSep()], new Map([['2026-09', now]]));
+    const rows = monthAdjustmentsOf([closedSep()], new Map([['2026-09', now]]), []);
     expect(rows).toEqual([{
       month: '2026-09', docNo: 'HC-SO-2609-051', fairId: 2, fairName: SEPF.name, brand: 'ZANOTTI', salesperson: 'Wei Pin', customer: 'Tan',
       ref: 'ZNT0480', soDate: '2026-09-05', status: 'CONFIRMED', ratePct: 13,
@@ -589,21 +589,93 @@ describe('closing a month — 关月 (owner 2026-10-26)', () => {
   });
 
   it('a payment deleted takes the commission back; nothing moved, nothing listed', () => {
-    expect(monthAdjustmentsOf([closedSep()], new Map([['2026-09', september([])]])).map((a) => [a.docNo, a.wasSen, a.nowSen, a.adjustmentSen]))
+    expect(monthAdjustmentsOf([closedSep()], new Map([['2026-09', september([])]]), []).map((a) => [a.docNo, a.wasSen, a.nowSen, a.adjustmentSen]))
       .toEqual([['HC-SO-2609-050', 130_00, 0, -130_00]]);
-    expect(monthAdjustmentsOf([closedSep()], new Map([['2026-09', september([PAID_050])]]))).toEqual([]);
+    expect(monthAdjustmentsOf([closedSep()], new Map([['2026-09', september([PAID_050])]]), [])).toEqual([]);
   });
 
   it('once October has closed carrying a September adjustment, November does not pay it again', () => {
     const now = september([PAID_050, { docNo: 'HC-SO-2609-051', paidAt: '2026-09-28', amountSen: 400_00 }]);
     const octClosed = { month: '2026-10', paid: {}, carried: [{ month: '2026-09', docNo: 'HC-SO-2609-051', sen: 130_00 }] };
-    expect(monthAdjustmentsOf([closedSep(), octClosed], new Map([['2026-09', now], ['2026-10', october()]]))).toEqual([]);
+    expect(monthAdjustmentsOf([closedSep(), octClosed], new Map([['2026-09', now], ['2026-10', october()]]), [])).toEqual([]);
   });
 
   it('the adjustments add to the month they are paid in', () => {
-    const rows = monthAdjustmentsOf([closedSep()], new Map([['2026-09', september([])]]));
+    const rows = monthAdjustmentsOf([closedSep()], new Map([['2026-09', september([])]]), []);
     expect(withMonthAdjustments(october(), rows).totals).toEqual({ payableSen: 0, adjustmentsSen: 0, monthAdjustmentsSen: -130_00, deferredInSen: 0, totalSen: -130_00 });
     expect(october().monthAdjustments).toEqual([]);
+  });
+});
+
+/* Owner 2026-12-11, on Closed months — adjustments: 「我要可以不算」 → 「做」. A row
+   Finance does not count (keep_paid) is not paid, a minus one is not taken back,
+   and the order keeps what the closed months paid it. */
+describe("「不算」 on a closed month's adjustment — kept at what it was paid (owner 2026-12-11)", () => {
+  const SEPF = fair({ id: 2, name: 'SELANGOR [ZANOTTI] BIGHOME @ SUNWAY PYRAMID', brand: 'ZANOTTI', startDate: '2026-09-04', endDate: '2026-09-07' });
+  const sep = (o: Partial<CommissionSo> = {}) => so({ docNo: 'HC-SO-2609-050', projectId: 2, createdAt: '2026-09-05T03:00:00Z', soDate: '2026-09-05', ...o });
+  const september = (payments: CommissionPayment[]) => buildEventCommission({
+    from: '2026-09-01', to: '2026-09-30', fairs: [SEPF], ratePctByBrand: RATES,
+    sos: [sep(), sep({ docNo: 'HC-SO-2609-051', salesperson: 'Wei Pin' })], payments, changes: [], cancels: [],
+  });
+  const october = () => buildEventCommission({ ...OCT, fairs: [], ratePctByBrand: RATES, sos: [], payments: [], changes: [], cancels: [] });
+  const PAID_050 = { docNo: 'HC-SO-2609-050', paidAt: '2026-09-05', amountSen: 400_00 };
+  const LATE_051 = { docNo: 'HC-SO-2609-051', paidAt: '2026-09-28', amountSen: 400_00 };
+  const closedSep = () => ({ month: '2026-09', paid: paidByOrder(september([PAID_050])), carried: [] });
+  const kept = (o: Partial<CommissionMark> = {}): CommissionMark => ({
+    id: 'k1', docNo: 'HC-SO-2609-051', kind: 'keep_paid', month: null, reason: 'keyed late', markedBy: 'Finance', markedAt: '2026-12-11T03:00:00Z', ...o,
+  });
+
+  it('the row is tagged, left out of the total, and listed with what it would have paid', () => {
+    const rows = monthAdjustmentsOf([closedSep()], new Map([['2026-09', september([PAID_050, LATE_051])]]), [kept()]);
+    expect(rows).toMatchObject([{ docNo: 'HC-SO-2609-051', wasSen: 0, nowSen: 130_00, adjustmentSen: 130_00, mark: { id: 'k1', kind: 'keep_paid' } }]);
+    const r = withMonthAdjustments(october(), rows);
+    expect(r.monthAdjustments).toEqual([]);
+    expect(r.monthAdjustmentsLeftOut).toMatchObject([{ docNo: 'HC-SO-2609-051', adjustmentSen: 130_00 }]);
+    expect(r.marked).toMatchObject([{ docNo: 'HC-SO-2609-051', fairName: SEPF.name, salesperson: 'Wei Pin', commissionSen: 130_00, mark: { kind: 'keep_paid' } }]);
+    expect(r.totals).toMatchObject({ monthAdjustmentsSen: 0, totalSen: 0 });
+  });
+
+  it('a minus one is not taken back', () => {
+    const rows = monthAdjustmentsOf([closedSep()], new Map([['2026-09', september([])]]), [kept({ docNo: 'HC-SO-2609-050' })]);
+    const r = withMonthAdjustments(october(), rows);
+    expect(r.monthAdjustmentsLeftOut).toMatchObject([{ docNo: 'HC-SO-2609-050', wasSen: 130_00, nowSen: 0, adjustmentSen: -130_00 }]);
+    expect(r.totals.totalSen).toBe(0);
+  });
+
+  it('what a later month carried left out is settled while its mark stands, and owed again once the mark is gone', () => {
+    const now = new Map([['2026-09', september([PAID_050, LATE_051])], ['2026-10', october()]]);
+    const octClosed = { month: '2026-10', paid: {}, carried: [{ month: '2026-09', docNo: 'HC-SO-2609-051', sen: 130_00, leftOutBy: 'k1' }] };
+    expect(monthAdjustmentsOf([closedSep(), octClosed], now, [kept()])).toEqual([]);
+    expect(monthAdjustmentsOf([closedSep(), octClosed], now, [])).toMatchObject([{ docNo: 'HC-SO-2609-051', wasSen: 0, adjustmentSen: 130_00 }]);
+    expect(monthAdjustmentsOf([closedSep(), octClosed], now, [kept({ id: 'k2' })])).toMatchObject([{ docNo: 'HC-SO-2609-051', adjustmentSen: 130_00, mark: { id: 'k2' } }]);
+  });
+
+  it('in an open month the order earns nothing more; its row there and its left-out row are one marked line', () => {
+    const upsold = buildEventCommission({
+      ...OCT, fairs: [SEPF], ratePctByBrand: RATES,
+      sos: [sep({ docNo: 'HC-SO-2609-051', salesperson: 'Wei Pin', goodsSen: 1_200_00, totalSen: 1_300_00 })], payments: [LATE_051],
+      changes: [change({ docNo: 'HC-SO-2609-051', changedAt: '2026-10-20T02:00:00Z', beforeGoodsSen: 1_000_00, afterGoodsSen: 1_200_00 })], cancels: [],
+    });
+    expect(upsold.totals.totalSen).toBe(26_00);
+    const rows = monthAdjustmentsOf([closedSep()], new Map([['2026-09', september([PAID_050, LATE_051])]]), [kept()]);
+    const r = withMonthAdjustments(withMarks(upsold, [kept()]), rows);
+    expect(r.marked).toMatchObject([{ docNo: 'HC-SO-2609-051', commissionSen: 156_00, mark: { id: 'k1' } }]);
+    expect(r.totals.totalSen).toBe(0);
+  });
+
+  it('"not counted" wins over it, and it wins over "next month": nothing moves on', () => {
+    const own = buildEventCommission({
+      ...OCT, fairs: [fair()], ratePctByBrand: RATES, sos: [so()], payments: [{ docNo: 'HC-SO-2610-001', paidAt: '2026-10-02', amountSen: 500_00 }], changes: [], cancels: [],
+    });
+    const keep = kept({ docNo: 'HC-SO-2610-001' });
+    const defer: CommissionMark = { ...keep, id: 'd1', kind: 'defer', month: '2026-10' };
+    const exclude: CommissionMark = { ...keep, id: 'x1', kind: 'exclude' };
+    expect(withMarks(own, [keep]).marked).toMatchObject([{ docNo: 'HC-SO-2610-001', commissionSen: 140_00, mark: { kind: 'keep_paid' } }]);
+    expect(withMarks(own, [keep, exclude]).marked.map((m) => m.mark.kind)).toEqual(['exclude']);
+    const both = withMarks(own, [defer, keep]);
+    expect(both.marked.map((m) => m.mark.kind)).toEqual(['keep_paid']);
+    expect(deferredInFrom(both, '2026-10')).toEqual([]);
+    expect(both.totals.totalSen).toBe(0);
   });
 });
 
@@ -694,7 +766,7 @@ describe('round 3 (owner 2026-11-12)', () => {
 
   it('marked "not counted" after its month closed: the recalculation drops it and the adjustment takes it back', () => {
     const closed = [{ month: '2026-10', paid: paidByOrder(october()), carried: [] }];
-    const rows = monthAdjustmentsOf(closed, new Map([['2026-10', withMarks(october(), [mark()])]]));
+    const rows = monthAdjustmentsOf(closed, new Map([['2026-10', withMarks(october(), [mark()])]]), []);
     expect(rows).toMatchObject([{ month: '2026-10', docNo: 'HC-SO-2610-001', wasSen: 140_00, nowSen: 0, adjustmentSen: -140_00 }]);
   });
 });
@@ -845,7 +917,7 @@ describe('a price change not counted — 「这次改价不算」 (owner 2026-11
   it('marked after its month closed: the recalculation leaves the change out and the adjustment takes it back', () => {
     const closed = [{ month: '2026-10', paid: paidByOrder(octoberFair([UP])), carried: [] }];
     const now = withMarks(octoberFair(withUncountedChanges([UP], [mark()])), [mark()]);
-    expect(monthAdjustmentsOf(closed, new Map([['2026-10', now]]))).toMatchObject([
+    expect(monthAdjustmentsOf(closed, new Map([['2026-10', now]]), [])).toMatchObject([
       { month: '2026-10', docNo: 'HC-SO-2610-001', wasSen: 168_00, nowSen: 140_00, adjustmentSen: -28_00 },
     ]);
   });
@@ -1015,8 +1087,8 @@ describe("Finance's own lines — an amount typed on an order for a month", () =
     const rows = manualLineRows({ lines: [line()], sos: [oldOrder], fairs: [], ratePctByBrand: RATES, basis: 'so_date' });
     const closedAs = withManualLines(base, rows);
     const closed = [{ month: '2026-10', paid: paidByOrder(closedAs), carried: [] }];
-    expect(monthAdjustmentsOf(closed, new Map([['2026-10', closedAs]]))).toEqual([]);
-    expect(monthAdjustmentsOf(closed, new Map([['2026-10', base]]))).toMatchObject([{ month: '2026-10', docNo: 'HC-SO-009001', wasSen: 104_00, nowSen: 0, adjustmentSen: -104_00 }]);
+    expect(monthAdjustmentsOf(closed, new Map([['2026-10', closedAs]]), [])).toEqual([]);
+    expect(monthAdjustmentsOf(closed, new Map([['2026-10', base]]), [])).toMatchObject([{ month: '2026-10', docNo: 'HC-SO-009001', wasSen: 104_00, nowSen: 0, adjustmentSen: -104_00 }]);
   });
 });
 
@@ -1034,7 +1106,7 @@ describe('closed months — the goods and rate Now is worked on', () => {
   it('an order with 30% paid is worked on its goods at its fair\'s rate; one under 30% on nothing', () => {
     const now = september([PAID]);
     expect([...goodsAndRateOf(now)]).toEqual([['HC-SO-2609-050', { goodsSen: 1_000_00, ratePct: 13 }]]);
-    const rows = monthAdjustmentsOf([{ month: '2026-09', paid: {}, carried: [] }], new Map([['2026-09', now]]));
+    const rows = monthAdjustmentsOf([{ month: '2026-09', paid: {}, carried: [] }], new Map([['2026-09', now]]), []);
     expect(rows.map((a) => [a.docNo, a.goodsSen, a.ratePct, a.nowSen, a.adjustmentSen])).toEqual([['HC-SO-2609-050', 1_000_00, 13, 130_00, 130_00]]);
   });
 
@@ -1062,7 +1134,7 @@ describe('closed months — the goods and rate Now is worked on', () => {
     });
     expect(r.adjustments.map((a) => [a.kind, a.goodsSen, a.commissionSen])).toEqual([['cancelled', 1_000_00, -130_00]]);
     expect(goodsAndRateOf(r).get('HC-SO-2609-050')).toEqual({ goodsSen: -1_000_00, ratePct: 13 });
-    const [row] = monthAdjustmentsOf([{ month: '2026-10', paid: {}, carried: [] }], new Map([['2026-10', r]]));
+    const [row] = monthAdjustmentsOf([{ month: '2026-10', paid: {}, carried: [] }], new Map([['2026-10', r]]), []);
     expect(row).toMatchObject({ docNo: 'HC-SO-2609-050', goodsSen: -1_000_00, ratePct: 13, nowSen: -130_00, adjustmentSen: -130_00 });
     expect(Math.round((row!.goodsSen! * row!.ratePct!) / 100)).toBe(row!.nowSen);
   });
@@ -1088,7 +1160,7 @@ describe('closed months — the goods and rate Now is worked on', () => {
       id: 'm1', docNo: 'HC-SO-2609-050', kind: 'exclude', month: null, reason: 'checking', markedBy: 'Finance', markedAt: '2026-10-01T03:00:00Z',
     }]);
     expect(goodsAndRateOf(marked).size).toBe(0);
-    const [row] = monthAdjustmentsOf([{ month: '2026-09', paid: { 'HC-SO-2609-050': 130_00 }, carried: [] }], new Map([['2026-09', marked]]));
+    const [row] = monthAdjustmentsOf([{ month: '2026-09', paid: { 'HC-SO-2609-050': 130_00 }, carried: [] }], new Map([['2026-09', marked]]), []);
     expect(row).toMatchObject({ docNo: 'HC-SO-2609-050', wasSen: 130_00, nowSen: 0, adjustmentSen: -130_00, ratePct: 13 });
     expect(row!.goodsSen).toBeUndefined();
   });
