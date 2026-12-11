@@ -1,18 +1,18 @@
 import { describe, expect, test, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { RouteSuggestModal, suggestionsByPlate } from './RouteSuggest';
-import type { DocRowVM, LorryRunVM } from './vm';
+import type { FleetDocRow, LorryRun } from './board-data';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 
 const approve = { mutate: vi.fn(), isPending: false };
 const record = { mutate: vi.fn(), isPending: false };
 vi.mock('../../../vendor/scm/lib/trips-queries', () => ({ useApproveStopOrder: () => approve, useRecordRouteDecision: () => record }));
 
-const doc = (soDocNo: string, stopNo: number): DocRowVM => ({
+const doc = (soDocNo: string, stopNo: number): FleetDocRow => ({
   soDocNo, stopNo, rowType: 'so', status: 'scheduled', customer: soDocNo, slotLabel: '9am-6pm', phone: null,
   order: { trip_id: 't1', time_range: '9am-6pm' } as unknown as PlanningOrder,
-} as DocRowVM);
-const run = { trip: { id: 't1', planned_depart_at: null }, plate: 'VQE 9058', driverName: 'D', docs: [doc('FAR', 1), doc('NEAR', 2), doc('MID', 3)] } as unknown as LorryRunVM;
+} as FleetDocRow);
+const run = { trip: { id: 't1', planned_depart_at: null }, plate: 'VQE 9058', driverName: 'D', docs: [doc('FAR', 1), doc('NEAR', 2), doc('MID', 3)] } as unknown as LorryRun;
 const points = new Map([['FAR', { lat: 3, lng: 101.8 }], ['NEAR', { lat: 3, lng: 101.6 }], ['MID', { lat: 3, lng: 101.7 }]]);
 const suggestion = suggestionsByPlate([run], points, () => ({ lat: 3, lng: 101.5 })).get('VQE9058')!;
 

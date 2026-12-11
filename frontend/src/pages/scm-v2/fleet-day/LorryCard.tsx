@@ -3,13 +3,13 @@ import { cn } from '../../../lib/utils';
 import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import { RUN_STATUS_LABEL, progressPct, departureDeltaMin, isDepartLate } from '../../../vendor/scm/lib/fleet-day-cards';
 import type { StopEta } from '../../../vendor/scm/lib/live-eta';
-import { clockMY, actualDepartOf, stopTimes, type LorryRunVM, type DocRowVM } from './vm';
+import { clockMY, actualDepartOf, stopTimes, type LorryRun, type FleetDocRow } from './board-data';
 import {
   FAMILY_STYLE, stopTagOf, stopTitleOf, stopRefLineOf, stopAddressOf, slotPillOf, statusPillOf, circleLookOf,
   stopMetaExtras, type CircleLook, type RowState, type StopLocation,
 } from './stop-row';
 
-function RunStatusPill({ run }: { run: LorryRunVM }) {
+function RunStatusPill({ run }: { run: LorryRun }) {
   const cls =
     run.status === 'COMPLETED' ? 'bg-synced-bg text-synced'
       : run.status === 'ON_THE_WAY' ? 'bg-[#e7eef9] text-[#1f4a8a]'
@@ -68,7 +68,7 @@ function StopTag({ label, bg, fg }: { label: string; bg: string; fg: string }) {
 }
 
 function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDepartAt, liveEta, clock, onOpen }: {
-  d: DocRowVM; no: number | null; selected: boolean; hasRemark: boolean; leg: string | null;
+  d: FleetDocRow; no: number | null; selected: boolean; hasRemark: boolean; leg: string | null;
   location: StopLocation; siteMin: number | null; plannedDepartAt: string | null; liveEta: StopEta | null;
   clock: { now: Date; day: string; today: string }; onOpen: () => void;
 }) {
@@ -131,7 +131,7 @@ export function LorryCard({
   approxRefs, unlocatedRefs, clock, hideDone, onToggleHideDone,
   onFocus, onOpenDoc, onCrew, onRunSheet, onQr, shorterKm, onSuggest,
 }: {
-  run: LorryRunVM;
+  run: LorryRun;
   road: string | null;
   legByRef: ReadonlyMap<string, string>;
   etaByRef: ReadonlyMap<string, StopEta>;
@@ -141,7 +141,7 @@ export function LorryCard({
   clock: { now: Date; day: string; today: string };
   hideDone: boolean;
   onToggleHideDone: () => void;
-  visibleDocs: DocRowVM[];
+  visibleDocs: FleetDocRow[];
   filtersActive: boolean;
   searchActive: boolean;
   actionable: boolean;
@@ -149,7 +149,7 @@ export function LorryCard({
   selectedKey: string | null;
   remarkKeys: Set<string>;
   onFocus: () => void;
-  onOpenDoc: (d: DocRowVM) => void;
+  onOpenDoc: (d: FleetDocRow) => void;
   onCrew: () => void;
   onRunSheet: () => void;
   onQr: () => void;

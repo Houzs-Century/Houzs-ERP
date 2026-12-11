@@ -103,7 +103,7 @@ export function lastMileListSideOf(o: LastMileRow & ToArrangeRow, date: string):
  *  (syncSoDeliveredFromDo counts LOADED — see so-delivered-flips-early-from-loaded-do),
  *  so a lorry's loaded / completed drops would otherwise disappear from its card
  *  mid-run — the owner's "VRH 少了几张" (2026-11-02). A completed drop stays
- *  visible, its DO status driving done-vs-active in docRowVM, exactly as a
+ *  visible, its DO status driving done-vs-active in toFleetDocRow, exactly as a
  *  delivered SO on a live trip stays via lastMileSideOf. Still bounded to the
  *  picked day (toArrangeDateOf), so past-day delivered drops do not pile up.
  *  (lastMileSideOf stays trip-only, so map focus / crew / stop-status still see

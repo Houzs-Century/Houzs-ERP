@@ -1,5 +1,5 @@
 import { useRouteDecisions, type RouteDecision } from '../../../vendor/scm/lib/trips-queries';
-import { clockMY } from './vm';
+import { clockMY } from './board-data';
 
 /** "SO-2, SO-1, SO-3": the stops in the order decided, moved ones marked. PURE. */
 export function orderText(d: Pick<RouteDecision, 'before_order' | 'after_order'>): string {

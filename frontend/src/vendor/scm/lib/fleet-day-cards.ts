@@ -79,6 +79,12 @@ export function slotLabelOf(timeRange: string | null | undefined): string {
  *  11AM") is handled — slotMinutes' start-of-token parser misses that prefix and
  *  returns a null start, which would wrongly sink a timed drop to the bottom. */
 export function slotSortKey(timeRange: string | null | undefined): number {
+  return slotStartMinutes(timeRange) ?? Number.MAX_SAFE_INTEGER;
+}
+
+/** When the delivery slot starts, in minutes after midnight: the window's first clock time, 0 for a bare AM, 12:00 for a
+ *  bare PM, null when no time can be read ("call first", empty). PURE. */
+export function slotStartMinutes(timeRange: string | null | undefined): number | null {
   if (timeRange && timeRange.trim()) {
     const s = timeRange.toLowerCase();
     const hint = (/(am|pm)/.exec(s)?.[1] as 'am' | 'pm' | undefined) ?? null;
@@ -87,15 +93,15 @@ export function slotSortKey(timeRange: string | null | undefined): number {
     if (start != null) return start;
   }
   const kind = slotKindOf(timeRange);
-  return kind === 'AM' ? 0 : kind === 'PM' ? PM_START : Number.MAX_SAFE_INTEGER;
+  return kind === 'AM' ? 0 : kind === 'PM' ? PM_START : null;
 }
 
 /** A window that ends before it starts ("11.30PM TO 1.30PM", a typo for 11.30AM):
  *  the card asks the office to check it, because the run sorts that stop last. PURE. */
 export function windowLooksWrong(timeRange: string | null | undefined): boolean {
-  const start = slotSortKey(timeRange);
+  const start = slotStartMinutes(timeRange);
   const end = windowEndMinutes(timeRange);
-  return end != null && start !== Number.MAX_SAFE_INTEGER && start > end;
+  return end != null && start != null && start > end;
 }
 
 /** Condense a slot label for the day-map legend (owner 2026-11-04 — the per-stop

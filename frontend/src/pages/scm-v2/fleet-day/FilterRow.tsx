@@ -4,7 +4,7 @@ import { FilterPills } from '../../../components/FilterPills';
 import { SearchInput } from '../../../components/Button';
 import {
   type FleetFilters, type StatusFilter, type SlotFilter, filtersActive, EMPTY_FILTERS,
-} from './vm';
+} from './board-data';
 
 const STATUS_OPTS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'ALL', label: 'All statuses' },

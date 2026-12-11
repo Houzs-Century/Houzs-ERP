@@ -1,17 +1,17 @@
 import { describe, expect, test } from 'vitest';
 import { compareRows, customerDrafts, suggestionsByPlate } from './RouteSuggest';
-import type { DocRowVM, LorryRunVM } from './vm';
+import type { FleetDocRow, LorryRun } from './board-data';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 
-const doc = (soDocNo: string, stopNo: number, over: Partial<DocRowVM> = {}): DocRowVM => ({
+const doc = (soDocNo: string, stopNo: number, over: Partial<FleetDocRow> = {}): FleetDocRow => ({
   soDocNo, stopNo, rowType: 'so', status: 'scheduled', customer: soDocNo, slotLabel: '9am-6pm',
   order: { trip_id: 't1', time_range: '9am-6pm' } as unknown as PlanningOrder,
   ...over,
-} as DocRowVM);
+} as FleetDocRow);
 
-const run = (docs: DocRowVM[]): LorryRunVM => ({
+const run = (docs: FleetDocRow[]): LorryRun => ({
   trip: { id: 't1', planned_depart_at: '2026-12-08T00:30:00Z' }, plate: 'VQE 9058', docs,
-} as unknown as LorryRunVM);
+} as unknown as LorryRun);
 
 const points = new Map([['FAR', { lat: 3, lng: 101.8 }], ['NEAR', { lat: 3, lng: 101.6 }], ['MID', { lat: 3, lng: 101.7 }]]);
 const home = () => ({ lat: 3, lng: 101.5 });

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { LorryCard, StopNo } from './LorryCard';
-import { buildLorryRoutes, type DocRowVM, type LorryRunVM } from './vm';
+import { buildLorryRoutes, type FleetDocRow, type LorryRun } from './board-data';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 
 const order = (over: Partial<PlanningOrder> = {}): PlanningOrder => ({
@@ -10,7 +10,7 @@ const order = (over: Partial<PlanningOrder> = {}): PlanningOrder => ({
   delivery_orders: [], ...over,
 } as unknown as PlanningOrder);
 
-const doc = (over: Partial<DocRowVM>): DocRowVM => ({
+const doc = (over: Partial<FleetDocRow>): FleetDocRow => ({
   key: `so:${over.soDocNo ?? 'X'}`,
   order: order(),
   rowType: 'so', jobLabel: null, codeLine: `${over.soDocNo ?? 'HC-SO-1'} · HC-DO-1 · pg01`,
@@ -23,8 +23,8 @@ const doc = (over: Partial<DocRowVM>): DocRowVM => ({
   ...over,
 });
 
-const run: LorryRunVM = {
-  trip: { id: 't1', trip_no: 'TRIP-1' } as LorryRunVM['trip'],
+const run: LorryRun = {
+  trip: { id: 't1', trip_no: 'TRIP-1' } as LorryRun['trip'],
   lorryId: 'l1', isInternal: true,
   plate: 'VQE9058', tripNo: 'TRIP-1', color: '#2563eb',
   driverName: 'Shamsul', driverIc: '900101-10-1', driverPhone: '019-9',
@@ -160,7 +160,7 @@ describe('the number circle', () => {
   });
 
   test('every job type is numbered by its place in the run, matching the map', () => {
-    const jobRun: LorryRunVM = {
+    const jobRun: LorryRun = {
       ...run,
       docs: [
         doc({ soDocNo: 'HC-SO-010458', stopNo: 1 }),

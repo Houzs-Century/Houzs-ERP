@@ -6,7 +6,7 @@
 //
 // PHASE 1 is frontend-only: everything derives from the two feeds we already
 // have (GET /trips/day for the runs, the shared delivery-planning feed for the
-// drops) folded by fleet-day/vm + fleet-day-model. Planned-departure, the
+// drops) folded by fleet-day/board-data + fleet-day-model. Planned-departure, the
 // remarks thread, change-lorry and the history feed are later phases (their UI
 // here is a labelled placeholder). The page keeps the scm.transportation.last_mile
 // gate (applied on the route) and the real Google-Maps panel.
@@ -51,9 +51,9 @@ import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
 import { dayStatsFrom } from '../../vendor/scm/lib/fleet-day-cards';
 import {
-  docRowVM, buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, noTripLorryColors, platekey, stopArrivals,
-  type FleetFilters, type DocRowVM, type LorryRunVM,
-} from './fleet-day/vm';
+  toFleetDocRow, buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, noTripLorryColors, platekey, stopArrivals,
+  type FleetFilters, type FleetDocRow, type LorryRun,
+} from './fleet-day/board-data';
 import { FleetDayStats } from './fleet-day/Stats';
 import { FleetDayFilterRow } from './fleet-day/FilterRow';
 import { LorryCard } from './fleet-day/LorryCard';
@@ -94,9 +94,9 @@ export function FleetDay() {
   };
 
   const [filters, setFilters] = useState<FleetFilters>(EMPTY_FILTERS);
-  const [selected, setSelected] = useState<DocRowVM | null>(null);
-  const [crewRun, setCrewRun] = useState<LorryRunVM | null>(null);
-  const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRunVM; suggestion: PlateSuggestion } | null>(null);
+  const [selected, setSelected] = useState<FleetDocRow | null>(null);
+  const [crewRun, setCrewRun] = useState<LorryRun | null>(null);
+  const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRun; suggestion: PlateSuggestion } | null>(null);
   const [mapOpen, setMapOpen] = useMapPanelOpen('last-mile');
   const [hideDone, setHideDone] = useLocalStorage<boolean>('fleet-day.hide-done.v1', false, undefined, (v) => v === true);
   const [mapZone, setMapZone] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
@@ -147,7 +147,7 @@ export function FleetDay() {
     date, new Date(),
   ), [lorryRows, progressMap, date]);
   const dayDocs = useMemo(
-    () => lorryRows.map((o) => { const j = jobRefOf(o); return docRowVM(o, statusByRef.get(o.so_doc_no) ?? 'scheduled', clock, j ? progressMap.get(jobKey(j)) ?? null : null); }),
+    () => lorryRows.map((o) => { const j = jobRefOf(o); return toFleetDocRow(o, statusByRef.get(o.so_doc_no) ?? 'scheduled', clock, j ? progressMap.get(jobKey(j)) ?? null : null); }),
     [lorryRows, statusByRef, clock, progressMap],
   );
   const driversById = useMemo(() => new Map(drivers.map((d) => [d.id, d])), [drivers]);
@@ -157,16 +157,16 @@ export function FleetDay() {
     [trips, dayDocs, lorries, driversById, colors],
   );
   const runByTripId = useMemo(() => {
-    const m = new Map<string, LorryRunVM>();
+    const m = new Map<string, LorryRun>();
     for (const r of runs) if (r.trip) m.set(r.trip.id, r);
     return m;
   }, [runs]);
   const runByPlate = useMemo(() => {
-    const m = new Map<string, LorryRunVM>();
+    const m = new Map<string, LorryRun>();
     for (const r of runs) m.set(platekey(r.plate), r);
     return m;
   }, [runs]);
-  const runForDoc = useCallback((d: DocRowVM): LorryRunVM | null => {
+  const runForDoc = useCallback((d: FleetDocRow): LorryRun | null => {
     if (d.order.trip_id) { const r = runByTripId.get(d.order.trip_id); if (r) return r; }
     const p = d.order.crew?.lorry_plate;
     return p ? runByPlate.get(platekey(p)) ?? null : null;
@@ -184,7 +184,7 @@ export function FleetDay() {
 
   const filteredDocs = useMemo(() => applyFilters(dayDocs, filters), [dayDocs, filters]);
   const filteredByCard = useMemo(() => {
-    const m = new Map<string, DocRowVM[]>();
+    const m = new Map<string, FleetDocRow[]>();
     for (const d of filteredDocs) {
       const r = runForDoc(d); if (!r) continue;
       const k = platekey(r.plate);
@@ -385,7 +385,7 @@ export function FleetDay() {
   // carries drops — owner rule 2026-11-01).
   const inHouseRuns = visibleRuns.filter((r) => r.isInternal);
   const outsourcedRuns = visibleRuns.filter((r) => !r.isInternal);
-  const renderCard = (r: LorryRunVM) => (
+  const renderCard = (r: LorryRun) => (
     <LorryCard
       key={r.trip?.id ?? `lorry:${platekey(r.plate)}`}
       run={r}
