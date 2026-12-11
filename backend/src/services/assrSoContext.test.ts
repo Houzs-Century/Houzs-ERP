@@ -4,7 +4,14 @@ import { fetchScmSoContext } from "./assrSoContext";
 
 const envWith = (row: Record<string, unknown> | null) =>
   ({
-    DB: { prepare: () => ({ bind: () => ({ first: async () => row }) }) },
+    DB: {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          first: async () =>
+            row && Object.fromEntries(Object.entries(row).filter(([k]) => new RegExp(`\\b${k}\\b`).test(sql))),
+        }),
+      }),
+    },
   }) as unknown as Env;
 
 const soRow = (ref: string | null, customer_so_no: string | null) => ({
