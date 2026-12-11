@@ -70,6 +70,8 @@ import { ACTUAL_STYLE, ARROW_MIN_ZOOM, BACK_STYLE, LORRY_SHAPE, PLAN_STYLE, ROUT
 import { LorryMapCard, NearPoint } from './LastMileMapCards';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
+import { pathKey, routeSegments, segmentPaths, type RouteSegments } from '../../vendor/scm/lib/route-segments';
+import { useRoadPaths } from '../../vendor/scm/lib/lorry-routes-queries';
 
 const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
@@ -129,6 +131,7 @@ type OverlayProps = {
   onHoverVehicle: (key: string | null) => void;
   actualPathByRoute: ReadonlyMap<string, MapLatLng[]> | null;
   doneStatusByRef: Map<string, StopStatus> | null;
+  deliveredAtByRef: ReadonlyMap<string, string> | null;
 };
 
 function lineOptions(color: string, style: LineStyle, arrows: boolean): google.maps.PolylineOptions {
@@ -168,9 +171,28 @@ function LineKey({ driven }: { driven: boolean }) {
 function PanelOverlay({
   pins, routes, depot, focus, selectedRef, emphasisRouteId, regionKey, viewKey, fitRefs,
   onPinClick, onRouteClick, onHoverRef, onMapTypeChange, statusByRef, ringStops, zoomBands, vehicles, onVehicleClick,
-  onHoverRoute, onHoverVehicle, actualPathByRoute, doneStatusByRef, hoverRouteId,
+  onHoverRoute, onHoverVehicle, actualPathByRoute, doneStatusByRef, deliveredAtByRef, hoverRouteId,
 }: OverlayProps) {
   const map = useMap();
+  const segsByRoute = useMemo(() => {
+    const out = new Map<string, RouteSegments>();
+    for (const r of routes) {
+      if (r.roadPath === undefined) continue;
+      const stops = r.stops.map((st) => {
+        const refs = st.spotRefs ?? [st.ref];
+        const times = refs.flatMap((x) => { const t = deliveredAtByRef?.get(x); return t ? [t] : []; }).sort();
+        return { lat: st.lat, lng: st.lng, order: st.order, done: refs.every((x) => doneStatusByRef?.get(x) === 'done'), doneAt: times.at(-1) ?? null };
+      });
+      out.set(r.id, routeSegments(r.depot, stops, (actualPathByRoute?.get(r.id)?.length ?? 0) >= 2));
+    }
+    return out;
+  }, [routes, doneStatusByRef, deliveredAtByRef, actualPathByRoute]);
+  const pathRequests = useMemo(() => {
+    const byKey = new Map<string, { key: string; points: MapLatLng[] }>();
+    for (const sg of segsByRoute.values()) for (const pts of [sg.driven, sg.toGo, sg.back]) if (pts) byKey.set(pathKey(pts), { key: pathKey(pts), points: pts });
+    return [...byKey.values()];
+  }, [segsByRoute]);
+  const roads = useRoadPaths(pathRequests);
   const objectsRef = useRef<Array<{ setMap: (m: google.maps.Map | null) => void }>>([]);
   const listenersRef = useRef<google.maps.MapsEventListener[]>([]);
   const linesRef = useRef<Array<{ routeId: string; line: google.maps.Polyline; color: string; base: LineStyle; style: LineStyle; arrows: boolean; z: number }>>([]);
@@ -375,7 +397,8 @@ function PanelOverlay({
         const actual = actualPathByRoute?.get(route.id) ?? null;
         const done = route.stops.map((st) => ({ lat: st.lat, lng: st.lng, order: st.order, done: (st.spotRefs ?? [st.ref]).every((r) => doneStatusByRef?.get(r) === 'done') }));
         const styleOf = { driven: { style: ACTUAL_STYLE, z: 110 }, toGo: { style: PLAN_STYLE, z: 100 }, back: { style: BACK_STYLE, z: 90 } } as const;
-        const lines = routeLines(planPathOf(route.roadPath, path), done, actual).map((l) => ({ path: l.path, ...styleOf[l.kind] }));
+        const segs = segsByRoute.get(route.id);
+        const lines = (segs ? segmentPaths(segs, actual, roads) : routeLines(planPathOf(route.roadPath, path), done, actual)).map((l) => ({ path: l.path, ...styleOf[l.kind] }));
         const arrowsOn = (st: LineStyle) => !dimmed && st !== BACK_STYLE && zoomBucket >= ARROW_MIN_ZOOM;
         for (const ln of lines) {
           const line = new google.maps.Polyline({
@@ -503,7 +526,7 @@ function PanelOverlay({
       objectsRef.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- routes and pins redraw through fitSig and roadSig; the arrays are new every render
-  }, [map, fitSig, roadSig, selectedRef, zoomBucket, zoomBands, emphasisRouteId, statusByRef, doneStatusByRef]);
+  }, [map, fitSig, roadSig, selectedRef, zoomBucket, zoomBands, emphasisRouteId, statusByRef, doneStatusByRef, segsByRoute, roads]);
 
   useEffect(() => {
     if (typeof google === 'undefined') return;
@@ -844,6 +867,7 @@ export function DeliveryMapPanel({
                 onHoverVehicle={setHoverVehicleKey}
                 actualPathByRoute={actualPathByRoute}
                 doneStatusByRef={statusByRef}
+                deliveredAtByRef={deliveredAtByRef}
               />
               {trafficToggle && traffic && <TrafficOverlay />}
               {card && cardAt && (

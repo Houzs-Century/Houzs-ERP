@@ -24,6 +24,31 @@ export function roadRouteUrl(home: Point, stops: readonly Point[], apiKey: strin
   return `${DIRECTIONS}?${parts.join('&')}`;
 }
 
+/** The Directions request for a path through `points` in order: first is the start, last the end. PURE. */
+export function roadPathUrl(points: readonly Point[], apiKey: string): string {
+  const mid = points.slice(1, -1);
+  const parts = [`origin=${at(points[0]!)}`, `destination=${at(points[points.length - 1]!)}`, 'region=my', `key=${apiKey}`];
+  if (mid.length) parts.splice(2, 0, `waypoints=${mid.map((s) => encodeURIComponent(at(s))).join('|')}`);
+  return `${DIRECTIONS}?${parts.join('&')}`;
+}
+
+/** The edge-cache key of a path: its points rounded to about 1 m. PURE. */
+export const pathKey = (points: readonly Point[]): string => points.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|');
+
+/** A path through `points` in order by road (owner 2026-12-11: every line on the Day map follows the roads). */
+export async function roadPath(env: { GOOGLE_MAPS_API_KEY?: string }, points: readonly Point[]): Promise<RoadRoute> {
+  if (!env.GOOGLE_MAPS_API_KEY) return { ok: false, reason: 'Google Maps is not set up' };
+  if (points.length < 2) return { ok: false, reason: 'fewer than 2 points' };
+  if (points.length > MAX_STOPS + 2) return { ok: false, reason: `more than ${MAX_STOPS + 2} points` };
+  try {
+    const res = await fetch(roadPathUrl(points, env.GOOGLE_MAPS_API_KEY), { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return { ok: false, reason: `Directions HTTP ${res.status}` };
+    return parseRoadRoute((await res.json()) as Body);
+  } catch (e) {
+    return { ok: false, reason: `routing failed: ${String((e as Error).message).slice(0, 120)}` };
+  }
+}
+
 type Body = { status?: string; routes?: Array<{ legs?: Array<{ distance?: { value?: number }; duration?: { value?: number } }>; overview_polyline?: { points?: string } }> };
 
 /** Add up every leg, the drive home included. PURE. */
