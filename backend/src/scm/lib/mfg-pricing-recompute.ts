@@ -104,6 +104,7 @@ export type ProductRowLite = {
   base_price_sen:     number | null;
   price1_sen:         number | null;
   cost_price_sen:     number | null;
+  cost_pct_bp?:       number | null;
   seat_height_prices: MfgSeatHeightPrice[] | null;
   base_model:         string | null;
   sell_price_sen:     number | null;
@@ -562,7 +563,7 @@ export async function loadProductByCode(sb: any, code: string, companyId: number
   if (!code) return null;
   let q = sb
     .from('mfg_products')
-    .select('code, category, base_price_sen, price1_sen, cost_price_sen, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts')
+    .select('code, category, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts')
     .eq('code', code);
   if (companyId != null) q = q.eq('company_id', companyId);
   const { data, error } = await q.maybeSingle();
@@ -581,7 +582,7 @@ export async function loadProductsByCodes(sb: any, codes: Array<string | null | 
   if (uniq.length === 0) return new Map();
   let q = sb
     .from('mfg_products')
-    .select('code, category, base_price_sen, price1_sen, cost_price_sen, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts');
+    .select('code, category, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts');
   /* postgrest-js `.in()` quotes reserved chars but never ESCAPES, so a code
      carrying a `"` (inch mark) or `\` closes the in-list early and every code
      after it in the batch silently reads as absent (docs/bugs/0780, and the

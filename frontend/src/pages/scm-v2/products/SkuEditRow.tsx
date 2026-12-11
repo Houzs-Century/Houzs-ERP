@@ -4,6 +4,7 @@ import { fmtSen } from '@2990s/shared';
 import { mfgCategoryLabel, type MfgProductRow, type SeatHeightPrice, type SofaPriceTier } from '../../../vendor/scm/lib/mfg-products-queries';
 import styles from '../Products.module.css';
 import { modelLabelOf } from './modelLabel';
+import { fmtCostPct, parseCostPct } from '../../../vendor/scm/lib/cost-pct';
 
 type Tier = SofaPriceTier;
 
@@ -52,6 +53,7 @@ export type ProductEditPatch = {
   seatHeightPrices?: SeatHeightPrice[];
   basePriceSen?: number | null;
   price1Sen?: number | null;
+  costPctBp?: number | null;
 };
 
 const seatKey = (arr: SeatHeightPrice[] | null | undefined): string =>
@@ -66,12 +68,18 @@ export function stageRowEdit(
   change: ProductEditPatch,
 ): Record<string, ProductEditPatch> {
   const next: ProductEditPatch = { ...prev[id], ...change };
+  /* A product costs a fixed amount or a % of what it sells for, never both
+     (owner 2026-12-10): a % clears Price 2 and Price 1 in the same save, a price
+     clears the %. Staged, so the row shows it before Save. */
+  if (change.costPctBp != null) { next.basePriceSen = null; next.price1Sen = null; }
+  if ((change.basePriceSen ?? 0) > 0 || (change.price1Sen ?? 0) > 0) next.costPctBp = null;
   if (row) {
     if (next.code !== undefined && next.code === row.code) delete next.code;
     if (next.name !== undefined && next.name === row.name) delete next.name;
     if ('branding' in next && (next.branding ?? null) === (row.branding ?? null)) delete next.branding;
     if ('basePriceSen' in next && (next.basePriceSen ?? null) === row.base_price_sen) delete next.basePriceSen;
     if ('price1Sen' in next && (next.price1Sen ?? null) === row.price1_sen) delete next.price1Sen;
+    if ('costPctBp' in next && (next.costPctBp ?? null) === (row.cost_pct_bp ?? null)) delete next.costPctBp;
     if (next.seatHeightPrices && seatKey(next.seatHeightPrices) === seatKey(row.seat_height_prices)) delete next.seatHeightPrices;
   }
   const out = { ...prev };
@@ -136,6 +144,8 @@ export const ProductRow = memo(({
   const seatArr = patch?.seatHeightPrices ?? row.seat_height_prices ?? [];
   const baseSen = patch && 'basePriceSen' in patch ? patch.basePriceSen ?? null : row.base_price_sen;
   const p1Sen = patch && 'price1Sen' in patch ? patch.price1Sen ?? null : row.price1_sen;
+  const pctBp = patch && 'costPctBp' in patch ? patch.costPctBp ?? null : row.cost_pct_bp ?? null;
+  const isSofaRow = String(row.category).toUpperCase() === 'SOFA';
   const brandingVal = patch && 'branding' in patch ? patch.branding ?? '' : row.branding ?? '';
   /* The code and description cells show the STAGED text once a change is
      staged. They showed the stored text, so a typed description snapped back to
@@ -289,6 +299,7 @@ export const ProductRow = memo(({
           <td className={baseSen ? styles.price : styles.priceEmpty}>
             {editMode ? (
               <PriceInput
+                key={`base-${baseSen ?? ''}`}
                 valueSen={baseSen}
                 onCommit={(v) => onStage(row.id, { basePriceSen: v })}
               />
@@ -299,11 +310,24 @@ export const ProductRow = memo(({
           <td className={p1Sen ? styles.price : styles.priceEmpty}>
             {editMode ? (
               <PriceInput
+                key={`p1-${p1Sen ?? ''}`}
                 valueSen={p1Sen}
                 onCommit={(v) => onStage(row.id, { price1Sen: v })}
               />
             ) : (
               fmtRm(row.price1_sen)
+            )}
+          </td>
+          <td className={pctBp ? styles.price : styles.priceEmpty}>
+            {editMode && !isSofaRow ? (
+              <CostPctInput
+                key={`pct-${pctBp ?? ''}`}
+                valueBp={pctBp}
+                ariaLabel={`Cost % for ${row.code}`}
+                onCommit={(v) => onStage(row.id, { costPctBp: v })}
+              />
+            ) : (
+              fmtCostPct(row.cost_pct_bp)
             )}
           </td>
         </>
@@ -365,6 +389,48 @@ const BrandingInput = ({
         </option>
       ))}
     </select>
+  );
+};
+
+const CostPctInput = ({
+  valueBp,
+  onCommit,
+  ariaLabel,
+}: {
+  valueBp: number | null;
+  onCommit: (v: number | null) => void;
+  ariaLabel: string;
+}) => {
+  const shown = valueBp == null ? '' : fmtCostPct(valueBp).replace(/%$/, '');
+  const [local, setLocal] = useState<string>(shown);
+  const commit = () => {
+    const bp = parseCostPct(local);
+    if (bp === undefined) { setLocal(shown); return; }
+    if (bp !== valueBp) onCommit(bp);
+  };
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      aria-label={ariaLabel}
+      title="Cost as a % of the selling amount. Setting a % clears Price 2 and Price 1."
+      value={local}
+      placeholder="%"
+      onChange={(e) => setLocal(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+      style={{
+        width: 64,
+        textAlign: 'right',
+        fontFamily: 'var(--font-mono)',
+        fontSize: 'var(--fs-13)',
+        background: 'var(--hz-c-surface-2)',
+        border: '1px solid var(--hz-c-primary)',
+        borderRadius: 'var(--radius-sm)',
+        padding: '3px 6px',
+        outline: 'none',
+      }}
+    />
   );
 };
 

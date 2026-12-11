@@ -24,6 +24,7 @@ import type { FormSchema } from "./MobileModuleForm";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { warehouseLabel } from "../vendor/scm/lib/warehouse-label";
 import { mfgCategoryLabel } from "../vendor/scm/lib/product-categories-store";
+import { fmtCostPct } from "../vendor/scm/lib/cost-pct";
 import { supplierEmailList } from "../vendor/shared/supplier-emails";
 import { byStr } from "./mobile-list-compare";
 import "./mobile.css";
@@ -1494,6 +1495,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       [(r) => pick(r, "code", "sku") ?? "—", "SKU"],
       [(r) => mfgCategoryLabel(pick(r, "category")) || "—", "Category"],
       [(r) => rmField(pick(r, "basePriceSen", "base_price_sen")), "Base Price"],
+      [(r) => fmtCostPct(pick(r, "costPctBp", "cost_pct_bp")), "Cost %"],
       [(r) => rmField(pick(r, "sellPriceSen", "sell_price_sen")), "Selling Price"],
       [(r) => rmField(pick(r, "costPriceSen", "cost_price_sen")), "Cost Price", "cost"],
       [(r) => humanize(pick(r, "status")) || "—", "Status"],

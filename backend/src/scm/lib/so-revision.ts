@@ -59,7 +59,8 @@ import {
 import { activeCompanyId, isMirroredDocNo, houzsOwns2990 } from './companyScope';
 import { scopeToCompanyIdOrOpen } from './companyScope';
 import { mytDateOf, todayMyt } from './my-time';
-import { lineEditCostKind, qtyChangeLineCostSen } from './so-line-cost-edit';
+import { lineEditCostKind, qtyChangeLineCostSen, sidelessCode } from './so-line-cost-edit';
+import { isCostPctBp, lineCostAtPctSen, loadProductCostPctBp, pctAfterLineEdit, productCostPctBp, unitCostAtPctSen } from './so-line-cost-pct';
 import { amendmentSubmissionKey, closeChangeWindow, isLaterChange, openChangeWindow, type ChangeWindow, type OrderDays } from './so-product-change-record';
 import { costChangedSofaSets, sofaModelOf } from './so-set-change-cost';
 import { dateOrNull } from './date-coerce';
@@ -458,16 +459,18 @@ export async function applySoAmendment(
          only unique per company. */
       let prodName: string | null = null;
       let prodCategory: string | null = null;
+      let prodCostPctBp: number | null = null;
       {
-        let q = sb.from('mfg_products').select('code, name, category').eq('code', itemCode);
+        let q = sb.from('mfg_products').select('code, name, category, cost_pct_bp, base_price_sen, price1_sen, cost_price_sen').eq('code', itemCode);
         if (soCompanyId != null) q = q.eq('company_id', soCompanyId);
         const { data: prodRows } = await q.limit(1);
         if (!prodRows || prodRows.length === 0) {
           throw new Error(`applySoAmendment: ADD line item code is not in the product catalog: ${itemCode}`);
         }
-        const prod = prodRows[0] as { name?: string | null; category?: string | null };
+        const prod = prodRows[0] as { name?: string | null; category: string | null; cost_pct_bp?: number | null; base_price_sen: number | null; price1_sen: number | null; cost_price_sen: number | null };
         prodName = (prod.name ?? '').trim() || null;
         prodCategory = (prod.category ?? '').trim() || null;
+        prodCostPctBp = productCostPctBp(prod);
       }
       const variants = (diff.new_variants ?? null) as Record<string, unknown> | null;
       /* ITEM GROUP — the CATALOG's category first (SKU wins, docs/bugs/0514), then
@@ -495,8 +498,8 @@ export async function applySoAmendment(
 
       const unit = rec.unit_price_sen;
       const lineTotal = qty * unit;
-      const unitCost = rec.unit_cost_sen;
-      const lineCost = unitCost * qty;
+      const unitCost = prodCostPctBp != null ? unitCostAtPctSen(lineTotal, qty, prodCostPctBp) : rec.unit_cost_sen;
+      const lineCost = prodCostPctBp != null ? lineCostAtPctSen(lineTotal, prodCostPctBp) : unitCost * qty;
 
       /* The warehouse follows the SO (owner 2026-07-31): "我们的 item 都不会有仓库,
          还是跟着 SO 的". This insert used to omit warehouse_id, so an amendment
@@ -545,6 +548,7 @@ export async function applySoAmendment(
         unit_cost_sen:        unitCost,
         line_cost_sen:        lineCost,
         line_margin_sen:      lineTotal - lineCost,
+        cost_pct_bp:          prodCostPctBp,
         divan_price_sen:        rec.divan_price_sen,
         leg_price_sen:          rec.leg_price_sen,
         special_order_price_sen: rec.special_order_sen,
@@ -627,7 +631,18 @@ export async function applySoAmendment(
     let unitCost = rec.unit_cost_sen;
     let lineCost = unitCost * qty;
     let lineCostDay: string | null = null;
-    if (ruleTwo) {
+    const linePctBp = isCostPctBp(row.cost_pct_bp) ? row.cost_pct_bp : null;
+    const lineHadCost = Math.round(Number(row.unit_cost_sen) || 0) > 0;
+    const productMoved = sidelessCode(String(row.item_code ?? '')) !== sidelessCode(itemCode);
+    const costPctBp = pctAfterLineEdit({
+      linePctBp, codeBefore: String(row.item_code ?? ''), codeAfter: itemCode, lineHasCost: lineHadCost,
+      productPctBp: productMoved || (linePctBp == null && !lineHadCost) ? await loadProductCostPctBp(sb, itemCode, soCompanyId) : null,
+    });
+    if (costPctBp != null) {
+      lineCost = lineCostAtPctSen(lineTotal, costPctBp);
+      unitCost = Math.round(lineCost / Math.max(1, qty));
+      if (ruleTwo && productMoved) lineCostDay = changeDay;
+    } else if (ruleTwo) {
       const prevUnitCost = Math.max(0, Math.round(Number(row.unit_cost_sen) || 0));
       const prevQty = Math.max(1, Number(row.qty) || 1);
       const shape = lineEditCostKind(
@@ -702,6 +717,7 @@ export async function applySoAmendment(
       unit_cost_sen:         unitCost,
       line_cost_sen:         lineCost,
       line_margin_sen:       lineTotal - lineCost,
+      cost_pct_bp:           costPctBp,
       ...(lineCostDay ? { cost_day: lineCostDay } : {}),
       divan_price_sen:         rec.divan_price_sen,
       leg_price_sen:           rec.leg_price_sen,
