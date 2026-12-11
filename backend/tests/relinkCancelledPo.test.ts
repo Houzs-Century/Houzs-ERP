@@ -133,4 +133,13 @@ describe('relinkOpenPoOfCancelledLines', () => {
     expect(sb.tables.purchase_order_item_allocations[0]!.so_item_id).toBe('next-1');
     expect(poi.so_item_id).toBeNull();
   });
+
+  test('two orders cancelled at the same time never leave two POs on one line', async () => {
+    const sb = world();
+    sb.tables.purchase_order_items.push({ ...sb.tables.purchase_order_items[0]!, id: 'poi-2', so_item_id: 'dead-2', po: { id: 'po-2', po_number: 'HC-PO-2', status: 'SUBMITTED', purchase_location_id: 'W1' } });
+    sb.tables.mfg_sales_order_items.push({ ...sb.tables.mfg_sales_order_items[0]!, id: 'dead-2', doc_no: 'SO-DEAD2' });
+    await Promise.all([relinkOpenPoOfCancelledLines(sb, 1, ['dead-1'], null), relinkOpenPoOfCancelledLines(sb, 1, ['dead-2'], null)]);
+    expect(sb.tables.purchase_order_items.filter((r) => r.so_item_id === 'next-1').length).toBeLessThanOrEqual(1);
+    expect(sb.tables.entity_audit_log.length).toBe(sb.tables.purchase_order_items.filter((r) => r.so_item_id === 'next-1').length);
+  });
 });
