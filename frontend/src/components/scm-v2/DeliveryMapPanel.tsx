@@ -51,7 +51,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { APIProvider, Map as GoogleMap, useMap } from '@vis.gl/react-google-maps';
-import { X, MapPin as MapPinIcon, ChevronDown } from 'lucide-react';
+import { X, MapPin as MapPinIcon, ChevronDown, Maximize2, Minimize2 } from 'lucide-react';
 import { fmtSen, fmtTime } from '../../../../shared/src/vendor/shared/format';
 import {
   clusterPins,
@@ -634,6 +634,14 @@ export function DeliveryMapPanel({
      the windows are secondary — a compact span shows on the row, per-stop times
      open on demand). */
   const [expandedRoutes, setExpandedRoutes] = useState<Set<string>>(() => new Set());
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [full]);
+  const shownMapHeight: number | string = full ? 'max(440px, calc(100vh - 300px))' : mapHeight;
   const toggleRouteExpanded = (id: string) =>
     setExpandedRoutes((prev) => {
       const next = new Set(prev);
@@ -685,7 +693,12 @@ export function DeliveryMapPanel({
       : { lat: 3.139, lng: 101.6869 };
 
   return (
-    <aside className={['min-w-0 rounded-md border border-border bg-surface lg:sticky lg:top-4 lg:self-start lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto', className].filter(Boolean).join(' ')}>
+    <aside
+      data-full={full ? 'true' : undefined}
+      className={full
+        ? 'fixed inset-0 z-[60] overflow-y-auto bg-surface'
+        : ['min-w-0 rounded-md border border-border bg-surface lg:sticky lg:top-4 lg:self-start lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto', className].filter(Boolean).join(' ')}
+    >
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
         <MapPinIcon size={14} strokeWidth={1.75} className="text-ink-secondary" />
         <span className="text-[12.5px] font-semibold text-ink">{title}</span>
@@ -724,7 +737,17 @@ export function DeliveryMapPanel({
         )}
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => setFull((f) => !f)}
+          title={full ? 'Back to the side panel (Esc)' : 'Full screen, with the replay, legend and lorry list'}
+          aria-label={full ? 'Exit full screen' : 'Full screen'}
+          aria-pressed={full}
+          className="rounded p-1 text-ink-secondary hover:bg-surface-raised hover:text-ink"
+        >
+          {full ? <Minimize2 size={14} strokeWidth={1.75} /> : <Maximize2 size={14} strokeWidth={1.75} />}
+        </button>
+        <button
+          type="button"
+          onClick={() => { setFull(false); onClose(); }}
           title="Close the map — the board returns to full width"
           aria-label="Close map"
           className="rounded p-1 text-ink-secondary hover:bg-surface-raised hover:text-ink"
@@ -780,7 +803,7 @@ export function DeliveryMapPanel({
         {!MAPS_KEY || failed ? (
           <div
             className="flex items-center justify-center border-b border-border bg-surface-dim px-6 text-center text-[12.5px] text-ink-muted"
-            style={{ height: mapHeight }}
+            style={{ height: shownMapHeight }}
           >
             {failed
               ? 'The map could not load. Check that VITE_GOOGLE_MAPS_API_KEY is valid and its referrer restriction allows this site.'
@@ -793,8 +816,9 @@ export function DeliveryMapPanel({
               defaultZoom={11}
               gestureHandling="greedy"
               disableDefaultUI={false}
+              fullscreenControl={false}
               styles={roadStyles}
-              style={{ width: '100%', height: mapHeight }}
+              style={{ width: '100%', height: shownMapHeight }}
             >
               <PanelOverlay
                 pins={pins}

@@ -1,38 +1,43 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { fmtTime } from "../../../../shared/src/vendor/shared/format";
 import { BTN_SEC } from "./FleetUi";
+import { BASE_STEP_MS, PLAY_SPEEDS, playSteps, type PlaySpeed } from "./dayPlaybackModel";
 
 type PlayFix = { lat: number; lng: number; recorded_at: string; speed_kmh: number | null };
 
-const STEP_MS = 400;
-
 export function useDayPlayback<F extends PlayFix>(fixes: F[], resetKey: string) {
-  const [idx, setIdx] = useState<number | null>(null);
+  const steps = useMemo(() => playSteps(fixes), [fixes]);
+  const [step, setStep] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
-  const last = fixes.length - 1;
-  useEffect(() => { setIdx(null); setPlaying(false); }, [resetKey]);
+  const [speed, setSpeed] = useState<PlaySpeed>(1);
+  const lastStep = Math.max(steps.length - 1, 0);
+  useEffect(() => { setStep(null); setPlaying(false); }, [resetKey]);
   useEffect(() => {
     if (!playing) return;
     // eslint-disable-next-line houzs/no-imperative-timers -- playback animation step, not a poller; cleared in cleanup
-    const t = setInterval(() => setIdx((i) => {
-      const next = Math.min((i ?? -1) + 1, last);
-      if (next >= last) setPlaying(false);
+    const t = setInterval(() => setStep((i) => {
+      const next = Math.min((i ?? -1) + 1, lastStep);
+      if (next >= lastStep) setPlaying(false);
       return next;
-    }), STEP_MS);
+    }), BASE_STEP_MS / speed);
     return () => clearInterval(t);
-  }, [playing, last]);
-  const at = idx == null ? null : Math.min(idx, last);
+  }, [playing, lastStep, speed]);
+  const at = step == null || steps.length === 0 ? null : Math.min(step, lastStep);
+  const fixIdx = at == null ? null : steps[at]!;
   return {
-    playhead: at != null && at >= 0 ? fixes[at]! : null,
-    position: at ?? 0,
-    last,
+    playhead: fixIdx != null ? fixes[fixIdx]! : null,
+    position: fixIdx ?? 0,
+    step: at ?? 0,
+    last: lastStep,
     playing,
+    speed,
+    setSpeed,
     toggle: () => {
       if (playing) return setPlaying(false);
-      if (at == null || at >= last) setIdx(0);
+      if (at == null || at >= lastStep) setStep(0);
       setPlaying(true);
     },
-    seek: (i: number) => { setPlaying(false); setIdx(i); },
+    seek: (i: number) => { setPlaying(false); setStep(i); },
   };
 }
 
@@ -42,7 +47,15 @@ export function PlaybackBar({ p, count }: { p: ReturnType<typeof useDayPlayback>
       <button type="button" className={BTN_SEC} aria-label={p.playing ? "Pause playback" : "Play the day"} onClick={p.toggle}>
         {p.playing ? "Pause" : "Play"}
       </button>
-      <input type="range" min={0} max={p.last} value={p.position} aria-label="Playback position"
+      <span className="inline-flex overflow-hidden rounded-full border border-border text-[11.5px]" role="group" aria-label="Playback speed">
+        {PLAY_SPEEDS.map((v) => (
+          <button key={v} type="button" aria-pressed={p.speed === v} onClick={() => p.setSpeed(v)}
+            className={p.speed === v ? "bg-ink px-2.5 py-1 font-semibold text-surface" : "px-2.5 py-1 text-ink-secondary"}>
+            {v}x
+          </button>
+        ))}
+      </span>
+      <input type="range" min={0} max={p.last} value={p.step} aria-label="Playback position"
         onChange={(e) => p.seek(Number(e.target.value))} className="min-w-[160px] flex-1" />
       <span className="text-[12.5px] tabular-nums text-ink-muted">
         {p.playhead ? `${fmtTime(p.playhead.recorded_at)} MYT${p.playhead.speed_kmh != null ? ` · ${Math.round(p.playhead.speed_kmh)} km/h` : ""}` : `${count} fixes`}
