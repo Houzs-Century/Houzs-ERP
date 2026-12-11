@@ -10,10 +10,13 @@
        total — every figure on one row, so each side's rows add up to its totals;
      • each % of that side's own sales; the difference Performance less Forecast Performance, none
        where a period has no forecast; by month every cell under its period;
-     • profit before tax and Taxation only when something is taxed. */
+     • profit before tax and Taxation only when something is taxed;
+     • a line not keyed takes its 3-month average (owner 2026-12-11), a keyed one keeps its figure;
+       a figure that is no account's (a supplier's rebate) sits on one Estimates row with
+       Performance's own estimate of it. */
 
 import { describe, expect, test } from 'vitest';
-import { FAIR_LINES, standInCodes, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastGrid } from '../../vendor/shared/forecast-pnl';
+import { FAIR_LINES, standInCodes, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastAverages, type ForecastGrid } from '../../vendor/shared/forecast-pnl';
 import type { DepartmentsAll, DeptNode } from '../../vendor/scm/lib/department-queries';
 import type { MonthlyLine } from '../../vendor/scm/lib/report-monthly';
 import fixture from './DepartmentPnl.fixture.json';
@@ -52,7 +55,7 @@ const FAIRS: FairMonth[] = [{
   amounts: { sales: 3_000_000, service: 100_000, cogs_matt_sofa: 600_000, cogs_bedframe: 400_000, setup: 300_000, commission: 150_000 },
 }];
 const REPLACED = standInCodes(STAND_INS);
-const side = (months: string[]) => forecastSideOf(months, GRID, {}, ACCOUNTS, FAIRS, REPLACED);
+const side = (months: string[]) => forecastSideOf(months, GRID, {}, ACCOUNTS, FAIRS, REPLACED, null);
 const read = (period: string | null, months: string[]): PerfForecastRead => ({ period, perf, forecast: side(months) });
 
 const line = (lines: MonthlyLine[], id: string): MonthlyLine => {
@@ -174,5 +177,41 @@ describe('the table', () => {
     expect(fairLineHint(at('sales'), STAND_INS)).toBe("Performance: the sales orders' sales by product group, service apart; 501-0000 as on Performance. Forecast Performance: the fairs' forecasts.");
     expect(fairLineHint(at('cogs_other'), STAND_INS)).toMatch(/dining, service and other cost; 601-0000 as on Performance/);
     expect(fairLineHint(at('rental'), STAND_INS)).toBe("Performance: none. Forecast Performance: the fairs' forecasts.");
+  });
+});
+
+describe('the 3-month averages', () => {
+  const AVERAGES: ForecastAverages = {
+    lines: { '900-D100': { ga: 200_000 }, '900-S100': { operation: 999 } },
+    figures: [{ id: 'rebate:s1:volume', label: 'Supplier rebate (estimate)', block: 'otherIncome', column: 'exhibition', averageSen: 30_000 }],
+  };
+  const averaged = (months: string[]) => forecastSideOf(months, GRID, {}, ACCOUNTS, FAIRS, REPLACED, AVERAGES);
+
+  test("a line not keyed takes its average each month, a keyed one keeps its figure; a figure no account carries is added up by id", () => {
+    const f = averaged(['2026-09', '2026-10'])!;
+    expect(f.lines).toEqual({ '900-S100': 1_000_000, '900-R005': 310_000, '900-D100': 400_000 });
+    expect(f.figures).toEqual({ 'rebate:s1:volume': { label: 'Supplier rebate (estimate)', block: 'otherIncome', sen: 60_000 } });
+    expect(f.totals).toMatchObject({ otherIncomeSen: 60_000, expensesSen: 2_160_000, profitBeforeTaxSen: 0, netProfitSen: 0 });
+  });
+
+  test("the forecast's average beside Performance's own estimate on one Estimates row; each side's rows still add up", () => {
+    const rebate: DeptNode = { kind: 'account', id: 'rebate:s1:volume', key: 'rebate:s1:volume', label: 'Supplier rebate (estimate)', amountSen: 25_000, pct: null, cells: { total: 25_000 }, children: [] };
+    const t = perf.totals.total!;
+    const withRebate: DepartmentsAll = {
+      ...perf,
+      blocks: { ...perf.blocks, otherIncome: [...perf.blocks.otherIncome, rebate] },
+      totals: { ...perf.totals, total: { ...t, otherIncomeSen: t.otherIncomeSen + 25_000, profitBeforeTaxSen: t.profitBeforeTaxSen + 25_000, netProfitSen: t.netProfitSen + 25_000 } },
+    };
+    const lines = perfVsForecastLines([{ period: null, perf: withRebate, forecast: averaged(['2026-09', '2026-10']) }], BLOCKS, STAND_INS);
+    const other = lines.slice(lines.findIndex((l) => l.id === 'blk:otherIncome') + 1, lines.findIndex((l) => l.id === 'tot:otherIncome'));
+    expect(other.map((l) => `${l.depth} ${l.label}`)).toEqual(['1 Unassigned', '2 599-0000 · ADDITIONAL INCOME', '1 Estimates', '2 Supplier rebate (estimate)']);
+    expect(amounts(line(lines, 'est:otherIncome'))).toEqual({ performance: 25_000, forecast: 60_000, 'performance-forecast': -35_000 });
+    expect(amounts(line(lines, 'expenses|acc:900-D100'))).toEqual({ performance: 410_000, forecast: 400_000, 'performance-forecast': 10_000 });
+    for (const block of ['otherIncome', 'expenses']) {
+      const top = lines.slice(lines.findIndex((l) => l.id === `blk:${block}`) + 1, lines.findIndex((l) => l.id === `tot:${block}`)).filter((l) => l.depth === 1);
+      for (const key of ['performance', 'forecast']) {
+        expect(top.reduce((s, l) => s + (l.cells[key]?.amountSen ?? 0), 0), `${block} ${key}`).toBe(line(lines, `tot:${block}`).cells[key]?.amountSen ?? 0);
+      }
+    }
   });
 });

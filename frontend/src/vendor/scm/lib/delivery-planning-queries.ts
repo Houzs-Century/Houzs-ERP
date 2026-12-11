@@ -23,7 +23,12 @@ export const DELIVERY_STATE_LABEL: Record<DeliveryState, string> = {
 };
 
 export const sxeDateOf = (o: PlanningOrder): string | null => {
-  if (o.row_type === 'assr') return o.customer_delivery_date ?? null;
+  // A service case has no AutoCount book, so its own leg date shows in the SXE
+  // column (owner 2026-10-22). The board writes a leg's CONFIRMED date
+  // (sched_*_date -> amended_delivery_date), so prefer that and fall back to the
+  // requested date — else a scheduled leg shows blank here (owner 2026-12-10:
+  // pickup / inspection / delivery all show the date they are booked for).
+  if (o.row_type === 'assr') return o.amended_delivery_date ?? o.customer_delivery_date ?? null;
   if (o.row_type === 'so') return soExemptionExpiryOf(o) ?? null;
   return o.ac_sales_exemption_expiry ?? null;
 };

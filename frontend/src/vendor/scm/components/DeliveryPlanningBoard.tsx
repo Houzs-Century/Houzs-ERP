@@ -1245,7 +1245,7 @@ export function DeliveryPlanningBoard({
       exportValue: (o) => o.disposal_request ?? '',
     },
     {
-      key: 'dp_remark', label: 'Remarks', width: 200, defaultHidden: true,
+      key: 'dp_remark', label: 'Remarks', width: 200,
       accessor: (o) => (
         <TextEditCell order={o} value={o.dp_remark} placeholder="Remarks…" allowNonSo allowProject={!o.remark_locked}
           onCommit={(v) => updateFieldsMutate(

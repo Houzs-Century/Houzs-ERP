@@ -44,6 +44,12 @@ describe('sxeDateOf', () => {
   it('an ASSR row shows its own service date, not the (null) book value', () => {
     expect(sxeDateOf(order({ row_type: 'assr', customer_delivery_date: '2026-09-05', ac_sales_exemption_expiry: null }))).toBe('2026-09-05');
   });
+  it('an ASSR leg scheduled on the board (confirmed date, no requested) shows the scheduled date, not blank (owner 2026-12-10)', () => {
+    expect(sxeDateOf(order({ row_type: 'assr', amended_delivery_date: '2026-09-12', customer_delivery_date: null, ac_sales_exemption_expiry: null }))).toBe('2026-09-12');
+  });
+  it('an ASSR leg prefers its confirmed/scheduled date over the customer-requested one', () => {
+    expect(sxeDateOf(order({ row_type: 'assr', amended_delivery_date: '2026-09-12', customer_delivery_date: '2026-09-05', ac_sales_exemption_expiry: null }))).toBe('2026-09-12');
+  });
   it('an SO row prefers the frozen original delivery date over book and current date', () => {
     expect(sxeDateOf(order({ row_type: 'so', sales_exemption_expiry: '2026-06-30', ac_sales_exemption_expiry: '2026-12-31', customer_delivery_date: '2026-09-01' }))).toBe('2026-06-30');
   });
