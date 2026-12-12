@@ -73,11 +73,25 @@ describe('/lorries/positions/latest', () => {
       fixes.push({ id: `f${pad(i)}`, lorry_id: ['A', 'B', 'C', 'D'][i % 4], lat: 3, lng: 101, speed_kmh: 40, heading: 0, ignition: true, street: null, recorded_at: new Date(now - i * 60_000).toISOString(), received_at: null });
     }
     fixes.push({ id: 'parked', lorry_id: 'E', lat: 3.1, lng: 101.1, speed_kmh: 0, heading: 0, ignition: false, street: 'Depot', recorded_at: new Date(now - 23 * 3600_000).toISOString(), received_at: null });
-    const r = await latestFixPerLorry(capped({ lorry_positions: fixes }), new Date(now - 24 * 3600_000).toISOString());
+    const r = await latestFixPerLorry(capped({ lorry_positions: fixes }), new Date(now - 24 * 3600_000).toISOString(), new Date(now - 24 * 3600_000).toISOString());
     expect(r.error).toBeNull();
     expect(r.truncated).toBe(false);
     expect(r.data.map((f) => f.lorry_id).sort()).toEqual(['A', 'B', 'C', 'D', 'E']);
     expect(r.data.find((f) => f.lorry_id === 'A')!.recorded_at).toBe(new Date(now).toISOString());
+  });
+
+  test('each lorry carries where it stood still today, from the same rows, and nothing from before today', async () => {
+    const at = (min: number) => new Date(Date.UTC(2026, 11, 10, 2, min)).toISOString();
+    const row = (id: string, lat: number, min: number): Row => ({ id, lorry_id: 'A', lat, lng: 101.6, speed_kmh: 0, heading: 0, ignition: false, street: null, recorded_at: at(min), received_at: null });
+    const fixes = [
+      row('y1', 3.5, -600), row('y2', 3.5, -595), // yesterday evening, before the cut-off: parked, but not today
+      row('a', 3.0, 0), row('b', 3.1, 5), row('c', 3.1005, 10), row('d', 3.1008, 25), row('e', 3.2, 30),
+    ];
+    const r = await latestFixPerLorry(capped({ lorry_positions: fixes }), at(-24 * 60), at(-60));
+    expect(r.error).toBeNull();
+    const a = r.data.find((f) => f.lorry_id === 'A')!;
+    expect(a.recorded_at).toBe(at(30));
+    expect(a.stops.map((s) => [s.start, s.end, s.minutes])).toEqual([[at(5), at(25), 20]]);
   });
 });
 

@@ -121,8 +121,20 @@ describe('Last Mile board — render smoke', () => {
   });
 
   test('order drawer mounts closed (no doc)', () => {
-    const { container } = wrap(<OrderDrawer doc={null} run={null} runs={[]} salespersonName="—" onClose={vi.fn()} />);
+    const { container } = wrap(<OrderDrawer doc={null} run={null} runs={[]} gpsArrival={null} salespersonName="—" onClose={vi.fn()} />);
     expect(container).toBeTruthy();
+  });
+
+  test('order drawer shows the GPS hint as a suggestion, never as the Arrived record', () => {
+    const doc = {
+      key: 'so:A', rowType: 'so', soDocNo: 'A', customer: 'Ada', status: 'scheduled', arrivedAt: null, deliveredAt: null,
+      latestLiveDoId: null, order: { row_type: 'so' },
+    } as unknown as Parameters<typeof OrderDrawer>[0]['doc'];
+    const { getByTestId } = wrap(<OrderDrawer doc={doc} run={null} runs={[]} gpsArrival={{ from: '2026-11-01T04:40:00Z', to: '2026-11-01T05:05:00Z', minutes: 25 }} salespersonName="—" onClose={vi.fn()} />);
+    const box = getByTestId('gps-arrival-hint').textContent;
+    expect(box).toContain('GPS hint, not saved');
+    expect(box).toContain('from 12:40 PM to 1:05 PM (25 min)');
+    expect(box).toContain('Suggested Arrived time: about 12:40 PM');
   });
 
   test('crew modal mounts closed (no run)', () => {
