@@ -150,6 +150,7 @@ describe("AI Connector quick answers", () => {
       expect(t.description).toContain("Only call confirm_action after they explicitly say yes.");
     }
     for (const name of ["sales_summary", "delivery_summary", "search", "fetch", "document_flow", "get_pdf", "confirm_action", ...ROUND3_TOOLS.map((t) => t.name)]) expect(MCP_INSTRUCTIONS).toContain(name);
+    for (const path of ["/api/users", "/api/fleet/staff", "/api/scm/drivers", "/api/scm/helpers", "/api/scm/scan-so/salespeople"]) expect(MCP_INSTRUCTIONS).toContain(path);
     expect(MAX_RESULT_CHARS).toBe(100_000);
   });
 });
