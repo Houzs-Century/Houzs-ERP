@@ -35,7 +35,6 @@ export interface DetailForecast {
   totals: { cogs_total: LayeredTotal; gross_profit: LayeredTotal; total_cost: LayeredTotal; net_profit: LayeredTotal };
   split: { sales: LayerSplit; cost: LayerSplit; net: LayerSplit };
   estimated: boolean;
-  /** The Forecast column's totals: each line's plan, or its actual where it has none (server: eventForecast.ts). */
   plan: { cogs_total: number; gross_profit: number; total_cost: number; net_profit: number; uses_actual: boolean };
   last_event: { id: number; code: string | null; name: string | null; start_date: string | null } | null;
   last_event_error: string | null;
