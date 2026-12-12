@@ -15,7 +15,7 @@ vi.mock('./pod-photo-claim', async (orig) => ({ ...(await orig<Record<string, un
 
 import {
   parseDeliveryIssueBody, deliveryIssueComplaint, reportDeliveryIssue, createCaseForDeliveryIssue, listDeliveryIssues,
-  parseIssuePhotoKeys, withReasonLabels, DELIVERY_ISSUE_CATEGORY, type DeliveryIssueRow, type DeliveryIssueTarget,
+  parseIssuePhotoKeys, withReasonLabels, deliveryIssueCategory, type DeliveryIssueRow, type DeliveryIssueTarget,
 } from './delivery-issue';
 import { DEFAULT_PROBLEM_REASONS } from './delivery-problem-reasons';
 
@@ -181,7 +181,7 @@ describe('createCaseForDeliveryIssue', () => {
 
     const input = createAssrCase.mock.calls[0]![1] as Record<string, unknown>;
     expect(input).toMatchObject({
-      doc_no: 'HC-SO-000200', delivery_order: 'HC-DO-000100', issue_category: DELIVERY_ISSUE_CATEGORY,
+      doc_no: 'HC-SO-000200', delivery_order: 'HC-DO-000100', issue_category: 'Handling damage(Transportation)',
       company_id: 1, created_by: 99, items: [],
     });
     expect(String(input.complaint_issue)).toContain('(Aimir)');
@@ -267,5 +267,15 @@ describe('withReasonLabels', () => {
     const { sb } = reasonsSb({ 1: { error: { message: 'boom' } } });
     const out = await withReasonLabels(sb, [row('a', 1, ['not_delivered', 'made_up']), row('b', null, ['other'])]);
     expect(out.map((r) => r.labels)).toEqual([['Not delivered, goods back on lorry', 'made_up'], ['Other']]);
+  });
+});
+
+describe('deliveryIssueCategory', () => {
+  it('names who most likely caused what the crew ticked', () => {
+    expect(deliveryIssueCategory(['missing_part', 'damaged'])).toBe('Handling damage(Transportation)');
+    expect(deliveryIssueCategory(['wrong_item'])).toBe('Incorrect Item Delivered(Warehouse)');
+    expect(deliveryIssueCategory(['missing_part'])).toBe('Missing / Short Items(Warehouse)');
+    expect(deliveryIssueCategory(['customer_refused'])).toBe('Others(Customer)');
+    expect(deliveryIssueCategory(['not_delivered', 'other'])).toBe('Others(Customer)');
   });
 });
