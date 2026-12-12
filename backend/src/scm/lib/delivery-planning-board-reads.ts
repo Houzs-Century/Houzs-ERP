@@ -19,6 +19,8 @@ import { scopeToAllowedCompanies } from './companyScope';
 import { assrBoardUnionSql, type AssrBoardUnionRow } from './assr-board-scope';
 import { assrExtraLegsSql, type AssrExtraLegRow } from './assr-extra-legs';
 import { PROJECT_VENUE_COLS, PROJECT_VENUE_JOIN } from './project-venue-join';
+import { bandDateRanges, type BandNo } from './delivery-board-window';
+import type { ProjectCrewRow } from '../../services/projects';
 import type { DeliveryOrderExecRow } from '../routes/delivery-planning-fields';
 import type { Env, Variables } from '../env';
 
@@ -100,6 +102,8 @@ const PROJECT_UNION_SQL =
               p.setup_crew     AS setup_crew,
               p.dismantle_crew AS dismantle_crew,
               p.delivery_remark AS delivery_remark,
+              p.setup_driver_user_id AS setup_driver_user_id, p.setup_helper_1_id AS setup_helper_1_id, p.setup_helper_2_id AS setup_helper_2_id,
+              p.dismantle_driver_user_id AS dismantle_driver_user_id, p.dismantle_helper_1_id AS dismantle_helper_1_id, p.dismantle_helper_2_id AS dismantle_helper_2_id,
               ${PROJECT_VENUE_COLS},
               sd.name  AS setup_driver_name,     sl.plate AS setup_lorry_plate,
               dd.name  AS dismantle_driver_name, dl.plate AS dismantle_lorry_plate
@@ -112,6 +116,32 @@ const PROJECT_UNION_SQL =
         WHERE p.archived_at IS NULL
           AND (p.setup_start_at IS NOT NULL OR p.dismantle_start_at IS NOT NULL)`;
 
+/**
+ * The board's project read, narrowed for bands 1-4 to projects with a leg date
+ * (the text's first 10 characters, as the board slices it) inside the band's
+ * ranges. A superset of what bandRows keeps: a leg string that is no valid date
+ * still lands in band 5 there, so band 5 and the whole board read every project.
+ */
+export function projectUnionSql(band: BandNo | null, today: string): { sql: string; binds: string[] } {
+  const ranges = band == null ? null : bandDateRanges(band, today).inside;
+  if (!ranges) return { sql: PROJECT_UNION_SQL, binds: [] };
+  const legIn = ranges.flatMap(() => ['substr(p.setup_start_at, 1, 10) BETWEEN ? AND ?', 'substr(p.dismantle_start_at, 1, 10) BETWEEN ? AND ?']);
+  return {
+    sql: `${PROJECT_UNION_SQL}\n          AND (${legIn.join(' OR ')})`,
+    binds: ranges.flatMap(([lo, hi]) => [lo, hi, lo, hi]),
+  };
+}
+
+export type ProjectBoardRow = ProjectCrewRow & {
+  id: number | null; code: string | null; name: string | null; brand: string | null; company_id: number | null;
+  venue: string | null; venue_address: string | null; state: string | null;
+  setup_start_at: string | null; dismantle_start_at: string | null;
+  delivery_remark: string | null;
+  venue_postcode: string | null; venue_city: string | null; venue_state: string | null;
+  setup_driver_name: string | null; setup_lorry_plate: string | null;
+  dismantle_driver_name: string | null; dismantle_lorry_plate: string | null;
+};
+
 /** The sub-boards were deliberately not read (row refresh); not a failure to log. */
 export const SUB_BOARD_SKIPPED = new Error('sub-board skipped for a row refresh');
 
@@ -121,6 +151,8 @@ export function kickOffSubBoardReads(
   sb: any,
   recentClosedSince: string,
   skip: boolean,
+  band: BandNo | null,
+  today: string,
 ) {
   if (skip) {
     const none = Promise.resolve({ err: SUB_BOARD_SKIPPED } as const);
@@ -157,15 +189,9 @@ export function kickOffSubBoardReads(
 
   const projRowsP = (async () => {
     try {
-      return { ok: await c.env.DB.prepare(PROJECT_UNION_SQL).all<{
-        id: number | null; code: string | null; name: string | null; brand: string | null; company_id: number | null;
-        venue: string | null; venue_address: string | null; state: string | null;
-        setup_start_at: string | null; dismantle_start_at: string | null;
-        setup_crew: string | null; dismantle_crew: string | null; delivery_remark: string | null;
-        venue_postcode: string | null; venue_city: string | null; venue_state: string | null;
-        setup_driver_name: string | null; setup_lorry_plate: string | null;
-        dismantle_driver_name: string | null; dismantle_lorry_plate: string | null;
-      }>() } as const;
+      const { sql, binds } = projectUnionSql(band, today);
+      const stmt = c.env.DB.prepare(sql);
+      return { ok: await (binds.length ? stmt.bind(...binds) : stmt).all<ProjectBoardRow>() } as const;
     } catch (e) { return { err: e } as const; }
   })();
 
