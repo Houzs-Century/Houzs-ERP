@@ -10,7 +10,7 @@ import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { formatCurrency } from '../../../lib/utils';
 import { fmtKm } from '../../../vendor/scm/lib/lorry-routes-queries';
 import { useEscapeLayer } from '../../../lib/escapeStack';
-import { fmtMinutes, platekey, type LorryRunVM } from './vm';
+import { fmtMinutes, platekey, type LorryRun } from './board-data';
 
 /** A suggestion plus what the lorry has really done so far (null: no stop reached yet). */
 export type PlateSuggestion = RouteSuggestion & { driven: DrivenRun | null };
@@ -19,7 +19,7 @@ export type PlateSuggestion = RouteSuggestion & { driven: DrivenRun | null };
  *  A stop moves only when it is an open SO stop on this trip with its own stop number. A run with a stop the map
  *  could not place gets no suggestion: its times would leave that stop out. PURE. */
 export function suggestionsByPlate(
-  runs: readonly LorryRunVM[],
+  runs: readonly LorryRun[],
   pointByRef: ReadonlyMap<string, MapLatLng>,
   homeOf: (plateKey: string) => MapLatLng | null,
 ): Map<string, PlateSuggestion> {
@@ -65,7 +65,7 @@ export function compareRows(now: RunPlan, next: RunPlan, driven: DrivenRun | nul
 }
 
 /** A message for each customer whose stop moved, for the office to send by hand: nothing here sends it. PURE. */
-export function customerDrafts(run: LorryRunVM, suggestion: RouteSuggestion, date: string): Array<{ ref: string; customer: string; phone: string | null; text: string }> {
+export function customerDrafts(run: LorryRun, suggestion: RouteSuggestion, date: string): Array<{ ref: string; customer: string; phone: string | null; text: string }> {
   return suggestion.changes.flatMap((c) => {
     const d = run.docs.find((x) => x.soDocNo === c.ref);
     const at = suggestion.suggested.etaMin.get(c.ref);
@@ -80,7 +80,7 @@ export function customerDrafts(run: LorryRunVM, suggestion: RouteSuggestion, dat
 }
 
 export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }: {
-  run: LorryRunVM; suggestion: PlateSuggestion; date: string; onClose: () => void; onApplied: () => void;
+  run: LorryRun; suggestion: PlateSuggestion; date: string; onClose: () => void; onApplied: () => void;
 }) {
   const approve = useApproveStopOrder();
   const record = useRecordRouteDecision();

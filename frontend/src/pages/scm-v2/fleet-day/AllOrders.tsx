@@ -2,12 +2,12 @@ import { cn } from '../../../lib/utils';
 import { Camera } from 'lucide-react';
 import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import type { StopStatus } from '../../../vendor/scm/lib/delivery-stop-status';
-import { clockMY, type LorryRunVM, type DocRowVM } from './vm';
+import { clockMY, type LorryRun, type FleetDocRow } from './board-data';
 import { jobRefOf, jobKey } from '../../../vendor/scm/lib/delivery-job';
 import { issuesForRow, runKeysOf, useRunDeliveryIssues } from '../../../vendor/scm/lib/delivery-issue-queries';
 
 /** The keys a row's crew-reported delivery issues are found by. */
-export function issueKeysOf(doc: DocRowVM) {
+export function issueKeysOf(doc: FleetDocRow) {
   const ref = jobRefOf(doc.order);
   return { rowType: doc.rowType, soDocNo: doc.soDocNo, doNumber: doc.doNumber, jobKey: ref ? jobKey(ref) : null };
 }
@@ -19,10 +19,10 @@ const STATUS_TEXT: Record<StopStatus, { label: string; cls: string }> = {
   scheduled: { label: 'Not started', cls: 'text-ink-muted' },
 };
 
-export type AllOrderRow = { doc: DocRowVM; run: LorryRunVM };
+export type AllOrderRow = { doc: FleetDocRow; run: LorryRun };
 
 /** The All-orders tab: today's assigned drops flat, sorted by lorry then stop. */
-export function AllOrdersTab({ rows, onOpen }: { rows: AllOrderRow[]; onOpen: (doc: DocRowVM, run: LorryRunVM) => void }) {
+export function AllOrdersTab({ rows, onOpen }: { rows: AllOrderRow[]; onOpen: (doc: FleetDocRow, run: LorryRun) => void }) {
   const th = 'px-2 py-2 text-left font-mono text-[10px] font-semibold uppercase tracking-brand text-ink-muted';
   const td = 'px-2 py-2 text-[12.5px] text-ink';
   const issues = useRunDeliveryIssues(runKeysOf(rows.map(({ doc }) => issueKeysOf(doc)))).data;

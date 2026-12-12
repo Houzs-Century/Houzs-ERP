@@ -61,7 +61,7 @@ export function actualDepartOf(docs: ReadonlyArray<{ order: PlanningOrder }>): s
   return best == null ? null : new Date(best).toISOString();
 }
 
-export type DocRowVM = {
+export type FleetDocRow = {
   key: string;
   order: PlanningOrder;
   rowType: PlanningOrder['row_type'];
@@ -94,7 +94,7 @@ export type DocRowVM = {
   podPhotoCount: number | null;
 };
 
-export type LorryRunVM = {
+export type LorryRun = {
   trip: FleetDayTrip | null;
   lorryId: string | null;
   isInternal: boolean;
@@ -108,7 +108,7 @@ export type LorryRunVM = {
   helpers: string[];
   status: RunStatus;
   rollup: RunRollup;
-  docs: DocRowVM[];
+  docs: FleetDocRow[];
 };
 
 /** A lorry master row — the subset buildLorryCards needs to pin in-house
@@ -133,7 +133,7 @@ export function latestLiveDoId(o: Pick<PlanningOrder, 'delivery_orders'>): strin
 }
 
 /** One board row -> a doc row, given its already-computed stop status + the clock. */
-export function docRowVM(o: PlanningOrder, status: StopStatus, clock: DayClock, progress: JobProgress | null): DocRowVM {
+export function toFleetDocRow(o: PlanningOrder, status: StopStatus, clock: DayClock, progress: JobProgress | null): FleetDocRow {
   const slotEnd = windowEndMinutes(o.time_range);
   const live = o.delivery_orders.filter((d) => {
     const s = d.status.toUpperCase();
@@ -190,7 +190,7 @@ const minutesBetween = (from: string | null, to: string | null): number | null =
 /** Each finished stop on one run: time on the road to it (from the stop before it was
  *  completed, or from setting off for the first) and time on site (arrived to completed).
  *  Owner 2026-11-07: "on the way to arrived, and arrived to complete". */
-export function stopTimes(docs: readonly DocRowVM[]): Map<string, { roadMin: number | null; siteMin: number | null }> {
+export function stopTimes(docs: readonly FleetDocRow[]): Map<string, { roadMin: number | null; siteMin: number | null }> {
   const done = docs.filter((d) => d.deliveredAt).sort((a, b) => (a.arrivedAt ?? a.deliveredAt ?? '').localeCompare(b.arrivedAt ?? b.deliveredAt ?? ''));
   const out = new Map<string, { roadMin: number | null; siteMin: number | null }>();
   let prevDone: string | null = null;
@@ -211,7 +211,7 @@ export type StopArrival = { estimate: string | null; actual: string | null; late
  *  (arrival, else delivery) against the end of its promised slot. A delivered stop's old estimate is not kept. PURE. */
 export function stopArrivals(
   etas: ReadonlyMap<string, { at: Date; lateMin: number | null }>,
-  docs: ReadonlyArray<Pick<DocRowVM, 'soDocNo' | 'arrivedAt' | 'deliveredAt'>>,
+  docs: ReadonlyArray<Pick<FleetDocRow, 'soDocNo' | 'arrivedAt' | 'deliveredAt'>>,
   windows: ReadonlyMap<string, string | null>,
 ): Map<string, StopArrival> {
   const out = new Map<string, StopArrival>();
@@ -233,15 +233,15 @@ export function stopArrivals(
 
 const NO_TRIP_COLOR = '#b4b9ad';
 
-function makeRunVM(args: {
+function makeLorryRun(args: {
   plate: string;
   lorryId: string | null;
   isInternal: boolean;
   trip: FleetDayTrip | null;
-  docs: readonly DocRowVM[];
+  docs: readonly FleetDocRow[];
   color: string;
   driversById: Map<string, DriverRow>;
-}): LorryRunVM {
+}): LorryRun {
   const { plate, lorryId, isInternal, trip, color, driversById } = args;
   // Drops ordered by DELIVERY TIME, earliest first (owner 2026-11-02, every lorry):
   // the slot-start minutes, then the run sequence (trip_stop_no), then the SO no.
@@ -290,17 +290,17 @@ function makeRunVM(args: {
  *  stamped trip_id points at it. `colorOf` resolves each trip's route colour. */
 export function buildRuns(
   trips: readonly FleetDayTrip[],
-  dayDocs: readonly DocRowVM[],
+  dayDocs: readonly FleetDocRow[],
   driversById: Map<string, DriverRow>,
   colorOf: (tripId: string) => string,
-): LorryRunVM[] {
-  const docsByTrip = new Map<string, DocRowVM[]>();
+): LorryRun[] {
+  const docsByTrip = new Map<string, FleetDocRow[]>();
   for (const d of dayDocs) {
     const tid = d.order.trip_id;
     if (!tid) continue;
     (docsByTrip.get(tid) ?? docsByTrip.set(tid, []).get(tid)!).push(d);
   }
-  return trips.map((t) => makeRunVM({
+  return trips.map((t) => makeLorryRun({
     plate: t.lorry?.plate ?? '—',
     lorryId: t.lorry?.id ?? null,
     isInternal: false,
@@ -319,16 +319,16 @@ export function buildRuns(
  *  plate. No lorry has more than one trip a day, so one card per lorry holds. */
 export function buildLorryCards(
   trips: readonly FleetDayTrip[],
-  dayDocs: readonly DocRowVM[],
+  dayDocs: readonly FleetDocRow[],
   lorries: readonly LorryMaster[],
   driversById: Map<string, DriverRow>,
   colorOf: (tripId: string) => string,
-): LorryRunVM[] {
+): LorryRun[] {
   const masterByPlate = new Map(lorries.map((l) => [platekey(l.plate), l]));
   const tripByPlate = new Map<string, FleetDayTrip>();
   for (const t of trips) if (t.lorry?.plate) tripByPlate.set(platekey(t.lorry.plate), t);
 
-  const docsByKey = new Map<string, DocRowVM[]>();
+  const docsByKey = new Map<string, FleetDocRow[]>();
   for (const d of dayDocs) {
     const viaTrip = d.order.trip_id ? trips.find((t) => t.id === d.order.trip_id) : undefined;
     const key = platekey(viaTrip?.lorry?.plate ?? d.order.crew?.lorry_plate);
@@ -347,7 +347,7 @@ export function buildLorryCards(
     const docs = docsByKey.get(key) ?? [];
     const plate = trip?.lorry?.plate ?? master?.plate
       ?? docs.find((d) => d.order.crew?.lorry_plate)?.order.crew?.lorry_plate ?? key;
-    return makeRunVM({
+    return makeLorryRun({
       plate,
       lorryId: trip?.lorry?.id ?? master?.id ?? null,
       isInternal: master?.is_internal === true,
@@ -364,7 +364,7 @@ export function buildLorryCards(
 /** Map colours for the lorries with no trip that day. They start after the day's
  *  trip colours, so a trip-less lorry never wears a trip's colour (HC-0050, owner
  *  2026-12-08: VNB9058 and VRH9058 were both purple). PURE. */
-export function noTripLorryColors(runs: readonly Pick<LorryRunVM, 'plate' | 'trip'>[], tripCount: number): Map<string, string> {
+export function noTripLorryColors(runs: readonly Pick<LorryRun, 'plate' | 'trip'>[], tripCount: number): Map<string, string> {
   return new Map(runs.filter((r) => !r.trip).map((r, i) => [platekey(r.plate), routeColorAt(tripCount + i)]));
 }
 
@@ -383,7 +383,7 @@ export type UnlocatedStop = { ref: string; label: string; reason: string };
  *  lorry with no drops has no route. `allRefs` keeps EVERY drop so the by-lorry
  *  focus still filters the board to the whole run. PURE. */
 export function buildLorryRoutes(
-  runs: readonly LorryRunVM[],
+  runs: readonly LorryRun[],
   pointByRef: ReadonlyMap<string, MapLatLng>,
   approxRefs: ReadonlySet<string>,
   reasonByRef: ReadonlyMap<string, string>,
@@ -459,7 +459,7 @@ export function filtersActive(f: FleetFilters): boolean {
 
 /** Does a query hit this drop? name / SO / DO / Ref (substring, case-insensitive)
  *  or a run of >=3 phone digits. A query under 2 chars matches everything. */
-export function searchMatch(d: DocRowVM, query: string): boolean {
+export function searchMatch(d: FleetDocRow, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (q.length < 2) return true;
   const digits = q.replace(/\D/g, '');
@@ -472,7 +472,7 @@ export function searchMatch(d: DocRowVM, query: string): boolean {
 
 /** Apply the filter row to a set of drops. `region` matches the order's primary
  *  or leg buckets. */
-export function applyFilters(docs: readonly DocRowVM[], f: FleetFilters): DocRowVM[] {
+export function applyFilters(docs: readonly FleetDocRow[], f: FleetFilters): FleetDocRow[] {
   return docs.filter((d) => {
     if (f.region !== 'ALL' && !d.order.regions.includes(f.region)) return false;
     if (f.status !== 'ALL' && d.status !== f.status) return false;

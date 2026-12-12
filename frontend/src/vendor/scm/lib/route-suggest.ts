@@ -1,6 +1,6 @@
 import type { MapLatLng } from './delivery-map-model';
 import { windowEndMinutes } from './delivery-stop-status';
-import { slotSortKey } from './fleet-day-cards';
+import { slotSortKey, slotStartMinutes } from './fleet-day-cards';
 import { km, LIVE_ETA } from './live-eta';
 
 /** One stop of a lorry's run, in today's run order. `movable`: an open SO stop on the trip with its own stop number. */
@@ -25,7 +25,6 @@ export const DEFAULT_DEPART_MIN = 8 * 60 + 30;
 const roadKm = (a: MapLatLng, b: MapLatLng): number => km(a, b) * LIVE_ETA.roadFactor;
 const slotOf = (t: string | null): string => `${slotSortKey(t)}|${windowEndMinutes(t) ?? ''}`;
 
-const openAt = (t: string | null): number | null => { const k = slotSortKey(t); return k === Number.MAX_SAFE_INTEGER ? null : k; };
 
 /** Home -> stops in this order -> home. PURE. */
 export function planRun(home: MapLatLng, stops: readonly PlanStop[], departMin: number): RunPlan {
@@ -38,7 +37,7 @@ export function planRun(home: MapLatLng, stops: readonly PlanStop[], departMin: 
     const leg = roadKm(from, s);
     dist += leg;
     const arrive = clock + (leg / LIVE_ETA.avgKmh) * 60;
-    const start = Math.max(arrive, openAt(s.timeRange) ?? arrive);
+    const start = Math.max(arrive, slotStartMinutes(s.timeRange) ?? arrive);
     etaMin.set(s.ref, Math.round(start));
     const end = windowEndMinutes(s.timeRange);
     if (end != null && start > end) lateRefs.add(s.ref);

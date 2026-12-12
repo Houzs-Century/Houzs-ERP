@@ -13,7 +13,7 @@ import { DoPodUpload } from '../../../components/scm-v2/DoPodUpload';
 import { JobBody } from '../../../components/scm-v2/JobDetailPanel';
 import { jobKey, jobRefOf } from '../../../vendor/scm/lib/delivery-job';
 import { stopContactName, useDeliveryJob } from '../../../vendor/scm/lib/delivery-job-queries';
-import type { LorryRunVM, DocRowVM } from './vm';
+import type { LorryRun, FleetDocRow } from './board-data';
 import { issueKeysOf } from './AllOrders';
 import { DeliveryIssuesCard } from '../../../components/scm-v2/DeliveryIssuesCard';
 import { issuesForRow, runKeysOf, SERVICE_CASE_CREATE_PERMS, useRunDeliveryIssues } from '../../../vendor/scm/lib/delivery-issue-queries';
@@ -95,7 +95,7 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function ChangeLorrySection({ doc, runs, onMoved }: { doc: DocRowVM; runs: LorryRunVM[]; onMoved: () => void }) {
+function ChangeLorrySection({ doc, runs, onMoved }: { doc: FleetDocRow; runs: LorryRun[]; onMoved: () => void }) {
   const move = useMoveStop();
   const notify = useNotify();
   const [open, setOpen] = useState(false);
@@ -171,9 +171,9 @@ function ChangeLorrySection({ doc, runs, onMoved }: { doc: DocRowVM; runs: Lorry
 export function OrderDrawer({
   doc, run, runs, salespersonName, onClose,
 }: {
-  doc: DocRowVM | null;
-  run: LorryRunVM | null;
-  runs: LorryRunVM[];
+  doc: FleetDocRow | null;
+  run: LorryRun | null;
+  runs: LorryRun[];
   salespersonName: string;
   onClose: () => void;
 }) {

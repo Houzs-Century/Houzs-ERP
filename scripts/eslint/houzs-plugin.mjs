@@ -208,10 +208,42 @@ const noImperativeTimers = {
   },
 };
 
+const ABBREVIATED_SUFFIXES = [
+  { suffix: 'VM', say: 'what the value is (LorryRun, FleetDocRow), not "view model"' },
+];
+
+const DECLARED_NAME = {
+  VariableDeclarator: (n) => n.id,
+  FunctionDeclaration: (n) => n.id,
+  ClassDeclaration: (n) => n.id,
+  TSTypeAliasDeclaration: (n) => n.id,
+  TSInterfaceDeclaration: (n) => n.id,
+  TSEnumDeclaration: (n) => n.id,
+};
+
+const noAbbreviatedNames = {
+  meta: {
+    type: 'suggestion',
+    schema: [],
+    messages: {
+      abbreviated: '`{{name}}` ends in the abbreviation "{{suffix}}", which a reader cannot expand at a glance. Name {{say}}.',
+    },
+  },
+  create(context) {
+    const check = (id) => {
+      if (id?.type !== 'Identifier') return;
+      const hit = ABBREVIATED_SUFFIXES.find(({ suffix }) => id.name.endsWith(suffix) && id.name !== suffix);
+      if (hit) context.report({ node: id, messageId: 'abbreviated', data: { name: id.name, ...hit } });
+    };
+    return Object.fromEntries(Object.entries(DECLARED_NAME).map(([type, idOf]) => [type, (n) => check(idOf(n))]));
+  },
+};
+
 export const houzsPlugin = {
   meta: { name: 'houzs' },
   rules: {
     'no-prose-comments': noProseComments,
     'no-imperative-timers': noImperativeTimers,
+    'no-abbreviated-names': noAbbreviatedNames,
   },
 };

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { stopTagOf, statusPillOf, circleLookOf, stopRefLineOf, stopAddressOf, slotPillOf, stopTitleOf, stopMetaExtras } from './stop-row';
-import type { DocRowVM } from './vm';
+import type { FleetDocRow } from './board-data';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 
 type TagRow = Parameters<typeof stopTagOf>[0];
@@ -23,12 +23,12 @@ describe('stopTagOf — one tag and colour family per job type', () => {
   });
 });
 
-const doc = (over: Partial<DocRowVM>, o: Partial<PlanningOrder> = {}): DocRowVM => ({
+const doc = (over: Partial<FleetDocRow>, o: Partial<PlanningOrder> = {}): FleetDocRow => ({
   soDocNo: 'HC-SO-1', doNumber: 'HC-DO-1', ref: 'pg01', customer: 'Ada', address: '12 Jalan Besar, Kajang',
   status: 'scheduled', arrivedAt: null, deliveredAt: null,
   order: { row_type: 'so', postcode: '43000', ...o } as PlanningOrder,
   ...over,
-} as DocRowVM);
+} as FleetDocRow);
 
 describe('statusPillOf — exactly one status per stop', () => {
   test('not started / on the way / arrived / done / late', () => {
