@@ -32,7 +32,7 @@ export function CalendarToolbar({ view, anchor, title, isPanelOpen, onTogglePane
     <>
       <div className="relative flex items-center gap-1.5 border-b border-border bg-surface px-3 py-2 sm:px-4">
         <button type="button" aria-label={isPanelOpen ? "Hide panel" : "Show panel"} aria-pressed={isPanelOpen} className="hidden h-9 w-9 flex-none items-center justify-center rounded-lg border border-border text-ink-secondary hover:bg-surface-2 lg:inline-flex" onClick={onTogglePanel}><PanelLeft size={16} /></button>
-        {!isPanelOpen && <button type="button" onClick={onBook} className={cn(PRI, "hidden lg:inline-flex")}>+ Book a meeting room</button>}
+        {!isPanelOpen && <button type="button" onClick={onBook} className={cn(PRI, "hidden lg:inline-flex")}>+ Book a room</button>}
         <button type="button" className={cn(BTN, "hidden sm:inline-flex sm:h-9")} onClick={() => onAnchorChange(startOfDay(Date.now()))}>Today</button>
         <button type="button" aria-label="Previous" className="inline-flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={() => onStep(-1)}><ChevronLeft size={18} /></button>
         <button type="button" aria-label="Next" className="inline-flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-ink-secondary hover:bg-surface-2" onClick={() => onStep(1)}><ChevronRight size={18} /></button>

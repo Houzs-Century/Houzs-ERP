@@ -65,7 +65,7 @@ describe("Meetings", () => {
     const conflict = { error: "conflict", conflict: { room: null, people: [{ key: "adrian@x", meeting: { id: 9, title: "Supplier visit", start: Date.parse(day(13, 30)), end: Date.parse(day(15)) } }], rules: [] }, suggestTime: day(15), suggestRooms: [] };
     api.post.mockRejectedValueOnce(Object.assign(new Error("conflict"), { status: 409, rawBody: JSON.stringify(conflict) }));
     open("/meetings?view=week");
-    fireEvent.click((await screen.findAllByRole("button", { name: /Book a meeting room/ }))[0]);
+    fireEvent.click((await screen.findAllByRole("button", { name: /Book a room/ }))[0]);
     const editor = await screen.findByRole("dialog", { name: "Meeting" });
     fireEvent.change(within(editor).getByLabelText("Title"), { target: { value: "Q4 planning" } });
     fireEvent.click(within(editor).getByRole("button", { name: "Create meeting" }));
@@ -93,7 +93,7 @@ describe("Meetings", () => {
   it("an online meeting needs a join link before it can be created", async () => {
     serve(false);
     open("/meetings?view=week");
-    fireEvent.click((await screen.findAllByRole("button", { name: /Book a meeting room/ }))[0]);
+    fireEvent.click((await screen.findAllByRole("button", { name: /Book a room/ }))[0]);
     const editor = await screen.findByRole("dialog", { name: "Meeting" });
     fireEvent.click(within(editor).getByRole("button", { name: "Online" }));
     const link = within(editor).getByLabelText("Video link") as HTMLInputElement;
