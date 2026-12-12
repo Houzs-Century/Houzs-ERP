@@ -72,3 +72,11 @@ describe("LastEventExpoMapBlock", () => {
     expect(screen.getByText("Filled Floorplan")).toBeTruthy();
   });
 });
+
+describe("MobileForecastLines - the forecast stays beside the actual (owner 2026-12-12)", () => {
+  it("a line whose actual is in still shows what was forecast", () => {
+    const withActual: DetailForecast = { ...LAYERS, lines: { ...LAYERS.lines, rental: line(15000, "actual", 11000) } };
+    render(<MobileForecastLines projectId={9} layers={withActual} canWrite={false} reload={() => {}} />);
+    expect(screen.getByText(/Forecast RM\s?11,000/)).toBeTruthy();
+  });
+});

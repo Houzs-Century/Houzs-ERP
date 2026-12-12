@@ -18,7 +18,7 @@
 import { useEffect, useState } from "react";
 import { cn, formatCurrency } from "../../lib/utils";
 import type { EventPnl, PnlColumn, PnlPctRow } from "./types";
-import { ESTIMATE_NOTE, FORECAST_LINE_LABELS, parseForecastInput, sourceTag, type DetailForecast, type ForecastLine, type LineSource } from "./forecastLayers";
+import { ESTIMATE_NOTE, FORECAST_LINE_LABELS, forecastColumn, parseForecastInput, sourceTag, type DetailForecast, type ForecastLine, type LineSource } from "./forecastLayers";
 
 type Editable = { onSave: (n: number) => Promise<void> } | undefined;
 
@@ -180,6 +180,8 @@ function Cell({ value, note, editable, busy, tone, bold, source, draftFrom, edit
 
 type TotalKey = keyof DetailForecast["totals"];
 
+const PLAN_WITH_ACTUALS = "lines with no forecast at actual";
+
 export function EventPnlTable({ pnl, editable, busyCategory, books, rentalNote, layers, onForecast, forecastByClick }: {
   pnl: EventPnl;
   /** Owner 2026-11-20 (A): until the event ends, clicking a figure in the Total
@@ -285,10 +287,15 @@ export function EventPnlTable({ pnl, editable, busyCategory, books, rentalNote, 
           source={layered?.source} draftFrom={byClick ? va : actualA}
           editTitle={byClick ? "Click to set the Forecast" : undefined} />
         <Cell value={vb} note={opts.noteB} bold={opts.sub} tone={vb == null ? undefined : opts.tone?.(vb)} />
+        {plan && (() => {
+          const vf = opts.line ? plan.lines[opts.line] : opts.total ? plan.totals[opts.total] : null;
+          return <Cell value={vf} bold={opts.sub} tone={vf == null ? undefined : opts.tone?.(vf)} note={vf != null && opts.total && plan.usesActual ? PLAN_WITH_ACTUALS : undefined} />;
+        })()}
       </tr>
     );
   };
   const profitTone = (n: number): "synced" | "err" => (n >= 0 ? "synced" : "err");
+  const plan = layers ? forecastColumn(layers, a.cogs.other, a.serviceRevenue) : null;
   const salesA = layers ? layers.lines.sales.amount : a.sales;
   const gpA = layers ? layers.totals.gross_profit.amount : a.grossProfit;
   const npA = layers ? layers.totals.net_profit.amount : a.netProfit;
@@ -322,6 +329,9 @@ export function EventPnlTable({ pnl, editable, busyCategory, books, rentalNote, 
           <th scope="col" className="px-3 py-1.5 text-right">
             By Sales Orders{pnl.so_count > 0 ? ` (${pnl.so_count})` : ""}
           </th>
+          {layers && (
+            <th scope="col" className="px-3 py-1.5 text-right" title="The Forecast typed for each line, else the last event's figure - kept after the real figure comes in, to compare">Forecast</th>
+          )}
         </tr>
       </thead>
       <tbody>

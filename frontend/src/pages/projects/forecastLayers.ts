@@ -67,3 +67,38 @@ export async function saveForecast(projectId: number, line: ForecastLine, amount
   if (amount == null) await api.del(`/api/project-forecast/${projectId}/${line}`);
   else await api.put(`/api/project-forecast/${projectId}/${line}`, { amount });
 }
+
+const PLAN_COGS: readonly ForecastLine[] = ["cogs_matt_sofa", "cogs_bedframe", "cogs_accessories"];
+const PLAN_COSTS: readonly ForecastLine[] = [...PLAN_COGS, "rental", "setup", "transport_fee", "transport_setup_dismantle", "commission", "merchandise", "others"];
+
+/** A line's planned figure (owner 2026-12-12): the typed Forecast, else the last event's, kept after the actual arrives. */
+export function planOf(line: LayeredLine): number | null {
+  return line.forecast ?? line.last_event;
+}
+
+export interface ForecastColumn {
+  lines: Record<ForecastLine, number | null>;
+  totals: Record<keyof DetailForecast["totals"], number>;
+  usesActual: boolean;
+}
+
+/** The Forecast column: each line's plan; totals add the plan, or the actual where a line has no plan. */
+export function forecastColumn(layers: DetailForecast, cogsOther: number, serviceRevenue: number): ForecastColumn {
+  const lines = {} as Record<ForecastLine, number | null>;
+  let usesActual = false;
+  const value = (k: ForecastLine): number => {
+    const p = planOf(layers.lines[k]);
+    if (p == null) usesActual = true;
+    return p ?? layers.lines[k].amount;
+  };
+  for (const k of FORECAST_LINES) lines[k] = planOf(layers.lines[k]);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const sales = value("sales");
+  const cogs = r2(PLAN_COGS.reduce((s, k) => s + value(k), 0) + cogsOther);
+  const cost = r2(PLAN_COSTS.reduce((s, k) => s + value(k), 0) + cogsOther);
+  return {
+    lines,
+    totals: { cogs_total: cogs, gross_profit: r2(sales - cogs), total_cost: cost, net_profit: r2(sales + serviceRevenue - cost) },
+    usesActual,
+  };
+}
