@@ -46,12 +46,12 @@ import { useVehiclePositions } from '../../vendor/scm/lib/vehicle-positions';
 import { useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
 import { drivenPath, useLorryRoadTrackOnce } from '../../vendor/scm/lib/lorry-road-track';
 import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-map-model';
-import { liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
+import { avgSiteMin, liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
 import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
 import { dayStatsFrom } from '../../vendor/scm/lib/fleet-day-cards';
 import {
-  docRowVM, buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, noTripLorryColors, platekey, stopArrivals,
+  docRowVM, buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, noTripLorryColors, platekey, stopArrivals, stopTimes,
   type FleetFilters, type DocRowVM, type LorryRunVM,
 } from './fleet-day/vm';
 import { FleetDayStats } from './fleet-day/Stats';
@@ -322,8 +322,9 @@ export function FleetDay() {
     const legS = new Map<string, number>();
     for (const f of roadDay.data?.values() ?? []) for (const l of f.legs ?? []) if (l.ref) legS.set(l.ref, l.durationS);
     const windows = new Map(dayDocs.map((d) => [d.soDocNo, d.order.time_range ?? null]));
-    return liveEtaByRef(lorryRoutes.routes, liveVehicles, statusByRef, windows, legS, new Date());
-  }, [isLive, roadDay.data, dayDocs, lorryRoutes.routes, liveVehicles, statusByRef]);
+    const siteMin = avgSiteMin(runs.flatMap((r) => [...stopTimes(r.docs).values()].map((t) => t.siteMin)));
+    return liveEtaByRef(lorryRoutes.routes, liveVehicles, statusByRef, windows, legS, siteMin, new Date());
+  }, [isLive, roadDay.data, dayDocs, runs, lorryRoutes.routes, liveVehicles, statusByRef]);
   const arrivalByRef = useMemo(
     () => stopArrivals(etaByRef, runs.flatMap((r) => r.docs), new Map(dayDocs.map((d) => [d.soDocNo, d.order.time_range ?? null]))),
     [etaByRef, runs, dayDocs],
