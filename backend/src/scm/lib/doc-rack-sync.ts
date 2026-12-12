@@ -137,10 +137,11 @@ async function applyTakes(sb: any, companyId: number, takes: ReadonlyArray<{ row
   let applied = 0;
   for (const { row, take } of takes) {
     const q = take >= Number(row.qty)
-      ? sb.from('warehouse_rack_items').delete().eq('id', row.id)
-      : sb.from('warehouse_rack_items').update({ qty: Number(row.qty) - take }).eq('id', row.id);
-    const { error } = await scopeToCompanyId(q, companyId);
+      ? sb.from('warehouse_rack_items').delete().eq('id', row.id).eq('qty', row.qty).select('id')
+      : sb.from('warehouse_rack_items').update({ qty: Number(row.qty) - take }).eq('id', row.id).eq('qty', row.qty).select('id');
+    const { data, error } = await scopeToCompanyId(q, companyId);
     if (error) return { applied, error: (error as { message: string }).message };
+    if (!data?.length) return { applied, error: 'another document changed this rack row at the same time; save again' };
     applied += take;
   }
   return { applied, error: null };
