@@ -4,7 +4,7 @@ import { api as houzsApi } from "../../api/client";
 import { TabStrip as HouzsTabStrip } from "../../components/TabStrip";
 import { useRefreshMeetingsUnread } from "../../hooks/useAmendmentApprovals";
 import { useBranding } from "../../hooks/useBranding";
-import { HOUZS_COMPANY_CODE, shortCompanyName } from "../../lib/branding";
+import { HOUZS_COMPANY_CODE } from "../../lib/branding";
 import { openLoadedTab as houzsOpenLoadedTab } from "../../lib/openLoadedTab";
 import { cn } from "../../lib/utils";
 import { DateField as HouzsDateField } from "../../vendor/scm/components/DateField";
@@ -12,10 +12,10 @@ import "./meetings.css";
 
 export { cn, useRefreshMeetingsUnread };
 
-/** The ERP's name as the signed-in company sees it, the same label as the phone footer and browser notifications. */
+/** The ERP's name on the Meetings page: "Houzs ERP", or "2990s" for the 2990 company (owner 2026-12-13). */
 export function useErpName(): string {
-  const { companyCode, companyName } = useBranding();
-  return companyCode === HOUZS_COMPANY_CODE ? "Houzs ERP" : `${shortCompanyName(companyName)} ERP`;
+  const { companyCode } = useBranding();
+  return companyCode === HOUZS_COMPANY_CODE ? "Houzs ERP" : "2990s";
 }
 
 /** The error's own sentence, or `fallback`. */
@@ -48,7 +48,7 @@ export const prefersReducedMotion = (): boolean => window.matchMedia("(prefers-r
  *   api, openLoadedTab - Houzs's API client and new-tab opener, calling the `/api/meetings` relay.
  *   TabStrip, DateField - Houzs's page tabs and date field.
  *   useRefreshMeetingsUnread - the sidebar and phone badge query.
- *   useErpName - this system's name for the signed-in company (Houzs ERP, or the 2990 company's own ERP name).
+ *   useErpName - this system's name for the signed-in company (Houzs ERP, or 2990s).
  *   useMediaQuery, useIsDesktop, PHONE_QUERY, prefersReducedMotion - layout and motion in JS.
  *   meetings.css - the sheet keyframes, `tap` and `field-select` the copied files use by name.
  *

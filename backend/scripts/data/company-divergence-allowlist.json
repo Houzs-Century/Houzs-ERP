@@ -376,9 +376,9 @@
     },
     {
       "file": "frontend/src/pages/Meetings/kit.tsx",
-      "text": "return companyCode === HOUZS_COMPANY_CODE ? \"Houzs ERP\" : `${shortCompanyName(companyName)} ERP`;",
-      "why": "The ERP name the Meetings Email tab shows for the signed-in company, the same label as the mobile profile footer. A label, nothing else.",
-      "whoSetIt": "House branding; asked for with the 2026-12-11 Meetings page port (Houzs ERP vs the 2990 company's own name)."
+      "text": "return companyCode === HOUZS_COMPANY_CODE ? \"Houzs ERP\" : \"2990s\";",
+      "why": "The ERP name the Meetings Email tab shows for the signed-in company, A label, nothing else.",
+      "whoSetIt": "House branding; asked for with the 2026-12-11 Meetings page port (Houzs ERP vs 2990s; owner chose \"2990s\" 2026-12-13)."
     },
     {
       "file": "frontend/src/pages/scm-v2/MfgSalesOrdersListV2.tsx",

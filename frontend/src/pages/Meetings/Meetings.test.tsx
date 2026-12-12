@@ -140,8 +140,8 @@ describe("Meetings", () => {
     const hubAnswer = api.get.getMockImplementation()!;
     api.get.mockImplementation(async (path: string) => (path === "/api/branding" ? { companyCode: "2990", branding: { companyName: "2990's Home Sdn Bhd" } } : hubAnswer(path)));
     open("/meetings?tab=email");
-    expect(await screen.findByText("Email and WhatsApp for 2990's Home ERP")).toBeTruthy();
-    expect(screen.getByText(/from 2990's Home ERP's Mail Center/)).toBeTruthy();
+    expect(await screen.findByText("Email and WhatsApp for 2990s")).toBeTruthy();
+    expect(screen.getByText(/from 2990s's Mail Center/)).toBeTruthy();
   });
 
   it("guest links page older links with Load more, sending the cursor", async () => {
