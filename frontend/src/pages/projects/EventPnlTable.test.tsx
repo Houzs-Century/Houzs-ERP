@@ -229,3 +229,28 @@ describe("EventPnlTable - before the event ends a click sets the Forecast (owner
     expect(within(rowOf("Total Sales")).getAllByRole("cell")[0]!.getAttribute("title")).toBeNull();
   });
 });
+
+describe("EventPnlTable - a Forecast column kept after the actual comes in (owner 2026-12-12)", () => {
+  it("shows each line's forecast next to the actual, so they can be compared", () => {
+    render(<EventPnlTable pnl={FUTURE} editable={() => undefined} busyCategory={null} books={new Set()} layers={LAYERS} forecastByClick={false} onForecast={null} />);
+    expect(screen.getByRole("columnheader", { name: "Forecast" })).toBeTruthy();
+    const rental = within(rowOf("Rental")).getAllByRole("cell");
+    expect(rental[0]!.textContent).toContain("15,000");
+    expect(rental[2]!.textContent).toContain("11,000");
+    expect(within(rowOf("Setup")).getAllByRole("cell")[2]!.textContent).toContain("3,000");
+    expect(within(rowOf("Transport Fee")).getAllByRole("cell")[2]!.textContent).toContain("—");
+  });
+
+  it("totals add the plan, the actual where a line has none, and say so", () => {
+    render(<EventPnlTable pnl={FUTURE} editable={() => undefined} busyCategory={null} books={new Set()} layers={LAYERS} forecastByClick={false} onForecast={null} />);
+    const net = within(rowOf("Net Profit")).getAllByRole("cell")[2]!;
+    expect(net.textContent).toContain("46,000.00");
+    expect(net.textContent).toContain("lines with no forecast at actual");
+    expect(within(rowOf("Total Cost")).getAllByRole("cell")[2]!.textContent).toContain("44,000.00");
+  });
+
+  it("no layers, no Forecast column", () => {
+    render(<EventPnlTable pnl={PNL} editable={() => undefined} busyCategory={null} books={new Set()} layers={null} forecastByClick={false} onForecast={null} />);
+    expect(screen.queryByRole("columnheader", { name: "Forecast" })).toBeNull();
+  });
+});

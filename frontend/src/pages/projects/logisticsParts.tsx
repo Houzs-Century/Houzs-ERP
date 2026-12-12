@@ -56,7 +56,7 @@ export function LogisticsDateTimeField({
           disabled={readOnly}
           onChange={(e) => setTimePart(e.target.value)}
           onBlur={readOnly ? undefined : commit}
-          className="w-[88px] rounded-md border border-border bg-surface px-2 py-1.5 text-[12px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-bg/40 disabled:opacity-70"
+          className="w-[7.5rem] shrink-0 rounded-md border border-border bg-surface px-2 py-1.5 text-[12px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-bg/40 disabled:opacity-70"
         />
       </div>
       <div className="mt-1 font-mono text-[10px] text-ink-muted">
