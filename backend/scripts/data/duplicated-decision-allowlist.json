@@ -282,8 +282,8 @@
     },
     {
       "check": "D1",
-      "key": "DELIVERED,OVERDUE,PENDING_DELIVERY,PENDING_SCHEDULE|backend/src/scm/routes/delivery-planning.ts backend/src/services/agents/delivery-agent.ts frontend/src/vendor/scm/lib/delivery-planning-queries.ts",
-      "why": "ONE vocabulary, one definition and one PRESENTATION of it — a label/colour/order map is how a status is rendered, not a second answer to what the statuses are. 3 homes: DELIVERY_STATES, byPlanningState, DELIVERY_STATE_LABEL. Cost of divergence is a blank chip, not a wrong number."
+      "key": "DELIVERED,OVERDUE,PENDING_DELIVERY,PENDING_SCHEDULE|backend/src/scm/routes/delivery-planning.ts backend/src/services/agents/delivery-agent.ts frontend/src/vendor/scm/lib/delivery-planning-queries.ts shared/src/lib/fleet-day/types.ts",
+      "why": "ONE vocabulary, one definition and one PRESENTATION of it — a label/colour/order map is how a status is rendered, not a second answer to what the statuses are. 3 homes: DELIVERY_STATES, byPlanningState, DELIVERY_STATE_LABEL. Cost of divergence is a blank chip, not a wrong number. The frontend DELIVERY_STATES moved (not copied) to shared/src/lib/fleet-day/types.ts on 2026-12-12 so the fleet-day summary endpoint and the Last Mile page share one PlanningOrder type; delivery-planning-queries.ts re-exports it."
     },
     {
       "check": "D1",
@@ -1837,8 +1837,8 @@
     },
     {
       "check": "D1",
-      "key": "DELIVERED,INVOICED,SIGNED|backend/src/scm/shared/do-shipped-states.ts frontend/src/vendor/shared/do-shipped-states.ts",
-      "why": "THE DELIVERED-DO SET (DO_ARRIVED_STATES) — which delivery_order statuses mean the customer has the goods. ONE rule in the mirrored shared module: the frontend copy is the byte-identical vendored twin (check-shared-mirrors), because the frontend cannot import backend/src. Added 2026-11-09 for Undo delivered; the two hand copies this entry used to record (trips.ts DO_DELIVERED, delivery-stop-status.ts DO_DELIVERED_STATUSES) now import it."
+      "key": "DELIVERED,INVOICED,SIGNED|backend/src/scm/shared/do-shipped-states.ts frontend/src/vendor/shared/do-shipped-states.ts shared/src/lib/fleet-day/delivery-stop-status.ts",
+      "why": "THE DELIVERED-DO SET (DO_ARRIVED_STATES) — which delivery_order statuses mean the customer has the goods. ONE rule in the mirrored shared module: the frontend copy is the byte-identical vendored twin (check-shared-mirrors), because the frontend cannot import backend/src. Added 2026-11-09 for Undo delivered; the two hand copies this entry used to record (trips.ts DO_DELIVERED, delivery-stop-status.ts DO_DELIVERED_STATUSES) now import it. 2026-12-12: delivery-stop-status moved to shared/src/lib/fleet-day/ so the Last Mile page and GET /fleet-day/summary run one copy; shared/ cannot import either app, so DO_DELIVERED_STATUSES is a literal there, PINNED equal to DO_ARRIVED_STATES by backend/src/scm/routes/fleet-day-summary.test.ts."
     },
     {
       "check": "D2",
