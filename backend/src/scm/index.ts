@@ -147,6 +147,7 @@ import { deliveryPlaces } from "./routes/delivery-places";
 import { threeplDoCharges } from "./routes/threepl-do-charges";
 import { driverLeave } from "./routes/driver-leave";
 import { trips } from "./routes/trips";
+import { fleetDaySummary } from "./routes/fleet-day-summary";
 import { tripScanToken } from "./routes/trip-scan-token";
 import { dpOrders } from "./routes/dp-orders";
 import { deliveryMessages } from "./routes/delivery-messages";
@@ -620,6 +621,8 @@ scm.use("/threepl-do-charges/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/threepl-do-charges", threeplDoCharges);
 scm.use("/driver-leave/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/driver-leave", driverLeave);
+scm.use("/fleet-day/*", scmAreaGuard("scm.transportation.drivers", { readInheritsFrom: "scm.transportation.last_mile" }));
+scm.route("/fleet-day", fleetDaySummary);
 scm.use(
   "/trips/*",
   scmAreaGuard("scm.transportation.drivers", {
