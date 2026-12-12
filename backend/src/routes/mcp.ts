@@ -48,7 +48,7 @@ import {
 } from "../services/mcp-actions";
 import { isFinanceViewer, isProductCostViewer } from "../services/pmsAccess";
 import { creditNotePdf, deliveryOrderPdf, deliveryReturnPdf, grnPdf, paymentVoucherPdf, PdfReadError, purchaseInvoicePdf, purchaseOrderPdf, salesInvoicePdf, salesOrderPdf, type PdfReader, type ServerPdf } from "../services/mcp-pdf";
-import { MAX_TEXT_CHARS, runGetDocument, type ResourceItem } from "../services/mcp-get-document";
+import { MAX_TEXT_CHARS, runGetDocument, runGetFile, type GetDocumentDeps, type ResourceItem } from "../services/mcp-get-document";
 import { docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, searchResults, singleMonth, summariseDelivery, summariseSales, type Window } from "../services/mcp-quick";
 import { classifyPath, moduleCatalog, readablePaths, redactMoney, redactSecrets, type RouteInfo } from "../services/mcp-access";
 import {
@@ -245,7 +245,7 @@ ANSWER FAST: use a quick answer first. It is one call and already summarised.
 ${ROUND3_INSTRUCTIONS}
 - One document, customer or supplier by number or name, or the status of an order: search {query}, then fetch {id} for the full record.
 - The chain of a document (sales order -> delivery orders -> invoices -> payments, and purchase orders -> goods received -> purchase invoices, or backwards from any of them): document_flow {number_or_id}.
-- When a person asks for a document by number ("send me SO-2611-011"), or for a product's photos, a record's files or a staff picture, call get_document {number}: it returns the key data, the PDF, and the photos and files (images as images, everything else as files, each with a 15-minute link).
+- When a person asks for a document by number ("send me SO-2611-011"), or for a product's photos, a record's files or a staff picture, call get_document {number}: it returns the key data, the PDF, and the list of the record's files. For a file the person wants (the signed order, a POD photo, a scan), call get_file {id: fileId}; fetch only the files they ask for.
 - A document's PDF / printout by search id: get_pdf {type, id} (ids from search).
 - Staff lists (who works here, by role): erp_get /api/users (everyone, with role_name, department_ids, company_ids, brands), /api/fleet/staff (drivers, helpers, storekeepers), /api/scm/drivers and /api/scm/helpers (delivery crew), /api/scm/scan-so/salespeople (salesperson names). Each needs the same permission as the Users or Fleet page.
 - Last Mile Delivery / fleet-day numbers (per lorry done / drops, run status, day stats, late, to arrange): erp_get /api/scm/fleet-day/summary {date: YYYY-MM-DD}, not /api/scm/trips/day (that is raw trip stops only).
@@ -336,17 +336,30 @@ export const MCP_TOOLS = [
   },
   {
     name: "get_document",
-    title: "A document or record by its number, with its PDF, photos and files",
+    title: "A document or record by its number, with its PDF and its list of files",
     description:
-      "One document or record by its number, code or name: sales order, delivery order, sales invoice, purchase order, GRN, purchase invoice, credit note, delivery return, payment voucher, service case, project, supplier, customer, product (code or name), or a member of staff (by name). Returns its key data (date, status, party, amount, lines); for a trading document the PDF itself (the same document the ERP's Print / PDF button makes); and the files the record's ERP page shows: POD photos and the customer's signature on a delivery order, supplier invoice scans, voucher proofs, service case photos and videos, a product's photo gallery, a staff member's picture. Images come back as images; PDFs, spreadsheets, scans and videos as files with their own type. At most 10 files / 15 MB are attached to one reply, the rest as links; every file and the PDF also have a download link valid for 15 minutes. Everything is read as the signed-in person: what they cannot open in the ERP comes back as no permission.",
+      "One document or record by its number, code or name: sales order, delivery order, sales invoice, purchase order, GRN, purchase invoice, credit note, delivery return, payment voucher, service case, project, supplier, customer, product (code or name), or a member of staff (by name). Returns its key data (date, status, party, amount, lines); for a trading document the PDF itself (the same document the ERP's Print / PDF button makes) attached plus a 15-minute link; and a LIST of the files the record's ERP page shows (original order scans, payment slips, POD photos, the customer's signature, supplier invoice scans, voucher proofs, service case photos and videos, line photos, product photos, a staff picture) as {fileId, name, mimeType, sizeKB}. No file is attached here: call get_file with a fileId for the one the person wants. Read as the signed-in person: what they cannot open in the ERP comes back as no permission.",
     inputSchema: {
       type: "object",
       properties: {
         number: { type: "string", description: "The document number, product code, or a record's exact code or name, e.g. HC-SO-2611-011" },
-        attachments: { type: "boolean", description: "Also attach the record's photos and files (POD photos, signatures, scans, voucher proofs, case photos and videos, product photos). Default true." },
+        attachments: { type: "boolean", description: "Also list the record's files (default true)." },
         company: COMPANY_PARAM,
       },
       required: ["number"],
+      additionalProperties: false,
+    },
+    annotations: readOnly,
+  },
+  {
+    name: "get_file",
+    title: "One uploaded file or photo of a record",
+    description:
+      "ONE file from the list get_document returned, by its fileId. The record it belongs to is opened again as the signed-in person and the file must still be on it. An image comes back as an image; a PDF, spreadsheet, scan or video as a file with its own type; always with a download link valid for 15 minutes. Over 15 MB: the link only.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: "A fileId exactly as get_document listed it" }, company: COMPANY_PARAM },
+      required: ["id"],
       additionalProperties: false,
     },
     annotations: readOnly,
@@ -798,47 +811,53 @@ async function serverPdfTool(
 
 type Attached = Array<ImageItem | ResourceItem>;
 
-async function getDocumentTool(c: Context<HonoEnv>, id: Identity, token: string, number: string, withFiles: boolean, company: string | null): Promise<Outcome & { attached: Attached }> {
-  const store = async (bytes: Uint8Array, contentType: string, name: string, doc: string): Promise<string> => {
-    const key = randomToken(32);
-    await c.env.POD_BUCKET.put(`${EXPORT_PREFIX}${key}.bin`, bytes, {
-      httpMetadata: { contentType, contentDisposition: pdfDisposition(name) },
-      customMetadata: { expiresAt: new Date(Date.now() + EXPORT_TTL_MS).toISOString(), userId: String(id.user.id), doc },
-    });
-    return `${originOf(c)}/api/mcp/export/${key}`;
-  };
-  const r = await runGetDocument(
-    {
-      origin: originOf(c),
-      read: async (path, query) => {
-        const v = await readValue(c, token, path, query, company);
-        return v.ok ? { ok: true, status: v.status, value: v.value } : { ok: false, status: v.status, message: v.message, note: v.note };
-      },
-      readRaw: async (path) => {
-        const res = await innerGet(c, token, path, company);
-        return { status: res.status, value: res.ok ? await jsonOrNull(res, "get_document raw read") : null };
-      },
-      printout: async (type, docId) => {
-        const o = await getPdfTool(c, id, token, type, docId, company);
-        return { isError: !!o.result.isError, text: o.result.content[0]?.text ?? "", note: o.note };
-      },
-      renderPdf: async (kind, type, docId) => {
-        const target = `pdf:${type}:${docId}`;
-        const r2 = await renderStoredPdf(c, id, token, kind, type, docId, company, target, (why) => ({ result: text(why), status: 200, note: "", target }));
-        if (r2.ok) return { ok: true, bytes: r2.stored.pdf.bytes, filename: r2.stored.pdf.filename, pages: r2.stored.pdf.pages, download: r2.stored.download, expiresAt: r2.stored.expiresAt, note: pdfNote(r2.stored.pdf) };
-        if (r2.out.result.isError) return { ok: false, refused: true, status: r2.out.status, message: r2.out.result.content[0]?.text ?? "", note: r2.out.note };
-        return { ok: false, refused: false, why: r2.out.result.content[0]?.text ?? "", note: r2.out.note };
-      },
-      fetchFile: async (path) => {
-        if (!classifyPath(path).ok) return { status: 400, contentType: "", body: new Uint8Array() };
-        const res = await innerGet(c, token, path, company);
-        return { status: res.status, contentType: res.headers.get("content-type") ?? "", body: res.ok ? new Uint8Array(await res.arrayBuffer()) : new Uint8Array() };
-      },
-      store: (bytes, contentType, name) => store(bytes, contentType, name, `document:${number}`),
+function documentDeps(c: Context<HonoEnv>, id: Identity, token: string, company: string | null, doc: string): GetDocumentDeps {
+  return {
+    origin: originOf(c),
+    read: async (path, query) => {
+      const v = await readValue(c, token, path, query, company);
+      return v.ok ? { ok: true, status: v.status, value: v.value } : { ok: false, status: v.status, message: v.message, note: v.note };
     },
-    number,
-    withFiles,
-  );
+    readRaw: async (path, query) => {
+      if (!classifyPath(path).ok) return { status: 400, value: null };
+      const qs = new URLSearchParams(Object.entries(query ?? {}).map(([k, v]) => [k, String(v)])).toString();
+      const res = await innerGet(c, token, qs ? `${path}?${qs}` : path, company);
+      return { status: res.status, value: res.ok ? await jsonOrNull(res, "get_document raw read") : null };
+    },
+    printout: async (type, docId) => {
+      const o = await getPdfTool(c, id, token, type, docId, company);
+      return { isError: !!o.result.isError, text: o.result.content[0]?.text ?? "", note: o.note };
+    },
+    renderPdf: async (kind, type, docId) => {
+      const target = `pdf:${type}:${docId}`;
+      const r2 = await renderStoredPdf(c, id, token, kind, type, docId, company, target, (why) => ({ result: text(why), status: 200, note: "", target }));
+      if (r2.ok) return { ok: true, bytes: r2.stored.pdf.bytes, filename: r2.stored.pdf.filename, pages: r2.stored.pdf.pages, download: r2.stored.download, expiresAt: r2.stored.expiresAt, note: pdfNote(r2.stored.pdf) };
+      if (r2.out.result.isError) return { ok: false, refused: true, status: r2.out.status, message: r2.out.result.content[0]?.text ?? "", note: r2.out.note };
+      return { ok: false, refused: false, why: r2.out.result.content[0]?.text ?? "", note: r2.out.note };
+    },
+    fetchFile: async (path) => {
+      if (!classifyPath(path).ok) return { status: 400, contentType: "", body: new Uint8Array() };
+      const res = await innerGet(c, token, path, company);
+      return { status: res.status, contentType: res.headers.get("content-type") ?? "", body: res.ok ? new Uint8Array(await res.arrayBuffer()) : new Uint8Array() };
+    },
+    store: async (bytes, contentType, name) => {
+      const key = randomToken(32);
+      await c.env.POD_BUCKET.put(`${EXPORT_PREFIX}${key}.bin`, bytes, {
+        httpMetadata: { contentType, contentDisposition: pdfDisposition(name) },
+        customMetadata: { expiresAt: new Date(Date.now() + EXPORT_TTL_MS).toISOString(), userId: String(id.user.id), doc },
+      });
+      return `${originOf(c)}/api/mcp/export/${key}`;
+    },
+  };
+}
+
+async function getDocumentTool(c: Context<HonoEnv>, id: Identity, token: string, number: string, withFiles: boolean, company: string | null): Promise<Outcome & { attached: Attached }> {
+  const r = await runGetDocument(documentDeps(c, id, token, company, `document:${number}`), number, withFiles);
+  return { result: text(r.text, r.isError), status: r.status, note: r.note, target: r.target, attached: r.attached };
+}
+
+async function getFileTool(c: Context<HonoEnv>, id: Identity, token: string, fileId: string, company: string | null): Promise<Outcome & { attached: Attached }> {
+  const r = await runGetFile(documentDeps(c, id, token, company, `file:${fileId}`.slice(0, 200)), fileId);
   return { result: text(r.text, r.isError), status: r.status, note: r.note, target: r.target, attached: r.attached };
 }
 
@@ -1067,6 +1086,11 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       target = tag + o.target;
     } else if (name === "get_document") {
       const o = await getDocumentTool(c, id, token, String(args.number ?? "").trim(), args.attachments !== false, company);
+      ({ result, status, note } = o);
+      attached = o.attached;
+      target = tag + o.target;
+    } else if (name === "get_file") {
+      const o = await getFileTool(c, id, token, String(args.id ?? "").trim(), company);
       ({ result, status, note } = o);
       attached = o.attached;
       target = tag + o.target;
