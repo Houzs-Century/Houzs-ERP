@@ -96,6 +96,7 @@ const LAYERS: DetailForecast = {
   },
   split: { sales: { actual: 0, forecast: 90000, last_event: 0 }, cost: { actual: 15000, forecast: 0, last_event: 33000 }, net: { actual: -15000, forecast: 90000, last_event: -33000 } },
   estimated: true,
+  plan: { cogs_total: 30000, gross_profit: 60000, total_cost: 44000, net_profit: 46000, uses_actual: true },
   last_event: { id: 7, code: "EXPO-2026-06", name: "Expo June", start_date: "2026-06-01" },
   last_event_error: null,
 };
@@ -241,7 +242,7 @@ describe("EventPnlTable - a Forecast column kept after the actual comes in (owne
     expect(within(rowOf("Transport Fee")).getAllByRole("cell")[2]!.textContent).toContain("—");
   });
 
-  it("totals add the plan, the actual where a line has none, and say so", () => {
+  it("totals are the server's plan, and say when a line with no forecast counts its actual", () => {
     render(<EventPnlTable pnl={FUTURE} editable={() => undefined} busyCategory={null} books={new Set()} layers={LAYERS} forecastByClick={false} onForecast={null} />);
     const net = within(rowOf("Net Profit")).getAllByRole("cell")[2]!;
     expect(net.textContent).toContain("46,000.00");

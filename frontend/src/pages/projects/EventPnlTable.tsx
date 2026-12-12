@@ -18,7 +18,7 @@
 import { useEffect, useState } from "react";
 import { cn, formatCurrency } from "../../lib/utils";
 import type { EventPnl, PnlColumn, PnlPctRow } from "./types";
-import { ESTIMATE_NOTE, FORECAST_LINE_LABELS, forecastColumn, parseForecastInput, sourceTag, type DetailForecast, type ForecastLine, type LineSource } from "./forecastLayers";
+import { ESTIMATE_NOTE, FORECAST_LINE_LABELS, planOf, parseForecastInput, sourceTag, type DetailForecast, type ForecastLine, type LineSource } from "./forecastLayers";
 
 type Editable = { onSave: (n: number) => Promise<void> } | undefined;
 
@@ -287,15 +287,14 @@ export function EventPnlTable({ pnl, editable, busyCategory, books, rentalNote, 
           source={layered?.source} draftFrom={byClick ? va : actualA}
           editTitle={byClick ? "Click to set the Forecast" : undefined} />
         <Cell value={vb} note={opts.noteB} bold={opts.sub} tone={vb == null ? undefined : opts.tone?.(vb)} />
-        {plan && (() => {
-          const vf = opts.line ? plan.lines[opts.line] : opts.total ? plan.totals[opts.total] : null;
-          return <Cell value={vf} bold={opts.sub} tone={vf == null ? undefined : opts.tone?.(vf)} note={vf != null && opts.total && plan.usesActual ? PLAN_WITH_ACTUALS : undefined} />;
+        {layers && (() => {
+          const vf = opts.line ? planOf(layers.lines[opts.line]) : opts.total ? layers.plan[opts.total] : null;
+          return <Cell value={vf} bold={opts.sub} tone={vf == null ? undefined : opts.tone?.(vf)} note={vf != null && opts.total && layers.plan.uses_actual ? PLAN_WITH_ACTUALS : undefined} />;
         })()}
       </tr>
     );
   };
   const profitTone = (n: number): "synced" | "err" => (n >= 0 ? "synced" : "err");
-  const plan = layers ? forecastColumn(layers, a.cogs.other, a.serviceRevenue) : null;
   const salesA = layers ? layers.lines.sales.amount : a.sales;
   const gpA = layers ? layers.totals.gross_profit.amount : a.grossProfit;
   const npA = layers ? layers.totals.net_profit.amount : a.netProfit;

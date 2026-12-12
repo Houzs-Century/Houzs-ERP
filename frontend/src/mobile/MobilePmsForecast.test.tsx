@@ -26,6 +26,7 @@ const LAYERS: DetailForecast = {
   },
   split: { sales: { actual: 0, forecast: 90000, last_event: 0 }, cost: { actual: 15000, forecast: 0, last_event: 30000 }, net: { actual: -15000, forecast: 90000, last_event: -30000 } },
   estimated: true, last_event: null, last_event_error: null,
+  plan: { cogs_total: 30000, gross_profit: 60000, total_cost: 45000, net_profit: 45000, uses_actual: true },
 };
 
 describe("MobileForecastLines", () => {
