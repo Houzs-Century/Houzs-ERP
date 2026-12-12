@@ -70,10 +70,9 @@ async function optional<T>(p: Promise<T>, empty: T, name: string, unavailable: s
   }
 }
 
-/** A router over any dispatcher and clock (tests pass fakes). */
-export function fleetDaySummaryRouter(dispatch: FleetDayDispatch, now: () => Date) {
-  const router = new Hono<{ Bindings: Env; Variables: Variables }>();
-  router.get("/summary", async (c) => {
+/** The GET /summary handler over any dispatcher and clock (tests pass fakes). */
+export function fleetDaySummaryHandler(dispatch: FleetDayDispatch, now: () => Date) {
+  return async (c: Ctx) => {
     const at = now();
     const today = mytClock(at).today;
     const date = c.req.query("date") ?? today;
@@ -103,7 +102,13 @@ export function fleetDaySummaryRouter(dispatch: FleetDayDispatch, now: () => Dat
       const status = e.status === 401 || e.status === 403 ? e.status : 502;
       return c.json({ error: "source_failed", source: e.source, status: e.status, reason: `The ${e.source} read answered HTTP ${e.status}.` }, status);
     }
-  });
+  };
+}
+
+/** A router over any dispatcher and clock (tests pass fakes). */
+export function fleetDaySummaryRouter(dispatch: FleetDayDispatch, now: () => Date) {
+  const router = new Hono<{ Bindings: Env; Variables: Variables }>();
+  router.get("/summary", fleetDaySummaryHandler(dispatch, now));
   return router;
 }
 
@@ -115,7 +120,7 @@ export function setFleetDayDispatch(dispatch: FleetDayDispatch): void {
 
 export const fleetDaySummary = new Hono<{ Bindings: Env; Variables: Variables }>();
 fleetDaySummary.use("*", supabaseAuth);
-fleetDaySummary.route("/", fleetDaySummaryRouter((c, req) => {
+fleetDaySummary.get("/summary", fleetDaySummaryHandler((c, req) => {
   if (!appDispatch) return Promise.reject(new Error("fleet-day dispatch not wired"));
   return appDispatch(c, req);
 }, () => new Date()));
