@@ -2,11 +2,11 @@ import type { Env } from "../types";
 
 type Db = Env["DB"];
 
-export const RATE_PER_MINUTE = 30;
-export const RATE_PER_DAY = 600;
+export const RATE_PER_MINUTE = 60;
+export const RATE_PER_DAY = 3000;
 export const RATE_LIMITED_NOTE = "rate limited";
 export const TOO_MANY_PER_MINUTE = "Too many requests — wait a minute and try again.";
-export const DAILY_LIMIT_REACHED = "Daily limit reached — the AI connector allows 600 lookups per person per day. Try again tomorrow, or use the ERP directly.";
+export const DAILY_LIMIT_REACHED = "Daily limit reached — the AI connector allows 3,000 lookups per person in 24 hours. Try again later, or use the ERP directly.";
 
 export type CallCounts = { minute: number; day: number };
 
