@@ -86,6 +86,24 @@ describe('session-pass — issue and rebuild the authorization envelope', () => 
     expect((await rebuild(USER)).can_create_projects).toBe(false);
   });
 
+  /* A field was dropped from the pass twice (#4339, #6458). Required<> fails typecheck here until a new AuthUser field is filled; toEqual fails until the pass carries it. Profile counters stay out on purpose (authUserFromPass JSDoc). */
+  test('every AuthUser field but the profile counters survives the pass round trip', async () => {
+    type ProfileCounters = 'joined_at' | 'last_login_at' | 'points_balance' | 'gifting_balance' | 'current_streak' | 'profile_pic_r2_key';
+    const full: Required<Omit<AuthUser, ProfileCounters>> = {
+      ...(USER as Omit<AuthUser, ProfileCounters>),
+      email_alias: 'tan.alias@houzs.com',
+      position_policy: { position_id: 7, cohort: 'sales', profile: 'rep', can_move_money: true, can_write_config: true, is_fleet: true, duty: 'finance' },
+      position_capabilities: ['cap.one', 'cap.two'],
+      session_origin: 'pos',
+      can_create_projects: true,
+      authz_fingerprint: 'fp-abc-123',
+      department_name: 'Sales Department',
+    };
+    const token = 'round-trip-token';
+    const pass = await issueSessionPass(full, SECRET, NOW, await sidFor(token));
+    expect(await tryPassAuth({ SESSION_SIGNING_KEY: SECRET, SESSION_CACHE: fakeKV() }, pass, token, NOW)).toEqual(full);
+  });
+
   test('the signing secret gate: unset or too short reads as OFF', () => {
     expect(sessionSigningSecret({})).toBeNull();
     expect(sessionSigningSecret({ SESSION_SIGNING_KEY: '' })).toBeNull();
