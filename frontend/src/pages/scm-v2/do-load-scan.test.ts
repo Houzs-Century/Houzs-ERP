@@ -31,7 +31,8 @@ import { resolve } from 'node:path';
 
 const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
 const PAGE = read('./DoLoadScan.tsx');
-const PDF = read('../../vendor/scm/lib/delivery-order-pdf.ts');
+const PDF = read('../../../../shared/src/vendor/scm/lib/delivery-order-pdf-render.ts');
+const QR_SRC = read('../../../../shared/src/vendor/scm/lib/pdf-qr.ts');
 const PDF_CODE = PDF.replace(/\/\*[\s\S]*?\*\//g, '')
   .split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
 const APP = read('../../App.tsx');
@@ -47,8 +48,9 @@ describe('the DO print QR', () => {
      link is /d/<token>. `loadScanId` is gone with it: it was not an id any more
      and the code had stopped being about "load". */
   it('is gated on the explicit scanToken, and encodes the PUBLIC /d/ link', () => {
-    expect(PDF).toContain('header.scanToken && typeof window');
-    expect(PDF).toContain('/d/${encodeURIComponent(header.scanToken)}');
+    expect(PDF).toContain('header.scanToken && scanOrigin');
+    expect(PDF).toContain('doScanUrl(scanOrigin, header.scanToken)');
+    expect(QR_SRC).toContain('/d/${encodeURIComponent(scanToken)}');
     expect(PDF).toContain('drawQrIntoPdf');
     expect(PDF_CODE, 'the authed link must not still be printed anywhere').not.toContain('/scm/do-load?id=');
   });

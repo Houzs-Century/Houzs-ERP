@@ -144,12 +144,17 @@ describe("get_pdf plan", () => {
     expect(pdfKind("__proto__")).toBeNull();
   });
 
-  it("draws Sales / Purchase Orders, Sales Invoices and GRNs on the server; the other trading documents stay browser-only", () => {
+  it("draws every trading document on the server; the service case and project keep their HTML printouts", () => {
     expect(pdfKind("sales_order")?.server).toBe("so");
     expect(pdfKind("purchase_order")?.server).toBe("po");
     expect(pdfKind("sales_invoice")?.server).toBe("si");
     expect(pdfKind("grn")?.server).toBe("grn");
-    for (const t of ["delivery_order", "purchase_invoice", "credit_note", "delivery_return", "payment_voucher", "assr_case", "project"]) expect(pdfKind(t)?.server).toBeNull();
+    expect(pdfKind("delivery_order")?.server).toBe("do");
+    expect(pdfKind("purchase_invoice")?.server).toBe("pi");
+    expect(pdfKind("credit_note")?.server).toBe("cn");
+    expect(pdfKind("delivery_return")?.server).toBe("dr");
+    expect(pdfKind("payment_voucher")?.server).toBe("pv");
+    for (const t of ["assr_case", "project"]) expect(pdfKind(t)?.server).toBeNull();
   });
 
   it("names the download in plain ASCII and in UTF-8, so a Chinese supplier name survives", () => {

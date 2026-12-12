@@ -6,7 +6,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import mcpRoutes from "../src/routes/mcp";
-import { purchaseOrderPdf, salesOrderPdf, type PdfReader } from "../src/services/mcp-pdf";
+import { deliveryOrderPdf, purchaseOrderPdf, salesOrderPdf, type PdfReader } from "../src/services/mcp-pdf";
 import { pdfDisposition } from "../src/services/mcp-actions";
 import { BRANDING, FABRICS, PAYMENTS, PO, PO_ID, SO } from "./mcpServerPdf.fixtures";
 
@@ -22,8 +22,16 @@ function reader(): PdfReader {
     [`/api/scm/mfg-purchase-orders/${PO_ID}`]: PO,
     "/api/scm/inventory/warehouses?includeInactive=true": { warehouses: [{ id: "wh-1", code: "WH-KL", location: "Puchong" }] },
     "/api/scm/suppliers/sup-1": { supplier: { id: "sup-1", payment_terms: "NET 30" }, bindings: [] },
+    "/api/scm/delivery-orders-mfg/do-1": {
+      deliveryOrder: { id: "do-1", do_number: "HC-DO-2612-001", status: "DISPATCHED", do_date: "2026-12-10", so_doc_no: "HC-SO-099001", debtor_name: "Tan Dai Wen", salesperson_name: "Mei Ling", address1: "12 Jalan Contoh" },
+      items: [{ id: "line-1", item_code: "MDL-039", description: "Sofa 3 seater", qty: 1, m3_milli: 2500, unit_price_sen: 0 }],
+    },
   });
   return {
+    origin: "https://erp.houzscentury.com",
+    async doScanToken() {
+      return "k3m9p2vx7q";
+    },
     async json<T>(path: string): Promise<T> {
       if (!(path in table)) throw new Error(`no fixture for ${path}`);
       return structuredClone(table[path]) as T;
@@ -52,6 +60,15 @@ describe("server PDFs in workerd", () => {
     expect(content(pdf.bytes.subarray(0, 5))).toBe("%PDF-");
     expect(pdf.pages).toBe(1);
     expect(pdf.filename).toMatch(/^HC-PO-2611-001_R1-/);
+  });
+});
+
+describe("server Delivery Order PDF in workerd", () => {
+  it("draws the DO with its scan QR (qrcode-generator runs in the Worker)", async () => {
+    const pdf = await deliveryOrderPdf(reader(), "do-1");
+    expect(content(pdf.bytes.subarray(0, 5))).toBe("%PDF-");
+    expect(pdf.pages).toBe(1);
+    expect(pdf.filename).toBe("HC-DO-2612-001-Tan Dai Wen.pdf");
   });
 });
 

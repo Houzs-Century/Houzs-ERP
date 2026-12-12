@@ -315,7 +315,12 @@ const CEILINGS = {
   // lazy DailyBank chunk) and crossed it by 45 bytes, the renamed lazy-chunk
   // hashes in the entry's map: initial-app 94,599 -> 94,644 bytes gzip. Same
   // mechanism as the bumps above.
-  INITIAL_JS_GZIP: 183 * KB,
+  // 183 -> 184 on 2026-12-12: main sat at 182.9 (the merge base in run
+  // 48981335187); the AI Connector server PDFs (PR #6510) move five PDF
+  // renderers and pdf-qr into shared/ behind lazy wrappers and add no eager
+  // module; the new lazy chunks' names in the entry's map crossed it by
+  // +0.1 KB gzip. Same mechanism as the bumps above.
+  INITIAL_JS_GZIP: 184 * KB,
   // Everything the app can lazy-load (users only fetch the routes they visit).
   // A soft guard against unbounded total growth, not a first-paint cost. Left
   // at 1800 deliberately — main is at ~99% of it and RAISING IT AGAIN IS NOT

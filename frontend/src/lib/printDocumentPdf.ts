@@ -3,50 +3,12 @@ import { authedFetch } from "../vendor/scm/lib/authed-fetch";
 import type { PdfAction } from "../vendor/scm/lib/pdf-common";
 import type { PrintTarget } from "./printChain";
 import { pcOrderPrintBundle, purchaseOrderPrintBundle, salesOrderPrintBundle } from "../../../shared/src/vendor/scm/lib/print-bundle";
+import { deliveryReturnPdfBundle } from "../../../shared/src/vendor/scm/lib/delivery-return-pdf-render";
+
+export { deliveryReturnPdfBundle };
 
 type Json = Record<string, unknown>;
 type Bundle = { header: Json; items: unknown[]; payments?: unknown[]; pwpCodes?: unknown[] };
-
-/** The DR generator takes a shape the DR record is not stored in, so the map is
- *  written once here and the Delivery Returns list's batch export calls it too.
- *  Migration 0102 put the DO-clone address block on the record; the printout
- *  ignored it until the owner's UI audit (Item #9), which is why every address
- *  field is threaded rather than left to a default. */
-export function deliveryReturnPdfBundle(data: {
-  deliveryReturn?: Json | null;
-  items?: Json[] | null;
-}): Bundle {
-  const h = data.deliveryReturn ?? {};
-  return {
-    header: {
-      return_number: h.return_number as string,
-      status: h.status as string,
-      return_date: h.return_date as string,
-      debtor_code: (h.debtor_code as string | null) ?? null,
-      debtor_name: h.debtor_name as string,
-      reason: (h.reason as string | null) ?? null,
-      refund_sen: h.local_total_sen as number,
-      notes: ((h.note as string | null) ?? (h.notes as string | null)) ?? null,
-      delivery_order_id: (h.delivery_order_id as string | null) ?? null,
-      sales_invoice_id: null,
-      address1: (h.address1 as string | null) ?? null,
-      address2: (h.address2 as string | null) ?? null,
-      city: (h.city as string | null) ?? null,
-      state: (h.customer_state as string | null) ?? (h.state as string | null) ?? null,
-      postcode: (h.postcode as string | null) ?? null,
-      phone: (h.phone as string | null) ?? null,
-      email: (h.email as string | null) ?? null,
-    },
-    items: (data.items ?? []).map((it) => ({
-      item_code: it.item_code as string,
-      description: (it.description as string | null) ?? null,
-      qty_returned: it.qty_returned as number,
-      condition: (it.condition as string | null) ?? null,
-      unit_price_sen: it.unit_price_sen as number,
-      refund_sen: it.line_total_sen as number,
-    })),
-  };
-}
 
 /** A few identifying lines for the print preview card, so the operator can see
  *  they picked the right document BEFORE a printer runs. Deliberately shallow —

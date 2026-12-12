@@ -429,13 +429,13 @@
       "whoSetIt": "House branding — a label, nothing else."
     },
     {
-      "file": "frontend/src/vendor/scm/lib/delivery-order-pdf.ts",
-      "text": "const isHouzs = getBrandingCompanyCode() === HOUZS_COMPANY_CODE;",
+      "file": "shared/src/vendor/scm/lib/delivery-order-pdf-render.ts",
+      "text": "const isHouzs = sources.companyCode() === HOUZS_COMPANY_CODE;",
       "why": "Which SO reference rows the delivery-order PDF prints under each company's letterhead.",
       "whoSetIt": "House branding — document presentation."
     },
     {
-      "file": "frontend/src/vendor/scm/lib/delivery-order-pdf.ts",
+      "file": "shared/src/vendor/scm/lib/delivery-order-pdf-render.ts",
       "text": "const soRows = isHouzs",
       "why": "Which SO reference rows the delivery-order PDF prints under each company's letterhead.",
       "whoSetIt": "House branding — document presentation."
