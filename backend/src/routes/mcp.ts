@@ -244,6 +244,7 @@ ${ROUND3_INSTRUCTIONS}
 - One document, customer or supplier by number or name, or the status of an order: search {query}, then fetch {id} for the full record.
 - The chain of a document (sales order -> delivery orders -> invoices -> payments, and purchase orders -> goods received -> purchase invoices, or backwards from any of them): document_flow {number_or_id}.
 - A document's PDF / printout: get_pdf {type, id} (ids from search).
+- Staff lists (who works here, by role): erp_get /api/users (everyone, with role_name, department_ids, company_ids, brands), /api/fleet/staff (drivers, helpers, storekeepers), /api/scm/drivers and /api/scm/helpers (delivery crew), /api/scm/scan-so/salespeople (salesperson names). Each needs the same permission as the Users or Fleet page.
 - Last Mile Delivery / fleet-day numbers (per lorry done / drops, run status, day stats, late, to arrange): erp_get /api/scm/fleet-day/summary {date: YYYY-MM-DD}, not /api/scm/trips/day (that is raw trip stops only).
 Only when no quick answer fits: list_modules, then list_endpoints for a module, then erp_get. Most of the trading ERP is under /api/scm/... With erp_get pass "fields" (only the keys you need) and query parameters (dates YYYY-MM-DD, page/limit, search, status) to keep replies small.
 Two companies share the ERP: HOUZS (default) and 2990 (the 2990's POS). Pass company "2990" to sales_summary, delivery_summary, search, fetch or erp_get for 2990 data, if this person may see it.
