@@ -5,7 +5,7 @@ import type { DocRead } from "./mcp-get-document";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import { admitMcpWrite, armAction, ROUTE_KIND } from "./mcp-inner";
 import { beforePathFor, matchRoute, routeWritable, WRITE_CATALOG } from "./mcp-route-catalog";
-import { bodyRefusal, confirmRouteAction, gatesPass, proposeRouteChange, switchRefusal, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
+import { bodyRefusal, confirmRouteAction, filedForApproval, gatesPass, MAX_SHOWN_CHARS, needsErpApproval, paramRefusal, pathRefusal, proposeRouteChange, staleFields, staleFingerprint, switchRefusal, tooLargeToShow, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { routeToolVisible, ROUTE_TOOLS, runRouteTool } from "./mcp-route-tools";
 import { READ_EXTRA_TOOLS } from "./mcp-read-extra";
 import { MCP_TOOLS } from "../routes/mcp";
@@ -46,6 +46,7 @@ function harness(opts: { user?: AuthUser; modules?: ModuleSwitches; master?: boo
       audits.push(e);
     },
     now: () => 1_000_000,
+    approvalsUrl: () => "https://erp.example.com/ai-connector?approvals=1",
   };
   return { deps, rows, writes, audits, finished };
 }
@@ -92,14 +93,14 @@ describe("the armed door for a route write", () => {
 });
 
 describe("propose_change and confirm_action, per tier", () => {
-  it("normal: one confirm writes once, as the person, and writes one audit row with before, after, via and confirmationId", async () => {
+  it("normal: one confirm writes once, as the person, and writes one audit row with only the fields' before / after, via and confirmationId", async () => {
     const h = harness({ docs: CASE });
     const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: "HOUZS", beforePath: null, title: null });
     expect(p.isError).toBe(false);
     expect(p.text).toContain("priority: normal -> high");
     expect(h.writes).toHaveLength(0);
     const id = idOf(p.text);
-    const c = await confirmRouteAction(h.deps, h.rows.get(id) as PendingAction, "client-1");
+    const c = await confirmRouteAction(h.deps, h.rows.get(id) as PendingAction, "client-1", false);
     expect(c.isError).toBe(false);
     expect(h.writes).toEqual([{ method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: "HOUZS" }]);
     expect(h.audits).toHaveLength(1);
@@ -108,29 +109,85 @@ describe("propose_change and confirm_action, per tier", () => {
     expect(meta.via).toBe("ai-connector");
     expect(meta.confirmationId).toBe(id);
     expect(meta.changes).toEqual([{ field: "priority", from: "normal", to: "high" }]);
-    expect(meta.before).toEqual(CASE["/api/assr/42"]);
-    expect(meta.after).toEqual({ case: { id: 42, priority: "high" } });
+    expect(meta).not.toHaveProperty("before");
+    expect(meta).not.toHaveProperty("after");
     expect(h.finished[id]).toBe("done");
   });
 
-  it("high: the first confirm only returns a second code; the write runs on the second confirm", async () => {
+  it("high (owner decision 2026-12-14): confirm_action only files it for the ERP approval list; a chat confirm never runs it; only the ERP approval does", async () => {
     const del = WRITE_CATALOG.find((r) => r.method === "DELETE" && r.path === "/api/assr/:id/items/:itemId");
     expect(del?.tier).toBe("high");
     const h = harness({ docs: CASE });
     const p = await proposeRouteChange(h.deps, { method: "DELETE", path: "/api/assr/42/items/5", body: {}, company: null, beforePath: null, title: null });
     expect(p.isError).toBe(false);
-    expect(p.text).toContain("SECOND confirm");
-    const first = idOf(p.text);
-    const c1 = await confirmRouteAction(h.deps, h.rows.get(first) as PendingAction, "client-1");
-    expect(JSON.parse(c1.text)).toMatchObject({ highRisk: true });
+    expect(p.text).toContain("approval list in the ERP");
+    const id = idOf(p.text);
+    const row = h.rows.get(id) as PendingAction;
+    expect(needsErpApproval(row)).toBe(true);
+    const filed = JSON.parse(filedForApproval(h.deps, row).text) as Record<string, unknown>;
+    expect(filed).toMatchObject({ highRisk: true, done: false, approvalList: "https://erp.example.com/ai-connector?approvals=1" });
+    expect(JSON.stringify(filed)).not.toMatch(/mcpx_/);
+    const chat = await confirmRouteAction(h.deps, row, "client-1", false);
+    expect(chat.isError).toBe(true);
     expect(h.writes).toHaveLength(0);
-    expect(h.finished[first]).toBe("escalated");
-    const second = idOf(c1.text);
-    expect(second).not.toBe(first);
-    const c2 = await confirmRouteAction(h.deps, h.rows.get(second) as PendingAction, "client-1");
-    expect(c2.isError).toBe(false);
-    expect(h.writes).toHaveLength(1);
-    expect((h.audits[0].meta as Record<string, unknown>).firstConfirmationId).toBe(first);
+    expect((h.audits[0].meta as Record<string, unknown>).reason).toBe("high risk outside the ERP approval");
+    const h2 = harness({ docs: CASE });
+    const p2 = await proposeRouteChange(h2.deps, { method: "DELETE", path: "/api/assr/42/items/5", body: {}, company: null, beforePath: null, title: null });
+    const ok = await confirmRouteAction(h2.deps, h2.rows.get(idOf(p2.text)) as PendingAction, "erp-approval", true);
+    expect(ok.isError).toBe(false);
+    expect(h2.writes).toHaveLength(1);
+    expect(h2.audits[0].summary).toContain("approved by the person in the ERP");
+    expect((h2.audits[0].meta as Record<string, unknown>).via).toBe("ai-connector");
+  });
+
+  it("a record changed since the proposal is refused at confirm (409) and the refusal is audited", async () => {
+    const h = harness({ docs: { ...CASE } });
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: null, beforePath: null, title: null });
+    await h.deps.write("x", "PATCH", "/api/assr/42", {}, null);
+    h.writes.length = 0;
+    const c = await confirmRouteAction(h.deps, h.rows.get(idOf(p.text)) as PendingAction, "client-1", false);
+    expect(c.status).toBe(409);
+    expect(c.text).toContain("changed since this was proposed (priority)");
+    expect(h.writes).toHaveLength(0);
+    expect(h.audits[0].action).toBe("ai_connector.write_refused");
+    expect(staleFields(staleFingerprint({ a: 1, updated_at: "t1" }, { a: 2 }), staleFingerprint({ a: 1, updated_at: "t2" }, { a: 2 }))).toEqual(["updated_at"]);
+  });
+
+  it("values are shown in full; a value too long to show is refused", async () => {
+    const h = harness({ docs: CASE });
+    const long = "x".repeat(MAX_SHOWN_CHARS - 1);
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: long }, company: null, beforePath: null, title: null });
+    expect(p.text).toContain(long);
+    expect(tooLargeToShow(null, { priority: "y".repeat(MAX_SHOWN_CHARS + 1) })).toBe("priority");
+    expect(tooLargeToShow(null, { nested: { deep: ["a", { b: 1 }] } })).toBeNull();
+    const big = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "y".repeat(MAX_SHOWN_CHARS + 1) }, company: null, beforePath: null, title: null });
+    expect(big.isError).toBe(true);
+    expect(big.status).toBe(413);
+  });
+
+  it("paths and path params carry no %, #, ?, dot segments or dots in an id", async () => {
+    for (const bad of ["/api/assr/%34%32", "/api/assr/42#x", "/api/assr/42?x=1", "/api/assr/../users/1", "/api/assr/./42"]) expect(pathRefusal(bad), bad).not.toBeNull();
+    expect(pathRefusal("/api/scm/mfg-sales-orders/HC-SO-2612-001")).toBeNull();
+    expect(paramRefusal({ docNo: "HC-SO.1" })).not.toBeNull();
+    expect(paramRefusal({ docNo: "HC-SO-2612-001" })).toBeNull();
+    const h = harness({ docs: CASE });
+    expect((await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/%34%32", body: { priority: "high" }, company: null, beforePath: null, title: null })).isError).toBe(true);
+  });
+
+  it("owner review 2026-12-14: sessions, PINs, users, roles and invoice payment details are never; approve / import / bulk words are high", () => {
+    for (const [m, p] of [["POST", "/api/pos/exchange-web-session"], ["POST", "/api/pos/set-pin"], ["POST", "/api/pos/verify-pin"], ["PATCH", "/api/users/7"], ["PATCH", "/api/roles/3"], ["POST", "/api/roles"], ["PUT", "/api/branding"]]) {
+      expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("never");
+    }
+    for (const [m, p] of [["PATCH", "/api/scm/po-amendments/a1/approve"], ["POST", "/api/assr/bulk/assign"], ["POST", "/api/scm/mfg-products/batch-import"], ["POST", "/api/mail-center/mail-host/requests/r1/approve"], ["POST", "/api/pos-admin/backup/import"], ["POST", "/api/hr/penalties/5/approve"]]) {
+      expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("high");
+    }
+  });
+
+  it("a password, PIN or token key is never sent, whatever the route reads", () => {
+    const route = matchRoute("PATCH", "/api/assr/42")?.route;
+    if (!route) throw new Error("route missing");
+    expect(bodyRefusal({ ...route, body: ["password"] }, { password: "x" })).toMatch(/passwords, PINs, tokens/);
+    expect(bodyRefusal({ ...route, body: ["new_pin"] }, { new_pin: "1234" })).toMatch(/passwords, PINs, tokens/);
   });
 
   it("never: refused at propose, nothing stored", async () => {
@@ -178,9 +235,10 @@ describe("propose_change and confirm_action, per tier", () => {
     const h = harness({ docs: CASE, modules: mods });
     const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: null, beforePath: null, title: null });
     mods["service-cases"] = { on: false, high: false };
-    const c = await confirmRouteAction(h.deps, h.rows.get(idOf(p.text)) as PendingAction, "client-1");
+    const c = await confirmRouteAction(h.deps, h.rows.get(idOf(p.text)) as PendingAction, "client-1", false);
     expect(c.isError).toBe(true);
     expect(h.writes).toHaveLength(0);
+    expect(h.audits[0].action).toBe("ai_connector.write_refused");
   });
 
   it("another company's record is refused: the before-read as the person must succeed", async () => {

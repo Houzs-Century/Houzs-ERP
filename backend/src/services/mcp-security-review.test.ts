@@ -3,7 +3,7 @@ import { classifyPath, DATA_NOTICE, decodedPath, moneyKeyHidden, redactMoney, ty
 import { actionOutcome, TOOL_FAILED } from "./mcp-actions";
 import { routeOutcomeText } from "./mcp-route-writes";
 import { writeOutcome } from "./mcp-write-actions";
-import { pruneUnusedClients, UNUSED_CLIENT_DAYS } from "./mcp-store";
+import { AWAITING_APPROVAL, claimPendingAction, listAwaitingApproval, markAwaitingApproval, pruneUnusedClients, takeAwaitingApproval, UNUSED_CLIENT_DAYS } from "./mcp-store";
 
 const NONE = { finance: false, productCost: false, pay: false, priceRules: false };
 
@@ -74,5 +74,54 @@ describe("security 10: old unused self-registered apps are removed", () => {
     expect(seen[0].sql).toMatch(/DELETE FROM mcp_oauth_clients WHERE client_id LIKE 'mcpc/);
     expect(seen[0].sql).toMatch(/NOT EXISTS \(SELECT 1 FROM mcp_tokens/);
     expect(seen[0].args).toEqual([new Date(now - UNUSED_CLIENT_DAYS * 86_400_000).toISOString()]);
+  });
+});
+
+describe("owner decision B 2026-12-14: a high-risk action is finished only from the ERP approval list", () => {
+  type Seen = { sql: string; args: unknown[] };
+  const fakeDb = (seen: Seen[], row: Record<string, unknown> | null) =>
+    ({
+      prepare: (sql: string) => ({
+        bind: (...args: unknown[]) => ({
+          first: async () => {
+            seen.push({ sql, args });
+            return row;
+          },
+          all: async () => {
+            seen.push({ sql, args });
+            return { results: row ? [row] : [] };
+          },
+          run: async () => ({}),
+        }),
+      }),
+    }) as unknown as Parameters<typeof takeAwaitingApproval>[0];
+
+  it("a chat confirm cannot claim an item waiting for approval; a cancel can void it", async () => {
+    const seen: Seen[] = [];
+    await claimPendingAction(fakeDb(seen, null), "mcpx_1", "tok", 9, "confirmed", false);
+    expect(seen[0].sql).toMatch(/AND \(outcome IS NULL\)/);
+    expect(seen[0].sql).not.toContain(AWAITING_APPROVAL);
+    await claimPendingAction(fakeDb(seen, null), "mcpx_1", "tok", 9, "cancelled", true);
+    expect(seen[1].sql).toContain(`OR outcome = '${AWAITING_APPROVAL}'`);
+  });
+
+  it("the Approve / Reject click takes only the person's own, unused, unexpired waiting item, once", async () => {
+    const seen: Seen[] = [];
+    const row = { id: "mcpx_1", kind: "route", payload_json: JSON.stringify({ method: "DELETE", path: "/api/assr/42/items/5" }), summary: "DELETE /api/assr/42/items/5" };
+    const got = await takeAwaitingApproval(fakeDb(seen, row), "mcpx_1", 9, "approved");
+    expect(got?.payload.method).toBe("DELETE");
+    expect(seen[0].sql).toMatch(/WHERE id = \? AND user_id = \? AND used_at IS NULL AND expires_at > \? AND outcome = 'awaiting_approval'/);
+    expect(seen[0].sql).toMatch(/SET used_at = \?, outcome = \?/);
+    expect(seen[0].args.slice(1, 4)).toEqual(["approved", "mcpx_1", 9]);
+    expect(await takeAwaitingApproval(fakeDb([], null), "mcpx_1", 10, "approved")).toBeNull();
+  });
+
+  it("confirm_action only files the item (marks it waiting) and the list hides expired items", async () => {
+    const seen: Seen[] = [];
+    expect(await markAwaitingApproval(fakeDb(seen, { id: "mcpx_1" }), "mcpx_1", "tok", 9)).toBe(true);
+    expect(seen[0].sql).toMatch(/SET outcome = 'awaiting_approval'/);
+    expect(seen[0].sql).not.toMatch(/used_at = /);
+    await listAwaitingApproval(fakeDb(seen, null), 9);
+    expect(seen[1].sql).toMatch(/user_id = \? AND used_at IS NULL AND expires_at > \? AND outcome = 'awaiting_approval'/);
   });
 });

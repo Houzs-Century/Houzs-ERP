@@ -31,8 +31,9 @@ export function tally(rows: readonly Obj[], key: (r: Obj) => string, max = TOP):
 const periodHead = (p: Period) => ({ period: p.period, from: p.from, to: p.to, previous: p.prev, sameDaysLastMonth: p.lastMonth });
 
 
-/** H2: GET /api/scm/inventory/products?search= (+ /warehouses for each location's type) → what is on hand, reserved and coming in. */
 const codeKey = (v: string): string => v.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** H2: GET /api/scm/inventory/products?search= (+ /warehouses for each location's type) → what is on hand, reserved and coming in. */
 
 /** The product rows of an inventory products reply. */
 export const stockRows = (products: unknown): Obj[] => arr(obj(products).products);

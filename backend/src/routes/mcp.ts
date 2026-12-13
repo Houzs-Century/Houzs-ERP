@@ -52,6 +52,8 @@ import { docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, prompt
 import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
 import {
   claimPendingAction,
+  peekPendingAction,
+  markAwaitingApproval,
   confirmedLastDay,
   consumeCode,
   createAuthRequest,
@@ -67,11 +69,14 @@ import {
   pruneUnusedClients,
   registerClient,
   resolveAccessToken,
+  revokeToken,
   validRedirectUri,
+  type PendingAction,
 } from "../services/mcp-store";
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../services/mcp-all-pages";
 import { answerCacheKey, cachedAnswer, cacheTtlFor, chargeExtraReads, oauthThrottled, personSubject, RATE_LIMITED_NOTE, RATE_PER_DAY, RATE_PER_MINUTE, rateLimitRefusal } from "../services/mcp-ratelimit";
 import { writeAudit } from "../services/audit";
+import { AI_CONNECTOR_VIA } from "../services/audit-session";
 import { actionSwitches, moduleSwitches, type ActionSwitches } from "../services/mcp-store";
 import { caseIdFrom, caseIdFromList, isActionKind, kindAllowed, kindOffText, pickThread, proposeMailReply, proposeNote, THREAD_ID_RE, WRITE_TOOLS, writeOutcome, type WriteKind, type WriteProposal } from "../services/mcp-write-actions";
 import { ROLE_PROMPTS, rolePromptText, visibleRolePrompts, visibleTools, withOutputSchemas, withStructured } from "../services/mcp-round4c";
@@ -80,7 +85,7 @@ import { runChangeHistory } from "../services/mcp-change-history";
 import { HOWTO_INSTRUCTIONS, HOWTO_PROMPTS, HOWTO_TOOLS, howtoPromptText, isHowtoTool, redactQuestion, runHowtoTool } from "../services/mcp-howto";
 import { isScreenTool, runScreenTool, SCREEN_INSTRUCTIONS, SCREEN_PROMPTS, SCREEN_TOOLS, screenPromptText } from "../services/mcp-screen";
 import { annotatedSvg, resolveShot, SHOW_ME_TOOL, showMeText } from "../services/mcp-show-me";
-import { confirmRouteAction, isRouteRow, ROUTE_ACTION_KIND, WRITE_MODULES, type RouteWriteDeps } from "../services/mcp-route-writes";
+import { confirmRouteAction, filedForApproval, isRouteRow, needsErpApproval, ROUTE_ACTION_KIND, WRITE_MODULES, type RouteWriteDeps } from "../services/mcp-route-writes";
 import { isRouteTool, ROUTE_TOOLS, routeToolVisible, runRouteTool } from "../services/mcp-route-tools";
 import { isReadExtraTool, READ_EXTRA_TOOLS, runReadExtra } from "../services/mcp-read-extra";
 import { gapsSinceArg, SINCE_PROP } from "../services/mcp-data-gaps";
@@ -484,7 +489,7 @@ export const MCP_TOOLS = [
 
 /** Who an in-process read runs for: the Worker env, its execution context and the public origin links are built on. */
 export type InnerCaller = { env: Env; ctx: unknown; origin: string };
-function callerOf(c: Context<HonoEnv>): InnerCaller {
+export function callerOf(c: Context<HonoEnv>): InnerCaller {
   let ctx: unknown;
   try {
     ctx = c.executionCtx;
@@ -1006,11 +1011,27 @@ async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, con
   if ((await confirmedLastDay(c.env.DB, id.user.id)) >= MAX_CONFIRMED_PER_DAY) {
     return { result: text(`You have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.`, true), status: 429, note: "daily limit", target };
   }
-  const row = await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "confirmed");
-  if (!row) return { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target };
+  const peek = await peekPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id);
+  if (peek && isRouteRow(peek) && needsErpApproval(peek) && (await markAwaitingApproval(c.env.DB, peek.id, id.tokenId, id.user.id))) {
+    const o = filedForApproval(routeDeps(c, id, token), peek);
+    return { result: text(o.text, o.isError), status: o.status, note: o.note, target: o.target };
+  }
+  const row = await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "confirmed", false);
+  if (!row) {
+    await writeAudit(c.env, {
+      action: "ai_connector.confirm_refused",
+      entityType: "ai_connector",
+      entityId: confirmationId.slice(0, 200),
+      summary: "Through the AI Connector: a confirm for an unknown, expired, used or other connection's action was refused",
+      meta: { via: AI_CONNECTOR_VIA, confirmationId: confirmationId.slice(0, 80), clientId: id.clientId },
+      actorId: id.user.id,
+      actorEmail: id.user.email,
+    });
+    return { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target };
+  }
   target = `confirm ${row.summary}`;
   if (isRouteRow(row)) {
-    const o = await confirmRouteAction(routeDeps(c, id, token), row, id.clientId);
+    const o = await confirmRouteAction(routeDeps(c, id, token), row, id.clientId, false);
     return { result: text(o.text, o.isError), status: o.status, note: o.note, target: o.target };
   }
   const kind = isActionKind(row.kind) ? row.kind : null;
@@ -1049,34 +1070,66 @@ async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, con
   return { result: text(out.text, !out.ok), status: res.status, note: out.ok ? "" : out.text.slice(0, 120), target };
 }
 
-function routeDeps(c: Context<HonoEnv>, id: Identity, token: string): RouteWriteDeps {
+function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: string, query: Record<string, unknown> | undefined, company: string | null) => Promise<ReadValue>): RouteWriteDeps {
   return {
     user: id.user,
     read: async (path, company) => {
       const [p, qs] = path.split("?");
-      const r = await readValue(c, token, p, qs ? Object.fromEntries(new URLSearchParams(qs)) : undefined, company);
+      const r = await read(p, qs ? Object.fromEntries(new URLSearchParams(qs)) : undefined, company);
       return r.ok ? { ok: true, status: r.status, value: r.value } : { ok: false, status: r.status, message: r.message, note: r.note };
     },
-    switches: async () => ({ master: (await actionSwitches(c.env.DB)).master, modules: await moduleSwitches(c.env.DB, WRITE_MODULES) }),
-    createPending: (payload, summary, ttlMs) => createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind: ROUTE_ACTION_KIND, payload, summary, ttlMs }),
-    finish: (rowId, outcome, note) => finishPendingAction(c.env.DB, rowId, outcome, note),
+    switches: async () => ({ master: (await actionSwitches(k.env.DB)).master, modules: await moduleSwitches(k.env.DB, WRITE_MODULES) }),
+    createPending: (payload, summary, ttlMs) => createPendingAction(k.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind: ROUTE_ACTION_KIND, payload, summary, ttlMs }),
+    finish: (rowId, outcome, note) => finishPendingAction(k.env.DB, rowId, outcome, note),
     write: async (actionId, method, path, body, company) => {
       armAction(actionId, ROUTE_KIND, id.tokenId, method, path, Date.now());
       let res: Response;
       try {
-        res = await innerCall(c, token, path, company, { actionId, method, body });
+        res = await innerCallAs(k, token, path, company, { actionId, method, body });
       } finally {
         disarmAction(actionId);
       }
       return { status: res.status, body: await jsonOrNull(res, `confirm ${method} ${path}`) };
     },
-    audit: (e) => writeAudit(c.env, e),
+    audit: (e) => writeAudit(k.env, e),
     now: () => Date.now(),
+    approvalsUrl: () => `${k.origin}/ai-connector?approvals=1`,
   };
 }
 
+function routeDeps(c: Context<HonoEnv>, id: Identity, token: string): RouteWriteDeps {
+  return routeDepsAs(callerOf(c), id, token, (p, q, company) => readValue(c, token, p, q, company));
+}
+
+const APPROVAL_CLIENT_ID = "erp-approval";
+
+/**
+ * The person's Approve click on the ERP approval list (owner decision 2026-12-14): runs the taken high-tier
+ * action ONCE as that person, through a connector token minted for this click and revoked after it, with the
+ * same switch, permission and stale-record checks as any confirm. The audit row says via ai-connector.
+ */
+export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction): Promise<{ ok: boolean; status: number; text: string }> {
+  const db = k.env.DB;
+  await db
+    .prepare("INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris, created_at) VALUES (?, 'ERP approval list', '[]', ?) ON CONFLICT (client_id) DO NOTHING")
+    .bind(APPROVAL_CLIENT_ID, new Date().toISOString())
+    .run();
+  const tok = await issueTokens(db, userId, APPROVAL_CLIENT_ID);
+  try {
+    const id = await mcpIdentity(k.env, tok.accessToken);
+    if (!id) {
+      await finishPendingAction(db, row.id, "failed", "no connector access");
+      return { ok: false, status: 403, text: "Not done: your AI Connector access is off or your account is inactive." };
+    }
+    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true);
+    return { ok: !o.isError, status: o.status, text: o.text };
+  } finally {
+    await revokeToken(db, tok.tokenId, null);
+  }
+}
+
 async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: string): Promise<Outcome> {
-  const row = confirmationId ? await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "cancelled") : null;
+  const row = confirmationId ? await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "cancelled", true) : null;
   if (!row) return { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target: "cancel" };
   return { result: text("Cancelled. Nothing was booked, sent or written."), status: 200, note: "", target: `cancel ${row.summary}` };
 }

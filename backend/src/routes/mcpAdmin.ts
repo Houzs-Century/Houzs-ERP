@@ -13,6 +13,7 @@ import {
   setModuleSwitch,
   appLabel,
   consentAppLabel,
+  unverifiedRedirect,
   createCode,
   getAuthRequest,
   getClient,
@@ -25,6 +26,8 @@ import {
   setActionsEnabled,
   setActionSwitch,
   takeAuthRequest,
+  listAwaitingApproval,
+  takeAwaitingApproval,
 } from "../services/mcp-store";
 import { RATE_PER_DAY, RATE_PER_MINUTE } from "../services/mcp-ratelimit";
 import { WRITE_MODULES } from "../services/mcp-route-writes";
@@ -38,7 +41,7 @@ const MODULE_COUNTS: Record<string, { normal: number; high: number; never: numbe
 );
 import { ALERT_THRESHOLDS, BRIEF_SETTINGS, DEFAULT_PREFS, parseBriefPrefs } from "../services/mcp-proactive";
 import { cronOrigin, getSubscription, recentTestBrief, saveSubscription, sendBriefFor, type Subscription } from "../services/mcp-proactive-run";
-import { isMcpAdmin, mcpAppRoutes, publicOrigin, readEndpoint } from "./mcp";
+import { callerOf, isMcpAdmin, mcpAppRoutes, publicOrigin, readEndpoint, runApprovedAction } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
 const app = new Hono<HonoEnv>();
@@ -172,6 +175,27 @@ function ordinarySession(c: Context<HonoEnv>): boolean {
   return !c.get("sessionOrigin");
 }
 
+const OWN_LOGIN_ONLY = "Approve AI changes signed in with your own staff account, not through the AI Connector or as another user.";
+
+app.get("/me/approvals", async (c) => {
+  if (!ordinarySession(c)) return c.json({ error: OWN_LOGIN_ONLY }, 403);
+  return c.json({ items: await listAwaitingApproval(c.env.DB, c.get("user").id) });
+});
+
+app.post("/me/approvals/:id/:decision{approve|reject}", async (c) => {
+  if (!ordinarySession(c)) return c.json({ error: OWN_LOGIN_ONLY }, 403);
+  const u = c.get("user");
+  const approve = c.req.param("decision") === "approve";
+  const row = await takeAwaitingApproval(c.env.DB, c.req.param("id"), u.id, approve ? "approved" : "rejected");
+  if (!row) return c.json({ error: "This change is no longer waiting: it expired, was already approved or rejected, or is not yours. Propose it again from the AI app." }, 404);
+  if (!approve) {
+    await audit(c, { action: "ai_connector.write_rejected", entityType: "ai_connector", entityId: row.id, summary: `${u.name} rejected an AI change on the approval list: ${row.summary}`.slice(0, 500), meta: { via: "ai-connector", confirmationId: row.id } });
+    return c.json({ ok: true, done: false, message: "Rejected. Nothing was changed." });
+  }
+  const r = await runApprovedAction(callerOf(c), u.id, row);
+  return c.json(r.ok ? { ok: true, done: true, message: r.text } : { error: r.text }, r.ok ? 200 : r.status >= 400 && r.status < 600 ? (r.status as 400) : 400);
+});
+
 app.get("/consent/:id", async (c) => {
   if (!ordinarySession(c)) return c.json({ error: "Sign in with your own staff account to connect an AI app." }, 403);
   const req = await getAuthRequest(c.env.DB, c.req.param("id"));
@@ -188,6 +212,7 @@ app.get("/consent/:id", async (c) => {
         return "";
       }
     })(),
+    unverified: unverifiedRedirect(req.redirectUri),
     user: { name: u.name, email: u.email },
     allowed: await hasMcpAccess(c.env.DB, u.id, isMcpAdmin(u)),
   });

@@ -70,17 +70,33 @@ export async function getClient(db: Db, clientId: string): Promise<McpClient | n
 
 /** The only hosts a connector may send the sign-in code back to (R&D 2026-11-27 #1: open registration let any site phish a token). */
 export const REDIRECT_HOSTS: Readonly<Record<string, string>> = { "claude.ai": "Claude", "claude.com": "Claude", "chatgpt.com": "ChatGPT" };
-const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
+const LOOPBACK = ["localhost", "127.0.0.1"];
 
-/** A redirect URI a client may register: https to an allowlisted AI host, or loopback (an app on the person's own computer). */
+/** The label of a loopback client: never its own client_name (owner decision 2026-12-14). */
+export const LOCAL_APP_LABEL = "Local app on your computer (e.g. Claude Code), unverified";
+
+/**
+ * A redirect URI a client may register: https to an allowlisted AI host, or a loopback redirect (RFC 8252, owner
+ * decision 2026-12-14): scheme http, host exactly localhost or 127.0.0.1, any port and path. No userinfo, no fragment.
+ */
 export function validRedirectUri(u: string): boolean {
   try {
+    if (u.includes("#")) return false;
     const url = new URL(u);
-    if (url.hash) return false;
+    if (url.username || url.password || /^[a-z]+:\/\/[^/]*@/i.test(u)) return false;
     if (LOOPBACK.includes(url.hostname)) return url.protocol === "http:";
     return url.protocol === "https:" && Object.prototype.hasOwnProperty.call(REDIRECT_HOSTS, url.hostname);
   } catch {
     return false;
+  }
+}
+
+/** Whether the consent page must warn that this app is not one of the known AI hosts. */
+export function unverifiedRedirect(redirectUri: string): boolean {
+  try {
+    return !Object.prototype.hasOwnProperty.call(REDIRECT_HOSTS, new URL(redirectUri).hostname);
+  } catch {
+    return true;
   }
 }
 
@@ -89,7 +105,7 @@ export function consentAppLabel(clientName: string, redirectUri: string): string
   try {
     const url = new URL(redirectUri);
     if (Object.prototype.hasOwnProperty.call(REDIRECT_HOSTS, url.hostname)) return REDIRECT_HOSTS[url.hostname];
-    if (LOOPBACK.includes(url.hostname)) return `${clientName || "AI app"} (an app on this computer)`;
+    if (LOOPBACK.includes(url.hostname)) return LOCAL_APP_LABEL;
   } catch {
     return "AI app";
   }
@@ -404,17 +420,20 @@ export async function createPendingAction(
  * unused and unexpired; a replay, another token or a late confirm gets null.
  * `outcome` = 'confirmed' or 'cancelled'.
  */
-export async function claimPendingAction(db: Db, id: string, tokenId: string, userId: number, outcome: "confirmed" | "cancelled"): Promise<PendingAction | null> {
+export async function claimPendingAction(db: Db, id: string, tokenId: string, userId: number, outcome: "confirmed" | "cancelled", allowAwaiting: boolean): Promise<PendingAction | null> {
   const nowIso = new Date().toISOString();
   const r = await db
     .prepare(
       `UPDATE mcp_pending_actions SET used_at = ?, outcome = ?
-        WHERE id = ? AND token_id = ? AND user_id = ? AND used_at IS NULL AND expires_at > ?
+        WHERE id = ? AND token_id = ? AND user_id = ? AND used_at IS NULL AND expires_at > ? AND (outcome IS NULL${allowAwaiting ? ` OR outcome = '${AWAITING_APPROVAL}'` : ""})
         RETURNING id, kind, payload_json, summary`,
     )
     .bind(nowIso, outcome, id, tokenId, userId, nowIso)
     .first<Record<string, unknown>>();
-  if (!r) return null;
+  return r ? pendingFromRow(r) : null;
+}
+
+function pendingFromRow(r: Record<string, unknown>): PendingAction | null {
   let payload: Record<string, unknown>;
   try {
     payload = JSON.parse(str(r, "payload_json")) as Record<string, unknown>;
@@ -422,6 +441,64 @@ export async function claimPendingAction(db: Db, id: string, tokenId: string, us
     return null;
   }
   return { id: str(r, "id"), kind: str(r, "kind"), payload, summary: str(r, "summary") };
+}
+
+/** An unused, unexpired action of this connection and person, without claiming it. */
+export async function peekPendingAction(db: Db, id: string, tokenId: string, userId: number): Promise<PendingAction | null> {
+  const r = await db
+    .prepare("SELECT id, kind, payload_json, summary FROM mcp_pending_actions WHERE id = ? AND token_id = ? AND user_id = ? AND used_at IS NULL AND expires_at > ?")
+    .bind(id, tokenId, userId, new Date().toISOString())
+    .first<Record<string, unknown>>();
+  return r ? pendingFromRow(r) : null;
+}
+
+/** Outcome of a high-tier action waiting on the person's own click in the ERP. */
+export const AWAITING_APPROVAL = "awaiting_approval";
+
+/** confirm_action on a high-tier action: put it on the person's approval list in the ERP (runs nothing). True when it is on the list. */
+export async function markAwaitingApproval(db: Db, id: string, tokenId: string, userId: number): Promise<boolean> {
+  const r = await db
+    .prepare(
+      `UPDATE mcp_pending_actions SET outcome = '${AWAITING_APPROVAL}'
+        WHERE id = ? AND token_id = ? AND user_id = ? AND used_at IS NULL AND expires_at > ? AND (outcome IS NULL OR outcome = '${AWAITING_APPROVAL}')
+        RETURNING id`,
+    )
+    .bind(id, tokenId, userId, new Date().toISOString())
+    .first<Record<string, unknown>>();
+  return !!r;
+}
+
+export type AwaitingItem = { id: string; summary: string; expiresAt: string; createdAt: string };
+
+/** The person's own approval list: unused, unexpired, waiting. An expired item is void and never listed. */
+export async function listAwaitingApproval(db: Db, userId: number): Promise<AwaitingItem[]> {
+  const r = await db
+    .prepare(
+      `SELECT id, summary, payload_json, expires_at, created_at FROM mcp_pending_actions
+        WHERE user_id = ? AND used_at IS NULL AND expires_at > ? AND outcome = '${AWAITING_APPROVAL}' ORDER BY created_at`,
+    )
+    .bind(userId, new Date().toISOString())
+    .all<Record<string, unknown>>();
+  const iso = (v: unknown): string => (v instanceof Date ? v.toISOString() : String(v ?? ""));
+  return (r.results ?? []).map((row) => {
+    const p = pendingFromRow(row);
+    const full = p && typeof p.payload.summary === "string" ? p.payload.summary : str(row, "summary");
+    return { id: str(row, "id"), summary: full, expiresAt: iso(row.expires_at), createdAt: iso(row.created_at) };
+  });
+}
+
+/** The person's Approve or Reject click: takes the waiting item once (single use, own item, unexpired). */
+export async function takeAwaitingApproval(db: Db, id: string, userId: number, outcome: "approved" | "rejected"): Promise<PendingAction | null> {
+  const nowIso = new Date().toISOString();
+  const r = await db
+    .prepare(
+      `UPDATE mcp_pending_actions SET used_at = ?, outcome = ?
+        WHERE id = ? AND user_id = ? AND used_at IS NULL AND expires_at > ? AND outcome = '${AWAITING_APPROVAL}'
+        RETURNING id, kind, payload_json, summary, token_id`,
+    )
+    .bind(nowIso, outcome, id, userId, nowIso)
+    .first<Record<string, unknown>>();
+  return r ? pendingFromRow(r) : null;
 }
 
 /** How a confirmed action ended ('done' / 'failed'), for the admin page. */
@@ -432,7 +509,7 @@ export async function finishPendingAction(db: Db, id: string, outcome: "done" | 
 /** Actions this person confirmed in the last 24 hours (the daily cap counts these). */
 export async function confirmedLastDay(db: Db, userId: number): Promise<number> {
   const r = await db
-    .prepare("SELECT COUNT(*) AS n FROM mcp_pending_actions WHERE user_id = ? AND used_at > ? AND outcome NOT IN ('cancelled', 'escalated')")
+    .prepare("SELECT COUNT(*) AS n FROM mcp_pending_actions WHERE user_id = ? AND used_at > ? AND outcome NOT IN ('cancelled', 'escalated', 'rejected')")
     .bind(userId, new Date(Date.now() - 24 * 3600_000).toISOString())
     .first<Record<string, unknown>>();
   return Number(str(r ?? {}, "n") || 0);

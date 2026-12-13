@@ -24,7 +24,7 @@ export function ModuleSwitches({ rows, master, busy, onToggle }: { rows: ModuleR
   return (
     <div className="space-y-2 border-t border-border px-4 py-3 sm:px-5">
       <p className="text-[13px] text-ink-secondary">
-        ERP changes by module, each off until you turn it on. They also need the switch above{master ? "" : " (now off)"}. High-risk covers deletes, cancels, voids, money, users and access, and mass sends: the person confirms twice. Sign-in, this page, webhooks, public links and file uploads are never possible.
+        ERP changes by module, each off until you turn it on. They also need the switch above{master ? "" : " (now off)"}. High-risk covers deletes, cancels, voids, money, users and access, and mass sends: the person confirms in the chat, then approves it themselves on the ERP list on this page. Sign-in, this page, webhooks, public links and file uploads are never possible.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[28rem] text-sm">

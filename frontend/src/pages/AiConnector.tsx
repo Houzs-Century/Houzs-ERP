@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Bot, Copy, RefreshCw } from "lucide-react";
 import { api } from "../api/client";
 import { Button } from "../components/Button";
 import { cn } from "../lib/utils";
 import { BriefEmails } from "./AiConnectorBrief";
+import { AiApprovals } from "./AiConnectorApprovals";
 import { moduleRows, ModuleSwitches } from "./AiConnectorModules";
 
 type MyApp = { tokenId: string; app: string; connectedAt: string | null; lastUsedAt: string | null };
@@ -485,6 +487,8 @@ export function AiConnector() {
   const [tick, setTick] = useState(0);
   const [requesting, setRequesting] = useState(false);
   const reload = useCallback(() => setTick((t) => t + 1), []);
+  const [params] = useSearchParams();
+  const approvalsFocus = params.get("approvals") === "1";
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -551,6 +555,8 @@ export function AiConnector() {
           </div>
         </Section>
       )}
+
+      {me?.allowed && <AiApprovals focus={approvalsFocus} />}
 
       {me && <BriefEmails key={tick} />}
 

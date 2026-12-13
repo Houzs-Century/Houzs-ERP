@@ -20,8 +20,6 @@ export const WRITE_MODULES: readonly string[] = [...new Set(WRITE_CATALOG.filter
 
 /** The pending-action kind of a catalogued route write. */
 export const ROUTE_ACTION_KIND = "route";
-/** Stage of a high-tier write: the first confirm only returns a second code. */
-export type RouteStage = "first" | "second";
 
 export type RouteOut = { text: string; isError: boolean; status: number; note: string; target: string };
 
@@ -67,6 +65,27 @@ export function gatesPass(user: AuthUser, gates: readonly RouteGate[], method: s
 }
 
 const COMPANY_KEYS = new Set(["companyId", "company_id", "companyCode", "company_code"]);
+const CREDENTIAL_KEY = /(password|passcode|passwd|^pin$|_pin$|pin_?code|secret|token|api_?key|otp|totp)/i;
+const ACCESS_KEY = /^(role|role_?id|roleId|status|email|permissions?|page_?access|is_?admin|isAdmin)$/i;
+
+/** Why this write path is refused before matching (owner review 2026-12-14): no escapes, query, fragment or dot segments; ids as search shows them. */
+export function pathRefusal(raw: string): string | null {
+  if (/[%#?\\]/.test(raw)) return "Give the path without %, #, ? or backslashes: ids exactly as search shows them.";
+  if (raw.split("/").some((seg) => seg === "." || seg === ".." || seg.includes(".."))) return "The path cannot contain . or .. segments.";
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return "The path does not decode.";
+  }
+  return decoded === raw ? null : "The path must read the same decoded.";
+}
+
+/** Why a path parameter is refused: an id carries no dot, %, # or slash. */
+export function paramRefusal(params: Record<string, string>): string | null {
+  const bad = Object.entries(params).find(([, v]) => !v || /[.%#/\\?]/.test(v));
+  return bad ? `The ${bad[0]} in the path (${bad[1]}) is not a plain id.` : null;
+}
 
 /** Why this body cannot go to this route, or null: only the keys the route reads, never a company (it comes from the session). */
 export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
@@ -74,6 +93,10 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   const keys = Object.keys(obj(body));
   const company = keys.find((k) => COMPANY_KEYS.has(k));
   if (company) return `${company} cannot be set: the company comes from your session (pass company HOUZS or 2990 instead).`;
+  const secret = keys.find((k) => CREDENTIAL_KEY.test(k));
+  if (secret) return `${secret} cannot be set through the AI: passwords, PINs, tokens and keys are only changed by the person in the ERP.`;
+  const access = route.module === "admin" ? keys.find((k) => ACCESS_KEY.test(k)) : undefined;
+  if (access) return `${access} cannot be set through the AI: a person's access, role, email or status is only changed in the ERP.`;
   if (route.body === null) return keys.length ? `This route's fields are not catalogued yet, so the AI cannot send them (${route.method} ${route.path}). Do it in the ERP.` : null;
   const unknown = keys.filter((k) => !route.body?.includes(k));
   if (unknown.length) return `This route does not read ${unknown.join(", ")}. Fields it takes: ${route.body.length ? route.body.join(", ") : "none"}.`;
@@ -95,12 +118,26 @@ export function fieldValue(doc: unknown, key: string): unknown {
   return undefined;
 }
 
+/** The longest value a proposal shows; a longer one is refused, so the person always sees in full what they confirm. */
+export const MAX_SHOWN_CHARS = 2000;
+
+const shownText = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v) ?? "");
+
 const show = (v: unknown): string => {
   if (v === undefined) return "(not shown)";
   if (v === null || v === "") return "(empty)";
-  const s = typeof v === "string" ? v : JSON.stringify(v);
-  return s.length > 200 ? `${s.slice(0, 199)}…` : s;
+  return shownText(v);
 };
+
+/** The first field whose new or current value is too long to show in full, or null. */
+export function tooLargeToShow(before: unknown, body: Obj): string | null {
+  for (const k of Object.keys(body)) {
+    if (shownText(body[k]).length > MAX_SHOWN_CHARS) return k;
+    const cur = before === null ? undefined : fieldValue(before, k);
+    if (cur !== undefined && shownText(cur).length > MAX_SHOWN_CHARS) return k;
+  }
+  return null;
+}
 
 /** One line per field: `field: before -> after`. */
 export function changeLines(before: unknown, body: Obj): string[] {
@@ -112,10 +149,22 @@ export function fieldChanges(before: unknown, after: unknown, body: Obj): { fiel
   return Object.keys(body).map((k) => ({ field: k, from: before === null ? null : fieldValue(before, k) ?? null, to: after === null ? null : fieldValue(after, k) ?? null }));
 }
 
-const cap = (v: unknown, n: number): unknown => {
-  const s = JSON.stringify(v ?? null);
-  return s.length <= n ? v ?? null : { truncated: true, chars: s.length, head: s.slice(0, n) };
-};
+const STAMP_KEYS = ["updated_at", "version", "row_version"];
+
+/** What a confirm compares to be sure the record did not change since the proposal: the fields sent plus the record's own change stamp. */
+export function staleFingerprint(doc: unknown, body: Obj): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of [...Object.keys(body), ...STAMP_KEYS]) {
+    const v = fieldValue(doc, k);
+    if (v !== undefined) out[k] = JSON.stringify(v);
+  }
+  return out;
+}
+
+/** The fields whose value moved between two fingerprints (a field present in only one of them counts). */
+export function staleFields(was: Record<string, string>, now: Record<string, string>): string[] {
+  return [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((k) => was[k] !== now[k]);
+}
 
 export type RouteWriteRequest = {
   method: string;
@@ -135,6 +184,7 @@ export type RouteWriteDeps = {
   write(actionId: string, method: string, path: string, body: unknown, company: string | null): Promise<{ status: number; body: unknown }>;
   audit(e: AuditInput): Promise<void>;
   now(): number;
+  approvalsUrl(): string;
 };
 
 const NEXT = "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes.";
@@ -146,13 +196,17 @@ const NEXT = "Show this summary to the person and ask them to confirm. Only call
  */
 export async function proposeRouteChange(deps: RouteWriteDeps, req: RouteWriteRequest): Promise<RouteOut> {
   const method = req.method.toUpperCase();
-  const path = req.path.split("?")[0].replace(/\/+$/, "");
+  const path = req.path.trim().replace(/\/+$/, "");
   const target = `propose ${method} ${path}`.slice(0, 200);
+  const badPath = pathRefusal(path);
+  if (badPath) return fail(badPath, 400, "bad path", target);
   if (!WRITE_METHODS.includes(method)) return fail("method is POST, PUT, PATCH or DELETE. Reads go through erp_get.", 400, "bad method", target);
   if (!path.startsWith("/api/")) return fail("path is the ERP API path, e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001.", 400, "bad path", target);
   const hit = matchRoute(method, path);
   if (!hit) return fail(`${method} ${path} is not an ERP write route. Find the route with list_endpoints or a named propose_* tool.`, 404, "unknown route", target);
   const { route, params } = hit;
+  const badParam = paramRefusal(params);
+  if (badParam) return fail(badParam, 400, "bad path param", target);
   if (route.tier === "never") return fail(`The AI may never do this: ${route.reason}. Do it in the ERP yourself.`, 403, "never tier", target);
   const sw = await deps.switches();
   const off = switchRefusal(route, sw.master, sw.modules);
@@ -175,17 +229,19 @@ export async function proposeRouteChange(deps: RouteWriteDeps, req: RouteWriteRe
     }
     before = r.value;
   }
+  const big = tooLargeToShow(hasParams ? before : null, body);
+  if (big) return fail(`Not proposed: ${big} is longer than ${MAX_SHOWN_CHARS} characters, too long to show you in full before you confirm. Do it in the ERP.`, 413, "value too large to show", target);
   const now = deps.now();
   const expiresAt = now + PENDING_TTL_MS;
   const lines = [
     req.title ?? `${method} ${path}`,
     `Company: ${req.company ?? "your current company"}${hasParams ? "" : " (a new record is created in this company)"}`,
-    `Module: ${route.module}; risk: ${route.tier}${route.tier === "high" ? ` (${route.reason}): it needs a SECOND confirm` : ""}`,
+    `Module: ${route.module}; risk: ${route.tier}${route.tier === "high" ? ` (${route.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...(Object.keys(body).length ? ["Changes:", ...changeLines(hasParams ? before : null, body).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, before: cap(before, 20_000), tier: route.tier, module: route.module, routeKey: `${route.method} ${route.path}`, stage: "first", expiresAt, summary };
+  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: route.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: route.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -205,79 +261,95 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
   return { ok: false, text: `Not done: the ERP answered ${status}${detail ? ` (${detail})` : ""}.` };
 }
 
+/** Is this pending route write high tier (by the catalog today, never by what the row says)? */
+export function needsErpApproval(row: PendingAction): boolean {
+  const hit = matchRoute(String(row.payload.method ?? ""), String(row.payload.path ?? ""));
+  return !!hit && hit.route.tier === "high";
+}
+
 /**
- * confirm_action for a route write. High tier: the first confirm stores a second code and runs nothing.
- * Otherwise: switches again, the ONE armed call as the person, the re-read, and one audit row (actor = the
- * person, via ai-connector, confirmationId, before and after).
+ * What confirm_action says for a high-tier write (owner decision 2026-12-14): it is only put on the person's
+ * approval list in the ERP. Nothing runs and no code goes to the model; the person's own Approve click in the
+ * ERP runs it, once.
  */
-export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string): Promise<RouteOut> {
+export function filedForApproval(deps: Pick<RouteWriteDeps, "approvalsUrl">, row: PendingAction): RouteOut {
+  return {
+    text: JSON.stringify({
+      highRisk: true,
+      done: false,
+      approvalList: deps.approvalsUrl(),
+      summary: String(row.payload.summary ?? row.summary),
+      next: "This is high-risk, so it is NOT done and cannot be finished from this chat. It is on the person's approval list in the ERP: tell them to open approvalList, check the before -> after and press Approve there (or Reject). It expires with the proposal (10 minutes). Do not call confirm_action for it again.",
+    }),
+    isError: false,
+    status: 202,
+    note: "on the ERP approval list",
+    target: `confirm ${row.summary}`.slice(0, 200),
+  };
+}
+
+/**
+ * confirm_action for a route write: switches again, the person's gates, the high-tier ERP approval, the
+ * stale-record check, then the ONE armed call as the person and one audit row (actor = the person, via
+ * ai-connector, only the before / after of the fields sent). Every refusal is audited too.
+ */
+export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean): Promise<RouteOut> {
   const p = row.payload;
   const method = String(p.method ?? "");
   const path = String(p.path ?? "");
   const company = typeof p.company === "string" ? p.company : null;
   const target = `confirm ${row.summary}`.slice(0, 200);
   const hit = matchRoute(method, path);
-  if (!hit || hit.route.tier === "never") {
-    await deps.finish(row.id, "failed", "route not writable");
-    return fail("That change cannot be done through the AI.", 400, "route not writable", target);
-  }
+  const refuse = async (text: string, status: number, note: string): Promise<RouteOut> => {
+    await deps.finish(row.id, "failed", note);
+    await deps.audit({
+      action: "ai_connector.write_refused",
+      entityType: hit?.route.module ?? "ai_connector",
+      entityId: path.slice(0, 200),
+      summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500),
+      meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status },
+      actorId: deps.user.id,
+      actorEmail: deps.user.email,
+    });
+    return fail(text, status, note, target);
+  };
+  if (!hit || hit.route.tier === "never") return refuse("That change cannot be done through the AI.", 400, "route not writable");
   const route = hit.route;
   const sw = await deps.switches();
   const off = switchRefusal(route, sw.master, sw.modules);
-  if (off) {
-    await deps.finish(row.id, "failed", "switched off");
-    return fail(off, 403, "switched off", target);
-  }
-  const now = deps.now();
-  const expiresAt = Number(p.expiresAt) || now;
-  if (route.tier === "high" && p.stage !== "second") {
-    const left = expiresAt - now;
-    if (left <= 0) {
-      await deps.finish(row.id, "failed", "expired");
-      return fail("That confirmation has expired (10 minutes). Propose it again.", 410, "expired", target);
-    }
-    const second = await deps.createPending({ ...p, stage: "second", firstId: row.id }, row.summary, left);
-    await deps.finish(row.id, "escalated", `second code ${second}`);
-    return {
-      text: JSON.stringify({
-        highRisk: true,
-        confirmationId: second,
-        summary: `This is high-risk (${route.reason || "high tier"}):\n${String(p.summary ?? row.summary)}`,
-        next: "Tell the person this is high-risk and show the summary again. Only if they confirm AGAIN, call confirm_action with this new confirmationId (same 10 minutes).",
-      }),
-      isError: false,
-      status: 200,
-      note: "second confirm needed",
-      target,
-    };
-  }
+  if (off) return refuse(off, 403, "switched off");
+  if (route.tier === "high" && !approvedInErp) return refuse("Not done: a high-risk change runs only from your Approve click on the approval list in the ERP.", 403, "high risk outside the ERP approval");
   const gate = gatesPass(deps.user, route.gates, method);
-  if (!gate.ok) {
-    await deps.finish(row.id, "failed", "no permission");
-    return fail(`Not done: this change needs ${gate.gate} in the ERP.`, 403, "no permission", target);
-  }
+  if (!gate.ok) return refuse(`Not done: this change needs ${gate.gate} in the ERP.`, 403, "no permission");
   const body = obj(p.body);
+  const beforePath = typeof p.beforePath === "string" ? p.beforePath : null;
+  const was = p.fingerprint && typeof p.fingerprint === "object" ? (p.fingerprint as Record<string, string>) : null;
+  let before: unknown = null;
+  if (was && beforePath) {
+    const r = await deps.read(beforePath, company);
+    if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
+    before = r.value;
+    const moved = staleFields(was, staleFingerprint(before, body));
+    if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
+  }
   const res = await deps.write(row.id, method, path, body, company);
   const out = routeOutcomeText(res.status, res.body);
-  await deps.finish(row.id, out.ok ? "done" : "failed", out.ok ? `HTTP ${res.status}` : out.text);
-  if (!out.ok) return { text: out.text, isError: true, status: res.status, note: out.text.slice(0, 120), target };
+  if (!out.ok) return refuse(out.text, res.status, `HTTP ${res.status}`);
+  await deps.finish(row.id, "done", `HTTP ${res.status}`);
 
-  const beforePath = typeof p.beforePath === "string" ? p.beforePath : null;
   let after: unknown = res.body;
   if (beforePath && method !== "DELETE") {
     const r = await deps.read(beforePath, company);
-    after = r.ok ? r.value : { unreadable: r.status };
+    after = r.ok ? r.value : null;
   } else if (method === "DELETE") after = null;
-  const before = p.before ?? null;
   await deps.audit({
     action: "ai_connector.write",
     entityType: route.module,
     entityId: path.slice(0, 200),
-    summary: `Through the AI Connector (confirmed by the person): ${row.summary}`.slice(0, 500),
+    summary: `Through the AI Connector (${route.tier === "high" ? "approved by the person in the ERP" : "confirmed by the person"}): ${row.summary}`.slice(0, 500),
     meta: {
       via: AI_CONNECTOR_VIA,
       confirmationId: row.id,
-      firstConfirmationId: typeof p.firstId === "string" ? p.firstId : null,
       clientId,
       method,
       path,
@@ -286,8 +358,6 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       company,
       status: res.status,
       changes: fieldChanges(before, after, body),
-      before: cap(before, 20_000),
-      after: cap(after, 20_000),
     },
     actorId: deps.user.id,
     actorEmail: deps.user.email,

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { classifyPath, leakCheckPaths, moduleCatalog, readablePaths, redactSecrets } from "./mcp-access";
-import { consentAppLabel, pkceS256, validRedirectUri } from "./mcp-store";
+import { consentAppLabel, LOCAL_APP_LABEL, pkceS256, unverifiedRedirect, validRedirectUri } from "./mcp-store";
 import { publicOrigin } from "../routes/mcp";
 import { isMcpInner, mcpInnerSecret } from "./mcp-inner";
 
@@ -62,11 +62,30 @@ describe("AI Connector access rules", () => {
     expect(validRedirectUri("https://claude.ai/cb#frag")).toBe(false);
   });
 
+  it("loopback redirects (RFC 8252, owner decision 2026-12-14): http on localhost or 127.0.0.1, any port, nothing else", () => {
+    for (const port of [1, 6274, 33418, 65535]) {
+      expect(validRedirectUri(`http://localhost:${port}/callback`)).toBe(true);
+      expect(validRedirectUri(`http://127.0.0.1:${port}/oauth/cb?x=1`)).toBe(true);
+    }
+    expect(validRedirectUri("http://localhost/cb")).toBe(true);
+    expect(validRedirectUri("https://localhost.evil.com/cb")).toBe(false);
+    expect(validRedirectUri("http://localhost.evil.com/cb")).toBe(false);
+    expect(validRedirectUri("http://127.0.0.2/cb")).toBe(false);
+    expect(validRedirectUri("http://[::1]:8080/cb")).toBe(false);
+    expect(validRedirectUri("http://user@localhost/cb")).toBe(false);
+    expect(validRedirectUri("http://user:pw@127.0.0.1:9/cb")).toBe(false);
+    expect(validRedirectUri("http://localhost#x")).toBe(false);
+    expect(validRedirectUri("http://localhost:8080/cb#")).toBe(false);
+    expect(validRedirectUri("https://localhost/cb")).toBe(false);
+    expect(unverifiedRedirect("http://localhost:6274/cb")).toBe(true);
+    expect(unverifiedRedirect("https://claude.ai/api/mcp/auth_callback")).toBe(false);
+  });
+
   it("the consent page names the app by where it returns, not by the name it registered", () => {
     expect(consentAppLabel("Claude", "https://claude.ai/api/mcp/auth_callback")).toBe("Claude");
     expect(consentAppLabel("anything", "https://chatgpt.com/connector_platform_oauth_redirect")).toBe("ChatGPT");
     expect(consentAppLabel("Claude Official", "https://evil.example.com/cb")).toBe("AI app");
-    expect(consentAppLabel("Claude Code", "http://localhost:6274/cb")).toBe("Claude Code (an app on this computer)");
+    expect(consentAppLabel("Claude Official", "http://localhost:6274/cb")).toBe(LOCAL_APP_LABEL);
   });
 
   it("the inner marker matches only this isolate's secret", () => {

@@ -51,6 +51,9 @@ const NEVER_SEGMENTS = {
   "pos-device": "POS device pairing token",
   "delivery-sheet": "driver token route, not a staff login",
   "assr-form-intake": "public service-case form for customers",
+  branding: "the company's payment details printed on every invoice: a changed bank account is a fraud route",
+  users: "staff accounts: password, email, role and status are never changed by an AI",
+  roles: "roles and their permissions: the AI must never widen anyone's access",
   agents: "the ERP's own AI agents (runs and proposal decisions): an AI must not approve another AI's proposal",
 };
 
@@ -61,15 +64,19 @@ const NEVER_PATH = [
   [/\/totp(\/|$)/, "two-factor sign-in"],
   [/\/(tokens?|api-keys?|scan-token|share-token)(\/|$)/, "creates or changes an access token"],
   [/\/(upload|uploads|upload-url|upload-thumb|presign)(\/|$)/, "file upload: binary files are a separate track"],
+  [/\/([a-z]+-)*(web-session|session-exchange|login|logout)(\/|$)/, "creates or ends a sign-in session: its answer is a credential"],
+  [/\/([a-z]+-)*pins?(\/|$)/, "sets, resets or checks a PIN"],
 ];
 
 const HIGH_MODULES = new Set(["accounting"]);
 const HIGH_PATH = [
   [/\/(cancel|cancel-request|void|reverse|reversal|reset|delete|remove|revoke|unpost|undo|reopen|purge|merge|bulk-delete)(-[a-z-]+)?(\/|$)/, "cancel / void / reverse / reset / delete"],
   [/(payment|receipt|refund|invoice|credit-note|debit-note|bank|journal|commission|knock-off|deposit|ledger|cash|petty|payout|settle)/, "money"],
-  [/(salary|payroll|payslip|epf|socso|claims?\/.*\/pay)/, "salary or payroll"],
+  [/(salary|payroll|payslip|epf|socso|penalt|claims?\/.*\/pay)/, "salary, payroll or penalties"],
+  [/\{[^}]*(approve|reject|revoke|restore|import)[^}]*\}/, "approve / reject / import / restore / bulk"],
   [/(\/users|\/roles|\/positions|permission|page-access|position-policy|position-capabilities|\/access(\/|$)|\/departments)/, "users, roles, permissions or access"],
   [/(broadcast|bulk-email|bulk-send|notify-all|blast|mass-|\/announcements)/, "mass send"],
+  [/\/([a-z]+-)*(approve|approved|approval|approvals|reject|rejected|decide|decision|import|imports|restore|bulk|backup|backups)(-[a-z]+)*(\/|$)/, "approve / reject / import / restore / bulk"],
 ];
 
 /**
