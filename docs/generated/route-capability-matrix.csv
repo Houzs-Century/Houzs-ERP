@@ -434,7 +434,6 @@ POST,/api/mcp-admin/me/request,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,
 POST,/api/mcp-admin/me/revoke,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 GET,/api/mcp/brief/unsubscribe/:token,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/mcpBrief.ts
 POST,/api/mcp/brief/unsubscribe/:token,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpBrief.ts
-GET,/api/mcp/export/:key,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/mcp.ts
 GET,/api/mcp/oauth/authorize,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/mcp.ts
 POST,/api/mcp/oauth/register,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcp.ts
 POST,/api/mcp/oauth/token,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcp.ts
@@ -1236,6 +1235,7 @@ PATCH,/api/scm/fabric-tracking/:id/supplier-code,AUTHENTICATED_MIDDLEWARE,COMPAN
 PATCH,/api/scm/fabric-tracking/:id/tier,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openReadPaths: [""/fabric-tracking/lite""] })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/fabric-tracking.ts
 POST,/api/scm/fabric-tracking/bulk-upsert,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openReadPaths: [""/fabric-tracking/lite""] })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/fabric-tracking.ts
 GET,/api/scm/fabric-tracking/lite,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openReadPaths: [""/fabric-tracking/lite""] })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/fabric-tracking.ts
+GET,/api/scm/fleet-day/summary,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"", { readInheritsFrom: ""scm.transportation.last_mile"" })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/fleet-day-summary.ts
 GET,/api/scm/free-item-campaigns,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/free-item-campaigns.ts
 POST,/api/scm/free-item-campaigns,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/free-item-campaigns.ts
 DELETE,/api/scm/free-item-campaigns/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/free-item-campaigns.ts
@@ -1335,6 +1335,7 @@ GET,/api/scm/lorry-routes,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requi
 GET,/api/scm/lorry-routes/daily,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/lorry-routes.ts
 POST,/api/scm/lorry-routes/day,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/lorry-routes.ts
 GET,/api/scm/lorry-routes/day-stops,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/lorry-routes.ts
+POST,/api/scm/lorry-routes/path,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/lorry-routes.ts
 GET,/api/scm/lorry-service-records,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/lorry-service-records.ts
 POST,/api/scm/lorry-service-records,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/lorry-service-records.ts
 DELETE,/api/scm/lorry-service-records/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/lorry-service-records.ts

@@ -111,7 +111,7 @@ export async function asPerson<T>(k: InnerCaller, userId: number, work: (ctx: R3
     const id = await mcpIdentity(k.env, tok.accessToken);
     if (!id) return { ok: false, reason: "no connector access (inactive, or access removed)" };
     rememberVerified(tok.accessToken, id, Date.now());
-    const ctx: R3Ctx = { read: (p, q) => readAs(k, tok.accessToken, p, q, null), origin: k.origin, userId, bucket: k.env.POD_BUCKET, now: Date.now() };
+    const ctx: R3Ctx = { read: (p, q) => readAs(k, tok.accessToken, p, q, null), origin: k.origin, userId, now: Date.now() };
     return { ok: true, value: await work(ctx, id.user), user: id.user, tokenId: tok.tokenId };
   } finally {
     await revokeToken(db, tok.tokenId, null);

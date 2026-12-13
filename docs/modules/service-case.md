@@ -86,7 +86,7 @@ follows the new SLA at once.
   product. Create refuses a duplicate open case for the same
   `item_code`+`doc_no` (409 `duplicate_open_case`).
 - Completing a case opened from a driver's Problem (delivery-to-invoice switch on) counts that delivery as delivered and runs the order's invoice (`onServiceCaseCompleted`; it never blocks the completion); see `docs/modules/delivery-invoice-flow.md`.
-- A crew "Delivered with issue" report (POD / job stop) creates its case in `scm/lib/delivery-issue.ts` via `createAssrCase` (issue category "Delivery issue", `delivery_order` = the DO, no items, photos as `complaint`), not through `POST /api/assr`: the delivery route has already proved company scope and the crew's own job. See `docs/modules/delivery-tms.md`.
+- A crew "Delivered with issue" report (POD / job stop) creates its case in `scm/lib/delivery-issue.ts` via `createAssrCase` (issue category from `deliveryIssueCategory`: damaged -> Handling damage, wrong item -> Incorrect Item Delivered, missing part -> Missing / Short Items, else Others(Customer); `delivery_order` = the DO, no items, photos as `complaint`), not through `POST /api/assr`: the delivery route has already proved company scope and the crew's own job. See `docs/modules/delivery-tms.md`.
 - `service_category` is an ARRAY join table — every save must send the
   complete list; `PATCH` rewrites the join rows from exactly what it is
   given, so a partial list silently deletes categories.
@@ -251,3 +251,4 @@ follows the new SLA at once.
 - `backend/src/routes/assr_print.ts` — the printable route.
 - `backend/src/routes/assrFormIntake.ts`, `deliverySheetSync.ts`,
   `backend/src/lib/intake-company.ts` — pre-auth sheet/intake integrations.
+- Issue Category names WHO caused the problem (owner 2026-12-12), 14 names in Service Maintenance; the fallback list is `ASSR_ISSUE_CATEGORIES` in `frontend/src/vendor/scm/lib/assr/case-fields.ts`. Wrong spec with the right SKU is decided by comparing SO, PO and goods, not filed as Incorrect Item.
