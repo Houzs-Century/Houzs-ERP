@@ -66,26 +66,43 @@ describe('/delivery-remarks/flags', () => {
 });
 
 describe('/lorries/positions/latest', () => {
-  test('the 60 s poll asks the database for one fix per lorry and never pages through the day of fixes', async () => {
+  test('the newest fix per lorry comes from the database function; only fixes since the stops cut-off are read from lorry_positions', async () => {
     const now = Date.UTC(2026, 10, 10, 12);
     const since = new Date(now - 24 * 3600_000).toISOString();
-    const fixes: Row[] = Array.from({ length: 1200 }, (_, i) => ({ id: `f${pad(i)}`, lorry_id: 'A', recorded_at: new Date(now - i * 60_000).toISOString() }));
+    const stopsFrom = new Date(now - 60_000).toISOString();
+    const fixes: Row[] = Array.from({ length: 1200 }, (_, i) => ({ id: `f${pad(i)}`, lorry_id: 'A', lat: 3, lng: 101, speed_kmh: 40, heading: 0, ignition: true, street: null, recorded_at: new Date(now - (i + 2) * 60_000).toISOString(), received_at: null }));
     const sb = capped({ lorry_positions: fixes });
+    const newestA = fixes[0];
     const parked = { lorry_id: 'E', lat: 3.1, lng: 101.1, speed_kmh: 0, heading: 0, ignition: false, street: 'Depot', recorded_at: new Date(now - 23 * 3600_000).toISOString(), received_at: null };
-    sb.rpcHandlers.lorry_latest_fixes = () => [parked];
-    const tablesRead: string[] = [];
-    const from = sb.from;
-    sb.from = (t: string) => { tablesRead.push(t); return from(t); };
-    const r = await latestFixPerLorry(sb, since);
-    expect(r).toEqual({ data: [parked], error: null });
+    sb.rpcHandlers.lorry_latest_fixes = () => [newestA, parked];
+    const r = await latestFixPerLorry(sb, since, stopsFrom);
+    expect(r.error).toBeNull();
+    expect(r.truncated).toBe(false);
+    expect(r.data.map((f) => [f.lorry_id, f.recorded_at, f.stops])).toEqual([['A', newestA.recorded_at, []], ['E', parked.recorded_at, []]]);
     expect(sb.rpcCalls).toEqual([{ fn: 'lorry_latest_fixes', args: { p_since: since } }]);
-    expect(tablesRead).toEqual([]);
   });
 
   test('a failed read says so instead of showing an empty map', async () => {
-    const r = await latestFixPerLorry(capped({}), new Date().toISOString());
+    const now = new Date().toISOString();
+    const r = await latestFixPerLorry(capped({}), now, now);
     expect(r.data).toEqual([]);
     expect(r.error).toMatch(/lorry_latest_fixes/);
+  });
+
+  test('each lorry carries where it stood still today, from the same rows, and nothing from before today', async () => {
+    const at = (min: number) => new Date(Date.UTC(2026, 11, 10, 2, min)).toISOString();
+    const row = (id: string, lat: number, min: number): Row => ({ id, lorry_id: 'A', lat, lng: 101.6, speed_kmh: 0, heading: 0, ignition: false, street: null, recorded_at: at(min), received_at: null });
+    const fixes = [
+      row('y1', 3.5, -600), row('y2', 3.5, -595), // yesterday evening, before the cut-off: parked, but not today
+      row('a', 3.0, 0), row('b', 3.1, 5), row('c', 3.1005, 10), row('d', 3.1008, 25), row('e', 3.2, 30),
+    ];
+    const sb = capped({ lorry_positions: fixes });
+    sb.rpcHandlers.lorry_latest_fixes = () => [fixes[fixes.length - 1]];
+    const r = await latestFixPerLorry(sb, at(-24 * 60), at(-60));
+    expect(r.error).toBeNull();
+    const a = r.data.find((f) => f.lorry_id === 'A')!;
+    expect(a.recorded_at).toBe(at(30));
+    expect(a.stops.map((s) => [s.start, s.end, s.minutes])).toEqual([[at(5), at(25), 20]]);
   });
 });
 
