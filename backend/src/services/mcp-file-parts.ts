@@ -46,7 +46,19 @@ export function base64(bytes: Uint8Array): string {
 }
 
 /** A stable, non-secret name for a file in a reply; it is not a URL anyone can open. */
-export const fileUri = (kind: string, id: string, name: string): string => `houzs-file://${[kind, id, name].map(encodeURIComponent).join("/")}`;
+export const fileUri = (kind: string, id: string, name: string): string => `houzs-file://${[safeSegment(kind), safeSegment(id), safeFileName(name)].join("/")}`;
+
+/** A path segment with only letters, digits, "-", "_" and ".": any other run becomes one "-", never percent-encoded (the iPhone Claude app cannot download a file whose name carries "%20"). */
+export function safeSegment(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-{2,}/g, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 120) || "file";
+}
+
+/** A file name made safe the same way, keeping its extension. */
+export function safeFileName(raw: string): string {
+  const m = /^(.*?)(\.[A-Za-z0-9]{1,8})?$/.exec(raw.trim()) ?? ["", raw, ""];
+  const ext = (m[2] ?? "").toLowerCase();
+  return `${safeSegment(m[1] ?? "")}${ext}`;
+}
 
 /** The tool's `part` argument: absent means 1; anything but a whole number of 1 or more is null. */
 export function partArg(v: unknown): number | null {
@@ -107,22 +119,23 @@ const outOfRange = (part: number, parts: number, name: string): FilePart => ({ o
  * pages into whole PDFs; anything else into byte ranges to be joined in order. Over FILE_MAX_BYTES nothing is sent.
  */
 export async function filePart(f: FileInput): Promise<FilePart> {
+  const name = safeFileName(f.fileName);
   const size = f.bytes.byteLength;
   const mimeType = f.mimeType.toLowerCase();
-  if (size > FILE_MAX_BYTES) return { ok: false, status: 413, message: `${f.fileName} is ${mb(size)} MB, over the ${mb(FILE_MAX_BYTES)} MB the connector can send. It is not sent.` };
-  const base = { fileName: f.fileName, mimeType, size };
+  if (size > FILE_MAX_BYTES) return { ok: false, status: 413, message: `${name} is ${mb(size)} MB, over the ${mb(FILE_MAX_BYTES)} MB the connector can send. It is not sent.` };
+  const base = { fileName: name, mimeType, size };
   if (size <= PART_MAX_BYTES) {
-    if (f.part !== 1) return outOfRange(f.part, 1, f.fileName);
-    return { ok: true, meta: { ...base, parts: 1, part: 1, partName: f.fileName, partSize: size }, item: itemFor(f.bytes, mimeType, fileUri(f.uriKind, f.uriId, f.fileName)), note: `${mimeType} ${size}B` };
+    if (f.part !== 1) return outOfRange(f.part, 1, name);
+    return { ok: true, meta: { ...base, parts: 1, part: 1, partName: name, partSize: size }, item: itemFor(f.bytes, mimeType, fileUri(f.uriKind, f.uriId, name)), note: `${mimeType} ${size}B` };
   }
   const pdf = mimeType === "application/pdf" ? await splitPdf(f.bytes, f.part) : null;
   if (pdf && pdf.groups.length) {
     const { groups } = pdf;
-    if (!pdf.bytes) return outOfRange(f.part, groups.length, f.fileName);
+    if (!pdf.bytes) return outOfRange(f.part, groups.length, name);
     const { bytes } = pdf;
     const pages = groups[f.part - 1];
     const range = `${pages[0] + 1}-${pages[pages.length - 1] + 1}`;
-    const partName = `${stem(f.fileName)} (pages ${range} of ${pdf.pageCount}).pdf`;
+    const partName = `${stem(name)}-pages-${range}-of-${pdf.pageCount}.pdf`;
     const next = f.part < groups.length ? `Part ${f.part} of ${groups.length}. Next: ${f.callFor(f.part + 1)}.` : `Last part (${groups.length} of ${groups.length}).`;
     return {
       ok: true,
@@ -132,10 +145,10 @@ export async function filePart(f: FileInput): Promise<FilePart> {
     };
   }
   const parts = Math.ceil(size / PART_MAX_BYTES);
-  if (f.part > parts) return outOfRange(f.part, parts, f.fileName);
+  if (f.part > parts) return outOfRange(f.part, parts, name);
   const bytes = f.bytes.subarray((f.part - 1) * PART_MAX_BYTES, Math.min(size, f.part * PART_MAX_BYTES));
-  const partName = `${f.fileName}.part${f.part}of${parts}`;
-  const all = Array.from({ length: parts }, (_, i) => `"${f.fileName}.part${i + 1}of${parts}"`).join("+");
+  const partName = `${name}.part${f.part}of${parts}`;
+  const all = Array.from({ length: parts }, (_, i) => `"${name}.part${i + 1}of${parts}"`).join("+");
   return {
     ok: true,
     meta: {
@@ -145,7 +158,7 @@ export async function filePart(f: FileInput): Promise<FilePart> {
       partName,
       partSize: bytes.byteLength,
       next: f.part < parts ? `Part ${f.part} of ${parts}. Next: ${f.callFor(f.part + 1)}.` : `Last part (${parts} of ${parts}).`,
-      howToJoin: `Join the parts in order (Windows: copy /b ${all} "${f.fileName}").`,
+      howToJoin: `Join the parts in order (Windows: copy /b ${all} "${name}").`,
     },
     item: { type: "resource", resource: { uri: fileUri(f.uriKind, f.uriId, partName), mimeType: "application/octet-stream", blob: base64(bytes) } },
     note: `byte part ${f.part}/${parts} ${bytes.byteLength}B of ${size}B`,
