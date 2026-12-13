@@ -72,6 +72,7 @@ import { actionSwitches, type ActionSwitches } from "../services/mcp-store";
 import { caseIdFrom, caseIdFromList, isActionKind, kindAllowed, kindOffText, pickThread, proposeMailReply, proposeNote, THREAD_ID_RE, WRITE_TOOLS, writeOutcome, type WriteKind, type WriteProposal } from "../services/mcp-write-actions";
 import { ROLE_PROMPTS, rolePromptText, visibleRolePrompts, visibleTools, withOutputSchemas, withStructured } from "../services/mcp-round4c";
 import { CACHEABLE_TOOLS, isRound3Tool, ROUND3_INSTRUCTIONS, ROUND3_TOOLS, runRound3Tool } from "../services/mcp-round3";
+import { runChangeHistory } from "../services/mcp-change-history";
 import { HOWTO_INSTRUCTIONS, HOWTO_PROMPTS, HOWTO_TOOLS, howtoPromptText, isHowtoTool, redactQuestion, runHowtoTool } from "../services/mcp-howto";
 import { isScreenTool, runScreenTool, SCREEN_INSTRUCTIONS, SCREEN_PROMPTS, SCREEN_TOOLS, screenPromptText } from "../services/mcp-screen";
 import { annotatedSvg, resolveShot, SHOW_ME_TOOL, showMeText } from "../services/mcp-show-me";
@@ -239,6 +240,7 @@ ANSWER FAST: use a quick answer first. It is one call and already summarised.
 ${ROUND3_INSTRUCTIONS}
 - One document, customer or supplier by number or name, or the status of an order: search {query}, then fetch {id} for the full record.
 - The chain of a document (sales order -> delivery orders -> invoices -> payments, and purchase orders -> goods received -> purchase invoices, or backwards from any of them): document_flow {number_or_id}.
+- Who created or changed a document, when, and what changed (before -> after): change_history {number}.
 - When a person asks for a document by number ("send me SO-2611-011"), or for a product's photos, a record's files or a staff picture, call get_document {number}: it returns the key data, the PDF, and the list of the record's files. For a file the person wants (the signed order, a POD photo, a scan), call get_file {id: fileId}; fetch only the files they ask for.
 - A document's PDF / printout by search id: get_pdf {type, id} (ids from search).
 - FILES: every PDF, Excel file, printout and attachment comes back as the file itself in the reply, never as a link. A file over 10 MB comes in parts: the reply says parts N and the call for the next part (part: 2, 3 ...); a PDF is cut into whole PDFs by pages, anything else into pieces to join in order.
@@ -328,6 +330,23 @@ export const MCP_TOOLS = [
     description:
       "The whole chain around one document, forwards and backwards: sales order -> delivery orders -> invoices -> customer payments, and purchase orders -> goods received -> purchase invoices, with returns. Each link has its type, number, status, date, amount (RM) and ERP link. Give a document number (e.g. HC-SO-013402) or an id from search.",
     inputSchema: { type: "object", properties: { number_or_id: { type: "string", description: "A document number, or an id from search such as sales_order:HC-SO-013402" }, company: COMPANY_PARAM }, required: ["number_or_id"], additionalProperties: false },
+    annotations: readOnly,
+  },
+  {
+    name: "change_history",
+    title: "Who changed a document, when, and what (its change history)",
+    description:
+      "The change history of one document by its number: every recorded action with WHEN (Malaysia time), WHO (and the real operator for a 'log in as' session or the person on a shared account, when recorded) and WHAT changed (field: from -> to), newest first. Sales orders, purchase orders, goods received, delivery orders (including status moves by right-click, QR scan and POD photos), sales invoices, purchase invoices, credit notes and payment vouchers. The document is opened as the signed-in person first: no permission to the document, no history.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        number: { type: "string", description: "The document number, e.g. HC-SO-2611-011, or an id from search such as delivery_order:<id>" },
+        limit: { type: "integer", description: "How many entries, newest first (default 100, at most 500)." },
+        company: COMPANY_PARAM,
+      },
+      required: ["number"],
+      additionalProperties: false,
+    },
     annotations: readOnly,
   },
   {
@@ -1064,6 +1083,11 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     } else if (name === "document_flow") {
       const o = await documentFlowTool(c, token, String(args.number_or_id ?? "").trim(), company);
       ({ result, status, note } = o);
+      target = tag + o.target;
+    } else if (name === "change_history") {
+      const o = await runChangeHistory({ read: (p, q) => readValue(c, token, p, q, company) }, String(args.number ?? "").trim(), args.limit);
+      result = text(o.text, o.isError);
+      ({ status, note } = o);
       target = tag + o.target;
     } else if (name === "get_pdf") {
       const o = await getPdfTool(c, id, token, String(args.type ?? ""), String(args.id ?? "").trim(), company, args.part);
