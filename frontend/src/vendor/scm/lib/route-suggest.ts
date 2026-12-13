@@ -27,8 +27,13 @@ const slotOf = (t: string | null): string => `${slotSortKey(t)}|${windowEndMinut
 
 /** Home -> stops in this order -> home. PURE. */
 export function planRun(home: MapLatLng, stops: readonly PlanStop[], departMin: number): RunPlan {
-  let clock = departMin;
-  let from: MapLatLng = home;
+  return planFrom(home, home, stops, departMin);
+}
+
+/** Start (the lorry now, or home) at startMin -> stops in this order -> home. PURE. */
+export function planFrom(start: MapLatLng, home: MapLatLng, stops: readonly PlanStop[], startMin: number): RunPlan {
+  let clock = startMin;
+  let from: MapLatLng = start;
   let dist = 0;
   const lateRefs = new Set<string>();
   const etaMin = new Map<string, number>();

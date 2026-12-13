@@ -122,7 +122,7 @@ export function useMoveStop() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ doId, targetTripId, position }: { doId: string; targetTripId: string; position: number }) =>
-      authedFetch<{ ok: boolean; moved: number; failed?: number }>(`/trips/move-stop`, {
+      authedFetch<{ ok: boolean; moved: number; failed?: number; crewSyncError?: string | null }>(`/trips/move-stop`, {
         method: 'POST', body: JSON.stringify({ doId, targetTripId, position }),
       }),
     onSuccess: () => {
@@ -155,7 +155,8 @@ export function useApproveStopOrder() {
   });
 }
 export type RouteDecision = {
-  id: string; trip_id: string; plate: string | null; route_date: string; decision: 'APPROVED' | 'DECLINED';
+  id: string; trip_id: string; plate: string | null; route_date: string; decision: 'APPROVED' | 'DECLINED' | 'MOVED';
+  to_plate: string | null;
   before_order: string[]; after_order: string[]; km_before: number; km_after: number;
   late_before: number; late_after: number; decided_by_name: string | null; decided_at: string;
 };
@@ -168,6 +169,17 @@ export function useRecordRouteDecision() {
       authedFetch<{ ok: true }>(`/trips/${tripId}/route-decision`, { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['route-decisions'] }); },
     onError: writeFailedAs('The route decision was not recorded'),
+  });
+}
+
+/** Keep a Re-plan move: the order left this run for the lorry `toLorryId` (MOVED). */
+export function useRecordMove() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tripId, ...body }: RouteEstimate & { tripId: string; movedSoDocNo: string; toLorryId: string }) =>
+      authedFetch<{ ok: true }>(`/trips/${tripId}/route-decision`, { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['route-decisions'] }); },
+    onError: writeFailedAs('The order moved, but the move was not recorded'),
   });
 }
 

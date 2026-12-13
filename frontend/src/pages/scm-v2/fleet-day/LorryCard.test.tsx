@@ -45,7 +45,7 @@ const base: Props = {
   clock: { now: new Date('2026-11-01T06:00:00Z'), day: '2026-11-01', today: '2026-11-01' },
   hideDone: false, onToggleHideDone: () => {},
   onFocus: () => {}, onOpenDoc: () => {}, onCrew: () => {}, onRunSheet: () => {}, onQr: () => {},
-  shorterKm: null, onSuggest: () => {},
+  shorterKm: null, onSuggest: () => {}, replanCount: 0, onReplan: () => {},
 };
 const renderCard = (over: Partial<Props> = {}) => render(<LorryCard {...base} {...over} />);
 const stopOrder = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('[data-stop]')].map((el) => el.dataset.stop);
@@ -228,5 +228,18 @@ describe('suggested route button', () => {
   test('no saving, no button', () => {
     renderCard({ shorterKm: null });
     expect(screen.queryByText(/Shorter route/)).toBeNull();
+  });
+});
+
+describe('Re-plan at-risk button', () => {
+  test('a run with late stops offers Re-plan with the count', () => {
+    let opened = 0;
+    renderCard({ replanCount: 2, onReplan: () => { opened++; } });
+    fireEvent.click(screen.getByText('Re-plan at-risk (2)'));
+    expect(opened).toBe(1);
+  });
+  test('no late stop, no button', () => {
+    renderCard({ replanCount: 0 });
+    expect(screen.queryByText(/Re-plan/)).toBeNull();
   });
 });
