@@ -1,10 +1,23 @@
 
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
+// @ts-ignore -- qrcode-generator ships its own .d.ts but the typings don't resolve under Bundler resolution (same pragma as services/printQr.ts)
+import qrcode from "qrcode-generator";
 import { letterheadLogoKey } from "./branding";
 import { bytesToBase64, pdfImageFromBytes } from "../lib/pdf-image";
 import {
+  deliveryReturnPdfBundle,
+  DO_PAGE_FORMAT,
+  drawCreditNoteInto,
+  drawDeliveryOrderInto,
+  drawDeliveryReturnInto,
   drawGrnInto,
+  drawPaymentVoucherInto,
+  drawPurchaseInvoiceInto,
+  knockedOffOf,
+  qrEncoderFrom,
+  type CreditNoteKnockOffSource,
+  type DoPdfSources,
   drawPurchaseOrderInto,
   drawSalesInvoiceInto,
   drawSalesOrderInto,
@@ -20,6 +33,8 @@ import {
   type LetterheadBranding,
   type PdfHost,
   type PdfLogo,
+  type PiPdfSources,
+  type DrPdfSources,
   type PoPdfSources,
   type ProductCategory,
   type GrnPdfSources,
@@ -42,6 +57,8 @@ export class PdfReadError extends Error {
 
 export type PdfReader = {
   json<T>(apiPath: string): Promise<T>;
+  doScanToken(doId: string): Promise<string | null>;
+  origin: string;
   bytes(apiPath: string): Promise<{ status: number; contentType: string; companyCode: string | null; body: Uint8Array }>;
   asset(path: string): Promise<Uint8Array>;
 };
@@ -82,7 +99,7 @@ async function serverHost(r: PdfReader): Promise<PdfHost> {
   return (await serverLetterhead(r)).host;
 }
 
-async function serverLetterhead(r: PdfReader): Promise<{ host: PdfHost; branding: Record<string, unknown> }> {
+async function serverLetterhead(r: PdfReader): Promise<{ host: PdfHost; branding: Record<string, unknown>; companyCode: string }> {
   const got = await r.json<{ branding?: Record<string, unknown>; companyCode?: string }>("/api/branding");
   const b = got.branding ?? {};
   const companyCode = str(got.companyCode).toUpperCase();
@@ -108,6 +125,7 @@ async function serverLetterhead(r: PdfReader): Promise<{ host: PdfHost; branding
       fontFace: async (url) => bytesToBase64(await r.asset(url)),
     },
     branding: b,
+    companyCode,
   };
 }
 
@@ -216,5 +234,129 @@ export async function grnPdf(r: PdfReader, id: string): Promise<ServerPdf> {
     const doc = new jsPDF({ ...PDF_COMPRESS, unit: "mm", format: "a4" });
     await drawGrnInto(doc, autoTable, sources, header, (got.items ?? []) as unknown as GrnArgs[4]);
     return finish(doc, `${header.grn_number}-${safeName(header.supplier?.name ?? "supplier")}.pdf`, t0);
+  });
+}
+
+const encodeQr = qrEncoderFrom(qrcode);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function doSalesperson(r: PdfReader, h: Record<string, unknown>): Promise<string | null> {
+  const named = str(h.salesperson_name);
+  if (named) return named;
+  const agent = str(h.agent);
+  if (agent && !UUID_RE.test(agent)) return agent;
+  const ids = [str(h.salesperson_id), agent].filter(Boolean);
+  if (!ids.length) return null;
+  const staff = await r.json<{ staff?: Array<{ id?: string; name?: string; staffCode?: string }> }>("/api/scm/staff").then(
+    (res) => res.staff ?? [],
+    (e: unknown) => {
+      console.warn("[mcp-pdf] staff list not readable; the DO prints no salesperson:", e instanceof Error ? e.message : String(e));
+      return [];
+    },
+  );
+  for (const id of ids) {
+    const hit = staff.find((s) => s.id === id);
+    const name = str(hit?.name || hit?.staffCode);
+    if (name) return name;
+  }
+  return null;
+}
+
+type DoArgs = Parameters<typeof drawDeliveryOrderInto>;
+
+/** A Delivery Order's PDF, made as the person: the detail read and the printed-QR token the ERP page reads before printing. */
+export async function deliveryOrderPdf(r: PdfReader, id: string): Promise<ServerPdf> {
+  const t0 = Date.now();
+  const getJson: ScmJsonGetter = (path) => r.json(`/api/scm${path}`);
+  const got = await getJson<{ deliveryOrder: Record<string, unknown>; items?: unknown[] }>(`/delivery-orders-mfg/${enc(id)}`);
+  const doId = str(got.deliveryOrder.id) || id;
+  const [scanToken, salesperson, letter] = await Promise.all([r.doScanToken(doId), doSalesperson(r, got.deliveryOrder), serverLetterhead(r)]);
+  const loaders = makeSupplierDocLoaders(getJson);
+  const sources: DoPdfSources = {
+    scanOrigin: r.origin,
+    encodeQr,
+    companyCode: () => letter.companyCode || null,
+    customerFabricMaps: (items) => loaders.loadCustomerFabricMaps(items),
+    linePhoto: (d, itemId, key) => linePhoto(r, `/api/scm/delivery-orders-mfg/${enc(d)}/items/${enc(itemId)}/photos/${enc(key)}`, key),
+    photoImage,
+  };
+  const header = { ...got.deliveryOrder, ...(scanToken ? { scanToken } : {}), salesperson } as unknown as DoArgs[3];
+  return exclusive(letter.host, async () => {
+    const doc = new jsPDF({ ...PDF_COMPRESS, unit: "mm", format: DO_PAGE_FORMAT });
+    await drawDeliveryOrderInto(doc, autoTable, sources, header, (got.items ?? []) as unknown as DoArgs[4]);
+    return finish(doc, `${header.do_number}-${safeName(header.debtor_name || "customer")}.pdf`, t0);
+  });
+}
+
+type PiArgs = Parameters<typeof drawPurchaseInvoiceInto>;
+
+/** A Purchase Invoice's PDF, made as the person: the detail read the ERP page prints from (`/api/scm/purchase-invoices/:id`). */
+export async function purchaseInvoicePdf(r: PdfReader, id: string): Promise<ServerPdf> {
+  const t0 = Date.now();
+  const getJson: ScmJsonGetter = (path) => r.json(`/api/scm${path}`);
+  const got = await getJson<{ purchaseInvoice: Record<string, unknown>; items?: unknown[] }>(`/purchase-invoices/${enc(id)}`);
+  const host = await serverHost(r);
+  const loaders = makeSupplierDocLoaders(getJson);
+  const sources: PiPdfSources = { supplierDocData: (supplierId, items) => loaders.loadSupplierDocData(supplierId, items) };
+  const header = got.purchaseInvoice as unknown as PiArgs[3];
+  return exclusive(host, async () => {
+    const doc = new jsPDF({ ...PDF_COMPRESS, unit: "mm", format: "a4" });
+    await drawPurchaseInvoiceInto(doc, autoTable, sources, header, (got.items ?? []) as unknown as PiArgs[4]);
+    return finish(doc, `${header.invoice_number}-${safeName(header.supplier?.name ?? "supplier")}.pdf`, t0);
+  });
+}
+
+type DrArgs = Parameters<typeof drawDeliveryReturnInto>;
+
+/** A Delivery Return's PDF, made as the person: the detail read, mapped as the ERP's Print chain maps it (deliveryReturnPdfBundle). */
+export async function deliveryReturnPdf(r: PdfReader, id: string): Promise<ServerPdf> {
+  const t0 = Date.now();
+  const getJson: ScmJsonGetter = (path) => r.json(`/api/scm${path}`);
+  const got = await getJson<Parameters<typeof deliveryReturnPdfBundle>[0]>(`/delivery-returns/${enc(id)}`);
+  const bundle = deliveryReturnPdfBundle(got);
+  const host = await serverHost(r);
+  const loaders = makeSupplierDocLoaders(getJson);
+  const sources: DrPdfSources = { customerFabricMaps: (items) => loaders.loadCustomerFabricMaps(items) };
+  return exclusive(host, async () => {
+    const doc = new jsPDF({ ...PDF_COMPRESS, unit: "mm", format: "a4" });
+    await drawDeliveryReturnInto(doc, autoTable, sources, bundle.header, bundle.items as DrArgs[4]);
+    return finish(doc, `${bundle.header.return_number}-${safeName(bundle.header.debtor_name)}.pdf`, t0);
+  });
+}
+
+async function accountNamer(r: PdfReader): Promise<(code: string) => string | null> {
+  const got = await r.json<{ accounts?: Array<{ account_code: string; account_name: string }> }>("/api/scm/accounting/accounts");
+  const names = new Map((got.accounts ?? []).map((a) => [a.account_code, a.account_name]));
+  return (code) => names.get(code) ?? null;
+}
+
+type CnArgs = Parameters<typeof drawCreditNoteInto>;
+
+/** A Credit / Debit Note's PDF, made as the person: the note detail and the chart of accounts, as the Credit Notes page prints it. */
+export async function creditNotePdf(r: PdfReader, id: string): Promise<ServerPdf> {
+  const t0 = Date.now();
+  const got = await r.json<CreditNoteKnockOffSource & { note: Record<string, unknown>; lines?: unknown[] }>(`/api/scm/credit-notes/${enc(id)}`);
+  const [nameOf, host] = await Promise.all([accountNamer(r), serverHost(r)]);
+  const header = got.note as unknown as CnArgs[2];
+  return exclusive(host, async () => {
+    const doc = new jsPDF({ ...PDF_COMPRESS, unit: "mm", format: "a4" });
+    drawCreditNoteInto(doc, autoTable, header, (got.lines ?? []) as unknown as CnArgs[3], nameOf, knockedOffOf(got));
+    return finish(doc, `${header.note_number}-${safeName(header.party_name ?? header.kind)}.pdf`, t0);
+  });
+}
+
+type PvArgs = Parameters<typeof drawPaymentVoucherInto>;
+
+/** A Payment Voucher's PDF, made as the person: the voucher detail and the chart of accounts (the voucher page only; its stored files are not appended). */
+export async function paymentVoucherPdf(r: PdfReader, id: string): Promise<ServerPdf> {
+  const t0 = Date.now();
+  const got = await r.json<{ paymentVoucher: Record<string, unknown>; lines?: unknown[]; allocations?: unknown[] }>(`/api/scm/payment-vouchers/${enc(id)}`);
+  const [nameOf, host] = await Promise.all([accountNamer(r), serverHost(r)]);
+  const header = got.paymentVoucher as unknown as PvArgs[2];
+  return exclusive(host, async () => {
+    const doc = new jsPDF({ ...PDF_COMPRESS, unit: "mm", format: "a4" });
+    await drawPaymentVoucherInto(doc, autoTable, header, (got.lines ?? []) as unknown as PvArgs[3], (got.allocations ?? []) as unknown as PvArgs[4], nameOf);
+    return finish(doc, `${header.pv_number}-${safeName(header.payee_name)}.pdf`, t0);
   });
 }

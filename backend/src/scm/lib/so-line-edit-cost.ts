@@ -16,14 +16,19 @@
    quantity change that moves the selling amount; a seat height whose two heights
    cost the same today is not a product change. On the opening day (`later` null)
    every rule above stands as it was. Opening the day's change record here, right
-   before the write, is what keeps a refused request off the database. */
+   before the write, is what keeps a refused request off the database.
+   Owner 2026-12-10 (lib/so-line-cost-pct.ts): a line costed at a % of its selling
+   amount stays at its own % while it stays the same product, whatever the edit;
+   a line moved to another product, or one carrying no cost yet, takes that
+   product's % when it has one. That comes before every step above. */
 
 import { canonicalizeVariants } from '../shared/so-variant-rule';
 import { activeCompanyId } from './companyScope';
 import { recomputeOneLine, type MfgItemForRecompute, type RecomputedLine } from './mfg-pricing-recompute';
 import { todayMyt } from './my-time';
 import { senOrZero, snapshotUnitCostSen } from './sales-doc-derive';
-import { lineEditCostKind, qtyChangeLineCostSen } from './so-line-cost-edit';
+import { lineEditCostKind, qtyChangeLineCostSen, sidelessCode } from './so-line-cost-edit';
+import { isCostPctBp, lineCostAtPctSen, loadProductCostPctBp, pctAfterLineEdit } from './so-line-cost-pct';
 import { openDirectChangeWindow, type OrderDays } from './so-product-change-record';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM PostgREST client is untyped at every call site in this tree.
@@ -35,10 +40,11 @@ export type LineEditPrice = {
   costDay: string | null;
   later: OrderDays | null;
   changeDay: string;
+  costPctBp: number | null;
 };
 
 export async function priceLineEdit(sb: Sb, c: Parameters<typeof openDirectChangeWindow>[0], docNo: string, a: {
-  prev: { item_code: string | null; item_group: string | null; variants: unknown; qty: number | null; unit_cost_sen: number | null; total_sen?: number | null };
+  prev: { item_code: string | null; item_group: string | null; variants: unknown; qty: number | null; unit_cost_sen: number | null; total_sen?: number | null; cost_pct_bp: number | null };
   explicitUnitCostSen: number;
   newItemCode: string | null;
   qty: number;
@@ -60,6 +66,17 @@ export async function priceLineEdit(sb: Sb, c: Parameters<typeof openDirectChang
   );
   const sellingMoved = senOrZero((qty * unit) - a.discount) !== senOrZero(prev.total_sen);
   const companyId = activeCompanyId(c);
+  const linePct = isCostPctBp(prev.cost_pct_bp) ? prev.cost_pct_bp : null;
+  const codeBefore = String(prev.item_code ?? '');
+  const productChanged = sidelessCode(codeBefore) !== sidelessCode(a.itemCodeAfter);
+  const productPct = productChanged || (linePct == null && prevUnitCost <= 0)
+    ? await loadProductCostPctBp(sb, a.itemCodeAfter, companyId ?? null)
+    : null;
+  const pct = pctAfterLineEdit({ linePctBp: linePct, codeBefore, codeAfter: a.itemCodeAfter, lineHasCost: prevUnitCost > 0, productPctBp: productPct });
+  if (pct != null) {
+    const lineCost = lineCostAtPctSen(senOrZero((qty * unit) - a.discount), pct);
+    return { unitCost: Math.round(lineCost / Math.max(1, qty)), lineCost, costDay: later && productChanged ? changeDay : null, later, changeDay, costPctBp: pct };
+  }
   const todaysUnitCost = async (spec: { code: string; group: string; variants: MfgItemForRecompute['variants'] }, useRecomputed: boolean): Promise<number> => (
     useRecomputed && a.recomputed && a.recomputed.unit_cost_sen > 0
       ? a.recomputed.unit_cost_sen
@@ -72,7 +89,7 @@ export async function priceLineEdit(sb: Sb, c: Parameters<typeof openDirectChang
     sameCostHeight = was === await todaysUnitCost(after, true);
   }
   if (a.explicitUnitCostSen > 0) {
-    return { unitCost: a.explicitUnitCostSen, lineCost: senOrZero(a.explicitUnitCostSen * qty), costDay: null, later, changeDay };
+    return { unitCost: a.explicitUnitCostSen, lineCost: senOrZero(a.explicitUnitCostSen * qty), costDay: null, later, changeDay, costPctBp: null };
   }
   if ((shape === 'keep' || sameCostHeight) && prevUnitCost > 0) {
     const extraUnitsToday = later != null && sellingMoved && qty > prevQty;
@@ -81,12 +98,12 @@ export async function priceLineEdit(sb: Sb, c: Parameters<typeof openDirectChang
       sellingChanged: sellingMoved, changeDayUnitCostSen: extraUnitsToday ? await todaysUnitCost(after, true) : null,
     });
     const unitCost = qty === prevQty ? prevUnitCost : Math.round(lineCost / Math.max(1, qty));
-    return { unitCost, lineCost, costDay: extraUnitsToday ? changeDay : null, later, changeDay };
+    return { unitCost, lineCost, costDay: extraUnitsToday ? changeDay : null, later, changeDay, costPctBp: null };
   }
   const unitCost = a.recomputed && a.recomputed.unit_cost_sen > 0
     ? a.recomputed.unit_cost_sen
     : a.newItemCode != null && a.newItemCode !== prev.item_code
       ? await snapshotUnitCostSen(sb, a.newItemCode, 0, c)
       : prevUnitCost;
-  return { unitCost, lineCost: senOrZero(unitCost * qty), costDay: later && shape !== 'keep' ? changeDay : null, later, changeDay };
+  return { unitCost, lineCost: senOrZero(unitCost * qty), costDay: later && shape !== 'keep' ? changeDay : null, later, changeDay, costPctBp: null };
 }

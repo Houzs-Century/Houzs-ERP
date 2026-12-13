@@ -1,14 +1,6 @@
 import type { Sql } from "postgres";
 import { egressCaller } from "../lib/rest-egress";
 
-/** The one UTC day pooler bytes are logged, the same weekday as the REST count; nothing is logged on any other day. */
-export const POOLER_BYTES_LOG_DAY = "2026-12-09";
-
-/** True only during POOLER_BYTES_LOG_DAY (UTC). */
-export function isPoolerBytesLogDay(now: Date): boolean {
-  return now.toISOString().slice(0, 10) === POOLER_BYTES_LOG_DAY;
-}
-
 /** The first table a SQL statement reads or writes: "SELECT * FROM mfg_sales_orders s JOIN ..." -> mfg_sales_orders. */
 export function sqlTable(text: string): string {
   const m = /\b(?:from|into|update|join)\s+("?[\w.]+"?)/i.exec(text);
@@ -42,7 +34,7 @@ function counted<Q>(q: Q, table: string, caller: string): Q {
 }
 
 /**
- * The client with every awaited query counted: on POOLER_BYTES_LOG_DAY only,
+ * The client with every awaited query counted (every day; YH 11 Dec 2026),
  * one structured Workers Logs line `pooler-bytes` per query with its first
  * table, the caller (route or cron, from withEgressCaller), rows and bytes.
  * Covers the env.DB shim, drizzle and direct getSql callers, transactions
@@ -50,8 +42,7 @@ function counted<Q>(q: Q, table: string, caller: string): Q {
  * per-route record of Shared Pooler egress: sum `bytes` by `caller` and
  * `table` in Workers Observability.
  */
-export function countPoolerBytes(sql: Sql, now: Date): Sql {
-  if (!isPoolerBytesLogDay(now)) return sql;
+export function countPoolerBytes(sql: Sql): Sql {
   const wrap = (inner: Sql): Sql =>
     new Proxy(inner, {
       apply(target, self, args: unknown[]) {

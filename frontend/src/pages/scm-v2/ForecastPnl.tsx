@@ -27,8 +27,9 @@
 // Two views (owner 2026-12-03: 我的 forecast P&L 也可能需要分 actual 和
 // performance， performance 就是根据 project 的), for a company that sells at
 // fairs: Actual, this grid, and Performance (ForecastPerformance.tsx), the
-// fairs' own forecasts with Finance's other lines, read-only. `fbasis` in the
-// address names the view, as `dbasis` does on the Department P&L.
+// fairs' own forecasts with Finance's other lines, else their 3-month average,
+// by department, read-only. `fbasis` in the address names the view, as
+// `dbasis` does on the Department P&L; `fdept` the Performance department.
 //
 // In the owner's Claude Design (batch 6 §5.10, step 15), inside the report
 // shell: the months it covers as the grey line; the bar — Add month (the six
@@ -210,7 +211,7 @@ const BASIS_OPTIONS: ReadonlyArray<{ value: ForecastBasis; label: string }> = [
 ];
 const BASIS_HINT: Record<ForecastBasis, string> = {
   actual: "Finance's figures, typed per account.",
-  performance: "The fairs' forecasts, with Finance's other lines. Read only.",
+  performance: "The fairs' forecasts, with Finance's other lines, else their 3-month average. By department. Read only.",
 };
 
 function ForecastGridPage() {
@@ -235,7 +236,8 @@ function ForecastGridPage() {
   const basis = forecastBasisOf(params, sellsAtFairs);
   const setBasis = (b: ForecastBasis) => setParams((cur) => {
     const next = new URLSearchParams(cur);
-    if (b === 'performance') next.set('fbasis', 'performance'); else next.delete('fbasis');
+    if (b === 'performance') next.set('fbasis', 'performance');
+    else { next.delete('fbasis'); next.delete('fdept'); }
     return next;
   }, { replace: true });
 

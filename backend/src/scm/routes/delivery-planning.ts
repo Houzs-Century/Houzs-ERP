@@ -73,7 +73,7 @@ import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { todayMyt } from '../lib/my-time';
 import { docsEnteringPendingSchedule, stampPendingScheduleAfterResponse } from '../lib/pending-schedule-stays';
-import { boardSlice, addSkippedDelivered, parseOnlyDocs, onlyDocsFilter } from '../lib/delivery-board-slice';
+import { boardSlice, addSkippedDelivered, parseOnlyDocs, onlyDocsFilter, parseBoardDateRange, inBoardDateRange } from '../lib/delivery-board-slice';
 import { parseBand, planBoardSoRows, bandFilter, bandRows, countsByRegion, countsDeliveredOnly } from '../lib/delivery-board-window';
 import { boardChangesHandler } from './delivery-planning-changes';
 import { crewCheckHandler, crewHistoryHandler } from './delivery-planning-crew-history';
@@ -86,7 +86,7 @@ import { kickOffSubBoardReads, flattenProjectCrew, SUB_BOARD_SKIPPED } from '../
 import { readFailure, noteDegradedRead } from '../lib/read-failure';
 import { soProcessingLocked } from './mfg-sales-orders';
 import { soPoLocked } from '../lib/so-po-lock';
-import { activeCompanyId, scopeToCompany, scopeToAllowedCompanies, companyCodeMap, allowedCompanyIds } from '../lib/companyScope';
+import { activeCompanyId, scopeToCompany, scopeToAllowedCompanies, companyCodeMap, allowedCompanyIds, allowedCompaniesSql } from '../lib/companyScope';
 /* Service-Case rows on this board are company-scoped (owner ruling 2026-08-21).
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
@@ -100,6 +100,7 @@ import { computeReleaseGate } from '../../services/agents/release-gate';
 import { mintDpNoForLorry } from '../lib/dp-no-mint';
 import { staleLegProgressReset } from '../lib/stale-leg-progress';
 import { scheduleDpDate, writeNonSoFields, writeAssrLegStatus, writeAssrExtraLegStatus } from '../lib/delivery-planning-nonso-edit';
+import { assignProjectPhaseLorry } from '../lib/project-phase-crew';
 import { resolveDeliveryScope, scopeMatchesAssignment, type DeliveryScope, type CrewAssignment } from '../lib/deliveryScope';
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { normalizePlate } from '../lib/plate-normalize';
@@ -286,6 +287,8 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   if (onlyDocs?.length === 0) return c.json({ orders: [], counts: emptyCounts(), regions: [] });
   const band = parseBand(c.req.query('band'), c.req.query('page'));
   if (band === 'invalid') return c.json({ error: 'bad_request', reason: 'band must be 1-5, with a page number.' }, 400);
+  const dateRange = parseBoardDateRange({ from: c.req.query('from'), to: c.req.query('to'), date: c.req.query('date') });
+  if (dateRange === 'invalid') return c.json({ error: 'bad_request', reason: 'from / to / date must be YYYY-MM-DD, from not after to.' }, 400);
   const countsOnly = c.req.query('counts_only') === '1' && scope.mode === 'all' && !onlyDocs && !band;
 
   const head = await loadBoardHead(c, sb, source, { onlyDocs, band, today, countDeliveredOnly: countsDeliveredOnly(stateParam, countsOnly, scope), lap });
@@ -722,15 +725,15 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
     for (const o of allOrders) if (stamped.has(o.so_doc_no) && o.row_type === 'so') o.delivery_state_override = 'PENDING_SCHEDULE';
   }
   if (source === 'shadow') scheduleBoardShadow(c, { query: new URL(c.req.url).search, served: structuredClone(soServed), docNos, display: !countsOnly, onlyDocs, band, restMs: Date.now() - t0, ctx: rowCtx });
-  const regionFiltered = scopedOrders.filter((o) => matchesRegion(o, regionParam, regionCfg.validCodes));
+  const regionFiltered = scopedOrders.filter((o) => matchesRegion(o, regionParam, regionCfg.validCodes) && inBoardDateRange(o.effective_delivery_date, dateRange));
   const counts = emptyCounts();
   for (const o of regionFiltered) counts[o.delivery_state] += 1;
   counts.ALL = regionFiltered.length;
 
   const slice = boardSlice(regionFiltered, stateParam);
   const regionsOfRow = (r: { customer_state: string | null; customer_country: string | null }) => stateToRegionsFromConfig(regionCfg, r.customer_state, r.customer_country);
-  addSkippedDelivered(skippedDelivered, regionsOfRow, regionParam, counts, slice.deliveredByRegion);
-  if (countsOnly) return c.json({ counts_by_region: countsByRegion(scopedOrders, skippedDelivered, regionCfg.regions.map((r) => r.key), (o, k) => matchesRegion(o, k, regionCfg.validCodes), regionsOfRow, emptyCounts), regions: regionCfg.regions });
+  addSkippedDelivered(dateRange ? skippedDelivered.filter((r) => inBoardDateRange(effectiveSoDelivery(r), dateRange)) : skippedDelivered, regionsOfRow, regionParam, counts, slice.deliveredByRegion);
+  if (countsOnly) return c.json({ counts_by_region: countsByRegion(scopedOrders.filter((o) => inBoardDateRange(o.effective_delivery_date, dateRange)), skippedDelivered.filter((r) => inBoardDateRange(effectiveSoDelivery(r), dateRange)), regionCfg.regions.map((r) => r.key), (o, k) => matchesRegion(o, k, regionCfg.validCodes), regionsOfRow, emptyCounts), regions: regionCfg.regions });
   return c.json({ orders: slice.orders, counts, regions: regionCfg.regions, ...(slice.deliveredByRegion ? { delivered_by_region: slice.deliveredByRegion } : {}), ...(band ? { band: { band: band.band, page: band.page, page_count: plan.pageCount } } : {}) });
 };
 deliveryPlanning.get('/', deliveryPlanningBoardHandler);
@@ -1300,6 +1303,24 @@ async function nextTripNo(sb: any): Promise<string> {
    schedules / PODs on its own, even on a closed case, and the board's recent-closed
    window keeps it visible, so the date defaults to today so a new trip lands in Pending
    ready to schedule. Same board authority + company guard as the /schedule ASSR branch. */
+const projectCrewPerson = z.object({ name: z.string().trim().min(1).max(120), phone: z.string().trim().max(40).nullable().default(null) });
+const projectCrewSchema = z.object({
+  phase: z.enum(['SETUP', 'DISMANTLE']),
+  plate: z.string().trim().min(1).max(20),
+  drivers: z.array(projectCrewPerson).min(1).max(2),
+  helpers: z.array(projectCrewPerson).max(4).default([]),
+});
+
+deliveryPlanning.post('/project/:id/crew', async (c) => {
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const parsed = projectCrewSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message.slice(0, 160) }, 400);
+  const { phase, plate, drivers, helpers } = parsed.data;
+  const r = await assignProjectPhaseLorry(c, c.req.param('id'), phase, { plate, drivers, helpers }, allowedCompaniesSql(c));
+  return c.json(r.body, r.status);
+});
+
 deliveryPlanning.post('/assr/:id/legs', async (c) => {
   const caseId = Number(c.req.param('id'));
   if (!Number.isFinite(caseId)) return c.json({ error: 'bad_id', reason: 'assr id must be numeric' }, 400);

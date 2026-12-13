@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import type { Env } from "../types";
 import { clientIp } from "../middleware/rateLimit";
+import { auditSessionOf, type AuditSessionSource } from "./audit-session";
 
 
 export interface AuditInput {
@@ -13,27 +14,37 @@ export interface AuditInput {
   actorEmail?: string | null;
   ip?: string | null;
   requestId?: string | null;
+  impersonatorId?: number | null;
+  impersonatorEmail?: string | null;
+  actingStaffName?: string | null;
 }
 
 /** Low-level insert. Never throws. Prefer `audit(c, ...)` from a route. */
 export async function writeAudit(env: Env, e: AuditInput): Promise<void> {
   try {
+    const cols = ["actor_id", "actor_email", "action", "entity_type", "entity_id", "summary", "meta", "ip", "request_id"];
+    const vals: unknown[] = [
+      e.actorId ?? null,
+      e.actorEmail ?? null,
+      e.action,
+      e.entityType ?? null,
+      e.entityId == null ? null : String(e.entityId),
+      e.summary ?? null,
+      e.meta == null ? null : JSON.stringify(e.meta),
+      e.ip ?? null,
+      e.requestId ?? null,
+    ];
+    const add = (col: string, v: unknown): void => {
+      cols.push(col);
+      vals.push(v);
+    };
+    if (e.impersonatorId != null) add("impersonator_id", e.impersonatorId);
+    if (e.impersonatorEmail) add("impersonator_email", e.impersonatorEmail);
+    if (e.actingStaffName) add("acting_staff_name", e.actingStaffName);
     await env.DB.prepare(
-      `INSERT INTO audit_events
-         (actor_id, actor_email, action, entity_type, entity_id, summary, meta, ip, request_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO audit_events (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`,
     )
-      .bind(
-        e.actorId ?? null,
-        e.actorEmail ?? null,
-        e.action,
-        e.entityType ?? null,
-        e.entityId == null ? null : String(e.entityId),
-        e.summary ?? null,
-        e.meta == null ? null : JSON.stringify(e.meta),
-        e.ip ?? null,
-        e.requestId ?? null,
-      )
+      .bind(...vals)
       .run();
   } catch (err) {
     console.error("[audit] insert failed — row lost, replay from this line", {
@@ -56,10 +67,14 @@ export async function audit(
   e: AuditInput,
 ): Promise<void> {
   const user = c.get("user");
+  const session = auditSessionOf(user as AuditSessionSource | undefined);
   await writeAudit(c.env, {
     ...e,
     actorId: e.actorId ?? user?.id ?? null,
     actorEmail: e.actorEmail ?? user?.email ?? null,
+    impersonatorId: e.impersonatorId ?? session?.impersonatorId ?? null,
+    impersonatorEmail: e.impersonatorEmail ?? session?.impersonatorEmail ?? null,
+    actingStaffName: e.actingStaffName ?? session?.actingStaffName ?? null,
     ip: e.ip ?? clientIp(c),
     requestId: e.requestId ?? c.get("requestId") ?? null,
   });

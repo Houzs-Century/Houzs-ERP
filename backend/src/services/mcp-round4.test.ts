@@ -35,7 +35,6 @@ function fakeCtx(routes: Partial<Record<string, Route>>, sight: { finance: boole
     },
     origin,
     userId: 7,
-    bucket: {} as R3Ctx["bucket"],
     now: Date.parse("2026-11-26T04:00:00Z"),
   };
   return { ctx, calls };
