@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { Button } from "../components/Button";
 import { cn } from "../lib/utils";
 import { BriefEmails } from "./AiConnectorBrief";
+import { moduleRows, ModuleSwitches } from "./AiConnectorModules";
 
 type MyApp = { tokenId: string; app: string; connectedAt: string | null; lastUsedAt: string | null };
 type Me = { allowed: boolean; isAdmin: boolean; pendingRequest: { id: string; createdAt: string | null } | null; connectorUrl: string; apps: MyApp[] };
@@ -12,6 +13,7 @@ type Overview = {
   connectorUrl: string;
   actionsEnabled: boolean;
   actionSwitches?: { mailReply: boolean; note: boolean };
+  moduleSwitches?: unknown;
   limits?: { perMinute: number; perDay: number };
   stats: { connectedPeople: number; callsToday: number; refusedToday: number; waiting: number };
   requests: (Person & { id: string; reason: string; createdAt: string | null })[];
@@ -351,7 +353,7 @@ function AdminView({ ov, reload }: { ov: Overview; reload: () => void }) {
 
       <Section
         title="AI actions"
-        sub="Let a connected AI book a meeting, send an email, reply to a Mail Center email or add a service-case note for the person, only after they confirm the summary in their chat. Never orders, money, stock, prices, payroll, approvals or deletes. At most 30 actions per person a day; each one is listed under Recent lookups."
+        sub="Let a connected AI book a meeting, send an email, reply to a Mail Center email, add a service-case note, or make an ERP change for the person, only after they confirm the summary in their chat. It runs with the person's own permissions and is logged under their name. At most 30 actions per person a day; each one is listed under Recent lookups."
         right={
           <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-ink">
             <input
@@ -392,6 +394,12 @@ function AdminView({ ov, reload }: { ov: Overview; reload: () => void }) {
             </label>
           ))}
         </div>
+        <ModuleSwitches
+          rows={moduleRows(ov.moduleSwitches)}
+          master={ov.actionsEnabled}
+          busy={busy !== null}
+          onToggle={(module, high, enabled) => void act(`module-${module}-${high ? "high" : "on"}`, () => api.post("/api/mcp-admin/admin/modules", { module, high, enabled }))}
+        />
       </Section>
 
       {ov.limits && (

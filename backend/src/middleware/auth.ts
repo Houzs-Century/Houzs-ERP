@@ -6,6 +6,7 @@ import { hasPermission } from "../services/permissions";
 import { MCP_TOKEN_PREFIX } from "../services/mcp-store";
 import { MCP_ACTION_HEADER, MCP_INNER_HEADER, admitMcpWrite, isMcpInner, recallVerified } from "../services/mcp-inner";
 import { mcpIdentity, type McpIdentity } from "../routes/mcp";
+import { AI_CONNECTOR_VIA } from "../services/audit-session";
 import { hasScmUmbrella } from "../services/scmUmbrella";
 import { canViewItPages } from "../services/itAccess";
 import { isSalesDirectorUser, isSalesUser, isDirectorUser } from "../services/pmsAccess";
@@ -176,7 +177,8 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
       return c.json({ error: "The AI Connector is read-only." }, 403);
     }
     c.set("authPath", "session-db");
-    c.set("user", id.user);
+    const viaConnector: AuthUser & { audit_via: string } = { ...id.user, audit_via: AI_CONNECTOR_VIA };
+    c.set("user", viaConnector);
     c.set("userId", id.user.id);
     c.set("sessionOrigin", "mcp");
     await next();

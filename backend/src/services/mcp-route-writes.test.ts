@@ -1,0 +1,236 @@
+import { describe, it, expect } from "vitest";
+import type { AuthUser } from "./auth";
+import type { AuditInput } from "./audit";
+import type { DocRead } from "./mcp-get-document";
+import type { ModuleSwitches, PendingAction } from "./mcp-store";
+import { admitMcpWrite, armAction, ROUTE_KIND } from "./mcp-inner";
+import { beforePathFor, matchRoute, routeWritable, WRITE_CATALOG } from "./mcp-route-catalog";
+import { bodyRefusal, confirmRouteAction, gatesPass, proposeRouteChange, switchRefusal, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
+import { routeToolVisible, ROUTE_TOOLS, runRouteTool } from "./mcp-route-tools";
+import { READ_EXTRA_TOOLS } from "./mcp-read-extra";
+import { MCP_TOOLS } from "../routes/mcp";
+
+function user(perms: string[], pageAccess: Record<string, string> = {}): AuthUser {
+  return { id: 9, email: "staff@houzs.test", name: "Staff", status: "active", position_name: "Service", permissions: perms, permissions_set: new Set(perms), page_access: pageAccess, scm_l2_configured: true } as unknown as AuthUser;
+}
+
+const ALL_ON: ModuleSwitches = Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: true, high: true }]));
+
+type Harness = { deps: RouteWriteDeps; rows: Map<string, PendingAction>; writes: { method: string; path: string; body: unknown; company: string | null }[]; audits: AuditInput[]; finished: Record<string, string> };
+
+function harness(opts: { user?: AuthUser; modules?: ModuleSwitches; master?: boolean; docs?: Record<string, unknown>; writeStatus?: number }): Harness {
+  const rows = new Map<string, PendingAction>();
+  const writes: Harness["writes"] = [];
+  const audits: AuditInput[] = [];
+  const finished: Record<string, string> = {};
+  const docs = { ...(opts.docs ?? {}) };
+  let n = 0;
+  const deps: RouteWriteDeps = {
+    user: opts.user ?? user(["service_cases.write"]),
+    read: async (path): Promise<DocRead> => (Object.prototype.hasOwnProperty.call(docs, path) ? { ok: true, status: 200, value: docs[path] } : { ok: false, status: 404, message: "Not found", note: "not found" }),
+    switches: async () => ({ master: opts.master ?? true, modules: opts.modules ?? ALL_ON }),
+    createPending: async (payload, summary) => {
+      const id = `mcpx_${++n}`;
+      rows.set(id, { id, kind: "route", payload, summary });
+      return id;
+    },
+    finish: async (id, outcome) => {
+      finished[id] = outcome;
+    },
+    write: async (_actionId, method, path, body, company) => {
+      writes.push({ method, path, body, company });
+      if (path === "/api/assr/42") docs["/api/assr/42"] = { case: { id: 42, priority: "high" } };
+      return { status: opts.writeStatus ?? 200, body: { ok: true } };
+    },
+    audit: async (e) => {
+      audits.push(e);
+    },
+    now: () => 1_000_000,
+  };
+  return { deps, rows, writes, audits, finished };
+}
+
+const idOf = (text: string): string => (JSON.parse(text) as { confirmationId: string }).confirmationId;
+const CASE = { "/api/assr/42": { case: { id: 42, priority: "normal" } } };
+
+describe("write catalog", () => {
+  it("lists every write route once, each with a tier and, for never, a reason", () => {
+    expect(WRITE_CATALOG.length).toBeGreaterThan(1000);
+    const keys = WRITE_CATALOG.map((r) => `${r.method} ${r.path}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const r of WRITE_CATALOG) {
+      expect(["normal", "high", "never"]).toContain(r.tier);
+      if (r.tier === "never") expect(r.reason.length).toBeGreaterThan(5);
+    }
+  });
+
+  it("keeps sign-in, the connector's own switches and webhooks out of reach", () => {
+    for (const [m, p] of [["POST", "/api/auth/login"], ["POST", "/api/mcp-admin/admin/actions"], ["POST", "/api/mcp-admin/admin/modules"], ["POST", "/api/users/7/impersonate"], ["POST", "/api/chat-callback"]]) {
+      expect(routeWritable(m, p)).toBe(false);
+    }
+    expect(routeWritable("PATCH", "/api/assr/42")).toBe(true);
+  });
+
+  it("matches a concrete path to its route, literal segments first, and builds the before-read", () => {
+    const hit = matchRoute("PATCH", "/api/scm/mfg-sales-orders/HC-SO-2612-001");
+    expect(hit?.route.path).toBe("/api/scm/mfg-sales-orders/:docNo");
+    expect(hit && beforePathFor(hit.route, hit.params)).toBe("/api/scm/mfg-sales-orders/HC-SO-2612-001");
+    expect(matchRoute("PATCH", "/api/assr/abc")?.route.path).not.toBe("/api/assr/:id{[0-9]+}");
+  });
+});
+
+describe("the armed door for a route write", () => {
+  it("admits exactly the armed method + path once, and never a never-tier route", () => {
+    armAction("mcpx_r1", ROUTE_KIND, "tok", "PATCH", "/api/assr/42", 0);
+    expect(admitMcpWrite({ method: "POST", path: "/api/assr/42", actionId: "mcpx_r1", tokenId: "tok", now: 1 })).toBe(false);
+    armAction("mcpx_r2", ROUTE_KIND, "tok", "PATCH", "/api/assr/42", 0);
+    expect(admitMcpWrite({ method: "PATCH", path: "/api/assr/42", actionId: "mcpx_r2", tokenId: "tok", now: 1 })).toBe(true);
+    expect(admitMcpWrite({ method: "PATCH", path: "/api/assr/42", actionId: "mcpx_r2", tokenId: "tok", now: 1 })).toBe(false);
+    armAction("mcpx_r3", ROUTE_KIND, "tok", "POST", "/api/mcp-admin/admin/actions", 0);
+    expect(admitMcpWrite({ method: "POST", path: "/api/mcp-admin/admin/actions", actionId: "mcpx_r3", tokenId: "tok", now: 1 })).toBe(false);
+  });
+});
+
+describe("propose_change and confirm_action, per tier", () => {
+  it("normal: one confirm writes once, as the person, and writes one audit row with before, after, via and confirmationId", async () => {
+    const h = harness({ docs: CASE });
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: "HOUZS", beforePath: null, title: null });
+    expect(p.isError).toBe(false);
+    expect(p.text).toContain("priority: normal -> high");
+    expect(h.writes).toHaveLength(0);
+    const id = idOf(p.text);
+    const c = await confirmRouteAction(h.deps, h.rows.get(id) as PendingAction, "client-1");
+    expect(c.isError).toBe(false);
+    expect(h.writes).toEqual([{ method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: "HOUZS" }]);
+    expect(h.audits).toHaveLength(1);
+    const meta = h.audits[0].meta as Record<string, unknown>;
+    expect(h.audits[0].actorId).toBe(9);
+    expect(meta.via).toBe("ai-connector");
+    expect(meta.confirmationId).toBe(id);
+    expect(meta.changes).toEqual([{ field: "priority", from: "normal", to: "high" }]);
+    expect(meta.before).toEqual(CASE["/api/assr/42"]);
+    expect(meta.after).toEqual({ case: { id: 42, priority: "high" } });
+    expect(h.finished[id]).toBe("done");
+  });
+
+  it("high: the first confirm only returns a second code; the write runs on the second confirm", async () => {
+    const del = WRITE_CATALOG.find((r) => r.method === "DELETE" && r.path === "/api/assr/:id/items/:itemId");
+    expect(del?.tier).toBe("high");
+    const h = harness({ docs: CASE });
+    const p = await proposeRouteChange(h.deps, { method: "DELETE", path: "/api/assr/42/items/5", body: {}, company: null, beforePath: null, title: null });
+    expect(p.isError).toBe(false);
+    expect(p.text).toContain("SECOND confirm");
+    const first = idOf(p.text);
+    const c1 = await confirmRouteAction(h.deps, h.rows.get(first) as PendingAction, "client-1");
+    expect(JSON.parse(c1.text)).toMatchObject({ highRisk: true });
+    expect(h.writes).toHaveLength(0);
+    expect(h.finished[first]).toBe("escalated");
+    const second = idOf(c1.text);
+    expect(second).not.toBe(first);
+    const c2 = await confirmRouteAction(h.deps, h.rows.get(second) as PendingAction, "client-1");
+    expect(c2.isError).toBe(false);
+    expect(h.writes).toHaveLength(1);
+    expect((h.audits[0].meta as Record<string, unknown>).firstConfirmationId).toBe(first);
+  });
+
+  it("never: refused at propose, nothing stored", async () => {
+    const h = harness({ user: user(["*"]) });
+    const p = await proposeRouteChange(h.deps, { method: "POST", path: "/api/auth/login", body: {}, company: null, beforePath: null, title: null });
+    expect(p.isError).toBe(true);
+    expect(p.text).toMatch(/never/);
+    expect(h.rows.size).toBe(0);
+  });
+
+  it("a body key the route does not read is refused, and so is a company in the body", async () => {
+    const h = harness({ docs: CASE });
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high", is_admin: true }, company: null, beforePath: null, title: null });
+    expect(p.isError).toBe(true);
+    expect(p.text).toContain("does not read is_admin");
+    const route = matchRoute("PATCH", "/api/assr/42")?.route;
+    expect(route && bodyRefusal(route, { company_id: 2 })).toMatch(/company comes from your session/);
+  });
+
+  it("a missing permission is refused before anything is stored", async () => {
+    const h = harness({ user: user(["service_cases.read"]), docs: CASE });
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: null, beforePath: null, title: null });
+    expect(p.isError).toBe(true);
+    expect(p.text).toContain("service_cases.write");
+    expect(h.rows.size).toBe(0);
+    expect(gatesPass(user(["*"]), [{ kind: "requirePermission", args: ["x"] }], "PATCH")).toEqual({ ok: true });
+  });
+
+  it("a switch off refuses: master, module, and the module's high-risk switch for a high-tier write", async () => {
+    const route = matchRoute("PATCH", "/api/assr/42")?.route;
+    const del = matchRoute("DELETE", "/api/assr/42/items/5")?.route;
+    if (!route || !del) throw new Error("routes missing");
+    expect(switchRefusal(route, false, ALL_ON)).toMatch(/switched off/);
+    expect(switchRefusal(route, true, { ...ALL_ON, "service-cases": { on: false, high: false } })).toMatch(/switched off/);
+    expect(switchRefusal(del, true, { ...ALL_ON, "service-cases": { on: true, high: false } })).toMatch(/High-risk/);
+    expect(switchRefusal(route, true, { ...ALL_ON, "service-cases": { on: true, high: false } })).toBeNull();
+    const h = harness({ docs: CASE, modules: { ...ALL_ON, "service-cases": { on: false, high: false } } });
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: null, beforePath: null, title: null });
+    expect(p.isError).toBe(true);
+    expect(h.rows.size).toBe(0);
+  });
+
+  it("a switch turned off between propose and confirm stops the write", async () => {
+    const mods: ModuleSwitches = { ...ALL_ON };
+    const h = harness({ docs: CASE, modules: mods });
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: null, beforePath: null, title: null });
+    mods["service-cases"] = { on: false, high: false };
+    const c = await confirmRouteAction(h.deps, h.rows.get(idOf(p.text)) as PendingAction, "client-1");
+    expect(c.isError).toBe(true);
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it("another company's record is refused: the before-read as the person must succeed", async () => {
+    const h = harness({ docs: {} });
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: "2990", beforePath: null, title: null });
+    expect(p.isError).toBe(true);
+    expect(p.text).toMatch(/does not exist in this company/);
+    expect(h.rows.size).toBe(0);
+  });
+
+  it("an unknown route is refused", async () => {
+    const h = harness({});
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/nothing/here", body: {}, company: null, beforePath: null, title: null });
+    expect(p.isError).toBe(true);
+    expect(p.status).toBe(404);
+  });
+});
+
+describe("named wrappers", () => {
+  it("propose_po_supplier_date fills the next empty Supplier Date slot with the editor's version token", async () => {
+    const h = harness({
+      user: user(["*"]),
+      docs: {
+        "/api/search?q=HC-PO-1": { hits: [{ type: "purchase_order", id: "po-uuid", title: "HC-PO-1" }] },
+        "/api/scm/mfg-purchase-orders/po-uuid": { purchaseOrder: { id: "po-uuid", supplier_delivery_date_2: "2026-12-01", supplier_delivery_date_3: null, updated_at: "2026-12-10T01:00:00Z" } },
+      },
+    });
+    const p = await runRouteTool(h.deps, "propose_po_supplier_date", { number: "HC-PO-1", date: "2026-12-20" }, null);
+    expect(p.isError).toBe(false);
+    const row = h.rows.get(idOf(p.text));
+    expect(row?.payload.body).toEqual({ supplierDeliveryDate3: "2026-12-20", expectedUpdatedAt: "2026-12-10T01:00:00Z" });
+  });
+
+  it("are listed only while their module is on", () => {
+    const off: ModuleSwitches = Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: false, high: false }]));
+    expect(routeToolVisible("propose_change", true, off)).toBe(false);
+    expect(routeToolVisible("propose_so_update", true, { ...off, "sales-orders": { on: true, high: false } })).toBe(true);
+    expect(routeToolVisible("propose_so_update", false, ALL_ON)).toBe(false);
+    expect(routeToolVisible("whoami", false, off)).toBe(true);
+  });
+});
+
+describe("tool annotations", () => {
+  it("every tool says whether it reads or writes; propose tools are not destructive, confirm_action is", () => {
+    for (const t of MCP_TOOLS as readonly { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[]) {
+      expect(typeof t.annotations?.readOnlyHint, t.name).toBe("boolean");
+      if (t.name.startsWith("propose_")) expect(t.annotations?.destructiveHint, t.name).toBe(false);
+    }
+    const confirm = (MCP_TOOLS as readonly { name: string; annotations?: { destructiveHint?: boolean } }[]).find((t) => t.name === "confirm_action");
+    expect(confirm?.annotations?.destructiveHint).toBe(true);
+    for (const t of [...ROUTE_TOOLS, ...READ_EXTRA_TOOLS]) expect(MCP_TOOLS.map((x) => x.name)).toContain(t.name);
+  });
+});

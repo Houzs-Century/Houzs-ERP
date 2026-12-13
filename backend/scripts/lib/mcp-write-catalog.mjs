@@ -1,0 +1,356 @@
+import ts from "typescript";
+
+export const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/** Path segment (first under /api, or under /api/scm) -> the AI Connector module switch it belongs to. */
+export const MODULE_OF_SEGMENT = {
+  "sales-orders": ["mfg-sales-orders", "so-amendments", "so-handover", "scan-so", "quotes", "slips", "scan-payment", "so-settings", "so-dropdown-options", "sofa-combos", "sofa-combo-presets", "sofa-quick-picks", "personal-quick-picks", "pwp-rules", "pwp-codes", "free-item-campaigns", "model-free-gifts", "dp-orders", "sales", "payment-backdate-requests", "sales-analysis", "venues"],
+  delivery: ["delivery-orders-mfg", "delivery-planning", "delivery-planning-regions", "delivery-planning-row-marks", "delivery-planning-row-order", "delivery-jobs", "delivery-problems", "delivery-messages", "delivery-returns", "delivery-zones", "delivery-rate-cards", "delivery-fees", "delivery-amend-reasons", "delivery-residence-rules", "delivery-places", "delivery-remarks", "trips", "drivers", "helpers", "driver-leave", "lorries", "lorry-routes", "lorry-capacity", "localities", "saved-locations", "threepl-companies", "threepl-do-charges", "state-warehouse-mappings", "delivery-sheet", "scan-lorry-invoice"],
+  fleet: ["fleet-maintenance", "fleet-work-order-files", "fleet-breakdown-files", "lorry-service-records"],
+  purchasing: ["mfg-purchase-orders", "po-amendments", "grns", "scan-gr", "purchase-returns", "suppliers", "product-requests", "mrp", "mrp-supplier-picks", "mrp-supplier-lead-times", "mrp-lead-times", "purchase-consignment-orders", "purchase-consignment-receives", "purchase-consignment-returns", "scan-pi", "purchase-invoices"],
+  consignment: ["consignment-orders", "consignment-notes", "consignment-returns"],
+  inventory: ["inventory", "stock-takes", "stock-transfers", "warehouse", "fabric-tracking", "stockitems"],
+  products: ["mfg-products", "product-models", "products", "categories", "maintenance-config", "fabric-library", "fabric-tier-addon", "special-addons", "addons", "udf", "admin:scm"],
+  accounting: ["accounting", "acc-events", "payment-vouchers", "payment-requests", "other-debtors", "ap-invoices", "sales-invoices", "credit-notes", "receipts", "autocount-outbox", "deposit-invoices", "official-docs", "currencies"],
+  "service-cases": ["assr", "assr-form-intake"],
+  projects: ["projects", "project-sales-bills", "project-forecast", "table-layouts", "venture-portal-feed", "brand-share", "region-share"],
+  pos: ["pos-admin", "pos", "pos-pools", "pos-cart"],
+  hr: ["hr", "hr:scm", "attendance", "staff"],
+  communication: ["mail-center", "memos", "announcements", "meetings", "it-support", "assistant"],
+  admin: ["users", "roles", "positions", "departments", "position-policy", "position-capabilities", "settings", "branding", "document-types", "admin", "print-preview"],
+};
+
+export const MODULES = [...Object.keys(MODULE_OF_SEGMENT), "other"];
+
+/** The module switch a write path belongs to. */
+export function moduleOf(path) {
+  const scm = /^\/api\/scm\/([^/]+)/.exec(path);
+  const seg = scm ? scm[1] : (/^\/api\/([^/]+)/.exec(path)?.[1] ?? "");
+  const keys = scm ? [`${seg}:scm`, seg] : [seg];
+  for (const [mod, segs] of Object.entries(MODULE_OF_SEGMENT)) if (keys.some((k) => segs.includes(k))) return mod;
+  return "other";
+}
+
+const NEVER_SEGMENTS = {
+  auth: "sign-in, sign-out and passwords",
+  totp: "two-factor sign-in",
+  "field-pin": "sign-in PIN",
+  mcp: "the AI Connector itself (OAuth and tokens)",
+  "mcp-admin": "the AI Connector's own admin and switches: the AI must never turn on its own permissions",
+  public: "public no-login route",
+  portal: "public portal without a staff login",
+  "supplier-portal": "supplier portal token route, not a staff login",
+  track: "public tracking link",
+  survey: "public survey link",
+  sync: "machine-to-machine sync",
+  connect: "machine-to-machine service route",
+  "chat-callback": "webhook from the chat provider",
+  "client-errors": "browser error beacon, not a business write",
+  presence: "online-presence heartbeat, not a business write",
+  push: "this browser's push subscription (a device token)",
+  "pos-device": "POS device pairing token",
+  "delivery-sheet": "driver token route, not a staff login",
+  "assr-form-intake": "public service-case form for customers",
+  agents: "the ERP's own AI agents (runs and proposal decisions): an AI must not approve another AI's proposal",
+};
+
+const NEVER_PATH = [
+  [/\/(webhook|webhooks|cron|internal)(\/|$)/, "webhook, cron or internal route"],
+  [/\/impersonate(\/|$)/, "log in as another person: creates a sign-in session"],
+  [/\/(reset-password|resend-invite|require-password-change|invite|invitations)(\/|$)/, "account invitation or password"],
+  [/\/totp(\/|$)/, "two-factor sign-in"],
+  [/\/(tokens?|api-keys?|scan-token|share-token)(\/|$)/, "creates or changes an access token"],
+  [/\/(upload|uploads|upload-url|upload-thumb|presign)(\/|$)/, "file upload: binary files are a separate track"],
+];
+
+const HIGH_MODULES = new Set(["accounting"]);
+const HIGH_PATH = [
+  [/\/(cancel|cancel-request|void|reverse|reversal|reset|delete|remove|revoke|unpost|undo|reopen|purge|merge|bulk-delete)(-[a-z-]+)?(\/|$)/, "cancel / void / reverse / reset / delete"],
+  [/(payment|receipt|refund|invoice|credit-note|debit-note|bank|journal|commission|knock-off|deposit|ledger|cash|petty|payout|settle)/, "money"],
+  [/(salary|payroll|payslip|epf|socso|claims?\/.*\/pay)/, "salary or payroll"],
+  [/(\/users|\/roles|\/positions|permission|page-access|position-policy|position-capabilities|\/access(\/|$)|\/departments)/, "users, roles, permissions or access"],
+  [/(broadcast|bulk-email|bulk-send|notify-all|blast|mass-|\/announcements)/, "mass send"],
+];
+
+/**
+ * The tier a write route gets before the reviewed overrides: never (not exposed, with the reason), high
+ * (second confirm + the module's high-risk switch) or normal.
+ */
+export function heuristicTier(route) {
+  const { method, path, auth, binary } = route;
+  const seg = (/^\/api\/scm\/([^/]+)/.exec(path) ?? /^\/api\/([^/]+)/.exec(path))?.[1] ?? "";
+  const top = /^\/api\/([^/]+)/.exec(path)?.[1] ?? "";
+  if (Object.hasOwn(NEVER_SEGMENTS, top)) return { tier: "never", reason: NEVER_SEGMENTS[top] };
+  if (Object.hasOwn(NEVER_SEGMENTS, seg)) return { tier: "never", reason: NEVER_SEGMENTS[seg] };
+  if (!path.startsWith("/api/")) return { tier: "never", reason: "outside /api (discovery or public page)" };
+  if (auth !== "AUTHENTICATED_MIDDLEWARE") return { tier: "never", reason: "no staff login on this route (public, webhook or token route)" };
+  if (binary) return { tier: "never", reason: "file upload: binary body, a separate track" };
+  for (const [re, why] of NEVER_PATH) if (re.test(path)) return { tier: "never", reason: why };
+  if (method === "DELETE") return { tier: "high", reason: "delete" };
+  if (HIGH_MODULES.has(moduleOf(path))) return { tier: "high", reason: "money (accounting)" };
+  for (const [re, why] of HIGH_PATH) if (re.test(path)) return { tier: "high", reason: why };
+  return { tier: "normal", reason: "" };
+}
+
+const PERM_GATE = /\b(requirePermission|requireHouzsPerm|requireAnyPermission|requirePageAccess|scmAreaGuard|requireHrRead|requireScmAccess|requirePermissionOrSalesDirector|requirePageAccessOrSalesView|requireItPages|requireLayoutManager|requireServiceCaseAccess|cancelApprovalGuard)\b(\(([^()]|\([^()]*\))*\))?/g;
+const STRINGS = /["'`]([A-Za-z0-9_.:*-]+)["'`]/g;
+
+/**
+ * The permission gates on a route, from the mount, router and route middleware text. Each is
+ * `{kind, args, writeLevel?}`; kinds the AI Connector can evaluate are listed in EVALUABLE_GATES.
+ */
+export function parseGates(text) {
+  const out = [];
+  for (const m of String(text ?? "").matchAll(PERM_GATE)) {
+    const kind = m[1];
+    const inner = m[2] ?? "";
+    const args = [...inner.matchAll(STRINGS)].map((s) => s[1]);
+    const g = { kind, args: kind === "scmAreaGuard" ? args.slice(0, 1) : args };
+    if (kind === "scmAreaGuard") {
+      const wl = /writeLevel:\s*["'](\w+)["']/.exec(inner);
+      if (wl) g.writeLevel = wl[1];
+      if (/writeBypass/.test(inner)) g.writeBypass = true;
+    }
+    if (kind === "requirePageAccess" && args.length < 2) g.args = [args[0], "partial"];
+    if (!out.some((o) => JSON.stringify(o) === JSON.stringify(g))) out.push(g);
+  }
+  return out;
+}
+
+export const EVALUABLE_GATES = new Set(["requirePermission", "requireHouzsPerm", "requireAnyPermission", "requirePageAccess", "scmAreaGuard", "requireHrRead", "requireScmAccess"]);
+
+/** The GET that reads a write's document as the person, or null: the same path, else the path cut back to its last `:param`. */
+export function beforeReader(path, getPaths) {
+  if (!path.includes("/:")) return null;
+  const shape = (p) => p.replace(/\/:[^/]+/g, "/:_");
+  const shapes = new Set([...getPaths].map(shape));
+  const parts = path.split("/");
+  for (let n = parts.length; n > 0; n--) {
+    const cand = parts.slice(0, n).join("/");
+    if (!/\/:[^/]+$/.test(cand)) continue;
+    if (shapes.has(shape(cand))) return cand;
+  }
+  return null;
+}
+
+const JSON_READ = /c\.req\s*\.\s*json\b|\b(readBody|readJson|jsonBody|bodyOf|safeJson|parseJson|configBody)\s*\(/;
+
+function nodeText(n, sf) {
+  return n.getText(sf);
+}
+
+function objectLiteralKeys(node, sf, byName, depth) {
+  if (!node || depth > 4) return null;
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) return objectLiteralKeys(node.expression, sf, byName, depth);
+  if (ts.isCallExpression(node)) {
+    const callee = node.expression;
+    if (ts.isPropertyAccessExpression(callee)) {
+      const name = callee.name.text;
+      if (name === "object" && node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0])) {
+        return node.arguments[0].properties.map((p) => (p.name ? p.name.getText(sf).replace(/^["']|["']$/g, "") : "")).filter(Boolean);
+      }
+      const base = objectLiteralKeys(callee.expression, sf, byName, depth + 1);
+      if (!base) return null;
+      if (name === "extend" || name === "merge") {
+        const more = node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0]) ? node.arguments[0].properties.map((p) => p.name?.getText(sf) ?? "").filter(Boolean) : objectLiteralKeys(node.arguments[0], sf, byName, depth + 1);
+        return more ? [...base, ...more] : null;
+      }
+      if (name === "omit" || name === "pick") {
+        const sel = node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0]) ? node.arguments[0].properties.map((p) => p.name?.getText(sf) ?? "") : [];
+        return name === "pick" ? base.filter((k) => sel.includes(k)) : base.filter((k) => !sel.includes(k));
+      }
+      return base;
+    }
+  }
+  if (ts.isIdentifier(node) && byName.has(node.text)) return objectLiteralKeys(byName.get(node.text), sf, byName, depth + 1);
+  return null;
+}
+
+/** Top-level `const X = ...` initialisers and function declarations of a file, by name. */
+export function topLevelDecls(sf) {
+  const values = new Map();
+  const fns = new Map();
+  const imports = new Map();
+  for (const st of sf.statements) {
+    if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier) && st.moduleSpecifier.text.startsWith(".") && st.importClause?.namedBindings && ts.isNamedImports(st.importClause.namedBindings)) {
+      for (const el of st.importClause.namedBindings.elements) imports.set(el.name.text, { from: st.moduleSpecifier.text, name: (el.propertyName ?? el.name).text });
+    } else if (ts.isVariableStatement(st)) {
+      for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name) && d.initializer) values.set(d.name.text, d.initializer);
+    } else if (ts.isFunctionDeclaration(st) && st.name) fns.set(st.name.text, st);
+  }
+  return { values, fns, imports };
+}
+
+/**
+ * What a handler does with the request: the JSON body keys it reads (null = cannot be listed statically,
+ * e.g. a dynamic `body[k]` or the whole body handed on), whether it takes a binary body, and its audit.
+ */
+export function handlerFacts(handler, sf, decls, openImport, nested = false) {
+  const facts = { bodyKeys: [], binary: false, audit: "none" };
+  if (!handler) return { ...facts, bodyKeys: null };
+  const own = nodeText(handler, sf);
+  const helperNodes = [];
+  ts.forEachChild(handler, function visit(n) {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
+      const f = decls.fns.get(n.expression.text) ?? decls.values.get(n.expression.text);
+      if (f && (ts.isFunctionDeclaration(f) || ts.isArrowFunction(f) || ts.isFunctionExpression(f))) helperNodes.push(f);
+    }
+    ts.forEachChild(n, visit);
+  });
+  const all = [own, ...helperNodes.map((f) => nodeText(f, sf))].join("\n");
+  if (/c\.req\s*\.\s*(formData|parseBody|arrayBuffer|blob)\b|c\.req\.raw\.body|\breadForm\s*\(/.test(own)) facts.binary = true;
+
+  const auditCall = /\b(recordEntityAudit|recordSoAudit|audit|writeAudit|consignmentAudit|recordChartAudit|recordAllocationAudit|recordKnockOffAudit|recordModelMergeAudit|auditRowWrite|soAudit|emitMirrorAudit|withDoStatusAudit)\s*\(/;
+  if (auditCall.test(all)) facts.audit = /fieldChanges|field_changes|\bbefore\b[\s\S]{0,400}\bafter\b|\bdiffFields\b|\bchanges\s*:/.test(all) ? "before+after" : "after";
+
+  if (!JSON_READ.test(own)) {
+    const inner = helperNodes.find((f) => JSON_READ.test(nodeText(f, sf)));
+    if (!inner || nested) return facts;
+    const sub = handlerFacts(inner, sf, decls, openImport, true);
+    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary };
+  }
+  const bodyNames = new Set();
+  const keys = new Set();
+  let unknown = false;
+  const schemaByName = (name) => {
+    if (decls.values.has(name)) return objectLiteralKeys(decls.values.get(name), sf, decls.values, 0);
+    const imp = decls.imports.get(name);
+    const other = imp && openImport ? openImport(imp.from) : null;
+    const node = other?.decls.values.get(imp.name);
+    return node ? objectLiteralKeys(node, other.sf, other.decls.values, 0) : null;
+  };
+  ts.forEachChild(handler, function find(n) {
+    if (ts.isVariableDeclaration(n) && n.initializer && JSON_READ.test(nodeText(n.initializer, sf))) {
+      if (ts.isIdentifier(n.name)) bodyNames.add(n.name.text);
+      else if (ts.isObjectBindingPattern(n.name)) {
+        for (const el of n.name.elements) {
+          if (el.dotDotDotToken) unknown = true;
+          else keys.add((el.propertyName ?? el.name).getText(sf));
+        }
+      }
+      const init = nodeText(n.initializer, sf);
+      const parsed = /([A-Za-z_$][\w$]*)\s*\.\s*(safeParse|parse)\s*\(/.exec(init);
+      if (parsed) {
+        const k = schemaByName(parsed[1]);
+        if (k) k.forEach((x) => keys.add(x));
+        else unknown = true;
+      }
+    }
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left) && JSON_READ.test(nodeText(n.right, sf))) bodyNames.add(n.left.text);
+    ts.forEachChild(n, find);
+  });
+  if (bodyNames.size === 0 && keys.size === 0 && !unknown) return { ...facts, bodyKeys: null };
+  ts.forEachChild(handler, function use(n) {
+    if (ts.isIdentifier(n) && bodyNames.has(n.text)) {
+      const p = n.parent;
+      if ((ts.isPropertyAccessExpression(p) || ts.isPropertyAssignment(p) || ts.isBindingElement(p) || ts.isMethodDeclaration(p) || ts.isPropertySignature(p) || ts.isParameter(p)) && p.name === n) return;
+      if (ts.isBindingElement(p) && p.propertyName === n) return;
+      if (ts.isVariableDeclaration(p) && p.name === n) return;
+      if (ts.isBinaryExpression(p) && p.left === n) return;
+      if ((ts.isPropertyAccessExpression(p) || ts.isPropertyAccessChain?.(p)) && p.expression === n) keys.add(p.name.text);
+      else if (ts.isElementAccessExpression(p) && p.expression === n) {
+        if (ts.isStringLiteralLike(p.argumentExpression)) keys.add(p.argumentExpression.text);
+        else unknown = true;
+      } else if (ts.isVariableDeclaration(p) && p.initializer === n && ts.isObjectBindingPattern(p.name)) {
+        for (const el of p.name.elements) {
+          if (el.dotDotDotToken) unknown = true;
+          else keys.add((el.propertyName ?? el.name).getText(sf));
+        }
+      } else if (ts.isCallExpression(p) && p.arguments.includes(n)) {
+        const callee = nodeText(p.expression, sf);
+        const sm = /^([A-Za-z_$][\w$]*)\.(safeParse|parse)$/.exec(callee);
+        const k = sm ? schemaByName(sm[1]) : null;
+        if (k) k.forEach((x) => keys.add(x));
+        else if (!/^(JSON\.stringify|console\.\w+|Object\.keys|Array\.isArray|String|Number|Boolean)$/.test(callee)) unknown = true;
+      } else if (ts.isTypeOfExpression(p) || ts.isPrefixUnaryExpression(p) || ts.isBinaryExpression(p) || ts.isIfStatement(p) || ts.isConditionalExpression(p)) {
+      } else if (ts.isAsExpression(p) || ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p)) {
+        unknown = true;
+      } else unknown = true;
+    }
+    ts.forEachChild(n, use);
+  });
+  return { ...facts, bodyKeys: unknown ? null : [...keys].sort() };
+}
+
+/** The route call (`router.verb(path, ...)`) that starts on `line` of a parsed file. */
+export function routeCallAt(sf, line, verb) {
+  let hit = null;
+  ts.forEachChild(sf, function visit(n) {
+    if (hit) return;
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === verb) {
+      const l = sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+      if (l === line) {
+        hit = n;
+        return;
+      }
+    }
+    ts.forEachChild(n, visit);
+  });
+  return hit;
+}
+
+/** The function a route call hands its request to: an inline function, or a named one declared in the file. */
+export function resolveHandler(call, decls, openImport) {
+  const last = call.arguments.at(-1);
+  if (!last) return null;
+  if (ts.isArrowFunction(last) || ts.isFunctionExpression(last)) return { fn: last, decls: null };
+  if (ts.isIdentifier(last)) {
+    const d = decls.fns.get(last.text) ?? decls.values.get(last.text);
+    if (d && (ts.isFunctionDeclaration(d) || ts.isArrowFunction(d) || ts.isFunctionExpression(d))) return { fn: d, decls: null };
+    const imp = decls.imports.get(last.text);
+    const other = imp ? openImport(imp.from) : null;
+    const od = other ? other.decls.fns.get(imp.name) ?? other.decls.values.get(imp.name) : null;
+    if (od && (ts.isFunctionDeclaration(od) || ts.isArrowFunction(od) || ts.isFunctionExpression(od))) return { fn: od, decls: other.decls, sf: other.sf };
+  }
+  if (ts.isCallExpression(last)) {
+    const fn = last.arguments.find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a));
+    if (fn) return { fn, decls: null };
+  }
+  return null;
+}
+
+/** Minimal CSV reader (quoted fields, doubled quotes). */
+export function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') q = false;
+      else field += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else field += ch;
+  }
+  if (field || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.length > 1 || r[0]);
+}
+
+/** Apply the reviewed overrides file on top of the generated facts. */
+export function applyOverride(entry, ov) {
+  if (!ov) return entry;
+  const out = { ...entry };
+  if (ov.tier) out.tier = ov.tier;
+  if (ov.reason !== undefined) out.reason = ov.reason;
+  if (ov.body !== undefined) out.body = ov.body;
+  if (ov.before !== undefined) out.before = ov.before;
+  if (ov.audit !== undefined) out.audit = ov.audit;
+  out.reviewed = true;
+  return out;
+}

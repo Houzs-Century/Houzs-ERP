@@ -9,6 +9,8 @@ import { postPersonalNotice } from "../services/personalNotice";
 import { jsonKeys, leakCheckPaths, SECRET_KEY, SENSITIVE_KEY } from "../services/mcp-access";
 import {
   actionSwitches,
+  moduleSwitches,
+  setModuleSwitch,
   appLabel,
   consentAppLabel,
   createCode,
@@ -25,6 +27,15 @@ import {
   takeAuthRequest,
 } from "../services/mcp-store";
 import { RATE_PER_DAY, RATE_PER_MINUTE } from "../services/mcp-ratelimit";
+import { WRITE_MODULES } from "../services/mcp-route-writes";
+import { WRITE_CATALOG } from "../services/mcp-route-catalog";
+
+const MODULE_COUNTS: Record<string, { normal: number; high: number; never: number }> = Object.fromEntries(
+  WRITE_MODULES.map((m) => {
+    const rows = WRITE_CATALOG.filter((r) => r.module === m);
+    return [m, { normal: rows.filter((r) => r.tier === "normal").length, high: rows.filter((r) => r.tier === "high").length, never: rows.filter((r) => r.tier === "never").length }];
+  }),
+);
 import { ALERT_THRESHOLDS, BRIEF_SETTINGS, DEFAULT_PREFS, parseBriefPrefs } from "../services/mcp-proactive";
 import { cronOrigin, getSubscription, recentTestBrief, saveSubscription, sendBriefFor, type Subscription } from "../services/mcp-proactive-run";
 import { isMcpAdmin, mcpAppRoutes, publicOrigin, readEndpoint } from "./mcp";
@@ -210,7 +221,7 @@ app.get("/admin/overview", async (c) => {
   const db = c.env.DB;
   const nowIso = new Date().toISOString();
   const dayAgo = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const [requests, connected, allowed, calls, staff, stats, actionsOn, noGuide] = await Promise.all([
+  const [requests, connected, allowed, calls, staff, stats, actionsOn, noGuide, modulesOn] = await Promise.all([
     db
       .prepare(
         `SELECT r.id, r.user_id, r.reason, r.created_at, u.name, u.email, p.name AS position_name
@@ -265,12 +276,14 @@ app.get("/admin/overview", async (c) => {
       )
       .bind(NO_GUIDE_NOTE)
       .all<Record<string, unknown>>(),
+    moduleSwitches(db, WRITE_MODULES),
   ]);
   const pos = (r: Record<string, unknown>) => s(r, "position_name") || "—";
   return c.json({
     connectorUrl: connectorUrl(c),
     actionsEnabled: actionsOn.master,
     actionSwitches: { mailReply: actionsOn.mail_reply, note: actionsOn.note },
+    moduleSwitches: WRITE_MODULES.map((m) => ({ module: m, ...MODULE_COUNTS[m], on: modulesOn[m].on, highOn: modulesOn[m].high })),
     limits: { perMinute: RATE_PER_MINUTE, perDay: RATE_PER_DAY },
     stats: { connectedPeople: num(stats ?? {}, "people"), callsToday: num(stats ?? {}, "calls_24h"), refusedToday: num(stats ?? {}, "refused_24h"), waiting: requests.results.length },
     requests: requests.results.map((r) => ({ id: s(r, "id"), userId: num(r, "user_id"), name: s(r, "name"), position: pos(r), reason: s(r, "reason"), createdAt: iso(r.created_at) })),
@@ -341,6 +354,17 @@ app.post("/admin/revoke", async (c) => {
   else return c.json({ error: "tokenId or userId required" }, 400);
   await audit(c, { action: "ai_connector.disconnect", entityType: "ai_connector", entityId: typeof body.tokenId === "string" ? body.tokenId : Number(body.userId), summary: `Disconnected ${n} AI connection(s)` });
   return c.json({ ok: true, revoked: n });
+});
+
+app.post("/admin/modules", async (c) => {
+  const denied = denyUnlessAdmin(c);
+  if (denied) return denied;
+  const body = (await c.req.json().catch(() => ({}))) as { module?: unknown; high?: unknown; enabled?: unknown };
+  if (typeof body.enabled !== "boolean" || typeof body.high !== "boolean") return c.json({ error: "enabled and high must be true or false" }, 400);
+  if (typeof body.module !== "string" || !WRITE_MODULES.includes(body.module)) return c.json({ error: `module must be one of: ${WRITE_MODULES.join(", ")}` }, 400);
+  await setModuleSwitch(c.env.DB, body.module, body.high, body.enabled);
+  await audit(c, { action: "ai_connector.modules", entityType: "ai_connector", entityId: body.module, summary: `AI changes in ${body.module}${body.high ? " (high-risk)" : ""} turned ${body.enabled ? "on" : "off"}` });
+  return c.json({ ok: true, module: body.module, high: body.high, enabled: body.enabled });
 });
 
 app.post("/admin/actions", async (c) => {

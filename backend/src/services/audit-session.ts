@@ -8,12 +8,17 @@ export type AuditSession = {
   impersonatorEmail: string | null;
   impersonatorName: string | null;
   actingStaffName: string | null;
+  via: string | null;
 };
+
+/** The channel a write through the AI Connector is recorded under (owner 2026-12-13). */
+export const AI_CONNECTOR_VIA = "ai-connector";
 
 /** The two session facts a signed-in user carries (services/auth.ts AuthUser). */
 export type AuditSessionSource = {
   impersonator?: { id: number; email: string | null; name: string | null } | null;
   acting_staff_name?: string | null;
+  audit_via?: string | null;
 };
 
 const clean = (v: unknown): string | null => {
@@ -26,12 +31,14 @@ export function auditSessionOf(user: AuditSessionSource | null | undefined): Aud
   if (!user) return null;
   const imp = user.impersonator ?? null;
   const acting = clean(user.acting_staff_name);
-  if (!imp && !acting) return null;
+  const via = clean(user.audit_via);
+  if (!imp && !acting && !via) return null;
   return {
     impersonatorId: imp ? imp.id : null,
     impersonatorEmail: imp ? clean(imp.email) : null,
     impersonatorName: imp ? clean(imp.name) ?? clean(imp.email) : null,
     actingStaffName: acting,
+    via,
   };
 }
 
@@ -50,11 +57,12 @@ export function auditActorLabel(name: string | null, s: AuditSession | null): st
 }
 
 /** Columns for scm.entity_audit_log / scm.mfg_so_audit_log. Empty for an ordinary login, so the insert stays as it was. */
-export function scmAuditSessionColumns(s: AuditSession | null): { impersonator_name?: string; acting_staff_name?: string } {
+export function scmAuditSessionColumns(s: AuditSession | null): { impersonator_name?: string; acting_staff_name?: string; source?: string } {
   if (!s) return {};
   return {
     ...(s.impersonatorName ? { impersonator_name: s.impersonatorName } : {}),
     ...(s.actingStaffName ? { acting_staff_name: s.actingStaffName } : {}),
+    ...(s.via ? { source: s.via } : {}),
   };
 }
 

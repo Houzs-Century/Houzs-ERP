@@ -1,0 +1,175 @@
+{
+ "$comment": [
+  "Reviewed overrides on top of the generated catalog (owner 2026-12-13: the heuristic tier is a first sort only).",
+  "Key = METHOD path exactly as in mcp-write-catalog.json. Fields: tier, reason, body (keys the route reads), before (GET path), audit.",
+  "Every never-tier override carries its reason; keep never as small as possible."
+ ],
+ "routes": {
+  "PATCH /api/scm/mfg-sales-orders/:docNo": {
+   "body": [
+    "address1",
+    "address2",
+    "address3",
+    "address4",
+    "agent",
+    "amendDateFromCustomer",
+    "amendReason",
+    "amendedDeliveryDate",
+    "approvalCode",
+    "billToAddress",
+    "branding",
+    "buildingType",
+    "city",
+    "currency",
+    "customerDeliveryDate",
+    "customerId",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "debtorName",
+    "depositSen",
+    "email",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "emergencyContactRelationship",
+    "fairDate",
+    "hubId",
+    "hubName",
+    "installToAddress",
+    "installmentMonths",
+    "linkedDoDocNo",
+    "merchantProvider",
+    "note",
+    "paymentDate",
+    "paymentMethod",
+    "phone",
+    "postcode",
+    "processingDate",
+    "ref",
+    "remark2",
+    "remark3",
+    "remark4",
+    "salesLocation",
+    "salespersonId",
+    "shipToAddress",
+    "soDate",
+    "targetDate",
+    "transferTo",
+    "venue",
+    "venueId",
+    "version"
+   ],
+   "reason": "SO header and dates; the route checks version, the after-DO rules and the lock; recordSoAudit keeps before and after"
+  },
+  "PATCH /api/scm/mfg-purchase-orders/:id": {
+   "body": [
+    "currency",
+    "expectedAt",
+    "expectedUpdatedAt",
+    "notes",
+    "poDate",
+    "purchaseLocationId",
+    "supplierDeliveryDate2",
+    "supplierDeliveryDate3",
+    "supplierDeliveryDate4",
+    "supplierId"
+   ],
+   "reason": "PO header and supplier dates; expectedUpdatedAt guards a stale edit; recordEntityAudit keeps before and after"
+  },
+  "PATCH /api/scm/delivery-orders-mfg/:id/status": {
+   "body": [
+    "confirmNotReady",
+    "confirmShortStock",
+    "expectFrom",
+    "status"
+   ],
+   "audit": "before+after",
+   "reason": "DO status (confirm = LOADED); withDoStatusAudit records status before and after. Signature and POD keys are not exposed (files)"
+  },
+  "PATCH /api/assr/:id{[0-9]+}": {
+   "body": [
+    "action_remark",
+    "actual_pickup_at",
+    "addr1",
+    "addr2",
+    "addr3",
+    "addr4",
+    "assigned_to",
+    "assigned_to_2",
+    "complaint_issue",
+    "completion_date",
+    "cost_notes",
+    "customer_amount",
+    "customer_email",
+    "customer_name",
+    "customer_pickup_at",
+    "deadline_at",
+    "delivery_by",
+    "delivery_order",
+    "do_date",
+    "doc_no",
+    "email_for_survey",
+    "goods_returned_note",
+    "inspection_by",
+    "inspection_result",
+    "inspection_visit_at",
+    "issue_category",
+    "item_code",
+    "item_location",
+    "items_ready_at",
+    "location",
+    "ncr_category",
+    "phone",
+    "pickup_by",
+    "pickup_pic",
+    "pickup_status",
+    "po_amount",
+    "po_no",
+    "priority",
+    "qc_issue_result",
+    "qc_receipt_date",
+    "quality_review_passed",
+    "ref_no",
+    "resolution_method",
+    "sales_agent",
+    "satisfaction_notes",
+    "satisfaction_rating",
+    "service_category",
+    "sla_hours",
+    "sub_status",
+    "supplier_invoice_ref",
+    "supplier_pickup_at",
+    "supplier_service_note",
+    "verification_outcome",
+    "verified_root_cause"
+   ],
+   "audit": "after",
+   "reason": "service case fields; the route logs dates and remarks only (owner 2026-07-21), the connector row keeps before and after for the rest. void_reason is not exposed: voiding is the high-tier stage route"
+  },
+  "PATCH /api/scm/mfg-products/:id": {
+   "body": [
+    "notes",
+    "price1Sen",
+    "pwpPriceSen",
+    "sellPriceSen"
+   ],
+   "audit": "before+after",
+   "reason": "selling price only (sell / Price 1 / PWP); master_price_history keeps old and new. Cost, code, name and structure stay in the ERP"
+  },
+  "POST /api/scm/mfg-products/:id/price-changes": {
+   "body": [
+    "effectiveFrom",
+    "notes",
+    "sellPriceSen"
+   ],
+   "reason": "scheduled selling price"
+  },
+  "PATCH /api/scm/delivery-planning/:type/:id/fields": {
+   "reason": "delivery planning board fields; the route keeps before and after. No single GET: the wrapper reads the SO / DO / case first"
+  },
+  "PATCH /api/scm/delivery-planning/:type/:id/schedule": {
+   "reason": "delivery planning board schedule; the route keeps before and after. No single GET: the wrapper reads the SO / DO / case first"
+  }
+ }
+}

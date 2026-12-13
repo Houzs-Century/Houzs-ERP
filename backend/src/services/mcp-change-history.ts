@@ -17,7 +17,48 @@ export const HISTORY_ROUTES: Record<string, (id: string) => string> = {
   purchase_invoice: (id) => `/api/scm/entity-audit-log/PURCHASE_INVOICE/${enc(id)}`,
   credit_note: (id) => `/api/scm/entity-audit-log/CREDIT_NOTE/${enc(id)}`,
   payment_voucher: (id) => `/api/scm/entity-audit-log/PAYMENT_VOUCHER/${enc(id)}`,
+  consignment_order: (id) => `/api/scm/entity-audit-log/CONSIGNMENT_ORDER/${enc(id)}`,
+  consignment_note: (id) => `/api/scm/entity-audit-log/CONSIGNMENT_NOTE/${enc(id)}`,
+  consignment_return: (id) => `/api/scm/entity-audit-log/CONSIGNMENT_RETURN/${enc(id)}`,
+  pc_order: (id) => `/api/scm/entity-audit-log/PC_ORDER/${enc(id)}`,
+  pc_receive: (id) => `/api/scm/entity-audit-log/PC_RECEIVE/${enc(id)}`,
+  pc_return: (id) => `/api/scm/entity-audit-log/PC_RETURN/${enc(id)}`,
+  receipt: (id) => `/api/scm/entity-audit-log/RECEIPT/${enc(id)}`,
+  assr_case: (id) => `/api/assr/${enc(id)}`,
 };
+
+const DETAIL_ROUTES: Record<string, (id: string) => string> = {
+  consignment_order: (id) => `/api/scm/consignment-orders/${enc(id)}`,
+  consignment_note: (id) => `/api/scm/consignment-notes/${enc(id)}`,
+  consignment_return: (id) => `/api/scm/consignment-returns/${enc(id)}`,
+  pc_order: (id) => `/api/scm/purchase-consignment-orders/${enc(id)}`,
+  pc_receive: (id) => `/api/scm/purchase-consignment-receives/${enc(id)}`,
+  pc_return: (id) => `/api/scm/purchase-consignment-returns/${enc(id)}`,
+  receipt: (id) => `/api/scm/receipts/${enc(id)}`,
+};
+
+/** An exact-number search hit among the history kinds the document tools do not open (consignment, receipts). */
+export function historyHit(searchBody: unknown, number: string): { type: string; id: string } | null {
+  const want = number.toLowerCase().replace(/\s+/g, "");
+  const hits = arr(obj(searchBody).hits).map(obj).filter((h) => Object.prototype.hasOwnProperty.call(DETAIL_ROUTES, str(h.type)) && str(h.id));
+  const exact = hits.filter((h) => [str(h.title), str(h.id), ...str(h.title).split(" · ")].some((t) => t.toLowerCase().replace(/\s+/g, "") === want));
+  return exact.length === 1 ? { type: str(exact[0].type), id: str(exact[0].id) } : null;
+}
+
+/** A service case's timeline row (assr_activity) in the shared history shape. */
+export function caseActivityRow(a: unknown): Obj {
+  const r = obj(a);
+  const from = r.from_value ?? null;
+  const to = r.to_value ?? null;
+  return {
+    created_at: r.created_at,
+    actor_name_snapshot: str(r.user_name),
+    action: str(r.action),
+    field_changes: from !== null || to !== null ? [{ field: str(r.action), from, to }] : [],
+    source: str(r.source_channel),
+    note: str(r.note),
+  };
+}
 
 /** The history route for a document type, or null when none is kept. */
 export function historyRoute(type: string): ((id: string) => string) | null {
@@ -73,7 +114,9 @@ export async function runChangeHistory(deps: ChangeHistoryDeps, numberOrId: stri
   } else {
     const found = await deps.read("/api/search", { q: numberOrId });
     if (!found.ok) return fail(found.message, found.status, found.note);
-    const { hit, candidates } = pickDocumentHit(found.value, numberOrId);
+    const picked = pickDocumentHit(found.value, numberOrId);
+    const candidates = picked.candidates;
+    const hit = picked.hit ?? historyHit(found.value, numberOrId);
     if (!hit) {
       return fail(candidates.length ? `Nothing is numbered exactly "${numberOrId}". Close matches: ${candidates.join("; ")}.` : `Nothing numbered "${numberOrId}" that you can open.`, 404, "not found");
     }
@@ -81,17 +124,21 @@ export async function runChangeHistory(deps: ChangeHistoryDeps, numberOrId: stri
     id = hit.id;
   }
   const route = historyRoute(type);
-  const kind = fetchKind(type);
-  if (!route || !kind) {
+  const detail = fetchKind(type)?.api ?? (Object.prototype.hasOwnProperty.call(DETAIL_ROUTES, type) ? DETAIL_ROUTES[type] : null);
+  if (!route || !detail) {
     return fail(`${typeWord(type)} has no change history here. Kept for: ${Object.keys(HISTORY_ROUTES).map(typeWord).join(", ")}.`, 400, "no history kind");
   }
 
-  const doc = await deps.read(kind.api(id));
+  const doc = await deps.read(detail(id));
   if (!doc.ok) return fail(doc.status === 401 || doc.status === 403 ? `You do not have permission to open this ${typeWord(type).toLowerCase()}, so its history is not shown.` : doc.message, doc.status, doc.note);
-  const hist = await deps.read(route(id), { limit });
-  if (!hist.ok) return fail(hist.message, hist.status, hist.note);
-
-  const rows = arr(obj(hist.value).entries);
+  let rows: unknown[];
+  if (type === "assr_case") {
+    rows = arr(obj(doc.value).activity).map(caseActivityRow);
+  } else {
+    const hist = await deps.read(route(id), { limit });
+    if (!hist.ok) return fail(hist.message, hist.status, hist.note);
+    rows = arr(obj(hist.value).entries);
+  }
   const entries = rows.slice(0, limit).map(historyEntry);
   const out: Obj = {
     document: `${typeWord(type)} ${id}`,

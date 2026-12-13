@@ -336,6 +336,39 @@ export async function setActionSwitch(db: Db, kind: SwitchedKind, on: boolean): 
     .run();
 }
 
+/** One module's AI write switches (owner 2026-12-13): `on` for its normal writes, `high` for its high-risk writes too. All OFF by default. */
+export type ModuleSwitch = { on: boolean; high: boolean };
+export type ModuleSwitches = Record<string, ModuleSwitch>;
+
+/** The app_settings key of a module's switch. */
+export const moduleSwitchKey = (module: string, high: boolean): string => `mcp_module_${module}${high ? "_high" : ""}_enabled`;
+
+/** Every module's two switches in one read. A failed read or a missing row is OFF. */
+export async function moduleSwitches(db: Db, modules: readonly string[]): Promise<ModuleSwitches> {
+  const out: ModuleSwitches = Object.fromEntries(modules.map((m) => [m, { on: false, high: false }]));
+  const keys = modules.flatMap((m) => [moduleSwitchKey(m, false), moduleSwitchKey(m, true)]);
+  if (keys.length === 0) return out;
+  try {
+    const r = await db.prepare(`SELECT key, value FROM app_settings WHERE key IN (${keys.map(() => "?").join(", ")})`).bind(...keys).all<Record<string, unknown>>();
+    const on = new Set(r.results.filter((x) => str(x, "value") === "true").map((x) => str(x, "key")));
+    for (const m of modules) out[m] = { on: on.has(moduleSwitchKey(m, false)), high: on.has(moduleSwitchKey(m, true)) };
+  } catch (e) {
+    console.warn("[mcp] module switches read failed, treating as off:", e instanceof Error ? e.message : String(e));
+  }
+  return out;
+}
+
+/** Turn one module switch (normal or high-risk) on or off. */
+export async function setModuleSwitch(db: Db, module: string, high: boolean, on: boolean): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    )
+    .bind(moduleSwitchKey(module, high), on ? "true" : "false", new Date().toISOString())
+    .run();
+}
+
 export type PendingAction = { id: string; kind: string; payload: Record<string, unknown>; summary: string };
 
 export async function createPendingAction(
@@ -380,14 +413,14 @@ export async function claimPendingAction(db: Db, id: string, tokenId: string, us
 }
 
 /** How a confirmed action ended ('done' / 'failed'), for the admin page. */
-export async function finishPendingAction(db: Db, id: string, outcome: "done" | "failed", note: string): Promise<void> {
+export async function finishPendingAction(db: Db, id: string, outcome: "done" | "failed" | "escalated", note: string): Promise<void> {
   await db.prepare("UPDATE mcp_pending_actions SET outcome = ?, outcome_note = ? WHERE id = ?").bind(outcome, note.slice(0, 300), id).run();
 }
 
 /** Actions this person confirmed in the last 24 hours (the daily cap counts these). */
 export async function confirmedLastDay(db: Db, userId: number): Promise<number> {
   const r = await db
-    .prepare("SELECT COUNT(*) AS n FROM mcp_pending_actions WHERE user_id = ? AND used_at > ? AND outcome <> 'cancelled'")
+    .prepare("SELECT COUNT(*) AS n FROM mcp_pending_actions WHERE user_id = ? AND used_at > ? AND outcome NOT IN ('cancelled', 'escalated')")
     .bind(userId, new Date(Date.now() - 24 * 3600_000).toISOString())
     .first<Record<string, unknown>>();
   return Number(str(r ?? {}, "n") || 0);
