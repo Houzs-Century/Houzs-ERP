@@ -154,6 +154,10 @@ export interface AuthUser {
   /** The member page's "Can open projects" tick (users.can_create_projects,
    *  owner 2026-12-10). Absent reads as no: services/pmsAccess canCreateEvent. */
   can_create_projects?: boolean;
+  /** The owner behind a "log in as" session (sessions.impersonator_user_id); null for an ordinary login. */
+  impersonator?: { id: number; email: string | null; name: string | null } | null;
+  /** The person really using a shared account (sessions.acting_staff_name); null when not recorded. */
+  acting_staff_name?: string | null;
 }
 
 /** Mint a session. `origin` defaults to undefined -> NULL = an ordinary
@@ -167,9 +171,18 @@ export async function createSession(
   origin?: SessionOrigin,
   ttlSeconds: number = SESSION_TTL_SECONDS,
   renewSeconds: number | null = null,
+  impersonatorUserId: number | null = null,
 ): Promise<string> {
   const token = generateToken();
   const expires = isoIn(ttlSeconds);
+  if (impersonatorUserId != null) {
+    await env.DB.prepare(
+      `INSERT INTO sessions (token, user_id, expires_at, origin, renew_seconds, impersonator_user_id) VALUES (?, ?, ?, ?, ?, ?)`
+    )
+      .bind(token, userId, expires, origin ?? null, renewSeconds, impersonatorUserId)
+      .run();
+    return token;
+  }
   await env.DB.prepare(
     `INSERT INTO sessions (token, user_id, expires_at, origin, renew_seconds) VALUES (?, ?, ?, ?, ?)`
   )
@@ -273,6 +286,10 @@ interface SessionAuthority {
   policy_duty: string | null;
   department_name: string | null;
   can_create_projects: number | boolean | null;
+  impersonator_user_id?: number | null;
+  impersonator_email?: string | null;
+  impersonator_name?: string | null;
+  acting_staff_name?: string | null;
 }
 
 interface AuthzComponent {
@@ -448,6 +465,18 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
   };
 }
 
+/** Copy the session's login-as and acting-staff facts onto the user, from the authority row read on every DB-path request. */
+export function applySessionAuditFacts(
+  user: AuthUser,
+  authority: { impersonator_user_id?: number | null; impersonator_email?: string | null; impersonator_name?: string | null; acting_staff_name?: string | null },
+): void {
+  const impId = authority.impersonator_user_id;
+  user.impersonator = impId != null && Number.isFinite(Number(impId))
+    ? { id: Number(impId), email: authority.impersonator_email ?? null, name: authority.impersonator_name ?? null }
+    : null;
+  user.acting_staff_name = authority.acting_staff_name ?? null;
+}
+
 export async function getUserBySession(env: Env, token: string): Promise<AuthUser | null> {
   const fallbackEnabled = isSessionFallbackEnabled(env);
   const fallbackTtlMs = fallbackEnabled
@@ -458,6 +487,8 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
     getCachedUser(env, token),
     env.DB.prepare(
       `SELECT s.user_id, s.expires_at, s.origin, s.renew_seconds,
+              s.impersonator_user_id, s.acting_staff_name,
+              iu.email AS impersonator_email, iu.name AS impersonator_name,
               u.email, u.email_alias, u.name,
               u.status, u.role_id, u.position_id, u.department_id, u.manager_id,
               u.can_create_projects,
@@ -477,6 +508,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
        LEFT JOIN departments pd ON pd.id = p.department_id
        LEFT JOIN position_policy pp ON pp.position_id = u.position_id
        LEFT JOIN departments d ON d.id = u.department_id
+       LEFT JOIN users iu ON iu.id = s.impersonator_user_id
        WHERE s.token = ?`
     )
       .bind(token)
@@ -552,6 +584,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
 
   if (cached && cachedIdentityMatches(cached, authority, authzFingerprint)) {
     cached.session_origin = authority.origin;
+    applySessionAuditFacts(cached, authority);
     if (fallbackEnabled) rememberSessionLiveness(token, cached);
     return cached;
   }
@@ -606,6 +639,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
 
   const user = await hydrateAuthUser(env, row);
   user.authz_fingerprint = authzFingerprint;
+  applySessionAuditFacts(user, authority);
   await setCachedUser(env, token, user);
   if (fallbackEnabled) rememberSessionLiveness(token, user);
   return user;
