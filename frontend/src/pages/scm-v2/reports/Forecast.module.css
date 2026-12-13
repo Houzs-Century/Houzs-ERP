@@ -66,6 +66,8 @@
 /* A column of words that scrolls with the figures (only the first column stays put). */
 .text { padding: 3px 8px; border-left: 1px solid var(--fin-rule-soft); text-align: left; font-size: 12.5px; }
 .textHead { text-align: left; }
+/* A figure that is no one's typing: its 3-month average (the Performance view). */
+.avgCell { font-style: italic; color: var(--fin-muted); }
 .pctCell { padding: 3px 8px 3px 2px; text-align: right; white-space: nowrap; font-size: 11.5px; color: var(--fin-muted); }
 .row td { height: 34px; border-top: 1px solid var(--fin-rule-soft); }
 .blockRow td { height: 32px; border-top: 1px solid var(--fin-rule); font-weight: 600; color: var(--fin-ink); }

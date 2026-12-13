@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
-vi.mock("../lib/requestCorrelation", () => ({ correlatedFetch: fetchMock }));
+vi.mock("../../lib/requestCorrelation", () => ({ correlatedFetch: fetchMock }));
 
 import { MeetingBook } from "./MeetingBook";
 
@@ -20,6 +20,7 @@ const LINK = {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
   window.history.replaceState(null, "", "/book/hc-abc123");
 });
 afterEach(() => cleanup());
@@ -34,7 +35,7 @@ describe("MeetingBook", () => {
     });
     render(<MeetingBook />);
     expect(await screen.findByText("Book a meeting room")).toBeTruthy();
-    expect((await screen.findAllByText("Booked")).length).toBe(1);
+    expect((await screen.findAllByTitle("Booked")).length).toBe(1);
     fireEvent.change(screen.getByLabelText("Company"), { target: { value: "__other" } });
     fireEvent.change(screen.getByLabelText("Your company name"), { target: { value: "ABC Trading" } });
     fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Mr Lee" } });
@@ -67,7 +68,7 @@ describe("MeetingBook", () => {
     expect(screen.getAllByText(/Still needed: your company, your name/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: /^Boardroom/ }));
     fireEvent.change(screen.getByLabelText("From"), { target: { value: String(10 * 60) } });
-    expect(await screen.findByText(/Boardroom is booked 10:00-11:00/)).toBeTruthy();
+    expect(await screen.findByText(/Boardroom is booked 10:00 AM - 11:00 AM/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Use Room 1" }));
     expect(screen.queryByText(/Boardroom is booked/)).toBeNull();
   });

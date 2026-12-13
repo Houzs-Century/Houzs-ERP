@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { callerPath, countRestBytes, restTarget, withEgressCaller } from "./rest-egress";
 
-const LOG_DAY = new Date("2026-12-09T10:00:00Z");
-const OTHER_DAY = new Date("2026-12-10T00:00:01Z");
 
 function captureLogs() {
   return vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -29,7 +27,6 @@ describe("rest-egress", () => {
           new Response(body, { status: 200, headers: { "content-range": "0-0/*" } }),
           "https://x.supabase.co/rest/v1/purchase_orders?select=*",
           "GET",
-          LOG_DAY,
         );
         expect(res.status).toBe(200);
         expect(res.headers.get("content-range")).toBe("0-0/*");
@@ -46,16 +43,9 @@ describe("rest-egress", () => {
     });
   });
 
-  it("logs a small response on the log day, so the day's total is exact", async () => {
+  it("logs a small response too, so a day's total is exact", async () => {
     const log = captureLogs();
-    await countRestBytes(new Response("[]"), "https://x.supabase.co/rest/v1/t", "GET", LOG_DAY).text();
+    await countRestBytes(new Response("[]"), "https://x.supabase.co/rest/v1/t", "GET").text();
     expect(log).toHaveBeenCalledWith(expect.objectContaining({ table: "t", bytes: 2 }));
-  });
-
-  it("logs nothing on any other day", async () => {
-    const log = captureLogs();
-    const res = countRestBytes(new Response("[1]"), "https://x.supabase.co/rest/v1/t", "GET", OTHER_DAY);
-    expect(await res.text()).toBe("[1]");
-    expect(log).not.toHaveBeenCalled();
   });
 });

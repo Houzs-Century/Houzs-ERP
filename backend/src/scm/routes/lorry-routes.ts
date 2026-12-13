@@ -5,6 +5,9 @@
                only for a run that changed.
    GET  /      the kept figures for a date range, for Lorry Capacity, Fleet Health and the
                lorry record.
+   POST /path  one path through given points by road, for the Day map's driven / to-go /
+               back lines (owner 2026-12-11); kept in the edge cache by its points, so
+               Google is asked once per new path.
    GET  /daily each lorry-day, Google against GPS and the crew's taps, and On-site time
                per building type (scm/lib/lorry-day-stats.ts), for Lorry Capacity.
    company-scope: the lorry fleet is one shared master across companies and a lorry's day
@@ -16,6 +19,7 @@ import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { computeDayRoutes } from '../lib/lorry-day-runs';
 import { loadDayStats } from '../lib/lorry-day-stats';
+import { MAX_STOPS, pathKey, roadPath } from '../lib/road-route';
 
 export const lorryRoutes = new Hono<{ Bindings: Env; Variables: Variables }>();
 lorryRoutes.use('*', supabaseAuth);
@@ -56,6 +60,32 @@ lorryRoutes.get('/', async (c) => { // company-scope: the shared fleet's runs, s
   const { data, error } = await q;
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   return c.json({ routes: (data as Array<Record<string, unknown>>).map(out) });
+});
+
+const PATH_CACHE_DAYS = 30;
+const LatLng = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
+
+lorryRoutes.post('/path', async (c) => { // company-scope: no company data, only the given points by road
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const parsed = z.object({ points: z.array(LatLng).min(2).max(MAX_STOPS + 2) }).safeParse(body);
+  if (!parsed.success) return c.json({ error: 'invalid_body', issues: parsed.error.issues }, 400);
+  const { points } = parsed.data;
+  const cacheUrl = `${new URL(c.req.url).origin}/__road-path-cache/v1?${encodeURIComponent(pathKey(points))}`;
+  try {
+    const hit = await caches.default.match(cacheUrl);
+    if (hit) return c.json(await hit.json());
+  } catch { }
+  const road = await roadPath(c.env, points);
+  const outBody = road.ok ? { polyline: road.polyline, reason: null } : { polyline: null, reason: road.reason };
+  if (road.ok) {
+    try {
+      await caches.default.put(cacheUrl, new Response(JSON.stringify(outBody), {
+        headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${PATH_CACHE_DAYS * 86_400}` },
+      }));
+    } catch { }
+  }
+  return c.json(outBody);
 });
 
 lorryRoutes.get('/daily', async (c) => { // company-scope: the shared fleet's runs, see the header

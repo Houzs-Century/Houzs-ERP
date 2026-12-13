@@ -1,5 +1,6 @@
 
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { authedFetch, API_URL, humanApiError } from './authed-fetch';
 import { todayMY } from '../../../../../shared/src/vendor/shared/format';
 import { readAuthToken } from '../../../lib/authToken';
@@ -319,6 +320,17 @@ export function useLorryPositions(enabled: boolean) {
     queryFn: () => authedFetch<{ positions: LorryPosition[] }>('/lorries/positions/latest').then((r) => r.positions),
     refetchInterval: 60_000,
   });
+}
+
+/** Lorry ids whose tracker last reported the engine off; a lorry with no tracker is never in it. PURE. */
+export function engineOffIds(positions: ReadonlyArray<Pick<LorryPosition, 'lorry_id' | 'ignition'>>): Set<string> {
+  return new Set(positions.filter((p) => p.ignition === false).map((p) => p.lorry_id));
+}
+
+/** The engine-off set for lorry cards, from the latest positions (shared query, polled every minute). */
+export function useEngineOffIds(): Set<string> {
+  const positions = useLorryPositions(true);
+  return useMemo(() => engineOffIds(positions.data ?? []), [positions.data]);
 }
 
 export type LorryTrack = {

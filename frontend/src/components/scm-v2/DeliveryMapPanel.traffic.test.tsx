@@ -19,7 +19,9 @@ async function renderPanel(trafficToggle: boolean) {
   vi.stubGlobal('google', { maps: new Proxy({}, { get: (_t, k) => (k === 'TrafficLayer' ? class { setMap = trafficSetMap; } : anything()) }) });
   vi.resetModules();
   const { DeliveryMapPanel } = await import('./DeliveryMapPanel');
-  const panel = (on: boolean) => <DeliveryMapPanel title="Day map" onClose={() => {}} pins={[]} trafficToggle={on} />;
+  const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+  const client = new QueryClient();
+  const panel = (on: boolean) => <QueryClientProvider client={client}><DeliveryMapPanel title="Day map" onClose={() => {}} pins={[]} trafficToggle={on} /></QueryClientProvider>;
   const { rerender } = render(panel(trafficToggle));
   return (on: boolean) => rerender(panel(on));
 }

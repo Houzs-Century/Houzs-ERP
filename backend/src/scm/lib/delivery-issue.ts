@@ -27,7 +27,15 @@ import { loadProblemReasons, problemReasonLabel, type ProblemReason } from './de
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
-export const DELIVERY_ISSUE_CATEGORY = 'Delivery issue';
+/** Issue Category for a case the crew opens at POD, named by who most likely
+ *  caused it (owner 2026-12-12). Service Admin corrects it after checking the
+ *  SO and PO. */
+export function deliveryIssueCategory(kinds: readonly string[]): string {
+  if (kinds.includes('damaged')) return 'Handling damage(Transportation)';
+  if (kinds.includes('wrong_item')) return 'Incorrect Item Delivered(Warehouse)';
+  if (kinds.includes('missing_part')) return 'Missing / Short Items(Warehouse)';
+  return 'Others(Customer)';
+}
 
 export type ParsedDeliveryIssue = { kinds: string[]; note: string | null; photoKeys: unknown[] };
 
@@ -197,7 +205,7 @@ export async function createCaseForDeliveryIssue(
       doc_no: caseDocNo,
       items: [],
       complaint_issue: deliveryIssueComplaint(where, row.kinds, row.note, reporterName, reasons, row.holds_invoice === true && row.resolution == null),
-      issue_category: DELIVERY_ISSUE_CATEGORY,
+      issue_category: deliveryIssueCategory(row.kinds),
       delivery_order: row.do_number,
       created_by: actorUserId ?? undefined,
       company_id: row.company_id ?? undefined,

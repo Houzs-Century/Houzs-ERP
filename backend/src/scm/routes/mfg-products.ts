@@ -25,6 +25,7 @@ import { ensureModelForSku, modelCodeForSku } from '../lib/ensure-model-for-sku'
 import { newSkuPosActive } from '../lib/new-sku-pos-active';
 import { activeProductCategories, isMfgProductCategory, mfgCategoryLabel, parseMfgCategory } from '../shared/product-categories';
 import { loadProductCategories } from '../lib/product-category-registry';
+import { hasFixedCost, isCostPctBp } from '../lib/so-line-cost-pct';
 import { mfgProductMerge } from './mfg-product-merge';
 
 export const mfgProducts = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -41,7 +42,7 @@ async function requireRole(c: AppContext): Promise<{ ok: true } | { ok: false; r
   return { ok: true };
 }
 
-const PRICE_FIELDS = new Set(['base_price_sen', 'price1_sen', 'cost_price_sen', 'sell_price_sen', 'pwp_price_sen']);
+const PRICE_FIELDS = new Set(['base_price_sen', 'price1_sen', 'cost_price_sen', 'sell_price_sen', 'pwp_price_sen', 'cost_pct_bp']);
 
 /* ── Cost anchor (migration 0177; sofa one-way 2026-07-20) ─────────────────
    The product→binding leg of R8-at-SKU-level. After a product's COST
@@ -141,7 +142,7 @@ export const listMfgProductsHandler = async (c: AppContext) => {
     let q = supabase
       .from('mfg_products')
       .select(
-        'id, code, name, category, description, base_model, size_code, size_label, base_price_sen, price1_sen, sell_price_sen, pwp_price_sen, ' +
+        'id, code, name, category, description, base_model, size_code, size_label, base_price_sen, price1_sen, cost_pct_bp, sell_price_sen, pwp_price_sen, ' +
           'unit_m3_milli, status, pos_active, one_shot, source_doc_no, model_id, ' +
           'branding, barcode, seat_height_prices, default_variants, updated_at, ' +
           'model:product_models(name, allowed_options, default_variants, active)',
@@ -390,6 +391,7 @@ export const batchImportMfgProductsHandler = async (c: AppContext) => {
 
     if (hasVal(r.base_price_sen)) row.base_price_sen = Number(r.base_price_sen);
     if (hasVal(r.price1_sen))     row.price1_sen = Number(r.price1_sen);
+    if (hasFixedCost({ base_price_sen: (row.base_price_sen as number | undefined) ?? null, price1_sen: (row.price1_sen as number | undefined) ?? null, cost_price_sen: null })) row.cost_pct_bp = null;
     if (hasVal(r.unit_m3_milli))  row.unit_m3_milli = Number(r.unit_m3_milli);
 
     type SeatEntry = { height: string; priceSen: number; tier?: string };
@@ -603,6 +605,7 @@ export const patchMfgProductHandler = async (c: AppContext) => {
     sellPriceSen?: number | null;
     /** PWP (换购) SELLING base price (migration 0128). Selling-side, like sellPriceSen. */
     pwpPriceSen?: number | null;
+    costPctBp?: number | null;
     notes?: string;
     defaultVariants?: unknown;
     subAssemblies?: unknown;
@@ -631,7 +634,7 @@ export const patchMfgProductHandler = async (c: AppContext) => {
 
   const { data: current, error: loadErr } = await scopeToCompanyId(supabase
     .from('mfg_products')
-    .select('code, category, model_id, base_price_sen, price1_sen, cost_price_sen, sell_price_sen, pwp_price_sen, default_variants, seat_height_prices')
+    .select('code, category, model_id, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, sell_price_sen, pwp_price_sen, default_variants, seat_height_prices')
     .eq('id', id), co.companyId)
     .maybeSingle();
   if (loadErr) return c.json({ error: 'load_failed', reason: loadErr.message }, 500);
@@ -752,6 +755,38 @@ export const patchMfgProductHandler = async (c: AppContext) => {
       if (oldVal !== newVal) {
         priceChanges.push({ field: `seat_height_selling:${k}`, oldValueSen: oldVal, newValueSen: newVal });
       }
+    }
+  }
+
+  /* Cost % (owner 2026-12-10, lib/so-line-cost-pct.ts): a product costs a fixed
+     amount OR a % of what it sells for, never both. A fixed cost above 0 clears
+     the %; a % is refused while a fixed cost stays (the products page clears it
+     in the same save) and on a sofa. */
+  {
+    const fixedAfter = hasFixedCost({
+      base_price_sen: ('base_price_sen' in updates ? updates.base_price_sen : current.base_price_sen) as number | null,
+      price1_sen: ('price1_sen' in updates ? updates.price1_sen : current.price1_sen) as number | null,
+      cost_price_sen: ('cost_price_sen' in updates ? updates.cost_price_sen : current.cost_price_sen) as number | null,
+    });
+    const pctBefore = isCostPctBp(current.cost_pct_bp) ? current.cost_pct_bp : null;
+    let pctAfter = pctBefore;
+    if (body.costPctBp !== undefined) {
+      if (body.costPctBp !== null && !isCostPctBp(body.costPctBp)) {
+        return c.json({ error: 'invalid_cost_pct', reason: 'Cost % must be above 0 and at most 100, to two decimal places.' }, 400);
+      }
+      pctAfter = body.costPctBp;
+      if (pctAfter !== null && String(updates.category ?? current.category ?? '').toUpperCase() === 'SOFA') {
+        return c.json({ error: 'cost_pct_on_sofa', reason: 'A sofa costs by its seat-height prices, so it cannot take a cost %.' }, 409);
+      }
+      if (pctAfter !== null && fixedAfter) {
+        return c.json({ error: 'cost_pct_with_fixed_cost', reason: 'This product has a fixed cost. A product costs either a fixed cost or a cost %, not both: clear its prices in the same save to use a cost %.' }, 409);
+      }
+    } else if (pctBefore !== null && fixedAfter) {
+      pctAfter = null;
+    }
+    if (pctAfter !== pctBefore) {
+      updates.cost_pct_bp = pctAfter;
+      priceChanges.push({ field: 'cost_pct_bp', oldValueSen: pctBefore, newValueSen: pctAfter });
     }
   }
 

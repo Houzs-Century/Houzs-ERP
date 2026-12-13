@@ -77,7 +77,7 @@ describe('Last Mile board — render smoke', () => {
     expect(getByText(/Every order due this day is on a lorry/)).toBeTruthy();
   });
 
-  test('to-arrange lists a setup with no lorry, read-only, beside the sales orders', () => {
+  test('to-arrange lists a setup with no lorry beside the sales orders, both tickable', () => {
     const base = {
       debtor_name: 'Hall 3', phone: null, address: 'Hall 3, KLCC', region: 'KL', time_range: null,
       agent: null, salesperson_id: null, local_total_sen: 0, delivered_qty: 0, remaining_qty: 0,
@@ -90,9 +90,23 @@ describe('Last Mile board — render smoke', () => {
     );
     expect(getByText('PRJ-1')).toBeTruthy();
     expect(getByText('Setup')).toBeTruthy();
-    expect(getByText(/1 setup \/ dismantle \/ service job\(s\) have no lorry yet/)).toBeTruthy();
-    expect((getByLabelText('PRJ-1 cannot be assigned here') as HTMLInputElement).disabled).toBe(true);
+    expect((getByLabelText('Select PRJ-1') as HTMLInputElement).disabled).toBe(false);
     expect((getByLabelText('Select SO-0001') as HTMLInputElement).disabled).toBe(false);
+  });
+
+  test('to-arrange lets a service-case leg and a DP job be ticked for a lorry', () => {
+    const base = {
+      debtor_name: 'Customer B', phone: null, address: null, region: 'KL', time_range: null,
+      agent: null, salesperson_id: null, local_total_sen: 0, delivered_qty: 0, remaining_qty: 0,
+      delivery_orders: [], crew: null, dp_job_type: null, dp_no: null, assr_id: null, job_kind: null,
+    };
+    const leg = { ...base, row_type: 'assr', so_doc_no: 'ASSR-9#customer_pickup', ref: 'ASSR-9', assr_id: 9, job_kind: 'customer_pickup' } as unknown as PlanningOrder;
+    const dp = { ...base, row_type: 'dp', so_doc_no: 'DP:7', ref: 'DP-0007', dp_no: 'DP-0007', dp_job_type: 'TRANSFER' } as unknown as PlanningOrder;
+    const { getByLabelText } = wrap(
+      <ToArrangeTab orders={[leg, dp]} date="2026-11-01" drivers={[]} helpers={[]} lorries={[]} salespersonOf={() => '—'} onAssigned={vi.fn()} />,
+    );
+    expect((getByLabelText('Select ASSR-9') as HTMLInputElement).disabled).toBe(false);
+    expect((getByLabelText('Select DP-0007') as HTMLInputElement).disabled).toBe(false);
   });
 
   test('to-arrange names each job type and its own document', () => {

@@ -97,7 +97,7 @@ describe('routeOfVehicle', () => {
 });
 
 describe('vehiclesWithPlayhead', () => {
-  const live = { key: 'l1', lorryId: 'l1', tripId: 't1', label: 'VKA 1234', lat: 9, lng: 9, recordedAt: 'x', source: 'gps', speedKmh: 40, heading: null } satisfies VehiclePosition;
+  const live = { key: 'l1', lorryId: 'l1', tripId: 't1', label: 'VKA 1234', lat: 9, lng: 9, recordedAt: 'x', source: 'gps', speedKmh: 40, heading: null, ignition: null } satisfies VehiclePosition;
   const other = { ...live, key: 'l2', lorryId: 'l2' };
   const fix = { lat: 1, lng: 2, recorded_at: '2026-12-04T02:00:00Z', speed_kmh: 0 };
 

@@ -52,7 +52,7 @@ const FAIR: FairMonth = {
 
 describe('performanceMonthFigures — the fairs stand in, Finance keeps the rest', () => {
   test('the fairs carry the sales, the goods and the fair costs; the accounts they stand in for drop out; a kept % is of the fairs\' sales', () => {
-    const p = performanceMonthFigures(LINES, {}, ACCS, FAIR, REPLACED);
+    const p = performanceMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, null);
     expect(p.salesSen).toBe(20_100_000);
     expect(p.lines.map((l) => [l.code, l.amountSen, l.keyed])).toEqual([
       ['603-0000', 201_000, 'percent'], ['590-0000', 50_000, 'amount'], ['900-S001', 2_000_000, 'amount'], ['900-A001', 1_005_000, 'percent'], ['950-0000', 603_000, 'percent'],
@@ -67,7 +67,7 @@ describe('performanceMonthFigures — the fairs stand in, Finance keeps the rest
   });
 
   test('a month with no fair keeps Finance\'s other lines at zero sales', () => {
-    const p = performanceMonthFigures(LINES, {}, ACCS, null, REPLACED);
+    const p = performanceMonthFigures(LINES, {}, ACCS, null, REPLACED, null);
     expect(p.salesSen).toBe(0);
     expect(p.fairs.every((x) => x.amountSen === 0)).toBe(true);
     expect(p.totals).toMatchObject({ tradingIncomeSen: 0, costOfSalesSen: 0, expensesSen: 2_000_000, profitBeforeTaxSen: -1_950_000, taxationSen: 0, netProfitSen: -1_950_000 });
@@ -75,7 +75,7 @@ describe('performanceMonthFigures — the fairs stand in, Finance keeps the rest
   });
 
   test('a kept purchase line split by supplier is their sum on the fairs\' sales; a stood-in one counts nowhere', () => {
-    const p = performanceMonthFigures(LINES, { '603-0000': { S1: { bp: 50 }, other: { amtSen: 10_000 } }, '601-0001': { S1: { amtSen: 9_999_999 } } }, ACCS, FAIR, REPLACED);
+    const p = performanceMonthFigures(LINES, { '603-0000': { S1: { bp: 50 }, other: { amtSen: 10_000 } }, '601-0001': { S1: { amtSen: 9_999_999 } } }, ACCS, FAIR, REPLACED, null);
     const t = p.lines.find((l) => l.code === '603-0000')!;
     expect([t.keyed, t.amountSen, t.bySupplier.map((s) => [s.supplierId, s.amountSen])]).toEqual(['suppliers', 110_500, [['S1', 100_500], ['other', 10_000]]]);
     expect(p.lines.some((l) => l.code === '601-0001')).toBe(false);
@@ -93,10 +93,11 @@ describe('performanceMonthFigures — the fairs stand in, Finance keeps the rest
 });
 
 describe('fairStandIns — from Finance\'s own setup', () => {
-  test('every sales line, the item groups\' purchase lines, the chart\'s event rows and the merchandise accounts; only lines the forecast carries', () => {
+  test('every sales line, the item groups\' purchase lines, the chart\'s event rows but the transport fee\'s and the merchandise accounts; only lines the forecast carries', () => {
     const accounts: ForecastAccount[] = [
       ...ACCS,
       { code: '900-T030', name: 'TRANSPORT FAIR - SETUP&DISMANTLE', section: 'EXPENSES', type: 'EXPENSE' },
+      { code: '900-T005', name: 'TRANSPORT - OUTSOURCED', section: 'EXPENSES', type: 'EXPENSE' },
       { code: '900-C003', name: 'COMMISSION ( EVENT )', section: 'EXPENSES', type: 'EXPENSE' },
       { code: '900-T009', name: 'TERMINAL INTEREST CHARGES', section: 'EXPENSES', type: 'EXPENSE' },
     ];
@@ -104,7 +105,7 @@ describe('fairStandIns — from Finance\'s own setup', () => {
       pmsRows: [
         { account_code: '900-R032', pms_row: 'rental' }, { account_code: '360-0010', pms_row: 'rental' },
         { account_code: '900-T030', pms_row: 'transport_setup_dismantle' }, { account_code: '900-C003', pms_row: 'commission' },
-        { account_code: '900-A001', pms_row: 'not-a-row' },
+        { account_code: '900-A001', pms_row: 'not-a-row' }, { account_code: '900-T005', pms_row: 'transport_fee' },
       ],
       goods: ['601-0001', '604-0000'],
       merchandise: ['900-T009'],
@@ -181,6 +182,7 @@ describe('an event\'s column and layers', () => {
     expect(got.layers.estimated).toBe(true);
     const sen = fairLinesOf(got);
     expect([sen.sales, sen.rental, sen.service, sen.cogs_other]).toEqual([12_000_000, 900_000, 0, 0]);
+    expect(Object.keys(sen)).not.toContain('transport_fee');
   });
 
   test('a typed forecast wins over the last fair', () => {

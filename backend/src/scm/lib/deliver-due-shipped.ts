@@ -27,6 +27,9 @@
 
 import { DO_NOT_DELIVERED_IN_LIST } from '../shared/do-shipped-states';
 import { recordSoAudit } from './so-audit';
+
+/** The history row's actor when the daily 10:00 job (index.ts, cron 0 2 * * *) delivers an order. */
+export const DELIVER_DUE_ACTOR = 'System (daily 10:00 deliver-due job)';
 import { advanceSoGeneration } from './so-generation';
 import { autoFinalInvoiceBestEffort } from './auto-final-invoice';
 import { paginateAll } from './paginate-all';
@@ -114,6 +117,7 @@ export async function deliverDueShippedOrders(
       });
       await recordSoAudit(sb, {
         docNo: so.doc_no, action: 'UPDATE_STATUS', actorId: actorId ?? null,
+        actorName: actorId ? null : DELIVER_DUE_ACTOR,
         fieldChanges: [{ field: 'status', from: 'SHIPPED', to: 'DELIVERED' }],
         statusSnapshot: 'DELIVERED', source: 'automation',
         note: 'Auto: local delivery done (DO date passed + driver)',

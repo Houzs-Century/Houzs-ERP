@@ -421,31 +421,34 @@ describe('computeMrp — sofa supply matches on the full variant key too', () =>
   });
 });
 
-describe('computeMrp — one PO read shared by the two snapshot views (Supabase egress)', () => {
+describe('computeMrp — one read of each input shared by the two snapshot views (Supabase egress)', () => {
   const tables = () => ({
     ...BASE_TABLES,
     mfg_sales_order_items: [demandRed(5), { ...demandRed(5), id: 'si-undated', doc_no: 'SO-2', line_delivery_date: null }],
     purchase_order_items: [poLine('PO-RED', 6, { fabricCode: 'RED' }, '2026-11-01')],
   });
+  const SHARED_TABLES = ['purchase_order_items', 'mfg_sales_order_items', 'inventory_balances', 'mfg_products'] as const;
   const counted = () => {
     const sb = fakeSb(tables());
-    let poReads = 0;
+    const reads = new Map<string, number>();
     return {
-      sb: { from: (t: string) => { if (t === 'purchase_order_items') poReads++; return sb.from(t); } },
-      poReadCount: () => poReads,
+      sb: { from: (t: string) => { reads.set(t, (reads.get(t) ?? 0) + 1); return sb.from(t); } },
+      readCount: (t: string) => reads.get(t) ?? 0,
     };
   };
 
-  test('reads purchase_order_items once for both views, with the same results as unshared runs', async () => {
+  test('the second view reads none of the shared inputs again, with the same results as unshared runs', async () => {
     const page = await computeMrp(fakeSb(tables()) as any, { ...opts, includeUndated: false });
     const list = await computeMrp(fakeSb(tables()) as any, { ...opts, includeUndated: true });
 
-    const { sb, poReadCount } = counted();
+    const { sb, readCount } = counted();
     const shared = new Map();
-    const sharedPage = await computeMrp(sb as any, { ...opts, includeUndated: false, poReads: shared });
-    const sharedList = await computeMrp(sb as any, { ...opts, includeUndated: true, poReads: shared });
+    const sharedPage = await computeMrp(sb as any, { ...opts, includeUndated: false, sharedReads: shared });
+    const afterPage = new Map(SHARED_TABLES.map((t) => [t, readCount(t)]));
+    const sharedList = await computeMrp(sb as any, { ...opts, includeUndated: true, sharedReads: shared });
 
-    expect(poReadCount()).toBe(1);
+    for (const t of SHARED_TABLES) expect([t, readCount(t)]).toEqual([t, afterPage.get(t)]);
+    expect(readCount('purchase_order_items')).toBe(1);
     const noClock = (r: typeof page) => ({ ...r, asOf: null });
     expect(noClock(sharedPage)).toEqual(noClock(page));
     expect(noClock(sharedList)).toEqual(noClock(list));
@@ -453,10 +456,11 @@ describe('computeMrp — one PO read shared by the two snapshot views (Supabase 
   });
 
   test('without a shared map each view reads on its own, as before', async () => {
-    const { sb, poReadCount } = counted();
+    const { sb, readCount } = counted();
     await computeMrp(sb as any, { ...opts, includeUndated: false });
+    const once = new Map(SHARED_TABLES.map((t) => [t, readCount(t)]));
     await computeMrp(sb as any, { ...opts, includeUndated: true });
-    expect(poReadCount()).toBe(2);
+    for (const t of SHARED_TABLES) expect([t, readCount(t)]).toEqual([t, 2 * once.get(t)!]);
   });
 });
 

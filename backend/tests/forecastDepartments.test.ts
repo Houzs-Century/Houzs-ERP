@@ -1,0 +1,236 @@
+/* The Forecast P&L's Performance view by department (owner 2026-12-11: 「是不是可以用这数据
+   算回forecast performance 的每个department的pnl？」, his A — what the fairs do not carry at
+   its last 3 months' average, a typed line wins — then 「做」). Pinned, with made-up figures:
+     • the company's view: a line not keyed takes its 3-month average, a keyed line wins, a
+       figure that is no account's (a rebate) counts at its average;
+     • by department: the fairs' lines are the selling department's, their setup and dismantle
+       transport Setup & dismantle's; an average line is each department's own average; a
+       keyed line is split by that account's averages, else goes to its own department; the
+       charges are their rates of the fairs' sales excluding service, the trips their average;
+       the departments add up to the company line by line and the charges come out even;
+     • a whole amount split by weights adds up to it exactly;
+     • the averages: All's columns over the window over 3, without what the fairs stand in for
+       (the stand-in accounts, the orders' figures, the commission bills and merchandise) or
+       an account the forecast has no line for; the rates as charged, the trips at their
+       average; the window is the 3 whole months before this one.
+   The door over the Department P&L's own harness is in departmentPnl.test.ts. */
+import { describe, expect, test } from 'vitest';
+import {
+  FAIR_LINES, departmentMonthFigures, performanceMonthFigures, splitByWeights,
+  type FairMonth, type ForecastAccount, type ForecastDepartments, type ForecastLines,
+} from '../src/scm/shared/forecast-pnl';
+import { averageWindow, forecastAverages, forecastBetween } from '../src/scm/lib/forecast-averages';
+import type { DeptLines } from '../src/scm/lib/department-pnl';
+import type { BetweenRow } from '../src/scm/lib/department-columns';
+
+const ACCS: ForecastAccount[] = [
+  { code: '500-0001', name: 'SALES', section: 'SALES', type: 'INCOME' },
+  { code: '590-0000', name: 'RENT RECEIVED', section: 'OTHER INCOMES', type: 'INCOME' },
+  { code: '900-R032', name: 'RENTAL - EXHIBITION', section: 'EXPENSES', type: 'EXPENSE' },
+  { code: '900-S001', name: 'SALARY', section: 'EXPENSES', type: 'EXPENSE' },
+  { code: '900-A001', name: 'ADVERT', section: 'EXPENSES', type: 'EXPENSE' },
+  { code: '900-W001', name: 'WAREHOUSE RENT', section: 'EXPENSES', type: 'EXPENSE' },
+  { code: '900-N001', name: 'NEW LINE', section: 'EXPENSES', type: 'EXPENSE' },
+  { code: '950-0000', name: 'TAXATION', section: 'TAXATION', type: 'EXPENSE' },
+];
+const REPLACED = new Set(['500-0001', '900-R032']);
+const FAIR: FairMonth = {
+  month: '2027-01', events: 3, estimated: 2,
+  amounts: { sales: 10_000_000, service: 200_000, cogs_matt_sofa: 4_000_000, rental: 800_000, transport_setup_dismantle: 150_000, commission: 1_300_000, merchandise: 200_000 },
+};
+const DEPTS: ForecastDepartments = {
+  months: ['2026-09', '2026-10', '2026-11'],
+  columns: [
+    { key: 'exhibition', label: 'Exhibition' }, { key: 'operation', label: 'Operation' }, { key: 'logistics', label: 'Logistics' },
+    { key: 'setupDismantle', label: 'Setup & dismantle' }, { key: 'ga', label: 'G&A' }, { key: 'none', label: 'No department yet' },
+  ],
+  selling: 'exhibition',
+  setupDismantle: 'setupDismantle',
+  lines: {
+    '590-0000': { operation: 30_000 },
+    '900-S001': { exhibition: 300_000, operation: 500_000, ga: 200_000 },
+    '900-A001': { exhibition: 120_000 },
+    '900-W001': { operation: 400_000 },
+  },
+  homes: { '590-0000': 'ga', '900-S001': 'none', '900-A001': 'exhibition', '900-W001': 'operation', '900-N001': 'logistics', '950-0000': 'ga' },
+  figures: [{ id: 'rebate:S1:sponsor', label: 'S1 sponsor rebate (estimate)', block: 'otherIncome', column: 'exhibition', averageSen: 25_000 }],
+  between: [
+    { id: 'charge:ga', label: 'G&A', payer: 'exhibition', payee: 'ga', bp: 800, averageSen: 0 },
+    { id: 'charge:operation', label: 'Operation', payer: 'exhibition', payee: 'operation', bp: 700, averageSen: 0 },
+    { id: 'charge:logistics', label: 'Logistics', payer: 'operation', payee: 'logistics', bp: 300, averageSen: 0 },
+    { id: 'charge:setupDismantle', label: 'Setup & dismantle', payer: 'exhibition', payee: 'setupDismantle', bp: 100, averageSen: 0 },
+    { id: 'charge:trips', label: 'Trips', payer: 'setupDismantle', payee: 'logistics', bp: null, averageSen: 40_000 },
+  ],
+};
+/* Salary keyed: it wins over its average and is split by it (3:5:2); a new line keyed with no
+   average goes to its own department; tax keyed as a % of the month's sales. */
+const LINES: ForecastLines = { '900-S001': { amtSen: 1_100_000 }, '900-N001': { amtSen: 50_000 }, '950-0000': { bp: 200 } };
+const TOTAL_KEYS = ['tradingIncomeSen', 'costOfSalesSen', 'grossProfitSen', 'otherIncomeSen', 'expensesSen', 'profitBeforeTaxSen', 'taxationSen', 'netProfitSen'] as const;
+
+describe('the company\'s Performance view takes the 3-month averages', () => {
+  test('a line not keyed is at its average, a keyed one as keyed; a rebate counts at its average', () => {
+    const p = performanceMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, DEPTS);
+    expect(p.salesSen).toBe(10_200_000);
+    expect(p.lines.map((l) => [l.code, l.keyed, l.amountSen])).toEqual([
+      ['590-0000', 'average', 30_000], ['900-S001', 'amount', 1_100_000], ['900-A001', 'average', 120_000],
+      ['900-W001', 'average', 400_000], ['900-N001', 'amount', 50_000], ['950-0000', 'percent', 204_000],
+    ]);
+    expect(p.figures).toEqual([{ id: 'rebate:S1:sponsor', label: 'S1 sponsor rebate (estimate)', block: 'otherIncome', amountSen: 25_000 }]);
+    expect(p.totals).toEqual({
+      tradingIncomeSen: 10_200_000, costOfSalesSen: 4_000_000, grossProfitSen: 6_200_000, otherIncomeSen: 55_000,
+      expensesSen: 4_120_000, profitBeforeTaxSen: 2_135_000, taxationSen: 204_000, netProfitSen: 1_931_000,
+    });
+  });
+
+  test('with no averages only the keyed lines count, as before', () => {
+    const p = performanceMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, null);
+    expect(p.lines.map((l) => l.code)).toEqual(['900-S001', '900-N001', '950-0000']);
+    expect(p.figures).toEqual([]);
+  });
+
+  test('the fairs carry no transport fee line', () => {
+    expect(FAIR_LINES.map((l) => l.key)).not.toContain('transport_fee');
+  });
+});
+
+describe('by department', () => {
+  const got = departmentMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, DEPTS);
+  const dept = (key: string) => got.departments.find((d) => d.key === key)!;
+  const fairsOf = (key: string) => Object.fromEntries(dept(key).fairs.filter((x) => x.amountSen !== 0).map((x) => [x.key, x.amountSen]));
+  const linesOf = (key: string) => dept(key).lines.map((l) => [l.code, l.keyed, l.amountSen]);
+  const betweenOf = (key: string) => dept(key).between.map((b) => [b.id, b.amountSen]);
+
+  test('in the columns\' order; the fairs\' lines are the selling department\'s, the setup and dismantle transport Setup & dismantle\'s', () => {
+    expect(got.departments.map((d) => d.key)).toEqual(['exhibition', 'operation', 'logistics', 'setupDismantle', 'ga', 'none']);
+    expect(fairsOf('exhibition')).toEqual({ sales: 10_000_000, service: 200_000, cogs_matt_sofa: 4_000_000, rental: 800_000, commission: 1_300_000, merchandise: 200_000 });
+    expect(fairsOf('setupDismantle')).toEqual({ transport_setup_dismantle: 150_000 });
+    for (const k of ['operation', 'logistics', 'ga', 'none']) expect(fairsOf(k), k).toEqual({});
+  });
+
+  test('an average is each department\'s own; a keyed line is split by the averages, else goes home; a rebate to its department', () => {
+    expect(linesOf('exhibition')).toEqual([['900-S001', 'amount', 330_000], ['900-A001', 'average', 120_000]]);
+    expect(linesOf('operation')).toEqual([['590-0000', 'average', 30_000], ['900-S001', 'amount', 550_000], ['900-W001', 'average', 400_000]]);
+    expect(linesOf('logistics')).toEqual([['900-N001', 'amount', 50_000]]);
+    expect(linesOf('ga')).toEqual([['900-S001', 'amount', 220_000], ['950-0000', 'percent', 204_000]]);
+    expect(linesOf('none')).toEqual([]);
+    expect(dept('exhibition').figures.map((f) => [f.id, f.amountSen])).toEqual([['rebate:S1:sponsor', 25_000]]);
+  });
+
+  test('the charges: each rate of the fairs\' sales excluding service, the trips at their average, paid and received', () => {
+    expect(betweenOf('exhibition')).toEqual([['charge:ga', -800_000], ['charge:operation', -700_000], ['charge:setupDismantle', -100_000]]);
+    expect(betweenOf('operation')).toEqual([['charge:operation', 700_000], ['charge:logistics', -300_000]]);
+    expect(betweenOf('logistics')).toEqual([['charge:logistics', 300_000], ['charge:trips', 40_000]]);
+    expect(betweenOf('setupDismantle')).toEqual([['charge:setupDismantle', 100_000], ['charge:trips', -40_000]]);
+    expect(betweenOf('ga')).toEqual([['charge:ga', 800_000]]);
+    expect(dept('logistics').between.find((b) => b.id === 'charge:trips')?.averaged).toBe(true);
+  });
+
+  test('each department\'s profit is after the charges; the departments add up to the company, the charges come out even', () => {
+    expect(dept('exhibition').totals).toEqual({
+      tradingIncomeSen: 10_200_000, costOfSalesSen: 4_000_000, grossProfitSen: 6_200_000, otherIncomeSen: 25_000,
+      expensesSen: 2_750_000, betweenSen: -1_600_000, profitBeforeTaxSen: 1_875_000, taxationSen: 0, netProfitSen: 1_875_000,
+    });
+    expect(dept('operation').totals).toMatchObject({ otherIncomeSen: 30_000, expensesSen: 950_000, betweenSen: 400_000, profitBeforeTaxSen: -520_000 });
+    expect(dept('ga').totals).toMatchObject({ expensesSen: 220_000, betweenSen: 800_000, profitBeforeTaxSen: 580_000, taxationSen: 204_000, netProfitSen: 376_000 });
+    for (const k of TOTAL_KEYS) expect(got.departments.reduce((s, d) => s + d.totals[k], 0), k).toBe(got.total.totals[k]);
+    expect(got.departments.reduce((s, d) => s + d.totals.betweenSen, 0)).toBe(0);
+    for (const l of got.total.lines) {
+      expect(got.departments.reduce((s, d) => s + d.lines.filter((x) => x.code === l.code).reduce((a, x) => a + x.amountSen, 0), 0), l.code).toBe(l.amountSen);
+    }
+  });
+
+  test('a keyed line on an account its department has no column for yet opens one', () => {
+    const lone = departmentMonthFigures({ '900-N001': { amtSen: 9_000 } }, {}, ACCS, null, REPLACED, { ...DEPTS, lines: {}, figures: [], homes: { '900-N001': 'hire' } });
+    expect(lone.departments.find((d) => d.key === 'hire')?.lines.map((l) => [l.code, l.amountSen])).toEqual([['900-N001', 9_000]]);
+    expect(lone.departments.find((d) => d.key === 'hire')?.totals.netProfitSen).toBe(-9_000);
+  });
+});
+
+describe('splitByWeights', () => {
+  test('the parts add up exactly, the largest remainders first, a tie to the first', () => {
+    expect(splitByWeights(100, { a: 1, b: 1, c: 1 }, 'h')).toEqual({ a: 34, b: 33, c: 33 });
+    expect(splitByWeights(-100, { a: 1, b: 1, c: 1 }, 'h')).toEqual({ a: -34, b: -33, c: -33 });
+    expect(splitByWeights(10, { a: 1, b: 2 }, 'h')).toEqual({ a: 3, b: 7 });
+    expect(splitByWeights(90, { a: 100, b: -50 }, 'h')).toEqual({ a: 60, b: 30 });
+    expect(splitByWeights(1, { a: 1, b: 1, c: 1 }, 'h')).toEqual({ a: 1 });
+  });
+
+  test('no weight: all of it home; nothing: nothing', () => {
+    expect(splitByWeights(90, undefined, 'h')).toEqual({ h: 90 });
+    expect(splitByWeights(90, { a: 0 }, 'h')).toEqual({ h: 90 });
+    expect(splitByWeights(0, { a: 1 }, 'h')).toEqual({});
+  });
+
+  test('large amounts still add up to the sen', () => {
+    const parts = splitByWeights(987_654_321_07, { a: 123_456_789, b: 987_654_321, c: 555_555_555, d: 1 }, 'h');
+    expect(Object.values(parts).reduce((s, v) => s + v, 0)).toBe(987_654_321_07);
+  });
+});
+
+const block = (lines: DeptLines['blocks']['expenses']['lines'] = [], figures: DeptLines['blocks']['expenses']['figures'] = []) => ({ lines, figures });
+const deptLines = (b: Partial<DeptLines['blocks']>): DeptLines => ({
+  blocks: { tradingIncome: block(), costOfSales: block(), otherIncome: block(), expenses: block(), taxation: block(), ...b },
+  between: [], estimated: {}, orders: null,
+});
+const line = (code: string, cells: Record<string, number>) => ({ code, name: code, cells, amountSen: Object.values(cells).reduce((a, b) => a + b, 0) });
+const figure = (id: string, cells: Record<string, number>) => ({
+  kind: 'account' as const, id, key: id, label: id, pct: null, children: [], cells, amountSen: Object.values(cells).reduce((a, b) => a + b, 0),
+});
+const WINDOW = ['2026-09', '2026-10', '2026-11'];
+
+describe('the averages, from All\'s columns over the window', () => {
+  test('each line and figure over the 3 months, to the sen; without what the fairs stand in for or an account the forecast has no line for', () => {
+    const got = forecastAverages({
+      months: WINDOW,
+      carried: new Set(['900-R032', '900-C003', '900-T009', '900-A001', '900-S001', '590-0000']),
+      replaced: new Set(['900-R032']),
+      columns: [
+        {
+          key: 'exhibition',
+          skip: new Set(['900-C003', '900-T009']),
+          lines: deptLines({
+            tradingIncome: block([], [figure('order:bedframe', { '2026-09': 9_000_000 })]),
+            costOfSales: block([], [figure('order:bedframe', { '2026-09': 4_000_000 })]),
+            otherIncome: block([], [figure('rebate:S1:sponsor', { '2026-09': 300, '2026-10': 0, '2026-11': 0 })]),
+            expenses: block([
+              line('900-R032', { '2026-09': 600 }), line('900-C003', { '2026-09': 900 }), line('900-T009', { '2026-09': 90 }),
+              line('900-A001', { '2026-08': 999, '2026-09': 100, '2026-10': 200, '2026-11': 1 }), line('900-X999', { '2026-09': 300 }),
+            ]),
+          }),
+        },
+        {
+          key: 'operation',
+          skip: new Set(),
+          lines: deptLines({
+            otherIncome: block([line('590-0000', { '2026-10': -5 })]),
+            expenses: block([line('900-S001', { '2026-09': 150, '2026-10': 150, '2026-11': 150 }), line('900-A001', { '2026-09': 1 })]),
+          }),
+        },
+      ],
+    });
+    expect(got.lines).toEqual({ '900-A001': { exhibition: 100 }, '900-S001': { operation: 150 }, '590-0000': { operation: -2 } });
+    expect(got.figures).toEqual([{ id: 'rebate:S1:sponsor', label: 'rebate:S1:sponsor', block: 'otherIncome', column: 'exhibition', averageSen: 100 }]);
+  });
+
+  test('the charges: every rated row as charged, the trips at their average over the window', () => {
+    const rated: BetweenRow[] = [
+      { id: 'charge:ga', label: 'G&A', payer: 'exhibition', payee: 'ga', bp: 800, months: { nominal: 800 } },
+      { id: 'charge:operation', label: 'Operation', payer: 'exhibition', payee: 'operation', bp: 700, months: { nominal: 700 } },
+    ];
+    const read: BetweenRow[] = [
+      { id: 'charge:ga', label: 'G&A', payer: 'exhibition', payee: 'ga', bp: 800, months: { '2026-09': 1 } },
+      { id: 'charge:trips', label: 'Trips', payer: 'setupDismantle', payee: 'logistics', bp: null, months: { '2026-08': 99_999, '2026-09': 30_000, '2026-11': 60_000 } },
+    ];
+    expect(forecastBetween(rated, read, WINDOW)).toEqual([
+      { id: 'charge:ga', label: 'G&A', payer: 'exhibition', payee: 'ga', bp: 800, averageSen: 0 },
+      { id: 'charge:operation', label: 'Operation', payer: 'exhibition', payee: 'operation', bp: 700, averageSen: 0 },
+      { id: 'charge:trips', label: 'Trips', payer: 'setupDismantle', payee: 'logistics', bp: null, averageSen: 30_000 },
+    ]);
+  });
+
+  test('the window: the 3 whole months before this one, across a year end', () => {
+    expect(averageWindow('2026-12-11')).toEqual({ from: '2026-09-01', to: '2026-11-30', months: ['2026-09', '2026-10', '2026-11'] });
+    expect(averageWindow('2027-01-03')).toEqual({ from: '2026-10-01', to: '2026-12-31', months: ['2026-10', '2026-11', '2026-12'] });
+    expect(averageWindow('2026-03-31')).toEqual({ from: '2025-12-01', to: '2026-02-28', months: ['2025-12', '2026-01', '2026-02'] });
+  });
+});

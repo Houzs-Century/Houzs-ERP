@@ -5478,7 +5478,7 @@ function CrewSlotRow({
       <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[minmax(0,1fr)_6.75rem] sm:items-center">
         <div className="flex min-w-0 items-center gap-1">
           <UserCircle2 size={12} className={cn("shrink-0", color)} />
-          <span className="w-11 shrink-0 text-[9px] font-semibold uppercase tracking-wider text-ink-muted">
+          <span className="w-14 shrink-0 whitespace-nowrap text-[9px] font-semibold uppercase tracking-wider text-ink-muted">
             {label}
           </span>
           {adding ? (
@@ -5709,7 +5709,7 @@ function PhaseCrewEditor({
           <div key={li} className="space-y-1 rounded-lg border border-border bg-bg/30 p-2.5">
             <div className="flex items-center gap-1">
               <Truck size={12} className="shrink-0 text-ink-secondary" />
-              <span className="w-11 shrink-0 text-[9px] font-bold uppercase tracking-wider text-ink-secondary">Lorry {li + 1}</span>
+              <span className="w-14 shrink-0 whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-ink-secondary">Lorry {li + 1}</span>
               <input
                 list={lorryListId}
                 value={lorry.plate}
