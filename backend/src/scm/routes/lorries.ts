@@ -319,27 +319,25 @@ export async function latestFixPerLorry(
   since: string,
   stopsFrom: string,
 ): Promise<{ data: Array<LatestFix & { stops: LorryStop[] }>; error: string | null; truncated: boolean }> {
-  const { data, error, truncated } = await paginateAll<LatestFix>((f, t) => sb.from('lorry_positions')
-    .select('lorry_id, lat, lng, speed_kmh, heading, ignition, street, recorded_at, received_at')
-    .gte('recorded_at', since)
-    .order('recorded_at', { ascending: false }).order('id')
-    .range(f, t));
+  const { data: latest, error } = await sb.rpc('lorry_latest_fixes', { p_since: since });
   if (error) return { data: [], error: error.message, truncated: false };
-  const latest = new Map<string, LatestFix>();
-  const sinceStops = Date.parse(stopsFrom);
+  const today = await paginateAll<LatestFix>((f, t) => sb.from('lorry_positions')
+    .select('lorry_id, lat, lng, speed_kmh, heading, ignition, street, recorded_at, received_at')
+    .gte('recorded_at', stopsFrom)
+    .order('recorded_at', { ascending: true }).order('id')
+    .range(f, t));
+  if (today.error) return { data: [], error: today.error.message, truncated: false };
   const fromStopsOn = new Map<string, LatestFix[]>();
-  for (const r of data ?? []) {
-    if (!latest.has(r.lorry_id)) latest.set(r.lorry_id, r);
-    if (Date.parse(r.recorded_at) < sinceStops) continue;
+  for (const r of today.data ?? []) {
     const list = fromStopsOn.get(r.lorry_id);
     if (list) list.push(r);
     else fromStopsOn.set(r.lorry_id, [r]);
   }
   // shortcut: a lorry fed by two trackers is not cut to one (oneTracker needs device_id, more egress); add it if stops fragment.
   return {
-    data: [...latest.values()].map((r) => ({ ...r, stops: stopsFromFixes((fromStopsOn.get(r.lorry_id) ?? []).reverse()) })),
+    data: ((latest ?? []) as LatestFix[]).map((r) => ({ ...r, stops: stopsFromFixes(fromStopsOn.get(r.lorry_id) ?? []) })),
     error: null,
-    truncated,
+    truncated: today.truncated,
   };
 }
 
@@ -349,7 +347,7 @@ lorries.get('/positions/latest', async (c) => {
   const today = myDayWindow(new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10))!;
   const { data: fixes, error, truncated } = await latestFixPerLorry(sb, since, today.from);
   if (error) return c.json({ error: 'load_failed', reason: error }, 500);
-  if (truncated) return c.json({ error: 'too_many_fixes', reason: 'More GPS fixes in 24 hours than one read can take; the map would miss lorries.' }, 500);
+  if (truncated) return c.json({ error: 'too_many_fixes', reason: 'More GPS fixes today than one read can take; the map would miss stops.' }, 500);
   const latest = new Map(fixes.map((r) => [r.lorry_id, r]));
   if (!latest.size) return c.json({ positions: [] });
   const { data: plates, error: pErr } = await sb.from('lorries').select('id, plate').in('id', [...latest.keys()]);
