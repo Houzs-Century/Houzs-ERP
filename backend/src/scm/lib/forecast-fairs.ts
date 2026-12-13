@@ -8,7 +8,8 @@
 //   · which accounts each fairs' line stands in for, so they are not counted
 //     twice: every sales line; the purchase lines an item group's goods post to
 //     (acc_item_group_accounts); the accounts the chart files under each event
-//     row (accounts.pms_row, the same mapping that fills the event page); the
+//     row (accounts.pms_row, the same mapping that fills the event page) but the
+//     transport fee's, which the fairs carry no line for (owner 2026-12-11); the
 //     accounts the Department P&L's merchandise rate replaces
 //     (acc_department_settings.charges).
 //
@@ -64,12 +65,12 @@ export async function loadFairSetup(sb: Sb, companyId: number): Promise<({ ok: t
 export function fairStandIns(accounts: ForecastAccount[], setup: Pick<FairSetup, 'pmsRows' | 'goods' | 'merchandise'>): FairStandIns {
   const lines = new Set(accounts.map((a) => a.code));
   const out: Record<FairStandIn, Set<string>> = {
-    sales: new Set(), goods: new Set(), rental: new Set(), setup: new Set(), transport_fee: new Set(),
+    sales: new Set(), goods: new Set(), rental: new Set(), setup: new Set(),
     transport_setup_dismantle: new Set(), commission: new Set(), merchandise: new Set(), others: new Set(),
   };
   for (const a of accounts) if (blockOfSection(a.section) === 'tradingIncome') out.sales.add(a.code);
   for (const code of setup.goods) if (lines.has(code)) out.goods.add(code);
-  for (const r of setup.pmsRows) if (isPmsRow(r.pms_row) && lines.has(r.account_code)) out[r.pms_row].add(r.account_code);
+  for (const r of setup.pmsRows) if (isPmsRow(r.pms_row) && r.pms_row !== 'transport_fee' && lines.has(r.account_code)) out[r.pms_row].add(r.account_code);
   for (const code of setup.merchandise) if (lines.has(code)) out.merchandise.add(code);
   const result: FairStandIns = {};
   for (const [k, codes] of Object.entries(out) as Array<[FairStandIn, Set<string>]>) if (codes.size > 0) result[k] = [...codes].sort();

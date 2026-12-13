@@ -1,4 +1,6 @@
 
+import { applyListConditions, readListConditions } from '../lib/list-column-conditions';
+import { CO_CONDITION_TARGETS } from '../lib/consignment-list-conditions';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -189,10 +191,12 @@ consignmentOrders.get('/', async (c) => {
     if (status) q = q.eq('status', status);
     if (debtor) q = q.ilike('debtor_name', `%${debtor}%`);
     const qText = c.req.query('q');
+    const conds = readListConditions(c.req.query('cols'), CO_CONDITION_TARGETS);
     if (qText) { const s = escapeForOr(qText); if (s) q = q.or(`doc_no.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
     const outstanding = c.req.query('outstanding') === '1';
     if (outstanding) q = q.gt('balance_sen', 0);
     q = scopeToCompany(q, c);
+    q = applyListConditions(q, conds);
     q = q.range(page * pageSize, page * pageSize + pageSize - 1);
     const res = await q;
     if (res.error) return c.json({ error: 'load_failed', reason: res.error.message }, 500);
@@ -208,6 +212,7 @@ consignmentOrders.get('/', async (c) => {
       if (qText) { const s = escapeForOr(qText); if (s) mq = mq.or(`doc_no.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
       if (outstanding) mq = mq.gt('balance_sen', 0);
       mq = scopeToCompany(mq, c);
+      mq = applyListConditions(mq, conds);
       return mq.order('doc_no').range(mfrom, mto);
     });
     if (moneyRes.error) return c.json({ error: 'load_failed', reason: moneyRes.error.message }, 500);

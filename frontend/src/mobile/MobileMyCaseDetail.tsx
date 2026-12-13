@@ -44,6 +44,7 @@ import { api } from "../api/client";
 import { formatDate, formatDateTime } from "../lib/utils";
 import { formatPhone } from "../../../shared/src/vendor/shared/phone";
 import { orderDeliveryOf } from "../vendor/scm/lib/assr/order-delivery";
+import { MobileCaseDeliveryInfo } from "./MobileCaseDeliveryInfo";
 import { ASSR_STAGE_LABEL } from "../vendor/scm/lib/assr-stage-labels";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import "./mobile.css";
@@ -226,6 +227,10 @@ export function MobileMyCaseDetail({ id, onBack }: { id: number; onBack: () => v
                   </div>
                 ))
               )}
+            </Section>
+
+            <Section title="Delivery information">
+              <MobileCaseDeliveryInfo c={c} />
             </Section>
 
             <Section title="Reported issue">

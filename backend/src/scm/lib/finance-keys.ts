@@ -41,7 +41,9 @@ export const SO_ITEM_FINANCE_KEYS = ['unit_cost_sen', 'line_cost_sen', 'line_mar
    calls them a product's COST, so they read like they belong — but #669's
    approved screen prints base_price_sen to EVERY caller ("Price 2" on the Model
    Detail variants table, "Base Price" on the mobile card). Listing them here
-   would blank a column the owner ruled visible.
+   would blank a column the owner ruled visible. Nor is cost_pct_bp, the cost %
+   that stands in for them on a product with no fixed cost (so-line-cost-pct.ts):
+   it shows beside them on the same screens.
 
    THE LIMIT, stated so the next reader re-checks rather than re-derives:
    seat_height_prices (JSONB) carries priceSen = COST per height (mfg-products.ts

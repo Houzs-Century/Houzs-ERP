@@ -27,7 +27,7 @@ const row = (over: Partial<UnmatchedPayment>): UnmatchedPayment => ({
 });
 const ROWS: UnmatchedPayment[] = [
   row({ customer_so_no: 'TEST-REF-01', terminalId: '10000012' }),
-  row({ paymentId: 'p2', docNo: '2990-SO-2609-031', customerName: 'Chong Hui Wen', kind: 'transfer', channel: 'Bank Transfer', amountSen: 143_300, reference: '260920CE0DB5C26', ref: 'TEST-REF-02', customer_so_no: 'TEST-REF-OLD', ageDays: 10, state: 'TRANSFER_NOT_MATCHED', bankAccountCode: '310-0020', statementUpTo: '2026-09-28', jeNo: 'JE-2609-0031' }),
+  row({ paymentId: 'p2', docNo: '2990-SO-2609-031', customerName: 'Chong Hui Wen', kind: 'transfer', channel: 'Bank Transfer', amountSen: 143_300, reference: '260920CE0DB5C26', ref: 'TEST-REF-OLD', customer_so_no: 'TEST-REF-02', ageDays: 10, state: 'TRANSFER_NOT_MATCHED', bankAccountCode: '310-0020', statementUpTo: '2026-09-28', jeNo: 'JE-2609-0031' }),
   row({ paymentId: 'p3', docNo: '2990-SO-2608-069', customerName: 'Poon How kei', kind: 'transfer', channel: 'TNG', amountSen: 150_000, reference: '602788', ageDays: 1, state: 'TRANSFER_NO_STATEMENT', bankAccountCode: '310-0020', statementUpTo: '2026-09-28', jeNo: 'JE-2609-0099' }),
   row({ paymentId: 'p4', docNo: '2990-SO-2609-050', channel: null, amountSen: 50_000, ageDays: 3, state: 'CARD_NOT_REPORTED', collectedByName: null }),
   row({ paymentId: 'g1', docNo: '2990-SO-2611-021', customerName: 'Alice Ong', channel: 'MBB', amountSen: 164_000, reference: '080405',
@@ -259,7 +259,7 @@ describe('Payments', () => {
   });
 
   /* Owner 2026-11-20 (帮我在这里把订单的 ref no. 拉出来): the Ref No. right after the document,
-     read as the order's own screen reads it — `ref`, else `customer_so_no`; none keyed, a dash. */
+     read as the order's own screen reads it — `customer_so_no`, else `ref`; none keyed, a dash. */
   test('shows each document\'s Ref No. right after it, as the order\'s screen reads it', () => {
     draw();
     const nextTo = (doc: string): string | undefined => {

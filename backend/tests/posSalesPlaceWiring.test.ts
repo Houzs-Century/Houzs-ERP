@@ -53,6 +53,14 @@ describe('/pos/sales-stats — the pick', () => {
     expect(statsBlock()).toMatch(/activeCompanySql\(c, "p\.company_id"\)/);
   });
 
+  test("a store's former names, read in the company, fold into the list and the pick alike (owner 2026-12-10)", () => {
+    const block = statsBlock();
+    const read = block.indexOf('const renames = await loadCompanyVenueRenames(DB, companyId)');
+    expect(read).toBeGreaterThan(-1);
+    expect(block.indexOf('salesPlaceFacet(placeRowList, events, renames)')).toBeGreaterThan(read);
+    expect(block.indexOf('salesPlaceSql(place, renames)')).toBeGreaterThan(read);
+  });
+
   test('answers with the pick and the list, also when there is nothing to count', () => {
     expect(statsBlock()).toMatch(/place, places: \[\] as SalesPlaceEntry\[\]/);
     expect(statsBlock()).toMatch(/place, places,\s*\}\);/);
@@ -67,10 +75,14 @@ describe('/mine — the board narrows by the same pick', () => {
   test('applies it with the period, not to a search — search stays a global lookup', () => {
     const block = mineBlock();
     const period = block.indexOf('rangeBoundsMy(fromYmd, toYmd)');
-    const apply = block.indexOf('applySalesPlace(query, place)');
+    const apply = block.indexOf('applySalesPlace(query, place, renames)');
     const run = block.indexOf('await query');
     expect(period).toBeGreaterThan(block.indexOf('if (q) {'));
     expect(apply).toBeGreaterThan(period);
     expect(run).toBeGreaterThan(apply);
+  });
+
+  test("a venue pick covers the store's former names, read in the active company", () => {
+    expect(mineBlock()).toMatch(/loadCompanyVenueRenames\(c\.env\.DB, activeCompanyId\(c\) \?\? null\)/);
   });
 });

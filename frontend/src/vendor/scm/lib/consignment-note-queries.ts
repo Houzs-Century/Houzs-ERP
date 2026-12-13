@@ -1,3 +1,4 @@
+import { pagedListKey, setColsParam } from './paged-list-key';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
@@ -18,7 +19,7 @@ export const useConsignmentNotes = (status?: string) => useQuery({
 });
 
 export type ConsignmentNoteAggregates = { revenueSen: number; costSen?: number; marginSen?: number };
-type ConsignmentNotesListFilter = { status?: string; q?: string; sort?: string };
+type ConsignmentNotesListFilter = { status?: string; q?: string; sort?: string; cols?: Record<string, string[]> };
 function consignmentNotesListParams(page: number, pageSize: number, f: ConsignmentNotesListFilter): URLSearchParams {
   const usp = new URLSearchParams();
   usp.set('page', String(page));
@@ -26,6 +27,7 @@ function consignmentNotesListParams(page: number, pageSize: number, f: Consignme
   if (f.status) usp.set('status', f.status);
   if (f.q && f.q.trim()) usp.set('q', f.q.trim());
   if (f.sort) usp.set('sort', f.sort);
+  setColsParam(usp, f.cols);
   return usp;
 }
 
@@ -37,17 +39,21 @@ export function fetchConsignmentNotesExportRows<T>(f: ConsignmentNotesListFilter
   });
 }
 
+/** The paged Consignment Notes cache key: every parameter it sends. */
+export const consignmentNotesPagedQueryKey = (usp: URLSearchParams): string[] => pagedListKey(['consignment-note', 'list-paged'], usp);
+
 export const useConsignmentNotesPaged = (params: {
   page: number;
   pageSize: number;
   status?: string;
   q?: string;
   sort?: string;
+  cols?: Record<string, string[]>;
 }) => {
-  const { page, pageSize, status, q, sort } = params;
-  const usp = consignmentNotesListParams(page, pageSize, { status, q, sort });
+  const { page, pageSize, status, q, sort, cols } = params;
+  const usp = consignmentNotesListParams(page, pageSize, { status, q, sort, cols });
   return useQuery<{ deliveryOrders: any[]; total: number; page: number; pageSize: number; aggregates?: ConsignmentNoteAggregates }>({
-    queryKey: ['consignment-note', 'list-paged', page, pageSize, status ?? '', q ?? '', sort ?? ''],
+    queryKey: consignmentNotesPagedQueryKey(usp),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     queryFn: ({ signal }) => authedFetch<{ deliveryOrders: any[]; total: number; page: number; pageSize: number; aggregates?: ConsignmentNoteAggregates }>(`/consignment-notes?${usp.toString()}`, { signal }),
     placeholderData: (prev: unknown) => prev as { deliveryOrders: unknown[]; total: number; page: number; pageSize: number; aggregates?: ConsignmentNoteAggregates } | undefined,

@@ -21,6 +21,7 @@ import type { Env, Variables } from '../env';
 import { scopeToAllowedCompanies } from './companyScope';
 import { effectiveSoDelivery, type SoDeliveryDateRow } from '../shared';
 import { normalizePhone } from '../shared/phone';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 type SiblingCtx = Context<{ Bindings: Env; Variables: Variables }>;
 
@@ -131,7 +132,7 @@ export async function findDeliverySiblings(
   const dateList = [...dates];
   const { data: candRaw, error: candErr } = await scopeToAllowedCompanies(
     sb.from('mfg_sales_orders')
-      .select('doc_no, phone, company_id, debtor_name, branding, ref, customer_delivery_date, amended_delivery_date, delivery_message_status, status')
+      .select('doc_no, phone, company_id, debtor_name, branding, ref, customer_so_no, customer_delivery_date, amended_delivery_date, delivery_message_status, status')
       .in('company_id', [...companyIds])
       .neq('status', 'DRAFT')
       .neq('status', 'CANCELLED')
@@ -160,7 +161,7 @@ export async function findDeliverySiblings(
       phone: String(r.phone ?? ''),
       debtor_name: String(r.debtor_name ?? ''),
       branding: String(r.branding ?? ''),
-      ref: String(r.ref ?? ''),
+      ref: salesOrderRefOf(r),
       company_id: companyId,
       effective_date: eff,
       delivery_message_status: (r.delivery_message_status as string | null) ?? null,

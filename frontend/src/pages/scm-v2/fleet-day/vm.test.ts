@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from 'vitest';
 import {
-  stopTimes, fmtMinutes,
+  stopTimes, stopArrivals, fmtMinutes,
   docRowVM, buildRuns, buildLorryCards, buildLorryRoutes, applyFilters, searchMatch, latestLiveDoId,
   EMPTY_FILTERS, filtersActive, noTripLorryColors, isoToMytTime, mytTimeToIso, type DocRowVM, type DayClock,
 } from './vm';
@@ -362,5 +362,37 @@ describe('noTripLorryColors: a lorry with no trip never wears a trip colour', ()
     expect(vrh).toBeDefined();
     expect([...tripColors.values()]).not.toContain(vrh);
     expect(noTripLorryColors(runs, 5).size).toBe(1);
+  });
+});
+
+describe('stopArrivals', () => {
+  const doc = (soDocNo: string, arrivedAt: string | null, deliveredAt: string | null) =>
+    ({ soDocNo, arrivedAt, deliveredAt }) as Pick<DocRowVM, 'soDocNo' | 'arrivedAt' | 'deliveredAt'>;
+  const windows = new Map<string, string | null>([['SO-1', '10AM - 12PM'], ['SO-2', '10AM - 12PM'], ['SO-3', null], ['SO-4', '2PM - 4PM']]);
+
+  it('an open stop shows its live estimate and how far past the slot it lands', () => {
+    const etas = new Map([['SO-4', { at: new Date('2026-12-09T08:30:00Z'), lateMin: 30 }]]);
+    expect(stopArrivals(etas, [doc('SO-4', null, null)], windows).get('SO-4'))
+      .toEqual({ estimate: '4:30 PM · 30 min after slot', actual: null, late: true });
+  });
+
+  it('an open stop inside its slot is not late', () => {
+    const etas = new Map([['SO-4', { at: new Date('2026-12-09T07:00:00Z'), lateMin: -60 }]]);
+    expect(stopArrivals(etas, [], windows).get('SO-4')).toEqual({ estimate: '3:00 PM', actual: null, late: false });
+  });
+
+  it('a reached stop shows its arrival against the slot end', () => {
+    const got = stopArrivals(new Map(), [
+      doc('SO-1', '2026-12-09T03:05:00Z', '2026-12-09T03:40:00Z'),
+      doc('SO-2', '2026-12-09T04:25:00Z', '2026-12-09T05:00:00Z'),
+      doc('SO-3', null, '2026-12-09T06:00:00Z'),
+    ], windows);
+    expect(got.get('SO-1')).toEqual({ estimate: null, actual: 'Arrived 11:05 AM · on time', late: false });
+    expect(got.get('SO-2')).toEqual({ estimate: null, actual: 'Arrived 12:25 PM · 25 min after slot', late: true });
+    expect(got.get('SO-3')).toEqual({ estimate: null, actual: 'Delivered 2:00 PM', late: false });
+  });
+
+  it('a stop with neither an estimate nor an arrival has no entry', () => {
+    expect(stopArrivals(new Map(), [doc('SO-1', null, null)], windows).has('SO-1')).toBe(false);
   });
 });

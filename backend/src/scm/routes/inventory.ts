@@ -5,6 +5,7 @@ import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { escapeForOr } from '../lib/postgrest-search';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { loadDraftDosBySo, loadLotRacks } from '../lib/lot-reservation-extras';
 import { reconcileLedger } from '../lib/reconcile-ledger';
 import { inventoryValuationHandler } from './inventory-valuation';
 import {
@@ -1368,6 +1369,15 @@ inventory.get('/reservations', async (c) => {
     }
   }
 
+  const lotRacks = itemCode ? await loadLotRacks(sb, lots) : new Map<string, { racks: string[]; guess: boolean }>();
+  let draftDos = new Map<string, string[]>();
+  if (itemCode) {
+    try {
+      draftDos = await loadDraftDosBySo(sb, (q) => scopeToCompany(q, c), itemCode, [...assignedByLotId.values()].flatMap((a) => a.claims.map((cl) => cl.doc_no)));
+    } catch (e) {
+      return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
+    }
+  }
   const reservations = lots.map((l) => {
     const vk = l.variant_key ?? '';
     const bucketClaims = byBucket.get(`${l.warehouse_id}|${l.item_code}|${vk}`) ?? [];
@@ -1422,7 +1432,9 @@ inventory.get('/reservations', async (c) => {
       make_to_order: isMakeToOrderCategory(category),
       assigned_qty: assignedQty,
       free_qty: freeQty,
-      mrp_assigned_to: mrpAsg?.claims ?? [],
+      mrp_assigned_to: (mrpAsg?.claims ?? []).map((cl) => ({ ...cl, draft_do_nos: draftDos.get(cl.doc_no) ?? [] })),
+      racks: lotRacks.get(l.id)?.racks ?? [],
+      rack_guess: lotRacks.get(l.id)?.guess ?? false,
       dead_qty: deadByLotId.get(l.id) ?? 0,
       is_dead_stock: (deadByLotId.get(l.id) ?? 0) > 0,
     };

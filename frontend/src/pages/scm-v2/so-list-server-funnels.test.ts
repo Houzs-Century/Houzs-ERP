@@ -40,3 +40,29 @@ describe("Sales Order list column funnels", () => {
     expect(clampSoPage(5, 0, 50)).toBe(0);
   });
 });
+
+describe("Sales Order list column conditions (owner 2026-12-10)", () => {
+  const M = String.fromCharCode(1);
+  it("sends Doc No find / range, contains on a text column and a date range on a date column to the server", () => {
+    const cf = {
+      doc_no: [`${M}docRange:HC-SO-2612-001..HC-SO-2612-030`],
+      city: [`${M}textContains:ipo`, "Ipoh"],
+      processing_date: [`${M}dateRange:2026-12-01..2026-12-31`],
+    };
+    expect(soServerFunnels(cf).cols).toEqual({
+      doc_no: [`${M}docRange:HC-SO-2612-001..HC-SO-2612-030`],
+      city: [`${M}textContains:ipo`, "Ipoh"],
+      processing_date: [`${M}dateRange:2026-12-01..2026-12-31`],
+    });
+    expect(soPageOnlyFunnelKeys(cf)).toEqual([]);
+  });
+  it("sends a quick date range as its days", () => {
+    const sent = soServerFunnels({ customer_delivery_date: [`${M}preset:today`] }).cols?.customer_delivery_date[0] ?? "";
+    expect(sent.slice(1)).toMatch(/^dateRange:\d{4}-\d{2}-\d{2}\.\.\d{4}-\d{2}-\d{2}$/);
+  });
+  it("keeps a condition the server cannot answer page-local, never dropped", () => {
+    const cf = { amount: [`${M}numRange:100..200`], salesperson: [`${M}textContains:ali`] };
+    expect(soServerFunnels(cf).cols).toBeUndefined();
+    expect(soPageOnlyFunnelKeys(cf)).toEqual(["amount", "salesperson"]);
+  });
+});

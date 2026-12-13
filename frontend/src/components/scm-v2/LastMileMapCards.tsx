@@ -1,3 +1,6 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useMap } from '@vis.gl/react-google-maps';
 import { X } from 'lucide-react';
 import { fmtTime } from '../../../../shared/src/vendor/shared/format';
 import type { MapRoute } from '../../vendor/scm/lib/delivery-map-model';
@@ -41,4 +44,37 @@ export function LorryMapCard({ vehicle, route, pinned, onClose, onOpen }: {
       )}
     </div>
   );
+}
+
+/** Shows its children beside a map point, on the side with more room. It lives inside the map, so it follows the map into full screen (owner 2026-12-10: the bottom-left card was out of sight there). */
+export function NearPoint({ lat, lng, children }: { lat: number; lng: number; children: ReactNode }) {
+  const map = useMap();
+  const [host] = useState(() => {
+    const el = document.createElement('div');
+    el.style.position = 'absolute';
+    el.style.pointerEvents = 'none';
+    return el;
+  });
+  useEffect(() => {
+    if (!map) return;
+    const ov = new google.maps.OverlayView();
+    ov.onAdd = () => { ov.getPanes()?.floatPane.appendChild(host); };
+    ov.draw = () => {
+      const proj = ov.getProjection();
+      const at = new google.maps.LatLng(lat, lng);
+      const pane = proj.fromLatLngToDivPixel(at);
+      const box = proj.fromLatLngToContainerPixel(at);
+      if (!pane || !box) return;
+      const div = map.getDiv();
+      const left = box.x > div.clientWidth / 2;
+      const up = box.y > div.clientHeight / 2;
+      host.style.left = `${pane.x}px`;
+      host.style.top = `${pane.y}px`;
+      host.style.transform = `translate(${left ? 'calc(-100% - 18px)' : '18px'}, ${up ? 'calc(-100% + 12px)' : '-12px'})`;
+    };
+    ov.onRemove = () => { host.remove(); };
+    ov.setMap(map);
+    return () => ov.setMap(null);
+  }, [map, host, lat, lng]);
+  return createPortal(children, host);
 }

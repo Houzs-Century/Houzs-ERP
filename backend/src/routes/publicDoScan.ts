@@ -774,6 +774,13 @@ publicDoScan.post('/:token/advance', async (c) => {
   );
 });
 
+/** The history row's actor for a no-login scan: the paper scanned (last 6 of its token) and the phone's IP. */
+export function scanAuditName(c: { req: { param(k: string): string | undefined } }, ip: string | null): string {
+  const token = (c.req.param('token') || '').trim();
+  const paper = token ? `paper ...${token.slice(-6)}` : 'batch scan';
+  return `QR scan, no login (${paper}${ip ? `, IP ${ip}` : ''})`;
+}
+
 async function advanceThroughOfficeWriter(
   c: Context<{ Bindings: Env }>,
   sb: unknown,
@@ -787,6 +794,8 @@ async function advanceThroughOfficeWriter(
     ['houzsUser', undefined],
     ['scmWriteBypassed', false],
     ['companyId', resolved.companyId],
+    ['auditActor', { name: scanAuditName(c, clientIp(c) || null) }],
+    ['auditSource', 'qr-scan'],
   ]);
 
   let captured: { body: any; status: number } | null = null;

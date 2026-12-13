@@ -31,7 +31,7 @@ export function funnelTicked(colFilters: ColFilters, key: string): string[] | un
   return v.length > 0 ? v : undefined;
 }
 
-export function useServerColumnFunnels<F extends Record<string, string[] | string | undefined>>(
+export function useServerColumnFunnels<F extends Record<string, string[] | string | Record<string, string[]> | undefined>>(
   map: (colFilters: ColFilters) => F,
   onChange: () => void,
 ): { serverFunnels: F; onColFiltersChange: (colFilters: ColFilters) => void } {

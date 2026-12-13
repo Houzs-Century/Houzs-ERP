@@ -19,7 +19,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseService } from '../../db/supabase';
-import { collectReport, indexOrdersByToken, isBinding, orderAmountSen, sameFair, type BoothRef, type NoteRow, type OrderRow } from '../../routes/lib/sales-report-bills';
+import { collectReport, eventPeopleEmailsSql, indexOrdersByToken, isBinding, orderAmountSen, sameFair, type BoothRef, type NoteRow, type OrderRow } from '../../routes/lib/sales-report-bills';
 import type { Env } from '../env';
 import { recordFairChange, fairStateOf } from './fair-audit';
 import type { FairDb } from './fair-binding';
@@ -72,14 +72,8 @@ async function reportsOf(db: Db, companyId: number, since: string): Promise<{ re
         AND substr(COALESCE(p.start_date, p.end_date), 1, 10) >= ?`,
   ).bind(companyId, since) as unknown as Rows<NoteRow & { project_id: number }>).all()).results;
   const attendees = (await (db.prepare(
-    `SELECT psa.project_id, LOWER(TRIM(u.email)) AS email
-       FROM project_sales_attendees psa
-       JOIN projects p ON p.id = psa.project_id
-       JOIN sales_reps sr ON sr.id = psa.sales_rep_id
-       JOIN users u ON u.id = sr.user_id
-      WHERE u.email IS NOT NULL AND u.email <> '' AND p.company_id = ?
-        AND substr(COALESCE(p.start_date, p.end_date), 1, 10) >= ?`,
-  ).bind(companyId, since) as unknown as Rows<{ project_id: number; email: string }>).all()).results;
+    eventPeopleEmailsSql(`p.company_id = ? AND substr(COALESCE(p.start_date, p.end_date), 1, 10) >= ?`),
+  ).bind(companyId, since, companyId, since) as unknown as Rows<{ project_id: number; email: string }>).all()).results;
   const reports = new Map<number, ReportBill[]>();
   for (const e of events) {
     const id = Number(e.id);

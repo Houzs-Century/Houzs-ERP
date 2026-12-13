@@ -1,12 +1,13 @@
 import type { Hono } from 'hono';
 import type { Env, Variables } from '../../env';
-import { scopeToCompany } from '../../lib/companyScope';
+import { activeCompanyId, scopeToCompany } from '../../lib/companyScope';
 import { canViewAllSales } from '../../lib/houzs-perms';
 import { chunkIn } from '../../lib/paginate-all';
 import { monthBoundsMy, rangeBoundsMy, todayMyt } from '../../lib/my-time';
 import { escapeForOr, phoneSearchOrParts } from '../../lib/postgrest-search';
 import { normalizePhone } from '../../shared/phone';
-import { applySalesPlace, readSalesPlace } from '../../lib/pos-sales-place';
+import { NO_VENUE, applySalesPlace, readSalesPlace } from '../../lib/pos-sales-place';
+import { NO_RENAMES, loadCompanyVenueRenames } from '../../lib/venue-renames';
 import { pickReport, reportStaff, resolveCallerStaffId } from '../../lib/salesScope';
 import { resolveOwnerStaffId } from '../pwp-codes';
 
@@ -91,7 +92,10 @@ mfgSalesOrders.get('/mine', async (c) => {
     const { startUtc, endUtc } = rangeBoundsMy(fromYmd, toYmd);
     if (startUtc) query = query.gte('created_at', startUtc);
     if (endUtc) query = query.lt('created_at', endUtc);
-    query = applySalesPlace(query, place);
+    const renames = place?.kind === 'venue' && place.venue !== NO_VENUE
+      ? await loadCompanyVenueRenames(c.env.DB, activeCompanyId(c) ?? null)
+      : NO_RENAMES;
+    query = applySalesPlace(query, place, renames);
   }
 
   const { data, error } = await query

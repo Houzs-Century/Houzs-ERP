@@ -5,8 +5,8 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  DEFAULT_PLAN, DEPARTMENT_ROWS, accountHome, departmentRowLabel, hireLineOf, isDepartmentRow, isSetupDismantleRecharge, isTransportRecharge, lineHome, opIncomeOf, opRowOf,
-  parsePlan, payLineOf, payrollAccounts, regionNamed, resolveDept, type DeptAccount,
+  DEFAULT_PLAN, DEPARTMENT_ROWS, accountHome, departmentRowLabel, hireLineOf, isDepartmentRow, isDisposalRecharge, isIncomeDepartmentRow, isSalaryAdvance,
+  isSetupDismantleRecharge, isTransportRecharge, lineHome, opIncomeOf, opRowOf, parsePlan, payLineOf, payrollAccounts, regionNamed, resolveDept, type DeptAccount,
 } from './department-rows';
 import { salaryAccounts } from './logistics-pnl';
 
@@ -81,6 +81,38 @@ describe('recharges billed on Other Debtor bills', () => {
     expect(lineHome(undefined, "FAIR SETUP & DISMANTLE NOV'2026", { payroll: false, recharge: false })).toEqual({ dept: 'none' });
   });
 
+  test("a setup's lorry trips are Setup & dismantle's too (owner 2026-12-10: 「可以，做吧」); a setup alone is not", () => {
+    for (const s of ["2990S SETUP OCT'26 (TRIP 1 + TRIP2 + TRIP3 WITH OT)", 'SET-UP 2 TRIPS - NOV']) {
+      expect(isSetupDismantleRecharge(s), s).toBe(true);
+      expect(lineHome(undefined, s, { payroll: false, recharge: true }), s).toEqual({ dept: 'logistics' });
+    }
+    for (const s of ["IT SETUP NOV'2026", 'BOOTH SET UP', "TRIP 1 - NOV'26", 'SETUP TRIPOD STAND']) {
+      expect(isSetupDismantleRecharge(s), s).toBe(false);
+    }
+  });
+
+  test("a disposal charge is Logistics' (the lorry takes the old furniture); a gain on disposing of an asset is not", () => {
+    for (const s of ["DISPOSAL CHARGES OCT'26 (2L+3S+CORNER)", 'DISPOSAL FEE', 'disposal charge - nov']) {
+      expect(isDisposalRecharge(s), s).toBe(true);
+      expect(lineHome(undefined, s, { payroll: false, recharge: true }), s).toEqual({ dept: 'logistics' });
+    }
+    for (const s of ['GAIN ON DISPOSAL OF FIXED ASSETS', 'DISPOSAL OF MOTOR VEHICLE', null]) {
+      expect(isDisposalRecharge(s), String(s)).toBe(false);
+      expect(lineHome(undefined, s, { payroll: false, recharge: true }), String(s)).toEqual({ dept: 'none' });
+    }
+  });
+
+  test("a salary advance paid out against an income account is Operation's (owner 2026-12-08: 「大多数advance都是operation的」)", () => {
+    const inc = acc('599-0001', 'SALARY / LABOUR INCOME', { account_type: 'INCOME' });
+    for (const s of ['ADVANCE & SALARY — PV-0001', 'ADVANCE & SALARY OCT2026', "SALARY ADVANCE - NOV'26", 'ADVANCED WAGES']) {
+      expect(isSalaryAdvance(s), s).toBe(true);
+      expect(lineHome(inc, s, { payroll: false, recharge: true }), s).toEqual({ dept: 'operation', row: null, region: null, income: null });
+    }
+    expect(lineHome(inc, 'ADVANCE & SALARY PG - NOV', { payroll: false, recharge: true })).toEqual({ dept: 'operation', row: null, region: 'PG', income: null });
+    for (const s of ['ADVANCE PAYMENT FROM CUSTOMER', "IT salary nov'26", "HELPER WAGES - NOV'2026"]) expect(isSalaryAdvance(s), s).toBe(false);
+    expect(lineHome(inc, "IT salary nov'26", { payroll: false, recharge: true })).toEqual({ dept: 'none' });
+  });
+
   test('the warehouse billed back to the companies sharing it is Warehouse income: its rent, helpers and storekeeper', () => {
     expect(opIncomeOf("WAREHOUSE (BALAKONG) RENTAL - NOV'2026")).toBe('warehouse');
     expect(opIncomeOf("warehouse (balakong) rental (first floor) - sept'2026")).toBe('warehouse');
@@ -104,6 +136,10 @@ describe("the Chart of Accounts' Department column", () => {
     expect(isDepartmentRow('op_rental_pg')).toBe(true);
     expect(isDepartmentRow('op_rental_sg')).toBe(false);
     expect(isDepartmentRow('marketing')).toBe(false);
+    expect(DEPARTMENT_ROWS.filter(isIncomeDepartmentRow)).toEqual(['ga', 'exhibition', 'showroom', 'logistics', 'operation', 'sales']);
+    expect(isIncomeDepartmentRow('op_rental_pg')).toBe(false);
+    expect(isIncomeDepartmentRow('hire')).toBe(false);
+    expect(isIncomeDepartmentRow(null)).toBe(false);
     expect(departmentRowLabel('hire')).toBe('Recruitment — by the position its line names');
     expect(departmentRowLabel('sales')).toBe("Sales — the company's selling department");
     expect(opRowOf('op_utilities_em')).toEqual({ row: 'utilities', region: 'EM' });
@@ -150,6 +186,9 @@ describe('where an amount goes', () => {
     expect(lineHome(inc, "OPERATION CHARGES - SEP'26", rc)).toEqual({ dept: 'operation', row: null, region: null, income: 'charges' });
     expect(lineHome(inc, "LOGISTICS CHARGES - SEP'26", rc)).toEqual({ dept: 'logistics' });
     expect(lineHome(inc, 'SUNDRY INCOME', rc)).toEqual({ dept: 'none' });
+    const sponsorship = acc('591-0000', 'SPONSORSHIP', { account_type: 'INCOME', department_row: 'sales' });
+    expect(lineHome(sponsorship, "BOOTH RENTAL SPONSOR - OCT'26", rc)).toEqual({ dept: 'sales' });
+    expect(lineHome(sponsorship, "OPERATION CHARGES - SEP'26", rc)).toEqual({ dept: 'operation', row: null, region: null, income: 'charges' });
     expect(lineHome(acc('590-0001', 'TRANSPORT INCOME (PNG)', { account_type: 'INCOME', logistics_row: 'income_pg' }), 'ANYTHING', rc)).toEqual({ dept: 'logistics' });
   });
 

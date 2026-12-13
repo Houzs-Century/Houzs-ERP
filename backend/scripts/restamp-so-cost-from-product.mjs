@@ -22,7 +22,10 @@
      SOFA   seat grid PRICE_2 (as it stood on the order date) at the ordered height (variants.seatHeight), the nearest
             the grid holds when it has no price there, or with no height the one the SKU, model or all sofas sell at most -> base_price_sen
             -> cost_price_sen. A set a combo covers costs its set price (below).
-     other  base_price_sen -> cost_price_sen
+     other  base_price_sen -> cost_price_sen; with neither, a product cost % (owner
+            2026-12-10): line cost = the line's selling amount after discount x the %,
+            and the line keeps the % (cost_pct_bp). A line that carries a % is
+            costed by it and never touched here, even at RM 0 (sold free).
    line_cost = unit x qty and line margin = line total - line cost; then the
    header's category aggregates + total_cost + margin (revenue - cost) + margin
    basis (margin / revenue, lib/so-margin.mjs) are recomputed, as a save writes them.
@@ -51,12 +54,12 @@
    CONFIRM="I HAVE REVIEWED THE DRY-RUN", writes one SO per short transaction
    prints every touched line id + header doc_no for reversal,
    then RE-READS on a fresh connection and asserts no target line still reads 0
-   where its product has a cost, and that every line and header it wrote
+   where its product has a cost or a cost %, and that every line and header it wrote
    carries the margin and margin basis a save would give it.
 
    REVERSAL: the printed lines/headers were all 0 before (a set's moved
    lines: their audit row's "from"), so restore with
-     UPDATE scm.mfg_sales_order_items SET unit_cost_sen=0, line_cost_sen=0, line_margin_sen=total_sen WHERE id IN (<printed ids>);
+     UPDATE scm.mfg_sales_order_items SET unit_cost_sen=0, line_cost_sen=0, line_margin_sen=total_sen, cost_pct_bp=NULL WHERE id IN (<printed ids>);
      UPDATE scm.mfg_sales_orders SET mattress_sofa_cost_sen=0, bedframe_cost_sen=0,
        accessories_cost_sen=0, service_cost_sen=0, others_cost_sen=0, total_cost_sen=0,
        total_margin_sen=total_revenue_sen,
@@ -69,7 +72,7 @@
    stamps nothing (every gap the products can fill is already filled). */
 import "./lib/public-log-guard.mjs";
 import postgres from 'postgres';
-import { linesOutsideChangedSets, masterSetRows, ownCostOn, unitCostSen, usualHeights, wholeSetCosts } from './lib/so-line-unit-cost.mjs';
+import { linePctBp, linesOutsideChangedSets, masterSetRows, ownCostOn, pctLineFill, unitCostSen, usualHeights, wholeSetCosts } from './lib/so-line-unit-cost.mjs';
 import { isoDay } from './lib/sofa-combo-set-cost.mjs';
 import { headerMarginOff, marginPctBasis } from './lib/so-margin.mjs';
 
@@ -109,7 +112,7 @@ async function main() {
   let grandStamp = 0, grandNoCost = 0, grandHeaders = 0, grandMarginDrop = 0;
 
   for (const co of companies) {
-    const prods = await sql`SELECT code, category, base_price_sen, cost_price_sen, seat_height_prices
+    const prods = await sql`SELECT code, category, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, seat_height_prices
                             FROM scm.mfg_products WHERE company_id = ${co}`;
     const prodBy = new Map(prods.map((p) => [p.code, p]));
     const heightCounts = await sql`SELECT item_code, coalesce(variants->>'seatHeight', variants->>'seat_height', variants->>'depth') AS height, count(*)::int AS n
@@ -148,7 +151,7 @@ async function main() {
     // Company 1 has thousands of orders; a per-SO transaction each timed the job
     // out at 30 min. AutoCount is disconnected, so the deadlock guard that forced
     // per-SO transactions is no longer needed.
-    const wIds = [], wUc = [], wLc = [];
+    const wIds = [], wUc = [], wLc = [], wPct = [];
     const hDoc = [], hMs = [], hBf = [], hAcc = [], hSvc = [], hOth = [], hTot = [], hMar = [], hPct = [];
     const setOrders = []; // sofa sets costed at their set price: written per order, below
 
@@ -157,7 +160,7 @@ async function main() {
     const linesByDoc = new Map();
     const docNos = sos.map((s) => s.doc_no);
     if (docNos.length > 0) {
-      const allLines = await sql`SELECT id, doc_no, item_code, item_group, qty, variants, unit_cost_sen, line_cost_sen, total_sen, cancelled, cost_day, set_cost_day
+      const allLines = await sql`SELECT id, doc_no, item_code, item_group, qty, variants, unit_cost_sen, line_cost_sen, total_sen, cancelled, cost_day, set_cost_day, cost_pct_bp
                                  FROM scm.mfg_sales_order_items
                                  WHERE company_id = ${co} AND doc_no = ANY(${docNos})`;
       for (const l of allLines) {
@@ -177,9 +180,13 @@ async function main() {
         const p = prodBy.get(l.item_code);
         const qty = l.qty || 1;
         const held = Number(l.unit_cost_sen) || 0;
-        if (held > 0) return { l, p, qty, uc: held, lc: held * qty, fresh: false };
+        if (linePctBp(l) != null) return { l, p, qty, uc: held, lc: Number(l.line_cost_sen) || 0, fresh: false, atPct: true, pct: null };
+        if (held > 0) return { l, p, qty, uc: held, lc: held * qty, fresh: false, atPct: false, pct: null };
         const uc = ownOf(l, p);
-        return { l, p, qty, uc, lc: uc * qty, fresh: uc > 0 };
+        if (uc > 0) return { l, p, qty, uc, lc: uc * qty, fresh: true, atPct: false, pct: null };
+        const atPct = pctLineFill(l, p);
+        if (atPct) return { l, p, qty, uc: atPct.uc, lc: atPct.lc, fresh: atPct.lc > 0, atPct: true, pct: atPct.pct };
+        return { l, p, qty, uc: 0, lc: 0, fresh: false, atPct: false, pct: null };
       });
       const setCost = wholeSetCosts(linesOutsideChangedSets(costed.map((c) => ({
         id: c.l.id, item_code: c.l.item_code, item_group: c.l.item_group, variants: c.l.variants, qty: c.qty, cancelled: c.l.cancelled,
@@ -188,10 +195,10 @@ async function main() {
       const moves = [];
       for (const c of costed) {
         if (setCost.has(c.l.id)) { c.lc = setCost.get(c.l.id); c.uc = Math.round(c.lc / c.qty); }
-        if (c.fresh) { plan.anyStamp = true; stamped++; plan.lineWrites.push({ id: c.l.id, uc: c.uc, lc: c.lc, from: 0, code: c.l.item_code }); }
+        if (c.fresh) { plan.anyStamp = true; stamped++; plan.lineWrites.push({ id: c.l.id, uc: c.uc, lc: c.lc, pct: c.pct, from: 0, code: c.l.item_code }); }
         else if (setCost.has(c.l.id) && c.lc !== Number(c.l.line_cost_sen)) {
           plan.anyStamp = true; moves.push({ id: c.l.id, uc: c.uc, lc: c.lc, from: Number(c.l.line_cost_sen), code: c.l.item_code, total: Number(c.l.total_sen) || 0 });
-        } else if (c.uc === 0) noCost++;
+        } else if (c.uc === 0 && !c.atPct) noCost++;
         const col = CAT_COL[String(c.p?.category || '').toUpperCase()] || 'others';
         plan.agg[col] += c.lc;
       }
@@ -211,7 +218,7 @@ async function main() {
         continue;
       }
       if (APPLY && plan.anyStamp) {
-        for (const w of plan.lineWrites) { wIds.push(w.id); wUc.push(w.uc); wLc.push(w.lc); }
+        for (const w of plan.lineWrites) { wIds.push(w.id); wUc.push(w.uc); wLc.push(w.lc); wPct.push(w.pct); }
         if (headerChanged) {
           hDoc.push(so.doc_no); hMs.push(plan.agg.mattress_sofa); hBf.push(plan.agg.bedframe);
           hAcc.push(plan.agg.accessories); hSvc.push(plan.agg.service); hOth.push(plan.agg.others);
@@ -225,9 +232,9 @@ async function main() {
       // Bulk line stamp — one statement for the whole company. The
       // coalesce(...)=0 guard keeps it idempotent and never overwrites a real cost.
       const hit = await sql`UPDATE scm.mfg_sales_order_items AS t
-                SET unit_cost_sen = d.uc, line_cost_sen = d.lc, line_margin_sen = t.total_sen - d.lc
-                FROM unnest(${wIds}::uuid[], ${wUc}::bigint[], ${wLc}::bigint[]) AS d(id, uc, lc)
-                WHERE t.id = d.id AND t.company_id = ${co} AND coalesce(t.unit_cost_sen,0) = 0
+                SET unit_cost_sen = d.uc, line_cost_sen = d.lc, line_margin_sen = t.total_sen - d.lc, cost_pct_bp = d.pct
+                FROM unnest(${wIds}::uuid[], ${wUc}::bigint[], ${wLc}::bigint[], ${wPct}::int[]) AS d(id, uc, lc, pct)
+                WHERE t.id = d.id AND t.company_id = ${co} AND coalesce(t.unit_cost_sen,0) = 0 AND t.cost_pct_bp IS NULL
                 RETURNING t.id::text`;
       for (const r of hit) wrote(co).lines.push(r.id);
     }
@@ -235,8 +242,8 @@ async function main() {
       try {
         await sql.begin(async (tx) => {
           for (const w of o.plan.lineWrites) {
-            const hit = await tx`UPDATE scm.mfg_sales_order_items SET unit_cost_sen = ${w.uc}, line_cost_sen = ${w.lc}, line_margin_sen = total_sen - ${w.lc}
-                                  WHERE id = ${w.id} AND company_id = ${co} AND coalesce(unit_cost_sen,0) = 0 RETURNING id`;
+            const hit = await tx`UPDATE scm.mfg_sales_order_items SET unit_cost_sen = ${w.uc}, line_cost_sen = ${w.lc}, line_margin_sen = total_sen - ${w.lc}, cost_pct_bp = ${w.pct}
+                                  WHERE id = ${w.id} AND company_id = ${co} AND coalesce(unit_cost_sen,0) = 0 AND cost_pct_bp IS NULL RETURNING id`;
             if (!hit.length) throw new Error(`line ${w.code} changed since the plan`);
           }
           for (const m of o.moves) {
@@ -301,7 +308,7 @@ async function main() {
   const check = postgres(DSN, { ssl: 'require', prepare: false, max: 1 });
   let remaining = 0, marginOff = 0;
   for (const co of companies) {
-    const prods = await check`SELECT code, category, base_price_sen, cost_price_sen, seat_height_prices
+    const prods = await check`SELECT code, category, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, seat_height_prices
                               FROM scm.mfg_products WHERE company_id = ${co}`;
     const prodBy = new Map(prods.map((p) => [p.code, p]));
     const heightCounts = await check`SELECT item_code, coalesce(variants->>'seatHeight', variants->>'seat_height', variants->>'depth') AS height, count(*)::int AS n
@@ -309,9 +316,13 @@ async function main() {
                                    WHERE company_id = ${co} AND coalesce(variants->>'seatHeight', variants->>'seat_height', variants->>'depth') IS NOT NULL
                                    GROUP BY 1, 2`;
     const usual = usualHeights(heightCounts);
-    const zeros = await check`SELECT id, item_code, variants FROM scm.mfg_sales_order_items
+    const zeros = await check`SELECT id, item_code, variants, qty, total_sen, cost_pct_bp FROM scm.mfg_sales_order_items
                               WHERE company_id = ${co} AND coalesce(unit_cost_sen,0) = 0`;
-    for (const z of zeros) if (unitCostSen(prodBy.get(z.item_code), z.variants, usual) > 0) remaining++;
+    for (const z of zeros) {
+      if (linePctBp(z) != null) continue; // costed by its own %, even at RM 0
+      const p = prodBy.get(z.item_code);
+      if (unitCostSen(p, z.variants, usual) > 0 || (pctLineFill(z, p)?.lc ?? 0) > 0) remaining++;
+    }
     // Every line and header it wrote carries the margin a save would give it.
     const w = written.get(co) ?? { lines: [], docs: [] };
     if (w.lines.length > 0) {

@@ -1,3 +1,4 @@
+import { setColsParam } from './paged-list-key';
 /* The Sales Invoices list's ONE export — every invoice the list's CURRENT tab,
    search and sort match, across all pages, one row per line with the grid's
    visible columns (owner 2026-09-15: "exactly like AutoCount"). The server
@@ -15,7 +16,7 @@ import { senToRinggit } from './grn-list-export';
 
 export { senToRinggit };
 
-export type SiListFilterParams = { from?: string; to?: string; status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[] };
+export type SiListFilterParams = { from?: string; to?: string; status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[]; cols?: Record<string, string[]> };
 
 /** The list's filter as query parameters — no paging. */
 export function siListParams(f: SiListFilterParams): URLSearchParams {
@@ -29,6 +30,7 @@ export function siListParams(f: SiListFilterParams): URLSearchParams {
   // Currency, JSON arrays (a customer name may contain a comma).
   if (f.debtorNames && f.debtorNames.length) usp.set('debtorNames', JSON.stringify(f.debtorNames));
   if (f.currencies && f.currencies.length) usp.set('currencies', JSON.stringify(f.currencies));
+  setColsParam(usp, f.cols);
   return usp;
 }
 

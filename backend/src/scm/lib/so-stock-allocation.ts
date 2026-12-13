@@ -57,6 +57,7 @@ import { summariseReadiness } from './so-readiness';
 import { loadSofaBatchStock, findCoveringBatch, claimSofaBatch, type SofaBatchStock } from './sofa-set-coverage';
 import { bindHouzsSofaSets, type SofaSetBind } from './houzs-sofa-set-binding';
 import { paginateAll, chunkIn } from './paginate-all';
+import { loadDraftDoLineIds } from './draft-do-lines';
 import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
 import { enqueueStockAllocationRecompute } from './stock-allocation-queue';
@@ -542,16 +543,17 @@ async function runSoStockAllocation(
 
     const FAR_FUTURE = '9999-12-31';
     const jumpUntil = todayMyt(DELIVERY_DATE_JUMP_DAYS);
-    const rankDate = (docNo: string): string => {
+    const draftDoLines = await loadDraftDoLineIds(sb, [...new Set(orders.map((o) => Number(o.company_id ?? 0)).filter((co) => co > 0))]);
+    const rankDate = (docNo: string, lineIds: readonly string[]): string => {
       const o = orderByDoc.get(docNo);
-      return o ? stockClaimKey(o, jumpUntil) ?? '' : '';
+      return o ? stockClaimKey(o, jumpUntil, lineIds.some((id) => draftDoLines.has(id))) ?? '' : '';
     };
     const stampKey = (v: unknown): string =>
       v instanceof Date ? v.toISOString() : String(v ?? '');
     needs.sort((a, b) => {
       const A = orderByDoc.get(a.doc_no); const B = orderByDoc.get(b.doc_no);
-      const ad = rankDate(a.doc_no) || FAR_FUTURE;
-      const bd = rankDate(b.doc_no) || FAR_FUTURE;
+      const ad = rankDate(a.doc_no, [a.id]) || FAR_FUTURE;
+      const bd = rankDate(b.doc_no, [b.id]) || FAR_FUTURE;
       if (ad !== bd) return ad.localeCompare(bd);
       if (a.doc_no !== b.doc_no) return a.doc_no.localeCompare(b.doc_no);
       const ac = stampKey(A?.created_at);
@@ -659,7 +661,7 @@ async function runSoStockAllocation(
           .filter((n) => !allocGated.has(n.doc_no) && warehouseCanPromise(n.whId, nonSellingIds))
           .map((n) => {
             return {
-              id: n.id, docNo: n.doc_no, deliveryDate: rankDate(n.doc_no) || null,
+              id: n.id, docNo: n.doc_no, deliveryDate: rankDate(n.doc_no, [n.id]) || null,
               itemCode: n.item_code, variantKey: n.vk, warehouseId: n.whId, need: n.need,
               ownBatches: inputs.ownBatchesBySoItem.get(n.id) ?? [], currentBatch: n.curBatch,
               heldQty: heldQtyOf(n.current, n.curReady, contactedDoc(n.doc_no)),
@@ -740,7 +742,7 @@ async function runSoStockAllocation(
       }
       const pre = heldGot.get(n.id) ?? 0;
       const avail = remaining.get(n.bucket) ?? 0;
-      trace(n.item_code, `${n.doc_no} rank=${rankDate(n.doc_no)} bucket=${n.bucket} need=${n.need} held=${pre} avail=${avail}`);
+      trace(n.item_code, `${n.doc_no} rank=${rankDate(n.doc_no, [n.id])} bucket=${n.bucket} need=${n.need} held=${pre} avail=${avail}`);
       const take = Math.max(0, Math.min(avail, n.need - pre));
       if (take > 0) remaining.set(n.bucket, avail - take);
       const got = pre + take;
@@ -760,8 +762,8 @@ async function runSoStockAllocation(
       }
       const orderedSets = [...setLines.values()].sort((ga, gb) => {
         const a = ga[0]!; const b = gb[0]!;
-        const ad = rankDate(a.doc_no) || FAR_FUTURE;
-        const bd = rankDate(b.doc_no) || FAR_FUTURE;
+        const ad = rankDate(a.doc_no, ga.map((s) => s.id)) || FAR_FUTURE;
+        const bd = rankDate(b.doc_no, gb.map((s) => s.id)) || FAR_FUTURE;
         if (ad !== bd) return ad.localeCompare(bd);
         return a.doc_no.localeCompare(b.doc_no);
       });
@@ -776,7 +778,7 @@ async function runSoStockAllocation(
             .filter(([, g]) => isC1(g[0]!.doc_no) && !allocGated.has(g[0]!.doc_no) && warehouseCanPromise(g[0]!.whId, nonSellingIds))
             .map(([key, g]) => {
               return {
-                key, docNo: g[0]!.doc_no, deliveryDate: rankDate(g[0]!.doc_no) || null, warehouseId: g[0]!.whId,
+                key, docNo: g[0]!.doc_no, deliveryDate: rankDate(g[0]!.doc_no, g.map((s) => s.id)) || null, warehouseId: g[0]!.whId,
                 lines: g.map((s) => ({
                   id: s.id, itemCode: s.item_code, variantKey: s.variant_key, need: s.need,
                   ownBatches: ownBatchesOf(s.id), currentBatch: s.curBatch,

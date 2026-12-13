@@ -12,6 +12,7 @@
 import { SI_STATUS_BUCKETS } from './si-status-buckets';
 import { escapeForOr, phoneSearchOrParts } from './postgrest-search';
 import { scopeToCompany, type CompanyScopeCtx } from './companyScope';
+import { applyListConditions, readListConditions, type ConditionTarget, type ListConditions } from './list-column-conditions';
 import { inArm } from './so-ref-search';
 import { normalizePhone } from '../shared';
 
@@ -42,7 +43,25 @@ export type SiListFilters = {
      client-side on the loaded page. */
   debtorNames: string[] | null;
   currencies: string[] | null;
+  conditions: ListConditions;
   soRefDocNos: string[];
+};
+
+/** Grid column key -> where its conditions run on the server; any other column's condition stays page-local. */
+export const SI_CONDITION_TARGETS: Readonly<Record<string, ConditionTarget>> = {
+  invoice_number: { kind: 'doc', cols: ['invoice_number'] },
+  so_doc_no: { kind: 'doc', cols: ['so_doc_no'] },
+  due_date: { kind: 'date', col: 'due_date' },
+  debtor_name: { kind: 'text', col: 'debtor_name' },
+  sales_location: { kind: 'text', col: 'sales_location' },
+  phone: { kind: 'text', col: 'phone' },
+  debtor_code: { kind: 'text', col: 'debtor_code' },
+  email: { kind: 'text', col: 'email' },
+  address1: { kind: 'text', col: 'address1' },
+  city: { kind: 'text', col: 'city' },
+  postcode: { kind: 'text', col: 'postcode' },
+  venue: { kind: 'text', col: 'venue' },
+  note: { kind: 'text', col: 'note' },
 };
 
 const param = (v: string | undefined): string | null => (v === undefined || v === '' ? null : v);
@@ -68,6 +87,7 @@ export function readSiListFilters(query: (key: string) => string | undefined): S
     sort: param(query('sort')),
     debtorNames: jsonArrayParam(query('debtorNames')),
     currencies: jsonArrayParam(query('currencies')),
+    conditions: readListConditions(query('cols'), SI_CONDITION_TARGETS),
     soRefDocNos: [],
   };
 }
@@ -128,5 +148,6 @@ export function filterSiList<Q>(q: Q, f: SiListFilters, c: CompanyScopeCtx, scop
      Currency pushed down so the pager runs over the filtered set. */
   if (f.debtorNames && f.debtorNames.length > 0) out = out.in('debtor_name', f.debtorNames);
   if (f.currencies && f.currencies.length > 0) out = out.in('currency', f.currencies);
+  out = applyListConditions(out, f.conditions);
   return out as unknown as Q;
 }

@@ -66,7 +66,7 @@ const MY_FEDERAL_HOLIDAYS: Holiday[] = [
   { date: "2027-05-01", name: "Labour Day" },
   { date: "2027-05-17", name: "Hari Raya Aidiladha" },
   { date: "2027-05-20", name: "Wesak Day" },
-  { date: "2027-06-05", name: "Agong's Birthday" },
+  { date: "2027-06-07", name: "Agong's Birthday" },
   { date: "2027-06-06", name: "Awal Muharram" },
   { date: "2027-08-15", name: "Prophet Muhammad's Birthday" },
   { date: "2027-08-31", name: "National Day (Merdeka)" },

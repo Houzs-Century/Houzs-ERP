@@ -114,6 +114,7 @@ import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
 import { loadComboModulesById, loadMasterSofaComboCosts, loadSellingSofaCombos } from '../lib/pos-sofa-combos';
 import { comboCostAsOf, combosStandingOn, planComboCostSpread } from '../lib/sofa-combo-cost-spread';
 import { priceLineEdit } from '../lib/so-line-edit-cost';
+import { isCostPctBp, lineCostAtPctSen, productCostPctBp, unitCostAtPctSen } from '../lib/so-line-cost-pct';
 import { openDirectChangeWindow, productChangeWindow } from '../lib/so-product-change-record';
 import { recostSofaSetsAfterWrite, sofaModelOf } from '../lib/so-set-change-cost';
 import { supabaseAuth } from '../middleware/auth';
@@ -142,6 +143,7 @@ import { SESSION_ORIGIN_POS } from '../../services/auth';
 import { sharedLiveMrp } from '../lib/live-mrp-memo';
 import { SO_FINANCE_KEYS, SO_ITEM_FINANCE_KEYS, stripAuditFinance } from '../lib/finance-keys';
 import { resolveSalesScopeIds, applySoScope, soDocOutOfScope, resolveCallerStaffId } from '../lib/salesScope';
+import { parseDocNos, readSoLinesBatch } from '../lib/so-lines-batch';
 import { recordAmendmentRequested, notifyAmendmentsRaised } from '../lib/amendment-raised-effects';
 import {
   venueNameForHalfWrittenPair,
@@ -1007,6 +1009,16 @@ registerCrossCategoryRoutes(mfgSalesOrders);
 mfgSalesOrders.get('/cancelled-with-money', cancelledWithMoneyHandler);
 mfgSalesOrders.get('/with-money', ordersWithMoneyHandler);
 mfgSalesOrders.get('/convert-search', convertSearchHandler);
+mfgSalesOrders.get('/lines-batch', async (c) => {
+  const sb = c.get('supabase');
+  const r = await readSoLinesBatch({
+    sb,
+    inCompany: (q) => scopeToCompany(q, c),
+    scopeIds: () => resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c)),
+    gate: (items) => gateSoFinance(c, null, items),
+  }, parseDocNos(c.req.query('docNos')), ITEM);
+  return r.ok ? c.json({ lines: r.lines }) : c.json(r.body, r.status);
+});
 const guarded = (h: (c: any) => Promise<Response>) => async (c: any) => ((await selfScopedSalesBlocked(c, c.req.param('docNo'))) ? c.json({ error: 'not_found' }, 404) : h(c));
 mfgSalesOrders.get('/:docNo/money', guarded(soMoneyHandler));
 mfgSalesOrders.post('/:docNo/money/refund', guarded(soMoneyRefundHandler));
@@ -2325,12 +2337,15 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     const discount = Number(it.discountSen ?? 0);
     const lineTotal = senOrZero((qty * unit) - discount);
     const itemCode = String(it.itemCode ?? '');
-    const unitCost = senOrZero(
-      recomputed && recomputed.unit_cost_sen > 0
-        ? recomputed.unit_cost_sen
-        : await snapshotUnitCostSen(sb, itemCode, Number(it.unitCostSen ?? 0), c),
-    );
-    const lineCost = senOrZero(unitCost * qty);
+    const costPctBp = productCostPctBp(lineProducts[idx] ?? null);
+    const unitCost = costPctBp != null
+      ? unitCostAtPctSen(lineTotal, qty, costPctBp)
+      : senOrZero(
+        recomputed && recomputed.unit_cost_sen > 0
+          ? recomputed.unit_cost_sen
+          : await snapshotUnitCostSen(sb, itemCode, Number(it.unitCostSen ?? 0), c),
+      );
+    const lineCost = costPctBp != null ? lineCostAtPctSen(lineTotal, costPctBp) : senOrZero(unitCost * qty);
     const group = String(it.itemGroup ?? '').toLowerCase();
     total += lineTotal;
     totalCost += lineCost;
@@ -2377,6 +2392,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
       unit_cost_sen: unitCost,
       line_cost_sen: lineCost,
       line_margin_sen: lineTotal - lineCost,
+      cost_pct_bp: costPctBp,
       divan_price_sen:         recomputed?.divan_price_sen ?? 0,
       leg_price_sen:           recomputed?.leg_price_sen ?? 0,
       special_order_price_sen: recomputed?.special_order_sen ?? 0,
@@ -5041,14 +5057,14 @@ mfgSalesOrders.patch('/:docNo', patchMfgSalesOrderHeaderHandler);
 
 export async function recomputeTotals(sb: any, docNo: string, c: any) {
   const { data: items, error: itemsErr } = await sb.from('mfg_sales_order_items')
-    .select('id, item_code, item_group, variants, qty, total_sen, line_cost_sen, line_margin_sen, set_cost_day')
+    .select('id, item_code, item_group, variants, qty, total_sen, line_cost_sen, line_margin_sen, set_cost_day, cost_pct_bp')
     .eq('doc_no', docNo).eq('cancelled', false);
   if (itemsErr) {
     /* eslint-disable-next-line no-console */
     console.error('[so-recompute] item read failed — header left unchanged:', docNo, itemsErr.message);
     return;
   }
-  type Row = { id: string; item_code: string; item_group: string; variants: Record<string, unknown> | null; qty: number; total_sen: number; line_cost_sen: number; line_margin_sen: number | null; set_cost_day?: string | null };
+  type Row = { id: string; item_code: string; item_group: string; variants: Record<string, unknown> | null; qty: number; total_sen: number; line_cost_sen: number; line_margin_sen: number | null; set_cost_day?: string | null; cost_pct_bp?: number | null };
   const rows = (items ?? []) as Row[];
 
   const ruleTwoSets = new Set(rows.filter((r) => r.set_cost_day).map((r) => sofaModelOf(r.item_code)));
@@ -5109,6 +5125,30 @@ export async function recomputeTotals(sb: any, docNo: string, c: any) {
         }
       }
     }
+  }
+
+  for (const it of rows) {
+    if (!isCostPctBp(it.cost_pct_bp)) continue;
+    const pctLineCost = lineCostAtPctSen(it.total_sen || 0, it.cost_pct_bp);
+    if (Number(it.line_cost_sen) === pctLineCost) continue;
+    const { error: pctErr } = await scopeToCompany(
+      sb.from('mfg_sales_order_items').update({
+        unit_cost_sen: Math.round(pctLineCost / Math.max(1, it.qty || 1)),
+        line_cost_sen: pctLineCost,
+        line_margin_sen: (it.total_sen || 0) - pctLineCost,
+      }).eq('id', it.id),
+      c,
+    );
+    if (pctErr) {
+      if (sb?.__atomicCommand === true) {
+        throw new Error(`SO cost % line update failed: ${pctErr.message}`);
+      }
+      // eslint-disable-next-line no-console -- the order keeps its old totals; this line is the only trace
+      console.error('[so-recompute] cost % line update failed — header left unchanged:', docNo, it.id, pctErr.message);
+      return;
+    }
+    it.line_cost_sen = pctLineCost;
+    it.line_margin_sen = (it.total_sen || 0) - pctLineCost;
   }
 
   for (const it of rows) {
@@ -5513,10 +5553,13 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     }, 422);
   }
   const lineTotal = (qty * unit) - discount;
-  const unitCost = recomputed.unit_cost_sen > 0
-    ? recomputed.unit_cost_sen
-    : await snapshotUnitCostSen(sb, itemCodeStr, Number(it.unitCostSen ?? 0), c);
-  const lineCost = unitCost * qty;
+  const addCostPctBp = productCostPctBp(productLite ?? null);
+  const unitCost = addCostPctBp != null
+    ? unitCostAtPctSen(lineTotal, qty, addCostPctBp)
+    : recomputed.unit_cost_sen > 0
+      ? recomputed.unit_cost_sen
+      : await snapshotUnitCostSen(sb, itemCodeStr, Number(it.unitCostSen ?? 0), c);
+  const lineCost = addCostPctBp != null ? lineCostAtPctSen(lineTotal, addCostPctBp) : unitCost * qty;
   const sizeSkuMap = await loadSizeSkuMap(sb, [itemCodeStr], c);
   const hasExplicitLineDate = it.lineDeliveryDate !== undefined && it.lineDeliveryDate !== null;
   const lineDeliveryDate = hasExplicitLineDate
@@ -5574,6 +5617,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     unit_cost_sen: unitCost,
     line_cost_sen: lineCost,
     line_margin_sen: lineTotal - lineCost,
+    cost_pct_bp: addCostPctBp,
     divan_price_sen:         recomputed.divan_price_sen,
     leg_price_sen:           recomputed.leg_price_sen,
     special_order_price_sen: recomputed.special_order_sen,
@@ -5830,7 +5874,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeSoItemToDocument(
     sb.from('mfg_sales_order_items')
-      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled'),
+      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, cost_pct_bp, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled'),
     docNo,
     itemId,
   ).maybeSingle();
@@ -6036,7 +6080,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   /* The total floor that stood here (Loo 2026-06-11) is GONE — owner ruling,
      relayed 2026-08-18: a POS caller may lower a line. `posTablet` still gates
      the pricing_drift check below, which is a different rule and stays. */
-  const { unitCost, lineCost, costDay, later: laterChange, changeDay } = await priceLineEdit(sb, c, docNo, {
+  const { unitCost, lineCost, costDay, later: laterChange, changeDay, costPctBp } = await priceLineEdit(sb, c, docNo, {
     prev, explicitUnitCostSen: it.unitCostSen !== undefined ? Number(it.unitCostSen) : 0,
     newItemCode: it.itemCode !== undefined ? String(it.itemCode ?? '') : null,
     qty, unit, discount, itemCodeAfter, itemGroupAfter, variantsAfter: variantsAfter ?? null, recomputed: recomputedPatch,
@@ -6046,7 +6090,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const updates: Record<string, unknown> = {
     qty, unit_price_sen: unit, discount_sen: discount, unit_cost_sen: unitCost,
     total_sen: lineTotal, total_inc_sen: lineTotal, balance_sen: lineTotal,
-    line_cost_sen: lineCost, line_margin_sen: lineTotal - lineCost,
+    line_cost_sen: lineCost, line_margin_sen: lineTotal - lineCost, cost_pct_bp: costPctBp,
     ...(costDay ? { cost_day: costDay } : {}),
   };
   if (recomputedPatch) {
@@ -6566,11 +6610,11 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
 
   const { data: prodRow } = await scopeToCompany(
     sb.from('mfg_products')
-      .select('code, name, category, status, pos_active, sell_price_sen, cost_price_sen, pwp_price_sen, model_id, size_code')
+      .select('code, name, category, status, pos_active, sell_price_sen, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, pwp_price_sen, model_id, size_code')
       .eq('code', newCode),
     c,
   ).maybeSingle();
-  const prod = prodRow as { code: string; name: string; category: string; status: string; pos_active: boolean; sell_price_sen: number | null; cost_price_sen: number | null; pwp_price_sen: number | null; model_id: string | null; size_code: string | null } | null;
+  const prod = prodRow as { code: string; name: string; category: string; status: string; pos_active: boolean; sell_price_sen: number | null; base_price_sen: number | null; price1_sen: number | null; cost_price_sen: number | null; cost_pct_bp: number | null; pwp_price_sen: number | null; model_id: string | null; size_code: string | null } | null;
   if (!prod) return c.json(unknownItemCodeResponse([newCode]), 409);
   if (String(prod.category).toUpperCase() === 'SOFA') {
     return c.json({ error: 'sofa_swap_not_supported', reason: 'A sofa build is added through the configurator, not a line swap.' }, 400);
@@ -6748,7 +6792,9 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
   const newTotal = (qty * unitSen) - discount;
   /* The total floor that stood here (Loo 2026-06-11) is GONE — owner ruling,
      relayed 2026-08-18. A swap may land on a cheaper product. */
-  const newCost = Math.max(0, Math.round(Number(prod.cost_price_sen ?? 0)));
+  const swapPctBp = productCostPctBp(prod);
+  const newCost = swapPctBp != null ? unitCostAtPctSen(newTotal, qty, swapPctBp) : Math.max(0, Math.round(Number(prod.cost_price_sen ?? 0)));
+  const newLineCost = swapPctBp != null ? lineCostAtPctSen(newTotal, swapPctBp) : newCost * qty;
   const { error: upErr } = await sb.from('mfg_sales_order_items').update({
     item_code: newCode,
     item_group: String(prod.category ?? 'others').toLowerCase(),
@@ -6760,8 +6806,9 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
     total_inc_sen: newTotal,
     balance_sen: newTotal,
     unit_cost_sen: newCost,
-    line_cost_sen: newCost * qty,
-    line_margin_sen: newTotal - (newCost * qty),
+    line_cost_sen: newLineCost,
+    line_margin_sen: newTotal - newLineCost,
+    cost_pct_bp: swapPctBp,
     divan_price_sen: 0,
     leg_price_sen: 0,
     special_order_price_sen: 0,

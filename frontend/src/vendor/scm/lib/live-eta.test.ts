@@ -7,7 +7,7 @@ import type { VehiclePosition } from './vehicle-positions';
 const now = new Date('2026-12-08T02:00:00Z');
 const lorry = (over: Partial<VehiclePosition> = {}): VehiclePosition => ({
   key: 'l1', lorryId: 'l1', tripId: 't1', label: 'VQE 9058', lat: 3.0, lng: 101.6,
-  recordedAt: '2026-12-08T01:59:00Z', source: 'gps', speedKmh: 40, heading: null, ...over,
+  recordedAt: '2026-12-08T01:59:00Z', source: 'gps', speedKmh: 40, heading: null, ignition: null, ...over,
 });
 const route: MapRoute = {
   id: 'VQE9058', color: '#000', title: 'VQE 9058', crewLabel: null, depot: null, allRefs: ['A', 'B', 'C'],

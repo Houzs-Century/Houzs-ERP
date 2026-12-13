@@ -84,6 +84,7 @@ import { scopeToCompany, scopeToAllowedCompanies, activeCompanyId, stampCompany,
 import { stampSoRefsCamel } from '../lib/so-ref-lookup';
 import type { getSupabaseService } from '../../db/supabase';
 import { SO_CONVERT_HEADER, soHeaderToDoSource, missingSourceFields, soPlannedDeliveryDate } from '../lib/so-to-do-fields';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { canViewAllSales, canViewScmFinance } from '../lib/houzs-perms';
 import { SO_ITEM_FINANCE_KEYS } from '../lib/finance-keys';
 import { freezeShipCost } from '../lib/fulfillment-costing';
@@ -118,6 +119,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
 import { advanceSoGeneration } from '../lib/so-generation';
 import { recordEntityAudit, diffFields, compactChanges, fieldChange } from '../lib/entity-audit';
+import { withDoStatusAudit } from '../lib/do-status-audit';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
 import { resolveWorkedOutSources } from '../lib/do-line-worked-out-sources';
 import { resolveDoSourceChains } from '../lib/do-line-source';
@@ -2472,7 +2474,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
     venue_id: (head.venue_id as string | null) ?? null,
     ref: docNos.length > 1
       ? `Merged from ${[...docNos].sort().join(', ')}`
-      : ((head.ref as string | null) ?? null),
+      : (salesOrderRefOf(head) || null),
     sales_location: (head.sales_location as string | null) ?? null,
     emergency_contact_name: (head.emergency_contact_name as string | null) ?? null,
     emergency_contact_phone: emPhoneRaw ? (normalizePhone(emPhoneRaw) ?? emPhoneRaw) : null,
@@ -3402,7 +3404,9 @@ const CANCEL_RETRY_AFTER_MS = 60_000;
 export const cancelReversalRetryDue = (updatedAt: string | null | undefined, nowMs: number): boolean =>
   Boolean(updatedAt) && nowMs - Date.parse(String(updatedAt)) >= CANCEL_RETRY_AFTER_MS;
 
-export const patchDeliveryOrderStatusHandler = async (c: any) => {
+export const patchDeliveryOrderStatusHandler = async (c: any) => withDoStatusAudit(c, () => patchDeliveryOrderStatusCore(c));
+
+const patchDeliveryOrderStatusCore = async (c: any) => {
   const sb = c.get('supabase'); const id = c.req.param('id'); const user = c.get('user');
   let body: {
     status?: string; signatureData?: string; podKey?: string; podKeys?: unknown;

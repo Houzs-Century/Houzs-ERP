@@ -234,3 +234,20 @@ describe('stock allocation priority — the EFFECTIVE delivery date', () => {
     expect(statusOf(sb, 'TEST-SO-B')).toBe('PENDING');
   });
 });
+
+describe('a draft DO holds its goods first (owner 2026-12-10, option A)', () => {
+  test('the last unit goes to the line on a draft DO, even with the later date; the other SO is short', async () => {
+    const sb = world(
+      order('TEST-SO-A', { customer_delivery_date: '2026-11-01', amended_delivery_date: todayMyt(1) }),
+      order('TEST-SO-B', { customer_delivery_date: '2099-01-01' }),
+    );
+    sb.tables['delivery_orders'].push({ id: 'do-draft', status: 'DRAFT', company_id: 1, so_doc_no: 'TEST-SO-B' });
+    sb.tables['delivery_order_items'].push({ id: 'doi-1', delivery_order_id: 'do-draft', so_item_id: 'line-TEST-SO-B', company_id: 1, item_code: CODE, qty: 1 });
+
+    const res = await recomputeSoStockAllocation(sb);
+
+    expect(res.ok).toBe(true);
+    expect(statusOf(sb, 'TEST-SO-B')).toBe('READY');
+    expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
+  });
+});

@@ -82,7 +82,7 @@ describe('desktop Sales Order Amendment queue', () => {
 
   test('a Ref No. column shows the Sales Order reference, by the Sales Order list rule', () => {
     soRows = [
-      row('a', 14, { so_ref: 'MR TAN / SUNWAY', so_customer_so_no: 'IGNORED WHEN REF IS SET' }),
+      row('a', 14, { so_ref: 'ORIGINAL KEPT IN REF', so_customer_so_no: 'MR TAN / SUNWAY' }),
       row('b', 13, { so_ref: null, so_customer_so_no: 'CUST-PO-7' }),
       row('c', 12, { so_ref: null, so_customer_so_no: null }),
     ];
@@ -90,7 +90,7 @@ describe('desktop Sales Order Amendment queue', () => {
     expect(screen.getByRole('columnheader', { name: /^Ref No./ })).toBeTruthy();
     const rows = [...container.querySelectorAll('tr[data-vrow]')].map((tr) => tr.textContent);
     expect(rows[0]).toContain('MR TAN / SUNWAY');
-    expect(rows[0]).not.toContain('IGNORED WHEN REF IS SET');
+    expect(rows[0]).not.toContain('ORIGINAL KEPT IN REF');
     expect(rows[1]).toContain('CUST-PO-7');
   });
 });

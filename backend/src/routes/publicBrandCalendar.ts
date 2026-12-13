@@ -56,14 +56,14 @@ function unknownEvent(c: Ctx) {
   return c.json({ error: "unknown_event", message: "This event is not on your schedule." }, 404);
 }
 
-async function gate(c: Ctx): Promise<{ token: string; scope: ShareScope } | Response> {
+async function gate(c: Ctx): Promise<{ token: string; party: string; scope: ShareScope } | Response> {
   const token = (c.req.param("token") ?? "").trim();
   if (!TOKEN_RE.test(token)) return unknownLink(c);
   const limited = await checkRateLimit(c, "brand_share_read", clientIp(c), READ_MAX, WINDOW_SEC);
   if (limited) return limited;
   const brand = await resolveBrandShareToken(c.env, token);
   if (!brand) return unknownLink(c);
-  return { token, scope: { column: "brand", value: brand } };
+  return { token, party: brand, scope: { column: "brand", value: brand } };
 }
 
 async function gateEvent(c: Ctx): Promise<{ scope: ShareScope; projectId: number } | Response> {
@@ -78,7 +78,7 @@ publicBrandCalendar.get("/:token", async (c) => {
   const g = await gate(c);
   if (g instanceof Response) return g;
   const events = await listShareEvents(c.env, g.scope);
-  return c.json({ brand: g.scope.value, events });
+  return c.json({ brand: g.party, events });
 });
 
 publicBrandCalendar.get("/:token/events/:eventId", async (c) => {
@@ -112,8 +112,8 @@ publicBrandCalendar.get("/:token/export", async (c) => {
   const w = exportWindowFromQuery(c.req.query("month"), c.req.query("year"));
   if ("error" in w) return c.json({ error: "bad_window", message: w.error }, 400);
   const rows = await listShareExportRows(c.env, g.scope, true, w.window);
-  await logShareExport(c.env, "brand", g.scope.value, g.token, clientIp(c), rows.length);
-  return c.json({ brand: g.scope.value, generatedAt: new Date().toISOString(), rows });
+  await logShareExport(c.env, "brand", g.party, g.token, clientIp(c), rows.length);
+  return c.json({ brand: g.party, generatedAt: new Date().toISOString(), rows });
 });
 
 // The DISPLAY floorplans of every event in the month, in one call — the
@@ -127,6 +127,6 @@ publicBrandCalendar.get("/:token/floorplans", async (c) => {
   const w = exportWindowFromQuery(c.req.query("month"), c.req.query("year"));
   if ("error" in w) return c.json({ error: "bad_window", message: w.error }, 400);
   const events = await listDisplayPlanManifest(c.env, g.scope, w.window);
-  await logShareExport(c.env, "brand_floorplans", g.scope.value, g.token, clientIp(c), events.length);
-  return c.json({ brand: g.scope.value, generatedAt: new Date().toISOString(), events });
+  await logShareExport(c.env, "brand_floorplans", g.party, g.token, clientIp(c), events.length);
+  return c.json({ brand: g.party, generatedAt: new Date().toISOString(), events });
 });

@@ -59,14 +59,24 @@ const MELVIN_SUMMARY = `7-9/11 AKEMI @ SPCC HOMELOVE
 Total - RM207,258+250(T)`;
 
 describe("sales-report summary auto-applies on post", () => {
-  it("writes the new Total and logs it when a Sales Person posts a corrected summary", async () => {
+  it("writes the new Total and logs it when a Sales Person of the event posts a corrected summary", async () => {
     const { env, updates } = makeEnv({
       user: { email: "ahzhang0408@gmail.com", position_name: "Sales Executive", role_name: "Sales Person" },
-      attendeeEmails: [],
+      attendeeEmails: ["ahzhang0408@gmail.com"],
       priorTotalSales: 203758,
     });
     await maybeAutoApplySummaryTotal(env as never, 62, 45, MELVIN_SUMMARY);
     expect(updates).toEqual([{ nextRm: 207258, projectId: 62 }]);
+  });
+
+  it("writes nothing when a Sales Person posts on an event they do not stand at", async () => {
+    const { env, updates } = makeEnv({
+      user: { email: "ahzhang0408@gmail.com", position_name: "Sales Executive", role_name: "Sales Person" },
+      attendeeEmails: ["someoneelse@houzs.com"],
+      priorTotalSales: 203758,
+    });
+    await maybeAutoApplySummaryTotal(env as never, 62, 45, MELVIN_SUMMARY);
+    expect(updates).toEqual([]);
   });
 
   it("writes nothing when the author is outside canSaveSalesReport", async () => {
@@ -82,7 +92,7 @@ describe("sales-report summary auto-applies on post", () => {
   it("writes nothing when the figure already matches (a re-paste of the same summary)", async () => {
     const { env, updates } = makeEnv({
       user: { email: "ahzhang0408@gmail.com", position_name: "Sales Executive", role_name: "Sales Person" },
-      attendeeEmails: [],
+      attendeeEmails: ["ahzhang0408@gmail.com"],
       priorTotalSales: 207258,
     });
     await maybeAutoApplySummaryTotal(env as never, 62, 45, MELVIN_SUMMARY);
@@ -92,7 +102,7 @@ describe("sales-report summary auto-applies on post", () => {
   it("writes nothing when the note carries bills (not a summary-only post)", async () => {
     const { env, updates } = makeEnv({
       user: { email: "ahzhang0408@gmail.com", position_name: "Sales Executive", role_name: "Sales Person" },
-      attendeeEmails: [],
+      attendeeEmails: ["ahzhang0408@gmail.com"],
       priorTotalSales: null,
     });
     const bills = `7/11 AKEMI @ SPCC HOMELOVE

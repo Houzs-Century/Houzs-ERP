@@ -7,7 +7,7 @@ import type { PositionPolicyRow } from './positionPolicyRows';
 /** The claims shape this build mints and honours. Bump it whenever a field that
  *  decides authorization joins the pass: an older pass is then refused on the
  *  fast path and re-issued by the DB path, instead of authorizing with a hole. */
-export const SESSION_PASS_CLAIMS_VERSION = 2;
+export const SESSION_PASS_CLAIMS_VERSION = 4;
 
 /** 8 hours — one working day. A pass self-expires at the end of the day; the
  *  revocation list (stage 4) handles anything faster than that. Long enough
@@ -50,9 +50,12 @@ export interface SessionPassClaims extends SessionClaims {
   scm_l2_configured: boolean;
   position_policy: PositionPolicyRow | null;
   position_capabilities: string[];
+  can_create_projects: boolean;
   origin: string | null;
   fp: string | null;
   sid: string | null;
+  imp: { id: number; email: string | null; name: string | null } | null;
+  act: string | null;
 }
 
 /** Sign an AuthUser into a staff pass. Pure: no DB, no env — the caller has
@@ -86,8 +89,11 @@ export async function issueSessionPass(
     scm_l2_configured: user.scm_l2_configured,
     position_policy: user.position_policy ?? null,
     position_capabilities: user.position_capabilities ?? [],
+    can_create_projects: user.can_create_projects === true,
     origin: user.session_origin ?? null,
     fp: user.authz_fingerprint ?? null,
+    imp: user.impersonator ?? null,
+    act: user.acting_staff_name ?? null,
   };
   return signSessionToken(claims, secret, nowMs);
 }
@@ -121,8 +127,11 @@ export function authUserFromPass(claims: SessionPassClaims): AuthUser {
     scm_l2_configured: claims.scm_l2_configured,
     position_policy: claims.position_policy ?? null,
     position_capabilities: claims.position_capabilities,
+    can_create_projects: claims.can_create_projects === true,
     authz_fingerprint: claims.fp ?? undefined,
     session_origin: claims.origin,
+    impersonator: claims.imp ?? null,
+    acting_staff_name: claims.act ?? null,
   };
 }
 

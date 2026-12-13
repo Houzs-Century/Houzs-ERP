@@ -405,3 +405,26 @@
   /* Keep the table contained inside its own scroll box (belt-and-braces). */
   .tableWrap { max-width: 100%; }
 }
+
+.stockTipWrap { position: relative; display: inline-flex; }
+.stockTipButton { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: help; }
+.stockTip {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  min-width: 220px;
+  max-width: min(360px, 90vw);
+  padding: 8px 10px;
+  border: 1px solid var(--hz-c-border);
+  border-radius: 6px;
+  background: var(--hz-c-surface);
+  color: var(--hz-c-ink);
+  font-size: var(--fs-11);
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+.stockTip ul { margin: 0; padding-left: 14px; list-style: disc; }

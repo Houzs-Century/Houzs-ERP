@@ -8,6 +8,7 @@ import { computeReleaseGate } from '../../services/agents/release-gate';
 import { pickDisplayCrew } from '../routes/delivery-planning-fields';
 import { stateToRegionsFromConfig, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from './delivery-board-regions';
 import type { SoBoardMaps } from './delivery-board-maps';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 export type SoHeaderRow = {
   doc_no: string | null; debtor_code: string | null; debtor_name: string | null;
@@ -98,7 +99,7 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
     return {
       row_type: 'so' as 'so' | 'assr' | 'dp' | 'project',
       ref: null as string | null,
-      so_ref: ((r.ref as string | null) || (r.customer_so_no as string | null)) ?? null,
+      so_ref: salesOrderRefOf(r) || null,
       related_do_nos: null as string[] | null,
       job_kind: null as 'customer_pickup' | 'delivery' | 'inspection' | null,
       dp_job_type: null as string | null,

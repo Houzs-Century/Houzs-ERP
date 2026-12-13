@@ -323,3 +323,8 @@
 
 /* A table cell that keeps an order number or a short label on one line. */
 .nowrapCell { white-space: nowrap; }
+
+/* One order under a salesperson's line, and the total of those orders. */
+.orderRow td { padding: 6px 10px; font-size: var(--fs-12); background: var(--c-cream); }
+.orderRow td:first-child { padding-left: 28px; white-space: nowrap; }
+.orderTotal td { font-weight: 600; border-top: 1px solid var(--line-strong); }

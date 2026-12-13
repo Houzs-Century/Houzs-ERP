@@ -75,6 +75,17 @@ describe('session-pass — issue and rebuild the authorization envelope', () => 
     expect(rebuilt.department_name).toBe(USER.department_name);
   });
 
+  test('the Can open projects tick survives the pass, and absent stays no', async () => {
+    const rebuild = async (user: AuthUser) => {
+      const r = await verifySessionToken(await issueSessionPass(user, SECRET, NOW, 'sid-test-abc'), SECRET, NOW);
+      if (!r.ok) throw new Error('pass did not verify');
+      return authUserFromPass(r.claims as SessionPassClaims);
+    };
+    expect((await rebuild({ ...USER, can_create_projects: true })).can_create_projects).toBe(true);
+    expect((await rebuild({ ...USER, can_create_projects: false })).can_create_projects).toBe(false);
+    expect((await rebuild(USER)).can_create_projects).toBe(false);
+  });
+
   test('the signing secret gate: unset or too short reads as OFF', () => {
     expect(sessionSigningSecret({})).toBeNull();
     expect(sessionSigningSecret({ SESSION_SIGNING_KEY: '' })).toBeNull();

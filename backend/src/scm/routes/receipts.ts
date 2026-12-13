@@ -17,7 +17,8 @@
 // ----------------------------------------------------------------------------
 
 import { Hono } from 'hono';
-import { runScmPgCommand } from '../lib/pg-supabase-transaction';
+import { deferScmAfterCommit, runScmPgCommand } from '../lib/pg-supabase-transaction';
+import { compactChanges, fieldChange, recordEntityAudit } from '../lib/entity-audit';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { supabaseAuth } from '../middleware/auth';
 import { companyDocPrefix, requireActiveCompanyId, scopeToCompany } from '../lib/companyScope';
@@ -236,6 +237,15 @@ export const createReceiptHandler = async (c: any): Promise<Response> => {
     await sb.from('acc_receipts').delete().eq('company_id', coId).eq('id', receipt.id);
     return c.json({ error: 'post_failed', reason: (r as { reason?: string }).reason ?? r.status }, 500);
   }
+  await recordEntityAudit(sb, {
+    entityType: 'RECEIPT', entityId: String(receipt.id), entityDocNo: receipt.receipt_number, action: 'CREATE',
+    actor: c.get('houzsUser'), companyId: coId, statusSnapshot: 'POSTED',
+    fieldChanges: compactChanges([
+      fieldChange('payerName', null, payer), fieldChange('receiptDate', null, receiptDate),
+      fieldChange('bankAccountCode', null, bank), fieldChange('totalSen', null, totalSen),
+      fieldChange('lineCount', null, lines.length),
+    ]),
+  });
   return c.json({ ok: true, receipt: { id: receipt.id, receiptNumber: receipt.receipt_number, totalSen } }, 201);
 };
 
@@ -262,6 +272,11 @@ export const voidReceiptHandler = async (c: any): Promise<Response> => {
   const { error: upErr } = await sb.from('acc_receipts')
     .update({ status: 'CANCELLED' }).eq('company_id', receipt.company_id).eq('id', receipt.id);
   if (upErr) return c.json({ error: 'save_failed', reason: upErr.message }, 500);
+  await recordEntityAudit(sb, {
+    entityType: 'RECEIPT', entityId: String(receipt.id), entityDocNo: receipt.receipt_number, action: 'CANCEL',
+    actor: c.get('houzsUser'), companyId: receipt.company_id, statusSnapshot: 'CANCELLED',
+    fieldChanges: compactChanges([fieldChange('status', receipt.status, 'CANCELLED')]),
+  });
   return c.json({ ok: true });
 };
 
@@ -393,6 +408,21 @@ export const updateReceiptHandler = async (c: any): Promise<Response> => {
       lines: ruleLines,
     });
     if (!r.ok) return c.json({ error: 'post_failed', status: r.status, reason: (r as { reason?: string }).reason ?? r.status }, 500);
+    const actor = c.get('houzsUser');
+    deferScmAfterCommit(c, async () => {
+      await recordEntityAudit(sb, {
+        entityType: 'RECEIPT', entityId: String(receipt.id), entityDocNo: receipt.receipt_number, action: 'UPDATE',
+        actor, companyId: coId, statusSnapshot: receipt.status,
+        fieldChanges: compactChanges([
+          fieldChange('payerName', receipt.payer_name, payer),
+          fieldChange('receiptDate', oldDate, String(dateOrNull(body.receiptDate) ?? oldDate).slice(0, 10)),
+          fieldChange('bankAccountCode', receipt.bank_account_code, bank),
+          fieldChange('totalSen', receipt.total_sen, totalSen),
+          fieldChange('notes', receipt.notes, notes),
+          body.lines !== undefined ? fieldChange('lines', 'previous lines', `${lines.length} new line(s)`) : null,
+        ]),
+      });
+    });
     return c.json({ ok: true, reposted: true, jeNo: r.jeNo, receipt: { id: receipt.id, receiptNumber: receipt.receipt_number, totalSen, receiptDate } });
   });
 };

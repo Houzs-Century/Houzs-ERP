@@ -28,15 +28,27 @@ describe("Service Case legs on Delivery Planning", () => {
       .toEqual([{ jobKind: "customer_pickup", requested: null, confirmed: null, state: "PENDING_SCHEDULE" }]);
   });
 
-  test("a supplier leg, or no choice and no date, stays off the board", () => {
+  test("a supplier delivery leg stays off the board", () => {
     expect(assrBoardLegs({ ...blank, stage: "pending_delivery_service", delivery_by: "supplier", do_date: "2026-10-26" }, false)).toEqual([]);
     expect(assrBoardLegs({ ...blank, stage: "pending_supplier_pickup", pickup_by: "supplier" }, false)).toEqual([]);
-    expect(assrBoardLegs({ ...blank, stage: "pending_delivery_service" }, false)).toEqual([]);
+  });
+
+  test("a delivery-stage case with no method chosen surfaces as Pending Schedule (owner 2026-12-09)", () => {
+    // ~6 of 43 delivery cases used to vanish: delivery_by null + no date dropped the leg.
+    expect(assrBoardLegs({ ...blank, stage: "pending_delivery_service" }, false))
+      .toEqual([{ jobKind: "delivery", requested: null, confirmed: null, state: "PENDING_SCHEDULE" }]);
+    // still gated on the delivery stage: a blank method at another stage with no date stays off.
+    expect(assrBoardLegs({ ...blank, stage: "pending_solution" }, false)).toEqual([]);
   });
 
   test("a pickup the case has moved past is Delivered, not Pending Delivery", () => {
+    // At the delivery stage with the pickup done but no method/date chosen, G1 also
+    // surfaces the delivery leg as Pending Schedule (owner 2026-12-09); the pickup stays Delivered.
     const moved = { ...blank, stage: "pending_delivery_service", pickup_by: "customer", customer_pickup_at: "2026-10-13" };
-    expect(assrBoardLegs(moved, false)).toEqual([{ jobKind: "customer_pickup", requested: "2026-10-13", confirmed: null, state: "DELIVERED" }]);
+    expect(assrBoardLegs(moved, false)).toEqual([
+      { jobKind: "customer_pickup", requested: "2026-10-13", confirmed: null, state: "DELIVERED" },
+      { jobKind: "delivery", requested: null, confirmed: null, state: "PENDING_SCHEDULE" },
+    ]);
     expect(assrBoardLegs({ ...blank, stage: "pending_supplier_pickup", pickup_by: "customer", customer_pickup_at: "2026-10-20", actual_pickup_at: "2026-10-20" }, false)[0].state).toBe("DELIVERED");
   });
 

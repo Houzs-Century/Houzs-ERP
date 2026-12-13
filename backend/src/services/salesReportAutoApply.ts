@@ -6,7 +6,7 @@
 import type { Env } from "../types";
 import { parseSalesReport, summaryTotalOf } from "../scm/shared/sales-report-parse";
 import { fmtSen } from "../scm/shared/format";
-import { canSaveSalesReport } from "../routes/lib/sales-report-bills";
+import { canSaveSalesReport, eventPeopleEmailsSql } from "../routes/lib/sales-report-bills";
 import { logProjectActivity } from "./projects";
 
 type UserMeta = {
@@ -30,14 +30,9 @@ async function loadUser(env: Env, userId: number): Promise<UserMeta | null> {
 
 async function loadAttendeeEmails(env: Env, projectId: number): Promise<Set<string>> {
   const rows = await env.DB.prepare(
-    `SELECT LOWER(TRIM(u.email)) AS email
-       FROM project_sales_attendees psa
-       JOIN sales_reps sr ON sr.id = psa.sales_rep_id
-       JOIN users u ON u.id = sr.user_id
-      WHERE psa.project_id = ?
-        AND u.email IS NOT NULL`,
+    eventPeopleEmailsSql("p.id = ?"),
   )
-    .bind(projectId)
+    .bind(projectId, projectId)
     .all<{ email: string | null }>();
   const out = new Set<string>();
   for (const r of rows.results) {

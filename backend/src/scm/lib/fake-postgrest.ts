@@ -219,6 +219,15 @@ export function fakeSb(
          way the bug does, and report a clean run. Any other operator THROWS, for
          the reason `not()` above gives. */
       filter(col: string, op: string, val: unknown) {
+        if (op === 'imatch') {
+          const rx = new RegExp(String(val), 'i');
+          filters.push((r) => r[col] != null && rx.test(String(r[col])));
+          return builder;
+        }
+        if (op === 'gte' || op === 'lte') {
+          filters.push((r) => r[col] != null && (op === 'gte' ? String(r[col]) >= String(val) : String(r[col]) <= String(val)));
+          return builder;
+        }
         if (op !== 'in') throw new Error(`fake-postgrest: filter(${op}) is not implemented`);
         const vals = parsePgrestInList(String(val));
         filters.push((r) => vals.includes(String(r[col])));
@@ -355,7 +364,14 @@ export function orTerms(expr: string): Array<(r: Row) => boolean> {
       return (r: Row) => any.some((f) => f(r));
     }
     const [col, op, ...rest] = t.split('.');
-    const val = rest.join('.');
+    const joined = rest.join('.');
+    const val = op !== 'in' && joined.length >= 2 && joined.startsWith('"') && joined.endsWith('"')
+      ? joined.slice(1, -1).replace(/\\(.)/g, '$1')
+      : joined;
+    if (op === 'imatch') {
+      const rx = new RegExp(val, 'i');
+      return (r: Row) => r[col!] != null && rx.test(String(r[col!]));
+    }
     if (op === 'in') {
       const vals = parsePgrestInList(val);
       return (r: Row) => r[col!] != null && vals.includes(String(r[col!]));

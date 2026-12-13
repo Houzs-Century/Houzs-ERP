@@ -169,16 +169,19 @@ export async function projectSalesOrdersHandler(c: Ctx): Promise<Response> {
   } catch (e) {
     return c.json({ error: "load_failed", reason: `showroom: ${e instanceof Error ? e.message : String(e)}` }, 500);
   }
-  let atVenue: SoRow[] = [];
-  const venue = showroom?.venue;
-  if (showroom && venue) {
-    const s = showroom;
+  const atVenue: SoRow[] = [];
+  const atVenueDocs = new Set<string>();
+  /* One read per name: the store's current name and each name it had before a
+     rename (owner 2026-12-10: orders keep the name they were sold under). */
+  const s = showroom;
+  for (const name of s?.venueNames ?? []) {
+    if (!s) break;
     const more = await paginateAll<SoRow>((from, to) => {
       let q = sb
         .from("mfg_sales_orders")
         .select(SO_COLS)
         .is("project_id", null)
-        .ilike("venue", `%${escapeLikeLiteral(venue)}%`)
+        .ilike("venue", `%${escapeLikeLiteral(name)}%`)
         .gte("so_date", s.startDate)
         .neq("status", "CANCELLED")
         .order("doc_no", { ascending: false });
@@ -188,7 +191,11 @@ export async function projectSalesOrdersHandler(c: Ctx): Promise<Response> {
       return q.range(from, to) as unknown as PromiseLike<PageResult<SoRow>>;
     });
     if (more.error) return c.json({ error: "load_failed", reason: more.error.message }, 500);
-    atVenue = (more.data ?? []).filter((h) => atShowroomVenue(h.venue, venue));
+    for (const h of more.data ?? []) {
+      if (!atShowroomVenue(h.venue, s.venueNames) || atVenueDocs.has(h.doc_no)) continue;
+      atVenueDocs.add(h.doc_no);
+      atVenue.push(h);
+    }
   }
   const headers = atVenue.length === 0 ? data ?? [] : [...(data ?? []), ...atVenue]
     .sort((a, b) => String(b.so_date ?? "").localeCompare(String(a.so_date ?? "")) || b.doc_no.localeCompare(a.doc_no));

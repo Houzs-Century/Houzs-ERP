@@ -35,6 +35,7 @@ import companies from "./routes/companies";
 import tableLayouts from "./routes/tableLayouts";
 import notifications from "./routes/notifications";
 import badgeCounts, { setBadgeDispatch } from "./routes/badgeCounts";
+import { setFleetDayDispatch } from "./scm/routes/fleet-day-summary";
 import pushDevices from "./routes/push";
 import itSupport from "./routes/itSupport";
 import mcpRoutes, { mcpWellKnown, setMcpApp } from "./routes/mcp";
@@ -147,6 +148,8 @@ import { printPreviewUpload, publicPrintPreview, sweepExpiredPrintPreviews } fro
 import { publicContractorCalendar } from "./routes/publicContractorCalendar";
 import { publicBrandCalendar } from "./routes/publicBrandCalendar";
 import { brandShare } from "./routes/brandShare";
+import { publicRegionCalendar } from "./routes/publicRegionCalendar";
+import { regionShare } from "./routes/regionShare";
 import { projectForecast } from "./routes/projectForecast";
 import { drainEmailOutbox } from "./services/email";
 import { sendAllMeetingMail } from "./services/meetingMail";
@@ -326,6 +329,7 @@ app.route("/api/public/do-scan", publicDoScan);
 
 app.route("/api/public/contractor-calendar", publicContractorCalendar);
 app.route("/api/public/brand-calendar", publicBrandCalendar);
+app.route("/api/public/region-calendar", publicRegionCalendar);
 app.route("/api/public/meetings", publicMeetings);
 app.route("/api/public/print-preview", publicPrintPreview);
 
@@ -376,6 +380,15 @@ setBadgeDispatch((c, req) => {
   return Promise.resolve(app.fetch(req, c.env, ctx));
 });
 app.route("/api/badge-counts", badgeCounts);
+setFleetDayDispatch((c, req) => {
+  let ctx: Parameters<typeof app.fetch>[2];
+  try {
+    ctx = c.executionCtx;
+  } catch {
+    ctx = undefined;
+  }
+  return Promise.resolve(app.fetch(req, c.env, ctx));
+});
 
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);
@@ -399,6 +412,7 @@ app.use("/api/projects/overview/*", requirePageAccessOrDirector);
 app.route("/api/projects/overview", projectOverview);
 app.route("/api/projects", projects);
 app.route("/api/brand-share", brandShare);
+app.route("/api/region-share", regionShare);
 app.route("/api/project-forecast", projectForecast);
 app.use("/api/project-sales-orders/*", requirePageAccessOrSalesView("sales"));
 app.route("/api/project-sales-orders", projectSalesOrders);

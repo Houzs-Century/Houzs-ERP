@@ -122,7 +122,7 @@ describe('one Refresh button', () => {
     const [, opts] = regenerateMutate.mock.calls[0]! as [unknown, { onSettled: () => void }];
     opts.onSettled();
     expect(refetch).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/as of/)).toBeTruthy();
+    expect(screen.getByText(/Calculated/)).toBeTruthy();
   });
   test('a live plan: Refresh only reloads', () => {
     mrpData = base(false);

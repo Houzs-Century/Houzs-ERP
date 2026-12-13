@@ -1,4 +1,5 @@
 import { MobileCaseDocChips } from "./MobileCaseDocChips";
+import { MobileCaseDeliveryInfo } from "./MobileCaseDeliveryInfo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -1321,6 +1322,10 @@ function CaseDetail({ id, onBack, onRaiseExchangePo }: { id: number; onBack: () 
                     </>
                   }
                 />
+
+                <Acc title="Delivery information" open>
+                  <MobileCaseDeliveryInfo c={c as Record<string, unknown>} />
+                </Acc>
 
                 <Acc title="Customer address">
                   <CaseAddressFields c={c as Record<string, unknown>} onSave={(b) => patchCase(b, "Couldn't save the address")} classes={CASE_ADDRESS_MOBILE} />

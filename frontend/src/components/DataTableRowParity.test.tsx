@@ -121,7 +121,7 @@ describe("DataTable DataGrid-parity row behaviours", () => {
     fireEvent.focus(from);
     fireEvent.change(from, { target: { value: "2026/09/10" } });
     fireEvent.blur(from);
-    fireEvent.click(screen.getByRole("button", { name: "Apply Range" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(bodyCodes()).toEqual(["2026-09-20"]);
   });
 

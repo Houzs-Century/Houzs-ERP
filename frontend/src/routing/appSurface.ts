@@ -10,6 +10,7 @@ export type AppSurface =
   | "privacy"
   | "contractor"
   | "brand"
+  | "region"
   | "book"
   | "staff";
 
@@ -36,6 +37,7 @@ export function appSurfaceForPath(pathname: string): AppSurface {
   if (pathname.startsWith("/d/")) return "doscan";
   if (pathname.startsWith("/c/")) return "contractor";
   if (pathname.startsWith("/b/")) return "brand";
+  if (pathname.startsWith("/t/")) return "region";
   if (pathname.startsWith("/book/")) return "book";
   if (pathname.startsWith("/reset/")) return "reset";
   if (pathname.startsWith("/invite/")) return "invite";

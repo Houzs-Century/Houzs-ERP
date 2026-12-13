@@ -25,24 +25,16 @@ export function restTarget(url: string): string {
   return i < 0 ? path : path.slice(i + "/rest/v1/".length);
 }
 
-/** The one UTC day bytes are logged: a weekday, approved by YH on 6 Dec 2026 after the 5 Dec (Saturday) count; nothing is logged on any other day. */
-export const REST_BYTES_LOG_DAY = "2026-12-09";
-
-/** True only during REST_BYTES_LOG_DAY (UTC). */
-export function isRestBytesLogDay(now: Date): boolean {
-  return now.toISOString().slice(0, 10) === REST_BYTES_LOG_DAY;
-}
-
 /**
  * The response with its body counted: once supabase-js has read it, a
  * structured Workers Logs line `rest-bytes` with table, caller, method and
- * bytes, on REST_BYTES_LOG_DAY only. Supabase's own logs carry
+ * bytes, every day (YH 11 Dec 2026). Supabase's own logs carry
  * no response size (its egress guide says so), so this is the only per-table
  * record of PostgREST egress: sum `bytes` by `table` and `caller` in Workers
  * Observability.
  */
-export function countRestBytes(res: Response, url: string, method: string, now: Date): Response {
-  if (!res.body || !isRestBytesLogDay(now)) return res;
+export function countRestBytes(res: Response, url: string, method: string): Response {
+  if (!res.body) return res;
   const caller = egressCaller();
   let bytes = 0;
   const counter = new TransformStream<Uint8Array, Uint8Array>({

@@ -22,7 +22,9 @@
        monthly cost not recorded yet at last month's amount in every view, the payroll split
        by the teams of the month it copies, the commission release replaced by the bills on
        orders, a month no bill is keyed for yet at its orders' Event Commission (owner
-       2026-12-08: 「commission还是空的」). */
+       2026-12-08: 「commission还是空的」);
+     • the Forecast P&L's 3-month averages (owner 2026-12-11): All's columns on orders over the
+       3 whole months before this one, a month's share, without what the fairs stand in for. */
 
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -33,6 +35,7 @@ import {
 } from '../src/scm/routes/acc-departments';
 import { logisticsPnlHandler } from '../src/scm/routes/acc-logistics-pnl';
 import { pnlReport } from '../src/scm/routes/accounting-reports';
+import { forecastDepartmentsHandler } from '../src/scm/routes/accounting-forecast';
 import type { ReleaseRead } from '../src/acc/commission-estimate';
 
 /* The commission release's read, made up where a test sets it (the real one works out the Event Commission). */
@@ -140,6 +143,7 @@ function harness(sb: ReturnType<typeof world>, perms: string[] = ['scm.payment_v
   app.get('/accounting/reports/pnl', pnlReport as never);
   app.put('/departments/rate', saveDepartmentRateHandler as never);
   app.put('/departments/rebates', saveSupplierRebatesHandler as never);
+  app.get('/forecast/departments', forecastDepartmentsHandler as never);
   const get = async (path: string) => { const r = await app.request(path); return { status: r.status, body: await r.json() as any }; };
   const putAt = async (path: string, body: unknown) => {
     const r = await app.request(path, { method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
@@ -452,6 +456,28 @@ describe('GET /departments/plan and /departments/dept — the company\'s departm
 });
 
 describe('GET /departments/operation — the Operation sheet', () => {
+  test("an income account given to Operation, and a salary advance on one, are Operation's other income — no cost row on the sheet moves (owner 2026-12-10)", async () => {
+    const before = (await harness(world()).get(`/departments/operation${SEP}`)).body.perMonth[0].rows;
+    const h = harness(world({
+      accounts: [
+        ...ACCOUNTS, account('599-0001', 'SALARY / LABOUR INCOME', 'OTHER INCOMES'), account('598-0000', 'SCRAP SALES', 'OTHER INCOMES', { department_row: 'operation' }),
+      ].map((r) => ({ ...r })),
+      v_gl_entries: [
+        ...LEDGER,
+        gl('599-0001', 170_000, 0, { account_type: 'INCOME', notes: 'ADVANCE & SALARY - SEP' }),
+        gl('598-0000', 0, 25_000, { account_type: 'INCOME', notes: 'SCRAP CARTONS' }),
+      ].map((r) => ({ ...r })),
+    }));
+    expect((await h.get(`/departments/operation${SEP}`)).body.perMonth[0].rows).toEqual(before);
+    const op = await h.get(`/departments/dept?d=operation${SEP_AND}`);
+    expect(op.status).toBe(200);
+    expect(leaf(op.body.tree.otherIncome, '599-0001').cells).toEqual({ '2026-09': -170_000 });
+    expect(leaf(op.body.tree.otherIncome, '598-0000').cells).toEqual({ '2026-09': 25_000 });
+    const ga = await h.get(`/departments/dept?d=ga${SEP_AND}`);
+    expect(leaf(ga.body.tree.otherIncome, '599-0001')).toBeUndefined();
+    expect(leaf(ga.body.tree.otherIncome, '598-0000')).toBeUndefined();
+  });
+
   test('September by region from the books', async () => {
     const { status, body } = await harness(world()).get(`/departments/operation${SEP}`);
     expect(status).toBe(200);
@@ -837,6 +863,47 @@ describe('a supplier\'s rebates, estimated in the Exhibition\'s Performance P&L 
     expect((await h.putAt('/departments/rebates', { rules: [] })).status).toBe(200);
     expect(sb.tables.acc_department_settings[0]!.supplier_rebates).toBeNull();
   });
+
+  /* The supplier's own credit notes (owner 2026-12-10: 「可以，做吧」): SPONSORSHIP is the selling
+     department's in the books; on orders the estimate stands in for what the rule's supplier
+     credited, so its notes are not counted a second time. Another supplier's note stays. */
+  test("Performance leaves out the other income the rule's supplier's credit notes booked; Actual keeps it, in the selling department", async () => {
+    const sb = rebates([RULE]);
+    sb.tables.accounts.push(account('591-0000', 'SPONSORSHIP', 'OTHER INCOMES', { department_row: 'sales' }));
+    sb.tables.suppliers.push(
+      { id: 'sup-o', company_id: CO, code: '400-O001', name: 'OTHER CO' },
+      { id: 'sup-r2', company_id: 2, code: '400-R001', name: "ANOTHER COMPANY'S REBATE CO" },
+    );
+    sb.tables.acc_credit_notes.push(
+      { id: 'n4', company_id: CO, kind: 'SCN', status: 'POSTED', supplier_id: 'sup-r', note_number: 'SCN-n4', note_date: '2026-09-28', total_sen: 2_000_000, reason: 'BOOTH RENTAL SPONSOR - SEP', je_no: 'JE-N4' },
+      { id: 'n5', company_id: CO, kind: 'SCN', status: 'POSTED', supplier_id: 'sup-o', note_number: 'SCN-n5', note_date: '2026-09-28', total_sen: 300_000, reason: 'SPONSOR - SEP', je_no: 'JE-N5' },
+      // another company's note, under the same supplier code and journal number: not this company's
+      { id: 'n6', company_id: 2, kind: 'SCN', status: 'POSTED', supplier_id: 'sup-r2', note_number: 'SCN-n6', note_date: '2026-09-28', total_sen: 300_000, reason: 'SPONSOR - SEP', je_no: 'JE-N5' },
+    );
+    sb.tables.v_gl_entries.push(
+      gl('591-0000', 0, 2_000_000, { account_type: 'INCOME', je_no: 'JE-N4', source_type: 'SCN', entry_date: '2026-09-28', notes: 'BOOTH RENTAL SPONSOR - SEP' }),
+      gl('591-0000', 0, 300_000, { account_type: 'INCOME', je_no: 'JE-N5', source_type: 'SCN', entry_date: '2026-09-28', notes: 'SPONSOR - SEP' }),
+    );
+    const h = harness(sb);
+    const actual = await h.get(`/departments/dept?d=exhibition&dbasis=actual${SEP_AND}`);
+    expect(actual.status).toBe(200);
+    expect(leaf(actual.body.tree.otherIncome, '591-0000').cells).toEqual({ '2026-09': 2_300_000 });
+    const ga = await h.get(`/departments/dept?d=ga&dbasis=actual${SEP_AND}`);
+    expect(leaf(ga.body.tree.otherIncome, '591-0000')).toBeUndefined();
+
+    const perf = await h.get(`/departments/dept?d=exhibition&dbasis=performance${SEP_AND}`);
+    expect(perf.status).toBe(200);
+    expect(leaf(perf.body.tree.otherIncome, '591-0000').cells).toEqual({ '2026-09': 300_000 });
+    expect(figure(perf.body.tree, 'rebate:400-R001:sponsor').cells).toEqual({ '2026-09': SPONSOR });
+    const all = await h.get(`/departments/all?dbasis=performance${SEP_AND}`);
+    expect(leaf(all.body.blocks.otherIncome, '591-0000').cells).toEqual({ exhibition: 300_000, total: 300_000 });
+    const lines = await h.get(`/departments/lines?view=dept&dbasis=performance&block=otherIncome&d=exhibition${SEP_AND}&keys=591-0000`);
+    expect(lines.status).toBe(200);
+    expect(lines.body.totalSen).toBe(300_000);
+    expect(lines.body.lines.map((l: any) => l.ref)).toEqual(['JE-N5']);
+    const booked = await h.get(`/departments/lines?view=dept&dbasis=actual&block=otherIncome&d=exhibition${SEP_AND}&keys=591-0000`);
+    expect(booked.body.totalSen).toBe(2_300_000);
+  });
 });
 
 describe("a monthly cost not recorded yet, at last month's amount (owner 2026-12-02: 像hookka这样, then 要，11 月也补; PR #6196)", () => {
@@ -1028,5 +1095,85 @@ describe("a monthly cost not recorded yet, at last month's amount (owner 2026-12
     expect((await h.get(`/departments/dept?d=exhibition&dbasis=actual&${oct}`)).body.estimated).toEqual({});
     expect((await h.get(`/departments/all?dbasis=actual&${oct}`)).body.estimated).toEqual({});
     expect((await h.get(`/departments/dept?d=logistics&dbasis=actual&${oct}`)).body.estimated).toEqual({});
+  });
+});
+
+describe("GET /accounting/forecast/departments — the Forecast's 3-month averages are All's columns on orders over the 3 whole months before this one (owner 2026-12-11)", () => {
+  /* The fairs stand in for the sales, the booth setup, merchandise (the terminal charges) and the fair transport; the outsourced
+     transport is filed under the event page's transport fee, which the fairs carry no line for. */
+  const forecastWorld = () => world({
+    accounts: [
+      ...ACCOUNTS.map((r) => ({ ...r, pms_row: r.account_code === '900-B003' ? 'setup' : r.account_code === '900-T005' ? 'transport_fee' : null })),
+      account('503-0000', 'SERVICE INCOME', 'SALES'),
+      account('900-T009', 'TERMINAL INTEREST CHARGES', 'EXPENSES', { department_row: 'exhibition' }),
+      account('900-T031', 'TRANSPORT FAIR (KL, SLG, MLK, JHR, OTHERS)', 'EXPENSES', { department_row: 'exhibition', pms_row: 'transport_setup_dismantle' }),
+    ],
+    v_gl_entries: [
+      ...LEDGER.map((r) => ({ ...r })),
+      gl('503-0000', 0, 200_000, { account_type: 'INCOME' }),
+      gl('900-T009', 7_000, 0, { account_name: 'TERMINAL INTEREST CHARGES' }),
+      gl('900-T031', 30_000, 0, { notes: 'LORRY TO KL FAIR - SETUP' }),
+      gl('900-P001', 999_999, 0, { company_id: 2 }),
+    ],
+    acc_department_settings: [{
+      company_id: CO, ga_share_bp: 800, operation_income_bp: 700, plan: HOUZS_PLAN,
+      charges: { merchandiseBp: 200, merchandise: ['900-T009'], setupDismantle: ['900-T030', '900-T031'] },
+    }],
+    acc_item_group_accounts: [
+      { company_id: CO, group_code: 'BEDFRAME', sales_account: '501-0000', sales_return_account: '510-0000', purchase_account: '601-0000' },
+      { company_id: CO, group_code: 'SERVICE', sales_account: '503-0000', sales_return_account: '510-0000', purchase_account: null },
+    ],
+    mfg_sales_order_items: [
+      { company_id: CO, doc_no: 'HC-SO-1', item_group: 'BEDFRAME', item_code: 'BF-1', qty: 1, total_sen: 2_500_000, unit_cost_sen: 1_000_000, line_cost_sen: 1_000_000, cancelled: false },
+      { company_id: CO, doc_no: 'HC-SO-1', item_group: 'SERVICE', item_code: 'SVC-DELIVERY', qty: 1, total_sen: 100_000, unit_cost_sen: 0, line_cost_sen: 0, cancelled: false },
+    ],
+  });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-15T04:00:00Z'));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  test("each column's lines over July to September over 3, to the sen, without the accounts the fairs stand in for; the rates as charged; where a keyed line goes", async () => {
+    const h = harness(forecastWorld());
+    const { status, body } = await h.get('/forecast/departments');
+    expect(status, JSON.stringify(body)).toBe(200);
+    const d = body.departments;
+    expect(d.months).toEqual(['2026-07', '2026-08', '2026-09']);
+    expect([d.selling, d.setupDismantle]).toEqual(['exhibition', 'setupDismantle']);
+    expect(d.columns.map((x: any) => x.key)).toEqual(['exhibition', 'operation', 'logistics', 'setupDismantle', 'ga', 'none']);
+
+    const all = (await h.get('/departments/all?from=2026-07-01&to=2026-09-30')).body;
+    const standIns = new Set(['501-0000', '503-0000', '900-B003', '900-T009', '900-T031']);
+    const expected: Record<string, Record<string, number>> = {};
+    for (const b of BLOCKS) {
+      for (const n of nodes(all.blocks[b])) {
+        if (n.kind !== 'account' || !n.code || standIns.has(n.code)) continue;
+        for (const col of all.columns) {
+          const v = n.cells?.[col.key] ?? 0;
+          const avg = Math.sign(v) * Math.round(Math.abs(v) / 3);
+          if (avg !== 0) (expected[n.code] ??= {})[col.key] = avg;
+        }
+      }
+    }
+    expect(Object.keys(expected).length).toBeGreaterThan(5);
+    expect(d.lines).toEqual(expected);
+    /* Filed under the transport fee: no stand-in, at its average in Logistics. Only the company's own lines. */
+    expect(d.lines['900-T005']).toEqual({ logistics: 50_000 });
+    expect(d.lines['900-P001']).toEqual({ ga: 1_667 });
+    expect(d.lines['900-D100']).toEqual({ ga: 66_667 });
+
+    expect(d.between.map((x: any) => [x.id, x.payer, x.payee, x.bp, x.averageSen])).toEqual([
+      ['charge:ga', 'exhibition', 'ga', 800, 0], ['charge:operation', 'exhibition', 'operation', 700, 0],
+      ['charge:logistics', 'operation', 'logistics', 300, 0], ['charge:setupDismantle', 'exhibition', 'setupDismantle', 100, 0],
+    ]);
+    expect([d.homes['900-D100'], d.homes['900-R005'], d.homes['900-U014'], d.homes['900-B003']]).toEqual(['ga', 'operation', 'none', undefined]);
+    expect(d.figures).toEqual([]);
+  });
+
+  test("a company that sells in its showroom has no Performance view; the statements' right only", async () => {
+    const shop = world({ acc_department_settings: [{ company_id: CO, ga_share_bp: 800, plan: SHOP_PLAN }] });
+    expect((await harness(shop).get('/forecast/departments')).body).toEqual({ departments: null });
+    expect((await harness(forecastWorld(), ['scm.access']).get('/forecast/departments')).status).toBe(403);
   });
 });

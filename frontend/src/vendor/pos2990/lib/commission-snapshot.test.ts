@@ -10,7 +10,7 @@ const config: CommissionReport['config'] = {
 const row = (staffId: string, goods: number) => ({
   staffId, staffName: staffId, tier: 'sales' as const, personalGoodsCenti: goods, personalRateBps: 100,
   personalCommissionCenti: goods / 100, overrideRateBps: 0, overrideCommissionCenti: 0,
-  itemKpiCenti: 0, kpiDetail: [], totalCenti: goods / 100, countsTowardGroup: true, carried: null,
+  itemKpiCenti: 0, kpiDetail: [], totalCenti: goods / 100, countsTowardGroup: true, carried: null, orders: [],
 });
 const live: CommissionReport = {
   from: '2026-10-16', to: '2026-11-15', config, warnings: [], totalCenti: 0, carry: null, baselines: [],

@@ -376,7 +376,9 @@ export type InventoryReservation = {
   make_to_order?: boolean;
   assigned_qty?: number;
   free_qty?: number;
-  mrp_assigned_to?: Array<{ doc_no: string; delivery_date: string | null; qty: number }>;
+  mrp_assigned_to?: Array<{ doc_no: string; delivery_date: string | null; qty: number; draft_do_nos?: string[] }>;
+  racks?: string[];
+  rack_guess?: boolean;
   is_dead_stock?: boolean;
 };
 

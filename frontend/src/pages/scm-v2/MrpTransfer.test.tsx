@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, test, vi } from 'vitest';
 import type { SkuTransferSuggestion, SofaTransferSuggestion, TransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
 import {
-  NO_PICKS, approveBody, coverBySoItem, hiddenDisplayAdvice, lineAdviceBySoItem, moveKey, routesOf, skuAdvice, skuCell, sofaAdvice, sofaCell, suggestionForSku, transferSummary, warehouseOnlyTransfers,
+  NO_PICKS, approveBody, coverBySoItem, hiddenDisplayAdvice, lineAdviceBySoItem, moveKey, routesOf, skuAdvice, skuCell, sofaAdvice, sofaCell, suggestionForSku, transferResultText, transferSummary, warehouseOnlyTransfers, withoutRowPicks,
   type TransferPicks,
 } from './mrp-transfer';
 import { SkuTransferPanel, TransferCell } from './MrpTransferPanel';
@@ -78,6 +78,9 @@ describe('picked moves and what Proceed PO still orders', () => {
   });
 });
 
+const renderPanel = (s: SkuTransferSuggestion, onMove: (id: string, from: string, qty: number) => void, extra: { picks?: TransferPicks; onKeep?: () => void; onOrderPo?: (s: SkuTransferSuggestion) => void } = {}) =>
+  render(<MemoryRouter><SkuTransferPanel s={s} picks={extra.picks ?? NO_PICKS} today="2026-12-10" onMove={onMove} onKeep={extra.onKeep ?? vi.fn()} onOrderPo={extra.onOrderPo ?? vi.fn()} /></MemoryRouter>);
+
 describe('the Transfer column and the sources panel', () => {
   test('the cell names the source and what it does to the PO', () => {
     render(<TransferCell skus={[bolster]} sofa={[]} picks={NO_PICKS} />);
@@ -86,7 +89,7 @@ describe('the Transfer column and the sources panel', () => {
   });
   test('the panel lists every source with an editable Move qty and labels display stock', () => {
     const onMove = vi.fn();
-    render(<SkuTransferPanel s={bolster} picks={NO_PICKS} onMove={onMove} />);
+    renderPanel(bolster, onMove);
     expect(screen.getByText('Dead 9')).toBeTruthy();
     expect(screen.getByText('Buffer 4')).toBeTruthy();
     expect(screen.getByText(/check condition/)).toBeTruthy();
@@ -94,8 +97,8 @@ describe('the Transfer column and the sources panel', () => {
     expect(onMove).toHaveBeenCalledWith(bolster.id, 'KL', 9);
   });
   test('each source says which stock it is: PO or no-PO source, rack, units, the order it is held for', () => {
-    render(<SkuTransferPanel s={bolster} picks={NO_PICKS} onMove={vi.fn()} />);
-    expect(screen.getByText('31 on hand, 18 needed there ·', { exact: false })).toBeTruthy();
+    renderPanel(bolster, vi.fn());
+    expect(screen.getByText('13 free of 31 on hand, 18 needed there')).toBeTruthy();
     const rows = screen.getAllByTestId('transfer-stock-row').map((r) => r.textContent);
     expect(rows).toEqual([
       'HC-PO-2611-004· rack A-03· 20 units (13 free)· held for HC-SO-000111',
@@ -104,18 +107,71 @@ describe('the Transfer column and the sources panel', () => {
   });
   test('stock that came through a transfer is named by its origin, with the transfer after it', () => {
     const src = { ...bolster.sources[0]!, stock: [{ ...bolster.sources[0]!.stock[0]!, via: ['HC-ST-2612-004'] }] };
-    render(<SkuTransferPanel s={{ ...bolster, sources: [src] }} picks={NO_PICKS} onMove={vi.fn()} />);
+    renderPanel({ ...bolster, sources: [src] }, vi.fn());
     expect(screen.getAllByTestId('transfer-stock-row')[0]?.textContent).toBe('HC-PO-2611-004(via HC-ST-2612-004)· rack A-03· 20 units (13 free)· held for HC-SO-000111');
   });
   test('a location with nothing free is not listed; with none free anywhere the panel says a PO is needed', () => {
     const kl = { ...bolster.sources[0]!, onHand: 1, neededThere: 1, free: 0, dead: 0, buffer: 0, suggestedQty: 0, heldFor: ['HC-SO-009000'], stock: [] };
     const none: SkuTransferSuggestion = { ...bolster, suggestedQty: 0, sources: [kl] };
-    render(<SkuTransferPanel s={none} picks={NO_PICKS} onMove={vi.fn()} />);
+    renderPanel(none, vi.fn());
     expect(screen.getByText('No free stock at other locations - this needs a PO.')).toBeTruthy();
     expect(screen.getByText('KL WAREHOUSE has 1, held for HC-SO-009000.')).toBeTruthy();
     expect(screen.queryByLabelText('Move from KL WAREHOUSE')).toBeNull();
     expect(skuCell(none, NO_PICKS)).toEqual({ from: [], verdict: 'None free elsewhere', covers: 'none' });
     expect(transferSummary({ enabled: true, skus: [none], sofaSets: [] }, NO_PICKS)).toMatchObject({ rows: 0, moved: 0, transfers: 0 });
+  });
+});
+
+describe('the transfer panel: who is waiting -> can come from -> result', () => {
+  test('who is waiting lists each order with its qty, delivery date and days to go', () => {
+    renderPanel(bolster, vi.fn());
+    const cards = screen.getAllByTestId('transfer-waiting').map((c) => c.textContent);
+    expect(cards[0]).toContain('HC-SO-011905');
+    expect(cards[0]).toContain('1 unit');
+    expect(cards[0]).toContain('from SRW WAREHOUSE');
+    expect(cards[0]).toContain('33 days to delivery');
+    expect(screen.getByRole('link', { name: 'HC-SO-007857' }).getAttribute('href')).toBe('/scm/sales-orders/HC-SO-007857');
+  });
+  test('the server pick is ticked with its Move qty; an unpicked source says Not picked', () => {
+    renderPanel(bolster, vi.fn());
+    expect((screen.getByLabelText('Take from KL WAREHOUSE') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('Move from KL WAREHOUSE') as HTMLInputElement).value).toBe('9');
+    expect((screen.getByLabelText('Take from KL DISPLAY') as HTMLInputElement).checked).toBe(false);
+    expect(screen.queryByLabelText('Move from KL DISPLAY')).toBeNull();
+    expect(screen.getByText('Not picked')).toBeTruthy();
+  });
+  test('ticking a source moves what the row still lacks; unticking moves nothing', () => {
+    const onMove = vi.fn();
+    const picks: TransferPicks = { qty: { [moveKey(bolster.id, 'KL')]: 4 }, sofaOff: new Set() };
+    renderPanel(bolster, onMove, { picks });
+    fireEvent.click(screen.getByLabelText('Take from KL DISPLAY'));
+    expect(onMove).toHaveBeenLastCalledWith(bolster.id, 'KLD', 5);
+    fireEvent.click(screen.getByLabelText('Take from KL WAREHOUSE'));
+    expect(onMove).toHaveBeenLastCalledWith(bolster.id, 'KL', 0);
+  });
+  test('the result says in one sentence what will happen', () => {
+    expect(transferResultText(bolster, NO_PICKS)).toBe('HC-SO-011905, HC-SO-007857 covered by 9 from KL WAREHOUSE. No PO needed.');
+    const part: TransferPicks = { qty: { [moveKey(bolster.id, 'KL')]: 3 }, sofaOff: new Set() };
+    expect(transferResultText(bolster, part)).toBe('HC-SO-011905, HC-SO-007857 covered by 3 from KL WAREHOUSE. 6 units still go to Proceed PO.');
+    expect(transferResultText(bolster, withoutRowPicks(NO_PICKS, bolster))).toBe('Nothing picked. 9 units go to Proceed PO.');
+    renderPanel(bolster, vi.fn());
+    expect(screen.getByTestId('transfer-result').textContent).toBe('Result: HC-SO-011905, HC-SO-007857 covered by 9 from KL WAREHOUSE. No PO needed.');
+  });
+  test('Keep this transfer opens the approve dialog; Order a PO instead unticks the row so Proceed PO orders it', () => {
+    const onKeep = vi.fn(); const onOrderPo = vi.fn();
+    renderPanel(bolster, vi.fn(), { onKeep, onOrderPo });
+    fireEvent.click(screen.getByRole('button', { name: 'Keep this transfer' }));
+    expect(onKeep).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Order a PO instead' }));
+    expect(onOrderPo).toHaveBeenCalledWith(bolster);
+    const off = withoutRowPicks(NO_PICKS, bolster);
+    expect(coverBySoItem(data, off).has('a')).toBe(false);
+    expect(transferSummary({ enabled: true, skus: [bolster], sofaSets: [] }, off).moved).toBe(0);
+  });
+  test('with nothing picked both buttons are off', () => {
+    renderPanel(bolster, vi.fn(), { picks: withoutRowPicks(NO_PICKS, bolster) });
+    expect((screen.getByRole('button', { name: 'Keep this transfer' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Order a PO instead' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

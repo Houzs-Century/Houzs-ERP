@@ -65,12 +65,12 @@
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-engine.ts",
       "source": "apps/pos/src/lib/commission-engine.ts",
-      "sha256": "b375aa618b5c2a987d26c050e1b233bb34a93c4c7295990db747775fc7998808"
+      "sha256": "d2794d9c7873671420e6e0af35a08417f39e3b2ec706b868fad4e072f320f57e"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-engine.test.ts",
       "source": "apps/pos/src/lib/commission-engine.test.ts",
-      "sha256": "7b856093086ee221e8836648399581710aecdb0a7142c223e2b5c6b37fd98904"
+      "sha256": "e4e1c6f225d8766155241233095f129f2fdf05a9092715e4ef96c006a5526c2a"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-format.ts",
@@ -100,7 +100,7 @@
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-revenue-queries.ts",
       "source": "apps/pos/src/lib/commission-revenue-queries.ts",
-      "sha256": "91a97184616321d3ac1bbbb6e5f129f1bb3235dc0771e19eb1d355a3a7cc3c65"
+      "sha256": "beb8ae05fb22ce06119c21f28c91568ae577214ca852d8c9ba3d905a4fba39bf"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-revenue.ts",
@@ -115,12 +115,22 @@
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-snapshot.ts",
       "source": "apps/pos/src/lib/commission-snapshot.ts",
-      "sha256": "e62fe07b7b0ee2e461c1b04e02fe259561baf327b1c58d7eaf7bcef9b68189b1"
+      "sha256": "1c4111dc2c85dc98d4612abc795c3759d6b7e8fcc7fa624ceecae3ef9911668a"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-snapshot.test.ts",
       "source": "apps/pos/src/lib/commission-snapshot.test.ts",
-      "sha256": "099f59eed01159610a1228f3a2f21bf5b4fc28c8720cc0fb7c6cdbd907f747b2"
+      "sha256": "a99d76ec1d22dc4ecd3b9a66f66459e0629afbb2710f5c31699fb89e3331df0b"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-order-rows.ts",
+      "source": "apps/pos/src/lib/commission-order-rows.ts",
+      "sha256": "1212fe805a5f58b3f3829f18631390bfb798d8a154af096c4025adb0ef7b5cee"
+    },
+    {
+      "path": "frontend/src/vendor/pos2990/lib/commission-order-rows.test.ts",
+      "source": "apps/pos/src/lib/commission-order-rows.test.ts",
+      "sha256": "17f271f9cc5a848395a949fd22fc92b17a9aae1eba6f6230ad6024cbcabf0909"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/fabric-series-groups.ts",
@@ -170,12 +180,12 @@
     {
       "path": "frontend/src/vendor/pos2990/components/opex/CommissionTab.tsx",
       "source": "apps/pos/src/components/opex/CommissionTab.tsx",
-      "sha256": "69f5bbe7d57670d3d2fad75e75531aea82a55f20e277553cae9ad2c320f7e9fa"
+      "sha256": "85cc973fc04d81f06ddc0c330e878cdd7a0d5789963337d21d0e9c0418ae88c8"
     },
     {
       "path": "frontend/src/vendor/pos2990/components/opex/CommissionTab.test.tsx",
       "source": "apps/pos/src/components/opex/CommissionTab.test.tsx",
-      "sha256": "b0cd936f1c09fc53de77f43e75de264fe854b54f0a5d62828ada84e003739860"
+      "sha256": "ad4f90c0dc9ebd88bcc88a584aec59f9131d22d4437beda64025abf9fa21dbf3"
     },
     {
       "path": "frontend/src/vendor/pos2990/components/opex/KpiItems.module.css",
@@ -190,7 +200,7 @@
     {
       "path": "frontend/src/vendor/pos2990/components/opex/Opex.module.css",
       "source": "apps/pos/src/components/opex/Opex.module.css",
-      "sha256": "05fa15f72c65c7af494d25cdd208ccb4006d7153db5a6b3cc7a3cc4c2728c60c"
+      "sha256": "f8589340c93bcb1eeaac149aefa759f19c036c6ec1a71fddc3411d6ed6f7d6e5"
     },
     {
       "path": "frontend/src/vendor/pos2990/components/opex/SetupKpiItems.tsx",

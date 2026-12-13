@@ -21,6 +21,12 @@
    until it is retired, and `po_doc_no` a dead one that never fires on live data
    but stays so any legacy row that only carried it still renders.
 
+   A SALES ORDER READS THE OTHER WAY ROUND (owner 2026-12-10). Its Ref No. box
+   writes `customer_so_no`, and the AutoCount import left the original number in
+   `ref`, so `salesOrderRefOf` leads with `customer_so_no`: an edited Ref No.
+   shows at once, and `ref` keeps the old number, never overwritten. A DO / SI /
+   DR keeps its own copy and stays on `customerRefOf`.
+
    This is the DISPLAY rule only. The dead columns themselves are dropped in a
    separate, higher-risk migration (they are projected by a view — see the
    batch-2 plan). Registering `po_doc_no`/`customer_po` in the vocabulary guard
@@ -39,4 +45,18 @@ export type CustomerRefHeader = {
  *  none is recorded — callers decide how to render that (e.g. "Not linked"). */
 export function customerRefOf(header: CustomerRefHeader | null | undefined): string {
   return (header?.ref || header?.customer_so_no || header?.po_doc_no || '').trim();
+}
+
+/** A Sales Order header, as much of it as `salesOrderRefOf` reads. Loose, so a
+ *  typed header and a bare database row both pass. */
+export type SalesOrderRefHeader = { customer_so_no?: unknown; ref?: unknown; po_doc_no?: unknown };
+
+/** The Ref No. to show for a Sales Order: `customer_so_no` (what the Ref No. box
+ *  writes), else `ref`. Empty string when none is recorded. */
+export function salesOrderRefOf(header: SalesOrderRefHeader | null | undefined): string {
+  for (const v of [header?.customer_so_no, header?.ref, header?.po_doc_no]) {
+    const t = v == null ? '' : String(v).trim();
+    if (t) return t;
+  }
+  return '';
 }

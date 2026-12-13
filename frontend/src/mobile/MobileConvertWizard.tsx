@@ -14,7 +14,7 @@ import "./mobile.css";
 import { SI_TRANSFERABLE_DO_STATES } from '../vendor/shared/do-shipped-states';
 import { soCanRaiseDo } from '../vendor/shared/so-deliverable-states';
 import { soOffersTransferToDo } from '../lib/so-transfer-to-do';
-import { customerRefOf } from '../../../shared/src/lib/customer-ref';
+import { customerRefOf, salesOrderRefOf } from '../../../shared/src/lib/customer-ref';
 import { matchesSearch } from '../lib/so-ref-search';
 import { DESCRIPTION_2_LABEL } from '../vendor/scm/components/VariantDescription';
 import { lineDiscountShare } from '../vendor/shared/line-discount-share';
@@ -214,7 +214,7 @@ export function MobileConvertWizard({
     if (meta.source === "so") {
       return ((data?.salesOrders ?? []) as SoListRow[])
         .filter((r) => (target === "do" ? soOffersTransferToDo(r) : soCanRaiseDo(r.status, r.on_hold ?? null)))
-        .filter((r) => matchesSearch([r.debtor_name, r.doc_no, customerRefOf(r)], needle));
+        .filter((r) => matchesSearch([r.debtor_name, r.doc_no, salesOrderRefOf(r)], needle));
     }
     if (meta.source === "do") {
       return ((data?.deliveryOrders ?? []) as DoListRow[])

@@ -4,7 +4,7 @@
    usePackingRegions / usePackingPrint). */
 import { DateField } from "../vendor/scm/components/DateField";
 import { useState } from "react";
-import { packingScanTimesFor, scanPartsLine, usePackingLists, usePackingRegions, usePackingScanStatus, type PackingScanStatus } from "../vendor/scm/lib/packing-list-queries";
+import { lorryScanTimesWithRegion, packingScanTimesFor, scanPartsLine, usePackingLists, usePackingRegions, usePackingScanStatus, type PackingScanStatus } from "../vendor/scm/lib/packing-list-queries";
 import { partCountFor } from "../vendor/scm/lib/packing-list-split";
 import { usePackingPrint } from "../vendor/scm/components/usePackingPrint";
 import { fmtScanTime, regionLorrySummary, shiftIsoDate } from "../vendor/scm/lib/packing-list-model";
@@ -36,7 +36,7 @@ export function MobilePackingLists() {
   const [byRegion, setByRegion] = useState(false);
   const query = usePackingLists({ date, warehouseId: null, scope: 'company' });
   const lists = query.data?.lists ?? [];
-  const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: byRegion, scope: 'company' });
+  const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: true, scope: 'company' });
   const regions = regionQuery.data?.regions ?? [];
   const print = usePackingPrint(date, 'company');
   const scanSheets = usePackingScanStatus(date).data?.sheets;
@@ -121,7 +121,7 @@ export function MobilePackingLists() {
             <div style={muted}>
               {[l.driver_name, `${l.stop_count} ${l.stop_count === 1 ? "customer" : "customers"}`, `${l.units} ${l.units === 1 ? "unit" : "units"}`].filter(Boolean).join(" · ")}
             </div>
-            <div style={muted}>{scanTimesLine(packingScanTimesFor(scanSheets, "lorry", l.lorry_plate), date, l.source === "trip" ? 1 : partCountFor(l.do_count))}</div>
+            <div style={muted}>{scanTimesLine(lorryScanTimesWithRegion(scanSheets, l.lorry_plate, regions), date, l.source === "trip" ? 1 : partCountFor(l.do_count))}</div>
           </div>
           <button type="button" style={btn(false)} disabled={print.busy} onClick={() => print.one(l, "preview")}>Print</button>
         </div>

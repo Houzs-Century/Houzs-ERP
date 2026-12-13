@@ -206,3 +206,23 @@ export function packingScanTimesFor(
   if (!want || !sheets) return null;
   return sheets.find((s) => s.kind === kind && s.key === want) ?? null;
 }
+
+/** A lorry's scan times, filled from its region's sheet where the lorry's own sheet has none:
+ *  the region is the parent of its lorries (owner 2026-12-10, option A). */
+export function lorryScanTimesWithRegion(
+  sheets: readonly PackingScanStatus[] | undefined,
+  plate: string | null,
+  regions: readonly PackingRegionRow[],
+): PackingScanStatus | null {
+  const own = packingScanTimesFor(sheets, 'lorry', plate);
+  const key = packingPlateKey(plate);
+  const region = key ? regions.find((r) => r.lorry_plates.some((p) => packingPlateKey(p) === key)) : undefined;
+  const parent = region ? packingScanTimesFor(sheets, 'region', region.region) : null;
+  if (!parent) return own;
+  if (!own) return { ...parent, kind: 'lorry', key };
+  return {
+    ...own,
+    prepared_at: own.prepared_at ?? parent.prepared_at,
+    loaded_at: own.loaded_at ?? parent.loaded_at,
+  };
+}

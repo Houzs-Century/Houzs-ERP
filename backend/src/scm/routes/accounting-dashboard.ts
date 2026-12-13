@@ -55,7 +55,7 @@ import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayl
 import type { CommissionFacts } from '../../acc/performance-commission';
 import { loadForecastAccounts, loadGrid } from './accounting-forecast';
 import { buildBalanceSheetForecast } from './accounting-cashflow-forecast';
-import { monthSumsOf, teamSumsOf } from '../../acc/expense-estimates';
+import { monthSumsOf, teamBillsOf, teamSumsOf } from '../../acc/expense-estimates';
 import {
   COMPARE_GROUPS, COST_GROUPS, MONTH_RE, STAFF_COST_CATEGORY_ID, addFigures, compareAccountsOf, compareGroupOfPerformance, compareGroupOfPurchaseAccount, compareGroupOfSalesAccount,
   compareList, compareTotals, costGroupOfItemGroup, costGroupOfPerformance, costStructureList, emptyCompare, emptyCostStructure,
@@ -272,7 +272,7 @@ function sourcesOf(pre: Preload, release: ReleaseSource | null): { report: Repor
     monthSums: async (from, to, codes, teamOf) => {
       const wanted = new Set(codes);
       const rows = pre.gl.filter((r) => wanted.has(r.account_code) && r.entry_date >= from && r.entry_date <= to) as unknown as Array<Record<string, unknown>>;
-      return { ok: true as const, sums: monthSumsOf(rows), teams: teamSumsOf(rows, teamOf) };
+      return { ok: true as const, sums: monthSumsOf(rows), teams: teamSumsOf(rows, teamOf), bills: teamBillsOf(rows, teamOf) };
     },
     roles: async () => pre.roles,
     stockByBucket: async (date) => ({ ok: true as const, ...foldStockByBucket(pre.moves, pre.bucketOf, date) }),

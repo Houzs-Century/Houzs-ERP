@@ -279,3 +279,33 @@ export function lineAdviceBySoItem(data: TransferSuggestions | undefined, picks:
   }
   return out;
 }
+
+/** Ticking a source in the panel: the server's pick, else what the row still lacks, capped by what the source can spare. */
+export function tickQtyOf(picks: TransferPicks, s: SkuTransferSuggestion, src: TransferSource): number {
+  const max = maxMove(s, src);
+  if (src.suggestedQty > 0) return Math.min(max, src.suggestedQty);
+  return Math.min(max, Math.max(1, s.shortage - movedOf(picks, s)));
+}
+
+/** "Order a PO instead": every source of the row unticked, so its whole shortage goes to Proceed PO. */
+export function withoutRowPicks(picks: TransferPicks, s: SkuTransferSuggestion): TransferPicks {
+  const qty = { ...picks.qty };
+  for (const src of s.sources) qty[moveKey(s.id, src.warehouseId)] = 0;
+  return { ...picks, qty };
+}
+
+const unitsText = (n: number): string => `${n} ${n === 1 ? 'unit' : 'units'}`;
+
+/** The one-sentence result under a row's transfer panel. */
+export function transferResultText(s: SkuTransferSuggestion, picks: TransferPicks): string {
+  const moved = movedOf(picks, s);
+  if (moved === 0) return `Nothing picked. ${unitsText(s.shortage)} go to Proceed PO.`;
+  const from = s.sources.filter((src) => moveQtyOf(picks, s, src) > 0)
+    .map((src) => `${moveQtyOf(picks, s, src)} from ${src.warehouseCode ?? src.warehouseName ?? '-'}`).join(' and ');
+  const covered = coverShortLines(s.lines, moved);
+  const sos = [...new Set(s.lines.filter((l) => (covered.get(l.soItemId) ?? 0) > 0).map((l) => l.soDocNo))].join(', ');
+  const rest = s.shortage - moved;
+  return rest <= 0
+    ? `${sos} covered by ${from}. No PO needed.`
+    : `${sos} covered by ${from}. ${unitsText(rest)} still go to Proceed PO.`;
+}

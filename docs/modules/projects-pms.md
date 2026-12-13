@@ -151,7 +151,7 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
 - Whoever may attach a file to a task may also remove it — file-delete
   permission must mirror attach permission on every surface (desktop
   `TaskAttachmentRow`/`ChecklistRow`, and all three mobile gates).
-- Public contractor/brand share links must re-derive their scope from the
+- Public contractor/brand/region (`/t/`, by state) share links re-derive scope from the
   **token row** on every query (never trust a client-supplied flag), return
   only whitelisted columns, and respect the `revoked_at` kill switch; which
   floorplan task and whether money is exposed is decided by the route, not
@@ -216,14 +216,22 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
 - A Showroom project (type slug `showroom`, owner 2026-12-09) is one ongoing project per showroom, no
   end date. Its orders = the orders linked to it + the company's orders linked to NO project sold at its
   venue (trimmed, case-insensitive) from its start date, read that way and never re-linked
-  (`scm/lib/showroom-project.ts`). Project Overview shows it one row per month (`services/showroomMonths.ts`:
+  (`scm/lib/showroom-project.ts`); its venue also matches every former name of its store (`scm/lib/venue-renames.ts`). Renaming a
+  store in Project Maintenance > Venues renames, in that company and one transaction, its Showroom
+  projects and the Venue name of its showroom warehouses, and records the old name
+  (`project_venue_former_names`); orders and fairs keep theirs (`scm/lib/venue-rename.ts`, owner
+  2026-12-10). Project Overview shows it one row per month (`services/showroomMonths.ts`:
   orders by order date, costs by entry date, no rate card / forecast / last event). It is not a fair:
-  the fair pickers and detection, last event, setup / dismantle lists and the Venture Sales Attending
+  the fair pickers and detection, last event, setup / dismantle lists, the in-house setup / dismantle
+  trips and the Logistics fair income (`scm/lib/fair-trips.ts`) and the Venture Sales Attending
   push leave it out. Create one with `backend/scripts/create-showroom-project.mjs` (plan / apply).
 - The evening sales report (one bill per line: booklet no, amount, salesperson;
   a "+ N(T)" transport or "(D)" disposal tail is kept apart) is DERIVED from the
-  project chat on every read — notes by the Owner position, Ummu or weisiang
-  (`canSaveSalesReport`, both sides), newest message winning per booklet number
+  project chat on every read — notes by the every-event tier (the Owner
+  position, Ummu, Vivian, Wei Siang, Loo Wen Wei, a Sales Director, the Finance
+  Manager) or by that event's Sales Attending and PIC; a Sales Person posts only
+  where they stand (`canSaveSalesReport`; the per-event half reaches the chat as
+  `can_save`), newest message winning per booklet number
   (`GET /api/project-sales-bills/:id`, `routes/project-sales-bills.ts`; parser
   `scm/shared/sales-report-parse.ts` mirrored to the frontend; rules in
   `routes/lib/sales-report-bills.ts`). Void = archive the note (`POST
@@ -328,12 +336,12 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
   `GET /api/projects/outstanding-tasks`, gated `projects.reminders`; its own
   file, mounted before the projects router so `/:id` cannot swallow it),
   `projects_print.ts`, `finance.ts`, `notifications.ts`,
-  `publicContractorCalendar.ts`, `publicBrandCalendar.ts`, `brandShare.ts`,
+  `publicContractorCalendar.ts`, `publicBrandCalendar.ts`, `publicRegionCalendar.ts`, `brandShare.ts`, `regionShare.ts`,
   `backend/src/scm/routes/reports.ts` (Fair/Sales Report).
 - Backend services: `backend/src/services/projects.ts`, `outstandingTasks.ts`
   (Reminder view query), `auth.ts`,
   `positionPolicy.ts`, `pmsAccess.ts`, `projectGates.ts`, `contractorShare.ts`,
-  `brandShare.ts`, `shareCalendar.ts`, `permissions.ts`,
+  `brandShare.ts`, `regionShare.ts` (region keys and states), `shareCalendar.ts`, `permissions.ts`,
   `agents/fair-report-parse.ts`, `agents/schedule-reconcile.ts`.
 - Backend libs: `backend/src/scm/lib/venue-binding.ts`, `canonical-venue.ts`,
   `canonical-state.ts`, `fair-report.ts`,

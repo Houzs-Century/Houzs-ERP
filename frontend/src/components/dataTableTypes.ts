@@ -16,7 +16,7 @@ export interface Column<T, L = never> {
   getValue?: (row: T) => string | number | boolean | null | undefined;
   sortValue?: (row: T) => string | number | boolean | null | undefined;
   sortCompare?: (a: T, b: T) => number;
-  filterType?: "date" | "number";
+  filterType?: "date" | "number" | "doc" | "text";
   dateValue?: (row: T) => string | null | undefined;
   numberValue?: (row: T) => number | null | undefined;
   searchValue?: (row: T) => string | null | undefined;

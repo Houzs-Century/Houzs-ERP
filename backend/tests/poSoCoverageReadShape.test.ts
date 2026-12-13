@@ -320,13 +320,13 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
       mrp_supplier_category_lead_times: 1, // owner's per-supplier lead override, loaded beside the base
 
       delivery_order_items: 2,            // goods trace 1 + MRP's unlinked-line read 1 (the fake has no .is(), so it degrades to link-only)
-      delivery_orders: 1,                 // MRP committed shipments
+      delivery_orders: 2,                 // MRP committed shipments; the DRAFT DO lines that claim stock first (owner 2026-12-10)
       delivery_return_items: 1,           // owner 2026-12-01: returned qty is demand again (lib/mrp-returned.ts)
       purchase_consignment_order_items: 1, // open PC Order lines as MRP incoming (owner 2026-12-07, company 1), issued in the MRP read wave
       stock_adjustment_lines: 1,          // adjustments batched with a real PO count as received (owner 2026-12-08, option A), issued beside the batch-binding lot read
       fabric_trackings: 1,                // HC-0128 NB-series fabric codes (NB FURNITURE routing), issued in the MRP read wave so it adds no wait
     });
-    expect(db.totalReads()).toBe(36); // +1 (2026-12-08): adjustment PO receipts, beside the lot read; +1 (2026-12-07): open PC Order lines as MRP incoming, in the read wave; +2 (2026-12-02): own-PO READY claims, issued beside the batch claims so they add no wait; +2 owner 2026-12-02: linked-PO count (PO lines + slices); +3 owner 2026-12-01: batch-binding lots + non-selling warehouses + returned qty; +1: READY batch claims (2026-12-01, the reserved layer); +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
+    expect(db.totalReads()).toBe(37); // +1 (2026-12-10): DRAFT DOs whose lines claim stock first; +1 (2026-12-08): adjustment PO receipts, beside the lot read; +1 (2026-12-07): open PC Order lines as MRP incoming, in the read wave; +2 (2026-12-02): own-PO READY claims, issued beside the batch claims so they add no wait; +2 owner 2026-12-02: linked-PO count (PO lines + slices); +3 owner 2026-12-01: batch-binding lots + non-selling warehouses + returned qty; +1: READY batch claims (2026-12-01, the reserved layer); +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
   });
 
   it('has the delivered ledger and the MRP engine in flight before the stored-origin chain validates its SOs', async () => {

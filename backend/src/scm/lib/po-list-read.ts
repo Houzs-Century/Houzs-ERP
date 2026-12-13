@@ -4,6 +4,7 @@ import { PO_STATUS_BUCKETS } from './po-status-buckets';
 import { HELD_OR_TERM, HOLD_COLUMNS } from './document-hold';
 import { escapeForOr } from './postgrest-search';
 import { scopeToCompany, type CompanyScopeCtx } from './companyScope';
+import { applyListConditions, readListConditions, type ConditionTarget, type ListConditions } from './list-column-conditions';
 import { inArm } from './so-ref-search';
 import { chunkIn } from './paginate-all';
 
@@ -39,9 +40,16 @@ export type PoListFilters = {
   creditorNames: string[] | null;
   creditorCodes: string[] | null;
   currencies: string[] | null;
+  conditions: ListConditions;
   docDates: string[] | null;
   soRefPoIds: string[];
   itemCodePoIds: string[];
+};
+
+/** Grid column key -> where its conditions run on the server; any other column's condition stays page-local. */
+export const PO_CONDITION_TARGETS: Readonly<Record<string, ConditionTarget>> = {
+  po_number: { kind: 'doc', cols: ['po_number', 'linked_ac_docno'] },
+  erp_doc_no: { kind: 'doc', cols: ['po_number'] },
 };
 
 const param = (v: string | undefined): string | null => (v === undefined || v === '' ? null : v);
@@ -74,6 +82,7 @@ export function readPoListFilters(query: (key: string) => string | undefined): P
     creditorNames: jsonArrayParam(query('creditorNames')),
     creditorCodes: jsonArrayParam(query('creditorCodes')),
     currencies: jsonArrayParam(query('currencies')),
+    conditions: readListConditions(query('cols'), PO_CONDITION_TARGETS),
     docDates: isoDates(jsonArrayParam(query('docDates'))),
     soRefPoIds: [],
     itemCodePoIds: [],
@@ -149,6 +158,7 @@ export function filterPoList<Q>(q: Q, f: PoListFilters, c: CompanyScopeCtx, vali
   }
   if (f.from) out = out.gte('po_date', f.from);
   if (f.to) out = out.lte('po_date', f.to);
+  out = applyListConditions(out, f.conditions);
   return out as unknown as Q;
 }
 

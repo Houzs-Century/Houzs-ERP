@@ -51,7 +51,7 @@ describe('buildMrpChildRows — the lines under an MRP row, in its columns', () 
 
     expect(rows).toHaveLength(2);
     expect(filledKeys(rows[0]?.cells ?? {})).toEqual(
-      ['deliveryDate', 'description', 'processingDate', 'qtyNeeded', 'select', 'shortage', 'supplier'],
+      ['deliveryDate', 'description', 'processingDate', 'qtyNeeded', 'select', 'shortage', 'soDate', 'supplier'],
     );
   });
 
@@ -68,6 +68,12 @@ describe('buildMrpChildRows — the lines under an MRP row, in its columns', () 
       expect.arrayContaining(['soNo', 'customer', 'soDate']),
     ]);
     expect(rows[0]?.cells.state).toBeNull();
+  });
+
+  test('every order line shows its own SO date, even when all lines share it (owner 2026-12-10)', () => {
+    const same = group([sku('BF-QUEEN', [line({ soItemId: 'a' }), line({ soItemId: 'b', soDocNo: 'HC-SO-007200' })])]);
+    const rows = buildMrpChildRows(same, options({ shape: 'model' }));
+    expect(rows.map((row) => row.cells.soDate)).toEqual(['2025/07/09', '2025/07/09']);
   });
 
   test('a customised line shows its remark in Description, in every category shape', () => {

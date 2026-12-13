@@ -120,12 +120,15 @@ export type StockClaimOrder = {
  *  an SO whose Delivery Date falls on or before `jumpUntil` (today + DELIVERY_DATE_JUMP_DAYS, owner 2026-12-08: 5) goes first, by that
  *  date; every other SO queues by its Delivery Date when it has one, else by its Sales
  *  Exemption date; ties go to the earlier processing date. Neither date is ever rewritten.
- *  Null when the SO carries no date at all. */
-export function stockClaimKey(o: StockClaimOrder, jumpUntil: string): string | null {
+ *  A line on a DRAFT delivery order goes ahead of all of them (owner 2026-12-10, option A):
+ *  the draft has not deducted stock yet, but its goods are held for it.
+ *  Null when the SO carries no date at all and the line is on no draft DO. */
+export function stockClaimKey(o: StockClaimOrder, jumpUntil: string, onDraftDo: boolean): string | null {
   const delivery = dayOf(o.amended_delivery_date);
   const exemption = dayOf(o.sales_exemption_expiry) ?? dayOf(o.customer_delivery_date);
   const processing = dayOf(o.processing_date) ?? '9999-12-31';
-  if (delivery !== null && delivery <= jumpUntil) return `0|${delivery}|${processing}`;
   const queueDate = delivery ?? exemption;
-  return queueDate === null ? null : `1|${queueDate}|${processing}`;
+  if (onDraftDo) return `0|${queueDate ?? '9999-12-31'}|${processing}`;
+  if (delivery !== null && delivery <= jumpUntil) return `1|${delivery}|${processing}`;
+  return queueDate === null ? null : `2|${queueDate}|${processing}`;
 }

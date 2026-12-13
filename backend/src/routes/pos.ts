@@ -17,6 +17,7 @@ import { loadKpiUnitsByDoc } from "../scm/lib/kpi-units";
 import { kpiSenForDocs, posKpiSenForDocs, posRuleFlags, splitScopeRevenue, type PosKpiRule } from "../scm/lib/pos-kpi-split";
 import { loadPos2990KpiRules } from "../scm/lib/pos-2990-kpi-rules";
 import { readSalesPlace, salesPlaceFacet, salesPlaceSql, type SalesPlaceEntry } from "../scm/lib/pos-sales-place";
+import { loadCompanyVenueRenames } from "../scm/lib/venue-renames";
 import { loadFairsByIds, type FairDb } from "../scm/lib/fair-binding";
 import type { FairProjectRow } from "../scm/lib/fair-options";
 import { activeCompanySql } from "../scm/lib/companyScope";
@@ -302,8 +303,9 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
       placeRowList.map((r) => Number(r.projectid)).filter(Number.isInteger),
     );
   } catch { }
-  const places = salesPlaceFacet(placeRowList, events);
-  const placeClause = salesPlaceSql(place);
+  const renames = await loadCompanyVenueRenames(DB, companyId);
+  const places = salesPlaceFacet(placeRowList, events, renames);
+  const placeClause = salesPlaceSql(place, renames);
   if (placeClause) { conds.push(placeClause.sql); binds.push(...placeClause.binds); }
 
   type Agg = { cnt: number; total_sen: number; goods_sen: number };

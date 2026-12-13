@@ -15,6 +15,7 @@ import { initialsLikes } from "../services/projects";
 import { scmAreaReadable } from "../scm/middleware/area-guard";
 import type { AuthUser } from "../services/auth";
 import { NOTE_KIND_WORD } from "../acc/credit-notes";
+import { salesOrderRefOf } from "../../../shared/src/lib/customer-ref";
 
 function projectWordSearch(q: string): { sql: string; binds: string[] } {
   const binds: string[] = [];
@@ -272,7 +273,7 @@ async function appendScmHits(
 
   const soQuery = sb
     .from("mfg_sales_orders")
-    .select("doc_no, debtor_name, phone, ref, so_date, branding, status")
+    .select("doc_no, debtor_name, phone, ref, customer_so_no, so_date, branding, status")
     .or(
       [
         `doc_no.ilike.${wildcard}`, `debtor_name.ilike.${wildcard}`,
@@ -356,7 +357,7 @@ async function appendScmHits(
       id: docNo,
       title: docNo,
       subtitle:
-        [str(r.debtor_name), str(r.branding), str(r.ref)].filter(Boolean).join(" · ") ||
+        [str(r.debtor_name), str(r.branding), salesOrderRefOf(r)].filter(Boolean).join(" · ") ||
         str(r.phone),
       date: str(r.so_date),
       status: str(r.status),

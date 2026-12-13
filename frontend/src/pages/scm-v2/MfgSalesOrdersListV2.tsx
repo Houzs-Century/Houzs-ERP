@@ -95,7 +95,7 @@ import { capability } from "../../auth/capabilities";
 import { buildVariantSummary, fmtSen, fmtDate, orderLineIdentity } from "@2990s/shared";
 import { soExemptionExpiryOf } from "../../lib/so-exemption-expiry";
 import { formatPhone } from "@2990s/shared/phone";
-import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { soStreetTail } from '../../../../shared/src/vendor/scm/lib/order-address';
 import { todayMyt } from "../../vendor/scm/lib/dates";
 import { soListBalanceSen, soListPaidSen } from "../../vendor/scm/lib/so-list-balance";
@@ -190,7 +190,7 @@ const SO_AUTOCOUNT_KEYS = [
   "detail_description_2", "uom", "unit_price", "qty", "venue",
 ];
 
-const refOf = (r: SoRow): string => customerRefOf(r) || "—";
+const refOf = (r: SoRow): string => salesOrderRefOf(r) || "—";
 const soAwaitingDelivery = (r: SoRow): boolean =>
   r.delivery_state !== "full" &&
   !["delivered", "invoiced", "returned"].includes(r.lifecycle_state ?? "") &&

@@ -45,7 +45,7 @@ const emptyResp = (over: Partial<MrpResponse>): MrpResponse => ({
   ...over,
 });
 
-const NO_FILTERS = { dateFrom: '', dateTo: '', dateBasis: 'delivery' as const, onlyShort: false, search: '', hideStockCheck: false, holdSoDocNos: [] as string[] };
+const NO_FILTERS = { dateFrom: '', dateTo: '', dateBasis: 'delivery' as const, onlyShort: false, search: '', hideStockCheck: false, holdSoDocNos: [] as string[], warehouseIds: [] as string[] };
 const views = mrpViews(undefined);
 const viewOf = (v: string) => views.find((x) => x.value === v)!;
 
@@ -270,5 +270,29 @@ describe('buildMrpWorkbookBlob — the rendered workbook', () => {
     expect(cell('L5')).toBeUndefined();
     expect(cell('N5')).toBe('CONFIRMED');
     expect(cell('M5')).toBe(1);
+  });
+});
+
+describe('warehouse multi-select narrows the screen and the export alike', () => {
+  const resp = emptyResp({
+    skus: [
+      sku({ warehouseId: 'w-kl', warehouseCode: 'KL', lines: [line({ soItemId: 'a', soDocNo: 'HC-SO-KL' })] }),
+      sku({ warehouseId: 'w-pg', warehouseCode: 'PG', lines: [line({ soItemId: 'b', soDocNo: 'HC-SO-PG' })] }),
+      sku({ warehouseId: 'w-sbh', warehouseCode: 'SBH', lines: [line({ soItemId: 'c', soDocNo: 'HC-SO-SBH' })] }),
+    ],
+    sofaSets: [sofaSet({ warehouseId: 'w-pg', soDocNo: 'HC-SO-PGSOFA' }), sofaSet({ warehouseId: 'w-kl', soDocNo: 'HC-SO-KLSOFA', soItemId: 'k' })],
+  });
+  const docs = (view: string, warehouseIds: string[]) =>
+    computeTabModels(resp, viewOf(view), { ...NO_FILTERS, warehouseIds })
+      .viewSkus.flatMap((s) => s.lines.map((l) => l.soDocNo)).sort();
+
+  test('no pick shows every location', () => {
+    expect(docs('mattress', [])).toEqual(['HC-SO-KL', 'HC-SO-PG', 'HC-SO-SBH']);
+  });
+  test('two picks keep exactly those two locations', () => {
+    expect(docs('mattress', ['w-kl', 'w-sbh'])).toEqual(['HC-SO-KL', 'HC-SO-SBH']);
+  });
+  test('the sofa tab narrows its sets the same way', () => {
+    expect(docs('sofa', ['w-pg'])).toEqual(['HC-SO-PGSOFA']);
   });
 });

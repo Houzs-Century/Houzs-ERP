@@ -17,6 +17,8 @@
 // Regenerated 2026-11-17 for "ready is Pending Schedule, Overdue is not ready on
 // or past the due day": those three go back to PENDING_SCHEDULE. Nothing else moved.
 // 2026-11-18: every row gains dp_from_name (null here; a DP job's origin). Nothing else moved.
+// 2026-12-09: an ASSR delivery leg gains method_unset (true here — ASSR-001 has no
+// method chosen; ASSR-only, so SO/DP/project rows are unchanged). Nothing else moved.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import before from './__fixtures__/dp-board-before.json';
