@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { cn } from "../../../lib/utils";
 import { fmtSen } from "../../../../../shared/src/vendor/shared/format";
 import { expiryStatus, type ComplianceTone } from "../../../vendor/shared/lorry-compliance";
-import { LORRY_TYPE_LABEL, useLorries, useLorryPositions, type LorryRow } from "../../../vendor/scm/lib/lorries-queries";
+import { LORRY_TYPE_LABEL, engineOffIds, useLorries, useLorryPositions, type LorryRow } from "../../../vendor/scm/lib/lorries-queries";
 import { useDrivers } from "../../../vendor/scm/lib/drivers-queries";
 import { useHelpers } from "../../../vendor/scm/lib/helpers-queries";
 import { useThreePLCompanies } from "../../../vendor/scm/lib/threepl-companies-queries";
@@ -36,6 +36,7 @@ export function LorriesBoard({ onNew }: { onNew: () => void }) {
 
   const ws = useMemo(() => (warehouses.data ?? []).map((w) => ({ id: w.id, code: w.code, name: w.name })), [warehouses.data]);
   const driverName = useMemo(() => new Map((drivers.data ?? []).map((d) => [d.id, d.name])), [drivers.data]);
+  const engineOff = useMemo(() => engineOffIds(positions.data ?? []), [positions.data]);
   const gpsAt = useMemo(() => new Map((positions.data ?? []).map((p) => [p.lorry_id, p.recorded_at])), [positions.data]);
   const all = lorries.data ?? [];
   const shown = all.filter((l) => (home === "all" || (lorryHome(l) ?? "none") === home)
@@ -86,7 +87,7 @@ export function LorriesBoard({ onNew }: { onNew: () => void }) {
                     <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", gpsAt.has(l.id) ? "bg-[color:var(--hz-dk-synced-bg,#dcebe3)] text-[#1f5c43]" : "bg-surface-2 text-ink-muted")}>{gpsAt.has(l.id) ? "GPS live" : "No GPS"}</span>
                   </div>
                   <div className="mt-1 text-[12px] text-ink-muted">{own ? "Own fleet" : carrier ?? "3PL"} · {LORRY_TYPE_LABEL[l.type]}{l.model ? ` · ${l.model}` : ""}{l.active ? "" : " · Not in use"}</div>
-                  <div className="my-1.5"><LorrySide box={box} /></div>
+                  <div className="my-1.5"><LorrySide box={box} engineOff={engineOff.has(l.id)} /></div>
                   <div className="flex flex-wrap gap-x-3 text-[12px] text-ink">
                     {box ? <span>{box.length} × {box.width} × {box.height} ft · {box.m3} m³</span> : <span className="text-[#80501c]">Box size not entered</span>}
                   </div>

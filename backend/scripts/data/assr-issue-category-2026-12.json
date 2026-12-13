@@ -1,0 +1,6747 @@
+{
+"decided": "2026-12-12 owner: 14 who-caused-it categories",
+"categories": [
+"Product defect(Supplier)",
+"Wrong spec made(Supplier)",
+"Short shipped(Supplier)",
+"Incorrect Item Delivered(Warehouse)",
+"Wrong unit picked(Warehouse)",
+"Missing / Short Items(Warehouse)",
+"Handling damage(Transportation)",
+"Installation issue(Transportation)",
+"Wrong SKU / spec keyed(Sales)",
+"Remark not recorded(Sales)",
+"Wrong info to customer(Sales)",
+"PO differs from SO(Purchasing)",
+"Warranty Service Request",
+"Others(Customer)"
+],
+"cases": [
+{
+"id": 622,
+"assr_no": "A|CC-000367",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 623,
+"assr_no": "A|CC-000368",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 624,
+"assr_no": "A|CC-000369",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 625,
+"assr_no": "A|CC-000370",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 626,
+"assr_no": "A|CC-000371",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 627,
+"assr_no": "A|CC-000372",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 628,
+"assr_no": "A|CC-000373",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 629,
+"assr_no": "A|CC-000374",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 630,
+"assr_no": "A|CC-000375",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 631,
+"assr_no": "A|CC-000376",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 632,
+"assr_no": "A|CC-000377",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 633,
+"assr_no": "A|CC-000378",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 634,
+"assr_no": "A|CC-000379",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 635,
+"assr_no": "A|CC-000380",
+"from": "Others",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 636,
+"assr_no": "A|CC-000381",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 637,
+"assr_no": "A|CC-000382",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 638,
+"assr_no": "A|CC-000383",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 639,
+"assr_no": "A|CC-000384",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 640,
+"assr_no": "A|CC-000385",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 641,
+"assr_no": "A|CC-000386",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 642,
+"assr_no": "A|CC-000387",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 643,
+"assr_no": "A|CC-000388",
+"from": "Others",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 644,
+"assr_no": "A|CC-000389",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 645,
+"assr_no": "A|CC-000390",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 646,
+"assr_no": "A|CC-000391",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 647,
+"assr_no": "A|CC-000392",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 648,
+"assr_no": "A|CC-000393",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 649,
+"assr_no": "A|CC-000394",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 650,
+"assr_no": "A|CC-000395",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 651,
+"assr_no": "A|CC-000396",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 652,
+"assr_no": "A|CC-000398",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 653,
+"assr_no": "A|CC-000399",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 654,
+"assr_no": "A|CC-000400",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 655,
+"assr_no": "A|CC-000401",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 656,
+"assr_no": "A|CC-000402",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 657,
+"assr_no": "A|CC-000403",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 658,
+"assr_no": "A|CC-000404",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 659,
+"assr_no": "A|CC-000405",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 660,
+"assr_no": "A|CC-000406",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 661,
+"assr_no": "A|CC-000407",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 662,
+"assr_no": "A|CC-000408",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 663,
+"assr_no": "A|CC-000409",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 664,
+"assr_no": "A|CC-000410",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 665,
+"assr_no": "A|CC-000411",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 666,
+"assr_no": "A|CC-000412",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 667,
+"assr_no": "A|CC-000413",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 668,
+"assr_no": "A|CC-000415",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 669,
+"assr_no": "A|CC-000416",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 670,
+"assr_no": "A|CC-000417",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 671,
+"assr_no": "A|CC-000418",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 672,
+"assr_no": "A|CC-000419",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 673,
+"assr_no": "A|CC-000420",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 674,
+"assr_no": "A|CC-000421",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 675,
+"assr_no": "A|CC-000422",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 676,
+"assr_no": "A|CC-000423",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 677,
+"assr_no": "A|CC-000424",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 678,
+"assr_no": "A|CC-000425",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 679,
+"assr_no": "A|CC-000426",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 680,
+"assr_no": "A|CC-000427",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 681,
+"assr_no": "A|CC-000428",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 682,
+"assr_no": "A|CC-000429",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 683,
+"assr_no": "A|CC-000430",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 684,
+"assr_no": "A|CC-000431",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 685,
+"assr_no": "A|CC-000432",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 686,
+"assr_no": "A|CC-000433",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 687,
+"assr_no": "A|CC-000434",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 688,
+"assr_no": "A|CC-000435",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 689,
+"assr_no": "A|CC-000436",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 690,
+"assr_no": "A|CC-000437",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 691,
+"assr_no": "A|CC-000438",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 692,
+"assr_no": "A|CC-000439",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 693,
+"assr_no": "A|CC-000440",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 694,
+"assr_no": "A|CC-000441",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 695,
+"assr_no": "A|CC-000442",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 696,
+"assr_no": "A|CC-000443",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 697,
+"assr_no": "A|CC-000444",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 698,
+"assr_no": "A|CC-000445",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 699,
+"assr_no": "A|CC-000446",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 700,
+"assr_no": "A|CC-000447",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 701,
+"assr_no": "A|CC-000448",
+"from": "Others",
+"to": "Remark not recorded(Sales)"
+},
+{
+"id": 702,
+"assr_no": "A|CC-000452",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 703,
+"assr_no": "A|CC-000453",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 704,
+"assr_no": "A|CC-000454",
+"from": "Others",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 705,
+"assr_no": "A|CC-000455",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 706,
+"assr_no": "A|CC-000456",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 707,
+"assr_no": "A|CC-000457",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 708,
+"assr_no": "A|CC-000458",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 709,
+"assr_no": "A|CC-000459",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 710,
+"assr_no": "A|CC-000460",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 711,
+"assr_no": "A|CC-000461",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 712,
+"assr_no": "A|CC-000462",
+"from": "Others",
+"to": "Remark not recorded(Sales)"
+},
+{
+"id": 713,
+"assr_no": "A|CC-000463",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 714,
+"assr_no": "A|CC-000464",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 715,
+"assr_no": "A|CC-000465",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 716,
+"assr_no": "A|CC-000466",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 717,
+"assr_no": "A|CC-000467",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 718,
+"assr_no": "A|CC-000468",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 719,
+"assr_no": "A|CC-000469",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 720,
+"assr_no": "A|CC-000470",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 721,
+"assr_no": "A|CC-000471",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 722,
+"assr_no": "A|CC-000472",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 723,
+"assr_no": "A|CC-000473",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 724,
+"assr_no": "A|CC-000474",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 725,
+"assr_no": "A|CC-000475",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 726,
+"assr_no": "A|CC-000476",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 727,
+"assr_no": "A|CC-000477",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 728,
+"assr_no": "A|CC-000478",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 729,
+"assr_no": "A|CC-000479",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 730,
+"assr_no": "A|CC-000480",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 731,
+"assr_no": "A|CC-000481",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 732,
+"assr_no": "A|CC-000482",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 733,
+"assr_no": "A|CC-000483",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 734,
+"assr_no": "A|CC-000484",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 735,
+"assr_no": "A|CC-000485",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 736,
+"assr_no": "A|CC-000486",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 737,
+"assr_no": "A|CC-000487",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 738,
+"assr_no": "A|CC-000488",
+"from": "Others",
+"to": "Remark not recorded(Sales)"
+},
+{
+"id": 739,
+"assr_no": "A|CC-000489",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 740,
+"assr_no": "A|CC-000490",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 741,
+"assr_no": "A|CC-000491",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 742,
+"assr_no": "A|CC-000492",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 743,
+"assr_no": "A|CC-000493",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 744,
+"assr_no": "A|CC-000494",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 745,
+"assr_no": "A|CC-000495",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 746,
+"assr_no": "A|CC-000496",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 747,
+"assr_no": "A|CC-000497",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 748,
+"assr_no": "A|CC-000498",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 749,
+"assr_no": "A|CC-000499",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 750,
+"assr_no": "A|CC-000500",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 751,
+"assr_no": "A|CC-000501",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 752,
+"assr_no": "A|CC-000502",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 753,
+"assr_no": "A|CC-000503",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 754,
+"assr_no": "A|CC-000504",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 755,
+"assr_no": "A|CC-000505",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 756,
+"assr_no": "A|CC-000506",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 757,
+"assr_no": "A|CC-000507",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 758,
+"assr_no": "A|CC-000508",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 759,
+"assr_no": "A|CC-000509",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 760,
+"assr_no": "A|CC-000510",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 761,
+"assr_no": "A|CC-000511",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 762,
+"assr_no": "A|CC-000512",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 763,
+"assr_no": "A|CC-000513",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 764,
+"assr_no": "A|CC-000514",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 765,
+"assr_no": "A|CC-000515",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 766,
+"assr_no": "A|CC-000516",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 767,
+"assr_no": "A|CC-000517",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 768,
+"assr_no": "A|CC-000518",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 769,
+"assr_no": "A|CC-000519",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 770,
+"assr_no": "A|CC-000520",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 771,
+"assr_no": "A|CC-000521",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 772,
+"assr_no": "A|CC-000522",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 773,
+"assr_no": "A|CC-000523",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 774,
+"assr_no": "A|CC-000524",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 775,
+"assr_no": "A|CC-000525",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 776,
+"assr_no": "A|CC-000526",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 777,
+"assr_no": "A|CC-000528",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 778,
+"assr_no": "A|CC-000531",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 779,
+"assr_no": "A|CC-000532",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 780,
+"assr_no": "A|CC-000533",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 781,
+"assr_no": "A|CC-000536",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 782,
+"assr_no": "A|CC-000540",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 783,
+"assr_no": "A|CC-000542",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 784,
+"assr_no": "A|CC-000543",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 785,
+"assr_no": "A|CC-000544",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 786,
+"assr_no": "A|CC-000545",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 787,
+"assr_no": "A|CC-000546",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 788,
+"assr_no": "A|CC-000554",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 789,
+"assr_no": "A|CC-000555",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 790,
+"assr_no": "A|CC-000556",
+"from": "Others",
+"to": "Remark not recorded(Sales)"
+},
+{
+"id": 791,
+"assr_no": "A|CC-000557",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 792,
+"assr_no": "A|CC-000558",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 793,
+"assr_no": "A|CC-000559",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 794,
+"assr_no": "A|CC-000560",
+"from": "Others",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 795,
+"assr_no": "A|CC-000561",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 796,
+"assr_no": "A|CC-000562",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 797,
+"assr_no": "A|CC-000563",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 798,
+"assr_no": "A|CC-000564",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 799,
+"assr_no": "A|CC-000565",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 800,
+"assr_no": "A|CC-000566",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 801,
+"assr_no": "A|CC-000567",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 802,
+"assr_no": "A|CC-000568",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 803,
+"assr_no": "A|CC-000569",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 804,
+"assr_no": "A|CC-000570",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 805,
+"assr_no": "A|CC-000571",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 806,
+"assr_no": "A|CC-000572",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 807,
+"assr_no": "A|CC-000573",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 808,
+"assr_no": "A|CC-000574",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 809,
+"assr_no": "A|CC-000576",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 810,
+"assr_no": "A|CC-000577",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 811,
+"assr_no": "A|CC-000578",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 812,
+"assr_no": "A|CC-000579",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 813,
+"assr_no": "A|CC-000580",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 814,
+"assr_no": "A|CC-000582",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 815,
+"assr_no": "A|CC-000583",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 816,
+"assr_no": "A|CC-000584",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 817,
+"assr_no": "A|CC-000585",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 818,
+"assr_no": "A|CC-000586",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 819,
+"assr_no": "A|CC-000587",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 820,
+"assr_no": "A|CC-000588",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 821,
+"assr_no": "A|CC-000589",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 822,
+"assr_no": "A|CC-000590",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 823,
+"assr_no": "A|CC-000591",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 824,
+"assr_no": "A|CC-000592",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 825,
+"assr_no": "A|CC-000593",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 826,
+"assr_no": "A|CC-000594",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 827,
+"assr_no": "A|CC-000595",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 828,
+"assr_no": "A|CC-000596",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 829,
+"assr_no": "A|CC-000597",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 830,
+"assr_no": "A|CC-000598",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 831,
+"assr_no": "A|CC-000599",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 832,
+"assr_no": "A|CC-000600",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 833,
+"assr_no": "A|CC-000601",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 834,
+"assr_no": "A|CC-000602",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 835,
+"assr_no": "A|CC-000603",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 836,
+"assr_no": "A|CC-000604",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 837,
+"assr_no": "A|CC-000605",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 838,
+"assr_no": "A|CC-000606",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 839,
+"assr_no": "A|CC-000607",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 840,
+"assr_no": "A|CC-000608",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 841,
+"assr_no": "A|CC-000610",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 842,
+"assr_no": "A|CC-000611",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 843,
+"assr_no": "A|CC-000612",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 844,
+"assr_no": "A|CC-000613",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 845,
+"assr_no": "A|CC-000614",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 846,
+"assr_no": "A|CC-000615",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 847,
+"assr_no": "A|CC-000616",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 848,
+"assr_no": "A|CC-000617",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 849,
+"assr_no": "A|CC-000618",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 850,
+"assr_no": "A|CC-000619",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 851,
+"assr_no": "A|CC-000620",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 852,
+"assr_no": "A|CC-000621",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 853,
+"assr_no": "A|CC-000622",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 854,
+"assr_no": "A|CC-000623",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 855,
+"assr_no": "A|CC-000624",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 856,
+"assr_no": "A|CC-000625",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 857,
+"assr_no": "A|CC-000626",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 858,
+"assr_no": "A|CC-000627",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 859,
+"assr_no": "A|CC-000628",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 860,
+"assr_no": "A|CC-000630",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 861,
+"assr_no": "A|CC-000631",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 862,
+"assr_no": "A|CC-000632",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 863,
+"assr_no": "A|CC-000633",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 864,
+"assr_no": "A|CC-000635",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 865,
+"assr_no": "A|CC-000637",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 866,
+"assr_no": "A|CC-000638",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 867,
+"assr_no": "A|CC-000639",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 868,
+"assr_no": "A|CC-000640",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 869,
+"assr_no": "A|CC-000641",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 870,
+"assr_no": "A|CC-000642",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 871,
+"assr_no": "A|CC-000643",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 872,
+"assr_no": "A|CC-000644",
+"from": "Others",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 873,
+"assr_no": "A|CC-000645",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 874,
+"assr_no": "A|CC-000646",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 875,
+"assr_no": "A|CC-000647",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 876,
+"assr_no": "A|CC-000648",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 877,
+"assr_no": "A|CC-000649",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 878,
+"assr_no": "A|CC-000650",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 879,
+"assr_no": "A|CC-000651",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 880,
+"assr_no": "A|CC-000652",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 881,
+"assr_no": "A|CC-000653",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 882,
+"assr_no": "A|CC-000654",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 883,
+"assr_no": "A|CC-000655",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 884,
+"assr_no": "A|CC-000656",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 885,
+"assr_no": "A|CC-000657",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 886,
+"assr_no": "A|CC-000658",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 887,
+"assr_no": "A|CC-000659",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 888,
+"assr_no": "A|CC-000660",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 889,
+"assr_no": "A|CC-000661",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 890,
+"assr_no": "A|CC-000662",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 891,
+"assr_no": "A|CC-000663",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 892,
+"assr_no": "A|CC-000664",
+"from": "Others",
+"to": "Remark not recorded(Sales)"
+},
+{
+"id": 893,
+"assr_no": "A|CC-000665",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 894,
+"assr_no": "A|CC-000666",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 895,
+"assr_no": "A|CC-000667",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 896,
+"assr_no": "A|CC-000668",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 897,
+"assr_no": "A|CC-000669",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 898,
+"assr_no": "A|CC-000670",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 899,
+"assr_no": "A|CC-000671",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 900,
+"assr_no": "A|CC-000672",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 901,
+"assr_no": "A|CC-000673",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 902,
+"assr_no": "A|CC-000674",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 903,
+"assr_no": "A|CC-000675",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 904,
+"assr_no": "A|CC-000676",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 905,
+"assr_no": "A|CC-000677",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 906,
+"assr_no": "A|CC-000678",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 907,
+"assr_no": "A|CC-000679",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 908,
+"assr_no": "A|CC-000680",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 909,
+"assr_no": "A|CC-000681",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 910,
+"assr_no": "A|CC-000682",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 911,
+"assr_no": "A|CC-000683",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 912,
+"assr_no": "A|CC-000684",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 913,
+"assr_no": "A|CC-000685",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 914,
+"assr_no": "A|CC-000686",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 915,
+"assr_no": "A|CC-000687",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 916,
+"assr_no": "A|CC-000688",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 917,
+"assr_no": "A|CC-000689",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 918,
+"assr_no": "A|CC-000690",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 919,
+"assr_no": "A|CC-000691",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 920,
+"assr_no": "A|CC-000692",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 921,
+"assr_no": "A|CC-000693",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 922,
+"assr_no": "A|CC-000694",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 923,
+"assr_no": "A|CC-000695",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 924,
+"assr_no": "A|CC-000696",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 925,
+"assr_no": "A|CC-000697",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 926,
+"assr_no": "A|CC-000698",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 927,
+"assr_no": "A|CC-000699",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 928,
+"assr_no": "A|CC-000700",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 929,
+"assr_no": "A|CC-000701",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 930,
+"assr_no": "A|CC-000702",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 931,
+"assr_no": "A|CC-000703",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 932,
+"assr_no": "A|CC-000704",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 933,
+"assr_no": "A|CC-000705",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 934,
+"assr_no": "A|CC-000706",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 935,
+"assr_no": "A|CC-000707",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 936,
+"assr_no": "A|CC-000708",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 937,
+"assr_no": "A|CC-000709",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 938,
+"assr_no": "A|CC-000710",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 939,
+"assr_no": "A|CC-000711",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 940,
+"assr_no": "A|CC-000712",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 941,
+"assr_no": "A|CC-000713",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 942,
+"assr_no": "A|CC-000714",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 943,
+"assr_no": "A|CC-000715",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 944,
+"assr_no": "A|CC-000716",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 945,
+"assr_no": "A|CC-000717",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 946,
+"assr_no": "A|CC-000718",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 947,
+"assr_no": "A|CC-000719",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 948,
+"assr_no": "A|CC-000722",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 949,
+"assr_no": "A|CC-000723",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 950,
+"assr_no": "A|CC-000724",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 951,
+"assr_no": "A|CC-000725",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 952,
+"assr_no": "A|CC-000726",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 953,
+"assr_no": "A|CC-000727",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 954,
+"assr_no": "A|CC-000728",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 955,
+"assr_no": "A|CC-000729",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 956,
+"assr_no": "A|CC-000730",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 957,
+"assr_no": "A|CC-000731",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 958,
+"assr_no": "A|CC-000732",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 959,
+"assr_no": "A|CC-000733",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 960,
+"assr_no": "A|CC-000734",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 961,
+"assr_no": "A|CC-000735",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 962,
+"assr_no": "A|CC-000736",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 963,
+"assr_no": "A|CC-000737",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 964,
+"assr_no": "A|CC-000738",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 965,
+"assr_no": "A|CC-000739",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 966,
+"assr_no": "A|CC-000740",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 967,
+"assr_no": "A|CC-000741",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 968,
+"assr_no": "A|CC-000743",
+"from": "Others",
+"to": "Wrong info to customer(Sales)"
+},
+{
+"id": 969,
+"assr_no": "A|CC-000744",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 970,
+"assr_no": "A|CC-000745",
+"from": "Others",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 971,
+"assr_no": "A|CC-000746",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 972,
+"assr_no": "A|CC-000747",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 973,
+"assr_no": "A|CC-000748",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 974,
+"assr_no": "A|CC-000749",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 975,
+"assr_no": "A|CC-000751",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 976,
+"assr_no": "A|CC-000752",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 977,
+"assr_no": "A|CC-000753",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 978,
+"assr_no": "A|CC-000754",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 979,
+"assr_no": "A|CC-000755",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 980,
+"assr_no": "A|CC-000756",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 981,
+"assr_no": "A|CC-000757",
+"from": "Incorrect Item Delivered",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 982,
+"assr_no": "A|CC-000758",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 983,
+"assr_no": "A|CC-000759",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 984,
+"assr_no": "A|CC-000761",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 985,
+"assr_no": "A|CC-000762",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 986,
+"assr_no": "A|CC-000763",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 987,
+"assr_no": "A|CC-000764",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 988,
+"assr_no": "A|CC-000765",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 989,
+"assr_no": "A|CC-000766",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 990,
+"assr_no": "A|CC-000767",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 991,
+"assr_no": "A|CC-000768",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 992,
+"assr_no": "A|CC-000769",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 993,
+"assr_no": "A|CC-000770",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 994,
+"assr_no": "A|CC-000771",
+"from": "Incorrect Item Delivered",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 995,
+"assr_no": "A|CC-000772",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 996,
+"assr_no": "A|CC-000773",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 997,
+"assr_no": "A|CC-000774",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 998,
+"assr_no": "A|CC-000775",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 999,
+"assr_no": "A|CC-000776",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1000,
+"assr_no": "A|CC-000777",
+"from": "Incorrect Item Delivered",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1001,
+"assr_no": "A|CC-000778",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1002,
+"assr_no": "A|CC-000779",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1003,
+"assr_no": "A|CC-000780",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1004,
+"assr_no": "A|CC-000781",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1005,
+"assr_no": "A|CC-000782",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1006,
+"assr_no": "A|CC-000783",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1007,
+"assr_no": "A|CC-000784",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1008,
+"assr_no": "A|CC-000785",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1009,
+"assr_no": "A|CC-000786",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1010,
+"assr_no": "A|CC-000787",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1011,
+"assr_no": "A|CC-000788",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1012,
+"assr_no": "A|CC-000789",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1013,
+"assr_no": "A|CC-000790",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1014,
+"assr_no": "A|CC-000791",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1015,
+"assr_no": "A|CC-000792",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1016,
+"assr_no": "A|CC-000793",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1017,
+"assr_no": "A|CC-000794",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1018,
+"assr_no": "A|CC-000795",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1019,
+"assr_no": "A|CC-000796",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1020,
+"assr_no": "A|CC-000797",
+"from": "Others",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1021,
+"assr_no": "A|CC-000798",
+"from": "Warranty Service Request",
+"to": "Others(Customer)"
+},
+{
+"id": 1022,
+"assr_no": "A|CC-000799",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1023,
+"assr_no": "A|CC-000800",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1024,
+"assr_no": "A|CC-000801",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1025,
+"assr_no": "A|CC-000802",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1026,
+"assr_no": "A|CC-000803",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1027,
+"assr_no": "A|CC-000804",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1028,
+"assr_no": "A|CC-000805",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1029,
+"assr_no": "A|CC-000807",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1030,
+"assr_no": "A|CC-000808",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 1031,
+"assr_no": "A|CC-000809",
+"from": "Others",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1032,
+"assr_no": "A|CC-000810",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1033,
+"assr_no": "A|CC-000811",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1034,
+"assr_no": "A|CC-000812",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1035,
+"assr_no": "A|CC-000813",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1036,
+"assr_no": "A|CC-000814",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1037,
+"assr_no": "A|CC-000815",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1038,
+"assr_no": "A|CC-000816",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1039,
+"assr_no": "A|CC-000817",
+"from": "Incorrect Item Delivered",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1040,
+"assr_no": "A|CC-000818",
+"from": "Incorrect Item Delivered",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1041,
+"assr_no": "A|CC-000819",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1042,
+"assr_no": "A|CC-000820",
+"from": "Others",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 1043,
+"assr_no": "A|CC-000821",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1044,
+"assr_no": "A|CC-000PO-007409",
+"from": "Others",
+"to": "Warranty Service Request"
+},
+{
+"id": 1045,
+"assr_no": "ASSR/2601-001",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1046,
+"assr_no": "ASSR/2601-002",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1047,
+"assr_no": "ASSR/2601-003",
+"from": "Product Defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1048,
+"assr_no": "ASSR/2601-004",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1049,
+"assr_no": "ASSR/2601-005",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1050,
+"assr_no": "ASSR/2601-006",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1051,
+"assr_no": "ASSR/2601-007",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1052,
+"assr_no": "ASSR/2601-008",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1053,
+"assr_no": "ASSR/2601-009",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1054,
+"assr_no": "ASSR/2601-010",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1055,
+"assr_no": "ASSR/2601-011",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1056,
+"assr_no": "ASSR/2601-012",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1057,
+"assr_no": "ASSR/2601-013",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1058,
+"assr_no": "ASSR/2601-014",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1059,
+"assr_no": "ASSR/2601-015",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1060,
+"assr_no": "ASSR/2601-016",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1061,
+"assr_no": "ASSR/2601-017",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1062,
+"assr_no": "ASSR/2601-018",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1063,
+"assr_no": "ASSR/2601-019",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1064,
+"assr_no": "ASSR/2601-020",
+"from": "Others",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1065,
+"assr_no": "ASSR/2601-021",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1066,
+"assr_no": "ASSR/2601-022",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1067,
+"assr_no": "ASSR/2601-023",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1068,
+"assr_no": "ASSR/2601-024",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1069,
+"assr_no": "ASSR/2601-025",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1070,
+"assr_no": "ASSR/2601-026",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1071,
+"assr_no": "ASSR/2601-027",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1072,
+"assr_no": "ASSR/2601-028",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1073,
+"assr_no": "ASSR/2601-029",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1074,
+"assr_no": "ASSR/2601-030",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1075,
+"assr_no": "ASSR/2601-031",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1076,
+"assr_no": "ASSR/2601-032",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1077,
+"assr_no": "ASSR/2601-033",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1078,
+"assr_no": "ASSR/2601-034",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1079,
+"assr_no": "ASSR/2601-035",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1080,
+"assr_no": "ASSR/2601-036",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1081,
+"assr_no": "ASSR/2601-037",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1082,
+"assr_no": "ASSR/2601-038",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1083,
+"assr_no": "ASSR/2601-039",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1084,
+"assr_no": "ASSR/2602-001",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1085,
+"assr_no": "ASSR/2602-002",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1086,
+"assr_no": "ASSR/2602-003",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1087,
+"assr_no": "ASSR/2602-004",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1088,
+"assr_no": "ASSR/2602-005",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1089,
+"assr_no": "ASSR/2602-006",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1090,
+"assr_no": "ASSR/2602-007",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1091,
+"assr_no": "ASSR/2602-008",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1092,
+"assr_no": "ASSR/2602-009",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1093,
+"assr_no": "ASSR/2602-010",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1094,
+"assr_no": "ASSR/2602-011",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 1095,
+"assr_no": "ASSR/2602-012",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1096,
+"assr_no": "ASSR/2602-013",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1097,
+"assr_no": "ASSR/2602-014",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1098,
+"assr_no": "ASSR/2602-015",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1099,
+"assr_no": "ASSR/2602-016",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1100,
+"assr_no": "ASSR/2602-017",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1101,
+"assr_no": "ASSR/2602-018",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1102,
+"assr_no": "ASSR/2602-019",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 1103,
+"assr_no": "ASSR/2602-020",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1104,
+"assr_no": "ASSR/2602-021",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1105,
+"assr_no": "ASSR/2602-022",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1106,
+"assr_no": "ASSR/2602-023",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1107,
+"assr_no": "ASSR/2602-024",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1108,
+"assr_no": "ASSR/2602-025",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1109,
+"assr_no": "ASSR/2602-026",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1110,
+"assr_no": "ASSR/2602-027",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1111,
+"assr_no": "ASSR/2602-028",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1112,
+"assr_no": "ASSR/2602-029",
+"from": "Product Defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1113,
+"assr_no": "ASSR/2602-030",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 1114,
+"assr_no": "ASSR/2602-031",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1115,
+"assr_no": "ASSR/2602-032",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1116,
+"assr_no": "ASSR/2602-033",
+"from": "Others",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1117,
+"assr_no": "ASSR/2602-034",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1118,
+"assr_no": "ASSR/2602-035",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1119,
+"assr_no": "ASSR/2602-036",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1120,
+"assr_no": "ASSR/2602-037",
+"from": "Incorrect Item Delivered",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1121,
+"assr_no": "ASSR/2602-038",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 1122,
+"assr_no": "ASSR/2602-039",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1123,
+"assr_no": "ASSR/2602-040",
+"from": "Product Defect",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1124,
+"assr_no": "ASSR/2602-041",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1125,
+"assr_no": "ASSR/2602-042",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1126,
+"assr_no": "ASSR/2602-043",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1127,
+"assr_no": "ASSR/2602-044",
+"from": "Product Defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1128,
+"assr_no": "ASSR/2603-001",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1129,
+"assr_no": "ASSR/2603-002",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1130,
+"assr_no": "ASSR/2603-003",
+"from": "Missing / Short Items",
+"to": "Wrong unit picked(Warehouse)"
+},
+{
+"id": 1131,
+"assr_no": "ASSR/2603-004",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1132,
+"assr_no": "ASSR/2603-005",
+"from": "Installation / Assembly Issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1133,
+"assr_no": "ASSR/2603-006",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1134,
+"assr_no": "ASSR/2603-007",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1135,
+"assr_no": "ASSR/2603-008",
+"from": "",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1136,
+"assr_no": "ASSR/2603-009",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1137,
+"assr_no": "ASSR/2603-010",
+"from": "Installation / Assembly Issue",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1138,
+"assr_no": "ASSR/2603-011",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1139,
+"assr_no": "ASSR/2603-012",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1140,
+"assr_no": "ASSR/2603-013",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1141,
+"assr_no": "ASSR/2603-014",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1142,
+"assr_no": "ASSR/2603-015",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1143,
+"assr_no": "ASSR/2603-016",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1144,
+"assr_no": "ASSR/2603-017",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1145,
+"assr_no": "ASSR/2603-018",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1146,
+"assr_no": "ASSR/2603-019",
+"from": "Warranty Service Request",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1147,
+"assr_no": "ASSR/2603-020",
+"from": "",
+"to": "Others(Customer)"
+},
+{
+"id": 1148,
+"assr_no": "ASSR/2603-021",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1149,
+"assr_no": "ASSR/2603-022",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1150,
+"assr_no": "ASSR/2603-023",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1151,
+"assr_no": "ASSR/2603-024",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1152,
+"assr_no": "ASSR/2603-025",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1153,
+"assr_no": "ASSR/2603-026",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1154,
+"assr_no": "ASSR/2603-027",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1155,
+"assr_no": "ASSR/2603-028",
+"from": "Incorrect Item Delivered",
+"to": "Wrong unit picked(Warehouse)"
+},
+{
+"id": 1156,
+"assr_no": "ASSR/2603-029",
+"from": "Incorrect Item Delivered",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1157,
+"assr_no": "ASSR/2603-030",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1158,
+"assr_no": "ASSR/2603-031",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1159,
+"assr_no": "ASSR/2603-032",
+"from": "Product Defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1160,
+"assr_no": "ASSR/2603-033",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1161,
+"assr_no": "ASSR/2603-034",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1162,
+"assr_no": "ASSR/2603-035",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1163,
+"assr_no": "ASSR/2603-036",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1164,
+"assr_no": "ASSR/2603-037",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1165,
+"assr_no": "ASSR/2603-038",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1166,
+"assr_no": "ASSR/2603-039",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1167,
+"assr_no": "ASSR/2603-040",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1168,
+"assr_no": "ASSR/2603-041",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1169,
+"assr_no": "ASSR/2603-042",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 1170,
+"assr_no": "ASSR/2603-043",
+"from": "",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1171,
+"assr_no": "ASSR/2603-044",
+"from": "Incorrect Item Delivered",
+"to": "Wrong unit picked(Warehouse)"
+},
+{
+"id": 1172,
+"assr_no": "ASSR/2603-045",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1173,
+"assr_no": "ASSR/2603-046",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1174,
+"assr_no": "ASSR/2603-047",
+"from": "Installation / Assembly Issue",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1175,
+"assr_no": "ASSR/2603-048",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1176,
+"assr_no": "ASSR/2603-049",
+"from": "Incorrect Item Delivered",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 1177,
+"assr_no": "ASSR/2603-050",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1178,
+"assr_no": "ASSR/2603-051",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1179,
+"assr_no": "ASSR/2603-052",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1180,
+"assr_no": "ASSR/2603-053",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1181,
+"assr_no": "ASSR/2603-054",
+"from": "Installation / Assembly Issue",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1182,
+"assr_no": "ASSR/2603-055",
+"from": "Warranty Service Request",
+"to": "Others(Customer)"
+},
+{
+"id": 1183,
+"assr_no": "ASSR/2603-057",
+"from": "Product Defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1184,
+"assr_no": "ASSR/2603-058",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1185,
+"assr_no": "ASSR/2603-059",
+"from": "Incorrect Item Delivered",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1186,
+"assr_no": "ASSR/2604-001",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1187,
+"assr_no": "ASSR/2604-002",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1188,
+"assr_no": "ASSR/2604-003",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1189,
+"assr_no": "ASSR/2604-004",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1190,
+"assr_no": "ASSR/2604-006",
+"from": "Product Defect",
+"to": "Warranty Service Request"
+},
+{
+"id": 1191,
+"assr_no": "ASSR/2604-007",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1192,
+"assr_no": "ASSR/2604-008",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1193,
+"assr_no": "ASSR/2604-010",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1194,
+"assr_no": "ASSR/2604-011",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1195,
+"assr_no": "ASSR/2604-012",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1196,
+"assr_no": "ASSR/2604-013",
+"from": "Warranty Service Request",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1197,
+"assr_no": "ASSR/2604-014",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1198,
+"assr_no": "ASSR/2604-015",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1199,
+"assr_no": "ASSR/2604-016",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1200,
+"assr_no": "ASSR/2604-017",
+"from": "Incorrect Item Delivered",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1201,
+"assr_no": "ASSR/2604-017",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1202,
+"assr_no": "ASSR/2604-019",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1203,
+"assr_no": "ASSR/2604-020",
+"from": "Product Defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1204,
+"assr_no": "ASSR/2604-021",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1205,
+"assr_no": "ASSR/2604-022",
+"from": "Incorrect Item Delivered",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1206,
+"assr_no": "ASSR/2604-023",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1207,
+"assr_no": "ASSR/2604-024",
+"from": "Product Defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1208,
+"assr_no": "ASSR/2604-026",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1209,
+"assr_no": "ASSR/2604-027",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1210,
+"assr_no": "ASSR/2604-028",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1211,
+"assr_no": "ASSR/2604-029",
+"from": "Incorrect Item Delivered",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 1212,
+"assr_no": "ASSR/2604-030",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1213,
+"assr_no": "ASSR/2604-031",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1214,
+"assr_no": "ASSR/2604-032",
+"from": "",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1215,
+"assr_no": "ASSR/2604-033",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1216,
+"assr_no": "ASSR/2604-035",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1217,
+"assr_no": "ASSR/2604-036",
+"from": "Incorrect Item Delivered",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 1218,
+"assr_no": "ASSR/2604-037",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1219,
+"assr_no": "ASSR/2604-039",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1220,
+"assr_no": "ASSR/2604-040",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1221,
+"assr_no": "ASSR/2604-041",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1222,
+"assr_no": "ASSR/2604-042",
+"from": "",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1223,
+"assr_no": "ASSR/2604-043",
+"from": "",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1224,
+"assr_no": "ASSR/2604-043",
+"from": "",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1225,
+"assr_no": "ASSR/2604-043",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1226,
+"assr_no": "ASSR/2604-043",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1227,
+"assr_no": "ASSR/2604-043",
+"from": "",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1228,
+"assr_no": "ASSR/2604-043",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1229,
+"assr_no": "ASSR/2605-001",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1230,
+"assr_no": "ASSR/2605-002",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1231,
+"assr_no": "ASSR/2605-004",
+"from": "Product Defect",
+"to": "Warranty Service Request"
+},
+{
+"id": 1232,
+"assr_no": "ASSR/2605-005",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1233,
+"assr_no": "ASSR/2605-006",
+"from": "Product Defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1234,
+"assr_no": "ASSR/2605-007",
+"from": "Incorrect Item Delivered",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1235,
+"assr_no": "ASSR/2605-008",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1236,
+"assr_no": "ASSR/2605-010",
+"from": "Product Defect",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1237,
+"assr_no": "ASSR/2605-011",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1238,
+"assr_no": "ASSR/2605-012",
+"from": "Product Defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1239,
+"assr_no": "ASSR/2605-013",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1240,
+"assr_no": "ASSR/2605-014",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1241,
+"assr_no": "ASSR/2605-015",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1242,
+"assr_no": "ASSR/2605-016",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1243,
+"assr_no": "ASSR/2605-017",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1244,
+"assr_no": "ASSR/2605-019",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1245,
+"assr_no": "ASSR/2605-020",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1246,
+"assr_no": "ASSR/2605-021",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1247,
+"assr_no": "ASSR/2605-022",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1248,
+"assr_no": "ASSR/2605-023",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1249,
+"assr_no": "ASSR/2605-024",
+"from": "",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1250,
+"assr_no": "ASSR/2605-025",
+"from": "Product Defect",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1251,
+"assr_no": "ASSR/2605-026",
+"from": "Product Defect",
+"to": "Warranty Service Request"
+},
+{
+"id": 1252,
+"assr_no": "ASSR/2605-027",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1253,
+"assr_no": "ASSR/2605-028",
+"from": "Product Defect",
+"to": "Warranty Service Request"
+},
+{
+"id": 1254,
+"assr_no": "ASSR/2605-029",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1255,
+"assr_no": "ASSR/2605-030",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1256,
+"assr_no": "ASSR/2605-031",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1257,
+"assr_no": "ASSR/2605-032",
+"from": "",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1258,
+"assr_no": "ASSR/2605-034",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1259,
+"assr_no": "ASSR/2605-035",
+"from": "Incorrect Item Delivered",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1260,
+"assr_no": "ASSR/2605-036",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1261,
+"assr_no": "ASSR/2605-037",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1262,
+"assr_no": "ASSR/2605-038",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1263,
+"assr_no": "ASSR/2605-039",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1264,
+"assr_no": "ASSR/2605-040",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1265,
+"assr_no": "ASSR/2605-041",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1266,
+"assr_no": "ASSR/2605-042",
+"from": "",
+"to": "Others(Customer)"
+},
+{
+"id": 1267,
+"assr_no": "ASSR/2605-043",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1268,
+"assr_no": "ASSR/2605-044",
+"from": "Incorrect Item Delivered",
+"to": "Remark not recorded(Sales)"
+},
+{
+"id": 1269,
+"assr_no": "ASSR/2605-045",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1270,
+"assr_no": "ASSR/2605-046",
+"from": "Product Defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1271,
+"assr_no": "ASSR/2605-047",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1272,
+"assr_no": "ASSR/2605-048",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1273,
+"assr_no": "ASSR/2605-049",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1274,
+"assr_no": "ASSR/2605-050",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1275,
+"assr_no": "ASSR/2605-051",
+"from": "",
+"to": "Warranty Service Request"
+},
+{
+"id": 1276,
+"assr_no": "ASSR/2605-052",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1277,
+"assr_no": "ASSR/2605-053",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1278,
+"assr_no": "ASSR/2605-054",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1279,
+"assr_no": "ASSR/2605-056",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1280,
+"assr_no": "ASSR/2605-057",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1281,
+"assr_no": "ASSR/2605-058",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1282,
+"assr_no": "ASSR/2605-059",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1283,
+"assr_no": "ASSR/2605-060",
+"from": "",
+"to": "Warranty Service Request"
+},
+{
+"id": 1284,
+"assr_no": "ASSR/2605-061",
+"from": "",
+"to": "Others(Customer)"
+},
+{
+"id": 1285,
+"assr_no": "ASSR/2606-001",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1286,
+"assr_no": "ASSR/2606-002",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1287,
+"assr_no": "ASSR/2606-003",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1288,
+"assr_no": "ASSR/2606-004",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1289,
+"assr_no": "ASSR/2606-005",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1290,
+"assr_no": "ASSR/2606-006",
+"from": "Product Defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1291,
+"assr_no": "ASSR/2606-007",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1292,
+"assr_no": "ASSR/2606-009",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1293,
+"assr_no": "ASSR/2606-010",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1294,
+"assr_no": "ASSR/2606-011",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1295,
+"assr_no": "ASSR/2606-013",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1296,
+"assr_no": "ASSR/2606-014",
+"from": "Missing / Short Items",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1297,
+"assr_no": "ASSR/2606-015",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1298,
+"assr_no": "ASSR/2606-016",
+"from": "Missing / Short Items",
+"to": "Others(Customer)"
+},
+{
+"id": 1299,
+"assr_no": "ASSR/2606-017",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1300,
+"assr_no": "ASSR/2606-019",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1301,
+"assr_no": "ASSR/2606-020",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1302,
+"assr_no": "ASSR/2606-021",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1303,
+"assr_no": "ASSR/2606-022",
+"from": "",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1304,
+"assr_no": "ASSR/2606-023",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1305,
+"assr_no": "ASSR/2606-024",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1306,
+"assr_no": "ASSR/2606-025",
+"from": "Product Defect",
+"to": "Warranty Service Request"
+},
+{
+"id": 1307,
+"assr_no": "ASSR/2606-027",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1308,
+"assr_no": "ASSR/2606-028",
+"from": "",
+"to": "Others(Customer)"
+},
+{
+"id": 1309,
+"assr_no": "ASSR/2606-029",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1310,
+"assr_no": "ASSR/2606-030",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1311,
+"assr_no": "ASSR/2606-031",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1312,
+"assr_no": "ASSR/2606-032",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1313,
+"assr_no": "ASSR/2606-033",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1314,
+"assr_no": "ASSR/2606-034",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1315,
+"assr_no": "ASSR/2606-035",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1316,
+"assr_no": "ASSR/2606-036",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1317,
+"assr_no": "ASSR/2606-037",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1318,
+"assr_no": "ASSR/2606-038",
+"from": "Incorrect Item Delivered",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1319,
+"assr_no": "ASSR/2606-040",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1320,
+"assr_no": "ASSR/2606-041",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1321,
+"assr_no": "ASSR/2606-042",
+"from": "",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1322,
+"assr_no": "ASSR/2606-043",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1323,
+"assr_no": "ASSR/2606-044",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 1324,
+"assr_no": "ASSR/2606-045",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1325,
+"assr_no": "ASSR/2606-047",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1326,
+"assr_no": "ASSR/2606-048",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1327,
+"assr_no": "ASSR/2606-049",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1328,
+"assr_no": "ASSR/2606-050",
+"from": "",
+"to": "Others(Customer)"
+},
+{
+"id": 1329,
+"assr_no": "ASSR/2606-051",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1330,
+"assr_no": "ASSR/2606-052",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1331,
+"assr_no": "ASSR/2606-053",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1332,
+"assr_no": "ASSR/2606-054",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1333,
+"assr_no": "ASSR/2606-055",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1334,
+"assr_no": "ASSR/2606-056",
+"from": "Installation / Assembly Issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1335,
+"assr_no": "ASSR/2606-057",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1336,
+"assr_no": "ASSR/2606-058",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1337,
+"assr_no": "ASSR/2606-059",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1338,
+"assr_no": "ASSR/2606-063",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1339,
+"assr_no": "ASSR/2606-064",
+"from": "Product Defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1340,
+"assr_no": "ASSR/2606-065",
+"from": "Product Defect",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1341,
+"assr_no": "ASSR/2606-066",
+"from": "Product Defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1342,
+"assr_no": "ASSR/2606-068",
+"from": "",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1343,
+"assr_no": "ASSR/2606-069",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1344,
+"assr_no": "ASSR/2606-070",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1345,
+"assr_no": "ASSR/2606-071",
+"from": "",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1346,
+"assr_no": "ASSR/2606-072",
+"from": "",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1347,
+"assr_no": "ASSR/2606-073",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1348,
+"assr_no": "ASSR/2606-074",
+"from": "Product Defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1349,
+"assr_no": "ASSR/2606-075",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1350,
+"assr_no": "ASSR/2606-076",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1351,
+"assr_no": "ASSR/2606-077",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1352,
+"assr_no": "ASSR/2606-078",
+"from": "",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1353,
+"assr_no": "ASSR/2606-079",
+"from": "Product Defect",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1354,
+"assr_no": "ASSR/2606-081",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1355,
+"assr_no": "ASSR/2606-086",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1356,
+"assr_no": "ASSR/2606-110",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1357,
+"assr_no": "ASSR/2606-111",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1358,
+"assr_no": "ASSR/2606-112",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1359,
+"assr_no": "ASSR/2606-113",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1360,
+"assr_no": "ASSR/2607-001",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1361,
+"assr_no": "ASSR/2607-002",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1362,
+"assr_no": "ASSR/2607-004",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1363,
+"assr_no": "ASSR/2607-005",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1364,
+"assr_no": "ASSR/2607-006",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1365,
+"assr_no": "ASSR/2607-007",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1366,
+"assr_no": "ASSR/2607-008",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1370,
+"assr_no": "ASSR/2607-009",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1371,
+"assr_no": "ASSR/2607-010",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1372,
+"assr_no": "ASSR/2607-011",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1373,
+"assr_no": "ASSR/2607-012",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1374,
+"assr_no": "ASSR/2607-013",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1375,
+"assr_no": "ASSR/2607-014",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1376,
+"assr_no": "ASSR/2607-015",
+"from": "Missing / Short Items",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1377,
+"assr_no": "ASSR/2607-016",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1378,
+"assr_no": "ASSR/2607-017",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1379,
+"assr_no": "ASSR/2607-018",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1380,
+"assr_no": "ASSR/2607-019",
+"from": "Installation / Assembly Issue",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1381,
+"assr_no": "ASSR/2607-020",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1382,
+"assr_no": "ASSR/2607-021",
+"from": "Product Defect",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1383,
+"assr_no": "ASSR/2607-022",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1384,
+"assr_no": "ASSR/2607-023",
+"from": "Product Defect",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1385,
+"assr_no": "ASSR/2607-024",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1386,
+"assr_no": "ASSR/2607-025",
+"from": "Missing / Short Items",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1387,
+"assr_no": "ASSR/2607-026",
+"from": "Missing / Short Items",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1388,
+"assr_no": "ASSR/2607-027",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1389,
+"assr_no": "ASSR/2607-028",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1390,
+"assr_no": "ASSR/2607-029",
+"from": "Warranty Service Request",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1391,
+"assr_no": "ASSR/2607-030",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1392,
+"assr_no": "ASSR/2607-031",
+"from": "Product Defect",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1393,
+"assr_no": "ASSR/2607-032",
+"from": "Product Defect",
+"to": "Wrong info to customer(Sales)"
+},
+{
+"id": 1394,
+"assr_no": "ASSR/2607-033",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1395,
+"assr_no": "ASSR/2607-034",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1396,
+"assr_no": "ASSR/2607-035",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1397,
+"assr_no": "ASSR/2607-036",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1398,
+"assr_no": "ASSR/2607-037",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1399,
+"assr_no": "ASSR/2607-038",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1400,
+"assr_no": "ASSR/2607-039",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1401,
+"assr_no": "ASSR/2607-040",
+"from": "Product Defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1402,
+"assr_no": "ASSR/2607-041",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1403,
+"assr_no": "ASSR/2607-042",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1404,
+"assr_no": "ASSR/2607-043",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1405,
+"assr_no": "ASSR/2607-044",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1406,
+"assr_no": "ASSR/2607-045",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1407,
+"assr_no": "ASSR/2607-046",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1408,
+"assr_no": "ASSR/2607-047",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1409,
+"assr_no": "ASSR/2607-048",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1410,
+"assr_no": "ASSR/2607-049",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1411,
+"assr_no": "ASSR/2607-050",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1412,
+"assr_no": "ASSR/2607-051",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1413,
+"assr_no": "ASSR/2607-052",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1414,
+"assr_no": "ASSR/2607-053",
+"from": "Product defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1415,
+"assr_no": "ASSR/2607-054",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1416,
+"assr_no": "ASSR/2607-055",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1417,
+"assr_no": "ASSR/2607-056",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1418,
+"assr_no": "ASSR/2607-057",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1419,
+"assr_no": "ASSR/2607-058",
+"from": "Product Defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1420,
+"assr_no": "ASSR/2607-059",
+"from": "Product Defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1421,
+"assr_no": "ASSR/2607-060",
+"from": "Warranty Service Request",
+"to": "Others(Customer)"
+},
+{
+"id": 1422,
+"assr_no": "ASSR/2607-061",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1423,
+"assr_no": "ASSR/2607-062",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1424,
+"assr_no": "ASSR/2607-063",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1425,
+"assr_no": "ASSR/2607-064",
+"from": "Missing / Short Items",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1426,
+"assr_no": "ASSR/2607-065",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1427,
+"assr_no": "ASSR/2607-066",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1428,
+"assr_no": "ASSR/2607-067",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1429,
+"assr_no": "ASSR/2607-068",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1430,
+"assr_no": "ASSR/2607-069",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1431,
+"assr_no": "ASSR/2607-070",
+"from": "Incorrect Item Delivered",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1432,
+"assr_no": "ASSR/2607-071",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1433,
+"assr_no": "ASSR/2607-072",
+"from": "Product Defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1434,
+"assr_no": "ASSR/2607-073",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1435,
+"assr_no": "ASSR/2607-074",
+"from": "Installation / Assembly Issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1436,
+"assr_no": "ASSR/2608-001",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1437,
+"assr_no": "ASSR/2608-002",
+"from": "Missing / Short Items",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1438,
+"assr_no": "ASSR/2607-075",
+"from": "",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1439,
+"assr_no": "ASSR/2608-003",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1440,
+"assr_no": "ASSR/2608-004",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1441,
+"assr_no": "ASSR/2608-005",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1442,
+"assr_no": "ASSR/2608-006",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1443,
+"assr_no": "ASSR/2608-007",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1444,
+"assr_no": "ASSR/2608-008",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1445,
+"assr_no": "ASSR/2608-009",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1446,
+"assr_no": "ASSR/2608-010",
+"from": "Others",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1447,
+"assr_no": "ASSR/2608-011",
+"from": "Installation / Assembly Issue",
+"to": "Others(Customer)"
+},
+{
+"id": 1448,
+"assr_no": "ASSR/2608-012",
+"from": "Installation / Assembly Issue",
+"to": "Others(Customer)"
+},
+{
+"id": 1449,
+"assr_no": "ASSR/2608-013",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1450,
+"assr_no": "ASSR/2608-014",
+"from": "Product Defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1451,
+"assr_no": "ASSR/2608-015",
+"from": "Missing / Short Items",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1452,
+"assr_no": "ASSR/2608-016",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1453,
+"assr_no": "ASSR/2608-017",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1454,
+"assr_no": "ASSR/2608-018",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1455,
+"assr_no": "ASSR/2608-019",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1456,
+"assr_no": "ASSR/2608-020",
+"from": "Product defect",
+"to": "Remark not recorded(Sales)"
+},
+{
+"id": 1457,
+"assr_no": "ASSR/2608-021",
+"from": "Warranty Service Request",
+"to": "Others(Customer)"
+},
+{
+"id": 1458,
+"assr_no": "ASSR/2608-022",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1459,
+"assr_no": "ASSR/2608-023",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1460,
+"assr_no": "ASSR/2608-024",
+"from": "Installation / Assembly Issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1461,
+"assr_no": "ASSR/2608-025",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1462,
+"assr_no": "ASSR/2608-026",
+"from": "Product defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1463,
+"assr_no": "ASSR/2608-027",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1464,
+"assr_no": "ASSR/2608-028",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1465,
+"assr_no": "ASSR/2608-029",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1466,
+"assr_no": "ASSR/2608-030",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1467,
+"assr_no": "ASSR/2608-031",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1468,
+"assr_no": "ASSR/2608-032",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1469,
+"assr_no": "ASSR/2608-033",
+"from": "Warranty Service Request",
+"to": "Others(Customer)"
+},
+{
+"id": 1470,
+"assr_no": "ASSR/2608-034",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1471,
+"assr_no": "ASSR/2608-035",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 1472,
+"assr_no": "ASSR/2608-036",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1473,
+"assr_no": "ASSR/2608-037",
+"from": "Missing / Short Items",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1474,
+"assr_no": "ASSR/2608-038",
+"from": "Warranty Service Request",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1475,
+"assr_no": "ASSR/2608-039",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1476,
+"assr_no": "ASSR/2608-040",
+"from": "Product defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1477,
+"assr_no": "ASSR/2608-041",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1478,
+"assr_no": "ASSR/2608-042",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1479,
+"assr_no": "ASSR/2608-043",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1480,
+"assr_no": "ASSR/2608-044",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1481,
+"assr_no": "ASSR/2608-045",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1482,
+"assr_no": "ASSR/2608-046",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1483,
+"assr_no": "ASSR/2608-047",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1484,
+"assr_no": "ASSR/2608-048",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1485,
+"assr_no": "ASSR/2608-049",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1486,
+"assr_no": "ASSR/2608-050",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1487,
+"assr_no": "ASSR/2608-051",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1488,
+"assr_no": "ASSR/2608-052",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1489,
+"assr_no": "ASSR/2608-053",
+"from": "Product defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1490,
+"assr_no": "ASSR/2608-054",
+"from": "Incorrect Item Delivered",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 1491,
+"assr_no": "ASSR/2608-055",
+"from": "Others",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 1492,
+"assr_no": "ASSR/2608-056",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1493,
+"assr_no": "ASSR/2608-057",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1494,
+"assr_no": "ASSR/2608-058",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1495,
+"assr_no": "ASSR/2608-059",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1496,
+"assr_no": "ASSR/2608-060",
+"from": "Product defect",
+"to": "Warranty Service Request"
+},
+{
+"id": 1497,
+"assr_no": "ASSR/2608-061",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1498,
+"assr_no": "ASSR/2608-062",
+"from": "Installation / Assembly Issue",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1499,
+"assr_no": "ASSR/2608-063",
+"from": "Warranty Service Request",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1500,
+"assr_no": "ASSR/2608-064",
+"from": "Installation / Assembly Issue",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1501,
+"assr_no": "ASSR/2608-065",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1502,
+"assr_no": "ASSR/2608-066",
+"from": "Product defect",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1503,
+"assr_no": "ASSR/2608-067",
+"from": "Missing / Short Items",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1504,
+"assr_no": "ASSR/2609-001",
+"from": "Incorrect Item Delivered",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 1505,
+"assr_no": "ASSR/2609-002",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1506,
+"assr_no": "ASSR/2609-003",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1507,
+"assr_no": "ASSR/2609-004",
+"from": "Incorrect Item Delivered",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 1508,
+"assr_no": "ASSR/2609-005",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1509,
+"assr_no": "ASSR/2609-006",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1510,
+"assr_no": "ASSR/2609-007",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1511,
+"assr_no": "ASSR/2609-008",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1512,
+"assr_no": "ASSR/2609-009",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1513,
+"assr_no": "ASSR/2609-010",
+"from": "Warranty Service Request",
+"to": "Others(Customer)"
+},
+{
+"id": 1514,
+"assr_no": "ASSR/2609-011",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1515,
+"assr_no": "ASSR/2609-012",
+"from": "Installation / Assembly Issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1516,
+"assr_no": "ASSR/2609-013",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1517,
+"assr_no": "ASSR/2609-014",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1518,
+"assr_no": "ASSR/2609-015",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1519,
+"assr_no": "ASSR/2609-016",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1520,
+"assr_no": "ASSR/2609-017",
+"from": "Warranty Service Request",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1521,
+"assr_no": "ASSR/2609-018",
+"from": "Installation / Assembly Issue",
+"to": "Remark not recorded(Sales)"
+},
+{
+"id": 1522,
+"assr_no": "ASSR/2609-019",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1523,
+"assr_no": "ASSR/2609-020",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1524,
+"assr_no": "ASSR/2609-021",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1525,
+"assr_no": "ASSR/2609-022",
+"from": "Missing / Short Items",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1526,
+"assr_no": "ASSR/2609-023",
+"from": "Product defect",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1527,
+"assr_no": "ASSR/2609-024",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1528,
+"assr_no": "ASSR/2609-025",
+"from": "Incorrect Item Delivered",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1529,
+"assr_no": "ASSR/2609-026",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1530,
+"assr_no": "ASSR/2609-027",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1531,
+"assr_no": "ASSR/2609-028",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1532,
+"assr_no": "ASSR/2609-029",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1533,
+"assr_no": "ASSR/2609-030",
+"from": "Product defect",
+"to": "Warranty Service Request"
+},
+{
+"id": 1534,
+"assr_no": "ASSR/2609-031",
+"from": "Product defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1535,
+"assr_no": "ASSR/2609-032",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1536,
+"assr_no": "ASSR/2609-033",
+"from": "Installation / Assembly Issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1537,
+"assr_no": "ASSR/2609-034",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1538,
+"assr_no": "ASSR/2609-035",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1539,
+"assr_no": "ASSR/2609-036",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1540,
+"assr_no": "ASSR/2609-037",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1541,
+"assr_no": "ASSR/2609-038",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1542,
+"assr_no": "ASSR/2609-039",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1543,
+"assr_no": "ASSR/2609-040",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1544,
+"assr_no": "ASSR/2609-041",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1545,
+"assr_no": "ASSR/2609-042",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1546,
+"assr_no": "ASSR/2609-043",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1547,
+"assr_no": "ASSR/2609-044",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1548,
+"assr_no": "ASSR/2609-045",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1549,
+"assr_no": "ASSR/2609-046",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1550,
+"assr_no": "ASSR/2609-047",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1551,
+"assr_no": "ASSR/2609-048",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1552,
+"assr_no": "ASSR/2609-049",
+"from": "Warranty Service Request",
+"to": "Others(Customer)"
+},
+{
+"id": 1553,
+"assr_no": "ASSR/2609-050",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1554,
+"assr_no": "ASSR/2609-051",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1555,
+"assr_no": "ASSR/2609-052",
+"from": "Installation / Assembly Issue",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1556,
+"assr_no": "ASSR/2609-053",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1557,
+"assr_no": "ASSR/2609-054",
+"from": "Installation / Assembly Issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1558,
+"assr_no": "ASSR/2609-055",
+"from": "Installation / Assembly Issue",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1559,
+"assr_no": "ASSR/2609-056",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1560,
+"assr_no": "ASSR/2609-057",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1561,
+"assr_no": "ASSR/2609-058",
+"from": "Others",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1562,
+"assr_no": "ASSR/2609-059",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1563,
+"assr_no": "ASSR/2609-060",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1564,
+"assr_no": "ASSR/2610-001",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1565,
+"assr_no": "ASSR/2610-002",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1566,
+"assr_no": "ASSR/2610-003",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1567,
+"assr_no": "ASSR/2610-004",
+"from": "Product defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1568,
+"assr_no": "ASSR/2610-005",
+"from": "Product defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1569,
+"assr_no": "ASSR/2610-006",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1570,
+"assr_no": "ASSR/2610-007",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1571,
+"assr_no": "ASSR/2610-008",
+"from": "Installation / Assembly Issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1572,
+"assr_no": "ASSR/2610-009",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1573,
+"assr_no": "ASSR/2610-010",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1574,
+"assr_no": "ASSR/2610-011",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1575,
+"assr_no": "ASSR/2610-012",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1576,
+"assr_no": "ASSR/2610-013",
+"from": "Installation / Assembly Issue",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1577,
+"assr_no": "ASSR/2610-014",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1578,
+"assr_no": "ASSR/2610-015",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1579,
+"assr_no": "ASSR/2610-016",
+"from": "Installation / Assembly Issue",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1580,
+"assr_no": "ASSR/2610-017",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1581,
+"assr_no": "ASSR/2610-018",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1582,
+"assr_no": "ASSR/2610-019",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1583,
+"assr_no": "ASSR/2610-020",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1584,
+"assr_no": "ASSR/2610-021",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1585,
+"assr_no": "ASSR/2610-022",
+"from": "Incorrect Item Delivered",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1586,
+"assr_no": "ASSR/2610-023",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1587,
+"assr_no": "ASSR/2610-024",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1588,
+"assr_no": "ASSR/2610-025",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1589,
+"assr_no": "ASSR/2610-026",
+"from": "Product defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1590,
+"assr_no": "ASSR/2610-027",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1591,
+"assr_no": "ASSR/2610-028",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1592,
+"assr_no": "ASSR/2610-029",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1593,
+"assr_no": "ASSR/2610-030",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1594,
+"assr_no": "ASSR/2610-031",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1595,
+"assr_no": "ASSR/2610-032",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1596,
+"assr_no": "ASSR/2610-033",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1597,
+"assr_no": "ASSR/2610-034",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1598,
+"assr_no": "ASSR/2610-035",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1599,
+"assr_no": "ASSR/2610-036",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1600,
+"assr_no": "ASSR/2610-037",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1601,
+"assr_no": "ASSR/2610-038",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1602,
+"assr_no": "ASSR/2610-039",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1603,
+"assr_no": "ASSR/2610-040",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1604,
+"assr_no": "ASSR/2610-041",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1605,
+"assr_no": "ASSR/2610-042",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1606,
+"assr_no": "ASSR/2610-043",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1607,
+"assr_no": "ASSR/2610-044",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1608,
+"assr_no": "ASSR/2610-045",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1609,
+"assr_no": "ASSR/2610-046",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1610,
+"assr_no": "ASSR/2610-047",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1611,
+"assr_no": "ASSR/2610-048",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1612,
+"assr_no": "ASSR/2610-049",
+"from": "Incorrect Item Delivered",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 1613,
+"assr_no": "ASSR/2610-050",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1614,
+"assr_no": "ASSR/2610-051",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1615,
+"assr_no": "ASSR/2610-052",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1616,
+"assr_no": "ASSR/2610-053",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1617,
+"assr_no": "ASSR/2610-054",
+"from": "Product defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1618,
+"assr_no": "ASSR/2610-055",
+"from": "Product defect",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1619,
+"assr_no": "ASSR/2610-056",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1620,
+"assr_no": "ASSR/2610-057",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1621,
+"assr_no": "ASSR/2610-058",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1622,
+"assr_no": "ASSR/2610-059",
+"from": "Product defect",
+"to": "Warranty Service Request"
+},
+{
+"id": 1623,
+"assr_no": "ASSR/2610-060",
+"from": "Incorrect Item Delivered",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1624,
+"assr_no": "ASSR/2610-061",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1625,
+"assr_no": "ASSR/2610-062",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1626,
+"assr_no": "ASSR/2610-063",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1627,
+"assr_no": "ASSR/2611-001",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1628,
+"assr_no": "ASSR/2611-002",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1629,
+"assr_no": "ASSR/2611-003",
+"from": "Missing / Short Items",
+"to": "Remark not recorded(Sales)"
+},
+{
+"id": 1630,
+"assr_no": "ASSR/2611-004",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1631,
+"assr_no": "ASSR/2611-005",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1632,
+"assr_no": "ASSR/2611-006",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1633,
+"assr_no": "ASSR/2611-007",
+"from": "Warranty Service Request",
+"to": "Others(Customer)"
+},
+{
+"id": 1634,
+"assr_no": "ASSR/2611-008",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1635,
+"assr_no": "ASSR/2611-009",
+"from": "Others",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1636,
+"assr_no": "ASSR/2611-010",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1637,
+"assr_no": "ASSR/2611-011",
+"from": "Others",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1638,
+"assr_no": "ASSR/2611-012",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1639,
+"assr_no": "ASSR/2611-013",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1640,
+"assr_no": "ASSR/2611-014",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1641,
+"assr_no": "ASSR/2611-015",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1642,
+"assr_no": "ASSR/2611-016",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1643,
+"assr_no": "ASSR/2611-017",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1644,
+"assr_no": "ASSR/2611-018",
+"from": "Missing / Short Items",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1645,
+"assr_no": "ASSR/2611-019",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1646,
+"assr_no": "ASSR/2611-020",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1647,
+"assr_no": "ASSR/2611-021",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1648,
+"assr_no": "ASSR/2611-022",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1649,
+"assr_no": "ASSR/2611-023",
+"from": "Incorrect Item Delivered",
+"to": "PO differs from SO(Purchasing)"
+},
+{
+"id": 1650,
+"assr_no": "ASSR/2611-024",
+"from": "Delivery issue",
+"to": "PO differs from SO(Purchasing)"
+},
+{
+"id": 1651,
+"assr_no": "ASSR/2611-025",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1652,
+"assr_no": "ASSR/2611-026",
+"from": "Product defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1653,
+"assr_no": "ASSR/2611-027",
+"from": "Incorrect Item Delivered",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1654,
+"assr_no": "ASSR/2611-028",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1655,
+"assr_no": "ASSR/2611-029",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1656,
+"assr_no": "ASSR/2611-030",
+"from": "Missing / Short Items",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1657,
+"assr_no": "ASSR/2611-031",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1658,
+"assr_no": "ASSR/2611-032",
+"from": "Delivery issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1659,
+"assr_no": "ASSR/2611-033",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1660,
+"assr_no": "ASSR/2611-034",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1661,
+"assr_no": "ASSR/2611-035",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1662,
+"assr_no": "ASSR/2611-036",
+"from": "Warranty Service Request",
+"to": "Others(Customer)"
+},
+{
+"id": 1663,
+"assr_no": "ASSR/2611-037",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1664,
+"assr_no": "ASSR/2611-038",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1665,
+"assr_no": "ASSR/2611-039",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1666,
+"assr_no": "ASSR/2611-040",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1667,
+"assr_no": "ASSR/2611-041",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1668,
+"assr_no": "ASSR/2611-042",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 1669,
+"assr_no": "ASSR/2611-043",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1670,
+"assr_no": "ASSR/2611-044",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1671,
+"assr_no": "ASSR/2611-045",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1672,
+"assr_no": "ASSR/2611-046",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1673,
+"assr_no": "ASSR/2611-047",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1674,
+"assr_no": "ASSR/2611-048",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1675,
+"assr_no": "ASSR/2611-049",
+"from": "Delivery issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1676,
+"assr_no": "ASSR/2611-050",
+"from": "Product defect",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1677,
+"assr_no": "ASSR/2611-051",
+"from": "Incorrect Item Delivered",
+"to": "Incorrect Item Delivered(Warehouse)"
+},
+{
+"id": 1678,
+"assr_no": "ASSR/2611-052",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1679,
+"assr_no": "ASSR/2611-053",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1680,
+"assr_no": "ASSR/2611-054",
+"from": "Others",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1681,
+"assr_no": "ASSR/2611-055",
+"from": "Installation / Assembly Issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1682,
+"assr_no": "ASSR/2611-056",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1683,
+"assr_no": "ASSR/2611-057",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1684,
+"assr_no": "ASSR/2611-058",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1685,
+"assr_no": "ASSR/2611-059",
+"from": "Installation / Assembly Issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1686,
+"assr_no": "ASSR/2611-060",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1687,
+"assr_no": "ASSR/2611-061",
+"from": "Incorrect Item Delivered",
+"to": "Others(Customer)"
+},
+{
+"id": 1688,
+"assr_no": "ASSR/2611-062",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1689,
+"assr_no": "ASSR/2611-063",
+"from": "Product defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1690,
+"assr_no": "ASSR/2611-064",
+"from": "Warranty Service Request",
+"to": "Others(Customer)"
+},
+{
+"id": 1691,
+"assr_no": "ASSR/2611-065",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1692,
+"assr_no": "ASSR/2611-066",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1693,
+"assr_no": "ASSR/2611-067",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1694,
+"assr_no": "ASSR/2611-068",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1695,
+"assr_no": "ASSR/2611-069",
+"from": "Missing / Short Items",
+"to": "Short shipped(Supplier)"
+},
+{
+"id": 1696,
+"assr_no": "ASSR/2611-070",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1697,
+"assr_no": "ASSR/2611-071",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1698,
+"assr_no": "ASSR/2611-072",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1699,
+"assr_no": "ASSR/2611-073",
+"from": "Incorrect Item Delivered",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1700,
+"assr_no": "ASSR/2611-074",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1701,
+"assr_no": "ASSR/2611-075",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1702,
+"assr_no": "ASSR/2611-076",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1703,
+"assr_no": "ASSR/2611-077",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1704,
+"assr_no": "ASSR/2611-078",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1705,
+"assr_no": "ASSR/2611-079",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1706,
+"assr_no": "ASSR/2611-080",
+"from": "Incorrect Item Delivered",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1707,
+"assr_no": "ASSR/2611-081",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1708,
+"assr_no": "ASSR/2611-082",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1709,
+"assr_no": "ASSR/2611-083",
+"from": "Installation / Assembly Issue",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1710,
+"assr_no": "ASSR/2611-084",
+"from": "Warranty Service Request",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1711,
+"assr_no": "ASSR/2611-085",
+"from": "Incorrect Item Delivered",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1712,
+"assr_no": "ASSR/2611-086",
+"from": "Others",
+"to": "Others(Customer)"
+},
+{
+"id": 1713,
+"assr_no": "ASSR/2612-001",
+"from": "Product defect",
+"to": "Installation issue(Transportation)"
+},
+{
+"id": 1714,
+"assr_no": "ASSR/2612-002",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1715,
+"assr_no": "ASSR/2612-003",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1716,
+"assr_no": "ASSR/2612-004",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1717,
+"assr_no": "ASSR/2612-005",
+"from": "Missing / Short Items",
+"to": "Wrong spec made(Supplier)"
+},
+{
+"id": 1718,
+"assr_no": "ASSR/2612-006",
+"from": "Incorrect Item Delivered",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1719,
+"assr_no": "ASSR/2612-007",
+"from": "Incorrect Item Delivered",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1720,
+"assr_no": "ASSR/2612-008",
+"from": "Product defect",
+"to": "Warranty Service Request"
+},
+{
+"id": 1721,
+"assr_no": "ASSR/2612-009",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1722,
+"assr_no": "ASSR/2612-010",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1723,
+"assr_no": "ASSR/2612-011",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1724,
+"assr_no": "ASSR/2612-012",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1725,
+"assr_no": "ASSR/2612-013",
+"from": "Product defect",
+"to": "Others(Customer)"
+},
+{
+"id": 1726,
+"assr_no": "ASSR/2612-014",
+"from": "Product defect",
+"to": "Warranty Service Request"
+},
+{
+"id": 1727,
+"assr_no": "ASSR/2612-015",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1728,
+"assr_no": "ASSR/2612-016",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1729,
+"assr_no": "ASSR/2612-017",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1730,
+"assr_no": "ASSR/2612-018",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1731,
+"assr_no": "ASSR/2612-019",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1732,
+"assr_no": "ASSR/2612-020",
+"from": "Warranty Service Request",
+"to": "Warranty Service Request"
+},
+{
+"id": 1733,
+"assr_no": "ASSR/2612-021",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1734,
+"assr_no": "ASSR/2612-022",
+"from": "Product defect",
+"to": "Warranty Service Request"
+},
+{
+"id": 1735,
+"assr_no": "ASSR/2612-023",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1736,
+"assr_no": "ASSR/2612-024",
+"from": "Installation / Assembly Issue",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1737,
+"assr_no": "ASSR/2612-025",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1738,
+"assr_no": "ASSR/2612-026",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1739,
+"assr_no": "ASSR/2612-027",
+"from": "Product defect",
+"to": "Handling damage(Transportation)"
+},
+{
+"id": 1740,
+"assr_no": "ASSR/2612-028",
+"from": "Missing / Short Items",
+"to": "Missing / Short Items(Warehouse)"
+},
+{
+"id": 1741,
+"assr_no": "ASSR/2612-029",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1742,
+"assr_no": "ASSR/2612-030",
+"from": "Incorrect Item Delivered",
+"to": "Wrong SKU / spec keyed(Sales)"
+},
+{
+"id": 1743,
+"assr_no": "ASSR/2612-031",
+"from": "Installation / Assembly Issue",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1744,
+"assr_no": "ASSR/2612-032",
+"from": "Product defect",
+"to": "Product defect(Supplier)"
+},
+{
+"id": 1745,
+"assr_no": "ASSR/2612-033",
+"from": "Missing / Short Items",
+"to": "Remark not recorded(Sales)"
+}
+]
+}
