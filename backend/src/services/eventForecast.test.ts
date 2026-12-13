@@ -207,3 +207,23 @@ describe('parseForecastAmount', () => {
     expect(parseForecastAmount(1e9).ok).toBe(false);
   });
 });
+
+describe('plan - the Forecast column kept after the actual comes in (owner 2026-12-12)', () => {
+  const lastValues = lastEventValues(LAST, new Set());
+  it('an actual line keeps its typed forecast in the plan; an estimated line plans its shown amount', () => {
+    const own = col([{ kind: 'cost', category: 'rental', amount: 15000 }], null);
+    const l = layerPnl({ col: own, booksRows: new Set(), forecast: { sales: 80000, rental: 11000 }, lastEvent: lastValues, useLastEvent: true });
+    const planCost = (['cogs_matt_sofa', 'cogs_bedframe', 'cogs_accessories', 'setup', 'transport_fee', 'transport_setup_dismantle', 'commission', 'merchandise', 'others'] as const)
+      .reduce((s, k) => s + l.lines[k].amount, 0) + 11000;
+    expect(l.plan.total_cost).toBeCloseTo(planCost, 2);
+    expect(l.totals.total_cost.amount - l.plan.total_cost).toBeCloseTo(4000, 2);
+    expect(l.plan.net_profit).toBeCloseTo(80000 - planCost, 2);
+  });
+  it('nothing typed and no last event: the plan is the actuals', () => {
+    const own = col([{ kind: 'cost', category: 'rental', amount: 15000 }], null);
+    const l = layerPnl({ col: own, booksRows: new Set(), forecast: {}, lastEvent: null, useLastEvent: false });
+    expect(l.plan.total_cost).toBe(l.totals.total_cost.amount);
+    expect(l.plan.net_profit).toBe(l.totals.net_profit.amount);
+    expect(l.plan.uses_actual).toBe(true);
+  });
+});

@@ -282,8 +282,8 @@
     },
     {
       "check": "D1",
-      "key": "DELIVERED,OVERDUE,PENDING_DELIVERY,PENDING_SCHEDULE|backend/src/scm/routes/delivery-planning.ts backend/src/services/agents/delivery-agent.ts frontend/src/vendor/scm/lib/delivery-planning-queries.ts",
-      "why": "ONE vocabulary, one definition and one PRESENTATION of it — a label/colour/order map is how a status is rendered, not a second answer to what the statuses are. 3 homes: DELIVERY_STATES, byPlanningState, DELIVERY_STATE_LABEL. Cost of divergence is a blank chip, not a wrong number."
+      "key": "DELIVERED,OVERDUE,PENDING_DELIVERY,PENDING_SCHEDULE|backend/src/scm/routes/delivery-planning.ts backend/src/services/agents/delivery-agent.ts frontend/src/vendor/scm/lib/delivery-planning-queries.ts shared/src/lib/fleet-day/types.ts",
+      "why": "ONE vocabulary, one definition and one PRESENTATION of it — a label/colour/order map is how a status is rendered, not a second answer to what the statuses are. 3 homes: DELIVERY_STATES, byPlanningState, DELIVERY_STATE_LABEL. Cost of divergence is a blank chip, not a wrong number. The frontend DELIVERY_STATES moved (not copied) to shared/src/lib/fleet-day/types.ts on 2026-12-12 so the fleet-day summary endpoint and the Last Mile page share one PlanningOrder type; delivery-planning-queries.ts re-exports it."
     },
     {
       "check": "D1",
@@ -1392,7 +1392,7 @@
     },
     {
       "check": "D1",
-      "key": "CN,DN,OCN,SCN|backend/src/acc/credit-notes.ts frontend/src/pages/scm-v2/CreditNotes.tsx frontend/src/vendor/scm/lib/credit-note-pdf.ts",
+      "key": "CN,DN,OCN,SCN|backend/src/acc/credit-notes.ts frontend/src/pages/scm-v2/CreditNotes.tsx shared/src/vendor/scm/lib/credit-note-pdf-render.ts",
       "why": "THE FOUR KINDS OF NOTE (docs/bugs/0827; the vocabulary moved with the note core into acc/credit-notes.ts, docs/bugs/0831; OCN — a credit note to an other debtor — joined 2026-10-28, migration 20261029T0900) — the migration CHECK is the one definition; the core validates the kind against it and the page labels it. The frontend cannot import the backend, and a label map is the presentation of a vocabulary, not a second answer to what the kinds are. The print (credit-note-pdf.ts, docs/bugs/0834) titles the sheet by kind — CREDIT NOTE / DEBIT NOTE / SUPPLIER CREDIT NOTE / CREDIT NOTE — off the same four words: the third presentation of the one vocabulary, not a fourth answer."
     },
     {
@@ -1407,7 +1407,7 @@
     },
     {
       "check": "D1",
-      "key": "#,ACCOUNT CODE,ACCOUNT NAME,AMOUNT,DESCRIPTION|frontend/src/vendor/scm/lib/credit-note-pdf.ts frontend/src/vendor/scm/lib/payment-voucher-pdf.ts",
+      "key": "#,ACCOUNT CODE,ACCOUNT NAME,AMOUNT,DESCRIPTION|shared/src/vendor/scm/lib/credit-note-pdf-render.ts shared/src/vendor/scm/lib/payment-voucher-pdf-render.ts",
       "why": "TWO SHEETS' COLUMN HEADINGS — the payment voucher's lines table and the credit note's (docs/bugs/0834) head their lines with the same five words. A heading row is the presentation of each sheet, decided sheet by sheet (the receipt's and the invoice's differ); nothing reads the two to agree, and a sheet that later needs a sixth column changes alone."
     },
     {
@@ -1632,7 +1632,7 @@
     },
     {
       "check": "D1",
-      "key": "#,AMOUNT,DESCRIPTION|frontend/src/vendor/scm/lib/credit-note-pdf.ts frontend/src/vendor/scm/lib/debtor-bill-pdf.ts frontend/src/vendor/scm/lib/deposit-invoice-pdf.ts frontend/src/vendor/scm/lib/receipt-a4-pdf.ts",
+      "key": "#,AMOUNT,DESCRIPTION|frontend/src/vendor/scm/lib/debtor-bill-pdf.ts frontend/src/vendor/scm/lib/deposit-invoice-pdf.ts frontend/src/vendor/scm/lib/receipt-a4-pdf.ts shared/src/vendor/scm/lib/credit-note-pdf-render.ts",
       "why": "TWO PRINTED TABLES' COLUMN HEADINGS that happen to match (owner 2026-10-06, the Deposit Invoice reprinted in the Sales Invoice layout): a debtor bill's lines and a deposit invoice's one deposit line each print # / Description / Amount — and since the owner’s Claude Design (batch 5 step 10) so do the customer’s credit / debit note and the A4 RECEIPT, the design’s one A4 family. A heading row is how one document lays out its own table, not a business rule with two homes; divergence costs a differently titled column, never a figure."
     },
     {
@@ -1837,8 +1837,8 @@
     },
     {
       "check": "D1",
-      "key": "DELIVERED,INVOICED,SIGNED|backend/src/scm/shared/do-shipped-states.ts frontend/src/vendor/shared/do-shipped-states.ts",
-      "why": "THE DELIVERED-DO SET (DO_ARRIVED_STATES) — which delivery_order statuses mean the customer has the goods. ONE rule in the mirrored shared module: the frontend copy is the byte-identical vendored twin (check-shared-mirrors), because the frontend cannot import backend/src. Added 2026-11-09 for Undo delivered; the two hand copies this entry used to record (trips.ts DO_DELIVERED, delivery-stop-status.ts DO_DELIVERED_STATUSES) now import it."
+      "key": "DELIVERED,INVOICED,SIGNED|backend/src/scm/shared/do-shipped-states.ts frontend/src/vendor/shared/do-shipped-states.ts shared/src/lib/fleet-day/delivery-stop-status.ts",
+      "why": "THE DELIVERED-DO SET (DO_ARRIVED_STATES) — which delivery_order statuses mean the customer has the goods. ONE rule in the mirrored shared module: the frontend copy is the byte-identical vendored twin (check-shared-mirrors), because the frontend cannot import backend/src. Added 2026-11-09 for Undo delivered; the two hand copies this entry used to record (trips.ts DO_DELIVERED, delivery-stop-status.ts DO_DELIVERED_STATUSES) now import it. 2026-12-12: delivery-stop-status moved to shared/src/lib/fleet-day/ so the Last Mile page and GET /fleet-day/summary run one copy; shared/ cannot import either app, so DO_DELIVERED_STATUSES is a literal there, PINNED equal to DO_ARRIVED_STATES by backend/src/scm/routes/fleet-day-summary.test.ts."
     },
     {
       "check": "D2",
