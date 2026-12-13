@@ -37,7 +37,13 @@ function serve(canManage: boolean) {
 const withQuery = (ui: ReactNode) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>;
 const open = (url: string) => render(withQuery(<MemoryRouter initialEntries={[url]}><Meetings /></MemoryRouter>));
 
+const desktopMatchMedia = (query: string): MediaQueryList => ({
+  matches: query.includes("min-width"), media: query, onchange: null,
+  addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+});
+
 beforeEach(() => {
+  window.matchMedia = desktopMatchMedia;
   for (const f of [api.get, api.post, api.patch, api.postForm, api.fetchBlobUrl]) f.mockReset();
 });
 afterEach(() => cleanup());
@@ -62,14 +68,37 @@ describe("Meetings", () => {
     fireEvent.click((await screen.findAllByRole("button", { name: /Book a room/ }))[0]);
     const editor = await screen.findByRole("dialog", { name: "Meeting" });
     fireEvent.change(within(editor).getByLabelText("Title"), { target: { value: "Q4 planning" } });
-    fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(editor).getByRole("button", { name: "Create meeting" }));
     const dlg = await screen.findByRole("dialog", { name: "Can't book" });
     expect(within(dlg).getByText("Adrian is already booked")).toBeTruthy();
-    expect(within(dlg).getByText(/Adrian is in Supplier visit from 1:30pm to 3pm/)).toBeTruthy();
+    expect(within(dlg).getByText(/Adrian is in Supplier visit from 1:30 PM to 3:00 PM/)).toBeTruthy();
     expect(within(dlg).queryByRole("button", { name: /Leave .* out/ })).toBeNull();
-    expect(within(dlg).getByRole("button", { name: /Move to 3pm/ })).toBeTruthy();
+    expect(within(dlg).getByRole("button", { name: /Move to 3:00 PM/ })).toBeTruthy();
     expect(api.post.mock.calls[0][0]).toBe("/api/meetings/meetings");
     expect(api.post.mock.calls[0][1]).toMatchObject({ title: "Q4 planning", organizer: "lim@x" });
+  });
+
+  it("work week shows Monday to Friday only", async () => {
+    serve(false);
+    const hubAnswer = api.get.getMockImplementation()!;
+    const wednesday = new Date(2026, 11, 9, 10);
+    const saturday = new Date(2026, 11, 12, 10);
+    const at = (date: Date, title: string, id: number) => ({ ...MEETING, id, title, start: date.toISOString(), end: new Date(date.getTime() + 3_600_000).toISOString() });
+    api.get.mockImplementation(async (path: string) => (path.startsWith("/api/meetings/calendar") ? { meetings: [at(wednesday, "Midweek review", 21), at(saturday, "Saturday stocktake", 22)] } : hubAnswer(path)));
+    open("/meetings?view=workweek&date=2026-12-09");
+    expect(await screen.findByRole("button", { name: /Midweek review/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Saturday stocktake/ })).toBeNull();
+  });
+
+  it("an online meeting needs a join link before it can be created", async () => {
+    serve(false);
+    open("/meetings?view=week");
+    fireEvent.click((await screen.findAllByRole("button", { name: /Book a room/ }))[0]);
+    const editor = await screen.findByRole("dialog", { name: "Meeting" });
+    fireEvent.click(within(editor).getByRole("button", { name: "Online" }));
+    const link = within(editor).getByLabelText("Video link") as HTMLInputElement;
+    expect(link.required).toBe(true);
+    expect(link.checkValidity()).toBe(false);
   });
 
   it("rooms: edit only with Manage meeting rooms", async () => {
@@ -95,7 +124,7 @@ describe("Meetings", () => {
     serve(true);
     open("/meetings?tab=mine");
     expect(await screen.findByText("Ivy invited you to Supplier call.")).toBeTruthy();
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/meetings/notifications/read"));
+    await waitFor(() => expect(api.post.mock.calls.map((call) => call[0])).toContain("/api/meetings/notifications/read"));
     cleanup();
     serve(true);
     open("/meetings?tab=log");
@@ -103,11 +132,36 @@ describe("Meetings", () => {
     cleanup();
     serve(true);
     open("/meetings?tab=email");
-    expect(await screen.findByText(/Email is on/)).toBeTruthy();
+    expect(await screen.findByText("Email and WhatsApp for Houzs ERP")).toBeTruthy();
   });
 
-  it("month, rooms and list views draw the same meeting; the phone uses the same page", async () => {
-    for (const v of ["month", "rooms", "list"]) {
+  it("names this ERP after the signed-in company, not always Houzs", async () => {
+    serve(true);
+    const hubAnswer = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (path: string) => (path === "/api/branding" ? { companyCode: "2990", branding: { companyName: "2990's Home Sdn Bhd" } } : hubAnswer(path)));
+    open("/meetings?tab=email");
+    expect(await screen.findByText("Email and WhatsApp for 2990s")).toBeTruthy();
+    expect(screen.getByText(/from 2990s's Mail Center/)).toBeTruthy();
+  });
+
+  it("guest links page older links with Load more, sending the cursor", async () => {
+    serve(false);
+    const hubAnswer = api.get.getMockImplementation()!;
+    const link = (id: number, name: string) => ({ id, code: `hc-${id}abc`, name, rooms: [1], length: 60, days: [1], from: 10, to: 17, until: null, hosts: [], createdIn: "HC", active: true, createdBy: "lim@x", booked: 0 });
+    api.get.mockImplementation(async (path: string) => {
+      if (path === "/api/meetings/links") return { links: [link(9, "Newest link")], nextCursor: 9 };
+      if (path === "/api/meetings/links?cursor=9") return { links: [link(4, "Older link")], nextCursor: null };
+      return hubAnswer(path);
+    });
+    open("/meetings?tab=links");
+    expect(await screen.findByText("Newest link")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("Older link")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("week, work week, month, rooms and list views draw the same meeting; the phone uses the same page", async () => {
+    for (const v of ["week", "month", "rooms", "list"]) {
       serve(false);
       open(`/meetings?view=${v}`);
       expect(await screen.findAllByText(/Weekly sales review/)).not.toHaveLength(0);

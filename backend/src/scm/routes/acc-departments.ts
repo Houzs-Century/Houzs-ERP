@@ -577,6 +577,52 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
   });
 };
 
+/** The Department P&L's Performance over whole months as All reads it, for the Forecast P&L's
+    3-month averages (owner 2026-12-11, forecast-averages.ts): every column's own lines in All's
+    order ('none' when it has lines), in each the codes its commission bills and merchandise sit
+    on (the fairs' lines stand in for them); the charges between departments as read and at a
+    nominal base (so every rated row is there); the selling column, whether Setup & dismantle is
+    one, each account's own column and the columns' labels. */
+export type PerformanceColumns = {
+  months: string[];
+  selling: DeptKey;
+  setupDismantle: boolean;
+  columns: Array<{ key: DeptColumn; label: string; lines: DeptLines; skip: Set<string> }>;
+  between: BetweenRow[];
+  rated: BetweenRow[];
+  homeOf: (code: string) => DeptColumn;
+  labels: Array<{ key: DeptColumn; label: string }>;
+};
+export async function performanceColumnsOver(c: any, companyId: number, from: string, to: string): Promise<{ ok: true; read: PerformanceColumns } | { ok: false; res: Response }> {
+  const sb = c.get('supabase');
+  const setup = await loadSetup(sb, companyId);
+  if (!setup.ok) return { ok: false, res: fail(c, setup.what, setup.reason) };
+  const r: Range = { from, to, months: monthsBetween(from, to) };
+  const read = await readColumns(c, companyId, allowedIds(c), setup, r, 'performance', { rebates: true, trips: true });
+  if (!read.ok) return read;
+  const { ctx } = read.read;
+  const keys = columnsOf(setup);
+  const columns = keys.map((key) => {
+    const input = linesInput(ctx, key, null);
+    const skip = new Set<string>([...(input.orders?.commission ? [input.orders.commission.code] : []), ...(input.merchandise?.codes ?? [])]);
+    return { key, label: columnLabel(key), lines: deptLines(input), skip };
+  });
+  const none = deptLines(linesInput(ctx, 'none', null));
+  if (hasLines(none)) columns.push({ key: 'none', label: columnLabel('none'), lines: none, skip: new Set() });
+  const nominal = chargesOf({ months: ['nominal'], base: new Map([['nominal', 10_000]]), rates: ratesOf(setup), payees: payeesOf(setup), basis: 'performance' });
+  const { byCode } = chartOf(setup.chart);
+  const moved = movedOf(setup);
+  return {
+    ok: true,
+    read: {
+      months: r.months, selling: setup.plan.selling, setupDismantle: hasSetupDismantle(setup), columns, between: ctx.between,
+      rated: betweenRows({ charges: nominal, rates: ratesOf(setup), selling: setup.plan.selling, trips: null }),
+      homeOf: (code) => (moved.has(code) ? 'setupDismantle' : deptOfAccount(byCode.get(code), setup.plan) ?? 'none'),
+      labels: [...keys, 'none' as const].map((key) => ({ key, label: columnLabel(key) })),
+    },
+  };
+}
+
 /** One column's own P&L month by month — any department, Setup & dismantle — the figures All adds
     up for it: its part of the books, on orders the selling department's sales and cost, what the
     other departments pay it and what it pays them. G&A shows its HQ teams under the payroll account. */

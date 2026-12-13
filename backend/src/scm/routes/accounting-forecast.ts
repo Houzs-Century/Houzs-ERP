@@ -17,6 +17,10 @@
 //   GET /accounting/forecast/fairs?from&to         the Performance view's fairs (owner 2026-12-03):
 //                                                  each month's fairs by the month they start, and
 //                                                  the accounts each fairs' line stands in for
+//   GET /accounting/forecast/departments           the Performance view's departments (owner
+//                                                  2026-12-11): the 3-month averages of what the
+//                                                  fairs do not carry, by department, and the
+//                                                  charges between departments
 //
 // scm.acc_forecast_pnl is a planning table, one row per month per company;
 // nothing here posts. The rules — one of amount / percent, a sales line an
@@ -36,9 +40,11 @@ import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import { fairStandIns, loadFairSetup, loadSellsAtFairs } from '../lib/forecast-fairs';
 import { fairForecastByMonth } from '../../services/fairForecastMonths';
+import { averageWindow, forecastAverages, forecastBetween } from '../lib/forecast-averages';
+import { performanceColumnsOver } from './acc-departments';
 import {
-  FORECAST_MONTH_RE, blockOfSection, isPurchaseAccount, isPurchaseOfChart, isSalesAccount, monthFigures, sortedMonths, validateGrid, validateSuppliers,
-  type ForecastAccount, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines,
+  FORECAST_MONTH_RE, blockOfSection, isPurchaseAccount, isPurchaseOfChart, isSalesAccount, monthFigures, sortedMonths, standInCodes, validateGrid, validateSuppliers,
+  type ForecastAccount, type ForecastDepartments, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines,
 } from '../shared/forecast-pnl';
 
 type Ctx = any;
@@ -327,4 +333,38 @@ export const forecastFairsHandler = async (c: Ctx): Promise<Response> => {
   if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
   if (!fairs.ok) return c.json({ error: 'load_failed', reason: fairs.reason }, 500);
   return c.json({ from, to, sellsAtFairs: true, standIns: fairStandIns(accs.accounts, setup), months: fairs.months });
+};
+
+/** The Performance view's departments (owner 2026-12-11: 「是不是可以用这数据算回forecast performance
+    的每个department的pnl？」, his A, then 「做」): the Department P&L's Performance over the 3 whole
+    months before this one (MYT), each department's month-average of every line the fairs do not
+    carry, where a keyed line with no average goes, and the charges between departments
+    (lib/forecast-averages.ts). A company that does not sell at fairs has no Performance view: null. */
+export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
+  if (!hasHouzsPerm(c, READ_PERM)) return c.json(NO_READ, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const sb = c.get('supabase');
+  const setup = await loadFairSetup(sb, co.companyId);
+  if (!setup.ok) return c.json({ error: 'load_failed', reason: setup.reason }, 500);
+  if (!setup.sellsAtFairs) return c.json({ departments: null });
+  const accs = await loadForecastAccounts(sb, co.companyId);
+  if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
+  const window = averageWindow(todayMyt());
+  const read = await performanceColumnsOver(c, co.companyId, window.from, window.to);
+  if (!read.ok) return read.res;
+  const p = read.read;
+  const replaced = standInCodes(fairStandIns(accs.accounts, setup));
+  const avg = forecastAverages({ months: p.months, columns: p.columns, carried: new Set(accs.accounts.map((a) => a.code)), replaced });
+  const departments: ForecastDepartments = {
+    months: p.months,
+    columns: p.labels,
+    selling: p.selling,
+    setupDismantle: p.setupDismantle ? 'setupDismantle' : null,
+    lines: avg.lines,
+    homes: Object.fromEntries(accs.accounts.filter((a) => !replaced.has(a.code)).map((a) => [a.code, p.homeOf(a.code)] as const)),
+    figures: avg.figures,
+    between: forecastBetween(p.rated, p.between, p.months),
+  };
+  return c.json({ departments });
 };

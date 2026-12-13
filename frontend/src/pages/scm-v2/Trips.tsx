@@ -337,6 +337,8 @@ export function Trips() {
       location: loc,
       label: driverNameFor(drivers, loc.driverId) ?? (trip?.trip_no ?? 'Driver'),
       stale: loc.receivedAt ? Date.now() - Date.parse(loc.receivedAt) > STALE_MS : false,
+      heading: null,
+      ignition: null,
     }));
   }, [liveLocs.data, drivers, trip]);
 

@@ -406,8 +406,8 @@ export type MrpResult = {
   };
 };
 
-/** One PO-line read per company, shared by the views of one snapshot refresh (key `po|<companyId>`). */
-export type MrpPoReads = Map<string, Promise<PagedResult<PoLineRow>>>;
+/** One read per company of each MRP input, shared by the views of one snapshot refresh (key `<input>|<companyId>`). */
+export type MrpSharedReads = Map<string, Promise<unknown>>;
 
 export type SoLineCoverage = { source: AllocSource; po: string | null; eta: string | null };
 
@@ -420,7 +420,7 @@ export async function computeMrp(
     companyId: number | null | undefined;
     leadBuffers: LeadBuffers;
     nettingCheck?: boolean;
-    poReads?: MrpPoReads;
+    sharedReads?: MrpSharedReads;
     withStockBinds?: true;
   },
 ): Promise<MrpResult> {
@@ -429,6 +429,14 @@ export async function computeMrp(
   const draftDoLines = await loadDraftDoLineIds(sb, companyId != null ? [companyId] : []);
   const claimKeyOf = (r: DemandRow): string | null => (r.so ? stockClaimKey(r.so, jumpUntil, draftDoLines.has(String(r.id))) : null);
 
+  const shared = <T>(input: string, read: () => Promise<T>): Promise<T> => {
+    const reads = opts.sharedReads;
+    if (!reads) return read();
+    const key = `${input}|${companyId}`;
+    let p = reads.get(key) as Promise<T> | undefined;
+    if (!p) { p = read(); reads.set(key, p); }
+    return p.then((r) => structuredClone(r));
+  };
   const scoped = <Q>(q: Q): Q =>
     companyId != null ? (q as unknown as { eq(c: string, v: unknown): Q }).eq('company_id', companyId) : q;
   /* A variant-tracked company (binding-mode.ts) compares bucket keys canonically,
@@ -456,17 +464,14 @@ export async function computeMrp(
     .from('fabric_trackings')
     .select('fabric_code')
     .eq('series', NB_FABRIC_SERIES))));
-  const catRowsProm = eager(paginateAll<{ category: string | null }>((from, to) =>
-    scoped(sb.from('mfg_products').select('category')).order('id').range(from, to)));
-  const balancesProm = eager(paginateAll<BalanceRow>((from, to) => {
+  const catRowsProm = eager(shared('cat', () => paginateAll<{ category: string | null }>((from, to) =>
+    scoped(sb.from('mfg_products').select('category')).order('id').range(from, to))));
+  const balancesProm = eager(shared(`bal|${whFilter ?? ''}`, () => paginateAll<BalanceRow>((from, to) => {
     let q = scoped(sb.from('inventory_balances').select('item_code, warehouse_id, variant_key, qty'));
     if (whFilter) q = q.eq('warehouse_id', whFilter);
     return q.order('item_code').order('warehouse_id').order('variant_key').order('company_id').range(from, to);
-  }));
-  const poKey = `po|${companyId}`;
-  let poRead = opts.poReads?.get(poKey);
-  if (!poRead) {
-    poRead = paginateAll<PoLineRow>((from, to) => scoped(sb
+  })));
+  const poRawProm = eager(shared('po', () => paginateAll<PoLineRow>((from, to) => scoped(sb
     .from('purchase_order_items')
     .select(`
       item_code, item_group, variants, qty, received_qty, delivery_date,
@@ -476,10 +481,7 @@ export async function computeMrp(
     `)
     .not('po.status', 'in', PO_DEAD_OR_FULLY_RECEIVED_SQL))
     .order('id')
-    .range(from, to));
-    opts.poReads?.set(poKey, poRead);
-  }
-  const poRawProm = eager(opts.poReads ? poRead.then((r) => structuredClone(r)) : poRead);
+    .range(from, to))));
   const pcoRawProm = eager(companyId === HARD_BOUND_COMPANY_ID
     ? readPcoIncoming(sb, scoped)
     : Promise.resolve({ data: [], error: null, truncated: false }));
@@ -515,9 +517,10 @@ export async function computeMrp(
     .not(`so.${SO_PROCESSING_DATE_COLUMN}`, 'is', null))
     .order('id')
     .range(from, to));
-  let demandRes = await readDemand(true);
-  const deliveredEmbedded = !demandRes.error;
-  if (!deliveredEmbedded) demandRes = await readDemand(false);
+  const { demandRes, deliveredEmbedded } = await shared('demand', async () => {
+    const first = await readDemand(true);
+    return first.error ? { demandRes: await readDemand(false), deliveredEmbedded: false } : { demandRes: first, deliveredEmbedded: true };
+  });
   const { data: demandRaw, error: demandErr } = demandRes;
   if (demandErr) throw new Error(`mrp_load_failed: ${demandErr.message}`);
 
@@ -600,12 +603,12 @@ export async function computeMrp(
      cannot serialise an item code carrying a `"`, and everything after such a
      code in its batch silently matches nothing. All eight of 0777's codes are in
      the 38 the supplier map lost (run 34457477642). See lib/pgrest-in-list.ts. */
-  const { data: prods, error: prodErr } = await chunkIn<ProductRow>(demandCodes, (batch, from, to) => scoped(sb
+  const { data: prods, error: prodErr } = await shared('prod', () => chunkIn<ProductRow>(demandCodes, (batch, from, to) => scoped(sb
     .from('mfg_products')
     .select('code, name, category')
     .filter('code', 'in', pgrestInList(batch)))
     .order('id')
-    .range(from, to));
+    .range(from, to)));
   if (prodErr) throw new Error(`mrp_load_failed: ${prodErr.message}`);
   for (const p of prods) prodByCode.set(p.code, p);
 
@@ -811,8 +814,8 @@ export async function computeMrp(
   const boundDemand = demand.filter((d) => boundLine(d) || (houzsCompany && isSofaDemand(d)));
   if (boundDemand.length > 0 && companyId != null) {
     const nonSelling: ReadonlySet<string> = new Set((await loadNonSellingWarehouses(sb)).keys());
-    const hb = await loadHardBoundBatchInputs(sb, companyId, boundDemand.map((d) => d.item_code), (wh) => warehouseCanPromise(wh, nonSelling),
-      new Map(boundDemand.map((d): [string, string] => [String(d.id), variantKeyOf(d.item_group, d.variants)])));
+    const hb = await shared('hb', () => loadHardBoundBatchInputs(sb, companyId, boundDemand.map((d) => d.item_code), (wh) => warehouseCanPromise(wh, nonSelling),
+      new Map(boundDemand.map((d): [string, string] => [String(d.id), variantKeyOf(d.item_group, d.variants)]))));
     const poQtyOf = (d: DemandRow): number => hb.poToArriveBySoItem.get(String(d.id)) ?? 0;
     const deliveryDateOf = (d: DemandRow): string | null => claimKeyOf(d);
     /* Houzs sofa SETS bind as a set (owner 2026-12-02, 1A), the same function
