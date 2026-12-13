@@ -17,6 +17,7 @@
 //     rows about the order itself carry none, and older rows read NULL.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { auditActorLabel, auditSessionFor, scmAuditSessionColumns } from '../../services/audit-session';
 
 export type FieldChange = {
   field: string;
@@ -50,6 +51,7 @@ export async function recordSoAudit(
   },
 ): Promise<void> {
   try {
+    const session = auditSessionFor(sb);
     let actorName = args.actorName ?? null;
     if (!actorName && args.actorId) {
       try {
@@ -67,6 +69,7 @@ export async function recordSoAudit(
     } catch {
     }
 
+    actorName = auditActorLabel(actorName, session);
     const { error } = await sb.from('mfg_so_audit_log').insert({
       so_doc_no:           args.docNo,
       ...(companyId != null ? { company_id: companyId } : {}),
@@ -78,6 +81,7 @@ export async function recordSoAudit(
       source:              args.source ?? 'web',
       note:                args.note ?? null,
       ...(args.paymentId ? { payment_id: args.paymentId } : {}),
+      ...scmAuditSessionColumns(session),
     });
     if (error) {
       if ((sb as unknown as { __atomicCommand?: boolean }).__atomicCommand === true) {
