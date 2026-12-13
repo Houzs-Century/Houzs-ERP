@@ -6,7 +6,7 @@
 //
 // PHASE 1 is frontend-only: everything derives from the two feeds we already
 // have (GET /trips/day for the runs, the shared delivery-planning feed for the
-// drops) folded by fleet-day/vm + fleet-day-model. Planned-departure, the
+// drops) folded by fleet-day/board-data + fleet-day-model. Planned-departure, the
 // remarks thread, change-lorry and the history feed are later phases (their UI
 // here is a labelled placeholder). The page keeps the scm.transportation.last_mile
 // gate (applied on the route) and the real Google-Maps panel.
@@ -38,7 +38,7 @@ import {
 import { regionTabsFrom } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { useDrivers } from '../../vendor/scm/lib/drivers-queries';
 import { useHelpers } from '../../vendor/scm/lib/helpers-queries';
-import { useLorries } from '../../vendor/scm/lib/lorries-queries';
+import { useLorries, useLorryPositions } from '../../vendor/scm/lib/lorries-queries';
 import { useDriverLeave } from '../../vendor/scm/lib/delivery-zones-queries';
 import { useStaffLookup } from '../../hooks/useStaffLookup';
 import { useJobProgressMap } from '../../vendor/scm/lib/job-progress-queries';
@@ -49,12 +49,13 @@ import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-
 import { avgSiteMin, liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
 import { atRiskByRef, type AtRiskReason } from '../../vendor/scm/lib/at-risk';
 import { mytClock } from '../../vendor/scm/lib/delivery-stop-status';
+import { gpsArrivalByRef, type GpsArrival } from '../../vendor/scm/lib/arrival-hint';
 import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
 import {
   buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, noTripLorryColors, platekey, stopArrivals, stopTimes,
-  type FleetFilters, type DocRowVM, type LorryRunVM,
-} from './fleet-day/vm';
+  type FleetFilters, type FleetDocRow, type LorryRun,
+} from './fleet-day/board-data';
 import { FleetDayStats } from './fleet-day/Stats';
 import { FleetDayFilterRow } from './fleet-day/FilterRow';
 import { LorryCard } from './fleet-day/LorryCard';
@@ -95,9 +96,9 @@ export function FleetDay() {
   };
 
   const [filters, setFilters] = useState<FleetFilters>(EMPTY_FILTERS);
-  const [selected, setSelected] = useState<DocRowVM | null>(null);
-  const [crewRun, setCrewRun] = useState<LorryRunVM | null>(null);
-  const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRunVM; suggestion: PlateSuggestion } | null>(null);
+  const [selected, setSelected] = useState<FleetDocRow | null>(null);
+  const [crewRun, setCrewRun] = useState<LorryRun | null>(null);
+  const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRun; suggestion: PlateSuggestion } | null>(null);
   const [mapOpen, setMapOpen] = useMapPanelOpen('last-mile');
   const [hideDone, setHideDone] = useLocalStorage<boolean>('fleet-day.hide-done.v1', false, undefined, (v) => v === true);
   const [mapZone, setMapZone] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
@@ -127,16 +128,16 @@ export function FleetDay() {
     [trips, dayDocs, lorries, driversById, colors],
   );
   const runByTripId = useMemo(() => {
-    const m = new Map<string, LorryRunVM>();
+    const m = new Map<string, LorryRun>();
     for (const r of runs) if (r.trip) m.set(r.trip.id, r);
     return m;
   }, [runs]);
   const runByPlate = useMemo(() => {
-    const m = new Map<string, LorryRunVM>();
+    const m = new Map<string, LorryRun>();
     for (const r of runs) m.set(platekey(r.plate), r);
     return m;
   }, [runs]);
-  const runForDoc = useCallback((d: DocRowVM): LorryRunVM | null => {
+  const runForDoc = useCallback((d: FleetDocRow): LorryRun | null => {
     if (d.order.trip_id) { const r = runByTripId.get(d.order.trip_id); if (r) return r; }
     const p = d.order.crew?.lorry_plate;
     return p ? runByPlate.get(platekey(p)) ?? null : null;
@@ -149,7 +150,7 @@ export function FleetDay() {
 
   const filteredDocs = useMemo(() => applyFilters(dayDocs, filters), [dayDocs, filters]);
   const filteredByCard = useMemo(() => {
-    const m = new Map<string, DocRowVM[]>();
+    const m = new Map<string, FleetDocRow[]>();
     for (const d of filteredDocs) {
       const r = runForDoc(d); if (!r) continue;
       const k = platekey(r.plate);
@@ -291,6 +292,11 @@ export function FleetDay() {
     const siteMin = avgSiteMin(runs.flatMap((r) => [...stopTimes(r.docs).values()].map((t) => t.siteMin)));
     return liveEtaByRef(lorryRoutes.routes, liveVehicles, statusByRef, windows, legS, siteMin, new Date());
   }, [isLive, roadDay.data, dayDocs, runs, lorryRoutes.routes, liveVehicles, statusByRef]);
+  const trackers = useLorryPositions(isLive);
+  const gpsArrivals = useMemo(
+    () => (isLive ? gpsArrivalByRef(lorryRoutes.routes, trackers.data ?? [], new Map(dayDocs.map((d) => [d.soDocNo, d] as const))) : new Map<string, GpsArrival>()),
+    [isLive, lorryRoutes.routes, trackers.data, dayDocs],
+  );
   const arrivalByRef = useMemo(
     () => stopArrivals(etaByRef, runs.flatMap((r) => r.docs), new Map(dayDocs.map((d) => [d.soDocNo, d.order.time_range ?? null]))),
     [etaByRef, runs, dayDocs],
@@ -362,7 +368,7 @@ export function FleetDay() {
   // carries drops — owner rule 2026-11-01).
   const inHouseRuns = visibleRuns.filter((r) => r.isInternal);
   const outsourcedRuns = visibleRuns.filter((r) => !r.isInternal);
-  const renderCard = (r: LorryRunVM) => (
+  const renderCard = (r: LorryRun) => (
     <LorryCard
       key={r.trip?.id ?? `lorry:${platekey(r.plate)}`}
       run={r}
@@ -377,6 +383,7 @@ export function FleetDay() {
       legByRef={legByRef}
       etaByRef={etaByRef}
       atRisk={atRisk}
+      gpsArrivalByRef={gpsArrivals}
       mapNoByRef={mapNoByRef}
       approxRefs={rowApproxRefs}
       unlocatedRefs={unlocatedRefs}
@@ -571,6 +578,7 @@ export function FleetDay() {
         doc={selected}
         run={selectedRun}
         runs={runs}
+        gpsArrival={selected ? gpsArrivals.get(selected.soDocNo) ?? null : null}
         salespersonName={selected ? staff.nameOf(selected.agent, selected.salespersonId) : '—'}
         onClose={() => setSelected(null)}
       />

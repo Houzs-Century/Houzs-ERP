@@ -9,7 +9,7 @@ import {
 import type { DriverRow } from '../../../vendor/scm/lib/drivers-queries';
 import type { HelperRow } from '../../../vendor/scm/lib/helpers-queries';
 import { slotLabelOf } from '../../../vendor/scm/lib/fleet-day-cards';
-import { latestLiveDoId } from './vm';
+import { latestLiveDoId } from './board-data';
 import { addressOnce } from '../../../vendor/scm/lib/address-once';
 import { jobRefOf, LEG_LABEL } from '../../../vendor/scm/lib/delivery-job';
 import { toArrangeActionOf, toArrangeNeedsLorry, toArrangeSlotTarget, type ToArrangeNames } from './to-arrange-assign';

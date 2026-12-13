@@ -7,10 +7,11 @@ import { useBranding } from "../../hooks/useBranding";
 import { HOUZS_COMPANY_CODE } from "../../lib/branding";
 import { openLoadedTab as houzsOpenLoadedTab } from "../../lib/openLoadedTab";
 import { cn } from "../../lib/utils";
+import { canPreviewType } from "../MailCenter/mail-attach-preview";
 import { DateField as HouzsDateField } from "../../vendor/scm/components/DateField";
 import "./meetings.css";
 
-export { cn, useRefreshMeetingsUnread };
+export { canPreviewType, cn, useRefreshMeetingsUnread };
 
 /** The ERP's name on the Meetings page: "Houzs ERP", or "2990s" for the 2990 company (owner 2026-12-13). */
 export function useErpName(): string {
@@ -60,6 +61,7 @@ export const api = {
   patch: <T = unknown,>(path: string, body?: unknown) => houzsApi.patch<T>(path, body ?? {}),
   postForm: <T = unknown,>(path: string, form: FormData) => houzsApi.postForm<T>(path, form),
   fetchBlobUrl: (path: string, mime?: string) => houzsApi.fetchBlobUrl(path, mime),
+  downloadFile: (path: string, fallbackName: string) => houzsApi.downloadFile(path, fallbackName),
 };
 
 /** Opens what `load` fetches in a new tab and frees it after `keepMs`. */

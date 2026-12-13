@@ -27,7 +27,7 @@ vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ canAny: h.canAny }) })
 import { MobileDriverProblems } from "./MobileDriverProblems";
 
 const problem = (over: Partial<DeliveryProblem> = {}): DeliveryProblem => ({
-  id: "p1", state: "decide", holdsInvoice: true, doId: "do-1", doNumber: "HC-DO-001", doStatus: "DISPATCHED",
+  id: "p1", state: "decide", holdsInvoice: true, notDelivered: true, reattemptDate: null, doId: "do-1", doNumber: "HC-DO-001", doStatus: "DISPATCHED",
   soDocNo: "HC-SO-001", customer: "Wong", kinds: ["gate_shut"], labels: ["Gate shut"], note: "Nobody home",
   photoCount: 1, reportedAt: "2026-12-20T03:00:00Z", reportedBy: "Driver Ali", caseId: null, caseNo: null, caseStage: null,
   resolution: null, resolvedAt: null, resolvedBy: null, resolutionNote: null, invoiceNumbers: [],
