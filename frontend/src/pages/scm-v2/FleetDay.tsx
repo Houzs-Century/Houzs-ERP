@@ -46,12 +46,12 @@ import { useVehiclePositions } from '../../vendor/scm/lib/vehicle-positions';
 import { useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
 import { drivenPath, useLorryRoadTrackOnce } from '../../vendor/scm/lib/lorry-road-track';
 import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-map-model';
-import { liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
+import { avgSiteMin, liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
 import { gpsArrivalByRef, type GpsArrival } from '../../vendor/scm/lib/arrival-hint';
 import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
 import {
-  buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, noTripLorryColors, platekey, stopArrivals,
+  buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, noTripLorryColors, platekey, stopArrivals, stopTimes,
   type FleetFilters, type FleetDocRow, type LorryRun,
 } from './fleet-day/board-data';
 import { FleetDayStats } from './fleet-day/Stats';
@@ -286,8 +286,9 @@ export function FleetDay() {
     const legS = new Map<string, number>();
     for (const f of roadDay.data?.values() ?? []) for (const l of f.legs ?? []) if (l.ref) legS.set(l.ref, l.durationS);
     const windows = new Map(dayDocs.map((d) => [d.soDocNo, d.order.time_range ?? null]));
-    return liveEtaByRef(lorryRoutes.routes, liveVehicles, statusByRef, windows, legS, new Date());
-  }, [isLive, roadDay.data, dayDocs, lorryRoutes.routes, liveVehicles, statusByRef]);
+    const siteMin = avgSiteMin(runs.flatMap((r) => [...stopTimes(r.docs).values()].map((t) => t.siteMin)));
+    return liveEtaByRef(lorryRoutes.routes, liveVehicles, statusByRef, windows, legS, siteMin, new Date());
+  }, [isLive, roadDay.data, dayDocs, runs, lorryRoutes.routes, liveVehicles, statusByRef]);
   const trackers = useLorryPositions(isLive);
   const gpsArrivals = useMemo(
     () => (isLive ? gpsArrivalByRef(lorryRoutes.routes, trackers.data ?? [], new Map(dayDocs.map((d) => [d.soDocNo, d] as const))) : new Map<string, GpsArrival>()),
