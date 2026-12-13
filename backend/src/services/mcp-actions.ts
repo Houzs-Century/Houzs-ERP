@@ -209,6 +209,9 @@ export function proposeEmail(args: Obj, senders: string[], me: string | null): P
 }
 
 /** The ERP's answer to a confirmed action, in one sentence. */
+/** What a tool says when the ERP broke (5xx) or the tool itself threw: never the internal error text (owner security review 2026-12-14). */
+export const TOOL_FAILED = "Something went wrong in the ERP while answering. Try again in a minute; if it keeps happening, tell the ERP admin.";
+
 export function actionOutcome(kind: ActionKind, status: number, body: unknown): { ok: boolean; text: string } {
   const b = obj(body);
   if (status >= 200 && status < 300) {
@@ -218,6 +221,7 @@ export function actionOutcome(kind: ActionKind, status: number, body: unknown): 
     }
     return { ok: true, text: b.queued === true ? "Done: the email is queued and will be sent in a moment." : "Done: the email was sent. It is in the Mail Center under that mailbox." };
   }
+  if (status >= 500) return { ok: false, text: `Not done. ${TOOL_FAILED}` };
   const err = str(b.error) || str(b.message);
   if (status === 409 && kind === "meeting") {
     return { ok: false, text: `Not booked: that time clashes${err ? ` (${err})` : ""}. Propose another time.` };

@@ -10,7 +10,7 @@ import { moneyWriteDenial } from "./positionPolicy";
 import { beforePathFor, matchRoute, WRITE_CATALOG, type CatalogRoute, type RouteGate } from "./mcp-route-catalog";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
-import { PENDING_TTL_MS } from "./mcp-actions";
+import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -196,6 +196,7 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
   const err = typeof b.error === "string" ? b.error : "";
   const msg = typeof b.message === "string" ? b.message : typeof b.reason === "string" ? b.reason : "";
   const detail = [err, msg].filter(Boolean).join(": ");
+  if (status >= 500) return { ok: false, text: `Not done. ${TOOL_FAILED}` };
   if (status >= 200 && status < 300 && b.ok !== false) return { ok: true, text: "Done: the ERP saved the change under your name. It shows in the record's history." };
   if (status >= 200 && status < 300) return { ok: false, text: `Not done: the ERP refused (${detail || "no reason given"}).` };
   if (status === 404) return { ok: false, text: `Not done: the ERP could not find it, or it is not in your scope${detail ? ` (${detail})` : ""}.` };

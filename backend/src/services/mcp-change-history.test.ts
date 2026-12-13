@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { historyEntry, malaysiaTime, runChangeHistory, type ChangeHistoryDeps } from './mcp-change-history';
 import type { DocRead } from './mcp-get-document';
+import { moneyKeyHidden } from './mcp-access';
 
 const SEARCH = { hits: [{ type: 'delivery_order', id: 'do-uuid-1', title: 'HC-DO-2612-001', subtitle: 'Tan' }] };
 const ENTRY = {
@@ -23,19 +24,26 @@ function deps(answers: Record<string, DocRead>): ChangeHistoryDeps & { asked: st
       asked.push(path);
       return answers[path] ?? { ok: false, status: 404, message: 'not found', note: '' };
     },
+    fieldHidden: (f) => /salary|cost/.test(f),
   };
 }
 
 const ok = (value: unknown): DocRead => ({ ok: true, status: 200, value });
 
 describe('change_history (AI connector)', () => {
+  test('a pay or cost field the person may not see keeps its name but not its values (owner security review 2026-12-14)', () => {
+    const e = historyEntry({ ...ENTRY, field_changes: [{ field: 'basic_salary', from: 3000, to: 3500 }, { field: 'status', from: 'A', to: 'B' }] }, (f) => moneyKeyHidden(f, { finance: false, productCost: false, pay: false, priceRules: false }));
+    expect(e.changes).toEqual([{ field: 'basic_salary', hidden: 'not shown to your role' }, { field: 'status', from: 'A', to: 'B' }]);
+    expect(JSON.stringify(e)).not.toContain('3500');
+  });
+
   test('Malaysia time is UTC+8', () => {
     expect(malaysiaTime('2026-12-13T02:05:00Z')).toBe('2026-12-13 10:05 MYT');
     expect(malaysiaTime('nonsense')).toBe('');
   });
 
   test('an entry says when, who, who really, and what changed', () => {
-    expect(historyEntry(ENTRY)).toEqual({
+    expect(historyEntry(ENTRY, () => false)).toEqual({
       when: '2026-12-13 10:05 MYT',
       who: 'Siti [login-as by Owner Lim]',
       action: 'UPDATE',

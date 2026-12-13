@@ -30,6 +30,7 @@ import {
   flowAnchorFromId,
   flowAnchorFromSearch,
   MAX_CONFIRMED_PER_DAY,
+  TOOL_FAILED,
   PENDING_TTL_MS,
   pdfKind,
   flowSpec,
@@ -48,7 +49,7 @@ import { creditNotePdf, deliveryOrderPdf, deliveryReturnPdf, grnPdf, paymentVouc
 import { MAX_TEXT_CHARS, runGetDocument, runGetFile, type GetDocumentDeps } from "../services/mcp-get-document";
 import { filePart, fileUri, partArg, type FileItem, type ImageItem, type ResourceItem } from "../services/mcp-file-parts";
 import { docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, searchResults, singleMonth, summariseDelivery, summariseSales, type Window } from "../services/mcp-quick";
-import { classifyPath, moduleCatalog, readablePaths, redactMoney, redactSecrets, type RouteInfo } from "../services/mcp-access";
+import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
 import {
   claimPendingAction,
   confirmedLastDay,
@@ -63,12 +64,13 @@ import {
   MCP_ADMIN_PERMISSION,
   pkceS256,
   refreshTokens,
+  pruneUnusedClients,
   registerClient,
   resolveAccessToken,
   validRedirectUri,
 } from "../services/mcp-store";
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../services/mcp-all-pages";
-import { answerCacheKey, cachedAnswer, cacheTtlFor, RATE_LIMITED_NOTE, RATE_PER_DAY, RATE_PER_MINUTE, rateLimitRefusal } from "../services/mcp-ratelimit";
+import { answerCacheKey, cachedAnswer, cacheTtlFor, chargeExtraReads, oauthThrottled, personSubject, RATE_LIMITED_NOTE, RATE_PER_DAY, RATE_PER_MINUTE, rateLimitRefusal } from "../services/mcp-ratelimit";
 import { writeAudit } from "../services/audit";
 import { actionSwitches, moduleSwitches, type ActionSwitches } from "../services/mcp-store";
 import { caseIdFrom, caseIdFromList, isActionKind, kindAllowed, kindOffText, pickThread, proposeMailReply, proposeNote, THREAD_ID_RE, WRITE_TOOLS, writeOutcome, type WriteKind, type WriteProposal } from "../services/mcp-write-actions";
@@ -147,7 +149,12 @@ mcpWellKnown.get("/oauth-authorization-server", (c) => c.json(authorizationServe
 mcpWellKnown.get("/oauth-authorization-server/*", (c) => c.json(authorizationServerMetadata(originOf(c))));
 
 
+const clientIp = (c: Context<HonoEnv>): string => c.req.header("cf-connecting-ip") ?? c.req.header("x-real-ip") ?? "";
+const TOO_MANY_OAUTH = "Too many requests from this address. Wait a minute and try again.";
+
 app.post("/oauth/register", async (c) => {
+  if (await oauthThrottled(c.env.DB, "register", clientIp(c), Date.now())) return c.json({ error: "slow_down", error_description: TOO_MANY_OAUTH }, 429);
+  c.executionCtx.waitUntil(pruneUnusedClients(c.env.DB, Date.now()).catch((e: unknown) => console.warn("[mcp] client prune failed:", e instanceof Error ? e.message : String(e))));
   let body: { client_name?: unknown; redirect_uris?: unknown };
   try {
     body = await c.req.json();
@@ -177,6 +184,7 @@ const plain = (msg: string, status: 400 | 403 = 400) =>
   new Response(`${msg}\n`, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 
 app.get("/oauth/authorize", async (c) => {
+  if (await oauthThrottled(c.env.DB, "authorize", clientIp(c), Date.now())) return new Response(`${TOO_MANY_OAUTH}\n`, { status: 429, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   const q = (k: string) => c.req.query(k) ?? "";
   const clientId = q("client_id");
   const redirectUri = q("redirect_uri");
@@ -242,6 +250,8 @@ type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
 
 export const MCP_INSTRUCTIONS = `You are connected to Houzs ERP (Houzs Century furniture retail + the 2990's POS: sales orders, projects / exhibitions, service cases (ASSR), purchasing, delivery, warehouse, accounting, HR, fleet) as the signed-in staff member.
+
+${DATA_NOTICE}
 Everything is limited to what this person may see and do in the ERP. Reading is the default; never guess figures a call did not return.
 ANSWER FAST: use a quick answer first. It is one call and already summarised.
 - Sales (a month, quarter or year; vs the same days of the previous period; by showroom, brand, salesperson, state; daily; top models; trend): sales_summary {period: "YYYY-MM" | "YYYY-Qn" | "YYYY"} or {from, to}.
@@ -484,6 +494,8 @@ function callerOf(c: Context<HonoEnv>): InnerCaller {
   return { env: c.env, ctx, origin: originOf(c) };
 }
 
+const innerReads = new WeakMap<Context<HonoEnv>, number>();
+
 async function innerCall(c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown } | null): Promise<Response> {
   return innerCallAs(callerOf(c), token, pathWithQuery, company, write);
 }
@@ -496,14 +508,24 @@ async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string,
   headers["content-type"] = "application/json";
   return appRef.fetch(new Request(k.origin + pathWithQuery, { method: write.method, headers, body: JSON.stringify(write.body) }), k.env, k.ctx);
 }
-const innerGet = (c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null) => innerCall(c, token, pathWithQuery, company, null);
+const innerGet = (c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null) => {
+  innerReads.set(c, (innerReads.get(c) ?? 0) + 1);
+  return innerCall(c, token, pathWithQuery, company, null);
+};
 
 export type ReadValue =
   | { ok: true; status: number; value: unknown; removed: string[]; target: string }
   | { ok: false; status: number; message: string; note: string; target: string };
 
 function readValue(c: Context<HonoEnv>, token: string, rawPath: string, query: Record<string, unknown> | undefined, company: string | null): Promise<ReadValue> {
+  innerReads.set(c, (innerReads.get(c) ?? 0) + 1);
   return readAs(callerOf(c), token, rawPath, query, company);
+}
+
+/** Which money, pay and price-rule fields this person may see through the connector. */
+export function moneySightOf(who: AuthUser | null): MoneySight {
+  const has = (keys: readonly string[]) => !!who && keys.some((k) => hasPermission(who.permissions_set, k));
+  return { finance: !!who && isFinanceViewer(who), productCost: !!who && isProductCostViewer(who), pay: has(PAY_PERMISSIONS), priceRules: has(PRICE_RULE_PERMISSIONS) };
 }
 
 /** One read as the token's person: the same in-process GET, credential strip and money strip every tool uses. Shared with the scheduled brief (services/mcp-proactive-run.ts). */
@@ -533,11 +555,11 @@ export async function readAs(k: InnerCaller, token: string, rawPath: string, que
   }
   if (res.status >= 400) {
     const msg = body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string" ? (body as { error: string }).error : `HTTP ${res.status}`;
-    return { ok: false, status: res.status, message: `The ERP answered: ${msg}`, note: msg.slice(0, 120), target };
+    return { ok: false, status: res.status, message: res.status >= 500 ? TOOL_FAILED : `The ERP answered: ${msg}`, note: msg.slice(0, 120), target };
   }
   const { value: noSecrets, removed } = redactSecrets(body);
   const who = recallVerified<McpIdentity>(token, Date.now())?.user ?? (await mcpIdentity(k.env, token))?.user ?? null;
-  const sight = { finance: !!who && isFinanceViewer(who), productCost: !!who && isProductCostViewer(who) };
+  const sight = moneySightOf(who);
   const money = redactMoney(noSecrets, sight);
   for (const k of money.removed) removed.add(k);
   return { ok: true, status: res.status, value: money.value, removed: [...removed], target };
@@ -807,7 +829,7 @@ async function renderServerPdf(
     if (e instanceof PdfReadError) return { ok: false, out: { result: text(e.message, true), status: e.status, note: e.note, target } };
     const why = e instanceof Error ? e.message : String(e);
     console.warn(`[mcp] ${type} ${docId}: server render failed:`, why);
-    return { ok: false, out: { ...browserOnly(`The PDF could not be made here (${why.slice(0, 160)}).`), note: `server pdf failed: ${why}`.slice(0, 120) } };
+    return { ok: false, out: { ...browserOnly("The PDF could not be made here."), note: `server pdf failed: ${why}`.slice(0, 120) } };
   }
 }
 
@@ -1059,7 +1081,7 @@ async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: str
   return { result: text("Cancelled. Nothing was booked, sent or written."), status: 200, note: "", target: `cancel ${row.summary}` };
 }
 
-const callsEarlierInThisBatch = new WeakMap<Identity, number>();
+
 /** JSON-RPC requests in one POST. Calls earlier in a batch are counted against the rate limit too: their log rows are written after the reply. */
 export const MAX_BATCH = 10;
 
@@ -1088,6 +1110,7 @@ async function showMeTool(c: Context<HonoEnv>, args: Record<string, unknown>): P
 
 async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult | { content: (ToolResult["content"][number] | ImageItem | ResourceItem)[]; isError?: boolean }> {
   const t0 = Date.now();
+  const readsBefore = innerReads.get(c) ?? 0;
   let status = 200;
   let note = "";
   let target = "";
@@ -1097,9 +1120,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   const company = companyArg(args);
   const tag = company ? `[${company}] ` : "";
   try {
-    const already = callsEarlierInThisBatch.get(id) ?? 0;
-    callsEarlierInThisBatch.set(id, already + 1);
-    const overLimit = await rateLimitRefusal(c.env.DB, id.user.id, t0, already);
+    const overLimit = await rateLimitRefusal(c.env.DB, personSubject(id.user.id), t0, 1);
     const cacheKey = CACHEABLE_TOOLS.has(name) ? answerCacheKey(id.user.id, company, name, args) : "";
     if (overLimit) {
       result = text(overLimit, true);
@@ -1139,7 +1160,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       ({ result, status, note } = o);
       target = tag + o.target;
     } else if (name === "change_history") {
-      const o = await runChangeHistory({ read: (p, q) => readValue(c, token, p, q, company) }, String(args.number ?? "").trim(), args.limit);
+      const o = await runChangeHistory({ read: (p, q) => readValue(c, token, p, q, company), fieldHidden: (f) => moneyKeyHidden(f, moneySightOf(id.user)) }, String(args.number ?? "").trim(), args.limit);
       result = text(o.text, o.isError);
       ({ status, note } = o);
       target = tag + o.target;
@@ -1212,6 +1233,10 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       } else {
         result = text(JSON.stringify({ prefix: d.path, endpoints: readablePaths(mcpAppRoutes(), d.path).slice(0, 300) }));
       }
+    } else if (name === "erp_get" && typedPathRefusal(String(args.path ?? ""))) {
+      result = text(typedPathRefusal(String(args.path ?? "")) ?? "", true);
+      status = 400;
+      note = "escaped path";
     } else if (name === "erp_get") {
       const fields = Array.isArray(args.fields) ? (args.fields as unknown[]).map(String).filter(Boolean).slice(0, 40) : [];
       const query = (args.query as Record<string, unknown> | undefined) ?? undefined;
@@ -1225,10 +1250,13 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       status = 400;
     }
   } catch (e) {
-    result = text(`Failed: ${e instanceof Error ? e.message : String(e)}`, true);
+    console.warn(`[mcp] ${name} failed:`, e instanceof Error ? e.message : String(e));
+    result = text(TOOL_FAILED, true);
     status = 500;
+    note = "tool failed";
   }
-  result = withStructured(name, result);
+  if (status !== 429) await chargeExtraReads(c.env.DB, personSubject(id.user.id), t0, (innerReads.get(c) ?? 0) - readsBefore);
+  result = withDataNotice(withStructured(name, result));
   const done = logCall(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0 });
   try {
     c.executionCtx.waitUntil(done);

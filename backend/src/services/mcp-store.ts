@@ -106,6 +106,18 @@ export async function registerClient(db: Db, name: string, redirectUris: string[
   return { clientId, clientName, redirectUris };
 }
 
+/** Registered apps unused for this long, with no token, are removed (owner security review 2026-12-14). */
+export const UNUSED_CLIENT_DAYS = 30;
+
+/** Remove self-registered apps (mcpc_) older than UNUSED_CLIENT_DAYS that never got a token. Runs on each new registration. */
+export async function pruneUnusedClients(db: Db, now: number): Promise<void> {
+  const cutoff = new Date(now - UNUSED_CLIENT_DAYS * 86_400_000).toISOString();
+  await db
+    .prepare("DELETE FROM mcp_oauth_clients WHERE client_id LIKE 'mcpc\\_%' ESCAPE '\\' AND created_at < ? AND NOT EXISTS (SELECT 1 FROM mcp_tokens t WHERE t.client_id = mcp_oauth_clients.client_id)")
+    .bind(cutoff)
+    .run();
+}
+
 /** A friendly app name for the admin page, from the registered client name. */
 export function appLabel(clientName: string): string {
   const n = clientName.toLowerCase();

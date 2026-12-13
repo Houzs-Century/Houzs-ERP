@@ -276,7 +276,7 @@ describe("data_gaps", () => {
   });
 
   it("money keys the person's cohort may not see stay stripped", async () => {
-    const sight = { finance: false, productCost: false };
+    const sight = { finance: false, productCost: false, pay: false, priceRules: false };
     const ctx: R3Ctx = {
       read: async (p) => {
         if (p === "/api/scm/mfg-products") return ok(redactMoney({ products: [{ code: "A", category: "SOFA", cost_price_sen: 999, sell_price_sen: 0 }] }, sight).value);

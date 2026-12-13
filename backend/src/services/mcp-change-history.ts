@@ -73,7 +73,7 @@ export function malaysiaTime(iso: unknown): string {
 }
 
 /** One history row as the reader wants it: when, who (and who really, for a login-as or a shared account), what changed. */
-export function historyEntry(row: unknown): Obj {
+export function historyEntry(row: unknown, fieldHidden: (field: string) => boolean): Obj {
   const r = obj(row);
   const out: Obj = {
     when: malaysiaTime(r.created_at),
@@ -83,14 +83,14 @@ export function historyEntry(row: unknown): Obj {
   if (str(r.impersonator_name)) out.reallyBy = `${str(r.impersonator_name)} (logged in as this user)`;
   if (str(r.acting_staff_name)) out.actingStaff = str(r.acting_staff_name);
   const changes = arr(r.field_changes).map(obj).filter((c) => str(c.field));
-  if (changes.length) out.changes = changes.map((c) => ({ field: str(c.field), from: c.from ?? null, to: c.to ?? null }));
+  if (changes.length) out.changes = changes.map((c) => (fieldHidden(str(c.field)) ? { field: str(c.field), hidden: "not shown to your role" } : { field: str(c.field), from: c.from ?? null, to: c.to ?? null }));
   if (str(r.status_snapshot)) out.statusAfter = str(r.status_snapshot);
   if (str(r.source)) out.source = str(r.source);
   if (str(r.note)) out.note = str(r.note);
   return out;
 }
 
-export type ChangeHistoryDeps = { read(path: string, query?: Record<string, unknown>): Promise<DocRead> };
+export type ChangeHistoryDeps = { read(path: string, query?: Record<string, unknown>): Promise<DocRead>; fieldHidden(field: string): boolean };
 export type ChangeHistoryReply = { text: string; isError: boolean; status: number; note: string; target: string };
 
 const DEFAULT_LIMIT = 100;
@@ -141,7 +141,7 @@ export async function runChangeHistory(deps: ChangeHistoryDeps, numberOrId: stri
     if (!hist.ok) return fail(hist.message, hist.status, hist.note);
     rows = arr(obj(hist.value).entries);
   }
-  const entries = rows.slice(0, limit).map(historyEntry);
+  const entries = rows.slice(0, limit).map((r) => historyEntry(r, deps.fieldHidden));
   const out: Obj = {
     document: docTitle(type, number || id, doc.value),
     times: "Malaysia time (MYT, UTC+8), newest first",

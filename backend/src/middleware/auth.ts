@@ -5,6 +5,7 @@ import { tryPassAuth } from "../services/session-pass";
 import { hasPermission } from "../services/permissions";
 import { MCP_TOKEN_PREFIX } from "../services/mcp-store";
 import { MCP_ACTION_HEADER, MCP_INNER_HEADER, admitMcpWrite, isMcpInner, recallVerified } from "../services/mcp-inner";
+import { classifyPath } from "../services/mcp-access";
 import { mcpIdentity, type McpIdentity } from "../routes/mcp";
 import { AI_CONNECTOR_VIA } from "../services/audit-session";
 import { hasScmUmbrella } from "../services/scmUmbrella";
@@ -167,6 +168,9 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
       return c.json({ error: "AI Connector tokens only work through the connector." }, 403);
     }
     const isRead = c.req.method === "GET" || c.req.method === "HEAD";
+    if (isRead && !classifyPath(path).ok) {
+      return c.json({ error: "That part of the ERP is not available through the AI connector." }, 403);
+    }
     const actionId = c.req.header(MCP_ACTION_HEADER);
     if (!isRead && !actionId) {
       return c.json({ error: "The AI Connector is read-only." }, 403);
