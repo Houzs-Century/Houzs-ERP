@@ -26,6 +26,8 @@ export type DeliveryProblem = {
   id: string;
   state: DeliveryProblemState;
   holdsInvoice: boolean;
+  notDelivered: boolean;
+  reattemptDate: string | null;
   doId: string | null;
   doNumber: string | null;
   doStatus: string | null;
@@ -60,7 +62,10 @@ export const DEFAULT_PROBLEM_REASONS: readonly ProblemReasonView[] = [
     code: k.value as string, label: k.label as string, needsNote: false, active: true, sortOrder: (i + 1) * 10,
   })),
   { code: 'not_delivered', label: 'Not delivered, goods back on lorry', needsNote: false, active: true, sortOrder: 50 },
-  { code: 'other', label: 'Other', needsNote: true, active: true, sortOrder: 60 },
+  { code: 'customer_not_home', label: 'Customer not home', needsNote: false, active: true, sortOrder: 60 },
+  { code: 'refused_delivery', label: 'Customer refused the delivery', needsNote: false, active: true, sortOrder: 70 },
+  { code: 'no_access', label: 'Cannot reach the site (road, lift or parking)', needsNote: false, active: true, sortOrder: 80 },
+  { code: 'other', label: 'Other', needsNote: true, active: true, sortOrder: 90 },
 ];
 
 /** Every Problem read and the issue lists share a refresh: a report or a decision shows everywhere. */
@@ -158,10 +163,11 @@ export function useSaveDeliveryInvoiceFlow() {
 export type ProblemTone = 'green' | 'blue' | 'orange' | 'amber';
 
 /** The chip a report wears in the list, desktop and phone. */
-export function problemChip(p: Pick<DeliveryProblem, 'state' | 'holdsInvoice' | 'resolution'>): { tone: ProblemTone; text: string } {
+export function problemChip(p: Pick<DeliveryProblem, 'state' | 'holdsInvoice' | 'notDelivered' | 'resolution'>): { tone: ProblemTone; text: string } {
   if (p.state === 'handled') return { tone: 'green', text: p.resolution === 'rescheduled' ? 'Rescheduled' : 'Done' };
   if (p.state === 'waiting_case') return { tone: 'blue', text: 'Waiting for service case' };
-  return p.holdsInvoice ? { tone: 'orange', text: 'Not delivered: decide' } : { tone: 'amber', text: 'Reported after delivery' };
+  if (p.holdsInvoice) return { tone: 'orange', text: 'Not delivered: decide' };
+  return p.notDelivered ? { tone: 'orange', text: 'Not delivered' } : { tone: 'amber', text: 'Reported after delivery' };
 }
 
 /** What Operation may press on a report. Reschedule only for a delivery that

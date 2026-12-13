@@ -13,9 +13,12 @@ describe('the Problem list', () => {
   });
 
   it('the built-in list ends with the two reasons the owner added, Other needing a note', () => {
-    expect(DEFAULT_PROBLEM_REASONS.slice(-2)).toEqual([
+    expect(DEFAULT_PROBLEM_REASONS.slice(-5)).toEqual([
       { code: 'not_delivered', label: 'Not delivered, goods back on lorry', needsNote: false, active: true, sortOrder: 50 },
-      { code: 'other', label: 'Other', needsNote: true, active: true, sortOrder: 60 },
+      { code: 'customer_not_home', label: 'Customer not home', needsNote: false, active: true, sortOrder: 60 },
+      { code: 'refused_delivery', label: 'Customer refused the delivery', needsNote: false, active: true, sortOrder: 70 },
+      { code: 'no_access', label: 'Cannot reach the site (road, lift or parking)', needsNote: false, active: true, sortOrder: 80 },
+      { code: 'other', label: 'Other', needsNote: true, active: true, sortOrder: 90 },
     ]);
     expect(DEFAULT_PROBLEM_REASONS.filter((r) => r.needsNote).map((r) => r.code)).toEqual(['other']);
   });
@@ -30,11 +33,12 @@ describe('the Problem list', () => {
 
 describe('a report on Delivery Problems', () => {
   it('wears a chip for where it stands', () => {
-    expect(problemChip({ state: 'decide', holdsInvoice: true, resolution: null })).toEqual({ tone: 'orange', text: 'Not delivered: decide' });
-    expect(problemChip({ state: 'decide', holdsInvoice: false, resolution: null })).toEqual({ tone: 'amber', text: 'Reported after delivery' });
-    expect(problemChip({ state: 'waiting_case', holdsInvoice: true, resolution: null })).toEqual({ tone: 'blue', text: 'Waiting for service case' });
-    expect(problemChip({ state: 'handled', holdsInvoice: true, resolution: 'rescheduled' })).toEqual({ tone: 'green', text: 'Rescheduled' });
-    expect(problemChip({ state: 'handled', holdsInvoice: true, resolution: 'counted' })).toEqual({ tone: 'green', text: 'Done' });
+    expect(problemChip({ state: 'decide', holdsInvoice: true, notDelivered: true, resolution: null })).toEqual({ tone: 'orange', text: 'Not delivered: decide' });
+    expect(problemChip({ state: 'decide', holdsInvoice: false, notDelivered: false, resolution: null })).toEqual({ tone: 'amber', text: 'Reported after delivery' });
+    expect(problemChip({ state: 'waiting_case', holdsInvoice: true, notDelivered: true, resolution: null })).toEqual({ tone: 'blue', text: 'Waiting for service case' });
+    expect(problemChip({ state: 'handled', holdsInvoice: true, notDelivered: true, resolution: 'rescheduled' })).toEqual({ tone: 'green', text: 'Rescheduled' });
+    expect(problemChip({ state: 'handled', holdsInvoice: true, notDelivered: true, resolution: 'counted' })).toEqual({ tone: 'green', text: 'Done' });
+    expect(problemChip({ state: 'decide', holdsInvoice: false, notDelivered: true, resolution: null })).toEqual({ tone: 'orange', text: 'Not delivered' });
   });
 
   it('offers Reschedule only for a delivery that did not happen, and a case only once', () => {

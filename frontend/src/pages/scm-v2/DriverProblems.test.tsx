@@ -38,7 +38,7 @@ vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ canAny: h.canAny })
 import { DriverProblems } from './DriverProblems';
 
 const problem = (over: Partial<DeliveryProblem> = {}): DeliveryProblem => ({
-  id: 'p1', state: 'decide', holdsInvoice: true, doId: 'do-1', doNumber: 'HC-DO-001', doStatus: 'DISPATCHED',
+  id: 'p1', state: 'decide', holdsInvoice: true, notDelivered: true, reattemptDate: null, doId: 'do-1', doNumber: 'HC-DO-001', doStatus: 'DISPATCHED',
   soDocNo: 'HC-SO-001', customer: 'Wong', kinds: ['gate_shut'], labels: ['Gate shut'], note: 'Nobody home',
   photoCount: 2, reportedAt: '2026-12-20T03:00:00Z', reportedBy: 'Driver Ali', caseId: null, caseNo: null, caseStage: null,
   resolution: null, resolvedAt: null, resolvedBy: null, resolutionNote: null, invoiceNumbers: [],
@@ -104,7 +104,7 @@ describe('Delivery Problems', () => {
   });
 
   it('a report made after delivery is only marked handled, and cannot be rescheduled', async () => {
-    h.list = listOf([problem({ holdsInvoice: false, doStatus: 'DELIVERED' })]);
+    h.list = listOf([problem({ holdsInvoice: false, notDelivered: false, doStatus: 'DELIVERED' })]);
     renderPage();
     expect(screen.getByText('Reported after delivery')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull();
