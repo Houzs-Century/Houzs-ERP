@@ -12,6 +12,7 @@ import { describe, expect, test } from 'vitest';
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const BACKEND = join(HERE, '..', 'src');
 const FRONTEND = join(HERE, '..', '..', 'frontend', 'src');
+const SHARED = join(HERE, '..', '..', 'shared', 'src');
 
 function walk(dir: string, exts: readonly string[], out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -57,7 +58,6 @@ const FRONTEND_READERS = [
   'components/SoSourceChips.tsx',
   'lib/columnDescriptions.ts',
   'lib/soLineSource.ts',
-  'lib/sourceChain.ts',
   'mobile/MobileModuleDetail.tsx',
   'mobile/MobileSODetail.tsx',
   'pages/scm-v2/DeliveryOrderDetailV2.tsx',
@@ -67,8 +67,13 @@ const FRONTEND_READERS = [
   'pages/scm-v2/SalesOrderDetail.tsx',
   'pages/scm-v2/SalesOrderDetailV2.tsx',
   'pages/scm-v2/StockTakeDetail.tsx',
-  'vendor/scm/lib/delivery-order-pdf.ts',
   'vendor/scm/lib/stock-queries.ts',
+];
+
+/** The readers both apps bundle from shared/ (the DO PDF renderer and its source chain, shared with the Worker's get_pdf). */
+const SHARED_READERS = [
+  'lib/sourceChain.ts',
+  'vendor/scm/lib/delivery-order-pdf-render.ts',
 ];
 
 describe('one home for a line source', () => {
@@ -100,5 +105,13 @@ describe('one home for a line source', () => {
       .map((f) => rel(FRONTEND, f))
       .sort();
     expect(readers).toEqual([...FRONTEND_READERS].sort());
+  });
+
+  test('every shared file that reads a source is known', () => {
+    const readers = walk(SHARED, ['.ts', '.tsx'])
+      .filter((f) => /\bsource_pos\b|\bsource_chains\b|\bsourceChains\b/.test(readFileSync(f, 'utf8')))
+      .map((f) => rel(SHARED, f))
+      .sort();
+    expect(readers).toEqual([...SHARED_READERS].sort());
   });
 });

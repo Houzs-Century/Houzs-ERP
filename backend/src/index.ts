@@ -35,6 +35,7 @@ import companies from "./routes/companies";
 import tableLayouts from "./routes/tableLayouts";
 import notifications from "./routes/notifications";
 import badgeCounts, { setBadgeDispatch } from "./routes/badgeCounts";
+import { setFleetDayDispatch } from "./scm/routes/fleet-day-summary";
 import pushDevices from "./routes/push";
 import itSupport from "./routes/itSupport";
 import mcpRoutes, { mcpWellKnown, setMcpApp } from "./routes/mcp";
@@ -379,6 +380,15 @@ setBadgeDispatch((c, req) => {
   return Promise.resolve(app.fetch(req, c.env, ctx));
 });
 app.route("/api/badge-counts", badgeCounts);
+setFleetDayDispatch((c, req) => {
+  let ctx: Parameters<typeof app.fetch>[2];
+  try {
+    ctx = c.executionCtx;
+  } catch {
+    ctx = undefined;
+  }
+  return Promise.resolve(app.fetch(req, c.env, ctx));
+});
 
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);

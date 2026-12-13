@@ -288,7 +288,7 @@ Rules: `docs/modules/ai-connector.md`.
 **Meetings.** Meeting rooms shared by every company and ERP. Rooms, meetings and guest
 links live in the Houzs IT Hub; `routes/meetings.ts` relays to it (staff at `/api/meetings`,
 guests at `/api/public/meetings`), `services/meetingsDirectory.ts` sends the staff list hourly.
-Pages: `pages/Meetings/*`, the guest page `pages/MeetingBook.tsx` (`/book/:code`), phone
+Pages: `pages/Meetings/*`, the guest page `pages/Meetings/MeetingBook.tsx` (`/book/:code`), phone
 `mobile/MobileMeetings.tsx`. Rules: `docs/modules/meetings.md`.
 
 **The 2990 mirrors.** `/api/sync/{so,amendment,customer,staff,warehouse}-mirror` are
