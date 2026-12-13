@@ -55,9 +55,9 @@ export function safeSegment(raw: string): string {
 
 /** A file name made safe the same way, keeping its extension. */
 export function safeFileName(raw: string): string {
-  const m = /^(.*?)(\.[A-Za-z0-9]{1,8})?$/.exec(raw.trim()) ?? ["", raw, ""];
-  const ext = (m[2] ?? "").toLowerCase();
-  return `${safeSegment(m[1] ?? "")}${ext}`;
+  const name = raw.trim();
+  const ext = /\.[A-Za-z0-9]{1,8}$/.exec(name)?.[0] ?? "";
+  return `${safeSegment(name.slice(0, name.length - ext.length))}${ext.toLowerCase()}`;
 }
 
 /** The tool's `part` argument: absent means 1; anything but a whole number of 1 or more is null. */
