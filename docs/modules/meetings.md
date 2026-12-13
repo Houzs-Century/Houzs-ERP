@@ -38,6 +38,7 @@ hub's own page; `kit.tsx` is the only file that maps it onto Houzs's client, tab
 ## Gotchas
 - The 409 body is relayed unchanged; the page builds the conflict dialog from it
   (`lib/meetings.ts` `readConflict`). A hub 401 becomes 502, never 401.
+- Files: `GET /meetings/:id/files/:fid` serves only png / jpeg / gif / webp / pdf as their type (`PREVIEW_TYPES`); anything else is `application/octet-stream` + `attachment`, because the hub keeps the uploader's type. The page passes no type hint.
 - Guest links come 1 page at a time: `GET /links?cursor=<id>` forwards only a numeric cursor and the hub's
   `nextCursor` comes back for Load more.
 - The Email tab names the signed-in company's ERP (`Houzs ERP`, else `<company short name> ERP`).
