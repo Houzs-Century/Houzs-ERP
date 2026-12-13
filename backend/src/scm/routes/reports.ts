@@ -31,6 +31,7 @@ import type { AuthUser } from '../../services/auth';
 import { stateOrTerms } from '../lib/state-filter';
 import { myStateLabel } from '../lib/canonical-state';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
+import { venueMatch } from '../lib/venue-match';
 
 const gateReportFinance = (
   c: Parameters<typeof canViewScmFinance>[0],
@@ -610,7 +611,7 @@ async function fetchFairSos(
        out. */
     let q = sb.from('mfg_sales_orders').select(FAIR_SO_COLS).not('status', 'in', '(DRAFT,CANCELLED)');
     if (filters.project != null) q = q.eq('project_id', filters.project);
-    if (filters.venue)       q = q.eq('venue', filters.venue);
+    if (filters.venue)       q = q.ilike('venue', venueMatch(filters.venue));
     if (filters.state)       q = q.or(stateOrTerms('customer_state', filters.state, 'is').join(','));
     if (filters.salesperson) q = q.eq('salesperson_id', filters.salesperson);
     if (batch) q = q.in('doc_no', batch);

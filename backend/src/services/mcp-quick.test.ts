@@ -66,7 +66,7 @@ describe("AI Connector quick answers", () => {
     const s = summariseSales(w, cur, prev, analysis, "2026-11");
     expect(s.salesRm).toBe(4500);
     expect(s.previousPeriod).toEqual({ from: "2026-10-01", to: "2026-10-25", orders: 2, salesRm: 4000, changePct: 12.5 });
-    expect(s.byShowroom).toEqual([{ name: "Mid Valley", orders: 2, salesRm: 4000 }, { name: "(no showroom)", orders: 1, salesRm: 500 }]);
+    expect(s.byShowroom).toEqual([{ name: "MID VALLEY", orders: 2, salesRm: 4000 }, { name: "(no showroom)", orders: 1, salesRm: 500 }]);
     expect(s.bySalesperson[0]).toEqual({ name: "Ali", orders: 2, salesRm: 3500 });
     expect(s.daily).toEqual([{ date: "2026-11-02", orders: 2, salesRm: 4000 }, { date: "2026-11-03", orders: 1, salesRm: 500 }]);
     expect(s.topModels?.[0]).toEqual({ model: "Posture", category: "MATTRESS", units: 2, salesRm: 2000 });
@@ -95,7 +95,8 @@ describe("AI Connector quick answers", () => {
       deliveredOwingOver30: { count: 2, balanceSen: 100000 },
       months: [{ month: "2026-10", doCount: 50, doAmountSen: 9000000 }],
     };
-    const d = summariseDelivery(w, cur, { period: { doCount: 32, doAmountSen: 6400000 } });
+    const d = summariseDelivery(w, cur, { period: { doCount: 32, doAmountSen: 6400000 } }, "2026-12-01");
+    expect(d.gaps.countsFrom).toContain("2026-12-01");
     expect(d.amountRm).toBe(80000);
     expect(d.previousPeriod?.changePct).toBe(25);
     expect(d.topLorries).toEqual([{ lorry: "VBA 1", orders: 12, amountRm: 25000, occupancyPct: 80 }]);

@@ -1,5 +1,5 @@
 import { MAX_TEXT_CHARS, pickDocumentHit, type DocRead } from "./mcp-get-document";
-import { fetchKind, parseFetchId, typeWord } from "./mcp-quick";
+import { docTitle, fetchKind, parseFetchId, typeWord } from "./mcp-quick";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -107,6 +107,7 @@ export async function runChangeHistory(deps: ChangeHistoryDeps, numberOrId: stri
 
   let type = "";
   let id = "";
+  let number = "";
   const direct = parseFetchId(numberOrId);
   if (direct && historyRoute(direct.kind)) {
     type = direct.kind;
@@ -122,6 +123,7 @@ export async function runChangeHistory(deps: ChangeHistoryDeps, numberOrId: stri
     }
     type = hit.type;
     id = hit.id;
+    number = numberOrId.trim();
   }
   const route = historyRoute(type);
   const detail = fetchKind(type)?.api ?? (Object.prototype.hasOwnProperty.call(DETAIL_ROUTES, type) ? DETAIL_ROUTES[type] : null);
@@ -141,7 +143,7 @@ export async function runChangeHistory(deps: ChangeHistoryDeps, numberOrId: stri
   }
   const entries = rows.slice(0, limit).map(historyEntry);
   const out: Obj = {
-    document: `${typeWord(type)} ${id}`,
+    document: docTitle(type, number || id, doc.value),
     times: "Malaysia time (MYT, UTC+8), newest first",
     count: entries.length,
     entries,

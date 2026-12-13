@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildXlsx, colName, crc32, flattenRow, moneyHeader, pickColumns, sheetXml, xmlText } from "./mcp-xlsx";
+import { buildXlsx, colName, crc32, flattenRow, missingFields, moneyHeader, pickColumns, sheetXml, xmlText } from "./mcp-xlsx";
 import { answerCacheKey, cachedAnswer, DAILY_LIMIT_REACHED, rateDecision, rateLimitRefusal, RATE_PER_DAY, RATE_PER_MINUTE, stableArgs, TOO_MANY_PER_MINUTE, TtlCache } from "./mcp-ratelimit";
 import { daysBetween, summariseAfterSales, summariseAttendance } from "./mcp-quick2";
 import { addDays, briefApprovals, briefPurchaseOrders, briefSalesOrders, buildBrief, poDueDate } from "./mcp-brief";
@@ -55,6 +55,8 @@ describe("xlsx writer", () => {
     const rows = [{ doc_no: "A", total_sen: 100, "supplier.name": "X" }, { doc_no: "B", status: "OPEN" }];
     expect(pickColumns(rows, []).map((c) => c.header)).toEqual(["doc_no", "total (RM)", "supplier.name", "status"]);
     expect(pickColumns(rows, ["doc_no", "supplier"]).map((c) => c.key)).toEqual(["doc_no", "supplier.name"]);
+    expect(missingFields(rows, ["doc_no", "supplier", "colour", "warranty"])).toEqual(["colour", "warranty"]);
+    expect(missingFields(rows, ["doc_no"])).toEqual([]);
     expect(colName(0)).toBe("A");
     expect(colName(26)).toBe("AA");
     expect(xmlText('a<b>&"\u0001')).toBe("a&lt;b&gt;&amp;&quot;");

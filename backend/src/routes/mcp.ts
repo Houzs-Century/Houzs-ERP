@@ -81,6 +81,8 @@ import { annotatedSvg, resolveShot, SHOW_ME_TOOL, showMeText } from "../services
 import { confirmRouteAction, isRouteRow, ROUTE_ACTION_KIND, WRITE_MODULES, type RouteWriteDeps } from "../services/mcp-route-writes";
 import { isRouteTool, ROUTE_TOOLS, routeToolVisible, runRouteTool } from "../services/mcp-route-tools";
 import { isReadExtraTool, READ_EXTRA_TOOLS, runReadExtra } from "../services/mcp-read-extra";
+import { gapsSinceArg, SINCE_PROP } from "../services/mcp-data-gaps";
+import { assrCustomerCopyPdf } from "../services/mcp-assr-pdf";
 import { ROUTE_KIND } from "../services/mcp-inner";
 
 type HonoEnv = { Bindings: Env };
@@ -286,8 +288,8 @@ export const MCP_TOOLS = [
     name: "delivery_summary",
     title: "Delivery summary (quick answer)",
     description:
-      "Deliveries for a month, quarter, year or date range in ONE call: delivery orders and amount (RM), change vs the same days of the previous period, by region and lorry, daily figures, a 6-month trend and today's process gaps (not closed, no cost, delivered but still owing). Same numbers as the Logistic Overview.",
-    inputSchema: { type: "object", properties: PERIOD_PROPS, additionalProperties: false },
+      "Deliveries for a month, quarter, year or date range in ONE call: delivery orders and amount (RM), change vs the same days of the previous period, by region and lorry, daily figures, a 6-month trend and today's process gaps (not closed, no cost, delivered but still owing; from `since`, default 2026-12-01). Same numbers as the Logistic Overview.",
+    inputSchema: { type: "object", properties: { ...PERIOD_PROPS, since: SINCE_PROP }, additionalProperties: false },
     annotations: readOnly,
   },
   {
@@ -658,12 +660,12 @@ async function salesSummary(c: Context<HonoEnv>, token: string, w: Window, compa
   return quick(`sales:${w.from}..${w.to}`, cur, () => summariseSales(w, valueOf(cur), valueOf(prev), month ? a : trendOnly, w.to.slice(0, 7)));
 }
 
-async function deliverySummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null): Promise<Outcome> {
+async function deliverySummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null, since: string): Promise<Outcome> {
   const [cur, prev] = await Promise.all([
-    readValue(c, token, "/api/scm/logistic-overview", { from: w.from, to: w.to }, company),
+    readValue(c, token, "/api/scm/logistic-overview", { from: w.from, to: w.to, gapsSince: since }, company),
     readValue(c, token, "/api/scm/logistic-overview", { from: w.prev.from, to: w.prev.to }, company),
   ]);
-  return quick(`delivery:${w.from}..${w.to}`, cur, () => summariseDelivery(w, valueOf(cur), valueOf(prev)));
+  return quick(`delivery:${w.from}..${w.to}`, cur, () => summariseDelivery(w, valueOf(cur), valueOf(prev), since));
 }
 
 async function searchTool(c: Context<HonoEnv>, token: string, query: string, company: string | null): Promise<Outcome> {
@@ -769,6 +771,13 @@ async function getPdfTool(c: Context<HonoEnv>, id: Identity, token: string, type
   const ctype = res.headers.get("content-type") ?? "";
   if (res.status === 401 || res.status === 403) return none({ result: text("Not available to your role: you do not have permission for this in the ERP.", true), status: res.status, note: "no permission", target });
   if (!res.ok || !ctype.includes("text/html")) return none(browserOnly(`The printout could not be made here (HTTP ${res.status}).`));
+  if (type === "assr_case") {
+    await res.body?.cancel();
+    const pdf = assrCustomerCopyPdf(seen.value, myToday());
+    const got = await filePart({ bytes: pdf.bytes, fileName: pdf.filename, mimeType: "application/pdf", uriKind: type, uriId: docId, part, callFor });
+    if (!got.ok) return none({ result: text(got.message, true), status: got.status, note: "pdf refused", target });
+    return { result: text(JSON.stringify({ ...got.meta, pageCount: pdf.pages, page, howTo: "The attached file is the service case's Customer Copy as a PDF. Photos come from get_document / get_file." })), status: 200, note: got.note, target, attached: [got.item] };
+  }
   const sent = await filePart({ bytes: new Uint8Array(await res.arrayBuffer()), fileName: `${type}-${docId}-printout.html`, mimeType: "text/html", uriKind: type, uriId: docId, part, callFor });
   if (!sent.ok) return none({ result: text(sent.message, true), status: sent.status, note: "printout refused", target });
   return {
@@ -1117,7 +1126,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
         result = text(BAD_WINDOW, true);
         status = 400;
       } else {
-        const o = await cachedAnswer(cacheKey, t0, () => (name === "sales_summary" ? salesSummary(c, token, w, company) : deliverySummary(c, token, w, company)));
+        const o = await cachedAnswer(cacheKey, t0, () => (name === "sales_summary" ? salesSummary(c, token, w, company) : deliverySummary(c, token, w, company, gapsSinceArg(args))));
         ({ result, status, note } = o);
         target = tag + o.target + ("cached" in o ? " (cached)" : "");
       }

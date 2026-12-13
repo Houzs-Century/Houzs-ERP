@@ -8,6 +8,9 @@ import {
   summariseCustomer,
   summariseInventory,
   summariseOutletPeriod,
+  codeStem,
+  narrowByCode,
+  stockRows,
   summarisePosPeriod,
   summariseServiceCases,
   summariseSla,
@@ -71,9 +74,15 @@ async function stockCheck(ctx: R3Ctx, args: Obj): Promise<R3Outcome> {
   const q = queryArg(args);
   const target = `stock:${q}`;
   if (q.length < 2) return bad("Give an item code or product name (at least 2 characters).", target);
-  const [products, warehouses] = await Promise.all([ctx.read("/api/scm/inventory/products", { search: q }), ctx.read("/api/scm/inventory/warehouses", undefined)]);
-  if (!products.ok) return refused(products, target, "inventory");
-  return answer(summariseStock(products.value, warehouses.ok ? warehouses.value : null, q, ctx.origin), target);
+  const [first, warehouses] = await Promise.all([ctx.read("/api/scm/inventory/products", { search: q }), ctx.read("/api/scm/inventory/warehouses", undefined)]);
+  if (!first.ok) return refused(first, target, "inventory");
+  let products = first.value;
+  const base = codeStem(q);
+  if (stockRows(products).length === 0 && base) {
+    const wider = await ctx.read("/api/scm/inventory/products", { search: base });
+    if (wider.ok) products = narrowByCode(wider.value, q);
+  }
+  return answer(summariseStock(products, warehouses.ok ? warehouses.value : null, q, ctx.origin), target);
 }
 
 async function inventorySummary(ctx: R3Ctx): Promise<R3Outcome> {

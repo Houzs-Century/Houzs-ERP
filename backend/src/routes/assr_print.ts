@@ -72,7 +72,7 @@ function printedStamp(): string {
    copies of this map — backend print, desktop StatusDot, mobile — because
    the document and the app showing the same case different words is what
    sent us looking in the first place. */
-const RESOLUTION_LABEL: Record<string, string> = {
+export const RESOLUTION_LABEL: Record<string, string> = {
   replace_unit: "Replace Unit",
   supplier_repair: "Supplier Service",
   field_service_own: "On Site Service (Own Team)",

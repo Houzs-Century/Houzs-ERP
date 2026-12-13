@@ -159,7 +159,7 @@ describe("round-4 summaries", () => {
     expect(s.outlets).toHaveLength(1);
     expect(s.outlets[0]).toMatchObject({ outlet: "PENANG WATERFRONT CONVENTION CENTRE", orders: 3, salesRm: 160 });
     expect(s.outlets[0].spelledAs).toHaveLength(3);
-    expect(s.outlets[0].url).not.toContain("venue=");
+    expect(s.outlets[0].url).toContain("venue=PENANG+WATERFRONT+CONVENTION+CENTRE");
   });
 
   it("pos_sales: comparison days are cut from one report by day; events active in the window", () => {

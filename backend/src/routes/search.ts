@@ -93,9 +93,9 @@ interface Hit {
 }
 
 export function searchPattern(raw: string, postgrest = false): string | null {
-  const grammarSafe = postgrest ? escapeForOr(raw) : raw;
-  const term = grammarSafe.replace(/[%_*]/g, "").trim();
-  if (!term) return null;
+  const typed = raw.replace(/[%_*]/g, "").trim();
+  if (!typed.replace(/[,(){}\s]/g, "")) return null;
+  const term = postgrest ? escapeForOr(typed) : typed;
   return [...term].length === 1 ? `${term}%` : `%${term}%`;
 }
 

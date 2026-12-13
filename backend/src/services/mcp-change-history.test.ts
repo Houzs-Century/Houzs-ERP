@@ -58,6 +58,18 @@ describe('change_history (AI connector)', () => {
     const body = JSON.parse(r.text);
     expect(body.count).toBe(1);
     expect(body.entries[0].who).toBe('Siti [login-as by Owner Lim]');
+    expect(body.document).toContain('HC-DO-2612-001');
+    expect(body.document).not.toContain('do-uuid-1');
+  });
+
+  test('a delivery order opened by its id is still titled by its DO number (owner 2026-12-14)', async () => {
+    const d = deps({
+      '/api/scm/delivery-orders-mfg/do-uuid-1': ok({ deliveryOrder: { do_number: 'HC-DO-2612-265' } }),
+      '/api/scm/entity-audit-log/DELIVERY_ORDER/do-uuid-1': ok({ entries: [ENTRY] }),
+    });
+    const body = JSON.parse((await runChangeHistory(d, 'delivery_order:do-uuid-1', undefined)).text);
+    expect(body.document).toContain('HC-DO-2612-265');
+    expect(body.document).not.toContain('do-uuid-1');
   });
 
   test('no permission to the document: refused, and the history is never read', async () => {
