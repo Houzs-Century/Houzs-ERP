@@ -10,7 +10,7 @@ import { windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
 import { condenseWindow, windowLooksWrong } from '../../../vendor/scm/lib/fleet-day-cards';
 import type { StopEta } from '../../../vendor/scm/lib/live-eta';
 import type { GpsArrival } from '../../../vendor/scm/lib/arrival-hint';
-import { clockMY, fmtMinutes, type DocRowVM } from './vm';
+import { clockMY, fmtMinutes, type FleetDocRow } from './board-data';
 
 export type StopFamily = 'delivery' | 'service' | 'setup' | 'supplier' | 'transfer' | 'lorry';
 
@@ -51,14 +51,14 @@ const isTransfer = (o: TagRow) => o.row_type !== 'so' && o.row_type !== 'assr' &
 
 /** Line 1's name: the customer / venue / party; a transfer reads "From → To"
  *  when its origin was recorded. */
-export function stopTitleOf(d: DocRowVM): string {
+export function stopTitleOf(d: FleetDocRow): string {
   const to = d.customer || '—';
   if (isTransfer(d.order) && d.order.dp_from_name) return `${d.order.dp_from_name} → ${to}`;
   return to;
 }
 
 /** Line 2: the documents and what the stop is about, by job type. */
-export function stopRefLineOf(d: DocRowVM): string {
+export function stopRefLineOf(d: FleetDocRow): string {
   const o = d.order;
   const remark = (o.dp_remark ?? '').trim() || null;
   if (o.row_type === 'so') return [d.soDocNo, d.doNumber, d.ref].filter(Boolean).join(' · ');
@@ -71,7 +71,7 @@ export function stopRefLineOf(d: DocRowVM): string {
 }
 
 /** Line 3: the address on one line, with its postcode when the text lacks it. */
-export function stopAddressOf(d: DocRowVM): string {
+export function stopAddressOf(d: FleetDocRow): string {
   const a = (d.address ?? '').trim();
   const pc = (d.order.postcode ?? '').trim();
   if (!a) return pc;
@@ -86,7 +86,7 @@ export function slotPillOf(label: string): string {
 
 export type RowState = 'scheduled' | 'active' | 'arrived' | 'done' | 'overdue';
 
-export function rowStateOf(d: Pick<DocRowVM, 'status' | 'arrivedAt'>): RowState {
+export function rowStateOf(d: Pick<FleetDocRow, 'status' | 'arrivedAt'>): RowState {
   if (d.status === 'done') return 'done';
   if (d.status === 'active') return d.arrivedAt ? 'arrived' : 'active';
   if (d.status === 'overdue') return 'overdue';
@@ -94,7 +94,7 @@ export function rowStateOf(d: Pick<DocRowVM, 'status' | 'arrivedAt'>): RowState 
 }
 
 /** The ONE status pill in the right column. */
-export function statusPillOf(d: Pick<DocRowVM, 'status' | 'arrivedAt' | 'deliveredAt'>): { label: string; state: RowState } {
+export function statusPillOf(d: Pick<FleetDocRow, 'status' | 'arrivedAt' | 'deliveredAt'>): { label: string; state: RowState } {
   const state = rowStateOf(d);
   switch (state) {
     case 'done': { const t = clockMY(d.deliveredAt); return { label: t ? `Done ${t}` : 'Done', state }; }
@@ -137,7 +137,7 @@ const clockOfMinutes = (m: number): string => {
 
 /** Line 4's state-specific bits after the slot and the Google leg. */
 export function stopMetaExtras(
-  d: DocRowVM,
+  d: FleetDocRow,
   ctx: { now: Date; day: string; today: string; plannedDepartAt: string | null; siteMin: number | null; location: StopLocation; liveEta: StopEta | null; gpsArrival: GpsArrival | null },
 ): MetaBit[] {
   const out: MetaBit[] = [];

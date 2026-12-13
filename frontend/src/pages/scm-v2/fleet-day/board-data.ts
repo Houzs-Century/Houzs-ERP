@@ -3,12 +3,12 @@ import { windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
 import { routeColorAt } from '../../../vendor/scm/lib/fleet-colors';
 import { mergeSameSpotStops, type MapRoute, type MapRouteStop, type MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import { condenseWindow } from '../../../vendor/scm/lib/fleet-day-cards';
-import { platekey, type DocRowVM, type LorryRunVM } from '../../../../../shared/src/lib/fleet-day/lorry-cards';
+import { platekey, type FleetDocRow, type LorryRun } from '../../../../../shared/src/lib/fleet-day/lorry-cards';
 
 export {
-  platekey, latestLiveDoId, docRowVM, buildRuns, buildLorryCards,
+  platekey, latestLiveDoId, toFleetDocRow, buildRuns, buildLorryCards,
 } from '../../../../../shared/src/lib/fleet-day/lorry-cards';
-export type { DayClock, DocRowVM, LorryRunVM, LorryMaster } from '../../../../../shared/src/lib/fleet-day/lorry-cards';
+export type { DayClock, FleetDocRow, LorryRun, LorryMaster } from '../../../../../shared/src/lib/fleet-day/lorry-cards';
 
 /** An ISO instant as a Malaysian-time clock "8:42 AM" (null-safe). Time only —
  *  the board is always one known day. */
@@ -65,7 +65,7 @@ const minutesBetween = (from: string | null, to: string | null): number | null =
 /** Each finished stop on one run: time on the road to it (from the stop before it was
  *  completed, or from setting off for the first) and time on site (arrived to completed).
  *  Owner 2026-11-07: "on the way to arrived, and arrived to complete". */
-export function stopTimes(docs: readonly DocRowVM[]): Map<string, { roadMin: number | null; siteMin: number | null }> {
+export function stopTimes(docs: readonly FleetDocRow[]): Map<string, { roadMin: number | null; siteMin: number | null }> {
   const done = docs.filter((d) => d.deliveredAt).sort((a, b) => (a.arrivedAt ?? a.deliveredAt ?? '').localeCompare(b.arrivedAt ?? b.deliveredAt ?? ''));
   const out = new Map<string, { roadMin: number | null; siteMin: number | null }>();
   let prevDone: string | null = null;
@@ -86,7 +86,7 @@ export type StopArrival = { estimate: string | null; actual: string | null; late
  *  (arrival, else delivery) against the end of its promised slot. A delivered stop's old estimate is not kept. PURE. */
 export function stopArrivals(
   etas: ReadonlyMap<string, { at: Date; lateMin: number | null }>,
-  docs: ReadonlyArray<Pick<DocRowVM, 'soDocNo' | 'arrivedAt' | 'deliveredAt'>>,
+  docs: ReadonlyArray<Pick<FleetDocRow, 'soDocNo' | 'arrivedAt' | 'deliveredAt'>>,
   windows: ReadonlyMap<string, string | null>,
 ): Map<string, StopArrival> {
   const out = new Map<string, StopArrival>();
@@ -109,7 +109,7 @@ export function stopArrivals(
 /** Map colours for the lorries with no trip that day. They start after the day's
  *  trip colours, so a trip-less lorry never wears a trip's colour (HC-0050, owner
  *  2026-12-08: VNB9058 and VRH9058 were both purple). PURE. */
-export function noTripLorryColors(runs: readonly Pick<LorryRunVM, 'plate' | 'trip'>[], tripCount: number): Map<string, string> {
+export function noTripLorryColors(runs: readonly Pick<LorryRun, 'plate' | 'trip'>[], tripCount: number): Map<string, string> {
   return new Map(runs.filter((r) => !r.trip).map((r, i) => [platekey(r.plate), routeColorAt(tripCount + i)]));
 }
 
@@ -128,7 +128,7 @@ export type UnlocatedStop = { ref: string; label: string; reason: string };
  *  lorry with no drops has no route. `allRefs` keeps EVERY drop so the by-lorry
  *  focus still filters the board to the whole run. PURE. */
 export function buildLorryRoutes(
-  runs: readonly LorryRunVM[],
+  runs: readonly LorryRun[],
   pointByRef: ReadonlyMap<string, MapLatLng>,
   approxRefs: ReadonlySet<string>,
   reasonByRef: ReadonlyMap<string, string>,
@@ -204,7 +204,7 @@ export function filtersActive(f: FleetFilters): boolean {
 
 /** Does a query hit this drop? name / SO / DO / Ref (substring, case-insensitive)
  *  or a run of >=3 phone digits. A query under 2 chars matches everything. */
-export function searchMatch(d: DocRowVM, query: string): boolean {
+export function searchMatch(d: FleetDocRow, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (q.length < 2) return true;
   const digits = q.replace(/\D/g, '');
@@ -217,7 +217,7 @@ export function searchMatch(d: DocRowVM, query: string): boolean {
 
 /** Apply the filter row to a set of drops. `region` matches the order's primary
  *  or leg buckets. */
-export function applyFilters(docs: readonly DocRowVM[], f: FleetFilters): DocRowVM[] {
+export function applyFilters(docs: readonly FleetDocRow[], f: FleetFilters): FleetDocRow[] {
   return docs.filter((d) => {
     if (f.region !== 'ALL' && !d.order.regions.includes(f.region)) return false;
     if (f.status !== 'ALL' && d.status !== f.status) return false;

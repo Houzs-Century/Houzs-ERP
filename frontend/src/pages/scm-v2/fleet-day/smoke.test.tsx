@@ -12,7 +12,7 @@ import { ToArrangeTab, toArrangeJobLabel, toArrangeDocNo } from './ToArrange';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 import { OrderDrawer } from './OrderDrawer';
 import { CrewModal } from './CrewModal';
-import { EMPTY_FILTERS } from './vm';
+import { EMPTY_FILTERS } from './board-data';
 import type { DayStats } from '../../../vendor/scm/lib/fleet-day-cards';
 
 vi.mock('../../../auth/AuthContext', async (orig) => ({
