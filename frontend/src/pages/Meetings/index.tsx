@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { PHONE_QUERY, useIsDesktop } from "./kit";
-import { api, cn, openLoadedTab, TabStrip, useErpName, useMediaQuery } from "./kit";
-import { canPreviewType } from "../MailCenter/mail-attach-preview";
+import { api, canPreviewType, cn, openLoadedTab, TabStrip, useErpName, useMediaQuery } from "./kit";
 import {
   DAY, GRID_TO, HOUR, MIN, MONTH_NAMES, addDays, atHour, draftFrom, emptyDraft, fmtDay, ms, nextStart, peopleOf, startOfDay, startOfWeek,
   meetingColor, type ColorBy, type Draft, type Meeting, type Room, bestRoom } from "../../lib/meetings";
