@@ -3,10 +3,11 @@
 // work in the runtime production uses. The fixtures carry no Chinese, so no font
 // file is needed (workerd has no filesystem); the Chinese path is covered in
 // mcpServerPdf.test.ts.
-// @vitest-project workers
+import { env } from "cloudflare:test";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { filePart, PART_MAX_BYTES } from "../src/services/mcp-file-parts";
+import mcpRoutes from "../src/routes/mcp";
 import { deliveryOrderPdf, purchaseOrderPdf, salesOrderPdf, type PdfReader } from "../src/services/mcp-pdf";
 import { BRANDING, FABRICS, PAYMENTS, PO, PO_ID, SO } from "./mcpServerPdf.fixtures";
 
@@ -90,5 +91,10 @@ describe("the PDF goes back in the reply itself, in workerd", () => {
     const r = await filePart({ bytes, fileName: "big.pdf", mimeType: "application/pdf", uriKind: "grn", uriId: "g-1", part: 2, callFor: (k) => `part ${k}` });
     expect(r).toMatchObject({ ok: true, meta: { parts: 2, part: 2, pages: "10-12" } });
     expect(r.ok && r.meta.partSize).toBeLessThanOrEqual(PART_MAX_BYTES);
+  });
+
+  it("no download route is left: an old export or xlsx link is not served", async () => {
+    const key = "k".repeat(43);
+    for (const path of [`/export/${key}`, `/xlsx/${key}`]) expect((await mcpRoutes.request(path, {}, env)).status).toBe(404);
   });
 });
