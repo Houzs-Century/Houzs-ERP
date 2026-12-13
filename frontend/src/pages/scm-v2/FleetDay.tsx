@@ -48,6 +48,7 @@ import { drivenPath, useLorryRoadTrackOnce } from '../../vendor/scm/lib/lorry-ro
 import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-map-model';
 import { avgSiteMin, liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
 import { atRiskByRef, type AtRiskReason } from '../../vendor/scm/lib/at-risk';
+import { mytClock } from '../../vendor/scm/lib/delivery-stop-status';
 import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
 import {
