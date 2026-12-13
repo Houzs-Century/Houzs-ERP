@@ -12,13 +12,13 @@ function fakeSb(tables: Record<string, Row[]>) {
   const from = (table: string) => {
     const eqs: Array<[string, unknown]> = [];
     let patch: Row | null = null;
-    const pick = () => (tables[table] ?? []).filter((r) => eqs.every(([k, v]) => k === 'company_id' && Array.isArray(v) ? (v as unknown[]).includes(r[k]) : r[k] === v));
+    const pick = () => (table in tables ? tables[table] : []).filter((r) => eqs.every(([k, v]) => (Array.isArray(v) ? (v as unknown[]).includes(r[k]) : r[k] === v)));
     const q: Record<string, unknown> = {
       select: () => q,
       eq: (col: string, val: unknown) => { eqs.push([col, val]); filters.push({ table, col, val }); return q; },
       in: (col: string, vals: unknown[]) => { eqs.push([col, vals]); filters.push({ table, col, val: vals }); return q; },
       is: () => q,
-      maybeSingle: async () => { const r = pick()[0]; return { data: r ? { ...r } : null, error: null }; },
+      maybeSingle: async () => { const r = pick().at(0); return { data: r ? { ...r } : null, error: null }; },
       update: (p: Row) => { patch = p; return q; },
       insert: async (row: Row) => { inserts.push({ table, row }); return { error: null }; },
       then: (resolve: (v: unknown) => void) => {

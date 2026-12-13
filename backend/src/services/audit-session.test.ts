@@ -80,7 +80,7 @@ describe('audit_events: the real operator is written beside the account', () => 
       get: (k: string) => (k === 'user' ? user : k === 'requestId' ? 'req-1' : undefined),
       req: { header: () => undefined },
     };
-    await audit(c as never, { action: 'role.update', entityType: 'role', entityId: 3 });
+    await audit(c as unknown as Parameters<typeof audit>[0], { action: 'role.update', entityType: 'role', entityId: 3 });
     expect(calls[0].sql).toMatch(/impersonator_id, impersonator_email\)/);
     expect(calls[0].binds.slice(0, 3)).toEqual([7, 'tan@houzs.com', 'role.update']);
     expect(calls[0].binds.slice(-2)).toEqual([1, 'owner@houzs.com']);

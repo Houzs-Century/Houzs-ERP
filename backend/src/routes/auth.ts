@@ -178,7 +178,6 @@ app.post("/login", async (c) => {
   return c.json({ token, user_id: user.id, staffId: await lookupStaffId(c.env, user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
 
-/** One audit_events row per successful sign-in. A failed one is in failed_logins (services/failedLogins.ts). */
 async function auditLogin(c: Context<{ Bindings: Env }>, userId: number, email: string | null, how: string): Promise<void> {
   await writeAudit(c.env, {
     action: "auth.login",

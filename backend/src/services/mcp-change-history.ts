@@ -19,6 +19,11 @@ export const HISTORY_ROUTES: Record<string, (id: string) => string> = {
   payment_voucher: (id) => `/api/scm/entity-audit-log/PAYMENT_VOUCHER/${enc(id)}`,
 };
 
+/** The history route for a document type, or null when none is kept. */
+export function historyRoute(type: string): ((id: string) => string) | null {
+  return Object.prototype.hasOwnProperty.call(HISTORY_ROUTES, type) ? HISTORY_ROUTES[type] : null;
+}
+
 /** An ISO time as Malaysia time (UTC+8, no daylight saving), "YYYY-MM-DD HH:MM MYT". Empty for an unreadable time. */
 export function malaysiaTime(iso: unknown): string {
   const ms = Date.parse(str(iso));
@@ -62,7 +67,7 @@ export async function runChangeHistory(deps: ChangeHistoryDeps, numberOrId: stri
   let type = "";
   let id = "";
   const direct = parseFetchId(numberOrId);
-  if (direct && HISTORY_ROUTES[direct.kind]) {
+  if (direct && historyRoute(direct.kind)) {
     type = direct.kind;
     id = direct.rowId;
   } else {
@@ -75,7 +80,7 @@ export async function runChangeHistory(deps: ChangeHistoryDeps, numberOrId: stri
     type = hit.type;
     id = hit.id;
   }
-  const route = HISTORY_ROUTES[type];
+  const route = historyRoute(type);
   const kind = fetchKind(type);
   if (!route || !kind) {
     return fail(`${typeWord(type)} has no change history here. Kept for: ${Object.keys(HISTORY_ROUTES).map(typeWord).join(", ")}.`, 400, "no history kind");

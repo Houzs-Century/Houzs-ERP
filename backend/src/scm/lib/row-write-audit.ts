@@ -88,8 +88,9 @@ export function auditRowCreate(
     if (res.status >= 400) return res;
     let id: string | null = null;
     try {
-      const body = (await res.clone().json()) as Record<string, { id?: unknown } | undefined>;
-      id = body?.[responseKey]?.id != null ? String(body[responseKey]!.id) : null;
+      const body = (await res.clone().json()) as Record<string, { id?: unknown } | undefined> | null;
+      const made = body ? body[responseKey] : undefined;
+      id = made?.id != null ? String(made.id) : null;
     } catch {
       id = null;
     }
