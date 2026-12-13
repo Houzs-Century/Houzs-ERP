@@ -1,4 +1,5 @@
 import { pdfKind, pickDateAmount, type PdfServerKind } from "./mcp-actions";
+import { filePart, partArg, type FileItem, type ImageItem, type ResourceItem } from "./mcp-file-parts";
 import { docTitle, fetchKind, typeWord } from "./mcp-quick";
 
 type Obj = Record<string, unknown>;
@@ -6,11 +7,7 @@ const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const str = (v: unknown): string => (v == null ? "" : String(v).trim());
 
-/** The largest PDF get_document embeds in its reply; a bigger file is left to its download link. */
-export const EMBED_MAX_BYTES = 8 * 1024 * 1024;
-
-/** An MCP embedded resource: the PDF bytes in the tool reply itself. */
-export type ResourceItem = { type: "resource"; resource: { uri: string; mimeType: string; blob: string } };
+export type { ImageItem, ResourceItem };
 
 export type DocumentHit = { type: string; id: string; title: string; subtitle: string };
 
@@ -90,25 +87,6 @@ export function documentSummary(type: string, rowId: string, detail: unknown): O
   return out;
 }
 
-function base64(bytes: Uint8Array): string {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
-}
-
-/** The PDF as an embedded resource, or null (with the reason) when it is over the cap. */
-export function embedPdf(bytes: Uint8Array, uri: string, maxBytes: number): { item: ResourceItem | null; note: string | null } {
-  if (bytes.byteLength > maxBytes) {
-    const mb = (n: number) => (n / 1024 / 1024).toFixed(1);
-    return { item: null, note: `The PDF is ${mb(bytes.byteLength)} MB, over the ${mb(maxBytes)} MB that fits in a reply; use the download link.` };
-  }
-  return { item: { type: "resource", resource: { uri, mimeType: "application/pdf", blob: base64(bytes) } }, note: null };
-}
-
-/** get_file embeds a file up to this size; a bigger one is a download link only. */
-export const FILE_EMBED_MAX_BYTES = 15 * 1024 * 1024;
-
-export type ImageItem = { type: "image"; data: string; mimeType: string };
 export type FetchedFile = { status: number; contentType: string; body: Uint8Array };
 
 /** One file a record's page shows: its key within the record, and the route (read as the person) that serves it, or its bytes when stored on the record. */
@@ -212,7 +190,7 @@ export function linePhotoRefs(apiPath: string, detail: unknown): FileRef[] {
 
 export type DocRead = { ok: true; status: number; value: unknown } | { ok: false; status: number; message: string; note: string };
 export type DocPdf =
-  | { ok: true; bytes: Uint8Array; filename: string; pages: number; download: string; expiresAt: string; note: string }
+  | { ok: true; bytes: Uint8Array; filename: string; pages: number; note: string }
   | { ok: false; refused: true; status: number; message: string; note: string }
   | { ok: false; refused: false; why: string; note: string };
 
@@ -221,13 +199,12 @@ export type GetDocumentDeps = {
   origin: string;
   read(path: string, query?: Record<string, unknown>): Promise<DocRead>;
   readRaw(path: string, query?: Record<string, unknown>): Promise<{ status: number; value: unknown }>;
-  printout(type: string, id: string): Promise<{ isError: boolean; text: string; note: string }>;
+  printout(type: string, id: string): Promise<{ isError: boolean; text: string; note: string; attached: FileItem[] }>;
   renderPdf(kind: PdfServerKind, type: string, id: string): Promise<DocPdf>;
   fetchFile(path: string): Promise<FetchedFile>;
-  store(bytes: Uint8Array, contentType: string, name: string): Promise<string>;
 };
 
-export type GetDocumentReply = { text: string; isError: boolean; status: number; note: string; target: string; attached: Array<ImageItem | ResourceItem> };
+export type GetDocumentReply = { text: string; isError: boolean; status: number; note: string; target: string; attached: FileItem[] };
 
 const SCAN_KINDS: Record<string, { kind: string; label: string }> = {
   sales_order: { kind: "so", label: "Original order (scan)" },
@@ -342,7 +319,7 @@ export async function runGetDocument(deps: GetDocumentDeps, number: string, with
   const opened = await openRecord(deps, hit.type, hit.id, hit.title || null);
   if ("refused" in opened) return fail(opened.refused.message, opened.refused.status, opened.refused.note);
   const out: Obj = { ...opened.out, page: opened.page };
-  const attached: Array<ImageItem | ResourceItem> = [];
+  const attached: FileItem[] = [];
   const notes: string[] = [];
 
   const spec = opened.pdf ? pdfKind(hit.type) : null;
@@ -350,6 +327,7 @@ export async function runGetDocument(deps: GetDocumentDeps, number: string, with
   else if (spec && !spec.server) {
     const printed = await deps.printout(hit.type, hit.id);
     out.printout = printed.isError ? printed.text : (JSON.parse(printed.text || "{}") as unknown);
+    attached.push(...printed.attached);
     if (printed.note) notes.push(printed.note);
   } else if (spec?.server) {
     const r = await deps.renderPdf(spec.server, hit.type, hit.id);
@@ -358,9 +336,11 @@ export async function runGetDocument(deps: GetDocumentDeps, number: string, with
       out.pdf = `${r.why} Open the page and press Print / PDF there.`;
       notes.push(r.note);
     } else {
-      const embed = embedPdf(r.bytes, r.download, EMBED_MAX_BYTES);
-      if (embed.item) attached.push(embed.item);
-      out.pdf = { download: r.download, filename: r.filename, pages: r.pages, expiresAt: r.expiresAt, embedded: embed.item !== null, ...(embed.note ? { why: embed.note } : {}) };
+      const got = await filePart({ bytes: r.bytes, fileName: r.filename, mimeType: "application/pdf", uriKind: hit.type, uriId: hit.id, part: 1, callFor: (k) => `get_pdf {type: "${hit.type}", id: "${hit.id}", part: ${k}}` });
+      if (got.ok) {
+        attached.push(got.item);
+        out.pdf = { ...got.meta, pageCount: r.pages };
+      } else out.pdf = got.message;
       notes.push(r.note);
     }
   }
@@ -369,23 +349,24 @@ export async function runGetDocument(deps: GetDocumentDeps, number: string, with
     const { refs, error } = await opened.refs();
     out.files = refs.map((f) => ({ fileId: fileIdOf(hit.type, hit.id, f.key), name: f.name, mimeType: f.mimeType, sizeKB: f.size == null ? null : Math.max(1, Math.round(f.size / 1024)) }));
     if (error) out.filesError = error;
-    if (refs.length) out.filesHowTo = "Call get_file {id: fileId} for the file the person wants; it comes back as an image or a file, with a 15-minute link.";
+    if (refs.length) out.filesHowTo = "Call get_file {id: fileId} for the file the person wants; it comes back as the image or the file itself. A file over 10 MB comes in parts: get_file {id, part: 2} and so on.";
     notes.push(`files listed ${refs.length}`);
   }
   return { text: JSON.stringify(out).slice(0, MAX_TEXT_CHARS), isError: false, status: 200, note: notes.filter(Boolean).join(" "), target: `${target} -> ${hit.type}:${hit.id}`.slice(0, 200), attached };
 }
 
-const EMBEDDABLE_IMAGE = /^image\/(jpeg|png|webp|gif)$/;
-
 /**
  * get_file: ONE file by the fileId get_document listed. The owning record is re-opened as the person and its files
  * re-listed; only a file in that list is served, through the route the page uses. The id alone is never trusted.
+ * The reply carries the file itself; over 10 MB it comes in parts (`part` 1..N).
  */
-export async function runGetFile(deps: GetDocumentDeps, fileId: string): Promise<GetDocumentReply> {
+export async function runGetFile(deps: GetDocumentDeps, fileId: string, partIn: unknown): Promise<GetDocumentReply> {
   const target = `file:${fileId}`.slice(0, 200);
   const fail = (msg: string, status: number, note: string): GetDocumentReply => ({ text: msg, isError: true, status, note, target, attached: [] });
   const parsed = parseFileId(fileId.trim());
   if (!parsed) return fail("Use a fileId exactly as get_document listed it.", 400, "bad id");
+  const part = partArg(partIn);
+  if (part === null) return fail("part is a whole number from 1.", 400, "bad part");
   const opened = await openRecord(deps, parsed.type, parsed.id, null);
   if ("refused" in opened) return fail(opened.refused.message, opened.refused.status, opened.refused.note);
   const { refs } = await opened.refs();
@@ -396,19 +377,9 @@ export async function runGetFile(deps: GetDocumentDeps, fileId: string): Promise
   if (got.status !== 200) return fail(`The file could not be read (HTTP ${got.status}). Open it on the ERP page: ${opened.page}`, got.status, `file HTTP ${got.status}`);
   const mime = (got.contentType.split(";")[0] || ref.mimeType || "application/octet-stream").trim().toLowerCase();
   const fileName = ref.inline ? `${ref.name}.${mime.split("/")[1] ?? "bin"}` : ref.name;
-  const download = await deps.store(got.body, mime, fileName);
-  const fits = got.body.byteLength <= FILE_EMBED_MAX_BYTES;
-  const attached: Array<ImageItem | ResourceItem> = !fits ? [] : EMBEDDABLE_IMAGE.test(mime) ? [{ type: "image", data: base64(got.body), mimeType: mime }] : [{ type: "resource", resource: { uri: download, mimeType: mime, blob: base64(got.body) } }];
-  const out = {
-    name: ref.name,
-    mimeType: mime,
-    sizeKB: Math.max(1, Math.round(got.body.byteLength / 1024)),
-    download,
-    embedded: fits,
-    ...(fits ? {} : { why: `Over ${FILE_EMBED_MAX_BYTES / 1024 / 1024} MB; use the download link (15 minutes).` }),
-    record: opened.page,
-  };
-  return { text: JSON.stringify(out), isError: false, status: 200, note: `${mime} ${got.body.byteLength}B${fits ? "" : " link-only"}`, target, attached };
+  const sent = await filePart({ bytes: got.body, fileName, mimeType: mime, uriKind: parsed.type, uriId: parsed.id, part, callFor: (k) => `get_file {id: "${fileId.trim()}", part: ${k}}` });
+  if (!sent.ok) return fail(sent.message, sent.status, `file ${got.body.byteLength}B refused`);
+  return { text: JSON.stringify({ ...sent.meta, record: opened.page }), isError: false, status: 200, note: sent.note, target, attached: [sent.item] };
 }
 
 /** The text part's cap (routes/mcp.ts MAX_RESULT_CHARS); the attached PDF and file are not counted against it. */

@@ -341,10 +341,6 @@ export function shapeFlow(body: unknown, origin: string, extra: Map<string, { da
 }
 
 
-export const EXPORT_TTL_MS = 15 * 60 * 1000;
-export const EXPORT_PREFIX = "mcp-exports/";
-export const EXPORT_KEY_RE = /^[A-Za-z0-9_-]{40,64}$/;
-
 /** Documents get_pdf knows.
  *  `server` = drawn on the Worker as a finished PDF by the browser's own generator (services/mcp-pdf.ts);
  *  `print` = the ERP's own server-side print route (HTML); neither = the PDF is made in the browser only. */
@@ -363,17 +359,4 @@ export const PDF_KINDS: Record<string, { server: PdfServerKind | null; print: ((
   project: { server: null, print: (id) => `/api/projects-print/${encodeURIComponent(id)}`, financeOnly: true },
 };
 
-/** A server PDF's download name for the Content-Disposition header: an ASCII fallback plus the UTF-8 original. */
-export function pdfDisposition(filename: string): string {
-  const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-  const utf8 = encodeURIComponent(filename).replace(/['()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
-}
-
 export const pdfKind = (t: string) => (Object.prototype.hasOwnProperty.call(PDF_KINDS, t) ? PDF_KINDS[t] : null);
-
-/** Is an export link still alive? Missing or unreadable expiry = expired. */
-export function exportAlive(expiresAt: string | undefined, now: number): boolean {
-  const t = Date.parse(expiresAt ?? "");
-  return Number.isFinite(t) && t > now;
-}
