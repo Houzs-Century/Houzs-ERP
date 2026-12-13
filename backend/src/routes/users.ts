@@ -294,6 +294,9 @@ app.put("/:id/brands", requirePermission("users.manage"), async (c) => {
     valid = requested.filter((b) => allowed.has(b));
   }
 
+  const prevBrands = await c.env.DB.prepare(`SELECT brand FROM user_brands WHERE user_id = ? ORDER BY brand`)
+    .bind(id)
+    .all<{ brand: string }>();
   await c.env.DB.batch([
     c.env.DB.prepare(`DELETE FROM user_brands WHERE user_id = ?`).bind(id),
     ...valid.map((b) =>
@@ -303,6 +306,13 @@ app.put("/:id/brands", requirePermission("users.manage"), async (c) => {
     ),
   ]);
 
+  await audit(c, {
+    action: "user.brands",
+    entityType: "user",
+    entityId: id,
+    summary: `Brands of user #${id} set`,
+    meta: { changes: [{ field: "brands", from: (prevBrands.results ?? []).map((r) => r.brand), to: valid }] },
+  });
   return c.json({ ok: true, brands: valid });
 });
 
@@ -396,8 +406,19 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
     .limit(1);
   if (target.length === 0) return c.json({ error: "User not found" }, 404);
 
+  const prevCompanies = await c.env.DB.prepare(`SELECT company_id FROM user_companies WHERE user_id = ? ORDER BY company_id`)
+    .bind(id)
+    .all<{ company_id: number | string }>()
+    .then((r) => (r.results ?? []).map((x) => Number(x.company_id)));
   const valid = await setUserCompanies(c, id, incoming as number[]);
   await bustBannerForUser(c.env, id);
+  await audit(c, {
+    action: "user.companies",
+    entityType: "user",
+    entityId: id,
+    summary: `Company access of user #${id} set`,
+    meta: { changes: [{ field: "company_ids", from: prevCompanies, to: valid }] },
+  });
   return c.json({ ok: true, companies: valid });
 });
 
@@ -967,6 +988,12 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
       department_id: users.department_id,
       status: users.status,
       can_create_projects: users.can_create_projects,
+      role_id: users.role_id,
+      position_id: users.position_id,
+      manager_id: users.manager_id,
+      phone: users.phone,
+      division: users.division,
+      status_reason: users.status_reason,
     })
     .from(users)
     .where(eq(users.id, id))
@@ -1181,7 +1208,14 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     return c.json({ error: "No fields to update" }, 400);
   }
 
-  const auditedSet = { ...set };
+  const auditedSet: Record<string, unknown> = { ...set };
+  if ("password_hash" in auditedSet) auditedSet.password_hash = "(changed)";
+  const before = current[0] as Record<string, unknown>;
+  const fieldChanges = Object.keys(auditedSet).map((k) => ({
+    field: k,
+    from: k === "password_hash" ? null : before[k] ?? null,
+    to: auditedSet[k] ?? null,
+  }));
   let personalMailboxAliasChange: PersonalMailboxAliasChange | null = null;
   if (body.email_alias !== undefined) {
     try {
@@ -1275,6 +1309,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     summary: `Updated user #${id} (${changedKeys.join(", ")})`,
     meta: {
       changed: auditedSet,
+      changes: fieldChanges,
       ...(personalMailboxAliasChange
         ? { personal_mailbox_alias_change: personalMailboxAliasChange }
         : {}),
@@ -1434,6 +1469,13 @@ app.delete("/invitations/:id", requirePermission("users.manage"), async (c) => {
     .where(eq(invitations.id, id))
     .limit(1);
   if (inv.length === 0) return c.json({ error: "Invitation not found" }, 404);
+  await audit(c, {
+    action: "user.invitation_delete",
+    entityType: "user",
+    entityId: inv[0].email,
+    summary: `Invitation for ${inv[0].email} withdrawn`,
+    meta: { invitation_id: id },
+  });
 
   await db
     .delete(users)
@@ -1466,9 +1508,9 @@ app.post("/:id/impersonate", requirePermission("users.manage"), async (c) => {
   const token = generateToken();
   const expires = isoIn(60 * 60);
   await c.env.DB.prepare(
-    `INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)`
+    `INSERT INTO sessions (token, user_id, expires_at, impersonator_user_id) VALUES (?, ?, ?, ?)`
   )
-    .bind(token, id, expires)
+    .bind(token, id, expires, me?.id ?? null)
     .run();
 
   await audit(c, {
@@ -1708,7 +1750,7 @@ app.post("/:id/impersonate", requirePermission("users.manage"), async (c) => {
   if (!row.length) return c.json({ error: "User not found" }, 404);
   if (row[0].status !== "active") return c.json({ error: "Account is disabled" }, 403);
 
-  const token = await createSession(c.env, id, undefined, viaStagingFlag ? undefined : 60 * 60);
+  const token = await createSession(c.env, id, undefined, viaStagingFlag ? undefined : 60 * 60, null, me?.id ?? null);
 
   await audit(c, {
     action: "user.impersonate",
