@@ -4,6 +4,7 @@ import {
   slotKindOf,
   slotLabelOf,
   slotSortKey,
+  slotStartMinutes,
   windowLooksWrong,
   condenseWindow,
   runStatusOf,
@@ -83,6 +84,16 @@ describe('slotSortKey — order a lorry\'s drops by delivery time', () => {
     const windows = ['2pm-4pm', null, 'am', '9:30am to 11am', '12:30pm to 2:30pm'];
     const sorted = windows.slice().sort((a, b) => slotSortKey(a) - slotSortKey(b));
     expect(sorted).toEqual(['am', '9:30am to 11am', '12:30pm to 2:30pm', '2pm-4pm', null]);
+  });
+});
+
+describe('slotStartMinutes — when the slot starts, or null', () => {
+  test('a readable slot gives its start; no readable time gives null, not a sentinel', () => {
+    expect(slotStartMinutes('TIME AROUND 9AM TO 11AM')).toBe(9 * 60);
+    expect(slotStartMinutes('pm')).toBe(12 * 60);
+    expect(slotStartMinutes('am')).toBe(0);
+    expect(slotStartMinutes('call first')).toBeNull();
+    expect(slotStartMinutes(null)).toBeNull();
   });
 });
 

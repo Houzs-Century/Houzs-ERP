@@ -5,7 +5,7 @@ import {
   lastMileSideOf, lastMileListSideOf, isAssignedNoTripRow, isLastMileJobRow, isJobToArrangeRow, isEastMalaysiaOrSingaporeStop,
 } from './last-mile';
 import { dayStatsFrom, RUN_STATUS_LABEL, type DayStats } from './fleet-day-cards';
-import { docRowVM, buildLorryCards, type DayClock, type DocRowVM, type LorryMaster, type LorryRunVM } from './lorry-cards';
+import { toFleetDocRow, buildLorryCards, type DayClock, type FleetDocRow, type LorryMaster, type LorryRun } from './lorry-cards';
 
 /** The board rows the Last Mile page works from: every row except East Malaysia and Singapore stops. */
 export function lastMileBoardOrders(orders: readonly PlanningOrder[]): PlanningOrder[] {
@@ -44,8 +44,8 @@ export function dayDocsOf(
   statusByRef: ReadonlyMap<string, StopStatus>,
   clock: DayClock,
   progress: ReadonlyMap<string, JobProgress>,
-): DocRowVM[] {
-  return lorryRows.map((o) => docRowVM(o, statusByRef.get(o.so_doc_no) ?? 'scheduled', clock, progressOfRow(progress, o)));
+): FleetDocRow[] {
+  return lorryRows.map((o) => toFleetDocRow(o, statusByRef.get(o.so_doc_no) ?? 'scheduled', clock, progressOfRow(progress, o)));
 }
 
 /** The To-arrange tab: SOs due that day on no lorry, and non-SO jobs of the day no lorry carries. */
@@ -56,12 +56,12 @@ export function toArrangeOrdersOf(boardOrders: readonly PlanningOrder[], date: s
 }
 
 /** The day stat strip: only lorries with at least one drop count. */
-export function dayStatsOfRuns(runs: readonly LorryRunVM[]): DayStats {
+export function dayStatsOfRuns(runs: readonly LorryRun[]): DayStats {
   return dayStatsFrom(runs.filter((r) => r.rollup.drops > 0).map((r) => r.rollup));
 }
 
 /** The late pill's count: drops whose stop status is overdue. */
-export function lateCountOf(dayDocs: readonly DocRowVM[]): number {
+export function lateCountOf(dayDocs: readonly FleetDocRow[]): number {
   return dayDocs.filter((d) => d.late).length;
 }
 
@@ -80,7 +80,7 @@ export type FleetDayInputs = {
 /** One doc under a lorry in the summary. */
 export type FleetDaySummaryDoc = {
   ref: string;
-  rowType: DocRowVM['rowType'];
+  rowType: FleetDocRow['rowType'];
   jobLabel: string | null;
   doNumber: string | null;
   customer: string;
@@ -102,7 +102,7 @@ export type FleetDaySummaryLorry = {
   tripStatus: string | null;
   driver: string | null;
   helpers: string[];
-  status: LorryRunVM['status'];
+  status: LorryRun['status'];
   statusLabel: string;
   progress: string;
   drops: number;

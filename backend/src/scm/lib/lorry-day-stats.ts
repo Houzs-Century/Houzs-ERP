@@ -31,7 +31,7 @@ const secondsBetween = (from: string | null, to: string | null): number | null =
 };
 
 /** Each finished stop of one run: Drive time, On-site time and Google's leg into it.
- *  Same rule as the Last Mile card (fleet-day/vm.ts stopTimes), in arrival order. PURE. */
+ *  Same rule as the Last Mile card (fleet-day/board-data.ts stopTimes), in arrival order. PURE. */
 export function stopStats(legs: readonly Leg[], stampsOf: (ref: string) => Stamps | null): StopStat[] {
   const googleOf = new Map(legs.filter((l) => l.ref).map((l) => [l.ref!, l.durationS]));
   const done = [...googleOf.keys()]
