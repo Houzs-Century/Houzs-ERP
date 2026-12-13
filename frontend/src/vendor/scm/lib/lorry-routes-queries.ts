@@ -95,12 +95,11 @@ export function useRoadDaily(from: string, to: string) {
 /** One stop of a lorry-day in run order: Google's leg into it, its delivery window and the crew's taps. */
 export type DayStop = { ref: string; googleS: number; timeRange: string | null; departedAt: string | null; arrivedAt: string | null; deliveredAt: string | null };
 
-/** Read only while the Plan vs actual card is open (`lorryId` null = closed): no polling, egress stays flat. */
-export function useDayStops(date: string, lorryId: string | null) {
+/** Read only while the Plan vs actual card is mounted: no polling, egress stays flat. */
+export function useDayStops(date: string, lorryId: string) {
   return useQuery({
     queryKey: ['lorry-route', 'day-stops', date, lorryId],
     queryFn: () => authedFetch<{ stops: DayStop[] }>(`/lorry-routes/day-stops?date=${date}&lorryId=${lorryId}`),
-    enabled: lorryId != null,
     staleTime: 60_000,
   });
 }

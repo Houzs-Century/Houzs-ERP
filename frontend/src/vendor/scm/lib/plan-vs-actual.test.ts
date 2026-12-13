@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { planVsActual, type DayStop } from './plan-vs-actual';
+import type { DayStop } from './lorry-routes-queries';
+import { planVsActual } from './plan-vs-actual';
 
 const stop = (ref: string, over: Partial<DayStop>): DayStop => ({
   ref, googleS: 0, timeRange: null, departedAt: null, arrivedAt: null, deliveredAt: null, ...over,

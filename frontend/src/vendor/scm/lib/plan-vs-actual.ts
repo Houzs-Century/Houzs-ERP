@@ -3,8 +3,6 @@ import { slotSortKey } from './fleet-day-cards';
 import { LIVE_ETA } from './live-eta';
 import type { DayStop } from './lorry-routes-queries';
 
-export type { DayStop };
-
 /** One stop on the Plan vs actual card. `lateMin` > 0 = late, 0 or less = on time; read against the window's end
  *  when it has one (`lateVs` 'window'), else against the ETA at departure ('eta'); null until the crew taps Arrived. */
 export type PlanVsActualRow = { ref: string; timeRange: string | null; etaAt: string | null; arrivedAt: string | null; lateMin: number | null; lateVs: 'window' | 'eta' | null };

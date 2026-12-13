@@ -23,7 +23,7 @@ export function LorryDayPlanCard({ date, lorryId, plate, onClose }: { date: stri
   const rows = useMemo(() => planVsActual(date, q.data?.stops ?? []), [date, q.data]);
   const late = rows.filter((r) => (r.lateMin ?? 0) > 0).length;
   return (
-    <ResizableDrawer onClose={onClose} title={`Plan vs actual · ${plate}`} subtitle={`${date} · ${rows.length} stops${late ? ` · ${late} late` : ''}`}
+    <ResizableDrawer onClose={onClose} title={`Plan vs actual · ${plate}`} subtitle={`${date} · ${rows.length} stop${rows.length === 1 ? '' : 's'}${late ? ` · ${late} late` : ''}`}
       storageKey="lorry-day-plan-width" defaultWidth={760} ariaLabel={`Plan vs actual, ${plate}, ${date}`}>
       <div className="p-3">
         <p className="mb-2 text-[12px] text-ink-secondary">
@@ -36,7 +36,7 @@ export function LorryDayPlanCard({ date, lorryId, plate, onClose }: { date: stri
           : (
             <div className="overflow-x-auto">
               <table className="w-full border-collapse">
-                <thead className="sticky top-0 bg-surface"><tr>
+                <thead className="bg-surface"><tr>
                   <Th left>#</Th><Th left>SO</Th><Th left>Planned window</Th><Th>ETA at departure</Th><Th>Arrived</Th><Th>Late</Th><Th left>Reason</Th>
                 </tr></thead>
                 <tbody>{rows.map((r, i) => (
