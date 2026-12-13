@@ -1,8 +1,8 @@
+import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { FILE_MAX_BYTES, PART_MAX_BYTES } from "./mcp-file-parts";
 import {
   doPodRefs,
-  embedPdf,
-  FILE_EMBED_MAX_BYTES,
   filesListRefs,
   inlineImageRefs,
   parseFileId,
@@ -34,7 +34,7 @@ const FILES = { files: [{ id: "f2", file_name: "delivery-note.pdf", mime: "appli
 type Read = { status: number; value?: unknown };
 type Over = { reads?: Record<string, Read>; raw?: Record<string, Read>; files?: Record<string, FetchedFile>; pdf?: DocPdf };
 
-function deps(over: Over = {}): GetDocumentDeps & { stored: string[]; fetched: string[] } {
+function deps(over: Over = {}): GetDocumentDeps & { fetched: string[] } {
   const reads = new Map(Object.entries({
     "/api/search": { status: 200, value: SEARCH },
     "/api/scm/purchase-invoices/pi-1": { status: 200, value: PI_DETAIL },
@@ -47,10 +47,8 @@ function deps(over: Over = {}): GetDocumentDeps & { stored: string[]; fetched: s
     "/api/scm/purchase-invoices/pi-1/files/f2": { status: 200, contentType: "application/pdf", body: PDF },
     ...over.files,
   } as Record<string, FetchedFile>));
-  const stored: string[] = [];
   const fetched: string[] = [];
   return {
-    stored,
     fetched,
     origin: "https://erp.test",
     async read(path) {
@@ -63,23 +61,40 @@ function deps(over: Over = {}): GetDocumentDeps & { stored: string[]; fetched: s
       return { status: r?.status ?? 404, value: r?.value ?? null };
     },
     async printout() {
-      return { isError: false, text: JSON.stringify({ download: "https://erp.test/api/mcp/export/x" }), note: "" };
+      return { isError: false, text: JSON.stringify({ fileName: "assr_case-c1-printout.html", parts: 1, part: 1 }), note: "", attached: [{ type: "resource", resource: { uri: "houzs-file://assr_case/c1/assr_case-c1-printout.html", mimeType: "text/html", blob: "PHA+PC9wPg==" } }] };
     },
     async renderPdf() {
-      return over.pdf ?? { ok: true, bytes: PDF, filename: "HC-PI-2612-001-Example Supplier.pdf", pages: 1, download: "https://erp.test/api/mcp/export/pdf1", expiresAt: "2026-12-12T13:15:00.000Z", note: "pdf 1p" };
+      return over.pdf ?? { ok: true, bytes: PDF, filename: "HC-PI-2612-001-Example Supplier.pdf", pages: 1, note: "pdf 1p" };
     },
     async fetchFile(path) {
       fetched.push(path);
       return files.get(path) ?? { status: 404, contentType: "application/json", body: new Uint8Array() };
     },
-    async store(_bytes, _type, name) {
-      stored.push(name);
-      return `https://erp.test/api/mcp/export/${stored.length}`;
-    },
   };
 }
 
 type Listed = { fileId: string; name: string; mimeType: string | null; sizeKB: number | null };
+const noFileLink = (v: unknown): void => {
+  const json = JSON.stringify(v);
+  expect(json).not.toMatch(/download|expiresAt|X-Amz|token=|15 minutes/i);
+  for (const url of json.match(/https?:\/\/[^"\\\s]+/g) ?? []) expect(url).not.toMatch(/\/api\//);
+};
+
+async function manyPagePdf(pages: number, bytesPerPage: number): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < pages; i += 1) {
+    const page = doc.addPage([200, 200]);
+    const filler = new TextEncoder().encode(`% page ${i + 1}\n${"%".padEnd(bytesPerPage, String.fromCharCode(97 + (i % 26)))}\n`);
+    page.node.addContentStream(doc.context.register(doc.context.stream(filler)));
+  }
+  return doc.save();
+}
+function fromB64(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
+}
 const listOf = (text: string): Listed[] => (JSON.parse(text) as { files: Listed[] }).files;
 
 describe("get_document: number to document", () => {
@@ -104,17 +119,17 @@ describe("get_document: data, the PDF and a LIST of files, no file bytes", () =>
     expect(r.isError).toBe(false);
     const body = JSON.parse(r.text);
     expect(body).toMatchObject({ document: "Purchase invoice HC-PI-2612-001", date: "2026-12-01", status: "POSTED", party: "Example Supplier", amountRM: 1600, lineCount: 1 });
-    expect(body.pdf).toMatchObject({ download: "https://erp.test/api/mcp/export/pdf1", embedded: true });
+    expect(body.pdf).toMatchObject({ fileName: "HC-PI-2612-001-Example Supplier.pdf", mimeType: "application/pdf", size: PDF.byteLength, parts: 1, part: 1, pageCount: 1 });
     expect(r.attached).toHaveLength(1);
     const [pdf] = r.attached;
-    expect(pdf).toMatchObject({ type: "resource", resource: { uri: "https://erp.test/api/mcp/export/pdf1", mimeType: "application/pdf" } });
+    expect(pdf).toMatchObject({ type: "resource", resource: { uri: "houzs-file://purchase_invoice/pi-1/HC-PI-2612-001-Example%20Supplier.pdf", mimeType: "application/pdf" } });
+    noFileLink(r);
     expect(pdf.type === "resource" && pdf.resource.blob.startsWith("JVBERi0")).toBe(true);
     expect(listOf(r.text)).toEqual([
       { fileId: "purchase_invoice:pi-1:file/f1", name: "invoice-scan.jpg", mimeType: "image/jpeg", sizeKB: 1 },
       { fileId: "purchase_invoice:pi-1:file/f2", name: "delivery-note.pdf", mimeType: "application/pdf", sizeKB: 20 },
     ]);
     expect(d.fetched).toEqual([]);
-    expect(d.stored).toEqual([]);
   });
 
   it("lists no files when attachments is false", async () => {
@@ -122,10 +137,25 @@ describe("get_document: data, the PDF and a LIST of files, no file bytes", () =>
     expect(JSON.parse(r.text).files).toBeUndefined();
   });
 
-  it("keeps a PDF over the cap as a link only, and says so", () => {
-    const e = embedPdf(new Uint8Array(1024), "https://erp.test/x", 512);
-    expect(e.item).toBeNull();
-    expect(e.note).toContain("use the download link");
+  it("a PDF over 10 MB comes as part 1, a whole PDF of the first pages, and names the get_pdf call for the rest", async () => {
+    const big = await manyPagePdf(6, 3 * 1024 * 1024);
+    expect(big.byteLength).toBeGreaterThan(PART_MAX_BYTES);
+    const r = await runGetDocument(deps({ pdf: { ok: true, bytes: big, filename: "HC-PI-2612-001.pdf", pages: 6, note: "pdf 6p" } }), "HC-PI-2612-001", false);
+    const body = JSON.parse(r.text);
+    expect(body.pdf).toMatchObject({ parts: 2, part: 1, pages: "1-3", partName: "HC-PI-2612-001 (pages 1-3 of 6).pdf" });
+    expect(body.pdf.next).toContain('get_pdf {type: "purchase_invoice", id: "pi-1", part: 2}');
+    const [item] = r.attached;
+    const blob = item.type === "resource" ? item.resource.blob : "";
+    const part = await PDFDocument.load(fromB64(blob));
+    expect(part.getPageCount()).toBe(3);
+    noFileLink(r);
+  }, 60_000);
+
+  it("a service case printout comes back as the HTML file itself", async () => {
+    const r = await runGetDocument(deps({ reads: { "/api/search": { status: 200, value: { hits: [{ type: "assr_case", id: "c1", title: "ASSR-1" }] } }, "/api/assr/c1": { status: 200, value: { case: { case_no: "ASSR-1" } } } } }), "ASSR-1", false);
+    expect(r.isError).toBe(false);
+    expect(r.attached).toEqual([expect.objectContaining({ type: "resource", resource: expect.objectContaining({ mimeType: "text/html" }) })]);
+    noFileLink(r);
   });
 
   it("a document the person cannot open gives no data, no PDF and no list", async () => {
@@ -191,19 +221,21 @@ describe("get_document: where each page keeps its files", () => {
 });
 
 describe("get_file: one file, re-checked against its record every time", () => {
-  it("serves a listed image as an MCP image, with a download link", async () => {
+  it("serves a listed image as an MCP image, the file itself and no link", async () => {
     const d = deps();
-    const r = await runGetFile(d, "purchase_invoice:pi-1:file/f1");
+    const r = await runGetFile(d, "purchase_invoice:pi-1:file/f1", undefined);
     expect(r.isError).toBe(false);
     expect(r.attached).toEqual([{ type: "image", data: expect.any(String), mimeType: "image/jpeg" }]);
-    expect(JSON.parse(r.text)).toMatchObject({ name: "invoice-scan.jpg", download: "https://erp.test/api/mcp/export/1", embedded: true });
+    expect(JSON.parse(r.text)).toMatchObject({ fileName: "invoice-scan.jpg", mimeType: "image/jpeg", size: JPEG.byteLength, parts: 1, part: 1 });
+    noFileLink(r);
     expect(d.fetched).toEqual(["/api/scm/purchase-invoices/pi-1/files/f1"]);
   });
 
   it("serves a PDF or a video as an embedded resource with its real type", async () => {
-    const pdf = await runGetFile(deps(), "purchase_invoice:pi-1:file/f2");
-    expect(pdf.attached).toEqual([expect.objectContaining({ type: "resource", resource: expect.objectContaining({ mimeType: "application/pdf", uri: "https://erp.test/api/mcp/export/1" }) })]);
-    const video = await runGetFile(deps({ files: { "/api/scm/purchase-invoices/pi-1/files/f2": { status: 200, contentType: "video/mp4", body: new Uint8Array(64) } } }), "purchase_invoice:pi-1:file/f2");
+    const pdf = await runGetFile(deps(), "purchase_invoice:pi-1:file/f2", undefined);
+    expect(pdf.attached).toEqual([expect.objectContaining({ type: "resource", resource: expect.objectContaining({ mimeType: "application/pdf", uri: "houzs-file://purchase_invoice/pi-1/delivery-note.pdf" }) })]);
+    noFileLink(pdf);
+    const video = await runGetFile(deps({ files: { "/api/scm/purchase-invoices/pi-1/files/f2": { status: 200, contentType: "video/mp4", body: new Uint8Array(64) } } }), "purchase_invoice:pi-1:file/f2", undefined);
     expect(video.attached).toEqual([expect.objectContaining({ type: "resource", resource: expect.objectContaining({ mimeType: "video/mp4" }) })]);
   });
 
@@ -216,47 +248,69 @@ describe("get_file: one file, re-checked against its record every time", () => {
       },
       files: { "/api/scm/scan-files/so/sc-1/content": { status: 200, contentType: "application/pdf", body: PDF } },
     });
-    const r = await runGetFile(d, `sales_order:${SO}:scan/sc-1`);
+    const r = await runGetFile(d, `sales_order:${SO}:scan/sc-1`, undefined);
     expect(r.attached).toEqual([expect.objectContaining({ type: "resource", resource: expect.objectContaining({ mimeType: "application/pdf" }) })]);
     expect(d.fetched).toEqual(["/api/scm/scan-files/so/sc-1/content"]);
   });
 
   it("a signature stored on the record is served from the record itself", async () => {
     const d = deps({ reads: { "/api/scm/delivery-orders-mfg/do-1": { status: 200, value: { deliveryOrder: { signature_data: `data:image/png;base64,${PNG_B64}` } } } }, raw: { "/api/scm/delivery-orders-mfg/do-1": { status: 200, value: { deliveryOrder: {} } } } });
-    const r = await runGetFile(d, "delivery_order:do-1:inline/0");
+    const r = await runGetFile(d, "delivery_order:do-1:inline/0", undefined);
     expect(r.attached).toEqual([expect.objectContaining({ type: "image", mimeType: "image/png" })]);
     expect(d.fetched).toEqual([]);
   });
 
   it("403 when the owning record read is refused: nothing is fetched", async () => {
     const d = deps({ reads: { "/api/scm/purchase-invoices/pi-1": { status: 403 } } });
-    const r = await runGetFile(d, "purchase_invoice:pi-1:file/f1");
+    const r = await runGetFile(d, "purchase_invoice:pi-1:file/f1", undefined);
     expect(r).toMatchObject({ isError: true, status: 403, attached: [] });
     expect(d.fetched).toEqual([]);
   });
 
   it("refuses a file id that is not in the record's current list, even with a real route behind it", async () => {
     const d = deps({ files: { "/api/scm/purchase-invoices/pi-1/files/f9": { status: 200, contentType: "image/jpeg", body: JPEG } } });
-    const r = await runGetFile(d, "purchase_invoice:pi-1:file/f9");
+    const r = await runGetFile(d, "purchase_invoice:pi-1:file/f9", undefined);
     expect(r).toMatchObject({ isError: true, status: 404, note: "not listed", attached: [] });
     expect(d.fetched).toEqual([]);
   });
 
   it("a file route that answers 403 is no permission", async () => {
-    const r = await runGetFile(deps({ files: { "/api/scm/purchase-invoices/pi-1/files/f2": { status: 403, contentType: "application/json", body: new Uint8Array() } } }), "purchase_invoice:pi-1:file/f2");
+    const r = await runGetFile(deps({ files: { "/api/scm/purchase-invoices/pi-1/files/f2": { status: 403, contentType: "application/json", body: new Uint8Array() } } }), "purchase_invoice:pi-1:file/f2", undefined);
     expect(r).toMatchObject({ isError: true, status: 403, note: "no permission" });
   });
 
-  it("over the size cap the file is a link only", async () => {
-    const big = new Uint8Array(FILE_EMBED_MAX_BYTES + 1);
-    const r = await runGetFile(deps({ files: { "/api/scm/purchase-invoices/pi-1/files/f2": { status: 200, contentType: "video/mp4", body: big } } }), "purchase_invoice:pi-1:file/f2");
-    expect(r.attached).toEqual([]);
-    expect(JSON.parse(r.text)).toMatchObject({ embedded: false, download: "https://erp.test/api/mcp/export/1" });
+  it("a 25 MB video comes in 10 MB byte parts that join back to the original; a part past the end is refused", async () => {
+    const big = new Uint8Array(25 * 1024 * 1024);
+    for (let i = 0; i < big.length; i += 1) big[i] = (i * 7) % 251;
+    const over = deps({ files: { "/api/scm/purchase-invoices/pi-1/files/f2": { status: 200, contentType: "video/mp4", body: big } } });
+    const got: Uint8Array[] = [];
+    for (const part of [1, 2, 3]) {
+      const r = await runGetFile(over, "purchase_invoice:pi-1:file/f2", part);
+      expect(JSON.parse(r.text)).toMatchObject({ fileName: "delivery-note.pdf", size: big.byteLength, parts: 3, part, partName: `delivery-note.pdf.part${part}of3` });
+      const item = r.attached[0];
+      expect(item).toMatchObject({ type: "resource", resource: { mimeType: "application/octet-stream" } });
+      got.push(fromB64(item.type === "resource" ? item.resource.blob : ""));
+      noFileLink(r);
+    }
+    const joined = new Uint8Array(got.reduce((n, g) => n + g.byteLength, 0));
+    got.reduce((at, g) => (joined.set(g, at), at + g.byteLength), 0);
+    let differ = joined.byteLength === big.byteLength ? 0 : 1;
+    for (let i = 0; i < big.length && !differ; i += 1) if (joined[i] !== big[i]) differ = 1;
+    expect(differ).toBe(0);
+    expect(await runGetFile(over, "purchase_invoice:pi-1:file/f2", 4)).toMatchObject({ isError: true, status: 400, attached: [] });
+    expect(await runGetFile(over, "purchase_invoice:pi-1:file/f2", "x")).toMatchObject({ isError: true, status: 400, attached: [] });
+  }, 60_000);
+
+  it("a file over 100 MB is not sent: its name and size are said plainly", async () => {
+    const huge = new Uint8Array(FILE_MAX_BYTES + 1);
+    const r = await runGetFile(deps({ files: { "/api/scm/purchase-invoices/pi-1/files/f2": { status: 200, contentType: "video/mp4", body: huge } } }), "purchase_invoice:pi-1:file/f2", undefined);
+    expect(r).toMatchObject({ isError: true, status: 413, attached: [] });
+    expect(r.text).toContain("delivery-note.pdf is 100.0 MB");
   });
 
   it("parses the owning record out of the id, and rejects a malformed one", async () => {
     expect(parseFileId("sales_order:HC-SO-1:line/it-1/so-item-photos/a.jpg")).toEqual({ type: "sales_order", id: "HC-SO-1", key: "line/it-1/so-item-photos/a.jpg" });
     expect(parseFileId("nonsense")).toBeNull();
-    expect(await runGetFile(deps(), "purchase_invoice:pi-1:")).toMatchObject({ isError: true, status: 400 });
+    expect(await runGetFile(deps(), "purchase_invoice:pi-1:", undefined)).toMatchObject({ isError: true, status: 400 });
   });
 });

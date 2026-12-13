@@ -251,7 +251,7 @@ describe("data_gaps", () => {
 
   it("runs as the person through ctx.read: no access anywhere means notAvailable only, never another source", async () => {
     const paths: string[] = [];
-    const ctx: R3Ctx = { read: async (p) => (paths.push(p), denied), origin, userId: 7, bucket: {} as R3Ctx["bucket"], now: at("2026-11-27T04:00:00Z") };
+    const ctx: R3Ctx = { read: async (p) => (paths.push(p), denied), origin, userId: 7, now: at("2026-11-27T04:00:00Z") };
     const o = await runRound3Tool(ctx, "data_gaps", {});
     const body = JSON.parse(o.result.content[0].text);
     expect(body.gaps).toEqual([]);
@@ -270,7 +270,6 @@ describe("data_gaps", () => {
       },
       origin,
       userId: 7,
-      bucket: {} as R3Ctx["bucket"],
       now: at("2026-11-27T04:00:00Z"),
     };
     const o = await runRound3Tool(ctx, "data_gaps", {});
