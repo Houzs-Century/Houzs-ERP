@@ -121,7 +121,11 @@ export function fieldValue(doc: unknown, key: string): unknown {
 /** The longest value a proposal shows; a longer one is refused, so the person always sees in full what they confirm. */
 export const MAX_SHOWN_CHARS = 2000;
 
-const shownText = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v) ?? "");
+const shownText = (v: unknown): string => {
+  if (typeof v === "string") return v;
+  if (v === undefined || typeof v === "function" || typeof v === "symbol") return "";
+  return JSON.stringify(v);
+};
 
 const show = (v: unknown): string => {
   if (v === undefined) return "(not shown)";

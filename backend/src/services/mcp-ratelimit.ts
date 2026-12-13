@@ -38,7 +38,7 @@ export async function bumpCounters(db: Db, subject: string, now: number, weight:
     )
     .bind(subject, m, weight, new Date(now + 2 * 60_000).toISOString(), subject, d, weight, new Date(now + 26 * 3600_000).toISOString())
     .all<Record<string, unknown>>();
-  const got = new Map((rows.results ?? []).map((r) => [String(r.bucket), Number(r.n)]));
+  const got = new Map(rows.results.map((r) => [String(r.bucket), Number(r.n)]));
   const minute = got.get(m);
   const day = got.get(d);
   if (minute === undefined || day === undefined || !Number.isFinite(minute) || !Number.isFinite(day)) throw new Error("counter returned no totals");

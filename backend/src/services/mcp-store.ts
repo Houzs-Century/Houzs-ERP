@@ -480,7 +480,7 @@ export async function listAwaitingApproval(db: Db, userId: number): Promise<Awai
     .bind(userId, new Date().toISOString())
     .all<Record<string, unknown>>();
   const iso = (v: unknown): string => (v instanceof Date ? v.toISOString() : String(v ?? ""));
-  return (r.results ?? []).map((row) => {
+  return r.results.map((row) => {
     const p = pendingFromRow(row);
     const full = p && typeof p.payload.summary === "string" ? p.payload.summary : str(row, "summary");
     return { id: str(row, "id"), summary: full, expiresAt: iso(row.expires_at), createdAt: iso(row.created_at) };
