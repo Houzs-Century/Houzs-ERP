@@ -70,8 +70,8 @@ export async function renderStockTakeInto(
 
   let y = drawHeader(doc, {
     docTitle: 'STOCK TAKE',
+    docNo: { label: 'STK No', value: header.take_no },
     rightMeta: [
-      { label: 'STK No', value: header.take_no },
       { label: 'Date', value: fmtDocDate(header.take_date) },
     ],
   });
@@ -122,7 +122,7 @@ export async function renderStockTakeInto(
      Server order is kept as it comes (`.order('item_code')`). */
   const counting = header.status === 'OPEN';
   const rows = lines.map((l, idx) => {
-    const variant = printVariant(l.variant_label ?? variantKeyLabel(l.variant_key, ''));
+    const variant = l.variant_label ? printVariant(l.variant_label) : variantKeyLabel(l.variant_key, '');
     const base = [String(idx + 1), l.item_code, l.product_name || '—', variant];
     const counted = l.counted_qty == null ? '' : String(l.counted_qty);
     if (withheld) return [...base, counted, '', l.notes ?? ''];

@@ -1,4 +1,6 @@
 
+import type { SourceChain } from "../../lib/sourceChain";
+import { BOUGHT_FOR_NOT_USED, boundPoNotUsed, readyChipText } from "../../lib/soLineSource";
 import { SoDeliveryIssuesCard } from "../../components/scm-v2/DeliveryIssuesCard";
 import { lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { coverageStateOf } from "../../components/coverage-state";
@@ -92,7 +94,7 @@ import {
 import { MigratedReadonlyBanner } from "../../vendor/scm/components/MigratedReadonlyBanner";
 import { soAfterDoMode, soPriceAfterDoOn, soLinesAfterDoOn } from "../../vendor/scm/lib/so-after-do-client";
 import type { AfterDoTarget } from "../../vendor/shared/so-after-do-edit";
-import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 import { isFocLine } from '../../vendor/scm/lib/foc-line';
 import { OrderSlipPhoto } from "../../vendor/scm/components/OrderSlipPhoto";
@@ -209,7 +211,8 @@ type SoItem = {
   bound_source_pos?: string[];
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" | "consignment" | "stock"; warehouse?: string | null; doc?: string | null; label?: string | null }>;
+  source_chains?: SourceChain[];
   delivered_qty?: number | null;
   remaining_qty?: number | null;
 };
@@ -217,7 +220,7 @@ type SoItem = {
 
 const fmtMoney = fmtMoneySen;
 
-const refOf = (h: SoHeader): string => customerRefOf(h) || "—";
+const refOf = (h: SoHeader): string => salesOrderRefOf(h) || "—";
 
 /* HEADER FIRST, then the SAME shared rule the SO list falls back to — byte-for-
    byte the list's brandOf. Owner 2026-08-18: "我要表头啊", so a filled header
@@ -769,6 +772,7 @@ function SalesOrderDetailV2ReadOnly() {
     returns: chainReturns,
     onReturnClick: onChainReturnClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
@@ -932,14 +936,16 @@ function SalesOrderDetailV2ReadOnly() {
     },
     {
       key: "source",
-      label: "Incoming PO",
+      label: "Source",
       width: "200px",
       getValue: (l) =>
         (l.bound_source_pos && l.bound_source_pos.length > 0
-          ? l.bound_source_pos
+          ? boundPoNotUsed(l)
+            ? [...(l.ready_source_pos ?? []).map(readyChipText), ...l.bound_source_pos.map((po) => `${po} (${BOUGHT_FOR_NOT_USED})`)]
+            : l.bound_source_pos
           : [
               ...(l.shipped_source_pos ?? []),
-              ...(l.ready_source_pos ?? []).map((r) => r.po ?? "STOCK ADJ"),
+              ...(l.ready_source_pos ?? []).map(readyChipText),
               ...(l.coverage_po ? [l.coverage_po] : []),
             ]
         ).join(", "),
@@ -1627,6 +1633,7 @@ function SalesOrderDetailV2ReadOnly() {
 
       <DocumentRelationshipMapModal
         open={relMapOpen}
+        fullMap={docNo ? { type: "so", id: docNo } : null}
         onClose={() => setRelMapOpen(false)}
         nodes={chainNodes}
         onNodeClick={(n) => {
@@ -1641,6 +1648,7 @@ function SalesOrderDetailV2ReadOnly() {
           if (onChainReturnClick(r)) setRelMapOpen(false);
         }}
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

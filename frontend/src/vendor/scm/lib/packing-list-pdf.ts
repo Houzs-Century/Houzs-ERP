@@ -44,7 +44,6 @@ import {
   font,
   rule,
   setInk,
-  WORKED_OUT_NOTE,
 } from './delivery-order-pdf';
 import { DO_SIZE as S, DO_THEME as T, pt } from './delivery-order-theme';
 import { docVariantLine, loadCustomerFabricMaps } from './supplier-doc-data';
@@ -127,9 +126,9 @@ function itemCell(doc: Doc, colW: number, code: string, description: string | nu
   return [c, short && short !== c ? short : '', stripBookText(variant.trim())].filter(Boolean).join('\n');
 }
 
-/* A worked-out value (no dispatch stamp yet) carries " *", the DO PDF's mark, and the sheet
-   prints WORKED_OUT_NOTE once. A dash is never starred. */
-const star = (cell: string, worked: boolean): string => (worked && cell !== DASH ? `${cell} *` : cell);
+/* Owner 2026-12-04: PO / Rack print plain on every sheet, with no star and no
+   worked-out footnote. */
+const star = (cell: string, _worked: boolean): string => cell;
 const poCell = (pos: readonly string[], worked: boolean): string => star(pos.length > 0 ? pos.join('\n') : DASH, worked);
 const rackCell = (racks: readonly string[], worked: boolean): string => star(formatRacksCompact(racks) || DASH, worked);
 const splitRacks = (v: string | null): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -171,11 +170,8 @@ function drawSlimHeader(doc: Doc, spec: HeaderSpec): number {
     const drawn = drawQrIntoPdf(doc, spec.qr.url, qrRight - QR, M, QR);
     font(doc, S.footer, 'bold');
     setInk(doc, T.ink);
-    const cap = baselineOf(M + Math.max(drawn, QR) + 0.8, S.footer);
-    const capW = doc.getTextWidth(spec.qr.caption);
-    doc.text(spec.qr.caption, qrRight, cap, { align: 'right' });
-    rightW += GAP + Math.max(QR, drawn, capW);
-    bottom = Math.max(bottom, cap + 0.8);
+    rightW += GAP + Math.max(QR, drawn);
+    bottom = Math.max(bottom, M + Math.max(drawn, QR));
   }
 
   let x = M;
@@ -669,18 +665,6 @@ function drawPartB(doc: Doc, autoTable: AutoTable, startY: number, stops: readon
 }
 
 
-/** WORKED_OUT_NOTE under the sheet's last table when any PO / Rack cell on it carries " *"
- *  (the same footnote the DO PDF prints). */
-function drawWorkedOutNote(doc: Doc, startY: number, items: readonly PackingItem[]): number {
-  if (!items.some((it) => it.worked_out)) return startY;
-  let y = startY;
-  if (y + 7 > TABLE_BOTTOM) { doc.addPage(); y = CONT_TOP_A; }
-  font(doc, S.body);
-  setInk(doc, T.ink);
-  doc.text(WORKED_OUT_NOTE, M, baselineOf(y + 1, S.body));
-  return y + 7;
-}
-
 /** Draw ONE trip's packing list into `doc`, starting on its current page. A
  *  whole day's print calls this once per lorry, each on a fresh page. */
 export async function renderPackingListInto(
@@ -714,7 +698,6 @@ export async function renderPackingListInto(
   if (y + PART_B_MIN_ROOM > TABLE_BOTTOM) { doc.addPage(); y = CONT_TOP_A; } else { y += 3; }
   y = drawPartHeading(doc, y, 'PART B · LOAD BY CUSTOMER (LAST CUSTOMER IN FIRST)');
   y = drawPartB(doc, autoTable, y, list.stops, fabric);
-  y = drawWorkedOutNote(doc, y, list.stops.filter((s) => !s.do_missing).flatMap((s) => s.items));
 
   if (y > CLOSING_TOP) doc.addPage();
 
@@ -907,7 +890,6 @@ export async function renderPackingRegionInto(
   y = drawPartHeading(doc, y, 'PICK BY CATEGORY');
   y = drawPartA(doc, autoTable, y, buildPickSections(regionStops(region), (it) => variantText(it, fabric)), regionLayout(region, opts.scope === 'tms'));
   y = drawCustomerKey(doc, autoTable, y, region);
-  y = drawWorkedOutNote(doc, y, region.dos.flatMap((d) => d.items));
 
   if (y > CLOSING_TOP) doc.addPage();
 

@@ -36,7 +36,7 @@ VELOCITY_CUSTOMER_ID = "23318492750001"
 AUTOCOUNT_SYNC_DISABLED = "false"
 # Stock posts in ONE database transaction (scm/lib/stock-post-tx.ts):
 #   GRN_POST_MODE: GRN post (status, recount, landed allocation, stock IN)
-#   DO_SHIP_MODE:  DO ship / confirm (status, stock OUT, rack STOCK_OUT)
+#   DO_SHIP_MODE:  DO ship / confirm (status, stock OUT, rack STOCK_OUT) and DO cancel (status, stock reversal)
 #   "atomic"   = all or nothing (the default; any other value means this too)
 #   "two-step" = the old path, each write committed on its own. Rollback switch for one release only.
 GRN_POST_MODE = "atomic"
@@ -46,8 +46,8 @@ DO_SHIP_MODE = "atomic"
 #   "shadow" = serve PostgREST, rebuild the same orders through SQL after the response
 #              and record differences in scm.delivery_board_shadow_runs
 #   "sql"    = serve from two SQL statements (falls back to PostgREST if SQL fails)
-# Flip to "shadow" first; to "sql" only once the shadow table shows no unexplained differences.
-DP_BOARD_SOURCE = "rest"
+# "sql" since 2026-12-02 (Supabase egress over quota): the rest path read ~14M rows/day. Roll back with "rest" or "shadow".
+DP_BOARD_SOURCE = "sql"
 # Receipt bank move (acc/rebank-transaction.ts):
 #   "atomic"   = each receipt's contra and new entry in ONE database transaction (the default; any other value means this too)
 #   "two-step" = the old path: the contra commits before the new entry is written. Rollback switch for one release only.
@@ -304,6 +304,8 @@ dataset = "houzs_erp_metrics"
 #   */5    → Hyperdrive keep-warm ping + durable email-outbox drain
 #   */15   → MRP stored-planning snapshot refresh, per company (option B,
 #            2026-08-19) — so the MRP page opens instantly from a fresh plan
+#            Every 15 min in office hours (Mon-Sat 08:00-20:00 MYT), hourly
+#            otherwise (schedule A, 2026-12-02, scm/lib/cron-cadence.ts)
 #   */30   → ASSR per-stage alert scan + scheduled lead-time activations
 #            + announcement overdue escalation (supervisors notified once a
 #            must-acknowledge notice is 48h old, 2026-09-06) + 3PL bills read
@@ -376,7 +378,7 @@ AUTOCOUNT_SYNC_DISABLED = "true"
 GRN_POST_MODE = "atomic"
 DO_SHIP_MODE = "atomic"
 # Delivery Planning board reads; see the prod [vars] block. Rehearse "shadow" / "sql" here first.
-DP_BOARD_SOURCE = "rest"
+DP_BOARD_SOURCE = "sql"
 # Receipt bank move; see the prod [vars] block.
 RECEIPT_REBANK_MODE = "atomic"
 # Returns in one transaction; see the prod [vars] block.

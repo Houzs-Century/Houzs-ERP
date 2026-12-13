@@ -1,7 +1,11 @@
 
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render as rtlRender, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
 import { DocumentRelationshipMapModal, type ChainNode } from './DocumentRelationshipMapModal';
+
+const render = (ui: ReactElement) => rtlRender(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 
 const sevenNodes: ChainNode[] = [
   { type: 'Customer PO', doc: 'HC10995', meta: "Customer's own doc", state: 'done' },
@@ -56,5 +60,18 @@ describe('DocumentRelationshipMapModal — the seven-node two-chain canvas', () 
     );
     expect(screen.queryByText('Purchase chain')).toBeNull();
     expect(screen.getByText('Upstream')).toBeTruthy();
+  });
+
+  it('keeps a loaner Consignment Note beside the chain, so the Sales Invoice stays in the sales row and the Purchase Invoice stays on the map', () => {
+    const loaner: ChainNode = { type: 'Loaner out', doc: 'HC-CN-2612-004', meta: 'Open', state: 'done', aside: true };
+    const eight = [...sevenNodes.slice(0, 3), loaner, ...sevenNodes.slice(3)];
+    render(<DocumentRelationshipMapModal open nodes={eight} onClose={() => {}} />);
+    const cards = [...document.querySelectorAll<HTMLElement>('button[style]')].filter((el) => el.style.position === 'absolute');
+    expect(cards).toHaveLength(7);
+    const top = (label: string) => cards.find((c) => c.textContent.includes(label))?.style.top;
+    expect(top('Sales Invoice')).toBe(top('Sales Order'));
+    expect(cards.some((c) => c.textContent.includes('Purchase Invoice'))).toBe(true);
+    expect(cards.some((c) => c.textContent.includes('HC-CN-2612-004'))).toBe(false);
+    expect(screen.getByTestId('chain-aside').textContent).toContain('HC-CN-2612-004');
   });
 });

@@ -32,3 +32,56 @@ export function minutesOnSite(drop: At & { at: string }, fixes: Fix[]): number |
   while (b < fixes.length - 1 && near[b + 1]) b++;
   return Math.round((Date.parse(fixes[b]!.recorded_at) - Date.parse(fixes[a]!.recorded_at)) / 60_000);
 }
+
+/** A fix this close to where the lorry first stopped is still the same stop (YH, 2026-12-04). */
+export const STOP_RADIUS_M = 150;
+/** No new fix for longer than this while parked = the tracker went quiet, not a drive (YH, 2026-12-04). */
+export const QUIET_GAP_MS = 10 * 60_000;
+
+type StopFix = Fix & { ignition: boolean | null; street: string | null };
+
+/** Where the lorry stayed. `approx`: the tracker went quiet there, so `end` is the next fix's time. `engineOffMin`: null when no fix there carried ignition. */
+export type LorryStop = {
+  lat: number;
+  lng: number;
+  street: string | null;
+  start: string;
+  end: string;
+  minutes: number;
+  approx: boolean;
+  engineOffMin: number | null;
+};
+
+/** A day's stops from its tracker fixes in time order: 2+ fixes in a row within STOP_RADIUS_M of the first,
+ *  or 1+ followed by a gap over QUIET_GAP_MS. Engine-off time sums the intervals that start on an ignition-off fix. PURE. */
+export function stopsFromFixes(fixes: StopFix[]): LorryStop[] {
+  const t = (k: number) => Date.parse(fixes[k]!.recorded_at);
+  const stops: LorryStop[] = [];
+  for (let i = 0; i < fixes.length;) {
+    const a = fixes[i]!;
+    let j = i;
+    while (j + 1 < fixes.length && haversineMeters(a.lat, a.lng, fixes[j + 1]!.lat, fixes[j + 1]!.lng) <= STOP_RADIUS_M) j++;
+    const quiet = j + 1 < fixes.length && t(j + 1) - t(j) > QUIET_GAP_MS;
+    if (j > i || quiet) {
+      const last = quiet ? j + 1 : j;
+      let off = 0;
+      let known = false;
+      for (let k = i; k <= j; k++) {
+        if (fixes[k]!.ignition != null) known = true;
+        if (k < last && fixes[k]!.ignition === false) off += t(k + 1) - t(k);
+      }
+      stops.push({
+        lat: a.lat,
+        lng: a.lng,
+        street: fixes.slice(i, j + 1).find((f) => f.street)?.street ?? null,
+        start: a.recorded_at,
+        end: fixes[last]!.recorded_at,
+        minutes: Math.round((t(last) - t(i)) / 60_000),
+        approx: quiet,
+        engineOffMin: known ? Math.round(off / 60_000) : null,
+      });
+    }
+    i = j + 1;
+  }
+  return stops;
+}

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   canSaveSalesReport,
+  eventPeopleEmailsSql,
   collectReport,
   isSalesReportNote,
   indexOrdersByToken,
@@ -42,11 +43,14 @@ describe("canSaveSalesReport", () => {
     expect(canSaveSalesReport({ position_name: "Finance Executive", email: "fin@houzs.com" }, null)).toBe(false);
     expect(canSaveSalesReport(null, null)).toBe(false);
   });
-  test("every Sales Director (position OR role) and every Sales Person (role) pass (owner 2026-11-09)", () => {
+  test("every Sales Director (position OR role) passes on every event; a Sales Person only where they stand", () => {
     expect(canSaveSalesReport({ position_name: "Sales Director", role_name: "Sales Director", email: "yzhe212@gmail.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Sales Director", role_name: null, email: "anothersd@houzs.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Sales Manager", role_name: "Sales Director", email: "sm@houzs.com" }, null)).toBe(true);
-    expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Person", email: "jason@houzs.com" }, null)).toBe(true);
+    expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Person", email: "jason@houzs.com" }, null)).toBe(false);
+    expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Person", email: "jason@houzs.com" }, new Set(["other@houzs.com"]))).toBe(false);
+    expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Person", email: "Jason@houzs.com" }, new Set(["jason@houzs.com"]))).toBe(true);
+    expect(canSaveSalesReport({ position_name: "Super Admin", role_name: "Super Admin", email: "VianWaiMan@gmail.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Position Preview", email: "newjoiner@houzs.com" }, null)).toBe(false);
   });
   test("Loo Wen Wei by email and the Finance Manager position pass; neither widens to Super Admin (owner 2026-11-26)", () => {
@@ -117,16 +121,24 @@ describe("collectReport", () => {
     expect(r.bills).toEqual([]);
   });
 
-  test("an attending rep or any Sales Person's paste counts; non-attendee non-Sales still rejected", () => {
+  test("a paste counts from the event's own people; a Sales Person from another event does not", () => {
     const r = collectReport([
       /* Peter — Sales Director (position) — counts via the open Sales tier (owner 2026-11-09). */
       note(1, "1. HC2001 RM100 CH", { author_email: "yzhe212@gmail.com", author_position: "Sales Director", author_role: "Sales Director" }),
       note(2, "1. HC2002 RM200 Anthony", { author_email: "anthony@houzs.com", author_position: "Sales Executive", author_role: "Sales Person" }),
-      /* A Sales Person who is NOT this event's attendee — still counts via role (owner 2026-11-09). */
       note(3, "1. HC2003 RM300 Random", { author_email: "random@houzs.com", author_position: "Sales Executive", author_role: "Sales Person" }),
       note(4, "1. HC2004 RM400 Driver", { author_email: "driver@houzs.com", author_position: "Driver", author_role: "Driver" }),
     ], "2026-10-09", new Set(["anthony@houzs.com"]));
-    expect(r.bills.map((b) => b.ref_token).sort()).toEqual(["HC2001", "HC2002", "HC2003"]);
+    expect(r.bills.map((b) => b.ref_token).sort()).toEqual(["HC2001", "HC2002"]);
+  });
+});
+
+describe("eventPeopleEmailsSql", () => {
+  test("reads the Sales Attending and the PIC, with the caller's predicate on both halves", () => {
+    const sql = eventPeopleEmailsSql("p.company_id = ?");
+    expect(sql).toContain("FROM project_sales_attendees psa");
+    expect(sql).toContain("JOIN users u ON u.id = p.pic_id");
+    expect(sql.split("p.company_id = ?").length - 1).toBe(2);
   });
 });
 

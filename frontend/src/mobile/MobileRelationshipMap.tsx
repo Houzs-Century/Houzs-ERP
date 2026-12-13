@@ -21,13 +21,14 @@
 // Chip dress mirrors ./source-chips.tsx (solidChip / mutedChip / floatingChip)
 // — keep the two in lockstep.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   useDocumentFlow,
   usePoSoCoverage,
   type FlowNodeType,
 } from "../vendor/scm/lib/flow-queries";
-import { statusLabel, humaniseStatusKey, type StatusDocType } from "../../../shared/src/vendor/scm/lib/status-pill";
+import { humaniseStatusKey } from "../../../shared/src/vendor/scm/lib/status-pill";
+import { flowCardTone } from "../vendor/scm/lib/flow-card-tone";
 import {
   buildMobileMapModel,
   CHAIN_LEGEND,
@@ -37,19 +38,13 @@ import {
   PROVENANCE_TITLE,
   type FlowNav,
   type MobileMapCard,
+  flowDocNav,
 } from "./relationship-map-model";
+import { FLOW_GROUP_OVER, layoutFlowGraph } from "../vendor/scm/lib/flow-graph-layout";
+import { EDGE_COLOR, FLOATING_COLOR, FlowGraphList, nodeFacts } from "../vendor/scm/components/FlowGraph";
+import type { FlowNode } from "../vendor/scm/lib/flow-queries";
+import { stockPathRows, type StockPathRow } from "../vendor/scm/lib/stock-path-view";
 import "./mobile.css";
-
-/* Raw db statuses read as 白話文 — same routing as the desktop modal's
-   flowStatusLabel (statusLabel for the 8 canonical types, humanised fallback
-   for payment/consignment). */
-const STATUS_DOC_TYPE: Partial<Record<FlowNodeType, StatusDocType>> = {
-  so: "so", do: "do", si: "si", po: "po", grn: "grn", pi: "pi", dr: "dr", pr: "pr",
-};
-const cardStatus = (c: MobileMapCard): string => {
-  const docType = STATUS_DOC_TYPE[c.type];
-  return docType ? statusLabel(docType, c.status) : humaniseStatusKey(c.status);
-};
 
 const chipBase: React.CSSProperties = {
   fontFamily: "monospace", fontSize: 11, fontWeight: 700, color: "var(--hz-c-primary-ink)",
@@ -61,6 +56,9 @@ const mutedChip: React.CSSProperties = {
 const floatingChip: React.CSSProperties = {
   ...mutedChip, background: "transparent", border: "1px dashed #b6c6c0",
 };
+const goodsChip: React.CSSProperties = {
+  ...mutedChip, color: "var(--hz-c-ink)", border: "1px solid #0d9488",
+};
 
 const eyebrowStyle: React.CSSProperties = {
   fontSize: 10, fontWeight: 700, letterSpacing: ".13em", textTransform: "uppercase",
@@ -70,26 +68,23 @@ const eyebrowStyle: React.CSSProperties = {
 function MapCard({ card, nav, onClose }: { card: MobileMapCard; nav?: FlowNav; onClose: () => void }) {
   const target = card.nav && nav && nav.can(card.nav) ? card.nav : null;
   const open = target ? () => { onClose(); nav!.open(target); } : undefined;
+  const tone = flowCardTone(card.type, card.isAnchor ? "anchor" : "linked");
+  const facts = nodeFacts(card);
   return (
     <div
       onClick={open}
       role={open ? "button" : undefined}
       title={card.floating ? FLOATING_TITLE : open ? "Open document" : undefined}
       style={{
-        background: card.isAnchor ? "var(--hz-dk-warning-bg, #fff7d6)" : "var(--hz-c-surface)",
-        border: card.isAnchor ? "2px solid #d4a017" : card.floating ? "1.5px dashed #b6c6c0" : "1px solid var(--hz-c-border-subtle)",
+        background: tone.background,
+        border: card.floating && !card.isAnchor ? `1.5px dashed ${FLOATING_COLOR}` : tone.border,
         borderRadius: 12, padding: "9px 12px",
         opacity: card.cancelled ? 0.55 : 1,
         cursor: open ? "pointer" : "default",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: ".3px", textTransform: "uppercase", color: "var(--hz-c-ink-soft)" }}>
-          {card.title}{card.isAnchor ? " · this document" : ""}
-        </span>
-        {card.status && (
-          <span style={{ fontSize: 10, fontWeight: 700, color: "#5c6357", flex: "none" }}>{cardStatus(card)}</span>
-        )}
+      <div data-testid="map-card-title" style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: tone.accent }}>
+        {card.title}{card.isAnchor ? " - this document" : ""}
       </div>
       <div
         className="money"
@@ -101,6 +96,7 @@ function MapCard({ card, nav, onClose }: { card: MobileMapCard; nav?: FlowNav; o
         {card.label}{card.floating ? " ~" : ""}
         {open && <span style={{ color: "var(--hz-c-primary)", fontWeight: 600, marginLeft: 6 }}>{"›"}</span>}
       </div>
+      {facts && <div data-testid="map-card-facts" style={{ fontSize: 11, color: "var(--hz-c-ink-soft)", marginTop: 2 }}>{facts}</div>}
       {card.fromLabels.length > 0 && (
         <div className="money" style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginTop: 2 }}>
           From {card.fromLabels.join(", ")}{card.partial ? " · partial" : ""}
@@ -113,8 +109,8 @@ function MapCard({ card, nav, onClose }: { card: MobileMapCard; nav?: FlowNav; o
 function ChainConnector() {
   return (
     <div aria-hidden title={CHAIN_LEGEND} style={{ display: "flex", flexDirection: "column", alignItems: "center", width: 24, marginLeft: 14 }}>
-      <div style={{ width: 2, height: 12, background: "#b3b8ac" }} />
-      <div style={{ color: "#b3b8ac", fontSize: 9, lineHeight: 1, marginTop: -1 }}>{"▼"}</div>
+      <div style={{ width: 2, height: 12, background: EDGE_COLOR.full }} />
+      <div style={{ color: EDGE_COLOR.full, fontSize: 9, lineHeight: 1, marginTop: -1 }}>{"▼"}</div>
     </div>
   );
 }
@@ -138,6 +134,43 @@ function ChainSection({ title, groups, nav, onClose }: {
   );
 }
 
+function StockPathList({ rows, nav, onClose }: { rows: StockPathRow[]; nav?: FlowNav; onClose: () => void }) {
+  if (rows.length === 0) return null;
+  return (
+    <div style={{ marginBottom: 16 }} data-testid="m-stock-path">
+      <div style={eyebrowStyle}>Stock path</div>
+      <div style={{ background: "var(--hz-c-surface)", border: "1px solid var(--hz-c-border-subtle)", borderRadius: 12, padding: "4px 12px" }}>
+        {rows.map((r) => (
+          <div key={r.key} style={{ padding: "8px 0", borderBottom: "1px solid #f0f2ee" }}>
+            <div style={{ fontSize: 10.5, color: "var(--hz-c-ink-soft)", marginBottom: 4, wordBreak: "break-word" }}>{r.itemCode} x {r.qty}</div>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+              {r.steps.map((st, i) => {
+                const target = st.mobileModule && st.id ? { kind: "module" as const, moduleKey: st.mobileModule, id: st.id } : null;
+                const open = target && nav && nav.can(target) ? () => { onClose(); nav.open(target); } : undefined;
+                return (
+                  <span key={`${st.type}-${st.label}-${i}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    {i > 0 && <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>}
+                    <span
+                      onClick={open}
+                      role={open ? "button" : undefined}
+                      title={st.title}
+                      style={{ ...(st.type === "none" ? floatingChip : chipBase), cursor: open ? "pointer" : "default" }}
+                    >
+                      {st.type === "none" ? st.label : `${st.title} ${st.label}`}
+                    </span>
+                  </span>
+                );
+              })}
+              <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>
+              <span style={goodsChip}>{r.doLabel}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
   type: FlowNodeType;
   id: string;
@@ -152,8 +185,32 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
     () => buildMobileMapModel(flowQ.data, covQ.data),
     [flowQ.data, covQ.data],
   );
+  const stockRows = useMemo(() => stockPathRows(flowQ.data?.stockPaths, type === "do" ? id : null), [flowQ.data, type, id]);
   const amendments = flowQ.data?.amendments ?? [];
   const poAmendments = flowQ.data?.poAmendments ?? [];
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [tab, setTab] = useState<"chain" | "full" | null>(null);
+  const full = useMemo(
+    () => layoutFlowGraph({ nodes: flowQ.data?.nodes ?? [], edges: flowQ.data?.edges ?? [], expanded, groupOver: FLOW_GROUP_OVER }),
+    [flowQ.data, expanded],
+  );
+  const chainCovers = model.hasContent && !(flowQ.data?.nodes ?? []).some((n) => n.type === "st" || n.type === "sa" || n.type === "opening");
+  const view = tab ?? (chainCovers ? "chain" : "full");
+  const canOpenNode = (n: FlowNode) => {
+    const target = flowDocNav(n);
+    return !!target && !!nav && nav.can(target);
+  };
+  const openNode = (n: FlowNode) => {
+    const target = flowDocNav(n);
+    if (!target || !nav) return;
+    onClose();
+    nav.open(target);
+  };
+  const tabStyle = (on: boolean): React.CSSProperties => ({
+    flex: 1, border: "1px solid var(--hz-c-border-subtle)", background: on ? "var(--hz-c-surface)" : "transparent",
+    color: on ? "var(--hz-c-ink)" : "var(--hz-c-ink-soft)", fontFamily: "inherit", fontSize: 12, fontWeight: 700,
+    padding: "7px 0", borderRadius: 999, cursor: "pointer",
+  });
 
   return (
     <div className="hz-m" style={{ position: "fixed", inset: 0, zIndex: 80, display: "flex", flexDirection: "column", background: "var(--app-bg)" }}>
@@ -175,11 +232,29 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
             <button onClick={() => flowQ.refetch()} style={{ border: "none", background: "transparent", color: "var(--red, var(--hz-c-err))", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
           </div>
         )}
-        {!flowQ.isLoading && !flowQ.isError && !model.hasContent && (
+        {!flowQ.isLoading && !flowQ.isError && (
+          <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+            <button type="button" role="tab" aria-selected={view === "chain"} style={tabStyle(view === "chain")} onClick={() => setTab("chain")}>Chain</button>
+            <button type="button" role="tab" aria-selected={view === "full"} style={tabStyle(view === "full")} onClick={() => setTab("full")}>Full map</button>
+          </div>
+        )}
+        {!flowQ.isLoading && !flowQ.isError && view === "full" && full.items.length <= 1 && (
+          <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", textAlign: "center", padding: "26px 0" }}>No other document is linked to this one yet.</div>
+        )}
+        {!flowQ.isLoading && !flowQ.isError && view === "full" && full.items.length > 1 && (
+          <FlowGraphList
+            layout={full}
+            floatingKeys={new Set()}
+            canOpen={canOpenNode}
+            onOpen={openNode}
+            onToggleGroup={(k) => setExpanded((prev) => new Set([...prev, k]))}
+          />
+        )}
+        {!flowQ.isLoading && !flowQ.isError && view === "chain" && !model.hasContent && (
           <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", textAlign: "center", padding: "26px 0" }}>No linked documents.</div>
         )}
 
-        {!flowQ.isLoading && !flowQ.isError && model.hasContent && (
+        {!flowQ.isLoading && !flowQ.isError && view === "chain" && model.hasContent && (
           <>
             <ChainSection title="Sales chain" groups={model.sales} nav={nav} onClose={onClose} />
 
@@ -189,23 +264,29 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
                 <div style={{ background: "var(--hz-c-surface)", border: "1px solid var(--hz-c-border-subtle)", borderRadius: 12, padding: "4px 12px" }}>
                   {model.pairings.map((p) => {
                     const floating = p.identity === "floating";
-                    const title = floating ? FLOATING_TITLE : PROVENANCE_TITLE;
+                    const goods = p.identity === "shipped" || p.identity === "reserved";
+                    const title = p.identity === "shipped"
+                      ? `Goods shipped on ${p.via ?? "a delivery order"} - this order has the purchase order's goods`
+                      : p.identity === "reserved"
+                        ? "Stock held for this order - the purchase order's goods are on the shelf for it"
+                        : floating ? FLOATING_TITLE : PROVENANCE_TITLE;
+                    const chip = goods ? goodsChip : floating ? floatingChip : mutedChip;
                     const soOpen = p.soNav && nav && nav.can(p.soNav)
                       ? () => { onClose(); nav.open(p.soNav!); }
                       : undefined;
                     return (
-                      <div key={`${p.identity}-${p.soDocNo}-${p.poLabel}`} style={{ padding: "8px 0", borderBottom: "1px solid #f0f2ee" }}>
+                      <div key={`${p.identity}-${p.soDocNo}-${p.poLabel}-${p.via ?? ""}`} style={{ padding: "8px 0", borderBottom: "1px solid #f0f2ee" }}>
                         <div className={floating ? "animate-pulse" : undefined} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
                           <span
                             onClick={soOpen}
                             role={soOpen ? "button" : undefined}
                             title={title}
-                            style={{ ...(floating ? floatingChip : mutedChip), cursor: soOpen ? "pointer" : "default" }}
+                            style={{ ...chip, cursor: soOpen ? "pointer" : "default" }}
                           >
                             {p.soDocNo}{floating ? " ~" : ""}
                           </span>
                           <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>
-                          <span style={floating ? floatingChip : mutedChip} title={title}>{p.poLabel}</span>
+                          <span style={chip} title={title}>{p.poLabel}</span>
                         </div>
                         <div style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginTop: 3, lineHeight: 1.4 }}>{title}</div>
                       </div>
@@ -216,6 +297,8 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
             )}
 
             <ChainSection title="Procurement chain" groups={model.purchase} nav={nav} onClose={onClose} />
+
+            <StockPathList rows={stockRows} nav={nav} onClose={onClose} />
 
             {(amendments.length > 0 || poAmendments.length > 0) && (
               <div style={{ marginBottom: 16 }}>

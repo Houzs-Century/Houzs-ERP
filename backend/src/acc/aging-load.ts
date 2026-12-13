@@ -20,8 +20,8 @@
 //       the code SOPAY posts under), named by the order.
 //   AP  the supplier is the line's party code. PI / API lines are the bills;
 //       an AP Payment's line is split by its ticks (pv_allocations, an advance
-//       applied counted from the day it was applied), a supplier credit note's
-//       by its knock-offs (from the later of the note's date and the knock-off);
+//       applied too), a supplier credit note's by its knock-offs, each from the
+//       payment's or the note's own day (aging.ts apLinePieces);
 //       a foreign purchase invoice's ticks are turned into ringgit at its rate.
 //   A line whose paper is not found is its own group — a bill if it is owed,
 //   未冲 if it is money against — never dropped.
@@ -32,7 +32,7 @@ import { toMyrSen } from '../scm/lib/fx';
 import { OPEN_PI_STATUSES, OPEN_SI_STATUSES } from '../scm/lib/open-invoice-states';
 import { customerPartyCode } from './payments';
 import { loadControlLines, type ControlLine } from './party-ledger';
-import { splitLine, type AgingEntry, type AgingParty } from './aging';
+import { apLinePieces, splitLine, type AgingEntry, type AgingParty, type ApTick } from './aging';
 import { depositPapers } from './credit-note-si';
 import { isAutoCountDepositNote } from './autocount-deposit-note';
 import { partyNameKey } from './typed-text';
@@ -52,7 +52,6 @@ export type AgingLoad =
     }
   | { ok: false; reason: string };
 
-const mytDate = (iso: unknown): string => new Date(Date.parse(String(iso)) + 8 * 3_600_000).toISOString().slice(0, 10);
 const uniq = (xs: Array<string | null | undefined>): string[] => [...new Set(xs.filter((x): x is string => !!x))];
 
 async function byValues(sb: Db, companyId: number, table: string, cols: string, col: string, values: string[]): Promise<{ ok: true; rows: Row[] } | { ok: false; reason: string }> {
@@ -300,7 +299,7 @@ export async function loadApAging(sb: Db, companyId: number, codes: readonly str
     byValues(sb, companyId, 'purchase_invoices', 'id, invoice_number, due_date, exchange_rate', 'invoice_number', docsOf('PI')),
     byValues(sb, companyId, 'ap_invoices', 'id, invoice_number, due_date', 'invoice_number', docsOf('API')),
     byValues(sb, companyId, 'payment_vouchers', 'id, pv_number, voucher_date', 'pv_number', docsOf('PV')),
-    byValues(sb, companyId, 'acc_credit_notes', 'id, note_number, note_date', 'note_number', docsOf('SCN')),
+    byValues(sb, companyId, 'acc_credit_notes', 'id, note_number', 'note_number', docsOf('SCN')),
     paginateAll<Row>((f, t) => sb.from('suppliers').select('id, code, name').eq('company_id', companyId).order('id').range(f, t)),
   ]);
   if (!pisByNo.ok) return pisByNo;
@@ -310,8 +309,8 @@ export async function loadApAging(sb: Db, companyId: number, codes: readonly str
   if (sups.error) return { ok: false, reason: `suppliers: ${sups.error.message}` };
 
   const [pvAllocs, scnAllocs] = await Promise.all([
-    byValues(sb, companyId, 'pv_allocations', 'id, pv_id, pi_id, ap_invoice_id, applied_sen, from_advance, created_at', 'pv_id', uniq(pvs.rows.map((v) => String(v.id)))),
-    byValues(sb, companyId, 'acc_credit_note_allocations', 'id, note_id, purchase_invoice_id, ap_invoice_id, applied_sen, created_at', 'note_id', uniq(scns.rows.map((n) => String(n.id)))),
+    byValues(sb, companyId, 'pv_allocations', 'id, pv_id, pi_id, ap_invoice_id, applied_sen, from_advance', 'pv_id', uniq(pvs.rows.map((v) => String(v.id)))),
+    byValues(sb, companyId, 'acc_credit_note_allocations', 'id, note_id, purchase_invoice_id, ap_invoice_id, applied_sen', 'note_id', uniq(scns.rows.map((n) => String(n.id)))),
   ]);
   if (!pvAllocs.ok) return pvAllocs;
   if (!scnAllocs.ok) return scnAllocs;
@@ -365,27 +364,24 @@ export async function loadApAging(sb: Db, companyId: number, codes: readonly str
     }
     if (l.source_type === 'PV' && pvByNo.has(doc)) {
       const v = pvByNo.get(doc)!;
-      const parts = (pvAllocs.rows as Row[]).filter((a) => String(a.pv_id) === String(v.id) && Number(a.applied_sen ?? 0) > 0)
-        .map((a) => {
-          const date = a.from_advance === true ? mytDate(a.created_at) : l.entry_date;
+      const ticks = (pvAllocs.rows as Row[]).filter((a) => String(a.pv_id) === String(v.id) && Number(a.applied_sen ?? 0) > 0)
+        .map((a): ApTick | null => {
           const t = target(a.pi_id, a.ap_invoice_id, Number(a.applied_sen));
-          return t && date <= asOf ? { group: t.group, amountSen: t.sen, date, kind: a.from_advance === true ? 'Advance applied' : 'Payment' } : null;
+          return t ? { group: t.group, amountSen: t.sen, kind: a.from_advance === true ? 'Advance applied' : 'Payment' } : null;
         })
-        .filter((p): p is { group: string; amountSen: number; date: string; kind: string } => p !== null);
-      entries.push(...splitLine({ ...base, group: `PV:${doc}`, kind: 'Payment' }, parts));
+        .filter((p): p is ApTick => p !== null);
+      entries.push(...apLinePieces({ ...base, group: `PV:${doc}`, kind: 'Payment' }, ticks));
       return;
     }
     if (l.source_type === 'SCN' && scnByNo.has(doc)) {
       const n = scnByNo.get(doc)!;
-      const parts = (scnAllocs.rows as Row[]).filter((a) => String(a.note_id) === String(n.id) && Number(a.applied_sen ?? 0) > 0)
-        .map((a) => {
-          const knocked = mytDate(a.created_at);
-          const date = n.note_date && String(n.note_date) > knocked ? String(n.note_date) : knocked;
+      const ticks = (scnAllocs.rows as Row[]).filter((a) => String(a.note_id) === String(n.id) && Number(a.applied_sen ?? 0) > 0)
+        .map((a): ApTick | null => {
           const t = target(a.purchase_invoice_id, a.ap_invoice_id, Number(a.applied_sen));
-          return t && date <= asOf ? { group: t.group, amountSen: t.sen, date, kind: 'Credit note' } : null;
+          return t ? { group: t.group, amountSen: t.sen, kind: 'Credit note' } : null;
         })
-        .filter((p): p is { group: string; amountSen: number; date: string; kind: string } => p !== null);
-      entries.push(...splitLine({ ...base, group: `SCN:${doc}`, kind: 'Credit note' }, parts));
+        .filter((p): p is ApTick => p !== null);
+      entries.push(...apLinePieces({ ...base, group: `SCN:${doc}`, kind: 'Credit note' }, ticks));
       return;
     }
     entries.push({ ...base, group: `LINE:${l.je_no}#${i}`, kind: l.source_type });

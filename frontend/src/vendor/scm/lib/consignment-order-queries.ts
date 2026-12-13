@@ -1,3 +1,4 @@
+import { pagedListKey, setColsParam } from './paged-list-key';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
@@ -18,6 +19,9 @@ export const useConsignmentOrders = (status?: string) => useQuery({
 });
 
 export type ConsignmentOrderAggregates = { revenueSen: number; outstandingSen: number; paidSen: number };
+/** The paged Consignment Orders cache key: every parameter it sends. */
+export const consignmentOrdersPagedQueryKey = (usp: URLSearchParams): string[] => pagedListKey(['consignment-order', 'list-paged'], usp);
+
 export const useConsignmentOrdersPaged = (params: {
   page: number;
   pageSize: number;
@@ -25,8 +29,9 @@ export const useConsignmentOrdersPaged = (params: {
   q?: string;
   sort?: string;
   outstanding?: boolean;
+  cols?: Record<string, string[]>;
 }) => {
-  const { page, pageSize, status, q, sort, outstanding } = params;
+  const { page, pageSize, status, q, sort, outstanding, cols } = params;
   const usp = new URLSearchParams();
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
@@ -34,8 +39,9 @@ export const useConsignmentOrdersPaged = (params: {
   if (q && q.trim()) usp.set('q', q.trim());
   if (sort) usp.set('sort', sort);
   if (outstanding) usp.set('outstanding', '1');
+  setColsParam(usp, cols);
   return useQuery<{ salesOrders: any[]; total: number; page: number; pageSize: number; aggregates?: ConsignmentOrderAggregates }>({
-    queryKey: ['consignment-order', 'list-paged', page, pageSize, status ?? '', q ?? '', sort ?? '', outstanding ? '1' : ''],
+    queryKey: consignmentOrdersPagedQueryKey(usp),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     queryFn: ({ signal }) => authedFetch<{ salesOrders: any[]; total: number; page: number; pageSize: number; aggregates?: ConsignmentOrderAggregates }>(`/consignment-orders?${usp.toString()}`, { signal }),
     placeholderData: (prev: unknown) => prev as { salesOrders: unknown[]; total: number; page: number; pageSize: number; aggregates?: ConsignmentOrderAggregates } | undefined,
@@ -211,59 +217,6 @@ export const useOverrideConsignmentLinePrice = () => {
       qc.invalidateQueries({ queryKey: ['consignment-order-detail', vars.docNo] });
     },
     onError: writeFailedAs('Price override not saved'),
-  });
-};
-
-export type ConsignmentPayment = {
-  id: string;
-  so_doc_no: string;
-  paid_at: string;
-  method: 'merchant' | 'transfer' | 'cash';
-  merchant_provider: string | null;
-  installment_months: number | null;
-  online_type: string | null;
-  approval_code: string | null;
-  amount_sen: number;
-  account_sheet: string | null;
-  collected_by: string | null;
-  collected_by_name: string | null;
-  note: string | null;
-  created_at: string;
-  created_by: string | null;
-};
-
-export const useConsignmentOrderPayments = (docNo: string | null) => useQuery({
-  queryKey: ['consignment-order', docNo, 'payments'],
-  queryFn: () => authedFetch<{ payments: ConsignmentPayment[] }>(`/consignment-orders/${docNo}/payments`).then((r) => r.payments),
-  enabled: Boolean(docNo),
-  staleTime: 2 * 60_000,
-  retry: retryUnlessClientError,
-  retryDelay: 800,
-});
-
-export const useAddConsignmentOrderPayment = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ docNo, idempotencyKey, ...body }: { docNo: string; idempotencyKey?: string } & Record<string, unknown>) =>
-      authedFetch<{ payment: ConsignmentPayment }>(`/consignment-orders/${docNo}/payments`,
-        idempotentInit(idempotencyKey, { method: 'POST', body: JSON.stringify(body) })),
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ['consignment-order', vars.docNo, 'payments'] });
-      qc.invalidateQueries({ queryKey: ['consignment-order', vars.docNo] });
-    },
-  });
-};
-
-export const useDeleteConsignmentOrderPayment = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ docNo, id }: { docNo: string; id: string }) =>
-      authedFetch<{ ok: boolean }>(`/consignment-orders/${docNo}/payments/${id}`, { method: 'DELETE' }),
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ['consignment-order', vars.docNo, 'payments'] });
-      qc.invalidateQueries({ queryKey: ['consignment-order', vars.docNo] });
-    },
-    onError: writeFailedAs('Payment not deleted'),
   });
 };
 

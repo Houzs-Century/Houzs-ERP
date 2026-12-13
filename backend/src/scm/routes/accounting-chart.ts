@@ -24,11 +24,12 @@
 // approval time.
 // ----------------------------------------------------------------------------
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { ACCOUNT_SECTIONS, defaultSectionFor, isAccountSection, sectionType } from '../lib/account-sections';
 import { PMS_ROWS, PMS_ROW_LABELS, isPmsRow } from '../lib/event-accounts';
 import { LOGISTICS_ROWS, isLogisticsRow, logisticsRowLabel, logisticsRowType } from '../lib/logistics-rows';
-import { DEPARTMENT_ROWS, departmentRowLabel, isDepartmentRow } from '../lib/department-rows';
+import { DEPARTMENT_ROWS, departmentRowLabel, isDepartmentRow, isIncomeDepartmentRow } from '../lib/department-rows';
 import {
   assertAuditWritable, auditUnavailableBody, compactChanges, fieldChange, recordEntityAudit,
   type AuditAction, type FieldChange,
@@ -100,6 +101,63 @@ const chartAuditRefusal = async (c: any, code: string | null, action: AuditActio
   return pf.ok ? null : c.json(auditUnavailableBody(), 409);
 };
 
+type ReferenceProbe = { table: string; column: string; label: string };
+
+const REFERENCE_PROBES: readonly ReferenceProbe[] = [
+  { table: 'journal_entry_lines', column: 'account_code', label: 'GL journal lines' },
+  { table: 'payment_vouchers', column: 'credit_account_code', label: 'payment vouchers (credit side)' },
+  { table: 'payment_voucher_lines', column: 'debit_account_code', label: 'payment voucher lines' },
+  { table: 'acc_vendor_memory', column: 'debit_account_code', label: 'vendor memory' },
+  { table: 'acc_company_acquirers', column: 'transit_account_code', label: 'acquirer transit link' },
+  { table: 'acc_company_acquirers', column: 'fee_account_code', label: 'acquirer fee link' },
+  { table: 'acc_company_acquirers', column: 'bank_account_code', label: 'acquirer bank link' },
+  { table: 'acc_bank_statement_config', column: 'account_code', label: 'bank statement setup' },
+  { table: 'acc_bank_statements', column: 'account_code', label: 'imported bank statements' },
+  { table: 'acc_account_roles', column: 'account_code', label: 'system role bindings' },
+];
+
+const referencesOf = async (
+  sb: SupabaseClient, code: string, probes: readonly ReferenceProbe[], companyIds: number[] | null,
+): Promise<{ used: string[] } | { failed: string }> => {
+  const used: string[] = [];
+  for (const p of probes) {
+    const q = sb.from(p.table).select(p.column).eq(p.column, code);
+    const { data, error } = await (companyIds ? q.in('company_id', companyIds) : q).limit(1);
+    if (error) return { failed: `${p.table}: ${error.message}` };
+    if (data.length > 0 && !used.includes(p.label)) used.push(p.label);
+  }
+  return { used };
+};
+
+type Refusal = { status: 409 | 500; body: Record<string, unknown> };
+
+/** 父户不记账: the posting gate refuses an account that has any sub-account row,
+ *  ticked or not (acc/engine.ts checkAccounts), so an account in use must not
+ *  BECOME a header, by a parent change or by a sub-account opened under it
+ *  (310-0061 opened under the bank account 310-0100 on 2026-12-03 stopped its
+ *  postings). With `companyIds` each company is judged alone: where the parent
+ *  already has an active sub-account it is a header already and passes. null
+ *  judges every company together, as a parent change rewrites the code in all. */
+const headerRefusal = async (sb: SupabaseClient, parent: string, companyIds: number[] | null): Promise<Refusal | null> => {
+  const kidsQ = sb.from('accounts').select('company_id').eq('parent_code', parent).eq('is_active', true);
+  const { data: kids, error: kErr } = await (companyIds ? kidsQ.in('company_id', companyIds) : kidsQ);
+  if (kErr) return { status: 500, body: { error: 'load_failed', reason: kErr.message } };
+  const headed = new Set(kids.map((k: { company_id: number }) => Number(k.company_id)));
+  const open = companyIds ? companyIds.filter((id) => !headed.has(id)) : headed.size > 0 ? [] : null;
+  if (open?.length === 0) return null;
+  const refs = await referencesOf(sb, parent, REFERENCE_PROBES, open);
+  if ('failed' in refs) return { status: 500, body: { error: 'load_failed', reason: refs.failed } };
+  if (refs.used.length === 0) return null;
+  return {
+    status: 409,
+    body: {
+      error: 'parent_has_postings',
+      message: `${parent} cannot become a header — a header account takes no postings, and it is referenced by: ${refs.used.join(', ')}.`,
+      used: refs.used,
+    },
+  };
+};
+
 type ChartAuditEntry = { code: string; companyId: number | null; action: AuditAction; changes: Array<FieldChange | null>; note?: string };
 
 const recordChartAudit = async (c: any, entries: ChartAuditEntry[]): Promise<void> => {
@@ -161,7 +219,7 @@ export const chartUnionHandler = async (c: any): Promise<Response> => {
     sections: ACCOUNT_SECTIONS,
     pmsRows: PMS_ROWS.map((row) => ({ row, label: PMS_ROW_LABELS[row] })),
     logisticsRows: LOGISTICS_ROWS.map((row) => ({ row, label: logisticsRowLabel(row), type: logisticsRowType(row) })),
-    departmentRows: DEPARTMENT_ROWS.map((row) => ({ row, label: departmentRowLabel(row) })),
+    departmentRows: DEPARTMENT_ROWS.map((row) => ({ row, label: departmentRowLabel(row), income: isIncomeDepartmentRow(row) })),
     accounts: [...byCode.values()].map(({ definedBy: _d, ...row }) => row),
   });
 };
@@ -525,6 +583,10 @@ export const chartCreateHandler = async (c: any): Promise<Response> => {
   if (header?.section && header.section !== section) {
     return c.json({ error: 'section_mismatch', message: `${parent} sits under ${header.section} — a child takes its header's section.` }, 400);
   }
+  if (parent) {
+    const refused = await headerRefusal(sb, parent, targets);
+    if (refused) return c.json(refused.body, refused.status);
+  }
 
   const money = special === 'SBK' || special === 'SCH' ? true : body.accMoney === true;
 
@@ -652,7 +714,8 @@ export const chartUpdateHandler = async (c: any): Promise<Response> => {
     patch.logistics_row = isLogisticsRow(body.logisticsRow) ? body.logisticsRow : null;
   }
   /* The Department P&L's department (owner 2026-11-19): one per account, on an
-     expense account no Logistics row claims — checked below, once the account is read. */
+     expense account no Logistics row claims, or a plain department on an income account
+     (owner 2026-12-10) — checked below, once the account is read. */
   if (body.departmentRow !== undefined) {
     if (body.departmentRow !== null && body.departmentRow !== '' && !isDepartmentRow(body.departmentRow)) {
       return c.json({ error: 'bad_department_row', message: 'departmentRow must be ga, exhibition, showroom, logistics, operation, sales, hire, an Operation row (op_<row>_<pg|kl|em>), or empty.' }, 400);
@@ -734,36 +797,8 @@ export const chartUpdateHandler = async (c: any): Promise<Response> => {
         if (upErr) return c.json({ error: 'load_failed', reason: upErr.message }, 500);
         cursor = (up as { parent_code: string | null } | null)?.parent_code ?? null;
       }
-      const { data: kids, error: kErr } = await sb.from('accounts')
-        .select('account_code').eq('parent_code', parent).eq('is_active', true).limit(1);
-      if (kErr) return c.json({ error: 'load_failed', reason: kErr.message }, 500);
-      if (((kids ?? []) as unknown[]).length === 0) {
-        const probes: Array<{ table: string; column: string; label: string }> = [
-          { table: 'journal_entry_lines', column: 'account_code', label: 'GL journal lines' },
-          { table: 'payment_vouchers', column: 'credit_account_code', label: 'payment vouchers (credit side)' },
-          { table: 'payment_voucher_lines', column: 'debit_account_code', label: 'payment voucher lines' },
-          { table: 'acc_vendor_memory', column: 'debit_account_code', label: 'vendor memory' },
-          { table: 'acc_company_acquirers', column: 'transit_account_code', label: 'acquirer transit link' },
-          { table: 'acc_company_acquirers', column: 'fee_account_code', label: 'acquirer fee link' },
-          { table: 'acc_company_acquirers', column: 'bank_account_code', label: 'acquirer bank link' },
-          { table: 'acc_bank_statement_config', column: 'account_code', label: 'bank statement setup' },
-          { table: 'acc_bank_statements', column: 'account_code', label: 'imported bank statements' },
-          { table: 'acc_account_roles', column: 'account_code', label: 'system role bindings' },
-        ];
-        const used: string[] = [];
-        for (const p of probes) {
-          const { data: hit, error: hErr } = await sb.from(p.table).select(p.column).eq(p.column, parent).limit(1);
-          if (hErr) return c.json({ error: 'load_failed', reason: `${p.table}: ${hErr.message}` }, 500);
-          if (((hit ?? []) as unknown[]).length > 0 && !used.includes(p.label)) used.push(p.label);
-        }
-        if (used.length > 0) {
-          return c.json({
-            error: 'parent_has_postings',
-            message: `${parent} cannot become a header — a header account takes no postings, and it is referenced by: ${used.join(', ')}.`,
-            used,
-          }, 409);
-        }
-      }
+      const refused = await headerRefusal(sb, parent, null);
+      if (refused) return c.json(refused.body, refused.status);
       newParent = parent;
     }
     patch.parent_code = newParent;
@@ -787,8 +822,11 @@ export const chartUpdateHandler = async (c: any): Promise<Response> => {
   }
   if (isDepartmentRow(patch.department_row)) {
     const type = String((patch.account_type as string | undefined) ?? was?.account_type ?? '').toUpperCase();
-    if (type !== 'EXPENSE') {
-      return c.json({ error: 'bad_department_row', message: `${code} is ${type || 'not an expense account'} — a department reads expense accounts.` }, 400);
+    if (type === 'INCOME' && !isIncomeDepartmentRow(patch.department_row)) {
+      return c.json({ error: 'bad_department_row', message: `${code} is an income account — give it a department (G&A, Exhibition, Showroom, Logistics, Operation or Sales), not ${departmentRowLabel(patch.department_row)}.` }, 400);
+    }
+    if (type !== 'EXPENSE' && type !== 'INCOME') {
+      return c.json({ error: 'bad_department_row', message: `${code} is ${type || 'neither an expense nor an income account'} — a department reads expense and income accounts.` }, 400);
     }
   }
 
@@ -879,30 +917,16 @@ export const chartDeleteHandler = async (c: any): Promise<Response> => {
   if (!code) return c.json({ error: 'code_required' }, 400);
   const sb = c.get('supabase');
 
-  const used: string[] = [];
-  const probes: Array<{ table: string; column: string; label: string }> = [
-    { table: 'journal_entry_lines', column: 'account_code', label: 'GL journal lines' },
-    { table: 'payment_vouchers', column: 'credit_account_code', label: 'payment vouchers (credit side)' },
-    { table: 'payment_voucher_lines', column: 'debit_account_code', label: 'payment voucher lines' },
-    { table: 'acc_vendor_memory', column: 'debit_account_code', label: 'vendor memory' },
-    { table: 'acc_company_acquirers', column: 'transit_account_code', label: 'acquirer transit link' },
-    { table: 'acc_company_acquirers', column: 'fee_account_code', label: 'acquirer fee link' },
-    { table: 'acc_company_acquirers', column: 'bank_account_code', label: 'acquirer bank link' },
-    { table: 'acc_bank_statement_config', column: 'account_code', label: 'bank statement setup' },
-    { table: 'acc_bank_statements', column: 'account_code', label: 'imported bank statements' },
-    { table: 'acc_account_roles', column: 'account_code', label: 'system role bindings' },
+  const refs = await referencesOf(sb, code, [
+    ...REFERENCE_PROBES,
     { table: 'accounts', column: 'parent_code', label: 'sub-accounts under it' },
-  ];
-  for (const p of probes) {
-    const { data, error } = await sb.from(p.table).select(p.column).eq(p.column, code).limit(1);
-    if (error) return c.json({ error: 'load_failed', reason: `${p.table}: ${error.message}` }, 500);
-    if (((data ?? []) as unknown[]).length > 0 && !used.includes(p.label)) used.push(p.label);
-  }
-  if (used.length > 0) {
+  ], null);
+  if ('failed' in refs) return c.json({ error: 'load_failed', reason: refs.failed }, 500);
+  if (refs.used.length > 0) {
     return c.json({
       error: 'account_in_use',
-      message: `${code} cannot be deleted — it is referenced by: ${used.join(', ')}. Untick it instead to hide it.`,
-      used,
+      message: `${code} cannot be deleted — it is referenced by: ${refs.used.join(', ')}. Untick it instead to hide it.`,
+      used: refs.used,
     }, 409);
   }
 

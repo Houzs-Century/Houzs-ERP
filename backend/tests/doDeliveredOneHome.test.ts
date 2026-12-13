@@ -60,17 +60,8 @@ const HAND_TYPED = [
   /!==\s*'DRAFT'\s*&&\s*[^\n]*!==\s*'CANCELLED'/,
 ];
 
-/* The ONE file allowed to keep the pair, and WHY — read this before "fixing"
-   it. `routes/delivery-planning.ts` asks which DO is the LIVE one for an order
-   so a board write lands somewhere; it does not ask whether that DO shipped. A
-   LOADED delivery IS live (it is on the lorry), so routing the write past it
-   would send the update to an older DO or to none at all.
-
-   The reason lives HERE rather than in a comment at the two sites because that
-   file is already over its file-size ceiling, and a ceiling may only fall. This
-   is also where the next person meets the question: this test is what will
-   point at that file. */
-const ALLOWED = new Set(['routes/delivery-planning.ts']);
+/* No file is exempt: delivery-planning.ts dropped the pair when a draft DO joined the board (owner 2026-12-08). */
+const ALLOWED = new Set<string>();
 
 describe('"has this delivery counted?" has one home', () => {
   test('the matchers still match something — a dead regex must not read as a pass', () => {
@@ -104,12 +95,10 @@ describe('"has this delivery counted?" has one home', () => {
     expect(offenders).toEqual([]);
   });
 
-  test('the one allowed file still exists, and still holds what is exempted', () => {
-    // An exemption for a file that has moved is an exemption for nothing, and
-    // it would read as a pass. If this file is renamed or its two sites are
-    // cleaned up, this fails and the ALLOWED entry has to be revisited.
+  test('delivery-planning.ts no longer needs its exemption (a draft DO is on the board, owner 2026-12-08)', () => {
     const src = readFileSync(join(SCM, 'routes', 'delivery-planning.ts'), 'utf8');
-    expect(HAND_TYPED.some((re) => re.test(src))).toBe(true);
+    expect(HAND_TYPED.some((re) => re.test(src))).toBe(false);
+    expect(ALLOWED.size).toBe(0);
   });
 });
 

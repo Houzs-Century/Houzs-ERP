@@ -1,5 +1,6 @@
 
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { authedFetch, API_URL, humanApiError } from './authed-fetch';
 import { todayMY } from '../../../../../shared/src/vendor/shared/format';
 import { readAuthToken } from '../../../lib/authToken';
@@ -12,6 +13,7 @@ import {
   requestIdFromResponse,
 } from '../../../lib/requestCorrelation';
 import { writeFailed } from './mutation-error';
+import { LOAD_ONCE } from './lorry-road-track';
 
 export const LORRY_TYPES = [
   'LORRY_10FT', 'LORRY_14FT', 'LORRY_17FT', 'LORRY_21FT', 'VAN', 'OUTSOURCE', 'OTHER',
@@ -320,21 +322,41 @@ export function useLorryPositions(enabled: boolean) {
   });
 }
 
+/** Lorry ids whose tracker last reported the engine off; a lorry with no tracker is never in it. PURE. */
+export function engineOffIds(positions: ReadonlyArray<Pick<LorryPosition, 'lorry_id' | 'ignition'>>): Set<string> {
+  return new Set(positions.filter((p) => p.ignition === false).map((p) => p.lorry_id));
+}
+
+/** The engine-off set for lorry cards, from the latest positions (shared query, polled every minute). */
+export function useEngineOffIds(): Set<string> {
+  const positions = useLorryPositions(true);
+  return useMemo(() => engineOffIds(positions.data ?? []), [positions.data]);
+}
+
 export type LorryTrack = {
   date: string;
   km: number;
-  fixes: Array<{ lat: number; lng: number; recorded_at: string; speed_kmh: number | null; street: string | null }>;
+  fixes: Array<{ lat: number; lng: number; recorded_at: string; speed_kmh: number | null; street: string | null; ignition: boolean | null }>;
   drops: Array<{ kind: 'do' | 'job'; ref: string; label: string; lat: number | null; lng: number | null; at: string; stopId: string | null }>;
   dropsError: string | null;
 };
 
+const lorryTrackQuery = (lorryId: string, date: string) => ({
+  queryKey: ['lorries', 'track', lorryId, date],
+  queryFn: () => authedFetch<LorryTrack>(`/lorries/${encodeURIComponent(lorryId)}/track?date=${date}`),
+  enabled: !!lorryId,
+});
+
 export function useLorryTrack(lorryId: string, date: string) {
-  return useQuery({
-    queryKey: ['lorries', 'track', lorryId, date],
-    queryFn: () => authedFetch<LorryTrack>(`/lorries/${encodeURIComponent(lorryId)}/track?date=${date}`),
-    enabled: !!lorryId,
-    refetchInterval: date === todayMY() ? 5 * 60_000 : (false as const),
-  });
+  return useQuery({ ...lorryTrackQuery(lorryId, date), refetchInterval: date === todayMY() ? 5 * 60_000 : (false as const) });
+}
+
+export function lorryTrackOnceQuery(lorryId: string, date: string) {
+  return { ...lorryTrackQuery(lorryId, date), ...LOAD_ONCE };
+}
+
+export function useLorryTrackOnce(lorryId: string, date: string) {
+  return useQuery(lorryTrackOnceQuery(lorryId, date));
 }
 
 /** Km per lorry per Malaysia day (GET /lorries/km-daily); null = no fixes that day. odoKm: by the iTrack odometer, null = no readings. */

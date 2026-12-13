@@ -106,4 +106,36 @@ describe('uploading', () => {
     expect(await screen.findByText(/it is not a Maybank statement/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
   });
+
+  /* Owner 2026-12-10: the bank's month-end PDF after its CSV export adds only what the export lacked. */
+  test('a file whose days the other kind covers lists what it would add, and only the second press adds it', async () => {
+    const offer = JSON.stringify({
+      error: 'mixed_sources', message: 'aug.csv already covers these days from a CSV export.',
+      fill: {
+        kind: 'PDF', files: ['aug.csv'], movements: 24, alreadyIn: 23, onlyOnOther: [],
+        add: [{ bookedOn: '2026-08-31', amountSen: 500000, description: 'CR/CARD SALES MN 32410011 D' }],
+      },
+    });
+    state.upload.mockReset()
+      .mockImplementationOnce((_body: unknown, opts: { onError: (e: unknown) => void }) => opts.onError(Object.assign(new Error('refused'), { status: 409, body: offer })))
+      .mockImplementationOnce((_body: unknown, opts: { onSuccess: (r: unknown) => void }) => opts.onSuccess({
+        ok: true, statementId: 9, lines: 24, joinedPairs: 0, skippedLines: 0, alreadyRecorded: 23, autoMatched: 0, contraPairs: 0,
+        periodFrom: '2026-08-01', periodTo: '2026-08-31', inSen: 0, outSen: 0, openingBalanceSen: 100000, closingBalanceSen: 600000, kinds: {},
+      }));
+    render(<BankUploadDrawer account="310-0010" onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Bank statement file'), { target: { files: [new File(['%PDF'], 'mbb-2026-08-31.pdf', { type: 'application/pdf' })] } });
+    const go = screen.getByRole('button', { name: /Upload & match/ }) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false));
+    fireEvent.click(go);
+    expect(await screen.findByText(/already covers these days from a CSV export/)).toBeTruthy();
+    expect(screen.getByText(/23 of this file's 24 movements are in already/)).toBeTruthy();
+    expect(screen.getByText('2026/08/31 · RM 5,000.00 · CR/CARD SALES MN 32410011 D')).toBeTruthy();
+    expect(state.upload.mock.calls[0]![0]).not.toHaveProperty('fill');
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 movement' }));
+    expect(state.upload.mock.calls[1]![0]).toMatchObject({ fileName: 'mbb-2026-08-31.pdf', format: 'PDF', fill: true });
+    expect(await screen.findByText('already recorded')).toBeTruthy();
+    expect(screen.queryByText(/already covers these days/)).toBeNull();
+  });
 });

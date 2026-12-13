@@ -81,6 +81,13 @@ describe("the project table", () => {
       .toEqual({ title: "Odd one", detail: "" });
   });
 
+  it("a Showroom project's month row: its name and the month, then place, state and the month's days (owner 2026-12-09)", () => {
+    expect(projectLines({
+      name: "Showroom One", brand: "BRAND", organizer: null, venue: "Showroom One", state: "Selangor",
+      startDate: "2026-07-01", endDate: "2026-07-31", month: "2026-07",
+    })).toEqual({ title: "Showroom One · 07/2026", detail: "Showroom One · Selangor · 07/01 - 07/31" });
+  });
+
   it("amounts without RM, a dash for nothing", () => {
     expect(tableAmount(0)).toBe("–");
     expect(tableAmount(0.001)).toBe("–");

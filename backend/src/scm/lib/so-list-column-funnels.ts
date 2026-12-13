@@ -22,7 +22,7 @@
 //   - salesperson    the book's agent spelling (AGENT_MAP), the raw agent text,
 //                    or the salesperson's / agent uuid's staff name.
 //   - venue          the book's venue spelling (VENUE_MAP) or the raw venue.
-//   - reference      ref, else customer_so_no.
+//   - reference      customer_so_no, else ref.
 //   - sales_location the primary line's warehouse label, else sales_location:
 //                    any line at a warehouse with that label, or the text.
 //
@@ -45,6 +45,10 @@ import { SO_FINANCE_KEYS } from './finance-keys';
 import { AC_DEBTOR_CODE } from '../../services/autocount-writeback';
 import { AGENT_MAP, VENUE_MAP } from '../../services/autocount-master-maps';
 import { soFunnelRowsSql, type SqlEnv } from './so-funnel-values-sql';
+import { stateOrTerms } from './state-filter';
+import { myStateLabel } from './canonical-state';
+import { dateRangeOr, docFilters, isConditionToken, parseListCondition, textContainsOr, type ListCondition } from './list-column-conditions';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 /** The blank-cell key the grid uses (dataTableRows.filterKeyOf). */
 export const BLANK = '—';
@@ -53,6 +57,7 @@ type Spec =
   | { kind: 'text'; col: string }
   | { kind: 'date'; col: string }
   | { kind: 'number'; col: string; zeroIsNull: boolean }
+  | { kind: 'state'; col: string }
   | { kind: 'doc_no' | 'debtor_code' | 'salesperson' | 'venue' | 'reference' | 'sales_location' };
 
 const money = (col: string): Spec => ({ kind: 'number', col, zeroIsNull: true });
@@ -75,7 +80,7 @@ export const SO_COLUMN_FUNNELS: Record<string, Spec> = {
   address2: { kind: 'text', col: 'address2' },
   city: { kind: 'text', col: 'city' },
   postcode: { kind: 'text', col: 'postcode' },
-  customer_state: { kind: 'text', col: 'customer_state' },
+  customer_state: { kind: 'state', col: 'customer_state' },
   paid: money('paid_total_sen'),
   balance: { kind: 'number', col: 'balance_sen_live', zeroIsNull: false },
   venue: { kind: 'venue' },
@@ -93,8 +98,8 @@ const FINANCE = new Set<string>(SO_FINANCE_KEYS);
 export type SoColumnFunnels = Record<string, string[]>;
 
 /** The `cols` param. Unknown keys, a finance column for a non-finance caller,
- *  and the grid's condition tokens (date range / number range, which start with
- *  \u0001 and stay page-local) are dropped. Malformed reads as no filter. */
+ *  and a grid condition token the server does not take (list-column-conditions.ts;
+ *  it stays page-local in the grid) are dropped. Malformed reads as no filter. */
 export function readSoColumnFunnels(raw: string | undefined, canFinance: boolean): SoColumnFunnels | null {
   if (raw === undefined || raw === '') return null;
   let parsed: unknown;
@@ -104,7 +109,7 @@ export function readSoColumnFunnels(raw: string | undefined, canFinance: boolean
   for (const [key, vals] of Object.entries(parsed as Record<string, unknown>)) {
     if (!(key in SO_COLUMN_FUNNELS) || (FINANCE.has(key) && !canFinance) || !Array.isArray(vals)) continue;
     const kept = [...new Set(vals
-      .filter((v): v is string => typeof v === 'string' && !v.startsWith('\u0001'))
+      .filter((v): v is string => typeof v === 'string' && (!isConditionToken(v) || parseListCondition(v) !== null))
       .map((v) => (v === '' ? BLANK : v)))];
     if (kept.length > 0) out[key] = kept;
   }
@@ -136,12 +141,23 @@ export async function resolveSoColumnFunnels(sb: Sb, c: CompanyScopeCtx, funnels
   for (const [key, vals] of Object.entries(funnels)) {
     const spec = SO_COLUMN_FUNNELS[key] as Spec | undefined;
     if (!spec) continue;
-    const blank = vals.includes(BLANK);
-    const plain = vals.filter((v) => v !== BLANK);
+    for (const cond of vals.map(parseListCondition).filter((x): x is ListCondition => x !== null)) {
+      const or = await conditionOr(sb, c, spec, cond);
+      if (or !== null && typeof or !== 'string') return or;
+      if (or) ors.push(or);
+    }
+    const values = vals.filter((v) => !isConditionToken(v));
+    if (values.length === 0) continue;
+    const blank = values.includes(BLANK);
+    const plain = values.filter((v) => v !== BLANK);
     const terms: string[] = [];
     switch (spec.kind) {
       case 'text':
         if (plain.length) terms.push(inList(spec.col, plain));
+        if (blank) terms.push(...blankText(spec.col));
+        break;
+      case 'state':
+        for (const v of plain) terms.push(...stateOrTerms(spec.col, v, 'is'));
         if (blank) terms.push(...blankText(spec.col));
         break;
       case 'date': {
@@ -209,6 +225,32 @@ export async function resolveSoColumnFunnels(sb: Sb, c: CompanyScopeCtx, funnels
   return { ok: true, ors };
 }
 
+async function acDocNos(sb: Sb, c: CompanyScopeCtx, filters: ReadonlyArray<readonly [string, string]>): Promise<string[] | ColumnFunnelRead> {
+  let q = sb.from('mfg_sales_orders').select('doc_no');
+  for (const [op, value] of filters) q = q.filter('linked_ac_docno', op, value);
+  const { data, error } = await scopeToCompany(q.limit(1000), c);
+  if (error) return fail(`doc no condition: ${(error as { message: string }).message}`);
+  return ((data ?? []) as Array<{ doc_no: string }>).map((r) => r.doc_no);
+}
+
+async function conditionOr(sb: Sb, c: CompanyScopeCtx, spec: Spec, cond: ListCondition): Promise<string | null | ColumnFunnelRead> {
+  const docCol = spec.kind === 'doc_no' ? 'doc_no' : spec.kind === 'text' ? spec.col : null;
+  if ((cond.kind === 'docFind' || cond.kind === 'docRange') && docCol) {
+    const view = docFilters(cond);
+    if (!view) return null;
+    const terms = [view.length === 1 ? `${docCol}.${view[0]![0]}.${quote(view[0]![1])}` : `and(${view.map(([op, v]) => `${docCol}.${op}.${quote(v)}`).join(',')})`];
+    if (spec.kind === 'doc_no') {
+      const erp = await acDocNos(sb, c, view);
+      if (!Array.isArray(erp)) return erp;
+      if (erp.length) terms.push(inList('doc_no', erp));
+    }
+    return terms.join(',');
+  }
+  if (cond.kind === 'dateRange' && spec.kind === 'date') return dateRangeOr(spec.col, cond.from, cond.to);
+  if (cond.kind === 'textContains' && spec.kind === 'text') return textContainsOr(spec.col, cond.q);
+  return null;
+}
+
 function fail(reason: string): ColumnFunnelRead {
   return { ok: false, status: 500, body: { error: 'load_failed', reason } };
 }
@@ -236,6 +278,7 @@ function cellOf(key: string, r: ValueRow, ctx: { acDocNo: string | null; staffNa
     ctx.acDocNo, ctx.staffName(r.salesperson_id));
   switch (spec.kind) {
     case 'text': case 'date': return str(r[spec.col]);
+    case 'state': return myStateLabel(orNull(r[spec.col]));
     case 'number': {
       if (key === 'balance') return str(r.balance_sen_live ?? r.balance_sen);
       if (key === 'paid') return str(r.paid_total_sen ?? r.paid_sen ?? 0);
@@ -248,7 +291,7 @@ function cellOf(key: string, r: ValueRow, ctx: { acDocNo: string | null; staffNa
       const agent = trimmedOrNull(r.agent);
       return str(book().ac_agent ?? (agent && UUID_RE.test(agent) ? ctx.staffName(agent) : agent));
     }
-    case 'reference': return trimmedOrNull(r.ref) ?? trimmedOrNull(r.customer_so_no) ?? '';
+    case 'reference': return salesOrderRefOf({ ref: r.ref, customer_so_no: r.customer_so_no });
     case 'sales_location': return str(trimmedOrNull(r.sales_location));
   }
 }

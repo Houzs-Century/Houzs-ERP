@@ -2,7 +2,7 @@
 export interface Holiday {
   date: string;
   name: string;
-  kind?: "federal" | "observed";
+  kind?: "federal" | "state" | "observed";
 }
 
 const MY_FEDERAL_HOLIDAYS: Holiday[] = [
@@ -21,6 +21,7 @@ const MY_FEDERAL_HOLIDAYS: Holiday[] = [
   { date: "2024-09-16", name: "Malaysia Day" },
   { date: "2024-09-16", name: "Prophet Muhammad's Birthday" },
   { date: "2024-10-31", name: "Deepavali" },
+  { date: "2024-12-11", name: "Sultan of Selangor's Birthday", kind: "state" },
   { date: "2024-12-25", name: "Christmas Day" },
 
   { date: "2025-01-01", name: "New Year's Day" },
@@ -37,6 +38,7 @@ const MY_FEDERAL_HOLIDAYS: Holiday[] = [
   { date: "2025-09-05", name: "Prophet Muhammad's Birthday" },
   { date: "2025-09-16", name: "Malaysia Day" },
   { date: "2025-10-20", name: "Deepavali" },
+  { date: "2025-12-11", name: "Sultan of Selangor's Birthday", kind: "state" },
   { date: "2025-12-25", name: "Christmas Day" },
 
   { date: "2026-01-01", name: "New Year's Day" },
@@ -53,6 +55,7 @@ const MY_FEDERAL_HOLIDAYS: Holiday[] = [
   { date: "2026-08-31", name: "National Day (Merdeka)" },
   { date: "2026-09-16", name: "Malaysia Day" },
   { date: "2026-11-08", name: "Deepavali" },
+  { date: "2026-12-11", name: "Sultan of Selangor's Birthday", kind: "state" },
   { date: "2026-12-25", name: "Christmas Day" },
 
   { date: "2027-01-01", name: "New Year's Day" },
@@ -63,12 +66,13 @@ const MY_FEDERAL_HOLIDAYS: Holiday[] = [
   { date: "2027-05-01", name: "Labour Day" },
   { date: "2027-05-17", name: "Hari Raya Aidiladha" },
   { date: "2027-05-20", name: "Wesak Day" },
-  { date: "2027-06-05", name: "Agong's Birthday" },
+  { date: "2027-06-07", name: "Agong's Birthday" },
   { date: "2027-06-06", name: "Awal Muharram" },
   { date: "2027-08-15", name: "Prophet Muhammad's Birthday" },
   { date: "2027-08-31", name: "National Day (Merdeka)" },
   { date: "2027-09-16", name: "Malaysia Day" },
   { date: "2027-10-28", name: "Deepavali" },
+  { date: "2027-12-11", name: "Sultan of Selangor's Birthday", kind: "state" },
   { date: "2027-12-25", name: "Christmas Day" },
 ];
 

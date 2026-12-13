@@ -1,7 +1,8 @@
 /* company-scope-file: this module WRITES NOTHING. Every read carries the
    caller's company predicate (scopeToCompanyIdOrOpen) except the lot
    consumptions, which are keyed by movement ids this module just read under
-   that predicate. Its answer is a refusal or null. */
+   that predicate. Its answer is a refusal or null. The own-lot read is keyed
+   by those movement ids and carries the company predicate too. */
 import { scopeToCompanyIdOrOpen } from './companyScope';
 import { pgrestIn } from './pgrest-in-list';
 
@@ -74,6 +75,31 @@ export function shortBuckets(needs: ReadonlyArray<ReverseNeed>, lots: ReadonlyAr
   return out;
 }
 
+export type OwnLot = OpenLot & { movement_id: string };
+
+/**
+ * The buckets whose OWN lots cannot cover the cancel. A cancel takes its units
+ * out of exactly the lots this document created (FIFO trigger 20261201T2100),
+ * so another receipt's lot of the same item or batch does not count. A bucket
+ * where the document created no lot at all (an addition that refilled earlier
+ * lots, or history from before lots were linked) is left to shortBuckets.
+ */
+export function shortOwnLots(needs: ReadonlyArray<ReverseNeed>, ownLots: ReadonlyArray<OwnLot>): ReverseShort[] {
+  const have = new Map<string, number>();
+  for (const l of ownLots) {
+    const k = `${key(l)}::${l.batch_no ?? ''}`;
+    have.set(k, (have.get(k) ?? 0) + Math.max(0, Number(l.qty_remaining) || 0));
+  }
+  const out: ReverseShort[] = [];
+  for (const n of needs) {
+    const k = `${key(n)}::${n.batch_no ?? ''}`;
+    if (!have.has(k)) continue;
+    const h = have.get(k) ?? 0;
+    if (h < n.need) out.push({ ...n, have: h });
+  }
+  return out;
+}
+
 /** The plain-English refusal: where the goods were, which documents took them, what to do. */
 export function goodsAlreadyMovedMessage(s: ReverseShort, warehouse: string, takenBy: ReadonlyArray<string>, docNo: string): string {
   const what = `${s.item_code}${s.batch_no ? ` (batch ${s.batch_no})` : ''}: ${Math.max(0, s.have)} of ${s.need} still there`;
@@ -98,7 +124,7 @@ export async function reverseWouldGoNegative(
   sb: Db, args: { sourceDocTypes: ReadonlyArray<string>; docId: string; docNo: string; companyId: number | null },
 ): Promise<ReverseRefusal | null> {
   const { data: movs, error: movErr } = await scopeToCompanyIdOrOpen(sb.from('inventory_movements')
-    .select('movement_type, warehouse_id, item_code, variant_key, batch_no, qty, created_at')
+    .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, qty, created_at, reverses_movement_id')
     .eq('source_doc_id', args.docId).in('source_doc_type', [...args.sourceDocTypes]), args.companyId);
   if (movErr) return unreadable('the stock this document booked', movErr.message);
   const needs = netInBuckets((movs ?? []) as DocMovement[]);
@@ -110,7 +136,17 @@ export async function reverseWouldGoNegative(
     .select('warehouse_id, item_code, variant_key, batch_no, qty_remaining')
     .in('warehouse_id', warehouses).gt('qty_remaining', 0), args.companyId), 'item_code', items);
   if (lotErr) return unreadable('the stock on hand', lotErr.message);
-  const short = shortBuckets(needs, (lots ?? []) as OpenLot[]);
+  const additionIds = ((movs ?? []) as Array<DocMovement & { id?: string; reverses_movement_id?: string | null }>)
+    .filter((m) => m.id && !m.reverses_movement_id && Number(m.qty) > 0 && (m.movement_type === 'IN' || m.movement_type === 'ADJUSTMENT'))
+    .map((m) => m.id as string);
+  let ownLots: OwnLot[] = [];
+  if (additionIds.length > 0) {
+    const { data: own, error: ownErr } = await pgrestIn(scopeToCompanyIdOrOpen(sb.from('inventory_lots')
+      .select('movement_id, warehouse_id, item_code, variant_key, batch_no, qty_remaining'), args.companyId), 'movement_id', additionIds);
+    if (ownErr) return unreadable('the lots this document created', ownErr.message);
+    ownLots = (own ?? []) as OwnLot[];
+  }
+  const short = [...shortOwnLots(needs, ownLots), ...shortBuckets(needs, (lots ?? []) as OpenLot[])];
   const first = short.at(0);
   if (!first) return null;
 

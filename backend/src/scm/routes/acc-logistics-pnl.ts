@@ -63,12 +63,14 @@ export const logisticsPnlHandler = async (c: any): Promise<Response> => {
   const from = dateOrNull(c.req.query('from')) ?? monthStart(today);
   const to = dateOrNull(c.req.query('to')) ?? monthEnd(today);
   if (from > to) return c.json({ error: 'bad_range', message: 'The From date is after the To date.' }, 400);
-  const r = await loadLogisticsPnl(c, co.companyId, from, to);
+  const r = await loadLogisticsPnl(c, co.companyId, from, to, true);
   return r.ok ? c.json(r.body) : r.res;
 };
 
 /** The Logistics P&L for [from, to] and the Other Debtor bill lines it read — the
-    route's reply, and what the Department P&L's Operation view builds on. */
+    route's reply, and what the Department P&L's Operation sheet and in-house trips build on.
+    `spread`: upkeep and road tax over their months (this report), else in the month booked (the
+    Department P&L, owner 2026-12-03: as the books take them). */
 export type LogisticsPnlLoad = { ok: true; body: LogisticsPnlBody; billLines: BillLine[] } | { ok: false; res: Response };
 export type LogisticsPnlBody = ReturnType<typeof buildLogisticsPnl> & {
   tripsProblem: string | null; fairsProblem: string | null; perMonth: LogisticsPnlMonth[];
@@ -80,7 +82,7 @@ export type LogisticsPnlMonth = {
   cost: ReturnType<typeof buildMonthCost>; costTotalSen: number; fairs: FairBlock[]; noFair: { lines: number; sen: number };
 };
 
-export async function loadLogisticsPnl(c: any, companyId: number, from: string, to: string): Promise<LogisticsPnlLoad> {
+export async function loadLogisticsPnl(c: any, companyId: number, from: string, to: string, spread: boolean): Promise<LogisticsPnlLoad> {
   const no = (res: Response) => ({ ok: false as const, res });
   const sb = c.get('supabase');
   const wholeFrom = monthStart(from);
@@ -111,7 +113,7 @@ export async function loadLogisticsPnl(c: any, companyId: number, from: string, 
   if (rateRes.error) return no(fail(c, 'area rates', rateRes.error.message));
   const rates = new Map(((rateRes.data ?? []) as Row[]).map((r) => [String(r.area), r.rate_sen == null ? null : Number(r.rate_sen)] as const));
 
-  const spreadFrom = `${addMonths(monthOf(wholeFrom), -(MAX_SPREAD - 1))}-01`;
+  const spreadFrom = spread ? `${addMonths(monthOf(wholeFrom), -(MAX_SPREAD - 1))}-01` : wholeFrom;
   const legsRes = await chunkIn<Row>(accounts.all, (b, lo, hi) => sb.from('v_gl_entries')
     .select('line_id, account_code, account_name, entry_date, debit_sen, credit_sen, posted, reversed, reversed_by_je, opening, notes, je_no, source_type, source_doc_no, party_name')
     .eq('company_id', companyId).in('account_code', b).gte('entry_date', spreadFrom).lte('entry_date', wholeTo)
@@ -235,7 +237,7 @@ export async function loadLogisticsPnl(c: any, companyId: number, from: string, 
       fairIncomeBp: setup.fairIncomeBp,
       income: incomeLines(billLines, ms, accounts.income),
       trips: trips.filter((x) => x.day >= f && x.day <= t),
-      legs, accounts, spreadMonths,
+      legs, accounts, spreadMonths, spread,
       ownTrips: ownTripsIn(read.dos.filter((d) => d.day >= f && d.day <= t)),
     });
   };

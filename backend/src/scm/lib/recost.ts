@@ -1,6 +1,7 @@
 
 import { computeVariantKey } from '../shared';
-import { restampDoActualCost } from '../routes/delivery-orders-mfg';
+import { repriceLotsAndRestamp, type RepriceLot } from './lot-reprice';
+import { recostConsignmentForPi } from './consignment-recost';
 import { toMyrSen } from './fx';
 import { timed } from '../../lib/step-timing';
 
@@ -242,97 +243,13 @@ async function recostFromGrnInner(sb: Parameters<typeof recostFromGrn>[0], grnId
       .eq('source_doc_type', 'GRN').eq('source_doc_id', grnId);
     if (!lots || lots.length === 0) return;
 
-    type ConsCand = { id: string; qty_consumed: number | null; movement_id: string | null; newCost: number };
-    const consCandidates: ConsCand[] = [];
-    for (const lot of lots as Array<{ id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_received: number | null; movement_id: string | null; unit_cost_sen: number | null }>) {
+    await repriceLotsAndRestamp(sb, lots as RepriceLot[], (lot) => {
       const vkey = lot.variant_key ?? '';
-      const newCost = resolve(
+      return resolve(
         byLotKey.get(`${lot.item_code}::${vkey}::${lot.batch_no ?? ''}`)
           ?? byCoarse.get(`${lot.item_code}::${vkey}`),
       );
-      if (newCost === null) continue;
-      if (Number(lot.unit_cost_sen ?? 0) === newCost) continue;
-
-      await sb.from('inventory_lots').update({ unit_cost_sen: newCost }).eq('id', lot.id);
-      if (lot.movement_id) {
-        await sb.from('inventory_movements').update({
-          unit_cost_sen: newCost,
-          total_cost_sen: Number(lot.qty_received ?? 0) * newCost,
-        }).eq('id', lot.movement_id);
-      }
-      const { data: cons } = await sb.from('inventory_lot_consumptions')
-        .select('id, qty_consumed, movement_id').eq('lot_id', lot.id);
-      for (const ct of (cons ?? []) as Array<{ id: string; qty_consumed: number | null; movement_id: string | null }>) {
-        consCandidates.push({ id: ct.id, qty_consumed: ct.qty_consumed, movement_id: ct.movement_id, newCost });
-      }
-    }
-
-    const candidateMovIds = [...new Set(consCandidates.map((c) => c.movement_id).filter((x): x is string => !!x))];
-    const movToDo = new Map<string, string>();
-    const cancelledMovIds = new Set<string>();
-    if (candidateMovIds.length > 0) {
-      const { data: movs } = await sb.from('inventory_movements')
-        .select('id, source_doc_type, source_doc_id').in('id', candidateMovIds);
-      const doIdSet = new Set<string>();
-      for (const m of (movs ?? []) as Array<{ id: string; source_doc_type: string | null; source_doc_id: string | null }>) {
-        if ((m.source_doc_type ?? '').toUpperCase() === 'DO' && m.source_doc_id) {
-          movToDo.set(m.id, m.source_doc_id);
-          doIdSet.add(m.source_doc_id);
-        }
-      }
-      if (doIdSet.size > 0) {
-        const { data: dos, error: dosErr } = await sb.from('delivery_orders').select('id, status').in('id', [...doIdSet]);
-        if (dosErr) {
-          /* eslint-disable-next-line no-console */
-          console.error('[recostFromGrn] DO status read failed — consumptions NOT re-stamped (lots already re-costed; next PI touch reconverges):', grnId, dosErr.message);
-          return;
-        }
-        const cancelledDoIds = new Set<string>();
-        for (const d of (dos ?? []) as Array<{ id: string; status: string | null }>) {
-          if ((d.status ?? '').toUpperCase() === 'CANCELLED') cancelledDoIds.add(d.id);
-        }
-        for (const [movId, doId] of movToDo) if (cancelledDoIds.has(doId)) cancelledMovIds.add(movId);
-      }
-    }
-
-    const affectedOutMovements = new Set<string>();
-    for (const ct of consCandidates) {
-      if (ct.movement_id && cancelledMovIds.has(ct.movement_id)) continue;
-      await sb.from('inventory_lot_consumptions').update({
-        unit_cost_sen: ct.newCost,
-        total_cost_sen: Number(ct.qty_consumed ?? 0) * ct.newCost,
-      }).eq('id', ct.id);
-      if (ct.movement_id) affectedOutMovements.add(ct.movement_id);
-    }
-
-    const affectedDoIds = new Set<string>();
-    for (const movId of affectedOutMovements) {
-      const { data: mc, error: mcErr } = await sb.from('inventory_lot_consumptions')
-        .select('qty_consumed, total_cost_sen').eq('movement_id', movId);
-      if (mcErr) {
-        /* eslint-disable-next-line no-console */
-        console.error('[recostFromGrn] consumption read failed — OUT movement cost left unchanged:', movId, mcErr.message);
-        continue;
-      }
-      const rows = (mc ?? []) as Array<{ qty_consumed: number | null; total_cost_sen: number | null }>;
-      const totalCost = rows.reduce((s, r) => s + Number(r.total_cost_sen ?? 0), 0);
-      const totalQty = rows.reduce((s, r) => s + Number(r.qty_consumed ?? 0), 0);
-      await sb.from('inventory_movements').update({
-        total_cost_sen: totalCost,
-        unit_cost_sen: totalQty > 0 ? Math.round(totalCost / totalQty) : 0,
-      }).eq('id', movId);
-      const { data: mv } = await sb.from('inventory_movements')
-        .select('source_doc_type, source_doc_id').eq('id', movId).maybeSingle();
-      const m = mv as { source_doc_type: string | null; source_doc_id: string | null } | null;
-      if (m && (m.source_doc_type ?? '').toUpperCase() === 'DO' && m.source_doc_id) {
-        affectedDoIds.add(m.source_doc_id);
-      }
-    }
-
-    for (const doId of affectedDoIds) {
-      await restampDoActualCost(sb, doId);
-      await restampSiFromDo(sb, doId);
-    }
+    }, 'recostFromGrn', false, restampSiFromDo);
   } catch (e) { /* eslint-disable-next-line no-console */ console.error('[recostFromGrn] failed:', grnId, e); }
 }
 
@@ -353,5 +270,6 @@ export async function recostForPi(sb: any, piId: string) {
     }
 
     for (const gid of grnIds) await recostFromGrn(sb, gid);
+    await recostConsignmentForPi(sb, piId, restampSiFromDo);
   } catch (e) { /* eslint-disable-next-line no-console */ console.error('[recostForPi] failed:', piId, e); }
 }

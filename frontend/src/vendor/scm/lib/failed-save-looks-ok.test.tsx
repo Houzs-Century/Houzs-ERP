@@ -80,6 +80,13 @@ describe("2 · a GRN whose PO recount failed does not say 'PO received qty updat
     expect(t).toContain("NOT updated (y)");
     expect(inBandFailureText({})).toBeNull();
   });
+
+  test("a rack ledger failure says the document and stock ARE saved and how to retry", () => {
+    const t = inBandFailureText({ rackErrors: ["Racks of HC-SA-1 not updated: timeout"] })!;
+    expect(t).toContain("Racks of HC-SA-1 not updated: timeout");
+    expect(t).toContain("The document and the stock are saved");
+    expect(t).not.toContain("Stock was NOT adjusted");
+  });
 });
 
 describe("5 · SO Override unlocks only on a kept reason", () => {

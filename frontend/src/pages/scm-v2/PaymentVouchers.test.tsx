@@ -357,3 +357,17 @@ describe('Remind approver (the design\'s e8; owner 2026-11-03: 主要是付款�
     denied.clear();
   });
 });
+
+describe('newest first, the bigger number on top within one day (owner 2026-12-03: 顺序可以最新的在上面吗)', () => {
+  test('Date newest-first puts the same day\'s bigger voucher number on top; oldest-first turns the day around too', () => {
+    localStorage.clear();
+    draw();
+    const listed = () => screen.getAllByText(/^(PV-2609-\d{3}|2990-Draft-2607-009)$/).map((e) => e.textContent);
+    const date = screen.getByRole('columnheader', { name: /^Date/ });
+    fireEvent.click(date);
+    expect(listed()).toEqual(['2990-Draft-2607-009', 'PV-2609-001', 'PV-2609-002', 'PV-2609-003', 'PV-2609-004', 'PV-2609-005']);
+    fireEvent.click(date);
+    expect(listed()).toEqual(['PV-2609-005', 'PV-2609-004', 'PV-2609-003', 'PV-2609-002', 'PV-2609-001', '2990-Draft-2607-009']);
+    localStorage.clear();
+  });
+});

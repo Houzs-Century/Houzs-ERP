@@ -22,7 +22,7 @@ function fakeSb(tables: Record<string, Row[]>) {
     from(table: string) {
       const preds: Array<(r: Row) => boolean> = [];
       let head = false;
-      let order: { col: string; asc: boolean } | null = null;
+      const orders: Array<{ col: string; asc: boolean }> = [];
       let limit = Infinity;
       const b: any = {
         select(_cols: string, opts?: { count?: string; head?: boolean }) { head = !!opts?.head; return b; },
@@ -35,12 +35,18 @@ function fakeSb(tables: Record<string, Row[]>) {
           preds.push((r) => String(r[col] ?? '').toLowerCase().includes(needle));
           return b;
         },
-        order(col: string, o?: { ascending?: boolean }) { order = { col, asc: o?.ascending !== false }; return b; },
+        order(col: string, o?: { ascending?: boolean }) { orders.push({ col, asc: o?.ascending !== false }); return b; },
         limit(n: number) { limit = n; return b; },
         range(f: number, t: number) { limit = t - f + 1; return b; },
         then(resolve: (v: unknown) => void) {
           let rows = (tables[table] ?? []).filter((r) => preds.every((p) => p(r)));
-          if (order) { const { col, asc } = order; rows = [...rows].sort((x, y) => String(x[col] ?? '').localeCompare(String(y[col] ?? '')) * (asc ? 1 : -1)); }
+          rows = [...rows].sort((x, y) => {
+            for (const { col, asc } of orders) {
+              const d = String(x[col] ?? '').localeCompare(String(y[col] ?? '')) * (asc ? 1 : -1);
+              if (d !== 0) return d;
+            }
+            return 0;
+          });
           rows = rows.slice(0, limit);
           resolve(head ? { data: null, count: rows.length, error: null } : { data: rows, error: null });
         },
@@ -138,6 +144,33 @@ describe('each voucher\'s journal', () => {
     expect(byNo.get('HCMPV-2610-009')!.je_no).toBe('HC-JE-2610-0144');
     expect(byNo.get('HCDraft-2611-001')!.je_no).toBeNull();
     expect(byNo.get('HCMPV-2610-009')!.advance_remaining_sen).toBe(30_000);
+  });
+});
+
+describe('newest first, the bigger number on top within one day (owner 2026-12-03: 顺序可以最新的在上面吗)', () => {
+  const sameDay = (): Record<string, Row[]> => ({
+    ...tables(),
+    payment_vouchers: [
+      PV({ id: 's5', pv_number: 'HCMPV-2612-005', payee_name: 'Same Day Five', voucher_date: '2026-12-03' }),
+      PV({ id: 's10', pv_number: 'HCMPV-2612-010', payee_name: 'Same Day Ten', voucher_date: '2026-12-03' }),
+      PV({ id: 's1', pv_number: 'HCMPV-2612-001', payee_name: 'Same Day One', voucher_date: '2026-12-01' }),
+      PV({ id: 's3', pv_number: 'HCMPV-2612-003', payee_name: 'Same Day Three', voucher_date: '2026-12-03' }),
+      PV({ id: 's9', pv_number: 'HCMPV-2612-009', payee_name: 'Same Day Nine', voucher_date: '2026-12-03' }),
+    ],
+  });
+  const newestFirst = ['HCMPV-2612-010', 'HCMPV-2612-009', 'HCMPV-2612-005', 'HCMPV-2612-003', 'HCMPV-2612-001'];
+  const listed = async (qs: string) => {
+    const res = await app(sameDay()).request(`/payment-vouchers${qs}`);
+    expect(res.status).toBe(200);
+    return numbers(await res.json() as { paymentVouchers: Row[] });
+  };
+
+  test('the plain list: by date, and the same day by voucher number, both newest first', async () => {
+    expect(await listed('')).toEqual(newestFirst);
+  });
+
+  test('a search answers in the same order', async () => {
+    expect(await listed('?q=same%20day')).toEqual(newestFirst);
   });
 });
 

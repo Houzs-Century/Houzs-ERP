@@ -13,6 +13,7 @@ import {
 } from '../shared/so-list-filter-model';
 import { normalizePhone } from '../shared/phone';
 import { escapeForOr, phoneSearchOrParts } from './postgrest-search';
+import { stateOrTerms } from './state-filter';
 
 const MATCH_NOTHING_STAFF_ID = '00000000-0000-0000-0000-000000000000';
 const SO_VIEW = 'mfg_sales_orders_with_payment_totals';
@@ -75,6 +76,9 @@ function applyOne(q: any, f: SoListFilter, ctx: SoListFilterContext): any {
         const s = escapeForOr(v);
         const pat = f.op === 'is' ? s : `%${s}%`;
         return q.or(orCols.map((col) => `${col}.ilike.${pat}`).join(','));
+      }
+      if (f.field === 'state') {
+        return q.or(stateOrTerms(TEXT_COLUMN.state, v, f.op === 'is' ? 'is' : 'contains').join(','));
       }
       if (f.field === 'contactNo') {
         return q.or(phoneSearchOrParts(escapeForOr(v), v, normalizePhone).join(','));

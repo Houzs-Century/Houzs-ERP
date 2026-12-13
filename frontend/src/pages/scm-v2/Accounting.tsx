@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { accountingTabFromSearch, type AccountingTab } from './accounting-tabs';
-import { movedPnlSearch, reportOfAccountingTab, type ReportItem } from './reports-catalog';
+import { movedChargesSearch, movedPnlSearch, reportOfAccountingTab, type ReportItem } from './reports-catalog';
 import { ReportShell } from './reports/ReportShell';
 import {
   useAccounts,
@@ -14,11 +14,10 @@ import { ItemGroupsTab } from './ItemGroups';
 import { TrialBalanceTab } from './TrialBalance';
 import { StockCloseTab } from './StockClose';
 import { CommissionReleaseTab } from './CommissionRelease';
-import { PnLTab, BalanceSheetTab } from './Reports';
+import { BalanceSheetTab } from './Reports';
 import { ReceiptsPaymentsTab } from './ReceiptsPayments';
 import { PaymentCorrectionsTab } from './PaymentCorrectionsTab';
 import { CollectionTab } from './CollectionReport';
-import { MerchantChargesTab } from './MerchantChargesReport';
 import { EventCostsTab } from './EventCosts';
 import { EventCommissionTab } from './EventCommission';
 import { ProductProfitTab } from './ProductProfit';
@@ -41,19 +40,20 @@ type Tab = AccountingTab;
 
 const OWN_HEADER: ReadonlySet<Tab> = new Set<Tab>(['je', 'gl', 'check', 'close', 'commrel']);
 
-/** An old link to the Overall P&L's Performance view lands where movedPnlSearch says, the rest
- *  of the address kept (owner 2026-11-28: Remove Performance View 的 P&L). */
+/** An old link to the Overall P&L (gone, owner 2026-12-04) or its Performance view lands where
+ *  movedPnlSearch says, one to Merchant charges (now Collection & merchant's By bank view, owner
+ *  2026-12-07) where movedChargesSearch says, the rest of the address kept. */
 export const Accounting = () => {
   const [params] = useSearchParams();
   const { pathname } = useLocation();
-  const moved = movedPnlSearch(params);
+  const moved = movedPnlSearch(params) ?? movedChargesSearch(params);
   if (!moved) return <AccountingTabs />;
   return <Navigate to={{ pathname, search: `?${moved.toString()}` }} replace />;
 };
 
 const AccountingTabs = () => {
   /* THE TAB THE URL NAMES (docs/bugs/0824). The Finance sidebar deep-links
-     every tab (/scm/accounting?tab=pnl …) and is the ONE way between them
+     every tab (/scm/accounting?tab=bs …) and is the ONE way between them
      (owner 2026-09-12: 只靠侧栏就好，不然太乱了 — the strip of sixteen buttons
      that used to sit here repeated the sidebar's three groups; docs/bugs/0841).
      The page opens on the tab asked for, follows a sidebar click made while it
@@ -77,7 +77,6 @@ const AccountingTabs = () => {
       {tab === 'tb'    && <TrialBalanceTab />}
       {tab === 'close' && <StockCloseTab />}
       {tab === 'commrel' && <CommissionReleaseTab />}
-      {tab === 'pnl'   && <PnLTab />}
       {tab === 'bs'    && <BalanceSheetTab />}
       {tab === 'rp'    && <ReceiptsPaymentsTab />}
       {/* The formal debtor and creditor aging (owner 2026-10-02, B4: it replaces
@@ -87,7 +86,6 @@ const AccountingTabs = () => {
       {tab === 'check' && <SelfCheckTab />}
       {tab === 'corrections' && <PaymentCorrectionsTab />}
       {tab === 'collection' && <CollectionTab />}
-      {tab === 'charges' && <MerchantChargesTab />}
       {tab === 'events' && <EventCostsTab />}
       {tab === 'commission' && <EventCommissionTab />}
       {tab === 'products' && <ProductProfitTab />}

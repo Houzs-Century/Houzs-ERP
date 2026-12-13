@@ -8,7 +8,7 @@ import { listDosWithOpenLines, retryOpenDoStamps, rotateWindow } from '../src/sc
 import { computeVariantKey } from '../src/scm/shared';
 import { withAfterResponse } from '../src/lib/after-response';
 import {
-  queueDoShippedFromStamp, stampDoShippedFrom, markDoShippedFromReturned, withShippedFromStamp,
+  queueDoShippedFromStamp, stampDoShippedFrom, markDoShippedFromReturned, withShippedFromStamp, stampSourcePos,
 } from '../src/scm/lib/do-shipped-from-stamp';
 
 const VK = computeVariantKey('bedframe', null);
@@ -293,5 +293,12 @@ describe('readers prefer the stamp and mark the fallback', () => {
     expect(out[0]).toMatchObject({ source_pos: ['PO-LOCKED'], racks: ['Rack L8.2'], source_adj: false, source_state: 'locked' });
     expect(out[1]).toMatchObject({ source_pos: ['PO-WALK'], source_state: 'worked_out' });
     expect(out[2].source_state).toBeNull();
+  });
+
+  test('a consignment lot stamped with its PC Order batch is not a Source PO (2990-DO-2612-023 REGAL-(K))', () => {
+    const stamp = { v: 1, at: 't', src: 'ship', item_code: 'REGAL-(K)', qty: 2, pos: [{ po: '2990-PCO-2612-001', qty: 1 }, { po: '2990-PO-2612-040', qty: 1 }], adj_qty: 0, racks: [{ rack_id: 'r', label: '2990s PJ', qty: 2 }] };
+    const out = withShippedFromStamp([{ item_code: 'REGAL-(K)', item_group: 'bedframe', shipped_from: stamp, source_pos: [] }]);
+    expect(out[0]).toMatchObject({ source_pos: ['2990-PO-2612-040'], racks: ['2990s PJ'], source_state: 'locked' });
+    expect(stampSourcePos({ pos: [{ po: '2990-PCO-2612-001' }, { po: '2990-PCR-2612-004' }] })).toEqual([]);
   });
 });

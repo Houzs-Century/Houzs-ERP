@@ -40,11 +40,12 @@ const run: LorryRunVM = {
 type Props = ComponentProps<typeof LorryCard>;
 const base: Props = {
   run, visibleDocs: run.docs, filtersActive: false, searchActive: false, actionable: true, focused: false,
-  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), mapNoByRef: new Map(),
+  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), etaByRef: new Map(), mapNoByRef: new Map(),
   approxRefs: new Set(), unlocatedRefs: new Set(),
   clock: { now: new Date('2026-11-01T06:00:00Z'), day: '2026-11-01', today: '2026-11-01' },
   hideDone: false, onToggleHideDone: () => {},
   onFocus: () => {}, onOpenDoc: () => {}, onCrew: () => {}, onRunSheet: () => {}, onQr: () => {},
+  shorterKm: null, onSuggest: () => {},
 };
 const renderCard = (over: Partial<Props> = {}) => render(<LorryCard {...base} {...over} />);
 const stopOrder = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('[data-stop]')].map((el) => el.dataset.stop);
@@ -182,10 +183,30 @@ describe('the meta line', () => {
     expect(screen.getByText('10:30–12:30')).toBeTruthy();
   });
 
+  test('an open stop with a live ETA past its slot shows the ETA and how far past (red)', () => {
+    const r = { ...run, docs: [doc({ soDocNo: 'C', status: 'scheduled' })] };
+    renderCard({ run: r, visibleDocs: r.docs, etaByRef: new Map([['C', { at: new Date('2026-11-01T05:25:00Z'), lateMin: 25 }]]) });
+    expect(screen.getByText('Live ETA 1:25 PM')).toBeTruthy();
+    expect(screen.getByText('25 min after slot').className).toContain('text-err');
+  });
+
   test('a finished job shows its time on site and POD photo count', () => {
     const r = { ...run, docs: [doc({ soDocNo: 'DP:1', rowType: 'dp', status: 'done', podPhotoCount: 3, arrivedAt: '2026-11-01T02:30:00Z', deliveredAt: '2026-11-01T03:10:00Z', order: order({ row_type: 'dp', dp_job_type: 'SETUP' }) })] };
     renderCard({ run: r, visibleDocs: r.docs });
     expect(screen.getByText('on site 40 min')).toBeTruthy();
     expect(screen.getByText('3 POD photos')).toBeTruthy();
+  });
+});
+
+describe('suggested route button', () => {
+  test('shows the saving and opens the suggestion; hidden when there is none', () => {
+    let opened = 0;
+    renderCard({ shorterKm: 4.24, onSuggest: () => { opened++; } });
+    fireEvent.click(screen.getByText('Shorter route: 4.2 km less'));
+    expect(opened).toBe(1);
+  });
+  test('no saving, no button', () => {
+    renderCard({ shorterKm: null });
+    expect(screen.queryByText(/Shorter route/)).toBeNull();
   });
 });

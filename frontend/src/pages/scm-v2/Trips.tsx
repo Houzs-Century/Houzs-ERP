@@ -337,6 +337,8 @@ export function Trips() {
       location: loc,
       label: driverNameFor(drivers, loc.driverId) ?? (trip?.trip_no ?? 'Driver'),
       stale: loc.receivedAt ? Date.now() - Date.parse(loc.receivedAt) > STALE_MS : false,
+      heading: null,
+      ignition: null,
     }));
   }, [liveLocs.data, drivers, trip]);
 
@@ -665,7 +667,7 @@ export function Trips() {
                       })()}
                     </div>
                     {mapsKey ? (
-                      <LiveTripMap apiKey={mapsKey} markers={liveMarkers} />
+                      <LiveTripMap apiKey={mapsKey} markers={liveMarkers} view={null} />
                     ) : (
                       <div className="flex h-[120px] items-center justify-center rounded-lg border border-dashed border-border bg-surface-dim px-4 text-center text-[12px] text-ink-muted">
                         Set VITE_GOOGLE_MAPS_API_KEY to show the live driver map. The last-seen time above still updates.
@@ -710,6 +712,7 @@ export function Trips() {
         <DeliveryMapPanel
           className="mt-4 lg:mt-0 lg:w-[40%] lg:flex-none"
           title="Delivery day map"
+          trafficToggle={false}
           onClose={() => { setMapOpen(false); setMapFocus(null); }}
           headerControls={
             <>

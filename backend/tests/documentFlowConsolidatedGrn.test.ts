@@ -7,7 +7,7 @@ import { makeFakePostgrest, type Row } from './fakePostgrest';
 
 const CO = 1;
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const MAX_IN = chunkSizeForUrl([uuid(0)]); // 76: the largest .in() list chunkIn will ever send
+const MAX_IN = chunkSizeForUrl([uuid(0)]); // the largest .in() list chunkIn will ever send
 
 /* Production behaviours the plain fake does not have, added at the boundary:
    (1) an .in() list longer than chunkIn's own budget is REFUSED  -> { data:null, error }

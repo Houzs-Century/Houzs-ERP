@@ -64,7 +64,7 @@ describe("job classification reuse", () => {
       .filter((r) => !["so-pull", "mrp-snapshot", "stock-close", "keepwarm"].includes(r.job))
       .concat([
         run("so-pull", 2, "error"),
-        run("mrp-snapshot", 15 * 3 + 5, "ok"),
+        run("mrp-snapshot", 60 * 3 + 5, "ok"),
         run("stock-close", 27 * 60, "running"),
         run("keepwarm", 1, "running"),
       ]);

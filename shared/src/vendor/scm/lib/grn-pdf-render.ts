@@ -53,8 +53,8 @@ export async function drawGrnInto(
 
   let y = drawHeader(doc, {
     docTitle: opts?.docTitle ?? 'GOODS RECEIPT NOTE',
+    docNo: { label: opts?.docNoLabel ?? 'GRN No', value: header.grn_number },
     rightMeta: [
-      { label: opts?.docNoLabel ?? 'GRN No', value: header.grn_number },
       { label: 'Date', value: fmtDocDate(header.received_at) },
     ],
   });

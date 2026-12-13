@@ -2,6 +2,7 @@
 import { lazy, useMemo, useState, type ReactNode } from "react";
 import { buildVariantSummary, fmtDate, fmtMoneySen, orderLineIdentity, fmtQty } from "@2990s/shared";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { RelationshipMapButton } from "../../vendor/scm/components/RelationshipMapButton";
 import { LazySlot } from "../../components/LazySlot";
 import { scmListReturnTo } from "../../lib/scmListReturn";
 import { returnToWorkspaceOpener, useWorkspaceOpener } from "../../lib/useWorkspaceOpener";
@@ -727,6 +728,7 @@ function PurchaseInvoiceDetailV2ReadOnly() {
               Copy as new
             </Button>
             <Button variant="secondary" icon={<Printer size={14} />} onClick={print.openPreview}>Print PDF</Button>
+            <RelationshipMapButton type="pi" id={id} />
             {!isCancelled && (
               <Button variant="danger" icon={<XCircle size={14} />} onClick={doCancel}>Cancel PI</Button>
             )}

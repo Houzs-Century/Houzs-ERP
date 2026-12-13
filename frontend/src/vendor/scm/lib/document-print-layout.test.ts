@@ -107,13 +107,11 @@ describe('letterhead: the company block never runs into the meta column', () => 
     drawHeader(doc, {
       docTitle: 'DELIVERY ORDER',
       logo: FAKE_LOGO,
-      rightMeta: [
-        { label: 'DO No', value: '2990-DO-2608-006' },
-        { label: 'Date', value: '2026/08/06' },
-      ],
+      docNo: { label: 'DO No', value: '2990-DO-2608-006' },
+      rightMeta: [{ label: 'Date', value: '2026/08/06' }],
     });
 
-    const meta = spans.filter((s) => /^(DELIVERY ORDER|DO No: |Date: )/.test(s.text));
+    const meta = spans.filter((s) => /^(DELIVERY ORDER|DO No : |Date : )/.test(s.text));
     expect(meta).toHaveLength(3);
     const metaLeftEdge = Math.min(...meta.map((s) => s.left));
 
@@ -141,7 +139,8 @@ describe('letterhead: the company block never runs into the meta column', () => 
     const spans = captureSpans(doc);
     drawHeader(doc, {
       docTitle: 'DELIVERY ORDER',
-      rightMeta: [{ label: 'DO No', value: 'DO-1' }],
+      docNo: { label: 'DO No', value: 'DO-1' },
+      rightMeta: [],
     });
 
     expect(spans.some((s) => s.text === DEFAULT_BRANDING.companyName)).toBe(true);

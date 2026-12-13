@@ -21,7 +21,7 @@ import {
 import { fetchPiExportRows, PI_DEFAULT_COLUMN_KEYS, PI_LABELS, senToRinggit, type PiListLine } from "../../vendor/scm/lib/pi-list-export";
 import type { PiPoPriceSummary } from "../../vendor/scm/lib/pi-list-po-price";
 import { PoAmountCell, piLineColumns } from "./pi-list-line-columns";
-import { convertToLink, transferFromLabel } from '../../lib/convertScope';
+import { convertToLink, transferFromLabel, CONVERT_LINKS } from '../../lib/convertScope';
 import { PrintPreviewBatchModal, usePrintPreview } from "../../components/scm-v2/PrintPreviewModal";
 import type { PdfAction } from "../../vendor/scm/lib/pdf-common";
 import { PageHeader } from "../../components/Layout";
@@ -48,8 +48,8 @@ import { ListErrorPanel, SearchPendingPanel, SearchProgress } from "../../compon
 import { SearchScopeHint } from "../../components/SearchScopeHint";
 import { useDebouncedSearchTerm, useSearchResultTransition } from "../../hooks/useServerSearch";
 import { useSuppliers } from "../../vendor/scm/lib/suppliers-queries";
-import { useServerColumnFunnels, funnelValues } from "../../hooks/useServerColumnFunnels";
-import { conditionDateRange } from "../../components/dataTableConditionFilters";
+import { useServerColumnFunnels, funnelTicked } from "../../hooks/useServerColumnFunnels";
+import { conditionDateRange, serverConditionCols } from "../../components/dataTableConditionFilters";
 import { poPriceMarker, usePiListPoPriceMap } from "../../vendor/scm/lib/pi-list-po-price";
 import { PoNumberList } from "../../vendor/scm/components/PoNumberList";
 import { PI_PO_SHOWN, piPoNumbers } from "../../vendor/scm/lib/pi-header-pos";
@@ -173,9 +173,11 @@ const statusFor = (
 
 function SplitDropdown({
   onFromGrn,
+  onFromPcReceive,
   onDuplicate,
 }: {
   onFromGrn: () => void;
+  onFromPcReceive: () => void;
   onDuplicate: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -196,6 +198,9 @@ function SplitDropdown({
           <div role="menu" className="absolute right-0 top-full z-[81] mt-1.5 min-w-[220px] rounded-md border border-border bg-surface py-1 shadow-slab">
             <button type="button" className="block w-full px-3.5 py-2 text-left text-[12.5px] text-ink hover:bg-primary-soft" onClick={() => { setOpen(false); onFromGrn(); }}>
               New from GRN
+            </button>
+            <button type="button" className="block w-full px-3.5 py-2 text-left text-[12.5px] text-ink hover:bg-primary-soft" onClick={() => { setOpen(false); onFromPcReceive(); }}>
+              New from Consignment Receive
             </button>
             <button type="button" className="block w-full px-3.5 py-2 text-left text-[12.5px] text-ink hover:bg-primary-soft" onClick={() => { setOpen(false); onDuplicate(); }}>
               Duplicate last invoice
@@ -602,7 +607,7 @@ export function PurchaseInvoicesListV2() {
   const supplierNames = useMemo(() => [...new Set((suppliersQ.data ?? []).map((s) => s.name).filter((n): n is string => !!n))], [suppliersQ.data]);
   const supplierCodes = useMemo(() => [...new Set((suppliersQ.data ?? []).map((s) => s.code).filter((c): c is string => !!c))], [suppliersQ.data]);
   const { serverFunnels, onColFiltersChange } = useServerColumnFunnels(
-    (cf) => ({ ...conditionDateRange(cf["invoice_date"]), creditorNames: funnelValues(cf, "supplier"), creditorCodes: funnelValues(cf, "supplier_code"), currencies: funnelValues(cf, "currency") }),
+    (cf) => ({ ...conditionDateRange(cf["invoice_date"]), creditorNames: funnelTicked(cf, "supplier"), creditorCodes: funnelTicked(cf, "supplier_code"), currencies: funnelTicked(cf, "currency"), cols: serverConditionCols(cf, ["invoice_date"]) }),
     () => setPageParam(0),
   );
   const { requestTerm: debouncedSearch } = useDebouncedSearchTerm(search);
@@ -740,6 +745,7 @@ export function PurchaseInvoicesListV2() {
 
   const goNewPi = () => navigate("/scm/purchase-invoices/new");
   const goFromGrn = () => navigate("/scm/purchase-invoices/from-grn");
+  const goFromPcReceive = () => navigate(CONVERT_LINKS.pcrToPi.path);
   const goDuplicate = () => navigate("/scm/purchase-invoices?duplicate=1");
   const goGrns = () => navigate("/scm/grns");
   const goSuppliers = () => navigate("/scm/suppliers");
@@ -1151,6 +1157,10 @@ export function PurchaseInvoicesListV2() {
               <span className="font-money text-err">{fmtRm(money.owed)}</span> owed
             </div>
           </div>
+          <button type="button" onClick={goFromPcReceive} data-testid="pi-from-pcr-mobile"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-ink">
+            <ArrowRightLeft size={13} /> {transferFromLabel('pcr')}
+          </button>
         </div>
 
         <div className="hidden md:block">
@@ -1163,11 +1173,14 @@ export function PurchaseInvoicesListV2() {
                 <Button variant="secondary" icon={<ArrowRightLeft size={14} />} onClick={goFromGrn}>
                   {transferFromLabel('grn')}
                 </Button>
+                <Button variant="secondary" icon={<ArrowRightLeft size={14} />} onClick={goFromPcReceive} data-testid="pi-from-pcr">
+                  {transferFromLabel('pcr')}
+                </Button>
                 <div className="flex items-stretch">
                   <Button variant="primary" icon={<Plus size={14} />} onClick={goNewPi} className="rounded-r-none">
                     New Purchase Invoice
                   </Button>
-                  <SplitDropdown onFromGrn={goFromGrn} onDuplicate={goDuplicate} />
+                  <SplitDropdown onFromGrn={goFromGrn} onFromPcReceive={goFromPcReceive} onDuplicate={goDuplicate} />
                 </div>
               </div>
             }

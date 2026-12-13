@@ -2,8 +2,9 @@ import { describe, expect, test } from "vitest";
 import { parseProvenanceNote } from "../src/scm/routes/document-flow";
 import {
   buildStoredOrigins,
-  buildDeliveredSoLock,
+  goodsAssignments,
   mergeAssignments,
+  openSkusOf,
   effectiveStoredLinks,
   summarizeOrigins,
   type OriginAssignment,
@@ -19,10 +20,9 @@ import {
 
 // The owner's model (2026-07-25, refined): the PO's "Assigned SO" is the exact
 // REVERSE of the SO's "Assigned PO", both off the ONE MRP engine, and it is
-// FLOATING until the goods ship then STATIC once a DO locks them. Precedence per
-// SKU: (a) delivered→DO-lock (static) > (b) stored raise-link origin (static) >
-// (c) MRP floating coverage (floating) > (d) none → dash. These tests pin the
-// pure pieces + the SO↔PO symmetry.
+// FLOATING until the goods ship. Since 2026-12-01 the Assigned SO is where the
+// goods are now: shipped > reserved > open qty (MRP, else the live bought-for
+// SO) > Stock. These tests pin the pure pieces + the SO↔PO symmetry.
 
 describe("parseProvenanceNote", () => {
   test("extracts the SO doc numbers a bulk PO records in its note", () => {
@@ -153,213 +153,112 @@ describe("effectiveStoredLinks (allocations ∪ so_item_id, allocations win per 
   });
 });
 
-describe("buildDeliveredSoLock (linkage C — DELIVERED goods locked to their DO's SO, STATIC)", () => {
-  // A DO line counts only when its (do, code, variant) shipped from THIS PO, i.e.
-  // it is in the bucket set. so_item_id → SO doc_no wins; the DO header so_doc_no
-  // is the fallback for a line with no so_item_id.
-  const doLine = (delivery_order_id: string, item_code: string, so_item_id: string | null) =>
-    ({ delivery_order_id, item_code, so_item_id, item_group: "BEDFRAME", variants: null });
-
-  test("a delivered PO line resolves the locked DO-linked SO (static) + that SO's date", () => {
-    const bucketVk = ""; // BEDFRAME with null variants → variant key ''
-    const buckets = new Set([`DO-1::BF-15::${bucketVk}`]);
-    const bySku = buildDeliveredSoLock(
-      buckets,
-      [doLine("DO-1", "BF-15", "soitem-9")],
-      new Map([["soitem-9", "SO-777"]]),
-      new Map([["DO-1", "SO-FALLBACK"]]),
-      new Map([["SO-777", "2026-08-20"]]),
+describe("goodsAssignments (where the PO's goods are now — shipped / reserved)", () => {
+  test("one row per SO with its units; newest DO order kept; the SO's delivery date attached", () => {
+    const g = goodsAssignments(
+      {
+        shipped: [
+          { itemCode: "BF-15", soDocNo: "SO-NEW", doId: "d2", doNo: "DO-2", qty: 1, at: "2026-11-05" },
+          { itemCode: "BF-15", soDocNo: "SO-OLD", doId: "d1", doNo: "DO-1", qty: 2, at: "2026-10-01" },
+        ],
+        reserved: [{ itemCode: "BF-15", soDocNo: "SO-HOLD", soItemId: "i9", qty: 1 }],
+      },
+      new Map([["SO-NEW", "2026-11-05"], ["SO-OLD", "2026-10-01"], ["SO-HOLD", null]]),
     );
-    expect(bySku.get("BF-15")).toEqual([
-      { soDocNo: "SO-777", deliveryDate: "2026-08-20", locked: true, source: "delivered" },
+    expect(g.shipped.get("BF-15")).toEqual([
+      { soDocNo: "SO-NEW", deliveryDate: "2026-11-05", locked: true, source: "delivered", qty: 1 },
+      { soDocNo: "SO-OLD", deliveryDate: "2026-10-01", locked: true, source: "delivered", qty: 2 },
+    ]);
+    expect(g.reserved.get("BF-15")).toEqual([
+      { soDocNo: "SO-HOLD", deliveryDate: null, locked: true, source: "reserved", qty: 1 },
     ]);
   });
 
-  test("falls back to the DO header so_doc_no when a DO line has no so_item_id", () => {
-    const buckets = new Set([`DO-2::BF-15::`]);
-    const bySku = buildDeliveredSoLock(
-      buckets,
-      [doLine("DO-2", "BF-15", null)],
-      new Map(),
-      new Map([["DO-2", "SO-HEADER"]]),
-      new Map([["SO-HEADER", "2026-09-01"]]),
-    );
-    expect(bySku.get("BF-15")?.[0].soDocNo).toBe("SO-HEADER");
-  });
-
-  test("a DO line NOT in this PO's shipped buckets is ignored (only THIS PO's goods lock)", () => {
-    const buckets = new Set([`DO-1::BF-15::`]);
-    const bySku = buildDeliveredSoLock(
-      buckets,
-      [doLine("DO-9", "BF-15", "soitem-x")], // different DO — not from this PO
-      new Map([["soitem-x", "SO-OTHER"]]),
-      new Map(),
-      new Map([["SO-OTHER", "2026-08-20"]]),
-    );
-    expect(bySku.size).toBe(0);
+  test("nothing traced -> both maps empty", () => {
+    const g = goodsAssignments(undefined, new Map());
+    expect(g.shipped.size).toBe(0);
+    expect(g.reserved.size).toBe(0);
   });
 });
 
-describe("mergeAssignments (precedence: delivered-DO > stored-origin > MRP-floating > none)", () => {
-  const a = (soDocNo: string, locked: boolean): OriginAssignment => ({ soDocNo, deliveryDate: "2026-08-01", locked });
+describe("mergeAssignments (Assigned SO = where the goods are now)", () => {
+  const a = (soDocNo: string, source: OriginAssignment["source"], qty?: number): OriginAssignment =>
+    ({ soDocNo, deliveryDate: "2026-08-01", locked: source !== "mrp", source, ...(qty != null ? { qty } : {}) });
+  const none = { shipped: new Map<string, OriginAssignment[]>(), reserved: new Map<string, OriginAssignment[]>() };
+  const goods = (shipped: OriginAssignment[], reserved: OriginAssignment[] = []) => ({
+    shipped: new Map([["BF-15", shipped]]), reserved: new Map([["BF-15", reserved]]),
+  });
 
-  test("(a) a delivered PO line shows the locked DO-linked SO — static wins over origin & floating", () => {
+  test("2990-PO-2606-010: bought for a cancelled SO, goods shipped for another -> the shipped SO, bought-for only as provenance", () => {
+    const merged = mergeAssignments(
+      ["XAMMAR-2A(LHF)"],
+      { shipped: new Map([["XAMMAR-2A(LHF)", [a("2990-SO-2610-042", "delivered", 1)]]]), reserved: new Map() },
+      new Map([["XAMMAR-2A(LHF)", [a("2990-SO-2606-001", "linked")]]]),
+      new Map(),
+      new Set(),
+      new Set(),
+    );
+    expect(merged[0].assignments).toEqual([a("2990-SO-2610-042", "delivered", 1)]);
+    expect(merged[0].provenance.map((x) => x.soDocNo)).toEqual(["2990-SO-2606-001"]);
+  });
+
+  test("received and on the shelf, held by a live SO -> that SO", () => {
+    const merged = mergeAssignments(
+      ["BF-15"], goods([], [a("SO-C", "reserved", 1)]), new Map([["BF-15", [a("SO-A", "linked")]]]), new Map(), new Set(), new Set(),
+    );
+    expect(merged[0].assignments.map((x) => x.soDocNo)).toEqual(["SO-C"]);
+  });
+
+  test("received and free -> no assignment (Stock), even with a bought-for SO", () => {
+    const merged = mergeAssignments(
+      ["BF-15"], none, new Map([["BF-15", [a("SO-A", "linked")]]]), new Map(), new Set(["BF-15"]), new Set(),
+    );
+    expect(merged).toEqual([]);
+  });
+
+  test("open qty with no MRP answer -> the live SO it was bought for", () => {
+    const merged = mergeAssignments(
+      ["BF-15"], none, new Map([["BF-15", [a("SO-A", "linked")]]]), new Map(), new Set(["BF-15"]), new Set(["BF-15"]),
+    );
+    expect(merged[0].assignments.map((x) => x.soDocNo)).toEqual(["SO-A"]);
+    expect(merged[0].storedLink).toBe(true);
+  });
+
+  test("open qty: MRP's assignment outranks the bought-for SO (2990-0023 / owner 2026-11-19)", () => {
+    const merged = mergeAssignments(
+      ["BF-15"], none, new Map([["BF-15", [a("SO-A", "linked")]]]), new Map([["BF-15", [a("SO-M", "mrp")]]]), new Set(), new Set(["BF-15"]),
+    );
+    expect(merged[0].assignments.map((x) => x.soDocNo)).toEqual(["SO-M"]);
+  });
+
+  test("a split line lists every place: shipped first (newest DO first), then held, then still to come; deduped", () => {
     const merged = mergeAssignments(
       ["BF-15"],
-      new Map([["BF-15", [a("SO-DELIVERED", true)]]]),
-      new Map([["BF-15", [a("SO-ORIGIN", true)]]]),
-      new Map([["BF-15", [a("SO-FLOAT", false)]]]),
+      goods([a("SO-B", "delivered", 1), a("SO-OLD", "delivered", 1)], [a("SO-C", "reserved", 1)]),
+      new Map(),
+      new Map([["BF-15", [a("SO-D", "mrp"), a("SO-B", "mrp")]]]),
       new Set(),
-      false,
+      new Set(["BF-15"]),
     );
-    expect(merged).toEqual([
-      // `provenance` (PR-3) rides beside the winner: always layer (b) verbatim.
-      { itemCode: "BF-15", assignments: [a("SO-DELIVERED", true)], storedLink: false, provenance: [a("SO-ORIGIN", true)] },
+    expect(merged[0].assignments.map((x) => [x.soDocNo, x.source])).toEqual([
+      ["SO-B", "delivered"], ["SO-OLD", "delivered"], ["SO-C", "reserved"], ["SO-D", "mrp"],
     ]);
   });
 
-  /* 2026-07-31 — `storedLink` is a SEPARATE axis from which layer won. 67 of the
-     101 live PO lines carry no so_item_id, so a screen that renders an MRP guess
-     with the same weight as a real binding is what the owner was reading when he
-     believed a PO was bound to an SO that it was not. */
-  test("storedLink is reported independently of the winning layer", () => {
-    const linked = new Set(["BF-15"]);
-    const delivered = mergeAssignments(
-      ["BF-15"], new Map([["BF-15", [a("SO-DELIVERED", true)]]]), new Map(), new Map(), linked, false,
-    );
-    expect(delivered[0].storedLink).toBe(true);
-
-    // MRP-only coverage on a SKU whose PO lines carry NO so_item_id: an
-    // assignment is shown, and storedLink says there is nothing behind it.
-    const guessed = mergeAssignments(
-      ["BF-15"], new Map(), new Map(), new Map([["BF-15", [a("SO-FLOAT", false)]]]), new Set(), false,
-    );
-    expect(guessed[0].assignments[0].locked).toBe(false);
-    expect(guessed[0].storedLink).toBe(false);
+  test("no layer answers -> no assignment; null-safe", () => {
+    expect(mergeAssignments(["STOCK-99"], none, new Map(), new Map(), new Set(), new Set())).toEqual([]);
+    expect(mergeAssignments(undefined as never, none, new Map(), new Map(), new Set(), new Set())).toEqual([]);
   });
+});
 
-  test("(b) stored origin wins over floating when not delivered", () => {
-    const merged = mergeAssignments(
-      ["BF-15"],
-      new Map(),
-      new Map([["BF-15", [a("SO-ORIGIN", true)]]]),
-      new Map([["BF-15", [a("SO-FLOAT", false)]]]),
-      new Set(),
-      false,
-    );
-    expect(merged[0].assignments[0].soDocNo).toBe("SO-ORIGIN");
-    expect(merged[0].assignments[0].locked).toBe(true);
-  });
-
-  test("(c) a PO with matching MRP demand but no origin shows its FLOATING SO (not a dash)", () => {
-    const merged = mergeAssignments(
-      ["BF-15"],
-      new Map(),
-      new Map(),
-      new Map([["BF-15", [a("SO-FLOAT", false)]]]),
-      new Set(),
-      false,
-    );
-    expect(merged[0].assignments[0].soDocNo).toBe("SO-FLOAT");
-    expect(merged[0].assignments[0].locked).toBe(false); // floating
-  });
-
-  test("(d) a true stock PO with no demand at any layer yields no assignment (dash)", () => {
-    expect(mergeAssignments(["STOCK-99"], new Map(), new Map(), new Map(), new Set(), false)).toEqual([]);
-  });
-
-  test("null-safe on undefined inputs", () => {
-    expect(mergeAssignments(undefined as never, new Map(), new Map(), new Map(), new Set(), false)).toEqual([]);
-  });
-
-  /* ── PR-3 (2026-08-07): the parallel `provenance` slot ────────────────────
-     ADDITIVE only — the four tests above pin that `assignments` / `storedLink`
-     did not move. These pin the new slot: ALWAYS the layer-(b) stored-origin
-     rows, regardless of which layer won the precedence. */
-  describe("provenance rides beside the precedence winner (PR-3, additive)", () => {
-    const stored = new Map([["BF-15", [a("SO-BOUGHT", true)]]]);
-
-    test("precedence untouched: with stored origin populated, (b) still wins over floating AND provenance mirrors it", () => {
-      /* NOTE the structural fact this pins: under TODAY's precedence (a>b>c) a
-         per-SKU FLOATING winner implies the stored layer was empty for that
-         SKU, so `provenance` is empty with it. For a POOLED company the
-         floating-winner-beside-bought-for state is reachable since 2990-0023
-         — see the "pooled company" block below. */
-      const merged = mergeAssignments(
-        ["BF-15"], new Map(), stored, new Map([["BF-15", [a("SO-FLOAT", false)]]]), new Set(), false,
-      );
-      expect(merged[0].assignments.map((x) => x.soDocNo)).toEqual(["SO-BOUGHT"]);
-      expect(merged[0].provenance).toEqual([a("SO-BOUGHT", true)]);
-    });
-
-    test("populated when DELIVERED wins — provenance still names the stored SO", () => {
-      const merged = mergeAssignments(
-        ["BF-15"],
-        new Map([["BF-15", [a("SO-DELIVERED", true)]]]),
-        stored,
-        new Map([["BF-15", [a("SO-FLOAT", false)]]]),
-        new Set(["BF-15"]),
-        false,
-      );
-      expect(merged[0].assignments.map((x) => x.soDocNo)).toEqual(["SO-DELIVERED"]);
-      expect(merged[0].provenance).toEqual([a("SO-BOUGHT", true)]);
-      expect(merged[0].storedLink).toBe(true);
-    });
-
-    test("when STORED origin wins, provenance === assignments content (frontend dedupes to one chip)", () => {
-      const merged = mergeAssignments(["BF-15"], new Map(), stored, new Map(), new Set(), false);
-      expect(merged[0].assignments).toEqual(merged[0].provenance);
-      expect(merged[0].provenance).toEqual([a("SO-BOUGHT", true)]);
-    });
-
-    test("EMPTY when the SKU has no stored links — an MRP-only SKU carries no bought-for chip", () => {
-      const merged = mergeAssignments(
-        ["BF-15"], new Map(), new Map(), new Map([["BF-15", [a("SO-FLOAT", false)]]]), new Set(), false,
-      );
-      expect(merged[0].assignments[0].soDocNo).toBe("SO-FLOAT");
-      expect(merged[0].provenance).toEqual([]);
-    });
-  });
-
-  /* 2990-0023 (Sim, 2026-10-28): 2990-PO-2610-059 was raised from SO-2610-049
-     (XAMMAR 2A(LHF) + L(RHF) + SQUARE PILLOW). The pooled walk gave the two
-     XAMMAR units to SO-2609-040 (delivery 11-22 vs 049's 11-24); the pillow
-     stayed with 049. Every PO view still named 049 on all three lines. */
-  describe("pooled company: MRP floating outranks the stored raise-link", () => {
-    const raisedFor = (code: string) => [code, [a("2990-SO-2610-049", true)]] as const;
-    const stored = new Map([raisedFor("XAMMAR-2A(LHF)"), raisedFor("XAMMAR-L(RHF)"), raisedFor("SQUARE PILLOW")]);
-    const floating = new Map([
-      ["XAMMAR-2A(LHF)", [a("2990-SO-2609-040", false)]],
-      ["XAMMAR-L(RHF)", [a("2990-SO-2609-040", false)]],
-      ["SQUARE PILLOW", [a("2990-SO-2610-049", false)]],
-    ]);
-    const skus = ["XAMMAR-2A(LHF)", "XAMMAR-L(RHF)", "SQUARE PILLOW"];
-
-    test("each line names the SO MRP gives it, with the raised-for SO as provenance", () => {
-      const merged = mergeAssignments(skus, new Map(), stored, floating, new Set(skus), true);
-      const byCode = new Map(merged.map((o) => [o.itemCode, o]));
-      expect(byCode.get("XAMMAR-2A(LHF)")!.assignments).toEqual([a("2990-SO-2609-040", false)]);
-      expect(byCode.get("XAMMAR-L(RHF)")!.assignments).toEqual([a("2990-SO-2609-040", false)]);
-      expect(byCode.get("SQUARE PILLOW")!.assignments).toEqual([a("2990-SO-2610-049", false)]);
-      for (const o of merged) expect(o.provenance).toEqual([a("2990-SO-2610-049", true)]);
-    });
-
-    test("stored link still answers when MRP has nothing for the SKU (received / stock)", () => {
-      const merged = mergeAssignments(skus, new Map(), stored, new Map(), new Set(skus), true);
-      expect(merged.every((o) => o.assignments[0].soDocNo === "2990-SO-2610-049")).toBe(true);
-    });
-
-    test("delivered still wins over MRP", () => {
-      const merged = mergeAssignments(
-        ["XAMMAR-L(RHF)"], new Map([["XAMMAR-L(RHF)", [a("SO-DELIVERED", true)]]]), stored, floating, new Set(), true,
-      );
-      expect(merged[0].assignments.map((x) => x.soDocNo)).toEqual(["SO-DELIVERED"]);
-    });
-
-    test("hard-bound company (pooled=false) keeps the stored link first", () => {
-      const merged = mergeAssignments(["XAMMAR-L(RHF)"], new Map(), stored, floating, new Set(), false);
-      expect(merged[0].assignments.map((x) => x.soDocNo)).toEqual(["2990-SO-2610-049"]);
-    });
+describe("openSkusOf (only units still to receive may fall back to the bought-for SO)", () => {
+  test("open qty on a live PO; nothing on a fully received line or a cancelled PO", () => {
+    const lines = [
+      { item_code: "BF-15", qty: 2, received_qty: 1 },
+      { item_code: "MAT-7", qty: 1, received_qty: 1 },
+    ];
+    expect([...openSkusOf("PARTIALLY_RECEIVED", lines)]).toEqual(["BF-15"]);
+    expect([...openSkusOf("CANCELLED", lines)]).toEqual([]);
   });
 });
 

@@ -22,8 +22,10 @@ go through `/api/scm/grns`.
   any failure rolls all back, 503 "Nothing was posted". Reconciles, racks, SO allocation run
   after commit (`lib/grn-post-tail.ts`). `two-step` = old path, rollback switch only.
 - `CANCELLED`: `PATCH /:id/cancel`. A DRAFT writes no stock OUT. A POSTED GRN
-  reverses the IN per line and is blocked if the stock was already consumed
-  downstream. Both recount the PO's `received_qty` and queue the SO allocation
+  reverses the IN per line out of the lot this GRN created (never an older lot of
+  the same PO batch), and is refused (409 `goods_already_moved`, fail-closed
+  `lib/stock-reverse-guard.ts`) when that lot was already drawn on, or (409
+  `grn_has_downstream`) while a live REPAIR return holds any of its units. Both recount the PO's `received_qty` and queue the SO allocation
   re-walk (a bound SO line is lit by its PO's `received_qty`).
 - The recount (`recomputePoReceived`) stops before writing when any of its reads
   fails and returns `{ ok: false, reason }`; the stored `received_qty` and PO

@@ -314,6 +314,7 @@ export async function generateBankReconciliationPdf(
 
   let y = drawHeader(doc, {
     docTitle: 'BANK RECONCILIATION STATEMENT',
+    docNo: null,
     rightMeta: [
       { label: 'Account', value: report.accountCode },
       { label: 'Month', value: monthText(report.month) },

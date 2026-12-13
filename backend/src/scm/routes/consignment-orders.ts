@@ -1,4 +1,6 @@
 
+import { applyListConditions, readListConditions } from '../lib/list-column-conditions';
+import { CO_CONDITION_TARGETS } from '../lib/consignment-list-conditions';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -9,6 +11,7 @@ import {
   buildVariantSummary, comboChargedPrices, type SofaComboRow, type SofaPriceTier,
 } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
+import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS } from '../lib/consignment-audit';
 import {
   CO_FINANCE_KEYS, CO_IDENTITY_LOCK_COLS, HEADER, ITEM, MAX_PHOTO_BYTES,
   extFromMime, gateCoFinance, norm,
@@ -55,6 +58,7 @@ import { validateItemCodes, unknownItemCodeResponse } from '../lib/validate-item
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { moneySkipsCancelled, NOT_CANCELLED_OR } from '../lib/list-money-cancelled';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
+import { linkedSoDocNosByDoc } from '../lib/loaner-so-link';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { SO_ITEM_FINANCE_KEYS, stripAuditFinance } from '../lib/finance-keys';
@@ -65,6 +69,7 @@ import { cascadeCoHeaderDelivery } from '../lib/co-header-date-cascade';
 
 export const consignmentOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 consignmentOrders.use('*', supabaseAuth);
+consignmentOrders.use('*', consignmentAudit(CONSIGNMENT_AUDIT_SPECS.CONSIGNMENT_ORDER));
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -186,10 +191,12 @@ consignmentOrders.get('/', async (c) => {
     if (status) q = q.eq('status', status);
     if (debtor) q = q.ilike('debtor_name', `%${debtor}%`);
     const qText = c.req.query('q');
+    const conds = readListConditions(c.req.query('cols'), CO_CONDITION_TARGETS);
     if (qText) { const s = escapeForOr(qText); if (s) q = q.or(`doc_no.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
     const outstanding = c.req.query('outstanding') === '1';
     if (outstanding) q = q.gt('balance_sen', 0);
     q = scopeToCompany(q, c);
+    q = applyListConditions(q, conds);
     q = q.range(page * pageSize, page * pageSize + pageSize - 1);
     const res = await q;
     if (res.error) return c.json({ error: 'load_failed', reason: res.error.message }, 500);
@@ -205,6 +212,7 @@ consignmentOrders.get('/', async (c) => {
       if (qText) { const s = escapeForOr(qText); if (s) mq = mq.or(`doc_no.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
       if (outstanding) mq = mq.gt('balance_sen', 0);
       mq = scopeToCompany(mq, c);
+      mq = applyListConditions(mq, conds);
       return mq.order('doc_no').range(mfrom, mto);
     });
     if (moneyRes.error) return c.json({ error: 'load_failed', reason: moneyRes.error.message }, 500);
@@ -285,6 +293,7 @@ consignmentOrders.get('/', async (c) => {
         if (m === 'cash') label = 'Cash';
         else if (m === 'merchant') label = 'Card';
         else if (m === 'transfer') label = (p.online_type && p.online_type.trim()) ? p.online_type.trim() : 'Transfer';
+        else if (m === 'voucher') label = 'Voucher';
         else continue;
         let set = paymentMethods.get(p.so_doc_no);
         if (!set) { set = new Set(); paymentMethods.set(p.so_doc_no, set); }
@@ -315,6 +324,11 @@ consignmentOrders.get('/', async (c) => {
       (r as Record<string, unknown>).payment_methods_summary = pm ? [...pm].sort().join(' + ') : '';
     }
   }
+
+  const listCo = activeCompanyId(c);
+  const linkedSos = listCo == null ? null : await linkedSoDocNosByDoc(sb, listCo, 'co', rows.map((r) => String(r.doc_no ?? '')).filter(Boolean));
+  if (linkedSos && !linkedSos.ok) return c.json({ error: 'load_failed', message: linkedSos.message }, 500);
+  for (const r of rows) (r as Record<string, unknown>).linked_so_doc_nos = linkedSos?.rows.get(String(r.doc_no ?? '')) ?? [];
 
   gateCoFinance(c, rows, null);
 

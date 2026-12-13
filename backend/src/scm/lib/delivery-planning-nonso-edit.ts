@@ -1,7 +1,9 @@
 import { scopeToAllowedCompanies, allowedCompaniesSql } from './companyScope';
 import { dateOrNull } from './date-coerce';
 import { assrLegGuardSql, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, ASSR_STATUS_PICK_SOURCE, ASSR_ACTUAL_COL, ASSR_CANCELLED_COL } from './assr-board-scope';
-import { logActivity } from '../../services/assr';
+import { assrExtraMarkSql, assrExtraFieldSql, EXTRA_FIELD_COL } from './assr-extra-legs';
+import { logActivity, transitionStage } from '../../services/assr';
+import { sendCompletionSurvey } from '../../services/assrCompletionSurvey';
 import { todayMyt } from './my-time';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono ctx / the untyped scm PostgREST client, as elsewhere in this route
@@ -41,9 +43,9 @@ export async function scheduleDpDate(c: Ctx, sb: Sb, id: string, scheduleDate: s
    whitelisted by the caller (the route) before this runs; the board sends one cell at a time. */
 export async function writeNonSoFields(
   c: Ctx, sb: Sb, type: 'dp' | 'assr' | 'project', id: string,
-  fields: { deliveryMessageStatus?: string | null; timeRange?: string | null; remark?: string | null; amendReason?: string | null; jobKind?: keyof typeof ASSR_LEG_TIME_COL },
+  fields: { deliveryMessageStatus?: string | null; timeRange?: string | null; remark?: string | null; amendReason?: string | null; jobKind?: keyof typeof ASSR_LEG_TIME_COL; seq?: number },
 ): Promise<EditResult> {
-  const { deliveryMessageStatus, timeRange, remark, amendReason, jobKind } = fields;
+  const { deliveryMessageStatus, timeRange, remark, amendReason, jobKind, seq } = fields;
   if (type === 'project') return writeProjectRemark(c, id, remark);
   const assrOnlyChange = type === 'assr' && amendReason !== undefined;
   if (deliveryMessageStatus === undefined && timeRange === undefined && remark === undefined && !assrOnlyChange) {
@@ -71,22 +73,44 @@ export async function writeNonSoFields(
   if (!Number.isFinite(caseId)) return { status: 400, body: { error: 'bad_id', reason: 'assr id must be numeric' } };
   const legCase = await c.env.DB.prepare(assrLegGuardSql(c)).bind(caseId).first();
   if (!legCase) return { status: 404, body: { error: 'not_found' } };
+
+  const occ = seq ?? 1;
+  let legId: number | null = null;
+  if (occ > 1) {
+    const legRow = (await c.env.DB.prepare(
+      `SELECT id FROM assr_case_legs WHERE assr_id = ? AND leg_type = ? AND seq = ? AND archived_at IS NULL`,
+    ).bind(caseId, jobKind, occ).first()) as { id: number } | null;
+    if (!legRow) return { status: 404, body: { error: 'not_found' } };
+    legId = Number(legRow.id);
+  }
   try {
-    const sets: string[] = []; const binds: unknown[] = [];
-    if (deliveryMessageStatus !== undefined) { sets.push(`${ASSR_LEG_MSG_COL[jobKind]} = ?`); binds.push(msg); }
-    if (timeRange !== undefined) { sets.push(`${ASSR_LEG_TIME_COL[jobKind]} = ?`); binds.push(timeRange === '' ? null : timeRange); }
-    if (remark !== undefined) { sets.push(`${ASSR_LEG_REMARK_COL[jobKind]} = ?`); binds.push(note); }
-    if (amendReason !== undefined) { sets.push(`${ASSR_LEG_AMEND_REASON_COL[jobKind]} = ?`); binds.push(amendReason === '' ? null : amendReason); }
-    const res = await c.env.DB.prepare(
-      `UPDATE assr_cases SET ${sets.join(', ')}, updated_at = datetime('now')
-        WHERE id = ? AND archived_at IS NULL`,
-    ).bind(...binds, caseId).run();
-    if (!res.meta.changes) return { status: 404, body: { error: 'not_found' } };
+    if (legId != null) {
+      const pairs: Array<[(typeof EXTRA_FIELD_COL)[keyof typeof EXTRA_FIELD_COL], unknown]> = [];
+      if (deliveryMessageStatus !== undefined) pairs.push([EXTRA_FIELD_COL.messageStatus, msg]);
+      if (timeRange !== undefined) pairs.push([EXTRA_FIELD_COL.timeRange, timeRange === '' ? null : timeRange]);
+      if (remark !== undefined) pairs.push([EXTRA_FIELD_COL.remark, note]);
+      if (amendReason !== undefined) pairs.push([EXTRA_FIELD_COL.amendReason, amendReason === '' ? null : amendReason]);
+      for (const [col, val] of pairs) {
+        const res = await c.env.DB.prepare(assrExtraFieldSql(col)).bind(val, legId, caseId).run();
+        if (!res.meta.changes) return { status: 404, body: { error: 'not_found' } };
+      }
+    } else {
+      const sets: string[] = []; const binds: unknown[] = [];
+      if (deliveryMessageStatus !== undefined) { sets.push(`${ASSR_LEG_MSG_COL[jobKind]} = ?`); binds.push(msg); }
+      if (timeRange !== undefined) { sets.push(`${ASSR_LEG_TIME_COL[jobKind]} = ?`); binds.push(timeRange === '' ? null : timeRange); }
+      if (remark !== undefined) { sets.push(`${ASSR_LEG_REMARK_COL[jobKind]} = ?`); binds.push(note); }
+      if (amendReason !== undefined) { sets.push(`${ASSR_LEG_AMEND_REASON_COL[jobKind]} = ?`); binds.push(amendReason === '' ? null : amendReason); }
+      const res = await c.env.DB.prepare(
+        `UPDATE assr_cases SET ${sets.join(', ')}, updated_at = datetime('now')
+          WHERE id = ? AND archived_at IS NULL`,
+      ).bind(...binds, caseId).run();
+      if (!res.meta.changes) return { status: 404, body: { error: 'not_found' } };
+    }
     if (deliveryMessageStatus !== undefined) {
       const { error } = await sb.from('wa_message_log').insert({
         batch_id: crypto.randomUUID(),
         company_id: legCase.company_id ?? null,
-        doc_no: `${legCase.assr_no}#${jobKind}`,
+        doc_no: occ > 1 ? `${legCase.assr_no}#${jobKind}#${occ}` : `${legCase.assr_no}#${jobKind}`,
         phone: '',
         payload: JSON.stringify({ status: msg }),
         http_code: null,
@@ -108,10 +132,14 @@ export async function writeNonSoFields(
      delivered -> stamp actual_* (leg shows DELIVERED), clear cancelled_*
      cancelled -> stamp cancelled_* (leg DROPS off the board), clear actual_*
      pending   -> clear both (leg back to pending)
-   It records the step and NEVER closes the case (closure stays a separate ASSR-
-   module action). The caller has already run assrLegGuardSql, so this re-reads
-   nothing — it writes + logs. Here (not in the router) to keep delivery-planning.ts
-   under its size ceiling. */
+   It records the step and otherwise stays leg-only. The ONE exception (G5, owner
+   2026-12-10, Option A): the first-trip delivery leg marked Delivered closes the
+   case exactly as a crew POD does, because the stage is still pending_delivery_service
+   (the same guard advanceServiceCase uses). Every other leg/status/stage stays
+   leg-only — closure is otherwise a separate ASSR-module action. The caller has
+   already run assrLegGuardSql, so this re-reads nothing beyond that stage check —
+   it writes + logs. Here (not in the router) to keep delivery-planning.ts under its
+   size ceiling. */
 export async function writeAssrLegStatus(
   c: Ctx, caseId: number, jobKind: keyof typeof ASSR_ACTUAL_COL, status: 'delivered' | 'cancelled' | 'pending', by: string,
 ): Promise<EditResult> {
@@ -120,7 +148,14 @@ export async function writeAssrLegStatus(
   const cancelledAt = status === 'cancelled' ? today : null;
   const action = status === 'delivered' ? 'leg_delivered' : status === 'cancelled' ? 'leg_cancelled' : 'leg_reopened';
   const verb = status === 'delivered' ? 'marked delivered' : status === 'cancelled' ? 'cancelled' : 'reopened';
+  const closesCase = jobKind === 'delivery' && status === 'delivered';
   try {
+    // company-scope: the case was admitted by the caller's assrLegGuardSql predicate;
+    // read its stage now to mirror the crew-POD close (G5, owner 2026-12-10).
+    const fresh = closesCase
+      ? ((await c.env.DB.prepare(`SELECT stage FROM assr_cases WHERE id = ?`).bind(caseId).first()) as { stage: string | null } | null)
+      : null;
+    const stage = String(fresh?.stage ?? '');
     const res = await c.env.DB.prepare(
       `UPDATE assr_cases SET ${ASSR_ACTUAL_COL[jobKind]} = ?, ${ASSR_CANCELLED_COL[jobKind]} = ?, updated_at = datetime('now')
         WHERE id = ? AND archived_at IS NULL`,
@@ -128,10 +163,38 @@ export async function writeAssrLegStatus(
     if (!res.meta.changes) return { status: 404, body: { error: 'not_found' } };
     await logActivity(c.env, caseId, action, null, status === 'pending' ? null : today,
       `${jobKind} leg ${verb} on the Delivery Planning board by ${by}`, null, 'service');
+    if (closesCase && stage === 'pending_delivery_service') {
+      const userId = Number(c.get('houzsUser')?.id) || 0;
+      await transitionStage(c.env, caseId, 'completed', userId, 'Delivered on the board');
+      await sendCompletionSurvey(c.env, caseId);
+    }
   } catch (e) {
     return { status: 500, body: { error: 'update_failed', reason: String((e as Error).message).slice(0, 200) } };
   }
   return { status: 200, body: { ok: true, assr: { id: caseId, job_kind: jobKind, status, delivered_at: deliveredAt, cancelled_at: cancelledAt } } };
+}
+
+/* Same Delivered / Cancelled / pending dropdown for an EXTRA (2nd, 3rd ...) trip
+   (owner 2026-12-08): writes the assr_case_legs row by id instead of the case
+   columns. The caller has already company-checked the case (assrLegGuardSql) and
+   resolved legId from (case, leg, seq). Never closes the case. */
+export async function writeAssrExtraLegStatus(
+  c: Ctx, caseId: number, legId: number, legLabel: string, status: 'delivered' | 'cancelled' | 'pending', by: string,
+): Promise<EditResult> {
+  const today = todayMyt();
+  const deliveredAt = status === 'delivered' ? today : null;
+  const cancelledAt = status === 'cancelled' ? today : null;
+  const action = status === 'delivered' ? 'leg_delivered' : status === 'cancelled' ? 'leg_cancelled' : 'leg_reopened';
+  const verb = status === 'delivered' ? 'marked delivered' : status === 'cancelled' ? 'cancelled' : 'reopened';
+  try {
+    const res = await c.env.DB.prepare(assrExtraMarkSql()).bind(deliveredAt, cancelledAt, legId, caseId).run();
+    if (!res.meta.changes) return { status: 404, body: { error: 'not_found' } };
+    await logActivity(c.env, caseId, action, null, status === 'pending' ? null : today,
+      `${legLabel} leg ${verb} on the Delivery Planning board by ${by}`, null, 'service');
+  } catch (e) {
+    return { status: 500, body: { error: 'update_failed', reason: String((e as Error).message).slice(0, 200) } };
+  }
+  return { status: 200, body: { ok: true, assr: { id: caseId, leg_id: legId, status, delivered_at: deliveredAt, cancelled_at: cancelledAt } } };
 }
 
 async function writeProjectRemark(c: Ctx, id: string, remark: string | null | undefined): Promise<EditResult> {

@@ -264,7 +264,8 @@ app.get("/log", (c) => {
 app.get("/links", (c) => {
   const hub = hubFor(c);
   if (hub instanceof Response) return hub;
-  return relay(c, hubFetch(hub, "/links"));
+  const cursor = c.req.query("cursor") ?? "";
+  return relay(c, hubFetch(hub, ID.test(cursor) ? `/links?cursor=${cursor}` : "/links"));
 });
 
 app.post("/links", async (c) => {

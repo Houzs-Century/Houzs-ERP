@@ -35,6 +35,7 @@ import companies from "./routes/companies";
 import tableLayouts from "./routes/tableLayouts";
 import notifications from "./routes/notifications";
 import badgeCounts, { setBadgeDispatch } from "./routes/badgeCounts";
+import { setFleetDayDispatch } from "./scm/routes/fleet-day-summary";
 import pushDevices from "./routes/push";
 import itSupport from "./routes/itSupport";
 import mcpRoutes, { mcpWellKnown, setMcpApp } from "./routes/mcp";
@@ -122,7 +123,10 @@ import { autoReadBills } from "./scm/lib/threepl-bill-import";
 import { relinkHeldBackSweep } from "./scm/lib/autocount-relink-sweep";
 import { deliveryDateSweep } from "./scm/lib/autocount-delivery-date-sweep";
 import { refreshAllMrpSnapshots } from "./scm/lib/mrp-snapshot";
+import { planningRefreshDue } from "./scm/lib/cron-cadence";
 import { deliverDueShippedOrders } from "./scm/lib/deliver-due-shipped";
+import { sweepDeliveryInvoices } from "./scm/lib/delivery-invoice-run";
+import { sweepReturnCredits } from "./scm/lib/return-auto-credit";
 import { refreshProcurementOverviewSnapshots } from "./scm/routes/procurement-overview";
 import { amendmentMirror } from "./scm/routes/amendment-mirror";
 import { customerMirror } from "./scm/routes/customer-mirror";
@@ -144,6 +148,8 @@ import { printPreviewUpload, publicPrintPreview, sweepExpiredPrintPreviews } fro
 import { publicContractorCalendar } from "./routes/publicContractorCalendar";
 import { publicBrandCalendar } from "./routes/publicBrandCalendar";
 import { brandShare } from "./routes/brandShare";
+import { publicRegionCalendar } from "./routes/publicRegionCalendar";
+import { regionShare } from "./routes/regionShare";
 import { projectForecast } from "./routes/projectForecast";
 import { drainEmailOutbox } from "./services/email";
 import { sendAllMeetingMail } from "./services/meetingMail";
@@ -323,6 +329,7 @@ app.route("/api/public/do-scan", publicDoScan);
 
 app.route("/api/public/contractor-calendar", publicContractorCalendar);
 app.route("/api/public/brand-calendar", publicBrandCalendar);
+app.route("/api/public/region-calendar", publicRegionCalendar);
 app.route("/api/public/meetings", publicMeetings);
 app.route("/api/public/print-preview", publicPrintPreview);
 
@@ -373,6 +380,15 @@ setBadgeDispatch((c, req) => {
   return Promise.resolve(app.fetch(req, c.env, ctx));
 });
 app.route("/api/badge-counts", badgeCounts);
+setFleetDayDispatch((c, req) => {
+  let ctx: Parameters<typeof app.fetch>[2];
+  try {
+    ctx = c.executionCtx;
+  } catch {
+    ctx = undefined;
+  }
+  return Promise.resolve(app.fetch(req, c.env, ctx));
+});
 
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);
@@ -396,6 +412,7 @@ app.use("/api/projects/overview/*", requirePageAccessOrDirector);
 app.route("/api/projects/overview", projectOverview);
 app.route("/api/projects", projects);
 app.route("/api/brand-share", brandShare);
+app.route("/api/region-share", regionShare);
 app.route("/api/project-forecast", projectForecast);
 app.use("/api/project-sales-orders/*", requirePageAccessOrSalesView("sales"));
 app.route("/api/project-sales-orders", projectSalesOrders);
@@ -686,15 +703,17 @@ export default {
           .catch((e) => console.error("[cron so-allocation]", e))
       );
     } else if (event.cron === "*/15 * * * *") {
-      ctx.waitUntil(
-        track("mrp-snapshot", () => refreshAllMrpSnapshots(env, new Date().toISOString()))
-          .catch((e) => console.error("[cron mrp-snapshot]", e))
-      );
-      // HC-0145: the Procurement Overview's default views, served from KV between runs.
-      ctx.waitUntil(
-        track("procurement-overview", () => refreshProcurementOverviewSnapshots(env, todayMyt()))
-          .catch((e) => console.error("[cron procurement-overview]", e))
-      );
+      if (planningRefreshDue(event.scheduledTime)) {
+        ctx.waitUntil(
+          track("mrp-snapshot", () => refreshAllMrpSnapshots(env, new Date().toISOString(), todayMyt()))
+            .catch((e) => console.error("[cron mrp-snapshot]", e))
+        );
+        // HC-0145: the Procurement Overview's default views, served from KV between runs.
+        ctx.waitUntil(
+          track("procurement-overview", () => refreshProcurementOverviewSnapshots(env, todayMyt()))
+            .catch((e) => console.error("[cron procurement-overview]", e))
+        );
+      }
       ctx.waitUntil(
         track("mcp-brief", () => runBriefs(env, ctx, event.scheduledTime))
           .then((r) => { if (r.due) console.log(`[cron mcp-brief] ${JSON.stringify(r)}`); })
@@ -887,6 +906,17 @@ export default {
           .then((r) => console.log(`[cron deliver-due] scanned=${r.scanned} delivered=${r.delivered} skipped=${r.skipped}`))
           .catch((e) => console.error("[cron deliver-due]", e))
       );
+      // Delivery-to-invoice catch-up (owner 2026-12-08), then the credit notes
+      // of returns saved 3 days ago (owner 2026-12-09): only companies whose
+      // flow runs; a no-op for every other.
+      ctx.waitUntil((async () => {
+        await track("delivery-invoice", () => sweepDeliveryInvoices(getSupabaseService(env), todayMyt()))
+          .then((r) => console.log(`[cron delivery-invoice] companies=${r.companies} orders=${r.orders} invoiced=${r.invoiced.length} failed=${r.failed}`))
+          .catch((e) => console.error("[cron delivery-invoice]", e));
+        await track("return-credit", () => sweepReturnCredits(getSupabaseService(env), todayMyt()))
+          .then((r) => console.log(`[cron return-credit] companies=${r.companies} returns=${r.returns} credited=${r.credited.length} failed=${r.failed}`))
+          .catch((e) => console.error("[cron return-credit]", e));
+      })());
       if (!isAutoCountSyncDisabled(env)) {
         ctx.waitUntil(
           track("do-mirror", () => runDoMirrorSync(env, "SCHEDULED"))

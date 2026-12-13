@@ -817,7 +817,7 @@ export function EntryPanel({
   // and avoids a conditional hook call.
   // The list payload also carries organizer / venue / event_type_name — read
   // here so a solo roadshow's organizer is masked in the option text for
-  // everyone outside BD / Owner / weisiang (owner 2026-09-18).
+  // everyone without the Can open projects tick (owner 2026-09-18, 2026-12-10).
   const projectsQ = useQuery<{ data: Array<SoloMaskProject & { id: number; code: string }> }>("/api/projects?per_page=200",
     () => api.get("/api/projects?per_page=200")
   );

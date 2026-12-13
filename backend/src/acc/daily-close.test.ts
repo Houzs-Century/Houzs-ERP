@@ -18,6 +18,8 @@ describe('bucketPayments — the drawer view', () => {
       { method: 'installment', merchant_provider: 'MBB', amount_sen: 40 },
       { method: 'merchant', merchant_provider: 'GHL', amount_sen: 7 },
       { method: 'merchant', merchant_provider: null, amount_sen: 9 },
+      /* A fair voucher is its own bucket: the organiser pays it, no bank or card report (owner 2026-12-04). */
+      { method: 'voucher', merchant_provider: null, amount_sen: 20 },
       { method: 'imported', merchant_provider: null, amount_sen: 99999 },
       /* Money moved from a cancelled order never passed the till (docs/bugs/0927). */
       { method: 'converted', merchant_provider: null, amount_sen: 77777 },
@@ -27,6 +29,7 @@ describe('bucketPayments — the drawer view', () => {
     expect(buckets.get('MBB')).toBe(340);
     expect(buckets.get('GHL')).toBe(7);
     expect(buckets.get('UNMAPPED')).toBe(9);
+    expect(buckets.get('voucher')).toBe(20);
     expect([...buckets.keys()]).not.toContain('imported');
   });
 });

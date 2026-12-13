@@ -57,7 +57,7 @@ if (canonicalTarget) window.location.replace(canonicalTarget);
 const LeaveGuardBridge = lazy(() => import("./components/LeaveGuardBridge").then((m) => ({ default: m.LeaveGuardBridge })));
 const SurveyPublic = lazy(() => import("./pages/SurveyPublic").then((m) => ({ default: m.SurveyPublic })));
 const PortalApp = lazy(() => import("./portal/PortalApp").then((m) => ({ default: m.PortalApp })));
-const MeetingBook = lazy(() => import("./pages/MeetingBook").then((m) => ({ default: m.MeetingBook })));
+const MeetingBook = lazy(() => import("./pages/Meetings/MeetingBook").then((m) => ({ default: m.MeetingBook })));
 const PublicDoScan = lazy(() => import("./pages/PublicDoScan").then((m) => ({ default: m.PublicDoScan })));
 const PublicDoScanBasket = lazy(() => import("./pages/PublicDoScanBasket").then((m) => ({ default: m.PublicDoScanBasketPage })));
 const ResetPassword = lazy(() => import("./pages/ResetPassword").then((m) => ({ default: m.ResetPassword })));
@@ -65,6 +65,7 @@ const AcceptInviteScreen = lazy(() => import("./auth/AuthScreens").then((m) => (
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy").then((m) => ({ default: m.PrivacyPolicy })));
 const ContractorCalendar = lazy(() => import("./pages/ContractorCalendar").then((m) => ({ default: m.ContractorCalendar })));
 const BrandCalendar = lazy(() => import("./pages/ContractorCalendar").then((m) => ({ default: m.BrandCalendar })));
+const RegionCalendar = lazy(() => import("./pages/ContractorCalendar").then((m) => ({ default: m.RegionCalendar })));
 
 function PublicFallback() {
   return <div className="flex min-h-screen items-center justify-center text-sm text-ink-muted">Loading</div>;
@@ -166,6 +167,13 @@ function RootApp() {
     return (
       <LazySlot resetKey={`public:${surface}`} fallback={<PublicFallback />}>
         <BrandCalendar />
+      </LazySlot>
+    );
+  }
+  if (surface === "region") {
+    return (
+      <LazySlot resetKey={`public:${surface}`} fallback={<PublicFallback />}>
+        <RegionCalendar />
       </LazySlot>
     );
   }

@@ -3,6 +3,7 @@ import {
   deliveryBroughtForward,
   deliveryNeedsPurchaserOk,
   poAwaitingSupplier,
+  processingDateClearVerdict,
   processingDateFrozenByPo,
   PROCESSING_DATE_PO_LOCKED,
   PURCHASER_OK_REQUIRED,
@@ -60,4 +61,20 @@ describe('poAwaitingSupplier', () => {
 test('refusal messages stay under the 200-character client limit', () => {
   expect(PROCESSING_DATE_PO_LOCKED.message.length).toBeLessThan(200);
   expect(PURCHASER_OK_REQUIRED.message.length).toBeLessThan(200);
+});
+
+describe('processingDateClearVerdict (owner 2026-12-04)', () => {
+  test('proceed day, no PO: a sales person clears it with no permission and no approval', () => {
+    expect(processingDateClearVerdict({ dateLocked: false, hasLivePo: false, canRemoveLocked: false })).toBe('allow');
+  });
+  test('proceed day with a live PO: an amendment, even for the Owner', () => {
+    expect(processingDateClearVerdict({ dateLocked: false, hasLivePo: true, canRemoveLocked: true })).toBe('needs_amendment');
+  });
+  test('locked with a live PO: an amendment, even for the Owner', () => {
+    expect(processingDateClearVerdict({ dateLocked: true, hasLivePo: true, canRemoveLocked: true })).toBe('needs_amendment');
+  });
+  test('locked, no PO: only a remove_processing_date holder', () => {
+    expect(processingDateClearVerdict({ dateLocked: true, hasLivePo: false, canRemoveLocked: false })).toBe('needs_permission');
+    expect(processingDateClearVerdict({ dateLocked: true, hasLivePo: false, canRemoveLocked: true })).toBe('allow');
+  });
 });

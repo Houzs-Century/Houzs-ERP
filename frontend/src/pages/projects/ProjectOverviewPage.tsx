@@ -21,7 +21,7 @@ import { DateRangeButton } from "../../components/DateRangeButton";
 import { PROJECT_REPORT_RANGE_PRESETS, monthEnd, presetLabel, presetOf } from "../../lib/dateRangePresets";
 import { ProjectOverviewTable } from "./ProjectOverviewTable";
 import { ProjectDataGapsPanel, ProjectStuckPanel } from "./ProjectOverviewParts";
-import { figuresOf, totalsOf, groupBy, drillOf, heldVsComing, isHeld, forecastShareOf, pctOf, type OvProject, type Drill } from "./projectOverviewModel";
+import { figuresOf, totalsOf, groupBy, drillOf, heldVsComing, isHeld, forecastShareOf, pctOf, projectCount, type OvProject, type Drill } from "./projectOverviewModel";
 import { VIEW_PARAMS, readView, rememberOpenedFrom, takeScroll, writeView, type Dim, type OverviewView } from "./projectOverviewView";
 
 type Part = "all" | "held" | "coming";
@@ -239,7 +239,7 @@ export function ProjectOverviewPage() {
 
       {/* The project list first, the venue rent after it (owner 2026-10-25:
           把venue rent 和 project 倒反位置). */}
-      <Panel title={`Projects${pick ? ` · ${pick}` : ""}${partLabel}`} hint={`${listed.length} projects · amounts in RM · click one to open it · yellow = last event's figure, teal = typed forecast`}
+      <Panel title={`Projects${pick ? ` · ${pick}` : ""}${partLabel}`} hint={`${projectCount(listed.map((r) => r.p))} projects · amounts in RM · click one to open it · yellow = last event's figure, teal = typed forecast`}
         right={pick ? <button type="button" className="text-[12px] text-primary hover:underline" onClick={() => setView({ pick: null })}>Show all</button> : undefined}>
         <div ref={tableRef}>
           <ProjectOverviewTable rows={listed} loading={q.loading} onOpen={openProject} />

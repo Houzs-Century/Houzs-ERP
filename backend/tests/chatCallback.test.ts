@@ -30,6 +30,7 @@ const sources = import.meta.glob(
     "../src/lib/chat-request-patch.ts",
     "../src/lib/chat-callback-record.ts",
     "../src/scm/lib/assr-arrangement-message.ts",
+    "../src/scm/lib/delivery-message-latest.ts",
   ],
   { query: "?raw", import: "default", eager: true },
 ) as Record<string, string>;
@@ -236,11 +237,11 @@ describe("callback rows cannot masquerade as send status", () => {
     const src = deliveryMessages();
     const idx = src.indexOf("deliveryMessages.post('/statuses'");
     expect(idx, "the /statuses handler moved").toBeGreaterThan(-1);
-    const handler = src.slice(idx);
-    // Callback rows are NEWER than the send they answer, and the handler takes
-    // the first hit per doc — without this predicate every answered message
+    expect(src.slice(idx)).toContain("latestDeliveryMessageStatuses(");
+    // Callback rows are NEWER than the send they answer, and the read takes
+    // the newest row per doc — without this predicate every answered message
     // would report itself as freshly sent.
-    expect(handler).toMatch(/\.eq\('source',\s*'delivery-planning'\)/);
+    expect(stripComments(source("lib/delivery-message-latest.ts"))).toMatch(/source\s*=\s*'delivery-planning'/);
   });
 
   test("the callback writes a source the filter excludes", () => {

@@ -69,6 +69,7 @@ import {
   type PhotoLayout,
   type TargetType,
   type VideoLayout,
+  bannerFeedQuery,
 } from "../lib/announcementAudience";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -547,9 +548,11 @@ app.get("/banner", async (c) => {
   // user's own receipts, no company dimension), and the notices it is joined
   // against in JS pass companyCanSee(allowed) at the filter below — a receipt
   // for a notice the caller's companies cannot see never reaches the payload.
+  const feed = bannerFeedQuery(systemOnly, user.id, new Date().toISOString());
   const [res, ackRes, myReminders] = await Promise.all([
     c.env.DB
-      .prepare(`SELECT * FROM announcements WHERE is_active = 1 ORDER BY created_at DESC`)
+      .prepare(feed.sql)
+      .bind(...feed.binds)
       .all<AnnouncementRow>(),
     c.env.DB
       // company-scope: keyed on the caller's own user_id; the notice side is gated by companyCanSee below.

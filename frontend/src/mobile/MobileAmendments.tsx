@@ -1,3 +1,4 @@
+import { isPairHeld } from "../vendor/scm/lib/amendment-date-pair";
 import { useMemo, useState } from "react";
 import { useAmendments, type AmendmentRow } from "../vendor/scm/lib/so-amendment-queries";
 import {
@@ -25,7 +26,7 @@ import {
 import { useRefreshApprovalBadges } from "../hooks/useAmendmentApprovals";
 import { MobileRefundApprovals } from "./MobileRefundApprovals";
 import { useAuth as useHouzsAuth } from "../auth/AuthContext";
-import { customerRefOf } from "../../../shared/src/lib/customer-ref";
+import { salesOrderRefOf } from "../../../shared/src/lib/customer-ref";
 import { formatDate } from "../lib/utils";
 import { useStaffLookup } from "../hooks/useStaffLookup";
 import "./mobile.css";
@@ -102,7 +103,7 @@ export function MobileAmendments({
   const refreshBadges = useRefreshApprovalBadges();
   const cancelActions = useCancelRequestActions(refreshBadges);
 
-  const referenceOf = (a: AmendmentRow) => customerRefOf({ ref: a.so_ref, customer_so_no: a.so_customer_so_no });
+  const referenceOf = (a: AmendmentRow) => salesOrderRefOf({ ref: a.so_ref, customer_so_no: a.so_customer_so_no });
   const allRows = useMemo<AmendmentQueueRow[]>(
     () => buildAmendmentQueueRows(data?.amendments ?? [], cancels.data?.requests ?? [], referenceOf),
     [data, cancels.data],
@@ -139,7 +140,7 @@ export function MobileAmendments({
             {r.reason ? `"${r.reason}"` : ""}
           </div>
         )}
-        {r.kind === "CANCEL" && <div className="amdno">{r.statusLabel}</div>}
+        {(r.kind === "CANCEL" || isPairHeld(a)) && <div className="amdno">{r.statusLabel}</div>}
         {r.approvalRemarks && <div className="amdno">Approval remarks: "{r.approvalRemarks}"</div>}
         {a && (a.lane_flag_note ?? "").trim() && (
           <div className="amdno" style={{ color: "var(--amber, #a66a00)" }}>

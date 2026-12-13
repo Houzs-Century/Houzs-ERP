@@ -25,6 +25,7 @@ import {
   useSoDropdownOptions, optionsOrFallback,
 } from '../../vendor/scm/lib/so-dropdown-options-queries';
 import { SoLineCard, emptySoLine, type SoLineDraft } from '../../vendor/scm/components/SoLineCard';
+import { LineRackSelect } from '../../vendor/scm/components/LineRackSelect';
 import styles from './SalesOrderDetail.module.css';
 import { PageHeader } from '../../components/Layout';
 import { fmtMoneySen } from '@2990s/shared';
@@ -33,7 +34,7 @@ import { parseReturnLineQty, returnLineQtyMessage } from '../../vendor/shared/re
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
-type DraftLine = SoLineDraft & { rid: string; doItemId?: string; condition?: string };
+type DraftLine = SoLineDraft & { rid: string; doItemId?: string; condition?: string; rackId?: string | null; warehouseId?: string | null };
 
 const fmtRm = (centi: number, currency = 'MYR'): string => fmtMoneySen(centi, currency);
 
@@ -146,6 +147,8 @@ export const DeliveryReturnNew = () => {
         remark: '',
         doItemId: s.doItemId,
         condition: s.condition || 'NEW',
+        rackId: null,
+        warehouseId: (dval.warehouse_id as string | null | undefined) ?? null,
       })));
       removeScmHandoff('drFromDoPicks');
     } else if (doItems.length > 0) {
@@ -164,6 +167,8 @@ export const DeliveryReturnNew = () => {
         remark: '',
         doItemId: (it.id as string) ?? undefined,
         condition: 'NEW',
+        rackId: null,
+        warehouseId: (it.warehouse_id as string | null | undefined) ?? (dval.warehouse_id as string | null | undefined) ?? null,
       })));
     }
 
@@ -180,7 +185,7 @@ export const DeliveryReturnNew = () => {
   const onCityPick = (next: string) => applyTriple(pickCity(locRows, { state, city, postcode }, next));
   const onPostcodePick = (next: string) => applyTriple(pickPostcode(locRows, { state, city, postcode }, next));
 
-  const updateLine = (rid: string, patch: Partial<SoLineDraft>) =>
+  const updateLine = (rid: string, patch: Partial<DraftLine>) =>
     setLines((prev) => prev.map((l) => (l.rid === rid ? { ...l, ...patch } : l)));
   const dropLine = (rid: string) => setLines((prev) => prev.filter((l) => l.rid !== rid));
 
@@ -250,6 +255,7 @@ export const DeliveryReturnNew = () => {
           unitCostSen: l.unitCostSen,
           variants: l.variants,
           doItemId: l.doItemId,
+          rackId: l.rackId ?? null,
         })),
       },
       {
@@ -460,19 +466,30 @@ export const DeliveryReturnNew = () => {
         <header className={styles.cardHeader}><h2 className={styles.cardTitle}>Returned Items ({lines.length})</h2></header>
         <div className={styles.cardBody} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {lines.map((line, idx) => (
-            <SoLineCard
-              key={line.rid}
-              index={idx}
-              draft={line}
-              onChange={(patch) => updateLine(line.rid, patch)}
-              onRemove={() => dropLine(line.rid)}
-              canRemove={lines.length > 1}
-              variantsRequired={false}
-              specLockedReason={null}
-              lineDateLocked={false}
-              seedSofaLegDefault={false}
-              attachOptions={null}
-            />
+            <div key={line.rid} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <SoLineCard
+                index={idx}
+                draft={line}
+                onChange={(patch) => updateLine(line.rid, patch)}
+                onRemove={() => dropLine(line.rid)}
+                canRemove={lines.length > 1}
+                variantsRequired={false}
+                specLockedReason={null}
+                lineDateLocked={false}
+                seedSofaLegDefault={false}
+                attachOptions={null}
+              />
+              <label className={styles.field} style={{ maxWidth: 320 }}>
+                <span className={styles.fieldLabel}>Put back on rack</span>
+                <LineRackSelect
+                  warehouseId={line.warehouseId ?? null}
+                  value={line.rackId ?? null}
+                  onChange={(rackId) => updateLine(line.rid, { rackId })}
+                  ariaLabel={`Rack for returned ${line.itemCode || 'line'}`}
+                  className={styles.fieldInput}
+                />
+              </label>
+            </div>
           ))}
           {lines.length === 0 && (
             <div style={{

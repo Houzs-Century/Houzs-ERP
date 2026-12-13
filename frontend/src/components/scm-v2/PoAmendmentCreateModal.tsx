@@ -16,6 +16,7 @@ import {
   type PoAmendmentHeaderChanges,
 } from "../../vendor/scm/lib/po-amendment-queries";
 import { DateField } from "../../vendor/scm/components/DateField";
+import { raisedSoAmendmentsNotice } from "../../vendor/scm/lib/linked-docs-change";
 import { parseMoneyToSen } from "../../lib/money";
 import { useIdempotencyKey } from "../../lib/idempotency";
 
@@ -156,7 +157,8 @@ export function PoAmendmentCreateModal({
         lines,
         idempotencyKey,
       });
-      notify({ title: "Amendment raised", body: `${res.amendment.amendment_no ?? poNumber} is now awaiting approval.` });
+      const soNotice = raisedSoAmendmentsNotice(res.linkedSoAmendments);
+      notify({ title: "Amendment raised", body: `${res.amendment.amendment_no ?? poNumber} is now awaiting approval.${soNotice ? ` ${soNotice}` : ""}` });
       onCreated?.(res.amendment.id);
       onClose();
     } catch (e) {

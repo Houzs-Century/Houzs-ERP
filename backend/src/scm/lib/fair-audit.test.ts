@@ -90,10 +90,12 @@ describe('canReassignFair — Finance or PMS (owner 2026-10-16: 「就开放 fin
     expect(canReassignFair(as({ permissions_set: new Set(['scm.finance.accounting']) }))).toBe(true);
     expect(canReassignFair(as({ permissions_set: new Set(['*']) }))).toBe(true);
   });
-  it('PMS — whoever may open a fair: a BD role, the Owner position, weisiang', () => {
-    expect(canReassignFair(as({ role_name: 'BD Executive' }))).toBe(true);
-    expect(canReassignFair(as({ position_name: 'Owner' }))).toBe(true);
-    expect(canReassignFair(as({ email: 'weisiang329@gmail.com' }))).toBe(true);
+  it('PMS — whoever may open a fair: the member ticked "Can open projects" (owner 2026-12-10)', () => {
+    expect(canReassignFair(as({ can_create_projects: true }))).toBe(true);
+  });
+  it('the old rule no longer opens it: a BD role or the Owner title without the tick', () => {
+    expect(canReassignFair(as({ role_name: 'BD Executive' }))).toBe(false);
+    expect(canReassignFair(as({ position_name: 'Owner', can_create_projects: false }))).toBe(false);
   });
   it('anyone else may not — a salesperson changes their own order instead', () => {
     expect(canReassignFair(as({ position_name: 'Sales Executive', permissions_set: new Set(['scm.access', 'scm.sales.orders']) }))).toBe(false);

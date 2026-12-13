@@ -42,6 +42,7 @@ export const fieldsSchema = z.object({
   amendedDeliveryDate: z.string().nullable().optional(),
   timeRange: z.string().nullable().optional(),
   jobKind: z.enum(ASSR_BOARD_LEGS).optional(),
+  assrSeq: z.number().int().min(1).max(99).optional(),
   timeConfirmed: z.boolean().nullable().optional(),
   arrivalAt: z.string().nullable().optional(),
   departureAt: z.string().nullable().optional(),

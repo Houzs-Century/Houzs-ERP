@@ -77,6 +77,20 @@ export function isAllStateDefectReviewer(
   return user?.id != null && ALL_STATE_DEFECT_REVIEWER_IDS.has(user.id);
 }
 
+const REGION_DEFECT_REVIEWER_IDS = new Set<number>([82]);
+
+/** HC-0275: the region-state defect reviewer (Nancy). The "Ops Exec" role, or
+ *  her account id (prod users.id 82): on 2026-11-23 she moved to the role "Senior
+ *  Operation Executive". MIRROR REGION_DEFECT_REVIEWER_IDS in
+ *  frontend/src/pages/projects/defectReviewer.ts. */
+export function isRegionDefectReviewer(
+  user: { id?: number | null; role_name?: string | null } | null | undefined,
+): boolean {
+  if (!user) return false;
+  if ((user.role_name ?? "").trim().toLowerCase() === "ops exec") return true;
+  return user.id != null && REGION_DEFECT_REVIEWER_IDS.has(user.id);
+}
+
 /** Is this project's state reviewed by the region warehouse (Ops Exec)? */
 export function isDefectRegionState(state: string | null | undefined): boolean {
   const s = (state ?? "").trim().toLowerCase();

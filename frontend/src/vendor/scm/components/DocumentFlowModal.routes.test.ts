@@ -7,7 +7,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const read = (p: string) => readFileSync(path.resolve(__dirname, p), "utf8");
-const modal = read("./DocumentFlowModal.tsx");
+const modal = read("../lib/flow-node-meta.ts");
 const app = read("../../../App.tsx");
 
 const mapRoutes = [...modal.matchAll(/route:\s*\(id\)\s*=>\s*`([^`]+)`/g)].map((m) => m[1].replace(/\$\{[^}]+\}/g, ":x"));
@@ -15,7 +15,7 @@ const appRoutes = [...app.matchAll(/<Route\s+path="([^"]+)"/g)].map((m) => m[1].
 
 describe("Relationship Map links", () => {
   it("reads every node route", () => {
-    expect(mapRoutes.length).toBeGreaterThanOrEqual(14);
+    expect(mapRoutes.length).toBeGreaterThanOrEqual(16);
   });
   it.each(mapRoutes)("%s is a page the app has", (r) => {
     expect(appRoutes).toContain(r);

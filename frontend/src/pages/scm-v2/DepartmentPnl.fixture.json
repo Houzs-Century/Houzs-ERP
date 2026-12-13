@@ -66,68 +66,524 @@
       }
     ],
     "rates": {
-      "gaBp": 800,
+      "gaBp": 500,
       "operationBp": 700,
       "logisticsBp": 300,
       "setupDismantleBp": 100,
       "merchandiseBp": 200
     },
-    "summary": {
+    "months": [
+      "2026-09",
+      "2026-10"
+    ],
+    "columns": [
+      {
+        "key": "exhibition",
+        "label": "Exhibition"
+      },
+      {
+        "key": "operation",
+        "label": "Operation"
+      },
+      {
+        "key": "logistics",
+        "label": "Logistics"
+      },
+      {
+        "key": "setupDismantle",
+        "label": "Setup & dismantle"
+      },
+      {
+        "key": "ga",
+        "label": "G&A"
+      },
+      {
+        "key": "none",
+        "label": "No department yet"
+      }
+    ],
+    "blocks": {
+      "tradingIncome": [
+        {
+          "kind": "account",
+          "id": "order:bedframe",
+          "key": "order:bedframe",
+          "label": "Bedframe",
+          "pct": null,
+          "children": [],
+          "cells": {
+            "exhibition": 2500000,
+            "total": 2500000
+          },
+          "amountSen": 2500000
+        },
+        {
+          "kind": "account",
+          "id": "order:mattress",
+          "key": "order:mattress",
+          "label": "Mattress",
+          "pct": null,
+          "children": [],
+          "cells": {
+            "exhibition": 1800000,
+            "total": 1800000
+          },
+          "amountSen": 1800000
+        }
+      ],
+      "costOfSales": [
+        {
+          "kind": "account",
+          "id": "order:bedframe",
+          "key": "order:bedframe",
+          "label": "Bedframe",
+          "pct": null,
+          "children": [],
+          "cells": {
+            "exhibition": 1000000,
+            "total": 1000000
+          },
+          "amountSen": 1000000
+        },
+        {
+          "kind": "account",
+          "id": "order:mattress",
+          "key": "order:mattress",
+          "label": "Mattress",
+          "pct": null,
+          "children": [],
+          "cells": {
+            "exhibition": 700000,
+            "total": 700000
+          },
+          "amountSen": 700000
+        }
+      ],
+      "otherIncome": [
+        {
+          "kind": "category",
+          "id": "sec:OTHER INCOMES",
+          "label": "OTHER INCOMES",
+          "amountSen": 111000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:599-0000",
+              "label": "599-0000 · ADDITIONAL INCOME",
+              "code": "599-0000",
+              "key": "599-0000",
+              "amountSen": 111000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "operation": 70000,
+                "logistics": 40000,
+                "ga": 1000,
+                "total": 111000
+              }
+            }
+          ],
+          "cells": {
+            "operation": 70000,
+            "logistics": 40000,
+            "ga": 1000,
+            "total": 111000
+          }
+        }
+      ],
+      "expenses": [
+        {
+          "kind": "account",
+          "id": "acc:900-A004",
+          "label": "900-A004 · ADVERTISEMENT - MANAGEMENT FEES",
+          "code": "900-A004",
+          "key": "900-A004",
+          "amountSen": 8500,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "operation": 6000,
+            "ga": 2500,
+            "total": 8500
+          }
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-B003",
+          "label": "900-B003 · BOOTH SET UP",
+          "code": "900-B003",
+          "key": "900-B003",
+          "amountSen": 850000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "exhibition": 850000,
+            "total": 850000
+          }
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-P001",
+          "label": "900-P001 · PRINTING & STATIONERY",
+          "code": "900-P001",
+          "key": "900-P001",
+          "amountSen": 5000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "ga": 5000,
+            "total": 5000
+          }
+        },
+        {
+          "kind": "category",
+          "id": "acc:900-R000",
+          "label": "RENTAL",
+          "amountSen": 940000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:900-R004",
+              "label": "900-R004 · WAREHOUSE - (PENANG)",
+              "code": "900-R004",
+              "key": "900-R004",
+              "amountSen": 180000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "operation": 180000,
+                "total": 180000
+              }
+            },
+            {
+              "kind": "account",
+              "id": "acc:900-R005",
+              "label": "900-R005 · WAREHOUSE - (BELAKONG)",
+              "code": "900-R005",
+              "key": "900-R005",
+              "amountSen": 540000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "operation": 540000,
+                "total": 540000
+              }
+            },
+            {
+              "kind": "account",
+              "id": "acc:900-R009",
+              "label": "900-R009 · SHOW ROOM (KELANA JAYA)",
+              "code": "900-R009",
+              "key": "900-R009",
+              "amountSen": 220000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "ga": 220000,
+                "total": 220000
+              }
+            }
+          ],
+          "cells": {
+            "operation": 720000,
+            "total": 940000,
+            "ga": 220000
+          },
+          "code": "900-R000"
+        },
+        {
+          "kind": "category",
+          "id": "acc:900-S000",
+          "label": "STAFF COSTS",
+          "amountSen": 927000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:900-D100",
+              "label": "900-D100 · DIRECTOR REMUNERATION",
+              "code": "900-D100",
+              "key": "900-D100",
+              "amountSen": 410000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "ga": 410000,
+                "total": 410000
+              }
+            },
+            {
+              "kind": "account",
+              "id": "acc:900-S100",
+              "label": "900-S100 · STAFF SALARIES & OVERTIME",
+              "code": "900-S100",
+              "key": "900-S100",
+              "amountSen": 517000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "exhibition": 41000,
+                "operation": 213000,
+                "logistics": 101000,
+                "ga": 162000,
+                "total": 517000
+              }
+            }
+          ],
+          "cells": {
+            "ga": 572000,
+            "total": 927000,
+            "exhibition": 41000,
+            "operation": 213000,
+            "logistics": 101000
+          },
+          "code": "900-S000"
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-T005",
+          "label": "900-T005 · TRANSPORT (PNG, PERLIS, KEDAH, KELATAN, TERENGGANU, PAHANG)",
+          "code": "900-T005",
+          "key": "900-T005",
+          "amountSen": 150000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "logistics": 150000,
+            "total": 150000
+          }
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-T009",
+          "label": "Merchandise — 2% of sales excluding service, in place of 900-T009 TERMINAL INTEREST CHARGES (RM 135.00 booked)",
+          "code": "900-T009",
+          "key": "900-T009",
+          "amountSen": 86000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "exhibition": 86000,
+            "total": 86000
+          }
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-T031",
+          "label": "900-T031 · TRANSPORT FAIR (KL, SLG, MLK, JHR, OTHERS)",
+          "code": "900-T031",
+          "key": "900-T031",
+          "amountSen": 62000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "setupDismantle": 62000,
+            "total": 62000
+          }
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-U014",
+          "label": "900-U014 · UPKEEP OF LORI - VRH 9058",
+          "code": "900-U014",
+          "key": "900-U014",
+          "amountSen": 20000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "none": 20000,
+            "total": 20000
+          }
+        }
+      ],
+      "taxation": []
+    },
+    "between": [
+      {
+        "kind": "account",
+        "id": "charge:ga",
+        "key": "charge:ga",
+        "label": "G&A — 5% of sales excluding service",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "exhibition": -215000,
+          "ga": 215000
+        },
+        "amountSen": 0
+      },
+      {
+        "kind": "account",
+        "id": "charge:operation",
+        "key": "charge:operation",
+        "label": "Operation — 7% of sales excluding service",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "exhibition": -301000,
+          "operation": 301000
+        },
+        "amountSen": 0
+      },
+      {
+        "kind": "account",
+        "id": "charge:logistics",
+        "key": "charge:logistics",
+        "label": "Logistics — 3% of sales excluding service, from Operation",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "operation": -129000,
+          "logistics": 129000
+        },
+        "amountSen": 0
+      },
+      {
+        "kind": "account",
+        "id": "charge:setupDismantle",
+        "key": "charge:setupDismantle",
+        "label": "Setup & dismantle — 1% of sales excluding service",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "exhibition": -43000,
+          "setupDismantle": 43000
+        },
+        "amountSen": 0
+      }
+    ],
+    "totals": {
       "exhibition": {
-        "incomeSen": 430000000,
-        "costSen": 179000000,
-        "grossSen": 251000000,
+        "tradingIncomeSen": 4300000,
+        "costOfSalesSen": 1700000,
+        "grossProfitSen": 2600000,
         "otherIncomeSen": 0,
-        "expensesSen": 183400000,
-        "chargesSen": 67200000,
-        "profitSen": 400000
+        "expensesSen": 977000,
+        "betweenSen": -559000,
+        "profitBeforeTaxSen": 1064000,
+        "taxationSen": 0,
+        "netProfitSen": 1064000
       },
       "operation": {
-        "incomeSen": 31750000,
-        "costSen": 0,
-        "grossSen": 31750000,
-        "otherIncomeSen": 0,
-        "expensesSen": 19863190,
-        "chargesSen": 12600000,
-        "profitSen": -713190
+        "tradingIncomeSen": 0,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 0,
+        "otherIncomeSen": 70000,
+        "expensesSen": 939000,
+        "betweenSen": 172000,
+        "profitBeforeTaxSen": -697000,
+        "taxationSen": 0,
+        "netProfitSen": -697000
       },
       "logistics": {
-        "incomeSen": 14100000,
-        "costSen": 0,
-        "grossSen": 14100000,
-        "otherIncomeSen": 0,
-        "expensesSen": 13500000,
-        "chargesSen": 0,
-        "profitSen": 600000
+        "tradingIncomeSen": 0,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 0,
+        "otherIncomeSen": 40000,
+        "expensesSen": 251000,
+        "betweenSen": 129000,
+        "profitBeforeTaxSen": -82000,
+        "taxationSen": 0,
+        "netProfitSen": -82000
       },
       "setupDismantle": {
-        "incomeSen": 4200000,
-        "costSen": 0,
-        "grossSen": 4200000,
+        "tradingIncomeSen": 0,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 0,
         "otherIncomeSen": 0,
-        "expensesSen": 3300000,
-        "chargesSen": 0,
-        "profitSen": 900000
+        "expensesSen": 62000,
+        "betweenSen": 43000,
+        "profitBeforeTaxSen": -19000,
+        "taxationSen": 0,
+        "netProfitSen": -19000
       },
       "ga": {
-        "incomeSen": 33600000,
-        "costSen": 0,
-        "grossSen": 33600000,
+        "tradingIncomeSen": 0,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 0,
+        "otherIncomeSen": 1000,
+        "expensesSen": 799500,
+        "betweenSen": 215000,
+        "profitBeforeTaxSen": -583500,
+        "taxationSen": 0,
+        "netProfitSen": -583500
+      },
+      "none": {
+        "tradingIncomeSen": 0,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 0,
         "otherIncomeSen": 0,
-        "expensesSen": 25311416,
-        "chargesSen": 0,
-        "profitSen": 8288584
+        "expensesSen": 20000,
+        "betweenSen": 0,
+        "profitBeforeTaxSen": -20000,
+        "taxationSen": 0,
+        "netProfitSen": -20000
+      },
+      "total": {
+        "tradingIncomeSen": 4300000,
+        "costOfSalesSen": 1700000,
+        "grossProfitSen": 2600000,
+        "otherIncomeSen": 111000,
+        "expensesSen": 3048500,
+        "betweenSen": 0,
+        "profitBeforeTaxSen": -337500,
+        "taxationSen": 0,
+        "netProfitSen": -337500
       }
     },
-    "total": {
-      "incomeSen": 513650000,
-      "costSen": 179000000,
-      "grossSen": 334650000,
-      "otherIncomeSen": 0,
-      "expensesSen": 245374606,
-      "chargesSen": 79800000,
-      "profitSen": 9475394
+    "estimated": {},
+    "base": {
+      "2026-09": 2500000,
+      "2026-10": 1800000
     },
+    "betweenRows": [
+      {
+        "id": "charge:ga",
+        "label": "G&A — 5% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "ga",
+        "bp": 500,
+        "months": {
+          "2026-09": 125000,
+          "2026-10": 90000
+        }
+      },
+      {
+        "id": "charge:operation",
+        "label": "Operation — 7% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "operation",
+        "bp": 700,
+        "months": {
+          "2026-09": 175000,
+          "2026-10": 126000
+        }
+      },
+      {
+        "id": "charge:logistics",
+        "label": "Logistics — 3% of sales excluding service, from Operation",
+        "payer": "operation",
+        "payee": "logistics",
+        "bp": 300,
+        "months": {
+          "2026-09": 75000,
+          "2026-10": 54000
+        }
+      },
+      {
+        "id": "charge:setupDismantle",
+        "label": "Setup & dismantle — 1% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "setupDismantle",
+        "bp": 100,
+        "months": {
+          "2026-09": 25000,
+          "2026-10": 18000
+        }
+      }
+    ],
     "unassigned": {
       "label": "No department yet",
       "lines": [
@@ -138,447 +594,1520 @@
         }
       ]
     },
-    "logisticsProblem": null
+    "logisticsProblem": "the fairs are not reachable from here",
+    "stock": {
+      "closingProvisional": true
+    }
   },
-  "ga": {
+  "allActual": {
     "from": "2026-09-01",
     "to": "2026-10-31",
+    "basis": "actual",
+    "departments": [
+      {
+        "key": "exhibition",
+        "label": "Exhibition",
+        "view": "dept"
+      },
+      {
+        "key": "operation",
+        "label": "Operation",
+        "view": "operation"
+      },
+      {
+        "key": "logistics",
+        "label": "Logistics",
+        "view": "logistics"
+      },
+      {
+        "key": "ga",
+        "label": "G&A",
+        "view": "ga"
+      }
+    ],
+    "selling": "exhibition",
+    "branches": [
+      {
+        "key": "setupDismantle",
+        "label": "Setup & dismantle",
+        "under": "logistics"
+      }
+    ],
+    "rates": {
+      "gaBp": 500,
+      "operationBp": 700,
+      "logisticsBp": 300,
+      "setupDismantleBp": 100,
+      "merchandiseBp": 200
+    },
     "months": [
       "2026-09",
       "2026-10"
     ],
-    "shareBp": 800,
+    "columns": [
+      {
+        "key": "exhibition",
+        "label": "Exhibition"
+      },
+      {
+        "key": "operation",
+        "label": "Operation"
+      },
+      {
+        "key": "logistics",
+        "label": "Logistics"
+      },
+      {
+        "key": "setupDismantle",
+        "label": "Setup & dismantle"
+      },
+      {
+        "key": "ga",
+        "label": "G&A"
+      },
+      {
+        "key": "none",
+        "label": "No department yet"
+      }
+    ],
+    "blocks": {
+      "tradingIncome": [
+        {
+          "kind": "category",
+          "id": "sec:SALES",
+          "label": "SALES",
+          "amountSen": 9400000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:501-0000",
+              "label": "501-0000 · SALES",
+              "code": "501-0000",
+              "key": "501-0000",
+              "amountSen": 9200000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "exhibition": 9200000,
+                "total": 9200000
+              }
+            },
+            {
+              "kind": "account",
+              "id": "acc:503-0000",
+              "label": "503-0000 · SERVICE INCOME",
+              "code": "503-0000",
+              "key": "503-0000",
+              "amountSen": 200000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "exhibition": 200000,
+                "total": 200000
+              }
+            }
+          ],
+          "cells": {
+            "exhibition": 9400000,
+            "total": 9400000
+          }
+        }
+      ],
+      "costOfSales": [],
+      "otherIncome": [
+        {
+          "kind": "category",
+          "id": "sec:OTHER INCOMES",
+          "label": "OTHER INCOMES",
+          "amountSen": 111000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:599-0000",
+              "label": "599-0000 · ADDITIONAL INCOME",
+              "code": "599-0000",
+              "key": "599-0000",
+              "amountSen": 111000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "operation": 70000,
+                "logistics": 40000,
+                "ga": 1000,
+                "total": 111000
+              }
+            }
+          ],
+          "cells": {
+            "operation": 70000,
+            "logistics": 40000,
+            "ga": 1000,
+            "total": 111000
+          }
+        }
+      ],
+      "expenses": [
+        {
+          "kind": "account",
+          "id": "acc:900-A004",
+          "label": "900-A004 · ADVERTISEMENT - MANAGEMENT FEES",
+          "code": "900-A004",
+          "key": "900-A004",
+          "amountSen": 8500,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "operation": 6000,
+            "ga": 2500,
+            "total": 8500
+          }
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-B003",
+          "label": "900-B003 · BOOTH SET UP",
+          "code": "900-B003",
+          "key": "900-B003",
+          "amountSen": 850000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "exhibition": 850000,
+            "total": 850000
+          }
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-P001",
+          "label": "900-P001 · PRINTING & STATIONERY",
+          "code": "900-P001",
+          "key": "900-P001",
+          "amountSen": 5000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "ga": 5000,
+            "total": 5000
+          }
+        },
+        {
+          "kind": "category",
+          "id": "acc:900-R000",
+          "label": "RENTAL",
+          "amountSen": 940000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:900-R004",
+              "label": "900-R004 · WAREHOUSE - (PENANG)",
+              "code": "900-R004",
+              "key": "900-R004",
+              "amountSen": 180000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "operation": 180000,
+                "total": 180000
+              }
+            },
+            {
+              "kind": "account",
+              "id": "acc:900-R005",
+              "label": "900-R005 · WAREHOUSE - (BELAKONG)",
+              "code": "900-R005",
+              "key": "900-R005",
+              "amountSen": 540000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "operation": 540000,
+                "total": 540000
+              }
+            },
+            {
+              "kind": "account",
+              "id": "acc:900-R009",
+              "label": "900-R009 · SHOW ROOM (KELANA JAYA)",
+              "code": "900-R009",
+              "key": "900-R009",
+              "amountSen": 220000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "ga": 220000,
+                "total": 220000
+              }
+            }
+          ],
+          "cells": {
+            "operation": 720000,
+            "total": 940000,
+            "ga": 220000
+          },
+          "code": "900-R000"
+        },
+        {
+          "kind": "category",
+          "id": "acc:900-S000",
+          "label": "STAFF COSTS",
+          "amountSen": 927000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:900-D100",
+              "label": "900-D100 · DIRECTOR REMUNERATION",
+              "code": "900-D100",
+              "key": "900-D100",
+              "amountSen": 410000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "ga": 410000,
+                "total": 410000
+              }
+            },
+            {
+              "kind": "account",
+              "id": "acc:900-S100",
+              "label": "900-S100 · STAFF SALARIES & OVERTIME",
+              "code": "900-S100",
+              "key": "900-S100",
+              "amountSen": 517000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "exhibition": 41000,
+                "operation": 213000,
+                "logistics": 101000,
+                "ga": 162000,
+                "total": 517000
+              }
+            }
+          ],
+          "cells": {
+            "ga": 572000,
+            "total": 927000,
+            "exhibition": 41000,
+            "operation": 213000,
+            "logistics": 101000
+          },
+          "code": "900-S000"
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-T005",
+          "label": "900-T005 · TRANSPORT (PNG, PERLIS, KEDAH, KELATAN, TERENGGANU, PAHANG)",
+          "code": "900-T005",
+          "key": "900-T005",
+          "amountSen": 150000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "logistics": 150000,
+            "total": 150000
+          }
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-T009",
+          "label": "900-T009 · TERMINAL INTEREST CHARGES",
+          "code": "900-T009",
+          "key": "900-T009",
+          "amountSen": 13500,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "exhibition": 13500,
+            "total": 13500
+          }
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-T031",
+          "label": "900-T031 · TRANSPORT FAIR (KL, SLG, MLK, JHR, OTHERS)",
+          "code": "900-T031",
+          "key": "900-T031",
+          "amountSen": 62000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "setupDismantle": 62000,
+            "total": 62000
+          }
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-U014",
+          "label": "900-U014 · UPKEEP OF LORI - VRH 9058",
+          "code": "900-U014",
+          "key": "900-U014",
+          "amountSen": 20000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "none": 20000,
+            "total": 20000
+          }
+        }
+      ],
+      "taxation": []
+    },
+    "between": [
+      {
+        "kind": "account",
+        "id": "charge:ga",
+        "key": "charge:ga",
+        "label": "G&A — 5% of sales excluding service",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "exhibition": -470000,
+          "ga": 470000
+        },
+        "amountSen": 0
+      },
+      {
+        "kind": "account",
+        "id": "charge:operation",
+        "key": "charge:operation",
+        "label": "Operation — 7% of sales excluding service",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "exhibition": -658000,
+          "operation": 658000
+        },
+        "amountSen": 0
+      },
+      {
+        "kind": "account",
+        "id": "charge:logistics",
+        "key": "charge:logistics",
+        "label": "Logistics — 3% of sales excluding service, from Operation",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "operation": -282000,
+          "logistics": 282000
+        },
+        "amountSen": 0
+      },
+      {
+        "kind": "account",
+        "id": "charge:setupDismantle",
+        "key": "charge:setupDismantle",
+        "label": "Setup & dismantle — 1% of sales excluding service",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "exhibition": -94000,
+          "setupDismantle": 94000
+        },
+        "amountSen": 0
+      }
+    ],
+    "totals": {
+      "exhibition": {
+        "tradingIncomeSen": 9400000,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 9400000,
+        "otherIncomeSen": 0,
+        "expensesSen": 904500,
+        "betweenSen": -1222000,
+        "profitBeforeTaxSen": 7273500,
+        "taxationSen": 0,
+        "netProfitSen": 7273500
+      },
+      "operation": {
+        "tradingIncomeSen": 0,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 0,
+        "otherIncomeSen": 70000,
+        "expensesSen": 939000,
+        "betweenSen": 376000,
+        "profitBeforeTaxSen": -493000,
+        "taxationSen": 0,
+        "netProfitSen": -493000
+      },
+      "logistics": {
+        "tradingIncomeSen": 0,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 0,
+        "otherIncomeSen": 40000,
+        "expensesSen": 251000,
+        "betweenSen": 282000,
+        "profitBeforeTaxSen": 71000,
+        "taxationSen": 0,
+        "netProfitSen": 71000
+      },
+      "setupDismantle": {
+        "tradingIncomeSen": 0,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 0,
+        "otherIncomeSen": 0,
+        "expensesSen": 62000,
+        "betweenSen": 94000,
+        "profitBeforeTaxSen": 32000,
+        "taxationSen": 0,
+        "netProfitSen": 32000
+      },
+      "ga": {
+        "tradingIncomeSen": 0,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 0,
+        "otherIncomeSen": 1000,
+        "expensesSen": 799500,
+        "betweenSen": 470000,
+        "profitBeforeTaxSen": -328500,
+        "taxationSen": 0,
+        "netProfitSen": -328500
+      },
+      "none": {
+        "tradingIncomeSen": 0,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 0,
+        "otherIncomeSen": 0,
+        "expensesSen": 20000,
+        "betweenSen": 0,
+        "profitBeforeTaxSen": -20000,
+        "taxationSen": 0,
+        "netProfitSen": -20000
+      },
+      "total": {
+        "tradingIncomeSen": 9400000,
+        "costOfSalesSen": 0,
+        "grossProfitSen": 9400000,
+        "otherIncomeSen": 111000,
+        "expensesSen": 2976000,
+        "betweenSen": 0,
+        "profitBeforeTaxSen": 6535000,
+        "taxationSen": 0,
+        "netProfitSen": 6535000
+      }
+    },
+    "estimated": {},
+    "base": {
+      "2026-09": 5200000,
+      "2026-10": 4200000
+    },
+    "betweenRows": [
+      {
+        "id": "charge:ga",
+        "label": "G&A — 5% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "ga",
+        "bp": 500,
+        "months": {
+          "2026-09": 260000,
+          "2026-10": 210000
+        }
+      },
+      {
+        "id": "charge:operation",
+        "label": "Operation — 7% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "operation",
+        "bp": 700,
+        "months": {
+          "2026-09": 364000,
+          "2026-10": 294000
+        }
+      },
+      {
+        "id": "charge:logistics",
+        "label": "Logistics — 3% of sales excluding service, from Operation",
+        "payer": "operation",
+        "payee": "logistics",
+        "bp": 300,
+        "months": {
+          "2026-09": 156000,
+          "2026-10": 126000
+        }
+      },
+      {
+        "id": "charge:setupDismantle",
+        "label": "Setup & dismantle — 1% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "setupDismantle",
+        "bp": 100,
+        "months": {
+          "2026-09": 52000,
+          "2026-10": 42000
+        }
+      }
+    ],
+    "unassigned": {
+      "label": "No department yet",
+      "lines": [
+        {
+          "code": "900-U014",
+          "name": "UPKEEP OF LORI - VRH 9058",
+          "amountSen": 20000
+        }
+      ]
+    },
+    "logisticsProblem": "the fairs are not reachable from here",
+    "stock": {
+      "closingProvisional": true
+    }
+  },
+  "exhibition": {
+    "from": "2026-09-01",
+    "to": "2026-10-31",
+    "label": "Exhibition",
+    "rates": {
+      "gaBp": 500,
+      "operationBp": 700,
+      "logisticsBp": 300,
+      "setupDismantleBp": 100,
+      "merchandiseBp": 200
+    },
+    "selling": "exhibition",
+    "dept": "exhibition",
+    "basis": "performance",
+    "months": [
+      "2026-09",
+      "2026-10"
+    ],
     "perMonth": [
       {
         "month": "2026-09",
-        "salesSen": 195000000,
-        "shareSen": 15600000,
-        "expenseSen": 12655708,
-        "surplusSen": 2944292
+        "salesSen": 2500000,
+        "costOfSalesSen": 1000000,
+        "grossSen": 1500000,
+        "otherIncomeSen": 0,
+        "expensesSen": 470000,
+        "taxationSen": 0,
+        "betweenSen": -325000,
+        "baseSen": 2500000,
+        "netSen": 705000
       },
       {
         "month": "2026-10",
-        "salesSen": 225000000,
-        "shareSen": 18000000,
-        "expenseSen": 12655708,
-        "surplusSen": 5344292
+        "salesSen": 1800000,
+        "costOfSalesSen": 700000,
+        "grossSen": 1100000,
+        "otherIncomeSen": 0,
+        "expensesSen": 507000,
+        "taxationSen": 0,
+        "betweenSen": -234000,
+        "baseSen": 1800000,
+        "netSen": 359000
       }
     ],
-    "tree": [
-      {
-        "kind": "category",
-        "id": "pl:showroom",
-        "label": "Showrooms expense",
-        "amountSen": 5200000,
-        "pct": null,
-        "children": [
-          {
-            "kind": "account",
-            "id": "acc:900-R009",
-            "label": "900-R009 · SHOW ROOM (KELANA JAYA)",
-            "code": "900-R009",
-            "key": "900-R009",
-            "amountSen": 4400000,
-            "pct": null,
-            "children": [],
-            "cells": {
-              "2026-10": 2200000,
-              "2026-09": 2200000
-            }
+    "tree": {
+      "tradingIncome": [
+        {
+          "kind": "account",
+          "id": "order:bedframe",
+          "key": "order:bedframe",
+          "label": "Bedframe",
+          "pct": null,
+          "children": [],
+          "cells": {
+            "2026-09": 2500000,
+            "2026-10": 0
           },
-          {
-            "kind": "account",
-            "id": "acc:900-W005",
-            "label": "900-W005 · WATER & ELECTRICITY - SHOWROOM",
-            "code": "900-W005",
-            "key": "900-W005",
-            "amountSen": 800000,
-            "pct": null,
-            "children": [],
-            "cells": {
-              "2026-10": 400000,
-              "2026-09": 400000
-            }
+          "amountSen": 2500000
+        },
+        {
+          "kind": "account",
+          "id": "order:mattress",
+          "key": "order:mattress",
+          "label": "Mattress",
+          "pct": null,
+          "children": [],
+          "cells": {
+            "2026-09": 0,
+            "2026-10": 1800000
+          },
+          "amountSen": 1800000
+        }
+      ],
+      "costOfSales": [
+        {
+          "kind": "account",
+          "id": "order:bedframe",
+          "key": "order:bedframe",
+          "label": "Bedframe",
+          "pct": null,
+          "children": [],
+          "cells": {
+            "2026-09": 1000000,
+            "2026-10": 0
+          },
+          "amountSen": 1000000
+        },
+        {
+          "kind": "account",
+          "id": "order:mattress",
+          "key": "order:mattress",
+          "label": "Mattress",
+          "pct": null,
+          "children": [],
+          "cells": {
+            "2026-09": 0,
+            "2026-10": 700000
+          },
+          "amountSen": 700000
+        }
+      ],
+      "otherIncome": [],
+      "expenses": [
+        {
+          "kind": "account",
+          "id": "acc:900-B003",
+          "label": "900-B003 · BOOTH SET UP",
+          "code": "900-B003",
+          "key": "900-B003",
+          "amountSen": 850000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "2026-09": 400000,
+            "2026-10": 450000
           }
-        ],
+        },
+        {
+          "kind": "category",
+          "id": "acc:900-S000",
+          "label": "STAFF COSTS",
+          "amountSen": 41000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:900-S100",
+              "label": "900-S100 · STAFF SALARIES & OVERTIME",
+              "code": "900-S100",
+              "key": "900-S100",
+              "amountSen": 41000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "2026-09": 20000,
+                "2026-10": 21000
+              }
+            }
+          ],
+          "cells": {
+            "2026-09": 20000,
+            "2026-10": 21000
+          },
+          "code": "900-S000"
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-T009",
+          "label": "Merchandise — 2% of sales excluding service, in place of 900-T009 TERMINAL INTEREST CHARGES (RM 135.00 booked)",
+          "code": "900-T009",
+          "key": "900-T009",
+          "amountSen": 86000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "2026-09": 50000,
+            "2026-10": 36000
+          }
+        }
+      ],
+      "taxation": []
+    },
+    "between": [
+      {
+        "kind": "account",
+        "id": "charge:ga",
+        "key": "charge:ga",
+        "label": "G&A — 5% of sales excluding service",
+        "pct": null,
+        "children": [],
         "cells": {
-          "2026-10": 2600000,
-          "2026-09": 2600000
+          "2026-09": -125000,
+          "2026-10": -90000
+        },
+        "amountSen": -215000
+      },
+      {
+        "kind": "account",
+        "id": "charge:operation",
+        "key": "charge:operation",
+        "label": "Operation — 7% of sales excluding service",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "2026-09": -175000,
+          "2026-10": -126000
+        },
+        "amountSen": -301000
+      },
+      {
+        "kind": "account",
+        "id": "charge:setupDismantle",
+        "key": "charge:setupDismantle",
+        "label": "Setup & dismantle — 1% of sales excluding service",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "2026-09": -25000,
+          "2026-10": -18000
+        },
+        "amountSen": -43000
+      }
+    ],
+    "orders": {
+      "counted": 2,
+      "notDelivered": 2
+    },
+    "estimated": {},
+    "betweenRows": [
+      {
+        "id": "charge:ga",
+        "label": "G&A — 5% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "ga",
+        "bp": 500,
+        "months": {
+          "2026-09": 125000,
+          "2026-10": 90000
         }
       },
       {
-        "kind": "category",
-        "id": "pl:general",
-        "label": "Administrative expense",
-        "amountSen": 12111416,
-        "pct": null,
-        "children": [
-          {
-            "kind": "category",
-            "id": "pl:general:salary",
-            "label": "Salary & related",
-            "amountSen": 10140000,
-            "pct": null,
-            "children": [
-              {
-                "kind": "account",
-                "id": "acc:900-D100",
-                "label": "900-D100 · DIRECTOR REMUNERATION",
-                "code": "900-D100",
-                "key": "900-D100",
-                "amountSen": 4600000,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 2300000,
-                  "2026-10": 2300000
-                }
-              },
-              {
-                "kind": "account",
-                "id": "acc:team:FINANCE",
-                "label": "Finance team · salary, EPF, SOCSO, EIS, allowance",
-                "code": "900-S100",
-                "key": "team:FINANCE",
-                "amountSen": 1640000,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 820000,
-                  "2026-10": 820000
-                }
-              },
-              {
-                "kind": "account",
-                "id": "acc:team:IT",
-                "label": "IT team · salary, EPF, SOCSO, EIS, allowance",
-                "code": "900-S100",
-                "key": "team:IT",
-                "amountSen": 2000000,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 1000000,
-                  "2026-10": 1000000
-                }
-              },
-              {
-                "kind": "account",
-                "id": "acc:team:MANAGEMENT",
-                "label": "Management team · salary, EPF, SOCSO, EIS, allowance",
-                "code": "900-S100",
-                "key": "team:MANAGEMENT",
-                "amountSen": 1200000,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 600000,
-                  "2026-10": 600000
-                }
-              },
-              {
-                "kind": "account",
-                "id": "acc:team:OTHER",
-                "label": "Other staff · salary, EPF, SOCSO, EIS, allowance",
-                "code": "900-S100",
-                "key": "team:OTHER",
-                "amountSen": 700000,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 350000,
-                  "2026-10": 350000
-                }
-              }
-            ],
-            "cells": {
-              "2026-09": 5070000,
-              "2026-10": 5070000
-            }
-          },
-          {
-            "kind": "category",
-            "id": "pl:general:rental",
-            "label": "Rental - office & others",
-            "amountSen": 600000,
-            "pct": null,
-            "children": [
-              {
-                "kind": "account",
-                "id": "acc:900-R044",
-                "label": "900-R044 · RENTAL - OFFICE E-28-02",
-                "code": "900-R044",
-                "key": "900-R044",
-                "amountSen": 600000,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 300000,
-                  "2026-10": 300000
-                }
-              }
-            ],
-            "cells": {
-              "2026-09": 300000,
-              "2026-10": 300000
-            }
-          },
-          {
-            "kind": "category",
-            "id": "pl:general:marketing",
-            "label": "Advertising & marketing",
-            "amountSen": 651416,
-            "pct": null,
-            "children": [
-              {
-                "kind": "account",
-                "id": "acc:900-M001",
-                "label": "900-M001 · MARKETING FEES",
-                "code": "900-M001",
-                "key": "900-M001",
-                "amountSen": 600000,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 300000,
-                  "2026-10": 300000
-                }
-              },
-              {
-                "kind": "account",
-                "id": "acc:900-A004",
-                "label": "900-A004 · ADVERTISEMENT - MANAGEMENT FEES",
-                "code": "900-A004",
-                "key": "900-A004",
-                "amountSen": 51416,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 25708,
-                  "2026-10": 25708
-                }
-              }
-            ],
-            "cells": {
-              "2026-09": 325708,
-              "2026-10": 325708
-            }
-          },
-          {
-            "kind": "category",
-            "id": "pl:general:professional",
-            "label": "Professional & statutory",
-            "amountSen": 320000,
-            "pct": null,
-            "children": [
-              {
-                "kind": "account",
-                "id": "acc:900-P003",
-                "label": "900-P003 · PROFESSIONAL FEE",
-                "code": "900-P003",
-                "key": "900-P003",
-                "amountSen": 320000,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 160000,
-                  "2026-10": 160000
-                }
-              }
-            ],
-            "cells": {
-              "2026-09": 160000,
-              "2026-10": 160000
-            }
-          },
-          {
-            "kind": "category",
-            "id": "pl:general:office",
-            "label": "Office & admin",
-            "amountSen": 400000,
-            "pct": null,
-            "children": [
-              {
-                "kind": "account",
-                "id": "acc:900-P001",
-                "label": "900-P001 · PRINTING & STATIONERY",
-                "code": "900-P001",
-                "key": "900-P001",
-                "amountSen": 120000,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 60000,
-                  "2026-10": 60000
-                }
-              },
-              {
-                "kind": "account",
-                "id": "acc:900-W002",
-                "label": "900-W002 · WEBSITE & SYSTEM EXPENSES",
-                "code": "900-W002",
-                "key": "900-W002",
-                "amountSen": 180000,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 90000,
-                  "2026-10": 90000
-                }
-              },
-              {
-                "kind": "account",
-                "id": "acc:946-0000",
-                "label": "946-0000 · Cash Over/Short",
-                "code": "946-0000",
-                "key": "946-0000",
-                "amountSen": 100000,
-                "pct": null,
-                "children": [],
-                "cells": {
-                  "2026-09": 50000,
-                  "2026-10": 50000
-                }
-              }
-            ],
-            "cells": {
-              "2026-09": 200000,
-              "2026-10": 200000
-            }
-          }
-        ],
-        "cells": {
-          "2026-09": 6055708,
-          "2026-10": 6055708
+        "id": "charge:operation",
+        "label": "Operation — 7% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "operation",
+        "bp": 700,
+        "months": {
+          "2026-09": 175000,
+          "2026-10": 126000
         }
       },
       {
-        "kind": "category",
-        "id": "pl:finance",
-        "label": "Finance cost",
-        "amountSen": 8000000,
-        "pct": null,
-        "children": [
-          {
-            "kind": "account",
-            "id": "acc:900-T009",
-            "label": "900-T009 · TERMINAL INTEREST CHARGES",
-            "code": "900-T009",
-            "key": "900-T009",
-            "amountSen": 8000000,
-            "pct": null,
-            "children": [],
-            "cells": {
-              "2026-09": 4000000,
-              "2026-10": 4000000
-            }
-          }
-        ],
-        "cells": {
-          "2026-09": 4000000,
-          "2026-10": 4000000
+        "id": "charge:setupDismantle",
+        "label": "Setup & dismantle — 1% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "setupDismantle",
+        "bp": 100,
+        "months": {
+          "2026-09": 25000,
+          "2026-10": 18000
         }
       }
     ],
+    "merchandiseAccounts": [
+      "900-T009"
+    ],
+    "rebateRules": [],
+    "teams": null,
+    "logisticsProblem": null
+  },
+  "operation": {
+    "from": "2026-09-01",
+    "to": "2026-10-31",
+    "label": "Operation",
+    "rates": {
+      "gaBp": 500,
+      "operationBp": 700,
+      "logisticsBp": 300,
+      "setupDismantleBp": 100,
+      "merchandiseBp": 200
+    },
+    "selling": "exhibition",
+    "dept": "operation",
+    "basis": "performance",
+    "months": [
+      "2026-09",
+      "2026-10"
+    ],
+    "perMonth": [
+      {
+        "month": "2026-09",
+        "salesSen": 0,
+        "costOfSalesSen": 0,
+        "grossSen": 0,
+        "otherIncomeSen": 70000,
+        "expensesSen": 576000,
+        "taxationSen": 0,
+        "betweenSen": 100000,
+        "baseSen": 2500000,
+        "netSen": -406000
+      },
+      {
+        "month": "2026-10",
+        "salesSen": 0,
+        "costOfSalesSen": 0,
+        "grossSen": 0,
+        "otherIncomeSen": 0,
+        "expensesSen": 363000,
+        "taxationSen": 0,
+        "betweenSen": 72000,
+        "baseSen": 1800000,
+        "netSen": -291000
+      }
+    ],
+    "tree": {
+      "tradingIncome": [],
+      "costOfSales": [],
+      "otherIncome": [
+        {
+          "kind": "category",
+          "id": "sec:OTHER INCOMES",
+          "label": "OTHER INCOMES",
+          "amountSen": 70000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:599-0000",
+              "label": "599-0000 · ADDITIONAL INCOME",
+              "code": "599-0000",
+              "key": "599-0000",
+              "amountSen": 70000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "2026-09": 70000
+              }
+            }
+          ],
+          "cells": {
+            "2026-09": 70000
+          }
+        }
+      ],
+      "expenses": [
+        {
+          "kind": "account",
+          "id": "acc:900-A004",
+          "label": "900-A004 · ADVERTISEMENT - MANAGEMENT FEES",
+          "code": "900-A004",
+          "key": "900-A004",
+          "amountSen": 6000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "2026-09": 6000
+          }
+        },
+        {
+          "kind": "category",
+          "id": "acc:900-R000",
+          "label": "RENTAL",
+          "amountSen": 720000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:900-R004",
+              "label": "900-R004 · WAREHOUSE - (PENANG)",
+              "code": "900-R004",
+              "key": "900-R004",
+              "amountSen": 180000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "2026-09": 180000
+              }
+            },
+            {
+              "kind": "account",
+              "id": "acc:900-R005",
+              "label": "900-R005 · WAREHOUSE - (BELAKONG)",
+              "code": "900-R005",
+              "key": "900-R005",
+              "amountSen": 540000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "2026-09": 270000,
+                "2026-10": 270000
+              }
+            }
+          ],
+          "cells": {
+            "2026-09": 450000,
+            "2026-10": 270000
+          },
+          "code": "900-R000"
+        },
+        {
+          "kind": "category",
+          "id": "acc:900-S000",
+          "label": "STAFF COSTS",
+          "amountSen": 213000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:900-S100",
+              "label": "900-S100 · STAFF SALARIES & OVERTIME",
+              "code": "900-S100",
+              "key": "900-S100",
+              "amountSen": 213000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "2026-09": 120000,
+                "2026-10": 93000
+              }
+            }
+          ],
+          "cells": {
+            "2026-09": 120000,
+            "2026-10": 93000
+          },
+          "code": "900-S000"
+        }
+      ],
+      "taxation": []
+    },
+    "between": [
+      {
+        "kind": "account",
+        "id": "charge:operation",
+        "key": "charge:operation",
+        "label": "Operation — 7% of sales excluding service",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "2026-09": 175000,
+          "2026-10": 126000
+        },
+        "amountSen": 301000
+      },
+      {
+        "kind": "account",
+        "id": "charge:logistics",
+        "key": "charge:logistics",
+        "label": "Logistics — 3% of sales excluding service, from Operation",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "2026-09": -75000,
+          "2026-10": -54000
+        },
+        "amountSen": -129000
+      }
+    ],
+    "orders": null,
+    "estimated": {},
+    "betweenRows": [
+      {
+        "id": "charge:operation",
+        "label": "Operation — 7% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "operation",
+        "bp": 700,
+        "months": {
+          "2026-09": 175000,
+          "2026-10": 126000
+        }
+      },
+      {
+        "id": "charge:logistics",
+        "label": "Logistics — 3% of sales excluding service, from Operation",
+        "payer": "operation",
+        "payee": "logistics",
+        "bp": 300,
+        "months": {
+          "2026-09": 75000,
+          "2026-10": 54000
+        }
+      }
+    ],
+    "merchandiseAccounts": [],
+    "rebateRules": null,
+    "teams": null,
+    "logisticsProblem": null
+  },
+  "logistics": {
+    "from": "2026-09-01",
+    "to": "2026-10-31",
+    "label": "Logistics",
+    "rates": {
+      "gaBp": 500,
+      "operationBp": 700,
+      "logisticsBp": 300,
+      "setupDismantleBp": 100,
+      "merchandiseBp": 200
+    },
+    "selling": "exhibition",
+    "dept": "logistics",
+    "basis": "performance",
+    "months": [
+      "2026-09",
+      "2026-10"
+    ],
+    "perMonth": [
+      {
+        "month": "2026-09",
+        "salesSen": 0,
+        "costOfSalesSen": 0,
+        "grossSen": 0,
+        "otherIncomeSen": 40000,
+        "expensesSen": 200000,
+        "taxationSen": 0,
+        "betweenSen": 75000,
+        "baseSen": 2500000,
+        "netSen": -85000
+      },
+      {
+        "month": "2026-10",
+        "salesSen": 0,
+        "costOfSalesSen": 0,
+        "grossSen": 0,
+        "otherIncomeSen": 0,
+        "expensesSen": 51000,
+        "taxationSen": 0,
+        "betweenSen": 54000,
+        "baseSen": 1800000,
+        "netSen": 3000
+      }
+    ],
+    "tree": {
+      "tradingIncome": [],
+      "costOfSales": [],
+      "otherIncome": [
+        {
+          "kind": "category",
+          "id": "sec:OTHER INCOMES",
+          "label": "OTHER INCOMES",
+          "amountSen": 40000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:599-0000",
+              "label": "599-0000 · ADDITIONAL INCOME",
+              "code": "599-0000",
+              "key": "599-0000",
+              "amountSen": 40000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "2026-09": 40000
+              }
+            }
+          ],
+          "cells": {
+            "2026-09": 40000
+          }
+        }
+      ],
+      "expenses": [
+        {
+          "kind": "category",
+          "id": "acc:900-S000",
+          "label": "STAFF COSTS",
+          "amountSen": 101000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:900-S100",
+              "label": "900-S100 · STAFF SALARIES & OVERTIME",
+              "code": "900-S100",
+              "key": "900-S100",
+              "amountSen": 101000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "2026-09": 50000,
+                "2026-10": 51000
+              }
+            }
+          ],
+          "cells": {
+            "2026-09": 50000,
+            "2026-10": 51000
+          },
+          "code": "900-S000"
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-T005",
+          "label": "900-T005 · TRANSPORT (PNG, PERLIS, KEDAH, KELATAN, TERENGGANU, PAHANG)",
+          "code": "900-T005",
+          "key": "900-T005",
+          "amountSen": 150000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "2026-09": 150000
+          }
+        }
+      ],
+      "taxation": []
+    },
+    "between": [
+      {
+        "kind": "account",
+        "id": "charge:logistics",
+        "key": "charge:logistics",
+        "label": "Logistics — 3% of sales excluding service, from Operation",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "2026-09": 75000,
+          "2026-10": 54000
+        },
+        "amountSen": 129000
+      }
+    ],
+    "orders": null,
+    "estimated": {},
+    "betweenRows": [
+      {
+        "id": "charge:logistics",
+        "label": "Logistics — 3% of sales excluding service, from Operation",
+        "payer": "operation",
+        "payee": "logistics",
+        "bp": 300,
+        "months": {
+          "2026-09": 75000,
+          "2026-10": 54000
+        }
+      }
+    ],
+    "merchandiseAccounts": [],
+    "rebateRules": null,
+    "teams": null,
+    "logisticsProblem": "the fairs are not reachable from here"
+  },
+  "setupDismantle": {
+    "from": "2026-09-01",
+    "to": "2026-10-31",
+    "label": "Setup & dismantle",
+    "rates": {
+      "gaBp": 500,
+      "operationBp": 700,
+      "logisticsBp": 300,
+      "setupDismantleBp": 100,
+      "merchandiseBp": 200
+    },
+    "selling": "exhibition",
+    "dept": "setupDismantle",
+    "basis": "performance",
+    "months": [
+      "2026-09",
+      "2026-10"
+    ],
+    "perMonth": [
+      {
+        "month": "2026-09",
+        "salesSen": 0,
+        "costOfSalesSen": 0,
+        "grossSen": 0,
+        "otherIncomeSen": 0,
+        "expensesSen": 30000,
+        "taxationSen": 0,
+        "betweenSen": 25000,
+        "baseSen": 2500000,
+        "netSen": -5000
+      },
+      {
+        "month": "2026-10",
+        "salesSen": 0,
+        "costOfSalesSen": 0,
+        "grossSen": 0,
+        "otherIncomeSen": 0,
+        "expensesSen": 32000,
+        "taxationSen": 0,
+        "betweenSen": 18000,
+        "baseSen": 1800000,
+        "netSen": -14000
+      }
+    ],
+    "tree": {
+      "tradingIncome": [],
+      "costOfSales": [],
+      "otherIncome": [],
+      "expenses": [
+        {
+          "kind": "account",
+          "id": "acc:900-T031",
+          "label": "900-T031 · TRANSPORT FAIR (KL, SLG, MLK, JHR, OTHERS)",
+          "code": "900-T031",
+          "key": "900-T031",
+          "amountSen": 62000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "2026-09": 30000,
+            "2026-10": 32000
+          }
+        }
+      ],
+      "taxation": []
+    },
+    "between": [
+      {
+        "kind": "account",
+        "id": "charge:setupDismantle",
+        "key": "charge:setupDismantle",
+        "label": "Setup & dismantle — 1% of sales excluding service",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "2026-09": 25000,
+          "2026-10": 18000
+        },
+        "amountSen": 43000
+      }
+    ],
+    "orders": null,
+    "estimated": {},
+    "betweenRows": [
+      {
+        "id": "charge:setupDismantle",
+        "label": "Setup & dismantle — 1% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "setupDismantle",
+        "bp": 100,
+        "months": {
+          "2026-09": 25000,
+          "2026-10": 18000
+        }
+      }
+    ],
+    "merchandiseAccounts": [],
+    "rebateRules": null,
+    "teams": null,
+    "logisticsProblem": "the fairs are not reachable from here"
+  },
+  "ga": {
+    "from": "2026-09-01",
+    "to": "2026-10-31",
+    "label": "G&A",
+    "rates": {
+      "gaBp": 500,
+      "operationBp": 700,
+      "logisticsBp": 300,
+      "setupDismantleBp": 100,
+      "merchandiseBp": 200
+    },
+    "selling": "exhibition",
+    "dept": "ga",
+    "basis": "performance",
+    "months": [
+      "2026-09",
+      "2026-10"
+    ],
+    "perMonth": [
+      {
+        "month": "2026-09",
+        "salesSen": 0,
+        "costOfSalesSen": 0,
+        "grossSen": 0,
+        "otherIncomeSen": 1000,
+        "expensesSen": 507500,
+        "taxationSen": 0,
+        "betweenSen": 125000,
+        "baseSen": 2500000,
+        "netSen": -381500
+      },
+      {
+        "month": "2026-10",
+        "salesSen": 0,
+        "costOfSalesSen": 0,
+        "grossSen": 0,
+        "otherIncomeSen": 0,
+        "expensesSen": 292000,
+        "taxationSen": 0,
+        "betweenSen": 90000,
+        "baseSen": 1800000,
+        "netSen": -202000
+      }
+    ],
+    "tree": {
+      "tradingIncome": [],
+      "costOfSales": [],
+      "otherIncome": [
+        {
+          "kind": "category",
+          "id": "sec:OTHER INCOMES",
+          "label": "OTHER INCOMES",
+          "amountSen": 1000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:599-0000",
+              "label": "599-0000 · ADDITIONAL INCOME",
+              "code": "599-0000",
+              "key": "599-0000",
+              "amountSen": 1000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "2026-09": 1000
+              }
+            }
+          ],
+          "cells": {
+            "2026-09": 1000
+          }
+        }
+      ],
+      "expenses": [
+        {
+          "kind": "account",
+          "id": "acc:900-A004",
+          "label": "900-A004 · ADVERTISEMENT - MANAGEMENT FEES",
+          "code": "900-A004",
+          "key": "900-A004",
+          "amountSen": 2500,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "2026-09": 2500
+          }
+        },
+        {
+          "kind": "account",
+          "id": "acc:900-P001",
+          "label": "900-P001 · PRINTING & STATIONERY",
+          "code": "900-P001",
+          "key": "900-P001",
+          "amountSen": 5000,
+          "pct": null,
+          "children": [],
+          "cells": {
+            "2026-09": 5000
+          }
+        },
+        {
+          "kind": "category",
+          "id": "acc:900-R000",
+          "label": "RENTAL",
+          "amountSen": 220000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:900-R009",
+              "label": "900-R009 · SHOW ROOM (KELANA JAYA)",
+              "code": "900-R009",
+              "key": "900-R009",
+              "amountSen": 220000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "2026-09": 220000
+              }
+            }
+          ],
+          "cells": {
+            "2026-09": 220000
+          },
+          "code": "900-R000"
+        },
+        {
+          "kind": "category",
+          "id": "acc:900-S000",
+          "label": "STAFF COSTS",
+          "amountSen": 572000,
+          "pct": null,
+          "children": [
+            {
+              "kind": "account",
+              "id": "acc:900-D100",
+              "label": "900-D100 · DIRECTOR REMUNERATION",
+              "code": "900-D100",
+              "key": "900-D100",
+              "amountSen": 410000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "2026-09": 200000,
+                "2026-10": 210000
+              }
+            },
+            {
+              "kind": "account",
+              "id": "acc:team:FINANCE",
+              "label": "Finance team · salary, EPF, SOCSO, EIS, allowance",
+              "code": "900-S100",
+              "key": "team:FINANCE",
+              "amountSen": 162000,
+              "pct": null,
+              "children": [],
+              "cells": {
+                "2026-10": 82000,
+                "2026-09": 80000
+              }
+            }
+          ],
+          "cells": {
+            "2026-09": 280000,
+            "2026-10": 292000
+          },
+          "code": "900-S000"
+        }
+      ],
+      "taxation": []
+    },
+    "between": [
+      {
+        "kind": "account",
+        "id": "charge:ga",
+        "key": "charge:ga",
+        "label": "G&A — 5% of sales excluding service",
+        "pct": null,
+        "children": [],
+        "cells": {
+          "2026-09": 125000,
+          "2026-10": 90000
+        },
+        "amountSen": 215000
+      }
+    ],
+    "orders": null,
+    "estimated": {},
+    "betweenRows": [
+      {
+        "id": "charge:ga",
+        "label": "G&A — 5% of sales excluding service",
+        "payer": "exhibition",
+        "payee": "ga",
+        "bp": 500,
+        "months": {
+          "2026-09": 125000,
+          "2026-10": 90000
+        }
+      }
+    ],
+    "merchandiseAccounts": [],
+    "rebateRules": null,
     "teams": [
       {
         "team": "FINANCE",
         "label": "Finance team",
         "lines": [
           {
-            "lineId": "g21",
+            "lineId": "g5",
             "day": "2026-09-30",
             "accountCode": "900-S100",
-            "notes": "FINANCE - SALARY",
-            "amountSen": 820000
+            "notes": "FINANCE - SALARY - SEP'26",
+            "amountSen": 80000
           },
           {
-            "lineId": "g63",
-            "day": "2026-10-30",
+            "lineId": "g26",
+            "day": "2026-10-31",
             "accountCode": "900-S100",
-            "notes": "FINANCE - SALARY",
-            "amountSen": 820000
-          }
-        ]
-      },
-      {
-        "team": "IT",
-        "label": "IT team",
-        "lines": [
-          {
-            "lineId": "g19",
-            "day": "2026-09-30",
-            "accountCode": "900-S100",
-            "notes": "IT SALARY",
-            "amountSen": 900000
-          },
-          {
-            "lineId": "g29",
-            "day": "2026-09-30",
-            "accountCode": "900-S200",
-            "notes": "IT EPF",
-            "amountSen": 100000
-          },
-          {
-            "lineId": "g61",
-            "day": "2026-10-30",
-            "accountCode": "900-S100",
-            "notes": "IT SALARY",
-            "amountSen": 900000
-          },
-          {
-            "lineId": "g71",
-            "day": "2026-10-30",
-            "accountCode": "900-S200",
-            "notes": "IT EPF",
-            "amountSen": 100000
-          }
-        ]
-      },
-      {
-        "team": "MANAGEMENT",
-        "label": "Management team",
-        "lines": [
-          {
-            "lineId": "g20",
-            "day": "2026-09-30",
-            "accountCode": "900-S100",
-            "notes": "MANAGEMENT SALARY",
-            "amountSen": 600000
-          },
-          {
-            "lineId": "g62",
-            "day": "2026-10-30",
-            "accountCode": "900-S100",
-            "notes": "MANAGEMENT SALARY",
-            "amountSen": 600000
-          }
-        ]
-      },
-      {
-        "team": "OTHER",
-        "label": "Other staff",
-        "lines": [
-          {
-            "lineId": "g22",
-            "day": "2026-09-30",
-            "accountCode": "900-S100",
-            "notes": "OTHER SALARY",
-            "amountSen": 350000
-          },
-          {
-            "lineId": "g64",
-            "day": "2026-10-30",
-            "accountCode": "900-S100",
-            "notes": "OTHER SALARY",
-            "amountSen": 350000
+            "notes": "FINANCE - SALARY - OCT'26",
+            "amountSen": 82000
           }
         ]
       }
     ],
-    "basis": "performance"
+    "logisticsProblem": null
   },
-  "operation": {
+  "sheet": {
     "from": "2026-09-01",
     "to": "2026-10-31",
     "months": [
@@ -591,14 +2120,14 @@
         "month": "2026-09",
         "rows": {
           "do_value": {
-            "PG": 45000000,
-            "KL": 170000000,
-            "EM": 15000000
+            "PG": 1000000,
+            "KL": 3000000,
+            "EM": 0
           },
           "do_income": {
-            "PG": 3150000,
-            "KL": 11900000,
-            "EM": 1050000
+            "PG": 70000,
+            "KL": 210000,
+            "EM": 0
           },
           "income_warehouse": {
             "PG": 0,
@@ -607,7 +2136,7 @@
           },
           "income_2990": {
             "PG": 0,
-            "KL": 700000,
+            "KL": 70000,
             "EM": 0
           },
           "income_other": {
@@ -616,24 +2145,24 @@
             "EM": 0
           },
           "logistic_expense": {
-            "PG": -1350000,
-            "KL": -5100000,
-            "EM": -450000
+            "PG": -30000,
+            "KL": -90000,
+            "EM": 0
           },
           "gross": {
-            "PG": 1800000,
-            "KL": 7500000,
-            "EM": 600000
+            "PG": 40000,
+            "KL": 190000,
+            "EM": 0
           },
           "manpower_logistic": {
-            "PG": 195652,
-            "KL": 739131,
-            "EM": 65217
+            "PG": 0,
+            "KL": 0,
+            "EM": 0
           },
           "manpower_operation": {
-            "PG": 436304,
-            "KL": 1648261,
-            "EM": 145435
+            "PG": 22500,
+            "KL": 67500,
+            "EM": 0
           },
           "manpower_procurement": {
             "PG": 0,
@@ -641,28 +2170,28 @@
             "EM": 0
           },
           "manpower_storekeeper": {
-            "PG": 315870,
-            "KL": 702174,
-            "EM": 61956
+            "PG": 30000,
+            "KL": 0,
+            "EM": 0
           },
           "recruitment": {
             "PG": 0,
-            "KL": 63595,
+            "KL": 6000,
             "EM": 0
           },
           "accommodation": {
             "PG": 0,
-            "KL": 120000,
+            "KL": 0,
             "EM": 0
           },
           "rental": {
-            "PG": 1900000,
-            "KL": 2750000,
-            "EM": 180000
+            "PG": 180000,
+            "KL": 270000,
+            "EM": 0
           },
           "expenses": {
             "PG": 0,
-            "KL": 250000,
+            "KL": 0,
             "EM": 0
           },
           "parttime": {
@@ -677,33 +2206,33 @@
           },
           "insurance": {
             "PG": 0,
-            "KL": 100000,
+            "KL": 0,
             "EM": 0
           },
           "utilities": {
-            "PG": 70000,
-            "KL": 170000,
+            "PG": 0,
+            "KL": 0,
             "EM": 0
           },
           "telephone": {
             "PG": 0,
-            "KL": 18000,
+            "KL": 0,
             "EM": 0
           },
           "total_expense": {
-            "PG": 2917826,
-            "KL": 6561161,
-            "EM": 452608
+            "PG": 232500,
+            "KL": 343500,
+            "EM": 0
           },
           "net": {
-            "PG": -1117826,
-            "KL": 938839,
-            "EM": 147392
+            "PG": -192500,
+            "KL": -153500,
+            "EM": 0
           },
           "logistics_net": {
-            "PG": -450000,
-            "KL": -550000,
-            "EM": 450000
+            "PG": -120000,
+            "KL": 80000,
+            "EM": 0
           },
           "sd_net": {
             "PG": 0,
@@ -711,38 +2240,38 @@
             "EM": 0
           },
           "net_after": {
-            "PG": -1567826,
-            "KL": 388839,
-            "EM": 597392
+            "PG": -312500,
+            "KL": -73500,
+            "EM": 0
           }
         },
         "dos": {
           "PG": 1,
           "KL": 1,
-          "EM": 1
+          "EM": 0
         }
       },
       {
         "month": "2026-10",
         "rows": {
           "do_value": {
-            "PG": 40000000,
-            "KL": 150000000,
-            "EM": 20000000
+            "PG": 0,
+            "KL": 0,
+            "EM": 0
           },
           "do_income": {
-            "PG": 2800000,
-            "KL": 10500000,
-            "EM": 1400000
+            "PG": 0,
+            "KL": 0,
+            "EM": 0
           },
           "income_warehouse": {
             "PG": 0,
-            "KL": 550000,
+            "KL": 0,
             "EM": 0
           },
           "income_2990": {
             "PG": 0,
-            "KL": 1100000,
+            "KL": 0,
             "EM": 0
           },
           "income_other": {
@@ -751,24 +2280,24 @@
             "EM": 0
           },
           "logistic_expense": {
-            "PG": -1200000,
-            "KL": -4500000,
-            "EM": -600000
+            "PG": 0,
+            "KL": 0,
+            "EM": 0
           },
           "gross": {
-            "PG": 1600000,
-            "KL": 7650000,
-            "EM": 800000
+            "PG": 0,
+            "KL": 0,
+            "EM": 0
           },
           "manpower_logistic": {
-            "PG": 190476,
-            "KL": 714286,
-            "EM": 95238
+            "PG": 0,
+            "KL": 0,
+            "EM": 0
           },
           "manpower_operation": {
-            "PG": 424761,
-            "KL": 1592858,
-            "EM": 212381
+            "PG": 0,
+            "KL": 93000,
+            "EM": 0
           },
           "manpower_procurement": {
             "PG": 0,
@@ -776,28 +2305,28 @@
             "EM": 0
           },
           "manpower_storekeeper": {
-            "PG": 310952,
-            "KL": 678572,
-            "EM": 90476
+            "PG": 0,
+            "KL": 0,
+            "EM": 0
           },
           "recruitment": {
             "PG": 0,
-            "KL": 63595,
+            "KL": 0,
             "EM": 0
           },
           "accommodation": {
             "PG": 0,
-            "KL": 120000,
+            "KL": 0,
             "EM": 0
           },
           "rental": {
-            "PG": 1900000,
-            "KL": 2750000,
-            "EM": 180000
+            "PG": 0,
+            "KL": 270000,
+            "EM": 0
           },
           "expenses": {
             "PG": 0,
-            "KL": 250000,
+            "KL": 0,
             "EM": 0
           },
           "parttime": {
@@ -812,33 +2341,33 @@
           },
           "insurance": {
             "PG": 0,
-            "KL": 100000,
+            "KL": 0,
             "EM": 0
           },
           "utilities": {
-            "PG": 70000,
-            "KL": 170000,
+            "PG": 0,
+            "KL": 0,
             "EM": 0
           },
           "telephone": {
             "PG": 0,
-            "KL": 18000,
+            "KL": 0,
             "EM": 0
           },
           "total_expense": {
-            "PG": 2896189,
-            "KL": 6457311,
-            "EM": 578095
+            "PG": 0,
+            "KL": 363000,
+            "EM": 0
           },
           "net": {
-            "PG": -1296189,
-            "KL": 1192689,
-            "EM": 221905
+            "PG": 0,
+            "KL": -363000,
+            "EM": 0
           },
           "logistics_net": {
-            "PG": -600000,
-            "KL": -1150000,
-            "EM": 600000
+            "PG": 0,
+            "KL": -51000,
+            "EM": 0
           },
           "sd_net": {
             "PG": 0,
@@ -846,15 +2375,15 @@
             "EM": 0
           },
           "net_after": {
-            "PG": -1896189,
-            "KL": 42689,
-            "EM": 821905
+            "PG": 0,
+            "KL": -414000,
+            "EM": 0
           }
         },
         "dos": {
-          "PG": 1,
-          "KL": 1,
-          "EM": 1
+          "PG": 0,
+          "KL": 0,
+          "EM": 0
         }
       }
     ],
@@ -864,7 +2393,7 @@
         "row": "do_value",
         "month": "2026-09",
         "cells": {
-          "PG": 45000000,
+          "PG": 1000000,
           "KL": 0,
           "EM": 0
         },
@@ -886,92 +2415,8 @@
         "month": "2026-09",
         "cells": {
           "PG": 0,
-          "KL": 170000000,
+          "KL": 3000000,
           "EM": 0
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "dos",
-          "count": 1
-        }
-      },
-      {
-        "id": "do_value:2026-09:EM",
-        "row": "do_value",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": 15000000
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "dos",
-          "count": 1
-        }
-      },
-      {
-        "id": "do_value:2026-10:PG",
-        "row": "do_value",
-        "month": "2026-10",
-        "cells": {
-          "PG": 40000000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "dos",
-          "count": 1
-        }
-      },
-      {
-        "id": "do_value:2026-10:KL",
-        "row": "do_value",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 150000000,
-          "EM": 0
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "dos",
-          "count": 1
-        }
-      },
-      {
-        "id": "do_value:2026-10:EM",
-        "row": "do_value",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": 20000000
         },
         "src": "figure",
         "day": null,
@@ -990,7 +2435,7 @@
         "row": "do_income",
         "month": "2026-09",
         "cells": {
-          "PG": 3150000,
+          "PG": 70000,
           "KL": 0,
           "EM": 0
         },
@@ -1003,7 +2448,7 @@
         "party": null,
         "how": {
           "kind": "rate",
-          "baseSen": 45000000,
+          "baseSen": 1000000,
           "bp": 700
         }
       },
@@ -1013,7 +2458,7 @@
         "month": "2026-09",
         "cells": {
           "PG": 0,
-          "KL": 11900000,
+          "KL": 210000,
           "EM": 0
         },
         "src": "figure",
@@ -1025,115 +2470,9 @@
         "party": null,
         "how": {
           "kind": "rate",
-          "baseSen": 170000000,
+          "baseSen": 3000000,
           "bp": 700
         }
-      },
-      {
-        "id": "do_income:2026-09:EM",
-        "row": "do_income",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": 1050000
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "rate",
-          "baseSen": 15000000,
-          "bp": 700
-        }
-      },
-      {
-        "id": "do_income:2026-10:PG",
-        "row": "do_income",
-        "month": "2026-10",
-        "cells": {
-          "PG": 2800000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "rate",
-          "baseSen": 40000000,
-          "bp": 700
-        }
-      },
-      {
-        "id": "do_income:2026-10:KL",
-        "row": "do_income",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 10500000,
-          "EM": 0
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "rate",
-          "baseSen": 150000000,
-          "bp": 700
-        }
-      },
-      {
-        "id": "do_income:2026-10:EM",
-        "row": "do_income",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": 1400000
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "rate",
-          "baseSen": 20000000,
-          "bp": 700
-        }
-      },
-      {
-        "id": "bill:bl3",
-        "row": "income_warehouse",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 550000,
-          "EM": 0
-        },
-        "src": "bill",
-        "day": "2026-10-31",
-        "ref": "HC-ODB-2610-009",
-        "accountCode": "599-0000",
-        "accountName": "ADDITIONAL INCOME",
-        "text": "WAREHOUSE CHARGES - OCT'26",
-        "party": "A TENANT SDN BHD",
-        "how": null
       },
       {
         "id": "bill:bl1",
@@ -1141,7 +2480,7 @@
         "month": "2026-09",
         "cells": {
           "PG": 0,
-          "KL": 700000,
+          "KL": 70000,
           "EM": 0
         },
         "src": "bill",
@@ -1154,29 +2493,11 @@
         "how": null
       },
       {
-        "id": "bill:bl2",
-        "row": "income_2990",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 1100000,
-          "EM": 0
-        },
-        "src": "bill",
-        "day": "2026-11-13",
-        "ref": "HC-ODB-2611-004",
-        "accountCode": "599-0000",
-        "accountName": "ADDITIONAL INCOME",
-        "text": "OPERATION CHARGES - OCT'26",
-        "party": "2990 HOME SDN BHD",
-        "how": null
-      },
-      {
         "id": "logistic_expense:2026-09:PG",
         "row": "logistic_expense",
         "month": "2026-09",
         "cells": {
-          "PG": -1350000,
+          "PG": -30000,
           "KL": 0,
           "EM": 0
         },
@@ -1189,7 +2510,7 @@
         "party": null,
         "how": {
           "kind": "transport",
-          "baseSen": 45000000
+          "baseSen": 1000000
         }
       },
       {
@@ -1198,7 +2519,7 @@
         "month": "2026-09",
         "cells": {
           "PG": 0,
-          "KL": -5100000,
+          "KL": -90000,
           "EM": 0
         },
         "src": "figure",
@@ -1210,381 +2531,99 @@
         "party": null,
         "how": {
           "kind": "transport",
-          "baseSen": 170000000
+          "baseSen": 3000000
         }
       },
       {
-        "id": "logistic_expense:2026-09:EM",
-        "row": "logistic_expense",
+        "id": "gl:g7",
+        "row": "manpower_operation",
         "month": "2026-09",
         "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": -450000
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "transport",
-          "baseSen": 15000000
-        }
-      },
-      {
-        "id": "logistic_expense:2026-10:PG",
-        "row": "logistic_expense",
-        "month": "2026-10",
-        "cells": {
-          "PG": -1200000,
-          "KL": 0,
+          "PG": 22500,
+          "KL": 67500,
           "EM": 0
         },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
+        "src": "ledger",
+        "day": "2026-09-30",
+        "ref": "JE-7",
+        "accountCode": "900-S100",
+        "accountName": "STAFF SALARIES & OVERTIME",
+        "text": "WAREHOUSE OPERATIONS SALARY - SEPT'26",
         "party": null,
         "how": {
-          "kind": "transport",
-          "baseSen": 40000000
+          "kind": "shared",
+          "wholeSen": 90000
         }
       },
       {
-        "id": "logistic_expense:2026-10:KL",
-        "row": "logistic_expense",
+        "id": "gl:g28",
+        "row": "manpower_operation",
         "month": "2026-10",
         "cells": {
           "PG": 0,
-          "KL": -4500000,
+          "KL": 93000,
           "EM": 0
         },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "transport",
-          "baseSen": 150000000
-        }
-      },
-      {
-        "id": "logistic_expense:2026-10:EM",
-        "row": "logistic_expense",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": -600000
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "transport",
-          "baseSen": 20000000
-        }
-      },
-      {
-        "id": "gl:g23",
-        "row": "manpower_logistic",
-        "month": "2026-09",
-        "cells": {
-          "PG": 195652,
-          "KL": 739131,
-          "EM": 65217
-        },
         "src": "ledger",
-        "day": "2026-09-30",
-        "ref": "JE-23",
+        "day": "2026-10-31",
+        "ref": "JE-28",
         "accountCode": "900-S100",
         "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "LOGISTIC (ADMIN) SALARY",
+        "text": "WAREHOUSE OPERATIONS SALARY - OCT'26",
         "party": null,
         "how": {
           "kind": "shared",
-          "wholeSen": 1000000
+          "wholeSen": 93000
         }
       },
       {
-        "id": "gl:g65",
-        "row": "manpower_logistic",
-        "month": "2026-10",
-        "cells": {
-          "PG": 190476,
-          "KL": 714286,
-          "EM": 95238
-        },
-        "src": "ledger",
-        "day": "2026-10-30",
-        "ref": "JE-65",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "LOGISTIC (ADMIN) SALARY",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 1000000
-        }
-      },
-      {
-        "id": "gl:g24",
-        "row": "manpower_operation",
-        "month": "2026-09",
-        "cells": {
-          "PG": 391304,
-          "KL": 1478261,
-          "EM": 130435
-        },
-        "src": "ledger",
-        "day": "2026-09-30",
-        "ref": "JE-24",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "WAREHOUSE OPERATIONS SALARY",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 2000000
-        }
-      },
-      {
-        "id": "gl:g30",
-        "row": "manpower_operation",
-        "month": "2026-09",
-        "cells": {
-          "PG": 45000,
-          "KL": 170000,
-          "EM": 15000
-        },
-        "src": "ledger",
-        "day": "2026-09-30",
-        "ref": "JE-30",
-        "accountCode": "900-S200",
-        "accountName": "E'YER EPF",
-        "text": "WAREHOUSE OPERATIONS EPF",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 230000
-        }
-      },
-      {
-        "id": "gl:g66",
-        "row": "manpower_operation",
-        "month": "2026-10",
-        "cells": {
-          "PG": 380952,
-          "KL": 1428572,
-          "EM": 190476
-        },
-        "src": "ledger",
-        "day": "2026-10-30",
-        "ref": "JE-66",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "WAREHOUSE OPERATIONS SALARY",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 2000000
-        }
-      },
-      {
-        "id": "gl:g72",
-        "row": "manpower_operation",
-        "month": "2026-10",
-        "cells": {
-          "PG": 43809,
-          "KL": 164286,
-          "EM": 21905
-        },
-        "src": "ledger",
-        "day": "2026-10-30",
-        "ref": "JE-72",
-        "accountCode": "900-S200",
-        "accountName": "E'YER EPF",
-        "text": "WAREHOUSE OPERATIONS EPF",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 230000
-        }
-      },
-      {
-        "id": "gl:g25",
+        "id": "gl:g8",
         "row": "manpower_storekeeper",
         "month": "2026-09",
         "cells": {
-          "PG": 185870,
-          "KL": 702174,
-          "EM": 61956
-        },
-        "src": "ledger",
-        "day": "2026-09-30",
-        "ref": "JE-25",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "OPERATION STOREKEEPER SALARY",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 950000
-        }
-      },
-      {
-        "id": "gl:g26",
-        "row": "manpower_storekeeper",
-        "month": "2026-09",
-        "cells": {
-          "PG": 130000,
+          "PG": 30000,
           "KL": 0,
           "EM": 0
         },
         "src": "ledger",
         "day": "2026-09-30",
-        "ref": "JE-26",
+        "ref": "JE-8",
         "accountCode": "900-S100",
         "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "OPERATION STOREKEEPER PG SALARY",
+        "text": "OPERATION STOREKEEPER PG SALARY - SEPT'26",
         "party": null,
         "how": null
       },
       {
-        "id": "gl:g67",
-        "row": "manpower_storekeeper",
-        "month": "2026-10",
-        "cells": {
-          "PG": 180952,
-          "KL": 678572,
-          "EM": 90476
-        },
-        "src": "ledger",
-        "day": "2026-10-30",
-        "ref": "JE-67",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "OPERATION STOREKEEPER SALARY",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 950000
-        }
-      },
-      {
-        "id": "gl:g68",
-        "row": "manpower_storekeeper",
-        "month": "2026-10",
-        "cells": {
-          "PG": 130000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-30",
-        "ref": "JE-68",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "OPERATION STOREKEEPER PG SALARY",
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g901",
+        "id": "gl:g19",
         "row": "recruitment",
         "month": "2026-09",
         "cells": {
           "PG": 0,
-          "KL": 63595,
+          "KL": 6000,
           "EM": 0
         },
         "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-901",
+        "day": "2026-09-15",
+        "ref": "JE-19",
         "accountCode": "900-A004",
         "accountName": "ADVERTISEMENT - MANAGEMENT FEES",
-        "text": "WAREHOUSE ASSISTANT - JOB AD",
+        "text": "WAREHOUSE ASSISTANT - AUG26",
         "party": null,
         "how": null
       },
       {
-        "id": "gl:g910",
-        "row": "recruitment",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 63595,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-910",
-        "accountCode": "900-A004",
-        "accountName": "ADVERTISEMENT - MANAGEMENT FEES",
-        "text": "WAREHOUSE ASSISTANT - JOB AD",
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g902",
-        "row": "accommodation",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 120000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-902",
-        "accountCode": "900-H004",
-        "accountName": "HOSTEL - WAREHOUSE STAFF",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g911",
-        "row": "accommodation",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 120000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-911",
-        "accountCode": "900-H004",
-        "accountName": "HOSTEL - WAREHOUSE STAFF",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g903",
+        "id": "gl:g14",
         "row": "rental",
         "month": "2026-09",
         "cells": {
-          "PG": 1900000,
+          "PG": 180000,
           "KL": 0,
           "EM": 0
         },
         "src": "ledger",
         "day": "2026-09-07",
-        "ref": "JE-903",
+        "ref": "JE-14",
         "accountCode": "900-R004",
         "accountName": "WAREHOUSE - (PENANG)",
         "text": null,
@@ -1592,17 +2631,17 @@
         "how": null
       },
       {
-        "id": "gl:g904",
+        "id": "gl:g15",
         "row": "rental",
         "month": "2026-09",
         "cells": {
           "PG": 0,
-          "KL": 2750000,
+          "KL": 270000,
           "EM": 0
         },
         "src": "ledger",
         "day": "2026-09-07",
-        "ref": "JE-904",
+        "ref": "JE-15",
         "accountCode": "900-R005",
         "accountName": "WAREHOUSE - (BELAKONG)",
         "text": null,
@@ -1610,263 +2649,19 @@
         "how": null
       },
       {
-        "id": "gl:g905",
-        "row": "rental",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": 180000
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-905",
-        "accountCode": "900-R046",
-        "accountName": "WAREHOUSE - (SABAH/SARAWAK) OUTSOURCE",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g912",
-        "row": "rental",
-        "month": "2026-10",
-        "cells": {
-          "PG": 1900000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-912",
-        "accountCode": "900-R004",
-        "accountName": "WAREHOUSE - (PENANG)",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g913",
+        "id": "gl:g31",
         "row": "rental",
         "month": "2026-10",
         "cells": {
           "PG": 0,
-          "KL": 2750000,
+          "KL": 270000,
           "EM": 0
         },
         "src": "ledger",
         "day": "2026-10-07",
-        "ref": "JE-913",
+        "ref": "JE-31",
         "accountCode": "900-R005",
         "accountName": "WAREHOUSE - (BELAKONG)",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g914",
-        "row": "rental",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": 180000
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-914",
-        "accountCode": "900-R046",
-        "accountName": "WAREHOUSE - (SABAH/SARAWAK) OUTSOURCE",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g906",
-        "row": "expenses",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 250000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-906",
-        "accountCode": "900-E013",
-        "accountName": "EXPENSES OF WAREHOUSE",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g915",
-        "row": "expenses",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 250000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-915",
-        "accountCode": "900-E013",
-        "accountName": "EXPENSES OF WAREHOUSE",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g85:2026-09",
-        "row": "insurance",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 100000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-08-15",
-        "ref": "JE-85",
-        "accountCode": "900-I005",
-        "accountName": "INSURANCE - WAREHOUSE",
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "spread",
-          "wholeSen": 1200000,
-          "part": 2,
-          "months": 12
-        }
-      },
-      {
-        "id": "gl:g85:2026-10",
-        "row": "insurance",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 100000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-08-15",
-        "ref": "JE-85",
-        "accountCode": "900-I005",
-        "accountName": "INSURANCE - WAREHOUSE",
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "spread",
-          "wholeSen": 1200000,
-          "part": 3,
-          "months": 12
-        }
-      },
-      {
-        "id": "gl:g907",
-        "row": "utilities",
-        "month": "2026-09",
-        "cells": {
-          "PG": 70000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-907",
-        "accountCode": "900-W008",
-        "accountName": "WATER & ELECTRICITY - WH PENANG",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g908",
-        "row": "utilities",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 170000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-908",
-        "accountCode": "900-W007",
-        "accountName": "WATER & ELECTRICITY - WH BALAKONG",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g916",
-        "row": "utilities",
-        "month": "2026-10",
-        "cells": {
-          "PG": 70000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-916",
-        "accountCode": "900-W008",
-        "accountName": "WATER & ELECTRICITY - WH PENANG",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g917",
-        "row": "utilities",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 170000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-917",
-        "accountCode": "900-W007",
-        "accountName": "WATER & ELECTRICITY - WH BALAKONG",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g909",
-        "row": "telephone",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 18000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-909",
-        "accountCode": "900-T013",
-        "accountName": "TELEPHONE - WAREHOUSE",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g918",
-        "row": "telephone",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 18000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-918",
-        "accountCode": "900-T013",
-        "accountName": "TELEPHONE - WAREHOUSE",
         "text": null,
         "party": null,
         "how": null
@@ -1876,7 +2671,7 @@
         "row": "logistics_net",
         "month": "2026-09",
         "cells": {
-          "PG": -450000,
+          "PG": -120000,
           "KL": 0,
           "EM": 0
         },
@@ -1889,7 +2684,7 @@
         "party": null,
         "how": {
           "kind": "logistics",
-          "netSen": -450000,
+          "netSen": -120000,
           "fairIncomeSen": 0
         }
       },
@@ -1899,7 +2694,7 @@
         "month": "2026-09",
         "cells": {
           "PG": 0,
-          "KL": -550000,
+          "KL": 80000,
           "EM": 0
         },
         "src": "figure",
@@ -1911,51 +2706,7 @@
         "party": null,
         "how": {
           "kind": "logistics",
-          "netSen": -550000,
-          "fairIncomeSen": 0
-        }
-      },
-      {
-        "id": "logistics_net:2026-09:EM",
-        "row": "logistics_net",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": 450000
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "logistics",
-          "netSen": 450000,
-          "fairIncomeSen": 0
-        }
-      },
-      {
-        "id": "logistics_net:2026-10:PG",
-        "row": "logistics_net",
-        "month": "2026-10",
-        "cells": {
-          "PG": -600000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "logistics",
-          "netSen": -600000,
+          "netSen": 80000,
           "fairIncomeSen": 0
         }
       },
@@ -1965,7 +2716,7 @@
         "month": "2026-10",
         "cells": {
           "PG": 0,
-          "KL": -1150000,
+          "KL": -51000,
           "EM": 0
         },
         "src": "figure",
@@ -1977,29 +2728,7 @@
         "party": null,
         "how": {
           "kind": "logistics",
-          "netSen": -1150000,
-          "fairIncomeSen": 0
-        }
-      },
-      {
-        "id": "logistics_net:2026-10:EM",
-        "row": "logistics_net",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": 600000
-        },
-        "src": "figure",
-        "day": null,
-        "ref": null,
-        "accountCode": null,
-        "accountName": null,
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "logistics",
-          "netSen": 600000,
+          "netSen": -51000,
           "fairIncomeSen": 0
         }
       }
@@ -2013,206 +2742,57 @@
         "description": "OPERATION CHARGES - SEP'26",
         "accountCode": "599-0000",
         "accountName": "ADDITIONAL INCOME",
-        "amountSen": 700000,
+        "amountSen": 70000,
         "month": "2026-09",
-        "key": "income_2990",
-        "region": "KL"
-      },
-      {
-        "lineId": "bl3",
-        "billNo": "HC-ODB-2610-009",
-        "billDate": "2026-10-31",
-        "debtorName": "A TENANT SDN BHD",
-        "description": "WAREHOUSE CHARGES - OCT'26",
-        "accountCode": "599-0000",
-        "accountName": "ADDITIONAL INCOME",
-        "amountSen": 550000,
-        "month": "2026-10",
-        "key": "income_warehouse",
-        "region": "KL"
-      },
-      {
-        "lineId": "bl2",
-        "billNo": "HC-ODB-2611-004",
-        "billDate": "2026-11-13",
-        "debtorName": "2990 HOME SDN BHD",
-        "description": "OPERATION CHARGES - OCT'26",
-        "accountCode": "599-0000",
-        "accountName": "ADDITIONAL INCOME",
-        "amountSen": 1100000,
-        "month": "2026-10",
         "key": "income_2990",
         "region": "KL"
       }
     ],
     "manpower": [
       {
-        "lineId": "g23",
+        "lineId": "g7",
         "day": "2026-09-30",
         "accountCode": "900-S100",
         "accountName": "STAFF SALARIES & OVERTIME",
-        "notes": "LOGISTIC (ADMIN) SALARY",
-        "amountSen": 1000000,
-        "row": "manpower_logistic",
-        "region": null,
-        "cells": {
-          "PG": 195652,
-          "KL": 739131,
-          "EM": 65217
-        }
-      },
-      {
-        "lineId": "g24",
-        "day": "2026-09-30",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "notes": "WAREHOUSE OPERATIONS SALARY",
-        "amountSen": 2000000,
+        "notes": "WAREHOUSE OPERATIONS SALARY - SEPT'26",
+        "amountSen": 90000,
         "row": "manpower_operation",
         "region": null,
         "cells": {
-          "PG": 391304,
-          "KL": 1478261,
-          "EM": 130435
+          "PG": 22500,
+          "KL": 67500,
+          "EM": 0
         }
       },
       {
-        "lineId": "g25",
+        "lineId": "g8",
         "day": "2026-09-30",
         "accountCode": "900-S100",
         "accountName": "STAFF SALARIES & OVERTIME",
-        "notes": "OPERATION STOREKEEPER SALARY",
-        "amountSen": 950000,
-        "row": "manpower_storekeeper",
-        "region": null,
-        "cells": {
-          "PG": 185870,
-          "KL": 702174,
-          "EM": 61956
-        }
-      },
-      {
-        "lineId": "g26",
-        "day": "2026-09-30",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "notes": "OPERATION STOREKEEPER PG SALARY",
-        "amountSen": 130000,
+        "notes": "OPERATION STOREKEEPER PG SALARY - SEPT'26",
+        "amountSen": 30000,
         "row": "manpower_storekeeper",
         "region": "PG",
         "cells": {
-          "PG": 130000,
+          "PG": 30000,
           "KL": 0,
           "EM": 0
         }
       },
       {
-        "lineId": "g30",
-        "day": "2026-09-30",
-        "accountCode": "900-S200",
-        "accountName": "E'YER EPF",
-        "notes": "WAREHOUSE OPERATIONS EPF",
-        "amountSen": 230000,
+        "lineId": "g28",
+        "day": "2026-10-31",
+        "accountCode": "900-S100",
+        "accountName": "STAFF SALARIES & OVERTIME",
+        "notes": "WAREHOUSE OPERATIONS SALARY - OCT'26",
+        "amountSen": 93000,
         "row": "manpower_operation",
         "region": null,
         "cells": {
-          "PG": 45000,
-          "KL": 170000,
-          "EM": 15000
-        }
-      },
-      {
-        "lineId": "g65",
-        "day": "2026-10-30",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "notes": "LOGISTIC (ADMIN) SALARY",
-        "amountSen": 1000000,
-        "row": "manpower_logistic",
-        "region": null,
-        "cells": {
-          "PG": 190476,
-          "KL": 714286,
-          "EM": 95238
-        }
-      },
-      {
-        "lineId": "g66",
-        "day": "2026-10-30",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "notes": "WAREHOUSE OPERATIONS SALARY",
-        "amountSen": 2000000,
-        "row": "manpower_operation",
-        "region": null,
-        "cells": {
-          "PG": 380952,
-          "KL": 1428572,
-          "EM": 190476
-        }
-      },
-      {
-        "lineId": "g67",
-        "day": "2026-10-30",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "notes": "OPERATION STOREKEEPER SALARY",
-        "amountSen": 950000,
-        "row": "manpower_storekeeper",
-        "region": null,
-        "cells": {
-          "PG": 180952,
-          "KL": 678572,
-          "EM": 90476
-        }
-      },
-      {
-        "lineId": "g68",
-        "day": "2026-10-30",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "notes": "OPERATION STOREKEEPER PG SALARY",
-        "amountSen": 130000,
-        "row": "manpower_storekeeper",
-        "region": "PG",
-        "cells": {
-          "PG": 130000,
-          "KL": 0,
+          "PG": 0,
+          "KL": 93000,
           "EM": 0
         }
-      },
-      {
-        "lineId": "g72",
-        "day": "2026-10-30",
-        "accountCode": "900-S200",
-        "accountName": "E'YER EPF",
-        "notes": "WAREHOUSE OPERATIONS EPF",
-        "amountSen": 230000,
-        "row": "manpower_operation",
-        "region": null,
-        "cells": {
-          "PG": 43809,
-          "KL": 164286,
-          "EM": 21905
-        }
-      }
-    ],
-    "spreads": [
-      {
-        "lineId": "g85",
-        "kind": "insurance",
-        "accountCode": "900-I005",
-        "accountName": "INSURANCE - WAREHOUSE",
-        "day": "2026-08-15",
-        "docNo": "JE-85",
-        "notes": null,
-        "amountSen": 1200000,
-        "region": "KL",
-        "months": 12,
-        "isDefault": true,
-        "perMonthSen": 100000,
-        "inRangeSen": 200000,
-        "lastMonth": "2027-07"
       }
     ],
     "rows": [
@@ -2385,1270 +2965,5 @@
     ],
     "logisticsIncomeBp": 300,
     "logisticsProblem": "the fairs are not reachable from here"
-  },
-  "exhibition": {
-    "from": "2026-09-01",
-    "to": "2026-10-31",
-    "label": "Exhibition",
-    "dept": "exhibition",
-    "months": [
-      "2026-09",
-      "2026-10"
-    ],
-    "perMonth": [
-      {
-        "month": "2026-09",
-        "salesSen": 200000000,
-        "costOfSalesSen": 83000000,
-        "grossSen": 117000000,
-        "otherIncomeSen": 0,
-        "expensesSen": 84000000,
-        "taxationSen": 0,
-        "netSen": 1800000,
-        "chargesSen": 31200000,
-        "baseSen": 195000000
-      },
-      {
-        "month": "2026-10",
-        "salesSen": 230000000,
-        "costOfSalesSen": 96000000,
-        "grossSen": 134000000,
-        "otherIncomeSen": 0,
-        "expensesSen": 99400000,
-        "taxationSen": 0,
-        "netSen": -1400000,
-        "chargesSen": 36000000,
-        "baseSen": 225000000
-      }
-    ],
-    "tree": {
-      "tradingIncome": [
-        {
-          "kind": "account",
-          "id": "order:bedframe",
-          "key": "order:bedframe",
-          "label": "Bedframe",
-          "pct": null,
-          "children": [],
-          "cells": {
-            "2026-09": 80000000,
-            "2026-10": 90000000
-          },
-          "amountSen": 170000000
-        },
-        {
-          "kind": "account",
-          "id": "order:mattress",
-          "key": "order:mattress",
-          "label": "Mattress",
-          "pct": null,
-          "children": [],
-          "cells": {
-            "2026-09": 70000000,
-            "2026-10": 80000000
-          },
-          "amountSen": 150000000
-        },
-        {
-          "kind": "account",
-          "id": "order:sofa",
-          "key": "order:sofa",
-          "label": "Sofa",
-          "pct": null,
-          "children": [],
-          "cells": {
-            "2026-09": 45000000,
-            "2026-10": 55000000
-          },
-          "amountSen": 100000000
-        },
-        {
-          "kind": "account",
-          "id": "order:service",
-          "key": "order:service",
-          "label": "Service / transport income",
-          "pct": null,
-          "children": [],
-          "cells": {
-            "2026-09": 5000000,
-            "2026-10": 5000000
-          },
-          "amountSen": 10000000
-        }
-      ],
-      "costOfSales": [
-        {
-          "kind": "account",
-          "id": "order:bedframe",
-          "key": "order:bedframe",
-          "label": "Bedframe",
-          "pct": null,
-          "children": [],
-          "cells": {
-            "2026-09": 32000000,
-            "2026-10": 36000000
-          },
-          "amountSen": 68000000
-        },
-        {
-          "kind": "account",
-          "id": "order:mattress",
-          "key": "order:mattress",
-          "label": "Mattress",
-          "pct": null,
-          "children": [],
-          "cells": {
-            "2026-09": 28000000,
-            "2026-10": 32000000
-          },
-          "amountSen": 60000000
-        },
-        {
-          "kind": "account",
-          "id": "order:sofa",
-          "key": "order:sofa",
-          "label": "Sofa",
-          "pct": null,
-          "children": [],
-          "cells": {
-            "2026-09": 23000000,
-            "2026-10": 28000000
-          },
-          "amountSen": 51000000
-        }
-      ],
-      "otherIncome": [],
-      "expenses": [
-        {
-          "kind": "category",
-          "id": "pl:exh",
-          "label": "Exhibition & roadshow expense",
-          "amountSen": 123200000,
-          "pct": null,
-          "children": [
-            {
-              "kind": "account",
-              "id": "acc:900-R032",
-              "label": "900-R032 · RENTAL - EXHIBITION",
-              "code": "900-R032",
-              "key": "900-R032",
-              "amountSen": 99000000,
-              "pct": null,
-              "children": [],
-              "cells": {
-                "2026-09": 45000000,
-                "2026-10": 54000000
-              }
-            },
-            {
-              "kind": "account",
-              "id": "acc:900-B003",
-              "label": "900-B003 · BOOTH SET UP",
-              "code": "900-B003",
-              "key": "900-B003",
-              "amountSen": 24200000,
-              "pct": null,
-              "children": [],
-              "cells": {
-                "2026-09": 11000000,
-                "2026-10": 13200000
-              }
-            }
-          ],
-          "cells": {
-            "2026-09": 56000000,
-            "2026-10": 67200000
-          }
-        },
-        {
-          "kind": "category",
-          "id": "pl:general:commission",
-          "label": "Commission",
-          "amountSen": 60200000,
-          "pct": null,
-          "cells": {
-            "2026-09": 28000000,
-            "2026-10": 32200000
-          },
-          "children": [
-            {
-              "kind": "account",
-              "id": "acc:900-C003",
-              "label": "900-C003 COMMISSION ( EVENT ) — the commission bills for Sep 2026, Oct 2026, in place of the monthly release",
-              "code": "900-C003",
-              "key": "900-C003",
-              "amountSen": 60200000,
-              "pct": null,
-              "children": [],
-              "cells": {
-                "2026-09": 28000000,
-                "2026-10": 32200000
-              }
-            }
-          ]
-        }
-      ],
-      "taxation": []
-    },
-    "basis": "performance",
-    "orders": {
-      "counted": 40,
-      "notDelivered": 9
-    },
-    "rates": {
-      "gaBp": 800,
-      "operationBp": 700,
-      "logisticsBp": 300,
-      "setupDismantleBp": 100,
-      "merchandiseBp": 200
-    },
-    "merchandiseAccounts": [
-      "900-T009"
-    ],
-    "charges": [
-      {
-        "kind": "account",
-        "id": "charge:ga",
-        "key": "charge:ga",
-        "label": "G&A — 8% of sales excluding service",
-        "pct": null,
-        "children": [],
-        "cells": {
-          "2026-09": 15600000,
-          "2026-10": 18000000
-        },
-        "amountSen": 33600000
-      },
-      {
-        "kind": "account",
-        "id": "charge:operation",
-        "key": "charge:operation",
-        "label": "Operation — 7% of sales excluding service",
-        "pct": null,
-        "children": [],
-        "cells": {
-          "2026-09": 13650000,
-          "2026-10": 15750000
-        },
-        "amountSen": 29400000
-      },
-      {
-        "kind": "account",
-        "id": "charge:setupDismantle",
-        "key": "charge:setupDismantle",
-        "label": "Setup & dismantle — 1% of sales excluding service",
-        "pct": null,
-        "children": [],
-        "cells": {
-          "2026-09": 1950000,
-          "2026-10": 2250000
-        },
-        "amountSen": 4200000
-      }
-    ]
-  },
-  "unitOperation": {
-    "from": "2026-09-01",
-    "to": "2026-10-31",
-    "basis": "performance",
-    "label": "Operation",
-    "rates": {
-      "gaBp": 800,
-      "operationBp": 700,
-      "logisticsBp": 300,
-      "setupDismantleBp": 100,
-      "merchandiseBp": 200
-    },
-    "base": {
-      "2026-09": 195000000,
-      "2026-10": 225000000
-    },
-    "unit": "operation",
-    "months": [
-      "2026-09",
-      "2026-10"
-    ],
-    "rows": [
-      {
-        "key": "from_selling",
-        "label": "From the selling department (7% of sales excluding service)",
-        "group": "income",
-        "cells": {
-          "2026-09": 13650000,
-          "2026-10": 15750000
-        }
-      },
-      {
-        "key": "income_warehouse",
-        "label": "Income:- Warehouse income",
-        "group": "income",
-        "cells": {
-          "2026-09": 0,
-          "2026-10": 550000
-        }
-      },
-      {
-        "key": "income_2990",
-        "label": "Income:- 2990 income",
-        "group": "income",
-        "cells": {
-          "2026-09": 700000,
-          "2026-10": 1100000
-        }
-      },
-      {
-        "key": "manpower_logistic",
-        "label": "Warehouse Manpower - Logistic",
-        "group": "expense",
-        "cells": {
-          "2026-09": 1000000,
-          "2026-10": 1000000
-        }
-      },
-      {
-        "key": "manpower_operation",
-        "label": "Warehouse Manpower - Operation",
-        "group": "expense",
-        "cells": {
-          "2026-09": 2230000,
-          "2026-10": 2230000
-        }
-      },
-      {
-        "key": "manpower_storekeeper",
-        "label": "Warehouse Manpower - Storekeeper",
-        "group": "expense",
-        "cells": {
-          "2026-09": 1080000,
-          "2026-10": 1080000
-        }
-      },
-      {
-        "key": "recruitment",
-        "label": "Recruitment (job ads)",
-        "group": "expense",
-        "cells": {
-          "2026-09": 63595,
-          "2026-10": 63595
-        }
-      },
-      {
-        "key": "accommodation",
-        "label": "Accommodation Cost",
-        "group": "expense",
-        "cells": {
-          "2026-09": 120000,
-          "2026-10": 120000
-        }
-      },
-      {
-        "key": "rental",
-        "label": "Rental Warehouse",
-        "group": "expense",
-        "cells": {
-          "2026-09": 4830000,
-          "2026-10": 4830000
-        }
-      },
-      {
-        "key": "expenses",
-        "label": "Expenses of Warehouse",
-        "group": "expense",
-        "cells": {
-          "2026-09": 250000,
-          "2026-10": 250000
-        }
-      },
-      {
-        "key": "insurance",
-        "label": "Insurance Warehouse",
-        "group": "expense",
-        "cells": {
-          "2026-09": 100000,
-          "2026-10": 100000
-        }
-      },
-      {
-        "key": "utilities",
-        "label": "Water & Electricity",
-        "group": "expense",
-        "cells": {
-          "2026-09": 240000,
-          "2026-10": 240000
-        }
-      },
-      {
-        "key": "telephone",
-        "label": "Telephone & Internet",
-        "group": "expense",
-        "cells": {
-          "2026-09": 18000,
-          "2026-10": 18000
-        }
-      },
-      {
-        "key": "to_logistics",
-        "label": "Logistics — 3% of sales excluding service",
-        "group": "paid",
-        "cells": {
-          "2026-09": 5850000,
-          "2026-10": 6750000
-        }
-      }
-    ],
-    "perMonth": [
-      {
-        "month": "2026-09",
-        "incomeSen": 14350000,
-        "expenseSen": 9931595,
-        "paidSen": 5850000,
-        "netSen": -1431595
-      },
-      {
-        "month": "2026-10",
-        "incomeSen": 17400000,
-        "expenseSen": 9931595,
-        "paidSen": 6750000,
-        "netSen": 718405
-      }
-    ],
-    "regions": [
-      {
-        "code": "PG",
-        "name": "Penang"
-      },
-      {
-        "code": "KL",
-        "name": "KL"
-      },
-      {
-        "code": "EM",
-        "name": "SBH & SWK"
-      }
-    ],
-    "lines": [
-      {
-        "id": "bill:bl3",
-        "row": "income_warehouse",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 550000,
-          "EM": 0
-        },
-        "src": "bill",
-        "day": "2026-10-31",
-        "ref": "HC-ODB-2610-009",
-        "accountCode": "599-0000",
-        "accountName": "ADDITIONAL INCOME",
-        "text": "WAREHOUSE CHARGES - OCT'26",
-        "party": "A TENANT SDN BHD",
-        "how": null
-      },
-      {
-        "id": "bill:bl1",
-        "row": "income_2990",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 700000,
-          "EM": 0
-        },
-        "src": "bill",
-        "day": "2026-10-23",
-        "ref": "HC-ODB-2610-001",
-        "accountCode": "599-0000",
-        "accountName": "ADDITIONAL INCOME",
-        "text": "OPERATION CHARGES - SEP'26",
-        "party": "2990 HOME SDN BHD",
-        "how": null
-      },
-      {
-        "id": "bill:bl2",
-        "row": "income_2990",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 1100000,
-          "EM": 0
-        },
-        "src": "bill",
-        "day": "2026-11-13",
-        "ref": "HC-ODB-2611-004",
-        "accountCode": "599-0000",
-        "accountName": "ADDITIONAL INCOME",
-        "text": "OPERATION CHARGES - OCT'26",
-        "party": "2990 HOME SDN BHD",
-        "how": null
-      },
-      {
-        "id": "gl:g23",
-        "row": "manpower_logistic",
-        "month": "2026-09",
-        "cells": {
-          "PG": 195652,
-          "KL": 739131,
-          "EM": 65217
-        },
-        "src": "ledger",
-        "day": "2026-09-30",
-        "ref": "JE-23",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "LOGISTIC (ADMIN) SALARY",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 1000000
-        }
-      },
-      {
-        "id": "gl:g65",
-        "row": "manpower_logistic",
-        "month": "2026-10",
-        "cells": {
-          "PG": 190476,
-          "KL": 714286,
-          "EM": 95238
-        },
-        "src": "ledger",
-        "day": "2026-10-30",
-        "ref": "JE-65",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "LOGISTIC (ADMIN) SALARY",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 1000000
-        }
-      },
-      {
-        "id": "gl:g24",
-        "row": "manpower_operation",
-        "month": "2026-09",
-        "cells": {
-          "PG": 391304,
-          "KL": 1478261,
-          "EM": 130435
-        },
-        "src": "ledger",
-        "day": "2026-09-30",
-        "ref": "JE-24",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "WAREHOUSE OPERATIONS SALARY",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 2000000
-        }
-      },
-      {
-        "id": "gl:g30",
-        "row": "manpower_operation",
-        "month": "2026-09",
-        "cells": {
-          "PG": 45000,
-          "KL": 170000,
-          "EM": 15000
-        },
-        "src": "ledger",
-        "day": "2026-09-30",
-        "ref": "JE-30",
-        "accountCode": "900-S200",
-        "accountName": "E'YER EPF",
-        "text": "WAREHOUSE OPERATIONS EPF",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 230000
-        }
-      },
-      {
-        "id": "gl:g66",
-        "row": "manpower_operation",
-        "month": "2026-10",
-        "cells": {
-          "PG": 380952,
-          "KL": 1428572,
-          "EM": 190476
-        },
-        "src": "ledger",
-        "day": "2026-10-30",
-        "ref": "JE-66",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "WAREHOUSE OPERATIONS SALARY",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 2000000
-        }
-      },
-      {
-        "id": "gl:g72",
-        "row": "manpower_operation",
-        "month": "2026-10",
-        "cells": {
-          "PG": 43809,
-          "KL": 164286,
-          "EM": 21905
-        },
-        "src": "ledger",
-        "day": "2026-10-30",
-        "ref": "JE-72",
-        "accountCode": "900-S200",
-        "accountName": "E'YER EPF",
-        "text": "WAREHOUSE OPERATIONS EPF",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 230000
-        }
-      },
-      {
-        "id": "gl:g25",
-        "row": "manpower_storekeeper",
-        "month": "2026-09",
-        "cells": {
-          "PG": 185870,
-          "KL": 702174,
-          "EM": 61956
-        },
-        "src": "ledger",
-        "day": "2026-09-30",
-        "ref": "JE-25",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "OPERATION STOREKEEPER SALARY",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 950000
-        }
-      },
-      {
-        "id": "gl:g26",
-        "row": "manpower_storekeeper",
-        "month": "2026-09",
-        "cells": {
-          "PG": 130000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-30",
-        "ref": "JE-26",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "OPERATION STOREKEEPER PG SALARY",
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g67",
-        "row": "manpower_storekeeper",
-        "month": "2026-10",
-        "cells": {
-          "PG": 180952,
-          "KL": 678572,
-          "EM": 90476
-        },
-        "src": "ledger",
-        "day": "2026-10-30",
-        "ref": "JE-67",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "OPERATION STOREKEEPER SALARY",
-        "party": null,
-        "how": {
-          "kind": "shared",
-          "wholeSen": 950000
-        }
-      },
-      {
-        "id": "gl:g68",
-        "row": "manpower_storekeeper",
-        "month": "2026-10",
-        "cells": {
-          "PG": 130000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-30",
-        "ref": "JE-68",
-        "accountCode": "900-S100",
-        "accountName": "STAFF SALARIES & OVERTIME",
-        "text": "OPERATION STOREKEEPER PG SALARY",
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g901",
-        "row": "recruitment",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 63595,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-901",
-        "accountCode": "900-A004",
-        "accountName": "ADVERTISEMENT - MANAGEMENT FEES",
-        "text": "WAREHOUSE ASSISTANT - JOB AD",
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g910",
-        "row": "recruitment",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 63595,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-910",
-        "accountCode": "900-A004",
-        "accountName": "ADVERTISEMENT - MANAGEMENT FEES",
-        "text": "WAREHOUSE ASSISTANT - JOB AD",
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g902",
-        "row": "accommodation",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 120000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-902",
-        "accountCode": "900-H004",
-        "accountName": "HOSTEL - WAREHOUSE STAFF",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g911",
-        "row": "accommodation",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 120000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-911",
-        "accountCode": "900-H004",
-        "accountName": "HOSTEL - WAREHOUSE STAFF",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g903",
-        "row": "rental",
-        "month": "2026-09",
-        "cells": {
-          "PG": 1900000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-903",
-        "accountCode": "900-R004",
-        "accountName": "WAREHOUSE - (PENANG)",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g904",
-        "row": "rental",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 2750000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-904",
-        "accountCode": "900-R005",
-        "accountName": "WAREHOUSE - (BELAKONG)",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g905",
-        "row": "rental",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": 180000
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-905",
-        "accountCode": "900-R046",
-        "accountName": "WAREHOUSE - (SABAH/SARAWAK) OUTSOURCE",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g912",
-        "row": "rental",
-        "month": "2026-10",
-        "cells": {
-          "PG": 1900000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-912",
-        "accountCode": "900-R004",
-        "accountName": "WAREHOUSE - (PENANG)",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g913",
-        "row": "rental",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 2750000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-913",
-        "accountCode": "900-R005",
-        "accountName": "WAREHOUSE - (BELAKONG)",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g914",
-        "row": "rental",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 0,
-          "EM": 180000
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-914",
-        "accountCode": "900-R046",
-        "accountName": "WAREHOUSE - (SABAH/SARAWAK) OUTSOURCE",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g906",
-        "row": "expenses",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 250000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-906",
-        "accountCode": "900-E013",
-        "accountName": "EXPENSES OF WAREHOUSE",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g915",
-        "row": "expenses",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 250000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-915",
-        "accountCode": "900-E013",
-        "accountName": "EXPENSES OF WAREHOUSE",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g85:2026-09",
-        "row": "insurance",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 100000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-08-15",
-        "ref": "JE-85",
-        "accountCode": "900-I005",
-        "accountName": "INSURANCE - WAREHOUSE",
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "spread",
-          "wholeSen": 1200000,
-          "part": 2,
-          "months": 12
-        }
-      },
-      {
-        "id": "gl:g85:2026-10",
-        "row": "insurance",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 100000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-08-15",
-        "ref": "JE-85",
-        "accountCode": "900-I005",
-        "accountName": "INSURANCE - WAREHOUSE",
-        "text": null,
-        "party": null,
-        "how": {
-          "kind": "spread",
-          "wholeSen": 1200000,
-          "part": 3,
-          "months": 12
-        }
-      },
-      {
-        "id": "gl:g907",
-        "row": "utilities",
-        "month": "2026-09",
-        "cells": {
-          "PG": 70000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-907",
-        "accountCode": "900-W008",
-        "accountName": "WATER & ELECTRICITY - WH PENANG",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g908",
-        "row": "utilities",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 170000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-908",
-        "accountCode": "900-W007",
-        "accountName": "WATER & ELECTRICITY - WH BALAKONG",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g916",
-        "row": "utilities",
-        "month": "2026-10",
-        "cells": {
-          "PG": 70000,
-          "KL": 0,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-916",
-        "accountCode": "900-W008",
-        "accountName": "WATER & ELECTRICITY - WH PENANG",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g917",
-        "row": "utilities",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 170000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-917",
-        "accountCode": "900-W007",
-        "accountName": "WATER & ELECTRICITY - WH BALAKONG",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g909",
-        "row": "telephone",
-        "month": "2026-09",
-        "cells": {
-          "PG": 0,
-          "KL": 18000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-09-07",
-        "ref": "JE-909",
-        "accountCode": "900-T013",
-        "accountName": "TELEPHONE - WAREHOUSE",
-        "text": null,
-        "party": null,
-        "how": null
-      },
-      {
-        "id": "gl:g918",
-        "row": "telephone",
-        "month": "2026-10",
-        "cells": {
-          "PG": 0,
-          "KL": 18000,
-          "EM": 0
-        },
-        "src": "ledger",
-        "day": "2026-10-07",
-        "ref": "JE-918",
-        "accountCode": "900-T013",
-        "accountName": "TELEPHONE - WAREHOUSE",
-        "text": null,
-        "party": null,
-        "how": null
-      }
-    ],
-    "logisticsProblem": null
-  },
-  "unitLogistics": {
-    "from": "2026-09-01",
-    "to": "2026-10-31",
-    "basis": "performance",
-    "label": "Logistics",
-    "rates": {
-      "gaBp": 800,
-      "operationBp": 700,
-      "logisticsBp": 300,
-      "setupDismantleBp": 100,
-      "merchandiseBp": 200
-    },
-    "base": {
-      "2026-09": 195000000,
-      "2026-10": 225000000
-    },
-    "unit": "logistics",
-    "months": [
-      "2026-09",
-      "2026-10"
-    ],
-    "rows": [
-      {
-        "key": "from_operation",
-        "label": "From Operation (3% of sales excluding service)",
-        "group": "income",
-        "cells": {
-          "2026-09": 5850000,
-          "2026-10": 6750000
-        }
-      },
-      {
-        "key": "ti_2990",
-        "label": "Transport income billed (2990)",
-        "group": "income",
-        "cells": {
-          "2026-09": 500000,
-          "2026-10": 500000
-        }
-      },
-      {
-        "key": "sd_income",
-        "label": "In-house setup & dismantle trips (paid by Setup & dismantle)",
-        "group": "income",
-        "cells": {
-          "2026-09": 300000,
-          "2026-10": 200000
-        }
-      },
-      {
-        "key": "outsource",
-        "label": "Outsource (3PL)",
-        "group": "expense",
-        "cells": {
-          "2026-09": 4000000,
-          "2026-10": 4500000
-        }
-      },
-      {
-        "key": "petrol",
-        "label": "Petrol, toll and parking",
-        "group": "expense",
-        "cells": {
-          "2026-09": 1000000,
-          "2026-10": 1000000
-        }
-      },
-      {
-        "key": "manpower",
-        "label": "Drivers' and helpers' pay",
-        "group": "expense",
-        "cells": {
-          "2026-09": 1500000,
-          "2026-10": 1500000
-        }
-      }
-    ],
-    "perMonth": [
-      {
-        "month": "2026-09",
-        "incomeSen": 6650000,
-        "expenseSen": 6500000,
-        "paidSen": 0,
-        "netSen": 150000
-      },
-      {
-        "month": "2026-10",
-        "incomeSen": 7450000,
-        "expenseSen": 7000000,
-        "paidSen": 0,
-        "netSen": 450000
-      }
-    ],
-    "regions": [
-      {
-        "code": "PG",
-        "name": "Penang"
-      },
-      {
-        "code": "KL",
-        "name": "KL"
-      },
-      {
-        "code": "EM",
-        "name": "SBH & SWK"
-      }
-    ],
-    "lines": [],
-    "logisticsProblem": null
-  },
-  "unitSetupDismantle": {
-    "from": "2026-09-01",
-    "to": "2026-10-31",
-    "basis": "performance",
-    "label": "Setup & dismantle",
-    "rates": {
-      "gaBp": 800,
-      "operationBp": 700,
-      "logisticsBp": 300,
-      "setupDismantleBp": 100,
-      "merchandiseBp": 200
-    },
-    "base": {
-      "2026-09": 195000000,
-      "2026-10": 225000000
-    },
-    "unit": "setupDismantle",
-    "months": [
-      "2026-09",
-      "2026-10"
-    ],
-    "rows": [
-      {
-        "key": "from_selling",
-        "label": "From the selling department (1% of sales excluding service)",
-        "group": "income",
-        "cells": {
-          "2026-09": 1950000,
-          "2026-10": 2250000
-        }
-      },
-      {
-        "key": "900-T031",
-        "label": "900-T031 · TRANSPORT FAIR (KL, SLG, MLK, JHR, OTHERS)",
-        "group": "expense",
-        "cells": {
-          "2026-09": 1200000,
-          "2026-10": 1600000
-        }
-      },
-      {
-        "key": "in_house",
-        "label": "In-house trips (paid to Logistics)",
-        "group": "expense",
-        "cells": {
-          "2026-09": 300000,
-          "2026-10": 200000
-        }
-      }
-    ],
-    "perMonth": [
-      {
-        "month": "2026-09",
-        "incomeSen": 1950000,
-        "expenseSen": 1500000,
-        "paidSen": 0,
-        "netSen": 450000
-      },
-      {
-        "month": "2026-10",
-        "incomeSen": 2250000,
-        "expenseSen": 1800000,
-        "paidSen": 0,
-        "netSen": 450000
-      }
-    ],
-    "regions": [
-      {
-        "code": "PG",
-        "name": "Penang"
-      },
-      {
-        "code": "KL",
-        "name": "KL"
-      },
-      {
-        "code": "EM",
-        "name": "SBH & SWK"
-      }
-    ],
-    "lines": [],
-    "logisticsProblem": null
   }
 }

@@ -109,7 +109,7 @@ Header fields
 - Creditor: `scm.suppliers.code` via `supplier_id`; blank gives `MissingCreditorError`. A book name that differs is reported in `mismatches` and never refused.
 - `AGENT_MAP`, `LOCATION_MAP`, `VENUE_MAP` and `BRANDING_MAP` are spelling corrections. Location and venue pass through when unmapped (`bookSpellingOrOwn`). Agent and branding use `bookSpelling`; branding is an allow-list.
 - The maps are generated: edit `backend/scripts/data/autocount-so-writeback-mappings.json`, then run `node scripts/gen-autocount-master-maps.mjs`. CI runs `npm run audit:ac-master-maps`.
-- `UDF.BALANCE` = `soOutstandingSen`: the payments ledger, plus the legacy header deposit only when no `is_deposit` row exists, clamped at 0.
+- `UDF.BALANCE` = `soOutstandingSen`: total minus the payment rows, clamped at 0. The header `deposit_sen` is never money received.
   - Total is `total_revenue_sen` if > 0, else `local_total_sen`. No total means no key.
   - A settled order sends `"0.00"`.
   - Never use `balance_sen`.

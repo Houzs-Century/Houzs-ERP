@@ -21,12 +21,16 @@ import { doLineRemaining, siTransferRefusal } from './do-line-remaining';
 import { createSalesInvoiceFromDoLines } from './si-from-do';
 import { SO_DELIVERED_OR_BEYOND } from '../shared/so-deliverable-states';
 import { chunkIn, inList, paginateAll } from './paginate-all';
+import { loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
+import { flowActiveOn } from './delivery-invoice-flow';
+import { runDeliveryInvoiceForOrder } from './delivery-invoice-run';
+import { todayMyt } from './my-time';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the SCM libs */
 type Db = any;
 
 export type AutoFinalInvoiceResult =
-  | { ok: true; status: 'switched_off' | 'no_company' | 'already_invoiced' | 'nothing_to_invoice' }
+  | { ok: true; status: 'switched_off' | 'no_company' | 'already_invoiced' | 'nothing_to_invoice' | 'delivery_flow_waiting' }
   | { ok: true; status: 'invoiced'; invoiceNumber: string; revenue: string; lines: number }
   | { ok: false; status: 'read_failed' | 'refused'; reason: string; body?: Record<string, unknown> };
 
@@ -40,6 +44,18 @@ export async function autoFinalInvoiceForOrder(
   p: { docNo: string; companyId: number | null; actorId: string | null; invoiceDate?: string | null },
 ): Promise<AutoFinalInvoiceResult> {
   if (p.companyId == null) return { ok: true, status: 'no_company' };
+  /* Once a company's delivery-to-invoice flow runs (owner 2026-12-08), its
+     rules decide instead: photo delivered, the whole order, no open Problem,
+     dated the delivery day (delivery-invoice-flow.ts). Before its start day,
+     and for a company that never switched it on, nothing here changes. */
+  const flow = await loadDeliveryInvoiceFlow(sb, p.companyId);
+  if (!flow.ok) return { ok: false, status: 'read_failed', reason: `delivery flow: ${flow.reason}` };
+  if (flowActiveOn(flow.settings, todayMyt())) {
+    const run = await runDeliveryInvoiceForOrder(sb, { docNo: p.docNo, companyId: p.companyId, actorId: p.actorId });
+    if (!run.ok) return { ok: false, status: run.status, reason: run.reason };
+    if (run.status === 'invoiced') return { ok: true, status: 'invoiced', invoiceNumber: run.invoiceNumber, revenue: run.revenue, lines: run.lines };
+    return { ok: true, status: 'delivery_flow_waiting' };
+  }
   const st = await loadDepositInvoiceSettings(sb, p.companyId);
   if (!st.ok) return { ok: false, status: 'read_failed', reason: `settings: ${st.reason}` };
   if (!st.settings.enabled) return { ok: true, status: 'switched_off' };

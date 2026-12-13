@@ -51,19 +51,19 @@ import { stampSoRefs } from "../lib/so-ref-lookup";
 export const outstanding = new Hono<{ Bindings: Env; Variables: Variables }>();
 outstanding.use("*", supabaseAuth);
 
-const MODULES: Record<string, { view: string; dateCol: string }> = {
-  po:  { view: "v_po_outstanding",  dateCol: "po_date" },
-  grn: { view: "v_grn_outstanding", dateCol: "received_at" },
-  pi:  { view: "v_pi_outstanding",  dateCol: "invoice_date" },
-  pr:  { view: "v_pr_outstanding",  dateCol: "return_date" },
-  so:  { view: "v_so_outstanding",  dateCol: "so_date" },
-  do:  { view: "v_do_outstanding",  dateCol: "do_date" },
-  si:  { view: "v_si_outstanding",  dateCol: "invoice_date" },
+export const MODULES: Record<string, { view: string; dateCol: string; cols: string }> = {
+  po:  { view: "v_po_outstanding",  dateCol: "po_date", cols: "id, po_number, po_date, expected_at, status, qty_outstanding, total_sen, is_outstanding" },
+  grn: { view: "v_grn_outstanding", dateCol: "received_at", cols: "*" },
+  pi:  { view: "v_pi_outstanding",  dateCol: "invoice_date", cols: "*" },
+  pr:  { view: "v_pr_outstanding",  dateCol: "return_date", cols: "*" },
+  so:  { view: "v_so_outstanding",  dateCol: "so_date", cols: "doc_no, so_date, debtor_name, status, total_revenue_sen, is_outstanding" },
+  do:  { view: "v_do_outstanding",  dateCol: "do_date", cols: "*" },
+  si:  { view: "v_si_outstanding",  dateCol: "invoice_date", cols: "id, invoice_number, so_doc_no, debtor_name, invoice_date, due_date, total_sen, paid_sen, outstanding_sen, status, is_outstanding" },
 };
 
 const SO_DOC_KEY: Record<string, string> = { so: "doc_no", do: "so_doc_no", si: "so_doc_no" };
 
-for (const [slug, { view, dateCol }] of Object.entries(MODULES)) {
+for (const [slug, { view, dateCol, cols }] of Object.entries(MODULES)) {
   outstanding.get(`/${slug}`, async (c) => {
     const sb = c.get("supabase");
     const outstandingParam = c.req.query("outstanding");
@@ -71,7 +71,7 @@ for (const [slug, { view, dateCol }] of Object.entries(MODULES)) {
     const to = c.req.query("to");
 
     const { data, error } = await paginateAll((pFrom, pTo) => {
-      let q = sb.from(view).select("*").order(dateCol, { ascending: false });
+      let q = sb.from(view).select<string, Record<string, unknown>>(cols).order(dateCol, { ascending: false });
       q = scopeToCompany(q, c);
       if (outstandingParam === "true" || outstandingParam == null) {
         q = q.eq("is_outstanding", true);

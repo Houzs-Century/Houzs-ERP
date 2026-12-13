@@ -114,7 +114,7 @@ const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
  *  session rows outright. */
 export const REMEMBER_TTL_SECONDS = 60 * 60 * 24 * 365;
 
-export const AUTHZ_ENVELOPE_VERSION = 9;
+export const AUTHZ_ENVELOPE_VERSION = 10;
 
 export type SessionOrigin = "pos" | "field" | "password_change";
 export const SESSION_ORIGIN_POS: SessionOrigin = "pos";
@@ -151,6 +151,9 @@ export interface AuthUser {
   gifting_balance?: number;
   current_streak?: number;
   profile_pic_r2_key?: string | null;
+  /** The member page's "Can open projects" tick (users.can_create_projects,
+   *  owner 2026-12-10). Absent reads as no: services/pmsAccess canCreateEvent. */
+  can_create_projects?: boolean;
 }
 
 /** Mint a session. `origin` defaults to undefined -> NULL = an ordinary
@@ -269,6 +272,7 @@ interface SessionAuthority {
   policy_fleet: number | boolean | null;
   policy_duty: string | null;
   department_name: string | null;
+  can_create_projects: number | boolean | null;
 }
 
 interface AuthzComponent {
@@ -315,6 +319,7 @@ function buildAuthzFingerprint(
       authority.policy_duty ?? null,
     ],
     department: [authority.department_id, authority.department_name],
+    grants: [Number(authority.can_create_projects ?? 0)],
     brands_for: [authority.user_id, authority.manager_id],
     components: components.map((row) => [
       row.kind,
@@ -439,6 +444,7 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
     gifting_balance: row.gifting_balance ?? 0,
     current_streak: row.current_streak ?? 0,
     profile_pic_r2_key: row.profile_pic_r2_key ?? null,
+    can_create_projects: Number(row.can_create_projects ?? 0) === 1,
   };
 }
 
@@ -454,6 +460,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
       `SELECT s.user_id, s.expires_at, s.origin, s.renew_seconds,
               u.email, u.email_alias, u.name,
               u.status, u.role_id, u.position_id, u.department_id, u.manager_id,
+              u.can_create_projects,
               r.name AS role_name, r.permissions AS role_permissions,
               r.scope_to_pic,
               p.name AS position_name,
@@ -559,7 +566,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
       `SELECT u.id, u.email, u.email_alias, u.name, u.role_id, u.status,
               u.manager_id, u.department_id, u.position_id, u.joined_at, u.last_login_at,
               u.points_balance, u.gifting_balance, u.current_streak,
-              u.profile_pic_r2_key,
+              u.profile_pic_r2_key, u.can_create_projects,
               r.name as role_name, r.permissions as role_permissions,
               r.scope_to_pic,
               p.name as position_name,
@@ -609,7 +616,7 @@ export async function getUserById(env: Env, id: number): Promise<AuthUser | null
     `SELECT u.id, u.email, u.email_alias, u.name, u.role_id, u.status, u.manager_id,
             u.department_id, u.position_id,
             u.points_balance, u.gifting_balance, u.current_streak,
-            u.profile_pic_r2_key,
+            u.profile_pic_r2_key, u.can_create_projects,
             r.name as role_name, r.permissions as role_permissions,
             r.scope_to_pic,
             p.name as position_name,

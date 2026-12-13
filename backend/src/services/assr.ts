@@ -19,6 +19,7 @@ import { getSupabaseService, isSupabaseConfigured } from "../db/supabase";
 import { assrVisibilityPredicateSql } from "./assrVisibility";
 import { attachOrderPosAndFill, attachExchangePosEnv, caseCompanySql, pickedSupplierName, showErpSupplierNames } from "./assrCreditorFill";
 import { attachOrderDeliveryDates, findOrdersByDoNumber } from "./assrOrderDos";
+import { attachServiceTrips } from "./assrServiceTrips";
 import { caseAddressFromSo, fetchScmSoContext, soAddressForDoc } from "./assrSoContext";
 import { saveCaseAddress } from "./assrCaseAddress";
 import { CASE_ADDRESS_KEYS } from "../scm/shared/assr-case-address";
@@ -569,7 +570,7 @@ export async function getAssrDetail(env: Env, id: number) {
     .first<any>();
   if (!caseRow) return null;
 
-  await Promise.all([attachDeliveryOrders(env, [caseRow]).then(() => attachOrderDeliveryDates(env, [caseRow])), attachOrderPos(env, [caseRow]), attachExchangePosEnv(env, [caseRow])]);
+  await Promise.all([attachDeliveryOrders(env, [caseRow]).then(() => attachOrderDeliveryDates(env, [caseRow])), attachOrderPos(env, [caseRow]), attachExchangePosEnv(env, [caseRow]), attachServiceTrips(env, caseRow)]);
 
   const items = await env.DB.prepare(
     `SELECT * FROM assr_items WHERE assr_id = ? ORDER BY id`
@@ -652,6 +653,15 @@ export async function getAssrDetail(env: Env, id: number) {
 }
 
 
+/** A case moved from Completed / Voided back onto a working stage loses its
+ *  closed stamps, like Reopen does. A kept closed_at made every reader (Delivery
+ *  Planning, the HC Delivery sheet, the leg write guard) treat the live case as
+ *  closed (ASSR/2611-057, owner 2026-12-07). */
+export function closeStampsCleared(fromStage: string | null, toStage: string): boolean {
+  const terminal = (s: string | null) => s === "completed" || s === "voided";
+  return terminal(fromStage) && !terminal(toStage);
+}
+
 export async function transitionStage(
   env: Env,
   id: number,
@@ -706,6 +716,9 @@ export async function transitionStage(
     sets.push("completion_date = ?");
     binds.push(todayMyt());
   }
+  if (closeStampsCleared(row.stage, newStage)) {
+    sets.push("closed_at = NULL", "completion_date = NULL");
+  }
 
   binds.push(id);
   await env.DB.prepare(
@@ -742,6 +755,12 @@ export async function transitionStage(
     stage_target_days: row.stage_target_days,
     source_channel: sourceChannel,
   });
+  if (newStage === "completed" && row.stage !== "completed") {
+    // A driver's Problem waiting on this case now counts as delivered and its
+    // order's invoice follows (owner 2026-12-08). Never throws.
+    const { onServiceCaseCompleted } = await import("../scm/lib/delivery-problem-actions");
+    await onServiceCaseCompleted(env, id);
+  }
   return true;
 }
 

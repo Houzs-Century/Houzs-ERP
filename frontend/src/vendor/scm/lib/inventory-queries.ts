@@ -59,19 +59,11 @@ export type InventoryProductTotal = {
   product_name: string;
   barcode: string | null;
   category: 'ACCESSORY' | 'BEDFRAME' | 'SOFA' | 'MATTRESS' | 'SERVICE';
-  size_label: string | null;
-  base_price_sen: number | null;
-  price1_sen: number | null;
-  branding: string | null;
   total_qty: number;
   total_value_sen: number;
   owned_qty?: number;
   held_qty?: number;
   held_value_sen?: number;
-  last_movement_at: string | null;
-  main_supplier_code: string | null;
-  main_supplier_name: string | null;
-  main_supplier_price_sen: number | null;
   /* Owner 2026-07-24 six-column planning model (computed server-side, GET
      /inventory/products). committed_scheduled + unscheduled_qty == the whole
      open net-of-delivered SO demand (reserved_total):
@@ -345,6 +337,8 @@ export type InventoryReservationClaim = {
   so_created_at: string | null;
   qty_ready: number;
   delivery_date?: string | null;
+  binding_kind?: 'po' | 'stock' | null;
+  binding_ref?: string | null;
 };
 export type InventoryReservation = {
   id?: string;
@@ -361,6 +355,10 @@ export type InventoryReservation = {
   source_doc_type?: string | null;
   source_doc_no?: string | null;
   source_po_no?: string | null;
+  origin_doc_type?: string | null;
+  origin_doc_no?: string | null;
+  origin_via?: string[];
+  origin_label?: string | null;
   is_consignment?: boolean;
   fabric_supplier_code?: string;
   status: 'RESERVED' | 'FREE';
@@ -378,7 +376,9 @@ export type InventoryReservation = {
   make_to_order?: boolean;
   assigned_qty?: number;
   free_qty?: number;
-  mrp_assigned_to?: Array<{ doc_no: string; delivery_date: string | null; qty: number }>;
+  mrp_assigned_to?: Array<{ doc_no: string; delivery_date: string | null; qty: number; draft_do_nos?: string[] }>;
+  racks?: string[];
+  rack_guess?: boolean;
   is_dead_stock?: boolean;
 };
 

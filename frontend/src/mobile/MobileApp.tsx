@@ -1,8 +1,9 @@
 import { lazy, useEffect, useState, type ReactNode } from "react";
+import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser } from "../auth/salesAccess";
+import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser, canChangeProjectCreators } from "../auth/salesAccess";
 import { memberEditFormFor, memberInviteFormFor } from "./member-invite-form";
 import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
@@ -73,6 +74,7 @@ const MobileFairReport = lazy(() => import("./MobileFairReport").then((m) => ({ 
 const MobileAutoCountSync = lazy(() => import("./MobileAutoCountSync").then((m) => ({ default: m.MobileAutoCountSync })));
 const MobileVenturePortalFeed = lazy(() => import("./MobileVenturePortalFeed").then((m) => ({ default: m.MobileVenturePortalFeed })));
 const MobileChangeLog = lazy(() => import("./MobileChangeLog").then((m) => ({ default: m.MobileChangeLog })));
+const MobileDriverProblems = lazy(() => import("./MobileDriverProblems").then((m) => ({ default: m.MobileDriverProblems })));
 const MobileItSupport = lazy(() => import("./MobileItSupport").then((m) => ({ default: m.MobileItSupport })));
 const MobileMeetings = lazy(() => import("./MobileMeetings").then((m) => ({ default: m.MobileMeetings })));
 const ScmSalesOrderMaintenance = lazy(() => import("../pages/scm-v2/SalesOrderMaintenance").then((m) => ({ default: m.SalesOrderMaintenance })));
@@ -96,7 +98,8 @@ type Screen =
   | { t: "autocount-sync" }
   | { t: "venture-portal-feed" }
   | { t: "change-log" }
-  | { t: "new-so"; mode: "new" | "edit" | "edit-draft"; docNo?: string; scanPrefill?: MobileScanPrefill; addLine?: boolean; convertFrom?: MobileConvertPrefill }
+  | { t: "driver-problems" }
+  | { t: "new-so"; mode: "new" | "edit" | "edit-draft"; docNo?: string; scanPrefill?: MobileScanPrefill; addLine?: boolean; convertFrom?: MobileConvertPrefill; loaner?: { kind: "cn" | "co"; key: string } }
   | { t: "scan" }
   | { t: "scan-pi" }
   | { t: "grn-scan"; key: string; title: string }
@@ -147,6 +150,7 @@ export function destinationScreen(to: string, label: string): DestinationTarget 
   if (path === "/autocount-sync") return { t: "autocount-sync" };
   if (path === "/venture-portal-feed") return { t: "venture-portal-feed" };
   if (path === "/change-log") return { t: "change-log" };
+  if (path === "/scm/driver-problems") return { t: "driver-problems" };
   if (path === "/scm/amendments") return { t: "amendments" };
   if (path === "/scm/po-amendments") return { t: "po-amendments" };
   if (path === "/assr") return { t: "service" };
@@ -228,6 +232,7 @@ const ROUTE_TO_CONFIG: Record<string, string> = {
   "/scm/inventory": "inventory",
   "/scm/stock-transfers": "stock-transfers",
   "/scm/stock-takes": "stock-takes",
+  "/scm/stock-adjustments": "stock-adjustments",
   "/scm/helpers": "helpers",
   "/scm/delivery-planning-regions": "delivery-planning-regions",
   "/scm/consignment-orders": "consignment-orders",
@@ -357,6 +362,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
        row. Borrowing /scm/delivery-planning hid it from the Driver role, which has
        last_mile but not planning (owner 2026-10-26). */
     { to: "/scm/delivery-planning-driver", label: "Last Mile Delivery (Driver)" },
+    { to: "/scm/driver-problems", label: "Delivery Problems" },
     { to: "/scm/fleet", label: "Fleet", gateVia: "/scm/delivery-maintenance" },
     /* KEPT, unlike the retired DESKTOP /scm/drivers page — mobile is NOT the
        same shape and the owner's "fleet 里面也是有 driver" is not true here.
@@ -389,6 +395,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
     { to: "/scm/inventory", label: "Inventory" },
     { to: "/scm/stock-transfers", label: "Stock Transfers" },
     { to: "/scm/stock-takes", label: "Stock Take" },
+    { to: "/scm/stock-adjustments", label: "Adjustments" },
   ]},
   { group: "System", items: [
     { to: "/autocount-sync", label: "AutoCount Sync" },
@@ -633,7 +640,8 @@ function MobileAppInner() {
     const mayRead = can("*") || can("scm.venture_portal.read") || can("settings.manage");
     overlay = !mayRead ? <TabLocked title="Venture Portal Feed" /> : <MobileVenturePortalFeed onBack={back} />;
   }
-  else if (screen.t === "new-so") overlay = <MobileNewSO mode={screen.mode} docNo={screen.docNo} scanPrefill={screen.scanPrefill} convertFrom={screen.convertFrom} openAddLine={screen.addLine === true} onBack={back} onSaved={(d) => setScreen({ t: "so-detail", docNo: d })} />;
+  else if (screen.t === "driver-problems") overlay = <MobileDriverProblems onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
+  else if (screen.t === "new-so") overlay = <MobileNewSO mode={screen.mode} docNo={screen.docNo} scanPrefill={screen.scanPrefill} convertFrom={screen.convertFrom} loaner={screen.loaner} openAddLine={screen.addLine === true} onBack={back} onSaved={(d) => setScreen({ t: "so-detail", docNo: d })} />;
   else if (screen.t === "scan") overlay = <MobileScan onBack={back} onDrafted={onScanDrafted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   else if (screen.t === "scan-pi") overlay = <MobileScanInvoice onBack={back} onOpenPi={() => setScreen({ t: "module", key: "purchase-invoices", title: "Purchase Invoices" })} />;
   else if (screen.t === "grn-scan") overlay = <MobileGrnScan onBack={() => setScreen({ t: "module", key: screen.key, title: screen.title })} onOpenGrn={(id) => setScreen({ t: "module-detail", key: screen.key, row: { id }, title: screen.title })} />;
@@ -683,6 +691,8 @@ function MobileAppInner() {
       ? <MobileInvitations />
       : k === "delivery-orders-mfg"
         ? <MobilePackingLists />
+      : k === "consignment-notes"
+        ? <div className="mb-3"><OnLoanCard noteId={null} /></div>
       : canScanPi
         ? <ScanInvoiceLauncher onClick={() => setScreen({ t: "scan-pi" })} />
         : grnScanEntry;
@@ -742,7 +752,8 @@ function MobileAppInner() {
           ? () => setScreen({ t: "do-edit", key: screen.key, row: screen.row, title: screen.title })
           : undefined}
       onPOD={canPod ? () => setScreen({ t: "pod", docNo: String(doNo) }) : undefined}
-      flowNav={flowNav} />;
+      flowNav={flowNav}
+      onToSo={canOrders ? (loaner) => setScreen({ t: "new-so", mode: "new", loaner }) : undefined} />;
   }
   else if (screen.t === "module-form") {
     const cfg = MODULE_CONFIGS[screen.key];
@@ -752,8 +763,10 @@ function MobileAppInner() {
        Each form shows only what its save applies. */
     const baseForm = cfg?.form;
     const scopedSalesDirector = isSalesDirectorUser(user) && !can("users.manage");
+    const editedUserId = screen.row?.id != null ? Number(screen.row.id) : null;
     const schema = screen.mode === "edit" && screen.key === "members"
-      ? memberEditFormFor(FORM_MEMBERS_EDIT, scopedSalesDirector)
+      ? memberEditFormFor(FORM_MEMBERS_EDIT, scopedSalesDirector,
+          canChangeProjectCreators(user, can("users.manage"), editedUserId))
       : screen.key === "members" && baseForm
         ? memberInviteFormFor(baseForm, scopedSalesDirector)
         : screen.key === "suppliers" && baseForm

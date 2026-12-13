@@ -30,8 +30,8 @@ export async function renderA4ReceiptInto(doc: JsPdf, autoTable: AutoTable, p: A
 
   let y = drawHeader(doc, {
     docTitle: 'RECEIPT',
+    docNo: { label: 'Receipt No', value: p.number },
     rightMeta: [
-      { label: 'Receipt No', value: p.number },
       { label: 'Date', value: fmtDocDate(p.date) },
     ],
   });

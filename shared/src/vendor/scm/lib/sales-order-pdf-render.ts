@@ -1,7 +1,7 @@
 
 import { formatPhone } from '@2990s/shared/phone';
 import { buildVariantSummary, withFabricSupplierCode } from '@2990s/shared';
-import { customerRefOf } from '../../../lib/customer-ref';
+import { salesOrderRefOf } from '../../../lib/customer-ref';
 import type { RowInput } from 'jspdf-autotable';
 import {
   allocatePwpTriggerNotes,
@@ -123,7 +123,7 @@ type SoPayment = {
   paid_at: string;
   /* 2026-06-06 payment-method unify — 'installment' is first-class;
      'converted' = money moved from a cancelled order (docs/bugs/0931). */
-  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'converted';
+  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'voucher' | 'converted';
   converted_from_so_doc_no?: string | null;
   /* A negative converted row is money that LEFT (owner 2026-09-16). */
   converted_to_so_doc_no?: string | null;
@@ -248,6 +248,7 @@ const methodLabel = (p: SoPayment): string => {
     return p.installment_months ? `${base} · ${p.installment_months}m installment` : base;
   }
   if (p.method === 'transfer') return p.online_type ? `Online (${p.online_type})` : 'Online';
+  if (p.method === 'voucher') return 'Voucher';
   if (p.method === 'installment') {
     const base = p.merchant_provider ? `Installment (${p.merchant_provider})` : 'Installment';
     return p.installment_months ? `${base} · ${p.installment_months}m` : base;
@@ -335,8 +336,8 @@ export async function drawSalesOrderInto(
 
   let y = drawHeader(doc, {
     docTitle: opts?.docTitle ?? 'SALES ORDER',
+    docNo: { label: opts?.docNoLabel ?? 'Doc No', value: header.doc_no },
     rightMeta: [
-      { label: opts?.docNoLabel ?? 'Doc No', value: header.doc_no },
       { label: 'Date', value: fmtDocDate(header.so_date) },
     ],
     logo: brandLogo,
@@ -397,11 +398,10 @@ export async function drawSalesOrderInto(
       rows: [
         [opts?.docNoLabel ?? 'Doc No', header.doc_no],
         ['Customer PO', header.customer_po ?? header.po_doc_no],
-        /* The customer's own reference, resolved by the ONE rule (lib/customer-ref):
-           `ref` leads, `customer_so_no` is the transitional fallback. The CO form
-           writes customer_so_no, so reading header.ref alone printed a dash under
-           "Ref No." while the screen showed HC12457 (owner, 2026-10-06). */
-        [opts?.refLabel ?? 'Reference', opts?.refLabel ? (customerRefOf(header) || '—') : (customerRefOf(header) || null)],
+        /* The order's own reference by the Sales Order rule (lib/customer-ref
+           salesOrderRefOf): the edited Ref No. in `customer_so_no` leads, `ref`
+           keeps the AutoCount original (owner 2026-12-10). */
+        [opts?.refLabel ?? 'Reference', opts?.refLabel ? (salesOrderRefOf(header) || '—') : (salesOrderRefOf(header) || null)],
         ['Agent', header.agent],
         ['Sales Location', header.sales_location],
         ['Venue', header.venue],

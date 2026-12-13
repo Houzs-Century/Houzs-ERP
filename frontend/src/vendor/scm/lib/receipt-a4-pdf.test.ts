@@ -64,7 +64,7 @@ describe('a sundry receipt on paper', () => {
   test('who paid, the receipt, the money account and journal; the lines without our accounts; AMOUNT RECEIVED in figures and words', async () => {
     const draws = await render(sundryReceiptPaper(SUNDRY));
     expect(has(draws, 'RECEIPT')).toBe(true);
-    expect(has(draws, 'Receipt No: HC-RCT-2610-004')).toBe(true);
+    expect(has(draws, 'Receipt No : HC-RCT-2610-004')).toBe(true);
     expect(has(draws, 'RECEIVED FROM')).toBe(true);
     expect(has(draws, 'Booth refund — MLE')).toBe(true);
     expect(has(draws, 'RECEIPT DETAILS')).toBe(true);

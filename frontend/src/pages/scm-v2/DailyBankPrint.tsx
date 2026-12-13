@@ -6,7 +6,7 @@ import { useBranding } from '../../hooks/useBranding';
 import { useAuth } from '../../auth/AuthContext';
 import styles from './DailyBankPrint.module.css';
 import { accountLines } from './DailyBankAccounts';
-import { closeNote } from './DailyBankClose';
+import { bucketLabel, closeNote } from './DailyBankClose';
 import { drawDailyBankCanvas } from './daily-bank-report';
 import { useDailyClose, type DailyBankBoard, type DailyCloseRow } from './accounting-phase1-queries';
 import { useTodoCalendar, type CalEvent } from './finance/finance-todo-queries';
@@ -114,7 +114,7 @@ export function DailyCloseSheet({ date, today, rows, meta, companyName }: {
         <tbody>
           {rows.map((r) => (
             <tr key={r.bucket}>
-              <td>{r.bucket === 'cash' ? 'Cash' : r.bucket === 'transfer' ? 'Transfer' : `Card · ${r.bucket}`}</td>
+              <td>{bucketLabel(r.bucket)}</td>
               <td className={styles.num}>{money(r.systemSen)}</td>
               <td className={styles.num}>{r.countedSen == null ? '' : money(r.countedSen)}</td>
               <td className={styles.num}>{r.diffSen == null ? '—' : money(r.diffSen)}</td>

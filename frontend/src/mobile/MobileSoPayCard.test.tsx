@@ -62,6 +62,12 @@ describe("phone payment row (moved out of MobileNewSO)", () => {
     expect(onRemove).toHaveBeenCalledTimes(1);
   });
 
+  it("Convert is a method on every new row, even when the customer has no other order listed (owner 2026-12-08)", () => {
+    mount(pay());
+    const offered = Array.from(document.querySelectorAll("select")).flatMap((s) => Array.from(s.options).map((o) => o.value));
+    expect(offered).toContain(CONVERT_LABEL);
+  });
+
   it("Convert shows the source pick and drops the slip requirement from the label", () => {
     mount(pay({ method: CONVERT_LABEL }));
     expect(screen.getByLabelText("Cancelled order")).toBeTruthy();

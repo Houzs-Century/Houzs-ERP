@@ -1,9 +1,12 @@
 
+import { createPiFromConsignmentSoldHandler } from './consignment-sold';
+import { createPiFromPcReceiveItemsHandler, outstandingPcReceiveItemsHandler, syncPcReceiveInvoicedForPi } from './pc-receive-billing';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { PI_STATUS_BUCKETS } from '../lib/pi-status-buckets';
 import { PI_HEADER_COLS, PI_LIST_SELECT, piListSelect, filterPiList, orderPiList, readPiListFilters } from '../lib/pi-list-read';
 import { attachPiLines } from '../lib/pi-export-rows';
+import { openPisForSupplier } from '../lib/pi-open-for-supplier';
 import { HELD_OR_TERM } from '../lib/document-hold'; import { grnNotBillableRefusal } from '../lib/source-document-gates'; import { mountHoldRoute } from './document-hold-routes';
 import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
@@ -32,7 +35,7 @@ import { isGrnLineOverInvoiced, piGrnSourceRefusal } from '../lib/pi-grn-source-
 import { readStatusCounts } from '../lib/status-counts';
 import { listStatusCountsSql } from '../lib/list-status-counts-sql';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
-  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY,
+  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY, COMPANY_UNRESOLVED,
   isCrossCompanySource, crossCompanyConversionBlocked } from '../lib/companyScope';
 import { todayMyt } from '../lib/my-time';
 import { recordEntityAudit, diffFields, compactChanges, fieldChange, statusChange } from '../lib/entity-audit';
@@ -52,6 +55,7 @@ import { attachPiAssignedSos } from '../lib/pi-assigned-sos';
 import { getSupabaseService } from '../../db/supabase';
 import { notePiScanAccepted } from '../lib/scan-sample-review';
 import { duplicateBillRefusal, findDuplicateSupplierBill } from '../lib/duplicate-supplier-bill';
+import { piGrnPostedVerdict } from '../lib/pi-grn-posted-guard';
 
 async function queueAcPiEdit(c: any, id: string, retire: AcRetiredLine[] = [], newLineIds: string[] = []): Promise<void> {  // newLineIds: docs/bugs/0588
   await enqueueEdit(c.get('supabase'), {
@@ -235,6 +239,8 @@ purchaseInvoices.get('/', async (c) => {
   const paginate = pageRaw !== undefined && pageRaw !== '';
 
   if (!paginate) {
+    const openFor = c.req.query('openFor');
+    if (openFor !== undefined) return openPisForSupplier(c, openFor.trim());
     let q = sb.from('purchase_invoices')
       .select(SELECT)
       .order('invoice_date', { ascending: false })
@@ -284,6 +290,7 @@ purchaseInvoices.get('/', async (c) => {
   return c.json({ purchaseInvoices: withLines.rows, total, page, pageSize, statusCounts });
 });
 
+purchaseInvoices.get('/outstanding-pc-receive-items', outstandingPcReceiveItemsHandler);
 purchaseInvoices.get('/outstanding-grn-items', async (c) => {
   const sb = c.get('supabase');
   const loaded = await loadOutstandingGrnLines({ sb, scopeQuery: (q) => scopeToCompany(q, c) });
@@ -520,6 +527,13 @@ purchaseInvoices.post('/', async (c) => {
       const bad = await piGrnSourceRefusal(sb, c, wantByGrnItem, items);
       if (bad) return refuseWithoutWriting(c, bad.body, bad.status);
     }
+    if (!asDraft) {
+      const co = activeCompanyId(c);
+      if (co == null) return refuseWithoutWriting(c, COMPANY_UNRESOLVED, 409);
+      const posted = await piGrnPostedVerdict(sb, co, gids);
+      if (!posted.ok) return refuseWithoutWriting(c, loadFailed(posted.reason, "check that this invoice's Goods Receipts are still posted"), 500);
+      if (posted.refusal) return refuseWithoutWriting(c, posted.refusal, 409);
+    }
   }
 
   let subtotal = 0;
@@ -676,6 +690,16 @@ export const postPurchaseInvoiceHandler = async (c: any) => {
   const draftGrnItemIds = ((draftLines ?? []) as Array<{ grn_item_id: string | null }>)
     .map((l) => l.grn_item_id);
   {
+    const posted = await piGrnPostedVerdict(sb, co.companyId, draftGrnItemIds);
+    if (!posted.ok) {
+      return c.json({
+        error: 'grn_status_check_failed',
+        reason: `Could not check that this invoice's Goods Receipts are still posted, so it was NOT confirmed (${posted.reason}).`,
+      }, 500);
+    }
+    if (posted.refusal) return c.json(posted.refusal, 409);
+  }
+  {
     const verify = await verifyGrnLinesNotOverInvoiced(sb, draftGrnItemIds, id);
     if (verify.error) {
       return c.json({
@@ -823,6 +847,7 @@ export const cancelPurchaseInvoiceHandler = async (c: any) => {
         note: 'Draft cancelled — nothing was posted to reverse',
         fieldChanges: statusChange('DRAFT', 'CANCELLED'),
       });
+      await syncPcReceiveInvoicedForPi(sb, co.companyId, id);
     }
 
     return c.json({ purchaseInvoice: d ?? { id, status: 'CANCELLED' } });
@@ -882,6 +907,7 @@ export const cancelPurchaseInvoiceHandler = async (c: any) => {
   const { data: lines } = await sb.from('purchase_invoice_items')
     .select('grn_item_id').eq('purchase_invoice_id', id);
   await recomputeGrnInvoiced(sb, (lines ?? []).map((l: { grn_item_id: string | null }) => l.grn_item_id));
+  await syncPcReceiveInvoicedForPi(sb, co.companyId, id);
   await recostForPi(sb, id);
 
   await enqueueCancel(sb, {
@@ -1099,6 +1125,8 @@ export const createPurchaseInvoiceFromGrnHandler = async (c: any) => {
   return c.json({ id: h.id, invoiceNumber: h.invoice_number, ...(acNotSent.length ? { acNotSent } : {}) }, 201);
 };
 purchaseInvoices.post('/from-grn', createPurchaseInvoiceFromGrnHandler);
+purchaseInvoices.post('/from-consignment-sold', createPiFromConsignmentSoldHandler);
+purchaseInvoices.post('/from-pc-receive-items', createPiFromPcReceiveItemsHandler);
 
 
 purchaseInvoices.patch('/:id', async (c) => {

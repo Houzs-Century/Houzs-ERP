@@ -47,8 +47,14 @@ const coverSku = (): MrpSku => ({
 
 let mrpData: MrpResponse;
 
+vi.mock('../../vendor/scm/lib/mrp-transfer-queries', () => ({
+  useMrpTransferSuggestions: () => ({ data: { enabled: false, skus: [], sofaSets: [] } }),
+  useApproveMrpTransfers: () => ({ mutate: () => undefined, isPending: false }),
+}));
 vi.mock('../../vendor/scm/lib/mrp-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/mrp-queries')>()),
+  useMrpSupplierPicks: () => ({ data: {}, isSuccess: true, isError: false }),
+  useSaveMrpSupplierPick: () => ({ mutate: () => {} }),
   useMrp: () => ({ data: mrpData, isLoading: false, isError: false, error: null, refetch: () => {} }),
   useCategoryLeadTimes: () => ({ data: { categories: [], leadTimes: {} }, isLoading: false }),
   useUpdateCategoryLeadTime: () => ({ mutate: () => {}, isPending: false }),
@@ -76,7 +82,8 @@ describe('MRP sofa tab — the cover rides visibly with the sofa', () => {
   test('an accessory shortage line on a sofa SO shows as a rider under that SO', () => {
     mrpData = base({ sofaSets: [sofaSet('SO-COVER-1', 'si-sofa', 'CUST A')], skus: [coverSku()] });
     render(<MemoryRouter><Mrp /></MemoryRouter>);
-    fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+    fireEvent.click(screen.getByTestId('mrp-more-menu'));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
 
     const riderRow = screen.getAllByRole('row').find(
       (r) => /PILLOW-1/.test(String(r.textContent)) && r.querySelectorAll('tr').length === 0,

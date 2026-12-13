@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { todayMyt } from './my-time';
 import { planGrnPlacements, type PlacementLine, type SplitRow } from './grn-line-racks';
+import { computeVariantKey, type VariantAttrs } from '../shared';
 
 type AnySb = any;
 
@@ -24,9 +25,10 @@ export async function placeGrnLinesOnRacks(
   sb: AnySb, grnId: string, grnNo: string, userId: string,
 ): Promise<void> {
   const { data: items } = await sb.from('grn_items')
-    .select('id, rack_id, item_code, material_name, qty_accepted, company_id')
+    .select('id, rack_id, item_code, material_name, qty_accepted, company_id, item_group, variants')
     .eq('grn_id', grnId);
-  const all = (items ?? []) as Array<PlacementLine & { company_id?: number | null }>;
+  const all = ((items ?? []) as Array<PlacementLine & { company_id?: number | null; item_group?: string | null; variants?: VariantAttrs | null }>)
+    .map((l) => ({ ...l, variant_key: computeVariantKey(l.item_group ?? null, l.variants ?? null) }));
   if (all.length === 0) return;
   const { data: splitRows, error: splitErr } = await sb.from('grn_item_racks')
     .select('grn_item_id, rack_id, qty').in('grn_item_id', all.map((l) => l.id));
@@ -50,6 +52,7 @@ export async function placeGrnLinesOnRacks(
     ...companyCol,
     rack_id: l.rack_id,
     item_code: l.item_code,
+    variant_key: l.variant_key,
     product_name: l.material_name,
     source_doc_no: grnNo,
     source_grn_id: grnId,
@@ -69,6 +72,7 @@ export async function placeGrnLinesOnRacks(
       rack_label: r?.rack ?? null,
       warehouse_id: r?.warehouse_id ?? null,
       item_code: l.item_code,
+      variant_key: l.variant_key,
       product_name: l.material_name,
       source_doc_no: grnNo,
       quantity: l.qty,

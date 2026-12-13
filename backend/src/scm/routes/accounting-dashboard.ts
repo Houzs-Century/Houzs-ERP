@@ -31,6 +31,8 @@
 
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
+import type { ReleaseSource } from '../../acc/commission-estimate';
+import { releaseSourceOf } from './acc-commission-estimate';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
@@ -53,6 +55,7 @@ import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayl
 import type { CommissionFacts } from '../../acc/performance-commission';
 import { loadForecastAccounts, loadGrid } from './accounting-forecast';
 import { buildBalanceSheetForecast } from './accounting-cashflow-forecast';
+import { monthSumsOf, teamBillsOf, teamSumsOf } from '../../acc/expense-estimates';
 import {
   COMPARE_GROUPS, COST_GROUPS, MONTH_RE, STAFF_COST_CATEGORY_ID, addFigures, compareAccountsOf, compareGroupOfPerformance, compareGroupOfPurchaseAccount, compareGroupOfSalesAccount,
   compareList, compareTotals, costGroupOfItemGroup, costGroupOfPerformance, costStructureList, emptyCompare, emptyCostStructure,
@@ -124,8 +127,8 @@ export type DashboardPayload = {
 };
 
 
-type GlRow = RpGlLine & { line_id?: string; account_type?: string | null };
-const GL_COLS = 'line_id, je_no, entry_date, source_type, source_doc_no, account_code, account_name, account_type, debit_sen, credit_sen, party_type, party_code, party_name, notes, posted, reversed, reversed_by_je';
+type GlRow = RpGlLine & { account_type?: string | null };
+export const GL_COLS = 'je_no, entry_date, source_type, source_doc_no, account_code, account_name, account_type, debit_sen, credit_sen, party_code, party_name, notes, posted, reversed, reversed_by_je';
 
 type Preload = {
   gl: GlRow[];
@@ -257,7 +260,7 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], windowSta
   };
 }
 
-function sourcesOf(pre: Preload): { report: ReportSources; rp: RpSources; perf: PerfSources } {
+function sourcesOf(pre: Preload, release: ReleaseSource | null): { report: ReportSources; rp: RpSources; perf: PerfSources } {
   const sums = async (from: string | null, to: string | null) => ({
     ok: true as const,
     sums: sumGlRows(pre.gl.filter((r) => (!from || r.entry_date >= from) && (!to || r.entry_date <= to)) as unknown as Array<Record<string, unknown>>),
@@ -266,10 +269,16 @@ function sourcesOf(pre: Preload): { report: ReportSources; rp: RpSources; perf: 
   const layout = async (report: ReportKey) => pre.layouts[report] ?? { ok: false as const, reason: `${report}: no layout` };
   const report: ReportSources = {
     sums, accounts, layout,
+    monthSums: async (from, to, codes, teamOf) => {
+      const wanted = new Set(codes);
+      const rows = pre.gl.filter((r) => wanted.has(r.account_code) && r.entry_date >= from && r.entry_date <= to) as unknown as Array<Record<string, unknown>>;
+      return { ok: true as const, sums: monthSumsOf(rows), teams: teamSumsOf(rows, teamOf), bills: teamBillsOf(rows, teamOf) };
+    },
     roles: async () => pre.roles,
     stockByBucket: async (date) => ({ ok: true as const, ...foldStockByBucket(pre.moves, pre.bucketOf, date) }),
     closingBooked: async (monthEnd) => ({ ok: true as const, booked: pre.closingBooked.get(monthEnd.slice(0, 7)) === true }),
     booksOpening: async () => ({ ok: true as const, opening: pre.booksOpening }),
+    release: release ?? (async () => ({ ok: true as const, read: null })),
   };
   const rp: RpSources = {
     lines: async (moneyCodes, clearingCodes, from, to) => {
@@ -407,7 +416,7 @@ export function balanceSummaryOf(
 }
 
 
-export async function buildDashboard(sb: Sb, companyId: number, layoutIds: number[], q: DashboardQuery, today: string): Promise<{ ok: true; payload: DashboardPayload } | Fail> {
+export async function buildDashboard(sb: Sb, companyId: number, layoutIds: number[], q: DashboardQuery, today: string, release: ReleaseSource | null): Promise<{ ok: true; payload: DashboardPayload } | Fail> {
   const grid = await loadGrid(sb, companyId);
   if (!grid.ok) return { ok: false, reason: `forecast: ${grid.reason}` };
   const forecastMonths = sortedMonths(grid.grid);
@@ -417,7 +426,7 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
   const loaded = await preload(sb, companyId, layoutIds, windowStart, windowEnd, grid.grid, grid.suppliers);
   if (!loaded.ok) return loaded;
   const pre = loaded.pre;
-  const src = sourcesOf(pre);
+  const src = sourcesOf(pre, release);
   const staffCodes = new Set(codesUnder(pre.layouts.pnl?.layout.blocks.expenses ?? [], STAFF_COST_CATEGORY_ID));
   const secOf = sectionResolver(pre.accounts);
   /* The default window starts no earlier than the company's first month with
@@ -432,7 +441,7 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
       out.push({ ...p, actual: null, forecast, performance: null, compare: compareOf(pre, secOf, [], null, p.months), costStructure: null, cashFlow: null, balanceSheet: null, ratios: ratiosOf(null, null), forecastBalanceSheet: null, forecastRatios: null, stock: { closingProvisional: true } });
       continue;
     }
-    const pnl = await buildPnl(src.report, companyId, p.from, p.to);
+    const pnl = await buildPnl(src.report, companyId, p.from, p.to, today);
     if (!pnl.ok) return { ok: false, reason: `P&L ${p.key}: ${pnl.reason}` };
     const actual = actualOf(pnl.report);
 
@@ -506,7 +515,7 @@ export const dashboardHandler = async (c: Ctx): Promise<Response> => {
   const key = [co.companyId, ids.join('.'), parsed.query.granularity, parsed.query.periods, parsed.query.from ?? '', parsed.query.to ?? '', today].join('|');
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildDashboard(c.get('supabase'), co.companyId, ids, parsed.query, today);
+  const r = await buildDashboard(c.get('supabase'), co.companyId, ids, parsed.query, today, releaseSourceOf(c, co.companyId));
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
   cache.set(key, { at: Date.now(), payload: r.payload });

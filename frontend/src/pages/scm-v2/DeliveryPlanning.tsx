@@ -10,6 +10,7 @@ import { AnchoredMenu } from '../../components/AnchoredMenu';
 import { DeliveryFieldsDrawer } from '../../vendor/scm/components/DeliveryFieldsDrawer';
 import { NewDpOrderDrawer } from '../../vendor/scm/components/NewDpOrderDrawer';
 import { SetJobDateDrawer } from '../../vendor/scm/components/SetJobDateDrawer';
+import { CrewHistoryDrawer } from '../../vendor/scm/components/CrewHistoryDrawer';
 import { ScheduleDpOrderDrawer } from '../../vendor/scm/components/ScheduleDpOrderDrawer';
 import { useBoardRefresh } from '../../vendor/scm/lib/board-change-poll';
 import { ScheduleTripDrawer } from '../../vendor/scm/components/ScheduleTripDrawer';
@@ -17,6 +18,7 @@ import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
 import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
 import { SendDeliveryMessageModal, SKIP_LABEL, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
 import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
+import { planBulkMessageStatus, TO_SEND_DRIVER_INFO } from '../../vendor/scm/lib/bulk-message-status';
 import {
   DeliveryPlanningBoard,
   regionTabsFrom,
@@ -29,6 +31,9 @@ import {
 } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { DELIVERY_PLANNING_LAYOUT_PRESETS, LAYOUT_PRESET_REGION } from '../../vendor/scm/lib/deliveryPlanningLayouts';
 import { RowColorModal } from './RowColorModal';
+import { ViewsBar, type ViewsPageFilters } from '../../components/ViewsBar';
+import { publishViewHandle } from '../../components/viewHandleStore';
+import { DELIVERY_STATE_LABEL } from '../../vendor/scm/lib/delivery-planning-queries';
 import { useDeliveryRowMarks, type RowMarkColour } from '../../vendor/scm/lib/delivery-row-mark';
 import { useBandedBoard, useBoardCounts, sumDelivered } from '../../vendor/scm/lib/delivery-board-bands';
 import { BoardLoadStatus, stillLoadingMessage } from '../../vendor/scm/components/BoardLoadStatus';
@@ -41,9 +46,12 @@ import {
   useConvertSosToDo,
   useCancelDpOrder,
   useScheduleDelivery,
+  useAddAssrLeg,
+  assrJobKindLabel,
   useDeliveryMessageStatuses,
   useSendDeliveryMessages,
   useSyncDeliveryContacts,
+  useUpdateDeliveryFields,
   filterOrdersByRegion,
   planningCountsFrom,
   type PlanningOrder,
@@ -60,6 +68,15 @@ const ASSR_DIRECT_KINDS: ReadonlySet<SendMessageKind> = new Set<SendMessageKind>
 
 const assrCapableKind = (k: SendMessageKind): boolean =>
   k === 'assr_arrangement' || k === 'driver_info' || ASSR_DATE_KINDS.has(k) || ASSR_DIRECT_KINDS.has(k);
+
+const linkedPageFilters = (params: URLSearchParams): Record<string, string> | null => {
+  const values: Record<string, string> = {};
+  for (const key of ['state', 'region']) {
+    const v = (params.get(key) ?? '').toUpperCase();
+    if (v && v !== 'ALL') values[key] = v;
+  }
+  return Object.keys(values).length > 0 ? values : null;
+};
 
 export const DeliveryPlanning = () => {
   const navigate = useNavigate();
@@ -80,6 +97,7 @@ export const DeliveryPlanning = () => {
   const [params, setParams] = useStickyFilters('delivery-planning', ['state', 'region']);
   const activeState = (params.get('state') ?? 'ALL').toUpperCase();
   const activeRegion = (params.get('region') ?? 'ALL').toUpperCase();
+  const [linkedFilters] = useState(() => linkedPageFilters(params));
 
   const [editing, setEditing] = useState<PlanningOrder | null>(null);
   /* Manual colour marks (owner 2026-09-26): a row's context menu opens the
@@ -108,6 +126,7 @@ export const DeliveryPlanning = () => {
      SO's date, driver and lorry are set in their own cells, so its row menu no
      longer opens the trip drawer (owner 2026-10-26); the bulk bar still does. */
   const [datingAssr, setDatingAssr] = useState<PlanningOrder | null>(null);
+  const [crewHistoryRow, setCrewHistoryRow] = useState<PlanningOrder | null>(null);
   const cancelDp = useCancelDpOrder();
 
   const cancelDpRow = async (o: PlanningOrder) => {
@@ -145,11 +164,49 @@ export const DeliveryPlanning = () => {
   };
   const convertSos = useConvertSosToDo();
 
+  const updateFields = useUpdateDeliveryFields();
+  const [settingStatus, setSettingStatus] = useState(false);
+  const setTickedStatus = async (status: string) => {
+    const plan = planBulkMessageStatus(allOrders.filter((o) => sel.has(rowIdOf(o))), status);
+    setSettingStatus(true);
+    const results = await Promise.allSettled(plan.targets.map(({ target }) => updateFields.mutateAsync({ ...target, deliveryMessageStatus: status })));
+    setSettingStatus(false);
+    const failed = plan.targets.filter((_, i) => results[i]!.status === 'rejected');
+    const parts = [`Set ${plan.targets.length - failed.length} row${plan.targets.length - failed.length === 1 ? '' : 's'} to "${status}".`];
+    if (plan.alreadySet) parts.push(`${plan.alreadySet} already on it.`);
+    if (plan.notApplicable) parts.push(`${plan.notApplicable} project row${plan.notApplicable === 1 ? '' : 's'} skipped (no message status).`);
+    if (failed.length) parts.push(`Failed ${failed.length}: ${failed.map(({ order }) => order.ref || order.so_doc_no).join(', ')}.`);
+    void notify({
+      title: failed.length ? 'Status change finished with failures' : 'Status changed',
+      body: parts.join(' '),
+      tone: failed.length ? 'error' : 'info',
+    });
+  };
+
   const [scheduling, setScheduling] = useState(false);
 
   const sched = useScheduleDelivery();
+  const addAssrLeg = useAddAssrLeg();
   const { data: drivers = [] } = useDrivers();
   const { data: lorries = [] } = useLorries();
+
+  const addTripLikeRow = (row: PlanningOrder) => {
+    if (!isAssr(row) || !row.job_kind) return;
+    addAssrLeg.mutate(
+      { assrId: String(row.assr_id ?? ''), legType: row.job_kind },
+      {
+        onSuccess: (res) => void notify({
+          title: 'Trip added',
+          body: `${row.ref ?? 'This case'} — ${assrJobKindLabel(row.job_kind)} #${res.leg?.seq ?? ''} added. Set its date, lorry and crew on the board.`,
+        }),
+        onError: (err) => notify({
+          title: 'Could not add the trip',
+          body: err instanceof Error ? err.message : 'Something went wrong.',
+          tone: 'error',
+        }),
+      },
+    );
+  };
 
   const runConvert = async (docNos: string[]) => {
     const wanted = [...new Set(docNos.filter(Boolean))];
@@ -249,6 +306,32 @@ export const DeliveryPlanning = () => {
     next.delete('region');
     setParams(next, { replace: true });
   };
+
+  const regionsLoaded = bands.regions != null;
+  const viewFilters = useMemo<ViewsPageFilters>(() => {
+    const values: Record<string, string> = {};
+    if (activeState !== 'ALL') values.state = activeState;
+    if (activeRegion !== 'ALL') values.region = activeRegion;
+    return {
+      values,
+      labels: { state: 'State', region: 'Region' },
+      options: {
+        state: new Map(Object.entries(DELIVERY_STATE_LABEL)),
+        region: regionsLoaded
+          ? new Map(regionTabs.filter((r) => r.key !== 'ALL').map((r) => [r.key, r.label] as const))
+          : null,
+      },
+      apply: (next) => {
+        const merged = new URLSearchParams(params);
+        for (const key of ['state', 'region']) {
+          if (next[key]) merged.set(key, next[key]);
+          else merged.delete(key);
+        }
+        setParams(merged, { replace: true });
+      },
+      linked: linkedFilters,
+    };
+  }, [activeState, activeRegion, regionsLoaded, regionTabs, params, setParams, linkedFilters]);
 
   const fetchedOrders = bands.orders;
   const regionKeys = useMemo(() => new Set(regionTabs.map((r) => r.key)), [regionTabs]);
@@ -505,6 +588,8 @@ export const DeliveryPlanning = () => {
         emptyMessage={stillLoadingMessage(bands, 'No orders need delivering in this view.')}
         resetFilters={{ active: activeState !== 'ALL' || activeRegion !== 'ALL', onReset: resetView }}
         layoutPresets={DELIVERY_PLANNING_LAYOUT_PRESETS}
+        viewBridge={publishViewHandle}
+        viewsBar={<ViewsBar table="dg-delivery-planning-v2" page={viewFilters} />}
         onApplyLayoutPreset={(id) => {
           const region = LAYOUT_PRESET_REGION[id];
           if (region && regionKeys.has(region)) setRegion(region);
@@ -548,11 +633,11 @@ export const DeliveryPlanning = () => {
           <div style={{ position: 'relative' }}>
             <Button
               variant="secondary"
-              disabled={selectedSoDocNos().length === 0}
+              disabled={sel.size === 0}
               onClick={() => setBulkMenuOpen((v) => !v)}
-              title={selectedSoDocNos().length === 0 ? 'Select one or more sales orders first' : 'Scheduling and delivery-order actions'}
+              title={sel.size === 0 ? 'Select one or more rows first' : 'Status, scheduling and delivery-order actions'}
             >
-              Actions ({selectedSoDocNos().length})
+              Actions ({sel.size})
               <ChevronDown size={14} strokeWidth={1.75} />
             </Button>
             {bulkMenuOpen && (
@@ -572,8 +657,21 @@ export const DeliveryPlanning = () => {
                   <button
                     type="button"
                     role="menuitem"
+                    disabled={settingStatus}
+                    onClick={() => { setBulkMenuOpen(false); void setTickedStatus(TO_SEND_DRIVER_INFO); }}
+                    title="Set the Delivery Message Status of every ticked row. No message is sent."
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 10px', background: 'transparent', border: 'none', borderRadius: 8, cursor: settingStatus ? 'default' : 'pointer', textAlign: 'left', fontSize: 'var(--fs-13, 13px)', fontWeight: 600, color: 'var(--ink, #221f20)', opacity: settingStatus ? 0.6 : 1 }}
+                    onMouseEnter={(e) => { if (!settingStatus) e.currentTarget.style.background = 'var(--bg, #f4f2ec)'; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                  >
+                    <MessageSquare size={14} strokeWidth={1.75} /> {settingStatus ? 'Setting status…' : `Set status: ${TO_SEND_DRIVER_INFO} (${sel.size})`}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={selectedSoDocNos().length === 0}
                     onClick={() => { setBulkMenuOpen(false); setScheduling(true); }}
-                    style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 10px', background: 'transparent', border: 'none', borderRadius: 8, cursor: 'pointer', textAlign: 'left', fontSize: 'var(--fs-13, 13px)', fontWeight: 600, color: 'var(--ink, #221f20)' }}
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 10px', background: 'transparent', border: 'none', borderRadius: 8, cursor: selectedSoDocNos().length === 0 ? 'default' : 'pointer', textAlign: 'left', fontSize: 'var(--fs-13, 13px)', fontWeight: 600, color: 'var(--ink, #221f20)', opacity: selectedSoDocNos().length === 0 ? 0.5 : 1 }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg, #f4f2ec)'; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                   >
@@ -601,6 +699,7 @@ export const DeliveryPlanning = () => {
         contextMenu={(row) => {
           if (isProject(row)) return [];
           const mark = { label: 'Mark colour…', onClick: () => setColoringRow(row) };
+          const crewHistory = { label: 'Crew history…', onClick: () => setCrewHistoryRow(row) };
           const rest = isDp(row)
             ? [
                 ...(!row.dp_no ? [{ label: 'Schedule…', onClick: () => setSchedulingDp(row) }] : []),
@@ -609,6 +708,7 @@ export const DeliveryPlanning = () => {
             : isAssr(row)
             ? [
                 { label: 'Set job date…', onClick: () => setDatingAssr(row) },
+                { label: `Add another ${assrJobKindLabel(row.job_kind)} trip`, onClick: () => addTripLikeRow(row) },
                 { label: 'Send WhatsApp…', onClick: () => { setSendKind('assr_arrangement'); setSendingRows([row]); } },
                 { divider: true },
                 { label: 'Open Service Case', onClick: () => openRow(row) },
@@ -630,7 +730,7 @@ export const DeliveryPlanning = () => {
                 { divider: true },
                 { label: 'Open Sales Order', onClick: () => openRow(row) },
               ];
-          return [mark, { divider: true }, ...rest];
+          return [mark, crewHistory, { divider: true }, ...rest];
         }}
       />
 
@@ -647,6 +747,10 @@ export const DeliveryPlanning = () => {
           onOpenTrips={() => navigate('/scm/trips')}
           onApplied={(saved) => { scheduledKeysRef.current = [...scheduledKeysRef.current, ...saved.map(rowIdOf)]; }}
         />
+      )}
+
+      {crewHistoryRow && (
+        <CrewHistoryDrawer order={crewHistoryRow} onClose={() => setCrewHistoryRow(null)} />
       )}
 
       {datingAssr && (

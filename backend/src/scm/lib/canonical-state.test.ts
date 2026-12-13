@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalizeMyState, isCanonicalMyState, CANONICAL_MY_STATES } from './canonical-state';
+import { canonicalizeMyState, isCanonicalMyState, CANONICAL_MY_STATES, myStateLabel, myStateSpellings } from './canonical-state';
 
 describe('canonicalizeMyState', () => {
   it('returns the input unchanged for null / undefined / empty', () => {
@@ -75,5 +75,44 @@ describe('isCanonicalMyState', () => {
     expect(isCanonicalMyState(null)).toBe(false);
     expect(isCanonicalMyState(undefined)).toBe(false);
     expect(isCanonicalMyState('')).toBe(false);
+  });
+});
+
+/* Owner 2026-12-04: a State column showed "Penang" and "Pulau Pinang" as two
+   states. Every list labels, groups and filters through these two. */
+describe('myStateLabel', () => {
+  it('puts every spelling of a state under one label', () => {
+    const penang = ['Penang', 'PENANG', ' penang ', 'Pulau Pinang', 'P.Pinang', 'P. PINANG', 'Pinang'];
+    expect(new Set(penang.map(myStateLabel))).toEqual(new Set(['Pulau Pinang']));
+    expect(myStateLabel('Malacca')).toBe('Melaka');
+    expect(myStateLabel('N. Sembilan')).toBe('Negeri Sembilan');
+    expect(myStateLabel('N.S.')).toBe('Negeri Sembilan');
+    expect(myStateLabel('W.P. Kuala Lumpur')).toBe('Kuala Lumpur');
+    expect(myStateLabel('WPKL')).toBe('Kuala Lumpur');
+    expect(myStateLabel('Wilayah Persekutuan Putrajaya')).toBe('Putrajaya');
+    expect(myStateLabel('WP Labuan')).toBe('Labuan');
+    expect(myStateLabel('Trengganu')).toBe('Terengganu');
+    expect(myStateLabel('Johor Bahru')).toBe('Johor');
+  });
+
+  it('keeps an unknown value, trimmed, and blanks as empty', () => {
+    expect(myStateLabel(' Guangdong ')).toBe('Guangdong');
+    expect(myStateLabel(null)).toBe('');
+    expect(myStateLabel('  ')).toBe('');
+  });
+});
+
+describe('myStateSpellings', () => {
+  it('lists the stored spellings a filter on any one of them must match', () => {
+    const s = myStateSpellings('Penang');
+    for (const want of ['PULAU PINANG', 'PENANG', 'P.PINANG', 'P. PINANG', 'P PINANG']) expect(s).toContain(want);
+    expect(myStateSpellings('Pulau Pinang').sort()).toEqual(s.sort());
+    expect(myStateSpellings('negeri sembilan')).toEqual(expect.arrayContaining(['N.S.', 'N.S', 'NS', 'N. SEMBILAN']));
+  });
+
+  it('never mixes two states, and passes an unknown value through', () => {
+    expect(myStateSpellings('Penang').some((v) => canonicalizeMyState(v) !== 'Pulau Pinang')).toBe(false);
+    expect(myStateSpellings('Guangdong')).toEqual(['Guangdong']);
+    expect(myStateSpellings('  ')).toEqual([]);
   });
 });

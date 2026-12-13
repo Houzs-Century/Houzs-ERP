@@ -13,8 +13,25 @@
    company 1 to the pooled model, this constant is the switch. */
 export const HARD_BOUND_COMPANY_ID = 1;
 
+/** Company 2 (2990) binds its DINING lines SO -> PO exactly like Houzs (owner
+ *  decision 2026-12-08, option A): a PO raised for a 2990 dining line serves
+ *  only that line. Its sofa / bedframe / Sofa Accessory lines stay pooled. The
+ *  predicate is `isBoundLineForCompany` (so-stock-allocation.ts). */
+export const DINING_BOUND_COMPANY_ID = 2;
+
 /** True for a company whose stock is tracked and matched by variant. An
  *  unresolved company (null) keeps the legacy behaviour. */
 export function variantTrackedCompany(companyId: number | null | undefined): boolean {
   return companyId != null && companyId !== HARD_BOUND_COMPANY_ID;
+}
+
+/** True for a company whose stock writes join a canonically equal bucket and
+ *  whose readers compare bucket keys canonically: one physical spec = one
+ *  bucket. Every resolved company, Houzs included (the FIFO trigger matches
+ *  variant_key exactly, so `legheight=default` beside no legheight split one
+ *  PO's IN from its own DO's OUT). This is about the key STRING only: it never
+ *  makes company 1 pick stock by spec; hard binding (batch_no /
+ *  allocated_batch_no) still decides whose goods they are. */
+export function canonicalBucketCompany(companyId: number | null | undefined): boolean {
+  return companyId != null;
 }

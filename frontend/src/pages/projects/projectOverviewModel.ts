@@ -17,6 +17,9 @@ export interface OvProject {
   chatReport: { bills: number; billsSen: number; opened: number; openedSen: number; otherEvent: number } | null;
   pnl: OvPnl | null;
   collection: { totalSen: number; paidSen: number };
+  /** A Showroom project (owner 2026-12-09) comes as one row per month it runs
+   *  ("YYYY-MM"), each with that month's orders and costs; null on a fair. */
+  month?: string | null;
 }
 
 export interface OvPnl {
@@ -101,21 +104,33 @@ export interface Totals {
   estimated: number;
 }
 
+const projectKey = (p: Pick<OvProject, "id" | "month">, row: number): string => (p.month ? `s${p.id}` : `r${row}`);
+
+/** How many projects some rows are: each fair row is one, and a showroom's
+ *  month rows are one, however many of its months are shown. */
+export function projectCount(ps: readonly Pick<OvProject, "id" | "month">[]): number {
+  return new Set(ps.map(projectKey)).size;
+}
+
 export function totalsOf(ps: OvProject[]): Totals {
-  const t: Totals = { projects: ps.length, sales: 0, cogs: 0, rental: 0, commission: 0, setup: 0, transport: 0, merchandise: 0, other: 0, otherCost: 0, gp: 0, np: 0, fromSalesOrders: 0, noSales: 0,
+  const t: Totals = { projects: projectCount(ps), sales: 0, cogs: 0, rental: 0, commission: 0, setup: 0, transport: 0, merchandise: 0, other: 0, otherCost: 0, gp: 0, np: 0, fromSalesOrders: 0, noSales: 0,
     cogsMattSofa: 0, cogsBedframe: 0, cogsAccessories: 0, cogsFromSo: 0, transportFee: 0, transportSetup: 0, serviceRevenue: 0,
     split: { sales: zeroSplit(), cost: zeroSplit(), net: zeroSplit() }, estimated: 0 };
-  for (const p of ps) {
+  const fromOrders = new Set<string>();
+  const withSales = new Set<string>();
+  ps.forEach((p, row) => {
     const f = figuresOf(p);
     t.sales += f.sales; t.cogs += f.cogs; t.rental += f.rental; t.commission += f.commission; t.setup += f.setup;
     t.transport += f.transport; t.merchandise += f.merchandise; t.other += f.other; t.otherCost += f.otherCost; t.gp += f.gp; t.np += f.np;
     t.cogsMattSofa += f.cogsLines.mattSofa; t.cogsBedframe += f.cogsLines.bedframe; t.cogsAccessories += f.cogsLines.accessories; t.cogsFromSo += f.cogsLines.other;
     t.transportFee += f.transportFee; t.transportSetup += f.transportSetup; t.serviceRevenue += f.serviceRevenue;
-    if (f.salesSource === "sales_orders") t.fromSalesOrders += 1;
-    if (f.salesSource === "none") t.noSales += 1;
+    if (f.salesSource === "sales_orders") fromOrders.add(projectKey(p, row));
+    if (f.salesSource !== "none") withSales.add(projectKey(p, row));
     addSplit(t.split.sales, f.split.sales); addSplit(t.split.cost, f.split.cost); addSplit(t.split.net, f.split.net);
     if (f.estimated) t.estimated += 1;
-  }
+  });
+  t.fromSalesOrders = fromOrders.size;
+  t.noSales = t.projects - withSales.size;
   return t;
 }
 

@@ -66,6 +66,7 @@ const FIELDS = [
   "settleErrors",
   "recountError",
   "paymentErrors",
+  "rackErrors",
 ];
 
 function walk(dir, exts, acc = []) {

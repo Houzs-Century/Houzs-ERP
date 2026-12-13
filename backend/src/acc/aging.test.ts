@@ -3,7 +3,7 @@
    group the money knocks off the bills oldest first; every row's balance is the
    sum of what it holds. */
 import { describe, expect, test } from 'vitest';
-import { ageEntries, agingColumn, agingTotals, splitLine, type AgingEntry } from './aging';
+import { ageEntries, agingColumn, agingTotals, apLinePieces, splitLine, type AgingEntry } from './aging';
 
 const P = { key: 'C-1', code: 'C-1', name: 'ALI' };
 const e = (over: Partial<AgingEntry>): AgingEntry => ({ group: 'SO:1', party: P, docNo: 'X', kind: 'Invoice', date: '2026-09-01', dueDate: null, amountSen: 100, ...over });
@@ -93,5 +93,35 @@ describe('splitLine', () => {
   test('a part bigger than what is left is cut to it', () => {
     const pieces = splitLine(e({ group: 'PV:1', amountSen: -1_000 }), [{ group: 'PI:1', amountSen: 1_200, date: '2026-08-01' }]);
     expect(pieces.map((p) => [p.group, p.amountSen])).toEqual([['PI:1', -1_000]]);
+  });
+});
+
+describe('apLinePieces', () => {
+  const S = { key: 'S-1', code: 'S-1', name: 'SUPPLIER' };
+  const endNov = { asOf: '2026-11-30', basis: 'invoice' as const, buckets: 'month' as const };
+  const bill = (group: string, date: string, amountSen: number): AgingEntry =>
+    e({ party: S, group, docNo: group.slice(3), kind: 'Purchase invoice', date, amountSen });
+
+  test('a tick counts from the payment\'s own day, however late Finance made it; a bill not in the books yet leaves it unapplied', () => {
+    const pieces = apLinePieces(e({ party: S, group: 'PV:1', docNo: 'PV-1', kind: 'Payment', date: '2026-11-13', amountSen: -2_500 }), [
+      { group: 'PI:SEP', amountSen: 2_000, kind: 'Advance applied' },
+      { group: 'PI:DEC', amountSen: 500, kind: 'Advance applied' },
+    ]);
+    expect(pieces.map((p) => [p.group, p.amountSen, p.date, p.kind])).toEqual([
+      ['PI:SEP', -2_000, '2026-11-13', 'Advance applied'],
+      ['PI:DEC', -500, '2026-11-13', 'Advance applied'],
+    ]);
+    const [row] = ageEntries([bill('PI:SEP', '2026-09-10', 3_000), ...pieces], endNov);
+    expect(row.cells).toEqual([0, 0, 1_000, 0, 0]);
+    expect(row.unapplied.map((u) => [u.docNo, u.kind, u.date, u.amountSen])).toEqual([['PV-1', 'Advance applied', '2026-11-13', -500]]);
+    expect(row.balanceSen).toBe(500);
+  });
+
+  test('a credit note knocks off from its own day too', () => {
+    const pieces = apLinePieces(e({ party: S, group: 'SCN:1', docNo: 'SCN-1', kind: 'Credit note', date: '2026-10-13', amountSen: -1_400 }), [
+      { group: 'PI:JUL', amountSen: 1_400, kind: 'Credit note' },
+    ]);
+    expect(pieces.map((p) => [p.group, p.date])).toEqual([['PI:JUL', '2026-10-13']]);
+    expect(ageEntries([bill('PI:JUL', '2026-07-13', 1_400), ...pieces], endNov)).toEqual([]);
   });
 });

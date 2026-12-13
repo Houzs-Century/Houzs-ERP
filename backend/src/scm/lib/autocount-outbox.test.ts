@@ -1138,13 +1138,13 @@ describe('the three fields the extract carries and the write-back did not send',
       expect(udf.BALANCE).toBe('200.00');
     });
 
-    test('a legacy header deposit counts once — and only when the ledger has no is_deposit row', async () => {
+    test('the header deposit_sen is never counted: only payment rows lower the balance', async () => {
       const legacy = seed({ deposit_sen: 150_00 }, {}, {
         mfg_sales_order_payments: [{ so_doc_no: 'HC-SO-B', amount_sen: 50_00, is_deposit: false }],
       });
       await enqueueSoCreate(client(legacy), { companyId: 1, docNo: 'HC-SO-B' });
       expect((outbox(legacy)[0].payload.body as Record<string, Record<string, string>>).UDF.BALANCE)
-        .toBe('300.00');
+        .toBe('450.00');
 
       const modern = seed({ deposit_sen: 150_00 }, {}, {
         mfg_sales_order_payments: [{ so_doc_no: 'HC-SO-B', amount_sen: 150_00, is_deposit: true }],

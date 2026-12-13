@@ -110,6 +110,19 @@ describe('moving transfer receipts to Receive into', () => {
     expect(r.ok && r.results.map((x) => x.status)).toEqual(['skipped', 'skipped']);
     expect(liveLegs(sb, 'pay-other-co')).toEqual([{ date: '2026-10-05', bank: HLB }]);
   });
+
+  it('a fair voucher is never a candidate: it sits on VOUCHER RECEIVED, in no bank', async () => {
+    const sb = await world();
+    sb.tables.accounts.push({ account_code: '322-0000', account_name: '322-0000', account_type: 'ASSET', parent_code: null, is_active: true, acc_money: false, company_id: CO });
+    const voucher = PAY('pay-voucher', { online_type: 'Voucher' });
+    sb.tables.mfg_sales_order_payments.push(voucher);
+    expect((await postSoPayment(sb, voucher as unknown as SoPaymentRow)).ok).toBe(true);
+    const listed = await rebankCandidates(sb, 1, '2026-10-01', '2026-10-31');
+    expect(listed.ok && listed.rows.map((x) => x.paymentId)).toEqual(['pay-1', 'pay-2']);
+    const r = await rebankReceipts(sb, 1, [{ source: 'SOPAY', paymentId: 'pay-voucher' }], fakeRebankTx(sb, null));
+    expect(r.ok && r.results.map((x) => x.status)).toEqual(['skipped']);
+    expect(liveLegs(sb, 'pay-voucher')).toEqual([{ date: '2026-10-05', bank: '322-0000' }]);
+  });
 });
 
 describe('a receipt moves whole or not at all', () => {

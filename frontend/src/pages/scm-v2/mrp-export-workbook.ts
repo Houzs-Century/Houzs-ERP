@@ -98,7 +98,7 @@ function demandRow(opts: {
   const cells = blankRow();
   cells[0] = warehouse;
   cells[1] = itemCode;
-  cells[3] = spec;
+  cells[3] = [spec, line.remark ?? ''].filter(Boolean).join(' · ');
   cells[4] = line.soDocNo;
   cells[5] = line.customerState ?? '';
   cells[6] = isoDay(line.processingDate);

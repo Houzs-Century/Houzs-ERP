@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { soHasLivePo, soHasUnreceivedPo, soPoLocked, soPoLockedMany } from './so-po-lock';
+import { fakeSb as fakePg } from './fake-postgrest';
 
 type Row = Record<string, unknown>;
 
@@ -125,7 +126,7 @@ describe('soPoLocked', () => {
     });
 
     test('soPoLockedMany marks Houzs and 2990 docs alike, and skips cancelled-only', async () => {
-      const sb = fakeSb({
+      const sb = fakePg({
         mfg_sales_order_items: [
           soItem('si-1', HOUZS_HC), soItem('si-2', MIRRORED), soItem('si-3', HOUZS),
         ],

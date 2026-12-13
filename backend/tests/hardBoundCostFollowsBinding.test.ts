@@ -195,7 +195,7 @@ describe('company 2 (2990) pools exactly as before', () => {
     expect(consumedLots(db)).toEqual(['lot-a']);
   });
 
-  test('the resolver reads nothing and adds nothing for company 2', async () => {
+  test('the resolver reads nothing and adds nothing for a 2990 non-dining line', async () => {
     const sb = { from: () => { throw new Error('company 2 must not read'); } };
     for (const mode of ['ship', 'resync', 'restamp'] as const) {
       const r = await resolveHardBoundCostBatches(sb, {
@@ -205,6 +205,27 @@ describe('company 2 (2990) pools exactly as before', () => {
       expect(r.batchBySoItem.size).toBe(0);
       expect(r.notes).toEqual([]);
     }
+  });
+});
+
+describe('2990 dining is costed from its own PO, like Houzs (owner decision 2026-12-08)', () => {
+  test('the OUT carries the own PO batch of the line, so FIFO takes the lot of that PO', async () => {
+    const { sb } = fixture(2);
+    const r = await resolveHardBoundCostBatches(sb, {
+      companyId: 2, deliveryOrderId: 'do-1', already: new Map(), mode: 'ship',
+      lines: [{ soItemId: 'soi-1', itemCode: 'CODY-(K)', itemGroup: 'dining', variantKey: VK, warehouseId: 'wh-1', qty: 1 }],
+    });
+    expect(r.batchBySoItem.get('soi-1')).toBe('PO-B');
+  });
+
+  test('pickHardBoundCostBatches binds a 2990 dining line and leaves a 2990 bedframe line pooled', () => {
+    const pick = (itemGroup: string) => pickHardBoundCostBatches({
+      companyId: 2, already: new Map(), stamped: null, allowDecide: true,
+      boundPos: new Map([['s1', [{ itemCode: 'X', poNumber: 'P1' }]]]), openQty: new Map([['w::X::v::P1', 2]]),
+      lines: [{ soItemId: 's1', itemCode: 'X', itemGroup, variantKey: 'v', warehouseId: 'w', qty: 2 }],
+    });
+    expect(pick('dining').batchBySoItem.get('s1')).toBe('P1');
+    expect(pick('bedframe').batchBySoItem.size).toBe(0);
   });
 });
 
@@ -257,6 +278,19 @@ describe('pickHardBoundCostBatches', () => {
     const r = pickHardBoundCostBatches({ ...base, stamped: new Map([['w::X::v', null]]), lines });
     expect(r.batchBySoItem.size).toBe(0);
     expect(r.notes).toEqual([]);
+  });
+
+  test('one spec = one bucket: a line keyed legheight=default finds its PO lot under the GRN spelling', () => {
+    const lineVk = 'fabriccode=bo315-04|seatheight=30|legheight=default|special=nylon fabric';
+    const grnVk = 'fabriccode=bo315-04|seatheight=30|special=nylon fabric';
+    const l = { ...line, variantKey: lineVk };
+    const r = pickHardBoundCostBatches({ ...base, openQty: new Map([[`w::X::${grnVk}::P1`, 2]]), lines: [l] });
+    expect(r.batchBySoItem.get('s1')).toBe('P1');
+    expect(r.notes).toEqual([]);
+    // after the ship the OUT carries the stocked string; the line still reads its batch
+    expect(pickHardBoundCostBatches({ ...base, stamped: new Map([[`w::X::${grnVk}`, 'P1']]), lines: [l] }).batchBySoItem.get('s1')).toBe('P1');
+    // an exact stamped key wins over a canonically equal one
+    expect(pickHardBoundCostBatches({ ...base, stamped: new Map([[`w::X::${grnVk}`, 'P1'], [`w::X::${lineVk}`, 'P7']]), lines: [l] }).batchBySoItem.get('s1')).toBe('P7');
   });
 
   test('restamp never decides', () => {

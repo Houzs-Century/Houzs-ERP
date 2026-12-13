@@ -35,7 +35,7 @@ describe('Sofa Accessory rows on the MRP Sofa tab', () => {
   it('is not also shown on the Others tab', () => {
     const others = mrpViews().find((v) => v.value === 'others')!;
     expect(rowBelongsToView(others, 'FABRIC_ACCESSORY')).toBe(false);
-    expect(rowBelongsToView(others, 'DINING')).toBe(true);
+    expect(rowBelongsToView(others, 'WALLPAPER')).toBe(true);
   });
 });
 

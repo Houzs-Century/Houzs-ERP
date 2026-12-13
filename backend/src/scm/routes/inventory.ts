@@ -1,8 +1,11 @@
 
+import { soLineBindingKinds } from '../lib/so-line-binding-kind';
+import type { BindingKind } from '../lib/hard-bound-batch-binding';
 import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { escapeForOr } from '../lib/postgrest-search';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { loadDraftDosBySo, loadLotRacks } from '../lib/lot-reservation-extras';
 import { reconcileLedger } from '../lib/reconcile-ledger';
 import { inventoryValuationHandler } from './inventory-valuation';
 import {
@@ -16,7 +19,9 @@ import {
 } from '../lib/inventory-movements';
 import { computeVariantKey, effectiveDelivery, effectiveSoDelivery, isServiceLine, type VariantAttrs } from '../shared';
 import { warehouseLabel } from '../lib/warehouse-label';
-import { deadStockQty, isDeadStockLot, isNonSellingWarehouseType } from '../lib/non-selling-warehouse';
+import { deadStockQty, isNonSellingWarehouseType } from '../lib/non-selling-warehouse';
+import { fillStockAgainstDemand, locationKindOf } from '../lib/procurement-period';
+import { loadOpenDemand } from '../lib/open-demand';
 import { computeMrp, mrpStockAssignment, stockAssignmentKey } from './mrp';
 import { loadLeadBuffers } from '../../services/agents/procurement-learning';
 import type { Env, Variables } from '../env';
@@ -26,6 +31,7 @@ import { isStockBucket } from '../lib/stock-bucket';
 import { mytDayWindow } from '../lib/my-time';
 import { NETTING_EMBED, deliveredReturnedBySoItem, nettingFromEmbedded, type EmbeddedDemandLine } from '../lib/inventory-netting';
 import { masterPostcodeError } from '../shared/master-postcode-rule';
+import { loadLotOrigins, presentLotOrigin, type LotOrigin } from '../lib/stock-lot-origin';
 
 /* FINANCE GATE — owner decision 2026-08-13, asked directly: "加财务门,仓管看
    不到成本".
@@ -285,7 +291,7 @@ export const listInventoryHandler = async (c: any) => {
 
   const { data: whs } = await scopeToCompany(sb.from('warehouses')
     .select('id, code, name, is_consignment')
-    .or('is_active.eq.true,is_consignment.eq.true'), c);
+    .or('is_active.eq.true,is_consignment.eq.true,type.eq.loan'), c);
   return c.json({ balances: data ?? [], warehouses: whs ?? [] });
 };
 
@@ -307,7 +313,7 @@ export const productTotalsHandler = async (
 
   const s = search ? escapeForOr(search) : '';
   const { data, error } = await paginateAll((from, to) => {
-    let q = sb.from('v_inventory_product_totals').select('*');
+    let q = sb.from('v_inventory_product_totals').select('item_code, product_name, category, barcode, total_qty, company_id');
     q = scopeToCompany(q, c);
     if (s) q = q.or(`item_code.ilike.%${s}%,product_name.ilike.%${s}%,barcode.ilike.%${s}%`);
     if (category && category !== 'all') q = q.eq('category', category);
@@ -420,7 +426,7 @@ export const productTotalsHandler = async (
     const readDemand = (embedNetting: boolean) => chunkIn(codes, (batch, from, to) => {
       let dq = pgrestIn(scopeToCompany(sb
         .from('mfg_sales_order_items')
-        .select(`id, doc_no, item_code, qty, warehouse_id, line_delivery_date, cancelled, so:mfg_sales_orders!inner(status, customer_delivery_date, debtor_name, so_date)${embedNetting ? `, ${NETTING_EMBED}` : ''}`), c), 'item_code', batch)
+        .select(`id, doc_no, item_code, qty, line_delivery_date, so:mfg_sales_orders!inner(status, customer_delivery_date, debtor_name, so_date)${embedNetting ? `, ${NETTING_EMBED}` : ''}`), c), 'item_code', batch)
         .eq('cancelled', false);
       if (embedNetting) dq = dq.not('so.status', 'in', SO_DONE_SQL);
       if (scopedToWarehouses) dq = dq.in('warehouse_id', warehouseIds);
@@ -465,7 +471,7 @@ export const productTotalsHandler = async (
 
     const { data: poItems, error: poErr } = await chunkIn(codes, (batch, from, to) => pgrestIn(scopeToCompany(sb
       .from('purchase_order_items')
-      .select('item_code, qty, received_qty, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, warehouse_id, po:purchase_orders!inner(po_number, status, expected_at, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, purchase_location_id)'), c), 'item_code', batch).order('id').range(from, to));
+      .select('item_code, qty, received_qty, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, warehouse_id, po:purchase_orders!inner(po_number, status, expected_at, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, purchase_location_id)'), c), 'item_code', batch).in('po.status', [...PO_LIVE]).order('id').range(from, to));
     if (poErr) {
       // eslint-disable-next-line no-console
       console.error('[inventory] incoming PO lines read failed:', (poErr as { message?: unknown }).message ?? poErr);
@@ -497,7 +503,7 @@ export const productTotalsHandler = async (
     const { data: lots, error: lotsErr } = await chunkIn(codes, (batch, from, to) => {
       let lq = pgrestIn(scopeToCompany(sb
         .from('v_inventory_lots_open')
-        .select('item_code, warehouse_id, received_at, qty_remaining, remaining_value_sen, source_doc_type, source_doc_no'), c), 'item_code', batch);
+        .select('item_code, warehouse_id, received_at, qty_remaining, remaining_value_sen, source_doc_type, source_doc_no, batch_no'), c), 'item_code', batch);
       if (scopedToWarehouses) lq = lq.in('warehouse_id', warehouseIds);
       return lq.order('received_at').order('id').range(from, to);
     });
@@ -505,12 +511,12 @@ export const productTotalsHandler = async (
       // eslint-disable-next-line no-console
       console.error('[inventory] open lots read failed:', (lotsErr as { message?: unknown }).message ?? lotsErr);
     }
-    for (const r of (lots ?? []) as Array<{ item_code: string; warehouse_id: string | null; received_at: string | null; qty_remaining: number | null; remaining_value_sen: number | null; source_doc_type: string | null; source_doc_no: string | null }>) {
+    for (const r of (lots ?? []) as Array<{ item_code: string; warehouse_id: string | null; received_at: string | null; qty_remaining: number | null; remaining_value_sen: number | null; source_doc_type: string | null; source_doc_no: string | null; batch_no: string | null }>) {
       if (r.warehouse_id) {
         const byWh = lotsByWh.get(r.item_code) ?? new Map<string, { qty: number; held: number }>();
         const cur = byWh.get(r.warehouse_id) ?? { qty: 0, held: 0 };
         cur.qty += Number(r.qty_remaining ?? 0);
-        if (isConsignmentLotSource(r.source_doc_type, r.source_doc_no)) cur.held += Number(r.qty_remaining ?? 0);
+        if (isConsignmentLotSource(r.source_doc_type, r.source_doc_no, r.batch_no)) cur.held += Number(r.qty_remaining ?? 0);
         byWh.set(r.warehouse_id, cur);
         lotsByWh.set(r.item_code, byWh);
       }
@@ -518,7 +524,7 @@ export const productTotalsHandler = async (
       // is EXCLUDED from inventory VALUE. Classify by the lot SOURCE (never the
       // warehouse flag) and sum OWNED value only, so the list value column matches
       // the Stock Breakdown drawer's owned subtotal and the Analytics figures.
-      if (!isConsignmentLotSource(r.source_doc_type, r.source_doc_no)) {
+      if (!isConsignmentLotSource(r.source_doc_type, r.source_doc_no, r.batch_no)) {
         ownedValueSen.set(r.item_code, (ownedValueSen.get(r.item_code) ?? 0) + Number(r.remaining_value_sen ?? 0));
         ownedQty.set(r.item_code, (ownedQty.get(r.item_code) ?? 0) + Number(r.qty_remaining ?? 0));
         /* AGE from OWNED lots only. It used to read every open lot, so a row
@@ -704,14 +710,14 @@ inventory.get('/breakdown/:itemCode', async (c) => {
   // the ONE classifier isConsignmentLotSource + the ONE basis remaining_value_sen
   // (= qty_remaining * unit_cost_sen). Bounded — single product, one query.
   const { data: lots } = await scopeToCompany(sb.from('v_inventory_lots_open')
-    .select('warehouse_id, variant_key, remaining_value_sen, source_doc_type, source_doc_no')
+    .select('warehouse_id, variant_key, remaining_value_sen, source_doc_type, source_doc_no, batch_no')
     .eq('item_code', itemCode), c);
   const { data: whs } = await sb.from('warehouses').select('id, code, name, is_consignment');
 
   const whMap = new Map((whs ?? []).map((w: { id: string; code: string; name: string; is_consignment: boolean | null }) => [w.id, w]));
   const valMap = new Map<string, number>();
-  for (const l of (lots ?? []) as Array<{ warehouse_id: string; variant_key: string | null; remaining_value_sen: number | null; source_doc_type: string | null; source_doc_no: string | null }>) {
-    if (isConsignmentLotSource(l.source_doc_type, l.source_doc_no)) continue;
+  for (const l of (lots ?? []) as Array<{ warehouse_id: string; variant_key: string | null; remaining_value_sen: number | null; source_doc_type: string | null; source_doc_no: string | null; batch_no: string | null }>) {
+    if (isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no)) continue;
     const k = `${l.warehouse_id}|${l.variant_key ?? ''}`;
     valMap.set(k, (valMap.get(k) ?? 0) + Number(l.remaining_value_sen ?? 0));
   }
@@ -783,7 +789,7 @@ export const inventoryLotsHandler = async (
   const lots = (data ?? []).map((l: Record<string, unknown>) => ({
     ...l,
     is_consignment: isConsignmentLotSource(
-      l.source_doc_type as string | null, l.source_doc_no as string | null,
+      l.source_doc_type as string | null, l.source_doc_no as string | null, l.batch_no as string | null,
     ),
   })) as Array<Record<string, unknown>>;
   return c.json({ lots: canViewScmFinance(c) ? lots : stripInventoryFinance(lots) });
@@ -937,7 +943,7 @@ inventory.get('/analytics', async (c) => {
       // source_doc_type/no ride along so consignment-sourced lots can be excluded
       // from every VALUE figure below (owner rule, BUG-HISTORY 2026-07-25) — the
       // same classification the list value column and the Stock Breakdown drawer use.
-      .select('item_code, product_name, qty_remaining, remaining_value_sen, received_at, warehouse_id, source_doc_type, source_doc_no');
+      .select('item_code, product_name, qty_remaining, remaining_value_sen, received_at, warehouse_id, source_doc_type, source_doc_no, batch_no');
     lotsQ = scopeToCompany(lotsQ, c);
     if (warehouseId) lotsQ = lotsQ.eq('warehouse_id', warehouseId);
     return lotsQ.order('received_at').order('id').range(from, to);
@@ -984,7 +990,7 @@ inventory.get('/analytics', async (c) => {
     // but must not sit in any inventory VALUE figure (total value, aging value,
     // dead-stock value, ABC on-hand value). Classify by the lot SOURCE, never the
     // warehouse flag (owner rule, BUG-HISTORY 2026-07-25).
-    if (isConsignmentLotSource(l.source_doc_type as string | null, l.source_doc_no as string | null)) continue;
+    if (isConsignmentLotSource(l.source_doc_type as string | null, l.source_doc_no as string | null, l.batch_no as string | null)) continue;
     const ageDays = (nowMs - new Date(l.received_at as string).getTime()) / 86_400_000;
     const idx = BUCKETS.findIndex((b) => ageDays <= b.max);
     const bucket = aging[idx < 0 ? aging.length - 1 : idx];
@@ -1156,11 +1162,22 @@ inventory.get('/reservations', async (c) => {
   });
   if (lotErr) return c.json({ error: 'load_failed', reason: lotErr.message }, 500);
   const lots = lotRows ?? [];
+  const originCo = activeCompanyId(c);
+  const origins = originCo == null ? new Map<string, LotOrigin>() : await loadLotOrigins(sb, originCo, lots.map((l) => ({
+    id: l.id, item_code: l.item_code, variant_key: l.variant_key, batch_no: l.batch_no,
+    source_doc_type: l.source_doc_type, source_doc_id: null, source_doc_no: l.source_doc_no,
+  })));
+  const originOf = (l: { id: string; source_doc_type: string | null; source_doc_no: string | null }) => {
+    const o = origins.get(l.id);
+    return { type: o?.docType ?? l.source_doc_type, no: o?.docNo ?? l.source_doc_no, via: o?.via ?? [], batchIsPo: o?.batchIsPo, docLineRef: o?.docLineRef };
+  };
 
   const grnNos = [...new Set(
     lots
-      .filter((l) => (l.source_doc_type ?? '').toUpperCase() === 'GRN')
-      .map((l) => l.source_doc_no)
+      .flatMap((l) => {
+        const o = originOf(l);
+        return [(o.type ?? '').toUpperCase() === 'GRN' ? o.no : null, /(?:^|-)GRN-/i.test(l.batch_no ?? '') ? (l.batch_no ?? '').trim() : null];
+      })
       .filter((n): n is string => !!n),
   )];
   const grnToPoNo = new Map<string, string>();
@@ -1226,14 +1243,20 @@ inventory.get('/reservations', async (c) => {
     });
   }
 
-  type Claim = { docNo: string; soCreatedAt: string | null; qtyReady: number; deliveryDate: string | null; viaBatch: boolean };
+  type Claim = { docNo: string; soCreatedAt: string | null; qtyReady: number; deliveryDate: string | null; viaBatch: boolean } & BindingKind;
   const byBatch = new Map<string, Claim[]>();
   const byBucket = new Map<string, Claim[]>();
+  // Owner 2026-12-02: each claim says whether it is a hard ('po') or soft ('stock') binding.
+  const bindingByLine = await soLineBindingKinds(sb, activeCompanyId(c) ?? null,
+    readyRows.map((r) => ({ id: r.id, item_group: r.item_group, item_code: r.item_code, stock_status: 'READY', allocated_batch_no: r.allocated_batch_no ?? null })));
   for (const r of readyRows) {
     const so = Array.isArray(r.so) ? r.so[0] : r.so;
     const deliveryDate = so ? effectiveSoDelivery(so) : null;
     const bn = r.allocated_batch_no ?? null;
-    const claim: Claim = { docNo: r.doc_no, soCreatedAt: so?.created_at ?? null, qtyReady: Number(r.stock_qty_ready ?? 0), deliveryDate, viaBatch: Boolean(bn) };
+    const claim: Claim = {
+      docNo: r.doc_no, soCreatedAt: so?.created_at ?? null, qtyReady: Number(r.stock_qty_ready ?? 0), deliveryDate, viaBatch: Boolean(bn),
+      ...(bindingByLine.get(r.id) ?? { binding_kind: null, binding_ref: null }),
+    };
     if (bn) {
       const k = `${bn}|${r.item_code}`;
       (byBatch.get(k) ?? byBatch.set(k, []).get(k)!).push(claim);
@@ -1314,6 +1337,47 @@ inventory.get('/reservations', async (c) => {
     console.error('[inventory] reservations MRP assignment failed (degraded to all-free):', e instanceof Error ? e.message : e);
   }
 
+  /* DEAD STOCK IS ONE DEFINITION (owner ruling B2, 2026-12-01): Procurement Overview's —
+     every location, open orders filled from the warehouse first, then others,
+     service, display; what no order takes is dead, wherever it stands
+     (fillStockAgainstDemand). Matched over EVERY open lot of these codes, so a
+     ?warehouseId view flags the same units the unfiltered one does. The MRP
+     split above (assigned_qty / free_qty) is a different question — "not
+     promised by MRP" — and is kept under those names. */
+  const deadByLotId = new Map<string, number>();
+  {
+    const codes = new Set(lots.map((l) => l.item_code));
+    let fillLots: Array<{ id: string; item_code: string; variant_key: string | null; warehouse_id: string; qty_remaining: number | null; received_at: string | null }> = lots;
+    if (warehouseId && codes.size > 0) {
+      const { data: all, error: allErr } = await chunkIn<typeof fillLots[number]>([...codes], (batch, from, to) => pgrestIn(scopeToCompany(sb
+        .from('v_inventory_lots_open')
+        .select('id, item_code, variant_key, warehouse_id, qty_remaining, received_at')
+        .gt('qty_remaining', 0), c), 'item_code', batch).order('id').range(from, to));
+      if (allErr) return c.json({ error: 'load_failed', reason: `dead-stock lots: ${allErr.message}` }, 500);
+      fillLots = all;
+    }
+    const od = await loadOpenDemand(sb, activeCompanyId(c) ?? null, (q) => scopeToCompany(q, c), (code) => codes.has(code));
+    if (!od.ok) return c.json({ error: 'load_failed', reason: `${od.what}: ${od.error.message}` }, 500);
+    const nowMs = Date.now();
+    const rows = fillLots.map((l) => ({
+      id: l.id, itemCode: l.item_code, variantKey: l.variant_key ?? '', qty: Number(l.qty_remaining ?? 0),
+      kind: locationKindOf((whMap.get(l.warehouse_id) as { type?: string | null } | undefined)?.type ?? null),
+      receivedMs: l.received_at ? Date.parse(String(l.received_at)) : NaN,
+    }));
+    for (const [r, f] of fillStockAgainstDemand(rows, od.demand, (x) => (Number.isFinite(x.receivedMs) ? Math.round((nowMs - x.receivedMs) / 86400000) : null))) {
+      deadByLotId.set(r.id, f.dead);
+    }
+  }
+
+  const lotRacks = itemCode ? await loadLotRacks(sb, lots) : new Map<string, { racks: string[]; guess: boolean }>();
+  let draftDos = new Map<string, string[]>();
+  if (itemCode) {
+    try {
+      draftDos = await loadDraftDosBySo(sb, (q) => scopeToCompany(q, c), itemCode, [...assignedByLotId.values()].flatMap((a) => a.claims.map((cl) => cl.doc_no)));
+    } catch (e) {
+      return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
+    }
+  }
   const reservations = lots.map((l) => {
     const vk = l.variant_key ?? '';
     const bucketClaims = byBucket.get(`${l.warehouse_id}|${l.item_code}|${vk}`) ?? [];
@@ -1329,7 +1393,7 @@ inventory.get('/reservations', async (c) => {
     const reservedBy = [...byDoc.values()].sort((a, b) => (a.soCreatedAt ?? '').localeCompare(b.soCreatedAt ?? ''));
     const reservedSince = reservedBy.length > 0 ? reservedBy[0].soCreatedAt : null;
     const w = whMap.get(l.warehouse_id);
-    const isConsignment = isConsignmentLotSource(l.source_doc_type, l.source_doc_no);
+    const isConsignment = isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no);
     const qtyRemaining = Number(l.qty_remaining ?? 0);
     const mrpAsg = assignedByLotId.get(l.id);
     const assignedQty = mrpAsg?.assigned ?? 0;
@@ -1349,28 +1413,30 @@ inventory.get('/reservations', async (c) => {
       received_at: l.received_at,
       source_doc_type: l.source_doc_type ?? null,
       source_doc_no: l.source_doc_no ?? null,
-      source_po_no: (l.source_doc_type ?? '').toUpperCase() === 'GRN' && l.source_doc_no
-        ? (grnToPoNo.get(l.source_doc_no) ?? null)
-        : null,
+      ...((shown) => ({ source_po_no: shown.poNo, origin_doc_type: shown.type, origin_doc_no: shown.no, origin_via: shown.via, origin_label: shown.label }))(
+        presentLotOrigin(originOf(l), l.batch_no, grnToPoNo)),
       is_consignment: isConsignment,
       status: reservedBy.length > 0 || assignedQty > 0 ? 'RESERVED' : 'FREE',
       reserved_by: reservedBy.map((x) => ({
         doc_no: x.docNo, so_created_at: x.soCreatedAt, qty_ready: x.qtyReady, delivery_date: x.deliveryDate,
+        binding_kind: x.binding_kind, binding_ref: x.binding_ref,
       })),
       reserved_since: reservedSince,
-      // ── MRP-derived assigned-vs-free split (owner 2026-07-25, dead-stock view).
+      // ── MRP-derived assigned-vs-free split (owner 2026-07-25): "not promised by MRP".
       //    assigned_qty + free_qty == qty_remaining. mrp_assigned_to names the
       //    SO(s) this lot's assigned units belong to (FIFO-spread from the
       //    bucket's MRP allocation). category / make_to_order drive the
-      //    dead-stock emphasis. is_dead_stock: this lot carries FREE (un-assigned)
-      //    OWNED units outside a non-selling warehouse — consignment is
-      //    held-not-owned, and showroom / service stock is doing its job.
+      //    dead-stock emphasis. is_dead_stock / dead_qty: Procurement
+      //    Overview's definition, above.
       category,
       make_to_order: isMakeToOrderCategory(category),
       assigned_qty: assignedQty,
       free_qty: freeQty,
-      mrp_assigned_to: mrpAsg?.claims ?? [],
-      is_dead_stock: isDeadStockLot(isConsignment, freeQty, w?.type ?? null),
+      mrp_assigned_to: (mrpAsg?.claims ?? []).map((cl) => ({ ...cl, draft_do_nos: draftDos.get(cl.doc_no) ?? [] })),
+      racks: lotRacks.get(l.id)?.racks ?? [],
+      rack_guess: lotRacks.get(l.id)?.guess ?? false,
+      dead_qty: deadByLotId.get(l.id) ?? 0,
+      is_dead_stock: (deadByLotId.get(l.id) ?? 0) > 0,
     };
   });
 

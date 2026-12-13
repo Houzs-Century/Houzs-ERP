@@ -134,7 +134,10 @@ describe('AP invoice attachments — the supplier bill lives with the AP invoice
   test('a mime outside image/pdf refuses; a cancelled bill takes no more evidence; a bill outside the company is not found', async () => {
     const tables: Record<string, Row[]> = { ap_invoices: [INVOICE(), INVOICE({ id: 'api-other', company_id: 2 })], acc_ap_invoice_files: [] };
     const { app } = harness(tables);
-    expect((await upload(app, 'x.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')).status).toBe(400);
+    /* Only the voucher keeps Excel / Word (takesOffice): the AP invoice still refuses them. */
+    const word = await upload(app, 'x.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    expect(word.status).toBe(400);
+    expect((await word.json() as { message: string }).message).toContain('is not an image or a PDF.');
     expect((await upload(app, 'a.jpg', 'image/jpeg', 'api-other')).status).toBe(404);
 
     tables.ap_invoices[0]!.status = 'CANCELLED';

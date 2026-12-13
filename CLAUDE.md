@@ -12,7 +12,7 @@ Loaded into every session, so it stays short. Adding a rule means removing or me
 - One requirement = one branch = one PR. Fix-ups go into the same PR before merge, not into follow-up PRs.
 - Read only what you need: grep, then read the line range. Never open a 5,000+ line file whole (`frontend/src/pages/Projects.tsx`, `backend/src/scm/routes/mfg-sales-orders.ts`).
 - Before changing a module, skim `docs/modules/<module>.md` (short, current rules only). Map of the repo: `docs/CODEBASE-MAP.md`.
-- Update a behind branch with `git merge origin/main` locally, never GitHub's "Update branch".
+- Start a new branch from freshly-fetched `origin/main` (`git fetch; git switch -c <name> origin/main`), never from local `main` or the current branch. Update a behind branch with `git merge origin/main` locally, never GitHub's "Update branch".
 - Merge conflict in `CLAUDE.md` or `docs/**`: take main's version, then re-add at most one line if your change moved a rule.
 - `gh pr view --json statusCheckRollup` can be stale: trust `mergeStateStatus` and the newest `gh run list` entry.
 

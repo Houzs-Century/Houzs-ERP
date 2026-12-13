@@ -29,7 +29,8 @@ import {
   type CancelRequestRow,
 } from './document-cancel-queries';
 import { AMENDMENT_APPROVER_LABEL, AMENDMENT_APPROVER_TONE, soAmendmentApprover } from './amendment-approver';
-import { customerRefOf } from '../../../../../shared/src/lib/customer-ref';
+import { isPairHeld, pairWaitingText } from './amendment-date-pair';
+import { salesOrderRefOf } from '../../../../../shared/src/lib/customer-ref';
 import { amendmentBucketOf, compareAmendmentsForList, simplifiedAmendmentPill, type AmendmentBucket } from '../../../../../shared/src/vendor/scm/lib/status-pill';
 
 export type AmendmentQueueKind = 'AMENDMENT' | 'CANCEL';
@@ -106,7 +107,7 @@ export const amendmentQueueRowOf = (a: AmendmentRow, reference: string): Amendme
   reason: (a.reason ?? '').trim(),
   approvalRemarks: '',
   bucket: amendmentBucketOf(a.status),
-  statusLabel: simplifiedAmendmentPill(a.status).label,
+  statusLabel: isPairHeld(a) ? pairWaitingText(a.lane) : simplifiedAmendmentPill(a.status).label,
   createdAt: a.created_at ?? null,
   amendment: a,
   cancel: null,
@@ -115,7 +116,7 @@ export const amendmentQueueRowOf = (a: AmendmentRow, reference: string): Amendme
 /** The customer reference of the order behind a cancellation request (the
  *  server sends the raw pair for SO rows and for a DO's order). */
 export const cancelRequestReferenceOf = (r: Pick<CancelRequestRow, 'doc_ref' | 'doc_customer_so_no'>): string =>
-  customerRefOf({ ref: r.doc_ref ?? null, customer_so_no: r.doc_customer_so_no ?? null });
+  salesOrderRefOf({ ref: r.doc_ref ?? null, customer_so_no: r.doc_customer_so_no ?? null });
 
 export const cancelQueueRowOf = (r: CancelRequestRow): AmendmentQueueRow => ({
   key: `cancel:${r.id}`,

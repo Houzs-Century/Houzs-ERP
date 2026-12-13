@@ -4,7 +4,7 @@ import { fakeSb, type Row } from './fake-postgrest';
 import { boardDeliverableByDoc } from './board-deliverable';
 import { planningPoNosByDoc } from './planning-po-nos';
 import { chunkIn } from './paginate-all';
-import { BOARD_DATA_SQL, BOARD_HEAD_SQL, chunkRank, foldDeliverable, foldPoNos } from './delivery-board-sql';
+import { BOARD_DATA_SQL, BOARD_HEAD_SQL, chunkRank, foldDeliverable, foldPoNos, fromArrays } from './delivery-board-sql';
 import { diffBoardRows, parseBoardSource } from './delivery-board-source';
 
 const items: Row[] = [
@@ -152,5 +152,20 @@ describe('parseBoardSource', () => {
     expect(parseBoardSource('sqll')).toBe('rest');
     expect(parseBoardSource(' Shadow ')).toBe('shadow');
     expect(parseBoardSource('sql')).toBe('sql');
+  });
+});
+
+describe('positional rows (pooler egress, 3 Dec)', () => {
+  it('fromArrays rebuilds every key, nulls included', () => {
+    expect(fromArrays(['id', 'qty', 'branding'], [['a1', 3, null], ['b1', 0, 'X']])).toEqual([
+      { id: 'a1', qty: 3, branding: null }, { id: 'b1', qty: 0, branding: 'X' },
+    ]);
+  });
+  it('no wide row set sends its key names', () => {
+    expect(BOARD_HEAD_SQL).not.toMatch(/row_to_json|json_build_object/);
+    expect(BOARD_DATA_SQL).not.toMatch(/json_build_object|to_jsonb/);
+    const arrays = BOARD_HEAD_SQL.match(/json_build_array\(([^)]*)\)/g)!.map((a) => a.split(',').length);
+    expect(arrays).toHaveLength(2);
+    expect(arrays[0]).toBe(arrays[1]);
   });
 });

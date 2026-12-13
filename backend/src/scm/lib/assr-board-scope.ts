@@ -93,6 +93,17 @@ export function assrConfirmDateSql(jobKind: keyof typeof ASSR_CONFIRMED_COL): st
             WHERE id = ? AND archived_at IS NULL`;
 }
 
+/** The crew completed a leg on its trip (POD): stamp that leg's actual date, the
+ *  same column the board's Delivered mark writes, so Delivery Planning shows the
+ *  leg Delivered and the case shows the date (owner 2026-12-07). A date already
+ *  there is kept. The pickup leg also sets Pickup status to Completed. */
+export function assrLegDoneSql(jobKind: keyof typeof ASSR_ACTUAL_COL): string {
+  const col = ASSR_ACTUAL_COL[jobKind];
+  const pickupStatus = jobKind === 'customer_pickup' ? `, pickup_status = 'completed'` : '';
+  return `UPDATE assr_cases SET ${col} = COALESCE(${col}, ?), ${ASSR_CANCELLED_COL[jobKind]} = NULL${pickupStatus}, updated_at = datetime('now')
+            WHERE id = ? AND archived_at IS NULL`;
+}
+
 /** The Time Slot a Service Case keeps per leg (HC-0194), typed on the board. */
 export const ASSR_LEG_TIME_COL = {
   customer_pickup: 'pickup_time_range', inspection: 'inspection_time_range', delivery: 'delivery_time_range',
@@ -136,14 +147,43 @@ function legUpcoming(effectiveDate: string | null | undefined, actualAt: string 
   return !actualAt && today !== '' && effectiveDate != null && effectiveDate.slice(0, 10) >= today;
 }
 
-/** A case is done when it carries a closed / archived stamp, a terminal stage,
- *  or (cases from before the stamp existed) the status "Closed". Only the stamps
- *  were read until 2026-10-26, so 56 old Closed cases showed as pending jobs. */
+/** A case is done when it is archived, at a terminal stage, or (cases from before
+ *  the stamp existed) has the status "Closed". Only the stamps were read until
+ *  2026-10-26, so 56 old Closed cases showed as pending jobs. The closed_at stamp
+ *  alone counts only for a case with no stage: a case sent back from Completed to a
+ *  working stage kept its stamp and its live delivery leg showed Delivered
+ *  (ASSR/2611-057, owner 2026-12-07). */
 export function assrCaseClosed(a: { closed_at: string | null; archived_at: string | null; stage: string | null; status: string | null }): boolean {
-  return Boolean(a.closed_at) || Boolean(a.archived_at)
+  return (Boolean(a.closed_at) && !a.stage) || Boolean(a.archived_at)
     || (ASSR_TERMINAL_STAGES as readonly string[]).includes(a.stage ?? '')
     || String(a.status ?? '').trim().toLowerCase() === 'closed';
 }
+
+/** One row of the board's Service-Case column union (assrBoardUnionSql). Shared so
+ *  the extra-trips path can synthesize the same shape and reuse the one row builder
+ *  in delivery-planning.ts. `company_code` / `do_numbers` are filled by the row
+ *  builder (codeMap + attachDeliveryOrders), not the SQL. */
+export type AssrBoardUnionRow = {
+  id: number | null; assr_no: string | null; company_id: number | null; doc_no: string | null; status: string | null; stage: string | null;
+  customer_name: string | null; phone: string | null; location: string | null;
+  customer_pickup_at: string | null; inspection_visit_at: string | null;
+  inspection_by: string | null; do_date: string | null;
+  delivery_by: string | null; pickup_by: string | null; pickup_pic: string | null; actual_pickup_at: string | null;
+  actual_inspection_at: string | null; actual_delivery_at: string | null;
+  pickup_cancelled_at: string | null; inspection_cancelled_at: string | null; delivery_cancelled_at: string | null;
+  sched_pickup_date: string | null; sched_inspection_date: string | null; sched_delivery_date: string | null;
+  pickup_time_range: string | null; inspection_time_range: string | null; delivery_time_range: string | null;
+  pickup_remark: string | null; inspection_remark: string | null; delivery_remark: string | null;
+  pickup_amend_reason: string | null; inspection_amend_reason: string | null; delivery_amend_reason: string | null;
+  closed_at: string | null; archived_at: string | null;
+  delivery_message_status: string | null; pickup_message_status: string | null; inspection_message_status: string | null;
+  addr1: string | null; addr2: string | null; addr3: string | null; addr4: string | null;
+  case_postcode: string | null; case_city: string | null; case_state: string | null;
+  so_state: string | null; so_postcode: string | null; so_country: string | null;
+  so_ref_src: string | null; so_custso_src: string | null;
+  ref_no: string | null; delivery_order: string | null;
+  company_code?: string | null; do_numbers?: string | null;
+};
 
 export type AssrBoardCase = {
   stage: string | null;
@@ -159,8 +199,10 @@ export type AssrBoardLeg = {
 
 /** A Service Case's fleet legs on Delivery Planning (owner 2026-10-26):
  *  - only OWN-TEAM legs (Own team pickup / Own team delivery / own inspection);
- *    a supplier leg never reaches the board. A blank choice counts as own only
- *    when a date was already keyed (cases older than the choice).
+ *    a supplier leg never reaches the board. A blank (not-yet-chosen) method
+ *    counts as own when a date was keyed; delivery also counts a blank method as
+ *    own once the case is AT the delivery stage (owner 2026-12-09), so a
+ *    method-less, date-less case is never lost.
  *  - Service's date is a REQUEST -> Pending Schedule; Logistics confirms a date
  *    -> Pending Delivery, and that date shows back on the case.
  *  - a leg the case has moved past (picked up, inspected, case closed) is done:
@@ -188,13 +230,32 @@ export function assrBoardLegs(a: AssrBoardCase, caseClosed: boolean, today = '')
     add('inspection', a.inspection_visit_at, a.sched_inspection_date, caseClosed || Boolean(a.actual_inspection_at) || (PAST_INSPECTION.has(a.stage ?? '') && !inspUpcoming), Boolean(a.inspection_cancelled_at));
   }
   const deliveryDated = Boolean(a.do_date || a.sched_delivery_date);
-  const deliveryOwn = a.delivery_by === 'own' || (a.delivery_by == null && deliveryDated);
+  // A case AT the delivery stage with no method chosen yet (delivery_by null) is
+  // treated as own-or-unchosen so it still surfaces; a method-less, date-less case
+  // used to drop off the board entirely (owner 2026-12-09: ~6 of 43 delivery cases
+  // invisible). An explicit supplier choice still stays off.
+  const deliveryOwn = a.delivery_by === 'own' || (a.delivery_by == null && (deliveryDated || a.stage === 'pending_delivery_service'));
   if (deliveryOwn && (deliveryDated || a.stage === 'pending_delivery_service')) {
     // Delivered once the case closes OR Logistics marked it Delivered on the board
     // (actual_delivery_at); a board mark does NOT close the case (owner 2026-11-05).
     add('delivery', a.do_date, a.sched_delivery_date, caseClosed || Boolean(a.actual_delivery_at), Boolean(a.delivery_cancelled_at));
   }
   return legs;
+}
+
+/** The board state a Service-Case leg shows. A leg that is not yet done but whose
+ *  scheduled date has already passed is OVERDUE (red), the same signal a Sales
+ *  Order gets — ASSR legs never turned red before, so a delivery/pickup/inspection
+ *  whose confirmed (else requested) date came and went sat silently in Pending
+ *  Delivery and no one could tell it was late (owner 2026-12-08: 22 of 43 delivery
+ *  cases stuck this way, invisible against the 「安排了，没有了」 the board showed).
+ *  `daysLeft` is daysBetween(today, confirmed ?? requested) as the row builder
+ *  computes it: a negative value means the date has passed. A leg with no date
+ *  (daysLeft null) keeps its PENDING_SCHEDULE / Pending-Delivery state — that is a
+ *  "needs a date" leg, surfaced by the Pending Schedule count, not an overdue one. */
+export function assrLegBoardState(leg: AssrBoardLeg, daysLeft: number | null): AssrBoardLeg['state'] | 'OVERDUE' {
+  if (leg.state !== 'DELIVERED' && daysLeft != null && daysLeft < 0) return 'OVERDUE';
+  return leg.state;
 }
 
 export function assrBoardUnionSql(c: CompanyScopeCtx, recentClosedSince: string): string {
@@ -322,4 +383,26 @@ export function assrLegOpen(
     return !(PAST_INSPECTION.has(stage) && !(ASSR_TERMINAL_STAGES as readonly string[]).includes(stage));
   }
   return !assrCaseClosed({ closed_at: a.closed_at, archived_at: null, stage, status: a.status });
+}
+
+/** A done pickup leg (actual pickup date set, e.g. typed on the case) that never
+ *  got a driver still takes a lorry / driver / helper from the board, so the crew
+ *  can be recorded after the fact. Dates stay locked; once a driver is on the
+ *  leg's run the leg locks again (owner 2026-12-09, option A). */
+export function assrPickupCrewBackfill(
+  a: { actual_pickup_at: string | null },
+  jobKind: AssrBoardLeg['jobKind'],
+  crewOrLorryOnly: boolean,
+  legHasDriver: boolean,
+): boolean {
+  return jobKind === 'customer_pickup' && Boolean(a.actual_pickup_at) && crewOrLorryOnly && !legHasDriver;
+}
+
+/** Status and clock-out of a run a backfill opens for a done pickup: completed on
+ *  the actual pickup day (a bare date reads as Malaysia midnight). Any other new
+ *  run starts PLANNED. An existing run's status is never touched (owner 2026-12-09). */
+export function newAssrRunStatus(backfillDoneAt: string | null): { status: 'PLANNED' | 'COMPLETED'; clock_out_at: string | null } {
+  const at = (backfillDoneAt ?? '').trim();
+  if (!at) return { status: 'PLANNED', clock_out_at: null };
+  return { status: 'COMPLETED', clock_out_at: /^\d{4}-\d{2}-\d{2}$/.test(at) ? `${at}T00:00:00+08:00` : at };
 }

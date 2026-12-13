@@ -31,7 +31,7 @@ const group = (variants: MrpSku[]): ModelGroup => ({
 
 const options = (overrides: Partial<MrpTreeOptions>): MrpTreeOptions => ({
   selected: new Set(), onToggleLine: () => undefined, onSetLinesSelected: () => undefined,
-  lineSupplier: {}, onLineSupplierChange: () => undefined,
+  lineSupplier: {}, onLineSupplierChange: () => undefined, lineAdvice: () => null,
   shape: 'sofa', expandedVariants: new Set(), onToggleVariant: () => undefined,
   isEveryVariantOpen: false, accessoryRiders: [], poMode: 'combined',
   ...overrides,
@@ -51,7 +51,7 @@ describe('buildMrpChildRows — the lines under an MRP row, in its columns', () 
 
     expect(rows).toHaveLength(2);
     expect(filledKeys(rows[0]?.cells ?? {})).toEqual(
-      ['deliveryDate', 'description', 'processingDate', 'qtyNeeded', 'select', 'shortage', 'supplier'],
+      ['deliveryDate', 'description', 'processingDate', 'qtyNeeded', 'select', 'shortage', 'soDate', 'supplier'],
     );
   });
 
@@ -68,6 +68,28 @@ describe('buildMrpChildRows — the lines under an MRP row, in its columns', () 
       expect.arrayContaining(['soNo', 'customer', 'soDate']),
     ]);
     expect(rows[0]?.cells.state).toBeNull();
+  });
+
+  test('every order line shows its own SO date, even when all lines share it (owner 2026-12-10)', () => {
+    const same = group([sku('BF-QUEEN', [line({ soItemId: 'a' }), line({ soItemId: 'b', soDocNo: 'HC-SO-007200' })])]);
+    const rows = buildMrpChildRows(same, options({ shape: 'model' }));
+    expect(rows.map((row) => row.cells.soDate)).toEqual(['2025/07/09', '2025/07/09']);
+  });
+
+  test('a customised line shows its remark in Description, in every category shape', () => {
+    for (const shape of ['sofa', 'model', 'bedframe'] as const) {
+      const chairs = group([sku('DINING CHAIR', [
+        line({ soItemId: 'a', remark: '7010 DC-LS' }),
+        line({ soItemId: 'b', soDocNo: 'HC-SO-007200' }),
+      ])]);
+      const rows = buildMrpChildRows(chairs, options({ shape }));
+      const text = (i: number) => {
+        const node = rows[i]?.cells.description as { props?: { children?: unknown } } | null | undefined;
+        return JSON.stringify(node ?? null);
+      };
+      expect(text(0)).toContain('7010 DC-LS');
+      expect(text(1)).not.toContain('7010 DC-LS');
+    }
   });
 
   test('a multi-variant model lists variant rows, and an open variant its lines beneath it', () => {

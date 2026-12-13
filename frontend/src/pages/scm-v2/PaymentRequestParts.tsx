@@ -191,6 +191,7 @@ export function RequestFilesCard({ request, canWrite }: { request: PaymentReques
       emptyNote={isRefundRequest(request) ? 'No file — a refund request needs none.' : 'No bill attached yet — attach the invoice or quotation Finance should pay.'}
       removeBody="The file leaves this request."
       attachAriaLabel="Attach the bill"
+      takesOffice={false}
       uploading={upload.isPending}
       removing={remove.isPending}
       onUpload={(file) => upload.mutateAsync({ id: request.id, file })}

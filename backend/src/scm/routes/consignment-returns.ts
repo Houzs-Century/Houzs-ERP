@@ -1,12 +1,18 @@
 
+import { applyListConditions, readListConditions } from '../lib/list-column-conditions';
+import { CR_CONDITION_TARGETS } from '../lib/consignment-list-conditions';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { normalizePhone } from '../shared/phone';
 import { buildVariantSummary } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
+import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS } from '../lib/consignment-audit';
 import type { Env, Variables } from '../env';
 import { defaultWarehouseId, writeMovements, resolveWarehouseLotBatches, resolveWarehouseLotCosts } from '../lib/inventory-movements';
+import { withReversalRefs } from '../lib/reversal-pairing';
+import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { nameTheShipOutsReturned } from '../lib/consignment-return-reversal';
+import { loanWarehouseId, loanUnitsShort, notesUsedLoan, returnNoteIds, syncLoanLeg } from '../lib/loan-warehouse';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { computeVariantKey, type VariantAttrs } from '../shared';
@@ -29,6 +35,7 @@ import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-
 
 export const consignmentReturns = new Hono<{ Bindings: Env; Variables: Variables }>();
 consignmentReturns.use('*', supabaseAuth);
+consignmentReturns.use('*', consignmentAudit(CONSIGNMENT_AUDIT_SPECS.CONSIGNMENT_RETURN));
 
 const HEADER =
   'id, return_number, do_doc_no, consignment_do_id, ' +
@@ -194,6 +201,19 @@ async function resyncReturnInventory(sb: any, returnId: string, performedBy: str
   const status = ((header as { status: string | null }).status ?? '').toUpperCase();
   const returnNo = (header as { return_number: string }).return_number ?? returnId;
   const cancelled = status === 'CANCELLED';
+  const returnCompanyId = (header as { company_id?: number | null }).company_id ?? null;
+  const loan = await loanWarehouseId(sb, returnCompanyId);
+  if (!loan.ok) return [loan.reason];
+  let loanWh = loan.id;
+  let noteIds: string[] = [];
+  if (loanWh) {
+    const notes = await returnNoteIds(sb, returnId, (header as { consignment_do_id?: string | null }).consignment_do_id ?? null);
+    if (!notes.ok) return [notes.reason];
+    noteIds = notes.ids;
+    const used = await notesUsedLoan(sb, { loanWh, noteIds, companyId: returnCompanyId });
+    if (!used.ok) return [used.reason];
+    if (!used.used) loanWh = null;
+  }
 
   type Bucket = { warehouse_id: string; item_code: string; variant_key: string; product_name: string | null; qty: number; unit_cost_sen: number; batch_no: string | null };
   const targetByBucket = new Map<string, Bucket>();
@@ -218,7 +238,7 @@ async function resyncReturnInventory(sb: any, returnId: string, performedBy: str
       const qty = Number(it.qty_returned ?? 0);
       if (qty <= 0) continue;
       const wh = lineWh.get(it.id) ?? null;
-      if (!wh) continue;
+      if (!wh || wh === loanWh) continue;
       const vk = keyOf({ item_code: it.item_code, item_group: it.item_group ?? null, variants: it.variants ?? null, warehouse_id: lineWh.get(it.id) ?? null });
       const batch = batchByWh.get(wh)?.get(`${it.item_code}::${vk}`) ?? null;
       const lineCost = Number(it.unit_cost_sen ?? 0);
@@ -236,7 +256,13 @@ async function resyncReturnInventory(sb: any, returnId: string, performedBy: str
     .in('source_doc_type', ['CS_DR', 'STOCK_TRANSFER']);
   type Agg = { in_qty: number; out_qty: number; in_total_cost: number; product_name: string | null };
   const aggByBucket = new Map<string, Agg>();
+  const loanTakenNow = new Map<string, number>();
   for (const m of (movs ?? []) as Array<{ movement_type: string; warehouse_id: string; item_code: string; variant_key: string | null; batch_no?: string | null; qty: number; total_cost_sen: number | null; product_name: string | null }>) {
+    if (loan.id && m.warehouse_id === loan.id) {
+      const lk = `${m.item_code}::${m.variant_key ?? ''}`;
+      loanTakenNow.set(lk, (loanTakenNow.get(lk) ?? 0) + (m.movement_type === 'OUT' ? 1 : m.movement_type === 'IN' ? -1 : 0) * Number(m.qty ?? 0));
+      continue;
+    }
     const k = `${m.warehouse_id}::${m.item_code}::${m.variant_key ?? ''}::${m.batch_no ?? ''}`;
     let a = aggByBucket.get(k);
     if (!a) { a = { in_qty: 0, out_qty: 0, in_total_cost: 0, product_name: m.product_name }; aggByBucket.set(k, a); }
@@ -283,15 +309,35 @@ async function resyncReturnInventory(sb: any, returnId: string, performedBy: str
     }
   }
 
-  if (writes.length === 0) return [];
-  await nameTheShipOutsReturned(sb, writes, returnId, (header as { consignment_do_id?: string | null }).consignment_do_id ?? null);
-  const res = await writeMovements(sb, writes, (header as { company_id?: number | null }).company_id ?? null);
-  if (res.ok) await reconcileUncostedAfterIn(sb, writes, performedBy);
+  if (loanWh) {
+    const loanTarget = new Map<string, number>();
+    for (const t of targetByBucket.values()) {
+      const lk = `${t.item_code}::${t.variant_key}`;
+      loanTarget.set(lk, (loanTarget.get(lk) ?? 0) + t.qty);
+    }
+    const need = new Map<string, number>();
+    for (const [lk, n] of loanTarget) if (n - (loanTakenNow.get(lk) ?? 0) > 0) need.set(lk, n - (loanTakenNow.get(lk) ?? 0));
+    const short = await loanUnitsShort(sb, { loanWh, noteIds, companyId: returnCompanyId, need });
+    if (short) return [short];
+  }
+  const resyncCompanyId = returnCompanyId;
+  let res: { ok: boolean; reason?: string } = { ok: true };
+  if (writes.length > 0) {
+    await nameTheShipOutsReturned(sb, writes, returnId, (header as { consignment_do_id?: string | null }).consignment_do_id ?? null);
+    const paired = await withReversalRefs(sb, writes, { sourceDocTypes: ['CS_DR', 'STOCK_TRANSFER'], docId: returnId, companyId: resyncCompanyId });
+    if (!paired.ok) return [paired.reason];
+    res = await writeMovements(sb, paired.rows, resyncCompanyId);
+    if (res.ok) await reconcileUncostedAfterIn(sb, paired.rows, performedBy);
+  }
+  const loanLeg = res.ok && loan.id && (loanWh || loanTakenNow.size > 0)
+    ? await syncLoanLeg(sb, { mode: 'return', docId: returnId, docNo: returnNo, cancelled, companyId: returnCompanyId, loanWh: loan.id, performedBy, docTypes: ['CS_DR', 'STOCK_TRANSFER'], noteIds })
+    : { errors: [], wrote: 0 };
+  if (writes.length === 0 && loanLeg.wrote === 0) return loanLeg.errors;
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
     await recomputeAllocationAfterSave(sb, 'consignment-return');
   } catch { }
-  return res.ok ? [] : [res.reason ?? 'consignment return inventory resync failed'];
+  return res.ok ? loanLeg.errors : [res.reason ?? 'consignment return inventory resync failed'];
 }
 
 function buildItemRow(
@@ -361,8 +407,10 @@ consignmentReturns.get('/', async (c) => {
   if (sortCol !== 'id') q = q.order('id', { ascending: true });
   if (status) q = q.eq('status', status);
   const qText = c.req.query('q');
+  const conds = readListConditions(c.req.query('cols'), CR_CONDITION_TARGETS);
   if (qText) { const s = escapeForOr(qText); if (s) q = q.or(`return_number.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
   q = scopeToCompany(q, c);
+  q = applyListConditions(q, conds);
   q = q.range(page * pageSize, page * pageSize + pageSize - 1);
   const { data, error, count } = await q;
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -372,6 +420,7 @@ consignmentReturns.get('/', async (c) => {
     if (status) mq = mq.eq('status', status);
     if (qText) { const s = escapeForOr(qText); if (s) mq = mq.or(`return_number.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
     mq = scopeToCompany(mq, c);
+    mq = applyListConditions(mq, conds);
     return mq.range(mfrom, mto);
   });
   if (moneyRes.error) return c.json({ error: 'load_failed', reason: moneyRes.error.message }, 500);
@@ -833,7 +882,7 @@ consignmentReturns.patch('/:id/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeToCompanyId(sb.from('consignment_delivery_return_items')
     .select('qty_returned, unit_price_sen, discount_sen, unit_cost_sen, item_code, item_group, description, uom, variants, notes, condition, consignment_do_item_id')
-    .eq('id', itemId), co.companyId).maybeSingle();
+    .eq('id', itemId).eq('consignment_delivery_return_id', id), co.companyId).maybeSingle();
   if (!prev) return c.json(NOT_THIS_COMPANY, 404);
 
   /* SKU wins on the EDIT half too — docs/bugs/0524. An edit that names a group,
@@ -896,7 +945,7 @@ consignmentReturns.patch('/:id/items/:itemId', async (c) => {
     if (repoint) return c.json(repoint, 409);
   }
 
-  const { error } = await scopeToCompanyId(sb.from('consignment_delivery_return_items').update(updates).eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('consignment_delivery_return_items').update(updates).eq('id', itemId).eq('consignment_delivery_return_id', id), co.companyId);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   await recomputeTotals(sb, id);
   let resyncErrs: string[] = [];
@@ -910,7 +959,7 @@ consignmentReturns.delete('/:id/items/:itemId', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   { const lock = await returnLineLock(sb, id); if (lock) return c.json(lock, 409); }
-  const { data: del, error } = await scopeToCompanyId(sb.from('consignment_delivery_return_items').delete().eq('id', itemId), co.companyId).select('id').maybeSingle();
+  const { data: del, error } = await scopeToCompanyId(sb.from('consignment_delivery_return_items').delete().eq('id', itemId).eq('consignment_delivery_return_id', id), co.companyId).select('id').maybeSingle();
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
   if (!del) return c.json(NOT_THIS_COMPANY, 404);
   await recomputeTotals(sb, id);
@@ -930,7 +979,7 @@ export const patchConsignmentReturnStatusHandler = async (c: any) => {
 
   const toStatus = String(body.status).trim().toUpperCase();
 
-  const { data: cur } = await scopeToCompanyId(sb.from('consignment_delivery_returns').select('status').eq('id', id), co.companyId).maybeSingle();
+  const { data: cur } = await scopeToCompanyId(sb.from('consignment_delivery_returns').select('status, return_number').eq('id', id), co.companyId).maybeSingle();
   if (!cur) return c.json(NOT_THIS_COMPANY, 404);
   const prevStatus = (cur as { status: string }).status;
   if (toStatus === 'CANCELLED' && prevStatus === 'CANCELLED') {
@@ -938,6 +987,10 @@ export const patchConsignmentReturnStatusHandler = async (c: any) => {
   }
   if (prevStatus === 'CANCELLED') {
     return c.json({ error: 'return_cancelled_final', message: 'A cancelled Consignment Return cannot be reactivated — create a new return.' }, 409);
+  }
+  if (toStatus === 'CANCELLED') {
+    const moved = await reverseWouldGoNegative(sb, { sourceDocTypes: ['CS_DR', 'STOCK_TRANSFER'], docId: id, docNo: (cur as { return_number?: string | null }).return_number ?? id, companyId: co.companyId });
+    if (moved) return c.json(moved.body, moved.status);
   }
 
   const now = new Date().toISOString();

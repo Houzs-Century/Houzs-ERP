@@ -1,6 +1,9 @@
 
+import { chainText, displayChains, type SourceChain } from "../../lib/sourceChain";
+import { SourceChainChips } from "../../components/SourceChainChips";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { conditionDateRange } from "../../components/dataTableConditionFilters";
+import { serverConditionCols } from "../../components/dataTableConditionFilters";
+import { funnelTicked } from "../../hooks/useServerColumnFunnels";
 import { statusFor, doCancellableStatus, doRevenueSen, type StatusTab } from "./do-list-status";
 import { deliveryOrderRowMenu } from "./row-menus";
 import { doCountsAsInvoiceable, doCountsAsDelivered } from "../../vendor/shared/do-shipped-states";
@@ -87,6 +90,7 @@ import { useHoldAction } from "./use-hold-action";
 import { StatusWithHold, rowIsHeld, type HoldFields } from "../../vendor/scm/components/HoldChip";
 import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
 import { todayMyt } from "../../vendor/scm/lib/dates";
+import { myStateLabel } from "../../vendor/scm/lib/canonical-state";
 
 
 type DoRow = HoldFields & {
@@ -112,6 +116,7 @@ type DoRow = HoldFields & {
   /** Shipped (at least partly) from a PO-less stock ADJUSTMENT lot — renders a
    *  "STOCK ADJ" chip so the cell is explained, never blank (owner 2026-08-01). */
   source_adj?: boolean;
+  source_chains?: SourceChain[];
   ref: string | null;
   signature_data?: string | null; pod_r2_key?: string | null;
   branding: string | null;
@@ -703,6 +708,7 @@ type DoDrillItem = {
   /* Shipped (at least partly) from a PO-less stock ADJUSTMENT lot — renders a
      "STOCK ADJ" chip so the cell is explained, never blank (owner 2026-08-01). */
   source_adj?: boolean;
+  source_chains?: SourceChain[];
   source_state?: 'locked' | 'worked_out' | null;
 };
 
@@ -722,6 +728,7 @@ function DoLinesExpansion({ doId }: { doId: string }) {
     amountSen: l.amount_sen ?? l.total_sen ?? (l.qty ?? 0) * (l.unit_price_sen ?? 0),
     sourcePos: l.source_pos ?? [],
     sourceAdj: l.source_adj ?? false,
+    sourceChains: l.source_chains ?? [],
     sourceState: l.source_state ?? null,
   }));
   return (
@@ -789,7 +796,7 @@ export function MfgDeliveryOrdersListV2() {
      pagination runs over the filtered set: Customer (debtor) Name + Currency.
      Debtor CODE (grid value prefers ac_debtor_code) and line-level / MRP funnels
      stay client-side on the loaded page. */
-  const [serverFunnels, setServerFunnels] = useState<{ debtorNames?: string[]; currencies?: string[]; from?: string; to?: string }>({});
+  const [serverFunnels, setServerFunnels] = useState<{ debtorNames?: string[]; currencies?: string[]; cols?: Record<string, string[]> }>({});
   const customersQ = useMfgCustomers();
   const customerNames = useMemo(
     () => [...new Set((customersQ.data?.customers ?? []).map((cst) => cst.name).filter((n): n is string => !!n))],
@@ -898,11 +905,7 @@ export function MfgDeliveryOrdersListV2() {
   const funnelSyncedRef = useRef(false);
   const serverFunnelSigRef = useRef("");
   const onColFiltersChange = (colFilters: Record<string, string[] | undefined>) => {
-    const pick = (key: string): string[] | undefined => {
-      const v = colFilters[key];
-      return v && v.length > 0 ? v : undefined;
-    };
-    const next = { debtorNames: pick("debtor_name"), currencies: pick("currency"), ...conditionDateRange(colFilters.do_date) };
+    const next = { debtorNames: funnelTicked(colFilters, "debtor_name"), currencies: funnelTicked(colFilters, "currency"), cols: serverConditionCols(colFilters, []) };
     const sig = JSON.stringify(next);
     if (sig === serverFunnelSigRef.current) return;
     serverFunnelSigRef.current = sig;
@@ -1121,11 +1124,21 @@ export function MfgDeliveryOrdersListV2() {
       // into an in-place "+N" toggle (owner 2026-08-01 scale ruling).
       key: "source_pos",
       label: "Source PO",
-      width: "168px",
+      width: "220px",
       disableSort: true,
-      getValue: (r) => (r.source_pos ?? []).join(", "),
+      getValue: (r) => (r.source_chains?.length
+        ? displayChains(r.source_pos ?? [], r.source_chains).map(chainText).join(", ")
+        : (r.source_pos ?? []).join(", ")),
       render: (r) => {
         const pos = r.source_pos ?? [];
+        if ((r.source_chains?.length ?? 0) > 0) {
+          return (
+            <span className="flex flex-col items-start gap-1" data-testid="do-list-source">
+              <SourceChainChips pos={pos} chains={r.source_chains} />
+              {r.source_adj && <StockAdjChip />}
+            </span>
+          );
+        }
         if (pos.length === 0 && !r.source_adj) return <span className="text-[12px] text-ink-muted">—</span>;
         const chips = [
           ...pos.map((po) => (
@@ -1397,9 +1410,9 @@ export function MfgDeliveryOrdersListV2() {
       width: "130px",
       defaultHidden: true,
       disableSort: true,
-      getValue: (r) => r.customer_state ?? "",
+      getValue: (r) => myStateLabel(r.customer_state),
       render: (r) => (
-        <span className="text-[12.5px] text-ink-secondary">{r.customer_state || "—"}</span>
+        <span className="text-[12.5px] text-ink-secondary">{myStateLabel(r.customer_state) || "—"}</span>
       ),
     },
     {
@@ -1700,7 +1713,7 @@ export function MfgDeliveryOrdersListV2() {
                  search and sort match, not the page; one row per line; the
                  visible columns, funnels and sort. */
               exportLines={{
-                fetchRows: () => fetchDoExportRows<DoRow>({ status: apiStatus, q: debouncedSearch, sort, from: dateFrom || undefined, to: dateTo || undefined, dateBy }),
+                fetchRows: () => fetchDoExportRows<DoRow>({ status: apiStatus, q: debouncedSearch, sort, from: dateFrom || undefined, to: dateTo || undefined, dateBy, ...serverFunnels }),
                 linesOf: (r) => r.lines ?? [],
                 sheetName: "Delivery Orders",
                 onError: (e) => void notify({ title: "Export failed", body: e.message || "The export could not be completed.", tone: "error" }),

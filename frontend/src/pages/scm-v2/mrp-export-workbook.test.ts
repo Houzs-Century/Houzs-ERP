@@ -45,7 +45,7 @@ const emptyResp = (over: Partial<MrpResponse>): MrpResponse => ({
   ...over,
 });
 
-const NO_FILTERS = { dateFrom: '', dateTo: '', dateBasis: 'delivery' as const, onlyShort: false, search: '' };
+const NO_FILTERS = { dateFrom: '', dateTo: '', dateBasis: 'delivery' as const, onlyShort: false, search: '', hideStockCheck: false, holdSoDocNos: [] as string[], warehouseIds: [] as string[] };
 const views = mrpViews(undefined);
 const viewOf = (v: string) => views.find((x) => x.value === v)!;
 
@@ -201,6 +201,22 @@ describe('computeTabModels — grouping, filters, whole set', () => {
     expect(displayModels.map((g) => g.itemCode).sort()).toEqual(['MATT-A', 'MATT-B']);
   });
 
+  test('hide-stock-check drops the guide-list line and any added SO, and counts them', () => {
+    const short = (soItemId: string, soDocNo: string) => line({ soItemId, soDocNo, source: 'shortage', shortageQty: 1 });
+    const bed = emptyResp({ skus: [sku({
+      itemCode: 'CODY-(Q)', category: 'BEDFRAME', qtyNeeded: 3, stock: 0, shortage: 3,
+      lines: [short('guide', 'HC-SO-002995'), short('added', 'HC-SO-2612-777'), short('today', 'HC-SO-2612-001')],
+    })] });
+    const run = (hideStockCheck: boolean, holdSoDocNos: string[]) => {
+      const out = computeTabModels(bed, viewOf('bedframe'), { ...NO_FILTERS, hideStockCheck, holdSoDocNos });
+      return { docs: out.viewSkus.flatMap((s) => s.lines.map((l) => l.soDocNo)), shortage: out.viewSkus[0]!.shortage, count: out.stockCheckLines };
+    };
+
+    expect(run(true, [])).toEqual({ docs: ['HC-SO-2612-777', 'HC-SO-2612-001'], shortage: 2, count: 1 });
+    expect(run(true, ['hc-so-2612-777'])).toEqual({ docs: ['HC-SO-2612-001'], shortage: 1, count: 2 });
+    expect(run(false, ['HC-SO-2612-777'])).toEqual({ docs: ['HC-SO-002995', 'HC-SO-2612-777', 'HC-SO-2612-001'], shortage: 3, count: 2 });
+  });
+
   test('only-shortages keeps just the short group; search narrows by code', () => {
     const short = computeTabModels(data, viewOf('mattress'), { ...NO_FILTERS, onlyShort: true });
     expect(short.displayModels.map((g) => g.itemCode)).toEqual(['MATT-B']);
@@ -242,7 +258,7 @@ describe('buildMrpWorkbookBlob — the rendered workbook', () => {
     const blob = await buildMrpWorkbookBlob(sheets, { asOf: '2026-09-16T00:00:00Z', warehouseLabel: 'All', filters: NO_FILTERS });
     const wb = read(new Uint8Array(await blob.arrayBuffer()), { type: 'array' });
 
-    expect(wb.SheetNames).toEqual(['Sofa', 'Bedframe', 'Mattress', 'Accessories', 'Others']);
+    expect(wb.SheetNames).toEqual(['Sofa', 'Bedframe', 'Mattress', 'Accessories', 'Dining', 'Bedlines', 'Diffuser', 'Carpet', 'Others']);
 
     const cell = (addr: string) => wb.Sheets.Mattress![addr]?.v;
     expect(cell('A1')).toBe('MRP Stock Status  -  Mattress');
@@ -254,5 +270,29 @@ describe('buildMrpWorkbookBlob — the rendered workbook', () => {
     expect(cell('L5')).toBeUndefined();
     expect(cell('N5')).toBe('CONFIRMED');
     expect(cell('M5')).toBe(1);
+  });
+});
+
+describe('warehouse multi-select narrows the screen and the export alike', () => {
+  const resp = emptyResp({
+    skus: [
+      sku({ warehouseId: 'w-kl', warehouseCode: 'KL', lines: [line({ soItemId: 'a', soDocNo: 'HC-SO-KL' })] }),
+      sku({ warehouseId: 'w-pg', warehouseCode: 'PG', lines: [line({ soItemId: 'b', soDocNo: 'HC-SO-PG' })] }),
+      sku({ warehouseId: 'w-sbh', warehouseCode: 'SBH', lines: [line({ soItemId: 'c', soDocNo: 'HC-SO-SBH' })] }),
+    ],
+    sofaSets: [sofaSet({ warehouseId: 'w-pg', soDocNo: 'HC-SO-PGSOFA' }), sofaSet({ warehouseId: 'w-kl', soDocNo: 'HC-SO-KLSOFA', soItemId: 'k' })],
+  });
+  const docs = (view: string, warehouseIds: string[]) =>
+    computeTabModels(resp, viewOf(view), { ...NO_FILTERS, warehouseIds })
+      .viewSkus.flatMap((s) => s.lines.map((l) => l.soDocNo)).sort();
+
+  test('no pick shows every location', () => {
+    expect(docs('mattress', [])).toEqual(['HC-SO-KL', 'HC-SO-PG', 'HC-SO-SBH']);
+  });
+  test('two picks keep exactly those two locations', () => {
+    expect(docs('mattress', ['w-kl', 'w-sbh'])).toEqual(['HC-SO-KL', 'HC-SO-SBH']);
+  });
+  test('the sofa tab narrows its sets the same way', () => {
+    expect(docs('sofa', ['w-pg'])).toEqual(['HC-SO-PGSOFA']);
   });
 });

@@ -14,9 +14,24 @@ soDropdownOptions.use("*", supabaseAuth);
 const PAYMENT_METHOD_LOCK_REASON =
   "Payment methods are a locked set — they are wired to order logic (POS " +
   "handover cards, deposit ledger, payments cascade). Rename or reorder them " +
-  "anytime; they cannot be added to, removed, or turned off. Four rows are " +
-  "protected: Merchant, Online and Cash, plus the deactivated Installment row " +
-  "that historical payments still point at.";
+  "anytime; they cannot be added to or removed, and a method's Value is the " +
+  "key every app maps on, so it does not change. Four rows cannot be turned " +
+  "off: Merchant, Online and Cash, plus the deactivated Installment row that " +
+  "historical payments still point at. Voucher can be.";
+
+/** Whether an edit of a dropdown row is refused because the row is a payment
+ *  method: its Value is the key every app maps the method on (a changed key is
+ *  a method no screen knows, and the mobile form books one it does not know as
+ *  cash), and a core method is never turned off. A Voucher row (owner
+ *  2026-12-04) may be turned off; no payment method is added or deleted here. */
+export function paymentMethodEditLocked(
+  row: { category: string; value: string },
+  change: { value?: string; active?: boolean },
+): boolean {
+  if (row.category !== "payment_method") return false;
+  const valueChanged = change.value !== undefined && change.value !== row.value;
+  return valueChanged || (change.active === false && isCorePaymentMethodRow(row.category, row.value));
+}
 
 const CATEGORIES = [
   "customer_type",
@@ -191,13 +206,9 @@ soDropdownOptions.patch("/:id", async (c) => {
     .eq("id", id), co.companyId)
     .maybeSingle();
   if (!existing) return c.json(NOT_THIS_COMPANY, 404);
-  const existingRow = existing as Record<string, unknown>;
-  if (isCorePaymentMethodRow(existingRow.category as string, existingRow.value as string)) {
-    const valueChanged =
-      parsed.data.value !== undefined && parsed.data.value !== (existingRow.value as string);
-    if (valueChanged || parsed.data.active === false) {
-      return c.json({ error: "payment_method_locked", reason: PAYMENT_METHOD_LOCK_REASON }, 409);
-    }
+  const existingRow = existing as { category: string; value: string };
+  if (paymentMethodEditLocked(existingRow, parsed.data)) {
+    return c.json({ error: "payment_method_locked", reason: PAYMENT_METHOD_LOCK_REASON }, 409);
   }
 
   const { data, error } = await scopeToCompanyId(sb
@@ -233,7 +244,7 @@ soDropdownOptions.delete("/:id", async (c) => {
     .maybeSingle();
   if (!existing) return c.json(NOT_THIS_COMPANY, 404);
   const existingRow = existing as Record<string, unknown>;
-  if (isCorePaymentMethodRow(existingRow.category as string, existingRow.value as string)) {
+  if (existingRow.category === "payment_method") {
     return c.json({ error: "payment_method_locked", reason: PAYMENT_METHOD_LOCK_REASON }, 409);
   }
 

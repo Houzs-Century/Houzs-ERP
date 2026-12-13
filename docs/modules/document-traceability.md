@@ -9,7 +9,8 @@ Used by SCM/procurement/sales staff reading any of those document lists.
 ## Statuses and flow
 
 No document status of its own — this module reads other documents' data. Its
-one lifecycle rule is **soft until DO, hard from DO**. Three distinct
+lifecycle rule: a company-1 bound line converted to a live PO is hard-bound
+to that PO (`docs/modules/mrp.md`); every other line floats until DO. Three distinct
 linkages answer different questions and are not interchangeable:
 
 | # | Linkage | What it is | Survives delivery? |
@@ -18,8 +19,9 @@ linkages answer different questions and are not interchangeable:
 | B | **Stored raise-link** (`purchase_order_items.so_item_id`, provenance notes, mig-0235 allocation slices) | the SO line a PO line was raised FOR | Yes, but nullable/unenforced — not immutable, has been rewritten by repair scripts |
 | C | **Physical batch/lot trail** (`batch_no` = source PO, via GRN/FIFO) | which PO a SHIPPED line's goods physically came from | Yes, but best-effort — only for batched stock |
 
-**Before a Delivery Order exists**, all matching is the floating MRP allocator
-(A) — nothing is persisted or binding. **At DO creation**,
+**Before a Delivery Order exists**, a pooled line is matched only by the
+floating MRP allocator (A); a company-1 bound line on a live PO is bound to
+that PO (B is its binding, `lib/hard-bound-batch-binding.ts`). **At DO creation**,
 `resolveShipCommitments` decides binding (sofa detection, stored SO-line
 batch, the stored raise-link, live shortage) and stamps
 `committed_po_batch_no` on the DO line — the MRP allocator is NOT consulted at
@@ -50,9 +52,8 @@ permission (e.g. `scm.procurement.po`).
 
 - **A ≠ B.** A PO's stored raise-link (B) and its current pooled MRP cover
   (A) can name different SO lines — never present them as one "assigned SO".
-- Never reintroduce the stored link (B) into an execution/binding path before
-  a DO exists — that is the pre-2026-08 model the "soft until DO" decision
-  retired; the abandoned branch is `wip/harden-so-po-link-parked`.
+- The stored link (B) binds before a DO only for a company-1 bound line on a
+  live (non-DRAFT, non-CANCELLED) PO; for a pooled line it stays provenance.
 - A header/list chip set must be derived **only** as the union of that
   document's own lines' per-line resolver output — never a second,
   independent rollup (a second rollup produced phantom chips from
@@ -64,6 +65,25 @@ permission (e.g. `scm.procurement.po`).
   `locked:true` payload with no `source` field (older/cached) must degrade to
   provenance, never anchored.
 - All resolvers are company-scoped; do not read across companies.
+- Relationship Map purchase side for pooled stock: the lots a DO drew, walked back
+  through stock transfers (`lib/doc-flow-stock-paths.ts`), add the origin PO / GRN /
+  PI and a `stockPaths` list (PO -> GRN -> ST -> DO, SA, PC Receive). An order's own
+  linked PO stays; a lot with no source reads "Opening stock / no source document".
+  From a PO / GRN the same walk runs forward and links the PO to those DOs. Only a
+  provenance edge draws the SO -> PO line as "bought for".
+- Full map (one layered graph, desktop canvas and phone list from one layout,
+  `flow-graph-layout.ts`): every link points right; more than 6 documents of one
+  type in one column fold into a group, except the anchor and up to 12 documents on
+  its own path; ST and SA are nodes and anchors, each lot hop is a dashed 'lot'
+  link; every node shows status, date and total quantity. Opened by
+  `RelationshipMapButton` or "Open full map" in the 7-slot dialog. A link that
+  skips a column runs in a lane above its row (`edgePath`); a 5-column chain fits
+  the 1440 px window. A document beside the chain (loaner CN) is `aside` in the
+  7-slot dialog and never takes a slot.
+- One look per document type: the 7-slot dialog, the full map and the phone map
+  take card colours from `flowCardTone` (`lib/flow-card-tone.ts`) and the status /
+  date / qty line from `nodeFacts`; a chain hop between two existing documents is
+  Full Transfer blue, a hop to a slot not created yet is grey dashed.
 - Do **not** touch DO status derivation or delivery-planning state from this
   module — it only reads `delivery_orders`/`delivery_order_items`/inventory
   ledgers, never writes, and status logic is owned elsewhere.
@@ -115,7 +135,9 @@ permission (e.g. `scm.procurement.po`).
 - A GRN's PI and Purchase Return nodes are found the same way: line link
   (`grn_item_id`) union header `grn_id`. A return raised from the PO page has
   no header GRN, so a header-only read hides it.
-- Customer reference display has one resolver, `customerRefOf` (`ref ||
+- Customer reference display has one resolver per kind: a Sales Order uses
+  `salesOrderRefOf` (`customer_so_no || ref`, the edited Ref No. first); a DO /
+  SI / DR uses `customerRefOf` (`ref ||
   customer_so_no || po_doc_no`) via `CustomerRefHeader` — a locally-typed
   header missing `ref` silently degrades to the wrong fallback and
   TypeScript's excess-property check will not catch it inside a `useMemo`.
@@ -124,6 +146,8 @@ permission (e.g. `scm.procurement.po`).
 
 - `backend/src/scm/routes/po-so-coverage.ts` — precedence resolver (a/b/c).
 - `backend/src/scm/routes/document-flow.ts` — the stored relationship graph.
+- `backend/src/scm/lib/doc-flow-stock-paths.ts` — lot source chains on the map.
+- `backend/src/scm/lib/doc-flow-node-facts.ts` — node date and quantity; `frontend/src/vendor/scm/lib/flow-graph-layout.ts` + `components/FlowGraph.tsx` — the full map.
 - `backend/src/scm/lib/source-po-trace.ts` — the shared consumption→lot→batch
   trace (linkage C), forward and reverse.
 - `backend/src/scm/routes/mrp.ts` — `computeMrp` / `mrpReverseCoverage`

@@ -408,8 +408,31 @@ jobs:
       # `npm --prefix backend run db:migrate` locally before merging
       # the migration's PR.
 
-  frontend:
+  # Same files and command as the inline `npm test` this replaces; ci.yml
+  # shards them three ways on every PR and the deploy never did.
+  frontend-tests:
     needs: changes
+    if: ${{ github.ref == 'refs/heads/main' && needs.changes.outputs.frontend_release != 'false' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  frontend:
+    needs: [changes, frontend-tests]
     # `!= 'false'`, not `== 'true'`: if the decision step produced nothing at all
     # the frontend still publishes. Only an explicit "nothing unreleased" skips.
     if: ${{ github.ref == 'refs/heads/main' && needs.changes.outputs.frontend_release != 'false' }}
@@ -432,9 +455,16 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      # Same guard as `backend`: a skipped test matrix is not a passed one.
+      - name: Assert the sharded frontend tests succeeded
+        run: |
+          echo "frontend-tests: ${{ needs.frontend-tests.result }}"
+          if [ "${{ needs.frontend-tests.result }}" != "success" ]; then
+            echo "::error title=Deploy blocked::frontend-tests did not succeed (result: ${{ needs.frontend-tests.result }}). A skipped or failed test matrix must never publish."
+            exit 1
+          fi
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
       - run: npm run build
         env:
           # Vite inlines this into the public JS bundle at build time.
@@ -523,11 +553,12 @@ jobs:
   # `failure()` ONLY — not `cancelled()`. A cancelled run is the concurrency
   # queue collapsing a superseded push, which is normal and must not page.
   notify-failed-release:
-    needs: [changes, backend, frontend]
+    needs: [changes, backend, frontend-tests, frontend]
     if: >-
       ${{ always() && github.ref == 'refs/heads/main'
       && (needs.changes.result == 'failure'
       || needs.backend.result == 'failure'
+      || needs.frontend-tests.result == 'failure'
       || needs.frontend.result == 'failure') }}
     runs-on: ubuntu-latest
     permissions:
@@ -541,6 +572,7 @@ jobs:
           SHA: ${{ github.sha }}
           BACKEND: ${{ needs.backend.result }}
           FRONTEND: ${{ needs.frontend.result }}
+          FRONTEND_TESTS: ${{ needs.frontend-tests.result }}
           CHANGES: ${{ needs.changes.result }}
           # From the event, NOT `git log` — this job deliberately has no
           # checkout (it must be able to run when the build itself is broken).
@@ -560,6 +592,7 @@ jobs:
           | subject | ${SUBJECT} |
           | changes | \`${CHANGES}\` |
           | backend | \`${BACKEND}\` |
+          | frontend tests | \`${FRONTEND_TESTS}\` |
           | frontend | \`${FRONTEND}\` |
           | run | ${RUN_URL} |
 
@@ -569,6 +602,9 @@ jobs:
             migrations did NOT apply. Production is running older code. Check
             whether it failed before or after \`pg-migrate\`; a failure after it
             means the schema moved without the code.
+          - **frontend tests \`failure\`** — a test shard failed, so the
+            frontend job was skipped and nothing was published. The live site is
+            the previous build.
           - **frontend \`failure\`** — depends on the step. \`pages deploy\` runs
             BEFORE \`npm run smoke\`, so a smoke failure means the bundle IS live
             but failed its own proof, while a wrangler-action failure means it is

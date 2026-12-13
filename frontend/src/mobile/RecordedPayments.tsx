@@ -303,7 +303,7 @@ export function AddPaymentSheet({
   const bankOpts = withStoredOption(optionsOrFallback("payment_merchant", useSoDropdownOptions("payment_merchant").data), bank);
   const planOpts = withStoredOption(optionsOrFallback("installment_plan", useSoDropdownOptions("installment_plan").data), plan);
   const onlineOpts = withStoredOption(optionsOrFallback("online_type", useSoDropdownOptions("online_type").data), online);
-  const methodOpts = withConvertOption(withStoredOption(optionsOrFallback("payment_method", useSoDropdownOptions("payment_method").data), method), !isEdit && convertSources.length > 0);
+  const methodOpts = withConvertOption(withStoredOption(optionsOrFallback("payment_method", useSoDropdownOptions("payment_method").data), method), !isEdit);
   const [slipName, setSlipName] = useState("");
   const [slipSession, setSlipSession] = useState("");
   const [slipPhase, setSlipPhase] = useState<"" | "uploading" | "done" | "error">("");
@@ -474,7 +474,7 @@ export function AddPaymentSheet({
               </div>
             )}
             {method === CONVERT_LABEL && (
-              <ConvertSourceField sources={convertSources} value={convertFrom}
+              <ConvertSourceField sources={convertSources} into={docNo} value={convertFrom}
                 onChange={(d, left) => { setConvertFrom(d); if (toSen(amount) <= 0) setAmount(rmInput(left)); }} />
             )}
             {method === "Online" && (

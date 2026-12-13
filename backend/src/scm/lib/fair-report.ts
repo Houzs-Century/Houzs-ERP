@@ -69,8 +69,8 @@ export function fairReportAccess(stage: FairStage, user: AuthUser | null | undef
   return { allowed: false, error: DENY_ORDINARY, tier };
 }
 
-export type TenderLabel = 'Cash' | 'Merchant' | 'Installment' | 'Online';
-export const TENDER_LABELS: readonly TenderLabel[] = ['Cash', 'Merchant', 'Installment', 'Online'];
+export type TenderLabel = 'Cash' | 'Merchant' | 'Installment' | 'Online' | 'Voucher';
+export const TENDER_LABELS: readonly TenderLabel[] = ['Cash', 'Merchant', 'Installment', 'Online', 'Voucher'];
 
 export function tenderLabel(method: string | null | undefined): TenderLabel | null {
   switch ((method ?? '').trim().toLowerCase()) {
@@ -78,6 +78,7 @@ export function tenderLabel(method: string | null | undefined): TenderLabel | nu
     case 'merchant':    return 'Merchant';
     case 'installment': return 'Installment';
     case 'transfer':    return 'Online';
+    case 'voucher':     return 'Voucher';
     default:            return null;
   }
 }
@@ -85,11 +86,11 @@ export function tenderLabel(method: string | null | undefined): TenderLabel | nu
 export type PaymentRow = { method: string | null; amount_sen: number | null };
 
 /** Per-tender totals (in centi) across a doc's payment ledger, keyed by the
- *  four Fair Report labels. Unknown methods are excluded. */
-export type TenderSplit = { Cash: number; Merchant: number; Installment: number; Online: number };
+ *  Fair Report labels. Unknown methods are excluded. */
+export type TenderSplit = { Cash: number; Merchant: number; Installment: number; Online: number; Voucher: number };
 
 export function emptyTenderSplit(): TenderSplit {
-  return { Cash: 0, Merchant: 0, Installment: 0, Online: 0 };
+  return { Cash: 0, Merchant: 0, Installment: 0, Online: 0, Voucher: 0 };
 }
 
 export function depositByTender(payments: readonly PaymentRow[]): TenderSplit {

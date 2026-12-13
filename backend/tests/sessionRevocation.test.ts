@@ -167,6 +167,21 @@ describe("authoritative session revocation with a warm hydration cache", () => {
     expect(after?.scope_to_pic).toBe(true);
   });
 
+  test("ticking or unticking Can open projects reaches the next request (owner 2026-12-10)", async () => {
+    const before = await warmHydratedCache();
+    expect(before.can_create_projects).toBe(false);
+
+    await env.DB.prepare(`UPDATE users SET can_create_projects = 1 WHERE id = ?`)
+      .bind(userId)
+      .run();
+    expect((await getUserBySession(env as unknown as Env, token))?.can_create_projects).toBe(true);
+
+    await env.DB.prepare(`UPDATE users SET can_create_projects = 0 WHERE id = ?`)
+      .bind(userId)
+      .run();
+    expect((await getUserBySession(env as unknown as Env, token))?.can_create_projects).toBe(false);
+  });
+
   test("position and department renames replace cached organization authority next request", async () => {
     const department = await env.DB.prepare(
       `INSERT INTO departments (name) VALUES (?)`,

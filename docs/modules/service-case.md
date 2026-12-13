@@ -24,9 +24,10 @@ collects/returns/QCs the item):
 not-warranty), parallel to `completed`, never a pipeline step — it has no row
 in the ordered stage table but is a legal value everywhere else. Both
 `completed` and `voided` stamp `closed_at`; only `completed` stamps
-`completion_date` and feeds the CSAT survey.
+`completion_date` and feeds the CSAT survey. Moving a case from either back onto a working
+stage clears both stamps (`closeStampsCleared`).
 
-A crew POD on the delivery run (scm/routes/delivery-job-progress.ts) attaches its photos as `completion` and makes one move, only from the leg's own step: pickup -> Pending Supplier Pickup, inspection -> QC Issue Result, delivery (Delivery stage) -> completed with the survey (`services/assrCompletionSurvey.ts`, shared with the manual transition).
+A crew POD on the delivery run (scm/routes/delivery-job-progress.ts) attaches its photos as `completion`, stamps that leg's actual date (`assrLegDoneSql`: Delivered on the board, "Delivered <date>" on the case, `leg_delivered` on the timeline) and makes one move, only from the leg's own step: pickup -> Pending Supplier Pickup, inspection -> QC Issue Result, delivery (Delivery stage) -> completed with the survey (`services/assrCompletionSurvey.ts`, shared with the manual transition). The board's first-trip delivery leg marked Delivered closes the case the same way (`writeAssrLegStatus`, G5 owner 2026-12-10: completed + survey when still `pending_delivery_service`); every other board leg-mark (other legs, other statuses, other stages, extra trips) stays leg-only.
 
 Sub-statuses exist inside two stages only: Under Verification
 (`pending_inspection` / `qc_issue_result`); Pickup/Return has **three** legs —
@@ -84,7 +85,8 @@ follows the new SLA at once.
 - `items[]` is NOT required at create — a case need not be about a defective
   product. Create refuses a duplicate open case for the same
   `item_code`+`doc_no` (409 `duplicate_open_case`).
-- A crew "Delivered with issue" report (POD / job stop) creates its case in `scm/lib/delivery-issue.ts` via `createAssrCase` (issue category "Delivery issue", `delivery_order` = the DO, no items, photos as `complaint`), not through `POST /api/assr`: the delivery route has already proved company scope and the crew's own job. See `docs/modules/delivery-tms.md`.
+- Completing a case opened from a driver's Problem (delivery-to-invoice switch on) counts that delivery as delivered and runs the order's invoice (`onServiceCaseCompleted`; it never blocks the completion); see `docs/modules/delivery-invoice-flow.md`.
+- A crew "Delivered with issue" report (POD / job stop) creates its case in `scm/lib/delivery-issue.ts` via `createAssrCase` (issue category from `deliveryIssueCategory`: damaged -> Handling damage, wrong item -> Incorrect Item Delivered, missing part -> Missing / Short Items, else Others(Customer); `delivery_order` = the DO, no items, photos as `complaint`), not through `POST /api/assr`: the delivery route has already proved company scope and the crew's own job. See `docs/modules/delivery-tms.md`.
 - `service_category` is an ARRAY join table — every save must send the
   complete list; `PATCH` rewrites the join rows from exactly what it is
   given, so a partial list silently deletes categories.
@@ -103,6 +105,7 @@ follows the new SLA at once.
   `components/assr/CaseDocChips.tsx`, mobile `MobileCaseDocChips.tsx` +
   `MobileMyCaseDetail.tsx`, one reader `assr/order-delivery.ts`). It is NOT
   the case's `do_date`, which is the SERVICE delivery leg's date.
+- `service_trips` (read-only, detail route only, `services/assrServiceTrips.ts`) = every arranged inspection / pickup / delivery trip (trip 1 from the case columns, trips 2..N from `assr_case_legs`, cancelled ones included) with the driver, helper 1 / 2 (name + phone, never the IC) and lorry of the fleet trip it rides (`echoAssrCrew`, the board's own resolver) and that trip's POD from `scm.job_progress` (on the way / arrived / completed, notes, and only the photos filed live on the case, so each opens through `/api/assr/attachments/:key`). Shown as "Delivery Information" (desktop `components/assr/CaseDeliveryInfo.tsx`, mobile `MobileCaseDeliveryInfo.tsx`, one reader `assr/service-trips.ts`).
 - The list / export search finds a case by DO number from the same sources as
   the DO No column (`findOrdersByDoNumber`): the case's own `delivery_order`,
   the SO's AutoCount `transfer_to`, a mirror DO on the case's Ref (placeholder
@@ -121,6 +124,26 @@ follows the new SLA at once.
   sync. `GET /api/delivery-sheet/assr-legs` is the own-team-gated feed
   (`delivery-sheet-assr-feed.ts`); the Delivery Planning board is deliberately
   NOT gated (it shows every dated leg), so board and sheet differ on purpose.
+- **Repeated board trips (多次 pickup / inspection / delivery, owner
+  2026-12-08)**: each of the three customer-facing legs may run more than once
+  and shows as its own numbered board row. Trip 1 stays in the `assr_cases`
+  columns (sheet / WhatsApp / case form / POD unchanged, no backfill); trips
+  2..N are rows in `public.assr_case_legs` (`seq` minted MAX(seq)+1 per
+  `assr_id`+`leg_type`), reshaped onto the board row shape by `synthExtraLegCase`
+  so the ONE existing leg builder renders them. All SQL + helpers live in
+  `scm/lib/assr-extra-legs.ts`. Leg key: trip 1 is the bare `jobKind`, an extra
+  trip is `jobKind#seq` (`formatLegKey` / `parseLegKey`) — so every existing crew
+  job / POD / sheet row is untouched; the board row key (`so_doc_no`) and
+  `rowIdOf` append the same `#seq`, and crew identity uses `assrSeqOf` / `jobRefOf`
+  (`vendor/scm/lib/delivery-job.ts`, shared desktop + mobile). Reads are
+  company-scoped once (`assrCompanySql`, never re-derived); every write keys a
+  SINGLE row by `(id, assr_id)` so a sibling trip is never touched. Add a trip
+  via `POST /api/scm/delivery-planning/assr/:id/legs` on the BOARD router (not
+  `/api/assr`): the board has already proved company scope, same reason as the
+  crew "Delivered with issue" case. An extra trip's POD / board-mark stamps only
+  its `assr_case_legs.actual_date` and NEVER moves the case stage or closes it —
+  trip 1 alone drives the 7-stage pipeline. Only these three legs repeat;
+  supplier trips keep their own Supplier Returns rounds.
 - **Customer address** is in the SO's shape (owner 2026-11-17): lines `addr1..addr4` on `assr_cases` + Postcode / City / State in `assr_case_address` (1:1, same 100-column reason as the QC notes; `services/assrCaseAddress.ts`). Create and every SO No. change fill the whole block from the SO (`services/assrSoContext.ts`: ERP order = street lines + its postcode / city / state; AutoCount mirror = its four lines, postcode / state lifted out of them) unless the PATCH sent any part of it. Edited with the SO form's cascade (`components/assr/CaseAddressFields.tsx`, desktop and phone): two lines only, line 2 showing what `addr3` / `addr4` still hold (`shared/address-two-lines.ts`); `scripts/fold-address-lines.mjs` folds them into postcode / city / state / line 2. Every reader prints through `scm/shared/assr-case-address.ts` (frontend twin byte-identical), which never names a postcode / city / state the lines already hold. Delivery Planning / HR trips / the delivery sheet prefer the case's own postcode / state, then its lines, then the linked SO. `location` (the branch) is NOT derived from State.
 - **Pickup tracking** on Pickup / Return (HC-0129): `pickup_status` (pending / scheduled / completed), `actual_pickup_at`, `pickup_pic` and `item_location` (both typed text, max 120; old location codes customer / warehouse / supplier still display as labels). The Scheduled Pickup Date (ETA) is `customer_pickup_at`, not a new column. Rules live in `scm/shared/assr-pickup-tracking.ts` (frontend copy byte-identical). The step shows numbered sections: 1 Pickup Details, 2 Item Tracking (`components/assr/PickupTrackingFields.tsx`), 3 Supplier Service / Return (one tab per trip, current open; `expected_return_at` is the supplier's ETA, not mirrored to the case), 4 Handover Documents. Mobile mirrors it in `MobileServiceCase.tsx` + `MobileFactoryTrips.tsx`.
 - **Pending Item Ready** shows 4 sections (`components/assr/ItemReadyFields.tsx`, phone `mobile/MobileItemReady.tsx`): 1 supplier DOs (`assr_return_dos`, several per case, `/api/assr/:id/return-dos`; a DO's received date fills the current trip's `returned_at` only while it is empty), 2 QC inspection (`qc_inspected_at`, `qc_by` typed text, `qc_findings`, stored 1:1 in `assr_case_qc_notes` via `services/assrQcNotes.ts`, not on `assr_cases`, same 100-column reason as the verification notes; QC Result is the current trip's `qc_result`; Action Required is `inspection_result`), 3 current trip read-only, 4 QC report attachments.
@@ -228,3 +251,4 @@ follows the new SLA at once.
 - `backend/src/routes/assr_print.ts` — the printable route.
 - `backend/src/routes/assrFormIntake.ts`, `deliverySheetSync.ts`,
   `backend/src/lib/intake-company.ts` — pre-auth sheet/intake integrations.
+- Issue Category names WHO caused the problem (owner 2026-12-12), 14 names in Service Maintenance; the fallback list is `ASSR_ISSUE_CATEGORIES` in `frontend/src/vendor/scm/lib/assr/case-fields.ts`. Wrong spec with the right SKU is decided by comparing SO, PO and goods, not filed as Incorrect Item.

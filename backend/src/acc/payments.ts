@@ -12,6 +12,7 @@ export type SoPaymentRow = {
   paid_at: string | null;
   method: string;
   merchant_provider: string | null;
+  online_type: string | null;
   amount_sen: number;
   company_id: number | null;
   /** A converted row (method `converted`): the cancelled order it moved money from (docs/bugs/0927). */
@@ -121,6 +122,7 @@ export async function postSoPayment(sb: any, p: SoPaymentRow, opts: { dryRun?: b
     narration: `Payment ${p.method} on ${p.so_doc_no}${customerName ? ` — ${customerName}` : ''}`,
     lines: customerPaymentLines(roles, {
       method: p.method,
+      onlineType: p.online_type ?? null,
       docNo: p.so_doc_no,
       transitAccountCode: transit,
       customerCode,
@@ -229,6 +231,7 @@ export type SiPaymentRow = {
   paid_at: string | null;
   method: string;
   merchant_provider: string | null;
+  online_type: string | null;
   amount_sen: number;
   company_id: number | null;
 };
@@ -274,6 +277,7 @@ export async function postSiPayment(sb: any, p: SiPaymentRow, opts: { bankAccoun
     narration: `Payment ${p.method} on ${inv.invoice_number ?? p.sales_invoice_id}${inv.debtor_name ? ` — ${inv.debtor_name}` : ''}`,
     lines: customerPaymentLines(roles, {
       method: p.method,
+      onlineType: p.online_type ?? null,
       docNo: inv.invoice_number ?? p.sales_invoice_id,
       transitAccountCode: transit,
       customerCode,
@@ -325,7 +329,7 @@ export async function backfillSoPayments(
     for (;;) {
       const { data, error } = await sb
         .from('mfg_sales_order_payments')
-        .select('id, so_doc_no, paid_at, method, merchant_provider, amount_sen, company_id, converted_from_so_doc_no, created_at')
+        .select('id, so_doc_no, paid_at, method, merchant_provider, online_type, amount_sen, company_id, converted_from_so_doc_no, created_at')
         .neq('method', 'imported')
         .order('paid_at')
         .order('id')
@@ -392,7 +396,7 @@ export async function postUnpostedSiPayments(
 ): Promise<{ ok: boolean; posted: number; failed: number; reason?: string }> {
   const { data, error } = await sb
     .from('sales_invoice_payments')
-    .select('id, sales_invoice_id, paid_at, method, merchant_provider, amount_sen, company_id')
+    .select('id, sales_invoice_id, paid_at, method, merchant_provider, online_type, amount_sen, company_id')
     .eq('sales_invoice_id', salesInvoiceId);
   if (error) return { ok: false, posted: 0, failed: 0, reason: error.message };
   let posted = 0;

@@ -1,10 +1,15 @@
+import { approveResultNotice, isPairHeld, pairWaitingText } from "../vendor/scm/lib/amendment-date-pair";
+import { boundPoNotUsed, deliveredSource } from "../lib/soLineSource";
+import { ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
+import { LoanerOutCard } from "../vendor/scm/components/LoanerCards";
 import { ViewOriginalScan } from "../vendor/scm/components/ViewOriginalScan";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { formatDate } from "../lib/utils";
-import { NoProcessingDateNoteMobile, NonSellingWarehouseNoteMobile, SourcePosRowMobile, soStockPillMobile } from "./source-chips";
+import { BindingChipMobile, NoProcessingDateNoteMobile, NonSellingWarehouseNoteMobile, SourcePosRowMobile, soStockPillMobile } from "./source-chips";
 import { MobileRelationshipMap } from "./MobileRelationshipMap";
 import { ADD_LINE_LABEL } from "../vendor/scm/lib/add-line-handoff";
 import type { FlowNav } from "./relationship-map-model";
+import { soLineChains, type SourceChain } from "../lib/sourceChain";
 import { fmtAmt } from "../lib/scm";
 import { useQueryClient } from "@tanstack/react-query"; import { itDetailOf } from "../vendor/scm/lib/authed-fetch";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog"; import { passesSoffioReminder } from "../vendor/scm/lib/soffio-reminder";
@@ -141,7 +146,7 @@ type SoHeader = {
      fields the desktop does with no processing date involved. */
   po_locked: boolean | null;
   has_open_amendment: boolean | null;
-  open_amendment: { id: string; status: string; amendment_no: string; lane?: string | null } | null;
+  open_amendment: { id: string; status: string; amendment_no: string; lane?: string | null; pair_approved_at?: string | null } | null;
   slip_image_key: string | null;
   receipt_image_key: string | null;
 };
@@ -169,9 +174,11 @@ type SoItem = {
   bound_source_po_etas?: Record<string, string>;
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
-  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" }>;
+  ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" | "consignment" | "stock"; warehouse?: string | null; doc?: string | null; label?: string | null }>;
+  source_chains?: SourceChain[];
   delivered_qty?: number | null; remaining_qty?: number | null;
   non_selling_warehouse?: { code: string | null; name: string | null; type: string | null; notice: string } | null; awaiting_processing_date?: boolean;
+  binding_kind?: "po" | "stock" | null; binding_ref?: string | null;
   cancelled?: boolean | null;
   remark?: string | null;
   photo_urls?: string[] | null;
@@ -475,16 +482,8 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
     }))) return;
     setBusy(true);
     try {
-      const res = await approveSo.mutateAsync({ id: openAmendment.id }) as unknown as {
-        poFollowUps?: Array<{ amendmentNo?: string; poNumber?: string }>;
-      } | undefined;
-      const fu = res?.poFollowUps ?? [];
-      void notifyTop({
-        title: amendmentLane ? "Amendment applied" : "SO revision approved",
-        body: fu.length
-          ? `Follow-up PO amendment${fu.length === 1 ? "" : "s"} raised: ${fu.map((f) => f.amendmentNo ?? "").join("; ")} — confirm in PO Amendments.`
-          : undefined,
-      });
+      const res = await approveSo.mutateAsync({ id: openAmendment.id });
+      void notifyTop(approveResultNotice(res, amendmentLane != null));
     } catch (e) {
       void notifyTop({ title: "Could not approve the revision", body: e instanceof Error ? `${e.message}${itDetailOf(e)}` : "Something went wrong.", tone: "error" });
     } finally {
@@ -683,7 +682,12 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                     View changes
                   </button>
                 </div>
-                {amendmentLane != null && openAmendment.status === "REQUESTED" && canApproveLane && (
+                {amendmentLane != null && isPairHeld(openAmendment) && (
+                  <div data-testid="date-pair-status" style={{ fontSize: 11.5, lineHeight: 1.45, color: "#6d5626" }}>
+                    {pairWaitingText(amendmentLane)}. Nothing changes on the order until both are approved.
+                  </div>
+                )}
+                {amendmentLane != null && openAmendment.status === "REQUESTED" && canApproveLane && !isPairHeld(openAmendment) && (
                   <button
                     type="button"
                     onClick={() => void handleApproveSo()}
@@ -694,7 +698,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                     {busy ? "Working…" : amendmentLane === "LINES" ? "Approve product changes" : amendmentLane === "LINE_ADDREMOVE" ? "Approve add / cancel line" : amendmentLane === "PRICE" ? "Approve price change" : "Approve delivery changes"}
                   </button>
                 )}
-                {amendmentLane != null && openAmendment.status === "REQUESTED" && !canApproveLane && (
+                {amendmentLane != null && openAmendment.status === "REQUESTED" && !canApproveLane && !isPairHeld(openAmendment) && (
                   <div style={{ fontSize: 11.5, lineHeight: 1.45, color: "#6d5626" }}>
                     Waiting for {AMENDMENT_APPROVER_LABEL[soAmendmentApprover(amendmentLane)]} — one signature applies it.
                   </div>
@@ -885,19 +889,41 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                               {pill.label}
                             </span>
                           )}
+                          {pill && (pill.label === "READY" || pill.label === "PARTIAL") && (
+                            <BindingChipMobile kind={it.binding_kind} bindingRef={it.binding_ref} />
+                          )}
                         </div>
                       );
                     })()}
                     <NonSellingWarehouseNoteMobile note={it.non_selling_warehouse} />
                     {!it.non_selling_warehouse && <NoProcessingDateNoteMobile show={it.awaiting_processing_date} />}
                     {/* Bound PO wins over the shipped batch (owner 2026-09-22), like desktop SoSourceChips. */}
+                    {deliveredSource(it) ? (
+                      <SourcePosRowMobile
+                        pos={deliveredSource(it)?.notUsedPos ?? []}
+                        etas={{}}
+                        boughtNotUsed
+                        chains={deliveredSource(it)?.chains ?? []}
+                        nav={flowNav}
+                        label="Source"
+                      />
+                    ) : (
                     <SourcePosRowMobile
                       pos={(it.bound_source_pos && it.bound_source_pos.length > 0) ? it.bound_source_pos : (it.shipped_source_pos ?? [])}
                       adj={it.shipped_source_adj}
                       etas={it.bound_source_pos && it.bound_source_pos.length > 0 ? Object.fromEntries(Object.entries(it.bound_source_po_etas ?? {}).map(([po, d]) => [po, dl(d)])) : undefined}
-                      ready={(it.bound_source_pos && it.bound_source_pos.length > 0) ? [] : ((it.delivered_qty ?? 0) > 0 && (it.remaining_qty ?? null) === 0 ? [] : (it.ready_source_pos ?? []))}
+                      ready={boundPoNotUsed(it) ? (it.ready_source_pos ?? []) : (it.bound_source_pos && it.bound_source_pos.length > 0) ? [] : ((it.delivered_qty ?? 0) > 0 && (it.remaining_qty ?? null) === 0 ? [] : (it.ready_source_pos ?? []))}
+                      boughtNotUsed={boundPoNotUsed(it)}
                       incoming={(it.bound_source_pos && it.bound_source_pos.length > 0) ? null : (it.stock_state === "po" && it.coverage_po ? { po: it.coverage_po, eta: it.coverage_eta ? dl(it.coverage_eta) : null } : null)}
+                      chains={soLineChains(it.source_chains, {
+                        bound: (it.bound_source_pos?.length ?? 0) > 0,
+                        fullyShipped: (it.delivered_qty ?? 0) > 0 && (it.remaining_qty ?? null) === 0,
+                        readyCount: (it.ready_source_pos ?? []).length,
+                      })}
+                      nav={flowNav}
+                      label="Source"
                     />
+                    )}
                   </div>
                   <div style={{ textAlign: "right", whiteSpace: "nowrap", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
                     <div className="money" style={{ fontSize: 13, fontWeight: 700, color: "var(--hz-c-primary-ink)" }}>RM {rm(lineTotalSen(it))}</div>
@@ -986,6 +1012,8 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               <OrderMoneyPanel docNo={docNo} onOpenNewOrder={(copyFrom, picks) => onConvert?.({ copyFrom, picks })} />
             </div>
             <MobileSoDeliveryIssues docNo={docNo} />
+            <div className="mx-3 my-3"><ConsignmentSourceCard kind="so" id={docNo} /></div>
+            <div className="mx-3 my-3"><LoanerOutCard docNo={docNo} /></div>
 
             <HistoryCard docNo={docNo} />
 

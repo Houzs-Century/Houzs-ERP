@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { serviceNotify } from './dialog-service';
 import { authedFetch } from './authed-fetch';
-import { writeFailed, writeFailedAs } from './mutation-error';
+import { reportInBandFailure, writeFailed, writeFailedAs, type InBandFailure } from './mutation-error';
 import { idempotentInit } from '../../../lib/idempotency';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 
@@ -102,6 +102,25 @@ export const useAddPurchaseConsignmentReceiveItem = () => {
   });
 };
 
+export type PcoAppendPick = { pcOrderItemId: string; qty: number };
+
+/** Append picked PC Order lines to a posted receive in one server transaction (lines, PC Order recount, stock IN). */
+export const useAppendPcoLinesToReceive = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ receiveId, lines }: { receiveId: string; lines: PcoAppendPick[] }) =>
+      authedFetch<{ added: number }>(`/purchase-consignment-receives/${receiveId}/items/from-pco`, {
+        method: 'POST', body: JSON.stringify({ lines }),
+      }),
+    onSuccess: (_, vars) => {
+      void qc.invalidateQueries({ queryKey: ['pc-receive-detail', vars.receiveId] });
+      void qc.invalidateQueries({ queryKey: ['pc-receive'] });
+      void qc.invalidateQueries({ queryKey: ['pc-order'] });
+      void qc.invalidateQueries({ queryKey: ['pc-order-detail'] });
+    },
+  });
+};
+
 export const useUpdatePurchaseConsignmentReceiveItem = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -129,12 +148,18 @@ export const useDeletePurchaseConsignmentReceiveItem = () => {
   });
 };
 
+export type PcReceiveCancelCheck = { ok: true } | { ok: false; error: string; message: string };
+
+export const checkPcReceiveCancel = (id: string): Promise<PcReceiveCancelCheck> =>
+  authedFetch<PcReceiveCancelCheck>(`/purchase-consignment-receives/${id}/cancel-check`);
+
 export const useCancelPurchaseConsignmentReceive = () => {
   const qc = useQueryClient();
   return useMutation({
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    mutationFn: (id: string) => authedFetch<{ grn: any }>(`/purchase-consignment-receives/${id}/cancel`, { method: 'PATCH' }),
-    onSuccess: (_, id) => {
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      authedFetch<InBandFailure>(`/purchase-consignment-receives/${id}/cancel`, { method: 'PATCH', body: JSON.stringify({ cancel_reason: reason }) }),
+    onSuccess: (res, { id }) => {
+      reportInBandFailure('PC Receive cancelled, one step did not finish', res);
       qc.invalidateQueries({ queryKey: ['pc-receive-detail', id] });
       qc.invalidateQueries({ queryKey: ['pc-receive'] });
     },

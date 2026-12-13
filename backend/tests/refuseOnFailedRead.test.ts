@@ -16,6 +16,7 @@ import { writeTransferMovements } from '../src/scm/routes/stock-transfers';
 import { increaseCostSen } from '../src/scm/routes/inventory-adjustments';
 import { recomputePoExpectedAt, recomputeSoPicked } from '../src/scm/routes/mfg-purchase-orders';
 import { revertShipOnUnreadLines } from '../src/scm/lib/do-read-guards';
+import { drStockInCore, resolveDrLineBatches } from '../src/scm/lib/delivery-return-stock';
 import { readOverrideLineCost } from '../src/scm/lib/so-override-cost';
 import { hasUnreadableLines, LINES_UNREADABLE } from '../src/scm/lib/failed-read-refusal';
 import { scmDb } from '../src/scm/lib/scopedDb';
@@ -204,6 +205,50 @@ describe('DO ship refuses when a read in front of the stock OUT fails', () => {
   });
 });
 
+const ALLOC_COLS = 'id, allocated_batch_no';
+const allocRead = (t: string, c: string) => t === 'mfg_sales_order_items' && c === ALLOC_COLS;
+
+/** Records every `.eq()` put on a read of `table`, to prove the company predicate is there. */
+function eqRecorder(sb: { from: (t: string) => any }, table: string) {
+  const seen: Array<[string, unknown]> = [];
+  const from = sb.from;
+  sb.from = (t: string) => {
+    const q = from(t);
+    if (t !== table) return q;
+    const eq = q.eq.bind(q);
+    q.eq = (col: string, val: unknown) => { seen.push([col, val]); return eq(col, val); };
+    return q;
+  };
+  return seen;
+}
+
+describe("DO ship refuses when the SO line's allocated batch is unreadable", () => {
+  const tablesWithSoLine = () => {
+    const t = doTables('LOADED');
+    t.delivery_order_items![0]!.so_item_id = 'soi-1';
+    t.mfg_sales_order_items = [{ id: 'soi-1', company_id: CO, allocated_batch_no: 'PO-7', warehouse_id: 'w1' }];
+    return t;
+  };
+
+  test('unreadable allocated batch: reported, no stock OUT (never oldest-lot-first)', async () => {
+    const tables = tablesWithSoLine();
+    const { sb, rpcCalls } = fakeSupabase(tables, allocRead);
+    const errors = await deductInventoryForDo(sb, 'do-1', 'u1');
+    expect(errors.length).toBe(1);
+    expect(hasUnreadableLines(errors)).toBe(true);
+    expect(tables.inventory_movements).toEqual([]);
+    expect(stockRpc(rpcCalls)).toEqual([]);
+  });
+
+  test("the allocated-batch read is scoped to the DO's company", async () => {
+    const tables = tablesWithSoLine();
+    const { sb } = fakeSupabase(tables, () => false);
+    const seen = eqRecorder(sb, 'mfg_sales_order_items');
+    await deductInventoryForDo(sb, 'do-1', 'u1');
+    expect(seen).toContainEqual(['company_id', CO]);
+  });
+});
+
 describe('DO resync writes no delta when a read fails', () => {
   const cases: Array<[string, FailWhen]> = [
     // "no lines" made the delta return every unit shipped
@@ -223,6 +268,52 @@ describe('DO resync writes no delta when a read fails', () => {
       expect(tables.entity_audit_log!.some((r) => r.action === 'RECOUNT_FAILED')).toBe(true);
     });
   }
+});
+
+// ── Delivery return ─────────────────────────────────────────────────────────
+function drTables(itemGroup: string): Record<string, Row[]> {
+  return {
+    delivery_returns: [{ id: 'dr-1', return_number: 'DR-1', warehouse_id: 'w1', company_id: CO }],
+    delivery_return_items: [{ id: 'dri-1', delivery_return_id: 'dr-1', do_item_id: 'di-1', item_code: 'SKU-1', description: 'Chair', qty_returned: 1, item_group: itemGroup, variants: null, unit_cost_sen: 100 }],
+    delivery_order_items: [{ id: 'di-1', delivery_order_id: 'do-1', so_item_id: 'soi-1' }],
+    delivery_orders: [{ id: 'do-1', warehouse_id: 'w1', company_id: CO }],
+    mfg_sales_order_items: [{ id: 'soi-1', company_id: CO, allocated_batch_no: null, warehouse_id: 'w1' }],
+    inventory_movements: [{ source_doc_type: 'DO', source_doc_id: 'do-1', movement_type: 'OUT', item_code: 'SKU-1', variant_key: '', batch_no: 'PO-7' }],
+  };
+}
+
+describe('Delivery return refuses when the batch it comes back under is unreadable', () => {
+  const cases: Array<[string, string, FailWhen]> = [
+    ["the SO line's allocated batch", 'chair', allocRead],
+    ['the batch the DO shipped under (hard-bound)', 'dining', (t, c) => t === 'inventory_movements' && c === 'source_doc_id, item_code, variant_key, batch_no'],
+  ];
+  for (const [what, group, failWhen] of cases) {
+    test(`unreadable ${what}: reported, no stock IN (never un-batched)`, async () => {
+      const tables = drTables(group);
+      const { sb, rpcCalls } = fakeSupabase(tables, failWhen);
+      const res = await drStockInCore(sb, 'dr-1', 'u1');
+      expect(hasUnreadableLines(res.errors)).toBe(true);
+      expect(res.written).toEqual([]);
+      expect(tables.inventory_movements!.filter((m) => m.source_doc_type === 'DR')).toEqual([]);
+      expect(stockRpc(rpcCalls)).toEqual([]);
+    });
+  }
+
+  test('control: a readable hard-bound line comes back under the batch it shipped', async () => {
+    const { sb } = fakeSupabase(drTables('dining'), () => false);
+    const out = await resolveDrLineBatches(sb, [{ id: 'dri-1', do_item_id: 'di-1', item_code: 'SKU-1', item_group: 'dining', variants: null }], CO);
+    expect(out.get('dri-1')).toBe('PO-7');
+  });
+
+  test("the allocated-batch read is scoped to the return's company", async () => {
+    const tables = drTables('chair');
+    tables.mfg_sales_order_items![0]!.allocated_batch_no = 'PO-9';
+    const { sb } = fakeSupabase(tables, () => false);
+    const seen = eqRecorder(sb, 'mfg_sales_order_items');
+    const out = await resolveDrLineBatches(sb, [{ id: 'dri-1', do_item_id: 'di-1', item_code: 'SKU-1', item_group: 'chair', variants: null }], CO);
+    expect(out.get('dri-1')).toBe('PO-9');
+    expect(seen).toContainEqual(['company_id', CO]);
+  });
 });
 
 // ── Purchase return ─────────────────────────────────────────────────────────

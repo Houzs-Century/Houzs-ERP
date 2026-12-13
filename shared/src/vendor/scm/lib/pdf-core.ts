@@ -1,33 +1,7 @@
 
 import { fmtDate, fmtDateTime, fmtMoneySen } from '@2990s/shared';
 import { pdfHost, type PdfLogo } from './pdf-host';
-
-/** Wrap one letterhead line to `maxW`, breaking ONLY after a comma.
- *
- *  splitTextToSize breaks between WORDS, and an address is not prose: it cut
- *  "…KL Gateway, No. 2," into "…No." / "2," on the owner's 2990 voucher
- *  (2026-09-04: 地址整齐一点). A comma-delimited chunk ("No. 2,", "Menara
- *  SUEZCAP 2,") is the unit a reader parses, so chunks pack greedily into
- *  lines and never split — except a single chunk that alone exceeds the
- *  width, which the CALLER word-wraps as the lesser evil. Exported for its
- *  test. `measure` is the current font's text-width fn, so the wrap always
- *  matches what will actually be painted. */
-export function wrapAtCommas(line: string, maxW: number, measure: (s: string) => number): string[] {
-  const chunks = (line.match(/[^,]+,?/g) ?? [line]).map((s) => s.trim()).filter(Boolean);
-  const out: string[] = [];
-  let cur = '';
-  for (const chunk of chunks) {
-    const candidate = cur ? `${cur} ${chunk}` : chunk;
-    if (cur && measure(candidate) > maxW) {
-      out.push(cur);
-      cur = chunk;
-    } else {
-      cur = candidate;
-    }
-  }
-  if (cur) out.push(cur);
-  return out;
-}
+import { drawDocLetterhead, letterheadLine, LETTERHEAD_PT } from './doc-letterhead';
 
 export const COMPANY = {
   get name(): string { return pdfHost().letterhead().name; },
@@ -325,105 +299,33 @@ export const DOC_TABLE_HEAD_STYLES = {
   lineWidth: { top: 0.4, bottom: 0.4 } as never,
 };
 
+/** The document header: the approved letterhead (doc-letterhead.ts) with this
+ *  document's title, its number (`docNo`, null for a listing or report) and its
+ *  own right-hand lines. Returns the y the body starts at. */
 export function drawHeader(
   doc: import('jspdf').jsPDF,
   opts: {
     docTitle: string;
+    docNo: { label: string; value: string } | null;
     rightMeta: Array<{ label: string; value: string }>;
     logo?: PdfLogo | null;
   },
 ): number {
-  const pageW = doc.internal.pageSize.getWidth();
-  const margin = 14;
-  let y = margin;
-
-  /* Branding logo (owner 2026-07 — 左上角): when the owner has uploaded a
-     logo it renders TOP-LEFT and the company name/address block shifts to
-     sit BESIDE it, keeping the exact same line spacing. No logo (or the
-     memo not yet warmed) → the historic text-only header, byte-identical.
-     The memo is primed by useBranding() at app load and awaited by the SO
-     generator, so multi-page / multi-print runs never refetch. */
-  const gutter = 8;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
-  let rightW = doc.getTextWidth(opts.docTitle);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-  for (const m of opts.rightMeta) {
-    rightW = Math.max(rightW, doc.getTextWidth(`${m.label}: ${m.value}`));
-  }
-
-  let textX = margin;
-  const logo = opts.logo ?? pdfHost().companyLogo();
-  let logoBox: { w: number; h: number } | null = null;
-  if (logo) {
-    const maxW = 40;
-    const maxH = 16;
-    const scale = Math.min(maxW / logo.width, maxH / logo.height);
-    logoBox = { w: logo.width * scale, h: logo.height * scale };
-    textX = margin + logoBox.w + 6;
-  }
-
-  const leftMaxW = Math.max(40, pageW - margin - textX - rightW - gutter);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(16);
-  const nameLines = doc.splitTextToSize(COMPANY.name, leftMaxW) as string[];
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-  const regLines = doc.splitTextToSize(COMPANY.reg, leftMaxW) as string[];
-  const addressLines = COMPANY.addressLines.flatMap((line) =>
-    wrapAtCommas(line, leftMaxW, (s) => doc.getTextWidth(s)).flatMap((l) =>
-      doc.getTextWidth(l) > leftMaxW ? (doc.splitTextToSize(l, leftMaxW) as string[]) : [l],
-    ),
-  );
-
-  let logoBottomY = 0;
-  if (logo && logoBox) {
-    /* Vertical centring (owner 2026-07 — 左上角的中间位置): the company text
-       block spans from the name's cap line (margin - 5, the 16pt cap height
-       above the baseline at `margin`) down to the last address-line baseline.
-       Centre the logo's midline on that block's midline; a logo TALLER than
-       the block keeps the historic top alignment so it never floats above the
-       page margin. Measured from the WRAPPED lines, so a block that grew a
-       line still centres correctly. */
-    const blockTop = margin - 5;
-    const lastBaseline =
-      margin + 6 * (nameLines.length - 1) + 5 * regLines.length + 4 * addressLines.length;
-    const blockH = lastBaseline - blockTop;
-    const topY = logoBox.h < blockH ? blockTop + (blockH - logoBox.h) / 2 : blockTop;
-    try {
-      doc.addImage(logo.dataUrl, logo.format, margin, topY, logoBox.w, logoBox.h);
-      logoBottomY = topY + logoBox.h;
-    } catch {
-      textX = margin;
-    }
-  }
-
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(16);
-  nameLines.forEach((line, i) => {
-    if (i) y += 6;
-    doc.text(line, textX, y);
+  const lineWidth = doc.getLineWidth();
+  const { ruleY } = drawDocLetterhead(doc, {
+    title: opts.docTitle,
+    docNoText: opts.docNo ? letterheadLine(opts.docNo.label, opts.docNo.value) : null,
+    docNoPt: LETTERHEAD_PT.docNo,
+    subLines: opts.rightMeta.map((m) => letterheadLine(m.label, m.value)),
+    writeInBoxLabel: null,
+    logo: opts.logo ?? null,
+    margin: 14,
+    top: 14,
   });
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-  for (const line of regLines) {
-    y += 5;
-    doc.text(line, textX, y);
-  }
-  for (const line of addressLines) {
-    y += 4;
-    doc.text(line, textX, y);
-  }
-
-  let rightY = margin;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
-  doc.text(opts.docTitle, pageW - margin, rightY, { align: 'right' });
-  rightY += 6;
+  doc.setLineWidth(lineWidth);
+  doc.setDrawColor(180);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-  for (const m of opts.rightMeta) {
-    doc.text(`${m.label}: ${m.value}`, pageW - margin, rightY, { align: 'right' });
-    rightY += 5;
-  }
-
-  y = Math.max(y, rightY) + 6;
-  if (logoBottomY) y = Math.max(y, logoBottomY + 3);
-  doc.setDrawColor(180); doc.line(margin, y, pageW - margin, y);
-  return y + 4;
+  return ruleY + 4;
 }
 
 export function drawTwoColInfo(

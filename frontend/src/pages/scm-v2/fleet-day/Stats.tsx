@@ -1,15 +1,18 @@
 import { cn } from '../../../lib/utils';
 import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import type { DayStats } from '../../../vendor/scm/lib/fleet-day-cards';
+import type { LiveCounts } from '../../../vendor/scm/lib/live-eta';
 
 type Tone = 'ok' | 'err' | 'default';
 
-/** The day KPI strip — Lorries / Drops / Delivered / On the way / Late / Total
- *  value / POD rate. One white row of seven (design handoff v2, Layout A): the
- *  cells auto-fit so on a wide screen all seven sit in a single line with large
- *  tabular numbers, wrapping only when the viewport is narrow. */
-export function FleetDayStats({ stats }: { stats: DayStats }) {
-  const items: Array<{ label: string; value: string | number; tone?: Tone }> = [
+/** The day KPI strip: the live Moving / On time / At risk counts (null = not live, shown as a dash), then
+ *  Lorries / Drops / Delivered / On the way / Late / Total value / POD rate. Cells auto-fit and wrap on a narrow screen. */
+export function FleetDayStats({ stats, live }: { stats: DayStats; live: LiveCounts | null }) {
+  const liveHint = live ? undefined : 'Live counts need today and the map open';
+  const items: Array<{ label: string; value: string | number; tone?: Tone; hint?: string }> = [
+    { label: 'Moving', value: live?.moving ?? '—', hint: liveHint ?? 'Lorries with a fresh GPS fix at 5 km/h or more' },
+    { label: 'On time', value: live?.onTime ?? '—', tone: live ? 'ok' : 'default', hint: liveHint ?? 'Open drops whose live ETA is inside the promised slot' },
+    { label: 'At risk', value: live?.atRisk ?? '—', tone: live && live.atRisk > 0 ? 'err' : 'default', hint: liveHint ?? 'Open drops whose live ETA is after the promised slot' },
     { label: 'Lorries', value: stats.lorries },
     { label: 'Drops', value: stats.drops },
     { label: 'Delivered', value: stats.delivered, tone: 'ok' },
@@ -24,7 +27,7 @@ export function FleetDayStats({ stats }: { stats: DayStats }) {
       style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}
     >
       {items.map((s, i) => (
-        <div key={i} className="flex flex-col gap-1 border-l border-border-subtle px-4 py-3 first:border-l-0">
+        <div key={i} title={s.hint} className="flex flex-col gap-1 border-l border-border-subtle px-4 py-3 first:border-l-0">
           <span className="font-mono text-[11px] font-semibold uppercase tracking-brand text-ink-muted">{s.label}</span>
           <span
             className={cn(

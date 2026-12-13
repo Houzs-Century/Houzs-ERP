@@ -516,7 +516,7 @@ const PROJECTS_LIST_FILTER_KEYS = [
 
 function ProjectsListView() {
   const { can, user } = useAuth();
-  const seeOrg = canSeeSoloOrganizer(user); // solo roadshow organizer: BD / Owner / weisiang only (owner 2026-09-18)
+  const seeOrg = canSeeSoloOrganizer(user); // solo roadshow organizer: the Can open projects tick only (owner 2026-09-18, 2026-12-10)
   const toast = useToast();
   const navigate = useNavigate();
   const { unreadByProject } = useNotifications();
@@ -579,7 +579,7 @@ function ProjectsListView() {
   const [showCreate, setShowCreate] = useState(false);
   useEffect(() => {
     if (params.get("new") === "1") {
-      // Only BD / owner / weisiang may open the create modal (owner 2026-07-24);
+      // Only a member ticked "Can open projects" may open the create modal (owner 2026-12-10);
       // strip the flag either way so it doesn't linger on the URL.
       if (canCreateEvent(user)) setShowCreate(true);
       const next = new URLSearchParams(params);
@@ -1302,8 +1302,8 @@ function ProjectsListView() {
           ]}
         />
         {/* Organizer filter (owner 2026-10-22, "add on organizer"). Multi-select
-            like brand/status. Gated on seeOrg (canSeeSoloOrganizer: BD/Owner/
-            weisiang) because the dropdown enumerates organizer names, and a
+            like brand/status. Gated on seeOrg (canSeeSoloOrganizer: the Can open
+            projects tick) because the dropdown enumerates organizer names, and a
             solo roadshow's organizer (mall mgmt) is masked to "SOLO" everywhere
             else for users without that permission — listing the raw names here
             would leak them. Exhibition organizers aren't secret, but the pool
@@ -5478,7 +5478,7 @@ function CrewSlotRow({
       <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[minmax(0,1fr)_6.75rem] sm:items-center">
         <div className="flex min-w-0 items-center gap-1">
           <UserCircle2 size={12} className={cn("shrink-0", color)} />
-          <span className="w-11 shrink-0 text-[9px] font-semibold uppercase tracking-wider text-ink-muted">
+          <span className="w-14 shrink-0 whitespace-nowrap text-[9px] font-semibold uppercase tracking-wider text-ink-muted">
             {label}
           </span>
           {adding ? (
@@ -5709,7 +5709,7 @@ function PhaseCrewEditor({
           <div key={li} className="space-y-1 rounded-lg border border-border bg-bg/30 p-2.5">
             <div className="flex items-center gap-1">
               <Truck size={12} className="shrink-0 text-ink-secondary" />
-              <span className="w-11 shrink-0 text-[9px] font-bold uppercase tracking-wider text-ink-secondary">Lorry {li + 1}</span>
+              <span className="w-14 shrink-0 whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-ink-secondary">Lorry {li + 1}</span>
               <input
                 list={lorryListId}
                 value={lorry.plate}
@@ -6471,7 +6471,7 @@ function ProjectSalesEntriesSection({
 
   const rows = list.data?.data ?? [];
   const totals = list.data?.totals;
-  const projectLabel = salesOrderProjectLabel(project, canSeeSoloOrganizer(auth.user)); // solo: organizer masked outside BD/Owner/weisiang (owner 2026-09-18)
+  const projectLabel = salesOrderProjectLabel(project, canSeeSoloOrganizer(auth.user)); // solo: organizer masked outside the Can open projects tick (owner 2026-09-18)
 
   const salesEntryCount = totals
     ? totals.by_status.draft + totals.by_status.submitted + totals.by_status.pushed

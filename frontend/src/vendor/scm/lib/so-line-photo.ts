@@ -5,6 +5,8 @@ import {
   fetchSoItemPhotoBlob,
   fetchPoItemPhotoSignedUrl,
   fetchPoItemPhotoBlob,
+  fetchConsignmentItemPhotoSignedUrlPayload,
+  fetchConsignmentItemPhotoBlob,
   isDirectlyLoadableUrl,
   isProxyPhotoPayload,
   PhotoProxyError,
@@ -12,7 +14,7 @@ import {
 } from './sales-order-queries';
 import { THUMB_KEY_SUFFIX } from '../../../lib/imagePipeline';
 
-export type LinePhotoSource = 'so' | 'po';
+export type LinePhotoSource = 'so' | 'po' | 'cso';
 
 const PHOTO_FETCHERS: Record<LinePhotoSource, {
   signedUrl: (docId: string, itemId: string, photoKey: string) => Promise<PhotoUrlPayload>;
@@ -25,6 +27,10 @@ const PHOTO_FETCHERS: Record<LinePhotoSource, {
   po: {
     signedUrl: (d, i, k) => fetchPoItemPhotoSignedUrl(d, i, k),
     blob: (d, i, k) => fetchPoItemPhotoBlob(d, i, k),
+  },
+  cso: {
+    signedUrl: (d, i, k) => fetchConsignmentItemPhotoSignedUrlPayload(d, i, k),
+    blob: (d, i, k) => fetchConsignmentItemPhotoBlob(d, i, k),
   },
 };
 
@@ -269,6 +275,14 @@ export const soLinePhotoLightboxBase = (docNo: string, itemId: string): string =
  *  PO row id rather than a doc_no. */
 export const poLinePhotoLightboxBase = (poId: string, itemId: string): string =>
   `/api/scm/mfg-purchase-orders/${encodeURIComponent(poId)}/items/${encodeURIComponent(itemId)}/photos`;
+
+export const consignmentLinePhotoLightboxBase = (docNo: string, itemId: string): string =>
+  `/api/scm/consignment-orders/${encodeURIComponent(docNo)}/items/${encodeURIComponent(itemId)}/photos`;
+
+export const linePhotoLightboxBase = (source: LinePhotoSource, docId: string, itemId: string): string =>
+  source === 'po' ? poLinePhotoLightboxBase(docId, itemId)
+    : source === 'cso' ? consignmentLinePhotoLightboxBase(docId, itemId)
+      : soLinePhotoLightboxBase(docId, itemId);
 
 /** Content type for a photo key, from its extension. R2 hands back
  *  `application/octet-stream` for objects stored without a type, and an

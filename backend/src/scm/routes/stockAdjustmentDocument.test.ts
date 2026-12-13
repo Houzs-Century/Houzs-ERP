@@ -8,10 +8,12 @@ import type { Env, Variables } from '../env';
 function makeSb() {
   return Object.assign(
     fakeSb({
-      warehouses: [{ id: 'wh-1', code: 'KL', company_id: 1 }],
+      warehouses: [{ id: 'wh-1', code: 'KL', company_id: 1 }, { id: 'wh-2', code: 'JB', company_id: 2 }],
       stock_adjustments: [
         { id: 'sa-1', adjustment_no: 'HC-SA-2610-001', warehouse_id: 'wh-1', notes: null, company_id: 1,
           created_by: null, created_at: '2026-10-07T00:00:00Z', updated_at: '2026-10-07T00:00:00Z' },
+        { id: 'sa-2', adjustment_no: 'HC-SA-2612-009', warehouse_id: 'wh-1', notes: null, company_id: 1,
+          created_by: null, created_at: '2026-12-02T00:00:00Z', updated_at: '2026-12-02T00:00:00Z' },
         { id: 'sa-9', adjustment_no: '2990-SA-2610-001', warehouse_id: 'wh-1', notes: 'other company', company_id: 2,
           created_by: null, created_at: '2026-10-07T00:00:00Z', updated_at: '2026-10-07T00:00:00Z' },
       ],
@@ -19,21 +21,35 @@ function makeSb() {
         { id: 'l-1', stock_adjustment_id: 'sa-1', company_id: 1, line_no: 1, item_code: 'CH-1', product_name: 'Chair',
           item_group: null, variants: null, description2: null, variant_key: '', batch_no: null, qty: -3,
           reason_code: 'DAMAGE', notes: null },
+        { id: 'l-2', stock_adjustment_id: 'sa-2', company_id: 1, line_no: 1, item_code: 'MAT-1', product_name: 'Mattress',
+          item_group: null, variants: null, description2: null, variant_key: '', batch_no: null, qty: -4,
+          reason_code: 'DAMAGE', notes: null },
       ],
       inventory_movements: [
         { id: 'm-1', movement_type: 'ADJUSTMENT', warehouse_id: 'wh-1', item_code: 'CH-1', variant_key: '', batch_no: null,
           qty: -3, unit_cost_sen: 1000, source_doc_type: 'ADJUSTMENT', source_doc_id: 'sa-1',
           source_doc_no: 'HC-SA-2610-001', company_id: 1 },
+        ...[['HC-SA-2612-001', -2], ['HC-SA-2612-005', -2]].map(([b, q], i) => ({
+          id: `m-p${i}`, movement_type: 'ADJUSTMENT', warehouse_id: 'wh-1', item_code: 'MAT-1', variant_key: '', batch_no: b,
+          qty: q, unit_cost_sen: 900, source_doc_type: 'ADJUSTMENT', source_doc_id: 'sa-2',
+          source_doc_no: 'HC-SA-2612-009', company_id: 1 })),
       ],
       v_inventory_lots_open: [
         { warehouse_id: 'wh-1', item_code: 'CH-1', variant_key: '', batch_no: null, qty_remaining: 7, company_id: 1 },
         { warehouse_id: 'wh-1', item_code: 'CH-2', variant_key: '', batch_no: null, qty_remaining: 4, company_id: 1 },
+        { id: 'lot-a', warehouse_id: 'wh-1', item_code: 'MAT-1', variant_key: '', batch_no: 'HC-SA-2612-005', qty_remaining: 3, received_at: '2026-12-05T00:00:00Z', company_id: 1 },
+        { id: 'lot-b', warehouse_id: 'wh-1', item_code: 'MAT-1', variant_key: '', batch_no: 'HC-SA-2612-001', qty_remaining: 2, received_at: '2026-12-01T00:00:00Z', company_id: 1 },
+        { id: 'lot-c', warehouse_id: 'wh-1', item_code: 'MAT-1', variant_key: '', batch_no: 'HC-PO-2611-004', qty_remaining: 10, received_at: '2026-11-01T00:00:00Z', company_id: 1 },
+        { id: 'lot-d', warehouse_id: 'wh-2', item_code: 'MAT-1', variant_key: '', batch_no: '2990-SA-2612-001', qty_remaining: 2, received_at: '2026-12-01T00:00:00Z', company_id: 2 },
+        { id: 'lot-e', warehouse_id: 'wh-2', item_code: 'MAT-1', variant_key: '', batch_no: '2990-SA-2612-005', qty_remaining: 3, received_at: '2026-12-05T00:00:00Z', company_id: 2 },
       ],
       inventory_lots: [
         { warehouse_id: 'wh-1', item_code: 'CH-1', variant_key: '', unit_cost_sen: 1200, qty_remaining: 7,
           source_doc_type: 'GRN', received_at: '2026-09-01T00:00:00Z', company_id: 1 },
         { warehouse_id: 'wh-1', item_code: 'CH-2', variant_key: '', unit_cost_sen: 500, qty_remaining: 4,
           source_doc_type: 'GRN', received_at: '2026-09-01T00:00:00Z', company_id: 1 },
+        { warehouse_id: 'wh-2', item_code: 'CH-1', variant_key: '', unit_cost_sen: 1200, qty_remaining: 7,
+          source_doc_type: 'GRN', received_at: '2026-09-01T00:00:00Z', company_id: 2 },
       ],
       entity_audit_log: [],
       app_config: [],
@@ -91,7 +107,7 @@ describe('POST /inventory/adjustments — one document', () => {
     const res = await call('POST', '/', { warehouseId: 'wh-1', lines: [line('CH-2', -5)] });
     expect(res.status).toBe(422);
     expect((sb.tables.stock_adjustments as Row[]).length).toBe(before);
-    expect(movements()).toHaveLength(1);
+    expect(movements()).toHaveLength(3);
   });
 });
 
@@ -133,5 +149,50 @@ describe('PATCH /inventory/adjustments/:id — edit moves only the difference', 
     const res = await call('PATCH', '/sa-9', { notes: 'should not land' }, 1);
     expect(res.status).toBe(404);
     expect((sb.tables.stock_adjustments as Row[]).find((h) => h.id === 'sa-9')!.notes).toBe('other company');
+  });
+});
+
+describe('company 1: a no-batch write-off draws SA / STK document batches as one pool (owner 2026-12-02)', () => {
+  it('+2 from one SA and +3 from another, nothing un-batched: writing off 4 saves, oldest SA first', async () => {
+    const res = await call('POST', '/', { warehouseId: 'wh-1', lines: [line('MAT-1', -4)] });
+    expect(res.status).toBe(201);
+    const { id } = await res.json() as { id: string };
+    expect(docMovements(id).map((m) => [m.batch_no, m.qty])).toEqual([['HC-SA-2612-001', -2], ['HC-SA-2612-005', -2]]);
+    expect(docLines(id).map((l) => [l.batch_no, l.qty])).toEqual([[null, -4]]);
+  });
+
+  it('a PO batch stays its own bucket: 6 is more than the 5 in the pool, refused', async () => {
+    const res = await call('POST', '/', { warehouseId: 'wh-1', lines: [line('MAT-1', -6)] });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { message: string }).message).toContain('only 5 on hand');
+  });
+
+  it('re-saving a pooled write-off unchanged moves nothing', async () => {
+    const res = await call('PATCH', '/sa-2', { lines: [line('MAT-1', -4)] });
+    expect(res.status).toBe(200);
+    expect(docMovements('sa-2')).toHaveLength(2);
+  });
+
+  it('company 2 (2990) keeps exact buckets: the same write-off is refused', async () => {
+    const res = await call('POST', '/', { warehouseId: 'wh-2', lines: [line('MAT-1', -4)] }, 2);
+    expect(res.status).toBe(422);
+  });
+});
+
+describe('found stock is batched by its own SA number for company 1 only (owner 2026-12-02)', () => {
+  it('company 1: the line and its movement carry the new adjustment number', async () => {
+    const res = await call('POST', '/', { warehouseId: 'wh-1', lines: [line('CH-1', 2, 'FOUND')] });
+    expect(res.status).toBe(201);
+    const { id, adjustmentNo } = await res.json() as { id: string; adjustmentNo: string };
+    expect(docMovements(id).map((m) => m.batch_no)).toEqual([adjustmentNo]);
+    expect(docLines(id).map((l) => l.batch_no)).toEqual([adjustmentNo]);
+  });
+
+  it('company 2: no batch is stamped, exactly as before', async () => {
+    const res = await call('POST', '/', { warehouseId: 'wh-2', lines: [line('CH-1', 2, 'FOUND')] }, 2);
+    expect(res.status).toBe(201);
+    const { id } = await res.json() as { id: string };
+    expect(docMovements(id).map((m) => m.batch_no)).toEqual([null]);
+    expect(docLines(id).map((l) => l.batch_no)).toEqual([null]);
   });
 });

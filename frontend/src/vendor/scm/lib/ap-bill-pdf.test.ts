@@ -120,7 +120,7 @@ describe('the drawn AP BILL', () => {
     await renderApBillInto(doc, autoTable, bill({ status: 'DRAFT', je_no: null, posted_at: null }), nameOf);
     const has = (needle: string) => draws.some((d) => d.text.includes(needle));
     expect(has('AP BILL')).toBe(true);
-    expect(has('No: 2990-API-2609-001')).toBe(true);
+    expect(has('No : 2990-API-2609-001')).toBe(true);
     expect(has('DRAFT · not posted to the ledger')).toBe(true);
     expect(has('HOUZS VENTURE HOLDING SDN BHD')).toBe(true);
     expect(has('Supplier’s invoice no.')).toBe(true);

@@ -9,7 +9,7 @@
    beside each month. The server half is backend/tests/rpReport.test.ts and
    backend/tests/cashFlowForecast.test.ts. */
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -79,6 +79,7 @@ vi.mock('../../vendor/scm/lib/rp-report-queries', async (importOriginal) => ({
 }));
 const columnPaths = vi.hoisted(() => [] as string[]);
 const forecastAnswer = vi.hoisted(() => ({ value: null as unknown }));
+const docTotalsByFrom = vi.hoisted(() => ({ value: null as Record<string, { siSen: number; siCount: number; soSen: number; soCount: number }> | null }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
   authedFetch: async (path: string) => {
     columnPaths.push(path);
@@ -92,7 +93,9 @@ vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
       return { currentMonth: '2026-07', shown: ['2026-07'], months: {}, notOffered: [], accounts: [{ code: '202-1000', name: 'EQUIPMENT (OFFICE)', group: { id: 'cf:funding:capex', label: 'CAPITAL EXPENDITURE (CAPEX)' } }] };
     }
     if (path.includes('/cash-flow-forecast')) return forecastAnswer.value;
-    return shownReport.value ?? report;
+    const answer = shownReport.value ?? report;
+    const docTotals = path.includes('&refs=1') ? docTotalsByFrom.value?.[/[?&]from=([\d-]+)/.exec(path)?.[1] ?? ''] : undefined;
+    return docTotals ? { ...answer, docTotals } : answer;
   },
 }));
 vi.mock('../../vendor/scm/lib/dashboard-queries', async (importOriginal) => ({
@@ -114,7 +117,9 @@ vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ can: () => true }) 
 vi.mock('./ReportLayoutEditor', () => ({ ReportLayoutEditor: () => <div role="dialog" aria-label="Layout · Receipts & Payments">editor</div> }));
 
 import { ReceiptsPaymentsTab, cashChartMonth } from './ReceiptsPayments';
+import { DOC_TOTALS_HINT, DOC_TOTALS_LABEL } from './reports/cashFlowSplit';
 import type { DashboardPeriod } from '../../vendor/scm/lib/dashboard-queries';
+import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 
 const JULY = '/scm/accounting?tab=rp&from=2026-07-01&to=2026-07-31';
 const at = (url = JULY) => render(
@@ -325,6 +330,81 @@ describe('Settlement / Deposit on the Cash Flow', () => {
       '|Total', '|%', 'Jul 2026|Settlement', 'Jul 2026|Deposit', 'Jun 2026|Settlement', 'Jun 2026|Deposit', 'May 2026|Settlement', 'May 2026|Deposit',
     ]);
     expect(xs.tables[0]!.rows.find((r) => r.label === 'Supplier advances (预付)')!.spans).toEqual({ 2: 2, 4: 2, 6: 2 });
+  });
+
+  /* Owner 2026-12-03: a line at the very top — above each month's Settlement its sales invoice total,
+     above its Deposit its sales order total; Excel and PDF carry it too. For reference, in no total. */
+  describe('the SI / SO reference line', () => {
+    beforeEach(() => {
+      docTotalsByFrom.value = {
+        '2026-07-01': { siSen: 64_000, siCount: 4, soSen: 312_000, soCount: 4 },
+        '2026-06-01': { siSen: 1_500, siCount: 1, soSen: 2_500, soCount: 1 },
+        '2026-05-01': { siSen: 0, siCount: 0, soSen: 700, soCount: 2 },
+      };
+    });
+    afterEach(() => { docTotalsByFrom.value = null; });
+    const bodyRows = () => [...screen.getByRole('table', { name: 'Cash flow' }).querySelectorAll<HTMLTableRowElement>('tbody > tr')];
+
+    test('the first row: each month’s SI total under Settlement, SO total under Deposit, the count on hover; Total blank; muted; opens nothing', async () => {
+      await openSplit();
+      const first = bodyRows()[0]!;
+      expect(first.querySelector('th')!.textContent).toBe(DOC_TOTALS_LABEL);
+      expect(first.querySelector('th')!.getAttribute('title')).toBe(DOC_TOTALS_HINT);
+      expect(first.getAttribute('data-kind')).toBe('memo');
+      expect(first.className).toMatch(/rowMuted/);
+      expect([...first.querySelectorAll('td')].map((td) => [td.textContent, td.getAttribute('title')])).toEqual([
+        ['', null],
+        ['640.00', '4 sales invoices'], ['3,120.00', '4 sales orders'],
+        ['15.00', '1 sales invoice'], ['25.00', '1 sales order'],
+        ['0.00', '0 sales invoices'], ['7.00', '2 sales orders'],
+      ]);
+      expect(within(first).queryAllByRole('button')).toHaveLength(0);
+      const reads = columnPaths.map((p) => ({ from: /[?&]from=([\d-]+)/.exec(p)![1]!, to: /[?&]to=([\d-]+)/.exec(p)![1]!, refs: p.includes('&refs=1') }));
+      expect(reads.filter((x) => x.refs).map((x) => x.from)).toContain('2026-07-01');
+      const onlyMonthsAsk = reads.every((x) => x.refs === (x.from.slice(0, 7) === x.to.slice(0, 7)));
+      expect(onlyMonthsAsk).toBe(true);
+    });
+
+    test('every other row reads as before, the subtotals, the surplus and the balances among them', async () => {
+      await openSplit();
+      const withLine = bodyRows().map((r) => r.textContent);
+      cleanup();
+      docTotalsByFrom.value = null;
+      await openSplit();
+      expect(screen.queryByText(DOC_TOTALS_LABEL)).toBeNull();
+      expect(withLine[0]).toContain(DOC_TOTALS_LABEL);
+      expect(withLine.slice(1)).toEqual(bodyRows().map((r) => r.textContent));
+    });
+
+    test('not in the Total or By month views, which never ask for it', async () => {
+      at();
+      expect(screen.queryByText(DOC_TOTALS_LABEL)).toBeNull();
+      fireEvent.click(within(screen.getByRole('group', { name: 'Columns' })).getByRole('button', { name: 'By month' }));
+      fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
+      await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', 'Jul 2026%', 'Jun 2026%', 'May 2026%']));
+      expect(screen.queryByText(DOC_TOTALS_LABEL)).toBeNull();
+      expect(columnPaths.length).toBeGreaterThan(0);
+      expect(columnPaths.some((p) => p.includes('refs=1'))).toBe(false);
+    });
+
+    test('Excel and PDF carry it as the first row, in the same columns, its amounts as numbers', async () => {
+      await openSplit();
+      fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+      await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(1));
+      const [sheet] = xlsx.mock.calls[0]! as [ReportSheet];
+      expect(sheet.tables[0]!.rows[0]).toEqual({ kind: 'memo', depth: 0, label: DOC_TOTALS_LABEL, cells: ['', '', 64_000, 312_000, 1_500, 2_500, 0, 700] });
+      const { AMOUNT_FORMAT, sheetMatrix } = await vi.importActual<typeof import('../../vendor/scm/lib/report-sheet-xlsx')>('../../vendor/scm/lib/report-sheet-xlsx');
+      const row = sheetMatrix(sheet).find((r) => r[0]?.value === DOC_TOTALS_LABEL)!;
+      expect(row.slice(1).map((c) => c && { value: c.value, number: c.type === Number, format: c.format })).toEqual([
+        { value: '', number: false }, { value: '', number: false },
+        ...[640, 3_120, 15, 25, 0, 7].map((value) => ({ value, number: true, format: AMOUNT_FORMAT })),
+      ]);
+      fireEvent.click(screen.getByRole('button', { name: 'PDF' }));
+      await waitFor(() => expect(pdf).toHaveBeenCalledTimes(1));
+      const [paper] = pdf.mock.calls[0]! as [ReportSheet];
+      const { printedTable } = await vi.importActual<typeof import('../../vendor/scm/lib/report-sheet-pdf')>('../../vendor/scm/lib/report-sheet-pdf');
+      expect(printedTable(paper.tables[0]!, paper.fmt).body[0]).toEqual([DOC_TOTALS_LABEL, '', '640.00', '3,120.00', '15.00', '25.00', '0.00', '7.00']);
+    });
   });
 });
 

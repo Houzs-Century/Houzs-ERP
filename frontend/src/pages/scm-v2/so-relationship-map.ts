@@ -23,7 +23,7 @@
 // Linked must answer when it is clicked. Nodes with a real document navigate to
 // it; the ones that cannot (see below) say why in-app instead of doing nothing.
 
-import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { useCallback, useMemo } from 'react';
 import { useOpenDocInTab } from '../../lib/openDocInTab';
 import { useAuth } from '../../auth/AuthContext';
@@ -32,6 +32,7 @@ import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useDocumentFlow, useCandidatePos, type FlowNode } from '../../vendor/scm/lib/flow-queries';
 import type { ChainNode, AmendmentChip, PairingKind } from '../../components/scm-v2/DocumentRelationshipMapModal';
 import { useDocChoice, type DocChoiceApi } from './doc-choice';
+import { hasProvenancePo, stockPathRows, type StockPathRow } from '../../vendor/scm/lib/stock-path-view';
 
 /** The header columns the chain reads. Loose on purpose — the two SO detail
  *  pages carry their own (differently-typed) SoHeader. */
@@ -87,6 +88,7 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
   returns: AmendmentChip[];
   onReturnClick: (r: AmendmentChip) => boolean;
   pairing: { kind: PairingKind } | null;
+  stockPaths: StockPathRow[];
 } & DocChoiceApi {
   const notify = useNotify();
   const openDoc = useOpenDocInTab();
@@ -96,6 +98,7 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
 
   const docNo = salesOrder?.doc_no ?? null;
   const flow = useDocumentFlow('so', docNo);
+  const stockPaths = useMemo(() => stockPathRows(flow.data?.stockPaths, null), [flow.data]);
   const doNodes = useMemo(() => flowNodesOf(flow.data, 'do'), [flow.data]);
   const siNodes = useMemo(() => flowNodesOf(flow.data, 'si'), [flow.data]);
   const grnNodes = useMemo(() => flowNodesOf(flow.data, 'grn'), [flow.data]);
@@ -105,6 +108,8 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
   // purchase_invoices); the chain just never showed them.
   const poNodes = useMemo(() => flowNodesOf(flow.data, 'po'), [flow.data]);
   const piNodes = useMemo(() => flowNodesOf(flow.data, 'pi'), [flow.data]);
+  const loanerNodes = useMemo(() => flowNodesOf(flow.data, 'cdo'), [flow.data]);
+  const canOpenCn = can('scm.access') || pageAccess('scm.consignment.notes') !== 'none';
   const returns: AmendmentChip[] = useMemo(
     () => flowNodesOf(flow.data, 'dr').map((n) => ({ id: n.id, label: n.label, status: n.status })),
     [flow.data],
@@ -156,7 +161,7 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
     [canOpenDr, notify, openDoc],
   );
 
-  const poRef = customerRefOf(salesOrder);
+  const poRef = salesOrderRefOf(salesOrder);
 
   const nodes: ChainNode[] = useMemo(() => {
     if (!salesOrder) return [];
@@ -189,6 +194,15 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
               : 'Tap to view all',
         state: doNodes.length > 0 ? 'done' : 'pending',
       },
+      ...(loanerNodes.length > 0
+        ? [{
+          type: 'Loaner out',
+          doc: loanerNodes.length === 1 ? loanerNodes[0]!.label : `${loanerNodes.length} consignment notes`,
+          meta: !canOpenCn ? 'Consignment Note' : loanerNodes.length === 1 ? 'Open' : 'List',
+          state: 'done' as const,
+          aside: true,
+        }]
+        : []),
       {
         type: 'Sales Invoice',
         doc:
@@ -265,7 +279,7 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
         state: piNodes.length > 0 ? 'done' : 'pending',
       },
     ];
-  }, [salesOrder, poRef, doNodes, siNodes, grnNodes, poNodes, piNodes, candidatePos, canOpenGrn, canOpenPo, canOpenPi]);
+  }, [salesOrder, poRef, doNodes, siNodes, grnNodes, poNodes, piNodes, loanerNodes, candidatePos, canOpenGrn, canOpenPo, canOpenPi, canOpenCn]);
 
   const onNodeClick = useCallback(
     (n: ChainNode): boolean => {
@@ -278,6 +292,22 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
           title: 'Delivered on more than one DO',
           intro: 'This order shipped across several Delivery Orders. Pick one to open it.',
           docs: doNodes.map((d) => ({ id: d.id, label: d.label, sub: d.status, to: `/scm/delivery-orders/${d.id}` })),
+        });
+        return false;
+      }
+      if (n.type === 'Loaner out' && loanerNodes.length > 0) {
+        if (!canOpenCn) {
+          void notify({ title: 'Consignment Notes are not open to you', body: `Goods are on loan to this customer on ${loanerNodes.map((x) => x.label).join(', ')}. Ask an admin for access to open it.` });
+          return false;
+        }
+        if (loanerNodes.length === 1) {
+          openDoc(`/scm/consignment-notes/${loanerNodes[0]!.id}`);
+          return true;
+        }
+        openChoice({
+          title: 'On loan on more than one Consignment Note',
+          intro: 'Goods for this order are on loan across several Consignment Notes. Pick one to open it.',
+          docs: loanerNodes.map((d) => ({ id: d.id, label: d.label, sub: d.status, to: `/scm/consignment-notes/${d.id}` })),
         });
         return false;
       }
@@ -374,13 +404,13 @@ export function useSoRelationshipMap(salesOrder: SoRelationshipHeader | null): {
       }
       return false;
     },
-    [openDoc, notify, openChoice, showCustomerPo, salesOrder?.doc_no, doNodes, siNodes, grnNodes, poNodes, piNodes, candidatePos, canOpenGrn, canOpenPo, canOpenPi],
+    [openDoc, notify, openChoice, showCustomerPo, salesOrder?.doc_no, doNodes, siNodes, grnNodes, poNodes, piNodes, loanerNodes, candidatePos, canOpenGrn, canOpenPo, canOpenPi, canOpenCn],
   );
 
   const pairing = useMemo<{ kind: PairingKind } | null>(
-    () => (poNodes.length > 0 ? { kind: 'provenance' } : null),
-    [poNodes],
+    () => (hasProvenancePo(flow.data) ? { kind: 'provenance' } : null),
+    [flow.data],
   );
 
-  return { nodes, onNodeClick, amendments, onAmendmentClick, returns, onReturnClick, pairing, choice, openChoice, closeChoice, pickChoice };
+  return { nodes, onNodeClick, amendments, onAmendmentClick, returns, onReturnClick, pairing, stockPaths, choice, openChoice, closeChoice, pickChoice };
 }

@@ -56,6 +56,7 @@ export async function generateArListingPdf(rows: ArListRow[], filter: ArListingF
   await ensurePdfCjkFont(doc, rows);
   const y = drawHeader(doc, {
     docTitle: 'CUSTOMER INVOICE LISTING',
+    docNo: null,
     rightMeta: [
       { label: 'Printed', value: fmtDocStamp() },
       { label: 'Showing', value: SHOWING[filter.kind] },

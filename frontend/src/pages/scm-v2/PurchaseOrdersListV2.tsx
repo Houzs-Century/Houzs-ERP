@@ -1,7 +1,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { funnelTicked } from "../../hooks/useServerColumnFunnels";
-import { conditionDateRange } from "../../components/dataTableConditionFilters";
+import { conditionDateRange, serverConditionCols } from "../../components/dataTableConditionFilters";
 import { purchaseOrderRowMenu } from "./row-menus";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { buildVariantSummary, fmtSen, fmtDate, orderLineIdentity } from "@2990s/shared";
@@ -793,7 +793,7 @@ export function PurchaseOrdersListV2() {
      and the MRP-derived Assigned SO / Delivered) stays
      client-side on the loaded page — those columns are line- or MRP-level and
      the list query cannot express them cheaply. */
-  const [serverFunnels, setServerFunnels] = useState<{ creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; docDates?: string[]; from?: string; to?: string }>({});
+  const [serverFunnels, setServerFunnels] = useState<{ creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; docDates?: string[]; from?: string; to?: string; cols?: Record<string, string[]> }>({});
   const { requestTerm: debouncedSearch } = useDebouncedSearchTerm(search);
 
   const apiStatus = status === "all" ? undefined : status;
@@ -874,16 +874,13 @@ export function PurchaseOrdersListV2() {
   const funnelSyncedRef = useRef(false);
   const serverFunnelSigRef = useRef("");
   const onColFiltersChange = (colFilters: Record<string, string[] | undefined>) => {
-    const pick = (key: string): string[] | undefined => {
-      const v = colFilters[key];
-      return v && v.length > 0 ? v : undefined;
-    };
     const next = {
-      creditorNames: pick("supplier"),
-      creditorCodes: pick("creditor_code"),
-      currencies: pick("currency"),
+      creditorNames: funnelTicked(colFilters, "supplier"),
+      creditorCodes: funnelTicked(colFilters, "creditor_code"),
+      currencies: funnelTicked(colFilters, "currency"),
       docDates: funnelTicked(colFilters, "po_date"),
       ...conditionDateRange(colFilters.po_date),
+      cols: serverConditionCols(colFilters, ["po_date"]),
     };
     const sig = JSON.stringify(next);
     if (sig === serverFunnelSigRef.current) return;

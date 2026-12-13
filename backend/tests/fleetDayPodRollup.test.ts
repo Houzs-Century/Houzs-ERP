@@ -43,16 +43,33 @@ describe('assembleDayView — per-trip POD rollup', () => {
         stop('p1', 't1', 'PICKUP'),
       ],
       podByStopId: new Map([
-        ['d1', { delivered: true, hasPod: true }],
-        ['d2', { delivered: true, hasPod: false }],
+        ['d1', { delivered: true, hasPod: true, cancelled: false }],
+        ['d2', { delivered: true, hasPod: false, cancelled: false }],
         // d3 has no entry -> treated as not delivered, no POD
-        ['p1', { delivered: true, hasPod: true }], // a pickup must NOT count toward drops
+        ['p1', { delivered: true, hasPod: true, cancelled: false }], // a pickup must NOT count toward drops
       ]),
     }));
     expect(trips).toHaveLength(1);
     expect(trips[0].total_drops).toBe(3);
     expect(trips[0].total_delivered).toBe(2);
     expect(trips[0].total_with_pod).toBe(1);
+  });
+
+  it('a stop whose DO is cancelled is listed, flagged, and counts in no total', () => {
+    const { trips } = assembleDayView(baseInput({
+      trips: [trip('t1')],
+      stops: [
+        { ...stop('d1', 't1', 'DELIVERY'), revenue_sen: 50000 },
+        { ...stop('d2', 't1', 'DELIVERY'), revenue_sen: 70000 },
+      ],
+      podByStopId: new Map([
+        ['d1', { delivered: false, hasPod: false, cancelled: false }],
+        ['d2', { delivered: false, hasPod: false, cancelled: true }],
+      ]),
+    }));
+    expect(trips[0].stops.map((s) => [s.id, s.cancelled])).toEqual([['d1', false], ['d2', true]]);
+    expect(trips[0].total_drops).toBe(1);
+    expect(trips[0].total_revenue_sen).toBe(50000);
   });
 
   it('a trip with no POD data reports zero delivered / zero POD', () => {

@@ -1,27 +1,25 @@
 
 import type { LucideIcon } from 'lucide-react';
 import {
-  ArrowLeftRight, Banknote, BarChart3, BookOpen, CalendarDays, Columns3, CreditCard, FileText, Flag, HandCoins, History,
+  ArrowLeftRight, Banknote, BookOpen, CalendarDays, Columns3, CreditCard, FileText, Flag, HandCoins, History,
   LayoutDashboard, ListChecks, Network, Package, PieChart, Replace, Scale, TrendingUp, Truck, Users, Wallet,
 } from 'lucide-react';
 import type { PnlFamily, ReportId } from '../reports-catalog';
 
-/** The list's entry for each P&L, its views folded into it (owner 2026-11-25). */
+/** The list's entry for the P&L, its views folded into it (owner 2026-11-25, 2026-12-04). */
 export const PNL_LOOK: Readonly<Record<PnlFamily, { label: string; icon: LucideIcon; desc: string }>> = {
-  overall: { label: 'Overall P&L', icon: BarChart3, desc: 'The company as a whole, in two views: Actual by sales invoice and Forecast' },
-  department: { label: 'Department P&L', icon: Network, desc: 'Each department by its own P&L — Exhibition, Operation, Logistics, G&A — Actual by sales invoice or Performance by sales order' },
+  department: { label: 'Department P&L', icon: Network, desc: 'The company and each department by its own P&L: Actual by sales invoice, Performance by sales order, and Forecast' },
 };
 
 export const REPORT_LOOK: Readonly<Record<ReportId, { icon: LucideIcon; desc: string }>> = {
-  pnl: { icon: BarChart3, desc: 'Income and expenses for a period on the report layout, with each line’s % of sales' },
-  pnlviews: { icon: Columns3, desc: 'The Overall P&L’s views side by side — Actual and Forecast on the same rows, with their difference' },
+  pnlviews: { icon: Columns3, desc: 'Actual and Forecast side by side on the same rows, with their difference' },
   departments: { icon: Network, desc: 'Each department by its own P&L: the Exhibition on its orders, Operation by its sheet, G&A against its share, Logistics with its whole cost report' },
   bs: { icon: Scale, desc: 'What the company owns and owes as at a day, with each line’s % of total assets' },
   rp: { icon: Banknote, desc: 'Money in and out of every bank and cash account, by layout row' },
   tb: { icon: ListChecks, desc: 'Debits and credits of every account; the difference must be 0.00' },
   ar: { icon: HandCoins, desc: 'What each debtor owes as at a day, by invoice month or days, with unapplied money' },
   ap: { icon: Wallet, desc: 'What is owed to each creditor as at a day, by invoice month or days, with unapplied money' },
-  collection: { icon: Users, desc: 'Deposit and balance collected per salesman, for orders opened in a period by SO date' },
+  collection: { icon: CreditCard, desc: 'Deposit and balance by salesman, method and bank, as the Cash Flow counts them, with what the card money cost; by method and by bank too' },
   fair: { icon: TrendingUp, desc: 'Sales orders, delivery orders and invoices anchored on the fair, and each fair’s P&L' },
   products: { icon: Package, desc: 'Every product the month sold, ranked by gross profit after its share of the gifts' },
   changes: { icon: Replace, desc: 'Every product change on an order in a month: selling and cost before and after, and whether the price covered the cost' },
@@ -30,7 +28,6 @@ export const REPORT_LOOK: Readonly<Record<ReportId, { icon: LucideIcon; desc: st
   events: { icon: CalendarDays, desc: 'What each event cost, from the voucher and bill lines tagged with it' },
   commission: { icon: Users, desc: 'Each fair’s commission and the orders under it' },
   logistics: { icon: Truck, desc: 'What delivery cost by DO: the P&L by region, per trip, setup & dismantle, and repairs by lorry' },
-  charges: { icon: CreditCard, desc: 'What each merchant charged against the gross, month by month, cash and online included' },
   forecast: { icon: Flag, desc: 'Months across, P&L accounts down on the layout tree, a target per account' },
   dashboard: { icon: LayoutDashboard, desc: 'The statements’ actuals beside the forecast, per month or quarter' },
   je: { icon: BookOpen, desc: 'Every journal with its lines, search and filters' },

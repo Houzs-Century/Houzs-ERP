@@ -1,8 +1,9 @@
 // Canonical bucket identity (PR #5609 follow-up): for a company that tracks
 // stock by variant, one physical spec is one stock bucket, however a line
 // spelled it. Company 2 drift on the #5609 check: a sofa DO line's
-// `legheight=default`, a bedframe line's derived `totalheight`. Company 1 binds
-// lines to their PO and keeps its keys exactly as before (binding-mode.ts).
+// `legheight=default`, a bedframe line's derived `totalheight`. Company 1 joins
+// the canonically equal bucket too (one spec = one bucket); its hard binding by
+// batch still decides whose goods they are (binding-mode.ts).
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ import {
   foldTargetsIntoOwnBuckets, groupBuckets, loadOwnBucketKeys, ownBucketKey, ownBucketKeyMap,
   resolveIncreaseKeys, stockBucketKeyFor, stockBucketKeyResolver,
 } from '../src/scm/lib/stock-bucket-key';
-import { HARD_BOUND_COMPANY_ID, variantTrackedCompany } from '../src/scm/lib/binding-mode';
+import { HARD_BOUND_COMPANY_ID, canonicalBucketCompany, variantTrackedCompany } from '../src/scm/lib/binding-mode';
 import { adoptSoLineSpecs, adoptSoSpec } from '../src/scm/lib/do-so-spec';
 
 const canon = (group: string, attrs: Record<string, unknown>) => canonicalVariantKey(computeVariantKey(group, attrs));
@@ -118,32 +119,116 @@ describe('a company-2 write lands in the stocked bucket', () => {
   });
 });
 
-describe('company 1 (hard-bound to PO) keeps the exact legacy key', () => {
-  const noReads = { from() { throw new Error('company 1 must not read anything for its key'); } };
+describe('company 1: one physical spec = one bucket (hard binding still decides ownership)', () => {
+  /* A fake client that serves inventory_balances / inventory_movements rows and
+     refuses the product master: company 1 keys from the line's own group. */
+  const fakeSb = (tables: Record<string, unknown[]>) => ({
+    from(table: string) {
+      if (table === 'mfg_products') throw new Error('company 1 must not read the product master for its key');
+      const rows = tables[table] ?? [];
+      const q: Record<string, unknown> = {};
+      for (const m of ['select', 'in', 'eq', 'order', 'range', 'filter', 'is', 'not']) q[m] = () => q;
+      q.then = (res: (v: unknown) => unknown) => res({ data: rows, error: null });
+      return q;
+    },
+  });
+  const grnKey = 'fabriccode=bo315-04|seatheight=30|special=nylon fabric';
+  const doLine = {
+    item_code: '5530-1S', item_group: 'sofa', warehouse_id: 'wh-hq',
+    variants: { fabricCode: 'BO315-04', seatHeight: '30', legHeight: 'Default', specials: ['Nylon Fabric'] },
+  };
 
-  test('the switch is the hard-bound company constant', () => {
+  test('the switch: every resolved company compares buckets canonically; only company 2 tracks by variant', () => {
     expect(HARD_BOUND_COMPANY_ID).toBe(1);
+    expect(canonicalBucketCompany(1)).toBe(true);
+    expect(canonicalBucketCompany(2)).toBe(true);
+    expect(canonicalBucketCompany(null)).toBe(false);
     expect(variantTrackedCompany(1)).toBe(false);
-    expect(variantTrackedCompany(null)).toBe(false);
     expect(variantTrackedCompany(2)).toBe(true);
   });
 
-  test('the writer key is computeVariantKey(line.item_group, variants): no product read, no bucket lookup', async () => {
-    const line = { item_code: 'CODY-(K)', item_group: 'bedframe', warehouse_id: 'wh-hq', variants: { fabricCode: 'BF-01', gap: '12"', divanHeight: '8"', legHeight: '4"', totalHeight: '24"' } };
-    const keyOf = await stockBucketKeyResolver(noReads, 1, [line]);
-    expect(keyOf(line)).toBe(computeVariantKey('bedframe', line.variants));
-    const sofa = { item_code: 'X', item_group: 'others', warehouse_id: 'wh-hq', variants: { fabricCode: 'A', legHeight: 'Default' } };
-    expect(keyOf(sofa)).toBe(''); // the line's own group, not the SKU's
+  test('replay HC-DO-2610-244: the DO OUT with legheight=default lands in the GRN IN bucket', async () => {
+    const computed = computeVariantKey('sofa', doLine.variants);
+    expect(computed).toContain('legheight=default');
+    expect(canonicalVariantKey(computed)).toBe(canonicalVariantKey(grnKey));
+    const sb = fakeSb({ inventory_balances: [{ warehouse_id: 'wh-hq', item_code: '5530-1S', variant_key: grnKey, qty: 1 }] });
+    const keyOf = await stockBucketKeyResolver(sb, 1, [doLine]);
+    expect(keyOf(doLine)).toBe(grnKey);
   });
 
-  test('no own-bucket remap, no resync fold, no adjustment re-point', async () => {
-    expect(await loadOwnBucketKeys(noReads, 'GRN', 'g1', 'IN', 1)).toBeNull();
-    const targets = new Map([['w::BF1::a=1::', { variant_key: 'a=1', qty: 1 }]]);
-    foldTargetsIntoOwnBuckets(targets, ['w::BF1::a=1"::'], 1);
-    expect([...targets.keys()]).toEqual(['w::BF1::a=1::']);
-    const lines = [{ item_code: 'BF1', item_group: 'bedframe', variants: {}, variant_key: 'legheight=2"', qty: 1 }];
-    await resolveIncreaseKeys(noReads, 1, 'w', lines);
+  test('the reverse order too (drop-ship: OUT first): the GRN IN joins the negative DO bucket', async () => {
+    const doKey = computeVariantKey('sofa', doLine.variants);
+    const grnLine = { ...doLine, variants: { fabricCode: 'BO315-04', seatHeight: '30', specials: ['Nylon Fabric'] } };
+    const sb = fakeSb({ inventory_balances: [{ warehouse_id: 'wh-hq', item_code: '5530-1S', variant_key: doKey, qty: -1 }] });
+    expect((await stockBucketKeyResolver(sb, 1, [grnLine]))(grnLine)).toBe(doKey);
+  });
+
+  test('no bucket yet: the computed key; a second line differing only by a placeholder reuses it', async () => {
+    const keyOf = await stockBucketKeyResolver(fakeSb({}), 1, [doLine]);
+    const first = keyOf(doLine);
+    expect(first).toBe(computeVariantKey('sofa', doLine.variants));
+    const plain = { ...doLine, variants: { fabricCode: 'BO315-04', seatHeight: '30', specials: ['Nylon Fabric'] } };
+    expect(keyOf(plain)).toBe(first);
+    const other = { ...doLine, variants: { fabricCode: 'BO315-05', seatHeight: '30' } };
+    expect(keyOf(other)).toBe(computeVariantKey('sofa', other.variants));
+  });
+
+  test('the key still comes from the line\'s own group (no product read)', async () => {
+    const line = { item_code: 'X', item_group: 'others', warehouse_id: 'wh-hq', variants: { fabricCode: 'A', legHeight: 'Default' } };
+    expect((await stockBucketKeyResolver(fakeSb({}), 1, [line]))(line)).toBe('');
+  });
+
+  test('an exact bucket is kept even when a fuller canonically equal one exists (reversals stay exact)', async () => {
+    const computed = computeVariantKey('sofa', doLine.variants);
+    const sb = fakeSb({ inventory_balances: [
+      { warehouse_id: 'wh-hq', item_code: '5530-1S', variant_key: computed, qty: 0 },
+      { warehouse_id: 'wh-hq', item_code: '5530-1S', variant_key: grnKey, qty: 5 },
+    ] });
+    expect((await stockBucketKeyResolver(sb, 1, [doLine]))(doLine)).toBe(computed);
+  });
+
+  test('a partial reversal hits the document\'s own stored bucket, not the recomputed spelling', async () => {
+    const sb = fakeSb({ inventory_movements: [{ item_code: '5530-1S', variant_key: grnKey }] });
+    const own = await loadOwnBucketKeys(sb, 'DO', 'd1', 'OUT', 1);
+    expect(ownBucketKey(own, '5530-1S', computeVariantKey('sofa', doLine.variants))).toBe(grnKey);
+    const targets = new Map([[`wh-hq::5530-1S::${computeVariantKey('sofa', doLine.variants)}::PO-1`, { variant_key: computeVariantKey('sofa', doLine.variants), qty: 1 }]]);
+    foldTargetsIntoOwnBuckets(targets, [`wh-hq::5530-1S::${grnKey}::PO-1`], 1);
+    expect([...targets.keys()]).toEqual([`wh-hq::5530-1S::${grnKey}::PO-1`]);
+  });
+
+  test('an adjustment increase joins the canonically equal stocked bucket', async () => {
+    const sb = fakeSb({ inventory_balances: [{ warehouse_id: 'w', item_code: 'BF1', variant_key: 'legheight=2"', qty: 3 }] });
+    const lines = [{ item_code: 'BF1', item_group: 'bedframe', variants: {}, variant_key: 'legheight=2|totalheight=default', qty: 1 }];
+    await resolveIncreaseKeys(sb, 1, 'w', lines);
     expect(lines[0]!.variant_key).toBe('legheight=2"');
+  });
+
+  test('an unresolved company keeps the computed key and reads nothing', async () => {
+    const noReads = { from() { throw new Error('no reads'); } };
+    expect((await stockBucketKeyResolver(noReads, null, [doLine]))(doLine)).toBe(computeVariantKey('sofa', doLine.variants));
+    expect(await loadOwnBucketKeys(noReads, 'GRN', 'g1', 'IN', null)).toBeNull();
+  });
+});
+
+describe('company 2 is unchanged', () => {
+  test('the SKU category still keys the line, and a canonically equal stocked bucket wins', async () => {
+    const reads: string[] = [];
+    const sb = {
+      from(table: string) {
+        reads.push(table);
+        const rows = table === 'mfg_products'
+          ? [{ code: '8030-2A(LHF)', category: 'sofa' }]
+          : [{ warehouse_id: 'wh-kl', item_code: '8030-2A(LHF)', variant_key: 'fabriccode=bo315-23|seatheight=35', qty: 1 }];
+        const q: Record<string, unknown> = {};
+        for (const m of ['select', 'in', 'eq', 'order', 'range', 'filter']) q[m] = () => q;
+        q.then = (res: (v: unknown) => unknown) => res({ data: rows, error: null });
+        return q;
+      },
+    };
+    const line = { item_code: '8030-2A(LHF)', item_group: 'others', warehouse_id: 'wh-kl', variants: { fabricCode: 'BO315-23', seatHeight: '35', legHeight: 'Default' } };
+    const keyOf = await stockBucketKeyResolver(sb, 2, [line]);
+    expect(keyOf(line)).toBe('fabriccode=bo315-23|seatheight=35');
+    expect(reads).toContain('mfg_products');
   });
 });
 

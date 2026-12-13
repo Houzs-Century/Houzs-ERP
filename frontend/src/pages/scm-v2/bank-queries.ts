@@ -250,6 +250,14 @@ export const useMatchWithCards = () => {
   });
 };
 
+/** The answer to a file whose days the other kind of file already covers (backend acc/bank-fill.ts),
+    sent as the 409 `mixed_sources` body: nothing is written until the upload is sent again with `fill`. */
+export type BankFillOffer = {
+  kind: 'PDF' | 'CSV'; files: string[]; movements: number; alreadyIn: number;
+  add: Array<{ bookedOn: string; amountSen: number; description: string }>;
+  onlyOnOther: Array<{ bookedOn: string; amountSen: number; description: string }>;
+};
+
 export const useUploadBankStatement = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -257,6 +265,7 @@ export const useUploadBankStatement = () => {
       accountCode: string; fileName: string; content: string; statementMonth?: string | null;
       /** PDF: `content` is the text pdf.js read off the file, with positions (lib/pdf-text.ts; docs/bugs/0869). */
       format?: 'CSV' | 'PDF';
+      fill?: boolean;
     }) =>
       authedFetch<{
         ok: boolean; statementId: number; lines: number; joinedPairs: number; skippedLines: number;

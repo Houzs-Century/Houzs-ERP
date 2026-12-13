@@ -4,10 +4,11 @@ import { authedFetch } from './authed-fetch';
 
 export type FairStage = 'so' | 'do' | 'invoice' | 'pnl';
 
-/** The four Fair Report tender labels (mfg_sales_order_payments.method mapped:
- *  cash→Cash, merchant→Merchant, installment→Installment, transfer→Online). */
-export type FairTenderLabel = 'Cash' | 'Merchant' | 'Installment' | 'Online';
-export type FairTenderSplit = { Cash: number; Merchant: number; Installment: number; Online: number };
+/** The Fair Report tender labels (mfg_sales_order_payments.method mapped:
+ *  cash→Cash, merchant→Merchant, installment→Installment, transfer→Online,
+ *  voucher→Voucher). */
+export type FairTenderLabel = 'Cash' | 'Merchant' | 'Installment' | 'Online' | 'Voucher';
+export type FairTenderSplit = { Cash: number; Merchant: number; Installment: number; Online: number; Voucher: number };
 
 /** The 7 shared filters (all live on the SO header server-side). Empty / unset
  *  fields are omitted from the query string. */

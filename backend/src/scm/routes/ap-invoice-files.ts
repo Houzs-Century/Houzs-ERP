@@ -33,6 +33,7 @@ export const AP_INVOICE_FILES: DocFilesSpec = {
   keyPrefix: 'ap-invoice-files',
   writePerms: ['scm.payment_voucher.create', 'scm.payment_voucher.write'],
   scanKind: null,
+  takesOffice: false,
   load: async (c: any) => {
     const sb = c.get('supabase');
     const { data, error } = await scopeToCompany(

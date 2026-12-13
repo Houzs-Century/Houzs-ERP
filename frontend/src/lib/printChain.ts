@@ -139,7 +139,7 @@ const merge = (own: PrintTarget, parts: Array<PrintTarget[] | Capped>): PrintCha
   return { own, related, hidden };
 };
 
-type AssignedSo = { soDocNo: string; source?: "delivered" | "linked" | "mrp" };
+type AssignedSo = { soDocNo: string; source?: "delivered" | "reserved" | "linked" | "mrp" };
 const boundSos = (xs: Wire<AssignedSo>): PrintTarget[] => {
   const seen = new Set<string>();
   const out: PrintTarget[] = [];
@@ -256,6 +256,25 @@ export function grnPrintChain(r: GrnChainRow): PrintChain {
     boundSos(r.assigned_sos),
     poParent(r.purchase_order),
   ]);
+}
+
+/** A Purchase Consignment Receive prints itself; its rows carry no related-document ids. */
+export type PcoChainRow = {
+  id: string;
+  pc_number: string;
+};
+
+export function pcOrderPrintChain(r: PcoChainRow): PrintChain {
+  return merge(target("pco", r.pc_number, r.id), []);
+}
+
+export type PcrChainRow = {
+  id: string;
+  receive_number: string;
+};
+
+export function pcReceivePrintChain(r: PcrChainRow): PrintChain {
+  return merge(target("pcr", r.receive_number, r.id), []);
 }
 
 export type PiChainRow = {

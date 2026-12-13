@@ -42,13 +42,13 @@ describe('the method option and the body', () => {
 describe('ConvertSourceField', () => {
   it('lists each cancelled order with what is left, hands back the pick and its remaining, keeps a stored value the list lost', () => {
     const onChange = vi.fn();
-    render(<ConvertSourceField sources={SOURCES} value="" onChange={onChange} />);
+    render(<ConvertSourceField sources={SOURCES} into={null} value="" onChange={onChange} />);
     const sel = screen.getByLabelText('Cancelled order') as HTMLSelectElement;
     expect(Array.from(sel.options).map((o) => o.textContent)).toEqual(['— Order the money comes from —', '2990-SO-2607-024 · RM 3,365.00 left', '2990-SO-2608-028 · RM 1,433.00 left']);
     fireEvent.change(sel, { target: { value: '2990-SO-2608-028' } });
     expect(onChange).toHaveBeenCalledWith('2990-SO-2608-028', 143_300);
     cleanup();
-    render(<ConvertSourceField sources={SOURCES} value="2990-SO-2605-001" onChange={onChange} />);
+    render(<ConvertSourceField sources={SOURCES} into={null} value="2990-SO-2605-001" onChange={onChange} />);
     const kept = screen.getByLabelText('Cancelled order') as HTMLSelectElement;
     expect(kept.value).toBe('2990-SO-2605-001');
     expect(kept.options).toHaveLength(4);
@@ -63,7 +63,7 @@ describe('ConvertSourceField', () => {
       throw new Error('unexpected ' + path);
     });
     const onChange = vi.fn();
-    render(<ConvertSourceField sources={SOURCES} value="" onChange={onChange} />);
+    render(<ConvertSourceField sources={SOURCES} into={null} value="" onChange={onChange} />);
     fireEvent.change(screen.getByLabelText('Another order'), { target: { value: '2990-SO-2609-060' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith('2990-SO-2609-060', 25_000));
@@ -73,6 +73,29 @@ describe('ConvertSourceField', () => {
     fireEvent.keyDown(screen.getByLabelText('Another order'), { key: 'Enter' });
     await waitFor(() => expect(screen.getByText('2990-SO-0000-000 is not a Sales Order of this company.')).toBeTruthy());
     expect(sel.options).toHaveLength(4);
+  });
+
+  it('typing drops down the orders with money to move (owner 2026-12-08); Enter takes the first, and the order the money goes to is never offered', async () => {
+    fetchMock.mockImplementation(async (path: string) => {
+      if (path === '/mfg-sales-orders/convert-search?q=test') {
+        return { sources: [
+          { docNo: '2990-SO-2609-050', customer: 'Test Customer', status: 'CONFIRMED', cancelledOn: null, remainingSen: 10_000, bookedSen: 10_000, movableSen: 5_000, keepSen: 5_000 },
+          { docNo: '2990-SO-2609-061', customer: 'Test Customer', status: 'CANCELLED', cancelledOn: '2026-09-20', remainingSen: 80_000, bookedSen: 80_000, movableSen: 80_000, keepSen: 0 },
+        ] };
+      }
+      throw new Error('unexpected ' + path);
+    });
+    const onChange = vi.fn();
+    render(<ConvertSourceField sources={SOURCES} into="2990-SO-2609-050" value="" onChange={onChange} />);
+    const box = screen.getByLabelText('Another order');
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'test' } });
+    expect((await screen.findByRole('option', { name: /2990-SO-2609-061/ })).textContent).toContain('RM 800.00 left');
+    expect(screen.queryByRole('option', { name: /2990-SO-2609-050/ })).toBeNull();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('2990-SO-2609-061', 80_000);
+    const sel = screen.getByLabelText('Cancelled order') as HTMLSelectElement;
+    expect(Array.from(sel.options).map((o) => o.textContent)).toContain('2990-SO-2609-061 · RM 800.00 left');
   });
 });
 

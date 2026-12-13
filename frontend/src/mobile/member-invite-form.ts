@@ -39,11 +39,25 @@ export const SCOPED_DIRECTOR_EDITABLE_MEMBER_FIELDS: readonly string[] = [
  * of the stripped ones. It keeps the listed fields rather than dropping the
  * stripped ones, so a field added to the form later stays hidden from that
  * caller until the server applies it.
+ *
+ * "Can open projects" (owner 2026-12-10) shows only when
+ * `mayTickProjectCreators` (auth/salesAccess canChangeProjectCreators): the save
+ * refuses anyone else's change to it, as the desktop profile disables it.
  */
-export function memberEditFormFor(form: FormSchema, scopedSalesDirector: boolean): FormSchema {
-  if (!scopedSalesDirector) return form;
-  return {
-    ...form,
-    fields: form.fields.filter((f) => SCOPED_DIRECTOR_EDITABLE_MEMBER_FIELDS.includes(f.key)),
-  };
+export function memberEditFormFor(
+  form: FormSchema,
+  scopedSalesDirector: boolean,
+  mayTickProjectCreators: boolean,
+): FormSchema {
+  if (scopedSalesDirector) {
+    return {
+      ...form,
+      fields: form.fields.filter((f) => SCOPED_DIRECTOR_EDITABLE_MEMBER_FIELDS.includes(f.key)),
+    };
+  }
+  if (mayTickProjectCreators) return form;
+  return { ...form, fields: form.fields.filter((f) => f.key !== PROJECT_CREATOR_FIELD) };
 }
+
+/** The member field that says whether they may open a project (PATCH key). */
+export const PROJECT_CREATOR_FIELD = "can_create_projects";

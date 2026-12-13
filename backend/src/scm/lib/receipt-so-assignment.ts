@@ -16,7 +16,7 @@
 import { scopeToCompanyId } from './companyScope';
 import { chunkIn, inList, paginateAll } from './paginate-all';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
-import { SO_TERMINAL_STATES } from '../shared/so-terminal-states';
+import { SO_TERMINAL_STATES, SO_TERMINAL_STATES_PGREST } from '../shared/so-terminal-states';
 
 export interface StockReceipt { key: string; grnId: string; poItemId: string; itemCode: string; qty: number; receivedAt: string }
 export interface DemandLine {
@@ -68,13 +68,13 @@ const num = (v: unknown) => Number(v ?? 0) || 0;
  *  receipts, when those orders were still open; never cancelled or draft. */
 export async function loadStockDemand(sb: any, companyId: number, itemCodes: string[], asOf: string, history: boolean): Promise<DemandLine[]> {
   if (!itemCodes.length) return [];
-  const terminal = new Set<string>(history ? ['CANCELLED', 'DRAFT'] : SO_TERMINAL_STATES);
+  const terminal = history ? inList(['CANCELLED', 'DRAFT']) : SO_TERMINAL_STATES_PGREST;
   const lines = await chunkIn<Row>(itemCodes, (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_order_items')
-    .select('id, doc_no, item_code, qty, so:mfg_sales_orders!inner(status, so_date, customer_delivery_date, amended_delivery_date)')
-    .filter('item_code', 'in', inList(b)).eq('cancelled', false), companyId).order('id').range(f, t));
+    .select('id, doc_no, item_code, qty, so:mfg_sales_orders!inner(status, so_date, customer_delivery_date, amended_delivery_date), dos:delivery_order_items(qty, do:delivery_orders(status, do_date))')
+    .filter('item_code', 'in', inList(b)).eq('cancelled', false).not('so.status', 'in', terminal).lte('so.so_date', asOf), companyId).order('id').range(f, t));
   if (lines.error) throw new Error(`order lines: ${lines.error.message}`);
   const soOf = (r: Row) => (Array.isArray(r.so) ? r.so[0] : r.so) as Row | null;
-  const live = lines.data.filter((r) => { const so = soOf(r); return !!so && !terminal.has(String(so.status)) && (day(so.so_date) ?? '9999') <= asOf; });
+  const live = lines.data.filter((r) => !!soOf(r));
   const ids = live.map((r) => String(r.id));
   const idSet = new Set(ids);
   const byIds = async (table: string, select: string) => {
@@ -85,16 +85,15 @@ export async function loadStockDemand(sb: any, companyId: number, itemCodes: str
   const bought = await byIds('purchase_order_items', 'so_item_id');
   if (bought.error) throw new Error(`PO lines for orders: ${bought.error.message}`);
   const boughtFor = new Set(bought.data.map((r) => String(r.so_item_id)));
-  const shipped = await byIds('delivery_order_items', 'so_item_id, qty, do:delivery_orders!inner(status, do_date)');
-  if (shipped.error) throw new Error(`shipped order lines: ${shipped.error.message}`);
   const done = await byIds('po_receipt_so_assignments', 'so_item_id, qty');
   if (done.error) throw new Error(`stored assignments: ${done.error.message}`);
   const deliveredOf = new Map<string, Array<{ date: string; qty: number }>>();
-  for (const l of shipped.data) {
-    const d = (Array.isArray(l.do) ? l.do[0] : l.do) as Row | null;
-    if (!d || !doCountsAsDelivered(String(d.status ?? ''))) continue;
-    const k = String(l.so_item_id);
-    deliveredOf.set(k, [...(deliveredOf.get(k) ?? []), { date: day(d.do_date) ?? '0000', qty: num(l.qty) }]);
+  for (const r of live) {
+    for (const l of (r.dos ?? []) as Row[]) {
+      const d = (Array.isArray(l.do) ? l.do[0] : l.do) as Row | null;
+      if (!d || !doCountsAsDelivered(String(d.status ?? ''))) continue;
+      deliveredOf.set(String(r.id), [...(deliveredOf.get(String(r.id)) ?? []), { date: day(d.do_date) ?? '0000', qty: num(l.qty) }]);
+    }
   }
   const assignedOf = new Map<string, number>();
   for (const a of done.data) assignedOf.set(String(a.so_item_id), (assignedOf.get(String(a.so_item_id)) ?? 0) + num(a.qty));

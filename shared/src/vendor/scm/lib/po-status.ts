@@ -15,6 +15,9 @@
 
 export type PoStatus = 'DRAFT' | 'SUBMITTED' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED';
 
+/** Statuses in which a PO or a PC Order may be emailed to its supplier. */
+export const SENDABLE_PO_STATUSES: ReadonlySet<string> = new Set<PoStatus>(['SUBMITTED', 'PARTIALLY_RECEIVED', 'RECEIVED']);
+
 export const PO_STATUS_LABEL: Record<PoStatus, string> = {
   DRAFT: 'Draft',
   SUBMITTED: 'Submitted',

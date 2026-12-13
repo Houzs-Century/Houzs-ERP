@@ -128,8 +128,6 @@ app.get("/", async (c) => {
         project_code: projects.code,
         project_name: projects.name,
         brand: projects.brand,
-        project_start_date: projects.start_date,
-        project_end_date: projects.end_date,
       })
       .from(project_activity)
       .innerJoin(projects, eq(projects.id, project_activity.project_id))

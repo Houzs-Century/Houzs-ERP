@@ -769,7 +769,9 @@ app.get("/threads/:id", async (c) => {
   }
 
   const msgs = await c.env.DB.prepare(
-    `SELECT m.*, o.status AS outbox_status FROM email_messages m
+    `SELECT m.id, m.thread_id, m.direction, m.message_id, m.in_reply_to, m.from_address, m.from_name, m.to_addresses, m.cc_addresses,
+            m.subject, m.text_body, m.html_body, m.sent_at, m.received_at, m.sent_by_user_id, m.sent_by_name, m.created_at, m.delivery_status,
+            o.status AS outbox_status FROM email_messages m
        LEFT JOIN email_outbox o ON o.id = m.outbox_id
       WHERE m.thread_id = ?${activeCompanySql(c, "m.company_id")} ORDER BY m.created_at ASC`,
   )
@@ -783,7 +785,7 @@ app.get("/threads/:id", async (c) => {
     if (msgIds.length > 0) {
       const ph = msgIds.map(() => "?").join(", ");
       const attRows = await c.env.DB.prepare(
-        `SELECT * FROM email_attachments
+        `SELECT id, filename, content_type, size_bytes, content_id, message_id FROM email_attachments
            WHERE message_id IN (${ph})
            ORDER BY created_at ASC`,
       )

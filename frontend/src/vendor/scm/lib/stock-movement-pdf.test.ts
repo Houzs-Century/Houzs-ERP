@@ -84,7 +84,7 @@ type TransferHeaderFixture = {
 };
 type TransferLineFixture = {
   item_code: string; product_name: string | null; qty: number;
-  notes: string | null; variant_key: string;
+  notes: string | null; variant_key: string; rack_label?: string | null;
 };
 
 const TRANSFER_HEADER: TransferHeaderFixture = {
@@ -101,7 +101,7 @@ const TRANSFER_HEADER: TransferHeaderFixture = {
 };
 
 const TRANSFER_LINES: TransferLineFixture[] = [
-  { item_code: 'ST-A', product_name: 'Sofa module', qty: 3, notes: null, variant_key: 'fabriccode=bf-16|gap=16' },
+  { item_code: 'ST-A', product_name: 'Sofa module', qty: 3, notes: null, variant_key: 'fabriccode=bf-16|gap=16', rack_label: 'L5.1' },
   { item_code: 'ST-B', product_name: 'Bedframe', qty: 7, notes: 'Top shelf', variant_key: '' },
 ];
 
@@ -141,8 +141,8 @@ describe('Stock Transfer PDF', () => {
   test('the document number, date and status all print', async () => {
     const { draws } = await renderTransfer(TRANSFER_HEADER, TRANSFER_LINES);
     const text = draws.map((d) => d.text);
-    expect(text).toContain('ST No: HC-ST-2608-001');
-    expect(text).toContain('Date: 2026/08/20');
+    expect(text).toContain('ST No : HC-ST-2608-001');
+    expect(text).toContain('Date : 2026/08/20');
     expect(text).toContain(': Confirmed');
     const footers = draws.filter((d) => d.text === 'HC-ST-2608-001' && d.y === 290);
     expect(footers.length).toBe(1);
@@ -172,9 +172,17 @@ describe('Stock Transfer PDF', () => {
   test('the variant bucket that moved is printed, and a plain SKU adds no noise', async () => {
     const { draws } = await renderTransfer(TRANSFER_HEADER, TRANSFER_LINES);
     const text = draws.map((d) => d.text);
-    expect(text).toContain('fabriccode bf-16 · gap 16');
+    expect(text).toContain('Fabric BF-16 · Gap 16"');
+    expect(text).not.toContain('fabriccode bf-16 · gap 16');
     expect(text).not.toContain('fabriccode=bf-16|gap=16');
     expect(text).toContain('Bedframe');
+  });
+
+  test('each line prints the rack it went onto at the destination', async () => {
+    const { draws } = await renderTransfer(TRANSFER_HEADER, TRANSFER_LINES);
+    const text = draws.map((d) => d.text);
+    expect(text).toContain('Rack');
+    expect(text).toContain('L5.1');
   });
 
   test('an unresolved warehouse embed still identifies itself instead of printing nothing', async () => {
@@ -314,8 +322,8 @@ describe('Stock Take PDF', () => {
   test('the count identifies itself — number, date, warehouse, scope, assignee', async () => {
     const { draws } = await renderTake(TAKE_HEADER, TAKE_LINES);
     const text = draws.map((d) => d.text);
-    expect(text).toContain('STK No: HC-STK-2608-004');
-    expect(text).toContain('Date: 2026/08/21');
+    expect(text).toContain('STK No : HC-STK-2608-004');
+    expect(text).toContain('Date : 2026/08/21');
     expect(text).toContain('WH-BLK · Balakong Warehouse');
     expect(text).toContain('All SKUs');
     expect(text).toContain('Lim Wei Sheng');

@@ -34,13 +34,16 @@
 // NetSuite all model it. The refusal is not a wall; it is a route.
 // ----------------------------------------------------------------------------
 
-/** The three `scm.warehouses.type` values whose stock may not be promised. The
- *  ONE definition — routes/inventory.ts's dead-stock exclusion reads it too, so
- *  the two can never drift into disagreeing about what a showroom is. */
+/** The `scm.warehouses.type` values whose stock may not be promised. The
+ *  ONE definition — routes/inventory.ts's sellable-surplus exclusion reads it too, so
+ *  the two can never drift into disagreeing about what a showroom is. `loan` is
+ *  the hidden ON LOAN warehouse: goods with a customer on a Consignment Note
+ *  (owner 2026-12-08, never allocatable). */
 export const NON_SELLING_WAREHOUSE_TYPES: ReadonlySet<string> = new Set([
   'showroom',
   'display',
   'service',
+  'loan',
 ]);
 
 export function isNonSellingWarehouseType(type: string | null | undefined): boolean {
@@ -72,8 +75,13 @@ export async function loadNonSellingWarehouses(
 ): Promise<Map<string, NonSellingWarehouse>> {
   const { data, error } = await sb.from('warehouses').select('id, code, name, type');
   if (error) throw new Error(`non-selling warehouse load failed: ${error.message}`);
+  return nonSellingFromRows((data ?? []) as Array<Record<string, unknown>>);
+}
+
+/** PURE. loadNonSellingWarehouses' answer from already-read `id, code, name, type` rows. */
+export function nonSellingFromRows(rows: Array<Record<string, unknown>>): Map<string, NonSellingWarehouse> {
   const out = new Map<string, NonSellingWarehouse>();
-  for (const w of (data ?? []) as Array<Record<string, unknown>>) {
+  for (const w of rows) {
     const type = (w.type ?? null) as string | null;
     if (!isNonSellingWarehouseType(type)) continue;
     const id = String(w.id ?? '');
@@ -116,23 +124,21 @@ export function nonSellingWarehouseNotice(w: {
   type: string | null;
 }): string {
   const where = w.code ?? w.name ?? 'This warehouse';
-  const kind = (w.type ?? '').toLowerCase() === 'service'
+  const t = (w.type ?? '').toLowerCase();
+  const kind = t === 'service'
     ? 'a service warehouse (goods are away at the supplier)'
-    : `a ${(w.type ?? 'display').toLowerCase()} warehouse`;
+    : t === 'loan'
+      ? 'the ON LOAN warehouse (goods are with a customer on a Consignment Note)'
+      : `a ${(w.type ?? 'display').toLowerCase()} warehouse`;
   return `${where} is ${kind}, so its stock is never promised to a customer. `
     + 'To sell this piece, raise a stock transfer into a selling warehouse first.';
 }
 
-/** Dead stock is ON-HAND selling stock nobody is claiming. Owner, 2026-10-15:
- *  an incoming PO is not stock, so a SKU with nothing on hand is never dead
- *  (KABBIN-2A(LHF): 0 owned + 5 incoming vs 4 scheduled read "Dead 1"), and
- *  owned units parked in a showroom / display / service warehouse are out. */
+/** Sellable SURPLUS (the balances list's `sellable_surplus_qty`): on-hand
+ *  selling stock beyond open demand. Owner, 2026-10-15: an incoming PO is not
+ *  stock, and owned units in a showroom / display / service warehouse are out.
+ *  This is NOT the dead-stock rule — that is fillStockAgainstDemand
+ *  (lib/procurement-period.ts, owner ruling B2). */
 export function deadStockQty(ownedOnHand: number, openDemand: number, ownedNonSelling: number): number {
   return Math.max(0, ownedOnHand - openDemand - ownedNonSelling);
-}
-
-/** The same rule per open lot (the drawer / reservations feed): free OWNED units
- *  outside a non-selling warehouse (XAMMAR-2A(RHF) at KL SERVICE is not dead). */
-export function isDeadStockLot(isConsignment: boolean, freeQty: number, warehouseType: string | null): boolean {
-  return !isConsignment && freeQty > 0 && !isNonSellingWarehouseType(warehouseType);
 }

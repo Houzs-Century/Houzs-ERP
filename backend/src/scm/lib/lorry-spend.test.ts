@@ -55,7 +55,7 @@ describe('spend by lorry', () => {
   const ourPlates = new Set(['VNB9058', 'VPC9058', 'VRH9058']);
   const pnl = (from: string, to: string) => buildLogisticsPnl({
     from, to, dos: [], doIncomeBp: 300, fairs: [], fairIncomeBp: 100, income: [], trips: [],
-    legs, accounts, spreadMonths: new Map([['u1', 3]]), ownTrips: 0,
+    legs, accounts, spreadMonths: new Map([['u1', 3]]), spread: true, ownTrips: 0,
   });
   const p = pnl('2026-09-01', '2026-10-31');
   const accountNames = new Map(Object.entries(NAME));
@@ -97,7 +97,7 @@ describe('spend by lorry', () => {
   test('the chart names the account when the ledger row does not', () => {
     const bare = buildLogisticsPnl({
       from: '2026-09-01', to: '2026-09-30', dos: [], doIncomeBp: 300, fairs: [], fairIncomeBp: 100, income: [], trips: [],
-      legs: [leg('p9', '900-P010', '2026-09-08', 7_000, 'TOLL', { accountName: null })], accounts, spreadMonths: new Map(), ownTrips: 0,
+      legs: [leg('p9', '900-P010', '2026-09-08', 7_000, 'TOLL', { accountName: null })], accounts, spreadMonths: new Map(), spread: true, ownTrips: 0,
     });
     expect(lorrySpend({ lines: bare.inHouseLines, spreads: bare.spreads, range: bare.months, accountNames, ourPlates })
       .map((l) => [l.plate, l.totalSen])).toEqual([['VNB9058', 0], ['VPC9058', 7_000], ['VRH9058', 0]]);

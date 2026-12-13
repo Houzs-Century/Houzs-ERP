@@ -21,7 +21,7 @@ vi.mock('../../vendor/scm/lib/payment-voucher-queries', () => ({
   useApplyAdvance: () => ({ mutate: h.mutate, isPending: false }),
 }));
 vi.mock('../../vendor/scm/lib/purchase-invoice-queries', () => ({
-  usePurchaseInvoices: () => ({ data: { purchaseInvoices: h.piRows }, isLoading: false }),
+  useSupplierOpenPurchaseInvoices: () => ({ data: { purchaseInvoices: h.piRows }, isLoading: false }),
 }));
 vi.mock('../../vendor/scm/lib/ap-invoice-queries', () => ({
   useApInvoices: () => ({ data: { rows: h.apRows }, isLoading: false }),

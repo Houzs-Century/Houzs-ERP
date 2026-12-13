@@ -14,7 +14,7 @@ import { netInBuckets, reverseWouldGoNegative, shortBuckets } from '../src/scm/l
 import {
   cancelPurchaseReturnHandler, deletePurchaseReturnItemHandler, patchPurchaseReturnItemHandler, addPurchaseReturnItemHandler,
 } from '../src/scm/routes/purchase-returns';
-import { cancelPurchaseConsignmentReceiveHandler } from '../src/scm/routes/purchase-consignment-receives';
+import { cancelPurchaseConsignmentReceiveHandler, pcReceiveCancelCheckHandler } from '../src/scm/routes/purchase-consignment-receives';
 
 const CO = 2;
 const OTHER = 1;
@@ -100,6 +100,7 @@ function app(sb: ReturnType<typeof fakeSb>) {
   a.patch('/purchase-returns/:id/items/:itemId', patchPurchaseReturnItemHandler as never);
   a.delete('/purchase-returns/:id/items/:itemId', deletePurchaseReturnItemHandler as never);
   a.patch('/pc-receives/:id/cancel', cancelPurchaseConsignmentReceiveHandler as never);
+  a.get('/pc-receives/:id/cancel-check', pcReceiveCancelCheckHandler as never);
   return a;
 }
 const call = (a: Hono, method: string, path: string, body: object = {}) => a.request(path, {
@@ -184,9 +185,101 @@ describe('consignment receive cancel', () => {
       ],
       inventory_lots: [],
     });
-    const res = await call(app(sb), 'PATCH', '/pc-receives/pcr-1/cancel');
+    const res = await call(app(sb), 'PATCH', '/pc-receives/pcr-1/cancel', { cancel_reason: 'wrong supplier' });
     expect(res.status).toBe(409);
     expect(((await res.json()) as { message: string }).message).toContain('left KL WAREHOUSE on 2990-DO-3');
     expect(sb.tables.purchase_consignment_receives![0]!.status).toBe('POSTED');
+  });
+
+  const pcrTables = (extra: Record<string, Row[]> = {}): Record<string, Row[]> => ({
+    purchase_consignment_receives: [{ id: 'pcr-1', receive_number: '2990-PCR-1', status: 'POSTED', company_id: CO, warehouse_id: 'w1', pc_order_no: '2990-PCO-1' }],
+    purchase_consignment_receive_items: [{ id: 'pcri-1', pc_receive_id: 'pcr-1', pc_order_item_id: null, item_code: 'SOFA', qty_accepted: 2, returned_qty: 0, company_id: CO }],
+    warehouses: [{ id: 'w1', code: 'KL', name: 'KL WAREHOUSE', company_id: CO }],
+    inventory_movements: [
+      mv({ id: 'c1', movement_type: 'IN', warehouse_id: 'w1', item_code: 'SOFA', qty: 2, batch_no: '2990-PCO-1', source_doc_type: 'PC_RECEIVE', source_doc_id: 'pcr-1', source_doc_no: '2990-PCR-1' }),
+    ],
+    inventory_lots: [lot({ id: 'l-pcr', warehouse_id: 'w1', item_code: 'SOFA', batch_no: '2990-PCO-1', qty_remaining: 2, source_doc_type: 'PC_RECEIVE', source_doc_id: 'pcr-1' })],
+    ...extra,
+  });
+
+  test('pcReceiveCancelNeedsReason: no reason, 400, the receive stays POSTED', async () => {
+    const sb = fakeSb(pcrTables());
+    const res = await call(app(sb), 'PATCH', '/pc-receives/pcr-1/cancel', { cancel_reason: '  ' });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe('reason_required');
+    expect(sb.tables.purchase_consignment_receives![0]!.status).toBe('POSTED');
+  });
+
+  test('pcReceiveCancelRefusedWhenBilled: units on a live PI, 409 naming it; a cancelled PI does not block', async () => {
+    const billed = (piStatus: string) => fakeSb(pcrTables({
+      consignment_supplier_billings: [{ id: 'b1', company_id: CO, pc_receive_id: 'pcr-1', purchase_invoice_id: 'pi-1', supplier_invoice_no: 'SUP-77', qty: 1 }],
+      purchase_invoices: [{ id: 'pi-1', invoice_number: '2990-PI-12', status: piStatus, company_id: CO }],
+    }));
+    const live = billed('POSTED');
+    const res = await call(app(live), 'PATCH', '/pc-receives/pcr-1/cancel', { cancel_reason: 'wrong supplier' });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string; message: string };
+    expect(body.error).toBe('pc_receive_billed');
+    expect(body.message).toContain('2990-PI-12');
+    expect(live.tables.purchase_consignment_receives![0]!.status).toBe('POSTED');
+    const gone = billed('CANCELLED');
+    expect((await call(app(gone), 'PATCH', '/pc-receives/pcr-1/cancel', { cancel_reason: 'wrong supplier' })).status).toBe(200);
+  });
+
+  test('pcReceiveCancelRefusedWhenSold: a live DO consumed its lot, 409 naming the DO', async () => {
+    const sb = fakeSb(pcrTables({
+      inventory_lot_consumptions: [{ id: 'k1', company_id: CO, lot_id: 'l-pcr', qty_consumed: 1, source_doc_type: 'DO', source_doc_id: 'do-1' }],
+      delivery_orders: [{ id: 'do-1', do_number: '2990-DO-3', status: 'DELIVERED', company_id: CO }],
+    }));
+    const res = await call(app(sb), 'PATCH', '/pc-receives/pcr-1/cancel', { cancel_reason: 'wrong supplier' });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string; message: string };
+    expect(body.error).toBe('pc_receive_sold');
+    expect(body.message).toContain('2990-DO-3');
+    expect(sb.tables.purchase_consignment_receives![0]!.status).toBe('POSTED');
+  });
+
+  test('pcReceiveCancelReversesStock: cancelled, one reversing OUT written', async () => {
+    const sb = fakeSb(pcrTables());
+    const res = await call(app(sb), 'PATCH', '/pc-receives/pcr-1/cancel', { cancel_reason: 'wrong supplier' });
+    expect(res.status).toBe(200);
+    expect(sb.tables.purchase_consignment_receives![0]!.status).toBe('CANCELLED');
+    const outs = sb.tables.inventory_movements!.filter((m) => m.movement_type === 'OUT' && m.source_doc_id === 'pcr-1');
+    expect(outs.map((m) => m.qty)).toEqual([2]);
+  });
+
+  test('pcReceiveCancelFailsWhenReversalFails: stock write refused, 500, the receive stays POSTED', async () => {
+    const sb = fakeSb(pcrTables());
+    const failing = {
+      ...sb,
+      from: (t: string) => {
+        const q = sb.from(t);
+        if (t !== 'inventory_movements') return q;
+        return Object.assign(q, { insert: () => ({ then: (f: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'insert refused' } }).then(f) }) });
+      },
+    };
+    const res = await call(app(failing as never), 'PATCH', '/pc-receives/pcr-1/cancel', { cancel_reason: 'wrong supplier' });
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error: string; message: string };
+    expect(body.error).toBe('cancel_reversal_failed');
+    expect(body.message).toContain('insert refused');
+    expect(sb.tables.purchase_consignment_receives![0]!.status).toBe('POSTED');
+  });
+
+  test('pcReceiveCancelCheck: the button learns the refusal before asking for a reason, and nothing is written', async () => {
+    const sold = fakeSb(pcrTables({
+      inventory_lot_consumptions: [{ id: 'k1', company_id: CO, lot_id: 'l-pcr', qty_consumed: 1, source_doc_type: 'DO', source_doc_id: 'do-1' }],
+      delivery_orders: [{ id: 'do-1', do_number: '2990-DO-3', status: 'DELIVERED', company_id: CO }],
+    }));
+    const res = await app(sold).request('/pc-receives/pcr-1/cancel-check');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: boolean; error: string; message: string };
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('pc_receive_sold');
+    expect(body.message).toContain('2990-DO-3');
+    expect(sold.tables.purchase_consignment_receives![0]!.status).toBe('POSTED');
+    expect(sold.tables.inventory_movements!.length).toBe(1);
+    const clean = await app(fakeSb(pcrTables())).request('/pc-receives/pcr-1/cancel-check');
+    expect((await clean.json()) as { ok: boolean }).toEqual({ ok: true });
   });
 });

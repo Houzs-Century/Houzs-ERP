@@ -28,6 +28,11 @@ describe("unread window", () => {
     expect(src).toContain("SET LOCAL statement_timeout");
     expect(src).toContain("bounded(feedRead), bounded(unreadRead)");
   });
+
+  it("the feed rows leave out the project dates no screen reads (Supabase egress)", () => {
+    const src = readFileSync(resolve(__dirname, "../src/routes/notifications.ts"), "utf8");
+    expect(src).not.toMatch(/project_(start|end)_date/);
+  });
 });
 
 // Mark all read left the badge up: last_read_at was "YYYY-MM-DD HH:MM:SS", the

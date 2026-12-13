@@ -46,10 +46,11 @@ export async function bookMovements(tx: Tx, companyId: number, warehouseId: stri
       unitCost = prior.length ? Number(prior[0].c ?? 0) : 0;
     }
     let reverses: string | null = null;
-    if (m.movement_type === "IN" && m.reverses) {
+    if (m.reverses) {
+      const undone = m.movement_type === "IN" ? "OUT" : "IN";
       const out = await tx.execute<{ id: string }>(sql`
         SELECT o.id::text AS id FROM scm.inventory_movements o
-         WHERE o.company_id = ${companyId} AND o.movement_type = 'OUT' AND o.source_doc_type = ${m.reverses}
+         WHERE o.company_id = ${companyId} AND o.movement_type = ${undone}::scm.inventory_movement_type AND o.source_doc_type = ${m.reverses}
            AND o.source_doc_no = ${docNo} AND o.item_code = ${m.item_code}
            AND NOT EXISTS (SELECT 1 FROM scm.inventory_movements r WHERE r.reverses_movement_id = o.id)
          ORDER BY o.created_at, o.id LIMIT 1`);

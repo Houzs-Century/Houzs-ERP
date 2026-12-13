@@ -7,27 +7,25 @@ describe('the columns the rule reads off a mfg_sales_orders row', () => {
   test('the total comes from total_revenue_sen, and balance_sen is ignored', () => {
     const inputs = soPaidInputsOf(
       { total_revenue_sen: 500_00, balance_sen: 999_00, deposit_sen: 100_00 },
-      0, false,
+      0,
     );
     expect(inputs.totalRevenueSen).toBe(500_00);
-    expect(inputs.headerDepositSen).toBe(100_00);
-    expect(soOutstandingSen(inputs)).toBe(400_00);
+    expect(soOutstandingSen(inputs)).toBe(500_00);
   });
 
   test('an absent or non-numeric column reads as 0 rather than NaN', () => {
-    expect(soPaidInputsOf({}, 0, false)).toEqual({
-      totalRevenueSen: 0, localTotalSen: 0, headerDepositSen: 0,
-      ledgerPaidSen: 0, depositInLedger: false,
+    expect(soPaidInputsOf({}, 0)).toEqual({
+      totalRevenueSen: 0, localTotalSen: 0, ledgerPaidSen: 0,
     });
-    expect(soPaidInputsOf({ total_revenue_sen: null, deposit_sen: '5' }, 0, false).totalRevenueSen)
+    expect(soPaidInputsOf({ total_revenue_sen: null, deposit_sen: '5' }, 0).totalRevenueSen)
       .toBe(0);
-    expect(soPaidInputsOf(null, 0, false).headerDepositSen).toBe(0);
+    expect(soPaidInputsOf(null, 0).localTotalSen).toBe(0);
   });
 
   test('local_total_sen is read too — a migrated order has no other total', () => {
     const inputs = soPaidInputsOf(
       { local_total_sen: 3_200_00, total_revenue_sen: 0, balance_sen: 1_600_00 },
-      1_600_00, true,
+      1_600_00,
     );
     expect(inputs.localTotalSen).toBe(3_200_00);
     expect(inputs.totalRevenueSen).toBe(0);
@@ -41,9 +39,7 @@ describe('the total a human is shown, when only one column has been filled', () 
   const migrated = {
     totalRevenueSen: 0,
     localTotalSen: 3_200_00,
-    headerDepositSen: 0,
     ledgerPaidSen: 1_600_00,
-    depositInLedger: true,
   };
 
   test('a recomputed order still answers off total_revenue_sen', () => {
@@ -89,9 +85,7 @@ describe('the total a human is shown, when only one column has been filled', () 
 describe('what a sales order still owes', () => {
   const base = {
     totalRevenueSen: 500_00,
-    headerDepositSen: 0,
     ledgerPaidSen: 0,
-    depositInLedger: false,
   };
 
   test('nothing paid means the whole total is outstanding', () => {
@@ -103,15 +97,20 @@ describe('what a sales order still owes', () => {
     expect(soOutstandingSen({ ...base, ledgerPaidSen: 200_00 })).toBe(300_00);
   });
 
-  test('a legacy header deposit counts — the ledger has no is_deposit row for it', () => {
-    expect(soPaidSen({ ...base, headerDepositSen: 150_00, ledgerPaidSen: 50_00 }))
-      .toBe(200_00);
+  test('2990-SO-2612-016: a deleted and re-keyed deposit row does not bring the header deposit_sen back as paid', () => {
+    const so016 = soPaidInputsOf(
+      { total_revenue_sen: 3_115_00, local_total_sen: 3_115_00, deposit_sen: 1_620_00, balance_sen: -63_00 },
+      1_558_00,
+    );
+    expect(soPaidSen(so016)).toBe(1_558_00);
+    expect(soBalanceSen(so016)).toBe(1_557_00);
+    expect(soOutstandingSen(so016)).toBe(1_557_00);
   });
 
-  test('the same deposit does NOT count twice once it is in the ledger', () => {
-    expect(soPaidSen({
-      ...base, headerDepositSen: 150_00, ledgerPaidSen: 150_00, depositInLedger: true,
-    })).toBe(150_00);
+  test('a header deposit with no payment row at all leaves the whole total owing', () => {
+    const inputs = soPaidInputsOf({ total_revenue_sen: 2_490_00, deposit_sen: 1_245_00 }, 0);
+    expect(soPaidSen(inputs)).toBe(0);
+    expect(soBalanceSen({ ...inputs, localTotalSen: 2_490_00 })).toBe(2_490_00);
   });
 
   test('an overpaid order is 0, never negative', () => {

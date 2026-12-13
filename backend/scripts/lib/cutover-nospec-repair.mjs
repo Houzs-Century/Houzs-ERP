@@ -137,7 +137,7 @@ export function planItemWarehouse({ empty, negatives, stocked, cutoffTs }) {
 
     /* How much the reconcile can cost in this bucket: run its mirror against one
        lot as large as the hole. Units beyond that would stay as open lots. */
-    const reach = planUncostedRetrocost(neg.outs, [{ lotId: 'probe', receivedAt: '0', qtyRemaining: need, unitCostSen: 0 }], cutoffTs).totalRetroQty;
+    const reach = planUncostedRetrocost(neg.outs, [{ lotId: 'probe', receivedAt: '0', qtyRemaining: need, unitCostSen: 0 }], cutoffTs, null).totalRetroQty;
     if (reach <= 0) { skip('nothing-reconcilable'); continue; }
     if (left <= 0) { skip('empty-exhausted'); continue; }
     const qty = Math.min(need, reach, left);
@@ -158,7 +158,9 @@ export function planItemWarehouse({ empty, negatives, stocked, cutoffTs }) {
     /* The reconcile over the lots the +rows open, in take order (the script
        stamps their received_at so the SQL walks them in this same order). */
     const lots = takes.map((t, i) => ({ lotId: String(i).padStart(6, '0'), receivedAt: String(i).padStart(6, '0'), qtyRemaining: t.qty, unitCostSen: t.unitCostSen }));
-    const retro = planUncostedRetrocost(neg.outs, lots, cutoffTs);
+    /* Guard null: the +ADJUSTMENT lots this repair opens carry no batch_no, and a
+       lot with no batch is never held by a hard binding (fn_hard_bound_lot_free_qty). */
+    const retro = planUncostedRetrocost(neg.outs, lots, cutoffTs, null);
     const outById = new Map(neg.outs.map((o) => [o.movementId, o]));
     const costed = retro.lines.map((l) => ({
       movementId: l.movementId, doId: l.doId, qty: l.retroQty, stillShort: l.stillShortQty,

@@ -60,6 +60,12 @@ export function soListSearchParams(f: { from?: string; to?: string; status?: str
   return usp;
 }
 
+/** The paged list's cache key: every parameter the request carries, the date window
+ *  included, so a Date quick range refetches instead of reusing the unfiltered page. */
+export function soPagedQueryKey(usp: URLSearchParams, p: { page: number; pageSize: number; status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[]; brandings?: string[] }): unknown[] {
+  return ['mfg-sales-orders-paged', p.page, p.pageSize, p.status ?? '', p.q ?? '', p.sort ?? '', usp.getAll('f').join('|'), JSON.stringify(p.debtorNames ?? []), JSON.stringify(p.currencies ?? []), JSON.stringify(p.brandings ?? []), usp.get('cols') ?? '', usp.get('from') ?? '', usp.get('to') ?? ''];
+}
+
 export function useMfgSalesOrdersPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; enabled?: boolean; filters?: readonly SoListFilter[]; debtorNames?: string[]; currencies?: string[]; brandings?: string[]; cols?: Record<string, string[]> }) {
   const { page, pageSize, status, q, sort, enabled, filters = [], debtorNames, currencies, brandings, cols, from, to } = params;
   const usp = soListSearchParams({ status, q, sort, filters, debtorNames, currencies, brandings, cols, from, to });
@@ -67,7 +73,7 @@ export function useMfgSalesOrdersPaged(params: { from?: string; to?: string; pag
   usp.set('pageSize', String(pageSize));
   return useQuery({
     enabled: enabled ?? true,
-    queryKey: ['mfg-sales-orders-paged', page, pageSize, status ?? '', q ?? '', sort ?? '', usp.getAll('f').join('|'), JSON.stringify(debtorNames ?? []), JSON.stringify(currencies ?? []), JSON.stringify(brandings ?? []), usp.get('cols') ?? ''],
+    queryKey: soPagedQueryKey(usp, { page, pageSize, status, q, sort, debtorNames, currencies, brandings }),
     queryFn: ({ signal }) => authedFetch<{ salesOrders: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; draft: number; confirmed: number; cancelled: number } & Partial<Record<'in_production' | 'ready_to_ship' | 'shipped' | 'delivered' | 'invoiced' | 'closed' | 'on_hold' | 'other', number>>; aggregates?: { revenueSen: number; outstandingSen: number; paidSen: number } }>(`/mfg-sales-orders?${usp.toString()}`, { signal }),
     placeholderData: (prev: any) => prev,
     staleTime: 30_000,
@@ -179,10 +185,12 @@ export type SoLineCoverage = {
   stock_state: 'stock' | 'po' | 'shortage' | null;
   coverage_po: string | null;
   coverage_eta: string | null;
-  ready_source_pos: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment' }>;
+  ready_source_pos: Array<{ po: string | null; qty: number; kind: 'po' | 'adjustment' | 'consignment' | 'stock'; warehouse?: string | null }>;
   stock_status_effective: string | null;
   non_selling_warehouse?: NonSellingWarehouseNote | null;
   awaiting_processing_date?: boolean;
+  binding_kind?: 'po' | 'stock' | null;
+  binding_ref?: string | null;
 };
 
 export const useSoLineCoverage = (docNo: string | null) => useQuery({
@@ -270,7 +278,7 @@ export type SoPayment = {
   /* `converted` = money moved from another order (docs/bugs/0927/0931) — or,
      with a NEGATIVE amount, a MIRROR: money that left this order (owner
      2026-09-16), following the converted row it became or the refund voucher. */
-  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'converted';
+  method: 'merchant' | 'transfer' | 'cash' | 'installment' | 'voucher' | 'converted';
   converted_from_so_doc_no?: string | null;
   converted_to_so_doc_no?: string | null;
   mirror_of_payment_id?: string | null;
@@ -819,6 +827,28 @@ export async function fetchPoItemPhotoSignedUrl(
   return authedFetch<PhotoUrlPayload>(
     `/mfg-purchase-orders/${encodeURIComponent(poId)}/items/${encodeURIComponent(itemId)}`
       + `/photos/${encodeURIComponent(photoKey)}/signed`,
+  );
+}
+
+export async function fetchConsignmentItemPhotoSignedUrlPayload(
+  docNo: string,
+  itemId: string,
+  photoKey: string,
+): Promise<PhotoUrlPayload> {
+  return authedFetch<PhotoUrlPayload>(
+    `/consignment-orders/${encodeURIComponent(docNo)}/items/${encodeURIComponent(itemId)}`
+      + `/photos/${encodeURIComponent(photoKey)}/signed`,
+  );
+}
+
+export async function fetchConsignmentItemPhotoBlob(
+  docNo: string,
+  itemId: string,
+  photoKey: string,
+): Promise<Blob> {
+  return fetchItemPhotoBlobAt(
+    `/consignment-orders/${encodeURIComponent(docNo)}/items/${encodeURIComponent(itemId)}`,
+    photoKey,
   );
 }
 

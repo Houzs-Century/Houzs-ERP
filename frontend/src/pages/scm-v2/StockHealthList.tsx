@@ -9,7 +9,8 @@ import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
 import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { SortTh, Td, useTableSort } from "../../components/scm-v2/OverviewKit";
 
-export type DeadRow = { warehouse: string; category: string; itemCode: string; variantKey: string; name: string | null; qty: number; valueSen: number; idleDays: number | null; batches?: string[] };
+/** `noVariant`: blank variant on a bedframe / sofa / dining item - no order can take it until staff key the variant. */
+export type DeadRow = { warehouse: string; category: string; itemCode: string; variantKey: string; name: string | null; qty: number; valueSen: number; idleDays: number | null; batches?: string[]; noVariant?: boolean };
 export type BufferRow = { warehouse: string; category: string; itemCode: string; variantKey: string; name: string | null; bufferQty: number; valueSen: number; lastIn: string | null; heldDays: number | null; batches?: string[] };
 
 type Col<R> = { k: string; label: string; left?: boolean; value: (r: R) => number | string | null; show: (r: R) => string; tone?: (r: R) => string };
@@ -93,9 +94,11 @@ const setCol = <R extends SetRow>(sets: Map<SetRow, SofaSet>): Col<R> => ({
   k: "set", label: "Sofa set", left: true, value: (r) => sets.get(r)?.sortKey ?? null, show: (r) => sets.get(r)?.label ?? "—",
 });
 
+const NO_VARIANT = "No variant";
+
 const DEAD_COLS = (cat: (k: string) => string, sets: Map<SetRow, SofaSet>): Col<DeadRow>[] => [
   { k: "item", label: "Item / variant", left: true, value: (r) => r.itemCode, show: (r) => r.itemCode },
-  { k: "variant", label: "Variant", left: true, value: (r) => variantWords(r.variantKey), show: (r) => variantWords(r.variantKey) },
+  { k: "variant", label: "Variant", left: true, value: (r) => (r.noVariant ? NO_VARIANT : variantWords(r.variantKey)), show: (r) => (r.noVariant ? NO_VARIANT : variantWords(r.variantKey)) },
   { k: "warehouse", label: "Warehouse", left: true, value: (r) => r.warehouse, show: (r) => r.warehouse },
   { k: "category", label: "Category", left: true, value: (r) => cat(r.category), show: (r) => cat(r.category) },
   setCol(sets),
@@ -174,7 +177,8 @@ export function StockHealthList({ kind, query, catLabel, category, warehouse }: 
           <tbody>{sorted.map((r, i) => (
             <tr key={`${r.itemCode}|${r.variantKey}|${r.warehouse}|${i}`}>
               {cols.filter((c) => c.k !== "variant").map((c) => c.k === "item"
-                ? <Td key={c.k} left><span title={r.name ?? ""}>{r.itemCode}</span>{r.variantKey && <span className="block max-w-[320px] truncate text-[10.5px] text-ink-muted">{variantWords(r.variantKey)}</span>}</Td>
+                ? <Td key={c.k} left><span title={r.name ?? ""}>{r.itemCode}</span>{r.variantKey && <span className="block max-w-[320px] truncate text-[10.5px] text-ink-muted">{variantWords(r.variantKey)}</span>}
+                  {"noVariant" in r && r.noVariant && <span title="No variant keyed on this stock, so no order can take it. Key the variant." className="mt-0.5 inline-block rounded border border-amber-500/40 bg-warning-bg px-1 text-[10px] font-semibold text-warning-text">{NO_VARIANT}</span>}</Td>
                 : <Td key={c.k} left={c.left} className={c.tone?.(r) ?? ""}>{c.show(r)}</Td>)}
             </tr>
           ))}</tbody>

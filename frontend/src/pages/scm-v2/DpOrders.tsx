@@ -28,6 +28,7 @@ import { statusLabel } from '../../../../shared/src/vendor/scm/lib/status-pill';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { cancelledDocNoClass, cancelledRowClass } from '../../lib/scm';
+import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -231,8 +232,8 @@ export const DpOrders = () => {
     },
     {
       key: 'state', label: 'State', width: '120px', defaultHidden: true,
-      getValue: (r) => r.state ?? '',
-      render: (r) => r.state ?? '—',
+      getValue: (r) => myStateLabel(r.state),
+      render: (r) => myStateLabel(r.state) || '—',
     },
     {
       key: 'remark', label: 'Remark', defaultHidden: true,

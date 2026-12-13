@@ -16,9 +16,10 @@ import { useAuth } from "../auth/AuthContext";
 import { canOperateDeliveryOrders, canDriverCompleteDelivery } from "../auth/salesAccess";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
 import {
-  deliveryIssueDraftError, invalidateDeliveryIssues, reportDoDeliveryIssue, useDoDeliveryIssues, useRunDeliveryIssues,
+  deliveryIssueDraftError, invalidateDeliveryIssues, issueAwaitsOperation, reportDoDeliveryIssue, useDoDeliveryIssues, useRunDeliveryIssues,
   type DeliveryIssueDraft,
 } from "../vendor/scm/lib/delivery-issue-queries";
+import { useDoProblemFlow, type DoProblemFlowView } from "../vendor/scm/lib/delivery-problem-queries";
 import { DeliveryIssueForm, MobileDeliveryIssues, EMPTY_ISSUE_DRAFT } from "./DeliveryIssueForm";
 import "./mobile.css";
 
@@ -84,7 +85,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
   const canComplete = canOperate || isCrew;
   const crewQ = useQuery({
     queryKey: ["mfg-delivery-order-pod", docNo],
-    queryFn: () => authedFetch<{ deliveryOrder: DoHeader; items: DoItem[] }>(`/delivery-planning/do/${encodeURIComponent(docNo)}/pod`),
+    queryFn: () => authedFetch<{ deliveryOrder: DoHeader; items: DoItem[]; problemFlow?: DoProblemFlowView | null }>(`/delivery-planning/do/${encodeURIComponent(docNo)}/pod`),
     enabled: isCrew,
     staleTime: 30_000,
     refetchInterval: (query) => {
@@ -130,6 +131,11 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
   const crewIssuesQ = useRunDeliveryIssues({ do: [docNo] }, isCrew, CREW_STOP_POLL_MS);
   const officeIssuesQ = useDoDeliveryIssues(isCrew ? null : doId);
   const reportedIssues = isCrew ? crewIssuesQ.data : officeIssuesQ.data;
+  const officeFlowQ = useDoProblemFlow(isCrew ? null : doId);
+  const problemFlow = isCrew ? crewQ.data?.problemFlow ?? null : officeFlowQ.data ?? null;
+  const flowOn = problemFlow?.activeToday === true;
+  const formReasons = flowOn ? problemFlow.reasons : null;
+  const awaitingOperation = (reportedIssues ?? []).some(issueAwaitsOperation);
 
   const delivered = h ? isDelivered(h.status) : false;
   const cancelled = h ? isCancelled(h.status) : false;
@@ -139,19 +145,19 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
     /* Every job closes with a photo (owner, 2026-10-07: 每个 Job 都必须上传 POD).
        The customer signs the paper delivery note for now, so a photo of that
        signed note is the POD; the on-screen signature stays optional. */
-    const gate = photos.gate("Take a POD photo first - a photo of the signed delivery note is fine.");
+    const gate = photos.gate(flowOn ? "Delivered needs at least 1 photo." : "Take a POD photo first - a photo of the signed delivery note is fine.");
     if (!gate.ok) {
       setActionError(gate.reason);
       return;
     }
-    const issueError = issueOn ? deliveryIssueDraftError(issueDraft) : null;
+    const issueError = issueOn ? deliveryIssueDraftError(issueDraft, formReasons) : null;
     if (issueError) { setActionError(issueError); return; }
     const notes: string[] = [];
     if (deliveredCount < items.length) {
       notes.push(`Only ${deliveredCount} of ${items.length} items are ticked.`);
     }
     if (!hasSignature) notes.push("No customer signature has been captured.");
-    if (issueOn) notes.push("The problem will be reported and a service case opened.");
+    if (issueOn) notes.push("The problem will be reported to the office.");
     if (!(await confirm({
       title: issueOn ? `Mark ${h.do_number ?? docNo} delivered with issue?` : `Mark ${h.do_number ?? docNo} delivered?`,
       body: notes.length ? notes.join(" ") : undefined,
@@ -197,7 +203,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
 
   const sendIssue = async (failPrefix: string): Promise<boolean> => {
     try {
-      await reportDoDeliveryIssue(h?.do_number ?? doId ?? docNo, issueDraft);
+      await reportDoDeliveryIssue(h?.do_number ?? doId ?? docNo, issueDraft, formReasons);
       setIssueDraft(EMPTY_ISSUE_DRAFT);
       setIssueOn(false);
       await invalidateDeliveryIssues(qc);
@@ -209,13 +215,29 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
   };
   const sendIssueOnly = async () => {
     if (busy) return;
-    const err = deliveryIssueDraftError(issueDraft);
+    const err = deliveryIssueDraftError(issueDraft, formReasons);
     if (err) { setActionError(err); return; }
     setActionError(null);
     setBusy(true);
     await sendIssue("The problem report did not send");
     setBusy(false);
   };
+  const sendProblem = async () => {
+    if (busy) return;
+    const err = deliveryIssueDraftError(issueDraft, formReasons);
+    if (err) { setActionError(err); return; }
+    if (!(await confirm({
+      title: `Send ${h?.do_number ?? docNo} to Operation?`,
+      body: "This delivery is not counted as delivered. Operation decides what happens next.",
+      confirmLabel: "Send to Operation",
+    }))) return;
+    setActionError(null);
+    setBusy(true);
+    const sent = await sendIssue("The problem report did not send");
+    setBusy(false);
+    if (sent) onDone?.();
+  };
+  const problemOpen = flowOn && issueOn && !delivered && !cancelled && canComplete;
 
   const captureGps = () => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -270,6 +292,12 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
           <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>Couldn{"'"}t load this delivery. Please try again.</div>
         )}
 
+        {!loading && !notFound && !loadError && h && problemOpen && (
+          <div data-testid="pod-problem-form" className="card" style={{ padding: 12, marginBottom: 14, border: "1px solid var(--red)" }}>
+            <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} reasons={formReasons} />
+            <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 8 }}>Operation decides what happens next.</div>
+          </div>
+        )}
         {!loading && !notFound && !loadError && h && (
           <>
             <div className="fld-l" style={{ marginBottom: 8 }}>
@@ -355,19 +383,19 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
 
             <div className="fld-l" style={{ margin: "18px 0 8px" }}>Problem with this delivery?</div>
             <MobileDeliveryIssues issues={reportedIssues} canCreateCase={false} />
-            {!cancelled && canComplete && (
+            {!cancelled && canComplete && (!flowOn || delivered) && (
               !issueOn ? (
                 <button type="button" className="btn-ghost" onClick={() => setIssueOn(true)} style={{ width: "100%", color: "var(--red)", borderColor: "var(--red)" }}>
                   {delivered ? "Report a problem" : "Delivered with issue"}
                 </button>
               ) : (
                 <div className="card" style={{ padding: 12, border: "1px solid var(--red)" }}>
-                  <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} />
+                  <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} reasons={formReasons} />
                   <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                     <button type="button" className="btn-ghost" disabled={busy} onClick={() => { setIssueOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); }} style={{ flex: 1 }}>No problem</button>
                     {delivered && <button type="button" className="btn" disabled={busy} onClick={sendIssueOnly} style={{ flex: 1 }}>{busy ? "Sending…" : "Send report"}</button>}
                   </div>
-                  {!delivered && <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 8 }}>The delivery is still recorded as delivered; the office gets a service case with your photos.</div>}
+                  {!delivered && <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 8 }}>The delivery is still recorded as delivered; the office reviews your report and opens a service case if needed.</div>}
                 </div>
               )
             )}
@@ -378,10 +406,34 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
       </div>
 
       <footer className="actbar">
-        {!loading && !notFound && !loadError && h && !delivered && !cancelled && canComplete && (
+        {!loading && !notFound && !loadError && h && !delivered && !cancelled && canComplete && !flowOn && (
           <button type="button" className="btn" disabled={busy} onClick={confirmDelivered} style={{ opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}>
             {busy ? "Working…" : issueOn ? "Confirm delivered with issue →" : "Confirm delivered →"}
           </button>
+        )}
+        {!loading && !notFound && !loadError && h && !delivered && !cancelled && canComplete && flowOn && awaitingOperation && (
+          <div data-testid="pod-awaiting-operation" style={{ textAlign: "center", fontSize: 11.5, color: "var(--red)", padding: 6, fontWeight: 700 }}>
+            Problem sent to Operation. Operation decides what happens next.
+          </div>
+        )}
+        {!loading && !notFound && !loadError && h && !delivered && !cancelled && canComplete && flowOn && !awaitingOperation && (
+          problemOpen ? (
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="btn-ghost" disabled={busy} onClick={() => { setIssueOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); setActionError(null); }} style={{ flex: 1 }}>Back</button>
+              <button type="button" className="btn" disabled={busy} onClick={() => { void sendProblem(); }} style={{ flex: 1, background: "var(--red)", opacity: busy ? 0.6 : 1 }}>
+                {busy ? "Sending…" : "Send to Operation"}
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="btn" disabled={busy} onClick={() => { void confirmDelivered(); }} style={{ flex: 1, opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}>
+                {busy ? "Working…" : "Delivered"}
+              </button>
+              <button type="button" className="btn" disabled={busy} onClick={() => { setIssueOn(true); setActionError(null); }} style={{ flex: 1, background: "var(--red)", opacity: busy ? 0.6 : 1 }}>
+                Problem
+              </button>
+            </div>
+          )
         )}
         {!loading && !notFound && !loadError && h && !delivered && !cancelled && !canComplete && (
           <div style={{ textAlign: "center", fontSize: 11.5, color: "var(--mut2)", padding: 6 }}>

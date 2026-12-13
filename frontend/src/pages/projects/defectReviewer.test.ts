@@ -20,6 +20,14 @@ describe("defectReviewer", () => {
     expect(canReviewDefect(shukor, "Perak")).toBe(false);
   });
 
+  test("HC-0275: Nancy keeps the region review after her role moved to Senior Operation Executive", () => {
+    const nancy = { id: 82, permissions: ["projects.checklist.tick"], position_name: "Senior Operation Executive", role_name: "Senior Operation Executive" };
+    const sameRoleOther = { id: 500, permissions: [], position_name: "Senior Operation Executive", role_name: "Senior Operation Executive" };
+    expect(canReviewDefect(nancy, "Perak")).toBe(true);
+    expect(canReviewDefect(nancy, "Selangor")).toBe(false);
+    expect(canReviewDefect(sameRoleOther, "Perak")).toBe(false);
+  });
+
   test("admin reviews any state; a plain user reviews none", () => {
     const admin = { permissions: ["*"], position_name: "", role_name: "" };
     const plain = { permissions: [], position_name: "Sales", role_name: "Sales" };

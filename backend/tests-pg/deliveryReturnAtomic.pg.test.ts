@@ -79,14 +79,15 @@ describePg('a customer return is one transaction: create IN, cancel flip + drain
       )`;
     await sql`CREATE TABLE scm.delivery_order_items (id text PRIMARY KEY, so_item_id text, delivery_order_id text)`;
     await sql`CREATE TABLE scm.delivery_orders (id text PRIMARY KEY, warehouse_id text, so_doc_no text)`;
-    await sql`CREATE TABLE scm.mfg_sales_order_items (id text PRIMARY KEY, warehouse_id text, allocated_batch_no text)`;
+    await sql`CREATE TABLE scm.mfg_sales_order_items (id text PRIMARY KEY, company_id bigint, warehouse_id text, allocated_batch_no text)`;
     await sql`CREATE TABLE scm.warehouses (id text PRIMARY KEY, code text, company_id bigint, is_default boolean)`;
     await sql`
       CREATE TABLE scm.inventory_movements (
         id bigserial PRIMARY KEY, company_id bigint, movement_type text NOT NULL, warehouse_id text,
         item_code text, variant_key text, product_name text, qty numeric, unit_cost_sen bigint,
         batch_no text, movement_date date, source_doc_type text, source_doc_id text,
-        source_doc_no text, performed_by text, notes text, correction_seq integer
+        source_doc_no text, performed_by text, notes text, correction_seq integer, reverses_movement_id text,
+        created_at timestamptz NOT NULL DEFAULT clock_timestamp()
       )`;
     await sql`CREATE TABLE scm.test_fifo_lots (item_code text)`;
     await sql`CREATE TABLE scm.mfg_products (code text, category text, company_id bigint)`;

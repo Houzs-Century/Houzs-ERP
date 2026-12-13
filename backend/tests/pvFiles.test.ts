@@ -146,15 +146,73 @@ describe('PV attachments — the bill lives with its voucher', () => {
     expect(tables.scan_files.map((f) => f.document_id)).toEqual(['pv-9', null]);
   });
 
-  test('a mime outside image/pdf refuses; a cancelled voucher takes no more evidence', async () => {
+  test('a mime outside image / PDF / Excel / Word refuses; a cancelled voucher takes no more evidence', async () => {
     const tables: Record<string, Row[]> = { payment_vouchers: [PV()], acc_pv_files: [] };
     const { app } = harness(tables);
-    expect((await upload(app, 'x.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')).status).toBe(400);
+    const html = await upload(app, 'x.html', 'text/html');
+    expect(html.status).toBe(400);
+    expect((await html.json() as { message: string }).message).toBe('text/html is not an image, a PDF, an Excel or a Word file.');
 
     tables.payment_vouchers[0]!.status = 'CANCELLED';
     const refused = await upload(app);
     expect(refused.status).toBe(409);
     expect((await refused.json() as { error: string }).error).toBe('voucher_cancelled');
+  });
+
+  test('Excel and Word attach as they came (owner 2026-12-03: attach 就好, 不需要OCR): own extension, never linked to a scan, streamed back as a download', async () => {
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const sha = await sha256Hex(new TextEncoder().encode('JPEGBYTES').buffer as ArrayBuffer);
+    const tables: Record<string, Row[]> = {
+      payment_vouchers: [PV()], acc_pv_files: [],
+      scan_files: [{ id: 'S1', company_id: CO, kind: 'pv', sha256: sha, document_id: null }],
+    };
+    const { app, r2 } = harness(tables);
+
+    expect((await upload(app, 'quotation.xlsx', XLSX)).status).toBe(201);
+    expect((await upload(app, 'old-quote.xls', 'application/vnd.ms-excel')).status).toBe(201);
+    expect((await upload(app, 'letter.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')).status).toBe(201);
+    expect((await upload(app, 'old-letter.doc', 'application/msword')).status).toBe(201);
+    expect([...r2.store.keys()].map((k) => k.split('.').pop())).toEqual(['xlsx', 'xls', 'docx', 'doc']);
+    /* Same bytes as the scan, yet an Office file never touches the scan link. */
+    expect(tables.scan_files[0]!.document_id).toBeNull();
+
+    const streamed = await app.request(`/pv/pv-9/files/${tables.acc_pv_files[0]!.id}`);
+    expect(streamed.headers.get('content-type')).toBe(XLSX);
+    expect(streamed.headers.get('content-disposition')).toBe('attachment; filename="quotation.xlsx"');
+  });
+
+  test('print-bundle: Excel / Word are never read from R2 and print as ONE list page after the printable files', async () => {
+    const tables: Record<string, Row[]> = { payment_vouchers: [PV()], acc_pv_files: [] };
+    const r2 = fakeR2();
+    const reads: string[] = [];
+    const get = r2.get;
+    r2.get = async (k: string) => { reads.push(k); return get(k); };
+    const { app } = harness(tables, r2);
+
+    const bill = await PDFDocument.create();
+    bill.addPage([595.28, 841.89]);
+    const billBytes = await bill.save();
+    tables.acc_pv_files.push(
+      { id: 'f1', company_id: CO, pv_id: 'pv-9', file_key: 'pv-files/1/pv-9/q.xlsx', file_name: 'quote.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', sort_no: 1 },
+      { id: 'f2', company_id: CO, pv_id: 'pv-9', file_key: 'pv-files/1/pv-9/a.pdf', file_name: 'bill.pdf', mime: 'application/pdf', sort_no: 2 },
+      { id: 'f3', company_id: CO, pv_id: 'pv-9', file_key: 'pv-files/1/pv-9/l.doc', file_name: 'letter.doc', mime: 'application/msword', sort_no: 3 },
+    );
+    r2.store.set('pv-files/1/pv-9/a.pdf', { bytes: billBytes.buffer.slice(billBytes.byteOffset, billBytes.byteOffset + billBytes.byteLength) as ArrayBuffer, contentType: 'application/pdf' });
+
+    const voucherDoc = await PDFDocument.create();
+    voucherDoc.addPage([500, 841.89]);
+    const voucherBase64 = btoa(String.fromCharCode(...await voucherDoc.save()));
+
+    const res = await app.request('/print-bundle', {
+      method: 'POST',
+      body: JSON.stringify({ parts: [{ pvId: 'pv-9', voucherBase64 }] }),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(res.status).toBe(200);
+    const merged = await PDFDocument.load(await res.arrayBuffer());
+    /* voucher + the bill's page + ONE list page naming both Office files. */
+    expect(merged.getPageCount()).toBe(3);
+    expect(reads).toEqual(['pv-files/1/pv-9/a.pdf']);
   });
 
   test('print-bundle: voucher page first, then ITS stored files in sort order; a missing R2 object costs a notice page, an unknown pv fails the WHOLE bundle', async () => {

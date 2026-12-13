@@ -1,3 +1,4 @@
+import { assrStageLabel } from "../scm/shared/assr-stage-labels";
 import { ATTENDANCE_STATUSES } from "../scm/shared/hr-attendance";
 import { rm } from "./mcp-quick";
 
@@ -44,7 +45,7 @@ export function summariseAfterSales(summary: unknown, openRows: readonly Obj[], 
       const i = AGE_BUCKETS.findIndex((b) => age <= b.max);
       buckets[i < 0 ? buckets.length - 1 : i].cases += 1;
     }
-    const stage = str(r.stage) || "(none)";
+    const stage = assrStageLabel(str(r.stage)) || "(none)";
     byStage.set(stage, (byStage.get(stage) ?? 0) + 1);
     const status = str(r.status) || "(none)";
     byStatus.set(status, (byStatus.get(status) ?? 0) + 1);

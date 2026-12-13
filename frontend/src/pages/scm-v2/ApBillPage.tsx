@@ -346,6 +346,7 @@ export function ApBillPage() {
             key={`${form}-${inv.id}`}
             mode={form}
             initial={fromDetail(d, form === 'copy')}
+            openedOnRead={false}
             suppliers={suppliersQ.data ?? []}
             suppliersLoading={suppliersQ.isLoading}
             lineAccounts={lineAccounts}

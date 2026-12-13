@@ -77,6 +77,7 @@ export async function generateApListingPdf(rows: ApListingRow[], filter: ApListi
   await ensurePdfCjkFont(doc, rows);
   const y = drawHeader(doc, {
     docTitle: 'SUPPLIER BILLS LISTING',
+    docNo: null,
     rightMeta: [
       { label: 'Printed', value: fmtDocStamp() },
       { label: 'Showing', value: filter.showing },

@@ -5,10 +5,12 @@ import { fmtDate, fmtDateTime, fmtSenPlain } from '../../../../shared/src/vendor
 import styles from './DailyBank.module.css';
 import { useConfirmDailyClose, useDailyClose, useSaveDailyClose, type DailyCloseRow } from './accounting-phase1-queries';
 
-const bucketLabel = (b: string): string => (b === 'cash' ? 'Cash' : b === 'transfer' ? 'Transfer' : `Card · ${b}`);
+export const bucketLabel = (b: string): string => (b === 'cash' ? 'Cash' : b === 'transfer' ? 'Transfer' : b === 'voucher' ? 'Voucher' : `Card · ${b}`);
 const settlesBy = (b: string): string => (b === 'cash'
   ? 'Counted here · a difference books to Cash Over/Short (946-0000)'
-  : b === 'transfer' ? 'Bank statements · no posting here' : 'Merchant reports · no posting here');
+  : b === 'transfer' ? 'Bank statements · no posting here'
+  : b === 'voucher' ? 'The fair organiser pays it back · no posting here'
+  : 'Merchant reports · no posting here');
 
 const toSen = (v: string): number | null => {
   const t = v.replace(/,/g, '').trim();

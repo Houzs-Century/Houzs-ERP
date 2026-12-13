@@ -376,8 +376,11 @@ describe('GET /delivery-planning — the ASSR / DP / project sub-boards union on
     // whose date has already passed is done, while an OPEN service case is still
     // pending (and a dated DP job that is not yet delivered is pending too).
     expect(byType('project')[0]?.delivery_state).toBe('DELIVERED');
-    // Owner 2026-10-26: Service's date is a request until Logistics confirms it.
-    expect(byType('assr')[0]?.delivery_state).toBe('PENDING_SCHEDULE');
+    // Owner 2026-10-26: Service's date is a request until Logistics confirms it →
+    // Pending Schedule. Owner 2026-12-08: once that date (confirmed else requested)
+    // has passed and the leg is not done, it is OVERDUE (red), like an SO — here the
+    // 2026-09-05 request is long past against the real board date (assrLegBoardState).
+    expect(byType('assr')[0]?.delivery_state).toBe('OVERDUE');
     // Owner 2026-10-22: an ASSR row carries its SERVICE date in customer_delivery_date
     // (shown in the "Sales Exemption Expiry Date" column) and leaves "Delivery Date"
     // (amended_delivery_date) blank for admin to propose.

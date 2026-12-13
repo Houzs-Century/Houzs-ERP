@@ -35,6 +35,7 @@ export const TRANSFER_DOC = {
   cr: "Consignment Return",
   pco: "Purchase Consignment Order",
   pcr: "Consignment Receive",
+  pct: "Purchase Consignment Return",
 };
 
 /** Mirror of transferFromLabel. */

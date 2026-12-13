@@ -13,8 +13,10 @@ import {
   loadFabricTierAddonConfig,
   loadModelFabricTierOverrides,
   loadProductsByCodes,
+  loadSpecialAddons,
 } from './mfg-pricing-recompute';
 import { buildCompartmentsFromModuleLines } from './compartments-from-module-lines';
+import { buildSpecialsPoolFromAddons, type SpecialAddonDef } from '../shared/mfg-pricing';
 import { chunkIn, paginateAll } from './paginate-all';
 
 const chunk = <T>(arr: T[], size: number): T[][] => {
@@ -46,14 +48,21 @@ type TierLite = { sofaTier: FabricTier | null; bedframeTier: FabricTier | null }
  * Caveat (inherited from 2990, unchanged): the fabric-tier Δ is reproduced with
  * the CURRENT fabric-tier config — exact unless a tier price changes between
  * sale and payout (stable in practice).
+ *
+ * `given`: use these flags instead of reading scm.hr_item_kpi — the POS My
+ * orders tile passes 2990's own rules for company 2 (2990-0075). With `given`,
+ * each unit also carries the price of each of its add-ons
+ * (`specialPriceUnitSen`), so a special rule can take off only its own add-on.
  */
 export async function loadKpiUnitsByDoc(
   sb: any,
   docNos: string[],
   companyId: number,
+  given?: ItemKpiFlag[],
 ): Promise<KpiUnitsResult> {
   const docs = [...new Set(docNos.map((d) => (d ?? '').trim()).filter(Boolean))];
   if (docs.length === 0) return EMPTY;
+  if (given) return buildUnits(sb, docs, companyId, given, new Map(), true);
 
   const flagsRes = await paginateAll<{ flag_type: string; ref: string; label: string | null; bonus_sen: number }>(
     (from, to) => sb
@@ -71,6 +80,18 @@ export async function loadKpiUnitsByDoc(
   const flagLabel = new Map<string, string>(
     flagRows.map((f: any) => [`${f.flag_type}:${f.ref}`, (f.label as string) ?? f.ref]),
   );
+  return buildUnits(sb, docs, companyId, flags, flagLabel, false);
+}
+
+async function buildUnits(
+  sb: Parameters<typeof loadKpiUnitsByDoc>[0],
+  docs: string[],
+  companyId: number,
+  flags: ItemKpiFlag[],
+  flagLabel: Map<string, string>,
+  priceSpecials: boolean,
+): Promise<KpiUnitsResult> {
+  if (flags.length === 0) return EMPTY;
   const hasFabricFlag = flags.some((f) => f.flagType === 'fabric');
   const hasCategoryFlag = flags.some((f) => f.flagType === 'category');
 
@@ -92,8 +113,16 @@ export async function loadKpiUnitsByDoc(
   const fabricIdOf = (variants: Record<string, unknown> | null): string | null => norm((variants ?? {}).fabricId) || null;
   const specialsOf = (variants: Record<string, unknown> | null): string[] => {
     const arr = (variants ?? {}).specials;
-    return Array.isArray(arr) ? arr.map((s) => norm((s as { code?: unknown })?.code)).filter(Boolean) : [];
+    return Array.isArray(arr)
+      ? arr.map((s) => norm(typeof s === 'string' ? s : (s as { code?: unknown })?.code)).filter(Boolean)
+      : [];
   };
+  const choicesOf = (variants: Record<string, unknown> | null): Record<string, string[]> => {
+    const c = (variants ?? {}).specialChoices;
+    return c && typeof c === 'object' && !Array.isArray(c) ? (c as Record<string, string[]>) : {};
+  };
+  const pricesSpecials = priceSpecials && flags.some((f) => f.flagType === 'special')
+    && lines.some((l) => specialsOf(l.variants).length > 0);
 
   const fabricFlagRefs = new Set(flags.filter((f) => f.flagType === 'fabric').map((f) => f.ref));
   const fabricFlaggedLines = lines.filter((l) => {
@@ -116,8 +145,9 @@ export async function loadKpiUnitsByDoc(
     for (const b of chunk(uniqNonEmpty(fabricFlaggedLines.map((l) => fabricIdOf(l.variants) ?? '')), 200))
       for (const [k, v] of await loadFabricSellingTiersByIds(sb, b)) tiersByFabricId.set(k, v);
   }
+  const specialDefs: SpecialAddonDef[] = pricesSpecials ? await loadSpecialAddons(sb, companyId) : [];
   const compartmentsByBuild = new Map<string, string[]>();
-  if (hasFabricFlag) {
+  if (hasFabricFlag || pricesSpecials) {
     const buildGroups = new Map<string, LineRow[]>();
     for (const l of lines) {
       const bk = norm((l.variants ?? {}).buildKey);
@@ -177,6 +207,14 @@ export async function loadKpiUnitsByDoc(
       fabricAddonUnitSen: fabricAddonUnitSenOf(l),
       specialSurchargeUnitSen: Number(l.special_order_price_sen) || 0,
     };
+    if (pricesSpecials && unit.specialCodes.length > 0) {
+      const bk = norm((l.variants ?? {}).buildKey);
+      const compartments = bk ? (compartmentsByBuild.get(`${l.doc_no}::${bk}`) ?? null) : null;
+      unit.specialPriceUnitSen = Object.fromEntries(
+        buildSpecialsPoolFromAddons(specialDefs, unit.specialCodes, choicesOf(l.variants), compartments)
+          .map((p) => [p.value, p.sellingPriceSen ?? 0]),
+      );
+    }
     const arr = unitsByDoc.get(l.doc_no) ?? [];
     if (!unitsByDoc.has(l.doc_no)) unitsByDoc.set(l.doc_no, arr);
 

@@ -34,11 +34,15 @@ import { description2InputsChanged } from '../lib/po-line-description2';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { todayMyt } from '../lib/my-time';
 import { enqueuePoCreate, enqueueCancel, enqueueEdit, retiredLineOf, type AcRetiredLine } from '../lib/autocount-outbox';
+import { linkedSoAmendmentRequests, linkedSoGate, linkedSoLinesDiffering, parseLinkedSoDecision, sameSpec, soDocLockReason } from '../lib/linked-doc-spec';
+import { raiseLinkedSoAmendments, withdrawRaisedSoAmendments, type RaisedSoAmendment } from './linked-so-amendments';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { readStatusCounts } from '../lib/status-counts';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
-import { SO_LINK_DEAD_STATUSES } from '../lib/release-so-po-allocations';
+import { SO_LINK_DEAD_SQL, SO_LINK_DEAD_STATUSES } from '../lib/release-so-po-allocations';
+import { deferAllocationRecompute, deferQueuedAllocationDrain, enqueueStockAllocationRecompute } from '../lib/stock-allocation-job';
+import { chunkIn } from '../lib/paginate-all';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { loadSoWarehouseMasters, type SoWarehouseMasters, type SoWarehouseSource } from '../lib/so-warehouse';
 import { computeSoDrift, type DriftLine } from '../lib/so-po-drift';
@@ -92,6 +96,7 @@ import { firstSoLinkCategoryMismatch, soLinkCategoryMismatch, hardBoundUnlinkRef
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { withPoSearchIds } from '../lib/po-item-code-search';
 import { releaseRequestFromCancelledPo } from '../lib/product-request-link';
+import { findPoReopenConflict, poReopenConflictBody } from '../lib/po-reopen-conflict';
 import { deferMrpSnapshotRefresh } from '../lib/mrp-snapshot';
 import { grnLineNetReceived } from '../lib/po-net-received';
 import { yymmFor } from '../../services/documentRefs';
@@ -195,6 +200,26 @@ async function recordPoCreate(
 export const mfgPurchaseOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 mfgPurchaseOrders.use('*', supabaseAuth);
+
+/* A purchase order is a company-1 line's hard binding from the moment it is
+   raised (owner 2026-12-02), so creating, editing, confirming, cancelling or
+   re-linking one changes which stock a sales line may stand on. Every write
+   that succeeds re-queues the allocation sweep; the five-minute cron drains it
+   if the after-commit attempt does not. */
+mfgPurchaseOrders.use('*', async (c, next) => {
+  await next();
+  if (c.req.method === 'GET' || c.req.method === 'HEAD' || c.res.status >= 400) return;
+  const sb = c.get('supabase');
+  if (!sb) return;
+  try { await enqueueStockAllocationRecompute(sb, 'po-write'); }
+  catch (error) {
+    // eslint-disable-next-line no-console -- a failed enqueue must reach the Worker log; the sweep still runs below
+    console.error('[po] allocation enqueue failed:', error);
+    deferAllocationRecompute(c, sb, 'post-po-write');
+    return;
+  }
+  deferQueuedAllocationDrain(c as unknown as Parameters<typeof deferQueuedAllocationDrain>[0], sb, 'post-po-write');
+});
 
 
 async function queueAcPoEdit(c: any, poId: string, retire: AcRetiredLine[] = [], newLineIds: string[] = []): Promise<void> {
@@ -507,6 +532,8 @@ mfgPurchaseOrders.get('/so-line-candidates', async (c) => {
 
 async function loadAllocationsForItems(
   sb: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
+  c: Context<any>,
   poItemIds: string[],
 ): Promise<Map<string, Array<AllocationRow & { so_doc_no: string | null }>>> {
   const out = new Map<string, Array<AllocationRow & { so_doc_no: string | null }>>();
@@ -530,6 +557,12 @@ async function loadAllocationsForItems(
         if (r.doc_no) soDocById.set(r.id, r.doc_no);
       }
     }
+    try {
+      const liveDocs = await liveSoDocNos(sb, c, [...new Set(soDocById.values())]);
+      for (const [k, doc] of soDocById) if (!liveDocs.has(doc)) soDocById.delete(k);
+    } catch (e) {
+      console.error('[mfg-purchase-orders] slice SO status read failed — slices keep their SO names:', e instanceof Error ? e.message : e);
+    }
     for (const r of rows) {
       const arr = out.get(r.purchase_order_item_id) ?? [];
       arr.push({
@@ -539,6 +572,25 @@ async function loadAllocationsForItems(
       out.set(r.purchase_order_item_id, arr);
     }
   } catch { }
+  return out;
+}
+
+/** The SO doc numbers in `docNos` that the active company owns and that are
+ *  not CANCELLED / CLOSED — a slice naming any other reads as STOCK. */
+export async function liveSoDocNos(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
+  sb: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
+  c: Context<any>,
+  docNos: string[],
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (docNos.length === 0) return out;
+  const { data, error } = await chunkIn<{ doc_no: string }>(docNos, (batch, from, to) => scopeToCompany(
+    sb.from('mfg_sales_orders').select('doc_no'), c,
+  ).in('doc_no', batch).not('status', 'in', SO_LINK_DEAD_SQL).order('doc_no').range(from, to));
+  if (error) throw new Error(`mfg_sales_orders read failed: ${error.message}`);
+  for (const r of data) out.add(r.doc_no);
   return out;
 }
 
@@ -646,7 +698,7 @@ mfgPurchaseOrders.get('/:id', async (c) => {
   )] as string[];
   const [receiptsMap, allocationsMap] = await Promise.all([
     poLineReceipts(supabase, itemRows.map((it) => it.id)),
-    loadAllocationsForItems(supabase, itemRows.map((it) => it.id)),
+    loadAllocationsForItems(supabase, c, itemRows.map((it) => it.id)),
     (async () => {
       try {
         if (soItemIds.length > 0) {
@@ -1651,7 +1703,6 @@ mfgPurchaseOrders.post('/from-sos', async (c) => {
     json: (b, status) => ({ status: status ?? 200, body: b as Record<string, unknown> }),
   });
   settleFromSosForMrp(c, activeCompanyId(c) ?? null, out);
-  if (out.body.error === 'so_has_po') markIdempotencyNoWrite(c);
   return c.json(out.body, out.status as 201);
 });
 
@@ -2178,7 +2229,7 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
 
   const { data: prevRow } = await scopeToCompanyId(sb.from('purchase_order_items')
     .select(PO_LINE_AUDIT_SELECT + ', variants, so_item_id, material_kind')
-    .eq('id', itemId), co.companyId).maybeSingle();
+    .eq('id', itemId).eq('purchase_order_id', poId), co.companyId).maybeSingle();
   if (!prevRow) return c.json(NOT_THIS_COMPANY, 404);
   const prev = prevRow as unknown as Record<string, unknown>;
 
@@ -2270,7 +2321,25 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
     if (over) return c.json({ error: 'qty_exceeds_remaining', ...over }, 409);
   }
 
-  const { error } = await scopeToCompanyId(sb.from('purchase_order_items').update(coerceEmptyDates(updates)).eq('id', itemId), co.companyId);
+  /* Owner 2026-12-03: a spec change asks about the linked SO line(s) first (lib/linked-doc-spec.ts). */
+  const linkedSoDecision = parseLinkedSoDecision(it.linkedSoDecision);
+  const nextPoSpec = { item_code: effCode, item_group: effGroup, variants: (it.variants !== undefined ? it.variants : prev.variants) as Record<string, unknown> | null };
+  let linkedSoAmendments: RaisedSoAmendment[] = [];
+  if (!sameSpec({ item_code: String(prev.item_code ?? ''), item_group: (prev.item_group ?? null) as string | null, variants: (prev.variants ?? null) as Record<string, unknown> | null }, nextPoSpec)) {
+    const read = await linkedSoLinesDiffering(sb, { companyId: co.companyId, poItemId: itemId, soItemId: nextSoItemId, nextPo: nextPoSpec, docLock: (d) => soDocLockReason(c, sb, co.companyId, d) });
+    if (!read.ok) return c.json({ error: 'linked_so_read_failed', message: 'The linked Sales Order lines could not be checked, so nothing was saved. Try again.', reason: read.reason }, 409);
+    const gate = linkedSoGate(read.lines, linkedSoDecision);
+    if (gate) return c.json(gate, 409);
+    if (linkedSoDecision === 'amend' && read.lines.length > 0) {
+      const meta = await loadPoAuditMeta(sb, poId);
+      const raised = await raiseLinkedSoAmendments(c, co.companyId, linkedSoAmendmentRequests(read.lines.map((line) => ({ line, poVariants: nextPoSpec.variants })), meta.docNo));
+      if (!raised.ok) return c.json(raised.failure, 409);
+      linkedSoAmendments = raised.raised;
+    }
+  }
+
+  const { error } = await scopeToCompanyId(sb.from('purchase_order_items').update(coerceEmptyDates(updates)).eq('id', itemId).eq('purchase_order_id', poId), co.companyId);
+  if (error && linkedSoAmendments.length > 0) await withdrawRaisedSoAmendments(c, co.companyId, linkedSoAmendments);
   // HC-0004: the DB floor (mig 20261014T1430) refused a cut below what a GRN, posted after the lock read above, received.
   if (isPoLineOverReceived(error)) return c.json({ error: 'received_floor', message: 'A goods received note has just received this line. Its qty can no longer be cut below what was received. Refresh and check the order.', reason: error!.message }, 409);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
@@ -2307,6 +2376,8 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
 
   await queueAcPoEdit(c, poId);
 
+  if (linkedSoAmendments.length > 0) return c.json({ ok: true, linkedSoAmendments });
+
   return c.json({ ok: true });
 });
 
@@ -2321,14 +2392,14 @@ mfgPurchaseOrders.delete('/:id/items/:itemId', async (c) => {
 
   const { data: doomedRow } = await scopeToCompanyId(sb.from('purchase_order_items')
     .select(PO_LINE_AUDIT_SELECT + ', so_item_id')
-    .eq('id', itemId), co.companyId)
+    .eq('id', itemId).eq('purchase_order_id', poId), co.companyId)
     .maybeSingle();
   if (!doomedRow) return c.json(NOT_THIS_COMPANY, 404);
   const doomed = (doomedRow ?? null) as unknown as Record<string, unknown> | null;
 
   const retire = await retiredLineOf(sb, 'purchase_order_items', itemId);
 
-  const { error } = await scopeToCompanyId(sb.from('purchase_order_items').delete().eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('purchase_order_items').delete().eq('id', itemId).eq('purchase_order_id', poId), co.companyId);
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
 
   {
@@ -2432,7 +2503,7 @@ mfgPurchaseOrders.get('/:id/items/:itemId/allocations', async (c) => {
   const sb = c.get('supabase');
   const parent = await resolveAllocationParent(sb, c, poId, itemId);
   if (!parent.ok) return c.json(parent.body, parent.status);
-  const map = await loadAllocationsForItems(sb, [itemId]);
+  const map = await loadAllocationsForItems(sb, c, [itemId]);
   return c.json({ allocations: map.get(itemId) ?? [], lineQty: parent.item.qty, poNumber: parent.poNumber });
 });
 
@@ -2481,7 +2552,7 @@ mfgPurchaseOrders.post('/:id/items/:itemId/allocations', async (c) => {
     { field: 'allocation', from: null, to: `${allocationSubNumber(parent.poNumber, created.seq)} qty ${created.qty}` },
     { field: 'allocationTarget', from: null, to: soItemId ?? 'STOCK' },
   ]);
-  const map = await loadAllocationsForItems(sb, [itemId]);
+  const map = await loadAllocationsForItems(sb, c, [itemId]);
   return c.json({ allocation: (map.get(itemId) ?? []).find((a) => a.id === created.id) ?? created, allocations: map.get(itemId) ?? [] }, 201);
 });
 
@@ -2531,7 +2602,7 @@ mfgPurchaseOrders.patch('/:id/items/:itemId/allocations/:allocationId', async (c
   if (changes.length > 0) {
     await recordAllocationAudit(sb, c, poId, `Line allocation edited: ${parent.item.item_code} ${allocationSubNumber(parent.poNumber, prev.seq)}`, changes);
   }
-  const map = await loadAllocationsForItems(sb, [itemId]);
+  const map = await loadAllocationsForItems(sb, c, [itemId]);
   return c.json({ ok: true, allocations: map.get(itemId) ?? [] });
 });
 
@@ -2558,7 +2629,7 @@ mfgPurchaseOrders.delete('/:id/items/:itemId/allocations/:allocationId', async (
     { field: 'allocation', from: `${allocationSubNumber(parent.poNumber, doomed.seq)} qty ${doomed.qty}`, to: null },
     { field: 'allocationTarget', from: doomed.so_item_id ?? 'STOCK', to: null },
   ]);
-  const map = await loadAllocationsForItems(sb, [itemId]);
+  const map = await loadAllocationsForItems(sb, c, [itemId]);
   return c.json({ ok: true, allocations: map.get(itemId) ?? [] });
 });
 
@@ -3176,6 +3247,10 @@ mfgPurchaseOrders.patch('/:id/reopen', async (c) => {
   if (curStatus !== 'CANCELLED') {
     return c.json({ error: 'cannot_reopen', message: `Only a cancelled PO can be reopened (this is ${curStatus})` }, 409);
   }
+
+  let conflict;
+  try { conflict = await findPoReopenConflict(supabase, co.companyId, id); } catch (e) { return c.json(readFailure('po-reopen-conflict', e), 500); }
+  if (conflict) return c.json(poReopenConflictBody(conflict), 409);
 
   const gap = await poWarehouseGap(supabase, id);
   if (gap.missing) return c.json(PO_WAREHOUSE_REQUIRED(gap.codes), 409);

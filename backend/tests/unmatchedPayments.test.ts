@@ -94,6 +94,15 @@ describe('classifyUnmatched', () => {
      会不会duplicate → 做): a card payment is matched once its merchant line is confirmed.
      What is left after that — the report's other lines, its payout — is on Merchant report
      lines and Bank money in, each once; listing the payment as well said it twice. */
+  test('a fair voucher waits for its organiser, not a bank statement: never listed, booked or not', () => {
+    const v = (id: string, onlineType: string) => fact({ id, method: 'transfer', merchantProvider: null, onlineType, approvalCode: null });
+    const byMethod = fact({ id: 'method-voucher', method: 'voucher', merchantProvider: null, onlineType: null, approvalCode: null });
+    const rows = classifyUnmatched([v('voucher', 'Voucher'), v('booked-voucher', 'voucher'), byMethod, v('duitnow', 'DuitNow')], facts({
+      entries: new Map([['SOPAY:booked-voucher', { jeNo: 'JE-9', accountCode: '322-0000' }]]),
+    }), '2026-09-30');
+    expect(rows.map((r) => [r.paymentId, r.state])).toEqual([['duitnow', 'TRANSFER_NOT_BOOKED']]);
+  });
+
   test('a card payment the merchant matched is matched: not listed, whatever its report\'s bank side', () => {
     const report = (n: number, waitingLines: number) => ({ fileName: `mbb-${n}.csv`, acquirerCode: 'MBB', waitingLines });
     const rows = classifyUnmatched([

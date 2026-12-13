@@ -15,6 +15,10 @@ const BASE: readonly MrpView[] = [
   { value: 'bedframe', category: 'BEDFRAME', label: 'Bedframe' },
   { value: 'mattress', category: 'MATTRESS', label: 'Mattress' },
   { value: 'accessory', category: 'ACCESSORY', label: 'Accessories' },
+  { value: 'dining', category: 'DINING', label: 'Dining' },
+  { value: 'bedlines', category: 'BEDLINES', label: 'Bedlines' },
+  { value: 'diffuser', category: 'DIFFUSER', label: 'Diffuser' },
+  { value: 'carpet', category: 'CARPET', label: 'Carpet' },
 ];
 
 const CORE: ReadonlySet<string> = new Set(BASE.map((v) => v.category as string));

@@ -1,6 +1,6 @@
 
 import { describe, expect, it } from 'vitest';
-import { kpiSenForDocs, splitScopeRevenue } from './pos-kpi-split';
+import { kpiSenForDocs, posKpiSenForDocs, splitScopeRevenue, type PosKpiRule } from './pos-kpi-split';
 import type { ItemKpiFlag, KpiUnit } from '../shared/hr-commission';
 
 const sofa: KpiUnit = {
@@ -76,5 +76,49 @@ describe('splitScopeRevenue', () => {
   it('survives NaN inputs rather than propagating them to the tile', () => {
     const r = splitScopeRevenue({ totalSen: Number.NaN, goodsSen: Number.NaN, kpiSen: Number.NaN });
     expect(r).toEqual({ total: 0, products: 0, service: 0, kpi: 0 });
+  });
+});
+
+describe('posKpiSenForDocs: 2990 rules, 2990-0075, same case as 2990s commission-engine.test.ts', () => {
+  const so2612020: KpiUnit = {
+    itemCodes: ['KABBIN-2A(LHF)', 'KABBIN-L(RHF)'],
+    qty: 1,
+    category: 'SOFA',
+    fabricId: 'HG1313',
+    specialCodes: ['Latex Seat', 'Sofa Full Fabric'],
+    lineTotalSen: 374_000,
+    fabricAddonUnitSen: 0,
+    specialSurchargeUnitSen: 75_000,
+    specialPriceUnitSen: { 'Latex Seat': 50_000, 'Sofa Full Fabric': 25_000 },
+  };
+  const units = new Map([['2990-SO-2612-020', [so2612020]]]);
+  const dates = new Map([['2990-SO-2612-020', '2026-12-05']]);
+  const latex: PosKpiRule = { flagType: 'special', refs: ['Latex Seat'], countsAsRevenue: false, effectiveFrom: null };
+
+  it('takes out the Latex Seat price only: RM 500', () => {
+    expect(posKpiSenForDocs(['2990-SO-2612-020'], units, [latex], dates)).toBe(50_000);
+  });
+
+  it('takes out nothing for a countsAsRevenue rule', () => {
+    expect(posKpiSenForDocs(['2990-SO-2612-020'], units, [{ ...latex, countsAsRevenue: true }], dates)).toBe(0);
+  });
+
+  it('skips a rule that starts after the SO date', () => {
+    expect(posKpiSenForDocs(['2990-SO-2612-020'], units, [{ ...latex, effectiveFrom: '2026-12-06' }], dates)).toBe(0);
+    expect(posKpiSenForDocs(['2990-SO-2612-020'], units, [{ ...latex, effectiveFrom: '2026-12-05' }], dates)).toBe(50_000);
+  });
+
+  it('fires a series rule on any of its refs', () => {
+    const series: PosKpiRule = { flagType: 'fabric', refs: ['HG1312', 'HG1313'], countsAsRevenue: false, effectiveFrom: null };
+    const withAddon = new Map([['D', [{ ...so2612020, fabricAddonUnitSen: 12_500 }]]]);
+    expect(posKpiSenForDocs(['D'], withAddon, [series], new Map())).toBe(12_500);
+  });
+
+  it('lets a product rule beat a category rule', () => {
+    const rules: PosKpiRule[] = [
+      { flagType: 'product', refs: ['KABBIN-2A(LHF)'], countsAsRevenue: true, effectiveFrom: null },
+      { flagType: 'category', refs: ['SOFA'], countsAsRevenue: false, effectiveFrom: null },
+    ];
+    expect(posKpiSenForDocs(['2990-SO-2612-020'], units, rules, dates)).toBe(0);
   });
 });

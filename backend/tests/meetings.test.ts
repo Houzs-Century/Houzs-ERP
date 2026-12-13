@@ -115,6 +115,15 @@ describe("/api/meetings", () => {
     expect(pdf.headers.get("Content-Disposition")).toBe('inline; filename="a.html"');
   });
 
+  test("guest links page by the hub's cursor, and nothing else reaches the hub's query", async () => {
+    const calls = fakeHub(() => json({ links: [{ id: 4 }], nextCursor: null }));
+    const res = await appAs(AINA).request("/api/meetings/links?cursor=9");
+    expect(await res.json()).toEqual({ links: [{ id: 4 }], nextCursor: null });
+    expect(calls[0].url).toBe("https://hub.example/api/v1/sys/meetings/links?cursor=9");
+    await appAs(AINA).request("/api/meetings/links?cursor=9%26all%3D1");
+    expect(calls[1].url).toBe("https://hub.example/api/v1/sys/meetings/links");
+  });
+
   test("unread count is { count }", async () => {
     fakeHub(() => json({ unread: 4 }));
     expect(await (await appAs(AINA).request("/api/meetings/unread-count")).json()).toEqual({ count: 4 });

@@ -34,6 +34,7 @@ const TOKEN_TABLES = [
   "public.share_export_log",
   "public.contractor_share_tokens",
   "public.brand_share_tokens",
+  "public.region_share_tokens",
   "public.email_outbox",
 ];
 

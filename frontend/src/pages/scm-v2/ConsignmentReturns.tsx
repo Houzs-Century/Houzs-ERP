@@ -20,6 +20,8 @@ import {
 import { SearchProgress } from '../../components/SearchProgress';
 import { ListPager } from '../../components/ListPager';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { serverConditionCols } from '../../components/dataTableConditionFilters';
+import { useServerColumnFunnels } from '../../hooks/useServerColumnFunnels';
 import { useDebouncedSearchTerm, useSearchResultTransition } from '../../hooks/useServerSearch';
 import { useStaff } from '../../vendor/scm/lib/admin-queries';
 import { useAuth } from '../../auth/AuthContext';
@@ -30,6 +32,7 @@ import { StatCard } from '../../components/StatCard';
 import { FilterPills } from '../../components/FilterPills';
 import soDetailStyles from './SalesOrderDetail.module.css';
 import { cancelledDocNoClass, cancelledRowClass } from '../../lib/scm';
+import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
 type CrnRow = {
   id: string;
@@ -518,8 +521,10 @@ export const ConsignmentReturns = () => {
   const { requestTerm: debouncedSearch } = useDebouncedSearchTerm(search);
 
   useEffect(() => { setPage(0); }, [statusChip, debouncedSearch]);
+  const { serverFunnels, onColFiltersChange } = useServerColumnFunnels((cf) => ({ cols: serverConditionCols(cf, []) }), () => setPage(0));
 
   const { data, isLoading, isFetching, isPlaceholderData, error } = useConsignmentReturnsPaged({
+    cols: serverFunnels.cols,
     page,
     pageSize: pageSize,
     status: statusChip === 'all' ? undefined : statusChip,
@@ -539,6 +544,7 @@ export const ConsignmentReturns = () => {
     fetchRows: () => fetchConsignmentReturnsExportRows<CrnRow>({
       status: statusChip === 'all' ? undefined : statusChip,
       q: debouncedSearch.trim() || undefined,
+      cols: serverFunnels.cols,
     }),
     linesOf: () => [],
     sheetName: 'Consignment Returns',
@@ -691,6 +697,7 @@ export const ConsignmentReturns = () => {
         storageKey={STORAGE_KEY}
         exportName="Consignment Returns"
         exportLines={exportLines}
+        onColFiltersChange={onColFiltersChange}
         searchPlaceholder="Search return no, customer, reference…"
         rowKey={(r) => r.id}
         getRowClassName={(r) => cancelledRowClass(r.status)}
@@ -872,8 +879,8 @@ const buildColumns = (staffById: Map<string, string>, canFinance: boolean): Grid
   },
   {
     key: 'customer_state', label: 'State', width: 130, sortable: true, groupable: true, defaultHidden: true,
-    accessor: (r) => r.customer_state ?? '',
-    searchValue: (r) => r.customer_state ?? '',
+    accessor: (r) => myStateLabel(r.customer_state),
+    searchValue: (r) => myStateLabel(r.customer_state),
   },
   {
     key: 'city', label: 'City', width: 130, sortable: true, groupable: true, defaultHidden: true,

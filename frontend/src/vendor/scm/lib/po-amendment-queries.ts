@@ -1,4 +1,5 @@
 
+import type { LinkedSoDecision, RaisedSoAmendment } from './linked-docs-change';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { idempotentInit } from '../../../lib/idempotency';
@@ -138,8 +139,9 @@ export const useCreatePoAmendment = () => {
       reason?: string;
       headerChanges?: PoAmendmentHeaderChanges;
       lines: CreatePoAmendmentLine[];
+      linkedSoDecision?: LinkedSoDecision;
     }) =>
-      authedFetch<{ amendment: PoAmendmentRow }>(
+      authedFetch<{ amendment: PoAmendmentRow; linkedSoAmendments?: RaisedSoAmendment[] }>(
         `/po-amendments`,
         idempotentInit(idempotencyKey, { method: 'POST', body: JSON.stringify(body) }),
       ),

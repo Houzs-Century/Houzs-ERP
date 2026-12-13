@@ -642,3 +642,110 @@ describe("company-shared layouts", () => {
     expect(after.sharedLayouts[SEED] ?? []).toHaveLength(0);
   });
 });
+
+describe("saved views", () => {
+  interface ViewsBody {
+    myLayouts: Record<string, Array<{ id: number; name: string; filters: unknown }>>;
+    mine: Record<string, { layout: { order: string[] } }>;
+    activeViews: Record<string, string>;
+  }
+  const filters = {
+    page: { state: "PENDING_DELIVERY", region: "KL_SEL" },
+    sort: { key: "so_date", dir: "desc" },
+    funnels: { branding: ["ZANOTTI"] },
+    search: "wong",
+  };
+
+  test("any staff member saves their own view, filters and all, in the active company only", async () => {
+    const staff = await seedActor(["sales_orders.read"]);
+    const res = await req(staff, `/${TABLE}/views`, {
+      method: "POST",
+      body: { name: "KL this week", layout: layout(), filters },
+    });
+    expect(res.status).toBe(200);
+
+    const here = await (await req(staff, "")).json<ViewsBody>();
+    expect(here.myLayouts[TABLE]?.map((v) => [v.name, v.filters])).toEqual([["KL this week", filters]]);
+    const other = await (await req(staff, "", { companyId: 1 })).json<ViewsBody>();
+    expect(other.myLayouts[TABLE]).toBeUndefined();
+  });
+
+  test("a layout saved before views existed reads as a view with no filters", async () => {
+    const staff = await seedActor(["sales_orders.read"]);
+    await env.DB.prepare(
+      `INSERT INTO table_layouts (company_id, user_id, name, table_key, layout) VALUES (2, ?, 'Old', ?, ?)`,
+    )
+      .bind(staff.id, TABLE, JSON.stringify(layout()))
+      .run();
+    const body = await (await req(staff, "")).json<ViewsBody>();
+    expect(body.myLayouts[TABLE]?.[0]?.filters).toBeNull();
+  });
+
+  test("update, rename and delete touch only the caller's own view", async () => {
+    const owner = await seedActor(["sales_orders.read"]);
+    const other = await seedActor(["sales_orders.read"]);
+    const created = await (
+      await req(owner, `/${TABLE}/views`, { method: "POST", body: { name: "Mine", layout: layout(), filters } })
+    ).json<{ view: { id: number } }>();
+    const id = created.view.id;
+
+    expect((await req(other, `/${TABLE}/views/${id}`, { method: "PUT", body: { layout: layout(), filters: {} } })).status).toBe(404);
+    expect((await req(other, `/${TABLE}/views/${id}`, { method: "PATCH", body: { name: "Hijack" } })).status).toBe(404);
+    expect((await req(other, `/${TABLE}/views/${id}`, { method: "DELETE" })).status).toBe(404);
+    expect((await req(owner, `/${TABLE}/views/${id}`, { method: "DELETE", companyId: 1 })).status).toBe(404);
+
+    expect(
+      (await req(owner, `/${TABLE}/views/${id}`, { method: "PUT", body: { layout: layout(), filters: { search: "tan" } } })).status,
+    ).toBe(200);
+    expect((await req(owner, `/${TABLE}/views/${id}`, { method: "PATCH", body: { name: "Renamed" } })).status).toBe(200);
+    const body = await (await req(owner, "")).json<ViewsBody>();
+    expect(body.myLayouts[TABLE]?.[0]).toMatchObject({
+      name: "Renamed",
+      filters: { page: {}, sort: null, funnels: {}, search: "tan" },
+    });
+    expect((await req(owner, `/${TABLE}/views/${id}`, { method: "DELETE" })).status).toBe(200);
+  });
+
+  test("a second view with the same name is refused, case-insensitively", async () => {
+    const staff = await seedActor(["sales_orders.read"]);
+    await req(staff, `/${TABLE}/views`, { method: "POST", body: { name: "Overdue", layout: layout(), filters } });
+    const dup = await req(staff, `/${TABLE}/views`, { method: "POST", body: { name: "overdue", layout: layout(), filters } });
+    expect(dup.status).toBe(409);
+  });
+
+  test("junk filters are normalised before storage", async () => {
+    const staff = await seedActor(["sales_orders.read"]);
+    await req(staff, `/${TABLE}/views`, {
+      method: "POST",
+      body: {
+        name: "Junk",
+        layout: layout(),
+        filters: { page: { state: 7, region: "KL" }, sort: { key: "x", dir: "sideways" }, funnels: { a: "nope", b: [1, "ok"] }, search: 9 },
+      },
+    });
+    const body = await (await req(staff, "")).json<ViewsBody>();
+    expect(body.myLayouts[TABLE]?.[0]?.filters).toEqual({
+      page: { region: "KL" },
+      sort: null,
+      funnels: { b: ["ok"] },
+      search: "",
+    });
+  });
+
+  test("the last-used view is remembered per company and never blanks the live columns", async () => {
+    const staff = await seedActor(["sales_orders.read"]);
+    await req(staff, `/${TABLE}`, { method: "PUT", body: { layout: layout() } });
+    expect((await req(staff, `/${TABLE}/active-view`, { method: "PUT", body: { ref: "saved:12", layout: layout({ order: [] }) } })).status).toBe(200);
+    await req(staff, `/${TABLE}/active-view`, { method: "PUT", body: { ref: "saved:99" }, companyId: 1 });
+
+    const here = await (await req(staff, "")).json<ViewsBody>();
+    expect(here.activeViews[TABLE]).toBe("saved:12");
+    expect(here.mine[TABLE]?.layout.order).toEqual(["so_date", "debtor_name", "status"]);
+    const other = await (await req(staff, "", { companyId: 1 })).json<ViewsBody>();
+    expect(other.activeViews[TABLE]).toBe("saved:99");
+
+    await req(staff, `/${TABLE}/active-view`, { method: "PUT", body: { ref: null } });
+    const cleared = await (await req(staff, "")).json<ViewsBody>();
+    expect(cleared.activeViews[TABLE]).toBeUndefined();
+  });
+});

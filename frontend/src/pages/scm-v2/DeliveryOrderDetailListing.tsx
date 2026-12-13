@@ -8,6 +8,7 @@ import type { GridColumn } from '../../components/DataGridCompat';
 import styles from './SalesOrderDetailListing.module.css';
 import { transferFromColumnLabel } from "../../lib/convertScope";
 import { soRefOfStamp } from "../../lib/so-ref-search";
+import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
 type DoRow = DetailListingRow & {
   do_number?: string;
@@ -91,8 +92,8 @@ export const DeliveryOrderDetailListing = () => {
     },
     {
       key: 'state', label: 'State', width: 130, sortable: true, groupable: true,
-      accessor: (r) => r.state ?? '—',
-      searchValue: (r) => r.state ?? '',
+      accessor: (r) => myStateLabel(r.state) || '—',
+      searchValue: (r) => myStateLabel(r.state),
     },
     {
       key: 'expected_delivery_at', label: 'Expected', width: 110, sortable: true,

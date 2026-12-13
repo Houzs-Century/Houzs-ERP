@@ -104,7 +104,7 @@ describe('planUncostedRetrocost stays in lockstep with fn_reconcile_uncosted_out
     expect(sql).not.toContain('SUM(total_cost_sen)');
 
     const stamped = out({ movementId: 'm-stamped', qty: 1, alreadyCostedSen: 98750 });
-    expect(planUncostedRetrocost([stamped], [], CUTOFF).lines).toEqual([]);
+    expect(planUncostedRetrocost([stamped], [], CUTOFF, null).lines).toEqual([]);
   });
 
   test('the model actually applies the 0230 strict-batch exclusion', () => {
@@ -112,14 +112,14 @@ describe('planUncostedRetrocost stays in lockstep with fn_reconcile_uncosted_out
     const plain = out({ movementId: 'm-mat', qty: 2, alreadyConsumedQty: 0, strictBatchCommitted: false });
     const lots = [lot('l1', 10, 700)];
 
-    expect(planUncostedRetrocost([strict], lots, CUTOFF).lines).toEqual([]);
+    expect(planUncostedRetrocost([strict], lots, CUTOFF, null).lines).toEqual([]);
     // ...and the non-strict one is STILL repaired, which is the whole of FIX 1:
     // a bound mattress keeps the fallback it had before 0230 existed.
-    expect(planUncostedRetrocost([plain], lots, CUTOFF).lines.map((l) => l.retroQty)).toEqual([2]);
+    expect(planUncostedRetrocost([plain], lots, CUTOFF, null).lines.map((l) => l.retroQty)).toEqual([2]);
   });
 
   test('an undefined strictBatchCommitted (every pre-0230 caller) stays eligible', () => {
     const legacy = out({ movementId: 'm-old', qty: 1, alreadyConsumedQty: 0 });
-    expect(planUncostedRetrocost([legacy], [lot('l1', 5, 100)], CUTOFF).totalRetroQty).toBe(1);
+    expect(planUncostedRetrocost([legacy], [lot('l1', 5, 100)], CUTOFF, null).totalRetroQty).toBe(1);
   });
 });

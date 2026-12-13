@@ -45,8 +45,14 @@ const mrpData: MrpResponse = {
   totals: { skuCount: 0, shortageSkuCount: 0, shortageUnits: 0, sofaSetCount: 3, sofaSetShortageCount: 3 },
 };
 
+vi.mock('../../vendor/scm/lib/mrp-transfer-queries', () => ({
+  useMrpTransferSuggestions: () => ({ data: { enabled: false, skus: [], sofaSets: [] } }),
+  useApproveMrpTransfers: () => ({ mutate: () => undefined, isPending: false }),
+}));
 vi.mock('../../vendor/scm/lib/mrp-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/mrp-queries')>()),
+  useMrpSupplierPicks: () => ({ data: {}, isSuccess: true, isError: false }),
+  useSaveMrpSupplierPick: () => ({ mutate: () => {} }),
   useMrp: () => ({ data: mrpData, isLoading: false, isError: false, error: null, refetch: () => {} }),
   useCategoryLeadTimes: () => ({ data: { categories: [], leadTimes: {} }, isLoading: false }),
   useUpdateCategoryLeadTime: () => ({ mutate: () => {}, isPending: false }),
@@ -65,7 +71,8 @@ import { Mrp } from './Mrp';
 describe('MRP sofa tab — every module row names its own supplier', () => {
   test('three bound modules of one SO all show the supplier', () => {
     render(<MemoryRouter><Mrp /></MemoryRouter>);
-    fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+    fireEvent.click(screen.getByTestId('mrp-more-menu'));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
     const textOf = (el: Element): string => String(el.textContent);
     const moduleRows = screen.getAllByRole('row')
       .filter((r) => /9028-/.test(textOf(r)) && r.querySelectorAll('tr').length === 0);

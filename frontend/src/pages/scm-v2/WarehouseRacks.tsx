@@ -24,6 +24,7 @@ import {
   type RackMovementType,
   type RackScope,
 } from '../../vendor/scm/lib/warehouse-queries';
+import { useRackVariantChoices, variantKeyOfChoice, VARIANT_NOT_LISTED } from '../../vendor/scm/lib/rack-variant-choices';
 import { itemDescription, itemMeta, rackKeyOf, ZONE_LABELS } from '../../vendor/scm/lib/warehouse-floorplan';
 import { WarehouseFloorPlan } from './WarehouseFloorPlan';
 import { CrossCompanyRacks } from './CrossCompanyRacks';
@@ -396,6 +397,8 @@ function StockIoTab({
   const [siDoc, setSiDoc] = useState('');
   const [siQty, setSiQty] = useState(1);
   const [siNotes, setSiNotes] = useState('');
+  const [siVariant, setSiVariant] = useState('');
+  const siVariants = useRackVariantChoices(siCode, warehouseId || null);
 
   useEffect(() => {
     if (initialRackId) {
@@ -415,10 +418,12 @@ function StockIoTab({
   const submitStockIn = () => {
     if (!siRack) { notify({ title: 'Pick a rack to stock into.', tone: 'error' }); return; }
     if (!siCode.trim()) { notify({ title: 'A product code is required.', tone: 'error' }); return; }
+    if (siVariants.required && !siVariant) { void notify({ title: 'Pick the variant, so a delivery order for it finds this rack.', tone: 'error' }); return; }
     stockIn.mutate(
       {
         rackId: siRack,
         itemCode: siCode.trim(),
+        variantKey: variantKeyOfChoice(siVariant),
         productName: siName.trim() || undefined,
         customerName: siCustomer.trim() || undefined,
         sourceDocNo: siDoc.trim() || undefined,
@@ -428,7 +433,7 @@ function StockIoTab({
       {
         onSuccess: () => {
           notify({ title: 'Stocked in.' });
-          setSiCode(''); setSiName(''); setSiCustomer(''); setSiDoc(''); setSiQty(1); setSiNotes('');
+          setSiCode(''); setSiName(''); setSiCustomer(''); setSiDoc(''); setSiQty(1); setSiNotes(''); setSiVariant('');
         },
         onError: (e) => notify({ title: 'Stock in failed', body: (e as Error).message, tone: 'error' }),
       },
@@ -474,8 +479,21 @@ function StockIoTab({
           <label className={styles.field}>
             <span className={styles.fieldLabel}>Product code *</span>
             <input className={styles.fieldInput} value={siCode} placeholder="e.g. BF-1013-KING"
-              onChange={(e) => setSiCode(e.target.value)} />
+              onChange={(e) => { setSiCode(e.target.value); setSiVariant(''); }} />
           </label>
+          {siVariants.required && (
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>Variant *</span>
+              <span className={styles.selectWrap} style={{ minWidth: 0 }}>
+                <select className={styles.fieldSelect} value={siVariant} onChange={(e) => setSiVariant(e.target.value)}>
+                  <option value="">Select variant…</option>
+                  {siVariants.choices.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
+                  <option value={VARIANT_NOT_LISTED}>Not listed (no variant)</option>
+                </select>
+                <ChevronDown className={styles.selectChevron} size={14} strokeWidth={1.75} />
+              </span>
+            </label>
+          )}
           <label className={styles.field}>
             <span className={styles.fieldLabel}>Product name</span>
             <input className={styles.fieldInput} value={siName} placeholder="Optional description"

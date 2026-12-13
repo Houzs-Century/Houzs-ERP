@@ -29,6 +29,9 @@
 .file { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--hz-c-bg); font-size: 12px; color: var(--hz-c-ink-secondary); }
 
 .read, .refused { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.45; }
+.offer { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 8px; border-left: 3px solid var(--hz-dk-accent-ink, #7a5a1e); background: var(--hz-c-row-hover); font-size: 12.5px; line-height: 1.45; color: var(--hz-c-ink-secondary); }
+.offer > b { color: var(--hz-c-ink); }
+.offerList { margin: 0; padding-left: 18px; color: var(--hz-c-ink); }
 .read { color: var(--hz-c-ink-secondary); }
 .read > svg { flex: none; margin-top: 2px; color: var(--hz-c-synced); }
 .refused { color: var(--hz-dk-err, #a83434); }

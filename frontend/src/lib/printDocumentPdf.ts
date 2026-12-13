@@ -2,55 +2,33 @@
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
 import type { PdfAction } from "../vendor/scm/lib/pdf-common";
 import type { PrintTarget } from "./printChain";
-import { purchaseOrderPrintBundle, salesOrderPrintBundle } from "../../../shared/src/vendor/scm/lib/print-bundle";
+import { pcOrderPrintBundle, purchaseOrderPrintBundle, salesOrderPrintBundle } from "../../../shared/src/vendor/scm/lib/print-bundle";
+import { deliveryReturnPdfBundle } from "../../../shared/src/vendor/scm/lib/delivery-return-pdf-render";
+
+export { deliveryReturnPdfBundle };
 
 type Json = Record<string, unknown>;
 type Bundle = { header: Json; items: unknown[]; payments?: unknown[]; pwpCodes?: unknown[] };
 
-/** The DR generator takes a shape the DR record is not stored in, so the map is
- *  written once here and the Delivery Returns list's batch export calls it too.
- *  Migration 0102 put the DO-clone address block on the record; the printout
- *  ignored it until the owner's UI audit (Item #9), which is why every address
- *  field is threaded rather than left to a default. */
-export function deliveryReturnPdfBundle(data: {
-  deliveryReturn?: Json | null;
-  items?: Json[] | null;
-}): Bundle {
-  const h = data.deliveryReturn ?? {};
+/** A few identifying lines for the print preview card, so the operator can see
+ *  they picked the right document BEFORE a printer runs. Deliberately shallow —
+ *  the card is a summary, not a rendered PDF (owner's pick, 2026-08-06). */
+/** A PC Receive as the GRN PDF reads it: the same mapping its detail page prints with. */
+export function pcReceivePdfBundle(j: { grn: Json; items: Json[] }): Bundle {
+  const g = j.grn;
   return {
     header: {
-      return_number: h.return_number as string,
-      status: h.status as string,
-      return_date: h.return_date as string,
-      debtor_code: (h.debtor_code as string | null) ?? null,
-      debtor_name: h.debtor_name as string,
-      reason: (h.reason as string | null) ?? null,
-      refund_sen: h.local_total_sen as number,
-      notes: ((h.note as string | null) ?? (h.notes as string | null)) ?? null,
-      delivery_order_id: (h.delivery_order_id as string | null) ?? null,
-      sales_invoice_id: null,
-      address1: (h.address1 as string | null) ?? null,
-      address2: (h.address2 as string | null) ?? null,
-      city: (h.city as string | null) ?? null,
-      state: (h.customer_state as string | null) ?? (h.state as string | null) ?? null,
-      postcode: (h.postcode as string | null) ?? null,
-      phone: (h.phone as string | null) ?? null,
-      email: (h.email as string | null) ?? null,
+      grn_number: g.receive_number, status: String(g.status ?? ''), received_at: g.received_at ?? '',
+      delivery_note_ref: g.delivery_note_ref ?? null, notes: g.notes ?? null, posted_at: g.posted_at ?? null,
+      supplier: g.supplier ?? undefined,
     },
-    items: (data.items ?? []).map((it) => ({
-      item_code: it.item_code as string,
-      description: (it.description as string | null) ?? null,
-      qty_returned: it.qty_returned as number,
-      condition: (it.condition as string | null) ?? null,
-      unit_price_sen: it.unit_price_sen as number,
-      refund_sen: it.line_total_sen as number,
+    items: j.items.map((it) => ({
+      item_code: it.item_code, material_name: it.material_name, qty_received: it.qty_received,
+      qty_accepted: it.qty_received, qty_rejected: 0, rejection_reason: null, unit_price_sen: it.unit_price_sen,
     })),
   };
 }
 
-/** A few identifying lines for the print preview card, so the operator can see
- *  they picked the right document BEFORE a printer runs. Deliberately shallow —
- *  the card is a summary, not a rendered PDF (owner's pick, 2026-08-06). */
 export function printPreviewRows(target: PrintTarget, header: Json): Array<{ label?: string; value: string }> {
   const s = (k: string): string | null => {
     const v = header[k];
@@ -93,9 +71,15 @@ export async function fetchPrintBundle(target: PrintTarget): Promise<Bundle> {
     }
     case "po":
       return purchaseOrderPrintBundle((path) => authedFetch(path), target.key);
+    case "pco":
+      return pcOrderPrintBundle((path) => authedFetch(path), target.key);
     case "grn": {
       const j = await authedFetch<{ grn: Json; items: unknown[] }>(`/grns/${k}`);
       return { header: j.grn, items: j.items };
+    }
+    case "pcr": {
+      const j = await authedFetch<{ grn: Json; items: Json[] }>(`/purchase-consignment-receives/${k}`);
+      return pcReceivePdfBundle(j);
     }
     case "pi": {
       const j = await authedFetch<{ purchaseInvoice: Json; items: unknown[] }>(`/purchase-invoices/${k}`);
@@ -152,10 +136,22 @@ export async function renderPrintBundle(target: PrintTarget, bundle: Bundle, act
       type A = Parameters<typeof generatePurchaseOrderPdf>;
       return generatePurchaseOrderPdf(header as unknown as A[0], items as unknown as A[1], { action });
     }
+    case "pco": {
+      const { generatePurchaseOrderPdf } = await import("../vendor/scm/lib/purchase-order-pdf");
+      type A = Parameters<typeof generatePurchaseOrderPdf>;
+      return generatePurchaseOrderPdf(header as unknown as A[0], items as unknown as A[1], {
+        docTitle: "PURCHASE CONSIGNMENT ORDER", purchaseLocation: (header.purchase_location_name as string | null) ?? null, action,
+      });
+    }
     case "grn": {
       const { generateGrnPdf } = await import("../vendor/scm/lib/grn-pdf");
       type A = Parameters<typeof generateGrnPdf>;
       return generateGrnPdf(header as unknown as A[0], items as unknown as A[1], { action });
+    }
+    case "pcr": {
+      const { generateGrnPdf } = await import("../vendor/scm/lib/grn-pdf");
+      type A = Parameters<typeof generateGrnPdf>;
+      return generateGrnPdf(header as unknown as A[0], items as unknown as A[1], { docTitle: "CONSIGNMENT RECEIVE", docNoLabel: "Receive No", action });
     }
     case "pi": {
       const { generatePurchaseInvoicePdf } = await import("../vendor/scm/lib/purchase-invoice-pdf");

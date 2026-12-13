@@ -119,30 +119,30 @@ describe('every category a product can carry is reachable from an MRP tab', () =
 describe('what the tab list does and does not invent', () => {
   test('the five tabs stand even when the server says nothing', () => {
     expect(mrpViews(undefined).map((v) => v.value))
-      .toEqual(['sofa', 'bedframe', 'mattress', 'accessory', 'others']);
+      .toEqual(['sofa', 'bedframe', 'mattress', 'accessory', 'dining', 'bedlines', 'diffuser', 'carpet', 'others']);
   });
 
   test('SERVICE never becomes a tab', () => {
     expect(mrpViews(['SOFA', 'SERVICE']).map((v) => v.category)).not.toContain('SERVICE');
   });
 
-  test('four extra categories produce ONE Others tab, not four', () => {
+  test('every catalogue category has its own tab (owner 2026-12-08); Others stays for a category added later', () => {
     const values = mrpViews(['ACCESSORY', 'SOFA', 'DINING', 'BEDLINES', 'DIFFUSER', 'CARPET'])
       .map((v) => v.value);
-    expect(values).toEqual(['sofa', 'bedframe', 'mattress', 'accessory', 'others']);
+    expect(values).toEqual(['sofa', 'bedframe', 'mattress', 'accessory', 'dining', 'bedlines', 'diffuser', 'carpet', 'others']);
     expect(values.filter((v) => v === 'others')).toHaveLength(1);
   });
 
   test('the tab a click selects asks the server for the tab it displays', () => {
     const views = mrpViews(enumMembers('mfg_product_category'));
-    expect(views.length).toBe(5);
+    expect(views.length).toBe(9);
     for (const v of views) expect(mrpCategoryOf(v.value)).toBe(v.category);
     expect(mrpCategoryOf('others')).toBeNull();
   });
 
   test('an unrecognised category lands in Others rather than growing a tab', () => {
     const views = mrpViews(['SOFA', 'WALLPAPER']);
-    expect(views.map((v) => v.value)).toEqual(['sofa', 'bedframe', 'mattress', 'accessory', 'others']);
+    expect(views.map((v) => v.value)).toEqual(['sofa', 'bedframe', 'mattress', 'accessory', 'dining', 'bedlines', 'diffuser', 'carpet', 'others']);
     const others = views.find((v) => v.value === 'others')!;
     expect(rowBelongsToView(others, 'WALLPAPER')).toBe(true);
   });
@@ -157,12 +157,14 @@ describe('what the tab list does and does not invent', () => {
        painted from the first frame. An occasional empty Others (a company selling
        only the four) is the fair price for a shape that never flickers. */
     expect(mrpViews(['SOFA', 'BEDFRAME', 'MATTRESS', 'ACCESSORY', 'SERVICE']).map((v) => v.value))
-      .toEqual(['sofa', 'bedframe', 'mattress', 'accessory', 'others']);
+      .toEqual(['sofa', 'bedframe', 'mattress', 'accessory', 'dining', 'bedlines', 'diffuser', 'carpet', 'others']);
   });
 
   test('Others claims by EXCLUSION, so no row can be homeless', () => {
     const others = mrpViews(['DINING']).find((v) => v.value === 'others')!;
-    expect(rowBelongsToView(others, 'CARPET')).toBe(true);
+    expect(rowBelongsToView(others, 'CARPET')).toBe(false);
+    expect(rowBelongsToView(others, 'WALLPAPER')).toBe(true);
+    expect(rowBelongsToView(others, 'DINING')).toBe(false);
     expect(rowBelongsToView(others, 'NEVER-SEEN-BEFORE')).toBe(true);
     expect(rowBelongsToView(others, 'SOFA')).toBe(false);
     expect(rowBelongsToView(others, 'SERVICE')).toBe(false);

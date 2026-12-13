@@ -47,7 +47,7 @@ describe('the official receipt — A5 landscape', () => {
     expect(doc.internal.pageSize.getWidth()).toBeCloseTo(210, 0);
     expect(doc.internal.pageSize.getHeight()).toBeCloseTo(148, 0);
     expect(has(draws, 'OFFICIAL RECEIPT')).toBe(true);
-    expect(has(draws, 'OR No: 2990-HOR-2610-031')).toBe(true);
+    expect(has(draws, 'OR No : 2990-HOR-2610-031')).toBe(true);
     expect(has(draws, 'RECEIVED FROM')).toBe(true);
     expect(has(draws, 'Larding Chen')).toBe(true);
     expect(has(draws, '12 Jalan Satu')).toBe(true);

@@ -46,7 +46,8 @@ function cells(r: Row) {
 }
 
 export function VenueRentPanel({ projects, periodLabel }: { projects: OvProject[]; periodLabel: string }) {
-  const usable = projects.filter((p) => p.venue && (p.sizeSqm ?? 0) > 0 && figuresOf(p).rental > 0 && days(p) > 0);
+  /* A fair's booth rent; a showroom's months are not a booth (owner 2026-12-09). */
+  const usable = projects.filter((p) => !p.month && p.venue && (p.sizeSqm ?? 0) > 0 && figuresOf(p).rental > 0 && days(p) > 0);
   /* Rank by venue, organizer or state (owner 2026-11-04); a row opens to the next one down. */
   const [groupBy, setGroupBy] = useState<GroupBy>("venue");
   const byVenue = new Map<string, OvProject[]>();
@@ -56,7 +57,7 @@ export function VenueRentPanel({ projects, periodLabel }: { projects: OvProject[
   const [open, setOpen] = useState<string | null>(null);
   const shown = all ? venues : venues.slice(0, 10);
   const { sorted, sort, toggle } = useTableSort(shown, value);
-  const skipped = projects.filter((p) => p.venue && figuresOf(p).rental > 0 && !((p.sizeSqm ?? 0) > 0)).length;
+  const skipped = projects.filter((p) => !p.month && p.venue && figuresOf(p).rental > 0 && !((p.sizeSqm ?? 0) > 0)).length;
   return (
     <Panel title="Venue rent" hint={`${periodLabel} · events with a rental and a booth size · most visited first · click a row for what sits under it there · click a header to rank`}
       right={<span className="flex items-center gap-3"><Toggle value={groupBy} onChange={(v) => { setGroupBy(v); setOpen(null); }} options={[["venue", "Venue"], ["organizer", "Organizer"], ["state", "State"]]} />{venues.length > 10 ? <button type="button" className="text-[12px] text-primary hover:underline" onClick={() => setAll(!all)}>{all ? "Top 10" : `All ${venues.length} venues`}</button> : null}</span>}>

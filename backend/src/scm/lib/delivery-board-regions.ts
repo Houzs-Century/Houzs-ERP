@@ -1,5 +1,6 @@
 import { paginateAll } from './paginate-all';
 import { noteDegradedRead } from './read-failure';
+import { canonicalizeMyState } from './canonical-state';
 
 export type Region = string;
 
@@ -11,7 +12,7 @@ const FALLBACK_REGIONS: Array<{ key: Region; label: string }> = [
 ];
 
 function normState(s: string | null | undefined): string {
-  return (s ?? '')
+  return (canonicalizeMyState(s) ?? '')
     .normalize('NFKD').replace(/[̀-ͯ]/g, '')
     .toUpperCase()
     .replace(/[._\-,/]/g, ' ')

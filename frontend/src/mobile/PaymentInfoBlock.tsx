@@ -48,7 +48,7 @@ export type RecordedPaymentLike = {
 };
 
 const METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash', transfer: 'Online', merchant: 'Merchant', installment: 'Installment', converted: 'Convert from another SO',
+  cash: 'Cash', transfer: 'Online', merchant: 'Merchant', installment: 'Installment', voucher: 'Voucher', converted: 'Convert from another SO',
 };
 const methodLabel = (m: string | null): string => (m ? METHOD_LABELS[m] ?? m : '—');
 

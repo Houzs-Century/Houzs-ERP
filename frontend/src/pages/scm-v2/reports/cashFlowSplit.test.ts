@@ -6,7 +6,7 @@
    split running subtotal gets its two figures added up on a line under it. */
 
 import { describe, expect, test } from 'vitest';
-import { SPLIT_SUM_LABEL, splitColumns, splitKey, splitLines } from './cashFlowSplit';
+import { DOC_TOTALS_HINT, DOC_TOTALS_ID, DOC_TOTALS_LABEL, SPLIT_SUM_LABEL, docTotalsLine, splitColumns, splitKey, splitLines } from './cashFlowSplit';
 import type { StatementColumn, StatementLine } from './statementColumns';
 
 const total: StatementColumn = { key: 'total', label: 'Total', sub: '2 months', kind: 'total', from: '2026-09-01', to: '2026-10-31', pct: true };
@@ -77,5 +77,37 @@ describe('the lines', () => {
       spans: { '2026-10:S': 2, '2026-09:S': 2 },
     });
     expect(out[3]!.spans).toEqual({ '2026-10:S': 2, '2026-09:S': 2 });
+  });
+});
+
+/* Owner 2026-12-03: at the very top, above each month's Settlement its sales invoice total and above
+   its Deposit its sales order total; for reference, in no total. */
+describe('the SI / SO reference line', () => {
+  const docs = (siSen: number, siCount: number, soSen: number, soCount: number) => ({ docTotals: { siSen, siCount, soSen, soCount } });
+
+  test('each month: the invoices under Settlement, the orders under Deposit, each naming its count; Total blank; a muted memo at the top level', () => {
+    const l = docTotalsLine([total, oct, sep], {
+      total: docs(9, 9, 9, 9), '2026-10': docs(64_000, 4, 312_000, 1), '2026-09': docs(0, 0, 1_500, 1_234),
+    });
+    expect(l).toEqual({
+      id: DOC_TOTALS_ID, label: DOC_TOTALS_LABEL, hint: DOC_TOTALS_HINT, kind: 'memo', depth: 0,
+      cells: {
+        '2026-10:S': { amountSen: 64_000, pct: null, title: '4 sales invoices' },
+        '2026-10:D': { amountSen: 312_000, pct: null, title: '1 sales order' },
+        '2026-09:S': { amountSen: 0, pct: null, title: '0 sales invoices' },
+        '2026-09:D': { amountSen: 1_500, pct: null, title: '1,234 sales orders' },
+      },
+    });
+    expect(DOC_TOTALS_LABEL).toBe('For reference: SI total / SO total');
+    expect(DOC_TOTALS_HINT).toContain('Settlement column: sales invoices dated in the month (not draft or cancelled).');
+    expect(DOC_TOTALS_HINT).toContain('Deposit column: sales orders dated in the month (not draft or cancelled).');
+    expect(DOC_TOTALS_HINT).toContain('not part of any total');
+  });
+
+  test('a month whose read has no figures leaves its two cells empty; no month with them, no line', () => {
+    const cols = [total, oct, sep];
+    expect(Object.keys(docTotalsLine(cols, { '2026-10': docs(1, 1, 2, 1), '2026-09': {} })!.cells)).toEqual(['2026-10:S', '2026-10:D']);
+    expect(docTotalsLine(cols, { total: docs(1, 1, 2, 1), '2026-10': {} })).toBeNull();
+    expect(docTotalsLine(cols, {})).toBeNull();
   });
 });

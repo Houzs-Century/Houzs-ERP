@@ -65,6 +65,7 @@ import { CHAT_EVENTS, DOC_REF_RE, parseCallbackRefs, type ChatEvent } from "../l
 import { blastPhone } from "../scm/routes/delivery-messages";
 import { ChatTapLogFailed, recordChatTap, type ChatTapResult } from "../lib/chat-callback-record";
 import { AssrTapFailed, isAssrLeg, recordAssrChatTap } from "../scm/lib/assr-arrangement-message";
+import { parseLegKey } from "../scm/lib/assr-extra-legs";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -198,13 +199,14 @@ app.post("/", async (c) => {
   // number as ref plus the leg. Same key, company and idempotency rules; the
   // tap lands on the case timeline instead of SO request columns.
   if (body.leg !== undefined) {
-    if (!isAssrLeg(body.leg)) return c.json({ error: "invalid_leg" }, 400);
+    const { jobKind, seq } = parseLegKey(body.leg);
+    if (!isAssrLeg(jobKind)) return c.json({ error: "invalid_leg" }, 400);
     if (event !== "confirm" && event !== "amend") {
       return c.json({ error: "invalid_event", reason: "a Service Case tap is confirm or amend" }, 400);
     }
     try {
       const tap = await recordAssrChatTap(c.env, sb, {
-        companyId: company.id, assrNo: ref, leg: body.leg, callbackId, event, phone, requestedDate, reason, note,
+        companyId: company.id, assrNo: ref, leg: jobKind, seq, callbackId, event, phone, requestedDate, reason, note,
       });
       if (!tap) return c.json({ error: "unknown_ref", reason: `no ${CHAT_KEY_COMPANIES[0]} service case ${ref}` }, 404);
       return c.json({ ok: true, ...(tap.duplicate ? { duplicate: true } : { event, recorded: true }), id: tap.id, ref: tap.docNo, applied: false });

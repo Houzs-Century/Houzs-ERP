@@ -8,6 +8,7 @@ import { useDocumentFlow, type FlowNode } from '../../vendor/scm/lib/flow-querie
 import type { ChainNode, PairingKind } from '../../components/scm-v2/DocumentRelationshipMapModal';
 import { useCustomerPoNotice } from './so-relationship-map';
 import { useDocChoice, type DocChoiceApi } from './doc-choice';
+import { hasProvenancePo, stockPathRows, type StockPathRow } from '../../vendor/scm/lib/stock-path-view';
 
 const flowNodesOf = (data: { nodes: FlowNode[] } | undefined, type: FlowNode['type']) =>
   (data?.nodes ?? []).filter((n) => n.type === type && !n.isAnchor);
@@ -148,6 +149,7 @@ export function useDoRelationshipMap(header: DoRelationshipHeader | null): {
   nodes: ChainNode[];
   onNodeClick: (n: ChainNode) => boolean;
   pairing: { kind: PairingKind } | null;
+  stockPaths: StockPathRow[];
 } & DocChoiceApi {
   const notify = useNotify();
   const openDoc = useOpenDocInTab();
@@ -156,6 +158,7 @@ export function useDoRelationshipMap(header: DoRelationshipHeader | null): {
   const gates = useProcurementGates();
 
   const flow = useDocumentFlow('do', header?.id ?? null);
+  const stockPaths = useMemo(() => stockPathRows(flow.data?.stockPaths, header?.id ?? null), [flow.data, header?.id]);
   const soNodes = useMemo(() => flowNodesOf(flow.data, 'so'), [flow.data]);
   const siNodes = useMemo(() => flowNodesOf(flow.data, 'si'), [flow.data]);
   const poNodes = useMemo(() => flowNodesOf(flow.data, 'po'), [flow.data]);
@@ -261,11 +264,11 @@ export function useDoRelationshipMap(header: DoRelationshipHeader | null): {
   );
 
   const pairing = useMemo<{ kind: PairingKind } | null>(
-    () => (poNodes.length > 0 ? { kind: 'provenance' } : null),
-    [poNodes],
+    () => (hasProvenancePo(flow.data) ? { kind: 'provenance' } : null),
+    [flow.data],
   );
 
-  return { nodes, onNodeClick, pairing, choice, openChoice, closeChoice, pickChoice };
+  return { nodes, onNodeClick, pairing, stockPaths, choice, openChoice, closeChoice, pickChoice };
 }
 
 export type SiRelationshipHeader = CustomerRefHeader & {

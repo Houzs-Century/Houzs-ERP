@@ -54,7 +54,7 @@ export async function openListing(title: string, meta: Meta[], subtitle: string,
   const doc = new jsPDF({ ...PDF_COMPRESS, unit: 'mm', format: 'a4', orientation: 'landscape' });
   /* The sentence on top carries 未标 too: a field missed here would print as mojibake. */
   await ensurePdfCjkFont(doc, { payload, meta, subtitle });
-  const y = drawHeader(doc, { docTitle: title, rightMeta: [...meta, { label: 'Printed', value: fmtDocStamp() }] });
+  const y = drawHeader(doc, { docTitle: title, docNo: null, rightMeta: [...meta, { label: 'Printed', value: fmtDocStamp() }] });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
   doc.text(subtitle, LISTING_MARGIN, y + 2, { maxWidth: doc.internal.pageSize.getWidth() - LISTING_MARGIN * 2 });
   doc.setTextColor(0);

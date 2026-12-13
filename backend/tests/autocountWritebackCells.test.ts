@@ -173,7 +173,7 @@ describe('the SO and PO mutation paths the named-anchor test did not cover', () 
   });
 
   test('SO amendment apply — the sanctioned way to change a CONFIRMED order', () => {
-    const tail = between(SO_AMEND, 'applied = await applySoAmendment(', 'poFollowUps: poFollowUps.followUps,');
+    const tail = between(SO_AMEND, 'const own = await applyOne(amendment, lane, {', "lap('ac-enqueue');");
     expect(tail).toContain('enqueueEdit(sb, {');
     expect(tail).toContain("docType: 'SO'");
   });

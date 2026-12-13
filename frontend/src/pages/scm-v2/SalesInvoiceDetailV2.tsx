@@ -559,7 +559,7 @@ export function SalesInvoiceDetailV2() {
          I changed it; the owner reverted the call. Left as a note so the next
          reader does not re-open it. */
       const methodLabel =
-        p.method === "cash" ? "Cash" : p.method === "transfer" ? "Online" : "Merchant";
+        p.method === "cash" ? "Cash" : p.method === "transfer" ? "Online" : p.method === "voucher" ? "Voucher" : "Merchant";
       const installmentLabel =
         p.installment_months && p.installment_months > 0
           ? `${p.installment_months} months`
@@ -1739,6 +1739,7 @@ export function SalesInvoiceDetailV2() {
 
       <DocumentRelationshipMapModal
         open={relMapOpen}
+        fullMap={id ? { type: "si", id: id } : null}
         onClose={() => setRelMapOpen(false)}
         nodes={chainNodes}
         onNodeClick={(n) => {

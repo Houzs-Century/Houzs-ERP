@@ -24,6 +24,7 @@ import type { FormSchema } from "./MobileModuleForm";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { warehouseLabel } from "../vendor/scm/lib/warehouse-label";
 import { mfgCategoryLabel } from "../vendor/scm/lib/product-categories-store";
+import { fmtCostPct } from "../vendor/scm/lib/cost-pct";
 import { supplierEmailList } from "../vendor/shared/supplier-emails";
 import { byStr } from "./mobile-list-compare";
 import "./mobile.css";
@@ -829,6 +830,11 @@ export const FORM_MEMBERS_EDIT: FormSchema = {
     { key: "status", label: "Status", type: "select", options: [
       { value: "active", label: "Active" }, { value: "disabled", label: "Disabled" },
     ], placeholder: "No change" },
+    // Owner 2026-12-10; member-invite-form memberEditFormFor offers it only to
+    // whoever may change it.
+    { key: "can_create_projects", label: "Can open projects", type: "select", options: [
+      { value: "true", label: "Yes" }, { value: "false", label: "No" },
+    ] },
   ],
 };
 
@@ -1489,6 +1495,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       [(r) => pick(r, "code", "sku") ?? "—", "SKU"],
       [(r) => mfgCategoryLabel(pick(r, "category")) || "—", "Category"],
       [(r) => rmField(pick(r, "basePriceSen", "base_price_sen")), "Base Price"],
+      [(r) => fmtCostPct(pick(r, "costPctBp", "cost_pct_bp")), "Cost %"],
       [(r) => rmField(pick(r, "sellPriceSen", "sell_price_sen")), "Selling Price"],
       [(r) => rmField(pick(r, "costPriceSen", "cost_price_sen")), "Cost Price", "cost"],
       [(r) => humanize(pick(r, "status")) || "—", "Status"],
@@ -1498,6 +1505,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       { key: "sofa", label: "Sofa", match: (r) => /sofa/i.test(String(pick(r, "category") ?? "")) },
       { key: "bedframe", label: "Bedframe", match: (r) => /bed\s*frame|bedframe/i.test(String(pick(r, "category") ?? "")) },
       { key: "mattress", label: "Mattress", match: (r) => /mattress/i.test(String(pick(r, "category") ?? "")) },
+      { key: "dining", label: "Dining", match: (r) => /dining/i.test(String(pick(r, "category") ?? "")) },
       { key: "parts", label: "Parts", match: (r) => /part|accessor/i.test(String(pick(r, "category") ?? "")) },
     ],
     sorts: [
@@ -1622,6 +1630,21 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       { key: "cancelled", label: "Cancelled", match: (r) => eq(pick(r, "status"), "cancelled") },
     ],
     sorts: [{ key: "date", label: "Date", cmp: (a, b) => byDate(pick(a, "takeDate", "take_date"), pick(b, "takeDate", "take_date")) }],
+  },
+
+  "stock-adjustments": {
+    title: "Stock Adjustments",
+    eyebrow: "Warehouse",
+    placeholder: "Search adjustment · SKU",
+    endpoint: "/inventory/adjustments",
+    listKey: "adjustments",
+    primary: (r) => pick(r, "adjustment_no") ?? "—",
+    secondary: (r) => join(dm(pick(r, "created_at")), pick(r, "notes")),
+    search: (r) => join(pick(r, "adjustment_no"), ...((pick(r, "lines") ?? []) as Array<{ item_code?: string }>).map((l) => l.item_code)),
+    variant: "doc",
+    subline: (r) => join(pick(r, "adjustment_no"), dm(pick(r, "created_at"))),
+    footL: (r) => { const n = (pick(r, "lines") ?? []).length; return ["", `${n} lines`]; },
+    sorts: [{ key: "date", label: "Date", cmp: (a, b) => byDate(pick(a, "created_at"), pick(b, "created_at")) }],
   },
 
   "delivery-planning-regions": {

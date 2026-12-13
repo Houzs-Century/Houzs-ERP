@@ -56,7 +56,7 @@ Entitled to spell a retired name in code: `scripts/lib/vocabulary.mjs`, `scripts
 
 Money is stored as an INTEGER count of sen (the Malaysian subunit AutoCount speaks; 100 sen = RM 1) and displayed as RM at the edge. The column/field suffix is `_sen` / `Sen`; `_centi` was the drift (291 columns across 70 tables, renamed by migration 0305 on 2026-08-18). Storing decimals is what money.ts exists to prevent — the retirement is of the NAME, not the integer type. Bare `centi` local helpers in one-off scripts are not `_centi` and are not retired.
 
-Entitled to spell a retired name in code: `scripts/lib/vocabulary.mjs`, `scripts/lib/drift-catalogue.mjs`, `src/scm/lib/mirror-map.ts`.
+Entitled to spell a retired name in code: `scripts/lib/vocabulary.mjs`, `scripts/lib/drift-catalogue.mjs`, `src/scm/lib/mirror-map.ts`, `frontend/src/vendor/pos2990/lib/houzs-money-keys.ts`.
 
 ### Salesperson (order attribution)
 
@@ -68,7 +68,7 @@ The building an order ships from. The canonical binding is `warehouse_id` (uuid 
 
 ### Customer reference (their own PO / order number)
 
-The customer's own reference (their PO / order number) on a sales document. Owner ruling 2026-08-18 (#2429): the canonical field is `ref`, resolved on every relationship map by the ONE shared helper `customerRefOf` = ref || customer_so_no || po_doc_no. `customer_so_no` is a near-duplicate kept as a transitional fallback; `po_doc_no` and `customer_po`/`customer_po_id`/`customer_po_date` are 0%-filled DEAD columns still SELECTed by the backend router and projected by a view. Dropping the dead columns is a STAGED migration (the 0189 view-grant hazard: the recreate must restore the view's grants), so none of these spellings is retired in the guard yet — the retirement waits for that drop.
+The customer's own reference (their PO / order number) on a sales document. Owner ruling 2026-08-18 (#2429): the canonical field is `ref`, resolved on every relationship map by the ONE shared helper `customerRefOf` = ref || customer_so_no || po_doc_no. `customer_so_no` is a near-duplicate kept as a transitional fallback; `po_doc_no` and `customer_po`/`customer_po_id`/`customer_po_date` are 0%-filled DEAD columns still SELECTed by the backend router and projected by a view. Dropping the dead columns is a STAGED migration (the 0189 view-grant hazard: the recreate must restore the view's grants), so none of these spellings is retired in the guard yet — the retirement waits for that drop. A Sales Order reads the other way round (owner 2026-12-10): its Ref No. box writes `customer_so_no` and `ref` keeps the AutoCount original, so `salesOrderRefOf` = customer_so_no || ref.
 
 ## Concepts still carrying several spellings — the unification worklist
 

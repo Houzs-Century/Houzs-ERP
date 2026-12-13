@@ -1,10 +1,20 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
 import { fieldPhotoContext, uploadFieldPhoto } from "../../vendor/scm/lib/slip";
 import { serverFieldPhotoRestore, useFieldPhotos } from "../../lib/fieldPhotos";
 import { useUpdateMfgDeliveryOrderStatus } from "../../vendor/scm/lib/delivery-order-queries";
 import { DO_SHIPPED_STATES, doHasArrived } from "../../vendor/shared/do-shipped-states";
+import { DELIVERY_ISSUE_NOTE_MAX } from "../../vendor/scm/lib/delivery-issue-kinds";
+import {
+  deliveryIssueDraftError, invalidateDeliveryIssues, issueAwaitsOperation, reportDoDeliveryIssue, useDoDeliveryIssues,
+} from "../../vendor/scm/lib/delivery-issue-queries";
+import {
+  activeProblemReasons, invalidateDeliveryProblems, useDoProblemFlow, type ProblemReasonView,
+} from "../../vendor/scm/lib/delivery-problem-queries";
+import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
+import { writeFailed } from "../../vendor/scm/lib/mutation-error";
 import { FieldPhotos } from "../FieldPhotos";
 import type { DoPodFields } from "../../pages/scm-v2/DoProofOfDeliveryCard";
 
@@ -28,6 +38,11 @@ export function DoPodUpload({ h }: { h: DoPodFields }) {
   const deliver = useUpdateMfgDeliveryOrderStatus();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [problemOpen, setProblemOpen] = useState(false);
+  const flowQ = useDoProblemFlow(onRoad ? h.id : null);
+  const flow = onRoad && flowQ.data?.activeToday === true ? flowQ.data : null;
+  const issuesQ = useDoDeliveryIssues(flow ? h.id : null);
+  const awaitingOperation = flow !== null && (issuesQ.data ?? []).some(issueAwaitsOperation);
 
   if (!delivered && !onRoad) {
     return (
@@ -59,17 +74,98 @@ export function DoPodUpload({ h }: { h: DoPodFields }) {
     } finally { setBusy(false); }
   };
 
+  if (awaitingOperation) {
+    return (
+      <div className="mt-3 rounded-lg border border-border p-4 text-[12.5px] text-ink" data-testid="do-pod-awaiting-operation">
+        A Problem is reported for this delivery, so it is not delivered yet. Operation decides what happens next on{" "}
+        <Link to="/scm/driver-problems" className="font-semibold text-accent underline">Delivery Problems</Link>.
+      </div>
+    );
+  }
+
   return (
     <div className="mt-3 rounded-lg border border-border p-4" data-testid="do-pod-upload">
       <div className="mb-1 text-[12.5px] text-ink-muted">
         {delivered ? "Add more photos to this delivery order's POD" : "Upload the POD for the crew (marks the delivery order delivered)"}
       </div>
+      {flow && (
+        <div className="mb-1 text-[12px] text-ink-muted">
+          Delivered needs at least 1 photo. If the delivery did not go through, press Problem: Operation decides what happens next.
+        </div>
+      )}
       <FieldPhotos api={picked} disabled={busy} title="Photos" />
       <button type="button" disabled={busy || !picked.photos.length} onClick={save}
         className="mt-2 w-full rounded-md bg-accent py-2 text-[13px] font-semibold text-white disabled:opacity-50">
         {busy ? "Saving…" : delivered ? `Add ${picked.photos.length || ""} photo${picked.photos.length === 1 ? "" : "s"}` : "Mark delivered with these photos"}
       </button>
       {error && <div className="mt-2 text-[12.5px] text-red-600 dark:text-red-300">{error}</div>}
+      {flow && !problemOpen && (
+        <button type="button" disabled={busy} onClick={() => setProblemOpen(true)}
+          className="mt-2 w-full rounded-md border border-err py-2 text-[13px] font-semibold text-err disabled:opacity-50">
+          Problem
+        </button>
+      )}
+      {flow && problemOpen && (
+        <OfficeProblemForm doRef={h.do_number ?? h.id} reasons={flow.reasons} onClose={() => setProblemOpen(false)} />
+      )}
+    </div>
+  );
+}
+
+/** The office's Problem for a delivery it has no photo of (a 3PL's East
+ *  Malaysia or Singapore drop): the driver's Problem form, without photos. */
+export function OfficeProblemForm({ doRef, reasons, onClose }: {
+  doRef: string; reasons: readonly ProblemReasonView[]; onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const confirm = useConfirm();
+  const [kinds, setKinds] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  const choices = activeProblemReasons(reasons);
+  const noteFor = choices.find((r) => r.needsNote && kinds.includes(r.code));
+  const draft = { kinds, note, photos: [] };
+  const draftError = deliveryIssueDraftError(draft, reasons);
+  const send = useMutation({
+    mutationFn: () => reportDoDeliveryIssue(doRef, draft, reasons),
+    onSuccess: async () => {
+      await Promise.all([invalidateDeliveryIssues(qc), invalidateDeliveryProblems(qc)]);
+      onClose();
+    },
+    onError: writeFailed,
+  });
+  const submit = async () => {
+    if (draftError) return;
+    const ok = await confirm({
+      title: `Send ${doRef} to Operation?`,
+      body: "This delivery is not counted as delivered. Operation decides what happens next.",
+      confirmLabel: "Send to Operation",
+    });
+    if (ok) send.mutate();
+  };
+  return (
+    <div className="mt-3 space-y-2 rounded-md border border-err/40 p-3" data-testid="do-pod-problem-form">
+      <div className="text-[12.5px] font-semibold text-ink">What is wrong? (tick all that apply)</div>
+      {choices.map((r) => (
+        <label key={r.code} className="flex items-center gap-2 text-[13px] text-ink">
+          <input type="checkbox" checked={kinds.includes(r.code)} disabled={send.isPending}
+            onChange={() => setKinds((ks) => (ks.includes(r.code) ? ks.filter((k) => k !== r.code) : [...ks, r.code]))} />
+          {r.label}
+        </label>
+      ))}
+      <textarea value={note} rows={2} maxLength={DELIVERY_ISSUE_NOTE_MAX} disabled={send.isPending}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder={noteFor ? `Describe the problem (required for ${noteFor.label})` : "Note for Operation (optional)"}
+        className="w-full rounded-md border border-border p-2 text-[12.5px]" />
+      <div className="text-[12px] text-ink-muted">Operation decides what happens next.</div>
+      {kinds.length > 0 && draftError && <div className="text-[12px] text-err">{draftError}</div>}
+      <div className="flex gap-2">
+        <button type="button" disabled={send.isPending} onClick={onClose}
+          className="flex-1 rounded-md border border-border py-2 text-[13px] font-semibold text-ink">Back</button>
+        <button type="button" disabled={send.isPending || draftError !== null} onClick={() => { void submit(); }}
+          className="flex-1 rounded-md bg-err py-2 text-[13px] font-semibold text-white disabled:opacity-50">
+          {send.isPending ? "Sending..." : "Send to Operation"}
+        </button>
+      </div>
     </div>
   );
 }

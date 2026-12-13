@@ -42,11 +42,11 @@ const doLine = (d: Row, over: Row = {}): Row => {
   };
 };
 
-type Tables = { dos: Row[]; lines: Row[]; siLines?: Row[]; sis?: Row[] };
+type Tables = { dos: Row[]; lines: Row[]; siLines?: Row[]; sis?: Row[]; soLines?: Row[] };
 function sbFor(t: Tables, maxRows: number | null = null) {
   return fakeSb({
     delivery_orders: t.dos, delivery_order_items: t.lines, sales_invoice_items: t.siLines ?? [], sales_invoices: t.sis ?? [],
-    delivery_return_items: [], delivery_returns: [], mfg_sales_order_items: [], purchase_order_items: [], purchase_orders: [],
+    delivery_return_items: [], delivery_returns: [], mfg_sales_order_items: t.soLines ?? [], purchase_order_items: [], purchase_orders: [],
     supplier_material_bindings: [], warehouses: [{ id: 'wh-pg', code: 'PG WAREHOUSE', name: 'PENANG WAREHOUSE' }], staff: [],
   }, {}, [], [], maxRows);
 }
@@ -151,6 +151,31 @@ describe('attachDoLines — one line shape for the screen and the file, no price
     const rows = [{ ...d }] as Array<Row & { id: string; lines?: Row[] }>;
     expect((await attachDoLines(sbFor(t), ctx(1), rows, { charges: false })).error).toBeNull();
     expect(rows[0]!.lines![0]).toMatchObject({ invoiced_qty: 1, returned_qty: 0, uninvoiced_qty: 2, invoice_nos: ['HC-IV-50'] });
+  });
+
+  it('takes each line SO number from its own read, never a separate SO line read, and only from its own company (Supabase egress, 2 Dec 2026)', async () => {
+    const d = dOrder({ so_doc_no: 'HC-SO-HEADER' });
+    const t = {
+      dos: [d],
+      lines: [
+        doLine(d, { so_item_id: 'soi-1' }),
+        doLine(d, { so_item_id: 'soi-other' }),
+        doLine(d, { so_item_id: null }),
+        doLine(d, { so_item_id: 'soi-deleted' }),
+      ],
+      soLines: [
+        { id: 'soi-1', doc_no: 'HC-SO-000111', company_id: 1 },
+        { id: 'soi-other', doc_no: '2990-SO-000222', company_id: 2 },
+      ],
+    };
+    const sb = sbFor(t);
+    const tablesRead: string[] = [];
+    const from = sb.from;
+    sb.from = (name: string) => { tablesRead.push(name); return from(name); };
+    const rows = [{ ...d }] as Array<Row & { id: string; lines?: Row[] }>;
+    expect((await attachDoLines(sb, ctx(1), rows, { charges: false })).error).toBeNull();
+    expect(rows[0]!.lines!.map((l) => l.so_doc_no)).toEqual(['HC-SO-000111', 'HC-SO-HEADER', 'HC-SO-HEADER', 'HC-SO-HEADER']);
+    expect(tablesRead).not.toContain('mfg_sales_order_items');
   });
 });
 

@@ -46,6 +46,7 @@ import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { companyDocPrefix, requireActiveCompanyId, scopeToCompany } from '../lib/companyScope';
+import { badgeCountViaSql, countSql, statusCountSql } from '../lib/badge-counts-sql';
 import { hasHouzsPerm, holdsHouzsPermLiterally, isSalesCaller } from '../lib/houzs-perms';
 import { docMonthTag, mintMonthlyDocNo } from '../lib/doc-no';
 import { dateOrNull } from '../lib/date-coerce';
@@ -218,6 +219,8 @@ productRequests.get('/supplier-options', productRequestSupplierOptionsHandler);
    soft with 0: a badge must not turn the sidebar into an error. */
 export const productRequestPendingCountHandler = async (c: any): Promise<Response> => {
   if (!holdsHouzsPermLiterally(c, PRODUCT_REQUEST_APPROVE_KEY)) return c.json({ count: 0 });
+  const viaSql = await badgeCountViaSql(c, (sql, co) => countSql(sql, statusCountSql('product_requests', 'REQUESTED'), co));
+  if (viaSql != null) return c.json({ count: viaSql });
   const { count, error } = await scopeToCompany(
     c.get('supabase').from('product_requests').select('id', { count: 'exact', head: true }).eq('status', 'REQUESTED'),
     c,
@@ -254,6 +257,7 @@ export const PRODUCT_REQUEST_FILES: DocFilesSpec = {
   writePerms: [PRODUCT_REQUEST_CREATE_KEY, PRODUCT_REQUEST_APPROVE_KEY],
   mayWrite: (c: any) => mayRequest(c) || isApprover(c),
   scanKind: null,
+  takesOffice: false,
   load: async (c: any) => {
     const found = await loadVisible(c, c.req.param('id'));
     if ('resp' in found) return found;

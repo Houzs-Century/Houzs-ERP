@@ -39,7 +39,9 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env, Variables } from "../scm/env";
 import { supabaseAuth } from "../scm/middleware/auth";
-import { activeCompanySql, scopeToCompany } from "../scm/lib/companyScope";
+import { activeCompanyId, activeCompanySql, scopeToCompany } from "../scm/lib/companyScope";
+import { atShowroomVenue, loadShowrooms, type ShowroomProject } from "../scm/lib/showroom-project";
+import { escapeLikeLiteral } from "../scm/lib/fulfillment-costing";
 import { loadFairsByIds, type FairDb } from "../scm/lib/fair-binding";
 import { sameVenue } from "../scm/lib/fair-options";
 import { boothText, REPORTS_FROM } from "../scm/lib/fair-checks";
@@ -158,24 +160,61 @@ export async function projectSalesOrdersHandler(c: Ctx): Promise<Response> {
     return q.range(from, to) as unknown as PromiseLike<PageResult<SoRow>>;
   });
   if (error) return c.json({ error: "load_failed", reason: error.message }, 500);
-  const headers = data ?? [];
+  /* A Showroom project (owner 2026-12-09) also lists the orders linked to no
+     project sold at its venue since it opened (scm/lib/showroom-project.ts):
+     the orders its P&L counts. */
+  let showroom: ShowroomProject | undefined;
+  try {
+    showroom = (await loadShowrooms(c.env.DB, [projectId], activeCompanyId(c) ?? null)).get(projectId);
+  } catch (e) {
+    return c.json({ error: "load_failed", reason: `showroom: ${e instanceof Error ? e.message : String(e)}` }, 500);
+  }
+  const atVenue: SoRow[] = [];
+  const atVenueDocs = new Set<string>();
+  /* One read per name: the store's current name and each name it had before a
+     rename (owner 2026-12-10: orders keep the name they were sold under). */
+  const s = showroom;
+  for (const name of s?.venueNames ?? []) {
+    if (!s) break;
+    const more = await paginateAll<SoRow>((from, to) => {
+      let q = sb
+        .from("mfg_sales_orders")
+        .select(SO_COLS)
+        .is("project_id", null)
+        .ilike("venue", `%${escapeLikeLiteral(name)}%`)
+        .gte("so_date", s.startDate)
+        .neq("status", "CANCELLED")
+        .order("doc_no", { ascending: false });
+      if (s.endDate) q = q.lte("so_date", s.endDate);
+      q = applySoScope(q, scopeIds);
+      q = scopeToCompany(q, c);
+      return q.range(from, to) as unknown as PromiseLike<PageResult<SoRow>>;
+    });
+    if (more.error) return c.json({ error: "load_failed", reason: more.error.message }, 500);
+    for (const h of more.data ?? []) {
+      if (!atShowroomVenue(h.venue, s.venueNames) || atVenueDocs.has(h.doc_no)) continue;
+      atVenueDocs.add(h.doc_no);
+      atVenue.push(h);
+    }
+  }
+  const headers = atVenue.length === 0 ? data ?? [] : [...(data ?? []), ...atVenue]
+    .sort((a, b) => String(b.so_date ?? "").localeCompare(String(a.so_date ?? "")) || b.doc_no.localeCompare(a.doc_no));
 
-  const ledger = new Map<string, { paidSen: number; depositInLedger: boolean }>();
+  const ledger = new Map<string, { paidSen: number }>();
   const docNos = headers.map((h) => h.doc_no);
   if (docNos.length > 0) {
-    const { data: pays, error: payErr } = await chunkIn<{ so_doc_no: string; amount_sen: number | null; is_deposit: boolean | null }>(
+    const { data: pays, error: payErr } = await chunkIn<{ so_doc_no: string; amount_sen: number | null }>(
       docNos,
       (batch, from, to) =>
         scopeToCompany(
-          sb.from("mfg_sales_order_payments").select("so_doc_no, amount_sen, is_deposit").in("so_doc_no", batch),
+          sb.from("mfg_sales_order_payments").select("so_doc_no, amount_sen").in("so_doc_no", batch),
           c,
         ).range(from, to),
     );
     if (payErr) return c.json({ error: "load_failed", reason: payErr.message }, 500);
     for (const p of pays) {
-      const cur = ledger.get(p.so_doc_no) ?? { paidSen: 0, depositInLedger: false };
+      const cur = ledger.get(p.so_doc_no) ?? { paidSen: 0 };
       cur.paidSen += Number(p.amount_sen ?? 0);
-      if (p.is_deposit === true) cur.depositInLedger = true;
       ledger.set(p.so_doc_no, cur);
     }
   }
@@ -221,7 +260,7 @@ export async function projectSalesOrdersHandler(c: Ctx): Promise<Response> {
 
   const rows: ProjectSalesOrderRow[] = headers.map((h) => {
     const led = ledger.get(h.doc_no);
-    const inputs = soPaidInputsOf(h as unknown as Record<string, unknown>, led?.paidSen ?? 0, led?.depositInLedger ?? false);
+    const inputs = soPaidInputsOf(h as unknown as Record<string, unknown>, led?.paidSen ?? 0);
     const amountSen = soDisplayTotalSen(inputs);
     const paidSen = soPaidSen(inputs);
     return {

@@ -1,6 +1,7 @@
 
 import type { AuthUser } from "./auth";
 import type { PositionPolicyRow } from "./positionPolicyRows";
+import { hasPermission } from "./permissions";
 
 
 function policyOf(user: { position_policy?: PositionPolicyRow | null } | null | undefined): PositionPolicyRow | null {
@@ -375,19 +376,36 @@ export function financeHiddenForUser(user: AuthUser | null | undefined): boolean
 }
 
 /**
- * May this user CREATE an event (a PMS project)? Owner 2026-07-24: BD staff,
- * the Owner account, and Lim (weisiang329@gmail.com) — NOT other Super Admins
- * nor anyone else. The ONE backend copy: the New Project POST
- * (routes/projects.ts) and the fair re-assign (scm/lib/fair-reassign.ts — owner
- * 2026-10-16: "PMS" may re-assign an order's fair) both read it. Mirrored for
- * the buttons in frontend auth/salesAccess.canCreateEvent; this is the authority.
+ * May this user CREATE an event (a PMS project)? Owner 2026-12-10: the member
+ * page's "Can open projects" tick (users.can_create_projects), set per person.
+ * It replaced a rule in the code (a Role named BD, the Title Owner, one named
+ * account; owner 2026-07-24), whose holders the migration ticked. The '*'
+ * wildcard does NOT pass it: other Super Admins stay out unless ticked. The ONE
+ * backend copy: the New Project POST (routes/projects.ts) and the fair re-assign
+ * (scm/lib/fair-reassign.ts, owner 2026-10-16) both read it. Mirrored for the
+ * buttons in frontend auth/salesAccess.canCreateEvent; this is the authority.
  */
 export function canCreateEvent(
-  user: { role_name?: string | null; position_name?: string | null; email?: string | null } | null | undefined,
+  user: { can_create_projects?: boolean } | null | undefined,
 ): boolean {
-  if (!user) return false;
-  const role = (user.role_name ?? "").toLowerCase();
-  const position = (user.position_name ?? "").toLowerCase();
-  const email = (user.email ?? "").toLowerCase();
-  return /\bbd\b/.test(role) || position === "owner" || email === "weisiang329@gmail.com";
+  return user?.can_create_projects === true;
+}
+
+/**
+ * Why `actor` may not change who can open projects (a member's tick), or null
+ * when they may. Owner 2026-12-10: only someone who can open projects AND
+ * manages members, so the other Super Admins cannot open it for each other. The
+ * PATCH refuses your own account before this is asked; a department-scoped
+ * Sales Director's PATCH never carries the key (routes/users.ts strips it).
+ */
+export function projectCreatorTickRefusal(
+  actor: { can_create_projects?: boolean; permissions: ReadonlyArray<string> },
+): string | null {
+  if (!hasPermission(actor.permissions, "users.manage")) {
+    return "Only someone who manages members may change who can open projects.";
+  }
+  if (!canCreateEvent(actor)) {
+    return "Only someone who can open projects may change who can open projects.";
+  }
+  return null;
 }

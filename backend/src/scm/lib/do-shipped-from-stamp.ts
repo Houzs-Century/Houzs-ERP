@@ -19,7 +19,8 @@
 import { canonicalVariantKey, computeVariantKey, isServiceLine, type VariantAttrs } from '../shared';
 import { scopeToCompanyIdOrOpen } from './companyScope';
 import { classifyLots, traceDoShipmentSources } from './source-po-trace';
-import { variantTrackedCompany } from './binding-mode';
+import { poOfBatch } from './stock-source-doc';
+import { canonicalBucketCompany } from './binding-mode';
 import { loadGrnRacksForPos } from './do-shipped-from-grn';
 import { resolveDoLineWarehouses } from './do-line-warehouses';
 import { afterResponse } from '../../lib/after-response';
@@ -81,7 +82,7 @@ export async function planDoShippedFrom(
   if (consErr) return null;
   const cons = (consData ?? []) as Array<{ lot_id: string; item_code: string | null; variant_key: string | null; qty_consumed: number | null }>;
   const lotClass = await classifyLots(sb, cons.map((r) => r.lot_id));
-  const idOf = (vk: string | null): string => (variantTrackedCompany(companyId) ? canonicalVariantKey(vk) : (vk ?? ''));
+  const idOf = (vk: string | null): string => (canonicalBucketCompany(companyId) ? canonicalVariantKey(vk) : (vk ?? ''));
   const poUnits = cons.map((r) => {
     const cls = lotClass.get(r.lot_id);
     return { item_code: r.item_code, variant_key: idOf(r.variant_key), po: cls?.po ?? null, adjustment: cls?.adjustment ?? false, qty: Number(r.qty_consumed ?? 0) };
@@ -94,7 +95,8 @@ export async function planDoShippedFrom(
   if (movErr) return null;
   for (const m of (movData ?? []) as Array<{ item_code: string | null; variant_key: string | null; batch_no: string | null; qty: number | null }>) {
     if (!m.item_code || consumed.has(`${m.item_code}::${idOf(m.variant_key)}`)) continue;
-    poUnits.push({ item_code: m.item_code, variant_key: idOf(m.variant_key), po: m.batch_no, adjustment: false, qty: Math.abs(Number(m.qty ?? 0)) });
+    const po = poOfBatch(m.batch_no);
+    poUnits.push({ item_code: m.item_code, variant_key: idOf(m.variant_key), po, adjustment: po == null, qty: Math.abs(Number(m.qty ?? 0)) });
   }
   const poOverride = new Map<string, string[]>();
   try {
@@ -106,7 +108,7 @@ export async function planDoShippedFrom(
       if (!k.startsWith(prefix) || t.pos.length === 0) continue;
       const rest = k.slice(prefix.length);
       const sep = rest.indexOf('::');
-      const b = sep < 0 || !variantTrackedCompany(companyId) ? rest : `${rest.slice(0, sep)}::${idOf(rest.slice(sep + 2))}`;
+      const b = sep < 0 || !canonicalBucketCompany(companyId) ? rest : `${rest.slice(0, sep)}::${idOf(rest.slice(sep + 2))}`;
       const mine = ledger.get(b) ?? new Set<string>();
       if (t.pos.length !== mine.size || t.pos.some((p) => !mine.has(p))) poOverride.set(b, t.pos);
     }
@@ -142,7 +144,7 @@ export async function planDoShippedFrom(
   const rackless = lines.filter((l) => first.get(l.id)?.racks.length === 0 && first.get(l.id)!.pos.length > 0);
   if (rackless.length === 0) return gate(first);
   try {
-    const lineWh = await resolveDoLineWarehouses(sb, lines, headerWh, companyId ?? undefined);
+    const lineWh = await resolveDoLineWarehouses(sb, lines, headerWh, companyId ?? undefined, deliveryOrderId);
     const grnRacks = await loadGrnRacksForPos(sb,
       [...new Set(rackless.flatMap((l) => first.get(l.id)!.pos.map((p) => p.po)))],
       [...new Set(rackless.map((l) => l.item_code as string))],
@@ -216,6 +218,18 @@ export async function markDoShippedFromReturned(sb: any, deliveryOrderId: string
   }
 }
 
+const PC_BATCH = /(?:^|-)PC[OR]-/i;
+
+/** The Source PO(s) of a dispatch stamp. The stamp records the batch each consumed
+ *  lot carried, and a consignment lot carries its PC Order number: that is the
+ *  supplier's goods, never a PO (2990-DO-2612-023), so it is not shown as one. PURE. */
+export function stampSourcePos(stamp: { pos?: ReadonlyArray<{ po?: unknown }> } | null | undefined): string[] {
+  const pos = (stamp?.pos ?? [])
+    .map((p) => (typeof p.po === 'string' ? p.po.trim() : ''))
+    .filter((po) => po !== '' && !PC_BATCH.test(po));
+  return [...new Set(pos)];
+}
+
 export type SourceState = 'locked' | 'worked_out' | null;
 
 /** Readers: a stamped line shows its stamp; any other goods line keeps the
@@ -229,9 +243,10 @@ export function withShippedFromStamp<T extends Record<string, unknown>>(items: T
     const stamp = s as ShippedFromStamp;
     return {
       ...it,
-      source_pos: stamp.pos.map((p) => p.po),
+      source_pos: stampSourcePos(stamp),
       source_adj: Number(stamp.adj_qty) > 0,
       racks: [...new Set(stamp.racks.map((r) => r.label).filter((x): x is string => !!x))],
+      rack_suggested: false,
       source_state: 'locked' as const,
     };
   });

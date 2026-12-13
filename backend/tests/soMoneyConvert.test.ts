@@ -28,7 +28,9 @@ import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { deleteSoPaymentHandler, postSoPaymentHandler } from '../src/scm/routes/mfg-sales-orders';
-import { cancelledWithMoneyHandler, ordersWithMoneyHandler, soConvertSourcesHandler, soMoneyHandler, soMoneyRefundHandler } from '../src/scm/routes/so-money-routes';
+import { cancelledWithMoneyHandler, convertSearchHandler, ordersWithMoneyHandler, soConvertSourcesHandler, soMoneyHandler, soMoneyRefundHandler } from '../src/scm/routes/so-money-routes';
+import { searchConvertSources } from '../src/scm/lib/so-money';
+import { applySoScope } from '../src/scm/lib/salesScope';
 import { soRouterSource } from './lib/so-router-source';
 const rawSo = soRouterSource();
 
@@ -123,6 +125,7 @@ function harness(tables: Record<string, Row[]> = {}) {
   });
   app.get('/mfg-sales-orders/cancelled-with-money', cancelledWithMoneyHandler as never);
   app.get('/mfg-sales-orders/with-money', ordersWithMoneyHandler as never);
+  app.get('/mfg-sales-orders/convert-search', convertSearchHandler as never);
   app.get('/mfg-sales-orders/:docNo/money', soMoneyHandler as never);
   app.post('/mfg-sales-orders/:docNo/money/refund', soMoneyRefundHandler as never);
   app.get('/mfg-sales-orders/:docNo/convert-sources', soConvertSourcesHandler as never);
@@ -451,5 +454,64 @@ describe('a LIVE order (owner 2026-09-16) — money may leave it above its depos
     expect((await convert(app, NEW, LIVE, 25_000)).status).toBe(201);
     const atFloor = await (await app.request(`/mfg-sales-orders/${NEW}/convert-sources?also=${LIVE}`)).json() as { sources: Row[] };
     expect(atFloor.sources.some((x) => x.docNo === LIVE)).toBe(false);
+  });
+});
+
+describe('the Convert pickers\' type-ahead (owner 2026-12-08: 打的时候调出来选)', () => {
+  const search = async (app: Hono, q: string) => {
+    const res = await app.request(`/mfg-sales-orders/convert-search?q=${encodeURIComponent(q)}`);
+    expect(res.status, await res.clone().text()).toBe(200);
+    return ((await res.json()) as { sources: Array<Record<string, any>> }).sources.map((s) => [s.docNo, s.movableSen]);
+  };
+
+  test('part of a number, a name or a phone finds the orders with money to move, newest first; one character searches nothing', async () => {
+    const { app } = harness();
+    expect(await search(app, '2607')).toEqual([[OLD2, 30_000], [OLD, 70_000]]);
+    expect(await search(app, 'lim ah')).toEqual([[LIVE, 25_000]]);
+    expect(await search(app, '0777')).toEqual([[LIVE, 25_000]]);
+    expect(await search(app, '2')).toEqual([]);
+    expect(await search(app, '')).toEqual([]);
+  });
+
+  test('an order with nothing it may move is not offered: nothing collected, or all of it held as the deposit floor', async () => {
+    const { app } = harness();
+    expect(await search(app, '2609')).toEqual([[LIVE, 25_000]]);
+    const floor = harness({
+      mfg_sales_orders: [order(LIVE, 'CONFIRMED', { debtor_name: 'Lim Ah Lian', customer_id: 'cust-3', phone: '0777', local_total_sen: 200_000 })],
+    });
+    expect(await search(floor.app, 'lim ah')).toEqual([]);
+  });
+
+  test('an order numbered exactly as typed comes first; at most the limit', async () => {
+    const { sb } = harness({
+      mfg_sales_orders: [order(OLD, 'CANCELLED'), order(`${OLD}-2`, 'CANCELLED'), order(OLD2, 'CANCELLED')],
+      mfg_sales_order_payments: [
+        pay('p1', OLD, '2026-07-01', 'transfer', 50_000), pay('p9', `${OLD}-2`, '2026-07-02', 'cash', 10_000), pay('p3', OLD2, '2026-07-10', 'cash', 30_000),
+      ],
+      journal_entries: [je('je1', '2990-JE-2607-0001', 'p1', '2026-07-01'), je('je9', '2990-JE-2607-0009', 'p9', '2026-07-02'), je('je3', '2990-JE-2607-0003', 'p3', '2026-07-10')],
+    });
+    const all = <Q,>(q: Q): Q => q;
+    const exact = await searchConvertSources(sb, CO, { text: OLD.toLowerCase(), limit: 8, scope: all });
+    expect(exact.ok && exact.sources.map((x) => x.docNo)).toEqual([OLD, `${OLD}-2`]);
+    const one = await searchConvertSources(sb, CO, { text: 'ah meng', limit: 1, scope: all });
+    expect(one.ok && one.sources.map((x) => x.docNo)).toEqual([OLD2]);
+  });
+
+  test('the read is narrowed to the caller\'s orders and to the company', async () => {
+    const { sb } = harness({
+      mfg_sales_orders: [
+        order(OLD, 'CANCELLED', { open_to_all: false, access_staff_ids: ['staff-2'] }),
+        order(OLD2, 'CANCELLED', { open_to_all: false, access_staff_ids: ['staff-1'] }),
+        order('HC-SO-2607-010', 'CANCELLED', { company_id: 1 }),
+      ],
+      mfg_sales_order_payments: [
+        pay('p1', OLD, '2026-07-01', 'transfer', 50_000), pay('p3', OLD2, '2026-07-10', 'cash', 30_000),
+        pay('p8', 'HC-SO-2607-010', '2026-07-01', 'cash', 40_000, { company_id: 1 }),
+      ],
+    });
+    const mine = await searchConvertSources(sb, CO, { text: '2607-0', limit: 8, scope: (q) => applySoScope(q, ['staff-1']) });
+    expect(mine.ok && mine.sources.map((x) => x.docNo)).toEqual([OLD2]);
+    const everyone = await searchConvertSources(sb, CO, { text: '2607-010', limit: 8, scope: (q) => applySoScope(q, null) });
+    expect(everyone.ok && everyone.sources.map((x) => x.docNo)).toEqual([OLD]);
   });
 });

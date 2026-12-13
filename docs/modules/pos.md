@@ -89,7 +89,8 @@ page, and the POS Admin menu. This guide carries only what is built.
   unless it now says VOID (applied once, stock restored) or the salesman
   changed (updated + `pos_audit`); a receipt number already used by another
   uuid is a conflict. Inventory: OUT per unit sold (FOC included), IN per
-  unit returned, reversed on void, written to `scm.inventory_movements`
+  unit returned, reversed on void (each void row names the sale row it undoes,
+  so the units go back into their own lots), written to `scm.inventory_movements`
   against the receipt number (`source_doc_type POS_SALE | POS_RETURN |
   POS_VOID`, `notes "POS sale T02-000279"`) at the event's stock source
   warehouse, else the General POS store; no location, or a location gone
@@ -287,6 +288,8 @@ page, and the POS Admin menu. This guide carries only what is built.
   `scm/lib/pos-sales-place.ts`: `?project=` = a roadshow event's linked orders, `?venue=` = a venue's orders
   linked to no event (`__none__` = none recorded). The stats also answer `places` (the period's events and
   unlinked venues), which fills the tablet's picker. A search on `/mine` ignores the pick, like the period.
+  A store's former names (renamed in Project Maintenance > Venues) are listed and picked as its name now,
+  one entry (`scm/lib/venue-renames.ts`, owner 2026-12-10).
 - A new company-2 SKU in a single-SKU category (not sofa / bedframe /
   mattress) is created `pos_active false` (`scm/lib/new-sku-pos-active.ts`):
   off the 2990 tablet until its Modular "Show in POS" switch sends `posActive`.

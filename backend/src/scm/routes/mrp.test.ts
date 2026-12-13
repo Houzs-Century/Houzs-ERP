@@ -26,6 +26,7 @@ import { computeMrp, mrpStockAssignment, stockAssignmentKey, parseIncludeUndated
 import { NO_BUFFERS } from '../lib/lead-time';
 import { distributeAssignedToLots, isMakeToOrderCategory } from '../lib/inventory-movements';
 import { parsePgrestInList } from '../lib/pgrest-in-list';
+import { computeVariantKey, type VariantAttrs } from '../shared';
 
 type Row = Record<string, unknown>;
 
@@ -208,6 +209,15 @@ describe('computeMrp — supply must match demand on the FULL variant key', () =
     expect(row.variantKey).toBe('');
     expect(row.poOutstanding).toBe(3);
     expect(row.shortage).toBe(0);
+  });
+
+  test('a non-sofa line carries its SO line remark (the customised spec) to MRP', async () => {
+    const chair: Row = { ...demandRed(2), id: 'si-chair', item_code: 'DINING CHAIR', item_group: 'dining', variants: {}, remark: ' 7011 dc-ls ' };
+    const plain: Row = { ...chair, id: 'si-plain', remark: null };
+    const res = await computeMrp(asSb(fakeSb({ ...BASE_TABLES, mfg_sales_order_items: [chair, plain] })), opts);
+    const lines = res.skus.flatMap((s) => s.lines);
+    expect(lines.find((l) => l.soItemId === 'si-chair')?.remark).toBe('7011 dc-ls');
+    expect(lines.find((l) => l.soItemId === 'si-plain')?.remark).toBeNull();
   });
 
   test('a NULL item_group line keys to "" on BOTH sides, so it matches its own kind and nothing else', async () => {
@@ -408,6 +418,49 @@ describe('computeMrp — sofa supply matches on the full variant key too', () =>
     expect(set.variantKey).toBe('');
     expect(set.orderedQty).toBe(5);
     expect(set.shortageQty).toBe(3);
+  });
+});
+
+describe('computeMrp — one read of each input shared by the two snapshot views (Supabase egress)', () => {
+  const tables = () => ({
+    ...BASE_TABLES,
+    mfg_sales_order_items: [demandRed(5), { ...demandRed(5), id: 'si-undated', doc_no: 'SO-2', line_delivery_date: null }],
+    purchase_order_items: [poLine('PO-RED', 6, { fabricCode: 'RED' }, '2026-11-01')],
+  });
+  const SHARED_TABLES = ['purchase_order_items', 'mfg_sales_order_items', 'inventory_balances', 'mfg_products'] as const;
+  const counted = () => {
+    const sb = fakeSb(tables());
+    const reads = new Map<string, number>();
+    return {
+      sb: { from: (t: string) => { reads.set(t, (reads.get(t) ?? 0) + 1); return sb.from(t); } },
+      readCount: (t: string) => reads.get(t) ?? 0,
+    };
+  };
+
+  test('the second view reads none of the shared inputs again, with the same results as unshared runs', async () => {
+    const page = await computeMrp(fakeSb(tables()) as any, { ...opts, includeUndated: false });
+    const list = await computeMrp(fakeSb(tables()) as any, { ...opts, includeUndated: true });
+
+    const { sb, readCount } = counted();
+    const shared = new Map();
+    const sharedPage = await computeMrp(sb as any, { ...opts, includeUndated: false, sharedReads: shared });
+    const afterPage = new Map(SHARED_TABLES.map((t) => [t, readCount(t)]));
+    const sharedList = await computeMrp(sb as any, { ...opts, includeUndated: true, sharedReads: shared });
+
+    for (const t of SHARED_TABLES) expect([t, readCount(t)]).toEqual([t, afterPage.get(t)]);
+    expect(readCount('purchase_order_items')).toBe(1);
+    const noClock = (r: typeof page) => ({ ...r, asOf: null });
+    expect(noClock(sharedPage)).toEqual(noClock(page));
+    expect(noClock(sharedList)).toEqual(noClock(list));
+    expect(list.skus[0]!.lines).toHaveLength(2);
+  });
+
+  test('without a shared map each view reads on its own, as before', async () => {
+    const { sb, readCount } = counted();
+    await computeMrp(sb as any, { ...opts, includeUndated: false });
+    const once = new Map(SHARED_TABLES.map((t) => [t, readCount(t)]));
+    await computeMrp(sb as any, { ...opts, includeUndated: true });
+    for (const t of SHARED_TABLES) expect([t, readCount(t)]).toEqual([t, 2 * once.get(t)!]);
   });
 });
 
@@ -917,16 +970,16 @@ describe('computeMrp — allocation ranks on the EFFECTIVE delivery date', () =>
     expect(res.skus[0]!.lines.find((l) => l.soDocNo === 'SO-2')!.deliveryDate).toBe('2026-10-01');
   });
 
-  test('an order rescheduled LATER loses the stock to one whose original was later', async () => {
+  test('a Delivery Date more than 5 days out replaces the Sales Exemption date in the queue (owner 2026-12-07)', async () => {
     const sb = oneUnitWorld(
-      demandFor('SO-1', { customer_delivery_date: '2026-11-01', amended_delivery_date: '2027-01-01' }),
+      demandFor('SO-1', { customer_delivery_date: '2026-11-01', amended_delivery_date: '2099-01-01' }),
       demandFor('SO-2', { customer_delivery_date: '2026-12-01' }),
     );
 
     const res = await computeMrp(asSb(sb), opts);
 
     expect(res.skus[0]!.stock).toBe(1);
-    expect(sourceByDoc(res)).toEqual({ 'SO-2': 'stock', 'SO-1': 'shortage' });
+    expect(sourceByDoc(res)).toEqual({ 'SO-1': 'shortage', 'SO-2': 'stock' });
   });
 
   test('CONTROL — with no amendment the earlier original still wins', async () => {
@@ -1054,11 +1107,17 @@ describe('company 1: a bound line is planned from its own purchase order only', 
     }).map(([t, rows]) => [t, add(rows as Row[])])));
   };
 
-  test('its own PO is RECEIVED: covered, even though the units landed under a blank variant', async () => {
+  /* Owner 2026-12-01: received is not enough — the units must be ON HAND, in an open
+     lot of its own batch under the line's own variant (rules 1 and 7). */
+  const ownLot = (vk: string, qty: number): Record<string, Row[]> => ({
+    purchase_orders: [{ id: 'po-own', po_number: 'PO-OWN' }],
+    inventory_lots: [{ id: 'lot-own', warehouse_id: 'W1', item_code: 'BF-100', variant_key: vk, batch_no: 'PO-OWN', qty_remaining: qty, received_at: '2026-10-01T00:00:00Z' }],
+  });
+  test('its own PO is RECEIVED and its units are on hand under the line variant: covered', async () => {
     const sb = world({
       mfg_sales_order_items: [demandRed(5)],
-      purchase_order_items: [boundPo('PO-OWN', 5, 5, 'si-red', { fabricCode: 'RED' }, '2026-10-01')],
-      inventory_balances: [{ item_code: 'BF-100', warehouse_id: 'W1', variant_key: '', qty: 5 }],
+      purchase_order_items: [{ ...boundPo('PO-OWN', 5, 5, 'si-red', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-own' }],
+      ...ownLot('fabriccode=red', 5),
     });
 
     const res = await computeMrp(asSb(sb), co1);
@@ -1067,6 +1126,79 @@ describe('company 1: a bound line is planned from its own purchase order only', 
     expect(row.qtyNeeded).toBe(5);
     expect(row.shortage).toBe(0);
     expect(res.totals.shortageUnits).toBe(0);
+  });
+
+  test('its own PO is RECEIVED but the units landed under a blank variant: short (spec does not match)', async () => {
+    const sb = world({
+      mfg_sales_order_items: [demandRed(5)],
+      purchase_order_items: [{ ...boundPo('PO-OWN', 5, 5, 'si-red', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-own' }],
+      ...ownLot('', 5),
+    });
+
+    const res = await computeMrp(asSb(sb), co1);
+
+    const row = res.skus.find((s) => s.variantKey === 'fabriccode=red')!;
+    expect(row.shortage).toBe(5);
+  });
+
+  test('its own PO is RECEIVED but only 2 of the 5 units are still on hand: 3 short', async () => {
+    const sb = world({
+      mfg_sales_order_items: [demandRed(5)],
+      purchase_order_items: [{ ...boundPo('PO-OWN', 5, 5, 'si-red', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-own' }],
+      ...ownLot('fabriccode=red', 2),
+    });
+
+    const res = await computeMrp(asSb(sb), co1);
+
+    const row = res.skus.find((s) => s.variantKey === 'fabriccode=red')!;
+    expect(row.lines[0]!.stockQty).toBe(2);
+    expect(row.shortage).toBe(3);
+  });
+
+  /* Rule A (owner 2026-12-01): a cancelled order's received batch is free, and
+     the stored allocator binds it to a live line of the same item + variant. MRP
+     must agree, or it asks to buy goods already standing in the warehouse. */
+  const freedWorld = (demandVariant: Row) => world({
+    mfg_sales_order_items: [
+      { ...demandRed(1), id: 'si-dead', doc_no: 'SO-DEAD', so: { ...(demandRed(1).so as Row), status: 'CANCELLED' } },
+      { ...demandRed(1), id: 'si-live', doc_no: 'SO-LIVE', variants: demandVariant },
+    ],
+    purchase_order_items: [{ ...boundPo('PO-FREED', 1, 1, 'si-dead', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-freed' }],
+    purchase_orders: [{ id: 'po-freed', po_number: 'PO-FREED' }],
+    inventory_lots: [{ id: 'lot-freed', warehouse_id: 'W1', item_code: 'BF-100', variant_key: 'fabriccode=red', batch_no: 'PO-FREED', qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+  });
+  test('a freed batch (its order cancelled) covers a live line of the same item + variant: no PO suggested', async () => {
+    const res = await computeMrp(asSb(freedWorld({ fabricCode: 'RED' })), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(1);
+    expect(l.shortageQty).toBe(0);
+    expect(res.totals.shortageUnits).toBe(0);
+  });
+  /* Owner 2026-12-02 (soft binding): goods bought on a stock PO (no sales line)
+     cover a live line of the same non-blank variant, so MRP suggests no PO. */
+  const stockPoWorld = (lotVk: string) => world({
+    mfg_sales_order_items: [{ ...demandRed(1), id: 'si-live', doc_no: 'SO-LIVE' }],
+    purchase_order_items: [{ ...boundPo('PO-STK', 1, 1, null as unknown as string, { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-stk' }],
+    purchase_orders: [{ id: 'po-stk', po_number: 'PO-STK' }],
+    inventory_lots: [{ id: 'lot-stk', warehouse_id: 'W1', item_code: 'BF-100', variant_key: lotVk, batch_no: 'PO-STK', qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+  });
+  test('a stock PO received under the line variant covers it: no PO suggested', async () => {
+    const res = await computeMrp(asSb(stockPoWorld('fabriccode=red')), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(1);
+    expect(l.shortageQty).toBe(0);
+  });
+  test('a stock PO received with a blank variant does not cover it', async () => {
+    const res = await computeMrp(asSb(stockPoWorld('')), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(0);
+    expect(l.shortageQty).toBe(1);
+  });
+  test('a freed batch of another variant does not cover it', async () => {
+    const res = await computeMrp(asSb(freedWorld({ fabricCode: 'BLUE' })), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(0);
+    expect(l.shortageQty).toBe(1);
   });
 
   test('its own PO is still OUTSTANDING: covered on that PO, and the PO is named', async () => {
@@ -1080,6 +1212,8 @@ describe('company 1: a bound line is planned from its own purchase order only', 
     const row = res.skus.find((s) => s.variantKey === 'fabriccode=red')!;
     expect(row.shortage).toBe(0);
     expect(row.lines[0]!.poNumber).toBe('PO-OWN');
+    // The SKU row counts the PO raised from its own line (owner 2026-12-03: it read "-").
+    expect(row.poOutstanding).toBe(5);
   });
 
   test('NO purchase order of its own: short, even with matching stock sitting in its bucket', async () => {
@@ -1288,19 +1422,22 @@ describe('company 1: a sofa set is planned from its own purchase order only', ()
   };
   const set = (res: Awaited<ReturnType<typeof computeMrp>>) => res.sofaSets[0]!;
 
-  test('HC-SO-011008 reduced: its own PO is RECEIVED but the units landed under a different variant key', async () => {
+  /* Owner 2026-12-01 (rule 7): goods of another spec are not this order's
+     goods, even on its own PO. Until 2026-12-01 this case read covered. */
+  test('HC-SO-011008 reduced: its own PO is RECEIVED but the units landed under a different variant key: short', async () => {
     const sb = world({
       mfg_sales_order_items: [sofaDemand('si-sofa', 'SO-9', 5, '2026-12-01')],
-      purchase_order_items: [boundSofaPo('PO-OWN', 5, 5, 'si-sofa', { fabricCode: 'RED' }, '2026-10-01')],
+      purchase_order_items: [{ ...boundSofaPo('PO-OWN', 5, 5, 'si-sofa', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-own' }],
+      purchase_orders: [{ id: 'po-own', po_number: 'PO-OWN' }],
+      inventory_lots: [{ id: 'lot-own', warehouse_id: 'W1', item_code: 'SF-100', variant_key: 'fabriccode=maroon', batch_no: 'PO-OWN', qty_remaining: 5, received_at: '2026-10-01T00:00:00Z' }],
       inventory_balances: [{ item_code: 'SF-100', warehouse_id: 'W1', variant_key: 'fabriccode=maroon', qty: 5 }],
     });
 
     const res = await computeMrp(asSb(sb), co1);
 
     expect(res.sofaSets).toHaveLength(1);
-    expect(set(res).shortageQty).toBe(0);
-    expect(set(res).orderedQty).toBe(5);
-    expect(res.totals.sofaSetShortageCount).toBe(0);
+    expect(set(res).shortageQty).toBe(5);
+    expect(res.totals.sofaSetShortageCount).toBe(1);
   });
 
   test('its own PO is still OUTSTANDING: covered on that PO, and the PO is named', async () => {
@@ -1492,7 +1629,9 @@ describe('company 1: a custom pillow is planned from its own purchase order only
   test('its own purchase order RECEIVED covers it; somebody else\'s receipt in the same bucket does not', async () => {
     const res = await computeMrp(asSb(world({
       mfg_sales_order_items: [demand[1]!, demand[3]!],
-      purchase_order_items: [pillowPo('HC-PO-010083', 'LONG PILLOW', 3, 3, 'l-013384', '2026-09-01')],
+      purchase_order_items: [{ ...pillowPo('HC-PO-010083', 'LONG PILLOW', 3, 3, 'l-013384', '2026-09-01'), purchase_order_id: 'po-83' }],
+      purchase_orders: [{ id: 'po-83', po_number: 'HC-PO-010083' }],
+      inventory_lots: [{ id: 'lot-83', warehouse_id: 'W1', item_code: 'LONG PILLOW', variant_key: computeVariantKey('fabric_accessory', { extraAddonNote: 'Col : ZL-17 GREY' } as unknown as VariantAttrs), batch_no: 'HC-PO-010083', qty_remaining: 3, received_at: '2026-09-01T00:00:00Z' }],
       inventory_balances: [{ item_code: 'LONG PILLOW', warehouse_id: 'W1', variant_key: '', qty: 12 }],
     })), co1);
     expect(lineOf(res, 'l-013384').shortageQty).toBe(0);
@@ -1704,53 +1843,15 @@ describe('company 2: a sofa set is planned whole — one batch (= one PO) or not
     expect(sets.get('SO-B-rhf')!.shortageQty).toBe(1);
   });
 
-  test('2990-0071: a PO raised for a set stays with it — an earlier set with no PO does not take it', async () => {
+  test('owner 2026-12-04: by delivery date - an earlier set takes the open PO even when it was raised for a later set', async () => {
     const sets = await run({
       mfg_sales_order_items: [...SET('SO-A', '2026-12-07'), ...SET('SO-B', '2027-01-01')],
       purchase_order_items: [po('PO-B', LHF, 1, '2026-12-25', 'SO-B-lhf'), po('PO-B', RHF, 1, '2026-12-25', 'SO-B-rhf')],
-    });
-    expect(sets.get('SO-B-lhf')!.poNumber).toBe('PO-B');
-    expect(sets.get('SO-B-rhf')!.shortageQty).toBe(0);
-    expect(sets.get('SO-A-lhf')!.poNumber).toBeNull();
-    expect(sets.get('SO-A-rhf')!.shortageQty).toBe(1);
-  });
-
-  test('2990-0071: a PO that covers only PART of its set is still not taken by an earlier set', async () => {
-    const sets = await run({
-      mfg_sales_order_items: [
-        ...SET('SO-A', '2026-12-07'),
-        ...SET('SO-B', '2027-01-01').map((r) => ({ ...r, qty: 2 })),
-      ],
-      purchase_order_items: [po('PO-B', LHF, 1, '2026-12-25', 'SO-B-lhf'), po('PO-B', RHF, 1, '2026-12-25', 'SO-B-rhf')],
-    });
-    expect(sets.get('SO-B-lhf')!.poNumber).toBe('PO-B');
-    expect(sets.get('SO-B-lhf')!.shortageQty).toBe(1);
-    expect(sets.get('SO-A-lhf')!.poNumber).toBeNull();
-    expect(sets.get('SO-A-rhf')!.shortageQty).toBe(1);
-  });
-
-  test('2990-0071: a set whose stock went to an earlier set still has its own PO', async () => {
-    const sets = await run({
-      mfg_sales_order_items: [...SET('SO-A', '2026-11-01'), ...SET('SO-C', '2026-12-01'), ...SET('SO-B', '2027-01-01')],
-      v_inventory_lots_open: [lot(LHF, 'PO-X'), lot(RHF, 'PO-X')],
-      purchase_order_items: [po('PO-B', LHF, 1, '2026-12-25', 'SO-B-lhf'), po('PO-B', RHF, 1, '2026-12-25', 'SO-B-rhf')],
-    });
-    expect(sets.get('SO-A-lhf')!.batchNo).toBe('PO-X');
-    expect(sets.get('SO-B-lhf')!.poNumber).toBe('PO-B');
-    expect(sets.get('SO-B-rhf')!.shortageQty).toBe(0);
-    expect(sets.get('SO-C-lhf')!.poNumber).toBeNull();
-    expect(sets.get('SO-C-rhf')!.shortageQty).toBe(1);
-  });
-
-  test('2990-0071: units on a set\'s own PO beyond what it needs stay free for others', async () => {
-    const sets = await run({
-      mfg_sales_order_items: [...SET('SO-A', '2026-12-07'), ...SET('SO-B', '2027-01-01')],
-      purchase_order_items: [po('PO-B', LHF, 2, '2026-12-25', 'SO-B-lhf'), po('PO-B', RHF, 2, '2026-12-25', 'SO-B-rhf')],
     });
     expect(sets.get('SO-A-lhf')!.poNumber).toBe('PO-B');
     expect(sets.get('SO-A-rhf')!.shortageQty).toBe(0);
-    expect(sets.get('SO-B-lhf')!.poNumber).toBe('PO-B');
-    expect(sets.get('SO-B-rhf')!.shortageQty).toBe(0);
+    expect(sets.get('SO-B-lhf')!.poNumber).toBeNull();
+    expect(sets.get('SO-B-rhf')!.shortageQty).toBe(1);
   });
 
   test('a set the allocator already LOCKED keeps its batch, even against an earlier delivery', async () => {

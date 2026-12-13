@@ -67,3 +67,19 @@ export function planStopMove(args: {
 
   return [...srcUpdates, ...tgtUpdates];
 }
+
+/** The approved order for one run (Last Mile "Suggested route"): each named order's delivery stop takes its new
+ *  number. The new numbers must be exactly the numbers those stops hold now (a reshuffle among themselves), so a
+ *  suggestion worked out on an order the run no longer has is refused whole, never half-written. PURE. */
+export function planStopReorder(
+  stops: ReadonlyArray<{ id: string; soDocNo: string | null; stop_no: number | null }>,
+  wanted: ReadonlyArray<{ soDocNo: string; stopNo: number }>,
+): { ok: true; updates: StopUpdate[] } | { ok: false; reason: string } {
+  const bySo = new Map(stops.filter((s) => s.soDocNo).map((s) => [s.soDocNo!, s]));
+  const missing = wanted.filter((w) => !bySo.has(w.soDocNo)).map((w) => w.soDocNo);
+  if (missing.length) return { ok: false, reason: `No longer on this run: ${missing.join(', ')}` };
+  const held = wanted.map((w) => bySo.get(w.soDocNo)!.stop_no).sort((a, b) => (a ?? 0) - (b ?? 0)).join(',');
+  const asked = wanted.map((w) => w.stopNo).sort((a, b) => a - b).join(',');
+  if (held !== asked) return { ok: false, reason: 'The run changed since this suggestion was worked out. Reload and try again.' };
+  return { ok: true, updates: wanted.map((w) => ({ id: bySo.get(w.soDocNo)!.id, stop_no: w.stopNo })) };
+}

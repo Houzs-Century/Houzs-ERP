@@ -29,6 +29,7 @@ import {
   type PlanningOrder,
 } from '../lib/delivery-planning-queries';
 import { useAmendReasonOptions } from '../lib/delivery-amend-reasons-queries';
+import { assrSeqOf } from '../lib/delivery-job';
 import { useNotify } from './NotifyDialog';
 import styles from '../../../pages/scm-v2/Suppliers.module.css';
 import { DateField } from "./DateField";
@@ -51,6 +52,7 @@ export function SetJobDateDrawer({ order, onClose }: { order: PlanningOrder; onC
   const reasonOptions = useAmendReasonOptions();
 
   const legLabel = assrJobKindLabel(order.job_kind);
+  const assrSeq = assrSeqOf(order.so_doc_no);
   const busy = sched.isPending || updateFields.isPending;
   const dirty = date !== current || reason !== currentReason;
 
@@ -61,6 +63,7 @@ export function SetJobDateDrawer({ order, onClose }: { order: PlanningOrder; onC
         id: String(order.assr_id ?? ''),
         scheduleDate: value,
         jobKind: order.job_kind,
+        assrSeq,
       },
       {
         onSuccess: () => {
@@ -94,7 +97,7 @@ export function SetJobDateDrawer({ order, onClose }: { order: PlanningOrder; onC
     };
     if (!reasonChanged) { afterReason(); return; }
     updateFields.mutate(
-      { type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind ?? undefined, amendReason: reasonVal },
+      { type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind ?? undefined, assrSeq, amendReason: reasonVal },
       {
         onSuccess: afterReason,
         onError: (err) => notify({

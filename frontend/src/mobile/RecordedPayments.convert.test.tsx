@@ -1,6 +1,6 @@
 // Money moved from a cancelled order, on the phone's ledger (docs/bugs/0933):
-// the Add payment sheet offers "Convert from cancelled SO" only while the
-// customer has a cancelled order with money and never on an edit; its pick is
+// the Add payment sheet offers "Convert from another SO" on every new payment
+// (owner 2026-12-08: any order can be typed in) and never on an edit; its pick is
 // the cancelled order, which fills an empty amount with what is left; a
 // converted row is recorded with its source and amount alone; a stored
 // converted row reads its source and has no pencil (the trash stays — deleting
@@ -77,10 +77,10 @@ describe('AddPaymentSheet', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
-  it('is not offered without a source, nor on an edit', () => {
+  it('is offered on a new payment even when the customer has no other order listed (any order can be typed in), never on an edit', () => {
     useMobileConvertSources.mockReturnValue([]);
     render(<AddPaymentSheet docNo={DOC} staff={STAFF} onClose={() => {}} onSaved={() => {}} />);
-    expect(methodOptions()).not.toContain(CONVERT_LABEL);
+    expect(methodOptions()).toContain(CONVERT_LABEL);
     cleanup();
     useMobileConvertSources.mockImplementation((p: { docNo?: string | null }) => (p.docNo ? SOURCES : []));
     const cash: RecordedPayment = { ...converted, id: 'pay-1', method: 'cash', converted_from_so_doc_no: null, account_sheet: 'Cash' };

@@ -113,7 +113,9 @@ export async function loadDailyBankBoard(
   const ledgerMoney = cashbook ? [] : money;
   const allCodes = [...ledgerMoney.map((m) => m.account_code), ...transitCodes];
   const { data: lines, error: lErr } = await paginateAll<Record<string, unknown>>((from, to) =>
-    sb.from('v_gl_entries').select('entry_date, je_no, source_type, source_doc_no, account_code, debit_sen, credit_sen, notes, reversed, reversed_by_je')
+    sb.from('v_gl_entries').select(opts.withNames
+      ? 'entry_date, je_no, source_type, source_doc_no, account_code, debit_sen, credit_sen, notes, reversed, reversed_by_je'
+      : 'entry_date, account_code, debit_sen, credit_sen, reversed, reversed_by_je')
       .eq('company_id', co.companyId)
       .in('account_code', allCodes.length ? allCodes : ['—none—'])
       .lte('entry_date', date)

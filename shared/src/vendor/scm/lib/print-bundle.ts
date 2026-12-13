@@ -29,6 +29,13 @@ export async function purchaseOrderHeaderForPdf(getJson: ScmJsonGetter, po: Json
   };
 }
 
+/** A Purchase Consignment Order's printout data: the PO printout under its own number. */
+export async function pcOrderPrintBundle(getJson: ScmJsonGetter, id: string): Promise<PrintBundle> {
+  const k = encodeURIComponent(id);
+  const j = await getJson<{ purchaseOrder: Json; items: unknown[] }>(`/purchase-consignment-orders/${k}`);
+  return { header: await purchaseOrderHeaderForPdf(getJson, { ...j.purchaseOrder, po_number: j.purchaseOrder.pc_number }), items: j.items };
+}
+
 /** A Sales Order's printout data: GET /mfg-sales-orders/:docNo + its payments ledger. */
 export async function salesOrderPrintBundle(getJson: ScmJsonGetter, docNo: string): Promise<PrintBundle> {
   const k = encodeURIComponent(docNo);

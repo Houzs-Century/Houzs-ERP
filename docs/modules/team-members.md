@@ -26,6 +26,11 @@ Sales-Director carve-out for their own department.
 - `users.manage` — every mutation: invite, edit (incl. enable/disable),
   resend, revoke, reset-password, impersonate/totp actions, department lead
   + headcount, Titles (positions) CRUD, role assignment.
+- **Can open projects** (`can_create_projects`, owner 2026-12-10): `PATCH /:id`
+  changes it only for a caller who has it and holds `users.manage`
+  (`projectCreatorTickRefusal`); sending the value it already has is no change;
+  a scoped Sales Director's PATCH strips it. Desktop profile and phone edit offer
+  it from `canChangeProjectCreators` (the phone form drops the field otherwise).
 - `roles.manage` — `PUT /api/position-capabilities` (the Actions matrix) and
   `PUT /api/position-policy` (the Titles tab), a separate key from `users.manage`.
 - **Invite carries a Role** (`POST /api/users/invite` `role_id`, required): the

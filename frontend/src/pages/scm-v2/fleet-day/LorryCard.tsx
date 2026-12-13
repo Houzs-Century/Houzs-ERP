@@ -1,7 +1,8 @@
-import { Printer, Users, QrCode, Phone } from 'lucide-react';
+import { Printer, Users, QrCode, Phone, Route } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import { RUN_STATUS_LABEL, progressPct, departureDeltaMin, isDepartLate } from '../../../vendor/scm/lib/fleet-day-cards';
+import type { StopEta } from '../../../vendor/scm/lib/live-eta';
 import { clockMY, actualDepartOf, stopTimes, type LorryRunVM, type DocRowVM } from './vm';
 import {
   FAMILY_STYLE, stopTagOf, stopTitleOf, stopRefLineOf, stopAddressOf, slotPillOf, statusPillOf, circleLookOf,
@@ -66,9 +67,9 @@ function StopTag({ label, bg, fg }: { label: string; bg: string; fg: string }) {
   );
 }
 
-function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDepartAt, clock, onOpen }: {
+function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDepartAt, liveEta, clock, onOpen }: {
   d: DocRowVM; no: number | null; selected: boolean; hasRemark: boolean; leg: string | null;
-  location: StopLocation; siteMin: number | null; plannedDepartAt: string | null;
+  location: StopLocation; siteMin: number | null; plannedDepartAt: string | null; liveEta: StopEta | null;
   clock: { now: Date; day: string; today: string }; onOpen: () => void;
 }) {
   const tag = stopTagOf(d.order);
@@ -81,7 +82,7 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
   const slot = slotPillOf(d.slotLabel);
   const meta = [
     ...(leg ? [{ text: `Google ${leg}`, tone: 'muted' as const }] : []),
-    ...stopMetaExtras(d, { ...clock, plannedDepartAt, siteMin, location }),
+    ...stopMetaExtras(d, { ...clock, plannedDepartAt, siteMin, location, liveEta }),
   ];
   return (
     <button
@@ -126,13 +127,14 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
 /** One lorry run as a card. `run` carries the full rollup (header); `visibleDocs`
  *  are the filter-row-narrowed drops the list shows, always in run order. */
 export function LorryCard({
-  run, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, mapNoByRef,
+  run, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, etaByRef, mapNoByRef,
   approxRefs, unlocatedRefs, clock, hideDone, onToggleHideDone,
-  onFocus, onOpenDoc, onCrew, onRunSheet, onQr,
+  onFocus, onOpenDoc, onCrew, onRunSheet, onQr, shorterKm, onSuggest,
 }: {
   run: LorryRunVM;
   road: string | null;
   legByRef: ReadonlyMap<string, string>;
+  etaByRef: ReadonlyMap<string, StopEta>;
   mapNoByRef: ReadonlyMap<string, number>;
   approxRefs: ReadonlySet<string>;
   unlocatedRefs: ReadonlySet<string>;
@@ -151,6 +153,8 @@ export function LorryCard({
   onCrew: () => void;
   onRunSheet: () => void;
   onQr: () => void;
+  shorterKm: number | null;
+  onSuggest: () => void;
 }) {
   const times = stopTimes(run.docs);
   const doneCount = visibleDocs.filter((d) => d.status === 'done').length;
@@ -233,6 +237,7 @@ export function LorryCard({
           location={approxRefs.has(d.soDocNo) ? 'approx' : unlocatedRefs.has(d.soDocNo) ? 'none' : 'unknown'}
           siteMin={times.get(d.key)?.siteMin ?? null}
           plannedDepartAt={plannedAt}
+          liveEta={etaByRef.get(d.soDocNo) ?? null}
           clock={clock}
           onOpen={() => onOpenDoc(d)}
         />
@@ -248,6 +253,7 @@ export function LorryCard({
           <span className="flex-1" />
           {actionable && (
             <>
+              {shorterKm != null && <CardBtn icon={<Route size={13} strokeWidth={1.75} />} label={`Shorter route: ${shorterKm.toFixed(1)} km less`} onClick={onSuggest} />}
               <CardBtn icon={<Users size={13} strokeWidth={1.75} />} label="Crew" onClick={onCrew} />
               <CardBtn icon={<Printer size={13} strokeWidth={1.75} />} label="Run-sheet" onClick={onRunSheet} />
               <CardBtn icon={<QrCode size={13} strokeWidth={1.75} />} label="QR" onClick={onQr} />

@@ -96,8 +96,9 @@ export function classifyIncoming(sale: IncomingSale, stored: StoredSale | null, 
   return { kind: "duplicate" };
 }
 
-/** `reverses`: on a void's IN, the document type of the sale OUT it undoes (same receipt number), so the
- *  booking can name that OUT and the FIFO trigger re-opens only what the sale took (20261123T0100). */
+/** `reverses`: on a void's movement, the document type of the sale movement it undoes (same receipt number),
+ *  so the booking can name it: the void's IN refills the lots the sale drew, the void's OUT empties the lot the
+ *  exchange-return opened (FIFO trigger 20261201T2100). */
 export type MovementRow = { movement_type: "IN" | "OUT"; item_code: string; product_name: string; qty: number; source_doc_type: string; source_doc_no: string; notes: string; reverses: string | null };
 
 /** OUT for every unit sold (FOC included), IN for every unit returned; the
@@ -114,7 +115,7 @@ export function movementsFor(sale: IncomingSale): MovementRow[] {
 
 /** A VOID reverses the receipt: every OUT becomes an IN and vice versa. */
 export function voidMovementsFor(sale: IncomingSale): MovementRow[] {
-  return movementsFor(sale).map((m) => ({ ...m, movement_type: m.movement_type === "OUT" ? "IN" : "OUT", source_doc_type: "POS_VOID", notes: `POS void ${sale.receipt_no}`, reverses: m.movement_type === "OUT" ? m.source_doc_type : null }));
+  return movementsFor(sale).map((m) => ({ ...m, movement_type: m.movement_type === "OUT" ? "IN" : "OUT", source_doc_type: "POS_VOID", notes: `POS void ${sale.receipt_no}`, reverses: m.source_doc_type }));
 }
 
 export type BatchResult = { uuid: string; status: "accepted" | "duplicate" | "updated" | "rejected"; reason?: string; stock_warning?: string | null };

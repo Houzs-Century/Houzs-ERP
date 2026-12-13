@@ -15,9 +15,11 @@ An order to a supplier for goods held on consignment — the supplier's stock pa
 | PATCH | `/:id/submit` | Legacy no-op |
 | PATCH | `/:id/cancel` | -> `CANCELLED`, terminal. Body `{ cancel_reason }` required (400 `reason_required` if blank) |
 
+PC Receive edit mode has **From Purchase Consignment Order** (GRN "From Purchase Order" twin): `POST /purchase-consignment-receives/:id/items/from-pco` `{ lines: [{ pcOrderItemId, qty }] }`, POSTED receive with no PC Return only; same supplier and company, qty <= live remaining (net of returns, cancelled receives ignored); line data comes from the PC Order line; lines, PC Order recount and stock IN commit in one transaction.
+
 **ORDER-ONLY — a PC Order writes NO inventory movements.** It is a paper commitment; only its children touch the ledger: PC Receive books stock IN, PC Return books stock OUT.
 
-The lock in front of edits is a downstream lock, not a status lock: once ANY non-CANCELLED PC Receive exists against a PC Order, the whole order becomes read-only (no header edit, no line edit, no cancel — 409 `pco_has_downstream`). Before that, `PATCH /:id` still freezes `supplier_id`/`currency`/`purchase_location_id` once a live PC Receive exists (409 `pco_identity_locked`); dates and notes stay editable.
+The lock in front of edits is a downstream lock, not a status lock (a receive counts when its header OR any of its lines names this order — `lib/pco-downstream.ts`; the list/detail "has receipts" flag reads the same helper): once ANY non-CANCELLED PC Receive exists against a PC Order, the whole order becomes read-only (no header edit, no line edit, no cancel — 409 `pco_has_downstream`). Before that, `PATCH /:id` still freezes `supplier_id`/`currency`/`purchase_location_id` once a live PC Receive exists (409 `pco_identity_locked`); dates and notes stay editable.
 
 ## Permissions
 
@@ -28,7 +30,7 @@ The lock in front of edits is a downstream lock, not a status lock: once ANY non
 - Never re-add the owned-PO features this clone deliberately dropped — the MRP shortage picker, the From-SO bulk converter, per-line `so_item_id` linkage, or GRN-receipt rollups. None of them apply off the owned-stock pipeline.
 - A PC Order must never reach AutoCount — the outbox's `doc_type` vocabulary does not include consignment purchasing.
 - The field-level edit lock's column set must be read from the one shared rulebook (`document-policy.ts`'s `PCO_LOCK_COLS`) — don't hand-maintain a second list that can drift from sibling documents.
-- To retire a PC Order that already has receipts against it, cancel the PC Receive(s) first (itself cancel-only, no delete), then the PC Order — there is no other way in, since neither document can be deleted. A PC Receive cancel is refused (409 `goods_already_moved`) when its goods have already left the warehouse.
+- To retire a PC Order that already has receipts against it, cancel the PC Receive(s) first (itself cancel-only, no delete), then the PC Order — there is no other way in, since neither document can be deleted. A PC Receive cancel is refused (409 `goods_already_moved`) when its goods have already left the warehouse, and otherwise empties exactly the lot it created; a PC Return cancel refills the lots its OUT drew.
 - The create-time rollback delete (cleaning up a headerless orphan when a line insert fails mid-create, since there's no cross-statement transaction) is NOT the removed document-delete feature — it must stay; it only ever removes a document that never successfully existed.
 - Raised from a product request (`POST /` with `productRequestId`, PC Order New `?fromProductRequest=` seeds one order line per request line): the request must be `APPROVED` and every line must name a SKU, else 409 (`request_not_approved` / `request_already_issued` / `model_not_created`); once the order stands the request reads `PCO_ISSUED` and the header carries `source_product_request_id`. Rules in `docs/modules/product-request.md`.
 

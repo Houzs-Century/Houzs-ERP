@@ -33,13 +33,13 @@ const MEMBER = {
   status: "active",
 };
 
-function openEdit(scopedSalesDirector: boolean) {
+function openEdit(scopedSalesDirector: boolean, mayTickProjectCreators = false) {
   const onSaved = vi.fn();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
       <MobileModuleForm
-        schema={memberEditFormFor(FORM_MEMBERS_EDIT, scopedSalesDirector)}
+        schema={memberEditFormFor(FORM_MEMBERS_EDIT, scopedSalesDirector, mayTickProjectCreators)}
         mode="edit"
         initial={MEMBER}
         onBack={() => {}}
@@ -96,5 +96,27 @@ describe("Edit Member on the phone, full admin (the filter is per caller)", () =
     await screen.findByRole("option", { name: "Sales Department" });
     const { body } = await saveAndReadBody(onSaved);
     expect(body).toMatchObject({ email: "aina@houzs.test", role_id: 3, department_id: 5, position_id: 9 });
+  });
+});
+
+/* Owner 2026-12-10: the phone sends every field it shows, so an admin who may
+   not change "Can open projects" must not send it at all. */
+describe("Edit Member on the phone, Can open projects", () => {
+  it("an admin who may not change it neither sees nor sends it", async () => {
+    const { onSaved } = openEdit(false);
+    expect(screen.queryByText("Can open projects")).toBeNull();
+    const { body } = await saveAndReadBody(onSaved);
+    expect(body).not.toHaveProperty("can_create_projects");
+  });
+
+  it("someone who may change it sends what they picked, as true or false", async () => {
+    const { onSaved } = openEdit(false, true);
+    expect(screen.getByText("Can open projects")).toBeTruthy();
+    const select = screen.getAllByRole("combobox").find(
+      (el) => Array.from((el as HTMLSelectElement).options).some((o) => o.value === "true"),
+    ) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "true" } });
+    const { body } = await saveAndReadBody(onSaved);
+    expect(body.can_create_projects).toBe(true);
   });
 });

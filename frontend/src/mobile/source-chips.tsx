@@ -1,6 +1,10 @@
 
 import type { CSSProperties } from "react";
 import { formatDate } from "../lib/utils";
+import { bindingChipOf, type BindingKindValue } from "../lib/bindingKind";
+import { chainText, chainsNameNoPoSource, displayChains, DOC_MOBILE_MODULE, type ChainPart, type DisplayChain, type SourceChain } from "../lib/sourceChain";
+import type { FlowNav } from "./relationship-map-model";
+import { BOUGHT_FOR_NOT_USED, isPlaceChip, placeChipText, placeChipTitle } from "../lib/soLineSource";
 
 const rowStyle: CSSProperties = {
   flexBasis: "100%", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 4,
@@ -51,6 +55,26 @@ export function soStockPillMobile(l: {
   return { label: "PENDING", fg: "#5c6357", bg: "#f4f6f3", bd: "#d9ded4" };
 }
 
+/* Phone twin of components/BindingChip.tsx (owner 2026-12-02): dark "PO" =
+   hard binding on its own PO, light "Stock" = soft binding from pooled stock. */
+export function BindingChipMobile({ kind, bindingRef }: { kind: BindingKindValue; bindingRef: string | null | undefined }) {
+  const chip = bindingChipOf(kind, bindingRef);
+  if (!chip) return null;
+  const style: CSSProperties = chip.kind === "po"
+    ? { background: "var(--hz-c-ink)", color: "var(--hz-c-surface)", border: "1px solid var(--hz-c-ink)" }
+    : { background: "var(--hz-c-surface-2)", color: "var(--hz-c-ink-secondary)", border: "1px solid var(--hz-c-border)" };
+  return (
+    <span
+      title={chip.title}
+      aria-label={chip.title}
+      data-binding-kind={chip.kind}
+      style={{ ...style, fontSize: 9, fontWeight: 800, letterSpacing: ".4px", textTransform: "uppercase", borderRadius: 5, padding: "1px 6px" }}
+    >
+      {chip.label}
+    </span>
+  );
+}
+
 export function NonSellingWarehouseNoteMobile({
   note,
 }: {
@@ -91,6 +115,40 @@ export function StockAdjChipMobile() {
   );
 }
 
+/* Phone twin of components/SourceChainChips.tsx (owner 2026-12-02): one chain =
+   origin document (PO / adjustment / stock take), its GRN, then "via" the
+   transfers / returns. A chip opens its document when the phone has a screen for
+   it and this user may open it. Keep in lockstep with the desktop chips. */
+function ChainPartMobile({ part, allocated, nav }: { part: ChainPart; allocated: boolean; nav?: FlowNav }) {
+  const moduleKey = DOC_MOBILE_MODULE[part.kind];
+  const target = moduleKey && part.docId ? { kind: "module" as const, moduleKey, id: part.docId } : null;
+  const style: CSSProperties = part.role === "origin"
+    ? (allocated ? { ...floatingChip, borderStyle: "dashed" } : solidChip)
+    : { ...mutedChip, fontSize: 10.5 };
+  const title = allocated && part.role === "origin" ? `${part.title} Allocated to this line, not shipped yet.` : part.title;
+  if (target && nav?.can(target)) {
+    return (
+      <button type="button" style={{ ...style, cursor: "pointer", textDecoration: "underline" }} title={title} data-chain-role={part.role}
+        onClick={(e) => { e.stopPropagation(); nav.open(target); }}>
+        {part.text}
+      </button>
+    );
+  }
+  return <span style={style} title={title} data-chain-role={part.role}>{part.text}</span>;
+}
+
+export function SourceChainRowMobile({ chain, showQty, nav }: { chain: DisplayChain; showQty: boolean; nav?: FlowNav }) {
+  const via = chain.parts.filter((p) => p.role === "via");
+  return (
+    <span style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 4 }} title={chainText(chain)} data-testid="source-chain">
+      {chain.parts.filter((p) => p.role !== "via").map((p) => <ChainPartMobile key={`${p.role}-${p.text}`} part={p} allocated={chain.allocated} nav={nav} />)}
+      {via.length > 0 && <span style={{ fontSize: 10.5, color: "var(--hz-c-ink-soft)" }}>via</span>}
+      {via.map((p) => <ChainPartMobile key={`via-${p.text}`} part={p} allocated={false} nav={nav} />)}
+      {showQty && chain.qty > 0 ? <span style={{ fontSize: 10.5, color: "var(--hz-c-ink-soft)" }}>{`x${chain.qty}`}</span> : null}
+    </span>
+  );
+}
+
 export function SourcePosRowMobile({
   pos,
   adj,
@@ -100,11 +158,18 @@ export function SourcePosRowMobile({
   incoming = null,
   showEmpty = false,
   etas,
+  chains,
+  nav,
+  boughtNotUsed = false,
 }: {
   pos: string[];
+  boughtNotUsed?: boolean;
   adj?: boolean;
   etas?: Record<string, string>;
-  ready?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" }>;
+  /** Owner 2026-12-02: the document chain behind the goods; replaces the bare PO chips and "STOCK ADJ". */
+  chains?: SourceChain[];
+  nav?: FlowNav;
+  ready?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" | "consignment" | "stock"; warehouse?: string | null; doc?: string | null; label?: string | null }>;
   raised?: string[];
   label?: string;
   incoming?: { po: string; eta: string | null } | null;
@@ -112,8 +177,13 @@ export function SourcePosRowMobile({
 }) {
   const readyPo = (ready ?? []).filter((r) => r.kind === "po" && r.po && !pos.includes(r.po));
   const raisedPo = (raised ?? []).filter((n) => n && !pos.includes(n) && !readyPo.some((r) => r.po === n));
-  const anyAdj = Boolean(adj) || (ready ?? []).some((r) => r.kind === "adjustment");
-  if (pos.length === 0 && readyPo.length === 0 && raisedPo.length === 0 && !anyAdj && !incoming) {
+  const readyDoc = (ready ?? []).filter((r) => r.kind === "adjustment" && r.doc);
+  const readyPlace = (ready ?? []).filter(isPlaceChip);
+  const boundRowKeepsOwnPoChips = etas !== undefined;
+  const chainRows = (chains?.length ?? 0) > 0 ? displayChains(boundRowKeepsOwnPoChips ? [] : pos, chains) : [];
+  const posChips = boundRowKeepsOwnPoChips || chainRows.length === 0 ? pos : [];
+  const anyAdj = (Boolean(adj) && !chainsNameNoPoSource(chains)) || (ready ?? []).some((r) => r.kind === "adjustment" && !r.doc);
+  if (pos.length === 0 && chainRows.length === 0 && readyPo.length === 0 && readyDoc.length === 0 && readyPlace.length === 0 && raisedPo.length === 0 && !anyAdj && !incoming) {
     if (!showEmpty) return null;
     return (
       <div style={rowStyle}>
@@ -126,12 +196,24 @@ export function SourcePosRowMobile({
   return (
     <div style={rowStyle}>
       <span style={eyebrowStyle}>{label}</span>
-      {pos.map((po) => (
+      {readyPlace.map((r) => (
+        <span key={`p-${r.kind}-${r.doc ?? r.warehouse ?? ""}`} data-testid="so-source-place" style={floatingChip} title={placeChipTitle(r)}>
+          {placeChipText(r)}
+          {r.qty > 1 ? ` x${r.qty}` : ""}
+        </span>
+      ))}
+      {posChips.map((po) => boughtNotUsed ? (
+        <span key={`s-${po}`} data-testid="so-source-bought-not-used" style={mutedChip} title="This order's purchase order for the line. The line is READY from other goods, so this PO does not supply it.">
+          {po}
+          <span style={{ fontWeight: 400 }}>{` · ${BOUGHT_FOR_NOT_USED}`}</span>
+        </span>
+      ) : (
         <span key={`s-${po}`} style={solidChip} title="The shipped goods physically came from this purchase order's batch.">
           {po}
           {etas?.[po] ? ` · ETA ${etas[po]}` : ""}
         </span>
       ))}
+      {chainRows.map((d) => <SourceChainRowMobile key={d.key} chain={d} showQty={chainRows.length > 1} nav={nav} />)}
       {readyPo.map((r) => (
         <span
           key={`r-${r.po}`}
@@ -149,6 +231,17 @@ export function SourcePosRowMobile({
           title={`Raised PO ${n} — this order's lines were converted into this purchase order. Procurement provenance: the goods have not been drawn from stock yet, so it is not (yet) a goods source.`}
         >
           {n}
+        </span>
+      ))}
+      {readyDoc.map((r) => (
+        <span
+          key={`d-${r.label ?? ""}-${r.doc}`}
+          style={floatingChip}
+          title={`READY — stock that entered with no purchase order, on ${r.doc}${r.label ? ` (batch ${r.label})` : ""}. A live FIFO projection; the Delivery Order decides the actual batch.`}
+        >
+          {r.label ?? r.doc}
+          {r.label ? <span style={{ fontWeight: 400, opacity: 0.75 }}>{` · ${r.doc}`}</span> : null}
+          {(chipCount > 1 || r.qty > 1) ? ` x${r.qty}` : ""}
         </span>
       ))}
       {anyAdj && <StockAdjChipMobile />}
@@ -261,24 +354,27 @@ export function PairedSoRowsMobile({
   sourceLinked,
   provenance,
 }: {
-  assigned: Array<{ soDocNo: string; deliveryDate?: string | null; locked?: boolean; source?: string }>;
+  assigned: Array<{ soDocNo: string; deliveryDate?: string | null; locked?: boolean; source?: string; bindingKind?: "po" | "stock" | null }>;
   delivered: Array<{ doNo: string; qty: number; soDocNo?: string | null }>;
   sourceLinked?: boolean;
   provenance?: Array<{ soDocNo: string; deliveryDate?: string | null }>;
   }) {
-  const rows: Array<{ soDocNo: string; deliveryDate: string | null; floating: boolean; chip: CSSProperties; title: string; dos: Array<{ doNo: string; qty: number }> }> = [];
+  const rows: Array<{ soDocNo: string; deliveryDate: string | null; floating: boolean; chip: CSSProperties; title: string; dos: Array<{ doNo: string; qty: number }>; bindingKind?: "po" | "stock" | null }> = [];
   for (const a of assigned) {
     const floating = a.locked === false || a.source === "mrp";
-    const anchored = !floating && a.source === "delivered";
+    const anchored = !floating && (a.source === "delivered" || a.source === "reserved");
     rows.push({
       soDocNo: a.soDocNo,
       deliveryDate: a.deliveryDate ?? null,
+      bindingKind: a.bindingKind ?? null,
       floating,
       chip: floating ? floatingChip : anchored ? solidChip : mutedChip,
       title: floating
         ? "Assigned by MRP now - it moves if MRP gives the goods to another order. The SO it was raised for is the SO Doc No."
         : anchored
-          ? "Delivered — this line's goods shipped against this Sales Order (anchored history)"
+          ? a.source === "reserved"
+            ? "Stock held for this Sales Order - the purchase order's goods are on the shelf, reserved for it"
+            : "Delivered — this line's goods shipped against this Sales Order (anchored history)"
           : sourceLinked === false
             ? "This Sales Order is an MRP allocation — no stored link on the purchase order line"
             : `Bought for ${a.soDocNo} — procurement provenance, not the live assignment.`,
@@ -322,6 +418,7 @@ export function PairedSoRowsMobile({
             <span title={r.title} style={r.chip}>
               {r.soDocNo}
             </span>
+            <BindingChipMobile kind={r.bindingKind} bindingRef={null} />
             <span className="money" style={{ fontSize: 10.5, color: "var(--hz-c-ink-soft)", fontWeight: 600 }}>
               {r.deliveryDate ? formatDate(r.deliveryDate) : "—"}
             </span>

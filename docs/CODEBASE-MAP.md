@@ -288,7 +288,7 @@ Rules: `docs/modules/ai-connector.md`.
 **Meetings.** Meeting rooms shared by every company and ERP. Rooms, meetings and guest
 links live in the Houzs IT Hub; `routes/meetings.ts` relays to it (staff at `/api/meetings`,
 guests at `/api/public/meetings`), `services/meetingsDirectory.ts` sends the staff list hourly.
-Pages: `pages/Meetings/*`, the guest page `pages/MeetingBook.tsx` (`/book/:code`), phone
+Pages: `pages/Meetings/*`, the guest page `pages/Meetings/MeetingBook.tsx` (`/book/:code`), phone
 `mobile/MobileMeetings.tsx`. Rules: `docs/modules/meetings.md`.
 
 **The 2990 mirrors.** `/api/sync/{so,amendment,customer,staff,warehouse}-mirror` are
@@ -465,6 +465,7 @@ re-check the cited file rather than trusting the line.
   which of those is dangerous.
 - `docs/PERMISSION-MATRIX.md`, `docs/ARCHITECTURE.md`, `docs/agents/operating-spec.md`.
 - `docs/modules/sales-order.md` for the SO document flow in depth.
+- `docs/modules/document-flow.md` — convert / cancel / re-convert rules for every chain (sales, purchase, stock, consignment, TMS): what a cancel frees and what blocks it.
 - **`docs/modules/document-status-vocabulary.md`** — what WORD each document
   shows for its confirm step, which words deliberately differ because they name a
   different event, and why the delivery date is called what it is. Read it before

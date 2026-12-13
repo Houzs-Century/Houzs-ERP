@@ -62,6 +62,26 @@ describe('countFairPending', () => {
     expect(list.ok && list.rows.length).toBe(6);
   });
 
+  it('sends one request, so the minute badge poll costs one log row', async () => {
+    const sb = fakeSb({ mfg_sales_orders: ROWS() });
+    const from = sb.from;
+    let requests = 0;
+    sb.from = (t: string) => { requests += 1; return from(t); };
+    expect(await countFairPending(sb, scope1)).toEqual({ ok: true, count: 6 });
+    expect(requests).toBe(1);
+    await loadFairPending(sb, scope1, 500);
+    expect(requests).toBe(2);
+  });
+
+  it('orders two orders of the same day by doc no, newest first', async () => {
+    const sb = fakeSb({ mfg_sales_orders: [
+      so('HC-SO-2610-001', { fair_match: 'PENDING', so_date: '2026-10-12' }),
+      so('HC-SO-2610-002', { fair_match: null, so_date: '2026-10-12' }),
+    ] });
+    const res = await loadFairPending(sb, scope1, 500);
+    expect(res.ok && res.rows.map((r) => r.doc_no)).toEqual(['HC-SO-2610-002', 'HC-SO-2610-001']);
+  });
+
   it('a failed read is a failure, not zero — and not an empty list either', async () => {
     const sb = fakeSb({ mfg_sales_orders: ROWS() }, { mfg_sales_orders: ['doc_no'] });
     expect((await countFairPending(sb, scope1)).ok).toBe(false);

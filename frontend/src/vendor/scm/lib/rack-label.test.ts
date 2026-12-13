@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shortRackLabel, shortRackLabels } from './rack-label';
+import { markSuggestedRacks, rackHeading, shortRackLabel, shortRackLabels } from './rack-label';
 import { formatRacksCompact } from './packing-list-model';
 
 describe('a rack is shown without the word "Rack" (owner 2026-11-10, 2990-DO-2611-018 printed "Rack / R12. / 1")', () => {
@@ -14,5 +14,14 @@ describe('a rack is shown without the word "Rack" (owner 2026-11-10, 2990-DO-261
   it('the packing list prints the codes only', () => {
     expect(formatRacksCompact(['Rack 4', 'Rack 3', 'Rack 3', null])).toBe('3, 4');
     expect(formatRacksCompact([])).toBe('');
+  });
+});
+
+describe('a rack only inferred from stock on hand is marked suggested (review of #6222)', () => {
+  it('says so on screen and on paper; a traced rack is unchanged', () => {
+    expect(rackHeading('Rack', true)).toBe('Rack (suggested)');
+    expect(rackHeading('On rack', false)).toBe('On rack');
+    expect(markSuggestedRacks(['L2.1'], true)).toEqual(['L2.1 (suggested)']);
+    expect(markSuggestedRacks(['L2.1', 'L3.1'], false)).toEqual(['L2.1', 'L3.1']);
   });
 });

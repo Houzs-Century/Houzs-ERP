@@ -1,39 +1,81 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { APIProvider, Map, useMap } from '@vis.gl/react-google-maps';
+import { fmtTime } from '@2990s/shared';
 import type { TripLocation } from '../lib/trip-locations-queries';
+import { trailStyle } from '../lib/fleet-map-view';
+import { LORRY_ICON_PX, lorryTopIconUrl } from '../lib/lorry-icon';
 
 export type LiveMarker = {
   location: TripLocation;
   label: string;
   stale: boolean;
+  heading: number | null;
+  ignition: boolean | null;
 };
 
 /* A lorry's driven path today, drawn under its pin (owner 2026-11-10). */
 export type LiveTrail = { key: string; path: Array<{ lat: number; lng: number }> };
 const NO_TRAILS: LiveTrail[] = [];
 
-function TrailsOverlay({ trails }: { trails: LiveTrail[] }) {
+/** Map look, one colour per lorry (keyed by `location.tripId` / trail key) and the picked lorry (owner 2026-12-04). */
+export type LiveMapView = { styles: google.maps.MapTypeStyle[]; colourOf: (key: string) => string; picked: string | null };
+
+function TrailsOverlay({ trails, view }: { trails: LiveTrail[]; view: LiveMapView | null }) {
   const map = useMap();
   useEffect(() => {
     if (!map || typeof google === 'undefined') return;
     const lines = trails
       .filter((t) => t.path.length >= 2)
-      .map((t) => new google.maps.Polyline({ path: t.path, map, strokeColor: '#475569', strokeOpacity: 0.8, strokeWeight: 4, zIndex: 1 }));
+      .map((t) => new google.maps.Polyline({
+        path: t.path,
+        map,
+        ...(view ? trailStyle(view.colourOf(t.key), t.key, view.picked) : { strokeColor: '#475569', strokeOpacity: 0.8, strokeWeight: 4, zIndex: 1 }),
+      }));
     return () => { for (const l of lines) l.setMap(null); };
-  }, [map, trails]);
+  }, [map, trails, view]);
+
+  const picked = view?.picked ?? null;
+  const pickedPath = trails.find((t) => t.key === picked)?.path;
+  const fittedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!picked) { fittedRef.current = null; return; }
+    if (!map || typeof google === 'undefined' || !pickedPath || pickedPath.length < 2) return;
+    const fitKey = `${picked}|${pickedPath[0]!.lat},${pickedPath[0]!.lng}`;
+    if (fittedRef.current === fitKey) return;
+    const bounds = new google.maps.LatLngBounds();
+    for (const p of pickedPath) bounds.extend(p);
+    map.fitBounds(bounds, 64);
+    fittedRef.current = fitKey;
+  }, [map, picked, pickedPath]);
   return null;
 }
 
-function MarkersOverlay({ markers }: { markers: LiveMarker[] }) {
+/** Pin numbers follow the order of `markers`, so a list in the same order can show the same number. */
+export function markerCard(n: number, m: LiveMarker): HTMLElement {
+  const box = document.createElement('div');
+  box.style.cssText = 'font: 13px/1.4 system-ui, sans-serif; color: #111827';
+  const title = document.createElement('div');
+  title.style.fontWeight = '700';
+  title.textContent = `${n}. ${m.label}`;
+  const when = document.createElement('div');
+  when.textContent = `Last seen ${fmtTime(m.location.recordedAt)}${m.stale ? ' (stale)' : ''}`;
+  box.append(title, when);
+  return box;
+}
+
+function MarkersOverlay({ markers, view }: { markers: LiveMarker[]; view: LiveMapView | null }) {
   const map = useMap();
   const objectsRef = useRef<Array<{ setMap: (m: google.maps.Map | null) => void }>>([]);
   const fittedRef = useRef(false);
+  const infoRef = useRef<google.maps.InfoWindow | null>(null);
 
   useEffect(() => {
     if (!map || typeof google === 'undefined') return;
     for (const o of objectsRef.current) o.setMap(null);
     objectsRef.current = [];
+    infoRef.current ??= new google.maps.InfoWindow();
+    const info = infoRef.current;
 
     const bounds = new google.maps.LatLngBounds();
     let n = 0;
@@ -41,19 +83,26 @@ function MarkersOverlay({ markers }: { markers: LiveMarker[] }) {
       const p = { lat: m.location.lat, lng: m.location.lng };
       bounds.extend(p);
       n += 1;
+      const key = m.location.tripId;
+      const fill = view ? view.colourOf(key) : m.stale ? '#d97706' : '#2563eb';
+      const faded = view?.picked != null && view.picked !== key;
       const marker = new google.maps.Marker({
         position: p,
         map,
         title: `${m.label}${m.stale ? ' (stale)' : ''}`,
-        label: { text: String(n), color: '#ffffff', fontWeight: 'bold', fontSize: '12px' },
+        label: { text: `${n} · ${m.label}`, color: m.ignition === false ? '#4b5563' : fill, fontWeight: 'bold', fontSize: '11px', className: 'map-halo-label' },
+        opacity: faded ? 0.35 : 1,
+        zIndex: faded ? 0 : 2,
         icon: {
-          path: google.maps.SymbolPath.CIRCLE,
-          scale: 12,
-          fillColor: m.stale ? '#d97706' : '#2563eb',
-          fillOpacity: 1,
-          strokeColor: '#ffffff',
-          strokeWeight: 2,
+          url: lorryTopIconUrl(fill, m.heading, m.ignition === false ? 'off' : m.stale ? 'plain' : 'live'),
+          scaledSize: new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
+          anchor: new google.maps.Point(LORRY_ICON_PX / 2, LORRY_ICON_PX / 2),
+          labelOrigin: new google.maps.Point(LORRY_ICON_PX / 2, LORRY_ICON_PX + 6),
         },
+      });
+      marker.addListener('click', () => {
+        info.setContent(markerCard(n, m));
+        info.open({ map, anchor: marker });
       });
       objectsRef.current.push(marker);
 
@@ -72,7 +121,7 @@ function MarkersOverlay({ markers }: { markers: LiveMarker[] }) {
       }
     }
 
-    if (!bounds.isEmpty() && !fittedRef.current) {
+    if (!bounds.isEmpty() && !fittedRef.current && view?.picked == null) {
       map.fitBounds(bounds, 64);
       if (n <= 1) map.setZoom(14);
       fittedRef.current = true;
@@ -82,7 +131,7 @@ function MarkersOverlay({ markers }: { markers: LiveMarker[] }) {
       for (const o of objectsRef.current) o.setMap(null);
       objectsRef.current = [];
     };
-  }, [map, markers]);
+  }, [map, markers, view]);
 
   return null;
 }
@@ -92,11 +141,13 @@ export function LiveTripMap({
   markers,
   trails = NO_TRAILS,
   height = 320,
+  view,
 }: {
   apiKey: string;
   markers: LiveMarker[];
   trails?: LiveTrail[];
   height?: number;
+  view: LiveMapView | null;
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -121,9 +172,10 @@ export function LiveTripMap({
           gestureHandling="greedy"
           disableDefaultUI={false}
           style={{ width: '100%', height }}
+          styles={view?.styles}
         >
-          <TrailsOverlay trails={trails} />
-          <MarkersOverlay markers={markers} />
+          <TrailsOverlay trails={trails} view={view} />
+          <MarkersOverlay markers={markers} view={view} />
         </Map>
       </APIProvider>
       {markers.length === 0 && (

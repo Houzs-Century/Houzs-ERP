@@ -2,6 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   AssignedSoCell,
+  assignmentTitle,
   CommittedBatchCell,
   DeliveredCell,
   DocumentLinesExpansion,
@@ -512,5 +513,27 @@ describe("Source PO: locked vs worked out", () => {
       />,
     );
     expect(screen.getAllByText("worked out")).toHaveLength(1);
+  });
+});
+
+describe("Assigned SO where the goods are now (owner 2026-12-01)", () => {
+  it("a split shows each order's units; a reserved chip says the goods are held for it", () => {
+    render(
+      <AssignedSoCell
+        emptyMeans="stock"
+        assignments={[
+          { soDocNo: "SO-B", deliveryDate: null, locked: true, source: "delivered", qty: 1 },
+          { soDocNo: "SO-C", deliveryDate: null, locked: true, source: "reserved", qty: 1 },
+        ]}
+      />,
+    );
+    expect(screen.getByText("SO-B").textContent).toBe("SO-B x1");
+    expect(screen.getByText("SO-C").getAttribute("title")).toMatch(/^Stock held for this Sales Order/);
+  });
+
+  it("a single shipped order with one unit carries no x1 noise", () => {
+    render(<AssignedSoCell assignments={[{ soDocNo: "SO-B", deliveryDate: null, locked: true, source: "delivered", qty: 1 }]} />);
+    expect(screen.getByText("SO-B").textContent).toBe("SO-B");
+    expect(assignmentTitle({ soDocNo: "SO-B", deliveryDate: null, locked: true, source: "delivered" })).toMatch(/^Delivered/);
   });
 });

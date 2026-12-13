@@ -31,6 +31,7 @@
 // whose only DO was cancelled is free again. That is why every count filters
 // status <> 'CANCELLED' (the scm status vocabulary is uppercase).
 // ----------------------------------------------------------------------------
+import { repairHeldQty } from './purchase-return-repair-held';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { chunkIn } from './paginate-all';
 import { readPoLineLinkedGrnIds } from './po-grn-links';
@@ -299,35 +300,46 @@ const liveGrnCountByPoLines = async (sb: Sb, poId: string): Promise<LiveCount> =
   return { ok: true, count: [...st.map.values()].filter((s) => String(s ?? '').trim().toUpperCase() !== 'CANCELLED').length };
 };
 
-/** Live Sales Invoices that carry one of this DO's LINES (sales_invoice_items.
- *  do_item_id). The header column sales_invoices.delivery_order_id names only
- *  the FIRST DO of an SI raised from several (si-from-do.ts), and an append from
- *  a DO does not change it, so the header alone lets an invoiced DO be cancelled
- *  (HC-0004 T2). */
-const liveSiCountByDoLines = async (sb: Sb, doId: string): Promise<LiveCount> => {
+/** Live downstream documents that carry one of this DO's LINES by do_item_id.
+ *  A header column (sales_invoices.delivery_order_id, delivery_returns.
+ *  delivery_order_id) names only the FIRST DO of a document raised from several
+ *  (si-from-do.ts, convertDoLinesToReturn), so the header alone lets the other
+ *  DOs be cancelled (HC-0004 T2). */
+const liveCountByDoLines = async (
+  sb: Sb,
+  doId: string,
+  itemTable: 'sales_invoice_items' | 'delivery_return_items',
+  parentCol: 'sales_invoice_id' | 'delivery_return_id',
+  parentTable: 'sales_invoices' | 'delivery_returns',
+): Promise<LiveCount> => {
   const { data: lines, error } = await sb.from('delivery_order_items').select('id').eq('delivery_order_id', doId);
   if (error) return { ok: false, reason: `delivery_order_items: ${error.message}` };
   const lineIds = ((lines ?? []) as Array<{ id: string }>).map((l) => l.id);
-  const siLines = await chunkIn<{ sales_invoice_id: string }>(lineIds, (batch, from, to) =>
-    sb.from('sales_invoice_items').select('sales_invoice_id').in('do_item_id', batch).range(from, to));
-  if (siLines.error) return { ok: false, reason: `sales_invoice_items: ${siLines.error.message}` };
-  const st = await statusById(sb, 'sales_invoices', [...new Set(siLines.data.map((l) => l.sales_invoice_id).filter(Boolean))]);
+  const childLines = await chunkIn<Record<string, string | null>>(lineIds, (batch, from, to) =>
+    sb.from(itemTable).select(parentCol).in('do_item_id', batch).range(from, to));
+  if (childLines.error) return { ok: false, reason: `${itemTable}: ${childLines.error.message}` };
+  const parentIds = [...new Set(childLines.data.map((l) => l[parentCol]).filter((x): x is string => !!x))];
+  const st = await statusById(sb, parentTable, parentIds);
   if (!st.ok) return st;
   return { ok: true, count: [...st.map.values()].filter((s) => String(s ?? '').trim().toUpperCase() !== 'CANCELLED').length };
 };
 
-/** A DO locks on any live Delivery Return or Sales Invoice against it — the SI
+const maxOfReads = (a: LiveCount, b: LiveCount): LiveCount =>
+  !a.ok ? a : !b.ok ? b : { ok: true, count: Math.max(a.count, b.count) };
+
+/** A DO locks on any live Delivery Return or Sales Invoice against it, each
  *  found by its header OR by any of its lines. */
 export async function doHasDownstream(sb: Sb, doId: string): Promise<DownstreamRefusal | null> {
-  const [deliveryReturns, siByHeader, siByLine] = await Promise.all([
+  const [drByHeader, drByLine, siByHeader, siByLine] = await Promise.all([
     liveCount(sb, 'delivery_returns', 'delivery_order_id', doId),
+    liveCountByDoLines(sb, doId, 'delivery_return_items', 'delivery_return_id', 'delivery_returns'),
     liveCount(sb, 'sales_invoices', 'delivery_order_id', doId),
-    liveSiCountByDoLines(sb, doId),
+    liveCountByDoLines(sb, doId, 'sales_invoice_items', 'sales_invoice_id', 'sales_invoices'),
   ]);
-  const salesInvoices: LiveCount = !siByHeader.ok ? siByHeader
-    : !siByLine.ok ? siByLine
-    : { ok: true, count: Math.max(siByHeader.count, siByLine.count) };
-  return verdictFromReads('DO', [['deliveryReturns', deliveryReturns], ['salesInvoices', salesInvoices]]);
+  return verdictFromReads('DO', [
+    ['deliveryReturns', maxOfReads(drByHeader, drByLine)],
+    ['salesInvoices', maxOfReads(siByHeader, siByLine)],
+  ]);
 }
 
 /**
@@ -337,12 +349,19 @@ export async function doHasDownstream(sb: Sb, doId: string): Promise<DownstreamR
  * the original: invoiced_qty is RECOUNTED from live PI lines by
  * recomputeGrnInvoiced (purchase-invoices.ts), so it already excludes DRAFT and
  * CANCELLED invoices — which a plain row count over purchase_invoices would not.
+ *
+ * A live REPAIR return locks it too: it is left out of returned_qty on purpose
+ * (it must not re-open the PO), but its units are out at the repairer, so a
+ * cancel would reverse a receipt whose goods are not on the shelf.
  */
 export async function grnHasDownstream(sb: Sb, grnId: string): Promise<DownstreamRefusal | null> {
   const { data, error } = await sb.from('grn_items')
-    .select('invoiced_qty, returned_qty').eq('grn_id', grnId);
+    .select('id, invoiced_qty, returned_qty').eq('grn_id', grnId);
   if (error) return checkFailedRefusal('GRN', `grn_items: ${error.message}`);
-  const drawn = ((data ?? []) as Array<{ invoiced_qty: number; returned_qty: number }>)
-    .filter((r) => (r.invoiced_qty ?? 0) > 0 || (r.returned_qty ?? 0) > 0).length;
+  const rows = (data ?? []) as Array<{ id: string; invoiced_qty: number; returned_qty: number }>;
+  const held = await repairHeldQty(sb, rows.map((r) => r.id), null);
+  if (!held) return checkFailedRefusal('GRN', 'purchase_return_items: repair returns unreadable');
+  const drawn = rows
+    .filter((r) => (r.invoiced_qty ?? 0) > 0 || (r.returned_qty ?? 0) > 0 || (held.get(r.id) ?? 0) > 0).length;
   return downstreamVerdict('GRN', { purchaseInvoices: drawn });
 }

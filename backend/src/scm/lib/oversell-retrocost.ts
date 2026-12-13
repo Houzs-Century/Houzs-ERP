@@ -50,6 +50,7 @@
 // ----------------------------------------------------------------------------
 
 import { pgrestIn } from './pgrest-in-list';
+import { lotFreeQty, type HoldGuard } from './hard-bound-lot-hold';
 
 export type RetroOutMovement = {
   movementId: string;
@@ -61,6 +62,7 @@ export type RetroOutMovement = {
   doStatus: string;
   alreadyConsumedQty: number;
   alreadyCostedSen: number;
+  soDocNos?: string[];
 };
 
 /** One open FIFO lot in the bucket (inventory_lots, qty_remaining > 0). */
@@ -69,6 +71,7 @@ export type RetroLot = {
   receivedAt: string;
   qtyRemaining: number;
   unitCostSen: number;
+  batchNo?: string | null;
 };
 
 export type RetroPlanLine = {
@@ -105,11 +108,17 @@ export type RetroPlan = {
  *     earliest short first.
  *   - IDEMPOTENT: shortfall = abs(qty) - alreadyConsumedQty, so a short already
  *     costed once contributes nothing on a re-run (never double-costed).
+ *
+ * Lot side (20261204T1200, company 1 only): a lot gives an OUT only its
+ * lotFreeQty, i.e. never the units another sales order's live hard binding
+ * still holds (fn_hard_bound_lot_free_qty). `guard` is null for a bucket no
+ * binding can hold (company 2, or lots with no batch); `itemCode` is the bucket's.
  */
 export function planUncostedRetrocost(
   movements: RetroOutMovement[],
   lots: RetroLot[],
   cutoffTs: string,
+  guard: { itemCode: string; companyId: number | null; holders: HoldGuard['holders'] } | null,
 ): RetroPlan {
   const lotsAfter: RetroLot[] = lots
     .map((l) => ({ ...l }))
@@ -142,7 +151,11 @@ export function planUncostedRetrocost(
     for (const lot of lotsAfter) {
       if (short <= 0) break;
       if (lot.qtyRemaining <= 0) continue;
-      const take = Math.min(lot.qtyRemaining, short);
+      const free = guard
+        ? lotFreeQty(lot, lotsAfter, guard.itemCode, { companyId: guard.companyId, holders: guard.holders, ownSoDocNos: m.soDocNos ?? [] })
+        : lot.qtyRemaining;
+      const take = Math.min(free, short);
+      if (take <= 0) continue;
       lot.qtyRemaining -= take;
       retroQty += take;
       retroCostSen += take * lot.unitCostSen;

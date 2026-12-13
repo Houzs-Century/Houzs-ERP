@@ -28,6 +28,9 @@ import {
   type DoCostLine, type SiGoodsLine,
 } from '../lib/fair-report';
 import type { AuthUser } from '../../services/auth';
+import { stateOrTerms } from '../lib/state-filter';
+import { myStateLabel } from '../lib/canonical-state';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 const gateReportFinance = (
   c: Parameters<typeof canViewScmFinance>[0],
@@ -551,7 +554,7 @@ function fairCaller(c: { get(key: 'houzsUser'): Variables['houzsUser'] }): AuthU
 }
 
 const FAIR_SO_COLS = `
-  doc_no, so_date, ref, venue, venue_id, customer_state, salesperson_id, project_id, branding,
+  doc_no, so_date, ref, customer_so_no, venue, venue_id, customer_state, salesperson_id, project_id, branding,
   local_total_sen, total_revenue_sen, deposit_sen,
   mattress_sofa_sen, bedframe_sen, accessories_sen, others_sen, service_sen,
   mattress_sofa_cost_sen, bedframe_cost_sen, accessories_cost_sen, others_cost_sen, service_cost_sen,
@@ -562,6 +565,7 @@ type FairSoHeader = {
   doc_no: string;
   so_date: string | null;
   ref: string | null;
+  customer_so_no: string | null;
   venue: string | null;
   venue_id: string | null;
   customer_state: string | null;
@@ -607,7 +611,7 @@ async function fetchFairSos(
     let q = sb.from('mfg_sales_orders').select(FAIR_SO_COLS).not('status', 'in', '(DRAFT,CANCELLED)');
     if (filters.project != null) q = q.eq('project_id', filters.project);
     if (filters.venue)       q = q.eq('venue', filters.venue);
-    if (filters.state)       q = q.eq('customer_state', filters.state);
+    if (filters.state)       q = q.or(stateOrTerms('customer_state', filters.state, 'is').join(','));
     if (filters.salesperson) q = q.eq('salesperson_id', filters.salesperson);
     if (batch) q = q.in('doc_no', batch);
     if (from) q = q.gte('so_date', from);
@@ -730,7 +734,7 @@ function fairDims(
   return {
     venue: h.venue,
     venue_id: h.venue_id,
-    state: h.customer_state,
+    state: myStateLabel(h.customer_state) || null,
     project_id: h.project_id,
     project: proj?.name ?? null,
     project_start_date: proj?.start_date ?? null,
@@ -856,8 +860,7 @@ export const fairReportHandler = async (c: FairCtx) => {
       const money = fairSoMoney(h);
       const payments = payByDoc.get(h.doc_no) ?? [];
       const paidTotal = soPaidSen(soPaidInputsOf(h as unknown as Record<string, unknown>,
-        payments.reduce((s, p) => s + Number(p.amount_sen ?? 0), 0),
-        payments.some((p) => p.is_deposit === true)));
+        payments.reduce((s, p) => s + Number(p.amount_sen ?? 0), 0)));
       const balanceSen = fairBalanceSen(money.amount_sen, paidTotal);
       const tender = depositByTender(payments);
       const below = belowDeposit({ balanceSen, depositSen: h.deposit_sen, paidSen: paidTotal });
@@ -865,7 +868,7 @@ export const fairReportHandler = async (c: FairCtx) => {
         ...fairDims(h, staffNames, projects),
         so_date: h.so_date,
         so_no: h.doc_no,
-        order_form: h.ref,
+        order_form: salesOrderRefOf(h) || null,
         amount_sen: money.amount_sen,
         selling_sen: money.selling_sen,
         service_rev_sen: money.service_rev_sen,
@@ -1009,7 +1012,7 @@ export const fairReportHandler = async (c: FairCtx) => {
         ...fairDims(h, staffNames, projects),
         so_date: h.so_date,
         so_no: h.doc_no,
-        order_form: h.ref,
+        order_form: salesOrderRefOf(h) || null,
         revenue_sen: money.amount_sen,
         product_rev_sen: money.selling_sen,
         service_rev_sen: money.service_rev_sen,
@@ -1249,8 +1252,7 @@ export const fairReportDetailHandler = async (c: FairCtx) => {
   if (pErr) return c.json({ error: 'load_failed', reason: pErr.message }, 500);
   const payments = (payData ?? []) as Array<{ method: string | null; amount_sen: number | null; merchant_provider: string | null; installment_months: number | null; approval_code: string | null; paid_at: string | null; is_deposit: boolean | null }>;
   const paidTotal = soPaidSen(soPaidInputsOf(h as unknown as Record<string, unknown>,
-    payments.reduce((s, p) => s + Number(p.amount_sen ?? 0), 0),
-    payments.some((p) => p.is_deposit === true)));
+    payments.reduce((s, p) => s + Number(p.amount_sen ?? 0), 0)));
   const money = fairSoMoney(h);
   const balanceSen = fairBalanceSen(money.amount_sen, paidTotal);
 
@@ -1262,7 +1264,7 @@ export const fairReportDetailHandler = async (c: FairCtx) => {
   return c.json({
     ...fairDims(h, staffNames, projects),
     so_no: h.doc_no,
-    order_form: h.ref,
+    order_form: salesOrderRefOf(h) || null,
     so_date: h.so_date,
     amount_sen: money.amount_sen,
     selling_sen: money.selling_sen,

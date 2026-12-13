@@ -24,7 +24,7 @@ import { PrintPreviewModal, useOpenPrintPreviewFromUrl, usePrintPreview } from '
 import type { PdfAction } from '../../vendor/scm/lib/pdf-common';
 import { useAccounts, useAccountRoles, postableAccounts, type Account } from '../../vendor/scm/lib/accounting-queries';
 import { useSaveHotkey, SAVE_HOTKEY_HINT } from '../../vendor/scm/lib/use-save-hotkey';
-import { usePurchaseInvoices } from '../../vendor/scm/lib/purchase-invoice-queries';
+import { useSupplierOpenPurchaseInvoices } from '../../vendor/scm/lib/purchase-invoice-queries';
 import { useApInvoices } from '../../vendor/scm/lib/ap-invoice-queries';
 import { useSuppliers, useSupplierDetail } from '../../vendor/scm/lib/suppliers-queries';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
@@ -287,7 +287,7 @@ export const PaymentVoucherDetail = () => {
   const rate = resolveFxRate(isEditing ? exchangeRate : pv?.exchange_rate);
 
   const editApplyToPi = isEditing && purpose === 'SUPPLIER_PAYMENT' && !!supplierId;
-  const piListQ = usePurchaseInvoices();
+  const piListQ = useSupplierOpenPurchaseInvoices(editApplyToPi ? supplierId : null);
   const apListQ = useApInvoices('API');
   /* Other UNPOSTED vouchers' reservations (docs/bugs/0653) — this voucher's own
      rows are excluded by id, so what it already applies stays visible. */
@@ -1091,6 +1091,7 @@ const PvFilesCard = ({ pvId, canWrite, locked, cancelled }: { pvId: string; canW
       emptyNote="No files attached. The bill or quotation goes here and prints with the voucher; one opened from Scan bills attaches its scans by itself."
       removeBody="The stored file is deleted, and the voucher's history records who removed which file. Once the voucher is approved, its files stay."
       attachAriaLabel="Attach voucher files"
+      takesOffice
       uploading={upload.isPending} removing={remove.isPending}
       onUpload={(file) => upload.mutateAsync({ pvId, file })}
       onRemove={(fileId) => remove.mutateAsync({ pvId, fileId })}

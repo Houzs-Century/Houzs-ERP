@@ -218,7 +218,7 @@ describe('the individual call sites are still wired the way they were argued', (
   });
 
   test('the amendment submit path is gated, and gated at SUBMIT', () => {
-    const u = unit(soSource, 'POST /:docNo/amendments');
+    const u = unit(soSource, 'submitSoAmendment');
     expect(u.body).toContain('amendmentMixRefusal(sb, docNo, mixLines, activeCompanyId(c))');
     /* Before the amendment rows are built and written — a refusal must leave
        nothing in the approval queue. */

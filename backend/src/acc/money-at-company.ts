@@ -34,6 +34,24 @@
 // the RM 3,490 of HC-HPV-2611-052 that 2990 had in fact received itself, say,
 // which Houzs's next transfer will be short by.
 //
+// Owner 2026-12-08, on a transfer back whose one voucher line paid the orders
+// its remark names, short by money Houzs had sent earlier for none and with two
+// named orders left out, on an expense account, so 2990 took it in by Record
+// journal and the list ticked nothing: 「这里有办法自动update吗？」, then
+// 「要，做」. A transfer back is any
+// posted entry crediting the link account that names the other company's
+// voucher; what its lines do not pay one by one pays the payments its remark
+// and lines name when exactly one combination of them adds up to it, alone or
+// with the money sent earlier for no payment (`namedFit`). The same fit lets
+// the bank line book itself whatever account the voucher pays.
+//
+// Then: 「但是要注意就是houzs 转的钱是什么purpose」. Both link accounts are loan
+// accounts, so a loan, money sent by mistake or a payment for goods can reach
+// them as well. A voucher brings this company's money back only when its
+// remark or lines name one of this company's own orders or invoices; one naming
+// none never books itself, pays no payment and is never netted off a later
+// transfer back: on the account it is money a person says the purpose of.
+//
 // Every read fails closed. Undo takes each part back: the receipt onto the bank
 // it came off, the SETTLEAT journal reversed, and the COMPANYIN journal with the
 // bank line's own Undo.
@@ -49,7 +67,7 @@ import { loadPreviousKeys, previousKey } from './previous-payments';
 import { voucherNumbersIn } from './bank-match';
 import { loadLiveMonthLock } from './bank';
 import { lockMonthOf } from './bank-lock';
-import { MONEY_AT_TABLE, loadMoneyAtRows, moneyAtKey } from './money-at-company-keys';
+import { MONEY_AT_TABLE, loadMoneyAtRows, moneyAtKey, type MoneyAtRow } from './money-at-company-keys';
 import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
 import { fmtSen } from '../scm/shared/format';
 
@@ -145,14 +163,19 @@ export function pickSwipe(
   return hit ? { ok: true, line: hit } : { ok: false, why: 'several' };
 }
 
-/** A voucher of a linked company, as a bank line naming it needs it. */
-export type VoucherFact = { companyId: number; pvNumber: string; status: string; totalSen: number; debitAccounts: string[] };
+/** A voucher of a linked company, as a bank line naming it needs it: `words` are its remark and its lines' descriptions;
+    `namesOurs`, whether they name one of this company's own orders or invoices, which is what says the voucher brings
+    this company's money back rather than lending it or paying for anything else. */
+export type VoucherFact = { companyId: number; pvNumber: string; status: string; totalSen: number; debitAccounts: string[]; words: string; namesOurs: boolean };
 
-/** Whether a money-in line is a linked company's transfer back, and which voucher it is. */
+/** Whether a money-in line is a linked company's transfer back, and which voucher it is. The voucher has to name one of
+    this company's orders or invoices; one paying other accounts than the one kept for this company still is one when
+    `paysNamed` says its amount pays payments it names. */
 export function companyTransferOf(
   line: { amountSen: number; words: string },
   vouchers: readonly VoucherFact[],
   theirAccountFor: ReadonlyMap<number, string>,
+  paysNamed: (v: VoucherFact) => boolean,
 ): { ok: true; voucher: VoucherFact } | { ok: false; why: string } {
   if (!(line.amountSen > 0)) return { ok: false, why: 'not money in' };
   const named = new Set(voucherNumbersIn(line.words));
@@ -162,9 +185,11 @@ export function companyTransferOf(
   const v = hits[0]!;
   if (v.status !== 'POSTED') return { ok: false, why: `${v.pvNumber} is ${v.status.toLowerCase()}, not posted` };
   if (v.totalSen !== line.amountSen) return { ok: false, why: `${v.pvNumber} is ${fmtSen(v.totalSen)}, the bank says ${fmtSen(line.amountSen)}` };
+  if (!v.namesOurs) return { ok: false, why: `${v.pvNumber} names none of this company's orders or invoices, so a person says what it is for` };
   const theirs = theirAccountFor.get(v.companyId);
-  if (!theirs || v.debitAccounts.length === 0 || v.debitAccounts.some((a) => a !== theirs)) {
-    return { ok: false, why: `${v.pvNumber} does not pay the whole amount to ${theirs ?? 'the account kept for this company'}` };
+  const allTheirs = theirs != null && v.debitAccounts.length > 0 && v.debitAccounts.every((a) => a === theirs);
+  if (!allTheirs && !paysNamed(v)) {
+    return { ok: false, why: `${v.pvNumber} does not pay the whole amount to ${theirs ?? 'the account kept for this company'}, nor the payments it names` };
   }
   return { ok: true, voucher: v };
 }
@@ -607,79 +632,193 @@ export type MoneyAtListRow = MoneyAtRef & {
   jeNo: string | null; markedBy: string | null; markedAt: string; paidBack: { pvNumber: string; on: string } | null;
 };
 /** `openSen`: what the payments not paid back yet are owed; `unmatchedReturns`: voucher lines of a transfer back that
-    paid none of the payments marked here (money sent beyond them). */
+    paid none of the payments marked here (money sent beyond them, or for something else). */
 export type MoneyAtHolder = {
   companyId: number; code: string; name: string; accountCode: string; accountName: string | null; usable: boolean; balanceSen: number;
   openSen: number; unmatchedReturns: ReturnLine[];
 };
 
-/** One line of the voucher a linked company paid this one back with, dated by the bank credit. */
-export type ReturnLine = { pvNumber: string; lineNo: number; description: string | null; amountSen: number; on: string };
+/** One line of the voucher a linked company paid this one back with, dated by the bank credit; `remark` is the voucher's own. */
+export type ReturnLine = { pvNumber: string; lineNo: number; description: string | null; amountSen: number; on: string; remark: string | null };
 export type ClaimForReturn = { key: string; docNo: string | null; owedSen: number };
 
-/** Which marked payments the transfers back paid. Each voucher line, oldest first, takes the payment whose document it
-    names at the same amount; the lines left take the one payment still open at their amount, when only one is. A line
-    taking none is money paid back for no payment marked here. */
-export function matchReturns(claims: readonly ClaimForReturn[], lines: readonly ReturnLine[]): {
-  paidBack: Map<string, { pvNumber: string; on: string }>; unmatched: ReturnLine[];
+/** At most this many payments a voucher names are tried in every combination; a voucher naming more waits for a person. */
+export const NAMED_FIT_MAX = 16;
+
+const isDocChar = (ch: string | undefined): boolean => ch != null && /[A-Z0-9]/.test(ch);
+
+/** Whether upper-case `words` name the document as a whole number, not as the start or end of a longer one. */
+export function namesDocument(words: string, docNo: string): boolean {
+  const doc = docNo.toUpperCase();
+  if (doc === '') return false;
+  for (let at = words.indexOf(doc); at >= 0; at = words.indexOf(doc, at + 1)) {
+    if (!isDocChar(words[at - 1]) && !isDocChar(words[at + doc.length])) return true;
+  }
+  return false;
+}
+
+/** The one combination of the open payments `words` name whose owed amounts `sen` pays: alone, or with `creditSen`, the
+    money sent earlier for no payment that the other company netted off. Null when none or several combinations fit. */
+export function namedFit(
+  open: readonly ClaimForReturn[], words: string, sen: number, creditSen: number,
+): { claims: ClaimForReturn[]; usesCredit: boolean } | null {
+  const upper = words.toUpperCase();
+  const named = open.filter((c) => c.docNo != null && namesDocument(upper, c.docNo));
+  if (named.length === 0 || named.length > NAMED_FIT_MAX || !(sen > 0)) return null;
+  const targets = creditSen > 0 ? [{ sen, usesCredit: false }, { sen: sen + creditSen, usesCredit: true }] : [{ sen, usesCredit: false }];
+  let hit: { claims: ClaimForReturn[]; usesCredit: boolean } | null = null;
+  for (let mask = 1; mask < 1 << named.length; mask++) {
+    let total = 0;
+    for (let i = 0; i < named.length; i++) if ((mask & (1 << i)) !== 0) total += named[i]!.owedSen;
+    const target = targets.find((t) => t.sen === total);
+    if (!target) continue;
+    if (hit) return null;
+    hit = { claims: named.filter((_, i) => (mask & (1 << i)) !== 0), usesCredit: target.usesCredit };
+  }
+  return hit;
+}
+
+const sumOf = (lines: readonly ReturnLine[]): number => lines.reduce((s, l) => s + l.amountSen, 0);
+
+/** The upper-case words of `text` that could be a document number: letters and digits joined by dashes, with a digit. */
+export function documentWordsIn(text: string): string[] {
+  return [...new Set(text.toUpperCase().split(/[^A-Z0-9-]+/)
+    .map((w) => w.replace(/^-+|-+$/g, '')).filter((w) => w.includes('-') && /\d/.test(w)))];
+}
+
+async function ownDocumentsAmong(sb: Sb, companyId: number, words: readonly string[]): Promise<{ ok: true; docs: Set<string> } | Fail> {
+  const docs = new Set<string>();
+  if (words.length === 0) return { ok: true, docs };
+  const [orders, invoices] = await Promise.all([
+    chunkIn<Rec>([...words], (b, f, t) => sb.from('mfg_sales_orders').select('doc_no')
+      .eq('company_id', companyId).in('doc_no', b).order('doc_no').range(f, t)),
+    chunkIn<Rec>([...words], (b, f, t) => sb.from('sales_invoices').select('invoice_number')
+      .eq('company_id', companyId).in('invoice_number', b).order('invoice_number').range(f, t)),
+  ]);
+  if (orders.error) return { ok: false, reason: `orders a voucher names: ${orders.error.message}` };
+  if (invoices.error) return { ok: false, reason: `invoices a voucher names: ${invoices.error.message}` };
+  for (const o of orders.data) docs.add(String(o.doc_no ?? '').toUpperCase());
+  for (const i of invoices.data) docs.add(String(i.invoice_number ?? '').toUpperCase());
+  return { ok: true, docs };
+}
+
+/** Which marked payments the transfers back paid. Only a voucher in `ours`, one whose remark or lines name one of this
+    company's own orders or invoices, pays any: one naming none (a loan, money sent by mistake, a payment for goods) is
+    money on the account a person says the purpose of, never netted off a later transfer back. Each line of the others,
+    oldest first, takes the payment whose document it names at the same amount; the lines left take the one payment
+    still open at their amount, when only one is. What is then left of a voucher pays the payments its remark and lines
+    name, by `namedFit` with `credit`, the money sent earlier for no payment (used up when it fits). `unmatched` is every
+    line that paid none. */
+export function matchReturns(claims: readonly ClaimForReturn[], lines: readonly ReturnLine[], ours: ReadonlySet<string>): {
+  paidBack: Map<string, { pvNumber: string; on: string }>; unmatched: ReturnLine[]; credit: ReturnLine[];
 } {
   const open = new Map(claims.map((c) => [c.key, c]));
   const paidBack = new Map<string, { pvNumber: string; on: string }>();
   const take = (c: ClaimForReturn, l: ReturnLine) => { paidBack.set(c.key, { pvNumber: l.pvNumber, on: l.on }); open.delete(c.key); };
-  const ordered = [...lines].sort((a, b) => a.on.localeCompare(b.on) || a.pvNumber.localeCompare(b.pvNumber) || a.lineNo - b.lineNo);
+  const order = (a: ReturnLine, b: ReturnLine) => a.on.localeCompare(b.on) || a.pvNumber.localeCompare(b.pvNumber) || a.lineNo - b.lineNo;
+  const ordered = [...lines].sort(order);
+  const elsewhere = ordered.filter((l) => !ours.has(l.pvNumber));
   const left: ReturnLine[] = [];
   for (const l of ordered) {
+    if (!ours.has(l.pvNumber)) continue;
     const words = String(l.description ?? '').toUpperCase();
     const named = [...open.values()].find((c) => c.docNo != null && c.owedSen === l.amountSen && words.includes(c.docNo.toUpperCase()));
     if (named) take(named, l); else left.push(l);
   }
-  const unmatched: ReturnLine[] = [];
+  const leftOf = new Map<string, ReturnLine[]>();
   for (const l of left) {
     const same = [...open.values()].filter((c) => c.owedSen === l.amountSen);
-    if (same.length === 1) take(same[0]!, l); else unmatched.push(l);
+    if (same.length === 1) take(same[0]!, l); else leftOf.set(l.pvNumber, [...(leftOf.get(l.pvNumber) ?? []), l]);
   }
-  return { paidBack, unmatched };
+  const wordsOf = new Map<string, string[]>();
+  for (const l of ordered) wordsOf.set(l.pvNumber, [...(wordsOf.get(l.pvNumber) ?? [l.remark ?? '']), l.description ?? '']);
+  let sentBeyond: ReturnLine[] = [];
+  for (const [pvNumber, mine] of leftOf) {
+    const fit = namedFit([...open.values()], (wordsOf.get(pvNumber) ?? []).join(' '), sumOf(mine), sumOf(sentBeyond));
+    if (!fit) { sentBeyond = [...sentBeyond, ...mine]; continue; }
+    for (const c of fit.claims) take(c, mine[0]!);
+    if (fit.usesCredit) sentBeyond = [];
+  }
+  return { paidBack, unmatched: [...elsewhere, ...sentBeyond].sort(order), credit: sentBeyond };
 }
 
-async function loadReturns(sb: Sb, companyId: number, links: readonly CompanyLink[]): Promise<{ ok: true; byHolder: Map<number, ReturnLine[]> } | Fail> {
-  const byHolder = new Map<number, ReturnLine[]>();
+type Returns = { lines: ReturnLine[]; ours: Set<string> };
+
+async function loadReturns(sb: Sb, companyId: number, links: readonly CompanyLink[]): Promise<{ ok: true; byHolder: Map<number, Returns> } | Fail> {
+  const byHolder = new Map<number, Returns>();
   if (links.length === 0) return { ok: true, byHolder };
-  const jes = await paginateAll<Rec>((f, t) => sb.from('journal_entries').select('id, je_no, entry_date, narration, reversed')
-    .eq('company_id', companyId).eq('source_type', COMPANYIN).eq('posted', true).order('id').range(f, t));
-  if (jes.error) return { ok: false, reason: `transfers back: ${jes.error.message}` };
-  const live = (jes.data ?? []).filter((e) => e.reversed !== true);
-  if (live.length === 0) return { ok: true, byHolder };
-  const legs = await chunkIn<Rec>(live.map((e) => String(e.id)), (b, f, t) => sb.from('journal_entry_lines')
-    .select('journal_entry_id, account_code, credit_sen').eq('company_id', companyId).in('journal_entry_id', b).order('journal_entry_id').range(f, t));
-  if (legs.error) return { ok: false, reason: `transfer back lines: ${legs.error.message}` };
   const holderOfAccount = new Map(links.map((l) => [l.accountCode, l]));
+  const credits = await paginateAll<Rec>((f, t) => sb.from('journal_entry_lines').select('journal_entry_id, account_code')
+    .eq('company_id', companyId).in('account_code', [...holderOfAccount.keys()]).gt('credit_sen', 0)
+    .order('journal_entry_id').order('line_no').range(f, t));
+  if (credits.error) return { ok: false, reason: `transfers back: ${credits.error.message}` };
+  const accountOfJe = new Map<string, string>();
+  for (const l of credits.data ?? []) if (!accountOfJe.has(String(l.journal_entry_id))) accountOfJe.set(String(l.journal_entry_id), String(l.account_code));
+  if (accountOfJe.size === 0) return { ok: true, byHolder };
+  const jes = await chunkIn<Rec>([...accountOfJe.keys()], (b, f, t) => sb.from('journal_entries')
+    .select('id, entry_date, narration, reversed, reversed_by_je').eq('company_id', companyId).eq('posted', true)
+    .in('id', b).order('id').range(f, t));
+  if (jes.error) return { ok: false, reason: `transfer back entries: ${jes.error.message}` };
   const wanted = new Map<number, Map<string, string>>();
-  for (const e of live) {
-    const leg = legs.data.find((l) => String(l.journal_entry_id) === String(e.id) && Number(l.credit_sen ?? 0) > 0 && holderOfAccount.has(String(l.account_code)));
-    const holder = leg ? holderOfAccount.get(String(leg.account_code)) : undefined;
+  for (const e of jes.data) {
+    if (e.reversed === true || e.reversed_by_je != null) continue;
+    const holder = holderOfAccount.get(accountOfJe.get(String(e.id)) ?? '');
     if (!holder) continue;
     const nos = wanted.get(holder.companyId) ?? new Map<string, string>();
-    for (const no of voucherNumbersIn(String(e.narration ?? ''))) nos.set(no, day(e.entry_date));
+    for (const no of voucherNumbersIn(String(e.narration ?? ''))) if (!nos.has(no)) nos.set(no, day(e.entry_date));
     wanted.set(holder.companyId, nos);
   }
   for (const [holderId, nos] of wanted) {
-    const pvs = await chunkIn<Rec>([...nos.keys()], (b, f, t) => sb.from('payment_vouchers').select('id, pv_number')
+    const pvs = await chunkIn<Rec>([...nos.keys()], (b, f, t) => sb.from('payment_vouchers').select('id, pv_number, notes')
       .eq('company_id', holderId).in('pv_number', b).order('id').range(f, t));
     if (pvs.error) return { ok: false, reason: `vouchers paying this company back: ${pvs.error.message}` };
     if (pvs.data.length === 0) continue;
     const pvLines = await chunkIn<Rec>(pvs.data.map((p) => String(p.id)), (b, f, t) => sb.from('payment_voucher_lines')
       .select('pv_id, line_no, description, amount_sen').eq('company_id', holderId).in('pv_id', b).order('pv_id').range(f, t));
     if (pvLines.error) return { ok: false, reason: `voucher lines paying this company back: ${pvLines.error.message}` };
-    const numberOf = new Map(pvs.data.map((p) => [String(p.id), String(p.pv_number).toUpperCase()]));
-    byHolder.set(holderId, pvLines.data.map((l) => {
-      const pvNumber = numberOf.get(String(l.pv_id)) ?? '';
+    const voucherOf = new Map(pvs.data.map((p) => [String(p.id), { pvNumber: String(p.pv_number).toUpperCase(), remark: p.notes == null ? null : String(p.notes) }]));
+    const lines: ReturnLine[] = pvLines.data.map((l) => {
+      const v = voucherOf.get(String(l.pv_id));
+      const pvNumber = v?.pvNumber ?? '';
       return {
         pvNumber, lineNo: Number(l.line_no ?? 0), description: l.description == null ? null : String(l.description),
-        amountSen: Number(l.amount_sen ?? 0), on: nos.get(pvNumber) ?? '',
+        amountSen: Number(l.amount_sen ?? 0), on: nos.get(pvNumber) ?? '', remark: v?.remark ?? null,
       };
-    }));
+    });
+    const wordsOf = new Map<string, string[]>();
+    for (const v of voucherOf.values()) wordsOf.set(v.pvNumber, documentWordsIn(v.remark ?? ''));
+    for (const l of lines) wordsOf.set(l.pvNumber, [...(wordsOf.get(l.pvNumber) ?? []), ...documentWordsIn(l.description ?? '')]);
+    const own = await ownDocumentsAmong(sb, companyId, [...new Set([...wordsOf.values()].flat())]);
+    if (!own.ok) return own;
+    const ours = new Set([...wordsOf].filter(([, ws]) => ws.some((w) => own.docs.has(w))).map(([pvNumber]) => pvNumber));
+    byHolder.set(holderId, { lines, ours });
   }
   return { ok: true, byHolder };
+}
+
+type PaidBack = { pvNumber: string; on: string };
+type Standing = {
+  paidBack: Map<string, PaidBack>; unmatchedOf: Map<number, ReturnLine[]>; creditOf: Map<number, number>; openOf: Map<number, ClaimForReturn[]>;
+};
+
+async function standingOf(
+  sb: Sb, companyId: number, links: readonly CompanyLink[], claims: readonly MoneyAtRow[], docOf: (r: MoneyAtRow) => string | null,
+): Promise<{ ok: true; standing: Standing } | Fail> {
+  const returns = await loadReturns(sb, companyId, links);
+  if (!returns.ok) return returns;
+  const standing: Standing = { paidBack: new Map(), unmatchedOf: new Map(), creditOf: new Map(), openOf: new Map() };
+  for (const l of links) {
+    const mine = claims.filter((r) => Number(r.other_company_id) === l.companyId).map((r) => ({
+      key: moneyAtKey(r.payment_source, r.payment_id), docNo: docOf(r), owedSen: Number(r.gross_sen) - Number(r.charge_sen),
+    }));
+    const back = returns.byHolder.get(l.companyId) ?? { lines: [], ours: new Set<string>() };
+    const matched = matchReturns(mine, back.lines, back.ours);
+    for (const [k, v] of matched.paidBack) standing.paidBack.set(k, v);
+    standing.unmatchedOf.set(l.companyId, matched.unmatched);
+    standing.creditOf.set(l.companyId, sumOf(matched.credit));
+    standing.openOf.set(l.companyId, mine.filter((c) => !matched.paidBack.has(c.key)));
+  }
+  return { ok: true, standing };
 }
 
 /** Every payment of this company whose money another company holds, the last marked first, and where each link account stands. */
@@ -701,19 +840,9 @@ export async function listMoneyAt(sb: Sb, companyId: number): Promise<{ ok: true
   if (balances.error) return { ok: false, reason: `account balances: ${balances.error.message}` };
   const balanceOf = new Map(((balances.data ?? []) as Rec[]).map((b) => [String(b.account_code), Number(b.total_debit_sen ?? 0) - Number(b.total_credit_sen ?? 0)]));
   const nameOf = new Map(links.links.map((l) => [l.companyId, l.name]));
-  const returns = await loadReturns(sb, companyId, links.links);
-  if (!returns.ok) return returns;
-  const paidBack = new Map<string, { pvNumber: string; on: string }>();
-  const unmatchedOf = new Map<number, ReturnLine[]>();
-  for (const l of links.links) {
-    const mine = claims.filter((r) => Number(r.other_company_id) === l.companyId).map((r) => ({
-      key: moneyAtKey(r.payment_source, r.payment_id), docNo: pays.facts.get(moneyAtKey(r.payment_source, r.payment_id))?.docNo ?? r.doc_no,
-      owedSen: Number(r.gross_sen) - Number(r.charge_sen),
-    }));
-    const matched = matchReturns(mine, returns.byHolder.get(l.companyId) ?? []);
-    for (const [k, v] of matched.paidBack) paidBack.set(k, v);
-    unmatchedOf.set(l.companyId, matched.unmatched);
-  }
+  const st = await standingOf(sb, companyId, links.links, claims, (r) => pays.facts.get(moneyAtKey(r.payment_source, r.payment_id))?.docNo ?? r.doc_no);
+  if (!st.ok) return st;
+  const { paidBack, unmatchedOf } = st.standing;
   const out: MoneyAtListRow[] = [];
   for (const r of claims) {
     const p = pays.facts.get(moneyAtKey(r.payment_source, r.payment_id));
@@ -771,27 +900,44 @@ export async function bookCompanyTransfers(
   if (lines.length === 0) return { ok: true, ...done };
 
   const named = [...new Set(lines.flatMap((l) => voucherNumbersIn(words(l))))];
-  const vouchers: VoucherFact[] = [];
+  const read: Array<Omit<VoucherFact, 'namesOurs'>> = [];
   for (const link of usable) {
     if (!theirAccountFor.has(link.companyId)) continue;
-    const pvs = await chunkIn<Rec>(named, (b, f, t) => sb.from('payment_vouchers').select('id, pv_number, status, total_sen')
+    const pvs = await chunkIn<Rec>(named, (b, f, t) => sb.from('payment_vouchers').select('id, pv_number, status, total_sen, notes')
       .eq('company_id', link.companyId).in('pv_number', b).order('id').range(f, t));
     if (pvs.error) return { ok: false, reason: `${link.name}'s vouchers: ${pvs.error.message}` };
     if (pvs.data.length === 0) continue;
     const pvLines = await chunkIn<Rec>(pvs.data.map((p) => String(p.id)), (b, f, t) => sb.from('payment_voucher_lines')
-      .select('pv_id, debit_account_code').eq('company_id', link.companyId).in('pv_id', b).order('pv_id').range(f, t));
+      .select('pv_id, debit_account_code, description').eq('company_id', link.companyId).in('pv_id', b).order('pv_id').range(f, t));
     if (pvLines.error) return { ok: false, reason: `${link.name}'s voucher lines: ${pvLines.error.message}` };
     for (const p of pvs.data) {
-      vouchers.push({
+      const mine = pvLines.data.filter((x) => String(x.pv_id) === String(p.id));
+      read.push({
         companyId: link.companyId, pvNumber: String(p.pv_number ?? '').toUpperCase(), status: String(p.status ?? ''), totalSen: Number(p.total_sen ?? 0),
-        debitAccounts: pvLines.data.filter((x) => String(x.pv_id) === String(p.id)).map((x) => String(x.debit_account_code ?? '')),
+        debitAccounts: mine.map((x) => String(x.debit_account_code ?? '')),
+        words: [p.notes, ...mine.map((x) => x.description)].map((w) => String(w ?? '')).join(' '),
       });
     }
   }
-  if (vouchers.length === 0) return { ok: true, ...done };
+  if (read.length === 0) return { ok: true, ...done };
+  const own = await ownDocumentsAmong(sb, companyId, [...new Set(read.flatMap((v) => documentWordsIn(v.words)))]);
+  if (!own.ok) return own;
+  const vouchers: VoucherFact[] = read.map((v) => ({ ...v, namesOurs: documentWordsIn(v.words).some((w) => own.docs.has(w)) }));
+
+  const needsFit = (v: VoucherFact): boolean => v.debitAccounts.length === 0 || v.debitAccounts.some((a) => a !== theirAccountFor.get(v.companyId));
+  let fitState: FitState | null = null;
 
   for (const l of lines) {
-    const decided = companyTransferOf({ amountSen: Number(l.amount_sen), words: words(l) }, vouchers, theirAccountFor);
+    const namedHere = new Set(voucherNumbersIn(words(l)));
+    if (fitState === null && vouchers.some((v) => namedHere.has(v.pvNumber) && v.namesOurs && needsFit(v))) {
+      const loaded = await fitStateOf(sb, companyId, links.links);
+      if (!loaded.ok) return loaded;
+      fitState = loaded.state;
+    }
+    const state: FitState | null = fitState;
+    const paysNamed = (v: VoucherFact): boolean => state !== null
+      && namedFit(state.openOf.get(v.companyId) ?? [], v.words, v.totalSen, state.creditOf.get(v.companyId) ?? 0) !== null;
+    const decided = companyTransferOf({ amountSen: Number(l.amount_sen), words: words(l) }, vouchers, theirAccountFor, paysNamed);
     if (!decided.ok) continue;
     const holder = usable.find((u) => u.companyId === decided.voucher.companyId)!;
     const bankAccountCode = accountOf.get(Number(l.statement_id)) ?? '';
@@ -805,8 +951,22 @@ export async function bookCompanyTransfers(
     if (!booked.ok) { done.left.push(`${where}: ${booked.reason}`); continue; }
     done.matched += 1;
     done.jeNos.push(booked.jeNo);
+    fitState = null;
   }
   return { ok: true, ...done };
+}
+
+type FitState = { openOf: Map<number, ClaimForReturn[]>; creditOf: Map<number, number> };
+
+async function fitStateOf(sb: Sb, companyId: number, links: readonly CompanyLink[]): Promise<{ ok: true; state: FitState } | Fail> {
+  const rows = await loadMoneyAtRows(sb, companyId, null);
+  if (!rows.ok) return rows;
+  const claims = [...rows.rows.values()];
+  const pays = await readPayments(sb, companyId, claims.map((r) => ({ source: r.payment_source, id: r.payment_id })));
+  if (!pays.ok) return pays;
+  const st = await standingOf(sb, companyId, links, claims, (r) => pays.facts.get(moneyAtKey(r.payment_source, r.payment_id))?.docNo ?? r.doc_no);
+  if (!st.ok) return st;
+  return { ok: true, state: { openOf: st.standing.openOf, creditOf: st.standing.creditOf } };
 }
 
 async function bookOne(

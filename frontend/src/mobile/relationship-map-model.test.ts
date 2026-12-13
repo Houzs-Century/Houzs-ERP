@@ -27,12 +27,22 @@ describe("identity wording (one-product rule — lockstep with the desktop maps)
 });
 
 describe("flowAnchorForModule (which mobile details offer a map)", () => {
-  it("maps the four document modules and nothing else", () => {
+  it("maps the document, stock and consignment modules and nothing else", () => {
     expect(flowAnchorForModule("mfg-purchase-orders")).toBe("po");
     expect(flowAnchorForModule("grns")).toBe("grn");
     expect(flowAnchorForModule("purchase-invoices")).toBe("pi");
     expect(flowAnchorForModule("delivery-orders-mfg")).toBe("do");
-    expect(flowAnchorForModule("sales-invoices")).toBeNull();
+    expect(flowAnchorForModule("consignment-orders")).toBe("cso");
+    expect(flowAnchorForModule("consignment-notes")).toBe("cdo");
+    expect(flowAnchorForModule("consignment-returns")).toBe("cdr");
+    expect(flowAnchorForModule("purchase-consignment-orders")).toBe("pco");
+    expect(flowAnchorForModule("purchase-consignment-receives")).toBe("pcr");
+    expect(flowAnchorForModule("purchase-consignment-returns")).toBe("pcrn");
+    expect(flowAnchorForModule("sales-invoices")).toBe("si");
+    expect(flowAnchorForModule("delivery-returns")).toBe("dr");
+    expect(flowAnchorForModule("purchase-returns")).toBe("pr");
+    expect(flowAnchorForModule("stock-transfers")).toBe("st");
+    expect(flowAnchorForModule("stock-adjustments")).toBe("sa");
     expect(flowAnchorForModule("inventory")).toBeNull();
   });
 });
@@ -86,8 +96,20 @@ describe("buildMobileMapModel — chains", () => {
     const po = m.purchase[0][0];
     expect(po.fromLabels).toEqual([]);
     expect(m.pairings).toEqual([
-      { soDocNo: "SO-1", poLabel: "PO-1", identity: "provenance", soNav: { kind: "so", docNo: "SO-1" } },
+      { soDocNo: "SO-1", poLabel: "PO-1", identity: "provenance", soNav: { kind: "so", docNo: "SO-1" }, via: null },
     ]);
+  });
+
+  it("goods shipped on a DO pair the DO's SO with the PO, ahead of the bought-for pairing, and never as a chain parent (owner 2026-12-01)", () => {
+    const shipped = {
+      ...flow,
+      edges: [...flow.edges, edge("po:p1", "do:d1", { linkage: "shipped" }), edge("po:p1", "so:SO-1", { kind: "value", linkage: "reserved" })],
+    };
+    const m = buildMobileMapModel(shipped, undefined);
+    expect(m.pairings.map((p) => [p.identity, p.soDocNo, p.via])).toEqual([
+      ["shipped", "SO-1", "DO-1"], ["reserved", "SO-1", null], ["provenance", "SO-1", null],
+    ]);
+    expect(m.sales[1].find((c) => c.label === "DO-1")!.fromLabels).toEqual([]);
   });
 
   it("marks anchor / cancelled and the partial transfer flag", () => {
@@ -140,7 +162,7 @@ describe("buildMobileMapModel — the floating overlay (one-engine symmetry)", (
   it("floats EXACTLY the source:'mrp' assignments — linked/delivered never float", () => {
     const m = buildMobileMapModel(flow, cov);
     expect(m.pairings).toEqual([
-      { soDocNo: "SO-7", poLabel: "PO-1", identity: "floating", soNav: { kind: "so", docNo: "SO-7" } },
+      { soDocNo: "SO-7", poLabel: "PO-1", identity: "floating", soNav: { kind: "so", docNo: "SO-7" }, via: null },
     ]);
   });
 

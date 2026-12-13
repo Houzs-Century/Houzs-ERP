@@ -26,7 +26,7 @@ import { monthEnd, monthStart } from '../../lib/dateRangePresets';
 import { useProductProfit, type ProductCategory, type ProductProfitRow } from '../../vendor/scm/lib/product-profit-queries';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import {
-  CATEGORY_LABEL, CATEGORY_ORDER, compact, donutOf, rankingOf, freeBedframesText, giftsLabel, gpOf, gpPctOf, productProfitSheet, profitNotes,
+  CATEGORY_LABEL, CATEGORY_ORDER, compact, countsLabel, donutOf, rankingOf, freeBedframesText, gpOf, gpPctOf, ownSalesOf, productProfitSheet, profitNotes,
   profitPeriod, showsFreeBedframes, totalsOf, unitsText, viewLabel, viewRows, waterfallOf, type ProfitView, type SortKey,
 } from './product-profit-view';
 import { ProfitWaterfall, RankingChart, ShareDonut, chartsPng } from './ProductProfitCharts';
@@ -55,10 +55,11 @@ export const ProductProfitTab = () => {
   const partMonths = r.usable && (r.from !== from || r.to !== to);
   const [cats, setCats] = useState<Set<ProductCategory>>(new Set());
   const [gifts, setGifts] = useState(true);
+  const [transport, setTransport] = useState(false);
   const [sort, setSort] = useState<SortKey>('gp');
   const q = useProductProfit({ from: from.slice(0, 7), to: to.slice(0, 7) });
   const d = q.data;
-  const v: ProfitView = useMemo(() => ({ cats, gifts, sort }), [cats, gifts, sort]);
+  const v: ProfitView = useMemo(() => ({ cats, gifts, transport, sort }), [cats, gifts, transport, sort]);
   const rows = useMemo(() => (d ? viewRows(d, v) : []), [d, v]);
   const ranked = useMemo<Ranked[]>(() => rows.map((x, i) => ({ ...x, rank: i + 1, gp: gpOf(x, gifts) })), [rows, gifts]);
   const totals = useMemo(() => totalsOf(rows, gifts), [rows, gifts]);
@@ -76,11 +77,11 @@ export const ProductProfitTab = () => {
   const shownFrom = d?.from ?? from;
   const shownTo = d?.to ?? to;
   const monthText = profitPeriod(shownFrom, shownTo);
-  useReportSubtitle(`${monthText}${partMonths ? ' · whole months' : ''} · by SO date · ${viewLabel(v)} · ${giftsLabel(gifts)}`);
+  useReportSubtitle(`${monthText}${partMonths ? ' · whole months' : ''} · by SO date · ${viewLabel(v)} · ${countsLabel(v)}`);
   const fileBase = shownFrom.slice(0, 7) === shownTo.slice(0, 7)
     ? `product-profit-${shownFrom.slice(0, 7)}`
     : `product-profit-${shownFrom.slice(0, 7)}-${shownTo.slice(0, 7)}`;
-  const pngTitle = `Product profit · ${monthText} · ${viewLabel(v)} · ${giftsLabel(gifts)} · ${ranking.title.toLowerCase()}`;
+  const pngTitle = `Product profit · ${monthText} · ${viewLabel(v)} · ${countsLabel(v)} · ${ranking.title.toLowerCase()}`;
   const donutNote = donut.losers.count > 0
     ? `${donut.losers.count} ${donut.byCategory ? (donut.losers.count === 1 ? 'category' : 'categories') : (donut.losers.count === 1 ? 'model' : 'models')} lost money (${compact(donut.losers.sen)}) — not in the donut`
     : undefined;
@@ -90,6 +91,10 @@ export const ProductProfitTab = () => {
     { key: 'gp', label: 'Gross profit', value: fmtSenPlain(totals.gpSen), tone: totals.gpSen < 0 ? 'late' : 'good', sub: `after product cost${gifts ? ' and gifts' : ''}` },
     { key: 'margin', label: 'Margin', value: pctText(totals.gpPct), sub: 'gross profit, % of sales' },
     { key: 'gifts', label: gifts ? 'Gifts' : 'Gifts (not counted)', value: fmtSenPlain(totals.giftSen), sub: gifts ? 'shared among the paid products' : 'left out of gross profit' },
+    {
+      key: 'transport', label: transport ? 'Transport charges' : 'Transport charges (not counted)', value: fmtSenPlain(totals.transportSen),
+      sub: transport ? 'in sales; delivery cost not taken off' : 'left out of sales',
+    },
     ...(showsFreeBedframes(v) ? [{
       key: 'free', label: 'Free bedframes',
       value: `${d.freeBedframes.pieces} ${d.freeBedframes.pieces === 1 ? 'pc' : 'pcs'}`, sub: fmtSenPlain(d.freeBedframes.sen),
@@ -111,14 +116,19 @@ export const ProductProfitTab = () => {
     { key: 'category', label: 'Category', getValue: (x) => CATEGORY_LABEL[x.category], render: (x) => CATEGORY_LABEL[x.category] },
     { key: 'units', label: 'Sold', align: 'right', getValue: (x) => x.units, exportValue: (x) => unitsText(x), render: (x) => unitsText(x) },
     {
-      key: 'avg_price', label: 'Avg price', align: 'right', getValue: (x) => (x.units > 0 ? x.salesSen / x.units / 100 : null),
-      exportValue: (x) => (x.units > 0 ? Math.round(x.salesSen / x.units) / 100 : null), exportFormat: 'money',
-      render: (x) => (x.units > 0 ? fmtSenPlain(Math.round(x.salesSen / x.units)) : '—'),
+      key: 'avg_price', label: 'Avg price', align: 'right', getValue: (x) => (x.units > 0 ? ownSalesOf(x, transport) / x.units / 100 : null),
+      exportValue: (x) => (x.units > 0 ? Math.round(ownSalesOf(x, transport) / x.units) / 100 : null), exportFormat: 'money',
+      render: (x) => (x.units > 0 ? fmtSenPlain(Math.round(ownSalesOf(x, transport) / x.units)) : '—'),
     },
     {
       key: 'sales_amount', label: 'Sales', align: 'right', getValue: (x) => x.salesSen / 100, exportValue: (x) => x.salesSen / 100, exportFormat: 'money',
       render: (x) => money(x.salesSen), total: () => <span className={s.strong}>{money(totals.salesSen)}</span>,
     },
+    ...(transport ? [{
+      key: 'transport_amount', label: 'Transport', align: 'right' as const, description: 'Its share of the transport charges on the orders that bought it, in Sales',
+      getValue: (x: Ranked) => x.transportSen / 100, exportValue: (x: Ranked) => x.transportSen / 100, exportFormat: 'money' as const,
+      render: (x: Ranked) => money(x.transportSen), total: () => <span className={s.strong}>{money(totals.transportSen)}</span>,
+    }] : []),
     {
       key: 'cost_amount', label: 'Product cost', align: 'right', getValue: (x) => x.costSen / 100, exportValue: (x) => x.costSen / 100, exportFormat: 'money',
       render: (x) => money(x.costSen), total: () => <span className={s.strong}>{money(totals.costSen)}</span>,
@@ -185,6 +195,7 @@ export const ProductProfitTab = () => {
         </ReportTool>
         <ReportTool label="Rank by"><Segmented options={SORTS} value={sort} onChange={setSort} label="Rank by" /></ReportTool>
         <ReportSwitch on={gifts} onChange={setGifts}>Include gifts</ReportSwitch>
+        <ReportSwitch on={transport} onChange={setTransport}>Include transport charges</ReportSwitch>
       </ReportToolbar>
       {!r.usable && <ReportMessage>Pick dates.</ReportMessage>}
 
@@ -214,7 +225,7 @@ export const ProductProfitTab = () => {
                   </section>
                   <section className={s.card}>
                     <h3 className={s.cardTitle}>From sales to gross profit</h3>
-                    <ProfitWaterfall ref={fallRef} steps={waterfallOf(totals, gifts)} />
+                    <ProfitWaterfall ref={fallRef} steps={waterfallOf(totals, v)} />
                   </section>
                 </div>
               </div>

@@ -398,8 +398,8 @@ lorries.get('/:id/track', async (c) => {
   const date = c.req.query('date') ?? new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
   const day = ISO_DATE.test(date) ? myDayWindow(date) : null;
   if (!day) return c.json({ error: 'invalid_date', reason: 'date must be YYYY-MM-DD' }, 400);
-  const { data, error } = await paginateAll<Fix & { device_id: string | null; speed_kmh: number | null; street: string | null }>((f, t) => c.get('supabase').from('lorry_positions')
-    .select('device_id, lat, lng, recorded_at, speed_kmh, street')
+  const { data, error } = await paginateAll<Fix & { device_id: string | null; speed_kmh: number | null; street: string | null; ignition: boolean | null }>((f, t) => c.get('supabase').from('lorry_positions')
+    .select('device_id, lat, lng, recorded_at, speed_kmh, street, ignition')
     .eq('lorry_id', c.req.param('id'))
     .gte('recorded_at', day.from).lt('recorded_at', day.to)
     .order('recorded_at').order('id')

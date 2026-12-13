@@ -8,6 +8,8 @@ import { Button } from '@2990s/design-system';
 import { Button as DrawerButton } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { ResizableDetailDrawer } from '../../components/ResizableDetailDrawer';
+import { ConsignmentSoAction } from '../../vendor/scm/components/ConsignmentSoAction';
+import { consignmentSoMenuItems, linkedSoPath, soFromConsignmentPath } from '../../lib/consignmentToSo';
 import { statusFor as doStatusFor } from './do-list-status';
 import { cn } from '../../lib/utils';
 import { DataGridCompat, type GridColumn } from '../../components/DataGridCompat';
@@ -21,6 +23,8 @@ import {
 import { SearchProgress } from '../../components/SearchProgress';
 import { ListPager } from '../../components/ListPager';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { serverConditionCols } from '../../components/dataTableConditionFilters';
+import { useServerColumnFunnels } from '../../hooks/useServerColumnFunnels';
 import { useDebouncedSearchTerm, useSearchResultTransition } from '../../hooks/useServerSearch';
 import { useStaff } from '../../vendor/scm/lib/admin-queries';
 import { useAuth } from '../../auth/AuthContext';
@@ -29,13 +33,17 @@ import styles from './MfgSalesOrdersList.module.css';
 import soDetailStyles from './SalesOrderDetail.module.css';
 import { cancelledDocNoClass, cancelledRowClass } from '../../lib/scm';
 import { PageHeader } from '../../components/Layout';
+import { OnLoanCard } from '../../vendor/scm/components/OnLoanCard';
+import { onLoanByNote, useOnLoan } from '../../vendor/scm/lib/on-loan-queries';
 import { StatCard } from '../../components/StatCard';
 import { FilterPills } from '../../components/FilterPills';
+import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
 type CnRow = {
   id: string;
   do_number: string;
   consignment_so_doc_no?: string | null;
+  linked_so_doc_nos?: string[] | null;
   do_date: string;
   expected_delivery_at: string | null;
   customer_delivery_date: string | null;
@@ -298,6 +306,8 @@ function ConsignmentNoteDrawer({
   onCreateReturn,
   onCancel,
   onReopen,
+  onTransferToSo,
+  onOpenSo,
 }: {
   row: CnRow | null;
   canFinance: boolean;
@@ -308,6 +318,8 @@ function ConsignmentNoteDrawer({
   onCreateReturn: () => void;
   onCancel: () => void;
   onReopen: () => void;
+  onTransferToSo: () => void;
+  onOpenSo: (soDocNo: string) => void;
 }) {
   const detailQ = useConsignmentNoteDetail(row?.id ?? null);
   const items = (detailQ.data?.items as CnItem[] | undefined) ?? [];
@@ -447,6 +459,9 @@ function ConsignmentNoteDrawer({
             </div>
           </div>
 
+          <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-5 py-2">
+            <ConsignmentSoAction kind="cn" docKey={row.id} status={row.status} onTransfer={onTransferToSo} onOpenSo={onOpenSo} />
+          </div>
           <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-5 py-3">
             <DrawerButton variant="ghost" icon={<Edit3 size={14} />} onClick={onEdit}>Edit</DrawerButton>
             {!isCancelled && (
@@ -520,12 +535,14 @@ export const ConsignmentNotes = () => {
   const { requestTerm: debouncedSearch } = useDebouncedSearchTerm(search);
 
   useEffect(() => { setPage(0); }, [statusChip, debouncedSearch]);
+  const { serverFunnels, onColFiltersChange } = useServerColumnFunnels((cf) => ({ cols: serverConditionCols(cf, []) }), () => setPage(0));
 
   const { data, isLoading, isFetching, isPlaceholderData, error } = useConsignmentNotesPaged({
     page,
     pageSize: pageSize,
     status: statusChip === 'all' ? undefined : statusChip,
     q: debouncedSearch.trim() || undefined,
+    cols: serverFunnels.cols,
   });
   const searchTransition = useSearchResultTransition({
     inputTerm: search,
@@ -541,6 +558,7 @@ export const ConsignmentNotes = () => {
     fetchRows: () => fetchConsignmentNotesExportRows<CnRow>({
       status: statusChip === 'all' ? undefined : statusChip,
       q: debouncedSearch.trim() || undefined,
+      cols: serverFunnels.cols,
     }),
     linesOf: () => [],
     sheetName: 'Consignment Notes',
@@ -579,7 +597,9 @@ export const ConsignmentNotes = () => {
     for (const s of (staffQ.data ?? [])) if (s.id) m.set(s.id, s.name ?? s.staffCode ?? s.id);
     return m;
   }, [staffQ.data]);
-  const COLUMNS = useMemo(() => buildColumns(staffById, canFinance), [staffById, canFinance]);
+  const onLoanQ = useOnLoan(null);
+  const onLoan = useMemo(() => onLoanByNote(onLoanQ.data?.rows ?? []), [onLoanQ.data]);
+  const COLUMNS = useMemo(() => buildColumns(staffById, canFinance, onLoan), [staffById, canFinance, onLoan]);
 
   const updateStatus = useUpdateConsignmentNoteStatus();
 
@@ -613,6 +633,7 @@ export const ConsignmentNotes = () => {
       });
   };
 
+  const openSo = (no: string) => navigate(linkedSoPath(no));
   const createReturn = (row: CnRow) =>
     navigate(`/scm/consignment-returns/new?fromConsignmentNote=${encodeURIComponent(row.id)}`);
 
@@ -639,6 +660,8 @@ export const ConsignmentNotes = () => {
           {error instanceof Error ? error.message : 'Something went wrong.'}
         </div>
       )}
+
+      <OnLoanCard noteId={null} />
 
       {/* SO StatCard family (owner 2026-07-26). Cost / Margin cards stay CUT
           for a non-finance viewer (off, not hidden — no card, no RM 0.00);
@@ -696,6 +719,7 @@ export const ConsignmentNotes = () => {
         storageKey={STORAGE_KEY}
         exportName="Consignment Notes"
         exportLines={exportLines}
+        onColFiltersChange={onColFiltersChange}
         searchPlaceholder="Search note no, customer, reference…"
         rowKey={(r) => r.id}
         getRowClassName={(r) => cancelledRowClass(r.status)}
@@ -724,6 +748,7 @@ export const ConsignmentNotes = () => {
           const items: Array<{ label?: string; onClick?: () => void; danger?: boolean; divider?: true }> = [
             { label: 'Edit', onClick: () => openDetail(row, true) },
             { label: 'View', onClick: () => openDetail(row) },
+            ...consignmentSoMenuItems(row, () => navigate(soFromConsignmentPath('cn', row.id)), openSo),
             { divider: true as const },
           ];
           if (status !== 'CANCELLED') {
@@ -755,12 +780,14 @@ export const ConsignmentNotes = () => {
         onCreateReturn={() => selected && createReturn(selected)}
         onCancel={() => selected && void doCancel(selected)}
         onReopen={() => selected && void doReopen(selected)}
+        onTransferToSo={() => selected && navigate(soFromConsignmentPath('cn', selected.id))}
+        onOpenSo={openSo}
       />
     </div>
   );
 };
 
-const buildColumns = (staffById: Map<string, string>, canFinance: boolean): GridColumn<CnRow>[] => [
+const buildColumns = (staffById: Map<string, string>, canFinance: boolean, onLoan: ReadonlyMap<string, number>): GridColumn<CnRow>[] => [
   {
     key: 'do_number', label: 'Note No.', width: 150, sortable: true,
     accessor: (r) => (
@@ -859,6 +886,13 @@ const buildColumns = (staffById: Map<string, string>, canFinance: boolean): Grid
     sortFn: (a, b) => (a.status ?? '').localeCompare(b.status ?? ''),
   },
   {
+    key: 'on_loan_qty', label: 'On loan', width: 90, sortable: true, align: 'right', groupable: false,
+    accessor: (r) => onLoan.get(r.id) ?? 0,
+    searchValue: (r) => String(onLoan.get(r.id) ?? 0),
+    exportValue: (r) => onLoan.get(r.id) ?? 0,
+    sortFn: (a, b) => (onLoan.get(a.id) ?? 0) - (onLoan.get(b.id) ?? 0),
+  },
+  {
     key: 'debtor_code', label: 'Customer Code', width: 120, sortable: true, defaultHidden: true,
     accessor: (r) => r.debtor_code ?? '',
     searchValue: (r) => r.debtor_code ?? '',
@@ -885,8 +919,8 @@ const buildColumns = (staffById: Map<string, string>, canFinance: boolean): Grid
   },
   {
     key: 'customer_state', label: 'State', width: 130, sortable: true, groupable: true, defaultHidden: true,
-    accessor: (r) => r.customer_state ?? '',
-    searchValue: (r) => r.customer_state ?? '',
+    accessor: (r) => myStateLabel(r.customer_state),
+    searchValue: (r) => myStateLabel(r.customer_state),
   },
   {
     key: 'city', label: 'City', width: 130, sortable: true, groupable: true, defaultHidden: true,

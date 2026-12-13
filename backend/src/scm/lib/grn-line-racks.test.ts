@@ -63,9 +63,9 @@ describe('planGrnPlacements', () => {
     const lines = [line(), line({ id: 'I2', item_code: 'MAT', rack_id: 'R9', qty_accepted: 3 }), line({ id: 'I3', qty_accepted: 0, rack_id: 'R9' })];
     const rows = [{ grn_item_id: 'I1', rack_id: 'R1', qty: 6 }, { grn_item_id: 'I1', rack_id: 'R2', qty: 4 }];
     expect(planGrnPlacements(lines as never, rows)).toEqual([
-      { rack_id: 'R1', item_code: 'BED-Q', material_name: 'Queen bedframe', qty: 6 },
-      { rack_id: 'R2', item_code: 'BED-Q', material_name: 'Queen bedframe', qty: 4 },
-      { rack_id: 'R9', item_code: 'MAT', material_name: 'Queen bedframe', qty: 3 },
+      { rack_id: 'R1', item_code: 'BED-Q', variant_key: '', material_name: 'Queen bedframe', qty: 6 },
+      { rack_id: 'R2', item_code: 'BED-Q', variant_key: '', material_name: 'Queen bedframe', qty: 4 },
+      { rack_id: 'R9', item_code: 'MAT', variant_key: '', material_name: 'Queen bedframe', qty: 3 },
     ]);
   });
 

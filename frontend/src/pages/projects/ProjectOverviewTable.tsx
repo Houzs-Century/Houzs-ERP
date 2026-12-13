@@ -14,7 +14,7 @@
 import { DataTable, type Column } from "../../components/DataTable";
 import { fmtDateOrDash, fmtDayMonth, isoForExport } from "../../../../shared/src/vendor/shared/format";
 import { fmtSenPlain } from "../../../../shared/src/vendor/shared/format";
-import { figuresOf, forecastKindOf, pctOf, type OvProject } from "./projectOverviewModel";
+import { figuresOf, forecastKindOf, pctOf, projectCount, type OvProject } from "./projectOverviewModel";
 import { projectLines } from "./projectOverviewView";
 
 export type OverviewRow = { p: OvProject; f: ReturnType<typeof figuresOf> };
@@ -87,7 +87,7 @@ export const PROJECT_COLUMNS: Column<OverviewRow>[] = [
       </span>
     ),
     getValue: (r) => projectLines(r.p).title, sortValue: (r) => projectLines(r.p).title, searchValue: (r) => r.p.name,
-    total: (rows) => <span className="whitespace-nowrap">Total · {rows.length} project{rows.length === 1 ? "" : "s"}</span>,
+    total: (rows) => { const n = projectCount(rows.map((r) => r.p)); return <span className="whitespace-nowrap">Total · {n} project{n === 1 ? "" : "s"}</span>; },
   },
   { key: "eventType", label: "Event type", group: "Project", render: (r) => <span className="whitespace-nowrap text-ink-secondary">{r.p.eventType ?? "-"}</span>, getValue: (r) => r.p.eventType ?? "" },
   { key: "venue", label: "Venue", group: "Project", render: (r) => <span className="whitespace-nowrap">{r.p.venue ?? "-"}</span>, getValue: (r) => r.p.venue ?? "" },
@@ -133,7 +133,7 @@ export function ProjectOverviewTable({ rows, loading, onOpen }: { rows: Overview
       loading={loading}
       error={null}
       emptyLabel="No projects in this period."
-      getRowKey={(r) => r.p.id}
+      getRowKey={(r) => `${r.p.id}:${r.p.month ?? ""}`}
       onRowClick={(r) => onOpen(r.p.id)}
       defaultSort={(a, b) => (b.p.startDate ?? "").localeCompare(a.p.startDate ?? "")}
       /* More page sits below it (Venue rent, the stuck and gaps lists), which shrank the box to 240px:

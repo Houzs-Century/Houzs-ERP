@@ -5,6 +5,7 @@ import { useUpdateTrip } from '../lib/trips-queries';
 import { buildVariantSummary, fmtSen, fmtDate, fmtDateOrDash, fmtDateTime } from '@2990s/shared';
 import { formatPhone } from '@2990s/shared/phone';
 import { DataGridCompat, type GridColumn, type GridContextMenuItem } from '../../../components/DataGridCompat';
+import type { DataTableViewHandle } from '../../../components/dataTableTypes';
 import { useConfirm } from './ConfirmDialog';
 import { useNotify } from './NotifyDialog';
 import { crewSaveFailed } from '../lib/crew-save-error';
@@ -29,10 +30,12 @@ import {
   dateArrangementOf,
   DATE_ARRANGEMENT_LABEL,
   ARRANGEMENT_STAGE_LABEL,
+  methodNotSet,
   type DeliveryState,
   type PlanningOrder,
 } from '../lib/delivery-planning-queries';
 import { compareByDeliverySlot, deliveryMonthKey, deliveryMonthLabel } from '../lib/delivery-date-group';
+import { assrSeqOf } from '../lib/delivery-job';
 import type { LayoutSeed } from '../../../lib/tableLayouts';
 import { type DriverRow } from '../lib/drivers-queries';
 import { type LorryRow } from '../lib/lorries-queries';
@@ -48,6 +51,16 @@ import { useLocalities, postcodeIndex, postcodeLabel } from "../lib/localities-q
 import { crewComboOptions, crewComboValue, latestDoId, KEEP_CURRENT } from "../lib/dispatch-cell";
 import { useDeliveryRowMarks, rowMarkTint, useBulkSetRowMark, useBulkClearRowMark, ROW_MARK_PALETTE } from "../lib/delivery-row-mark";
 import { useAmendReasonOptions } from "../lib/delivery-amend-reasons-queries";
+import { myStateLabel } from '../lib/canonical-state';
+import { messageStatusTargetOf } from '../lib/bulk-message-status';
+import { confirmCrewChangeOnRoad, crewPasteChecks } from '../lib/crew-history-queries';
+
+/** Before a crew cell saves: refuse in an approved pay month, ask when the driver has already set off today. */
+function useCrewOnRoadGuard(): (order: PlanningOrder) => Promise<boolean> {
+  const ask = useConfirm();
+  const tell = useNotify();
+  return useCallback((order: PlanningOrder) => confirmCrewChangeOnRoad(order, ask, tell), [ask, tell]);
+}
 
 const SUBSTATUS_TONE: Record<string, string> = {
   'Pending Pickup': '#767b6e',
@@ -119,10 +132,10 @@ export const rowIdOf = (o: PlanningOrder): string =>
   isDp(o)
     ? `dp:${o.so_doc_no}`
     : isAssr(o)
-      ? `assr:${o.assr_id ?? o.ref ?? ''}:${o.job_kind ?? ''}`
+      ? `assr:${o.assr_id ?? o.ref ?? ''}:${o.job_kind ?? ''}${assrSeqOf(o.so_doc_no) > 1 ? `:${assrSeqOf(o.so_doc_no)}` : ''}`
       : `so:${o.so_doc_no}`;
 
-function TypeChip({ order }: { order: PlanningOrder }) {
+export function TypeChip({ order }: { order: PlanningOrder }) {
   let label = 'SO delivery';
   let tone = '#767b6e';
   let bg = 'rgba(34, 31, 32, 0.06)';
@@ -135,7 +148,8 @@ function TypeChip({ order }: { order: PlanningOrder }) {
     tone = '#1f5e73';
     bg = 'rgba(31, 94, 115, 0.12)';
   } else if (isAssr(order)) {
-    label = assrJobKindLabel(order.job_kind);
+    const seq = assrSeqOf(order.so_doc_no);
+    label = assrJobKindLabel(order.job_kind) + (seq > 1 ? ` #${seq}` : '');
     if (order.job_kind === 'customer_pickup') {
       tone = '#0c3f39';
       bg = 'rgba(232, 107, 58, 0.12)';
@@ -147,7 +161,7 @@ function TypeChip({ order }: { order: PlanningOrder }) {
       bg = 'rgba(47, 93, 79, 0.12)';
     }
   }
-  return (
+  const chip = (
     <span style={{
       display: 'inline-flex', alignItems: 'center',
       padding: '1px 8px', borderRadius: 999,
@@ -157,6 +171,24 @@ function TypeChip({ order }: { order: PlanningOrder }) {
       textTransform: 'uppercase', lineHeight: 1.4, whiteSpace: 'nowrap',
     }}>
       {label}
+    </span>
+  );
+  if (!methodNotSet(order)) return chip;
+  // A delivery leg whose method is still unchosen gets a warning marker, so staff
+  // pick own vs supplier before it is scheduled (owner 2026-12-09).
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      {chip}
+      <span style={{
+        display: 'inline-flex', alignItems: 'center',
+        padding: '1px 8px', borderRadius: 999,
+        background: 'rgba(180, 120, 20, 0.14)', color: '#8a5a00',
+        fontFamily: 'var(--font-button)', fontSize: 'var(--fs-10)',
+        fontWeight: 700, letterSpacing: '0.06em',
+        textTransform: 'uppercase', lineHeight: 1.4, whiteSpace: 'nowrap',
+      }}>
+        Method not set
+      </span>
     </span>
   );
 }
@@ -232,9 +264,8 @@ function MessageStatusEditCell({ order, onUpdateFields }: { order: PlanningOrder
      assr_cases.delivery_message_status (owner 2026-10-29 — the non-SO job types
      adjust it too, so the ASSR row is an editable select, not a read-only chip).
      A service case's row shows the newest of send / customer tap / this pick. */
-  const target = isDp(order) ? { type: 'dp' as const, id: dpIdOf(order) }
-    : isAssr(order) ? { type: 'assr' as const, id: String(order.assr_id ?? ''), jobKind: order.job_kind ?? undefined }
-    : { type: 'so' as const, id: order.so_doc_no };
+  const target = messageStatusTargetOf(order);
+  if (!target) return <NotApplicable />;
   const chip = messageStatusChip(order.delivery_message_status);
   const chipStyle = chip ? { backgroundColor: chip.bg, color: chip.fg } : undefined;
   return (
@@ -284,7 +315,7 @@ function DeliveryDateEditCell({ order, onSchedule }: { order: PlanningOrder; onS
      A DP (manual job) row writes scm.dp_orders.requested_date (and moves its
      trip's date when it rides one) — owner 2026-10-29. */
   const commit = (value: string | null) => (isAssr(order)
-    ? onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), scheduleDate: value, jobKind: order.job_kind })
+    ? onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), scheduleDate: value, jobKind: order.job_kind, assrSeq: assrSeqOf(order.so_doc_no) })
     : isDp(order)
       ? onSchedule({ type: 'dp', id: dpIdOf(order), scheduleDate: value })
       : onSchedule({ type: 'so', id: order.so_doc_no, scheduleDate: value }));
@@ -321,7 +352,7 @@ function AmendReasonEditCell({ order, onUpdateFields, options }: { order: Planni
   const { fields } = useContext(BoardPendingContext);
   if (isDp(order) || isProject(order)) return <NotApplicable />;
   const target = isAssr(order)
-    ? { type: 'assr' as const, id: String(order.assr_id ?? ''), jobKind: order.job_kind ?? undefined }
+    ? { type: 'assr' as const, id: String(order.assr_id ?? ''), jobKind: order.job_kind ?? undefined, assrSeq: assrSeqOf(order.so_doc_no) }
     : { type: 'so' as const, id: order.so_doc_no };
   const current = order.amend_reason ?? '';
   return (
@@ -406,6 +437,7 @@ function DriverPickCell({ order, drivers, onSchedule, writeSeat }: {
   const chosen = useMemo(() => crewComboValue(items, currentName), [items, currentName]);
   const [val, setVal] = useState(chosen);
   const { crew: pending } = useContext(BoardPendingContext);
+  const guard = useCrewOnRoadGuard();
   useEffect(() => { setVal(chosen); }, [chosen]);
   // A DP job writes its RUN's crew via useDpCrew (writeSeat below), which puts a
   // trip-less job on a run first — so the cell is editable with or without a trip
@@ -424,14 +456,18 @@ function DriverPickCell({ order, drivers, onSchedule, writeSeat }: {
         disabled={pending}
         onChange={(picked) => {
           if (picked === KEEP_CURRENT) return;
+          setVal(picked);
+          void guard(order).then((go) => {
+          if (!go) { setVal(chosen); return; }
           const driverId = picked || null;
           if (assrLeg) {
             setVal(picked);
             const driverNameOptimistic = driverId ? (drivers.find((d) => d.id === driverId)?.name ?? null) : null;
-            onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, driverId, driverNameOptimistic });
+            onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, assrSeq: assrSeqOf(order.so_doc_no), driverId, driverNameOptimistic });
             return;
           }
           setVal(writeSeat(order, { driver1Id: driverId }, () => setVal(chosen), null) ? picked : chosen);
+          });
         }}
       />
     </span>
@@ -447,6 +483,7 @@ function LorryPickCell({ order, lorries, onSchedule, writeSeat }: {
   const chosen = useMemo(() => crewComboValue(items, currentPlate), [items, currentPlate]);
   const [val, setVal] = useState(chosen);
   const { crew: pending } = useContext(BoardPendingContext);
+  const guard = useCrewOnRoadGuard();
   useEffect(() => { setVal(chosen); }, [chosen]);
   // A DP job's lorry is set on its RUN via useDpCrew (writeSeat below): picking a
   // lorry puts a trip-less job on a run and mints its DP number, so the cell is
@@ -463,14 +500,18 @@ function LorryPickCell({ order, lorries, onSchedule, writeSeat }: {
         disabled={pending}
         onChange={(picked) => {
           if (picked === KEEP_CURRENT) return;
+          setVal(picked);
+          void guard(order).then((go) => {
+          if (!go) { setVal(chosen); return; }
           const lorryId = picked || null;
           if (assrLeg) {
             setVal(picked);
             const lorryPlateOptimistic = lorryId ? (lorries.find((l) => l.id === lorryId)?.plate ?? null) : null;
-            onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, lorryId, lorryPlateOptimistic });
+            onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, assrSeq: assrSeqOf(order.so_doc_no), lorryId, lorryPlateOptimistic });
             return;
           }
           setVal(writeSeat(order, { lorryId }, () => setVal(chosen), null) ? picked : chosen);
+          });
         }}
       />
     </span>
@@ -491,6 +532,7 @@ function HelperPickCell({ order, helpers, onSchedule, writeSeat, slot }: {
   const chosen = useMemo(() => crewComboValue(items, currentName), [items, currentName]);
   const [val, setVal] = useState(chosen);
   const { crew: pending } = useContext(BoardPendingContext);
+  const guard = useCrewOnRoadGuard();
   useEffect(() => { setVal(chosen); }, [chosen]);
   // Project rows are a read-only PMS mirror — show the helper the project crewed
   // (owner 2026-10-21), like the Driver / Lorry cells.
@@ -507,17 +549,21 @@ function HelperPickCell({ order, helpers, onSchedule, writeSeat, slot }: {
         disabled={pending}
         onChange={(picked) => {
           if (picked === KEEP_CURRENT) return;
+          setVal(picked);
+          void guard(order).then((go) => {
+          if (!go) { setVal(chosen); return; }
           const helperId = picked || null;
           if (assrLeg) {
             setVal(picked);
             onSchedule({
-              type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind,
+              type: 'assr', id: String(order.assr_id ?? ''), jobKind: order.job_kind, assrSeq: assrSeqOf(order.so_doc_no),
               ...(slot === 1 ? { helper1Id: helperId } : { helper2Id: helperId }),
             });
             return;
           }
           const seat = slot === 1 ? { helper1Id: helperId } : { helper2Id: helperId };
           setVal(writeSeat(order, seat, () => setVal(chosen), null) ? picked : chosen);
+          });
         }}
       />
     </span>
@@ -702,6 +748,8 @@ export type DeliveryPlanningBoardProps = {
   emptyMessage?: string;
   layoutPresets?: LayoutSeed[];
   onApplyLayoutPreset?: (presetId: string) => void;
+  viewBridge?: (handle: DataTableViewHandle) => void;
+  viewsBar?: ReactNode;
   initialRowLimit?: number;
   /* Drag-to-reorder the board rows (owner 2026-09-26): called with the new order
      of the displayed rows. Passed only by the main Delivery Planning page, whose
@@ -756,6 +804,8 @@ export function DeliveryPlanningBoard({
   defaultSort,
   layoutPresets,
   onApplyLayoutPreset,
+  viewBridge,
+  viewsBar,
   initialRowLimit,
   onRowReorder,
   resetFilters,
@@ -828,12 +878,20 @@ export function DeliveryPlanningBoard({
   };
   const pasteCrew = async () => {
     if (!copiedCrew) return;
-    const targets = orders.filter((o) => selectedKeys.has(rowIdOf(o)) && rowIdOf(o) !== copiedCrew.fromKey && !isProject(o));
+    const ticked = orders.filter((o) => selectedKeys.has(rowIdOf(o)) && rowIdOf(o) !== copiedCrew.fromKey && !isProject(o));
+    if (ticked.length === 0) return;
+    const { settled, onRoad } = await crewPasteChecks(ticked);
+    const targets = ticked.filter((o) => !settled.includes(o));
+    if (settled.length) {
+      void notify({ title: 'Some rows are locked', body: `Payroll for their month is approved, so their crew stays as it is: ${settled.map((o) => o.ref ?? o.so_doc_no).join(', ')}. If any needs to change, please contact the Finance team.`, tone: 'error' });
+    }
     if (targets.length === 0) return;
     const ok = await askConfirm({
       title: `Paste crew onto ${targets.length} row${targets.length === 1 ? '' : 's'}?`,
-      body: `${copiedCrew.label || 'The copied crew'} replaces the lorry, driver and helper on the ticked rows.`,
-      confirmLabel: 'Paste crew',
+      body: `${copiedCrew.label || 'The copied crew'} replaces the lorry, driver and helper on the ticked rows.`
+        + (onRoad.length ? ` The driver has already set off today on: ${onRoad.map((o) => o.ref ?? o.so_doc_no).join(', ')}.` : ''),
+      confirmLabel: onRoad.length ? 'Paste anyway' : 'Paste crew',
+      danger: onRoad.length > 0,
     });
     if (!ok) return;
     let noDo = 0;
@@ -842,7 +900,7 @@ export function DeliveryPlanningBoard({
       const saved = () => onRowsSaved?.('pasteCrew', [rowIdOf(o)]);
       if (isAssr(o)) {
         scheduleMutate({
-          type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind,
+          type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind, assrSeq: assrSeqOf(o.so_doc_no),
           ...(seats.driver1Id ? { driverId: seats.driver1Id } : {}), ...(seats.lorryId ? { lorryId: seats.lorryId } : {}),
           ...(seats.helper1Id ? { helper1Id: seats.helper1Id } : {}), ...(seats.helper2Id ? { helper2Id: seats.helper2Id } : {}),
         }, { onSuccess: saved });
@@ -932,7 +990,7 @@ export function DeliveryPlanningBoard({
       key: 'row_type', label: 'Job Type', width: 130, groupable: true,
       accessor: (o) => <TypeChip order={o} />,
       searchValue: (o) => (isDp(o) || isProject(o) ? dpLabel(o)
-        : isAssr(o) ? `${assrJobKindLabel(o.job_kind)} ${o.job_kind === 'customer_pickup' ? 'cust. pickup customer pickup' : o.job_kind === 'delivery' ? 'delivery' : ''}`.trim()
+        : isAssr(o) ? `${assrJobKindLabel(o.job_kind)} ${o.job_kind === 'customer_pickup' ? 'cust. pickup customer pickup' : o.job_kind === 'delivery' ? 'delivery' : ''} ${methodNotSet(o) ? 'method not set' : ''}`.trim()
         : 'SO delivery'),
       groupValue: (o) => (isDp(o) || isProject(o) ? dpLabel(o) : isAssr(o) ? assrJobKindLabel(o.job_kind) : 'SO delivery'),
       exportValue: (o) => (isDp(o) || isProject(o) ? dpLabel(o) : isAssr(o) ? assrJobKindLabel(o.job_kind) : 'SO delivery'),
@@ -1086,11 +1144,11 @@ export function DeliveryPlanningBoard({
     },
     {
       key: 'region', label: 'State', width: 140, sortable: true, groupable: true,
-      accessor: (o) => detail(o.customer_state?.trim() || '—'),
-      searchValue: (o) => o.customer_state ?? '',
-      groupValue: (o) => o.customer_state?.trim() || '(none)',
-      exportValue: (o) => o.customer_state ?? '',
-      sortFn: (a, b) => (a.customer_state ?? '').localeCompare(b.customer_state ?? ''),
+      accessor: (o) => detail(myStateLabel(o.customer_state) || '—'),
+      searchValue: (o) => myStateLabel(o.customer_state),
+      groupValue: (o) => myStateLabel(o.customer_state) || '(none)',
+      exportValue: (o) => myStateLabel(o.customer_state),
+      sortFn: (a, b) => myStateLabel(a.customer_state).localeCompare(myStateLabel(b.customer_state)),
     },
     {
       key: 'warehouse', label: 'Warehouse', width: 150, sortable: true, groupable: true, defaultHidden: true,
@@ -1187,12 +1245,12 @@ export function DeliveryPlanningBoard({
       exportValue: (o) => o.disposal_request ?? '',
     },
     {
-      key: 'dp_remark', label: 'Remarks', width: 200, defaultHidden: true,
+      key: 'dp_remark', label: 'Remarks', width: 200,
       accessor: (o) => (
         <TextEditCell order={o} value={o.dp_remark} placeholder="Remarks…" allowNonSo allowProject={!o.remark_locked}
           onCommit={(v) => updateFieldsMutate(
             isDp(o) ? { type: 'dp', id: dpIdOf(o), dpRemark: v }
-              : isAssr(o) ? { type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind ?? undefined, dpRemark: v }
+              : isAssr(o) ? { type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind ?? undefined, assrSeq: assrSeqOf(o.so_doc_no), dpRemark: v }
               : isProject(o) ? { type: 'project', id: projectIdOf(o), dpRemark: v }
               : { type: 'so', id: o.so_doc_no, dpRemark: v },
             { onError: fieldNotSaved },
@@ -1269,7 +1327,7 @@ export function DeliveryPlanningBoard({
         <TextEditCell order={o} value={o.time_range} placeholder="e.g. 2-4pm" allowNonSo
           onCommit={(v) => updateFieldsMutate(
             isDp(o) ? { type: 'dp', id: dpIdOf(o), timeRange: v }
-              : isAssr(o) ? { type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind ?? undefined, timeRange: v }
+              : isAssr(o) ? { type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind ?? undefined, assrSeq: assrSeqOf(o.so_doc_no), timeRange: v }
               : { type: 'so', id: o.so_doc_no, timeRange: v },
             { onSuccess: (res) => { if (res.no_do_hint) void notifyRef.current({ title: 'Saved (partly)', body: res.no_do_hint }); }, onError: fieldNotSaved },
           )} />
@@ -1497,6 +1555,7 @@ export function DeliveryPlanningBoard({
 
   return (
     <div className="space-y-4">
+      {viewsBar}
       {stateTabs && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border pb-0.5">
           {([{ key: 'ALL' as const, label: 'All' },
@@ -1551,6 +1610,20 @@ export function DeliveryPlanningBoard({
             {' '}&middot; {ARRANGEMENT_STAGE_LABEL.TIME_ARRANGED} {pendingSplit.TIME_ARRANGED})
           </span>
         </div>
+      )}
+
+      {/* Owner 2026-12-08: how many rows still have no delivery date — shown on
+          every tab, not only Pending Schedule, so a service case waiting for a
+          date is never out of sight. Clicking jumps to the Pending Schedule tab. */}
+      {stateTabs && activeState !== 'PENDING_SCHEDULE' && pendingSplit.PENDING_DATE > 0 && (
+        <button
+          type="button"
+          onClick={() => stateTabs.onStateChange('PENDING_SCHEDULE')}
+          className="text-[12px] text-ink-muted hover:text-ink"
+        >
+          <span className="font-semibold text-ink-secondary">{DATE_ARRANGEMENT_LABEL.PENDING_DATE}</span>
+          {' '}{pendingSplit.PENDING_DATE}
+        </button>
       )}
 
       <div className={styles.regionChips}>
@@ -1660,6 +1733,7 @@ export function DeliveryPlanningBoard({
         }}
         layoutPresets={layoutPresets}
         onApplyLayoutPreset={onApplyLayoutPreset}
+        viewBridge={viewBridge}
         initialRowLimit={initialRowLimit}
         onRowReorder={onRowReorder}
         /* Drag over the Total Amount / Balance cells to add them up, like Excel

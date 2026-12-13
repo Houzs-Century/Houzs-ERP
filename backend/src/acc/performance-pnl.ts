@@ -286,7 +286,7 @@ export const operatingExpenseLabel = (o: PerformanceReport['operatingExpense']):
   return `Operating expense — ${ratePct(o.rateBp)} of sales excluding service (${fmtRm2(o.baseSen)}), ${standsFor}${also}`;
 };
 
-const monthWord = (ym: string): string => {
+export const monthWord = (ym: string): string => {
   const m = /^(\d{4})-(\d{2})$/.exec(ym);
   return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1)).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : ym;
 };

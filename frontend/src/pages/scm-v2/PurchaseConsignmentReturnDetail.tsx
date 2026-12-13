@@ -19,10 +19,16 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
+import { DataTable } from '../../components/DataTable';
+import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
+import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn, textColumn } from './consignment-line-columns';
+import { scmListReturnTo } from '../../lib/scmListReturn';
+import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
+import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
+import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import {
-  ArrowLeft, Pencil, Printer, Trash2, Save, Ban, ChevronDown,
+  ArrowLeft, Pencil, Printer, Trash2, Save, Ban, ChevronDown, History,
 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { buildVariantSummary, fmtDateOrDash, fmtSen } from '@2990s/shared';
@@ -182,13 +188,20 @@ export const PurchaseConsignmentReturnDetail = () => {
   };
   const print = usePrintPreview(deliverPrintPdf);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const lineMode: 'view' | 'edit' = isEditing ? 'edit' : 'view';
+  useSetBreadcrumbs([
+    { label: 'PC Returns', to: scmListReturnTo('/scm/purchase-consignment-returns') },
+    { label: pr?.return_number || id || '' },
+  ]);
+
   if (detail.isPending) {
     return <SkeletonDetailPage />;
   }
   if (detail.isError || !pr) {
     return (
       <div className="space-y-4">
-        <Link to="/scm/purchase-consignment-returns" className={styles.backBtn}>
+        <Link to={scmListReturnTo('/scm/purchase-consignment-returns')} className={styles.backBtn}>
           <ArrowLeft {...ICON} />
           <span>Back</span>
         </Link>
@@ -268,7 +281,7 @@ export const PurchaseConsignmentReturnDetail = () => {
 
   return (
     <div className="space-y-4">
-      <PageHeader back
+      <PageHeader back={scmListReturnTo('/scm/purchase-consignment-returns')}
         eyebrow="Procurement"
         title={`${pr.return_number} — ${pr.supplier?.name ?? pr.supplier?.code ?? '—'}`}
         actions={
@@ -278,7 +291,14 @@ export const PurchaseConsignmentReturnDetail = () => {
               <span className={styles.totalRailValue}>{fmtRm(refundTotal)}</span>
             </div>
             <StatusPill docType="pr" status={pr.status} />
-            <RelationshipMapButton type="pcrn" id={pr.id} />
+            <ConsignmentRelationshipMapButton type="pcrn" id={pr.id} docLabel={pr.return_number} />
+            <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
+              <History {...ICON} /><span>History</span>
+            </Button>
+            {historyOpen && (
+              <DocumentHistoryDrawer doc="PC_RETURN" id={String(pr.id)}
+                label={pr.return_number} onClose={() => setHistoryOpen(false)} />
+            )}
             <Button variant="ghost" size="md" onClick={print.openPreview}>
               <Printer {...ICON} /><span>Print PDF</span>
             </Button>
@@ -343,6 +363,24 @@ export const PurchaseConsignmentReturnDetail = () => {
 
         {visibleItems.length === 0 ? (
           <p className={styles.emptyRow}>No items on this return.</p>
+        ) : lineMode === 'view' ? (
+          <DataTable<PrItemRow>
+            tableId={`pct-lines-${pr.id}`}
+            layoutFamily={DATA_TABLE_LAYOUT_FAMILIES.pcReturnLines} persistSort={false} persistFilters={false}
+            rows={visibleItems}
+            loading={false}
+            getRowKey={(it) => it.id}
+            emptyLabel="No line items"
+            columns={[
+              itemColumn<PrItemRow>((it) => ({ code: it.item_code, description: it.description || it.material_name, group: it.item_group, variants: it.variants, remark: it.notes as string | null | undefined })),
+              textColumn<PrItemRow>('group', 'Group', (it) => it.item_group ?? it.material_kind, { width: '110px' }),
+              textColumn<PrItemRow>('warehouse', 'Warehouse', (it) => it.warehouse_code as string | null, { width: '120px' }),
+              remarkColumn<PrItemRow>((it) => it.notes as string | null | undefined),
+              qtyColumn<PrItemRow>('qty', 'Qty', (it) => it.qty_returned),
+              moneyColumn<PrItemRow>('unit', 'Unit', (it) => it.unit_price_sen, (sen) => fmtRm(sen)),
+              moneyColumn<PrItemRow>('total', 'Total', (it) => lineTotalOf(it), (sen) => fmtRm(sen), { strong: true }),
+            ]}
+          />
         ) : (
           <table className={styles.table}>
             <thead>

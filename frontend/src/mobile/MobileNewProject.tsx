@@ -14,8 +14,8 @@ type NotifyFn = (o: { title: string; body?: string; tone?: "info" | "error" }) =
 // ── Create ──
 // New Project on mobile (owner 2026-07-31: "owner and ummu can create").
 // Creation is NOT a general projects.write right — the backend restricts it to
-// BD staff, the Owner position and weisiang (routes/projects.ts canCreateEvent,
-// 403 otherwise) and the shared auth/salesAccess.canCreateEvent mirrors that
+// members ticked "Can open projects" (services/pmsAccess canCreateEvent, owner
+// 2026-12-10; 403 otherwise) and the shared auth/salesAccess.canCreateEvent mirrors that
 // rule, so the button uses the SAME predicate as the desktop page rather than
 // a second hand-rolled list of people.
 //

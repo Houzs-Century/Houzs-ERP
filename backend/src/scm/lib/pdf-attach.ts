@@ -16,8 +16,13 @@
 // Such a file becomes a notice page naming it — visible failure on paper,
 // never a silently missing bill. ASCII-fold on the notice text: pdf-lib's
 // standard Helvetica is WinAnsi-only and throws on CJK.
+//
+// Excel and Word files (office-files.ts) are kept, not printed: after a
+// document's printable files ONE page names them all, so the paper still
+// says they exist without an error page per file.
 
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { isOfficeMime } from './office-files';
 
 export type PdfAttachment = { fileName: string; mime: string; bytes: ArrayBuffer };
 
@@ -53,12 +58,39 @@ async function appendAttachment(out: PDFDocument, f: PdfAttachment): Promise<voi
   }
 }
 
+async function appendKeptFilesPage(out: PDFDocument, names: string[]): Promise<void> {
+  if (names.length === 0) return;
+  const font = await out.embedFont(StandardFonts.Helvetica);
+  const top = A4_H - 64;
+  let page = out.addPage([A4_W, A4_H]);
+  page.drawText('Also attached in the system (Excel and Word files are not printed):', { x: MARGIN, y: top, size: 12, font });
+  let y = top - 24;
+  for (const name of names) {
+    if (y < MARGIN + 40) {
+      page = out.addPage([A4_W, A4_H]);
+      y = top;
+    }
+    page.drawText(ascii(name).slice(0, 95), { x: MARGIN, y, size: 11, font });
+    y -= 16;
+  }
+  page.drawText('Open the document in the system to download them.', { x: MARGIN, y: y - 8, size: 9, font });
+}
+
+async function appendFiles(out: PDFDocument, files: PdfAttachment[]): Promise<void> {
+  const kept: string[] = [];
+  for (const f of files) {
+    if (isOfficeMime(f.mime)) kept.push(f.fileName);
+    else await appendAttachment(out, f);
+  }
+  await appendKeptFilesPage(out, kept);
+}
+
 export async function mergePdfWithAttachments(
   base: ArrayBuffer,
   attachments: PdfAttachment[],
 ): Promise<Uint8Array> {
   const out = await PDFDocument.load(base);
-  for (const f of attachments) await appendAttachment(out, f);
+  await appendFiles(out, attachments);
   return out.save();
 }
 
@@ -74,7 +106,7 @@ export async function assemblePvBatchPdf(
     const src = await PDFDocument.load(part.voucher);
     const pages = await out.copyPages(src, src.getPageIndices());
     for (const p of pages) out.addPage(p);
-    for (const f of part.files) await appendAttachment(out, f);
+    await appendFiles(out, part.files);
   }
   return out.save();
 }

@@ -32,6 +32,8 @@
 //  Customer-payment debit side, by the sales panel's own method model:
 //    cash                 -> CASH role (335-0000)
 //    transfer             -> BANK_DEFAULT role (the transfer lands in the bank)
+//    transfer, Voucher    -> VOUCHER_RECEIVED role (322-0000): a fair organiser's
+//                            voucher, money it pays back later (acc/voucher-payment)
 //    merchant/installment -> the acquirer's transit account (scm.acc_acquirers),
 //                            falling back to the TRANSIT_EDC role when the
 //                            acquirer is unmapped - loudly, never silently
@@ -47,6 +49,7 @@
 // ----------------------------------------------------------------------------
 
 import { accMastersCompanyId } from './masters-company';
+import { isVoucherPayment } from './voucher-payment';
 import type { StockBucket } from '../scm/lib/stock-bucket';
 
 export type AccountRole =
@@ -89,7 +92,10 @@ export type AccountRole =
      books that share of each deposit invoice as cost, Dr DEPOSIT_COST / Cr
      DEPOSIT_COST_ACCRUAL, and the note that takes the deposit back (the final
      invoice's, a refund's, a move's) releases it (acc/deposit-invoices.ts). */
-  | 'DEPOSIT_COST' | 'DEPOSIT_COST_ACCRUAL';
+  | 'DEPOSIT_COST' | 'DEPOSIT_COST_ACCRUAL'
+  /* A voucher a customer paid with, owed back by the fair organiser who issued
+     it (owner 2026-12-04: 主办会还钱) — acc/voucher-payment. */
+  | 'VOUCHER_RECEIVED';
 
 /* Fallback = the accountant's own AutoCount codes (migration 0344; owner
    decision 2026-09-02: 迁到 AutoCount 码). Every company carries these codes,
@@ -136,6 +142,7 @@ export const DEFAULT_ROLE_CODES: Record<AccountRole, string> = {
   AUTOCOUNT_COST_ACCRUAL: '410-0080',
   DEPOSIT_COST: '619-0000',
   DEPOSIT_COST_ACCRUAL: '410-0080',
+  VOUCHER_RECEIVED: '322-0000',
 };
 
 /** The accounts each closing-stock bucket books on (acc/stock-close.ts). */
@@ -565,6 +572,7 @@ export function customerPaymentLines(
   roles: RoleCodes,
   p: {
     method: string;
+    onlineType: string | null;
     docNo: string;
     transitAccountCode?: string | null;
     customerCode?: string | null;
@@ -575,6 +583,7 @@ export function customerPaymentLines(
 ): RuleLine[] {
   const debitAccount =
     p.method === 'cash' ? roles.CASH
+    : isVoucherPayment(p.method, p.onlineType) ? roles.VOUCHER_RECEIVED
     : p.method === 'transfer' ? (p.bankAccountCode || roles.BANK_DEFAULT)
     : (p.transitAccountCode || roles.TRANSIT_EDC);
   return [

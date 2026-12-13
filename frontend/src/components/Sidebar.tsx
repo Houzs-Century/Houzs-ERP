@@ -459,6 +459,7 @@ export const NAV_TABS: NavTab[] = [
           // which schedules onto trips directly. The /scm/auto-schedule and
           // /scm/trips routes still resolve by direct URL (auto-propose optimiser).
           { to: "/scm/fleet-day", label: "Last Mile Delivery", icon: MapPinned, anyPerm: ["*", "scm.access"], anyAccess: ["scm.transportation.last_mile"], hideForSalesRep: true },
+          { to: "/scm/driver-problems", label: "Delivery Problems", icon: AlertTriangle, anyPerm: ["*", "scm.access"], anyAccess: ["scm.sales.delivery"], hideForSalesRep: true },
           { to: "/scm/driver-leave", label: "Crew Leave", icon: CalendarOff, anyPerm: ["*", "scm.access"], anyAccess: ["scm.transportation.crew_leave"], hideForSalesRep: true },
           /* SIX rows become THREE, and each one goes to a real page. Owner
              2026-08-01: "我们需要把 Sidebar 以及它的整个模块——包括 3PL Company 和
@@ -666,6 +667,9 @@ export const NAV_TABS: NavTab[] = [
           // Deposit invoices page (Claude Design, batch 5 step 5) — gated as that row was.
           { to: "/scm/finance/deposit-invoices", label: "Deposit invoices", icon: Receipt, anyPerm: ["*", "scm.access", "scm.payment_voucher.post", "scm.sales_order.write"], anyAccess: ["scm.finance.money_in"] },
           { to: "/scm/finance/rules", label: "To do rules", icon: ListChecks, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
+          // The delivery to invoice switch and the driver's Problem reasons (owner 2026-12-09: 「setup 放在finance 的setup吧」).
+          // Shown to the voucher key, which alone flips the switch; Operation, who keep the reasons, open it from Delivery Problems.
+          { to: "/scm/delivery-to-invoice", label: "Delivery to Invoice", icon: ReceiptText, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"] },
         ],
       },
     ],

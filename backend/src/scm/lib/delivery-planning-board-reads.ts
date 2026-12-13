@@ -16,7 +16,8 @@ import type { Context } from 'hono';
 import { chunkIn, paginateAll } from './paginate-all';
 import { boardDeliverableByDoc } from './board-deliverable';
 import { scopeToAllowedCompanies } from './companyScope';
-import { assrBoardUnionSql } from './assr-board-scope';
+import { assrBoardUnionSql, type AssrBoardUnionRow } from './assr-board-scope';
+import { assrExtraLegsSql, type AssrExtraLegRow } from './assr-extra-legs';
 import { PROJECT_VENUE_COLS, PROJECT_VENUE_JOIN } from './project-venue-join';
 import type { DeliveryOrderExecRow } from '../routes/delivery-planning-fields';
 import type { Env, Variables } from '../env';
@@ -123,31 +124,17 @@ export function kickOffSubBoardReads(
 ) {
   if (skip) {
     const none = Promise.resolve({ err: SUB_BOARD_SKIPPED } as const);
-    return { assrRowsP: none, dpResP: none, projRowsP: none };
+    return { assrRowsP: none, assrExtraP: none, dpResP: none, projRowsP: none };
   }
   const assrRowsP = (async () => {
     try {
-      return { ok: await c.env.DB.prepare(assrBoardUnionSql(c, recentClosedSince)).all<{
-        id: number | null; assr_no: string | null; company_id: number | null; doc_no: string | null; status: string | null; stage: string | null;
-        customer_name: string | null; phone: string | null; location: string | null;
-        customer_pickup_at: string | null; inspection_visit_at: string | null;
-        inspection_by: string | null; do_date: string | null;
-        delivery_by: string | null; pickup_by: string | null; pickup_pic: string | null; actual_pickup_at: string | null;
-        actual_inspection_at: string | null; actual_delivery_at: string | null;
-        pickup_cancelled_at: string | null; inspection_cancelled_at: string | null; delivery_cancelled_at: string | null;
-        sched_pickup_date: string | null; sched_inspection_date: string | null; sched_delivery_date: string | null;
-        pickup_time_range: string | null; inspection_time_range: string | null; delivery_time_range: string | null;
-        pickup_remark: string | null; inspection_remark: string | null; delivery_remark: string | null;
-        pickup_amend_reason: string | null; inspection_amend_reason: string | null; delivery_amend_reason: string | null;
-        closed_at: string | null; archived_at: string | null;
-        delivery_message_status: string | null; pickup_message_status: string | null; inspection_message_status: string | null;
-        addr1: string | null; addr2: string | null; addr3: string | null; addr4: string | null;
-        case_postcode: string | null; case_city: string | null; case_state: string | null;
-        so_state: string | null; so_postcode: string | null; so_country: string | null;
-        so_ref_src: string | null; so_custso_src: string | null;
-        ref_no: string | null; delivery_order: string | null;
-        company_code?: string | null; do_numbers?: string | null;
-      }>() } as const;
+      return { ok: await c.env.DB.prepare(assrBoardUnionSql(c, recentClosedSince)).all<AssrBoardUnionRow>() } as const;
+    } catch (e) { return { err: e } as const; }
+  })();
+
+  const assrExtraP = (async () => {
+    try {
+      return { ok: await c.env.DB.prepare(assrExtraLegsSql(c, recentClosedSince)).all<AssrExtraLegRow>() } as const;
     } catch (e) { return { err: e } as const; }
   })();
 
@@ -182,5 +169,5 @@ export function kickOffSubBoardReads(
     } catch (e) { return { err: e } as const; }
   })();
 
-  return { assrRowsP, dpResP, projRowsP };
+  return { assrRowsP, assrExtraP, dpResP, projRowsP };
 }

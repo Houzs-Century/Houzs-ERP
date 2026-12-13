@@ -85,7 +85,7 @@ export function MobileJobStop({ jobRef, seq, onBack, onDone }: {
   const complete = async () => {
     const gate = photos.gate("Take at least one POD photo first.");
     if (!gate.ok) { setError(gate.reason); return; }
-    const issueError = issueOn ? deliveryIssueDraftError(issueDraft) : null;
+    const issueError = issueOn ? deliveryIssueDraftError(issueDraft, null) : null;
     if (issueError) { setError(issueError); return; }
     setError(null); setBusy(true);
     try {
@@ -119,7 +119,7 @@ export function MobileJobStop({ jobRef, seq, onBack, onDone }: {
   };
   const sendIssueOnly = async () => {
     if (busy) return;
-    const err = deliveryIssueDraftError(issueDraft);
+    const err = deliveryIssueDraftError(issueDraft, null);
     if (err) { setError(err); return; }
     setError(null); setBusy(true);
     await sendIssue("The problem report did not send");
@@ -209,7 +209,7 @@ export function MobileJobStop({ jobRef, seq, onBack, onDone }: {
                 </button>
               ) : (
                 <div className="card" style={{ padding: 12, marginTop: 12, border: "1px solid var(--red)" }}>
-                  <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} />
+                  <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} reasons={null} />
                   <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                     <button type="button" className="btn-ghost" disabled={busy} onClick={() => { setIssueOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); }} style={{ flex: 1 }}>No problem</button>
                     {done && <button type="button" className="btn" disabled={busy} onClick={sendIssueOnly} style={{ flex: 1 }}>{busy ? "Sending…" : "Send report"}</button>}

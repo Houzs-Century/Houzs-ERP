@@ -9,9 +9,10 @@
 // and the draft rows that parameter seeds.
 // ----------------------------------------------------------------------------
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
+import { useDebouncedValue } from './hooks';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 
 export type MoneyPayment = {
@@ -202,10 +203,39 @@ export function useAddedConvertSources(listed: ConvertSource[]) {
     setMore(''); setNote(null);
     return r.source;
   };
-  return { sources, more, setMore, note, busy, add };
+  const pick = (src: ConvertSource): ConvertSource => {
+    const known = sources.find((x) => x.docNo === src.docNo);
+    if (!known) setAdded((a) => [...a, src]);
+    setMore(''); setNote(null);
+    return known ?? src;
+  };
+  return { sources, more, setMore, note, busy, add, pick };
+}
+/** What one "Another order" box holds: its text, the orders added, the two ways in (a typed number, a type-ahead pick). */
+export type AddedConvertSources = ReturnType<typeof useAddedConvertSources>;
+
+/** Shorter text searches nothing: a single character matches most of the book. */
+export const CONVERT_SEARCH_MIN = 2;
+
+/** The type-ahead under every "Another order" box (owner 2026-12-08: 打的时候调出来选):
+    the company's orders whose number, customer or phone holds the typed text
+    and that still have money to move, asked once typing pauses. `settled` is
+    the text the hits answer — the hits of the last answer stay up while the next is asked. */
+export function useConvertSearch(text: string): { hits: ConvertSource[]; settled: string | null; failed: string | null } {
+  const term = useDebouncedValue(text.trim(), 250);
+  const [answer, setAnswer] = useState<{ term: string; hits: ConvertSource[]; failed: string | null } | null>(null);
+  useEffect(() => {
+    if (term.length < CONVERT_SEARCH_MIN) { setAnswer(null); return; }
+    let current = true;
+    authedFetch<{ sources: ConvertSource[] }>(`/mfg-sales-orders/convert-search?q=${encodeURIComponent(term)}`)
+      .then((r) => { if (current) setAnswer({ term, hits: r.sources, failed: null }); })
+      .catch((e: unknown) => { if (current) setAnswer({ term, hits: [], failed: e instanceof Error ? e.message : String(e) }); });
+    return () => { current = false; };
+  }, [term]);
+  return { hits: answer?.hits ?? [], settled: answer?.term ?? null, failed: answer?.failed ?? null };
 }
 
-const fmtRmPlain = (sen: number): string => `RM ${(sen / 100).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const fmtRmPlain = (sen: number): string => `RM ${(sen / 100).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** The method label the select shows for money moved from another order —
     not a maintenance row (it is not a way money arrives), a label of its own. */

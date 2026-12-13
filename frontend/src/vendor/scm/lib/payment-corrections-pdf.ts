@@ -167,6 +167,7 @@ export async function generatePaymentCorrectionsPdf(
 
   let y = drawHeader(doc, {
     docTitle: report.title,
+    docNo: null,
     rightMeta: [
       { label: 'Month', value: report.monthText },
       { label: 'Printed', value: fmtDocStamp() },

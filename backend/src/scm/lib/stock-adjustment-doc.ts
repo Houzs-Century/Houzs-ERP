@@ -20,6 +20,7 @@ export type AdjustmentLine = {
   unit_cost_sen: number | null;
   reason_code: string;
   notes: string | null;
+  rack_id: string | null;
   increase_errors: string[];
 };
 
@@ -74,6 +75,7 @@ export function parseAdjustmentLines(raw: unknown[]): LinesParse {
       unit_cost_sen: Number.isFinite(cost) && cost > 0 ? Math.round(cost) : null,
       reason_code: reasonCode,
       notes: str(it.notes) || null,
+      rack_id: str(it.rackId) || null,
       increase_errors: qty > 0 ? adjustmentIncreaseErrors(itemGroup, variants, batchNo, itemCode) : [],
     });
   }
@@ -130,4 +132,29 @@ export function writtenOffUnitCostSen(moved: ReadonlyArray<BucketRow & { unit_co
 /** "CH-1 (variant) batch B1" — how a bucket is named in an error sentence. */
 export function bucketLabel(b: Bucket): string {
   return `${b.item_code}${b.variant_key ? ` (${b.variant_key})` : ''}${b.batch_no ? ` batch ${b.batch_no}` : ''}`;
+}
+
+const PURCHASE_DOC_AFTER_PREFIX = /^(?:PO|PCO|PCR|GRN)-/i;
+
+/**
+ * PURE. Refuse an increase line whose batch reads as another company's purchasing
+ * document number (its PO, PC Order, PC Receive or GRN prefix): that stock would
+ * claim to come from a document this company cannot hold. `companyPrefixes` are
+ * every company's doc-number prefixes (`HC-`, `2990-`); `ownPrefix` is this one's.
+ */
+export function foreignBatchError(
+  lines: ReadonlyArray<Pick<AdjustmentLine, 'item_code' | 'batch_no' | 'qty'>>,
+  ownPrefix: string,
+  companyPrefixes: readonly string[],
+): string | null {
+  const own = ownPrefix.toUpperCase();
+  for (const l of lines) {
+    const b = (l.batch_no ?? '').trim().toUpperCase();
+    if (l.qty <= 0 || !b) continue;
+    const other = companyPrefixes.map((p) => p.toUpperCase()).find((p) => p !== own && b.startsWith(p));
+    if (other && PURCHASE_DOC_AFTER_PREFIX.test(b.slice(other.length))) {
+      return `${l.item_code}: batch ${l.batch_no!.trim()} is another company's document number. Type this company's PO number or your own label.`;
+    }
+  }
+  return null;
 }

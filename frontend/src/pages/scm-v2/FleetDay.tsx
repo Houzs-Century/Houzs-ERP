@@ -31,22 +31,26 @@ import { type PlanningOrder } from '../../vendor/scm/lib/delivery-planning-queri
 import { useBandedBoard, bandOfDay } from '../../vendor/scm/lib/delivery-board-bands';
 import { useBoardRefresh } from '../../vendor/scm/lib/board-change-poll';
 import { BoardLoadStatus } from '../../vendor/scm/components/BoardLoadStatus';
-import { lastMileSideOf, lastMileListSideOf, isAssignedNoTripRow, isLastMileJobRow, isEastMalaysiaOrSingaporeStop } from '../../vendor/scm/lib/last-mile';
+import { isEastMalaysiaOrSingaporeStop } from '../../vendor/scm/lib/last-mile';
+import {
+  lastMileBoardOrders, lorryRowsOf, lorryRowStatuses, dayClockOf, dayDocsOf, toArrangeOrdersOf, dayStatsOfRuns, lateCountOf,
+} from '../../../../shared/src/lib/fleet-day/day-model';
 import { regionTabsFrom } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { useDrivers } from '../../vendor/scm/lib/drivers-queries';
 import { useHelpers } from '../../vendor/scm/lib/helpers-queries';
 import { useLorries } from '../../vendor/scm/lib/lorries-queries';
 import { useDriverLeave } from '../../vendor/scm/lib/delivery-zones-queries';
 import { useStaffLookup } from '../../hooks/useStaffLookup';
-import { stopStatusByRef } from '../../vendor/scm/lib/delivery-stop-status';
-import { mytClock } from '../../vendor/scm/lib/delivery-stop-status';
 import { useJobProgressMap } from '../../vendor/scm/lib/job-progress-queries';
-import { jobRefOf, jobKey } from '../../vendor/scm/lib/delivery-job';
 import { useVehiclePositions } from '../../vendor/scm/lib/vehicle-positions';
+import { useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
+import { drivenPath, useLorryRoadTrackOnce } from '../../vendor/scm/lib/lorry-road-track';
+import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-map-model';
+import { liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
+import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
-import { dayStatsFrom } from '../../vendor/scm/lib/fleet-day-cards';
 import {
-  docRowVM, buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, platekey,
+  buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, noTripLorryColors, platekey, stopArrivals,
   type FleetFilters, type DocRowVM, type LorryRunVM,
 } from './fleet-day/vm';
 import { FleetDayStats } from './fleet-day/Stats';
@@ -54,13 +58,15 @@ import { FleetDayFilterRow } from './fleet-day/FilterRow';
 import { LorryCard } from './fleet-day/LorryCard';
 import { OrderDrawer } from './fleet-day/OrderDrawer';
 import { CrewModal } from './fleet-day/CrewModal';
+import { RouteSuggestModal, suggestionsByPlate, type PlateSuggestion } from './fleet-day/RouteSuggest';
 import { ToArrangeTab } from './fleet-day/ToArrange';
 import { AllOrdersTab, type AllOrderRow } from './fleet-day/AllOrders';
 import { HistoryTab } from './fleet-day/History';
+import { RouteDecisionsTab } from './fleet-day/RouteDecisions';
 import { useRemarkFlags } from '../../vendor/scm/lib/delivery-remarks-queries';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 
-type Tab = 'lorries' | 'arrange' | 'all' | 'history';
+type Tab = 'lorries' | 'arrange' | 'all' | 'history' | 'decisions';
 
 const EMPTY_REFS: ReadonlySet<string> = new Set();
 
@@ -89,6 +95,7 @@ export function FleetDay() {
   const [filters, setFilters] = useState<FleetFilters>(EMPTY_FILTERS);
   const [selected, setSelected] = useState<DocRowVM | null>(null);
   const [crewRun, setCrewRun] = useState<LorryRunVM | null>(null);
+  const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRunVM; suggestion: PlateSuggestion } | null>(null);
   const [mapOpen, setMapOpen] = useMapPanelOpen('last-mile');
   const [hideDone, setHideDone] = useLocalStorage<boolean>('fleet-day.hide-done.v1', false, undefined, (v) => v === true);
   const [mapZone, setMapZone] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
@@ -97,12 +104,7 @@ export function FleetDay() {
   const trips = useMemo(() => query.data?.trips ?? [], [query.data]);
   const board = useBandedBoard({ state: 'ALL', first: bandOfDay(date, todayMY()) });
   const boardRefresh = useBoardRefresh({ changeFeed: false, countsState: null });
-  const boardOrders = useMemo<PlanningOrder[]>(
-    () => board.orders.filter(
-      (o) => !isEastMalaysiaOrSingaporeStop({ region: o.region, state: o.customer_state, country: o.customer_country }),
-    ),
-    [board.orders],
-  );
+  const boardOrders = useMemo<PlanningOrder[]>(() => lastMileBoardOrders(board.orders), [board.orders]);
   const { data: drivers = [] } = useDrivers();
   const { data: helpers = [] } = useHelpers();
   const { data: lorries = [] } = useLorries();
@@ -112,32 +114,10 @@ export function FleetDay() {
   const remarkFlags = useRemarkFlags();
   const remarkKeys = useMemo(() => new Set((remarkFlags.data ?? []).map((f) => f.soDocNo)), [remarkFlags.data]);
 
-  const clock = useMemo(() => ({ day: date, ...mytClock(new Date()) }), [date]);
-  const dayRows = useMemo(() => boardOrders.filter((o) => lastMileSideOf(o, date) != null), [boardOrders, date]);
-  // Orders DUE this day that already have a lorry assigned (crew.lorry_plate) but
-  // no live trip yet — the dispatcher assigned the lorry on the DP board before a
-  // run was opened (owner 2026-11-01). They belong UNDER that lorry's card, not
-  // in the To-arrange bucket, so the board shows the day's plan per lorry even
-  // before trips/DOs exist. (lastMileSideOf stays trip-only for map focus + crew.)
-  const assignedRows = useMemo(
-    () => boardOrders.filter((o) => isAssignedNoTripRow(o, date)),
-    [boardOrders, date],
-  );
-  // The lorry's NON-SO jobs of the day — ASSR service legs and the DP / PMS
-  // setup / dismantle / supplier-pickup / transfer / service work the same run
-  // carries (owner 2026-11-02). They ride the shared feed with the lorry already
-  // on them; buildLorryCards groups them under their lorry just like an SO drop.
-  const jobRows = useMemo(() => boardOrders.filter((o) => isLastMileJobRow(o, date)), [boardOrders, date]);
-  const lorryRows = useMemo(() => [...dayRows, ...assignedRows, ...jobRows], [dayRows, assignedRows, jobRows]);
-  const statusByRef = useMemo(() => stopStatusByRef(
-    lorryRows,
-    (o) => { const j = jobRefOf(o); return j ? progressMap.get(jobKey(j)) ?? null : null; },
-    date, new Date(),
-  ), [lorryRows, progressMap, date]);
-  const dayDocs = useMemo(
-    () => lorryRows.map((o) => { const j = jobRefOf(o); return docRowVM(o, statusByRef.get(o.so_doc_no) ?? 'scheduled', clock, j ? progressMap.get(jobKey(j)) ?? null : null); }),
-    [lorryRows, statusByRef, clock, progressMap],
-  );
+  const clock = useMemo(() => dayClockOf(date, new Date()), [date]);
+  const lorryRows = useMemo(() => lorryRowsOf(boardOrders, date), [boardOrders, date]);
+  const statusByRef = useMemo(() => lorryRowStatuses(lorryRows, progressMap, date, new Date()), [lorryRows, progressMap, date]);
+  const dayDocs = useMemo(() => dayDocsOf(lorryRows, statusByRef, clock, progressMap), [lorryRows, statusByRef, clock, progressMap]);
   const driversById = useMemo(() => new Map(drivers.map((d) => [d.id, d])), [drivers]);
   const colors = useMemo(() => assignRouteColors(trips.map((t) => t.id)), [trips]);
   const runs = useMemo(
@@ -159,13 +139,10 @@ export function FleetDay() {
     const p = d.order.crew?.lorry_plate;
     return p ? runByPlate.get(platekey(p)) ?? null : null;
   }, [runByTripId, runByPlate]);
-  const toArrangeOrders = useMemo(
-    () => boardOrders.filter((o) => lastMileListSideOf(o, date) === 'TO_ARRANGE' && !isAssignedNoTripRow(o, date)),
-    [boardOrders, date],
-  );
+  const toArrangeOrders = useMemo(() => toArrangeOrdersOf(boardOrders, date), [boardOrders, date]);
 
-  const stats = useMemo(() => dayStatsFrom(runs.filter((r) => r.rollup.drops > 0).map((r) => r.rollup)), [runs]);
-  const lateCount = useMemo(() => dayDocs.filter((d) => d.late).length, [dayDocs]);
+  const stats = useMemo(() => dayStatsOfRuns(runs), [runs]);
+  const lateCount = useMemo(() => lateCountOf(dayDocs), [dayDocs]);
   const active = filtersActive(filters);
 
   const filteredDocs = useMemo(() => applyFilters(dayDocs, filters), [dayDocs, filters]);
@@ -244,18 +221,23 @@ export function FleetDay() {
     () => (geo.data?.depot ? { lat: geo.data.depot.lat, lng: geo.data.depot.lng } : null),
     [geo.data?.depot],
   );
-  const lorryColors = useMemo(() => assignRouteColors(runs.map((r) => platekey(r.plate))), [runs]);
+  const lorryColors = useMemo(() => noTripLorryColors(runs, trips.length), [runs, trips.length]);
   const colorForPlate = useCallback((k: string): string => {
     const run = runByPlate.get(k);
     return run?.trip ? run.color : routeColorFor(lorryColors, k);
   }, [runByPlate, lorryColors]);
+  const homeOfPlate = useCallback((k: string): MapLatLng | null => {
+    const h = geo.data?.lorryDepots?.[k.replace(/[^A-Z0-9]/g, '')];
+    return h ? { lat: h.lat, lng: h.lng } : depotLL;
+  }, [geo.data?.lorryDepots, depotLL]);
   // Per-LORRY numbered routes (owner 2026-11-04): the office board shows each
   // lorry's run as its own numbered, coloured route — not the per-trip dots — and
   // surfaces every drop it could not locate instead of silently dropping it.
   const lorryRoutes = useMemo(
-    () => buildLorryRoutes(runs, pointByRef, approxRefs, reasonByRef, depotLL, (k) => { const h = geo.data?.lorryDepots?.[k.replace(/[^A-Z0-9]/g, "")]; return h ? { lat: h.lat, lng: h.lng } : null; }, colorForPlate),
-    [runs, pointByRef, approxRefs, reasonByRef, depotLL, geo.data?.lorryDepots, colorForPlate],
+    () => buildLorryRoutes(runs, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, colorForPlate),
+    [runs, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, colorForPlate],
   );
+  const suggestions = useMemo(() => (mapOpen ? suggestionsByPlate(runs, pointByRef, homeOfPlate) : new Map<string, PlateSuggestion>()), [mapOpen, runs, pointByRef, homeOfPlate]);
   /* Each lorry's run by road, from its home and back (owner 2026-11-08), worked out on
      the server for the whole day; the board's region filter does not change it. */
   const roadDay = useRoadDay(date);
@@ -296,7 +278,41 @@ export function FleetDay() {
     if (!run) return null;
     return { routeId: focusedPlate, refs: run.docs.map((d) => d.soDocNo) };
   }, [focusedPlate, runByPlate]);
-  const vehicles = useVehiclePositions(trips, mapOpen, date === todayMY());
+  const liveVehicles = useVehiclePositions(trips, mapOpen, date === todayMY());
+  const isLive = mapOpen && date === todayMY();
+  const etaByRef = useMemo(() => {
+    if (!isLive) return new Map<string, StopEta>();
+    const legS = new Map<string, number>();
+    for (const f of roadDay.data?.values() ?? []) for (const l of f.legs ?? []) if (l.ref) legS.set(l.ref, l.durationS);
+    const windows = new Map(dayDocs.map((d) => [d.soDocNo, d.order.time_range ?? null]));
+    return liveEtaByRef(lorryRoutes.routes, liveVehicles, statusByRef, windows, legS, new Date());
+  }, [isLive, roadDay.data, dayDocs, lorryRoutes.routes, liveVehicles, statusByRef]);
+  const arrivalByRef = useMemo(
+    () => stopArrivals(etaByRef, runs.flatMap((r) => r.docs), new Map(dayDocs.map((d) => [d.soDocNo, d.order.time_range ?? null]))),
+    [etaByRef, runs, dayDocs],
+  );
+  const live = useMemo(() => (isLive ? liveCounts(liveVehicles, etaByRef, statusByRef, new Date()) : null), [isLive, liveVehicles, etaByRef, statusByRef]);
+  const driven = mapOpen && date <= todayMY();
+  const deliveredAtByRef = useMemo(
+    () => new Map(runs.flatMap((r) => r.docs).flatMap((d) => (d.deliveredAt ? [[d.soDocNo, d.deliveredAt] as const] : []))),
+    [runs],
+  );
+  const focusedRun = focusedPlate ? runByPlate.get(focusedPlate) ?? null : null;
+  const replayLorryId = focusedRun?.lorryId ?? null;
+  const replayPlate = focusedRun?.plate ?? '';
+  const focusedLorryId = driven && replayLorryId ? replayLorryId : '';
+  const roadTrack = useLorryRoadTrackOnce(focusedLorryId, date);
+  const actualPathByRoute = useMemo(() => {
+    const p = drivenPath(roadTrack.data, []).path;
+    return focusedRun && p.length >= 2 ? new Map([[platekey(focusedRun.plate), p]]) : new Map<string, typeof p>();
+  }, [roadTrack.data, focusedRun]);
+  const replayTrack = useLorryTrackOnce(focusedLorryId, date);
+  const replayFixes = useMemo(() => replayTrack.data?.fixes ?? [], [replayTrack.data]);
+  const playback = useDayPlayback(replayFixes, `${replayLorryId ?? ''}|${date}`);
+  const vehicles = useMemo(
+    () => vehiclesWithPlayhead(liveVehicles, replayLorryId ? { id: replayLorryId, plate: replayPlate } : null, playback.playhead, playback.playhead ? headingAt(replayFixes, playback.position) : null),
+    [liveVehicles, replayLorryId, replayPlate, playback.playhead, playback.position, replayFixes],
+  );
   const toggleFocus = (routeId: string) => {
     setMapZone((z) => ({ key: null, n: z.n }));
     setParam('lorry', focusedPlate === routeId ? null : routeId);
@@ -345,6 +361,7 @@ export function FleetDay() {
       remarkKeys={remarkKeys}
       road={roadLabelOf(r.plate)}
       legByRef={legByRef}
+      etaByRef={etaByRef}
       mapNoByRef={mapNoByRef}
       approxRefs={rowApproxRefs}
       unlocatedRefs={unlocatedRefs}
@@ -356,6 +373,8 @@ export function FleetDay() {
       onCrew={() => setCrewRun(r)}
       onRunSheet={() => { if (r.trip) goPrint(r.trip.id); }}
       onQr={() => { if (r.trip) goPrint(r.trip.id); }}
+      shorterKm={(() => { const s = suggestions.get(platekey(r.plate)); return s ? s.current.km - s.suggested.km : null; })()}
+      onSuggest={() => { const s = suggestions.get(platekey(r.plate)); if (s) setSuggestOpen({ run: r, suggestion: s }); }}
     />
   );
 
@@ -390,7 +409,13 @@ export function FleetDay() {
             </section>
           </div>
         )}
-        <PackingListsSection date={date} warehouseId={warehouseId || null} />
+        <PackingListsSection
+          date={date}
+          warehouseId={warehouseId || null}
+          onDateChange={(iso) => setParam('date', iso)}
+          byRegion={params.get('packing') === 'region'}
+          onByRegionChange={(r) => setParam('packing', r ? 'region' : null)}
+        />
       </div>
 
       {mapOpen && (
@@ -398,6 +423,7 @@ export function FleetDay() {
         <DeliveryMapPanel
           className=""
           title="Day map"
+          trafficToggle={isLive}
           onClose={() => setMapOpen(false)}
           pins={mapPins}
           routes={panelRoutes}
@@ -421,6 +447,17 @@ export function FleetDay() {
           routeStopRings
           vehicles={vehicles}
           onVehicleClick={(v) => { if (v.lorryId) navigate(`/fleet-health/${v.lorryId}`); }}
+          actualPathByRoute={actualPathByRoute}
+          deliveredAtByRef={deliveredAtByRef}
+          arrivalByRef={arrivalByRef}
+          belowMap={replayLorryId && replayFixes.length > 0 ? (
+            <div className="space-y-1">
+              <span className="text-[11.5px] font-semibold text-ink-secondary">Replay {replayPlate}</span>
+              <PlaybackBar p={playback} count={replayFixes.length} />
+            </div>
+          ) : focusedLorryId && replayTrack.isSuccess ? (
+            <p className="text-[11.5px] text-ink-muted">No GPS for {replayPlate} on {date}, so there is no replay.</p>
+          ) : null}
         />
         {roadTotal && <p className="mt-2 text-right text-[12.5px] font-semibold text-ink-secondary">{roadTotal}</p>}
         </div>
@@ -463,7 +500,7 @@ export function FleetDay() {
         </div>
       </div>
 
-      <FleetDayStats stats={stats} />
+      <FleetDayStats stats={stats} live={live} />
 
       <TabStrip<Tab>
         value={tab}
@@ -473,10 +510,11 @@ export function FleetDay() {
           { value: 'arrange', label: 'To arrange', count: toArrangeOrders.length },
           { value: 'all', label: 'All orders', count: dayDocs.length },
           { value: 'history', label: 'History' },
+          { value: 'decisions', label: 'Route decisions' },
         ]}
       />
 
-      {tab !== 'history' && (
+      {tab !== 'history' && tab !== 'decisions' && (
         <FleetDayFilterRow
           filters={filters}
           onChange={setFilters}
@@ -507,6 +545,7 @@ export function FleetDay() {
       )}
       {tab === 'all' && <AllOrdersTab rows={allOrderRows} onOpen={(d) => setSelected(d)} />}
       {tab === 'history' && <HistoryTab />}
+      {tab === 'decisions' && <RouteDecisionsTab date={date} />}
 
       <p className="flex items-center gap-1.5 text-[11px] text-ink-muted">
         <Truck size={12} strokeWidth={1.75} />
@@ -531,6 +570,15 @@ export function FleetDay() {
         onClose={() => setCrewRun(null)}
         onApplied={refetchAll}
       />
+      {suggestOpen && (
+        <RouteSuggestModal
+          run={suggestOpen.run}
+          suggestion={suggestOpen.suggestion}
+          date={date}
+          onClose={() => setSuggestOpen(null)}
+          onApplied={refetchAll}
+        />
+      )}
     </div>
   );
 }

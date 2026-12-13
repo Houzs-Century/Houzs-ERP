@@ -7,11 +7,11 @@
 import { describe, expect, test } from 'vitest';
 import type { ProductProfitData, ProductProfitRow } from '../../vendor/scm/lib/product-profit-queries';
 import {
-  donutOf, gpOf, productProfitSheet, profitNotes, profitPeriod, rankingOf, showsFreeBedframes, totalsOf, viewRows, waterfallOf, type ProfitView,
+  donutOf, gpOf, ownSalesOf, productProfitSheet, profitNotes, profitPeriod, rankingOf, showsFreeBedframes, totalsOf, viewRows, waterfallOf, type ProfitView,
 } from './product-profit-view';
 
 const row = (model: string, category: ProductProfitRow['category'], units: number, salesSen: number, costSen: number, giftSen: number, over: Partial<ProductProfitRow> = {}): ProductProfitRow => ({
-  key: `m:${model}`, model, brand: null, category, units, orders: units, salesSen, costSen, giftSen,
+  key: `m:${model}`, model, brand: null, category, units, orders: units, salesSen, costSen, giftSen, transportSen: 0,
   freeBedframes: 0, freeBedframeSen: 0, noCostLines: 0, items: [], ...over,
 });
 const DATA: ProductProfitData = {
@@ -24,10 +24,11 @@ const DATA: ProductProfitData = {
     row('PILLOW', 'other', 20, 36_000, 46_000, 0),
   ],
   unallocatedGift: { orders: 2, sen: 2_702_600 },
+  unallocatedTransport: { orders: 0, sen: 0 },
   freeBedframes: { pieces: 345, sen: 19_044_000, orders: 225 },
   noCost: { lines: 0, salesSen: 0 },
 };
-const view = (cats: Array<ProductProfitRow['category']>, gifts = true, sort: ProfitView['sort'] = 'gp'): ProfitView => ({ cats: new Set(cats), gifts, sort });
+const view = (cats: Array<ProductProfitRow['category']>, gifts = true, sort: ProfitView['sort'] = 'gp', transport = false): ProfitView => ({ cats: new Set(cats), gifts, transport, sort });
 
 describe('product-profit-view', () => {
   test('none ticked is everything; any number of categories at once', () => {
@@ -49,9 +50,9 @@ describe('product-profit-view', () => {
 
   test('the waterfall: sales, less own cost, less the gifts when they count, is gross profit', () => {
     const t = totalsOf(viewRows(DATA, view(['mattress'])), true);
-    expect(waterfallOf(t, true).map((s) => s.label)).toEqual(['Sales', 'Product cost', 'Gifts', 'Gross profit']);
-    expect(waterfallOf(t, false).map((s) => s.label)).toEqual(['Sales', 'Product cost', 'Gross profit']);
-    const s = waterfallOf(t, true);
+    expect(waterfallOf(t, { gifts: true, transport: false }).map((s) => s.label)).toEqual(['Sales', 'Product cost', 'Gifts', 'Gross profit']);
+    expect(waterfallOf(t, { gifts: false, transport: false }).map((s) => s.label)).toEqual(['Sales', 'Product cost', 'Gross profit']);
+    const s = waterfallOf(t, { gifts: true, transport: false });
     expect(s[0].valueSen + s[1].valueSen + s[2].valueSen).toBe(s[3].valueSen);
   });
 
@@ -102,6 +103,49 @@ describe('product-profit-view', () => {
     expect(off.tables[0].columns.map((c) => c.label)).not.toContain('Gifts');
     expect(profitNotes(DATA, view([], false), rows).some((n) => n.startsWith('Gifts are not counted this time'))).toBe(true);
     expect(profitNotes(DATA, view([]), rows).some((n) => n.includes('2 order(s) carry gifts but no paid product'))).toBe(true);
+  });
+});
+
+describe('the transport switch (owner 2026-12-02: 「include transport charge as sales」)', () => {
+  const T: ProductProfitData = {
+    ...DATA,
+    rows: [
+      row('SOFFIO', 'sofa', 41, 20_570_400, 8_673_500, 232_800, { transportSen: 1_640_000 }),
+      row('JAGER', 'bedframe', 3, 481_400, 157_500, 50_500, { transportSen: 30_000 }),
+    ],
+    unallocatedTransport: { orders: 1, sen: 10_000 },
+  };
+  const on = view([], true, 'gp', true);
+
+  test("off, a row's sales are the product's own; on, they carry its transport share and gross profit follows", () => {
+    const offRows = viewRows(T, view([]));
+    expect(offRows.map((r) => r.salesSen)).toEqual([20_570_400, 481_400]);
+    const onRows = viewRows(T, on);
+    expect(onRows.map((r) => r.salesSen)).toEqual([22_210_400, 511_400]);
+    expect(gpOf(onRows[0], true)).toBe(22_210_400 - 8_673_500 - 232_800);
+    expect(ownSalesOf(onRows[0], true)).toBe(20_570_400);
+    const t = totalsOf(onRows, true);
+    expect(t).toMatchObject({ salesSen: 22_721_800, transportSen: 1_670_000 });
+    expect(t.gpSen - totalsOf(offRows, true).gpSen).toBe(1_670_000);
+  });
+
+  test('the waterfall shows the transport as its own step up', () => {
+    const s = waterfallOf(totalsOf(viewRows(T, on), true), on);
+    expect(s.map((x) => x.label)).toEqual(['Product sales', 'Transport', 'Product cost', 'Gifts', 'Gross profit']);
+    expect(s[0].valueSen + s[1].valueSen + s[2].valueSen + s[3].valueSen).toBe(s[4].valueSen);
+  });
+
+  test("Excel and PDF add a Transport column and say so; Avg price stays the product's own", () => {
+    const rows = viewRows(T, on);
+    const sheet = productProfitSheet(T, on, rows);
+    expect(sheet.tables[0].columns.map((c) => c.label)).toEqual(['Category', 'Sold', 'Avg price', 'Sales', 'Transport', 'Product cost', 'Gifts', 'Gross profit', 'Margin · % of sales', 'Free bedframes']);
+    expect(sheet.tables[0].rows[0]).toMatchObject({ label: '1. SOFFIO', cells: ['Sofa', '41 sets', 501_717, 22_210_400, 1_640_000, 8_673_500, 232_800, 13_304_100, expect.any(Number), null] });
+    expect(sheet.subtitle).toBe('September 2026 · by SO date · All · gifts included · transport counted as sales · RM');
+    const notes = profitNotes(T, on, rows);
+    expect(notes[0]).toContain('service lines other than transport');
+    expect(notes.some((n) => n.startsWith('Transport charges count as sales'))).toBe(true);
+    expect(notes.some((n) => n.includes('1 order(s) carry transport charges but no paid product'))).toBe(true);
+    expect(profitNotes(T, view([]), viewRows(T, view([]))).some((n) => n.startsWith("Transport charges are not counted (these products' share: 16,700.00)"))).toBe(true);
   });
 });
 

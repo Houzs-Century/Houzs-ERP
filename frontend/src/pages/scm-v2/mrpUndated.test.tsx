@@ -65,8 +65,14 @@ const bedframeSku = (): MrpResponse['skus'] => [{
 let mrpData: MrpResponse = response({ lines: 0, shortageUnits: 0, sofaSets: 0, sofaShortageUnits: 0, hidden: true });
 let lastIncludeUndated: boolean | undefined;
 
+vi.mock('../../vendor/scm/lib/mrp-transfer-queries', () => ({
+  useMrpTransferSuggestions: () => ({ data: { enabled: false, skus: [], sofaSets: [] } }),
+  useApproveMrpTransfers: () => ({ mutate: () => undefined, isPending: false }),
+}));
 vi.mock('../../vendor/scm/lib/mrp-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/mrp-queries')>()),
+  useMrpSupplierPicks: () => ({ data: {}, isSuccess: true, isError: false }),
+  useSaveMrpSupplierPick: () => ({ mutate: () => {} }),
   useMrp: (args: { includeUndated?: boolean }) => {
     lastIncludeUndated = args.includeUndated;
     return { data: mrpData, isLoading: false, isError: false, error: null, refetch: () => {} };
@@ -100,7 +106,8 @@ describe('MRP — undated demand', () => {
     );
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'Bedframe' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+    fireEvent.click(screen.getByTestId('mrp-more-menu'));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
 
     expect(screen.getByText('SO-DATED')).toBeTruthy();
     expect(screen.getByText('SO-UNDATED')).toBeTruthy();
@@ -131,6 +138,7 @@ describe('MRP — undated demand', () => {
   test('"Show no-date" is the surviving toggle: off by default, and it drives the request', () => {
     mrpData = response({ lines: 81, shortageUnits: 60, sofaSets: 0, sofaShortageUnits: 0, hidden: true });
     renderPage();
+    fireEvent.click(screen.getByTestId('mrp-more-filters'));
 
     const box = screen.getByLabelText('Show no-date') as HTMLInputElement;
     expect(box.checked).toBe(false);

@@ -38,15 +38,17 @@ describe('no route re-types the payment-method vocabulary', () => {
   });
 });
 
-describe('the accepted set is unchanged by the collapse', () => {
+describe('the accepted set is the collapse\'s, plus voucher', () => {
   /* The literals accepted merchant / transfer / cash / installment. So does
      PAYMENT_METHOD_CODES — the ORDER differs, which changes only the `options`
-     array echoed inside a 400 body, never what is accepted or stored. */
+     array echoed inside a 400 body, never what is accepted or stored. A fair
+     organiser's voucher joined as a method of its own (owner 2026-12-04), wired
+     end to end through acc/voucher-payment. */
   const schema = z.enum(PAYMENT_METHOD_CODES);
   const RETIRED_LITERAL = ['merchant', 'transfer', 'cash', 'installment'];
 
-  test('same members, order aside', () => {
-    expect([...PAYMENT_METHOD_CODES].sort()).toEqual([...RETIRED_LITERAL].sort());
+  test('same members plus voucher, order aside', () => {
+    expect([...PAYMENT_METHOD_CODES].sort()).toEqual([...RETIRED_LITERAL, 'voucher'].sort());
   });
 
   test.each(RETIRED_LITERAL)('%s is still accepted', (v) => {

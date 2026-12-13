@@ -3,7 +3,7 @@
    invoice — pre-ticked; the flag rides the submit only when ticked. */
 
 import { describe, expect, test } from 'vitest';
-import { dueFromTerms, emptyApForm, formFromExtraction, formFromRequest, isProvisional, toSubmit } from './ApInvoiceForm';
+import { dueFromTerms, emptyApForm, formFromExtraction, formFromRequest, isProvisional, scanNoteFor, toSubmit } from './ApInvoiceForm';
 import type { BillExtraction } from '../../vendor/scm/lib/payment-voucher-queries';
 
 const read = (documentKind: BillExtraction['documentKind']): BillExtraction => ({
@@ -31,6 +31,30 @@ test('an AP invoice answering a request carries the requester\'s note', () => {
   const r = { request_no: 'HC-PRQ-2610-002', requested_by_name: 'James Seow', purpose: 'Booth F1 rental', amount_sen: 850_000, due_date: null, project_id: null };
   expect(formFromRequest({ ...r, note: 'Pay before 25/09' }, undefined, null).initial.description).toBe('Payment request HC-PRQ-2610-002 — Booth F1 rental · Note: Pay before 25/09');
   expect(formFromRequest(r, undefined, null).initial.description).toBe('Payment request HC-PRQ-2610-002 — Booth F1 rental');
+});
+
+/* 先改科目 (owner 2026-12-07): only lines read off the bill take suggested accounts — the request's own line does not. */
+test('a request answered with its bill read opens on read lines; without a bill, on the request\'s own line', () => {
+  const r = { request_no: 'HC-PRQ-2610-002', requested_by_name: 'A Requester', purpose: 'Booth F1 rental', amount_sen: 850_000, due_date: null, project_id: null };
+  const bill = { index: 0, ok: true as const, extraction: read('invoice'), supplierMatch: null, memory: null, eventSuggestions: [] };
+  expect(formFromRequest(r, bill, null).readLines).toBe(true);
+  expect(formFromRequest(r, undefined, null).readLines).toBe(false);
+  expect(formFromRequest(r, { index: 0, ok: false, reason: 'unreadable' }, null).readLines).toBe(false);
+});
+
+/* 越学越会认 (owner 2026-12-07): the name read off the bill rides the save, so the server remembers the supplier picked for it. */
+test('the name read off the bill rides the submit, and only after a read; the note says why a supplier was named', () => {
+  const filled = { ...emptyApForm(), ...formFromExtraction({ ...read('invoice'), vendorName: ' MLE Events Sdn Bhd ' }, null, null), supplierId: 'sup-1' };
+  expect(filled.printedName).toBe('MLE Events Sdn Bhd');
+  expect(toSubmit(filled)).toMatchObject({ printedName: 'MLE Events Sdn Bhd' });
+  expect(toSubmit({ ...filled, printedName: null })).not.toHaveProperty('printedName');
+  expect(toSubmit(emptyApForm())).not.toHaveProperty('printedName');
+  expect(formFromExtraction({ ...read('invoice'), vendorName: null }, null, null).printedName).toBeNull();
+  const note = (confidence: 'learned' | 'reg_no' | 'exact') =>
+    scanNoteFor({ extraction: read('invoice'), supplierMatch: { name: 'MLE EVENTS', confidence }, memory: null });
+  expect(note('learned')).toContain('Looks like supplier MLE EVENTS — the supplier you picked for this printed name before.');
+  expect(note('reg_no')).toContain('Looks like supplier MLE EVENTS — its registration number matches.');
+  expect(note('exact')).toContain('Looks like supplier MLE EVENTS.');
 });
 
 describe('the due date from the terms', () => {

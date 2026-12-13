@@ -229,7 +229,7 @@ export const DeliveryOrderFromSo = () => {
       key: 'stock', label: 'Stock', width: 90, sortable: true, groupable: true,
       accessor: (r) => (
         <span title={r.notReady?.reason}>
-          <SoStockPill line={{ item_group: r.itemGroup, stock_status_effective: r.notReady?.status ?? 'READY' }} />
+          <SoStockPill line={{ item_group: r.itemGroup, stock_status_effective: r.notReady?.status ?? 'READY', binding_kind: r.bindingKind ?? null, binding_ref: r.bindingRef ?? null }} />
         </span>
       ),
       searchValue: (r) => r.notReady?.status ?? 'READY',

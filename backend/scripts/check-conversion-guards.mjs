@@ -150,6 +150,11 @@ const SOURCES = {
     doc: "PC Order -> PC Receive",
     source: ["purchase_consignment_orders", "purchase_consignment_order_items"],
   },
+  "backend/src/scm/routes/purchase-consignment-receives.ts::POST /:id/items/from-pco": {
+    doc: "PC Order lines appended to an existing PC Receive (GRN 'From Purchase Order' twin, owner 2026-12-09). The route is a door on appendPcoLinesCommand, which reads the PC Order lines and their orders scoped to the active company.",
+    source: ["purchase_consignment_order_items", "purchase_consignment_orders"],
+    core: { file: "backend/src/scm/routes/purchase-consignment-receives.ts", fn: "appendPcoLinesCommand" },
+  },
   "backend/src/scm/routes/purchase-consignment-returns.ts::POST /from-pc-receives": {
     doc: "PC Receive -> PC Return (batch)",
     source: ["purchase_consignment_receives", "purchase_consignment_receive_items"],
@@ -162,6 +167,16 @@ const SOURCES = {
     doc: "GRN -> PI (picked lines; parent GRN rides an !inner embed). The route is a door on the lib core, which does the scoped source read — the scan queue runs the same core off-request.",
     source: ["grn_items"],
     core: { file: "backend/src/scm/lib/pi-from-grn-core.ts", fn: "createDraftPisFromGrnItemsCore" },
+  },
+  "backend/src/scm/routes/purchase-invoices.ts::POST /from-consignment-sold": {
+    doc: "Sold supplier-consignment rows -> PI (owner 2026-12-07). The route is a door on the handler in consignment-sold.ts, which loads the sold trace and the PC Receive line prices scoped to the active company.",
+    source: ["purchase_consignment_receive_items"],
+    core: { file: "backend/src/scm/routes/consignment-sold.ts", fn: "createPiFromConsignmentSoldHandler" },
+  },
+  "backend/src/scm/routes/purchase-invoices.ts::POST /from-pc-receive-items": {
+    doc: "PC Receive lines -> PI, sold units only (owner 2026-12-08). The route is a door on the handler in pc-receive-billing.ts, which loads the sold trace and the PC Receive lines scoped to the active company.",
+    source: ["purchase_consignment_receive_items"],
+    core: { file: "backend/src/scm/routes/pc-receive-billing.ts", fn: "createPiFromPcReceiveItemsHandler" },
   },
   "backend/src/scm/routes/purchase-invoices.ts::POST /from-grn": {
     doc: "GRN -> PI (whole GRN)",

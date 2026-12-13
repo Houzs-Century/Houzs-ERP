@@ -48,7 +48,7 @@ A return is one of two things (owner 2026-09-28: 「purchase return - 是可以�
 
 **The receive-back leg is phase 2** (`tasks/TODO.md`): a *Received back* action on the same document, the QC result, and repeat rounds. Until it ships, a repair that comes back is received the way it always was; the return stays POSTED.
 
-A live REPAIR return is outside `grn_items.returned_qty` but its units are still not returnable again: every return cap (create, from-grn(s), add-line, edit-line) subtracts `repairHeldQty` on top of `returned_qty`.
+A live REPAIR return is outside `grn_items.returned_qty` but its units are still not returnable again: every return cap (create, from-grn(s), add-line, edit-line) subtracts `repairHeldQty` on top of `returned_qty`, and its GRN cannot be cancelled while it holds any. Cancel (either kind) refills the exact lots the OUT drew and empties exactly the repair lots the return created (`reverses_movement_id`, migration 20261201T2100).
 
 ## The reason is mandatory, and it is a code
 

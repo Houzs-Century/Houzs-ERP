@@ -43,9 +43,9 @@ const checks = vi.hoisted(() => ({ rows: [] as unknown[], error: false }));
 const allFairs = vi.hoisted(() => ({ list: [] as unknown[], asked: [] as boolean[] }));
 /* The orders put aside (owner 2026-10-21), and the put-aside write. */
 const aside = vi.hoisted(() => ({ list: [] as unknown[], mutate: vi.fn() }));
-const who = vi.hoisted(() => ({ perms: new Set<string>(['scm.finance.accounting']), role: '' }));
+const who = vi.hoisted(() => ({ perms: new Set<string>(['scm.finance.accounting']), role: '', ticked: false }));
 vi.mock('../../auth/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 1, role_name: who.role, position_name: null, email: 'x@houzs.test' }, can: (p: string) => who.perms.has('*') || who.perms.has(p) }),
+  useAuth: () => ({ user: { id: 1, role_name: who.role, position_name: null, email: 'x@houzs.test', can_create_projects: who.ticked }, can: (p: string) => who.perms.has('*') || who.perms.has(p) }),
 }));
 const STAFF = vi.hoisted((): Record<string, string> => ({ s1: 'Alice', s2: 'Bob', s3: 'Chong', s4: 'Devi' }));
 vi.mock('../../hooks/useStaffLookup', () => ({
@@ -345,7 +345,7 @@ describe('FairPending — put aside', () => {
 });
 
 describe('FairPending — who may re-assign (owner 2026-10-16: Finance and PMS)', () => {
-  afterEach(() => { who.perms = new Set(['scm.finance.accounting']); who.role = ''; });
+  afterEach(() => { who.perms = new Set(['scm.finance.accounting']); who.role = ''; who.ticked = false; });
 
   it('anyone else sees the list but cannot link, and is told why', () => {
     who.perms = new Set(['scm.access', 'scm.sales.orders']);
@@ -354,12 +354,20 @@ describe('FairPending — who may re-assign (owner 2026-10-16: Finance and PMS)'
     expect(fairInput('HC-SO-2609-064').disabled).toBe(true);
   });
 
-  it('a BD role (PMS) may link', () => {
+  // PMS is the member's "Can open projects" tick (owner 2026-12-10), not a BD role.
+  it('a member ticked Can open projects (PMS) may link', () => {
     who.perms = new Set(['scm.access']);
-    who.role = 'BD Executive';
+    who.ticked = true;
     show();
     expect(fairInput('HC-SO-2609-064').disabled).toBe(false);
     expect(screen.queryByText(/Only Finance or PMS/)).toBeNull();
+  });
+
+  it('a BD role without the tick may not', () => {
+    who.perms = new Set(['scm.access']);
+    who.role = 'BD Executive';
+    show();
+    expect(fairInput('HC-SO-2609-064').disabled).toBe(true);
   });
 });
 

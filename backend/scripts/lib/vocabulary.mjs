@@ -167,6 +167,10 @@ export const VOCABULARY = [
          the 2026-08-19 outbox breakage in BUG-HISTORY is what happens without
          it). The one place the old name is load-bearing. */
       "src/scm/lib/mirror-map.ts",
+      /* A byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json,
+         owner 2026-12-09): it reads the money keys of both backends, 2990's
+         `_centi` among them, and may not be edited here. */
+      "frontend/src/vendor/pos2990/lib/houzs-money-keys.ts",
     ],
     note:
       "Money is stored as an INTEGER count of sen (the Malaysian subunit AutoCount " +
@@ -261,7 +265,9 @@ export const VOCABULARY = [
       "0%-filled DEAD columns still SELECTed by the backend router and projected by a " +
       "view. Dropping the dead columns is a STAGED migration (the 0189 view-grant " +
       "hazard: the recreate must restore the view's grants), so none of these spellings " +
-      "is retired in the guard yet — the retirement waits for that drop.",
+      "is retired in the guard yet — the retirement waits for that drop. A Sales Order " +
+      "reads the other way round (owner 2026-12-10): its Ref No. box writes `customer_so_no` " +
+      "and `ref` keeps the AutoCount original, so `salesOrderRefOf` = customer_so_no || ref.",
   },
 ];
 

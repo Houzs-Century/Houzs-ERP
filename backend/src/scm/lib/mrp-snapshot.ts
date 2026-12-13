@@ -3,7 +3,8 @@
 import type { Env } from '../../types';
 import { getSupabaseService } from '../../db/supabase';
 import { loadLeadBuffers } from '../../services/agents/procurement-learning';
-import { computeMrp, type MrpResult } from '../routes/mrp';
+import { computeMrp, type MrpSharedReads, type MrpResult } from '../routes/mrp';
+import { refreshUnlessUnchanged } from './scm-change-gate';
 
 type Sb = any;
 
@@ -47,9 +48,10 @@ export async function refreshMrpSnapshot(
   companyId: number,
   leadBuffers: LeadBuffers,
   nowIso: string,
+  sharedReads?: MrpSharedReads,
 ): Promise<{ result: MrpResult; computedAt: string }> {
   const result = await computeMrp(sb, {
-    catFilter: null, whFilter: null, includeUndated: false, companyId, leadBuffers,
+    catFilter: null, whFilter: null, includeUndated: false, companyId, leadBuffers, sharedReads,
   });
   const { error } = await sb.from('mrp_snapshots').upsert(
     { company_id: companyId, result, computed_at: nowIso, updated_at: nowIso },
@@ -59,11 +61,54 @@ export async function refreshMrpSnapshot(
   return { result, computedAt: nowIso };
 }
 
+/** The list snapshot body is also kept in R2 (no egress fee), tagged with the
+    computed_at of the row it was written with. Supabase egress, Dec 2026: the
+    lists downloaded this 2.7 MB body ~850 times a day. */
+export function listMrpSnapshotR2Key(companyId: number): string {
+  return `mrp-list-snapshot/${companyId}.json`;
+}
+
+async function readListMrpBodyFromR2(bucket: R2Bucket | null, companyId: number, computedAt: string): Promise<MrpResult | null> {
+  if (!bucket) return null;
+  try {
+    const obj = await bucket.get(listMrpSnapshotR2Key(companyId));
+    const bodyAt = obj?.customMetadata?.computedAt;
+    if (!obj || !bodyAt || Date.parse(bodyAt) !== Date.parse(computedAt)) return null;
+    return await obj.json<MrpResult>();
+  } catch {
+    return null;
+  }
+}
+
+async function writeListMrpBodyToR2(bucket: R2Bucket | null, companyId: number, body: string | ArrayBuffer, computedAtIso: string): Promise<void> {
+  if (!bucket) return;
+  try {
+    await bucket.put(listMrpSnapshotR2Key(companyId), body, { customMetadata: { computedAt: computedAtIso } });
+  } catch (e) {
+    // eslint-disable-next-line no-console -- readers fall back to the Supabase body; the log says why
+    console.error(`[mrp-list-snapshot] r2 put company=${companyId}`, e);
+  }
+}
+
+/**
+ * The stored list snapshot. Reads only `computed_at` from Supabase (pass it in
+ * when already known), then the body from R2 when R2 holds the body of that
+ * same row; otherwise the full Supabase row.
+ */
 export async function readListMrpSnapshot(
   sb: Sb,
+  bucket: R2Bucket | null,
   companyId: number | null,
+  knownComputedAt: string | null,
 ): Promise<{ result: MrpResult; computedAt: string } | null> {
   if (companyId == null) return null;
+  let computedAt = knownComputedAt;
+  if (computedAt == null) {
+    computedAt = await readListMrpComputedAt(sb, companyId);
+    if (computedAt == null) return null;
+  }
+  const fromR2 = await readListMrpBodyFromR2(bucket, companyId, computedAt);
+  if (fromR2) return { result: fromR2, computedAt };
   const { data, error } = await sb.from('mrp_list_snapshots')
     .select('result, computed_at')
     .eq('company_id', companyId)
@@ -72,8 +117,18 @@ export async function readListMrpSnapshot(
   return { result: data.result as MrpResult, computedAt: data.computed_at as string };
 }
 
+export async function readListMrpComputedAt(sb: Sb, companyId: number): Promise<string | null> {
+  const { data, error } = await sb.from('mrp_list_snapshots')
+    .select('computed_at')
+    .eq('company_id', companyId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return data.computed_at as string;
+}
+
 export async function storeListMrpSnapshot(
   sb: Sb,
+  bucket: R2Bucket | null,
   companyId: number,
   result: MrpResult,
   computedAtIso: string,
@@ -83,18 +138,21 @@ export async function storeListMrpSnapshot(
     { onConflict: 'company_id' },
   );
   if (error) throw new Error(`mrp_list_snapshot upsert failed: ${error.message}`);
+  await writeListMrpBodyToR2(bucket, companyId, JSON.stringify(result), computedAtIso);
 }
 
 export async function refreshListMrpSnapshot(
   sb: Sb,
+  bucket: R2Bucket | null,
   companyId: number,
   leadBuffers: LeadBuffers,
   nowIso: string,
+  sharedReads?: MrpSharedReads,
 ): Promise<{ result: MrpResult; computedAt: string }> {
   const result = await computeMrp(sb, {
-    catFilter: null, whFilter: null, includeUndated: true, companyId, leadBuffers,
+    catFilter: null, whFilter: null, includeUndated: true, companyId, leadBuffers, sharedReads,
   });
-  await storeListMrpSnapshot(sb, companyId, result, nowIso);
+  await storeListMrpSnapshot(sb, bucket, companyId, result, nowIso);
   return { result, computedAt: nowIso };
 }
 
@@ -110,15 +168,49 @@ export function deferMrpSnapshotRefresh(c: any, sb: Sb, companyId: number, where
   if (!MRP_REFRESH_COMPANY_IDS.includes(companyId)) return;
   const run = (async () => {
     const leadBuffers = await loadLeadBuffers(c.env.DB);
-    await refreshMrpSnapshot(sb, companyId, leadBuffers, new Date().toISOString());
-    await refreshListMrpSnapshot(sb, companyId, leadBuffers, new Date().toISOString());
+    const sharedReads: MrpSharedReads = new Map();
+    await refreshMrpSnapshot(sb, companyId, leadBuffers, new Date().toISOString(), sharedReads);
+    await refreshListMrpSnapshot(sb, c.env.POD_BUCKET ?? null, companyId, leadBuffers, new Date().toISOString(), sharedReads);
   })().catch((e: unknown) => {
-    // eslint-disable-next-line no-console
+    // eslint-disable-next-line no-console -- the Worker log is where a failed background refresh shows
     console.error(`[mrp-snapshot] ${where} company=${companyId}`, e);
   });
   try { c.executionCtx.waitUntil(run); }
   catch { }
 }
+
+async function touchSnapshot(sb: Sb, table: 'mrp_snapshots' | 'mrp_list_snapshots', companyId: number, nowIso: string, onlyIfComputedAt: string | null): Promise<boolean> {
+  let q = sb.from(table)
+    .update({ computed_at: nowIso, updated_at: nowIso })
+    .eq('company_id', companyId);
+  if (onlyIfComputedAt != null) q = q.eq('computed_at', onlyIfComputedAt);
+  const { data, error } = await q.select('company_id');
+  if (error) throw new Error(`${table} touch failed: ${error.message}`);
+  return Array.isArray(data) && data.length > 0;
+}
+
+/** Moves the list snapshot's time and its R2 copy's tag together. The row moves
+    only if it still has the R2 copy's time, so a body written in between is
+    never paired with the old R2 body; then false sends the cron to a full run. */
+export async function touchListSnapshot(sb: Sb, bucket: R2Bucket | null, companyId: number, nowIso: string): Promise<boolean> {
+  let copiedFrom: string | null = null;
+  if (bucket) {
+    try {
+      const obj = await bucket.get(listMrpSnapshotR2Key(companyId));
+      const bodyAt = obj?.customMetadata?.computedAt;
+      if (obj && bodyAt) {
+        await bucket.put(listMrpSnapshotR2Key(companyId), await obj.arrayBuffer(), { customMetadata: { computedAt: nowIso } });
+        copiedFrom = bodyAt;
+      }
+    } catch (e) {
+      // eslint-disable-next-line no-console -- readers fall back to the Supabase body; the log says why
+      console.error(`[mrp-list-snapshot] r2 touch company=${companyId}`, e);
+    }
+  }
+  return touchSnapshot(sb, 'mrp_list_snapshots', companyId, nowIso, copiedFrom);
+}
+
+export const MRP_CHANGE_GATE_KEY = 'cron-gate:mrp-snapshot:v1';
 
 /**
  * Refresh every live company's two stored MRP snapshots (page + list) — the scheduled (~15 min)
@@ -127,26 +219,49 @@ export function deferMrpSnapshotRefresh(c: any, sb: Sb, companyId: number, where
  * company: one company's failure is logged and never blocks another's, and the
  * whole job is fire-and-forget (`ctx.waitUntil`) so a slow run never stalls the
  * cron slot. `nowIso` is injected by the caller.
+ *
+ * When no scm row and no lead buffer changed since the last full run (and that
+ * run is under an hour old), the stored results are still right: only their
+ * time moves to now, so the lists keep reading them (30-min rule) with no MRP
+ * reads. Supabase egress, 2 Dec 2026: this job read millions of rows a night.
  */
-export async function refreshAllMrpSnapshots(env: Env, nowIso: string): Promise<void> {
+export async function refreshAllMrpSnapshots(env: Env, nowIso: string, today: string): Promise<void> {
   const sb = getSupabaseService(env);
   const leadBuffers = await loadLeadBuffers((env as { DB: unknown }).DB as Parameters<typeof loadLeadBuffers>[0]);
-  for (const companyId of MRP_REFRESH_COMPANY_IDS) {
-    try {
-      const { computedAt } = await refreshMrpSnapshot(sb, companyId, leadBuffers, nowIso);
-      // eslint-disable-next-line no-console
-      console.log(`[cron mrp-snapshot] company=${companyId} computedAt=${computedAt}`);
-    } catch (e) {
-      // eslint-disable-next-line no-console
-      console.error(`[cron mrp-snapshot] company=${companyId}`, e);
+  const bucket = (env as { POD_BUCKET?: R2Bucket }).POD_BUCKET ?? null;
+  const views = [
+    {
+      label: 'mrp-snapshot',
+      touch: (companyId: number) => touchSnapshot(sb, 'mrp_snapshots', companyId, nowIso, null),
+      refresh: (companyId: number, sharedReads: MrpSharedReads) => refreshMrpSnapshot(sb, companyId, leadBuffers, nowIso, sharedReads),
+    },
+    {
+      label: 'mrp-list-snapshot',
+      touch: (companyId: number) => touchListSnapshot(sb, bucket, companyId, nowIso),
+      refresh: (companyId: number, sharedReads: MrpSharedReads) => refreshListMrpSnapshot(sb, bucket, companyId, leadBuffers, nowIso, sharedReads),
+    },
+  ];
+  await refreshUnlessUnchanged(env, MRP_CHANGE_GATE_KEY, `${today}|${JSON.stringify(leadBuffers)}`, async (unchanged) => {
+    let allOk = true;
+    for (const companyId of MRP_REFRESH_COMPANY_IDS) {
+      const sharedReads: MrpSharedReads = new Map();
+      for (const v of views) {
+        try {
+          if (unchanged && await v.touch(companyId)) {
+            // eslint-disable-next-line no-console -- cron outcome line, read in the Worker log
+            console.log(`[cron ${v.label}] company=${companyId} unchanged, kept`);
+            continue;
+          }
+          const { computedAt } = await v.refresh(companyId, sharedReads);
+          // eslint-disable-next-line no-console -- cron outcome line, read in the Worker log
+          console.log(`[cron ${v.label}] company=${companyId} computedAt=${computedAt}`);
+        } catch (e) {
+          allOk = false;
+          // eslint-disable-next-line no-console -- cron outcome line, read in the Worker log
+          console.error(`[cron ${v.label}] company=${companyId}`, e);
+        }
+      }
     }
-    try {
-      const { computedAt } = await refreshListMrpSnapshot(sb, companyId, leadBuffers, nowIso);
-      // eslint-disable-next-line no-console
-      console.log(`[cron mrp-list-snapshot] company=${companyId} computedAt=${computedAt}`);
-    } catch (e) {
-      // eslint-disable-next-line no-console
-      console.error(`[cron mrp-list-snapshot] company=${companyId}`, e);
-    }
-  }
+    return allOk;
+  });
 }

@@ -308,6 +308,7 @@ export interface KpiUnit {
   lineTotalSen: number;
   fabricAddonUnitSen: number;
   specialSurchargeUnitSen: number;
+  specialPriceUnitSen?: Record<string, number>;
 }
 
 const flagMatchesUnit = (

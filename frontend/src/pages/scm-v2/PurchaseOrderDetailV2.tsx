@@ -61,6 +61,7 @@ import { useSetBreadcrumbs } from "../../hooks/useBreadcrumbs";
 import { useNotify } from "../../vendor/scm/components/NotifyDialog";
 import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
+import { writeFailedAs } from "../../vendor/scm/lib/mutation-error";
 import { useAuth as useHouzsAuth } from "../../auth/AuthContext";
 import { PoAmendmentCreateModal } from "../../components/scm-v2/PoAmendmentCreateModal";
 // Relationship map (owner 2026-07-27) — the purchase-side twin of the SO/DO/
@@ -69,6 +70,9 @@ import { DocumentRelationshipMapModal, DocumentChoiceDialog } from "../../compon
 import { usePoRelationshipMap } from "./po-relationship-map";
 import { usePoCancelAction } from "./use-po-cancel-action";
 import { PoLineAllocationsModal } from "../../components/scm-v2/PoLineAllocationsModal";
+import { PoLineWhereNowChip } from "../../components/scm-v2/PoLineWhereNowChip";
+import { coverageStateOf } from "../../components/coverage-state";
+import { lineWhereNow, usePoSoCoverage } from "../../vendor/scm/lib/flow-queries";
 import { PrintPreviewModal, useOpenPrintPreviewFromUrl, usePrintPreview } from "../../components/scm-v2/PrintPreviewModal";
 import { SoLinePhotoStrip } from "../../components/scm-v2/SoLinePhotoStrip";
 import type { PdfAction } from "../../vendor/scm/lib/pdf-common";
@@ -440,10 +444,12 @@ function PurchaseOrderDetailV2ReadOnly() {
     amendments: chainAmendments,
     onAmendmentClick: onChainAmendmentClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
   } = usePoRelationshipMap(purchaseOrder);
+  const poCoverage = usePoSoCoverage("po", purchaseOrder?.id ?? null);
 
   useSetBreadcrumbs([
     { label: "Purchase Orders", to: "/scm/purchase-orders" },
@@ -603,7 +609,7 @@ function PurchaseOrderDetailV2ReadOnly() {
       title: `Reopen cancelled PO ${purchaseOrder.po_number}?`,
       confirmLabel: "Reopen",
     })) {
-      reopenPo.mutate(purchaseOrder.id);
+      reopenPo.mutate(purchaseOrder.id, { onError: writeFailedAs("Reopen failed") });
     }
   };
 
@@ -870,32 +876,8 @@ function PurchaseOrderDetailV2ReadOnly() {
                 <span className="text-ink-muted">{` (qty ${a.qty})`}</span>
               </span>
             ))}
-            {/* No explicit slices -> show the EFFECTIVE assignment instead of a
-                dash. The coarse Source-SO link (or STOCK) is what actually
-                governs this line, and rendering "—" while the list shows an
-                Assigned SO read as a contradiction. Owner, 2026-08-06: "明明显示
-                有 SO,可是 allocation 却显示没有". A stored Source-SO link wears the
-                MUTED PROVENANCE dress even when implicit — under the three-identity
-                language a dash means FLOATING, and this is a stored fact (owner,
-                2026-08-07: the list and the editor read as two different answers).
-                Only the no-link STOCK case stays dashed. */}
             {allocs.length === 0 && (
-              <span
-                title={
-                  l.so_doc_no
-                    ? `Whole line (qty ${l.qty}) bought for ${l.so_doc_no} — procurement provenance, not the live assignment; add a slice to split it.`
-                    : `Whole line (qty ${l.qty}) bought for stock — no Source SO link; add a slice to attribute it.`
-                }
-                className={cn(
-                  "rounded border px-1.5 py-0.5 font-mono text-[10.5px]",
-                  l.so_doc_no
-                    ? "border-border-subtle bg-surface-dim font-semibold text-ink-secondary"
-                    : "border-dashed border-border text-ink-secondary"
-                )}
-              >
-                {l.so_doc_no ?? "STOCK"}
-                <span className="text-ink-muted">{` (qty ${l.qty})`}</span>
-              </span>
+              <PoLineWhereNowChip where={lineWhereNow(poCoverage.data, l.item_code)} lineQty={Number(l.qty)} coverage={coverageStateOf(poCoverage)} />
             )}
             {(purchaseOrder?.status || "").toUpperCase() !== "CANCELLED" && (
               <button
@@ -1440,6 +1422,7 @@ function PurchaseOrderDetailV2ReadOnly() {
 
       <DocumentRelationshipMapModal
         open={relMapOpen}
+        fullMap={id ? { type: "po", id: id } : null}
         onClose={() => setRelMapOpen(false)}
         nodes={chainNodes}
         onNodeClick={(n) => {
@@ -1452,6 +1435,7 @@ function PurchaseOrderDetailV2ReadOnly() {
         rowLabels={{ primary: "Purchase chain", secondary: "After goods receipt" }}
         amendmentsLabel="Related amendments (Sales Order & this PO)"
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

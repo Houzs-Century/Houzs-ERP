@@ -3,26 +3,35 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { writeScmHandoff } from '../../lib/scmHandoffStorage';
 import { readConvertScope, UnrecognisedScopeNotice } from '../../lib/convertScope';
-import { ArrowRight, Search, X } from 'lucide-react';
+import { ArrowRight, X } from 'lucide-react';
 import { Button } from '@2990s/design-system';
-import { fmtDateOrDash, fmtQty } from '../../../../shared/src/vendor/shared/format';
+import { fmtDateOrDash } from '../../../../shared/src/vendor/shared/format';
 import {
   useOutstandingGrnItems,
   type OutstandingGrnItem,
 } from '../../vendor/scm/lib/suppliers-queries';
 import { filterOutstandingGrnLines, notePoLabel } from '../../vendor/scm/lib/outstanding-grn-search';
-import { VariantDescription } from '../../vendor/scm/components/VariantDescription';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import styles from './SalesOrderDetail.module.css';
 import { PageHeader } from '../../components/Layout';
-import { SearchInput } from '../../components/Button';
-import { SearchScopeHint } from '../../components/SearchScopeHint';
+import { BillDocPicker, type BillPickerAdapter } from '../../components/scm-v2/BillDocPicker';
 
-import { fmtMoneySen } from '../../../../shared/src/vendor/shared/format';
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
-const fmtRm = (centi: number, currency = 'MYR'): string =>
-  fmtMoneySen(centi, currency);
+/** A GRN line in the shared bill picker. */
+export const GRN_BILL_ADAPTER: BillPickerAdapter<OutstandingGrnItem> = {
+  key: (l) => l.grnItemId,
+  docNo: (l) => l.grnDocNo,
+  docMeta: (lines) => [lines[0]!.supplierName || lines[0]!.supplierCode, notePoLabel([...lines]), `Received ${fmtDateOrDash(lines[0]!.receivedAt)}`].filter(Boolean).join(' · '),
+  itemCode: (l) => l.itemCode,
+  itemGroup: (l) => l.itemGroup,
+  variants: (l) => l.variants,
+  description: (l) => l.description,
+  remaining: (l) => l.remaining,
+  unitPriceSen: (l) => l.unitPriceSen,
+  currency: () => 'MYR',
+  unavailable: () => null,
+};
 
 export const PurchaseInvoiceFromGrn = () => {
   const navigate = useNavigate();
@@ -167,6 +176,31 @@ export const PurchaseInvoiceFromGrn = () => {
     navigate(`/scm/purchase-invoices/new?grnId=${encodeURIComponent(activeGrnId)}${extra}&fromPicks=1`);
   };
 
+  const statusText = (
+    /* The ternary went loading → empty with no error arm, so a failed
+                  read announced that every posted GRN had already been invoiced
+                  — the opposite of the truth, and revenue goes unbilled on it.
+
+                  AND THE EMPTY ARM SAID THE SAME THING (owner 2026-08-17). On
+                  the purchase side that sentence is the expensive one: an
+                  operator who believes a note is fully invoiced stops looking,
+                  and the unlinked-line defect means a receipt can read as
+                  outstanding while a PI already billed it — the two errors point
+                  opposite ways and both end in a supplier paid wrong. An empty
+                  read establishes nothing: scopeToCompany fails closed
+                  (scm/lib/companyScope.ts -> .in('company_id', []) returns []
+                  with error: null), PostgREST truncates at db-max-rows in
+                  silence, and a swallowed read error is shaped like an empty
+                  one. Say what was searched; let the note's own balance say
+                  what is true. */
+    itemsQ.isLoading ? 'Loading…'
+      : itemsQ.isError ? "We couldn't load the outstanding lines — please refresh and try again."
+      : items.length === 0 ? (allItems.length > 0
+          ? `None of the ${allItems.length} outstanding line(s) that loaded belong to the note you came from — use “Show all outstanding notes” to see the rest.`
+          : 'This search came back with no outstanding GRN lines. That is not the same as every posted note having been billed — the list only covers the company you are working in, and notes it cannot see look identical to notes that are done. Open the goods-received note and check its invoiced balance before treating this as nothing left to bill.')
+      : `${visibleItems.length === items.length ? '' : `${visibleItems.length} of `}${items.length} line${items.length === 1 ? '' : 's'} across ${grouped.length} GRN${grouped.length === 1 ? '' : 's'}`
+  );
+
   return (
     <div className="space-y-4">
       <PageHeader back
@@ -191,215 +225,78 @@ export const PurchaseInvoiceFromGrn = () => {
         }
       />
 
-      <section className={styles.card}>
-        <div className={styles.cardHeader}>
-          <h2 className={styles.cardTitle}>Outstanding GRN Lines</h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <Button variant="ghost" size="sm" onClick={clearAll} disabled={Object.keys(picks).length === 0}>
-              <X {...ICON} /> Clear picks
-            </Button>
-            <span style={{ fontSize: 'var(--fs-12)', color: 'var(--fg-muted)' }}>
-              {/* The ternary went loading → empty with no error arm, so a failed
-                  read announced that every posted GRN had already been invoiced
-                  — the opposite of the truth, and revenue goes unbilled on it.
-
-                  AND THE EMPTY ARM SAID THE SAME THING (owner 2026-08-17). On
-                  the purchase side that sentence is the expensive one: an
-                  operator who believes a note is fully invoiced stops looking,
-                  and the unlinked-line defect means a receipt can read as
-                  outstanding while a PI already billed it — the two errors point
-                  opposite ways and both end in a supplier paid wrong. An empty
-                  read establishes nothing: scopeToCompany fails closed
-                  (scm/lib/companyScope.ts -> .in('company_id', []) returns []
-                  with error: null), PostgREST truncates at db-max-rows in
-                  silence, and a swallowed read error is shaped like an empty
-                  one. Say what was searched; let the note's own balance say
-                  what is true. */}
-              {itemsQ.isLoading ? 'Loading…'
-                : itemsQ.isError ? "We couldn't load the outstanding lines — please refresh and try again."
-                : items.length === 0 ? (allItems.length > 0
-                    ? `None of the ${allItems.length} outstanding line(s) that loaded belong to the note you came from — use “Show all outstanding notes” to see the rest.`
-                    : 'This search came back with no outstanding GRN lines. That is not the same as every posted note having been billed — the list only covers the company you are working in, and notes it cannot see look identical to notes that are done. Open the goods-received note and check its invoiced balance before treating this as nothing left to bill.')
-                : `${visibleItems.length === items.length ? '' : `${visibleItems.length} of `}${items.length} line${items.length === 1 ? '' : 's'} across ${grouped.length} GRN${grouped.length === 1 ? '' : 's'}`}
-            </span>
-          </div>
-        </div>
-        <div style={{ padding: '0 var(--space-4)' }}>
-          <UnrecognisedScopeNotice unknown={scope.unknown} />
-        </div>
-        {itemsQ.data?.truncated && (
-          <p role="alert" style={{ color: 'var(--c-burnt)', fontSize: 'var(--fs-12)', padding: '0 var(--space-4) var(--space-2)' }}>
-            This list is not complete: the server stopped reading goods-received notes at its limit, so some notes with lines still to bill are missing here and from the search.
+      <BillDocPicker
+        cardTitle="Outstanding GRN Lines"
+        statusText={statusText}
+        clearDisabled={Object.keys(picks).length === 0}
+        onClear={clearAll}
+        notices={
+          <>
+            <div style={{ padding: '0 var(--space-4)' }}>
+              <UnrecognisedScopeNotice unknown={scope.unknown} />
+            </div>
+            {itemsQ.data?.truncated && (
+              <p role="alert" style={{ color: 'var(--c-burnt)', fontSize: 'var(--fs-12)', padding: '0 var(--space-4) var(--space-2)' }}>
+                This list is not complete: the server stopped reading goods-received notes at its limit, so some notes with lines still to bill are missing here and from the search.
+              </p>
+            )}
+            {scope.keys.size > 0 && (
+              <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-12)', padding: '0 var(--space-4) var(--space-2)' }}>
+                Showing{' '}
+                <strong>
+                  {scope.keys.size === 1
+                    ? (items.length > 0 ? items[0].grnDocNo : 'this note')
+                    : `${scope.keys.size} notes`}
+                </strong>{' '}
+                only.{' '}
+                <Link to="/scm/purchase-invoices/from-grn" style={{ color: 'var(--c-burnt)', textDecoration: 'underline' }}>
+                  Show all outstanding notes
+                </Link>
+              </p>
+            )}
+          </>
+        }
+        explanation={
+          <>
+            One purchase invoice covers one supplier — tick lines from as many of that supplier&rsquo;s notes as the
+            invoice bills, then Continue to review. Nothing is invoiced until you click Create on the next screen.
+            {pickedGrnIds.length > 1 && (
+              <strong style={{ color: 'var(--c-burnt)' }}> Billing {pickedGrnIds.length} notes as one invoice.</strong>
+            )}
+          </>
+        }
+        search={{ value: query, onChange: setQuery, placeholder: 'Search GRN, supplier, PO, item…', ariaLabel: 'Search outstanding GRN lines', hiddenPickCount, submitVerb: 'Continue' }}
+        emptyState={itemsQ.isLoading ? null : items.length > 0 ? (
+          <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-13)' }}>
+            No outstanding line matches &ldquo;{query.trim()}&rdquo;.{' '}
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              style={{ background: 'none', border: 0, padding: 0, font: 'inherit', cursor: 'pointer', color: 'var(--c-burnt)', textDecoration: 'underline' }}
+            >
+              Clear the search
+            </button>
+          </p>
+        ) : (
+          <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-13)' }}>
+            Once a GRN is posted (and not yet fully invoiced), its lines will show up here.
           </p>
         )}
-        {scope.keys.size > 0 && (
-          <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-12)', padding: '0 var(--space-4) var(--space-2)' }}>
-            Showing{' '}
-            <strong>
-              {scope.keys.size === 1
-                ? (items.length > 0 ? items[0].grnDocNo : 'this note')
-                : `${scope.keys.size} notes`}
-            </strong>{' '}
-            only.{' '}
-            <Link to="/scm/purchase-invoices/from-grn" style={{ color: 'var(--c-burnt)', textDecoration: 'underline' }}>
-              Show all outstanding notes
-            </Link>
-          </p>
-        )}
-        <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-13)', padding: '0 var(--space-4) var(--space-2)' }}>
-          One purchase invoice covers one supplier — tick lines from as many of that supplier&rsquo;s notes as the
-          invoice bills, then Continue to review. Nothing is invoiced until you click Create on the next screen.
-          {pickedGrnIds.length > 1 && (
-            <strong style={{ color: 'var(--c-burnt)' }}> Billing {pickedGrnIds.length} notes as one invoice.</strong>
-          )}
-        </p>
-        <div style={{ padding: 'var(--space-2) var(--space-4) 0' }}>
-          <SearchInput
-            value={query}
-            onChange={setQuery}
-            placeholder="Search GRN, supplier, PO, item…"
-            aria-label="Search outstanding GRN lines"
-            leadingIcon={<Search size={14} strokeWidth={1.75} />}
-            inputClassName="!pl-8"
-          />
-          <SearchScopeHint scope="loaded" className="mt-1 px-1" />
-          {hiddenPickCount > 0 && (
-            <p style={{ margin: 'var(--space-1) 0 0', fontSize: 'var(--fs-12)', color: 'var(--c-burnt)' }}>
-              {`${hiddenPickCount} ticked line${hiddenPickCount === 1 ? '' : 's'} hidden by this search will still go forward when you Continue.`}
-            </p>
-          )}
-        </div>
-        <div className={styles.cardBody} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-          {grouped.length === 0 && !itemsQ.isLoading && (items.length > 0 ? (
-            <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-13)' }}>
-              No outstanding line matches &ldquo;{query.trim()}&rdquo;.{' '}
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                style={{ background: 'none', border: 0, padding: 0, font: 'inherit', cursor: 'pointer', color: 'var(--c-burnt)', textDecoration: 'underline' }}
-              >
-                Clear the search
-              </button>
-            </p>
-          ) : (
-            <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-13)' }}>
-              Once a GRN is posted (and not yet fully invoiced), its lines will show up here.
-            </p>
-          ))}
-          {grouped.map(({ docNo, meta, lines }) => {
-            const otherSupplier = Boolean(activeSupplierId) && activeSupplierId !== meta.supplierId;
-            const otherFx       = Boolean(activeFxKey) && activeFxKey !== fxKeyOf(meta);
-            const locked        = otherSupplier || otherFx;
-            const allPicked = lines.every((l) => picks[l.grnItemId]?.picked);
-            return (
-              <div key={docNo} style={{
-                border: '1px solid var(--line)',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--c-paper)',
-                padding: 'var(--space-3) var(--space-4)',
-                opacity: locked ? 0.5 : 1,
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: locked ? 'not-allowed' : 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={allPicked}
-                      disabled={locked}
-                      onChange={() => toggleAllInGrn(lines, !allPicked)}
-                    />
-                    <strong>{docNo}</strong>
-                  </label>
-                  <span style={{ fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>
-                    {[meta.supplierName || meta.supplierCode,
-                      notePoLabel(lines),
-                      `Received ${fmtDateOrDash(meta.receivedAt)}`,
-                    ].filter(Boolean).join(' · ')}
-                  </span>
-                  {locked && (
-                    <span style={{ fontSize: 'var(--fs-12)', color: 'var(--fg-soft)', fontStyle: 'italic' }}>
-                      {otherSupplier
-                        ? 'Different supplier — clear your picks to bill this note instead'
-                        : 'Different currency — clear your picks to bill this note instead'}
-                    </span>
-                  )}
-                </div>
-
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: '24px minmax(120px, 1fr) minmax(200px, 2fr) 90px 80px 110px',
-                  gap: 'var(--space-2)',
-                  alignItems: 'center',
-                  fontSize: 'var(--fs-12)',
-                  fontFamily: 'var(--font-button)',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.08em',
-                  color: 'var(--fg-soft)',
-                  padding: 'var(--space-2) 0',
-                  borderBottom: '1px solid var(--line)',
-                }}>
-                  <div></div>
-                  <div>Item Code</div>
-                  <div>Description</div>
-                  <div style={{ textAlign: 'right' }}>Remaining</div>
-                  <div style={{ textAlign: 'right' }}>Bill Qty</div>
-                  <div style={{ textAlign: 'right' }}>Line Value</div>
-                </div>
-
-                {lines.map((l) => {
-                  const p = picks[l.grnItemId];
-                  const on = Boolean(p?.picked);
-                  const pickQty = on ? p!.qty : l.remaining;
-                  return (
-                    <div
-                      key={l.grnItemId}
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '24px minmax(120px, 1fr) minmax(200px, 2fr) 90px 80px 110px',
-                        gap: 'var(--space-2)',
-                        alignItems: 'center',
-                        padding: 'var(--space-2) 0',
-                        borderBottom: '1px solid var(--line)',
-                        background: on ? 'rgba(213, 90, 40, 0.04)' : 'transparent',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={on}
-                        disabled={locked}
-                        onChange={() => togglePick(l)}
-                      />
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-13)' }}>{l.itemCode}</span>
-                      <div style={{ fontSize: 'var(--fs-13)' }}>
-                        <VariantDescription
-                          itemCode={l.itemCode}
-                          itemGroup={l.itemGroup}
-                          variants={l.variants}
-                          description={l.description}
-                        />
-                      </div>
-                      <span style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-13)' }}>{fmtQty(l.remaining)}</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={l.remaining}
-                        value={on ? pickQty : ''}
-                        placeholder={String(l.remaining)}
-                        onChange={(e) => setQty(l, Math.min(l.remaining, Math.max(0, Number(e.target.value) || 0)))}
-                        disabled={!on || locked}
-                        className={styles.fieldInput}
-                        style={{ textAlign: 'right', padding: '4px 6px', fontSize: 'var(--fs-13)' }}
-                      />
-                      <span style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-12)' }}>
-                        {fmtRm(pickQty * l.unitPriceSen)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+        lines={visibleItems}
+        adapter={GRN_BILL_ADAPTER}
+        remainingHead="Remaining"
+        extraColumns={[]}
+        picks={picks}
+        lockReason={(meta) => (activeSupplierId && activeSupplierId !== meta.supplierId
+          ? 'Different supplier — clear your picks to bill this note instead'
+          : activeFxKey && activeFxKey !== fxKeyOf(meta)
+            ? 'Different currency — clear your picks to bill this note instead'
+            : null)}
+        onToggle={togglePick}
+        onToggleDoc={(lines, on) => toggleAllInGrn([...lines], on)}
+        onQty={setQty}
+        lineAriaLabels={false}
+      />
     </div>
   );
 };

@@ -32,7 +32,7 @@ import { bookSpellingOrOwn } from '../../services/autocount-writeback';
 import { LOCATION_MAP } from '../../services/autocount-master-maps';
 import { soBookHeaderOf } from './so-book-header';
 import { bookLineItem } from '../../services/autocount-book-item';
-import { soDeliverableRemaining } from '../routes/delivery-orders-mfg';
+import { soDeliveredCounts } from './so-deliverable-remaining';
 import type { SoListLine } from './so-line-export-columns';
 
 export const SO_LINE_READ_COLS =
@@ -164,7 +164,7 @@ export async function attachSoLines(
   let reading = prior?.deliverable ?? null;
   if (!reading) {
     try {
-      reading = await soDeliverableRemaining(sb, docNos);
+      reading = await soDeliveredCounts(sb, docNos);
     } catch (e) {
       return { error: `delivered quantities: ${(e as Error).message}`, lineCount: 0 };
     }

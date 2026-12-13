@@ -1,4 +1,6 @@
 
+import { soLineBindingKindsByIds } from '../lib/so-line-binding-kind';
+import { deliverableSoLines } from '../lib/deliverable-so-lines';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { propagateDoCrewToTrip } from '../lib/trip-crew-sync';
@@ -28,7 +30,7 @@ import { revertDeliveryOrderHandler } from './delivery-order-revert';
 import type { Env, Variables } from '../env';
 import { writeMovements, defaultWarehouseId } from '../lib/inventory-movements';
 import { dateOrNull, coerceEmptyDates, normalizeEventDay } from '../lib/date-coerce';
-import { allocateAcrossBuckets } from '../lib/bucket-cost-allocation';
+import { allocateAcrossBuckets, rescueUnmatchedLines } from '../lib/bucket-cost-allocation';
 import { doCancelDbRefusal, doHasDownstream } from '../lib/downstream-lock';
 import { claimedSoItemIdsOnDo, fillMissingSoItemIds } from '../lib/derive-do-so-item-id';
 import { DO_AUDIT_FIELDS, DO_AUDIT_SELECT, DO_LINE_AUDIT_FIELDS, DO_IDENTITY_LABELS } from '../lib/do-audit-fields';
@@ -49,9 +51,11 @@ import { shippedDoSpecRefusal } from '../lib/do-spec-lock-check';
 import { doSpecLocked } from '../shared/do-spec-lock';
 import { returnDoUnitsAtCost, returnedAsInRow, describeFailedReturns, type DoUnitReturn } from '../lib/do-resync-return';
 import { canonicalVariantKey, computeVariantKey, isServiceLine, effectiveSoDelivery, type VariantAttrs } from '../shared';
+import { pickRackPlacements, type RackPlacementRow } from '../lib/doc-rack-sync';
 import { loadIncomingLines, subtractOutstanding, allocateExpectedBatches } from '../lib/do-live-allocator';
 import { loadCommittedShipments } from '../lib/committed-shipments';
 import { syncSoDeliveredFromDo } from '../lib/so-delivery-sync';
+import { runDeliveryInvoiceBestEffort } from '../lib/delivery-invoice-run';
 import { findOverDeliveredSoItems, findOverDeliveredUnlinkedItems } from '../lib/do-over-delivery';
 import { findUnlinkedSoLines, unlinkedSoLinesResponse, itemCodeKey } from '../lib/do-unlinked-so-lines';
 import { findNotReadySoLines, itemsNotReadyResponse } from '../lib/do-not-ready-lines';
@@ -59,7 +63,9 @@ import { unlinkedScanRefusal } from '../lib/unlinked-line-edit-guard';
 import { maybeSendDeliveryOrderEmail } from '../lib/do-email';
 import { maybeSendPodDeliveredWhatsApp } from '../lib/pod-delivered-message';
 import { todayMyt } from '../lib/my-time';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { chunkIn } from '../lib/paginate-all';
+import { getSql, resolveDatabaseUrl } from '../../db/pg';
+import { deliverableDocNos } from '../lib/deliverable-docs-sql';
 import { eager } from '../lib/concurrency';
 import { buildDoListRows } from '../lib/do-list-rows';
 import { attachDoLines } from '../lib/do-list-lines';
@@ -78,6 +84,7 @@ import { scopeToCompany, scopeToAllowedCompanies, activeCompanyId, stampCompany,
 import { stampSoRefsCamel } from '../lib/so-ref-lookup';
 import type { getSupabaseService } from '../../db/supabase';
 import { SO_CONVERT_HEADER, soHeaderToDoSource, missingSourceFields, soPlannedDeliveryDate } from '../lib/so-to-do-fields';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { canViewAllSales, canViewScmFinance } from '../lib/houzs-perms';
 import { SO_ITEM_FINANCE_KEYS } from '../lib/finance-keys';
 import { freezeShipCost } from '../lib/fulfillment-costing';
@@ -85,7 +92,7 @@ import { validateItemCodes, unknownItemCodeResponse } from '../lib/validate-item
 import { resolveItemGroups } from '../lib/sku-category';
 import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-bucket-key';
 import { adoptSoLineSpecs } from '../lib/do-so-spec';
-import { variantTrackedCompany } from '../lib/binding-mode';
+import { canonicalBucketCompany, variantTrackedCompany } from '../lib/binding-mode';
 import { buildDoItemRow as buildItemRow, loadCarriedSoLinePhotos, carriedPhotoUrls } from '../lib/do-item-row';
 import { recomputeDoTotals as recomputeTotals } from '../lib/do-totals';
 import { isSoLineOverDelivered, soRemainingByItemId } from '../lib/so-remaining-by-item';
@@ -101,7 +108,7 @@ import {
 } from '../lib/ship-commitment';
 import { loadSofaBatchStock, sofaStockKey } from '../lib/sofa-set-coverage';
 import { buildDoReversalRows } from '../lib/do-reversal';
-import { resolveDoLineWarehouses, doShipFromWarehouseId } from '../lib/do-line-warehouses';
+import { resolveDoLineWarehouses, resolveDoLineStock, ownWarehouseLegs, doShipFromWarehouseId } from '../lib/do-line-warehouses';
 import { resolveHardBoundCostBatches, costBatchNoteText, type CostBatchMode, type CostBatchNote } from '../lib/hard-bound-cost-batch';
 import { doWarehouseLabels } from '../lib/do-warehouse-labels';
 import { isMigratedNoStock } from '../lib/migrated-no-stock';
@@ -114,10 +121,12 @@ import { advanceSoGeneration } from '../lib/so-generation';
 import { recordEntityAudit, diffFields, compactChanges, fieldChange } from '../lib/entity-audit';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
 import { resolveWorkedOutSources } from '../lib/do-line-worked-out-sources';
+import { resolveDoSourceChains } from '../lib/do-line-source';
+import { sharedLiveMrp } from '../lib/live-mrp-memo';
 import { queueDoShippedFromStamp, markDoShippedFromReturned, withShippedFromStamp, DO_RACK_OUT_REASON } from '../lib/do-shipped-from-stamp'; import { rackShipState, retireDoRackCycle, DO_RACK_IN_REASON } from '../lib/do-rack-cycle';
 import { withSoRefDocNos } from '../lib/so-ref-search';
-import { stockTxFor, type StockTx } from '../lib/stock-post-tx'; import { doShipCoreFailure, doShipFailureResponse, keepCreatedDoAsDraft, type DoShipFlip, type DoShipTail } from '../lib/do-ship-atomic';
-import { hasUnreadableLines, unreadableMovementError } from '../lib/failed-read-refusal'; import { readFailure, readFailureError } from '../lib/read-failure'; import { noteResyncReadFailure, revertShipOnUnreadLines } from '../lib/do-read-guards'; import { reshipAfterRevert } from '../lib/do-stock-cycle';
+import { stockTxFor, type StockTx } from '../lib/stock-post-tx'; import { cancelDoAtomically, doCancelStockFailureBody, isDoCancelFlipMiss, type DoCancelFlipResult } from '../lib/do-cancel-atomic'; import { doShipCoreFailure, doShipFailureResponse, keepCreatedDoAsDraft, type DoShipFlip, type DoShipTail } from '../lib/do-ship-atomic';
+import { hasUnreadableLines, ReadFailedError, unreadableMovementError } from '../lib/failed-read-refusal'; import { readFailure, readFailureError } from '../lib/read-failure'; import { noteResyncReadFailure, revertShipOnUnreadLines } from '../lib/do-read-guards'; import { reshipAfterRevert } from '../lib/do-stock-cycle';
 import { stepClock, timed } from '../../lib/step-timing';
 
 export const deliveryOrdersMfg = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -250,7 +259,8 @@ const HEADER =
   /* Mig 0324 — the HOLD MARKER, the DO's first hold ever and the one that
      needed no enum change. docs/modules/delivery-order.md. */
   HOLD_COLUMNS;
-export const DO_LIST_HEADER = HEADER;
+/** The list and export rows: no `signature_data` (a base64 PNG, ~17 KB per signed DO); only GET /:id shows it. */
+export const DO_LIST_HEADER = HEADER.replace('signature_data, ', '');
 
 const DO_FINANCE_KEYS = [
   'mattress_sofa_sen', 'bedframe_sen', 'accessories_sen', 'others_sen', 'service_sen',
@@ -541,13 +551,12 @@ async function resolveDoSofaBatchMap(
   const batchBySoItem = new Map<string, string>();
   const soItemIds = [...new Set(items.map((it) => it.so_item_id ?? null).filter((x): x is string => !!x))];
   if (soItemIds.length === 0) return batchBySoItem;
-  try {
-    const { data: bRows, error } = await sb.from('mfg_sales_order_items')
-      .select('id, allocated_batch_no').in('id', soItemIds);
-    if (!error) for (const r of (bRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
-      if (r.allocated_batch_no) batchBySoItem.set(r.id, r.allocated_batch_no);
-    }
-  } catch { }
+  const { data: bRows, error: bRowsErr } = await scopeToCompanyIdOrOpen(sb.from('mfg_sales_order_items')
+    .select('id, allocated_batch_no').in('id', soItemIds), companyId);
+  if (bRowsErr) throw new ReadFailedError('the batches the sales order lines were allocated', bRowsErr);
+  for (const r of (bRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
+    if (r.allocated_batch_no) batchBySoItem.set(r.id, r.allocated_batch_no);
+  }
   for (const it of items) {
     const sid = it.so_item_id ?? null;
     const committed = it.committed_po_batch_no ?? null;
@@ -631,8 +640,8 @@ async function restampDoActualCostInner(sb: Parameters<typeof restampDoActualCos
     if (!items || items.length === 0) return;
 
     const lineWh = await resolveDoLineWarehouses(
-      sb, items as Array<{ id: string; so_item_id?: string | null }>, headerWarehouseId,
-      (doHeader as { company_id?: number | null }).company_id ?? undefined);
+      sb, items as Array<{ id: string; so_item_id?: string | null; qty?: number | null }>, headerWarehouseId,
+      (doHeader as { company_id?: number | null }).company_id ?? undefined, deliveryOrderId);
 
     const { batchBySoItem } = await resolveDoCostBatchMap(
       sb,
@@ -653,7 +662,7 @@ async function restampDoActualCostInner(sb: Parameters<typeof restampDoActualCos
     type Agg = { net_qty: number; net_cost: number };
     const aggByBucket = new Map<string, Agg>();
     const costVk = (vk: string | null): string =>
-      variantTrackedCompany((doHeader as { company_id?: number | null }).company_id ?? null) ? canonicalVariantKey(vk) : (vk ?? '');
+      canonicalBucketCompany((doHeader as { company_id?: number | null }).company_id ?? null) ? canonicalVariantKey(vk) : (vk ?? '');
     for (const m of (movs ?? []) as Array<{
       movement_type: string; warehouse_id: string; item_code: string;
       variant_key: string | null; batch_no?: string | null; qty: number; total_cost_sen: number | null;
@@ -667,8 +676,10 @@ async function restampDoActualCostInner(sb: Parameters<typeof restampDoActualCos
       else if (m.movement_type === 'IN') { agg.net_qty -= q; agg.net_cost -= cost; }
     }
 
+    const lineKey = (it: any): string => `${lineWh.get(it.id) ?? ''}::${it.item_code}::${costVk(computeVariantKey(it.item_group ?? null, it.variants ?? null))}::${it.so_item_id ? (batchBySoItem.get(it.so_item_id) ?? '') : ''}`;
+    const rescued = rescueUnmatchedLines(items as Array<{ id: string; qty: number }>, aggByBucket, lineKey);
     const allocByLine = allocateAcrossBuckets(items as Array<{ id: string; qty: number }>, aggByBucket,
-      (it: any) => `${lineWh.get(it.id) ?? ''}::${it.item_code}::${costVk(computeVariantKey(it.item_group ?? null, it.variants ?? null))}::${it.so_item_id ? (batchBySoItem.get(it.so_item_id) ?? '') : ''}`);
+      (it: any) => rescued.get(it.id) ?? lineKey(it));
     for (const it of items as Array<{
       id: string; so_item_id?: string | null; item_code: string; qty: number;
       item_group?: string | null; variants?: VariantAttrs | null; line_total_sen: number | null;
@@ -706,16 +717,22 @@ async function checkDoStockAvailability(
 ): Promise<StockShortage[]> {
   const shippable = stockCheckableLines(lines, new Set());
   if (shippable.length === 0) return [];
-  const lineWh = await resolveDoLineWarehouses(sb, shippable.map((l) => ({ id: l.lineRef, so_item_id: l.soItemId })), headerWarehouseId, companyId);
+  const lineStock = await resolveDoLineStock(sb, shippable.map((l) => ({ id: l.lineRef, so_item_id: l.soItemId, qty: Number(l.qty) })), headerWarehouseId, companyId, null);
+  if (!lineStock.ok) throw new Error(lineStock.reason);
+  const lineWh = lineStock.primary;
   const active = await uncoveredStockCheckLines(sb, shippable, lineWh, companyId);
   if (active.length === 0) return [];
   const byWh = new Map<string, Array<{ itemCode: string; productName: string | null; variantKey: string; qty: number }>>();
   for (const l of active) {
-    const wh = lineWh.get(l.lineRef) ?? null;
-    if (!wh) continue;
-    const arr = byWh.get(wh) ?? [];
-    arr.push({ itemCode: l.itemCode, productName: l.productName, variantKey: l.variantKey, qty: Number(l.qty) });
-    byWh.set(wh, arr);
+    let left = Number(l.qty);
+    for (const leg of lineStock.legs.get(l.lineRef) ?? []) {
+      const qty = Math.min(left, leg.qty);
+      if (qty <= 0) continue;
+      left -= qty;
+      const arr = byWh.get(leg.warehouseId) ?? [];
+      arr.push({ itemCode: l.itemCode, productName: l.productName, variantKey: l.variantKey, qty });
+      byWh.set(leg.warehouseId, arr);
+    }
   }
   const shortages: StockShortage[] = [];
   for (const [wh, reqs] of byWh) shortages.push(...(await checkStockAvailability(sb, wh, reqs, companyId)));
@@ -794,39 +811,48 @@ async function deductInventoryCore(sb: Parameters<typeof writeMovements>[0], del
   const isDropship = (doHeader as { is_dropship?: boolean } | null)?.is_dropship === true;
   if (!items) return done([]);
 
-  const lineWh = await resolveDoLineWarehouses(
-    sb, items as Array<{ id: string; so_item_id?: string | null }>, headerWarehouseId,
-    (doHeader as { company_id?: number | null } | null)?.company_id ?? undefined);
+  const lineStock = await resolveDoLineStock(
+    sb, items as Array<{ id: string; so_item_id?: string | null; qty?: number | null }>, headerWarehouseId,
+    (doHeader as { company_id?: number | null } | null)?.company_id ?? undefined, deliveryOrderId);
+  if (!lineStock.ok) return done([lineStock.reason]);
+  const lineWh = lineStock.primary;
 
-  const { batchBySoItem, notes: costNotes } = await resolveDoCostBatchMap(
-    sb,
-    items as Array<{ id: string; so_item_id?: string | null; item_code: string; item_group?: string | null; variants?: VariantAttrs | null; qty?: number | null }>,
-    isDropship,
-    (doHeader as { company_id?: number | null } | null)?.company_id ?? null,
-    lineWh, deliveryOrderId, 'ship',
-  );
+  let costBatches: { batchBySoItem: Map<string, string>; notes: CostBatchNote[] };
+  try {
+    costBatches = await resolveDoCostBatchMap(
+      sb,
+      items as Array<{ id: string; so_item_id?: string | null; item_code: string; item_group?: string | null; variants?: VariantAttrs | null; qty?: number | null }>,
+      isDropship,
+      (doHeader as { company_id?: number | null } | null)?.company_id ?? null,
+      lineWh, deliveryOrderId, 'ship',
+    );
+  } catch (e) {
+    if (e instanceof ReadFailedError) return done([e.message]);
+    throw e;
+  }
+  const { batchBySoItem, notes: costNotes } = costBatches;
 
   const byKey = new Map<string, {
     warehouse_id: string; item_code: string; variant_key: string; product_name: string | null; qty: number; batch_no: string | null;
     notes: CostBatchNote[];
   }>();
-  const shipKeyLine = (it: { id: string; item_code: string; item_group?: string | null; variants?: VariantAttrs | null }) =>
-    ({ item_code: it.item_code, item_group: it.item_group ?? null, variants: it.variants ?? null, warehouse_id: lineWh.get(it.id) ?? null });
+  const shipKeyLine = (it: { id: string; item_code: string; item_group?: string | null; variants?: VariantAttrs | null }, warehouseId: string | null) =>
+    ({ item_code: it.item_code, item_group: it.item_group ?? null, variants: it.variants ?? null, warehouse_id: warehouseId });
+  const shipLines = items as Array<{ id: string; so_item_id?: string | null; item_code: string; description: string | null; qty: number; item_group?: string | null; variants?: VariantAttrs | null }>;
   const shipKeyOf = await stockBucketKeyResolver(sb, (doHeader as { company_id?: number | null } | null)?.company_id ?? null,
-    (items as Array<{ id: string; item_code: string; item_group?: string | null; variants?: VariantAttrs | null }>).map(shipKeyLine));
-  for (const it of (items as Array<{ id: string; so_item_id?: string | null; item_code: string; description: string | null; qty: number; item_group?: string | null; variants?: VariantAttrs | null }>)) {
+    shipLines.flatMap((it) => (lineStock.legs.get(it.id) ?? []).map((leg) => shipKeyLine(it, leg.warehouseId))));
+  for (const it of shipLines) {
     if (isServiceLine({ itemGroup: it.item_group, itemCode: it.item_code })) continue;
-    const qty = Number(it.qty ?? 0);
-    if (qty <= 0) continue;
-    const warehouseId = lineWh.get(it.id) ?? null;
-    if (!warehouseId) continue;
-    const variantKey = shipKeyOf(shipKeyLine(it));
+    if (Number(it.qty ?? 0) <= 0) continue;
     const batchNo = it.so_item_id ? (batchBySoItem.get(it.so_item_id) ?? null) : null;
-    const k = `${warehouseId}::${it.item_code}::${variantKey}::${batchNo ?? ''}`;
     const lineNotes = it.so_item_id ? costNotes.filter((n) => n.soItemId === it.so_item_id) : [];
-    const cur = byKey.get(k);
-    if (cur) { cur.qty += qty; cur.notes.push(...lineNotes); }
-    else byKey.set(k, { warehouse_id: warehouseId, item_code: it.item_code, variant_key: variantKey, product_name: it.description, qty, batch_no: batchNo, notes: [...lineNotes] });
+    for (const leg of lineStock.legs.get(it.id) ?? []) {
+      const variantKey = shipKeyOf(shipKeyLine(it, leg.warehouseId));
+      const k = `${leg.warehouseId}::${it.item_code}::${variantKey}::${batchNo ?? ''}`;
+      const cur = byKey.get(k);
+      if (cur) { cur.qty += leg.qty; cur.notes.push(...lineNotes); }
+      else byKey.set(k, { warehouse_id: leg.warehouseId, item_code: it.item_code, variant_key: variantKey, product_name: it.description, qty: leg.qty, batch_no: batchNo, notes: [...lineNotes] });
+    }
   }
   for (const n of costNotes) {
     /* eslint-disable-next-line no-console */
@@ -852,7 +878,8 @@ async function deductInventoryCore(sb: Parameters<typeof writeMovements>[0], del
     if (!res.ok) movementErrors.push(`OUT ${doNo}: ${res.reason ?? 'unknown'}`);
   }
   try {
-    await stockOutDoLinesFromRacks(sb, deliveryOrderId, doNo, performedBy, lineWh, items as Array<Record<string, unknown>>, (doHeader as { company_id?: number | null } | null)?.company_id ?? null);
+    const rack = ownWarehouseLegs(lineStock.legs, items as Array<Record<string, unknown> & { id: string }>);
+    await stockOutDoLinesFromRacks(sb, deliveryOrderId, doNo, performedBy, rack.lineWh, rack.items, (doHeader as { company_id?: number | null } | null)?.company_id ?? null);
   } catch (e) { /* eslint-disable-next-line no-console */ console.error('[do-rack] stock-out failed:', e); }
   return { errors: movementErrors, tail: { deliveryOrderId, companyId: (doHeader as { company_id?: number | null } | null)?.company_id ?? null, wroteOut: movements.length > 0 } };
 }
@@ -927,23 +954,19 @@ export async function stockOutDoLinesFromRacks(
     const rackById = new Map(rackRows.map((r) => [r.id, r]));
 
     const { data: placements } = await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items')
-      .select('id, rack_id, qty, stocked_in_date')
+      .select('id, rack_id, qty, variant_key, stocked_in_date')
       .in('rack_id', rackIds).eq('item_code', itemCode), companyId)
       .order('stocked_in_date', { ascending: true });
-    const placementRows = (placements ?? []) as Array<{ id: string; rack_id: string; qty: number; stocked_in_date: string }>;
-
-    let remaining = qty;
+    /* Same variant first, then rows with no recorded variant; never another variant (review of #6222). */
+    const variantKey = computeVariantKey((it.item_group as string | null) ?? null, (it.variants as VariantAttrs | null) ?? null);
     const outByRack = new Map<string, number>();
-    for (const p of placementRows) {
-      if (remaining <= 0) break;
-      const take = Math.min(p.qty, remaining);
+    for (const { row: p, take } of pickRackPlacements((placements ?? []) as RackPlacementRow[], variantKey, qty)) {
       if (take >= p.qty) {
         await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').delete().eq('id', p.id), companyId);
       } else {
         await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').update({ qty: p.qty - take }).eq('id', p.id), companyId);
       }
       outByRack.set(p.rack_id, (outByRack.get(p.rack_id) ?? 0) + take);
-      remaining -= take;
     }
 
     if (outByRack.size === 0) {
@@ -961,6 +984,7 @@ export async function stockOutDoLinesFromRacks(
         rack_label: r?.rack ?? null,
         warehouse_id: r?.warehouse_id ?? warehouseId,
         item_code: itemCode,
+        variant_key: variantKey,
         product_name: (it.description as string | null) ?? null,
         source_doc_no: doNo,
         quantity: movedQty,
@@ -994,9 +1018,9 @@ export async function returnDoRacksOnCancel(sb: any, deliveryOrderId: string, do
   if ((alreadyBack ?? 0) > 0) return;
 
   const { data: outs } = await sb.from('warehouse_rack_movements')
-    .select('rack_id, rack_label, warehouse_id, item_code, product_name, quantity')
+    .select('rack_id, rack_label, warehouse_id, item_code, variant_key, product_name, quantity')
     .eq('movement_type', 'STOCK_OUT').eq('source_doc_no', doNo).eq('reason', OUT_REASON);
-  const outRows = (outs ?? []) as Array<{ rack_id: string | null; rack_label: string | null; warehouse_id: string | null; item_code: string; product_name: string | null; quantity: number }>;
+  const outRows = (outs ?? []) as Array<{ rack_id: string | null; rack_label: string | null; warehouse_id: string | null; item_code: string; variant_key?: string | null; product_name: string | null; quantity: number }>;
   if (outRows.length === 0) return;
 
   const companyCol = companyId != null ? { company_id: companyId } : {};
@@ -1009,6 +1033,7 @@ export async function returnDoRacksOnCancel(sb: any, deliveryOrderId: string, do
         ...companyCol,
         rack_id: o.rack_id,
         item_code: o.item_code,
+        variant_key: o.variant_key ?? '',
         product_name: o.product_name,
         source_doc_no: doNo,
         qty: o.quantity,
@@ -1024,6 +1049,7 @@ export async function returnDoRacksOnCancel(sb: any, deliveryOrderId: string, do
       rack_label: o.rack_label,
       warehouse_id: o.warehouse_id,
       item_code: o.item_code,
+      variant_key: o.variant_key ?? '',
       product_name: o.product_name,
       source_doc_no: doNo,
       quantity: o.quantity,
@@ -1067,9 +1093,11 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
     .select('id, so_item_id, item_code, description, qty, item_group, variants, committed_po_batch_no')
     .eq('delivery_order_id', deliveryOrderId);
   if (itemsErr) return noteResyncReadFailure(sb, deliveryOrderId, doHeader, 'the DO lines', itemsErr);
-  const lineWh = await resolveDoLineWarehouses(
-    sb, (items ?? []) as Array<{ id: string; so_item_id?: string | null }>, headerWarehouseId,
-    (doHeader as { company_id?: number | null }).company_id ?? undefined);
+  const lineStock = await resolveDoLineStock(
+    sb, (items ?? []) as Array<{ id: string; so_item_id?: string | null; qty?: number | null }>, headerWarehouseId,
+    (doHeader as { company_id?: number | null }).company_id ?? undefined, deliveryOrderId);
+  if (!lineStock.ok) return noteResyncReadFailure(sb, deliveryOrderId, doHeader, 'which units are on loan', { message: lineStock.reason });
+  const lineWh = lineStock.primary;
 
   let costBatches: { batchBySoItem: Map<string, string>; notes: CostBatchNote[] };
   try {
@@ -1088,22 +1116,22 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
 
   type Bucket = { warehouse_id: string; item_code: string; variant_key: string; product_name: string | null; qty: number; batch_no: string | null };
   const targetByBucket = new Map<string, Bucket>();
-  const resyncKeyLine = (it: { id: string; item_code: string; item_group?: string | null; variants?: VariantAttrs | null }) =>
-    ({ item_code: it.item_code, item_group: it.item_group ?? null, variants: it.variants ?? null, warehouse_id: lineWh.get(it.id) ?? null });
+  const resyncKeyLine = (it: { id: string; item_code: string; item_group?: string | null; variants?: VariantAttrs | null }, warehouseId: string | null) =>
+    ({ item_code: it.item_code, item_group: it.item_group ?? null, variants: it.variants ?? null, warehouse_id: warehouseId });
+  const resyncLines = (items ?? []) as Array<{ id: string; so_item_id?: string | null; item_code: string; description: string | null; qty: number; item_group?: string | null; variants?: VariantAttrs | null }>;
   const resyncKeyOf = await stockBucketKeyResolver(sb, (doHeader as { company_id?: number | null }).company_id ?? null,
-    ((items ?? []) as Array<{ id: string; item_code: string; item_group?: string | null; variants?: VariantAttrs | null }>).map(resyncKeyLine));
-  for (const it of (items as Array<{ id: string; so_item_id?: string | null; item_code: string; description: string | null; qty: number; item_group?: string | null; variants?: VariantAttrs | null }> ?? [])) {
+    resyncLines.flatMap((it) => (lineStock.legs.get(it.id) ?? []).map((leg) => resyncKeyLine(it, leg.warehouseId))));
+  for (const it of resyncLines) {
     if (isServiceLine({ itemGroup: it.item_group, itemCode: it.item_code })) continue;
-    const qty = Number(it.qty ?? 0);
-    if (qty <= 0) continue;
-    const warehouseId = lineWh.get(it.id) ?? null;
-    if (!warehouseId) continue;
-    const variant_key = resyncKeyOf(resyncKeyLine(it));
+    if (Number(it.qty ?? 0) <= 0) continue;
     const batch_no = it.so_item_id ? (batchBySoItem.get(it.so_item_id) ?? null) : null;
-    const k = `${warehouseId}::${it.item_code}::${variant_key}::${batch_no ?? ''}`;
-    const cur = targetByBucket.get(k);
-    if (cur) { cur.qty += qty; }
-    else targetByBucket.set(k, { warehouse_id: warehouseId, item_code: it.item_code, variant_key, product_name: it.description, qty, batch_no });
+    for (const leg of lineStock.legs.get(it.id) ?? []) {
+      const variant_key = resyncKeyOf(resyncKeyLine(it, leg.warehouseId));
+      const k = `${leg.warehouseId}::${it.item_code}::${variant_key}::${batch_no ?? ''}`;
+      const cur = targetByBucket.get(k);
+      if (cur) { cur.qty += leg.qty; }
+      else targetByBucket.set(k, { warehouse_id: leg.warehouseId, item_code: it.item_code, variant_key, product_name: it.description, qty: leg.qty, batch_no });
+    }
   }
 
   const baseSelect = batchAware
@@ -1219,14 +1247,17 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
   }
 }
 
-export async function reverseInventoryForDo(sb: any, deliveryOrderId: string, performedBy: string): Promise<string[]> {
+type DoReverseCore = { errors: string[]; written: Parameters<typeof reconcileUncostedAfterIn>[1] };
+
+async function reverseInventoryCore(sb: any, deliveryOrderId: string, performedBy: string): Promise<DoReverseCore> {
+  const done = (errors: string[]): DoReverseCore => ({ errors, written: [] });
   const { count: existing, error: existingErr } = await sb
     .from('inventory_movements')
     .select('id', { head: true, count: 'exact' })
     .eq('source_doc_type', 'ADJUSTMENT')
     .eq('source_doc_id', deliveryOrderId);
-  if (existingErr) return [`DO reversal skipped: could not check for an earlier reversal (${existingErr.message ?? 'unknown'})`];
-  if ((existing ?? 0) > 0) return [];
+  if (existingErr) return done([`DO reversal skipped: could not check for an earlier reversal (${existingErr.message ?? 'unknown'})`]);
+  if ((existing ?? 0) > 0) return done([]);
 
   let hdrRes = await sb.from('delivery_orders')
     .select('do_number, warehouse_id, is_dropship, company_id')
@@ -1306,7 +1337,7 @@ export async function reverseInventoryForDo(sb: any, deliveryOrderId: string, pe
           `The shipped stock is still deducted until /inventory/reconcile or a re-cancel repairs it.`,
       });
     } catch { }
-    return [`DO reversal skipped: the DO stock movements could not be read (${reason})`];
+    return done([`DO reversal skipped: the DO stock movements could not be read (${reason})`]);
   }
   const movs = movsRes.data;
 
@@ -1337,11 +1368,17 @@ export async function reverseInventoryForDo(sb: any, deliveryOrderId: string, pe
             `The shipped stock is still deducted until /inventory/reconcile or a re-cancel repairs it.`,
         });
       } catch { }
-      return [`DO reversal movements failed: ${reason}`];
+      return done([`DO reversal movements failed: ${reason}`]);
     }
-    await reconcileUncostedAfterIn(sb, movements, performedBy);
+    return { errors: [], written: movements };
   }
-  return [];
+  return done([]);
+}
+
+export async function reverseInventoryForDo(sb: any, deliveryOrderId: string, performedBy: string): Promise<string[]> {
+  const core = await reverseInventoryCore(sb, deliveryOrderId, performedBy);
+  if (core.errors.length === 0 && (core.written?.length ?? 0) > 0) await reconcileUncostedAfterIn(sb, core.written, performedBy);
+  return core.errors;
 }
 
 export async function doLineConsumedQty(sb: any, doItemId: string): Promise<number> {
@@ -1374,7 +1411,7 @@ export async function doLineConsumedQty(sb: any, doItemId: string): Promise<numb
 }
 
 export { soDeliverableRemaining, type DeliverableLine } from '../lib/so-deliverable-remaining';
-import { soDeliverableRemaining, type DeliverableLine } from '../lib/so-deliverable-remaining';
+import { soDeliverableRemaining, soDeliveredCounts, type DeliverableLine, type DeliverableCount } from '../lib/so-deliverable-remaining';
 
 export type SoLineDelivery = { doNumber: string; qty: number; status: string };
 export async function soLineDeliveries(
@@ -1644,7 +1681,7 @@ deliveryOrdersMfg.get('/', async (c) => {
   let countError: string | null = null;
 
   if (!paginate) {
-    let q = sb.from('delivery_orders').select(HEADER).order('do_date', { ascending: false }).limit(500);
+    let q = sb.from('delivery_orders').select(DO_LIST_HEADER).order('do_date', { ascending: false }).limit(500);
     q = scopeToCompany(q, c);
     if (scopeIds) q = q.in('salesperson_id', scopeIds);
     const status = c.req.query('status'); if (status) q = q.eq('status', status);
@@ -1657,7 +1694,7 @@ deliveryOrdersMfg.get('/', async (c) => {
     pageSize = Number.isFinite(psRaw) && psRaw > 0 ? Math.min(100, Math.max(1, Math.trunc(psRaw))) : 50;
 
     const listParams = await withSoRefDocNos(sb, c, readDoListParams((k) => c.req.query(k)));
-    let q = filterDoList(orderDoList(fromDoList(sb, HEADER, { count: 'exact' }), listParams.sort), listParams, c, scopeIds);
+    let q = filterDoList(orderDoList(fromDoList(sb, DO_LIST_HEADER, { count: 'exact' }), listParams.sort), listParams, c, scopeIds);
     q = q.range(page * pageSize, page * pageSize + pageSize - 1);
     const res = await q;
     data = res.data;
@@ -1691,25 +1728,12 @@ deliveryOrdersMfg.get('/deliverable-so-lines', async (c) => {
   if (docNosParam && docNosParam.trim()) {
     docNos = [...new Set(docNosParam.split(',').map((d) => d.trim()).filter(Boolean))];
   } else {
-    const { data: sos, error } = await paginateAll<{ doc_no: string; status: string }>((from, to) => scopeToCompany(sb
-      .from('mfg_sales_orders')
-      .select('doc_no, status')
-      .neq('status', 'CANCELLED'), c)
-      .order('doc_no', { ascending: false })
-      .range(from, to));
-    if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-    docNos = ((sos ?? []) as Array<{ doc_no: string }>).map((s) => s.doc_no).filter(Boolean);
+    const open = await deliverableDocNos(c, sb, () => getSql(resolveDatabaseUrl(c.env)));
+    if ('error' in open) return c.json({ error: 'load_failed', reason: open.error.message }, 500);
+    docNos = open.docNos;
   }
   if (docNos.length === 0) return c.json({ lines: [] });
-
-  const remainingMap = await soDeliverableRemaining(sb, docNos);
-  const lines = [...remainingMap.values()].filter((l) => l.remaining > 0);
-  // The order's customer reference, for the picker's search (owner 2026-09-25).
-  // The not-ready read needs only the line ids, so it runs beside the reference stamp.
-  const notReadyProm = eager(findNotReadySoLines(sb, lines.map((l) => l.soItemId), activeCompanyId(c) ?? null));
-  await stampSoRefsCamel(sb, lines, (l) => l.docNo, (q) => scopeToAllowedCompanies(q, c), 'deliverable-so-lines');
-  const notReady = new Map((await notReadyProm)().map((n) => [n.soItemId, n]));
-  return c.json({ lines: lines.map((l) => ({ ...l, notReady: notReady.get(l.soItemId) ?? null })) });
+  return c.json({ lines: await deliverableSoLines(sb, c, () => getSql(resolveDatabaseUrl(c.env)), docNos) });
 });
 
 async function loadSoHeaderForConversion(
@@ -1785,23 +1809,25 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   };
   const rawItems = i.data as unknown as Array<{ id: string; so_item_id?: string | null } & Record<string, unknown>>;
   const headerWh = (h.data as { warehouse_id?: string | null }).warehouse_id ?? null;
-  const [{ lineWh, byLine: sourcesByLine }, downstreamMap] = await Promise.all([
-    resolveWorkedOutSources(sb, [{
-      id,
-      do_number: (h.data as { do_number?: string | null }).do_number ?? null,
-      warehouse_id: headerWh,
-      company_id: activeCompanyId(c),
-    }], rawItems.map((it) => ({
-      id: it.id,
-      delivery_order_id: id,
-      item_code: (it.item_code as string | null) ?? null,
-      item_group: (it.item_group as string | null) ?? null,
-      variants: (it.variants as VariantAttrs | null) ?? null,
-      so_item_id: (it.so_item_id as string | null) ?? null,
-      rack_id: (it.rack_id as string | null) ?? null,
-    })), () => scopeToCompany(sb.from('warehouse_rack_movements').select('source_doc_no, item_code, rack_label'), c)),
+  const chainLines = rawItems.map((it) => ({
+    id: it.id,
+    delivery_order_id: id,
+    item_code: (it.item_code as string | null) ?? null,
+    item_group: (it.item_group as string | null) ?? null,
+    variants: (it.variants as VariantAttrs | null) ?? null,
+    so_item_id: (it.so_item_id as string | null) ?? null,
+  }));
+  const doCompanyId = activeCompanyId(c) ?? null;
+  const [chainsByLine, downstreamMap] = await Promise.all([
+    resolveDoSourceChains(sb, doCompanyId, chainLines, () => sharedLiveMrp(sb, c.env.DB, doCompanyId).result),
     doLineDownstream(sb, rawItems.map((it) => it.id)),
   ]);
+  const { lineWh, byLine: sourcesByLine } = await resolveWorkedOutSources(sb, [{
+    id,
+    do_number: (h.data as { do_number?: string | null }).do_number ?? null,
+    warehouse_id: headerWh,
+    company_id: activeCompanyId(c),
+  }], chainLines.map((l, n) => ({ ...l, rack_id: (rawItems[n]?.rack_id as string | null) ?? null })), () => scopeToCompany(sb.from('warehouse_rack_movements').select('source_doc_no, item_code, rack_label'), c), chainsByLine);
   const whLabels = await doWarehouseLabels(sb, c, [...lineWh.values(), headerWh]);
   (deliveryOrder as Record<string, unknown>).warehouse_code = headerWh ? (whLabels.get(headerWh)?.label ?? null) : null;
   (deliveryOrder as Record<string, unknown>).warehouse_name = headerWh ? (whLabels.get(headerWh)?.name ?? null) : null;
@@ -1831,7 +1857,7 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   }
   const items = rawItems.map((it) => {
     const wid = lineWh.get(it.id) ?? null;
-    const src = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [] };
+    const src = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [], rack_suggested: false };
     return {
       ...it,
       warehouse_id: wid,
@@ -1840,6 +1866,8 @@ deliveryOrdersMfg.get('/:id', async (c) => {
       source_pos: src.source_pos,
       source_adj: src.source_adj,
       racks: src.racks,
+      source_chains: chainsByLine.get(it.id) ?? [],
+      rack_suggested: src.rack_suggested,
       so_doc_no: it.so_item_id ? (soDocBySoItem.get(it.so_item_id as string) ?? null) : null,
       so_delivery_date: it.so_item_id
         ? (soDeliveryByDoc.get(soDocBySoItem.get(it.so_item_id as string) ?? '') ?? null)
@@ -1908,7 +1936,7 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
     additions.set(sid, (additions.get(sid) ?? 0) + Number(it.qty ?? 0));
   }
   const notReadyProm = (body.confirmNotReady || body.asDraft === true) ? null : eager(findNotReadySoLines(sb, items.map((it) => String(it.soItemId ?? '')), activeCompanyId(c) ?? null));
-  const lineWarehousesProm = eager(resolveDoLineWarehouses(sb, stockLines.map((l) => ({ id: l.lineRef, so_item_id: l.soItemId })), headerWarehouseId, activeCompanyId(c)));
+  const lineWarehousesProm = eager(resolveDoLineWarehouses(sb, stockLines.map((l) => ({ id: l.lineRef, so_item_id: l.soItemId, qty: Number(l.qty) })), headerWarehouseId, activeCompanyId(c), null));
   const shortagesProm = items.length > 0 ? eager(checkDoStockAvailability(sb, stockLines, headerWarehouseId, activeCompanyId(c))) : null;
   const remainingProm = additions.size > 0 ? eager(soRemainingByItemId(sb, [...additions.keys()])) : null;
   const unlinkedProm = eager(findUnlinkedSoLines(sb, (body.soDocNo as string | null) ?? null,
@@ -2340,7 +2368,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
   })), doCompanyId));
   const partialProm = eager(findIncompleteSofaSets(sb, sortedPicks.map((line) => line.soItemId), doCompanyId));
   const notReadyProm = (body.confirmNotReady || body.asDraft === true) ? null : eager(findNotReadySoLines(sb, sortedPicks.map((line) => line.soItemId), doCompanyId ?? null));
-  const lineWarehousesProm = eager(resolveDoLineWarehouses(sb, stockLines.map((l) => ({ id: l.lineRef, so_item_id: l.soItemId })), headerWarehouseId, doCompanyId));
+  const lineWarehousesProm = eager(resolveDoLineWarehouses(sb, stockLines.map((l) => ({ id: l.lineRef, so_item_id: l.soItemId, qty: Number(l.qty) })), headerWarehouseId, doCompanyId, null));
   const shortagesProm = eager(checkDoStockAvailability(sb, stockLines, headerWarehouseId, doCompanyId));
   const loadedProm = eager(loadSoHeaderForConversion(sb, firstSoDocNo, sourceCompanyId));
 
@@ -2445,7 +2473,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
     venue_id: (head.venue_id as string | null) ?? null,
     ref: docNos.length > 1
       ? `Merged from ${[...docNos].sort().join(', ')}`
-      : ((head.ref as string | null) ?? null),
+      : (salesOrderRefOf(head) || null),
     sales_location: (head.sales_location as string | null) ?? null,
     emergency_contact_name: (head.emergency_contact_name as string | null) ?? null,
     emergency_contact_phone: emPhoneRaw ? (normalizePhone(emPhoneRaw) ?? emPhoneRaw) : null,
@@ -2512,10 +2540,10 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
   }
 
   {
-    const recheck = await soDeliverableRemaining(sb, docNos);
+    const recheck = await soDeliveredCounts(sb, docNos);
     const overcommitted = pickedIds
       .map((sid) => recheck.get(sid))
-      .filter((l): l is DeliverableLine => l !== undefined && l.remaining < 0);
+      .filter((l): l is DeliverableCount => l !== undefined && l.remaining < 0);
     if (overcommitted.length > 0) {
       await sb.from('delivery_order_items').delete().eq('delivery_order_id', dh.id);
       await sb.from('delivery_orders').delete().eq('id', dh.id);
@@ -2902,9 +2930,10 @@ const addOneDeliveryOrderItem = async (c: Context<{ Bindings: Env; Variables: Va
   const addShipsNow = SHIPPED_STATES.includes((h.status ?? '').toUpperCase());
   const addWarehouseId = (await resolveDoLineWarehouses(
     sb,
-    [{ id: 'add', so_item_id: (it.soItemId as string | null) ?? null }],
+    [{ id: 'add', so_item_id: (it.soItemId as string | null) ?? null, qty: Number(it.qty ?? 0) }],
     h.warehouse_id ?? null,
     activeCompanyId(c),
+    id,
   )).get('add') ?? null;
   let addShortages: StockShortage[] = [];
   const addIsService = isServiceLine({
@@ -3176,9 +3205,10 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
     if (SHIPPED_STATES.includes((dh.status ?? '').toUpperCase())) {
       const targetWh = (await resolveDoLineWarehouses(
         sb,
-        [{ id: 'delta', so_item_id: (prev.so_item_id as string | null) ?? null }],
+        [{ id: 'delta', so_item_id: (prev.so_item_id as string | null) ?? null, qty: Math.max(0, qty - Number(prev.qty)) }],
         dh.warehouse_id ?? null,
         activeCompanyId(c),
+        id,
       )).get('delta') ?? null;
       if (targetWh) {
         const delta = qty - Number(prev.qty);
@@ -3552,7 +3582,7 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
     if (unlinkedByItemCode.size > 0) {
       const soDocNo = (cur as { so_doc_no?: string | null }).so_doc_no ?? null;
       if (soDocNo) {
-        const remainingMap = await soDeliverableRemaining(sb, [soDocNo]);
+        const remainingMap = await soDeliveredCounts(sb, [soDocNo]);
         const openByItemCode = new Map<string, number>();
         for (const line of remainingMap.values()) {
           const key = itemCodeKey(line.itemCode);
@@ -3574,11 +3604,22 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
 
   let data: { id: string; status: string } | null;
   let shippedAtomically = false;
+  let reversedInTx: DoReverseCore | null = null;
   if (toStatus === 'CANCELLED') {
-    const { data: updated, error } = await scopeToCompanyId(sb.from('delivery_orders')
+    const flip = (db: any): Promise<DoCancelFlipResult> => scopeToCompanyId(db.from('delivery_orders')
       .update({ status: toStatus, ...ts, ...tsNum, ...tsJson })
       .eq('id', id), scopeCompanyId).neq('status', 'CANCELLED')
-      .select('id, status').maybeSingle();
+      .select('id, status').maybeSingle()
+      .then((r: unknown) => r as DoCancelFlipResult, (e: { message: string; code?: string }) => ({ data: null, error: e }));
+    const cancelTx = DO_STOCK_OUT_STATUSES.has((prevStatus ?? '').toUpperCase()) ? stockTxFor(c.env, 'DO_SHIP_MODE') : null;
+    let flipped: DoCancelFlipResult;
+    if (cancelTx) {
+      const out = await cancelDoAtomically(cancelTx, flip, (t) => reverseInventoryCore(t, id, user.id));
+      if (out.ok) { flipped = { data: out.data, error: null }; reversedInTx = { errors: [], written: out.written }; }
+      else if (isDoCancelFlipMiss(out)) flipped = out.flip;
+      else return c.json(doCancelStockFailureBody(out), 503);
+    } else flipped = await flip(sb);
+    const { data: updated, error } = flipped;
     // HC-0004 T2: an SI line raced in after the doHasDownstream check above.
     const dbLock = doCancelDbRefusal(error);
     if (dbLock) return c.json(dbLock, 409);
@@ -3629,13 +3670,18 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
     const { data: doRow } = await sb.from('delivery_orders').select('so_doc_no').eq('id', id).maybeSingle();
     await syncSoDeliveredFromDo(sb, [(doRow as { so_doc_no?: string } | null)?.so_doc_no], user.id);
     await maybeSendPodDeliveredWhatsApp(c, id);
+    await runDeliveryInvoiceBestEffort(sb, { docNo: (doRow as { so_doc_no?: string } | null)?.so_doc_no, companyId: scopeCompanyId, actorId: null });
   }
 
   if (toStatus === 'CANCELLED') {
-    try {
-      movementErrors.push(...(await reverseInventoryForDo(sb, id, user.id)));
-    } catch (e) {
-      movementErrors.push(`DO reversal threw: ${(e as Error)?.message ?? 'unknown'}`);
+    if (reversedInTx) {
+      if ((reversedInTx.written?.length ?? 0) > 0) await reconcileUncostedAfterIn(sb, reversedInTx.written, user.id);
+    } else {
+      try {
+        movementErrors.push(...(await reverseInventoryForDo(sb, id, user.id)));
+      } catch (e) {
+        movementErrors.push(`DO reversal threw: ${(e as Error)?.message ?? 'unknown'}`);
+      }
     }
     try {
       const { data: doRow } = await scopeToCompanyId(sb.from('delivery_orders').select('do_number, company_id').eq('id', id), scopeCompanyId).maybeSingle();
@@ -3668,6 +3714,15 @@ export const patchDeliveryOrderStatusHandler = async (c: any) => {
       if (stopErr) throw new Error(stopErr.message);
       await startTripIfPlanned(sb, (stop as { trip_id: string | null } | null)?.trip_id ?? null);
     } catch (e) { console.error('[do-status] could not start the trip:', e); }
+  }
+
+  if (toStatus === 'CANCELLED' && movementErrors.length > 0) {
+    return c.json({
+      error: 'stock_not_reversed',
+      message: 'The Delivery Order is cancelled, but the stock it took out was NOT put back. Wait a minute and press Cancel again to retry the stock return.',
+      deliveryOrder: data,
+      movementErrors,
+    }, 500);
   }
 
   return c.json({

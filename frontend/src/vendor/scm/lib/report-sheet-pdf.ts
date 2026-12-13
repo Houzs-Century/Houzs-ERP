@@ -140,6 +140,7 @@ export async function generateReportPdf(given: ReportSheet, opts: { fileName: st
   const slot = page.fontSize * 1.05;
   let y = drawHeader(doc, {
     docTitle: sheet.title.toUpperCase(),
+    docNo: null,
     rightMeta: [...sheet.meta, { label: 'Printed', value: fmtDocStamp() }],
   });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);

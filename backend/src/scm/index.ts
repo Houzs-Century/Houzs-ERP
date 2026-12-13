@@ -85,9 +85,12 @@ import { deliveryReturnExports } from "./routes/delivery-return-exports";
 import { purchaseReturnExports } from "./routes/purchase-return-exports";
 import { consignmentOrders } from "./routes/consignment-orders";
 import { consignmentNotes } from "./routes/consignment-notes";
+import { cnLoanerLinks, coLoanerLinks, soLoaners } from "./routes/loaner-so-link";
+import { cnOnLoan } from "./routes/consignment-on-loan";
 import { consignmentReturns } from "./routes/consignment-returns";
 import { purchaseConsignmentOrders } from "./routes/purchase-consignment-orders";
 import { purchaseConsignmentReceives } from "./routes/purchase-consignment-receives";
+import { consignmentSold, pcReceiveSold, pcOrderSold, doConsignmentSource, soConsignmentSource } from "./routes/consignment-sold";
 import { purchaseConsignmentReturns } from "./routes/purchase-consignment-returns";
 import { inventory } from "./routes/inventory";
 import { inventoryAdjustments } from "./routes/inventory-adjustments";
@@ -97,8 +100,10 @@ import { stockTransfers } from "./routes/stock-transfers";
 import { stockTakes } from "./routes/stock-takes";
 import { accounting } from "./routes/accounting";
 import { mrp } from "./routes/mrp";
+import { mrpTransfers } from "./routes/mrp-transfers";
 import { mrpLeadTimes } from "./routes/mrp-lead-times";
 import { mrpSupplierLeadTimes } from "./routes/mrp-supplier-lead-times";
+import { mrpSupplierPicks } from "./routes/mrp-supplier-picks";
 import { outstanding } from "./routes/outstanding";
 import { procurementOverview } from "./routes/procurement-overview";
 import { logisticOverview } from "./routes/logistic-overview";
@@ -133,6 +138,7 @@ import { deliveryRemarks } from "./routes/delivery-remarks";
 import { deliveryPlanningRowOrder } from "./routes/delivery-planning-row-order";
 import { deliveryResidenceRules } from "./routes/delivery-residence-rules";
 import { deliveryAmendReasons } from "./routes/delivery-amend-reasons";
+import { deliveryProblems } from "./routes/delivery-problems";
 import { threeplCompanies } from "./routes/threepl-companies";
 import { savedLocations } from "./routes/saved-locations";
 import { deliveryZones } from "./routes/delivery-zones";
@@ -141,6 +147,7 @@ import { deliveryPlaces } from "./routes/delivery-places";
 import { threeplDoCharges } from "./routes/threepl-do-charges";
 import { driverLeave } from "./routes/driver-leave";
 import { trips } from "./routes/trips";
+import { fleetDaySummary } from "./routes/fleet-day-summary";
 import { tripScanToken } from "./routes/trip-scan-token";
 import { dpOrders } from "./routes/dp-orders";
 import { deliveryMessages } from "./routes/delivery-messages";
@@ -154,6 +161,7 @@ import { soSettings } from "./routes/so-settings";
 import { freeItemCampaigns } from "./routes/free-item-campaigns";
 import { quotes } from "./routes/quotes";
 import { hr } from "./routes/hr";
+import { hrPos2990 } from "./routes/hr-pos2990";
 
 import { scmAreaGuard } from "./middleware/area-guard";
 import { hasPositionCapability } from "../services/positionCapabilities";
@@ -324,6 +332,8 @@ scm.use("/mfg-sales-orders/*", scmAreaGuard("scm.sales.orders", {
    doc number in its path and is never reached — 「只开新单」 in one line of
    control flow. Switch + runbook: docs/migrated-so-lock.md. */
 scm.use("/mfg-sales-orders/*", migratedSoReadonly());
+scm.route("/mfg-sales-orders", soConsignmentSource);
+scm.route("/mfg-sales-orders", soLoaners);
 scm.route("/mfg-sales-orders", mfgSalesOrdersListEnrichment);
 scm.route("/mfg-sales-orders", salesOrderExports);
 // Cancellation needs a reason + TWO approvals (owner 2026-09-08). Request routes
@@ -392,6 +402,7 @@ scm.use(
    and SO guards: no approver has to be admitted past it, so a caller is asked
    who they are before they are asked why. The DO router itself is not edited. */
 scm.use("/delivery-orders-mfg/:id/status", cancelApprovalGuard("DO"));
+scm.route("/delivery-orders-mfg", doConsignmentSource);
 scm.route("/delivery-orders-mfg", deliveryOrderScanToken);
 scm.route("/delivery-orders-mfg", deliveryOrderItemPhotos);
 scm.route("/delivery-orders-mfg", deliveryOrderExports);
@@ -411,15 +422,22 @@ scm.route("/purchase-returns", purchaseReturnExports);
 scm.route("/purchase-returns", purchaseReturnFiles);
 scm.route("/purchase-returns", purchaseReturns);
 scm.use("/consignment-orders/*", scmAreaGuard("scm.consignment.orders"));
+scm.route("/consignment-orders", coLoanerLinks);
 scm.route("/consignment-orders", consignmentOrders);
 scm.use("/consignment-notes/*", scmAreaGuard("scm.consignment.notes"));
+scm.route("/consignment-notes", cnOnLoan);
+scm.route("/consignment-notes", cnLoanerLinks);
 scm.route("/consignment-notes", consignmentNotes);
 scm.use("/consignment-returns/*", scmAreaGuard("scm.consignment.returns"));
 scm.route("/consignment-returns", consignmentReturns);
 scm.use("/purchase-consignment-orders/*", scmAreaGuard("scm.consignment.po_orders"));
+scm.route("/purchase-consignment-orders", pcOrderSold);
 scm.route("/purchase-consignment-orders", purchaseConsignmentOrders);
 scm.use("/purchase-consignment-receives/*", scmAreaGuard("scm.consignment.po_receives"));
+scm.route("/purchase-consignment-receives", pcReceiveSold);
 scm.route("/purchase-consignment-receives", purchaseConsignmentReceives);
+scm.use("/consignment-sold/*", scmAreaGuard("scm.consignment.po_receives"));
+scm.route("/consignment-sold", consignmentSold);
 scm.use("/purchase-consignment-returns/*", scmAreaGuard("scm.consignment.po_returns"));
 scm.route("/purchase-consignment-returns", purchaseConsignmentReturns);
 scm.use("/inventory/adjustments/*", scmAreaGuard("scm.warehouse.adjustments"));
@@ -505,13 +523,20 @@ scm.route("/payment-requests", paymentRequests);
 // two flat scm.product_request.* keys for this prefix alone; each handler checks
 // the caller, and a requester sees their own requests only.
 scm.route("/product-requests", productRequests);
+// 2990's commission scheme lives in the POS (owner 2026-12-09); mounted before
+// /hr so its own auth runs and /hr never sees these paths.
+scm.route("/hr/pos-2990", hrPos2990);
 scm.route("/hr", hr);
+scm.use("/mrp/transfer-suggestions/*", scmAreaGuard("scm.procurement.mrp"));
 scm.use("/mrp/*", scmAreaGuard("scm.procurement.mrp"));
+scm.route("/mrp/transfer-suggestions", mrpTransfers);
 scm.route("/mrp", mrp);
 scm.use("/mrp-lead-times/*", scmAreaGuard("scm.procurement.mrp"));
 scm.route("/mrp-lead-times", mrpLeadTimes);
 scm.use("/mrp-supplier-lead-times/*", scmAreaGuard("scm.procurement.mrp"));
 scm.route("/mrp-supplier-lead-times", mrpSupplierLeadTimes);
+scm.use("/mrp-supplier-picks/*", scmAreaGuard("scm.procurement.po", { readInheritsFrom: "scm.procurement.mrp" }));
+scm.route("/mrp-supplier-picks", mrpSupplierPicks);
 // Ported 2026-06-20 — Outstanding dashboard (v_*_outstanding views), MY
 // State/City/Postcode reference (my_localities). /fabric-library already
 // mounted above — its GET list was added to the existing route, not remounted.
@@ -566,6 +591,19 @@ scm.use("/delivery-residence-rules/*", scmAreaGuard("scm.transportation.drivers"
 scm.route("/delivery-residence-rules", deliveryResidenceRules);
 scm.use("/delivery-amend-reasons/*", scmAreaGuard("scm.transportation.drivers", { openRead: true }));
 scm.route("/delivery-amend-reasons", deliveryAmendReasons);
+/* Delivery problems (owner 2026-12-08). Only /config is open to read: the
+   driver's phone reads the Problem list from it. The report list carries
+   customers, so it needs Delivery Order view or the Delivery problems
+   capability. Every write carries its own gate (the capability,
+   scm.config.write, the Finance switch permission), so the area level is not
+   asked again: Senior Operation Executive settles problems without Delivery
+   Order edit. routes/delivery-problems.ts. */
+scm.use("/delivery-problems/*", scmAreaGuard("scm.sales.delivery", {
+  openReadPaths: ["/delivery-problems/config"],
+  readBypass: (u) => hasPositionCapability(u as unknown as Parameters<typeof hasPositionCapability>[0], "scm.do.problems"),
+  writeBypass: (c) => /\/delivery-problems\/(reasons|flow|[^/]+\/(count-delivered|rescheduled))$/.test(c.req.path),
+}));
+scm.route("/delivery-problems", deliveryProblems);
 scm.use("/threepl-companies/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/threepl-companies", threeplCompanies);
 
@@ -583,6 +621,8 @@ scm.use("/threepl-do-charges/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/threepl-do-charges", threeplDoCharges);
 scm.use("/driver-leave/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/driver-leave", driverLeave);
+scm.use("/fleet-day/*", scmAreaGuard("scm.transportation.drivers", { readInheritsFrom: "scm.transportation.last_mile" }));
+scm.route("/fleet-day", fleetDaySummary);
 scm.use(
   "/trips/*",
   scmAreaGuard("scm.transportation.drivers", {

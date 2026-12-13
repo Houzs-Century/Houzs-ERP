@@ -25,6 +25,7 @@ export const CREDIT_NOTE_FILES: DocFilesSpec = {
   keyPrefix: 'credit-note-files',
   writePerms: ['scm.payment_voucher.create', 'scm.payment_voucher.write'],
   scanKind: null,
+  takesOffice: false,
   load: async (c: any) => {
     const sb = c.get('supabase');
     const { data, error } = await scopeToCompany(

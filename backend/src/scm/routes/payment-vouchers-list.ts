@@ -151,11 +151,14 @@ export const listPaymentVouchersHandler = async (c: any): Promise<Response> => {
     const read = await inBatches(found.ids, (batch) => scopeToCompany(sb.from('payment_vouchers')
       .select(`${HEADER}, ${SUPPLIER_EMBED}`), c).in('id', batch));
     if (!read.ok) return c.json({ error: 'load_failed', reason: read.reason }, 500);
-    rows = [...(read.rows as Row[])].sort((x, y) => String(y.voucher_date ?? '').localeCompare(String(x.voucher_date ?? ''))).slice(0, SEARCH_CAP);
+    rows = [...(read.rows as Row[])]
+      .sort((x, y) => String(y.voucher_date ?? '').localeCompare(String(x.voucher_date ?? '')) || String(y.pv_number).localeCompare(String(x.pv_number)))
+      .slice(0, SEARCH_CAP);
   } else {
     let q = sb.from('payment_vouchers')
       .select(`${HEADER}, ${SUPPLIER_EMBED}`)
       .order('voucher_date', { ascending: false })
+      .order('pv_number', { ascending: false })
       .limit(LIST_CAP);
     const status = c.req.query('status'); if (status) q = q.eq('status', status);
     q = scopeToCompany(q, c);

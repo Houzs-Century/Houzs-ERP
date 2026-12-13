@@ -158,7 +158,7 @@ export async function renderApBillInto(
   const pageW = doc.internal.pageSize.getWidth();
   const margin = 14;
 
-  let y = drawHeader(doc, { docTitle: s.title, rightMeta: s.meta });
+  let y = drawHeader(doc, { docTitle: s.title, docNo: s.meta[0] ?? null, rightMeta: s.meta.slice(1) });
 
   if (s.band) {
     const tone = BAND_TONE[s.band.tone];

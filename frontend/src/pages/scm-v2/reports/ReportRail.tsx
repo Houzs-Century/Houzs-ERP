@@ -9,8 +9,8 @@
 //
 // The reports are reports-catalog's, filtered by today's sidebar gates — the
 // list shows a report exactly where the sidebar shows its entry — and each link
-// carries the range in use, so the dates follow the reader. A P&L's views are
-// one entry, Overall P&L or Department P&L (owner 2026-11-25), where the first
+// carries the range in use, so the dates follow the reader. The P&L's views are
+// one entry, the Department P&L (owner 2026-11-25, 2026-12-04), where the first
 // of them sits: it opens the first view the reader may open and is lit on any;
 // the picker across the top of each view (PnlPicker) opens the others.
 // ----------------------------------------------------------------------------

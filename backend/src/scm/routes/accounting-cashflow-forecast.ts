@@ -866,7 +866,7 @@ export async function buildBalanceSheetForecast(sb: Sb, companyId: number, layou
   if (!b.ok) return b;
   const { currentMonth, chart, roles } = b;
   const start = monthEnd(addMonthsYm(currentMonth, -1));
-  const src = dbSources(sb, companyId, layoutIds);
+  const src = dbSources(sb, companyId, layoutIds, null);
   const [sheet, laid, facts] = await Promise.all([
     buildBalanceSheet(src, companyId, start),
     src.layout('balance_sheet'),

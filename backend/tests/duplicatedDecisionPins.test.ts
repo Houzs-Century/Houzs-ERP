@@ -55,6 +55,7 @@ import sourceGatesSrc from "../src/scm/lib/source-document-gates.ts?raw";
 import poBucketsSrc from "../src/scm/lib/po-status-buckets.ts?raw";
 import soDeliverableSrc from "../src/scm/shared/so-deliverable-states.ts?raw";
 import inventoryRouterSrc from "../src/scm/routes/inventory.ts?raw";
+import readyBatchClaimsSrc from "../src/scm/lib/ready-batch-claims.ts?raw";
 import procurementLearningSrc from "../src/services/agents/procurement-learning.ts?raw";
 import { soRouterSource } from "./lib/so-router-source";
 import soDetailGatesSrc from "../../frontend/src/vendor/scm/lib/so-detail-gates.ts?raw";
@@ -155,6 +156,13 @@ describe("SO 'done' has three live answers and the count must not change", () =>
 
     const locked = oneSet(soDetailGatesSrc, "LOCKED_STATUSES", "frontend so-detail-gates.ts");
     expect(locked).toEqual(sorted(soDones[1]));
+  });
+
+  test("the PO's 'held for' READY claims (ready-batch-claims.ts) read the reservations route's FIVE", () => {
+    /* Same question as the reservations route — which READY lines still hold
+       stock — read for one PO's batch (2026-12-01, Assigned SO follows the
+       goods). Pinned equal, not merged, while the DRAFT / SHIPPED ruling is open. */
+    expect(oneSet(readyBatchClaimsSrc, "READY_CLAIM_SO_DONE", "ready-batch-claims.ts")).toEqual(sorted(soDones[1]));
   });
 });
 

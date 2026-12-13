@@ -23,7 +23,7 @@ const dims = (o: Partial<Record<string, unknown>> = {}) => ({
   project_start_date: '2026-07-03', project_end_date: '2026-07-06', salesperson_id: 'sp-1', salesperson: 'Ethan', branding: 'AKEMI', ...o,
 });
 const cats = { mattress_sofa_cost_sen: 20000, bedframe_cost_sen: 10000, accessories_cost_sen: 0, others_cost_sen: 0, service_cost_sen: 0 };
-const tender = { Cash: 10000, Merchant: 0, Installment: 0, Online: 0 };
+const tender = { Cash: 10000, Merchant: 0, Installment: 0, Online: 0, Voucher: 0 };
 
 const SO: FairSoResponse = {
   stage: 'so',
@@ -227,6 +227,7 @@ describe('the Sales report', () => {
     expect(heads).toContain('Total SO Cost');
     expect(heads).not.toContain('Mattress / Sofa');
     expect(heads).toContain('Cash');
+    expect(heads).toContain('Voucher'); // a fair organiser's voucher is its own tender (owner 2026-12-04)
     expect(sheet.tables[0]!.rows.map((r) => r.label)).toEqual(['SO-1', 'SO-2', 'Total · 2 orders']);
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByRole('menuitem', { name: 'CSV' })).toBeTruthy();

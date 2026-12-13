@@ -40,7 +40,7 @@ async function readCards(sb: any, companyId: number, today: string): Promise<Rea
   const active = new Set(acquirers.map((a) => a.code));
 
   const batches = await paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_settlement_batches')
-    .select('id, acquirer_code, file_name, period_from, period_to, created_at')
+    .select('id, acquirer_code, period_from, period_to, created_at')
     .eq('company_id', companyId).order('id').range(lo, hi));
   if (batches.error) return fail('merchant reports', batches.error.message);
   const batchRows = (batches.data ?? []) as Rows;

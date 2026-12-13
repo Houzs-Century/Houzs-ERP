@@ -285,7 +285,7 @@ const closesMeta = (closes: readonly Closed[]) => ({
 type MarkRead = { id: string; so_doc_no: string; kind: string; month: string | null; reason: string | null; marked_by: string | null; marked_at: string };
 const MARK_COLS = 'id, so_doc_no, kind, month, reason, marked_by, marked_at';
 const markOf = (r: MarkRead): CommissionMark => ({
-  id: String(r.id), docNo: r.so_doc_no, kind: r.kind === 'defer' || r.kind === 'exclude_change' ? r.kind : 'exclude', month: r.month ? ym(r.month) : null,
+  id: String(r.id), docNo: r.so_doc_no, kind: r.kind === 'defer' || r.kind === 'exclude_change' || r.kind === 'keep_paid' ? r.kind : 'exclude', month: r.month ? ym(r.month) : null,
   reason: r.reason ?? null, markedBy: r.marked_by ?? null, markedAt: stampOf(r.marked_at),
 });
 async function readMarks(sb: any, companyId: number): Promise<{ marks: CommissionMark[] } | { error: string }> {
@@ -388,18 +388,65 @@ async function monthReport(c: any, companyId: number, month: string, basis: Comm
   return markedLive(c, companyId, `${month}-01`, monthEnd(`${month}-01`), basis, ctx, depth);
 }
 
+/** The closed months' adjustments, each closed month recalculated today. An order kept at what it was paid
+ *  (「不算」, `keep_paid`) is recalculated as if unmarked — Now is what it would be paid — and its rows come back
+ *  tagged, for `withMonthAdjustments` to leave out of the total. */
 async function adjustmentsFor(c: any, companyId: number, basis: CommissionBasis, ctx: Ctx): Promise<{ rows: MonthAdjustmentRow[] } | { response: Response }> {
   const { closes } = ctx;
   const live = new Map<string, EventCommissionReport>();
   const recent = closes.slice(-ADJUST_MONTHS_BACK);
-  const reads = await Promise.all(recent.map((k) => markedLive(c, companyId, `${k.month}-01`, monthEnd(`${k.month}-01`), basis, ctx)));
+  const asIfUnkept: Ctx = { ...ctx, marks: ctx.marks.filter((m) => m.kind !== 'keep_paid') };
+  const reads = await Promise.all(recent.map((k) => markedLive(c, companyId, `${k.month}-01`, monthEnd(`${k.month}-01`), basis, asIfUnkept)));
   for (let i = 0; i < recent.length; i += 1) {
     const r = reads[i]!;
     if ('response' in r) return r;
     live.set(recent[i]!.month, r.report);
   }
   const paid: ClosedMonthPaid[] = closes.map((k) => ({ month: k.month, paid: k.read?.paid?.[basis] ?? {}, carried: k.read?.carried?.[basis] ?? [] }));
-  return { rows: monthAdjustmentsOf(paid, live) };
+  return { rows: monthAdjustmentsOf(paid, live, ctx.marks) };
+}
+
+const reasonOf = async (res: Response): Promise<string> => {
+  let body: { message?: string; reason?: string } | null;
+  try {
+    body = await res.clone().json() as { message?: string; reason?: string } | null;
+  } catch (e) {
+    return `HTTP ${res.status}, its reply unreadable: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  return [body?.message, body?.reason].filter(Boolean).join(' ') || `HTTP ${res.status}`;
+};
+
+/** What the Event Commission pays each order, by SO date, in each of `months` not closed yet, as closing the
+ *  month would store it: its own commission and, in the first open month, the closed months' adjustments it
+ *  carries. The commission estimate's stand-in for a month not billed yet (acc/commission-estimate.ts); a
+ *  closed month is the close's own. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono's context, untyped as in the handlers around it
+export async function openMonthsPerOrder(c: any, companyId: number, months: readonly string[]): Promise<
+  { ok: true; months: Array<{ month: string; perOrder: Array<[string, number]> }> } | { ok: false; reason: string }
+> {
+  const sb = c.get('supabase');
+  const [read, markRead, lineRead] = await Promise.all([readCloses(sb, companyId), readMarks(sb, companyId), readLines(sb, companyId)]);
+  if ('error' in read) return { ok: false, reason: `closed months: ${read.error}` };
+  if ('error' in markRead) return { ok: false, reason: `marked orders: ${markRead.error}` };
+  if ('error' in lineRead) return { ok: false, reason: `lines added by Finance: ${lineRead.error}` };
+  const ctx: Ctx = { closes: read.closes, marks: markRead.marks, lines: lineRead.lines };
+  const { openFrom } = closesMeta(read.closes);
+  const open = months.filter((m) => !read.closes.some((k) => k.month === m));
+  const reads = await Promise.all(open.map((m) => Promise.all([
+    markedLive(c, companyId, `${m}-01`, monthEnd(`${m}-01`), 'so_date', ctx),
+    m === openFrom ? adjustmentsFor(c, companyId, 'so_date', ctx) : Promise.resolve(null),
+  ])));
+  const out: Array<{ month: string; perOrder: Array<[string, number]> }> = [];
+  for (let i = 0; i < open.length; i += 1) {
+    const [live, adj] = reads[i]!;
+    if ('response' in live) return { ok: false, reason: `Event Commission ${monthLabel(open[i]!)}: ${await reasonOf(live.response)}` };
+    if (adj && 'response' in adj) return { ok: false, reason: `Event Commission adjustments: ${await reasonOf(adj.response)}` };
+    const report = adj ? withMonthAdjustments(live.report, adj.rows) : live.report;
+    const per = new Map(Object.entries(paidByOrder(report)));
+    for (const a of report.monthAdjustments) per.set(a.docNo, (per.get(a.docNo) ?? 0) + a.adjustmentSen);
+    out.push({ month: open[i]!, perOrder: [...per.entries()].filter(([, sen]) => sen !== 0).sort((x, y) => x[0].localeCompare(y[0])) });
+  }
+  return { ok: true, months: out };
 }
 
 export const eventCommissionHandler = async (c: any): Promise<Response> => {
@@ -482,7 +529,12 @@ export const closeCommissionMonthHandler = async (c: any): Promise<Response> => 
     if (adj && 'response' in adj) return adj.response;
     reports[bases[i]!] = adj ? withMonthAdjustments(live.report, adj.rows) : live.report;
   }
-  const carriedOf = (r: EventCommissionReport) => r.monthAdjustments.map((a) => ({ month: a.month, docNo: a.docNo, sen: a.adjustmentSen }));
+  /* What was left out (「不算」) is carried too, naming its mark: settled while that mark stands, owed again once
+     it is taken away. */
+  const carriedOf = (r: EventCommissionReport) => [
+    ...r.monthAdjustments.map((a) => ({ month: a.month, docNo: a.docNo, sen: a.adjustmentSen })),
+    ...(r.monthAdjustmentsLeftOut ?? []).filter((a) => a.mark).map((a) => ({ month: a.month, docNo: a.docNo, sen: a.adjustmentSen, leftOutBy: a.mark!.id })),
+  ];
   const actor = actorOf(c);
   const pf = await assertAuditWritable(sb, { entityType: 'COMMISSION_MONTH', entityId: `${companyId}:${month}`, action: 'POST', companyId });
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
@@ -539,6 +591,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const markWords = (m: Pick<CommissionMark, 'kind' | 'month'>): string => {
   if (m.kind === 'exclude') return 'Not counted';
   if (m.kind === 'exclude_change') return `Price change of ${monthLabel(m.month ?? '')} not counted`;
+  if (m.kind === 'keep_paid') return "Closed months' adjustments not counted";
   return `Counted in ${monthLabel(nextMonth(m.month ?? ''))}, not ${monthLabel(m.month ?? '')}`;
 };
 const historyActor = (c: any) => {
@@ -549,24 +602,27 @@ const historyActor = (c: any) => {
   };
 };
 
-/* POST /commission/marks { docNo, kind: 'exclude' | 'defer' | 'exclude_change', month?: 'YYYY-MM', reason? }
+/* POST /commission/marks { docNo, kind: 'exclude' | 'defer' | 'exclude_change' | 'keep_paid', month?: 'YYYY-MM', reason? }
    「这张单不要算」 marks the order not counted, in any month; 「这个算下个月」 moves
    what it earns in `month` — an open month — to the month after; 「这次改价不算」
    leaves its upsales / drop sales of `month` — an open month — out of the
-   commission, the order itself still counted. */
+   commission, the order itself still counted; 「不算」 on a closed month's
+   adjustment (owner 2026-12-11) keeps the order at what the closed months paid
+   it — no month, a reason required. */
 export const markCommissionOrderHandler = async (c: any): Promise<Response> => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const body = (await c.req.json().catch(() => ({}))) as { docNo?: unknown; kind?: unknown; month?: unknown; reason?: unknown };
   const docNo = String(body.docNo ?? '').trim().toUpperCase();
   if (!DOC_NO.test(docNo)) return c.json({ error: 'bad_doc_no', message: 'Pick an order.' }, 400);
-  const kind = body.kind === 'exclude' || body.kind === 'defer' || body.kind === 'exclude_change' ? body.kind : null;
+  const kind = body.kind === 'exclude' || body.kind === 'defer' || body.kind === 'exclude_change' || body.kind === 'keep_paid' ? body.kind : null;
   if (!kind) return c.json({ error: 'bad_kind', message: 'Choose "don\'t count", "next month" or "don\'t count the price change".' }, 400);
-  const month = kind === 'exclude' ? null : String(body.month ?? '').trim();
+  const month = kind === 'exclude' || kind === 'keep_paid' ? null : String(body.month ?? '').trim();
   if (month != null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     return c.json({ error: 'bad_month', message: kind === 'defer' ? 'Pick the month its commission leaves.' : 'Pick the month of the price change.' }, 400);
   }
   const reason = String(body.reason ?? '').trim().slice(0, 500) || null;
+  if (kind === 'keep_paid' && !reason) return c.json({ error: 'reason_required', message: 'Say why the adjustment is not counted.' }, 400);
   const sb = c.get('supabase');
   const companyId = co.companyId;
 

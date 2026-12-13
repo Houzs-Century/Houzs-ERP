@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSb } from './fake-postgrest';
-import { buildSoFunnelValues } from './so-list-column-funnels';
+import { buildSoFunnelValues, resolveSoColumnFunnels } from './so-list-column-funnels';
 
 type Row = Record<string, unknown>;
 const c = { get: (k: string) => (k === 'companyId' ? 1 : undefined) };
@@ -47,6 +47,28 @@ describe('the Sales Order funnel value lists', () => {
     expect(v.salesperson).toContain('ALICE TAN');
     expect(v.debtor_code).toContain('300-C002');
     expect(v.sales_location).toEqual(['BALAKONG', 'Johor Bahru', '—']);
+  });
+
+  it('lists the Ref No. last typed, not the number the AutoCount import left in ref (owner 2026-12-10)', async () => {
+    const v = await values([
+      so({ doc_no: 'A', ref: 'AC-ORIGINAL-1', customer_so_no: 'EDITED-1' }),
+      so({ doc_no: 'B', ref: 'AC-ONLY-2', customer_so_no: null }),
+    ]);
+    expect(v.reference).toEqual(['AC-ONLY-2', 'EDITED-1']);
+  });
+
+  it('offers a state once, whichever way it was saved, and the pick matches every spelling', async () => {
+    const v = await values([
+      so({ doc_no: 'A', customer_state: 'Penang' }),
+      so({ doc_no: 'B', customer_state: 'Pulau Pinang' }),
+      so({ doc_no: 'C', customer_state: 'P.PINANG ' }),
+      so({ doc_no: 'D', customer_state: 'Malacca' }),
+    ]);
+    expect(v.customer_state).toEqual(['Melaka', 'Pulau Pinang']);
+    const read = await resolveSoColumnFunnels(fakeSb({}), c, { customer_state: ['Pulau Pinang'] });
+    if (!read.ok) throw new Error('funnel refused');
+    const terms = read.ors[0].split(',');
+    for (const want of ['PENANG', 'PULAU PINANG', 'P.PINANG']) expect(terms).toContain(`customer_state.ilike.${want}`);
   });
 
   it('offers finance column values only to a finance viewer', async () => {

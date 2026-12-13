@@ -22,10 +22,16 @@
 
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
+import { DataTable } from '../../components/DataTable';
+import { DATA_TABLE_LAYOUT_FAMILIES } from '../../components/dataTableLayoutFamilies';
+import { itemColumn, remarkColumn, qtyColumn, moneyColumn, customColumn, textColumn } from './consignment-line-columns';
+import { scmListReturnTo } from '../../lib/scmListReturn';
+import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
+import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
+import { ConsignmentRelationshipMapButton } from '../../components/scm-v2/ConsignmentRelationshipMap';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import {
-  ArrowLeft, FileText, Pencil, Printer, Trash2, Save, Ban, ChevronDown,
+  ArrowLeft, ArrowRightLeft, FileText, Receipt, Pencil, Printer, Trash2, Save, Ban, ChevronDown, History,
 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { buildVariantSummary, fmtDateOrDash, fmtMoneySen } from '@2990s/shared';
@@ -36,6 +42,8 @@ import {
   useUpdatePurchaseConsignmentReceiveItem,
   useDeletePurchaseConsignmentReceiveItem,
   useCancelPurchaseConsignmentReceive,
+  checkPcReceiveCancel,
+  type PcReceiveCancelCheck,
 } from '../../vendor/scm/lib/purchase-consignment-receive-queries';
 import {
   useSuppliers, useSupplierDetail,
@@ -49,11 +57,14 @@ import { PcVariantEditor } from '../../vendor/scm/components/PcVariantEditor';
 import { MoneyInput } from '../../vendor/scm/components/MoneyInput';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { DiscountInput } from '../../vendor/scm/components/DiscountInput';
-import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
+import { useConfirm, usePrompt } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import styles from './SalesOrderDetail.module.css';
+import { ConsignmentSoldSection } from './ConsignmentSoldSection';
+import { chipsText, soldSummaryBy, soldToWithAssigned, usePcDocSold, usePcReceiveAssigned } from '../../vendor/scm/lib/consignment-sold-queries';
+import { convertToLink, transferToLabel } from '../../lib/convertScope';
 import { DetailLoadFailure } from './DetailLoadFailure';
 import { PageHeader } from '../../components/Layout';
 import { PrintPreviewModal, usePrintPreview } from '../../components/scm-v2/PrintPreviewModal';
@@ -128,12 +139,17 @@ const lineSnapshot = (it: GrnItemRow): LineDraft => ({
 
 export const PurchaseConsignmentReceiveDetail = () => {
   const { id } = useParams<{ id: string }>();
+  const soldQ = usePcDocSold('receive', id ?? null);
+  const soldByLine = soldSummaryBy(soldQ.data?.soldTo ?? [], (r) => r.receiveItemId);
+  const assignedQ = usePcReceiveAssigned(id ?? null);
+  const assignedByLine = (lineId: string) => (assignedQ.data?.assigned ?? []).filter((a) => a.receiveItemId === lineId);
   const navigate = useNavigate();
   const detail = usePurchaseConsignmentReceiveDetail(id ?? null);
   const updateHeader = useUpdatePurchaseConsignmentReceiveHeader();
   const updateItem = useUpdatePurchaseConsignmentReceiveItem();
   const deleteItem = useDeletePurchaseConsignmentReceiveItem();
   const askConfirm = useConfirm();
+  const askPrompt = usePrompt();
   const notify = useNotify();
   const cancel = useCancelPurchaseConsignmentReceive();
 
@@ -195,13 +211,20 @@ export const PurchaseConsignmentReceiveDetail = () => {
   };
   const print = usePrintPreview(deliverPrintPdf);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const lineMode: 'view' | 'edit' = isEditing ? 'edit' : 'view';
+  useSetBreadcrumbs([
+    { label: 'PC Receives', to: scmListReturnTo('/scm/purchase-consignment-receives') },
+    { label: recvNo || id || '' },
+  ]);
+
   if (detail.isPending) {
     return <SkeletonDetailPage />;
   }
   if (detail.isError || !grn) {
     return (
       <div className="space-y-4">
-        <Link to="/scm/purchase-consignment-receives" className={styles.backBtn}>
+        <Link to={scmListReturnTo('/scm/purchase-consignment-receives')} className={styles.backBtn}>
           <ArrowLeft {...ICON} />
           <span>Back</span>
         </Link>
@@ -256,8 +279,8 @@ export const PurchaseConsignmentReceiveDetail = () => {
     setIsEditing(true);
   };
 
-  const handleSave = async () => {
-    if (savingDraft) return;
+  const handleSave = async (): Promise<boolean> => {
+    if (savingDraft) return false;
     setSavingDraft(true);
     try {
       if (headerDraft) {
@@ -296,8 +319,10 @@ export const PurchaseConsignmentReceiveDetail = () => {
       setIsEditing(false);
       setHeaderDraft(null);
       setLineDrafts({});
+      return true;
     } catch (e) {
       notify({ title: 'Save failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
+      return false;
     } finally {
       setSavingDraft(false);
     }
@@ -305,7 +330,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
 
   return (
     <div className="space-y-4">
-      <PageHeader back
+      <PageHeader back={scmListReturnTo('/scm/purchase-consignment-receives')}
         eyebrow="Procurement"
         title={`${recvNo} — ${grn.supplier?.name ?? grn.supplier?.code ?? '—'}`}
         actions={
@@ -315,7 +340,24 @@ export const PurchaseConsignmentReceiveDetail = () => {
               <span className={styles.totalRailValue}>{fmtRm(grandTotal, grn.currency)}</span>
             </div>
             <StatusPill docType="grn" status={grn.status} />
-            <RelationshipMapButton type="pcr" id={grn.id} />
+            <ConsignmentRelationshipMapButton type="pcr" id={grn.id} docLabel={recvNo} />
+            {isEditing && !isLocked && (
+              <Button
+                variant="ghost" size="md" data-testid="pcr-from-pco"
+                onClick={async () => { if (await handleSave()) navigate(`/scm/purchase-consignment-receives/from-pc-order?appendToPcr=${grn.id}`); }}
+                title="Add the supplier's outstanding PC Order lines into this receive"
+              >
+                <ArrowRightLeft {...ICON} />
+                <span>From Purchase Consignment Order</span>
+              </Button>
+            )}
+            <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
+              <History {...ICON} /><span>History</span>
+            </Button>
+            {historyOpen && (
+              <DocumentHistoryDrawer doc="PC_RECEIVE" id={String(grn.id)}
+                label={recvNo} onClose={() => setHistoryOpen(false)} />
+            )}
             <Button variant="ghost" size="md" onClick={print.openPreview}>
               <Printer {...ICON} /><span>Print PDF</span>
             </Button>
@@ -333,22 +375,35 @@ export const PurchaseConsignmentReceiveDetail = () => {
               {...print.handlers}
             />
             {grn.status === 'POSTED' && !isEditing && (
-              <Button variant="ghost" size="md"
+              <Button variant="secondary" size="md" data-testid="pcr-transfer-to-pi"
+                onClick={() => navigate(convertToLink('pcrToPi', grn.id))}>
+                <Receipt {...ICON} />
+                <span>{transferToLabel('pi')}</span>
+              </Button>
+            )}
+            {grn.status === 'POSTED' && !isEditing && (
+              <Button variant="secondary" size="md"
                 onClick={() => navigate(`/scm/purchase-consignment-returns/new?fromPcReceive=${grn.id}`)}>
                 <FileText {...ICON} />
-                <span>Raise Return</span>
+                <span>{transferToLabel('pct')}</span>
               </Button>
             )}
             {grn.status === 'POSTED' && !hasChildren && (
               <Button variant="ghost" size="md"
                 onClick={async () => {
-                  if (!(await askConfirm({
+                  let check: PcReceiveCancelCheck;
+                  try { check = await checkPcReceiveCancel(grn.id); }
+                  catch (e) { void notify({ title: 'Cancel failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' }); return; }
+                  if (!check.ok) { void notify({ title: `${recvNo} cannot be cancelled`, body: check.message, tone: 'error' }); return; }
+                  const reason = await askPrompt({
                     title: `Cancel ${recvNo}?`,
                     body: 'This reverses the receipt. Line items stay for audit.',
                     confirmLabel: 'Cancel Receive',
                     danger: true,
-                  }))) return;
-                  cancel.mutate(grn.id, {
+                    input: { label: 'Why it is cancelled', required: true },
+                  });
+                  if (reason === null) return;
+                  cancel.mutate({ id: grn.id, reason }, {
                     onError: (err) => notify({ title: 'Cancel failed', body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' }),
                   });
                 }}
@@ -363,7 +418,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
                 <span>Edit</span>
               </Button>
             ) : (
-              <Button variant="primary" size="md" onClick={handleSave} disabled={savingDraft}>
+              <Button variant="primary" size="md" onClick={() => void handleSave()} disabled={savingDraft}>
                 <Save {...ICON} />
                 <span>{savingDraft ? 'Saving…' : 'Save'}</span>
               </Button>
@@ -395,6 +450,36 @@ export const PurchaseConsignmentReceiveDetail = () => {
 
         {visibleItems.length === 0 ? (
           <p className={styles.emptyRow}>No items on this receive.</p>
+        ) : lineMode === 'view' ? (
+          <DataTable<GrnItemRow>
+            tableId={`pcr-lines-${grn.id}`}
+            layoutFamily={DATA_TABLE_LAYOUT_FAMILIES.pcReceiveLines} persistSort={false} persistFilters={false}
+            rows={visibleItems}
+            loading={false}
+            getRowKey={(it) => it.id}
+            emptyLabel="No line items"
+            columns={[
+              itemColumn<GrnItemRow>((it) => ({ code: it.item_code, description: it.description || it.material_name, group: it.item_group, variants: it.variants, remark: it.notes as string | null | undefined })),
+              textColumn<GrnItemRow>('order', 'From order', (it) => it.source_po_number ?? '— (manual)', { width: '150px' }),
+              customColumn<GrnItemRow>('received_at', 'Receive date', (it) => fmtDateOrDash(it.received_at ?? grn.received_at ?? null), { width: '120px', value: (it) => it.received_at ?? '' }),
+              remarkColumn<GrnItemRow>((it) => it.notes as string | null | undefined),
+              qtyColumn<GrnItemRow>('qty', 'Received', (it) => it.qty_received),
+              qtyColumn<GrnItemRow>('sold', 'Sold', (it) => soldByLine.get(it.id)?.sold ?? 0),
+              qtyColumn<GrnItemRow>('to_bill', 'To Bill', (it) => soldByLine.get(it.id)?.toBill ?? 0),
+              textColumn<GrnItemRow>('sold_to', 'Sold To', (it) => chipsText(soldToWithAssigned(soldByLine.get(it.id)?.soldTo ?? [], assignedByLine(it.id))) || '—', { width: '180px' }),
+              textColumn<GrnItemRow>('sold_date', 'Sold Date', (it) => chipsText((soldByLine.get(it.id)?.soldDates ?? []).map((d) => fmtDateOrDash(d)), 1) || '—', { width: '120px' }),
+              moneyColumn<GrnItemRow>('unit', 'Unit', (it) => it.unit_price_sen, (sen) => fmtRm(sen, grn.currency)),
+              moneyColumn<GrnItemRow>('disc', 'Disc', (it) => it.discount_sen, (sen) => fmtRm(sen, grn.currency), { dashWhenZero: true }),
+              moneyColumn<GrnItemRow>('total', 'Total', (it) => lineTotalOf(it), (sen) => fmtRm(sen, grn.currency), { strong: true }),
+              customColumn<GrnItemRow>('transfer', 'Transfer to', (it) => ((it.downstream ?? []).length === 0 ? '—' : (
+                <span>{(it.downstream ?? []).map((dn, i) => (
+                  <strong key={i} style={{ color: 'var(--c-burnt)', marginRight: 8, whiteSpace: 'nowrap' }}>
+                    {dn.docNumber} <span style={{ color: 'var(--fg-muted)', fontWeight: 400 }}>×{dn.qty}</span>
+                  </strong>
+                ))}</span>
+              )), { width: '160px' }),
+            ]}
+          />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
             {visibleItems.map((it, idx) => {
@@ -632,6 +717,7 @@ export const PurchaseConsignmentReceiveDetail = () => {
           </div>
         </div>
       </section>
+      <ConsignmentSoldSection kind="receive" id={grn.id} />
     </div>
   );
 };

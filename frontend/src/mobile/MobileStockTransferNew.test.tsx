@@ -5,6 +5,10 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 type TransferCall = { idempotencyKey?: string; fromWarehouseId: string; items: Array<{ qty: number }> };
 const calls: TransferCall[] = [];
 
+vi.mock('../vendor/scm/lib/grn-line-rack', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../vendor/scm/lib/grn-line-rack')>()),
+  useGrnRackOptions: () => ({ racks: [], options: [], labelById: new Map<string, string>(), isLoading: false }),
+}));
 vi.mock('../vendor/scm/lib/stock-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../vendor/scm/lib/stock-queries')>()),
   useInventoryBuckets: (itemCode: string | null, warehouseId: string | null) => ({

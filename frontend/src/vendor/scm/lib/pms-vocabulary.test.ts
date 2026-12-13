@@ -46,7 +46,14 @@ describe("the reviewable-title rule", () => {
   test("it stays case- and spacing-tolerant, the way titles are typed", () => {
     expect(isReviewableTitle("3d  design")).toBe(true);
     expect(isReviewableTitle("  Exchange List  ")).toBe(true);
-    expect(isReviewableTitle("STOCK IN TRANSFER RECORD")).toBe(true);
+    expect(isReviewableTitle("STOCK OUT TRANSFER RECORD")).toBe(true);
+  });
+
+  test("Stock IN Transfer Record is NOT reviewable — approval removed, Stock OUT still is", () => {
+    expect(isReviewableTitle("Stock In Transfer Record")).toBe(false);
+    expect(isReviewableTitle("STOCK IN TRANSFER RECORD")).toBe(false);
+    expect(isReviewableTitle("stock in transfer record FINAL")).toBe(false);
+    expect(isReviewableTitle("Stock Out Transfer Record")).toBe(true);
   });
 
   test("an ordinary checklist row is still NOT reviewable", () => {

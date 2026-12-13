@@ -92,8 +92,8 @@ export async function drawSalesInvoiceInto(
 
   let y = drawHeader(doc, {
     docTitle: 'SALES INVOICE',
+    docNo: { label: 'Invoice No', value: header.invoice_number },
     rightMeta: [
-      { label: 'Invoice No', value: header.invoice_number },
       { label: 'Date',       value: fmtDocDate(header.invoice_date) },
     ],
   });

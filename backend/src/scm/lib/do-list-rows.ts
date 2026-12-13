@@ -3,7 +3,18 @@ import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { canViewScmFinance } from './houzs-perms';
 import { resolveDoHeaderSources, resolveDoSourceSos } from './source-po-trace';
+import { resolveDoSourceChains, chainPos } from './do-line-source';
+import { sharedLiveMrp } from './live-mrp-memo';
+import { activeCompanyId } from './companyScope';
+import type { ChainDoLine, SourceChain } from './stock-source-chain';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleDr, type DoLifecycleSi } from './do-lifecycle';
+
+const PC_BATCH = /(?:^|-)PC[OR]-/i;
+
+const headerPos = (traced: readonly string[], chains: SourceChain[] | undefined): string[] => {
+  const pos = traced.filter((po) => !PC_BATCH.test(po));
+  return pos.length > 0 ? pos : chainPos(chains);
+};
 
 export type DoListRowDeps = {
   financeKeys: readonly string[];
@@ -74,6 +85,20 @@ export async function buildDoListRows(
   const sourceTraceByDo = rows.length > 0
     ? await resolveDoHeaderSources(sb, rows.map((r) => r.id))
     : new Map<string, { pos: string[]; adjQty: number }>();
+  const chainsByDo = new Map<string, SourceChain[]>();
+  if (rows.length > 0) {
+    const { data: lineRows, error: lineErr } = await sb.from('delivery_order_items')
+      .select('id, delivery_order_id, item_code, item_group, variants, so_item_id')
+      .in('delivery_order_id', rows.map((r) => r.id));
+    if (lineErr) throw new Error(`delivery_order_items: ${lineErr.message}`);
+    const lines = (lineRows ?? []) as unknown as ChainDoLine[];
+    const companyId = activeCompanyId(c) ?? null;
+    const byLine = await resolveDoSourceChains(sb, companyId, lines, () => sharedLiveMrp(sb, c.env.DB, companyId).result);
+    for (const l of lines) {
+      const list = byLine.get(l.id);
+      if (list) chainsByDo.set(l.delivery_order_id, [...(chainsByDo.get(l.delivery_order_id) ?? []), ...list]);
+    }
+  }
   const sourceSosByDo = rows.length > 0
     ? await resolveDoSourceSos(sb, rows.map((r) => r.id))
     : new Map<string, string[]>();
@@ -84,7 +109,8 @@ export async function buildDoListRows(
       has_children: childIds.has(r.id),
       lifecycle_state: lifecycleByDo.get(r.id) ?? 'shipped',
       so_processing_date: soProcByDoc.get((r.so_doc_no as string | null) ?? '') ?? null,
-      source_pos: sourceTraceByDo.get(r.id)?.pos ?? [],
+      source_pos: headerPos(sourceTraceByDo.get(r.id)?.pos ?? [], chainsByDo.get(r.id)),
+      source_chains: chainsByDo.get(r.id) ?? [],
       source_sos: sourceSosByDo.get(r.id) ?? [],
       source_adj: (sourceTraceByDo.get(r.id)?.adjQty ?? 0) > 0,
       invoiced_si_nos: sortedNos(invoicedSiByDo.get(r.id)),

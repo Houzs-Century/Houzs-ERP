@@ -1,3 +1,4 @@
+import { assrStageLabel } from "../scm/shared/assr-stage-labels";
 
 import { SO_TERMINAL_STATES } from "../scm/shared/so-terminal-states";
 
@@ -118,7 +119,7 @@ export function briefCases(body: unknown, today: string, origin: string): BriefS
     top: keyed.slice(0, BRIEF_TOP).map(({ c, deadline }) => ({
       case: str(c.assr_no),
       customer: str(c.customer_name),
-      stage: str(c.stage),
+      stage: assrStageLabel(str(c.stage)),
       deadline: deadline || null,
       overdue: !!deadline && deadline < today,
       url: `${origin}/assr?focus=${enc(str(c.id))}`,

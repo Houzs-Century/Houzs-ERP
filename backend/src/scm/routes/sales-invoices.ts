@@ -81,6 +81,7 @@ import { recordSiAutoCountSource } from '../lib/si-autocount-source';
 import { refuseMigratedSources } from '../lib/migrated-chain';
 import { withSoRefDocNos } from '../lib/so-ref-search';
 import { noWriteUntilMarked, writesFromHere } from '../lib/no-write-refusal';
+import { siReturnCreditHold } from '../lib/si-return-credit-hold';
 
 async function queueAcSiEdit(c: any, id: string, retire: AcRetiredLine[] = [], newLineIds: string[] = []): Promise<void> {  // newLineIds: docs/bugs/0588
   await enqueueEdit(c.get('supabase'), {
@@ -1429,6 +1430,11 @@ export const patchSalesInvoiceStatusHandler = async (c: any) => {
 
   if (status === 'CANCELLED' && prevStatus === 'CANCELLED') {
     return c.json({ salesInvoice: { id, status: 'CANCELLED' } });
+  }
+  if (status === 'CANCELLED') {
+    const held = await siReturnCreditHold(sb, co.companyId, id);
+    if (!held.ok) return c.json({ error: 'credit_check_failed', message: `Could not check the credit notes booked against this invoice, so it was NOT cancelled (${held.reason}). Try again.` }, 503);
+    if (held.hold) return c.json(held.hold, 409);
   }
 
   const isReopen = prevStatus === 'CANCELLED' && status !== 'CANCELLED';

@@ -1,20 +1,49 @@
 import { describe, expect, it } from 'vitest';
-import { assrChatStateFromLog, assrLegDate, isAssrLeg, parseAssrRowKey } from './assr-arrangement-message';
+import {
+  assrChatStateFromLog, assrLegCustomerLabel, assrLegDate, assrLegStaffLabel,
+  assrSendSentence, isAssrLeg, parseAssrRowKey,
+} from './assr-arrangement-message';
 import { KIND_AUTOMATION, OPENER_KINDS, kindAttributes } from './delivery-message-kinds';
 
 describe('parseAssrRowKey', () => {
-  it('splits a board row key into case number and leg', () => {
-    expect(parseAssrRowKey('ASSR/2610-038#inspection')).toEqual({ assrNo: 'ASSR/2610-038', leg: 'inspection' });
-    expect(parseAssrRowKey('ASSR/2608-042#customer_pickup')).toEqual({ assrNo: 'ASSR/2608-042', leg: 'customer_pickup' });
+  it('splits a board row key into case number, leg, and round 1 for trip 1', () => {
+    expect(parseAssrRowKey('ASSR/2610-038#inspection')).toEqual({ assrNo: 'ASSR/2610-038', leg: 'inspection', seq: 1 });
+    expect(parseAssrRowKey('ASSR/2608-042#customer_pickup')).toEqual({ assrNo: 'ASSR/2608-042', leg: 'customer_pickup', seq: 1 });
   });
-  it('is null for an SO doc or an unknown leg', () => {
+  it('carries the round for an occurrence #2+ leg', () => {
+    expect(parseAssrRowKey('ASSR/2610-038#inspection#2')).toEqual({ assrNo: 'ASSR/2610-038', leg: 'inspection', seq: 2 });
+    expect(parseAssrRowKey('ASSR/2608-042#delivery#3')).toEqual({ assrNo: 'ASSR/2608-042', leg: 'delivery', seq: 3 });
+  });
+  it('is null for an SO doc, an unknown leg, or a non-numeric round', () => {
     expect(parseAssrRowKey('HC-SO-2610-045')).toBeNull();
     expect(parseAssrRowKey('ASSR/2610-038#repair')).toBeNull();
+    expect(parseAssrRowKey('ASSR/2610-038#inspection#x')).toBeNull();
   });
   it('isAssrLeg accepts only the three board legs', () => {
     expect(isAssrLeg('delivery')).toBe(true);
     expect(isAssrLeg('{assr_leg}')).toBe(false);
     expect(isAssrLeg(undefined)).toBe(false);
+  });
+});
+
+describe('round-aware leg labels and sentences', () => {
+  it('trip 1 reads the bare label; an occurrence #2+ leg names its round', () => {
+    expect(assrLegCustomerLabel('inspection', 1)).toBe('inspection visit');
+    expect(assrLegCustomerLabel('inspection', 2)).toBe('inspection visit (round 2)');
+    expect(assrLegCustomerLabel('customer_pickup', 3)).toBe('service item pickup (round 3)');
+    expect(assrLegStaffLabel('inspection', 1)).toBe('Inspection');
+    expect(assrLegStaffLabel('inspection', 2)).toBe('Inspection #2');
+    expect(assrLegStaffLabel('delivery', 3)).toBe('Service #3');
+  });
+  it('the staff postpone / reminder sentence carries the round for a repeat trip, unchanged for trip 1', () => {
+    expect(assrSendSentence('postpone', '0111', 'inspection', '2026-11-03', { reason: 'Date Unavailable', seq: 1 }))
+      .toBe('WhatsApp sent to 0111: Inspection postpone notice — new date 2026/11/03 (Date Unavailable), customer asked to Confirm or Amend.');
+    expect(assrSendSentence('postpone', '0111', 'inspection', '2026-11-03', { reason: 'Date Unavailable', seq: 2 }))
+      .toBe('WhatsApp sent to 0111: Inspection #2 postpone notice — new date 2026/11/03 (Date Unavailable), customer asked to Confirm or Amend.');
+    expect(assrSendSentence('reminder_2', '0111', 'delivery', '2026-11-03', { seq: 2 }))
+      .toBe('WhatsApp sent to 0111: Service #2 reminder 2 for 2026/11/03.');
+    expect(assrSendSentence('reminder_2', '0111', 'delivery', '2026-11-03', { seq: 1 }))
+      .toBe('WhatsApp sent to 0111: Service reminder 2 for 2026/11/03.');
   });
 });
 

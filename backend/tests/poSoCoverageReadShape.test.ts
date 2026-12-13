@@ -52,11 +52,15 @@ import { makeFakePostgrest, type FakeDb, type Relationship, type Row } from './f
 const RELATIONSHIPS: Relationship[] = [
   { child: 'mfg_sales_order_items', childCol: 'doc_no', parent: 'mfg_sales_orders', parentCol: 'doc_no' },
   { child: 'purchase_order_items', childCol: 'purchase_order_id', parent: 'purchase_orders', parentCol: 'id' },
+  /* MRP reads open PC Order lines as incoming supply (owner 2026-12-07, company 1). */
+  { child: 'purchase_consignment_order_items', childCol: 'purchase_consignment_order_id', parent: 'purchase_consignment_orders', parentCol: 'id' },
   { child: 'delivery_order_items', childCol: 'delivery_order_id', parent: 'delivery_orders', parentCol: 'id' },
   /* MRP's demand read embeds each SO line's DO lines (lib/mrp-delivered.ts). */
   { child: 'delivery_order_items', childCol: 'so_item_id', parent: 'mfg_sales_order_items', parentCol: 'id' },
   { child: 'delivery_return_items', childCol: 'delivery_return_id', parent: 'delivery_returns', parentCol: 'id' },
   { child: 'supplier_material_bindings', childCol: 'supplier_id', parent: 'suppliers', parentCol: 'id' },
+  /* The binder's linked-PO count reads a slice's PO line (owner 2026-12-02). */
+  { child: 'purchase_order_item_allocations', childCol: 'purchase_order_item_id', parent: 'purchase_order_items', parentCol: 'id' },
 ];
 
 const CO = 1;
@@ -83,6 +87,8 @@ const DD = '2026-12-01';
 function fixture(): Record<string, Row[]> {
   return {
     purchase_orders: [{ id: PO_ID, po_number: PO_NO, notes: null, company_id: CO, status: 'SUBMITTED' }],
+    purchase_consignment_orders: [],
+    purchase_consignment_order_items: [],
     purchase_order_items: [{
       id: 'poi-1', purchase_order_id: PO_ID, item_code: SKU, item_group: 'bedframe',
       /* so_item_id is the layer-(b) stored raise-link: this PO line was raised
@@ -211,9 +217,11 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
     /* The PO line carries a stored so_item_id, so this SKU is source-LINKED —
        the list cell marks it apart from an MRP-only guess. */
     expect(sku.storedLink).toBe(true);
-    /* Layer (a) delivered lock is the winner for this SKU: SO-SHIPPED's goods
-       physically left against this PO number. It is `locked`. */
-    expect(sku.assignments.map((a) => a.soDocNo)).toEqual(['SO-SHIPPED']);
+    /* Where the goods are now (owner 2026-12-01): SO-SHIPPED's unit physically
+       left against this PO number and leads, `locked`. The line still has units
+       to receive, so the live SO it was bought for follows for those. */
+    expect(sku.assignments.map((a) => a.soDocNo)).toEqual(['SO-SHIPPED', 'SO-STORED']);
+    expect(sku.assignments[0]!.source).toBe('delivered');
     expect(sku.assignments[0]!.locked).toBe(true);
     expect(sku.assignments[0]!.deliveryDate).toBe(DD);
     /* Layer (b) still rides the parallel provenance slot — "bought for" is a
@@ -263,7 +271,7 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
     expect(origins.find((o) => o.itemCode === SKU_MRP)?.assignments ?? []).toEqual([]);
     /* The linked SKU is untouched: this narrows ONE layer for ONE category, and
        a change that also broke the delivered lock would be a different bug. */
-    expect(origins.find((o) => o.itemCode === SKU)!.assignments.map((a) => a.soDocNo)).toEqual(['SO-SHIPPED']);
+    expect(origins.find((o) => o.itemCode === SKU)!.assignments.map((a) => a.soDocNo)).toEqual(['SO-SHIPPED', 'SO-STORED']);
   });
 
   it('a CANCELLED sales order is never named as Assigned SO or provenance, even when it is the stored link', async () => {
@@ -291,31 +299,34 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
        to make visible. Two of these are known DUPLICATES across the pair of
        resolvers the PO and GRN lists call together — see the perf write-up. */
     expect(Object.fromEntries(db.reads)).toEqual({
-      purchase_orders: 1,                 // header: po_number + "From SOs:" notes
-      purchase_order_items: 2,            // stored-link chain 1 + MRP supply page 1
-      purchase_order_item_allocations: 1, // mig 0235 links for the page's PO lines
+      purchase_orders: 2,                 // header: po_number + "From SOs:" notes; goods trace own-PO claims (company 1, 2026-12-02)
+      purchase_order_items: 4,            // stored-link chain 1 + MRP supply page 1 + goods trace own-PO claims 1 + linked-PO count for the bound lines (owner 2026-12-02, one company-wide read)
+      purchase_order_item_allocations: 2, // mig 0235 links for the page's PO lines + the linked-PO count's slices (owner 2026-12-02)
       /* HC-0002 (2026-10-23): MRP's delivered-per-line rides its demand read as
          embedded DO lines (lib/mrp-delivered.ts), so soDeliverableRemaining's
          re-read of the SO lines and heads, its linked DO-line pages, its
          by-so_doc_no DO header read and its return-line read are gone: -5. */
-      mfg_sales_order_items: 4,           // stored chain 2, MRP demand 1 (DO lines embedded), DO-lock 1
-      mfg_sales_orders: 2,                // stored validation, DO-lock validation
+      mfg_sales_order_items: 5,           // stored chain 2, MRP demand 1 (DO lines embedded), goods trace 1, READY batch claims 1
+      mfg_sales_orders: 2,                // stored validation, goods-trace validation
       mfg_products: 2,                    // MRP category walk + by-code
-      inventory_lots: 1,                  // delivered ledger
+      inventory_lots: 2,                  // delivered ledger + company-1 batch binding (owner 2026-12-01)
       inventory_lot_consumptions: 1,
       inventory_movements: 2,             // delivered ledger + MRP committed shipments
       inventory_balances: 1,
-      warehouses: 1,
+      warehouses: 2,                      // MRP masters + non-selling warehouses for the batch binding (owner 2026-12-01)
       state_warehouse_mappings: 1,
       supplier_material_bindings: 1,
       mrp_category_lead_times: 1,
       mrp_supplier_category_lead_times: 1, // owner's per-supplier lead override, loaded beside the base
 
-      delivery_order_items: 2,            // DO-lock 1 + MRP's unlinked-line read 1 (the fake has no .is(), so it degrades to link-only)
-      delivery_orders: 1,                 // MRP committed shipments
+      delivery_order_items: 2,            // goods trace 1 + MRP's unlinked-line read 1 (the fake has no .is(), so it degrades to link-only)
+      delivery_orders: 2,                 // MRP committed shipments; the DRAFT DO lines that claim stock first (owner 2026-12-10)
+      delivery_return_items: 1,           // owner 2026-12-01: returned qty is demand again (lib/mrp-returned.ts)
+      purchase_consignment_order_items: 1, // open PC Order lines as MRP incoming (owner 2026-12-07, company 1), issued in the MRP read wave
+      stock_adjustment_lines: 1,          // adjustments batched with a real PO count as received (owner 2026-12-08, option A), issued beside the batch-binding lot read
       fabric_trackings: 1,                // HC-0128 NB-series fabric codes (NB FURNITURE routing), issued in the MRP read wave so it adds no wait
     });
-    expect(db.totalReads()).toBe(26); // +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
+    expect(db.totalReads()).toBe(37); // +1 (2026-12-10): DRAFT DOs whose lines claim stock first; +1 (2026-12-08): adjustment PO receipts, beside the lot read; +1 (2026-12-07): open PC Order lines as MRP incoming, in the read wave; +2 (2026-12-02): own-PO READY claims, issued beside the batch claims so they add no wait; +2 owner 2026-12-02: linked-PO count (PO lines + slices); +3 owner 2026-12-01: batch-binding lots + non-selling warehouses + returned qty; +1: READY batch claims (2026-12-01, the reserved layer); +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
   });
 
   it('has the delivered ledger and the MRP engine in flight before the stored-origin chain validates its SOs', async () => {

@@ -1,3 +1,4 @@
+import { pagedListKey } from './paged-list-key';
 import { writeFailed, writeFailedAs } from './mutation-error';
 
 import { useMemo } from 'react';
@@ -12,22 +13,29 @@ import { piLedgerGap, type PiLedgerOutcome } from './pi-ledger-outcome';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import { applyPiListMrpEnrichment, type EnrichablePiRow, type PiListMrpEnrichment } from '../../../lib/piListEnrichment';
 
-export const usePurchaseInvoices = (status?: string) =>
+/** One supplier's open invoices, every one of them (the AP Payment's pickers; null = no
+    supplier yet, nothing read). The unpaged list is the newest 500 of the whole company,
+    so an older open bill was out of reach when the pickers read it (owner 2026-12-04). */
+export const useSupplierOpenPurchaseInvoices = (supplierId: string | null) =>
   useQuery({
-    queryKey: ['purchase-invoices', status ?? 'all'],
-    queryFn: () => authedFetch<{ purchaseInvoices: any[] }>(`/purchase-invoices${status ? `?status=${status}` : ''}`),
+    queryKey: ['purchase-invoices', 'open-for', supplierId ?? ''],
+    queryFn: () => authedFetch<{ purchaseInvoices: Array<Record<string, unknown>> }>(`/purchase-invoices?openFor=${encodeURIComponent(supplierId ?? '')}`),
+    enabled: supplierId != null && supplierId !== '',
     staleTime: 30_000,
     retry: retryUnlessClientError,
     retryDelay: 800,
   });
 
-export function usePurchaseInvoicesPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[] }) {
-  const { page, pageSize, status, q, sort, creditorNames, creditorCodes, currencies, from, to } = params;
-  const usp = piListParams({ status, q, sort, creditorNames, creditorCodes, currencies, from, to });
+/** The paged list's cache key: every parameter it sends. */
+export const piPagedQueryKey = (usp: URLSearchParams): string[] => pagedListKey(['purchase-invoices-paged'], usp);
+
+export function usePurchaseInvoicesPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; cols?: Record<string, string[]> }) {
+  const { page, pageSize, status, q, sort, creditorNames, creditorCodes, currencies, from, to, cols } = params;
+  const usp = piListParams({ status, q, sort, creditorNames, creditorCodes, currencies, from, to, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
   return useQuery({
-    queryKey: ['purchase-invoices-paged', page, pageSize, status ?? '', q ?? '', sort ?? '', JSON.stringify(creditorNames ?? []), JSON.stringify(creditorCodes ?? []), JSON.stringify(currencies ?? [])],
+    queryKey: piPagedQueryKey(usp),
     queryFn: ({ signal }) => authedFetch<{ purchaseInvoices: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; draft: number; posted: number; partial: number; paid: number; cancelled: number } & Partial<Record<'on_hold', number>> }>(`/purchase-invoices?${usp.toString()}`, { signal }),
     placeholderData: (prev: any) => prev,
     staleTime: 30_000,

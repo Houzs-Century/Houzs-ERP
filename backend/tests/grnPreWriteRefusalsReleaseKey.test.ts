@@ -108,8 +108,10 @@ const RELEASES_PAST_A_WRITE: Record<string, string> = {
     'PATCH /:id/cancel: only the DRAFT short-circuit above writes, and it RETURNS. Reaching this line means the GRN was not DRAFT and the status flip is still below.',
   "if (linesErr) return refuseWithoutWriting(c, linesUnreadableBody('the receipt lines', 'cancelled', linesErr), 503);":
     'PATCH /:id/cancel: same reason as the child lock above it; the lines read that failed sits before the status flip and both reversals.',
-  'if (consumedLock) return refuseWithoutWriting(c, consumedLock, 409);':
-    'PATCH /:id/cancel: same reason as the child lock directly above it.',
+  'if (moved) return refuseWithoutWriting(c, moved.body, moved.status);':
+    'PATCH /:id/cancel: the goods-already-moved guard (stock-reverse-guard.ts) only reads, and sits before the status flip, same as the child lock above it.',
+  "if (!deleteRows.ok) return refuseWithoutWriting(c, { error: 'stock_reversal_failed', message: 'The received stock could not be read back, so the line was NOT removed. Please try again.', reason: deleteRows.reason }, 503);":
+    'DELETE /:id/items/:itemId: runs inside runScmPgCommand, and a non-2xx return throws CommandRollback, so the line delete and audit row above roll back with it.',
   "return refuseWithoutWriting(c, { error: 'line_changed', message: 'Someone else changed this line while you were editing it. Reload to see their change, then edit again.' }, 409);":
     'PATCH /:id/items/:itemId: the line UPDATE above is a compare-and-set that matched no row, so it wrote nothing, and no stock moves or audit row come before it.',
 };

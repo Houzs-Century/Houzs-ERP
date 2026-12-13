@@ -29,6 +29,7 @@
 import { reverseJournal } from './engine';
 import { postSiPayment, postSoPayment, type SiPaymentRow, type SoPaymentRow } from './payments';
 import { resolveRoles } from './rules';
+import { isVoucherPayment } from './voucher-payment';
 import { loadMoneyAtKeys } from './money-at-company-keys';
 import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
 import type { RebankTx } from './rebank-transaction';
@@ -68,8 +69,8 @@ async function readTransfers(
 ): Promise<{ ok: true; rows: PaymentRead[] } | { ok: false; reason: string }> {
   const out: PaymentRead[] = [];
   const tables: Array<{ source: Source; table: string; cols: string }> = [
-    { source: 'SOPAY', table: 'mfg_sales_order_payments', cols: 'id, so_doc_no, paid_at, method, merchant_provider, amount_sen, company_id' },
-    { source: 'SIPAY', table: 'sales_invoice_payments', cols: 'id, sales_invoice_id, paid_at, method, merchant_provider, amount_sen, company_id' },
+    { source: 'SOPAY', table: 'mfg_sales_order_payments', cols: 'id, so_doc_no, paid_at, method, merchant_provider, online_type, amount_sen, company_id' },
+    { source: 'SIPAY', table: 'sales_invoice_payments', cols: 'id, sales_invoice_id, paid_at, method, merchant_provider, online_type, amount_sen, company_id' },
   ];
   for (const t of tables) {
     const ids = only ? only.filter((o) => o.source === t.source).map((o) => o.paymentId) : null;
@@ -81,7 +82,10 @@ async function readTransfers(
         .eq('company_id', companyId).eq('method', 'transfer')
         .gte('paid_at', range!.from).lt('paid_at', nextDay(range!.to)).order('id').range(lo, hi));
     if (r.error) return { ok: false, reason: `${t.table}: ${r.error.message}` };
-    for (const row of r.data ?? []) out.push({ source: t.source, row, docNo: String((t.source === 'SOPAY' ? row.so_doc_no : row.sales_invoice_id) ?? '') });
+    for (const row of r.data ?? []) {
+      if (isVoucherPayment(String(row.method ?? ''), row.online_type == null ? null : String(row.online_type))) continue;
+      out.push({ source: t.source, row, docNo: String((t.source === 'SOPAY' ? row.so_doc_no : row.sales_invoice_id) ?? '') });
+    }
   }
   const siIds = [...new Set(out.filter((p) => p.source === 'SIPAY').map((p) => p.docNo))];
   if (siIds.length > 0) {

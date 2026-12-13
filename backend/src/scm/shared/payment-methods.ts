@@ -1,21 +1,21 @@
 
 /** Internal method code — persisted on payment rows, branched on in code. */
-export type PaymentMethodCode = 'merchant' | 'transfer' | 'installment' | 'cash';
+export type PaymentMethodCode = 'merchant' | 'transfer' | 'installment' | 'cash' | 'voucher';
 
-export const PAYMENT_METHOD_CODES = ['merchant', 'transfer', 'installment', 'cash'] as const;
+export const PAYMENT_METHOD_CODES = ['merchant', 'transfer', 'installment', 'cash', 'voucher'] as const;
 
-/** LOCKED L1 method VALUE (immutable key) → internal code. THREE rows only
- *  (Merchant / Online / Cash) — these are the protected core payment methods
- *  (isCorePaymentMethodRow keys off this map). 'Installment' is deliberately
- *  ABSENT: it is no longer a top-level method (it is the plan under Merchant),
- *  so its L1 so_dropdown_options row is unprotected and can be deactivated.
- *  'Online' → 'transfer' is historical: the ledger enum predates the
- *  maintenance cascade (migration 0083) and renaming stored methods would
- *  orphan Finance data. */
+/** L1 method VALUE (immutable key) → internal code. 'Installment' is
+ *  deliberately ABSENT: it is no longer a top-level method (it is the plan
+ *  under Merchant). 'Online' → 'transfer' is historical: the ledger enum
+ *  predates the maintenance cascade (migration 0083) and renaming stored
+ *  methods would orphan Finance data. 'Voucher' (owner 2026-12-04: a fair
+ *  organiser's voucher is a method of its own) is not a locked row: a company
+ *  that takes vouchers has its own Voucher row, one that does not has none. */
 export const PAYMENT_METHOD_VALUE_TO_CODE: Readonly<Record<string, PaymentMethodCode>> = {
   Merchant: 'merchant',
   Online:   'transfer',
   Cash:     'cash',
+  Voucher:  'voucher',
 };
 
 /** Internal code → maintenance row VALUE (the immutable key). */
@@ -24,6 +24,7 @@ export const PAYMENT_METHOD_CODE_TO_VALUE: Readonly<Record<PaymentMethodCode, st
   transfer:    'Online',
   installment: 'Installment',
   cash:        'Cash',
+  voucher:     'Voucher',
 };
 
 /** Display-label fallbacks — used before the maintenance fetch lands or if a
@@ -34,10 +35,11 @@ export const PAYMENT_METHOD_DEFAULT_LABELS: Readonly<Record<PaymentMethodCode, s
   transfer:    'Bank transfer / DuitNow',
   installment: 'Installment',
   cash:        'Cash',
+  voucher:     'Voucher',
 };
 
 /** Resolve a maintenance VALUE to its internal code, or null when the value
- *  isn't one of the three core rows (a legacy 'Installment' L1 row, or bad
+ *  isn't one of the mapped rows (a legacy 'Installment' L1 row, or bad
  *  data — renders must never crash). Legacy installment ledger rows persist
  *  the 'installment' code directly, so they are unaffected by this lookup. */
 export const paymentMethodCodeForValue = (value: string): PaymentMethodCode | null =>

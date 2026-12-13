@@ -6,6 +6,7 @@ import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import { rowKey, type AccessoryRider, type ModelGroup } from './mrp-model-pipeline';
 import styles from './Mrp.module.css';
+import { MrpStockSourceTip } from './MrpStockSourceTip';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 
@@ -17,6 +18,7 @@ export interface MrpLineControls {
   onSetLinesSelected: (ids: string[], on: boolean) => void;
   lineSupplier: Partial<Record<string, string>>;
   onLineSupplierChange: (soItemId: string, supplierId: string) => void;
+  lineAdvice: (soItemId: string) => ReactNode;
 }
 
 export interface MrpTreeOptions extends MrpLineControls {
@@ -30,7 +32,6 @@ export interface MrpTreeOptions extends MrpLineControls {
 
 interface VaryingHeaderFacts {
   hasManySalesOrders: boolean;
-  hasManySoDates: boolean;
   hasManyCustomers: boolean;
   hasManyStates: boolean;
 }
@@ -147,10 +148,14 @@ function lineSupplierCell(sku: MrpSku, line: MrpLine, controls: MrpLineControls)
   return null;
 }
 
-function coverageCells(line: MrpLine): Cells {
+function coverageCells(sku: MrpSku, line: MrpLine): Cells {
   return {
     stock: line.source === 'stock'
-      ? <span className={`${styles.tag} ${styles.tagStock}`} title={line.batchNo ? `Whole set from batch ${line.batchNo}` : undefined}>stock</span>
+      ? (
+        <MrpStockSourceTip itemCodes={[sku.itemCode]} warehouseId={null} soDocNos={null} soDocNo={line.soDocNo} label={`Where the stock for ${line.soDocNo} comes from`}>
+          <span className={`${styles.tag} ${styles.tagStock}`}>stock</span>
+        </MrpStockSourceTip>
+      )
       : null,
     poOutstanding: line.source === 'po' && line.poNumber
       ? <span className={`${styles.tag} ${styles.tagPo}`}>{line.poNumber}{line.poEta ? ` · ETA ${fmtDate(line.poEta)}` : ''}</span>
@@ -162,7 +167,7 @@ function coverageCells(line: MrpLine): Cells {
 function headerFactCells(line: MrpLine, facts: VaryingHeaderFacts): Cells {
   return {
     soNo: facts.hasManySalesOrders ? <span className={styles.codeCell}>{line.soDocNo}</span> : null,
-    soDate: facts.hasManySoDates ? fmtDate(line.soDate) : null,
+    soDate: line.soDate ? fmtDate(line.soDate) : null,
     customer: facts.hasManyCustomers ? (line.debtorName ?? '—') : null,
     state: facts.hasManyStates ? (line.customerState ?? '—') : null,
   };
@@ -170,6 +175,8 @@ function headerFactCells(line: MrpLine, facts: VaryingHeaderFacts): Cells {
 
 function orderLineRow(sku: MrpSku, line: MrpLine, index: number, description: ReactNode, facts: VaryingHeaderFacts, controls: MrpLineControls): DataTableChildRow {
   const isShort = isShortageLine(line);
+  const advice = line.soItemId ? controls.lineAdvice(line.soItemId) : null;
+  const base = line.remark ? <span>{description}{description ? ' ' : null}<span className={styles.variantTag}>{line.remark}</span></span> : description;
   return {
     key: `${rowKey(sku)}|${line.soItemId || line.soDocNo}|${index}`,
     className: isShort ? styles.childShort : undefined,
@@ -182,12 +189,12 @@ function orderLineRow(sku: MrpSku, line: MrpLine, index: number, description: Re
           aria-label={`Select ${sku.variantLabel ?? sku.itemCode} on ${line.soDocNo} to order`}
         />
       ) : null,
-      description,
+      description: advice ? <span className="flex flex-col items-center">{base}{advice}</span> : base,
       qtyNeeded: line.qty,
       processingDate: fmtDate(line.processingDate),
       deliveryDate: <DeliveryDate iso={line.deliveryDate} />,
       supplier: lineSupplierCell(sku, line, controls),
-      ...coverageCells(line),
+      ...coverageCells(sku, line),
       ...headerFactCells(line, facts),
     },
   };
@@ -229,7 +236,13 @@ function variantRow(sku: MrpSku, isOpen: boolean, options: MrpTreeOptions): Data
       ) : null,
       description: <span className={styles.variantDescCell}><span className={styles.variantBranch}>↳</span>{variantTag(sku)}</span>,
       qtyNeeded: sku.qtyNeeded,
-      stock: sku.stock,
+      stock: sku.stock > 0
+        ? (
+          <MrpStockSourceTip itemCodes={[sku.itemCode]} warehouseId={sku.warehouseId} soDocNos={new Set(sku.lines.map((l) => l.soDocNo))} soDocNo={null} label={`Orders the ${sku.variantLabel ?? sku.itemCode} stock goes to`}>
+            {sku.stock}
+          </MrpStockSourceTip>
+        )
+        : sku.stock,
       poOutstanding: sku.poOutstanding || '—',
       shortage: isShort ? <span className={styles.shortNum}>{sku.shortage}</span> : '—',
     },
@@ -281,7 +294,6 @@ const varies = (group: ModelGroup, pick: (line: MrpLine) => string | null): bool
 function varyingHeaderFacts(group: ModelGroup): VaryingHeaderFacts {
   return {
     hasManySalesOrders: varies(group, (line) => line.soDocNo),
-    hasManySoDates: varies(group, (line) => line.soDate),
     hasManyCustomers: varies(group, (line) => line.debtorName),
     hasManyStates: varies(group, (line) => line.customerState),
   };

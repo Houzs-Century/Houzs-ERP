@@ -3,6 +3,7 @@ import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
+import { consignmentAudit, CONSIGNMENT_AUDIT_SPECS } from '../lib/consignment-audit';
 import type { Env, Variables } from '../env';
 import { qtyCapRefusal } from '../lib/qty-cap';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
@@ -12,6 +13,7 @@ import {
   sortSoLinesByGroupRank,
 } from '../shared/so-line-display';
 import { writeMovements, defaultWarehouseId, resolveWarehouseLotBatches } from '../lib/inventory-movements';
+import { withReversalRefs } from '../lib/reversal-pairing';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
@@ -27,6 +29,7 @@ import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-
 
 export const purchaseConsignmentReturns = new Hono<{ Bindings: Env; Variables: Variables }>();
 purchaseConsignmentReturns.use('*', supabaseAuth);
+purchaseConsignmentReturns.use('*', consignmentAudit(CONSIGNMENT_AUDIT_SPECS.PC_RETURN));
 
 async function resyncPcReturnInventory(sb: any, returnId: string, performedBy: string | null): Promise<string[]> {
   const { data: header } = await sb.from('purchase_consignment_returns')
@@ -145,8 +148,11 @@ async function resyncPcReturnInventory(sb: any, returnId: string, performedBy: s
   }
 
   if (writes.length === 0) return [];
-  const res = await writeMovements(sb, writes, (header as { company_id?: number | null }).company_id ?? null);
-  if (res.ok) await reconcileUncostedAfterIn(sb, writes, performedBy);
+  const resyncCompanyId = (header as { company_id?: number | null }).company_id ?? null;
+  const paired = await withReversalRefs(sb, writes, { sourceDocTypes: ['PC_RETURN', 'STOCK_TRANSFER'], docId: returnId, companyId: resyncCompanyId });
+  if (!paired.ok) return [paired.reason];
+  const res = await writeMovements(sb, paired.rows, resyncCompanyId);
+  if (res.ok) await reconcileUncostedAfterIn(sb, paired.rows, performedBy);
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
     await recomputeAllocationAfterSave(sb, 'purchase-consignment-return');
@@ -843,7 +849,7 @@ purchaseConsignmentReturns.patch('/:id/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeToCompanyId(sb.from('purchase_consignment_return_items')
     .select('qty_returned, unit_price_sen, item_group, variants, pc_receive_item_id, item_code, material_name')
-    .eq('id', itemId), co.companyId).maybeSingle();
+    .eq('id', itemId).eq('purchase_consignment_return_id', prId), co.companyId).maybeSingle();
   if (!prev) return c.json(NOT_THIS_COMPANY, 404);
 
   const prevQty = (prev as { qty_returned: number }).qty_returned;
@@ -895,7 +901,7 @@ purchaseConsignmentReturns.patch('/:id/items/:itemId', async (c) => {
     if (repoint) return c.json(repoint, 409);
   }
 
-  const { error } = await scopeToCompanyId(sb.from('purchase_consignment_return_items').update(updates).eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('purchase_consignment_return_items').update(updates).eq('id', itemId).eq('purchase_consignment_return_id', prId), co.companyId);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   if (receiveItemId && delta !== 0) await adjustPcReceiveReturnedQty(sb, receiveItemId, delta);
   await recomputePcReturnTotals(sb, prId);
@@ -911,9 +917,9 @@ purchaseConsignmentReturns.delete('/:id/items/:itemId', async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
   { const lock = await pcReturnLineLock(sb, prId); if (lock) return c.json(lock, 409); }
   const { data: line } = await scopeToCompanyId(sb.from('purchase_consignment_return_items')
-    .select('qty_returned, pc_receive_item_id').eq('id', itemId), co.companyId).maybeSingle();
+    .select('qty_returned, pc_receive_item_id').eq('id', itemId).eq('purchase_consignment_return_id', prId), co.companyId).maybeSingle();
   if (!line) return c.json(NOT_THIS_COMPANY, 404);
-  const { error } = await scopeToCompanyId(sb.from('purchase_consignment_return_items').delete().eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('purchase_consignment_return_items').delete().eq('id', itemId).eq('purchase_consignment_return_id', prId), co.companyId);
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
   {
     const l = line as { qty_returned: number; pc_receive_item_id: string | null };

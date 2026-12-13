@@ -45,12 +45,12 @@ export async function loadBoardHead(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm service client
   sb: any,
   source: BoardSource,
-  input: { onlyDocs: string[] | null; band: BandParams; today: string; lap: (name: string) => void },
+  input: { onlyDocs: string[] | null; band: BandParams; today: string; countDeliveredOnly: boolean; lap: (name: string) => void },
 ): Promise<{ ok: BoardHeadOut } | { stage: string; err: unknown }> {
-  const { onlyDocs, band, today, lap } = input;
+  const { onlyDocs, band, today, countDeliveredOnly, lap } = input;
   if (source === 'sql') {
     try {
-      const h = await loadBoardHeadSql(boardSql(c.env), c, { onlyDocs, band, today }); lap('dp-head-sql');
+      const h = await loadBoardHeadSql(boardSql(c.env), c, { onlyDocs, band, today, countDeliveredOnly }); lap('dp-head-sql');
       return { ok: { regionCfg: h.regionCfg, whRows: h.warehouses, soRowsRaw: h.soRows } };
     } catch (e) { warnSql('head', e); }
   }
@@ -60,7 +60,7 @@ export async function loadBoardHead(
   const { data: soRowsRaw, error: soErr } = await paginateAll<SoHeaderRow>((from, to) => bandFilter(onlyDocsFilter(
     scopeToAllowedCompanies(
       sb.from('mfg_sales_orders')
-        .select('doc_no, company_id, debtor_code, debtor_name, phone, branding, status, delivery_state, agent, salesperson_id, venue, customer_state, customer_country, customer_delivery_date, sales_exemption_expiry, amend_date_from_customer, amended_delivery_date, amend_reason, amend_reason_from_customer, processing_date, so_date, address1, address2, postcode, building_type, local_total_sen, balance_sen, possession_date, house_type, replacement_disposal, referral, ref, customer_so_no, delivery_message_status, disposal_request, dp_remark, linked_ac_docno')
+        .select('doc_no, company_id, debtor_code, debtor_name, phone, status, delivery_state, agent, salesperson_id, venue, customer_state, customer_country, customer_delivery_date, sales_exemption_expiry, amend_date_from_customer, amended_delivery_date, amend_reason, amend_reason_from_customer, processing_date, so_date, address1, address2, postcode, building_type, local_total_sen, balance_sen, possession_date, house_type, replacement_disposal, referral, ref, customer_so_no, delivery_message_status, disposal_request, dp_remark, linked_ac_docno')
         .neq('status', 'DRAFT')
         .neq('status', 'CANCELLED')
         .order('customer_delivery_date', { ascending: true, nullsFirst: false })
@@ -158,7 +158,7 @@ export async function runBoardShadow(sql: Sql, c: BoardCtx, s: ShadowInput): Pro
   let diffs: RowDiff[] = [];
   let error: string | null = null;
   try {
-    const head = await loadBoardHeadSql(sql, c, { onlyDocs: s.onlyDocs, band: s.band, today: s.ctx.today });
+    const head = await loadBoardHeadSql(sql, c, { onlyDocs: s.onlyDocs, band: s.band, today: s.ctx.today, countDeliveredOnly: false });
     const byDoc = new Map(head.soRows.map((r) => [String(r.doc_no ?? ''), r]));
     const rows = s.docNos.map((d) => byDoc.get(d)).filter((r): r is SoHeaderRow => !!r);
     const maps = await loadSoBoardMapsSql(sql, c, { docNos: s.docNos, soRows: rows, display: s.display });

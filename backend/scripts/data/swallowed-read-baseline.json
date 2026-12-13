@@ -146,7 +146,7 @@
       "catches": 0
     },
     "backend/src/scm/lib/recost.ts": {
-      "reads": 12,
+      "reads": 9,
       "catches": 0
     },
     "backend/src/scm/lib/sales-doc-derive.ts": {
@@ -250,7 +250,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/delivery-returns.ts": {
-      "reads": 10,
+      "reads": 5,
       "catches": 0
     },
     "backend/src/scm/routes/delivery-zones.ts": {
@@ -258,7 +258,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/document-flow.ts": {
-      "reads": 39,
+      "reads": 32,
       "catches": 0
     },
     "backend/src/scm/routes/dp-orders.ts": {
@@ -278,7 +278,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/grns.ts": {
-      "reads": 30,
+      "reads": 29,
       "catches": 0
     },
     "backend/src/scm/routes/helpers.ts": {
@@ -338,7 +338,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/po-so-coverage.ts": {
-      "reads": 22,
+      "reads": 11,
       "catches": 0
     },
     "backend/src/scm/routes/product-models.ts": {
@@ -346,11 +346,11 @@
       "catches": 5
     },
     "backend/src/scm/routes/purchase-consignment-orders.ts": {
-      "reads": 7,
+      "reads": 6,
       "catches": 0
     },
     "backend/src/scm/routes/purchase-consignment-receives.ts": {
-      "reads": 29,
+      "reads": 28,
       "catches": 0
     },
     "backend/src/scm/routes/purchase-consignment-returns.ts": {
@@ -418,7 +418,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/trips.ts": {
-      "reads": 18,
+      "reads": 16,
       "catches": 0
     },
     "backend/src/scm/routes/warehouse.ts": {

@@ -1,8 +1,9 @@
 // ----------------------------------------------------------------------------
 // product-profit-queries — the monthly product profit ranking (owner
 // 2026-10-05: 每个月什么产品最好卖，兼顾售价和成本，不只看销量). One row per
-// model the months sold, with its own cost and its share of the gifts; the page
-// sorts, filters by category and switches the gifts in or out.
+// model the months sold, with its own cost and its share of the gifts and of
+// the transport charges; the page sorts, filters by category and switches the
+// gifts and the transport in or out.
 // Server: backend/src/scm/routes/accounting-product-profit.ts over
 // acc/product-profit.ts.
 // ----------------------------------------------------------------------------
@@ -24,6 +25,7 @@ export type ProductProfitRow = {
   salesSen: number;
   costSen: number;
   giftSen: number;
+  transportSen: number;
   freeBedframes: number;
   freeBedframeSen: number;
   noCostLines: number;
@@ -36,6 +38,7 @@ export type ProductProfitData = {
   orders: number;
   rows: ProductProfitRow[];
   unallocatedGift: { orders: number; sen: number };
+  unallocatedTransport: { orders: number; sen: number };
   freeBedframes: { pieces: number; sen: number; orders: number };
   noCost: { lines: number; salesSen: number };
 };

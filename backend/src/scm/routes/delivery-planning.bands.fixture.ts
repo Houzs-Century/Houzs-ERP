@@ -5,16 +5,16 @@ import type { Env, Variables } from '../env';
 
 export const FIXED_NOW = new Date('2026-11-10T04:00:00Z');
 
-const so = (docNo: string, status: string, date: string, extra: Row = {}): Row => ({
+export const so = (docNo: string, status: string, date: string, extra: Row = {}): Row => ({
   doc_no: docNo, company_id: 1, debtor_code: 'C1', debtor_name: `Customer ${docNo}`, status, delivery_state: null,
   customer_state: 'Selangor', customer_country: 'Malaysia', customer_delivery_date: date, processing_date: date,
   local_total_sen: 100_000, balance_sen: 0, ...extra,
 });
-const line = (docNo: string): Row => ({
+export const line = (docNo: string): Row => ({
   id: `li-${docNo}`, doc_no: docNo, item_code: 'SOFA-1', item_group: 'SOFA', qty: 1, cancelled: false,
   stock_status: docNo === 'SO-OPEN-1' || docNo === 'SO-OPEN-2' ? 'PENDING' : 'READY', line_no: 1, created_at: '2026-01-01T00:00:00.000Z',
 });
-const dO = (id: string, docNo: string, status: string, deliveredAt: string | null, driverId: string | null = null): Row => ({
+export const dO = (id: string, docNo: string, status: string, deliveredAt: string | null, driverId: string | null = null): Row => ({
   id, do_number: `DO-${id}`, so_doc_no: docNo, status, driver_id: driverId, delivered_at: deliveredAt, company_id: 1,
   created_at: '2026-01-01T00:00:00.000Z',
 });
@@ -88,7 +88,7 @@ export const fixtureD1 = {
   }),
 };
 
-export type Caller = 'office' | 'driver';
+export type Caller = 'office' | 'driver' | 'lorry';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the handler under test, old or new
 export async function runBoard(handler: any, caller: Caller, qs: string, source: string | null = null, tables: Record<string, Row[]> = fixtureTables(), executionCtx?: ExecutionContext): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -99,9 +99,14 @@ export async function runBoard(handler: any, caller: Caller, qs: string, source:
     c.set('companyId', 1 as Variables['companyId']);
     c.set('allowedCompanyIds', [1] as Variables['allowedCompanyIds']);
     c.set('user', { id: 'u1' } as unknown as Variables['user']);
-    c.set('houzsUser', (caller === 'office'
-      ? { id: 9, name: 'Dispatcher', permissions_set: new Set(['*']) }
-      : { id: 77, name: 'Ali', position_name: 'Driver', permissions_set: new Set(['scm.transportation.drivers.view']) }) as unknown as Variables['houzsUser']);
+    const callers: Record<Caller, Record<string, unknown>> = {
+      office: { id: 9, name: 'Dispatcher', permissions_set: new Set(['*']) },
+      driver: { id: 77, name: 'Ali', position_name: 'Driver', permissions_set: new Set(['scm.transportation.drivers.view']) },
+      // A lorry account: Outsource Transporter position, login NAME is the plate, so
+      // resolveDeliveryScope carries that plate; its own driver id is drv-lorry (owner 2026-11-28).
+      lorry: { id: 88, name: 'VXX9', position_name: 'Outsource Transporter', permissions_set: new Set(['scm.transportation.last_mile.view']) },
+    };
+    c.set('houzsUser', callers[caller] as unknown as Variables['houzsUser']);
     await next();
   });
   app.get('/delivery-planning', handler); // company-scope: test harness mounting the real board handler, which scopes itself

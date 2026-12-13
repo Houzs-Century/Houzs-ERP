@@ -51,6 +51,8 @@ export type GridRow = {
   closedAtFirst?: boolean;
   span?: boolean;
   detail?: (colKey: string, close: () => void) => ReactNode | null;
+  /** The hover text of each column whose figure holds an estimate (owner 2026-12-02); such a cell is shaded. */
+  estimate?: Record<string, string>;
 };
 
 const NAME = '__name';
@@ -332,6 +334,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
       const fz = frozenStyle(c.key);
       const cls = [s.cell, c.kind === 'text' ? s.cellText : c.kind === 'center' ? s.cellCenter : '', c.total ? s.colTotal : '', c.edge ? s.colEdge : '', fz.cls].join(' ');
       const v = withValues ? r.cells[c.key] : undefined;
+      const estimate = withValues ? r.estimate?.[c.key] ?? null : null;
       let inner: ReactNode;
       if (isNode(v)) inner = <span className={s.inner} data-fit title={v.title}>{v.node}</span>;
       else {
@@ -348,7 +351,9 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
           <span className={s.cv} data-fit><span>{shownFig}</span><span className={s.pct}>{p == null || text == null ? '' : fmtPctBeside(p)}</span></span>
         ) : <span className={s.inner} data-fit>{shownFig}</span>;
       }
-      cells.push(<td key={c.key} data-col={c.key} className={cls} style={fz.style}>{inner}</td>);
+      cells.push(
+        <td key={c.key} data-col={c.key} className={estimate ? `${cls} ${s.estimate}` : cls} style={fz.style} title={estimate ?? undefined} data-estimate={estimate ? '' : undefined}>{inner}</td>,
+      );
     });
     body.push(<tr key={`${r.id}|${isTitle ? 't' : 'total'}`} className={rowClass(kind)}>{cells}</tr>);
     if (drill?.row === r.id && drill.at === at && r.detail) {

@@ -5,29 +5,31 @@
 //   THE SPLIT — every P&L line split across the company's departments as booked
 //     (splitLine): what a department's own P&L reads its books from.
 //
-//   ALL — every department's own P&L side by side, a few figures each (owner
-//     2026-11-25: the books split again 「就和我的actual重复了」; 「我会有很多个不同的
-//     p&L, 每个的算法和提取的资料不一样」): the Exhibition on its orders, Operation by
-//     its sheet, Logistics by the Logistics P&L, G&A against its share. Their total
-//     is the departments added up, not the company's profit (the P&L is).
+//   A DEPARTMENT (deptLines, buildDeptView) — its column of the split month by
+//     month on the P&L's own tree, and the charges between departments as rows of
+//     their own, + what it is paid, - what it pays (department-columns.ts). The
+//     selling department on orders (Performance): sales and cost of sales are the
+//     Performance P&L's own by product group, its commission the month's commission
+//     bills in place of the release (owner 2026-11-25), merchandise at its rate in
+//     place of the terminal charges, the supplier rebates under other income. The
+//     fair transport goes whole to Setup & dismantle; G&A shows its HQ teams.
 //
-//   ONE DEPARTMENT (Exhibition, Showroom) — its column of the split, month by month;
-//     the Exhibition's sales and cost of sales are the Performance P&L's own, from
-//     the sales orders by SO date, and its commission the month's commission bills
-//     in place of the release, as the Performance P&L shows it (owner 2026-11-25).
+//   ALL (department-all.ts) — every department's column side by side on the
+//     Overall P&L's rows (owner 2026-12-03: 「就和overall 一样…就是每个account的
+//     detail」); in Actual its Total is the Overall P&L line by line.
 //
 //   OPERATION — the owner's "Operation PNL - Auto" sheet (Sept26 - Logistic &
 //     Operation Cost.xlsx), by region PG | KL (Singapore goes out of KL) | SBH & SWK:
 //       Delivery Order; 7% Income from Delivery Order (Finance's rate); Income:
-//       Warehouse income ("WAREHOUSE CHARGES - <month>" bills), 2990 income
+//       Warehouse income ("WAREHOUSE CHARGES - <month>" bills, the warehouse billed back:
+//       its rent, helpers and storekeeper), 2990 income
 //       ("OPERATION CHARGES - <month>" bills to 2990), each in the month it names;
 //       (-) Logistic Expense = the Logistics P&L's own Transport Income (3% of DO),
 //       so the two reports agree; Gross Profit; Warehouse expenses — manpower by
 //       the salary journal's team lines (a line naming a region is that region's,
 //       else shared by the month's DO value), each Operation row of the Chart of
-//       Accounts' Department column in its region, upkeep and insurance bills
-//       spread over their months (insurance 12 until Finance says otherwise); Net
-//       Profit; Profit From Logistics = the Logistics P&L's net less its fair
+//       Accounts' Department column in its region, upkeep and insurance in the
+//       month booked, as the books take them (owner 2026-12-03); Net Profit; Profit From Logistics = the Logistics P&L's net less its fair
 //       income; Profit From Setup/Dismantle = each fair's transport income less its
 //       in-house charge and outsourced transport; the net after both. Every amount
 //       is booked by journal date; a recharge goes by the month it names.
@@ -35,20 +37,20 @@
 //       a Total is always its regions added up.
 //
 //   G&A — admin, IT, legal and HQ (the owner's requirements, §3 Department P&L):
-//     its share of the month's Performance sales (8% until Finance changes it)
-//     against what G&A booked — the payroll lines of the HQ teams and every account
-//     the Department column gives G&A, on the P&L's own tree — and the surplus.
+//     what G&A booked — the payroll lines of the HQ teams and every account the
+//     Department column gives G&A — against its share of the sales (a charge).
 // ----------------------------------------------------------------------------
 
-import { share, type RegionCode } from './logistics-cost';
-import { addMonths, incomeRowOf, monthNamed, type BillLine, type IncomeRow, type Leg } from './logistics-pnl';
+import type { RegionCode } from './logistics-cost';
+import { incomeRowOf, monthNamed, type BillLine, type IncomeRow, type Leg } from './logistics-pnl';
 import { layOutBlock, type LaidLine, type LaidNode, type LayoutItem } from '../../acc/report-layout';
-import type { ChargeRates, DeptBasis, MonthCharges } from './department-charges';
+import type { DeptBasis, MonthCharges } from './department-charges';
+import { betweenCells, columnPart, type BetweenRow, type DeptColumn } from './department-columns';
 import { fmtMoneySen } from '../shared/format';
-import type { UnitRow, UnitView } from './department-units';
 import type { RebateFigure } from './supplier-rebates';
+import { isEstimateLine } from '../../acc/expense-estimates';
 import {
-  GA_TEAMS, GA_TEAM_LABEL, MANPOWER_ROWS, OP_REGION_CODES, OP_ROWS, accountHome, lineHome, resolveDept,
+  GA_TEAMS, GA_TEAM_LABEL, MANPOWER_ROWS, OP_REGION_CODES, OP_ROWS, accountHome, isSetupDismantleRecharge, lineHome, resolveDept,
   type DepartmentPlan, type DeptAccount, type DeptKey, type GaTeam, type LineHome, type ManpowerRow, type Nature, type OpRegion, type OpRow,
 } from './department-rows';
 
@@ -57,6 +59,24 @@ const monthOf = (day: string): string => day.slice(0, 7);
 
 /** A P&L line's figure per department of the company (and `none`), keyed by DeptKey. */
 export type DeptCells = Partial<Record<DeptKey, number>>;
+
+/** Per figure (an account, a team, a row) and month, the part of it that is an estimate: a monthly
+    cost nothing is recorded for yet, at last month's amount, never posted (owner 2026-12-02,
+    acc/expense-estimates.ts). Only figures holding one are named. */
+export type Estimated = Record<string, Record<string, number>>;
+const addEstimate = (into: Estimated, key: string, month: string, sen: number): void => {
+  if (sen === 0) return;
+  const row = into[key] ?? (into[key] = {});
+  row[month] = (row[month] ?? 0) + sen;
+};
+const keptEstimates = (e: Estimated, shown: (key: string, month: string) => boolean): Estimated => Object.fromEntries(
+  Object.entries(e)
+    .map(([key, byMonth]) => [key, Object.fromEntries(Object.entries(byMonth).filter(([m, v]) => v !== 0 && shown(key, m)))] as const)
+    .filter(([, byMonth]) => Object.keys(byMonth).length > 0),
+);
+/** Everything estimated in a figure set, added up. */
+export const estimatedSum = (e: Estimated): number =>
+  Object.values(e).reduce((s, byMonth) => s + Object.values(byMonth).reduce((a, b) => a + b, 0), 0);
 export const zeroDeptCells = (plan: DepartmentPlan): DeptCells =>
   Object.fromEntries([...plan.departments, 'none'].map((k) => [k, 0])) as DeptCells;
 
@@ -75,8 +95,10 @@ export const PNL_BLOCKS: ReadonlyArray<{ block: PnlBlock; sign: 1 | -1; recharge
 ];
 
 /** One part of a P&L line: the department it counts in and the leg it is — null for
-    what the legs do not explain (a stock line, a line read whole). */
-export type SplitPart<L extends SplitLeg = SplitLeg> = { dept: DeptKey; sen: number; leg: L | null };
+    what the legs do not explain (a stock line, a line read whole). `setup`: a leg of an
+    income line worded as a setup and dismantle charge, which Setup & dismantle carries
+    where the company has the branch (department-columns.ts partColumn). */
+export type SplitPart<L extends SplitLeg = SplitLeg> = { dept: DeptKey; sen: number; leg: L | null; setup: boolean };
 
 /**
  * What each department took of one P&L line, part by part. `sign` +1 reads a line
@@ -108,11 +130,11 @@ export function splitLineParts<L extends SplitLeg>(input: {
         const lh = lineHome(input.account, l.notes, { payroll: input.payroll, recharge: input.recharge }).dept;
         dept = resolveDept(lh === 'none' ? input.fallback : lh, input.plan);
       }
-      parts.push({ dept, sen, leg: l });
+      parts.push({ dept, sen, leg: l, setup: input.recharge && isSetupDismantleRecharge(l.notes) });
       placed += sen;
     }
   }
-  if (input.amountSen !== placed) parts.push({ dept: own, sen: input.amountSen - placed, leg: null });
+  if (input.amountSen !== placed) parts.push({ dept: own, sen: input.amountSen - placed, leg: null, setup: false });
   return parts;
 }
 
@@ -137,22 +159,47 @@ export function splitPnlLineParts<L extends SplitLeg>(input: {
   });
 }
 
-/** Each P&L line of each block, split: the lines the P&L printed, their account, legs. */
+/** What each department took of each estimate of a month (owner 2026-12-02): split as its account's
+    line is, by the lines the estimate copies (`legsOf`, those copies only). */
+export function splitEstimates(input: {
+  estimates: ReadonlyArray<{ code: string; sen: number }>;
+  chart: ReadonlyMap<string, DeptAccount>; payroll: ReadonlySet<string>; mixed: ReadonlySet<string>;
+  legsOf: ReadonlyMap<string, readonly SplitLeg[]>; plan: DepartmentPlan;
+}): Map<string, DeptCells> {
+  const out = new Map<string, DeptCells>();
+  for (const e of input.estimates) {
+    const cells = zeroDeptCells(input.plan);
+    const parts = splitPnlLineParts({
+      block: 'expenses', code: e.code, amountSen: e.sen, chart: input.chart, payroll: input.payroll, mixed: input.mixed,
+      legs: input.legsOf.get(e.code), plan: input.plan, itemize: false,
+    });
+    for (const p of parts) cells[p.dept] = (cells[p.dept] ?? 0) + p.sen;
+    out.set(e.code, cells);
+  }
+  return out;
+}
+
+/** Each P&L line of each block, split: the lines the P&L printed, their account, legs. A line's
+    `setup` is the part of its cells worded as a setup and dismantle charge, absent when none is. */
 export function splitPnlLines(input: {
   lines: Record<PnlBlock, ReadonlyArray<{ code: string; name: string; amountSen: number }>>;
   chart: ReadonlyMap<string, DeptAccount>; payroll: ReadonlySet<string>; mixed: ReadonlySet<string>;
   legsOf: ReadonlyMap<string, readonly SplitLeg[]>; plan: DepartmentPlan;
-}): Record<PnlBlock, Array<{ code: string; name: string; amountSen: number; cells: DeptCells }>> {
-  const out = {} as Record<PnlBlock, Array<{ code: string; name: string; amountSen: number; cells: DeptCells }>>;
+}): Record<PnlBlock, Array<{ code: string; name: string; amountSen: number; cells: DeptCells; setup?: DeptCells }>> {
+  const out = {} as Record<PnlBlock, Array<{ code: string; name: string; amountSen: number; cells: DeptCells; setup?: DeptCells }>>;
   for (const { block } of PNL_BLOCKS) {
     out[block] = input.lines[block].map((l) => {
       const cells = zeroDeptCells(input.plan);
+      const setup: DeptCells = {};
       const parts = splitPnlLineParts({
         block, code: l.code, amountSen: l.amountSen, chart: input.chart, payroll: input.payroll, mixed: input.mixed,
         legs: input.legsOf.get(l.code), plan: input.plan, itemize: false,
       });
-      for (const p of parts) cells[p.dept] = (cells[p.dept] ?? 0) + p.sen;
-      return { code: l.code, name: l.name, amountSen: l.amountSen, cells };
+      for (const p of parts) {
+        cells[p.dept] = (cells[p.dept] ?? 0) + p.sen;
+        if (p.setup) setup[p.dept] = (setup[p.dept] ?? 0) + p.sen;
+      }
+      return { code: l.code, name: l.name, amountSen: l.amountSen, cells, ...(Object.keys(setup).length > 0 ? { setup } : {}) };
     });
   }
   return out;
@@ -213,13 +260,6 @@ export type LogisticsMonthIn = {
 
 const CHARGES_ROW: Record<IncomeRow, 'income_2990' | 'income_other'> = { '2990': 'income_2990', houzs: 'income_other', conts: 'income_other', hookka: 'income_other' };
 
-export type OpSpreadKind = 'upkeep' | 'insurance';
-export const OP_DEFAULT_SPREAD: Record<OpSpreadKind, number> = { upkeep: 1, insurance: 12 };
-
-export type OpSpreadRow = {
-  lineId: string; kind: OpSpreadKind; accountCode: string; accountName: string | null; day: string; docNo: string | null; notes: string | null;
-  amountSen: number; region: OpRegion; months: number; isDefault: boolean; perMonthSen: number; inRangeSen: number; lastMonth: string;
-};
 export type OpIncomeLine = BillLine & { month: string; key: 'income_warehouse' | 'income_2990' | 'income_other'; region: OpRegion };
 export type OpManpowerLine = {
   lineId: string; day: string; accountCode: string; accountName: string | null; notes: string | null; amountSen: number;
@@ -229,7 +269,6 @@ export type OpManpowerLine = {
 /** How an amount behind an Operation figure was arrived at, where it is not simply its line's. */
 export type OpHow =
   | { kind: 'shared'; wholeSen: number }
-  | { kind: 'spread'; wholeSen: number; part: number; months: number }
   | { kind: 'dos'; count: number }
   | { kind: 'rate'; baseSen: number; bp: number }
   | { kind: 'transport'; baseSen: number }
@@ -242,7 +281,7 @@ export type OpHow =
     Expenses, Net, Net after) IS its lines added up. */
 export type OpLine = {
   id: string; row: OpRowKey; month: string; cells: OpCells;
-  src: 'ledger' | 'bill' | 'fair' | 'figure';
+  src: 'ledger' | 'bill' | 'fair' | 'figure' | 'estimate';
   day: string | null;
   ref: string | null;
   accountCode: string | null; accountName: string | null;
@@ -259,7 +298,6 @@ export type OperationInput = {
   legs: readonly Leg[];
   chart: ReadonlyMap<string, DeptAccount>;
   payroll: ReadonlySet<string>;
-  spreadMonths: ReadonlyMap<string, number>;
 };
 export type OperationMonth = { month: string; rows: Record<OpRowKey, OpCells>; dos: OpCells };
 export type OperationPnl = {
@@ -269,7 +307,6 @@ export type OperationPnl = {
   lines: OpLine[];
   income: OpIncomeLine[];
   manpower: OpManpowerLine[];
-  spreads: OpSpreadRow[];
 };
 
 /** A month's amount shared by the DOs' value in each region, in whole sen, the
@@ -302,7 +339,7 @@ export function buildOperationPnl(input: OperationInput): OperationPnl {
   const only = (region: OpRegion, sen: number): OpCells => ({ ...zeroOp(), [region]: sen });
   const lines: OpLine[] = [];
   const ledger = (l: Leg, row: OpRowKey, month: string, cells: OpCells, how: OpHow | null, id = `gl:${l.lineId}`): OpLine => ({
-    id, row, month, cells, src: 'ledger', day: l.day, ref: l.docNo, accountCode: l.accountCode, accountName: l.accountName, text: l.notes, party: null, how,
+    id, row, month, cells, src: isEstimateLine(l.lineId) ? 'estimate' : 'ledger', day: l.day, ref: l.docNo, accountCode: l.accountCode, accountName: l.accountName, text: l.notes, party: null, how,
   });
 
   const income: OpIncomeLine[] = [];
@@ -321,7 +358,6 @@ export function buildOperationPnl(input: OperationInput): OperationPnl {
   }
 
   const manpower: OpManpowerLine[] = [];
-  const spreads: OpSpreadRow[] = [];
   for (const l of input.legs) {
     const net = l.debitSen - l.creditSen;
     if (net === 0) continue;
@@ -334,30 +370,11 @@ export function buildOperationPnl(input: OperationInput): OperationPnl {
       const row = home.row as ManpowerRow;
       const cells = home.region ? only(home.region, net) : shareByValue(net, doValue.get(month)!);
       lines.push(ledger(l, row, month, cells, home.region ? null : { kind: 'shared', wholeSen: net }));
-      manpower.push({ lineId: l.lineId, day: l.day, accountCode: l.accountCode, accountName: l.accountName, notes: l.notes, amountSen: net, row, region: home.region, cells });
+      if (!isEstimateLine(l.lineId)) manpower.push({ lineId: l.lineId, day: l.day, accountCode: l.accountCode, accountName: l.accountName, notes: l.notes, amountSen: net, row, region: home.region, cells });
       continue;
     }
     const row = home.row as OpRow | 'recruitment';
     const region = home.region ?? 'KL';
-    if (row === 'upkeep' || row === 'insurance') {
-      const own = input.spreadMonths.get(l.lineId);
-      const n = own ?? OP_DEFAULT_SPREAD[row];
-      const parts = share(net, n);
-      const lastMonth = addMonths(month, n - 1);
-      let mine = 0;
-      parts.forEach((p, i) => {
-        const m = addMonths(month, i);
-        if (!inRange.has(m) || p === 0) return;
-        lines.push(ledger(l, row, m, only(region, p), { kind: 'spread', wholeSen: net, part: i + 1, months: n }, `gl:${l.lineId}:${m}`));
-        mine += p;
-      });
-      if (lastMonth < months[0]! || month > months[months.length - 1]!) continue;
-      spreads.push({
-        lineId: l.lineId, kind: row, accountCode: l.accountCode, accountName: l.accountName, day: l.day, docNo: l.docNo, notes: l.notes,
-        amountSen: net, region, months: n, isDefault: own == null, perMonthSen: parts[0] ?? 0, inRangeSen: mine, lastMonth,
-      });
-      continue;
-    }
     if (!inRange.has(month)) continue;
     lines.push(ledger(l, row, month, only(region, net), null));
   }
@@ -389,8 +406,9 @@ export function buildOperationPnl(input: OperationInput): OperationPnl {
     }
   }
 
+  const folded = foldEstimateLines(lines);
   const byMonth = new Map(months.map((m) => [m, emptyRows()] as const));
-  for (const l of lines) addInto(byMonth.get(l.month)![l.row], l.cells);
+  for (const l of folded) addInto(byMonth.get(l.month)![l.row], l.cells);
   const perMonth: OperationMonth[] = months.map((m) => {
     const rows = byMonth.get(m)!;
     for (const k of ROWS_OF('gross')) addInto(rows.gross, rows[k]);
@@ -403,12 +421,35 @@ export function buildOperationPnl(input: OperationInput): OperationPnl {
 
   const order = new Map(operationRows(0).map((r, i) => [r.key, i] as const));
   const regionRank = (l: OpLine) => OP_REGION_CODES.findIndex((r) => l.cells[r] !== 0);
-  lines.sort((a, b) => order.get(a.row)! - order.get(b.row)! || a.month.localeCompare(b.month) || (a.day ?? '').localeCompare(b.day ?? '')
+  folded.sort((a, b) => order.get(a.row)! - order.get(b.row)! || a.month.localeCompare(b.month) || (a.day ?? '').localeCompare(b.day ?? '')
     || regionRank(a) - regionRank(b) || a.id.localeCompare(b.id));
   manpower.sort((a, b) => a.day.localeCompare(b.day) || a.lineId.localeCompare(b.lineId));
-  spreads.sort((a, b) => a.day.localeCompare(b.day) || a.accountCode.localeCompare(b.accountCode));
   income.sort((a, b) => a.month.localeCompare(b.month) || a.billNo.localeCompare(b.billNo));
-  return { months, incomeBp: input.incomeBp, perMonth, lines, income, manpower, spreads };
+  return { months, incomeBp: input.incomeBp, perMonth, lines: folded, income, manpower };
+}
+
+/** An estimate's copied lines on one row, month and account as one line (owner 2026-12-02): the
+    estimate, not the month it copies, is what the figure holds. */
+function foldEstimateLines(lines: readonly OpLine[]): OpLine[] {
+  const out: OpLine[] = [];
+  const at = new Map<string, OpLine>();
+  for (const l of lines) {
+    if (l.src !== 'estimate') { out.push(l); continue; }
+    const id = `est:${l.row}:${l.month}:${l.accountCode ?? ''}`;
+    const cur = at.get(id);
+    if (cur) { addInto(cur.cells, l.cells); continue; }
+    const one: OpLine = { ...l, id, cells: { ...l.cells }, day: null, ref: null, text: null, party: null, how: null };
+    at.set(id, one);
+    out.push(one);
+  }
+  return out.filter((l) => l.src !== 'estimate' || OP_REGION_CODES.some((r) => l.cells[r] !== 0));
+}
+
+/** The Operation sheet's estimates by row and month, every region added up (owner 2026-12-02). */
+export function opEstimated(p: Pick<OperationPnl, 'lines'>): Estimated {
+  const out: Estimated = {};
+  for (const l of p.lines) if (l.src === 'estimate') addEstimate(out, l.row, l.month, opTotal(l.cells));
+  return keptEstimates(out, () => true);
 }
 
 /** A row's figure over months and regions — the screen's columns add the same way. */
@@ -417,65 +458,44 @@ export const opSum = (p: OperationPnl, key: OpRowKey, months: readonly string[] 
 export { opTotal };
 
 
-export type GaInput = {
-  months: readonly string[];
-  sales: ReadonlyMap<string, number>;
-  shareBp: number;
-  legs: readonly Leg[];
-  chart: ReadonlyMap<string, DeptAccount>;
-  payroll: ReadonlySet<string>;
-  plan: DepartmentPlan;
-  layout: readonly LayoutItem[];
-  companyId: number;
-};
-export type GaMonth = { month: string; salesSen: number; shareSen: number; expenseSen: number; surplusSen: number };
-export type GaPnl = {
-  months: string[];
-  shareBp: number;
-  perMonth: GaMonth[];
-  tree: LaidNode[];
+/** G&A's HQ teams on its own page (the owner's requirements, §3 Department P&L): every payroll
+    line naming an HQ team, by account and month, and the ledger lines each team counted for the
+    screen to list. deptLines carves them out of the account's G&A part onto the team's row
+    (key team:<TEAM>) where the tree places the payroll accounts (`onTree`), so the page adds up
+    to G&A's column on All. */
+export type GaTeams = {
+  onTree: string;
+  parts: Array<{ team: GaTeam; code: string; month: string; sen: number; estimate: boolean }>;
   teams: Array<{ team: GaTeam; label: string; lines: Array<{ lineId: string; day: string; accountCode: string; notes: string | null; amountSen: number }> }>;
 };
 
-/** One leg G&A counts, in its month: on its HQ team's row (a payroll line naming the
-    team — key team:<TEAM>) or on its account's (key = the account's code). */
-export type GaLine = { leg: Leg; month: string; key: string; team: GaTeam | null; sen: number };
-
-/** The legs G&A counts in the months: the HQ teams' payroll lines and every leg the plan
-    puts in G&A on its account (Houzs's showroom too). */
-export function gaLines(input: Pick<GaInput, 'months' | 'legs' | 'chart' | 'payroll' | 'plan'>): GaLine[] {
-  const inRange = new Set(input.months);
-  const out: GaLine[] = [];
-  for (const l of input.legs) {
-    const month = monthOf(l.day);
-    if (!inRange.has(month)) continue;
-    const net = l.debitSen - l.creditSen;
-    if (net === 0) continue;
-    const home = lineHome(input.chart.get(l.accountCode), l.notes, { payroll: input.payroll.has(l.accountCode), recharge: false });
-    if (resolveDept(home.dept, input.plan) !== 'ga') continue;
-    const team = home.dept === 'ga' && home.team ? home.team : null;
-    out.push({ leg: l, month, key: team ? `team:${team}` : l.accountCode, team, sen: net });
-  }
-  return out;
+/** The HQ team a payroll leg names, when the plan keeps it in G&A; else null. */
+export function gaTeamOf(account: DeptAccount | undefined, notes: string | null, plan: DepartmentPlan): GaTeam | null {
+  const home = lineHome(account, notes, { payroll: true, recharge: false });
+  return home.dept === 'ga' && home.team && resolveDept('ga', plan) === 'ga' ? home.team : null;
 }
 
-export function buildGaPnl(input: GaInput): GaPnl {
-  const months = [...input.months];
-  const byAccount = new Map<string, Record<string, number>>();
-  const byTeam = new Map<GaTeam, Record<string, number>>();
-  const teamLines = new Map<GaTeam, GaPnl['teams'][number]['lines']>();
-  const add = (into: Record<string, number>, month: string, sen: number) => { into[month] = (into[month] ?? 0) + sen; };
-  for (const { leg: l, month, team, sen: net } of gaLines(input)) {
-    if (team) {
-      add(byTeam.get(team) ?? (byTeam.set(team, {}), byTeam.get(team)!), month, net);
-      const ls = teamLines.get(team) ?? [];
-      ls.push({ lineId: l.lineId, day: l.day, accountCode: l.accountCode, notes: l.notes, amountSen: net });
-      teamLines.set(team, ls);
-    } else {
-      add(byAccount.get(l.accountCode) ?? (byAccount.set(l.accountCode, {}), byAccount.get(l.accountCode)!), month, net);
-    }
+export function gaTeams(input: {
+  months: readonly string[]; legs: readonly Leg[]; chart: ReadonlyMap<string, DeptAccount>; payroll: ReadonlySet<string>;
+  plan: DepartmentPlan; layout: readonly LayoutItem[];
+}): GaTeams {
+  const inRange = new Set(input.months);
+  const parts: GaTeams['parts'] = [];
+  const listed = new Map<GaTeam, GaTeams['teams'][number]['lines']>();
+  for (const l of input.legs) {
+    if (!input.payroll.has(l.accountCode)) continue;
+    const month = monthOf(l.day);
+    const sen = l.debitSen - l.creditSen;
+    if (!inRange.has(month) || sen === 0) continue;
+    const team = gaTeamOf(input.chart.get(l.accountCode), l.notes, input.plan);
+    if (!team) continue;
+    const estimate = isEstimateLine(l.lineId);
+    parts.push({ team, code: l.accountCode, month, sen, estimate });
+    if (estimate) continue;
+    const ls = listed.get(team) ?? [];
+    ls.push({ lineId: l.lineId, day: l.day, accountCode: l.accountCode, notes: l.notes, amountSen: sen });
+    listed.set(team, ls);
   }
-
   const placedCodes = new Set<string>();
   const walk = (items: readonly LayoutItem[]) => {
     for (const it of items) {
@@ -485,44 +505,30 @@ export function buildGaPnl(input: GaInput): GaPnl {
   };
   walk(input.layout);
   const sortedPayroll = [...input.payroll].sort();
-  const payrollOnTree = sortedPayroll.find((c) => placedCodes.has(c)) ?? (sortedPayroll.length > 0 ? sortedPayroll[0]! : 'PAYROLL');
-  const sum = (cells: Record<string, number>) => Object.values(cells).reduce((a, b) => a + b, 0);
-  const lines: LaidLine[] = [
-    ...GA_TEAMS.filter((t) => byTeam.has(t)).map((t) => {
-      const cells = byTeam.get(t)!;
-      return { code: payrollOnTree, name: GA_TEAM_LABEL[t], key: `team:${t}`, label: `${GA_TEAM_LABEL[t]} · salary, EPF, SOCSO, EIS, allowance`, amountSen: sum(cells), cells };
-    }),
-    ...[...byAccount.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([code, cells]) => ({
-      code, name: input.chart.get(code)?.account_name ?? code, amountSen: sum(cells), cells,
-    })),
-  ].filter((l) => Object.values(l.cells).some((v) => v !== 0));
-  const tree = layOutBlock([...input.layout] as LayoutItem[], lines, input.companyId, null);
-
-  const perMonth: GaMonth[] = months.map((m) => {
-    const salesSen = input.sales.get(m) ?? 0;
-    const shareSen = Math.round((salesSen * input.shareBp) / 10_000);
-    const expenseSen = lines.reduce((s, l) => s + (l.cells?.[m] ?? 0), 0);
-    return { month: m, salesSen, shareSen, expenseSen, surplusSen: shareSen - expenseSen };
-  });
-  const teams = GA_TEAMS.filter((t) => teamLines.has(t)).map((t) => ({
-    team: t, label: GA_TEAM_LABEL[t], lines: teamLines.get(t)!.sort((a, b) => a.day.localeCompare(b.day) || a.lineId.localeCompare(b.lineId)),
+  const onTree = sortedPayroll.find((c) => placedCodes.has(c)) ?? (sortedPayroll.length > 0 ? sortedPayroll[0]! : 'PAYROLL');
+  const teams = GA_TEAMS.filter((t) => listed.has(t)).map((t) => ({
+    team: t, label: GA_TEAM_LABEL[t], lines: listed.get(t)!.sort((a, b) => a.day.localeCompare(b.day) || a.lineId.localeCompare(b.lineId)),
   }));
-  return { months, shareBp: input.shareBp, perMonth, tree, teams };
+  return { onTree, parts, teams };
 }
 
 
-export type DeptMonthSplit = { month: string; blocks: Record<PnlBlock, ReadonlyArray<{ code: string; name: string; cells: DeptCells }>> };
+/** A month of the books split by department; a line's `est` is the part of its cells that is an
+    estimate (owner 2026-12-02), its `setup` the part worded as a setup and dismantle charge
+    (owner 2026-12-08), each absent when it holds none. */
+export type DeptMonthSplit = { month: string; blocks: Record<PnlBlock, ReadonlyArray<{ code: string; name: string; cells: DeptCells; est?: DeptCells; setup?: DeptCells }>> };
 export type DeptViewMonth = {
   month: string; salesSen: number; costOfSalesSen: number; grossSen: number; otherIncomeSen: number;
   expensesSen: number; taxationSen: number;
-  chargesSen: number;
+  betweenSen: number;
   baseSen: number | null;
   netSen: number;
 };
 export type DeptView = {
-  dept: DeptKey; basis: DeptBasis; months: string[]; perMonth: DeptViewMonth[]; tree: Record<PnlBlock, LaidNode[]>;
-  charges: LaidNode[];
+  dept: DeptColumn; basis: DeptBasis; months: string[]; perMonth: DeptViewMonth[]; tree: Record<PnlBlock, LaidNode[]>;
+  between: LaidNode[];
   orders: { counted: number; notDelivered: number } | null;
+  estimated: Estimated;
 };
 
 /** One month of the Performance P&L as a department on orders reads it: the product
@@ -532,7 +538,10 @@ export type OrdersMonthIn = {
   month: string;
   groups: ReadonlyArray<{ key: string; label: string; salesSen: number; cogsSen: number }>;
   orders: { counted: number; notDelivered: number };
-  commission: { billSen: number; releaseSen: number } | null;
+  /** `estimateSen`: the release an estimate stands for in the month (owner 2026-12-02), replaced with the real one.
+      `standInSen`: a month no commission bill is keyed for yet, the bill its orders' Event Commission stands in
+      with (owner 2026-12-08: 「commission还是空的」), an estimate; 0 once a bill is keyed. */
+  commission: { billSen: number; releaseSen: number; estimateSen: number; standInSen: number } | null;
 };
 export type DeptOrders = {
   months: readonly OrdersMonthIn[];
@@ -541,15 +550,9 @@ export type DeptOrders = {
   commission: { code: string; name: string; label: string } | null;
 };
 
-/** What the selling department pays and what leaves it (department-charges.ts): the charges
-    by month and their rates; the fair transport accounts Setup & dismantle carries; in
-    Performance, merchandise in place of the terminal charges (`merchandise`, null in Actual). */
-export type DeptCharges = {
-  months: readonly MonthCharges[];
-  rates: ChargeRates;
-  moved: ReadonlySet<string>;
-  merchandise: { codes: ReadonlySet<string> } | null;
-};
+/** The selling department's merchandise on orders: its rate of each month's sales excluding
+    service in place of the terminal charges it names (「merchant charge … 以percentage算」). */
+export type DeptMerchandise = { codes: ReadonlySet<string>; bp: number; months: readonly MonthCharges[] };
 
 function orderGroupNodes(months: readonly OrdersMonthIn[], pick: 'salesSen' | 'cogsSen'): LaidNode[] {
   const byKey = new Map<string, { label: string; cells: Record<string, number> }>();
@@ -569,181 +572,165 @@ function orderGroupNodes(months: readonly OrdersMonthIn[], pick: 'salesSen' | 'c
 }
 
 const pctWords = (bp: number): string => `${(bp / 100).toFixed(2).replace(/\.?0+$/, '')}%`;
-const figureNode = (id: string, label: string, cells: Record<string, number>): LaidNode => ({
+export const figureNode = (id: string, label: string, cells: Record<string, number>): LaidNode => ({
   kind: 'account', id, key: id, label, pct: null, children: [], cells, amountSen: Object.values(cells).reduce((a, b) => a + b, 0),
 });
 
-/** One department's own P&L (the Exhibition P&L, the Showroom P&L): each block's lines as
-    that department took them month by month — the books split as All splits them — laid
-    on the P&L's own tree, every node's figure per month in `cells`. By order, sales and
-    cost of sales are the product groups' from the orders and the commission account reads
-    its bills. With charges, the fair transport leaves (Setup & dismantle carries it), in
-    Performance merchandise stands where the terminal charges stood, and what it pays the
-    other departments is a block of its own. The supplier rebates estimated from purchases
-    (lib/supplier-rebates.ts) are added under other income. */
-export function buildDeptView(input: {
-  dept: DeptKey; basis: DeptBasis; months: readonly string[]; split: readonly DeptMonthSplit[];
-  layout: Readonly<Record<string, readonly LayoutItem[]>>; companyId: number;
+/** What makes one column's own P&L: the month-by-month split, the fair transport Setup & dismantle
+    carries (`moved`), on orders the selling department's orders and merchandise, the charges
+    between departments, the selling department's supplier rebates on orders, and on G&A's own
+    page its HQ teams carved out of the payroll accounts (`teams`; All shows the accounts). */
+export type DeptLinesInput = {
+  dept: DeptColumn; months: readonly string[]; split: readonly DeptMonthSplit[];
+  moved: ReadonlySet<string>;
   orders: DeptOrders | null;
-  charges: DeptCharges | null;
+  merchandise: DeptMerchandise | null;
+  between: readonly BetweenRow[];
   rebates: readonly RebateFigure[] | null;
-}): DeptView {
-  const tree = {} as Record<PnlBlock, LaidNode[]>;
-  const perBlock = {} as Record<PnlBlock, Record<string, number>>;
+  teams: Pick<GaTeams, 'onTree' | 'parts'> | null;
+};
+/** One column's lines before they are laid on the tree, every figure per month in `cells`:
+    each block's account lines and the figures that are no account's (the orders' product groups,
+    the rebates), the charges between departments, the estimates. */
+export type DeptLines = {
+  blocks: Record<PnlBlock, { lines: LaidLine[]; figures: LaidNode[] }>;
+  between: LaidNode[];
+  estimated: Estimated;
+  orders: { counted: number; notDelivered: number } | null;
+};
+
+/** One column's own P&L month by month (the Exhibition P&L, G&A, Operation …): each block's
+    lines as the column took them — the books split as All splits them. By order, sales and
+    cost of sales are the product groups' from the orders and the commission account reads
+    its bills; merchandise stands where the terminal charges stood; the supplier rebates
+    estimated from purchases (lib/supplier-rebates.ts) are added under other income. */
+export function deptLines(input: DeptLinesInput): DeptLines {
   const orders = input.orders;
-  const ch = input.charges;
+  const estimated: Estimated = {};
+  const shown = new Map<string, Record<string, number>>();
+  const blocks = {} as DeptLines['blocks'];
   for (const { block } of PNL_BLOCKS) {
     if (orders && (block === 'tradingIncome' || block === 'costOfSales')) {
-      tree[block] = orderGroupNodes(orders.months, block === 'tradingIncome' ? 'salesSen' : 'cogsSen');
-      perBlock[block] = Object.fromEntries(input.months.map((m) => [m, tree[block].reduce((s, n) => s + (n.cells?.[m] ?? 0), 0)]));
+      blocks[block] = { lines: [], figures: orderGroupNodes(orders.months, block === 'tradingIncome' ? 'salesSen' : 'cogsSen') };
       continue;
     }
     const byCode = new Map<string, { name: string; label?: string; cells: Record<string, number> }>();
-    const total: Record<string, number> = {};
     const add = (code: string, name: string, month: string, v: number) => {
       const cur = byCode.get(code) ?? { name, cells: {} };
       cur.cells[month] = (cur.cells[month] ?? 0) + v;
       byCode.set(code, cur);
-      total[month] = (total[month] ?? 0) + v;
     };
-    const merch = block === 'expenses' ? ch?.merchandise ?? null : null;
+    const merch = block === 'expenses' ? input.merchandise : null;
     const replaced: Array<{ code: string; name: string; sen: number }> = [];
     for (const m of input.split) {
       for (const l of m.blocks[block]) {
-        const v = l.cells[input.dept] ?? 0;
+        const v = columnPart(input.dept, block, l, input.moved);
         if (v === 0) continue;
-        if (block === 'expenses' && ch?.moved.has(l.code)) continue;
-        if (merch?.codes.has(l.code)) { replaced.push({ code: l.code, name: l.name, sen: v }); continue; }
+        const e = l.est ? columnPart(input.dept, block, { code: l.code, cells: l.est }, input.moved) : 0;
+        if (merch?.codes.has(l.code)) { replaced.push({ code: l.code, name: l.name, sen: v - e }); continue; }
         add(l.code, l.name, m.month, v);
+        addEstimate(estimated, l.code, m.month, e);
+      }
+    }
+    const teamCells = new Map<GaTeam, Record<string, number>>();
+    if (block === 'expenses' && input.teams) {
+      for (const p of input.teams.parts) {
+        const cur = byCode.get(p.code);
+        if (!cur || !(p.month in cur.cells)) continue;
+        cur.cells[p.month] = cur.cells[p.month]! - p.sen;
+        const t = teamCells.get(p.team) ?? {};
+        t[p.month] = (t[p.month] ?? 0) + p.sen;
+        teamCells.set(p.team, t);
+        if (p.estimate) { addEstimate(estimated, p.code, p.month, -p.sen); addEstimate(estimated, `team:${p.team}`, p.month, p.sen); }
       }
     }
     const c = block === 'expenses' ? orders?.commission ?? null : null;
     if (c) {
       for (const m of orders!.months) {
-        const v = m.commission ? m.commission.billSen - m.commission.releaseSen : 0;
+        const v = m.commission ? m.commission.billSen + m.commission.standInSen - m.commission.releaseSen - m.commission.estimateSen : 0;
         if (v !== 0) add(c.code, c.name, m.month, v);
+        if (m.commission) addEstimate(estimated, c.code, m.month, m.commission.standInSen - m.commission.estimateSen);
       }
       const cur = byCode.get(c.code);
       if (cur) cur.label = c.label;
     }
-    if (merch && ch) {
+    if (merch) {
       const first = [...merch.codes].sort()[0]!;
       const named = [...new Map(replaced.map((r) => [r.code, r.name] as const)).entries()].map(([code, name]) => `${code} ${name}`).join(', ');
-      const bookedSen = replaced.reduce((s, r) => s + r.sen, 0);
-      for (const m of ch.months) if (m.merchandise !== 0) add(first, 'Merchandise', m.month, m.merchandise);
+      const bookedSen = replaced.reduce((sum, r) => sum + r.sen, 0);
+      for (const m of merch.months) if (m.merchandise !== 0) add(first, 'Merchandise', m.month, m.merchandise);
       const cur = byCode.get(first);
-      if (cur) cur.label = `Merchandise — ${pctWords(ch.rates.merchandiseBp)} of sales excluding service, in place of ${named || 'the terminal charges'} (${fmtMoneySen(bookedSen)} booked)`;
+      if (cur) cur.label = `Merchandise — ${pctWords(merch.bp)} of sales excluding service, in place of ${named || 'the terminal charges'} (${fmtMoneySen(bookedSen)} booked)`;
     }
-    const lines: LaidLine[] = [...byCode.entries()]
-      .map(([code, x]) => ({ code, x, cells: Object.fromEntries(Object.entries(x.cells).filter(([, v]) => v !== 0)) }))
+    const nonZero = (cells: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(cells).filter(([, v]) => v !== 0));
+    const sum = (cells: Record<string, number>): number => Object.values(cells).reduce((a, b) => a + b, 0);
+    const teamLines: LaidLine[] = GA_TEAMS.filter((t) => teamCells.has(t)).map((t) => ({ t, cells: nonZero(teamCells.get(t)!) }))
+      .filter((x) => Object.keys(x.cells).length > 0)
+      .map(({ t, cells }) => ({
+        code: input.teams!.onTree, name: GA_TEAM_LABEL[t], key: `team:${t}`, label: `${GA_TEAM_LABEL[t]} · salary, EPF, SOCSO, EIS, allowance`, cells, amountSen: sum(cells),
+      }));
+    const lines: LaidLine[] = [...teamLines, ...[...byCode.entries()]
+      .map(([code, x]) => ({ code, x, cells: nonZero(x.cells) }))
       .filter((l) => Object.keys(l.cells).length > 0)
       .sort((a, b) => a.code.localeCompare(b.code))
-      .map(({ code, x, cells }) => ({
-        code, name: x.name, ...(x.label ? { label: x.label } : {}), cells, amountSen: Object.values(cells).reduce((a, b) => a + b, 0),
-      }));
-    tree[block] = layOutBlock([...(input.layout[block] ?? [])] as LayoutItem[], lines, input.companyId, null);
-    if (block === 'otherIncome') {
-      for (const f of input.rebates ?? []) {
-        tree[block].push(figureNode(f.id, f.label, f.cells));
-        for (const [m, v] of Object.entries(f.cells)) total[m] = (total[m] ?? 0) + v;
-      }
-    }
-    perBlock[block] = total;
+      .map(({ code, x, cells }) => ({ code, name: x.name, ...(x.label ? { label: x.label } : {}), cells, amountSen: sum(cells) }))];
+    if (block === 'expenses') for (const l of lines) shown.set(l.key ?? l.code, l.cells ?? {});
+    const figures = block === 'otherIncome' ? (input.rebates ?? []).map((f) => figureNode(f.id, f.label, f.cells)) : [];
+    blocks[block] = { lines, figures };
   }
-  const charges: LaidNode[] = [];
-  const chargeTotal: Record<string, number> = {};
-  if (ch) {
-    const rows: Array<[keyof MonthCharges, string]> = [
-      ['ga', `G&A — ${pctWords(ch.rates.gaBp)} of sales excluding service`],
-      ['operation', `Operation — ${pctWords(ch.rates.operationBp)} of sales excluding service`],
-      ['setupDismantle', `Setup & dismantle — ${pctWords(ch.rates.setupDismantleBp)} of sales excluding service`],
-    ];
-    for (const [key, label] of rows) {
-      const cells = Object.fromEntries(ch.months.map((m) => [m.month, Number(m[key])] as const).filter(([, v]) => v !== 0));
-      if (Object.keys(cells).length === 0) continue;
-      charges.push(figureNode(`charge:${String(key)}`, label, cells));
-      for (const [m, v] of Object.entries(cells)) chargeTotal[m] = (chargeTotal[m] ?? 0) + v;
-    }
+  const between = input.between.flatMap((row) => {
+    const cells = betweenCells(row, input.dept);
+    return cells ? [figureNode(row.id, row.label, cells)] : [];
+  });
+  const counted = orders ? orders.months.reduce((x, m) => ({ counted: x.counted + m.orders.counted, notDelivered: x.notDelivered + m.orders.notDelivered }), { counted: 0, notDelivered: 0 }) : null;
+  return { blocks, between, estimated: keptEstimates(estimated, (key, m) => (shown.get(key)?.[m] ?? 0) !== 0), orders: counted };
+}
+
+/** Figures added up by month. */
+export const byMonthOf = (xs: ReadonlyArray<{ cells?: Record<string, number> }>): Record<string, number> => {
+  const out: Record<string, number> = {};
+  for (const x of xs) for (const [m, v] of Object.entries(x.cells ?? {})) out[m] = (out[m] ?? 0) + v;
+  return out;
+};
+
+/** One column's own P&L laid on the P&L's tree, month by month: its blocks, the charges
+    between departments, its profit — the same figures All adds up for its column. */
+export function buildDeptView(input: DeptLinesInput & {
+  basis: DeptBasis; layout: Readonly<Record<string, readonly LayoutItem[]>>; companyId: number; base: ReadonlyMap<string, number> | null;
+}): DeptView {
+  const dl = deptLines(input);
+  const tree = {} as Record<PnlBlock, LaidNode[]>;
+  const perBlock = {} as Record<PnlBlock, Record<string, number>>;
+  for (const { block } of PNL_BLOCKS) {
+    const b = dl.blocks[block];
+    tree[block] = [...layOutBlock([...(input.layout[block] ?? [])] as LayoutItem[], b.lines, input.companyId, null), ...b.figures];
+    perBlock[block] = byMonthOf([...b.lines, ...b.figures]);
   }
+  const between = byMonthOf(dl.between);
   const perMonth: DeptViewMonth[] = input.months.map((month) => {
     const v = (b: PnlBlock) => perBlock[b][month] ?? 0;
     const grossSen = v('tradingIncome') - v('costOfSales');
-    const chargesSen = chargeTotal[month] ?? 0;
+    const betweenSen = between[month] ?? 0;
     return {
       month, salesSen: v('tradingIncome'), costOfSalesSen: v('costOfSales'), grossSen, otherIncomeSen: v('otherIncome'),
-      expensesSen: v('expenses'), taxationSen: v('taxation'), chargesSen,
-      baseSen: ch ? (ch.months.find((m) => m.month === month)?.baseSen ?? 0) : null,
-      netSen: grossSen + v('otherIncome') - v('expenses') - v('taxation') - chargesSen,
+      expensesSen: v('expenses'), taxationSen: v('taxation'), betweenSen,
+      baseSen: input.base ? input.base.get(month) ?? 0 : null,
+      netSen: grossSen + v('otherIncome') - v('expenses') - v('taxation') + betweenSen,
     };
   });
-  const counted = orders ? orders.months.reduce((s, m) => ({ counted: s.counted + m.orders.counted, notDelivered: s.notDelivered + m.orders.notDelivered }), { counted: 0, notDelivered: 0 }) : null;
-  return { dept: input.dept, basis: input.basis, months: [...input.months], perMonth, tree, charges, orders: counted };
+  return { dept: input.dept, basis: input.basis, months: [...input.months], perMonth, tree, between: dl.between, orders: dl.orders, estimated: dl.estimated };
 }
 
 /** Actual's base, month by month: the selling department's sales as booked, less the service
     group's sales accounts. */
 export function bookedSalesExService(split: readonly DeptMonthSplit[], service: ReadonlySet<string>, selling: DeptKey): Map<string, number> {
   return new Map(split.map((m) => [
-    m.month, m.blocks.tradingIncome.filter((l) => !service.has(l.code)).reduce((s, l) => s + (l.cells[selling] ?? 0), 0),
+    m.month, m.blocks.tradingIncome.filter((l) => !service.has(l.code)).reduce((sum, l) => sum + (l.cells[selling] ?? 0), 0),
   ] as const));
 }
 
-/** Some accounts as booked, by account and month, whichever department took them: the fair
-    transport the Setup & dismantle branch carries. */
-export function bookedByAccount(split: readonly DeptMonthSplit[], codes: ReadonlySet<string>): Array<{ code: string; name: string; cells: Record<string, number> }> {
-  const by = new Map<string, { code: string; name: string; cells: Record<string, number> }>();
-  for (const m of split) {
-    for (const l of m.blocks.expenses) {
-      if (!codes.has(l.code)) continue;
-      const v = Object.values(l.cells).reduce((a, b) => a + b, 0);
-      if (v === 0) continue;
-      const cur = by.get(l.code) ?? { code: l.code, name: l.name, cells: {} };
-      cur.cells[m.month] = (cur.cells[m.month] ?? 0) + v;
-      by.set(l.code, cur);
-    }
-  }
-  return [...by.values()].sort((a, b) => a.code.localeCompare(b.code));
-}
-
-
-/** A department's own P&L in a few figures (owner 2026-11-25): what it earns — its sales,
-    or what the other departments pay it — what that income costs directly, its other
-    income, its expenses (with taxation where its P&L has any), what it pays the other
-    departments, and its result. */
-export type DeptSummary = {
-  incomeSen: number; costSen: number; grossSen: number; otherIncomeSen: number; expensesSen: number; chargesSen: number; profitSen: number;
-};
-const summary = (incomeSen: number, costSen: number, otherIncomeSen: number, expensesSen: number, chargesSen: number): DeptSummary => ({
-  incomeSen, costSen, grossSen: incomeSen - costSen, otherIncomeSen, expensesSen, chargesSen,
-  profitSen: incomeSen - costSen + otherIncomeSen - expensesSen - chargesSen,
-});
-
-/** A department's own P&L (the selling department): its months added up. */
-export function summaryOfDept(v: DeptView): DeptSummary {
-  const sum = (f: (m: DeptViewMonth) => number) => v.perMonth.reduce((x, m) => x + f(m), 0);
-  return summary(sum((m) => m.salesSen), sum((m) => m.costOfSalesSen), sum((m) => m.otherIncomeSen), sum((m) => m.expensesSen + m.taxationSen), sum((m) => m.chargesSen));
-}
-
-/** Operation, Logistics or Setup & dismantle (department-units.ts): its income, its real cost,
-    what it pays the other departments (Operation's 3% to Logistics). */
-export function summaryOfUnit(u: UnitView): DeptSummary {
-  const sum = (group: UnitRow['group']) => u.rows.filter((r) => r.group === group).reduce((s, r) => s + Object.values(r.cells).reduce((a, b) => a + b, 0), 0);
-  return summary(sum('income'), 0, 0, sum('expense'), sum('paid'));
-}
-
-/** G&A: its share of the sales against what it booked. */
-export function summaryOfGa(g: GaPnl): DeptSummary {
-  const sum = (f: (m: GaMonth) => number) => g.perMonth.reduce((x, m) => x + f(m), 0);
-  return summary(sum((m) => m.shareSen), 0, 0, sum((m) => m.expenseSen), 0);
-}
-
-export const addSummaries = (xs: readonly DeptSummary[]): DeptSummary => summary(
-  xs.reduce((a, x) => a + x.incomeSen, 0), xs.reduce((a, x) => a + x.costSen, 0),
-  xs.reduce((a, x) => a + x.otherIncomeSen, 0), xs.reduce((a, x) => a + x.expensesSen, 0), xs.reduce((a, x) => a + x.chargesSen, 0),
-);
-
-/** The expense accounts no department claims yet, over the months: named under the table,
-    in no department's figures. */
+/** The expense accounts no department claims yet, over the months: named above the table and
+    counted in a column of their own. */
 export function unassignedOf(split: readonly DeptMonthSplit[]): Array<{ code: string; name: string; amountSen: number }> {
   const by = new Map<string, { name: string; amountSen: number }>();
   for (const m of split) {

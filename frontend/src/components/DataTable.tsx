@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { TableLoadError } from "./TableLoadError";
 import { scrollPanelNearRow } from "./dataTableScrollToRow";
 import {
-  Download, Upload, Search, ArrowUp, ArrowDown, ArrowDownAZ, ArrowUpAZ, ChevronsUpDown, ChevronRight, LayoutList,
+  Download, Upload, Search, ArrowUp, ArrowDown, ChevronsUpDown, ChevronRight, LayoutList,
   Table as TableIcon, Pin, PinOff, EyeOff, Eye, MoveHorizontal, Filter, Rows3, WrapText,
 } from "lucide-react";
 import { cn } from "../lib/utils";
@@ -83,14 +83,16 @@ import {
   type ExportFormat,
 } from "./dataTableLineExport";
 import { SearchScopeHint } from "./SearchScopeHint";
-import { DataTableConditionSection } from "./DataTableConditionSection";
+import { DataTableFilterPopover, filterPopoverSize } from "./DataTableFilterPopover";
+import { docTemplate, looksLikeDocNoColumn, rawCellStrings } from "./columnFilterLogic";
 import { DataTableGroupBanner } from "./DataTableGroupBanner";
 import { gridLayoutToTableLayout, readLegacyGridLayout } from "./dataTableLegacyGridLayout";
-import { buildSearchBlob, conditionToken, isConditionToken, looksLikeDateColumn, parseCondition } from "./dataTableConditionFilters";
+import { buildSearchBlob, looksLikeDateColumn } from "./dataTableConditionFilters";
 import { MobileVirtualList } from "../mobile/MobileVirtualList";
 import { reorderKeys } from "../lib/reorder";
 import { useDragAutoScroll } from "./useDragAutoScroll";
-import type { Column, DataTableProps, SortDir, SortState } from "./dataTableTypes";
+import type { Column, DataTableProps, DataTableViewHandle, SortDir, SortState } from "./dataTableTypes";
+import type { LayoutOption, ViewState } from "../lib/savedViews";
 import { DataRowCells } from "./DataTableRowCells";
 import { DataTableExpandedRows } from "./DataTableExpandedRows";
 import {
@@ -109,7 +111,7 @@ import {
 } from "./dataTableHelpers";
 import { todayMyt } from "../vendor/scm/lib/dates";
 
-export type { Column, ColumnLayoutPreset, DataTableChildRow, DataTableProps } from "./dataTableTypes";
+export type { Column, ColumnLayoutPreset, DataTableChildRow, DataTableProps, DataTableViewHandle } from "./dataTableTypes";
 
 type Props<T, L = never> = DataTableProps<T, L>;
 
@@ -168,6 +170,7 @@ function DataTableInner<T, L>({
   onExportPdf, onShownColumnsChange,
   toolbarExtra,
   onColFiltersChange,
+  viewBridge,
   onImport,
   caption,
   udfTable,
@@ -410,7 +413,9 @@ function DataTableInner<T, L>({
   const [filterQuery, setFilterQuery] = useState("");
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const rowMenuRef = useRef<HTMLDivElement | null>(null);
-  const filterMenuPos = useFixedWidthPanel(filterMenu, 236, window.innerHeight - 16);
+  const filterPopoverDims = filterPopoverSize({ width: window.innerWidth, height: window.innerHeight });
+  const filterPopoverWidth = filterPopoverDims.width;
+  const filterMenuPos = useFixedWidthPanel(filterMenu, filterPopoverWidth, filterPopoverDims.maxHeight);
   const headerMenuPos = useViewportClampedPos(headerMenu, headerMenuRef);
 
   function toggleFilterValue(colKey: string, value: string) {
@@ -886,7 +891,11 @@ function DataTableInner<T, L>({
     onUserAdjustColumns?.();
     const preset = resolvedPresets.find((p) => p.id === id);
     if (!preset) return;
-    const layout = presetLayout(preset);
+    applyStoredLayout(presetLayout(preset));
+    if (preset.seed) onApplyLayoutSeed?.(preset.id.slice("seed:".length));
+  }
+
+  function applyStoredLayout(layout: StoredLayout) {
     const known = new Set(allColumns.filter((c) => !c.alwaysVisible).map((c) => c.key));
     const keep = (keys: string[]) => keys.filter((k) => known.has(k));
     const ordered = keep(layout.order);
@@ -902,7 +911,6 @@ function DataTableInner<T, L>({
     setPinnedRight(keep(layout.pinnedRight).filter((k) => !hiddenSet.has(k)));
     if (Object.keys(layout.widths).length > 0) updateWidths(layout.widths, true);
     if (groupBanner) setUserGroups(keep(layout.groupBy));
-    if (preset.seed) onApplyLayoutSeed?.(preset.id.slice("seed:".length));
   }
 
   const myLayout = useMemo<StoredLayout>(
@@ -918,6 +926,49 @@ function DataTableInner<T, L>({
     [order, hiddenList, shownList, storedWidths, pinned, pinnedRight, userGroups],
   );
   const myLayoutSignature = serializeLayout(myLayout);
+  const viewState = useMemo<ViewState>(
+    () => ({
+      layout: myLayout,
+      filters: { page: {}, sort: sort ?? null, funnels: colFilters, search: clientQuery },
+      shown: visibleColumns.filter((c) => !c.alwaysVisible).map((c) => c.key),
+    }),
+    [myLayout, sort, colFilters, clientQuery, visibleColumns],
+  );
+  const viewColumns = useMemo(() => new Map(rawColumns.map((c) => [c.key, c.label] as const)), [rawColumns]);
+  const viewMovable = useMemo(
+    () => allColumns.filter((c) => !c.alwaysVisible).map((c) => ({ key: c.key, defaultHidden: !!c.defaultHidden })),
+    [allColumns],
+  );
+  const applyViewRef = useRef<DataTableViewHandle["apply"]>(() => undefined);
+  applyViewRef.current = (view) => {
+    applyStoredLayout(view.layout);
+    if (!view.filters) return;
+    setSort(view.filters.sort);
+    setColFilters(view.filters.funnels);
+    setClientQuery(view.filters.search);
+  };
+  const viewLayouts = useMemo<LayoutOption[]>(
+    () =>
+      resolvedPresets.map((p) => ({
+        ref: p.id,
+        name: p.label,
+        layout: presetLayout(p),
+        ownId: p.savedId ?? null,
+        tableKey: p.tableKey ?? baseIdKey,
+        canUpdate: p.savedId != null && !p.tableKey,
+      })),
+    [resolvedPresets, presetLayout, baseIdKey],
+  );
+  useEffect(() => {
+    viewBridge?.({
+      tableKey: baseIdKey,
+      state: viewState,
+      columns: viewColumns,
+      movable: viewMovable,
+      layouts: viewLayouts,
+      apply: (v) => applyViewRef.current(v),
+    });
+  }, [viewBridge, baseIdKey, viewState, viewColumns, viewMovable, viewLayouts]);
   const syncedRef = useRef<{ key: string; signature: string } | null>(null);
   useEffect(() => {
     const previous = syncedRef.current;
@@ -1821,7 +1872,7 @@ function DataTableInner<T, L>({
             onReset={handleResetFilters}
             label={resetFilters?.label}
           />
-          <ActiveFiltersChip filters={activeFilters} onClear={() => setColFilters({})} />
+          <ActiveFiltersChip filters={activeFilters} onClear={() => setColFilters({})} onRemove={(key) => setColumnFilter(key, [])} />
           <div className="flex items-center gap-2 text-[11px] font-medium text-ink-secondary">
             {caption && (
               <>
@@ -1928,7 +1979,7 @@ function DataTableInner<T, L>({
         onSetWidth={(key, px) => updateWidths((prev) => ({ ...prev, [key]: px }), true)}
         onShowAll={showAllColumns}
         onReset={resetLayout}
-        layouts={presetOptions}
+        layouts={viewBridge && !layoutStore.canManageLayouts ? undefined : presetOptions}
         onApplyLayout={applyPreset}
         onSaveLayout={layoutStore.canManageLayouts ? saveNamedLayout : undefined}
         onDuplicateLayout={layoutStore.canManageLayouts ? duplicateNamedLayout : undefined}
@@ -2669,168 +2720,32 @@ function DataTableInner<T, L>({
              See facetedFilterValues for the exact rule (0-count options drop
              unless they are fixed vocabulary or currently ticked). */
           const values = facetedFilterValues(rows ?? [], colFilters, col, allColumns);
-          const filterType = col.filterType ?? (looksLikeDateColumn(values.map(([v]) => v)) ? "date" : undefined);
-          const allTokens = colFilters[col.key] ?? [];
-          const conditionTokens = allTokens.filter(isConditionToken);
-          const selected = new Set(allTokens.filter((v) => !isConditionToken(v)));
-          const currentCondition = conditionTokens.length > 0 ? parseCondition(conditionTokens[0]) : null;
-          const q = filterQuery.trim().toLowerCase();
-          const shown = q
-            ? values.filter(([v]) => (col.filterLabel?.(v) ?? v).toLowerCase().includes(q))
-            : values;
-          const shownValues = shown.map(([v]) => v);
-          const canSort = canSortColumn(col);
-          const sortActive = sort?.key === col.key ? sort.dir : null;
-
-          const selectAll = () =>
-            setColumnFilter(col.key, [...conditionTokens, ...selected, ...shownValues]);
-          const invert = () => {
-            const shownSet = new Set(shownValues);
-            const keptOutsideSearch = [...selected].filter((v) => !shownSet.has(v));
-            const flippedWithinSearch = shownValues.filter((v) => !selected.has(v));
-            setColumnFilter(col.key, [...conditionTokens, ...keptOutsideSearch, ...flippedWithinSearch]);
-          };
-
-          const sortBtn =
-            "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px] text-ink transition-colors hover:bg-surface-dim disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:bg-transparent";
+          const plainValues = values.map(([v]) => v);
+          const filterKind = col.filterType ?? (looksLikeDateColumn(plainValues) ? "date" : looksLikeDocNoColumn(plainValues) ? "doc" : "text");
           if (!filterMenuPos) return null;
           return createPortal(
-            <div
-              className="fixed z-[120] flex w-[236px] flex-col overflow-y-auto overscroll-contain rounded-md border border-border bg-surface shadow-slab"
-              style={{ top: filterMenuPos.top, bottom: filterMenuPos.bottom, left: filterMenuPos.left, maxHeight: filterMenuPos.maxHeight }}
-              onClick={(e) => e.stopPropagation()}
-              onContextMenu={(e) => e.preventDefault()}
-            >
-              <div className="shrink-0 border-b border-border-subtle px-3 py-2">
-                <span className="text-[10px] font-bold uppercase tracking-brand text-ink-secondary">
-                  {headerLabel(col.label || col.key)}
-                </span>
-              </div>
-
-              <div className="shrink-0 border-b border-border-subtle py-1">
-                <button
-                  type="button"
-                  className={cn(sortBtn, sortActive === "asc" && "text-primary")}
-                  disabled={!canSort}
-                  onClick={() => {
-                    applySort(col, "asc");
-                    setFilterMenu(null);
-                  }}
-                >
-                  <ArrowDownAZ size={13} className="shrink-0 text-ink-muted" />
-                  {col.newestFirst ? "Sort Oldest → Newest" : "Sort A → Z"}
-                </button>
-                <button
-                  type="button"
-                  className={cn(sortBtn, sortActive === "desc" && "text-primary")}
-                  disabled={!canSort}
-                  onClick={() => {
-                    applySort(col, "desc");
-                    setFilterMenu(null);
-                  }}
-                >
-                  <ArrowUpAZ size={13} className="shrink-0 text-ink-muted" />
-                  {col.newestFirst ? "Sort Newest → Oldest" : "Sort Z → A"}
-                </button>
-                {/* Pin — owner 2026-07-24 "需要pin到headers". Freezes the
-                    column to the left so it stays put while the rest scrolls
-                    horizontally. alwaysVisible columns are frozen already, so
-                    the toggle is meaningless there and is left out. */}
-                {!col.alwaysVisible && (
-                  <button
-                    type="button"
-                    className={cn(sortBtn, pinnedSet.has(col.key) && "text-primary")}
-                    onClick={() => {
-                      togglePin(col.key);
-                      setFilterMenu(null);
-                    }}
-                  >
-                    {pinnedSet.has(col.key) ? (
-                      <PinOff size={13} className="shrink-0 text-ink-muted" />
-                    ) : (
-                      <Pin size={13} className="shrink-0 text-ink-muted" />
-                    )}
-                    {pinnedSet.has(col.key)
-                      ? "Freeze to the right"
-                      : pinnedRightSet.has(col.key)
-                        ? "Unfreeze column"
-                        : "Freeze to the left"}
-                  </button>
-                )}
-                <DataTableFreezeItems className={sortBtn} anyFrozen={pinnedSet.size > 0} onFreezeUpTo={() => { freezeUpTo(col.key); setFilterMenu(null); }} onUnfreezeAll={() => { setPinned([]); setFilterMenu(null); }} />
-              </div>
-
-              {filterType && (
-                <DataTableConditionSection
-                  key={col.key}
-                  filterType={filterType}
-                  current={currentCondition}
-                  onChange={(next) =>
-                    setColumnFilter(col.key, [...(next ? [conditionToken(next)] : []), ...selected])
-                  }
-                />
-              )}
-
-              <div className="shrink-0 border-b border-border-subtle px-3 py-1.5">
-                <input
-                  autoFocus
-                  value={filterQuery}
-                  onChange={(e) => setFilterQuery(e.target.value)}
-                  placeholder="Search values…"
-                  className="w-full rounded border border-border bg-bg px-2 py-1 text-[12px] outline-none focus:border-primary"
-                />
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1 border-b border-border-subtle px-2 py-1.5 text-[11px] font-semibold">
-                <button
-                  type="button"
-                  onClick={selectAll}
-                  disabled={shownValues.length === 0}
-                  className="rounded px-1.5 py-0.5 text-accent hover:bg-surface-dim disabled:text-ink-muted/50 disabled:hover:bg-transparent"
-                >
-                  Select all
-                </button>
-                <span className="text-ink-muted">·</span>
-                <button
-                  type="button"
-                  onClick={invert}
-                  disabled={shownValues.length === 0}
-                  className="rounded px-1.5 py-0.5 text-accent hover:bg-surface-dim disabled:text-ink-muted/50 disabled:hover:bg-transparent"
-                >
-                  Invert
-                </button>
-                <span className="text-ink-muted">·</span>
-                <button
-                  type="button"
-                  onClick={() => setColumnFilter(col.key, [])}
-                  disabled={allTokens.length === 0}
-                  className="rounded px-1.5 py-0.5 text-accent hover:bg-surface-dim disabled:text-ink-muted/50 disabled:hover:bg-transparent"
-                >
-                  Clear
-                </button>
-              </div>
-
-              <div className="max-h-[240px] shrink-0 overflow-y-auto overscroll-contain py-1">
-                {shown.length === 0 && (
-                  <div className="px-3 py-2 text-[12px] text-ink-muted">No values</div>
-                )}
-                {shown.map(([v, n]) => (
-                  <label
-                    key={v}
-                    className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-[12.5px] text-ink hover:bg-surface-dim"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selected.has(v)}
-                      onChange={() => toggleFilterValue(col.key, v)}
-                      className="accent-accent"
-                    />
-                    <span className="min-w-0 flex-1 truncate" title={v}>{col.filterLabel?.(v) ?? v}</span>
-                    <span className="shrink-0 font-mono text-[10px] text-ink-muted">{n}</span>
-                  </label>
-                ))}
-              </div>
-            </div>,
+            <DataTableFilterPopover
+              key={col.key}
+              label={headerLabel(col.label || col.key)}
+              kind={filterKind}
+              style={{ top: filterMenuPos.top, bottom: filterMenuPos.bottom, left: filterMenuPos.left, width: filterPopoverWidth, maxHeight: filterMenuPos.maxHeight }}
+              tokens={colFilters[col.key] ?? []}
+              values={values}
+              filterLabel={col.filterLabel ?? null}
+              docBase={docTemplate(filterKind === "doc" ? [...plainValues, ...rawCellStrings(rows ?? [], col.key)] : plainValues)}
+              newestFirst={Boolean(col.newestFirst)}
+              canSort={canSortColumn(col)}
+              sortActive={sort?.key === col.key ? sort.dir : null}
+              anyFrozen={pinnedSet.size > 0}
+              query={filterQuery}
+              onQuery={setFilterQuery}
+              onSort={(dir) => applySort(col, dir)}
+              onFreezeUpTo={() => freezeUpTo(col.key)}
+              onUnfreezeAll={() => setPinned([])}
+              onSetFilter={(next) => setColumnFilter(col.key, next)}
+              onToggleValue={(v) => toggleFilterValue(col.key, v)}
+              onClose={() => setFilterMenu(null)}
+            />,
             document.body
           );
         })()}

@@ -21,6 +21,9 @@
 //                                  customer's, for a page with no order yet)
 //   GET  /with-money               the same for orders of ANY status — the
 //                                  Sales Orders list's bar, the New SO page
+//   GET  /convert-search?q=        the Convert pickers' type-ahead: orders
+//                                  whose number, customer or phone holds q,
+//                                  with money to move, those the caller sees
 //
 // The CONVERSION itself is not a door here: it is a payment row with method
 // `converted` on the new order, through POST /:docNo/payments and the
@@ -28,7 +31,9 @@
 // ----------------------------------------------------------------------------
 
 import { requireActiveCompanyId } from '../lib/companyScope';
-import { convertSources, orderMoney, ordersWithMoney } from '../lib/so-money';
+import { applySoScope, resolveSalesScopeIds } from '../lib/salesScope';
+import { canViewAllSales } from '../lib/houzs-perms';
+import { convertSources, orderMoney, ordersWithMoney, searchConvertSources } from '../lib/so-money';
 import { raiseRefundRequest, readRefundAsk } from '../lib/refund-request';
 import { fmtSen } from '../shared/format';
 
@@ -99,3 +104,17 @@ const withMoney = (cancelledOnly: boolean) => async (c: Ctx): Promise<Response> 
 };
 export const cancelledWithMoneyHandler = withMoney(true);
 export const ordersWithMoneyHandler = withMoney(false);
+
+const CONVERT_SEARCH_SHOWN = 8;
+
+export const convertSearchHandler = async (c: Ctx): Promise<Response> => {
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const sb = c.get('supabase');
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const r = await searchConvertSources(sb, co.companyId, {
+    text: String(c.req.query('q') ?? ''), limit: CONVERT_SEARCH_SHOWN, scope: (q) => applySoScope(q, scopeIds),
+  });
+  if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
+  return c.json({ sources: r.sources });
+};

@@ -159,7 +159,7 @@ describe('delivery helpers throw on a failed read instead of answering empty', (
 // ── Sales order payments ────────────────────────────────────────────────────
 describe('sales order payments: a failed read is an error, not "no payment"', () => {
   test('SO detail answers 500 when the payments ledger cannot be read', async () => {
-    const res = await harness(salesTables(), failOn('mfg_sales_order_payments', 'amount_sen, is_deposit')).request('/so/SO-1');
+    const res = await harness(salesTables(), failOn('mfg_sales_order_payments', 'amount_sen')).request('/so/SO-1');
     await expectLoadFailed(res, 'so_payments');
   });
 

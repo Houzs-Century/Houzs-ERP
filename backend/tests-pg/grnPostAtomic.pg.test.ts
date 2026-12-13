@@ -38,7 +38,7 @@ const noop: unknown = new Proxy({}, {
   },
 });
 
-const TABLES = ['grns', 'grn_items', 'purchase_order_items', 'purchase_orders', 'mfg_products', 'inventory_movements', 'test_fifo_lots'];
+const TABLES = ['grns', 'grn_items', 'purchase_order_items', 'purchase_orders', 'mfg_products', 'inventory_movements', 'inventory_balances', 'test_fifo_lots'];
 
 const grnStatus = async (id: string) => (await sql`SELECT status, posted_at FROM scm.grns WHERE id = ${id}`)[0] as { status: string; posted_at: Date | null };
 const movements = async () => sql`SELECT movement_type, item_code, qty, movement_date::text AS movement_date, source_doc_id, batch_no, company_id FROM scm.inventory_movements ORDER BY id`;
@@ -86,6 +86,8 @@ describePg('a GRN post is one transaction: flip, recount, allocation, stock IN',
         batch_no text, movement_date date, source_doc_type text, source_doc_id text,
         source_doc_no text, performed_by text
       )`;
+    /* Every company's GRN IN reads the warehouse's buckets inside the post (lib/stock-bucket-key.ts). */
+    await sql`CREATE TABLE scm.inventory_balances (company_id bigint, warehouse_id text, item_code text, variant_key text, qty numeric)`;
     await sql`CREATE TABLE scm.test_fifo_lots (item_code text, qty numeric)`;
     /* The FIFO trigger's stand-in: opens a lot per IN, raises for item BOOM. */
     await sql.unsafe(`

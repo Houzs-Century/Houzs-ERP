@@ -188,10 +188,7 @@ export async function readOrderDeposit(
 
   const payRows = (pays.data ?? []) as Array<OrderDepositTransaction & { is_deposit?: boolean | null }>;
   const ledgerPaidSen = payRows.reduce((s, p) => s + Number(p.amount_sen ?? 0), 0);
-  const depositInLedger = payRows.some((p) => p.is_deposit === true);
-  const collectedSen = soPaidSen(
-    soPaidInputsOf(soRow as Record<string, unknown>, ledgerPaidSen, depositInLedger),
-  );
+  const collectedSen = soPaidSen(soPaidInputsOf(soRow as Record<string, unknown>, ledgerPaidSen));
 
   const sibRows = (sibs.data ?? []) as Array<Record<string, unknown>>;
   const credited = await creditNotesBySi(sb, companyId, sibRows.map((r) => String(r.id)));
@@ -401,7 +398,7 @@ export async function stampOrderDeposit(
       .select('doc_no, total_revenue_sen, deposit_sen')
       .in('doc_no', soDocNos).eq('company_id', companyId),
     sb.from('mfg_sales_order_payments')
-      .select('so_doc_no, amount_sen, is_deposit').in('so_doc_no', soDocNos),
+      .select('so_doc_no, amount_sen').in('so_doc_no', soDocNos),
     sb.from('sales_invoices')
       .select(`so_doc_no, ${SIBLING_COLS}`)
       .in('so_doc_no', soDocNos).eq('company_id', companyId),
@@ -429,12 +426,9 @@ export async function stampOrderDeposit(
   }
   const [sos, pays] = reads;
 
-  const ledgerByDoc = new Map<string, { sum: number; hasDeposit: boolean }>();
-  for (const p of (pays.data ?? []) as Array<{ so_doc_no: string; amount_sen: number; is_deposit?: boolean | null }>) {
-    const cur = ledgerByDoc.get(p.so_doc_no) ?? { sum: 0, hasDeposit: false };
-    cur.sum += Number(p.amount_sen ?? 0);
-    if (p.is_deposit === true) cur.hasDeposit = true;
-    ledgerByDoc.set(p.so_doc_no, cur);
+  const ledgerByDoc = new Map<string, number>();
+  for (const p of (pays.data ?? []) as Array<{ so_doc_no: string; amount_sen: number }>) {
+    ledgerByDoc.set(p.so_doc_no, (ledgerByDoc.get(p.so_doc_no) ?? 0) + Number(p.amount_sen ?? 0));
   }
 
   const invoicesByDoc = new Map<string, AllocatableInvoice[]>();
@@ -458,8 +452,7 @@ export async function stampOrderDeposit(
   for (const so of (sos.data ?? []) as Array<Record<string, unknown>>) {
     const doc = (so.doc_no as string | null) ?? '';
     if (!doc) continue;
-    const led = ledgerByDoc.get(doc) ?? { sum: 0, hasDeposit: false };
-    const collected = soPaidSen(soPaidInputsOf(so, led.sum, led.hasDeposit));
+    const collected = soPaidSen(soPaidInputsOf(so, ledgerByDoc.get(doc) ?? 0));
     for (const [id, take] of allocateOrderDeposit(collected, invoicesByDoc.get(doc) ?? [])) {
       applied.set(id, take);
     }

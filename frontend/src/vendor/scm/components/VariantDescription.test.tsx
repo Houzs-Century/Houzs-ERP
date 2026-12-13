@@ -76,7 +76,7 @@ describe('the transfer pickers render through the shared component', () => {
     'src/pages/scm-v2/GrnFromPo.tsx',
     'src/pages/scm-v2/PurchaseConsignmentReceiveFromOrder.tsx',
     'src/pages/scm-v2/PurchaseConsignmentReturnFromReceive.tsx',
-    'src/pages/scm-v2/PurchaseInvoiceFromGrn.tsx',
+    'src/components/scm-v2/BillDocPicker.tsx',
     'src/pages/scm-v2/PurchaseOrderFromSo.tsx',
     'src/pages/scm-v2/SalesInvoiceFromDo.tsx',
   ];

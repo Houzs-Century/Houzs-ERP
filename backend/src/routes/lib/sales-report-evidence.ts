@@ -19,7 +19,7 @@
 // Read from the chat on every call, like the report itself
 // (sales-report-bills.ts): a voided message stops counting at once.
 // ─────────────────────────────────────────────────────────────────────────
-import { collectReport, type NoteRow } from "./sales-report-bills";
+import { collectReport, eventPeopleEmailsSql, type NoteRow } from "./sales-report-bills";
 import { extractRefTokens } from "../../scm/shared/sales-report-parse";
 
 /** One report line naming a booklet number. */
@@ -152,15 +152,8 @@ export async function loadReportEvidence(
   }
   // company-scope: ${companySql} is the caller's activeCompanySql on p.company_id
   const attRes = await db
-    .prepare(
-      `SELECT psa.project_id AS project_id, LOWER(TRIM(u.email)) AS email
-         FROM project_sales_attendees psa
-         JOIN projects p ON p.id = psa.project_id
-         JOIN sales_reps sr ON sr.id = psa.sales_rep_id
-         JOIN users u ON u.id = sr.user_id
-        WHERE u.email IS NOT NULL AND u.email <> '' AND ${where}${companySql}`,
-    )
-    .bind(...binds)
+    .prepare(eventPeopleEmailsSql(`${where}${companySql}`))
+    .bind(...binds, ...binds)
     .all<Record<string, unknown>>();
   const attendeeEmailsOf = new Map<number, Set<string>>();
   for (const r of (attRes.results ?? []) as Array<Record<string, unknown>>) {

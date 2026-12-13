@@ -67,11 +67,15 @@ describe('the Finance sidebar', () => {
       '/scm/supplier-notes',
       '/scm/daily-bank-cashbook',
     ]) expect(tos, `${to} is still reachable`).toContain(to);
-    for (const tab of ['je', 'gl', 'tb', 'close', 'check', 'pnl', 'bs', 'rp', 'ar', 'ap', 'corrections', 'collection', 'charges', 'groups', 'products', 'logistics', 'departments', 'changesum']) {
+    for (const tab of ['je', 'gl', 'tb', 'close', 'check', 'bs', 'rp', 'ar', 'ap', 'corrections', 'collection', 'groups', 'products', 'logistics', 'departments', 'changesum']) {
       expect(tos, `tab ${tab} is deep-linked`).toContain(`/scm/accounting?tab=${tab}`);
     }
-    /* The Overall P&L's Performance view is gone (owner 2026-11-28); its old links land on Actual. */
+    /* The Overall P&L is gone (owner 2026-12-04), its Performance view before it (2026-11-28); their old
+       links land on the Department P&L's Actual. */
+    expect(tos).not.toContain('/scm/accounting?tab=pnl');
     expect(tos).not.toContain('/scm/accounting?tab=performance');
+    /* Merchant charges is Collection & merchant's By bank view (owner 2026-12-07); its old link lands there. */
+    expect(tos).not.toContain('/scm/accounting?tab=charges');
     expect(new Set(tos).size, 'no destination twice').toBe(tos.length);
   });
 
@@ -134,8 +138,10 @@ describe('the Finance sidebar', () => {
     const reports = finance?.children?.find((g) => g.label === 'Reports');
     expect(reports?.collapsed, 'one entry with its own report list').toBe(true);
     const labels = (reports?.children ?? []).map((t) => t.label);
+    expect(labels).not.toContain('P&L');
+    expect(labels).not.toContain('Overall P&L');
     expect(labels).toEqual(expect.arrayContaining([
-      'P&L', 'Balance sheet', 'Cash flow', 'AR aging', 'AP aging', 'Corrections', 'Sales report · fairs', 'Product profit',
+      'Department P&L', 'Balance sheet', 'Cash flow', 'AR aging', 'AP aging', 'Corrections', 'Sales report · fairs', 'Product profit',
       'Forecast P&L', 'Dashboard',
     ]));
   });
@@ -152,7 +158,7 @@ describe('the Finance sidebar', () => {
     ]);
     for (const t of entries('Books')) expect(t, t.label).toMatchObject({ anyPerm: ['*', 'scm.access'], anyAccess: ['scm.finance.books'] });
     expect(entries('Setup').map((t) => t.label)).toEqual([
-      'Chart of accounts', 'Opening balance', 'Item groups', 'Recon setup', 'Currencies', 'Deposit invoices', 'To do rules',
+      'Chart of accounts', 'Opening balance', 'Item groups', 'Recon setup', 'Currencies', 'Deposit invoices', 'To do rules', 'Delivery to Invoice',
     ]);
   });
 });

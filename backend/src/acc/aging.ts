@@ -26,7 +26,8 @@
 //       it joins it, the rest of the receipt is 未冲.
 //   AP  the INVOICE: an AP Payment's ticks, an advance applied, a supplier
 //       credit note's knock-offs each join the invoice they were applied to,
-//       from their own date; the rest of a payment or credit note is 未冲.
+//       from the payment's or the note's own day (apLinePieces); the rest of
+//       a payment or credit note is 未冲.
 // A line nothing names is its own group — a bill if it is owed, 未冲 if it is
 // money against. Pure: scm/routes/accounting-aging.ts loads, this decides.
 // ----------------------------------------------------------------------------
@@ -188,4 +189,18 @@ export function splitLine(
   }
   if (left > 0) out.push({ ...line, amountSen: sign * left });
   return out;
+}
+
+/** What one tick on an AP Payment or a supplier credit note knocks off, in
+    the bill's group. */
+export type ApTick = { group: string; amountSen: number; kind: string };
+
+/** An AP Payment's or a supplier credit note's line in pieces. Every tick
+    counts from the line's own day, the day the money was paid or the note was
+    issued, however much later Finance made it (owner 2026-12-09, 「A 算回付款
+    当天」): an advance paid in November and applied in December pays its
+    September bill as at November's end too. A bill dated after the as-at day
+    is not in the books yet, so a tick on it stays 未冲 until that day. */
+export function apLinePieces(line: AgingEntry, ticks: readonly ApTick[]): AgingEntry[] {
+  return splitLine(line, ticks.map((t) => ({ ...t, date: line.date })));
 }

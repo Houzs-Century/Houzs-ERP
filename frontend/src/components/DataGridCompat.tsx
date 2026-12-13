@@ -10,7 +10,7 @@
  * field, so a page reads the same values it always did.
  */
 import { useMemo, type CSSProperties, type ReactNode } from "react";
-import { DataTable, type Column } from "./DataTable";
+import { DataTable, type Column, type DataTableViewHandle } from "./DataTable";
 import type { DataTableLineExport, ExportCell, TablePdfView } from "./dataTableLineExport";
 import { gridLayoutToTableLayout } from "./dataTableLegacyGridLayout";
 import type { LayoutSeed } from "../lib/tableLayouts";
@@ -67,6 +67,7 @@ export type DataGridCompatProps<T> = {
   cellRangeSum?: boolean;
   fitToWidth?: boolean;
   onFilteredRowsChange?: (rows: T[]) => void;
+  onColFiltersChange?: (colFilters: Record<string, string[]>) => void;
   toolbar?: ReactNode;
   focusSearchNonce?: number;
   groupBanner?: boolean;
@@ -93,6 +94,7 @@ export type DataGridCompatProps<T> = {
   resetFilters?: { active: boolean; onReset: () => void; label?: string };
   layoutPresets?: LayoutSeed[];
   onApplyLayoutPreset?: (presetId: string) => void;
+  viewBridge?: (handle: DataTableViewHandle) => void;
   overlayHidden?: readonly string[];
   onUserAdjustColumns?: () => void;
   scrollToRow?: { key: string; nonce: number } | null;
@@ -152,6 +154,7 @@ export function gridColumnToTableColumn<T>(c: GridColumn<T>): Column<T> {
     exportLabel: c.exportLabel || c.label || c.key,
     ...(c.filterType === "date" ? { filterType: "date" as const, dateValue: c.dateValue } : {}),
     ...(c.filterType === "number" ? { filterType: "number" as const, numberValue: c.numberValue } : {}),
+    ...(c.filterType === "numbering" ? { filterType: "doc" as const } : {}),
     defaultHidden: c.defaultHidden,
     ...(c.total ? { total: c.total } : {}),
   };
@@ -173,6 +176,7 @@ export function DataGridCompat<T>({
   rowStyle,
   getRowClassName,
   onFilteredRowsChange,
+  onColFiltersChange,
   toolbar,
   focusSearchNonce,
   groupBanner = true,
@@ -190,6 +194,7 @@ export function DataGridCompat<T>({
   resetFilters,
   layoutPresets,
   onApplyLayoutPreset,
+  viewBridge,
   overlayHidden,
   onUserAdjustColumns,
   scrollToRow,
@@ -221,6 +226,7 @@ export function DataGridCompat<T>({
       cellRangeSum={cellRangeSum}
       fitToWidth={fitToWidth}
       onFilteredRowsChange={onFilteredRowsChange}
+      onColFiltersChange={onColFiltersChange}
       toolbarExtra={toolbar}
       clientSearch={
         hideSearch || embedded ? undefined : { placeholder: searchPlaceholder, loadedLimit: loadedSearchLimit }
@@ -240,6 +246,7 @@ export function DataGridCompat<T>({
       resetFilters={resetFilters}
       layoutSeeds={layoutSeeds}
       onApplyLayoutSeed={onApplyLayoutPreset}
+      viewBridge={viewBridge}
       overlayHidden={overlayHidden}
       onUserAdjustColumns={onUserAdjustColumns}
       scrollToRow={scrollToRow}

@@ -75,9 +75,6 @@ export function chargesOf(input: {
   });
 }
 
-/** What the selling department pays out in a month: G&A, Operation, Setup & dismantle. */
-export const paidOut = (c: MonthCharges): number => c.ga + c.operation + c.setupDismantle;
-
 /** The service group's sales accounts (scm.acc_item_group_accounts): what "sales excluding
     service" leaves out of the books' sales. An account another group uses too (the one
     sales-returns account every group shares) stays in. */

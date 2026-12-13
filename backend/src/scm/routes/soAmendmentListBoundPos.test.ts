@@ -28,15 +28,19 @@ const SO_LINES = (): Row[] => [
   { id: 'l2', doc_no: 'HC-SO-012442', company_id: 1 },
   { id: 'l3', doc_no: 'HC-SO-012713', company_id: 1 },
   { id: 'l4', doc_no: 'HC-SO-004928', company_id: 1 },
+  { id: 'l5', doc_no: 'HC-SO-012713', company_id: 2 },
 ];
 const PO_LINES = (): Row[] => [
   { id: 'pl1', purchase_order_id: 'po-1', so_item_id: 'l1', company_id: 1 },
   { id: 'pl2', purchase_order_id: 'po-2', so_item_id: 'l2', company_id: 1 },
   { id: 'pl3', purchase_order_id: 'po-2', so_item_id: 'l3', company_id: 1 },
+  { id: 'pl4', purchase_order_id: 'po-3', so_item_id: 'l5', company_id: 2 },
+  { id: 'pl5', purchase_order_id: 'po-3', so_item_id: 'l3', company_id: 1 },
 ];
 const POS = (): Row[] => [
   { id: 'po-1', po_number: 'HC-PO-2609-001', status: 'SUBMITTED', company_id: 1 },
   { id: 'po-2', po_number: 'HC-PO-2609-002', status: 'SUBMITTED', company_id: 1 },
+  { id: 'po-3', po_number: 'HC-PO-2609-003', status: 'SUBMITTED', company_id: 2 },
 ];
 
 const tables = () => ({
@@ -79,12 +83,18 @@ describe('GET /so-amendments — bound_pos', () => {
     });
   });
 
-  it.each([
-    ['the SO line read', { mfg_sales_order_items: ['doc_no'] }],
-    ['the PO line read', { purchase_order_items: ['so_item_id'] }],
-    ['the purchase order read', { purchase_orders: ['po_number'] }],
-  ])('a failed %s fails the list instead of reading as "no purchase order"', async (_label, missing) => {
-    sb = fakeSb(tables(), missing);
+  it('reads the PO links in one embedded read, never the order lines by doc_no (Supabase egress, 2 Dec 2026)', async () => {
+    const tablesRead: string[] = [];
+    const from = sb.from;
+    sb.from = (t: string) => { tablesRead.push(t); return from(t); };
+    const res = await app().request('/');
+    expect(res.status).toBe(200);
+    expect(tablesRead.filter((t) => t === 'mfg_sales_order_items')).toEqual([]);
+    expect(tablesRead.filter((t) => t === 'purchase_order_items')).toHaveLength(1);
+  });
+
+  it('a failed PO link read fails the list instead of reading as "no purchase order"', async () => {
+    sb = fakeSb(tables(), { purchase_order_items: ['so:mfg_sales_order_items!inner(doc_no)'] });
     const res = await app().request('/');
     expect(res.status).toBe(500);
     expect(((await res.json()) as { error: string }).error).toBe('load_failed');

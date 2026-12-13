@@ -25,6 +25,8 @@ import { showsPosPinCard } from "./posPinEligibility";
 import type { TeamMember, Department, Position, Role } from "../../types";
 import { empCode, statusBadgeProps, divisionOf, roleOptions, Eyebrow, SegmentedTabs, FIELD_SELECT_CLS } from "./teamShared";
 import { isExternalPosition, EXTERNAL_POSITION_MESSAGE } from "../../lib/externalPosition";
+import { useAuth } from "../../auth/AuthContext";
+import { canChangeProjectCreators } from "../../auth/salesAccess";
 
 
 type ProfileTab = "details" | "permissions" | "activity";
@@ -75,6 +77,8 @@ export function TeamMemberProfile({
 }) {
   const toast = useToast();
   const dialog = useDialog();
+  const { user: me } = useAuth();
+  const mayTickProjects = canChangeProjectCreators(me, canManage, member.id);
   const [tab, setTab] = useState<ProfileTab>("details");
   const [saving, setSaving] = useState(false);
 
@@ -90,6 +94,7 @@ export function TeamMemberProfile({
     role_id: member.role_id,
     manager_id: member.manager_id,
     company_ids: member.company_ids ?? [],
+    can_create_projects: member.can_create_projects === true,
   }));
 
   const dirty =
@@ -99,6 +104,7 @@ export function TeamMemberProfile({
     draft.position_id !== member.position_id ||
     draft.role_id !== member.role_id ||
     draft.manager_id !== member.manager_id ||
+    draft.can_create_projects !== (member.can_create_projects === true) ||
     JSON.stringify([...draft.company_ids].sort()) !==
       JSON.stringify([...(member.company_ids ?? [])].sort());
 
@@ -163,6 +169,8 @@ export function TeamMemberProfile({
       if (draft.position_id !== member.position_id) patch.position_id = draft.position_id;
       if (draft.role_id !== member.role_id) patch.role_id = draft.role_id;
       if (draft.manager_id !== member.manager_id) patch.manager_id = draft.manager_id;
+      if (draft.can_create_projects !== (member.can_create_projects === true))
+        patch.can_create_projects = draft.can_create_projects;
       if (
         JSON.stringify([...draft.company_ids].sort()) !==
         JSON.stringify([...(member.company_ids ?? [])].sort())
@@ -503,6 +511,28 @@ export function TeamMemberProfile({
                   />
                   <div className="mt-1 text-[11px] text-ink-muted">
                     What they can do. Title decides the pages they see.
+                  </div>
+                </Field>
+                {/* Owner 2026-12-10: who may open a project is ticked per person.
+                    Only someone ticked who manages members may change it. */}
+                <Field label="Projects">
+                  <label className="flex items-center gap-2 py-2 text-[13px] text-ink">
+                    <input
+                      type="checkbox"
+                      checked={draft.can_create_projects}
+                      onChange={(e) =>
+                        setDraft((d) => ({ ...d, can_create_projects: e.target.checked }))
+                      }
+                      disabled={!mayTickProjects}
+                    />
+                    Can open projects
+                  </label>
+                  <div className="text-[11px] text-ink-muted">
+                    {mayTickProjects
+                      ? "Shows New Project for them."
+                      : me?.id === member.id
+                        ? "Nobody can change this on their own account."
+                        : "Only someone who can open projects may change this."}
                   </div>
                 </Field>
                 <Field label="Team">

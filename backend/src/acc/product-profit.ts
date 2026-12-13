@@ -14,11 +14,18 @@
 //     sen, largest remainder). Whether they count is the screen's switch
 //     (「可以让我自己在表 switch 要不要 include」);
 //   • the free bedframes among those gifts are shared the same way, so each
-//     product shows what it gave away (「床架和床垫一起」).
+//     product shows what it gave away (「床架和床垫一起」);
+//   • an order's transport charges are shared among the products it paid for
+//     the same way, so the screen's second switch can count them as sales
+//     (owner 2026-12-02: 「include transport charge as sales」). A transport
+//     line is matched as the SO transport fee rule matches it
+//     (shared/so-transport-fee); disposal, stair carry and the other service
+//     lines never count.
 // Pure: the route reads, this builds, the test feeds it worlds.
 // ----------------------------------------------------------------------------
 
 import { SO_NOT_AN_ORDER } from '../scm/shared/so-deliverable-states';
+import { isTransportFeeLine } from '../scm/shared/so-transport-fee';
 import { performanceGroupOf, soLineCostSen } from './performance-pnl';
 
 export type ProductCategory = 'mattress' | 'sofa' | 'bedframe' | 'other';
@@ -44,6 +51,7 @@ export type ProductProfitRow = {
   salesSen: number;
   costSen: number;
   giftSen: number;
+  transportSen: number;
   freeBedframes: number;
   freeBedframeSen: number;
   noCostLines: number;
@@ -54,6 +62,7 @@ export type ProductProfitReport = {
   orders: number;
   rows: ProductProfitRow[];
   unallocatedGift: { orders: number; sen: number };
+  unallocatedTransport: { orders: number; sen: number };
   freeBedframes: { pieces: number; sen: number; orders: number };
   noCost: { lines: number; salesSen: number };
 };
@@ -104,10 +113,16 @@ export function buildProductProfit(p: {
   };
 
   const byOrder = new Map<string, Entry[]>();
+  const transportByOrder = new Map<string, number>();
   for (const l of p.lines) {
     if (!live.has(l.doc_no) || l.cancelled === true) continue;
     const category = categoryOf(l);
-    if (!category) continue;
+    if (!category) {
+      if (isTransportFeeLine({ itemCode: l.item_code, description: l.description, itemGroup: l.item_group })) {
+        transportByOrder.set(l.doc_no, (transportByOrder.get(l.doc_no) ?? 0) + Number(l.total_sen ?? 0));
+      }
+      continue;
+    }
     const list = byOrder.get(l.doc_no) ?? [];
     list.push({ line: l, id: identify(l), category, sales: Number(l.total_sen ?? 0), cost: soLineCostSen(l), qty: Number(l.qty ?? 0) });
     byOrder.set(l.doc_no, list);
@@ -119,7 +134,7 @@ export function buildProductProfit(p: {
     if (!r) {
       r = {
         key: id.key, model: id.name, brand: id.brand, category: 'other', units: 0, orders: 0,
-        salesSen: 0, costSen: 0, giftSen: 0, freeBedframes: 0, freeBedframeSen: 0, noCostLines: 0, items: [],
+        salesSen: 0, costSen: 0, giftSen: 0, transportSen: 0, freeBedframes: 0, freeBedframeSen: 0, noCostLines: 0, items: [],
         qty: 0, salesByCategory: new Map(), itemsByCode: new Map(), bedframePieces: 0,
       };
       rows.set(id.key, r);
@@ -134,10 +149,12 @@ export function buildProductProfit(p: {
   };
 
   const unallocated = { orders: 0, sen: 0 };
+  const unallocatedTransport = { orders: 0, sen: 0 };
   const freeBf = { pieces: 0, sen: 0, orders: 0 };
   const noCost = { lines: 0, salesSen: 0 };
 
-  for (const entries of byOrder.values()) {
+  for (const [doc, entries] of byOrder) {
+    const transportSen = transportByOrder.get(doc) ?? 0;
     const paid = entries.filter((e) => e.sales > 0);
     const paidKeys = new Set(paid.map((e) => e.id.key));
     const gifts = entries.filter((e) => e.sales <= 0 && !paidKeys.has(e.id.key));
@@ -174,18 +191,26 @@ export function buildProductProfit(p: {
 
     if (keys.length === 0) {
       if (giftSen > 0) { unallocated.orders += 1; unallocated.sen += giftSen; }
+      if (transportSen !== 0) { unallocatedTransport.orders += 1; unallocatedTransport.sen += transportSen; }
       continue;
     }
     const weights = keys.map((k) => salesByKey.get(k) ?? 0);
     const giftShares = shareByWeight(giftSen, weights);
+    const transportShares = shareByWeight(transportSen, weights);
     const bfShares = shareByWeight(bfSen, weights);
     const totalWeight = weights.reduce((a, w) => a + w, 0);
     keys.forEach((k, i) => {
       const r = rows.get(k)!;
       r.giftSen += giftShares[i];
+      r.transportSen += transportShares[i];
       r.freeBedframeSen += bfShares[i];
       r.bedframePieces += totalWeight > 0 ? (bfPieces * weights[i]) / totalWeight : 0;
     });
+  }
+  for (const [doc, sen] of transportByOrder) {
+    if (byOrder.has(doc) || sen === 0) continue;
+    unallocatedTransport.orders += 1;
+    unallocatedTransport.sen += sen;
   }
 
   const out: ProductProfitRow[] = [...rows.values()].map((r) => {
@@ -199,7 +224,7 @@ export function buildProductProfit(p: {
       key: r.key, model: r.model, brand: r.brand, category,
       units: category === 'sofa' ? r.orders : r.qty,
       orders: r.orders,
-      salesSen: r.salesSen, costSen: r.costSen, giftSen: r.giftSen,
+      salesSen: r.salesSen, costSen: r.costSen, giftSen: r.giftSen, transportSen: r.transportSen,
       freeBedframes: Math.round(r.bedframePieces * 10) / 10,
       freeBedframeSen: r.freeBedframeSen,
       noCostLines: r.noCostLines,
@@ -213,6 +238,7 @@ export function buildProductProfit(p: {
     orders: [...byOrder.keys()].length,
     rows: out,
     unallocatedGift: unallocated,
+    unallocatedTransport,
     freeBedframes: freeBf,
     noCost,
   };

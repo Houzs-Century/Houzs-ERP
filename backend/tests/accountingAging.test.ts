@@ -7,8 +7,9 @@
          payment it gives back; an Other Debtor receipt knocks off the bill it is
          allocated to and the rest is 未冲; the rows add up to 300 + 305;
      AP  an AP Payment's ticks knock off the invoices they name; an advance
-         applied later counts from that day; a supplier credit note's knock-off
-         counts from its day; a payment applied to nothing is 未冲; a foreign
+         applied later, like a supplier credit note's knock-off, counts from
+         the payment's or the note's own day (owner 2026-12-09), and a bill not
+         in the books yet leaves it 未冲; a payment applied to nothing is 未冲; a foreign
          invoice's tick turns into ringgit at its rate; the rows add up to
          400 + 405; one control alone; AutoCount bills are counted apart;
      both: lines after the as-at date are not there; by due date; by days;
@@ -245,10 +246,18 @@ describe('AP Aging', () => {
     expect(b.outside).toEqual({ count: 1, sen: 7_000 });
   });
 
-  test('as at 10 September: the advance was not applied yet and the credit note not there', async () => {
+  test('as at 10 September: the advance applied on 20 September already pays PI-2 from its payment\'s day; the credit note is not there yet', async () => {
     const b = await (await app(AP()).request('/ap-aging?asOf=2026-09-10&control=trade')).json() as Body;
-    expect(rowOf(b, 'BEST BED')).toMatchObject({ balanceSen: 7_000, unappliedSen: -2_000, cells: [3_000, 0, 6_000, 0, 0] });
+    expect(rowOf(b, 'BEST BED')).toMatchObject({ balanceSen: 7_000, unappliedSen: -500, cells: [1_500, 0, 6_000, 0, 0] });
+    expect((rowOf(b, 'BEST BED').unapplied as Row[]).map((u) => [u.docNo, u.amountSen])).toEqual([['PV-1', -500]]);
     expect(b.rows.some((r) => r.name === 'HOUZS VENTURE HOLDING')).toBe(false);
+    expect(b.differenceSen).toBe(0);
+  });
+
+  test('as at 1 September: PI-2 is not in the books yet, so the advance applied to it stays 未冲', async () => {
+    const b = await (await app(AP()).request('/ap-aging?asOf=2026-09-01&control=trade')).json() as Body;
+    expect(rowOf(b, 'BEST BED')).toMatchObject({ balanceSen: 4_000, unappliedSen: -2_000, cells: [0, 0, 6_000, 0, 0] });
+    expect((rowOf(b, 'BEST BED').unapplied as Row[]).map((u) => [u.docNo, u.kind, u.amountSen])).toEqual([['PV-1', 'Advance applied', -1_500], ['PV-1', 'Payment', -500]]);
     expect(b.differenceSen).toBe(0);
   });
 });

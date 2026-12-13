@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   isAllStateDefectReviewer,
   isDefectReviewerPosition,
+  isRegionDefectReviewer,
 } from "../src/services/projectGates";
 
 // Owner 2026-11-26: Farra (Service Exec) finalises the whole defect list — she
@@ -28,5 +29,18 @@ describe("isAllStateDefectReviewer", () => {
     // all-state power comes only from the email gate above.
     expect(isDefectReviewerPosition({ position_name: "Operation Executive" })).toBe(false);
     expect(isDefectReviewerPosition({ position_name: "Storekeeper Supervisor" })).toBe(true);
+  });
+});
+
+describe("isRegionDefectReviewer (HC-0275)", () => {
+  it("is true for Nancy's account id after her role moved to Senior Operation Executive", () => {
+    expect(isRegionDefectReviewer({ id: 82, role_name: "Senior Operation Executive" })).toBe(true);
+  });
+
+  it("still accepts the Ops Exec role, and refuses others with the same new role", () => {
+    expect(isRegionDefectReviewer({ id: 500, role_name: "Ops Exec" })).toBe(true);
+    expect(isRegionDefectReviewer({ id: 500, role_name: "Senior Operation Executive" })).toBe(false);
+    expect(isRegionDefectReviewer({})).toBe(false);
+    expect(isRegionDefectReviewer(null)).toBe(false);
   });
 });

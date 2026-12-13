@@ -42,6 +42,8 @@ async function seedUser(opts: {
   permissions: string[];
   scopeToPic?: boolean;
   manager_id?: number | null;
+  /** The member's "Can open projects" tick (owner 2026-12-10): POST /api/projects needs it. */
+  canCreateProjects: boolean;
 }): Promise<{ userId: number; bearer: string }> {
   // Role row. Unique name keeps multiple seeds in one test isolated.
   const roleRes = await env.DB.prepare(
@@ -58,10 +60,10 @@ async function seedUser(opts: {
   const roleId = roleRes.meta.last_row_id as number;
 
   const userRes = await env.DB.prepare(
-    `INSERT INTO users (email, name, role_id, status, manager_id, joined_at)
-     VALUES (?, ?, ?, 'active', ?, datetime('now'))`
+    `INSERT INTO users (email, name, role_id, status, manager_id, joined_at, can_create_projects)
+     VALUES (?, ?, ?, 'active', ?, datetime('now'), ?)`
   )
-    .bind(opts.email, opts.email.split("@")[0], roleId, opts.manager_id ?? null)
+    .bind(opts.email, opts.email.split("@")[0], roleId, opts.manager_id ?? null, opts.canCreateProjects ? 1 : 0)
     .run();
   const userId = userRes.meta.last_row_id as number;
 
@@ -119,6 +121,7 @@ beforeEach(async () => {
     email: "admin@test.local",
     permissions: ["*"],
     scopeToPic: false,
+    canCreateProjects: true,
   });
   adminBearer = admin.bearer;
 });
@@ -246,6 +249,7 @@ describe("Projects module — smoke pack", () => {
       email: "rep_a@test.local",
       permissions: ["projects.read", "projects.write"],
       scopeToPic: true,
+      canCreateProjects: false,
     });
 
     // The rep has NO user_brands row for AKEMI. Before the PIC/brand ACL was
@@ -270,11 +274,13 @@ describe("Projects module — smoke pack", () => {
       email: "rep_a@test.local",
       permissions: ["projects.read", "projects.write"],
       scopeToPic: true,
+      canCreateProjects: false,
     });
     const repB = await seedUser({
       email: "rep_b@test.local",
       permissions: ["projects.read", "projects.write"],
       scopeToPic: true,
+      canCreateProjects: false,
     });
 
     const created = await api("POST", "/api/projects", adminBearer, {

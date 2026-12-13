@@ -1,4 +1,6 @@
+import { pagedListKey } from './paged-list-key';
 
+import type { LinkedSoDecision, RaisedSoAmendment } from './linked-docs-change';
 import { useMemo } from 'react';
 import { useListMrpEnrichmentChunks } from './list-mrp-enrichment-chunks';
 import type { ListMrpStatus } from '../../../lib/listMrpStatus';
@@ -605,13 +607,16 @@ export type PoStatusCounts = {
      `outstanding` is: an older deployment answers without it. */
   on_hold?: number;
 };
-export function usePurchaseOrdersPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; supplierId?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; docDates?: string[] }) {
-  const { page, pageSize, status, supplierId, q, sort, creditorNames, creditorCodes, currencies, docDates, from, to } = params;
-  const usp = poListParams({ status, supplierId, q, sort, creditorNames, creditorCodes, currencies, docDates, from, to });
+/** The paged Purchase Order list's cache key: every parameter it sends. */
+export const poPagedQueryKey = (usp: URLSearchParams): string[] => pagedListKey(['mfg-purchase-orders-paged'], usp);
+
+export function usePurchaseOrdersPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; supplierId?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; docDates?: string[]; cols?: Record<string, string[]> }) {
+  const { page, pageSize, status, supplierId, q, sort, creditorNames, creditorCodes, currencies, docDates, from, to, cols } = params;
+  const usp = poListParams({ status, supplierId, q, sort, creditorNames, creditorCodes, currencies, docDates, from, to, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
   return useQuery({
-    queryKey: ['mfg-purchase-orders-paged', page, pageSize, status ?? '', supplierId ?? '', q ?? '', sort ?? '', JSON.stringify(creditorNames ?? []), JSON.stringify(creditorCodes ?? []), JSON.stringify(currencies ?? []), JSON.stringify(docDates ?? [])],
+    queryKey: poPagedQueryKey(usp),
     queryFn: ({ signal }) => authedFetch<{ purchaseOrders: PoHeaderRow[]; total: number; page: number; pageSize: number; statusCounts: PoStatusCounts }>(`/mfg-purchase-orders?${usp.toString()}`, { signal }),
     placeholderData: (prev: any) => prev,
     staleTime: 30_000,
@@ -1060,11 +1065,17 @@ export function useAddPurchaseOrderItem() {
   });
 }
 
+/** `linkedSoAmendments` only when the edit raised SO amendments for its linked Sales Order line(s). */
+export type PoLineUpdateResult = {
+  ok: true;
+  linkedSoAmendments?: RaisedSoAmendment[];
+};
+
 export function useUpdatePurchaseOrderItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ poId, itemId, ...body }: Partial<NewPoItem> & { poId: string; itemId: string }) =>
-      authedFetch<{ ok: true }>(`/mfg-purchase-orders/${poId}/items/${itemId}`, {
+    mutationFn: ({ poId, itemId, ...body }: Partial<NewPoItem> & { poId: string; itemId: string; linkedSoDecision?: LinkedSoDecision }) =>
+      authedFetch<PoLineUpdateResult>(`/mfg-purchase-orders/${poId}/items/${itemId}`, {
         method: 'PATCH', body: JSON.stringify(body),
       }),
     onSuccess: (_, vars) => {

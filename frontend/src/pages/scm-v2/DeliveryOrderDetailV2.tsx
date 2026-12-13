@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
+import { DoCrewAssign, type DoCrewSnapshot } from "./DoCrewAssign";
 import { NextStepNote } from "../../components/NextStepNote";
 import {
   doAdvanceBlockReason,
@@ -30,6 +31,8 @@ import {
 import { DataTable, type Column } from "../../components/DataTable";
 import { DATA_TABLE_LAYOUT_FAMILIES } from "../../components/dataTableLayoutFamilies";
 import { CommittedBatchCell } from "../../components/DocumentLinesExpansion";
+import { SourceChainChips } from "../../components/SourceChainChips";
+import type { SourceChain } from "../../lib/sourceChain";
 import { DoLinePhotoStrip } from "../../components/scm-v2/DoLinePhotoStrip";
 import {
   DetailGrid,
@@ -51,6 +54,7 @@ import { useSetBreadcrumbs } from "../../hooks/useBreadcrumbs";
 import { DoProofOfDeliveryCard, doIsDelivered } from "./DoProofOfDeliveryCard";
 import { DoEarlierPodAttempts } from "../../components/scm-v2/DoEarlierPodAttempts";
 import { DoDeliveryIssuesCard } from "../../components/scm-v2/DeliveryIssuesCard";
+import { ConsignmentSourceCard } from "../../vendor/scm/components/ConsignmentSourceCard";
 import { useStaffLookup } from "../../hooks/useStaffLookup";
 import { useNotify } from "../../vendor/scm/components/NotifyDialog";
 import { usePrompt } from "../../vendor/scm/components/PromptDialog";
@@ -80,7 +84,7 @@ import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
 import { DocumentHistoryDrawer } from "./DocumentHistoryDrawer";
 import { isFocLine } from '../../vendor/scm/lib/foc-line';
 import { CollectedOnOrderCard } from "../../vendor/scm/components/CollectedOnOrderCard";
-import { shortRackLabels } from "../../vendor/scm/lib/rack-label";
+import { rackHeading, shortRackLabels } from "../../vendor/scm/lib/rack-label";
 
 type DoLifecycle = "shipped" | "invoiced" | "returned";
 
@@ -167,7 +171,13 @@ type DoItem = {
   variants?: Record<string, unknown> | null;
   rack_id?: string | null;
   racks?: string[];
+  rack_suggested?: boolean;
   source_state?: 'locked' | 'worked_out' | null;
+  /* Owner 2026-12-02: where the goods came from — the PO chips the ledger trace
+     decided, and the document chain (PO / adjustment / stock take, GRN, transfer,
+     return) behind them. */
+  source_pos?: string[];
+  source_chains?: SourceChain[];
   warehouse_id?: string | null;
   /* Mig 0230 — the incoming PO batch this line committed to at DO creation
      (ship-before-arrival). The hard-from-DO anchor (Decision, docs/modules/
@@ -387,7 +397,7 @@ function SourceRackCard({
                 {l.description || l.item_code}
               </div>
               <div className="mb-1.5 text-[11px] text-ink-muted">
-                {(l.racks?.length ?? 0) > 0 ? `On rack: ${shortRackLabels(l.racks).join(", ")}` : "Not yet placed on a rack"}
+                {(l.racks?.length ?? 0) > 0 ? `${rackHeading("On rack", Boolean(l.rack_suggested))}: ${shortRackLabels(l.racks).join(", ")}` : "Not yet placed on a rack"}
                 {(l.racks?.length ?? 0) > 0 && l.source_state === "locked" && " · locked at dispatch"}
                 {(l.racks?.length ?? 0) > 0 && l.source_state === "worked_out" && " · worked out"}
               </div>
@@ -551,11 +561,19 @@ function DeliveryStatusCard({
 }
 
 
-function DriverSubCard({ header }: { header: DoHeader }) {
+function DriverSubCard({ header }: { header: DoHeader & { id: string; crew?: (DoCrewSnapshot & { helper_1_name?: string | null; helper_2_name?: string | null; lorry_plate?: string | null }) | null } }) {
+  const [editing, setEditing] = useState(false);
+  const canAssign = header.status.toUpperCase() !== "CANCELLED";
+  const helpersText = [header.crew?.helper_1_name, header.crew?.helper_2_name].filter(Boolean).join(", ");
   return (
     <div className="mt-4 rounded-lg border border-border-subtle bg-surface-2 px-4 py-4">
-      <div className="mb-3 font-mono text-[9.5px] font-semibold uppercase tracking-brand text-ink-secondary">
-        Driver
+      <div className="mb-3 flex items-center justify-between font-mono text-[9.5px] font-semibold uppercase tracking-brand text-ink-secondary">
+        <span>Driver</span>
+        {canAssign && !editing && (
+          <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
+            {header.driver_name || header.crew?.lorry_plate ? "Change crew" : "Assign crew"}
+          </Button>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">
         <Field label="Driver name" value={header.driver_name || "Unassigned"} muted={!header.driver_name} />
@@ -566,8 +584,10 @@ function DriverSubCard({ header }: { header: DoHeader }) {
           mono={!!header.driver_phone}
           muted={!header.driver_phone}
         />
-        <Field label="Vehicle" value={header.vehicle || "—"} mono={!!header.vehicle} muted={!header.vehicle} />
+        <Field label="Vehicle" value={header.crew?.lorry_plate || header.vehicle || "—"} mono={!!(header.crew?.lorry_plate || header.vehicle)} muted={!(header.crew?.lorry_plate || header.vehicle)} />
+        <Field label="Helpers" value={helpersText || "—"} muted={!helpersText} />
       </div>
+      {editing && <DoCrewAssign doId={header.id} driverId={header.driver_id} crew={header.crew ?? null} onClose={() => setEditing(false)} />}
     </div>
   );
 }
@@ -665,6 +685,7 @@ export function DeliveryOrderDetailV2() {
     nodes: chainNodes,
     onNodeClick: onChainNodeClick,
     pairing: chainPairing,
+    stockPaths: chainStockPaths,
     choice: chainChoice,
     closeChoice: closeChainChoice,
     pickChoice: pickChainChoice,
@@ -816,6 +837,14 @@ export function DeliveryOrderDetailV2() {
             {l.committed_po_batch_no && (
               <div className="mt-1">
                 <CommittedBatchCell poNo={l.committed_po_batch_no} />
+              </div>
+            )}
+            {((l.source_pos?.length ?? 0) > 0 || (l.source_chains?.length ?? 0) > 0) && (
+              <div className="mt-1 flex min-w-0 flex-wrap items-start gap-1.5">
+                <span className="pt-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-brand text-ink-muted">
+                  Source
+                </span>
+                <SourceChainChips pos={l.source_pos ?? []} chains={l.source_chains} />
               </div>
             )}
           </div>
@@ -1382,6 +1411,7 @@ export function DeliveryOrderDetailV2() {
                 />
               </AsideCard>
 
+              <ConsignmentSourceCard kind="do" id={deliveryOrder.id} />
               <DoDeliveryIssuesCard doId={deliveryOrder.id} />
               <DoProofOfDeliveryCard h={deliveryOrder} />
               <DoEarlierPodAttempts doId={deliveryOrder.id} docNo={deliveryOrder.do_number || `DO ${deliveryOrder.id.slice(0, 8)}`} />
@@ -1556,12 +1586,14 @@ export function DeliveryOrderDetailV2() {
       )}
       <DocumentRelationshipMapModal
         open={modal === "relmap"}
+        fullMap={id ? { type: "do", id: id } : null}
         onClose={closeModal}
         nodes={chainNodes}
         onNodeClick={(n) => {
           if (onChainNodeClick(n)) closeModal();
         }}
         pairing={chainPairing}
+        stockPaths={chainStockPaths}
       />
       <DocumentChoiceDialog
         prompt={chainChoice}

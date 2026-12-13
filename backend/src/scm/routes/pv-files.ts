@@ -38,6 +38,7 @@ export const PV_FILES: DocFilesSpec = {
   keyPrefix: 'pv-files',
   writePerms: ['scm.payment_voucher.write'],
   scanKind: 'pv',
+  takesOffice: true,
   load: async (c: any) => {
     const sb = c.get('supabase');
     const { data, error } = await scopeToCompany(

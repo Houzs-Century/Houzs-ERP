@@ -17,6 +17,17 @@
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import { sharedRules, houzsPlugin } from '../scripts/eslint/houzs-lint-rules.mjs';
+import { readFileSync } from 'node:fs';
+
+// owner 2026-12-09: 2990's commission screens and maths are byte copies of the
+// POS (scripts/pos2990-vendor.mjs), linted in 2990's repo and never edited here,
+// so the ERP lints only its own stand-ins in src/vendor/pos2990.
+const POS_2990_COPIES = JSON.parse(
+  readFileSync(new URL('./src/vendor/pos2990/manifest.json', import.meta.url), 'utf8'),
+).files
+  .map((f) => f.path)
+  .filter((p) => p.startsWith('frontend/'))
+  .map((p) => p.slice('frontend/'.length));
 
 export default tseslint.config(
   {
@@ -28,6 +39,7 @@ export default tseslint.config(
       'scripts/**',
       'functions/**',
       'public/**',
+      ...POS_2990_COPIES,
     ],
   },
   {

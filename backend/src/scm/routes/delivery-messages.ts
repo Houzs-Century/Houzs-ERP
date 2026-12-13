@@ -39,6 +39,7 @@ import {
 } from '../lib/delivery-message-kinds';
 import { salesLocationRegion } from '../../lib/delivery-sheet-feed';
 import { markSentStatus } from '../lib/delivery-message-status';
+import { findDeliverySiblings, expandWithSiblings } from '../lib/co-delivery-siblings';
 import { parseAssrRowKey, sendAssrArrangement } from '../lib/assr-arrangement-message';
 import {
   isConnectConfigured,
@@ -52,7 +53,9 @@ import {
   type ConnectCompanyProfile,
 } from '../../services/connect';
 import { buildContactSyncEvent, SYNC_SO_SELECT } from '../lib/connect-contact-sync';
-import { chunkIn, inList } from '../lib/paginate-all';
+import { latestDeliveryMessageStatuses, type LatestDeliveryMessage } from '../lib/delivery-message-latest';
+import { getSql, resolveDatabaseUrl } from '../../db/pg';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 export const deliveryMessages = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -72,6 +75,11 @@ function payloadDate(iso: string | null | undefined): string {
 const sendSchema = z.object({
   docNos: z.array(z.string().min(1)).min(1).max(200),
   kind: z.enum(MESSAGE_KINDS).default('delivery'),
+  // Co-delivered siblings the operator chose NOT to include (owner 2026-12-03):
+  // the board showed them default-ticked and they unticked these. A delivery
+  // send folds in same-date siblings as a backstop; a doc listed here is left
+  // out, so the operator's opt-out wins over the backstop.
+  excludeDocNos: z.array(z.string().min(1)).max(200).optional(),
   driverInfo: z.object({
     driverName: z.string().trim().min(1).max(80),
     driverContact: z.string().trim().min(1).max(40),
@@ -111,7 +119,7 @@ export async function sendDeliveryMessageForDocs(
       // message's own template uses (owner 2026-11-02).
       // sales_location + customer_country let the East Malaysia kinds gate on
       // region (sheetRegion) so an EM template never goes to a West / SG order.
-      .select('doc_no, ref, debtor_name, phone, branding, company_id, customer_delivery_date, amended_delivery_date, amend_reason, venue, agent, house_type, disposal_request, delivery_message_status, delivery_address1, delivery_address2, delivery_address3, delivery_address4, address1, address2, address3, address4, postcode, city, customer_state, sales_location, customer_country')
+      .select('doc_no, ref, customer_so_no, debtor_name, phone, branding, company_id, customer_delivery_date, amended_delivery_date, amend_reason, venue, agent, house_type, disposal_request, delivery_message_status, delivery_address1, delivery_address2, delivery_address3, delivery_address4, address1, address2, address3, address4, postcode, city, customer_state, sales_location, customer_country')
       .in('doc_no', docNos),
     c,
   );
@@ -218,7 +226,7 @@ export async function sendDeliveryMessageForDocs(
       // resolves either, so an in-flight conversation opened under the old rule
       // is unaffected.
       ref: String(r.doc_no ?? ''),
-      orderRef: String(r.ref ?? ''),
+      orderRef: salesOrderRefOf(r),
       branding: String(r.branding ?? ''),
       deliveryDate: payloadDate(effectiveSoDelivery(r as SoDeliveryDateRow)),
       balanceSen: balanceByDoc.get(String(r.doc_no)) ?? null,
@@ -393,6 +401,25 @@ deliveryMessages.post('/sync', async (c) => {
   return c.json({ synced: result.synced, failed: result.failed, skipped: result.skipped });
 });
 
+// Co-delivered siblings of the ticked orders, for the Send Now preview: the
+// customer's other orders on the same effective delivery date, not yet sent a
+// delivery opener, that were NOT ticked. The board shows them default-included
+// so the operator can opt out before sending (owner 2026-12-03). Read-only, so
+// it needs no Connect credentials — unlike /send it never posts to Connect.
+const cosiblingsSchema = z.object({
+  docNos: z.array(z.string().min(1)).min(1).max(200),
+});
+deliveryMessages.post('/cosiblings', async (c) => {
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const parsed = cosiblingsSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
+  const docNos = [...new Set(parsed.data.docNos)];
+  const found = await findDeliverySiblings(c, docNos);
+  if (found.readError) return c.json({ error: found.readError.code, reason: found.readError.reason }, 500);
+  return c.json({ siblings: found.siblings });
+});
+
 deliveryMessages.post('/send', async (c) => {
   if (!isConnectConfigured(c.env)) {
     return c.json({
@@ -429,8 +456,25 @@ deliveryMessages.post('/send', async (c) => {
       return c.json({ error: 'load_failed', reason: String((e as Error).message).slice(0, 200) }, 500);
     }
   }
-  const soDocNos = assrKeys.length > 0 ? docNos.filter((k) => !assrKeys.includes(k)) : docNos;
+  let soDocNos = assrKeys.length > 0 ? docNos.filter((k) => !assrKeys.includes(k)) : docNos;
   if (soDocNos.length === 0) return c.json({ ...assrResult, statusNotMoved: [] });
+
+  // Co-delivery safeguard (owner 2026-12-03): fold the customer's OTHER orders
+  // on the same effective delivery date, not yet sent their own opener, into
+  // this follow-up so a co-delivered sibling is never silently left out (the
+  // Chew sofa / bedframe sighting). Only the plain "delivery" opener — amend /
+  // postpone carry per-order reasons the shared template cannot bundle. A
+  // sibling the operator unticked on the board returns in excludeDocNos and is
+  // left out, so their opt-out wins over the backstop.
+  let autoIncluded: Array<{ docNo: string; phone: string }> = [];
+  if (kind === 'delivery') {
+    const found = await findDeliverySiblings(c, soDocNos);
+    if (found.readError) return c.json({ error: found.readError.code, reason: found.readError.reason }, 500);
+    const expanded = expandWithSiblings(soDocNos, found.siblings, parsed.data.excludeDocNos ?? []);
+    soDocNos = expanded.docNos;
+    autoIncluded = expanded.autoIncluded;
+  }
+
   const result = await sendDeliveryMessageForDocs(c, soDocNos, kind, extras);
   if (result.readError) return c.json({ error: result.readError.code, reason: result.readError.reason }, 500);
   const statusNotMoved = movesDeliveryStatus(kind)
@@ -443,6 +487,7 @@ deliveryMessages.post('/send', async (c) => {
     failed: [...assrResult.failed, ...result.failed],
     skipped: [...assrResult.skipped, ...result.skipped],
     statusNotMoved,
+    ...(autoIncluded.length ? { autoIncluded } : {}),
     ...(result.notLogged.length ? { notLogged: result.notLogged } : {}),
   });
 });
@@ -458,23 +503,11 @@ deliveryMessages.post('/statuses', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
   const docNos = [...new Set(parsed.data.docNos)];
 
-  const sb = c.get('supabase');
-  const { data, error, truncated } = await chunkIn<{ doc_no: string; success: boolean; http_code: number | null; created_at: string }>(docNos, (part, from, to) =>
-    sb.from('wa_message_log')
-      .select('doc_no, success, http_code, created_at')
-      .eq('source', 'delivery-planning')
-      .filter('doc_no', 'in', inList(part))
-      .order('created_at', { ascending: false })
-      .order('id')
-      .range(from, to));
-  if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  if (truncated) return c.json({ error: 'load_failed', reason: 'Too many message log rows to read in full.' }, 500);
-
-  const statuses: Record<string, { success: boolean; http_code: number | null; created_at: string }> = {};
-  for (const r of (data ?? []) as Array<{ doc_no: string; success: boolean; http_code: number | null; created_at: string }>) {
-    if (!(r.doc_no in statuses)) {
-      statuses[r.doc_no] = { success: !!r.success, http_code: r.http_code ?? null, created_at: r.created_at };
-    }
+  let statuses: Record<string, LatestDeliveryMessage>;
+  try {
+    statuses = await latestDeliveryMessageStatuses(getSql(resolveDatabaseUrl(c.env)), docNos);
+  } catch (e) {
+    return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
   return c.json({ statuses });
 });
