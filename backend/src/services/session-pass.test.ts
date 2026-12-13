@@ -98,6 +98,8 @@ describe('session-pass — issue and rebuild the authorization envelope', () => 
       can_create_projects: true,
       authz_fingerprint: 'fp-abc-123',
       department_name: 'Sales Department',
+      impersonator: { id: 9, email: 'boss@houzs.com', name: 'Boss' },
+      acting_staff_name: 'Mei',
     };
     const token = 'round-trip-token';
     const pass = await issueSessionPass(full, SECRET, NOW, await sidFor(token));
