@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { useState } from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { fmtDate } from "@2990s/shared";
 import { DeliveryPlanningBoard, type DeliveryPlanningBoardProps } from "./DeliveryPlanningBoard";
 import type { PlanningOrder } from "../lib/delivery-planning-queries";
 import type { GridColumn } from "../../../components/DataGridCompat";
@@ -79,7 +80,7 @@ const cell = (doc: string, col: string) => screen.getByTestId(`row-${doc}`).quer
 describe("Suggested Delivery Date + Reason columns (DP item 6, owner 2026-12-11)", () => {
   test("a pending SO row shows tomorrow and a reason that opens the explanation", () => {
     render(<Harness initialState="PENDING_SCHEDULE" orders={[PENDING, NO_STOCK, MESSAGED]} />);
-    expect(cell("SO-1", "suggested_delivery_date").textContent).toBe(tomorrow.replace(/-/g, "/"));
+    expect(cell("SO-1", "suggested_delivery_date").textContent).toBe(fmtDate(tomorrow));
     fireEvent.click(within(cell("SO-1", "suggested_reason")).getByRole("button", { name: /Expiry passed \d+d ago: earliest day/ }));
     const dialog = screen.getByRole("dialog", { name: "Why this date for SO-1" });
     expect(within(dialog).getByText(/A hint only: nothing is saved/)).toBeTruthy();
