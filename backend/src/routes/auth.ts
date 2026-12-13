@@ -30,6 +30,7 @@ import { consumeBackupCode } from "../services/totp";
 import { acceptTotpCode } from "../services/totpCheck";
 import { checkRateLimit, clearRateLimit, clientIp } from "../middleware/rateLimit";
 import { recordFailedLogin, recordRateLimitedOnce } from "../services/failedLogins";
+import { writeAudit } from "../services/audit";
 import { provisionPersonalMailbox } from "../lib/mail-provision";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -168,6 +169,7 @@ app.post("/login", async (c) => {
   await c.env.DB.prepare(`UPDATE users SET last_login_at = datetime('now') WHERE id = ?`)
     .bind(user.id)
     .run();
+  await auditLogin(c, user.id, email, "password");
   if (user.password_change_required_at) return passwordChangeLoginResponse(c, user.id);
   const token = remember
     ? await createSession(c.env, user.id, undefined, REMEMBER_TTL_SECONDS, REMEMBER_TTL_SECONDS)
@@ -175,6 +177,18 @@ app.post("/login", async (c) => {
   const sessionPass = await mintSessionPass(c.env, token, Date.now());
   return c.json({ token, user_id: user.id, staffId: await lookupStaffId(c.env, user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
+
+async function auditLogin(c: Context<{ Bindings: Env }>, userId: number, email: string | null, how: string): Promise<void> {
+  await writeAudit(c.env, {
+    action: "auth.login",
+    entityType: "user",
+    entityId: userId,
+    actorId: userId,
+    actorEmail: email,
+    summary: `Signed in (${how})`,
+    ip: clientIp(c),
+  });
+}
 
 async function lookupStaffId(env: Env, userId: number): Promise<string | null> {
   try {
@@ -262,6 +276,7 @@ app.post("/totp/login", async (c) => {
   await c.env.DB.prepare(`UPDATE users SET last_login_at = datetime('now') WHERE id = ?`)
     .bind(userId)
     .run();
+  await auditLogin(c, userId, null, fieldDoor ? "field PIN + 2FA" : "password + 2FA");
   if (!fieldDoor && row.password_change_required_at) return passwordChangeLoginResponse(c, userId);
   const token = fieldDoor
     ? await createSession(c.env, userId, SESSION_ORIGIN_FIELD)
@@ -662,6 +677,10 @@ app.post("/reset/:token", async (c) => {
     .run();
   await bustUserSessions(c.env, row.user_id);
   await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(row.user_id).run();
+  await writeAudit(c.env, {
+    action: "user.password_reset", entityType: "user", entityId: row.user_id,
+    actorId: row.user_id, actorEmail: row.email, summary: "Password set from a reset link", ip: clientIp(c),
+  });
   return c.json({ ok: true });
 });
 
@@ -723,6 +742,11 @@ app.post("/me/password", async (c) => {
   )
     .bind(next, auth.user.id)
     .run();
+  await writeAudit(c.env, {
+    action: "user.password_change", entityType: "user", entityId: auth.user.id,
+    actorId: auth.user.id, actorEmail: auth.user.email, summary: "Changed own password", ip: clientIp(c),
+    impersonatorId: auth.user.impersonator?.id ?? null, impersonatorEmail: auth.user.impersonator?.email ?? null,
+  });
   if (auth.user.session_origin === SESSION_ORIGIN_PASSWORD_CHANGE) {
     await bustUserSessions(c.env, auth.user.id);
     await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`)

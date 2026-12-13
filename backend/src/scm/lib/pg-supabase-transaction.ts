@@ -1,6 +1,7 @@
 import {
   soEditLeaseRefusal, soEditLeaseTakeoverAllowed, type SoEditLeaseRefusal,
 } from './so-edit-lease';
+import { inheritAuditSession } from '../../services/audit-session';
 import type { Sql } from 'postgres';
 import { parsePgrestInList } from './pgrest-in-list';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
@@ -547,7 +548,9 @@ export async function runScmPgCommand(
           throw new CommandRollback(c.json(soEditLeaseRefusal(lease.lease), 409));
         }
       }
-      const response = await command(pgTransactionSupabase(tx as unknown as Sql));
+      const txSb = pgTransactionSupabase(tx as unknown as Sql);
+      inheritAuditSession(c.get?.('supabase'), txSb);
+      const response = await command(txSb);
       await settleScmStatements(tx as unknown as Sql);
       if (!response.ok) throw new CommandRollback(response);
       return response;

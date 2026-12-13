@@ -38,6 +38,7 @@ export async function markDoDeliveredAsOffice(
       ['houzsUser', p.houzsUser],
       ['scmWriteBypassed', false],
       ['companyId', p.companyId],
+      ['auditSource', 'delivery-problem'],
     ]);
     let captured: { body: any; status: number } | null = null;
     const synthetic = {

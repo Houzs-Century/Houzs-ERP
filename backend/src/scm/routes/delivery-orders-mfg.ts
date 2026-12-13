@@ -119,6 +119,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
 import { advanceSoGeneration } from '../lib/so-generation';
 import { recordEntityAudit, diffFields, compactChanges, fieldChange } from '../lib/entity-audit';
+import { withDoStatusAudit } from '../lib/do-status-audit';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
 import { resolveWorkedOutSources } from '../lib/do-line-worked-out-sources';
 import { resolveDoSourceChains } from '../lib/do-line-source';
@@ -3403,7 +3404,9 @@ const CANCEL_RETRY_AFTER_MS = 60_000;
 export const cancelReversalRetryDue = (updatedAt: string | null | undefined, nowMs: number): boolean =>
   Boolean(updatedAt) && nowMs - Date.parse(String(updatedAt)) >= CANCEL_RETRY_AFTER_MS;
 
-export const patchDeliveryOrderStatusHandler = async (c: any) => {
+export const patchDeliveryOrderStatusHandler = async (c: any) => withDoStatusAudit(c, () => patchDeliveryOrderStatusCore(c));
+
+const patchDeliveryOrderStatusCore = async (c: any) => {
   const sb = c.get('supabase'); const id = c.req.param('id'); const user = c.get('user');
   let body: {
     status?: string; signatureData?: string; podKey?: string; podKeys?: unknown;
