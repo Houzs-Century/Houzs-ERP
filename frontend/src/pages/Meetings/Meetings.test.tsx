@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { api } = vi.hoisted(() => ({
-  api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), postForm: vi.fn(), fetchBlobUrl: vi.fn(), baseUrl: "" },
+  api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), postForm: vi.fn(), fetchBlobUrl: vi.fn(), downloadFile: vi.fn(), baseUrl: "" },
 }));
 vi.mock("../../api/client", () => ({ api }));
 

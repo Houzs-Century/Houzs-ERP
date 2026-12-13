@@ -10,7 +10,7 @@ import { useScheduleDelivery } from '../../../vendor/scm/lib/delivery-planning-q
 import { useMoveStop, useRecordMove } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { useEscapeLayer } from '../../../lib/escapeStack';
-import { fmtMinutes, type DocRowVM, type LorryRunVM } from './vm';
+import { fmtMinutes, type FleetDocRow, type LorryRun } from './board-data';
 import { moveOptions, sourceRecord, type MoveOption } from './replan';
 
 type Ctx = Parameters<typeof moveOptions>[3];
@@ -25,7 +25,7 @@ export function threePlLorries(lorries: readonly LorryRow[]): LorryRow[] {
 /** Re-plan one late stop of a run: a shorter order for the same lorry, another own lorry with room, or a 3PL lorry.
  *  Every figure is the free straight-line estimate the live ETA uses; nothing here calls a map. */
 export function ReplanModal({ run, atRisk, etaByRef, runs, ctx, lorries, date, hasShorter, onShorter, onClose, onApplied }: {
-  run: LorryRunVM; atRisk: DocRowVM[]; etaByRef: ReadonlyMap<string, StopEta>; runs: readonly LorryRunVM[]; ctx: Ctx;
+  run: LorryRun; atRisk: FleetDocRow[]; etaByRef: ReadonlyMap<string, StopEta>; runs: readonly LorryRun[]; ctx: Ctx;
   lorries: readonly LorryRow[]; date: string; hasShorter: boolean; onShorter: () => void; onClose: () => void; onApplied: () => void;
 }) {
   const [ref, setRef] = useState(atRisk.at(0)?.soDocNo ?? '');

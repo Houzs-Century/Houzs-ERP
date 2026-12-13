@@ -2,20 +2,20 @@ import { describe, expect, test } from 'vitest';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 import type { PlanStop } from '../../../vendor/scm/lib/route-suggest';
 import { atRiskDocs, bestInsertion, moveOptions, serverPosition, sourceRecord } from './replan';
-import type { DocRowVM, LorryRunVM } from './vm';
+import type { FleetDocRow, LorryRun } from './board-data';
 
 const home = { lat: 3.0, lng: 101.5 };
 const stop = (ref: string, lng: number, timeRange = '9am-6pm'): PlanStop => ({ ref, lat: 3.0, lng, timeRange, stopNo: null, movable: true });
 
-const doc = (soDocNo: string, over: Partial<DocRowVM> = {}): DocRowVM => ({
+const doc = (soDocNo: string, over: Partial<FleetDocRow> = {}): FleetDocRow => ({
   key: `so:${soDocNo}`, order: { row_type: 'so', time_range: '9am-6pm' } as unknown as PlanningOrder,
   rowType: 'so', soDocNo, customer: soDocNo, amountSen: 500_000, stopNo: 1, status: 'scheduled', latestLiveDoId: `do-${soDocNo}`,
   ...over,
-} as DocRowVM);
-const run = (id: string, plate: string, docs: DocRowVM[], over: Partial<LorryRunVM> = {}): LorryRunVM => ({
-  trip: { id, status: 'PLANNED', planned_depart_at: null, stops: docs.map((d) => ({ stop_no: d.stopNo })) } as unknown as LorryRunVM['trip'],
+} as FleetDocRow);
+const run = (id: string, plate: string, docs: FleetDocRow[], over: Partial<LorryRun> = {}): LorryRun => ({
+  trip: { id, status: 'PLANNED', planned_depart_at: null, stops: docs.map((d) => ({ stop_no: d.stopNo })) } as unknown as LorryRun['trip'],
   lorryId: `l-${id}`, isInternal: true, plate, docs, ...over,
-} as LorryRunVM);
+} as LorryRun);
 
 describe('bestInsertion', () => {
   test('puts the stop where the run passes it, not at the end', () => {
@@ -56,7 +56,7 @@ describe('moveOptions', () => {
 
   test('leaves out the source run, 3PL runs, closed runs and runs with a stop the map cannot place', () => {
     const tpl = run('t-3pl', '3PL 1', [], { isInternal: false });
-    const closed = run('t-done', 'DONE 1', [], { trip: { id: 't-done', status: 'COMPLETED', planned_depart_at: null, stops: [] } as unknown as LorryRunVM['trip'] });
+    const closed = run('t-done', 'DONE 1', [], { trip: { id: 't-done', status: 'COMPLETED', planned_depart_at: null, stops: [] } as unknown as LorryRun['trip'] });
     const lost = run('t-lost', 'LOST 1', [doc('NOWHERE')]);
     expect(moveOptions(source, doc('X'), [source, tpl, closed, lost], ctx())).toEqual([]);
   });

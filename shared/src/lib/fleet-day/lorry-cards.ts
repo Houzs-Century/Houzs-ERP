@@ -11,7 +11,7 @@ import {
 /** The board day plus Malaysia's date and clock, as the Last Mile page reads it. */
 export type DayClock = { day: string; today: string; nowMinutes: number };
 
-export type DocRowVM = {
+export type FleetDocRow = {
   key: string;
   order: PlanningOrder;
   rowType: PlanningOrder['row_type'];
@@ -44,7 +44,7 @@ export type DocRowVM = {
   podPhotoCount: number | null;
 };
 
-export type LorryRunVM = {
+export type LorryRun = {
   trip: FleetDayTrip | null;
   lorryId: string | null;
   isInternal: boolean;
@@ -58,7 +58,7 @@ export type LorryRunVM = {
   helpers: string[];
   status: RunStatus;
   rollup: RunRollup;
-  docs: DocRowVM[];
+  docs: FleetDocRow[];
 };
 
 /** A lorry master row — the subset buildLorryCards needs to pin in-house
@@ -83,7 +83,7 @@ export function latestLiveDoId(o: Pick<PlanningOrder, 'delivery_orders'>): strin
 }
 
 /** One board row -> a doc row, given its already-computed stop status + the clock. */
-export function docRowVM(o: PlanningOrder, status: StopStatus, clock: DayClock, progress: JobProgress | null): DocRowVM {
+export function toFleetDocRow(o: PlanningOrder, status: StopStatus, clock: DayClock, progress: JobProgress | null): FleetDocRow {
   const slotEnd = windowEndMinutes(o.time_range);
   const live = o.delivery_orders.filter((d) => {
     const s = d.status.toUpperCase();
@@ -133,15 +133,15 @@ export function docRowVM(o: PlanningOrder, status: StopStatus, clock: DayClock, 
 
 const NO_TRIP_COLOR = '#b4b9ad';
 
-function makeRunVM(args: {
+function makeLorryRun(args: {
   plate: string;
   lorryId: string | null;
   isInternal: boolean;
   trip: FleetDayTrip | null;
-  docs: readonly DocRowVM[];
+  docs: readonly FleetDocRow[];
   color: string;
   driversById: ReadonlyMap<string, FleetDayDriver>;
-}): LorryRunVM {
+}): LorryRun {
   const { plate, lorryId, isInternal, trip, color, driversById } = args;
   // Drops ordered by DELIVERY TIME, earliest first (owner 2026-11-02, every lorry):
   // the slot-start minutes, then the run sequence (trip_stop_no), then the SO no.
@@ -190,17 +190,17 @@ function makeRunVM(args: {
  *  stamped trip_id points at it. `colorOf` resolves each trip's route colour. */
 export function buildRuns(
   trips: readonly FleetDayTrip[],
-  dayDocs: readonly DocRowVM[],
+  dayDocs: readonly FleetDocRow[],
   driversById: ReadonlyMap<string, FleetDayDriver>,
   colorOf: (tripId: string) => string,
-): LorryRunVM[] {
-  const docsByTrip = new Map<string, DocRowVM[]>();
+): LorryRun[] {
+  const docsByTrip = new Map<string, FleetDocRow[]>();
   for (const d of dayDocs) {
     const tid = d.order.trip_id;
     if (!tid) continue;
     (docsByTrip.get(tid) ?? docsByTrip.set(tid, []).get(tid)!).push(d);
   }
-  return trips.map((t) => makeRunVM({
+  return trips.map((t) => makeLorryRun({
     plate: t.lorry?.plate ?? '—',
     lorryId: t.lorry?.id ?? null,
     isInternal: false,
@@ -219,16 +219,16 @@ export function buildRuns(
  *  plate. No lorry has more than one trip a day, so one card per lorry holds. */
 export function buildLorryCards(
   trips: readonly FleetDayTrip[],
-  dayDocs: readonly DocRowVM[],
+  dayDocs: readonly FleetDocRow[],
   lorries: readonly LorryMaster[],
   driversById: ReadonlyMap<string, FleetDayDriver>,
   colorOf: (tripId: string) => string,
-): LorryRunVM[] {
+): LorryRun[] {
   const masterByPlate = new Map(lorries.map((l) => [platekey(l.plate), l]));
   const tripByPlate = new Map<string, FleetDayTrip>();
   for (const t of trips) if (t.lorry?.plate) tripByPlate.set(platekey(t.lorry.plate), t);
 
-  const docsByKey = new Map<string, DocRowVM[]>();
+  const docsByKey = new Map<string, FleetDocRow[]>();
   for (const d of dayDocs) {
     const viaTrip = d.order.trip_id ? trips.find((t) => t.id === d.order.trip_id) : undefined;
     const key = platekey(viaTrip?.lorry?.plate ?? d.order.crew?.lorry_plate);
@@ -247,7 +247,7 @@ export function buildLorryCards(
     const docs = docsByKey.get(key) ?? [];
     const plate = trip?.lorry?.plate ?? master?.plate
       ?? docs.find((d) => d.order.crew?.lorry_plate)?.order.crew?.lorry_plate ?? key;
-    return makeRunVM({
+    return makeLorryRun({
       plate,
       lorryId: trip?.lorry?.id ?? master?.id ?? null,
       isInternal: master?.is_internal === true,

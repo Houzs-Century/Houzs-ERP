@@ -3,13 +3,14 @@ import { cn } from '../../../lib/utils';
 import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import { RUN_STATUS_LABEL, progressPct, departureDeltaMin, isDepartLate } from '../../../vendor/scm/lib/fleet-day-cards';
 import type { StopEta } from '../../../vendor/scm/lib/live-eta';
-import { clockMY, actualDepartOf, stopTimes, type LorryRunVM, type DocRowVM } from './vm';
+import type { GpsArrival } from '../../../vendor/scm/lib/arrival-hint';
+import { clockMY, actualDepartOf, stopTimes, type LorryRun, type FleetDocRow } from './board-data';
 import {
   FAMILY_STYLE, stopTagOf, stopTitleOf, stopRefLineOf, stopAddressOf, slotPillOf, statusPillOf, circleLookOf,
   stopMetaExtras, type CircleLook, type RowState, type StopLocation,
 } from './stop-row';
 
-function RunStatusPill({ run }: { run: LorryRunVM }) {
+function RunStatusPill({ run }: { run: LorryRun }) {
   const cls =
     run.status === 'COMPLETED' ? 'bg-synced-bg text-synced'
       : run.status === 'ON_THE_WAY' ? 'bg-[#e7eef9] text-[#1f4a8a]'
@@ -67,9 +68,9 @@ function StopTag({ label, bg, fg }: { label: string; bg: string; fg: string }) {
   );
 }
 
-function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDepartAt, liveEta, clock, onOpen }: {
-  d: DocRowVM; no: number | null; selected: boolean; hasRemark: boolean; leg: string | null;
-  location: StopLocation; siteMin: number | null; plannedDepartAt: string | null; liveEta: StopEta | null;
+function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDepartAt, liveEta, gpsArrival, clock, onOpen }: {
+  d: FleetDocRow; no: number | null; selected: boolean; hasRemark: boolean; leg: string | null;
+  location: StopLocation; siteMin: number | null; plannedDepartAt: string | null; liveEta: StopEta | null; gpsArrival: GpsArrival | null;
   clock: { now: Date; day: string; today: string }; onOpen: () => void;
 }) {
   const tag = stopTagOf(d.order);
@@ -82,7 +83,7 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
   const slot = slotPillOf(d.slotLabel);
   const meta = [
     ...(leg ? [{ text: `Google ${leg}`, tone: 'muted' as const }] : []),
-    ...stopMetaExtras(d, { ...clock, plannedDepartAt, siteMin, location, liveEta }),
+    ...stopMetaExtras(d, { ...clock, plannedDepartAt, siteMin, location, liveEta, gpsArrival }),
   ];
   return (
     <button
@@ -127,21 +128,22 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
 /** One lorry run as a card. `run` carries the full rollup (header); `visibleDocs`
  *  are the filter-row-narrowed drops the list shows, always in run order. */
 export function LorryCard({
-  run, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, etaByRef, mapNoByRef,
+  run, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, etaByRef, gpsArrivalByRef, mapNoByRef,
   approxRefs, unlocatedRefs, clock, hideDone, onToggleHideDone,
   onFocus, onOpenDoc, onCrew, onRunSheet, onQr, shorterKm, onSuggest, atRiskCount, onReplan,
 }: {
-  run: LorryRunVM;
+  run: LorryRun;
   road: string | null;
   legByRef: ReadonlyMap<string, string>;
   etaByRef: ReadonlyMap<string, StopEta>;
+  gpsArrivalByRef: ReadonlyMap<string, GpsArrival>;
   mapNoByRef: ReadonlyMap<string, number>;
   approxRefs: ReadonlySet<string>;
   unlocatedRefs: ReadonlySet<string>;
   clock: { now: Date; day: string; today: string };
   hideDone: boolean;
   onToggleHideDone: () => void;
-  visibleDocs: DocRowVM[];
+  visibleDocs: FleetDocRow[];
   filtersActive: boolean;
   searchActive: boolean;
   actionable: boolean;
@@ -149,7 +151,7 @@ export function LorryCard({
   selectedKey: string | null;
   remarkKeys: Set<string>;
   onFocus: () => void;
-  onOpenDoc: (d: DocRowVM) => void;
+  onOpenDoc: (d: FleetDocRow) => void;
   onCrew: () => void;
   onRunSheet: () => void;
   onQr: () => void;
@@ -240,6 +242,7 @@ export function LorryCard({
           siteMin={times.get(d.key)?.siteMin ?? null}
           plannedDepartAt={plannedAt}
           liveEta={etaByRef.get(d.soDocNo) ?? null}
+          gpsArrival={gpsArrivalByRef.get(d.soDocNo) ?? null}
           clock={clock}
           onOpen={() => onOpenDoc(d)}
         />

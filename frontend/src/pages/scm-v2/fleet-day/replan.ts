@@ -3,13 +3,13 @@ import type { StopEta } from '../../../vendor/scm/lib/live-eta';
 import { mytClock } from '../../../vendor/scm/lib/delivery-stop-status';
 import { DEFAULT_DEPART_MIN, planFrom, type PlanStop, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
 import type { VehiclePosition } from '../../../vendor/scm/lib/vehicle-positions';
-import { platekey, type DocRowVM, type LorryRunVM } from './vm';
+import { platekey, type FleetDocRow, type LorryRun } from './board-data';
 
 const DEFAULT_MAX_REVENUE_SEN = 3_000_000;
 const FRESH_FIX_MS = 15 * 60_000;
 
 /** The open SO stops of a run that are late by the live ETA: the stops a Re-plan can move. PURE. */
-export function atRiskDocs(run: LorryRunVM, etaByRef: ReadonlyMap<string, StopEta>): DocRowVM[] {
+export function atRiskDocs(run: LorryRun, etaByRef: ReadonlyMap<string, StopEta>): FleetDocRow[] {
   return run.docs.filter((d) => d.rowType === 'so' && d.status !== 'done' && !!d.latestLiveDoId && (etaByRef.get(d.soDocNo)?.lateMin ?? 0) > 0);
 }
 
@@ -17,7 +17,7 @@ export type LorryCapacity = { max_revenue_sen?: number | null; capacity_layer?: 
 
 /** Another own lorry the stop could ride: the best place in its remaining run and what that costs. */
 export type MoveOption = {
-  run: LorryRunVM;
+  run: LorryRun;
   positionAmongAllTripStops: number;
   etaMin: number | null;
   onTime: boolean;
@@ -36,7 +36,7 @@ type Ctx = {
   now: Date;
 };
 
-const planStop = (d: DocRowVM, p: MapLatLng): PlanStop =>
+const planStop = (d: FleetDocRow, p: MapLatLng): PlanStop =>
   ({ ref: d.soDocNo, lat: p.lat, lng: p.lng, timeRange: d.order.time_range ?? null, stopNo: d.stopNo, movable: true });
 
 /** Where the moved stop does least harm in a run's remaining stops: the moved stop on time first, then fewest stops
@@ -60,7 +60,7 @@ export function serverPosition(tripStopNos: readonly number[], beforeStopNo: num
 
 /** Each other own lorry run of the day that is still open, with the best place for the stop, best first.
  *  A run with an open stop the map could not place is left out: its times would skip that stop. PURE. */
-export function moveOptions(source: LorryRunVM, doc: DocRowVM, runs: readonly LorryRunVM[], ctx: Ctx): MoveOption[] {
+export function moveOptions(source: LorryRun, doc: FleetDocRow, runs: readonly LorryRun[], ctx: Ctx): MoveOption[] {
   const p = ctx.pointByRef.get(doc.soDocNo);
   if (!p) return [];
   const moved = planStop(doc, p);
@@ -97,7 +97,7 @@ export function moveOptions(source: LorryRunVM, doc: DocRowVM, runs: readonly Lo
 
 /** What the source run looks like without the moved stop, for the MOVED record: open order before and after, km and
  *  late stops of both (same straight-line model as Shorter route). PURE. */
-export function sourceRecord(source: LorryRunVM, doc: DocRowVM, ctx: Pick<Ctx, 'pointByRef' | 'homeOf' | 'vehicles' | 'now'>) {
+export function sourceRecord(source: LorryRun, doc: FleetDocRow, ctx: Pick<Ctx, 'pointByRef' | 'homeOf' | 'vehicles' | 'now'>) {
   const trip = source.trip;
   const open = source.docs.filter((d) => d.status !== 'done' && d.rowType === 'so');
   const home = ctx.homeOf(platekey(source.plate));
