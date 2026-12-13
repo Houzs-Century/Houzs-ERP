@@ -38,7 +38,7 @@ import {
 import { regionTabsFrom } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { useDrivers } from '../../vendor/scm/lib/drivers-queries';
 import { useHelpers } from '../../vendor/scm/lib/helpers-queries';
-import { useLorries } from '../../vendor/scm/lib/lorries-queries';
+import { useLorries, useLorryPositions } from '../../vendor/scm/lib/lorries-queries';
 import { useDriverLeave } from '../../vendor/scm/lib/delivery-zones-queries';
 import { useStaffLookup } from '../../hooks/useStaffLookup';
 import { useJobProgressMap } from '../../vendor/scm/lib/job-progress-queries';
@@ -47,6 +47,7 @@ import { useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
 import { drivenPath, useLorryRoadTrackOnce } from '../../vendor/scm/lib/lorry-road-track';
 import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-map-model';
 import { avgSiteMin, liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
+import { gpsArrivalByRef, type GpsArrival } from '../../vendor/scm/lib/arrival-hint';
 import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
 import {
@@ -288,6 +289,11 @@ export function FleetDay() {
     const siteMin = avgSiteMin(runs.flatMap((r) => [...stopTimes(r.docs).values()].map((t) => t.siteMin)));
     return liveEtaByRef(lorryRoutes.routes, liveVehicles, statusByRef, windows, legS, siteMin, new Date());
   }, [isLive, roadDay.data, dayDocs, runs, lorryRoutes.routes, liveVehicles, statusByRef]);
+  const trackers = useLorryPositions(isLive);
+  const gpsArrivals = useMemo(
+    () => (isLive ? gpsArrivalByRef(lorryRoutes.routes, trackers.data ?? [], new Map(dayDocs.map((d) => [d.soDocNo, d] as const))) : new Map<string, GpsArrival>()),
+    [isLive, lorryRoutes.routes, trackers.data, dayDocs],
+  );
   const arrivalByRef = useMemo(
     () => stopArrivals(etaByRef, runs.flatMap((r) => r.docs), new Map(dayDocs.map((d) => [d.soDocNo, d.order.time_range ?? null]))),
     [etaByRef, runs, dayDocs],
@@ -363,6 +369,7 @@ export function FleetDay() {
       road={roadLabelOf(r.plate)}
       legByRef={legByRef}
       etaByRef={etaByRef}
+      gpsArrivalByRef={gpsArrivals}
       mapNoByRef={mapNoByRef}
       approxRefs={rowApproxRefs}
       unlocatedRefs={unlocatedRefs}
@@ -557,6 +564,7 @@ export function FleetDay() {
         doc={selected}
         run={selectedRun}
         runs={runs}
+        gpsArrival={selected ? gpsArrivals.get(selected.soDocNo) ?? null : null}
         salespersonName={selected ? staff.nameOf(selected.agent, selected.salespersonId) : '—'}
         onClose={() => setSelected(null)}
       />

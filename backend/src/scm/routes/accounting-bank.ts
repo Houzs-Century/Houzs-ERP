@@ -386,7 +386,10 @@ export const bankUpload = guard(async (c) => {
       };
     }),
   );
-  if (linesErr) return c.json({ error: 'save_failed', reason: linesErr.message }, 500);
+  if (linesErr) {
+    await sb.from('acc_bank_statements').delete().eq('id', statementId).eq('company_id', co.companyId);
+    return c.json({ error: 'save_failed', reason: linesErr.message }, 500);
+  }
 
   /* THE OBVIOUS ONES, before the operator sees the list (docs/bugs/0814). */
   const obvious = decisions.length === 0

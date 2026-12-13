@@ -224,6 +224,22 @@ describe('uploading a statement', () => {
     expect((await again.json() as any).error).toBe('already_uploaded');
   });
 
+  /* Rnd 2026-12-11 #4: the header was kept when its lines failed, so the retry was refused as already uploaded. */
+  test('a failed line write keeps nothing, so the same file can be uploaded again', async () => {
+    const { app, sb } = harness();
+    const realFrom = sb.from;
+    let failLines = true;
+    sb.from = (table: string) => {
+      const q = realFrom(table);
+      if (table !== 'acc_bank_statement_lines' || !failLines) return q;
+      return { ...q, insert: () => { failLines = false; return Promise.resolve({ data: null, error: { message: 'connection reset' } }); } };
+    };
+    expect((await upload(app)).status).toBe(500);
+    const list = await (await app.request('/bank/statements')).json() as any;
+    expect(list.statements).toHaveLength(0);
+    expect((await upload(app)).status).toBe(200);
+  });
+
   test('refuses a file it cannot read, naming the heading it wanted', async () => {
     const { app } = harness();
     /* Carries the right account number, so the account guard passes and it is

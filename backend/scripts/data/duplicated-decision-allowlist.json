@@ -447,8 +447,8 @@
     },
     {
       "check": "D1",
-      "key": "APPLICATION/PDF,IMAGE/GIF,IMAGE/JPEG,IMAGE/PNG,IMAGE/WEBP|backend/src/routes/announcements.ts backend/src/routes/mail-center.ts frontend/src/pages/MailCenter/mail-attach-preview.ts",
-      "why": "THE INLINE-SAFE PREVIEW LIST: types that may open in a browser tab without running script (no SVG/HTML). 3 homes: INLINE_SAFE on the two attachment streams, and PREVIEWABLE_CONTENT_TYPES in the Mail Center picker, which previews a file in the browser BEFORE it is uploaded, so it cannot import the server list. Divergence costs a missing preview link, never money or stock."
+      "key": "APPLICATION/PDF,IMAGE/GIF,IMAGE/JPEG,IMAGE/PNG,IMAGE/WEBP|backend/src/routes/announcements.ts backend/src/routes/mail-center.ts backend/src/routes/meetings.ts frontend/src/pages/MailCenter/mail-attach-preview.ts",
+      "why": "THE INLINE-SAFE PREVIEW LIST: types that may open in a browser tab without running script (no SVG/HTML). 4 homes: INLINE_SAFE on the two attachment streams, PREVIEW_TYPES on the meeting-file pass-through (routes/meetings.ts, R&D 2026-11-27 #3), and PREVIEWABLE_CONTENT_TYPES in the Mail Center picker, which previews a file in the browser BEFORE it is uploaded, so it cannot import the server list. Divergence costs a missing preview link, never money or stock."
     },
     {
       "check": "D1",
@@ -1427,7 +1427,7 @@
     },
     {
       "check": "D1",
-      "key": "COMMISSION_MONTH,CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,DAILY_BANK_RECEIPT,DAILY_BANK_SKIP,DAILY_BANK_START,DELIVERY_ORDER,GL_ACCOUNT,GRN,INVENTORY_ADJUSTMENT,LORRY_OFF_ROAD,OPENING_BALANCE,PAYMENT_REQUEST,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT_REQUEST,PURCHASE_INVOICE,PURCHASE_ORDER,PURCHASE_RETURN,SALES_INVOICE,STOCK_TAKE,STOCK_TRANSFER|backend/src/scm/lib/entity-audit.ts frontend/src/vendor/scm/lib/entity-audit-queries.ts",
+      "key": "COMMISSION_MONTH,CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,DAILY_BANK_RECEIPT,DAILY_BANK_SKIP,DAILY_BANK_START,DEBTOR_RECEIPT,DELIVERY_ORDER,GL_ACCOUNT,GRN,INVENTORY_ADJUSTMENT,LORRY_OFF_ROAD,OPENING_BALANCE,PAYMENT_REQUEST,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT_REQUEST,PURCHASE_INVOICE,PURCHASE_ORDER,PURCHASE_RETURN,RECEIPT,SALES_INVOICE,STOCK_TAKE,STOCK_TRANSFER|backend/src/scm/lib/entity-audit.ts frontend/src/vendor/scm/lib/entity-audit-queries.ts",
       "why": "PINNED BY A TEST, which is this checker's own prescribed remedy for a pair that must stay two. The list cannot be imported across the app boundary (the frontend does not build backend sources), so frontend/src/vendor/scm/lib/entity-audit-queries.test.ts READS backend/src/scm/lib/entity-audit.ts and asserts the two are equal, with a second assertion that the read found more than five names so a dead matcher cannot report a pass. Recorded rather than collapsed because this pair already cost four documents their change log while the comment said 'must stay in step' and nothing made it - docs/bugs/0847-four-documents-kept-a-change-log-nobody-could-read.md."
     },
     {
@@ -1567,7 +1567,7 @@
     },
     {
       "check": "D1",
-      "key": "ADDRESS,AMENDED_DELIVERY_DATE,AMEND_DATE_FROM_CUSTOMER,AMEND_REASON,AMEND_REASON_FROM_CUSTOMER,ARRIVAL_AT,ARRIVES_EM_WAREHOUSE_DATE,BALANCE_SEN,BRANDING,BS_DELIVERY_DATE,BS_REMARKS,COMPANY_CODE,CONSIGNMENT_NO,CTN,CUSTOMER_DELIVERY_DATE,DEBTOR_NAME,DELIVERED_AT,DELIVERY_MESSAGE_STATUS,DELIVERY_SUBSTATUS,DEPARTURE_AT,DISPOSAL_REQUEST,DO,DO_DATE,DP_REMARK,DRIVER,DRIVER_2,DRIVER_CONTACT,DRIVER_IC,EM_DELIVERY_STATUS,ESB_REMARKS,ETA_ARRIVING_PORT,ETD_PORT_KLANG,HELPER_1,HELPER_2,HOUSE_TYPE,LORRY,PHONE,POD,POSTCODE,PO_NOS,PROCESSING_DATE,REGION,REPLACEMENT_DISPOSAL,ROW_TYPE,SALESPERSON,SO_DATE,SO_DOC_NO,SO_REF,STOCK_REMARK,TIME_CONFIRMED,TIME_RANGE,TOTAL_AMOUNT,TRIP_NO,VENUE,VESSEL_VOYAGE,WAREHOUSE,WA_MESSAGE|frontend/src/vendor/scm/components/DeliveryPlanningBoard.tsx frontend/src/vendor/scm/lib/deliveryPlanningLayouts.ts",
+      "key": "ADDRESS,AMENDED_DELIVERY_DATE,AMEND_DATE_FROM_CUSTOMER,AMEND_REASON,AMEND_REASON_FROM_CUSTOMER,ARRIVAL_AT,ARRIVES_EM_WAREHOUSE_DATE,BALANCE_SEN,BRANDING,BS_DELIVERY_DATE,BS_REMARKS,COMPANY_CODE,CONSIGNMENT_NO,CTN,CUSTOMER_DELIVERY_DATE,DEBTOR_NAME,DELIVERED_AT,DELIVERY_MESSAGE_STATUS,DELIVERY_SUBSTATUS,DEPARTURE_AT,DISPOSAL_REQUEST,DO,DO_DATE,DP_REMARK,DRIVER,DRIVER_2,DRIVER_CONTACT,DRIVER_IC,EM_DELIVERY_STATUS,ESB_REMARKS,ETA_ARRIVING_PORT,ETD_PORT_KLANG,HELPER_1,HELPER_2,HOUSE_TYPE,LORRY,PHONE,POD,POSTCODE,PO_NOS,PROCESSING_DATE,REGION,REPLACEMENT_DISPOSAL,ROW_TYPE,SALESPERSON,SO_DATE,SO_DOC_NO,SO_REF,STOCK_REMARK,SUGGESTED_DELIVERY_DATE,SUGGESTED_REASON,TIME_CONFIRMED,TIME_RANGE,TOTAL_AMOUNT,TRIP_NO,VENUE,VESSEL_VOYAGE,WAREHOUSE,WA_MESSAGE|frontend/src/vendor/scm/components/DeliveryPlanningBoard.tsx frontend/src/vendor/scm/lib/deliveryPlanningLayouts.ts",
       "why": "DP_DEFAULT_ORDER (the board's pristine column order) and the layout presets (BASE_ORDER + EM_ORDER in deliveryPlanningLayouts.ts) list the SAME Delivery Planning column set in different orders on purpose; deliveryPlanningLayouts.test.ts asserts the presets cover exactly the board's columns, so the two cannot drift."
     },
     {

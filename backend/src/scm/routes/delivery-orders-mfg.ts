@@ -119,6 +119,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
 import { advanceSoGeneration } from '../lib/so-generation';
 import { recordEntityAudit, diffFields, compactChanges, fieldChange } from '../lib/entity-audit';
+import { withDoStatusAudit } from '../lib/do-status-audit';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
 import { resolveWorkedOutSources } from '../lib/do-line-worked-out-sources';
 import { resolveDoSourceChains } from '../lib/do-line-source';
@@ -953,20 +954,26 @@ export async function stockOutDoLinesFromRacks(
     const rackIds = rackRows.map((r) => r.id);
     const rackById = new Map(rackRows.map((r) => [r.id, r]));
 
-    const { data: placements } = await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items')
-      .select('id, rack_id, qty, variant_key, stocked_in_date')
-      .in('rack_id', rackIds).eq('item_code', itemCode), companyId)
-      .order('stocked_in_date', { ascending: true });
     /* Same variant first, then rows with no recorded variant; never another variant (review of #6222). */
     const variantKey = computeVariantKey((it.item_group as string | null) ?? null, (it.variants as VariantAttrs | null) ?? null);
     const outByRack = new Map<string, number>();
-    for (const { row: p, take } of pickRackPlacements((placements ?? []) as RackPlacementRow[], variantKey, qty)) {
-      if (take >= p.qty) {
-        await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').delete().eq('id', p.id), companyId);
-      } else {
-        await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').update({ qty: p.qty - take }).eq('id', p.id), companyId);
+    let left = qty;
+    /* shortcut: a write lands only if the row still holds the qty read, re-read at most 3 times when another DO took first; move to an atomic RPC if a line still comes up short. */
+    for (let attempt = 0; attempt < 3 && left > 0; attempt++) {
+      const { data: placements } = await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items')
+        .select('id, rack_id, qty, variant_key, stocked_in_date')
+        .in('rack_id', rackIds).eq('item_code', itemCode), companyId)
+        .order('stocked_in_date', { ascending: true });
+      const picks = pickRackPlacements((placements ?? []) as RackPlacementRow[], variantKey, left);
+      if (picks.length === 0) break;
+      for (const { row: p, take } of picks) {
+        const { data: hit } = take >= p.qty
+          ? await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').delete().eq('id', p.id).eq('qty', p.qty).select('id'), companyId)
+          : await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').update({ qty: p.qty - take }).eq('id', p.id).eq('qty', p.qty).select('id'), companyId);
+        if (!hit?.length) break;
+        outByRack.set(p.rack_id, (outByRack.get(p.rack_id) ?? 0) + take);
+        left -= take;
       }
-      outByRack.set(p.rack_id, (outByRack.get(p.rack_id) ?? 0) + take);
     }
 
     if (outByRack.size === 0) {
@@ -3403,7 +3410,9 @@ const CANCEL_RETRY_AFTER_MS = 60_000;
 export const cancelReversalRetryDue = (updatedAt: string | null | undefined, nowMs: number): boolean =>
   Boolean(updatedAt) && nowMs - Date.parse(String(updatedAt)) >= CANCEL_RETRY_AFTER_MS;
 
-export const patchDeliveryOrderStatusHandler = async (c: any) => {
+export const patchDeliveryOrderStatusHandler = async (c: any) => withDoStatusAudit(c, () => patchDeliveryOrderStatusCore(c));
+
+const patchDeliveryOrderStatusCore = async (c: any) => {
   const sb = c.get('supabase'); const id = c.req.param('id'); const user = c.get('user');
   let body: {
     status?: string; signatureData?: string; podKey?: string; podKeys?: unknown;

@@ -88,17 +88,20 @@ export async function getUserPhasesOnProject(
        FROM projects WHERE id = ?`
   )
     .bind(projectId)
-    .first<{
-      setup_driver_user_id: number | null;
-      setup_helper_1_id: number | null;
-      setup_helper_2_id: number | null;
-      dismantle_driver_user_id: number | null;
-      dismantle_helper_1_id: number | null;
-      dismantle_helper_2_id: number | null;
-      setup_crew: string | null;
-      dismantle_crew: string | null;
-    }>();
-  if (!row) return [];
+    .first<ProjectCrewRow>();
+  return row ? userPhasesOfProject(row, userId, userName ?? null) : [];
+}
+
+/** The crew columns getUserPhasesOnProject matches on. */
+export type ProjectCrewRow = {
+  setup_driver_user_id: number | null; setup_helper_1_id: number | null; setup_helper_2_id: number | null;
+  dismantle_driver_user_id: number | null; dismantle_helper_1_id: number | null; dismantle_helper_2_id: number | null;
+  setup_crew: string | null; dismantle_crew: string | null;
+};
+
+/** getUserPhasesOnProject's rule on a project row already read. PURE. */
+export function userPhasesOfProject(row: ProjectCrewRow, userId: number, userName: string | null): Array<"setup" | "dismantle"> {
+  if (!userId) return [];
   const nm = (userName ?? "").trim().toLowerCase();
   const inCrewJson = (json: string | null): boolean =>
     !!nm && (json ?? "").toLowerCase().includes(`"${nm}"`);
