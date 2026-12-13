@@ -72,18 +72,18 @@ export function slotLabelOf(timeRange: string | null | undefined): string {
 /** Sort key (minutes-after-midnight) for ordering a lorry's drops by DELIVERY TIME
  *  — owner 2026-11-02, "sort by delivery time, 全部车都要". A window sorts by its
  *  START time; a bare AM / PM slot sorts morning-before-afternoon; a drop with no
- *  readable time sinks to the end.
- *
- *  The start is read from the FIRST clock token ANYWHERE in the free text, so a
- *  leading "TIME AROUND …" (the office's usual wording, e.g. "TIME AROUND 9AM TO
- *  11AM") is handled — slotMinutes' start-of-token parser misses that prefix and
- *  returns a null start, which would wrongly sink a timed drop to the bottom. */
+ *  readable time sinks to the end. */
 export function slotSortKey(timeRange: string | null | undefined): number {
   return slotStartMinutes(timeRange) ?? Number.MAX_SAFE_INTEGER;
 }
 
 /** When the delivery slot starts, in minutes after midnight: the window's first clock time, 0 for a bare AM, 12:00 for a
- *  bare PM, null when no time can be read ("call first", empty). PURE. */
+ *  bare PM, null when no time can be read ("call first", empty). PURE.
+ *
+ *  The start is read from the FIRST clock token ANYWHERE in the free text, so a
+ *  leading "TIME AROUND …" (the office's usual wording, e.g. "TIME AROUND 9AM TO
+ *  11AM") is handled — slotMinutes' start-of-token parser misses that prefix and
+ *  returns a null start, which would wrongly sink a timed drop to the bottom. */
 export function slotStartMinutes(timeRange: string | null | undefined): number | null {
   if (timeRange && timeRange.trim()) {
     const s = timeRange.toLowerCase();

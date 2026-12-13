@@ -25,7 +25,6 @@ export const DEFAULT_DEPART_MIN = 8 * 60 + 30;
 const roadKm = (a: MapLatLng, b: MapLatLng): number => km(a, b) * LIVE_ETA.roadFactor;
 const slotOf = (t: string | null): string => `${slotSortKey(t)}|${windowEndMinutes(t) ?? ''}`;
 
-
 /** Home -> stops in this order -> home. PURE. */
 export function planRun(home: MapLatLng, stops: readonly PlanStop[], departMin: number): RunPlan {
   let clock = departMin;
