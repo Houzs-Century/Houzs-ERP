@@ -404,7 +404,7 @@ export function FleetDay() {
       onQr={() => { if (r.trip) goPrint(r.trip.id); }}
       shorterKm={(() => { const s = suggestions.get(platekey(r.plate)); return s ? s.current.km - s.suggested.km : null; })()}
       onSuggest={() => { const s = suggestions.get(platekey(r.plate)); if (s) setSuggestOpen({ run: r, suggestion: s }); }}
-      atRiskCount={atRiskDocs(r, etaByRef).length}
+      replanCount={atRiskDocs(r, etaByRef).length}
       onReplan={() => setReplanRun(r)}
     />
   );

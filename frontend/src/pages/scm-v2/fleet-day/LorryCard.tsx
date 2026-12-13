@@ -132,7 +132,7 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
 export function LorryCard({
   run, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, etaByRef, atRisk, gpsArrivalByRef, mapNoByRef,
   approxRefs, unlocatedRefs, clock, hideDone, onToggleHideDone,
-  onFocus, onOpenDoc, onCrew, onRunSheet, onQr, shorterKm, onSuggest, atRiskCount, onReplan,
+  onFocus, onOpenDoc, onCrew, onRunSheet, onQr, shorterKm, onSuggest, replanCount, onReplan,
 }: {
   run: LorryRun;
   road: string | null;
@@ -160,7 +160,7 @@ export function LorryCard({
   onQr: () => void;
   shorterKm: number | null;
   onSuggest: () => void;
-  atRiskCount: number;
+  replanCount: number;
   onReplan: () => void;
 }) {
   const times = stopTimes(run.docs);
@@ -272,7 +272,7 @@ export function LorryCard({
           <span className="flex-1" />
           {actionable && (
             <>
-              {atRiskCount > 0 && <CardBtn icon={<AlertTriangle size={13} strokeWidth={1.75} />} label={`Re-plan at-risk (${atRiskCount})`} onClick={onReplan} />}
+              {replanCount > 0 && <CardBtn icon={<AlertTriangle size={13} strokeWidth={1.75} />} label={`Re-plan at-risk (${replanCount})`} onClick={onReplan} />}
               {shorterKm != null && <CardBtn icon={<Route size={13} strokeWidth={1.75} />} label={`Shorter route: ${shorterKm.toFixed(1)} km less`} onClick={onSuggest} />}
               <CardBtn icon={<Users size={13} strokeWidth={1.75} />} label="Crew" onClick={onCrew} />
               <CardBtn icon={<Printer size={13} strokeWidth={1.75} />} label="Run-sheet" onClick={onRunSheet} />
