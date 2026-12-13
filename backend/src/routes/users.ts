@@ -409,8 +409,7 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
   const prevCompanies = await c.env.DB.prepare(`SELECT company_id FROM user_companies WHERE user_id = ? ORDER BY company_id`)
     .bind(id)
     .all<{ company_id: number | string }>()
-    .then((r) => (r.results ?? []).map((x) => Number(x.company_id)))
-    .catch(() => null);
+    .then((r) => (r.results ?? []).map((x) => Number(x.company_id)));
   const valid = await setUserCompanies(c, id, incoming as number[]);
   await bustBannerForUser(c.env, id);
   await audit(c, {
