@@ -119,10 +119,10 @@ describe("get_document: data, the PDF and a LIST of files, no file bytes", () =>
     expect(r.isError).toBe(false);
     const body = JSON.parse(r.text);
     expect(body).toMatchObject({ document: "Purchase invoice HC-PI-2612-001", date: "2026-12-01", status: "POSTED", party: "Example Supplier", amountRM: 1600, lineCount: 1 });
-    expect(body.pdf).toMatchObject({ fileName: "HC-PI-2612-001-Example Supplier.pdf", mimeType: "application/pdf", size: PDF.byteLength, parts: 1, part: 1, pageCount: 1 });
+    expect(body.pdf).toMatchObject({ fileName: "HC-PI-2612-001-Example-Supplier.pdf", mimeType: "application/pdf", size: PDF.byteLength, parts: 1, part: 1, pageCount: 1 });
     expect(r.attached).toHaveLength(1);
     const [pdf] = r.attached;
-    expect(pdf).toMatchObject({ type: "resource", resource: { uri: "houzs-file://purchase_invoice/pi-1/HC-PI-2612-001-Example%20Supplier.pdf", mimeType: "application/pdf" } });
+    expect(pdf).toMatchObject({ type: "resource", resource: { uri: "houzs-file://purchase_invoice/pi-1/HC-PI-2612-001-Example-Supplier.pdf", mimeType: "application/pdf" } });
     noFileLink(r);
     expect(pdf.type === "resource" && pdf.resource.blob.startsWith("JVBERi0")).toBe(true);
     expect(listOf(r.text)).toEqual([
@@ -142,7 +142,7 @@ describe("get_document: data, the PDF and a LIST of files, no file bytes", () =>
     expect(big.byteLength).toBeGreaterThan(PART_MAX_BYTES);
     const r = await runGetDocument(deps({ pdf: { ok: true, bytes: big, filename: "HC-PI-2612-001.pdf", pages: 6, note: "pdf 6p" } }), "HC-PI-2612-001", false);
     const body = JSON.parse(r.text);
-    expect(body.pdf).toMatchObject({ parts: 2, part: 1, pages: "1-3", partName: "HC-PI-2612-001 (pages 1-3 of 6).pdf" });
+    expect(body.pdf).toMatchObject({ parts: 2, part: 1, pages: "1-3", partName: "HC-PI-2612-001-pages-1-3-of-6.pdf" });
     expect(body.pdf.next).toContain('get_pdf {type: "purchase_invoice", id: "pi-1", part: 2}');
     const [item] = r.attached;
     const blob = item.type === "resource" ? item.resource.blob : "";

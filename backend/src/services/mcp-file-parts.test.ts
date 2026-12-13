@@ -1,6 +1,6 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { FILE_MAX_BYTES, filePart, fileUri, PART_MAX_BYTES, partArg, type FileInput, type FilePart } from "./mcp-file-parts";
+import { FILE_MAX_BYTES, filePart, fileUri, PART_MAX_BYTES, partArg, safeFileName, type FileInput, type FilePart } from "./mcp-file-parts";
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -52,7 +52,7 @@ describe("filePart: the file itself in the reply, never a link", () => {
     expect(x).toMatchObject({ ok: true, item: { type: "resource", resource: { mimeType: XLSX } } });
     noUrl(p);
     noUrl(x);
-    expect(fileUri("so", "HC SO/1", "a b.pdf")).toBe("houzs-file://so/HC%20SO%2F1/a%20b.pdf");
+    expect(fileUri("so", "HC SO/1", "a b.pdf")).toBe("houzs-file://so/HC-SO-1/a-b.pdf");
   });
 
   it("a 25 MB PDF of many pages comes as whole PDFs by pages; part 2 re-parses and the page counts add up", async () => {
@@ -69,7 +69,7 @@ describe("filePart: the file itself in the reply, never a link", () => {
       const bytes = blobOf(r);
       expect(bytes.byteLength).toBeLessThanOrEqual(PART_MAX_BYTES);
       const doc = await PDFDocument.load(bytes);
-      expect(r.meta.partName).toBe(`big (pages ${r.meta.pages} of 25).pdf`);
+      expect(r.meta.partName).toBe(`big-pages-${r.meta.pages}-of-25.pdf`);
       expect(r.item).toMatchObject({ type: "resource", resource: { mimeType: "application/pdf" } });
       if (k === 2) expect(doc.getPageCount()).toBeGreaterThan(0);
       pages += doc.getPageCount();
@@ -107,5 +107,22 @@ describe("filePart: the file itself in the reply, never a link", () => {
     expect(await filePart(input({ bytes: new Uint8Array(FILE_MAX_BYTES + 1), fileName: "huge.mov" }))).toEqual({ ok: false, status: 413, message: "huge.mov is 100.0 MB, over the 100.0 MB the connector can send. It is not sent." });
     expect(await filePart(input({ part: 2 }))).toMatchObject({ ok: false, status: 400 });
     expect([partArg(undefined), partArg(2), partArg("3"), partArg(0), partArg(1.5), partArg("x")]).toEqual([1, 2, 3, null, null, null]);
+  });
+});
+
+describe("safe file names (the iPhone Claude app fails on %20 in a name)", () => {
+  it("keeps only letters, digits, - _ . and the extension", () => {
+    expect(safeFileName("HC-SO-2611-068-Qi Qi Chong.pdf")).toBe("HC-SO-2611-068-Qi-Qi-Chong.pdf");
+    expect(safeFileName("a%20b / c\\d  e.PDF")).toBe("a-20b-c-d-e.pdf");
+    expect(safeFileName("\u5f20\u4e09 order.xlsx")).toBe("order.xlsx");
+    expect(safeFileName("\u5f20\u4e09.pdf")).toBe("file.pdf");
+    expect(safeFileName("  ..report..  ")).toBe("report");
+  });
+  it("a whole-file reply carries the safe name in meta and uri", async () => {
+    const r = await filePart({ bytes: fromB64(PNG_B64), fileName: "HC-SO-2611-068-Qi Qi Chong.pdf", mimeType: "application/pdf", uriKind: "sales_order", uriId: "HC-SO-2611-068", part: 1, callFor: (n) => `part ${n}` });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.meta.fileName).toBe("HC-SO-2611-068-Qi-Qi-Chong.pdf");
+    expect(r.item).toMatchObject({ resource: { uri: "houzs-file://sales_order/HC-SO-2611-068/HC-SO-2611-068-Qi-Qi-Chong.pdf" } });
+    expect(JSON.stringify(r.item)).not.toMatch(/%[0-9A-F]{2}/);
   });
 });
