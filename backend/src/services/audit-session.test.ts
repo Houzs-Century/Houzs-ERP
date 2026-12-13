@@ -115,8 +115,8 @@ describe('the session carries the real operator to the signed-in user', () => {
     const now = 1_700_000_000_000;
     const pass = await issueSessionPass({ ...base, impersonator: OWNER, acting_staff_name: 'Mei Ling' }, secret, now, 'sid-1');
     const r = await verifySessionToken(pass, secret, now);
-    expect(r.ok).toBe(true);
-    const back = authUserFromPass((r as { claims: SessionPassClaims }).claims);
+    if (!r.ok) throw new Error(`pass did not verify: ${r.reason}`);
+    const back = authUserFromPass(r.claims as SessionPassClaims);
     expect(back.impersonator).toEqual(OWNER);
     expect(back.acting_staff_name).toBe('Mei Ling');
   });

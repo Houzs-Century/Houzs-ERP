@@ -154,9 +154,7 @@ export interface AuthUser {
   /** The member page's "Can open projects" tick (users.can_create_projects,
    *  owner 2026-12-10). Absent reads as no: services/pmsAccess canCreateEvent. */
   can_create_projects?: boolean;
-  /** The owner behind a "log in as" session (sessions.impersonator_user_id); null for an ordinary login. */
   impersonator?: { id: number; email: string | null; name: string | null } | null;
-  /** The person really using a shared account (sessions.acting_staff_name); null when not recorded. */
   acting_staff_name?: string | null;
 }
 
