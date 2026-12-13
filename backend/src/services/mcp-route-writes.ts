@@ -1,3 +1,4 @@
+import { WRITE_METHODS } from "../middleware/idempotency";
 import type { AuthUser } from "./auth";
 import type { AuditInput } from "./audit";
 import { AI_CONNECTOR_VIA } from "./audit-session";
@@ -147,7 +148,7 @@ export async function proposeRouteChange(deps: RouteWriteDeps, req: RouteWriteRe
   const method = req.method.toUpperCase();
   const path = req.path.split("?")[0].replace(/\/+$/, "");
   const target = `propose ${method} ${path}`.slice(0, 200);
-  if (!["POST", "PUT", "PATCH", "DELETE"].includes(method)) return fail("method is POST, PUT, PATCH or DELETE. Reads go through erp_get.", 400, "bad method", target);
+  if (!WRITE_METHODS.includes(method)) return fail("method is POST, PUT, PATCH or DELETE. Reads go through erp_get.", 400, "bad method", target);
   if (!path.startsWith("/api/")) return fail("path is the ERP API path, e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001.", 400, "bad path", target);
   const hit = matchRoute(method, path);
   if (!hit) return fail(`${method} ${path} is not an ERP write route. Find the route with list_endpoints or a named propose_* tool.`, 404, "unknown route", target);

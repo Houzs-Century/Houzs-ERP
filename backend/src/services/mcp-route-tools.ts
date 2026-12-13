@@ -1,3 +1,4 @@
+import { WRITE_METHODS } from "../middleware/idempotency";
 import { pickDocumentHit, type DocRead } from "./mcp-get-document";
 import { parseFetchId } from "./mcp-quick";
 import { caseIdFrom, caseIdFromList } from "./mcp-write-actions";
@@ -10,9 +11,9 @@ const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
 const enc = encodeURIComponent;
 
-const proposeHint = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+const proposeHint = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
 const COMPANY = { type: "string", enum: ["HOUZS", "2990"], description: "Which company's record (default HOUZS). 2990 is company 2: a Houzs record cannot be changed from 2990 and back." };
-const RULE = "Nothing is written yet: it returns a summary of every field before -> after and a confirmationId. Show the summary to the person; call confirm_action only after they explicitly say yes. High-risk changes need a second confirm.";
+const RULE = "Nothing is written yet: it returns a summary of every field before -> after and a confirmationId. Show the summary to the person. Only call confirm_action after they explicitly say yes. High-risk changes need a second confirm.";
 const FIELDS = { type: "object", additionalProperties: true };
 
 /** The generic write tool and the named wrappers (owner 2026-12-13). Each one ends in proposeRouteChange. */
@@ -21,7 +22,7 @@ export const ROUTE_TOOLS = [
     name: "propose_change",
     title: "Propose any ERP change (the person confirms)",
     description: `Prepare one ERP write exactly as the ERP page would send it: method (POST / PUT / PATCH / DELETE), the API path with real ids, and body (only the fields that route reads). It runs as the signed-in person, with their permissions, only after they confirm, and is logged under their name. ${RULE} Prefer the named propose_* tools when one fits.`,
-    inputSchema: { type: "object", properties: { method: { type: "string", enum: ["POST", "PUT", "PATCH", "DELETE"] }, path: { type: "string", description: "e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001" }, body: FIELDS, company: COMPANY }, required: ["method", "path"], additionalProperties: false },
+    inputSchema: { type: "object", properties: { method: { type: "string", enum: [...WRITE_METHODS] }, path: { type: "string", description: "e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001" }, body: FIELDS, company: COMPANY }, required: ["method", "path"], additionalProperties: false },
     annotations: proposeHint,
   },
   {
