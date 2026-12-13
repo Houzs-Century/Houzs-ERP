@@ -47,6 +47,8 @@ import { useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
 import { drivenPath, useLorryRoadTrackOnce } from '../../vendor/scm/lib/lorry-road-track';
 import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-map-model';
 import { avgSiteMin, liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
+import { atRiskByRef, type AtRiskReason } from '../../vendor/scm/lib/at-risk';
+import { mytClock } from '../../vendor/scm/lib/delivery-stop-status';
 import { gpsArrivalByRef, type GpsArrival } from '../../vendor/scm/lib/arrival-hint';
 import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
@@ -283,7 +285,8 @@ export function FleetDay() {
     return { routeId: focusedPlate, refs: run.docs.map((d) => d.soDocNo) };
   }, [focusedPlate, runByPlate]);
   const liveVehicles = useVehiclePositions(trips, mapOpen, date === todayMY());
-  const isLive = mapOpen && date === todayMY();
+  const isToday = date === todayMY();
+  const isLive = mapOpen && isToday;
   const etaByRef = useMemo(() => {
     if (!isLive) return new Map<string, StopEta>();
     const legS = new Map<string, number>();
@@ -305,7 +308,17 @@ export function FleetDay() {
     () => stopArrivals(etaByRef, runs.flatMap((r) => r.docs), new Map(dayDocs.map((d) => [d.soDocNo, d.order.time_range ?? null]))),
     [etaByRef, runs, dayDocs],
   );
-  const live = useMemo(() => (isLive ? liveCounts(liveVehicles, etaByRef, statusByRef, new Date()) : null), [isLive, liveVehicles, etaByRef, statusByRef]);
+  const atRisk = useMemo(() => {
+    const out = new Map<string, AtRiskReason>();
+    if (!isToday) return out;
+    const nowMin = mytClock(new Date()).nowMinutes;
+    for (const r of runs) {
+      const stops = r.docs.map((d) => ({ ref: d.soDocNo, status: d.status, timeRange: d.order.time_range ?? null }));
+      for (const [ref, why] of atRiskByRef(stops, etaByRef, nowMin)) out.set(ref, why);
+    }
+    return out;
+  }, [isToday, runs, etaByRef]);
+  const live = useMemo(() => (isLive ? liveCounts(liveVehicles, etaByRef, statusByRef, atRisk, new Date()) : null), [isLive, liveVehicles, etaByRef, statusByRef, atRisk]);
   const driven = mapOpen && date <= todayMY();
   const deliveredAtByRef = useMemo(
     () => new Map(runs.flatMap((r) => r.docs).flatMap((d) => (d.deliveredAt ? [[d.soDocNo, d.deliveredAt] as const] : []))),
@@ -376,6 +389,7 @@ export function FleetDay() {
       road={roadLabelOf(r.plate)}
       legByRef={legByRef}
       etaByRef={etaByRef}
+      atRisk={atRisk}
       gpsArrivalByRef={gpsArrivals}
       mapNoByRef={mapNoByRef}
       approxRefs={rowApproxRefs}
@@ -517,7 +531,7 @@ export function FleetDay() {
         </div>
       </div>
 
-      <FleetDayStats stats={stats} live={live} />
+      <FleetDayStats stats={stats} live={live} atRisk={isToday ? atRisk.size : null} />
 
       <TabStrip<Tab>
         value={tab}
