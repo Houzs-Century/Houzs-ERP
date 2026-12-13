@@ -3,6 +3,7 @@ import { cn } from '../../../lib/utils';
 import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import { RUN_STATUS_LABEL, progressPct, departureDeltaMin, isDepartLate } from '../../../vendor/scm/lib/fleet-day-cards';
 import type { StopEta } from '../../../vendor/scm/lib/live-eta';
+import { AT_RISK_REASON_TEXT, type AtRiskReason } from '../../../vendor/scm/lib/at-risk';
 import type { GpsArrival } from '../../../vendor/scm/lib/arrival-hint';
 import { clockMY, actualDepartOf, stopTimes, type LorryRun, type FleetDocRow } from './board-data';
 import {
@@ -68,10 +69,10 @@ function StopTag({ label, bg, fg }: { label: string; bg: string; fg: string }) {
   );
 }
 
-function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDepartAt, liveEta, gpsArrival, clock, onOpen }: {
+function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDepartAt, liveEta, gpsArrival, atRisk, clock, onOpen }: {
   d: FleetDocRow; no: number | null; selected: boolean; hasRemark: boolean; leg: string | null;
   location: StopLocation; siteMin: number | null; plannedDepartAt: string | null; liveEta: StopEta | null; gpsArrival: GpsArrival | null;
-  clock: { now: Date; day: string; today: string }; onOpen: () => void;
+  atRisk: AtRiskReason | null; clock: { now: Date; day: string; today: string }; onOpen: () => void;
 }) {
   const tag = stopTagOf(d.order);
   const fam = FAMILY_STYLE[tag.family];
@@ -102,6 +103,7 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <StopTag label={tag.label} bg={fam.bg} fg={fam.fg} />
           {d.draftDo && <StopTag label="DRAFT DO" bg="#fde8e8" fg="#b42318" />}
+          {atRisk && <span className="shrink-0" title={AT_RISK_REASON_TEXT[atRisk]} data-testid="stop-at-risk"><StopTag label="AT RISK" bg="#fde8e8" fg="#b42318" /></span>}
           {hasRemark && <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-0.5 text-[9px] font-bold text-accent-ink" title="Has dispatch / CS remarks">REMARK</span>}
           <span className={cn('min-w-[8rem] flex-1 basis-0 truncate text-[13px] font-semibold', done ? 'text-ink-muted' : 'text-ink')} title={title}>{title}</span>
         </span>
@@ -128,7 +130,7 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
 /** One lorry run as a card. `run` carries the full rollup (header); `visibleDocs`
  *  are the filter-row-narrowed drops the list shows, always in run order. */
 export function LorryCard({
-  run, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, etaByRef, gpsArrivalByRef, mapNoByRef,
+  run, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, etaByRef, atRisk, gpsArrivalByRef, mapNoByRef,
   approxRefs, unlocatedRefs, clock, hideDone, onToggleHideDone,
   onFocus, onOpenDoc, onCrew, onRunSheet, onQr, shorterKm, onSuggest,
 }: {
@@ -136,6 +138,7 @@ export function LorryCard({
   road: string | null;
   legByRef: ReadonlyMap<string, string>;
   etaByRef: ReadonlyMap<string, StopEta>;
+  atRisk: ReadonlyMap<string, AtRiskReason>;
   gpsArrivalByRef: ReadonlyMap<string, GpsArrival>;
   mapNoByRef: ReadonlyMap<string, number>;
   approxRefs: ReadonlySet<string>;
@@ -171,6 +174,7 @@ export function LorryCard({
   const crewLine = [run.driver2Name ? `Driver 2: ${run.driver2Name}` : null, run.helpers.length ? `Helpers: ${run.helpers.join(', ')}` : null].filter(Boolean).join(' · ');
   const progress = [`${r.delivered}/${r.drops} done`, r.late > 0 ? `${r.late} late` : null, r.drops > 0 ? `${units} unit${units === 1 ? '' : 's'}` : null, fmtSen(r.totalSen)].filter(Boolean) as string[];
   const departText = actualAt ? `Left ${clockMY(actualAt)}` : plannedAt ? `Plan ${clockMY(plannedAt)}` : null;
+  const atRiskCount = run.docs.filter((d) => atRisk.has(d.soDocNo)).length;
 
   const plate = (
     <span className="rounded-md bg-ink px-2.5 py-0.5 font-mono text-[17px] font-bold tracking-wider text-white" style={{ borderBottom: `3px solid ${run.color}` }}>
@@ -189,6 +193,15 @@ export function LorryCard({
             ? <button type="button" onClick={onFocus} title="Focus this lorry on the map" className="shrink-0">{plate}</button>
             : <span className="shrink-0">{plate}</span>}
           <RunStatusPill run={run} />
+          {atRiskCount > 0 && (
+            <span
+              data-testid="card-at-risk"
+              title="Drops that will likely miss their slot: live ETA after the slot, or still open when the next slot starts"
+              className="shrink-0 rounded-full bg-err-bg px-2 py-0.5 text-[10.5px] font-bold text-err"
+            >
+              {atRiskCount} at risk
+            </span>
+          )}
           {!actionable && <span className="shrink-0 rounded-full bg-surface-dim px-2 py-0.5 text-[10.5px] font-semibold text-ink-muted">No run yet</span>}
           <span className="flex-1" />
           {run.tripNo && <span className="truncate font-mono text-[11px] text-accent">{run.tripNo}</span>}
@@ -240,6 +253,7 @@ export function LorryCard({
           siteMin={times.get(d.key)?.siteMin ?? null}
           plannedDepartAt={plannedAt}
           liveEta={etaByRef.get(d.soDocNo) ?? null}
+          atRisk={atRisk.get(d.soDocNo) ?? null}
           gpsArrival={gpsArrivalByRef.get(d.soDocNo) ?? null}
           clock={clock}
           onOpen={() => onOpenDoc(d)}
