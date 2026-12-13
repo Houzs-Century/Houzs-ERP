@@ -2,11 +2,11 @@ import type { Env } from "../types";
 
 type Db = Env["DB"];
 
-export const RATE_PER_MINUTE = 30;
-export const RATE_PER_DAY = 600;
+export const RATE_PER_MINUTE = 60;
+export const RATE_PER_DAY = 3000;
 export const RATE_LIMITED_NOTE = "rate limited";
 export const TOO_MANY_PER_MINUTE = "Too many requests — wait a minute and try again.";
-export const DAILY_LIMIT_REACHED = "Daily limit reached — the AI connector allows 600 lookups per person per day. Try again tomorrow, or use the ERP directly.";
+export const DAILY_LIMIT_REACHED = "Daily limit reached — the AI connector allows 3,000 lookups per person in 24 hours. Try again later, or use the ERP directly.";
 
 export type CallCounts = { minute: number; day: number };
 
@@ -33,13 +33,15 @@ export async function recentCallCounts(db: Db, userId: number, now: number): Pro
 }
 
 /**
- * The refusal text when this person is over a limit, else null. If the count
+ * The refusal text when this person is over a limit, else null. `alreadyThisRequest`
+ * counts the calls earlier in the same JSON-RPC batch, whose log rows are not written yet. If the count
  * cannot be read the call goes ahead (logged): a broken counter must not take
  * the connector down; the call log itself is the record.
  */
-export async function rateLimitRefusal(db: Db, userId: number, now: number): Promise<string | null> {
+export async function rateLimitRefusal(db: Db, userId: number, now: number, alreadyThisRequest: number): Promise<string | null> {
   try {
-    return rateDecision(await recentCallCounts(db, userId, now));
+    const n = await recentCallCounts(db, userId, now);
+    return rateDecision({ minute: n.minute + alreadyThisRequest, day: n.day + alreadyThisRequest });
   } catch (e) {
     console.warn("[mcp] rate-limit count failed, call allowed:", e instanceof Error ? e.message : String(e));
     return null;

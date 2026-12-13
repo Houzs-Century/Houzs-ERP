@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { LorryCard, StopNo } from './LorryCard';
-import { buildLorryRoutes, type DocRowVM, type LorryRunVM } from './vm';
+import { buildLorryRoutes, type FleetDocRow, type LorryRun } from './board-data';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 
 const order = (over: Partial<PlanningOrder> = {}): PlanningOrder => ({
@@ -10,7 +10,7 @@ const order = (over: Partial<PlanningOrder> = {}): PlanningOrder => ({
   delivery_orders: [], ...over,
 } as unknown as PlanningOrder);
 
-const doc = (over: Partial<DocRowVM>): DocRowVM => ({
+const doc = (over: Partial<FleetDocRow>): FleetDocRow => ({
   key: `so:${over.soDocNo ?? 'X'}`,
   order: order(),
   rowType: 'so', jobLabel: null, codeLine: `${over.soDocNo ?? 'HC-SO-1'} · HC-DO-1 · pg01`,
@@ -23,8 +23,8 @@ const doc = (over: Partial<DocRowVM>): DocRowVM => ({
   ...over,
 });
 
-const run: LorryRunVM = {
-  trip: { id: 't1', trip_no: 'TRIP-1' } as LorryRunVM['trip'],
+const run: LorryRun = {
+  trip: { id: 't1', trip_no: 'TRIP-1' } as LorryRun['trip'],
   lorryId: 'l1', isInternal: true,
   plate: 'VQE9058', tripNo: 'TRIP-1', color: '#2563eb',
   driverName: 'Shamsul', driverIc: '900101-10-1', driverPhone: '019-9',
@@ -40,7 +40,7 @@ const run: LorryRunVM = {
 type Props = ComponentProps<typeof LorryCard>;
 const base: Props = {
   run, visibleDocs: run.docs, filtersActive: false, searchActive: false, actionable: true, focused: false,
-  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), etaByRef: new Map(), mapNoByRef: new Map(),
+  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), etaByRef: new Map(), gpsArrivalByRef: new Map(), mapNoByRef: new Map(),
   approxRefs: new Set(), unlocatedRefs: new Set(),
   clock: { now: new Date('2026-11-01T06:00:00Z'), day: '2026-11-01', today: '2026-11-01' },
   hideDone: false, onToggleHideDone: () => {},
@@ -160,7 +160,7 @@ describe('the number circle', () => {
   });
 
   test('every job type is numbered by its place in the run, matching the map', () => {
-    const jobRun: LorryRunVM = {
+    const jobRun: LorryRun = {
       ...run,
       docs: [
         doc({ soDocNo: 'HC-SO-010458', stopNo: 1 }),
@@ -188,6 +188,12 @@ describe('the meta line', () => {
     renderCard({ run: r, visibleDocs: r.docs, etaByRef: new Map([['C', { at: new Date('2026-11-01T05:25:00Z'), lateMin: 25 }]]) });
     expect(screen.getByText('Live ETA 1:25 PM')).toBeTruthy();
     expect(screen.getByText('25 min after slot').className).toContain('text-err');
+  });
+
+  test('GPS had the lorry at an open stop nobody tapped Arrived on: the row flags it in red', () => {
+    const r = { ...run, docs: [doc({ soDocNo: 'C', status: 'scheduled' })] };
+    renderCard({ run: r, visibleDocs: r.docs, gpsArrivalByRef: new Map([['C', { from: '2026-11-01T04:40:00Z', to: '2026-11-01T05:05:00Z', minutes: 25 }]]) });
+    expect(screen.getByText('No Arrived tap · GPS at stop 12:40 PM, 25 min').className).toContain('text-err');
   });
 
   test('a finished job shows its time on site and POD photo count', () => {

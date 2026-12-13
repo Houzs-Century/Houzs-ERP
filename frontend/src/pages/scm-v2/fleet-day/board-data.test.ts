@@ -1,9 +1,9 @@
 import { describe, expect, it, test } from 'vitest';
 import {
   stopTimes, stopArrivals, fmtMinutes,
-  docRowVM, buildRuns, buildLorryCards, buildLorryRoutes, applyFilters, searchMatch, latestLiveDoId,
-  EMPTY_FILTERS, filtersActive, noTripLorryColors, isoToMytTime, mytTimeToIso, type DocRowVM, type DayClock,
-} from './vm';
+  toFleetDocRow, buildRuns, buildLorryCards, buildLorryRoutes, applyFilters, searchMatch, latestLiveDoId,
+  EMPTY_FILTERS, filtersActive, noTripLorryColors, isoToMytTime, mytTimeToIso, type FleetDocRow, type DayClock,
+} from './board-data';
 import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 import type { FleetDayTrip } from '../../../vendor/scm/lib/fleet-day-queries';
@@ -47,9 +47,9 @@ describe('latestLiveDoId', () => {
   });
 });
 
-describe('docRowVM — field mapping + late', () => {
+describe('toFleetDocRow — field mapping + late', () => {
   test('maps the row, derives units/slot/DO, and marks overdue as late', () => {
-    const d = docRowVM(order(), 'overdue', CLOCK, null);
+    const d = toFleetDocRow(order(), 'overdue', CLOCK, null);
     expect(d.key).toBe('so:HC-SO-000123');
     expect(d.customer).toBe('Ada Wong');
     expect(d.doNumber).toBe('HC-DO-9');
@@ -63,18 +63,18 @@ describe('docRowVM — field mapping + late', () => {
     expect(d.latestLiveDoId).toBe('do-1');
   });
   test('a delivered row is not late and carries its delivered time', () => {
-    const d = docRowVM(order({ delivered_at: '2026-11-01T03:20:00Z' }), 'done', CLOCK, null);
+    const d = toFleetDocRow(order({ delivered_at: '2026-11-01T03:20:00Z' }), 'done', CLOCK, null);
     expect(d.late).toBe(false);
     expect(d.deliveredAt).toBe('2026-11-01T03:20:00Z');
   });
   test('an SO delivery carries no job tag; its code line is SO · DO · Ref', () => {
-    const d = docRowVM(order(), 'scheduled', CLOCK, null);
+    const d = toFleetDocRow(order(), 'scheduled', CLOCK, null);
     expect(d.rowType).toBe('so');
     expect(d.jobLabel).toBeNull();
     expect(d.codeLine).toBe('HC-SO-000123 · HC-DO-9 · pg0791');
   });
   test('a DP job tags its type and shows its own DP number', () => {
-    const d = docRowVM(order({
+    const d = toFleetDocRow(order({
       row_type: 'dp', so_doc_no: 'DP:42', dp_job_type: 'TRANSFER', dp_no: 'DP-261102-VRH02',
       debtor_name: 'KL → Penang', local_total_sen: 0, delivered_qty: 0, remaining_qty: 0,
       delivery_orders: [], so_ref: null,
@@ -84,13 +84,13 @@ describe('docRowVM — field mapping + late', () => {
     expect(d.codeLine).toBe('DP-261102-VRH02');
   });
   test('an ASSR service leg and a PMS project window each tag their job + show its document', () => {
-    const assr = docRowVM(order({
+    const assr = toFleetDocRow(order({
       row_type: 'assr', so_doc_no: 'ASSR/2610-031#delivery', assr_id: 1594, job_kind: 'delivery',
       ref: 'ASSR/2610-031', delivery_orders: [], so_ref: null,
     }), 'scheduled', CLOCK, null);
     expect(assr.jobLabel).toBe('Service / delivery back');
     expect(assr.codeLine).toBe('ASSR/2610-031');
-    const prj = docRowVM(order({
+    const prj = toFleetDocRow(order({
       row_type: 'project', so_doc_no: 'PRJ:7#DISMANTLE', dp_job_type: 'DISMANTLE',
       ref: '2026-10-HOMEDEC-AKEMI', delivery_orders: [], so_ref: null,
     }), 'scheduled', CLOCK, null);
@@ -98,7 +98,7 @@ describe('docRowVM — field mapping + late', () => {
     expect(prj.codeLine).toBe('2026-10-HOMEDEC-AKEMI');
   });
   test('a completed non-SO job folds into the done list even when its stop status is unknown', () => {
-    const d = docRowVM(order({
+    const d = toFleetDocRow(order({
       row_type: 'assr', so_doc_no: 'ASSR/1#delivery', assr_id: 1, job_kind: 'delivery',
       ref: 'ASSR/1', delivery_state: 'DELIVERED', delivery_orders: [], so_ref: null,
     }), 'scheduled', CLOCK, null);
@@ -106,7 +106,7 @@ describe('docRowVM — field mapping + late', () => {
     expect(d.late).toBe(false);
   });
   test('a DELIVERED SO row keeps its computed stop status (the done-fold is non-SO only)', () => {
-    const d = docRowVM(order({ delivery_state: 'DELIVERED' }), 'scheduled', CLOCK, null);
+    const d = toFleetDocRow(order({ delivery_state: 'DELIVERED' }), 'scheduled', CLOCK, null);
     expect(d.status).toBe('scheduled');
   });
 });
@@ -116,10 +116,10 @@ describe('buildRuns — grouping + driver join + sort', () => {
     ['d1', { id: 'd1', driver_code: 'DRV-1', name: 'Shamsul', phone: '019-9', ic_number: '900101-10-1', vehicle: null, active: true, created_at: '' }],
   ]);
   test('a run carries its drops sorted by stop, with crew joined', () => {
-    const docs: DocRowVM[] = [
-      docRowVM(order({ so_doc_no: 'S2', trip_stop_no: 3 }), 'done', CLOCK, null),
-      docRowVM(order({ so_doc_no: 'S1', trip_stop_no: 1, has_pod: true, crew: { driver_2_name: 'Zaki' } as PlanningOrder['crew'] }), 'done', CLOCK, null),
-      docRowVM(order({ so_doc_no: 'OFF', trip_id: 'other', trip_stop_no: 1 }), 'scheduled', CLOCK, null),
+    const docs: FleetDocRow[] = [
+      toFleetDocRow(order({ so_doc_no: 'S2', trip_stop_no: 3 }), 'done', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'S1', trip_stop_no: 1, has_pod: true, crew: { driver_2_name: 'Zaki' } as PlanningOrder['crew'] }), 'done', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'OFF', trip_id: 'other', trip_stop_no: 1 }), 'scheduled', CLOCK, null),
     ];
     const runs = buildRuns([trip()], docs, drivers, () => '#2563eb');
     expect(runs).toHaveLength(1);
@@ -136,15 +136,15 @@ describe('buildRuns — grouping + driver join + sort', () => {
   });
 });
 
-describe('makeRunVM sort — drops ordered by delivery time (owner 2026-11-02)', () => {
+describe('makeLorryRun sort — drops ordered by delivery time (owner 2026-11-02)', () => {
   const drivers = new Map<string, DriverRow>();
   test('earliest delivery window first; AM before PM; untimed last; time beats stop no.', () => {
-    const docs: DocRowVM[] = [
-      docRowVM(order({ so_doc_no: 'D-2PM', trip_id: 't1', trip_stop_no: 1, time_range: '2pm-4pm' }), 'scheduled', CLOCK, null),
-      docRowVM(order({ so_doc_no: 'D-NONE', trip_id: 't1', trip_stop_no: 2, time_range: null }), 'scheduled', CLOCK, null),
-      docRowVM(order({ so_doc_no: 'D-AM', trip_id: 't1', trip_stop_no: 9, time_range: 'AM' }), 'scheduled', CLOCK, null),
-      docRowVM(order({ so_doc_no: 'D-930', trip_id: 't1', trip_stop_no: 8, time_range: '9:30am to 11am' }), 'scheduled', CLOCK, null),
-      docRowVM(order({ so_doc_no: 'D-1230', trip_id: 't1', trip_stop_no: 7, time_range: '12:30pm to 2:30pm' }), 'scheduled', CLOCK, null),
+    const docs: FleetDocRow[] = [
+      toFleetDocRow(order({ so_doc_no: 'D-2PM', trip_id: 't1', trip_stop_no: 1, time_range: '2pm-4pm' }), 'scheduled', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'D-NONE', trip_id: 't1', trip_stop_no: 2, time_range: null }), 'scheduled', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'D-AM', trip_id: 't1', trip_stop_no: 9, time_range: 'AM' }), 'scheduled', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'D-930', trip_id: 't1', trip_stop_no: 8, time_range: '9:30am to 11am' }), 'scheduled', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'D-1230', trip_id: 't1', trip_stop_no: 7, time_range: '12:30pm to 2:30pm' }), 'scheduled', CLOCK, null),
     ];
     const runs = buildRuns([trip()], docs, drivers, () => '#000');
     expect(runs[0]!.docs.map((d) => d.soDocNo)).toEqual(['D-AM', 'D-930', 'D-1230', 'D-2PM', 'D-NONE']);
@@ -159,9 +159,9 @@ describe('buildLorryCards — pin in-house, outsourced only when working', () =>
     { id: 'l3', plate: 'MCF3084', is_internal: false, active: true },
   ];
   test('every in-house lorry shows (even empty); an outsourced lorry shows only with drops', () => {
-    const docs: DocRowVM[] = [
-      docRowVM(order({ so_doc_no: 'A', trip_id: 't1', trip_stop_no: 1 }), 'scheduled', CLOCK, null),
-      docRowVM(order({ so_doc_no: 'B', trip_id: null, trip_stop_no: null, crew: { lorry_plate: 'MCF 3084' } as PlanningOrder['crew'] }), 'scheduled', CLOCK, null),
+    const docs: FleetDocRow[] = [
+      toFleetDocRow(order({ so_doc_no: 'A', trip_id: 't1', trip_stop_no: 1 }), 'scheduled', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'B', trip_id: null, trip_stop_no: null, crew: { lorry_plate: 'MCF 3084' } as PlanningOrder['crew'] }), 'scheduled', CLOCK, null),
     ];
     const cards = buildLorryCards([trip()], docs, lorries, drivers, () => '#000');
     expect(cards.map((c) => c.plate)).toEqual(['VQE9058', 'VRH9058', 'MCF3084']);
@@ -177,12 +177,12 @@ describe('buildLorryCards — pin in-house, outsourced only when working', () =>
     expect(cards.map((c) => c.plate)).toEqual(['VQE9058', 'VRH9058']);
   });
   test('non-SO jobs ride their lorry too — a DP job on the trip, an ASSR leg by its crew plate', () => {
-    const docs: DocRowVM[] = [
-      docRowVM(order({
+    const docs: FleetDocRow[] = [
+      toFleetDocRow(order({
         row_type: 'dp', so_doc_no: 'DP:42', dp_job_type: 'TRANSFER', dp_no: 'DP-261102-VQE01',
         trip_id: 't1', trip_stop_no: null, delivery_orders: [], local_total_sen: 0,
       }), 'scheduled', CLOCK, null),
-      docRowVM(order({
+      toFleetDocRow(order({
         row_type: 'assr', so_doc_no: 'ASSR/1#delivery', assr_id: 1, job_kind: 'delivery',
         ref: 'ASSR/1', trip_id: null, trip_stop_no: null, delivery_orders: [], local_total_sen: 0,
         crew: { lorry_plate: 'VRH 9058' } as PlanningOrder['crew'],
@@ -203,10 +203,10 @@ describe('buildLorryRoutes — per-lorry numbered route + surfaced unlocated sto
     { id: 'l1', plate: 'VQE9058', is_internal: true, active: true },
     { id: 'l2', plate: 'VRH9058', is_internal: true, active: true },
   ];
-  const docs: DocRowVM[] = [
-    docRowVM(order({ so_doc_no: 'A', trip_id: 't1', trip_stop_no: 1, time_range: 'AM', debtor_name: 'Ada' }), 'done', CLOCK, null),
-    docRowVM(order({ so_doc_no: 'B', trip_id: 't1', trip_stop_no: 2, time_range: '2pm-4pm', debtor_name: 'Ben' }), 'scheduled', CLOCK, null),
-    docRowVM(order({ so_doc_no: 'C', trip_id: 't1', trip_stop_no: 3, time_range: '2pm-4pm', debtor_name: 'Cho' }), 'scheduled', CLOCK, null),
+  const docs: FleetDocRow[] = [
+    toFleetDocRow(order({ so_doc_no: 'A', trip_id: 't1', trip_stop_no: 1, time_range: 'AM', debtor_name: 'Ada' }), 'done', CLOCK, null),
+    toFleetDocRow(order({ so_doc_no: 'B', trip_id: 't1', trip_stop_no: 2, time_range: '2pm-4pm', debtor_name: 'Ben' }), 'scheduled', CLOCK, null),
+    toFleetDocRow(order({ so_doc_no: 'C', trip_id: 't1', trip_stop_no: 3, time_range: '2pm-4pm', debtor_name: 'Cho' }), 'scheduled', CLOCK, null),
   ];
   const cards = buildLorryCards([trip()], docs, lorries, drivers, () => '#000');
   const depot: MapLatLng = { lat: 3.1, lng: 101.6 };
@@ -252,17 +252,17 @@ describe('buildLorryRoutes — per-lorry numbered route + surfaced unlocated sto
   test('the ungeocoded drop is surfaced with a reason, never dropped', () => {
     expect(unlocated).toEqual([{ ref: 'B', label: 'B · HC-DO-9 · pg0791', reason: 'Address could not be located' }]);
   });
-  const jobDocs: DocRowVM[] = [
-    docRowVM(order({ so_doc_no: 'HC-SO-1', trip_id: 't1', trip_stop_no: 1, time_range: '9am-11am', debtor_name: 'Jack Gun' }), 'scheduled', CLOCK, null),
-    docRowVM(order({
+  const jobDocs: FleetDocRow[] = [
+    toFleetDocRow(order({ so_doc_no: 'HC-SO-1', trip_id: 't1', trip_stop_no: 1, time_range: '9am-11am', debtor_name: 'Jack Gun' }), 'scheduled', CLOCK, null),
+    toFleetDocRow(order({
       row_type: 'assr', so_doc_no: 'ASSR/2610-054#delivery', assr_id: 1, job_kind: 'delivery',
       ref: 'ASSR/2610-054', trip_id: null, trip_stop_no: null, time_range: '2pm-4pm', delivery_orders: [], local_total_sen: 0,
-      crew: { lorry_plate: 'VQE9058' } as DocRowVM['order']['crew'],
+      crew: { lorry_plate: 'VQE9058' } as FleetDocRow['order']['crew'],
     }), 'scheduled', CLOCK, null),
-    docRowVM(order({
+    toFleetDocRow(order({
       row_type: 'project', so_doc_no: 'PRJ:7#SETUP', dp_job_type: 'SETUP', ref: '2026-11-MEGAHOME-MELAKA',
       trip_id: null, trip_stop_no: null, time_range: '5pm', delivery_orders: [], local_total_sen: 0,
-      crew: { lorry_plate: 'VQE9058' } as DocRowVM['order']['crew'],
+      crew: { lorry_plate: 'VQE9058' } as FleetDocRow['order']['crew'],
     }), 'scheduled', CLOCK, null),
   ];
   const jobCards = buildLorryCards([trip()], jobDocs, lorries, drivers, () => '#000');
@@ -291,8 +291,8 @@ describe('buildLorryRoutes — per-lorry numbered route + surfaced unlocated sto
 
 describe('applyFilters + searchMatch', () => {
   const docs = [
-    docRowVM(order({ so_doc_no: 'A', region: 'KL/SEL', regions: ['KL/SEL'], salesperson_id: 's1', time_range: '9-12' }), 'overdue', CLOCK, null),
-    docRowVM(order({ so_doc_no: 'B', region: 'NTH', regions: ['NTH'], salesperson_id: 's2', time_range: '2pm-6pm' }), 'done', CLOCK, null),
+    toFleetDocRow(order({ so_doc_no: 'A', region: 'KL/SEL', regions: ['KL/SEL'], salesperson_id: 's1', time_range: '9-12' }), 'overdue', CLOCK, null),
+    toFleetDocRow(order({ so_doc_no: 'B', region: 'NTH', regions: ['NTH'], salesperson_id: 's2', time_range: '2pm-6pm' }), 'done', CLOCK, null),
   ];
   test('region, status, slot, salesperson, lateOnly each narrow', () => {
     expect(applyFilters(docs, { ...EMPTY_FILTERS, region: 'NTH' }).map((d) => d.soDocNo)).toEqual(['B']);
@@ -331,7 +331,7 @@ describe('isoToMytTime / mytTimeToIso', () => {
 
 describe('time on the road and on site', () => {
   const doc = (key: string, departedAt: string | null, arrivedAt: string | null, deliveredAt: string | null) =>
-    ({ key, departedAt, arrivedAt, deliveredAt }) as unknown as DocRowVM;
+    ({ key, departedAt, arrivedAt, deliveredAt }) as unknown as FleetDocRow;
   it('first stop runs from setting off; each later stop from the one before it was completed', () => {
     const t = stopTimes([
       doc('b', '2026-11-07T02:00:00Z', '2026-11-07T04:00:00Z', '2026-11-07T04:45:00Z'),
@@ -367,7 +367,7 @@ describe('noTripLorryColors: a lorry with no trip never wears a trip colour', ()
 
 describe('stopArrivals', () => {
   const doc = (soDocNo: string, arrivedAt: string | null, deliveredAt: string | null) =>
-    ({ soDocNo, arrivedAt, deliveredAt }) as Pick<DocRowVM, 'soDocNo' | 'arrivedAt' | 'deliveredAt'>;
+    ({ soDocNo, arrivedAt, deliveredAt }) as Pick<FleetDocRow, 'soDocNo' | 'arrivedAt' | 'deliveredAt'>;
   const windows = new Map<string, string | null>([['SO-1', '10AM - 12PM'], ['SO-2', '10AM - 12PM'], ['SO-3', null], ['SO-4', '2PM - 4PM']]);
 
   it('an open stop shows its live estimate and how far past the slot it lands', () => {

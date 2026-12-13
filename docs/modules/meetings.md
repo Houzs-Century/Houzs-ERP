@@ -2,7 +2,8 @@
 
 Meeting rooms shared by every company and every ERP (Houzs, Hookka, Theconts, Carres).
 The data lives in the Houzs IT Hub (`houzs-hub` `routes/sysMeetings.ts`); this ERP only
-relays (`backend/src/routes/meetings.ts`) and draws (`frontend/src/pages/Meetings/`).
+relays (`backend/src/routes/meetings.ts`) and draws (`frontend/src/pages/Meetings/`, a copy of the
+hub's own page; `kit.tsx` is the only file that maps it onto Houzs's client, tabs, date field and branding).
 
 ## Who can do what
 - Every signed-in staff user: see the calendar, book, invite anyone in the staff list of
@@ -21,6 +22,7 @@ relays (`backend/src/routes/meetings.ts`) and draws (`frontend/src/pages/Meeting
 - Room rules: closed dates, longest booking, how far ahead. Outside a room's usual hours is
   allowed (overtime) and counted as after hours, not in the occupancy percentage.
 - Occupancy = hours booked inside usual hours / usual hours that week.
+- Online needs a join link (Google Meet makes one on save when the hub has the key).
 - A meeting starts and ends by the clock; Start and End are optional. End early frees the room.
 - Running over: nothing happens; the organiser edits the end time.
 - Repeats: daily, weekdays, weekly, every 4 weeks, until a date (at most 120). Clashing
@@ -36,6 +38,10 @@ relays (`backend/src/routes/meetings.ts`) and draws (`frontend/src/pages/Meeting
 ## Gotchas
 - The 409 body is relayed unchanged; the page builds the conflict dialog from it
   (`lib/meetings.ts` `readConflict`). A hub 401 becomes 502, never 401.
+- Files: `GET /meetings/:id/files/:fid` serves only png / jpeg / gif / webp / pdf as their type (`PREVIEW_TYPES`); anything else is `application/octet-stream` + `attachment`, because the hub keeps the uploader's type. The page passes no type hint.
+- Guest links come 1 page at a time: `GET /links?cursor=<id>` forwards only a numeric cursor and the hub's
+  `nextCursor` comes back for Load more.
+- The Email tab names the signed-in company's ERP (`Houzs ERP`, else `<company short name> ERP`).
 - Not connected (no `IT_HUB_URL` or key) = 501, and the menu row is hidden with IT Support's.
 - Emails: the hub writes them; `services/meetingMail.ts` collects this company's with its hub key, sends them
   through `sendEmail` (purpose `meeting`, no outbox retry: the hub retries) and reports each result. Runs after

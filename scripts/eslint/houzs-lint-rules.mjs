@@ -52,4 +52,5 @@ export const sharedRules = {
   'no-restricted-syntax': ['warn', ...restrictedSyntax],
   'houzs/no-prose-comments': 'warn',
   'houzs/no-imperative-timers': 'warn',
+  'houzs/no-abbreviated-names': 'warn',
 };

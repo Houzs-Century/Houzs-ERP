@@ -1,7 +1,9 @@
 
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { authedFetch, API_URL, humanApiError } from './authed-fetch';
 import { todayMY } from '../../../../../shared/src/vendor/shared/format';
+import type { LorryStop } from '../../../../../shared/src/vendor/scm/lib/gps-stops';
 import { readAuthToken } from '../../../lib/authToken';
 import { companyHeader } from '../../../lib/activeCompany';
 import { prepareImageForUpload } from '../../../lib/imagePipeline';
@@ -294,6 +296,7 @@ export type LorryPosition = {
   street: string | null;
   recorded_at: string;
   received_at: string;
+  stops: LorryStop[];
 };
 
 export type LorryKmCost = {
@@ -316,9 +319,21 @@ export function useLorryPositions(enabled: boolean) {
   return useQuery({
     queryKey: ['lorries', 'positions', 'latest'],
     enabled,
-    queryFn: () => authedFetch<{ positions: LorryPosition[] }>('/lorries/positions/latest').then((r) => r.positions),
+    queryFn: () => authedFetch<{ positions: Array<Omit<LorryPosition, 'stops'> & { stops?: LorryStop[] }> }>('/lorries/positions/latest')
+      .then((r) => r.positions.map((p) => ({ ...p, stops: p.stops ?? [] }))),
     refetchInterval: 60_000,
   });
+}
+
+/** Lorry ids whose tracker last reported the engine off; a lorry with no tracker is never in it. PURE. */
+export function engineOffIds(positions: ReadonlyArray<Pick<LorryPosition, 'lorry_id' | 'ignition'>>): Set<string> {
+  return new Set(positions.filter((p) => p.ignition === false).map((p) => p.lorry_id));
+}
+
+/** The engine-off set for lorry cards, from the latest positions (shared query, polled every minute). */
+export function useEngineOffIds(): Set<string> {
+  const positions = useLorryPositions(true);
+  return useMemo(() => engineOffIds(positions.data ?? []), [positions.data]);
 }
 
 export type LorryTrack = {

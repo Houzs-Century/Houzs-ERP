@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { actionOutcome, exportAlive, flowAnchorFromId, flowAnchorFromSearch, myRange, parseWhen, pdfDisposition, pdfKind, pickDateAmount, proposeEmail, proposeMeeting, shapeFlow, type MeetingBootstrap } from "./mcp-actions";
+import { actionOutcome, flowAnchorFromId, flowAnchorFromSearch, myRange, parseWhen, pdfKind, pickDateAmount, proposeEmail, proposeMeeting, shapeFlow, type MeetingBootstrap } from "./mcp-actions";
 import { admitMcpWrite, armAction, ARMED_TTL_MS } from "./mcp-inner";
 
 const NOW = Date.parse("2026-11-26T02:00:00Z");
@@ -46,30 +46,41 @@ describe("propose_meeting", () => {
 });
 
 describe("propose_email", () => {
-  const args = { to: ["buyer@client.test"], cc: ["boss@houzs.test"], subject: "Quotation", body: "Dear Sir,\nPlease find..." };
+  const ME = "me@gmail.test";
+  const args = { to: ["buyer@houzscentury.com"], cc: ["boss@2990shome.com"], subject: "Quotation", body: "Dear Sir,\nPlease find..." };
 
   it("uses the only mailbox, and never puts the body in the log line", () => {
-    const p = proposeEmail(args, ["sales@houzs.test"]);
+    const p = proposeEmail(args, ["sales@houzs.test"], ME);
     expect(p.ok).toBe(true);
     if (!p.ok) return;
-    expect(p.payload).toEqual({ fromAddress: "sales@houzs.test", to: ["buyer@client.test"], cc: ["boss@houzs.test"], subject: "Quotation", text: "Dear Sir,\nPlease find..." });
+    expect(p.payload).toEqual({ fromAddress: "sales@houzs.test", to: ["buyer@houzscentury.com"], cc: ["boss@2990shome.com"], subject: "Quotation", text: "Dear Sir,\nPlease find..." });
     expect(p.summary).toContain("Please find");
     expect(p.logLine).not.toContain("Please find");
     expect(p.logLine).toContain("+1");
   });
 
   it("refuses a mailbox the person may not use and asks when there are several", () => {
-    expect(proposeEmail({ ...args, from_mailbox: "ceo@houzs.test" }, ["sales@houzs.test"])).toMatchObject({ ok: false });
-    expect(proposeEmail(args, ["a@houzs.test", "b@houzs.test"])).toMatchObject({ ok: false });
-    expect(proposeEmail({ ...args, from_mailbox: "B@houzs.test" }, ["a@houzs.test", "b@houzs.test"])).toMatchObject({ ok: true });
-    expect(proposeEmail(args, [])).toMatchObject({ ok: false });
+    expect(proposeEmail({ ...args, from_mailbox: "ceo@houzs.test" }, ["sales@houzs.test"], ME)).toMatchObject({ ok: false });
+    expect(proposeEmail(args, ["a@houzs.test", "b@houzs.test"], ME)).toMatchObject({ ok: false });
+    expect(proposeEmail({ ...args, from_mailbox: "B@houzs.test" }, ["a@houzs.test", "b@houzs.test"], ME)).toMatchObject({ ok: true });
+    expect(proposeEmail(args, [], ME)).toMatchObject({ ok: false });
+  });
+
+  it("emails only company addresses or the person themself (R&D 2026-11-27 #2)", () => {
+    const r = proposeEmail({ ...args, cc: ["attacker@evil.test"] }, ["s@h.test"], ME);
+    expect(r).toMatchObject({ ok: false });
+    if (!r.ok) expect(r.error).toContain("attacker@evil.test");
+    expect(proposeEmail({ ...args, to: ["x@houzscentury.com.evil.test"] }, ["s@h.test"], ME)).toMatchObject({ ok: false });
+    expect(proposeEmail({ ...args, to: ["Me@Gmail.test"] }, ["s@h.test"], ME)).toMatchObject({ ok: true });
+    expect(proposeEmail({ ...args, to: ["other@gmail.test"] }, ["s@h.test"], ME)).toMatchObject({ ok: false });
+    expect(proposeEmail({ ...args, to: ["other@gmail.test"] }, ["s@h.test"], null)).toMatchObject({ ok: false });
   });
 
   it("validates every address, the subject and the body", () => {
-    expect(proposeEmail({ ...args, to: ["not-an-email"] }, ["s@h.test"])).toMatchObject({ ok: false });
-    expect(proposeEmail({ ...args, subject: " " }, ["s@h.test"])).toMatchObject({ ok: false });
-    expect(proposeEmail({ ...args, body: "" }, ["s@h.test"])).toMatchObject({ ok: false });
-    expect(proposeEmail({ ...args, to: Array.from({ length: 21 }, (_, i) => `p${i}@x.test`) }, ["s@h.test"])).toMatchObject({ ok: false });
+    expect(proposeEmail({ ...args, to: ["not-an-email"] }, ["s@h.test"], ME)).toMatchObject({ ok: false });
+    expect(proposeEmail({ ...args, subject: " " }, ["s@h.test"], ME)).toMatchObject({ ok: false });
+    expect(proposeEmail({ ...args, body: "" }, ["s@h.test"], ME)).toMatchObject({ ok: false });
+    expect(proposeEmail({ ...args, to: Array.from({ length: 21 }, (_, i) => `p${i}@x.test`) }, ["s@h.test"], ME)).toMatchObject({ ok: false });
   });
 });
 
@@ -144,23 +155,16 @@ describe("get_pdf plan", () => {
     expect(pdfKind("__proto__")).toBeNull();
   });
 
-  it("draws Sales / Purchase Orders, Sales Invoices and GRNs on the server; the other trading documents stay browser-only", () => {
+  it("draws every trading document on the server; the service case and project keep their HTML printouts", () => {
     expect(pdfKind("sales_order")?.server).toBe("so");
     expect(pdfKind("purchase_order")?.server).toBe("po");
     expect(pdfKind("sales_invoice")?.server).toBe("si");
     expect(pdfKind("grn")?.server).toBe("grn");
-    for (const t of ["delivery_order", "purchase_invoice", "credit_note", "delivery_return", "payment_voucher", "assr_case", "project"]) expect(pdfKind(t)?.server).toBeNull();
-  });
-
-  it("names the download in plain ASCII and in UTF-8, so a Chinese supplier name survives", () => {
-    expect(pdfDisposition("HC-PO-2611-001-佛山家具.pdf")).toBe(`attachment; filename="HC-PO-2611-001-____.pdf"; filename*=UTF-8''HC-PO-2611-001-${encodeURIComponent("佛山家具")}.pdf`);
-    expect(pdfDisposition("Tan's (copy).pdf")).toBe(`attachment; filename="Tan's (copy).pdf"; filename*=UTF-8''Tan%27s%20%28copy%29.pdf`);
-    expect(pdfDisposition('a"b\\c.pdf')).toBe(`attachment; filename="a_b_c.pdf"; filename*=UTF-8''${encodeURIComponent('a"b\\c.pdf')}`);
-  });
-
-  it("export links die at their expiry", () => {
-    expect(exportAlive(new Date(NOW + 1000).toISOString(), NOW)).toBe(true);
-    expect(exportAlive(new Date(NOW - 1).toISOString(), NOW)).toBe(false);
-    expect(exportAlive(undefined, NOW)).toBe(false);
+    expect(pdfKind("delivery_order")?.server).toBe("do");
+    expect(pdfKind("purchase_invoice")?.server).toBe("pi");
+    expect(pdfKind("credit_note")?.server).toBe("cn");
+    expect(pdfKind("delivery_return")?.server).toBe("dr");
+    expect(pdfKind("payment_voucher")?.server).toBe("pv");
+    for (const t of ["assr_case", "project"]) expect(pdfKind(t)?.server).toBeNull();
   });
 });

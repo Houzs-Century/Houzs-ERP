@@ -20,7 +20,7 @@ import {
 import { useSuppliers } from '../../vendor/scm/lib/suppliers-queries';
 import { useCreateDriver } from '../../vendor/scm/lib/drivers-queries';
 import { useCreateHelper } from '../../vendor/scm/lib/helpers-queries';
-import { useCreateLorry, LORRY_TYPES, LORRY_TYPE_LABEL, type LorryType } from '../../vendor/scm/lib/lorries-queries';
+import { useCreateLorry, useEngineOffIds, LORRY_TYPES, LORRY_TYPE_LABEL, type LorryType } from '../../vendor/scm/lib/lorries-queries';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
@@ -406,6 +406,7 @@ const SupplierPicker = ({ value, onChange }: {
 
 const CarrierFleet = ({ companyId, companyName }: { companyId: string; companyName: string }) => {
   const fleet = useThreePLFleet(companyId);
+  const engineOff = useEngineOffIds();
   const notify = useNotify();
 
   const createLorry = useCreateLorry();
@@ -466,7 +467,7 @@ const CarrierFleet = ({ companyId, companyName }: { companyId: string; companyNa
           sub: [l.type ? (LORRY_TYPE_LABEL as Partial<Record<string, string>>)[l.type] ?? l.type : null, l.capacity_m3 != null ? `${l.capacity_m3} m3` : null,
             l.length_ft && l.width_ft && l.height_ft ? `${l.length_ft} x ${l.width_ft} x ${l.height_ft} ft` : null]
             .filter(Boolean).join(' · '),
-          visual: <LorrySide box={l.length_ft && l.width_ft && l.height_ft ? { length: Number(l.length_ft), width: Number(l.width_ft), height: Number(l.height_ft) } : null} />,
+          visual: <LorrySide box={l.length_ft && l.width_ft && l.height_ft ? { length: Number(l.length_ft), width: Number(l.width_ft), height: Number(l.height_ft) } : null} engineOff={engineOff.has(l.id)} />,
         }))}
         loading={fleet.isLoading}
         form={

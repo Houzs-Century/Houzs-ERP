@@ -2,7 +2,8 @@ import { scopeToAllowedCompanies, allowedCompaniesSql } from './companyScope';
 import { dateOrNull } from './date-coerce';
 import { assrLegGuardSql, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, ASSR_STATUS_PICK_SOURCE, ASSR_ACTUAL_COL, ASSR_CANCELLED_COL } from './assr-board-scope';
 import { assrExtraMarkSql, assrExtraFieldSql, EXTRA_FIELD_COL } from './assr-extra-legs';
-import { logActivity } from '../../services/assr';
+import { logActivity, transitionStage } from '../../services/assr';
+import { sendCompletionSurvey } from '../../services/assrCompletionSurvey';
 import { todayMyt } from './my-time';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono ctx / the untyped scm PostgREST client, as elsewhere in this route
@@ -131,10 +132,14 @@ export async function writeNonSoFields(
      delivered -> stamp actual_* (leg shows DELIVERED), clear cancelled_*
      cancelled -> stamp cancelled_* (leg DROPS off the board), clear actual_*
      pending   -> clear both (leg back to pending)
-   It records the step and NEVER closes the case (closure stays a separate ASSR-
-   module action). The caller has already run assrLegGuardSql, so this re-reads
-   nothing — it writes + logs. Here (not in the router) to keep delivery-planning.ts
-   under its size ceiling. */
+   It records the step and otherwise stays leg-only. The ONE exception (G5, owner
+   2026-12-10, Option A): the first-trip delivery leg marked Delivered closes the
+   case exactly as a crew POD does, because the stage is still pending_delivery_service
+   (the same guard advanceServiceCase uses). Every other leg/status/stage stays
+   leg-only — closure is otherwise a separate ASSR-module action. The caller has
+   already run assrLegGuardSql, so this re-reads nothing beyond that stage check —
+   it writes + logs. Here (not in the router) to keep delivery-planning.ts under its
+   size ceiling. */
 export async function writeAssrLegStatus(
   c: Ctx, caseId: number, jobKind: keyof typeof ASSR_ACTUAL_COL, status: 'delivered' | 'cancelled' | 'pending', by: string,
 ): Promise<EditResult> {
@@ -143,7 +148,14 @@ export async function writeAssrLegStatus(
   const cancelledAt = status === 'cancelled' ? today : null;
   const action = status === 'delivered' ? 'leg_delivered' : status === 'cancelled' ? 'leg_cancelled' : 'leg_reopened';
   const verb = status === 'delivered' ? 'marked delivered' : status === 'cancelled' ? 'cancelled' : 'reopened';
+  const closesCase = jobKind === 'delivery' && status === 'delivered';
   try {
+    // company-scope: the case was admitted by the caller's assrLegGuardSql predicate;
+    // read its stage now to mirror the crew-POD close (G5, owner 2026-12-10).
+    const fresh = closesCase
+      ? ((await c.env.DB.prepare(`SELECT stage FROM assr_cases WHERE id = ?`).bind(caseId).first()) as { stage: string | null } | null)
+      : null;
+    const stage = String(fresh?.stage ?? '');
     const res = await c.env.DB.prepare(
       `UPDATE assr_cases SET ${ASSR_ACTUAL_COL[jobKind]} = ?, ${ASSR_CANCELLED_COL[jobKind]} = ?, updated_at = datetime('now')
         WHERE id = ? AND archived_at IS NULL`,
@@ -151,6 +163,11 @@ export async function writeAssrLegStatus(
     if (!res.meta.changes) return { status: 404, body: { error: 'not_found' } };
     await logActivity(c.env, caseId, action, null, status === 'pending' ? null : today,
       `${jobKind} leg ${verb} on the Delivery Planning board by ${by}`, null, 'service');
+    if (closesCase && stage === 'pending_delivery_service') {
+      const userId = Number(c.get('houzsUser')?.id) || 0;
+      await transitionStage(c.env, caseId, 'completed', userId, 'Delivered on the board');
+      await sendCompletionSurvey(c.env, caseId);
+    }
   } catch (e) {
     return { status: 500, body: { error: 'update_failed', reason: String((e as Error).message).slice(0, 200) } };
   }

@@ -164,8 +164,15 @@ export function proposeMeeting(args: Obj, boot: MeetingBootstrap, now: number): 
 export const MAX_RECIPIENTS = 20;
 export const MAX_BODY_CHARS = 20_000;
 
+/** Interim fence (R&D 2026-11-27 #2): the AI can confirm its own proposal, so it may email only the company or the person themself. */
+export const COMPANY_MAIL_DOMAINS = ["houzscentury.com", "2990shome.com"];
+export const mayReceive = (addr: string, me: string | null): boolean => {
+  const a = addr.toLowerCase();
+  return (!!me && a === me.toLowerCase()) || COMPANY_MAIL_DOMAINS.includes(a.slice(a.lastIndexOf("@") + 1));
+};
+
 /** propose_email → the body routes/mail-center.ts POST /compose takes, checked the way Compose checks it. */
-export function proposeEmail(args: Obj, senders: string[]): Proposal {
+export function proposeEmail(args: Obj, senders: string[], me: string | null): Proposal {
   const to = strList(args.to);
   const cc = strList(args.cc);
   const subject = str(args.subject).slice(0, 300);
@@ -174,6 +181,8 @@ export function proposeEmail(args: Obj, senders: string[]): Proposal {
   if (to.length + cc.length > MAX_RECIPIENTS) return { ok: false, error: `At most ${MAX_RECIPIENTS} recipients.` };
   const bad = [...to, ...cc].find((a) => !EMAIL_RE.test(a));
   if (bad) return { ok: false, error: `Not a valid email address: ${bad}` };
+  const outside = [...to, ...cc].find((a) => !mayReceive(a, me));
+  if (outside) return { ok: false, error: `For now the AI may email only company addresses (@${COMPANY_MAIL_DOMAINS.join(", @")}) or you. ${outside} is outside the company: send that one yourself from the Mail Center.` };
   if (!subject) return { ok: false, error: "The email needs a subject." };
   if (!body) return { ok: false, error: "The email needs a message." };
   if (body.length > MAX_BODY_CHARS) return { ok: false, error: `The message is too long (at most ${MAX_BODY_CHARS} characters).` };
@@ -192,7 +201,7 @@ export function proposeEmail(args: Obj, senders: string[]): Proposal {
   }
   const payload = { fromAddress: from, to, cc, subject, text: body };
   const preview = body.length > 1500 ? `${body.slice(0, 1500)}\n[... ${body.length - 1500} more characters]` : body;
-  const lines = [`Send an email (it leaves the company)`, `From: ${from}`, `To: ${to.join(", ")}`];
+  const lines = [`Send an email`, `From: ${from}`, `To: ${to.join(", ")}`];
   if (cc.length) lines.push(`Cc: ${cc.join(", ")}`);
   lines.push(`Subject: ${subject}`, "", preview);
   const logLine = `email to ${to[0]}${to.length + cc.length > 1 ? ` +${to.length + cc.length - 1}` : ""}: "${subject.slice(0, 80)}"`;
@@ -341,38 +350,22 @@ export function shapeFlow(body: unknown, origin: string, extra: Map<string, { da
 }
 
 
-export const EXPORT_TTL_MS = 15 * 60 * 1000;
-export const EXPORT_PREFIX = "mcp-exports/";
-export const EXPORT_KEY_RE = /^[A-Za-z0-9_-]{40,64}$/;
-
 /** Documents get_pdf knows.
  *  `server` = drawn on the Worker as a finished PDF by the browser's own generator (services/mcp-pdf.ts);
  *  `print` = the ERP's own server-side print route (HTML); neither = the PDF is made in the browser only. */
-export const PDF_KINDS: Record<string, { server: "so" | "po" | "si" | "grn" | null; print: ((id: string) => string) | null; financeOnly: boolean }> = {
+export type PdfServerKind = "so" | "po" | "si" | "grn" | "do" | "pi" | "cn" | "dr" | "pv";
+export const PDF_KINDS: Record<string, { server: PdfServerKind | null; print: ((id: string) => string) | null; financeOnly: boolean }> = {
   sales_order: { server: "so", print: null, financeOnly: false },
-  delivery_order: { server: null, print: null, financeOnly: false },
+  delivery_order: { server: "do", print: null, financeOnly: false },
   sales_invoice: { server: "si", print: null, financeOnly: false },
   purchase_order: { server: "po", print: null, financeOnly: false },
   grn: { server: "grn", print: null, financeOnly: false },
-  purchase_invoice: { server: null, print: null, financeOnly: false },
-  credit_note: { server: null, print: null, financeOnly: false },
-  delivery_return: { server: null, print: null, financeOnly: false },
-  payment_voucher: { server: null, print: null, financeOnly: false },
+  purchase_invoice: { server: "pi", print: null, financeOnly: false },
+  credit_note: { server: "cn", print: null, financeOnly: false },
+  delivery_return: { server: "dr", print: null, financeOnly: false },
+  payment_voucher: { server: "pv", print: null, financeOnly: false },
   assr_case: { server: null, print: (id) => `/api/assr-print/${encodeURIComponent(id)}?variant=customer`, financeOnly: false },
   project: { server: null, print: (id) => `/api/projects-print/${encodeURIComponent(id)}`, financeOnly: true },
 };
 
-/** A server PDF's download name for the Content-Disposition header: an ASCII fallback plus the UTF-8 original. */
-export function pdfDisposition(filename: string): string {
-  const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-  const utf8 = encodeURIComponent(filename).replace(/['()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
-}
-
 export const pdfKind = (t: string) => (Object.prototype.hasOwnProperty.call(PDF_KINDS, t) ? PDF_KINDS[t] : null);
-
-/** Is an export link still alive? Missing or unreadable expiry = expired. */
-export function exportAlive(expiresAt: string | undefined, now: number): boolean {
-  const t = Date.parse(expiresAt ?? "");
-  return Number.isFinite(t) && t > now;
-}

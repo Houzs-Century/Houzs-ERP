@@ -26,27 +26,26 @@ import { actionRoute, armAction, disarmAction, MCP_ACTION_HEADER, MCP_INNER_HEAD
 import {
   ACTIONS_OFF,
   actionOutcome,
-  EXPORT_KEY_RE,
-  EXPORT_PREFIX,
-  EXPORT_TTL_MS,
-  exportAlive,
   flowAnchorFromId,
   flowAnchorFromSearch,
   MAX_CONFIRMED_PER_DAY,
   PENDING_TTL_MS,
-  pdfDisposition,
   pdfKind,
   flowSpec,
   pickDateAmount,
+  COMPANY_MAIL_DOMAINS,
   proposeEmail,
   proposeMeeting,
   readBootstrap,
   shapeFlow,
   type ActionKind,
+  type PdfServerKind,
   type Proposal,
 } from "../services/mcp-actions";
 import { isFinanceViewer, isProductCostViewer } from "../services/pmsAccess";
-import { grnPdf, PdfReadError, purchaseOrderPdf, salesInvoicePdf, salesOrderPdf, type PdfReader } from "../services/mcp-pdf";
+import { creditNotePdf, deliveryOrderPdf, deliveryReturnPdf, grnPdf, paymentVoucherPdf, PdfReadError, purchaseInvoicePdf, purchaseOrderPdf, salesInvoicePdf, salesOrderPdf, type PdfReader, type ServerPdf } from "../services/mcp-pdf";
+import { MAX_TEXT_CHARS, runGetDocument, runGetFile, type GetDocumentDeps } from "../services/mcp-get-document";
+import { filePart, fileUri, partArg, type FileItem, type ImageItem, type ResourceItem } from "../services/mcp-file-parts";
 import { docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, searchResults, singleMonth, summariseDelivery, summariseSales, type Window } from "../services/mcp-quick";
 import { classifyPath, moduleCatalog, readablePaths, redactMoney, redactSecrets, type RouteInfo } from "../services/mcp-access";
 import {
@@ -62,21 +61,22 @@ import {
   logCall,
   MCP_ADMIN_PERMISSION,
   pkceS256,
-  randomToken,
   refreshTokens,
   registerClient,
   resolveAccessToken,
   validRedirectUri,
 } from "../services/mcp-store";
+import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../services/mcp-all-pages";
 import { answerCacheKey, cachedAnswer, cacheTtlFor, RATE_LIMITED_NOTE, rateLimitRefusal } from "../services/mcp-ratelimit";
 import { writeAudit } from "../services/audit";
 import { actionSwitches, type ActionSwitches } from "../services/mcp-store";
 import { caseIdFrom, caseIdFromList, isActionKind, kindAllowed, kindOffText, pickThread, proposeMailReply, proposeNote, THREAD_ID_RE, WRITE_TOOLS, writeOutcome, type WriteKind, type WriteProposal } from "../services/mcp-write-actions";
 import { ROLE_PROMPTS, rolePromptText, visibleRolePrompts, visibleTools, withOutputSchemas, withStructured } from "../services/mcp-round4c";
-import { CACHEABLE_TOOLS, isRound3Tool, mcpXlsxDownload, ROUND3_INSTRUCTIONS, ROUND3_TOOLS, runRound3Tool } from "../services/mcp-round3";
+import { CACHEABLE_TOOLS, isRound3Tool, ROUND3_INSTRUCTIONS, ROUND3_TOOLS, runRound3Tool } from "../services/mcp-round3";
+import { runChangeHistory } from "../services/mcp-change-history";
 import { HOWTO_INSTRUCTIONS, HOWTO_PROMPTS, HOWTO_TOOLS, howtoPromptText, isHowtoTool, redactQuestion, runHowtoTool } from "../services/mcp-howto";
 import { isScreenTool, runScreenTool, SCREEN_INSTRUCTIONS, SCREEN_PROMPTS, SCREEN_TOOLS, screenPromptText } from "../services/mcp-screen";
-import { annotatedHtml, annotatedSvg, resolveShot, SHOW_ME_TOOL, showMeText } from "../services/mcp-show-me";
+import { annotatedSvg, resolveShot, SHOW_ME_TOOL, showMeText } from "../services/mcp-show-me";
 
 type HonoEnv = { Bindings: Env };
 const app = new Hono<HonoEnv>();
@@ -91,7 +91,7 @@ export function mcpAppRoutes(): RouteInfo[] {
 }
 
 export const MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-export const MAX_RESULT_CHARS = 30_000;
+export const MAX_RESULT_CHARS = MAX_TEXT_CHARS;
 const SERVER_INFO = { name: "houzs-erp", title: "Houzs ERP", version: "1.0.0" };
 
 /**
@@ -149,7 +149,7 @@ app.post("/oauth/register", async (c) => {
   }
   const uris = Array.isArray(body.redirect_uris) ? body.redirect_uris.map(String) : [];
   if (uris.length === 0 || uris.length > 5 || uris.some((u) => u.length > 500 || !validRedirectUri(u))) {
-    return c.json({ error: "invalid_redirect_uri", error_description: "1-5 https redirect URIs required" }, 400);
+    return c.json({ error: "invalid_redirect_uri", error_description: "1-5 redirect URIs required, each on claude.ai, claude.com, chatgpt.com or this computer (localhost)" }, 400);
   }
   const cl = await registerClient(c.env.DB, typeof body.client_name === "string" ? body.client_name : "AI app", uris);
   return c.json(
@@ -176,7 +176,7 @@ app.get("/oauth/authorize", async (c) => {
   if (!clientId || !redirectUri) return plain("Invalid request: missing client or redirect address.");
   const cl = await getClient(c.env.DB, clientId);
   if (!cl) return plain("This AI app is not registered. Remove the connector and add it again.");
-  if (!cl.redirectUris.includes(redirectUri)) return plain("Invalid request: the return address does not match this app.");
+  if (!cl.redirectUris.includes(redirectUri) || !validRedirectUri(redirectUri)) return plain("Invalid request: the return address does not match this app.");
   if (q("response_type") !== "code") return plain("Only response_type=code is supported.");
   if (!q("code_challenge") || q("code_challenge_method") !== "S256") return plain("This app must use PKCE (S256).");
   const id = await createAuthRequest(c.env.DB, { clientId, redirectUri, state: q("state"), codeChallenge: q("code_challenge") });
@@ -194,7 +194,8 @@ app.post("/oauth/token", async (c) => {
   }
   const err = (error: string, desc: string, status: 400 | 401 = 400) => c.json({ error, error_description: desc }, status, { "Cache-Control": "no-store" });
   const clientId = f.client_id || "";
-  if (!clientId || !(await getClient(c.env.DB, clientId))) return err("invalid_client", "Unknown client", 401);
+  const tokenClient = clientId ? await getClient(c.env.DB, clientId) : null;
+  if (!tokenClient || !tokenClient.redirectUris.every(validRedirectUri)) return err("invalid_client", "Unknown client", 401);
 
   let userId: number;
   let issued: Awaited<ReturnType<typeof issueTokens>>;
@@ -231,7 +232,6 @@ export type McpIdentity = { tokenId: string; clientId: string; user: AuthUser };
 type Identity = McpIdentity;
 type RpcReq = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
-type ImageItem = { type: "image"; data: string; mimeType: string };
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
 
 export const MCP_INSTRUCTIONS = `You are connected to Houzs ERP (Houzs Century furniture retail + the 2990's POS: sales orders, projects / exhibitions, service cases (ASSR), purchasing, delivery, warehouse, accounting, HR, fleet) as the signed-in staff member.
@@ -242,7 +242,12 @@ ANSWER FAST: use a quick answer first. It is one call and already summarised.
 ${ROUND3_INSTRUCTIONS}
 - One document, customer or supplier by number or name, or the status of an order: search {query}, then fetch {id} for the full record.
 - The chain of a document (sales order -> delivery orders -> invoices -> payments, and purchase orders -> goods received -> purchase invoices, or backwards from any of them): document_flow {number_or_id}.
-- A document's PDF / printout: get_pdf {type, id} (ids from search).
+- Who created or changed a document, when, and what changed (before -> after): change_history {number}.
+- When a person asks for a document by number ("send me SO-2611-011"), or for a product's photos, a record's files or a staff picture, call get_document {number}: it returns the key data, the PDF, and the list of the record's files. For a file the person wants (the signed order, a POD photo, a scan), call get_file {id: fileId}; fetch only the files they ask for.
+- A document's PDF / printout by search id: get_pdf {type, id} (ids from search).
+- FILES: every PDF, Excel file, printout and attachment comes back as the file itself in the reply, never as a link. A file over 10 MB comes in parts: the reply says parts N and the call for the next part (part: 2, 3 ...); a PDF is cut into whole PDFs by pages, anything else into pieces to join in order.
+- Staff lists (who works here, by role): erp_get /api/users (everyone, with role_name, department_ids, company_ids, brands), /api/fleet/staff (drivers, helpers, storekeepers), /api/scm/drivers and /api/scm/helpers (delivery crew), /api/scm/scan-so/salespeople (salesperson names). Each needs the same permission as the Users or Fleet page.
+- Last Mile Delivery / fleet-day numbers (per lorry done / drops, run status, day stats, late, to arrange): erp_get /api/scm/fleet-day/summary {date: YYYY-MM-DD}, not /api/scm/trips/day (that is raw trip stops only).
 Only when no quick answer fits: list_modules, then list_endpoints for a module, then erp_get. Most of the trading ERP is under /api/scm/... With erp_get pass "fields" (only the keys you need) and query parameters (dates YYYY-MM-DD, page/limit, search, status) to keep replies small.
 Two companies share the ERP: HOUZS (default) and 2990 (the 2990's POS). Pass company "2990" to sales_summary, delivery_summary, search, fetch or erp_get for 2990 data, if this person may see it.
 Money in the ERP is integer sen (RM x 100) unless a field says RM. Dates are Malaysia time.
@@ -255,6 +260,7 @@ const readOnly = { readOnlyHint: true, openWorldHint: false };
 const actionHint = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
 const CONFIRM_RULE = "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes.";
 const COMPANY_PARAM = { type: "string", enum: ["HOUZS", "2990"], description: "Which company's data (default HOUZS)" };
+const PART_PARAM = { type: "integer", minimum: 1, description: "Which part of a file over 10 MB (1..N, default 1); the reply says how many parts there are" };
 const PERIOD_PROPS = {
   period: { type: "string", description: "YYYY-MM, YYYY-Qn or YYYY. Default: this month (to today)." },
   from: { type: "string", description: "YYYY-MM-DD; with to, instead of period." },
@@ -305,13 +311,14 @@ export const MCP_TOOLS = [
   {
     name: "erp_get",
     title: "Read from the ERP",
-    description: "Read one ERP endpoint as the signed-in person (GET only) and return its JSON. Large replies are cut; pass fields and narrow them with query parameters.",
+    description: `Read one ERP endpoint as the signed-in person (GET only) and return its JSON. Large replies are cut at ${MAX_RESULT_CHARS} characters; pass fields and narrow them with query parameters. For a paged list set all_pages to read every page in one call (up to ${ALL_PAGES_MAX_ROWS} rows, counted as one lookup).`,
     inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "Endpoint path without query string, with real ids in place of :id, e.g. /api/scm/sales-orders" },
         query: { type: "object", description: "Query parameters, e.g. {\"from\":\"2026-11-01\",\"to\":\"2026-11-30\"}", additionalProperties: { type: ["string", "number", "boolean"] } },
         fields: { type: "array", items: { type: "string" }, description: "Only keep these keys (at any depth), e.g. [\"doc_no\",\"status\",\"total_sen\"]. Makes big replies small and fast." },
+        all_pages: { type: "boolean", description: `Read page 1, 2, 3... of a paged list (query "page") and join the rows, up to ${ALL_PAGES_MAX_ROWS} rows. Keep any page-size parameter (limit, pageSize, per_page) at its largest. The reply starts with allPages: rowsRead, total, nextPage (continue from there with query.page) and why reading stopped.` },
         company: COMPANY_PARAM,
       },
       required: ["path"],
@@ -328,10 +335,57 @@ export const MCP_TOOLS = [
     annotations: readOnly,
   },
   {
+    name: "change_history",
+    title: "Who changed a document, when, and what (its change history)",
+    description:
+      "The change history of one document by its number: every recorded action with WHEN (Malaysia time), WHO (and the real operator for a 'log in as' session or the person on a shared account, when recorded) and WHAT changed (field: from -> to), newest first. Sales orders, purchase orders, goods received, delivery orders (including status moves by right-click, QR scan and POD photos), sales invoices, purchase invoices, credit notes and payment vouchers. The document is opened as the signed-in person first: no permission to the document, no history.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        number: { type: "string", description: "The document number, e.g. HC-SO-2611-011, or an id from search such as delivery_order:<id>" },
+        limit: { type: "integer", description: "How many entries, newest first (default 100, at most 500)." },
+        company: COMPANY_PARAM,
+      },
+      required: ["number"],
+      additionalProperties: false,
+    },
+    annotations: readOnly,
+  },
+  {
+    name: "get_document",
+    title: "A document or record by its number, with its PDF and its list of files",
+    description:
+      "One document or record by its number, code or name: sales order, delivery order, sales invoice, purchase order, GRN, purchase invoice, credit note, delivery return, payment voucher, service case, project, supplier, customer, product (code or name), or a member of staff (by name). Returns its key data (date, status, party, amount, lines); for a trading document the PDF itself (the same document the ERP's Print / PDF button makes) attached as the file (no link; a PDF over 10 MB comes as part 1 and get_pdf gives the rest); and a LIST of the files the record's ERP page shows (original order scans, payment slips, POD photos, the customer's signature, supplier invoice scans, voucher proofs, service case photos and videos, line photos, product photos, a staff picture) as {fileId, name, mimeType, sizeKB}. No file is attached here: call get_file with a fileId for the one the person wants. Read as the signed-in person: what they cannot open in the ERP comes back as no permission.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        number: { type: "string", description: "The document number, product code, or a record's exact code or name, e.g. HC-SO-2611-011" },
+        attachments: { type: "boolean", description: "Also list the record's files (default true)." },
+        company: COMPANY_PARAM,
+      },
+      required: ["number"],
+      additionalProperties: false,
+    },
+    annotations: readOnly,
+  },
+  {
+    name: "get_file",
+    title: "One uploaded file or photo of a record",
+    description:
+      "ONE file from the list get_document returned, by its fileId. The record it belongs to is opened again as the signed-in person and the file must still be on it. Returns the file itself, never a link: an image as an image; a PDF, spreadsheet, scan or video as a file with its own type. Big files come in parts (part=1..N, at most 10 MB each): a PDF as whole PDFs by pages, anything else as pieces to join in order. Over 100 MB it is not sent.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: "A fileId exactly as get_document listed it" }, part: PART_PARAM, company: COMPANY_PARAM },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: readOnly,
+  },
+  {
     name: "get_pdf",
     title: "PDF / printout of a document",
     description:
-      "A document's printout. A sales order, purchase order, sales invoice or goods received note (grn) comes back as a download link to the PDF file itself (the same document the ERP's Print / PDF button makes), valid for 15 minutes. A service case (customer copy) or a project debrief comes back as a printout link valid for 15 minutes (open it, then print or save as PDF). Delivery orders (their printed QR is a public scan link minted at print time, so only the ERP page prints them) and the other trading documents make their PDF in the browser: you get the ERP page link, and the person presses Print / PDF there.",
+      "A document's printout. A sales order, delivery order (with its scan QR), sales invoice, purchase order, goods received note (grn), purchase invoice, credit note, delivery return or payment voucher comes back as the PDF file itself (the same document the ERP's Print / PDF button makes), never a link; big files come in parts (part=1..N, at most 10 MB each, whole PDFs by pages). A payment voucher's PDF is the voucher page only; its attached bills are added by the ERP page's Print. A service case (customer copy) or a project debrief comes back as the ERP's printout itself, an HTML file (open it, then print or save as PDF).",
     inputSchema: {
       type: "object",
       properties: {
@@ -341,6 +395,7 @@ export const MCP_TOOLS = [
           description: "The kind of document (the part before ':' in a search id)",
         },
         id: { type: "string", description: "The id (the part after ':' in a search id)" },
+        part: PART_PARAM,
         company: COMPANY_PARAM,
       },
       required: ["type", "id"],
@@ -371,7 +426,7 @@ export const MCP_TOOLS = [
   {
     name: "propose_email",
     title: "Propose an email (the person confirms)",
-    description: `Prepare an email from one of the person's own Mail Center mailboxes. Nothing is sent yet: it returns a summary and a confirmationId. ${CONFIRM_RULE} Once confirmed the email leaves the company. Plain text, no attachments.`,
+    description: `Prepare an email from one of the person's own Mail Center mailboxes. Nothing is sent yet: it returns a summary and a confirmationId. ${CONFIRM_RULE} Recipients must be company addresses (@${COMPANY_MAIL_DOMAINS.join(", @")}) or the person themself. Plain text, no attachments.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -479,9 +534,15 @@ export async function readAs(k: InnerCaller, token: string, rawPath: string, que
   return { ok: true, status: res.status, value: money.value, removed: [...removed], target };
 }
 
-const PDF_BYTE_PREFIXES = ["/api/scm/mfg-sales-orders/", "/api/scm/mfg-purchase-orders/", "/api/branding/logo?", "/api/projects/brands/logo?"];
+const PDF_BYTE_PREFIXES = ["/api/scm/mfg-sales-orders/", "/api/scm/mfg-purchase-orders/", "/api/scm/delivery-orders-mfg/", "/api/branding/logo?", "/api/projects/brands/logo?"];
 function pdfReader(c: Context<HonoEnv>, token: string, company: string | null): PdfReader {
   return {
+    origin: originOf(c),
+    doScanToken: async (doId) => {
+      const res = await innerGet(c, token, `/api/scm/delivery-orders-mfg/${encodeURIComponent(doId)}/scan-token`, company);
+      const body = res.ok ? ((await jsonOrNull(res, "scan-token")) as { scanToken?: unknown } | null) : null;
+      return typeof body?.scanToken === "string" && body.scanToken ? body.scanToken : null;
+    },
     json: async <T>(apiPath: string): Promise<T> => {
       const [path, qs] = apiPath.split("?");
       const r = await readValue(c, token, path, qs ? Object.fromEntries(new URLSearchParams(qs)) : undefined, company);
@@ -523,6 +584,49 @@ export async function readEndpoint(
   if (r.removed.length) notes.push(`Credential fields removed: ${r.removed.join(", ")}.`);
   if (cut) notes.push(`Reply cut at ${MAX_RESULT_CHARS} characters. Pass "fields" and narrow it with query parameters (dates, page/limit, search), or use a quick answer.`);
   return { result: text((notes.length ? notes.join(" ") + "\n" : "") + out), status: r.status, note: "", target: r.target, body: r.value, removed: r.removed };
+}
+
+/** erp_get with all_pages: every page of one list endpoint, joined, cut at a whole row when too long. */
+export async function readAllPagesEndpoint(
+  c: Context<HonoEnv>,
+  token: string,
+  rawPath: string,
+  query: Record<string, unknown> | undefined,
+  company: string | null,
+  fields: readonly string[],
+): Promise<{ result: ToolResult; status: number; note: string; target: string }> {
+  const startPage = Math.max(1, Math.floor(Number(query?.page ?? 1)) || 1);
+  let target = rawPath;
+  const removed = new Set<string>();
+  const r = await readAllPages(async (page) => {
+    const v = await readValue(c, token, rawPath, { ...(query ?? {}), page }, company);
+    if (page === startPage) target = v.target;
+    if (!v.ok) return v;
+    for (const k of v.removed) removed.add(k);
+    return { ok: true, value: v.value };
+  }, startPage);
+  if (!r.ok) return { result: text(r.message, true), status: r.status, note: r.note, target };
+  const picked = r.rows.map((row) => pickFields(row, fields));
+  let keep = picked.length;
+  const render = (n: number): string => {
+    const joined = joinedReply({ ...r, rows: picked.slice(0, n) }) as { allPages: Record<string, unknown> };
+    if (n < picked.length) joined.allPages = { ...joined.allPages, rowsReturned: n, cutBecause: `reply over ${MAX_RESULT_CHARS} characters: pass fields, or continue with query.page` };
+    return JSON.stringify(fields.length ? { allPages: joined.allPages, ...(pickFields(joined, fields) as Record<string, unknown>) } : joined);
+  };
+  let out = render(keep);
+  if (out.length > MAX_RESULT_CHARS) {
+    let lo = 0;
+    let hi = keep;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (render(mid).length <= MAX_RESULT_CHARS) lo = mid;
+      else hi = mid - 1;
+    }
+    keep = lo;
+    out = render(keep);
+  }
+  const note = removed.size ? `Credential fields removed: ${[...removed].join(", ")}.\n` : "";
+  return { result: text(note + out), status: 200, note: `all_pages: ${r.pagesRead} pages, ${r.rows.length} rows`, target: `${target} [all_pages]` };
 }
 
 const companyArg = (args: Record<string, unknown>): string | null =>
@@ -629,77 +733,137 @@ async function documentFlowTool(c: Context<HonoEnv>, token: string, q: string, c
 }
 
 
-async function getPdfTool(c: Context<HonoEnv>, id: Identity, token: string, type: string, docId: string, company: string | null): Promise<Outcome> {
+type Attached = FileItem[];
+type FileOutcome = Outcome & { attached: Attached };
+
+async function getPdfTool(c: Context<HonoEnv>, id: Identity, token: string, type: string, docId: string, company: string | null, partIn: unknown): Promise<FileOutcome> {
   const target = `pdf:${type}:${docId}`.slice(0, 200);
   const spec = pdfKind(type);
   const kind = fetchKind(type);
-  if (!spec || !kind) return { result: text(`get_pdf does not know "${type}". Use a type from search, e.g. sales_order, delivery_order, sales_invoice, purchase_order, assr_case, project.`, true), status: 400, note: "", target };
-  if (!/^[A-Za-z0-9._-]{1,80}$/.test(docId)) return { result: text("Give the document id from search.", true), status: 400, note: "", target };
+  const none = (o: Outcome): FileOutcome => ({ ...o, attached: [] });
+  if (!spec || !kind) return none({ result: text(`get_pdf does not know "${type}". Use a type from search, e.g. sales_order, delivery_order, sales_invoice, purchase_order, assr_case, project.`, true), status: 400, note: "", target });
+  if (!/^[A-Za-z0-9._-]{1,80}$/.test(docId)) return none({ result: text("Give the document id from search.", true), status: 400, note: "", target });
+  const part = partArg(partIn);
+  if (part === null) return none({ result: text("part is a whole number from 1.", true), status: 400, note: "bad part", target });
   const seen = await readValue(c, token, kind.api(docId), undefined, company);
-  if (!seen.ok) return { result: text(seen.message, true), status: seen.status, note: seen.note, target };
+  if (!seen.ok) return none({ result: text(seen.message, true), status: seen.status, note: seen.note, target });
   const page = originOf(c) + kind.page(docId);
-  const browserOnly = (why: string) => ({
+  const browserOnly = (why: string): Outcome => ({
     result: text(JSON.stringify({ page, serverPdf: false, howTo: `${why} Open the page and press Print / PDF there.` })),
     status: 200,
     note: "",
     target,
   });
-  if (spec.server) return serverPdfTool(c, id, token, spec.server, type, docId, company, page, target, browserOnly);
-  if (!spec.print) return browserOnly("This document's PDF is made in the browser by the ERP page, not on the server.");
-  if (spec.financeOnly && !isFinanceViewer(id.user)) return browserOnly("This printout carries cost and profit, which the AI connector shows only to finance.");
+  const callFor = (k: number) => `get_pdf {type: "${type}", id: "${docId}", part: ${k}}`;
+  if (spec.server) return serverPdfTool(c, token, spec.server, type, docId, company, page, target, browserOnly, part, callFor);
+  if (!spec.print) return none(browserOnly("This document's PDF is made in the browser by the ERP page, not on the server."));
+  if (spec.financeOnly && !isFinanceViewer(id.user)) return none(browserOnly("This printout carries cost and profit, which the AI connector shows only to finance."));
   const res = await innerGet(c, token, spec.print(docId), company);
   const ctype = res.headers.get("content-type") ?? "";
-  if (res.status === 401 || res.status === 403) return { result: text("Not available to your role: you do not have permission for this in the ERP.", true), status: res.status, note: "no permission", target };
-  if (!res.ok || !ctype.includes("text/html")) return browserOnly(`The printout could not be made here (HTTP ${res.status}).`);
-  const key = randomToken(32);
-  const expiresAt = new Date(Date.now() + EXPORT_TTL_MS).toISOString();
-  await c.env.POD_BUCKET.put(`${EXPORT_PREFIX}${key}.html`, await res.text(), {
-    httpMetadata: { contentType: "text/html; charset=utf-8" },
-    customMetadata: { expiresAt, userId: String(id.user.id), doc: `${type}:${docId}` },
-  });
+  if (res.status === 401 || res.status === 403) return none({ result: text("Not available to your role: you do not have permission for this in the ERP.", true), status: res.status, note: "no permission", target });
+  if (!res.ok || !ctype.includes("text/html")) return none(browserOnly(`The printout could not be made here (HTTP ${res.status}).`));
+  const sent = await filePart({ bytes: new Uint8Array(await res.arrayBuffer()), fileName: `${type}-${docId}-printout.html`, mimeType: "text/html", uriKind: type, uriId: docId, part, callFor });
+  if (!sent.ok) return none({ result: text(sent.message, true), status: sent.status, note: "printout refused", target });
   return {
-    result: text(JSON.stringify({ download: `${originOf(c)}/api/mcp/export/${key}`, expiresAt, page, howTo: "The link opens the ERP's own printout and works for 15 minutes. Open it, then print or save as PDF." })),
+    result: text(JSON.stringify({ ...sent.meta, page, howTo: "The attached file is the ERP's own printout (HTML). Open it, then print or save as PDF." })),
     status: 200,
-    note: "",
+    note: sent.note,
     target,
+    attached: [sent.item],
   };
 }
 
+async function renderServerPdf(
+  c: Context<HonoEnv>,
+  token: string,
+  kind: PdfServerKind,
+  type: string,
+  docId: string,
+  company: string | null,
+  target: string,
+  browserOnly: (why: string) => Outcome,
+): Promise<{ ok: true; pdf: ServerPdf } | { ok: false; out: Outcome }> {
+  try {
+    const reader = pdfReader(c, token, company);
+    const draw = { so: salesOrderPdf, po: purchaseOrderPdf, si: salesInvoicePdf, grn: grnPdf, do: deliveryOrderPdf, pi: purchaseInvoicePdf, cn: creditNotePdf, dr: deliveryReturnPdf, pv: paymentVoucherPdf }[kind];
+    return { ok: true, pdf: await draw(reader, docId) };
+  } catch (e) {
+    if (e instanceof PdfReadError) return { ok: false, out: { result: text(e.message, true), status: e.status, note: e.note, target } };
+    const why = e instanceof Error ? e.message : String(e);
+    console.warn(`[mcp] ${type} ${docId}: server render failed:`, why);
+    return { ok: false, out: { ...browserOnly(`The PDF could not be made here (${why.slice(0, 160)}).`), note: `server pdf failed: ${why}`.slice(0, 120) } };
+  }
+}
+
+const pdfNote = (pdf: ServerPdf) => `pdf ${pdf.pages}p ${Math.round(pdf.bytes.byteLength / 1024)}KB ${pdf.ms}ms`;
+
 async function serverPdfTool(
   c: Context<HonoEnv>,
-  id: Identity,
   token: string,
-  kind: "so" | "po" | "si" | "grn",
+  kind: PdfServerKind,
   type: string,
   docId: string,
   company: string | null,
   page: string,
   target: string,
   browserOnly: (why: string) => Outcome,
-): Promise<Outcome> {
-  let pdf: Awaited<ReturnType<typeof salesOrderPdf>>;
-  try {
-    const reader = pdfReader(c, token, company);
-    const draw = { so: salesOrderPdf, po: purchaseOrderPdf, si: salesInvoicePdf, grn: grnPdf }[kind];
-    pdf = await draw(reader, docId);
-  } catch (e) {
-    if (e instanceof PdfReadError) return { result: text(e.message, true), status: e.status, note: e.note, target };
-    const why = e instanceof Error ? e.message : String(e);
-    console.warn(`[mcp] get_pdf ${type} ${docId}: server render failed:`, why);
-    return { ...browserOnly(`The PDF could not be made here (${why.slice(0, 160)}).`), note: `server pdf failed: ${why}`.slice(0, 120) };
-  }
-  const key = randomToken(32);
-  const expiresAt = new Date(Date.now() + EXPORT_TTL_MS).toISOString();
-  await c.env.POD_BUCKET.put(`${EXPORT_PREFIX}${key}.pdf`, pdf.bytes, {
-    httpMetadata: { contentType: "application/pdf", contentDisposition: pdfDisposition(pdf.filename) },
-    customMetadata: { expiresAt, userId: String(id.user.id), doc: `${type}:${docId}` },
-  });
+  part: number,
+  callFor: (k: number) => string,
+): Promise<FileOutcome> {
+  const r = await renderServerPdf(c, token, kind, type, docId, company, target, browserOnly);
+  if (!r.ok) return { ...r.out, attached: [] };
+  const sent = await filePart({ bytes: r.pdf.bytes, fileName: r.pdf.filename, mimeType: "application/pdf", uriKind: type, uriId: docId, part, callFor });
+  if (!sent.ok) return { result: text(sent.message, true), status: sent.status, note: pdfNote(r.pdf), target, attached: [] };
   return {
-    result: text(JSON.stringify({ download: `${originOf(c)}/api/mcp/export/${key}`, filename: pdf.filename, pages: pdf.pages, expiresAt, page, serverPdf: true, howTo: "The link downloads the PDF itself (the same document the ERP's Print / PDF button makes) and works for 15 minutes." })),
+    result: text(JSON.stringify({ ...sent.meta, pageCount: r.pdf.pages, page, serverPdf: true, howTo: "The attached file is the PDF itself (the same document the ERP's Print / PDF button makes)." })),
     status: 200,
-    note: `pdf ${pdf.pages}p ${Math.round(pdf.bytes.byteLength / 1024)}KB ${pdf.ms}ms`,
+    note: `${pdfNote(r.pdf)} ${sent.note}`,
     target,
+    attached: [sent.item],
   };
+}
+
+
+function documentDeps(c: Context<HonoEnv>, id: Identity, token: string, company: string | null): GetDocumentDeps {
+  return {
+    origin: originOf(c),
+    read: async (path, query) => {
+      const v = await readValue(c, token, path, query, company);
+      return v.ok ? { ok: true, status: v.status, value: v.value } : { ok: false, status: v.status, message: v.message, note: v.note };
+    },
+    readRaw: async (path, query) => {
+      if (!classifyPath(path).ok) return { status: 400, value: null };
+      const qs = new URLSearchParams(Object.entries(query ?? {}).map(([k, v]) => [k, String(v)])).toString();
+      const res = await innerGet(c, token, qs ? `${path}?${qs}` : path, company);
+      return { status: res.status, value: res.ok ? await jsonOrNull(res, "get_document raw read") : null };
+    },
+    printout: async (type, docId) => {
+      const o = await getPdfTool(c, id, token, type, docId, company, 1);
+      return { isError: !!o.result.isError, text: o.result.content[0]?.text ?? "", note: o.note, attached: o.attached };
+    },
+    renderPdf: async (kind, type, docId) => {
+      const target = `pdf:${type}:${docId}`;
+      const r2 = await renderServerPdf(c, token, kind, type, docId, company, target, (why) => ({ result: text(why), status: 200, note: "", target }));
+      if (r2.ok) return { ok: true, bytes: r2.pdf.bytes, filename: r2.pdf.filename, pages: r2.pdf.pages, note: pdfNote(r2.pdf) };
+      if (r2.out.result.isError) return { ok: false, refused: true, status: r2.out.status, message: r2.out.result.content[0]?.text ?? "", note: r2.out.note };
+      return { ok: false, refused: false, why: r2.out.result.content[0]?.text ?? "", note: r2.out.note };
+    },
+    fetchFile: async (path) => {
+      if (!classifyPath(path).ok) return { status: 400, contentType: "", body: new Uint8Array() };
+      const res = await innerGet(c, token, path, company);
+      return { status: res.status, contentType: res.headers.get("content-type") ?? "", body: res.ok ? new Uint8Array(await res.arrayBuffer()) : new Uint8Array() };
+    },
+  };
+}
+
+async function getDocumentTool(c: Context<HonoEnv>, id: Identity, token: string, number: string, withFiles: boolean, company: string | null): Promise<Outcome & { attached: Attached }> {
+  const r = await runGetDocument(documentDeps(c, id, token, company), number, withFiles);
+  return { result: text(r.text, r.isError), status: r.status, note: r.note, target: r.target, attached: r.attached };
+}
+
+async function getFileTool(c: Context<HonoEnv>, id: Identity, token: string, fileId: string, part: unknown, company: string | null): Promise<Outcome & { attached: Attached }> {
+  const r = await runGetFile(documentDeps(c, id, token, company), fileId, part);
+  return { result: text(r.text, r.isError), status: r.status, note: r.note, target: r.target, attached: r.attached };
 }
 
 
@@ -717,7 +881,7 @@ async function proposeTool(c: Context<HonoEnv>, id: Identity, token: string, kin
     if (res.status === 401 || res.status === 403) return { result: text("Not available to your role: you may not send email from the Mail Center.", true), status: res.status, note: "no permission", target };
     const body = (await jsonOrNull(res, "senders")) as { senders?: unknown } | null;
     if (!res.ok || !body || !Array.isArray(body.senders)) return { result: text(`Your mailboxes could not be read (HTTP ${res.status}). Try again in a moment.`, true), status: 502, note: "senders unreadable", target };
-    p = proposeEmail(args, body.senders.map(String));
+    p = proposeEmail(args, body.senders.map(String), id.user.email);
   }
   if (!p.ok) return { result: text(p.error, true), status: 400, note: p.error.slice(0, 120), target };
   const confirmationId = await createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind, payload: { company, body: p.payload }, summary: p.logLine, ttlMs: PENDING_TTL_MS });
@@ -767,7 +931,7 @@ async function proposeWriteTool(c: Context<HonoEnv>, id: Identity, token: string
     const detail = det.ok ? await jsonOrNull(det, "mail thread") : null;
     if (detail === null) return { result: text(`The email could not be read (HTTP ${det.status}).`, true), status: 502, note: "thread unreadable", target };
     const senders = snd.ok ? ((await jsonOrNull(snd, "senders")) as { senders?: unknown } | null)?.senders : null;
-    p = proposeMailReply(args, detail, Array.isArray(senders) ? senders.map(String) : []);
+    p = proposeMailReply(args, detail, Array.isArray(senders) ? senders.map(String) : [], id.user.email);
   } else {
     if (args.record_type !== undefined && args.record_type !== "service_case") return { result: text("Only service cases take notes in the ERP (sales orders, purchase orders and customers have no note feature).", true), status: 400, note: "", target };
     const ref = caseIdFrom(args.id);
@@ -849,45 +1013,47 @@ async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: str
   return { result: text("Cancelled. Nothing was booked, sent or written."), status: 200, note: "", target: `cancel ${row.summary}` };
 }
 
+const callsEarlierInThisBatch = new WeakMap<Identity, number>();
+/** JSON-RPC requests in one POST. Calls earlier in a batch are counted against the rate limit too: their log rows are written after the reply. */
+export const MAX_BATCH = 10;
+
 const toBase64 = (bytes: Uint8Array): string => {
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 };
 
-async function showMeTool(c: Context<HonoEnv>, id: Identity, args: Record<string, unknown>): Promise<Outcome & { image: ImageItem | null }> {
+async function showMeTool(c: Context<HonoEnv>, args: Record<string, unknown>): Promise<Outcome & { image: ImageItem | null; annotated: ResourceItem | null }> {
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim().slice(0, 300) : undefined);
   const hit = resolveShot({ path: s("path"), guide_id: s("guide_id"), label: s("label"), step: typeof args.step === "number" ? args.step : undefined });
   const asked = [s("guide_id"), s("path"), s("label")].filter(Boolean).join(" ");
   if (!hit) {
-    return { result: text(JSON.stringify({ matched: false, message: "No screenshot for that yet. Use the page link from how_to / where_is instead; it highlights the button on the real page." })), status: 200, note: "no-guide", target: redactQuestion(asked || "show_me"), image: null };
+    return { result: text(JSON.stringify({ matched: false, message: "No screenshot for that yet. Use the page link from how_to / where_is instead; it highlights the button on the real page." })), status: 200, note: "no-guide", target: redactQuestion(asked || "show_me"), image: null, annotated: null };
   }
   const origin = originOf(c);
   const res = await fetch(`${origin}/help-shots/${hit.shot.file}`);
-  if (!res.ok) return { result: text(JSON.stringify(showMeText(hit, origin, null))), status: 200, note: `shot fetch ${res.status}`, target: `show_me ${hit.page}`, image: null };
+  if (!res.ok) return { result: text(JSON.stringify(showMeText(hit, origin, false))), status: 200, note: `shot fetch ${res.status}`, target: `show_me ${hit.page}`, image: null, annotated: null };
   const b64 = toBase64(new Uint8Array(await res.arrayBuffer()));
   const caption = `Press "${hit.label}" (test data, real layout)`;
-  const key = randomToken(32);
-  const expiresAt = new Date(Date.now() + EXPORT_TTL_MS).toISOString();
-  await c.env.POD_BUCKET.put(`${EXPORT_PREFIX}${key}.html`, annotatedHtml(annotatedSvg(hit, b64, caption), caption), {
-    httpMetadata: { contentType: "text/html; charset=utf-8" },
-    customMetadata: { expiresAt, userId: String(id.user.id), doc: `show_me:${hit.page}` },
-  });
-  const link = `${origin}/api/mcp/export/${key}`;
-  return { result: text(JSON.stringify(showMeText(hit, origin, link))), status: 200, note: "", target: `show_me ${hit.page} ${hit.label}`.slice(0, 200), image: { type: "image", data: b64, mimeType: "image/webp" } };
+  const svg = new TextEncoder().encode(annotatedSvg(hit, b64, caption));
+  const annotated: ResourceItem = { type: "resource", resource: { uri: fileUri("show_me", hit.page, `${hit.label}.svg`), mimeType: "image/svg+xml", blob: toBase64(svg) } };
+  return { result: text(JSON.stringify(showMeText(hit, origin, true))), status: 200, note: "", target: `show_me ${hit.page} ${hit.label}`.slice(0, 200), image: { type: "image", data: b64, mimeType: "image/webp" }, annotated };
 }
 
-async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult | { content: (ToolResult["content"][number] | ImageItem)[]; isError?: boolean }> {
+async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult | { content: (ToolResult["content"][number] | ImageItem | ResourceItem)[]; isError?: boolean }> {
   const t0 = Date.now();
   let status = 200;
   let note = "";
   let target = "";
   let result: ToolResult;
   let image: ImageItem | null = null;
+  let attached: Attached = [];
   const company = companyArg(args);
   const tag = company ? `[${company}] ` : "";
   try {
-    const overLimit = await rateLimitRefusal(c.env.DB, id.user.id, t0);
+    const already = callsEarlierInThisBatch.get(id) ?? 0;
+    callsEarlierInThisBatch.set(id, already + 1);
+    const overLimit = await rateLimitRefusal(c.env.DB, id.user.id, t0, already);
     const cacheKey = CACHEABLE_TOOLS.has(name) ? answerCacheKey(id.user.id, company, name, args) : "";
     if (overLimit) {
       result = text(overLimit, true);
@@ -896,15 +1062,17 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     } else if (isHowtoTool(name)) {
       ({ result, status, note, target } = runHowtoTool({ user: id.user, origin: originOf(c) }, name, args));
     } else if (name === "show_me") {
-      const o = await showMeTool(c, id, args);
+      const o = await showMeTool(c, args);
       ({ result, status, note, target } = o);
       image = o.image;
+      attached = o.annotated ? [o.annotated] : [];
     } else if (isScreenTool(name)) {
       ({ result, status, note, target } = runScreenTool({ user: id.user, origin: originOf(c) }, name, args));
     } else if (isRound3Tool(name)) {
-      const run = () => runRound3Tool({ read: (p, q) => readValue(c, token, p, q, company), origin: originOf(c), userId: id.user.id, bucket: c.env.POD_BUCKET, now: t0 }, name, args);
+      const run = () => runRound3Tool({ read: (p, q) => readValue(c, token, p, q, company), origin: originOf(c), userId: id.user.id, now: t0 }, name, args);
       const o = cacheKey ? await cachedAnswer(cacheKey, t0, run, cacheTtlFor(name)) : await run();
       ({ result, status, note } = o);
+      attached = o.attached ?? [];
       target = tag + o.target + ("cached" in o ? " (cached)" : "");
     } else if (name === "sales_summary" || name === "delivery_summary") {
       const w = resolveWindow(args, myToday());
@@ -920,9 +1088,29 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       const o = name === "search" ? await searchTool(c, token, String(args.query ?? args.q ?? "").trim(), company) : await fetchTool(c, token, args.id, company);
       ({ result, status, note } = o);
       target = tag + o.target;
-    } else if (name === "document_flow" || name === "get_pdf") {
-      const o = name === "document_flow" ? await documentFlowTool(c, token, String(args.number_or_id ?? "").trim(), company) : await getPdfTool(c, id, token, String(args.type ?? ""), String(args.id ?? "").trim(), company);
+    } else if (name === "document_flow") {
+      const o = await documentFlowTool(c, token, String(args.number_or_id ?? "").trim(), company);
       ({ result, status, note } = o);
+      target = tag + o.target;
+    } else if (name === "change_history") {
+      const o = await runChangeHistory({ read: (p, q) => readValue(c, token, p, q, company) }, String(args.number ?? "").trim(), args.limit);
+      result = text(o.text, o.isError);
+      ({ status, note } = o);
+      target = tag + o.target;
+    } else if (name === "get_pdf") {
+      const o = await getPdfTool(c, id, token, String(args.type ?? ""), String(args.id ?? "").trim(), company, args.part);
+      ({ result, status, note } = o);
+      attached = o.attached;
+      target = tag + o.target;
+    } else if (name === "get_document") {
+      const o = await getDocumentTool(c, id, token, String(args.number ?? "").trim(), args.attachments !== false, company);
+      ({ result, status, note } = o);
+      attached = o.attached;
+      target = tag + o.target;
+    } else if (name === "get_file") {
+      const o = await getFileTool(c, id, token, String(args.id ?? "").trim(), args.part, company);
+      ({ result, status, note } = o);
+      attached = o.attached;
       target = tag + o.target;
     } else if (name === "propose_meeting" || name === "propose_email") {
       const o = await proposeTool(c, id, token, name === "propose_meeting" ? "meeting" : "email", args, company);
@@ -953,7 +1141,8 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       }
     } else if (name === "erp_get") {
       const fields = Array.isArray(args.fields) ? (args.fields as unknown[]).map(String).filter(Boolean).slice(0, 40) : [];
-      const r = await readEndpoint(c, token, String(args.path ?? ""), (args.query as Record<string, unknown> | undefined) ?? undefined, company, fields);
+      const query = (args.query as Record<string, unknown> | undefined) ?? undefined;
+      const r = args.all_pages === true ? await readAllPagesEndpoint(c, token, String(args.path ?? ""), query, company, fields) : await readEndpoint(c, token, String(args.path ?? ""), query, company, fields);
       result = r.result;
       status = r.status;
       note = r.note;
@@ -973,7 +1162,8 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   } catch {
     await done;
   }
-  return image && !result.isError ? { ...result, content: [...result.content, image] } : result;
+  const extra: Attached = result.isError ? [] : [...(image ? [image] : []), ...attached];
+  return extra.length ? { ...result, content: [...result.content, ...extra] } : result;
 }
 
 async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: RpcReq): Promise<unknown> {
@@ -1033,6 +1223,7 @@ app.post("/", async (c) => {
     return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   }
   const msgs = Array.isArray(body) ? (body as RpcReq[]) : [body as RpcReq];
+  if (msgs.length > MAX_BATCH) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `At most ${MAX_BATCH} requests in one batch.` } }, 400);
   const out: unknown[] = [];
   for (const m of msgs) {
     const r = await handleRpc(c, id, token, m);
@@ -1041,33 +1232,6 @@ app.post("/", async (c) => {
   if (out.length === 0) return c.body(null, 202);
   return c.json(Array.isArray(body) ? out : out[0]);
 });
-
-app.get("/export/:key", async (c) => {
-  const key = c.req.param("key");
-  const gone = (status: 404 | 410) =>
-    new Response("This printout link has expired or does not exist. Ask the AI for the PDF again.\n", { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
-  if (!EXPORT_KEY_RE.test(key)) return gone(404);
-  const pdfKey = `${EXPORT_PREFIX}${key}.pdf`;
-  const pdfObj = await c.env.POD_BUCKET.get(pdfKey);
-  const objKey = pdfObj ? pdfKey : `${EXPORT_PREFIX}${key}.html`;
-  const obj = pdfObj ?? (await c.env.POD_BUCKET.get(objKey));
-  if (!obj) return gone(404);
-  if (!exportAlive(obj.customMetadata?.expiresAt, Date.now())) {
-    await c.env.POD_BUCKET.delete(objKey);
-    return gone(410);
-  }
-  const common = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex", "X-Content-Type-Options": "nosniff" };
-  if (pdfObj) {
-    return new Response(obj.body, {
-      headers: { ...common, "Content-Type": "application/pdf", "Content-Disposition": obj.httpMetadata?.contentDisposition ?? 'attachment; filename="document.pdf"' },
-    });
-  }
-  return new Response(obj.body, {
-    headers: { ...common, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "sandbox allow-scripts allow-modals allow-popups" },
-  });
-});
-
-app.route("/xlsx", mcpXlsxDownload);
 
 app.get("/", (c) => c.json({ error: "Use POST (MCP Streamable HTTP)." }, 405, { Allow: "POST" }));
 app.delete("/", (c) => c.body(null, 405, { Allow: "POST" }));
