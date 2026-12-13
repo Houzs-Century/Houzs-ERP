@@ -6,7 +6,7 @@ const BOARD_COLUMNS = [
   "so_date", "so_ref", "branding", "debtor_name", "phone", "region",
   "salesperson", "total_amount", "balance_sen", "stock_remark",
   "processing_date", "customer_delivery_date", "delivery_substatus",
-  "amended_delivery_date", "amend_date_from_customer", "amend_reason_from_customer", "amend_reason",
+  "amended_delivery_date", "suggested_delivery_date", "suggested_reason", "amend_date_from_customer", "amend_reason_from_customer", "amend_reason",
   "house_type", "replacement_disposal", "disposal_request", "po_nos",
   "address", "postcode", "dp_remark", "do_date", "delivered_at", "wa_message", "pod", "venue",
   "warehouse", "time_range", "time_confirmed", "departure_at", "arrival_at",

@@ -203,6 +203,7 @@ class HttpError extends Error {
 
 const UPLOAD_TIMEOUT_MS = 120_000;
 const BINARY_GET_TIMEOUT_MS = 60_000;
+const INLINE_SAFE_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "video/mp4", "video/webm", "video/quicktime"]);
 
 function binarySignal(ms: number): AbortSignal | undefined {
   try {
@@ -557,9 +558,9 @@ export const api = {
     if (!res.ok) throw new HttpError(res.status, res.statusText, requestIdFromResponse(res));
     return consumeCorrelated(res, async () => {
       const blob = await res.blob();
-      return typeHint && (!blob.type || blob.type === "application/octet-stream")
-        ? blob.slice(0, blob.size, typeHint)
-        : blob;
+      if (blob.type && blob.type !== "application/octet-stream") return blob;
+      const hint = typeHint?.toLowerCase() ?? "";
+      return blob.slice(0, blob.size, INLINE_SAFE_TYPES.has(hint) ? hint : "application/octet-stream");
     });
   },
 

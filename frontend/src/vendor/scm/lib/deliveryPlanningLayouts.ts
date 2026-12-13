@@ -23,7 +23,7 @@ const BASE_ORDER: readonly string[] = [
   "so_date", "so_ref", "branding", "debtor_name", "phone", "region",
   "salesperson", "total_amount", "balance_sen", "stock_remark",
   "processing_date", "customer_delivery_date", "delivery_substatus",
-  "amended_delivery_date", "amend_date_from_customer", "amend_reason_from_customer", "amend_reason",
+  "amended_delivery_date", "suggested_delivery_date", "suggested_reason", "amend_date_from_customer", "amend_reason_from_customer", "amend_reason",
   "house_type", "replacement_disposal", "disposal_request", "po_nos",
   "address", "postcode", "dp_remark", "do_date", "delivered_at", "wa_message", "pod", "venue",
   "warehouse", "time_range", "time_confirmed", "departure_at", "arrival_at",
@@ -39,7 +39,7 @@ const EM_ORDER: readonly string[] = [
   "so_date", "so_ref", "branding", "debtor_name", "phone", "region",
   "salesperson", "total_amount", "balance_sen", "stock_remark",
   "processing_date", "customer_delivery_date", "delivery_substatus",
-  "amended_delivery_date", "em_delivery_status",
+  "amended_delivery_date", "suggested_delivery_date", "suggested_reason", "em_delivery_status",
   "arrives_em_warehouse_date", "consignment_no", "vessel_voyage",
   "etd_port_klang", "eta_arriving_port", "bs_delivery_date", "esb_remarks",
   "bs_remarks", "ctn", "po_nos", "address", "postcode", "dp_remark", "do_date",
@@ -65,6 +65,7 @@ export const DELIVERY_PLANNING_LAYOUT_PRESETS: LayoutSeed[] = [
     id: "delivery-date",
     label: "Delivery Date",
     layout: layout(BASE_ORDER, [
+      "suggested_delivery_date", "suggested_reason",
       "company_code", "do_date", "delivered_at", "venue", "warehouse", "time_range",
       "time_confirmed", "departure_at", "arrival_at", "trip_no", "lorry",
       "driver", "driver_ic", "driver_contact", "driver_2", "helper_1",
@@ -78,6 +79,7 @@ export const DELIVERY_PLANNING_LAYOUT_PRESETS: LayoutSeed[] = [
     id: "delivery-details",
     label: "Delivery Details",
     layout: layout(BASE_ORDER, [
+      "suggested_delivery_date", "suggested_reason",
       "company_code", "do_date", "delivered_at", "venue", "eta_arriving_port",
       "arrives_em_warehouse_date", "em_delivery_status", "consignment_no",
       "vessel_voyage", "etd_port_klang", "bs_delivery_date", "esb_remarks",
@@ -88,6 +90,7 @@ export const DELIVERY_PLANNING_LAYOUT_PRESETS: LayoutSeed[] = [
     id: "sg-order",
     label: "SG Order",
     layout: layout(BASE_ORDER, [
+      "suggested_delivery_date", "suggested_reason",
       "company_code", "do_date", "delivered_at", "venue", "warehouse", "time_range",
       "time_confirmed", "departure_at", "arrival_at", "trip_no", "lorry",
       "driver", "driver_ic", "driver_contact", "driver_2", "helper_1",
@@ -100,6 +103,7 @@ export const DELIVERY_PLANNING_LAYOUT_PRESETS: LayoutSeed[] = [
     id: "em-order",
     label: "EM Order",
     layout: layout(EM_ORDER, [
+      "suggested_delivery_date", "suggested_reason",
       "company_code", "do_date", "delivered_at", "amend_date_from_customer", "amend_reason_from_customer", "amend_reason",
       "house_type", "replacement_disposal", "disposal_request", "venue",
       "warehouse", "time_range", "time_confirmed", "departure_at",

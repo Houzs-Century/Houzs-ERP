@@ -12,6 +12,7 @@ import { daysInRange, kmForDay, KM_MAX_DAYS } from '../lib/lorry-km-range';
 import { mapBounded } from '../lib/concurrency';
 import { paginateAll } from '../lib/paginate-all';
 import { roadTrack, type ChunkCache, type Point } from '../lib/gps-road-track';
+import { stopsFromFixes, type LorryStop } from '../../../../shared/src/vendor/scm/lib/gps-stops';
 
 export const lorries = new Hono<{ Bindings: Env; Variables: Variables }>();
 lorries.use('*', supabaseAuth);
@@ -316,7 +317,8 @@ export async function latestFixPerLorry(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- scm-scoped supabase-js client
   sb: any,
   since: string,
-): Promise<{ data: LatestFix[]; error: string | null; truncated: boolean }> {
+  stopsFrom: string,
+): Promise<{ data: Array<LatestFix & { stops: LorryStop[] }>; error: string | null; truncated: boolean }> {
   const { data, error, truncated } = await paginateAll<LatestFix>((f, t) => sb.from('lorry_positions')
     .select('lorry_id, lat, lng, speed_kmh, heading, ignition, street, recorded_at, received_at')
     .gte('recorded_at', since)
@@ -324,14 +326,28 @@ export async function latestFixPerLorry(
     .range(f, t));
   if (error) return { data: [], error: error.message, truncated: false };
   const latest = new Map<string, LatestFix>();
-  for (const r of data ?? []) if (!latest.has(r.lorry_id)) latest.set(r.lorry_id, r);
-  return { data: [...latest.values()], error: null, truncated };
+  const sinceStops = Date.parse(stopsFrom);
+  const fromStopsOn = new Map<string, LatestFix[]>();
+  for (const r of data ?? []) {
+    if (!latest.has(r.lorry_id)) latest.set(r.lorry_id, r);
+    if (Date.parse(r.recorded_at) < sinceStops) continue;
+    const list = fromStopsOn.get(r.lorry_id);
+    if (list) list.push(r);
+    else fromStopsOn.set(r.lorry_id, [r]);
+  }
+  // shortcut: a lorry fed by two trackers is not cut to one (oneTracker needs device_id, more egress); add it if stops fragment.
+  return {
+    data: [...latest.values()].map((r) => ({ ...r, stops: stopsFromFixes((fromStopsOn.get(r.lorry_id) ?? []).reverse()) })),
+    error: null,
+    truncated,
+  };
 }
 
 lorries.get('/positions/latest', async (c) => {
   const sb = c.get('supabase');
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const { data: fixes, error, truncated } = await latestFixPerLorry(sb, since);
+  const today = myDayWindow(new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10))!;
+  const { data: fixes, error, truncated } = await latestFixPerLorry(sb, since, today.from);
   if (error) return c.json({ error: 'load_failed', reason: error }, 500);
   if (truncated) return c.json({ error: 'too_many_fixes', reason: 'More GPS fixes in 24 hours than one read can take; the map would miss lorries.' }, 500);
   const latest = new Map(fixes.map((r) => [r.lorry_id, r]));
