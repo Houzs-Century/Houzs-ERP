@@ -13,6 +13,28 @@ export const LIGHT_GREY_MAP_STYLES = [
   { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#c9d6e3' }] },
 ];
 
+/** Night map for the dark theme: dark land, quiet roads, pale labels, POI and transit hidden, so routes and lorries stand out. */
+export const DARK_MAP_STYLES = [
+  ...roadmapDeclutterStyles(true),
+  { elementType: 'geometry', stylers: [{ color: '#1b2321' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#9aa7a2' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#1b2321' }] },
+  { featureType: 'administrative', elementType: 'geometry', stylers: [{ color: '#3a4744' }] },
+  { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2c3835' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#3d4b47' }] },
+  { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#7f8d88' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0f1716' }] },
+];
+
+const HIDE_LABELS = { elementType: 'labels', stylers: [{ visibility: 'off' }] };
+
+/** The quiet base map of the Last Mile fleet view: light grey by day, the night map in the dark theme; road names follow the Labels tick. */
+export function fleetMapStyles(dark: boolean, labelsOn: boolean) {
+  const base = dark ? DARK_MAP_STYLES : LIGHT_GREY_MAP_STYLES;
+  return labelsOn ? base : [...base, HIDE_LABELS];
+}
+
 const PALETTE = ['#2563eb', '#dc2626', '#15803d', '#9333ea', '#0e7490', '#db2777', '#4d7c0f', '#4f46e5', '#0f766e', '#be123c'];
 
 const hslHex = (h: number, s: number, l: number): string => {

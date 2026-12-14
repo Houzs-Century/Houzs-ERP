@@ -14,7 +14,7 @@ import {
 function RunStatusPill({ run }: { run: LorryRun }) {
   const cls =
     run.status === 'COMPLETED' ? 'bg-synced-bg text-synced'
-      : run.status === 'ON_THE_WAY' ? 'bg-[#e7eef9] text-[#1f4a8a]'
+      : run.status === 'ON_THE_WAY' ? 'bg-[#e7eef9] text-[#1f4a8a] dark:bg-[#1b2c47] dark:text-[#a9c7f3]'
         : 'bg-surface-dim text-ink-muted';
   return <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold', cls)}>{RUN_STATUS_LABEL[run.status]}</span>;
 }
@@ -55,8 +55,8 @@ export function StopNo({ no, look }: { no: number | null; look: CircleLook }) {
 
 const PILL_CLASS: Record<RowState, string> = {
   scheduled: 'bg-surface-dim text-ink-muted',
-  active: 'bg-[#e7eef9] text-[#1f4a8a]',
-  arrived: 'bg-[#e7eef9] text-[#1f4a8a]',
+  active: 'bg-[#e7eef9] text-[#1f4a8a] dark:bg-[#1b2c47] dark:text-[#a9c7f3]',
+  arrived: 'bg-[#e7eef9] text-[#1f4a8a] dark:bg-[#1b2c47] dark:text-[#a9c7f3]',
   done: 'bg-synced-bg text-synced',
   overdue: 'bg-err-bg text-err',
 };
@@ -94,7 +94,7 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
       data-state={pill.state}
       className={cn(
         'grid w-full grid-cols-[28px_minmax(0,1fr)_104px] items-start gap-2.5 border-t border-border-subtle px-3.5 py-2.5 text-left hover:bg-surface-2',
-        done && 'bg-[#f7f8f5]',
+        done && 'bg-surface-2',
         selected && 'bg-primary-soft',
       )}
     >
