@@ -59,7 +59,7 @@ import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { resolveRoles, type RoleCodes } from '../../acc/rules';
-import { countsInTheBooks } from '../../acc/reversal-pairs';
+import { countsInTheBooks, withoutReversalPairs } from '../../acc/reversal-pairs';
 import { cashFlowHomes, layOutCashFlow, type LaidLine, type LaidNode, type SplitTo } from '../../acc/report-layout';
 import {
   goodsParts, loadGroupPurchaseAccounts, loadOpeningBillGoods, loadOpeningPlaces, loadSupplierBillAccounts, openingBillHome, placeOf,
@@ -82,9 +82,11 @@ export type RpGlLine = {
   je_no: string; entry_date: string; source_type: string | null; source_doc_no: string | null;
   account_code: string; account_name: string | null; debit_sen: number; credit_sen: number;
   party_code?: string | null; party_name: string | null; notes: string | null;
-  posted: boolean | null; reversed: boolean | null; reversed_by_je?: string | null;
+  posted: boolean | null;
 };
 type GlLine = RpGlLine;
+const OPENING_COLS = 'entry_date, source_type, account_code, debit_sen, credit_sen, posted';
+type OpeningLine = Pick<GlLine, 'entry_date' | 'source_type' | 'account_code' | 'debit_sen' | 'credit_sen' | 'posted'>;
 
 export type RpRow = {
   key: string; code: string | null; name: string; cells: Record<string, number>; totalSen: number;
@@ -231,32 +233,32 @@ function facilityParts(lines: GlLine[], moneySet: Set<string>): GlLine[][] {
   }
   return parts;
 }
-const isOpeningJournal = (l: GlLine): boolean => String(l.source_type ?? '').replace(/_REVERSAL$/, '') === OPENING_SOURCE;
+const isOpeningJournal = (l: { source_type: string | null }): boolean => String(l.source_type ?? '').replace(/_REVERSAL$/, '') === OPENING_SOURCE;
 /* Neither side of a reversal pair is a receipt or a payment (docs/bugs/0923). */
-const live = (l: GlLine) => countsInTheBooks(l);
-const sen = (l: GlLine) => Number(l.debit_sen ?? 0) - Number(l.credit_sen ?? 0);
+const live = (l: { posted?: boolean | null }) => countsInTheBooks(l);
+const sen = (l: { debit_sen: number | null; credit_sen: number | null }) => Number(l.debit_sen ?? 0) - Number(l.credit_sen ?? 0);
 
 type Fail = { ok: false; reason: string };
 type Sb = Parameters<typeof resolveRoles>[0];
 const failed = (e: unknown): string => String((e as { message?: string }).message ?? e);
 
-async function loadLines(sb: any, companyId: number, moneyCodes: string[], clearingCodes: string[], from: string, to: string): Promise<{ ok: true; money: GlLine[]; period: GlLine[]; clearing: GlLine[] } | Fail> {
-  const money = await paginateAll<GlLine>((f, t) =>
-    sb.from('v_gl_entries')
-      .select('je_no, entry_date, source_type, source_doc_no, account_code, account_name, debit_sen, credit_sen, party_type, party_code, party_name, notes, posted, reversed, reversed_by_je')
-      .eq('company_id', companyId).in('account_code', moneyCodes).lte('entry_date', to)
+export async function loadLines(sb: any, companyId: number, moneyCodes: string[], clearingCodes: string[], from: string, to: string): Promise<{ ok: true; money: OpeningLine[]; period: GlLine[]; clearing: OpeningLine[] } | Fail> {
+  const money = await paginateAll<OpeningLine>((f, t) =>
+    withoutReversalPairs(sb.from('v_gl_entries')
+      .select(OPENING_COLS)
+      .eq('company_id', companyId).in('account_code', moneyCodes).lte('entry_date', to))
       .order('line_id').range(f, t));
   if (money.error) return { ok: false, reason: String((money.error as { message?: string }).message ?? money.error) };
   const period = await paginateAll<GlLine>((f, t) =>
-    sb.from('v_gl_entries')
-      .select('je_no, entry_date, source_type, source_doc_no, account_code, account_name, debit_sen, credit_sen, party_type, party_code, party_name, notes, posted, reversed, reversed_by_je')
-      .eq('company_id', companyId).gte('entry_date', from).lte('entry_date', to)
+    withoutReversalPairs(sb.from('v_gl_entries')
+      .select('je_no, entry_date, source_type, source_doc_no, account_code, account_name, debit_sen, credit_sen, party_code, party_name, notes, posted')
+      .eq('company_id', companyId).gte('entry_date', from).lte('entry_date', to))
       .order('line_id').range(f, t));
   if (period.error) return { ok: false, reason: String((period.error as { message?: string }).message ?? period.error) };
-  const clearing = clearingCodes.length === 0 ? { data: [] as GlLine[], error: null } : await paginateAll<GlLine>((f, t) =>
-    sb.from('v_gl_entries')
-      .select('je_no, entry_date, source_type, source_doc_no, account_code, account_name, debit_sen, credit_sen, party_type, party_code, party_name, notes, posted, reversed, reversed_by_je')
-      .eq('company_id', companyId).in('account_code', clearingCodes).lte('entry_date', to)
+  const clearing = clearingCodes.length === 0 ? { data: [] as OpeningLine[], error: null } : await paginateAll<OpeningLine>((f, t) =>
+    withoutReversalPairs(sb.from('v_gl_entries')
+      .select(OPENING_COLS)
+      .eq('company_id', companyId).in('account_code', clearingCodes).lte('entry_date', to))
       .order('line_id').range(f, t));
   if (clearing.error) return { ok: false, reason: failed(clearing.error) };
   return { ok: true, money: (money.data ?? []).filter(live), period: (period.data ?? []).filter(live), clearing: (clearing.data ?? []).filter(live) };
@@ -302,7 +304,7 @@ export function supplierVouchersOf(period: GlLine[], colSet: Set<string>, apCont
     (2026-09-22, the owner's "loading 很慢": the money accounts, the roles
     and the vouchers' purpose were read again for every period). */
 export type RpSources = {
-  lines: (moneyCodes: string[], clearingCodes: string[], from: string, to: string) => Promise<{ ok: true; money: GlLine[]; period: GlLine[]; clearing: GlLine[] } | Fail>;
+  lines: (moneyCodes: string[], clearingCodes: string[], from: string, to: string) => Promise<{ ok: true; money: OpeningLine[]; period: GlLine[]; clearing: OpeningLine[] } | Fail>;
   acquirerTransits: () => Promise<{ ok: true; codes: string[] } | Fail>;
   layout: () => Promise<({ ok: true } & ResolvedLayout) | Fail>;
   orderPayments: (paymentIds: string[]) => Promise<{ ok: true; facts: OrderPaymentFacts } | Fail>;
@@ -363,9 +365,9 @@ async function supplierPurposeSplits(
     const idByNumber = new Map(numbers.map((p) => [String(p.invoice_number), String(p.id)]));
     if (numbers.length > 0) {
       const jl = await chunkIn<GlLine>(numbers.map((p) => p.invoice_number), (batch, f, t) =>
-        sb.from('v_gl_entries')
-          .select('je_no, entry_date, source_type, source_doc_no, account_code, account_name, debit_sen, credit_sen, party_type, party_code, party_name, notes, posted, reversed, reversed_by_je')
-          .eq('company_id', companyId).eq('source_type', 'PI').in('source_doc_no', batch)
+        withoutReversalPairs(sb.from('v_gl_entries')
+          .select('je_no, entry_date, source_type, source_doc_no, account_code, account_name, debit_sen, credit_sen, party_code, party_name, notes, posted')
+          .eq('company_id', companyId).eq('source_type', 'PI').in('source_doc_no', batch))
           .order('line_id').range(f, t));
       if (jl.error) return { ok: false, reason: failed(jl.error) };
       for (const l of jl.data.filter(live)) {

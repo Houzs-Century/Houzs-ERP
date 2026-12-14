@@ -10,7 +10,18 @@ import {
 import { canWriteCashbook } from './accounting-daily-bank-cashbook';
 import { describeVouchers } from './payment-vouchers-describe';
 import { resolveRoles } from '../../acc/rules';
-import { isReversalPair } from '../../acc/reversal-pairs';
+import { isReversalPair, withoutReversalPairs } from '../../acc/reversal-pairs';
+
+export const readBankLines = (sb: any, companyId: number, allCodes: string[], date: string, withNames: boolean) =>
+  paginateAll<Record<string, unknown>>((from, to) =>
+    withoutReversalPairs(sb.from('v_gl_entries').select(withNames
+      ? 'entry_date, je_no, source_type, source_doc_no, account_code, debit_sen, credit_sen, notes'
+      : 'entry_date, account_code, debit_sen, credit_sen')
+      .eq('company_id', companyId)
+      .in('account_code', allCodes.length ? allCodes : ['—none—'])
+      .lte('entry_date', date))
+      .order('line_id')
+      .range(from, to));
 
 /** The board for one company and day — the handler's reads and the To do's
     "Can move today" (acc/finance-todo) share it, so the two never disagree.
@@ -112,15 +123,7 @@ export async function loadDailyBankBoard(
 
   const ledgerMoney = cashbook ? [] : money;
   const allCodes = [...ledgerMoney.map((m) => m.account_code), ...transitCodes];
-  const { data: lines, error: lErr } = await paginateAll<Record<string, unknown>>((from, to) =>
-    sb.from('v_gl_entries').select(opts.withNames
-      ? 'entry_date, je_no, source_type, source_doc_no, account_code, debit_sen, credit_sen, notes, reversed, reversed_by_je'
-      : 'entry_date, account_code, debit_sen, credit_sen, reversed, reversed_by_je')
-      .eq('company_id', co.companyId)
-      .in('account_code', allCodes.length ? allCodes : ['—none—'])
-      .lte('entry_date', date)
-      .order('line_id')
-      .range(from, to));
+  const { data: lines, error: lErr } = await readBankLines(sb, co.companyId, allCodes, date, opts.withNames);
   if (lErr) return { ok: false, reason: lErr.message };
 
   /* The board reads the ledger the reconciliation reads: neither side of a
