@@ -21,7 +21,7 @@ export function pacificPeriods(now: Date): { day: string; month: string } {
 const GOOGLE_MATRIX_MONTH_CAP = 9000;
 const GOOGLE_MATRIX_DAY_CAP = 320;
 
-export function googleMatrixReserve(sb: RpcClient, elements: number, now = new Date()): Promise<boolean> {
+export function googleMatrixReserve(sb: RpcClient, elements: number, now: Date): Promise<boolean> {
   const { day, month } = pacificPeriods(now);
   return reserveQuota(sb, [
     { counter: `google_matrix:month:${month}`, units: elements, cap: GOOGLE_MATRIX_MONTH_CAP },

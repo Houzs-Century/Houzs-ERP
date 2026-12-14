@@ -587,7 +587,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
       } else {
         const merged = mergeStops(geocoded, (g) => addressKey(ctx.enrich.get(g.ref)!.zone, soAddressParts(ctx.soByDoc.get(g.ref)!)));
         const points: LatLngPoint[] = [{ lat: depotOut.lat, lng: depotOut.lng }, ...merged.stops.map((g) => ({ lat: g.lat, lng: g.lng }))];
-        const matrix = await travelTimeMatrix(c.env, points, (n) => googleMatrixReserve(sb, n));
+        const matrix = await travelTimeMatrix(c.env, points, (n) => googleMatrixReserve(sb, n, new Date()));
         if (!matrix.ok) {
           routeReason = matrix.reason ?? 'travel matrix unavailable';
         } else {

@@ -1530,7 +1530,7 @@ trips.post('/propose-schedule', async (c) => {
   }
 
   const points: LatLngPoint[] = [{ lat: depotOut.lat, lng: depotOut.lng }, ...geocoded.map((s) => ({ lat: s.lat, lng: s.lng }))];
-  const matrix = await travelTimeMatrix(c.env, points, (n) => googleMatrixReserve(sb, n));
+  const matrix = await travelTimeMatrix(c.env, points, (n) => googleMatrixReserve(sb, n, new Date()));
   if (!matrix.ok) {
     return c.json({ configured: true, ok: false, reason: matrix.reason ?? 'travel matrix unavailable',
       departTime, depot: depotOut, stops: geocoded, ungeocoded, travelSeconds: [], distanceMetres: [], proposed: null });

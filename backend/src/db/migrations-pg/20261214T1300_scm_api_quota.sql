@@ -1,5 +1,9 @@
--- Atomic free-tier counters for paid third-party APIs. One row per <name>:<period>.
--- Reversal: DROP FUNCTION scm.reserve_api_quota(text[], integer[], integer[]); DROP TABLE scm.api_quota_usage;
+-- Free-tier counters for paid map APIs, one row per <name>:<period>.
+-- Written only by scm.reserve_api_quota (Google matrix, Geoapify plans).
+--
+-- REVERSAL:
+--   DROP FUNCTION IF EXISTS scm.reserve_api_quota(text[], integer[], integer[]);
+--   DROP TABLE IF EXISTS scm.api_quota_usage;
 
 CREATE TABLE IF NOT EXISTS scm.api_quota_usage (
   counter    text        PRIMARY KEY CHECK (length(counter) > 0),
@@ -7,9 +11,9 @@ CREATE TABLE IF NOT EXISTS scm.api_quota_usage (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE scm.api_quota_usage ENABLE ROW LEVEL SECURITY;
 GRANT ALL ON scm.api_quota_usage TO service_role;
 
--- All-or-nothing: rows are locked in counter order so concurrent calls cannot deadlock.
 CREATE OR REPLACE FUNCTION scm.reserve_api_quota(p_counters text[], p_units integer[], p_caps integer[])
 RETURNS boolean
 LANGUAGE plpgsql
