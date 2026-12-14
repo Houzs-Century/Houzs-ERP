@@ -2,7 +2,8 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { parseDistanceMatrix, travelTimeMatrix } from './maps';
 
 const env = { GOOGLE_MAPS_API_KEY: 'KEY123' };
-const allow = async (_n: number) => true;
+const quotaDb = (answer: boolean) => ({ rpc: vi.fn(async (_fn: string, _args: Record<string, unknown>) => ({ data: answer, error: null })) });
+const allow = quotaDb(true);
 const ll = (lat: number, lng: number) => ({ waypoint: { location: { latLng: { latitude: lat, longitude: lng } } } });
 function stubFetch(status: number, body: unknown) {
   const f = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(body), { status }));
@@ -51,15 +52,15 @@ describe('travelTimeMatrix quota', () => {
   const three = [{ lat: 3.1, lng: 101.7 }, { lat: 3.2, lng: 101.6 }, { lat: 3.3, lng: 101.5 }];
   it('a refused reserve makes no fetch and returns ok:false', async () => {
     const f = stubFetch(200, []);
-    const r = await travelTimeMatrix(env, three, async () => false);
+    const r = await travelTimeMatrix(env, three, quotaDb(false));
     expect(r).toMatchObject({ configured: true, ok: false, reason: 'road data paused: free Google limit reached' });
     expect(f).not.toHaveBeenCalled();
   });
   it('an allowed reserve is asked once with points squared, then fetches once', async () => {
     const f = stubFetch(200, []);
-    const reserve = vi.fn(async (_n: number) => true);
-    await travelTimeMatrix(env, three, reserve);
-    expect(reserve.mock.calls).toEqual([[9]]);
+    const sb = quotaDb(true);
+    await travelTimeMatrix(env, three, sb);
+    expect(sb.rpc.mock.calls.map(([, args]) => args.p_units)).toEqual([[9, 9]]);
     expect(f).toHaveBeenCalledTimes(1);
   });
 });
