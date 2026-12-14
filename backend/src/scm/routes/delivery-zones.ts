@@ -591,7 +591,8 @@ deliveryZones.post('/sequence-assign', async (c) => {
         if (!matrix.ok) {
           routeReason = matrix.reason ?? 'travel matrix unavailable';
         } else {
-          sequence = expandSequence(buildSequenceProposal({ departMin, stops: merged.stops, travelSeconds: matrix.durationSeconds, distanceMetres: matrix.distanceMetres }), merged.members, geocoded);
+          const perStop = buildSequenceProposal({ departMin, stops: merged.stops, travelSeconds: matrix.durationSeconds, distanceMetres: matrix.distanceMetres });
+          sequence = expandSequence(perStop, merged.members, geocoded);
         }
       }
     }

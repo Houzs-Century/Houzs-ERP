@@ -694,6 +694,8 @@ GET,/api/public/print-preview/:id/:name,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CO
 GET,/api/public/region-calendar/:token,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicRegionCalendar.ts
 GET,/api/public/region-calendar/:token/events/:eventId/floorplan,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicRegionCalendar.ts
 GET,/api/public/region-calendar/:token/events/:eventId/floorplan/:fileId,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicRegionCalendar.ts
+GET,/api/public/region-calendar/:token/events/:eventId/schedule,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicRegionCalendar.ts
+GET,/api/public/region-calendar/:token/events/:eventId/schedule/:fileId,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicRegionCalendar.ts
 GET,/api/public/region-calendar/:token/events/:eventId/stockout,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicRegionCalendar.ts
 GET,/api/public/region-calendar/:token/events/:eventId/stockout/:fileId,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicRegionCalendar.ts
 GET,/api/public/region-calendar/:token/export,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicRegionCalendar.ts
