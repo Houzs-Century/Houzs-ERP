@@ -505,3 +505,70 @@ export async function logShareExport(
     .bind(kind, subject, token, ip, rowCount)
     .run();
 }
+
+const SCHEDULE_ID_RE = /^s[1-9][0-9]{0,11}$/;
+
+type ScheduleRow = { id: number; caption: string | null; content_type: string | null };
+
+/** The Setup & Dismantle Schedule Reference of ONE event on the link's
+ *  schedule: the handbook screenshots (phase 'schedule') and the free-text
+ *  remark logistics types for a show with no handbook. Region link only. */
+export async function readScheduleReference(env: Env, scope: ShareScope, projectId: number): Promise<{ files: ShareFile[]; remark: string | null }> {
+  // company-scope: intentionally cross-company — see listPlanFiles.
+  const shots = await env.DB.prepare(
+    `SELECT id, caption, content_type
+       FROM project_phase_photos
+      WHERE project_id = ?
+        AND phase = 'schedule'
+      ORDER BY uploaded_at, id`
+  )
+    .bind(projectId)
+    .all<ScheduleRow>();
+  // company-scope: intentionally cross-company — see listShareEvents.
+  const who = scopeWhere(scope, "");
+  const project = await env.DB.prepare(
+    `SELECT schedule_remark
+       FROM projects
+      WHERE id = ?
+        AND ${who.sql}
+        AND ${LIVE}`
+  )
+    .bind(projectId, ...who.binds)
+    .first<{ schedule_remark: string | null }>();
+  return {
+    files: shots.results.map((r, i) => ({
+      fileId: `s${r.id}`,
+      fileName: r.caption?.trim() || `schedule-${i + 1}`,
+      contentType: r.content_type,
+      sizeBytes: null,
+    })),
+    remark: project?.schedule_remark?.trim() || null,
+  };
+}
+
+/** Stream one Schedule Reference screenshot of the event, or null when the id
+ *  is not a schedule screenshot of that event. */
+export async function streamScheduleFile(env: Env, projectId: number, fileId: string, download: boolean): Promise<Response | null> {
+  if (!SCHEDULE_ID_RE.test(fileId)) return null;
+  // company-scope: intentionally cross-company — see listPlanFiles.
+  const row = await env.DB.prepare(
+    `SELECT r2_key, caption, content_type
+       FROM project_phase_photos
+      WHERE id = ?
+        AND project_id = ?
+        AND phase = 'schedule'`
+  )
+    .bind(Number(fileId.slice(1)), projectId)
+    .first<{ r2_key: string; caption: string | null; content_type: string | null }>();
+  if (!row) return null;
+  const obj = await env.POD_BUCKET.get(row.r2_key);
+  if (!obj) return null;
+  return new Response(obj.body as ReadableStream, {
+    headers: {
+      "Content-Type": row.content_type || obj.httpMetadata?.contentType || "application/octet-stream",
+      "Content-Disposition": contentDisposition(download ? "attachment" : "inline", row.caption?.trim() || "schedule"),
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, max-age=300",
+    },
+  });
+}
