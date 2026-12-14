@@ -29,7 +29,7 @@ import { liveMrpStartedAfter, sharedLiveMrp } from './live-mrp-memo';
 import { MRP_REFRESH_COMPANY_IDS, readListMrpComputedAt, readListMrpSnapshot, storeListMrpSnapshot } from './mrp-snapshot';
 
 export const LIST_MRP_MAX_AGE_MS = (OFFICE_HOURS_REFRESH_MIN + 15) * 60_000;
-export const SO_COVERAGE_FROM_SNAPSHOT = true;
+export const SO_COVERAGE_FROM_SNAPSHOT: boolean = true;
 export const LIST_MRP_REFRESH_MIN_MS = 60_000;
 
 /** Why a list read computed live instead of reading the snapshot. */
