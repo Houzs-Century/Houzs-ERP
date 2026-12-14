@@ -12,7 +12,7 @@ import { describeVouchers } from './payment-vouchers-describe';
 import { resolveRoles } from '../../acc/rules';
 import { isReversalPair, withoutReversalPairs } from '../../acc/reversal-pairs';
 
-export const readBankLines = (sb: any, companyId: number, allCodes: string[], date: string, withNames: boolean) =>
+export const readBankLines = (sb: Parameters<typeof loadDailyBankBoard>[0], companyId: number, allCodes: string[], date: string, withNames: boolean) =>
   paginateAll<Record<string, unknown>>((from, to) =>
     withoutReversalPairs(sb.from('v_gl_entries').select(withNames
       ? 'entry_date, je_no, source_type, source_doc_no, account_code, debit_sen, credit_sen, notes'

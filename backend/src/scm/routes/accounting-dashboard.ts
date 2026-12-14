@@ -130,7 +130,7 @@ export type DashboardPayload = {
 type GlRow = RpGlLine & { account_type?: string | null };
 export const GL_COLS = 'je_no, entry_date, source_type, source_doc_no, account_code, account_name, account_type, debit_sen, credit_sen, party_code, party_name, notes, posted';
 
-export const readGl = (sb: any, companyId: number, windowEnd: string) =>
+export const readGl = (sb: Sb, companyId: number, windowEnd: string) =>
   paginateAll<GlRow>((f, t) => withoutReversalPairs(sb.from('v_gl_entries').select(GL_COLS).eq('company_id', companyId).lte('entry_date', windowEnd)).order('line_id').range(f, t));
 
 type Preload = {

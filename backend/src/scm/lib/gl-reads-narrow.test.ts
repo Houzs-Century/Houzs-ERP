@@ -30,7 +30,6 @@ const ROWS: Row[] = [
   gl(11, { entry_date: '2026-12-01', account_code: '600', account_name: 'Wages', account_type: 'EXPENSE', reversed: null, debit_sen: 600, notes: 'team B' }),
 ];
 
-/* A real PostgREST returns only the selected columns; the shared fake returns whole rows, which would hide a dropped column that something still reads. */
 function projecting(tables: Record<string, Row[]>) {
   const base = fakeSb(tables);
   const seen: Array<{ table: string; select: string; filters: string[]; returned: Row[] }> = [];
@@ -59,7 +58,7 @@ function projecting(tables: Record<string, Row[]>) {
       },
     });
   };
-  return { sb: { ...base, from } as any, seen };
+  return { sb: { ...base, from } as Parameters<typeof loadSums>[0], seen };
 }
 
 const OLD_COLS = 'je_no, entry_date, source_type, source_doc_no, account_code, account_name, debit_sen, credit_sen, party_type, party_code, party_name, notes, posted, reversed, reversed_by_je';
