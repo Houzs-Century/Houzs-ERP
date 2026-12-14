@@ -2,6 +2,8 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { parseDistanceMatrix, travelTimeMatrix } from './maps';
 
 const env = { GOOGLE_MAPS_API_KEY: 'KEY123' };
+const quotaDb = (answer: boolean) => ({ rpc: vi.fn(async (_fn: string, _args: Record<string, unknown>) => ({ data: answer, error: null })) });
+const allow = quotaDb(true);
 const ll = (lat: number, lng: number) => ({ waypoint: { location: { latLng: { latitude: lat, longitude: lng } } } });
 function stubFetch(status: number, body: unknown) {
   const f = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(body), { status }));
@@ -14,7 +16,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('travelTimeMatrix request (Routes API computeRouteMatrix)', () => {
   it('lists every point as both origin and destination, key in the header, no traffic', async () => {
     const f = stubFetch(200, []);
-    await travelTimeMatrix(env, [{ lat: 3.1, lng: 101.7 }, { lat: 3.2, lng: 101.6 }]);
+    await travelTimeMatrix(env, [{ lat: 3.1, lng: 101.7 }, { lat: 3.2, lng: 101.6 }], allow);
     const [url, init] = f.mock.calls[0]!;
     expect(url).toBe('https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix');
     const headers = init.headers as Record<string, string>;
@@ -28,21 +30,38 @@ describe('travelTimeMatrix request (Routes API computeRouteMatrix)', () => {
 
   it('more than 10 points (100 elements, the legacy limit) is refused before any call', async () => {
     const f = stubFetch(200, []);
-    const r = await travelTimeMatrix(env, Array.from({ length: 11 }, (_, i) => ({ lat: 3 + i / 100, lng: 101 })));
+    const r = await travelTimeMatrix(env, Array.from({ length: 11 }, (_, i) => ({ lat: 3 + i / 100, lng: 101 })), allow);
     expect(r).toMatchObject({ configured: true, ok: false });
     expect(f).not.toHaveBeenCalled();
   });
 
   it('a refused key (Routes API not enabled) is ok:false with the HTTP status and Google\'s message', async () => {
     stubFetch(403, { error: { code: 403, message: 'Routes API has not been used in project', status: 'PERMISSION_DENIED' } });
-    expect(await travelTimeMatrix(env, [{ lat: 3.1, lng: 101.7 }, { lat: 3.2, lng: 101.6 }])).toEqual({
+    expect(await travelTimeMatrix(env, [{ lat: 3.1, lng: 101.7 }, { lat: 3.2, lng: 101.6 }], allow)).toEqual({
       configured: true, ok: false, reason: 'Routes API HTTP 403: Routes API has not been used in project', durationSeconds: [], distanceMetres: [],
     });
   });
 
   it('an empty reply is ok:false, never a matrix where every drive takes 0 minutes', async () => {
     stubFetch(200, []);
-    expect(await travelTimeMatrix(env, [{ lat: 3.1, lng: 101.7 }, { lat: 3.2, lng: 101.6 }])).toMatchObject({ configured: true, ok: false });
+    expect(await travelTimeMatrix(env, [{ lat: 3.1, lng: 101.7 }, { lat: 3.2, lng: 101.6 }], allow)).toMatchObject({ configured: true, ok: false });
+  });
+});
+
+describe('travelTimeMatrix quota', () => {
+  const three = [{ lat: 3.1, lng: 101.7 }, { lat: 3.2, lng: 101.6 }, { lat: 3.3, lng: 101.5 }];
+  it('a refused reserve makes no fetch and returns ok:false', async () => {
+    const f = stubFetch(200, []);
+    const r = await travelTimeMatrix(env, three, quotaDb(false));
+    expect(r).toMatchObject({ configured: true, ok: false, reason: 'road data paused: free Google limit reached' });
+    expect(f).not.toHaveBeenCalled();
+  });
+  it('an allowed reserve is asked once with points squared, then fetches once', async () => {
+    const f = stubFetch(200, []);
+    const sb = quotaDb(true);
+    await travelTimeMatrix(env, three, sb);
+    expect(sb.rpc.mock.calls.map(([, args]) => args.p_units)).toEqual([[9, 9]]);
+    expect(f).toHaveBeenCalledTimes(1);
   });
 });
 
