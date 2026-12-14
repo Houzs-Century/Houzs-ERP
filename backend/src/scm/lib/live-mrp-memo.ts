@@ -18,7 +18,7 @@
 // What it cannot see: a write served by ANOTHER isolate. That bounds the
 // staleness at LIVE_MRP_TTL_MS for documents other than the one being looked
 // at; /coverage bypasses the memo when its own order was saved after the run
-// started (see liveMrpStartedAfter). The MRP page and its 15-min snapshot are
+// started (see liveMrpStartedAfter). The MRP page and its stored snapshot are
 // untouched.
 // ----------------------------------------------------------------------------
 
