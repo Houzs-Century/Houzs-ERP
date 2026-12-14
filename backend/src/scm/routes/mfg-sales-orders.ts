@@ -1,4 +1,5 @@
 
+import { changedSoLineKeys, updateAffectsAllocation } from '../lib/so-line-allocation-inputs';
 import { resolveSoLineSourceChains } from '../lib/stock-source-chain';
 import { soLineBindingKinds, type BindingKindRow } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
@@ -6216,7 +6217,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   }
 
   lap('line-audit');
-  deferAllocationRecompute(c, sb, 'post-line-edit');
+  if (updateAffectsAllocation(changedSoLineKeys(prev as unknown as Record<string, unknown>, updates))) deferAllocationRecompute(c, sb, 'post-line-edit');
 
   await queueAcSoEdit(c, docNo);
   lap('line-ac-queue');
