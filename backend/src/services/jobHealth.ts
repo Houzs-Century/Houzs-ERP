@@ -28,6 +28,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "mcp-alerts": 30,
   "connect-sync": 30,
   "hr-auto-clockout": 30,
+  "hr-hris-attendance": 30,
   "assr-alerts": 30,
   "ann-escalation": 30,
   "lead-time-schedule": 30,
