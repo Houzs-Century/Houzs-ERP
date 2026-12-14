@@ -95,3 +95,17 @@ export async function loadTransfersInTransit(c: CompanyScopeCtx): Promise<Transf
   }
   return out;
 }
+
+/** The board's answer: soDocNo -> transfer number. MRP is read only when a transfer is in transit; a failed MRP read is logged and leaves the board unmarked. */
+export async function boardOrdersAwaitingTransfer(
+  c: CompanyScopeCtx, readMrp: () => Promise<MrpResult>,
+): Promise<Map<string, string>> {
+  const inTransit = await loadTransfersInTransit(c);
+  if (inTransit.length === 0) return new Map();
+  try {
+    return ordersAwaitingTransfer(await readMrp(), inTransit);
+  } catch (e) {
+    console.warn('[transfer-not-received] MRP read failed; board left unmarked', e instanceof Error ? e.message : e);
+    return new Map();
+  }
+}
