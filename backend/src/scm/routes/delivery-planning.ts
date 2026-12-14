@@ -88,6 +88,8 @@ import { readFailure, noteDegradedRead } from '../lib/read-failure';
 import { soProcessingLocked } from './mfg-sales-orders';
 import { soPoLocked } from '../lib/so-po-lock';
 import { activeCompanyId, scopeToCompany, scopeToAllowedCompanies, companyCodeMap, allowedCompanyIds, allowedCompaniesSql } from '../lib/companyScope';
+import { ordersAwaitingTransfer, loadTransfersInTransit } from '../lib/transfer-not-received';
+import { coverageMrp } from '../lib/list-mrp-source';
 /* Service-Case rows on this board are company-scoped (owner ruling 2026-08-21).
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
@@ -326,7 +328,12 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
 
   const codeMap = companyCodeMap(c);
   const rowCtx = { today, codeMap, deliveryStates: DELIVERY_STATES, deriveState: derivePlanningState, daysLeft: daysBetween };
-  const orders = assembleSoOrders(soRows, maps, { ...rowCtx, regionCfg, whCode, whName });
+  const orders: Array<ReturnType<typeof assembleSoOrders>[number] & { transfer_pending?: string }> = assembleSoOrders(soRows, maps, { ...rowCtx, regionCfg, whCode, whName });
+  const inTransit = countsOnly ? [] : await loadTransfersInTransit(c);
+  if (inTransit.length > 0) {
+    const waiting = ordersAwaitingTransfer(await coverageMrp(sb, c, null, Date.now).catch(() => null), inTransit);
+    for (const o of orders) { const no = waiting.get(o.so_doc_no); if (no) o.transfer_pending = no; }
+  }
 
   // method_unset is carried only by ASSR delivery legs (owner 2026-12-09); optional
   // so SO / DP / project rows keep their exact shape and golden fixtures stay stable.

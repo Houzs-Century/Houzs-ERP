@@ -7,6 +7,7 @@ import { resolveSalesScopeIds, applySoScope, soDocOutOfScope } from '../lib/sale
 import { canViewAllSales } from '../lib/houzs-perms';
 import { mrpLineCoverage } from './mrp';
 import { resolveListMrp, wantsListMrpRefresh } from '../lib/list-mrp-source';
+import { linesAwaitingTransfer, loadTransfersInTransit } from '../lib/transfer-not-received';
 import { eager } from '../lib/concurrency';
 import { soLineReadySourcePos } from '../lib/source-po-trace';
 import { soLineBindingKinds } from '../lib/so-line-binding-kind';
@@ -218,6 +219,7 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
      lots. Read-time derivation, no writes. */
   const cov = await soCoverage(c, sb, (h.data as { updated_at?: string | null }).updated_at ?? null);
   const coverageMap = cov.coverage;
+  const awaitingTransfer = linesAwaitingTransfer(cov.mrp, await loadTransfersInTransit(c));
   const [readyPosMap, bindingMap] = await Promise.all([
     soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, lineRows),
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, lineRows),
@@ -258,6 +260,7 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
       coverage_po: covered ? lineCov.po ?? null : null,
       coverage_eta: covered ? lineCov.eta ?? null : null,
       ready_source_pos: readyPosMap.get(it.id) ?? [],
+      transfer_pending: awaitingTransfer.get(it.id) ?? null,
       ...(bindingMap.get(it.id) ?? { binding_kind: null, binding_ref: null }),
     };
   });

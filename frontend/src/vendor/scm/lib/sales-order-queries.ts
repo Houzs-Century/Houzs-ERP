@@ -189,6 +189,7 @@ export type SoLineCoverage = {
   stock_status_effective: string | null;
   non_selling_warehouse?: NonSellingWarehouseNote | null;
   awaiting_processing_date?: boolean;
+  transfer_pending?: string | null;
   binding_kind?: 'po' | 'stock' | null;
   binding_ref?: string | null;
 };
