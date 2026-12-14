@@ -1,6 +1,6 @@
 export type QuotaItem = { counter: string; units: number; cap: number };
 
-type RpcClient = { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
+export type RpcClient = { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
 
 export async function reserveQuota(sb: RpcClient, items: QuotaItem[]): Promise<boolean> {
   const { data, error } = await sb.rpc('reserve_api_quota', {

@@ -24,7 +24,7 @@ import { deriveSetCount, type SetLineCategory } from '../lib/set-count';
 import { packProposals, type PackOrder, type PackLorry, type CapacityLayer } from '../lib/capacity-pack';
 import { composeAddress, geocodeAddressCached } from '../lib/geocode';
 import { travelTimeMatrix, type LatLngPoint } from '../lib/maps';
-import { googleMatrixReserve, reserveQuota } from '../lib/api-quota';
+import { reserveQuota } from '../lib/api-quota';
 import { buildPlanBody, callGeoapifyPlan, planWithQuota } from '../lib/geoapify-plan';
 import { timeToMinutes, minutesToTime } from '../lib/propose-route';
 import { buildSequenceProposal, type SequenceStopInput } from '../lib/sequence-stops';
@@ -606,7 +606,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
       } else {
         const merged = mergeStops(geocoded, (g) => addressKey(ctx.enrich.get(g.ref)!.zone, soAddressParts(ctx.soByDoc.get(g.ref)!)));
         const points: LatLngPoint[] = [{ lat: depotOut.lat, lng: depotOut.lng }, ...merged.stops.map((g) => ({ lat: g.lat, lng: g.lng }))];
-        const matrix = await travelTimeMatrix(c.env, points, (n) => googleMatrixReserve(sb, n, new Date()));
+        const matrix = await travelTimeMatrix(c.env, points, sb);
         if (!matrix.ok) {
           routeReason = matrix.reason ?? 'travel matrix unavailable';
         } else {
