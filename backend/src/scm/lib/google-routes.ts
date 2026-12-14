@@ -36,7 +36,9 @@ export async function callRoutes(url: string, apiKey: string, fieldMask: string,
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {
-      const err = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+      const err = (await res.json().catch((e: unknown) => ({ error: { message: `unreadable error body (${String(e)})` } }))) as {
+        error?: { message?: string };
+      } | null;
       const msg = err?.error?.message ? `: ${err.error.message.slice(0, 120)}` : '';
       return { ok: false, reason: `Routes API HTTP ${res.status}${msg}` };
     }
