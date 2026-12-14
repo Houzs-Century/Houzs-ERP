@@ -1,5 +1,5 @@
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -24,10 +24,11 @@ import { deriveSetCount, type SetLineCategory } from '../lib/set-count';
 import { packProposals, type PackOrder, type PackLorry, type CapacityLayer } from '../lib/capacity-pack';
 import { composeAddress, geocodeAddressCached } from '../lib/geocode';
 import { travelTimeMatrix, type LatLngPoint } from '../lib/maps';
-import { googleMatrixReserve } from '../lib/api-quota';
+import { googleMatrixReserve, reserveQuota } from '../lib/api-quota';
+import { buildPlanBody, callGeoapifyPlan, planWithQuota } from '../lib/geoapify-plan';
 import { timeToMinutes, minutesToTime } from '../lib/propose-route';
 import { buildSequenceProposal, type SequenceStopInput } from '../lib/sequence-stops';
-import { addressKey, mergePackOrders, expandPack, mergeStops, expandSequence } from '../lib/same-address';
+import { addressKey, mergePackOrders, expandPack, mergeStops, expandSequence, expandRefs } from '../lib/same-address';
 import { loadAvailableLorries } from '../lib/fleet-availability';
 import { assignFleet, type AssignGroup } from '../lib/fleet-assign';
 import { loadDriverLeave } from '../lib/driver-availability';
@@ -432,6 +433,56 @@ const sequenceAssignSchema = z.object({
 
 const DEFAULT_SERVICE_MIN = 90;
 
+type Sb = Parameters<typeof geocodeAddressCached>[0];
+type Depot = { warehouseId: string | null; address: string; lat: number; lng: number };
+
+async function geocodeDepot(sb: Sb, env: Env, depotWarehouseId: string): Promise<Depot | null> {
+  const { data: wh } = await sb.from('warehouses').select('name, location, city, state, postcode').eq('id', depotWarehouseId).maybeSingle();
+  if (!wh) return null;
+  const w = wh as Record<string, unknown>;
+  const depotAddress = composeAddress({
+    address1: (w.location ?? null) as string | null,
+    address2: (w.city ?? null) as string | null,
+    postcode: (w.postcode ?? null) as string | null,
+    state: (w.state ?? null) as string | null,
+  }) || String((w.name ?? '') as string).trim();
+  const hit = depotAddress ? await geocodeAddressCached(sb, env, depotAddress) : null;
+  return hit ? { warehouseId: depotWarehouseId, address: depotAddress, lat: hit.lat, lng: hit.lng } : null;
+}
+
+async function geocodeStops(sb: Sb, env: Env, stops: ReadonlyArray<{ ref: string; address: string }>) {
+  const found = new Map<string, { lat: number; lng: number }>();
+  const ungeocoded: string[] = [];
+  for (const s of stops) {
+    const hit = s.address.trim() ? await geocodeAddressCached(sb, env, s.address) : null;
+    if (hit) found.set(s.ref, { lat: hit.lat, lng: hit.lng });
+    else ungeocoded.push(s.ref);
+  }
+  return { found, ungeocoded };
+}
+
+async function loadRuleFor(c: Context<{ Bindings: Env; Variables: Variables }>) {
+  const sb = c.get('supabase');
+  const { data: ruleRows } = await scopeToAllowedCompanies(
+    sb.from('delivery_residence_rules')
+      .select('building_type, service_duration_minutes, earliest_delivery_time, latest_delivery_time, is_active'),
+    c,
+  );
+  const ruleByType = new Map<string, { service: number; earliest: number | null; latest: number | null }>();
+  for (const r of (ruleRows ?? []) as Array<Record<string, unknown>>) {
+    const type = String((r.buildingType ?? r.building_type ?? '') as string).trim().toLowerCase();
+    if (type === '') continue;
+    if (((r.isActive ?? r.is_active) as boolean | null) === false) continue;
+    ruleByType.set(type, {
+      service: Number((r.serviceDurationMinutes ?? r.service_duration_minutes) ?? DEFAULT_SERVICE_MIN),
+      earliest: timeToMinutes((r.earliestDeliveryTime ?? r.earliest_delivery_time) as string | null),
+      latest: timeToMinutes((r.latestDeliveryTime ?? r.latest_delivery_time) as string | null),
+    });
+  }
+  return (buildingType: string | null) =>
+    ruleByType.get((buildingType ?? '').trim().toLowerCase()) ?? { service: DEFAULT_SERVICE_MIN, earliest: null, latest: null };
+}
+
 deliveryZones.post('/sequence-assign', async (c) => {
   const sb = c.get('supabase');
   let body: unknown;
@@ -506,41 +557,10 @@ deliveryZones.post('/sequence-assign', async (c) => {
     helperLeave,
   });
 
-  const { data: ruleRows } = await scopeToAllowedCompanies(
-    sb.from('delivery_residence_rules')
-      .select('building_type, service_duration_minutes, earliest_delivery_time, latest_delivery_time, is_active'),
-    c,
-  );
-  const ruleByType = new Map<string, { service: number; earliest: number | null; latest: number | null }>();
-  for (const r of (ruleRows ?? []) as Array<Record<string, unknown>>) {
-    const type = String((r.buildingType ?? r.building_type ?? '') as string).trim().toLowerCase();
-    if (type === '') continue;
-    if (((r.isActive ?? r.is_active) as boolean | null) === false) continue;
-    ruleByType.set(type, {
-      service: Number((r.serviceDurationMinutes ?? r.service_duration_minutes) ?? DEFAULT_SERVICE_MIN),
-      earliest: timeToMinutes((r.earliestDeliveryTime ?? r.earliest_delivery_time) as string | null),
-      latest: timeToMinutes((r.latestDeliveryTime ?? r.latest_delivery_time) as string | null),
-    });
-  }
-  const ruleFor = (buildingType: string | null) =>
-    ruleByType.get((buildingType ?? '').trim().toLowerCase()) ?? { service: DEFAULT_SERVICE_MIN, earliest: null, latest: null };
+  const ruleFor = await loadRuleFor(c);
 
   const configured = !!c.env.GOOGLE_MAPS_API_KEY;
-  let depotOut: { warehouseId: string | null; address: string; lat: number; lng: number } | null = null;
-  if (configured && depotWarehouseId) {
-    const { data: wh } = await sb.from('warehouses').select('name, location, city, state, postcode').eq('id', depotWarehouseId).maybeSingle();
-    if (wh) {
-      const w = wh as Record<string, unknown>;
-      const depotAddress = composeAddress({
-        address1: (w.location ?? null) as string | null,
-        address2: (w.city ?? null) as string | null,
-        postcode: (w.postcode ?? null) as string | null,
-        state: (w.state ?? null) as string | null,
-      }) || String((w.name ?? '') as string).trim();
-      const hit = depotAddress ? await geocodeAddressCached(sb, c.env, depotAddress) : null;
-      if (hit) depotOut = { warehouseId: depotWarehouseId, address: depotAddress, lat: hit.lat, lng: hit.lng };
-    }
-  }
+  const depotOut = configured && depotWarehouseId ? await geocodeDepot(sb, c.env, depotWarehouseId) : null;
 
   const stopInfo = (docNo: string) => {
     const row = ctx.soByDoc.get(docNo);
@@ -575,13 +595,12 @@ deliveryZones.post('/sequence-assign', async (c) => {
     } else if (!depotOut) {
       routeReason = 'depot could not be geocoded — set the warehouse address to sequence the route';
     } else {
-      const geocoded: Array<SequenceStopInput & { lat: number; lng: number }> = [];
-      for (const s of stops) {
-        if (!s.address.trim()) { ungeocoded.push(s.ref); continue; }
-        const hit = await geocodeAddressCached(sb, c.env, s.address);
-        if (!hit) { ungeocoded.push(s.ref); continue; }
-        geocoded.push({ ref: s.ref, lat: hit.lat, lng: hit.lng, serviceMinutes: s.serviceMinutes, earliestMin: timeToMinutes(s.earliestTime), latestMin: timeToMinutes(s.latestTime) });
-      }
+      const hits = await geocodeStops(sb, c.env, stops);
+      ungeocoded.push(...hits.ungeocoded);
+      const geocoded: Array<SequenceStopInput & { lat: number; lng: number }> = stops.flatMap((s) => {
+        const hit = hits.found.get(s.ref);
+        return hit ? [{ ref: s.ref, lat: hit.lat, lng: hit.lng, serviceMinutes: s.serviceMinutes, earliestMin: timeToMinutes(s.earliestTime), latestMin: timeToMinutes(s.latestTime) }] : [];
+      });
       if (geocoded.length === 0) {
         routeReason = 'no stop on this trip could be geocoded';
       } else {
@@ -638,6 +657,56 @@ deliveryZones.post('/sequence-assign', async (c) => {
       ...ctx.unzoned.map((u) => ({ key: null as string | null, date: null as string | null, group: null as string | null, orders: [u.ref], reason: u.reason })),
       ...assigned.unassigned,
     ],
+  });
+});
+
+
+deliveryZones.post('/geoapify-plan', async (c) => {
+  const sb = c.get('supabase');
+  const apiKey = c.env.GEOAPIFY_KEY;
+  if (!apiKey) return c.json({ configured: false, ok: false });
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const parsed = sequenceAssignSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'invalid_body', issues: parsed.error.issues }, 400);
+  const { soDocNos, depotWarehouseId } = parsed.data;
+  const startDate = parsed.data.startDate ?? todayMY();
+  const refuse = (reason: string) => c.json({ configured: true, ok: false, reason });
+
+  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets: parsed.data.defaultMaxSets ?? 10, defaultMaxRevenueSen: parsed.data.defaultMaxRevenueSen ?? 3_000_000 });
+  if (!packed.ok) return c.json({ error: packed.error, reason: packed.reason }, packed.status);
+  const { ctx } = packed;
+  if (!depotWarehouseId) return refuse('pick a depot warehouse to plan from');
+  const depot = await geocodeDepot(sb, c.env, depotWarehouseId);
+  if (!depot) return refuse('depot could not be geocoded');
+
+  const dayLorries = ctx.result.days.filter((d) => d.date === startDate).flatMap((d) => d.lorries);
+  const ruleFor = await loadRuleFor(c);
+  const stops = dayLorries.flatMap((l) => l.orders).map((ref) => {
+    const row = ctx.soByDoc.get(ref)!;
+    return { ref, address: composeAddress(soAddressParts(row)), serviceMinutes: ruleFor((row.buildingType ?? row.building_type ?? null) as string | null).service };
+  });
+  const hits = await geocodeStops(sb, c.env, stops);
+  const located = stops.flatMap((s) => {
+    const hit = hits.found.get(s.ref);
+    return hit ? [{ ref: s.ref, lat: hit.lat, lng: hit.lng, serviceMinutes: s.serviceMinutes, earliestMin: null, latestMin: null }] : [];
+  });
+  if (located.length === 0) return refuse('no stop could be geocoded');
+  const merged = mergeStops(located, (g) => addressKey(ctx.enrich.get(g.ref)!.zone, soAddressParts(ctx.soByDoc.get(g.ref)!)));
+  const lorryIds = [...new Set(dayLorries.map((l) => l.lorryId))];
+
+  const outcome = await planWithQuota({
+    body: buildPlanBody({ warehouse: depot, lorryIds, stops: merged.stops }),
+    now: new Date(),
+    reserve: (items) => reserveQuota(sb, items),
+    call: (planBody) => callGeoapifyPlan(apiKey, planBody),
+  });
+  if (!outcome.ok) return refuse(outcome.reason);
+  return c.json({
+    configured: true,
+    ok: true,
+    lorries: outcome.routes.map((r) => ({ lorryId: lorryIds[r.agentIndex], refs: expandRefs(r.stopIds, merged.members) })),
+    ungeocoded: hits.ungeocoded,
   });
 });
 
