@@ -3,14 +3,16 @@ import { FRESH_READ, SqlParams, selectCol, whereOf, type SqlFilterRecorder } fro
 import { jsonRows, trySql } from './list-sql';
 
 export const SO_CUSTOMER_COLS = 'doc_no, status, on_hold, debtor_name, phone, local_total_sen, created_at, so_date, line_count';
+const COLS = SO_CUSTOMER_COLS.split(', ');
 const MAX_ROWS = 50_000;
 
 export function soCustomerRowsStatement(scope: (q: SqlFilterRecorder) => unknown) {
   const p = new SqlParams();
   const where = whereOf(scope, p);
   return {
-    text: `SELECT ${SO_CUSTOMER_COLS.split(', ').map(selectCol).join(', ')} FROM scm.mfg_sales_orders t WHERE ${FRESH_READ} AND ${where} ORDER BY t.so_date DESC, t.doc_no ASC LIMIT ${MAX_ROWS}`,
+    text: `SELECT ${COLS.map(selectCol).join(', ')} FROM scm.mfg_sales_orders t WHERE ${FRESH_READ} AND coalesce(t.on_hold, false) = false AND coalesce(upper(t.status::text), '') NOT IN ('CANCELLED', 'ON_HOLD') AND ${where} ORDER BY t.so_date DESC, t.doc_no ASC LIMIT ${MAX_ROWS}`,
     values: p.values,
+    cols: COLS,
   };
 }
 
@@ -20,6 +22,6 @@ export function soCustomerRowsSql<T>(
 ): Promise<T[] | null> {
   return trySql(env, 'so-customers', (sql) => {
     const st = soCustomerRowsStatement(scope);
-    return jsonRows<T>(sql, st.text, st.values);
+    return jsonRows<T>(sql, st.text, st.values, st.cols);
   });
 }

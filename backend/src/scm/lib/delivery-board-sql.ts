@@ -1,6 +1,7 @@
 import type { Sql } from 'postgres';
 import type { Context } from 'hono';
 import { activeCompanyId, allowedCompanyIds } from './companyScope';
+import { fromArrays } from './list-sql';
 import { chunkSizeForUrl } from './paginate-all';
 import { bandDateRanges, type BandParams } from './delivery-board-window';
 import { regionConfigFromRows, type RegionConfig, type RegionRow, type StateRegionRow } from './delivery-board-regions';
@@ -26,10 +27,7 @@ const CREW_LIST = ['do_id', 'driver_1_id', 'driver_2_id', 'helper_1_id', 'helper
 export const DELIVERED_KEEP = new Set(['doc_no', 'company_id', 'status', 'customer_state', 'customer_country', 'customer_delivery_date', 'processing_date']);
 
 const asArray = (cols: readonly string[], alias: string) => `json_build_array(${cols.map((c) => `${alias}.${c}`).join(', ')})`;
-/** Rebuilds the objects row_to_json would have sent from asArray's positional rows (key names were ~60% of the board's pooler egress, 3 Dec 2026). */
-export function fromArrays<T>(cols: readonly string[], rows: unknown[][]): T[] {
-  return rows.map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])) as T);
-}
+export { fromArrays };
 
 const SO_COLS = SO_LIST.join(', ');
 const DO_COLS = [...DO_LIST, 'created_at'].join(', ');
