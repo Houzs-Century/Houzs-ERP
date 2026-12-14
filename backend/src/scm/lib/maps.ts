@@ -1,9 +1,8 @@
-import { COMPUTE_ROUTE_MATRIX, COMPUTE_ROUTES, DRIVE_NO_TRAFFIC, latLng, postRoutes, seconds } from './google-routes';
+import { COMPUTE_ROUTE_MATRIX, COMPUTE_ROUTES, DRIVE_NO_TRAFFIC, MAX_INTERMEDIATES, callRoutes, latLng, seconds } from './google-routes';
 
 const ROUTE_FIELDS = 'routes.optimizedIntermediateWaypointIndex,routes.legs.distanceMeters,routes.legs.duration';
 const MATRIX_FIELDS = 'originIndex,destinationIndex,status,condition,distanceMeters,duration';
-const MAX_MATRIX_POINTS = 25;
-const MAX_INTERMEDIATES = 25;
+const MAX_MATRIX_POINTS = 10;
 
 export interface RouteStop {
   ref: string;
@@ -65,7 +64,7 @@ export function parseOptimizedRoute(
   roundTrip = true,
 ): RouteResult {
   if (!body.routes?.length) {
-    return { configured: true, ok: false, reason: 'Directions status ZERO_RESULTS',
+    return { configured: true, ok: false, reason: 'Routes API: no route found',
       stops: [], totalDistanceMetres: 0, totalDurationSeconds: 0 };
   }
   const route = body.routes[0];
@@ -137,28 +136,29 @@ interface MatrixElement {
   duration?: string;
 }
 
+const matrixFailed = (reason: string): MatrixResult =>
+  ({ configured: true, ok: false, reason, durationSeconds: [], distanceMetres: [] });
+
 /**
  * Parse a computeRouteMatrix response (a list of elements, any order) into
  * duration/distance matrices. PURE. An element with no route or an error status
- * becomes a 0 rather than a throw — the sequencer treats a 0 leg as "unknown,
- * effectively adjacent", which degrades that leg's ETA but never crashes the
- * proposal. The diagonal is 0.
+ * becomes a 0; a reply with no usable element at all is a failure.
  */
 export function parseDistanceMatrix(body: unknown, n: number): MatrixResult {
-  if (!Array.isArray(body)) {
-    return { configured: true, ok: false, reason: 'Distance Matrix status unknown',
-      durationSeconds: [], distanceMetres: [] };
-  }
+  if (!Array.isArray(body)) return matrixFailed('Routes API: unreadable matrix reply');
   const durationSeconds = Array.from({ length: n }, () => new Array<number>(n).fill(0));
   const distanceMetres = Array.from({ length: n }, () => new Array<number>(n).fill(0));
-  const elements: MatrixElement[] = body;
+  const elements = body as MatrixElement[];
+  let found = 0;
   for (const el of elements) {
     const i = el.originIndex ?? 0;
     const j = el.destinationIndex ?? 0;
     if (i === j || i >= n || j >= n || el.condition !== 'ROUTE_EXISTS' || el.status?.code) continue;
     durationSeconds[i]![j] = seconds(el.duration);
     distanceMetres[i]![j] = el.distanceMeters ?? 0;
+    found++;
   }
+  if (found === 0) return matrixFailed('Routes API: no route found between any points');
   return { configured: true, ok: true, durationSeconds, distanceMetres };
 }
 
@@ -181,17 +181,8 @@ export async function travelTimeMatrix(
     return { configured: true, ok: false, reason: `more than ${MAX_MATRIX_POINTS} points for one travel matrix`,
       durationSeconds: [], distanceMetres: [] };
   }
-  try {
-    const resp = await postRoutes(COMPUTE_ROUTE_MATRIX, apiKey, MATRIX_FIELDS, matrixRequest(points));
-    if (!resp.ok) {
-      return { configured: true, ok: false, reason: `Distance Matrix HTTP ${resp.status}`,
-        durationSeconds: [], distanceMetres: [] };
-    }
-    return parseDistanceMatrix(await resp.json(), points.length);
-  } catch (e) {
-    return { configured: true, ok: false, reason: `matrix failed: ${String((e as Error)?.message ?? e).slice(0, 120)}`,
-      durationSeconds: [], distanceMetres: [] };
-  }
+  const reply = await callRoutes(COMPUTE_ROUTE_MATRIX, apiKey, MATRIX_FIELDS, matrixRequest(points));
+  return reply.ok ? parseDistanceMatrix(reply.body, points.length) : matrixFailed(reply.reason);
 }
 
 /**
@@ -214,15 +205,9 @@ export async function optimizeRoute(
     return { configured: true, ok: false, reason: `more than ${MAX_INTERMEDIATES} stops to optimise`,
       stops: [], totalDistanceMetres: 0, totalDurationSeconds: 0 };
   }
-  try {
-    const resp = await postRoutes(COMPUTE_ROUTES, apiKey, ROUTE_FIELDS, optimizeRequest(input.originAddress, stops, roundTrip));
-    if (!resp.ok) {
-      return { configured: true, ok: false, reason: `Directions HTTP ${resp.status}`,
-        stops: [], totalDistanceMetres: 0, totalDurationSeconds: 0 };
-    }
-    return parseOptimizedRoute((await resp.json()) as DirectionsBody, stops, roundTrip);
-  } catch (e) {
-    return { configured: true, ok: false, reason: `routing failed: ${String((e as Error)?.message ?? e).slice(0, 120)}`,
-      stops: [], totalDistanceMetres: 0, totalDurationSeconds: 0 };
+  const reply = await callRoutes(COMPUTE_ROUTES, apiKey, ROUTE_FIELDS, optimizeRequest(input.originAddress, stops, roundTrip));
+  if (!reply.ok) {
+    return { configured: true, ok: false, reason: reply.reason, stops: [], totalDistanceMetres: 0, totalDurationSeconds: 0 };
   }
+  return parseOptimizedRoute(reply.body as DirectionsBody, stops, roundTrip);
 }

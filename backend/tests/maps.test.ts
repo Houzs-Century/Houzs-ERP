@@ -101,13 +101,13 @@ describe("parseOptimizedRoute — reorders by optimizedIntermediateWaypointIndex
     expect(r.configured).toBe(true);
     expect(r.ok).toBe(false);
     expect(r.stops).toEqual([]);
-    expect(r.reason).toContain("ZERO_RESULTS");
+    expect(r.reason).toBe("Routes API: no route found");
   });
 
   test("a refused key (Routes API not enabled) is ok:false with the HTTP status", async () => {
     stubFetch(403, { error: { code: 403, status: "PERMISSION_DENIED" } });
     expect(await optimizeRoute(env, { originAddress: "Depot", stops })).toEqual({
-      configured: true, ok: false, reason: "Directions HTTP 403", stops: [], totalDistanceMetres: 0, totalDurationSeconds: 0,
+      configured: true, ok: false, reason: "Routes API HTTP 403", stops: [], totalDistanceMetres: 0, totalDurationSeconds: 0,
     });
   });
 });

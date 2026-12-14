@@ -26,18 +26,23 @@ describe('travelTimeMatrix request (Routes API computeRouteMatrix)', () => {
     });
   });
 
-  it('more than 25 points (625 elements) is refused before any call', async () => {
+  it('more than 10 points (100 elements, the legacy limit) is refused before any call', async () => {
     const f = stubFetch(200, []);
-    const r = await travelTimeMatrix(env, Array.from({ length: 26 }, (_, i) => ({ lat: 3 + i / 100, lng: 101 })));
+    const r = await travelTimeMatrix(env, Array.from({ length: 11 }, (_, i) => ({ lat: 3 + i / 100, lng: 101 })));
     expect(r).toMatchObject({ configured: true, ok: false });
     expect(f).not.toHaveBeenCalled();
   });
 
-  it('a refused key (Routes API not enabled) is ok:false with the HTTP status', async () => {
-    stubFetch(403, { error: { code: 403, status: 'PERMISSION_DENIED' } });
+  it('a refused key (Routes API not enabled) is ok:false with the HTTP status and Google\'s message', async () => {
+    stubFetch(403, { error: { code: 403, message: 'Routes API has not been used in project', status: 'PERMISSION_DENIED' } });
     expect(await travelTimeMatrix(env, [{ lat: 3.1, lng: 101.7 }, { lat: 3.2, lng: 101.6 }])).toEqual({
-      configured: true, ok: false, reason: 'Distance Matrix HTTP 403', durationSeconds: [], distanceMetres: [],
+      configured: true, ok: false, reason: 'Routes API HTTP 403: Routes API has not been used in project', durationSeconds: [], distanceMetres: [],
     });
+  });
+
+  it('an empty reply is ok:false, never a matrix where every drive takes 0 minutes', async () => {
+    stubFetch(200, []);
+    expect(await travelTimeMatrix(env, [{ lat: 3.1, lng: 101.7 }, { lat: 3.2, lng: 101.6 }])).toMatchObject({ configured: true, ok: false });
   });
 });
 
@@ -59,11 +64,17 @@ describe('parseDistanceMatrix', () => {
     const body = [
       { originIndex: 0, destinationIndex: 1, condition: 'ROUTE_NOT_FOUND' },
       { originIndex: 1, destinationIndex: 0, status: { code: 5, message: 'not found' }, condition: 'ROUTE_EXISTS', duration: '99s', distanceMeters: 9 },
+      { originIndex: 1, destinationIndex: 2, condition: 'ROUTE_EXISTS', duration: '300s', distanceMeters: 2500 },
     ];
-    const r = parseDistanceMatrix(body, 2);
+    const r = parseDistanceMatrix(body, 3);
     expect(r.ok).toBe(true);
-    expect(r.durationSeconds).toEqual([[0, 0], [0, 0]]);
-    expect(r.distanceMetres).toEqual([[0, 0], [0, 0]]);
+    expect(r.durationSeconds).toEqual([[0, 0, 0], [0, 0, 300], [0, 0, 0]]);
+    expect(r.distanceMetres).toEqual([[0, 0, 0], [0, 0, 2500], [0, 0, 0]]);
+  });
+
+  it('returns ok:false when no element has a route (empty list, or every element missed)', () => {
+    expect(parseDistanceMatrix([], 3).ok).toBe(false);
+    expect(parseDistanceMatrix([{ originIndex: 0, destinationIndex: 1, condition: 'ROUTE_NOT_FOUND' }], 2).ok).toBe(false);
   });
 
   it('returns ok:false when the reply is not a list of elements', () => {

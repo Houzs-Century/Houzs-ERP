@@ -9,7 +9,7 @@
 // by its own points and Google is asked once per chunk, not once per poll. No key, a
 // refusal, a timeout or a detour Google invents: that chunk stays straight, no error.
 
-import { COMPUTE_ROUTES, pathRequest, postRoutes } from './google-routes';
+import { COMPUTE_ROUTES, callRoutes, pathRequest } from './google-routes';
 import { haversineKm, MAX_KMH, MIN_HOP_KM, type Fix } from './lorry-km';
 
 export type Point = { lat: number; lng: number };
@@ -104,10 +104,10 @@ async function chunkRoad(apiKey: string, chunk: Point[], cache: ChunkCache): Pro
   const key = chunkKey(chunk);
   const kept = await cache.get(key);
   if (kept !== undefined) return kept;
+  const reply = await callRoutes(COMPUTE_ROUTES, apiKey, FIELDS, pathRequest(chunk, true));
+  if (!reply.ok) return null;
   try {
-    const res = await postRoutes(COMPUTE_ROUTES, apiKey, FIELDS, pathRequest(chunk, true));
-    if (!res.ok) return null;
-    const road = parseChunkRoad((await res.json()) as Body, chunk);
+    const road = parseChunkRoad(reply.body as Body, chunk);
     await cache.put(key, road);
     return road;
   } catch {

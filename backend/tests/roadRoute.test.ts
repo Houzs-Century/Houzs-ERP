@@ -43,12 +43,18 @@ describe('a lorry day by road', () => {
     ] });
   });
   it('no route found is not a zero-km route', () => {
-    expect(parseRoadRoute({})).toEqual({ ok: false, reason: 'Directions status ZERO_RESULTS' });
+    expect(parseRoadRoute({})).toEqual({ ok: false, reason: 'Routes API: no route found' });
   });
   it('a refused key (Routes API not enabled) is ok:false with the HTTP status, not a crash', async () => {
     stubFetch(403, { error: { code: 403, message: 'Routes API has not been used in project', status: 'PERMISSION_DENIED' } });
-    expect(await roadRoute(env, home, [a])).toEqual({ ok: false, reason: 'Directions HTTP 403' });
-    expect(await roadPath(env, [a, b])).toEqual({ ok: false, reason: 'Directions HTTP 403' });
+    const reason = 'Routes API HTTP 403: Routes API has not been used in project';
+    expect(await roadRoute(env, home, [a])).toEqual({ ok: false, reason });
+    expect(await roadPath(env, [a, b])).toEqual({ ok: false, reason });
+  });
+  it('a path asks Google only for the road line it draws', async () => {
+    const f = stubFetch(200, { routes: [{ polyline: { encodedPolyline: 'abc' } }] });
+    await roadPath(env, [a, b]);
+    expect(sent(f).headers['X-Goog-FieldMask']).toBe('routes.polyline.encodedPolyline');
   });
   it('no key: no call', async () => {
     const f = stubFetch(200, {});
