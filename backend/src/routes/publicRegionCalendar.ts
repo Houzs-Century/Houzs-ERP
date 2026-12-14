@@ -92,14 +92,14 @@ publicRegionCalendar.get("/:token/events/:eventId/stockout/:fileId", (c) => stre
 publicRegionCalendar.get("/:token/events/:eventId/schedule", async (c) => {
   const g = await gate(c);
   if (g instanceof Response) return g;
-  const projectId = await resolveShareEvent(c.env, g.scope, c.req.param("eventId") ?? "");
+  const projectId = await resolveShareEvent(c.env, g.scope, c.req.param("eventId"));
   if (projectId === null) return unknownEvent(c);
   return c.json(await readScheduleReference(c.env, g.scope, projectId));
 });
 publicRegionCalendar.get("/:token/events/:eventId/schedule/:fileId", async (c) => {
   const g = await gateEvent(c);
   if (g instanceof Response) return g;
-  const res = await streamScheduleFile(c.env, g.projectId, c.req.param("fileId") ?? "", c.req.query("download") === "1");
+  const res = await streamScheduleFile(c.env, g.projectId, c.req.param("fileId"), c.req.query("download") === "1");
   return res ?? c.json({ error: "not_found" }, 404);
 });
 
