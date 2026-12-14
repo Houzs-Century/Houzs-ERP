@@ -170,6 +170,7 @@ export function parseDistanceMatrix(body: unknown, n: number): MatrixResult {
 export async function travelTimeMatrix(
   env: { GOOGLE_MAPS_API_KEY?: string },
   points: LatLngPoint[],
+  reserve: (elements: number) => Promise<boolean>,
 ): Promise<MatrixResult> {
   const apiKey = env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) return NOT_CONFIGURED_MATRIX;
@@ -181,6 +182,7 @@ export async function travelTimeMatrix(
     return { configured: true, ok: false, reason: `more than ${MAX_MATRIX_POINTS} points for one travel matrix`,
       durationSeconds: [], distanceMetres: [] };
   }
+  if (!(await reserve(points.length ** 2))) return matrixFailed('road data paused: free Google limit reached');
   const reply = await callRoutes(COMPUTE_ROUTE_MATRIX, apiKey, MATRIX_FIELDS, matrixRequest(points));
   return reply.ok ? parseDistanceMatrix(reply.body, points.length) : matrixFailed(reply.reason);
 }

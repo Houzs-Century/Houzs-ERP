@@ -22,6 +22,7 @@ import {
 } from '../lib/companyScope';
 import { planStopMove, planStopReorder } from '../lib/move-stop';
 import { optimizeRoute, travelTimeMatrix, type LatLngPoint } from '../lib/maps';
+import { googleMatrixReserve } from '../lib/api-quota';
 import { geocodeAddressCached, composeAddress } from '../lib/geocode';
 import { proposeRoute, timeToMinutes, minutesToTime, type ProposeStopInput } from '../lib/propose-route';
 import {
@@ -1529,7 +1530,7 @@ trips.post('/propose-schedule', async (c) => {
   }
 
   const points: LatLngPoint[] = [{ lat: depotOut.lat, lng: depotOut.lng }, ...geocoded.map((s) => ({ lat: s.lat, lng: s.lng }))];
-  const matrix = await travelTimeMatrix(c.env, points);
+  const matrix = await travelTimeMatrix(c.env, points, (n) => googleMatrixReserve(sb, n));
   if (!matrix.ok) {
     return c.json({ configured: true, ok: false, reason: matrix.reason ?? 'travel matrix unavailable',
       departTime, depot: depotOut, stops: geocoded, ungeocoded, travelSeconds: [], distanceMetres: [], proposed: null });
