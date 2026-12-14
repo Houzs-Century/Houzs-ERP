@@ -16,9 +16,9 @@ export type PlanBody = {
 };
 export type PlanRoute = { agentIndex: number; stopIds: string[] };
 export type PlanCall = { ok: true; json: unknown } | { ok: false; reason: string };
-export type PlanOutcome = { ok: true; routes: PlanRoute[] } | { ok: false; reason: string };
+export type PlanOutcome = { ok: true; routes: PlanRoute[]; unrouted: string[] } | { ok: false; reason: string };
 
-/** Geoapify bills n * min(n, 10) credits for n unique locations (measured 14 Dec: 10 locations = 100). PURE. */
+/** Geoapify bills n * min(n, 10) credits for n unique locations (measured 14 Dec: 10 locations = 100). */
 export const planCredits = (n: number): number => n * Math.min(n, 10);
 
 export function buildPlanBody(input: { warehouse: { lat: number; lng: number }; lorryIds: string[]; stops: PlanStop[] }): PlanBody {
@@ -44,10 +44,11 @@ const replySchema = z.object({
   })),
 });
 
-/** Per agent, its stop ids in visiting order; start/end actions carry no job_id. PURE. */
-export function parsePlan(json: unknown): PlanRoute[] | null {
+/** Per agent, its stop ids in visiting order; start/end actions carry no job_id. Null if an agent_index is not one of the agents sent. */
+export function parsePlan(json: unknown, agentCount: number): PlanRoute[] | null {
   const parsed = replySchema.safeParse(json);
   if (!parsed.success) return null;
+  if (parsed.data.features.some((f) => f.properties.agent_index >= agentCount)) return null;
   return parsed.data.features
     .map((f) => ({
       agentIndex: f.properties.agent_index,
@@ -72,7 +73,6 @@ export async function callGeoapifyPlan(apiKey: string, body: PlanBody): Promise<
   }
 }
 
-/** Reserve credits + 1 plan together (UTC day), and only then call. A refused reserve makes no call. */
 export async function planWithQuota(input: {
   body: PlanBody;
   now: Date;
@@ -87,6 +87,8 @@ export async function planWithQuota(input: {
   if (!allowed) return { ok: false, reason: PLAN_LIMIT_REASON };
   const called = await input.call(input.body);
   if (!called.ok) return called;
-  const routes = parsePlan(called.json);
-  return routes ? { ok: true, routes } : { ok: false, reason: 'Geoapify reply not understood' };
+  const routes = parsePlan(called.json, input.body.agents.length);
+  if (!routes) return { ok: false, reason: 'Geoapify reply not understood' };
+  const routed = new Set(routes.flatMap((r) => r.stopIds));
+  return { ok: true, routes, unrouted: input.body.jobs.map((j) => j.id).filter((id) => !routed.has(id)) };
 }

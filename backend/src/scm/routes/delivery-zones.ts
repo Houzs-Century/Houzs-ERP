@@ -706,6 +706,11 @@ deliveryZones.post('/geoapify-plan', async (c) => {
     configured: true,
     ok: true,
     lorries: outcome.routes.map((r) => ({ lorryId: lorryIds[r.agentIndex], refs: expandRefs(r.stopIds, merged.members) })),
+    unrouted: expandRefs(outcome.unrouted, merged.members),
+    notPlanned: [
+      ...ctx.result.days.filter((d) => d.date !== startDate).flatMap((d) => d.lorries.flatMap((l) => l.orders)),
+      ...ctx.result.unassigned.map((u) => u.ref),
+    ],
     ungeocoded: hits.ungeocoded,
   });
 });

@@ -31,15 +31,26 @@ describe('buildPlanBody', () => {
 
 describe('parsePlan', () => {
   it('maps each agent to its ordered stop ids, skipping start/end', () => {
-    expect(parsePlan(sample)).toEqual([{ agentIndex: 0, stopIds: ['S2', 'S1'] }, { agentIndex: 1, stopIds: ['S0'] }]);
+    expect(parsePlan(sample, 2)).toEqual([{ agentIndex: 0, stopIds: ['S2', 'S1'] }, { agentIndex: 1, stopIds: ['S0'] }]);
   });
-  it('null for a reply without features', () => expect(parsePlan({ message: 'x' })).toBeNull());
+  it('null for a reply without features', () => expect(parsePlan({ message: 'x' }, 1)).toBeNull());
+  it('null when an agent_index is past the agents we sent', () => expect(parsePlan(sample, 1)).toBeNull());
 });
 
 describe('planWithQuota', () => {
+  it('returns jobs no route carries as unrouted', async () => {
+    const two = buildPlanBody({ warehouse, lorryIds: ['L1'], stops: stops(2) });
+    const json = { features: [{ properties: { agent_index: 0, actions: [{ type: 'start' }, { type: 'job', job_id: 'S0' }, { type: 'end' }] } }] };
+    const r = await planWithQuota({ body: two, now: new Date(), reserve: async () => true, call: async () => ({ ok: true, json }) });
+    expect(r).toEqual({ ok: true, routes: [{ agentIndex: 0, stopIds: ['S0'] }], unrouted: ['S1'] });
+  });
+  it('an out-of-range agent_index is a reply not understood', async () => {
+    const r = await planWithQuota({ body: body(3), now: new Date(), reserve: async () => true, call: async () => ({ ok: true, json: sample }) });
+    expect(r).toEqual({ ok: false, reason: 'Geoapify reply not understood' });
+  });
   it('reserves credits and one plan in one call, then calls once', async () => {
     const reserve = vi.fn(async () => true);
-    const call = vi.fn(async () => ({ ok: true as const, json: sample }));
+    const call = vi.fn(async () => ({ ok: true as const, json: { features: [sample.features[1]] } }));
     const r = await planWithQuota({ body: body(9), now: new Date('2026-12-14T23:59:00Z'), reserve, call });
     expect(reserve).toHaveBeenCalledWith([
       { counter: 'geoapify_credits:day:2026-12-14', units: 100, cap: 2500 },
