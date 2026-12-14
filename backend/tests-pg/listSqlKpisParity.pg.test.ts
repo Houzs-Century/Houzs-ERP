@@ -227,13 +227,13 @@ describePg('SO / PI list numbers over SQL equal the PostgREST path', () => {
       return { where: whereOf((q) => scopeToCompany(q, ctx(1)).overlaps('so_line_warehouse_ids', [WH]), p), values: p.values };
     })();
     const rows = await jsonRows<{ doc_no: string; so_line_warehouse_ids: string[] }>(sql,
-      `SELECT t."doc_no", ${selectCol('so_line_warehouse_ids')} FROM scm.mfg_sales_orders_with_payment_totals t WHERE ${where} ORDER BY t.doc_no`, values);
+      `SELECT t."doc_no", ${selectCol('so_line_warehouse_ids')} FROM scm.mfg_sales_orders_with_payment_totals t WHERE ${where} ORDER BY t.doc_no`, values, ['doc_no', 'so_line_warehouse_ids']);
     expect(rows).toEqual([{ doc_no: 'SO-B', so_line_warehouse_ids: [WH] }, { doc_no: 'SO-C', so_line_warehouse_ids: [WH] }]);
   });
 
   test('customers read: same rows, so_date newest first, company + sales scope', async () => {
     const st = soCustomerRowsStatement((q) => scopeToCompany(applySoScope(q, [REP]), ctx(1)));
-    const rows = await jsonRows<{ doc_no: string; so_date: string; created_at: string; on_hold: boolean }>(sql, st.text, st.values);
+    const rows = await jsonRows<{ doc_no: string; so_date: string; created_at: string; on_hold: boolean }>(sql, st.text, st.values, st.cols);
     expect(rows.map((r) => r.doc_no).sort()).toEqual(co1.filter(inScopeRep).map((r) => r.doc_no).sort());
     expect(rows.map((r) => r.so_date)).toEqual([...rows.map((r) => r.so_date)].sort().reverse());
     /* PostgREST's own JSON: a date stays a date string, not a JS Date. */
@@ -243,11 +243,11 @@ describePg('SO / PI list numbers over SQL equal the PostgREST path', () => {
 
   test('funnel-values reads: every scoped order in doc_no order, book numbers only where linked', async () => {
     const st = soFunnelStatements(['doc_no', 'city', 'currency', 'paid_total_sen', 'balance_sen_live', 'so_line_warehouse_ids'], (q) => scopeToCompany(applySoScope(q, null), ctx(1)));
-    const view = await jsonRows<{ doc_no: string; city: string | null; paid_total_sen: number }>(sql, st.view.text, st.view.values);
+    const view = await jsonRows<{ doc_no: string; city: string | null; paid_total_sen: number }>(sql, st.view.text, st.view.values, st.view.cols);
     expect(view.map((r) => r.doc_no)).toEqual(co1.map((r) => r.doc_no).sort());
     expect(view.find((r) => r.doc_no === 'SO-A')!.paid_total_sen).toBe(4_000);
     expect((view as unknown as Array<{ doc_no: string; so_line_warehouse_ids: string[] }>).find((r) => r.doc_no === 'SO-B')!.so_line_warehouse_ids).toEqual([WH]);
-    const base = await jsonRows<{ doc_no: string; linked_ac_docno: string }>(sql, st.base.text, st.base.values);
+    const base = await jsonRows<{ doc_no: string; linked_ac_docno: string }>(sql, st.base.text, st.base.values, st.base.cols);
     expect(base).toEqual([{ doc_no: 'SO-E', linked_ac_docno: 'AC-9' }]);
   });
 
