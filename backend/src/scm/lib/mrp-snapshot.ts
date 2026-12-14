@@ -169,8 +169,9 @@ export function deferMrpSnapshotRefresh(c: any, sb: Sb, companyId: number, where
   const run = (async () => {
     const leadBuffers = await loadLeadBuffers(c.env.DB);
     const sharedReads: MrpSharedReads = new Map();
-    await refreshMrpSnapshot(sb, companyId, leadBuffers, new Date().toISOString(), sharedReads);
-    await refreshListMrpSnapshot(sb, c.env.POD_BUCKET ?? null, companyId, leadBuffers, new Date().toISOString(), sharedReads);
+    const readsStartedAt = new Date().toISOString();
+    await refreshMrpSnapshot(sb, companyId, leadBuffers, readsStartedAt, sharedReads);
+    await refreshListMrpSnapshot(sb, c.env.POD_BUCKET ?? null, companyId, leadBuffers, readsStartedAt, sharedReads);
   })().catch((e: unknown) => {
     // eslint-disable-next-line no-console -- the Worker log is where a failed background refresh shows
     console.error(`[mrp-snapshot] ${where} company=${companyId}`, e);

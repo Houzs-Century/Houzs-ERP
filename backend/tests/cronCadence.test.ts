@@ -5,10 +5,12 @@ import { JOB_CADENCE_MIN } from '../src/services/jobHealth';
 const at = (iso: string) => Date.parse(iso);
 
 describe('schedule A: MRP and Procurement Overview cadence', () => {
-  it('runs every 15 min Mon-Sat 08:00-20:00 MYT (00:00-12:00 UTC)', () => {
+  it('runs every 30 min Mon-Sat 08:00-20:00 MYT (00:00-12:00 UTC), YH 14 Dec 2026', () => {
     expect(planningRefreshDue(at('2026-12-02T00:00:00Z'))).toBe(true);
-    expect(planningRefreshDue(at('2026-12-02T03:45:00Z'))).toBe(true);
-    expect(planningRefreshDue(at('2026-12-05T11:45:00Z'))).toBe(true);
+    expect(planningRefreshDue(at('2026-12-02T03:30:00Z'))).toBe(true);
+    expect(planningRefreshDue(at('2026-12-02T03:45:00Z'))).toBe(false);
+    expect(planningRefreshDue(at('2026-12-05T11:15:00Z'))).toBe(false);
+    expect(planningRefreshDue(at('2026-12-05T11:30:00Z'))).toBe(true);
   });
 
   it('runs only the :00 tick at night and on Sunday', () => {
@@ -19,9 +21,9 @@ describe('schedule A: MRP and Procurement Overview cadence', () => {
     expect(planningRefreshDue(at('2026-12-06T04:30:00Z'))).toBe(false);
   });
 
-  it('counts 48 + 12 runs on a weekday and 24 on Sunday', () => {
+  it('counts 24 + 12 runs on a weekday and 24 on Sunday', () => {
     const runs = (day: string) => Array.from({ length: 96 }, (_, i) => at(`${day}T00:00:00Z`) + i * 15 * 60_000).filter(planningRefreshDue).length;
-    expect(runs('2026-12-02')).toBe(60);
+    expect(runs('2026-12-02')).toBe(36);
     expect(runs('2026-12-06')).toBe(24);
   });
 

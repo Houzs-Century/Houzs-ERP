@@ -6,8 +6,9 @@
 // 5,416 calls p95 3.1 s, PO list 932 calls). Owner 2026-11-10: the lists read
 // the stored list snapshot (scm.mrp_list_snapshots, refreshed every 15 min by
 // the cron and after supply-moving writes), show "MRP as of hh:mm", and offer a
-// Refresh. The SO DETAIL coverage panel (GET /:docNo/coverage) stays LIVE: a
-// person deciding on one order needs the current answer.
+// Refresh. YH 14 Dec 2026: the SO DETAIL coverage (coverageMrp) reads the same
+// snapshot too, and runs live only when this order was saved after it.
+// Undo: SO_COVERAGE_FROM_SNAPSHOT = false (owner 2026-11-10 kept it LIVE).
 //
 //   snapshot fresh (<= 30 min)       -> serve it, no computation
 //   snapshot missing / older         -> live run, said so on screen
@@ -23,10 +24,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the untyped supabase-js client and Hono context this SCM tree passes around (see companyScope.ts header). */
 import type { MrpResult } from '../routes/mrp';
 import { activeCompanyId } from './companyScope';
-import { sharedLiveMrp } from './live-mrp-memo';
+import { OFFICE_HOURS_REFRESH_MIN } from './cron-cadence';
+import { liveMrpStartedAfter, sharedLiveMrp } from './live-mrp-memo';
 import { MRP_REFRESH_COMPANY_IDS, readListMrpComputedAt, readListMrpSnapshot, storeListMrpSnapshot } from './mrp-snapshot';
 
-export const LIST_MRP_MAX_AGE_MS = 30 * 60_000;
+export const LIST_MRP_MAX_AGE_MS = (OFFICE_HOURS_REFRESH_MIN + 15) * 60_000;
+export const SO_COVERAGE_FROM_SNAPSHOT = true;
 export const LIST_MRP_REFRESH_MIN_MS = 60_000;
 
 /** Why a list read computed live instead of reading the snapshot. */
@@ -128,6 +131,18 @@ export async function resolveListMrp(
     try { c.executionCtx.waitUntil(store); } catch { }
   }
   return { result, meta: { asOf, source: 'live', fallback: reason, failed: false } };
+}
+
+/** The MRP run the SO detail coverage uses: the fresh list snapshot unless this order was saved after it. */
+export async function coverageMrp(sb: any, c: any, savedAt: string | null, now: () => number = Date.now): Promise<MrpResult> {
+  const companyId: number | null = activeCompanyId(c) ?? null;
+  if (SO_COVERAGE_FROM_SNAPSHOT) {
+    let snap: ListMrpSnapshot | null = null;
+    try { snap = await readListMrpSnapshotWithHeldBody(sb, c.env.POD_BUCKET ?? null, companyId); } catch { snap = null; }
+    if (snap && decideListMrp(snap.computedAt, false, now()).use === 'snapshot'
+        && !liveMrpStartedAfter(Date.parse(snap.computedAt), savedAt)) return snap.result;
+  }
+  return sharedLiveMrp(sb, c.env.DB, companyId, savedAt, now).result;
 }
 
 /** The run as the promise shape the resolvers already await (rejects when it failed). */
