@@ -38,6 +38,7 @@
 // ----------------------------------------------------------------------------
 
 import { paginateAll } from './paginate-all';
+import { SO_TERMINAL_STATES_PGREST } from '../shared/so-terminal-states';
 
 /** The column list the picker renders from. Exported so a test asserts against
  *  the shipped one rather than a copy that can drift away from it. */
@@ -68,6 +69,7 @@ export async function loadOutstandingSoLines<T = Record<string, unknown>>(
   return paginateAll<T>((from, to) =>
     scopeQuery(sb.from('mfg_sales_order_items').select(OUTSTANDING_SO_SELECT))
       .eq('cancelled', false)
+      .not('so.status', 'in', SO_TERMINAL_STATES_PGREST)
       .order('doc_no', { ascending: false })
       .order('id')
       .range(from, to));
