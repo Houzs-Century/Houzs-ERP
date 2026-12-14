@@ -38,31 +38,39 @@ describe('parsePlan', () => {
 });
 
 describe('planWithQuota', () => {
+  const quotaDb = (answer: boolean) => ({ rpc: vi.fn(async (_fn: string, _args: Record<string, unknown>) => ({ data: answer, error: null })) });
+  const geoapifyReplies = (json: unknown) => {
+    const f = vi.fn(async (_u: string, _i: RequestInit) => new Response(JSON.stringify(json), { status: 200 }));
+    vi.stubGlobal('fetch', f);
+    return f;
+  };
   it('returns jobs no route carries as unrouted', async () => {
     const two = buildPlanBody({ warehouse, lorryIds: ['L1'], stops: stops(2) });
-    const json = { features: [{ properties: { agent_index: 0, actions: [{ type: 'start' }, { type: 'job', job_id: 'S0' }, { type: 'end' }] } }] };
-    const r = await planWithQuota({ body: two, now: new Date(), reserve: async () => true, call: async () => ({ ok: true, json }) });
+    geoapifyReplies({ features: [{ properties: { agent_index: 0, actions: [{ type: 'start' }, { type: 'job', job_id: 'S0' }, { type: 'end' }] } }] });
+    const r = await planWithQuota(quotaDb(true), 'K', two, new Date());
     expect(r).toEqual({ ok: true, routes: [{ agentIndex: 0, stopIds: ['S0'] }], unrouted: ['S1'] });
   });
   it('an out-of-range agent_index is a reply not understood', async () => {
-    const r = await planWithQuota({ body: body(3), now: new Date(), reserve: async () => true, call: async () => ({ ok: true, json: sample }) });
+    geoapifyReplies(sample);
+    const r = await planWithQuota(quotaDb(true), 'K', body(3), new Date());
     expect(r).toEqual({ ok: false, reason: 'Geoapify reply not understood' });
   });
   it('reserves credits and one plan in one call, then calls once', async () => {
-    const reserve = vi.fn(async () => true);
-    const call = vi.fn(async () => ({ ok: true as const, json: { features: [sample.features[1]] } }));
-    const r = await planWithQuota({ body: body(9), now: new Date('2026-12-14T23:59:00Z'), reserve, call });
-    expect(reserve).toHaveBeenCalledWith([
-      { counter: 'geoapify_credits:day:2026-12-14', units: 100, cap: 2500 },
-      { counter: 'geoapify_plans:day:2026-12-14', units: 1, cap: 5 },
-    ]);
-    expect(call).toHaveBeenCalledTimes(1);
+    const sb = quotaDb(true);
+    const f = geoapifyReplies({ features: [sample.features[1]] });
+    const r = await planWithQuota(sb, 'K', body(9), new Date('2026-12-14T23:59:00Z'));
+    expect(sb.rpc.mock.calls.map(([, args]) => args)).toEqual([{
+      p_counters: ['geoapify_credits:day:2026-12-14', 'geoapify_plans:day:2026-12-14'],
+      p_units: [100, 1],
+      p_caps: [2500, 5],
+    }]);
+    expect(f).toHaveBeenCalledTimes(1);
     expect(r.ok).toBe(true);
   });
   it('a refused reserve makes no call', async () => {
-    const call = vi.fn();
-    const r = await planWithQuota({ body: body(9), now: new Date(), reserve: async () => false, call });
-    expect(call).not.toHaveBeenCalled();
+    const f = geoapifyReplies(sample);
+    const r = await planWithQuota(quotaDb(false), 'K', body(9), new Date());
+    expect(f).not.toHaveBeenCalled();
     expect(r).toEqual({ ok: false, reason: 'daily free plan limit reached, plan by hand' });
   });
 });

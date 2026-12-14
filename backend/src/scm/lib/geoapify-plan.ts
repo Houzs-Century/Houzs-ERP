@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { QuotaItem } from './api-quota';
+import { reserveQuota, type RpcClient } from './api-quota';
 
 const CREDITS_CAP = 2500;
 const PLANS_CAP = 5;
@@ -73,22 +73,17 @@ export async function callGeoapifyPlan(apiKey: string, body: PlanBody): Promise<
   }
 }
 
-export async function planWithQuota(input: {
-  body: PlanBody;
-  now: Date;
-  reserve: (items: QuotaItem[]) => Promise<boolean>;
-  call: (body: PlanBody) => Promise<PlanCall>;
-}): Promise<PlanOutcome> {
-  const day = input.now.toISOString().slice(0, 10);
-  const allowed = await input.reserve([
-    { counter: `geoapify_credits:day:${day}`, units: planCredits(uniqueLocations(input.body)), cap: CREDITS_CAP },
+export async function planWithQuota(sb: RpcClient, apiKey: string, body: PlanBody, now: Date): Promise<PlanOutcome> {
+  const day = now.toISOString().slice(0, 10);
+  const allowed = await reserveQuota(sb, [
+    { counter: `geoapify_credits:day:${day}`, units: planCredits(uniqueLocations(body)), cap: CREDITS_CAP },
     { counter: `geoapify_plans:day:${day}`, units: 1, cap: PLANS_CAP },
   ]);
   if (!allowed) return { ok: false, reason: PLAN_LIMIT_REASON };
-  const called = await input.call(input.body);
+  const called = await callGeoapifyPlan(apiKey, body);
   if (!called.ok) return called;
-  const routes = parsePlan(called.json, input.body.agents.length);
+  const routes = parsePlan(called.json, body.agents.length);
   if (!routes) return { ok: false, reason: 'Geoapify reply not understood' };
   const routed = new Set(routes.flatMap((r) => r.stopIds));
-  return { ok: true, routes, unrouted: input.body.jobs.map((j) => j.id).filter((id) => !routed.has(id)) };
+  return { ok: true, routes, unrouted: body.jobs.map((j) => j.id).filter((id) => !routed.has(id)) };
 }

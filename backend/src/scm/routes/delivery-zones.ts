@@ -24,8 +24,7 @@ import { deriveSetCount, type SetLineCategory } from '../lib/set-count';
 import { packProposals, type PackOrder, type PackLorry, type CapacityLayer } from '../lib/capacity-pack';
 import { composeAddress, geocodeAddressCached } from '../lib/geocode';
 import { travelTimeMatrix, type LatLngPoint } from '../lib/maps';
-import { reserveQuota } from '../lib/api-quota';
-import { buildPlanBody, callGeoapifyPlan, planWithQuota } from '../lib/geoapify-plan';
+import { buildPlanBody, planWithQuota } from '../lib/geoapify-plan';
 import { timeToMinutes, minutesToTime } from '../lib/propose-route';
 import { buildSequenceProposal, type SequenceStopInput } from '../lib/sequence-stops';
 import { addressKey, mergePackOrders, expandPack, mergeStops, expandSequence, expandRefs } from '../lib/same-address';
@@ -696,12 +695,7 @@ deliveryZones.post('/geoapify-plan', async (c) => {
   const merged = mergeStops(located, (g) => addressKey(ctx.enrich.get(g.ref)!.zone, soAddressParts(ctx.soByDoc.get(g.ref)!)));
   const lorryIds = [...new Set(dayLorries.map((l) => l.lorryId))];
 
-  const outcome = await planWithQuota({
-    body: buildPlanBody({ warehouse: depot, lorryIds, stops: merged.stops }),
-    now: new Date(),
-    reserve: (items) => reserveQuota(sb, items),
-    call: (planBody) => callGeoapifyPlan(apiKey, planBody),
-  });
+  const outcome = await planWithQuota(sb, apiKey, buildPlanBody({ warehouse: depot, lorryIds, stops: merged.stops }), new Date());
   if (!outcome.ok) return refuse(outcome.reason);
   return c.json({
     configured: true,
