@@ -410,7 +410,8 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
     .select('doc_no').gte('so_date', from).lte('so_date', to).not('status', 'in', '("DRAFT","CANCELLED")'), ctx).order('doc_no').range(f, t)));
   if (periodSos.error) return fail('sales orders in the period', periodSos.error);
   const soLines = await once(`periodSoLines|${from}`, () => chunkIn<Row>((periodSos.data ?? []).map((r) => String(r.doc_no)), (b, f, t) => scopeToCompany(sb.from('mfg_sales_order_items')
-    .select('item_code, item_group, description, qty, total_sen, cancelled').in('doc_no', b), ctx).order('id').range(f, t)));
+    .select('item_code, item_group, description, qty, total_sen, cancelled').in('doc_no', b)
+    .or('cancelled.is.null,cancelled.eq.false').gt('total_sen', 0).not('item_code', 'is', null), ctx).order('id').range(f, t)));
   const isService = (r: Row) => String(r.item_group ?? '').toLowerCase() === 'service' || String(r.item_code ?? '').toUpperCase().startsWith('SVC-')
     || prodCat.get(String(r.item_code ?? '')) === 'SERVICE';
   const modelOf = (code: string, category: string) => (category === 'SOFA' ? code.split('-')[0] || code : code);
