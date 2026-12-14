@@ -46,7 +46,7 @@ function app(capabilities: string[], permissions: string[] = []) {
   a.use('*', async (c, next) => {
     c.set('user', { ...CALLER, permissions, position_capabilities: capabilities } as unknown as User);
     c.set('companyId', 2);
-    c.set('supabase', sb as never);
+    c.set('supabase', sb as unknown as Variables['supabase']);
     await next();
   });
   a.route('/', stockTransfers);
