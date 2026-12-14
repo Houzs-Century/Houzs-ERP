@@ -563,6 +563,7 @@ const DOC_MODULES: Record<string, DocMap> = {
     meta: (h) => [
       ["Transfer date", dmy(h.transfer_date)],
       ["Receipt", h.acknowledged_at ? join(firstOf(h.acknowledged_by_name), dmy(h.acknowledged_at)) : h.ack_required && s(h.status).toUpperCase() === "POSTED" ? "Waiting for acknowledgement" : ""],
+      ["Needs lorry", h.needs_delivery === true ? "Yes" : h.needs_delivery === false ? "No" : ""],
       ["Notes", firstOf(h.notes)],
     ],
     stats: () => [],

@@ -312,6 +312,15 @@ export function canAcknowledgeTransfers(user: AuthUser | null | undefined): bool
   return (user?.position_capabilities ?? []).includes("scm.transfer.acknowledge");
 }
 
+/**
+ * Is this user told when a stock transfer needs a lorry? Mirrors the server
+ * gate (scm/lib/transfer-delivery-need.ts).
+ */
+export function canArrangeTransferDelivery(user: AuthUser | null | undefined): boolean {
+  if ((user?.permissions ?? []).includes("*")) return true;
+  return (user?.position_capabilities ?? []).includes("scm.transfer.arrange_delivery");
+}
+
 function canOperateScmProcurement(
   can: (perm: string) => boolean,
   pageAccess: (page: string) => AccessLevel,

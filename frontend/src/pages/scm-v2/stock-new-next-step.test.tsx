@@ -84,6 +84,7 @@ describe('StockTransferNew — the next step after Post', () => {
   const fillAndPost = (qty: string) => {
     fireEvent.change(select(/From Warehouse/), { target: { value: 'w1' } });
     fireEvent.change(select(/To Warehouse/), { target: { value: 'w2' } });
+    fireEvent.change(select(/^Needs lorry$/), { target: { value: 'no' } });
     fireEvent.change(screen.getByPlaceholderText('Type code…'), { target: { value: 'CH-1' } });
     const bucket = document.querySelector('tbody select') as HTMLSelectElement;
     fireEvent.change(bucket, { target: { value: '' } });
@@ -105,6 +106,8 @@ describe('StockTransferNew — the next step after Post', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(select(/From Warehouse/).value).toBe('');
     expect(select(/To Warehouse/).value).toBe('');
+    expect(select(/^Needs lorry$/).value).toBe('');
+    expect((transferCalls[0] as { needsDelivery?: boolean }).needsDelivery).toBe(false);
     expect((screen.getByPlaceholderText('Type code…') as HTMLInputElement).value).toBe('');
 
     fillAndPost('7');
