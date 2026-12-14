@@ -1600,6 +1600,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     footL: (r) => { const n = pick(r, "lineCount", "line_count"); return ["", n == null ? "" : `${n} lines`]; },
     chips: [
       { key: "all", label: "All", match: () => true },
+      { key: "awaiting", label: "To acknowledge", match: (r) => eq(pick(r, "status"), "posted") && pick(r, "ackRequired", "ack_required") === true && !pick(r, "acknowledgedAt", "acknowledged_at") },
       { key: "posted", label: "Confirmed", match: (r) => eq(pick(r, "status"), "posted") },
       { key: "cancelled", label: "Cancelled", match: (r) => eq(pick(r, "status"), "cancelled") },
     ],

@@ -71,6 +71,13 @@ export const POSITION_CAPABILITY_DEFS: readonly PositionCapabilityDef[] = [
       "Confirm a goods receipt so the stock goes in. Without it, Goods Receipt edit can only save drafts and set racks.",
   },
   {
+    key: "scm.transfer.acknowledge",
+    label: "Acknowledge transfers",
+    group: "Warehouse",
+    description:
+      "Confirm that the goods of a posted stock transfer arrived at the receiving warehouse. Records who and when; stock does not move.",
+  },
+  {
     key: "pos.sales.teamTotal",
     label: "See team sales",
     group: "Sales",

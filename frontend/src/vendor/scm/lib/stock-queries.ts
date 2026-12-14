@@ -248,6 +248,9 @@ export type StockTransferRow = {
   cancelled_at: string | null;
   created_at: string;
   created_by: string | null;
+  ack_required?: boolean | null;
+  acknowledged_at?: string | null;
+  acknowledged_by_name?: string | null;
   line_count?: number;
   from_warehouse?: StockTransferWarehouse | null;
   to_warehouse?: StockTransferWarehouse | null;
@@ -278,7 +281,15 @@ export type StockTransferListFilters = {
   toWarehouseId?: string;
   dateFrom?: string;
   dateTo?: string;
+  awaitingAck?: boolean;
 };
+
+/** Posted since the acknowledgement step exists, and nobody has confirmed the goods arrived. */
+export function isAwaitingAcknowledgement(t: Pick<StockTransferRow, 'status' | 'ack_required' | 'acknowledged_at'>): boolean {
+  return t.status === 'POSTED' && t.ack_required === true && !t.acknowledged_at;
+}
+
+export const TRANSFER_ACK_BADGE_KEY = ['scm', 'transfer-acknowledgements'] as const;
 
 export function useStockTransfers(opts?: StockTransferListFilters) {
   return useQuery({
@@ -290,6 +301,7 @@ export function useStockTransfers(opts?: StockTransferListFilters) {
       if (opts?.toWarehouseId)   params.set('toWarehouseId',   opts.toWarehouseId);
       if (opts?.dateFrom)        params.set('dateFrom', opts.dateFrom);
       if (opts?.dateTo)          params.set('dateTo',   opts.dateTo);
+      if (opts?.awaitingAck)     params.set('ack', 'pending');
       return authedFetch<{ transfers: StockTransferRow[] }>(
         `/stock-transfers${params.toString() ? `?${params.toString()}` : ''}`,
       ).then((r) => r.transfers);
@@ -381,6 +393,22 @@ export function usePostStockTransfer() {
       qc.invalidateQueries({ queryKey: ['inventory'] });
     },
     onError: writeFailedAs('Stock transfer not posted'),
+  });
+}
+
+export function useAcknowledgeStockTransfer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      authedFetch<{ transfer: StockTransferRow; alreadyAcknowledged?: boolean }>(
+        `/stock-transfers/${encodeURIComponent(id)}/acknowledge`, { method: 'POST', body: '{}' },
+      ),
+    onSuccess: (_data, id) => {
+      void qc.invalidateQueries({ queryKey: ['stock-transfers'] });
+      void qc.invalidateQueries({ queryKey: ['stock-transfers', id] });
+      void qc.invalidateQueries({ queryKey: TRANSFER_ACK_BADGE_KEY });
+    },
+    onError: writeFailedAs('Stock transfer not acknowledged'),
   });
 }
 
