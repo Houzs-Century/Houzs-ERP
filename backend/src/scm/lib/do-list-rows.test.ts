@@ -1,7 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { computeDoLifecycle } from '../routes/delivery-orders-mfg';
 import { buildDoListRows } from './do-list-rows';
 import { fakeSb, type Row } from './fake-postgrest';
+
+const { sharedLiveMrp, resolveListMrp, listMrpResult } = vi.hoisted(() => ({
+  sharedLiveMrp: vi.fn(),
+  resolveListMrp: vi.fn(() => Promise.resolve({ result: {}, meta: {} })),
+  listMrpResult: vi.fn(() => Promise.resolve({})),
+}));
+vi.mock('./live-mrp-memo', () => ({ sharedLiveMrp }));
+vi.mock('./list-mrp-source', () => ({ resolveListMrp, listMrpResult }));
 
 /* HC-0002: the list builder derives the lifecycle badge from the SI / DR rows it
    already reads for has_children, instead of calling computeDoLifecycle (which
@@ -49,5 +57,20 @@ describe('buildDoListRows lifecycle', () => {
     expect(by['do-inv']).toMatchObject({ has_children: true, invoiced_si_nos: ['SI-1'], return_nos: [] });
     expect(by['do-ret']).toMatchObject({ has_children: true, invoiced_si_nos: ['SI-2'], return_nos: ['DR-1'] });
     expect(by['do-cx']).toMatchObject({ has_children: false, invoiced_si_nos: [], return_nos: [] });
+  });
+});
+
+describe('buildDoListRows would-take MRP', () => {
+  it('reads the MRP snapshot, not a live run, for an unshipped line with no SO-line source', async () => {
+    const t = {
+      ...tables(),
+      delivery_order_items: [{ id: 'dl-1', delivery_order_id: 'do-none', item_code: 'SOFA', item_group: 'SOFA', variants: null, so_item_id: 'soi-1' }],
+      mfg_sales_order_items: [{ id: 'soi-1', company_id: 1, allocated_batch_no: null, qty: 1, item_group: 'SOFA', stock_status: null }],
+    };
+    const c = { get: (k: string) => (k === 'companyId' ? 1 : undefined), env: {} } as unknown as Args[1];
+    await buildDoListRows(sbOf(t), c, [{ id: 'do-none' }], { financeKeys: [] });
+    expect(resolveListMrp).toHaveBeenCalledWith(expect.anything(), c, false);
+    expect(listMrpResult).toHaveBeenCalled();
+    expect(sharedLiveMrp).not.toHaveBeenCalled();
   });
 });

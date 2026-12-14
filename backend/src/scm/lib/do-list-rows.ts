@@ -4,7 +4,7 @@ import type { Env, Variables } from '../env';
 import { canViewScmFinance } from './houzs-perms';
 import { resolveDoHeaderSources, resolveDoSourceSos } from './source-po-trace';
 import { resolveDoSourceChains, chainPos } from './do-line-source';
-import { sharedLiveMrp } from './live-mrp-memo';
+import { listMrpResult, resolveListMrp } from './list-mrp-source';
 import { activeCompanyId } from './companyScope';
 import type { ChainDoLine, SourceChain } from './stock-source-chain';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleDr, type DoLifecycleSi } from './do-lifecycle';
@@ -93,7 +93,7 @@ export async function buildDoListRows(
     if (lineErr) throw new Error(`delivery_order_items: ${lineErr.message}`);
     const lines = (lineRows ?? []) as unknown as ChainDoLine[];
     const companyId = activeCompanyId(c) ?? null;
-    const byLine = await resolveDoSourceChains(sb, companyId, lines, () => sharedLiveMrp(sb, c.env.DB, companyId).result);
+    const byLine = await resolveDoSourceChains(sb, companyId, lines, () => listMrpResult(resolveListMrp(sb, c, false)));
     for (const l of lines) {
       const list = byLine.get(l.id);
       if (list) chainsByDo.set(l.delivery_order_id, [...(chainsByDo.get(l.delivery_order_id) ?? []), ...list]);
