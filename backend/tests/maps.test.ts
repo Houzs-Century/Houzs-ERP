@@ -1,6 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
-  buildDirectionsUrl,
   parseOptimizedRoute,
   optimizeRoute,
   type RouteStop,
@@ -8,7 +7,7 @@ import {
 
 /* Route optimisation for a delivery trip. The two things that must hold: without
    an API key NOTHING calls Google (no billing), and the parser must reorder the
-   stops by Google's waypoint_order and attach the right per-stop ETA — an ETA
+   stops by Google's optimizedIntermediateWaypointIndex and attach the right per-stop ETA — an ETA
    pinned to the wrong stop is worse than no ETA. */
 
 const stops: RouteStop[] = [
@@ -17,40 +16,56 @@ const stops: RouteStop[] = [
   { ref: "s3", address: "C" },
 ];
 
-describe("buildDirectionsUrl", () => {
-  test("round trip: all stops are optimised waypoints, destination = origin", () => {
-    const url = buildDirectionsUrl("Depot", stops, "KEY", true);
-    expect(url).toContain("origin=Depot");
-    expect(url).toContain("destination=Depot");
-    expect(url).toContain("waypoints=optimize:true|A|B|C");
-    expect(url).toContain("key=KEY");
+const env = { GOOGLE_MAPS_API_KEY: "KEY" };
+function stubFetch(status: number, body: unknown) {
+  const f = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(body), { status }));
+  vi.stubGlobal("fetch", f);
+  return f;
+}
+const sentBody = (f: ReturnType<typeof stubFetch>) => JSON.parse(String(f.mock.calls[0]![1].body));
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("optimizeRoute request (Routes API computeRoutes)", () => {
+  test("round trip: all stops are optimised intermediates, destination = origin, no traffic", async () => {
+    const f = stubFetch(200, {});
+    await optimizeRoute(env, { originAddress: "Depot", stops });
+    const [url, init] = f.mock.calls[0]!;
+    expect(url).toBe("https://routes.googleapis.com/directions/v2:computeRoutes");
+    const headers = init.headers as Record<string, string>;
+    expect(headers["X-Goog-Api-Key"]).toBe("KEY");
+    expect(headers["X-Goog-FieldMask"]).toBe("routes.optimizedIntermediateWaypointIndex,routes.legs.distanceMeters,routes.legs.duration");
+    expect(sentBody(f)).toEqual({
+      origin: { address: "Depot" }, destination: { address: "Depot" },
+      intermediates: [{ address: "A" }, { address: "B" }, { address: "C" }],
+      optimizeWaypointOrder: true, travelMode: "DRIVE", routingPreference: "TRAFFIC_UNAWARE", regionCode: "my",
+    });
   });
 
-  test("one-way: the last stop is the destination, not a waypoint", () => {
-    const url = buildDirectionsUrl("Depot", stops, "KEY", false);
-    expect(url).toContain("destination=C");
-    expect(url).toContain("waypoints=optimize:true|A|B");
-    expect(url).not.toContain("|C");
+  test("one-way: the last stop is the destination, not an intermediate", async () => {
+    const f = stubFetch(200, {});
+    await optimizeRoute(env, { originAddress: "Depot", stops, roundTrip: false });
+    expect(sentBody(f)).toMatchObject({ destination: { address: "C" }, intermediates: [{ address: "A" }, { address: "B" }] });
   });
 
-  test("addresses are URL-encoded", () => {
-    const url = buildDirectionsUrl("Depot One", [{ ref: "s", address: "12 Jalan A&B" }], "KEY");
-    expect(url).toContain("Depot%20One");
-    expect(url).toContain("12%20Jalan%20A%26B");
+  test("nothing to reorder: no optimisation asked (stays on the Essentials tier)", async () => {
+    const f = stubFetch(200, {});
+    await optimizeRoute(env, { originAddress: "Depot", stops: [stops[0]!], roundTrip: false });
+    expect(sentBody(f)).not.toHaveProperty("optimizeWaypointOrder");
+    expect(sentBody(f)).not.toHaveProperty("intermediates");
   });
 });
 
-describe("parseOptimizedRoute — reorders by waypoint_order and pins the ETA", () => {
+describe("parseOptimizedRoute — reorders by optimizedIntermediateWaypointIndex and pins the ETA", () => {
   const body = {
-    status: "OK",
     routes: [{
       // Google says visit them C, A, B (indices 2,0,1), then back to depot.
-      waypoint_order: [2, 0, 1],
+      optimizedIntermediateWaypointIndex: [2, 0, 1],
       legs: [
-        { distance: { value: 1000 }, duration: { value: 600 } },  // depot -> C
-        { distance: { value: 2000 }, duration: { value: 900 } },  // C -> A
-        { distance: { value: 1500 }, duration: { value: 300 } },  // A -> B
-        { distance: { value: 3000 }, duration: { value: 1200 } }, // B -> depot (round trip)
+        { distanceMeters: 1000, duration: "600s" },  // depot -> C
+        { distanceMeters: 2000, duration: "900s" },  // C -> A
+        { distanceMeters: 1500, duration: "300s" },  // A -> B
+        { distanceMeters: 3000, duration: "1200s" }, // B -> depot (round trip)
       ],
     }],
   };
@@ -81,12 +96,19 @@ describe("parseOptimizedRoute — reorders by waypoint_order and pins the ETA", 
     expect(r.totalDurationSeconds).toBe(600 + 900 + 300 + 1200);
   });
 
-  test("a non-OK status is ok:false, never a garbage order", () => {
-    const r = parseOptimizedRoute({ status: "ZERO_RESULTS", routes: [] }, stops, true);
+  test("no route found is ok:false, never a garbage order", () => {
+    const r = parseOptimizedRoute({}, stops, true);
     expect(r.configured).toBe(true);
     expect(r.ok).toBe(false);
     expect(r.stops).toEqual([]);
     expect(r.reason).toContain("ZERO_RESULTS");
+  });
+
+  test("a refused key (Routes API not enabled) is ok:false with the HTTP status", async () => {
+    stubFetch(403, { error: { code: 403, status: "PERMISSION_DENIED" } });
+    expect(await optimizeRoute(env, { originAddress: "Depot", stops })).toEqual({
+      configured: true, ok: false, reason: "Directions HTTP 403", stops: [], totalDistanceMetres: 0, totalDurationSeconds: 0,
+    });
   });
 });
 

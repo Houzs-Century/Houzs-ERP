@@ -1,6 +1,6 @@
 // A lorry's driven path along the roads (owner 2026-11-10): the tracker sends a fix
 // every 5 min, several km apart, so joining them with straight lines cuts across
-// buildings. Each run of consecutive fixes is sent to Google Directions (the same key
+// buildings. Each run of consecutive fixes is sent to Google's Routes API (the same key
 // and API Last Mile already uses) as origin, pass-through points and destination, and
 // the road it returns is drawn instead. The fixes are 3-5 km apart, too far for a
 // snap-to-roads API, which wants points a few hundred metres apart.
@@ -9,6 +9,7 @@
 // by its own points and Google is asked once per chunk, not once per poll. No key, a
 // refusal, a timeout or a detour Google invents: that chunk stays straight, no error.
 
+import { COMPUTE_ROUTES, pathRequest, postRoutes } from './google-routes';
 import { haversineKm, MAX_KMH, MIN_HOP_KM, type Fix } from './lorry-km';
 
 export type Point = { lat: number; lng: number };
@@ -20,8 +21,8 @@ export type ChunkCache = {
   put(key: string, road: Point[] | null): Promise<void>;
 };
 
-const DIRECTIONS = 'https://maps.googleapis.com/maps/api/directions/json';
-/** Origin + 8 pass-through points + destination: up to 10 waypoints is Directions' lower price tier. */
+const FIELDS = 'routes.legs.distanceMeters,routes.legs.steps.polyline.encodedPolyline,routes.polyline.encodedPolyline';
+/** Origin + 8 pass-through points + destination: up to 10 intermediates stays on the Routes Essentials SKU. */
 export const CHUNK_POINTS = 10;
 /** 40 chunks = 361 moving fixes; the busiest day measured had 180 (probe-lorry-gps-volume.mjs, 2026-11-10). */
 export const MAX_CHUNKS = 40;
@@ -57,14 +58,6 @@ export function chunkPoints(points: readonly Point[], size = CHUNK_POINTS): Poin
 
 export const chunkKey = (chunk: readonly Point[]): string => chunk.map(at).join('|');
 
-/** `via:` points are passed through, not stopped at. PURE. */
-export function chunkUrl(chunk: readonly Point[], apiKey: string): string {
-  const via = chunk.slice(1, -1).map((p) => encodeURIComponent(`via:${at(p)}`));
-  const parts = [`origin=${at(chunk[0])}`, `destination=${at(chunk[chunk.length - 1])}`, 'region=my', `key=${apiKey}`];
-  if (via.length) parts.splice(2, 0, `waypoints=${via.join('|')}`);
-  return `${DIRECTIONS}?${parts.join('&')}`;
-}
-
 /** Google's encoded polyline format. PURE. */
 export function decodePolyline(encoded: string): Point[] {
   const out: Point[] = [];
@@ -87,24 +80,23 @@ export function decodePolyline(encoded: string): Point[] {
 }
 
 type Body = {
-  status?: string;
   routes?: Array<{
-    overview_polyline?: { points?: string };
-    legs?: Array<{ distance?: { value?: number }; steps?: Array<{ polyline?: { points?: string } }> }>;
+    polyline?: { encodedPolyline?: string };
+    legs?: Array<{ distanceMeters?: number; steps?: Array<{ polyline?: { encodedPolyline?: string } }> }>;
   }>;
 };
 
-/** The road for one chunk, or null when Google's answer is not usable. PURE. */
+/** The road for one chunk, or null when Google's answer is not usable (an empty reply = no route). PURE. */
 export function parseChunkRoad(body: Body, chunk: readonly Point[]): Point[] | null {
-  const route = body.status === 'OK' ? body.routes?.[0] : undefined;
+  const route = body.routes?.[0];
   if (!route) return null;
   const legs = route.legs ?? [];
-  const roadM = legs.reduce((a, l) => a + Number(l.distance?.value ?? 0), 0);
+  const roadM = legs.reduce((a, l) => a + (l.distanceMeters ?? 0), 0);
   let straightM = 0;
   for (let i = 1; i < chunk.length; i++) straightM += haversineKm(chunk[i - 1], chunk[i]) * 1000;
   if (roadM > straightM * DETOUR_LIMIT + 1000) return null;
-  const steps = legs.flatMap((l) => l.steps ?? []).map((s) => s.polyline?.points).filter((p): p is string => !!p);
-  const road = steps.length ? steps.flatMap(decodePolyline) : decodePolyline(route.overview_polyline?.points ?? '');
+  const steps = legs.flatMap((l) => l.steps ?? []).map((s) => s.polyline?.encodedPolyline).filter((p): p is string => !!p);
+  const road = steps.length ? steps.flatMap(decodePolyline) : decodePolyline(route.polyline?.encodedPolyline ?? '');
   return road.length >= 2 ? road : null;
 }
 
@@ -113,11 +105,9 @@ async function chunkRoad(apiKey: string, chunk: Point[], cache: ChunkCache): Pro
   const kept = await cache.get(key);
   if (kept !== undefined) return kept;
   try {
-    const res = await fetch(chunkUrl(chunk, apiKey), { signal: AbortSignal.timeout(10_000) });
+    const res = await postRoutes(COMPUTE_ROUTES, apiKey, FIELDS, pathRequest(chunk, true));
     if (!res.ok) return null;
-    const body = (await res.json()) as Body;
-    if (body.status !== 'OK' && body.status !== 'ZERO_RESULTS' && body.status !== 'NOT_FOUND') return null;
-    const road = parseChunkRoad(body, chunk);
+    const road = parseChunkRoad((await res.json()) as Body, chunk);
     await cache.put(key, road);
     return road;
   } catch {
