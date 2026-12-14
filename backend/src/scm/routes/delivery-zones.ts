@@ -26,6 +26,7 @@ import { composeAddress, geocodeAddressCached } from '../lib/geocode';
 import { travelTimeMatrix, type LatLngPoint } from '../lib/maps';
 import { timeToMinutes, minutesToTime } from '../lib/propose-route';
 import { buildSequenceProposal, type SequenceStopInput } from '../lib/sequence-stops';
+import { addressKey, mergePackOrders, expandPack, mergeStops, expandSequence } from '../lib/same-address';
 import { loadAvailableLorries } from '../lib/fleet-availability';
 import { assignFleet, type AssignGroup } from '../lib/fleet-assign';
 import { loadDriverLeave } from '../lib/driver-availability';
@@ -250,6 +251,14 @@ interface PackContext {
   soByDoc: Map<string, Record<string, unknown>>;
 }
 
+const soAddressParts = (row: Record<string, unknown>) => ({
+  address1: (row.address1 ?? null) as string | null,
+  address2: (row.address2 ?? null) as string | null,
+  postcode: (row.postcode ?? null) as string | null,
+  state: (row.customerState ?? row.customer_state ?? null) as string | null,
+  country: (row.customerCountry ?? row.customer_country ?? null) as string | null,
+});
+
 async function loadAndPack(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   c: any,
@@ -363,13 +372,15 @@ async function loadAndPack(
     enrich.set(docNo, { debtorName, sets: sc.sets, revenueSen, zone: zr.zone });
   }
 
-  orders.sort((a, b) => (b.sets - a.sets) || (b.revenueSen - a.revenueSen) || a.ref.localeCompare(b.ref));
+  const { orders: packOrders, members } = mergePackOrders(orders, (o) => addressKey(o.zone, soAddressParts(soByDoc.get(o.ref)!)));
+  packOrders.sort((a, b) => (b.sets - a.sets) || (b.revenueSen - a.revenueSen) || a.ref.localeCompare(b.ref));
 
-  const result = packProposals({
-    orders,
+  const packed = packProposals({
+    orders: packOrders,
     lorries,
     config: { startDate, klangValleyZones: KLANG_VALLEY_ZONES, defaultMaxSets, defaultMaxRevenueSen },
   });
+  const result = expandPack(packed, members, enrich);
 
   return { ok: true, ctx: { startDate, usingDefault, lorries, result, enrich, unzoned, soByDoc } };
 }
@@ -535,13 +546,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
     const debtorName = ((row?.debtorName ?? row?.debtor_name) ?? null) as string | null;
     const buildingType = ((row?.buildingType ?? row?.building_type) ?? null) as string | null;
     const rule = ruleFor(buildingType);
-    const address = row ? composeAddress({
-      address1: (row.address1 ?? null) as string | null,
-      address2: (row.address2 ?? null) as string | null,
-      postcode: (row.postcode ?? null) as string | null,
-      state: (row.customerState ?? row.customer_state ?? null) as string | null,
-      country: (row.customerCountry ?? row.customer_country ?? null) as string | null,
-    }) : '';
+    const address = row ? composeAddress(soAddressParts(row)) : '';
     return { debtorName, buildingType, address, rule };
   };
 
@@ -569,23 +574,23 @@ deliveryZones.post('/sequence-assign', async (c) => {
     } else if (!depotOut) {
       routeReason = 'depot could not be geocoded — set the warehouse address to sequence the route';
     } else {
-      const geocoded: Array<{ ref: string; lat: number; lng: number; svc: number; earliest: number | null; latest: number | null }> = [];
+      const geocoded: Array<SequenceStopInput & { lat: number; lng: number }> = [];
       for (const s of stops) {
         if (!s.address.trim()) { ungeocoded.push(s.ref); continue; }
         const hit = await geocodeAddressCached(sb, c.env, s.address);
         if (!hit) { ungeocoded.push(s.ref); continue; }
-        geocoded.push({ ref: s.ref, lat: hit.lat, lng: hit.lng, svc: s.serviceMinutes, earliest: timeToMinutes(s.earliestTime), latest: timeToMinutes(s.latestTime) });
+        geocoded.push({ ref: s.ref, lat: hit.lat, lng: hit.lng, serviceMinutes: s.serviceMinutes, earliestMin: timeToMinutes(s.earliestTime), latestMin: timeToMinutes(s.latestTime) });
       }
       if (geocoded.length === 0) {
         routeReason = 'no stop on this trip could be geocoded';
       } else {
-        const points: LatLngPoint[] = [{ lat: depotOut.lat, lng: depotOut.lng }, ...geocoded.map((g) => ({ lat: g.lat, lng: g.lng }))];
+        const merged = mergeStops(geocoded, (g) => addressKey(ctx.enrich.get(g.ref)!.zone, soAddressParts(ctx.soByDoc.get(g.ref)!)));
+        const points: LatLngPoint[] = [{ lat: depotOut.lat, lng: depotOut.lng }, ...merged.stops.map((g) => ({ lat: g.lat, lng: g.lng }))];
         const matrix = await travelTimeMatrix(c.env, points);
         if (!matrix.ok) {
           routeReason = matrix.reason ?? 'travel matrix unavailable';
         } else {
-          const seqStops: SequenceStopInput[] = geocoded.map((g) => ({ ref: g.ref, serviceMinutes: g.svc, earliestMin: g.earliest, latestMin: g.latest }));
-          sequence = buildSequenceProposal({ departMin, stops: seqStops, travelSeconds: matrix.durationSeconds, distanceMetres: matrix.distanceMetres });
+          sequence = expandSequence(buildSequenceProposal({ departMin, stops: merged.stops, travelSeconds: matrix.durationSeconds, distanceMetres: matrix.distanceMetres }), merged.members, geocoded);
         }
       }
     }
