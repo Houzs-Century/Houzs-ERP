@@ -69,7 +69,7 @@ describe('stops stay in run order 1..n', () => {
     expect(stopOrder(container)).toEqual(['A', 'B', 'C']);
     const done = container.querySelector<HTMLElement>('[data-stop="B"]')!;
     expect(done.dataset.state).toBe('done');
-    expect(done.className).toContain('bg-[#f7f8f5]');
+    expect(done.className).toContain('bg-surface-2');
   });
 
   test('"Hide done" folds the done rows away and keeps the rest in order', () => {
