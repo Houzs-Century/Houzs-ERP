@@ -6,7 +6,7 @@ import type { LoanerSourceKind } from "../lib/consignmentToSo";
 import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { siCreditNotesSen, siDepositAppliedSen, siOutstandingSen } from "../vendor/scm/lib/si-outstanding";
 import { offersRecordPayment, piPaymentHint } from "./doc-payment";
-import { visibleFields, canOperateDeliveryOrders, canOperateSalesInvoices, canPostGoodsReceipts } from "../auth/salesAccess";
+import { visibleFields, canOperateDeliveryOrders, canOperateSalesInvoices, canPostGoodsReceipts, canAcknowledgeTransfers } from "../auth/salesAccess";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lineIdentity, orderLineIdentity } from "@2990s/shared";
 import { buildVariantSummary } from "../../../shared/src/vendor/shared/variant-summary";
@@ -562,6 +562,7 @@ const DOC_MODULES: Record<string, DocMap> = {
     status: (h) => h.status, statusDoc: "stockTransfer",
     meta: (h) => [
       ["Transfer date", dmy(h.transfer_date)],
+      ["Receipt", h.acknowledged_at ? join(firstOf(h.acknowledged_by_name), dmy(h.acknowledged_at)) : h.ack_required && s(h.status).toUpperCase() === "POSTED" ? "Waiting for acknowledgement" : ""],
       ["Notes", firstOf(h.notes)],
     ],
     stats: () => [],
@@ -910,7 +911,11 @@ function useMayPostGrn(): boolean {
   return canPostGoodsReceipts(useAuth().user);
 }
 
-function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate: boolean, mayPostGrn: boolean): DocAction[] {
+function useMayAckTransfer(): boolean {
+  return canAcknowledgeTransfers(useAuth().user);
+}
+
+function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate: boolean, mayPostGrn: boolean, mayAckTransfer: boolean): DocAction[] {
   if (!mayOperate) return [];
   const st = s(header?.status).toUpperCase();
   const enc = encodeURIComponent(id);
@@ -1030,6 +1035,17 @@ function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate
       return out;
     }
 
+    case "stock-transfers": {
+      if (mayAckTransfer && st === "POSTED" && header?.ack_required === true && !header?.acknowledged_at) {
+        out.push({
+          key: "acknowledge", label: "Acknowledge receipt", variant: "solid",
+          request: { path: `/stock-transfers/${enc}/acknowledge`, method: "POST" },
+          confirm: { title: "Acknowledge this transfer?", body: "This records that the goods arrived at the receiving warehouse.", confirmLabel: "Acknowledge" },
+        });
+      }
+      return out;
+    }
+
     default:
       return out;
   }
@@ -1143,8 +1159,9 @@ function DocActionFooter({ moduleKey, id, header, invalidate, onPOD, onDeleted }
 
   const mayOperate = useMayOperateDoc(moduleKey);
   const mayPostGrn = useMayPostGrn();
+  const mayAckTransfer = useMayAckTransfer();
   const podEnabled = !!onPOD && mayOperate;
-  const statusActions = useMemo(() => statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn), [moduleKey, id, header, mayOperate, mayPostGrn]);
+  const statusActions = useMemo(() => statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer), [moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer]);
   const canPay = offersRecordPayment(moduleKey, header);
 
   const refresh = () => {
@@ -1331,8 +1348,9 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
 
   const mayOperate = useMayOperateDoc(moduleKey);
   const mayPostGrn = useMayPostGrn();
+  const mayAckTransfer = useMayAckTransfer();
   const podEnabled = !!onPOD && mayOperate;
-  const hasStatusActions = !!id && (statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn).length > 0 || offersRecordPayment(moduleKey, header) || piPaymentHint(moduleKey, header) !== null);
+  const hasStatusActions = !!id && (statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer).length > 0 || offersRecordPayment(moduleKey, header) || piPaymentHint(moduleKey, header) !== null);
   const hasFooter = hasStatusActions || podEnabled;
   const invalidate = () => { void qc.invalidateQueries({ queryKey: ["mobile-module-detail", map.path, id] }); };
 
@@ -1611,7 +1629,8 @@ function SimpleDetail({ moduleKey, row, title, onBack, onEdit }: { moduleKey: st
   const actionId = s(row?.id);
   const mayOperate = useMayOperateDoc(moduleKey);
   const mayPostGrn = useMayPostGrn();
-  const hasFooter = !!actionId && (statusActionsFor(moduleKey, actionId, actionRow, mayOperate, mayPostGrn).length > 0 || offersRecordPayment(moduleKey, actionRow) || piPaymentHint(moduleKey, actionRow) !== null);
+  const mayAckTransfer = useMayAckTransfer();
+  const hasFooter = !!actionId && (statusActionsFor(moduleKey, actionId, actionRow, mayOperate, mayPostGrn, mayAckTransfer).length > 0 || offersRecordPayment(moduleKey, actionRow) || piPaymentHint(moduleKey, actionRow) !== null);
   const invalidate = () => { void qc.invalidateQueries({ queryKey: ["mobile-module"] }); };
 
   return (

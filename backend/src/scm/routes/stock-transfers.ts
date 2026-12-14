@@ -18,13 +18,16 @@ import { unreadableMovementError } from '../lib/failed-read-refusal';
 import { recordEntityAudit, compactChanges, fieldChange, statusChange, assertAuditWritable, auditUnavailableBody } from '../lib/entity-audit';
 import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, rackLabelsById, RACK_REASONS } from '../lib/doc-rack-sync';
 import { transferRackChanges } from '../lib/transfer-rack-changes';
+import { canAcknowledgeTransfer, TRANSFER_ACK_REFUSAL, TRANSFER_AWAITING_ACK_SQL } from '../lib/transfer-acknowledge';
+import { badgeCountViaSql, countSql } from '../lib/badge-counts-sql';
 
 export const stockTransfers = new Hono<{ Bindings: Env; Variables: Variables }>();
 stockTransfers.use('*', supabaseAuth);
 
 const HEADER =
   'id, transfer_no, status, from_warehouse_id, to_warehouse_id, transfer_date, ' +
-  'notes, posted_at, cancelled_at, created_at, created_by';
+  'notes, posted_at, cancelled_at, created_at, created_by, ' +
+  'ack_required, acknowledged_at, acknowledged_by, acknowledged_by_name';
 const LINE =
   'id, stock_transfer_id, item_code, product_name, variant_key, qty, notes, rack_id, created_at';
 
@@ -83,6 +86,7 @@ stockTransfers.get('/', async (c) => {
   const toWarehouseId     = c.req.query('toWarehouseId');
   const dateFrom          = c.req.query('dateFrom');
   const dateTo            = c.req.query('dateTo');
+  const awaitingAck       = c.req.query('ack') === 'pending';
 
   const { data, error } = await paginateAll((pFrom, pTo) => {
     let q = db.from('stock_transfers', companyScope(c))
@@ -98,6 +102,7 @@ stockTransfers.get('/', async (c) => {
     if (toWarehouseId)   q = q.eq('to_warehouse_id',   toWarehouseId);
     if (dateFrom)        q = q.gte('transfer_date', dateFrom);
     if (dateTo)          q = q.lte('transfer_date', dateTo);
+    if (awaitingAck)     q = q.eq('status', 'POSTED').eq('ack_required', true).is('acknowledged_at', null);
     return q.range(pFrom, pTo);
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -127,7 +132,73 @@ stockTransfers.get('/', async (c) => {
   return c.json({ transfers });
 });
 
+stockTransfers.get('/awaiting-ack/count', async (c) => {
+  if (!canAcknowledgeTransfer(c.get('houzsUser'))) return c.json({ count: 0 });
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json({ count: 0 });
+  const viaSql = await badgeCountViaSql(c, (sql, id) => countSql(sql, TRANSFER_AWAITING_ACK_SQL, id));
+  if (viaSql != null) return c.json({ count: viaSql });
+  const { count, error } = await scmDb(c).from('stock_transfers', companyIdScope(co.companyId))
+    .select('id', { count: 'exact', head: true })
+    .eq('status', 'POSTED').eq('ack_required', true).is('acknowledged_at', null);
+  if (error) return c.json({ count: 0 });
+  return c.json({ count: count ?? 0 });
+});
+
+stockTransfers.post('/:id/acknowledge', async (c) => {
+  const db = scmDb(c);
+  const id = c.req.param('id');
+  const caller = c.get('houzsUser');
+  if (!canAcknowledgeTransfer(caller)) return c.json(TRANSFER_ACK_REFUSAL, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+
+  const { data: beforeRow, error: beforeErr } = await db
+    .from('stock_transfers', companyIdScope(co.companyId))
+    .select(HEADER).eq('id', id).maybeSingle();
+  if (beforeErr) return c.json({ error: 'load_failed', reason: beforeErr.message }, 500);
+  if (!beforeRow) return c.json(NOT_THIS_COMPANY, 404);
+  const before = beforeRow as unknown as { transfer_no: string; status: string; acknowledged_at: string | null };
+  if (before.status !== 'POSTED') {
+    return c.json({ error: 'not_posted', message: `A ${before.status} transfer cannot be acknowledged.` }, 409);
+  }
+  if (before.acknowledged_at) return c.json({ transfer: beforeRow, alreadyAcknowledged: true });
+
+  const pf = await assertAuditWritable(db.unscoped(
+    'library hand-off: the audit sink takes the raw client and is told the company explicitly as companyId',
+  ), { entityType: 'STOCK_TRANSFER', entityId: id, action: 'UPDATE', companyId: co.companyId });
+  if (!pf.ok) return c.json(auditUnavailableBody(), 409);
+
+  const byName = caller?.name?.trim() || caller?.email || null;
+  const { data: after, error } = await db
+    .from('stock_transfers', companyIdScope(co.companyId))
+    .update({ acknowledged_at: new Date().toISOString(), acknowledged_by: caller?.id ?? null, acknowledged_by_name: byName })
+    .eq('id', id).eq('status', 'POSTED').is('acknowledged_at', null)
+    .select(HEADER).maybeSingle();
+  if (error) return c.json({ error: 'acknowledge_failed', reason: error.message }, 500);
+  if (!after) {
+    return c.json({ error: 'changed_meanwhile', message: 'This transfer was acknowledged or cancelled a moment ago. Open it again.' }, 409);
+  }
+
+  await recordEntityAudit(db.unscoped(
+    'library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId',
+  ), {
+    entityType: 'STOCK_TRANSFER',
+    entityId: id,
+    entityDocNo: before.transfer_no,
+    action: 'UPDATE',
+    actor: caller,
+    companyId: co.companyId,
+    statusSnapshot: 'POSTED',
+    note: 'Goods acknowledged at the receiving warehouse',
+    fieldChanges: compactChanges([fieldChange('acknowledgedBy', null, byName)]),
+  });
+
+  return c.json({ transfer: after });
+});
+
 stockTransfers.get('/:id/delivery-pod', stockTransferDeliveryPodHandler);
+
 stockTransfers.get('/:id/delivery-pod/:dpId/photo/:n', stockTransferDeliveryPhotoHandler);
 
 stockTransfers.get('/:id', async (c) => {
@@ -550,6 +621,7 @@ export async function createStockTransfer(
   const headerInsert: Record<string, unknown> = {
     status:             'POSTED',
     posted_at:          new Date().toISOString(),
+    ack_required:       true,
     from_warehouse_id:  fromWarehouseId,
     to_warehouse_id:    toWarehouseId,
     notes:              (body.notes as string | undefined) ?? null,

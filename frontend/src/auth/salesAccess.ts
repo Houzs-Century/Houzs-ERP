@@ -303,6 +303,15 @@ export function canRevertDelivery(user: AuthUser | null | undefined): boolean {
   return (user?.position_capabilities ?? []).includes("scm.do.revert");
 }
 
+/**
+ * May this user ACKNOWLEDGE a stock transfer (confirm the goods arrived at the
+ * receiving warehouse)? Mirrors the server gate (scm/lib/transfer-acknowledge.ts).
+ */
+export function canAcknowledgeTransfers(user: AuthUser | null | undefined): boolean {
+  if ((user?.permissions ?? []).includes("*")) return true;
+  return (user?.position_capabilities ?? []).includes("scm.transfer.acknowledge");
+}
+
 function canOperateScmProcurement(
   can: (perm: string) => boolean,
   pageAccess: (page: string) => AccessLevel,
