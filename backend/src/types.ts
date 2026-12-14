@@ -54,6 +54,7 @@ export type Env = {
   DASHBOARD_API_KEY: string;
   CONNECT_SERVICE_TOKEN: string;
   GOOGLE_MAPS_API_KEY?: string;
+  GEOAPIFY_KEY?: string;
   VELOCITY_REFRESH_TOKEN?: string;
   VELOCITY_CUSTOMER_ID?: string;
   // HC-0050 lorry GPS from iTrack (scm/lib/itrack-poll.ts). Either unset -> the poll is a no-op.
