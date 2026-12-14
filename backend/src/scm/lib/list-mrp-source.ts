@@ -4,13 +4,13 @@
 // The PO / GRN / PI list enrichments and the SO list enrichment used to run the
 // company-wide live MRP on every open (prod, 7 days to 2026-11-10: SO list
 // 5,416 calls p95 3.1 s, PO list 932 calls). Owner 2026-11-10: the lists read
-// the stored list snapshot (scm.mrp_list_snapshots, refreshed every 15 min by
+// the stored list snapshot (scm.mrp_list_snapshots, refreshed by
 // the cron and after supply-moving writes), show "MRP as of hh:mm", and offer a
 // Refresh. YH 14 Dec 2026: the SO DETAIL coverage (coverageMrp) reads the same
 // snapshot too, and runs live only when this order was saved after it.
 // Undo: SO_COVERAGE_FROM_SNAPSHOT = false (owner 2026-11-10 kept it LIVE).
 //
-//   snapshot fresh (<= 30 min)       -> serve it, no computation
+//   snapshot fresh (<= LIST_MRP_MAX_AGE_MS) -> serve it, no computation
 //   snapshot missing / older         -> live run, said so on screen
 //   ?refresh=1, snapshot >= 60 s old -> one live run, stored as the new snapshot
 //   ?refresh=1, snapshot <  60 s old -> the snapshot (someone just refreshed)
@@ -134,7 +134,7 @@ export async function resolveListMrp(
 }
 
 /** The MRP run the SO detail coverage uses: the fresh list snapshot unless this order was saved after it. */
-export async function coverageMrp(sb: any, c: any, savedAt: string | null, now: () => number = Date.now): Promise<MrpResult> {
+export async function coverageMrp(sb: any, c: any, savedAt: string | null, now: () => number): Promise<MrpResult> {
   const companyId: number | null = activeCompanyId(c) ?? null;
   if (SO_COVERAGE_FROM_SNAPSHOT) {
     let snap: ListMrpSnapshot | null = null;

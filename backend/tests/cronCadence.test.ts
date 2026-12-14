@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { planningRefreshDue } from '../src/scm/lib/cron-cadence';
 import { JOB_CADENCE_MIN } from '../src/services/jobHealth';
+import { PROCOV_SOFT_SECONDS } from '../src/scm/routes/procurement-overview';
 
 const at = (iso: string) => Date.parse(iso);
 
@@ -33,5 +34,11 @@ describe('schedule A: MRP and Procurement Overview cadence', () => {
     expect(gapMin).toBe(60);
     expect(JOB_CADENCE_MIN['mrp-snapshot']).toBe(gapMin);
     expect(JOB_CADENCE_MIN['procurement-overview']).toBe(gapMin);
+  });
+
+  it('keeps the Procurement Overview cache fresh across the longest office-hours gap', () => {
+    const due = Array.from({ length: 48 }, (_, i) => at('2026-12-02T00:00:00Z') + i * 15 * 60_000).filter(planningRefreshDue);
+    const gapSec = Math.max(...due.slice(1).map((t, i) => (t - due[i]!) / 1000));
+    expect(PROCOV_SOFT_SECONDS).toBeGreaterThan(gapSec);
   });
 });

@@ -321,7 +321,7 @@ async function queueAcSoEdit(
 type SoCoverage = { coverage: Map<string, { source: string; po: string | null; eta: string | null }>; mrp: MrpResult | null };
 export async function soCoverage(c: any, sb: unknown, savedAt: string | null = null): Promise<SoCoverage> {
   try {
-    const mrp = await coverageMrp(sb, c, savedAt);
+    const mrp = await coverageMrp(sb, c, savedAt, Date.now);
     return { coverage: mrpLineCoverage(mrp), mrp };
   } catch {
     return { coverage: new Map(), mrp: null };
