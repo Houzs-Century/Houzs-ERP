@@ -102,8 +102,9 @@ describe('the phone detail Edit button on a locked order (soEditOpensOnOverride)
   });
 });
 
-describe('a charge price cut after the DO goes to an SO Amendment (owner 2026-12-10, HC-SO-011733)', () => {
-  const mode = soAfterDoMode({ status: 'DELIVERED', after_do_targets: [DO] }, { can: canAll, override: true, migrated: false });
+describe('a charge price cut on two DOs goes to an SO Amendment (owner 2026-12-10 / 2026-12-14, HC-SO-011733)', () => {
+  const mode = soAfterDoMode({ status: 'DELIVERED', after_do_targets: [DO], after_do_split_lines: ['L2'] }, { can: canAll, override: true, migrated: false });
+  const oneDo = soAfterDoMode({ status: 'DELIVERED', after_do_targets: [DO], after_do_split_lines: [] }, { can: canAll, override: true, migrated: false });
   const storage = { id: 'L2', downstream_frozen: true, item_code: 'STORAGE', item_group: 'service', variants: null, qty: 4, unit_price_sen: 15000 };
   const was = { itemCode: 'STORAGE', qty: 4, unitPriceSen: 15000, discountSen: 0 };
 
@@ -118,5 +119,9 @@ describe('a charge price cut after the DO goes to an SO Amendment (owner 2026-12
     expect(afterDoChargePriceLine(mode, { ...storage, item_code: 'MATT-Q', item_group: 'mattress' }, was, { ...was, unitPriceSen: 7500 })).toBeNull();
     expect(afterDoChargePriceLine(null, storage, was, { ...was, unitPriceSen: 7500 })).toBeNull();
     expect(afterDoChargePriceLine(mode, storage, was, was)).toBeNull();
+  });
+
+  test('a charge on one DO is saved directly by Override, no approval (owner 2026-12-14)', () => {
+    expect(afterDoChargePriceLine(oneDo, storage, was, { ...was, unitPriceSen: 7500 })).toBeNull();
   });
 });

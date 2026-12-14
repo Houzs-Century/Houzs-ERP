@@ -221,7 +221,7 @@ import { ATTRIBUTE_OTHER_REFUSAL, SO_IDENTITY_LOCK_COLS, changedIdentityLockCols
 import { SO_EDIT_AFTER_DO_PERMISSION, SO_EDIT_PRICE_AFTER_DO_PERMISSION, SO_EDIT_LINES_AFTER_DO_PERMISSION, SO_AFTER_DO_CUSTOMER_COLS, AFTER_DO_INVOICED, AFTER_DO_PRICE_FORBIDDEN, AFTER_DO_PRICE_NOT_DELIVERED, AFTER_DO_LINES_FORBIDDEN, afterDoPriceReturnedRefusal, AFTER_DO_SERVICE_ONLY, afterDoBlockedCols, afterDoFieldsRefusal, afterDoHeaderRefusal, afterDoTargetLockedRefusal, pickAfterDoTarget, type AfterDoTarget } from '../shared/so-after-do-edit';
 import { openAfterDo, readAfterDoTargets, catalogSaysService, copyCustomerDetailsToDos, addChargeLineToDo, readDoLinesOfSoLine, copyChargeLineToDo, copyLinePriceToDos, copyLinePriceToInvoices, type DoLineOfSoLine } from '../lib/so-after-do';
 import { planAmendmentChargeAdds } from '../lib/so-amendment-charge-do';
-import { planChargePriceAmendment } from '../lib/so-amendment-charge-price';
+import { planChargePriceAmendment, readSplitChargeLineIds } from '../lib/so-amendment-charge-price';
 import { openProductLineAfterDo, openProductLineRemove, afterDoQtyChangeAllowed, propagateLineEditAfterDo, propagateLineRemoveAfterDo, AFTER_DO_LINE_NOT_SETTLED, type AfterDoLineDeps, type OpenProductLineOk } from '../lib/so-after-do-lines';
 import { canonicalizeVariants } from '../shared/so-variant-rule';
 import { validateSofaAccessoryOrder, applySofaAccessoryInclusions, isStoredIncludedSofaAccessory, sameSofaComboVariants } from '../lib/sofa-accessory-order';
@@ -1189,12 +1189,14 @@ mfgSalesOrders.get('/:docNo', async (c) => {
     || (soDateYmd((h.data as { processing_date?: unknown }).processing_date) != null && await soHasLivePo(sb, docNo));
   const afterDoCo = activeCompanyId(c);
   const afterDoRead = (doCount ?? 0) > 0 && afterDoCo != null ? await readAfterDoTargets(sb, docNo, afterDoCo) : null;
+  const afterDoSplit = afterDoRead?.ok && afterDoCo != null ? await readSplitChargeLineIds(sb, afterDoCo, afterDoRead.targets) : [];
   const salesOrder = {
     ...(h.data as unknown as Record<string, unknown>),
     has_children: (doCount ?? 0) > 0 || (siCount ?? 0) > 0,
     downstream_fully_frozen: fullyFrozen,
     after_do_targets: afterDoRead ? (afterDoRead.ok ? afterDoRead.targets : null) : [],
     after_do_invoiced: afterDoRead?.ok ? afterDoRead.invoicedWithoutDo : false,
+    after_do_split_lines: afterDoSplit,
     amendment_eligible: amendmentEligible,
     /* The PO half of the soft lock, as its own fact — so-detail-gates.procLockActive
        ORs it with its date test (owner 2026-08-12). NOT folded into

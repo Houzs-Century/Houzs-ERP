@@ -116,3 +116,24 @@ export async function copyChargePricesToDos(
     if (failed.length > 0) throw new Error(`Could not update ${so.item_code ?? 'the charge'} on Delivery Order ${failed.join(', ')}.`);
   }
 }
+
+/** The order lines more than one live DO line carries: the only charges whose
+ *  price cut after the DO goes through an SO Amendment. A charge on one DO line
+ *  is still saved directly by Edit after DO (owner 2026-12-14). Null when the
+ *  read fails. */
+export async function readSplitChargeLineIds(
+  sb: Db,
+  companyId: number,
+  targets: ReadonlyArray<AfterDoTarget>,
+): Promise<string[] | null> {
+  if (targets.length === 0) return [];
+  const { data, error } = await scopeToCompanyId(
+    sb.from('delivery_order_items').select('so_item_id').in('delivery_order_id', targets.map((t) => t.id)), companyId,
+  );
+  if (error) return null;
+  const count = new Map<string, number>();
+  for (const r of (data ?? []) as Array<{ so_item_id: string | null }>) {
+    if (r.so_item_id) count.set(r.so_item_id, (count.get(r.so_item_id) ?? 0) + 1);
+  }
+  return [...count].filter(([, n]) => n > 1).map(([id]) => id);
+}

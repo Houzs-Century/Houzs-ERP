@@ -11,6 +11,7 @@ export type AfterDoHeader = {
   status?: string | null;
   after_do_targets?: AfterDoTarget[] | null;
   after_do_invoiced?: boolean | null;
+  after_do_split_lines?: string[] | null;
 };
 
 export type AfterDoMode = {
@@ -18,6 +19,7 @@ export type AfterDoMode = {
   headerOpen: boolean;
   targets: AfterDoTarget[];
   openTargets: AfterDoTarget[];
+  splitLineIds: ReadonlySet<string>;
 };
 
 export function soAfterDoMode(
@@ -29,7 +31,7 @@ export function soAfterDoMode(
   const statusLocked = LOCKED_STATUSES.includes(String(header.status ?? '').toUpperCase());
   const on = p.can(SO_EDIT_AFTER_DO_PERMISSION) && !p.migrated && header.after_do_invoiced !== true
     && openTargets.length > 0 && (p.override || !statusLocked);
-  return { on, headerOpen: on && afterDoHeaderRefusal(targets, false) === null, targets, openTargets };
+  return { on, headerOpen: on && afterDoHeaderRefusal(targets, false) === null, targets, openTargets, splitLineIds: new Set(header.after_do_split_lines ?? []) };
 }
 
 /** DEV-70 — `scm.so.edit_price_after_do` may re-price a line a DO carries. No
@@ -118,16 +120,17 @@ export function soEditOpensOnOverride(
 
 type ChargePriceDraft = { itemCode: string; qty: number; unitPriceSen: number; discountSen: number; priceAuthored?: boolean };
 
-/** Owner 2026-12-10 — a charge a DO carries whose ONLY change is its price or
- *  discount is not saved directly: it goes to an SO Amendment for approval, and
- *  the approval copies it to every DO carrying it. null = save it as before. */
+/** Owner 2026-12-10 / 2026-12-14 — a charge MORE THAN ONE DO line carries whose
+ *  ONLY change is its price or discount goes to an SO Amendment for approval, and
+ *  the approval copies it to every DO carrying it. A charge on one DO line is
+ *  saved directly, as before. null = save it as before. */
 export function afterDoChargePriceLine(
   mode: AfterDoMode | null,
   item: { id: string; downstream_frozen?: unknown; item_code?: string | null; item_group?: string | null; variants?: unknown; qty: number | null; unit_price_sen: number | null; description2?: string | null },
   before: ChargePriceDraft | undefined,
   after: ChargePriceDraft,
 ): CreateAmendmentLine | null {
-  if (!mode || !before || !afterDoEditableLine(mode, item)) return null;
+  if (!mode || !before || !mode.splitLineIds.has(item.id) || !afterDoEditableLine(mode, item)) return null;
   if (after.itemCode !== before.itemCode || after.qty !== before.qty) return null;
   const discountMoved = Math.round(after.discountSen) !== Math.round(before.discountSen);
   const price = amendmentPriceFields(after);

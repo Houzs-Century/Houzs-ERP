@@ -3,10 +3,11 @@
 // STORAGE 4 x RM 150 carried by HC-DO-2612-117 and HC-DO-2612-122; Edit after DO
 // refused "split over more than one Delivery Order line" and an amendment refused
 // the line as already on a DO, so the customer's RM 75 could not be recorded.
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeSb, type Row } from './fake-postgrest';
 import { planChargePriceAmendment } from './so-amendment-charge-price';
 import { applySoAmendment } from './so-revision';
+import { resetWritebackFlagCache } from './autocount-writeback-flag';
 
 const DOC = 'HC-SO-011733';
 const AMD = 'amd-storage-1';
@@ -107,6 +108,23 @@ describe('applySoAmendment — approving the storage price cut', () => {
       expect(s.delivery_order_items.find((l) => l.id === id)).toMatchObject({ unit_price_sen: 7500, line_total_sen: 30000 });
     }
     for (const d of s.delivery_orders) expect(d.local_total_sen).toBe(729000);
+  });
+
+  it('AutoCount: each DO AutoCount already holds gets an edit queued carrying the new price', async () => {
+    resetWritebackFlagCache();
+    const s = amendmentStore({});
+    s.app_config = [{ key: 'scm.autocount_writeback', value: '1' }];
+    s.autocount_outbox = [];
+    for (const d of s.delivery_orders) Object.assign(d, { linked_ac_docno: `AC-${String(d.do_number)}`, do_date: '2026-12-01', debtor_name: 'Customer' });
+    s.delivery_order_items.forEach((l, i) => { l.linked_ac_dtlkey = 900 + i; });
+    await approve(s);
+    const doEdits = s.autocount_outbox.filter((o) => o.op === 'edit' && o.doc_type === 'DO');
+    expect(doEdits.map((o) => o.doc_no).sort()).toEqual(['HC-DO-2612-117', 'HC-DO-2612-122']);
+    for (const o of doEdits) {
+      const lines = (o.payload as { body: { Lines: Array<Record<string, unknown>> } }).body.Lines;
+      expect(lines.find((l) => l.Qty === 4)).toMatchObject({ UnitPrice: 75 });
+    }
+    resetWritebackFlagCache();
   });
 
   it('a delivered PRODUCT line\'s price is still refused, and nothing is written', async () => {
