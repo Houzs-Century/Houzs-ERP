@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTUAL_STYLE, PLAN_STYLE, bearing, needsRefit, routeLines, cabColor, dashOf, headingAt, lineOnHover, routeOfVehicle, planPathOf, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf } from './last-mile-map-model';
+import { ACTUAL_STYLE, FLEET_LINE, PLAN_STYLE, ROUTE_LINE, bearing, needsRefit, routeLines, cabColor, dashOf, headingAt, lineOnHover, routeOfVehicle, planPathOf, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf } from './last-mile-map-model';
 import type { MapRoute } from './delivery-map-model';
 import type { VehiclePosition } from './vehicle-positions';
 
@@ -209,5 +209,21 @@ describe('dashOf', () => {
     expect(ACTUAL_STYLE.weight).toBeGreaterThanOrEqual(PLAN_STYLE.weight * 2);
     expect(PLAN_STYLE.dashed).toBe(true);
     expect(ACTUAL_STYLE.dashed).toBe(false);
+  });
+});
+
+describe('FLEET_LINE', () => {
+  it('draws the Last Mile lines slimmer than the classic ones, with the driven part still the heaviest', () => {
+    expect(FLEET_LINE.driven.weight).toBeLessThan(ACTUAL_STYLE.weight);
+    expect(FLEET_LINE.driven.weight).toBeGreaterThan(FLEET_LINE.toGo.weight);
+    expect(FLEET_LINE.driven.dashed).toBe(false);
+    expect(FLEET_LINE.toGo.dashed).toBe(true);
+    expect(FLEET_LINE.back.opacity).toBeLessThan(FLEET_LINE.toGo.opacity);
+  });
+
+  it('grows the picked lorry less than the classic hover and keeps the others as a thin grey line', () => {
+    expect(FLEET_LINE.pickedGrow).toBeLessThan(ROUTE_LINE.hoverWidth / ROUTE_LINE.width);
+    expect(FLEET_LINE.dimWeight).toBeLessThan(FLEET_LINE.toGo.weight);
+    expect(FLEET_LINE.dimColor).toMatch(/^#[0-9a-f]{6}$/);
   });
 });

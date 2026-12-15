@@ -66,7 +66,7 @@ import {
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { ACTUAL_STYLE, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
+import { ACTUAL_STYLE, FLEET_LINE, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard, NearPoint } from './LastMileMapCards';
 import { fleetMapStyles } from '../../vendor/scm/lib/fleet-map-view';
 import { useIsDarkTheme } from '../../lib/theme';
@@ -120,6 +120,7 @@ type OverlayProps = {
   regionKey: string | null;
   viewKey: string;
   plateTags: boolean;
+  lineCasing: string | null;
   fitRefs: readonly string[] | null;
   onPinClick?: (ref: string) => void;
   onRouteClick?: (routeId: string) => void;
@@ -173,7 +174,7 @@ function LineKey({ driven }: { driven: boolean }) {
 }
 
 function PanelOverlay({
-  pins, routes, depot, focus, selectedRef, emphasisRouteId, regionKey, viewKey, fitRefs, plateTags,
+  pins, routes, depot, focus, selectedRef, emphasisRouteId, regionKey, viewKey, fitRefs, plateTags, lineCasing,
   onPinClick, onRouteClick, onHoverRef, onMapTypeChange, statusByRef, ringStops, zoomBands, vehicles, onVehicleClick,
   onHoverRoute, onHoverVehicle, actualPathByRoute, doneStatusByRef, deliveredAtByRef, hoverRouteId,
 }: OverlayProps) {
@@ -206,7 +207,7 @@ function PanelOverlay({
   const roads = useRoadPaths(pathRequests);
   const objectsRef = useRef<Array<{ setMap: (m: google.maps.Map | null) => void }>>([]);
   const listenersRef = useRef<google.maps.MapsEventListener[]>([]);
-  const linesRef = useRef<Array<{ routeId: string; line: google.maps.Polyline; color: string; base: LineStyle; style: LineStyle; arrows: boolean; z: number }>>([]);
+  const linesRef = useRef<Array<{ routeId: string; line: google.maps.Polyline; color: string; base: LineStyle; style: LineStyle; arrows: boolean; z: number; casing: google.maps.Polyline | null }>>([]);
 
   const [zoomBucket, setZoomBucket] = useState<number>(11);
   useEffect(() => {
@@ -407,25 +408,34 @@ function PanelOverlay({
       if (path.length >= 2) {
         const onRoads = (route.roadPath?.length ?? 0) >= 2;
         const hovered = !dimmed && emphasisRouteId === route.id;
+        const fleet = lineCasing != null;
         const sized = (st: LineStyle): LineStyle => dimmed
-          ? { weight: ROUTE_LINE.dimWidth, opacity: ROUTE_LINE.dimOpacity, dashed: st.dashed }
-          : hovered ? { ...st, weight: st.weight * (ROUTE_LINE.hoverWidth / ROUTE_LINE.width) } : st;
+          ? { weight: fleet ? FLEET_LINE.dimWeight : ROUTE_LINE.dimWidth, opacity: fleet ? FLEET_LINE.dimOpacity : ROUTE_LINE.dimOpacity, dashed: st.dashed }
+          : hovered ? { ...st, weight: st.weight * (fleet ? FLEET_LINE.pickedGrow : ROUTE_LINE.hoverWidth / ROUTE_LINE.width) } : st;
+        const lineColor = fleet && dimmed ? FLEET_LINE.dimColor : route.color;
         const actual = actualPathByRoute?.get(route.id) ?? null;
         const done = route.stops.map((st) => ({ lat: st.lat, lng: st.lng, order: st.order, done: (st.spotRefs ?? [st.ref]).every((r) => doneStatusByRef?.get(r) === 'done') }));
-        const styleOf = { driven: { style: ACTUAL_STYLE, z: 110 }, toGo: { style: PLAN_STYLE, z: 100 }, back: { style: BACK_STYLE, z: 90 } } as const;
+        const styleOf: Record<'driven' | 'toGo' | 'back', { style: LineStyle; z: number }> = fleet
+          ? { driven: { style: FLEET_LINE.driven, z: 110 }, toGo: { style: FLEET_LINE.toGo, z: 100 }, back: { style: FLEET_LINE.back, z: 90 } }
+          : { driven: { style: ACTUAL_STYLE, z: 110 }, toGo: { style: PLAN_STYLE, z: 100 }, back: { style: BACK_STYLE, z: 90 } };
         const segs = segsByRoute.get(route.id);
         const lines = (segs ? segmentPaths(segs, null, roads) : routeLines(planPathOf(route.roadPath, path), done, actual)).map((l) => ({ path: l.path, ...styleOf[l.kind] }));
-        const arrowsOn = (st: LineStyle) => !dimmed && st !== BACK_STYLE && zoomBucket >= ARROW_MIN_ZOOM;
+        const arrowsOn = (st: LineStyle) => !dimmed && st !== styleOf.back.style && zoomBucket >= ARROW_MIN_ZOOM;
         for (const ln of lines) {
+          const z = dimmed ? 1 : hovered ? ln.z + 50 : ln.z;
+          const casing = lineCasing != null && !dimmed && !ln.style.dashed
+            ? new google.maps.Polyline({ path: ln.path, map, geodesic: !onRoads, clickable: false, strokeColor: lineCasing, strokeOpacity: FLEET_LINE.casingOpacity, strokeWeight: sized(ln.style).weight + FLEET_LINE.casingExtra, zIndex: z - 1 })
+            : null;
+          if (casing) objectsRef.current.push(casing);
           const line = new google.maps.Polyline({
-            ...lineOptions(route.color, sized(ln.style), arrowsOn(ln.style)),
+            ...lineOptions(lineColor, sized(ln.style), arrowsOn(ln.style)),
             path: ln.path,
             map,
             geodesic: !onRoads,
-            zIndex: dimmed ? 1 : hovered ? ln.z + 50 : ln.z,
+            zIndex: z,
           });
           objectsRef.current.push(line);
-          linesRef.current.push({ routeId: route.id, line, color: route.color, base: ln.style, style: sized(ln.style), arrows: arrowsOn(ln.style), z: dimmed ? 1 : hovered ? ln.z + 50 : ln.z });
+          linesRef.current.push({ routeId: route.id, line, color: lineColor, base: ln.style, style: sized(ln.style), arrows: arrowsOn(ln.style), z, casing });
           if (onRouteClick) listenersRef.current.push(line.addListener('click', () => onRouteClick(route.id)));
           listenersRef.current.push(line.addListener('mouseover', () => onHoverRoute(route.id)));
           listenersRef.current.push(line.addListener('mouseout', () => onHoverRoute(null)));
@@ -551,7 +561,7 @@ function PanelOverlay({
       objectsRef.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- routes and pins redraw through fitSig and roadSig; the arrays are new every render
-  }, [map, fitSig, roadSig, selectedRef, zoomBucket, zoomBands, emphasisRouteId, statusByRef, doneStatusByRef, segsByRoute, seqByRoute, roads]);
+  }, [map, fitSig, roadSig, selectedRef, zoomBucket, zoomBands, emphasisRouteId, statusByRef, doneStatusByRef, segsByRoute, seqByRoute, roads, lineCasing]);
 
   useEffect(() => {
     if (typeof google === 'undefined') return;
@@ -559,6 +569,7 @@ function PanelOverlay({
     for (const r of linesRef.current) {
       const look = lineOnHover(r, hoverRouteId, selected);
       r.line.setOptions({ ...lineOptions(r.color, look.style, look.arrows), zIndex: look.z });
+      r.casing?.setOptions({ strokeWeight: look.style.weight + FLEET_LINE.casingExtra, strokeOpacity: look.style.opacity >= 0.9 ? FLEET_LINE.casingOpacity : 0, zIndex: look.z - 1 });
     }
   }, [hoverRouteId, focus, emphasisRouteId]);
 
@@ -886,6 +897,7 @@ export function DeliveryMapPanel({
                 regionKey={regionKey}
                 viewKey={`${viewKey}|${full ? 'full' : 'side'}`}
                 plateTags={fleetLook}
+                lineCasing={fleetLook ? (dark ? '#0d1613' : '#ffffff') : null}
                 fitRefs={fitRefs}
                 onPinClick={onPinClick}
                 onRouteClick={onRouteClick}

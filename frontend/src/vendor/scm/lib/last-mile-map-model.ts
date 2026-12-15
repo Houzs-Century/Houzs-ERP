@@ -12,6 +12,22 @@ export const ACTUAL_STYLE = { weight: 6, opacity: 1, dashed: false } as const;
 /** The way back from the last stop to the warehouse: dashed like the plan but faded and without arrows, so it does not read as a second route on the same road. */
 export const BACK_STYLE = { weight: 3, opacity: 0.4, dashed: true } as const;
 
+/**
+ * Line look of the Last Mile fleet map (owner 2026-12-15: the thick lines hid the roads and the faded ones read as smudges).
+ * Slimmer lines over a casing, a gentler grow on the picked lorry, and the other lorries in thin grey instead of a faded tint.
+ */
+export const FLEET_LINE = {
+  driven: { weight: 4.5, opacity: 1, dashed: false },
+  toGo: { weight: 2.5, opacity: 0.95, dashed: true },
+  back: { weight: 2.5, opacity: 0.35, dashed: true },
+  pickedGrow: 1.3,
+  dimWeight: 1.5,
+  dimOpacity: 0.55,
+  dimColor: '#8b9692',
+  casingExtra: 3,
+  casingOpacity: 0.9,
+} as const;
+
 export type LineStyle = { weight: number; opacity: number; dashed: boolean };
 
 /** The dash of a still-to-drive line: long dashes with clear gaps, so it never reads as solid at a thin weight. */
