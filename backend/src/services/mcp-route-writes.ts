@@ -10,6 +10,7 @@ import { moneyWriteDenial } from "./positionPolicy";
 import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute, routeClosed, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
+import { reviewRoute } from "./mcp-route-reviews";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
 
 type Obj = Record<string, unknown>;
@@ -208,12 +209,20 @@ function listsIn(v: unknown, at: string, out: Array<{ at: string; list: unknown[
   for (const [k, x] of Object.entries(obj(v))) listsIn(x, at ? `${at}.${k}` : k, out);
 }
 
+function listAt(before: unknown, from: string, params: Record<string, string>): unknown {
+  const m = /^([A-Za-z_]+)\[:([A-Za-z_]+)\]\.([A-Za-z_]+)$/.exec(from);
+  if (!m) return fieldValue(before, from);
+  const rows = fieldValue(before, m[1]);
+  const row = Array.isArray(rows) ? rows.find((r) => String(obj(r).id) === params[m[2]]) : undefined;
+  return row === undefined ? undefined : fieldValue(row, m[3]) ?? [];
+}
+
 /**
  * Whole-list replacement (review 2026-12-15): a route that replaces a record's child rows may not drop existing ones
  * through the AI. Every list in the body, at any depth, must be one the route's reviewed listKeys compares against the
  * before-read and must keep every existing entry; any other list is refused.
  */
-export function droppedRows(route: CatalogRoute, before: unknown, body: unknown): string | null {
+export function droppedRows(route: CatalogRoute, before: unknown, body: unknown, params: Record<string, string> = {}): string | null {
   if (!route.replacesRows) return null;
   const lists: Array<{ at: string; list: unknown[] }> = [];
   listsIn(body, "", lists);
@@ -227,7 +236,7 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown)
     const from = typeof check === "string" ? check : check.from;
     const match = typeof check === "string" ? null : check.match;
     const idField = typeof check === "string" ? null : check.id ?? null;
-    const was = fieldValue(before, from);
+    const was = listAt(before, from, params);
     if (!Array.isArray(was)) return `${at}: the current list could not be read, so the AI cannot check that no row is dropped. Do it in the ERP.`;
     const idOf = (x: unknown): string | null => {
       const v = idField ? obj(x)[idField] : undefined;
@@ -279,11 +288,12 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   const keys = Object.keys(obj(body));
   const deep = tooDeep(body);
   if (deep) return `The body is nested more than ${MAX_BODY_DEPTH} levels deep (${deep}), so it cannot be checked. Do it in the ERP.`;
-  const company = firstKey(body, (k) => COMPANY_KEYS.has(k));
+  const opened = new Set(route.opensKeys ?? []);
+  const company = firstKey(body, (k) => COMPANY_KEYS.has(k) && !opened.has(k));
   if (company) return `${company} cannot be set: the company comes from your session (pass company HOUZS or 2990 instead).`;
   const secret = firstKey(body, (k) => CREDENTIAL_KEY.test(k));
   if (secret) return `${secret} cannot be set through the AI: passwords, PINs, tokens and keys are only changed by the person in the ERP.`;
-  const grant = firstKey(body, (k) => ACCESS_GRANT_KEY_ANY_MODULE.test(k) || (route.module === "admin" && ADMIN_ACCESS_KEY.test(k)));
+  const grant = firstKey(body, (k) => !opened.has(k) && (ACCESS_GRANT_KEY_ANY_MODULE.test(k) || (route.module === "admin" && ADMIN_ACCESS_KEY.test(k))));
   if (grant) return `${grant} cannot be set through the AI: a person's access, role, capabilities, email or status is only changed in the ERP.`;
   const recipient = firstKey(body, recipientKey(route));
   if (recipient) return `${recipient} cannot be set through the AI: where a message goes is only chosen in the ERP or by the named mail tools.`;
@@ -462,11 +472,13 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     }
     before = r.value;
   }
-  const dropped = droppedRows(route, before, body);
+  const dropped = droppedRows(route, before, body, params);
   if (dropped) return fail(dropped, 403, "would drop rows", target);
   const who = await recipientsOf(deps, route, body, before, req.company);
   if (!who.ok) return fail(`Not proposed: ${who.why}. Do it in the ERP.`, 409, "recipient unread", target);
-  const big = tooLargeToShow(hasParams ? before : null, body);
+  const reviewed = await reviewRoute(deps, route, params, body, before, req.company);
+  if (!reviewed.ok) return fail(`Not proposed: ${reviewed.why}. Do it in the ERP.`, 403, "review refused", target);
+  const big = route.review ? null : tooLargeToShow(hasParams ? before : null, body);
   if (big) return fail(`Not proposed: ${big} is longer than ${MAX_SHOWN_CHARS} characters, too long to show you in full before you confirm. Do it in the ERP.`, 413, "value too large to show", target);
   const now = deps.now();
   const expiresAt = now + PENDING_TTL_MS;
@@ -476,11 +488,11 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
     ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
-    ...(Object.keys(body).length ? ["Changes:", ...changeLines(hasParams ? before : null, body).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
+    ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(hasParams ? before : null, body).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id ?? "" } } : {}) };
+  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id ?? "" } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -574,13 +586,16 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     before = r.value;
     const moved = staleFields(was, staleFingerprint(before, body));
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
-  } else if ((route.replacesRows || sendsFor(route, body).length) && beforePath) {
+  } else if ((route.replacesRows || route.review || sendsFor(route, body).length) && beforePath) {
     const r = await deps.read(beforePath, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
   }
-  const dropped = droppedRows(route, before, body);
+  const dropped = droppedRows(route, before, body, hit.params);
   if (dropped) return refuse(dropped, 403, "would drop rows");
+  const reviewed = await reviewRoute(deps, route, hit.params, body, before, company);
+  if (!reviewed.ok) return refuse(`Not done: ${reviewed.why}. Do it in the ERP.`, 403, "review refused");
+  if (reviewed.pin !== String(p.reviewPin ?? "")) return refuse("Not done: what this would change moved since it was proposed (the record, its lines, or the role behind it). Read it again and propose again.", 409, "reviewed record changed");
   const who = await recipientsOf(deps, route, body, before, company);
   if (!who.ok) return refuse(`Not done: ${who.why}. Propose it again.`, 409, "recipient unread");
   if (JSON.stringify(who.list) !== JSON.stringify(Array.isArray(p.recipients) ? p.recipients : [])) return refuse("Not done: who this would be sent to changed since it was proposed. Read it again and propose again.", 409, "recipient changed");

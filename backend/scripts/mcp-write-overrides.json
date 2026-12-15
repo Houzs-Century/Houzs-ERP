@@ -230,16 +230,25 @@
    "reason": "replaces the lorry's repair window and deletes the previous one"
   },
   "PATCH /api/scm/so-amendments/:id/approve-po": {
-   "tier": "never",
-   "reason": "applies an amendment that can remove order lines"
+   "tier": "high",
+   "reason": "applies a revision a person created (owner 2026-12-15): every line it adds, changes or removes is listed, and it runs only if the amendment is unchanged since the proposal",
+   "body": [],
+   "before": "/api/scm/so-amendments/:id",
+   "review": "amendment"
   },
   "PATCH /api/scm/so-amendments/:id/approve-so": {
-   "tier": "never",
-   "reason": "applies an amendment that can remove order lines"
+   "tier": "high",
+   "reason": "applies a revision a person created (owner 2026-12-15): every line it adds, changes or removes is listed, and it runs only if the amendment is unchanged since the proposal",
+   "body": [],
+   "before": "/api/scm/so-amendments/:id",
+   "review": "amendment"
   },
   "PATCH /api/scm/po-amendments/:id/approve": {
-   "tier": "never",
-   "reason": "applies an amendment that can remove order lines"
+   "tier": "high",
+   "reason": "applies a revision a person created (owner 2026-12-15): every line it adds, changes or removes is listed, and it runs only if the amendment is unchanged since the proposal",
+   "body": [],
+   "before": "/api/scm/po-amendments/:id",
+   "review": "amendment"
   },
   "PATCH /api/scm/quotes/:id": {
    "tier": "high",
@@ -426,7 +435,10 @@
     "uom",
     "variants",
     "warehouseId"
-   ]
+   ],
+   "listKeys": {
+    "customSpecials": "items[:itemId].custom_specials"
+   }
   },
   "POST /api/scm/mfg-sales-orders/:docNo/amendments": {
    "replacesRows": true,
@@ -1513,6 +1525,126 @@
   "PATCH /api/meetings/rooms/:id": {
    "tier": "never",
    "reason": "replaces the whole room: keys left out reset and every closed date is deleted, and there is no by-id reader to compare against"
+  },
+  "POST /api/scm/po-amendments": {
+   "body": [
+    "headerChanges",
+    "linkedSoDecision",
+    "lines",
+    "poId",
+    "reason"
+   ],
+   "refuseValues": {
+    "changeType": [
+     "REMOVE"
+    ]
+   },
+   "reason": "raises a PO revision for approval (owner 2026-12-15); removing a line is only done by the person in the ERP"
+  },
+  "POST /api/users/invite": {
+   "tier": "high",
+   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "body": [
+    "department_id",
+    "email",
+    "manager_id",
+    "name",
+    "position_id",
+    "role_id"
+   ],
+   "review": "user-invite",
+   "opensKeys": [
+    "email",
+    "role_id"
+   ]
+  },
+  "POST /api/users/invitations/:id/resend": {
+   "tier": "high",
+   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "body": [],
+   "before": "/api/users/invitations",
+   "review": "invite-resend"
+  },
+  "POST /api/users/:id/resend-invite": {
+   "tier": "high",
+   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "body": [],
+   "before": "/api/users",
+   "review": "member-resend"
+  },
+  "PATCH /api/users/:id": {
+   "tier": "high",
+   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes; role and status only",
+   "body": [
+    "role_id",
+    "status",
+    "status_reason"
+   ],
+   "before": "/api/users",
+   "review": "user-role-status",
+   "opensKeys": [
+    "role_id",
+    "status"
+   ]
+  },
+  "PUT /api/users/:id/brands": {
+   "tier": "high",
+   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "body": [
+    "brands"
+   ],
+   "before": "/api/users/:id/brands",
+   "review": "user-brands"
+  },
+  "PUT /api/users/:id/companies": {
+   "tier": "high",
+   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes; sets only which companies the member may open, within your own",
+   "body": [
+    "companies"
+   ],
+   "before": "/api/users/:id/companies",
+   "review": "user-companies",
+   "opensKeys": [
+    "companies"
+   ]
+  },
+  "POST /api/roles": {
+   "tier": "high",
+   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "body": [
+    "description",
+    "name",
+    "permissions",
+    "scope_to_pic"
+   ],
+   "review": "role",
+   "opensKeys": [
+    "permissions"
+   ]
+  },
+  "PATCH /api/roles/:id": {
+   "tier": "high",
+   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "body": [
+    "description",
+    "name",
+    "permissions",
+    "scope_to_pic"
+   ],
+   "before": "/api/roles",
+   "review": "role",
+   "opensKeys": [
+    "permissions"
+   ]
+  },
+  "PATCH /api/roles/:id/page-access": {
+   "tier": "high",
+   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "body": [
+    "entries"
+   ],
+   "before": "/api/roles/page-access",
+   "review": "role-page-access"
   }
  }
 }

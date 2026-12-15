@@ -1,0 +1,270 @@
+import type { AuthUser } from "./auth";
+import type { DocRead } from "./mcp-get-document";
+import type { CatalogRoute } from "./mcp-route-catalog";
+import { meetsLevel, type AccessLevel } from "./pageAccess";
+import { hasPermission } from "./permissions";
+import { show } from "./mcp-route-writes";
+
+type Obj = Record<string, unknown>;
+const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const sameId = (a: unknown, b: unknown): boolean => (typeof a === "string" || typeof a === "number") && String(a) === String(b);
+
+export type ReviewDeps = { user: AuthUser; read(path: string, company: string | null): Promise<DocRead> };
+
+/** What a reviewed route shows the person, and the pin a confirm compares: any change to it since the proposal refuses the run. */
+export type ReviewResult = { ok: true; lines: string[]; pin: string } | { ok: false; why: string };
+
+type Powers = { id: number; name: string; permissions: string[]; scopeToPic: boolean; levels: Record<string, string> };
+
+const refuse = (why: string): ReviewResult => ({ ok: false, why });
+
+const sorted = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(sorted);
+  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Obj)[k])]));
+  return v;
+};
+const pinOf = (v: unknown): string => JSON.stringify(sorted(v) ?? null);
+
+async function readAs(deps: ReviewDeps, path: string, company: string | null, what: string): Promise<{ ok: true; value: unknown } | { ok: false; why: string }> {
+  const r = await deps.read(path, company);
+  return r.ok ? { ok: true, value: r.value } : { ok: false, why: `${what} could not be read as you (HTTP ${r.status})` };
+}
+
+const holdsAll = (user: AuthUser): boolean => hasPermission(user.permissions_set, "*");
+
+async function rolePowers(deps: ReviewDeps, roleId: unknown, company: string | null): Promise<{ ok: true; powers: Powers } | { ok: false; why: string }> {
+  const roles = await readAs(deps, "/api/roles", company, "the roles");
+  if (!roles.ok) return roles;
+  const role = list(obj(roles.value).roles).map(obj).find((r) => sameId(r.id, roleId));
+  if (!role) return { ok: false, why: `role ${show(roleId)} was not found` };
+  const pages = await readAs(deps, "/api/roles/page-access", company, "the roles' page access");
+  if (!pages.ok) return pages;
+  const row = list(obj(pages.value).roles).map(obj).find((r) => sameId(r.role_id, roleId));
+  const levels = Object.fromEntries(Object.entries(obj(row?.levels)).filter((e): e is [string, string] => typeof e[1] === "string"));
+  return { ok: true, powers: { id: Number(role.id), name: String(role.name ?? ""), permissions: list(role.permissions).filter((p): p is string => typeof p === "string"), scopeToPic: role.scope_to_pic === true, levels } };
+}
+
+/** The part of a role's access the approving person does not hold themselves (owner 2026-12-15: no grant beyond the approver's own). */
+export function beyondApprover(user: AuthUser, p: Pick<Powers, "permissions" | "scopeToPic" | "levels">): string[] {
+  if (holdsAll(user)) return [];
+  const out = p.permissions.filter((x) => !hasPermission(user.permissions_set, x)).map((x) => `permission ${x}`);
+  for (const [page, level] of Object.entries(p.levels)) {
+    if (!meetsLevel(user.page_access[page] ?? "none", level as AccessLevel)) out.push(`page ${page} at ${level}`);
+  }
+  if (!p.scopeToPic && user.scope_to_pic) out.push("seeing every person's records (you see only your own)");
+  return out;
+}
+
+const grantRefusal = (whose: string, extra: string[]): ReviewResult =>
+  refuse(`${whose} gives access you do not hold yourself (${extra.slice(0, 8).join(", ")}${extra.length > 8 ? `, and ${extra.length - 8} more` : ""}), and through the AI you may only grant what you hold`);
+
+const diff = (was: readonly string[], now: readonly string[]): { added: string[]; removed: string[] } => ({
+  added: now.filter((x) => !was.includes(x)),
+  removed: was.filter((x) => !now.includes(x)),
+});
+
+const listLine = (label: string, xs: readonly unknown[]): string => `${label}: ${xs.length ? xs.map(show).join(", ") : "none"}`;
+
+function lineOfAmendment(l: Obj): string {
+  const type = String(l.change_type ?? "").toUpperCase();
+  const was = obj(l.old_snapshot);
+  const ref = l.sales_order_item_id ?? l.purchase_order_item_id;
+  const code = l.new_item_code ?? was.itemCode ?? was.item_code ?? was.materialCode ?? was.material_code;
+  const news = Object.entries(l)
+    .filter(([k, v]) => k.startsWith("new_") && v !== null && v !== undefined)
+    .map(([k, v]) => `${k.slice(4)} ${show(v)}`);
+  const head = type === "ADD" ? "Adds" : type === "REMOVE" ? "Removes" : `Changes (${show(type)})`;
+  return `- ${head} line ${show(code ?? "(no code)")}${ref ? ` [${show(ref)}]` : ""}${news.length && type !== "REMOVE" ? `: ${news.join("; ")}` : ""}${Object.keys(was).length ? `; was ${show(was)}` : ""}`;
+}
+
+function reviewAmendment(before: unknown): ReviewResult {
+  const doc = obj(before);
+  const a = obj(doc.amendment);
+  if (!Object.keys(a).length || !Array.isArray(doc.lines)) return refuse("the amendment and its lines could not be read");
+  const lines = list(doc.lines).map(obj).sort((x, y) => String(x.id).localeCompare(String(y.id)));
+  const header = Object.entries(obj(a.header_changes)).map(([k, v]) => `- Header ${k}: ${show(obj(a.old_header_snapshot)[k])} -> ${show(v)}`);
+  const out = [
+    `Amendment ${show(a.amendment_no ?? a.id)} on ${show(a.so_doc_no ?? a.po_number ?? a.po_id)} (status ${show(a.status)}), reason: ${show(a.reason)}`,
+    `Applies every change below to the order as one revision (${lines.length} line${lines.length === 1 ? "" : "s"}${header.length ? `, ${header.length} header field${header.length === 1 ? "" : "s"}` : ""}):`,
+    ...header,
+    ...lines.map(lineOfAmendment),
+  ];
+  return { ok: true, lines: out, pin: pinOf({ amendment: a, lines }) };
+}
+
+async function reviewInvite(deps: ReviewDeps, body: Obj, company: string | null): Promise<ReviewResult> {
+  if (typeof body.email !== "string" || !body.email.trim()) return refuse("an invitation needs the invitee's email");
+  if (body.role_id === undefined || body.role_id === null) return refuse("an invitation needs a role_id");
+  const r = await rolePowers(deps, body.role_id, company);
+  if (!r.ok) return refuse(r.why);
+  const extra = beyondApprover(deps.user, r.powers);
+  if (extra.length) return grantRefusal(`Role ${r.powers.name}`, extra);
+  return {
+    ok: true,
+    lines: [
+      `Invites ${show(body.email.trim().toLowerCase())}${body.name ? ` (${show(body.name)})` : ""} as role ${show(r.powers.name)} (#${r.powers.id})`,
+      listLine(`Role ${r.powers.name} permissions`, r.powers.permissions),
+      `The ERP emails the invitee a sign-up link; the AI never sees the link.`,
+    ],
+    pin: pinOf({ email: body.email.trim().toLowerCase(), role: r.powers }),
+  };
+}
+
+async function reviewResend(deps: ReviewDeps, kind: "invite-resend" | "member-resend", id: string, company: string | null): Promise<ReviewResult> {
+  const path = kind === "invite-resend" ? "/api/users/invitations" : "/api/users";
+  const doc = await readAs(deps, path, company, kind === "invite-resend" ? "the invitations" : "the members");
+  if (!doc.ok) return refuse(doc.why);
+  const rows = list(obj(doc.value)[kind === "invite-resend" ? "invitations" : "users"]).map(obj);
+  const hit = rows.find((r) => sameId(r.id, id));
+  if (!hit) return refuse(kind === "invite-resend" ? `invitation #${id} was not found in your scope` : `member #${id} was not found in your scope`);
+  const r = await rolePowers(deps, hit.role_id, company);
+  if (!r.ok) return refuse(r.why);
+  const extra = beyondApprover(deps.user, r.powers);
+  if (extra.length) return grantRefusal(`The invitation's role ${r.powers.name}`, extra);
+  return {
+    ok: true,
+    lines: [`Emails the invitation link again to ${show(hit.email)} (role ${show(r.powers.name)}); the AI never sees the link.`],
+    pin: pinOf({ email: hit.email, role: r.powers }),
+  };
+}
+
+const STATUSES = ["active", "disabled"];
+
+async function reviewRoleStatus(deps: ReviewDeps, id: string, body: Obj, before: unknown, company: string | null): Promise<ReviewResult> {
+  const target = list(obj(before).users).map(obj).find((u) => sameId(u.id, id));
+  if (!target) return refuse(`member #${id} was not found in your scope`);
+  if (sameId(target.id, deps.user.id)) return refuse("you cannot change your own role or status");
+  if (body.role_id === undefined && body.status === undefined) return refuse("send role_id or status");
+  if (body.status !== undefined && !STATUSES.includes(String(body.status))) return refuse(`status is ${STATUSES.join(" or ")}`);
+  const out = [`Member: ${show(target.name)} <${show(target.email)}> (#${show(target.id)})`];
+  const was = await rolePowers(deps, target.role_id, company);
+  if (!was.ok) return refuse(was.why);
+  let now = was.powers;
+  if (body.role_id !== undefined && !sameId(body.role_id, target.role_id)) {
+    const r = await rolePowers(deps, body.role_id, company);
+    if (!r.ok) return refuse(r.why);
+    now = r.powers;
+    const p = diff(was.powers.permissions, now.permissions);
+    out.push(`Role: ${show(was.powers.name)} (#${was.powers.id}) -> ${show(now.name)} (#${now.id})`, listLine("Permissions added", p.added), listLine("Permissions removed", p.removed));
+  }
+  const status = body.status === undefined ? String(target.status ?? "") : String(body.status);
+  if (body.status !== undefined) out.push(`Status: ${show(target.status)} -> ${show(status)}${status === "disabled" ? " (signs them out everywhere and closes their personal mailbox)" : ""}`);
+  if (body.status_reason !== undefined) out.push(`Status reason: ${show(target.status_reason)} -> ${show(body.status_reason)}`);
+  const grants = now !== was.powers || (status === "active" && target.status !== "active");
+  const extra = grants ? beyondApprover(deps.user, now) : [];
+  if (extra.length) return grantRefusal(`Role ${now.name}`, extra);
+  return { ok: true, lines: out, pin: pinOf({ role_id: target.role_id, status: target.status, email: target.email, was: was.powers, now }) };
+}
+
+const strings = (v: unknown): string[] => list(v).filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim());
+const ids = (v: unknown): number[] => list(v).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+
+async function reviewBrands(deps: ReviewDeps, body: Obj, before: unknown, company: string | null): Promise<ReviewResult> {
+  if (!Array.isArray(body.brands)) return refuse("brands is the member's full list of brands");
+  const was = strings(obj(before).brands);
+  const now = [...new Set(strings(body.brands))];
+  const mine = await readAs(deps, `/api/users/${deps.user.id}/brands`, company, "your own brands");
+  if (!mine.ok) return refuse(mine.why);
+  const own = strings(obj(mine.value).brands);
+  const everyBrand = holdsAll(deps.user) || own.length === 0;
+  if (!everyBrand) {
+    if (now.length === 0 && was.length > 0) return refuse("an empty list gives every brand, which is more than your own brands");
+    const extra = now.filter((b) => !own.includes(b));
+    if (extra.length) return grantRefusal("This list", extra.map((b) => `brand ${b}`));
+  }
+  const d = diff(was, now);
+  return {
+    ok: true,
+    lines: [listLine("Brands added", d.added), listLine("Brands removed", d.removed), `After: ${now.length ? now.join(", ") : "no brands (every brand's approvals)"}`],
+    pin: pinOf(was),
+  };
+}
+
+async function reviewCompanies(deps: ReviewDeps, body: Obj, before: unknown, company: string | null): Promise<ReviewResult> {
+  if (!Array.isArray(body.companies)) return refuse("companies is the member's full list of company ids");
+  const was = ids(obj(before).companies);
+  const now = [...new Set(ids(body.companies))];
+  const mine = await readAs(deps, `/api/users/${deps.user.id}/companies`, company, "your own companies");
+  if (!mine.ok) return refuse(mine.why);
+  const own = ids(obj(mine.value).companies);
+  const extra = now.filter((x) => !own.includes(x));
+  if (extra.length) return grantRefusal("This list", extra.map((x) => `company #${x}`));
+  const lost = was.filter((x) => !own.includes(x) && !now.includes(x));
+  if (lost.length) return refuse(`the member also holds companies you do not (${lost.map((x) => `#${x}`).join(", ")}), and the ERP would drop them`);
+  const d = diff(was.map(String), now.map(String));
+  return {
+    ok: true,
+    lines: [listLine("Companies added (ids)", d.added), listLine("Companies removed (ids)", d.removed), "Sets only which companies the member may open."],
+    pin: pinOf(was),
+  };
+}
+
+async function reviewRole(deps: ReviewDeps, id: string | undefined, body: Obj, before: unknown): Promise<ReviewResult> {
+  const role = id === undefined ? null : list(obj(before).roles).map(obj).find((r) => sameId(r.id, id)) ?? null;
+  if (id !== undefined && !role) return refuse(`role #${id} was not found`);
+  const was = role ? list(role.permissions).filter((p): p is string => typeof p === "string") : [];
+  const now = body.permissions === undefined ? was : strings(body.permissions);
+  const scopeToPic = body.scope_to_pic === undefined ? role?.scope_to_pic === true : body.scope_to_pic === true;
+  const d = diff(was, now);
+  const widensScope = !scopeToPic && (role === null || role.scope_to_pic === true);
+  const extra = beyondApprover(deps.user, { permissions: d.added, levels: {}, scopeToPic: !widensScope });
+  if (extra.length) return grantRefusal(`Role ${String(body.name ?? role?.name ?? "")}`, extra);
+  const out = [
+    role ? `Role: ${show(role.name)} (#${show(role.id)}), ${show(role.member_count ?? 0)} member(s) hold it` : `New role: ${show(body.name)}`,
+    ...(body.name !== undefined && role ? [`Name: ${show(role.name)} -> ${show(body.name)}`] : []),
+    ...(body.description !== undefined ? [`Description: ${show(role?.description)} -> ${show(body.description)}`] : []),
+    listLine("Permissions added", d.added),
+    listLine("Permissions removed", d.removed),
+    ...(body.scope_to_pic !== undefined || !role ? [`Sees only each person's own records: ${scopeToPic ? "yes" : "no"}`] : []),
+  ];
+  return { ok: true, lines: out, pin: pinOf(role) };
+}
+
+function reviewPageAccess(deps: ReviewDeps, id: string, body: Obj, before: unknown): ReviewResult {
+  if (!Array.isArray(body.entries) || body.entries.length === 0) return refuse("entries is the role's full page-access list");
+  const row = list(obj(before).roles).map(obj).find((r) => sameId(r.role_id, id));
+  if (!row) return refuse(`role #${id} was not found`);
+  const was = obj(row.levels);
+  const now: Record<string, string> = {};
+  for (const e of body.entries.map(obj)) {
+    if (typeof e.pageKey !== "string" || typeof e.level !== "string") return refuse("each entry is {pageKey, level}");
+    now[e.pageKey] = e.level;
+  }
+  const pages = [...new Set([...Object.keys(was), ...Object.keys(now)])].sort();
+  const moved = pages.filter((p) => String(was[p] ?? "none") !== String(now[p] ?? "none"));
+  const raised = Object.fromEntries(moved.filter((p) => !meetsLevel(String(was[p] ?? "none") as AccessLevel, String(now[p] ?? "none") as AccessLevel)).map((p) => [p, now[p]]));
+  const extra = beyondApprover(deps.user, { permissions: [], levels: raised, scopeToPic: true });
+  if (extra.length) return grantRefusal("This page access", extra);
+  return {
+    ok: true,
+    lines: [`Page access of role #${id}: ${moved.length} page(s) change`, ...moved.map((p) => `- ${p}: ${show(was[p] ?? "none")} -> ${show(now[p] ?? "none")}`)],
+    pin: pinOf({ hasRows: row.has_rows, levels: was }),
+  };
+}
+
+/** Run a route's reviewed check: at propose for the summary and pin, and again at confirm with the person approving. */
+export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params: Record<string, string>, body: unknown, before: unknown, company: string | null): Promise<ReviewResult> {
+  const b = obj(body);
+  switch (route.review) {
+    case "amendment":
+      return reviewAmendment(before);
+    case "user-invite":
+      return reviewInvite(deps, b, company);
+    case "invite-resend":
+    case "member-resend":
+      return reviewResend(deps, route.review, params.id, company);
+    case "user-role-status":
+      return reviewRoleStatus(deps, params.id, b, before, company);
+    case "user-brands":
+      return reviewBrands(deps, b, before, company);
+    case "user-companies":
+      return reviewCompanies(deps, b, before, company);
+    case "role":
+      return reviewRole(deps, params.id, b, before);
+    case "role-page-access":
+      return reviewPageAccess(deps, params.id, b, before);
+    case undefined:
+      return { ok: true, lines: [], pin: "" };
+  }
+}

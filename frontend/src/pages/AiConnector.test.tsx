@@ -9,8 +9,9 @@ vi.mock("./aiApprovalPdf", () => pdf);
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { AiConnector } from "./AiConnector";
+import type { ApprovalItem } from "./AiConnectorApprovals";
 
-let waiting: { id: string; summary: string; expiresAt: string; createdAt: string }[] = [];
+let waiting: ApprovalItem[] = [];
 const page = (url = "/ai-connector") => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <MemoryRouter initialEntries={[url]}>

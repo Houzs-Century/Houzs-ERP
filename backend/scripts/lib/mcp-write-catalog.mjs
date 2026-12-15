@@ -100,16 +100,29 @@ export function isDeleteAction(method, path) {
 const SEND_KEYS = /^(bcc|cc|from_?address|fromAddress)$/i;
 const INTEGRATION_KEYS = /^(url|uri|endpoint|webhook_?url|webhookUrl|webhook|callback_?url|callbackUrl|base_?url|baseUrl|secret|client_?secret|clientSecret|api_?key|apiKey|companies)$/i;
 
+/**
+ * Staff-account routes the owner opened at high tier (2026-12-15, "every system function must be operable through MCP"):
+ * an invitation and its resends, and which companies a member may open. Each runs only with its reviewed check in
+ * mcp-route-reviews.ts. Password, 2FA, sign-in and impersonation routes stay never.
+ */
+export const OWNER_OPENED_ACCOUNT_ROUTES = {
+  "POST /api/users/invite": "account invitation or password",
+  "POST /api/users/invitations/:id/resend": "account invitation or password",
+  "POST /api/users/:id/resend-invite": "account invitation or password",
+  "PUT /api/users/:id/companies": "companies",
+};
+
 /** The never rules no reviewed override can lift: deletes, integrations and pushes, mail sends and notes outside their named tools. */
 export function hardNever(route) {
   const { method, path } = route;
   if (isDeleteAction(method, path)) return DELETE_REASON;
   const seg = (/^\/api\/scm\/([^/]+)/.exec(path) ?? /^\/api\/([^/]+)/.exec(path))?.[1] ?? "";
   if (HARD_NEVER_SEGMENTS[seg]) return HARD_NEVER_SEGMENTS[seg];
-  for (const [re, why] of NEVER_PATH) if (re.test(path)) return why;
+  const opened = OWNER_OPENED_ACCOUNT_ROUTES[`${method} ${path}`];
+  for (const [re, why] of NEVER_PATH) if (re.test(path) && why !== opened) return why;
   const body = Array.isArray(route.body) ? route.body : [];
   if (body.some((k) => SEND_KEYS.test(k))) return "sends to recipients the AI would pick (cc, bcc or from): only the named mail tools";
-  if (body.some((k) => INTEGRATION_KEYS.test(k))) return "an integration's URL, scope, secret or key: ERP data leaves the company";
+  if (body.some((k) => INTEGRATION_KEYS.test(k) && !(opened === "companies" && k === "companies"))) return "an integration's URL, scope, secret or key: ERP data leaves the company";
   return null;
 }
 
@@ -436,7 +449,7 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "review", "opensKeys"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
   const hard = hardNever(out);
   if (hard) {

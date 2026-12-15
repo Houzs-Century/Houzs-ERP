@@ -256,7 +256,6 @@
   "POST /api/scm/payment-vouchers/extract/enqueue": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "POST /api/scm/payment-vouchers/remind": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "POST /api/scm/personal-quick-picks": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
-  "POST /api/scm/po-amendments": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "PATCH /api/scm/po-amendments/:id/reject": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "PATCH /api/scm/po-amendments/:id/withdraw": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "PUT /api/scm/pos-cart": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
