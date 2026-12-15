@@ -302,7 +302,7 @@
     "note"
    ],
    "before": "/api/sales/entries/change-requests",
-   "review": "in-list",
+   "review": "sales-change",
    "inList": {
     "key": "requests",
     "param": "reqId",
@@ -313,7 +313,7 @@
      "status"
     ]
    },
-   "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
+   "reason": "an approval decision (review of #6543): the change is shown as items and payments added and removed against the entry; any removal is refused"
   },
   "PUT /api/scm/acc-events/logistics/area-rate": {
    "tier": "never",
@@ -1492,7 +1492,6 @@
     "attendees",
     "end",
     "notes",
-    "organizer",
     "reminders",
     "repeat",
     "repeatUntil",
@@ -2107,6 +2106,11 @@
   "POST /api/scm/warehouse/transfer": {
    "tier": "high",
    "reason": "moves stock between any racks and deletes the source rack row when all of it moves (review 2026-12-15)"
+  },
+  "POST /api/scm/lorry-routes/day": {
+   "body": [
+    "date"
+   ]
   }
  }
 }

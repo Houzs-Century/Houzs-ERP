@@ -201,7 +201,6 @@
   "POST /api/scm/lorries": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "PATCH /api/scm/lorries/:id": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed; no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
   "PATCH /api/scm/lorry-capacity/lorries/:id/in-house": "no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
-  "POST /api/scm/lorry-routes/day": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "POST /api/scm/lorry-routes/path": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "PATCH /api/scm/lorry-service-records/:id": "no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
   "POST /api/scm/maintenance-config/changes": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",

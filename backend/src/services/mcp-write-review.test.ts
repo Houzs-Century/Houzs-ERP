@@ -483,7 +483,15 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
   const as = (user: AuthUser, docs: Docs, rows: PendingAction[] = [], writes: Array<{ path: string; body: unknown }> = []): RouteWriteDeps => ({
     ...deps([], rows),
     user,
-    read: async (path: string): Promise<DocRead> => (path in docs ? { ok: true, status: 200, value: structuredClone(docs[path]) } : { ok: false, status: 404, message: "not found", note: "not found" }),
+    read: async (path: string): Promise<DocRead> => {
+      if (path in docs) return { ok: true, status: 200, value: structuredClone(docs[path]) };
+      const q = /^\/api\/users\?q=(.*)$/.exec(path);
+      if (q) {
+        const users = ((docs["/api/users"] as { users?: Array<{ email: string }> } | undefined)?.users ?? []).filter((u) => u.email.includes(decodeURIComponent(q[1])));
+        return { ok: true, status: 200, value: { users } };
+      }
+      return { ok: false, status: 404, message: "not found", note: "not found" };
+    },
     write: async (_id, _method, path, body) => {
       writes.push({ path, body });
       return { status: 200, body: { ok: true } };
@@ -496,7 +504,7 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
   const amendment = () => ({
     amendment: { id: "a1", amendment_no: "AMD-1", so_doc_no: "HC-SO-1", status: "PENDING", reason: "customer change", header_changes: { customer_delivery_date: "2027-01-10" }, old_header_snapshot: { customer_delivery_date: "2027-01-03" }, updated_at: "t1" },
     lines: [
-      { id: "l1", sales_order_item_id: "i1", change_type: "REMOVE", new_item_code: null, new_qty: null, old_snapshot: { itemCode: "SOFA-1", qty: 1 } },
+      { id: "l1", sales_order_item_id: "i1", change_type: "SPEC", new_item_code: "SOFA-1B", new_qty: null, old_snapshot: { itemCode: "SOFA-1", qty: 1 } },
       { id: "l2", sales_order_item_id: null, change_type: "ADD", new_item_code: "BED-2", new_qty: 2, new_unit_price_sen: 150000, old_snapshot: null },
       { id: "l3", sales_order_item_id: "i3", change_type: "QTY", new_item_code: null, new_qty: 4, old_snapshot: { itemCode: "TBL-3", qty: 3 } },
     ],
@@ -511,7 +519,7 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
     const p = await propose(as(staff(["*"]), docs, rows), "PATCH", `${AMD}/approve-so`);
     expect(p.isError).toBe(false);
     const s = String(rows[0].payload.summary);
-    expect(s).toMatch(/Removes line SOFA-1 \[i1\]/);
+    expect(s).toMatch(/Changes \(SPEC\) line SOFA-1B \[i1\]: item_code SOFA-1B/);
     expect(s).toMatch(/Adds line BED-2: item_code BED-2; qty 2; unit_price_sen 150000/);
     expect(s).toMatch(/Changes \(QTY\) line TBL-3 \[i3\]: qty 4; was \{"itemCode":"TBL-3","qty":3\}/);
     expect(s).toMatch(/Header customer_delivery_date: 2027-01-03 -> 2027-01-10/);
@@ -615,10 +623,12 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
 
   it("roles and page access: added and removed listed, no permission or page level beyond the approver's", async () => {
     const rows: PendingAction[] = [];
-    expect((await propose(as(manager(), base, rows), "PATCH", "/api/roles/4", { permissions: ["scm.procurement.read", "scm.sales.read"] })).isError).toBe(false);
+    expect((await propose(as(manager(), base), "PATCH", "/api/roles/4", { permissions: ["scm.procurement.read", "scm.sales.read"] })).text).toMatch(/Role Purchaser already gives access you do not hold yourself \(permission scm.procurement.write\)/);
+    const buyer = admin(["users.manage", "users.read", "roles.read", "roles.manage", "scm.sales.read", "scm.procurement.read", "scm.procurement.write"], { page_access: { sales: "full", purchasing: "full" } as AuthUser["page_access"], scope_to_pic: false });
+    expect((await propose(as(buyer, base, rows), "PATCH", "/api/roles/4", { permissions: ["scm.procurement.read", "scm.sales.read"] })).isError).toBe(false);
     expect(String(rows[0].payload.summary)).toMatch(/Permissions added: scm.sales.read\nPermissions removed: scm.procurement.write/);
     expect((await propose(as(manager(), base), "POST", "/api/roles", { name: "Boss", permissions: ["finance.write"] })).text).toMatch(/permission finance.write/);
-    expect((await propose(as(admin(["roles.manage", "roles.read", "a"], { scope_to_pic: true } as Partial<AuthUser>), base), "PATCH", "/api/roles/2", { scope_to_pic: false })).text).toMatch(/seeing every person's records/);
+    expect((await propose(as(admin(["roles.manage", "roles.read", "scm.sales.read"], { scope_to_pic: true } as Partial<AuthUser>), base), "PATCH", "/api/roles/2", { scope_to_pic: false })).text).toMatch(/seeing every person's records/);
     const pr: PendingAction[] = [];
     expect((await propose(as(manager(), base, pr), "PATCH", "/api/roles/2/page-access", { entries: [{ pageKey: "sales", level: "partial" }] })).isError).toBe(false);
     expect(String(pr[0].payload.summary)).toMatch(/- sales: full -> partial/);
