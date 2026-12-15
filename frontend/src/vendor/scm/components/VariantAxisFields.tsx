@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { activeOptions, maintPickerValues } from '@2990s/shared';
+import { activeOptions, maintPickerValues, REQUIRED_VARIANT_AXES_BY_CATEGORY } from '@2990s/shared';
 import { byText } from '../lib/sort-options';
 import { fabricOptionLabel, type FabricLite } from '../lib/fabric-queries';
 import type { MaintenanceConfig, SpecialAddonRow } from '../lib/mfg-products-queries';
@@ -63,8 +63,8 @@ export const FabricSelect = ({
 
 /** PURE. Every axis the sales order form asks for is picked (bedframe: fabric, gap, divan, leg; sofa: fabric, seat size, leg). */
 export function variantComplete(itemGroup: string, variants: Record<string, unknown>): boolean {
-  const keys = itemGroup === 'bedframe' ? ['fabricCode', 'gap', 'divanHeight', 'legHeight'] : ['fabricCode', 'seatHeight', 'legHeight'];
-  return keys.every((k) => String(variants[k] ?? '').trim() !== '');
+  const axes = REQUIRED_VARIANT_AXES_BY_CATEGORY[itemGroup === 'bedframe' ? 'bedframe' : 'sofa'];
+  return axes.every((a) => String(variants[a.key] ?? '').trim() !== '');
 }
 
 /** The sofa / bedframe variant axes in the sales order form's order, and Special Orders open, the inputs the stock adjustment form uses. */
