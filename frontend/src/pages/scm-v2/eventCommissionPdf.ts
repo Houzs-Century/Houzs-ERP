@@ -46,10 +46,11 @@ const FILL: Partial<Record<EcRowKind, Rgb>> = { subtotal: [241, 242, 238], total
 const fontFor = (columns: number): number => (columns <= 9 ? 7.5 : columns <= 13 ? 7 : 6.5);
 const TOP = 16;
 
+/** `title`: the letterhead's, e.g. EVENT COMMISSION; 2990's Commission prints with the same writer. */
 export async function generateEcPdf(sections: readonly EcSection[], opts: {
-  meta: Array<{ label: string; value: string }>; subtitle: string; fileName: string; action?: PdfAction;
+  title: string; meta: Array<{ label: string; value: string }>; subtitle: string; fileName: string; action?: PdfAction;
 }): Promise<void> {
-  const { doc, startY } = await openListing('EVENT COMMISSION', opts.meta, opts.subtitle, sections);
+  const { doc, startY } = await openListing(opts.title, opts.meta, opts.subtitle, sections);
   const pageH = doc.internal.pageSize.getHeight();
   const width = doc.internal.pageSize.getWidth() - LISTING_MARGIN * 2;
   let y = startY;
