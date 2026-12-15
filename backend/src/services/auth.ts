@@ -15,7 +15,7 @@ import {
 import { applySalesJdOverride } from "./salesJdAccess";
 import { issueSessionPass, sessionSigningSecret } from "./session-pass";
 import { sidFor, revokeSession } from "./session-revocation";
-import { positionGrantsWildcard } from "./positionPolicy";
+import { effectivePolicyRow, positionGrantsWildcard } from "./positionPolicy";
 import { policyRowFromDb, type PositionPolicyRow } from "./positionPolicyRows";
 
 
@@ -367,7 +367,7 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
   const managerId: number | null = row.manager_id ?? null;
   const permissions = parsePermissions(row.role_permissions);
   const permissionsSet = new Set(permissions);
-  const policyRow: PositionPolicyRow | null = policyRowFromDb({
+  const policyRow: PositionPolicyRow | null = effectivePolicyRow(row.position_id ?? null, policyRowFromDb({
     position_id: row.position_id,
     cohort: row.policy_cohort,
     profile: row.policy_profile,
@@ -375,7 +375,7 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
     can_write_config: row.policy_config,
     is_fleet: row.policy_fleet,
     duty: row.policy_duty,
-  });
+  }));
   // Position => '*' (owner 2026-07-20): a god-tier POSITION (Super Admin / Owner)
   // is a full super admin with NO roles.permissions grant — step 1 of merging role
   // + position onto ONE position-driven controller. Additive: it only ever ADDS

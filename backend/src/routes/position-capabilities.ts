@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../types";
 import { requirePermission } from "../middleware/auth";
 import { audit } from "../services/audit";
+import { loadTitleState, reachOf, titleEditRefusal } from "./lib/grant-reach";
 import {
   POSITION_CAPABILITY_DEFS,
   isValidPositionCapability,
@@ -77,6 +78,10 @@ app.put("/:positionId", requirePermission("roles.manage"), async (c) => {
     .bind(positionId)
     .first<{ id: number; name: string; slug: string }>();
   if (!position) return c.json({ error: "Position not found." }, 404);
+  const title = await loadTitleState(c.env, positionId);
+  if (!title) return c.json({ error: "Position not found." }, 404);
+  const refused = titleEditRefusal(reachOf(c), positionId, title, { ...title, capabilities: requested });
+  if (refused) return c.json(refused.body, refused.status);
 
   const before = await c.env.DB.prepare(
     `SELECT capability FROM position_capabilities WHERE position_id = ? ORDER BY capability`,

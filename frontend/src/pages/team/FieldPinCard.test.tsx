@@ -16,7 +16,7 @@ vi.mock("../../api/client", () => ({
   },
 }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success, error }) }));
-vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ confirm: (...a: unknown[]) => confirm(...a) }) }));
+vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ confirm: (...a: unknown[]) => confirm(...a), prompt: async () => "admin-own-password" }) }));
 
 import { FieldPinCard } from "./FieldPinCard";
 
@@ -47,7 +47,7 @@ describe("FieldPinCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Set PIN" }));
     fireEvent.change(screen.getByLabelText("New 6-digit crew PIN"), { target: { value: "48a2913" } });
     fireEvent.click(screen.getByRole("button", { name: "Set PIN" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/field-pin/42", { pin: "482913" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/field-pin/42", { pin: "482913", confirm_password: "admin-own-password" }));
     expect(success).toHaveBeenCalledWith(expect.stringContaining("EMP-0042"));
   });
 

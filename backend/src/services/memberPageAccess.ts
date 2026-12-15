@@ -7,7 +7,7 @@ import {
   isValidAccessLevel,
   type AccessLevel,
 } from "./pageAccess";
-import { resolvePositionPolicy } from "./positionPolicy";
+import { effectivePolicyRow, resolvePositionPolicy } from "./positionPolicy";
 import type { PositionPolicyRow } from "./positionPolicyRows";
 
 export interface MemberPageAccessInput {
@@ -34,7 +34,7 @@ export function resolveMemberPageAccess(input: MemberPageAccessInput): MemberPag
   if (input.positionId != null) {
     const policy = resolvePositionPolicy(
       { position_name: input.positionName, department_name: input.departmentName },
-      input.positionPolicy,
+      effectivePolicyRow(input.positionId, input.positionPolicy),
     );
     return {
       pageAccess: hasRows ? resolvePositionAccessFromRows(input.roleRows) : policy.pageAccess,

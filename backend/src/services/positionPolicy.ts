@@ -55,7 +55,7 @@ import {
   type PageAccessMeta,
 } from "./pageAccess";
 import { SALES_JD, isSalesCohort } from "./salesJdAccess";
-import type { PositionPolicyRow, RestrictedProfile } from "./positionPolicyRows";
+import type { PositionDuty, PositionPolicyRow, RestrictedProfile } from "./positionPolicyRows";
 
 interface PolicyRow {
   page_key: string;
@@ -716,4 +716,65 @@ export function userCanWriteScmConfig(u: ScmConfigWriteCaller | null | undefined
     },
     u.position_policy ?? null,
   ).flags.canWriteConfig;
+}
+
+const PROFILE_BY_NAME: ReadonlyMap<string, RestrictedProfile> = new Map(
+  ([
+    ["Driver", "driver_helper"],
+    ["Helper", "driver_helper"],
+    ["Outsource Transporter", "driver_helper"],
+    ["Storekeeper", "storekeeper"],
+    ["Storekeeper Supervisor", "storekeeper_supervisor"],
+    ["Warehouse Crew KL", "storekeeper"],
+    ["Calendar Viewer", "calendar_viewer"],
+  ] as const).map(([n, p]) => [normalisePosition(n), p]),
+);
+
+const DUTY_BY_NAME: ReadonlyMap<string, PositionDuty> = new Map(
+  ([
+    ["Finance Manager", "finance"],
+    ["Procurement/Purchasing", "purchasing"],
+    ["Purchasing", "purchasing"],
+    ["Logistic", "logistic"],
+    ["Logistics", "logistic"],
+    ["Driver", "driver"],
+    ["Helper", "helper"],
+    ["Storekeeper", "warehouse"],
+  ] as const).map(([n, d]) => [normalisePosition(n), d]),
+);
+
+/**
+ * The `position_policy` row a Title gets when it has none (security audit
+ * re-review N1, 2026-12-15): what the name rule resolves for it today, so writing
+ * the row changes nobody's access. `departmentNames` are the Title's own
+ * department and its holders' departments; any "sales" among them puts the Title
+ * in the sales cohort (the narrower answer when holders disagree). Mirrored in
+ * SQL by migrations-pg/20261215T2100_position_policy_every_title.sql.
+ */
+export function defaultPolicyRow(positionId: number, positionName: string | null, departmentNames: ReadonlyArray<string | null>): PositionPolicyRow {
+  const name = normalisePosition(positionName ?? "");
+  const base = { position_id: positionId, profile: null, can_move_money: false, can_write_config: false, is_fleet: false };
+  if (name && GOD_POSITIONS.has(name)) {
+    return { ...base, cohort: "god", can_move_money: true, can_write_config: true, duty: "management" };
+  }
+  const duty: PositionDuty = DUTY_BY_NAME.get(name) ?? (name.startsWith("warehouse crew") ? "warehouse" : "other");
+  const profile = PROFILE_BY_NAME.get(name) ?? (name.startsWith("warehouse crew") ? "storekeeper" : undefined);
+  if (profile) return { ...base, cohort: "restricted", profile, is_fleet: FLEET_POSITIONS.has(name), duty };
+  const sales = departmentNames.some((d) => isSalesCohort({ position_name: positionName, department_name: d }))
+    || isSalesCohort({ position_name: positionName, department_name: null });
+  if (sales) {
+    return { ...base, cohort: "sales", profile: SALES_DIRECTOR_NAME.test((positionName ?? "").trim()) ? "director" : "rep", duty: "other" };
+  }
+  return { ...base, cohort: "full", can_move_money: canMoveMoney(positionName), can_write_config: positionCanWriteConfig(positionName), duty };
+}
+
+/** The row a Title with no usable `position_policy` row runs on: restricted, calendar view only. Fails closed (re-review N1). */
+export function failClosedPolicyRow(positionId: number): PositionPolicyRow {
+  return { position_id: positionId, cohort: "restricted", profile: "calendar_viewer", can_move_money: false, can_write_config: false, is_fleet: false, duty: "other" };
+}
+
+/** The row a session runs on: the stored row when it resolves, else the fail-closed row; null for a member with no Title. */
+export function effectivePolicyRow(positionId: number | null, row: PositionPolicyRow | null): PositionPolicyRow | null {
+  if (positionId == null) return null;
+  return row && policyFromRow(row) ? row : failClosedPolicyRow(positionId);
 }

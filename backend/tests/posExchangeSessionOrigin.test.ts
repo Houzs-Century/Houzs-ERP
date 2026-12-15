@@ -68,14 +68,14 @@ async function publishedOrigin(token: string): Promise<string | undefined> {
   let seen: string | undefined;
   let sawHandler = false;
   const app = new Hono<{ Bindings: Env }>();
-  app.use("/probe", auth);
-  app.get("/probe", (c) => {
+  app.use("/api/scm/probe", auth);
+  app.get("/api/scm/probe", (c) => {
     sawHandler = true;
     seen = c.get("sessionOrigin");
     return c.json({ ok: true });
   });
   const res = await app.request(
-    "/probe",
+    "/api/scm/probe",
     { headers: { Authorization: `Bearer ${token}` } },
     env as never,
   );
@@ -128,37 +128,27 @@ afterEach(async () => {
 });
 
 describe("POST /api/pos/exchange-web-session — the ERP door mints an ERP session", () => {
-  test("the exchanged session row carries NO origin", async () => {
+  /* Security audit ERP-01 (2026-12-15): a PIN-door session is POS-scoped and is
+     never exchanged for an ERP session. Only an email + password session may
+     open the ERP through this door; what it mints still carries no origin. */
+  test("a PIN-door session is refused and nothing is minted", async () => {
     const posToken = await mint(SESSION_ORIGIN_POS);
     expect(await originOf(posToken)).toBe(SESSION_ORIGIN_POS);
+    const before = await env.DB.prepare(`SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?`).bind(userId).first<{ n: number }>();
 
     const { status, token: webToken } = await exchange(posToken);
-    expect(status).toBe(200);
-    expect(webToken).not.toBe("");
-    expect(webToken).not.toBe(posToken);
+    expect(status).toBe(403);
+    expect(webToken).toBe("");
 
-    expect(await originOf(webToken)).toBeNull();
+    const after = await env.DB.prepare(`SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?`).bind(userId).first<{ n: number }>();
+    expect(Number(after!.n)).toBe(Number(before!.n));
   });
 
-  test("the exchanged token reads as NOT-POS on the one channel the gate consults", async () => {
-    const posToken = await mint(SESSION_ORIGIN_POS);
-    const { token: webToken } = await exchange(posToken);
-
-    const published = await publishedOrigin(webToken);
-    expect(published).toBeUndefined();
-    /* This IS the body of isPosTabletCaller, evaluated against a real session
-       minted by the real endpoint and republished by the real middleware. False
-       here means every so_total_below_original / pricing_drift refusal is off
-       and trustOperatorSelling is on, for this session, on every SO route. */
-    expect(published === SESSION_ORIGIN_POS).toBe(false);
-  });
-
-  test("the exchange does not touch the session it was exchanged FROM", async () => {
+  test("the refused exchange does not touch the session it was asked FROM", async () => {
     const posToken = await mint(SESSION_ORIGIN_POS);
     await exchange(posToken);
 
     expect(await originOf(posToken)).toBe(SESSION_ORIGIN_POS);
-    expect(await publishedOrigin(posToken)).toBe(SESSION_ORIGIN_POS);
   });
 
   test("an origin-less office session exchanges to an origin-less session (unchanged)", async () => {
@@ -192,7 +182,7 @@ describe("the REAL POS surface is unchanged", () => {
     expect(await originOf(posToken)).toBe(SESSION_ORIGIN_POS);
   });
 
-  test("a PIN-door session still publishes sessionOrigin='pos' to every route", async () => {
+  test("a PIN-door session still publishes sessionOrigin='pos' on the POS surface", async () => {
     const posToken = await mint(SESSION_ORIGIN_POS);
     const published = await publishedOrigin(posToken);
     expect(published).toBe(SESSION_ORIGIN_POS);
@@ -200,7 +190,7 @@ describe("the REAL POS surface is unchanged", () => {
     expect(published === SESSION_ORIGIN_POS).toBe(true);
   });
 
-  test("/pin-login is still the only writer of SESSION_ORIGIN_POS", async () => {
+  test("/pin-login is still the only writer of SESSION_ORIGIN_POS in the POS router", async () => {
     /* If a second door ever stamps 'pos', the two tests above stop describing
        the whole POS surface. Source-level because there is no runtime way to
        enumerate callers. */
@@ -210,7 +200,7 @@ describe("the REAL POS surface is unchanged", () => {
       .map((line, i) => ({ line: line.trim(), no: i + 1 }))
       .filter((l) => /createSession\(/.test(l.line) && /SESSION_ORIGIN_POS/.test(l.line));
     expect(stampers.map((s) => s.line)).toEqual([
-      "const token = await createSession(c.env, Number(row!.user_id), SESSION_ORIGIN_POS);",
+      "const token = await createSession(c.env, userId, SESSION_ORIGIN_POS);",
     ]);
   });
 });

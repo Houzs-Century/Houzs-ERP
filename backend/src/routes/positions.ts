@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
 import { PAGES, fullAccessMap, type AccessLevel } from "../services/pageAccess";
-import { positionGrantsWildcard, resolvePositionPolicy } from "../services/positionPolicy";
+import { writePolicyRow } from "../services/positionPolicyDefaults";
+import { defaultPolicyRow, effectivePolicyRow, positionGrantsWildcard, resolvePositionPolicy } from "../services/positionPolicy";
 import { loadPositionPolicyRow } from "../services/positionPolicyRows";
 import { requirePermission, requirePermissionOrSalesDirector } from "../middleware/auth";
 import { isSalesDirectorUser } from "../services/pmsAccess";
@@ -10,9 +11,23 @@ import { audit } from "../services/audit";
 import { getDb } from "../db/client";
 import { positions, users, departments } from "../db/schema";
 import { and, asc, eq, sql } from "drizzle-orm";
+import { loadTitleState, reachOf, reachRefusal, titleEditRefusal, titleGrantFrom } from "./lib/grant-reach";
 
 
 const app = new Hono<{ Bindings: Env }>();
+
+const GOD_TITLE_REFUSAL = { error: "Only a full administrator can create or rename a Title that carries full access.", code: "grant_exceeds_yours" };
+
+/** Security audit ERP-03: a Title name alone can confer `*` (positionGrantsWildcard's name
+ *  fallback), so only a `*` holder may create one with such a name or rename one. */
+export function godTitleRefused(
+  granted: ReadonlyArray<string> | ReadonlySet<string>,
+  names: ReadonlyArray<string | null>,
+  cohort: string | null,
+): boolean {
+  if (hasPermission(granted, "*")) return false;
+  return cohort === "god" || names.some((n) => n != null && positionGrantsWildcard(n, null));
+}
 
 const slugify = (s: string): string =>
   s
@@ -87,6 +102,12 @@ app.post("/", requirePermission("users.manage"), async (c) => {
   const name = body.name.trim();
   const slug = (body.slug?.trim() || slugify(name)) || null;
   if (!slug) return c.json({ error: "could not derive a slug from name" }, 400);
+  const me = c.get("user");
+  if (godTitleRefused(me.permissions_set ?? me.permissions, [name], null)) return c.json(GOD_TITLE_REFUSAL, 403);
+  const deptName = await departmentName(c.env, body.department_id ?? null);
+  const policy = defaultPolicyRow(0, name, [deptName]);
+  const reach = reachRefusal(reachOf(c), titleGrantFrom({ name, departmentName: deptName, row: policy, capabilities: [] }));
+  if (reach) return c.json(reach.body, reach.status);
 
   const db = getDb(c.env);
   const exists = await db
@@ -109,6 +130,7 @@ app.post("/", requirePermission("users.manage"), async (c) => {
       active: 1,
     })
     .returning({ id: positions.id });
+  if (inserted[0]?.id != null) await writePolicyRow(c.env, { ...policy, position_id: inserted[0].id }, me.id);
 
   await audit(c, {
     action: "position.create",
@@ -121,13 +143,30 @@ app.post("/", requirePermission("users.manage"), async (c) => {
   return c.json({ id: inserted[0]?.id, slug, name });
 });
 
+async function departmentName(env: Env, departmentId: number | null): Promise<string | null> {
+  if (departmentId == null) return null;
+  const d = await env.DB.prepare(`SELECT name FROM departments WHERE id = ?`).bind(departmentId).first<{ name: string | null }>();
+  return d?.name ?? null;
+}
+
 app.patch("/:id", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
+  let patch: { name?: string; department_id?: number | null };
+  try { patch = await c.req.raw.clone().json(); } catch { return c.json({ error: "Invalid JSON body." }, 400); }
+  const before = await loadTitleState(c.env, id);
+  if (!before) return c.json({ error: "Position not found" }, 404);
+  const after = {
+    ...before,
+    name: typeof patch.name === "string" ? patch.name.trim() : before.name,
+    departmentName: patch.department_id !== undefined ? await departmentName(c.env, patch.department_id) : before.departmentName,
+  };
+  const reach = titleEditRefusal(reachOf(c), id, before, after);
+  if (reach) return c.json(reach.body, reach.status);
 
   const db = getDb(c.env);
   const row = await db
-    .select({ id: positions.id })
+    .select({ id: positions.id, name: positions.name })
     .from(positions)
     .where(eq(positions.id, id))
     .limit(1);
@@ -142,6 +181,13 @@ app.patch("/:id", requirePermission("users.manage"), async (c) => {
   }>();
 
   const set: Record<string, unknown> = {};
+  if (body.name !== undefined && body.name.trim() !== row[0].name) {
+    const me = c.get("user");
+    const policy = await loadPositionPolicyRow(c.env, id);
+    if (godTitleRefused(me.permissions_set ?? me.permissions, [row[0].name, body.name.trim()], policy?.cohort ?? null)) {
+      return c.json(GOD_TITLE_REFUSAL, 403);
+    }
+  }
   if (body.name !== undefined) set.name = body.name.trim();
   if (body.department_id !== undefined) set.department_id = body.department_id;
   if (body.level !== undefined) set.level = body.level;
@@ -208,7 +254,7 @@ app.get("/:id/page-access", requirePermission("users.read"), async (c) => {
     .first<{ name: string; department_name: string | null }>();
   if (!pos) return c.json({ error: "Position not found" }, 404);
 
-  const policyRow = await loadPositionPolicyRow(c.env, id);
+  const policyRow = effectivePolicyRow(id, await loadPositionPolicyRow(c.env, id));
   const resolved = positionGrantsWildcard(pos.name, policyRow)
     ? fullAccessMap()
     : resolvePositionPolicy(

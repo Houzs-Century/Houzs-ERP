@@ -129,6 +129,28 @@ export function fieldSessionRefusal(
   return null;
 }
 
+export const POS_SESSION_API_PREFIXES = ["/api/scm", "/api/pos", "/api/it-support"] as const;
+const POS_SESSION_BLOCKED = ["/api/pos/exchange-web-session", "/api/pos/admin-"];
+
+/**
+ * A POS PIN session (origin 'pos', routes/pos.ts /pin-login) reaches only what
+ * the POS tablet calls — the SCM sub-app, its own /api/pos routes and IT
+ * support — never the rest of the ERP, the admin PIN routes or the SSO
+ * exchange (security audit ERP-01, 2026-12-15). Every other session returns null.
+ */
+export function posSessionRefusal(
+  user: Pick<AuthUser, "session_origin">,
+  path: string,
+): { status: 403; body: { error: string; code: string } } | null {
+  if (user.session_origin !== "pos") return null;
+  const inScope = POS_SESSION_API_PREFIXES.some((p) => path === p || path.startsWith(p + "/"));
+  if (inScope && !POS_SESSION_BLOCKED.some((p) => path.startsWith(p))) return null;
+  return {
+    status: 403,
+    body: { error: "A POS PIN sign-in only opens the POS. Sign in with your email and password for the rest of Houzs ERP.", code: "pos_session_scope" },
+  };
+}
+
 export const PASSWORD_CHANGE_REQUIRED_MESSAGE =
   "Please choose a new password before continuing.";
 
@@ -201,7 +223,7 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
 
   const passUser = await tryPassAuth(c.env, c.req.header("X-Session-Pass") || "", token, Date.now());
   if (passUser) {
-    const refused = fieldSessionRefusal(passUser, path) ?? passwordChangeSessionRefusal(passUser);
+    const refused = fieldSessionRefusal(passUser, path) ?? posSessionRefusal(passUser, path) ?? passwordChangeSessionRefusal(passUser);
     if (refused) return c.json(refused.body, refused.status);
     c.set("authPath", "pass");
     c.set("user", passUser);
@@ -215,7 +237,7 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   if (!user) {
     return c.json({ error: "Your session has expired. Please sign in again." }, 401);
   }
-  const refused = fieldSessionRefusal(user, path) ?? passwordChangeSessionRefusal(user);
+  const refused = fieldSessionRefusal(user, path) ?? posSessionRefusal(user, path) ?? passwordChangeSessionRefusal(user);
   if (refused) return c.json(refused.body, refused.status);
   /* RE-ISSUE THE PASS HERE, because reaching this line means the caller has no
      usable one — and until now the only way to get one was to LOG IN AGAIN.

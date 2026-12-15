@@ -7,6 +7,7 @@ import { Button } from "../../components/Button";
 import { cn } from "../../lib/utils";
 import { fmtDate } from "../../../../shared/src/vendor/shared/format";
 import { Eyebrow } from "./teamShared";
+import { withStepUp } from "../../lib/stepUp";
 
 
 export type PinStatus = {
@@ -73,7 +74,8 @@ export function PosPinCard({
     if (pin.length !== PIN_LEN || busy) return;
     setBusy(true);
     try {
-      await api.post(`/api/pos/admin-set-pin/${userId}`, { pin });
+      const done = await withStepUp(dialog.prompt, (proof) => api.post(`/api/pos/admin-set-pin/${userId}`, { pin, ...proof }));
+      if (done === null) return;
       toast.success("POS PIN set for " + memberName);
       setPin("");
       setEntering(false);
@@ -100,6 +102,20 @@ export function PosPinCard({
       await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not remove the PIN");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unlock() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const done = await withStepUp(dialog.prompt, (proof) => api.post(`/api/pos/admin-unlock-pin/${userId}`, { ...proof }));
+      if (done === null) return;
+      toast.success("Sign-in locks lifted for " + memberName);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not unlock PIN sign-in");
     } finally {
       setBusy(false);
     }
@@ -206,6 +222,11 @@ export function PosPinCard({
                     {status?.hasPin && (
                       <Button variant="ghost" disabled={busy} onClick={() => void clear()}>
                         Remove PIN
+                      </Button>
+                    )}
+                    {status?.hasPin && (
+                      <Button variant="ghost" disabled={busy} onClick={() => void unlock()}>
+                        Unlock PIN sign-in
                       </Button>
                     )}
                   </>

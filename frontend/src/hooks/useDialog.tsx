@@ -40,7 +40,7 @@ export interface PromptOptions extends ConfirmOptions {
   defaultValue?: string;
   required?: boolean;
   multiline?: boolean;
-  inputType?: "text" | "email" | "number";
+  inputType?: "text" | "email" | "number" | "password";
 }
 
 interface DialogContextValue {

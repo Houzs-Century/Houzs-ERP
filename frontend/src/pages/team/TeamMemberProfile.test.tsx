@@ -147,26 +147,11 @@ describe("TeamMemberProfile — Role", () => {
 });
 
 describe("TeamMemberProfile — Account access", () => {
-  const pwField = () =>
-    screen.getByPlaceholderText("New password (min 12 characters)") as HTMLInputElement;
-
-  test("an admin sets a new password, which PATCHes the password alone", async () => {
+  test("an admin cannot type a new password for a member (security audit ERP-02)", () => {
     mount();
-    fireEvent.change(pwField(), { target: { value: "brand-new-pass-123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Set password" }));
-    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
-    expect(patch).toHaveBeenCalledWith("/api/users/151", { password: "brand-new-pass-123" });
-    expect(success).toHaveBeenCalledWith("New password set");
-  });
-
-  test("the Set password button stays disabled until the password is long enough", () => {
-    mount();
-    const btn = screen.getByRole("button", { name: "Set password" }) as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
-    fireEvent.change(pwField(), { target: { value: "short" } });
-    expect(btn.disabled).toBe(true);
-    fireEvent.change(pwField(), { target: { value: "twelve-chars-long" } });
-    expect(btn.disabled).toBe(false);
+    expect(screen.queryByPlaceholderText("New password (min 12 characters)")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Set password" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send reset link" })).toBeTruthy();
   });
 
   test("Send reset link posts to the reset endpoint and never surfaces the link", async () => {

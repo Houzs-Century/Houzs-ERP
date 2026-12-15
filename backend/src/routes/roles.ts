@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Env } from "../types";
 import { PERMISSIONS, isValidPermission, parsePermissions, droppedPermissions } from "../services/permissions";
 import {
@@ -14,6 +14,7 @@ import { bustUserSessions } from "../services/sessionCache";
 import { getDb } from "../db/client";
 import { roles, users, role_page_access } from "../db/schema";
 import { eq, sql } from "drizzle-orm";
+import { loadRoleGrant, ownGrantRefusal, reachOf, reachRefusal, roleGrantFrom, type Grant } from "./lib/grant-reach";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -63,6 +64,8 @@ app.post("/", requirePermission("roles.manage"), async (c) => {
 
   const perms = (body.permissions || []).filter(isValidPermission);
   const name = body.name.trim();
+  const refused = reachRefusal(reachOf(c), roleGrantFrom(name, perms, []));
+  if (refused) return c.json(refused.body, refused.status);
 
   const db = getDb(c.env);
   const exists = await db
@@ -104,13 +107,29 @@ app.post("/", requirePermission("roles.manage"), async (c) => {
   });
 });
 
+async function roleEditRefusal(c: Context<{ Bindings: Env }>, id: number, after: (before: Grant) => Grant): Promise<Response | null> {
+  const before = await loadRoleGrant(c.env, id);
+  if (!before) return c.json({ error: "Role not found" }, 404);
+  const actor = reachOf(c);
+  const refused = ownGrantRefusal(actor, { roleId: id }) ?? reachRefusal(actor, before) ?? reachRefusal(actor, after(before));
+  return refused ? c.json(refused.body, refused.status) : null;
+}
+
 app.patch("/:id", requirePermission("roles.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
+  let patch: { name?: string; permissions?: string[] };
+  try { patch = await c.req.raw.clone().json(); } catch { return c.json({ error: "Invalid JSON body." }, 400); }
+  const gate = await roleEditRefusal(c, id, (before) => ({
+    ...before,
+    owner: patch.name !== undefined ? patch.name.trim() === "Owner" : before.owner,
+    perms: Array.isArray(patch.permissions) ? patch.permissions.filter(isValidPermission) : before.perms,
+  }));
+  if (gate) return gate;
 
   const db = getDb(c.env);
   const row = await db
-    .select({ id: roles.id, is_system: roles.is_system })
+    .select({ id: roles.id, is_system: roles.is_system, permissions: roles.permissions })
     .from(roles)
     .where(eq(roles.id, id))
     .limit(1);
@@ -234,20 +253,6 @@ app.patch("/:id/page-access", requirePermission("roles.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
 
-  const db = getDb(c.env);
-  const row = await db
-    .select({ id: roles.id, is_system: roles.is_system, permissions: roles.permissions })
-    .from(roles)
-    .where(eq(roles.id, id))
-    .limit(1);
-  if (row.length === 0) return c.json({ error: "Role not found" }, 404);
-  if (row[0].is_system || parsePermissions(row[0].permissions).includes("*")) {
-    return c.json(
-      { error: "System roles see every page and cannot have their page access changed" },
-      400,
-    );
-  }
-
   const body = await c.req.json<{ entries?: Array<{ pageKey?: string; level?: string }> }>();
   const entries = body.entries;
   if (!Array.isArray(entries) || entries.length === 0) {
@@ -268,6 +273,25 @@ app.patch("/:id/page-access", requirePermission("roles.manage"), async (c) => {
       return c.json({ error: `Invalid level for ${pageKey}: ${String(level)}` }, 400);
     }
     wanted.set(pageKey, level);
+  }
+  const gate = await roleEditRefusal(c, id, (before) => ({
+    ...before,
+    pageAccess: roleGrantFrom(null, [], [...wanted].map(([page_key, lvl]) => ({ page_key, level: lvl }))).pageAccess,
+  }));
+  if (gate) return gate;
+
+  const db = getDb(c.env);
+  const row = await db
+    .select({ id: roles.id, is_system: roles.is_system, permissions: roles.permissions })
+    .from(roles)
+    .where(eq(roles.id, id))
+    .limit(1);
+  if (row.length === 0) return c.json({ error: "Role not found" }, 404);
+  if (row[0].is_system || parsePermissions(row[0].permissions).includes("*")) {
+    return c.json(
+      { error: "System roles see every page and cannot have their page access changed" },
+      400,
+    );
   }
 
   const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");

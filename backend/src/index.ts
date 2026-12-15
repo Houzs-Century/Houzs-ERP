@@ -192,6 +192,7 @@ import { runSOSnapshot, runPOSnapshot } from "./services/acSnapshot";
 import { isAutoCountSyncDisabled } from "./services/autocount";
 import { jobTracker, purgeOldJobRuns } from "./services/jobRuns";
 import { pruneFailedLogins } from "./services/failedLogins";
+import { pruneAttemptGuard } from "./services/attemptGuard";
 import { bustProjectOverviewOnWrite } from "./routes/lib/project-overview-bust";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -1019,6 +1020,10 @@ export default {
             if (n) console.log(`[cron failed-logins-retention] purged ${n} row(s)`);
           })
           .catch((e) => console.error("[cron failed-logins-retention]", e)),
+      );
+      ctx.waitUntil(
+        track("attempt-guard-retention", () => pruneAttemptGuard(env.DB))
+          .catch((e) => console.error("[cron attempt-guard-retention]", e)),
       );
       if (new Date(event.scheduledTime).getUTCDay() === 0) {
         ctx.waitUntil(

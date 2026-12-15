@@ -1,6 +1,12 @@
 import type { Context } from "hono";
 import type { Env } from "../../types";
 import { activeCompanySql } from "../../scm/lib/companyScope";
+import type { AuthUser } from "../../services/auth";
+import { getPmsAccess } from "../../services/pmsAccess";
+import { isCrewScopedUser } from "../../services/projectGates";
+import { getUserPhasesOnProject } from "../../services/projects";
+import { hasPermission } from "../../services/permissions";
+import { meetsLevel, type AccessLevel } from "../../services/pageAccess";
 
 
 const CHILD_COMPANY_SHAPE = {
@@ -92,5 +98,64 @@ export async function refuseForeignAttachmentKey(
   if (k.kind === "foreign") return c.json({ error: "Not found" }, 404);
   if (k.kind === "project") return refuseForeignProject(c, k.projectId);
   if (k.kind === "checklist") return refuseForeignChild(c, "project_checklist", k.itemId);
+  return null;
+}
+
+/** A phase-photo object of this event and phase, as PUT /:id/phase-photos/upload names it. */
+export function isPhasePhotoKey(key: string, projectId: number, phase: string): boolean {
+  return !key.includes("..") && key.startsWith(`project-phase-photos/${projectId}/${phase}/`);
+}
+
+type FileGateUser = AuthUser | null | undefined;
+
+/**
+ * Security audit ERP-06 (2026-12-15): GET /api/projects/attachments/:key serves
+ * project files only (an allow-list, not the old deny-list), each checked
+ * against its record: the project's company, the Projects page or a crew seat
+ * on the event, crew scoping for crew-only staff,
+ * and the finance / payment section rules of the project detail page.
+ */
+export async function refuseProjectFileKey(
+  c: { env: Env; get(key: string): unknown; json: Context["json"] },
+  key: string,
+): Promise<Response | null> {
+  const notFound = () => c.json({ error: "Not found" }, 404);
+  const k = classifyAttachmentKey(key);
+  let projectId: number;
+  if (k.kind === "project") {
+    projectId = k.projectId;
+  } else if (k.kind === "checklist") {
+    const foreign = await refuseForeignChild(c, "project_checklist", k.itemId);
+    if (foreign) return foreign;
+    // company-scope: refuseForeignChild above already proved this row is in the caller's companies
+    const item = await c.env.DB.prepare(`SELECT project_id FROM project_checklist WHERE id = ?`)
+      .bind(k.itemId)
+      .first<{ project_id: number }>();
+    if (!item) return notFound();
+    projectId = Number(item.project_id);
+  } else {
+    return notFound();
+  }
+  const foreign = await refuseForeignProject(c, projectId);
+  if (foreign) return foreign;
+  const user = c.get("user") as FileGateUser;
+  if (!user) return notFound();
+  const pageOk = hasPermission(user.permissions_set ?? user.permissions ?? [], "*")
+    || meetsLevel((user.page_access?.["projects.list"] ?? "none") as AccessLevel, "partial");
+  if (!pageOk || isCrewScopedUser(user)) {
+    const phases = await getUserPhasesOnProject(c.env, projectId, user.id, user.name);
+    if (phases.length === 0) return notFound();
+  }
+  const finance = /^projects\/\d+\/ledger-/.test(key);
+  const payment = /^projects\/\d+\/payment-/.test(key);
+  if ((finance || payment) && user?.position_id != null) {
+    // company-scope: refuseForeignProject above already proved this project is in the caller's companies
+    const project = await c.env.DB.prepare(`SELECT pic_id, created_by FROM projects WHERE id = ?`)
+      .bind(projectId)
+      .first<{ pic_id: number | null; created_by: number | null }>();
+    if (!project) return notFound();
+    const pms = getPmsAccess(user, project);
+    if ((finance && !pms.canFinancial) || (payment && !pms.canPayment)) return notFound();
+  }
   return null;
 }

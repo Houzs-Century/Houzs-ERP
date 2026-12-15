@@ -5,7 +5,8 @@ import { describe, expect, test } from "vitest";
  * Pins the loop end to end: a stored row decides the hydrated session (page
  * access, wildcard, scm_l2_configured), an edit reaches a LIVE session without
  * re-login (the row rides the authz fingerprint), the API validates and
- * audits, and a Title with no row keeps the name rule. */
+ * audits, and a Title with no row fails closed (security audit re-review N1,
+ * 2026-12-15: every Title carries a row; one without runs restricted). */
 
 async function seedPositionedUser(opts: {
   email: string;
@@ -72,7 +73,7 @@ async function api(
 }
 
 describe("position_policy — a Title's row decides the session", () => {
-  test("no row: the name rule (an unclassified Title is full); a restricted row narrows a LIVE session", async () => {
+  test("no row: fails closed (calendar view only, never full); a stored row decides a LIVE session", async () => {
     const member = await seedPositionedUser({
       email: "ppol-member@test.local",
       permissions: ["users.read"],
@@ -82,8 +83,10 @@ describe("position_policy — a Title's row decides the session", () => {
 
     const before = await api("GET", "/api/auth/me", member.bearer);
     expect(before.status).toBe(200);
-    expect(before.json.user.page_access["scm.warehouse.transfers"]).toBe("full");
-    expect(before.json.user.scm_l2_configured).toBe(false);
+    expect(before.json.user.page_access["scm.warehouse.transfers"]).toBe("none");
+    expect(before.json.user.page_access["projects.list"]).toBe("none");
+    expect(before.json.user.page_access["projects.calendar"]).toBe("view");
+    expect(Object.values(before.json.user.page_access).filter((v) => v === "full")).toHaveLength(0);
 
     await env.DB.prepare(
       `INSERT INTO position_policy (position_id, cohort, profile, can_move_money, can_write_config, is_fleet)
@@ -125,9 +128,15 @@ describe("position_policy — a Title's row decides the session", () => {
   test("PUT validates, upserts, audits; GET reports source row|name; DELETE returns to the name rule", async () => {
     const admin = await seedPositionedUser({
       email: "ppol-admin@test.local",
-      permissions: ["users.read", "users.manage", "roles.manage"],
+      permissions: ["*"],
       positionName: "Test Policy Admin",
       positionSlug: "test_policy_admin",
+    });
+    const hr = await seedPositionedUser({
+      email: "ppol-hr@test.local",
+      permissions: ["users.read", "users.manage", "roles.manage"],
+      positionName: "Test Policy HR",
+      positionSlug: "test_policy_hr",
     });
     const target = await seedPositionedUser({
       email: "ppol-target@test.local",
@@ -148,7 +157,7 @@ describe("position_policy — a Title's row decides the session", () => {
     const entryBefore = listBefore.json.positions.find((p: any) => p.id === target.positionId);
     expect(entryBefore.source).toBe("name");
     expect(entryBefore.row).toBeNull();
-    expect(entryBefore.effective.cohort).toBe("full");
+    expect(entryBefore.effective.cohort).toBe("restricted");
 
     // Reads do not write.
     const forbidden = await api("PUT", `/api/position-policy/${target.positionId}`, reader.bearer, {
@@ -160,6 +169,13 @@ describe("position_policy — a Title's row decides the session", () => {
       cohort: "restricted", profile: null, can_move_money: false, can_write_config: false, is_fleet: true,
     });
     expect(bad.status).toBe(400);
+
+    // Security audit review M3: a sales director profile or a logistic duty is beyond a plain full-cohort HR Title.
+    const beyond = await api("PUT", `/api/position-policy/${target.positionId}`, hr.bearer, {
+      cohort: "sales", profile: "director", can_move_money: false, can_write_config: false, is_fleet: false, duty: "logistic",
+    });
+    expect(beyond.status).toBe(403);
+    expect(beyond.json.code).toBe("grant_exceeds_yours");
 
     const ok = await api("PUT", `/api/position-policy/${target.positionId}`, admin.bearer, {
       cohort: "sales", profile: "director", can_move_money: false, can_write_config: false, is_fleet: false, duty: "logistic",
@@ -190,6 +206,7 @@ describe("position_policy — a Title's row decides the session", () => {
     const reset = await api("DELETE", `/api/position-policy/${target.positionId}`, admin.bearer);
     expect(reset.status).toBe(200);
     expect(reset.json.source).toBe("name");
+    expect(reset.json.row.cohort).toBe("full");
     const targetAfterReset = await api("GET", "/api/auth/me", target.bearer);
     expect(targetAfterReset.json.user.page_access["scm.sales.returns"]).toBe("full");
 
@@ -213,10 +230,10 @@ describe("position_policy — a Title's row decides the session", () => {
       positionSlug: "night_stock_clerk",
     });
 
-    // No row: an unclassified name is full.
+    // No row: fails closed.
     const byName = await api("GET", `/api/positions/${target.positionId}/page-access`, reader.bearer);
     expect(byName.status).toBe(200);
-    expect(byName.json.page_access["scm.warehouse.transfers"].level).toBe("full");
+    expect(byName.json.page_access["scm.warehouse.transfers"].level).toBe("none");
     expect(byName.json.page_access["scm.warehouse.transfers"].explicit).toBe(false);
 
     await env.DB.prepare(

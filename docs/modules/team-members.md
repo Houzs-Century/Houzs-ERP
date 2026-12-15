@@ -33,6 +33,30 @@ Sales-Director carve-out for their own department.
   it from `canChangeProjectCreators` (the phone form drops the field otherwise).
 - `roles.manage` — `PUT /api/position-capabilities` (the Actions matrix) and
   `PUT /api/position-policy` (the Titles tab), a separate key from `users.manage`.
+- **Grant ceiling** (security audit ERP-02/03/04, 2026-12-15,
+  `routes/lib/grant-reach.ts`): nobody hands out more than they hold. One
+  comparison covers a Role's keys and page levels and a Title's `*`, page levels,
+  Actions-matrix capabilities and policy (cohort, profile, duty, money, config,
+  fleet), a Role's PIC scope and the project-creation flag. On invite and
+  `PATCH /:id` it compares the member as they will stand after the write (Role +
+  Title + their own department, built like login: `memberGrant`), so a department
+  change is privileged too. It also runs on `/api/roles` (incl. page access),
+  `/api/positions`, `/api/position-policy`, `/api/position-capabilities` and a
+  department rename or delete (`departmentEditRefusal`): 403
+  `grant_exceeds_yours`. A non-`*` caller cannot edit the Role or Title they hold
+  (`own_grant`). Only the Owner changes the Owner (`owner_only`); only a `*`
+  holder changes a `*` holder. Every write on another member (edit, status,
+  delete, companies, brands, reset link, 2FA reset, impersonate, PIN) is refused
+  403 outside the caller's companies. Email change, 2FA reset, impersonation and
+  admin PIN set also need the caller to cover all of the target's keys.
+- **Step-up** (ERP-02): changing another member's email (`PATCH /:id`) or POS PIN
+  (`POST /api/pos/admin-set-pin/:userId`) needs the caller's own
+  `confirm_password`, plus `confirm_code` when the caller has 2FA (both asked for
+  before either is checked): 428 `step_up_required`, 422 `step_up_failed`
+  (audited `auth.step_up.failed`). Failures are counted in `scm.attempt_guard`
+  (5 per 15 min, then a doubling lock); a guard error refuses (503). Desktop and
+  phone ask through `frontend/src/lib/stepUp.ts`. An admin can no longer type a
+  password for someone else (`PATCH /:id` or a re-invite → 400 `use_reset_link`).
 - **Invite carries a Role** (`POST /api/users/invite` `role_id`, required): the
   desktop modal's Role select (default `defaultRoleId` = the baseline role, the
   0-key placeholder) and the phone form's Role field both post it. Accepting
@@ -52,9 +76,10 @@ Sales-Director carve-out for their own department.
   columns (`position_id` vs `role_id`); a role created in Roles &
   Permissions never appears under the Title picker. What a Title opens is its
   `position_policy` row (Roles & Permissions › **Titles**: cohort god / full /
-  restricted / sales, profile, money / config / fleet); a new Title has no row
-  and follows its name (an unknown name is full) until it is set there.
-  Renaming a Title no longer changes anyone's access once its row exists.
+  restricted / sales, profile, money / config / fleet). A new Title gets its row
+  when it is created (what its name and department give; set it there after);
+  a Title with no row runs restricted. Renaming a Title or its department never
+  changes anyone's access.
 
 ## Crew PIN sign-in (staff code + PIN)
 
@@ -69,7 +94,9 @@ For drivers and helpers with no usable email (issue #5459 R3).
   the `EMP-` prefix and the member types the digits. A staff code not in that
   shape cannot hold a PIN (the card says so).
 - **Admin:** `GET`/`POST`/`DELETE /api/field-pin/:userId`, `users.manage`, plus
-  the account-takeover company rule (`targetWithinActorCompanies`). Desktop
+  the account-takeover company rule (`targetWithinActorCompanies`). Setting a PIN
+  follows the POS PIN rules: no impersonation session, the full takeover rule
+  (`targetControlRefusal`) and the admin's own password (step-up). Desktop
   `pages/team/FieldPinCard.tsx` on the profile Details tab; phone
   `mobile/MobileFieldPin.tsx` inside `MemberAccountActions`; both read
   `lib/fieldPin.ts`. Setting or removing a PIN ends that member's PIN sessions
@@ -169,6 +196,21 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
 - `PATCH /staff/by-user/:userId/showroom` must verify the **target** is in
   the caller's company before writing — there is no `company_id` column on
   `scm.staff` to filter the write on directly.
+- **POS PIN sign-in** (ERP-01): `GET /api/pos/sales-staff` and `POST
+  /api/pos/pin-login` answer only a paired terminal (`X-POS-Device`, see
+  `routes/pos-device.ts`), for that terminal's company only. Each guess first
+  reserves a slot through `scm.reserve_attempt` (`services/attemptGuard.ts`,
+  table `scm.attempt_guard`, NOT the 2990 `scm.pos_pin_attempts`) on staff (5),
+  device (20) and company (100) keys, stopping at the first locked key. Past a
+  cap the key locks; each later lock doubles (staff up to a day, device an hour);
+  the company key pauses a minute and is audited `auth.pos_pin.company_throttled`.
+  A guard error refuses (503). A 2FA member gets a `totp_required` challenge with
+  its own per-user counter. `verify-pin` and `set-pin` (current PIN or step-up)
+  count on the staff key. POS Admin can lift a member's PIN, 2FA and step-up locks
+  (`admin-unlock-pin`: the admin's own password, the full takeover rule, audited);
+  `admin-reset-pin` clears it too. A PIN session (`origin='pos'`) reaches only
+  `/api/scm`, `/api/pos` and `/api/it-support` (`posSessionRefusal`); neither it
+  nor an impersonation session is exchanged for an ERP session.
 - A PIN on a non-sales title must be refused up front by **both** PIN
   writers (`posPinWriteRefusal`) — otherwise it "saves" but the tablet login
   reads it as a permanently wrong PIN. A failed PIN-status read must never
