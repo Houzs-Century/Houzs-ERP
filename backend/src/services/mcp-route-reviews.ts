@@ -70,7 +70,7 @@ function lineOfAmendment(l: Obj): string {
   const type = String(l.change_type ?? "").toUpperCase();
   const was = obj(l.old_snapshot);
   const ref = l.sales_order_item_id ?? l.purchase_order_item_id;
-  const code = l.new_item_code ?? was.itemCode ?? was.item_code ?? was.materialCode ?? was.material_code;
+  const code = l.new_item_code ?? was.itemCode ?? was.item_code;
   const news = Object.entries(l)
     .filter(([k, v]) => k.startsWith("new_") && v !== null && v !== undefined)
     .map(([k, v]) => `${k.slice(4)} ${show(v)}`);
