@@ -1109,6 +1109,62 @@ describe('a DuitNow QR line', () => {
     openTab('No sale');
     expect(screen.getByText(/No Online payment explains this QR money/)).toBeTruthy();
   }));
+
+  /* Owner 2026-12-15: matched on Bank Recon first, the line closes by itself. It is
+     taken back there, with its match — an Undo here would only see it close again. */
+  describe('closed by the bank side', () => {
+    const credit = { booked_on: '2026-11-02' };
+    const LINKED: SettlementRow = {
+      ...QR_ROW, bucket: 'MATCHED', confirmed_at: '2026-11-03T02:00:00Z', candidates: [], suggested: [], clue: null, closed_by_bank: credit,
+      linked: [{ settlement_row_id: 857, payment_source: 'SOPAY', payment_id: 'jenny', doc_no: '2990-SO-2611-041', amount_sen: 324000 }],
+    };
+    const ASIDE: SettlementRow = {
+      ...QR_LONELY, bucket: 'IGNORED', closed_by_bank: credit,
+      clue: "The bank's credit of 2026/11/02 is matched to OR-7 (JE-7), not to an Online sale, so there is nothing to link here.",
+    };
+    const openReport = (rows: SettlementRow[], bank: 'matched' | 'waiting' | null) => {
+      reportRows = rows;
+      openedBatch = { ...openedBatch, qr_bank: bank };
+      setBatchList([{ ...QR_BATCH, to_choose_count: 0, no_record_count: 0, open_count: 0, confirmed_count: 2 }]);
+      render(<MemoryRouter initialEntries={['/?batch=1']}><MerchantRecon /></MemoryRouter>);
+    };
+
+    test('the line says which credit it went with, and Undo is on Bank Recon', () => withQr(() => {
+      openReport([LINKED], 'matched');
+      openTab('Confirmed');
+      const row = screen.getByText(/2990-SO-2611-041/).closest('tr') as HTMLElement;
+      expect(within(row).getByText("done · with the bank's credit of 2026/11/02")).toBeTruthy();
+      expect(within(row).getByText('Undo on Bank Recon')).toBeTruthy();
+      expect(within(row).queryByRole('button', { name: 'Undo' })).toBeNull();
+      expect(screen.getByText(/Done, both sides: the bank.s QR credit is matched/)).toBeTruthy();
+      expect(screen.queryByText(/Match the bank statement/)).toBeNull();
+    }));
+
+    test('a line a person linked keeps its Undo, and the report still asks for the bank side', () => withQr(() => {
+      openReport([{ ...LINKED, closed_by_bank: null }], 'waiting');
+      openTab('Confirmed');
+      const row = screen.getByText(/2990-SO-2611-041/).closest('tr') as HTMLElement;
+      expect(within(row).getByRole('button', { name: 'Undo' })).toBeTruthy();
+      expect(within(row).queryByText('Undo on Bank Recon')).toBeNull();
+      expect(screen.getByText(/Match the bank statement/)).toBeTruthy();
+    }));
+
+    test('one set aside says where its money is, and offers no Put back', () => withQr(() => {
+      openReport([ASIDE], 'matched');
+      openTab('Set aside');
+      const card = screen.getByText(/is matched to OR-7 \(JE-7\)/).closest('section') as HTMLElement;
+      expect(within(card).getByText(/undo that match on Bank Recon and this line opens again/)).toBeTruthy();
+      for (const name of ['Put back', 'Find the sale', 'Link the sale']) expect(within(card).queryByText(name)).toBeNull();
+    }));
+
+    test('one a person set aside can still be put back, and nothing is claimed of the bank', () => withQr(() => {
+      openReport([{ ...ASIDE, closed_by_bank: null }], null);
+      openTab('Set aside');
+      expect(screen.getByRole('button', { name: 'Put back' })).toBeTruthy();
+      expect(screen.queryByText(/Done, both sides/)).toBeNull();
+      expect(screen.queryByText(/Match the bank statement/)).toBeNull();
+    }));
+  });
 });
 
 /* Owner 2026-11-11: 我检查确定后，就直接说这个是之前record，我哪里都不会take-in. */

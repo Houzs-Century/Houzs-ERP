@@ -94,7 +94,7 @@ describe('a merchant report', () => {
     state.report.mockReset().mockResolvedValue({
       batchId: 41, rows: 11, skippedLines: 0, alreadyOnReport: 0, alreadyOnReportDetail: [], statedNetSen: null, adjustmentSen: 0,
       grossSen: 1868000, feeSen: 10446, netSen: 1857554, periodFrom: '2026-10-27', periodTo: '2026-10-27',
-      buckets: { MATCHED: 7, NEEDS_CONFIRM: 3, UNMATCHED: 1 },
+      heldByBank: { closed: 1, left: [] }, buckets: { MATCHED: 7, NEEDS_CONFIRM: 3, UNMATCHED: 1 },
     });
     const onClose = vi.fn();
     render(<MerchantUploadDrawer acq="MBB" acquirers={ACQUIRERS} startWith={null} onClose={onClose} />);
@@ -107,6 +107,8 @@ describe('a merchant report', () => {
     expect(screen.getByText('Added to To do as “Confirm 7 merchant lines”')).toBeTruthy();
     expect(screen.getByText('fit more than one order')).toBeTruthy();
     expect(screen.getByText('has no payment recorded')).toBeTruthy();
+    /* A QR line the bank side had already answered (owner 2026-12-15). */
+    expect(screen.getByText("1 QR line on Merchant Recon closed with the bank's credit.")).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledWith(expect.objectContaining({ kind: 'report', batchIds: [41] }));
   });
