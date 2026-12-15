@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { applyOverride, beforeReader, handlerFacts, heuristicTier, moduleOf, parseCsv, parseGates, resolveHandler, routeCallAt, topLevelDecls, WRITE_METHODS } from "./mcp-write-catalog.mjs";
+import { applyOverride, beforeReader, withoutBinaryKeys, handlerFacts, heuristicTier, moduleOf, parseCsv, parseGates, resolveHandler, routeCallAt, topLevelDecls, WRITE_METHODS } from "./mcp-write-catalog.mjs";
 
 /**
  * Build the catalog from the route matrix's `--locations` output (method, path, file:line), the committed
@@ -68,7 +68,7 @@ export function buildCatalog(backendRoot, locationsCsv) {
       tier: t.tier,
       reason: t.reason,
     };
-    const entry = applyOverride(base, overrides[key]);
+    const entry = withoutBinaryKeys(applyOverride(base, overrides[key]));
     rows.push({ ...entry, line, auth: g.auth, rawGates: g.gates });
   }
   rows.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.method < b.method ? -1 : a.method > b.method ? 1 : 0));

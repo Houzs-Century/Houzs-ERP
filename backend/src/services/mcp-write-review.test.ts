@@ -3,8 +3,8 @@ import type { AuthUser } from "./auth";
 import type { AuditInput } from "./audit";
 import type { DocRead } from "./mcp-get-document";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
-import { ambiguousIn, matchRoute, routeWritable, WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
-import { bodyRefusal, changeLines, confirmRouteAction, droppedRows, proposeRouteChange, show, tierFor, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
+import { ambiguousIn, DELETE_WORDS, matchRoute, routeWritable, WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
+import { bodyRefusal, changeLines, confirmRouteAction, droppedRows, proposeRouteChange, show, staleFingerprint, tierFor, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { ACTION_ALLOWLIST } from "./mcp-inner";
 
 const routeOf = (method: string, path: string): CatalogRoute => {
@@ -97,7 +97,7 @@ describe("independent review of #6516 (2026-12-15)", () => {
   });
 
   it("5. a decision or cancel in the body or a slug is high", () => {
-    for (const p of ["/api/attendance/leave/:id/review", "/api/attendance/ot/:id/review", "/api/attendance/punch-fix/:id/review", "/api/meetings/meetings/:id/:act{cancel|start|end}"]) expect(tierOf("POST", p)).toBe("high");
+    for (const p of ["/api/attendance/leave/:id/review", "/api/attendance/ot/:id/review", "/api/attendance/punch-fix/:id/review"]) expect(tierOf("POST", p)).toBe("high");
     const normal: CatalogRoute = { ...routeOf("PATCH", "/api/mail-center/threads/:id") };
     expect(normal.tier).toBe("normal");
     expect(tierFor(normal, { starred: true }).tier).toBe("normal");
@@ -302,7 +302,7 @@ describe("re-review of #6516 at 0d5b08c66 (2026-12-15)", () => {
     expect(droppedRows(regions, { regionCodes: ["KL"] }, { regionCodes: ["KL"], extra: { codes: ["X"] } })).toMatch(/extra\.codes is a list this route replaces/);
     const missed = routeOf("PUT", "/api/hr/trip-pay/missed");
     expect(missed.listKeys).toBeUndefined();
-    expect(droppedRows(missed, null, { month: "2026-12", rows: { a: [1] } })).toMatch(/rows\.a: this route replaces its rows, and no reviewed check exists yet/);
+    expect(droppedRows(missed, null, { month: "2026-12", rows: { a: [1] } })).toMatch(/rows\.a: the AI may send a list only where a reviewed check shows no existing row is dropped/);
     expect(droppedRows(missed, null, { month: "2026-12" })).toBeNull();
   });
 
@@ -362,12 +362,12 @@ describe("re-review of #6516 at a760ef933 (2026-12-15)", () => {
     expect(writes).toEqual([`PATCH ${DO}/status`]);
   });
 
-  it("1. DELIVERED names the WhatsApp phone from the sales order; a recipient or contact key is refused; a DO create must be a draft", async () => {
+  it("1. DELIVERED through the AI sends no WhatsApp (skipped for MCP); a recipient or contact key is refused; a DO create must be a draft", async () => {
     const rows: PendingAction[] = [];
     const docs: Docs = { [DO]: doc("ali@example.com"), "/api/scm/mfg-sales-orders/HC-SO-2612-001": { salesOrder: { debtor_name: "Ali Tan", phone: "+60123456789" } } };
     const p = await proposeRouteChange(withDocs(docs, rows), { method: "PATCH", path: `${DO}/status`, body: { status: "DELIVERED" }, company: null, beforePath: null, title: null });
     expect(p.isError).toBe(false);
-    expect(String(rows[0].payload.summary)).toContain("This will also WhatsApp the delivered notice to Ali Tan at +60123456789 (on file).");
+    expect(String(rows[0].payload.summary)).not.toContain("WhatsApp");
     expect(bodyRefusal(doStatus, { status: "LOADED", email: "x@evil.example" })).toMatch(/where a message goes|recipient comes only from the record/);
     expect(bodyRefusal(doStatus, { status: "LOADED", phone: "0123" })).toMatch(/recipient comes only from the record/);
     const create = routeOf("POST", "/api/scm/delivery-orders-mfg");
@@ -403,5 +403,88 @@ describe("re-review of #6516 at a760ef933 (2026-12-15)", () => {
     expect(bodyRefusal({ ...so, body: ["to"] }, { to: "2026-12-31" })).toMatch(/where a message goes/);
     expect(bodyRefusal({ ...so, body: ["ｔｏ"] }, { ｔｏ: "2026-12-31" })).toMatch(/where a message goes/);
     expect(bodyRefusal({ ...so, body: ["ｂｃｃ"] }, { ｂｃｃ: "x" })).toMatch(/where a message goes/);
+  });
+});
+
+describe("review of #6516 at b04cc357e (2026-12-15)", () => {
+  const PAY = ["dayRateDivisorMode", "hourRateDivisorMode", "shiftStartMin", "shiftEndMin", "lunchMin", "lateGraceMin", "lateBlockMin", "otBlockMin", "rateHoursPerDay", "sundayOtMultiplier", "holidayOtMultiplier", "absenceGraceWorkingDays", "brokenPunchCreditsFullDay", "epfEmployeePct", "epfEmployerPct", "socsoEmployeeSen", "socsoEmployerSen", "eisEmployeeSen", "eisEmployerSen"];
+
+  it("must-fix 1: base64, b64, signature keys and data: URIs are refused at any depth, and never catalogued", () => {
+    const co = routeOf("POST", "/api/scm/consignment-orders");
+    expect(co.body).not.toContain("signatureB64");
+    expect(bodyRefusal(co, { signatureB64: "iVBORw0" })).toMatch(/files, signatures and data: URIs/);
+    expect(bodyRefusal(co, { items: [{ x: { dataBase64: "AAAA" } }] })).toMatch(/items\[0\]\.x\.dataBase64 cannot be sent/);
+    expect(bodyRefusal(co, { items: [{ signature_data: "x" }] })).toMatch(/signature_data cannot be sent/);
+    expect(bodyRefusal(co, { note: "data:image/png;base64,AAAA" })).toMatch(/note cannot be sent/);
+    expect(bodyRefusal(co, { items: [{ note: " DATA:text/plain,hi" }] })).toMatch(/items\[0\]\.note cannot be sent/);
+    for (const p of ["/api/scm/payment-requests/:id/official-doc", "/api/scm/payment-vouchers/split-pdf"]) expect(tierOf("POST", p)).toBe("never");
+    for (const r of WRITE_CATALOG) for (const k of r.body ?? []) expect(/(base64|b64)$|^signature/i.test(k), `${r.method} ${r.path} ${k}`).toBe(false);
+  });
+
+  it("must-fix 2: a list is refused unless the route checks it or it is new content", () => {
+    expect(droppedRows(routeOf("PUT", "/api/scm/model-free-gifts"), null, { modelId: "m1", gifts: [] })).toMatch(/gifts: the AI may send a list only/);
+    expect(droppedRows(routeOf("PATCH", "/api/scm/sofa-combo-presets/:id"), null, { slots: [] })).toMatch(/slots: the AI may send a list only/);
+    expect(droppedRows(routeOf("PATCH", "/api/scm/quotes/:id"), { quote: { cart: [{ id: "A" }, { id: "B" }] } }, { lines: [{ id: "A" }], subtotal: 1, total: 1 })).toMatch(/lines: the AI may send a list only/);
+    expect(droppedRows(routeOf("PATCH", "/api/mail-center/threads/:id"), null, { labels: [] })).toMatch(/labels: the AI may send a list only/);
+    expect(droppedRows(routeOf("POST", "/api/scm/mfg-sales-orders"), null, { items: [{ itemCode: "X" }] })).toBeNull();
+    expect(droppedRows(routeOf("POST", "/api/scm/mfg-sales-orders/:docNo/items"), null, { variants: [{ k: "v" }] })).toBeNull();
+    expect(droppedRows(routeOf("POST", "/api/scm/mfg-sales-orders/:docNo/items"), null, { variants: [], other: [1] })).toMatch(/other: the AI may send a list only/);
+  });
+
+  it("must-fix 3: area-rate reset, spread months null and trip in-house null hard-delete, so the routes are never", () => {
+    for (const p of ["/api/scm/acc-events/logistics/area-rate", "/api/scm/acc-events/logistics/spread", "/api/scm/acc-events/logistics/trip"]) expect(tierOf("PUT", p)).toBe("never");
+  });
+
+  it("must-fix 4: multipliers, deltas, tiers, commission and allowance are money; pay rules must send every rule", () => {
+    expect(tierOf("POST", "/api/hr/pay-rules")).toBe("high");
+    expect(tierOf("PATCH", "/api/scm/fabric-tier-addon")).toBe("high");
+    expect(tierOf("POST", "/api/scm/hr/profiles")).toBe("high");
+    expect(tierOf("PATCH", "/api/scm/hr/profiles/:id")).toBe("high");
+    const plain: CatalogRoute = { ...routeOf("PATCH", "/api/mail-center/threads/:id"), body: null };
+    for (const k of ["sundayOtMultiplier", "sofaTier2Delta", "tier", "commission_rate", "travelAllowance", "rate"]) expect(tierFor(plain, { x: { [k]: 1 } }), k).toMatchObject({ tier: "high" });
+    const pay = routeOf("POST", "/api/hr/pay-rules");
+    expect(bodyRefusal(pay, { effectiveFrom: "2027-01-01", rules: { sundayOtMultiplier: 2, holidayOtMultiplier: 3 } })).toMatch(/rules must carry every field.*missing dayRateDivisorMode/);
+    expect(bodyRefusal(pay, { effectiveFrom: "2027-01-01", rules: Object.fromEntries(PAY.map((k) => [k, 1])) })).toBeNull();
+  });
+
+  it("must-fix 5: the DO status route promises no WhatsApp through the AI (the send is skipped for an MCP session)", () => {
+    expect((routeOf("PATCH", "/api/scm/delivery-orders-mfg/:id/status").sends ?? []).map((x) => x.channel)).not.toContain("whatsapp");
+  });
+
+  it("should-fix: url, webhook and callback keys are refused at any depth", () => {
+    const so = routeOf("POST", "/api/scm/mfg-sales-orders");
+    expect(bodyRefusal(so, { items: [{ meta: { webhookUrl: "https://x.test" } }] })).toMatch(/webhookUrl cannot be set.*URL, webhook or callback/);
+    expect(bodyRefusal(so, { items: [{ callback_url: "https://x.test" }] })).toMatch(/callback_url cannot be set/);
+    expect(bodyRefusal(so, { items: [{ endpoint: "x" }] })).toMatch(/endpoint cannot be set/);
+  });
+
+  it("should-fix: an approve or reject route takes only a reason or note, by code rule", () => {
+    const pv: CatalogRoute = { ...routeOf("POST", "/api/scm/payment-vouchers/:id/approve"), body: ["note", "amount"] };
+    expect(bodyRefusal(pv, { note: "ok" })).toBeNull();
+    expect(bodyRefusal(pv, { note: "ok", amount: 5 })).toMatch(/amount cannot be sent with an approval/);
+    expect(bodyRefusal(routeOf("POST", "/api/assr/:id/approve"), { ncr_category: "x", quality_review_passed: true })).toBeNull();
+  });
+
+  it("should-fix: tbc-swap, payroll generate, meetings act, positions, position policy and cashier edit are never; deactivation is high", () => {
+    expect(tierOf("POST", "/api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap")).toBe("never");
+    expect(tierOf("POST", "/api/hr/payroll/generate")).toBe("never");
+    expect(tierOf("POST", "/api/meetings/meetings/:id/:act{cancel|start|end}")).toBe("never");
+    expect(tierOf("POST", "/api/positions")).toBe("never");
+    expect(tierOf("PATCH", "/api/positions/:id")).toBe("never");
+    expect(tierOf("PUT", "/api/position-policy/:positionId")).toBe("never");
+    expect(tierOf("PATCH", "/api/pos-admin/cashiers/:id")).toBe("never");
+    const presets = routeOf("PATCH", "/api/scm/sofa-combo-presets/:id");
+    expect(tierFor(presets, { name: "A" }).tier).toBe("normal");
+    expect(tierFor(presets, { active: false })).toMatchObject({ tier: "high", reason: "deactivates the record (active)" });
+    expect(tierFor(presets, { x: { isActive: false } }).tier).toBe("high");
+    expect(tierFor(presets, { active: true }).tier).toBe("normal");
+  });
+
+  it("nit: base-form delete flags are refused, retire is a delete word, and the stale check reads any depth", () => {
+    const so = routeOf("PATCH", "/api/scm/mfg-sales-orders/:docNo");
+    for (const k of ["archive", "hide", "trash", "delete", "remove", "isDelete"]) expect(bodyRefusal(so, { [k]: true }), k).toMatch(/cannot be set through the AI/);
+    expect(DELETE_WORDS).toContain("retire");
+    const doc = { salesOrder: { header: { customer_name: "Ali", updated_at: "t1" } } };
+    expect(staleFingerprint(doc, { customerName: "Abu" })).toEqual({ customerName: JSON.stringify("Ali"), updated_at: JSON.stringify("t1") });
   });
 });

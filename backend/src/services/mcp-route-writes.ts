@@ -68,14 +68,21 @@ const COMPANY_KEYS = new Set(["companyId", "company_id", "companyCode", "company
 const CREDENTIAL_KEY = /(password|passcode|passwd|^pin$|_pin$|pin_?code|secret|token|api_?key|otp|totp)/i;
 const ACCESS_GRANT_KEY_ANY_MODULE = /^(role|role_?id|roleId|roles|permissions?|page_?access|pageAccess|is_?admin|isAdmin|capabilities|capability)$/i;
 const ADMIN_ACCESS_KEY = /^(status|email)$/i;
-const DELETE_UNDER_ANOTHER_NAME_FLAG = /^(is_?)?(trashed|deleted|removed|archived|hidden)$/i;
+const DELETE_UNDER_ANOTHER_NAME_FLAG = /^(is_?)?(trash|trashed|delete|deleted|remove|removed|archive|archived|hide|hidden)$/i;
+const BINARY_KEY = /(base64|b64)$|^signature/i;
+const DATA_URI = /^\s*data:/i;
+const OUTSIDE_LINK_KEY = /(^|_)(url|uri)$|[a-z](Url|Uri)$|webhook|callback|endpoint/i;
+const DECISION_PATH = /\/([a-z]+-)*(approve|reject)(-[a-z]+)*(\/|$)|\{[^}]*(approve|reject)[^}]*\}/;
+const DECISION_BODY = ["reason", "note", "notes", "remark", "remarks", "comment", "comments"];
+const DECISION_BODY_ALSO: Record<string, string[]> = { "/api/assr/:id/approve": ["ncr_category", "quality_review_passed"] };
+const DEACTIVATE_KEY = /^(is_?)?(active|enabled)$/i;
 const DELETE_STAMP = /^(trashed|deleted|removed|archived|hidden)_?at$/i;
 const RECIPIENT_KEY_NEVER_THROUGH_AI = /(email_?for|for_?survey|survey_?email|customer_?email|recipient|send_?to|reply_?to|whatsapp|^from_?address$|^cc$|^bcc$)/i;
 const NOTIFY_KEY = /notify/i;
 const TO_OR_FROM = /^(to|from)$/i;
 const CONTACT_KEY_HIGH = /(email|phone|mobile|contact|^tel$|_tel$)/i;
-const MONEY_WORD_ANYWHERE = /(fee|price|amount|cost|total|discount|sst|tax|deposit|salary|bonus|commission|allowance|penalty|billed|charge|pct|percent|margin|markup)/i;
-const MONEY_SEGMENT = /^(rate|rates|sen|bps|gp)$/;
+const MONEY_WORD_ANYWHERE = /(fee|price|amount|cost|total|discount|sst|tax|deposit|salary|bonus|commission|allowance|penalty|billed|charge|pct|percent|margin|markup|multiplier|delta|tier)/i;
+const MONEY_SEGMENT = /^(rate|rates|sen|bps|gp|commission|allowance)$/;
 const STATUS_WORD_ANYWHERE = /(status|stage|outcome|review_?passed|decision|verdict|approved|rejected)/i;
 const STATUS_KEY_EXACT = /^action$/i;
 
@@ -123,6 +130,17 @@ function firstKey(body: unknown, test: (key: string, value: unknown) => boolean)
   return hit;
 }
 
+function firstString(v: unknown, test: (s: string) => boolean, at = ""): string | null {
+  if (typeof v === "string") return test(v) ? at || "body" : null;
+  if (v === null || typeof v !== "object") return null;
+  const entries: Array<[string, unknown]> = Array.isArray(v) ? v.map((x, i) => [`${at}[${i}]`, x]) : Object.entries(v as Obj).map(([k, x]) => [at ? `${at}.${k}` : k, x]);
+  for (const [here, x] of entries) {
+    const hit = firstString(x, test, here);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function tooDeep(body: unknown): string | null {
   let hit: string | null = null;
   walkKeysAtAnyDepth(body, (k, _v, at) => {
@@ -139,6 +157,8 @@ export function tierFor(route: CatalogRoute, body: unknown): CallTier {
   const sends = sendsFor(route, body);
   if (sends.length) return { tier: "high", reason: `it also sends ${sends.map((x) => `${x.what} by ${x.channel}`).join(" and ")} to the party on file` };
   if (route.tier !== "normal") return { tier: route.tier, reason: route.reason };
+  const off = firstKey(body, (k, v) => DEACTIVATE_KEY.test(k) && v === false);
+  if (off) return { tier: "high", reason: `deactivates the record (${off})` };
   const money = firstKey(body, moneyKey);
   if (money) return { tier: "high", reason: `money (${money})` };
   const decision = firstKey(body, statusKey);
@@ -214,15 +234,17 @@ function listsIn(v: unknown, at: string, out: Array<{ at: string; list: unknown[
  * before-read and must keep every existing entry; any other list is refused.
  */
 export function droppedRows(route: CatalogRoute, before: unknown, body: unknown): string | null {
-  if (!route.replacesRows) return null;
   const lists: Array<{ at: string; list: unknown[] }> = [];
   listsIn(body, "", lists);
+  const creates = route.method === "POST" && !route.path.includes(":") && !route.replacesRows;
   for (const { at, list } of lists) {
     const check: ListCheck | undefined = route.listKeys?.[at];
     if (!check) {
+      const top = at.split(/[.[]/)[0];
+      if (!route.listKeys?.[top] && (creates || route.newLists?.includes(top))) continue;
       return route.listKeys
         ? `${at} is a list this route replaces, and it is not one the AI can check entry by entry. Do it in the ERP.`
-        : `${at}: this route replaces its rows, and no reviewed check exists yet that no existing row is dropped, so the AI cannot send a list here. Do it in the ERP.`;
+        : `${at}: the AI may send a list only where a reviewed check shows no existing row is dropped (or the list is new content), and this route has none. Do it in the ERP.`;
     }
     const from = typeof check === "string" ? check : check.from;
     const match = typeof check === "string" ? null : check.match;
@@ -287,6 +309,20 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   }
   const del = firstKey(body, (k, v) => (DELETE_UNDER_ANOTHER_NAME_FLAG.test(k) || DELETE_STAMP.test(k)) && v !== false && v !== null);
   if (del) return `${del} cannot be set through the AI: ${DELETE_REASON} (trash, archive or hide included; only false or null is accepted).`;
+  const binary = firstKey(body, (k) => BINARY_KEY.test(k)) ?? firstString(body, (v) => DATA_URI.test(v));
+  if (binary) return `${binary} cannot be sent through the AI: files, signatures and data: URIs are only added by the person in the ERP.`;
+  const link = firstKey(body, (k) => OUTSIDE_LINK_KEY.test(k));
+  if (link) return `${link} cannot be set through the AI: a URL, webhook or callback points the ERP at another system.`;
+  if (DECISION_PATH.test(route.path)) {
+    const allowed = [...DECISION_BODY, ...(DECISION_BODY_ALSO[route.path] ?? [])];
+    const extra = keys.find((k) => !allowed.includes(k));
+    if (extra) return `${extra} cannot be sent with an approval or rejection through the AI: only ${allowed.join(", ")}.`;
+  }
+  for (const [k, need] of Object.entries(route.requireAll ?? {})) {
+    const got = obj(obj(body)[k]);
+    const missing = need.filter((f) => !Object.prototype.hasOwnProperty.call(got, f));
+    if (missing.length) return `Through the AI ${k} must carry every field, because a field left out is reset: missing ${missing.join(", ")}. Read the current values first and send them all.`;
+  }
   if (route.body === null) return keys.length ? `This route's fields are not catalogued yet, so the AI cannot send them (${route.method} ${route.path}). Do it in the ERP.` : null;
   const unknown = keys.filter((k) => !route.body?.includes(k));
   if (unknown.length) return `This route does not read ${unknown.join(", ")}. Fields it takes: ${route.body.length ? route.body.join(", ") : "none"}.`;
@@ -349,11 +385,22 @@ export function fieldChanges(before: unknown, after: unknown, body: Obj): { fiel
 
 const STAMP_KEYS = ["updated_at", "version", "row_version"];
 
+/** A field's value anywhere in a document read (breadth first through objects, the shallowest match wins). */
+export function deepFieldValue(doc: unknown, key: string): unknown {
+  const names = [key, snake(key), camel(key)];
+  let level: Obj[] = [obj(doc)];
+  for (let depth = 0; depth < MAX_BODY_DEPTH && level.length; depth++) {
+    for (const o of level) for (const n of names) if (Object.prototype.hasOwnProperty.call(o, n)) return o[n];
+    level = level.flatMap((o) => Object.values(o).filter((v) => v && typeof v === "object" && !Array.isArray(v)).map(obj));
+  }
+  return undefined;
+}
+
 /** What a confirm compares to be sure the record did not change since the proposal: the fields sent plus the record's own change stamp. */
 export function staleFingerprint(doc: unknown, body: Obj): Record<string, string> {
   const out: Record<string, string> = {};
   for (const k of [...Object.keys(body), ...STAMP_KEYS]) {
-    const v = fieldValue(doc, k);
+    const v = deepFieldValue(doc, k);
     if (v !== undefined) out[k] = JSON.stringify(v);
   }
   return out;
