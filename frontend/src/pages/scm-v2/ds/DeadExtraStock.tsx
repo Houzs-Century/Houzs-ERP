@@ -339,7 +339,7 @@ export function DeadExtraStock() {
   );
   const columns: Column<Row>[] = [
     {
-      key: 'item', label: 'Item / variant', width: '146px',
+      key: 'item', label: 'Item / variant', width: '136px',
       getValue: rowItemCode,
       searchValue: (r) => leaves(r).map((m) => `${pieceOf(m).itemCode} ${pieceOf(m).productName ?? ''} ${variantKeyLabel(pieceOf(m).variantKey, '')}`).join(' '),
       exportValue: (r) => rowItemCode(r),
@@ -351,7 +351,7 @@ export function DeadExtraStock() {
       },
     },
     {
-      key: 'warehouse', label: 'Warehouse', width: '76px',
+      key: 'warehouse', label: 'Warehouse', width: '70px',
       getValue: (r) => pieceOf(first(r)).warehouseCode ?? '-',
       render: (r) => <span className={oneLine}>{pieceOf(first(r)).warehouseCode ?? '-'}</span>,
     },
@@ -374,7 +374,7 @@ export function DeadExtraStock() {
       total: (rs) => `${fmtCount(rs.reduce((n, r) => n + rowPcs(r), 0))} pcs`,
     },
     {
-      key: 'value', label: 'Value', width: '112px', align: 'right', filterType: 'number', exportFormat: 'money',
+      key: 'value', label: 'Value', width: '104px', align: 'right', filterType: 'number', exportFormat: 'money',
       getValue: rowValue, numberValue: (r) => rowValue(r) / 100, exportValue: (r) => rowValue(r) / 100,
       render: (r) => { const l = leaves(r); const one = l.length === 1 && l[0]!.kind === 'ds' ? l[0]!.t : null; return one ? <ValueCell tag={one} text={fmtSen(rowValue(r))} /> : <span className="whitespace-nowrap">{fmtSen(rowValue(r))}</span>; },
       total: (rs) => fmtSen(rs.reduce((n, r) => n + rowValue(r), 0)),
@@ -385,7 +385,7 @@ export function DeadExtraStock() {
       render: (r) => { const d = rowIdle(r); return <span className={(d ?? 0) > 365 ? 'text-err' : ''}>{d ?? '-'}</span>; },
     },
     {
-      key: 'number', label: 'Number', width: '124px',
+      key: 'number', label: 'Number', width: '112px',
       getValue: rowNumber,
       render: (r) => (r.kind === 'set' && new Set(r.members.map(oneNumber)).size > 1 ? <span className={`${oneLine} font-mono text-[12px]`} title={rowNumber(r)}>{rowNumber(r)}</span> : numberCell(first(r))),
     },
@@ -405,7 +405,7 @@ export function DeadExtraStock() {
       render: (r) => (first(r).kind === 'ds' ? 'Numbered' : 'Not numbered'),
     },
     {
-      key: 'reason', label: 'Why dead', width: '88px',
+      key: 'reason', label: 'Why dead', width: '80px',
       getValue: (r) => { const p = primaryWhy(whyOf(r)).primary; return p ? whyShort(p.cause) : '-'; },
       exportValue: (r) => whyText(first(r)),
       render: (r) => <WhyCell why={whyOf(r)} />,
@@ -416,7 +416,7 @@ export function DeadExtraStock() {
       render: soCell,
     },
     {
-      key: 'actions', label: '', width: '140px', align: 'right', disableSort: true, disableFilter: true, canHide: false,
+      key: 'actions', label: '', width: '182px', align: 'right', disableSort: true, disableFilter: true, canHide: false,
       exportValue: () => null,
       render: (r) => actionsCell(first(r), leaves(r)),
     },
