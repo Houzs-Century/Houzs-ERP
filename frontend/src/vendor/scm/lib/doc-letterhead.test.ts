@@ -214,6 +214,8 @@ const NO_LETTERHEAD: Record<string, string> = {
   'packing-list-pdf.ts': 'its own multi-company sheet header, approved with the DO in PR #6305',
   'pod-photos-pdf.ts': 'a photo sheet with a title line, no company letterhead',
   'rack-label-pdf.ts': 'rack labels',
+  'ds-sticker-pdf.ts': 'DS stickers (owner 2026-12-15), a label like the rack labels',
+  'ds-print.ts': 'prints DS stickers through ds-sticker-pdf.ts, no page of its own',
   'sofa-corner-pdf.ts': 'a drawing placed inside the SO / PO body',
   'sofa-layout-pdf.ts': 'a drawing placed inside the SO / PO body',
   'purchase-order-pdf-render.ts': 'the frontend re-export of the shared PO renderer',

@@ -3,7 +3,21 @@ import { COMPANY } from './pdf-common';
 import { generateDsStickersPdf, stickerCompanyName } from './ds-sticker-pdf';
 import { dsUrl, useDsMarkPrinted, type DsTag } from './dead-stock-queries';
 import { todayMyt } from './dates';
+import { authedFetch } from './authed-fetch';
 import { writeFailedAs } from './mutation-error';
+
+/** Print the stickers of `tags` outside React Query (the SA / ST forms): makes the PDF, then stamps them printed. */
+export async function printDsStickers(tags: readonly DsTag[]): Promise<void> {
+  const live = tags.filter((t) => t.status !== 'VOID' && t.status !== 'SHIPPED');
+  if (!live.length) return;
+  const company = stickerCompanyName(COMPANY.name);
+  await generateDsStickersPdf(live.map((t) => ({
+    dsNo: t.dsNo, companyName: company, itemCode: t.itemCode, productName: t.productName, category: t.category,
+    variantKey: t.variantKey, warehouseCode: t.warehouseCode, rackLabel: t.rackLabel, date: todayMyt(), url: dsUrl(t.dsNo),
+    setSeq: t.setSeq, setSize: t.setSize, setCodes: t.setCodes,
+  })), 'preview');
+  await authedFetch('/dead-stock/tags/printed', { method: 'POST', body: JSON.stringify({ dsNos: [...new Set(live.map((t) => t.dsNo))] }) });
+}
 
 /** Print the stickers of `tags` (one page each) and stamp them printed. */
 export function useDsPrint(): { print: (tags: readonly DsTag[]) => Promise<void>; busy: boolean } {

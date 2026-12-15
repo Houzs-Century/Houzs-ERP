@@ -89,8 +89,9 @@ export async function firstSeenDead(sb: any, companyId: number, keys: readonly s
     await sb.from('dead_stock_seen').upsert(part.map((k) => ({ company_id: companyId, piece_key: k })), { onConflict: 'company_id,piece_key', ignoreDuplicates: true });
   }
   if (!uniq.length) return out;
-  const { data } = await chunkIn<{ piece_key: string; first_seen: string }>(uniq, (b, f, t) => scopeToCompanyId(sb.from('dead_stock_seen').select('piece_key, first_seen'), companyId).in('piece_key', b).order('piece_key').range(f, t));
-  for (const r of data) out.set(r.piece_key, String(r.first_seen).slice(0, 10));
+  const seen = await chunkIn<{ piece_key: string; first_seen: string }>(uniq, (b, f, t) => scopeToCompanyId(sb.from('dead_stock_seen').select('piece_key, first_seen'), companyId).in('piece_key', b).order('piece_key').range(f, t));
+  if (seen.error) return out;
+  for (const r of seen.data) out.set(r.piece_key, String(r.first_seen).slice(0, 10));
   return out;
 }
 

@@ -37,6 +37,7 @@ import { recordEntityAudit, compactChanges, fieldChange, assertAuditWritable, au
 import { dsStatusOf, type DsStatus } from '../lib/dead-stock-status';
 import { SO_TERMINAL_STATES } from '../shared/so-terminal-states';
 import { canonicalVariantKey, computeVariantKey } from '../shared';
+import { fmtSen } from '../shared/format';
 import { effectiveSoDelivery } from '../shared/effective-delivery';
 import { isDsBatch, isDsCondition, matesLeftBehind, type DsCondition } from '../lib/dead-stock-tags';
 import { createStockTransfer } from './stock-transfers';
@@ -272,7 +273,8 @@ deadStock.get('/pieces', async (c) => {
     firstSeenDead(raw, co.companyId, pieces.map((p) => deadSeenKey(p.warehouseCode, p.itemCode, p.variantKey))),
     wantedLines(raw, co.companyId, [...codes, ...tags.map((t) => t.item_code)]),
   ]);
-  const baseline = await seenBaselineDay(raw, co.companyId).catch(() => null);
+  let baseline: string | null = null;
+  try { baseline = await seenBaselineDay(raw, co.companyId); } catch (e) { return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500); }
   pieces.forEach((p, i) => {
     const src = sources[i]!;
     p.why = why.get(src.key) ?? [];
@@ -324,7 +326,8 @@ deadStock.get('/tags/:dsNo', async (c) => {
   const whIds = [...new Set(out.moves.map((m) => m.warehouse_id))];
   const whs = await chunkIn<{ id: string; code: string | null }>(whIds, (b, f, t) => db.from('warehouses', companyIdScope(co.companyId)).select('id, code').in('id', b).order('id').range(f, t));
   const whCode = new Map((whs.error ? [] : whs.data).map((w) => [w.id, w.code]));
-  const { data: variantRow } = await db.from('mfg_products', companyIdScope(co.companyId)).select('name, category').eq('code', tag.item_code).maybeSingle();
+  const { data: variantRow, error: pmErr } = await db.from('mfg_products', companyIdScope(co.companyId)).select('name, category').eq('code', tag.item_code).maybeSingle();
+  if (pmErr) return c.json({ error: 'load_failed', reason: pmErr.message }, 500);
   return c.json({
     tag: out.views.find((v) => v.setSeq === Number(tag.set_seq)) ?? out.views[0],
     set: out.views,
@@ -404,7 +407,7 @@ deadStock.post('/tags/:dsNo/value', async (c) => {
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
   const { error: upErr } = await db.from('inventory_lots', scope).update({ unit_cost_sen: sen }).in('id', rows.map((r) => r.id));
   if (upErr) return c.json({ error: 'update_failed', reason: upErr.message }, 500);
-  const rm = (x: number | null) => (x == null ? null : `RM ${(x / 100).toFixed(2)}`);
+  const rm = (x: number | null) => (x == null ? null : fmtSen(x));
   await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
     entityType: 'DS_NUMBER', entityId: tag.id, entityDocNo: tag.ds_no, action: 'UPDATE', actor: c.get('houzsUser'), companyId: co.companyId,
     note: `Value changed: ${reason}`,
@@ -549,7 +552,8 @@ deadStock.post('/tags/:dsNo/release', async (c) => {
   if (!tag) return c.json(NOT_THIS_COMPANY, 404);
   if (!tag.so_item_id) return c.json({ ok: true, alreadyReleased: true });
   const db = scmDb(c);
-  const { data: lineRow } = await db.from('mfg_sales_order_items', companyIdScope(co.companyId)).select('doc_no').eq('id', tag.so_item_id).maybeSingle();
+  const { data: lineRow, error: lnErr } = await db.from('mfg_sales_order_items', companyIdScope(co.companyId)).select('doc_no').eq('id', tag.so_item_id).maybeSingle();
+  if (lnErr) return c.json({ error: 'load_failed', reason: lnErr.message }, 500);
   const pf = await assertAuditWritable(db.unscoped(AUDIT_CLIENT), { entityType: 'DS_NUMBER', entityId: tag.id, action: 'UPDATE', companyId: co.companyId });
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
   const { error } = await db.from('dead_stock_tags', companyIdScope(co.companyId))

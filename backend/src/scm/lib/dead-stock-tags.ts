@@ -59,7 +59,18 @@ export async function mintDsNumbers(sb: any, companyId: number, docPrefix: strin
 }
 
 /** A lot a relabel may draw from. */
-export type RelabelLot = { batch_no: string | null; qty_remaining: number; received_at: string | null; source_doc_type?: string | null; source_doc_no?: string | null };
+export type RelabelLot = { batch_no: string | null; qty_remaining: number; received_at: string | null; source_doc_type?: string | null; source_doc_no?: string | null; unit_cost_sen?: number | null };
+
+/** PURE. Owner 2026-12-16: a DS number is never given to a piece with no cost. The picked batches whose open lots all carry a cost of 0 (or none). */
+export function zeroCostBatches(lots: readonly RelabelLot[], picked: ReadonlyArray<string | null>): Array<string | null> {
+  const out = new Set<string | null>();
+  for (const b of picked) {
+    const k = (b ?? '').trim();
+    const mine = lots.filter((l) => (l.batch_no ?? '').trim() === k);
+    if (!mine.some((l) => Number(l.unit_cost_sen ?? 0) > 0)) out.add(b);
+  }
+  return [...out];
+}
 
 /** PURE. Which source batch each of `qty` units is relabelled from: oldest lot
  *  first, never a lot that already carries a DS number, never consignment stock,
@@ -188,7 +199,7 @@ export async function planDsRelabel(
   for (const l of lines) {
     // eslint-disable-next-line no-await-in-loop -- one read per relabel line, a handful per document
     const { data, error } = await scopeToCompanyId(sb.from('v_inventory_lots_open')
-      .select('batch_no, qty_remaining, received_at, source_doc_type, source_doc_no')
+      .select('batch_no, qty_remaining, received_at, source_doc_type, source_doc_no, unit_cost_sen')
       .eq('warehouse_id', fromWarehouseId).eq('item_code', l.item_code).eq('variant_key', l.variant_key)
       .gt('qty_remaining', 0), companyId);
     if (error) return { ok: false, message: `Could not read the stock of ${l.item_code}: ${error.message}` };
@@ -207,6 +218,10 @@ export async function planDsRelabel(
     const pick = pickRelabelSources(lots, held, l.qty, l.batch_no, l.split);
     if (!pick.ok) {
       return { ok: false, message: `${l.item_code}${l.variant_key ? ` (${l.variant_key})` : ''}: ${l.qty} to number, only ${pick.available} free at the source warehouse${l.batch_no ? ` in batch ${l.batch_no}` : ''} (consignment stock, pieces that already have a DS number and goods bound to an order are left out).` };
+    }
+    const noCost = zeroCostBatches(lots, pick.batches);
+    if (noCost.length) {
+      return { ok: false, message: `${l.item_code}${l.variant_key ? ` (${l.variant_key})` : ''}: no cost on ${noCost.map((b) => b ?? 'the unbatched stock').join(', ')}. Set a value first (Edit value), then give the DS number.` };
     }
     for (const b of pick.batches) {
       const k = `${l.item_code}|${l.variant_key}|${b ?? ''}`;
@@ -266,7 +281,8 @@ export async function dsRackLabels(sb: any, companyId: number, dsNos: readonly s
   const rackIds = [...new Set(rows.map((r) => r.rack_id).filter((x): x is string => !!x))];
   const labels = new Map<string, string>();
   if (rackIds.length) {
-    const { data: racks } = await scopeToCompanyId(sb.from('warehouse_racks').select('id, rack').in('id', rackIds), companyId);
+    const { data: racks, error: rErr } = await scopeToCompanyId(sb.from('warehouse_racks').select('id, rack').in('id', rackIds), companyId);
+    if (rErr) return out;
     for (const r of (racks ?? []) as Array<{ id: string; rack: string | null }>) if (r.rack) labels.set(r.id, r.rack);
   }
   for (const r of rows) out.set(r.ds_no, r.rack_id ? labels.get(r.rack_id) ?? null : null);

@@ -1,3 +1,4 @@
+import { convertToLink } from '../../../lib/convertScope';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@2990s/design-system';
@@ -339,7 +340,7 @@ export function useReturnAction() {
       body: `The DS number comes off the piece (it goes back to batch ${po.poNo}), then the purchase return for ${po.poNo} opens. Save the return there to send it back.`,
       confirmLabel: 'Continue',
     });
-    if (ok) ret.mutate({ dsNo: tag.dsNo, seq: tag.setSeq }, { onSuccess: (r) => navigate(`/scm/purchase-returns/new?poId=${encodeURIComponent(r.poId)}`) });
+    if (ok) ret.mutate({ dsNo: tag.dsNo, seq: tag.setSeq }, { onSuccess: (r) => navigate(convertToLink('poToPr', r.poId)) });
   };
   return { blocked, run, busy: ret.isPending };
 }

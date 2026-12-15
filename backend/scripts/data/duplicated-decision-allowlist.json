@@ -2044,6 +2044,26 @@
       "check": "D2",
       "key": "DATE,MONEY,NUMBER,TEXT ~ MONEY,NUMBER,TEXT",
       "why": "Two Excel export column-format lists of two different sheets (Dead & Extra Stock and the merchant reconciliation); each lists the formats of its own columns. Not one rule."
+    },
+    {
+      "check": "D1",
+      "key": "BEDFRAME,MATTRESS,SOFA|backend/src/scm/lib/delivery-board-maps.ts backend/src/scm/lib/so-display-branding.ts backend/src/scm/lib/so-readiness.ts backend/src/scm/routes/mfg-sales-orders.ts frontend/src/vendor/scm/lib/ds-variant-rows.ts",
+      "why": "PRESENTATION, not a second answer: ds-variant-rows.ts CATEGORY_ROWS is the DS sticker's printed rows per category (owner 2026-12-16), keyed by the same three category names the other homes use for their own questions (board, branding, readiness). A missing category prints the generic variant line, never a wrong stock number."
+    },
+    {
+      "check": "D1",
+      "key": "COLORCODE,COLOURCODE,FABRICCODE,FABRICCOLOR|backend/src/scm/shared/so-variant-rule.ts backend/src/scm/shared/variant-summary.ts frontend/src/vendor/scm/lib/ds-variant-rows.ts shared/src/vendor/shared/so-variant-rule.ts shared/src/vendor/shared/variant-summary.ts",
+      "why": "PRESENTATION: ds-variant-rows.ts reads the fabric/colour slugs to print the DS sticker's Colour/Fabric row (owner 2026-12-16). It decides nothing about which variants are valid; so-variant-rule.ts stays the one home for that. Divergence prints a '-' on a sticker."
+    },
+    {
+      "check": "D1",
+      "key": "DAMAGED,GOOD,MINOR_DEFECT|backend/src/scm/lib/dead-stock-tags.ts frontend/src/pages/scm-v2/ds/DsActions.tsx frontend/src/vendor/scm/lib/dead-stock-queries.ts",
+      "why": "ONE vocabulary (DS piece condition, owner 2026-12-15): the server validates against dead-stock-tags.ts DS_CONDITIONS (isDsCondition), the frontend list is its client copy for the picker, and DsActions CONDITION_TONE is the chip colour typed Record<DsCondition, string>, so a value added on one side fails to compile or is refused with a 400, never stored wrong."
+    },
+    {
+      "check": "D2",
+      "key": "DEPTH,DIVANHEIGHT,GAP,LEGHEIGHT,SEATHEIGHT,SEATSIZE,SOFALEGHEIGHT,TOTALHEIGHT ~ DIVANHEIGHT,GAP,LEGHEIGHT,SEATHEIGHT,SEATSIZE,SIZE,SOFALEGHEIGHT,TOTALHEIGHT",
+      "why": "TWO QUESTIONS: variant-key-label.ts INCH_AXES is which axes print with an inch mark; ds-variant-rows.ts is the DS sticker's row list, which adds the mattress SIZE row and has no DEPTH row. Display only; a divergence drops an inch mark on a label."
     }
   ]
 }
