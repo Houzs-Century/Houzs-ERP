@@ -103,26 +103,28 @@ export function DsDetailBody({ dsNo, big }: { dsNo: string; big: boolean }) {
             <thead><tr><th>Date</th><th>Move</th><th>Document</th><th>Warehouse</th><th style={{ textAlign: 'right' }}>Qty</th><th style={{ textAlign: 'right' }}>Unit cost</th></tr></thead>
             <tbody>
               {t.sourceBatchNo && (
-                <tr><td>{t.createdAt.slice(0, 10)}</td><td>Numbered</td><td>was batch {t.sourceBatchNo}</td><td>-</td><td /><td /></tr>
+                <tr><td>{t.createdAt.slice(0, 10)}</td><td data-label="Move">Numbered</td><td data-label="Document">was batch {t.sourceBatchNo}</td><td data-label="Warehouse">-</td><td data-label="Qty" /><td data-label="Unit cost" /></tr>
               )}
               {q.data.history.map((h: DsHistoryRow, i) => (
                 <tr key={`${h.at}-${i}`}>
                   <td>{h.at.slice(0, 10)}</td>
-                  <td>{h.type}</td>
-                  <td>{docLink(h.docType, h.docId) ? <Link to={docLink(h.docType, h.docId)!}>{h.docNo}</Link> : h.docNo ?? h.docType ?? '-'}</td>
-                  <td>{h.warehouseCode ?? '-'}</td>
-                  <td style={{ textAlign: 'right' }}>{h.qty}</td>
-                  <td style={{ textAlign: 'right' }}>{fmtSen(h.unitCostSen)}</td>
+                  <td data-label="Move">{h.type}</td>
+                  <td data-label="Document">{docLink(h.docType, h.docId) ? <Link to={docLink(h.docType, h.docId)!}>{h.docNo}</Link> : h.docNo ?? h.docType ?? '-'}</td>
+                  <td data-label="Warehouse">{h.warehouseCode ?? '-'}</td>
+                  <td data-label="Qty" style={{ textAlign: 'right' }}>{h.qty}</td>
+                  <td data-label="Unit cost" style={{ textAlign: 'right' }}>{fmtSen(h.unitCostSen)}</td>
                 </tr>
               ))}
               {changes.map((e) => (
                 <tr key={String(e.id)}>
                   <td>{e.created_at.slice(0, 10)}</td>
-                  <td colSpan={3} style={{ whiteSpace: 'normal' }}>
-                    <div>{e.note ?? e.action}</div>
-                    {e.field_changes.length > 0 && <div className="text-xs text-ink-muted">{e.field_changes.map((f) => `${f.field}: ${String(f.from_label ?? f.from ?? '-')} -> ${String(f.to_label ?? f.to ?? '-')}`).join('; ')}</div>}
+                  <td data-label="Change" colSpan={3} style={{ whiteSpace: 'normal' }}>
+                    <div>
+                      <div>{e.note ?? e.action}</div>
+                      {e.field_changes.length > 0 && <div className="text-xs text-ink-muted">{e.field_changes.map((f) => `${f.field}: ${String(f.from_label ?? f.from ?? '-')} -> ${String(f.to_label ?? f.to ?? '-')}`).join('; ')}</div>}
+                    </div>
                   </td>
-                  <td colSpan={2} style={{ textAlign: 'right' }}>{e.actor_name_snapshot ?? ''}</td>
+                  <td data-label="By" colSpan={2} style={{ textAlign: 'right' }}>{e.actor_name_snapshot ?? ''}</td>
                 </tr>
               ))}
             </tbody>
