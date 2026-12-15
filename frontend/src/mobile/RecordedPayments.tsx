@@ -48,8 +48,8 @@ import {
   FALLBACK_OPTIONS,
   type SoDropdownOption,
 } from "../vendor/scm/lib/so-dropdown-options-queries";
-import { paymentMethodCodeForValue, PAYMENT_METHOD_CODE_TO_VALUE } from "../vendor/scm/lib/payment-methods";
-import { draftMethodFields, missingMethodSubField, slipDateProblem } from "../vendor/scm/components/PaymentsTable";
+import { PAYMENT_METHOD_CODE_TO_VALUE } from "../vendor/scm/lib/payment-methods";
+import { draftMethodFields, labelToApi, missingMethodSubField, slipDateProblem, type PaymentMethod } from "../vendor/scm/components/PaymentsTable";
 import { slipMissingProblem } from "../vendor/scm/lib/payment-slip-gate";
 import { paymentSlipDateWindow } from "../vendor/scm/lib/payment-slip-date";
 import { BACKDATE_REASON_ASK, REQUEST_HINT, slipDateNeedsRequest, useRaiseBackdateRequest } from "../vendor/scm/lib/payment-backdate-queries";
@@ -272,7 +272,7 @@ export function AddPaymentSheet({
   const saveLock = useSubmitLock();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [method, setMethod] = useState<string>(
-    () => (editPayment ? CODE_TO_PAY_METHOD[editPayment.method ?? "cash"] ?? "Cash" : "Cash"),
+    () => (editPayment?.method ? CODE_TO_PAY_METHOD[editPayment.method] ?? editPayment.method : "Cash"),
   );
   const convertSources = useMobileConvertSources({ docNo: isEdit ? null : docNo });
   const [convertFrom, setConvertFrom] = useState("");
@@ -350,8 +350,10 @@ export function AddPaymentSheet({
   const saveOnce = async () => {
     if (!canSave) return;
     setError(null);
+    let code: PaymentMethod;
+    try { code = labelToApi(method).method; }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); return; }
     setBusy(true);
-    const code = method === CONVERT_LABEL ? CONVERTED_METHOD : paymentMethodCodeForValue(method) ?? "cash";
     const body: Record<string, unknown> = {
       paidAt: date,
       method: code,
