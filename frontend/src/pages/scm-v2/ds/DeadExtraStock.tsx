@@ -21,6 +21,7 @@ import { ConditionEdit, DsLink, WhyCell } from './DsActions';
 import { DeadStockRowActions, canFillVariant, type DeadRow, type RowTransfer } from './DeadStockRowActions';
 import { setCodes, sofaSets } from '../StockHealthList';
 import { FillVariantDialog } from './FillVariantDialog';
+import { AutoAssignDsDialog, assignSetKey } from './AutoAssignDsDialog';
 import { useApproveMrpTransfers, useMrpTransferSuggestions } from '../../../vendor/scm/lib/mrp-transfer-queries';
 import { useWarehouses } from '../../../vendor/scm/lib/inventory-queries';
 import styles from '../SalesOrderDetail.module.css';
@@ -85,7 +86,7 @@ export function groupSofaSets(rows: readonly DeadRow[]): Row[] {
 export function assignGroups(pieces: readonly DeadPiece[], rackOf: (key: string) => string | null) {
   const by = new Map<string, DeadPiece[]>();
   for (const p of pieces) by.set(p.warehouseId, [...(by.get(p.warehouseId) ?? []), p]);
-  const setOf = (p: DeadPiece): string | null => ((p.category ?? '').toUpperCase() === 'SOFA' && p.batchNo ? `${p.batchNo}|${p.itemCode.split('-')[0] || p.itemCode}` : null);
+  const setOf = assignSetKey;
   return [...by].map(([warehouseId, ps]) => {
     const size = new Map<string, number>();
     for (const p of ps) { const g = setOf(p); if (g) size.set(g, (size.get(g) ?? 0) + 1); }
@@ -145,6 +146,7 @@ export function DeadExtraStock() {
 
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [assignOpen, setAssignOpen] = useState<DeadPiece[] | null>(null);
+  const [assignSkipped, setAssignSkipped] = useState(0);
   const [racks, setRacks] = useState<Record<string, string | null>>({});
   const [assigning, setAssigning] = useState(false);
   const [rackOpen, setRackOpen] = useState(false);
@@ -225,12 +227,16 @@ export function DeadExtraStock() {
 
   const tickedRows = rows.filter((r) => ticked.has(rowKey(r))).flatMap(leaves);
   const tickedPieceRows = tickedRows.flatMap((r) => (r.kind === 'piece' && !r.p.consignment ? [r.p] : []));
+  const viewPieceRows = (shown ?? rows).flatMap(leaves).flatMap((r) => (r.kind === 'piece' && !r.p.consignment ? [r.p] : []));
+  const assignScope = tickedPieceRows.length ? 'Ticked rows' : (catTabs.find((t) => t.value === cat)?.label ?? 'All');
   const tickedDsRows = tickedRows.flatMap((r) => (r.kind === 'ds' ? [r.t] : []));
 
   const openAssign = useCallback((ps: DeadPiece[]) => {
-    if (!ps.length) { void notify({ title: 'Tick at least one piece with no DS number first.', tone: 'error' }); return; }
+    const costed = ps.filter((p) => (p.unitCostSen ?? 0) > 0);
+    if (!costed.length) { void notify({ title: ps.length ? 'These pieces have no cost. Set a value first.' : 'No piece without a DS number in this view.', tone: 'error' }); return; }
+    setAssignSkipped(ps.length - costed.length);
     setRacks({});
-    setAssignOpen(ps);
+    setAssignOpen(costed);
   }, [notify]);
 
   const confirmAssign = async () => {
@@ -447,8 +453,8 @@ export function DeadExtraStock() {
         actions={(
           <div className={styles.actions}>
             <Button variant="ghost" size="md" onClick={() => navigate('/scm/stock-adjustments/new?mode=addstock')}>Add stock</Button>
-            <Button variant="primary" size="md" onClick={() => openAssign(tickedPieceRows)}>
-              Auto assign DS number{tickedPieceRows.length ? ` (${tickedPieceRows.reduce((n, p) => n + p.qty, 0)} pcs)` : ''}
+            <Button variant="primary" size="md" onClick={() => openAssign(tickedPieceRows.length ? tickedPieceRows : viewPieceRows)}>
+              Auto assign DS number{tickedPieceRows.length ? ` (${fmtCount(tickedPieceRows.reduce((n, p) => n + p.qty, 0))} pcs ticked)` : ''}
             </Button>
           </div>
         )}
@@ -546,32 +552,9 @@ export function DeadExtraStock() {
       )}
 
       {assignOpen && (
-        <CenteredModal title="Auto assign DS number" onClose={() => setAssignOpen(null)} width="min(900px, 100%)">
-          <p style={{ margin: 0, fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>
-            Every piece gets its own DS number when you confirm; the pieces of one sofa set share one number (1/n on each sticker). Saved as a stock transfer in the same warehouse, so the history and the old batch are kept.
-          </p>
-          <table className={styles.table}>
-            <thead><tr><th>Item</th><th>Variant</th><th>Batch now</th><th>Warehouse</th><th style={{ textAlign: 'right' }}>Pieces</th><th>Rack</th></tr></thead>
-            <tbody>
-              {assignOpen.map((p) => (
-                <tr key={p.key}>
-                  <td style={{ fontFamily: 'var(--font-mono)' }}>{p.itemCode}</td>
-                  <td title={variantKeyLabel(p.variantKey, '')}>{compactVariant(p.variantKey) || '-'}</td>
-                  <td style={{ fontFamily: 'var(--font-mono)' }}>{pieceNumberLabel(p)}</td>
-                  <td>{p.warehouseCode}</td>
-                  <td style={{ textAlign: 'right' }}>{p.qty}</td>
-                  <td><LineRackSelect warehouseId={p.warehouseId} value={racks[p.key] ?? null} onChange={(id) => setRacks((m) => ({ ...m, [p.key]: id }))} ariaLabel={`Rack for ${p.itemCode}`} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
-            <Button variant="ghost" size="md" onClick={() => setAssignOpen(null)}>Cancel</Button>
-            <Button variant="primary" size="md" disabled={assigning} onClick={() => void confirmAssign()}>
-              {assigning ? 'Assigning...' : 'Assign and print stickers'}
-            </Button>
-          </div>
-        </CenteredModal>
+        <AutoAssignDsDialog pieces={assignOpen} skippedNoCost={assignSkipped} scopeLabel={assignScope} racks={racks}
+          onRack={(k, id) => setRacks((m) => ({ ...m, [k]: id }))}
+          assigning={assigning} onConfirm={() => void confirmAssign()} onClose={() => setAssignOpen(null)} />
       )}
     </div>
   );
