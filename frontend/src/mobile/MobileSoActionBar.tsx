@@ -108,6 +108,13 @@ export function MobileSoActionBar({ docNo, busy, editLocked, addLineLocked, onEd
   );
 }
 
+const createSoLabel = (phone: boolean): string => (phone ? "Create SO" : "Create Sales Order");
+
+/** The draft banner sentence, naming the confirm button as this screen width labels it. */
+export function MobileSoDraftHint() {
+  return <>This order is not confirmed yet. Review it and tap {createSoLabel(useSmallViewport())} to confirm.</>;
+}
+
 /** Draft-SO action bar. Phone: Edit Draft and Create SO in one tap, the rest behind More. Tablet: all four as tabs, Discard first, Create last. */
 export function MobileSoDraftActionBar({ docNo, busy, locked, onEdit, onCreate, onAddLine, onDiscard }: {
   docNo: string;
@@ -130,7 +137,7 @@ export function MobileSoDraftActionBar({ docNo, busy, locked, onEdit, onCreate, 
     const tabs: Tab[] = [{ key: "discard", label: "Discard draft", icon: <Trash2 size={22} />, tone: "danger", disabled: busy, run: onDiscard }];
     tabs.push({ key: "edit", label: "Edit Draft", icon: <Pencil size={22} />, tone: "brand", disabled: off || !onEdit, run: () => onEdit?.() });
     if (onAddLine) tabs.push({ key: "add-line", label: ADD_LINE_LABEL, icon: <Plus size={22} />, tone: "brand", disabled: off, run: onAddLine });
-    tabs.push({ key: "create", label: busy ? "Working…" : "Create Sales Order", icon: <Check size={22} strokeWidth={2.6} />, tone: "primary", disabled: off, run: onCreate });
+    tabs.push({ key: "create", label: busy ? "Working…" : createSoLabel(false), icon: <Check size={22} strokeWidth={2.6} />, tone: "primary", disabled: off, run: onCreate });
     return <TabBar tabs={tabs} />;
   }
 
@@ -138,7 +145,7 @@ export function MobileSoDraftActionBar({ docNo, busy, locked, onEdit, onCreate, 
     <>
       <div style={{ display: "flex", gap: 9 }}>
         <button type="button" className="btn-ghost" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", opacity: off ? 0.55 : 1 }} disabled={off || !onEdit} onClick={() => onEdit?.()}>Edit Draft</button>
-        <button type="button" className="btn" style={{ flex: 1.5, minWidth: 0, height: 48, padding: 0, whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", opacity: off ? 0.55 : 1 }} disabled={off} onClick={onCreate}>{busy ? "Working…" : "Create SO"}</button>
+        <button type="button" className="btn" style={{ flex: 1.5, minWidth: 0, height: 48, padding: 0, whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", opacity: off ? 0.55 : 1 }} disabled={off} onClick={onCreate}>{busy ? "Working…" : createSoLabel(true)}</button>
         <button type="button" className="btn-ghost" style={{ flex: "none", width: 48 }} aria-label="More" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
           <MoreHorizontal size={20} aria-hidden />
         </button>

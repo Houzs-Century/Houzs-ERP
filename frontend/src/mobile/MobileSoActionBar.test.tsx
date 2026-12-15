@@ -6,7 +6,7 @@ const { doDraft, view } = vi.hoisted(() => ({ doDraft: { offered: true, pending:
 vi.mock("../hooks/useSmallViewport", () => ({ useSmallViewport: () => view.phone }));
 vi.mock("./MobileSoDoDraftButton", () => ({ useSoDoDraftAction: () => doDraft }));
 
-import { MobileSoActionBar, MobileSoDraftActionBar } from "./MobileSoActionBar";
+import { MobileSoActionBar, MobileSoDraftActionBar, MobileSoDraftHint } from "./MobileSoActionBar";
 
 afterEach(cleanup);
 beforeEach(() => { view.phone = true; doDraft.offered = true; doDraft.pending = false; doDraft.run.mockClear(); });
@@ -142,5 +142,16 @@ describe("tablet width", () => {
     expect(screen.getByRole("button", { name: "Create Sales Order" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add line" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Discard draft" })).toBeEnabled();
+  });
+});
+
+describe("MobileSoDraftHint", () => {
+  it("names the confirm button the way the bar labels it at that width", () => {
+    render(<MobileSoDraftHint />);
+    expect(screen.getByText(/tap Create SO to confirm/)).toBeTruthy();
+    cleanup();
+    view.phone = false;
+    render(<MobileSoDraftHint />);
+    expect(screen.getByText(/tap Create Sales Order to confirm/)).toBeTruthy();
   });
 });
