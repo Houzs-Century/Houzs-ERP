@@ -1,11 +1,15 @@
-import { soConvertedPos, type SoConvertedPo } from "../scm/lib/so-converted-po";
+import { soPoLinks, type SoConvertedPo } from "../scm/lib/so-converted-po";
 
 export type AssrOrderPo = SoConvertedPo;
 
+/** HC-0293: a case's "Order PO" is the live POs raised against ITS OWN items'
+ *  SO lines, not every PO the SO raised. `itemCodesById` is the case's item
+ *  codes by case id; a case with none falls back to every PO on its SO. */
 export async function attachOrderPurchaseOrders(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sb: any,
   rows: Array<Record<string, unknown>>,
+  itemCodesById: Map<number, string[]>,
 ): Promise<void> {
   const byCompany = new Map<number, Array<Record<string, unknown>>>();
   for (const r of rows) {
@@ -18,8 +22,18 @@ export async function attachOrderPurchaseOrders(
   }
   await Promise.all(
     [...byCompany].map(async ([companyId, group]) => {
-      const found = await soConvertedPos(sb, group.map((r) => r.doc_no as string), companyId);
-      for (const r of group) r.order_pos = found.get(r.doc_no as string) ?? [];
+      const links = await soPoLinks(sb, [...new Set(group.map((r) => r.doc_no as string))], companyId, "drop").catch(() => null);
+      if (!links) return;
+      for (const r of group) {
+        const codes = new Set((itemCodesById.get(Number(r.id)) ?? []).map((c) => c.trim().toUpperCase()).filter(Boolean));
+        const found = new Map<string, AssrOrderPo>();
+        for (const l of links) {
+          if (l.so.doc_no !== r.doc_no || !l.po.po_number) continue;
+          if (codes.size > 0 && !codes.has((l.so.item_code ?? "").trim().toUpperCase())) continue;
+          found.set(l.po.id, { id: l.po.id, po_number: l.po.po_number });
+        }
+        r.order_pos = [...found.values()].sort((a, b) => a.po_number.localeCompare(b.po_number, undefined, { numeric: true }));
+      }
     }),
   );
 }

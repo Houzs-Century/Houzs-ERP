@@ -28,9 +28,30 @@ export async function fillCreditorFromNewPo(env: Env, rows: Array<Record<string,
 
 /** The case list/detail "Order PO" read, then the Supplier fill that depends on it. */
 export async function attachOrderPosAndFill(env: Env, rows: Array<Record<string, any>>) {
-  await attachOrderPurchaseOrders(getSupabaseService(env), rows);
+  await attachOrderPurchaseOrders(getSupabaseService(env), rows, await caseItemCodes(env, rows));
   await fillCreditorFromNewPo(env, rows);
   await showErpSupplierNames(env, rows, null);
+}
+
+/** Each case's own item codes (assr_items, else the case's item_code), by case id. */
+export async function caseItemCodes(env: Env, rows: Array<Record<string, any>>): Promise<Map<number, string[]>> {
+  const out = new Map<number, string[]>();
+  const ids = [...new Set(rows.map((r) => Number(r.id)).filter((id) => Number.isInteger(id) && id > 0))];
+  for (let i = 0; i < ids.length; i += 90) {
+    const part = ids.slice(i, i + 90);
+    const res = await env.DB.prepare(
+      `SELECT assr_id, item_code FROM assr_items WHERE assr_id IN (${part.map(() => "?").join(",")})`
+    ).bind(...part).all<{ assr_id: number; item_code: string | null }>();
+    for (const it of res.results ?? []) {
+      if (!it.item_code) continue;
+      out.set(Number(it.assr_id), [...(out.get(Number(it.assr_id)) ?? []), it.item_code]);
+    }
+  }
+  for (const r of rows) {
+    const id = Number(r.id);
+    if (!out.has(id) && typeof r.item_code === "string" && r.item_code) out.set(id, [r.item_code]);
+  }
+  return out;
 }
 
 /** `<a>company_id` for a case read, or NULL with no scm: the D1 test mirror has
