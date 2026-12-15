@@ -28,6 +28,8 @@
 import { todayMyt } from '../lib/my-time';
 import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
+import { scmAreaGuard } from '../middleware/area-guard';
+import { createMiddleware } from 'hono/factory';
 import type { Env, Variables } from '../env';
 import { requireActiveCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { scmDb, companyIdScope, type ScopedDb } from '../lib/scopedDb';
@@ -53,11 +55,21 @@ const SO_DONE: ReadonlySet<string> = new Set(SO_TERMINAL_STATES);
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
+/** Mounted before the area guard on POST /tags/:dsNo/allocate: records whether the caller may write stock transfers, which a bulk part or a set split makes. */
+export const dsTransferProbe = createMiddleware<{ Bindings: Env; Variables: Variables }>(async (c, next) => {
+  const seen = { admitted: false };
+  await scmAreaGuard('scm.warehouse.transfers')(c, async () => { seen.admitted = true; });
+  c.set('dsMayTransfer', seen.admitted);
+  await next();
+});
+
 export const deadStock = new Hono<{ Bindings: Env; Variables: Variables }>();
 deadStock.use('*', supabaseAuth);
 
 const TAG_COLS = 'id, company_id, ds_no, item_code, variant_key, product_name, warehouse_id, rack_id, source_batch_no, set_key, '
   + 'source_doc_type, source_doc_id, source_doc_no, status, void_reason, voided_at, printed_at, print_count, so_item_id, allocated_at, created_at, condition, set_seq, set_size, qty';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TRANSFER_REFUSAL = { error: 'forbidden', message: 'This needs a stock transfer, and you do not have edit access to Stock Transfers.' };
 const AUDIT_CLIENT = 'library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId';
 
 type TagRow = {
@@ -192,6 +204,7 @@ deadStock.get('/tags', async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
   const db = scmDb(c);
   const doc = c.req.query('doc');
+  if (doc && !UUID_RE.test(doc)) return c.json({ error: 'bad_doc', message: 'doc must be the id of a stock transfer or stock adjustment.' }, 400);
   const res = await paginateAll<TagRow>((f, t) => {
     let q = db.from('dead_stock_tags', companyIdScope(co.companyId)).select(TAG_COLS);
     if (doc) q = q.eq('source_doc_id', doc);
@@ -410,7 +423,7 @@ deadStock.post('/tags/:dsNo/value', async (c) => {
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const sen = Number(body.unitCostSen);
   const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
-  if (!Number.isInteger(sen) || sen < 0) return c.json({ error: 'bad_cost', message: 'Enter the new unit cost (RM, 0 or more).' }, 400);
+  if (!Number.isInteger(sen) || sen <= 0) return c.json({ error: 'bad_cost', message: 'Enter the new unit cost (RM, more than 0). A DS number never carries zero value.' }, 400);
   if (!reason) return c.json({ error: 'reason_required', message: 'Give a reason for changing the value.' }, 400);
   const tag = await oneTag(c, co.companyId, c.req.param('dsNo'));
   if (tag instanceof Error) return c.json({ error: 'load_failed', reason: tag.message }, 500);
@@ -422,29 +435,33 @@ deadStock.post('/tags/:dsNo/value', async (c) => {
   if (view.status === 'SHIPPED') return c.json({ error: 'shipped', message: `${tag.ds_no} has shipped, so its cost is already in COGS and cannot change.` }, 409);
   if (view.onHand <= 0) return c.json({ error: 'not_in_stock', message: `${tag.ds_no} is not in stock (${view.status}).` }, 409);
   const scope = companyIdScope(co.companyId);
-  const { data: lots, error: lErr } = await db.from('inventory_lots', scope).select('id, unit_cost_sen, qty_remaining').eq('batch_no', tag.ds_no).gt('qty_remaining', 0);
+  const { data: lots, error: lErr } = await db.from('inventory_lots', scope).select('id, unit_cost_sen, qty_remaining, variant_key')
+    .eq('batch_no', tag.ds_no).eq('item_code', tag.item_code).gt('qty_remaining', 0);
   if (lErr) return c.json({ error: 'load_failed', reason: lErr.message }, 500);
-  const rows = lots as Array<{ id: string; unit_cost_sen: number | null; qty_remaining: number }>;
+  const wantVk = canonicalVariantKey(tag.variant_key);
+  const rows = (lots as Array<{ id: string; unit_cost_sen: number | null; qty_remaining: number; variant_key: string | null }>)
+    .filter((r) => canonicalVariantKey(r.variant_key ?? '') === wantVk);
   if (!rows.length) return c.json({ error: 'not_in_stock', message: `${tag.ds_no} is not in stock.` }, 409);
   const pf = await assertAuditWritable(db.unscoped(AUDIT_CLIENT), { entityType: 'DS_NUMBER', entityId: tag.id, action: 'UPDATE', companyId: co.companyId });
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
-  const { error: upErr } = await db.from('inventory_lots', scope).update({ unit_cost_sen: sen }).in('id', rows.map((r) => r.id));
+  const deltaSen = revaluationSen(rows, sen);
+  const oldSen = rows[0]!.unit_cost_sen;
+  const { error: upErr } = await db.from('inventory_lots', scope).update({ unit_cost_sen: sen }).eq('item_code', tag.item_code).in('id', rows.map((r) => r.id));
   if (upErr) return c.json({ error: 'update_failed', reason: upErr.message }, 500);
   const rm = (x: number | null) => (x == null ? null : fmtSen(x));
-  const deltaSen = revaluationSen(rows, sen);
   const userV = c.get('user') as { id: string };
   const { error: mvErr } = await db.from('inventory_movements', scope).insert({
     company_id: co.companyId, movement_type: 'ADJUSTMENT', warehouse_id: view.warehouseId, item_code: tag.item_code,
     variant_key: tag.variant_key, product_name: tag.product_name, qty: 0, unit_cost_sen: sen, total_cost_sen: deltaSen,
     source_doc_type: 'DS_VALUE', source_doc_id: tag.id, source_doc_no: tag.ds_no, batch_no: tag.ds_no,
     movement_date: todayMyt(), performed_by: userV.id,
-    notes: `Value ${rm(rows[0]!.unit_cost_sen)} -> ${rm(sen)} per pc: ${reason}`,
+    notes: `Value ${rm(oldSen)} -> ${rm(sen)} per pc: ${reason}`,
   });
   if (mvErr) return c.json({ error: 'movement_failed', reason: `Lot cost changed but the stock card entry was not written: ${mvErr.message}` }, 500);
   await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
     entityType: 'DS_NUMBER', entityId: tag.id, entityDocNo: tag.ds_no, action: 'UPDATE', actor: c.get('houzsUser'), companyId: co.companyId,
     note: `Value changed: ${reason}`,
-    fieldChanges: compactChanges([fieldChange('unit cost', rm(rows[0]!.unit_cost_sen), rm(sen))]),
+    fieldChanges: compactChanges([fieldChange('unit cost', rm(oldSen), rm(sen))]),
   });
   return c.json({ ok: true });
 });
@@ -563,6 +580,7 @@ deadStock.post('/tags/:dsNo/allocate', async (c) => {
     }
     let target = tag;
     if (want < view.onHand) {
+      if (c.get('dsMayTransfer') !== true) return c.json(TRANSFER_REFUSAL, 403);
       const res = await createStockTransfer(c, {
         fromWarehouseId: view.warehouseId, toWarehouseId: view.warehouseId, needsDelivery: false,
         notes: `${want} of ${tag.ds_no} for ${line.doc_no}`,
@@ -577,9 +595,11 @@ deadStock.post('/tags/:dsNo/allocate', async (c) => {
     const pfb = await assertAuditWritable(db.unscoped(AUDIT_CLIENT), { entityType: 'DS_NUMBER', entityId: target.id, action: 'UPDATE', companyId: co.companyId });
     if (!pfb.ok) return c.json(auditUnavailableBody(), 409);
     const userB = c.get('user') as { id: string };
-    const { error: bErr } = await db.from('dead_stock_tags', companyIdScope(co.companyId))
-      .update({ so_item_id: soItemId, allocated_at: new Date().toISOString(), allocated_by: userB.id }).eq('id', target.id).is('so_item_id', null);
+    const { data: wonB, error: bErr } = await db.from('dead_stock_tags', companyIdScope(co.companyId))
+      .update({ so_item_id: soItemId, allocated_at: new Date().toISOString(), allocated_by: userB.id })
+      .eq('id', target.id).eq('status', 'ACTIVE').is('so_item_id', null).select('id').maybeSingle();
     if (bErr) return c.json({ error: 'update_failed', reason: bErr.message }, 500);
+    if (!wonB) return c.json({ error: 'changed_meanwhile', message: `${target.ds_no} was allocated or voided a moment ago. Open it again.` }, 409);
     await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
       entityType: 'DS_NUMBER', entityId: tag.id, entityDocNo: tag.ds_no, action: 'UPDATE', actor: c.get('houzsUser'), companyId: co.companyId,
       note: `${want} of ${view.onHand} pcs allocated by hand to ${line.doc_no}${target.ds_no !== tag.ds_no ? ` as ${target.ds_no}` : ''}`,
@@ -592,6 +612,8 @@ deadStock.post('/tags/:dsNo/allocate', async (c) => {
   if (view.status !== 'FREE' && !(view.status === 'MATCHED' && view.soItemId === soItemId)) {
     return c.json({ error: 'not_free', message: `${tag.ds_no} is ${view.status}${view.soDocNo ? ` (${view.soDocNo})` : ''}. Only a FREE piece can be allocated.` }, 409);
   }
+  const wantsSplit = Number(tag.set_size) > 1 && body.split === true;
+  if (wantsSplit && c.get('dsMayTransfer') !== true) return c.json(TRANSFER_REFUSAL, 403);
   const pf = await assertAuditWritable(db.unscoped(AUDIT_CLIENT), { entityType: 'DS_NUMBER', entityId: tag.id, action: 'UPDATE', companyId: co.companyId });
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
   const user = c.get('user') as { id: string };
@@ -605,7 +627,7 @@ deadStock.post('/tags/:dsNo/allocate', async (c) => {
     note: `Allocated by hand to ${line.doc_no}`, fieldChanges: compactChanges([fieldChange('allocatedTo', null, line.doc_no)]),
   });
   await soHistory(c, line.doc_no, `DS ${tag.ds_no} allocated by hand`, 'dsAllocated', null, tag.ds_no);
-  const split = Number(tag.set_size) > 1 && body.split === true ? await splitSet(c, co.companyId, tag, line.doc_no, view.warehouseId) : null;
+  const split = wantsSplit ? await splitSet(c, co.companyId, tag, line.doc_no, view.warehouseId) : null;
   await recomputeAfter(c, 'ds-allocate');
   if (split instanceof Error) return c.json({ ok: true, splitError: split.message });
   return c.json({ ok: true, split });
@@ -686,6 +708,9 @@ deadStock.post('/tags/:dsNo/return-to-supplier', async (c) => {
   if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
   const view = out.views[0]!;
   if (view.returnBlock || !view.returnPo || !view.warehouseId) return c.json({ error: 'cannot_return', message: `${tag.ds_no}: ${view.returnBlock ?? 'not in stock.'}` }, 409);
+  if (view.onHand > 1) {
+    return c.json({ error: 'bulk_return_unsupported', message: `${tag.ds_no} holds ${view.onHand} pcs. Return to supplier takes the number off one piece only, which would leave the other ${view.onHand - 1} on a voided number, so it is refused for a DS number holding more than one piece.` }, 400);
+  }
   const res = await createStockTransfer(c, {
     fromWarehouseId: view.warehouseId, toWarehouseId: view.warehouseId,
     notes: `${tag.ds_no} back to ${view.returnPo.poNo} for a purchase return`,

@@ -7,7 +7,7 @@ import type { Env, Variables } from '../env';
 import { reverseMovements } from '../lib/inventory-movements';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { buildTransferPayload } from '../lib/stock-transfer-atomic';
-import { planDsRelabel, mintDsNumbers, insertDsTags, voidDsTagsOf, reviveDsTagsOf, syncDsTagQty, dsNumbersPutBack, planDsSlots, isDsBatch, isBulkDsCategory, bulkBuckets, loadDsCategories, type DsSlot, type DsTagInsert } from '../lib/dead-stock-tags';
+import { planDsRelabel, mintDsNumbers, insertDsTags, voidDsTagsOf, reviveDsTagsOf, restoreDsSetSize, syncDsTagQty, dsNumbersPutBack, planDsSlots, isDsBatch, isBulkDsCategory, bulkBuckets, loadDsCategories, type DsSlot, type DsTagInsert } from '../lib/dead-stock-tags';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { activeCompanyId, companyDocPrefix, requireActiveCompanyId,
   NOT_THIS_COMPANY, type CompanyScopeCtx } from '../lib/companyScope';
@@ -355,7 +355,10 @@ async function putDsBack(c: Context<{ Bindings: Env; Variables: Variables }>, co
       note: `${transferNo} cancelled: the piece is back on ${t.dsNo}`, fieldChanges: compactChanges([fieldChange('status', 'VOID', 'ACTIVE')]),
     });
   }
-  return res.error ?? await syncDsTagQty(db.unscoped('library hand-off: syncDsTagQty filters by the companyId passed beside it'), companyId, dsNumbersPutBack(lines));
+  if (res.error) return res.error;
+  const sizeErr = await restoreDsSetSize(db.unscoped('library hand-off: restoreDsSetSize filters by the companyId passed beside it'), companyId, res.revived.map((t) => t.dsNo));
+  if (sizeErr) return sizeErr;
+  return await syncDsTagQty(db.unscoped('library hand-off: syncDsTagQty filters by the companyId passed beside it'), companyId, dsNumbersPutBack(lines));
 }
 
 async function claimTransferReversal(
@@ -409,18 +412,21 @@ stockTransfers.patch('/:id', async (c) => {
 
   const { data: beforeRow, error: beforeErr } = await db
     .from('stock_transfers', companyIdScope(co.companyId))
-    .select('transfer_no, notes, status, from_warehouse_id, to_warehouse_id, company_id')
+    .select('transfer_no, notes, status, from_warehouse_id, to_warehouse_id, company_id, ds_relabel')
     .eq('id', id)
     .maybeSingle();
   if (beforeErr) return c.json({ error: 'load_failed', reason: beforeErr.message }, 500);
   if (!beforeRow) return c.json(NOT_THIS_COMPANY, 404);
   const before = beforeRow as {
     transfer_no: string; notes: string | null; status: string;
-    from_warehouse_id: string; to_warehouse_id: string; company_id: number | null;
+    from_warehouse_id: string; to_warehouse_id: string; company_id: number | null; ds_relabel: boolean | null;
   };
 
   if (itemsInput && before.status !== 'POSTED') {
     return c.json({ error: 'not_posted', message: `Cannot edit items on a ${before.status} transfer.` }, 409);
+  }
+  if (itemsInput && before.ds_relabel === true) {
+    return c.json({ error: 'ds_transfer_locked', message: 'This transfer moves DS numbers (a relabel or a return to supplier), so its lines cannot be edited. Cancel it and make a new one.' }, 409);
   }
   if (itemsInput) {
     const { count: dsLines, error: dsErr } = await db.from('dead_stock_tags', companyIdScope(co.companyId))

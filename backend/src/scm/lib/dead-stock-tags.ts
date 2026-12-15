@@ -256,6 +256,27 @@ export async function reviveDsTagsOf(sb: any, companyId: number, lines: Readonly
   return { revived, error: null };
 }
 
+/** PURE. The set size a DS number's live tags should carry once a cancel revived some: how many there are, or null when it is no set. */
+export function restoredSetSize(active: ReadonlyArray<{ set_size: number | null }>): number | null {
+  return active.length > 1 ? active.length : null;
+}
+
+/** After a cancelled split revived compartments of a sofa set, every live tag of that number reads n/N again (security review of #6558). */
+export async function restoreDsSetSize(sb: any, companyId: number, dsNos: readonly string[]): Promise<string | null> {
+  for (const dsNo of new Set(dsNos)) {
+    // eslint-disable-next-line no-await-in-loop -- one read per revived number, usually one
+    const { data, error } = await scopeToCompanyId(sb.from('dead_stock_tags').select('id, set_size').eq('ds_no', dsNo).eq('status', 'ACTIVE'), companyId);
+    if (error) return error.message as string;
+    const rows = (data ?? []) as Array<{ id: string; set_size: number | null }>;
+    const size = restoredSetSize(rows);
+    if (size == null || rows.every((r) => Number(r.set_size) === size)) continue;
+    // eslint-disable-next-line no-await-in-loop -- see above
+    const up = await scopeToCompanyId(sb.from('dead_stock_tags').update({ set_size: size }).eq('ds_no', dsNo).eq('status', 'ACTIVE'), companyId);
+    if (up.error) return up.error.message as string;
+  }
+  return null;
+}
+
 /** PURE. The qty a lone DS tag should carry: the pieces its lots hold, or its last qty once they are gone (shipped or written off keeps the record). */
 export function dsTagQtyFor(lastQty: number, onHand: number): number {
   return onHand > 0 ? onHand : lastQty;

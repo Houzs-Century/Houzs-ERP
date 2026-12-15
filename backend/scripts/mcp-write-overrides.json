@@ -2129,6 +2129,34 @@
    "body": [
     "date"
    ]
+  },
+  "POST /api/scm/dead-stock/tags/:dsNo/allocate": {
+   "tier": "never",
+   "reason": "hand allocation of a DS piece to an SO line; may split a set through a stock transfer. Stock binding stays in the ERP"
+  },
+  "POST /api/scm/dead-stock/tags/:dsNo/condition": {
+   "tier": "never",
+   "reason": "DS piece condition; DAMAGED takes it out of allocation. Stock decisions stay in the ERP"
+  },
+  "POST /api/scm/dead-stock/tags/:dsNo/rack": {
+   "tier": "never",
+   "reason": "moves a DS piece on the rack ledger; warehouse staff do this in the ERP"
+  },
+  "POST /api/scm/dead-stock/tags/:dsNo/release": {
+   "tier": "never",
+   "reason": "releases a hand-allocated DS piece back to dead stock; stock binding stays in the ERP"
+  },
+  "POST /api/scm/dead-stock/tags/:dsNo/return-to-supplier": {
+   "tier": "never",
+   "reason": "takes the DS number off through a relabel stock transfer for a purchase return; stock moves stay in the ERP"
+  },
+  "POST /api/scm/dead-stock/tags/:dsNo/value": {
+   "tier": "never",
+   "reason": "revalues stock (lot cost plus a valuation movement); money and stock value stay in the ERP"
+  },
+  "POST /api/scm/dead-stock/tags/printed": {
+   "tier": "never",
+   "reason": "stamps DS stickers as printed; printing happens in the ERP"
   }
  }
 }
