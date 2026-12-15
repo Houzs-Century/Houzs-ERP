@@ -13,25 +13,51 @@ export const LIGHT_GREY_MAP_STYLES = [
   { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#c9d6e3' }] },
 ];
 
-/** Night map for the dark theme: dark land, quiet roads, pale labels, POI and transit hidden, so routes and lorries stand out. */
+/** Day map of the Last Mile fleet view: warm ivory land, sage water, pale-gold highways, POI and transit hidden. */
+export const FLEET_DAY_MAP_STYLES = [
+  ...roadmapDeclutterStyles(true),
+  { elementType: 'geometry', stylers: [{ color: '#f4f1ea' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#4f5b55' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#f4f1ea' }, { weight: 3 }] },
+  { featureType: 'landscape.natural', elementType: 'geometry', stylers: [{ color: '#ebe8dd' }] },
+  { featureType: 'administrative', elementType: 'geometry.stroke', stylers: [{ color: '#c9c2b1' }] },
+  { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
+  { featureType: 'administrative.country', elementType: 'labels.text.fill', stylers: [{ color: '#27332e' }] },
+  { featureType: 'administrative.province', elementType: 'labels.text.fill', stylers: [{ color: '#7b6a48' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#ffffff' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#e3ded1' }] },
+  { featureType: 'road.highway', elementType: 'geometry.fill', stylers: [{ color: '#ecdcb9' }] },
+  { featureType: 'road.highway', elementType: 'geometry.stroke', stylers: [{ color: '#d4bd8c' }] },
+  { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#8b8f85' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#c3d6d1' }] },
+  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#6f8b85' }] },
+];
+
+/** Night map for the dark theme: deep forest land, near-black water, bronze highways, pale labels, POI and transit hidden. */
 export const DARK_MAP_STYLES = [
   ...roadmapDeclutterStyles(true),
-  { elementType: 'geometry', stylers: [{ color: '#1b2321' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#9aa7a2' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#1b2321' }] },
-  { featureType: 'administrative', elementType: 'geometry', stylers: [{ color: '#3a4744' }] },
+  { elementType: 'geometry', stylers: [{ color: '#13211c' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#b7c2bb' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#13211c' }, { weight: 3 }] },
+  { featureType: 'landscape.natural', elementType: 'geometry', stylers: [{ color: '#162720' }] },
+  { featureType: 'administrative', elementType: 'geometry.stroke', stylers: [{ color: '#35483f' }] },
   { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
-  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2c3835' }] },
-  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#3d4b47' }] },
-  { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#7f8d88' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0f1716' }] },
+  { featureType: 'administrative.country', elementType: 'labels.text.fill', stylers: [{ color: '#e6ead9' }] },
+  { featureType: 'administrative.province', elementType: 'labels.text.fill', stylers: [{ color: '#c9a868' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#21332c' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#192822' }] },
+  { featureType: 'road.highway', elementType: 'geometry.fill', stylers: [{ color: '#6b5732' }] },
+  { featureType: 'road.highway', elementType: 'geometry.stroke', stylers: [{ color: '#3b3221' }] },
+  { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#80908a' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0a1512' }] },
+  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#4f6b63' }] },
 ];
 
 const HIDE_LABELS = { elementType: 'labels', stylers: [{ visibility: 'off' }] };
 
-/** The quiet base map of the Last Mile fleet view: light grey by day, the night map in the dark theme; road names follow the Labels tick. */
+/** The base map of the Last Mile fleet view: ivory by day, forest night in the dark theme; names follow the Labels tick. */
 export function fleetMapStyles(dark: boolean, labelsOn: boolean) {
-  const base = dark ? DARK_MAP_STYLES : LIGHT_GREY_MAP_STYLES;
+  const base = dark ? DARK_MAP_STYLES : FLEET_DAY_MAP_STYLES;
   return labelsOn ? base : [...base, HIDE_LABELS];
 }
 

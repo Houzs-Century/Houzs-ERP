@@ -63,8 +63,8 @@ describe('fleetMapStyles', () => {
     rules.some((r) => !('featureType' in r) && r.elementType === 'labels' && r.stylers.some((s) => (s as { visibility?: string }).visibility === 'off'));
 
   it('draws pale land by day and dark land in the dark theme, with POI hidden in both', () => {
-    expect(landOf(fleetMapStyles(false, true))).toBe('#f5f5f5');
-    expect(landOf(fleetMapStyles(true, true))).toBe('#1b2321');
+    expect(landOf(fleetMapStyles(false, true))).toBe('#f4f1ea');
+    expect(landOf(fleetMapStyles(true, true))).toBe('#13211c');
     for (const dark of [false, true]) {
       expect(fleetMapStyles(dark, true).some((r) => 'featureType' in r && r.featureType === 'poi')).toBe(true);
     }
