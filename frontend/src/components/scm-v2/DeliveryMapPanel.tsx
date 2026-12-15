@@ -623,8 +623,8 @@ function PanelOverlay({
         if (r.routeId !== picked && (since == null || ghostFade(since, now) <= 0)) continue;
         const d = dashOf(r.style.weight);
         const icons = lineOptions(r.color, r.style, r.arrows).icons ?? [];
-        const dash = icons[0];
-        if (dash) dash.offset = `${((t / 1000) * FLEET_LINE.flowPxPerSec) % d.repeatPx}px`;
+        if (icons.length === 0) continue;
+        icons[0]!.offset = `${((t / 1000) * FLEET_LINE.flowPxPerSec) % d.repeatPx}px`;
         r.line.set('icons', icons);
       }
     };
