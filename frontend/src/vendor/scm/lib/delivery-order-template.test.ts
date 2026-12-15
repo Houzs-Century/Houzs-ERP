@@ -178,7 +178,7 @@ function capture(doc: JsPdf): {
   return { spans, fills, inks, faces, sizes };
 }
 
-async function renderDo(items: ReturnType<typeof itemAt>[], header: typeof HEADER = HEADER) {
+async function renderDo(items: ReturnType<typeof itemAt>[], header: typeof HEADER = HEADER, onDoc: ((doc: JsPdf) => void) | null = null) {
   const [{ jsPDF }, { default: autoTable }, { renderDeliveryOrderInto, DO_PAGE_FORMAT }] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
@@ -186,6 +186,7 @@ async function renderDo(items: ReturnType<typeof itemAt>[], header: typeof HEADE
   ]);
   const doc = new jsPDF({ unit: 'mm', format: DO_PAGE_FORMAT });
   const captured = capture(doc);
+  onDoc?.(doc);
   await renderDeliveryOrderInto(doc, autoTable, header as never, items as never, { logo: LOGO });
   return { doc, ...captured };
 }
@@ -554,21 +555,13 @@ describe('Delivery Order — Theme C template', () => {
       { ...BRANDING_2990, csPhone: '+60 11-6155 6133', csEmail: 'operation@houzscentury.com' },
       '2990',
     );
-    const [{ jsPDF }, { default: autoTable }, { renderDeliveryOrderInto, DO_PAGE_FORMAT }] = await Promise.all([
-      import('jspdf'),
-      import('jspdf-autotable'),
-      import('./delivery-order-pdf'),
-    ]);
-    const doc = new jsPDF({ unit: 'mm', format: DO_PAGE_FORMAT });
-    const { spans } = capture(doc);
     const images: Array<{ y: number; h: number }> = [];
-    const addImage = doc.addImage.bind(doc);
-    vi.spyOn(doc, 'addImage').mockImplementation(((...args: unknown[]) => {
-      images.push({ y: Number(args[3]), h: Number(args[5]) });
-      return (addImage as (...a: unknown[]) => unknown)(...args);
-    }) as typeof doc.addImage);
-    await renderDeliveryOrderInto(doc, autoTable, HEADER as never, [itemAt(1)] as never, {
-      logo: { ...LOGO, width: 3508, height: 700 },
+    const { spans } = await renderDo([itemAt(1)], HEADER, (doc) => {
+      const addImage = doc.addImage.bind(doc);
+      vi.spyOn(doc, 'addImage').mockImplementation(((...args: unknown[]) => {
+        images.push({ y: Number(args[3]), h: Number(args[5]) });
+        return (addImage as (...a: unknown[]) => unknown)(...args);
+      }) as typeof doc.addImage);
     });
     const logo = images[0]!;
     const top = spans.find((s) => s.text === BRANDING_2990.companyName)!.y - 4;
