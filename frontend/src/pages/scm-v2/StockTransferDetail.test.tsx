@@ -5,9 +5,11 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 type SaveCall = { id: string; notes: string; items?: Array<{ itemCode: string; variantKey?: string; qty: number; rackId?: string | null }> };
 const saves: SaveCall[] = [];
+const acks: string[] = [];
+let caps: string[] = [];
 
 const KEY = 'fabriccode=brownie-01|seatheight=28|legheight=default';
-const DETAIL = {
+const DETAIL: { transfer: Record<string, unknown>; lines: Array<Record<string, unknown>>; stockNotBack: boolean } = {
   transfer: {
     id: 'st-1', transfer_no: '2990-ST-2612-001', status: 'POSTED',
     from_warehouse_id: 'w-pj', to_warehouse_id: 'w-kl', transfer_date: '2026-12-01',
@@ -27,6 +29,10 @@ vi.mock('../../vendor/scm/lib/stock-queries', async (importOriginal) => ({
   useInventoryBuckets: () => ({ data: [], isLoading: false }),
   useCancelStockTransfer: () => ({ isPending: false, mutate: vi.fn() }),
   useUpdateStockTransferNotes: () => ({ isPending: false, mutate: (vars: SaveCall) => { saves.push(vars); } }),
+  useAcknowledgeStockTransfer: () => ({ isPending: false, mutate: (id: string) => { acks.push(id); } }),
+}));
+vi.mock('../../auth/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 88, permissions: [], position_capabilities: caps } }),
 }));
 vi.mock('../../vendor/scm/lib/inventory-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/inventory-queries')>()),
@@ -54,7 +60,12 @@ vi.mock('./StockTransferPodSection', () => ({ StockTransferPodSection: () => nul
 import { ConfirmProvider } from '../../vendor/scm/components/ConfirmDialog';
 import { StockTransferDetail } from './StockTransferDetail';
 
-afterEach(() => { saves.length = 0; });
+afterEach(() => {
+  saves.length = 0;
+  acks.length = 0;
+  caps = [];
+  Object.assign(DETAIL.transfer, { ack_required: undefined, acknowledged_at: undefined, acknowledged_by_name: undefined });
+});
 
 const renderAt = (url: string) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })}>
@@ -69,6 +80,37 @@ const renderAt = (url: string) => render(
 const PLAIN = 'Fabric BROWNIE-01 · Seat height 28" · Leg height Default';
 
 describe('StockTransferDetail', () => {
+  test('a holder of the acknowledge capability confirms a waiting transfer with one press', () => {
+    caps = ['scm.transfer.acknowledge'];
+    Object.assign(DETAIL.transfer, { ack_required: true, acknowledged_at: null });
+    renderAt('/scm/stock-transfers/st-1');
+    expect(screen.getByTestId('transfer-ack-state').textContent).toMatch(/Waiting for the receiving warehouse/);
+    fireEvent.click(screen.getByRole('button', { name: /Acknowledge receipt/ }));
+    expect(acks).toEqual(['st-1']);
+  });
+
+  test('without the capability the waiting transfer shows its state and no acknowledge button', () => {
+    Object.assign(DETAIL.transfer, { ack_required: true, acknowledged_at: null });
+    renderAt('/scm/stock-transfers/st-1');
+    expect(screen.getByTestId('transfer-ack-state')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Acknowledge receipt/ })).toBeNull();
+  });
+
+  test('an acknowledged transfer names who confirmed it and offers no second press', () => {
+    caps = ['scm.transfer.acknowledge'];
+    Object.assign(DETAIL.transfer, { ack_required: true, acknowledged_at: '2026-12-01T03:00:00Z', acknowledged_by_name: 'Test Receiver' });
+    renderAt('/scm/stock-transfers/st-1');
+    expect(screen.getByTestId('transfer-ack-state').textContent).toMatch(/Receipt acknowledged by Test Receiver/);
+    expect(screen.queryByRole('button', { name: /Acknowledge receipt/ })).toBeNull();
+  });
+
+  test('a transfer made before acknowledgement existed shows no receipt line', () => {
+    caps = ['scm.transfer.acknowledge'];
+    renderAt('/scm/stock-transfers/st-1');
+    expect(screen.queryByTestId('transfer-ack-state')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Acknowledge receipt/ })).toBeNull();
+  });
+
   test('a posted transfer shows each line\'s variant in plain words and its rack at the destination', () => {
     renderAt('/scm/stock-transfers/st-1');
     expect(screen.getAllByText(PLAIN)).toHaveLength(2);

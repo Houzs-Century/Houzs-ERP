@@ -9,11 +9,14 @@ Warehouse-to-warehouse stock movement — `scm.stock_transfers` + `scm.stock_tra
 - `PATCH /:id/cancel` moves `POSTED -> CANCELLED` and reverses the paired movements; refused (409 `goods_already_moved`) when the destination has already sent the goods on. `DELETE` is disabled — cancel is the only way out.
 - `PATCH /:id` body carries two independent things: `notes` (header, any status, plain column write) and `items` (POSTED only — a FULL replace of the line list: SKU/variant/qty/line-notes). An `items` edit reverses every movement the transfer wrote (`reverseMovements`, same helper Cancel uses), replaces the lines, then re-applies via `fn_stock_transfer_apply` — un-post + re-post under the same doc id/number. Every new (item, variant) bucket's requested qty is checked against on-hand at the source warehouse BEFORE anything is written (today's open qty + however much of that same bucket the transfer's OLD lines already took, since reversal returns exactly that) — a bucket that would go negative 409s (`insufficient_stock`) with nothing touched. The warehouse pair itself is not editable.
 - After a successful post, the create screen locks (Post button replaced by "Open transfer" / "New stock transfer") — "New" remounts the form rather than navigating or resetting fields, because each create screen mints one idempotency key per mount and a same-route navigation is a router no-op that would let the next, different transfer go out under the first one's key.
+- Receipt acknowledgement: a transfer created since migration 20261214T1900 carries `ack_required` and waits for one `POST /:id/acknowledge`, which stamps `acknowledged_at` / `acknowledged_by` / `acknowledged_by_name` and writes a history row. It records that the goods arrived; stock, cost and racks do not move, and the status stays POSTED. Pressing it twice keeps the first stamp. A CANCELLED transfer is refused. `GET /?ack=pending` lists the waiting ones; `GET /awaiting-ack/count` feeds the sidebar count on Transfers (`transfer-acknowledgements`).
 - The right-click menu offers only Open, Print and Cancel — no Confirm (the document is POSTED at the moment it's created), no convert/transfer-to (it is the end of its own document chain). The detail page itself has an Edit button (next to History/Print, beside the status pill, and as a row action on the main list) that unlocks Notes and, while POSTED, the line SKU/variant/qty.
 
 ## Permissions
 
 - Mounted under the standard SCM warehouse area guard; read and write share one gate.
+- Acknowledging is the position capability `scm.transfer.acknowledge` (Team > Roles & Permissions, seeded to Logistic Admin) and nothing else: transfer edit access does not grant it, so the person who posts a transfer does not confirm its arrival. A holder may read transfers and post the acknowledgement without transfer edit access (`readBypass` / `writeBypass` on the mount).
+- Needs lorry: the new-transfer form (desktop and phone) requires a Yes / No answer, stored as `needs_delivery` (null on older transfers and on a client that did not ask). A POSTED transfer with Yes and no non-cancelled `dp_orders` row carrying its `stock_transfer_id` is on `GET /awaiting-delivery`, which feeds the pop-up `TransferDeliveryNotice` (polled every minute, both shells). Arrange opens Delivery Planning with `?newTransfer=<id>`, which opens the new-job drawer on Transfer item with that transfer picked; saving the job clears the notice. `POST /:id/delivery-not-needed` flips Yes to No. All of it is the position capability `scm.transfer.arrange_delivery` (seeded to Logistic Admin); the phone lists and clears but cannot create the job.
 
 ## Rules that must not break
 
@@ -37,6 +40,8 @@ Warehouse-to-warehouse stock movement — `scm.stock_transfers` + `scm.stock_tra
 
 - `backend/src/scm/routes/stock-transfers.ts` — API surface.
 - `backend/src/scm/lib/stock-transfer-atomic.ts` — `buildTransferPayload`.
+- `backend/src/scm/lib/transfer-acknowledge.ts` — the acknowledge capability gate and the waiting count.
+- `backend/src/scm/lib/transfer-delivery-need.ts` — the arrange-delivery capability gate; `frontend/src/components/TransferDeliveryNotice.tsx` — the pop-up.
 - `backend/src/db/migrations-pg/0192_scm_stock_transfer_atomic.sql` — `fn_stock_transfer_apply`.
 - `frontend/src/pages/scm-v2/StockTransfersListV2.tsx`, `StockTransferNew.tsx`, `StockTransferDetail.tsx` — desktop surfaces.
 - `frontend/src/mobile/MobileStockTransferNew.tsx` — mobile create.
