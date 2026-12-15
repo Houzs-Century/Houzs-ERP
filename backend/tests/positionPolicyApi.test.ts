@@ -125,9 +125,15 @@ describe("position_policy — a Title's row decides the session", () => {
   test("PUT validates, upserts, audits; GET reports source row|name; DELETE returns to the name rule", async () => {
     const admin = await seedPositionedUser({
       email: "ppol-admin@test.local",
-      permissions: ["users.read", "users.manage", "roles.manage"],
+      permissions: ["*"],
       positionName: "Test Policy Admin",
       positionSlug: "test_policy_admin",
+    });
+    const hr = await seedPositionedUser({
+      email: "ppol-hr@test.local",
+      permissions: ["users.read", "users.manage", "roles.manage"],
+      positionName: "Test Policy HR",
+      positionSlug: "test_policy_hr",
     });
     const target = await seedPositionedUser({
       email: "ppol-target@test.local",
@@ -160,6 +166,13 @@ describe("position_policy — a Title's row decides the session", () => {
       cohort: "restricted", profile: null, can_move_money: false, can_write_config: false, is_fleet: true,
     });
     expect(bad.status).toBe(400);
+
+    // Security audit review M3: a sales director profile or a logistic duty is beyond a plain full-cohort HR Title.
+    const beyond = await api("PUT", `/api/position-policy/${target.positionId}`, hr.bearer, {
+      cohort: "sales", profile: "director", can_move_money: false, can_write_config: false, is_fleet: false, duty: "logistic",
+    });
+    expect(beyond.status).toBe(403);
+    expect(beyond.json.code).toBe("grant_exceeds_yours");
 
     const ok = await api("PUT", `/api/position-policy/${target.positionId}`, admin.bearer, {
       cohort: "sales", profile: "director", can_move_money: false, can_write_config: false, is_fleet: false, duty: "logistic",
