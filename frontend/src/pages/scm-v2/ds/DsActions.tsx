@@ -79,6 +79,35 @@ export function ChangeRackModal({ tag, onClose }: { tag: DsTag; onClose: () => v
   );
 }
 
+/** The Rack cell of one numbered piece: click to move it to another rack of its warehouse. */
+export function RackCell({ tag }: { tag: DsTag }) {
+  const [open, setOpen] = useState(false);
+  const label = tag.rackLabel && tag.rackLabel !== '-' ? <span className="font-semibold">{tag.rackLabel}</span> : <span className="text-ink-muted">No rack</span>;
+  if (!canChangeRack(tag)) return label;
+  return (
+    <>
+      <button type="button" title="Change the rack" onClick={(e) => { e.stopPropagation(); setOpen(true); }}
+        className="cursor-pointer whitespace-nowrap rounded px-1 hover:ring-2 hover:ring-primary/30">{label}</button>
+      {open && <ChangeRackModal tag={tag} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** The Value cell of one numbered piece: click to edit its unit cost with a reason; a piece with no cost shows a No cost chip. */
+export function ValueCell({ tag, text }: { tag: DsTag; text: string }) {
+  const act = useEditValueAction();
+  const noCost = !tag.unitCostSen;
+  const shown = noCost
+    ? <span className="inline-block whitespace-nowrap rounded border border-amber-500/40 bg-warning-bg px-1 text-[10px] font-semibold text-warning-text">No cost</span>
+    : <span className="whitespace-nowrap">{text}</span>;
+  if (!canEditValue(tag)) return shown;
+  return (
+    <button type="button" title={noCost ? 'No cost yet. Click to set the value.' : 'Edit the value'} disabled={act.busy}
+      onClick={(e) => { e.stopPropagation(); void act.run(tag); }}
+      className="cursor-pointer rounded px-1 hover:ring-2 hover:ring-primary/30">{shown}</button>
+  );
+}
+
 /** Button form of ChangeRackModal. */
 export function ChangeRackButton({ tag, size = 'sm' }: { tag: DsTag; size?: Size }) {
   const [open, setOpen] = useState(false);

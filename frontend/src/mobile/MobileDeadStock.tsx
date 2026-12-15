@@ -6,7 +6,7 @@ import { useDeadPieces, useDsTags, fmtSen, pieceNumberLabel, conditionLabel, DS_
 import { compactVariant } from "../vendor/scm/lib/ds-variant-rows";
 import { primaryWhy, whyShort, whyTooltip } from "../vendor/scm/lib/dead-stock-why-label";
 import { useDsPrint } from "../vendor/scm/lib/ds-print";
-import { AllocateButton, ChangeRackButton, EditValueButton } from "../pages/scm-v2/ds/DsActions";
+import { AllocateButton, ChangeRackButton, EditValueButton, ValueCell } from "../pages/scm-v2/ds/DsActions";
 import { DsDetailBody } from "../pages/scm-v2/ds/DsDetail";
 
 type Chip = "ALL" | "NONE" | "NUMBERED";
@@ -37,7 +37,7 @@ const DsCard = ({ t, onOpen, print }: { t: DsTag; onOpen: () => void; print: () 
       {t.condition !== "GOOD" && <span className="spill">{conditionLabel(t.condition)}</span>}
     </div>
     <div style={{ fontSize: 12 }}>{compactVariant(t.variantKey) || "-"}</div>
-    <div style={{ fontSize: 12 }}>{t.warehouseCode ?? "-"} · <strong>{t.rackLabel && t.rackLabel !== "-" ? `Rack ${t.rackLabel}` : "No rack"}</strong> · {fmtSen(t.unitCostSen)}</div>
+    <div style={{ fontSize: 12 }}>{t.warehouseCode ?? "-"} · <strong>{t.rackLabel && t.rackLabel !== "-" ? `Rack ${t.rackLabel}` : "No rack"}</strong> · <ValueCell tag={t} text={fmtSen(t.unitCostSen)} /></div>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
       <button type="button" className="chip" onClick={print}>{t.printCount ? "Reprint" : "Print"}</button>
       <ChangeRackButton tag={t} />

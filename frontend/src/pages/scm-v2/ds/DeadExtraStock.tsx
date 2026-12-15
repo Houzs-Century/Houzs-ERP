@@ -17,7 +17,7 @@ import { useDeadPieces, useDsTags, useDsChangeRack, fmtSen, fmtCount, pieceNumbe
 import { writeLineExportFile, type LineExportMatrix } from '../../../components/dataTableLineExport';
 import { useDsPrint } from '../../../vendor/scm/lib/ds-print';
 import { mrpViews, rowBelongsToView } from '../mrp-views';
-import { ConditionEdit, DsLink, WhyCell } from './DsActions';
+import { ConditionEdit, DsLink, RackCell, ValueCell, WhyCell } from './DsActions';
 import { DeadStockRowActions, canFillVariant, type DeadRow, type RowTransfer } from './DeadStockRowActions';
 import { FillVariantDialog } from './FillVariantDialog';
 import { AutoAssignDsDialog, assignSetKey } from './AutoAssignDsDialog';
@@ -376,7 +376,7 @@ export function DeadExtraStock() {
     {
       key: 'value', label: 'Value', width: '100px', align: 'right', filterType: 'number', exportFormat: 'money',
       getValue: rowValue, numberValue: (r) => rowValue(r) / 100, exportValue: (r) => rowValue(r) / 100,
-      render: (r) => <span className="whitespace-nowrap">{fmtSen(rowValue(r))}</span>,
+      render: (r) => { const l = leaves(r); const one = l.length === 1 && l[0]!.kind === 'ds' ? l[0]!.t : null; return one ? <ValueCell tag={one} text={fmtSen(rowValue(r))} /> : <span className="whitespace-nowrap">{fmtSen(rowValue(r))}</span>; },
       total: (rs) => fmtSen(rs.reduce((n, r) => n + rowValue(r), 0)),
     },
     {
@@ -392,7 +392,7 @@ export function DeadExtraStock() {
     {
       key: 'rack', label: 'Rack', width: '76px',
       getValue: (r) => rowRack(r) ?? 'No rack',
-      render: (r) => (rowRack(r) ? <span className={`${oneLine} font-semibold`} title={rowRack(r) ?? undefined}>{rowRack(r)}</span> : <span className="text-ink-muted">No rack</span>),
+      render: (r) => { const l = leaves(r); if (l.length === 1 && l[0]!.kind === 'ds') return <RackCell tag={l[0]!.t} />; return rowRack(r) ? <span className={`${oneLine} font-semibold`} title={rowRack(r) ?? undefined}>{rowRack(r)}</span> : <span className="text-ink-muted">No rack</span>; },
     },
     {
       key: 'condition', label: 'Condition', width: '96px',
@@ -429,10 +429,10 @@ export function DeadExtraStock() {
         item: itemCell(p.itemCode, p.variantKey, p.productName, m.kind === 'piece' && canFillVariant(m.p) ? m.p : null),
         warehouse: p.warehouseCode ?? '-',
         qty: oneQty(m),
-        value: <span className="whitespace-nowrap">{fmtSen(oneValue(m))}</span>,
+        value: m.kind === 'ds' ? <ValueCell tag={m.t} text={fmtSen(oneValue(m))} /> : <span className="whitespace-nowrap">{fmtSen(oneValue(m))}</span>,
         idle: m.kind === 'piece' ? m.p.idleDays ?? '-' : '-',
         number: numberCell(m),
-        rack: oneRack(m) ?? <span className="text-ink-muted">No rack</span>,
+        rack: m.kind === 'ds' ? <RackCell tag={m.t} /> : oneRack(m) ?? <span className="text-ink-muted">No rack</span>,
         condition: m.kind === 'ds' ? <ConditionEdit tags={[m.t]} /> : '-',
         reason: <WhyCell why={extraOf(m).why} />,
         actions: actionsCell(m, [m]),

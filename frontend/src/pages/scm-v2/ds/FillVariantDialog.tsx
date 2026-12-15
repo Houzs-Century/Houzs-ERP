@@ -4,7 +4,8 @@ import { Button } from '@2990s/design-system';
 import { CenteredModal } from '../../../vendor/scm/components/Modal';
 import { LineRackSelect } from '../../../vendor/scm/components/LineRackSelect';
 import { NumberInput } from '../../../vendor/scm/components/NumberInput';
-import { VariantAxisFields } from '../../../vendor/scm/components/VariantAxisFields';
+import { VariantAxisFields, variantComplete } from '../../../vendor/scm/components/VariantAxisFields';
+import fieldStyles from '../SalesOrderDetail.module.css';
 import { useVariantAxisData } from '../../../vendor/scm/lib/variant-axis-data';
 import { useStockAdjustment, type StockAdjustmentLineInput } from '../../../vendor/scm/lib/stock-queries';
 import { authedFetch } from '../../../vendor/scm/lib/authed-fetch';
@@ -35,6 +36,7 @@ export function FillVariantDialog({ piece, onClose }: { piece: DeadPiece; onClos
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ id: string; no: string; ds: string[] } | null>(null);
   const itemGroup = (piece.category ?? '').toLowerCase();
+  const ready = variantComplete(itemGroup, variants) && qty >= 1 && qty <= piece.qty;
 
   const save = async () => {
     setError(null);
@@ -69,12 +71,12 @@ export function FillVariantDialog({ piece, onClose }: { piece: DeadPiece; onClos
             <VariantAxisFields itemGroup={itemGroup} variants={variants} maint={axis.maint} fabrics={axis.fabrics} specialsPools={axis.specialsPools} onChange={setVariants} />
           ) : <p>Loading the variant options...</p>}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-3)', alignItems: 'end' }}>
-            <label style={{ display: 'grid', gap: 4, fontSize: 'var(--fs-13)' }}>
-              Pieces to re-key (max {piece.qty})
-              <NumberInput value={qty} onValueChange={(n) => setQty(Math.min(piece.qty, Math.max(1, Math.round(n ?? 1))))} sign="unsigned" decimal={false} step={1} min={1} aria-label="Pieces to re-key" />
+            <label className={fieldStyles.field}>
+              <span className={fieldStyles.fieldLabel}>Pieces to re-key (max {piece.qty})</span>
+              <NumberInput className={fieldStyles.fieldInput} value={qty} onValueChange={(n) => setQty(Math.min(piece.qty, Math.max(1, Math.round(n ?? 1))))} sign="unsigned" decimal={false} step={1} min={1} aria-label="Pieces to re-key" />
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 'var(--fs-13)' }}>
-              Rack
+            <label className={fieldStyles.field}>
+              <span className={fieldStyles.fieldLabel}>Rack</span>
               <LineRackSelect warehouseId={piece.warehouseId} value={rackId} onChange={setRackId} ariaLabel="Rack" />
             </label>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 'var(--fs-13)' }}>
@@ -84,7 +86,7 @@ export function FillVariantDialog({ piece, onClose }: { piece: DeadPiece; onClos
           {error && <p role="alert" style={{ margin: 0, color: 'var(--c-festive-b, #B8331F)', fontSize: 'var(--fs-13)', whiteSpace: 'pre-wrap' }}>{error}</p>}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
             <Button variant="ghost" size="md" onClick={onClose}>Cancel</Button>
-            <Button variant="primary" size="md" disabled={post.isPending || !axis.maint} onClick={() => void save()}>{post.isPending ? 'Saving...' : 'Save variant'}</Button>
+            <Button variant="primary" size="md" disabled={post.isPending || !axis.maint || !ready} title={ready ? undefined : 'Pick every variant first.'} onClick={() => void save()}>{post.isPending ? 'Saving...' : 'Save variant'}</Button>
           </div>
         </>
       )}
