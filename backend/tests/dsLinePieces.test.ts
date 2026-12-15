@@ -54,6 +54,12 @@ describe('withDsPieces names the Source chips', () => {
     const chips = [{ po: null, qty: 1, kind: 'adjustment', doc: 'HC-DS403' }, { po: null, qty: 1, kind: 'adjustment', doc: 'HC-DS406' }, { po: 'HC-PO-1', qty: 1, kind: 'po' }];
     expect(withDsPieces(chips, [{ dsNo: 'HC-DS403', qty: 1 }, { dsNo: 'HC-DS404', qty: 1 }]).map((c) => c.doc ?? c.po)).toEqual(['HC-DS403', 'HC-DS404', 'HC-PO-1']);
   });
+  test('the live shape (kind po, DS number in po, with its trail): 403+406 becomes 403+404, 403 keeps its trail', () => {
+    const placed = [{ type: 'STOCK_TRANSFER', docNo: 'HC-ST-2612-017', qty: 1 }];
+    const chips = [{ po: 'HC-DS403', kind: 'po', qty: 1, placed }, { po: 'HC-DS406', kind: 'po', qty: 1, placed }];
+    const out = withDsPieces(chips, [{ dsNo: 'HC-DS403', qty: 1 }, { dsNo: 'HC-DS404', qty: 1 }]);
+    expect(out).toEqual([{ po: 'HC-DS403', kind: 'po', qty: 1, placed }, { po: 'HC-DS404', kind: 'po', qty: 1 }]);
+  });
   test('different DS totals leave the chips alone rather than invent or lose a unit', () => {
     const chips = [{ po: null, qty: 2, kind: 'adjustment', doc: 'HC-DS403' }];
     expect(withDsPieces(chips, [{ dsNo: 'HC-DS403', qty: 1 }])).toEqual(chips);

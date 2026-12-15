@@ -144,23 +144,33 @@ export async function loadDsLinePieces(
   return out;
 }
 
-type ChipLike = { po: string | null; qty: number; kind: string; doc?: string | null; label?: string | null };
+type ChipLike = { po: string | null; qty: number; kind: string; doc?: string | null; label?: string | null; placed?: unknown };
+
+const dsOfChip = (ch: ChipLike): string | null => {
+  if (ch.po && isDsBatch(ch.po)) return ch.po;
+  if (ch.kind === 'adjustment' && ch.doc && isDsBatch(ch.doc)) return ch.doc;
+  return null;
+};
 
 /**
  * PURE. A line's ready chips with its DS chips named from dsPiecesOfLines instead
  * of the FIFO guess. Only when both count the same DS units, so no qty is invented
- * or lost; any other chip (PO batch, un-batched stock) stays as it is.
+ * or lost; any other chip (PO batch, un-batched stock) stays as it is. A chip keeps
+ * the trail (placed) of the FIFO chip of the same DS number, and none otherwise.
  */
 export function withDsPieces<C extends ChipLike>(chips: readonly C[], pieces: readonly DsPiece[]): C[] {
   if (!pieces.length) return [...chips];
-  const isDsChip = (ch: C): boolean => ch.kind === 'adjustment' && !!ch.doc && isDsBatch(ch.doc);
-  const dsChips = chips.filter(isDsChip);
+  const dsChips = chips.filter((ch) => dsOfChip(ch) !== null);
   const fifoQty = dsChips.reduce((n, ch) => n + ch.qty, 0);
   const ownQty = pieces.reduce((n, p) => n + p.qty, 0);
-  if (fifoQty !== ownQty) return [...chips];
-  const proto: C | undefined = dsChips.at(0);
-  const named = pieces.map((p) => ({ ...(proto ?? {}), po: null, kind: 'adjustment', doc: p.dsNo, qty: p.qty }) as unknown as C);
-  return [...named, ...chips.filter((ch) => !isDsChip(ch))];
+  if (fifoQty !== ownQty || !dsChips.length) return [...chips];
+  const named = pieces.map((p) => {
+    const same = dsChips.find((ch) => dsOfChip(ch) === p.dsNo);
+    if (same) return { ...same, qty: p.qty };
+    const { placed: _drop, ...proto } = dsChips[0]!;
+    return (proto.po && isDsBatch(proto.po) ? { ...proto, po: p.dsNo, qty: p.qty } : { ...proto, doc: p.dsNo, qty: p.qty }) as unknown as C;
+  });
+  return [...named, ...chips.filter((ch) => dsOfChip(ch) === null)];
 }
 
 /** The detail and list payloads: every DS number a line stands on, and its chips named by them. */
