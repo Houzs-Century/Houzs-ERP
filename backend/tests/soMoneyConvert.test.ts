@@ -24,6 +24,8 @@
        or deleted by hand; the any-status list beside Finance's.
    Real handlers, fake PostgREST (fakeSb). */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
@@ -229,6 +231,39 @@ describe('convert — a payment row on the new order', () => {
 
   test('the PATCH door refuses a converted row — it is moved back by deleting it', () => {
     expect(rawSo).toContain("if (String(before.method) === 'converted') return c.json({ error: 'converted_row_not_editable'");
+  });
+});
+
+/* The phone's own body, from the file its payment forms are held to. `convert` above always dates its row; the phone
+   sent no day, so every Convert keyed on a phone was refused while both halves' tests were green (2026-12-15). */
+const PHONE = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/phone-converted-payment.json'), 'utf8')).body as Row;
+
+describe('convert from the phone', () => {
+  const post = (app: Hono, body: unknown) => app.request(`/mfg-sales-orders/${NEW}/payments`, json(body));
+
+  test('what its forms post is recorded: sheet, code and slip as typed, the day and collector the source order\'s', async () => {
+    const { app } = harness({ pending_slip_uploads: [{ upload_session_id: PHONE.uploadSessionId, r2_key: 'slips/phone.jpg', status: 'uploaded' }] });
+    const res = await post(app, PHONE);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect((await res.json() as { payment: Row }).payment).toMatchObject({
+      so_doc_no: NEW, method: 'converted', converted_from_so_doc_no: OLD, amount_sen: PHONE.amountSen,
+      account_sheet: PHONE.accountSheet, approval_code: PHONE.approvalCode, slip_key: 'slips/phone.jpg',
+      paid_at: '2026-07-01', collected_by: 'staff-1',
+    });
+  });
+
+  test('its day may be missing (a phone page still open from before the fix) or cleared; any other payment still owes one', async () => {
+    const { app } = harness({ pending_slip_uploads: [{ upload_session_id: 'sess-1', r2_key: 'slips/cash.jpg', status: 'uploaded' }] });
+    const cash = (paidAt: string | undefined) => post(app, { paidAt, method: 'cash', amountSen: 10_000, uploadSessionId: 'sess-1' });
+    for (const paidAt of [undefined, '']) {
+      const moved = await post(app, { paidAt, method: 'converted', convertedFromDocNo: OLD, amountSen: 10_000 });
+      expect(moved.status, await moved.clone().text()).toBe(201);
+      expect((await moved.json() as { payment: Row }).payment).toMatchObject({ amount_sen: 10_000, paid_at: '2026-07-01' });
+      const keyed = await cash(paidAt);
+      expect(keyed.status).toBe(400);
+      expect(await keyed.json()).toMatchObject({ error: 'invalid_body', issues: [{ path: ['paidAt'], message: 'Required' }] });
+    }
+    expect((await cash('2026-09-15')).status).toBe(201);
   });
 });
 
