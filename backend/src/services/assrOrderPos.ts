@@ -22,7 +22,7 @@ export async function attachOrderPurchaseOrders(
   }
   await Promise.all(
     [...byCompany].map(async ([companyId, group]) => {
-      const links = await soPoLinks(sb, [...new Set(group.map((r) => r.doc_no as string))], companyId, "drop").catch(() => null);
+      const links = await soPoLinks(sb, [...new Set(group.map((r) => r.doc_no as string))], companyId, "drop");
       if (!links) return;
       for (const r of group) {
         const codes = new Set((itemCodesById.get(Number(r.id)) ?? []).map((c) => c.trim().toUpperCase()).filter(Boolean));
