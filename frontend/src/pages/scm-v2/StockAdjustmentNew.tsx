@@ -70,6 +70,7 @@ import { type FabricLite } from '../../vendor/scm/lib/fabric-queries';
 import styles from './SalesOrderDetail.module.css';
 import lineStyles from './StockTransferNew.module.css';
 import { useColumnWidths, type ColumnWidthSpec } from './finance/useColumnWidths';
+import { useColumnOrder, type ColumnOrder } from './useColumnOrder';
 import { PageHeader } from '../../components/Layout';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
@@ -200,7 +201,7 @@ const LINE_COLUMNS: ReadonlyArray<{ label: string; right?: boolean }> = [
   { label: 'Qty * (±)', right: true },
   { label: 'Unit cost (RM)', right: true },
   { label: 'Rack' },
-  { label: 'Give DS number' },
+  { label: 'DS no.' },
   { label: 'Reason *' },
   { label: 'Note' },
   { label: '' },
@@ -216,8 +217,9 @@ const LINE_WIDTHS: ColumnWidthSpec = {
 };
 
 function AdjustmentLineRow({
-  line, warehouseId, allSkus, maint, fabrics, specialsPools, setLine, removeLine, canRemove, reportState, canEnterCost,
+  line, warehouseId, allSkus, maint, fabrics, specialsPools, setLine, removeLine, canRemove, reportState, canEnterCost, co,
 }: {
+  co: ColumnOrder;
   line: LineDraft;
   warehouseId: string;
   allSkus: Array<{ id: string | number; code: string; name: string; category?: string }>;
@@ -306,132 +308,134 @@ function AdjustmentLineRow({
   return (
     <>
       <tr data-cw-row="">
-        <td>
-          <input
-            type="text"
-            list={`stock-adjustment-skus-${line._key}`}
-            value={line.itemCode}
-            onChange={(e) => onPickSku(e.target.value)}
-            placeholder="Type or pick a SKU code…"
-            className={styles.fieldInput}
-            style={{ fontFamily: 'var(--font-mono)' }}
-          />
-          <datalist id={`stock-adjustment-skus-${line._key}`}>
-            {sortByText(allSkus).map((p) => (
-              <option key={p.id} value={p.code}>{p.name} · {mfgCategoryLabel(p.category)}</option>
-            ))}
-          </datalist>
-        </td>
-
-        <td>
-          <input
-            type="text"
-            value={line.productName}
-            onChange={(e) => setLine(line._key, { productName: e.target.value })}
-            placeholder="(auto-filled — editable)"
-            className={styles.fieldInput}
-            style={{ background: 'var(--c-cream)', color: 'var(--c-ink)' }}
-          />
-        </td>
-
-        <td className={styles.tableRight}>
-          <NumberInput
-            value={line.qty}
-            sign="signed"
-            decimal={false}
-            onValueChange={(n) => {
-              let q = n ?? 0;
-              if (q < 0 && bucketQtyCap != null) q = Math.max(q, -bucketQtyCap);
-              setLine(line._key, { qty: q });
-            }}
-            className={styles.fieldInput}
-            aria-label={`Qty for ${line.itemCode || 'line'}`}
-            title="Positive = increase (found / recount up); negative = decrease (write-off / damage / loss)"
-            style={{
-              textAlign: 'right',
-              fontFamily: 'var(--font-mono)',
-              color: line.qty < 0 ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--c-ink)',
-            }}
-          />
-        </td>
-
-        <td className={canEnterCost && line.qty > 0 ? styles.tableRight : `${styles.tableRight} ${lineStyles.textCell}`}>
-          {canEnterCost && line.qty > 0 ? (
-            <NumberInput
-              value={line.costRm}
-              sign="unsigned"
-              decimal
-              onValueChange={(n) => setLine(line._key, { costRm: n, costAuto: false })}
-              className={styles.fieldInput}
-              placeholder={line.rekeyOf ? 'Same as the line out' : 'Current cost'}
-              aria-label={`Unit cost (RM) for ${line.itemCode || 'line'}`}
-              title="Unit cost of the found stock, in RM. Blank = the cost this item already carries here."
-              style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}
-            />
-          ) : <span className={styles.muted}>—</span>}
-        </td>
-
-        <td className={line.qty !== 0 ? undefined : lineStyles.textCell}>
-          {line.qty !== 0 ? (
-            <LineRackSelect
-              warehouseId={warehouseId}
-              value={line.rackId}
-              onChange={(rackId) => setLine(line._key, { rackId })}
-              ariaLabel={line.qty < 0 ? `Rack to take ${line.itemCode || 'line'} from` : `Rack for ${line.itemCode || 'line'}`}
-              className={styles.fieldInput}
-            />
-          ) : <span className={styles.muted}>—</span>}
-        </td>
-
-        <td style={{ textAlign: 'center' }}>
-          {line.qty > 0 && !line.storedKey ? (
+        {co.cells([
+          <td>
             <input
-              type="checkbox"
-              checked={line.giveDs}
-              onChange={(e) => setLine(line._key, { giveDs: e.target.checked, ...(e.target.checked ? { batchNo: '' } : {}) })}
-              aria-label={`Give DS number for ${line.itemCode || 'line'}`}
-              title="Each piece gets its own DS number, assigned automatically when you save"
+              type="text"
+              list={`stock-adjustment-skus-${line._key}`}
+              value={line.itemCode}
+              onChange={(e) => onPickSku(e.target.value)}
+              placeholder="Type or pick a SKU code…"
+              className={styles.fieldInput}
+              style={{ fontFamily: 'var(--font-mono)' }}
             />
-          ) : <span className={styles.muted}>—</span>}
-        </td>
-
-        <td>
-          <select
-            value={line.reasonCode}
-            onChange={(e) => setLine(line._key, { reasonCode: e.target.value })}
-            className={styles.fieldInput}
-            aria-label={`Reason for ${line.itemCode || 'line'}`}
-          >
-            <option value="">— Pick a reason —</option>
-            {sortByText(ADJUSTMENT_REASONS).map((r) => (
-              <option key={r.code} value={r.code}>{r.label}</option>
-            ))}
-          </select>
-        </td>
-
-        <td>
-          <input
-            type="text"
-            value={line.notes}
-            onChange={(e) => setLine(line._key, { notes: e.target.value })}
-            placeholder="(optional) — e.g. 'Lot #4, water damage'"
-            className={styles.fieldInput}
-          />
-        </td>
-
-        <td>
-          <span className={`${styles.actionsCell} ${lineStyles.actionCell}`}>
-            <button
-              type="button"
-              onClick={() => removeLine(line._key)}
-              className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
-              disabled={!canRemove}
-              title="Remove line"
+            <datalist id={`stock-adjustment-skus-${line._key}`}>
+              {sortByText(allSkus).map((p) => (
+                <option key={p.id} value={p.code}>{p.name} · {mfgCategoryLabel(p.category)}</option>
+              ))}
+            </datalist>
+          </td>
+  ,
+          <td>
+            <input
+              type="text"
+              value={line.productName}
+              onChange={(e) => setLine(line._key, { productName: e.target.value })}
+              placeholder="(auto-filled — editable)"
+              className={styles.fieldInput}
+              style={{ background: 'var(--c-cream)', color: 'var(--c-ink)' }}
+            />
+          </td>
+  ,
+          <td className={styles.tableRight}>
+            <NumberInput
+              value={line.qty}
+              sign="signed"
+              decimal={false}
+              onValueChange={(n) => {
+                let q = n ?? 0;
+                if (q < 0 && bucketQtyCap != null) q = Math.max(q, -bucketQtyCap);
+                setLine(line._key, { qty: q });
+              }}
+              className={styles.fieldInput}
+              aria-label={`Qty for ${line.itemCode || 'line'}`}
+              title="Positive = increase (found / recount up); negative = decrease (write-off / damage / loss)"
+              style={{
+                textAlign: 'right',
+                fontFamily: 'var(--font-mono)',
+                color: line.qty < 0 ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--c-ink)',
+              }}
+            />
+          </td>
+  ,
+          <td className={canEnterCost && line.qty > 0 ? styles.tableRight : `${styles.tableRight} ${lineStyles.textCell}`}>
+            {canEnterCost && line.qty > 0 ? (
+              <NumberInput
+                value={line.costRm}
+                sign="unsigned"
+                decimal
+                onValueChange={(n) => setLine(line._key, { costRm: n, costAuto: false })}
+                className={styles.fieldInput}
+                placeholder={line.rekeyOf ? 'Same as the line out' : 'Current cost'}
+                aria-label={`Unit cost (RM) for ${line.itemCode || 'line'}`}
+                title="Unit cost of the found stock, in RM. Blank = the cost this item already carries here."
+                style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}
+              />
+            ) : <span className={styles.muted}>—</span>}
+          </td>
+  ,
+          <td className={line.qty !== 0 ? undefined : lineStyles.textCell}>
+            {line.qty !== 0 ? (
+              <LineRackSelect
+                warehouseId={warehouseId}
+                value={line.rackId}
+                onChange={(rackId) => setLine(line._key, { rackId })}
+                ariaLabel={line.qty < 0 ? `Rack to take ${line.itemCode || 'line'} from` : `Rack for ${line.itemCode || 'line'}`}
+                className={styles.fieldInput}
+              />
+            ) : <span className={styles.muted}>—</span>}
+          </td>
+  ,
+          <td style={{ textAlign: 'center' }}>
+            {line.qty > 0 && !line.storedKey ? (
+              <input
+                type="checkbox"
+                checked={line.giveDs}
+                onChange={(e) => setLine(line._key, { giveDs: e.target.checked, ...(e.target.checked ? { batchNo: '' } : {}) })}
+                aria-label={`Give DS number for ${line.itemCode || 'line'}`}
+                title="Each piece gets its own DS number, assigned automatically when you save"
+              />
+            ) : <span className={styles.muted}>—</span>}
+          </td>
+  ,
+          <td>
+            <select
+              value={line.reasonCode}
+              onChange={(e) => setLine(line._key, { reasonCode: e.target.value })}
+              className={styles.fieldInput}
+              aria-label={`Reason for ${line.itemCode || 'line'}`}
             >
-              <Trash2 size={14} strokeWidth={1.75} />
-            </button>
-          </span>
-        </td>
+              <option value="">— Pick a reason —</option>
+              {sortByText(ADJUSTMENT_REASONS).map((r) => (
+                <option key={r.code} value={r.code}>{r.label}</option>
+              ))}
+            </select>
+          </td>
+  ,
+          <td>
+            <input
+              type="text"
+              value={line.notes}
+              onChange={(e) => setLine(line._key, { notes: e.target.value })}
+              placeholder="(optional) — e.g. 'Lot #4, water damage'"
+              className={styles.fieldInput}
+            />
+          </td>
+  ,
+          <td>
+            <span className={`${styles.actionsCell} ${lineStyles.actionCell}`}>
+              <button
+                type="button"
+                onClick={() => removeLine(line._key)}
+                className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+                disabled={!canRemove}
+                title="Remove line"
+              >
+                <Trash2 size={14} strokeWidth={1.75} />
+              </button>
+            </span>
+          </td>
+        ])}
       </tr>
 
       {showDetail && (
@@ -610,6 +614,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
   const allSkus    = useMfgProducts();
   const canEnterCost = canViewProductCost(useAuth().user);
   const cw = useColumnWidths('adj', LINE_WIDTHS);
+  const co = useColumnOrder('adj', LINE_COLUMNS.length, 1, 1);
 
   const { maint, fabrics, specialsPools } = useVariantAxisData();
 
@@ -835,15 +840,15 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
             style={{ width: cw.tableWidth, minWidth: cw.minWidth }}
           >
             <colgroup>
-              {LINE_COLUMNS.map((c, i) => (
-                <col key={c.label || 'actions'} data-cw-col={i} style={{ width: cw.col(i) }} />
+              {co.order.map((i) => (
+                <col key={LINE_COLUMNS[i]!.label || 'actions'} data-cw-col={i} style={{ width: cw.col(i) }} />
               ))}
             </colgroup>
             <thead>
               <tr data-cw-row="">
-                {LINE_COLUMNS.map((c, i) => (
-                  <th key={c.label || 'actions'} data-cw-cell={i} className={lineStyles.headCell}
-                      style={c.right ? { textAlign: 'right' } : undefined}>
+                {co.order.map((i) => LINE_COLUMNS[i]!).map((c, pos) => { const i = co.order[pos]!; return (
+                  <th key={c.label || 'actions'} data-cw-cell={i} data-cw-i={i} className={lineStyles.headCell}
+                      style={c.right ? { textAlign: 'right' } : undefined} {...co.head(i)}>
                     <span data-cw-lbl="">{c.label}</span>
                     {i < LINE_COLUMNS.length - 1 && (
                       <span className={lineStyles.resize} {...cw.handle(i)}>
@@ -851,7 +856,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
                       </span>
                     )}
                   </th>
-                ))}
+                ); })}
               </tr>
             </thead>
             <tbody>
@@ -869,14 +874,15 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
                   canRemove={lines.length > 1}
                   reportState={reportState}
                   canEnterCost={canEnterCost}
+                  co={co}
                 />
               ))}
             </tbody>
           </table>
           </div>
-          {cw.custom && (
+          {(cw.custom || co.custom) && (
             <div className={lineStyles.resetRow}>
-              <button type="button" className={lineStyles.resetLink} onClick={cw.reset}>Reset column widths</button>
+              <button type="button" className={lineStyles.resetLink} onClick={() => { cw.reset(); co.reset(); }}>Reset columns</button>
             </div>
           )}
 
