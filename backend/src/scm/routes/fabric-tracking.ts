@@ -80,6 +80,7 @@ async function syncFabricToSellingLibrary(
   if (!code) return null;
   const series = seriesOf(code);
   const companyCol = companyId != null ? { company_id: companyId } : {};
+  // #6516 review: ignoreDuplicates makes both upserts insert-only (an existing series or colour is left as it is), so the AI catalog counts this as an insert, not an overwrite.
   const { error: serErr } = await sb.from('fabric_library').upsert(
     { ...companyCol, id: series, label: series, tier: 'standard', default_surcharge: 0, active: true, sort_order: 0 },
     { onConflict: 'id', ignoreDuplicates: true },
