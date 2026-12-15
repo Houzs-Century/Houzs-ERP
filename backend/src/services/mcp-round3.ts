@@ -169,6 +169,7 @@ export const BRIEF_BADGE_SOURCES = [
   "payment-requests-waiting",
   "product-request-approvals",
   "stock-take-approvals",
+  "transfer-acknowledgements",
   "finance-todo",
   "fair-links-to-settle",
   "mail-waiting",

@@ -140,7 +140,8 @@ import { notifySoAmendmentPurchaserOkNeeded } from '../../services/amendmentNoti
 import { monthBoundsMy, rangeBoundsMy, todayMyt, mytDateOf } from '../lib/my-time';
 import { hasHouzsPerm, canViewAllSales, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
 import { SESSION_ORIGIN_POS } from '../../services/auth';
-import { sharedLiveMrp } from '../lib/live-mrp-memo';
+import { coverageMrp } from '../lib/list-mrp-source';
+import { linesAwaitingTransfer, loadTransfersInTransit } from '../lib/transfer-not-received';
 import { SO_FINANCE_KEYS, SO_ITEM_FINANCE_KEYS, stripAuditFinance } from '../lib/finance-keys';
 import { resolveSalesScopeIds, applySoScope, soDocOutOfScope, resolveCallerStaffId } from '../lib/salesScope';
 import { parseDocNos, readSoLinesBatch } from '../lib/so-lines-batch';
@@ -321,7 +322,7 @@ async function queueAcSoEdit(
 type SoCoverage = { coverage: Map<string, { source: string; po: string | null; eta: string | null }>; mrp: MrpResult | null };
 export async function soCoverage(c: any, sb: unknown, savedAt: string | null = null): Promise<SoCoverage> {
   try {
-    const mrp = await sharedLiveMrp(sb, c.env.DB, activeCompanyId(c), savedAt).result;
+    const mrp = await coverageMrp(sb, c, savedAt, Date.now);
     return { coverage: mrpLineCoverage(mrp), mrp };
   } catch {
     return { coverage: new Map(), mrp: null };
@@ -1414,6 +1415,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
     readSoLineFreeze(sb, docNo),
   ]);
   const coverageMap = cov.coverage;
+  const awaitingTransfer = linesAwaitingTransfer(cov.mrp, await loadTransfersInTransit(c));
   const readyPosMap = await soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, itemRows as Array<{ id: string; item_group?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null }>);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
   const [boundPoMap, bindingMap] = await Promise.all([
@@ -1458,6 +1460,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       shipped_source_pos: shippedPos,
       shipped_source_adj: (shippedTrace?.adjQty ?? 0) > 0,
       ready_source_pos: readyPosMap.get(it.id) ?? [],
+      transfer_pending: awaitingTransfer.get(it.id) ?? null,
       bound_source_pos: boundPoMap.get(it.id)?.pos ?? [],
       bound_source_po_etas: boundPoMap.get(it.id)?.etas ?? {},
       ...(bindingMap.get(it.id) ?? { binding_kind: null, binding_ref: null }),

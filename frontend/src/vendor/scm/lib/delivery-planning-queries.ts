@@ -482,7 +482,10 @@ export function useCreateDpOrder() {
   return useMutation({
     mutationFn: (body: DpOrderCreate) =>
       authedFetch<{ dpOrder: unknown }>(`/dp-orders`, { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['delivery-planning'] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['stock-transfers'] });
+      return qc.invalidateQueries({ queryKey: ['delivery-planning'] });
+    },
   });
 }
 
