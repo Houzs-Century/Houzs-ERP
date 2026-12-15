@@ -84,6 +84,8 @@ import { LazySlot } from "../components/LazySlot";
 
 const PendingTasksReminder = lazy(() =>
   import("../components/PendingTasksReminder").then((m) => ({ default: m.PendingTasksReminder })));
+const TransferDeliveryNotice = lazy(() =>
+  import("../components/TransferDeliveryNotice").then((m) => ({ default: m.TransferDeliveryNotice })));
 
 type Tab = "orders" | "service" | "calendar" | "profile";
 type Screen =
@@ -836,6 +838,7 @@ function MobileAppInner() {
       </MobileCrashBoundary>
       {annPopup}
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
+      <LazySlot resetKey="transfer-delivery-notice" fallback={null}><TransferDeliveryNotice shell="mobile" /></LazySlot>
     </>
   );
 
@@ -937,6 +940,7 @@ function MobileAppInner() {
 
       {annPopup}
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
+      <LazySlot resetKey="transfer-delivery-notice" fallback={null}><TransferDeliveryNotice shell="mobile" /></LazySlot>
       {/* MobileAssistant intentionally NOT rendered — owner 2026-09-11:
           "那个 assistant 的功能是直接不要的". The whole surface is off on
           mobile: no launcher, no sheet, no /api/assistant calls fire. The

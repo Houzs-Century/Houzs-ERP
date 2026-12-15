@@ -73,6 +73,7 @@ import { SupplierReturnsList } from "../components/assr/SupplierReturnsList";
 import { ReopenCaseControl } from "../components/assr/ReopenCaseControl";
 import { CaseTimeline } from "../components/assr/CaseTimeline";
 import { InlineEdit } from "../components/InlineEdit";
+import { CasePhoneEdit } from "../components/assr/CasePhoneEdit";
 import { PickupTrackingFields } from "../components/assr/PickupTrackingFields";
 import { CaseSection } from "../components/assr/CaseSection";
 import { ItemReadyFields } from "../components/assr/ItemReadyFields";
@@ -4127,12 +4128,7 @@ function DetailContent({
                   placeholder="e.g. DLPG 0285"
                 />
               </div>
-              <InlineEdit
-                label="Phone"
-                value={c.phone}
-                onSave={(v) => patch({ phone: v })}
-                placeholder="012-345 6789"
-              />
+              <CasePhoneEdit value={c.phone ?? null} onSave={(v) => patch({ phone: v })} />
               <CaseAddressFields c={c as unknown as Record<string, unknown>} onSave={patch} classes={CASE_ADDRESS_DESKTOP} />
               <InlineEdit
                 label="Location"

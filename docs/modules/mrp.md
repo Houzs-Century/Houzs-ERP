@@ -123,9 +123,12 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   displayed rows, so a stored result can never be safely post-filtered.
 - The PO / GRN / PI / SO **list** enrichments read a second stored run,
   `scm.mrp_list_snapshots` (undated included), refreshed by the same cron and
-  writes (`lib/list-mrp-source.ts`). Older than 30 min or missing = live, and
+  writes (`lib/list-mrp-source.ts`). Older than 45 min or missing = live, and
   the list says so; **Refresh** recomputes at most once a minute. Each list
-  shows "MRP as of hh:mm". SO detail `/:docNo/coverage` stays live.
+  shows "MRP as of hh:mm". SO detail coverage reads the same snapshot, and runs
+  live only when that order was saved after it (`SO_COVERAGE_FROM_SNAPSHOT`).
+- The cron refreshes both snapshots every 30 min in office hours, hourly
+  otherwise (`OFFICE_HOURS_REFRESH_MIN` in `lib/cron-cadence.ts`).
 - **Transfer instead of PO** (company 1 only; 2990 sees no column, no button,
   no Proceed PO change; owner 2026-12-03). Each short row (and each short sofa
   set) is offered the same item in other Houzs warehouse / showroom / display

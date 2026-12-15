@@ -169,8 +169,9 @@ export function deferMrpSnapshotRefresh(c: any, sb: Sb, companyId: number, where
   const run = (async () => {
     const leadBuffers = await loadLeadBuffers(c.env.DB);
     const sharedReads: MrpSharedReads = new Map();
-    await refreshMrpSnapshot(sb, companyId, leadBuffers, new Date().toISOString(), sharedReads);
-    await refreshListMrpSnapshot(sb, c.env.POD_BUCKET ?? null, companyId, leadBuffers, new Date().toISOString(), sharedReads);
+    const readsStartedAt = new Date().toISOString();
+    await refreshMrpSnapshot(sb, companyId, leadBuffers, readsStartedAt, sharedReads);
+    await refreshListMrpSnapshot(sb, c.env.POD_BUCKET ?? null, companyId, leadBuffers, readsStartedAt, sharedReads);
   })().catch((e: unknown) => {
     // eslint-disable-next-line no-console -- the Worker log is where a failed background refresh shows
     console.error(`[mrp-snapshot] ${where} company=${companyId}`, e);
@@ -213,7 +214,7 @@ export async function touchListSnapshot(sb: Sb, bucket: R2Bucket | null, company
 export const MRP_CHANGE_GATE_KEY = 'cron-gate:mrp-snapshot:v1';
 
 /**
- * Refresh every live company's two stored MRP snapshots (page + list) — the scheduled (~15 min)
+ * Refresh every live company's two stored MRP snapshots (page + list) — the scheduled (cron-cadence.ts)
  * job, run from the Worker's `scheduled()` handler where env.DB + the SCM client
  * are already to hand (so no pgrest-shim / lead-buffer plumbing). Best-effort per
  * company: one company's failure is logged and never blocks another's, and the
@@ -222,7 +223,7 @@ export const MRP_CHANGE_GATE_KEY = 'cron-gate:mrp-snapshot:v1';
  *
  * When no scm row and no lead buffer changed since the last full run (and that
  * run is under an hour old), the stored results are still right: only their
- * time moves to now, so the lists keep reading them (30-min rule) with no MRP
+ * time moves to now, so the lists keep reading them (LIST_MRP_MAX_AGE_MS) with no MRP
  * reads. Supabase egress, 2 Dec 2026: this job read millions of rows a night.
  */
 export async function refreshAllMrpSnapshots(env: Env, nowIso: string, today: string): Promise<void> {

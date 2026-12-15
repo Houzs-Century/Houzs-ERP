@@ -141,7 +141,7 @@ import { notifySoAmendmentPurchaserOkNeeded } from '../../services/amendmentNoti
 import { monthBoundsMy, rangeBoundsMy, todayMyt, mytDateOf } from '../lib/my-time';
 import { hasHouzsPerm, canViewAllSales, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
 import { SESSION_ORIGIN_POS } from '../../services/auth';
-import { sharedLiveMrp } from '../lib/live-mrp-memo';
+import { coverageMrp } from '../lib/list-mrp-source';
 import { SO_FINANCE_KEYS, SO_ITEM_FINANCE_KEYS, stripAuditFinance } from '../lib/finance-keys';
 import { resolveSalesScopeIds, applySoScope, soDocOutOfScope, resolveCallerStaffId } from '../lib/salesScope';
 import { parseDocNos, readSoLinesBatch } from '../lib/so-lines-batch';
@@ -322,7 +322,7 @@ async function queueAcSoEdit(
 type SoCoverage = { coverage: Map<string, { source: string; po: string | null; eta: string | null }>; mrp: MrpResult | null };
 export async function soCoverage(c: any, sb: unknown, savedAt: string | null = null): Promise<SoCoverage> {
   try {
-    const mrp = await sharedLiveMrp(sb, c.env.DB, activeCompanyId(c), savedAt).result;
+    const mrp = await coverageMrp(sb, c, savedAt, Date.now);
     return { coverage: mrpLineCoverage(mrp), mrp };
   } catch {
     return { coverage: new Map(), mrp: null };
