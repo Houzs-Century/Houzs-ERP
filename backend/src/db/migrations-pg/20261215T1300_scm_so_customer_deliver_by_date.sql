@@ -1,4 +1,4 @@
--- 20261215T1200_scm_so_customer_deliver_by_date.sql
+-- 20261215T1300_scm_so_customer_deliver_by_date.sql
 --
 -- WHY. Owner 2026-12-15: the Sales Order Delivery Date now follows the lorry
 -- trip schedule, so nobody can see the date the CUSTOMER says the goods must
