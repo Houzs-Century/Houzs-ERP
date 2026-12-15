@@ -7,7 +7,7 @@ import type { Column, DataTableChildRow } from '../../../components/dataTableTyp
 import { CenteredModal } from '../../../vendor/scm/components/Modal';
 import { LineRackSelect } from '../../../vendor/scm/components/LineRackSelect';
 import { useNotify } from '../../../vendor/scm/components/NotifyDialog';
-import { variantKeyLabel } from '../../../vendor/scm/lib/variant-key-label';
+import { setCodes, sofaSets, variantKeyLabel } from '../../../vendor/scm/lib/variant-key-label';
 import { compactVariant } from '../../../vendor/scm/lib/ds-variant-rows';
 import { primaryWhy, whyShort, whyTooltip } from '../../../vendor/scm/lib/dead-stock-why-label';
 import { useCreateStockTransfer } from '../../../vendor/scm/lib/stock-queries';
@@ -19,7 +19,6 @@ import { useDsPrint } from '../../../vendor/scm/lib/ds-print';
 import { mrpViews, rowBelongsToView } from '../mrp-views';
 import { ConditionEdit, DsLink, WhyCell } from './DsActions';
 import { DeadStockRowActions, canFillVariant, type DeadRow, type RowTransfer } from './DeadStockRowActions';
-import { setCodes, sofaSets } from '../StockHealthList';
 import { FillVariantDialog } from './FillVariantDialog';
 import { AutoAssignDsDialog, assignSetKey } from './AutoAssignDsDialog';
 import { useApproveMrpTransfers, useMrpTransferSuggestions } from '../../../vendor/scm/lib/mrp-transfer-queries';

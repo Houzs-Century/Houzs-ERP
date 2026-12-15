@@ -1,7 +1,7 @@
 
-import { DocDsNumbers } from './ds/DocDsNumbers';
 import { isDsBatch } from '../../vendor/scm/lib/dead-stock-queries';
-import { useCallback, useMemo, useState } from 'react';
+import { LazySlot } from '../../components/LazySlot';
+import { lazy, useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
 import { History, Pencil, X, ClipboardList } from 'lucide-react';
@@ -17,6 +17,8 @@ import { EntityHistoryPanel } from './EntityHistoryPanel';
 import { STOCK_ADJUSTMENT_AUDIT_LABELS } from './entity-audit-labels';
 import styles from './SalesOrderDetail.module.css';
 import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
+
+const DocDsNumbers = lazy(() => import('./ds/DocDsNumbers').then((m) => ({ default: m.DocDsNumbers })));
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -168,7 +170,7 @@ export const StockAdjustmentDetail = () => {
         </div>
       </section>
 
-      {doc.lines.some((l) => isDsBatch(l.batch_no)) && <DocDsNumbers docId={doc.id} />}
+      {doc.lines.some((l) => isDsBatch(l.batch_no)) && <LazySlot resetKey="ds-numbers" fallback={null}><DocDsNumbers docId={doc.id} /></LazySlot>}
 
       {historyOpen && (
         <EntityHistoryPanel

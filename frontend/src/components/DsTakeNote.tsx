@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
+import { LazySlot } from "./LazySlot";
 
 const Body = lazy(() => import("./DsTakeNoteBody"));
 const DS_BATCH = /(?:^|-)DS(\d{3,})$/i;
@@ -9,5 +10,5 @@ const DS_BATCH = /(?:^|-)DS(\d{3,})$/i;
 export function DsTakeNote({ batch, plain = false }: { batch: string | null | undefined; plain?: boolean }) {
   const ds = (batch ?? "").trim();
   if (!DS_BATCH.test(ds)) return null;
-  return <Suspense fallback={null}><Body ds={ds} plain={plain} /></Suspense>;
+  return <LazySlot resetKey={ds} fallback={null}><Body ds={ds} plain={plain} /></LazySlot>;
 }
