@@ -27,7 +27,6 @@ const CREW_LIST = ['do_id', 'driver_1_id', 'driver_2_id', 'helper_1_id', 'helper
 export const DELIVERED_KEEP = new Set(['doc_no', 'company_id', 'status', 'customer_state', 'customer_country', 'customer_delivery_date', 'processing_date']);
 
 const asArray = (cols: readonly string[], alias: string) => `json_build_array(${cols.map((c) => `${alias}.${c}`).join(', ')})`;
-export { fromArrays };
 
 const SO_COLS = SO_LIST.join(', ');
 const DO_COLS = [...DO_LIST, 'created_at'].join(', ');

@@ -24,6 +24,7 @@ import { tallyStatusRows } from '../src/scm/lib/status-counts';
 import { SO_TAB_STATUSES } from '../src/scm/lib/so-tab-statuses';
 import { scopeToCompany } from '../src/scm/lib/companyScope';
 import { applySoScope } from '../src/scm/lib/salesScope';
+import { isDocumentHeld } from '../src/scm/lib/document-hold';
 import { soCustomerRowsStatement } from '../src/scm/lib/so-customers-sql';
 import { soFunnelStatements } from '../src/scm/lib/so-funnel-values-sql';
 import { pillsFromGroups, statusCountsStatement } from '../src/scm/lib/list-status-counts-sql';
@@ -239,6 +240,28 @@ describePg('SO / PI list numbers over SQL equal the PostgREST path', () => {
     /* PostgREST's own JSON: a date stays a date string, not a JS Date. */
     expect(typeof rows[0]!.so_date).toBe('string');
     expect(rows[0]!.so_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  test('customers read drops held and cancelled rows exactly as the route filter does, in every casing', async () => {
+    const extra = [
+      ['CX-1', 'CANCELLED', false], ['CX-2', 'cancelled', false], ['CX-3', 'Cancelled', false], ['CX-4', 'On_Hold', false],
+      ['CX-5', 'on_hold', false], ['CX-6', 'ON_HOLD', false], ['CX-7', 'CONFIRMED', true], ['CX-8', 'CONFIRMED', false], ['CX-9', null, false],
+    ] as const;
+    try {
+      for (const [d, st, held] of extra) {
+        await sql`INSERT INTO scm.mfg_sales_orders (doc_no, company_id, status, on_hold, so_date, debtor_name, open_to_all)
+          VALUES (${d}, 1, ${st}, ${held}, '2026-08-11', 'CX', true)`;
+      }
+      const st = soCustomerRowsStatement((q) => scopeToCompany(applySoScope(q, null), ctx(1)));
+      const rows = await jsonRows<{ doc_no: string; status: string | null; on_hold: boolean }>(sql, st.text, st.values, st.cols);
+      const got = rows.map((r) => r.doc_no).filter((d) => d.startsWith('CX-')).sort();
+      const routeKeeps = (r: { status: string | null; on_hold: boolean }) => !(isDocumentHeld(r) || r.status === 'CANCELLED' || r.status === 'ON_HOLD');
+      const want = extra.filter(([, status, on_hold]) => routeKeeps({ status, on_hold })).map(([d]) => d).sort();
+      expect(want).toEqual(['CX-2', 'CX-3', 'CX-8', 'CX-9']);
+      expect(got).toEqual(want);
+    } finally {
+      await sql`DELETE FROM scm.mfg_sales_orders WHERE doc_no LIKE 'CX-%'`;
+    }
   });
 
   test('funnel-values reads: every scoped order in doc_no order, book numbers only where linked', async () => {

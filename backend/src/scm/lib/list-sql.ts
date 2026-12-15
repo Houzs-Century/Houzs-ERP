@@ -2,7 +2,7 @@
 import type { Sql } from 'postgres';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
 import { recordStep } from '../../lib/step-timing';
-import { PgrestSqlUnsupported } from './pgrest-sql';
+import { PgrestSqlUnsupported, sqlIdent } from './pgrest-sql';
 
 export const LIST_SQL_OFF_MS = 10 * 60_000;
 const offUntil = new Map<string, number>();
@@ -35,14 +35,15 @@ export function resetListSqlMemo(): void {
   offUntil.clear();
 }
 
-/** Rebuilds the objects row_to_json would have sent from asArray's positional rows (key names were ~60% of the board's pooler egress, 3 Dec 2026). */
 export function fromArrays<T>(cols: readonly string[], rows: unknown[][]): T[] {
   return rows.map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])) as T);
 }
 
-/** The SELECT jsonRows sends: one positional array per row, so key names cross the wire once, not per row (delivery-board-sql.ts fromArrays). */
+const MAX_ARRAY_COLS = 100;
+
 export function positionalSql(inner: string, cols: readonly string[]): string {
-  return `SELECT coalesce(json_agg(json_build_array(${cols.map((c) => `t."${c}"`).join(', ')})), '[]'::json)::text AS body FROM (${inner}) t`;
+  if (cols.length > MAX_ARRAY_COLS) throw new Error(`json_build_array takes at most ${MAX_ARRAY_COLS} arguments, got ${cols.length}`);
+  return `SELECT coalesce(json_agg(json_build_array(${cols.map((c) => `t.${sqlIdent(c)}`).join(', ')})), '[]'::json)::text AS body FROM (${inner}) t`;
 }
 
 /** A SELECT's rows as PostgREST would serialise them: Postgres's own JSON for

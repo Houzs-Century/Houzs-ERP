@@ -10,7 +10,7 @@ export function soCustomerRowsStatement(scope: (q: SqlFilterRecorder) => unknown
   const p = new SqlParams();
   const where = whereOf(scope, p);
   return {
-    text: `SELECT ${COLS.map(selectCol).join(', ')} FROM scm.mfg_sales_orders t WHERE ${FRESH_READ} AND coalesce(t.on_hold, false) = false AND coalesce(upper(t.status::text), '') NOT IN ('CANCELLED', 'ON_HOLD') AND ${where} ORDER BY t.so_date DESC, t.doc_no ASC LIMIT ${MAX_ROWS}`,
+    text: `SELECT ${COLS.map(selectCol).join(', ')} FROM scm.mfg_sales_orders t WHERE ${FRESH_READ} AND coalesce(t.on_hold, false) = false AND coalesce(upper(t.status::text), '') <> 'ON_HOLD' AND coalesce(t.status::text, '') <> 'CANCELLED' AND ${where} ORDER BY t.so_date DESC, t.doc_no ASC LIMIT ${MAX_ROWS}`,
     values: p.values,
     cols: COLS,
   };

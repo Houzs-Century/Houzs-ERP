@@ -14,6 +14,12 @@ describe('positional rows: json_build_array order equals the column list', () =>
     );
   });
 
+  it('refuses more than 100 columns, the json_build_array argument limit', () => {
+    const cols = Array.from({ length: 101 }, (_, i) => `c${i}`);
+    expect(() => positionalSql('SELECT 1', cols)).toThrow(/100/);
+    expect(() => positionalSql('SELECT 1', cols.slice(0, 100))).not.toThrow();
+  });
+
   it('funnel view: inner select list and outer array list are the same columns in the same order', () => {
     const cols = ['doc_no', 'so_line_warehouse_ids', 'debtor_name'];
     const st = soFunnelStatements(cols, id);
@@ -43,9 +49,9 @@ describe('fromArrays rebuilds the object json_agg(t) used to send', () => {
 });
 
 describe('customers: held and cancelled rows are dropped in SQL, as the route drops them', () => {
-  it('names on_hold and the CANCELLED / ON_HOLD statuses in WHERE, before the caller scope', () => {
+  it('drops on_hold, any-case ON_HOLD and exact CANCELLED in WHERE, before ORDER BY', () => {
     const { text } = soCustomerRowsStatement(id);
-    expect(text).toContain("coalesce(t.on_hold, false) = false AND coalesce(upper(t.status::text), '') NOT IN ('CANCELLED', 'ON_HOLD')");
-    expect(text.indexOf('NOT IN')).toBeLessThan(text.indexOf('ORDER BY'));
+    expect(text).toContain("coalesce(t.on_hold, false) = false AND coalesce(upper(t.status::text), '') <> 'ON_HOLD' AND coalesce(t.status::text, '') <> 'CANCELLED'");
+    expect(text.indexOf("<> 'CANCELLED'")).toBeLessThan(text.indexOf('ORDER BY'));
   });
 });
