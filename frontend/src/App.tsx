@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { BACKDATE_DECIDER_PERMS } from "./vendor/scm/lib/payment-backdate-perms";
 import { Routes, Route, Navigate, useParams, createRoutesFromChildren, matchRoutes } from "react-router-dom";
 import { lazyPage, preloadElementChunks } from "./lib/lazyPage";
@@ -22,9 +22,11 @@ import { AssistantPanel } from "./components/AssistantPanel";
 import { AssistantPanelProvider } from "./components/AssistantPanelContext";
 import { BreadcrumbsProvider } from "./hooks/useBreadcrumbs";
 import { PageSkeleton, RouteCrashBoundary } from "./components/RouteFallback";
-import { IosInstallGuide } from "./components/IosInstallGuide";
-import { AndroidInstallGuide } from "./components/AndroidInstallGuide";
+import { isAndroidInstallable, isIosInstallable } from "./pwa";
 import { LazySlot } from "./components/LazySlot";
+
+const IosInstallGuide = lazy(() => import("./components/IosInstallGuide").then((m) => ({ default: m.IosInstallGuide })));
+const AndroidInstallGuide = lazy(() => import("./components/AndroidInstallGuide").then((m) => ({ default: m.AndroidInstallGuide })));
 import { LineGridNav } from "./components/LineGridNav";
 
 const PendingTasksReminder = lazyPage(() =>
@@ -432,8 +434,8 @@ export default function App() {
         <AssistantLauncher />
         <AssistantPanel />
       </AssistantPanelProvider>
-      <IosInstallGuide />
-      <AndroidInstallGuide />
+      {isIosInstallable() && <LazySlot resetKey="ios-install-guide" fallback={null}><IosInstallGuide /></LazySlot>}
+      {isAndroidInstallable() && <LazySlot resetKey="android-install-guide" fallback={null}><AndroidInstallGuide /></LazySlot>}
       <Layout>
         <RouteCrashBoundary>
         <Suspense fallback={<PageSkeleton />}>

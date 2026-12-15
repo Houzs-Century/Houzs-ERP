@@ -16,7 +16,7 @@ vi.mock("./AssistantChat", () => ({
 }));
 
 const panelSource = () =>
-  readFileSync(join(process.cwd(), "src", "components", "AssistantPanel.tsx"), "utf8");
+  readFileSync(join(process.cwd(), "src", "components", "AssistantPanelBody.tsx"), "utf8");
 
 describe("AssistantPanel", () => {
   afterEach(cleanup);
@@ -27,6 +27,11 @@ describe("AssistantPanel", () => {
     expect(src).toContain('lazy(() => import("./AssistantChat"))');
   });
 
+  it("keeps the panel itself out of the startup bundle too", () => {
+    const src = readFileSync(join(process.cwd(), "src", "components", "AssistantPanel.tsx"), "utf8");
+    expect(src).toContain('lazy(() => import("./AssistantPanelBody"))');
+  });
+
   it("shows the chat once the open panel has loaded it", async () => {
     const { AssistantPanel } = await import("./AssistantPanel");
     render(
@@ -34,7 +39,7 @@ describe("AssistantPanel", () => {
         <AssistantPanel />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("button", { name: "Close assistant" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Close assistant" })).toBeTruthy();
     expect((await screen.findByTestId("chat")).className).toBe("flex-1");
   });
 });

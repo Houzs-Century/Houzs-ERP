@@ -146,7 +146,7 @@ export const PRODUCTION_STORAGE_CALLERS = [
   "components/AndroidInstallGuide.tsx",
   "components/announcementLocalAcks.ts",
   "components/AssistantLauncher.tsx",
-  "components/AssistantPanel.tsx",
+  "components/AssistantPanelBody.tsx",
   "components/assistantLauncherPosition.ts",
   "components/DataTable.tsx",
   "pages/hr/HrSubnav.tsx",
