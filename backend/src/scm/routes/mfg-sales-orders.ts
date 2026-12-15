@@ -39,7 +39,6 @@ import { soStatusAfterProcessingDateChange } from '../lib/so-proceed-status-chan
 import { recordSoTotalChange, snapshotSoTotals } from '../lib/so-total-changes';
 import { liveStatusForProcessingDate, processingDateOnConfirm } from '../shared/so-proceeded-status';
 import { syncSoDeliveredFromDo } from '../lib/so-delivery-sync';
-import { exemptionExpirySeed } from '../lib/so-exemption-expiry';
 import { soIsMigrated, withSoMigratedReadonly } from '../lib/migrated-so-readonly';
 import { readSoLineFreeze, soLineWriteRefusal, soBuildLineIds, soLineFrozen, SO_FULLY_FROZEN_REFUSAL, SO_LINE_FROZEN_REFUSAL } from '../lib/downstream-lock';
 import { SO_STATUS_RANK, soStatusTransitionError, soDiscardBlocked } from '../lib/so-lifecycle-guards';
@@ -4432,10 +4431,8 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     delete updates[to];
     delete body[from];
   }
-  if ('customer_delivery_date' in updates) {
-    const stored = beforeRecord.status === 'DRAFT' ? null : beforeRecord.sales_exemption_expiry as string | null;
-    const seed = exemptionExpirySeed(stored, updates['customer_delivery_date'] as string | null);
-    if (seed) updates['sales_exemption_expiry'] = seed;
+  if ('customer_delivery_date' in updates && updates['customer_delivery_date']) {
+    updates['sales_exemption_expiry'] = updates['customer_delivery_date'];
   }
 
   const hasHeaderFieldChanges = Object.keys(updates).length > 0;

@@ -135,7 +135,7 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
         };
       })(),
       so_date: r.so_date ?? null,
-      // ORIGINAL date (never overwritten); sales_exemption_expiry = frozen original, shown in the SXE column via soExemptionExpiryOf (owner 2026-10-22).
+      // sales_exemption_expiry follows customer_delivery_date (owner 2026-12-15, migration 20261215T1400).
       customer_delivery_date: customerDD, sales_exemption_expiry: frozenExpiry,
       amend_date_from_customer: amendDateFromCustomer,
       amended_delivery_date: amendedDD,
