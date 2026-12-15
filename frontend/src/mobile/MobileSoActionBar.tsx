@@ -41,15 +41,20 @@ function MoreSheet({ docNo, rows, note, onClose }: { docNo: string; rows: readon
 
 type Tab = { key: string; label: string; icon: ReactNode; tone: "brand" | "danger" | "primary"; disabled: boolean; run: () => void };
 
+/** Widest a plain tab may be tapped: the space left between two tabs does nothing (owner 2026-12-15). */
+export const TAB_TAP_WIDTH = 124;
+
 function TabBar({ tabs }: { tabs: readonly Tab[] }) {
   return (
-    <div style={{ display: "flex", alignItems: "stretch", gap: 4 }}>
+    <div style={{ display: "flex", alignItems: "stretch", gap: 12 }}>
       {tabs.map((t) => (
-        <button key={t.key} type="button" disabled={t.disabled} onClick={t.run}
-          style={{ flex: t.tone === "primary" ? 1.25 : 1, minWidth: 0, minHeight: 52, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, padding: "4px 2px", border: 0, borderRadius: 12, fontFamily: "inherit", cursor: "pointer", background: t.tone === "primary" ? "var(--brand)" : "transparent", color: t.tone === "primary" ? "#fff" : t.tone === "danger" ? "var(--red)" : "var(--brand)", opacity: t.disabled ? 0.4 : 1 }}>
-          <span aria-hidden style={{ display: "flex" }}>{t.icon}</span>
-          <span style={{ fontSize: 12, lineHeight: "15px", fontWeight: 700, whiteSpace: "nowrap" }}>{t.label}</span>
-        </button>
+        <div key={t.key} data-tab-slot style={{ flex: t.tone === "primary" ? 1.25 : 1, minWidth: 0, display: "flex", justifyContent: "center" }}>
+          <button type="button" disabled={t.disabled} onClick={t.run}
+            style={{ width: "100%", maxWidth: t.tone === "primary" ? "none" : TAB_TAP_WIDTH, minHeight: 52, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, padding: "4px 2px", border: 0, borderRadius: 12, fontFamily: "inherit", cursor: "pointer", background: t.tone === "primary" ? "var(--brand)" : "transparent", color: t.tone === "primary" ? "#fff" : t.tone === "danger" ? "var(--red)" : "var(--brand)", opacity: t.disabled ? 0.4 : 1 }}>
+            <span aria-hidden style={{ display: "flex" }}>{t.icon}</span>
+            <span style={{ fontSize: 12, lineHeight: "15px", fontWeight: 700, whiteSpace: "nowrap" }}>{t.label}</span>
+          </button>
+        </div>
       ))}
     </div>
   );

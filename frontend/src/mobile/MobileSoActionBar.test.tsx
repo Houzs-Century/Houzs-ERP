@@ -6,7 +6,7 @@ const { doDraft, view } = vi.hoisted(() => ({ doDraft: { offered: true, pending:
 vi.mock("../hooks/useSmallViewport", () => ({ useSmallViewport: () => view.phone }));
 vi.mock("./MobileSoDoDraftButton", () => ({ useSoDoDraftAction: () => doDraft }));
 
-import { MobileSoActionBar, MobileSoDraftActionBar, MobileSoDraftHint } from "./MobileSoActionBar";
+import { MobileSoActionBar, MobileSoDraftActionBar, MobileSoDraftHint, TAB_TAP_WIDTH } from "./MobileSoActionBar";
 
 afterEach(cleanup);
 beforeEach(() => { view.phone = true; doDraft.offered = true; doDraft.pending = false; doDraft.run.mockClear(); });
@@ -142,6 +142,19 @@ describe("tablet width", () => {
     expect(screen.getByRole("button", { name: "Create Sales Order" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add line" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Discard draft" })).toBeEnabled();
+  });
+});
+
+describe("tablet tab tap areas", () => {
+  it("caps each plain tab so the space between two tabs is not tappable, and a tap there runs nothing", async () => {
+    view.phone = false;
+    const h = setupDraft();
+    for (const name of ["Discard draft", "Edit Draft", "Add line"]) expect(screen.getByRole("button", { name }).style.maxWidth).toBe(TAB_TAP_WIDTH + "px");
+    const slot = screen.getByRole("button", { name: "Discard draft" }).parentElement;
+    expect(slot?.hasAttribute("data-tab-slot")).toBe(true);
+    if (slot) await userEvent.click(slot);
+    expect(h.onDiscard).not.toHaveBeenCalled();
+    expect(h.onEdit).not.toHaveBeenCalled();
   });
 });
 
