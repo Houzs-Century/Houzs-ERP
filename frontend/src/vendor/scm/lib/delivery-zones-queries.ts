@@ -239,8 +239,7 @@ export function useSequenceAssign() {
   });
 }
 
-/** Reply of POST /delivery-zones/geoapify-plan (backend/src/scm/routes/delivery-zones.ts).
- *  `reason` on a refusal is plain text, e.g. the daily free-plan limit. */
+/** Reply of POST /delivery-zones/geoapify-plan (backend/src/scm/routes/delivery-zones.ts). */
 export type GeoapifyPlanResponse =
   | { configured: false; ok: false }
   | { configured: true; ok: false; reason: string }
@@ -253,8 +252,7 @@ export type GeoapifyPlanResponse =
       ungeocoded: string[];
     };
 
-/** One Geoapify route plan for one delivery date. Spends the daily free quota,
- *  so it is a mutation the dispatcher fires on purpose. Read-only: writes no trip. */
+/** Spends one of the day's Geoapify plans; writes no trip. */
 export function useGeoapifyPlan() {
   return useMutation({
     mutationFn: (body: SequenceAssignBody) =>
