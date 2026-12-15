@@ -644,8 +644,9 @@ export function makeUnitContext(src: {
 
   return {
     /* The catalogue only carries POS-active SKUs, so a retired product resolves
-       to null and a CATEGORY rule simply does not fire on it. Deliberate: paying
-       a category bonus on a guess is worse than not paying it. */
+       to null here. buildKpiUnits then reads a sofa from its own line's item
+       group; anything else stays null and a CATEGORY rule does not fire on it.
+       Deliberate: paying a category bonus on a guess is worse than not paying it. */
     categoryOf: (code) => product.get(code)?.category ?? null,
 
     /* Sen and centi are the same unit. Same pricing the sale used: base or a
