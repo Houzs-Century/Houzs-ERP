@@ -11,7 +11,7 @@ import routeSource from './delivery-orders-mfg.ts?raw';
 
 vi.mock('../lib/do-list-rows', () => ({
   buildDoListRows: vi.fn(async (_sb: unknown, _c: unknown, rows: Array<Record<string, unknown>>) =>
-    rows.map((r) => ({ ...r, list_row_built: true }))),
+    ({ rows: rows.map((r) => ({ ...r, list_row_built: true })), mrp: null })),
 }));
 
 import { fakeSb } from '../lib/fake-postgrest';
@@ -217,6 +217,6 @@ describe('Transport / Storage amounts for a finance viewer (HC-0151)', () => {
 describe('the list page reads lines through the same attach', () => {
   it('GET / attaches lines with attachDoLines', () => {
     expect(routeSource).toContain('const withLines = await attachDoLines(sb, c, deliveryOrders, { charges: canViewScmFinance(c) });');
-    expect(routeSource).toContain('const deliveryOrders = await buildDoListRows(sb, c,');
+    expect(routeSource).toContain('const { rows: deliveryOrders, mrp } = await buildDoListRows(sb, c,');
   });
 });
