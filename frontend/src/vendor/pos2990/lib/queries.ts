@@ -55,31 +55,6 @@ export interface SpecialAddonRow {
   sortOrder: number;
 }
 
-/** The global fabric-tier add-on, whole ringgit. */
-export interface FabricTierAddonConfigRow {
-  sofaTier2Delta: number;
-  sofaTier3Delta: number;
-  bedframeTier2Delta: number;
-  bedframeTier3Delta: number;
-}
-
-/** A Model's own fabric-tier add-on; null = the global one. */
-export interface ModelFabricTierOverrideRow {
-  modelId: string;
-  modelName: string;
-  modelCode: string | null;
-  category: string | null;
-  tier2Delta: number | null;
-  tier3Delta: number | null;
-}
-
-/** A compartment's own fabric-tier add-on; null = the global one. */
-export interface CompartmentFabricTierOverrideRow {
-  compartmentId: string;
-  tier2Delta: number | null;
-  tier3Delta: number | null;
-}
-
 interface CatalogApiRow {
   id: string;
   code: string;
@@ -147,36 +122,4 @@ export const useSpecialAddons = () =>
       const body = await authedFetch<{ addons?: Array<Omit<SpecialAddonRow, 'compartmentPrices'> & { compartmentPrices?: SpecialAddonCompartmentPrice[] }> }>('/special-addons');
       return (body.addons ?? []).map((a) => ({ ...a, compartmentPrices: a.compartmentPrices ?? [] }));
     },
-  });
-
-/** The global fabric-tier add-on. */
-export const useFabricTierAddonConfig = () =>
-  useQuery({
-    queryKey: [KEY, 'fabric-tier-addon-config'],
-    staleTime: 60_000,
-    queryFn: async (): Promise<FabricTierAddonConfigRow> => {
-      const body = await authedFetch<FabricTierAddonConfigRow>('/fabric-tier-addon');
-      return {
-        sofaTier2Delta: body.sofaTier2Delta,
-        sofaTier3Delta: body.sofaTier3Delta,
-        bedframeTier2Delta: body.bedframeTier2Delta,
-        bedframeTier3Delta: body.bedframeTier3Delta,
-      };
-    },
-  });
-
-/** Models with their own fabric-tier add-on. */
-export const useModelFabricTierOverrides = () =>
-  useQuery({
-    queryKey: [KEY, 'model-fabric-tier-overrides'],
-    staleTime: 60_000,
-    queryFn: () => authedFetch<ModelFabricTierOverrideRow[]>('/fabric-tier-addon/special'),
-  });
-
-/** Compartments with their own fabric-tier add-on. */
-export const useCompartmentFabricTierOverrides = () =>
-  useQuery({
-    queryKey: [KEY, 'compartment-fabric-tier-overrides'],
-    staleTime: 60_000,
-    queryFn: () => authedFetch<CompartmentFabricTierOverrideRow[]>('/fabric-tier-addon/compartment-special'),
   });

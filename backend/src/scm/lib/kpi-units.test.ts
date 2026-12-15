@@ -2,17 +2,24 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PosKpiRule } from './pos-kpi-split';
 
 vi.mock('./mfg-pricing-recompute', () => ({
-  loadFabricTierAddonConfig: async () => ({ sofaTier2Delta: 125, sofaTier3Delta: 250, bedframeTier2Delta: 0, bedframeTier3Delta: 0 }),
-  loadFabricSellingTiersByIds: async () => new Map([['FAB-2', { sofaTier: 'PRICE_2', bedframeTier: null }]]),
+  compartmentPricesFromRow: (rows: unknown) => rows,
   loadProductsByCodes: async (_sb: unknown, codes: string[]) => new Map(codes.map((c) => [c, { category: 'SOFA', model_id: null }])),
-  loadModelFabricTierOverrides: async () => new Map(),
-  loadCompartmentFabricTierOverrides: async () => new Map([['CNR', { tier2Delta: 250, tier3Delta: 500 }]]),
-  loadSpecialAddons: async () => [{
-    code: 'Latex Seat', costPriceSen: 0, sellingPriceSen: 50_000, optionGroups: [],
-    compartmentPrices: [{ compartment: 'CNR', sellingPriceSen: 100_000 }],
-  }],
 }));
 const { loadKpiUnitsByDoc } = await import('./kpi-units');
+
+const change = (kind: string, ref: string, starts_on: string, changes: Record<string, unknown>) =>
+  ({ id: `${kind}${ref}${starts_on}`, kind, ref, starts_on, changes, applied_at: '2026-01-01' });
+const PRICES = [
+  change('amounts', '', '2000-01-01', { sofa_tier2_delta: 125, sofa_tier3_delta: 250, bedframe_tier2_delta: 0, bedframe_tier3_delta: 0 }),
+  change('series', 'FAB-2', '2000-01-01', { sofa_tier: 'PRICE_2', bedframe_tier: null }),
+  change('compartment', 'CNR', '2000-01-01', { tier2_delta: 250, tier3_delta: 500 }),
+  change('special', 'Latex Seat', '2000-01-01', {
+    selling_price_sen: 50_000, option_groups: [], compartment_prices: [{ compartment: 'CNR', sellingPriceSen: 100_000 }],
+  }),
+  change('amounts', '', '2027-01-01', { sofa_tier2_delta: 200 }),
+  change('compartment', 'CNR', '2027-01-01', { tier2_delta: null, tier3_delta: null }),
+  change('special', 'Latex Seat', '2027-01-01', { selling_price_sen: 60_000 }),
+];
 const { posKpiSenForDocs, posRuleFlags } = await import('./pos-kpi-split');
 
 const FABRIC: PosKpiRule = { flagType: 'fabric', refs: ['FAB-2'], countsAsRevenue: false, effectiveFrom: null };
@@ -23,14 +30,18 @@ const line = (code: string, totalSen: number, variants: Record<string, unknown> 
   variants: { fabricId: 'FAB-2', ...variants },
 });
 
-const read = async (lines: Array<Record<string, unknown>>) => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a PostgREST builder stand-in: every method hands itself back.
-  const b: any = {
-    select: () => b, eq: () => b, in: () => b, order: () => b,
-    range: (from: number, to: number) => Promise.resolve({ data: lines.slice(from, to + 1), error: null }),
+const read = async (lines: Array<Record<string, unknown>>, soDate = '2026-12-31') => {
+  const table = (rows: Array<Record<string, unknown>>) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a PostgREST builder stand-in: every method hands itself back.
+    const b: any = {
+      select: () => b, eq: () => b, in: () => b, order: () => b,
+      range: (from: number, to: number) => Promise.resolve({ data: rows.slice(from, to + 1), error: null }),
+    };
+    return b;
   };
   const rules = [FABRIC, LATEX];
-  const { unitsByDoc } = await loadKpiUnitsByDoc({ from: () => b }, ['SO-1'], 2, posRuleFlags(rules));
+  const sb = { from: (name: string) => table(name === 'upgrade_price_changes' ? PRICES : lines) };
+  const { unitsByDoc } = await loadKpiUnitsByDoc(sb, new Map([['SO-1', soDate]]), 2, posRuleFlags(rules));
   const takenOut = (rule: PosKpiRule) => posKpiSenForDocs(['SO-1'], unitsByDoc, [rule], new Map());
   return { units: unitsByDoc.get('SO-1') ?? [], fabric: takenOut(FABRIC), latex: takenOut(LATEX) };
 };
@@ -72,6 +83,15 @@ describe('loadKpiUnitsByDoc: one sofa is one unit, however it was keyed', () => 
     ]);
     expect(r.units).toHaveLength(2);
     expect(r.fabric).toBe(25_000);
+  });
+
+  it('takes out what the order was charged on its own day, whatever the price is now', async () => {
+    const plain = [line('AAA-2S', 300_000, { specials: ['Latex Seat'] })];
+    const corner = [line('AAA-1A(LHF)', 100_000, { specials: ['Latex Seat'] }), line('AAA-CNR', 200_000)];
+    expect(await read(plain, '2026-12-31')).toMatchObject({ fabric: 12_500, latex: 50_000 });
+    expect(await read(plain, '2027-01-01')).toMatchObject({ fabric: 20_000, latex: 60_000 });
+    expect(await read(corner, '2026-12-31')).toMatchObject({ fabric: 25_000, latex: 100_000 });
+    expect(await read(corner, '2027-01-01')).toMatchObject({ fabric: 20_000, latex: 100_000 });
   });
 
   it('takes nothing out for a free replacement', async () => {
