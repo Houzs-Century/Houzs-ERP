@@ -38,7 +38,13 @@ const first = (r: Row): DeadRow => leaves(r)[0]!;
 const uniq = (xs: Array<string | null | undefined>): string => [...new Set(xs.filter((x): x is string => !!x))].join(', ');
 
 const rowValue = (r: Row): number => leaves(r).reduce((n, m) => n + oneValue(m), 0);
-const rowQty = (r: Row): number => (r.kind === 'set' ? Math.min(...r.members.map(oneQty)) : oneQty(r));
+const setCount = (ms: readonly DeadRow[]): number => {
+  const per = new Map<string, number>();
+  for (const m of ms) { const code = pieceOf(m).itemCode; per.set(code, (per.get(code) ?? 0) + oneQty(m)); }
+  return Math.max(1, ...per.values());
+};
+/** PURE. How many sets a row is: the largest count of any one compartment (2A+2A+1A+1A = 2 sets). */
+export const rowQty = (r: Row): number => (r.kind === 'set' ? setCount(leaves(r)) : oneQty(r));
 const rowPcs = (r: Row): number => leaves(r).reduce((n, m) => n + oneQty(m), 0);
 const rowCategory = (r: Row): string | null => pieceOf(first(r)).category;
 const oneKey = (r: DeadRow): string => (r.kind === 'piece' ? `p:${r.p.key}` : `d:${r.t.dsNo}:${r.t.setSeq}`);
