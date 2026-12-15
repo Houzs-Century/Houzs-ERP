@@ -299,6 +299,7 @@ export function Trips() {
       return;
     }
     const g = groups[0];
+    setGeoResult(null);
     try {
       const reply = await geoPlan.mutateAsync({
         soDocNos: g.docNos,
@@ -306,7 +307,9 @@ export function Trips() {
         depotWarehouseId: depotForDocNos(pendingOrders, g.docNos)?.warehouseId ?? null,
       });
       setGeoResult({ date: g.date, reply });
-      if (reply.ok) void notify({ title: 'Lorry plan ready', body: 'See the lorry plan below the order list. Nothing was saved.' });
+      void notify(reply.ok
+        ? { title: 'Lorry plan ready', body: 'See the lorry plan below the order list. Nothing was saved.' }
+        : { title: 'No lorry plan made', body: 'See the note below the order list.', tone: 'error' });
     } catch (e) {
       void notify({ title: 'Lorry plan failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
     }
