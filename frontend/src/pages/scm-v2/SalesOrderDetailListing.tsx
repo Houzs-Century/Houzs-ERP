@@ -18,6 +18,8 @@ import { useAuth } from '../../auth/AuthContext';
 import styles from './SalesOrderDetailListing.module.css';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { soExemptionExpiryOf } from '../../lib/so-exemption-expiry';
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from '../../vendor/scm/lib/deliver-before';
+import { DeliverBeforeText } from '../../vendor/scm/components/DeliverBeforeText';
 import { soListStatusWord } from '../../vendor/scm/lib/so-line-export-columns';
 import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
@@ -432,6 +434,13 @@ const buildColumns = (canFinance: boolean): GridColumn<SoDetailListingRow>[] => 
       accessor: (r) => fmtDateOrDash(r.customer_delivery_date),
       searchValue: (r) => r.customer_delivery_date ?? '',
       filterType: 'date', dateValue: (r) => r.customer_delivery_date,
+    },
+    {
+      key: 'customer_deliver_by_date', label: DELIVER_BEFORE_LABEL, width: 130, sortable: true,
+      defaultHidden: true,
+      accessor: (r) => <DeliverBeforeText value={r.customer_deliver_by_date} late={isAfterDeliverBefore(r.customer_delivery_date, r.customer_deliver_by_date)} className={null} toneClassName={null} />,
+      searchValue: (r) => r.customer_deliver_by_date ?? '',
+      filterType: 'date', dateValue: (r) => r.customer_deliver_by_date ?? null,
     },
     {
       key: 'customer_state', label: 'State', width: 120, sortable: true, groupable: true,

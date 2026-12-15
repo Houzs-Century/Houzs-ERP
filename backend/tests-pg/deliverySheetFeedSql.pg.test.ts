@@ -337,9 +337,9 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
     await sql.unsafe(upd1, ['HC-SO-013495', null, '2026-10-02', 1] as never[]);
     const [row2] = await sql`SELECT remark4, customer_delivery_date::text AS d FROM scm.mfg_sales_orders WHERE doc_no = 'HC-SO-013495'`;
     expect(row2).toEqual({ remark4: 'Done Scheduling', d: '2026-10-02' });
-    // HC-0122: the first sheet date froze as the Sales Exemption Expiry; the 10-02 reschedule left it.
+    // Owner 2026-12-15: the Sales Exemption Expiry moves with the reschedule.
     const [exp] = await sql`SELECT sales_exemption_expiry::text AS e FROM scm.mfg_sales_orders WHERE doc_no = 'HC-SO-013495'`;
-    expect(exp).toEqual({ e: '2026-10-01' });
+    expect(exp).toEqual({ e: '2026-10-02' });
 
     // Only the remark, blank on purpose (col A cleared) — the date stays.
     await sql.unsafe(upd1, ['SO-013495', '', null, 1] as never[]);

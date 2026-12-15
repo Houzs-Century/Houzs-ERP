@@ -10,6 +10,7 @@ Canonical reference for every date/timestamp fact in the system: where each one 
 - Consignment Order: a header delivery-date change moves every line, hand-set ones included (last edit wins, as SO; the flag resets), except one already on a live (non-CANCELLED, DRAFT included) Consignment Note (`shared/so-line-freeze.ts`). Keyed on the date actually changing, since the CO page re-sends it on every save.
 - PO: a header Delivery Date (`expected_at`) change moves every line's `delivery_date` (header PATCH in `mfg-purchase-orders.ts`), hand-set ones included (last edit wins, as SO; `line_delivery_date_overridden` resets), except one fully received on a GRN (`received_qty >= qty`). A line date edit moves only that line.
 - Find the date-coercion helper (`emptyDate` / `dateOrNull`) your own route already imports or declares — there is no shared date-coercion module.
+- Deliver Before (`mfg_sales_orders.customer_deliver_by_date`, payload `customerDeliverByDate`) is the customer's latest acceptable delivery day. Information only: optional, FREE on the SO header, never validated, never read by MRP, allocation, board state or AutoCount. PO shows the earliest of its linked SOs (line `so_item_id` or allocation), DO shows its SO's. It reads red only when the planned date is later (`frontend/src/vendor/scm/lib/deliver-before.ts`).
 
 ## Gotchas
 
@@ -18,8 +19,8 @@ Canonical reference for every date/timestamp fact in the system: where each one 
 - Logistics/planning reads `amended_delivery_date ?? customer_delivery_date`; MRP and the stock allocator read `line_delivery_date ?? customer_delivery_date` (or `customer_delivery_date` alone) — a board reschedule does not reach production planning, don't assume MRP saw it.
 - `delivery_orders` writes `expected_delivery_at` and `customer_delivery_date` from the same source value but both stay independently editable — they can disagree; don't trust one without checking the other.
 - The delivery-planning board's synthetic rows (ASSR, DP jobs, project legs) write one leg date into `customer_delivery_date`, `amended_delivery_date`, `effective_delivery_date`, and `processing_date` at once — a synthetic row's "Processing Date" is not a real proceed signal.
-- `sales_exemption_expiry` on `mfg_sales_orders` has zero writers but is still rendered as "Tax Exemption Expiry" in the SO listing — it will always be blank, that's expected.
-- AutoCount's field named `SalesExemptionExpiryDate` is where the ERP writes the customer delivery date (not tax exemption) — don't reason from the ERP's dead `sales_exemption_expiry` column to what the AutoCount field of the same name holds.
+- `sales_exemption_expiry` ("Sales Exemption Expiry Date") always equals the SO Delivery Date `customer_delivery_date`: a DB trigger copies it on every write (owner 2026-12-15, migration 20261215T2300). Earlier dates live only in the SO change history.
+- AutoCount's field named `SalesExemptionExpiryDate` is where the ERP writes the customer delivery date (not tax exemption) — `sales_exemption_expiry` mirrors the same date, so the AutoCount field of the same name holds.
 - `target_date` on `mfg_sales_orders` has no UI writer but is still accepted by four API paths (SO/CO create and PATCH) — treat any value in it as leftover, not intent.
 - `eta_arriving_port` is typed `TEXT` while every sibling date column is `DATE`/`TIMESTAMPTZ` — Postgres will not catch a bad value written to it.
 
@@ -33,3 +34,4 @@ Canonical reference for every date/timestamp fact in the system: where each one 
 - `backend/src/scm/routes/delivery-planning.ts` — board reads/writes `amended_delivery_date`, synthetic row date fan-out.
 - `backend/src/scm/routes/mrp.ts` — supply-side effective-date formula.
 - `backend/src/scm/routes/delivery-orders-mfg.ts` — DO date fields and per-route coercion.
+- `backend/src/scm/lib/so-deliver-before.ts` — Deliver Before reads for PO / DO (company-scoped).

@@ -101,6 +101,9 @@ import "./mobile.css";
 import { isFocLine } from '../vendor/scm/lib/foc-line';
 import { soConfirmDateNote } from '../lib/soConfirmDateNote';
 import { addressLineTwoView } from '../vendor/shared/address-two-lines';
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
+import { shownDeliveryDate } from "../vendor/scm/lib/shown-delivery-date";
+import { MobileDeliverBefore } from "./MobileDeliverBefore";
 type SoHeader = {
   doc_no: string;
   debtor_name: string | null;
@@ -131,6 +134,8 @@ type SoHeader = {
   city: string | null;
   postcode: string | null;
   customer_delivery_date: string | null;
+  amended_delivery_date?: string | null;
+  customer_deliver_by_date?: string | null;
   processing_date: string | null;
   so_date: string | null;
   created_at: string | null;
@@ -818,6 +823,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Building type" value={val(h.building_type)} /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Fair" value={h.fair ? fairLabel(h.fair) : val(h.venue ?? h.venue_id)} /></div></div>{h.fair_date ? <RoField label="Fair day" value={dl(h.fair_date)} mono /> : null}
               {h.fair && h.venue && fairElsewhereLine(h.venue, h.fair) ? <RoField label="Venue" value={`${h.venue} · Venue differs`} /> : null}{/* the fair is named above; its place is not the order's (owner 2026-10-19) */}
               <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Processing Date" value={dl(h.processing_date)} mono /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Delivery Date" value={dl(h.customer_delivery_date)} mono /></div></div>
+              <RoField label={DELIVER_BEFORE_LABEL} value={<MobileDeliverBefore text={dl(h.customer_deliver_by_date)} late={isAfterDeliverBefore(shownDeliveryDate(h), h.customer_deliver_by_date)} style={null} />} mono />
               <RoField label="Sales location" value={val(h.sales_location ?? h.customer_state)} />
               {(h.note ?? "").trim() ? (
                 <div style={{ marginTop: 2, border: "1px solid #e0cf9e", background: "var(--amber-bg, var(--hz-c-warning-bg))", borderRadius: 10, padding: "10px 12px" }}>

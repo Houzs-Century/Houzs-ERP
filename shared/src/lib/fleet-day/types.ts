@@ -52,6 +52,7 @@ export type PlanningOrder = {
   local_total_sen: number;
   so_date: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   /* The REAL AutoCount sales-exemption expiry (public.sales_orders.expiry_date,
      keyed by linked_ac_docno), server-derived for SO rows; null off-book and on
      synthetic (ASSR/DP/project) rows. Drives the board's "Sales Exemption Expiry
