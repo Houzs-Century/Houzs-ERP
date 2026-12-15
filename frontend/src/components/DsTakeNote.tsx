@@ -4,9 +4,11 @@ import { dsPath, isDsBatch, useDsLookup } from "../vendor/scm/lib/dead-stock-que
 /** "Take 2990-DS014 at rack L16.2, KL WAREHOUSE" under a line whose stock is a
  *  DS piece (owner 2026-12-15). Renders nothing for any other batch. */
 export function DsTakeNote({ batch, plain = false }: { batch: string | null | undefined; plain?: boolean }) {
-  const ds = isDsBatch(batch) ? (batch as string) : null;
-  const q = useDsLookup(ds ? [ds] : []);
-  if (!ds) return null;
+  return isDsBatch(batch) ? <DsTake ds={batch as string} plain={plain} /> : null;
+}
+
+function DsTake({ ds, plain }: { ds: string; plain: boolean }) {
+  const q = useDsLookup([ds]);
   const hit = q.data?.[ds];
   return (
     <span data-testid="ds-take-note" className="whitespace-normal text-[10px] font-semibold leading-tight text-ink-secondary">

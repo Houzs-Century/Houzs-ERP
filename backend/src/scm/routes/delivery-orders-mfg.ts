@@ -1872,7 +1872,8 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   const dsRack = new Map<string, string | null>();
   const doCo = activeCompanyId(c);
   if (lineSoItemIds.length > 0 && doCo != null) {
-    const { data: dsRows } = await scopeToCompany(sb.from('mfg_sales_order_items').select('id, allocated_batch_no').in('id', lineSoItemIds), c);
+    const { data: dsRows, error: dsErr } = await scopeToCompany(sb.from('mfg_sales_order_items').select('id, allocated_batch_no').in('id', lineSoItemIds), c);
+    if (dsErr) return c.json({ error: 'load_failed', reason: dsErr.message }, 500);
     for (const r of (dsRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
       if (r.allocated_batch_no && isDsBatch(r.allocated_batch_no)) dsBySoItem.set(r.id, r.allocated_batch_no);
     }

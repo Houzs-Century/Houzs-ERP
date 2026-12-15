@@ -1,7 +1,7 @@
 // DS numbers for dead and found stock (owner 2026-12-15): the pure rules the
 // relabel transfer, the allocator and the Dead & Extra Stock page stand on.
 import { describe, expect, it } from 'vitest';
-import { formatDsNo, isDsBatch, matesLeftBehind, maxDsSuffix, pickRelabelSources, planDsSlots } from './dead-stock-tags';
+import { formatDsNo, isDsBatch, matesLeftBehind, maxDsSuffix, pickRelabelSources, planDsSlots, zeroCostBatches } from './dead-stock-tags';
 import { dsStatusOf } from './dead-stock-status';
 import { buildTransferPayload } from './stock-transfer-atomic';
 import { labelPooledDs } from './ds-pool-label';
@@ -218,5 +218,17 @@ describe('sofa sets share one DS number (owner 2026-12-16, option A)', () => {
     const lots = [{ batch_no: 'HC-DS010', qty_remaining: 1, received_at: '2026-12-01' }];
     expect(pickRelabelSources(lots, new Map(), 1, 'HC-DS010')).toEqual({ ok: false, available: 0 });
     expect(pickRelabelSources(lots, new Map(), 1, 'HC-DS010', true)).toEqual({ ok: true, batches: ['HC-DS010'] });
+  });
+});
+
+describe('no DS number on a piece with no cost (owner 2026-12-16)', () => {
+  it('names the picked batch whose lots carry no cost, and passes a costed one', () => {
+    const lots = [
+      { batch_no: null, qty_remaining: 1, received_at: null, unit_cost_sen: 0 },
+      { batch_no: 'HC-PO-1', qty_remaining: 1, received_at: null, unit_cost_sen: 68000 },
+      { batch_no: 'HC-PO-2', qty_remaining: 1, received_at: null, unit_cost_sen: null },
+    ];
+    expect(zeroCostBatches(lots, [null, 'HC-PO-1', 'HC-PO-2'])).toEqual([null, 'HC-PO-2']);
+    expect(zeroCostBatches(lots, ['HC-PO-1'])).toEqual([]);
   });
 });

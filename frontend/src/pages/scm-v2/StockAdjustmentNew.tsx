@@ -38,11 +38,12 @@
 // nothing from the saved one carries over (staff request 2026-09-14).
 // ----------------------------------------------------------------------------
 
+import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { computeVariantKey, type VariantAttrs } from '../../vendor/shared/variant-key';
 import { fetchLastCost, type DsTag } from '../../vendor/scm/lib/dead-stock-queries';
-import { useDsPrint } from '../../vendor/scm/lib/ds-print';
+import { printDsStickers } from '../../vendor/scm/lib/ds-print';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { Save, X, Plus, AlertTriangle, Trash2 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
@@ -604,7 +605,6 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
     }
     return [dsLine()];
   });
-  const dsPrint = useDsPrint();
 
   const warehouses = useWarehouses();
   const allSkus    = useMfgProducts();
@@ -650,7 +650,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
       fetchLastCost(l.itemCode, vk).then((r) => {
         if (r.unitCostSen == null) return;
         setLines((cur) => cur.map((x) => (x._key === l._key && (x.costRm == null || x.costAuto) ? { ...x, costRm: r.unitCostSen! / 100, costAuto: true } : x)));
-      }).catch(() => undefined);
+      }, (e: unknown) => { costAsked.current.delete(l._key); writeFailedAs('The last cost could not be read')(e); });
     }
   }, [lines]);
   useAddLineHotkey(addLine, !saved);
@@ -724,8 +724,8 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
         const r = await create.mutateAsync({ warehouseId, ...body });
         setSaved({ id: r.id, adjustmentNo: r.adjustmentNo });
         if (r.dsNumbers?.length) {
-          const tags = await authedFetch<{ tags: DsTag[] }>(`/dead-stock/tags?doc=${encodeURIComponent(r.id)}`).then((x) => x.tags).catch(() => []);
-          void dsPrint.print(tags);
+          void authedFetch<{ tags: DsTag[] }>(`/dead-stock/tags?doc=${encodeURIComponent(r.id)}`)
+            .then((x) => printDsStickers(x.tags)).catch(writeFailedAs(`${r.adjustmentNo} was saved, but its DS stickers could not be loaded; print them from Dead & Extra Stock`));
         }
       }
       setResultOpen(true);

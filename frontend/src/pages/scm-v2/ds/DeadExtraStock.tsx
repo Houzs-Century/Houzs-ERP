@@ -394,12 +394,12 @@ export function DeadExtraStock() {
       render: (r) => { const ts = leaves(r).flatMap((m) => (m.kind === 'ds' ? [m.t] : [])); return ts.length ? <ConditionEdit tags={ts} /> : <span className="text-ink-muted">-</span>; },
     },
     {
-      key: 'numbered', label: 'Numbered', width: '96px', defaultHidden: true,
+      key: 'ds_status', label: 'Numbered', width: '96px', defaultHidden: true,
       getValue: (r) => (first(r).kind === 'ds' ? 'Numbered' : 'Not numbered'),
       render: (r) => (first(r).kind === 'ds' ? 'Numbered' : 'Not numbered'),
     },
     {
-      key: 'why', label: 'Why dead', width: '150px',
+      key: 'reason', label: 'Why dead', width: '150px',
       getValue: (r) => { const p = primaryWhy(whyOf(r)).primary; return p ? whyShort(p.cause) : '-'; },
       exportValue: (r) => whyText(first(r)),
       render: (r) => <WhyCell why={whyOf(r)} />,
@@ -428,7 +428,7 @@ export function DeadExtraStock() {
         number: numberCell(m),
         rack: oneRack(m) ?? <span className="text-ink-muted">No rack</span>,
         condition: m.kind === 'ds' ? <ConditionEdit tags={[m.t]} /> : '-',
-        why: <WhyCell why={extraOf(m).why} />,
+        reason: <WhyCell why={extraOf(m).why} />,
         actions: actionsCell(m, [m]),
       },
     };
@@ -508,7 +508,7 @@ export function DeadExtraStock() {
           onToggleAll: (keys, allSelected) => setTicked((s) => { const n = new Set(s); for (const k of keys) { if (allSelected) n.delete(k); else n.add(k); } return n; }),
           isDisabled: (id) => all.some((r) => rowKey(r) === id && ((r.kind === 'piece' && r.p.consignment) || (r.kind === 'ds' && r.t.status === 'SHIPPED'))),
         }}
-        mobileCard={{ primary: 'item', cells: ['number', 'warehouse', 'rack', 'qty', 'value', 'status', 'why', 'set', 'actions'], layout: 'grid-2' }}
+        mobileCard={{ primary: 'item', cells: ['number', 'warehouse', 'rack', 'qty', 'value', 'condition', 'reason', 'set', 'actions'], layout: 'grid-2' }}
         expandable={{ childRows, rowKey: (r) => (r.kind === 'set' ? rowKey(r) : '') }}
         toolbarExtra={(
           <>
