@@ -233,12 +233,12 @@ deadStock.get('/pieces', async (c) => {
       const qty = Math.min(left, Number(l.qty_remaining));
       left -= qty;
       const rec = l.received_at ? String(l.received_at).slice(0, 10) : null;
-      const key = `${whId}|${l.item_code}|${canonicalVariantKey(l.variant_key ?? '')}|${l.batch_no ?? ''}`;
+      const key = `${whId}|${l.item_code}|${canonicalVariantKey(l.variant_key ?? '')}|${l.batch_no ?? ''}|${pieces.length}`;
       sources.push({ key, warehouseId: whId, itemCode: l.item_code, variantKey: l.variant_key ?? '', batchNo: l.batch_no,
         sourceDocType: l.source_doc_type, sourceDocNo: l.source_doc_no, sourceDocId: l.source_doc_id, lacksVariant: d.noVariant === true });
       pieces.push({
         why: [], firstSeen: null, wanted: [],
-        key: `${key}|${pieces.length}`,
+        key,
         warehouseId: whId, warehouseCode: String(d.warehouse), itemCode: l.item_code, variantKey: l.variant_key ?? '',
         productName: (d.name as string | null) ?? null, category: (d.category as string | null) ?? null,
         batchNo: l.batch_no, qty, unitCostSen: l.unit_cost_sen, receivedAt: rec,
