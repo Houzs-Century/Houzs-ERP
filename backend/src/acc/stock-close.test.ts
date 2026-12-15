@@ -310,3 +310,22 @@ describe('a qty-0 ADJUSTMENT is a revaluation (DS Edit value, owner 2026-12-16)'
     expect(signedCost({ movement_type: 'ADJUSTMENT', qty: 2, total_cost_sen: -3000 })).toBe(3000);
   });
 });
+
+describe('a DS value edit then a full ship leaves nothing behind (owner 2026-12-16)', () => {
+  test('in at RM500, written down to RM200, shipped at RM200: the replay ends at 0', () => {
+    const moves = [
+      { movement_type: 'IN', qty: 1, total_cost_sen: 50000 },
+      { movement_type: 'ADJUSTMENT', qty: 0, total_cost_sen: -30000 },
+      { movement_type: 'OUT', qty: 1, total_cost_sen: 20000 },
+    ];
+    expect(moves.reduce((n, m) => n + signedCost(m), 0)).toBe(0);
+  });
+  test('a bulk line: 475 in at RM0, valued RM1 each, 120 shipped, the rest still holds 355 x RM1', () => {
+    const moves = [
+      { movement_type: 'IN', qty: 475, total_cost_sen: 0 },
+      { movement_type: 'ADJUSTMENT', qty: 0, total_cost_sen: 47500 },
+      { movement_type: 'OUT', qty: 120, total_cost_sen: 12000 },
+    ];
+    expect(moves.reduce((n, m) => n + signedCost(m), 0)).toBe(35500);
+  });
+});
