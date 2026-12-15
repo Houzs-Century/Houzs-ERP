@@ -100,6 +100,7 @@ import "./mobile.css";
 import { isFocLine } from '../vendor/scm/lib/foc-line';
 import { soConfirmDateNote } from '../lib/soConfirmDateNote';
 import { addressLineTwoView } from '../vendor/shared/address-two-lines';
+import { SoDeliveryTrackingCard } from '../vendor/scm/components/SoDeliveryTracking';
 type SoHeader = {
   doc_no: string;
   debtor_name: string | null;
@@ -802,6 +803,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               <Kpi label="Balance" centi={bal} color="#b23a3a" unknown={balanceUnknown} />
             </div>
 
+            <SoDeliveryTrackingCard docNo={h.doc_no} />
             <div className="card"><div className="card-h"><span className="card-t">Customer</span></div><div className="card-b">
               <RoField label="Customer name" value={val(h.debtor_name)} />
               <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Phone" value={formatPhone(h.phone) || val(h.phone)} mono /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Email" value={val(h.email)} /></div></div>

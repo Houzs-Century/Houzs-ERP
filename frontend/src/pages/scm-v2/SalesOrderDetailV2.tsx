@@ -102,6 +102,7 @@ import { ADD_LINE_LABEL, addLineHref } from "../../vendor/scm/lib/add-line-hando
 import { fairLabel } from "../../vendor/scm/lib/fair-options-queries";
 import { linkedEvent, type LinkedFair } from "../../components/fairPick";
 import { soStreetTail } from "../../../../shared/src/vendor/scm/lib/order-address";
+import { SoDeliveryTrackingSection } from "../../vendor/scm/components/SoDeliveryTracking";
 
 type SoHeader = {
   doc_no: string;
@@ -1229,6 +1230,7 @@ function SalesOrderDetailV2ReadOnly() {
         </div>
         <DetailGrid>
           <DetailMain>
+            <SoDeliveryTrackingSection docNo={salesOrder.doc_no} />
             <Section title="Customer">
               <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-3">
                 <Field
