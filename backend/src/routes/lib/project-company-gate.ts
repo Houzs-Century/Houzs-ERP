@@ -127,6 +127,7 @@ export async function refuseProjectFileKey(
   } else if (k.kind === "checklist") {
     const foreign = await refuseForeignChild(c, "project_checklist", k.itemId);
     if (foreign) return foreign;
+    // company-scope: refuseForeignChild above already proved this row is in the caller's companies
     const item = await c.env.DB.prepare(`SELECT project_id FROM project_checklist WHERE id = ?`)
       .bind(k.itemId)
       .first<{ project_id: number }>();
@@ -148,6 +149,7 @@ export async function refuseProjectFileKey(
   const finance = /^projects\/\d+\/ledger-/.test(key);
   const payment = /^projects\/\d+\/payment-/.test(key);
   if ((finance || payment) && user?.position_id != null) {
+    // company-scope: refuseForeignProject above already proved this project is in the caller's companies
     const project = await c.env.DB.prepare(`SELECT pic_id, created_by FROM projects WHERE id = ?`)
       .bind(projectId)
       .first<{ pic_id: number | null; created_by: number | null }>();
