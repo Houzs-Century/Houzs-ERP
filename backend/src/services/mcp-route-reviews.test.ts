@@ -36,6 +36,7 @@ const base: Docs = {
   "/api/roles/page-access": PAGES,
   "/api/position-policy": POLICY,
   "/api/position-capabilities": CAPS,
+  "/api/departments": { departments: [{ id: 4, name: "Office" }, { id: 5, name: "Sales Team" }] },
   "/api/positions/77/page-access": { page_access: {} },
   "/api/positions/12/page-access": { page_access: { sales: { level: "full" } } },
   "/api/positions/13/page-access": { page_access: { accounting: { level: "full" } } },
@@ -43,7 +44,9 @@ const base: Docs = {
   "/api/users?q=gone%40houzs.test": { users: [{ id: 30, email: "gone@houzs.test", status: "disabled" }] },
   "/api/users?q=x%40gmail.com": { users: [] },
 };
-const manager = () => person(["users.manage", "users.read", "roles.read", "scm.sales.read"], { position_capabilities: ["sales.quote"] });
+const JD_PAGES = { "scm.sales.orders": "edit", "scm.sales.delivery": "view", "scm.sales.invoices": "view" };
+const manager = () => person(["users.manage", "users.read", "roles.read", "scm.sales.read"], { position_capabilities: ["sales.quote"], page_access: { sales: "full", ...JD_PAGES } as AuthUser["page_access"] });
+const officeOnly = () => person(["users.manage", "users.read", "roles.read", "scm.sales.read"], { position_capabilities: ["sales.quote"] });
 const invite = routeOf("POST", "/api/users/invite");
 
 describe("review of #6543 at e95506e41 (2026-12-15)", () => {
@@ -55,10 +58,10 @@ describe("review of #6543 at e95506e41 (2026-12-15)", () => {
     const existing = await reviewRoute(depsOf(person(["*"]), base), invite, {}, { email: "gone@houzs.test", role_id: 2 }, null, null);
     expect(existing).toMatchObject({ ok: false, why: expect.stringMatching(/already has an account/) });
     const ok = await reviewRoute(depsOf(manager(), base), invite, {}, { email: "new@houzs.test", role_id: 2, position_id: 12, department_id: 4, manager_id: 9 }, null, null);
-    expect(ok.ok).toBe(true);
+    expect(ok.ok ? "" : ok.why).toBe("");
     const lines = ok.ok ? ok.lines.join("\n") : "";
     expect(lines).toMatch(/Position: Sales Executive \(#12\), capabilities sales.quote/);
-    expect(lines).toMatch(/Department: #4/);
+    expect(lines).toMatch(/Department: Office \(#4\)/);
     expect(lines).toMatch(/Manager: #9/);
     expect(lines).not.toMatch(/Outside the company domain/);
   });
@@ -113,5 +116,52 @@ describe("review of #6543 at e95506e41 (2026-12-15)", () => {
     const moves = routeOf("POST", "/api/scm/mrp/transfer-suggestions/approve");
     expect(bodyRefusal(moves, { moves: [{ suggestionId: "s1", fromWarehouseId: "w1", qty: 1 }], transferDate: "2026-12-20" })).toBeNull();
     expect(bodyRefusal(moves, { moves: [], amount: 5 })).toMatch(/amount cannot be sent with an approval/);
+  });
+});
+
+describe("re-review of #6543 at dd7c732dd (2026-12-15)", () => {
+  it("must-fix: a Sales department alone cannot lift an invitee above the approver (Sales JD override, as sign-in applies it)", async () => {
+    const sales = await reviewRoute(depsOf(officeOnly(), base), invite, {}, { email: "new@houzs.test", role_id: 2, department_id: 5 }, null, null);
+    expect(sales).toMatchObject({ ok: false, why: expect.stringMatching(/page scm.sales.orders at edit/) });
+    const office = await reviewRoute(depsOf(officeOnly(), base), invite, {}, { email: "new@houzs.test", role_id: 2, department_id: 4 }, null, null);
+    expect(office.ok ? "" : office.why).toBe("");
+    expect(office.ok && office.lines.join("\n")).toMatch(/Department: Office \(#4\)/);
+    const holds = await reviewRoute(depsOf(manager(), base), invite, {}, { email: "new@houzs.test", role_id: 2, department_id: 5 }, null, null);
+    expect(holds.ok ? "" : holds.why).toBe("");
+  });
+
+  it("must-fix: re-enabling or re-roling a member in a Sales department checks the access sign-in would give", async () => {
+    const member = routeOf("PATCH", "/api/users/:id");
+    const users = { users: [{ id: 24, email: "r@houzs.test", role_id: 2, status: "disabled", position_id: null, department_id: 5, department_name: "Sales Team" }] };
+    expect(await reviewRoute(depsOf(officeOnly(), base), member, { id: "24" }, { status: "active" }, users, null)).toMatchObject({ ok: false, why: expect.stringMatching(/page scm.sales.orders at edit/) });
+    expect((await reviewRoute(depsOf(manager(), base), member, { id: "24" }, { status: "active" }, users, null)).ok).toBe(true);
+  });
+
+  it("nit: a role with no page-access rows is judged by the pages its permissions give, as sign-in does", async () => {
+    const roles = { roles: [{ id: 6, name: "Projects", permissions: ["projects.read"], scope_to_pic: false }] };
+    const docs: Docs = { ...base, "/api/roles": roles, "/api/roles/page-access": { roles: [{ role_id: 6, has_rows: false, levels: {} }] } };
+    const approver = person(["users.manage", "users.read", "roles.read", "projects.read"], { page_access: {} as AuthUser["page_access"] });
+    expect(await reviewRoute(depsOf(approver, docs), invite, {}, { email: "new@houzs.test", role_id: 6 }, null, null)).toMatchObject({ ok: false, why: expect.stringMatching(/page projects at partial/) });
+  });
+
+  it("should-fix: a sales change request lists qty and price changes on lines it keeps", async () => {
+    const approve = routeOf("POST", "/api/sales/entries/change-requests/:reqId/approve");
+    const docs: Docs = { "/api/sales/entries/40": { entry: {}, items: [{ id: 1, item_code: "SOFA", qty: 1, unit_price: 100, amount: 100, remarks: "a" }], payments: [{ id: 2, paid_at: "2026-12-01", payment_method: "CASH", amount: 100, remarks: "x" }] } };
+    const before = { requests: [{ id: 5, entry_id: 40, doc_no: "SE-1", customer_name: "Ali", summary: "fix", payload: JSON.stringify({ items: [{ item_code: "SOFA", qty: 3, unit_price: 80, amount: 240, remarks: "a" }], payments: [{ paid_at: "2026-12-01", payment_method: "CASH", amount: 100, remarks: "y" }] }) }] };
+    const r = await reviewRoute(depsOf(person(["*"]), docs), approve, { reqId: "5" }, {}, before, null);
+    const lines = r.ok ? r.lines.join("\n") : "";
+    expect(lines).toMatch(/Items changed: SOFA x1 @ 100: qty 1 -> 3; unit_price 100 -> 80; amount 100 -> 240/);
+    expect(lines).toMatch(/Payments changed: 2026-12-01 CASH 100: remarks x -> y/);
+  });
+
+  it("nits: an AI-raised amendment may not set a line to 0, and a padded REMOVE is still a removal", async () => {
+    for (const p of ["/api/scm/po-amendments", "/api/scm/mfg-sales-orders/:docNo/amendments"]) {
+      const r = routeOf("POST", p);
+      expect(bodyRefusal(r, { lines: [{ changeType: "QTY", newQty: 0 }] }), p).toMatch(/newQty cannot be 0 or less/);
+      expect(bodyRefusal(r, { lines: [{ changeType: "QTY", newQty: -1 }] }), p).toMatch(/newQty cannot be 0 or less/);
+    }
+    const amend = routeOf("PATCH", "/api/scm/po-amendments/:id/approve");
+    const doc = { amendment: { id: "a1", status: "PENDING", header_changes: {} }, lines: [{ id: "l1", change_type: " remove ", purchase_order_item_id: "p1" }] };
+    expect(await reviewRoute(depsOf(person(["*"]), {}), amend, { id: "a1" }, {}, doc, null)).toMatchObject({ ok: false, why: expect.stringMatching(/line removals/) });
   });
 });

@@ -1,7 +1,11 @@
 import type { AuthUser } from "./auth";
 import type { DocRead } from "./mcp-get-document";
 import type { CatalogRoute } from "./mcp-route-catalog";
-import { meetsLevel, type AccessLevel } from "./pageAccess";
+import { meetsLevel, pageAccessFromPermissions, type AccessLevel } from "./pageAccess";
+import { resolveMemberPageAccess } from "./memberPageAccess";
+import { positionGrantsWildcard } from "./positionPolicy";
+import { policyRowFromDb } from "./positionPolicyRows";
+import { applySalesJdOverride } from "./salesJdAccess";
 import { hasPermission } from "./permissions";
 import { show } from "./mcp-route-writes";
 
@@ -15,7 +19,7 @@ export type ReviewDeps = { user: AuthUser; read(path: string, company: string | 
 /** What a reviewed route shows the person, and the pin a confirm compares: any change to it since the proposal refuses the run. */
 export type ReviewResult = { ok: true; lines: string[]; pin: string } | { ok: false; why: string };
 
-type Powers = { id: number; name: string; permissions: string[]; scopeToPic: boolean; levels: Record<string, string> };
+type Powers = { id: number; name: string; permissions: string[]; scopeToPic: boolean; levels: Record<string, string>; rows?: Record<string, string> };
 
 const refuse = (why: string): ReviewResult => ({ ok: false, why });
 
@@ -41,8 +45,10 @@ async function rolePowers(deps: ReviewDeps, roleId: unknown, company: string | n
   const pages = await readAs(deps, "/api/roles/page-access", company, "the roles' page access");
   if (!pages.ok) return pages;
   const row = list(obj(pages.value).roles).map(obj).find((r) => sameId(r.role_id, roleId));
-  const levels = Object.fromEntries(Object.entries(obj(row?.levels)).filter((e): e is [string, string] => typeof e[1] === "string"));
-  return { ok: true, powers: { id: Number(role.id), name: String(role.name ?? ""), permissions: list(role.permissions).filter((p): p is string => typeof p === "string"), scopeToPic: role.scope_to_pic === true, levels } };
+  const permissions = list(role.permissions).filter((p): p is string => typeof p === "string");
+  const rows = Object.entries(obj(row?.levels)).filter((e): e is [string, string] => typeof e[1] === "string");
+  const levels = rows.length || permissions.includes("*") ? Object.fromEntries(rows) : (pageAccessFromPermissions(new Set(permissions)) as Record<string, string>);
+  return { ok: true, powers: { id: Number(role.id), name: String(role.name ?? ""), permissions, scopeToPic: role.scope_to_pic === true, levels, rows: Object.fromEntries(rows) } };
 }
 
 /** The part of a role's access the approving person does not hold themselves (owner 2026-12-15: no grant beyond the approver's own). */
@@ -101,6 +107,49 @@ export function positionBeyondApprover(user: AuthUser, p: PositionPowers): strin
   return out;
 }
 
+type Placement = { positionId: unknown; departmentId?: unknown; departmentName?: unknown };
+
+/** The page access a member would get at sign-in from this role, position and department, worked out with the same functions sign-in uses (memberPageAccess + the Sales JD override), and the part of it the approver does not hold (re-review of #6543, 2026-12-15). */
+async function effectiveBeyondApprover(deps: ReviewDeps, role: Powers, at: Placement, company: string | null): Promise<{ ok: true; extra: string[]; departmentName: string | null } | { ok: false; why: string }> {
+  let positionName: string | null = null;
+  let policyRow = null;
+  let departmentName: string | null = typeof at.departmentName === "string" ? at.departmentName : null;
+  const hasPosition = at.positionId !== undefined && at.positionId !== null;
+  if (hasPosition) {
+    const pol = await readAs(deps, "/api/position-policy", company, "the position policy");
+    if (!pol.ok) return pol;
+    const pos = list(obj(pol.value).positions).map(obj).find((r) => sameId(r.id, at.positionId));
+    if (!pos) return { ok: false, why: `position ${show(at.positionId)} was not found` };
+    positionName = typeof pos.name === "string" ? pos.name : null;
+    policyRow = policyRowFromDb(pos.row ? { ...obj(pos.row), position_id: obj(pos.row).position_id ?? pos.id } : null);
+    if (departmentName === null && (at.departmentId === undefined || at.departmentId === null) && typeof pos.department_name === "string") departmentName = pos.department_name;
+  }
+  if (at.departmentId !== undefined && at.departmentId !== null && departmentName === null) {
+    const deps2 = await readAs(deps, "/api/departments", company, "the departments");
+    if (!deps2.ok) return deps2;
+    const d = list(obj(deps2.value).departments).map(obj).find((r) => sameId(r.id, at.departmentId));
+    if (!d) return { ok: false, why: `department ${show(at.departmentId)} was not found` };
+    departmentName = String(d.name ?? "");
+  }
+  const perms = new Set(role.permissions);
+  if (perms.has("*") || positionGrantsWildcard(positionName, policyRow)) perms.add("*");
+  const resolved = resolveMemberPageAccess({
+    permissionsSet: perms,
+    positionId: hasPosition ? Number(at.positionId) : null,
+    positionName,
+    departmentName,
+    positionPolicy: policyRow,
+    roleRows: Object.entries(role.rows ?? {}).map(([page_key, level]) => ({ page_key, level })),
+  }).pageAccess;
+  const access = applySalesJdOverride(resolved, { permissions: perms, position_name: positionName, department_name: departmentName, position_policy: policyRow });
+  if (holdsAll(deps.user)) return { ok: true, extra: [], departmentName };
+  if (perms.has("*")) return { ok: true, extra: ["full super admin"], departmentName };
+  const extra = Object.entries(access)
+    .filter(([page, level]) => !meetsLevel(deps.user.page_access[page] ?? "none", level))
+    .map(([page, level]) => `page ${page} at ${level}`);
+  return { ok: true, extra, departmentName };
+}
+
 const grantRefusal = (whose: string, extra: string[]): ReviewResult =>
   refuse(`${whose} gives access you do not hold yourself (${extra.slice(0, 8).join(", ")}${extra.length > 8 ? `, and ${extra.length - 8} more` : ""}), and through the AI you may only grant what you hold`);
 
@@ -128,7 +177,7 @@ function reviewAmendment(before: unknown): ReviewResult {
   const a = obj(doc.amendment);
   if (!Object.keys(a).length || !Array.isArray(doc.lines)) return refuse("the amendment and its lines could not be read");
   const lines = list(doc.lines).map(obj).sort((x, y) => String(x.id).localeCompare(String(y.id)));
-  const removals = lines.filter((l) => String(l.change_type ?? "").toUpperCase() === "REMOVE" || (l.new_qty !== null && l.new_qty !== undefined && Number(l.new_qty) <= 0));
+  const removals = lines.filter((l) => String(l.change_type ?? "").trim().toUpperCase() === "REMOVE" || (l.new_qty !== null && l.new_qty !== undefined && Number(l.new_qty) <= 0));
   if (removals.length) return refuse(`this amendment contains line removals (${removals.length} line${removals.length === 1 ? "" : "s"}), which delete order lines: approve it in the ERP`);
   const header = Object.entries(obj(a.header_changes)).map(([k, v]) => `- Header ${k}: ${show(obj(a.old_header_snapshot)[k])} -> ${show(v)}`);
   const out = [
@@ -163,6 +212,9 @@ async function reviewInvite(deps: ReviewDeps, body: Obj, company: string | null)
     const more = positionBeyondApprover(deps.user, position);
     if (more.length) return grantRefusal(`Position ${position.name}`, more);
   }
+  const eff = await effectiveBeyondApprover(deps, r.powers, { positionId: body.position_id, departmentId: body.department_id }, company);
+  if (!eff.ok) return refuse(eff.why);
+  if (eff.extra.length) return grantRefusal(`This role, position and department together`, eff.extra);
   const mine = domainOf(deps.user.email);
   const theirs = domainOf(email);
   return {
@@ -171,12 +223,12 @@ async function reviewInvite(deps: ReviewDeps, body: Obj, company: string | null)
       `Invites ${show(email)}${body.name ? ` (${show(body.name)})` : ""} as role ${show(r.powers.name)} (#${r.powers.id})`,
       ...(mine && theirs && mine !== theirs ? [`Outside the company domain: ${show(theirs)} is not @${mine}.`] : []),
       `Position: ${position ? `${show(position.name)} (#${position.id})${position.capabilities.length ? `, capabilities ${position.capabilities.join(", ")}` : ""}` : "none"}`,
-      `Department: ${body.department_id === undefined || body.department_id === null ? "none (or the position's)" : `#${show(body.department_id)}`}`,
+      `Department: ${eff.departmentName ? show(eff.departmentName) : "none"}${body.department_id === undefined || body.department_id === null ? "" : ` (#${show(body.department_id)})`}`,
       `Manager: ${body.manager_id === undefined || body.manager_id === null ? "none" : `#${show(body.manager_id)}`}`,
       listLine(`Role ${r.powers.name} permissions`, r.powers.permissions),
       `The ERP emails the invitee a sign-up link; the AI never sees the link.`,
     ],
-    pin: pinOf({ email, role: r.powers, position, department: body.department_id ?? null, manager: body.manager_id ?? null }),
+    pin: pinOf({ email, role: r.powers, position, department: body.department_id ?? null, departmentName: eff.departmentName, manager: body.manager_id ?? null }),
   };
 }
 
@@ -233,6 +285,12 @@ async function reviewRoleStatus(deps: ReviewDeps, id: string, body: Obj, before:
   const grants = now !== was.powers || (status === "active" && target.status !== "active");
   const extra = grants ? beyondApprover(deps.user, now) : [];
   if (extra.length) return grantRefusal(`Role ${now.name}`, extra);
+  const at: Placement = { positionId: target.position_id, departmentId: target.department_id, departmentName: target.department_name };
+  for (const [whose, powers] of [[`This member's current access (role ${was.powers.name})`, was.powers], ...(grants ? [[`Role ${now.name} with this member's position and department`, now]] : [])] as Array<[string, Powers]>) {
+    const eff = await effectiveBeyondApprover(deps, powers, at, company);
+    if (!eff.ok) return refuse(eff.why);
+    if (eff.extra.length) return grantRefusal(whose, eff.extra);
+  }
   return { ok: true, lines: out, pin: pinOf({ role_id: target.role_id, status: target.status, email: target.email, position_id: target.position_id ?? null, was: was.powers, now, position }) };
 }
 
@@ -349,6 +407,21 @@ const payKey = (x: Obj): string => `${String(x.paid_at ?? "").slice(0, 10)}|${St
 const itemText = (x: Obj): string => `${show(x.item_code ?? x.item_description ?? "(no code)")} x${show(x.qty ?? 1)} @ ${show(x.unit_price ?? 0)}`;
 const payText = (x: Obj): string => `${show(String(x.paid_at ?? "").slice(0, 10))} ${show(x.payment_method)} ${show(x.amount)}`;
 
+const QUIET = new Set(["id", "entry_id", "created_at", "updated_at", "sort_order", "position", "line_no"]);
+
+function changedPairs(was: Obj[], now: Obj[], key: (x: Obj) => string, label: (x: Obj) => string): string[] {
+  const left = now.slice();
+  const out: string[] = [];
+  for (const w of was) {
+    const i = left.findIndex((n) => key(n) === key(w));
+    if (i < 0) continue;
+    const n = left.splice(i, 1)[0];
+    const fields = [...new Set([...Object.keys(w), ...Object.keys(n)])].filter((k) => !QUIET.has(k) && k in n && JSON.stringify(w[k] ?? null) !== JSON.stringify(n[k] ?? null));
+    if (fields.length) out.push(`${label(w)}: ${fields.map((k) => `${k} ${show(w[k])} -> ${show(n[k])}`).join("; ")}`);
+  }
+  return out;
+}
+
 function unmatched(was: Obj[], now: Obj[], key: (x: Obj) => string): Obj[] {
   const left = now.map(key);
   return was.filter((w) => {
@@ -383,14 +456,14 @@ async function reviewSalesChange(deps: ReviewDeps, route: CatalogRoute, params: 
     const gone = unmatched(wasItems, now, itemKey);
     const added = unmatched(now, wasItems, itemKey);
     removed.push(...gone.map((x) => `item ${itemText(x)}`));
-    out.push(listLine("Items added", added.map(itemText)), listLine("Items removed", gone.map(itemText)), `Items after: ${now.length}`);
+    out.push(listLine("Items added", added.map(itemText)), listLine("Items removed", gone.map(itemText)), listLine("Items changed", changedPairs(wasItems, now, itemKey, itemText)), `Items after: ${now.length}`);
   }
   if (Array.isArray(payload.payments)) {
     const now = payload.payments.map(obj);
     const gone = unmatched(wasPays, now, payKey);
     const added = unmatched(now, wasPays, payKey);
     removed.push(...gone.map((x) => `payment ${payText(x)}`));
-    out.push(listLine("Payments added", added.map(payText)), listLine("Payments removed", gone.map(payText)));
+    out.push(listLine("Payments added", added.map(payText)), listLine("Payments removed", gone.map(payText)), listLine("Payments changed", changedPairs(wasPays, now, payKey, payText)));
   }
   if (removed.length) return refuse(`this change request removes ${removed.slice(0, 6).join(", ")}${removed.length > 6 ? `, and ${removed.length - 6} more` : ""}: approve it in the ERP`);
   return { ok: true, lines: out, pin: pinOf({ route: route.path, row, wasItems, wasPays }) };

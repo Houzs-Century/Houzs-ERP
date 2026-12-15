@@ -333,6 +333,10 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
     const hit = firstKey(body, (k, v) => k === key && refused.includes(String(v ?? "").trim().toUpperCase()));
     if (hit) return `${hit} cannot be ${refused.join(" or ")} through the AI: ${DELETE_REASON}. Do it in the ERP.`;
   }
+  if (route.refuseValues?.changeType) {
+    const zero = firstKey(body, (k, v) => /^new_?qty$/i.test(k) && v !== null && v !== undefined && String(v).trim() !== "" && Number(v) <= 0);
+    if (zero) return `${zero} cannot be 0 or less through the AI: a line at no quantity is a removal (re-review of #6543). Do it in the ERP.`;
+  }
   for (const [k, want] of Object.entries(route.requireBody ?? {})) {
     if (obj(body)[k] !== want) return `Through the AI this route needs ${k}: ${JSON.stringify(want)}${route.requireBodyWhy ? `: ${route.requireBodyWhy}` : ""}.`;
   }
