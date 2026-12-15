@@ -64,7 +64,6 @@ import { isCostPctBp, lineCostAtPctSen, loadProductCostPctBp, pctAfterLineEdit, 
 import { amendmentSubmissionKey, closeChangeWindow, isLaterChange, openChangeWindow, type ChangeWindow, type OrderDays } from './so-product-change-record';
 import { costChangedSofaSets, sofaModelOf } from './so-set-change-cost';
 import { dateOrNull } from './date-coerce';
-import { exemptionExpirySeed } from './so-exemption-expiry';
 import { soWarehouseIdForDoc } from './so-warehouse';
 import { variantsForCompare } from './amendment-noop-lines';
 import { inPoLineOrder, nextPoLineNo, sortBySourceSoLine } from './po-line-order';
@@ -780,12 +779,7 @@ export async function applySoAmendment(
       const col = AMENDABLE_HEADER_FIELDS[key];
       headerUpdates[col] = value === '' ? null : value;
       if (key === 'customerDeliveryDate') headerUpdates['amended_delivery_date'] = value === '' ? null : value;
-      /* HC-0122: the first date an order ever gets may arrive through an amendment;
-         freeze it as the Sales Exemption Expiry exactly as create / header PATCH do. */
-      if (key === 'customerDeliveryDate') {
-        const seed = exemptionExpirySeed(soHdrNow.status === 'DRAFT' ? null : soHdrNow.sales_exemption_expiry, dateOrNull(value));
-        if (seed) headerUpdates['sales_exemption_expiry'] = seed;
-      }
+      if (key === 'customerDeliveryDate' && dateOrNull(value)) headerUpdates['sales_exemption_expiry'] = dateOrNull(value);
       headerApplied.push(`${col}=${value ?? 'cleared'}`);
     }
 

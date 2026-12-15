@@ -523,13 +523,14 @@ describe('GET /delivery-planning — not ready past the due day is Overdue, read
     const sb = fakeSb({
       warehouses: [],
       mfg_sales_orders: [
-        row('SO-AC', { linked_ac_docno: 'SO-000900' }),
+        row('SO-AC', { linked_ac_docno: 'SO-000900', customer_delivery_date: null }),
+        row('SO-RESCHEDULED', { sales_exemption_expiry: '2026-10-26', customer_delivery_date: '2026-12-20' }),
         row('SO-AMENDED', { sales_exemption_expiry: '2026-10-26', amended_delivery_date: '2026-11-27' }),
         row('SO-READY', { sales_exemption_expiry: '2026-10-26', customer_delivery_date: '2026-11-27' }),
         row('SO-MOVED', { sales_exemption_expiry: '2026-10-26', delivery_state: 'PENDING_SCHEDULE' }),
         row('SO-AHEAD', { sales_exemption_expiry: '2026-12-01', customer_delivery_date: '2026-12-01' }),
       ],
-      mfg_sales_order_items: [line('SO-AC', 'PENDING'), line('SO-AMENDED', 'PENDING'), line('SO-READY', 'READY'), line('SO-MOVED', 'PENDING'), line('SO-AHEAD', 'PENDING')],
+      mfg_sales_order_items: [line('SO-AC', 'PENDING'), line('SO-RESCHEDULED', 'PENDING'), line('SO-AMENDED', 'PENDING'), line('SO-READY', 'READY'), line('SO-MOVED', 'PENDING'), line('SO-AHEAD', 'PENDING')],
       delivery_order_items: [],
       delivery_orders: [],
       sales_orders: [{ doc_no: 'SO-000900', company_id: 1, expiry_date: '2026-10-26' }],
@@ -553,15 +554,15 @@ describe('GET /delivery-planning — not ready past the due day is Overdue, read
     } finally { vi.useRealTimers(); }
   };
 
-  it('rows: Overdue past the expiry the column shows; a staff move still wins', async () => {
+  it('rows: Overdue past the SO Delivery Date the column shows, not an older stored date (owner 2026-12-15); a staff move still wins', async () => {
     const body = await run('');
     const byDoc = Object.fromEntries((body.orders ?? []).map((o) => [o.so_doc_no, o.delivery_state]));
-    expect(byDoc).toEqual({ 'SO-AC': 'OVERDUE', 'SO-AMENDED': 'PENDING_DELIVERY', 'SO-READY': 'PENDING_SCHEDULE', 'SO-MOVED': 'PENDING_SCHEDULE', 'SO-AHEAD': 'PENDING_DELIVERY' });
+    expect(byDoc).toEqual({ 'SO-AC': 'OVERDUE', 'SO-RESCHEDULED': 'PENDING_DELIVERY', 'SO-AMENDED': 'PENDING_DELIVERY', 'SO-READY': 'PENDING_SCHEDULE', 'SO-MOVED': 'PENDING_SCHEDULE', 'SO-AHEAD': 'PENDING_DELIVERY' });
   });
 
   it('counts_only counts the same rows as Overdue', async () => {
     const body = await run('?counts_only=1');
-    expect(body.counts_by_region?.ALL).toMatchObject({ OVERDUE: 1, PENDING_SCHEDULE: 2, PENDING_DELIVERY: 2 });
+    expect(body.counts_by_region?.ALL).toMatchObject({ OVERDUE: 1, PENDING_SCHEDULE: 2, PENDING_DELIVERY: 3 });
   });
 });
 
