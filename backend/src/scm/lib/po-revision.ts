@@ -17,7 +17,7 @@ function poAmendmentFieldKinds(
 ): AmendmentFieldKind[] {
   const kinds: AmendmentFieldKind[] = [];
   for (const l of lines) {
-    const change = String(l.change_type ?? '').toUpperCase();
+    const change = String(l.change_type ?? '').trim().toUpperCase();
     if (change === 'ADD' || change === 'REMOVE') { kinds.push('LINE'); continue; }
     const old = l.old_snapshot ?? {};
     if (l.new_item_code != null && String(l.new_item_code) !== String(old.item_code ?? '')) kinds.push('SPEC');
@@ -49,7 +49,7 @@ export async function assertAddedSkusActive(
   companyId: number | null,
 ): Promise<void> {
   const codes = lines
-    .filter((l) => String(l.change_type ?? '').toUpperCase() === 'ADD'
+    .filter((l) => String(l.change_type ?? '').trim().toUpperCase() === 'ADD'
       && String(l.new_variants?.materialKind ?? 'mfg_product') === 'mfg_product')
     .map((l) => String(l.new_item_code ?? ''));
   const check = await validateItemCodes(sb, codes, companyId, { requireActive: true });
@@ -128,7 +128,7 @@ export async function applyPoAmendment(
   const companyId = (poHeader as { company_id?: number | null }).company_id ?? null;
 
   for (const diff of amendmentLines) {
-    const change = String(diff.change_type ?? '').toUpperCase();
+    const change = String(diff.change_type ?? '').trim().toUpperCase();
     if (change === 'ADD' || change === 'REMOVE') continue;
     if (diff.new_qty == null || !diff.purchase_order_item_id) continue;
     const { data: existing, error: exErr } = await sb
@@ -190,7 +190,7 @@ export async function applyPoAmendment(
   );
 
   for (const diff of amendmentLines) {
-    const change = String(diff.change_type ?? '').toUpperCase();
+    const change = String(diff.change_type ?? '').trim().toUpperCase();
 
     if (change === 'REMOVE') {
       if (!diff.purchase_order_item_id) continue;

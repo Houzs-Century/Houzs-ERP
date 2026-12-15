@@ -601,29 +601,29 @@ Total: 2053 route registrations across 272 files.
 - L3220  PATCH  /:id/reopen
 
 ## backend/src/routes/users.ts  (23)
-- L110  GET    /
-- L261  GET    /:id/brands
-- L272  PUT    /:id/brands
-- L324  GET    /:id/companies
-- L399  PUT    /:id/companies
-- L432  GET    /:id/activity
-- L454  PUT    /me/profile-pic
-- L480  DELETE /me/profile-pic
-- L491  GET    /:id/profile-pic
-- L515  PUT    /:id/profile-pic
-- L536  POST   /invite
-- L906  POST   /:id/resend-invite
-- L973  PATCH  /:id
-- L1368  DELETE /:id
-- L1459  GET    /invitations
-- L1507  DELETE /invitations/:id
-- L1534  POST   /:id/impersonate
-- L1591  POST   /:id/reset-password
-- L1675  POST   /:id/totp/disable
-- L1709  POST   /:id/require-password-change
-- L1743  DELETE /:id/require-password-change
-- L1780  GET    /impersonation-enabled
-- L1786  POST   /:id/impersonate
+- L111  GET    /
+- L262  GET    /:id/brands
+- L273  PUT    /:id/brands
+- L325  GET    /:id/companies
+- L400  PUT    /:id/companies
+- L433  GET    /:id/activity
+- L455  PUT    /me/profile-pic
+- L481  DELETE /me/profile-pic
+- L492  GET    /:id/profile-pic
+- L516  PUT    /:id/profile-pic
+- L537  POST   /invite
+- L910  POST   /:id/resend-invite
+- L977  PATCH  /:id
+- L1372  DELETE /:id
+- L1463  GET    /invitations
+- L1511  DELETE /invitations/:id
+- L1538  POST   /:id/impersonate
+- L1595  POST   /:id/reset-password
+- L1679  POST   /:id/totp/disable
+- L1713  POST   /:id/require-password-change
+- L1747  DELETE /:id/require-password-change
+- L1784  GET    /impersonation-enabled
+- L1790  POST   /:id/impersonate
 
 ## backend/src/scm/routes/fleet-maintenance.ts  (23)
 - L527  GET    /dashboard
@@ -813,16 +813,16 @@ Total: 2053 route registrations across 272 files.
 - L155  POST   /me/brief/test
 - L181  GET    /me/approvals
 - L186  POST   /me/approvals/:id/:decision{approve|reject}
-- L200  GET    /consent/:id
-- L222  POST   /consent/:id
-- L244  GET    /admin/overview
-- L331  POST   /admin/requests/:id/:decision
-- L348  POST   /admin/access
-- L362  DELETE /admin/access/:userId
-- L373  POST   /admin/revoke
-- L385  POST   /admin/modules
-- L396  POST   /admin/actions
-- L426  POST   /admin/leak-check
+- L201  GET    /consent/:id
+- L223  POST   /consent/:id
+- L245  GET    /admin/overview
+- L332  POST   /admin/requests/:id/:decision
+- L349  POST   /admin/access
+- L363  DELETE /admin/access/:userId
+- L374  POST   /admin/revoke
+- L386  POST   /admin/modules
+- L397  POST   /admin/actions
+- L427  POST   /admin/leak-check
 
 ## backend/src/routes/tableLayouts.ts  (18)
 - L237  GET    /
@@ -857,12 +857,12 @@ Total: 2053 route registrations across 272 files.
 - L916  GET    /:id/racks
 - L918  POST   /:id/read-sheet
 - L920  PATCH  /:id/cancel
-- L1037  PATCH  /:id/reopen
-- L1154  PATCH  /:id/reverse
-- L1156  DELETE /:id
-- L1526  PATCH  /:id/post
-- L1568  PATCH  /:id/approve
-- L1600  PATCH  /:id/reject
+- L1057  PATCH  /:id/reopen
+- L1200  PATCH  /:id/reverse
+- L1202  DELETE /:id
+- L1572  PATCH  /:id/post
+- L1614  PATCH  /:id/approve
+- L1646  PATCH  /:id/reject
 
 ## backend/src/scm/routes/inventory.ts  (17)
 - L101  GET    /warehouses
@@ -1080,21 +1080,21 @@ Total: 2053 route registrations across 272 files.
 - L1304  GET    /:id/price-changes
 
 ## backend/src/scm/routes/purchase-consignment-receives.ts  (15)
-- L401  GET    /
-- L433  GET    /outstanding-pco-items
-- L523  GET    /outstanding-order-lines
-- L576  GET    /:id
-- L621  GET    /:id/linked
-- L652  POST   /
-- L879  POST   /from-pcos
-- L881  PATCH  /:id/post
-- L927  GET    /:id/cancel-check
-- L992  PATCH  /:id/cancel
-- L995  PATCH  /:id
-- L1033  POST   /:id/items
-- L1329  POST   /:id/items/from-pco
-- L1331  PATCH  /:id/items/:itemId
-- L1404  DELETE /:id/items/:itemId
+- L403  GET    /
+- L435  GET    /outstanding-pco-items
+- L525  GET    /outstanding-order-lines
+- L578  GET    /:id
+- L623  GET    /:id/linked
+- L654  POST   /
+- L881  POST   /from-pcos
+- L883  PATCH  /:id/post
+- L929  GET    /:id/cancel-check
+- L994  PATCH  /:id/cancel
+- L997  PATCH  /:id
+- L1081  POST   /:id/items
+- L1377  POST   /:id/items/from-pco
+- L1379  PATCH  /:id/items/:itemId
+- L1452  DELETE /:id/items/:itemId
 
 ## backend/src/scm/routes/purchase-returns.ts  (15)
 - L108  GET    /
@@ -1482,16 +1482,16 @@ Total: 2053 route registrations across 272 files.
 - L775  DELETE /locks/:id
 
 ## backend/src/scm/routes/fabric-tracking.ts  (10)
-- L114  POST   /
-- L166  POST   /bulk-upsert
-- L274  DELETE /:id
-- L289  GET    /
-- L321  GET    /lite
-- L350  PATCH  /:id/active
-- L382  PATCH  /:id/series
-- L413  PATCH  /:id/supplier-code
-- L469  PATCH  /:id/description
-- L574  PATCH  /:id/tier
+- L115  POST   /
+- L167  POST   /bulk-upsert
+- L275  DELETE /:id
+- L290  GET    /
+- L322  GET    /lite
+- L351  PATCH  /:id/active
+- L383  PATCH  /:id/series
+- L414  PATCH  /:id/supplier-code
+- L470  PATCH  /:id/description
+- L575  PATCH  /:id/tier
 
 ## backend/src/scm/routes/scan-gr-check.ts  (10)
 - L42  POST   /upload
