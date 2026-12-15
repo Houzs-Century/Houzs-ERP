@@ -18,6 +18,7 @@ vi.mock("../api/client", () => ({
 vi.mock("../vendor/scm/components/PromptDialog", () => ({ usePrompt: () => prompt }));
 vi.mock("../vendor/scm/components/ConfirmDialog", () => ({ useConfirm: () => confirm }));
 vi.mock("../vendor/scm/components/NotifyDialog", () => ({ useNotify: () => notify }));
+vi.mock("../hooks/useDialog", () => ({ useDialog: () => ({ prompt: async () => "admin-own-password" }) }));
 
 import { MobileFieldPin } from "./MobileFieldPin";
 
@@ -35,7 +36,7 @@ describe("MobileFieldPin — same endpoints and rules as the desktop card", () =
     post.mockResolvedValue({ ok: true, login: "EMP-0042" });
     render(<MobileFieldPin userId={42} memberName="Ali" />);
     fireEvent.click(await screen.findByRole("button", { name: "Set PIN" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/field-pin/42", { pin: "482913" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/field-pin/42", { pin: "482913", confirm_password: "admin-own-password" }));
   });
 
   it("renders nothing for an office member with no PIN", async () => {

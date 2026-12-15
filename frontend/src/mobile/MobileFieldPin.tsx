@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { usePrompt } from "../vendor/scm/components/PromptDialog";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
+import { useDialog } from "../hooks/useDialog";
+import { withStepUp } from "../lib/stepUp";
 import {
   FIELD_PIN_LENGTH,
   clearFieldPin,
@@ -16,6 +18,7 @@ export function MobileFieldPin({ userId, memberName }: { userId: number; memberN
   const confirm = useConfirm();
   const prompt = usePrompt();
   const notify = useNotify();
+  const dialog = useDialog();
   const [status, setStatus] = useState<FieldPinStatus | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,7 +51,8 @@ export function MobileFieldPin({ userId, memberName }: { userId: number; memberN
     if (pin == null) return;
     setBusy(true);
     try {
-      const res = await setFieldPin(userId, pin.trim());
+      const res = await withStepUp(dialog.prompt, (proof) => setFieldPin(userId, pin.trim(), proof));
+      if (res === null) return;
       await notify({ title: "Crew PIN set", body: `${memberName} signs in as ${res.login} with this PIN.` });
       await refresh();
     } catch (e) {

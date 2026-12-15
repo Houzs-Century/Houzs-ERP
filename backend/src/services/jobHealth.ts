@@ -56,6 +56,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "ar-aging-refresh": DAY,
   "job-runs-retention": DAY,
   "failed-logins-retention": DAY,
+  "attempt-guard-retention": DAY,
   "hr-trip-sync": DAY,
   "stock-close": DAY,
   "commission-release": DAY,

@@ -5,6 +5,7 @@ import { hashPassword } from "../services/auth";
 import { bustUserSessions } from "../services/sessionCache";
 import { audit } from "../services/audit";
 import { targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { stepUpRefusal, targetControlRefusal } from "./lib/actor-grant-gate";
 import {
   FIELD_PIN_DELETE_SQL,
   FIELD_PIN_UPSERT_SQL,
@@ -118,7 +119,7 @@ app.get("/:userId", requirePermission("users.manage"), async (c) => {
 app.post("/:userId", requirePermission("users.manage"), async (c) => {
   const userId = parseUserId(c);
   if (!userId) return c.json({ error: "Invalid member." }, 400);
-  let body: { pin?: unknown };
+  let body: { pin?: unknown; confirm_password?: string; confirm_code?: string };
   try {
     body = await c.req.json();
   } catch {
@@ -127,8 +128,13 @@ app.post("/:userId", requirePermission("users.manage"), async (c) => {
   const problem = fieldPinProblem(body.pin);
   if (problem) return c.json({ error: problem, code: "field_pin_weak" }, 400);
 
-  const gate = await targetWithinActorCompanies(c, userId);
-  if (!gate.ok) return c.json(gate.body, 403);
+  if (c.get("user")?.impersonator) {
+    return c.json({ error: "impersonation_not_allowed", code: "impersonation_not_allowed", message: "Sign in as yourself to set someone's PIN." }, 403);
+  }
+  const target = await targetControlRefusal(c, userId);
+  if (target) return c.json(target.body, target.status);
+  const stepUp = await stepUpRefusal(c, body);
+  if (stepUp) return c.json(stepUp.body, stepUp.status);
   const row = await readStatusRow(c.env, userId);
   if (!row) return c.json({ error: "Member not found." }, 404);
   const status = fieldPinStatusOf(row, Date.now());

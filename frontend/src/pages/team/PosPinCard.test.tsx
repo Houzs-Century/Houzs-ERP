@@ -173,12 +173,12 @@ describe("PosPinCard", () => {
     );
   });
 
-  it("lifts a PIN sign-in lock without touching the PIN", async () => {
+  it("lifts the sign-in locks with the admin's own password, without touching the PIN", async () => {
     get.mockResolvedValue({ ...READY_NO_PIN, hasPin: true });
     post.mockResolvedValue({ ok: true, unlocked: true });
     mount();
     fireEvent.click(await screen.findByText("Unlock PIN sign-in"));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/pos/admin-unlock-pin/26"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/pos/admin-unlock-pin/26", { confirm_password: "admin-own-password" }));
     expect(confirm).not.toHaveBeenCalled();
   });
 

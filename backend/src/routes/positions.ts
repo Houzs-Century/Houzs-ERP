@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
 import { PAGES, fullAccessMap, type AccessLevel } from "../services/pageAccess";
-import { positionGrantsWildcard, resolvePositionPolicy } from "../services/positionPolicy";
+import { writePolicyRow } from "../services/positionPolicyDefaults";
+import { defaultPolicyRow, effectivePolicyRow, positionGrantsWildcard, resolvePositionPolicy } from "../services/positionPolicy";
 import { loadPositionPolicyRow } from "../services/positionPolicyRows";
 import { requirePermission, requirePermissionOrSalesDirector } from "../middleware/auth";
 import { isSalesDirectorUser } from "../services/pmsAccess";
@@ -103,7 +104,9 @@ app.post("/", requirePermission("users.manage"), async (c) => {
   if (!slug) return c.json({ error: "could not derive a slug from name" }, 400);
   const me = c.get("user");
   if (godTitleRefused(me.permissions_set ?? me.permissions, [name], null)) return c.json(GOD_TITLE_REFUSAL, 403);
-  const reach = reachRefusal(reachOf(c), titleGrantFrom({ name, departmentName: await departmentName(c.env, body.department_id ?? null), row: null, capabilities: [] }));
+  const deptName = await departmentName(c.env, body.department_id ?? null);
+  const policy = defaultPolicyRow(0, name, [deptName]);
+  const reach = reachRefusal(reachOf(c), titleGrantFrom({ name, departmentName: deptName, row: policy, capabilities: [] }));
   if (reach) return c.json(reach.body, reach.status);
 
   const db = getDb(c.env);
@@ -127,6 +130,7 @@ app.post("/", requirePermission("users.manage"), async (c) => {
       active: 1,
     })
     .returning({ id: positions.id });
+  if (inserted[0]?.id != null) await writePolicyRow(c.env, { ...policy, position_id: inserted[0].id }, me.id);
 
   await audit(c, {
     action: "position.create",
@@ -250,7 +254,7 @@ app.get("/:id/page-access", requirePermission("users.read"), async (c) => {
     .first<{ name: string; department_name: string | null }>();
   if (!pos) return c.json({ error: "Position not found" }, 404);
 
-  const policyRow = await loadPositionPolicyRow(c.env, id);
+  const policyRow = effectivePolicyRow(id, await loadPositionPolicyRow(c.env, id));
   const resolved = positionGrantsWildcard(pos.name, policyRow)
     ? fullAccessMap()
     : resolvePositionPolicy(

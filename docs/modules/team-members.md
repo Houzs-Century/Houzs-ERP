@@ -37,8 +37,12 @@ Sales-Director carve-out for their own department.
   `routes/lib/grant-reach.ts`): nobody hands out more than they hold. One
   comparison covers a Role's keys and page levels and a Title's `*`, page levels,
   Actions-matrix capabilities and policy (cohort, profile, duty, money, config,
-  fleet). It runs on invite, `PATCH /:id`, `/api/roles` (incl. page access),
-  `/api/positions`, `/api/position-policy` and `/api/position-capabilities`: 403
+  fleet), a Role's PIC scope and the project-creation flag. On invite and
+  `PATCH /:id` it compares the member as they will stand after the write (Role +
+  Title + their own department, built like login: `memberGrant`), so a department
+  change is privileged too. It also runs on `/api/roles` (incl. page access),
+  `/api/positions`, `/api/position-policy`, `/api/position-capabilities` and a
+  department rename or delete (`departmentEditRefusal`): 403
   `grant_exceeds_yours`. A non-`*` caller cannot edit the Role or Title they hold
   (`own_grant`). Only the Owner changes the Owner (`owner_only`); only a `*`
   holder changes a `*` holder. Every write on another member (edit, status,
@@ -72,9 +76,10 @@ Sales-Director carve-out for their own department.
   columns (`position_id` vs `role_id`); a role created in Roles &
   Permissions never appears under the Title picker. What a Title opens is its
   `position_policy` row (Roles & Permissions › **Titles**: cohort god / full /
-  restricted / sales, profile, money / config / fleet); a new Title has no row
-  and follows its name (an unknown name is full) until it is set there.
-  Renaming a Title no longer changes anyone's access once its row exists.
+  restricted / sales, profile, money / config / fleet). A new Title gets its row
+  when it is created (what its name and department give; set it there after);
+  a Title with no row runs restricted. Renaming a Title or its department never
+  changes anyone's access.
 
 ## Crew PIN sign-in (staff code + PIN)
 
@@ -89,7 +94,9 @@ For drivers and helpers with no usable email (issue #5459 R3).
   the `EMP-` prefix and the member types the digits. A staff code not in that
   shape cannot hold a PIN (the card says so).
 - **Admin:** `GET`/`POST`/`DELETE /api/field-pin/:userId`, `users.manage`, plus
-  the account-takeover company rule (`targetWithinActorCompanies`). Desktop
+  the account-takeover company rule (`targetWithinActorCompanies`). Setting a PIN
+  follows the POS PIN rules: no impersonation session, the full takeover rule
+  (`targetControlRefusal`) and the admin's own password (step-up). Desktop
   `pages/team/FieldPinCard.tsx` on the profile Details tab; phone
   `mobile/MobileFieldPin.tsx` inside `MemberAccountActions`; both read
   `lib/fieldPin.ts`. Setting or removing a PIN ends that member's PIN sessions
@@ -199,7 +206,8 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   the company key pauses a minute and is audited `auth.pos_pin.company_throttled`.
   A guard error refuses (503). A 2FA member gets a `totp_required` challenge with
   its own per-user counter. `verify-pin` and `set-pin` (current PIN or step-up)
-  count on the staff key. POS Admin can lift a lock (`admin-unlock-pin`);
+  count on the staff key. POS Admin can lift a member's PIN, 2FA and step-up locks
+  (`admin-unlock-pin`: the admin's own password, the full takeover rule, audited);
   `admin-reset-pin` clears it too. A PIN session (`origin='pos'`) reaches only
   `/api/scm`, `/api/pos` and `/api/it-support` (`posSessionRefusal`); neither it
   nor an impersonation session is exchanged for an ERP session.

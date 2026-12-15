@@ -27,6 +27,19 @@ vi.mock("../src/middleware/auth", async (importOriginal) => {
   return { ...real, auth: passIfUser, requirePermission: () => passIfUser };
 });
 
+const gateCalls: string[] = [];
+vi.mock("../src/routes/lib/actor-grant-gate", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/routes/lib/actor-grant-gate")>();
+  return {
+    ...real,
+    targetControlRefusal: async (_c: unknown, id: number) => { gateCalls.push(`control:${id}`); return null; },
+    stepUpRefusal: async (_c: unknown, body: { confirm_password?: string }) => {
+      gateCalls.push("stepUp");
+      return body?.confirm_password ? null : { status: 428, body: { error: "step_up_required", code: "step_up_required", needs_code: false } };
+    },
+  };
+});
+
 import pos from "../src/routes/pos";
 import authRoutes from "../src/routes/auth";
 import { hashPassword } from "../src/services/auth";
@@ -82,6 +95,7 @@ function fakeEnv(opts: Opts) {
     run: async () => {
       calls.push({ sql, binds });
       if (sql.startsWith("DELETE FROM scm.attempt_guard")) { counts.delete(String(binds[0])); locked.delete(String(binds[0])); }
+      if (sql.startsWith("UPDATE scm.attempt_guard")) counts.set(String(binds[0]), Math.max((counts.get(String(binds[0])) ?? 0) - 1, 0));
       return { meta: { changes: 1 } };
     },
     all: async () => {
@@ -154,7 +168,7 @@ describe("POST /api/pos/pin-login", () => {
     const { env, calls } = fakeEnv({ pinHash: await hashPassword("246813") });
     await login(env, "246813", "paired-device");
     expect(calls.some((c) => c.sql.includes("pos_pin_attempts"))).toBe(false);
-    expect(guardKeys(calls)).toEqual([`staff:${STAFF}`, "dev:3", "co:2"]);
+    expect(guardKeys(calls)).toEqual(["dev:3", "co:2", `staff:${STAFF}`]);
   });
 
   test("a guard that cannot count refuses the attempt (fail-closed)", async () => {
@@ -171,11 +185,18 @@ describe("POST /api/pos/pin-login", () => {
     expect(results.filter((r) => r.status === 429).length).toBeGreaterThanOrEqual(12 - ATTEMPT_POLICIES.staff.cap);
   });
 
-  test("a locked staff key does not charge the device or the company", async () => {
-    const { env, calls } = fakeEnv({ pinHash: await hashPassword("246813"), locked: [`staff:${STAFF}`] });
+  test("a locked staff key does not charge the device or the company: their slots are refunded", async () => {
+    const { env, counts } = fakeEnv({ pinHash: await hashPassword("246813"), locked: [`staff:${STAFF}`] });
     const res = await login(env, "246813", "paired-device");
     expect(res.status).toBe(429);
-    expect(guardKeys(calls)).toEqual([`staff:${STAFF}`]);
+    expect(counts.get("dev:3")).toBe(0);
+    expect(counts.get("co:2")).toBe(0);
+  });
+
+  test("a locked device is refused before any member's own key is counted", async () => {
+    const { env, calls } = fakeEnv({ pinHash: await hashPassword("246813"), locked: ["dev:3"] });
+    expect((await login(env, "246813", "paired-device")).status).toBe(429);
+    expect(guardKeys(calls)).toEqual(["dev:3"]);
   });
 
   test("the PIN is looked up inside the terminal's company", async () => {
@@ -225,7 +246,7 @@ describe("company-wide guesses are throttled briefly and reported", () => {
   });
 
   test("keys name the staff member, the device and the company (no forgeable client address)", () => {
-    expect(posPinKeys({ staffId: STAFF, terminalId: 3, companyId: 2 }).map((k) => k.key)).toEqual([`staff:${STAFF}`, "dev:3", "co:2"]);
+    expect(posPinKeys({ staffId: STAFF, terminalId: 3, companyId: 2 }).map((k) => k.key)).toEqual(["dev:3", "co:2", `staff:${STAFF}`]);
   });
 });
 
@@ -274,12 +295,22 @@ describe("a member's own PIN", () => {
 
 describe("POS Admin can lift a lock", () => {
   const admin = { id: 1, permissions: ["users.manage"], permissions_set: new Set(["users.manage"]), role_name: "HR", position_name: null, page_access: {} };
-  test("admin-unlock-pin clears the member's PIN and 2FA guard keys", async () => {
+  test("admin-unlock-pin needs the admin's own password, takes the full takeover rule, and clears the PIN, 2FA and step-up keys", async () => {
     const { env, calls } = fakeEnv({ pinHash: "x$y", locked: [`staff:${STAFF}`] });
-    const res = await post(admin, "/api/pos/admin-unlock-pin/7", {}, env);
+    gateCalls.length = 0;
+    expect((await post(admin, "/api/pos/admin-unlock-pin/7", {}, env)).status).toBe(428);
+    expect(calls.some((c) => c.sql.startsWith("DELETE FROM scm.attempt_guard"))).toBe(false);
+    const res = await post(admin, "/api/pos/admin-unlock-pin/7", { confirm_password: "x" }, env);
     expect(res.status).toBe(200);
+    expect(gateCalls).toContain("control:7");
     const cleared = calls.filter((c) => c.sql.startsWith("DELETE FROM scm.attempt_guard")).map((c) => c.binds[0]);
-    expect(cleared).toEqual([`staff:${STAFF}`, "totp:7"]);
+    expect(cleared).toEqual([`staff:${STAFF}`, "totp:7", "stepup:7"]);
+    expect(calls.some((c) => c.binds.includes("user.pos_pin.unlock"))).toBe(true);
+  });
+
+  test("admin-unlock-pin refuses an impersonation session", async () => {
+    const { env } = fakeEnv({ pinHash: "x$y" });
+    expect((await post({ ...admin, impersonator: { id: 9 } }, "/api/pos/admin-unlock-pin/7", { confirm_password: "x" }, env)).status).toBe(403);
   });
 
   test("admin-reset-pin also clears the staff guard key", async () => {

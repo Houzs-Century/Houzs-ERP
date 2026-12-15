@@ -111,8 +111,9 @@ export function PosPinCard({
     if (busy) return;
     setBusy(true);
     try {
-      await api.post(`/api/pos/admin-unlock-pin/${userId}`);
-      toast.success("PIN sign-in unlocked for " + memberName);
+      const done = await withStepUp(dialog.prompt, (proof) => api.post(`/api/pos/admin-unlock-pin/${userId}`, { ...proof }));
+      if (done === null) return;
+      toast.success("Sign-in locks lifted for " + memberName);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not unlock PIN sign-in");
     } finally {

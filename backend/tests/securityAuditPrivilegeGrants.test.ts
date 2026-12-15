@@ -124,20 +124,26 @@ describe("the rules themselves", () => {
   });
 });
 
+const member = (roleId: number | null, positionId: number | null) => ({ roleId, positionId, departmentId: null, canCreateProjects: null });
+
 describe("ERP-02: a users.manage holder cannot make anyone Owner or `*`", () => {
   test("assigning the Owner role is refused", async () => {
     const db = fakeDb((sql) => (sql.includes("FROM roles WHERE id") ? { name: "Owner", permissions: '["*"]' } : null));
-    expect((await assignmentRefusal(ctx(HR, db), 1, null))?.body.code).toBe("owner_only");
+    expect((await assignmentRefusal(ctx(HR, db), member(1, null)))?.body.code).toBe("owner_only");
   });
 
   test("assigning a role with keys the actor lacks is refused", async () => {
     const db = fakeDb((sql) => (sql.includes("FROM roles WHERE id") ? { name: "Settings", permissions: '["settings.manage"]' } : null));
-    expect((await assignmentRefusal(ctx(HR, db), 5, null))?.body.code).toBe("grant_exceeds_yours");
+    expect((await assignmentRefusal(ctx(HR, db), member(5, null)))?.body.code).toBe("grant_exceeds_yours");
   });
 
   test("assigning a god Title is refused", async () => {
-    const db = fakeDb((sql) => (sql.includes("FROM positions p") ? { position_name: "Clerk", policy_cohort: "god" } : null));
-    expect((await assignmentRefusal(ctx(HR, db), null, 9))?.body.code).toBe("grant_exceeds_yours");
+    const db = fakeDb((sql) => {
+      if (sql.includes("FROM positions p")) return { name: "Clerk", department_name: null };
+      if (sql.includes("FROM position_policy WHERE position_id")) return { position_id: 9, cohort: "god", profile: null, can_move_money: 1, can_write_config: 1, is_fleet: 0, duty: "management" };
+      return null;
+    });
+    expect((await assignmentRefusal(ctx(HR, db), member(null, 9)))?.body.code).toBe("grant_exceeds_yours");
   });
 
   test("taking over the Owner (2FA reset, email change) is refused", async () => {
@@ -252,7 +258,7 @@ describe("every users.ts write on another member runs a gate", () => {
   test.each([
     ['app.patch("/:id"', "targetControlRefusal(c, id)"],
     ['app.patch("/:id"', "targetPrivilegeRefusal(c, id)"],
-    ['app.patch("/:id"', "assignmentRefusal(c, body.role_id"],
+    ['app.patch("/:id"', "assignmentRefusal(c, await memberAfterPatch("],
     ['app.patch("/:id"', "stepUpRefusal(c, body)"],
     ['app.delete("/:id"', "targetPrivilegeRefusal(c, id)"],
     ['app.put("/:id/companies"', "targetPrivilegeRefusal(c, id)"],
@@ -378,7 +384,7 @@ describe("review M3: Titles cannot be raised past the caller", () => {
 
   test("(c) assigning a Title compares page access, capabilities and policy, not only keys", async () => {
     const db = titleDb(VIEWER_ROW, ["scm.do.dispatch"]);
-    const r = await assignmentRefusal(ctx(OPS, db), null, 4);
+    const r = await assignmentRefusal(ctx(OPS, db), member(null, 4));
     expect(r?.body.code).toBe("grant_exceeds_yours");
     expect(r?.body.message).toContain("scm.do.dispatch");
   });

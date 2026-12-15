@@ -5,6 +5,7 @@ import {
   requirePermissionOrSalesDirector,
 } from "../middleware/auth";
 import { isSalesDirectorUser } from "../services/pmsAccess";
+import { departmentEditRefusal } from "./lib/grant-reach";
 import { hasPermission } from "../services/permissions";
 import { getDb } from "../db/client";
 import { departments, users } from "../db/schema";
@@ -131,6 +132,8 @@ app.patch("/:id", requirePermission("users.manage"), async (c) => {
     const name = body.name.trim();
     if (!name) return c.json({ error: "name cannot be empty" }, 400);
     set.name = name;
+    const refused = await departmentEditRefusal(c, id);
+    if (refused) return c.json(refused.body, refused.status);
   }
   if (body.code !== undefined) {
     if (body.code == null || String(body.code).trim() === "") {
@@ -203,6 +206,8 @@ app.patch("/:id", requirePermission("users.manage"), async (c) => {
 app.delete("/:id", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
+  const refused = await departmentEditRefusal(c, id);
+  if (refused) return c.json(refused.body, refused.status);
 
   const db = getDb(c.env);
   const existing = await db

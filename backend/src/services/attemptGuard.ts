@@ -42,11 +42,12 @@ export function lockSecondsFor(policy: AttemptPolicy, strikes: number): number {
   return Math.min(policy.lockBaseSeconds * 2 ** Math.max(strikes, 0), policy.lockMaxSeconds);
 }
 
+/** Widest first (re-review S1): a locked device or company is refused before any member's own count moves. */
 export function posPinKeys(input: { staffId: string; terminalId: number; companyId: number }): AttemptKey[] {
   return [
-    { kind: "staff", key: `staff:${input.staffId}` },
     { kind: "device", key: `dev:${input.terminalId}` },
     { kind: "company", key: `co:${input.companyId}` },
+    { kind: "staff", key: `staff:${input.staffId}` },
   ];
 }
 
@@ -54,9 +55,10 @@ export const staffKey = (staffId: string): AttemptKey => ({ kind: "staff", key: 
 export const totpKey = (userId: number): AttemptKey => ({ kind: "totp", key: `totp:${userId}` });
 export const stepUpKey = (userId: number): AttemptKey => ({ kind: "stepUp", key: `stepup:${userId}` });
 
-/** Reserve one guess on each key in order, stopping at the first refusal so a locked key never charges the others. */
+/** Reserve one guess on each key in order, stopping at the first refusal; the keys already charged are refunded, so a locked key never charges the others. */
 export async function reserveAttempts(db: Db, keys: ReadonlyArray<AttemptKey>): Promise<Verdict> {
   const newlyLocked: AttemptKind[] = [];
+  const charged: AttemptKey[] = [];
   if (keys.length === 0) return { allowed: false, retryAfter: ATTEMPT_POLICIES.staff.windowSeconds, newlyLocked };
   for (const k of keys) {
     const p = ATTEMPT_POLICIES[k.kind];
@@ -67,9 +69,11 @@ export async function reserveAttempts(db: Db, keys: ReadonlyArray<AttemptKey>): 
     if (!row) throw new Error("reserve_attempt returned no row");
     if (truthy(row.newly_locked)) newlyLocked.push(k.kind);
     if (!truthy(row.allowed)) {
+      for (const done of charged) await db.prepare(REFUND_ATTEMPT_SQL).bind(done.key).run();
       const wait = Number(row.retry_after);
       return { allowed: false, retryAfter: Number.isFinite(wait) && wait > 0 ? wait : p.windowSeconds, newlyLocked };
     }
+    charged.push(k);
   }
   return { allowed: true, retryAfter: 0, newlyLocked };
 }
@@ -85,4 +89,12 @@ export async function settleAttempts(db: Db, keys: ReadonlyArray<AttemptKey>): P
 /** Lift every lock on these keys (admin unlock). */
 export async function clearAttempts(db: Db, keys: ReadonlyArray<AttemptKey>): Promise<void> {
   for (const k of keys) await db.prepare(CLEAR_ATTEMPTS_SQL).bind(k.key).run();
+}
+
+/** Guard rows untouched for 7 days hold no lock and no live window: the daily cron deletes them (re-review S4). */
+export const PRUNE_ATTEMPTS_SQL = `DELETE FROM scm.attempt_guard
+ WHERE updated_at < now() - interval '7 days' AND (locked_until IS NULL OR locked_until < now())`;
+
+export async function pruneAttemptGuard(db: Db): Promise<void> {
+  await db.prepare(PRUNE_ATTEMPTS_SQL).bind().run();
 }

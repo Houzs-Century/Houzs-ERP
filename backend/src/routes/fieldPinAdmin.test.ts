@@ -9,6 +9,13 @@ vi.mock("./lib/actor-company-gate", () => ({
   ),
 }));
 
+vi.mock("./lib/actor-grant-gate", () => ({
+  targetControlRefusal: vi.fn(async () =>
+    gate.ok ? null : { status: 403, body: { error: "not_in_your_companies", code: "not_in_your_companies", message: "x" } }),
+  stepUpRefusal: vi.fn(async (_c: unknown, body: { confirm_password?: string }) =>
+    body?.confirm_password ? null : { status: 428, body: { error: "step_up_required", code: "step_up_required" } }),
+}));
+
 const { Hono } = await import("hono");
 const admin = (await import("./fieldPinAdmin")).default;
 const { fieldPinStatusOf } = await import("./fieldPinAdmin");
@@ -73,7 +80,9 @@ describe("/api/field-pin", () => {
 
   it("sets a PIN as a hash, never the PIN, and ends the member's PIN sessions", async () => {
     const h = harness(crewRow());
-    const r = await h.call("POST", { pin: "482913" });
+    expect((await h.call("POST", { pin: "482913" })).status).toBe(428);
+    expect(h.writes).toEqual([]);
+    const r = await h.call("POST", { pin: "482913", confirm_password: "admin-own-password" });
     expect(r).toEqual({ status: 200, body: { ok: true, login: "EMP-0042" } });
     const upsert = h.writes.find((w) => w.sql.startsWith("INSERT INTO field_pins"));
     expect(upsert?.args[0]).toBe(42);
@@ -86,7 +95,7 @@ describe("/api/field-pin", () => {
 
   it("refuses a member whose Title is not a crew Title", async () => {
     const h = harness(crewRow({ cohort: "full", profile: null }));
-    const r = await h.call("POST", { pin: "482913" });
+    const r = await h.call("POST", { pin: "482913", confirm_password: "admin-own-password" });
     expect(r.status).toBe(409);
     expect(r.body.code).toBe("field_pin_not_crew_title");
     expect(h.writes).toEqual([]);

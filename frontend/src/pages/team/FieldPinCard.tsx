@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
+import { withStepUp } from "../../lib/stepUp";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { fmtDateTime } from "../../../../shared/src/vendor/shared/format";
@@ -47,7 +48,8 @@ export function FieldPinCard({ userId, memberName }: { userId: number; memberNam
     if (pin.length !== FIELD_PIN_LENGTH || busy) return;
     setBusy(true);
     try {
-      const res = await setFieldPin(userId, pin);
+      const res = await withStepUp(dialog.prompt, (proof) => setFieldPin(userId, pin, proof));
+      if (res === null) return;
       toast.success(`Crew PIN set for ${memberName}. They sign in as ${res.login}.`);
       setPin("");
       setEntering(false);

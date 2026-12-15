@@ -14,7 +14,7 @@ import {
 } from "../services/auth";
 import { clientIp } from "../middleware/rateLimit";
 import { writeAudit } from "../services/audit";
-import { clearAttempts, posPinKeys, reserveAttempts, settleAttempts, staffKey, totpKey, type AttemptKey } from "../services/attemptGuard";
+import { clearAttempts, posPinKeys, reserveAttempts, settleAttempts, staffKey, stepUpKey, totpKey, type AttemptKey } from "../services/attemptGuard";
 import { authenticateDeviceToken } from "./pos-device";
 import { stepUpRefusal, targetControlRefusal, targetPrivilegeRefusal } from "./lib/actor-grant-gate";
 import { posPinWriteRefusal, readPosPinStatus, setPosPinForUser } from "../services/posPin";
@@ -242,12 +242,16 @@ pos.post("/admin-reset-pin/:userId", auth, requirePermission("users.manage"), as
 pos.post("/admin-unlock-pin/:userId", auth, requirePermission("users.manage"), async (c) => {
   const userId = Number(c.req.param("userId"));
   if (!Number.isInteger(userId) || userId <= 0) return c.json({ error: "bad_user" }, 400);
-  const targetRefused = await targetPrivilegeRefusal(gateCtx(c), userId);
+  let body: { confirm_password?: string; confirm_code?: string } = {};
+  try { body = await c.req.json(); } catch { body = {}; }
+  if (c.get("user")?.impersonator) return c.json(IMPERSONATION_REFUSAL, 403);
+  const targetRefused = await targetControlRefusal(gateCtx(c), userId);
   if (targetRefused) return c.json(targetRefused.body, targetRefused.status);
+  const stepUp = await stepUpRefusal(gateCtx(c), body);
+  if (stepUp) return c.json(stepUp.body, stepUp.status);
   const staffId = await staffIdForUser(c, userId);
-  if (!staffId) return c.json({ error: "no_staff_row", message: "This member has no sales profile yet." }, 409);
-  await clearAttempts(c.env.DB, [staffKey(staffId), totpKey(userId)]);
-  await writeAudit(c.env, { action: "user.pos_pin.unlock", entityType: "user", entityId: userId, actorId: c.get("user")?.id ?? null, summary: `Admin lifted the POS PIN lock of user #${userId}`, ip: ipOf(c) });
+  await clearAttempts(c.env.DB, [...(staffId ? [staffKey(staffId)] : []), totpKey(userId), stepUpKey(userId)]);
+  await writeAudit(c.env, { action: "user.pos_pin.unlock", entityType: "user", entityId: userId, actorId: c.get("user")?.id ?? null, summary: `Admin lifted the PIN, 2FA and step-up locks of user #${userId}`, ip: ipOf(c) });
   return c.json({ ok: true, unlocked: true });
 });
 

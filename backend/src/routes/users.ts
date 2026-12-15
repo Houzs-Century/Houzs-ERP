@@ -37,6 +37,7 @@ async function activeCompanyEmailIdentity(
 import { getDb } from "../db/client";
 import { allowedCompanyIds } from "../scm/lib/companyScope";  import { targetWithinActorCompanies } from "./lib/actor-company-gate";
 import { assignmentRefusal, stepUpRefusal, targetCompanyRefusal, targetControlRefusal, targetPrivilegeRefusal, type Refusal } from "./lib/actor-grant-gate";
+import type { MemberState } from "./lib/grant-reach";
 import {
   departments,
   invitations,
@@ -604,9 +605,6 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .where(eq(roles.id, body.role_id))
     .limit(1);
   if (role.length === 0) return c.json({ error: "Role not found" }, 404);
-  const assignRefused = await assignmentRefusal(c, inviteScope.scoped ? null : body.role_id, body.position_id ?? null);
-  if (assignRefused) return refuse(c, assignRefused);
-
   let departmentId = body.department_id ?? null;
   const positionId = body.position_id ?? null;
   const managerId = body.manager_id ?? null;
@@ -631,6 +629,13 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     if (!departmentId && pos[0].department_id) departmentId = pos[0].department_id;
     positionSlug = pos[0].slug ?? null;
   }
+  const assignRefused = await assignmentRefusal(c, {
+    roleId: inviteScope.scoped ? null : body.role_id,
+    positionId,
+    departmentId,
+    canCreateProjects: null,
+  });
+  if (assignRefused) return refuse(c, assignRefused);
 
   const posPin = body.pos_pin?.trim() || null;
   if (posPin) {
@@ -1059,15 +1064,18 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     body.email !== undefined && String(body.email).toLowerCase().trim() !== (current[0].email ?? "").toLowerCase().trim();
   const privileged =
     body.role_id != null || body.position_id !== undefined || body.status != null ||
-    Array.isArray(body.company_ids) || body.can_create_projects !== undefined;
+    Array.isArray(body.company_ids) || body.can_create_projects !== undefined ||
+    body.department_id !== undefined;
   const targetRefused = emailChanging
     ? await targetControlRefusal(c, id)
     : privileged
       ? await targetPrivilegeRefusal(c, id)
       : await targetCompanyRefusal(c, id);
   if (targetRefused) return refuse(c, targetRefused);
-  const assignRefused = await assignmentRefusal(c, body.role_id ?? null, body.position_id ?? null);
-  if (assignRefused) return refuse(c, assignRefused);
+  if (body.role_id != null || body.position_id !== undefined || body.department_id !== undefined || body.can_create_projects !== undefined) {
+    const assignRefused = await assignmentRefusal(c, await memberAfterPatch(c.env, current[0], body));
+    if (assignRefused) return refuse(c, assignRefused);
+  }
   if (emailChanging) {
     const stepUp = await stepUpRefusal(c, body);
     if (stepUp) return refuse(c, stepUp);
@@ -1808,3 +1816,23 @@ app.post("/:id/impersonate", requirePermission("users.manage"), async (c) => {
 });
 
 export default app;
+
+/** The Role, Title, department and project-creation flag a PATCH leaves the member with (re-review N1: the reach check runs on this). */
+async function memberAfterPatch(
+  env: Env,
+  current: { role_id: number | null; position_id: number | null; department_id: number | null; can_create_projects: number | boolean | null },
+  body: { role_id?: number | null; position_id?: number | null; department_id?: number | null; can_create_projects?: boolean },
+): Promise<MemberState> {
+  const positionId = body.position_id !== undefined ? (body.position_id == null ? null : Number(body.position_id)) : current.position_id;
+  let departmentId = body.department_id !== undefined ? (body.department_id == null ? null : Number(body.department_id)) : current.department_id;
+  if (body.department_id === undefined && body.position_id != null) {
+    const pos = await env.DB.prepare(`SELECT department_id FROM positions WHERE id = ?`).bind(positionId).first<{ department_id: number | null }>();
+    if (pos?.department_id) departmentId = pos.department_id;
+  }
+  return {
+    roleId: body.role_id != null ? Number(body.role_id) : current.role_id,
+    positionId,
+    departmentId,
+    canCreateProjects: body.can_create_projects !== undefined ? body.can_create_projects === true : Number(current.can_create_projects ?? 0) === 1,
+  };
+}

@@ -601,29 +601,29 @@ Total: 2053 route registrations across 272 files.
 - L3220  PATCH  /:id/reopen
 
 ## backend/src/routes/users.ts  (23)
-- L109  GET    /
-- L260  GET    /:id/brands
-- L271  PUT    /:id/brands
-- L323  GET    /:id/companies
-- L398  PUT    /:id/companies
-- L431  GET    /:id/activity
-- L453  PUT    /me/profile-pic
-- L479  DELETE /me/profile-pic
-- L490  GET    /:id/profile-pic
-- L514  PUT    /:id/profile-pic
-- L535  POST   /invite
-- L901  POST   /:id/resend-invite
-- L968  PATCH  /:id
-- L1360  DELETE /:id
-- L1451  GET    /invitations
-- L1499  DELETE /invitations/:id
-- L1526  POST   /:id/impersonate
-- L1583  POST   /:id/reset-password
-- L1667  POST   /:id/totp/disable
-- L1701  POST   /:id/require-password-change
-- L1735  DELETE /:id/require-password-change
-- L1772  GET    /impersonation-enabled
-- L1778  POST   /:id/impersonate
+- L110  GET    /
+- L261  GET    /:id/brands
+- L272  PUT    /:id/brands
+- L324  GET    /:id/companies
+- L399  PUT    /:id/companies
+- L432  GET    /:id/activity
+- L454  PUT    /me/profile-pic
+- L480  DELETE /me/profile-pic
+- L491  GET    /:id/profile-pic
+- L515  PUT    /:id/profile-pic
+- L536  POST   /invite
+- L906  POST   /:id/resend-invite
+- L973  PATCH  /:id
+- L1368  DELETE /:id
+- L1459  GET    /invitations
+- L1507  DELETE /invitations/:id
+- L1534  POST   /:id/impersonate
+- L1591  POST   /:id/reset-password
+- L1675  POST   /:id/totp/disable
+- L1709  POST   /:id/require-password-change
+- L1743  DELETE /:id/require-password-change
+- L1780  GET    /impersonation-enabled
+- L1786  POST   /:id/impersonate
 
 ## backend/src/scm/routes/fleet-maintenance.ts  (23)
 - L527  GET    /dashboard
@@ -1441,9 +1441,9 @@ Total: 2053 route registrations across 272 files.
 - L224  GET    /admin-pin-status/:userId
 - L229  POST   /admin-reset-pin/:userId
 - L242  POST   /admin-unlock-pin/:userId
-- L254  POST   /verify-pin
-- L302  GET    /sales-stats
-- L527  POST   /exchange-web-session
+- L258  POST   /verify-pin
+- L306  GET    /sales-stats
+- L531  POST   /exchange-web-session
 
 ## backend/src/scm/routes/autocount-outbox.ts  (10)
 - L582  GET    /book-doc
@@ -1894,11 +1894,11 @@ Total: 2053 route registrations across 272 files.
 - L280  POST   /:id/void
 
 ## backend/src/routes/positions.ts  (5)
-- L38  GET    /
-- L92  POST   /
-- L148  PATCH  /:id
-- L207  DELETE /:id
-- L241  GET    /:id/page-access
+- L39  GET    /
+- L93  POST   /
+- L152  PATCH  /:id
+- L211  DELETE /:id
+- L245  GET    /:id/page-access
 
 ## backend/src/routes/project-sales-bills.ts  (5)
 - L272  GET    /:projectId
@@ -1998,10 +1998,10 @@ Total: 2053 route registrations across 272 files.
 - L204  DELETE /conversations/:id
 
 ## backend/src/routes/departments.ts  (4)
-- L26  GET    /
-- L61  POST   /
-- L115  PATCH  /:id
-- L203  DELETE /:id
+- L27  GET    /
+- L62  POST   /
+- L116  PATCH  /:id
+- L206  DELETE /:id
 
 ## backend/src/routes/mail-access-log.ts  (4)
 - L11  GET    /access/changes
@@ -2130,14 +2130,14 @@ Total: 2053 route registrations across 272 files.
 - L209  DELETE /:id
 
 ## backend/src/routes/fieldPinAdmin.ts  (3)
-- L110  GET    /:userId
-- L118  POST   /:userId
-- L154  DELETE /:userId
+- L111  GET    /:userId
+- L119  POST   /:userId
+- L160  DELETE /:userId
 
 ## backend/src/routes/position-policy.ts  (3)
-- L86  GET    /
-- L107  PUT    /:positionId
-- L165  DELETE /:positionId
+- L72  GET    /
+- L95  PUT    /:positionId
+- L131  DELETE /:positionId
 
 ## backend/src/routes/regionShare.ts  (3)
 - L11  GET    /
@@ -2270,8 +2270,8 @@ Total: 2053 route registrations across 272 files.
 - L84  DELETE /:state
 
 ## backend/src/index.ts  (2)
-- L259  GET    /
-- L273  GET    /health
+- L260  GET    /
+- L274  GET    /health
 
 ## backend/src/routes/brandShare.ts  (2)
 - L20  POST   /:id/share-link

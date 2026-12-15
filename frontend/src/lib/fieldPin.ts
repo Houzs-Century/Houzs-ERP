@@ -1,3 +1,4 @@
+import type { StepUpProof } from "./stepUp";
 import { api } from "../api/client";
 
 
@@ -14,7 +15,8 @@ export type FieldPinStatus = {
 export const FIELD_PIN_LENGTH = 6;
 
 export const fetchFieldPinStatus = (userId: number) => api.get<FieldPinStatus>(`/api/field-pin/${userId}`);
-export const setFieldPin = (userId: number, pin: string) => api.post<{ ok: true; login: string }>(`/api/field-pin/${userId}`, { pin });
+export const setFieldPin = (userId: number, pin: string, proof: StepUpProof) =>
+  api.post<{ ok: true; login: string }>(`/api/field-pin/${userId}`, { pin, ...proof });
 export const clearFieldPin = (userId: number) => api.del<{ ok: true }>(`/api/field-pin/${userId}`);
 
 /** Office staff never see the card: it appears for a crew Title, or for anyone

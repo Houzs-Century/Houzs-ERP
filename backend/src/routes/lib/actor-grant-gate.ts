@@ -9,7 +9,7 @@ import { clientIp } from "../../middleware/rateLimit";
 import { writeAudit } from "../../services/audit";
 import { reserveAttempts, settleAttempts, stepUpKey } from "../../services/attemptGuard";
 import { targetWithinActorCompanies } from "./actor-company-gate";
-import { actorReach, loadRoleGrant, loadTitleState, reachRefusal, titleGrantFrom } from "./grant-reach";
+import { actorReach, memberGrant, reachRefusal, type MemberState } from "./grant-reach";
 
 /**
  * Security audit ERP-02/03/04 (2026-12-15). One rule set for every write that
@@ -126,26 +126,13 @@ export async function loadUserAuthority(env: Env, userId: number): Promise<Autho
 
 /** Refusal when the caller may not hand out this Role or Title: either must sit within the caller's own reach
  *  (keys, page levels, Actions-matrix capabilities, Title policy). Unknown ids are left to the caller's own 404. */
-export async function assignmentRefusal(
-  c: Context<{ Bindings: Env }>,
-  roleId: number | null,
-  positionId: number | null,
-): Promise<Refusal | null> {
+export async function assignmentRefusal(c: Context<{ Bindings: Env }>, after: MemberState): Promise<Refusal | null> {
+  if (after.roleId == null && after.positionId == null && after.departmentId == null && after.canCreateProjects == null) return null;
   const actor = actorReach(c.get("user"));
-  if (roleId != null) {
-    const role = await loadRoleGrant(c.env, roleId);
-    if (role?.owner && !actor.owner) return OWNER_ONLY;
-    const refused = role ? reachRefusal(actor, role) : null;
-    if (refused) return refused;
-  }
-  if (positionId != null) {
-    const title = await loadTitleState(c.env, positionId);
-    const grant = title ? titleGrantFrom(title) : null;
-    if (grant?.owner && !actor.owner) return OWNER_ONLY;
-    const refused = grant ? reachRefusal(actor, grant) : null;
-    if (refused) return refused;
-  }
-  return null;
+  const grant = await memberGrant(c.env, after);
+  if (!grant) return null;
+  if (grant.owner && !actor.owner) return OWNER_ONLY;
+  return reachRefusal(actor, grant);
 }
 
 /** The company boundary alone: 403 when the target sits outside the actor's companies. */
