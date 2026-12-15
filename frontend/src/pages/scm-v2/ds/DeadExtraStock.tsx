@@ -361,7 +361,7 @@ export function DeadExtraStock() {
       render: (r) => <span className={oneLine}>{rowCategory(r) ?? '-'}</span>,
     },
     {
-      key: 'set', label: 'Sofa set', width: '80px',
+      key: 'set', label: 'Sofa set', width: '72px',
       getValue: (r) => (r.kind === 'set' ? r.label : '-'),
       render: (r) => (r.kind === 'set' ? <span className={oneLine} title={r.label}>{r.label}</span> : <span className="text-ink-muted">-</span>),
     },
