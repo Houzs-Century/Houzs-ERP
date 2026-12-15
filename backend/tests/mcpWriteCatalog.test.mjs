@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { applyOverride, ARCHIVE_AS_REMOVE, INSERTS_ROWS, PRUNES_ROWS, beforeReader, DELETE_REASON, DELETE_WORDS, hardNever, heuristicTier, moduleOf, parseGates } from "../scripts/lib/mcp-write-catalog.mjs";
 import { ARCHIVE_AS_REMOVE as RUNTIME_ARCHIVE_AS_REMOVE, DELETE_REASON as RUNTIME_DELETE_REASON, DELETE_WORDS as RUNTIME_DELETE_WORDS } from "../src/services/mcp-route-catalog";
 import { catalogDrift } from "../scripts/lib/mcp-write-catalog-build.mjs";
+import { matchRoute } from "../src/services/mcp-route-catalog";
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -14,6 +15,12 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
     expect(r.stderr + r.stdout).toContain("is current");
     expect(r.status).toBe(0);
   }, 60_000);
+
+  it("the AI never creates, renames or deletes a department (review 2026-12-15): a department's name sets the access of every Title in it without a policy row", () => {
+    for (const [method, path] of [["POST", "/api/departments"], ["PATCH", "/api/departments/7"], ["DELETE", "/api/departments/7"]]) {
+      expect(matchRoute(method, path)?.route.tier, `${method} ${path}`).toBe("never");
+    }
+  });
 
   it("reports a missing and a removed route by name", () => {
     const d = catalogDrift({ routes: [{ method: "POST", path: "/api/old" }] }, { routes: [{ method: "PATCH", path: "/api/new/:id" }] });

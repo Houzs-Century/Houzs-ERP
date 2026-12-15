@@ -514,6 +514,14 @@
    "tier": "never",
    "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
   },
+  "POST /api/departments": {
+   "tier": "never",
+   "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)"
+  },
+  "PATCH /api/departments/:id": {
+   "tier": "never",
+   "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)"
+  },
   "PUT /api/position-policy/:positionId": {
    "tier": "never",
    "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
