@@ -294,12 +294,11 @@ describe("tool annotations", () => {
 });
 
 describe("no delete through the AI connector, ever (owner rule 2026-12-15)", () => {
-  // Spelled out here, not taken from isDeleteAction, so a narrowed rule still fails this test.
-  const saysDelete = (r: { method: string; path: string }): boolean => r.method === "DELETE" || /delete|remove/i.test(r.path.replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ""));
+  const saysDeleteIndependentOfIsDeleteAction = (r: { method: string; path: string }): boolean => r.method === "DELETE" || /delete|remove/i.test(r.path.replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ""));
   const concrete = (path: string): string => path.replace(/:[A-Za-z_][A-Za-z0-9_]*(\{[^}]*\})?/g, "1");
 
   it("every DELETE route, and every route whose path says delete or remove, is never-tier with the delete reason and is not writable", () => {
-    const deletes = WRITE_CATALOG.filter(saysDelete);
+    const deletes = WRITE_CATALOG.filter(saysDeleteIndependentOfIsDeleteAction);
     expect(deletes.length).toBeGreaterThan(150);
     const open = deletes.filter((r) => r.tier !== "never" || r.reason !== DELETE_REASON || !routeClosed(r) || routeWritable(r.method, concrete(r.path)));
     expect(open.map((r) => `${r.method} ${r.path} (${r.tier}: ${r.reason})`)).toEqual([]);
