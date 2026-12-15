@@ -2,14 +2,17 @@
 // the Add payment sheet offers "Convert from another SO" on every new payment
 // (owner 2026-12-08: any order can be typed in) and never on an edit; its pick is
 // the cancelled order, which fills an empty amount with what is left; a
-// converted row is recorded with its source and amount alone; a stored
-// converted row reads its source and has no pencil (the trash stays — deleting
-// it is how the money goes back).
+// converted row posts the whole payment, the body the server's own test
+// records; a stored converted row reads its source and has no pencil (the
+// trash stays — deleting it is how the money goes back).
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConvertSource } from '../vendor/scm/lib/so-money-queries';
 
-const { addMutate, editMutate, useMobileConvertSources } = vi.hoisted(() => ({ addMutate: vi.fn(), editMutate: vi.fn(), useMobileConvertSources: vi.fn() }));
+const { addMutate, editMutate, useMobileConvertSources, uploadSlipFull } = vi.hoisted(() => ({ addMutate: vi.fn(), editMutate: vi.fn(), useMobileConvertSources: vi.fn(), uploadSlipFull: vi.fn() }));
+vi.mock('../vendor/scm/lib/slip', async (orig) => ({ ...(await orig<Record<string, unknown>>()), uploadSlipFull }));
 vi.mock('../vendor/scm/lib/sales-order-queries', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useAddSalesOrderPayment: () => ({ mutateAsync: addMutate }),
@@ -42,16 +45,20 @@ const converted: RecordedPayment = {
   collected_by_name: 'Aina', converted_from_so_doc_no: '2990-SO-2607-024', created_at: new Date().toISOString(),
 };
 
+const PHONE = JSON.parse(readFileSync(resolve(process.cwd(), '../backend/tests/fixtures/phone-converted-payment.json'), 'utf8')).body as {
+  paidAt: string; amountSen: number; accountSheet: string; approvalCode: string; collectedBy: string; uploadSessionId: string; convertedFromDocNo: string;
+};
+
 beforeEach(() => {
   addMutate.mockReset(); editMutate.mockReset();
   useMobileConvertSources.mockImplementation((p: { docNo?: string | null }) => (p.docNo ? SOURCES : []));
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const methodOptions = () => Array.from((screen.getByText('Method').parentElement!.querySelector('select') as HTMLSelectElement).options).map((o) => o.value);
 
 describe('AddPaymentSheet', () => {
-  it('offers the method while the customer has a cancelled order with money, its pick fills the amount, and records source + amount alone', async () => {
+  it('offers the method while the customer has a cancelled order with money, its pick fills the amount, and records it', async () => {
     addMutate.mockResolvedValue({});
     const onSaved = vi.fn();
     render(<AddPaymentSheet docNo={DOC} staff={STAFF} onClose={() => {}} onSaved={onSaved} />);
@@ -71,10 +78,27 @@ describe('AddPaymentSheet', () => {
     const body = addMutate.mock.calls[0]![0] as Record<string, unknown>;
     expect(body).toMatchObject({ docNo: DOC, method: 'converted', convertedFromDocNo: '2990-SO-2607-024', amountSen: 336_500 });
     expect(typeof body.idempotencyKey).toBe('string');
-    expect(body).not.toHaveProperty('paidAt');
-    expect(body).not.toHaveProperty('collectedBy');
-    expect(body).not.toHaveProperty('uploadSessionId');
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('posts everything typed beside the pick — date, sheet, code, collector, slip — as the server records it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${PHONE.paidAt}T04:00:00Z`) });
+    addMutate.mockResolvedValue({});
+    uploadSlipFull.mockResolvedValue({ uploadSessionId: PHONE.uploadSessionId });
+    useMobileConvertSources.mockReturnValue([{ ...SOURCES[0]!, docNo: PHONE.convertedFromDocNo, movableSen: PHONE.amountSen }]);
+    const { container } = render(<AddPaymentSheet docNo={DOC} staff={[{ id: PHONE.collectedBy, name: 'Aina' }]} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.change(screen.getByText('Method').parentElement!.querySelector('select')!, { target: { value: CONVERT_LABEL } });
+    fireEvent.change(screen.getByLabelText('Cancelled order'), { target: { value: PHONE.convertedFromDocNo } });
+    fireEvent.change(screen.getByPlaceholderText('Auto from method'), { target: { value: PHONE.accountSheet } });
+    fireEvent.change(screen.getByPlaceholderText('Terminal no'), { target: { value: PHONE.approvalCode } });
+    fireEvent.change(screen.getByText('Collected By').parentElement!.querySelector('select')!, { target: { value: PHONE.collectedBy } });
+    fireEvent.change(container.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'slip.jpg', { type: 'image/jpeg' })] } });
+    await waitFor(() => expect(screen.getByText(/Slip attached/)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+    await waitFor(() => expect(addMutate).toHaveBeenCalledTimes(1));
+    const { docNo, idempotencyKey, ...posted } = addMutate.mock.calls[0]![0] as Record<string, unknown>;
+    expect([docNo, typeof idempotencyKey]).toEqual([DOC, 'string']);
+    expect(posted).toEqual(PHONE);
   });
 
   it('is offered on a new payment even when the customer has no other order listed (any order can be typed in), never on an edit', () => {

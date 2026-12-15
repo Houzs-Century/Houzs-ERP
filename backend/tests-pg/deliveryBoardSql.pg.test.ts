@@ -23,7 +23,8 @@ vi.mock('../src/db/pg', async (orig) => ({ ...(await orig<typeof import('../src/
 let client: Sql;
 
 import before from '../src/scm/routes/__fixtures__/dp-board-before.json';
-import { BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST, fromArrays } from '../src/scm/lib/delivery-board-sql';
+import { BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST } from '../src/scm/lib/delivery-board-sql';
+import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
 import type { Row } from '../src/scm/lib/fake-postgrest';

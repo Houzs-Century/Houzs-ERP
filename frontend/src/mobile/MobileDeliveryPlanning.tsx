@@ -1,3 +1,4 @@
+import { transferPendingSentence } from "../vendor/scm/lib/transfer-pending";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { withSavedCrew } from "../vendor/scm/lib/saved-crew";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -112,6 +113,7 @@ type BoardRow = {
   dp_job_type?: string | null;
   assr_id?: number | null;
   job_kind?: string | null;
+  transfer_pending?: string | null;
   shipout_date?: string | null;
   customer_delivered_date?: string | null;
   eta_arriving_port?: string | null;
@@ -867,6 +869,15 @@ function StopCard({
         }}
       >
         <JobTypeChip o={o} />
+        {o.transfer_pending && (
+          <span
+            data-testid="transfer-pending-marker"
+            title={transferPendingSentence(o.transfer_pending)}
+            style={{ fontSize: 10, fontWeight: 800, color: "#8a5a00", background: "rgba(180,120,20,0.14)", padding: "3px 8px", borderRadius: 7, whiteSpace: "nowrap" }}
+          >
+            Transfer not received
+          </span>
+        )}
         <StopPill o={o} isToday={isToday} />
         <DaysLeftChip days={o.days_left} done={st === "done"} />
         {o.delivery_substatus && o.delivery_substatus.trim() ? (

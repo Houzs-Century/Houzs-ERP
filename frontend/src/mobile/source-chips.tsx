@@ -1,4 +1,5 @@
 
+import { transferPendingSentence } from "../vendor/scm/lib/transfer-pending";
 import type { CSSProperties } from "react";
 import { formatDate } from "../lib/utils";
 import { bindingChipOf, type BindingKindValue } from "../lib/bindingKind";
@@ -72,6 +73,25 @@ export function BindingChipMobile({ kind, bindingRef }: { kind: BindingKindValue
     >
       {chip.label}
     </span>
+  );
+}
+
+/** Owner 2026-12-15: the line's stock arrived on paper by a transfer nobody acknowledged yet. */
+export function TransferPendingNoteMobile({ transferNo }: { transferNo: string | null }) {
+  if (!transferNo) return null;
+  return (
+    <div
+      data-testid="transfer-pending-note"
+      style={{
+        marginTop: 4, padding: "4px 7px", borderRadius: 6,
+        background: "rgba(212,151,40,0.10)", border: "1px solid rgba(212,151,40,0.35)",
+        color: "#8a6116", fontSize: 10.5, lineHeight: 1.35, overflowWrap: "anywhere",
+      }}
+    >
+      <span style={{ fontWeight: 800, letterSpacing: ".3px", textTransform: "uppercase" }}>Transfer not received</span>
+      {" - "}
+      {transferPendingSentence(transferNo)}
+    </div>
   );
 }
 

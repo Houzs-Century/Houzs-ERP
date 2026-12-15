@@ -1,4 +1,5 @@
 
+import { transferPendingSentence } from '../lib/transfer-pending';
 import { useMemo, useState, useEffect, useRef, useCallback, createContext, useContext, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useUpdateTrip } from '../lib/trips-queries';
@@ -176,6 +177,27 @@ export function TypeChip({ order }: { order: PlanningOrder }) {
       {label}
     </span>
   );
+  if (order.transfer_pending) {
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        {chip}
+        <span
+          data-testid="transfer-pending-marker"
+          title={transferPendingSentence(order.transfer_pending)}
+          style={{
+            display: 'inline-flex', alignItems: 'center',
+            padding: '1px 8px', borderRadius: 999,
+            background: 'rgba(180, 120, 20, 0.14)', color: '#8a5a00',
+            fontFamily: 'var(--font-button)', fontSize: 'var(--fs-10)',
+            fontWeight: 700, letterSpacing: '0.06em',
+            textTransform: 'uppercase', lineHeight: 1.4, whiteSpace: 'normal',
+          }}
+        >
+          Transfer not received
+        </span>
+      </span>
+    );
+  }
   if (!methodNotSet(order)) return chip;
   // A delivery leg whose method is still unchosen gets a warning marker, so staff
   // pick own vs supplier before it is scheduled (owner 2026-12-09).

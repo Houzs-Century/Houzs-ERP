@@ -8,8 +8,13 @@
 //   4. Money already cleared by another line is never offered again.
 
 import { describe, it, expect } from 'vitest';
-import { matchStatement, recordedNotArrived, listOnce, UNTAGGED_LIST, type PaymentCandidate, type MatchConfig } from './settlement-match';
+import { matchStatement as decide, recordedNotArrived, listOnce, UNTAGGED_LIST, type PaymentCandidate, type MatchConfig } from './settlement-match';
 import type { ParsedRow } from './settlement-parse';
+
+const matchStatement = (
+  config: MatchConfig, rows: ParsedRow[], payments: PaymentCandidate[],
+  settled: ReadonlySet<string> = new Set(), online: PaymentCandidate[] = [], otherBank: PaymentCandidate[] = [],
+) => decide(config, rows, payments, settled, online, otherBank);
 
 const row = (over: Partial<ParsedRow> = {}): ParsedRow => ({
   lineNo: 2, txnDate: '2026-08-03', ref: 'A1', grossSen: 100000, feeSen: 1500, netSen: 98500, ...over,
@@ -111,6 +116,76 @@ describe('one payment carrying the reference, but for a different amount', () =>
     ], [pay({ id: 'p97', approvalCode: '213017', amountSen: 350000 })]);
     expect(ds[0]!.bucket).toBe('NEEDS_CONFIRM');
     expect(ds[1]!.candidates.map((p) => p.id)).toEqual(['p97']);
+  });
+});
+
+/* Owner 2026-12-15, on an AEON report whose lines read "no sale in the ERP": 我发现有些
+   approval code 是对的上的. Each sale was there with the line's own code, amount and day,
+   keyed under another bank. Those three agreeing puts it forward; a person confirms. */
+describe('a sale keyed under another bank', () => {
+  const aeon = cfg({ code: 'AEON', date_tolerance_days: 7 });
+  const keyed = (bank: string, over: Partial<PaymentCandidate> = {}) => pay({ merchantProvider: bank, keyedUnder: bank, ...over });
+  const ids = (list: PaymentCandidate[]) => list.map((p) => p.id);
+  const ask = (line: Partial<ParsedRow>, own: PaymentCandidate[], other: PaymentCandidate[], settled: ReadonlySet<string> = new Set(), config = aeon) =>
+    matchStatement(config, [row(line)], own, settled, [], other)[0]!;
+
+  it('is put forward, ticked and named with that bank, when the code, the amount and the day agree — never taken', () => {
+    const d = ask({ ref: '090666' }, [], [keyed('PBB', { approvalCode: '90666' })]);
+    expect(d).toMatchObject({ bucket: 'NEEDS_CONFIRM', matchReason: 'ref', matched: [], comboHints: [] });
+    expect(ids(d.suggested)).toEqual(['p1']);
+    expect(ids(d.candidates)).toEqual(['p1']);
+    expect(d.clue).toBe('Reference 090666 matches SO-2608-001 for the same amount, but it was keyed as PBB, not AEON. Check it and confirm — confirming changes the bank to AEON.');
+  });
+
+  it('needs all three: another amount, a day outside the window or a code of its own leaves the line with no sale', () => {
+    expect(ask({}, [], [keyed('PBB', { amountSen: 99900 })]).bucket).toBe('UNMATCHED');
+    expect(ask({}, [], [keyed('PBB', { paidOn: '2026-07-26' })]).bucket).toBe('UNMATCHED');
+    expect(ask({}, [], [keyed('PBB', { approvalCode: 'B7' })]).bucket).toBe('UNMATCHED');
+    expect(ask({ ref: null }, [], [keyed('PBB')]).bucket).toBe('UNMATCHED');
+  });
+
+  it('is not offered once another line or the bank has it', () => {
+    expect(ask({}, [], [keyed('PBB')], new Set(['SOPAY:p1'])).bucket).toBe('UNMATCHED');
+  });
+
+  it('is never offered to a merchant without a unique reference — its reference is not an approval code', () => {
+    expect(ask({}, [], [keyed('PBB')], new Set(), cfg({ code: 'GHL', has_unique_ref: false })).bucket).toBe('UNMATCHED');
+  });
+
+  it("changes nothing when the merchant's own payment carries the code and the amount", () => {
+    const d = ask({}, [pay({ id: 'own' })], [keyed('PBB')]);
+    expect(d.bucket).toBe('MATCHED');
+    expect(ids(d.matched)).toEqual(['own']);
+  });
+
+  it('comes before a guess on amount and date, which stays on the list unticked', () => {
+    const d = ask({}, [pay({ id: 'same', docNo: 'SO-SAME', approvalCode: 'C3' }), pay({ id: 'small', approvalCode: null, amountSen: 500 })], [keyed('PBB')]);
+    expect(ids(d.suggested)).toEqual(['p1']);
+    expect(ids(d.candidates)).toEqual(['p1', 'same']);
+  });
+
+  it("is put forward when the merchant's own payment with the code is for another amount", () => {
+    const d = ask({ ref: '213017', grossSen: 400000 },
+      [pay({ id: 'own', approvalCode: '213017', amountSen: 350000 })], [keyed('PBB', { approvalCode: '213017', amountSen: 400000 })]);
+    expect(ids(d.suggested)).toEqual(['p1']);
+    expect(ids(d.candidates)).toEqual(['p1', 'own']);
+    expect(d.clue).toContain('but it was keyed as PBB, not AEON');
+  });
+
+  it('one swipe, two orders, one of them keyed wrong: both are ticked and only the wrong one is named', () => {
+    const d = ask({ grossSen: 500000 },
+      [pay({ id: 'own', docNo: 'SO-OWN', amountSen: 300000 })], [keyed('GHL', { docNo: 'SO-WRONG', amountSen: 200000 })]);
+    expect(d).toMatchObject({ bucket: 'NEEDS_CONFIRM', matched: [] });
+    expect(ids(d.suggested)).toEqual(['own', 'p1']);
+    expect(d.clue).toBe('Reference A1 matches SO-OWN + SO-WRONG, which add up to it exactly, but SO-WRONG was keyed as GHL, not AEON. Check them and confirm — confirming changes the bank to AEON.');
+  });
+
+  it('two sales each for the whole amount are both listed and neither is ticked', () => {
+    const d = ask({}, [], [keyed('PBB', { docNo: 'SO-1' }), keyed('GHL', { id: 'p2', docNo: 'SO-2' })]);
+    expect(d.bucket).toBe('NEEDS_CONFIRM');
+    expect(d.suggested).toEqual([]);
+    expect(ids(d.candidates)).toEqual(['p1', 'p2']);
+    expect(d.clue).toContain('SO-1 was keyed as PBB and SO-2 was keyed as GHL, not AEON. Pick the right one');
   });
 });
 

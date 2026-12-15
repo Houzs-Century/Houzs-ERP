@@ -174,6 +174,54 @@ describe("a merchant's other names", () => {
   });
 });
 
+/* Owner 2026-12-15: the till picked the wrong bank, and the report read "no sale in the ERP"
+   over a sale carrying its approval code. Such a payment comes back beside the merchant's own,
+   never among them — the watch lists count `payments`. */
+describe("card money keyed under another bank, by the report's own reference", () => {
+  const p = (id: string, over: Row = {}): Row => ({
+    id, so_doc_no: `SO-${id}`, company_id: 1, paid_at: '2026-09-05T10:00:00', amount_sen: 100000,
+    approval_code: '090666', method: 'merchant', merchant_provider: 'Public', ...over,
+  });
+  const aeon = { display_name: 'AEON', date_tolerance_days: 7, so_names: ['Pinelabs'] };
+  const sb = () => fakeSb({
+    mfg_sales_order_payments: [
+      p('public'), p('zeros', { approval_code: '90666', merchant_provider: 'GHL', method: 'installment' }), p('moved', { method: 'imported', merchant_provider: 'MBB' }),
+      p('own', { merchant_provider: 'Pinelabs' }), p('untagged', { merchant_provider: null }),
+      p('other-code', { approval_code: '090667' }), p('cash', { method: 'cash' }), p('online', { method: 'transfer' }),
+      p('cancelled'), p('previous'), p('their-company', { company_id: 2 }),
+    ],
+    sales_invoice_payments: [{ id: 'si', sales_invoice_id: 'inv-1', company_id: 1, paid_at: '2026-09-05T10:00:00', amount_sen: 100000, approval_code: '090666', method: 'merchant', merchant_provider: 'HLB' }],
+    mfg_sales_orders: [
+      { doc_no: 'SO-public', company_id: 1, debtor_name: 'Ah Meng', status: 'CONFIRMED', salesperson_id: 's1' },
+      { doc_no: 'SO-cancelled', company_id: 1, debtor_name: 'Gone', status: 'CANCELLED' },
+    ],
+    sales_invoices: [{ id: 'inv-1', company_id: 1, invoice_number: 'INV-1', debtor_name: 'Siti' }],
+    staff: [{ id: 's1', name: 'Kah Wai' }],
+    acc_previous_payment_records: [{ id: 1, company_id: 1, payment_source: 'SOPAY', payment_id: 'previous' }],
+  });
+
+  it('comes back apart from the merchant\'s own payments, each naming the bank it was keyed under', async () => {
+    const r = await loadPaymentCandidates(sb(), 1, aeon, '2026-09-05', '2026-09-05', ['090666']);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.payments.map((x) => x.id).sort()).toEqual(['own', 'untagged']);
+    expect(r.payments.every((x) => x.keyedUnder == null)).toBe(true);
+    expect(r.otherBank.map((x) => [x.source, x.id, x.keyedUnder]).sort()).toEqual([
+      ['SIPAY', 'si', 'HLB'], ['SOPAY', 'moved', 'MBB'], ['SOPAY', 'public', 'Public'], ['SOPAY', 'zeros', 'GHL'],
+    ]);
+    expect(r.otherBank.find((x) => x.id === 'public')).toMatchObject({ docNo: 'SO-public', customerName: 'Ah Meng', salesperson: 'Kah Wai', merchantProvider: 'Public' });
+    expect(r.otherBank.find((x) => x.id === 'si')).toMatchObject({ docNo: 'INV-1', customerName: 'Siti' });
+  });
+
+  it('is empty for a caller that brings no reference — the watch lists, the Online and the cash pools', async () => {
+    const asks = [[], [['090666'], { online: true }], [['090666'], { cash: true }]] as Array<[string[]?, { online?: boolean; cash?: boolean }?]>;
+    for (const [refs, opts] of asks) {
+      const r = await loadPaymentCandidates(sb(), 1, aeon, '2026-09-05', '2026-09-05', refs, opts);
+      expect(r.ok && r.otherBank).toEqual([]);
+    }
+  });
+});
+
 /* PostgREST answers a read with at most 1000 rows and no error. Houzs keys
    ~1,700 Sales Order payments in the watch list's three months, so a single read
    stopped in late September (owner 2026-10-21: 为什么看没有10月的payment). */

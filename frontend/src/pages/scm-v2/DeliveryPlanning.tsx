@@ -121,6 +121,7 @@ export const DeliveryPlanning = () => {
       cmp(rowIdOf(a), rowIdOf(b)) || compareByDeliverySlot(a, b);
   }, [rowOrder]);
   const [showNewDp, setShowNewDp] = useState(false);
+  const newTransferId = params.get('newTransfer');
   const [schedulingDp, setSchedulingDp] = useState<PlanningOrder | null>(null);
   /* A service case's date is confirmed from its row menu (one-field drawer). An
      SO's date, driver and lorry are set in their own cells, so its row menu no
@@ -734,7 +735,20 @@ export const DeliveryPlanning = () => {
         }}
       />
 
-      {showNewDp && <NewDpOrderDrawer onClose={() => setShowNewDp(false)} />}
+      {(showNewDp || newTransferId) && (
+        <NewDpOrderDrawer
+          key={newTransferId ?? 'blank'}
+          initialTransferId={newTransferId}
+          onClose={() => {
+            setShowNewDp(false);
+            if (newTransferId) {
+              const next = new URLSearchParams(params);
+              next.delete('newTransfer');
+              setParams(next, { replace: true });
+            }
+          }}
+        />
+      )}
 
       {schedulingDp && (
         <ScheduleDpOrderDrawer dpRow={schedulingDp} onClose={() => setSchedulingDp(null)} />

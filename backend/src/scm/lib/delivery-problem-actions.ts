@@ -19,7 +19,7 @@ type Refusal = { ok: false; status: 404 | 409 | 500; error: string; reason: stri
 export async function markDoDeliveredAsOffice(
   env: Env,
   sb: Db,
-  p: { doId: string; companyId: number; deliveredDay: string; houzsUser: unknown },
+  p: { doId: string; companyId: number; deliveredDay: string; houzsUser: unknown; sessionOrigin?: string },
 ): Promise<{ ok: true } | Refusal> {
   const { data: cur, error } = await sb.from('delivery_orders')
     .select('status, customer_delivered_date').eq('id', p.doId).eq('company_id', p.companyId).maybeSingle();
@@ -39,6 +39,7 @@ export async function markDoDeliveredAsOffice(
       ['scmWriteBypassed', false],
       ['companyId', p.companyId],
       ['auditSource', 'delivery-problem'],
+      ['sessionOrigin', p.sessionOrigin],
     ]);
     let captured: { body: any; status: number } | null = null;
     const synthetic = {
@@ -89,14 +90,14 @@ async function loadIssue(sb: Db, companyId: number, id: string): Promise<{ ok: t
 export async function countProblemDelivered(
   env: Env,
   sb: Db,
-  p: { companyId: number; id: string; byUserId: number | null; houzsUser: unknown; note: string | null },
+  p: { companyId: number; id: string; byUserId: number | null; houzsUser: unknown; note: string | null; sessionOrigin?: string },
 ): Promise<{ ok: true; row: ProblemIssueRow; invoice: DeliveryInvoiceRunResult | null } | Refusal> {
   const loaded = await loadIssue(sb, p.companyId, p.id);
   if (!loaded.ok) return loaded;
   const row = loaded.row;
   if (row.holds_invoice && row.delivery_order_id) {
     const marked = await markDoDeliveredAsOffice(env, sb, {
-      doId: row.delivery_order_id, companyId: p.companyId, deliveredDay: reportDayOf(row), houzsUser: p.houzsUser,
+      doId: row.delivery_order_id, companyId: p.companyId, deliveredDay: reportDayOf(row), houzsUser: p.houzsUser, sessionOrigin: p.sessionOrigin,
     });
     if (!marked.ok) return marked;
   }
@@ -141,7 +142,7 @@ export async function markProblemRescheduled(
  * follows, dated the completion day. Never throws: closing the case must not
  * fail because of a delivery.
  */
-export async function onServiceCaseCompleted(env: Env, caseId: number): Promise<void> {
+export async function onServiceCaseCompleted(env: Env, caseId: number, sessionOrigin?: string): Promise<void> {
   try {
     const sb = getSupabaseService(env);
     const settled = await settleProblemsForCompletedCase(sb, caseId, new Date().toISOString());
@@ -149,7 +150,7 @@ export async function onServiceCaseCompleted(env: Env, caseId: number): Promise<
       if (row.company_id == null) continue;
       if (row.delivery_order_id) {
         const marked = await markDoDeliveredAsOffice(env, sb, {
-          doId: row.delivery_order_id, companyId: row.company_id, deliveredDay: reportDayOf(row), houzsUser: undefined,
+          doId: row.delivery_order_id, companyId: row.company_id, deliveredDay: reportDayOf(row), houzsUser: undefined, sessionOrigin,
         });
         if (!marked.ok) {
           // eslint-disable-next-line no-console -- best-effort hook: the log is the trail

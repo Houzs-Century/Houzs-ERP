@@ -98,6 +98,7 @@ import { loadingList } from "./routes/loading-list";
 import { warehouse } from "./routes/warehouse";
 import { stockTransfers } from "./routes/stock-transfers";
 import { canAcknowledgeTransfer } from "./lib/transfer-acknowledge";
+import { canArrangeTransferDelivery } from "./lib/transfer-delivery-need";
 import { stockTakes } from "./routes/stock-takes";
 import { accounting } from "./routes/accounting";
 import { mrp } from "./routes/mrp";
@@ -458,11 +459,14 @@ scm.route("/warehouse", warehouse);
 scm.use("/loading-list/*", scmAreaGuard("scm.warehouse.inventory"));
 scm.route("/loading-list", loadingList);
 scm.use("/stock-transfers/*", scmAreaGuard("scm.warehouse.transfers", {
-  readBypass: (u) => canAcknowledgeTransfer(u),
+  readBypass: (u) => canAcknowledgeTransfer(u) || canArrangeTransferDelivery(u),
   writeBypass: (c) =>
-    c.req.method === "POST" &&
-    c.req.path.endsWith("/acknowledge") &&
-    canAcknowledgeTransfer(c.get("user") as unknown as Parameters<typeof canAcknowledgeTransfer>[0]),
+    c.req.method === "POST" && (
+      (c.req.path.endsWith("/acknowledge") &&
+        canAcknowledgeTransfer(c.get("user") as unknown as Parameters<typeof canAcknowledgeTransfer>[0])) ||
+      (c.req.path.endsWith("/delivery-not-needed") &&
+        canArrangeTransferDelivery(c.get("user") as unknown as Parameters<typeof canArrangeTransferDelivery>[0]))
+    ),
 }));
 scm.route("/stock-transfers", stockTransfers);
 scm.use("/stock-takes/*", scmAreaGuard("scm.warehouse.stock_take"));

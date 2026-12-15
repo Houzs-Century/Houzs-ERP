@@ -33,7 +33,6 @@ import { todayMyt } from "../vendor/scm/lib/dates";
 import { ADDRESS_LINE_MAX, addressLineProps } from "../lib/acColumnWidths";
 import { addressLineTwoView, hasLegacyLines } from "../vendor/shared/address-two-lines";
 import { deriveProcessingDate } from "../lib/processingDate";
-import { paymentMethodCodeForValue } from "../vendor/scm/lib/payment-methods";
 import { companyRequiresStockLocation } from "../vendor/scm/lib/so-form-validate";
 import { useBranding } from "../hooks/useBranding";
 import { newIdempotencyKey, idempotentInit, useIdempotencyKey } from "../lib/idempotency";
@@ -98,12 +97,12 @@ import { FabricField, MobileFabricPicker } from "./MobileFabricPicker";
    (MobileSODetail) renders. It was a local read-only copy, which is why
    entering "Edit Draft" REMOVED the pencil + trash the previous screen showed. */
 import { RecordedPaymentsList, type RecordedPayment } from "./RecordedPayments";
-import { slipDateProblem } from "../vendor/scm/components/PaymentsTable";
+import { draftMethodFields, labelToApi, slipDateProblem } from "../vendor/scm/components/PaymentsTable";
 import { PayCard, type Payment } from "./MobileSoPayCard";
 import { SLIP_REQUIRED_REASON, slipMissingProblem } from "../vendor/scm/lib/payment-slip-gate";
 import { askNewSoBackdateReason, isBackdateRequestRow, sendNewSoBackdateRequests } from "../vendor/scm/lib/new-so-backdate";
-/* Money moved from a cancelled order (docs/bugs/0933): the method option, its pick, the body, the seed. */
-import { convertedBody, rmInput, useMobileConvertSources, type MobileConvertPrefill } from "./MobileOrderMoney";
+/* Money moved from a cancelled order (docs/bugs/0933): the method option, its pick, the seed. */
+import { rmInput, useMobileConvertSources, type MobileConvertPrefill } from "./MobileOrderMoney";
 import { CONVERT_LABEL } from "../vendor/scm/lib/so-money-queries";
 import { useFabricLibrary } from "../vendor/scm/lib/queries";
 import { activeOptions, maintPickerValues, restrictPricedToPool, restrictStringsToPool } from "../../../shared/src/vendor/shared/maintenance-pools";
@@ -447,11 +446,6 @@ function newPayment(collectedBy = ""): Payment {
     slipName: "", slipSession: "", slipPhase: "",
   };
 }
-
-const planToMonths = (label: string): number | null => {
-  const m = /^(\d+)\s*month/i.exec(String(label).trim());
-  return m ? Number(m[1]) : null;
-};
 
 type VariantPools = {
   ready: boolean;
@@ -1339,24 +1333,21 @@ export function MobileNewSO({
     let firstError = "";
     const requests: Array<Record<string, unknown>> = [];
     for (const p of rows) {
-      const code = paymentMethodCodeForValue(p.method) ?? "cash";
-      const body: Record<string, unknown> = {
-        paidAt: p.date,
-        method: code,
-        amountSen: toSen(p.amount),
-        accountSheet: p.account.trim() || null,
-        approvalCode: p.approval.trim() || null,
-        collectedBy: p.collectedBy || null,
-        uploadSessionId: p.slipSession || null,
-      };
-      if (code === "merchant") { body.merchantProvider = p.bank || null; body.installmentMonths = planToMonths(p.plan); }
-      else if (code === "installment") { body.merchantProvider = p.bank || null; body.installmentMonths = planToMonths(p.plan); }
-      else if (code === "transfer") { body.onlineType = p.online || null; }
-      const posted = p.method === CONVERT_LABEL ? convertedBody(p.convertedFromDocNo ?? "", toSen(p.amount)) : body;
-      if (isBackdateRow(p)) { requests.push(body); continue; }
       try {
+        const { method } = labelToApi(p.method);
+        const body: Record<string, unknown> = {
+          paidAt: p.date,
+          method,
+          amountSen: toSen(p.amount),
+          accountSheet: p.account.trim() || null,
+          approvalCode: p.approval.trim() || null,
+          collectedBy: p.collectedBy || null,
+          uploadSessionId: p.slipSession || null,
+          ...draftMethodFields(method, { merchantProvider: p.bank, installmentMonthsLabel: p.plan, onlineType: p.online, convertedFromDocNo: p.convertedFromDocNo }),
+        };
+        if (isBackdateRow(p)) { requests.push(body); continue; }
         await authedFetch(`/mfg-sales-orders/${encodeURIComponent(createdDocNo)}/payments`,
-          idempotentInit(p.idempotencyKey, { method: "POST", body: JSON.stringify(posted) }));
+          idempotentInit(p.idempotencyKey, { method: "POST", body: JSON.stringify(body) }));
       } catch (e) {
         failed += 1;
         if (!firstError && e instanceof Error && e.message) firstError = e.message;

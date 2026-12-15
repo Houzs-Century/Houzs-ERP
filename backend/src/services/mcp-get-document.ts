@@ -302,6 +302,40 @@ export function parseFileId(fileId: string): { type: string; id: string; key: st
   return { type: fileId.slice(0, a), id: fileId.slice(a + 1, b), key: fileId.slice(b + 1) };
 }
 
+const MIME_BY_EXT: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", heic: "image/heic", pdf: "application/pdf", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", csv: "text/csv", txt: "text/plain", mp4: "video/mp4" };
+
+/** A file type from a name or key's extension; null when it has none we know. */
+export function mimeFromName(name: string): string | null {
+  const m = /\.([a-z0-9]{2,5})(?:$|[?#])/i.exec(name);
+  return m ? (MIME_BY_EXT[m[1].toLowerCase()] ?? null) : null;
+}
+
+/** How many listed files get_document reads to learn a missing type or size. */
+export const FILE_FACTS_MAX = 12;
+
+/**
+ * Fill a missing mimeType / size (owner 2026-12-14): read the file through the same route get_file uses, as the person,
+ * for at most FILE_FACTS_MAX files; past that, or when the read fails, the type comes from the name. Kept scans are never
+ * read here (opening one records a view), and they carry both facts already.
+ */
+export async function fillFileFacts(deps: Pick<GetDocumentDeps, "fetchFile">, refs: FileRef[]): Promise<FileRef[]> {
+  const todo = refs.filter((r) => !r.inline && !r.key.startsWith("scan/") && (r.mimeType === null || r.size === null)).slice(0, FILE_FACTS_MAX);
+  const learned = new Map<string, { mimeType: string | null; size: number | null }>();
+  for (let i = 0; i < todo.length; i += 4) {
+    await Promise.all(
+      todo.slice(i, i + 4).map(async (r) => {
+        const got = await deps.fetchFile(r.path);
+        if (got.status === 200) learned.set(r.key, { mimeType: got.contentType.split(";")[0].trim().toLowerCase() || null, size: got.body.byteLength });
+      }),
+    );
+  }
+  return refs.map((r) => {
+    const l = learned.get(r.key);
+    const mimeType = r.mimeType ?? l?.mimeType ?? mimeFromName(r.path) ?? mimeFromName(r.name);
+    return { ...r, mimeType: mimeType === "application/octet-stream" ? (mimeFromName(r.name) ?? mimeType) : mimeType, size: r.size ?? l?.size ?? null };
+  });
+}
+
 /**
  * get_document: one document or record by its exact number, code or name — key data, the PDF for a trading document,
  * and the LIST of files its ERP page shows ({fileId, name, mimeType, sizeKB}); the files themselves come one at a time from get_file.
@@ -346,7 +380,9 @@ export async function runGetDocument(deps: GetDocumentDeps, number: string, with
   }
 
   if (withFiles) {
-    const { refs, error } = await opened.refs();
+    const listed = await opened.refs();
+    const { error } = listed;
+    const refs = await fillFileFacts(deps, listed.refs);
     out.files = refs.map((f) => ({ fileId: fileIdOf(hit.type, hit.id, f.key), name: f.name, mimeType: f.mimeType, sizeKB: f.size == null ? null : Math.max(1, Math.round(f.size / 1024)) }));
     if (error) out.filesError = error;
     if (refs.length) out.filesHowTo = "Call get_file {id: fileId} for the file the person wants; it comes back as the image or the file itself. A file over 10 MB comes in parts: get_file {id, part: 2} and so on.";

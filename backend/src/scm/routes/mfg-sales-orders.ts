@@ -1,4 +1,5 @@
 
+import { canonJson, lineEditNeedsSweep } from '../lib/so-line-allocation-inputs';
 import { resolveSoLineSourceChains } from '../lib/stock-source-chain';
 import { soLineBindingKinds, type BindingKindRow } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
@@ -141,6 +142,7 @@ import { monthBoundsMy, rangeBoundsMy, todayMyt, mytDateOf } from '../lib/my-tim
 import { hasHouzsPerm, canViewAllSales, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
 import { SESSION_ORIGIN_POS } from '../../services/auth';
 import { coverageMrp } from '../lib/list-mrp-source';
+import { linesAwaitingTransfer, loadTransfersInTransit } from '../lib/transfer-not-received';
 import { SO_FINANCE_KEYS, SO_ITEM_FINANCE_KEYS, stripAuditFinance } from '../lib/finance-keys';
 import { resolveSalesScopeIds, applySoScope, soDocOutOfScope, resolveCallerStaffId } from '../lib/salesScope';
 import { parseDocNos, readSoLinesBatch } from '../lib/so-lines-batch';
@@ -1414,6 +1416,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
     readSoLineFreeze(sb, docNo),
   ]);
   const coverageMap = cov.coverage;
+  const awaitingTransfer = linesAwaitingTransfer(cov.mrp, await loadTransfersInTransit(c));
   const readyPosMap = await soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, itemRows as Array<{ id: string; item_group?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null }>);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
   const [boundPoMap, bindingMap] = await Promise.all([
@@ -1458,6 +1461,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       shipped_source_pos: shippedPos,
       shipped_source_adj: (shippedTrace?.adjQty ?? 0) > 0,
       ready_source_pos: readyPosMap.get(it.id) ?? [],
+      transfer_pending: awaitingTransfer.get(it.id) ?? null,
       bound_source_pos: boundPoMap.get(it.id)?.pos ?? [],
       bound_source_po_etas: boundPoMap.get(it.id)?.etas ?? {},
       ...(bindingMap.get(it.id) ?? { binding_kind: null, binding_ref: null }),
@@ -5874,7 +5878,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeSoItemToDocument(
     sb.from('mfg_sales_order_items')
-      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, cost_pct_bp, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled'),
+      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, cost_pct_bp, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled, warehouse_id, line_delivery_date, line_delivery_date_overridden'),
     docNo,
     itemId,
   ).maybeSingle();
@@ -5948,14 +5952,6 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const patchGroupOf = await skuCategoryResolver(sb, [{ materialKind: 'mfg_product', itemCode: itemCodeAfter }], activeCompanyId(c) ?? null);
   const itemGroupAfter = patchGroupOf({ materialKind: 'mfg_product', itemCode: itemCodeAfter, itemGroup: it.itemGroup }) ?? prev.item_group;
 
-  const canonJson = (o: unknown): string => {
-    if (o == null) return 'null';
-    if (typeof o !== 'object') return JSON.stringify(o);
-    if (Array.isArray(o)) return '[' + o.map(canonJson).join(',') + ']';
-    return '{' + Object.keys(o as Record<string, unknown>).sort()
-      .map((k) => JSON.stringify(k) + ':' + canonJson((o as Record<string, unknown>)[k]))
-      .join(',') + '}';
-  };
   const variantsChanged = it.variants !== undefined
     && canonJson(variantsAfter ?? null) !== canonJson((prev as { variants?: unknown }).variants ?? null);
   const itemCodeChangedOnPatch = it.itemCode !== undefined && String(it.itemCode) !== prev.item_code;
@@ -6182,7 +6178,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     catch (e) { console.error('[so-line-cancel] PO slice release failed; the allocation sweep retries it:', itemId, e); } // eslint-disable-line no-console -- the failure is logged for ops; the response already reflects the saved line
   }
   if (costDay) await recostSofaSetsAfterWrite(sb, c, docNo, laterChange, changeDay, [{ id: itemId, item_code: itemCodeAfter, item_group: itemGroupAfter }, { item_code: prev.item_code, item_group: prev.item_group }], true);
-  await reconcileFreeGiftLinesForSo(sb, docNo, c);
+  const giftLinesMoved = await reconcileFreeGiftLinesForSo(sb, docNo, c);
   lap('line-free-gift');
   await rederiveDeliveryFee(sb, docNo, c);
   lap('line-delivery-fee');
@@ -6216,7 +6212,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   }
 
   lap('line-audit');
-  deferAllocationRecompute(c, sb, 'post-line-edit');
+  if (lineEditNeedsSweep(prev as unknown as Record<string, unknown>, updates, giftLinesMoved)) deferAllocationRecompute(c, sb, 'post-line-edit');
 
   await queueAcSoEdit(c, docNo);
   lap('line-ac-queue');
@@ -7928,7 +7924,7 @@ mfgSalesOrders.delete('/:docNo/items/:itemId/photos/:photoKey', async (c) => {
 registerPaymentsListRoutes(mfgSalesOrders);
 
 const paymentCreateSchema = z.object({
-  paidAt:             z.string().min(1),
+  paidAt:             z.preprocess((v) => v || undefined, z.string().min(1).optional()),
   method:             z.enum([...PAYMENT_METHOD_CODES, 'converted']), // + money moved from a cancelled order (docs/bugs/0927)
   convertedFromDocNo: z.string().trim().min(1).optional().nullable(),
   merchantProvider:   z.string().trim().min(1).optional().nullable(),
@@ -8034,10 +8030,12 @@ export const postSoPaymentHandler = async (c: any) => {
     if (!g.ok) return c.json({ error: g.error, message: g.message }, g.status);
     plan = g.plan;
   }
+  const paidAt = plan ? plan.paidAt : p.paidAt;
+  if (!paidAt) return c.json({ error: 'invalid_body', issues: [{ path: ['paidAt'], message: 'Required' }] }, 400);
   writesFromHere(c);
   const { payment, errorMessage } = await recordSoPaymentRow(sb, {
     docNo,
-    paidAt:            plan ? plan.paidAt : p.paidAt,
+    paidAt,
     method:            p.method,
     ...(plan ? { convertedFromDocNo: plan.fromDocNo } : {}),
     merchantProvider:  p.merchantProvider,

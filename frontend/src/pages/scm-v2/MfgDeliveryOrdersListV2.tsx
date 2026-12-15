@@ -33,6 +33,7 @@ import { deliveryOrderPrintChain } from "../../lib/printChain";
 import { fetchPrintBundle } from "../../lib/printDocumentPdf";
 import type { PdfAction } from "../../vendor/scm/lib/pdf-common";
 import { PageHeader } from "../../components/Layout";
+import { MrpAsOf } from "../../components/MrpAsOf";
 import { StatCard } from "../../components/StatCard";
 import { FilterPills } from "../../components/FilterPills";
 import { TabStrip } from "../../components/TabStrip";
@@ -807,7 +808,7 @@ export function MfgDeliveryOrdersListV2() {
 
   const apiStatus = status === "all" ? undefined : status;
 
-  const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useMfgDeliveryOrdersPaged({
+  const { data, isLoading, isFetching, isPlaceholderData, error, refetch, mrp: mrpStatus } = useMfgDeliveryOrdersPaged({
     enabled: pageTab === "orders",
     page,
     pageSize,
@@ -1532,6 +1533,8 @@ export function MfgDeliveryOrdersListV2() {
 
           {pageTabs}
           {pageTab === "orders" && <>
+          <MrpAsOf status={mrpStatus} className="mb-2" />
+
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             {/* Every tile describes the rows ON SCREEN and says so while a
                 column funnel narrows them (owner 2026-08-13). The count tiles

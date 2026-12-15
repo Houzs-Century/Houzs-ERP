@@ -15,6 +15,8 @@ describe('egress column audit batch 3', () => {
   test('the dashboard ledger read skips line_id and party_type', () => {
     expect(colsOf(GL_COLS)).not.toContain('line_id');
     expect(colsOf(GL_COLS)).not.toContain('party_type');
-    expect(colsOf(GL_COLS)).toEqual(expect.arrayContaining(['account_type', 'party_code', 'party_name', 'posted', 'reversed', 'reversed_by_je']));
+    expect(colsOf(GL_COLS)).toEqual(expect.arrayContaining(['account_type', 'party_code', 'party_name', 'posted']));
+    expect(colsOf(GL_COLS)).not.toContain('reversed');
+    expect(colsOf(GL_COLS)).not.toContain('reversed_by_je');
   });
 });

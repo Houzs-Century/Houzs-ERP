@@ -7,6 +7,7 @@ import {
   type FabricTierModelOverride,
 } from '../shared/fabric-tier-addon';
 import { resolveFabricTierOverride } from '../shared/fabric-tier-override-resolve';
+import { splitSofaCode } from '../shared';
 import {
   loadCompartmentFabricTierOverrides,
   loadFabricSellingTiersByIds,
@@ -40,10 +41,39 @@ type LineRow = {
 type ProductLite = { category?: string | null; model_id?: string | null };
 type TierLite = { sofaTier: FabricTier | null; bedframeTier: FabricTier | null };
 
+const norm = (v: unknown) => String(v ?? '').trim();
+const fabricIdOf = (variants: Record<string, unknown> | null): string | null => norm((variants ?? {}).fabricId) || null;
+
+const WHOLE_SOFA = /^\d+(S|FT)(\(|$)/i;
+
+const unitKeyOf = (l: LineRow, index: number): string => {
+  const buildKey = norm((l.variants ?? {}).buildKey);
+  if (buildKey) return `build:${buildKey}`;
+  const { baseModel, sizeCode } = splitSofaCode(norm(l.item_code));
+  const isPiece = norm(l.item_group).toLowerCase() === 'sofa' && !!sizeCode && !WHOLE_SOFA.test(sizeCode);
+  return isPiece ? `pieces:${baseModel.toUpperCase()}:${fabricIdOf(l.variants) ?? ''}` : `line:${index}`;
+};
+
+const unitQtyOf = (group: LineRow[]): number => {
+  const qty = (l: LineRow) => Number(l.qty) || 0;
+  const isBuild = !!norm((group[0]?.variants ?? {}).buildKey);
+  if (isBuild) return Math.max(0, ...group.map(qty));
+  const qtyByPiece = new Map<string, number>();
+  for (const l of group) qtyByPiece.set(norm(l.item_code), (qtyByPiece.get(norm(l.item_code)) ?? 0) + qty(l));
+  const scarcestPiece = Math.min(...qtyByPiece.values());
+  return Math.max(0, scarcestPiece);
+};
+
 /**
  * Resolve every SO's item-KPI units for ONE company. Returns the active flags +
  * a per-doc unit map; callers roll the units up however they need (bonus,
  * exclusion, detail).
+ *
+ * A unit is one purchased item, read by the rule of 2990's commission page
+ * (`unitKeyOf` in frontend/src/vendor/pos2990/lib/commission-kpi-units.ts), so
+ * the My orders cards and the payout take the same amount out of goods: a POS
+ * build by its buildKey, and the loose pieces of a sofa keyed in the ERP as one
+ * sofa per model and fabric, as many sofas as the scarcest piece.
  *
  * Caveat (inherited from 2990, unchanged): the fabric-tier Δ is reproduced with
  * the CURRENT fabric-tier config — exact unless a tier price changes between
@@ -109,8 +139,6 @@ async function buildUnits(
   if (lineRes.error) throw new Error(`kpi_lines_failed: ${lineRes.error.message}`);
   const lines: LineRow[] = lineRes.data;
 
-  const norm = (v: unknown) => String(v ?? '').trim();
-  const fabricIdOf = (variants: Record<string, unknown> | null): string | null => norm((variants ?? {}).fabricId) || null;
   const specialsOf = (variants: Record<string, unknown> | null): string[] => {
     const arr = (variants ?? {}).specials;
     return Array.isArray(arr)
@@ -146,26 +174,14 @@ async function buildUnits(
       for (const [k, v] of await loadFabricSellingTiersByIds(sb, b)) tiersByFabricId.set(k, v);
   }
   const specialDefs: SpecialAddonDef[] = pricesSpecials ? await loadSpecialAddons(sb, companyId) : [];
-  const compartmentsByBuild = new Map<string, string[]>();
-  if (hasFabricFlag || pricesSpecials) {
-    const buildGroups = new Map<string, LineRow[]>();
-    for (const l of lines) {
-      const bk = norm((l.variants ?? {}).buildKey);
-      if (!bk) continue;
-      const key = `${l.doc_no}::${bk}`;
-      const arr = buildGroups.get(key) ?? [];
-      arr.push(l); buildGroups.set(key, arr);
-    }
-    for (const [key, group] of buildGroups) {
-      const bk = key.slice(key.indexOf('::') + 2);
-      compartmentsByBuild.set(key, buildCompartmentsFromModuleLines(
-        group.map((l) => ({ item_code: l.item_code, buildKey: norm((l.variants ?? {}).buildKey) })),
-        bk,
-      ));
-    }
-  }
+  const groups = new Map<string, LineRow[]>();
+  lines.forEach((l, i) => {
+    const key = `${l.doc_no}::${unitKeyOf(l, i)}`;
+    const group = groups.get(key);
+    if (group) group.push(l); else groups.set(key, [l]);
+  });
 
-  const fabricAddonUnitSenOf = (l: LineRow): number => {
+  const fabricAddonUnitSenOf = (l: LineRow, compartments: string[]): number => {
     if (!hasFabricFlag || !addonConfig) return 0;
     const fid = fabricIdOf(l.variants);
     if (!fid || !fabricFlagRefs.has(fid)) return 0;
@@ -180,54 +196,40 @@ async function buildUnits(
     const tiers = tiersByFabricId.get(fid);
     const tier = category === 'SOFA' ? tiers?.sofaTier : tiers?.bedframeTier;
     const baseOverride = product?.model_id ? (modelOverrides.get(product.model_id) ?? null) : null;
-    const bk = norm((l.variants ?? {}).buildKey);
-    const buildCompartments = category === 'SOFA' && bk
-      ? (compartmentsByBuild.get(`${l.doc_no}::${bk}`) ?? [])
-      : [];
-    const override = resolveFabricTierOverride(buildCompartments, baseOverride, compartmentOverrides);
+    const override = resolveFabricTierOverride(category === 'SOFA' ? compartments : [], baseOverride, compartmentOverrides);
     return fabricTierAddon(category, tier ?? null, addonConfig, override) * 100;
   };
 
   const categoryOf = (l: LineRow): string | null => {
-    if (!hasCategoryFlag) return null;
     const cat = norm(productByCode.get(norm(l.item_code))?.category).toUpperCase();
     return cat || null;
   };
 
   const unitsByDoc = new Map<string, KpiUnit[]>();
-  const buildIndex = new Map<string, KpiUnit>();
-  for (const l of lines) {
+  for (const group of groups.values()) {
+    const docNo = group[0]!.doc_no;
+    const compartments = buildCompartmentsFromModuleLines(
+      group.map((l) => ({ item_code: norm(l.item_code), buildKey: null })),
+    );
     const unit: KpiUnit = {
-      itemCodes: [norm(l.item_code)],
-      qty: Number(l.qty) || 0,
-      category: categoryOf(l),
-      fabricId: fabricIdOf(l.variants),
-      specialCodes: specialsOf(l.variants),
-      lineTotalSen: Number(l.total_sen) || 0,
-      fabricAddonUnitSen: fabricAddonUnitSenOf(l),
-      specialSurchargeUnitSen: Number(l.special_order_price_sen) || 0,
+      itemCodes: [...new Set(group.map((l) => norm(l.item_code)))],
+      qty: unitQtyOf(group),
+      category: group.map(categoryOf).find((c) => c != null) ?? null,
+      fabricId: group.map((l) => fabricIdOf(l.variants)).find((f) => f != null) ?? null,
+      specialCodes: [...new Set(group.flatMap((l) => specialsOf(l.variants)))],
+      lineTotalSen: group.reduce((sum, l) => sum + (Number(l.total_sen) || 0), 0),
+      fabricAddonUnitSen: Math.max(0, ...group.map((l) => fabricAddonUnitSenOf(l, compartments))),
+      specialSurchargeUnitSen: Math.max(0, ...group.map((l) => Number(l.special_order_price_sen) || 0)),
     };
     if (pricesSpecials && unit.specialCodes.length > 0) {
-      const bk = norm((l.variants ?? {}).buildKey);
-      const compartments = bk ? (compartmentsByBuild.get(`${l.doc_no}::${bk}`) ?? null) : null;
+      const choices = Object.assign({}, ...group.map((l) => choicesOf(l.variants))) as Record<string, string[]>;
       unit.specialPriceUnitSen = Object.fromEntries(
-        buildSpecialsPoolFromAddons(specialDefs, unit.specialCodes, choicesOf(l.variants), compartments)
+        buildSpecialsPoolFromAddons(specialDefs, unit.specialCodes, choices, compartments)
           .map((p) => [p.value, p.sellingPriceSen ?? 0]),
       );
     }
-    const arr = unitsByDoc.get(l.doc_no) ?? [];
-    if (!unitsByDoc.has(l.doc_no)) unitsByDoc.set(l.doc_no, arr);
-
-    const buildKey = norm((l.variants ?? {}).buildKey);
-    if (!buildKey) { arr.push(unit); continue; }
-    const key = `${l.doc_no}::${buildKey}`;
-    const existing = buildIndex.get(key);
-    if (!existing) { buildIndex.set(key, unit); arr.push(unit); continue; }
-    existing.itemCodes.push(...unit.itemCodes);
-    existing.category = existing.category ?? unit.category;
-    existing.lineTotalSen += unit.lineTotalSen;
-    existing.fabricAddonUnitSen = Math.max(existing.fabricAddonUnitSen, unit.fabricAddonUnitSen);
-    existing.specialSurchargeUnitSen = Math.max(existing.specialSurchargeUnitSen, unit.specialSurchargeUnitSen);
+    const units = unitsByDoc.get(docNo);
+    if (units) units.push(unit); else unitsByDoc.set(docNo, [unit]);
   }
 
   return { flags, flagLabel, unitsByDoc };

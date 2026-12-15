@@ -23,6 +23,7 @@ import {
   useUpdateStockTransferNotes,
   useAcknowledgeStockTransfer,
   isAwaitingAcknowledgement,
+  transferDeliveryState,
   type StockTransferItemInput,
   type StockTransferStatus,
 } from '../../vendor/scm/lib/stock-queries';
@@ -373,6 +374,8 @@ export const StockTransferDetail = () => {
 
   const t = detail.data.transfer;
   const awaitingAck = isAwaitingAcknowledgement(t);
+  const deliveryJob = detail.data.deliveryJob ?? null;
+  const deliveryState = transferDeliveryState(t, deliveryJob != null);
 
   return (
     <div className="space-y-4">
@@ -499,6 +502,15 @@ export const StockTransferDetail = () => {
               Waiting for the receiving warehouse to acknowledge that the goods arrived.
             </p>
           ) : null}
+          {deliveryState !== 'not_asked' && (
+            <p className={styles.muted} style={{ marginTop: 6 }} data-testid="transfer-delivery-state">
+              {deliveryState === 'arranged'
+                ? `Lorry arranged in Delivery Planning${deliveryJob?.dp_no ? ` (${deliveryJob.dp_no})` : ''}.`
+                : deliveryState === 'waiting'
+                  ? 'Needs a lorry: waiting for Logistic to arrange it in Delivery Planning.'
+                  : 'No lorry needed.'}
+            </p>
+          )}
         </div>
       </section>
 

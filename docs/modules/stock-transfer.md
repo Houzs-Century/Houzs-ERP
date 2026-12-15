@@ -16,6 +16,8 @@ Warehouse-to-warehouse stock movement — `scm.stock_transfers` + `scm.stock_tra
 
 - Mounted under the standard SCM warehouse area guard; read and write share one gate.
 - Acknowledging is the position capability `scm.transfer.acknowledge` (Team > Roles & Permissions, seeded to Logistic Admin) and nothing else: transfer edit access does not grant it, so the person who posts a transfer does not confirm its arrival. A holder may read transfers and post the acknowledgement without transfer edit access (`readBypass` / `writeBypass` on the mount).
+- Needs lorry: the new-transfer form (desktop and phone) requires a Yes / No answer, stored as `needs_delivery` (null on older transfers and on a client that did not ask). A POSTED transfer with Yes and no non-cancelled `dp_orders` row carrying its `stock_transfer_id` is on `GET /awaiting-delivery`, which feeds the pop-up `TransferDeliveryNotice` (polled every minute, both shells). Arrange opens Delivery Planning with `?newTransfer=<id>`, which opens the new-job drawer on Transfer item with that transfer picked; saving the job clears the notice. `POST /:id/delivery-not-needed` flips Yes to No. All of it is the position capability `scm.transfer.arrange_delivery` (seeded to Logistic Admin); the phone lists and clears but cannot create the job.
+- Transfer not received (a reminder, nothing is blocked): stock moves at posting, so MRP can read an order READY before the goods arrive. While a POSTED transfer waits for its acknowledgement, an SO line whose on-hand cover in MRP needs those units carries `transfer_pending` (the transfer number) on `GET /mfg-sales-orders/:docNo/items` and `/coverage`, and its SO row on the Delivery Planning board carries the same field; both shells show "Transfer not received". Rule and loader: `backend/src/scm/lib/transfer-not-received.ts`. Acknowledging clears it.
 
 ## Rules that must not break
 
@@ -40,6 +42,7 @@ Warehouse-to-warehouse stock movement — `scm.stock_transfers` + `scm.stock_tra
 - `backend/src/scm/routes/stock-transfers.ts` — API surface.
 - `backend/src/scm/lib/stock-transfer-atomic.ts` — `buildTransferPayload`.
 - `backend/src/scm/lib/transfer-acknowledge.ts` — the acknowledge capability gate and the waiting count.
+- `backend/src/scm/lib/transfer-delivery-need.ts` — the arrange-delivery capability gate; `frontend/src/components/TransferDeliveryNotice.tsx` — the pop-up.
 - `backend/src/db/migrations-pg/0192_scm_stock_transfer_atomic.sql` — `fn_stock_transfer_apply`.
 - `frontend/src/pages/scm-v2/StockTransfersListV2.tsx`, `StockTransferNew.tsx`, `StockTransferDetail.tsx` — desktop surfaces.
 - `frontend/src/mobile/MobileStockTransferNew.tsx` — mobile create.
