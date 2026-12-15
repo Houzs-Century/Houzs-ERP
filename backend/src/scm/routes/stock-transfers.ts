@@ -762,11 +762,13 @@ export async function createStockTransfer(
     ds = { sources: plan.sources, numbers: plan.sources.map((x) => { const part = minted.slice(at, at + x.length); at += x.length; return part; }) };
   }
 
+  const relabelOnly = fromWarehouseId === toWarehouseId;
   const headerInsert: Record<string, unknown> = {
     status:             'POSTED',
     posted_at:          new Date().toISOString(),
-    ack_required:       true,
-    needs_delivery:     needsDeliveryInput(body.needsDelivery),
+    ack_required:       !relabelOnly,
+    needs_delivery:     relabelOnly ? false : needsDeliveryInput(body.needsDelivery),
+    ds_relabel:         relabelOnly,
     from_warehouse_id:  fromWarehouseId,
     to_warehouse_id:    toWarehouseId,
     notes:              (body.notes as string | undefined) ?? null,
