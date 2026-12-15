@@ -36,7 +36,7 @@ describe('engine-off lorry cards', () => {
 });
 
 describe('lorryBoxSvg', () => {
-  it('paints the band in the lorry colour and turns the heading badge, not the lorry', () => {
+  it('lights the line in the lorry colour and turns the heading badge, not the lorry', () => {
     const svg = lorryBoxSvg('#2563eb', 90, 'live');
     expect(svg).toContain('fill="#2563eb"');
     expect(svg).toContain('rotate(90)');

@@ -63,57 +63,66 @@ export function lorryTagText(label: string, recordedAt: string, state: LorryIcon
 }
 
 /** Drawn size of lorryBoxSvg on the map, in px. */
-export const LORRY_BOX_PX = { w: 68, h: 51 } as const;
+export const LORRY_BOX_PX = { w: 80, h: 56 } as const;
 
 /**
- * The lorry on the Last Mile fleet map (owner 2026-12-15: 3D, not cartoon): a white box lorry seen from the front quarter,
- * shaded with gradients and tinted glass, with a band in the lorry's colour along the box.
- * It never turns, so a small badge with an arrow shows the heading; dimmed with no badge when the engine is off.
+ * The lorry on the Last Mile fleet map (owner 2026-12-15: 3D, dark metal, not cartoon): a graphite cab-over box lorry seen from
+ * the front quarter, with a lit line and an underglow in the lorry's colour.
+ * It never turns, so a small badge with an arrow shows the heading; no glow, lights or badge when the engine is off.
  */
 export function lorryBoxSvg(color: string, heading: number | null, state: LorryIconState): string {
   const off = state === 'off';
-  const band = off ? LORRY_OFF_COLOR : color;
-  const lamp = off ? '#aeb4bb' : '#fff3c4';
+  const line = off ? LORRY_OFF_COLOR : color;
+  const lamp = off ? '#59626c' : '#fff6d6';
+  const glow = off ? '' : `<ellipse cx="58" cy="69" rx="54" ry="10" fill="url(#ug)"/>`;
+  const beams = off ? '' : '<circle cx="99.4" cy="50.6" r="3.4" fill="#fff6d6" fill-opacity=".28"/><circle cx="107" cy="48.6" r="3.2" fill="#fff6d6" fill-opacity=".28"/>';
   const badge = off || heading == null
     ? ''
-    : `<g transform="translate(85 12)"><circle r="8.6" fill="${band}" stroke="#fff" stroke-width="1.7"/><path d="M 0 -5.2 L 4 3.8 L 0 1.7 L -4 3.8 Z" fill="#fff" transform="rotate(${Math.round(heading)})"/></g>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 72" width="96" height="72">
+    : `<g transform="translate(106 13)"><circle r="8.4" fill="#10161b" stroke="${line}" stroke-width="2"/><path d="M 0 -5 L 3.9 3.6 L 0 1.6 L -3.9 3.6 Z" fill="${line}" transform="rotate(${Math.round(heading)})"/></g>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" width="120" height="84">
 <defs>
-<radialGradient id="sh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".38"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
-<linearGradient id="sd" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dfe4ea"/></linearGradient>
-<linearGradient id="fr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#d3d9e0"/><stop offset="1" stop-color="#b3bbc5"/></linearGradient>
-<linearGradient id="cs" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fdfdfe"/><stop offset="1" stop-color="#d9dfe6"/></linearGradient>
-<linearGradient id="cf" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#eef1f4"/><stop offset="1" stop-color="#c2cad3"/></linearGradient>
-<linearGradient id="gl" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#3b5266"/><stop offset="1" stop-color="#141d26"/></linearGradient>
-<linearGradient id="rm" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#e3e7ec"/><stop offset="1" stop-color="#8b949e"/></linearGradient>
+<radialGradient id="ug" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="${line}" stop-opacity=".55"/><stop offset="1" stop-color="${line}" stop-opacity="0"/></radialGradient>
+<radialGradient id="sh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+<linearGradient id="sd" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#4a535e"/><stop offset=".5" stop-color="#2c333b"/><stop offset="1" stop-color="#191d22"/></linearGradient>
+<linearGradient id="tp" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#5d6772"/><stop offset="1" stop-color="#7a8591"/></linearGradient>
+<linearGradient id="fr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#22282f"/><stop offset="1" stop-color="#0f1215"/></linearGradient>
+<linearGradient id="cs" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#56606b"/><stop offset="1" stop-color="#1e2329"/></linearGradient>
+<linearGradient id="cf" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#434c56"/><stop offset="1" stop-color="#14181c"/></linearGradient>
+<linearGradient id="gl" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#9cc3df"/><stop offset=".55" stop-color="#35526a"/><stop offset="1" stop-color="#101922"/></linearGradient>
+<linearGradient id="rm" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f3f5f7"/><stop offset="1" stop-color="#6f7984"/></linearGradient>
 </defs>
-<ellipse cx="48" cy="63" rx="42" ry="6" fill="url(#sh)"/>
-<g opacity="${off ? '.78' : '1'}">
-<polygon points="10,53 60,52 80,51.5 89,49 89.2,52 80,55.5 60,56.5 10,57.5" fill="#1d2228"/>
-<polygon points="8,22 58,17 66,13.5 18,18" fill="#f8fafb"/>
-<polygon points="8,22 58,17 58,52 8,53" fill="url(#sd)"/>
-<polygon points="58,17 66,13.5 66,47 58,52" fill="url(#fr)"/>
-<polygon points="8,43.6 58,42.2 58,52 8,53" fill="${band}"/>
-<polygon points="58,42.2 66,38 66,47 58,52" fill="${band}"/><polygon points="58,42.2 66,38 66,47 58,52" fill="#000" fill-opacity=".3"/>
-<polygon points="8,43.6 58,42.2 58,43.4 8,44.8" fill="#fff" fill-opacity=".35"/>
-<path d="M 24.7 20.4 V 43.1 M 41.3 18.7 V 42.7" stroke="#8a94a0" stroke-opacity=".45" stroke-width=".6" fill="none"/>
-<path d="M 8 22 L 58 17 L 66 13.5" stroke="#ffffff" stroke-width=".9" fill="none"/>
-<polygon points="59,27 72,26 78,35 79,52 59,53" fill="url(#cs)"/>
-<polygon points="72,26 82,24.5 88,33.5 89,49 79,52 78,35" fill="url(#cf)"/>
-<polygon points="61.5,29.6 71,28.9 75.4,35.6 61.5,36.6" fill="url(#gl)"/>
-<polygon points="74.2,27.7 81.4,26.7 86.5,34 79.6,35.6" fill="url(#gl)"/>
-<polygon points="75.6,28 77.6,27.7 82.4,35 80.6,35.4" fill="#fff" fill-opacity=".16"/>
-<path d="M 61.5 38.4 L 77.4 37 V 50.6" stroke="#9aa3ad" stroke-opacity=".7" stroke-width=".6" fill="none"/>
-<polygon points="79.6,40.2 88.5,38.1 88.8,42.8 79.7,45.2" fill="#262d35"/>
-<polygon points="79.4,47 89,44.6 89.1,49 79.5,52" fill="#343c45"/>
-<ellipse cx="81.6" cy="45.9" rx="1.5" ry="1.1" fill="${lamp}"/><ellipse cx="87.3" cy="44.3" rx="1.4" ry="1.1" fill="${lamp}"/>
-<rect x="76.6" y="30.6" width="1.8" height="4.2" rx=".8" fill="#1d2228"/>
-<g fill="none" stroke="#0f172a" stroke-opacity=".38" stroke-width=".7" stroke-linejoin="round">
-<polygon points="8,22 18,18 66,13.5 66,47 58,52 8,53"/>
-<polygon points="59,27 72,26 82,24.5 88,33.5 89,49 79,52 59,53"/>
+${glow}<ellipse cx="58" cy="68" rx="48" ry="6" fill="url(#sh)"/>
+<g opacity="${off ? '.82' : '1'}">
+<polygon points="10,57.5 74,56 96.5,57.5 109.5,54 109.7,57.4 97,61.4 74,60.6 10,62.2" fill="#0c0e11"/>
+<polygon points="8,24 74,18 84,14.5 20,19.6" fill="url(#tp)"/>
+<polygon points="8,24 74,18 74,56 8,58" fill="url(#sd)"/>
+<polygon points="74,18 84,14.5 84,50 74,56" fill="url(#fr)"/>
+<path d="M 30 22 V 57.3 M 52 20 V 56.6" stroke="#000" stroke-opacity=".35" stroke-width=".7" fill="none"/>
+<path d="M 30.8 22 V 57.3 M 52.8 20 V 56.6" stroke="#fff" stroke-opacity=".1" stroke-width=".5" fill="none"/>
+<polygon points="8,43.4 74,40.6 74,46.4 8,49.6" fill="${line}" fill-opacity=".3"/>
+<polygon points="8,45.3 74,42.6 74,44.5 8,47.5" fill="${line}"/>
+<polygon points="74,42.6 84,37.8 84,39.6 74,44.5" fill="${line}" fill-opacity=".55"/>
+<path d="M 8 24 L 74 18 L 84 14.5" stroke="#c3ccd6" stroke-opacity=".8" stroke-width=".9" fill="none"/>
+<path d="M 74 18 V 56" stroke="#8792a0" stroke-opacity=".45" stroke-width=".6" fill="none"/>
+<polygon points="75,31.6 89,30.5 101,28.5 87.6,29.4" fill="#7a8591"/>
+<polygon points="75,31.6 89,30.5 95.5,40 96.5,57.5 75,59" fill="url(#cs)"/>
+<polygon points="89,30.5 101,28.5 108,38 109.5,54 96.5,57.5 95.5,40" fill="url(#cf)"/>
+<polygon points="77.4,34 87.8,33.2 92.8,40.6 77.4,41.8" fill="url(#gl)"/>
+<polygon points="91.2,32.2 100,30.8 106.2,38.6 97.4,40.4" fill="url(#gl)"/>
+<polygon points="93,32.4 95.4,32 101.4,39.6 99.2,40" fill="#fff" fill-opacity=".22"/>
+<path d="M 77.4 44 L 94.6 42.6 V 55.8" stroke="#000" stroke-opacity=".4" stroke-width=".7" fill="none"/>
+<path d="M 75 48.4 L 96 46.6" stroke="${line}" stroke-width="1.6" fill="none"/>
+<path d="M 96 46.6 L 109 43.4" stroke="${line}" stroke-opacity=".6" stroke-width="1.4" fill="none"/>
+<polygon points="97,48.4 109.1,45.3 109.3,49.6 97.1,53" fill="#07090b"/>
+<path d="M 97.6 50.6 L 108.8 47.6" stroke="#9aa5b1" stroke-opacity=".7" stroke-width=".6" fill="none"/>
+${beams}<ellipse cx="99.4" cy="50.6" rx="1.7" ry="1.2" fill="${lamp}"/><ellipse cx="107" cy="48.6" rx="1.6" ry="1.2" fill="${lamp}"/>
+<rect x="93.6" y="35" width="2" height="4.8" rx=".9" fill="#0c0e11"/>
+<path d="M 75 31.6 L 89 30.5 L 101 28.5 L 108 38" stroke="#c3ccd6" stroke-opacity=".7" stroke-width=".8" fill="none"/>
+<g fill="none" stroke="#aeb8c3" stroke-opacity=".45" stroke-width=".7" stroke-linejoin="round">
+<polygon points="8,24 20,19.6 84,14.5 84,29.4 101,28.5 108,38 109.5,54 96.5,57.5 75,59 74,56 8,58"/>
 </g>
-<circle cx="22" cy="57" r="7.2" fill="#14171a"/><circle cx="22" cy="57" r="3.9" fill="url(#rm)"/><circle cx="22" cy="57" r="1.3" fill="#5c6670"/>
-<circle cx="69" cy="57" r="7.2" fill="#14171a"/><circle cx="69" cy="57" r="3.9" fill="url(#rm)"/><circle cx="69" cy="57" r="1.3" fill="#5c6670"/>
+<circle cx="26" cy="61" r="8.4" fill="#090b0d"/><circle cx="26" cy="61" r="4.6" fill="url(#rm)"/><circle cx="26" cy="61" r="1.6" fill="#3d454e"/>
+<circle cx="86" cy="61.6" r="8.4" fill="#090b0d"/><circle cx="86" cy="61.6" r="4.6" fill="url(#rm)"/><circle cx="86" cy="61.6" r="1.6" fill="#3d454e"/>
 </g>
 ${badge}</svg>`;
 }
