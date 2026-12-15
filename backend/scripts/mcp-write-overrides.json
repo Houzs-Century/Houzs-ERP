@@ -464,6 +464,10 @@
   "PUT /api/projects/cost-rates/:brand": {
    "tier": "high",
    "reason": "project cost rates: commission, GP and cost percentages (money)"
+  },
+  "PUT /api/scm/accounting/daily-bank/receipts/day": {
+   "tier": "never",
+   "reason": "a zero amount soft-deletes that day's receipt: a delete under another name (audit 2026-12-15)"
   }
  }
 }

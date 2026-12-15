@@ -70,7 +70,7 @@ export function matchRoute(method: string, path: string): { route: CatalogRoute;
 /** Owner rule 2026-12-15: no delete through MCP, in any system, ever. */
 export const DELETE_REASON = "delete is never offered through the AI connector";
 /** In step with DELETE_WORDS in backend/scripts/lib/mcp-write-catalog.mjs (a test compares them). */
-export const DELETE_WORDS: readonly string[] = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear"];
+export const DELETE_WORDS: readonly string[] = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear", "archive", "archived", "hide", "hidden"];
 
 /** An HTTP DELETE, or a path whose words say delete or remove. Checked at run time as well, so an edited catalog row cannot turn a delete on. */
 /** Archiving part of a record (an attachment, an activity, a logistics line) is how the UI removes it. In step with ARCHIVE_AS_REMOVE in backend/scripts/lib/mcp-write-catalog.mjs. */
