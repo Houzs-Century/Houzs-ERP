@@ -189,7 +189,6 @@ async function buildUnits(
   };
 
   const categoryOf = (l: LineRow): string | null => {
-    if (!hasCategoryFlag) return null;
     const cat = norm(productByCode.get(norm(l.item_code))?.category).toUpperCase();
     return cat || null;
   };

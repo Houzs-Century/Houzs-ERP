@@ -16,7 +16,7 @@
     {
       "path": "frontend/src/vendor/pos2990/shared/hr-commission.ts",
       "source": "packages/shared/src/hr-commission.ts",
-      "sha256": "b1fdbd9f341e84925b7bbdd9a5e6b775e623d9412998471e681954fdf5803b46"
+      "sha256": "ba5f9f53bb6310af7e035e29236e2ca9fd54ac003e3dbcedcf7a30b5cacba405"
     },
     {
       "path": "frontend/src/vendor/pos2990/shared/hr-commission-carry.ts",
@@ -26,12 +26,12 @@
     {
       "path": "frontend/src/vendor/pos2990/shared/hr-commission.test.ts",
       "source": "packages/shared/src/hr-commission.test.ts",
-      "sha256": "500e68124bb765243316eadedaef3851435f34650824b9d7dd9741a9f6e1e415"
+      "sha256": "4ad3e10c7174a7dbf03c54a65442c159ebc4d97806ae55ff6e8a46e5ce633d47"
     },
     {
       "path": "frontend/src/vendor/pos2990/shared/hr-commission.v3.test.ts",
       "source": "packages/shared/src/hr-commission.v3.test.ts",
-      "sha256": "afdd2546fee08971718c09727a29a13e549cc14695ffbf58212324f0dc8c3fbd"
+      "sha256": "e0a74970e4955307908ce972224964a1036291d66e93fd1bd1263e732a38e868"
     },
     {
       "path": "frontend/src/vendor/pos2990/shared/hr-commission.v4.test.ts",
@@ -65,7 +65,7 @@
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-engine.ts",
       "source": "apps/pos/src/lib/commission-engine.ts",
-      "sha256": "d2794d9c7873671420e6e0af35a08417f39e3b2ec706b868fad4e072f320f57e"
+      "sha256": "46e96dec06f829ad76d38df547af5c77b4879a6cd146fab0c124275414c04d1b"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-engine.test.ts",
@@ -90,12 +90,12 @@
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-kpi-units.ts",
       "source": "apps/pos/src/lib/commission-kpi-units.ts",
-      "sha256": "06bba804edaf43914952d7ae105d6050e881ff0f78ce8be986274e2ab3a6e87d"
+      "sha256": "84f66ce94067c8acb260925918807efbb0519115899cca9e0598cacf6aa35f17"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-kpi-units.test.ts",
       "source": "apps/pos/src/lib/commission-kpi-units.test.ts",
-      "sha256": "493115198561fdddc6ddd07b9b8eff3fbdf715bfe26eb1870f5e320550c14a01"
+      "sha256": "75acbc5a6cd456cd9df9e83c5aa5cab40a3c0e70526111093f64f1b8cc9004f4"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-revenue-queries.ts",
@@ -180,12 +180,12 @@
     {
       "path": "frontend/src/vendor/pos2990/components/opex/CommissionTab.tsx",
       "source": "apps/pos/src/components/opex/CommissionTab.tsx",
-      "sha256": "85cc973fc04d81f06ddc0c330e878cdd7a0d5789963337d21d0e9c0418ae88c8"
+      "sha256": "1bad790719ca8045f0c71d36c7b87c8acc6de6cec83a89ad3b04ee0a3327566d"
     },
     {
       "path": "frontend/src/vendor/pos2990/components/opex/CommissionTab.test.tsx",
       "source": "apps/pos/src/components/opex/CommissionTab.test.tsx",
-      "sha256": "ad4f90c0dc9ebd88bcc88a584aec59f9131d22d4437beda64025abf9fa21dbf3"
+      "sha256": "7069ce8aa90934018b794c55b96f0ae6e6a0b19a864527e1be04b874256ac48d"
     },
     {
       "path": "frontend/src/vendor/pos2990/components/opex/KpiItems.module.css",

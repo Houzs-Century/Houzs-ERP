@@ -151,8 +151,11 @@ export const buildKpiUnits = (
     const specialCodes = [...new Set(group.flatMap((l) => l.specialCodes).map(norm).filter(Boolean))];
     const fabricId = group.map((l) => l.fabricId).find((f) => !!f) ?? null;
     /* Category comes from any module's SKU — every module of one build belongs to
-       the same product. First resolvable wins. */
-    const category = itemCodes.map((c) => ctx.categoryOf(c)).find((v) => v != null) ?? null;
+       the same product. First resolvable wins. The catalogue lists only the SKUs
+       shown on the tablet, so a sofa switched off it falls back to its own line's
+       item group: it is still a sofa, and a fabric rule pays on sofas only. */
+    const category = itemCodes.map((c) => ctx.categoryOf(c)).find((v) => v != null)
+      ?? (group.some((l) => (l.itemGroup ?? '').toLowerCase() === 'sofa') ? 'SOFA' : null);
 
     let fabricAddonUnitCenti = 0;
     if (fabricId) {
