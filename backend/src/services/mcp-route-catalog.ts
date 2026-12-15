@@ -14,6 +14,8 @@ export type CatalogRoute = {
   tier: RouteTier;
   reason: string;
   reviewed?: boolean;
+  replacesRows?: boolean;
+  listKeys?: Record<string, string>;
 };
 
 type Compiled = { route: CatalogRoute; re: RegExp; names: string[]; literal: number };

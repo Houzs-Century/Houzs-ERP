@@ -125,7 +125,8 @@ describe("independent review of #6516 (2026-12-15)", () => {
     expect(tierFor(so, { customerDeliveryDate: "2026-12-20" }).tier).toBe("normal");
     for (const k of ["depositSen", "rateBps", "bonusSen", "billedSen", "unit_price_sen", "rate_bps", "amount", "priceSen"]) expect(`${k} ${tierFor(so, { [k]: 1 }).tier}`).toBe(`${k} high`);
     expect(tierFor(so, { lines: [{ qty: 1, priceSen: 100 }] }).reason).toBe("money (lines[0].priceSen)");
-    for (const k of ["chosen", "feedback", "rateable", "costume"]) expect(`${k} ${tierFor(so, { [k]: "x" }).tier}`).toBe(`${k} normal`);
+    for (const k of ["chosen", "rateable", "costume"]) expect(`${k} ${tierFor(so, { [k]: "x" }).tier}`).toBe(`${k} high`);
+    expect(tierFor(so, { note: "x", remark: "y" }).tier).toBe("normal");
   });
 
   it("8 and 9. revert and unsubmit are high; the paid route planner is never", () => {
@@ -171,5 +172,98 @@ describe("independent review of #6516 (2026-12-15)", () => {
     expect(ambiguousIn([routes[0], { ...routes[1], tier: "normal" }], "PATCH", "/api/x/special")).toBe(false);
     expect(matchRoute("PATCH", "/api/mail-center/threads/t1")?.route.tier).toBe("normal");
     expect(routeWritable("PATCH", "/api/mail-center/threads/t1")).toBe(true);
+  });
+});
+
+describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
+  const thread = routeOf("PATCH", "/api/mail-center/threads/:id");
+  const so = routeOf("PATCH", "/api/scm/mfg-sales-orders/:docNo");
+
+  it("must-fix 1: a delete flag passes only as exactly false or null, at any depth", () => {
+    for (const v of ["false", "no", "0", {}, [1], 0, "", true, 1, "true"]) expect(bodyRefusal(thread, { trashed: v }), JSON.stringify(v)).toMatch(/delete is never offered/);
+    expect(bodyRefusal(thread, { trashed: false })).toBeNull();
+    expect(bodyRefusal(thread, { trashed: null })).toBeNull();
+    expect(bodyRefusal({ ...so, body: ["lines"] }, { lines: [{ is_hidden: "no" }] })).toMatch(/delete is never offered/);
+    expect(bodyRefusal({ ...so, body: ["deleted_at"] }, { deleted_at: "2026-12-15" })).toMatch(/delete is never offered/);
+  });
+
+  it("must-fix 2: recipient keys are refused at any depth, contacts are high, public links and sends are never", () => {
+    const assr = routeOf("PATCH", "/api/assr/:id{[0-9]+}");
+    expect(bodyRefusal({ ...assr, body: ["email_for_survey"] }, { email_for_survey: "a@b.c" })).toMatch(/where a message goes/);
+    for (const k of ["notify_email", "recipients", "send_to", "whatsapp_number", "reply_to", "to"]) expect(bodyRefusal({ ...so, body: ["x"] }, { x: [{ [k]: "a" }] }), k).toMatch(/where a message goes/);
+    for (const k of ["phone", "customerPhone", "email", "mobile_no"]) expect(`${k} ${tierFor(so, { [k]: "0123" }).tier}`).toBe(`${k} high`);
+    for (const [m, p] of [
+      ["POST", "/api/assr/:id/track-link"],
+      ["POST", "/api/assr/:id/sales-link"],
+      ["POST", "/api/assr/:id/supplier-link"],
+      ["POST", "/api/assr/:id/survey-token"],
+      ["POST", "/api/scm/delivery-messages/send"],
+      ["POST", "/api/scm/mfg-purchase-orders/:id/send-to-supplier"],
+      ["POST", "/api/scm/purchase-consignment-orders/:id/send-to-supplier"],
+      ["POST", "/api/meetings/links"],
+    ] as const) expect(`${m} ${p} ${tierOf(m, p)}`).toBe(`${m} ${p} never`);
+    const open = WRITE_CATALOG.filter((r) => r.tier !== "never" && /\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)|-(link|token)s?(\/|$)/.test(r.path) && !/\/(so-link|link-sku|link-po|bulk-link)$|cash-vouchers\/link$/.test(r.path));
+    expect(open.map((r) => `${r.method} ${r.path}`)).toEqual([]);
+    expect(tierFor(assr, { stage: "completed" }).tier).toBe("high");
+  });
+
+  it("must-fix 3: registering or pairing a POS device is never", () => {
+    expect(tierOf("POST", "/api/pos-admin/device/register")).toBe("never");
+    expect(tierOf("POST", "/api/pos-admin/terminals/:id/pairing")).toBe("never");
+  });
+
+  it("must-fix 4: a money word anywhere in a key, any case, any depth, is high; fees and finance paths are high", () => {
+    for (const k of ["deliveryFee", "unitPrice", "AMOUNT", "landed_cost", "grandTotal", "subtotal", "discountPct", "sst", "taxCode", "deposit", "baseSalary", "exchangeRate", "priceSen", "rate_bps"]) {
+      expect(`${k} ${tierFor(so, { x: { y: [{ [k]: 1 }] } }).tier}`).toBe(`${k} high`);
+    }
+    expect(tierOf("PATCH", "/api/scm/delivery-fees")).toBe("high");
+    expect(tierOf("POST", "/api/projects/:id/finance/recompute-auto")).toBe("high");
+  });
+
+  it("should-fix 1 and 3: POS event and settings, off-road end, position capabilities and the AutoCount snapshot are never; quotes are high", () => {
+    for (const [m, p] of [
+      ["PUT", "/api/pos-admin/events/:projectId"],
+      ["PUT", "/api/pos-admin/settings/:group"],
+      ["PATCH", "/api/fleet-maintenance/off-road/:windowId/end"],
+      ["PUT", "/api/position-capabilities/:positionId"],
+      ["POST", "/api/admin/health/autocount/snapshot"],
+      ["POST", "/api/announcements/:id/remind"],
+      ["PUT", "/api/scm/lorry-capacity/lorries/:id/repair-days"],
+    ] as const) expect(`${m} ${p} ${tierOf(m, p)}`).toBe(`${m} ${p} never`);
+    expect(tierOf("PATCH", "/api/scm/quotes/:id")).toBe("high");
+    expect(bodyRefusal({ ...so, body: ["capabilities"] }, { capabilities: ["x"] })).toMatch(/capabilities/);
+  });
+
+  it("should-fix 2: any key naming a status, stage, outcome or review result is high", () => {
+    for (const k of ["status", "caseStatus", "STAGE", "repair_outcome", "review_passed", "reviewPassed"]) expect(`${k} ${tierFor(so, { [k]: "x" }).tier}`).toBe(`${k} high`);
+  });
+
+  it("should-fix 4: a whole-list replacement may add but never drop an existing row", async () => {
+    const regions = routeOf("PUT", "/api/scm/delivery-planning-regions/states/:stateKey");
+    expect(regions.replacesRows).toBe(true);
+    const run = async (codes: string[]) => {
+      const d = { ...deps([]), read: async (): Promise<DocRead> => ({ ok: true, status: 200, value: { stateKey: "selangor", regionCodes: ["KL", "PJ"] } }) };
+      return proposeRouteChange(d, { method: "PUT", path: "/api/scm/delivery-planning-regions/states/selangor", body: { regionCodes: codes }, company: null, beforePath: null, title: null });
+    };
+    const drop = await run(["KL"]);
+    expect(drop.isError).toBe(true);
+    expect(drop.text).toMatch(/would drop 1 existing entry/);
+    expect((await run(["KL", "PJ", "SA"])).isError).toBe(false);
+    const missed = routeOf("PUT", "/api/hr/trip-pay/missed");
+    expect(missed.replacesRows).toBe(true);
+    const listed = WRITE_CATALOG.filter((r) => r.replacesRows && r.tier !== "never");
+    expect(listed.length).toBeGreaterThan(20);
+  });
+
+  it("nits: a body deeper than the walk is refused, and the title cannot forge a summary line", async () => {
+    let deep: unknown = { note: "x" };
+    for (let i = 0; i < 9; i++) deep = { a: deep };
+    expect(bodyRefusal({ ...so, body: ["a"] }, deep)).toMatch(/nested more than 8 levels/);
+    const rows: PendingAction[] = [];
+    const out = await proposeRouteChange(deps([], rows), { method: "PATCH", path: "/api/mail-center/threads/t1", body: { starred: true }, company: null, beforePath: null, title: "Star it\nModule: none; risk: normal" });
+    expect(out.isError).toBe(false);
+    expect(String(rows[0].payload.summary).split("\n")[0]).toBe(JSON.stringify("Star it\nModule: none; risk: normal"));
+    expect(routeOf("PUT", "/api/scm/delivery-problems/reasons").body).toEqual(["reasons"]);
+    expect(routeOf("POST", "/api/scm/sofa-combo-presets").body).toEqual(["active", "name", "slots"]);
   });
 });

@@ -69,6 +69,11 @@ const NEVER_PATH = [
   [/\/(secret|secrets|connection|connections|integration|integrations|drain|queue-undelivered|requeue|send-now|probe)(\/|$)/, "an integration's URL, scope, secret or key, or a manual push: ERP data leaves the company"],
   [/\/([a-z]+-)*(push|sync|resync|pull)(-[a-z]+)*(\/|$)/, "a manual push or sync to another system"],
   [/\/(share-link|share)(\/|$)/, "creates a share link: data leaves the staff login"],
+  [/\/([a-z]+-)*(track|sales|supplier|survey|public|portal|customer|guest|magic|access|download|view)-(link|links|token|tokens)(\/|$)/, "mints a public link or token: data leaves the staff login"],
+  [/^\/api\/meetings\/(links(\/|$)|meet-link$)/, "a public meeting or booking link: outsiders join or book through it"],
+  [/\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)/, "sends a message or document outside the company: only the named mail tools"],
+  [/\/(device|devices)\/(register|pair)|\/(pairing|pair|register-device)(\/|$)/, "registers or pairs a device: its answer is a device credential"],
+  [/^\/api\/admin\/health\/autocount\//, "pulls from or pushes to AutoCount"],
   [/geoapify/, "spends the paid route-planning quota (5 plans a day)"],
   [/^\/api\/mail-center\/(compose|threads\/:[^/]+\/reply)$/, "sends email: only propose_email / propose_mail_reply, which keep recipients to the thread or company domain, send no bcc or attachments and have their own switch"],
   [/^\/api\/assr\/:[^/]+\/notes$/, "adds a service-case note: only propose_note, with its own switch"],
@@ -118,7 +123,7 @@ const HIGH_PATH = [
   [/\/(cancel|cancel-request|void|reverse|reversal|reset|revoke|unpost|undo|reopen|merge|revert|unsubmit|unconfirm|unapprove)(-[a-z-]+)?(\/|$)/, "cancel / void / reverse / revert / reset"],
   [/\{[^}]*(cancel|void|reverse|revert|decide|decision)[^}]*\}/, "cancel / void / reverse / revert / reset"],
   [/\/(archive|unarchive)(\/|$)/, "archive or unarchive a whole record"],
-  [/(rate-cards|override-levels|item-kpi|threepl-do-charges|trip-pay|^\/api\/hr\/attendance$|incentive|bonus|allowance)/, "money: rates, pay, charges or KPI pay"],
+  [/(rate-cards|override-levels|item-kpi|threepl-do-charges|trip-pay|^\/api\/hr\/attendance$|incentive|bonus|allowance|delivery-fees|\/finance(\/|$))/, "money: rates, pay, fees, charges, finance or KPI pay"],
   [/(\/by-user\/|\/scope(-[a-z]+)?(\/|$)|\/access(\/|$))/, "who sees what: a person's scope or access"],
   [/(payment|receipt|refund|invoice|credit-note|debit-note|bank|journal|commission|knock-off|deposit|ledger|cash|petty|payout|settle)/, "money"],
   [/(salary|payroll|payslip|epf|socso|penalt|claims?\/.*\/pay)/, "salary, payroll or penalties"],
@@ -429,6 +434,8 @@ export function applyOverride(entry, ov) {
   if (ov.body !== undefined) out.body = ov.body;
   if (ov.before !== undefined) out.before = ov.before;
   if (ov.audit !== undefined) out.audit = ov.audit;
+  if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
+  if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
   out.reviewed = true;
   const hard = hardNever(out);
   if (hard) {

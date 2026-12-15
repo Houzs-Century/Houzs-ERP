@@ -7,7 +7,7 @@ import { hasScmUmbrella } from "./scmUmbrella";
 import { meetsLevel, type AccessLevel } from "./pageAccess";
 import { salesJdDenial, salesJdWriteDenial } from "./salesJdAccess";
 import { moneyWriteDenial } from "./positionPolicy";
-import { beforePathFor, DELETE_REASON, isDeleteAction, matchRoute, routeClosed, WRITE_CATALOG, type CatalogRoute, type RouteGate } from "./mcp-route-catalog";
+import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute, routeClosed, WRITE_CATALOG, type CatalogRoute, type RouteGate } from "./mcp-route-catalog";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
@@ -66,20 +66,25 @@ export function gatesPass(user: AuthUser, gates: readonly RouteGate[], method: s
 
 const COMPANY_KEYS = new Set(["companyId", "company_id", "companyCode", "company_code", "companies", "companyIds", "company_ids"]);
 const CREDENTIAL_KEY = /(password|passcode|passwd|^pin$|_pin$|pin_?code|secret|token|api_?key|otp|totp)/i;
-const ACCESS_GRANT_KEY_ANY_MODULE = /^(role|role_?id|roleId|roles|permissions?|page_?access|pageAccess|is_?admin|isAdmin)$/i;
+const ACCESS_GRANT_KEY_ANY_MODULE = /^(role|role_?id|roleId|roles|permissions?|page_?access|pageAccess|is_?admin|isAdmin|capabilities|capability)$/i;
 const ADMIN_ACCESS_KEY = /^(status|email)$/i;
 const DELETE_UNDER_ANOTHER_NAME_FLAG = /^(is_?)?(trashed|deleted|removed|archived|hidden)$/i;
-const DELETE_STAMP = /^(trashed|deleted|removed|archived)_?at$/i;
-const MONEY_SUFFIX = /(?:[a-z0-9]Sen|_sen|[a-z0-9]Bps|_bps|_SEN|_BPS)$/;
-const MONEY_WORD = /^(sen|bps|amount|price|cost|fee|charge|rate|bonus|commission|salary|allowance|penalty|billed)(?:[A-Z_0-9]|s$|$)/;
-const moneyField = (k: string): boolean => MONEY_SUFFIX.test(k) || MONEY_WORD.test(k);
-const DECISION_FIELD = /^(decision|status|action|verdict|outcome|approved|rejected)$/i;
+const DELETE_STAMP = /^(trashed|deleted|removed|archived|hidden)_?at$/i;
+const RECIPIENT_KEY_NEVER_THROUGH_AI = /(email_?for|for_?survey|survey_?email|notify|recipient|send_?to|reply_?to|whatsapp|from_?address|^to$|^cc$|^bcc$)/i;
+const CONTACT_KEY_HIGH = /(email|phone|mobile|contact|^tel$|_tel$)/i;
+const MONEY_WORD_ANYWHERE = /(fee|price|amount|cost|total|discount|sst|tax|deposit|salary|rate|sen|bps|bonus|commission|allowance|penalty|billed|charge)/i;
+const STATUS_WORD_ANYWHERE = /(status|stage|outcome|review_?passed|decision|verdict|approved|rejected|action)/i;
 const ACCESS_FIELD = /^(assigned_?user_?id|assignedUserId|user_?ids?|userIds|department_?ids?|departmentIds|departments|scope|scope_?level|scopeLevel)$/i;
 
-const MAX_BODY_DEPTH = 8;
+export const MAX_BODY_DEPTH = 8;
+const TOO_DEEP = "(nested too deep)";
 
 function walkKeysAtAnyDepth(v: unknown, visit: (key: string, value: unknown, at: string) => void, at = "", depth = 0): void {
-  if (depth > MAX_BODY_DEPTH || v === null || typeof v !== "object") return;
+  if (v === null || typeof v !== "object") return;
+  if (depth >= MAX_BODY_DEPTH) {
+    visit(TOO_DEEP, v, at);
+    return;
+  }
   if (Array.isArray(v)) {
     v.forEach((x, i) => walkKeysAtAnyDepth(x, visit, `${at}[${i}]`, depth + 1));
     return;
@@ -94,25 +99,59 @@ function walkKeysAtAnyDepth(v: unknown, visit: (key: string, value: unknown, at:
 function firstKey(body: unknown, test: (key: string, value: unknown) => boolean): string | null {
   let hit: string | null = null;
   walkKeysAtAnyDepth(body, (k, v, at) => {
-    if (hit === null && test(k, v)) hit = at;
+    if (hit === null && k !== TOO_DEEP && test(k, v)) hit = at;
   });
   return hit;
 }
 
-const truthy = (v: unknown): boolean => v === true || v === 1 || (typeof v === "string" && v.trim() !== "" && !/^(false|0|no)$/i.test(v.trim()));
+function tooDeep(body: unknown): string | null {
+  let hit: string | null = null;
+  walkKeysAtAnyDepth(body, (k, _v, at) => {
+    if (hit === null && k === TOO_DEEP) hit = at || "body";
+  });
+  return hit;
+}
 
 export type CallTier = { tier: CatalogRoute["tier"]; reason: string };
 
-/** The tier of this one call: the route's, raised to high when the body carries money, a decision or status, or access fields. */
+/** The tier of this one call: the route's, raised to high when any key at any depth names money, a status or decision, a contact, or who sees what. */
 export function tierFor(route: CatalogRoute, body: unknown): CallTier {
   if (route.tier !== "normal") return { tier: route.tier, reason: route.reason };
-  const money = firstKey(body, moneyField);
+  const money = firstKey(body, (k) => MONEY_WORD_ANYWHERE.test(k));
   if (money) return { tier: "high", reason: `money (${money})` };
-  const decision = firstKey(body, (k) => DECISION_FIELD.test(k));
-  if (decision) return { tier: "high", reason: `a decision or status (${decision})` };
+  const decision = firstKey(body, (k) => STATUS_WORD_ANYWHERE.test(k));
+  if (decision) return { tier: "high", reason: `a status, stage or decision (${decision})` };
+  const contact = firstKey(body, (k) => CONTACT_KEY_HIGH.test(k));
+  if (contact) return { tier: "high", reason: `a customer's contact (${contact})` };
   const access = firstKey(body, (k) => ACCESS_FIELD.test(k));
   if (access) return { tier: "high", reason: `who sees what (${access})` };
   return { tier: "normal", reason: route.reason };
+}
+
+function entryKey(v: unknown): string {
+  const o = obj(v);
+  for (const k of ["id", "code", "key"]) if (typeof o[k] === "string" || typeof o[k] === "number") return `${k}:${String(o[k])}`;
+  return JSON.stringify(v);
+}
+
+/**
+ * Whole-list replacement (review 2026-12-15): a route that replaces a record's child rows may not drop existing ones
+ * through the AI. A list it knows how to compare (listKeys: body key -> field of the before-read) must keep every
+ * existing entry; any other list in the body is refused.
+ */
+export function droppedRows(route: CatalogRoute, before: unknown, body: unknown): string | null {
+  if (!route.replacesRows) return null;
+  for (const [k, v] of Object.entries(obj(body))) {
+    if (!Array.isArray(v)) continue;
+    const field = route.listKeys?.[k];
+    if (!field) return `${k} replaces the whole list, and the AI may not drop existing rows. Do it in the ERP.`;
+    const was = fieldValue(before, field);
+    if (!Array.isArray(was)) return `${k}: the current list could not be read, so the AI cannot check that no row is dropped. Do it in the ERP.`;
+    const now = new Set(v.map(entryKey));
+    const gone = was.map(entryKey).filter((x) => !now.has(x));
+    if (gone.length) return `${k} would drop ${gone.length} existing entr${gone.length === 1 ? "y" : "ies"} (${gone.slice(0, 5).join(", ")}). ${DELETE_REASON}; do it in the ERP.`;
+  }
+  return null;
 }
 
 /** Why this write path is refused before matching (owner review 2026-12-14): no escapes, query, fragment or dot segments; ids as search shows them. */
@@ -134,18 +173,22 @@ export function paramRefusal(params: Record<string, string>): string | null {
   return bad ? `The ${bad[0]} in the path (${bad[1]}) is not a plain id.` : null;
 }
 
-/** Why this body cannot go to this route, or null: only the keys the route reads; never a company, credential, access grant or delete flag, at any depth. */
+/** Why this body cannot go to this route, or null: only the keys the route reads; never a company, credential, access grant, recipient or delete flag, at any depth. */
 export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   if (body !== undefined && body !== null && (typeof body !== "object" || Array.isArray(body))) return "body must be a JSON object of field: value.";
   const keys = Object.keys(obj(body));
+  const deep = tooDeep(body);
+  if (deep) return `The body is nested more than ${MAX_BODY_DEPTH} levels deep (${deep}), so it cannot be checked. Do it in the ERP.`;
   const company = firstKey(body, (k) => COMPANY_KEYS.has(k));
   if (company) return `${company} cannot be set: the company comes from your session (pass company HOUZS or 2990 instead).`;
   const secret = firstKey(body, (k) => CREDENTIAL_KEY.test(k));
   if (secret) return `${secret} cannot be set through the AI: passwords, PINs, tokens and keys are only changed by the person in the ERP.`;
   const grant = firstKey(body, (k) => ACCESS_GRANT_KEY_ANY_MODULE.test(k) || (route.module === "admin" && ADMIN_ACCESS_KEY.test(k)));
-  if (grant) return `${grant} cannot be set through the AI: a person's access, role, email or status is only changed in the ERP.`;
-  const del = firstKey(body, (k, v) => (DELETE_UNDER_ANOTHER_NAME_FLAG.test(k) && truthy(v)) || (DELETE_STAMP.test(k) && v !== null && v !== ""));
-  if (del) return `${del} cannot be set through the AI: ${DELETE_REASON} (trash, archive or hide included).`;
+  if (grant) return `${grant} cannot be set through the AI: a person's access, role, capabilities, email or status is only changed in the ERP.`;
+  const recipient = firstKey(body, (k) => RECIPIENT_KEY_NEVER_THROUGH_AI.test(k));
+  if (recipient) return `${recipient} cannot be set through the AI: where a message goes is only chosen in the ERP or by the named mail tools.`;
+  const del = firstKey(body, (k, v) => (DELETE_UNDER_ANOTHER_NAME_FLAG.test(k) || DELETE_STAMP.test(k)) && v !== false && v !== null);
+  if (del) return `${del} cannot be set through the AI: ${DELETE_REASON} (trash, archive or hide included; only false or null is accepted).`;
   if (route.body === null) return keys.length ? `This route's fields are not catalogued yet, so the AI cannot send them (${route.method} ${route.path}). Do it in the ERP.` : null;
   const unknown = keys.filter((k) => !route.body?.includes(k));
   if (unknown.length) return `This route does not read ${unknown.join(", ")}. Fields it takes: ${route.body.length ? route.body.join(", ") : "none"}.`;
@@ -281,6 +324,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const hit = matchRoute(method, path);
   if (!hit) return fail(`${method} ${path} is not an ERP write route. Find the route with list_endpoints or a named propose_* tool.`, 404, "unknown route", target);
   const { route, params } = hit;
+  if (ambiguousTier(method, path)) return fail(`${method} ${path} matches routes of different risk, so the AI cannot tell which one runs. Do it in the ERP.`, 409, "ambiguous route", target);
   const badParam = paramRefusal(params);
   if (badParam) return fail(badParam, 400, "bad path param", target);
   if (routeClosed(route) && route.tier !== "never") return fail(`The AI may never do this: ${DELETE_REASON}. Do it in the ERP yourself.`, 403, "delete", target);
@@ -307,12 +351,14 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     }
     before = r.value;
   }
+  const dropped = droppedRows(route, before, body);
+  if (dropped) return fail(dropped, 403, "would drop rows", target);
   const big = tooLargeToShow(hasParams ? before : null, body);
   if (big) return fail(`Not proposed: ${big} is longer than ${MAX_SHOWN_CHARS} characters, too long to show you in full before you confirm. Do it in the ERP.`, 413, "value too large to show", target);
   const now = deps.now();
   const expiresAt = now + PENDING_TTL_MS;
   const lines = [
-    req.title ?? `${method} ${path}`,
+    req.title ? show(req.title) : `${method} ${path}`,
     `Company: ${req.company ?? "your current company"}${hasParams ? "" : " (a new record is created in this company)"}`,
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...(Object.keys(body).length ? ["Changes:", ...changeLines(hasParams ? before : null, body).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
@@ -412,7 +458,13 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     before = r.value;
     const moved = staleFields(was, staleFingerprint(before, body));
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
+  } else if (route.replacesRows && beforePath) {
+    const r = await deps.read(beforePath, company);
+    if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
+    before = r.value;
   }
+  const dropped = droppedRows(route, before, body);
+  if (dropped) return refuse(dropped, 403, "would drop rows");
   const res = await deps.write(row.id, method, path, body, company);
   const out = routeOutcomeText(res.status, res.body);
   if (!out.ok) return refuse(out.text, res.status, `HTTP ${res.status}`);

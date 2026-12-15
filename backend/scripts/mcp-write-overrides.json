@@ -145,7 +145,8 @@
     "verified_root_cause"
    ],
    "audit": "after",
-   "reason": "service case fields; the route logs dates and remarks only (owner 2026-07-21), the connector row keeps before and after for the rest. void_reason is not exposed: voiding is the high-tier stage route"
+   "reason": "service case fields; the route logs dates and remarks only (owner 2026-07-21), the connector row keeps before and after for the rest. void_reason is not exposed: voiding is the high-tier stage route",
+   "replacesRows": true
   },
   "PATCH /api/scm/mfg-products/:id": {
    "body": [
@@ -170,6 +171,179 @@
   },
   "PATCH /api/scm/delivery-planning/:type/:id/schedule": {
    "reason": "delivery planning board schedule; the route keeps before and after. No single GET: the wrapper reads the SO / DO / case first"
+  },
+  "PUT /api/pos-admin/events/:projectId": {
+   "tier": "never",
+   "reason": "POS event setup: replaces the event's cashiers, items and prices (review 2026-12-15)"
+  },
+  "PUT /api/pos-admin/settings/:group": {
+   "tier": "never",
+   "reason": "POS device and receipt settings (review 2026-12-15)"
+  },
+  "PATCH /api/fleet-maintenance/off-road/:windowId/end": {
+   "tier": "never",
+   "reason": "delete is never offered through the AI connector (ending an off-road window deletes its maintenance row)"
+  },
+  "PUT /api/position-capabilities/:positionId": {
+   "tier": "never",
+   "reason": "a position's capabilities: who may do what (review 2026-12-15)"
+  },
+  "POST /api/announcements/:id/remind": {
+   "tier": "never",
+   "reason": "delete is never offered through the AI connector (remind wipes everyone's acknowledgements)"
+  },
+  "PUT /api/scm/lorry-capacity/lorries/:id/repair-days": {
+   "tier": "never",
+   "reason": "replaces the lorry's repair window and deletes the previous one"
+  },
+  "PATCH /api/scm/so-amendments/:id/approve-po": {
+   "tier": "never",
+   "reason": "applies an amendment that can remove order lines"
+  },
+  "PATCH /api/scm/so-amendments/:id/approve-so": {
+   "tier": "never",
+   "reason": "applies an amendment that can remove order lines"
+  },
+  "PATCH /api/scm/po-amendments/:id/approve": {
+   "tier": "never",
+   "reason": "applies an amendment that can remove order lines"
+  },
+  "PATCH /api/scm/quotes/:id": {
+   "tier": "high",
+   "reason": "a quote's lines, subtotal and total (money)"
+  },
+  "PUT /api/scm/delivery-problems/reasons": {
+   "body": [
+    "reasons"
+   ],
+   "replacesRows": true
+  },
+  "POST /api/scm/sofa-combo-presets": {
+   "body": [
+    "active",
+    "name",
+    "slots"
+   ]
+  },
+  "PATCH /api/scm/sofa-combo-presets/:id": {
+   "body": [
+    "active",
+    "name",
+    "slots"
+   ]
+  },
+  "POST /api/scm/sofa-combo-presets/reorder": {
+   "body": [
+    "ids"
+   ]
+  },
+  "PUT /api/scm/delivery-planning-regions/states/:stateKey": {
+   "replacesRows": true,
+   "listKeys": {
+    "regionCodes": "regionCodes"
+   }
+  },
+  "PATCH /api/hr/penalties/:id": {
+   "replacesRows": true
+  },
+  "PUT /api/hr/trip-pay/missed": {
+   "replacesRows": true
+  },
+  "POST /api/hr/trip-pay/import": {
+   "replacesRows": true
+  },
+  "PUT /api/mail-center/scope-departments": {
+   "replacesRows": true
+  },
+  "PATCH /api/pos-admin/cashiers/:id": {
+   "replacesRows": true
+  },
+  "POST /api/pos-admin/cashiers": {
+   "replacesRows": true
+  },
+  "PATCH /api/sales/entries/:id": {
+   "replacesRows": true
+  },
+  "POST /api/sales/entries/change-requests/:reqId/approve": {
+   "replacesRows": true
+  },
+  "PUT /api/scm/acc-events/logistics/area-rate": {
+   "replacesRows": true
+  },
+  "PUT /api/scm/acc-events/logistics/spread": {
+   "replacesRows": true
+  },
+  "PUT /api/scm/acc-events/logistics/trip": {
+   "replacesRows": true
+  },
+  "PUT /api/scm/accounting/forecast": {
+   "replacesRows": true
+  },
+  "PUT /api/scm/accounting/reports/cash-flow-forecast/inputs": {
+   "replacesRows": true
+  },
+  "PUT /api/scm/accounting/reports/receipts-payments/opening-bills/place": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/ap-invoices/:id": {
+   "replacesRows": true
+  },
+  "PUT /api/scm/ap-invoices/plans": {
+   "replacesRows": true
+  },
+  "POST /api/scm/consignment-notes/:id/items": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/credit-notes/:id": {
+   "replacesRows": true
+  },
+  "PUT /api/scm/credit-notes/:id/allocations": {
+   "replacesRows": true
+  },
+  "POST /api/scm/delivery-jobs/:sourceType/:sourceId/:leg/complete": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/grns/:id/items/:itemId": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/grns/:id/items/:itemId/rack": {
+   "replacesRows": true
+  },
+  "PUT /api/scm/grns/:id/items/:itemId/racks": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/inventory/adjustments/:id": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/mfg-purchase-orders/:id/items/:itemId": {
+   "replacesRows": true
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/amendments": {
+   "replacesRows": true
+  },
+  "POST /api/scm/other-debtors/:id/bills": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/other-debtors/bills/:billId": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/payment-vouchers/:id": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/product-requests/:id": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/receipts/:id": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/stock-transfers/:id": {
+   "replacesRows": true
+  },
+  "PATCH /api/scm/threepl-do-charges/bill-lines/:id": {
+   "replacesRows": true
+  },
+  "POST /api/scm/threepl-do-charges/from-ap/:apInvoiceId/confirm": {
+   "replacesRows": true
   }
  }
 }

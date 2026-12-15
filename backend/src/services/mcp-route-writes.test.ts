@@ -178,7 +178,7 @@ describe("propose_change and confirm_action, per tier", () => {
     for (const [m, p] of [["POST", "/api/pos/exchange-web-session"], ["POST", "/api/pos/set-pin"], ["POST", "/api/pos/verify-pin"], ["PATCH", "/api/users/7"], ["PATCH", "/api/roles/3"], ["POST", "/api/roles"], ["PUT", "/api/branding"]]) {
       expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("never");
     }
-    for (const [m, p] of [["PATCH", "/api/scm/po-amendments/a1/approve"], ["POST", "/api/assr/bulk/assign"], ["POST", "/api/scm/mfg-products/batch-import"], ["POST", "/api/mail-center/mail-host/requests/r1/approve"], ["POST", "/api/pos-admin/backup/import"], ["POST", "/api/hr/penalties/5/approve"]]) {
+    for (const [m, p] of [["POST", "/api/assr/bulk/assign"], ["POST", "/api/scm/mfg-products/batch-import"], ["POST", "/api/mail-center/mail-host/requests/r1/approve"], ["POST", "/api/pos-admin/backup/import"], ["POST", "/api/hr/penalties/5/approve"]]) {
       expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("high");
     }
   });
