@@ -61,6 +61,7 @@ import { hrTripPay } from "./routes/hr-trip-pay";
 import { hrKpi } from "./routes/hr-kpi";
 import { hrShifts } from "./routes/hr-shifts";
 import { runNightlyTripSync } from "./routes/lib/hr-trip-sync";
+import { runHrisAttendancePush } from "./routes/lib/hr-hris-push";
 import { attendance } from "./routes/attendance";
 import { runAutoClockOut } from "./routes/lib/hr-labor-store";
 import { posDevice } from "./routes/pos-device";
@@ -731,6 +732,13 @@ export default {
             if (r.closed) console.log(`[cron hr-auto-clockout] closed=${r.closed}`);
           })
           .catch((e) => console.error("[cron hr-auto-clockout]", e))
+      );
+      ctx.waitUntil(
+        track("hr-hris-attendance", () => runHrisAttendancePush(env, new Date(event.scheduledTime), fetch))
+          .then((r) => {
+            if (r.state === "sent") console.log(`[cron hr-hris-attendance] ${JSON.stringify(r)}`);
+          })
+          .catch((e) => console.error("[cron hr-hris-attendance]", e))
       );
       ctx.waitUntil(
         track("vp-reconcile", () => reconcileVenturePortalOutbox(env, { includeFailed: false }))
