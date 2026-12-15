@@ -168,3 +168,46 @@ describe('supplier binding ac_item_code — PATCH', () => {
     expect(t.supplier_material_bindings[0].ac_item_code).toBeNull();
   });
 });
+
+describe('a bedframe price matrix keeps the binding unit price in step', () => {
+  const tablesWith = (binding: Row) => ({
+    suppliers: [{ id: 'sup-a', company_id: CO_A }],
+    mfg_products: [{ code: 'CROWN (S+S)', category: 'BEDFRAME', company_id: CO_A }],
+    supplier_material_bindings: [binding],
+  } as Record<string, Row[]>);
+  const BINDING = {
+    id: 'b-crown', supplier_id: 'sup-a', company_id: CO_A, material_kind: 'mfg_product',
+    item_code: 'CROWN (S+S)', supplier_sku: 'NB-NBG06(S+S)', unit_price_sen: 0, price_matrix: null,
+  };
+
+  test('editing the Price 2 cell sets the unit price the product page reads (NB-NBG06(S+S), 2026-12-15)', async () => {
+    const t = tablesWith({ ...BINDING });
+    const res = await patch(harness(t, CO_A).app, 'sup-a', 'b-crown', { priceMatrix: { P2: 66000 } });
+    expect(res.status).toBe(200);
+    expect(t.supplier_material_bindings[0].price_matrix).toEqual({ P2: 66000 });
+    expect(t.supplier_material_bindings[0].unit_price_sen).toBe(66000);
+  });
+
+  test('a Price 1 alone is a selling tier and leaves the unit price alone', async () => {
+    const t = tablesWith({ ...BINDING, unit_price_sen: 50000 });
+    await patch(harness(t, CO_A).app, 'sup-a', 'b-crown', { priceMatrix: { P1: 60000 } });
+    expect(t.supplier_material_bindings[0].unit_price_sen).toBe(50000);
+  });
+
+  test('an explicit unit price in the same save wins', async () => {
+    const t = tablesWith({ ...BINDING });
+    await patch(harness(t, CO_A).app, 'sup-a', 'b-crown', { priceMatrix: { P2: 66000 }, unitPriceSen: 65000 });
+    expect(t.supplier_material_bindings[0].unit_price_sen).toBe(65000);
+  });
+
+  test('a new binding with only a matrix takes its P2 as the unit price', async () => {
+    const t = tablesWith({ ...BINDING, id: 'other', item_code: 'OTHER' });
+    t.supplier_material_bindings = [];
+    const res = await post(harness(t, CO_A).app, 'sup-a', {
+      materialKind: 'mfg_product', itemCode: 'CROWN (S+S)', materialName: 'CROWN (S+S) BEDFRAME',
+      supplierSku: 'NB-NBG06(S+S)', priceMatrix: { P2: 66000 },
+    });
+    expect(res.status).toBe(201);
+    expect(t.supplier_material_bindings[0].unit_price_sen).toBe(66000);
+  });
+});
