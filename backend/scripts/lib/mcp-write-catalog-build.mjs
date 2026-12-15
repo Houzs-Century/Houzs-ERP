@@ -35,10 +35,11 @@ export function buildCatalog(backendRoot, locationsCsv) {
   const openImportFrom = (fromRel, spec) => {
     const base = path.posix.join(path.posix.dirname(fromRel), spec);
     const rel = [`${base}.ts`, `${base}/index.ts`, base].find((f) => fs.existsSync(path.join(repoRoot, f)) && fs.statSync(path.join(repoRoot, f)).isFile());
-    return rel ? parse(rel) : null;
+    return rel ? { ...parse(rel), open: (next) => openImportFrom(rel, next) } : null;
   };
   const seen = new Set();
   const rows = [];
+  const badNewLists = [];
   for (const r of loc) {
     if (!WRITE_METHODS.has(r.method)) continue;
     const key = `${r.method} ${r.path}`;
@@ -69,10 +70,14 @@ export function buildCatalog(backendRoot, locationsCsv) {
       reason: t.reason,
     };
     const entry = withoutBinaryKeys(applyOverride(base, overrides[key]));
-    rows.push({ ...entry, line, auth: g.auth, rawGates: g.gates });
+    if (entry.newLists?.length && entry.tier !== "never" && (!facts.inserts || facts.prunes)) {
+      badNewLists.push(`${key} (inserts ${facts.inserts}, prunes ${facts.prunes}${facts.pruneHit ? `: ${facts.pruneHit.trim()}` : ""})`);
+    }
+    rows.push({ ...entry, line, auth: g.auth, rawGates: g.gates, inserts: facts.inserts, prunes: facts.prunes });
   }
   rows.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.method < b.method ? -1 : a.method > b.method ? 1 : 0));
-  const routes = rows.map(({ line: _l, auth: _a, rawGates: _g, ...e }) => e);
+  const routes = rows.map(({ line: _l, auth: _a, rawGates: _g, inserts: _i, prunes: _p, ...e }) => e);
+  if (badNewLists.length) throw new Error(`newLists is only for a handler that inserts new rows and prunes none:\n${badNewLists.join("\n")}`);
   const unknownOverrides = Object.keys(overrides).filter((k) => !seen.has(k));
   if (unknownOverrides.length) throw new Error(`mcp-write-overrides.json names routes that do not exist:\n${unknownOverrides.join("\n")}`);
   return { catalog: { generatedBy: "backend/scripts/gen-mcp-write-catalog.mjs", routes }, rows };

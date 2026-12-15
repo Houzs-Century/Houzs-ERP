@@ -718,7 +718,7 @@ describe("review of #6516 at b04cc357e (2026-12-15)", () => {
     expect(droppedRows(routeOf("PATCH", "/api/scm/sofa-combo-presets/:id"), null, { slots: [] })).toMatch(/slots: the AI may send a list only/);
     expect(droppedRows(routeOf("PATCH", "/api/scm/quotes/:id"), { quote: { cart: [{ id: "A" }, { id: "B" }] } }, { lines: [{ id: "A" }], subtotal: 1, total: 1 })).toMatch(/lines: the AI may send a list only/);
     expect(droppedRows(routeOf("PATCH", "/api/mail-center/threads/:id"), null, { labels: [] })).toMatch(/labels: the AI may send a list only/);
-    expect(droppedRows(routeOf("POST", "/api/scm/mfg-sales-orders"), null, { items: [{ itemCode: "X" }] })).toBeNull();
+    expect(droppedRows(routeOf("POST", "/api/scm/mfg-purchase-orders"), null, { items: [{ itemCode: "X" }] })).toBeNull();
     expect(droppedRows(routeOf("POST", "/api/scm/mfg-sales-orders/:docNo/items"), null, { variants: [{ k: "v" }] })).toBeNull();
     expect(droppedRows(routeOf("POST", "/api/scm/mfg-sales-orders/:docNo/items"), null, { variants: [], other: [1] })).toMatch(/other: the AI may send a list only/);
   });
@@ -778,5 +778,49 @@ describe("review of #6516 at b04cc357e (2026-12-15)", () => {
     expect(DELETE_WORDS).toContain("retire");
     const doc = { salesOrder: { header: { customer_name: "Ali", updated_at: "t1" } } };
     expect(staleFingerprint(doc, { customerName: "Abu" })).toEqual({ customerName: JSON.stringify("Ali"), updated_at: JSON.stringify("t1") });
+  });
+});
+
+describe("re-review of #6516 at aa67ff3b6 (2026-12-15)", () => {
+  const PAY = ["dayRateDivisorMode", "hourRateDivisorMode", "shiftStartMin", "shiftEndMin", "lunchMin", "lateGraceMin", "lateBlockMin", "otBlockMin", "rateHoursPerDay", "sundayOtMultiplier", "holidayOtMultiplier", "absenceGraceWorkingDays", "brokenPunchCreditsFullDay", "epfEmployeePct", "epfEmployerPct", "socsoEmployeeSen", "socsoEmployerSen", "eisEmployeeSen", "eisEmployerSen"];
+
+  it("must-fix: a create route gets no list exemption; it sends a list only where it declares newLists", () => {
+    const fake: CatalogRoute = { ...routeOf("POST", "/api/scm/mfg-purchase-orders"), newLists: undefined };
+    expect(droppedRows(fake, null, { items: [{ itemCode: "X" }] })).toMatch(/items: the AI may send a list only/);
+    expect(droppedRows(routeOf("POST", "/api/scm/mfg-purchase-orders"), null, { items: [{ itemCode: "X" }] })).toBeNull();
+    for (const r of WRITE_CATALOG) for (const k of r.newLists ?? []) expect(r.body ?? [], `${r.method} ${r.path} ${k}`).toContain(k);
+  });
+
+  it("must-fix: routes that deactivate or delete what they were not sent are never", () => {
+    expect(tierOf("POST", "/api/pos-admin/items/keep-categories")).toBe("never");
+    expect(tierOf("POST", "/api/scm/special-addons/save")).toBe("never");
+    for (const p of ["/api/hr/trip-pay/import", "/api/hr/kpi/review/confirm", "/api/hr/kpi/review/unconfirm", "/api/scm/warehouse/stock-out"]) expect(tierOf("POST", p), p).toBe("never");
+    expect(tierOf("PATCH", "/api/assr/portal/profiles/:id/activate")).toBe("high");
+  });
+
+  it("should-fix: pay rules refuse null or empty values; tbc-update is never", () => {
+    const pay = routeOf("POST", "/api/hr/pay-rules");
+    expect(bodyRefusal(pay, { effectiveFrom: "2027-01-01", rules: Object.fromEntries(PAY.map((k) => [k, null])) })).toMatch(/every field with a value/);
+    expect(bodyRefusal(pay, { effectiveFrom: "2027-01-01", rules: { ...Object.fromEntries(PAY.map((k) => [k, 1])), lunchMin: " " } })).toMatch(/missing lunchMin/);
+    expect(tierOf("POST", "/api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-update")).toBe("never");
+  });
+
+  it("nit: active 0 or a false string is high; a ;base64, value or link / href key is refused", () => {
+    const presets = routeOf("PATCH", "/api/scm/sofa-combo-presets/:id");
+    for (const v of [0, "false", "0", " No "]) expect(tierFor(presets, { active: v }).tier, String(v)).toBe("high");
+    expect(tierFor(presets, { active: 1 }).tier).toBe("normal");
+    const so = routeOf("POST", "/api/scm/mfg-purchase-orders");
+    expect(bodyRefusal(so, { items: [{ photoData: "image/png;base64,AAAA" }] })).toMatch(/photoData cannot be sent/);
+    for (const k of ["link", "href", "supplierLink", "doc_href"]) expect(bodyRefusal(so, { items: [{ [k]: "x" }] }), k).toMatch(/URL, webhook or callback/);
+    expect((routeOf("PATCH", "/api/scm/delivery-orders-mfg/:id/status").sends ?? []).some((x) => x.channel === "whatsapp")).toBe(false);
+  });
+});
+
+describe("coverage routes after the re-review of #6516 at aa67ff3b6 (2026-12-15)", () => {
+  it("coverage creates send lists only where they declare them; a proxied meeting create cannot", () => {
+    expect(droppedRows(routeOf("POST", "/api/scm/po-amendments"), null, { poId: "po1", reason: "x", lines: [{ changeType: "ADD" }] })).toBeNull();
+    expect(droppedRows(routeOf("POST", "/api/scm/grns"), null, { items: [{ qty: 1 }] })).toBeNull();
+    expect(droppedRows(routeOf("POST", "/api/meetings/meetings"), null, { title: "x", attendees: [1] })).toMatch(/attendees: the AI may send a list only/);
+    expect(droppedRows(routeOf("PUT", "/api/users/:id/brands"), { brands: ["A"] }, { brands: [] })).toBeNull();
   });
 });

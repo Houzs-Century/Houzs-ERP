@@ -41,8 +41,6 @@
   "PUT /api/hr/employees/:id/shift-group": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed; no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
   "POST /api/hr/kpi/metrics": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "PATCH /api/hr/kpi/metrics/:id": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed; no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
-  "POST /api/hr/kpi/review/confirm": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
-  "POST /api/hr/kpi/review/unconfirm": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "POST /api/hr/kpi/tiers": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "PATCH /api/hr/kpi/tiers/:id": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed; no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
   "POST /api/hr/penalties": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",

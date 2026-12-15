@@ -278,12 +278,38 @@ export function topLevelDecls(sf) {
   return { values, fns, imports };
 }
 
+/** The source a handler runs, two calls deep (same-file and imported functions), to tell whether it inserts or prunes rows. */
+export function writeReach(handler, sf, decls, openImport) {
+  const seen = new Set();
+  const parts = [];
+  const walk = (node, nsf, ndecls, nopen, depth) => {
+    if (seen.has(node)) return;
+    seen.add(node);
+    parts.push(nodeText(node, nsf));
+    if (depth >= 2) return;
+    ts.forEachChild(node, function visit(n) {
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
+        const name = n.expression.text;
+        const local = ndecls.fns.get(name) ?? ndecls.values.get(name);
+        if (local && (ts.isFunctionDeclaration(local) || ts.isArrowFunction(local) || ts.isFunctionExpression(local))) walk(local, nsf, ndecls, nopen, depth + 1);
+        const imp = ndecls.imports.get(name);
+        const other = imp && nopen ? nopen(imp.from) : null;
+        const fn = other ? other.decls.fns.get(imp.name) ?? other.decls.values.get(imp.name) : null;
+        if (fn && (ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) walk(fn, other.sf, other.decls, other.open ?? nopen, depth + 1);
+      }
+      ts.forEachChild(n, visit);
+    });
+  };
+  walk(handler, sf, decls, openImport, 0);
+  return parts.join("\n");
+}
+
 /**
  * What a handler does with the request: the JSON body keys it reads (null = cannot be listed statically,
  * e.g. a dynamic `body[k]` or the whole body handed on), whether it takes a binary body, and its audit.
  */
 export function handlerFacts(handler, sf, decls, openImport, nested = false) {
-  const facts = { bodyKeys: [], binary: false, audit: "none" };
+  const facts = { bodyKeys: [], binary: false, audit: "none", inserts: false, prunes: false };
   if (!handler) return { ...facts, bodyKeys: null };
   const own = nodeText(handler, sf);
   const helperNodes = [];
@@ -296,6 +322,10 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
   });
   const all = [own, ...helperNodes.map((f) => nodeText(f, sf))].join("\n");
   if (/c\.req\s*\.\s*(formData|parseBody|arrayBuffer|blob)\b|c\.req\.raw\.body|\breadForm\s*\(/.test(own)) facts.binary = true;
+  const reach = writeReach(handler, sf, decls, openImport);
+  facts.inserts = INSERTS_ROWS.test(reach);
+  facts.prunes = PRUNES_ROWS.test(reach);
+  facts.pruneHit = facts.prunes ? (reach.match(new RegExp(`.{0,80}(${PRUNES_ROWS.source}).{0,60}`)) ?? [""])[0] : "";
 
   const auditCall = /\b(recordEntityAudit|recordSoAudit|audit|writeAudit|consignmentAudit|recordChartAudit|recordAllocationAudit|recordKnockOffAudit|recordModelMergeAudit|auditRowWrite|soAudit|emitMirrorAudit|withDoStatusAudit)\s*\(/;
   if (auditCall.test(all)) facts.audit = /fieldChanges|field_changes|\bbefore\b[\s\S]{0,400}\bafter\b|\bdiffFields\b|\bchanges\s*:/.test(all) ? "before+after" : "after";
@@ -304,7 +334,7 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
     const inner = helperNodes.find((f) => JSON_READ.test(nodeText(f, sf)));
     if (!inner || nested) return facts;
     const sub = handlerFacts(inner, sf, decls, openImport, true);
-    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary };
+    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary, inserts: facts.inserts || sub.inserts, prunes: facts.prunes || sub.prunes };
   }
   const bodyNames = new Set();
   const keys = new Set();
@@ -438,6 +468,11 @@ export function parseCsv(text) {
   }
   return rows.filter((r) => r.length > 1 || r[0]);
 }
+
+/** A handler that adds rows (review 2026-12-15: only such a route may declare newLists). */
+export const INSERTS_ROWS = /\.insert\s*\(|\bINSERT\s+INTO\b|\.rpc\(\s*['"`]\w*(insert|create|add)\w*['"`]/i;
+/** A handler that switches off or prunes rows it was not sent (review 2026-12-15: never with newLists). */
+export const PRUNES_ROWS = /\bdeactivate\w*\s*\(|is_active\s*[:=]\s*(false|0)|\bactive\s*:\s*false|\.(update|delete)\([^;]{0,400}(\.not\(\s*['"`]\w+['"`]\s*,\s*['"`]in['"`]|notInArray\s*\()|\b(UPDATE|DELETE)\b[^;]{0,400}\bNOT IN\b/;
 
 /** A file, signature or data URI carried in the body (review 2026-12-15): never catalogued, so never sent by the AI. Kept in step with BINARY_KEY in mcp-route-writes.ts. */
 export const BINARY_KEY = /(base64|b64)$|^signature/i;
