@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASE_STEP_MS, fmtStopped, metresBetween, playPlan } from "./dayPlaybackModel";
+import { BASE_STEP_MS, MAX_STEP_MS, MIN_STEP_MS, fmtStopped, metresBetween, playPlan, stepMs } from "./dayPlaybackModel";
 
 const f = (lat: number, hhmm: string) => ({ lat, lng: 101, recorded_at: `2026-12-11T${hhmm}:00+08:00` });
 
@@ -31,5 +31,19 @@ describe("playPlan", () => {
     expect(fmtStopped(135)).toBe("2 h 15 min");
     expect(Math.round(metresBetween({ lat: 3, lng: 101 }, { lat: 3.001, lng: 101 }))).toBe(111);
     expect(BASE_STEP_MS).toBeGreaterThan(400);
+  });
+});
+
+describe("stepMs", () => {
+  const at = (min: number) => ({ lat: 3, lng: 101, recorded_at: new Date(Date.UTC(2026, 11, 15, 1, min)).toISOString() });
+
+  it("lasts in proportion to the real time between two steps, within its limits", () => {
+    const fixes = [at(0), at(3), at(9), at(9.2), at(59)];
+    const steps = [0, 1, 2, 3, 4];
+    expect(stepMs(fixes, steps, 1)).toBe(BASE_STEP_MS);
+    expect(stepMs(fixes, steps, 2)).toBe(BASE_STEP_MS * 2);
+    expect(stepMs(fixes, steps, 3)).toBe(MIN_STEP_MS);
+    expect(stepMs(fixes, steps, 4)).toBe(MAX_STEP_MS);
+    expect(stepMs(fixes, steps, 0)).toBe(BASE_STEP_MS);
   });
 });

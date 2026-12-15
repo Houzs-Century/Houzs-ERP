@@ -65,6 +65,18 @@ export function lorryTagText(label: string, recordedAt: string, state: LorryIcon
 /** Drawn size of lorryBoxSvg on the map, in px. */
 export const LORRY_BOX_PX = { w: 80, h: 56 } as const;
 
+/** What a lorry is doing, for the Last Mile icon: driving, standing with the engine on, or engine off. */
+export type LorryMotion = 'moving' | 'idle' | 'off';
+
+/** Slower than this with the engine on counts as standing, in km/h. */
+export const LORRY_IDLE_KMH = 3;
+
+/** Engine off when the tracker says so; standing when it reports a speed under LORRY_IDLE_KMH; else driving. PURE. */
+export function lorryMotionOf(v: { ignition?: boolean | null; speedKmh?: number | null }): LorryMotion {
+  if (v.ignition === false) return 'off';
+  return v.speedKmh != null && v.speedKmh < LORRY_IDLE_KMH ? 'idle' : 'moving';
+}
+
 /** Which of the four drawn angles shows a lorry driving on this heading (north is up); south-east when unknown. */
 export type LorryBoxView = 'ne' | 'se' | 'sw' | 'nw';
 export function lorryBoxView(heading: number | null): LorryBoxView {
@@ -89,20 +101,30 @@ export function lorryBoxViewSticky(heading: number | null, shown: LorryBoxView |
 /**
  * The lorry on the Last Mile fleet map (owner 2026-12-15: 3D, dark metal, not cartoon; "选 B 四个角度"): a cab-over box lorry,
  * graphite cab and the box in the lorry's colour, drawn from the front quarter when it drives south and from the rear quarter
- * when it drives north, mirrored for west. A badge with an arrow gives the exact heading; no glow, lights or badge when off.
+ * when it drives north, mirrored for west. A badge with an arrow gives the exact heading; standing with the engine on it shows a pause badge and no glow;
+ * no glow, lights or badge when off. A red mark in the other corner says a stop of its run is late.
  */
-export function lorryBoxSvg(color: string, heading: number | null, state: LorryIconState, view: LorryBoxView): string {
+export function lorryBoxSvg(color: string, heading: number | null, state: LorryMotion, view: LorryBoxView, late: boolean): string {
   const off = state === 'off';
+  const idle = state === 'idle';
   const line = off ? LORRY_OFF_COLOR : color;
   const rear = view === 'ne' || view === 'nw';
   const mirror = view === 'sw' || view === 'nw';
   const lamp = off ? '#59626c' : '#fff6d6';
   const tail = off ? '#6b3f3c' : '#ff5a4d';
-  const glow = off ? '' : `<ellipse cx="58" cy="69" rx="54" ry="10" fill="url(#ug)"/>`;
+  const glow = off || idle ? '' : `<ellipse cx="58" cy="69" rx="54" ry="10" fill="url(#ug)"/>`;
   const beams = off ? '' : '<circle cx="99.4" cy="50.6" r="3.4" fill="#fff6d6" fill-opacity=".28"/><circle cx="107" cy="48.6" r="3.2" fill="#fff6d6" fill-opacity=".28"/>';
-  const badge = off || heading == null
+  const badgeX = mirror ? 14 : 106;
+  const alert = late
+    ? `<g transform="translate(${mirror ? 106 : 14} 13)"><circle r="7.6" fill="#dc2626" stroke="#fff" stroke-width="1.6"/><path d="M 0 -4.2 V 0.8 M 0 3.7 V 3.9" stroke="#fff" stroke-width="2.1" stroke-linecap="round" fill="none"/></g>`
+    : '';
+  const badge = off
     ? ''
-    : `<g transform="translate(${mirror ? 14 : 106} 13)"><circle r="8.4" fill="#10161b" stroke="${line}" stroke-width="2"/><path d="M 0 -5 L 3.9 3.6 L 0 1.6 L -3.9 3.6 Z" fill="${line}" transform="rotate(${Math.round(heading)})"/></g>`;
+    : idle
+    ? `<g transform="translate(${badgeX} 13)"><circle r="8.4" fill="#10161b" stroke="#f59e0b" stroke-width="2"/><path d="M -2.4 -3.6 V 3.6 M 2.4 -3.6 V 3.6" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" fill="none"/></g>`
+    : heading == null
+    ? ''
+    : `<g transform="translate(${badgeX} 13)"><circle r="8.4" fill="#10161b" stroke="${line}" stroke-width="2"/><path d="M 0 -5 L 3.9 3.6 L 0 1.6 L -3.9 3.6 Z" fill="${line}" transform="rotate(${Math.round(heading)})"/></g>`;
   const wheel = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="8.4" fill="#090b0d"/><circle cx="${x}" cy="${y}" r="4.6" fill="url(#rm)"/><circle cx="${x}" cy="${y}" r="1.6" fill="#3d454e"/>`;
   const front = `<polygon points="10,57.5 74,56 96.5,57.5 109.5,54 109.7,57.4 97,61.4 74,60.6 10,62.2" fill="#0c0e11"/>
 <polygon points="8,24 74,18 84,14.5 20,19.6" fill="${line}"/><polygon points="8,24 74,18 84,14.5 20,19.6" fill="#fff" fill-opacity=".42"/>
@@ -166,10 +188,10 @@ ${glow}<ellipse cx="58" cy="68" rx="48" ry="6" fill="url(#sh)"/>
 <g opacity="${off ? '.82' : '1'}"${mirror ? ' transform="translate(116 0) scale(-1 1)"' : ''}>
 ${rear ? back : front}
 </g>
-${badge}</svg>`;
+${badge}${alert}</svg>`;
 }
 
 /** lorryBoxSvg as a marker icon URL. */
-export function lorryBoxUrl(color: string, heading: number | null, state: LorryIconState, view: LorryBoxView): string {
-  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(lorryBoxSvg(color, heading, state, view))}`;
+export function lorryBoxUrl(color: string, heading: number | null, state: LorryMotion, view: LorryBoxView, late: boolean): string {
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(lorryBoxSvg(color, heading, state, view, late))}`;
 }

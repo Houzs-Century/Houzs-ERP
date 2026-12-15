@@ -69,7 +69,7 @@ export function parkedStacks(
 }
 
 /** How a lorry glides between two positions on the fleet map (owner 2026-12-15: follow the route, natural motion). */
-export const LORRY_GLIDE = { minMs: 200, maxMs: 1500, firstMs: 600, minMoveM: 1, maxJumpM: 8000, snapM: 250, maxDetour: 4, viewSlackDeg: 20 } as const;
+export const LORRY_GLIDE = { minMs: 150, maxMs: 2400, firstMs: 600, minMoveM: 1, maxJumpM: 8000, snapM: 250, maxDetour: 4, viewSlackDeg: 20 } as const;
 
 /** Metres between two points, flat-earth; good for the short hops of a glide. PURE. */
 export function glideMetres(a: MapLatLng, b: MapLatLng): number {

@@ -12,7 +12,7 @@
 // gate (applied on the route) and the real Google-Maps panel.
 // ----------------------------------------------------------------------------
 import { decodePolyline, fmtDrive, fmtKm, legLabelsByRef, useRoadDay } from '../../vendor/scm/lib/lorry-routes-queries';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Printer, Truck, Map as MapIcon, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -108,6 +108,7 @@ export function FleetDay() {
   const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRun; suggestion: PlateSuggestion } | null>(null);
   const [replanRun, setReplanRun] = useState<LorryRun | null>(null);
   const [mapOpen, setMapOpen] = useMapPanelOpen('last-mile');
+  const mapBoxRef = useRef<HTMLDivElement | null>(null);
   const [hideDone, setHideDone] = useLocalStorage<boolean>('fleet-day.hide-done.v1', false, undefined, (v) => v === true);
   const [mapZone, setMapZone] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
 
@@ -461,7 +462,7 @@ export function FleetDay() {
         );
 
   const mapBlock = mapOpen && (
-        <div className="min-w-0">
+        <div className="min-w-0 scroll-mt-4" ref={mapBoxRef}>
         <DeliveryMapPanel
           className=""
           title="Day map"
@@ -492,6 +493,7 @@ export function FleetDay() {
           vehicles={vehicles}
           onVehicleClick={(v) => { if (v.lorryId) navigate(`/fleet-health/${v.lorryId}`); }}
           actualPathByRoute={actualPathByRoute}
+          followVehicleKey={playback.playing ? replayLorryId : null}
           deliveredAtByRef={deliveredAtByRef}
           arrivalByRef={arrivalByRef}
           belowMap={replayLorryId && replayFixes.length > 0 ? (
@@ -605,7 +607,7 @@ export function FleetDay() {
           </div>
 
           <BoardPanel title="Needs attention" count={attention.length} tone="err" right={null}>
-            <AttentionList rows={attention} onOpen={(d) => setSelected(d)} />
+            <AttentionList rows={attention} onOpen={(d) => { setSelected(d); mapBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
           </BoardPanel>
 
           <PackingListsSection
