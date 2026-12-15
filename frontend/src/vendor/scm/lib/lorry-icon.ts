@@ -65,33 +65,37 @@ export function lorryTagText(label: string, recordedAt: string, state: LorryIcon
 /** Drawn size of lorryBoxSvg on the map, in px. */
 export const LORRY_BOX_PX = { w: 80, h: 56 } as const;
 
+/** Which of the four drawn angles shows a lorry driving on this heading (north is up); south-east when unknown. */
+export type LorryBoxView = 'ne' | 'se' | 'sw' | 'nw';
+export function lorryBoxView(heading: number | null): LorryBoxView {
+  if (heading == null) return 'se';
+  const h = ((heading % 360) + 360) % 360;
+  if (h < 90) return 'ne';
+  if (h < 180) return 'se';
+  if (h < 270) return 'sw';
+  return 'nw';
+}
+
 /**
- * The lorry on the Last Mile fleet map (owner 2026-12-15: 3D, dark metal, not cartoon): a cab-over box lorry seen from the front quarter:
- * graphite cab, the box in the lorry's colour with metal shading (owner: lorries must look clearly different), and an underglow.
- * It never turns, so a small badge with an arrow shows the heading; no glow, lights or badge when the engine is off.
+ * The lorry on the Last Mile fleet map (owner 2026-12-15: 3D, dark metal, not cartoon; "选 B 四个角度"): a cab-over box lorry,
+ * graphite cab and the box in the lorry's colour, drawn from the front quarter when it drives south and from the rear quarter
+ * when it drives north, mirrored for west. A badge with an arrow gives the exact heading; no glow, lights or badge when off.
  */
 export function lorryBoxSvg(color: string, heading: number | null, state: LorryIconState): string {
   const off = state === 'off';
   const line = off ? LORRY_OFF_COLOR : color;
+  const view = lorryBoxView(heading);
+  const rear = view === 'ne' || view === 'nw';
+  const mirror = view === 'sw' || view === 'nw';
   const lamp = off ? '#59626c' : '#fff6d6';
+  const tail = off ? '#6b3f3c' : '#ff5a4d';
   const glow = off ? '' : `<ellipse cx="58" cy="69" rx="54" ry="10" fill="url(#ug)"/>`;
   const beams = off ? '' : '<circle cx="99.4" cy="50.6" r="3.4" fill="#fff6d6" fill-opacity=".28"/><circle cx="107" cy="48.6" r="3.2" fill="#fff6d6" fill-opacity=".28"/>';
   const badge = off || heading == null
     ? ''
-    : `<g transform="translate(106 13)"><circle r="8.4" fill="#10161b" stroke="${line}" stroke-width="2"/><path d="M 0 -5 L 3.9 3.6 L 0 1.6 L -3.9 3.6 Z" fill="${line}" transform="rotate(${Math.round(heading)})"/></g>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" width="120" height="84">
-<defs>
-<radialGradient id="ug" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="${line}" stop-opacity=".55"/><stop offset="1" stop-color="${line}" stop-opacity="0"/></radialGradient>
-<radialGradient id="sh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
-<linearGradient id="sd" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></linearGradient>
-<linearGradient id="cs" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#56606b"/><stop offset="1" stop-color="#1e2329"/></linearGradient>
-<linearGradient id="cf" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#434c56"/><stop offset="1" stop-color="#14181c"/></linearGradient>
-<linearGradient id="gl" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#9cc3df"/><stop offset=".55" stop-color="#35526a"/><stop offset="1" stop-color="#101922"/></linearGradient>
-<linearGradient id="rm" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f3f5f7"/><stop offset="1" stop-color="#6f7984"/></linearGradient>
-</defs>
-${glow}<ellipse cx="58" cy="68" rx="48" ry="6" fill="url(#sh)"/>
-<g opacity="${off ? '.82' : '1'}">
-<polygon points="10,57.5 74,56 96.5,57.5 109.5,54 109.7,57.4 97,61.4 74,60.6 10,62.2" fill="#0c0e11"/>
+    : `<g transform="translate(${mirror ? 14 : 106} 13)"><circle r="8.4" fill="#10161b" stroke="${line}" stroke-width="2"/><path d="M 0 -5 L 3.9 3.6 L 0 1.6 L -3.9 3.6 Z" fill="${line}" transform="rotate(${Math.round(heading)})"/></g>`;
+  const wheel = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="8.4" fill="#090b0d"/><circle cx="${x}" cy="${y}" r="4.6" fill="url(#rm)"/><circle cx="${x}" cy="${y}" r="1.6" fill="#3d454e"/>`;
+  const front = `<polygon points="10,57.5 74,56 96.5,57.5 109.5,54 109.7,57.4 97,61.4 74,60.6 10,62.2" fill="#0c0e11"/>
 <polygon points="8,24 74,18 84,14.5 20,19.6" fill="${line}"/><polygon points="8,24 74,18 84,14.5 20,19.6" fill="#fff" fill-opacity=".42"/>
 <polygon points="8,24 74,18 74,56 8,58" fill="${line}"/><polygon points="8,24 74,18 74,56 8,58" fill="url(#sd)"/>
 <polygon points="74,18 84,14.5 84,50 74,56" fill="${line}"/><polygon points="74,18 84,14.5 84,50 74,56" fill="#000" fill-opacity=".5"/>
@@ -114,11 +118,44 @@ ${glow}<ellipse cx="58" cy="68" rx="48" ry="6" fill="url(#sh)"/>
 ${beams}<ellipse cx="99.4" cy="50.6" rx="1.7" ry="1.2" fill="${lamp}"/><ellipse cx="107" cy="48.6" rx="1.6" ry="1.2" fill="${lamp}"/>
 <rect x="93.6" y="35" width="2" height="4.8" rx=".9" fill="#0c0e11"/>
 <path d="M 75 31.6 L 89 30.5 L 101 28.5 L 108 38" stroke="#c3ccd6" stroke-opacity=".7" stroke-width=".8" fill="none"/>
-<g fill="none" stroke="#aeb8c3" stroke-opacity=".45" stroke-width=".7" stroke-linejoin="round">
-<polygon points="8,24 20,19.6 84,14.5 84,29.4 101,28.5 108,38 109.5,54 96.5,57.5 75,59 74,56 8,58"/>
-</g>
-<circle cx="26" cy="61" r="8.4" fill="#090b0d"/><circle cx="26" cy="61" r="4.6" fill="url(#rm)"/><circle cx="26" cy="61" r="1.6" fill="#3d454e"/>
-<circle cx="86" cy="61.6" r="8.4" fill="#090b0d"/><circle cx="86" cy="61.6" r="4.6" fill="url(#rm)"/><circle cx="86" cy="61.6" r="1.6" fill="#3d454e"/>
+<polygon points="8,24 20,19.6 84,14.5 84,29.4 101,28.5 108,38 109.5,54 96.5,57.5 75,59 74,56 8,58" fill="none" stroke="#aeb8c3" stroke-opacity=".45" stroke-width=".7" stroke-linejoin="round"/>
+${wheel(26, 61)}${wheel(86, 61.6)}`;
+  const back = `<polygon points="20,57.5 84,56 106.5,57.5 106.7,61 84,60.6 20,62.2" fill="#0c0e11"/>
+<polygon points="18,58 8,54.5 8,57.4 18,61.6" fill="#07090b"/>
+<polygon points="85,31.6 99,30.5 91,27.6 77,28.7" fill="#7a8591"/>
+<polygon points="85,31.6 99,30.5 105.5,40 106.5,57.5 85,59" fill="url(#cs)"/>
+<polygon points="87.4,34 97.8,33.2 102.8,40.6 87.4,41.8" fill="url(#gl)"/>
+<path d="M 87.4 44 L 104.6 42.6 V 56" stroke="#000" stroke-opacity=".4" stroke-width=".7" fill="none"/>
+<path d="M 85 48.4 L 106.2 46.6" stroke="${line}" stroke-width="1.6" fill="none"/>
+<rect x="103.8" y="35" width="2" height="4.8" rx=".9" fill="#0c0e11"/>
+<path d="M 85 31.6 L 99 30.5 L 105.5 40" stroke="#c3ccd6" stroke-opacity=".7" stroke-width=".8" fill="none"/>
+<polygon points="18,24 84,18 74,14.5 8,20.5" fill="${line}"/><polygon points="18,24 84,18 74,14.5 8,20.5" fill="#fff" fill-opacity=".42"/>
+<polygon points="18,24 84,18 84,56 18,58" fill="${line}"/><polygon points="18,24 84,18 84,56 18,58" fill="url(#sd)"/>
+<polygon points="18,24 8,20.5 8,54.5 18,58" fill="${line}"/><polygon points="18,24 8,20.5 8,54.5 18,58" fill="#000" fill-opacity=".5"/>
+<path d="M 40 22 V 57.3 M 62 20 V 56.6" stroke="#000" stroke-opacity=".35" stroke-width=".7" fill="none"/>
+<path d="M 40.8 22 V 57.3 M 62.8 20 V 56.6" stroke="#fff" stroke-opacity=".1" stroke-width=".5" fill="none"/>
+<polygon points="18,45.3 84,42.6 84,44.1 18,47" fill="#fff" fill-opacity=".55"/>
+<polygon points="16.6,25.8 9.4,23.2 9.4,52.6 16.6,55.2" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width=".6"/>
+<path d="M 13 24.5 V 53.9" stroke="#000" stroke-opacity=".5" stroke-width=".7" fill="none"/>
+<path d="M 11.4 30 V 49 M 14.6 31.2 V 50.2" stroke="#c3ccd6" stroke-opacity=".6" stroke-width=".6" fill="none"/>
+<ellipse cx="9.8" cy="53.4" rx="1.1" ry="1.5" fill="${tail}"/><ellipse cx="16.3" cy="55.7" rx="1.1" ry="1.5" fill="${tail}"/>
+<path d="M 8 20.5 L 18 24 L 84 18" stroke="#c3ccd6" stroke-opacity=".8" stroke-width=".9" fill="none"/>
+<path d="M 18 24 V 58" stroke="#8792a0" stroke-opacity=".45" stroke-width=".6" fill="none"/>
+<polygon points="8,20.5 74,14.5 84,18 84,31.6 99,30.5 105.5,40 106.5,57.5 85,59 84,56 18,58 8,54.5" fill="none" stroke="#aeb8c3" stroke-opacity=".45" stroke-width=".7" stroke-linejoin="round"/>
+${wheel(36, 61)}${wheel(96, 61.6)}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" width="120" height="84">
+<defs>
+<radialGradient id="ug" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="${line}" stop-opacity=".55"/><stop offset="1" stop-color="${line}" stop-opacity="0"/></radialGradient>
+<radialGradient id="sh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+<linearGradient id="sd" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></linearGradient>
+<linearGradient id="cs" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#56606b"/><stop offset="1" stop-color="#1e2329"/></linearGradient>
+<linearGradient id="cf" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#434c56"/><stop offset="1" stop-color="#14181c"/></linearGradient>
+<linearGradient id="gl" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#9cc3df"/><stop offset=".55" stop-color="#35526a"/><stop offset="1" stop-color="#101922"/></linearGradient>
+<linearGradient id="rm" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f3f5f7"/><stop offset="1" stop-color="#6f7984"/></linearGradient>
+</defs>
+${glow}<ellipse cx="58" cy="68" rx="48" ry="6" fill="url(#sh)"/>
+<g opacity="${off ? '.82' : '1'}"${mirror ? ' transform="translate(116 0) scale(-1 1)"' : ''}>
+${rear ? back : front}
 </g>
 ${badge}</svg>`;
 }
