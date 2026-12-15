@@ -7,23 +7,29 @@ import { useSoDoDraftAction } from "./MobileSoDoDraftButton";
 
 type MoreRow = { key: string; label: string; hint: string; icon: ReactNode; tabIcon: ReactNode; danger: boolean; disabled: boolean; run: () => void };
 
+function sheetMotionOn(): boolean {
+  return typeof window.matchMedia === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function MoreSheet({ docNo, rows, note, onClose }: { docNo: string; rows: readonly MoreRow[]; note: string | null; onClose: () => void }) {
+  const [closing, setClosing] = useState(false);
+  const close = () => { if (sheetMotionOn()) setClosing(true); else onClose(); };
   return (
-    <div className="sheet-bd" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-label="More actions" onClick={(e) => e.stopPropagation()}>
+    <div className={closing ? "sheet-bd sheet-slide closing" : "sheet-bd sheet-slide"} onClick={close}>
+      <div className="sheet" role="dialog" aria-label="More actions" onClick={(e) => e.stopPropagation()} onAnimationEnd={(e) => { if (closing && e.target === e.currentTarget) onClose(); }}>
         <div className="grab" />
         <div className="sheet-head" style={{ alignItems: "center" }}>
           <div>
             <div style={{ fontSize: 16, lineHeight: "22px", fontWeight: 800, color: "var(--ink)" }}>More actions</div>
             <div style={{ fontSize: 12, lineHeight: "16px", color: "var(--mut)" }}>{docNo}</div>
           </div>
-          <button type="button" className="sheet-x" onClick={onClose} aria-label="Close">
+          <button type="button" className="sheet-x" onClick={close} aria-label="Close">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </div>
         <div style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 14px)" }}>
           {rows.map((r, i) => (
-            <button key={r.key} type="button" disabled={r.disabled} onClick={() => { onClose(); r.run(); }}
+            <button key={r.key} type="button" disabled={r.disabled} onClick={() => { close(); r.run(); }}
               style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 54, padding: "7px 16px", background: "#fff", border: 0, borderTop: r.danger ? "6px solid #f2f4f0" : i ? "1px solid #eef0ec" : 0, textAlign: "left", fontFamily: "inherit", cursor: "pointer", opacity: r.disabled ? 0.4 : 1 }}>
               <span aria-hidden style={{ flex: "none", width: 36, height: 36, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", background: r.danger ? "var(--red-bg)" : "var(--brand-bg)", color: r.danger ? "var(--red)" : "var(--brand)" }}>{r.icon}</span>
               <span style={{ flex: 1, minWidth: 0 }}>

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -160,6 +160,30 @@ describe("tablet tab tap areas", () => {
     if (slot) await userEvent.click(slot);
     expect(h.onDiscard).not.toHaveBeenCalled();
     expect(h.onEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe("More sheet motion", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("slides out before it leaves when motion is allowed, and runs the tapped action at once", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const h = setupDraft();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: /Add line/ }));
+    expect(h.onAddLine).toHaveBeenCalledTimes(1);
+    const sheet = screen.getByRole("dialog", { name: "More actions" });
+    expect(sheet.parentElement?.className).toContain("closing");
+    fireEvent.animationEnd(sheet);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("leaves at once for someone who asked for reduced motion", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    setupDraft();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

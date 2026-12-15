@@ -168,6 +168,15 @@
 /* ---- menu sheet ---- */
 .hz-m .sheet-bd { position: fixed; inset: 0; z-index: 40; background: rgba(17,20,15,.4); backdrop-filter: blur(2px); display: flex; align-items: flex-end; }
 .hz-m .sheet { width: 100%; max-height: 88%; background: #fff; border-radius: 20px 20px 0 0; box-shadow: 0 -12px 40px -10px rgba(17,24,16,.35); display: flex; flex-direction: column; overflow: hidden; }
+@keyframes hzSheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes hzSheetDown { from { transform: translateY(0); } to { transform: translateY(100%); } }
+@keyframes hzSheetBdIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes hzSheetBdOut { from { opacity: 1; } to { opacity: 0; } }
+.hz-m .sheet-slide { animation: hzSheetBdIn .16s ease-out; }
+.hz-m .sheet-slide .sheet { animation: hzSheetUp .16s cubic-bezier(.2,.8,.2,1); }
+.hz-m .sheet-slide.closing { animation: hzSheetBdOut .12s ease-in forwards; pointer-events: none; }
+.hz-m .sheet-slide.closing .sheet { animation: hzSheetDown .12s ease-in forwards; }
+@media (prefers-reduced-motion: reduce) { .hz-m .sheet-slide, .hz-m .sheet-slide .sheet { animation: none; } }
 .hz-m .sheet .grab { width: 40px; height: 4px; border-radius: 3px; background: #c2c6bd; margin: 8px auto; flex: none; }
 .hz-m .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 2px 16px 10px; flex: none; }
 .hz-m .sheet-x { width: 32px; height: 32px; border-radius: 9px; border: 1px solid #d6d9d2; display: flex; align-items: center; justify-content: center; color: #767b6e; cursor: pointer; background: #fff; }
