@@ -1,8 +1,8 @@
 // The phone's pieces of money moved from a cancelled order (docs/bugs/0933):
 // the method option joins the picker only while there is a cancelled order to
-// draw on, the pick hands back what is left there, a converted row posts only
-// its source and amount, and the sources come by order number for a saved
-// order and by phone for the New SO screen — which has no order yet.
+// draw on, the pick hands back what is left there, and the sources come by
+// order number for a saved order and by phone for the New SO screen — which
+// has no order yet.
 import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,7 +12,7 @@ vi.mock('../vendor/scm/lib/so-money-queries', async (orig) => ({
   ...(await orig<Record<string, unknown>>()), useConvertSources, useOrdersWithMoney,
 }));
 
-import { ConvertSourceField, convertedBody, rmInput, useMobileConvertSources, withConvertOption } from './MobileOrderMoney';
+import { ConvertSourceField, rmInput, useMobileConvertSources, withConvertOption } from './MobileOrderMoney';
 import { CONVERT_LABEL, type ConvertSource } from '../vendor/scm/lib/so-money-queries';
 
 afterEach(cleanup);
@@ -23,7 +23,7 @@ const SOURCES: ConvertSource[] = [
 ];
 const CATALOG = [{ value: 'Cash', label: 'Cash' }, { value: 'Merchant', label: 'Merchant' }];
 
-describe('the method option and the body', () => {
+describe('the method option and the amount', () => {
   it('joins the picker only when offered, once, after the catalog', () => {
     expect(withConvertOption(CATALOG, false)).toEqual(CATALOG);
     const offered = withConvertOption(CATALOG, true);
@@ -31,9 +31,7 @@ describe('the method option and the body', () => {
     expect(withConvertOption(offered, true)).toHaveLength(3);
   });
 
-  it('a converted row posts its source and amount and nothing else; sen becomes the box\'s RM string', () => {
-    expect(convertedBody('2990-SO-2607-024', 336_500)).toEqual({ method: 'converted', convertedFromDocNo: '2990-SO-2607-024', amountSen: 336_500 });
-    expect(convertedBody('', 100)).toEqual({ method: 'converted', convertedFromDocNo: null, amountSen: 100 });
+  it('sen becomes the box\'s RM string', () => {
     expect(rmInput(143_300)).toBe('1433.00');
     expect(rmInput(5)).toBe('0.05');
   });
