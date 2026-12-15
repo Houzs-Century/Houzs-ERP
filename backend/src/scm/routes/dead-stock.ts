@@ -204,7 +204,7 @@ deadStock.get('/pieces', async (c) => {
   const codes = [...new Set(dead.map((d) => String(d.itemCode)))];
   if (!codes.length) return c.json({ pieces: [] });
   const lots = await chunkIn<{ warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number; unit_cost_sen: number | null; received_at: string | null; source_doc_type: string | null; source_doc_no: string | null; source_doc_id: string | null }>(
-    codes, (b, f, t) => db.from('v_inventory_lots_open', scope)
+    codes, (b, f, t) => db.from('inventory_lots', scope)
       .select('warehouse_id, item_code, variant_key, batch_no, qty_remaining, unit_cost_sen, received_at, source_doc_type, source_doc_no, source_doc_id')
       .in('item_code', b).gt('qty_remaining', 0).order('item_code').order('received_at').range(f, t));
   if (lots.error) return c.json({ error: 'load_failed', reason: lots.error.message }, 500);
