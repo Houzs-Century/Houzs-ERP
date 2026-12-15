@@ -421,12 +421,15 @@ POST,/api/mcp-admin/admin/access,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,
 DELETE,/api/mcp-admin/admin/access/:userId,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/admin/actions,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/admin/leak-check,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
+POST,/api/mcp-admin/admin/modules,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 GET,/api/mcp-admin/admin/overview,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/admin/requests/:id/:decision,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/admin/revoke,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 GET,/api/mcp-admin/consent/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/consent/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 GET,/api/mcp-admin/me,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
+GET,/api/mcp-admin/me/approvals,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
+POST,/api/mcp-admin/me/approvals/:id/:decision{approve|reject},AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 GET,/api/mcp-admin/me/brief,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 PUT,/api/mcp-admin/me/brief,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/me/brief/test,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts

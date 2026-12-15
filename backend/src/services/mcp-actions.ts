@@ -209,6 +209,9 @@ export function proposeEmail(args: Obj, senders: string[], me: string | null): P
 }
 
 /** The ERP's answer to a confirmed action, in one sentence. */
+/** What a tool says when the ERP broke (5xx) or the tool itself threw: never the internal error text (owner security review 2026-12-14). */
+export const TOOL_FAILED = "Something went wrong in the ERP while answering. Try again in a minute; if it keeps happening, tell the ERP admin.";
+
 export function actionOutcome(kind: ActionKind, status: number, body: unknown): { ok: boolean; text: string } {
   const b = obj(body);
   if (status >= 200 && status < 300) {
@@ -218,6 +221,7 @@ export function actionOutcome(kind: ActionKind, status: number, body: unknown): 
     }
     return { ok: true, text: b.queued === true ? "Done: the email is queued and will be sent in a moment." : "Done: the email was sent. It is in the Mail Center under that mailbox." };
   }
+  if (status >= 500) return { ok: false, text: `Not done. ${TOOL_FAILED}` };
   const err = str(b.error) || str(b.message);
   if (status === 409 && kind === "meeting") {
     return { ok: false, text: `Not booked: that time clashes${err ? ` (${err})` : ""}. Propose another time.` };
@@ -277,7 +281,7 @@ export function flowAnchorFromSearch(body: unknown, query: string): { type: stri
 }
 
 const DATE_KEYS = ["so_date", "do_date", "invoice_date", "po_date", "grn_date", "received_at", "return_date", "doc_date", "soDate", "doDate", "invoiceDate", "poDate", "receivedAt", "returnDate", "date", "created_at", "createdAt"];
-const AMOUNT_KEYS = ["grand_total_sen", "grandTotalSen", "total_sen", "totalSen", "net_total_sen", "netTotalSen", "total_amount_sen", "totalAmountSen", "amount_sen", "amountSen"];
+const AMOUNT_KEYS = ["grand_total_sen", "grandTotalSen", "local_total_sen", "localTotalSen", "total_sen", "totalSen", "net_total_sen", "netTotalSen", "total_amount_sen", "totalAmountSen", "amount_sen", "amountSen"];
 
 /** A document's date and amount (RM) from its detail reply: top level, then one level down. */
 export function pickDateAmount(detail: unknown): { date: string | null; amountRM: number | null } {
@@ -305,7 +309,22 @@ export function pickDateAmount(detail: unknown): { date: string | null; amountRM
       }
     }
   }
+  if (amountRM === null) amountRM = linesTotalRM(arr(top.items));
   return { date, amountRM };
+}
+
+const LINE_TOTAL_KEYS = ["line_total_sen", "lineTotalSen"];
+
+function linesTotalRM(lines: unknown[]): number | null {
+  if (lines.length === 0) return null;
+  let sen = 0;
+  for (const l of lines) {
+    const row = obj(l);
+    const k = LINE_TOTAL_KEYS.find((x) => row[x] !== null && row[x] !== undefined && row[x] !== "" && Number.isFinite(Number(row[x])));
+    if (!k) return null;
+    sen += Number(row[k]);
+  }
+  return Math.round(sen) / 100;
 }
 
 export type FlowLink = { type: string; number: string; status: string | null; date: string | null; amountRM: number | null; url: string | null; isAnchor: boolean; nodeType: string; id: string };

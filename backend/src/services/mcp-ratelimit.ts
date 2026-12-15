@@ -6,7 +6,7 @@ export const RATE_PER_MINUTE = 60;
 export const RATE_PER_DAY = 3000;
 export const RATE_LIMITED_NOTE = "rate limited";
 export const TOO_MANY_PER_MINUTE = "Too many requests — wait a minute and try again.";
-export const DAILY_LIMIT_REACHED = "Daily limit reached — the AI connector allows 3,000 lookups per person in 24 hours. Try again later, or use the ERP directly.";
+export const DAILY_LIMIT_REACHED = "Daily limit reached — the AI connector allows 3,000 lookups per person a day (UTC). Try again later, or use the ERP directly.";
 
 export type CallCounts = { minute: number; day: number };
 
@@ -17,37 +17,76 @@ export function rateDecision(n: CallCounts): string | null {
   return null;
 }
 
-/** This person's counted calls in the last minute and the last 24 h (one indexed read). */
-export async function recentCallCounts(db: Db, userId: number, now: number): Promise<CallCounts> {
-  const minuteAgo = new Date(now - 60_000).toISOString();
-  const dayAgo = new Date(now - 24 * 3600_000).toISOString();
-  const r = await db
-    .prepare(
-      `SELECT COALESCE(SUM(CASE WHEN created_at > ? THEN 1 ELSE 0 END), 0) AS m, COUNT(*) AS d
-         FROM mcp_calls
-        WHERE user_id = ? AND created_at > ? AND (note IS NULL OR note <> ?)`,
-    )
-    .bind(minuteAgo, userId, dayAgo, RATE_LIMITED_NOTE)
-    .first<Record<string, unknown>>();
-  return { minute: Number(r?.m ?? 0) || 0, day: Number(r?.d ?? 0) || 0 };
-}
+/** Shown when the counter itself cannot be read: the connector fails closed (owner security review 2026-12-14). */
+export const COUNTER_DOWN = "The AI connector cannot check its usage limit just now, so it is not answering. Try again in a minute.";
+
+const minuteBucket = (now: number): string => `m:${new Date(now).toISOString().slice(0, 16)}`;
+const dayBucket = (now: number): string => `d:${new Date(now).toISOString().slice(0, 10)}`;
 
 /**
- * The refusal text when this person is over a limit, else null. `alreadyThisRequest`
- * counts the calls earlier in the same JSON-RPC batch, whose log rows are not written yet. If the count
- * cannot be read the call goes ahead (logged): a broken counter must not take
- * the connector down; the call log itself is the record.
+ * Add `weight` to this subject's minute and day counters in ONE atomic statement and return the new totals
+ * (INSERT ... ON CONFLICT DO UPDATE ... RETURNING, so parallel calls each see the count including themselves).
  */
-export async function rateLimitRefusal(db: Db, userId: number, now: number, alreadyThisRequest: number): Promise<string | null> {
+export async function bumpCounters(db: Db, subject: string, now: number, weight: number): Promise<CallCounts> {
+  const m = minuteBucket(now);
+  const d = dayBucket(now);
+  const rows = await db
+    .prepare(
+      `INSERT INTO mcp_rate_counters (subject, bucket, n, expires_at) VALUES (?, ?, ?, ?), (?, ?, ?, ?)
+       ON CONFLICT (subject, bucket) DO UPDATE SET n = mcp_rate_counters.n + EXCLUDED.n
+       RETURNING bucket, n`,
+    )
+    .bind(subject, m, weight, new Date(now + 2 * 60_000).toISOString(), subject, d, weight, new Date(now + 26 * 3600_000).toISOString())
+    .all<Record<string, unknown>>();
+  const got = new Map(rows.results.map((r) => [String(r.bucket), Number(r.n)]));
+  const minute = got.get(m);
+  const day = got.get(d);
+  if (minute === undefined || day === undefined || !Number.isFinite(minute) || !Number.isFinite(day)) throw new Error("counter returned no totals");
+  if (minute === weight) await db.prepare("DELETE FROM mcp_rate_counters WHERE subject = ? AND expires_at < ?").bind(subject, new Date(now).toISOString()).run();
+  return { minute, day };
+}
+
+/** The counter subject of a person. */
+export const personSubject = (userId: number): string => `u:${userId}`;
+
+/**
+ * Count `weight` reads for this subject and say whether it is over a limit (null = go ahead). The count and the
+ * check are one atomic statement, so parallel calls cannot slip past; when the counter cannot be read the call
+ * is refused (fails closed, owner security review 2026-12-14).
+ */
+export async function rateLimitRefusal(db: Db, subject: string, now: number, weight: number): Promise<string | null> {
   try {
-    const n = await recentCallCounts(db, userId, now);
-    return rateDecision({ minute: n.minute + alreadyThisRequest, day: n.day + alreadyThisRequest });
+    const n = await bumpCounters(db, subject, now, weight);
+    return rateDecision({ minute: n.minute - weight, day: n.day - weight });
   } catch (e) {
-    console.warn("[mcp] rate-limit count failed, call allowed:", e instanceof Error ? e.message : String(e));
-    return null;
+    console.warn("[mcp] rate counter failed, call refused:", e instanceof Error ? e.message : String(e));
+    return COUNTER_DOWN;
   }
 }
 
+/** Charge the reads a tool made beyond its first (all_pages, export_excel, summaries): the next call sees them. */
+export async function chargeExtraReads(db: Db, subject: string, now: number, innerReads: number): Promise<void> {
+  if (innerReads <= 1) return;
+  try {
+    await bumpCounters(db, subject, now, innerReads - 1);
+  } catch (e) {
+    console.warn("[mcp] rate counter failed to charge extra reads:", e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** OAuth endpoints, per client address: registrations and authorize redirects (owner security review 2026-12-14). */
+export const OAUTH_LIMITS = { register: { minute: 10, day: 100 }, authorize: { minute: 30, day: 500 } } as const;
+
+/** Whether this address is over the OAuth limit for `kind`; fails closed like the tool counter. */
+export async function oauthThrottled(db: Db, kind: keyof typeof OAUTH_LIMITS, ip: string, now: number): Promise<boolean> {
+  try {
+    const n = await bumpCounters(db, `oauth-${kind}:${ip || "unknown"}`, now, 1);
+    return n.minute > OAUTH_LIMITS[kind].minute || n.day > OAUTH_LIMITS[kind].day;
+  } catch (e) {
+    console.warn("[mcp] oauth counter failed, refused:", e instanceof Error ? e.message : String(e));
+    return true;
+  }
+}
 
 export const ANSWER_CACHE_TTL_MS = 30_000;
 /** The heavy summaries keep an answer a little longer (round 4c, P4): still per person and per arguments. */

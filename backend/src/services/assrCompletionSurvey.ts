@@ -1,9 +1,12 @@
 import type { Env } from "../types";
 import { issueSurveyToken } from "./assr";
 import { sendEmail, publicUrl } from "./email";
+import { MCP_SESSION_ORIGIN } from "./audit-session";
 import { resolveCompanyCode, getBrandingForCompany } from "./branding";
 
-export async function sendCompletionSurvey(env: Env, id: number): Promise<void> {
+/** Sends the completion survey to the customer; never for a write that came through the AI connector (re-review 2026-12-15). */
+export async function sendCompletionSurvey(env: Env, id: number, sessionOrigin: string | undefined): Promise<void> {
+  if (sessionOrigin === MCP_SESSION_ORIGIN) return;
   const row = await env.DB.prepare(
     `SELECT assr_no, customer_name, customer_email, email_for_survey, company_id
        FROM assr_cases WHERE id = ?`

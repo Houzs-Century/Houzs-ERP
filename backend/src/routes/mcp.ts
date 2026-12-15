@@ -13,9 +13,10 @@
 // ONLY on that in-process call (a per-isolate secret header nobody outside can
 // know) and ONLY for GET/HEAD, then runs every route as the real person — their
 // permissions, page access and company scope. The one exception is a confirmed
-// action (book a meeting, send an email): propose_* stores it, the person says
-// yes, confirm_action claims it once and makes ONE allowlisted POST
-// (services/mcp-inner.ts ACTION_ALLOWLIST). Off unless an admin turns it on.
+// action: propose_* stores it, the person says yes, confirm_action claims it
+// once and makes ONE armed call (services/mcp-inner.ts: ACTION_ALLOWLIST for
+// meetings / email / replies / notes, the write catalog for every other route,
+// services/mcp-route-writes.ts). Off unless an admin turns it on.
 // ---------------------------------------------------------------------------
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -29,6 +30,7 @@ import {
   flowAnchorFromId,
   flowAnchorFromSearch,
   MAX_CONFIRMED_PER_DAY,
+  TOOL_FAILED,
   PENDING_TTL_MS,
   pdfKind,
   flowSpec,
@@ -47,10 +49,14 @@ import { creditNotePdf, deliveryOrderPdf, deliveryReturnPdf, grnPdf, paymentVouc
 import { MAX_TEXT_CHARS, runGetDocument, runGetFile, type GetDocumentDeps } from "../services/mcp-get-document";
 import { filePart, fileUri, partArg, type FileItem, type ImageItem, type ResourceItem } from "../services/mcp-file-parts";
 import { docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, searchResults, singleMonth, summariseDelivery, summariseSales, type Window } from "../services/mcp-quick";
-import { classifyPath, moduleCatalog, readablePaths, redactMoney, redactSecrets, type RouteInfo } from "../services/mcp-access";
+import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
 import {
   claimPendingAction,
+  peekPendingAction,
+  markAwaitingApproval,
   confirmedLastDay,
+  connectionLive,
+  dropClickTokens,
   consumeCode,
   createAuthRequest,
   createPendingAction,
@@ -62,14 +68,17 @@ import {
   MCP_ADMIN_PERMISSION,
   pkceS256,
   refreshTokens,
+  pruneUnusedClients,
   registerClient,
   resolveAccessToken,
   validRedirectUri,
+  type PendingAction,
 } from "../services/mcp-store";
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../services/mcp-all-pages";
-import { answerCacheKey, cachedAnswer, cacheTtlFor, RATE_LIMITED_NOTE, rateLimitRefusal } from "../services/mcp-ratelimit";
+import { answerCacheKey, cachedAnswer, cacheTtlFor, chargeExtraReads, oauthThrottled, personSubject, RATE_LIMITED_NOTE, RATE_PER_DAY, RATE_PER_MINUTE, rateLimitRefusal } from "../services/mcp-ratelimit";
 import { writeAudit } from "../services/audit";
-import { actionSwitches, type ActionSwitches } from "../services/mcp-store";
+import { AI_CONNECTOR_VIA } from "../services/audit-session";
+import { actionSwitches, moduleSwitches, type ActionSwitches } from "../services/mcp-store";
 import { caseIdFrom, caseIdFromList, isActionKind, kindAllowed, kindOffText, pickThread, proposeMailReply, proposeNote, THREAD_ID_RE, WRITE_TOOLS, writeOutcome, type WriteKind, type WriteProposal } from "../services/mcp-write-actions";
 import { ROLE_PROMPTS, rolePromptText, visibleRolePrompts, visibleTools, withOutputSchemas, withStructured } from "../services/mcp-round4c";
 import { CACHEABLE_TOOLS, isRound3Tool, ROUND3_INSTRUCTIONS, ROUND3_TOOLS, runRound3Tool } from "../services/mcp-round3";
@@ -77,6 +86,12 @@ import { runChangeHistory } from "../services/mcp-change-history";
 import { HOWTO_INSTRUCTIONS, HOWTO_PROMPTS, HOWTO_TOOLS, howtoPromptText, isHowtoTool, redactQuestion, runHowtoTool } from "../services/mcp-howto";
 import { isScreenTool, runScreenTool, SCREEN_INSTRUCTIONS, SCREEN_PROMPTS, SCREEN_TOOLS, screenPromptText } from "../services/mcp-screen";
 import { annotatedSvg, resolveShot, SHOW_ME_TOOL, showMeText } from "../services/mcp-show-me";
+import { confirmRouteAction, filedForApproval, isRouteRow, needsErpApproval, ROUTE_ACTION_KIND, WRITE_MODULES, type RouteWriteDeps } from "../services/mcp-route-writes";
+import { isRouteTool, ROUTE_TOOLS, routeToolVisible, runRouteTool } from "../services/mcp-route-tools";
+import { isReadExtraTool, READ_EXTRA_TOOLS, runReadExtra } from "../services/mcp-read-extra";
+import { gapsSinceArg, SINCE_PROP } from "../services/mcp-data-gaps";
+import { assrCustomerCopyPdf } from "../services/mcp-assr-pdf";
+import { ROUTE_KIND } from "../services/mcp-inner";
 
 type HonoEnv = { Bindings: Env };
 const app = new Hono<HonoEnv>();
@@ -140,7 +155,12 @@ mcpWellKnown.get("/oauth-authorization-server", (c) => c.json(authorizationServe
 mcpWellKnown.get("/oauth-authorization-server/*", (c) => c.json(authorizationServerMetadata(originOf(c))));
 
 
+const clientIp = (c: Context<HonoEnv>): string => c.req.header("cf-connecting-ip") ?? c.req.header("x-real-ip") ?? "";
+const TOO_MANY_OAUTH = "Too many requests from this address. Wait a minute and try again.";
+
 app.post("/oauth/register", async (c) => {
+  if (await oauthThrottled(c.env.DB, "register", clientIp(c), Date.now())) return c.json({ error: "slow_down", error_description: TOO_MANY_OAUTH }, 429);
+  c.executionCtx.waitUntil(pruneUnusedClients(c.env.DB, Date.now()).catch((e: unknown) => console.warn("[mcp] client prune failed:", e instanceof Error ? e.message : String(e))));
   let body: { client_name?: unknown; redirect_uris?: unknown };
   try {
     body = await c.req.json();
@@ -170,6 +190,7 @@ const plain = (msg: string, status: 400 | 403 = 400) =>
   new Response(`${msg}\n`, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 
 app.get("/oauth/authorize", async (c) => {
+  if (await oauthThrottled(c.env.DB, "authorize", clientIp(c), Date.now())) return new Response(`${TOO_MANY_OAUTH}\n`, { status: 429, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   const q = (k: string) => c.req.query(k) ?? "";
   const clientId = q("client_id");
   const redirectUri = q("redirect_uri");
@@ -235,6 +256,8 @@ type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
 
 export const MCP_INSTRUCTIONS = `You are connected to Houzs ERP (Houzs Century furniture retail + the 2990's POS: sales orders, projects / exhibitions, service cases (ASSR), purchasing, delivery, warehouse, accounting, HR, fleet) as the signed-in staff member.
+
+${DATA_NOTICE}
 Everything is limited to what this person may see and do in the ERP. Reading is the default; never guess figures a call did not return.
 ANSWER FAST: use a quick answer first. It is one call and already summarised.
 - Sales (a month, quarter or year; vs the same days of the previous period; by showroom, brand, salesperson, state; daily; top models; trend): sales_summary {period: "YYYY-MM" | "YYYY-Qn" | "YYYY"} or {from, to}.
@@ -252,7 +275,7 @@ Only when no quick answer fits: list_modules, then list_endpoints for a module, 
 Two companies share the ERP: HOUZS (default) and 2990 (the 2990's POS). Pass company "2990" to sales_summary, delivery_summary, search, fetch or erp_get for 2990 data, if this person may see it.
 Money in the ERP is integer sen (RM x 100) unless a field says RM. Dates are Malaysia time.
 If a call says "not available to your role" or "You don't have permission", tell the person they do not have permission for that data.
-ACTIONS (only booking a meeting, sending an email, replying to a Mail Center email and adding a note to a service case; never orders, money, stock, prices, payroll, approvals or deletes): call propose_meeting, propose_email, propose_mail_reply or propose_note, show the person the summary it returns word for word, and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. If they want changes, propose again. If a tool says an action is switched off, tell them their admin has not turned it on.
+ACTIONS: every change goes propose -> the person confirms -> confirm_action, and runs as the signed-in person with exactly their ERP permissions, logged under their name. Meetings, email, Mail Center replies and service-case notes: propose_meeting, propose_email, propose_mail_reply, propose_note. Any other ERP change: a named tool when one fits (propose_so_update, propose_production_date, propose_customer_price, propose_service_case_update, propose_delivery_planning, propose_do_confirm, propose_po_supplier_date), else propose_change {method, path, body} with the route's real path and only the fields it reads. Show the person the summary word for word (every field before -> after) and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. A high-risk change (cancel, void, money, users and access, mass send) is not finished from the chat: confirm_action puts it on the person's approval list in the ERP, where they press Approve themselves. Nothing is ever deleted or removed through the connector. Sign-in, the connector's own settings, webhooks, public links and file uploads are never possible. If a tool says a change is switched off, tell them their admin has not turned it on.
 ${HOWTO_INSTRUCTIONS}
 ${SCREEN_INSTRUCTIONS}`;
 
@@ -281,8 +304,8 @@ export const MCP_TOOLS = [
     name: "delivery_summary",
     title: "Delivery summary (quick answer)",
     description:
-      "Deliveries for a month, quarter, year or date range in ONE call: delivery orders and amount (RM), change vs the same days of the previous period, by region and lorry, daily figures, a 6-month trend and today's process gaps (not closed, no cost, delivered but still owing). Same numbers as the Logistic Overview.",
-    inputSchema: { type: "object", properties: PERIOD_PROPS, additionalProperties: false },
+      "Deliveries for a month, quarter, year or date range in ONE call: delivery orders and amount (RM), change vs the same days of the previous period, by region and lorry, daily figures, a 6-month trend and today's process gaps (not closed, no cost, delivered but still owing; from `since`, default 2026-12-01). Same numbers as the Logistic Overview.",
+    inputSchema: { type: "object", properties: { ...PERIOD_PROPS, since: SINCE_PROP }, additionalProperties: false },
     annotations: readOnly,
   },
   {
@@ -338,7 +361,7 @@ export const MCP_TOOLS = [
     name: "change_history",
     title: "Who changed a document, when, and what (its change history)",
     description:
-      "The change history of one document by its number: every recorded action with WHEN (Malaysia time), WHO (and the real operator for a 'log in as' session or the person on a shared account, when recorded) and WHAT changed (field: from -> to), newest first. Sales orders, purchase orders, goods received, delivery orders (including status moves by right-click, QR scan and POD photos), sales invoices, purchase invoices, credit notes and payment vouchers. The document is opened as the signed-in person first: no permission to the document, no history.",
+      "The change history of one document by its number: every recorded action with WHEN (Malaysia time), WHO (and the real operator for a 'log in as' session or the person on a shared account, when recorded) and WHAT changed (field: from -> to), newest first. Sales orders, purchase orders, goods received, delivery orders (including status moves by right-click, QR scan and POD photos), sales invoices, purchase invoices, credit notes, payment vouchers, receipts, consignment and purchase-consignment documents, and service cases (their timeline). A change made through the AI shows source ai-connector. The document is opened as the signed-in person first: no permission to the document, no history.",
     inputSchema: {
       type: "object",
       properties: {
@@ -446,9 +469,9 @@ export const MCP_TOOLS = [
   {
     name: "confirm_action",
     title: "Do a confirmed action",
-    description: "Do the action prepared by a propose_* tool (book the meeting, send the email or the reply, add the note). ONLY after the person has seen the summary and explicitly said yes. Each confirmationId works once, within 10 minutes.",
+    description: "Do the action prepared by a propose_* tool (book the meeting, send the email or the reply, add the note, save the ERP change). ONLY after the person has seen the summary and explicitly said yes. Each confirmationId works once, within 10 minutes. A high-risk change is not done here: it goes on the person's approval list in the ERP, and only their Approve click there runs it. Nothing is ever deleted or removed through the connector.",
     inputSchema: { type: "object", properties: { confirmationId: { type: "string" } }, required: ["confirmationId"], additionalProperties: false },
-    annotations: actionHint,
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
   {
     name: "cancel_action",
@@ -457,6 +480,8 @@ export const MCP_TOOLS = [
     inputSchema: { type: "object", properties: { confirmationId: { type: "string" } }, required: ["confirmationId"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
+  ...ROUTE_TOOLS,
+  ...READ_EXTRA_TOOLS,
   ...ROUND3_TOOLS,
   ...HOWTO_TOOLS,
   ...SCREEN_TOOLS,
@@ -465,7 +490,7 @@ export const MCP_TOOLS = [
 
 /** Who an in-process read runs for: the Worker env, its execution context and the public origin links are built on. */
 export type InnerCaller = { env: Env; ctx: unknown; origin: string };
-function callerOf(c: Context<HonoEnv>): InnerCaller {
+export function callerOf(c: Context<HonoEnv>): InnerCaller {
   let ctx: unknown;
   try {
     ctx = c.executionCtx;
@@ -474,6 +499,8 @@ function callerOf(c: Context<HonoEnv>): InnerCaller {
   }
   return { env: c.env, ctx, origin: originOf(c) };
 }
+
+const innerReads = new WeakMap<Context<HonoEnv>, number>();
 
 async function innerCall(c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown } | null): Promise<Response> {
   return innerCallAs(callerOf(c), token, pathWithQuery, company, write);
@@ -487,14 +514,24 @@ async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string,
   headers["content-type"] = "application/json";
   return appRef.fetch(new Request(k.origin + pathWithQuery, { method: write.method, headers, body: JSON.stringify(write.body) }), k.env, k.ctx);
 }
-const innerGet = (c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null) => innerCall(c, token, pathWithQuery, company, null);
+const innerGet = (c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null) => {
+  innerReads.set(c, (innerReads.get(c) ?? 0) + 1);
+  return innerCall(c, token, pathWithQuery, company, null);
+};
 
 export type ReadValue =
   | { ok: true; status: number; value: unknown; removed: string[]; target: string }
   | { ok: false; status: number; message: string; note: string; target: string };
 
 function readValue(c: Context<HonoEnv>, token: string, rawPath: string, query: Record<string, unknown> | undefined, company: string | null): Promise<ReadValue> {
+  innerReads.set(c, (innerReads.get(c) ?? 0) + 1);
   return readAs(callerOf(c), token, rawPath, query, company);
+}
+
+/** Which money, pay and price-rule fields this person may see through the connector. */
+export function moneySightOf(who: AuthUser | null): MoneySight {
+  const has = (keys: readonly string[]) => !!who && keys.some((k) => hasPermission(who.permissions_set, k));
+  return { finance: !!who && isFinanceViewer(who), productCost: !!who && isProductCostViewer(who), pay: has(PAY_PERMISSIONS), priceRules: has(PRICE_RULE_PERMISSIONS) };
 }
 
 /** One read as the token's person: the same in-process GET, credential strip and money strip every tool uses. Shared with the scheduled brief (services/mcp-proactive-run.ts). */
@@ -524,11 +561,11 @@ export async function readAs(k: InnerCaller, token: string, rawPath: string, que
   }
   if (res.status >= 400) {
     const msg = body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string" ? (body as { error: string }).error : `HTTP ${res.status}`;
-    return { ok: false, status: res.status, message: `The ERP answered: ${msg}`, note: msg.slice(0, 120), target };
+    return { ok: false, status: res.status, message: res.status >= 500 ? TOOL_FAILED : `The ERP answered: ${msg}`, note: msg.slice(0, 120), target };
   }
   const { value: noSecrets, removed } = redactSecrets(body);
   const who = recallVerified<McpIdentity>(token, Date.now())?.user ?? (await mcpIdentity(k.env, token))?.user ?? null;
-  const sight = { finance: !!who && isFinanceViewer(who), productCost: !!who && isProductCostViewer(who) };
+  const sight = moneySightOf(who);
   const money = redactMoney(noSecrets, sight);
   for (const k of money.removed) removed.add(k);
   return { ok: true, status: res.status, value: money.value, removed: [...removed], target };
@@ -651,12 +688,12 @@ async function salesSummary(c: Context<HonoEnv>, token: string, w: Window, compa
   return quick(`sales:${w.from}..${w.to}`, cur, () => summariseSales(w, valueOf(cur), valueOf(prev), month ? a : trendOnly, w.to.slice(0, 7)));
 }
 
-async function deliverySummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null): Promise<Outcome> {
+async function deliverySummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null, since: string): Promise<Outcome> {
   const [cur, prev] = await Promise.all([
-    readValue(c, token, "/api/scm/logistic-overview", { from: w.from, to: w.to }, company),
+    readValue(c, token, "/api/scm/logistic-overview", { from: w.from, to: w.to, gapsSince: since }, company),
     readValue(c, token, "/api/scm/logistic-overview", { from: w.prev.from, to: w.prev.to }, company),
   ]);
-  return quick(`delivery:${w.from}..${w.to}`, cur, () => summariseDelivery(w, valueOf(cur), valueOf(prev)));
+  return quick(`delivery:${w.from}..${w.to}`, cur, () => summariseDelivery(w, valueOf(cur), valueOf(prev), since));
 }
 
 async function searchTool(c: Context<HonoEnv>, token: string, query: string, company: string | null): Promise<Outcome> {
@@ -762,6 +799,13 @@ async function getPdfTool(c: Context<HonoEnv>, id: Identity, token: string, type
   const ctype = res.headers.get("content-type") ?? "";
   if (res.status === 401 || res.status === 403) return none({ result: text("Not available to your role: you do not have permission for this in the ERP.", true), status: res.status, note: "no permission", target });
   if (!res.ok || !ctype.includes("text/html")) return none(browserOnly(`The printout could not be made here (HTTP ${res.status}).`));
+  if (type === "assr_case") {
+    await res.body?.cancel();
+    const pdf = assrCustomerCopyPdf(seen.value, myToday());
+    const got = await filePart({ bytes: pdf.bytes, fileName: pdf.filename, mimeType: "application/pdf", uriKind: type, uriId: docId, part, callFor });
+    if (!got.ok) return none({ result: text(got.message, true), status: got.status, note: "pdf refused", target });
+    return { result: text(JSON.stringify({ ...got.meta, pageCount: pdf.pages, page, howTo: "The attached file is the service case's Customer Copy as a PDF. Photos come from get_document / get_file." })), status: 200, note: got.note, target, attached: [got.item] };
+  }
   const sent = await filePart({ bytes: new Uint8Array(await res.arrayBuffer()), fileName: `${type}-${docId}-printout.html`, mimeType: "text/html", uriKind: type, uriId: docId, part, callFor });
   if (!sent.ok) return none({ result: text(sent.message, true), status: sent.status, note: "printout refused", target });
   return {
@@ -791,7 +835,7 @@ async function renderServerPdf(
     if (e instanceof PdfReadError) return { ok: false, out: { result: text(e.message, true), status: e.status, note: e.note, target } };
     const why = e instanceof Error ? e.message : String(e);
     console.warn(`[mcp] ${type} ${docId}: server render failed:`, why);
-    return { ok: false, out: { ...browserOnly(`The PDF could not be made here (${why.slice(0, 160)}).`), note: `server pdf failed: ${why}`.slice(0, 120) } };
+    return { ok: false, out: { ...browserOnly("The PDF could not be made here."), note: `server pdf failed: ${why}`.slice(0, 120) } };
   }
 }
 
@@ -968,9 +1012,29 @@ async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, con
   if ((await confirmedLastDay(c.env.DB, id.user.id)) >= MAX_CONFIRMED_PER_DAY) {
     return { result: text(`You have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.`, true), status: 429, note: "daily limit", target };
   }
-  const row = await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "confirmed");
-  if (!row) return { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target };
+  const peek = await peekPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id);
+  if (peek && isRouteRow(peek) && needsErpApproval(peek) && (await markAwaitingApproval(c.env.DB, peek.id, id.tokenId, id.user.id))) {
+    const o = filedForApproval(routeDeps(c, id, token), peek);
+    return { result: text(o.text, o.isError), status: o.status, note: o.note, target: o.target };
+  }
+  const row = await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "confirmed", false);
+  if (!row) {
+    await writeAudit(c.env, {
+      action: "ai_connector.confirm_refused",
+      entityType: "ai_connector",
+      entityId: confirmationId.slice(0, 200),
+      summary: "Through the AI Connector: a confirm for an unknown, expired, used or other connection's action was refused",
+      meta: { via: AI_CONNECTOR_VIA, confirmationId: confirmationId.slice(0, 80), clientId: id.clientId },
+      actorId: id.user.id,
+      actorEmail: id.user.email,
+    });
+    return { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target };
+  }
   target = `confirm ${row.summary}`;
+  if (isRouteRow(row)) {
+    const o = await confirmRouteAction(routeDeps(c, id, token), row, id.clientId, false);
+    return { result: text(o.text, o.isError), status: o.status, note: o.note, target: o.target };
+  }
   const kind = isActionKind(row.kind) ? row.kind : null;
   if (kind && !kindAllowed(kind, sw)) {
     await finishPendingAction(c.env.DB, row.id, "failed", "switched off");
@@ -982,7 +1046,7 @@ async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, con
     return { result: text("That action cannot be done.", true), status: 400, note: "unknown kind", target };
   }
   const company = typeof row.payload.company === "string" ? row.payload.company : null;
-  armAction(row.id, kind, id.tokenId, route.path, Date.now());
+  armAction(row.id, kind, id.tokenId, route.method, route.path, Date.now());
   let res: Response;
   try {
     res = await innerCall(c, token, route.path, company, { actionId: row.id, method: route.method, body: row.payload.body });
@@ -1007,13 +1071,79 @@ async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, con
   return { result: text(out.text, !out.ok), status: res.status, note: out.ok ? "" : out.text.slice(0, 120), target };
 }
 
+function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: string, query: Record<string, unknown> | undefined, company: string | null) => Promise<ReadValue>): RouteWriteDeps {
+  return {
+    user: id.user,
+    read: async (path, company) => {
+      const [p, qs] = path.split("?");
+      const r = await read(p, qs ? Object.fromEntries(new URLSearchParams(qs)) : undefined, company);
+      return r.ok ? { ok: true, status: r.status, value: r.value } : { ok: false, status: r.status, message: r.message, note: r.note };
+    },
+    switches: async () => ({ master: (await actionSwitches(k.env.DB)).master, modules: await moduleSwitches(k.env.DB, WRITE_MODULES) }),
+    createPending: (payload, summary, ttlMs) => createPendingAction(k.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind: ROUTE_ACTION_KIND, payload, summary, ttlMs }),
+    finish: (rowId, outcome, note) => finishPendingAction(k.env.DB, rowId, outcome, note),
+    write: async (actionId, method, path, body, company) => {
+      armAction(actionId, ROUTE_KIND, id.tokenId, method, path, Date.now());
+      let res: Response;
+      try {
+        res = await innerCallAs(k, token, path, company, { actionId, method, body });
+      } finally {
+        disarmAction(actionId);
+      }
+      return { status: res.status, body: await jsonOrNull(res, `confirm ${method} ${path}`) };
+    },
+    audit: (e) => writeAudit(k.env, e),
+    now: () => Date.now(),
+    approvalsUrl: () => `${k.origin}/ai-connector?approvals=1`,
+  };
+}
+
+function routeDeps(c: Context<HonoEnv>, id: Identity, token: string): RouteWriteDeps {
+  return routeDepsAs(callerOf(c), id, token, (p, q, company) => readValue(c, token, p, q, company));
+}
+
+const APPROVAL_CLIENT_ID = "erp-approval";
+
+/**
+ * The person's Approve click on the ERP approval list (owner decision 2026-12-14): runs the taken high-tier
+ * action ONCE as that person, through a connector token minted for this click and revoked after it, with the
+ * same switch, permission and stale-record checks as any confirm. The audit row says via ai-connector.
+ */
+export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction): Promise<{ ok: boolean; status: number; text: string }> {
+  const db = k.env.DB;
+  if ((await confirmedLastDay(db, userId)) > MAX_CONFIRMED_PER_DAY) {
+    await finishPendingAction(db, row.id, "failed", "daily limit");
+    return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
+  }
+  if (!row.tokenId || !(await connectionLive(db, row.tokenId, userId))) {
+    await finishPendingAction(db, row.id, "failed", "connection revoked");
+    return { ok: false, status: 403, text: "Not done: the AI app that proposed this was disconnected. Nothing was changed." };
+  }
+  await db
+    .prepare("INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris, created_at) VALUES (?, 'ERP approval list', '[]', ?) ON CONFLICT (client_id) DO NOTHING")
+    .bind(APPROVAL_CLIENT_ID, new Date().toISOString())
+    .run();
+  const tok = await issueTokens(db, userId, APPROVAL_CLIENT_ID);
+  try {
+    const id = await mcpIdentity(k.env, tok.accessToken);
+    if (!id) {
+      await finishPendingAction(db, row.id, "failed", "no connector access");
+      return { ok: false, status: 403, text: "Not done: your AI Connector access is off or your account is inactive." };
+    }
+    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true);
+    return { ok: !o.isError, status: o.status, text: o.text };
+  } finally {
+    await dropClickTokens(db, tok.tokenId, APPROVAL_CLIENT_ID);
+  }
+}
+
 async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: string): Promise<Outcome> {
-  const row = confirmationId ? await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "cancelled") : null;
+  const row = confirmationId ? await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "cancelled", true) : null;
   if (!row) return { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target: "cancel" };
   return { result: text("Cancelled. Nothing was booked, sent or written."), status: 200, note: "", target: `cancel ${row.summary}` };
 }
 
-const callsEarlierInThisBatch = new WeakMap<Identity, number>();
+
 /** JSON-RPC requests in one POST. Calls earlier in a batch are counted against the rate limit too: their log rows are written after the reply. */
 export const MAX_BATCH = 10;
 
@@ -1042,6 +1172,7 @@ async function showMeTool(c: Context<HonoEnv>, args: Record<string, unknown>): P
 
 async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult | { content: (ToolResult["content"][number] | ImageItem | ResourceItem)[]; isError?: boolean }> {
   const t0 = Date.now();
+  const readsBefore = innerReads.get(c) ?? 0;
   let status = 200;
   let note = "";
   let target = "";
@@ -1051,9 +1182,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   const company = companyArg(args);
   const tag = company ? `[${company}] ` : "";
   try {
-    const already = callsEarlierInThisBatch.get(id) ?? 0;
-    callsEarlierInThisBatch.set(id, already + 1);
-    const overLimit = await rateLimitRefusal(c.env.DB, id.user.id, t0, already);
+    const overLimit = await rateLimitRefusal(c.env.DB, personSubject(id.user.id), t0, 1);
     const cacheKey = CACHEABLE_TOOLS.has(name) ? answerCacheKey(id.user.id, company, name, args) : "";
     if (overLimit) {
       result = text(overLimit, true);
@@ -1080,7 +1209,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
         result = text(BAD_WINDOW, true);
         status = 400;
       } else {
-        const o = await cachedAnswer(cacheKey, t0, () => (name === "sales_summary" ? salesSummary(c, token, w, company) : deliverySummary(c, token, w, company)));
+        const o = await cachedAnswer(cacheKey, t0, () => (name === "sales_summary" ? salesSummary(c, token, w, company) : deliverySummary(c, token, w, company, gapsSinceArg(args))));
         ({ result, status, note } = o);
         target = tag + o.target + ("cached" in o ? " (cached)" : "");
       }
@@ -1093,7 +1222,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       ({ result, status, note } = o);
       target = tag + o.target;
     } else if (name === "change_history") {
-      const o = await runChangeHistory({ read: (p, q) => readValue(c, token, p, q, company) }, String(args.number ?? "").trim(), args.limit);
+      const o = await runChangeHistory({ read: (p, q) => readValue(c, token, p, q, company), fieldHidden: (f) => moneyKeyHidden(f, moneySightOf(id.user)) }, String(args.number ?? "").trim(), args.limit);
       result = text(o.text, o.isError);
       ({ status, note } = o);
       target = tag + o.target;
@@ -1120,13 +1249,40 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       const o = await proposeWriteTool(c, id, token, name === "propose_mail_reply" ? "mail_reply" : "note", args, company);
       ({ result, status, note } = o);
       target = tag + o.target;
+    } else if (isRouteTool(name)) {
+      const o = await runRouteTool(routeDeps(c, id, token), name, args, company);
+      result = text(o.text, o.isError);
+      ({ status, note } = o);
+      target = tag + o.target;
+    } else if (isReadExtraTool(name)) {
+      const o = await runReadExtra((p, q) => readValue(c, token, p, q, company).then((r) => (r.ok ? { ok: true as const, status: r.status, value: r.value } : { ok: false as const, status: r.status, message: r.message, note: r.note })), name, args, myToday());
+      result = text(o.text, o.isError);
+      ({ status, note } = o);
+      target = tag + o.target;
     } else if (name === "confirm_action" || name === "cancel_action") {
       const o = name === "confirm_action" ? await confirmTool(c, id, token, String(args.confirmationId ?? "").trim()) : await cancelTool(c, id, String(args.confirmationId ?? "").trim());
       ({ result, status, note } = o);
       target = o.target;
     } else if (name === "whoami") {
       const sw = await actionSwitches(c.env.DB);
-      result = text(JSON.stringify({ name: id.user.name, email: id.user.email, position: id.user.position_name, department: id.user.department_name, actionsAllowed: sw.master, actions: { meetingsAndEmail: sw.master, mailReplies: kindAllowed("mail_reply", sw), serviceCaseNotes: kindAllowed("note", sw) } }));
+      const mods = await moduleSwitches(c.env.DB, WRITE_MODULES);
+      result = text(
+        JSON.stringify({
+          name: id.user.name,
+          email: id.user.email,
+          position: id.user.position_name,
+          department: id.user.department_name,
+          actionsAllowed: sw.master,
+          actions: { meetingsAndEmail: sw.master, mailReplies: kindAllowed("mail_reply", sw), serviceCaseNotes: kindAllowed("note", sw) },
+          erpChanges: Object.fromEntries(Object.entries(mods).map(([m, v]) => [m, !sw.master || !v.on ? "off" : v.high ? "on, including high-risk" : "on (normal changes only)"])),
+          limits: {
+            toolCalls: `${RATE_PER_MINUTE} a minute and ${RATE_PER_DAY} per 24 hours per person (every tool)`,
+            confirmedActions: `${MAX_CONFIRMED_PER_DAY} confirmed actions per 24 hours per person, all kinds together (a high-risk change counts once)`,
+            confirmation: `${PENDING_TTL_MS / 60_000} minutes, single use, this connection and this person only`,
+            allPages: `erp_get all_pages: true reads page 1, 2, 3 ... up to ${ALL_PAGES_MAX_ROWS} rows / 40 pages as one lookup; export_excel up to 5,000 rows; no other tool pages`,
+          },
+        }),
+      );
     } else if (name === "list_modules") {
       result = text(JSON.stringify({ readOnly: true, modules: moduleCatalog(mcpAppRoutes()), tip: "Call list_endpoints with a prefix, then erp_get. A module you may not open answers 'not available to your role'." }));
     } else if (name === "list_endpoints") {
@@ -1139,6 +1295,10 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       } else {
         result = text(JSON.stringify({ prefix: d.path, endpoints: readablePaths(mcpAppRoutes(), d.path).slice(0, 300) }));
       }
+    } else if (name === "erp_get" && typedPathRefusal(String(args.path ?? ""))) {
+      result = text(typedPathRefusal(String(args.path ?? "")) ?? "", true);
+      status = 400;
+      note = "escaped path";
     } else if (name === "erp_get") {
       const fields = Array.isArray(args.fields) ? (args.fields as unknown[]).map(String).filter(Boolean).slice(0, 40) : [];
       const query = (args.query as Record<string, unknown> | undefined) ?? undefined;
@@ -1152,10 +1312,13 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       status = 400;
     }
   } catch (e) {
-    result = text(`Failed: ${e instanceof Error ? e.message : String(e)}`, true);
+    console.warn(`[mcp] ${name} failed:`, e instanceof Error ? e.message : String(e));
+    result = text(TOOL_FAILED, true);
     status = 500;
+    note = "tool failed";
   }
-  result = withStructured(name, result);
+  if (status !== 429) await chargeExtraReads(c.env.DB, personSubject(id.user.id), t0, (innerReads.get(c) ?? 0) - readsBefore);
+  result = withDataNotice(withStructured(name, result));
   const done = logCall(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0 });
   try {
     c.executionCtx.waitUntil(done);
@@ -1177,7 +1340,11 @@ async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: Rp
     case "ping":
       return reply({});
     case "tools/list":
-      return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, await actionSwitches(c.env.DB)) });
+      {
+        const sw = await actionSwitches(c.env.DB);
+        const mods = await moduleSwitches(c.env.DB, WRITE_MODULES);
+        return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
+      }
     case "tools/call":
       return reply(await callTool(c, id, token, String(m.params?.name ?? ""), (m.params?.arguments as Record<string, unknown> | undefined) ?? {}));
     case "resources/list":

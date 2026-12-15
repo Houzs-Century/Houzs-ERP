@@ -68,8 +68,10 @@ export async function audit(
 ): Promise<void> {
   const user = c.get("user");
   const session = auditSessionOf(user as AuditSessionSource | undefined);
+  const meta = session?.via ? { ...(e.meta && typeof e.meta === "object" && !Array.isArray(e.meta) ? (e.meta as Record<string, unknown>) : e.meta == null ? {} : { value: e.meta }), via: session.via } : e.meta;
   await writeAudit(c.env, {
     ...e,
+    meta,
     actorId: e.actorId ?? user?.id ?? null,
     actorEmail: e.actorEmail ?? user?.email ?? null,
     impersonatorId: e.impersonatorId ?? session?.impersonatorId ?? null,

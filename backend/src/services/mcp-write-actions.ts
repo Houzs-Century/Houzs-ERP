@@ -1,4 +1,4 @@
-import { COMPANY_MAIL_DOMAINS, EMAIL_RE, MAX_BODY_CHARS, MAX_RECIPIENTS, mayReceive } from "./mcp-actions";
+import { COMPANY_MAIL_DOMAINS, EMAIL_RE, MAX_BODY_CHARS, MAX_RECIPIENTS, mayReceive, TOOL_FAILED } from "./mcp-actions";
 import { actionRoute } from "./mcp-inner";
 import { ASSR_NOTE_CATEGORIES } from "./assrNoteCategories";
 import type { ActionSwitches } from "./mcp-store";
@@ -160,6 +160,7 @@ export function writeOutcome(kind: WriteKind, status: number, body: unknown): { 
     if (kind === "note") return { ok: true, text: "Done: the note is on the service case timeline." };
     return { ok: true, text: b.queued === true ? "Done: the reply is queued and will be sent in a moment. It shows in the thread in the Mail Center." : "Done: the reply was sent. It shows in the thread in the Mail Center." };
   }
+  if (status >= 500) return { ok: false, text: `Not done. ${TOOL_FAILED}` };
   if (status === 409 && kind === "mail_reply") return { ok: false, text: `Not sent: ${err || "someone else already replied"} since this reply was drafted. Read the thread in the Mail Center before replying again.` };
   if (status === 404) return { ok: false, text: `Not done: the ERP could not find it, or it is not in your scope${err ? ` (${err})` : ""}.` };
   if (status === 401 || status === 403) return { ok: false, text: `Not done: the ERP says you may not do this${err ? ` (${err})` : ""}.` };

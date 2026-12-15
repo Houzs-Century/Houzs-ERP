@@ -9,8 +9,11 @@ import { postPersonalNotice } from "../services/personalNotice";
 import { jsonKeys, leakCheckPaths, SECRET_KEY, SENSITIVE_KEY } from "../services/mcp-access";
 import {
   actionSwitches,
+  moduleSwitches,
+  setModuleSwitch,
   appLabel,
   consentAppLabel,
+  unverifiedRedirect,
   createCode,
   getAuthRequest,
   getClient,
@@ -23,11 +26,22 @@ import {
   setActionsEnabled,
   setActionSwitch,
   takeAuthRequest,
+  listAwaitingApproval,
+  takeAwaitingApproval,
 } from "../services/mcp-store";
 import { RATE_PER_DAY, RATE_PER_MINUTE } from "../services/mcp-ratelimit";
+import { WRITE_MODULES } from "../services/mcp-route-writes";
+import { WRITE_CATALOG } from "../services/mcp-route-catalog";
+
+const MODULE_COUNTS: Record<string, { normal: number; high: number; never: number }> = Object.fromEntries(
+  WRITE_MODULES.map((m) => {
+    const rows = WRITE_CATALOG.filter((r) => r.module === m);
+    return [m, { normal: rows.filter((r) => r.tier === "normal").length, high: rows.filter((r) => r.tier === "high").length, never: rows.filter((r) => r.tier === "never").length }];
+  }),
+);
 import { ALERT_THRESHOLDS, BRIEF_SETTINGS, DEFAULT_PREFS, parseBriefPrefs } from "../services/mcp-proactive";
 import { cronOrigin, getSubscription, recentTestBrief, saveSubscription, sendBriefFor, type Subscription } from "../services/mcp-proactive-run";
-import { isMcpAdmin, mcpAppRoutes, publicOrigin, readEndpoint } from "./mcp";
+import { callerOf, isMcpAdmin, mcpAppRoutes, publicOrigin, readEndpoint, runApprovedAction } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
 const app = new Hono<HonoEnv>();
@@ -157,9 +171,31 @@ app.post("/me/brief/test", async (c) => {
 });
 
 
-function ordinarySession(c: Context<HonoEnv>): boolean {
-  return !c.get("sessionOrigin");
+/** The person's own staff login: not an MCP token, not a session from another origin, not a view-as session (review 2026-12-15). */
+export function ordinarySession(c: Context<HonoEnv>): boolean {
+  return !c.get("sessionOrigin") && !c.get("user").impersonator;
 }
+
+const OWN_LOGIN_ONLY = "Approve AI changes signed in with your own staff account, not through the AI Connector or as another user.";
+
+app.get("/me/approvals", async (c) => {
+  if (!ordinarySession(c)) return c.json({ error: OWN_LOGIN_ONLY }, 403);
+  return c.json({ items: await listAwaitingApproval(c.env.DB, c.get("user").id) });
+});
+
+app.post("/me/approvals/:id/:decision{approve|reject}", async (c) => {
+  if (!ordinarySession(c)) return c.json({ error: OWN_LOGIN_ONLY }, 403);
+  const u = c.get("user");
+  const approve = c.req.param("decision") === "approve";
+  const row = await takeAwaitingApproval(c.env.DB, c.req.param("id"), u.id, approve ? "approved" : "rejected");
+  if (!row) return c.json({ error: "This change is no longer waiting: it expired, was already approved or rejected, or is not yours. Propose it again from the AI app." }, 404);
+  if (!approve) {
+    await audit(c, { action: "ai_connector.write_rejected", entityType: "ai_connector", entityId: row.id, summary: `${u.name} rejected an AI change on the approval list: ${row.summary}`.slice(0, 500), meta: { via: "ai-connector", confirmationId: row.id } });
+    return c.json({ ok: true, done: false, message: "Rejected. Nothing was changed." });
+  }
+  const r = await runApprovedAction(callerOf(c), u.id, row);
+  return c.json(r.ok ? { ok: true, done: true, message: r.text } : { error: r.text }, r.ok ? 200 : r.status >= 400 && r.status < 600 ? (r.status as 400) : 400);
+});
 
 app.get("/consent/:id", async (c) => {
   if (!ordinarySession(c)) return c.json({ error: "Sign in with your own staff account to connect an AI app." }, 403);
@@ -177,6 +213,7 @@ app.get("/consent/:id", async (c) => {
         return "";
       }
     })(),
+    unverified: unverifiedRedirect(req.redirectUri),
     user: { name: u.name, email: u.email },
     allowed: await hasMcpAccess(c.env.DB, u.id, isMcpAdmin(u)),
   });
@@ -210,7 +247,7 @@ app.get("/admin/overview", async (c) => {
   const db = c.env.DB;
   const nowIso = new Date().toISOString();
   const dayAgo = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const [requests, connected, allowed, calls, staff, stats, actionsOn, noGuide] = await Promise.all([
+  const [requests, connected, allowed, calls, staff, stats, actionsOn, noGuide, modulesOn] = await Promise.all([
     db
       .prepare(
         `SELECT r.id, r.user_id, r.reason, r.created_at, u.name, u.email, p.name AS position_name
@@ -265,12 +302,14 @@ app.get("/admin/overview", async (c) => {
       )
       .bind(NO_GUIDE_NOTE)
       .all<Record<string, unknown>>(),
+    moduleSwitches(db, WRITE_MODULES),
   ]);
   const pos = (r: Record<string, unknown>) => s(r, "position_name") || "—";
   return c.json({
     connectorUrl: connectorUrl(c),
     actionsEnabled: actionsOn.master,
     actionSwitches: { mailReply: actionsOn.mail_reply, note: actionsOn.note },
+    moduleSwitches: WRITE_MODULES.map((m) => ({ module: m, ...MODULE_COUNTS[m], on: modulesOn[m].on, highOn: modulesOn[m].high })),
     limits: { perMinute: RATE_PER_MINUTE, perDay: RATE_PER_DAY },
     stats: { connectedPeople: num(stats ?? {}, "people"), callsToday: num(stats ?? {}, "calls_24h"), refusedToday: num(stats ?? {}, "refused_24h"), waiting: requests.results.length },
     requests: requests.results.map((r) => ({ id: s(r, "id"), userId: num(r, "user_id"), name: s(r, "name"), position: pos(r), reason: s(r, "reason"), createdAt: iso(r.created_at) })),
@@ -341,6 +380,17 @@ app.post("/admin/revoke", async (c) => {
   else return c.json({ error: "tokenId or userId required" }, 400);
   await audit(c, { action: "ai_connector.disconnect", entityType: "ai_connector", entityId: typeof body.tokenId === "string" ? body.tokenId : Number(body.userId), summary: `Disconnected ${n} AI connection(s)` });
   return c.json({ ok: true, revoked: n });
+});
+
+app.post("/admin/modules", async (c) => {
+  const denied = denyUnlessAdmin(c);
+  if (denied) return denied;
+  const body = (await c.req.json().catch(() => ({}))) as { module?: unknown; high?: unknown; enabled?: unknown };
+  if (typeof body.enabled !== "boolean" || typeof body.high !== "boolean") return c.json({ error: "enabled and high must be true or false" }, 400);
+  if (typeof body.module !== "string" || !WRITE_MODULES.includes(body.module)) return c.json({ error: `module must be one of: ${WRITE_MODULES.join(", ")}` }, 400);
+  await setModuleSwitch(c.env.DB, body.module, body.high, body.enabled);
+  await audit(c, { action: "ai_connector.modules", entityType: "ai_connector", entityId: body.module, summary: `AI changes in ${body.module}${body.high ? " (high-risk)" : ""} turned ${body.enabled ? "on" : "off"}` });
+  return c.json({ ok: true, module: body.module, high: body.high, enabled: body.enabled });
 });
 
 app.post("/admin/actions", async (c) => {
