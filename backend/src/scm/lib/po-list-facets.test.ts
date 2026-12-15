@@ -47,7 +47,7 @@ describe('buildPoFacets â€” each column ignores its own filter only', () => {
   });
 });
 
-describe('buildPoFacets — identical reads are shared', () => {
+describe('buildPoFacets - identical reads are shared', () => {
   const fakeSb = (rows: unknown[]) => {
     const selects: string[] = [];
     const sb = {
