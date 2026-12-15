@@ -5,6 +5,7 @@ import { isBoundLineForCompany } from './so-stock-allocation';
 import { isLiveReadyClaimStatus, readyBatchClaims } from './ready-batch-claims';
 import { linkedPoUnits } from './hard-bound-batch-binding';
 import { isDsBatch } from './dead-stock-tags';
+import { loadDsLinePieces } from './ds-line-pieces';
 
 /** One live order line standing on units of a batch of an item. */
 export type HeldClaim = { soItemId: string; soDocNo: string; batchNo: string; itemCode: string; qty: number };
@@ -96,8 +97,31 @@ export async function heldGoods(
   batchNos: readonly (string | null)[],
 ): Promise<HeldGoods> {
   const batches = [...new Set(batchNos.filter((b): b is string => !!b))];
-  const [ready, bound] = await Promise.all([readyBatchClaims(sb, c, batches), boundPoClaims(sb, companyId, batches)]);
-  return heldByBatch([...ready.map((r) => ({ soItemId: r.soItemId, soDocNo: r.soDocNo, batchNo: r.batchNo, itemCode: r.itemCode, qty: r.qty })), ...bound]);
+  const [ready, bound, ds] = await Promise.all([readyBatchClaims(sb, c, batches), boundPoClaims(sb, companyId, batches), dsLineClaims(sb, companyId, batches)]);
+  const readyClaims = ready.filter((r) => !isDsBatch(r.batchNo)).map((r) => ({ soItemId: r.soItemId, soDocNo: r.soDocNo, batchNo: r.batchNo, itemCode: r.itemCode, qty: r.qty }));
+  return heldByBatch([...readyClaims, ...bound, ...ds]);
+}
+
+/** The DS lots among `batchNos` that READY lines stand on, as dsPiecesOfLines counts them (one line may stand on several one-piece DS lots). */
+export async function dsLineClaims(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
+  sb: any,
+  companyId: number,
+  batchNos: readonly string[],
+): Promise<HeldClaim[]> {
+  const dsNos = [...new Set(batchNos.filter((b) => isDsBatch(b)))];
+  if (!dsNos.length) return [];
+  const lots = await chunkIn<{ item_code: string }>(dsNos, (b, f, t) => scopeToCompanyId(sb.from('v_inventory_lots_open').select('item_code'), companyId).in('batch_no', b).gt('qty_remaining', 0).order('item_code').range(f, t));
+  if (lots.error) throw new Error(`DS lot read failed: ${lots.error.message}`);
+  const pieces = await loadDsLinePieces(sb, companyId, lots.data.map((l) => l.item_code));
+  const wanted = new Set(dsNos);
+  const out: HeldClaim[] = [];
+  for (const [k, standing] of pieces.byDs) {
+    const [dsNo, itemCode] = k.split('\u0000') as [string, string];
+    if (!wanted.has(dsNo)) continue;
+    for (const st of standing) out.push({ soItemId: st.soItemId, soDocNo: st.soDocNo, batchNo: dsNo, itemCode, qty: st.qty });
+  }
+  return out;
 }
 
 /** PURE. The order a refused DS request names: the first held batch of the

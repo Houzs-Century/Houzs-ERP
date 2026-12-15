@@ -1,5 +1,5 @@
 import { approveResultNotice, isPairHeld, pairWaitingText } from "../vendor/scm/lib/amendment-date-pair";
-import { DsTakeNote } from "../components/DsTakeNote";
+import { DsTakeNote, dsTakeBatches } from "../components/DsTakeNote";
 import { boundPoNotUsed, deliveredSource } from "../lib/soLineSource";
 import { ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
 import { LoanerOutCard } from "../vendor/scm/components/LoanerCards";
@@ -180,6 +180,7 @@ type SoItem = {
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
   ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" | "consignment" | "stock"; warehouse?: string | null; doc?: string | null; label?: string | null }>;
+  ds_pieces?: Array<{ dsNo: string; qty: number }>;
   source_chains?: SourceChain[];
   delivered_qty?: number | null; remaining_qty?: number | null;
   non_selling_warehouse?: { code: string | null; name: string | null; type: string | null; notice: string } | null; awaiting_processing_date?: boolean;
@@ -901,7 +902,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                         </div>
                       );
                     })()}
-                    {(it.stock_status === "READY" || it.stock_status === "PARTIAL") && <div style={{ fontSize: 11 }}><DsTakeNote batch={it.binding_ref} plain /></div>}
+                    {(it.stock_status === "READY" || it.stock_status === "PARTIAL") && <div style={{ fontSize: 11 }}>{dsTakeBatches(it.binding_ref, it.ds_pieces).map((b) => <div key={b}><DsTakeNote batch={b} plain /></div>)}</div>}
                     <NonSellingWarehouseNoteMobile note={it.non_selling_warehouse} />
                     <TransferPendingNoteMobile transferNo={it.transfer_pending ?? null} />
                     {!it.non_selling_warehouse && <NoProcessingDateNoteMobile show={it.awaiting_processing_date} />}

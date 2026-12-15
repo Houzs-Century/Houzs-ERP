@@ -1,5 +1,6 @@
 
 import { canonJson, lineEditNeedsSweep } from '../lib/so-line-allocation-inputs';
+import { attachDsPieces } from '../lib/ds-line-pieces';
 import { resolveSoLineSourceChains } from '../lib/stock-source-chain';
 import { soLineBindingKinds, type BindingKindRow } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
@@ -1417,6 +1418,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
   const coverageMap = cov.coverage;
   const awaitingTransfer = linesAwaitingTransfer(cov.mrp, await loadTransfersInTransit(c));
   const readyPosMap = await soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, itemRows as Array<{ id: string; item_group?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null }>);
+  const dsPiecesMap = await attachDsPieces(sb, activeCompanyId(c) ?? null, itemRows as Array<{ id: string; item_code?: string | null }>, readyPosMap);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
   const [boundPoMap, bindingMap] = await Promise.all([
     soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
@@ -1460,6 +1462,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       shipped_source_pos: shippedPos,
       shipped_source_adj: (shippedTrace?.adjQty ?? 0) > 0,
       ready_source_pos: readyPosMap.get(it.id) ?? [],
+      ds_pieces: dsPiecesMap.get(it.id) ?? [],
       transfer_pending: awaitingTransfer.get(it.id) ?? null,
       bound_source_pos: boundPoMap.get(it.id)?.pos ?? [],
       bound_source_po_etas: boundPoMap.get(it.id)?.etas ?? {},

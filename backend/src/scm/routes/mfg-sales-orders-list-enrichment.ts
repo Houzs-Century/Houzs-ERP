@@ -1,5 +1,6 @@
 
 import { Hono } from 'hono';
+import { attachDsPieces } from '../lib/ds-line-pieces';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
@@ -224,6 +225,7 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
     soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, lineRows),
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, lineRows),
   ]);
+  const dsPiecesMap = await attachDsPieces(sb, activeCompanyId(c) ?? null, lineRows as Array<{ id: string; item_code?: string | null }>, readyPosMap);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
   const coverage = lineRows.map((it) => {
     const lineCov = coverageMap.get(it.id);
@@ -260,6 +262,7 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
       coverage_po: covered ? lineCov.po ?? null : null,
       coverage_eta: covered ? lineCov.eta ?? null : null,
       ready_source_pos: readyPosMap.get(it.id) ?? [],
+      ds_pieces: dsPiecesMap.get(it.id) ?? [],
       transfer_pending: awaitingTransfer.get(it.id) ?? null,
       ...(bindingMap.get(it.id) ?? { binding_kind: null, binding_ref: null }),
     };

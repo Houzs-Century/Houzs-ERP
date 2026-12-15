@@ -50,6 +50,7 @@ import { loadDeadWhy, firstSeenDead, wantedLines, deadSeenKey, seenBaselineDay, 
 import type { DeadWhy } from '../lib/dead-stock-why';
 import { locationKindOf } from '../lib/procurement-period';
 import { heldGoods, heldKey, type HeldGoods } from '../lib/ds-held-goods';
+import { loadDsLinePieces, dsItemKey, type DsLinePieces } from '../lib/ds-line-pieces';
 
 const SO_DONE: ReadonlySet<string> = new Set(SO_TERMINAL_STATES);
 
@@ -155,6 +156,10 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
     .select('id, po_number').in('po_number', b).order('id').range(f, t));
   const poByNo = new Map((pos.error ? [] : pos.data).map((p) => [p.po_number, p.id]));
 
+  let pieces: DsLinePieces;
+  try { pieces = await loadDsLinePieces(db.unscoped('library hand-off: loadDsLinePieces filters every read by the companyId passed beside it'), companyId, codes); }
+  catch (e) { return e instanceof Error ? e : new Error(String(e)); }
+
   const setNos = [...new Set(tags.filter((t) => Number(t.set_size) > 1).map((t) => t.ds_no))];
   const mates = await chunkIn<{ ds_no: string; item_code: string; set_seq: number }>(setNos, (b, f, t) => db.from('dead_stock_tags', scope)
     .select('ds_no, item_code, set_seq').in('ds_no', b).neq('status', 'VOID').order('ds_no').range(f, t));
@@ -172,11 +177,12 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
     const handLine = t.so_item_id ? hand.data.find((l) => l.id === t.so_item_id && !l.cancelled && liveDoc.has(l.doc_no)) ?? null : null;
     const shippedLine = bound.data.find((l) => l.allocated_batch_no === t.ds_no && l.item_code === t.item_code);
     const bulk = isBulkDsCategory(catOf.get(t.item_code)) || Number(t.qty) > 1;
-    const liveBound = bound.data.filter((l) => l.allocated_batch_no === t.ds_no && l.item_code === t.item_code && !l.cancelled && liveDoc.has(l.doc_no) && ['READY', 'PARTIAL'].includes(String(l.stock_status ?? '')));
-    const matchedQty = (handLine ? onHand : 0) + liveBound.reduce((n, l) => n + Math.max(0, Number(l.stock_qty_ready ?? 0)), 0);
+    const standing = pieces.byDs.get(dsItemKey(t.ds_no, t.item_code)) ?? [];
+    const heldLine = standing[0] ? { id: standing[0].soItemId, doc_no: standing[0].soDocNo } : null;
+    const matchedQty = handLine ? onHand : standing.reduce((n, p) => n + p.qty, 0);
     const bs = dsBulkStatusOf({ voided: t.status === 'VOID', onHand, matchedQty, lastOutDocType: lastOut?.source_doc_type ?? null });
-    const st = bulk ? { status: bs.status } : dsStatusOf({ voided: t.status === 'VOID', onHand, matched: !!(allocLine || handLine), lastOutDocType: lastOut?.source_doc_type ?? null });
-    const line = handLine ?? allocLine ?? (st.status === 'SHIPPED' ? shippedLine ?? null : null);
+    const st = bulk ? { status: bs.status } : dsStatusOf({ voided: t.status === 'VOID', onHand, matched: !!(allocLine || handLine || heldLine), lastOutDocType: lastOut?.source_doc_type ?? null });
+    const line = handLine ?? allocLine ?? heldLine ?? (st.status === 'SHIPPED' ? shippedLine ?? null : null);
     const wh = whId ? whById.get(whId) : null;
     const rackHere = t.rack_id && whId && rackWh.get(t.rack_id) === whId ? t.rack_id : null;
     return {
@@ -186,7 +192,7 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
       rackId: rackHere, rackLabel: rackHere ? rackLabel.get(rackHere) ?? null : null,
       onHand, unitCostSen: open[0]?.unit_cost_sen ?? own.find((m) => m.movement_type === 'IN' || (m.movement_type === 'ADJUSTMENT' && Number(m.qty) > 0))?.unit_cost_sen ?? null,
       sourceBatchNo: t.source_batch_no, sourceDocType: t.source_doc_type, sourceDocId: t.source_doc_id, sourceDocNo: t.source_doc_no,
-      soDocNo: line?.doc_no ?? null, soItemId: line?.id ?? null, matchedBy: handLine ? 'hand' : allocLine ? 'allocator' : null,
+      soDocNo: line?.doc_no ?? null, soItemId: line?.id ?? null, matchedBy: handLine ? 'hand' : allocLine || heldLine ? 'allocator' : null,
       doNo: st.status === 'SHIPPED' ? lastOut?.source_doc_no ?? null : null, doId: st.status === 'SHIPPED' ? lastOut?.source_doc_id ?? null : null,
       printedAt: t.printed_at, printCount: Number(t.print_count), createdAt: t.created_at, voidReason: t.void_reason,
       condition: isDsCondition(t.condition) ? t.condition : 'GOOD',
