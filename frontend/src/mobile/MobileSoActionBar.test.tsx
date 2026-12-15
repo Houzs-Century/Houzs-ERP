@@ -164,10 +164,19 @@ describe("tablet tab tap areas", () => {
 });
 
 describe("More sheet motion", () => {
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  function motion(reduced: boolean, animationName: string) {
+    vi.stubGlobal("matchMedia", () => ({ matches: reduced }));
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      return el instanceof HTMLElement && el.getAttribute("role") === "dialog" ? new Proxy(style, { get: (t, k) => (k === "animationName" ? animationName : Reflect.get(t, k)) }) : style;
+    });
+  }
 
   it("slides out before it leaves when motion is allowed, and runs the tapped action at once", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    motion(false, "hzSheetUp");
     const h = setupDraft();
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("button", { name: /Add line/ }));
@@ -178,8 +187,27 @@ describe("More sheet motion", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("still leaves, and More opens again, when the browser cancels the slide-out", async () => {
+    motion(false, "hzSheetUp");
+    setupDraft();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent(screen.getByRole("dialog", { name: "More actions" }), new Event("animationcancel", { bubbles: true }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("dialog", { name: "More actions" })).toBeTruthy();
+  });
+
+  it("leaves at once when something has switched the animation off", async () => {
+    motion(false, "none");
+    setupDraft();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("leaves at once for someone who asked for reduced motion", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    motion(true, "hzSheetUp");
     setupDraft();
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));

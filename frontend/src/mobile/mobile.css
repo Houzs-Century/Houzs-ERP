@@ -172,11 +172,11 @@
 @keyframes hzSheetDown { from { transform: translateY(0); } to { transform: translateY(100%); } }
 @keyframes hzSheetBdIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes hzSheetBdOut { from { opacity: 1; } to { opacity: 0; } }
-.hz-m .sheet-slide { animation: hzSheetBdIn .16s ease-out; }
-.hz-m .sheet-slide .sheet { animation: hzSheetUp .16s cubic-bezier(.2,.8,.2,1); }
-.hz-m .sheet-slide.closing { animation: hzSheetBdOut .12s ease-in forwards; pointer-events: none; }
-.hz-m .sheet-slide.closing .sheet { animation: hzSheetDown .12s ease-in forwards; }
-@media (prefers-reduced-motion: reduce) { .hz-m .sheet-slide, .hz-m .sheet-slide .sheet { animation: none; } }
+.hz-m .sheet-bd { animation: hzSheetBdIn .16s ease-out; }
+.hz-m .sheet-bd > .sheet { animation: hzSheetUp .16s cubic-bezier(.2,.8,.2,1); }
+.hz-m .sheet-bd.closing { animation: hzSheetBdOut .12s ease-in forwards; pointer-events: none; }
+.hz-m .sheet-bd.closing > .sheet { animation: hzSheetDown .12s ease-in forwards; }
+@media (prefers-reduced-motion: reduce) { .hz-m .sheet-bd, .hz-m .sheet-bd > .sheet { animation: none; } }
 .hz-m .sheet .grab { width: 40px; height: 4px; border-radius: 3px; background: #c2c6bd; margin: 8px auto; flex: none; }
 .hz-m .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 2px 16px 10px; flex: none; }
 .hz-m .sheet-x { width: 32px; height: 32px; border-radius: 9px; border: 1px solid #d6d9d2; display: flex; align-items: center; justify-content: center; color: #767b6e; cursor: pointer; background: #fff; }

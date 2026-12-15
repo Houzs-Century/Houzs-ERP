@@ -4,19 +4,15 @@ import { CONVERT_TO_DO_DRAFT_LABEL } from "../lib/so-transfer-to-do";
 import { ADD_LINE_LABEL } from "../vendor/scm/lib/add-line-handoff";
 import { useSmallViewport } from "../hooks/useSmallViewport";
 import { useSoDoDraftAction } from "./MobileSoDoDraftButton";
+import { useSheetLeave } from "./useSheetLeave";
 
 type MoreRow = { key: string; label: string; hint: string; icon: ReactNode; tabIcon: ReactNode; danger: boolean; disabled: boolean; run: () => void };
 
-function sheetMotionOn(): boolean {
-  return typeof window.matchMedia === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 function MoreSheet({ docNo, rows, note, onClose }: { docNo: string; rows: readonly MoreRow[]; note: string | null; onClose: () => void }) {
-  const [closing, setClosing] = useState(false);
-  const close = () => { if (sheetMotionOn()) setClosing(true); else onClose(); };
+  const { backdropClass, close, sheetRef } = useSheetLeave(onClose);
   return (
-    <div className={closing ? "sheet-bd sheet-slide closing" : "sheet-bd sheet-slide"} onClick={close}>
-      <div className="sheet" role="dialog" aria-label="More actions" onClick={(e) => e.stopPropagation()} onAnimationEnd={(e) => { if (closing && e.target === e.currentTarget) onClose(); }}>
+    <div className={backdropClass} onClick={close}>
+      <div ref={sheetRef} className="sheet" role="dialog" aria-label="More actions" onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
         <div className="sheet-head" style={{ alignItems: "center" }}>
           <div>
