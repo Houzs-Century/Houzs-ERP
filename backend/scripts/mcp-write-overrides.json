@@ -344,6 +344,35 @@
   },
   "POST /api/scm/threepl-do-charges/from-ap/:apInvoiceId/confirm": {
    "replacesRows": true
+  },
+  "PUT /api/scm/accounting/journal-entries/:id": {
+   "replacesRows": true,
+   "listKeys": {
+    "lines": {
+     "from": "lines",
+     "match": {
+      "accountCode": "account_code",
+      "debitSen": "debit_sen",
+      "creditSen": "credit_sen",
+      "partyType": "party_type",
+      "partyCode": "party_code",
+      "partyName": "party_name",
+      "notes": "notes"
+     }
+    }
+   }
+  },
+  "PUT /api/scm/accounting/opening/accounts": {
+   "tier": "never",
+   "reason": "replaces every opening-balance line people typed, with no reader to check none is dropped (re-review 2026-12-15)"
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap-sofa": {
+   "tier": "never",
+   "reason": "deletes the SO lines it swaps, with their photos and PO links (re-review 2026-12-15)"
+  },
+  "PATCH /api/scm/stock-takes/:id/reopen": {
+   "tier": "never",
+   "reason": "drops the counts people entered (re-review 2026-12-15; owner to decide whether reopen keeps them)"
   }
  }
 }

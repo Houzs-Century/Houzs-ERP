@@ -417,7 +417,7 @@ async function advanceServiceCase(c: Ctx, caseId: number, leg: string, me: numbe
     await patchAssrCase(c.env, caseId, { sub_status: 'qc_issue_result' }, by);
   } else if (jobKind === 'delivery' && stage === 'pending_delivery_service') {
     await transitionStage(c.env, caseId, 'completed', by, 'Delivered by the crew (POD)');
-    await sendCompletionSurvey(c.env, caseId);
+    await sendCompletionSurvey(c.env, caseId, c.get('sessionOrigin'));
   }
 }
 

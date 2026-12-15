@@ -14,6 +14,9 @@ export type AuditSession = {
 /** The channel a write through the AI Connector is recorded under (owner 2026-12-13). */
 export const AI_CONNECTOR_VIA = "ai-connector";
 
+/** The session origin of every request made with an AI connector token, the Approve click included. */
+export const MCP_SESSION_ORIGIN = "mcp";
+
 /** The two session facts a signed-in user carries (services/auth.ts AuthUser). */
 export type AuditSessionSource = {
   impersonator?: { id: number; email: string | null; name: string | null } | null;

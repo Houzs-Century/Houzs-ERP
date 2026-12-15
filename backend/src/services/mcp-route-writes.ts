@@ -70,10 +70,23 @@ const ACCESS_GRANT_KEY_ANY_MODULE = /^(role|role_?id|roleId|roles|permissions?|p
 const ADMIN_ACCESS_KEY = /^(status|email)$/i;
 const DELETE_UNDER_ANOTHER_NAME_FLAG = /^(is_?)?(trashed|deleted|removed|archived|hidden)$/i;
 const DELETE_STAMP = /^(trashed|deleted|removed|archived|hidden)_?at$/i;
-const RECIPIENT_KEY_NEVER_THROUGH_AI = /(email_?for|for_?survey|survey_?email|notify|recipient|send_?to|reply_?to|whatsapp|from_?address|^to$|^cc$|^bcc$)/i;
+const RECIPIENT_KEY_NEVER_THROUGH_AI = /(email_?for|for_?survey|survey_?email|customer_?email|recipient|send_?to|reply_?to|whatsapp|^from_?address$|^cc$|^bcc$)/i;
+const NOTIFY_KEY = /notify/i;
+const ADDRESS_ONLY_IF_IT_LOOKS_LIKE_ONE = /^(to|from)$/i;
 const CONTACT_KEY_HIGH = /(email|phone|mobile|contact|^tel$|_tel$)/i;
-const MONEY_WORD_ANYWHERE = /(fee|price|amount|cost|total|discount|sst|tax|deposit|salary|rate|sen|bps|bonus|commission|allowance|penalty|billed|charge)/i;
-const STATUS_WORD_ANYWHERE = /(status|stage|outcome|review_?passed|decision|verdict|approved|rejected|action)/i;
+const MONEY_WORD_ANYWHERE = /(fee|price|amount|cost|total|discount|sst|tax|deposit|salary|bonus|commission|allowance|penalty|billed|charge)/i;
+const MONEY_SEGMENT = /^(rate|rates|sen|bps)$/;
+const STATUS_WORD_ANYWHERE = /(status|stage|outcome|review_?passed|decision|verdict|approved|rejected)/i;
+const STATUS_KEY_EXACT = /^action$/i;
+
+const segmentsOf = (key: string): string[] => key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const moneyKey = (k: string): boolean => MONEY_WORD_ANYWHERE.test(k) || segmentsOf(k).some((s) => MONEY_SEGMENT.test(s));
+const statusKey = (k: string): boolean => STATUS_WORD_ANYWHERE.test(k) || STATUS_KEY_EXACT.test(k);
+const looksLikeAddress = (v: unknown): boolean =>
+  Array.isArray(v) ? v.some(looksLikeAddress) : typeof v === "string" && (v.includes("@") || (/^\+?[\d\s()-]+$/.test(v.trim()) && v.replace(/\D/g, "").length >= 9));
+const internalUserIds = (v: unknown): boolean => v === null || (Array.isArray(v) ? v.every((x) => Number.isInteger(x) && (x as number) > 0) : Number.isInteger(v) && (v as number) > 0);
+const recipientKey = (k: string, v: unknown): boolean =>
+  RECIPIENT_KEY_NEVER_THROUGH_AI.test(k) || (NOTIFY_KEY.test(k) && !internalUserIds(v)) || (ADDRESS_ONLY_IF_IT_LOOKS_LIKE_ONE.test(k) && looksLikeAddress(v));
 const ACCESS_FIELD = /^(assigned_?user_?id|assignedUserId|user_?ids?|userIds|department_?ids?|departmentIds|departments|scope|scope_?level|scopeLevel)$/i;
 
 export const MAX_BODY_DEPTH = 8;
@@ -117,9 +130,9 @@ export type CallTier = { tier: CatalogRoute["tier"]; reason: string };
 /** The tier of this one call: the route's, raised to high when any key at any depth names money, a status or decision, a contact, or who sees what. */
 export function tierFor(route: CatalogRoute, body: unknown): CallTier {
   if (route.tier !== "normal") return { tier: route.tier, reason: route.reason };
-  const money = firstKey(body, (k) => MONEY_WORD_ANYWHERE.test(k));
+  const money = firstKey(body, moneyKey);
   if (money) return { tier: "high", reason: `money (${money})` };
-  const decision = firstKey(body, (k) => STATUS_WORD_ANYWHERE.test(k));
+  const decision = firstKey(body, statusKey);
   if (decision) return { tier: "high", reason: `a status, stage or decision (${decision})` };
   const contact = firstKey(body, (k) => CONTACT_KEY_HIGH.test(k));
   if (contact) return { tier: "high", reason: `a customer's contact (${contact})` };
@@ -128,28 +141,49 @@ export function tierFor(route: CatalogRoute, body: unknown): CallTier {
   return { tier: "normal", reason: route.reason };
 }
 
-function entryKey(v: unknown): string {
+type ListCheck = string | { from: string; match: Record<string, string> };
+
+const sameText = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "number" ? String(v) : String(v).trim().toUpperCase());
+
+function entryKey(v: unknown, match: Record<string, string> | null, side: "body" | "before"): string {
   const o = obj(v);
+  if (match) return Object.entries(match).map(([bodyField, beforeField]) => sameText(o[side === "body" ? bodyField : beforeField])).join("|");
   for (const k of ["id", "code", "key"]) if (typeof o[k] === "string" || typeof o[k] === "number") return `${k}:${String(o[k])}`;
   return JSON.stringify(v);
 }
 
+function listsIn(v: unknown, at: string, out: Array<{ at: string; list: unknown[] }>): void {
+  if (Array.isArray(v)) {
+    out.push({ at, list: v });
+    v.forEach((x, i) => listsIn(x, `${at}[${i}]`, out));
+    return;
+  }
+  for (const [k, x] of Object.entries(obj(v))) listsIn(x, at ? `${at}.${k}` : k, out);
+}
+
 /**
  * Whole-list replacement (review 2026-12-15): a route that replaces a record's child rows may not drop existing ones
- * through the AI. A list it knows how to compare (listKeys: body key -> field of the before-read) must keep every
- * existing entry; any other list in the body is refused.
+ * through the AI. Every list in the body, at any depth, must be one the route's reviewed listKeys compares against the
+ * before-read and must keep every existing entry; any other list is refused.
  */
 export function droppedRows(route: CatalogRoute, before: unknown, body: unknown): string | null {
   if (!route.replacesRows) return null;
-  for (const [k, v] of Object.entries(obj(body))) {
-    if (!Array.isArray(v)) continue;
-    const field = route.listKeys?.[k];
-    if (!field) return `${k} replaces the whole list, and the AI may not drop existing rows. Do it in the ERP.`;
-    const was = fieldValue(before, field);
-    if (!Array.isArray(was)) return `${k}: the current list could not be read, so the AI cannot check that no row is dropped. Do it in the ERP.`;
-    const now = new Set(v.map(entryKey));
-    const gone = was.map(entryKey).filter((x) => !now.has(x));
-    if (gone.length) return `${k} would drop ${gone.length} existing entr${gone.length === 1 ? "y" : "ies"} (${gone.slice(0, 5).join(", ")}). ${DELETE_REASON}; do it in the ERP.`;
+  const lists: Array<{ at: string; list: unknown[] }> = [];
+  listsIn(body, "", lists);
+  for (const { at, list } of lists) {
+    const check: ListCheck | undefined = route.listKeys?.[at];
+    if (!check) {
+      return route.listKeys
+        ? `${at} is a list this route replaces, and it is not one the AI can check entry by entry. Do it in the ERP.`
+        : `${at}: this route replaces its rows, and no reviewed check exists yet that no existing row is dropped, so the AI cannot send a list here. Do it in the ERP.`;
+    }
+    const from = typeof check === "string" ? check : check.from;
+    const match = typeof check === "string" ? null : check.match;
+    const was = fieldValue(before, from);
+    if (!Array.isArray(was)) return `${at}: the current list could not be read, so the AI cannot check that no row is dropped. Do it in the ERP.`;
+    const now = new Set(list.map((x) => entryKey(x, match, "body")));
+    const gone = was.map((x) => entryKey(x, match, "before")).filter((x) => !now.has(x));
+    if (gone.length) return `${at} would drop or change ${gone.length} existing entr${gone.length === 1 ? "y" : "ies"} (${gone.slice(0, 5).join(", ")}). ${DELETE_REASON}; the AI may only keep or add rows here. Do it in the ERP.`;
   }
   return null;
 }
@@ -185,7 +219,7 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   if (secret) return `${secret} cannot be set through the AI: passwords, PINs, tokens and keys are only changed by the person in the ERP.`;
   const grant = firstKey(body, (k) => ACCESS_GRANT_KEY_ANY_MODULE.test(k) || (route.module === "admin" && ADMIN_ACCESS_KEY.test(k)));
   if (grant) return `${grant} cannot be set through the AI: a person's access, role, capabilities, email or status is only changed in the ERP.`;
-  const recipient = firstKey(body, (k) => RECIPIENT_KEY_NEVER_THROUGH_AI.test(k));
+  const recipient = firstKey(body, recipientKey);
   if (recipient) return `${recipient} cannot be set through the AI: where a message goes is only chosen in the ERP or by the named mail tools.`;
   const del = firstKey(body, (k, v) => (DELETE_UNDER_ANOTHER_NAME_FLAG.test(k) || DELETE_STAMP.test(k)) && v !== false && v !== null);
   if (del) return `${del} cannot be set through the AI: ${DELETE_REASON} (trash, archive or hide included; only false or null is accepted).`;

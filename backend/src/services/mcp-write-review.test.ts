@@ -4,7 +4,7 @@ import type { AuditInput } from "./audit";
 import type { DocRead } from "./mcp-get-document";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import { ambiguousIn, matchRoute, routeWritable, WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
-import { bodyRefusal, changeLines, proposeRouteChange, show, tierFor, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
+import { bodyRefusal, changeLines, droppedRows, proposeRouteChange, show, tierFor, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { ACTION_ALLOWLIST } from "./mcp-inner";
 
 const routeOf = (method: string, path: string): CatalogRoute => {
@@ -125,7 +125,8 @@ describe("independent review of #6516 (2026-12-15)", () => {
     expect(tierFor(so, { customerDeliveryDate: "2026-12-20" }).tier).toBe("normal");
     for (const k of ["depositSen", "rateBps", "bonusSen", "billedSen", "unit_price_sen", "rate_bps", "amount", "priceSen"]) expect(`${k} ${tierFor(so, { [k]: 1 }).tier}`).toBe(`${k} high`);
     expect(tierFor(so, { lines: [{ qty: 1, priceSen: 100 }] }).reason).toBe("money (lines[0].priceSen)");
-    for (const k of ["chosen", "rateable", "costume"]) expect(`${k} ${tierFor(so, { [k]: "x" }).tier}`).toBe(`${k} high`);
+    for (const k of ["chosen", "rateable", "generate", "present", "corporate"]) expect(`${k} ${tierFor(so, { [k]: "x" }).tier}`).toBe(`${k} normal`);
+    expect(tierFor(so, { costume: "x" }).tier).toBe("high");
     expect(tierFor(so, { note: "x", remark: "y" }).tier).toBe("normal");
   });
 
@@ -190,7 +191,7 @@ describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
   it("must-fix 2: recipient keys are refused at any depth, contacts are high, public links and sends are never", () => {
     const assr = routeOf("PATCH", "/api/assr/:id{[0-9]+}");
     expect(bodyRefusal({ ...assr, body: ["email_for_survey"] }, { email_for_survey: "a@b.c" })).toMatch(/where a message goes/);
-    for (const k of ["notify_email", "recipients", "send_to", "whatsapp_number", "reply_to", "to"]) expect(bodyRefusal({ ...so, body: ["x"] }, { x: [{ [k]: "a" }] }), k).toMatch(/where a message goes/);
+    for (const k of ["notify_email", "recipients", "send_to", "whatsapp_number", "reply_to", "to", "customer_email"]) expect(bodyRefusal({ ...so, body: ["x"] }, { x: [{ [k]: "a@b.c" }] }), k).toMatch(/where a message goes/);
     for (const k of ["phone", "customerPhone", "email", "mobile_no"]) expect(`${k} ${tierFor(so, { [k]: "0123" }).tier}`).toBe(`${k} high`);
     for (const [m, p] of [
       ["POST", "/api/assr/:id/track-link"],
@@ -235,7 +236,7 @@ describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
   });
 
   it("should-fix 2: any key naming a status, stage, outcome or review result is high", () => {
-    for (const k of ["status", "caseStatus", "STAGE", "repair_outcome", "review_passed", "reviewPassed"]) expect(`${k} ${tierFor(so, { [k]: "x" }).tier}`).toBe(`${k} high`);
+    for (const k of ["status", "caseStatus", "STAGE", "repair_outcome", "review_passed", "reviewPassed", "action"]) expect(`${k} ${tierFor(so, { [k]: "x" }).tier}`).toBe(`${k} high`);
   });
 
   it("should-fix 4: a whole-list replacement may add but never drop an existing row", async () => {
@@ -247,7 +248,7 @@ describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
     };
     const drop = await run(["KL"]);
     expect(drop.isError).toBe(true);
-    expect(drop.text).toMatch(/would drop 1 existing entry/);
+    expect(drop.text).toMatch(/would drop or change 1 existing entry/);
     expect((await run(["KL", "PJ", "SA"])).isError).toBe(false);
     const missed = routeOf("PUT", "/api/hr/trip-pay/missed");
     expect(missed.replacesRows).toBe(true);
@@ -265,5 +266,54 @@ describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
     expect(String(rows[0].payload.summary).split("\n")[0]).toBe(JSON.stringify("Star it\nModule: none; risk: normal"));
     expect(routeOf("PUT", "/api/scm/delivery-problems/reasons").body).toEqual(["reasons"]);
     expect(routeOf("POST", "/api/scm/sofa-combo-presets").body).toEqual(["active", "name", "slots"]);
+  });
+});
+
+describe("re-review of #6516 at 0d5b08c66 (2026-12-15)", () => {
+  const so = routeOf("PATCH", "/api/scm/mfg-sales-orders/:docNo");
+
+  it("must-fix 1: customer_email is refused at any depth, so the survey address cannot be pointed outside", () => {
+    const assr = routeOf("PATCH", "/api/assr/:id{[0-9]+}");
+    expect(bodyRefusal({ ...assr, body: ["customer_email"] }, { customer_email: "x@evil.example" })).toMatch(/where a message goes/);
+    expect(bodyRefusal({ ...so, body: ["customer"] }, { customer: { customerEmail: "x@evil.example" } })).toMatch(/where a message goes/);
+  });
+
+  it("must-fix 2: journal lines may only be kept or added; opening accounts are never", async () => {
+    const je = routeOf("PUT", "/api/scm/accounting/journal-entries/:id");
+    expect(je.replacesRows).toBe(true);
+    expect(je.before).toBe("/api/scm/accounting/journal-entries/:id");
+    const was = { lines: [{ account_code: "1000", debit_sen: 500, credit_sen: 0, party_type: null, party_code: null, party_name: null, notes: "RENT" }, { account_code: "2000", debit_sen: 0, credit_sen: 500, notes: null }] };
+    const keep = [{ accountCode: "1000", debitSen: 500, creditSen: 0, notes: "rent" }, { accountCode: "2000", debitSen: 0, creditSen: 500 }];
+    expect(droppedRows(je, was, { lines: keep })).toBeNull();
+    expect(droppedRows(je, was, { lines: [...keep, { accountCode: "3000", debitSen: 1, creditSen: 0 }] })).toBeNull();
+    expect(droppedRows(je, was, { lines: [keep[0]] })).toMatch(/would drop or change 1 existing entry/);
+    expect(droppedRows(je, was, { lines: [{ ...keep[0], debitSen: 400 }, keep[1]] })).toMatch(/would drop or change/);
+    expect(tierOf("PUT", "/api/scm/accounting/opening/accounts")).toBe("never");
+  });
+
+  it("should-fix 1: lists nested in objects are checked too, and a guarded route without a list check refuses lists by name", () => {
+    const regions = routeOf("PUT", "/api/scm/delivery-planning-regions/states/:stateKey");
+    expect(droppedRows(regions, { regionCodes: ["KL"] }, { regionCodes: ["KL"], extra: { codes: ["X"] } })).toMatch(/extra\.codes is a list this route replaces/);
+    const missed = routeOf("PUT", "/api/hr/trip-pay/missed");
+    expect(missed.listKeys).toBeUndefined();
+    expect(droppedRows(missed, null, { month: "2026-12", rows: { a: [1] } })).toMatch(/rows\.a: this route replaces its rows, and no reviewed check exists yet/);
+    expect(droppedRows(missed, null, { month: "2026-12" })).toBeNull();
+  });
+
+  it("should-fix 2 and 3: TBC sofa swap and stock-take reopen are never", () => {
+    expect(tierOf("POST", "/api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap-sofa")).toBe("never");
+    expect(tierOf("PATCH", "/api/scm/stock-takes/:id/reopen")).toBe("never");
+  });
+
+  it("should-fix 4: recipient and money words are narrowed to what they mean", () => {
+    const route = { ...so, body: null };
+    for (const body of [{ to: "2026-12-31" }, { from: "2026-12-01", to: "2026-12-31" }, { to: "completed" }, { fromAddress1: "Lot 5", fromAddress2: "Jalan 1" }, { notifyUserIds: [3, 4] }, { notify_user_id: 3 }]) {
+      expect(bodyRefusal({ ...route, body: Object.keys(body) }, body), JSON.stringify(body)).toBeNull();
+    }
+    for (const body of [{ to: "a@b.c" }, { to: ["+60 12-345 6789"] }, { from_address: "x" }, { notifyUserIds: ["a@b.c"] }, { notify: "boss@evil.example" }]) {
+      expect(bodyRefusal({ ...route, body: Object.keys(body) }, body), JSON.stringify(body)).toMatch(/where a message goes/);
+    }
+    for (const k of ["action_remark", "actionNote", "generated_at", "presentation", "corporate_name"]) expect(`${k} ${tierFor(so, { [k]: "x" }).tier}`).toBe(`${k} normal`);
+    for (const k of ["rate", "exchangeRate", "rate_bps", "priceSen", "total_sen", "commission_rates"]) expect(`${k} ${tierFor(so, { [k]: 1 }).tier}`).toBe(`${k} high`);
   });
 });

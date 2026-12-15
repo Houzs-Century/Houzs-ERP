@@ -166,7 +166,7 @@ export async function writeAssrLegStatus(
     if (closesCase && stage === 'pending_delivery_service') {
       const userId = Number(c.get('houzsUser')?.id) || 0;
       await transitionStage(c.env, caseId, 'completed', userId, 'Delivered on the board');
-      await sendCompletionSurvey(c.env, caseId);
+      await sendCompletionSurvey(c.env, caseId, c.get('sessionOrigin'));
     }
   } catch (e) {
     return { status: 500, body: { error: 'update_failed', reason: String((e as Error).message).slice(0, 200) } };

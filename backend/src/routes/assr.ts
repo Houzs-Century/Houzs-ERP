@@ -2359,7 +2359,7 @@ app.post("/:id/transition", requirePermission("service_cases.write"), async (c) 
     const ok = await transitionStage(c.env, id, body.stage as any, userId, body.note);
     if (!ok) return c.json({ error: "Not found" }, 404);
 
-    if (body.stage === "completed") await sendCompletionSurvey(c.env, id);
+    if (body.stage === "completed") await sendCompletionSurvey(c.env, id, c.get("sessionOrigin"));
     return c.json({ ok: true });
   } catch (e: any) {
     return c.json({ error: e.message }, 400);

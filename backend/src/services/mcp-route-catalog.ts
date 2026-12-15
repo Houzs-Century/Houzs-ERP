@@ -15,7 +15,7 @@ export type CatalogRoute = {
   reason: string;
   reviewed?: boolean;
   replacesRows?: boolean;
-  listKeys?: Record<string, string>;
+  listKeys?: Record<string, string | { from: string; match: Record<string, string> }>;
 };
 
 type Compiled = { route: CatalogRoute; re: RegExp; names: string[]; literal: number };
