@@ -8,6 +8,7 @@ export const SCM_AREA_MOUNTS: ReadonlyArray<readonly [string, string]> = [
   ["/pwp-rules/*", "scm.procurement.products"],
   ["/pwp-codes/*", "scm.sales.orders"],
   ["/special-addons/*", "scm.procurement.products"],
+  ["/upgrade-prices/*", "scm.procurement.products"],
   ["/fabric-library/*", "scm.procurement.products"],
   ["/mfg-products/*", "scm.procurement.products"],
   ["/product-models/*", "scm.procurement.products"],

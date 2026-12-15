@@ -10,7 +10,7 @@ export const MODULE_OF_SEGMENT = {
   purchasing: ["mfg-purchase-orders", "po-amendments", "grns", "scan-gr", "purchase-returns", "suppliers", "product-requests", "mrp", "mrp-supplier-picks", "mrp-supplier-lead-times", "mrp-lead-times", "purchase-consignment-orders", "purchase-consignment-receives", "purchase-consignment-returns", "scan-pi", "purchase-invoices"],
   consignment: ["consignment-orders", "consignment-notes", "consignment-returns"],
   inventory: ["inventory", "stock-takes", "stock-transfers", "warehouse", "fabric-tracking", "stockitems"],
-  products: ["mfg-products", "product-models", "products", "categories", "maintenance-config", "fabric-library", "fabric-tier-addon", "special-addons", "addons", "udf", "admin:scm"],
+  products: ["mfg-products", "product-models", "products", "categories", "maintenance-config", "fabric-library", "fabric-tier-addon", "special-addons", "upgrade-prices", "addons", "udf", "admin:scm"],
   accounting: ["accounting", "acc-events", "payment-vouchers", "payment-requests", "other-debtors", "ap-invoices", "sales-invoices", "credit-notes", "receipts", "autocount-outbox", "deposit-invoices", "official-docs", "currencies"],
   "service-cases": ["assr", "assr-form-intake"],
   projects: ["projects", "project-sales-bills", "project-forecast", "table-layouts", "venture-portal-feed", "brand-share", "region-share"],

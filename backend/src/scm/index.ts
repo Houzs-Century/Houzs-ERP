@@ -14,6 +14,7 @@ import { salesAnalysis } from "./routes/sales-analysis";
 import { pwpRules } from "./routes/pwp-rules";
 import { pwpCodes } from "./routes/pwp-codes";
 import { specialAddons } from "./routes/special-addons";
+import { upgradePrices } from "./routes/upgrade-prices";
 import { fabricLibrary } from "./routes/fabric-library";
 import { mfgProducts } from "./routes/mfg-products";
 import { productModels } from "./routes/product-models";
@@ -238,6 +239,8 @@ scm.use("/pwp-codes/*", scmAreaGuard("scm.sales.orders", { writeLevel: "view" })
 scm.route("/pwp-codes", pwpCodes);
 scm.use("/special-addons/*", scmAreaGuard("scm.procurement.products", { openRead: true }));
 scm.route("/special-addons", specialAddons);
+scm.use("/upgrade-prices/*", scmAreaGuard("scm.procurement.products", { openRead: true }));
+scm.route("/upgrade-prices", upgradePrices);
 scm.use("/fabric-library/*", scmAreaGuard("scm.procurement.products", { openRead: true }));
 scm.route("/fabric-library", fabricLibrary);
 scm.use("/mfg-products/*", scmAreaGuard("scm.procurement.products", { openRead: true }));

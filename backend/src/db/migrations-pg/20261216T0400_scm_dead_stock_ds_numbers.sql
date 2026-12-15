@@ -1,4 +1,4 @@
--- 20261216T0100_scm_dead_stock_ds_numbers.sql
+-- 20261216T0400_scm_dead_stock_ds_numbers.sql
 -- REVERSAL: re-run the CREATE OR REPLACE FUNCTION scm.fn_stock_transfer_apply block of
 --           20261203T1300_scm_mrp_transfer_lock_strict_null.sql verbatim, then:
 --             DROP TABLE IF EXISTS scm.dead_stock_tags;

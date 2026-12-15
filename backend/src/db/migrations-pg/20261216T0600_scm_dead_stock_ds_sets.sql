@@ -1,11 +1,11 @@
--- 20261216T0300_scm_dead_stock_ds_sets.sql
+-- 20261216T0600_scm_dead_stock_ds_sets.sql
 -- REVERSAL: ALTER TABLE scm.dead_stock_tags DROP CONSTRAINT IF EXISTS dead_stock_tags_company_ds_seq_key;
 --           ALTER TABLE scm.dead_stock_tags ADD CONSTRAINT dead_stock_tags_company_id_ds_no_key UNIQUE (company_id, ds_no);
 --           ALTER TABLE scm.dead_stock_tags DROP COLUMN IF EXISTS set_seq, DROP COLUMN IF EXISTS set_size, DROP COLUMN IF EXISTS qty;
 --           (the old UNIQUE only re-adds while no DS number is shared by a set; split or void those first.)
 --           No grants change: columns and constraints carry none.
 --
--- DS numbers (owner 2026-12-16, option A), follow-up to 20261216T0100.
+-- DS numbers (owner 2026-12-16, option A), follow-up to 20261216T0400 (renamed from T0100/T0200/T0300 at merge so they sort after main's 20261216T0100_scm_upgrade_price_changes; all three are idempotent).
 --
 -- WHY
 --   A sofa set gets ONE DS number, the way Hookka's FG packing sticker numbers one set: the
