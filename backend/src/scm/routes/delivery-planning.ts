@@ -765,7 +765,7 @@ deliveryPlanning.post('/crew-check', crewCheckHandler);
    lat/lng resolve through the EXISTING scm.geocode_cache (mig 0197):
    ONE BATCHED cache read first, then AT MOST one Google call per never-seen
    address (geocodeAddressCached writes it back, so a given address geocodes
-   once EVER — the /trips/day cost pattern, never a per-request storm; with no
+   once per 30 days, Maps terms 6.3.1 — the /trips/day cost pattern, never a per-request storm; with no
    GOOGLE_MAPS_API_KEY nothing bills and only cached addresses pin). An address
    that cannot be located is returned in `ungeocoded` with a reason — never
    silently dropped. The depot is the day's majority line-warehouse, geocoded

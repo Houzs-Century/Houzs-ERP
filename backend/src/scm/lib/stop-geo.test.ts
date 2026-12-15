@@ -110,25 +110,36 @@ describe('parseGeocode — a country- or state-only answer is no pin', () => {
   });
 });
 
-function fakeSb(cache: Partial<Record<string, { lat: number; lng: number }>>) {
+type CacheRow = { lat: number; lng: number; geocoded_at?: string };
+
+function fakeSb(cache: Partial<Record<string, CacheRow>>) {
   const reads: string[][] = [];
+  const fresh = (k: string, since: string | null) => {
+    const row = cache[k];
+    return row && (since === null || (row.geocoded_at ?? new Date().toISOString()) >= since) ? row : null;
+  };
   const sb = {
     from: () => {
       const q: Record<string, unknown> = {};
       let eqKey: string | null = null;
+      let since: string | null = null;
       q.select = () => q;
+      q.gte = (_col: string, iso: string) => { since = iso; return q; };
       q.in = (_col: string, keys: string[]) => {
         reads.push(keys);
-        return Promise.resolve({ data: keys.filter((k) => cache[k]).map((k) => ({ normalized_address: k, ...cache[k] })), error: null });
+        return Promise.resolve({ data: keys.filter((k) => fresh(k, since)).map((k) => ({ normalized_address: k, ...cache[k] })), error: null });
       };
       q.eq = (_col: string, k: string) => { eqKey = k; return q; };
-      q.maybeSingle = () => Promise.resolve({ data: eqKey && cache[eqKey] ? cache[eqKey] : null, error: null });
-      q.upsert = (row: { normalized_address: string; lat: number; lng: number }) => { cache[row.normalized_address] = { lat: row.lat, lng: row.lng }; return Promise.resolve({ error: null }); };
+      q.maybeSingle = () => Promise.resolve({ data: eqKey ? fresh(eqKey, since) : null, error: null });
+      q.upsert = (row: { normalized_address: string; lat: number; lng: number; geocoded_at?: string }, opts?: { ignoreDuplicates?: boolean }) => {
+        if (!(opts?.ignoreDuplicates && cache[row.normalized_address])) cache[row.normalized_address] = { lat: row.lat, lng: row.lng, geocoded_at: row.geocoded_at };
+        return Promise.resolve({ error: null });
+      };
       return q;
     },
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { sb: sb as any, reads };
+  return { sb: sb as any, reads, cache };
 }
 
 describe('locateStops — cache-first, first hit wins, area fallback approximate', () => {
@@ -168,6 +179,36 @@ describe('locateStops — cache-first, first hit wins, area fallback approximate
     expect(out.get('DP:aaaaaaaa-2')).toMatchObject({ ok: true, lat: 3.1 });
     await locateStops(sb, { GOOGLE_MAPS_API_KEY: 'k' }, new Map([['DP:aaaaaaaa-1', g]]));
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a cached point older than 30 days is not used: Google is asked again and the row is refreshed (Maps terms 6.3.1)', async () => {
+    const addr = '8 Jalan SS15/4, 47500 Subang Jaya, Selangor, Malaysia';
+    const key = normalizeAddress(addr);
+    const { sb, cache } = fakeSb({ [key]: { lat: 9, lng: 9, geocoded_at: new Date(Date.now() - 31 * 86_400_000).toISOString() } });
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ status: 'OK', results: [{ types: ['premise'], geometry: { location: { lat: 3.1, lng: 101.6 } } }] })));
+    vi.stubGlobal('fetch', fetchSpy);
+    const out = await locateStops(sb, { GOOGLE_MAPS_API_KEY: 'k' }, new Map([['DP:aaaaaaaa-1', [{ address: addr, approximate: false }]]]));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(out.get('DP:aaaaaaaa-1')).toMatchObject({ ok: true, lat: 3.1, lng: 101.6 });
+    expect(cache[key]).toMatchObject({ lat: 3.1, lng: 101.6 });
+    expect(Date.now() - Date.parse(cache[key]?.geocoded_at ?? '')).toBeLessThan(60_000);
+  });
+
+  it('a cached point 29 days old is still used, with no Google call', async () => {
+    const addr = '8 Jalan SS15/4, 47500 Subang Jaya, Selangor, Malaysia';
+    const { sb } = fakeSb({ [normalizeAddress(addr)]: { lat: 3.1, lng: 101.6, geocoded_at: new Date(Date.now() - 29 * 86_400_000).toISOString() } });
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const out = await locateStops(sb, { GOOGLE_MAPS_API_KEY: 'k' }, new Map([['DP:aaaaaaaa-1', [{ address: addr, approximate: false }]]]));
+    expect(out.get('DP:aaaaaaaa-1')).toMatchObject({ ok: true, lat: 3.1 });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('with no key, a cached point older than 30 days is not used', async () => {
+    const addr = '8 Jalan SS15/4, 47500 Subang Jaya, Selangor, Malaysia';
+    const { sb } = fakeSb({ [normalizeAddress(addr)]: { lat: 3.1, lng: 101.6, geocoded_at: new Date(Date.now() - 31 * 86_400_000).toISOString() } });
+    const out = await locateStops(sb, {}, new Map([['DP:aaaaaaaa-1', [{ address: addr, approximate: false }]]]));
+    expect(out.get('DP:aaaaaaaa-1')).toMatchObject({ ok: false });
   });
 
   it('nothing to try, or no key and no cache: unlocated with the reason', async () => {
