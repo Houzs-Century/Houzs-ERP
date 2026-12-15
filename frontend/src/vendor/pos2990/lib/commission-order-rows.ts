@@ -27,7 +27,7 @@ export interface CommissionOrderRow {
   /** The order's total revenue. Null when unknown (a change carried from a
    *  closed period records goods only). */
   totalCenti: number | null;
-  /** KPI units of the rules that paid. */
+  /** The KPI items it counted under: 1 for each rule that paid. */
   kpiUnits: number;
   kpiEarnedCenti: number;
   /** This order's share of the person's revenue commission. */
