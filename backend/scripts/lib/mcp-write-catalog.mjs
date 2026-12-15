@@ -71,7 +71,7 @@ const NEVER_PATH = [
   [/\/(share-link|share)(\/|$)/, "creates a share link: data leaves the staff login"],
   [/\/([a-z]+-)*(track|sales|supplier|survey|public|portal|customer|guest|magic|access|download|view)-(link|links|token|tokens)(\/|$)/, "mints a public link or token: data leaves the staff login"],
   [/^\/api\/meetings\/(links(\/|$)|meet-link$)/, "a public meeting or booking link: outsiders join or book through it"],
-  [/\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)/, "sends a message or document outside the company: only the named mail tools"],
+  [/^(?!\/api\/scm\/(mfg-purchase-orders|purchase-consignment-orders)\/:id\/send-to-supplier$).*\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)/, "sends a message or document outside the company: only the named mail tools (a PO or PC Order to its own supplier excepted, owner 2026-12-15)"],
   [/\/(device|devices)\/(register|pair)|\/(pairing|pair|register-device)(\/|$)/, "registers or pairs a device: its answer is a device credential"],
   [/^\/api\/admin\/health\/autocount\//, "pulls from or pushes to AutoCount"],
   [/^\/api\/scm\/sofa-combos\/retire$/, "soft-deletes sofa combos: a delete under another name"],
@@ -101,16 +101,29 @@ export function isDeleteAction(method, path) {
 const SEND_KEYS = /^(bcc|cc|from_?address|fromAddress)$/i;
 const INTEGRATION_KEYS = /^(url|uri|endpoint|webhook_?url|webhookUrl|webhook|callback_?url|callbackUrl|base_?url|baseUrl|secret|client_?secret|clientSecret|api_?key|apiKey|companies)$/i;
 
+/**
+ * Staff-account routes the owner opened at high tier (2026-12-15, "every system function must be operable through MCP"):
+ * an invitation and its resends, and which companies a member may open. Each runs only with its reviewed check in
+ * mcp-route-reviews.ts. Password, 2FA, sign-in and impersonation routes stay never.
+ */
+export const OWNER_OPENED_ACCOUNT_ROUTES = {
+  "POST /api/users/invite": "account invitation or password",
+  "POST /api/users/invitations/:id/resend": "account invitation or password",
+  "POST /api/users/:id/resend-invite": "account invitation or password",
+  "PUT /api/users/:id/companies": "companies",
+};
+
 /** The never rules no reviewed override can lift: deletes, integrations and pushes, mail sends and notes outside their named tools. */
 export function hardNever(route) {
   const { method, path } = route;
   if (isDeleteAction(method, path)) return DELETE_REASON;
   const seg = (/^\/api\/scm\/([^/]+)/.exec(path) ?? /^\/api\/([^/]+)/.exec(path))?.[1] ?? "";
   if (HARD_NEVER_SEGMENTS[seg]) return HARD_NEVER_SEGMENTS[seg];
-  for (const [re, why] of NEVER_PATH) if (re.test(path)) return why;
+  const opened = OWNER_OPENED_ACCOUNT_ROUTES[`${method} ${path}`];
+  for (const [re, why] of NEVER_PATH) if (re.test(path) && why !== opened) return why;
   const body = Array.isArray(route.body) ? route.body : [];
   if (body.some((k) => SEND_KEYS.test(k))) return "sends to recipients the AI would pick (cc, bcc or from): only the named mail tools";
-  if (body.some((k) => INTEGRATION_KEYS.test(k))) return "an integration's URL, scope, secret or key: ERP data leaves the company";
+  if (body.some((k) => INTEGRATION_KEYS.test(k) && !(opened === "companies" && k === "companies"))) return "an integration's URL, scope, secret or key: ERP data leaves the company";
   return null;
 }
 
@@ -265,7 +278,7 @@ export function topLevelDecls(sf) {
   return { values, fns, imports };
 }
 
-/** The source a handler runs, two calls deep (same-file and imported functions), to tell whether it inserts or prunes rows. */
+/** The source a handler runs, three calls deep (same-file and imported functions), to tell whether it inserts or prunes rows. */
 export function writeReach(handler, sf, decls, openImport) {
   const seen = new Set();
   const parts = [];
@@ -273,7 +286,7 @@ export function writeReach(handler, sf, decls, openImport) {
     if (seen.has(node)) return;
     seen.add(node);
     parts.push(nodeText(node, nsf));
-    if (depth >= 2) return;
+    if (depth >= 3) return;
     ts.forEachChild(node, function visit(n) {
       if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
         const name = n.expression.text;
@@ -296,7 +309,7 @@ export function writeReach(handler, sf, decls, openImport) {
  * e.g. a dynamic `body[k]` or the whole body handed on), whether it takes a binary body, and its audit.
  */
 export function handlerFacts(handler, sf, decls, openImport, nested = false) {
-  const facts = { bodyKeys: [], binary: false, audit: "none", inserts: false, prunes: false };
+  const facts = { bodyKeys: [], binary: false, audit: "none", inserts: false, prunes: false, removes: false };
   if (!handler) return { ...facts, bodyKeys: null };
   const own = nodeText(handler, sf);
   const helperNodes = [];
@@ -312,6 +325,8 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
   const reach = writeReach(handler, sf, decls, openImport);
   facts.inserts = INSERTS_ROWS.test(reach);
   facts.prunes = PRUNES_ROWS.test(reach);
+  facts.removes = REMOVES_ROWS.test(reach);
+  facts.removeHit = facts.removes ? (reach.match(new RegExp(`.{0,60}(${REMOVES_ROWS.source}).{0,40}`)) ?? [""])[0].trim() : "";
   facts.pruneHit = facts.prunes ? (reach.match(new RegExp(`.{0,80}(${PRUNES_ROWS.source}).{0,60}`)) ?? [""])[0] : "";
 
   const auditCall = /\b(recordEntityAudit|recordSoAudit|audit|writeAudit|consignmentAudit|recordChartAudit|recordAllocationAudit|recordKnockOffAudit|recordModelMergeAudit|auditRowWrite|soAudit|emitMirrorAudit|withDoStatusAudit)\s*\(/;
@@ -321,7 +336,7 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
     const inner = helperNodes.find((f) => JSON_READ.test(nodeText(f, sf)));
     if (!inner || nested) return facts;
     const sub = handlerFacts(inner, sf, decls, openImport, true);
-    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary, inserts: facts.inserts || sub.inserts, prunes: facts.prunes || sub.prunes };
+    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary, inserts: facts.inserts || sub.inserts, prunes: facts.prunes || sub.prunes, removes: facts.removes || sub.removes };
   }
   const bodyNames = new Set();
   const keys = new Set();
@@ -458,11 +473,31 @@ export function parseCsv(text) {
 
 /** A handler that adds rows (review 2026-12-15: only such a route may declare newLists). */
 export const INSERTS_ROWS = /\.insert\s*\(|\bINSERT\s+INTO\b|\.rpc\(\s*['"`]\w*(insert|create|add)\w*['"`]/i;
-/** A handler that switches off or prunes rows it was not sent (review 2026-12-15: never with newLists). */
-export const PRUNES_ROWS = /\bdeactivate\w*\s*\(|is_active\s*[:=]\s*(false|0)|\bactive\s*:\s*false|\.(update|delete)\([^;]{0,400}(\.not\(\s*['"`]\w+['"`]\s*,\s*['"`]in['"`]|notInArray\s*\()|\b(UPDATE|DELETE)\b[^;]{0,400}\bNOT IN\b/;
+/**
+ * A handler that switches off, deletes, stamps or overwrites rows it was not sent (review 2026-12-15: never with newLists).
+ * A heuristic over the source, not a proof: a whole JSON column overwrite is only caught when the column has a list-like
+ * name, and a diff computed in JS is only caught when it ends in a delete filtered by a list. The runtime droppedRows
+ * check (a list is refused unless listKeys checks it or newLists names it) stays the real guard.
+ */
+export const REMOVES_ROWS = new RegExp([
+  /\bdeactivate\w*\s*\(/.source,
+  /\b(is_active|isActive)\s*[:=]\s*(false|0)\b|\bactive\s*[:=]\s*false\b/.source,
+  /\bstatus\s*[:=]\s*['"`](inactive|disabled|archived|retired|deleted|removed)['"`]/.source,
+  /\b(deleted|archived|removed|retired)_?[aA]t\s*[:=]\s*(new Date|\w*[nN]ow\w*\s*\(|Date\.now|CURRENT_TIMESTAMP|datetime\(\s*['"`]now|sql`now)/.source,
+  /\.(update|delete)\((?:(?!\.eq\(\s*['"`]id['"`])[^;]){0,400}(\.not\(\s*['"`]\w+['"`]\s*,\s*['"`]in['"`]|notInArray\s*\()/.source,
+  /\.filter\(\s*['"`]\w+['"`]\s*,\s*['"`]not\.in['"`]/.source,
+  /\.delete\(\)[^;]{0,200}\.in\(|\w*In\(\s*[^;]{0,120}\.delete\(\)/.source,
+  /\b(UPDATE|DELETE)\b[^;]{0,400}(\bNOT IN\b|<>\s*ALL\s*\()/.source,
+].join("|"));
+/** An overwrite of rows the handler was not sent: a plain upsert (no ignoreDuplicates) or a list-named JSON column set whole. */
+export const OVERWRITES_ROWS = new RegExp([
+  /\.from\(\s*['"`](?!\w*(queue|log|cache|outbox))\w+['"`]\s*\)\s*\.upsert\((?![^;]{0,600}ignoreDuplicates\s*:\s*true)/.source,
+  /\.update\(\s*\{\s*(\w+_)?(config|settings|rules|items|lines|slots|gifts|entries|reasons|options|variants|targets|members)\s*[:,}]/.source,
+].join("|"));
+export const PRUNES_ROWS = new RegExp(`${REMOVES_ROWS.source}|${OVERWRITES_ROWS.source}`);
 
 /** A file, signature or data URI carried in the body (review 2026-12-15): never catalogued, so never sent by the AI. Kept in step with BINARY_KEY in mcp-route-writes.ts. */
-export const BINARY_KEY = /(base64|b64)$|^signature/i;
+export const BINARY_KEY = /base64|b64|^signature/i;
 
 /** The route with every binary or signature key taken out of its catalogued body. */
 export function withoutBinaryKeys(entry) {
@@ -480,7 +515,7 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "newLists", "requireAll"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "review", "opensKeys", "inList", "newLists", "requireAll"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
   const hard = hardNever(out);
   if (hard) {

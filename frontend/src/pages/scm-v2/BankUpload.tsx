@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { AlertTriangle, Check, FileText, Info, Upload, X } from 'lucide-react';
 import { ResizableDetailDrawer } from '../../components/ResizableDetailDrawer';
 import { useBankSetup, useUploadBankStatement, type BankFillOffer } from './bank-queries';
+import { merchantFollowsText } from './bank-follows';
 import { fmt, refusalText } from './settlement-ui';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import drawer from './finance/FinanceTasks.module.css';
@@ -85,9 +86,11 @@ export function BankUploadDrawer({ account, onClose }: { account: string | null;
     upload.mutate({ accountCode, fileName: file.name, content: file.content, format: file.format, statementMonth: statementMonth || null, ...(fill ? { fill: true } : {}) }, {
       onSuccess: (r) => {
         setOffer(null);
+        const qrLines = merchantFollowsText(r.qrLines);
         const notes = [
           ...(r.joinedPairs > 0 ? [`${plural(r.joinedPairs, 'credit')} had their charge taken back separately and were joined`] : []),
           ...(r.skippedLines > 0 ? [`${plural(r.skippedLines, 'row')} carried no transaction`] : []),
+          ...(qrLines ? [qrLines] : []),
         ];
         const decide = Math.max(0, r.lines - r.autoMatched - r.alreadyRecorded - 2 * r.contraPairs);
         setRead({
