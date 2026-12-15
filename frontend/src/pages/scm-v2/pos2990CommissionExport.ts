@@ -32,13 +32,13 @@ export const POS2990_PDF_TITLE = 'COMMISSION';
 
 const text = (label: string, align: 'left' | 'right' = 'left'): EcColumn => ({ label, format: 'text', align, sums: false });
 const money = (label: string): EcColumn => ({ label, format: 'money', align: 'right', sums: true });
-const units = (label: string): EcColumn => ({ label, format: 'number', align: 'right', sums: true });
+const count = (label: string): EcColumn => ({ label, format: 'number', align: 'right', sums: true });
 const day = (label: string): EcColumn => ({ label, format: 'date', align: 'left', sums: false });
 
 const rm = (centi: number): number => centi / 100;
 const rmUnlessUnknown = (centi: number | null): number | null => (centi === null ? null : centi / 100);
 const rmOrDash = (centi: number): number | null => (centi === 0 ? null : centi / 100);
-const unitsOrDash = (n: number): number | null => (n === 0 ? null : n);
+const countOrDash = (n: number): number | null => (n === 0 ? null : n);
 
 const peopleText = (n: number): string => (n === 1 ? '1 salesperson' : `${n.toLocaleString('en-MY')} salespeople`);
 const nameOf = (r: CommissionReportRow): string => r.staffName || r.staffId;
@@ -85,7 +85,7 @@ const peopleOf = (view: CommissionTabView): Person[] =>
   })));
 const hasDetails = (p: Person): boolean => p.row.orders.length > 0 || p.row.kpiDetail.length > 0 || p.figures.pay !== 0 || p.figures.products !== 0;
 const headingOf = (p: Person): string => `${p.name} · ${p.showroom.showroomName} · ${levelOf(p.row)}`;
-const unitsOf = (r: CommissionReportRow): number => r.orders.reduce((n, o) => n + o.kpiUnits, 0);
+const kpiCountOf = (r: CommissionReportRow): number => r.orders.reduce((n, o) => n + o.kpiUnits, 0);
 const closedWithoutOrderList = (p: Person, closed: boolean): boolean => closed && p.row.orders.length === 0 && p.figures.products !== 0;
 
 const SUMMARY_COLUMNS: EcColumn[] = [
@@ -159,20 +159,20 @@ function whatToKnow(view: CommissionTabView, part: EcPart): string[] {
 
 const orderColumns = (withChange: boolean): EcColumn[] => [
   text('Order'), day('SO date'), money('Products'), money('Service'), money('KPI item'), money('Total'),
-  money('Revenue comm.'), units('KPI units'), money('KPI earned'), money('Total pay'),
+  money('Revenue comm.'), count('KPI count'), money('KPI earned'), money('Total pay'),
   ...(withChange ? [text('Change')] : []),
 ];
 const orderCells = (o: CommissionOrderRow, withChange: boolean): ExportCell[] => [
   o.docNo, o.soDate, rm(o.productsCenti), rmUnlessUnknown(o.serviceCenti), rm(o.kpiItemCenti), rmUnlessUnknown(o.totalCenti),
-  rm(o.commissionCenti), unitsOrDash(o.kpiUnits), rmOrDash(o.kpiEarnedCenti), rm(o.commissionCenti + o.kpiEarnedCenti),
+  rm(o.commissionCenti), countOrDash(o.kpiUnits), rmOrDash(o.kpiEarnedCenti), rm(o.commissionCenti + o.kpiEarnedCenti),
   ...(withChange ? [o.carried ? `${changeWords(o.carried)} after a close` : null] : []),
 ];
 const overrideCells = (overrideCenti: number, withChange: boolean): ExportCell[] => [
   'Manager override', null, null, null, null, null, null, null, null, rm(overrideCenti), ...(withChange ? [null] : []),
 ];
-const closingCells = (label: string, f: Figures, kpiUnits: number, withChange: boolean): ExportCell[] => [
+const closingCells = (label: string, f: Figures, kpiCount: number, withChange: boolean): ExportCell[] => [
   label, null, rm(f.products), rmUnlessUnknown(f.service), rmUnlessUnknown(f.kpiItem), rmUnlessUnknown(f.total),
-  rm(f.commission), unitsOrDash(kpiUnits), rmOrDash(f.kpiEarned), rm(f.pay), ...(withChange ? [null] : []),
+  rm(f.commission), countOrDash(kpiCount), rmOrDash(f.kpiEarned), rm(f.pay), ...(withChange ? [null] : []),
 ];
 const orderLines = (p: Person, withChange: boolean): EcRow[] => [
   ...p.row.orders.map((o): EcRow => ({ kind: 'row', cells: orderCells(o, withChange) })),
@@ -181,17 +181,18 @@ const orderLines = (p: Person, withChange: boolean): EcRow[] => [
 const showsChange = (people: readonly Person[]): boolean => people.some((p) => p.row.orders.some((o) => o.carried !== null));
 
 const kpiColumns = (tiered: boolean): EcColumn[] => [
-  text('KPI item'), units('Units'), { ...money('Per unit'), sums: false }, money('Earned'), ...(tiered ? [text('Tier')] : []), text('Orders'),
+  text('KPI item'), count('KPI count'), { ...money('Per order'), sums: false }, money('Earned'), ...(tiered ? [text('Tier')] : []), text('Orders'),
 ];
-const tierWords = (tier: { aboveQty: number; baseBonusCenti: number }): string => `more than ${tier.aboveQty} sold · base RM ${fmtRm(tier.baseBonusCenti)}`;
+const tierWords = (tier: { aboveQty: number; baseBonusCenti: number }): string => `more than ${countText(tier.aboveQty, 'order')} · base RM ${fmtRm(tier.baseBonusCenti)}`;
 const orderList = (orders: CommissionKpiDetail['orders']): string => orders.map((o) => (o.qty === 1 ? o.docNo : `${o.docNo} (${o.qty})`)).join(', ');
 const kpiRows = (r: CommissionReportRow, tiered: boolean): EcRow[] => r.kpiDetail.map((d): EcRow => ({
   kind: 'row', cells: [d.label, d.qty, rm(d.bonusCenti), rm(d.lineCenti), ...(tiered ? [d.tier ? tierWords(d.tier) : null] : []), orderList(d.orders)],
 }));
 const kpiTotalCells = (label: string, qty: number, earnedCenti: number, tiered: boolean): ExportCell[] =>
   [label, qty, null, rm(earnedCenti), ...(tiered ? [null] : []), null];
-const unitsInBrackets = (people: readonly Person[]): string | null =>
-  (people.some((p) => p.row.kpiDetail.some((d) => d.orders.some((o) => o.qty !== 1))) ? 'A number in brackets after an order is its units.' : null);
+const takenBackNote = (people: readonly Person[]): string | null =>
+  (people.some((p) => p.row.kpiDetail.some((d) => d.orders.some((o) => o.qty !== 1)))
+    ? 'An order counts once. A number in brackets after an order is a change after a close: (-1) is a KPI taken back.' : null);
 const kpiQty = (r: CommissionReportRow): number => r.kpiDetail.reduce((n, d) => n + d.qty, 0);
 const isTiered = (rows: readonly CommissionReportRow[]): boolean => rows.some((r) => r.kpiDetail.some((d) => d.tier != null));
 
@@ -200,11 +201,11 @@ function ordersSheetBlock(listed: readonly Person[], closed: boolean): EcBlock {
   const rows = listed.flatMap((p): EcRow[] => [
     { kind: 'group', cells: [closedWithoutOrderList(p, closed) ? `${headingOf(p)} · no order list was stored with this close` : headingOf(p)] },
     ...orderLines(p, withChange),
-    { kind: 'subtotal', cells: closingCells(`Total · ${p.name}`, p.figures, unitsOf(p.row), withChange) },
+    { kind: 'subtotal', cells: closingCells(`Total · ${p.name}`, p.figures, kpiCountOf(p.row), withChange) },
   ]);
   if (listed.length > 1) {
     const all = addUp(listed.map((p) => p.figures));
-    rows.push({ kind: 'total', cells: closingCells(`Total · ${peopleText(listed.length)}`, all, listed.reduce((n, p) => n + unitsOf(p.row), 0), withChange) });
+    rows.push({ kind: 'total', cells: closingCells(`Total · ${peopleText(listed.length)}`, all, listed.reduce((n, p) => n + kpiCountOf(p.row), 0), withChange) });
   }
   return { title: 'Orders by salesperson', note: null, columns: orderColumns(withChange), rows };
 }
@@ -222,7 +223,7 @@ function kpiSheetBlock(listed: readonly Person[]): EcBlock | null {
     const qty = earners.reduce((n, p) => n + kpiQty(p.row), 0);
     rows.push({ kind: 'total', cells: kpiTotalCells(`Total · ${peopleText(earners.length)}`, qty, earners.reduce((s, p) => s + p.row.itemKpiCenti, 0), tiered) });
   }
-  return { title: 'KPI items by salesperson', note: unitsInBrackets(earners), columns: kpiColumns(tiered), rows };
+  return { title: 'KPI items by salesperson', note: takenBackNote(earners), columns: kpiColumns(tiered), rows };
 }
 
 function carryBlock(view: CommissionTabView): EcBlock | null {
@@ -230,20 +231,20 @@ function carryBlock(view: CommissionTabView): EcBlock | null {
   if (!carry || carry.changes.length === 0) return null;
   const closed = view.closed !== null;
   const names = new Map(view.report.showrooms.flatMap((sr) => sr.rows.map((r) => [r.staffId, nameOf(r)] as const)));
-  const unitsIn = (c: CarriedChange): number => Object.values(c.kpiUnits).reduce((n, q) => n + q, 0);
+  const countIn = (c: CarriedChange): number => Object.values(c.kpiUnits).reduce((n, q) => n + q, 0);
   const sum = (pick: (c: CarriedChange) => number): number => carry.changes.reduce((s, c) => s + pick(c), 0);
   return {
     title: carryTitle(closed),
     note: closed
       ? 'Orders of earlier closed periods that changed after their close: the difference was paid, or taken back, in this period.'
       : 'Orders of closed periods that changed after the close: the difference is paid, or taken back, in this period.',
-    columns: [text('Order'), text('Salesperson'), text('Change'), money('Product sales'), money('KPI upgrade amount'), units('KPI units')],
+    columns: [text('Order'), text('Salesperson'), text('Change'), money('Product sales'), money('KPI upgrade amount'), count('KPI count')],
     rows: [
       ...carry.changes.map((c): EcRow => ({
         kind: 'row',
-        cells: [c.docNo, names.get(c.staffId) ?? c.staffId, changeWords(c.kind), rmOrDash(c.goodsCenti), rmOrDash(c.excludedCenti), unitsOrDash(unitsIn(c))],
+        cells: [c.docNo, names.get(c.staffId) ?? c.staffId, changeWords(c.kind), rmOrDash(c.goodsCenti), rmOrDash(c.excludedCenti), countOrDash(countIn(c))],
       })),
-      { kind: 'total', cells: [`Total · ${countText(carry.changes.length, 'order')}`, null, null, rm(sum((c) => c.goodsCenti)), rmOrDash(sum((c) => c.excludedCenti)), unitsOrDash(sum(unitsIn))] },
+      { kind: 'total', cells: [`Total · ${countText(carry.changes.length, 'order')}`, null, null, rm(sum((c) => c.goodsCenti)), rmOrDash(sum((c) => c.excludedCenti)), countOrDash(sum(countIn))] },
     ],
   };
 }
@@ -257,12 +258,12 @@ function personSection(p: Person, view: CommissionTabView): EcSection {
       ...(closedWithoutOrderList(p, view.closed !== null) ? ['No order list was stored with this close; the total is the figure it closed at.'] : []),
     ].join('\n'),
     columns: orderColumns(withChange),
-    rows: [...orderLines(p, withChange), { kind: 'total', cells: closingCells(`Total · ${p.name}`, p.figures, unitsOf(p.row), withChange) }],
+    rows: [...orderLines(p, withChange), { kind: 'total', cells: closingCells(`Total · ${p.name}`, p.figures, kpiCountOf(p.row), withChange) }],
   }];
   if (p.row.kpiDetail.length > 0) {
     const tiered = isTiered([p.row]);
     blocks.push({
-      title: 'KPI items', note: unitsInBrackets([p]), columns: kpiColumns(tiered),
+      title: 'KPI items', note: takenBackNote([p]), columns: kpiColumns(tiered),
       rows: [...kpiRows(p.row, tiered), { kind: 'total', cells: kpiTotalCells('Total KPI earned', kpiQty(p.row), p.row.itemKpiCenti, tiered) }],
     });
   }

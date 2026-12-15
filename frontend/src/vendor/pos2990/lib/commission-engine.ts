@@ -351,7 +351,7 @@ export function useCommissionReport(from: string, to: string) {
 
     const bonusByStaff = new Map<string, number>();
     const excludedByStaff = new Map<string, number>();
-    /* staff -> rule -> units counted over the WHOLE period, per order. A
+    /* staff -> rule -> the orders counted over the WHOLE period. A
        quantity tier (v4) is judged on that count, so nothing is paid until
        every order has been counted — see settleKpiTallies. */
     const tallies: KpiTallies = new Map();
@@ -416,7 +416,7 @@ export function useCommissionReport(from: string, to: string) {
       }
       const unplaced = addCarriedUnits(tallies, changes, flagByKey);
       if (unplaced > 0) {
-        warnings.push(`${unplaced} KPI unit(s) changed after a lock belong to a rule that is no longer active, so they are neither paid nor taken back here.`);
+        warnings.push(`${unplaced} KPI item(s) changed after a lock belong to a rule that is no longer active, so they are neither paid nor taken back here.`);
       }
     }
 
@@ -485,7 +485,7 @@ export function useCommissionReport(from: string, to: string) {
         warnings.push(`Changes made after the last lock take ${fmtCenti(-net)} of product sales more off ${p.staffName || p.staffCode} than this period has, so that part is not deducted here.`);
       }
       for (const t of negativeTallies(tallies.get(p.staffId))) {
-        warnings.push(`${p.staffName || p.staffCode}: ${-t.qty} unit(s) of ${labelOfFlag(t.flag)} taken back after the last lock exceed this period's units, so they are not deducted here.`);
+        warnings.push(`${p.staffName || p.staffCode}: ${-t.qty} order(s) of ${labelOfFlag(t.flag)} taken back after the last lock exceed this period's orders, so they are not deducted here.`);
       }
     }
 
