@@ -74,7 +74,7 @@ import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../ven
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
 import { noLorryPinSvg, pathKey, routeSegments, runSequence, segmentPaths, type RouteSegments } from '../../vendor/scm/lib/route-segments';
 import { useRoadPaths } from '../../vendor/scm/lib/lorry-routes-queries';
-import { LORRY_ICON_PX, lorryBoxUrl, lorryStateOf, lorryTagText, lorryTopIconUrl } from '../../vendor/scm/lib/lorry-icon';
+import { LORRY_BOX_PX, LORRY_ICON_PX, lorryBoxUrl, lorryStateOf, lorryTagText, lorryTopIconUrl } from '../../vendor/scm/lib/lorry-icon';
 
 const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
@@ -269,9 +269,9 @@ function PanelOverlay({
         position, map, title, zIndex: state === 'off' ? 3990 : 4000,
         icon: {
           url: fleetTheme ? lorryBoxUrl(color, v.heading, state) : lorryTopIconUrl(color, v.heading, state),
-          scaledSize: new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
-          anchor: new google.maps.Point(half, half),
-          labelOrigin: new google.maps.Point(half, LORRY_ICON_PX + 6),
+          scaledSize: fleetTheme ? new google.maps.Size(LORRY_BOX_PX.w, LORRY_BOX_PX.h) : new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
+          anchor: fleetTheme ? new google.maps.Point(LORRY_BOX_PX.w / 2, LORRY_BOX_PX.h / 2) : new google.maps.Point(half, half),
+          labelOrigin: fleetTheme ? new google.maps.Point(LORRY_BOX_PX.w / 2, LORRY_BOX_PX.h + 6) : new google.maps.Point(half, LORRY_ICON_PX + 6),
         },
         label: showTag ? { text: tagText, color: fleetTheme === 'night' ? (state === 'off' ? '#9aa7a2' : '#ffffff') : state === 'off' ? '#4b5563' : color, fontWeight: 'bold', fontSize: '11px', className: fleetTheme === 'night' ? 'map-halo-label-night' : 'map-halo-label' } : undefined,
       });
