@@ -18,7 +18,7 @@
 // family. Before the cutover it hit 2990's API + direct Supabase; pointed at
 // Houzs (VITE_BACKEND_TARGET=houzs) it reads here. Nine reads, company-scoped
 // via X-Company-Id (POS = company 2):
-//   GET /pos-pools/mfg-catalog[?id | ?modelId | ?baseModel&category]  <- spine
+//   GET /pos-pools/mfg-catalog[?id | ?modelId | ?baseModel&category][&slim=1]  <- spine
 //   GET /pos-pools/product-size-variants?productId=
 //   GET /pos-pools/size-library
 //   GET /pos-pools/product-bundles?productId=
@@ -70,6 +70,8 @@ export const MFG_CATALOG_COLS =
   'base_model, model_id, retail_product_id, status, pos_active, ' +
   'product_models(id, name, model_code, photo_url, active, allowed_options)';
 
+const MFG_CATALOG_SLIM_COLS = 'id, code, name, category, model_id, product_models(active)';
+
 function stripSeatHeightCost(rows: unknown): unknown {
   if (!Array.isArray(rows)) return rows;
   return rows.map((r) => {
@@ -88,9 +90,10 @@ export const mfgCatalogHandler = async (c: AppContext) => {
   const modelId = c.req.query('modelId');
   const baseModel = c.req.query('baseModel');
   const category = c.req.query('category');
+  const cols = c.req.query('slim') === '1' ? MFG_CATALOG_SLIM_COLS : MFG_CATALOG_COLS;
 
   const { data, error } = await paginateAll((from, to) => {
-    let q = supabase.from('mfg_products').select(MFG_CATALOG_COLS);
+    let q = supabase.from('mfg_products').select(cols);
     if (id) {
       q = q.eq('id', id);
     } else if (modelId) {
