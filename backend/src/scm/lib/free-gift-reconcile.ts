@@ -31,7 +31,8 @@ interface SoItemRow {
  * Reconcile a placed SO's accessory free-gift lines against its current
  * triggers. ALWAYS finishes by recomputing the header totals — even on error.
  */
-export async function reconcileFreeGiftLinesForSo(sb: any, docNo: string, c: any): Promise<void> {
+export async function reconcileFreeGiftLinesForSo(sb: any, docNo: string, c: any): Promise<boolean> {
+  let moved = false;
   try {
     const { data: itemsRaw } = await sb
       .from('mfg_sales_order_items')
@@ -98,6 +99,7 @@ export async function reconcileFreeGiftLinesForSo(sb: any, docNo: string, c: any
 
     if (toDeleteIds.length > 0) {
       await sb.from('mfg_sales_order_items').delete().in('id', toDeleteIds);
+      moved = true;
       const removedCodes = items
         .filter((it) => toDeleteIds.includes(it.id))
         .map((it) => it.item_code)
@@ -196,6 +198,7 @@ export async function reconcileFreeGiftLinesForSo(sb: any, docNo: string, c: any
       }
       if (rows.length > 0) {
         await sb.from('mfg_sales_order_items').insert(rows);
+        moved = true;
         await recordSoAudit(sb, {
           docNo,
           action: 'ADD_LINE',
@@ -218,4 +221,5 @@ export async function reconcileFreeGiftLinesForSo(sb: any, docNo: string, c: any
 
   await recomputeTotals(sb, docNo, c);
   await restampHeaderBranding(sb, docNo, c);
+  return moved;
 }
