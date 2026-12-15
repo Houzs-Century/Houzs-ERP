@@ -429,7 +429,7 @@ function PanelOverlay({
           ? { driven: { style: FLEET_LINE.driven, z: 110 }, toGo: { style: FLEET_LINE.toGo, z: 100 }, back: { style: FLEET_LINE.back, z: 90 } }
           : { driven: { style: ACTUAL_STYLE, z: 110 }, toGo: { style: PLAN_STYLE, z: 100 }, back: { style: BACK_STYLE, z: 90 } };
         const segs = segsByRoute.get(route.id);
-        const lines = (segs ? segmentPaths(segs, null, roads) : routeLines(planPathOf(route.roadPath, path), done, actual)).map((l) => ({ path: l.path, ...styleOf[l.kind] }));
+        const lines = (segs ? segmentPaths(segs, actual, roads) : routeLines(planPathOf(route.roadPath, path), done, actual)).map((l) => ({ path: l.path, ...styleOf[l.kind] }));
         const arrowsOn = (st: LineStyle) => !dimmed && st !== styleOf.back.style && zoomBucket >= ARROW_MIN_ZOOM;
         for (const ln of lines) {
           const z = dimmed ? 1 : hovered ? ln.z + 50 : ln.z;
