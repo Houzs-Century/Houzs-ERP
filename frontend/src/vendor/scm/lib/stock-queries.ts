@@ -151,7 +151,7 @@ export type StockAdjustmentLineInput = {
   giveDs?: boolean;
   /** Lines sharing a set group are one sofa set: one DS number per set (owner 2026-12-16). */
   setGroup?: string;
-  /** The PO / PCO the goods came from; the DS tag keeps it as "was". */
+  /** The PO / PCO the goods came from; the DS tag keeps it as "was" (owner 2026-12-16). */
   sourceBatchNo?: string;
 };
 
